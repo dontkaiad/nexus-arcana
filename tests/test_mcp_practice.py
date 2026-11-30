@@ -503,6 +503,7 @@ def test_a_closed_practice_gives_its_slot_back():
 
 # ══ пересечение с бронями друзей (D2, только чтение) ═════════════════════════
 
+@pytest.mark.real_clock    # upcoming bookings are cut by Postgres now(), which is never frozen
 def test_a_timed_ritual_that_overlaps_a_booking_warns_with_date_and_time_only(env):
     make_booking(aware(day(3), 10, 30), aware(day(3), 11, 30))
     before = _booking_table()

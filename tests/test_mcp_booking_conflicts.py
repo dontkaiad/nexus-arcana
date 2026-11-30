@@ -26,6 +26,10 @@ CONTACT = "contact-unique-4242@example.test"
 NOTE = "TopicUnique999"
 TOKEN_PREFIX = "d2test-"
 
+# real_clock for the whole file: upcoming bookings are cut by Postgres now(), which freezegun does not
+# freeze, so a booking "in the future" of the frozen date is already over for the database.
+pytestmark = pytest.mark.real_clock
+
 
 def at(day_offset: int, hh: int, mm: int = 0) -> datetime:
     return aware(day(day_offset), hh, mm)
