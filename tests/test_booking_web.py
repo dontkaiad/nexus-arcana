@@ -91,3 +91,10 @@ def test_root_serves_zarya_for_booking_host(_env):
     r = _env.get("/", headers={"host": "booking.heylark.dev"})
     assert r.status_code == 200
     assert "Календарь Кай" in r.text and "/api/booking" in r.text
+
+
+def test_booking_page_loads_analytics_and_announces_a_booking(_env):
+    page = _env.get("/", headers={"host": "booking.heylark.dev"}).text
+    assert '<script src="https://heylark.dev/analytics.js?v=4" defer></script>' in page
+    # only the context travels with the event: no name, time or note
+    assert 'new CustomEvent("hl:booked",{detail:ctx})' in page

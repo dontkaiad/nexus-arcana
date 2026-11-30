@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import html
 import logging
+import re
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Awaitable, Callable, Dict, Optional
 
@@ -447,6 +448,11 @@ async def cmd_start(msg: Message, command: CommandObject = None, role: str = "gu
     # #23 follow-up: /start login_<token> deep link from login.heylark.dev —
     # Заря подтверждает вход вместо номера телефона в Telegram Login Widget.
     payload = (command.args if command else None) or ""
+    if payload.startswith("wip_"):
+        # ?start=wip_<source>: came from the practice site (witchinprod.heylark.dev). Only the
+        # source is logged, never who it was; the greeting below stays the usual one.
+        source = re.sub(r"[^A-Za-z0-9_-]", "", payload[len("wip_"):])[:60] or "unknown"
+        logger.info("start from witchinprod: source=%s", source)
     if payload.startswith("login_"):
         token = payload[len("login_"):]
         pending = await login_tokens_mod.get_pending(token)

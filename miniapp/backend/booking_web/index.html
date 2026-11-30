@@ -257,6 +257,9 @@
     opacity:0;pointer-events:none;transition:opacity .2s;backdrop-filter:blur(8px)}
   .toast.show{opacity:1}
 </style>
+<!-- Traffic source of the visit and finished esoteric bookings -> own GoatCounter (heylark-infra).
+     Events only, no page views and nothing about the person. -->
+<script src="https://heylark.dev/analytics.js?v=4" defer></script>
 </head>
 <body>
 <div id="sky"></div>
@@ -959,6 +962,7 @@ async function book(startIso,ctx){
     const b=await api("/book",{method:"POST",headers:{"content-type":"application/json"},
       body:JSON.stringify({context:ctx,start:startIso,hours,note})});
     toast(b.status==="confirmed"?"Записано ✅":"Заявка отправлена — Кай подтвердит");
+    document.dispatchEvent(new CustomEvent("hl:booked",{detail:ctx})); // for analytics: the context only
     if(b.zarya_dm_sent===false) st.needsZaryaStart=true;
   }catch(e){toast(String(e).includes("409")?"Слот только что заняли":"Не вышло");}
   await load();gridR();detail();rail();
