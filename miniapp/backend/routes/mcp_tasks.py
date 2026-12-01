@@ -112,7 +112,10 @@ async def _find_conflicts(user_id: str, tz_offset: int, d, hhmm: Optional[str], 
     try:
         from core.booking.repo import list_bookings
         bookings = await list_bookings(user_id, statuses=rules.BLOCKING_BOOKING_STATUSES, upcoming_only=True)
-        start, end = rules.task_interval(d, hhmm, duration_min, tz_offset)
+        interval = rules.task_interval(d, hhmm, duration_min, tz_offset)
+        if interval is None:                                                    # без времени ничего не занимает (как в busy.py)
+            return []
+        start, end = interval
         return rules.find_conflicts(bookings, start, end, datetime.now(timezone.utc), tz_offset)
     except Exception as e:  # noqa: BLE001
         logger.warning("mcp tasks: booking overlap check failed: %s", e)

@@ -7,9 +7,12 @@ committed during `[start, end)`, from four internal sources:
   *that has a time of day* counts as a 1-hour meeting at that time (or its own
   `duration_min`). Kai: "по дедлайнам все мои задачи маркируются как встречи".
   A task with a date-only deadline (`deadline_all_day`) does NOT block — it is
-  a "sometime that day" to-do, not a commitment at an hour; it still shows in
-  Zarya's agenda (`agenda.py`), just not in free/busy. A task with only a
-  `reminder` does NOT block either (a reminder is a poke, not a commitment).
+  a "sometime that day" to-do, not a commitment at an hour. Blocking and
+  display are different things: by default such a task is left out (slots,
+  clash checks, the public view), but `busy_intervals(..., include_all_day=True)`
+  returns it as a whole-local-day `all_day` interval for the calendar / ICS feed.
+  A task with only a `reminder` does NOT block either (a reminder is a poke,
+  not a commitment).
 - **Arcana works** — an active work with `scheduled_at` set (a forward-looking
   esoteric appointment), 1 hour.
 - **Confirmed / held bookings** — `booking` rows in a slot-holding status
@@ -63,7 +66,7 @@ class BusyInterval:
     source: str              # 'task' | 'work' | 'booking' | 'block'
     label: str = ""          # title / reason — hide from non-admin viewers
     ref_id: str = ""
-    all_day: bool = False    # whole-local-day span (ICS VALUE=DATE); busy_intervals() no longer emits these for tasks
+    all_day: bool = False    # whole-local-day span (ICS VALUE=DATE); display-only, emitted only with include_all_day=True
 
     def overlaps(self, start: datetime, end: datetime) -> bool:
         return self.start < end and self.end > start
@@ -94,7 +97,8 @@ def _as_utc(value) -> Optional[datetime]:
     return value.astimezone(timezone.utc)
 
 
-def _busy_sync(engine, user_id: str, start: datetime, end: datetime) -> List[BusyInterval]:
+def _busy_sync(engine, user_id: str, start: datetime, end: datetime,
+               include_all_day: bool = False) -> List[BusyInterval]:
     start = _as_utc(start)
     end = _as_utc(end)
     if start is None or end is None or start >= end:
@@ -138,7 +142,14 @@ def _busy_sync(engine, user_id: str, start: datetime, end: datetime) -> List[Bus
                 continue
             if getattr(row, "deadline_all_day", False):
                 # дедлайн без времени («до пятницы») — дело «на этот день», а не встреча в
-                # конкретный час: слоты не режет (раньше блокировал весь МСК-день)
+                # конкретный час: слоты не режет. Для показа (календарь/ICS) отдаём как
+                # all_day-интервал на весь МСК-день, но только по запросу include_all_day.
+                if include_all_day:
+                    day_start, day_end = _all_day_span(d)
+                    iv = BusyInterval(day_start, day_end, "task", row.title or "Задача",
+                                       str(row.id), all_day=True)
+                    if iv.overlaps(start, end):
+                        out.append(iv)
                 continue
             # #241: своя длительность задачи, если Кай её выставила — иначе дефолт 1ч
             dur = timedelta(minutes=row.duration_min) if row.duration_min else default_dur
@@ -228,9 +239,14 @@ async def busy_intervals(
     end: datetime,
     *,
     engine=None,
+    include_all_day: bool = False,
 ) -> List[BusyInterval]:
-    """All intervals the owner is committed during [start, end), sorted."""
+    """All intervals the owner is committed during [start, end), sorted.
+
+    `include_all_day=True` additionally returns date-only task deadlines as
+    `all_day` whole-day intervals — for display (calendar, ICS) only; they are
+    never a commitment, so slot/clash/public-availability callers leave it off."""
     if engine is None:
         from core.db import get_engine
         engine = get_engine()
-    return await asyncio.to_thread(_busy_sync, engine, user_id, start, end)
+    return await asyncio.to_thread(_busy_sync, engine, user_id, start, end, include_all_day)

@@ -135,7 +135,7 @@ async def booking_feed(token: str) -> Response:
     if not uid:
         raise HTTPException(status_code=404, detail="not found")
     now = datetime.now(timezone.utc)
-    ivs = await busy_intervals(uid, now - _FEED_WINDOW_BACK, now + _FEED_WINDOW_FWD)
+    ivs = await busy_intervals(uid, now - _FEED_WINDOW_BACK, now + _FEED_WINDOW_FWD, include_all_day=True)
     events = [
         IcsEvent(
             uid=f"booking-{iv.source}-{iv.ref_id or id(iv)}@heylark",
@@ -178,7 +178,7 @@ async def booking_calendar(
         return {"role": p.role, "events": []}
     now = datetime.now(_UTC)
     start = now - timedelta(days=back)
-    ivs = await busy_intervals(uid, start, now + timedelta(days=days))
+    ivs = await busy_intervals(uid, start, now + timedelta(days=days), include_all_day=True)
     out = []
     for iv in ivs:
         e = {"start": iv.start.isoformat(), "end": iv.end.isoformat()}

@@ -196,10 +196,10 @@ def alert_rescheduled(task_id: str, title: str, old: tuple, new: tuple) -> str:
 
 # ── пересечение с бронями друзей (только предупреждение, ничего не блокируется и не меняется) ─────────────────────
 
-# Длительность и «весь день» берутся из того же места, что и расчёт занятости Zarya (core/booking/busy.py), чтобы
-# предупреждение совпадало с тем, что увидят друзья в календаре записи: задача со временем занимает duration_min или
-# DEFAULT_BUSY_MINUTES (60), задача без времени весь локальный день в зоне показа (_DISPLAY_TZ, жёстко МСК).
-from core.booking.busy import DEFAULT_BUSY_MINUTES, _all_day_span  # noqa: E402
+# Длительность берётся из того же места, что и расчёт занятости Zarya (core/booking/busy.py), чтобы предупреждение
+# совпадало с тем, что режет слоты друзей: задача со временем занимает duration_min или DEFAULT_BUSY_MINUTES (60),
+# задача без времени (дата без часа) ничего не занимает и пересечения не даёт.
+from core.booking.busy import DEFAULT_BUSY_MINUTES  # noqa: E402
 from core.booking.tables import BLOCKING_BOOKING_STATUSES  # noqa: E402
 
 _UTC = timezone.utc
@@ -218,10 +218,10 @@ class Conflict:
         return {"date": self.date, "starts": self.starts, "ends": self.ends}
 
 
-def task_interval(d: date, hhmm: Optional[str], duration_min: Optional[int], tz_offset: int) -> tuple:
-    """[начало, конец) занятости задачи в UTC так, как её считает busy.py."""
+def task_interval(d: date, hhmm: Optional[str], duration_min: Optional[int], tz_offset: int) -> Optional[tuple]:
+    """[начало, конец) занятости задачи в UTC так, как её считает busy.py; None — задача без времени ничего не занимает."""
     if not hhmm:
-        return _all_day_span(datetime(d.year, d.month, d.day, tzinfo=_UTC))      # как в busy.py для deadline_all_day
+        return None                                                             # как в busy.py для deadline_all_day
     h, m = hhmm.split(":")
     start = datetime(d.year, d.month, d.day, int(h), int(m), tzinfo=timezone(timedelta(hours=tz_offset))).astimezone(_UTC)
     return start, start + timedelta(minutes=duration_min or DEFAULT_BUSY_MINUTES)

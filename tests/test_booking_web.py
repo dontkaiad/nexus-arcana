@@ -82,6 +82,28 @@ def test_calendar_admin_gets_title(_env):
     assert "юрист" in titles
 
 
+def test_calendar_and_feed_ask_for_all_day_tasks_but_public_view_does_not():
+    """Календарь и ICS-лента показывают задачи без времени (include_all_day=True); публичная
+    занятость и слоты — нет (такая задача слоты не блокирует)."""
+    from miniapp.backend.routes.booking import feed_token
+    mock = AsyncMock(return_value=[])
+    with patch("miniapp.backend.routes.booking._owner_user_id", AsyncMock(return_value="uid-1")), \
+         patch("miniapp.backend.routes.booking.busy_intervals", mock), \
+         patch("miniapp.backend.routes.booking.free_slots", AsyncMock(return_value=[])), \
+         patch("core.config.config.allowed_ids", [111]), \
+         patch("core.config.config.session_secret", "test-secret"), \
+         patch("core.user_manager.get_user_id", AsyncMock(return_value="uid-1")):
+        c = TestClient(app)
+        assert c.get("/api/booking/calendar").status_code == 200
+        assert mock.call_args.kwargs.get("include_all_day") is True
+        mock.reset_mock()
+        assert c.get(f"/feed/{feed_token('uid-1')}.ics").status_code == 200
+        assert mock.call_args.kwargs.get("include_all_day") is True
+        mock.reset_mock()
+        assert c.get("/api/booking/public?context=friends").status_code == 200
+        assert not mock.call_args.kwargs.get("include_all_day")
+
+
 def test_me_and_tip(_env):
     assert _env.get("/api/booking/me").json()["role"] == "guest"
     assert "tip" in _env.get("/api/booking/tip").json()

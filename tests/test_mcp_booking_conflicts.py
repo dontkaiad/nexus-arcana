@@ -94,17 +94,15 @@ def test_conflict_times_are_reported_in_the_owners_local_time():
     assert new_task("10:00")["conflicts"] == [{"date": day(3), "starts": "10:15", "ends": "10:45"}]
 
 
-@pytest.mark.parametrize("b_start,b_end,expected", [
-    ((3, 0, 30), (3, 1, 0), True),            # ночью того же дня
-    ((3, 23, 0), (3, 23, 30), True),          # поздно вечером того же дня
-    ((2, 23, 0), (3, 0, 0), False),           # заканчивается ровно в полночь: смежно
-    ((3, 23, 30), (4, 0, 30), True),          # начинается в этот день, кончается после полуночи
-    ((4, 0, 0), (4, 1, 0), False),            # начинается ровно в полночь следующего дня
+@pytest.mark.parametrize("b_start,b_end", [
+    ((3, 0, 30), (3, 1, 0)),            # ночью того же дня
+    ((3, 12, 0), (3, 13, 0)),           # посреди дня
+    ((3, 23, 0), (3, 23, 30)),          # поздно вечером того же дня
 ])
-def test_an_all_day_task_overlaps_any_booking_that_day(b_start, b_end, expected):
+def test_an_all_day_task_overlaps_no_booking(b_start, b_end):
     make_booking(at(*b_start), at(*b_end))                               # смещения в днях: даты считаются при запуске, не при сборе
-    out = new_task(hhmm=None)                                            # срок без времени = весь день (день 3)
-    assert bool(out["conflicts"]) is expected, out["conflicts"]
+    out = new_task(hhmm=None)                                            # срок без времени (день 3) — как в busy.py, ничего не занимает
+    assert out["conflicts"] == []
 
 
 def test_task_duration_from_duration_min_is_used_on_reschedule():
@@ -136,8 +134,9 @@ def test_a_past_booking_does_not_count_but_one_in_progress_does():
     assert r.status_code == 201 and r.json()["conflicts"] == []
     now = datetime.now(timezone.utc).replace(second=0, microsecond=0)
     make_booking(now - timedelta(minutes=30), now + timedelta(minutes=30))                        # идёт сейчас
-    today_local = local_now().date().isoformat()
-    r = create({"title": "сегодня на весь день", "deadline_date": today_local})
+    soon = local_now() + timedelta(minutes=10)                                                   # задача со временем: [сейчас+10, +70) пересекает бронь
+    r = create({"title": "сегодня в конкретное время", "deadline_date": soon.date().isoformat(),
+                "deadline_time": soon.strftime("%H:%M")})
     assert r.status_code == 201 and len(r.json()["conflicts"]) == 1
 
 
@@ -258,13 +257,12 @@ def test_find_conflicts_is_strict_and_ignores_non_blocking_and_past():
     assert "name" not in got[0].public()
 
 
-def test_the_task_interval_follows_busy_py_one_hour_by_default_and_the_whole_local_day():
+def test_the_task_interval_follows_busy_py_one_hour_by_default_and_nothing_without_a_time():
     from datetime import date
     s, e = rules.task_interval(date(2030, 1, 1), "10:00", None, 3)
     assert (e - s) == timedelta(minutes=60) and s == datetime(2030, 1, 1, 7, 0, tzinfo=timezone.utc)
     assert rules.task_interval(date(2030, 1, 1), "10:00", 45, 3)[1] - s == timedelta(minutes=45)
-    s, e = rules.task_interval(date(2030, 1, 1), None, None, 3)
-    assert (e - s) == timedelta(days=1) and s == datetime(2029, 12, 31, 21, 0, tzinfo=timezone.utc)
+    assert rules.task_interval(date(2030, 1, 1), None, None, 3) is None   # без времени — не занимает (busy.py)
 
 
 def test_the_write_token_still_opens_only_the_two_posts_after_this_change():

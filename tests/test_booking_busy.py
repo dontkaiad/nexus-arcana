@@ -99,6 +99,24 @@ async def test_deadline_without_time_does_not_block():
 
 
 @pytest.mark.asyncio
+async def test_include_all_day_returns_date_only_task_as_whole_day_for_display():
+    """Для календаря/ICS (include_all_day=True) задача без времени видна как all_day на весь МСК-день;
+    слоты по умолчанию её не видят."""
+    eng = _make_engine()
+    ns = _status_id(eng, "task_status", "Not started")
+    with eng.begin() as c:
+        c.execute(sa.text(
+            "INSERT INTO tasks (title, deadline, status_id, user_id, deadline_all_day) VALUES "
+            "('до пятницы', '2026-09-18 00:00:00+00:00', :s, 'u1', 1)"), {"s": ns})
+    assert await _run(eng, start=T0, end=T0 + timedelta(days=7)) == []
+    res = await busy_intervals("u1", T0, T0 + timedelta(days=7), engine=eng, include_all_day=True)
+    assert len(res) == 1 and res[0].all_day is True and res[0].source == "task"
+    # MSK midnight of 2026-09-18 == 2026-09-17T21:00:00Z; a full day long.
+    assert res[0].start == datetime(2026, 9, 17, 21, 0, tzinfo=UTC)
+    assert res[0].end == datetime(2026, 9, 18, 21, 0, tzinfo=UTC)
+
+
+@pytest.mark.asyncio
 async def test_reminder_only_task_is_not_busy():
     eng = _make_engine()
     ns = _status_id(eng, "task_status", "Not started")

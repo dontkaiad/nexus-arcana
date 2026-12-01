@@ -59,8 +59,8 @@ letters or a client named only by a description; it is a guard against slips, no
   `day_agenda`). A work enters the owner's busy view **only through `works.scheduled_at`** (and booking-created works). The only
   writers of that column are `core/booking/linkage.py` (bookings) and `PgWorksRepo._slot_fields`, which sets `scheduled_at` and
   `duration_min = 60` only for a category containing "Ритуал" or "Расклад" **and** an explicit local time other than 00:00.
-  So: a practice with a date and no time takes **no slot, not an hour and not the day**, in any of the six categories (unlike a
-  Nexus task, whose all-day deadline blocks the whole day); a practice with a time in any category but spread and ritual takes none;
+  So: a practice with a date and no time takes **no slot, not an hour and not the day**, in any of the six categories (like a
+  Nexus task with an all-day deadline, which also blocks nothing); a practice with a time in any category but spread and ritual takes none;
   a spread or ritual with a time takes one hour, exactly like one made by the bot. Tests run every category with and without time
   against the real `busy_intervals` and `day_agenda` and compare them before and after. A closed work gives its slot back.
 - **Overlap warning (as in ADR-0039 D2).** If the practice took a slot, the final time is compared with bookings that hold a slot
