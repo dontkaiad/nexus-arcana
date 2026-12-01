@@ -25,7 +25,9 @@ from nexus.repos.tasks_repo import _repo
 from nexus.handlers.utils import react
 from core.layout import maybe_convert
 from core.utils import cancel_button, secondary_button
-from core.task_reminder_msg import save_task_reminder, delete_task_reminder
+from core.task_reminder_msg import (
+    save_task_reminder, delete_task_reminder, save_fired_reminder, get_fired_reminder, delete_fired_reminder,
+)
 from core.reminder_scheduler import ReminderAdapter, ReminderItem, ReminderScheduler, shift_cycle
 from core.duration import parse_duration_minutes, format_duration
 from core.location import (
@@ -351,10 +353,22 @@ class _NexusReminderAdapter(ReminderAdapter):
         return await asyncio.to_thread(_care.is_muted, raw, tz_offset)
 
     async def on_fire(self, task_id: str) -> None:
+        # Одноразовое напоминание очистится сразу после отправки — запоминаем, на какое время оно
+        # стояло, чтобы «⏳ Отложить» посчитал дельту (и сдвинул дедлайн/бронь на неё).
+        try:
+            page = await _repo.retrieve_page(task_id)
+            if page and page.reminder:
+                await save_fired_reminder(task_id, page.reminder)
+        except Exception as e:
+            logger.warning("on_fire: fired reminder not saved for %s: %s", task_id, e)
         await _repo.set_in_progress(task_id)
 
     async def after_sent(self, task_id: str, first_message, title: str) -> None:
         await save_task_reminder(task_id, first_message.chat.id, first_message.message_id, title)
+        # Плашка «⏰ Дедлайн» — это уже не отложка напоминания: прежнее сработавшее время
+        # нельзя брать за основу дельты (иначе дедлайн уедет на часы лишнего).
+        if str(getattr(first_message, "text", "") or "").startswith("⏰ Дедлайн"):
+            await delete_fired_reminder(task_id)
 
     async def clear_reminder(self, task_id: str) -> None:
         await _repo.clear_reminder(task_id)
@@ -951,6 +965,7 @@ async def handle_last_task_clarify(
     response_text = ""
     reschedule_reminder: Optional[tuple] = None
     shift_reminder: Optional[str] = None   # новое напоминание, которое тащит за собой дедлайн
+    shift_fired_wall = ""                  # время сработавшего напоминания (если в PG его уже нет)
 
     # Существующие значения задачи — недостающую часть (дату или время)
     # правка берёт оттуда, а не из «сегодня» (иначе «напоминание на 15 часов»
@@ -985,9 +1000,11 @@ async def handle_last_task_clarify(
         if dt_str:
             run_dt = datetime.strptime(dt_str[:16], "%Y-%m-%dT%H:%M") if "T" in dt_str \
                 else datetime.strptime(dt_str, "%Y-%m-%d")
-            if _deadline_shift_for_reminder(page, tz_offset, dt_str):
-                # есть напоминание и дедлайн со временем → двигаем оба (и бронь) через _move_deadline
-                shift_reminder = dt_str
+            fired_wall = await _fired_reminder_wall(page_id, page, tz_offset)
+            if _deadline_shift_for_reminder(page, tz_offset, dt_str, fired_wall):
+                # есть (или только что сработало) напоминание и дедлайн со временем → двигаем оба
+                # (и бронь) через _move_deadline
+                shift_reminder, shift_fired_wall = dt_str, fired_wall
             else:
                 update_props["Напоминание"] = _date_with_tz(dt_str, tz_offset)
                 reschedule_reminder = (dt_str, page_id)
@@ -1049,7 +1066,8 @@ async def handle_last_task_clarify(
         if shift_reminder:
             title_str = (page.title if page else "") or "задача"
             response_text = await _reschedule_reminder_with_deadline(
-                message.chat.id, page_id, title_str, shift_reminder, tz_offset, page=page) or ""
+                message.chat.id, page_id, title_str, shift_reminder, tz_offset, page=page,
+                old_rem_wall=shift_fired_wall) or ""
             if not response_text:
                 return False
             reschedule_reminder = (shift_reminder, page_id)   # плашку регистрируем как «живое напоминание»
@@ -2440,17 +2458,32 @@ async def _update_notion_on_reschedule(task_id: str, new_reminder: str, tz_offse
         logger.error("_update_notion_on_reschedule error: %s", e)
 
 
-def _deadline_shift_for_reminder(page, tz_offset: int, new_reminder: str) -> Optional[str]:
+async def _fired_reminder_wall(task_id: str, page, tz_offset: int) -> str:
+    """Локальное время сработавшего напоминания (из SQLite), если в PG напоминания уже нет; иначе ''.
+    Живое напоминание в PG всегда главнее (его могли поставить заново после срабатывания)."""
+    if not task_id or (page is not None and getattr(page, "reminder", "")):
+        return ""
+    try:
+        iso = await get_fired_reminder(task_id)
+        return _to_local_wall(iso, tz_offset) if iso else ""
+    except Exception as e:
+        logger.warning("_fired_reminder_wall failed for %s: %s", task_id, e)
+        return ""
+
+
+def _deadline_shift_for_reminder(page, tz_offset: int, new_reminder: str, old_rem_wall: str = "") -> Optional[str]:
     """Новый дедлайн ('YYYY-MM-DDTHH:MM'), если перенос напоминания должен утащить его за собой.
 
     Правило: у задачи есть И старое напоминание, И дедлайн со временем → дедлайн сдвигается
-    на ту же дельту (new_reminder − old_reminder). Дедлайн «на весь день» и задача без старого
-    напоминания дедлайн не двигают (там работает только _update_notion_on_reschedule: «новое
-    напоминание позже даты дедлайна»). Перенос в прошлое дедлайн тоже не двигает."""
+    на ту же дельту (new_reminder − old_reminder). «Старое» напоминание — живое из PG, а если оно
+    уже сработало и очищено — время сработавшего (old_rem_wall, см. _fired_reminder_wall). Дедлайн
+    «на весь день» и задача без старого напоминания дедлайн не двигают (там работает только
+    _update_notion_on_reschedule: «новое напоминание позже даты дедлайна»). Перенос в прошлое
+    дедлайн тоже не двигает."""
     try:
-        if not page or not page.deadline or not page.reminder or getattr(page, "deadline_all_day", False):
+        if not page or not page.deadline or getattr(page, "deadline_all_day", False):
             return None
-        old_rem = _to_local_wall(page.reminder, tz_offset)
+        old_rem = _to_local_wall(page.reminder, tz_offset) if page.reminder else (old_rem_wall or "")
         old_dl = _deadline_wall(page, tz_offset)
         if not old_rem or "T" not in (old_dl or "") or not _is_future_dt(new_reminder, tz_offset):
             return None
@@ -2474,7 +2507,8 @@ def _reminder_shift_line(mv: "_DeadlineMove") -> str:
 
 
 async def _reschedule_reminder_with_deadline(chat_id: int, task_id: str, title: str, new_reminder: str,
-                                             tz_offset: int, page=None) -> Optional[str]:
+                                             tz_offset: int, page=None,
+                                             old_rem_wall: Optional[str] = None) -> Optional[str]:
     """Перенос напоминания, который сдвигает и дедлайн (и бронь Зари) на ту же дельту.
 
     Всё делает _move_deadline (напоминание на ту же дельту = ровно new_reminder, jobs,
@@ -2487,10 +2521,15 @@ async def _reschedule_reminder_with_deadline(chat_id: int, task_id: str, title: 
         except Exception as e:
             logger.warning("_reschedule_reminder_with_deadline: retrieve_page failed: %s", e)
             return None
-    new_dl = _deadline_shift_for_reminder(page, tz_offset, new_reminder)
+    fired = old_rem_wall if old_rem_wall is not None else await _fired_reminder_wall(task_id, page, tz_offset)
+    new_dl = _deadline_shift_for_reminder(page, tz_offset, new_reminder, fired)
     if not new_dl:
         return None
-    mv = await _move_deadline(chat_id, page, task_id, title, new_dl, tz_offset)
+    mv = await _move_deadline(chat_id, page, task_id, title, new_dl, tz_offset, old_rem_wall=fired)
+    try:
+        await delete_fired_reminder(task_id)                  # использована: следующая отложка считает от нового напоминания
+    except Exception as e:
+        logger.warning("delete_fired_reminder failed for %s: %s", task_id, e)
     return _reminder_shift_line(mv)
 
 
@@ -3393,7 +3432,7 @@ class _DeadlineMove:
 
 
 async def _move_deadline(chat_id: int, page, page_id: str, label: str, new_iso: str,
-                         tz_offset: int) -> _DeadlineMove:
+                         tz_offset: int, old_rem_wall: str = "") -> _DeadlineMove:
     """Единая логика переноса дедлайна: двигает напоминание на ту же дельту, пишет в PG,
     пересоздаёт jobs и, если задача слинкована с бронью Зари, двигает бронь (друг получает
     уведомление). Зовут _edit_deadline («перенеси дедлайн») и перенос напоминания
@@ -3403,7 +3442,8 @@ async def _move_deadline(chat_id: int, page, page_id: str, label: str, new_iso: 
     old_all_day = bool(page and page.deadline_all_day)
 
     # напоминание — на ту же дельту; тип дедлайна сменился (весь день ↔ время) → дефолт
-    old_rem = _to_local_wall(page.reminder, tz_offset) if page and page.reminder else ""
+    # old_rem_wall — время только что сработавшего напоминания (в PG его уже нет): считаем дельту от него
+    old_rem = _to_local_wall(page.reminder, tz_offset) if page and page.reminder else (old_rem_wall or "")
     new_rem: Optional[str] = None
     rem_changed = False
     if old_rem and old_wall:

@@ -35,6 +35,18 @@ _TABLE_DDL = """
 # Telegram запрещает editMessageText для сообщений старше 48ч.
 _TTL = 47 * 3600
 
+# Время только что СРАБОТАВШЕГО напоминания. Одноразовое напоминание после отправки
+# очищается в PG, и «⏳ Отложить» уже не знает, от чего считать дельту переноса (дедлайн и
+# бронь должны уехать на ту же дельту). Отдельная таблица (не task_reminder_msg): плашку
+# гасят/удаляют при «❌ Не сделал» ДО того, как приходит ответ с новым временем.
+_FIRED_DDL = """
+    CREATE TABLE IF NOT EXISTS task_fired_reminder (
+        task_id      TEXT NOT NULL PRIMARY KEY,
+        reminder_iso TEXT NOT NULL,
+        fired_at     REAL NOT NULL
+    )
+"""
+
 
 async def _ensure_table() -> None:
     async with aiosqlite.connect(DB_PATH) as db:
@@ -113,4 +125,45 @@ async def delete_task_reminder(task_id: str) -> None:
     await _ensure_table()
     async with aiosqlite.connect(DB_PATH) as db:
         await db.execute("DELETE FROM task_reminder_msg WHERE task_id=?", (task_id,))
+        await db.commit()
+
+
+async def save_fired_reminder(task_id: str, reminder_iso: str) -> None:
+    """Запомнить, на какое время было назначено сработавшее напоминание (ISO как в PG)."""
+    if not task_id or not reminder_iso:
+        return
+    async with aiosqlite.connect(DB_PATH) as db:
+        await db.execute(_FIRED_DDL)
+        await db.execute(
+            "INSERT OR REPLACE INTO task_fired_reminder (task_id, reminder_iso, fired_at) VALUES (?, ?, ?)",
+            (task_id, reminder_iso, time.time()),
+        )
+        await db.commit()
+
+
+async def get_fired_reminder(task_id: str) -> Optional[str]:
+    """Время сработавшего напоминания или None (нет записи / старше 47ч)."""
+    if not task_id:
+        return None
+    async with aiosqlite.connect(DB_PATH) as db:
+        await db.execute(_FIRED_DDL)
+        async with db.execute(
+            "SELECT reminder_iso, fired_at FROM task_fired_reminder WHERE task_id=?", (task_id,),
+        ) as cursor:
+            row = await cursor.fetchone()
+    if not row:
+        return None
+    reminder_iso, fired_at = row
+    if time.time() - fired_at > _TTL:
+        await delete_fired_reminder(task_id)
+        return None
+    return reminder_iso
+
+
+async def delete_fired_reminder(task_id: str) -> None:
+    if not task_id:
+        return
+    async with aiosqlite.connect(DB_PATH) as db:
+        await db.execute(_FIRED_DDL)
+        await db.execute("DELETE FROM task_fired_reminder WHERE task_id=?", (task_id,))
         await db.commit()

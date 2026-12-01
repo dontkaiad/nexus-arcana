@@ -20,9 +20,17 @@ from nexus.repos.pg_tasks_repo import Task
 
 TZ = 3
 UID = 880_001
+FIRED_ISO = "2030-01-01T16:00:00+03:00"
 OLD_REM = "2030-01-01T16:00"
 NEW_REM = "2030-01-01T17:00"                       # +1 час
 LINE = "✅ Напоминание → 2030-01-01 17:00 · 📌 Дедлайн → 2030-01-01 18:00"
+
+
+@pytest.fixture(autouse=True)
+def _isolated_sqlite(tmp_path):
+    """Время сработавшего напоминания живёт в SQLite — каждому тесту своя база."""
+    with patch("core.task_reminder_msg.DB_PATH", str(tmp_path / "task_reminder_msg.db")):
+        yield
 
 
 def _task(**kw):
@@ -164,3 +172,131 @@ async def test_last_task_clarify_shifts_deadline_too():
     rm.assert_called_once_with("9")
     assert msg.answer.await_args.args[0] == LINE
     save.assert_awaited_once()
+
+
+# ── напоминание уже СРАБОТАЛО и очищено в PG: «⏳ Отложить» считает дельту от него ────────────────
+
+async def _fire(task):
+    """Срабатывание напоминания как в движке: on_fire (запоминает время) → отправка → clear_reminder."""
+    repo = MagicMock(retrieve_page=AsyncMock(return_value=task), set_in_progress=AsyncMock())
+    with patch.object(T, "_repo", repo):
+        await T._NexusReminderAdapter().on_fire(task.id)
+
+
+def _after_fire(task):
+    """Задача такой, какой её видит «Отложить» после срабатывания: напоминание очищено."""
+    return _task(id=task.id, deadline=task.deadline, reminder="", deadline_all_day=task.deadline_all_day)
+
+
+@pytest.mark.asyncio
+async def test_fired_reminder_postpone_one_hour_shifts_deadline_and_stale_ping_is_gone():
+    """Основной сценарий: напоминание сработало (в PG его уже нет) → «отложить на час» →
+    дедлайн +1ч, пинг «Дедлайн» по старому часу не придёт, reminder_ стоит на новом времени."""
+    from apscheduler.schedulers.asyncio import AsyncIOScheduler
+    task = _task()
+    await _fire(task)
+    sched = AsyncIOScheduler()
+    old = datetime(2029, 12, 31, tzinfo=timezone.utc)
+    sched.add_job(lambda: None, "date", run_date=old, id="deadline_9")          # пинг по старому дедлайну (17:00)
+    with patch.object(T, "_scheduler", sched), patch.object(T, "_bot", MagicMock()):
+        msg, repo, upd, rb, _, _ = await _postpone(_after_fire(task), fake_jobs=True)
+    props = [c.args[1] for c in repo.set_props.await_args_list]
+    assert "2030-01-01T18:00" in str(props[0]["Дедлайн"])                         # 17:00 + 1ч
+    assert "2030-01-01T17:00" in str(props[1]["Напоминание"])
+    assert msg.answer.await_args.args[0] == LINE
+    assert sched.get_job("deadline_9") is None
+    job = sched.get_job("reminder_9")
+    assert job is not None and job.trigger.run_date == datetime(2030, 1, 1, 14, tzinfo=timezone.utc)
+    upd.assert_not_awaited()
+    from core.task_reminder_msg import get_fired_reminder
+    assert await get_fired_reminder("9") is None                                  # использована
+
+
+@pytest.mark.asyncio
+async def test_fired_reminder_postpone_moves_linked_booking_and_notifies_friend():
+    task = _task()
+    await _fire(task)
+    msg, _, _, rb, notify, _ = await _postpone(_after_fire(task), booking=_booking())
+    rb.assert_awaited_once()
+    assert rb.await_args.args[1] == datetime(2030, 1, 1, 15, tzinfo=timezone.utc)   # 18:00 МСК
+    notify.assert_awaited_once()
+    assert msg.answer.await_args.args[0] == LINE + " · 🗓 Бронь тоже перенесена"
+
+
+@pytest.mark.asyncio
+async def test_fired_reminder_postpone_is_measured_from_the_fired_time_not_from_now():
+    """Отложила не сразу: дельта — от времени сработавшего напоминания (зазор напоминание→дедлайн сохраняется)."""
+    task = _task()
+    await _fire(task)
+    msg, repo, _, _, _, _ = await _postpone(_after_fire(task), new_rem="2030-01-01T18:30")   # 16:00 → 18:30 = +2ч30
+    assert "2030-01-01T19:30" in str(repo.set_props.await_args_list[0].args[1]["Дедлайн"])   # 17:00 + 2ч30
+    assert msg.answer.await_args.args[0] == "✅ Напоминание → 2030-01-01 18:30 · 📌 Дедлайн → 2030-01-01 19:30"
+
+
+@pytest.mark.asyncio
+async def test_fired_all_day_deadline_is_still_not_shifted():
+    task = _task(deadline="2030-01-01T00:00:00+03:00", deadline_all_day=True)
+    await _fire(task)
+    msg, repo, upd, _, _, m = await _postpone(_after_fire(task))
+    assert not any("Дедлайн" in c.args[1] for c in repo.set_props.await_args_list)
+    upd.assert_awaited_once()
+    assert msg.answer.await_args.args[0] == "✅ Напоминание перенесено на 2030-01-01 17:00"
+
+
+@pytest.mark.asyncio
+async def test_live_reminder_in_pg_beats_the_fired_record():
+    """Напоминание поставили заново после срабатывания — дельта от живого, а не от старого сработавшего."""
+    await _fire(_task(reminder="2030-01-01T10:00:00+03:00"))                      # сработало в 10:00
+    _, repo, _, _, _, _ = await _postpone(_task())                                # в PG живое 16:00
+    assert "2030-01-01T18:00" in str(repo.set_props.await_args_list[0].args[1]["Дедлайн"])   # +1ч от 16:00
+
+
+@pytest.mark.asyncio
+async def test_deadline_ping_drops_the_fired_record():
+    """Плашка «⏰ Дедлайн» — не отложка напоминания: сработавшее время забываем (иначе дедлайн уедет на часы)."""
+    from core.task_reminder_msg import get_fired_reminder
+    task = _task()
+    await _fire(task)
+    assert await get_fired_reminder("9") == FIRED_ISO
+    reminder_plaque = MagicMock(text="🔔 Напоминание: созвон\n\nСделано?")
+    reminder_plaque.chat.id, reminder_plaque.message_id = UID, 1
+    deadline_plaque = MagicMock(text="⏰ Дедлайн: созвон\n\nСделал?")
+    deadline_plaque.chat.id, deadline_plaque.message_id = UID, 2
+    ad = T._NexusReminderAdapter()
+    await ad.after_sent("9", reminder_plaque, "созвон")
+    assert await get_fired_reminder("9") == FIRED_ISO                             # плашка напоминания запись не трогает
+    await ad.after_sent("9", deadline_plaque, "созвон")
+    assert await get_fired_reminder("9") is None
+    _, repo, upd, _, _, _ = await _postpone(_after_fire(task))                    # без записи — дедлайн не двигаем
+    assert not any("Дедлайн" in c.args[1] for c in repo.set_props.await_args_list)
+
+
+@pytest.mark.asyncio
+async def test_fired_record_survives_restart_and_expires():
+    """Запись в SQLite (не in-memory): читается свежим соединением, а старше TTL — не используется."""
+    from core import task_reminder_msg as trm
+    await trm.save_fired_reminder("9", FIRED_ISO)
+    assert await trm.get_fired_reminder("9") == FIRED_ISO
+    with patch("core.task_reminder_msg.time.time", return_value=datetime(2031, 1, 1).timestamp()):
+        assert await trm.get_fired_reminder("9") is None
+    assert await trm.get_fired_reminder("9") is None                              # просроченная удалена
+
+
+@pytest.mark.asyncio
+async def test_last_task_clarify_after_fire_shifts_deadline_too():
+    task = _task()
+    await _fire(task)
+    msg = _msg("напомни в 17:00")
+    after = _after_fire(task)
+    repo = MagicMock(retrieve_page=AsyncMock(return_value=after), set_props=AsyncMock(), clear_reminder=AsyncMock())
+    with patch.object(T, "_repo", repo), patch.object(T, "_get_user_tz", AsyncMock(return_value=TZ)), \
+         patch.object(T, "_get_effective_tz", AsyncMock(return_value=(TZ, "UTC+3"))), \
+         patch.object(T, "_last_task_get", return_value="9"), patch.object(T, "_last_task_touch"), \
+         patch.object(T, "_is_clarification_not_new_task", return_value=True), \
+         patch.object(T, "_remove_task_jobs"), patch.object(T, "_schedule_reminder", AsyncMock()), \
+         patch.object(T, "save_task_reminder", AsyncMock()), \
+         patch("core.booking.repo.get_booking_by_link", AsyncMock(return_value=None)):
+        ok = await T.handle_last_task_clarify(msg, "напомни в 17:00", UID)
+    assert ok is True
+    assert "2030-01-01T18:00" in str(repo.set_props.await_args_list[0].args[1]["Дедлайн"])
+    assert msg.answer.await_args.args[0] == LINE
