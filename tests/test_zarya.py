@@ -721,6 +721,10 @@ def test_pending_purpose_store_ttl_decode():
     ("запиши меня в пятницу с 19 до 23 др у Ромы", 1, (19, 0), 4.0, "др у Ромы"),
     ("послезавтра в 12:30 на 3ч созвон", 2, (12, 30), 3.0, "созвон"),
     ("завтра в 19", 1, (19, 0), None, ""),
+    # «с N» без «до» — время начала; «на N часа» — длительность; «займи» — глагол брони
+    ("займи меня завтра с 17 часов, встреча с Тучкой на 4 часа", 1, (17, 0), 4.0, "встреча с Тучкой"),
+    ("займи завтра с 17, созвон на 2 часа", 1, (17, 0), 2.0, "созвон"),
+    ("завтра с 17:30 кино", 1, (17, 30), None, "кино"),
 ])
 def test_parse_quick_booking(t, day_delta, hm, hours, note):
     from zarya.formatting import parse_quick_booking
@@ -732,7 +736,8 @@ def test_parse_quick_booking(t, day_delta, hm, hours, note):
     assert q.note == note
 
 
-@pytest.mark.parametrize("t", ["завтра шашлыки", "в 19 шашлыки", "когда у Кай окно", "", "завтра в 25"])
+@pytest.mark.parametrize("t", ["завтра шашлыки", "в 19 шашлыки", "когда у Кай окно", "", "завтра в 25",
+                               "завтра шашлыки с 5 друзьями"])
 def test_parse_quick_booking_needs_date_and_time(t):
     from zarya.formatting import parse_quick_booking
     assert parse_quick_booking(t, date(2026, 10, 29)) is None

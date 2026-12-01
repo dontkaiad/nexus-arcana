@@ -113,10 +113,18 @@ _RANGE_RE = re.compile(
     re.IGNORECASE,
 )
 _AT_RE = re.compile(r"\b(?:в|к)\s+(\d{1,2})(?::(\d{2}))?(?:\s*(?:ч\b|час\w*))?(?!\d)", re.IGNORECASE)
+# «с 17», «с 17 часов», «с 17:30» БЕЗ «до» — это время начала. Голое «с 5» (без «час/ч»)
+# считаем временем, только если за ним конец фразы / знак / «на …»: иначе «шашлыки с 5
+# друзьями» превратились бы в бронь на 05:00.
+_FROM_RE = re.compile(
+    r"\bс\s+(\d{1,2})(?::(\d{2})|\s*(?:ч\b|час\w*)|(?=\s*(?:$|[,.;!?]|на\b)))",
+    re.IGNORECASE,
+)
 _DURATION_RE = re.compile(
     r"(?:\bна\s+)?\b(\d+(?:[.,]\d+)?)\s*(?:ч\b|час\w*)", re.IGNORECASE)
 _FILLER_RE = re.compile(
-    r"\b(?:запиши|записать|запишите|забронируй|забронировать|поставь|меня|мне|пожалуйста|плиз)\b",
+    r"\b(?:запиши|записать|запишите|забронируй|забронировать|поставь|займи|займите|занять|"
+    r"меня|мне|пожалуйста|плиз)\b",
     re.IGNORECASE,
 )
 
@@ -154,7 +162,7 @@ def parse_quick_booking(text: str, today: date) -> Optional[QuickBooking]:
         hour, minute = h1, m1
         t = t[:m.start()] + " " + t[m.end():]
     else:
-        m = _AT_RE.search(t)
+        m = _AT_RE.search(t) or _FROM_RE.search(t)
         if not m:
             return None
         hour, minute = int(m.group(1)), int(m.group(2) or 0)
@@ -187,10 +195,30 @@ def wants_agenda(text: str) -> bool:
     return bool(_AGENDA_RE.search(t)) and not _SLOTS_WORDS_RE.search(t)
 
 
-def agenda_range(text: str, today: date) -> "tuple[date, date]":
-    """Диапазон дней повестки: «неделя» → 7 дней, назван день → он, иначе сегодня."""
+_DDMM_RE = re.compile(r"(?<![\d.])(\d{1,2})\.(\d{2})(?![\d.:])")
+
+
+def date_from_bot_reply(reply_text: str, today: date) -> Optional[date]:
+    """Первая дата DD.MM в тексте сообщения бота («Не, во вторник (02.12) не выйдет»,
+    «ср 02.12 17:00–21:00»). Год — ближайший к today: если дата ушла дальше чем на
+    полгода назад, значит речь про следующий год."""
+    for m in _DDMM_RE.finditer(reply_text or ""):
+        day, month = int(m.group(1)), int(m.group(2))
+        try:
+            d = date(today.year, month, day)
+        except ValueError:
+            continue
+        if (today - d).days > 183:
+            d = date(today.year + 1, month, day)
+        return d
+    return None
+
+
+def agenda_range(text: str, today: date, reply_text: str = "") -> "tuple[date, date]":
+    """Диапазон дней повестки: «неделя» → 7 дней, назван день → он; дня в тексте нет,
+    но это reply на сообщение бота с датой DD.MM → она; иначе сегодня."""
     t = text or ""
-    asked = extract_asked_date(t, today)
+    asked = extract_asked_date(t, today) or date_from_bot_reply(reply_text, today)
     if _WEEK_RE.search(t):
         start = asked or today
         return start, start + timedelta(days=6)

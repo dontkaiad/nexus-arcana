@@ -133,6 +133,24 @@ def test_agenda_range():
     assert agenda_range("что у меня на неделе", TUE) == (TUE, TUE + timedelta(days=6))
 
 
+def test_agenda_range_takes_date_from_bot_reply():
+    # даты в тексте нет, но это reply на сообщение Зари с датой → берём её, а не сегодня
+    reply = "Не, во вторник (02.12) не выйдет — плотно занята 💅"
+    assert agenda_range("а что у меня?", TUE, reply) == (date(TUE.year, 12, 2),) * 2
+    assert agenda_range("что у меня на неделе", TUE, "ср 02.12 17:00–21:00") == (
+        date(TUE.year, 12, 2), date(TUE.year, 12, 8))
+    # явная дата в тексте приоритетнее reply
+    assert agenda_range("задачи на завтра", TUE, reply) == (TUE + timedelta(days=1),) * 2
+    # в reply нет даты (время 17.30 / мусор) → сегодня
+    assert agenda_range("что у меня", TUE, "Записала на 17:30, версия 1.2.3") == (TUE, TUE)
+
+
+def test_date_from_bot_reply_rolls_to_next_year():
+    from zarya.formatting import date_from_bot_reply
+    assert date_from_bot_reply("пн 05.01", date(2026, 12, 28)) == date(2027, 1, 5)
+    assert date_from_bot_reply("пн 31.02", date(2026, 12, 1)) is None
+
+
 # ── formatting ───────────────────────────────────────────────────────────────
 
 def _item(kind, title, start, end=None, all_day=False, day=TUE):

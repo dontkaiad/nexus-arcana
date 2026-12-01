@@ -608,7 +608,12 @@ async def _show_agenda(msg: Message) -> None:
         await msg.answer("Так, минутку — данные Кай сейчас недоступны. Загляни чуть позже 💅")
         return
     today = datetime.now(MSK).date()
-    day_from, day_to = agenda_range(msg.text or "", today)
+    # reply на сообщение самой Зари с датой («(02.12)») — «а что у меня в этот день?»
+    reply = getattr(msg, "reply_to_message", None)
+    reply_text = ""
+    if reply and getattr(reply, "from_user", None) and reply.from_user.id == getattr(msg.bot, "id", None):
+        reply_text = reply.text or ""
+    day_from, day_to = agenda_range(msg.text or "", today, reply_text)
     items = await day_agenda(uid, day_from, day_to)
     await msg.answer(format_agenda(items, day_from, day_to, today))
 
