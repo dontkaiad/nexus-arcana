@@ -3,7 +3,7 @@ duration at all — even after `nexus/handlers/tasks.py` started building
 `props["Длительность"]` at task-creation time, the repo silently dropped it
 (only the separate post-creation edit path, `_set_props_sync`'s
 `field == "Длительность"` branch, ever wrote `duration_min`). Confirmed via
-a real prod task ("встреча с Анубис", "длительность 2 часа") whose
+a real prod task ("встреча с Енотом", "длительность 2 часа") whose
 `duration_min` stayed NULL after creation.
 
 Privacy: synthetic title.
@@ -57,7 +57,7 @@ async def test_create_persists_duration_from_props():
          patch.object(R, "_category_id", {"💳 Прочее": 1}):
         repo = R.PgTasksRepo()
         props = {
-            "Задача": _title("встреча с Анубис"),
+            "Задача": _title("встреча с Енотом"),
             "Статус": {"status": {"name": "Not started"}},
             "Приоритет": _select("🟡 Важно"),
             "Категория": _select("💳 Прочее"),

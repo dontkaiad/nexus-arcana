@@ -16,7 +16,7 @@ def test_primary_name_and_other_alias_prefixes():
 
 
 def test_multiword_alias_words_count():
-    assert owner_fact("Островская: любит чай", "Ульяна | Ульяна Островская", 5) == "Ульяна: любит чай"
+    assert owner_fact("Туманская: любит чай", "Ульяна | Ульяна Туманская", 5) == "Ульяна: любит чай"
 
 
 def test_unrelated_prefix_and_meaningful_colons_are_kept():

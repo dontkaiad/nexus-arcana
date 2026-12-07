@@ -346,18 +346,18 @@ def test_attribution_by_quote_end_to_end(world):
 
 def test_manual_overrides_delete_misc_self_person(world):
     sc, me, mem = world["sc"], world["me"], world["mem"]
-    ilya = prepo.create(MARK, "Илья", [], status="confirmed")
+    prohor = prepo.create(MARK, "Прохор", [], status="confirmed")
     junk = mem("в процессе", "🦋 СДВГ", "x1", None, "confirmed")
     misc = mem("Arcana — бот", "💡 Инсайт", "x2", None, "confirmed")
     to_self = mem("любит Олега", "👥 Люди", "x3", None, "confirmed", "Олег")
-    card = mem("Илья друг, есть ключи", "👥 Люди", "x4", None, "confirmed")
+    card = mem("Прохор друг, есть ключи", "👥 Люди", "x4", None, "confirmed")
     noname = mem("Дима живёт рядом", "👥 Люди", "x5", None, "confirmed")
-    arg = f"{junk}:delete,{misc}:misc,{to_self}:self,{card}:person:Илья,{noname}:person:Никого"
+    arg = f"{junk}:delete,{misc}:misc,{to_self}:self,{card}:person:Прохор,{noname}:person:Никого"
     with patch.object(sc, "_haiku", _haiku_stub("🗂 Прочее")):
         sc.plan(arg)
     plan = {i["id"]: i for i in json.loads(Path(sc.PLAN).read_text())["legacy"]}
     assert [plan[junk]["to"], plan[misc]["to"], plan[to_self]["to"], plan[card]["to"]] == ["delete", "misc", "self", "person"]
-    assert plan[card]["person_id"] == ilya and plan[noname]["to"] == "misc"       # карточки нет — оставляем как есть
+    assert plan[card]["person_id"] == prohor and plan[noname]["to"] == "misc"       # карточки нет — оставляем как есть
     assert "карточка «Никого» не найдена" in Path(sc.SAMPLE).read_text()
 
     sc.apply()
@@ -366,7 +366,7 @@ def test_manual_overrides_delete_misc_self_person(world):
         assert junk not in left                                                     # удалено
         assert c.execute(text("SELECT count(*) FROM memories_deleted_bak WHERE id=:i"), {"i": junk}).scalar() == 1
     assert left[misc].person_id is None and left[to_self].person_id == me
-    assert left[card].person_id == ilya and left[noname].person_id is None
+    assert left[card].person_id == prohor and left[noname].person_id is None
 
 
 def test_manual_birthday_moves_date_into_person_card(world):

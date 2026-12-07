@@ -98,14 +98,14 @@ def _make_people_engine():
                            connect_args={"check_same_thread": False}, poolclass=StaticPool)
     with eng.begin() as c:
         c.execute(sa.text("CREATE TABLE people (tg_id BIGINT PRIMARY KEY, display_name TEXT)"))
-        c.execute(sa.text("INSERT INTO people VALUES (:t, :n)"), {"t": FRIEND, "n": "Мишган Роман"})
+        c.execute(sa.text("INSERT INTO people VALUES (:t, :n)"), {"t": FRIEND, "n": "Гоша Тестов"})
     return eng
 
 
 @pytest.mark.asyncio
 async def test_get_display_name_found():
     eng = _make_people_engine()
-    assert await get_display_name(FRIEND, engine=eng) == "Мишган Роман"
+    assert await get_display_name(FRIEND, engine=eng) == "Гоша Тестов"
 
 
 @pytest.mark.asyncio

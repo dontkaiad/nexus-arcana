@@ -25,7 +25,7 @@ async def test_handle_task_parsed_converts_duration_text_to_minutes():
     msg.chat = MagicMock(id=777)
     msg.answer = AsyncMock(return_value=MagicMock(message_id=1))
     data = {
-        "title": "встреча с Анубис", "category": "👥 Люди", "priority": "Важно",
+        "title": "встреча с Енотом", "category": "👥 Люди", "priority": "Важно",
         "deadline": "2026-09-15T17:30", "duration": "2 часа", "repeat": "Нет",
     }
 
@@ -33,7 +33,7 @@ async def test_handle_task_parsed_converts_duration_text_to_minutes():
          patch.object(T, "_do_save_task", AsyncMock()) as save, \
          patch.object(T, "_has_remind_word", lambda *a, **k: False):
         await T.handle_task_parsed(
-            msg, data, original_text="встреча с Анубис завтра в 17:30 длительность 2 часа",
+            msg, data, original_text="встреча с Енотом завтра в 17:30 длительность 2 часа",
         )
 
     save.assert_awaited_once()
@@ -65,7 +65,7 @@ async def test_show_task_confirm_preview_displays_duration():
     msg.chat = MagicMock(id=779)
     msg.bot.edit_message_text = AsyncMock(side_effect=Exception("no msg_id"))
     msg.answer = AsyncMock()
-    pending = {"title": "встреча с Анубис", "category": "👥 Люди",
+    pending = {"title": "встреча с Енотом", "category": "👥 Люди",
                "priority": "Важно", "deadline": "2026-09-15T17:30",
                "duration_min": 120}
 
@@ -79,7 +79,7 @@ async def test_show_task_confirm_preview_displays_duration():
 @pytest.mark.asyncio
 async def test_do_save_task_writes_duration_min_prop_and_shows_it():
     data = {
-        "title": "встреча с Анубис", "priority": "Важно", "category": "👥 Люди",
+        "title": "встреча с Енотом", "priority": "Важно", "category": "👥 Люди",
         "deadline": "2026-09-15T17:30", "duration_min": 120,
         "user_id": "u1", "_tz_offset": 3,
     }

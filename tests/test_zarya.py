@@ -562,14 +562,14 @@ async def test_booking_uses_people_display_name_over_telegram_name():
     fake_booking = SimpleNamespace(id=1)
     with patch("zarya.handlers._owner_user_id", AsyncMock(return_value="uid")), \
          patch("zarya.handlers.busy_intervals", AsyncMock(return_value=[])), \
-         patch("core.auth_grants.get_display_name", AsyncMock(return_value="Мишган Роман")), \
+         patch("core.auth_grants.get_display_name", AsyncMock(return_value="Гоша Тестов")), \
          patch("zarya.handlers.create_booking", AsyncMock(return_value=fake_booking)) as cb, \
          patch("zarya.handlers._confirm_flow", AsyncMock()), \
          patch("zarya.handlers._notify_owner", AsyncMock()):
         await _do_book("friends", future_ep, 1.0, "friend",
                        from_user=c.from_user, chat_type=c.message.chat.type,
                        reply=c.message.edit_text, bot=c.bot, purpose="шашлыки")
-    assert cb.call_args.kwargs["requester_name"] == "Мишган Роман"
+    assert cb.call_args.kwargs["requester_name"] == "Гоша Тестов"
 
 
 @pytest.mark.asyncio

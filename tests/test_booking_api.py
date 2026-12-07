@@ -99,7 +99,7 @@ def _book_env():
     # (личка каждому owner'у, #238) и config.allowed_ids оставались настоящими,
     # так что прогон этого файла в окружении с реальным ботом (не просто
     # "нет сети локально") реально слал Кай в Telegram фейковые "брони" из
-    # тестовых фикстур ("Мишган Роман", "шашлыки", "созвон", заявки на эзо).
+    # тестовых фикстур ("Гоша Тестов", "шашлыки", "созвон", заявки на эзо).
     with patch("miniapp.backend.routes.booking._owner_user_id", AsyncMock(return_value="uid-1")), \
          patch("miniapp.backend.routes.booking.busy_intervals", AsyncMock(return_value=[])), \
          patch("miniapp.backend.routes.booking.create_booking", AsyncMock(return_value=_mk_booking())), \
@@ -170,14 +170,14 @@ def test_book_web_uses_people_display_name_not_tg_id(_book_env):
 
     with patch("miniapp.backend.routes.booking.booking_role", AsyncMock(return_value="friend")), \
          patch("miniapp.backend.routes.booking.create_booking", AsyncMock(side_effect=fake_create_booking)), \
-         patch("core.auth_grants.get_display_name", AsyncMock(return_value="Мишган Роман")):
+         patch("core.auth_grants.get_display_name", AsyncMock(return_value="Гоша Тестов")):
         r = _book_env.post(
             "/api/booking/book",
             json={"context": "friends", "start": _FUT.isoformat(), "hours": 1, "note": "шашлыки"},
             headers={"X-Booking-Service-Token": "svc-secret", "X-Booking-As-Tg": "555001"},
         )
     assert r.status_code == 200
-    assert captured["requester_name"] == "Мишган Роман"
+    assert captured["requester_name"] == "Гоша Тестов"
 
 
 def test_book_web_falls_back_to_tg_id_without_override(_book_env):
@@ -203,7 +203,7 @@ def test_book_web_dms_every_owner_not_just_log_topic(_book_env):
     """Раньше веб-бронь шла ТОЛЬКО в лог-топик — Кай видела запись только в
     логах, ни разу лично в чате."""
     with patch("miniapp.backend.routes.booking.booking_role", AsyncMock(return_value="friend")), \
-         patch("core.auth_grants.get_display_name", AsyncMock(return_value="Мишган Роман")), \
+         patch("core.auth_grants.get_display_name", AsyncMock(return_value="Гоша Тестов")), \
          patch("core.config.config.allowed_ids", [111, 222]), \
          patch("core.bot_notify.notify_user", AsyncMock(return_value=True)) as notify_mock:
         r = _book_env.post(
@@ -220,7 +220,7 @@ def test_book_web_dms_every_owner_not_just_log_topic(_book_env):
     assert len(owner_calls) == 2
     for c in owner_calls:
         assert c.kwargs.get("bot") == "zarya"
-        assert "Мишган Роман" in c.args[1]
+        assert "Гоша Тестов" in c.args[1]
 
 
 # ── #239: обязательный повод встречи для friends, не для arcana ────────────

@@ -25,7 +25,7 @@ _BUDGET_NORMAL_WITH_DEBT = {
     # income - fixed - debt_payment = 100000 - 10000 - 5000 = 85000 ≥ 25500 → обычный
     "доходы": [{"name": "зарплата", "amount": 100000}],
     "постоянные": [{"name": "аренда", "amount": 10000}],
-    "долги": [{"name": "Вика", "amount": 20000, "deadline": "2026-12-01",
+    "долги": [{"name": "Фрося", "amount": 20000, "deadline": "2026-12-01",
                "strategy": "", "monthly_payment": 5000}],
     "цели": [], "лимиты": [],
 }
@@ -85,30 +85,30 @@ async def test_tight_month_full_headroom_all_to_impulse():
 async def test_tight_month_partial_headroom_splits_impulse_and_debt():
     """Тяжёлый месяц, доход 5000₽, headroom 3000 (ничего ещё не добавлено) →
     3000 в Импульсивные, 2000 — остаток по правилу обычного месяца (долг)."""
-    budget = dict(_BUDGET_TIGHT, долги=[{"name": "Вика", "amount": 20000,
+    budget = dict(_BUDGET_TIGHT, долги=[{"name": "Фрося", "amount": 20000,
                   "deadline": "2026-12-01", "strategy": "", "monthly_payment": 1000}])
     with _apply(_patches(budget, impulse_bonus=0.0)), \
          patch.object(finance, "_partial_debt_payment", AsyncMock(return_value=(18000, 0.0))) as m_debt:
         msg = await finance._distribute_windfall_income(5000, uid=1, user_id="u-1")
 
     assert "Импульсивные +3" in msg
-    assert "Долг Вика +2" in msg
-    m_debt.assert_awaited_once_with("Вика", 2000, "u-1")
+    assert "Долг Фрося +2" in msg
+    m_debt.assert_awaited_once_with("Фрося", 2000, "u-1")
 
 
 @pytest.mark.asyncio
 async def test_tight_month_headroom_exhausted_all_to_debt():
     """Тяжёлый месяц, доход 2000₽, headroom уже исчерпан прошлым windfall в
     этом периоде → все 2000 идут в долг/подушку, не в Импульсивные."""
-    budget = dict(_BUDGET_TIGHT, долги=[{"name": "Вика", "amount": 20000,
+    budget = dict(_BUDGET_TIGHT, долги=[{"name": "Фрося", "amount": 20000,
                   "deadline": "2026-12-01", "strategy": "", "monthly_payment": 1000}])
     with _apply(_patches(budget, impulse_bonus=3000.0)), \
          patch.object(finance, "_partial_debt_payment", AsyncMock(return_value=(18000, 0.0))) as m_debt:
         msg = await finance._distribute_windfall_income(2000, uid=1, user_id="u-1")
 
     assert "Импульсивные" not in msg
-    assert "Долг Вика +2" in msg
-    m_debt.assert_awaited_once_with("Вика", 2000, "u-1")
+    assert "Долг Фрося +2" in msg
+    m_debt.assert_awaited_once_with("Фрося", 2000, "u-1")
 
 
 @pytest.mark.asyncio
@@ -120,9 +120,9 @@ async def test_normal_month_with_active_debt_all_to_debt():
         msg = await finance._distribute_windfall_income(8000, uid=1, user_id="u-1")
 
     assert "Импульсивные" not in msg
-    assert "Долг Вика +8" in msg
+    assert "Долг Фрося +8" in msg
     assert "осталось 12" in msg or "осталось 12,000" in msg or "12,000" in msg
-    m_debt.assert_awaited_once_with("Вика", 8000, "u-1")
+    m_debt.assert_awaited_once_with("Фрося", 8000, "u-1")
     m_cushion.assert_not_called()
 
 

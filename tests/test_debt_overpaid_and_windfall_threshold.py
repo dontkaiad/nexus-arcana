@@ -163,7 +163,7 @@ _BUDGET_NORMAL_WITH_DEBTS = {
     "доходы": [{"name": "зарплата", "amount": 100000}],
     "постоянные": [{"name": "аренда", "amount": 10000}],
     "долги": [
-        {"name": "Вика", "amount": 20000, "deadline": "2026-12-01",
+        {"name": "Фрося", "amount": 20000, "deadline": "2026-12-01",
          "strategy": "", "monthly_payment": 5000},
         {"name": "Банк", "amount": 30000, "deadline": "2027-01-01",
          "strategy": "", "monthly_payment": 3000},
@@ -266,7 +266,7 @@ async def test_windfall_close_debts_button_closes_all_remainder_to_cushion():
     """2 долга (20000 + 30000 = 50000) из 2 500 000₽ → оба закрыты, остаток
     2 450 000₽ уходит в подушку."""
     debts = [
-        {"name": "Вика", "amount": 20000},
+        {"name": "Фрося", "amount": 20000},
         {"name": "Банк", "amount": 30000},
     ]
     _kv.save(42, finance._PK_WINDFALL, {
@@ -285,12 +285,12 @@ async def test_windfall_close_debts_button_closes_all_remainder_to_cushion():
                AsyncMock(return_value=2_450_000)) as m_cushion:
         await finance.on_windfall_close_debts(call)
 
-    assert debt_calls == [("Вика", 20000, "u-1"), ("Банк", 30000, "u-1")]
+    assert debt_calls == [("Фрося", 20000, "u-1"), ("Банк", 30000, "u-1")]
     m_cushion.assert_awaited_once()
     assert m_cushion.call_args.args[0] == "u-1"
     assert m_cushion.call_args.args[1] == 2_450_000
     text = call.message.edit_text.call_args.args[0]
-    assert "Вика" in text and "Банк" in text
+    assert "Фрося" in text and "Банк" in text
     assert "2,450,000₽" in text
     assert _kv.get(42, finance._PK_WINDFALL) is None
 
