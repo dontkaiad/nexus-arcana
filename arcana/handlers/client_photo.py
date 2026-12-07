@@ -29,7 +29,7 @@ logger = logging.getLogger("arcana.client_photo")
 
 router = Router()
 
-REACTION_START = "📸"
+REACTION_START = "👀"
 REACTION_DONE = "💅"
 
 

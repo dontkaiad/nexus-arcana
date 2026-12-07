@@ -3208,7 +3208,7 @@ async def handle_budget_setup_text(message: Message, user_id: str = "") -> bool:
             state["buf"] = buf
             _budget_set(uid, state)
             try:
-                await message.react([{"type": "emoji", "emoji": "✏️"}])
+                await message.react([{"type": "emoji", "emoji": "✍️"}])
             except Exception:
                 pass
             await _run_budget_analysis(message, uid)
@@ -4132,7 +4132,7 @@ async def _handle_adjust_text(message: Message, uid: int) -> bool:
     _budget_set(uid, state)
 
     try:
-        await message.react([{"type": "emoji", "emoji": "✏️"}])
+        await message.react([{"type": "emoji", "emoji": "✍️"}])
     except Exception:
         pass
 
