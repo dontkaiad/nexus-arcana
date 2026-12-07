@@ -116,11 +116,11 @@ def test_parse_and_store_diverts_debt_to_debts_table():
     """#6: общее ядро — долг_ ключ уходит в debts, не в memories."""
     debt_repo = AsyncMock()
     with patch("core.memory._parse_fact",
-               AsyncMock(return_value=("долг: Маша — 5000₽", "💰 Лимит", "маша", "долг_маша"))), \
+               AsyncMock(return_value=("долг: Нюша — 5000₽", "💰 Лимит", "нюша", "долг_нюша"))), \
          patch("core.repos.pg_debts_repo._repo", debt_repo), \
          patch("core.memory._mem_repo") as mem_repo:
-        r = asyncio.run(parse_and_store("долг маше 5000", "owner-1", "☀️ Nexus"))
-    assert r["kind"] == "debt" and r["debt_name"] == "маша"
+        r = asyncio.run(parse_and_store("долг нюше 5000", "owner-1", "☀️ Nexus"))
+    assert r["kind"] == "debt" and r["debt_name"] == "нюша"
     debt_repo.upsert.assert_awaited_once()
     mem_repo.add.assert_not_called()
 

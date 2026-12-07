@@ -81,7 +81,7 @@ from core.classifier import (
     pytest.param(_GOAL_CMD_RE, "search", "убери цель поездка", id="goal-remove"),
     # _DEACTIVATE_RE — «неактуально [хинт]»
     pytest.param(_DEACTIVATE_RE, "match", "неактуально", id="deactivate-bare"),
-    pytest.param(_DEACTIVATE_RE, "match", "неактуально маша", id="deactivate-with-hint"),
+    pytest.param(_DEACTIVATE_RE, "match", "неактуально нюша", id="deactivate-with-hint"),
     # _NOTE_DELETE_RE — удаление заметки
     pytest.param(_NOTE_DELETE_RE, "match", "удали заметку про расходники", id="note-delete-about"),
     # _MEMORY_DELETE_RE — удаление из памяти

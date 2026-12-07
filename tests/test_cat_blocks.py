@@ -116,7 +116,7 @@ def test_every_declared_block_is_known_to_the_migration_and_the_prompt():
 
 
 @pytest.mark.parametrize("text_,names,want", [("Тучка рыжая", ["Тучка"], True), ("тучку помыли", ["Тучка"], True), ("кот боится пылесоса", [], True),
-                                              ("питомец спит", [], True), ("royal canin indoor 2кг", ["Тучка"], False), ("купила молоко", [], False), ("", None, False)])
+                                              ("питомец спит", [], True), ("purina indoor 2кг", ["Тучка"], False), ("купила молоко", [], False), ("", None, False)])
 def test_wants_block_is_a_cheap_gate(text_, names, want):
     assert cat_blocks.wants_block(text_, names) is want
 
@@ -163,8 +163,8 @@ async def test_missing_or_bad_answer_is_unsorted_not_open_and_not_null(answer):
 
 
 async def test_gate_off_the_model_answer_is_ignored_and_the_fact_is_unsorted():
-    # «royal canin» без слова про кота: блок в промпт не просили, а модель всё равно ответила «care» — доверять нечему
-    out = await _store("royal canin indoor 2кг", _reply("royal canin indoor 2кг", "коты", "care"))
+    # «purina» без слова про кота: блок в промпт не просили, а модель всё равно ответила «care» — доверять нечему
+    out = await _store("purina indoor 2кг", _reply("purina indoor 2кг", "коты", "care"))
     assert _block(out["memory_id"]) == "unsorted"
 
 
@@ -214,7 +214,7 @@ def test_unknown_block_is_422_and_nothing_changes(api, bad):
 def test_foreign_person_archived_rejected_empty_and_non_cat_facts_are_404(api):
     cid = _mk_cat()
     with get_engine().begin() as c:
-        pid = c.execute(insert(people).values(user_id=MARK, name="Оля").returning(people.c.id)).scalar_one()
+        pid = c.execute(insert(people).values(user_id=MARK, name="Уля").returning(people.c.id)).scalar_one()
     cases = {
         "foreign": _mk_fact("чужой", user=OTHER),
         "person": _mk_fact("факт карточки человека", person_id=pid),

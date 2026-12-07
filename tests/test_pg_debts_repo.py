@@ -74,10 +74,10 @@ async def test_upsert_creates_row():
     eng = _make_engine()
     repo = PgDebtsRepo()
     with patch("core.repos.pg_debts_repo._get_engine", return_value=eng):
-        await repo.upsert("u1", "Маша", "i_owe", amount=50000, deadline="июнь 2026")
+        await repo.upsert("u1", "Нюша", "i_owe", amount=50000, deadline="июнь 2026")
 
     assert _count(eng) == 1
-    row = _get_row(eng, name="Маша")
+    row = _get_row(eng, name="Нюша")
     assert row is not None
     assert float(row.amount) == 50000.0
     assert row.deadline == "июнь 2026"
@@ -91,11 +91,11 @@ async def test_upsert_case_insensitive_updates_not_duplicates():
     eng = _make_engine()
     repo = PgDebtsRepo()
     with patch("core.repos.pg_debts_repo._get_engine", return_value=eng):
-        await repo.upsert("u1", "Маша", "i_owe", amount=50000)
-        await repo.upsert("u1", "маша", "i_owe", amount=30000, strategy="лавина", monthly_payment=10000)
+        await repo.upsert("u1", "Нюша", "i_owe", amount=50000)
+        await repo.upsert("u1", "нюша", "i_owe", amount=30000, strategy="лавина", monthly_payment=10000)
 
-    assert _count(eng) == 1, "«Маша» и «маша» должны быть одной строкой"
-    row = _get_row(eng, name="Маша")
+    assert _count(eng) == 1, "«Нюша» и «нюша» должны быть одной строкой"
+    row = _get_row(eng, name="Нюша")
     assert float(row.amount) == 30000.0
     assert row.strategy == "лавина"
     assert float(row.monthly_payment) == 10000.0
@@ -125,7 +125,7 @@ async def test_upsert_declension_does_not_merge_distinct_names():
     repo = PgDebtsRepo()
     with patch("core.repos.pg_debts_repo._get_engine", return_value=eng):
         await repo.upsert("u1", "Аня", "i_owe", amount=1000)
-        await repo.upsert("u1", "Оля", "i_owe", amount=2000)
+        await repo.upsert("u1", "Уля", "i_owe", amount=2000)
 
     assert _count(eng) == 2
 
@@ -258,7 +258,7 @@ async def test_list_active_filters_by_kind():
     eng = _make_engine()
     repo = PgDebtsRepo()
     with patch("core.repos.pg_debts_repo._get_engine", return_value=eng):
-        await repo.upsert("u1", "Маша", "i_owe", amount=5000)
+        await repo.upsert("u1", "Нюша", "i_owe", amount=5000)
         await repo.upsert("u1", "Петя", "they_owe", amount=2000)
         await repo.upsert("u1", "Аня", "i_owe", amount=8000)
 

@@ -101,10 +101,10 @@ async def test_search_memory_records_trace_even_when_empty():
 
     msg = SimpleNamespace(answer=AsyncMock(), from_user=SimpleNamespace(id=1), bot=AsyncMock(), chat=SimpleNamespace(id=1))
     with patch.object(mem._memory_search, "answer", fake_answer), patch.object(mem, "_search_finance", AsyncMock(return_value=[])):
-        await mem.search_memory(msg, "что любит Оля", MARK, del_prefix="mem_del")
+        await mem.search_memory(msg, "что любит Уля", MARK, del_prefix="mem_del")
     with get_engine().connect() as c:
         r = c.execute(text("SELECT bot, question, route, kind, final_ids, parse FROM memory_trace WHERE user_id = :u"), {"u": MARK}).one()
-    assert r.bot == "nexus" and r.question == "что любит Оля" and r.route == "direct" and r.kind == "none"
+    assert r.bot == "nexus" and r.question == "что любит Уля" and r.route == "direct" and r.kind == "none"
     assert r.parse["people"] == [7] and r.parse["direct_ids"] == []
 
 

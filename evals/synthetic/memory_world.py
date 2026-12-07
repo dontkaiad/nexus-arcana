@@ -24,16 +24,16 @@ SYN_USER = "eval-synthetic"
 
 # (символьное имя, человек|None, тип|None, текст факта, статус)
 FACTS = [
-    ("m1_dis1", "tyoma1", "dislikes", "не любит опоздания", "confirmed"),
-    ("m1_dis2", "tyoma1", "dislikes", "ненавидит шумные места", "confirmed"),
-    ("m1_like", "tyoma1", "likes", "любит джаз", "confirmed"),
-    ("m2_dis", "tyoma2", "dislikes", "не любит жару", "confirmed"),
-    ("m2_like", "tyoma2", "likes", "любит рок", "confirmed"),
-    ("m1_wrongtype", "tyoma1", "likes", "не любит ходить один", "confirmed"),      # тип Haiku неверный: по тексту — dislikes
-    ("m1_pending", "tyoma1", "dislikes", "не любит ожидание", "pending"),          # pending не должен попадать в выдачу
-    ("o_imp", "olya", "important", "аллергия на орехи", "confirmed"),
-    ("o_imp2", "olya", "important", "нельзя кофеин вечером", "confirmed"),
-    ("o_like", "olya", "likes", "любит зелёный чай", "confirmed"),
+    ("m1_dis1", "syoma1", "dislikes", "не любит опоздания", "confirmed"),
+    ("m1_dis2", "syoma1", "dislikes", "ненавидит шумные места", "confirmed"),
+    ("m1_like", "syoma1", "likes", "любит джаз", "confirmed"),
+    ("m2_dis", "syoma2", "dislikes", "не любит жару", "confirmed"),
+    ("m2_like", "syoma2", "likes", "любит рок", "confirmed"),
+    ("m1_wrongtype", "syoma1", "likes", "не любит ходить один", "confirmed"),      # тип Haiku неверный: по тексту — dislikes
+    ("m1_pending", "syoma1", "dislikes", "не любит ожидание", "pending"),          # pending не должен попадать в выдачу
+    ("o_imp", "ulya", "important", "аллергия на орехи", "confirmed"),
+    ("o_imp2", "ulya", "important", "нельзя кофеин вечером", "confirmed"),
+    ("o_like", "ulya", "likes", "любит зелёный чай", "confirmed"),
     ("own_food", None, None, "не ем сладкое по вечерам", "confirmed"),
     ("own_food2", None, None, "не ем рыбу", "confirmed"),
     ("own_flat", None, None, "номер квартиры 42, этаж 5", "confirmed"),
@@ -47,8 +47,8 @@ FACTS = [
     ("tp_dis", "tp", "dislikes", "не ест мясо", "confirmed"),
     ("tp_like", "tp", "likes", "любит борщ", "confirmed"),
 ]
-PEOPLE = [("tyoma1", "Алекс Тестов", ["Алекс"], None), ("tyoma2", "Алекс Образцов", ["Алекс"], None),
-          ("olya", "Вера Тестова", ["Верочка"], date(1990, 3, 5)),
+PEOPLE = [("syoma1", "Алекс Тестов", ["Алекс"], None), ("syoma2", "Алекс Образцов", ["Алекс"], None),
+          ("ulya", "Вера Тестова", ["Верочка"], date(1990, 3, 5)),
           ("tp", "Тучка Тестова", ["Тучка"], None)]
 
 # Коты (вымышленные): (символьное имя, имя, клички, статус карточки). «Рыжик» — карточка убрана (rejected).

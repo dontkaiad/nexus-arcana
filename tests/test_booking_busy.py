@@ -231,7 +231,7 @@ async def test_task_duration_min_overrides_default_hour():
     ns = _status_id(eng, "task_status", "Not started")
     with eng.begin() as c:
         c.execute(sa.text("INSERT INTO tasks (title, deadline, status_id, duration_min, user_id) VALUES "
-                          "('встреча с Тёмычем', :d, :s, 120, 'u1')"),
+                          "('встреча с Сёмычем', :d, :s, 120, 'u1')"),
                   {"d": _iso(T0 + timedelta(hours=5)), "s": ns})
     res = await _run(eng)
     assert len(res) == 1
@@ -276,12 +276,12 @@ async def test_linked_task_excluded_avoids_double_counting_booking():
     with eng.begin() as c:
         row = c.execute(sa.text(
             "INSERT INTO tasks (title, deadline, status_id, user_id, duration_min) VALUES "
-            "('встреча с Никитой', :d, :s, 'u1', 60) RETURNING id"),
+            "('встреча с Данилой', :d, :s, 'u1', 60) RETURNING id"),
             {"d": _iso(T0 + timedelta(hours=4)), "s": ns}).fetchone()
         task_id = row[0]
         c.execute(sa.text(
             "INSERT INTO booking (user_id, start_at, end_at, status, token, nexus_task_id) VALUES "
-            "('u1', :s, :e, 'confirmed', 't-nikita', :tid)"),
+            "('u1', :s, :e, 'confirmed', 't-danila', :tid)"),
             {"s": _iso(T0 + timedelta(hours=4)), "e": _iso(T0 + timedelta(hours=8)),
              "tid": str(task_id)})
     res = await _run(eng)

@@ -182,13 +182,13 @@ async def test_list_all_empty_user_returns_all(engine):
 @pytest.mark.asyncio
 async def test_find_by_title_matches_substring(engine):
     from arcana.repos.pg_works_repo import PgWorksRepo
-    _insert_work(engine, title="Расклад для Оли", user="u1")
+    _insert_work(engine, title="Расклад для Ули", user="u1")
     _insert_work(engine, title="Ритуал очищения", user="u1")
     repo = PgWorksRepo()
     with patch("arcana.repos.pg_works_repo.get_engine", return_value=engine):
-        result = await repo.find_by_title("Оли", "u1")
+        result = await repo.find_by_title("Ули", "u1")
     assert len(result) == 1
-    assert result[0].title == "Расклад для Оли"
+    assert result[0].title == "Расклад для Ули"
 
 
 @pytest.mark.asyncio

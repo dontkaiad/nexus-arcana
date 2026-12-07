@@ -74,8 +74,8 @@ def test_self_session_is_not_a_meeting(client):
 
 def test_triplets_of_one_client_session_count_once(client):
     """3 триплета одной платной сессии → одна встреча."""
-    triplets = [_triplet(f"t{i}", "Маша — приворот", "c-2") for i in range(3)]
-    cmap = {"c-2": {"type_code": "paid", "name": "Маша"}}
+    triplets = [_triplet(f"t{i}", "Нюша — приворот", "c-2") for i in range(3)]
+    cmap = {"c-2": {"type_code": "paid", "name": "Нюша"}}
     body = _call(client, triplets, cmap)
     assert body["client_sessions_today"] == 1
 
@@ -83,13 +83,13 @@ def test_triplets_of_one_client_session_count_once(client):
 def test_two_distinct_client_sessions(client):
     """Две разные клиентские сессии (платная + бесплатная) → 2 встречи."""
     triplets = [
-        _triplet("t1", "Маша", "c-2"),
-        _triplet("t2", "Маша", "c-2"),
-        _triplet("t3", "Оля", "c-3"),
+        _triplet("t1", "Нюша", "c-2"),
+        _triplet("t2", "Нюша", "c-2"),
+        _triplet("t3", "Уля", "c-3"),
     ]
     cmap = {
-        "c-2": {"type_code": "paid", "name": "Маша"},
-        "c-3": {"type_code": "free", "name": "Оля"},
+        "c-2": {"type_code": "paid", "name": "Нюша"},
+        "c-3": {"type_code": "free", "name": "Уля"},
     }
     body = _call(client, triplets, cmap)
     assert body["client_sessions_today"] == 2

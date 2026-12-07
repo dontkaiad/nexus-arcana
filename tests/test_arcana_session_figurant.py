@@ -19,7 +19,7 @@ def _fig(fact: str, key: str) -> Memory:
 async def test_figurant_dictionary_builds_block():
     import core.memory as mem
     rows = [
-        _fig("корабль = объект приворота клиентки Оли, реальное имя Пётр", "корабль"),
+        _fig("корабль = объект приворота клиентки Ули, реальное имя Пётр", "корабль"),
         _fig("дом = квартира мамы", "дом"),
     ]
     with patch.object(mem, "_mem_repo") as repo:
@@ -28,7 +28,7 @@ async def test_figurant_dictionary_builds_block():
 
     repo.find_by_category.assert_awaited_once()
     assert "СЛОВАРЬ КОДОВЫХ СЛОВ" in block
-    assert "корабль = объект приворота клиентки Оли" in block
+    assert "корабль = объект приворота клиентки Ули" in block
     assert "дом = квартира мамы" in block
     # правило про session_name
     assert "session_name" in block
@@ -60,9 +60,9 @@ async def test_figurant_dictionary_no_user_id():
 # ── handle_add_session вливает словарь в system-промпт ────────────────────────
 
 _GOOD_JSON = json.dumps({
-    "session_name": "Оля — корабль (Пётр)",
+    "session_name": "Уля — корабль (Пётр)",
     "session_category": "Магические воздействия",
-    "client_name": "оля",
+    "client_name": "уля",
     "triplets": [{"question": "состояние корабля", "cards": ["шут", "маг", "жрица"],
                   "bottom_card": None, "area": "Общая ситуация",
                   "spread_type": "Триплет", "interpretation": None}],
@@ -85,12 +85,12 @@ async def test_handle_add_session_appends_figurant_dict_to_system():
     import arcana.handlers.sessions as sess
 
     ask = AsyncMock(side_effect=[_GOOD_JSON, "общий вывод"])
-    facts = ["корабль = объект приворота клиентки Оли, реальное имя Пётр"]
+    facts = ["корабль = объект приворота клиентки Ули, реальное имя Пётр"]
     with patch("arcana.handlers.sessions.ask_claude", ask), \
          patch("arcana.handlers.sessions.get_user_tz", AsyncMock(return_value=3)), \
          patch("core.memory.get_figurant_facts", AsyncMock(return_value=facts)), \
          patch("arcana.handlers.sessions._handle_multi_session", AsyncMock()):
-        await sess.handle_add_session(_session_msg(), "оля состояние корабля", user_id="u")
+        await sess.handle_add_session(_session_msg(), "уля состояние корабля", user_id="u")
 
     first_call = ask.await_args_list[0]
     system = first_call.kwargs.get("system") or first_call.args[1]
@@ -108,7 +108,7 @@ async def test_handle_add_session_no_figurants_system_unchanged():
          patch("arcana.handlers.sessions.get_user_tz", AsyncMock(return_value=3)), \
          patch("core.memory.get_figurant_facts", AsyncMock(return_value=[])), \
          patch("arcana.handlers.sessions._handle_multi_session", AsyncMock()):
-        await sess.handle_add_session(_session_msg(), "оля состояние корабля", user_id="u")
+        await sess.handle_add_session(_session_msg(), "уля состояние корабля", user_id="u")
 
     first_call = ask.await_args_list[0]
     system = first_call.kwargs.get("system") or first_call.args[1]
@@ -120,11 +120,11 @@ async def test_handle_add_session_no_figurants_system_unchanged():
 def test_extract_context_keywords_includes_triplet_questions():
     from core.memory import extract_context_keywords
     data = {
-        "session_name": "Оля — корабль",
+        "session_name": "Уля — корабль",
         "subject_name": "Пётр",
         "triplets": [{"question": "состояние корабля сейчас"}],
     }
     kw = extract_context_keywords(data)
-    assert "Оля — корабль" in kw
+    assert "Уля — корабль" in kw
     assert "Пётр" in kw
     assert "корабля" in kw  # слово из вопроса триплета

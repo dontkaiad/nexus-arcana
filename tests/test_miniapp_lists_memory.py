@@ -118,7 +118,7 @@ def test_lists_buy_returns_items(client):
     from core.repos.pg_nexus_lists_repo import ListItem
     pg_items = [
         ListItem(id="l1", name="Молоко", list_type="покупки", status="not_started",
-                 category="🍜 Продукты", quantity=1.0, note="Простоквашино"),
+                 category="🍜 Продукты", quantity=1.0, note="безлактозное"),
         ListItem(id="l2", name="Хлеб", list_type="покупки", status="done",
                  category="🍜 Продукты"),
     ]
@@ -636,9 +636,9 @@ def test_list_patch_empty_body_noop(client):
 
 def test_memory_excludes_budget_and_adhd_categories(client):
     mems = [
-        _mem_pg("m1", "Chapman = сигареты", cat="🛒 Предпочтения", key="chapman"),
+        _mem_pg("m1", "Kent = сигареты", cat="🛒 Предпочтения", key="kent"),
         _mem_pg("m2", "Работает техника 2 минут", cat="🦋 СДВГ", key="2min"),
-        _mem_pg("m3", "доход: ЗП — 115000₽", cat="📥 Доход", key="income_zp"),
+        _mem_pg("m3", "доход: ЗП — 100000₽", cat="📥 Доход", key="income_zp"),
         _mem_pg("m4", "подруга Аня", cat="👥 Люди", key="anya"),
     ]
 
@@ -671,7 +671,7 @@ def test_memory_excludes_tz_and_city_system_keys(client):
     для погоды/дедлайнов, не «память» юзера. Раньше утекали в общий список
     как голые "5"/"Гай" — Кай приняла их за мусор/баг."""
     mems = [
-        _mem_pg("m1", "Chapman = сигареты", cat="🛒 Предпочтения", key="chapman"),
+        _mem_pg("m1", "Kent = сигареты", cat="🛒 Предпочтения", key="kent"),
         _mem_pg("m2", "5", cat="🏠 Быт", key="tz_700000001"),
         _mem_pg("m3", "Гай", cat="🛒 Предпочтения", key="city_700000001"),
     ]
@@ -731,14 +731,14 @@ _LIMIT_CAT_Q = "?cat=%F0%9F%92%B0%20%D0%9B%D0%B8%D0%BC%D0%B8%D1%82"  # 💰 Ли
 
 def _limit_mems():
     return [
-        _mem_pg("k1", "постоянно: Аренда Питер (🏠 Жильё) — 20000₽/мес", cat="💰 Лимит", key="постоянно_жильё_аренда_питер"),
+        _mem_pg("k1", "постоянно: Аренда Дача (🏠 Жильё) — 20000₽/мес", cat="💰 Лимит", key="постоянно_жильё_аренда_питер"),
         _mem_pg("k2", "постоянно: Коммуналка (🏠 Жильё) — 7000₽/мес", cat="💰 Лимит", key="постоянно_жильё_коммуналка"),
-        _mem_pg("k3", "разовое: коммуналка гай — 16000₽", cat="💰 Лимит", key="разовый_коммуналка_гай"),
+        _mem_pg("k3", "разовое: коммуналка бор — 16000₽", cat="💰 Лимит", key="разовый_коммуналка_бор"),
         _mem_pg("k4", "доход: зарплата — 100000₽/мес", cat="💰 Лимит", key="income_зарплата"),
         _mem_pg("k5", "лимит: 🍜 Продукты — 10000₽/мес", cat="💰 Лимит", key="лимит_продукты"),
         _mem_pg("k6", "лимит: 🔒 Фикс — 27000₽/мес", cat="💰 Лимит", key="лимит_фикс"),        # агрегат
         _mem_pg("k7", "лимит: 📦 Разовые — 16000₽/мес", cat="💰 Лимит", key="лимит_разовые"),   # агрегат
-        _mem_pg("m1", "Chapman = сигареты", cat="🛒 Предпочтения", key="chapman"),
+        _mem_pg("m1", "Kent = сигареты", cat="🛒 Предпочтения", key="kent"),
     ]
 
 
@@ -756,12 +756,12 @@ def test_memory_limit_category_grouped(client):
 
     perm = groups["🔒 Постоянные"]["items"]
     by_name = {i["name"]: i for i in perm}
-    assert by_name["Аренда Питер"]["amount"] == 20000       # читаемое имя + сумма
-    assert by_name["Аренда Питер"]["emoji"] == "🏠"          # сырая строка не отдаётся
+    assert by_name["Аренда Дача"]["amount"] == 20000       # читаемое имя + сумма
+    assert by_name["Аренда Дача"]["emoji"] == "🏠"          # сырая строка не отдаётся
     assert groups["🔒 Постоянные"]["meta"] == "27 000 ₽"     # сумма группы
 
     one = groups["📦 Разовые"]["items"]
-    assert one[0]["name"] == "коммуналка гай" and one[0]["amount"] == 16000
+    assert one[0]["name"] == "коммуналка бор" and one[0]["amount"] == 16000
     assert "subtitle" in groups["📦 Разовые"]                # период/месяц
 
     disc = groups["📊 Лимиты категорий"]["items"]
@@ -896,32 +896,32 @@ def test_memory_create(client):
     """#6: FAB зовёт общее ядро parse_and_store (Haiku-парс + запись) и
     шлёт уведомление в Nexus."""
     pas = AsyncMock(return_value={
-        "kind": "memory", "fact": "Chapman = сигареты", "category": "🛒 Предпочтения",
-        "key": "chapman", "memory_id": "mem-id", "was_updated": False,
-        "debt_name": "", "link": "chapman",
+        "kind": "memory", "fact": "Kent = сигареты", "category": "🛒 Предпочтения",
+        "key": "kent", "memory_id": "mem-id", "was_updated": False,
+        "debt_name": "", "link": "kent",
     })
     with patch("core.memory.parse_and_store", pas), \
          patch("miniapp.backend.routes.writes.notify_user", AsyncMock()) as notif, \
          patch("miniapp.backend.routes.writes.get_user_id",
                AsyncMock(return_value=FAKE_USER_ID)):
-        r = client.post("/api/memory", json={"text": "Chapman = сигареты", "cat": "🛒 Предпочтения"})
+        r = client.post("/api/memory", json={"text": "Kent = сигареты", "cat": "🛒 Предпочтения"})
     assert r.status_code == 200
     assert r.json() == {"ok": True, "id": "mem-id"}
-    assert pas.await_args.args[0] == "Chapman = сигареты"
+    assert pas.await_args.args[0] == "Kent = сигареты"
     assert "Запомнила" in notif.await_args.args[1]
 
 
 def test_memory_create_debt_goes_to_debts_and_notifies(client):
     pas = AsyncMock(return_value={
-        "kind": "debt", "fact": "долг: 👤 Маша — 5000₽", "category": "💰 Лимит",
-        "key": "долг_маша", "memory_id": None, "was_updated": False,
-        "debt_name": "маша", "link": "маша",
+        "kind": "debt", "fact": "долг: 👤 Нюша — 5000₽", "category": "💰 Лимит",
+        "key": "долг_нюша", "memory_id": None, "was_updated": False,
+        "debt_name": "нюша", "link": "нюша",
     })
     with patch("core.memory.parse_and_store", pas), \
          patch("miniapp.backend.routes.writes.notify_user", AsyncMock()) as notif, \
          patch("miniapp.backend.routes.writes.get_user_id",
                AsyncMock(return_value=FAKE_USER_ID)):
-        r = client.post("/api/memory", json={"text": "долг маше 5000", "cat": None})
+        r = client.post("/api/memory", json={"text": "долг нюше 5000", "cat": None})
     assert r.status_code == 200 and r.json()["kind"] == "debt"
     assert "долг" in notif.await_args.args[1].lower()
 
@@ -1004,7 +1004,7 @@ def test_memory_search_hybrid_hit_outside_visible_is_dropped(client):
 def test_memory_delete_hard_deletes_owned_record(client):
     """Удаление зовёт репо .delete (жёсткий DELETE), не .archive —
     строка должна физически уйти из Postgres вместе с embedding/RAG."""
-    mem = Memory(id="mem-1", fact="Chapman = сигареты", user_id=FAKE_USER_ID)
+    mem = Memory(id="mem-1", fact="Kent = сигареты", user_id=FAKE_USER_ID)
     with patch("miniapp.backend.routes.writes._memory_repo.get_by_id",
                AsyncMock(return_value=mem)), \
          patch("miniapp.backend.routes.writes._memory_repo.delete",

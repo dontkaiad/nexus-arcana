@@ -50,10 +50,10 @@ def test_budget_key_to_category_map_complete():
 # ── Regex: каждый тип записи ────────────────────────────────────────────────
 
 def test_income_regex_extracts_name_and_amount():
-    m = INCOME_RE.search("доход: зарплата — 115 000₽/мес")
+    m = INCOME_RE.search("доход: зарплата — 100 000₽/мес")
     assert m
     assert m.group(1).strip() == "зарплата"
-    assert parse_amount(m.group(2)) == 115000.0
+    assert parse_amount(m.group(2)) == 100000.0
 
 
 def test_permanent_regex():
@@ -62,9 +62,9 @@ def test_permanent_regex():
 
 
 def test_goal_regex_with_monthly_saving():
-    m = GOAL_RE.search("цель: Samsung Flip — 100 000₽ · откладываю 8000₽")
+    m = GOAL_RE.search("цель: Новый ноутбук — 100 000₽ · откладываю 8000₽")
     assert m
-    assert m.group(1).strip() == "Samsung Flip"
+    assert m.group(1).strip() == "Новый ноутбук"
     assert parse_amount(m.group(2)) == 100000.0
     assert parse_amount(m.group(3)) == 8000.0
 
@@ -76,10 +76,10 @@ def test_goal_regex_without_saving():
 
 
 def test_limit_fact_regex():
-    m = LIMIT_FACT_RE.search("лимит: 🚬 Привычки — 17685₽/мес")
+    m = LIMIT_FACT_RE.search("лимит: 🚬 Привычки — 10000₽/мес")
     assert m
     assert "Привычки" in m.group(1)
-    assert parse_amount(m.group(2)) == 17685.0
+    assert parse_amount(m.group(2)) == 10000.0
 
 
 def test_limit_amount_regex_extracts_currency_number():
@@ -102,9 +102,9 @@ async def test_load_budget_data_routes_keys_into_buckets():
     from core.repos.pg_goals_repo import Goal
 
     fake_mems = [
-        Memory(id="1", fact="доход: зарплата — 115 000₽/мес", key="income_salary"),
+        Memory(id="1", fact="доход: зарплата — 100 000₽/мес", key="income_salary"),
         Memory(id="2", fact="постоянно: аренда — 40000₽", key="постоянно_rent"),
-        Memory(id="5", fact="лимит: 🚬 Привычки — 17685₽/мес", key="лимит_habits",
+        Memory(id="5", fact="лимит: 🚬 Привычки — 10000₽/мес", key="лимит_habits",
                related_to="привычки"),
     ]
     fake_debts = [
@@ -112,14 +112,14 @@ async def test_load_budget_data_routes_keys_into_buckets():
              amount=50000.0, deadline="апрель", strategy="", monthly_payment=0.0,
              is_active=True, created_at="", updated_at=""),
     ]
-    fake_goals = [Goal(id="3", name="Samsung Flip", target=100000, monthly=8000, saved=0)]
+    fake_goals = [Goal(id="3", name="Новый ноутбук", target=100000, monthly=8000, saved=0)]
 
     with patch.object(mrmod._repo, "find_by_key_prefixes", AsyncMock(return_value=fake_mems)), \
          patch.object(drmod._repo, "list_active", AsyncMock(return_value=fake_debts)), \
          patch.object(grmod._repo, "list_active", AsyncMock(return_value=fake_goals)):
         data = await load_budget_data()
 
-    assert len(data["доходы"]) == 1 and data["доходы"][0]["amount"] == 115000
+    assert len(data["доходы"]) == 1 and data["доходы"][0]["amount"] == 100000
     assert len(data["постоянные"]) == 1
     assert len(data["цели"]) == 1
     assert data["цели"][0]["saving"] == 8000  # = monthly, для формулы бюджета
@@ -127,7 +127,7 @@ async def test_load_budget_data_routes_keys_into_buckets():
     assert len(data["долги"]) == 1
     assert data["долги"][0]["deadline"] == "апрель"
     assert len(data["лимиты"]) == 1
-    assert data["лимиты"][0]["amount"] == 17685
+    assert data["лимиты"][0]["amount"] == 10000
 
 
 @pytest.mark.asyncio
@@ -176,7 +176,7 @@ async def test_load_budget_data_reads_persistent_one_time():
     from core.repos import memory_repo as mrmod
 
     fake_mems = [
-        Memory(id="1", fact="разовое: билет в питер — 15000₽", key="разовый_билет_в_питер"),
+        Memory(id="1", fact="разовое: билет в казань — 15000₽", key="разовый_билет_в_казань"),
         Memory(id="2", fact="разовое: госпошлина — 3500₽", key="разовый_госпошлина"),
         Memory(id="3", fact="разовое: старое — 999₽", key="разовый_старое", is_current=False),
     ]
@@ -192,7 +192,7 @@ async def test_load_budget_data_reads_persistent_one_time():
     assert "разовый_" in captured_prefixes["prefixes"]
     assert len(data["разовые"]) == 2  # неактивная запись пропущена
     names = {r["name"]: r["amount"] for r in data["разовые"]}
-    assert names == {"билет в питер": 15000.0, "госпошлина": 3500.0}
+    assert names == {"билет в казань": 15000.0, "госпошлина": 3500.0}
 
 
 @pytest.mark.asyncio

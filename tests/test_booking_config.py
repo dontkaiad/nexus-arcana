@@ -113,9 +113,9 @@ async def test_block_edit_updates_fields_and_relinks_task():
     new_s = datetime(2026, 10, 10, tzinfo=UTC)
     updated = await repo.edit_block(
         b["id"], "u1", start_at=new_s, end_at=new_s + timedelta(days=2),
-        reason="возвращение в СПБ", engine=eng,
+        reason="возвращение из отпуска", engine=eng,
     )
-    assert updated["reason"] == "возвращение в СПБ"
+    assert updated["reason"] == "возвращение из отпуска"
     assert updated["nexus_task_id"] and updated["nexus_task_id"] != old_task_id
 
     with eng.connect() as conn:
@@ -126,7 +126,7 @@ async def test_block_edit_updates_fields_and_relinks_task():
             "SELECT title FROM tasks WHERE id = :i"
         ), {"i": int(updated["nexus_task_id"])}).first()
     assert old_status == "Archived"
-    assert "возвращение в СПБ" in new_row[0]
+    assert "возвращение из отпуска" in new_row[0]
 
 
 @pytest.mark.asyncio
@@ -142,14 +142,14 @@ async def test_block_links_nexus_task_visible_in_day():
     del_block архивирует её при снятии блока."""
     eng = _make_engine()
     s = datetime(2026, 10, 1, tzinfo=UTC)
-    b = await repo.add_block("u1", s, s + timedelta(days=1), "возвращение в СПБ", engine=eng)
+    b = await repo.add_block("u1", s, s + timedelta(days=1), "возвращение из отпуска", engine=eng)
     assert b["nexus_task_id"]
 
     with eng.connect() as conn:
         row = conn.execute(sa.text(
             "SELECT title, duration_min FROM tasks WHERE id = :id"
         ), {"id": int(b["nexus_task_id"])}).first()
-    assert "возвращение в СПБ" in row[0]
+    assert "возвращение из отпуска" in row[0]
     assert row[1] == 24 * 60  # ровно сутки
 
     await repo.del_block(b["id"], "u1", engine=eng)

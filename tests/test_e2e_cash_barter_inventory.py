@@ -258,7 +258,7 @@ def test_barter_listing_filters_only_open(client):
         InventoryItem(
             id="b3", name="поездка в беларусь", list_type="чеклист",
             status="not_started", category="🔄 Бартер",
-            group_name="приворот — Оля",
+            group_name="приворот — Уля",
         ),
     ]
     with patch.object(arcana_barter._inv_repo, "get_open_barter",
@@ -272,7 +272,7 @@ def test_barter_listing_filters_only_open(client):
     assert len(body["items"]) == 1
     assert body["items"][0]["name"] == "поездка в беларусь"
     assert body["items"][0]["done"] is False
-    assert body["by_group"][0]["group"] == "приворот — Оля"
+    assert body["by_group"][0]["group"] == "приворот — Уля"
 
 
 # ═══════════════════════════════════════════════════════════════════════════

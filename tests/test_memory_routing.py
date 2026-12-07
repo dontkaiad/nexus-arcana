@@ -94,7 +94,7 @@ async def test_adhd_category_is_kept_for_self():
     r = await _store("в гиперфокусе нельзя отвлекать", _reply("в гиперфокусе нельзя отвлекать", "🦋 СДВГ", key="гиперфокус"))
     # первого лица в тексте нет → остаётся как раньше (Разное): маршрут не угадывает «про себя» без маркера
     assert _row(r["memory_id"]).person_id is None
-    r2 = await _store("мне мешает белый шум", _reply("белый шум мешает", "🦋 СДВГ", key="шум"))
+    r2 = await _store("мне мешает гул вентилятора", _reply("гул вентилятора мешает", "🦋 СДВГ", key="шум"))
     assert _row(r2["memory_id"]).person_id == me and _row(r2["memory_id"]).category == "🦋 СДВГ"
 
 
@@ -107,30 +107,30 @@ async def test_we_goes_to_misc():
 
 @pytest.mark.asyncio
 async def test_single_known_person_gets_the_fact():
-    pid = _person("Оля Иванова", ["Оля"])
-    r = await _store("запомни, что Оля не ест мясо", _reply("Оля не ест мясо", "👥 Люди", "Оля", "оля_диета"))
+    pid = _person("Уля Иванова", ["Уля"])
+    r = await _store("запомни, что Уля не ест мясо", _reply("Уля не ест мясо", "👥 Люди", "Уля", "уля_диета"))
     assert r["kind"] == "memory" and _row(r["memory_id"]).person_id == pid
 
 
 @pytest.mark.asyncio
 async def test_homonyms_ask_with_labels_and_write_nothing():
-    a = _person("Тёма Лисов", ["Тёма"], relation="friend", about="коллега по проекту")
-    b = _person("Тёма Бор", ["Тёма"], relation="family")
+    a = _person("Сёма Лисов", ["Сёма"], relation="friend", about="коллега по проекту")
+    b = _person("Сёма Бор", ["Сёма"], relation="family")
     before = _count()
-    r = await _store("Тёма любит чай", _reply("Тёма любит чай", "👥 Люди", "Тёма", "миша_чай"))
+    r = await _store("Сёма любит чай", _reply("Сёма любит чай", "👥 Люди", "Сёма", "миша_чай"))
     assert r["kind"] == "choose_person" and _count() == before
     labels = {c["id"]: c["label"] for c in r["ask"]["candidates"]}
-    assert labels[a] == "Тёма Лисов — друг, коллега по проекту" and labels[b] == "Тёма Бор — семья"
+    assert labels[a] == "Сёма Лисов — друг, коллега по проекту" and labels[b] == "Сёма Бор — семья"
     res = await mem.finish_route(MARK, r["ask"], {"person_id": b})
     assert res["kind"] == "memory" and _row(res["memory_id"]).person_id == b
 
 
 @pytest.mark.asyncio
 async def test_choice_outside_candidates_is_refused():
-    _person("Тёма Лисов", ["Тёма"])
-    _person("Тёма Бор", ["Тёма"])
+    _person("Сёма Лисов", ["Сёма"])
+    _person("Сёма Бор", ["Сёма"])
     stranger = _person("Гоша", ["Гоша"])
-    r = await _store("Тёма любит чай", _reply("Тёма любит чай", "👥 Люди", "Тёма", "миша_чай"))
+    r = await _store("Сёма любит чай", _reply("Сёма любит чай", "👥 Люди", "Сёма", "миша_чай"))
     assert (await mem.finish_route(MARK, r["ask"], {"person_id": stranger}))["kind"] == "error"
     assert _count() == 0
 

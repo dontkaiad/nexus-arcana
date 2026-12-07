@@ -29,33 +29,33 @@ def _run(res, del_prefix="mem_del"):
     msg = _msg()
     with patch.object(mem._memory_search, "answer", AsyncMock(return_value=res)), \
          patch.object(mem, "_search_finance", AsyncMock(return_value=[])):
-        asyncio.run(mem.search_memory(msg, "что не любит оля", "u1", del_prefix=del_prefix))
+        asyncio.run(mem.search_memory(msg, "что не любит уля", "u1", del_prefix=del_prefix))
     return msg.answer.await_args
 
 
 def test_direct_facts_render_with_group_label_and_type_marks():
     res = Result(route="direct", kind="facts", subject="person", types=("important", "dislikes"),
-                 groups=[Group(label="Ольга (подруга)", person_id=3,
+                 groups=[Group(label="Ульяна (подруга)", person_id=3,
                                hits=[_hit(1, "аллергия на орехи", "important"), _hit(2, "не любит шум")])])
     call = _run(res)
     text = call.args[0]
-    assert "Ольга (подруга)" in text and "⚠️ аллергия на орехи" in text and "🚫 не любит шум" in text
+    assert "Ульяна (подруга)" in text and "⚠️ аллергия на орехи" in text and "🚫 не любит шум" in text
     assert call.kwargs.get("reply_markup") is not None
 
 
 def test_two_groups_for_homonyms():
     res = Result(route="direct", kind="facts", subject="ambiguous", types=("likes",), groups=[
         Group(label="Артём Тестов", person_id=1, hits=[_hit(1, "любит джаз", "likes", 1)]),
-        Group(label="Тёма Образцов", person_id=2, hits=[_hit(2, "любит рок", "likes", 2)])])
+        Group(label="Сёма Образцов", person_id=2, hits=[_hit(2, "любит рок", "likes", 2)])])
     text = _run(res).args[0]
-    assert "Артём Тестов" in text and "Тёма Образцов" in text and text.index("джаз") < text.index("Тёма Образцов")
+    assert "Артём Тестов" in text and "Сёма Образцов" in text and text.index("джаз") < text.index("Сёма Образцов")
 
 
 def test_direct_empty_is_honest_dont_know():
     res = Result(route="direct", kind="none", subject="person", types=("important", "dislikes"),
-                 groups=[Group(label="Ольга", person_id=3)])
+                 groups=[Group(label="Ульяна", person_id=3)])
     text = _run(res).args[0]
-    assert "Не знаю" in text and "Ольга" in text and "нет подтверждённых фактов" in text
+    assert "Не знаю" in text and "Ульяна" in text and "нет подтверждённых фактов" in text
 
 
 def test_unknown_person_gendered_by_bot():
@@ -66,9 +66,9 @@ def test_unknown_person_gendered_by_bot():
 
 def test_birthday_render_and_missing():
     ok = Result(route="birthday", kind="birthday", subject="person",
-                groups=[Group(label="Ольга", person_id=3, birthday="ДР: 05.03")])
+                groups=[Group(label="Ульяна", person_id=3, birthday="ДР: 05.03")])
     assert "ДР: 05.03" in _run(ok).args[0]
-    no = Result(route="birthday", kind="none", subject="person", groups=[Group(label="Ольга", person_id=3)])
+    no = Result(route="birthday", kind="none", subject="person", groups=[Group(label="Ульяна", person_id=3)])
     assert "ДР не указан" in _run(no).args[0]
 
 
@@ -82,7 +82,7 @@ def test_html_in_labels_and_facts_is_escaped():
 def test_long_answer_fits_telegram_limit_and_keeps_whole_lines():
     hits = [_hit(i, ("не любит что-то очень длинное и подробное " * 3) + str(i), "dislikes", 3) for i in range(1, 60)]
     res = Result(route="direct", kind="facts", subject="person", types=("dislikes",),
-                 groups=[Group(label="Ольга", person_id=3, hits=hits)])
+                 groups=[Group(label="Ульяна", person_id=3, hits=hits)])
     text = _run(res).args[0]
     assert len(text) <= 4096 and "и ещё" in text
     assert text.count("<b>") == text.count("</b>")                 # теги не порваны

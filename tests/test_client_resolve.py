@@ -30,9 +30,9 @@ async def test_create_resolved_client_paid():
     from core.client_resolve import CLIENT_TYPE_PAID
 
     with patch.object(sess._client_repo, "add", AsyncMock(return_value="new-page-id")):
-        res = await _create_resolved_client("u1", "Маша", CLIENT_TYPE_PAID)
+        res = await _create_resolved_client("u1", "Нюша", CLIENT_TYPE_PAID)
 
-    assert res == ("new-page-id", "Маша")
+    assert res == ("new-page-id", "Нюша")
 
 
 @pytest.mark.asyncio

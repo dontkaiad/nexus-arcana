@@ -15,7 +15,7 @@ class TestMemoryModule:
 
     def test_tokenize_hint(self):
         from core.memory import _tokenize_hint
-        tokens = _tokenize_hint("маша привычки лимит")
+        tokens = _tokenize_hint("нюша привычки лимит")
         assert isinstance(tokens, list)
         assert len(tokens) >= 2
 

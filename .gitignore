@@ -253,3 +253,6 @@ result.json
 # Приватные данные эвалов (реальные сообщения / id фактов владельца) — НЕ в репозиторий
 /data/evals/
 !/evals/synthetic/*.jsonl
+
+# prototype uploads: screenshots may contain personal data, never add new ones
+docs/prototype/uploads/

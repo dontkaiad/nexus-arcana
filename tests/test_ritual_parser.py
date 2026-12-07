@@ -107,7 +107,7 @@ async def test_valid_client_name_ritual_no_clarification():
     import arcana.handlers.rituals as rit
     import core.client_resolve as cr
 
-    good_json = json.dumps(dict(_BASE_RITUAL_JSON, client_name="оля"))
+    good_json = json.dumps(dict(_BASE_RITUAL_JSON, client_name="уля"))
     msg = _ritual_msg()
     roc = AsyncMock(return_value="c-olia")
     repo_result = MagicMock()
@@ -119,7 +119,7 @@ async def test_valid_client_name_ritual_no_clarification():
          patch.object(cr, "resolve_or_create", roc), \
          patch.object(rit._repo, "create", AsyncMock(return_value=repo_result)), \
          patch("core.message_pages.save_message_page", AsyncMock()):
-        await rit.handle_add_ritual(msg, "ритуал оля", user_id="u")
+        await rit.handle_add_ritual(msg, "ритуал уля", user_id="u")
 
     roc.assert_awaited_once()
     texts = [c.args[0] for c in msg.answer.call_args_list if c.args]

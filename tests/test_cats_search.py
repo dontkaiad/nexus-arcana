@@ -122,7 +122,7 @@ def test_generic_word_is_not_a_cat():
 def test_without_cat_resolver_parse_is_as_before():
     p = parse("что не ест тучка", with_cats=False)
     assert p.cats == [] and p.subject != "cat"
-    assert qp.parse("что любит оле", lambda c: [], None).subject == "unknown_person"   # старая сигнатура работает
+    assert qp.parse("что любит уле", lambda c: [], None).subject == "unknown_person"   # старая сигнатура работает
 
 
 # ═════════════ 2. answer() на реальной БД ═════════════
@@ -270,9 +270,9 @@ def test_archived_and_noncurrent_cat_facts_are_not_returned(world):
 
 
 def test_people_questions_unchanged_when_cats_exist(world):
-    pid = person("Ольга", ["Оля"])
+    pid = person("Ульяна", ["Уля"])
     pfact(pid, "не любит шум")
-    res = ask("что не любит оля")
+    res = ask("что не любит уля")
     assert res.route == "direct" and res.subject == "person" and [g.person_id for g in res.groups] == [pid]
 
 

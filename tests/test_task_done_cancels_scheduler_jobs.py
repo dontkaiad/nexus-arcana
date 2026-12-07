@@ -27,7 +27,7 @@ def _client():
 
 
 def test_task_done_one_shot_cancels_scheduler_jobs():
-    task = PgTask(id="task-1", title="такси в Гай", user_id=FAKE_USER_ID, repeat="Нет", repeat_time="")
+    task = PgTask(id="task-1", title="такси в Бор", user_id=FAKE_USER_ID, repeat="Нет", repeat_time="")
     remove_jobs = MagicMock()
     try:
         with patch("miniapp.backend.routes.writes.clear_task_reminder", AsyncMock(return_value=False)), \

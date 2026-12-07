@@ -15,7 +15,7 @@ def _isolate_pending_db(monkeypatch, tmp_path):
     yield
 
 
-def _pg_item(pid, name, group="приворот — Оля", status="not_started"):
+def _pg_item(pid, name, group="приворот — Уля", status="not_started"):
     from core.repos.pg_nexus_lists_repo import InventoryItem
     return InventoryItem(
         id=pid,
@@ -37,10 +37,10 @@ async def test_propose_barter_prompt_saves_pending_and_asks():
     msg.from_user.id = 11
     msg.answer = AsyncMock()
     await propose_barter_prompt(msg, kind="ritual",
-                                 page_id="rit-1", group_name="приворот — Оля")
+                                 page_id="rit-1", group_name="приворот — Уля")
     state = _load(11)
     assert state and state["page_id"] == "rit-1"
-    assert state["group_name"] == "приворот — Оля"
+    assert state["group_name"] == "приворот — Уля"
     msg.answer.assert_awaited_once()
     text = msg.answer.await_args.args[0]
     assert "Что в бартере" in text
@@ -52,7 +52,7 @@ async def test_propose_barter_prompt_saves_pending_and_asks():
 async def test_pending_text_creates_n_checklist_items():
     from arcana.handlers import barter_prompt
     from arcana.handlers.barter_prompt import handle_pending_text, _save, _load
-    _save(22, {"kind": "ritual", "page_id": "rit-2", "group_name": "приворот — Оля"})
+    _save(22, {"kind": "ritual", "page_id": "rit-2", "group_name": "приворот — Уля"})
 
     msg = MagicMock()
     msg.from_user.id = 22
@@ -76,7 +76,7 @@ async def test_pending_text_creates_n_checklist_items():
     assert len(items_arg) == 3
     for it in items_arg:
         assert it["category"] == "🔄 Бартер"
-        assert it["group"] == "приворот — Оля"
+        assert it["group"] == "приворот — Уля"
     names = [it["name"] for it in items_arg]
     assert "2 блока сигарет" in names
     assert "мерч улицы восток" in names
@@ -105,7 +105,7 @@ async def test_reply_otdala_marks_done():
     msg.reply_to_message = reply
     msg.answer = AsyncMock()
 
-    mock_ritual = Ritual(id="100", name="приворот — Оля")
+    mock_ritual = Ritual(id="100", name="приворот — Уля")
     pg_items = [
         _pg_item("b1", "блок сигарет"),
         _pg_item("b2", "мерч улицы восток"),
@@ -143,7 +143,7 @@ async def test_reply_vmesto_renames_and_marks_done():
     msg.reply_to_message = reply
     msg.answer = AsyncMock()
 
-    mock_ritual = Ritual(id="101", name="приворот — Оля")
+    mock_ritual = Ritual(id="101", name="приворот — Уля")
     pg_items = [_pg_item("b9", "блок сигарет")]
     mock_update = AsyncMock(return_value=True)
     with patch("core.message_pages.get_message_page",
@@ -181,7 +181,7 @@ async def test_reply_money_creates_finance_and_closes_money_item():
     msg.reply_to_message = reply
     msg.answer = AsyncMock()
 
-    mock_ritual = Ritual(id="102", name="приворот — Оля")
+    mock_ritual = Ritual(id="102", name="приворот — Уля")
     pg_items = [
         _pg_item("m1", "откуп деньгами"),
         _pg_item("b2", "блок сигарет"),

@@ -96,11 +96,11 @@ async def test_debt_command_overpaid_shows_buttons():
 
 @pytest.mark.asyncio
 async def test_they_owe_overpaid_shows_buttons():
-    """'Маша вернула 7к' на долг 5000₽ → полностью + переплата 2000₽ кнопками."""
+    """'Нюша вернула 7к' на долг 5000₽ → полностью + переплата 2000₽ кнопками."""
     import core.repos.pg_debts_repo as drmod
 
     msg = _msg()
-    msg.text = "Маша вернула 7к"
+    msg.text = "Нюша вернула 7к"
     with patch.object(drmod._repo, "reduce_amount",
                       AsyncMock(return_value=(0.0, True, 2000.0))):
         await finance.handle_they_owe_command(msg, user_id="u-1")

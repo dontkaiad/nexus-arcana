@@ -182,15 +182,15 @@ def test_finance_view_month_calculates_income_expense_and_limits(client):
     month = _today_iso(tz)[:7]
 
     finance_entries = [
-        _budget_entry(115000, type_="💰 Доход", cat="", eid="inc"),
-        _budget_entry(14200, cat="🚬 Привычки", eid="exp1"),
+        _budget_entry(100000, type_="💰 Доход", cat="", eid="inc"),
+        _budget_entry(8000, cat="🚬 Привычки", eid="exp1"),
         _budget_entry(2000, cat="🍜 Продукты", eid="exp2"),
     ]
 
     with patch("miniapp.backend.routes.finance._budget_repo.query",
                AsyncMock(return_value=finance_entries)), \
          patch("miniapp.backend.routes.finance.get_limits",
-               AsyncMock(return_value={"привычки": 17685})), \
+               AsyncMock(return_value={"привычки": 10000})), \
          patch("miniapp.backend.routes.finance.today_user_tz",
                AsyncMock(return_value=(_today_date(tz), tz))), \
          patch("miniapp.backend.routes.finance.get_user_id",
@@ -199,12 +199,12 @@ def test_finance_view_month_calculates_income_expense_and_limits(client):
 
     assert r.status_code == 200, r.text
     data = r.json()
-    assert data["income"] == 115000
-    assert data["expense"] == 16200
-    assert data["balance"] == 115000 - 16200
+    assert data["income"] == 100000
+    assert data["expense"] == 10000
+    assert data["balance"] == 100000 - 10000
     habits = next((c for c in data["by_category"] if c["cat"]["full"] == "🚬 Привычки"), None)
     assert habits is not None
-    assert habits["spent"] == 14200
+    assert habits["spent"] == 8000
     assert habits["limit"] is None
     assert habits["pct"] is None
     food = next(c for c in data["by_category"] if c["cat"]["full"] == "🍜 Продукты")
@@ -217,14 +217,14 @@ def test_finance_view_limits_only_shows_categories_with_limit(client):
     month = _today_iso(tz)[:7]
 
     finance_entries = [
-        _budget_entry(14200, cat="🚬 Привычки"),
+        _budget_entry(8000, cat="🚬 Привычки"),
         _budget_entry(5000, cat="🍜 Продукты"),  # без лимита — не должна появиться
     ]
 
     with patch("miniapp.backend.routes.finance._budget_repo.query",
                AsyncMock(return_value=finance_entries)), \
          patch("miniapp.backend.routes.finance.get_limits",
-               AsyncMock(return_value={"привычки": 17685})), \
+               AsyncMock(return_value={"привычки": 10000})), \
          patch("miniapp.backend.routes.finance.today_user_tz",
                AsyncMock(return_value=(_today_date(tz), tz))), \
          patch("miniapp.backend.routes.finance.get_user_id",
@@ -236,7 +236,7 @@ def test_finance_view_limits_only_shows_categories_with_limit(client):
     assert len(data["categories"]) == 1
     habits = data["categories"][0]
     assert habits["cat"]["full"] == "🚬 Привычки"
-    assert habits["zone"] == "yellow"  # 14200/17685 ≈ 80%
+    assert habits["zone"] == "yellow"  # 8000/10000 ≈ 80%
 
 
 def test_finance_view_limits_aggregates_life_budget_and_uses_weekly_habits_window(client):
@@ -278,8 +278,8 @@ def test_finance_view_goals(client):
     tz = 3
     budget = {
         "доходы": [], "постоянные": [], "лимиты": [],
-        "цели": [{"name": "Samsung Flip", "target": 100000, "saving": 8000,
-                  "key": "цель_flip", "fact": "цель: Samsung Flip — 100 000₽ · откладываю 8000₽"}],
+        "цели": [{"name": "Новый ноутбук", "target": 100000, "saving": 8000,
+                  "key": "цель_ноутбук", "fact": "цель: Новый ноутбук — 100 000₽ · откладываю 8000₽"}],
         "долги": [{"name": "***", "amount": 50000, "deadline": "апрель",
                    "strategy": "равными частями", "monthly_payment": 12500,
                    "fact": "...", "key": "долг_vika"}],
@@ -383,7 +383,7 @@ def test_finance_closed_goal_from_goals_table(client):
     from core.repos.pg_goals_repo import Goal
     tz = 3
     closed = [
-        Goal(id="1", name="Samsung Flip", target=100000, monthly=8000,
+        Goal(id="1", name="Новый ноутбук", target=100000, monthly=8000,
              saved=100000, status="achieved", closed_at="2026-08-15T00:00:00"),
         Goal(id="2", name="Ноутбук", target=200000, monthly=0, saved=1000,
              status="dropped", closed_at="2026-07-01T00:00:00"),
@@ -403,7 +403,7 @@ def test_finance_closed_goal_from_goals_table(client):
 
     assert r.status_code == 200, r.text
     cg = {g["name"]: g for g in r.json()["closed_goals"]}
-    assert cg["Samsung Flip"]["status"] == "achieved" and cg["Samsung Flip"]["saved"] == 100000
+    assert cg["Новый ноутбук"]["status"] == "achieved" and cg["Новый ноутбук"]["saved"] == 100000
     assert cg["Ноутбук"]["status"] == "dropped"
 
 
@@ -424,7 +424,7 @@ def test_finance_today_returns_budget_block(client):
     with patch("miniapp.backend.routes.finance._budget_repo.query",
                AsyncMock(return_value=[])), \
          patch("miniapp.backend.routes.finance.budget_day_limit_from_plan",
-               AsyncMock(return_value=4166)), \
+               AsyncMock(return_value=3000)), \
          patch("miniapp.backend.routes.finance.today_user_tz",
                AsyncMock(return_value=(_today_date(), 3))), \
          patch("miniapp.backend.routes.finance.get_user_id",
@@ -434,9 +434,9 @@ def test_finance_today_returns_budget_block(client):
     assert r.status_code == 200
     data = r.json()
     assert "budget" in data
-    assert data["budget"]["day"] == 4166
+    assert data["budget"]["day"] == 3000
     assert data["budget"]["spent"] == 0
-    assert data["budget"]["left"] == 4166
+    assert data["budget"]["left"] == 3000
     assert data["budget"]["pct"] == 0
 
 
@@ -446,7 +446,7 @@ def test_finance_today_budget_reflects_spending(client):
     with patch("miniapp.backend.routes.finance._budget_repo.query",
                AsyncMock(return_value=entries)), \
          patch("miniapp.backend.routes.finance.budget_day_limit_from_plan",
-               AsyncMock(return_value=4166)), \
+               AsyncMock(return_value=3000)), \
          patch("miniapp.backend.routes.finance.today_user_tz",
                AsyncMock(return_value=(_today_date(), 3))), \
          patch("miniapp.backend.routes.finance.get_user_id",
@@ -456,8 +456,8 @@ def test_finance_today_budget_reflects_spending(client):
     assert r.status_code == 200
     b = r.json()["budget"]
     assert b["spent"] == 2000
-    assert b["left"] == 2166
-    assert b["pct"] == round(2000 / 4166 * 100)
+    assert b["left"] == 1000
+    assert b["pct"] == round(2000 / 3000 * 100)
 
 
 def test_finance_today_excludes_parallel_categories_from_day_budget(client):
@@ -465,13 +465,13 @@ def test_finance_today_excludes_parallel_categories_from_day_budget(client):
     items, но не в total/budget.spent/left/pct."""
     entries = [
         _budget_entry(1000, cat="🍜 Продукты", desc="магнит", eid="p1"),
-        _budget_entry(8000, cat="📦 Разовые", desc="коммуналка гай", eid="r1"),
+        _budget_entry(8000, cat="📦 Разовые", desc="коммуналка бор", eid="r1"),
         _budget_entry(20000, cat="🔒 Фикс", desc="аренда", eid="f1"),
     ]
     with patch("miniapp.backend.routes.finance._budget_repo.query",
                AsyncMock(return_value=entries)), \
          patch("miniapp.backend.routes.finance.budget_day_limit_from_plan",
-               AsyncMock(return_value=4166)), \
+               AsyncMock(return_value=3000)), \
          patch("miniapp.backend.routes.finance.today_user_tz",
                AsyncMock(return_value=(_today_date(), 3))), \
          patch("miniapp.backend.routes.finance.get_user_id",
@@ -482,8 +482,8 @@ def test_finance_today_excludes_parallel_categories_from_day_budget(client):
     # в дневной бюджет — только обычная категория
     assert data["total"] == 1000
     assert data["budget"]["spent"] == 1000
-    assert data["budget"]["left"] == 4166 - 1000
-    assert data["budget"]["pct"] == round(1000 / 4166 * 100)
+    assert data["budget"]["left"] == 3000 - 1000
+    assert data["budget"]["pct"] == round(1000 / 3000 * 100)
     # но в истории транзакций видно всё
     cats = {i["cat"]["full"] for i in data["items"]}
     assert cats == {"🍜 Продукты", "📦 Разовые", "🔒 Фикс"}
@@ -559,7 +559,7 @@ def test_expense_create_uses_finance_add(client):
         r = client.post("/api/expenses", json={
             "amount": 1500,
             "cat": "🚬 Привычки",
-            "desc": "Chapman",
+            "desc": "Kent",
             "bot": "nexus",
         })
     assert r.status_code == 200

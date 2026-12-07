@@ -128,7 +128,7 @@ async def _update_notion(page_id: str, pending: dict) -> None:
 # ── Main handlers ─────────────────────────────────────────────────────────────
 
 async def handle_client_info(message: Message, text: str, user_id: str = "") -> None:
-    """«клиент Оля» / «что у Оли» → поиск. Найден: полное досье. Нет: предложить создать."""
+    """«клиент Уля» / «что у Ули» → поиск. Найден: полное досье. Нет: предложить создать."""
     from arcana.pending_clients import save_pending_client
 
     name = (await ask_claude(
@@ -216,7 +216,7 @@ async def handle_client_info(message: Message, text: str, user_id: str = "") -> 
 
 
 async def handle_add_client(message: Message, text: str, user_id: str = "") -> None:
-    """«создай клиента Оля» → проверка дублей → создать / дополнить / сбор инфы."""
+    """«создай клиента Уля» → проверка дублей → создать / дополнить / сбор инфы."""
     from arcana.pending_clients import save_pending_client
 
     raw = await ask_claude(text, system=PARSE_CLIENT_SYSTEM, max_tokens=256,

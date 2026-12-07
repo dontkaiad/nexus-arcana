@@ -141,8 +141,8 @@ async def test_booking_audit_line_keeps_its_text_under_the_template_header():
         return True
 
     with patch.object(bot_notify, "notify_log_group", fake):
-        await bot_notify.notify_booking_log("🃏 Заявка #5 (Маша) — подтверждена")
-    assert got == [("📅 <b>⭐ zarya</b> · booking\n🃏 Заявка #5 (Маша) — подтверждена", "1182")]
+        await bot_notify.notify_booking_log("🃏 Заявка #5 (Нюша) — подтверждена")
+    assert got == [("📅 <b>⭐ zarya</b> · booking\n🃏 Заявка #5 (Нюша) — подтверждена", "1182")]
 
 
 def test_handle_voice_sends_the_transcript_through_the_template_header_in_full():

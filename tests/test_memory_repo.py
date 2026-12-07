@@ -84,7 +84,7 @@ async def test_save_parsed_creates_page():
     repo = mod.MemoryRepo()
     with patch.object(repo._pg, "add", AsyncMock(return_value="42")) as add:
         result = await repo.save_parsed(
-            "маша не ест мясо", "👥 Люди", "маша", "маша_диета",
+            "нюша не ест мясо", "👥 Люди", "нюша", "нюша_диета",
             "☀️ Nexus", user_id="user-1",
         )
 
@@ -254,7 +254,7 @@ async def test_cb_mem_auto_yes_uses_repo():
     import core.memory as mem
 
     uid = 55
-    hmod._pending_auto[uid] = {"text": "маша не ест мясо", "user_id": "u-1"}
+    hmod._pending_auto[uid] = {"text": "нюша не ест мясо", "user_id": "u-1"}
 
     call = MagicMock()
     call.answer = AsyncMock()
@@ -264,13 +264,13 @@ async def test_cb_mem_auto_yes_uses_repo():
 
     fake_react = AsyncMock()
     with patch("nexus.handlers.memory.mem._parse_fact",
-               AsyncMock(return_value=("маша не ест мясо", "👥 Люди", "маша", "маша_диета"))), \
+               AsyncMock(return_value=("нюша не ест мясо", "👥 Люди", "нюша", "нюша_диета"))), \
          patch("nexus.handlers.memory.react", fake_react), \
          patch.object(hmod._mem_repo, "save_parsed", AsyncMock(return_value="p-ok")) as sp:
         await hmod.cb_mem_auto_yes(call)
 
     sp.assert_awaited_once()
-    assert sp.await_args.args[0] == "маша не ест мясо"   # fact
+    assert sp.await_args.args[0] == "нюша не ест мясо"   # fact
     assert sp.await_args.args[1] == "👥 Люди"            # category
     assert "Запомнил" in call.message.edit_text.call_args.args[0]
 

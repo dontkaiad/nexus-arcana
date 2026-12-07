@@ -39,7 +39,7 @@ def block(i):
 def test_unsorted_lists_null_and_unsorted_of_cats_and_general_only(client):
     cid = crepo.create(MARK, "Тучка")
     with get_engine().begin() as c:
-        pid = c.execute(insert(people).values(user_id=MARK, name="Оля").returning(people.c.id)).scalar_one()
+        pid = c.execute(insert(people).values(user_id=MARK, name="Уля").returning(people.c.id)).scalar_one()
     a, b, g = fact("без блока", cid), fact("неразобранный", cid, cat_block="unsorted"), fact("общий без блока")
     fact("размечен", cid, cat_block="care"); fact("личное", cat_block="owner")
     fact("карточка человека", person_id=pid); fact("архив", cid, is_archived=True); fact("отклонён", cid, review_status="rejected")
@@ -69,7 +69,7 @@ def test_unknown_block_is_422_and_nothing_changes(client, bad):
 def test_foreign_person_archived_and_missing_are_404(client):
     cid = crepo.create(MARK, "Тучка")
     with get_engine().begin() as c:
-        pid = c.execute(insert(people).values(user_id=MARK, name="Оля").returning(people.c.id)).scalar_one()
+        pid = c.execute(insert(people).values(user_id=MARK, name="Уля").returning(people.c.id)).scalar_one()
     ids = [fact("чужой", user=OTHER), fact("человек", person_id=pid), fact("архив", cid, is_archived=True), fact("не про котов", category="🏠 Быт")]
     for i in ids + [999999999]:
         assert client.patch(f"/api/cat-health/facts/{i}/block", json={"block": "care"}, headers=H).status_code == 404

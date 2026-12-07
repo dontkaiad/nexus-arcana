@@ -1,13 +1,13 @@
 """tests/test_they_owe_cutover.py — they_owe regression (#8 шаг 5).
 
 4 mock tests (unit):
-  1. "дала Маше 5к до июня" → upsert(they_owe, "Маше", 5000, "июня")
-  2. "Маша вернула 2к" → reduce_amount(they_owe, "Маша", 2000)
-  3. "Маша вернула долг" → deactivate(they_owe, "Маша")
+  1. "дала Нюше 5к до июня" → upsert(they_owe, "Нюше", 5000, "июня")
+  2. "Нюша вернула 2к" → reduce_amount(they_owe, "Нюша", 2000)
+  3. "Нюша вернула долг" → deactivate(they_owe, "Нюша")
   4. "мне должны" → list_active(they_owe) → formatted text
 
 2 коллизия/гард tests:
-  5. COLLISION: "отдала Маше 2к" / "погасила Ане 5к" — НЕ матчит _THEY_OWE_CMD_RE
+  5. COLLISION: "отдала Нюше 2к" / "погасила Ане 5к" — НЕ матчит _THEY_OWE_CMD_RE
   6. GUARD: "я вернула 2к" — не матчит классификатор; "мне вернули 2к" — матчит,
             но гард в хендлере не допускает запись
 
@@ -55,35 +55,35 @@ def _make_msg(text: str):
     return msg
 
 
-# ── Test 1: "дала Маше 5к до июня" → upsert(they_owe) ───────────────────────
+# ── Test 1: "дала Нюше 5к до июня" → upsert(they_owe) ───────────────────────
 
 @pytest.mark.asyncio
 async def test_save_they_owe_calls_upsert():
     import core.repos.pg_debts_repo as drmod
     from nexus.handlers.finance import handle_they_owe_command
 
-    msg = _make_msg("дала Маше 5к до июня")
+    msg = _make_msg("дала Нюше 5к до июня")
     with patch.object(drmod._repo, "upsert", new_callable=AsyncMock) as mock_upsert:
         await handle_they_owe_command(msg, user_id="uid1")
 
     mock_upsert.assert_called_once()
     args, kwargs = mock_upsert.call_args
     assert args[0] == "uid1"
-    assert args[1] == "Маше"
+    assert args[1] == "Нюше"
     assert args[2] == "they_owe"
     assert kwargs["amount"] == 5000.0
     assert kwargs["deadline"] == "июня"
     msg.answer.assert_called_once()
 
 
-# ── Test 2: "Маша вернула 2к" → reduce_amount(they_owe) ─────────────────────
+# ── Test 2: "Нюша вернула 2к" → reduce_amount(they_owe) ─────────────────────
 
 @pytest.mark.asyncio
 async def test_return_partial_calls_reduce_amount():
     import core.repos.pg_debts_repo as drmod
     from nexus.handlers.finance import handle_they_owe_command
 
-    msg = _make_msg("Маша вернула 2к")
+    msg = _make_msg("Нюша вернула 2к")
     with patch.object(drmod._repo, "reduce_amount",
                       new_callable=AsyncMock, return_value=(3000.0, False, 0.0)) as mock_reduce:
         await handle_they_owe_command(msg, user_id="uid1")
@@ -92,25 +92,25 @@ async def test_return_partial_calls_reduce_amount():
     args, _ = mock_reduce.call_args
     assert args[0] == "uid1"
     assert args[1] == "they_owe"
-    assert args[2] == "Маша"
+    assert args[2] == "Нюша"
     assert args[3] == 2000.0
     msg.answer.assert_called_once()
     assert "Остаток" in msg.answer.call_args[0][0]
 
 
-# ── Test 3: "Маша вернула долг" → deactivate(they_owe) ──────────────────────
+# ── Test 3: "Нюша вернула долг" → deactivate(they_owe) ──────────────────────
 
 @pytest.mark.asyncio
 async def test_return_full_calls_deactivate():
     import core.repos.pg_debts_repo as drmod
     from nexus.handlers.finance import handle_they_owe_command
 
-    msg = _make_msg("Маша вернула долг")
+    msg = _make_msg("Нюша вернула долг")
     with patch.object(drmod._repo, "deactivate",
                       new_callable=AsyncMock, return_value=True) as mock_deact:
         await handle_they_owe_command(msg, user_id="uid1")
 
-    mock_deact.assert_called_once_with("uid1", "they_owe", "Маша")
+    mock_deact.assert_called_once_with("uid1", "they_owe", "Нюша")
     msg.answer.assert_called_once()
     assert "вернул" in msg.answer.call_args[0][0]
 
@@ -124,7 +124,7 @@ async def test_view_they_owe_list():
     from nexus.handlers.finance import handle_they_owe_command
 
     fake = [
-        Debt(id="1", user_id="uid1", name="Маша", kind="they_owe",
+        Debt(id="1", user_id="uid1", name="Нюша", kind="they_owe",
              amount=5000.0, deadline="июнь", strategy="", monthly_payment=0.0,
              is_active=True, created_at="", updated_at=""),
         Debt(id="2", user_id="uid1", name="Петя", kind="they_owe",
@@ -138,7 +138,7 @@ async def test_view_they_owe_list():
 
     mock_la.assert_called_once_with("uid1", kind="they_owe")
     reply = msg.answer.call_args[0][0]
-    assert "Маша" in reply
+    assert "Нюша" in reply
     assert "Петя" in reply
     assert "8" in reply  # 8 000₽ итого (5000+3000)
 
@@ -148,13 +148,13 @@ async def test_view_they_owe_list():
 def test_collision_i_owe_not_captured_by_they_owe_re():
     from core.classifier import _THEY_OWE_CMD_RE
 
-    assert not _THEY_OWE_CMD_RE.search("отдала Маше 2к"), \
+    assert not _THEY_OWE_CMD_RE.search("отдала Нюше 2к"), \
         "'отдала' содержит 'дала' но \\b не даёт матч внутри слова"
     assert not _THEY_OWE_CMD_RE.search("погасила Ане 5к"), \
         "'погасила' не должна матчить they_owe"
-    assert not _THEY_OWE_CMD_RE.search("закрыла долг Маша"), \
+    assert not _THEY_OWE_CMD_RE.search("закрыла долг Нюша"), \
         "i_owe close не должна матчить they_owe"
-    assert not _THEY_OWE_CMD_RE.search("новый долг Маша 10к"), \
+    assert not _THEY_OWE_CMD_RE.search("новый долг Нюша 10к"), \
         "i_owe new не должна матчить they_owe"
 
 
@@ -170,19 +170,19 @@ def test_pogasila_routes_to_debt_command_not_they_owe():
 # ── Test 5b: #135 фикс — "отдала [имя] [сумма]" без слова "долг" ─────────────
 
 def test_otdala_without_dolg_matches_debt_cmd_re():
-    """fixes #135: 'отдала Маше 2к' без слова 'долг' теперь матчит _DEBT_CMD_RE."""
+    """fixes #135: 'отдала Нюше 2к' без слова 'долг' теперь матчит _DEBT_CMD_RE."""
     from core.classifier import _DEBT_CMD_RE, _THEY_OWE_CMD_RE
 
-    text = "отдала Маше 2к"
+    text = "отдала Нюше 2к"
     assert _DEBT_CMD_RE.search(text), "отдала [имя] [сумма] должна матчить _DEBT_CMD_RE"
     assert not _THEY_OWE_CMD_RE.search(text), "\\b не срабатывает внутри 'отдала'"
 
 
 def test_dala_still_routes_to_they_owe_not_debt():
-    """'дала Маше 2к' по-прежнему they_owe; новая ветка i_owe не перехватила."""
+    """'дала Нюше 2к' по-прежнему they_owe; новая ветка i_owe не перехватила."""
     from core.classifier import _DEBT_CMD_RE, _THEY_OWE_CMD_RE
 
-    text = "дала Маше 2к"
+    text = "дала Нюше 2к"
     assert _THEY_OWE_CMD_RE.search(text), "дала [имя] [сумма] → they_owe"
     assert not _DEBT_CMD_RE.search(text), "дала без 'долг' НЕ должна матчить i_owe"
 
@@ -236,14 +236,14 @@ async def test_save_they_owe_visible_in_list_active_invisible_in_budget():
 
     with patch.object(drmod, "_get_engine", return_value=eng):
         with patch.object(mrmod._repo, "find_by_key_prefixes", AsyncMock(return_value=[])):
-            await _save_they_owe("Маша", 5000, "июнь", user_id="uid_cons")
+            await _save_they_owe("Нюша", 5000, "июнь", user_id="uid_cons")
 
             repo = PgDebtsRepo()
             they_owe_list = await repo.list_active("uid_cons", kind="they_owe")
             budget = await load_budget_data("uid_cons")
 
     assert len(they_owe_list) == 1
-    assert they_owe_list[0].name == "Маша"
+    assert they_owe_list[0].name == "Нюша"
     assert they_owe_list[0].kind == "they_owe"
 
     assert budget["долги"] == [], "they_owe не должен попасть в бюджетные долги (kind='i_owe')"

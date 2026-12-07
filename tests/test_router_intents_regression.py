@@ -80,16 +80,16 @@ async def test_router_prompt_has_8_fewshot_examples(common_patches):
 
 INTENT_CASES = [
     # (haiku_returns, text, expected_handler, why)
-    ("ritual_planned",  "сделать ритуал маше",         "work",   "инфинитив + клиент → planned"),
-    ("ritual_done",     "провела маше ритуал на защиту", "ritual", "прошедшее → done"),
-    ("session_planned", "разложу маше на работу завтра", "work",   "session_planned → preview-flow"),
+    ("ritual_planned",  "сделать ритуал нюше",         "work",   "инфинитив + клиент → planned"),
+    ("ritual_done",     "провела нюше ритуал на защиту", "ritual", "прошедшее → done"),
+    ("session_planned", "разложу нюше на работу завтра", "work",   "session_planned → preview-flow"),
     ("session_done",    "разложила машe три карты: шут маг жрица", "session", "прошедшее + карты → done"),
     ("ritual_planned",  "провести очищение в субботу",  "work",   "инфинитив без клиента → planned"),
     ("session_planned", "разложить себе на месяц",      "work",   "self-расклад planned (есть «разложить»)"),
     ("nexus_redirect",  "сделать миниапп",              "redirect", "не практика → nexus"),
     ("nexus_redirect",  "починить погоду на сайте",     "redirect", "не практика → nexus"),
     ("ritual_done",     "вчера делала ритуал на любовь", "ritual",  "вчера + ритуал → done"),
-    ("session_search",  "что падало на машу",           "search",  "search-фраза"),
+    ("session_search",  "что падало на нюшу",           "search",  "search-фраза"),
 ]
 
 

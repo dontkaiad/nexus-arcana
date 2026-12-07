@@ -15,7 +15,7 @@ async def test_link_session_to_ritual_sets_ritual_id_on_all_pages():
 
     rit = MagicMock()
     rit.id = 42
-    rit.name = "Приворот на Олю"
+    rit.name = "Приворот на Улю"
     fake_rituals = MagicMock()
     fake_rituals.find_recent_for_client = AsyncMock(return_value=rit)
     set_rid = AsyncMock(return_value=True)
@@ -25,7 +25,7 @@ async def test_link_session_to_ritual_sets_ritual_id_on_all_pages():
          patch.object(sess._repo, "set_ritual_id", set_rid):
         title = await sess._link_session_to_ritual(["p1", "p2"], "c-olia", "u")
 
-    assert title == "Приворот на Олю"
+    assert title == "Приворот на Улю"
     assert {c.args[1] for c in set_rid.await_args_list} == {"42"}
     assert {c.args[0] for c in set_rid.await_args_list} == {"p1", "p2"}
 
@@ -49,7 +49,7 @@ async def test_link_session_to_ritual_no_recent_ritual():
 # ── handle_add_session (single) прокидывает link_ritual ───────────────────────
 
 _SINGLE_JSON = json.dumps({
-    "client_name": "оля",
+    "client_name": "уля",
     "after_ritual": True,
     "spread_type": "Триплет",
     "question": "как лёг приворот",
@@ -83,7 +83,7 @@ async def test_handle_add_session_single_passes_link_ritual_true():
          patch("core.memory.get_figurant_facts", AsyncMock(return_value=[])), \
          patch.object(cr, "resolve_or_create", AsyncMock(return_value="c-olia")), \
          patch("arcana.handlers.sessions._save_and_post_triplet", saver):
-        await sess.handle_add_session(_session_msg(), "оля как лёг приворот", user_id="u")
+        await sess.handle_add_session(_session_msg(), "уля как лёг приворот", user_id="u")
 
     assert saver.await_args.kwargs["link_ritual"] is True
 
@@ -102,6 +102,6 @@ async def test_handle_add_session_single_link_ritual_false_by_default():
          patch("core.memory.get_figurant_facts", AsyncMock(return_value=[])), \
          patch.object(cr, "resolve_or_create", AsyncMock(return_value="c-olia")), \
          patch("arcana.handlers.sessions._save_and_post_triplet", saver):
-        await sess.handle_add_session(_session_msg(), "оля расклад", user_id="u")
+        await sess.handle_add_session(_session_msg(), "уля расклад", user_id="u")
 
     assert saver.await_args.kwargs["link_ritual"] is False

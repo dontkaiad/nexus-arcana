@@ -4,7 +4,7 @@ state shape:
   {
     "step": "await_name" | "await_photo" | "await_confirm",
     "client_id": "<notion_page_id>",      # для await_photo / await_confirm
-    "client_name": "Маша",
+    "client_name": "Нюша",
     "file_id": "<telegram file_id>",       # для await_confirm
   }
 """

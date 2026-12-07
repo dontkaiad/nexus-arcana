@@ -47,7 +47,7 @@ only bumps the global streak.
 
 ### Why works don't fit
 
-Arcana works are **one-off client records** — "финансовый ритуал для Маши",
+Arcana works are **one-off client records** — "финансовый ритуал для Нюши",
 "расклад на работу Игоря". They are done once, not repeated on a cadence. There
 is no "recurring work completed" event to mirror, because works have no repeat
 concept at all (no `repeat_id`/`repeat_time` column — `arcana/repos/works_tables.py`).

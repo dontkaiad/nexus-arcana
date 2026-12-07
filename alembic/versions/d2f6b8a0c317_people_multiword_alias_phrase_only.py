@@ -1,7 +1,7 @@
 """people: multi-word aliases match only as a whole phrase
 
 `people.aliases_norm` used to index every word of a multi-word «other name» separately, so a
-descriptive alias like «муж Оли» made that person resolve on «Оля» (false homonyms). From now on a
+descriptive alias like «муж Ули» made that person resolve on «Уля» (false homonyms). From now on a
 multi-word alias contributes only its whole-phrase form (core.people.alias_forms); the person's own
 name is still indexed word by word. Pure Python recompute (no LLM, no network), idempotent.
 

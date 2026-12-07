@@ -27,8 +27,8 @@ def _msg(text: str) -> MagicMock:
 
 @pytest.mark.asyncio
 async def test_classify_one_time_expense_single():
-    res = await classify("разовый расход билет в питер 15000")
-    assert res == [{"type": "one_time_expense", "text": "разовый расход билет в питер 15000"}]
+    res = await classify("разовый расход билет в казань 15000")
+    assert res == [{"type": "one_time_expense", "text": "разовый расход билет в казань 15000"}]
 
 
 @pytest.mark.asyncio
@@ -57,14 +57,14 @@ async def test_handle_one_time_expense_writes_finance_not_memory():
     from nexus.handlers import finance
 
     fake_haiku = AsyncMock(return_value=(
-        '{"items": [{"description": "билет в питер", "amount": 15000, '
+        '{"items": [{"description": "билет в казань", "amount": 15000, '
         '"category": "🚕 Транспорт"}]}'
     ))
     with patch.object(finance, "ask_claude", fake_haiku), \
          patch.object(finance, "_save_finance", AsyncMock(return_value="pg-1")) as m_fin, \
          patch("core.repos.memory_repo._repo.add", AsyncMock()) as m_mem_add, \
          patch("core.repos.memory_repo._repo.upsert", AsyncMock()) as m_mem_up:
-        msg = _msg("разовый расход билет в питер 15000")
+        msg = _msg("разовый расход билет в казань 15000")
         await finance.handle_one_time_expense(msg, msg.text, user_id="u-1")
 
     m_fin.assert_awaited_once()
@@ -76,7 +76,7 @@ async def test_handle_one_time_expense_writes_finance_not_memory():
     m_mem_up.assert_not_awaited()
     msg.answer.assert_awaited_once()
     out = msg.answer.call_args.args[0]
-    assert out.startswith("📤 Разовые: билет в питер — 15,000₽")
+    assert out.startswith("📤 Разовые: билет в казань — 15,000₽")
     assert "учтётся только в этом периоде" in out
     assert "расход" not in out  # однословное название, как у Постоянные/Долги/Цели
 

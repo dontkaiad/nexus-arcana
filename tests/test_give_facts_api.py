@@ -108,7 +108,7 @@ def test_duplicate_at_target_is_a_conflict_not_a_loss(client):
     nik = prepo.create(MARK, "Игорь", ["Игорь"], status="confirmed")
     from core.people import fact_hash
     f = _fact(me, "не любит жару")
-    with get_engine().begin() as c:                      # у Никиты уже есть такой же факт
+    with get_engine().begin() as c:                      # у Данилы уже есть такой же факт
         c.execute(text("INSERT INTO memories (fact_text, key_name, category, user_id, person_id, review_status) VALUES "
                        "('не любит жару', :k, '👥 Люди', :u, :p, 'confirmed')"),
                   {"k": f"person_{nik}_dislikes_{fact_hash('не любит жару')}", "u": MARK, "p": nik})
@@ -141,7 +141,7 @@ def test_give_validation(client):
 def test_foreign_fact_is_skipped(client):
     me = _me()
     nik = prepo.create(MARK, "Игорь", ["Игорь"], status="confirmed")
-    oly = prepo.create(MARK, "Оля", ["Оля"], status="confirmed")
+    oly = prepo.create(MARK, "Уля", ["Уля"], status="confirmed")
     g = _fact(oly, "чужой")
     r = client.post(f"/api/people/{me}/facts/give", json={"ids": [g], "to_person_id": nik}).json()
     assert r["moved"] == 0 and r["skipped"] == 1 and _row(g).person_id == oly

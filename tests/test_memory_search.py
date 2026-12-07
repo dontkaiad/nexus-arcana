@@ -31,7 +31,7 @@ CAT = "🛒 Предпочтения"
 
 def test_fts_query_drops_stopwords_and_joins_with_or():
     assert ms.fts_query("что я не ем") == "ем"
-    assert ms.fts_query("когда у Оли др") == "оли | др"
+    assert ms.fts_query("когда у Ули др") == "ули | др"
     assert ms.fts_query("номер квартиры") == "номер | квартиры"
 
 
@@ -93,12 +93,12 @@ def test_rerank_markdown_fenced_json():
 
 
 def test_rerank_prompt_has_person_name_and_category():
-    m = Memory(id="1", fact="любит чай", related_to="Оля | Олечка", category="👥 Люди", person_id=5)
+    m = Memory(id="1", fact="любит чай", related_to="Уля | Улечка", category="👥 Люди", person_id=5)
     ask = AsyncMock(return_value="[]")
     with patch.object(ms, "ask_claude", ask):
         asyncio.run(ms.rerank("q", [ms.Hit(memory_id=1, score=1, memory=m)], 5))
     prompt = ask.await_args.kwargs["prompt"]
-    assert "Оля: любит чай" in prompt and "👥 Люди" in prompt
+    assert "Уля: любит чай" in prompt and "👥 Люди" in prompt
 
 
 def test_empty_query_returns_nothing_without_calls():
@@ -165,9 +165,9 @@ def _ids(hits):
 
 
 def test_fts_finds_by_word_form(db):
-    a = _ins("Оля родилась пятого мая")
+    a = _ins("Уля родилась пятого мая")
     _ins("совсем другой факт про чай")
-    assert _ids(_search("когда у Оли др")) == {str(a)}     # Оли → Оля (stem 'ол')
+    assert _ids(_search("когда у Ули др")) == {str(a)}     # Ули → Уля (stem 'ул')
 
 
 def test_fts_ranks_fact_text_above_related_to(db):

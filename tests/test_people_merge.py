@@ -34,7 +34,7 @@ def P(id_, name, **kw):
 # ── find_duplicates (чистая функция) ─────────────────────────────────────────
 
 def test_dup_full_name_is_order_insensitive_and_needs_two_words():
-    d = find_duplicates([P(1, "Мария Иванова"), P(2, "иванова  мария"), P(3, "Маша"), P(4, "Маша")])
+    d = find_duplicates([P(1, "Мария Иванова"), P(2, "иванова  мария"), P(3, "Нюша"), P(4, "Нюша")])
     assert [(x["a"]["id"], x["b"]["id"], x["reasons"]) for x in d] == [(1, 2, ["full_name"])]
 
 
@@ -55,19 +55,19 @@ def test_dup_birthday_year_ignored_when_unknown():
 
 
 def test_dup_alias_equals_other_name():
-    d = find_duplicates([P(1, "Мария Иванова", aliases=["Машка"]), P(2, "Машка")])
+    d = find_duplicates([P(1, "Мария Иванова", aliases=["Нюшка"]), P(2, "Нюшка")])
     assert len(d) == 1 and d[0]["reasons"] == ["alias_is_name"]
 
 
 def test_dup_popular_alias_is_not_a_signal():
-    # «Маша» — алиас у троих и имя ещё одного: общее имя, а не дубль
-    rows = [P(1, "Мария Иванова", aliases=["Маша"]), P(2, "Мария Петрова", aliases=["Маша"]),
-            P(3, "Мария Сидорова", aliases=["Маша"]), P(4, "Маша")]
+    # «Нюша» — алиас у троих и имя ещё одного: общее имя, а не дубль
+    rows = [P(1, "Мария Иванова", aliases=["Нюша"]), P(2, "Мария Петрова", aliases=["Нюша"]),
+            P(3, "Мария Сидорова", aliases=["Нюша"]), P(4, "Нюша")]
     assert find_duplicates(rows) == []
 
 
 def test_dup_combined_signals_raise_score_and_sort_first():
-    strong = [P(1, "Мария Иванова", birthday=date(1990, 3, 5), aliases=["Машка"]),
+    strong = [P(1, "Мария Иванова", birthday=date(1990, 3, 5), aliases=["Нюшка"]),
               P(2, "Иванова Мария", birthday=date(1990, 3, 5))]
     weak = [P(3, "Пётр", aliases=["Петька"]), P(4, "Петька")]
     d = find_duplicates(strong + weak)
@@ -146,7 +146,7 @@ def test_duplicates_endpoint_route_order_scope_and_no_auto_merge(client):
 
 
 def test_merge_moves_rekeys_and_drops_conflicts_keeping_target(client):
-    src = mk_person("Мария И", aliases=["Машка"], notes="заметка 1", birthday=date(1990, 3, 5),
+    src = mk_person("Мария И", aliases=["Нюшка"], notes="заметка 1", birthday=date(1990, 3, 5),
                     birthday_year_known=True, tg_id=111, tg_username="mash", status="confirmed")
     dst = mk_person("Мария Иванова", aliases=["М"], notes="заметка 2", vk_id=222)
     f_only = mk_fact(src, "likes", "11111111", "confirmed", "только у источника")
@@ -162,7 +162,7 @@ def test_merge_moves_rekeys_and_drops_conflicts_keeping_target(client):
     assert person_row(src) is None
     t = person_row(dst)
     assert t["name"] == "Мария Иванова" and t["status"] == "pending"        # имя/статус цели не тронуты
-    assert t["aliases"] == ["М", "Машка", "Мария И"]
+    assert t["aliases"] == ["М", "Нюшка", "Мария И"]
     assert (t["birthday"], t["birthday_year_known"]) == (date(1990, 3, 5), True)
     assert accts_of(dst) == [("tg", 111, "mash", True), ("vk", 222, None, True)]   # аккаунты объединились
     assert body["accounts_moved"] == 1
@@ -272,7 +272,7 @@ def test_strip_name_prefix_unit():
     assert sp("Мария: любит кофе", "Мария Иванова", []) == "любит кофе"
     assert sp("мария: любит кофе", "Мария Иванова", []) == "любит кофе"                 # регистр
     assert sp("Иванова: любит кофе", "Мария Иванова", []) == "любит кофе"               # любое слово имени
-    assert sp("Машка: любит кофе", "Мария", ["Машка"]) == "любит кофе"                  # другое имя
+    assert sp("Нюшка: любит кофе", "Мария", ["Нюшка"]) == "любит кофе"                  # другое имя
     assert sp("Важно: любит кофе", "Мария", []) == "Важно: любит кофе"                 # не имя — не режем
     assert sp("любит кофе: с молоком", "Мария", []) == "любит кофе: с молоком"
     assert sp("Мария:", "Мария", []) == "Мария:"                                      # пустой остаток не режем

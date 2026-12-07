@@ -82,7 +82,7 @@ def test_other_domain_simple_kupi():
 
 def test_other_domain_memory_save():
     from nexus.handlers.finance import _is_other_domain_command
-    assert _is_other_domain_command("запомни что Маша любит чай")
+    assert _is_other_domain_command("запомни что Нюша любит чай")
 
 
 def test_other_domain_list_done():
@@ -179,7 +179,7 @@ async def test_intercept_bypass_on_memory(tmp_budget_db):
         "state": "has_plan",
         "buf": [],
     })
-    msg = _make_message(uid, "запомни что Маша любит чай")
+    msg = _make_message(uid, "запомни что Нюша любит чай")
 
     with patch(
         "nexus.handlers.finance._run_budget_analysis", AsyncMock(),
@@ -612,7 +612,7 @@ async def test_save_budget_plan_one_time_not_written_to_finance(tmp_budget_db):
         ],
         "fixed_total": 35000,
         "one_time": [
-            {"name": "билет в питер", "category": "🚕 Транспорт", "amount": 15000},
+            {"name": "билет в казань", "category": "🚕 Транспорт", "amount": 15000},
             {"name": "госпошлина", "category": "💳 Прочее", "amount": 3500},
         ],
         "one_time_total": 18500,
@@ -656,9 +656,9 @@ async def test_save_budget_plan_one_time_not_written_to_finance(tmp_budget_db):
     assert len(perm_keys) == 2
 
     # разовые — индивидуально, ключ разовый_<имя>, факт "разовое: ... — N₽"
-    assert "разовый_билет_в_питер" in keys
+    assert "разовый_билет_в_казань" in keys
     assert "разовый_госпошлина" in keys
-    assert facts["разовый_билет_в_питер"] == "разовое: билет в питер — 15000₽"
+    assert facts["разовый_билет_в_казань"] == "разовое: билет в казань — 15000₽"
 
     # два лимит-факта с прямой суммой позиций
     assert facts["лимит_фикс"] == "лимит: 🔒 Фикс — 35000₽/мес"
@@ -724,7 +724,7 @@ async def test_save_budget_plan_no_finance_tx_with_income_and_one_time(tmp_budge
         "fixed": [{"name": "квартира", "category": "🏠 Жильё", "amount": 30000}],
         "fixed_total": 30000,
         "one_time": [
-            {"name": "билет в питер", "category": "🚕 Транспорт", "amount": 15000},
+            {"name": "билет в казань", "category": "🚕 Транспорт", "amount": 15000},
             {"name": "госпошлина", "category": "💳 Прочее", "amount": 3500},
         ],
         "one_time_total": 18500,
@@ -859,12 +859,12 @@ def test_format_plan_lists_one_time_line_items():
         "income_total": 100000, "fixed_total": 0,
         "already_spent": 12000, "one_time_total": 12000,
         "one_time": [
-            {"name": "билет в Питер", "category": "🚕 Транспорт", "amount": 8000},
+            {"name": "билет в Казань", "category": "🚕 Транспорт", "amount": 8000},
             {"name": "госпошлина", "category": "📄 Документы", "amount": 4000},
         ],
     }
     out = _format_plan(plan)
-    assert "🚕 Транспорт билет в Питер — 8,000₽" in out
+    assert "🚕 Транспорт билет в Казань — 8,000₽" in out
     assert "📄 Документы госпошлина — 4,000₽" in out
 
 

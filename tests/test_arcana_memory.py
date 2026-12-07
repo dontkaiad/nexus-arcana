@@ -15,12 +15,12 @@ async def test_handle_memory_save_uses_arcana_bot_label():
     msg.from_user.id = 1
     with patch("core.memory.save_memory", AsyncMock(return_value=None)) as save:
         await handle_memory_save(
-            msg, {"text": "запомни Оля любит таро Уэйт"},
+            msg, {"text": "запомни Уля любит таро Уэйт"},
             user_id="u1",
         )
     save.assert_awaited_once()
     args = save.await_args.args
-    assert args[1] == "запомни Оля любит таро Уэйт"
+    assert args[1] == "запомни Уля любит таро Уэйт"
     assert args[2] == "u1"
     assert args[3] == BOT_LABEL == "🌒 Arcana"
 
@@ -32,7 +32,7 @@ async def test_handle_memory_search_calls_core_with_del_prefix():
     msg.from_user.id = 1
     with patch("core.memory.search_memory", AsyncMock(return_value=None)) as search:
         await handle_memory_search(
-            msg, {"query": "что я помню про Олю"}, user_id="u1",
+            msg, {"query": "что я помню про Улю"}, user_id="u1",
         )
     search.assert_awaited_once()
     kwargs = search.await_args.kwargs
@@ -46,11 +46,11 @@ async def test_handle_memory_deactivate_passes_hint():
     msg.from_user.id = 1
     with patch("core.memory.deactivate_memory", AsyncMock(return_value=None)) as fn:
         await handle_memory_deactivate(
-            msg, {"hint": "колоду Lenormand для Оли"}, user_id="u1",
+            msg, {"hint": "колоду Lenormand для Ули"}, user_id="u1",
         )
     fn.assert_awaited_once()
     args = fn.await_args.args
-    assert args[1] == "колоду Lenormand для Оли"
+    assert args[1] == "колоду Lenormand для Ули"
 
 
 @pytest.mark.asyncio
@@ -83,11 +83,11 @@ async def test_auto_suggest_triggers_on_third_repetition():
     with patch("arcana.handlers.memory.handle_memory_auto_suggest",
                AsyncMock(return_value=None)) as suggest:
         # повтор 1, 2 — ничего не предлагает
-        await ar_mem.maybe_auto_suggest(msg, "session_done", "расклад Оле на работу", "u1")
-        await ar_mem.maybe_auto_suggest(msg, "session_done", "расклад Оле на работу", "u1")
+        await ar_mem.maybe_auto_suggest(msg, "session_done", "расклад Уле на работу", "u1")
+        await ar_mem.maybe_auto_suggest(msg, "session_done", "расклад Уле на работу", "u1")
         suggest.assert_not_awaited()
         # повтор 3 — предлагает
-        await ar_mem.maybe_auto_suggest(msg, "session_done", "расклад Оле на работу", "u1")
+        await ar_mem.maybe_auto_suggest(msg, "session_done", "расклад Уле на работу", "u1")
         suggest.assert_awaited_once()
 
 
@@ -113,13 +113,13 @@ async def test_auto_suggest_separates_topics_per_intent():
     with patch("arcana.handlers.memory.handle_memory_auto_suggest",
                AsyncMock(return_value=None)) as suggest:
         # три разных запроса — счётчик не дойдёт до 3 ни по одному ключу
-        await ar_mem.maybe_auto_suggest(msg, "client_info", "клиент Оля", "u1")
-        await ar_mem.maybe_auto_suggest(msg, "client_info", "клиент Маша", "u1")
+        await ar_mem.maybe_auto_suggest(msg, "client_info", "клиент Уля", "u1")
+        await ar_mem.maybe_auto_suggest(msg, "client_info", "клиент Нюша", "u1")
         await ar_mem.maybe_auto_suggest(msg, "client_info", "клиент Аня", "u1")
         suggest.assert_not_awaited()
         # три повторения одной темы — триггер
         for _ in range(3):
-            await ar_mem.maybe_auto_suggest(msg, "client_info", "клиент Оля", "u1")
+            await ar_mem.maybe_auto_suggest(msg, "client_info", "клиент Уля", "u1")
         suggest.assert_awaited_once()
 
 

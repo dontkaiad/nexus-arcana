@@ -90,7 +90,7 @@ async def test_accept_creates_two_checklist_tasks_with_subtasks(tmp_budget_db, m
     uid = 999_500
     plan = {
         "fixed": [
-            {"name": "Аренда Питер", "category": "🏠 Жильё", "amount": 20000},
+            {"name": "Аренда Дача", "category": "🏠 Жильё", "amount": 20000},
             {"name": "Подписки", "category": "💻 Подписки", "amount": 1500},
         ],
         "fixed_total": 21500,
@@ -142,7 +142,7 @@ async def test_accept_creates_two_checklist_tasks_with_subtasks(tmp_budget_db, m
     fixed_items = next(items for lt, bn, items in added_items
                         if items and items[0]["name"].startswith("Аренда"))
     names = {it["name"] for it in fixed_items}
-    assert names == {"Аренда Питер — 20000₽", "Подписки — 1500₽"}
+    assert names == {"Аренда Дача — 20000₽", "Подписки — 1500₽"}
 
     one_time_call = next(items for lt, bn, items in added_items
                           if items and items[0]["name"].startswith("Виза"))

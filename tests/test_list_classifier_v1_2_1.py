@@ -68,7 +68,7 @@ def test_list_buy_re_negative_notes():
 def test_list_buy_re_negative_memory():
     """«добавь в память …» — это memory_save."""
     from core.list_classifier import _LIST_BUY_RE
-    assert not _LIST_BUY_RE.search("добавь в память что Маша любит чай")
+    assert not _LIST_BUY_RE.search("добавь в память что Нюша любит чай")
 
 
 def test_list_buy_re_negative_calendar_finance_budget_inventory():

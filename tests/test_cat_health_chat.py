@@ -89,7 +89,7 @@ def test_wants_health_positive(msg):
     assert chat.wants_health(msg, ["Тучка", "Пончик", "Кекс"]) is True
 
 
-@pytest.mark.parametrize("msg", ["Тучка не ест курицу", "купить капли", "ветеринар в среду", "весь день дома", "Маша весит 60 кг", "курс валюты вырос, Пончик спит",
+@pytest.mark.parametrize("msg", ["Тучка не ест курицу", "купить капли", "ветеринар в среду", "весь день дома", "Нюша весит 60 кг", "курс валюты вырос, Пончик спит",
                                  "Тучка любит ёлку", "", "Рыжик весит 4 кг", "Тучка весь день дома", "Тут вес 4 кг"])
 def test_wants_health_negative(msg):
     assert chat.wants_health(msg, ["Тучка", "Пончик", "Кекс"]) is False
@@ -192,7 +192,7 @@ async def test_the_health_block_goes_into_the_same_request_only_when_needed(cat)
     assert "ЗДОРОВЬЕ КОТА" in llm.await_args.kwargs["system"] and today().isoformat() in llm.await_args.kwargs["system"]
     _, llm = await say("Тучка не ест курицу", reply("Тучка не ест курицу", "тучка", "тучка_еда"))
     assert "ЗДОРОВЬЕ КОТА" not in llm.await_args.kwargs["system"] and llm.await_count == 1
-    _, llm = await say("Маша весит 60 кг", reply("Маша весит 60 кг", "маша", "маша_вес"))
+    _, llm = await say("Нюша весит 60 кг", reply("Нюша весит 60 кг", "нюша", "нюша_вес"))
     assert "ЗДОРОВЬЕ КОТА" not in llm.await_args.kwargs["system"]
     _, llm = await say("Тучка весит 4,2 кг", reply("x", "тучка", "k"), owner_tg=None)           # no owner id: no block
     assert "ЗДОРОВЬЕ КОТА" not in llm.await_args.kwargs["system"]

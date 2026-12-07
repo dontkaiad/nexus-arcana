@@ -77,7 +77,7 @@ def world():
     general(sentence("ленивец"), cat_block="unsorted")
     general(sentence("броненосец"), cat_block=None)
     with get_engine().begin() as c:
-        pid = c.execute(insert(people).values(user_id=MARK, name="Оля").returning(people.c.id)).scalar_one()
+        pid = c.execute(insert(people).values(user_id=MARK, name="Уля").returning(people.c.id)).scalar_one()
     general(sentence("суслик"), cat_block="care", person_id=pid)                                  # факт карточки человека, даже с блоком care
     return a
 

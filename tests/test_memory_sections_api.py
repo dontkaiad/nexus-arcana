@@ -50,7 +50,7 @@ def test_sections_counts(client):
     r_ = mk_fact(me, text_="отклонён", user=MARK, status="rejected")
     _cat(a, "🛒 Предпочтения")
     _cat(b, "❓ Проверить автора")
-    insert_person(MARK, "Оля", status="confirmed")
+    insert_person(MARK, "Уля", status="confirmed")
     insert_person(MARK, "Новая", status="pending")
     insert_person(MARK, "Плохая", status="rejected")
     r = client.get("/api/memory/sections").json()
@@ -60,7 +60,7 @@ def test_sections_counts(client):
 
 def test_self_section_lists_only_my_facts_and_filters_category(client):
     me = insert_person(MARK, "Я", is_self=True, status="confirmed")
-    other = insert_person(MARK, "Оля", status="confirmed")
+    other = insert_person(MARK, "Уля", status="confirmed")
     a = mk_fact(me, text_="любит чай", user=MARK)
     b = mk_fact(me, text_="гипермобильность", user=MARK)
     mk_fact(other, text_="не моё", user=MARK)
@@ -89,7 +89,7 @@ def test_change_category_one_and_many(client):
 
 def test_change_category_validation(client):
     me = insert_person(MARK, "Я", is_self=True, status="confirmed")
-    other = insert_person(MARK, "Оля", status="confirmed")
+    other = insert_person(MARK, "Уля", status="confirmed")
     f = mk_fact(me, text_="а", user=MARK)
     g = mk_fact(other, text_="б", user=MARK)
     assert client.post(f"/api/people/{me}/facts/category", json={"ids": [f], "category": "выдумка"}).status_code == 400

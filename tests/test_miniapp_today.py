@@ -121,7 +121,7 @@ def test_today_returns_all_keys_and_classifies_tasks(client):
 
     with patch("miniapp.backend.routes.today._tasks_repo.active", AsyncMock(return_value=tasks)), \
          patch("miniapp.backend.routes.today._budget_repo.query", AsyncMock(return_value=expenses)), \
-         patch("miniapp.backend.routes.today.budget_day_limit_from_plan", AsyncMock(return_value=4166)), \
+         patch("miniapp.backend.routes.today.budget_day_limit_from_plan", AsyncMock(return_value=3000)), \
          patch("miniapp.backend.routes.today.ask_claude", claude_mock), \
          patch("miniapp.backend.routes.today.today_user_tz", AsyncMock(return_value=(_today_local_date(tz), tz))), \
          patch("miniapp.backend.routes.today.get_user_id",
@@ -150,11 +150,11 @@ def test_today_returns_all_keys_and_classifies_tasks(client):
         "rest_day_available": True,
     }
 
-    # budget: default 4166, spent 1500+1104=2604
-    assert data["budget"]["day"] == 4166
+    # budget: default 3000, spent 1500+1104=2604
+    assert data["budget"]["day"] == 3000
     assert data["budget"]["spent_today"] == 2604
-    assert data["budget"]["left"] == 4166 - 2604
-    assert data["budget"]["pct"] == round(2604 / 4166 * 100)
+    assert data["budget"]["left"] == 3000 - 2604
+    assert data["budget"]["pct"] == round(2604 / 3000 * 100)
 
     # classification
     assert len(data["overdue"]) == 1
@@ -246,7 +246,7 @@ def test_today_caches_adhd_tip_across_calls(client):
 
 
 def test_today_plan_based_budget_day_limit(client):
-    """budget['day'] берётся из budget_day_limit_from_plan, не из hardcoded 4166 (#141)."""
+    """budget['day'] берётся из budget_day_limit_from_plan, не из hardcoded 3000 (#141)."""
     tz = 3
     today_iso = _today_local_iso(tz)
     expense_entry = BudgetEntry(id="f1", description="test", amount=600,

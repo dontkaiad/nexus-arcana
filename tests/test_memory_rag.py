@@ -18,13 +18,13 @@ def test_embed_text_is_fact_only_no_related_no_category():
 
 def test_embed_text_person_fact_gets_name_but_no_alias_tail():
     # факт человека хранится без имени; имя = первое в related_to («Имя | алиасы»)
-    assert memory_rag._embed_text("любит чай", "Оля | Олечка", "👥 Люди", person_id=5) == "Оля: любит чай"
+    assert memory_rag._embed_text("любит чай", "Уля | Улечка", "👥 Люди", person_id=5) == "Уля: любит чай"
     # имя уже в тексте — без дубля
-    assert memory_rag._embed_text("Оля любит чай", "Оля | Олечка", "", person_id=5) == "Оля любит чай"
+    assert memory_rag._embed_text("Уля любит чай", "Уля | Улечка", "", person_id=5) == "Уля любит чай"
 
 
 def test_embed_text_tombstone_is_empty():
-    assert memory_rag._embed_text("", "Оля | Олечка", "👥 Люди", person_id=5) == ""
+    assert memory_rag._embed_text("", "Уля | Улечка", "👥 Люди", person_id=5) == ""
     assert memory_rag._embed_text("   ", "", "") == ""
 
 
@@ -127,7 +127,7 @@ def test_search_memory_semantic_builds_scope_filter(monkeypatch):
     monkeypatch.setattr(memory_rag, "get_engine", lambda: eng)
     monkeypatch.setattr(memory_rag, "_embed", lambda t, input_type="query": [[0.2] * 1024])
 
-    out = memory_rag.search_memory_semantic("гай", scope="nexus", top_k=5)
+    out = memory_rag.search_memory_semantic("бор", scope="nexus", top_k=5)
     assert len(out) == 1 and out[0].fact == "факт"
     sql, params = eng.calls[0]
     assert "scope = :scope OR scope = 'global'" in sql
@@ -140,7 +140,7 @@ def test_search_memory_semantic_no_scope_no_filter(monkeypatch):
     monkeypatch.setattr(memory_rag, "get_engine", lambda: eng)
     monkeypatch.setattr(memory_rag, "_embed", lambda t, input_type="query": [[0.2] * 1024])
 
-    out = memory_rag.search_memory_semantic("гай")
+    out = memory_rag.search_memory_semantic("бор")
     assert out == []
     sql, params = eng.calls[0]
     assert "scope" not in params
@@ -158,7 +158,7 @@ def test_search_memory_semantic_db_down_graceful():
     import unittest.mock as mock
     with mock.patch.object(memory_rag, "_embed", lambda t, input_type="query": [[0.2] * 1024]), \
          mock.patch.object(memory_rag, "get_engine", boom_engine):
-        out = memory_rag.search_memory_semantic("гай")
+        out = memory_rag.search_memory_semantic("бор")
     assert out == []
 
 
@@ -166,7 +166,7 @@ def test_search_memory_semantic_no_key_graceful(monkeypatch):
     eng = FakeEngine()
     monkeypatch.setattr(memory_rag, "get_engine", lambda: eng)
     monkeypatch.setattr(memory_rag, "_embed", lambda t, input_type="query": [])
-    out = memory_rag.search_memory_semantic("гай")
+    out = memory_rag.search_memory_semantic("бор")
     assert out == []
     assert eng.calls == []
 
@@ -178,7 +178,7 @@ def test_search_memory_semantic_no_min_score_returns_all(monkeypatch):
     monkeypatch.setattr(memory_rag, "get_engine", lambda: eng)
     monkeypatch.setattr(memory_rag, "_embed", lambda t, input_type="query": [[0.2] * 1024])
 
-    out = memory_rag.search_memory_semantic("гай")
+    out = memory_rag.search_memory_semantic("бор")
     assert len(out) == 2
 
 
@@ -187,5 +187,5 @@ def test_search_memory_semantic_min_score_filters_low_scores(monkeypatch):
     monkeypatch.setattr(memory_rag, "get_engine", lambda: eng)
     monkeypatch.setattr(memory_rag, "_embed", lambda t, input_type="query": [[0.2] * 1024])
 
-    out = memory_rag.search_memory_semantic("гай", min_score=0.5)
+    out = memory_rag.search_memory_semantic("бор", min_score=0.5)
     assert len(out) == 1 and out[0].id == "1"

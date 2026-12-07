@@ -2,7 +2,7 @@
 
 Sync SQLAlchemy Core, как pg_people_repo; async-вызывающие оборачивают в asyncio.to_thread.
 Нормализатор имён и склонений — тот же, что у людей (core.people.aliases_norm_for / mention_candidates),
-поэтому «Тучке» находит «Тучка» ровно так же, как «Оле» находит «Оля».
+поэтому «Тучке» находит «Тучка» ровно так же, как «Уле» находит «Уля».
 """
 from __future__ import annotations
 

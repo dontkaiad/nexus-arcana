@@ -73,7 +73,7 @@ def _clean():
         c.execute(text("DROP TABLE IF EXISTS memories_prefix_bak"))
 
 
-def _person(name="Ольга", aliases=("Оля",), **cols):
+def _person(name="Ульяна", aliases=("Уля",), **cols):
     pid = insert_person(MARK, name, aliases=list(aliases), status="confirmed", **cols)
     with get_engine().begin() as c:
         prepo.sync_norm(c, pid)
@@ -172,22 +172,22 @@ def _account(pid, ext, primary=False, display=None):
 def test_display_name_goes_to_related_to_and_owner_fact_strips_it():
     p = _person()
     acc = _account(p, 910001, primary=True)
-    f = _fact(p, "likes", "Черепашка: любит чай", h="cccc0001", related_to="Ольга | Оля")
+    f = _fact(p, "likes", "Черепашка: любит чай", h="cccc0001", related_to="Ульяна | Уля")
     assert prepo.set_account_display_name(MARK, p, acc, "Черепашка") is True
     with get_engine().connect() as c:
         rel = c.execute(text("SELECT related_to FROM memories WHERE id=:i"), {"i": f}).scalar()
-    assert rel == "Ольга | Оля | Черепашка"
-    assert owner_fact("Черепашка: любит чай", rel, p) == "Ольга: любит чай"
+    assert rel == "Ульяна | Уля | Черепашка"
+    assert owner_fact("Черепашка: любит чай", rel, p) == "Ульяна: любит чай"
     assert prepo.set_account_display_name(MARK, p, 999999999, "x") is False
 
 
 def test_strip_script_dry_run_lists_candidates_and_apply_sets_name_strips_and_reembeds(capsys):
     p = _person(); other = _person("Вера", ("Верочка",))
     acc = _account(p, 910002)
-    f1 = _fact(p, "likes", "Черепашка: любит чай", h="dddd0001", source_chat_id=910002, related_to="Ольга | Оля")
-    f2 = _fact(p, "dislikes", "Черепашка: не любит шум", h="dddd0002", source_chat_id=910002, related_to="Ольга | Оля")
-    bare = _fact(p, "likes", "любит джаз", h="dddd0003", source_chat_id=910002, related_to="Ольга | Оля")
-    important = _fact(p, "important", "Важно: аллергия", h="dddd0004", related_to="Ольга | Оля")   # защищённый префикс
+    f1 = _fact(p, "likes", "Черепашка: любит чай", h="dddd0001", source_chat_id=910002, related_to="Ульяна | Уля")
+    f2 = _fact(p, "dislikes", "Черепашка: не любит шум", h="dddd0002", source_chat_id=910002, related_to="Ульяна | Уля")
+    bare = _fact(p, "likes", "любит джаз", h="dddd0003", source_chat_id=910002, related_to="Ульяна | Уля")
+    important = _fact(p, "important", "Важно: аллергия", h="dddd0004", related_to="Ульяна | Уля")   # защищённый префикс
     foreign = _fact(other, "likes", "Черепашка: чужой", h="dddd0005", related_to="Вера | Верочка")  # другой человек
 
     assert _run("strip_account_prefixes") == 0
@@ -209,9 +209,9 @@ def test_strip_script_dry_run_lists_candidates_and_apply_sets_name_strips_and_re
     assert rows[f1].fact_text == "любит чай" and rows[f2].fact_text == "не любит шум"
     assert rows[bare].fact_text == "любит джаз" and rows[important].fact_text == "Важно: аллергия"
     assert rows[foreign].fact_text == "Черепашка: чужой"
-    assert rows[f1].related_to == "Ольга | Оля | Черепашка"
+    assert rows[f1].related_to == "Ульяна | Уля | Черепашка"
     assert sorted(i["memory_id"] for i in embedded) == sorted([str(f1), str(f2)])
-    assert {i["embed_text"] for i in embedded} == {"Ольга: любит чай", "Ольга: не любит шум"}
+    assert {i["embed_text"] for i in embedded} == {"Ульяна: любит чай", "Ульяна: не любит шум"}
 
 
 def test_strip_script_without_unique_account_skips(capsys):

@@ -131,13 +131,13 @@ def test_list_sorted_by_pending_desc_with_counts(client):
 
 
 def test_list_hides_rejected_by_default_and_filters_by_status_and_q(client):
-    a = mk_person("Мария Иванова", aliases=["Машка", "@masha"]); b = mk_person("Пётр Петров")
+    a = mk_person("Мария Иванова", aliases=["Нюшка", "@nyusha"]); b = mk_person("Пётр Петров")
     r_ = mk_person("Скрытый Человек", status="rejected")
     ids = lambda r: {p["id"] for p in r.json()["people"]}
     assert ids(client.get("/api/people")) == {a, b}
     assert ids(client.get("/api/people?status=rejected")) == {r_}
     assert ids(client.get("/api/people?q=ивано")) == {a}
-    assert ids(client.get("/api/people?q=машк")) == {a}          # по алиасу
+    assert ids(client.get("/api/people?q=нюшк")) == {a}          # по алиасу
     assert ids(client.get("/api/people?q=%25")) == set()          # % — не wildcard
     assert client.get("/api/people?status=bogus").status_code == 422
 
@@ -404,7 +404,7 @@ def test_card_exposes_quote(client):
 
 @pytest.mark.asyncio
 async def test_manual_fact_is_confirmed_visible_idempotent(client):
-    pid = mk_person("Мария Иванова", aliases=["Машка"])
+    pid = mk_person("Мария Иванова", aliases=["Нюшка"])
     r = client.post("/api/people/%d/facts" % pid, json={"text": "  зюзябрикс  любит чай ", "type": "likes"})
     assert r.status_code == 200, r.text
     fid = r.json()["fact_id"]
@@ -415,7 +415,7 @@ async def test_manual_fact_is_confirmed_visible_idempotent(client):
     assert row.fact_text == "зюзябрикс любит чай"                  # без префикса «Имя: » — имя рисуется из person
     assert row.key_name.startswith("person_%d_likes_" % pid)
     assert (row.source, row.review_status, row.scope, row.person_id) == ("manual", "confirmed", "nexus", pid)
-    assert row.related_to == "Мария Иванова | Машка"
+    assert row.related_to == "Мария Иванова | Нюшка"
     assert [m.id for m in await PgMemoryRepo().search(["зюзябрикс"], user_id=MARK)] == [str(fid)]
     again = client.post("/api/people/%d/facts" % pid, json={"text": "зюзябрикс любит чай", "type": "likes"}).json()
     assert again["fact_id"] == fid and again["counts"]["confirmed"] == 1
@@ -571,9 +571,9 @@ def test_erase_only_rejected_clears_everything_but_key_and_status(client):
 
 
 def test_card_strips_name_prefix_only_for_known_words_and_not_for_self(client):
-    pid = mk_person("Мария Иванова", aliases=["Машка"])
+    pid = mk_person("Мария Иванова", aliases=["Нюшка"])
     a = mk_fact(pid, n="aaaa0001", text_="Мария: любит кофе")
-    b = mk_fact(pid, n="aaaa0002", text_="Машка: не ест рыбу")
+    b = mk_fact(pid, n="aaaa0002", text_="Нюшка: не ест рыбу")
     c_ = mk_fact(pid, n="aaaa0003", text_="Важно: аллергия на орехи")
     d = mk_fact(pid, n="aaaa0004", text_="Мария Иванова: ничего не режем без слова в двоеточии")
     me = mk_person("Кай", is_self=True, status="confirmed"); e = mk_fact(me, n="bbbb0001", text_="Кай: пример")
@@ -634,7 +634,7 @@ def test_multiselect_mixed_two_actions_in_a_row_keep_person_status(client):
     """Мультивыбор в карточке: часть выбранных принять, другую часть отклонить двумя вызовами подряд.
     Фронт передаёт текущий статус человека — он не меняется; невыбранные факты не затрагиваются."""
     for self_card in (False, True):
-        pid = mk_person("Кай Т" if self_card else "Маша Т", is_self=self_card,
+        pid = mk_person("Кай Т" if self_card else "Нюша Т", is_self=self_card,
                         status="confirmed" if self_card else "pending")
         ids = [mk_fact(pid, "likes" if i % 2 else "dislikes", text_=f"факт {i}") for i in range(10)]
         first, second, untouched = ids[:4], ids[4:7], ids[7:]

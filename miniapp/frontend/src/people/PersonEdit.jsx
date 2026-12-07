@@ -60,7 +60,7 @@ export default function PersonEdit({ s, Sheet, person, open, onClose, onSaved })
       <input value={f.name} onChange={set('name')} style={inputStyle(s)} />
       {!person.is_self && <RelationPicker s={s} relation={f.relation} about={f.about} onRelation={setV('relation')} onAbout={setV('about')} />}
       <Label s={s}>Другие имена (через запятую)</Label>
-      <input value={f.aliases} onChange={set('aliases')} placeholder="Машка, Мария, @nick" style={inputStyle(s)} />
+      <input value={f.aliases} onChange={set('aliases')} placeholder="Нюшка, Мария, @nick" style={inputStyle(s)} />
       <div style={{ fontSize: 12, color: s.text, margin: '4px 2px 0', lineHeight: 1.35 }}>
         Как ты зовёшь человека — чтобы бот понимал, о ком речь.
       </div>

@@ -140,12 +140,12 @@ async def test_cache_miss_triggers_pull_then_hit_skips():
 
     async def fake_fetch(uid):
         pull_count["n"] += 1
-        return ["Маша", "Лена"]
+        return ["Нюша", "Лена"]
 
     with patch("core.preprocess._fetch_client_names", fake_fetch):
         wl1 = await pp.get_whitelist("user-X")
         wl2 = await pp.get_whitelist("user-X")
-    assert "Маша" in wl1 and "Лена" in wl1
+    assert "Нюша" in wl1 and "Лена" in wl1
     assert wl2 == wl1
     assert pull_count["n"] == 1, "second call must hit cache, not re-pull"
 

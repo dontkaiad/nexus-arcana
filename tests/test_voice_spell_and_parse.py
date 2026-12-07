@@ -202,7 +202,7 @@ def test_long_transcript_tail_not_dropped():
         "хвост длинного транскрипта потерян (регрессия [:1500])"
 
 
-# ─────── NEW FIX 2: «клиент я» → self (null), не залипший «Оля» ──────────────
+# ─────── NEW FIX 2: «клиент я» → self (null), не залипший «Уля» ──────────────
 
 def test_parse_prompt_has_self_client_rule_and_no_personal_names():
     import re
@@ -217,7 +217,7 @@ def test_parse_prompt_has_self_client_rule_and_no_personal_names():
     # примеры помечены как плейсхолдеры
     assert "ПЛЕЙСХОЛДЕРЫ" in p
     # залипающие личные имена убраны из промпта
-    assert not re.search(r"Олег|олег|Маша|Маше|Машей|Оля|оля", p), \
+    assert not re.search(r"Олег|олег|Нюша|Нюше|Нюшей|Уля|уля", p), \
         "в промпте остались личные имена — модель будет их тянуть в вывод"
 
 

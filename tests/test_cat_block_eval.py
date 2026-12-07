@@ -27,7 +27,7 @@ def test_offline_has_no_false_open_and_only_the_known_miss():
 
 
 def test_gate_off_message_is_unsorted_whatever_the_model_said():
-    case = {"id": "x", "text": "royal canin indoor 2кг", "expect": "unsorted"}
+    case = {"id": "x", "text": "purina indoor 2кг", "expect": "unsorted"}
     assert ev.got_block(case, "care") == "unsorted"
 
 

@@ -33,7 +33,7 @@ def upgrade() -> None:
         sa.Column("updated_at",      sa.TIMESTAMP(timezone=True), server_default=sa.text("now()")),
         sa.CheckConstraint("kind IN ('i_owe', 'they_owe')", name="ck_debts_kind"),
     )
-    # Регистронезависимый уник: "Маша"/"маша" = один долг; ON CONFLICT в upsert
+    # Регистронезависимый уник: "Нюша"/"нюша" = один долг; ON CONFLICT в upsert
     # должен ссылаться на этот индекс (не constraint), т.к. lower() — expression index
     op.execute(
         "CREATE UNIQUE INDEX uq_debts_owner_kind_name "

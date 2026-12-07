@@ -76,8 +76,8 @@ def test_dislikes_of_homonyms_generated_paragraphs_and_button(world):
     raw = _gen_reply({1: [("Опоздания", "не любит опозданий", ids("m1_dis")),
                           ("Одиночество", "не любит ходить один", ids("m1_alone"))],
                       2: [("Жара", "не любит жару", ids("m2_dis"))]})
-    # группы идут в порядке resolve (по id людей): первый — Артём Тестов, второй — Тёма Образцов
-    bot = run("что не любит тёма", raw)
+    # группы идут в порядке resolve (по id людей): первый — Артём Тестов, второй — Сёма Образцов
+    bot = run("что не любит сёма", raw)
     text_, kb = sent(bot)
     assert len(bot.results[0].groups) == 2
     gen_prompt = bot.gen_ask.await_args.kwargs["prompt"]
@@ -86,7 +86,7 @@ def test_dislikes_of_homonyms_generated_paragraphs_and_button(world):
     paras = text_.split("\n\n")
     assert paras[0].startswith("<b>Артём Тестов (коллега)</b> не любит:\n• <b>Опоздания</b> — не любит опозданий")
     assert "• <b>Одиночество</b>" in paras[0]
-    assert paras[1].startswith("<b>Тёма Образцов</b> не любит:\n• <b>Жара</b>") and "добавлено вручную" in text_
+    assert paras[1].startswith("<b>Сёма Образцов</b> не любит:\n• <b>Жара</b>") and "добавлено вручную" in text_
     assert kb is not None and kb.inline_keyboard[0][0].text.startswith("Все факты (")
     assert kb.inline_keyboard[0][0].callback_data.startswith("memall:")
 
@@ -96,26 +96,26 @@ def _group_ids(world, bot):
     return [[int(h.memory.id) for h in g.hits] for g in bot.results[0].groups]
 
 
-def test_valid_answer_replaces_list_for_important_about_olya(world):
-    probe = run("что важно про олю", "[]")                       # первый прогон — узнаём состав групп
+def test_valid_answer_replaces_list_for_important_about_ulya(world):
+    probe = run("что важно про улю", "[]")                       # первый прогон — узнаём состав групп
     gids = _group_ids(world, probe)[0]
     assert len(gids) >= 1
-    # у Оли в фикстуре один важный факт → ≥2 фактов нет → без LLM (как есть)
+    # у Ули в фикстуре один важный факт → ≥2 фактов нет → без LLM (как есть)
     assert probe.gen_ask.await_count == 0
     assert "аллергия на орехи" in probe.text
 
 
 def test_two_facts_generated_and_kb_expands_with_checkboxes(world):
-    # добавляем второй важный факт Оле → теперь ≥2 → генерация
-    olya = world["olya"]
-    extra = _fact(olya, "important", "нельзя кофеин")
-    probe = run("что важно про олю", "[]")
+    # добавляем второй важный факт Уле → теперь ≥2 → генерация
+    ulya = world["ulya"]
+    extra = _fact(ulya, "important", "нельзя кофеин")
+    probe = run("что важно про улю", "[]")
     ids = _group_ids(world, probe)[0]
     assert sorted(ids) == sorted([world["o_imp"], extra])
     raw = _gen_reply({1: [("Аллергия", "аллергия на орехи", [world["o_imp"]]), ("Кофеин", "нельзя кофеин", [extra])]})
-    bot = run("что важно про олю", raw)
+    bot = run("что важно про улю", raw)
     text_, kb = sent(bot)
-    assert text_.startswith("<b>Ольга</b>, важное:\n• <b>Аллергия</b> — аллергия на орехи\n• <b>Кофеин</b> — нельзя кофеин")
+    assert text_.startswith("<b>Ульяна</b>, важное:\n• <b>Аллергия</b> — аллергия на орехи\n• <b>Кофеин</b> — нельзя кофеин")
     assert "добавлено вручную" in text_                 # у фикстур нет платформы → источник «вручную»
 
     # нажатие «Все факты (2)»
@@ -133,10 +133,10 @@ def test_two_facts_generated_and_kb_expands_with_checkboxes(world):
 
 
 def test_button_state_survives_restart(world, tmp_path):
-    olya = world["olya"]
-    extra = _fact(olya, "important", "нельзя кофеин")
+    ulya = world["ulya"]
+    extra = _fact(ulya, "important", "нельзя кофеин")
     raw = _gen_reply({1: [("Аллергия", "аллергия на орехи", [world["o_imp"]]), ("Кофеин", "нельзя кофеин", [extra])]})
-    bot = run("что важно про олю", raw)
+    bot = run("что важно про улю", raw)
     _, kb = sent(bot)
     token = kb.inline_keyboard[0][0].callback_data.split(":")[1]
     # «рестарт»: in-memory словари пусты, состояние — только в SQLite
@@ -153,7 +153,7 @@ def test_expired_button_is_polite():
 
 def test_grounding_violation_falls_back_to_current_list(world):
     bad = _gen_reply({1: [("Опоздания", "не любит опозданий", [world["m1_dis"], 999999])]})
-    bot = run("что не любит тёма", bad)
+    bot = run("что не любит сёма", bad)
     text_, kb = sent(bot)
     assert "Артём Тестов (коллега)" in text_ and "не любит опозданий" in text_      # прежний структурный список
     assert "по фактам из" not in text_
@@ -165,18 +165,18 @@ def test_grounding_violation_falls_back_to_current_list(world):
 
 
 def test_llm_failure_falls_back_to_list(world):
-    bot = run("что не любит тёма", "")
+    bot = run("что не любит сёма", "")
     text_, _ = sent(bot)
     assert "не любит опозданий" in text_ and "по фактам из" not in text_
 
 
 def test_birthday_and_dont_know_and_unknown_never_call_llm(world):
-    for q in ("когда у оли др",):
+    for q in ("когда у ули др",):
         bot = run(q, "{}")
         assert bot.gen_ask.await_count == 0 and "05.03" in bot.text
     with get_engine().begin() as c:
         c.execute(text("DELETE FROM memories WHERE id = :i"), {"i": world["o_imp"]})
-    bot = run("что важно про олю", "{}")
+    bot = run("что важно про улю", "{}")
     assert bot.gen_ask.await_count == 0 and "Не знаю" in bot.text
 
 
@@ -193,5 +193,5 @@ def test_i_dont_eat_generated_only_from_my_facts(world):
 
 def test_flag_off_keeps_current_behavior(world, monkeypatch):
     monkeypatch.setenv("MEMORY_GENERATE_ANSWER", "0")
-    bot = run("что не любит тёма", _gen_reply({1: [("Х", "не любит опозданий", [world["m1_dis"]])]}))
+    bot = run("что не любит сёма", _gen_reply({1: [("Х", "не любит опозданий", [world["m1_dis"]])]}))
     assert bot.gen_ask.await_count == 0 and "не любит опозданий" in sent(bot)[0]

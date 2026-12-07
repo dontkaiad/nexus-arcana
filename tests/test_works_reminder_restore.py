@@ -89,7 +89,7 @@ async def test_restore_reschedules_with_matching_key():
     from core.config import config
 
     w = Work(
-        id="42", title="Расклад Оле", priority="Можно потом",
+        id="42", title="Расклад Уле", priority="Можно потом",
         deadline_str="", category_str="", has_client=True,
         reminder_dt=datetime(2026, 12, 31, 17, 0),
     )
@@ -129,7 +129,7 @@ async def test_restore_fans_out_to_all_tg_ids_of_same_user(monkeypatch):
     from core.config import config
 
     w = Work(
-        id="42", title="Расклад Оле", priority="Можно потом",
+        id="42", title="Расклад Уле", priority="Можно потом",
         deadline_str="", category_str="", has_client=True,
         reminder_dt=datetime(2026, 12, 31, 17, 0),
     )

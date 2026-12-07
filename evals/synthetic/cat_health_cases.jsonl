@@ -6,7 +6,7 @@
 {"id": "fear-no-link", "text": "Тучка боится пылесоса", "expect": "fact", "model": null}
 {"id": "unknown-cat", "text": "Рыжик весит 5 кг", "expect": "fact", "model": {"тип": "вес", "кот": "Рыжик", "граммы": 5000}}
 {"id": "no-health-word", "text": "Пончик любит лежать на подоконнике", "expect": "fact", "model": null}
-{"id": "person-weight", "text": "Оля весит 60 кг", "expect": "fact", "model": {"тип": "вес", "кот": "Оля", "граммы": 60000}}
-{"id": "person-with-cat", "text": "Маша ходила к ветеринару с Пончиком", "expect": "fact", "model": null}
+{"id": "person-weight", "text": "Уля весит 60 кг", "expect": "fact", "model": {"тип": "вес", "кот": "Уля", "граммы": 60000}}
+{"id": "person-with-cat", "text": "Нюша ходила к ветеринару с Пончиком", "expect": "fact", "model": null}
 {"id": "vague-date", "text": "Кекс ветеринар в начале декабря", "expect": "fact", "model": null}
 {"id": "weekday-vet", "text": "Тучка ветеринар в пятницу", "expect": "visit", "date": "2026-11-13", "model": {"тип": "визит", "кот": "Тучка", "название": "ветеринар", "дата": "2026-11-13", "вид": "visit", "следующий_срок": ""}}

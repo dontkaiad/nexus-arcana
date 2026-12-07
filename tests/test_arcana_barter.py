@@ -67,7 +67,7 @@ def test_clients_payload_has_type_and_barter_count(client):
     clients_list = [
         Client(id="1", name="Кай",  contact="", request="", notes="", since="",
                type_code="self",  status_code="active"),
-        Client(id="2", name="Маша", contact="", request="", notes="", since="",
+        Client(id="2", name="Нюша", contact="", request="", notes="", since="",
                type_code="paid",  status_code="active"),
         Client(id="3", name="Аня",  contact="", request="", notes="", since="",
                type_code="free",  status_code="active"),
@@ -130,7 +130,7 @@ def test_sessions_list_payload_has_client_type_and_has_barter(client):
         _make_pg_triplet("s1", "Q1", "c-paid", today.isoformat(), barter_what="торт"),
         _make_pg_triplet("s2", "Q2", "c-paid", today.isoformat()),
     ]
-    clients_pg = [_make_pg_client("c-paid", "Маша", type_code="paid")]
+    clients_pg = [_make_pg_client("c-paid", "Нюша", type_code="paid")]
 
     mock_sess = MagicMock()
     mock_sess.list_all = AsyncMock(return_value=sessions_pg)

@@ -20,7 +20,7 @@ _MIN_STEM = 3
 
 def strip_case_ending(word: str) -> str:
     """Убрать одно падежное окончание. Основа короче 3 символов не трогается
-    (иначе «яма»→«я», «оля»→«ол» съедает слишком много)."""
+    (иначе «яма»→«я», «уля»→«ул» съедает слишком много)."""
     for suffix in _CASE_SUFFIXES:
         if word.endswith(suffix):
             stem = word[:-len(suffix)]

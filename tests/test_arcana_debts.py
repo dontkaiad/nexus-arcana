@@ -107,7 +107,7 @@ def _run(client, **kwargs):
 
 
 def test_debts_empty(client):
-    r = _run(client, clients=[_pg_client("c1", "Маша")])
+    r = _run(client, clients=[_pg_client("c1", "Нюша")])
     assert r.status_code == 200, r.text
     body = r.json()
     assert body["money"] == []
@@ -116,7 +116,7 @@ def test_debts_empty(client):
 
 
 def test_debts_money_only(client):
-    clients = [_pg_client("c1", "Маша"), _pg_client("c2", "Аня")]
+    clients = [_pg_client("c1", "Нюша"), _pg_client("c2", "Аня")]
     sessions = [_pg_triplet("s1", "Карьера", "c1", sum_=3000, paid_=1000)]
     rituals = [_pg_ritual("r1", "Чистка", "c2", price=5000, paid_=0)]
     r = _run(client, clients=clients, sessions=sessions, rituals=rituals)
@@ -125,7 +125,7 @@ def test_debts_money_only(client):
     assert body["totals"]["money"] == 7000
     assert body["totals"]["barter_items"] == 0
     # сортировка по amount desc → Аня (5000) первой
-    assert [m["client_name"] for m in body["money"]] == ["Аня", "Маша"]
+    assert [m["client_name"] for m in body["money"]] == ["Аня", "Нюша"]
     assert body["money"][0]["amount"] == 5000
     assert body["money"][0]["items"][0]["kind"] == "ritual"
     assert body["money"][0]["items"][0]["desc"] == "Чистка"
@@ -135,7 +135,7 @@ def test_debts_money_only(client):
 
 
 def test_debts_barter_only(client):
-    clients = [_pg_client("c1", "Оля", type_code="free")]
+    clients = [_pg_client("c1", "Уля", type_code="free")]
     rituals = [_pg_ritual("r1", "Чистка квартиры", "c1", price=0, paid_=0)]
     barter = [
         _barter_item("b1", "колода таро", "Чистка квартиры"),
@@ -147,7 +147,7 @@ def test_debts_barter_only(client):
     assert body["totals"]["money"] == 0
     assert body["totals"]["barter_items"] == 2
     assert len(body["barter"]) == 1
-    assert body["barter"][0]["client_name"] == "Оля"
+    assert body["barter"][0]["client_name"] == "Уля"
     assert body["barter"][0]["client_type"] == "🎁"
     assert {i["name"] for i in body["barter"][0]["items"]} == {"колода таро", "благовония"}
 
@@ -155,7 +155,7 @@ def test_debts_barter_only(client):
 def test_debts_self_client_excluded(client):
     clients = [
         _pg_client("c-self", "Кай", type_code="self"),
-        _pg_client("c-paid", "Маша", type_code="paid"),
+        _pg_client("c-paid", "Нюша", type_code="paid"),
     ]
     sessions = [
         _pg_triplet("s1", "Себе", "c-self", sum_=10000, paid_=0),
@@ -166,6 +166,6 @@ def test_debts_self_client_excluded(client):
     assert r.status_code == 200, r.text
     body = r.json()
     assert body["totals"]["money"] == 2000
-    assert [m["client_name"] for m in body["money"]] == ["Маша"]
+    assert [m["client_name"] for m in body["money"]] == ["Нюша"]
     assert body["barter"] == []
     assert body["totals"]["barter_items"] == 0

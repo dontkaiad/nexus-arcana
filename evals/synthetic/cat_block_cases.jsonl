@@ -17,4 +17,4 @@
 {"id": "owner-feelings", "text": "я переживаю за Пончика, пока меня не будет", "expect": "owner", "model": "owner"}
 {"id": "unsorted-vague", "text": "Тучка такая смешная", "expect": "unsorted", "model": "смешное"}
 {"id": "unsorted-trend", "text": "кошки вообще какие-то странные в этом месяце", "expect": "unsorted", "model": "unsorted"}
-{"id": "gate-off", "text": "royal canin indoor 2кг", "expect": "unsorted"}
+{"id": "gate-off", "text": "purina indoor 2кг", "expect": "unsorted"}

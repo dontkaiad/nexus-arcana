@@ -417,8 +417,8 @@ const MOCK = {
   today: {
     date: "22 апреля, вт",
     streak: 8,
-    budgetDay: 4166,
-    spentDay: 2604,
+    budgetDay: 3000,
+    spentDay: 1800,
     overdue: [{ id: 4, title: "Оплатить интернет", cat: "💻", prio: "🔴", days: 2 }],
     scheduled: [
       { id: 1, title: "Позвонить врачу", cat: "🏥", prio: "🔴", time: "09:00", rem: "за 1 ч" },
@@ -426,37 +426,37 @@ const MOCK = {
     ],
     tasks: [
       { id: 3, title: "Генеральная уборка кухни", cat: "🏠", prio: "🔴", date: "27 апр" },
-      { id: 5, title: "Позвонить нотариусу", cat: "👥", prio: "🟡", date: "15 мая" },
+      { id: 5, title: "Сходить на почту", cat: "👥", prio: "🟡", date: "15 мая" },
     ],
     adhdTip: "Начни с лотка — 2 минуты. Коты будут рады, а ты получишь буст от выполненного.",
   },
   finance: {
-    month: { inc: 115000, exp: 26910, fixed: 52284 },
+    month: { inc: 100000, exp: 20000, fixed: 40000 },
     today: [
-      { desc: "Красное&Белое", cat: "🍜 Продукты", amt: 2000 },
-      { desc: "OZON", cat: "🏠 Жильё", amt: 241 },
-      { desc: "Яндекс Go", cat: "🚕 Транспорт", amt: 450 },
+      { desc: "Супермаркет", cat: "🍜 Продукты", amt: 1000 },
+      { desc: "Хозтовары", cat: "🏠 Жильё", amt: 300 },
+      { desc: "Такси", cat: "🚕 Транспорт", amt: 500 },
     ],
     cats: [
-      { name: "🚬 Привычки", spent: 14200, limit: 17685 },
-      { name: "🍜 Продукты", spent: 6700, limit: 8000 },
-      { name: "🍱 Кафе", spent: 4100, limit: 5000 },
-      { name: "🚕 Транспорт", spent: 900, limit: 2000 },
-      { name: "💅 Бьюти", spent: 3000, limit: 3000 },
-      { name: "🎲 Импульсивные", spent: 400, limit: 3000 },
+      { name: "🚬 Привычки", spent: 2000, limit: 5000 },
+      { name: "🍜 Продукты", spent: 5000, limit: 10000 },
+      { name: "🍱 Кафе", spent: 1000, limit: 3000 },
+      { name: "🚕 Транспорт", spent: 500, limit: 2000 },
+      { name: "💅 Бьюти", spent: 1000, limit: 2000 },
+      { name: "🎲 Импульсивные", spent: 500, limit: 2000 },
     ],
     goals: [
-      { n: "Samsung Flip", t: 100000, s: 0, after: "окт '26" },
-      { n: "Финподушка", t: 200000, s: 0, after: "окт '26" },
+      { n: "Новый ноутбук", t: 100000, s: 0, after: "окт '26" },
+      { n: "Финподушка", t: 150000, s: 0, after: "окт '26" },
     ],
     debts: [
-      { n: "***", total: 50000, left: 25000, by: "апрель", note: "рассрочка: 25к + 25к в мае" },
+      { n: "***", total: 10000, left: 5000, by: "апрель", note: "две части" },
     ],
   },
   tasks: [
     { id: 101, title: "Менять лоток котам", cat: "🐾", prio: "🟡", status: "active", rpt: "🔄 2д" },
     { id: 102, title: "Генеральная уборка кухни", cat: "🏠", prio: "🔴", status: "active", date: "27 апр" },
-    { id: 103, title: "Позвонить нотариусу", cat: "👥", prio: "🟡", status: "active", date: "15 мая" },
+    { id: 103, title: "Сходить на почту", cat: "👥", prio: "🟡", status: "active", date: "15 мая" },
     { id: 104, title: "Оплатить интернет", cat: "💻", prio: "🔴", status: "overdue", date: "20 апр" },
     { id: 105, title: "Купить корм коту", cat: "🐾", prio: "⚪", status: "done" },
     { id: 106, title: "Записаться к врачу", cat: "🏥", prio: "🟡", status: "done" },
@@ -465,23 +465,23 @@ const MOCK = {
     buy: [
       { name: "Молоко", cat: "🍜", done: false },
       { name: "Корм для котов", cat: "🐾", done: false },
-      { name: "Монстр", cat: "🚬", done: true },
+      { name: "Энергетик", cat: "🚬", done: true },
     ],
     inv: [
       { name: "Свечи белые", qty: 12, exp: "15 мая" },
       { name: "Ладан", qty: 3 },
-      { name: "Корм Royal Canin", qty: 1, exp: "20 мая" },
+      { name: "Корм для котов", qty: 1, exp: "20 мая" },
     ],
     check: [],
   },
   memory: [
-    { text: "Chapman = сигареты → 🚬", cat: "🛒 Предпочтения" },
-    { text: "Молоко = Простоквашино 3.2%", cat: "🛒 Предпочтения" },
+    { text: "Kent = сигареты → 🚬", cat: "🛒 Предпочтения" },
+    { text: "Молоко = 2.5%", cat: "🛒 Предпочтения" },
     { text: "Предпочитает острое", cat: "🍜 Продукты" },
     { text: "Не любит звонки до 12:00", cat: "👥 Люди" },
   ],
   adhdProfile:
-    "Гиперфокус на вечер. Утром тяжело стартовать — ставить лёгкие задачи первыми. Работает техника 2 минут.",
+    "Легче начинать с маленького шага. Таймер помогает не терять время.",
   // Arcana
   arcanaDay: {
     sessionsToday: [
@@ -1319,7 +1319,7 @@ function NxCal({ s }) {
     while (cur.length < 7) cur.push(null);
     weeks.push(cur);
   }
-  const tasksByDay = { 22: ["🐾 Лоток", "💻 Интернет"], 21: ["🐾 Лоток"], 23: ["🐾 Лоток"], 27: ["🏠 Уборка"], 15: ["👥 Нотариус"] };
+  const tasksByDay = { 22: ["🐾 Лоток", "💻 Интернет"], 21: ["🐾 Лоток"], 23: ["🐾 Лоток"], 27: ["🏠 Уборка"], 15: ["👥 Почта"] };
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>

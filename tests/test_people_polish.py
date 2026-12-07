@@ -1,5 +1,5 @@
 """Доводка «Людей» после разбора: единый вход (Память без фактов людей), провенанс, факты без префикса «Имя: »
-(+ миграция и очередь пересчёта эмбеддингов), аудит «Других имён», запись «запомни, что Оля любит X» (PR-3b).
+(+ миграция и очередь пересчёта эмбеддингов), аудит «Других имён», запись «запомни, что Уля любит X» (PR-3b).
 Реальная тестовая БД; LLM/сеть не используются. Privacy: generic имена."""
 from __future__ import annotations
 
@@ -92,7 +92,7 @@ def test_memory_item_carries_person_and_provenance(api):
 # ── 3. Текст без префикса «Имя: » ────────────────────────────────────────────
 
 def test_owner_fact_renders_name_only_for_person_facts():
-    assert owner_fact("любит чай", "Мария Иванова | Машка", 5) == "Мария: любит чай"
+    assert owner_fact("любит чай", "Мария Иванова | Нюшка", 5) == "Мария: любит чай"
     assert owner_fact("Мария любит чай", "Мария Иванова", 5) == "Мария любит чай"      # имя уже есть
     assert owner_fact("любит чай", "Мария Иванова", None) == "любит чай"              # не факт человека
     assert owner_fact("любит чай", "", 5) == "любит чай"
@@ -181,17 +181,17 @@ def test_audit_finds_self_exact_other_exact_and_token_but_not_own_name():
     from tools.people_import.audit_aliases import audit, group_entries, mutual_pairs
     people_ = [
         _p(1, "Кай Тестова", ["Каюшка"], self_=True),
-        _p(2, "Оля Первая", ["Оля", "Кай", "Олег", "Ильич"]),                 # свой алиас «Оля» ≠ находка
+        _p(2, "Уля Первая", ["Уля", "Кай", "Олег", "Ильич"]),                 # свой алиас «Уля» ≠ находка
         _p(3, "Олег Ильич Тестов", ["Олежка"]),
-        _p(4, "Маша Вторая", ["Оля Первая"]),
-        _p(5, "Другая", ["Маша Вторая"]),
+        _p(4, "Нюша Вторая", ["Уля Первая"]),
+        _p(5, "Другая", ["Нюша Вторая"]),
     ]
     found = audit(people_)
     ent = {(e["person"], e["alias_idx"]): e for e in group_entries(found)}
     assert ent[(2, 1)]["self"] is True                                        # «Кай» = имя «Я»
     assert ent[(2, 2)]["exact"] is False and ent[(2, 2)]["others"] == {3}      # «Олег» — слово чужого имени
     assert ent[(2, 3)]["exact"] is False and ent[(2, 3)]["others"] == {3}      # «Ильич» — слово чужого имени
-    assert (2, 0) not in ent                                                  # «Оля» — свой алиас
+    assert (2, 0) not in ent                                                  # «Уля» — свой алиас
     assert ent[(4, 0)]["exact"] and ent[(4, 0)]["others"] == {2}               # целиком = чужое имя
     assert all(f["person"] != 1 for f in found)                               # алиасы «Я» не аудируем
     ents = [e for e in group_entries(found) if not e["self"] and e["exact"]]
@@ -201,7 +201,7 @@ def test_audit_finds_self_exact_other_exact_and_token_but_not_own_name():
 def test_audit_apply_removes_only_self_aliases_and_resyncs_norm():
     from tools.people_import import audit_aliases as au
     me = mk("Кай Тестова", ["Каюшка"], is_self=True)
-    x = mk("Оля Первая", ["Кай", "Олег", "Каюшка"])
+    x = mk("Уля Первая", ["Кай", "Олег", "Каюшка"])
     y = mk("Олег Другой")
     mk_fact(x, status="confirmed", text_="любит чай")
     assert au.main(["--user", MARK]) == 0                                       # dry-run: ничего не меняет
@@ -210,16 +210,16 @@ def test_audit_apply_removes_only_self_aliases_and_resyncs_norm():
     p = prepo.get_person(MARK, x)
     assert p["aliases"] == ["Олег"]                                           # чужие совпадения остались для ручного разбора
     assert [f["id"] for f in prepo.resolve(MARK, ["Кай"])] == []              # aliases_norm пересчитан, «Я» не резолвится
-    assert [r["id"] for r in prepo.resolve(MARK, ["Оле"])] == [x]
+    assert [r["id"] for r in prepo.resolve(MARK, ["Уле"])] == [x]
     with get_engine().connect() as c:
         rel = c.execute(text("SELECT related_to FROM memories WHERE person_id = :p"), {"p": x}).scalar()
-    assert rel == "Оля Первая | Олег"
+    assert rel == "Уля Первая | Олег"
     assert prepo.get_person(MARK, y)["aliases"] == []
 
 
-# ── 6. PR-3b: «запомни, что Оля любит X» ─────────────────────────────────────
+# ── 6. PR-3b: «запомни, что Уля любит X» ─────────────────────────────────────
 
-async def _store(text_, fact, связь, category="👥 Люди", key="оля_любит"):
+async def _store(text_, fact, связь, category="👥 Люди", key="уля_любит"):
     with patch.object(mem, "_parse_fact", AsyncMock(return_value=(fact, category, связь, key))), \
          patch.object(mem, "_resolve_alias", AsyncMock(return_value=None)), \
          patch("core.repos.pg_memory_repo._spawn_index"):
@@ -234,46 +234,46 @@ def _row(mid):
 
 @pytest.mark.asyncio
 async def test_remember_links_fact_to_the_single_resolved_person():
-    pid = mk("Оля Зюзина", aliases=["Олька"])
-    r = await _store("запомни, что оле нравится зюзячай", "Оля любит зюзячай", "оля")
+    pid = mk("Уля Зюзина", aliases=["Олька"])
+    r = await _store("запомни, что уле нравится зюзячай", "Уля любит зюзячай", "уля")
     row = _row(r["memory_id"])
     assert (row.person_id, row.review_status, row.source) == (pid, "confirmed", "manual")
     assert row.key_name.startswith("person_%d_likes_" % pid)
-    assert row.related_to == "Оля Зюзина | Олька" and r["person_id"] == pid
+    assert row.related_to == "Уля Зюзина | Олька" and r["person_id"] == pid
     assert [f["id"] for f in prepo.confirmed_facts(pid)] == [int(r["memory_id"])]   # видно в карточке и контексте ботов
-    again = await _store("запомни, что оле нравится зюзячай", "Оля любит зюзячай", "оля")
+    again = await _store("запомни, что уле нравится зюзячай", "Уля любит зюзячай", "уля")
     assert again["memory_id"] == r["memory_id"] and again["was_updated"]            # идемпотентно
 
 
 @pytest.mark.asyncio
 async def test_remember_resurrects_previously_rejected_fact():
-    pid = mk("Оля Зюзина")
-    r = await _store("t", "Оля любит зюзячай", "оля")
+    pid = mk("Уля Зюзина")
+    r = await _store("t", "Уля любит зюзячай", "уля")
     prepo.set_fact_status(MARK, pid, int(r["memory_id"]), "rejected")
-    await _store("t", "Оля любит зюзячай", "оля")
+    await _store("t", "Уля любит зюзячай", "уля")
     assert _row(r["memory_id"]).review_status == "confirmed"
 
 
 @pytest.mark.asyncio
 async def test_remember_without_single_match_stays_a_plain_fact():
-    none = await _store("t", "Оля любит чай", "оля")                              # ноль людей → «Создать карточку?», не пишем
+    none = await _store("t", "Уля любит чай", "уля")                              # ноль людей → «Создать карточку?», не пишем
     assert none["kind"] == "ask_person" and none["memory_id"] is None
-    mk("Оля Первая")
-    mk("Оля Вторая")                                                              # тёзки → вопрос кнопками, не пишем
-    two = await _store("t", "Оля любит кофе", "оля", key="оля_кофе")
+    mk("Уля Первая")
+    mk("Уля Вторая")                                                              # тёзки → вопрос кнопками, не пишем
+    two = await _store("t", "Уля любит кофе", "уля", key="уля_кофе")
     assert two["kind"] == "choose_person" and two["memory_id"] is None and len(two["ask"]["candidates"]) == 2
 
 
 @pytest.mark.asyncio
 async def test_remember_ignores_rejected_self_and_other_categories():
-    rej = mk("Оля Отклонённая", status="rejected")
-    me = mk("Оля Я", is_self=True)
-    r = await _store("t", "Оля любит чай", "оля")
+    rej = mk("Уля Отклонённая", status="rejected")
+    me = mk("Уля Я", is_self=True)
+    r = await _store("t", "Уля любит чай", "уля")
     assert r["kind"] == "ask_person"                                              # rejected и «Я» не резолвятся → как неизвестная
     with get_engine().begin() as c:
         c.execute(delete(people).where(people.c.id.in_([rej, me])))
-    pid = mk("Оля Зюзина")
-    cat = await _store("t", "Оля — кличка кота", "оля", category="🐾 Коты", key="оля_кот")
+    pid = mk("Уля Зюзина")
+    cat = await _store("t", "Уля — кличка кота", "уля", category="🐾 Коты", key="уля_кот")
     assert _row(cat["memory_id"]).person_id is None                               # только категория «Люди»
     assert prepo.confirmed_facts(pid) == []
 
@@ -290,22 +290,22 @@ def test_guess_fact_type():
 def test_alias_disputes_pure():
     from core.people import alias_disputes
     rows = [_p(1, "Кай Тестова", ["Каюшка"], self_=True),
-            _p(2, "Оля Первая", ["Оля", "Кай", "Олега", "Каюшка"]),             # «Оля» — свой; «Олега» ≈ «Олег»
+            _p(2, "Уля Первая", ["Уля", "Кай", "Олега", "Каюшка"]),             # «Уля» — свой; «Олега» ≈ «Олег»
             _p(3, "Олег Второй", []),
             _p(4, "Олег", [], status="rejected"),                                # rejected не участвует
-            _p(5, "Маша", ["Оля Первая"])]
+            _p(5, "Нюша", ["Уля Первая"])]
     d = alias_disputes(rows)
     assert 1 not in d                                                              # алиасы «Я» не проверяем
     got = {a["alias"]: [x["id"] for x in a["also"]] for a in d[2]}
     assert got == {"Кай": [1], "Каюшка": [1]}                                      # «Олега»: «Олег Второй» — не целиком
     assert [a["also"][0]["is_self"] for a in d[2]] == [True, True]
-    assert {a["alias"]: [x["id"] for x in a["also"]] for a in d[5]} == {"Оля Первая": [2]}
+    assert {a["alias"]: [x["id"] for x in a["also"]] for a in d[5]} == {"Уля Первая": [2]}
     assert 3 not in d and 4 not in d
 
 
 def test_alias_disputes_stem_match_and_own_name():
     from core.people import alias_disputes
-    rows = [_p(1, "Олег", []), _p(2, "Оля", ["Олега", "Оля"])]
+    rows = [_p(1, "Олег", []), _p(2, "Уля", ["Олега", "Уля"])]
     assert [a["alias"] for a in alias_disputes(rows)[2]] == ["Олега"]
 
 
@@ -331,7 +331,7 @@ def papi():
 
 def test_api_summary_card_remove_reset(papi):
     me = mk("Кай Тестова", is_self=True)
-    x = mk("Оля Первая", ["Кай Тестова", "Свой", "Олег"])
+    x = mk("Уля Первая", ["Кай Тестова", "Свой", "Олег"])
     y = mk("Олег Второй", ["Олег"])
     mk_fact(x, status="confirmed", text_="любит зюзячай")
     s = papi.get("/api/people/alias-disputes").json()
@@ -343,7 +343,7 @@ def test_api_summary_card_remove_reset(papi):
     assert r.status_code == 200 and r.json()["aliases"] == ["Свой", "Олег"]
     assert [p["id"] for p in prepo.resolve(MARK, ["Свой"])] == [x]
     with get_engine().connect() as c:
-        assert c.execute(text("SELECT related_to FROM memories WHERE person_id = :p"), {"p": x}).scalar() == "Оля Первая | Свой | Олег"
+        assert c.execute(text("SELECT related_to FROM memories WHERE person_id = :p"), {"p": x}).scalar() == "Уля Первая | Свой | Олег"
     assert papi.get("/api/people/alias-disputes").json()["total"] == 2      # остался взаимный «Олег» у обоих
     assert papi.post("/api/people/%d/aliases/remove" % x, json={"alias": "нет такого"}).status_code == 404
     assert papi.post("/api/people/%d/aliases/reset" % x).json()["aliases"] == []
@@ -365,7 +365,7 @@ def test_alias_ok_pure_pair_review_and_new_match_rehighlights():
 
 
 def test_api_alias_ok_hides_from_card_and_badge_and_survives_until_new_match(papi):
-    x = mk("Оля Первая", ["Олег"])
+    x = mk("Уля Первая", ["Олег"])
     y = mk("Олег Второй", ["Олег"])
     assert papi.get("/api/people/alias-disputes").json()["total"] == 2
     r = papi.post("/api/people/%d/aliases/ok" % x, json={"alias": "Олег"})
@@ -382,7 +382,7 @@ def test_api_alias_ok_hides_from_card_and_badge_and_survives_until_new_match(pap
 
 
 def test_alias_ok_rows_are_removed_with_the_person(papi):
-    x = mk("Оля Первая", ["Олег"])
+    x = mk("Уля Первая", ["Олег"])
     y = mk("Олег")
     assert papi.post("/api/people/%d/aliases/ok" % x, json={"alias": "Олег"}).status_code == 200
     with get_engine().begin() as c:

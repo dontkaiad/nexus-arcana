@@ -194,8 +194,8 @@ async def test_expense_from_task_note_uses_haiku_category():
     haiku = AsyncMock(return_value='{"items":[{"description":"билет","amount":15000,"category":"🚕 Транспорт"}]}')
     with patch.object(fin, "ask_claude", haiku), \
          patch.object(fin, "_write_one_time_expense", writer):
-        res = await fin.expense_from_task_note("билет в питер 15000", user_id="u-1")
-    assert res == ("билет в питер 15000", 15000.0, "🚕 Транспорт")
+        res = await fin.expense_from_task_note("билет в казань 15000", user_id="u-1")
+    assert res == ("билет в казань 15000", 15000.0, "🚕 Транспорт")
     assert writer.await_args.args[2] == "🚕 Транспорт"
 
 

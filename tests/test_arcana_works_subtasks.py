@@ -152,7 +152,7 @@ def test_arcana_works_filter_overdue(client):
 
 def test_arcana_works_filter_done_shows_closed(client):
     all_works = [_work("w1", "Открытая"),
-                 _work("w9", "Расклад Оле", status="done", category="🃏 Расклад"),
+                 _work("w9", "Расклад Уле", status="done", category="🃏 Расклад"),
                  _work("w8", "Архив", status="archived")]
     mock_repo = MagicMock(list_all=AsyncMock(return_value=all_works))
     with _works_ctx(mock_repo):

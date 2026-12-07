@@ -43,10 +43,10 @@ def works_engine(monkeypatch):
             c.execute(work_priority.insert().values(id=1, code="later", label="Можно потом"))
             base = dict(priority_id=1, created_at=_NOW, updated_at=_NOW)
             # open расклад клиента 5 — ЦЕЛЬ
-            c.execute(works.insert().values(id=1, title="расклад Оле", category="🃏 Расклад",
+            c.execute(works.insert().values(id=1, title="расклад Уле", category="🃏 Расклад",
                       client_id=5, status_id=1, **base))
             # open ритуал клиента 5
-            c.execute(works.insert().values(id=2, title="ритуал Оле", category="✨ Ритуал",
+            c.execute(works.insert().values(id=2, title="ритуал Уле", category="✨ Ритуал",
                       client_id=5, status_id=1, **base))
             # done расклад клиента 5 — НЕ цель
             c.execute(works.insert().values(id=3, title="старый расклад", category="🃏 Расклад",
@@ -140,7 +140,7 @@ async def test_link_practice_record_uses_existing_open_work():
          patch.object(PgSessionsRepo, "set_work_id", AsyncMock(return_value=True)) as m_set, \
          patch.object(PgWorksRepo, "set_status", AsyncMock(return_value=True)) as m_close:
         wid, created = await wr.link_practice_record(
-            "session", ["s1", "s2"], "5", "🃏 Расклад", "Оля — приворот", "u",
+            "session", ["s1", "s2"], "5", "🃏 Расклад", "Уля — приворот", "u",
         )
     assert (wid, created) == ("9", False)
     m_create.assert_not_called()

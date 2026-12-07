@@ -1,7 +1,7 @@
 """tests/test_memory_e2e_message.py — сквозной путь: ТЕКСТ СООБЩЕНИЯ → классификатор → process_item → ответ бота.
 
 Классификатор замокан в прод-формате (Haiku возвращает JSON-массив; `query` — обрезанные
-ключевые слова, как в логах прода: «что не любит тёма» → "тёма"). Это ровно те две функции,
+ключевые слова, как в логах прода: «что не любит сёма» → "сёма"). Это ровно те две функции,
 которые зовёт nexus_bot.handle_text (classify → process_item). БД реальная (DATABASE_URL), Voyage
 выключен, Haiku-реранк замокан. Регрессия: answer() должен получать ИСХОДНЫЙ текст, а не query.
 
@@ -32,11 +32,11 @@ CAT = "👥 Люди"
 
 # Как отвечает прод-классификатор (по логам): query — только ключевые слова.
 HAIKU = {
-    "что не любит тёма": [{"type": "memory_search", "query": "тёма"}],
-    "что любит тёма": [{"type": "memory_search", "query": "тёма"}],
+    "что не любит сёма": [{"type": "memory_search", "query": "сёма"}],
+    "что любит сёма": [{"type": "memory_search", "query": "сёма"}],
     "что я не ем": [{"type": "memory_search", "query": "не ем"}],
-    "что важно про олю": [{"type": "memory_search", "query": "оля"}],
-    "когда у оли др": [{"type": "memory_search", "query": "оля день рождения"}],
+    "что важно про улю": [{"type": "memory_search", "query": "уля"}],
+    "когда у ули др": [{"type": "memory_search", "query": "уля день рождения"}],
 }
 
 
@@ -75,22 +75,22 @@ def _own(text):
 
 @pytest.fixture
 def world():
-    tyoma1 = _person("Артём Тестов", ["Тёма"], notes="коллега")
-    tyoma2 = _person("Тёма Образцов", ["Тёма"])
-    olya = _person("Ольга", ["Оля"], birthday=__import__("datetime").date(1990, 3, 5), birthday_year_known=True)
+    syoma1 = _person("Артём Тестов", ["Сёма"], notes="коллега")
+    syoma2 = _person("Сёма Образцов", ["Сёма"])
+    ulya = _person("Ульяна", ["Уля"], birthday=__import__("datetime").date(1990, 3, 5), birthday_year_known=True)
     return {
-        "m1_dis": _fact(tyoma1, "dislikes", "не любит опозданий"),
-        "m2_dis": _fact(tyoma2, "dislikes", "не любит жару"),
-        "m1_like": _fact(tyoma1, "likes", "любит джаз"),
-        "m2_like": _fact(tyoma2, "likes", "любит рок"),
-        "o_imp": _fact(olya, "important", "аллергия на орехи"),
-        "o_like": _fact(olya, "likes", "любит чай"),
+        "m1_dis": _fact(syoma1, "dislikes", "не любит опозданий"),
+        "m2_dis": _fact(syoma2, "dislikes", "не любит жару"),
+        "m1_like": _fact(syoma1, "likes", "любит джаз"),
+        "m2_like": _fact(syoma2, "likes", "любит рок"),
+        "o_imp": _fact(ulya, "important", "аллергия на орехи"),
+        "o_like": _fact(ulya, "likes", "любит чай"),
         # типы, неверно поставленные Haiku при импорте (проверка пункта «без мусора»)
-        "m1_scold": _fact(tyoma1, "important", "мать ругала"),
-        "m1_pills": _fact(tyoma1, "important", "пьёт таблетки"),
-        "m1_alone": _fact(tyoma1, "likes", "не любит ходить один"),
+        "m1_scold": _fact(syoma1, "important", "мать ругала"),
+        "m1_pills": _fact(syoma1, "important", "пьёт таблетки"),
+        "m1_alone": _fact(syoma1, "likes", "не любит ходить один"),
         "own": _own("не ем сладкое"),
-        "olya": olya,
+        "ulya": ulya,
     }
 
 
@@ -156,9 +156,9 @@ def test_answer_receives_original_text_not_classifier_query(world, text):
 
 
 def test_dislikes_of_homonyms_two_labeled_groups(world):
-    bot, _ = run_message("что не любит тёма")
+    bot, _ = run_message("что не любит сёма")
     t = bot.text
-    assert "Артём Тестов (коллега)" in t and "Тёма Образцов" in t
+    assert "Артём Тестов (коллега)" in t and "Сёма Образцов" in t
     assert "не любит опозданий" in t and "не любит жару" in t
     assert "любит джаз" not in t and "любит рок" not in t     # likes не подмешиваются
     assert "👥 Люди (" not in t                                # не старый групповой заголовок
@@ -168,7 +168,7 @@ def test_dislikes_of_homonyms_two_labeled_groups(world):
 
 
 def test_likes_of_homonyms(world):
-    bot, _ = run_message("что любит тёма")
+    bot, _ = run_message("что любит сёма")
     t = bot.text
     assert "любит джаз" in t and "любит рок" in t
     assert "не любит" not in t.replace("любит джаз", "").replace("любит рок", "")
@@ -176,19 +176,19 @@ def test_likes_of_homonyms(world):
     assert bot.results[0].route == "direct" and bot.results[0].types == ("likes",)
 
 
-def test_important_about_olya_direct(world):
-    bot, _ = run_message("что важно про олю")
+def test_important_about_ulya_direct(world):
+    bot, _ = run_message("что важно про улю")
     t = bot.text
-    assert "аллергия на орехи" in t and "Ольга" in t
+    assert "аллергия на орехи" in t and "Ульяна" in t
     assert "любит чай" not in t and "👥 Люди (" not in t
     assert bot.results[0].route == "direct" and bot.results[0].types == ("important",)
 
 
-def test_important_about_olya_empty_is_dont_know(world):
+def test_important_about_ulya_empty_is_dont_know(world):
     with get_engine().begin() as c:
         c.execute(delete(memories).where(memories.c.id == world["o_imp"]))
-    bot, _ = run_message("что важно про олю")
-    assert "Не знаю" in bot.text and "Ольга" in bot.text
+    bot, _ = run_message("что важно про улю")
+    assert "Не знаю" in bot.text and "Ульяна" in bot.text
     assert "любит чай" not in bot.text                        # похожие факты не подсовываются
 
 
@@ -203,16 +203,16 @@ def test_i_dont_eat_only_my_facts(world):
 
 
 def test_birthday_from_card(world):
-    bot, _ = run_message("когда у оли др")
+    bot, _ = run_message("когда у ули др")
     assert "05.03" in bot.text and bot.results[0].route == "birthday"
 
 
 # ── regex-путь: Haiku не вызывается ──────────────────────────────────────────
 
 @pytest.mark.parametrize("text,route,needle", [
-    ("напомни про олю что важно", "direct", "аллергия на орехи"),
-    ("расскажи про тёму что любит", "direct", "любит джаз"),
-    ("что ты помнишь о том что не любит тёма", "direct", "не любит жару"),
+    ("напомни про улю что важно", "direct", "аллергия на орехи"),
+    ("расскажи про сёму что любит", "direct", "любит джаз"),
+    ("что ты помнишь о том что не любит сёма", "direct", "не любит жару"),
 ])
 def test_regex_prefilter_path_also_passes_original_text(world, text, route, needle):
     bot, classify_ask = run_message(text, haiku=[])
@@ -246,6 +246,6 @@ def test_arcana_handler_uses_text_over_query(world):
     with patch("core.memory._memory_search.answer", spy), \
          patch("core.memory._search_finance", AsyncMock(return_value=[])), \
          _rerank_returns_all_candidates():
-        asyncio.run(arc.handle_memory_search(msg, {"text": "что важно про олю", "query": "оля"}, MARK))
-    assert seen == ["что важно про олю"]
+        asyncio.run(arc.handle_memory_search(msg, {"text": "что важно про улю", "query": "уля"}, MARK))
+    assert seen == ["что важно про улю"]
     assert "аллергия на орехи" in msg.answer.await_args.args[0]

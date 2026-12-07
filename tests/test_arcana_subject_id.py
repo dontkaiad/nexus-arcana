@@ -135,9 +135,9 @@ async def test_group_subject_id_found_after_confirm(repo):
 @pytest.mark.asyncio
 async def test_group_subject_id_none_when_not_confirmed_yet(repo):
     with get_engine().begin() as conn:
-        _ins_session(conn, "Маша — диагностика", client_id=None)
+        _ins_session(conn, "Нюша — диагностика", client_id=None)
 
-    found = await repo.group_subject_id("Маша — диагностика", None, MARK)
+    found = await repo.group_subject_id("Нюша — диагностика", None, MARK)
     assert found is None
 
 
@@ -182,8 +182,8 @@ async def test_recent_areas_for_subject_most_recent_first_deduped(repo):
         _ins_session(conn, "Олег — без темы", subject_id=mem_id, area=None,
                      occurred_at=date(2026, 3, 15))
         # другая тема — не должна попасть.
-        other_mem = _ins_memory(conn, fact="Маша", related_to="маша")
-        _ins_session(conn, "Маша", subject_id=other_mem, area="Здоровье",
+        other_mem = _ins_memory(conn, fact="Нюша", related_to="нюша")
+        _ins_session(conn, "Нюша", subject_id=other_mem, area="Здоровье",
                      occurred_at=date(2026, 3, 20))
 
     got = await repo.recent_areas_for_subject(mem_id, limit=3)

@@ -49,14 +49,14 @@ async def ctx(*kw):
 # ── нормализация ─────────────────────────────────────────────────────────────
 
 def test_norm_declensions_regular_name():
-    a = set(aliases_norm_for("Маша Иванова", []))
-    for m in ("Маше", "с Машей", "Машу", "Маша", "Ивановой"):
+    a = set(aliases_norm_for("Нюша Иванова", []))
+    for m in ("Нюше", "с Нюшей", "Нюшу", "Нюша", "Ивановой"):
         assert a & set(mention_candidates([m])), m
 
 
 def test_norm_short_name_declensions_exact_only():
-    a = set(aliases_norm_for("Оля Петрова", []))
-    for m in ("Оле", "с Олей", "Олю", "Оли", "Оля"):
+    a = set(aliases_norm_for("Уля Петрова", []))
+    for m in ("Уле", "с Улей", "Улю", "Ули", "Уля"):
         assert a & set(mention_candidates([m])), m
     for m in ("Олег", "Олеся", "Олесю", "Ол"):
         assert not (a & set(mention_candidates([m]))), m
@@ -72,31 +72,31 @@ def test_birthday_context_year_only_if_known():
 # ── resolve ──────────────────────────────────────────────────────────────────
 
 def test_resolve_cases_and_other_names():
-    pid = mk("Оля Петрова", aliases=["Лёля"])
-    assert ids(["Оле"]) == [pid] and ids(["с Олей"]) == [pid]
+    pid = mk("Уля Петрова", aliases=["Лёля"])
+    assert ids(["Уле"]) == [pid] and ids(["с Улей"]) == [pid]
     assert ids(["Лёле"]) == [pid]                          # «Другие имена» тоже резолвятся
     assert ids(["Олег"]) == [] and ids(["Олеся"]) == []
 
 
 def test_resolve_excludes_rejected_self_and_foreign():
-    mk("Маша Один", status="rejected")
+    mk("Нюша Один", status="rejected")
     mk("Даша Два", is_self=True)
     mk("Катя Три", user=OTHER)
-    assert ids(["Маше"]) == [] and ids(["Даше"]) == [] and ids(["Кате"]) == []
+    assert ids(["Нюше"]) == [] and ids(["Даше"]) == [] and ids(["Кате"]) == []
 
 
 def test_resolve_homonyms_returns_all():
-    a, b = mk("Маша Один"), mk("Маша Два")
-    assert ids(["Маше"]) == [a, b]
-    assert ids(["Маше Два"]) == [a, b][1:] or set(ids(["Маше Два"])) >= {b}
+    a, b = mk("Нюша Один"), mk("Нюша Два")
+    assert ids(["Нюше"]) == [a, b]
+    assert ids(["Нюше Два"]) == [a, b][1:] or set(ids(["Нюше Два"])) >= {b}
 
 
 def test_resolve_after_patch_and_merge_keeps_norm_in_sync():
-    pid = mk("Маша Один")
+    pid = mk("Нюша Один")
     prepo.update_person(MARK, pid, {"aliases": ["Зайка"]})
     assert ids(["Зайке"]) == [pid]
     prepo.update_person(MARK, pid, {"name": "Нина Один"})
-    assert ids(["Нине"]) == [pid] and ids(["Маше"]) == []
+    assert ids(["Нине"]) == [pid] and ids(["Нюше"]) == []
     src = mk("Вера Пять", aliases=["Верунчик"])
     prepo.merge_people(MARK, src, pid)
     assert ids(["Вере"]) == [pid] and ids(["Верунчику"]) == [pid]
@@ -104,22 +104,22 @@ def test_resolve_after_patch_and_merge_keeps_norm_in_sync():
 
 def test_migration_backfill_matches_runtime_forms():
     """aliases_norm строится одной функцией — и в миграции, и в репозитории."""
-    pid = mk("Оля Петрова", aliases=["Лёля"])
+    pid = mk("Уля Петрова", aliases=["Лёля"])
     with get_engine().connect() as c:
         got = c.execute(text("SELECT aliases_norm FROM people WHERE id=:i"), {"i": pid}).scalar()
-    assert got == aliases_norm_for("Оля Петрова", ["Лёля"])
+    assert got == aliases_norm_for("Уля Петрова", ["Лёля"])
 
 
 # ── контекст ─────────────────────────────────────────────────────────────────
 
 @pytest.mark.asyncio
 async def test_context_one_person_confirmed_important_first_with_birthday():
-    pid = mk("Оля Петрова", birthday=date(1904, 3, 5), birthday_year_known=False)
-    mk_fact(pid, "likes", "confirmed", "Оля: любит чай", user=MARK)
-    mk_fact(pid, "important", "confirmed", "Оля: аллергия на орехи", user=MARK)
-    mk_fact(pid, "other", "pending", "Оля: не проверено", user=MARK)
-    mk_fact(pid, "other", "rejected", "Оля: отклонено", user=MARK)
-    out = await ctx("Оле")
+    pid = mk("Уля Петрова", birthday=date(1904, 3, 5), birthday_year_known=False)
+    mk_fact(pid, "likes", "confirmed", "Уля: любит чай", user=MARK)
+    mk_fact(pid, "important", "confirmed", "Уля: аллергия на орехи", user=MARK)
+    mk_fact(pid, "other", "pending", "Уля: не проверено", user=MARK)
+    mk_fact(pid, "other", "rejected", "Уля: отклонено", user=MARK)
+    out = await ctx("Уле")
     assert "ДР: 05.03" in out and "05.03.1904" not in out
     assert out.index("аллергия на орехи") < out.index("любит чай")
     assert "не проверено" not in out and "отклонено" not in out
@@ -128,11 +128,11 @@ async def test_context_one_person_confirmed_important_first_with_birthday():
 
 @pytest.mark.asyncio
 async def test_context_homonyms_both_sets_labeled():
-    a, b = mk("Маша Один"), mk("Маша Два")
-    mk_fact(a, "likes", "confirmed", "Маша: факт-а", user=MARK)
-    mk_fact(b, "likes", "confirmed", "Маша: факт-б", user=MARK)
-    out = await ctx("Маше")
-    assert "[Маша Один]" in out and "[Маша Два]" in out and "факт-а" in out and "факт-б" in out
+    a, b = mk("Нюша Один"), mk("Нюша Два")
+    mk_fact(a, "likes", "confirmed", "Нюша: факт-а", user=MARK)
+    mk_fact(b, "likes", "confirmed", "Нюша: факт-б", user=MARK)
+    out = await ctx("Нюше")
+    assert "[Нюша Один]" in out and "[Нюша Два]" in out and "факт-а" in out and "факт-б" in out
     assert "неясно, о ком речь" in out
 
 
@@ -150,9 +150,9 @@ async def test_context_rejected_and_erased_not_included():
 
 @pytest.mark.asyncio
 async def test_context_dedupes_with_regular_search():
-    pid = mk("Маша Один")
-    mk_fact(pid, "likes", "confirmed", "Маша: уникальный-факт-дедуп", user=MARK)
-    out = await ctx("Маша", "Маше", "Машей")
+    pid = mk("Нюша Один")
+    mk_fact(pid, "likes", "confirmed", "Нюша: уникальный-факт-дедуп", user=MARK)
+    out = await ctx("Нюша", "Нюше", "Нюшей")
     assert out.count("уникальный-факт-дедуп") == 1
 
 

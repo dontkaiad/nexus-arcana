@@ -93,11 +93,11 @@ async def test_partial_pending_followup_text_merges_and_reparses():
         "user_id": "u", "chat_id": 100, "msg_id": None,
     })
 
-    msg = _msg(1, "финансовый ритуал маше завтра")
+    msg = _msg(1, "финансовый ритуал нюше завтра")
     parsed_full = {
-        "title": "Финансовый ритуал маше",
+        "title": "Финансовый ритуал нюше",
         "category": "✨ Ритуал", "priority": "Важно",
-        "work_type": "🤝 Клиентская", "client_name": "Маша",
+        "work_type": "🤝 Клиентская", "client_name": "Нюша",
         "deadline": "2026-05-04", "reminder": None,
     }
     with patch.object(wp, "_parse_work_text",
@@ -111,4 +111,4 @@ async def test_partial_pending_followup_text_merges_and_reparses():
     pending = wp._pending_get(1)
     assert pending is not None
     assert pending.get("_partial") is not True
-    assert pending["title"] == "Финансовый ритуал маше"
+    assert pending["title"] == "Финансовый ритуал нюше"

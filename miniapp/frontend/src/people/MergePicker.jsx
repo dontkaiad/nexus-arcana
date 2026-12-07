@@ -5,7 +5,7 @@ import { Btn, Chip, Note, inputStyle } from './parts'
 import { fs, fmtBirthday, sourcesOf, pendingOf, redText } from './ui'
 
 // «Склеить с…»: текущий человек (`person`) вливается в выбранного. Сверху — кандидаты
-// из /people/duplicates, ниже — поиск по всем людям (VK «Мария Иванова» ↔ TG «Маша🌸»
+// из /people/duplicates, ниже — поиск по всем людям (VK «Мария Иванова» ↔ TG «Нюша🌸»
 // автоматика не сопоставит, поэтому ручной поиск обязателен).
 export default function MergePicker({ s, Sheet, person, open, onClose, onMerged }) {
   const [cands, setCands] = useState([])

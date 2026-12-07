@@ -131,7 +131,7 @@ async def cmd_help(msg: Message, user_id: str = "") -> None:
 
         "<b>Заметки и память:</b>\n"
         "• «запиши: идея для проекта»\n"
-        "• «запомни: монстры = привычки»\n"
+        "• «запомни: энергетики = привычки»\n"
         "• /notes · /memory · /adhd\n\n"
 
         "<b>Ещё:</b>\n"
@@ -1694,7 +1694,7 @@ async def main() -> None:
             id="notes_reminder_weekly",
             replace_existing=True,
         )
-        # 🗒️ Списки: клон повторяющихся покупок — ежедневно 00:00 UTC (03:00 СПб)
+        # 🗒️ Списки: клон повторяющихся покупок — ежедневно 00:00 UTC (03:00 МСК)
         from core.list_manager import clone_recurring, check_expiry
         nexus_scheduler.add_job(
             clone_recurring,
@@ -1702,7 +1702,7 @@ async def main() -> None:
             id="list_recurring",
             replace_existing=True,
         )
-        # 🗒️ Списки: проверка сроков годности — ежедневно 07:05 UTC (10:05 СПб)
+        # 🗒️ Списки: проверка сроков годности — ежедневно 07:05 UTC (10:05 МСК)
         nexus_scheduler.add_job(
             check_expiry,
             args=[bot, 3],
@@ -1710,7 +1710,7 @@ async def main() -> None:
             id="list_expiry",
             replace_existing=True,
         )
-        # 🗓 Инвентарь: раз в месяц (1-го, 07:20 UTC = 10:20 СПб) — что выкинуть
+        # 🗓 Инвентарь: раз в месяц (1-го, 07:20 UTC = 10:20 МСК) — что выкинуть
         # (просрочено) и что скоро испортится; нечего сказать — молчим.
         from core.list_manager import monthly_expiry_digest
         nexus_scheduler.add_job(

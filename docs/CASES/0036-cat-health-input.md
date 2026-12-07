@@ -22,7 +22,7 @@ plain fact, as before. The classifier prompt got a rule so that these messages r
 ## What is measured (`python -m evals.cat_health_eval offline|live`)
 
 12 fictional messages: weight, vet visit with a date, vaccine with a next term, a medicine course with a start date, a course with doses per day,
-"cat is afraid of the vacuum" (a fact, no health), an unknown cat, a cat sentence without any health word, a person ("Оля весит 60 кг"), a person
+"cat is afraid of the vacuum" (a fact, no health), an unknown cat, a cat sentence without any health word, a person ("Уля весит 60 кг"), a person
 with a cat in the same sentence, a vague date ("в начале декабря"), a weekday ("в пятницу"). Metrics: outcome accuracy (weight | visit | med | fact, with
 the grams / date / kind / days checked), `false_health` (a message that must stay a fact but became a record; the harmful error) and `missed`.
 `offline` runs gate + validation + cat resolution on hand-written model answers (a code regression, no LLM, part of `python -m evals offline`);
@@ -47,7 +47,7 @@ vague phrase into an exact date. The block now says not to guess vague time, and
 |---|---|
 | Тучка весит 4,2 кг | weight 4200 g for Тучка today, reply "⚖️ Тучка: 4,2 кг"; no memory fact |
 | Кексу капли с 15-го на 10 дней | course "капли" 15.11 – 24.11, daily reminder task at 09:00, reply "💊 Кекс: капли с 15.11 на 10 дн., напоминаю каждый день в 09:00" |
-| Оля весит 60 кг | no cat name: the old path, a plain fact about a person |
+| Уля весит 60 кг | no cat name: the old path, a plain fact about a person |
 | Кекс ветеринар в начале декабря | health block was added, the model gives no date, the message is saved as a plain fact |
 
 ## Not covered

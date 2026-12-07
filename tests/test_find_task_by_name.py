@@ -36,16 +36,16 @@ async def test_routes_to_tasks_repo_by_default():
 
 @pytest.mark.asyncio
 async def test_routes_to_works_repo_for_rabota_title_prop():
-    item = SimpleNamespace(id="w1", title="расклад для Оли")
+    item = SimpleNamespace(id="w1", title="расклад для Ули")
     with patch("arcana.repos.pg_works_repo.PgWorksRepo.find_by_title",
                AsyncMock(return_value=[item])) as m_works, \
          patch("nexus.repos.pg_tasks_repo.PgTasksRepo.find_by_title",
                AsyncMock()) as m_tasks:
-        result = await find_task_by_name("Оли", "u-1", title_prop="Работа")
+        result = await find_task_by_name("Ули", "u-1", title_prop="Работа")
 
-    m_works.assert_awaited_once_with("Оли", user_id="u-1")
+    m_works.assert_awaited_once_with("Ули", user_id="u-1")
     m_tasks.assert_not_called()
-    assert result == [{"id": "w1", "name": "расклад для Оли"}]
+    assert result == [{"id": "w1", "name": "расклад для Ули"}]
 
 
 @pytest.mark.asyncio

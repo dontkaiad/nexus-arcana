@@ -15,11 +15,11 @@ async def test_find_existing_returns_id_not_created():
     from core import client_resolve as nc
     from arcana.repos.clients_repo import Client
 
-    fake = Client(id="c-1", name="Маша", contact="", request="", notes="", since="")
+    fake = Client(id="c-1", name="Нюша", contact="", request="", notes="", since="")
     with patch("arcana.repos.pg_clients_repo.PgClientsRepo.find",
                AsyncMock(return_value=fake)):
         cid, created = await nc.find_or_create_client(
-            "Маша", user_id="u",
+            "Нюша", user_id="u",
         )
     assert cid == "c-1"
     assert created is False
@@ -78,12 +78,12 @@ async def test_resolve_or_create_announces_when_created():
     with patch.object(cr, "find_or_create_client",
                       AsyncMock(return_value=("c-new", True))), \
          patch.object(cr, "save_message_page", save_mock):
-        cid = await cr.resolve_or_create(msg, "Маша", user_id="u")
+        cid = await cr.resolve_or_create(msg, "Нюша", user_id="u")
     assert cid == "c-new"
     msg.answer.assert_awaited_once()
     sent = msg.answer.await_args.args[0]
     assert "🆕 Создала клиента" in sent
-    assert "Маша" in sent
+    assert "Нюша" in sent
     assert "🤝 Платный" in sent
     save_mock.assert_awaited_once()
     assert save_mock.await_args.kwargs["page_type"] == "client"
@@ -96,7 +96,7 @@ async def test_resolve_or_create_silent_when_found():
     with patch.object(cr, "find_or_create_client",
                       AsyncMock(return_value=("c-old", False))), \
          patch.object(cr, "save_message_page", AsyncMock()):
-        cid = await cr.resolve_or_create(msg, "Маша", user_id="u")
+        cid = await cr.resolve_or_create(msg, "Нюша", user_id="u")
     assert cid == "c-old"
     msg.answer.assert_not_called()
 
@@ -190,7 +190,7 @@ def test_long_refusal_rejected():
 
 def test_short_name_valid():
     from core.client_resolve import is_valid_client_name
-    assert is_valid_client_name("оля") is True
+    assert is_valid_client_name("уля") is True
 
 
 def test_two_word_name_valid():
@@ -218,6 +218,6 @@ async def test_resolve_proceeds_for_valid_name():
     foc = AsyncMock(return_value=("c-olia", False))
     with patch.object(cr, "find_or_create_client", foc), \
          patch.object(cr, "save_message_page", AsyncMock()):
-        result = await cr.resolve_or_create(msg, "оля", user_id="u")
+        result = await cr.resolve_or_create(msg, "уля", user_id="u")
     assert result == "c-olia"
     foc.assert_awaited_once()

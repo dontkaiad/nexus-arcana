@@ -11,14 +11,14 @@ from core.memory import _parse_fact
 
 @pytest.mark.asyncio
 async def test_parse_fact_list_response_merges_facts():
-    raw = ('[{"fact":"маша не ест мясо","category":"👥 Люди","связь":"маша","ключ":"маша_диета"},'
-           '{"fact":"маша любит кофе","category":"👥 Люди","связь":"маша","ключ":"маша_кофе"}]')
+    raw = ('[{"fact":"нюша не ест мясо","category":"👥 Люди","связь":"нюша","ключ":"нюша_диета"},'
+           '{"fact":"нюша любит кофе","category":"👥 Люди","связь":"нюша","ключ":"нюша_кофе"}]')
     with patch("core.memory.ask_claude", AsyncMock(return_value=raw)):
-        fact, category, link, key = await _parse_fact("запомни маша не ест мясо и любит кофе")
-    assert fact == "маша не ест мясо; маша любит кофе"
+        fact, category, link, key = await _parse_fact("запомни нюша не ест мясо и любит кофе")
+    assert fact == "нюша не ест мясо; нюша любит кофе"
     assert category == "👥 Люди"
-    assert link == "маша"
-    assert key == "маша_диета"
+    assert link == "нюша"
+    assert key == "нюша_диета"
 
 
 @pytest.mark.asyncio
@@ -37,16 +37,16 @@ async def test_parse_fact_empty_list_falls_back():
 
 @pytest.mark.asyncio
 async def test_parse_fact_restores_name_dropped_from_fact():
-    raw = '{"fact":"день рождения 9 марта 1999","category":"👥 Люди","связь":"Артур","ключ":"артур_др"}'
+    raw = '{"fact":"день рождения 1 июня 2000","category":"👥 Люди","связь":"Тимур","ключ":"тимур_др"}'
     with patch("core.memory.ask_claude", AsyncMock(return_value=raw)):
-        fact, _, link, _ = await _parse_fact("у Артура др 9 марта 1999")
-    assert fact == "Артур: день рождения 9 марта 1999"
-    assert link == "Артур"
+        fact, _, link, _ = await _parse_fact("у Тимура др 1 июня 2000")
+    assert fact == "Тимур: день рождения 1 июня 2000"
+    assert link == "Тимур"
 
 
 @pytest.mark.asyncio
 async def test_parse_fact_keeps_name_already_in_fact_declined():
-    raw = '{"fact":"у Артура день рождения 9 марта 1999","category":"👥 Люди","связь":"Артур","ключ":"артур_др"}'
+    raw = '{"fact":"у Тимура день рождения 1 июня 2000","category":"👥 Люди","связь":"Тимур","ключ":"тимур_др"}'
     with patch("core.memory.ask_claude", AsyncMock(return_value=raw)):
-        fact, *_ = await _parse_fact("у Артура др 9 марта 1999")
-    assert fact == "у Артура день рождения 9 марта 1999"
+        fact, *_ = await _parse_fact("у Тимура др 1 июня 2000")
+    assert fact == "у Тимура день рождения 1 июня 2000"

@@ -63,7 +63,7 @@ async def test_intent_work_without_practice_redirects_to_nexus():
 
 @pytest.mark.asyncio
 async def test_intent_work_with_ritual_keyword_routes_to_ritual_planned():
-    res = await _route("work", "сделать ритуал маше")
+    res = await _route("work", "сделать ритуал нюше")
     # Ritual_planned → handle_add_work (preview-flow), редиректа нет
     res["work"].assert_awaited_once()
     res["redirect"].assert_not_called()
@@ -82,7 +82,7 @@ async def test_ritual_done_without_past_tense_becomes_ambiguous():
     До фикса B6: guard конвертировал в ritual_planned → Works (тихая запись).
     После B6: ritual_ambiguous → ask_ritual_disambiguation.
     """
-    res = await _route("ritual_done", "сделать маше финансовый ритуал")
+    res = await _route("ritual_done", "сделать нюше финансовый ритуал")
     res["disambig"].assert_awaited_once()
     res["work"].assert_not_called()
     res["ritual"].assert_not_called()
@@ -90,7 +90,7 @@ async def test_ritual_done_without_past_tense_becomes_ambiguous():
 
 @pytest.mark.asyncio
 async def test_ritual_done_with_past_tense_stays_done():
-    res = await _route("ritual_done", "провела маше финансовый ритуал вчера")
+    res = await _route("ritual_done", "провела нюше финансовый ритуал вчера")
     res["ritual"].assert_awaited_once()
     res["work"].assert_not_called()
 
@@ -102,12 +102,12 @@ async def test_ritual_done_with_past_tense_stays_done():
 
 @pytest.mark.asyncio
 async def test_ritual_planned_routes_to_work_preview_no_immediate_write():
-    """intent=ritual_planned для «сделать маше финансовый ритуал» →
+    """intent=ritual_planned для «сделать нюше финансовый ритуал» →
     handle_add_work (= preview-flow), handle_add_ritual НЕ вызывается,
     work_add (запись в Notion) НЕ вызывается."""
     from arcana.handlers import base
 
-    msg = _msg("сделать маше финансовый ритуал")
+    msg = _msg("сделать нюше финансовый ритуал")
     with patch("arcana.handlers.base.ask_claude",
                AsyncMock(return_value="ritual_planned")), \
          patch("arcana.handlers.works.handle_add_work",

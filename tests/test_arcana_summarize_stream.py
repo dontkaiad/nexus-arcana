@@ -135,7 +135,7 @@ def test_stream_final_text_matches_non_streaming_for_same_claude_output(client):
     """#191 требование: собранный из дельт + sanitize_summary текст —
     ИДЕНТИЧЕН тому, что вернул бы non-streaming POST для того же raw-ответа
     Claude (тут — тот же текст, просто разбитый на чанки vs единой строкой)."""
-    sname = "Маша"
+    sname = "Нюша"
     slug = f"{slugify(sname)}__c-2"
     raw_text = "Общий вектор — переход. Стоит присмотреться к финансам."
     matching_stream = [_pg_triplet("s1", sname, "c-2", "1) общее")]

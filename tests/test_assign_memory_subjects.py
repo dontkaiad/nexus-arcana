@@ -167,8 +167,8 @@ def test_adhd_rule_not_triggered_by_substring_noise():
     ("🛒 Предпочтения", "постоянно_вода", [], "system"),        # по ключу, даже при чужой категории
     ("🦋 СДВГ", "триггер_шум", [], "self"),
     ("🐾 Коты", "кот_еда", [], "cats"),
-    ("👥 Люди", "маша", [5], "person"),
-    ("👥 Люди", "тёма", [5, 6], "misc"),                         # тёзки — без догадок
+    ("👥 Люди", "нюша", [5], "person"),
+    ("👥 Люди", "сёма", [5, 6], "misc"),                         # тёзки — без догадок
     ("👥 Люди", "кто-то", [], "misc"),
     ("🏠 Быт", "батон", [], "misc"),
 ])
@@ -204,7 +204,7 @@ def world(tmp_path):
     sc = _script()
     sc.PLAN, sc.SAMPLE = str(tmp_path / "plan.json"), str(tmp_path / "sample.md")
     me = prepo.create(MARK, "Кай", ["каюшка"], is_self=True, status="confirmed")
-    friend = prepo.create(MARK, "Оля", [], status="confirmed")
+    friend = prepo.create(MARK, "Уля", [], status="confirmed")
 
     def mem(fact, cat, key="k", person=None, status="confirmed", related="", chat=None,
             quote="я так считаю", author="kai"):
@@ -238,7 +238,7 @@ def test_plan_then_apply_keeps_review_status(world):
     a = mem("аллергия на пыль", "👥 Люди", f"person_{me}_important_aaaaaaaa", me, "pending", "Кай")
     b = mem("играет на гитаре", "👥 Люди", f"person_{me}_other_bbbbbbbb", me, "pending", "Кай")
     old_self = mem("диета без глютена", "🦋 СДВГ", "диета", None, "confirmed")
-    old_friend = mem("Оля любит чай", "👥 Люди", "оля", None, "confirmed", "Оля")
+    old_friend = mem("Уля любит чай", "👥 Люди", "уля", None, "confirmed", "Уля")
     old_misc = mem("батон весит 4 кг", "🏠 Быт", "батон", None, "confirmed")
     old_sys = mem("лимит: кафе", "💰 Лимит", "лимит_кафе", None, "confirmed")
 
@@ -294,20 +294,20 @@ def test_apply_rejects_unknown_category(world):
 def test_attribution_by_quote_end_to_end(world):
     sc, me, mem = world["sc"], world["me"], world["mem"]
     friend = world["friend"]
-    mem("любит чай", "👥 Люди", f"person_{friend}_likes_11111111", friend, "confirmed", chat=-501)       # чат 501 → только Оля
+    mem("любит чай", "👥 Люди", f"person_{friend}_likes_11111111", friend, "confirmed", chat=-501)       # чат 501 → только Уля
     P = "👥 Люди"
     mine = mem("купил машину", P, f"person_{me}_other_aaaaaaa1", me, "pending", "Кай", chat=-501,
                quote="я купила машину", author="kai")                       # текст факта в м.р., но цитата Кай → остаётся
     about_me = mem("любит руки", P, f"person_{me}_other_aaaaaaa2", me, "pending", "Кай", chat=-501,
                    quote="ты обожаешь руки", author="partner")           # «ты» → обо мне со слов собеседника
     mapped = mem("устаёт от жары", P, f"person_{me}_other_aaaaaaa3", me, "pending", "Кай", chat=-501,
-                 quote="я устаю от жары", author="partner")                  # партнёр о себе, чат сопоставлен → на Олю
+                 quote="я устаю от жары", author="partner")                  # партнёр о себе, чат сопоставлен → на Улю
     nochat = mem("устаёт от шума", P, f"person_{me}_other_aaaaaaa4", me, "pending", "Кай", chat=-999,
                  quote="я устаю от шума", author="partner")                  # чат не сопоставлен → ❓
     nomark = mem("любит кино", P, f"person_{me}_other_aaaaaaa5", me, "pending", "Кай", chat=-501,
                  quote="он любит кино", author="kai")                      # без маркера → ❓
     other = mem("любит острое", P, f"person_{me}_other_aaaaaab1", me, "pending", "Кай", chat=-501,
-                quote="ты любишь острое", author="kai")                    # Кай про собеседника → на Олю (чат сопоставлен)
+                quote="ты любишь острое", author="kai")                    # Кай про собеседника → на Улю (чат сопоставлен)
     interloc = mem("Собеседник любит чай", P, f"person_{me}_other_aaaaaaa6", me, "pending", "Кай", chat=-501,
                    quote="я люблю чай", author="kai")
     temp = mem("сейчас находится в отпуске", P, f"person_{me}_other_aaaaaaa7", me, "pending", "Кай", chat=-501,

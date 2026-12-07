@@ -487,7 +487,7 @@ def test_arcana_session_detail_from_work(client):
     """#10: расклад показывает плановую Работу, если work_title заполнен."""
     today = _today_date(3)
     triplet = _make_triplet("sWk", "Вопрос", date=today.isoformat(),
-                            work_id="9", work_title="Разложить на Олю")
+                            work_id="9", work_title="Разложить на Улю")
     with patch("miniapp.backend.routes.arcana_sessions._sessions_repo",
                _mock_sessions_repo_all(find_result=triplet)), \
          patch("miniapp.backend.routes.arcana_sessions._clients_repo",
@@ -497,14 +497,14 @@ def test_arcana_session_detail_from_work(client):
          patch("miniapp.backend.routes.arcana_sessions.get_user_id",
                AsyncMock(return_value=FAKE_USER_ID)):
         d = client.get("/api/arcana/sessions/sWk").json()
-    assert d["from_work"] == {"id": "9", "title": "Разложить на Олю"}
+    assert d["from_work"] == {"id": "9", "title": "Разложить на Улю"}
 
 
 def test_arcana_session_detail_from_ritual(client):
     """#84: расклад-просмотр показывает связанный ритуал (ritual_title заполнен)."""
     today = _today_date(3)
     triplet = _make_triplet("sRt", "Как лёг приворот", date=today.isoformat(),
-                            ritual_id="42", ritual_title="Приворот на Олю")
+                            ritual_id="42", ritual_title="Приворот на Улю")
     with patch("miniapp.backend.routes.arcana_sessions._sessions_repo",
                _mock_sessions_repo_all(find_result=triplet)), \
          patch("miniapp.backend.routes.arcana_sessions._clients_repo",
@@ -514,7 +514,7 @@ def test_arcana_session_detail_from_ritual(client):
          patch("miniapp.backend.routes.arcana_sessions.get_user_id",
                AsyncMock(return_value=FAKE_USER_ID)):
         d = client.get("/api/arcana/sessions/sRt").json()
-    assert d["from_ritual"] == {"id": "42", "title": "Приворот на Олю"}
+    assert d["from_ritual"] == {"id": "42", "title": "Приворот на Улю"}
 
 
 def test_arcana_session_detail_404_not_found(client):
@@ -825,8 +825,8 @@ def test_arcana_ritual_detail_linked_sessions(client):
     """#84: карточка ритуала показывает расклады-просмотры (sessions.ritual_id)."""
     entry = _make_ritual("rS", "Приворот", date="2026-04-19")
     trips = [
-        _make_triplet("t1", "Как лёг", session_name="Оля — приворот", date="2026-05-30"),
-        _make_triplet("t2", "Динамика", session_name="Оля — приворот", date="2026-05-30"),
+        _make_triplet("t1", "Как лёг", session_name="Уля — приворот", date="2026-05-30"),
+        _make_triplet("t2", "Динамика", session_name="Уля — приворот", date="2026-05-30"),
     ]
     fake_sess_repo = MagicMock()
     fake_sess_repo.list_by_ritual = AsyncMock(return_value=trips)
@@ -841,7 +841,7 @@ def test_arcana_ritual_detail_linked_sessions(client):
         d = client.get("/api/arcana/rituals/rS").json()
     # два триплета одной сессии схлопываются в одну строку
     assert len(d["linked_sessions"]) == 1
-    assert d["linked_sessions"][0]["name"] == "Оля — приворот"
+    assert d["linked_sessions"][0]["name"] == "Уля — приворот"
 
 
 def test_arcana_ritual_list_omits_from_work_without_title(client):
@@ -1549,12 +1549,12 @@ def test_arcana_work_create_minimal(client):
          patch("miniapp.backend.routes.writes.get_user_id",
                AsyncMock(return_value=FAKE_USER_ID)):
         r = client.post("/api/arcana/works", json={
-            "title": "Расклад на Олю", "category": "🃏 Расклад", "prio": "🟡",
+            "title": "Расклад на Улю", "category": "🃏 Расклад", "prio": "🟡",
         })
     assert r.status_code == 200, r.text
     assert r.json()["id"] == "w-77"
     kw = m_create.await_args.kwargs
-    assert kw["title"] == "Расклад на Олю"
+    assert kw["title"] == "Расклад на Улю"
     assert kw["category"] == "🃏 Расклад"
     assert kw["priority"] == "Важно"
 

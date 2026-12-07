@@ -52,12 +52,12 @@ async def test_await_name_creates_client_and_advances():
     msg.answer = AsyncMock()
     with patch("arcana.handlers.client_photo.find_or_create_client",
                AsyncMock(return_value=("cli-1", False))):
-        handled = await handle_pending_text(msg, "Маша")
+        handled = await handle_pending_text(msg, "Нюша")
     assert handled is True
     state = await get_pending(42)
     assert state["step"] == "await_photo"
     assert state["client_id"] == "cli-1"
-    assert state["client_name"] == "Маша"
+    assert state["client_name"] == "Нюша"
 
 
 @pytest.mark.asyncio
@@ -68,7 +68,7 @@ async def test_await_photo_uploads_and_writes_pg():
     await save_pending(7, {
         "step": "await_photo",
         "client_id": "7777",
-        "client_name": "Маша",
+        "client_name": "Нюша",
     })
 
     photo = MagicMock()
@@ -130,7 +130,7 @@ async def test_create_client_with_photo_in_one_message():
     msg.answer = AsyncMock(return_value=bot_msg)
 
     with patch.object(cmod, "ask_claude",
-                      AsyncMock(return_value='{"name":"Маша","contact":"@m","request":"финансы"}')), \
+                      AsyncMock(return_value='{"name":"Нюша","contact":"@m","request":"финансы"}')), \
          patch.object(cmod._repo, "find", AsyncMock(return_value=None)), \
          patch.object(cmod._repo, "add", AsyncMock(return_value="42")), \
          patch("arcana.handlers.client_photo.cloudinary_upload",
@@ -138,7 +138,7 @@ async def test_create_client_with_photo_in_one_message():
          patch("arcana.repos.pg_clients_repo.PgClientsRepo.update_profile",
                AsyncMock(return_value=None)) as up, \
          patch("arcana.handlers.clients.save_pending_client", AsyncMock(return_value=None), create=True):
-        await cmod.handle_add_client(msg, "новый клиент Маша, тема финансы")
+        await cmod.handle_add_client(msg, "новый клиент Нюша, тема финансы")
 
     cu.assert_awaited_once()
     assert cu.await_args.kwargs["folder"] == "arcana-clients"
@@ -329,14 +329,14 @@ async def test_analyze_image_call_signature_correct():
     msg.from_user.id = 71
     msg.answer = AsyncMock()
     await save_pending_client(71, {"step": "collecting", "page_id": "cli-71",
-                                    "name": "Маша", "contacts": [], "request": "", "notes": ""})
+                                    "name": "Нюша", "contacts": [], "request": "", "notes": ""})
     captured: dict = {}
 
     async def fake_vision(prompt, image_b64, system="", temperature=None):
         captured["prompt"] = prompt
         captured["image_b64"] = image_b64
         captured["system"] = system
-        return '{"contacts":[],"name":"Маша"}'
+        return '{"contacts":[],"name":"Нюша"}'
 
     with patch("arcana.handlers.clients.ask_claude_vision", AsyncMock(side_effect=fake_vision)), \
          patch("arcana.handlers.clients._update_notion", AsyncMock(return_value=None)):
@@ -355,7 +355,7 @@ async def test_birthday_written_directly_when_absent():
 
     msg = MagicMock(); msg.from_user.id = 72; msg.answer = AsyncMock()
     await save_pending_client(72, {"step": "collecting", "page_id": "cli-72",
-                                    "name": "Оля", "contacts": [], "request": "", "notes": ""})
+                                    "name": "Уля", "contacts": [], "request": "", "notes": ""})
     with patch("arcana.handlers.clients.ask_claude_vision",
                AsyncMock(return_value='{"contacts":[],"birthday":"1990-05-01"}')), \
          patch("arcana.handlers.clients._update_notion", AsyncMock(return_value=None)):
@@ -373,7 +373,7 @@ async def test_birthday_conflict_asks_before_overwrite():
 
     msg = MagicMock(); msg.from_user.id = 73; msg.answer = AsyncMock()
     await save_pending_client(73, {"step": "collecting", "page_id": "cli-73",
-                                    "name": "Оля", "birthday": "1990-05-01",
+                                    "name": "Уля", "birthday": "1990-05-01",
                                     "contacts": [], "request": "", "notes": ""})
     with patch("arcana.handlers.clients.ask_claude_vision",
                AsyncMock(return_value='{"contacts":[],"birthday":"1991-06-02"}')), \

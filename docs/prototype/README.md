@@ -9,6 +9,6 @@ first. **Not wired to runtime or the build**: nothing in `miniapp/frontend/` (Vi
 
 - `Nexus Arcana.html`, `screens.jsx`, `atmosphere.jsx`, `styles.css`, `data.js`,
   `tweaks-panel.jsx` — the standalone prototype (HTML entry + components).
-- `frontend-seed/`, `uploads/` — original concept art and the monolithic prototype
-  source (`App.jsx`) used as reference while building the real app.
-- `debug/` — fog/atmosphere render debug captures.
+- `frontend-seed/` — original concept art and the monolithic prototype source,
+  with placeholder data only.
+- `uploads/` — leftover UI crops; git-ignored, no new files are added there.

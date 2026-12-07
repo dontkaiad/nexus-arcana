@@ -326,7 +326,7 @@ def test_fixed_category_is_emoji_prefix_not_word(name, prompt):
 @pytest.mark.parametrize("name,prompt", _BOTH_PROMPTS.items())
 def test_fixed_category_no_word_duplication_rule(name, prompt):
     """Не дублировать слово, уже присутствующее в названии позиции."""
-    assert "Коммуналка Коммуналка Питер" in prompt, name
+    assert "Коммуналка Коммуналка Дача" in prompt, name
 
 
 @pytest.mark.parametrize("name,prompt", _BOTH_PROMPTS.items())

@@ -48,7 +48,7 @@ def test_looks_like_deadline_clarification(text, expected):
     ("позвонить отцу", True),
     ("купить хлеб", True),
     ("разложить на работу игоря", True),
-    ("ритуал для маши", True),
+    ("ритуал для нюши", True),
     ("завтра", False),
     ("через 2 дня", False),
     ("в 10:00", False),

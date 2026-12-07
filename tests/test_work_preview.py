@@ -67,7 +67,7 @@ def test_preview_no_separate_napomint_question_when_deadline_set():
     assert "Напомнить?" not in out
 
 
-def _make_message(uid: int = 42, text: str = "сделать ритуал для маши") -> MagicMock:
+def _make_message(uid: int = 42, text: str = "сделать ритуал для нюши") -> MagicMock:
     msg = MagicMock()
     msg.from_user.id = uid
     msg.chat.id = 100
@@ -86,11 +86,11 @@ async def test_handle_add_work_does_not_write_to_notion():
     _fresh_db()
     msg = _make_message()
     parsed = {
-        "title": "Ритуал для Маши",
+        "title": "Ритуал для Нюши",
         "category": "✨ Ритуал",
         "priority": "Важно",
         "work_type": "🤝 Клиентская",
-        "client_name": "Маша",
+        "client_name": "Нюша",
         "deadline": None,
         "reminder": None,
     }
@@ -101,13 +101,13 @@ async def test_handle_add_work_does_not_write_to_notion():
                       AsyncMock(return_value="client-1")), \
          patch.object(wp, "get_user_tz", AsyncMock(return_value=3)), \
          patch.object(wp._works_repo, "create", AsyncMock()) as add_mock:
-        await wp.handle_add_work_preview(msg, "ритуал для Маши", "user-notion")
+        await wp.handle_add_work_preview(msg, "ритуал для Нюши", "user-notion")
 
     add_mock.assert_not_called()
     # pending создан
     pending = wp._pending_get(42)
     assert pending is not None
-    assert pending["title"] == "Ритуал для Маши"
+    assert pending["title"] == "Ритуал для Нюши"
     assert pending["client_id"] == "client-1"
     assert pending["deadline"] is None
     assert "_slug" in pending
@@ -145,7 +145,7 @@ async def _save_work(deadline: str, **extra):
     slug = wp._make_slug(42)
     wp._pending_set(42, slug, {
         "title": "Ритуал", "category": "✨ Ритуал", "priority": "Важно",
-        "work_type": "🤝 Клиентская", "client_name": "Маша", "client_id": "c1",
+        "work_type": "🤝 Клиентская", "client_name": "Нюша", "client_id": "c1",
         "deadline": deadline, "reminder": None,
         "msg_id": 999, "chat_id": 100, "user_id": "u", **extra,
     })

@@ -104,19 +104,19 @@ def test_alias_takzhe_nazyvaetsya():
 
 
 def test_alias_mixed_case():
-    """«у Маша кличка Маня» + связь=маня → маша."""
-    pages = [_mk_page("у Маша кличка Маня")]
+    """«у Нюша кличка Маня» + связь=маня → нюша."""
+    pages = [_mk_page("у Нюша кличка Маня")]
     with _patched_find(pages):
         result = asyncio.run(_resolve_alias("маня"))
-    assert result == "маша"
+    assert result == "нюша"
 
 
 def test_alias_uppercase_input():
     """связь=МАНЯ (ALL CAPS) тоже резолвится."""
-    pages = [_mk_page("у Маша кличка Маня")]
+    pages = [_mk_page("у Нюша кличка Маня")]
     with _patched_find(pages):
         result = asyncio.run(_resolve_alias("МАНЯ"))
-    assert result == "маша"
+    assert result == "нюша"
 
 
 # ── Не алиас ─────────────────────────────────────────────────────────────────

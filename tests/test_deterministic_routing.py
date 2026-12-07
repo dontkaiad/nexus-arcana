@@ -13,10 +13,10 @@ from arcana.handlers.intent_resolve import deterministic_intent as di
     ("ритуал очищение завтра в 19:00 дома", "ritual_planned"),
     ("ритуал на открытие дорог через род сегодня в 19:45 (день помина)", "ritual_planned"),
     ("Ритуал защиты завтра вечером", "ritual_planned"),       # «вечером» ≠ прошедшее время
-    ("ритуал очищения провела маше, 3000", "ritual_done"),
+    ("ритуал очищения провела нюше, 3000", "ritual_done"),
     ("ритуал на привлечение", "ritual_ambiguous"),
     ("расклад на работу Игоря в пятницу", "session_planned"),
-    ("расклад разложила маше: шут маг жрица", "session_done"),
+    ("расклад разложила нюше: шут маг жрица", "session_done"),
     ("сеанс завтра в 15:00", "session_planned"),
     ("расклад шут маг жрица", None),                           # ввод карт — решает LLM
     ("расклады про отношения", None),                          # другое слово (поиск)
@@ -78,7 +78,7 @@ async def test_ritual_planned_goes_to_work_flow_without_llm(common_patches):
 
 @pytest.mark.asyncio
 async def test_ritual_done_goes_to_ritual_flow_without_llm(common_patches):
-    work, ritual, amb, route_calls, _ = await _route("ритуал очищения провела маше, 3000")
+    work, ritual, amb, route_calls, _ = await _route("ритуал очищения провела нюше, 3000")
     ritual.assert_awaited_once()
     assert route_calls == [] and not work.await_count
 

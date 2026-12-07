@@ -78,66 +78,66 @@ def memids(res):
 # ── прямой запрос по человеку и типу ─────────────────────────────────────────
 
 def test_direct_returns_only_requested_types_in_importance_order():
-    p = person("Ольга", ["Оля"])
+    p = person("Ульяна", ["Уля"])
     dl = _fact(p, "dislikes", "не ест грибы")
     im = _fact(p, "important", "аллергия на орехи")
     lk = _fact(p, "likes", "любит чай")
-    res = run("что не любит оля")
+    res = run("что не любит уля")
     assert res.route == "direct" and res.kind == "facts" and res.subject == "person"
     assert [h.memory.id for h in res.hits] == [str(dl)]                # «не любит» — только dislikes
     assert str(lk) not in memids(res) and str(im) not in memids(res)
-    assert [h.memory.id for h in run("что у оли аллергия").hits] == [str(im)]
-    assert [h.memory.id for h in run("аллергия и что не ест оля").hits] == [str(im), str(dl)]   # важное первым
-    assert run("что любит оле").hits[0].memory.id == str(lk)
+    assert [h.memory.id for h in run("что у ули аллергия").hits] == [str(im)]
+    assert [h.memory.id for h in run("аллергия и что не ест уля").hits] == [str(im), str(dl)]   # важное первым
+    assert run("что любит уле").hits[0].memory.id == str(lk)
 
 
 def test_direct_empty_is_none_not_similar_facts():
-    p = person("Ольга", ["Оля"])
+    p = person("Ульяна", ["Уля"])
     _fact(p, "likes", "любит чай")
     with patch.object(ms, "hybrid_search", AsyncMock()) as hyb:
-        res = run("что не любит оля")
+        res = run("что не любит уля")
     hyb.assert_not_called()                      # никакого гибрида и «похожих» фактов
     assert res.route == "direct" and res.kind == "none" and res.hits == []
 
 
 def test_pending_rejected_tombstone_never_in_direct():
-    p = person("Ольга", ["Оля"])
+    p = person("Ульяна", ["Уля"])
     ok = _fact(p, "dislikes", "не любит шум")
     _fact(p, "dislikes", "не любит ожидание", status="pending")
     _fact(p, "dislikes", "не любит отклонённое", status="rejected")
     _fact(p, "dislikes", "", status="rejected")                         # tombstone
     _fact(p, "dislikes", "", status="confirmed")                        # пустой текст при confirmed
-    assert memids(run("что не любит оля")) == {str(ok)}
+    assert memids(run("что не любит уля")) == {str(ok)}
 
 
 def test_rejected_person_not_resolved_so_unknown():
-    bad = insert_person(MARK, "Ольга", aliases=["Оля"], status="rejected")
+    bad = insert_person(MARK, "Ульяна", aliases=["Уля"], status="rejected")
     _sync_norm(bad)
     _fact(bad, "dislikes", "не любит шум")
-    res = run("что не любит оля")
+    res = run("что не любит уля")
     assert res.hits == [] and res.route in ("unknown_person", "hybrid")
 
 
 # ── тёзки ────────────────────────────────────────────────────────────────────
 
 def test_homonyms_give_two_labeled_groups_with_notes():
-    a = person("Артём Тестов", ["Тёма"], notes="коллега")
-    b = person("Тёма Образцов", ["Тёма"])
+    a = person("Артём Тестов", ["Сёма"], notes="коллега")
+    b = person("Сёма Образцов", ["Сёма"])
     fa = _fact(a, "dislikes", "не любит опозданий")
     fb = _fact(b, "dislikes", "не любит жару")
-    res = run("что не любит тёма")
+    res = run("что не любит сёма")
     assert res.subject == "ambiguous" and len(res.groups) == 2
     by = {g.person_id: g for g in res.groups}
-    assert by[a].label == "Артём Тестов (коллега)" and by[b].label == "Тёма Образцов"
+    assert by[a].label == "Артём Тестов (коллега)" and by[b].label == "Сёма Образцов"
     assert [h.memory.id for h in by[a].hits] == [str(fa)] and [h.memory.id for h in by[b].hits] == [str(fb)]
 
 
-def test_diminutive_does_not_match_tyoma():
-    a = person("Артём Тестов", ["Тёма"])
-    other = person("Тёмыч")
+def test_diminutive_does_not_match_syoma():
+    a = person("Артём Тестов", ["Сёма"])
+    other = person("Сёмыч")
     _fact(a, "likes", "любит джаз")
     _fact(other, "likes", "любит рок")
-    res = run("что любит тёма")
+    res = run("что любит сёма")
     assert [g.person_id for g in res.groups] == [a]
 
 
@@ -154,22 +154,22 @@ def test_unknown_word_present_in_facts_goes_to_hybrid_not_unknown_person():
 
 
 def test_birthday_from_card_minimal():
-    p = person("Ольга", ["Оля"], birthday=date(1990, 3, 5), birthday_year_known=True)
-    res = run("когда у оли др")
+    p = person("Ульяна", ["Уля"], birthday=date(1990, 3, 5), birthday_year_known=True)
+    res = run("когда у ули др")
     assert res.route == "birthday" and res.kind == "birthday"
     assert "05.03" in res.groups[0].birthday and res.groups[0].person_id == p
 
 
 def test_birthday_missing_is_none():
-    person("Ольга", ["Оля"])
-    res = run("когда у оли др")
+    person("Ульяна", ["Уля"])
+    res = run("когда у ули др")
     assert res.route == "birthday" and res.kind == "none"
 
 
 # ── «я»: только мои факты ────────────────────────────────────────────────────
 
 def test_self_subject_restricts_hybrid_to_own_facts():
-    p = person("Ольга", ["Оля"])
+    p = person("Ульяна", ["Уля"])
     mine = _own("не ем сладкое")
     _fact(p, "dislikes", "не ест сладкое")               # чужой, но похожий по словам
     res = run("что я не ем")
@@ -205,19 +205,19 @@ def test_self_hybrid_gets_strict_rerank_hint():
 
 def test_flag_off_returns_stage1_hybrid(monkeypatch):
     monkeypatch.setenv("MEMORY_QUERY_UNDERSTANDING", "0")
-    p = person("Ольга", ["Оля"])
+    p = person("Ульяна", ["Уля"])
     _fact(p, "dislikes", "не любит шум")
     with patch.object(ms, "hybrid_search", AsyncMock(return_value=[])) as hyb:
-        res = run("что не любит оля")
+        res = run("что не любит уля")
     hyb.assert_awaited_once()
     assert res.route == "hybrid"
 
 
 def test_person_without_type_uses_hybrid_scoped_to_person():
-    p = person("Ольга", ["Оля"])
+    p = person("Ульяна", ["Уля"])
     f = _fact(p, "other", "была на даче летом")
     _own("дача у родителей")
-    res = run("что оля говорила про дачу")
+    res = run("что уля говорила про дачу")
     assert res.route == "hybrid_person" and memids(res) == {str(f)}
 
 

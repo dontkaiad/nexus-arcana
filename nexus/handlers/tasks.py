@@ -3027,7 +3027,7 @@ async def handle_task_cancel(message: Message, task_hint: str, user_id: str = ""
             cancel_words.add(w_clean)
 
     if not cancel_words:
-        await message.answer("⚠️ Укажи какую задачу отменить. Например: «отмени задачу написать Маше»")
+        await message.answer("⚠️ Укажи какую задачу отменить. Например: «отмени задачу написать Нюше»")
         return
 
     tasks = await _repo.active(user_id=user_id)

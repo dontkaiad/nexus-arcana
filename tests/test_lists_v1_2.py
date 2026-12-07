@@ -160,7 +160,7 @@ async def test_parse_buy_text_long_multiline_list():
         {"name": "Томатная паста", "category": "🍜 Продукты", "price_plan": 60},
         {"name": "Плавленый сыр", "category": "🍜 Продукты", "price_plan": 50, "qty": 1},
         {"name": "Хлеб", "category": "🍜 Продукты", "price_plan": 40},
-        {"name": "Чапман", "category": "🍜 Продукты", "price_plan": 285},
+        {"name": "Кент", "category": "🍜 Продукты", "price_plan": 285},
     ]
     haiku_resp = json.dumps({"items": items})
     with patch.object(lists_parser, "ask_claude",

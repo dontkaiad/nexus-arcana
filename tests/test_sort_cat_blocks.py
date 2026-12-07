@@ -143,7 +143,7 @@ def test_medicine_report_says_what_happens_with_the_need_a_drug_fact():
     assert "#1 → блок health, аудитория owner; курса в cat_medications нет; нужен курс" in rep
     assert "#2 → блок health, аудитория owner; есть действующих курсов у кота: 1" in rep and "нужен курс" not in rep.split("#2")[1]
     assert "#3" not in rep
-    p = sb.make_plan([row(1, "нужен габапентин", cat_id=4), row(2, "кот принимает таблетки", person_id=9)], {1: ("health", True)})   # у первого слов про лекарство нет
+    p = sb.make_plan([row(1, "нужен капли", cat_id=4), row(2, "кот принимает таблетки", person_id=9)], {1: ("health", True)})   # у первого слов про лекарство нет
     rep = sb.med_report(p)
     assert "#1 → блок health, аудитория owner; курса в cat_medications нет; нужен курс" in rep
     assert "#2 → блок owner, аудитория owner; без привязки к коту: курс не определить" in rep

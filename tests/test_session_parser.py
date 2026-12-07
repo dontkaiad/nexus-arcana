@@ -107,7 +107,7 @@ async def test_valid_client_name_single_flow_no_clarification():
     import arcana.handlers.sessions as sess
     import core.client_resolve as cr
 
-    good_json = json.dumps(json.loads(_GOOD_CARDS_JSON) | {"client_name": "оля"})
+    good_json = json.dumps(json.loads(_GOOD_CARDS_JSON) | {"client_name": "уля"})
     msg = _session_msg()
     roc = AsyncMock(return_value="c-olia")
 
@@ -116,7 +116,7 @@ async def test_valid_client_name_single_flow_no_clarification():
          patch("arcana.handlers.sessions.get_user_tz", AsyncMock(return_value=3)), \
          patch.object(cr, "resolve_or_create", roc), \
          patch("arcana.handlers.sessions._save_and_post_triplet", AsyncMock()):
-        await sess.handle_add_session(msg, "оля расклад", user_id="u")
+        await sess.handle_add_session(msg, "уля расклад", user_id="u")
 
     roc.assert_awaited_once()
     texts = [c.args[0] for c in msg.answer.call_args_list if c.args]

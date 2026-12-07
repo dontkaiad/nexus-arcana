@@ -11,7 +11,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 # ── is_self_marked ───────────────────────────────────────────────────────────
 
 @pytest.mark.parametrize("txt", [
-    "сделала приворот на Машу себе",
+    "сделала приворот на Нюшу себе",
     "ритуал на защиту для себя",
     "мой ритуал на Петра",
     "личный ритуал очищения",
@@ -23,9 +23,9 @@ def test_is_self_marked_positive(txt):
 
 
 @pytest.mark.parametrize("txt", [
-    "приворот на Машу",
+    "приворот на Нюшу",
     "ритуал защиты для Петра",
-    "сделала чистку Оле",
+    "сделала чистку Уле",
 ])
 def test_is_self_marked_negative(txt):
     from arcana.handlers.intent_resolve import is_self_marked
@@ -44,7 +44,7 @@ def _msg(text: str):
 
 
 _RIT_JSON = {
-    "client_name": None, "subject_name": "Маша", "name": "Приворот",
+    "client_name": None, "subject_name": "Нюша", "name": "Приворот",
     "goal": "приворот", "place": "дома", "consumables": "свечи",
     "consumables_cost": 0, "duration_min": 30, "offerings": "", "offerings_cost": 0,
     "forces": "стихии", "structure": "свечи, заговор", "notes": None,
@@ -70,9 +70,9 @@ async def test_ritual_ambiguous_asks_self_or_client():
     with _rit_patches(_RIT_JSON), \
          patch("arcana.handlers.intent_resolve.ask_ritual_self_or_client", ask), \
          patch.object(rit._repo, "create", AsyncMock()) as m_create:
-        await rit.handle_add_ritual(_msg("приворот на Машу"), "приворот на Машу", "u")
+        await rit.handle_add_ritual(_msg("приворот на Нюшу"), "приворот на Нюшу", "u")
     ask.assert_awaited_once()
-    assert ask.await_args.args[3] == "Маша"
+    assert ask.await_args.args[3] == "Нюша"
     m_create.assert_not_called()
 
 
@@ -88,7 +88,7 @@ async def test_ritual_self_marker_skips_dialog_saves_personal():
          patch.object(rit._repo, "create",
                       AsyncMock(return_value=MagicMock(id="r1"))) as m_create:
         await rit.handle_add_ritual(
-            _msg("приворот на Машу себе"), "приворот на Машу себе", "u",
+            _msg("приворот на Нюшу себе"), "приворот на Нюшу себе", "u",
         )
     ask.assert_not_awaited()
     m_create.assert_awaited_once()
@@ -107,7 +107,7 @@ async def test_ritual_forced_self_skips_dialog():
          patch.object(rit._repo, "create",
                       AsyncMock(return_value=MagicMock(id="r1"))) as m_create:
         await rit.handle_add_ritual(
-            _msg("приворот на Машу"), "приворот на Машу", "u", forced_self=True,
+            _msg("приворот на Нюшу"), "приворот на Нюшу", "u", forced_self=True,
         )
     ask.assert_not_awaited()
     assert m_create.await_args.kwargs["client_id"] == "self-1"
@@ -128,8 +128,8 @@ async def test_ritual_forced_client_name_resolves_client():
          patch.object(rit._repo, "create",
                       AsyncMock(return_value=MagicMock(id="r1"))) as m_create:
         await rit.handle_add_ritual(
-            _msg("приворот на Машу"), "приворот на Машу", "u",
-            forced_client_name="Оля",
+            _msg("приворот на Нюшу"), "приворот на Нюшу", "u",
+            forced_client_name="Уля",
         )
     ask.assert_not_awaited()
     assert m_create.await_args.kwargs["client_id"] == "c-olia"
