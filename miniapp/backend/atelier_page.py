@@ -19,6 +19,9 @@ from miniapp.backend.routes.login import is_safe_next
 ATELIER_PAGE_NAME = "atelier.html"
 ATELIER_PAGE = pathlib.Path(__file__).resolve().parent.parent / "frontend" / "dist" / ATELIER_PAGE_NAME
 _HOME = "https://atelier.heylark.dev/"
+# every host of this process asks for the same icon names; the Atelier ones are built into dist/atelier/
+ATELIER_ICONS = ("favicon.svg", "favicon.ico", "apple-touch-icon.png", "android-chrome-192.png",
+                 "android-chrome-512.png")
 
 
 def _host(request: Request) -> str:

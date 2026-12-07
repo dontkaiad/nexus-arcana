@@ -11,7 +11,9 @@ from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from miniapp.backend.atelier_ops import AtelierErrorAlerts
-from miniapp.backend.atelier_page import ATELIER_PAGE_NAME, atelier_root, is_atelier_host, page_built
+from miniapp.backend.atelier_page import (
+    ATELIER_ICONS, ATELIER_PAGE_NAME, atelier_root, is_atelier_host, page_built,
+)
 from miniapp.backend.routes import today, tasks, finance, lists, memory, writes
 from miniapp.backend.routes import calendar as cal
 from miniapp.backend.routes import categories
@@ -141,6 +143,8 @@ class SPAStaticFiles(StaticFiles):
         # the Atelier page is reachable only through its gated "/" (see atelier_page.py)
         if path == ATELIER_PAGE_NAME:
             path = "index.html"
+        elif path in ATELIER_ICONS and is_atelier_host(Request(scope)):
+            path = f"atelier/{path}"
         try:
             response = await super().get_response(path, scope)
         except StarletteHTTPException as exc:

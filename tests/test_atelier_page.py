@@ -115,3 +115,42 @@ def test_every_list_is_the_one_dropdown_component():
         source = path.read_text(encoding="utf-8")
         for native in ("<select", "<datalist", "<option"):
             assert native not in source, f"{path.name}: {native}"
+
+
+# ── icons ────────────────────────────────────────────────────────────────────
+
+ICONS = FRONTEND / "public" / "atelier"
+
+
+def test_atelier_page_links_its_icons():
+    head = (FRONTEND / "atelier.html").read_text(encoding="utf-8")
+    for tag in ('<link rel="icon" href="/favicon.svg" type="image/svg+xml" />',
+                '<link rel="icon" href="/favicon.ico" sizes="any" />',
+                '<link rel="apple-touch-icon" href="/apple-touch-icon.png" />'):
+        assert tag in head
+
+
+def test_icon_files_are_there_in_their_sizes():
+    assert {p.name for p in ICONS.iterdir()} == set(atelier_page.ATELIER_ICONS)
+    for name, size in (("apple-touch-icon.png", 180), ("android-chrome-192.png", 192), ("android-chrome-512.png", 512)):
+        header = (ICONS / name).read_bytes()[:24]
+        assert header[1:4] == b"PNG"
+        assert int.from_bytes(header[16:20], "big") == int.from_bytes(header[20:24], "big") == size
+    assert (ICONS / "favicon.ico").read_bytes()[:4] == b"\x00\x00\x01\x00"
+    assert (ICONS / "favicon.svg").read_text(encoding="utf-8") != (FRONTEND / "public" / "favicon.svg").read_text(encoding="utf-8")
+
+
+def test_only_the_atelier_host_gets_the_atelier_icons(tmp_path):
+    (tmp_path / "index.html").write_text("shell", encoding="utf-8")
+    (tmp_path / "favicon.svg").write_text("<svg>common</svg>", encoding="utf-8")
+    (tmp_path / "atelier").mkdir()
+    for name in atelier_page.ATELIER_ICONS:
+        (tmp_path / "atelier" / name).write_text(f"atelier {name}", encoding="utf-8")
+    spa = FastAPI()
+    spa.mount("/", SPAStaticFiles(directory=str(tmp_path), html=True))
+    client = TestClient(spa)
+    for name in atelier_page.ATELIER_ICONS:
+        assert client.get(f"/{name}", headers=HOST).text == f"atelier {name}"
+    for host in ("core.heylark.dev", "booking.heylark.dev"):
+        assert client.get("/favicon.svg", headers={"host": host}).text == "<svg>common</svg>"
+        assert client.get("/apple-touch-icon.png", headers={"host": host}).text == "shell"        # as before
