@@ -279,6 +279,12 @@ a.tag, button.tag { min-height: 44px; }
 .draft-line .line-btn:disabled { cursor: default; color: var(--text); }
 .draft .line-name, .draft .meta { overflow-wrap: anywhere; }
 .draft-editor { padding: 4px 0 16px 48px; }
+.offers { grid-column: 1 / -1; border: 1px solid var(--line); border-radius: 3px; padding: 4px 12px 12px; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.offers legend { padding: 0 6px; }
+.offer { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 6px 12px; }
+.offer .meta { grid-column: 1 / -1; }
+.offers summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; color: var(--muted); font-size: 14px; }
+.offers textarea { width: 100%; }
 .draft-error { display: block; margin-top: 4px; font-size: 13px; color: var(--accent); overflow-wrap: anywhere; }
 .badge.status-draft-pending, .badge.status-draft-rejected, .badge.status-draft-legacy { background: transparent; color: var(--muted); border: 1px solid var(--line-3); }
 .badge.status-draft-approved { background: var(--fill); color: var(--text); }

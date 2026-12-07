@@ -265,3 +265,14 @@ test("the currency goes with the price of a form and of a draft", async () => {
   assert.equal(L.enumFor("currency", "wishlist").USD, "$");
   assert.equal(L.showValue("EUR", "currency", "item"), "€");
 });
+
+test("a price inside a draft link is edited with its currency, the rest of the link stays", async () => {
+  const L = await import("../src/atelier/logic.js");
+  const [field] = L.draftFields({ links: [{ url: "https://example.invalid/a", price: 10, verdict: "fits" }] });
+  const priced = L.setOffer(L.setOffer(field.text, 0, "price", "20,5"), 0, "currency", "EUR");
+  assert.deepEqual(L.payloadFromFields([{ ...field, text: priced }]).payload.links,
+    [{ url: "https://example.invalid/a", price: 20.5, verdict: "fits", currency: "EUR" }]);
+  assert.deepEqual(L.offerRows(L.setOffer(field.text, 0, "price", "")), [{ url: "https://example.invalid/a", verdict: "fits" }]);
+  assert.match(L.payloadFromFields([{ ...field, text: L.setOffer(field.text, 0, "price", "€20") }]).error, /только числом/);
+  for (const broken of ["[{", '{"a":1}', "[1]"]) assert.equal(L.offerRows(broken), null);
+});

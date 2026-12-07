@@ -50,7 +50,7 @@ export default function Select({
   function close(refocus = true) {
     if (sheet.current?.open) sheet.current.close();      // the field stays inert while the sheet is modal
     setOpen(false);
-    if (refocus) trigger.current?.focus();
+    if (refocus) trigger.current?.focus({ preventScroll: true });     // a plain focus() drags the page back to the field
   }
 
   function pick(index) {
@@ -80,9 +80,11 @@ export default function Select({
   function onTriggerKey(e) {
     if (["ArrowDown", "ArrowUp", "Enter", " "].includes(e.key)) {
       e.preventDefault();
+      trigger.current.scrollIntoView({ block: "nearest" });        // the field may have been scrolled away
       show();
     } else if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
       e.preventDefault();
+      trigger.current.scrollIntoView({ block: "nearest" });
       show();
       typeahead(e.key);
     }
@@ -115,13 +117,18 @@ export default function Select({
       return undefined;
     }
     const update = () => setStyle(place(trigger.current));
+    const scrolled = () => {
+      const rect = trigger.current.getBoundingClientRect();
+      if (rect.bottom < 0 || rect.top > window.innerHeight) close();      // no open list nobody can see
+      else update();
+    };
     const outside = (e) => { if (!root.current.contains(e.target)) setOpen(false); };
     update();
-    window.addEventListener("scroll", update, true);
+    window.addEventListener("scroll", scrolled, true);
     window.addEventListener("resize", update);
     document.addEventListener("pointerdown", outside);
     return () => {
-      window.removeEventListener("scroll", update, true);
+      window.removeEventListener("scroll", scrolled, true);
       window.removeEventListener("resize", update);
       document.removeEventListener("pointerdown", outside);
     };
@@ -129,9 +136,15 @@ export default function Select({
 
   const panelReady = open && !phone && style !== null;
   useEffect(() => { if (panelReady) list.current?.focus({ preventScroll: true }); }, [panelReady]);
+  // only the list scrolls to its active option: scrollIntoView would move the page too
   useEffect(() => {
-    if (open) document.getElementById(`${id}-o${active}`)?.scrollIntoView({ block: "nearest" });
-  }, [open, active, id, style]);
+    const option = open ? document.getElementById(`${id}-o${active}`) : null;
+    if (!option || !list.current) return;
+    const row = option.getBoundingClientRect();
+    const frame = list.current.getBoundingClientRect();
+    if (row.top < frame.top) list.current.scrollTop -= frame.top - row.top;
+    else if (row.bottom > frame.bottom) list.current.scrollTop += row.bottom - frame.bottom;
+  }, [open, active, id, panelReady]);
 
   function onTouchStart(e) {
     const scrolled = list.current && list.current.contains(e.target) && list.current.scrollTop > 0;

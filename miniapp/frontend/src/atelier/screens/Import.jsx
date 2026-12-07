@@ -2,9 +2,10 @@ import React, { useCallback, useEffect, useState } from "react";
 import { api, loadImport } from "../api.js";
 import {
   IMPORT_STATUSES, ORIGINS, TARGETS, TARGET_FIELDS, commitError, draftFields, draftTitle, enumFor,
-  fieldLabel, linesOf, listFor, listOptions, payloadFromFields, plural, retargetFields, showValue, CURRENCIES,
+  fieldLabel, linesOf, listFor, listOptions, payloadFromFields, plural, retargetFields, showValue, CURRENCIES, OFFERS,
 } from "../logic.js";
 import Material from "../Material.jsx";
+import Offers from "../Offers.jsx";
 import Select, { choices } from "../Select.jsx";
 import { ConfirmButton, Empty, ErrorNote, Field, Modal, PageTitle, SectionTitle } from "../ui.jsx";
 
@@ -77,6 +78,9 @@ function Editor({ row, materials, onSaved, onShowSource }) {
         }
         if (field.key === "material" && (target === "item" || target === "wishlist")) {
           return <Material key={field.key} value={field.text} known={materials} onChange={write} />;
+        }
+        if (field.kind === "json" && OFFERS.includes(field.key)) {
+          return <Offers key={field.key} label={fieldLabel(field.key, target)} text={field.text} onChange={write} />;
         }
         const area = field.kind === "long" || field.kind === "lines" || field.kind === "json";
         // a price always shows its currency, rubles until another is chosen

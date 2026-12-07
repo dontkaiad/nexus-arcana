@@ -418,6 +418,24 @@ export function draftFields(payload) {
   });
 }
 
+/** Draft fields that are lists of priced things. */
+export const OFFERS = ["links", "analogs"];
+
+/** The text of such a field → its rows; null when it is not a list of objects (half-typed JSON). */
+export function offerRows(text) {
+  try {
+    const rows = JSON.parse(text);
+    return Array.isArray(rows) && rows.every((r) => r && typeof r === "object" && !Array.isArray(r)) ? rows : null;
+  } catch { return null; }
+}
+
+/** One value of one row changed; everything else in the field stays. An emptied value is removed. */
+export function setOffer(text, index, key, value) {
+  const rows = offerRows(text).map((row, i) => (i === index ? { ...row, [key]: value } : row));
+  if (value === "") delete rows[index][key];
+  return JSON.stringify(rows, null, 2);
+}
+
 /** Edited fields → {payload} or {error}. An emptied field is removed from the draft. */
 export function payloadFromFields(fields) {
   const payload = {};
@@ -430,6 +448,12 @@ export function payloadFromFields(fields) {
       payload[key] = number;
     } else if (kind === "json") {
       try { payload[key] = JSON.parse(text); } catch { return { error: `${fieldLabel(key)}: это не похоже на JSON` }; }
+      for (const offer of OFFERS.includes(key) && offerRows(text) ? payload[key] : []) {
+        if (typeof offer.price !== "string") continue;
+        const price = parsePrice(offer.price);
+        if (Number.isNaN(price)) return { error: `${fieldLabel(key)}: цена только числом, валюта выбирается рядом` };
+        offer.price = price;
+      }
     } else payload[key] = kind === "long" ? text : text.trim();
   }
   return { payload };
