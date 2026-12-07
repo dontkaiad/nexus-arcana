@@ -23,6 +23,8 @@ export default defineConfig({
     outDir: 'dist',
     sourcemap: false,
     rollupOptions: {
+      // two pages from one build: the Telegram Mini App and the Atelier dashboard (atelier.heylark.dev)
+      input: { main: 'index.html', atelier: 'atelier.html' },
       output: {
         manualChunks: {
           'react-vendor': ['react', 'react-dom'],

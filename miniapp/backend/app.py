@@ -11,7 +11,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from miniapp.backend.atelier_ops import AtelierErrorAlerts
-from miniapp.backend.atelier_page import ATELIER_PAGE, atelier_root, is_atelier_host
+from miniapp.backend.atelier_page import ATELIER_PAGE_NAME, atelier_root, is_atelier_host, page_built
 from miniapp.backend.routes import today, tasks, finance, lists, memory, writes
 from miniapp.backend.routes import calendar as cal
 from miniapp.backend.routes import categories
@@ -105,7 +105,7 @@ async def health() -> dict:
 @app.get("/healthz", include_in_schema=False)
 async def healthz() -> JSONResponse:
     """Atelier liveness for the host monitor: the process answers and its page is in the image."""
-    ok = ATELIER_PAGE.is_file()
+    ok = page_built()
     return JSONResponse({"ok": ok}, status_code=200 if ok else 503)
 
 
@@ -138,6 +138,9 @@ class SPAStaticFiles(StaticFiles):
     запрос /nexus → path="nexus", запрос /api/foo → path="api/foo".
     """
     async def get_response(self, path: str, scope):
+        # the Atelier page is reachable only through its gated "/" (see atelier_page.py)
+        if path == ATELIER_PAGE_NAME:
+            path = "index.html"
         try:
             response = await super().get_response(path, scope)
         except StarletteHTTPException as exc:

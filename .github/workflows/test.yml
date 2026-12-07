@@ -22,6 +22,7 @@ jobs:
           cache-dependency-path: miniapp/frontend/package-lock.json
       - run: npm ci
       - run: npm run lint
+      - run: npm test
       - run: npm run build
 
   pytest:
@@ -53,6 +54,17 @@ jobs:
             requirements.txt
             requirements-dev.txt
       - run: python -m pip install -r requirements.txt -r requirements-dev.txt
+      # Тестам нужен собранный фронт, как в образе: без dist/atelier.html /healthz отвечает 503,
+      # а тесты SPA пропускаются. Кэш npm общий с джобой frontend.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: miniapp/frontend/package-lock.json
+      - run: npm ci
+        working-directory: miniapp/frontend
+      - run: npm run build
+        working-directory: miniapp/frontend
       - run: python -m alembic upgrade head
       - run: python -m pytest tests -q -p no:cacheprovider
       - name: Offline evals (synthetic; classifier / retrieval recall@5 / grounding)

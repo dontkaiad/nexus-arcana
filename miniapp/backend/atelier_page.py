@@ -1,8 +1,8 @@
-"""miniapp/backend/atelier_page.py — atelier.heylark.dev: one static page behind the shared login.
+"""miniapp/backend/atelier_page.py — atelier.heylark.dev: the dashboard page behind the shared login.
 
-Served like booking.heylark.dev (a single HTML file from this process, no build step), but with a page-level
-gate: this is a plain website, not a Telegram Mini App, so the hl_session cookie is there on the first request.
-The data itself is protected separately by /api/obraz (current_user_id).
+The UI is the second page of the Mini App's Vite build (miniapp/frontend/atelier.html → dist/atelier.html, hashed
+bundles in dist/assets served by the static mount). Unlike the Mini App it has a page-level gate: this is a plain
+website, so the hl_session cookie is there on the first request. The data is protected separately by /api/obraz.
 """
 from __future__ import annotations
 
@@ -16,7 +16,8 @@ from core.config import config
 from miniapp.backend import tg_auth
 from miniapp.backend.routes.login import is_safe_next
 
-ATELIER_PAGE = pathlib.Path(__file__).parent / "atelier_web" / "index.html"
+ATELIER_PAGE_NAME = "atelier.html"
+ATELIER_PAGE = pathlib.Path(__file__).resolve().parent.parent / "frontend" / "dist" / ATELIER_PAGE_NAME
 _HOME = "https://atelier.heylark.dev/"
 
 
@@ -26,6 +27,10 @@ def _host(request: Request) -> str:
 
 def is_atelier_host(request: Request) -> bool:
     return _host(request).startswith("atelier.")
+
+
+def page_built() -> bool:
+    return ATELIER_PAGE.is_file()
 
 
 def atelier_root(request: Request) -> Response:
@@ -40,4 +45,6 @@ def atelier_root(request: Request) -> Response:
                                 headers={"Cache-Control": "no-store"})
     if tg_id not in config.allowed_ids:
         return PlainTextResponse("Нет доступа.", status_code=403)
+    if not page_built():
+        return PlainTextResponse("Фронт не собран.", status_code=503)
     return FileResponse(str(ATELIER_PAGE), headers={"Cache-Control": "no-cache, must-revalidate"})

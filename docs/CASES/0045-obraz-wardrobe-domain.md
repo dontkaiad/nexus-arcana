@@ -23,3 +23,10 @@ A dashboard for clothes, shoes, jewellery, perfume, hygiene and care products, w
 ## Trade-offs
 
 The domain shares the process and the database with the bots: a heavy or broken route can affect them. Mitigated by owner-only access and by error reporting scoped to `/api/obraz/*`.
+
+## Dashboard UI
+
+- The dashboard is a second page of the Mini App's Vite build (`miniapp/frontend/atelier.html`, `src/atelier/`): same dependencies, CI job and Docker stage, separate bundle and stylesheet.
+- The API process serves the built page only through the gated root of the atelier host; the static mount never returns it. The hashed bundles are public and hold no data.
+- **Rejected:** a single hand-written HTML file (as for booking) — forms, filters and four screens are too much for it; a section inside the Mini App — it is a Telegram surface with its own navigation and themes.
+- Totals for the overview screen come from one `summary` call. List filtering happens in the browser: one user, a small collection, and no request per keystroke.

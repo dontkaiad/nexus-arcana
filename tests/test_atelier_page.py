@@ -1,24 +1,33 @@
-"""tests/test_atelier_page.py — atelier.* отдаёт каркас только владельцу, остальные хосты не меняются."""
+"""tests/test_atelier_page.py — atelier.* отдаёт страницу только владельцу, остальные хосты не меняются.
+
+Сборки фронта в CI-джобе pytest нет, поэтому вместо dist/atelier.html подставляется временный файл."""
 from __future__ import annotations
 
+import pathlib
 from unittest.mock import patch
 from urllib.parse import quote
 
 import pytest
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from core.config import config
-from miniapp.backend import tg_auth
-from miniapp.backend.app import app
+from miniapp.backend import atelier_page, tg_auth
+from miniapp.backend.app import SPAStaticFiles, app
 
 OWNER, STRANGER = 700000097, 700000096
 SECRET = "test-session-secret"
 HOST = {"host": "atelier.heylark.dev"}
+FRONTEND = pathlib.Path(__file__).resolve().parent.parent / "miniapp" / "frontend"
+MARKER = "built-atelier-page"
 
 
 @pytest.fixture(autouse=True)
-def _config():
-    with patch.object(config, "session_secret", SECRET), patch.object(config, "allowed_ids", [OWNER]):
+def _config(tmp_path):
+    page = tmp_path / "atelier.html"
+    page.write_text(f"<!doctype html><title>{MARKER}</title>", encoding="utf-8")
+    with patch.object(config, "session_secret", SECRET), patch.object(config, "allowed_ids", [OWNER]), \
+            patch.object(atelier_page, "ATELIER_PAGE", page):
         yield
 
 
@@ -48,18 +57,21 @@ def test_foreign_host_header_never_becomes_the_next_url():
     assert "example.invalid" not in location and "atelier.heylark.dev" in location
 
 
-def test_owner_gets_the_skeleton():
+def test_owner_gets_the_page():
     response = _get(tg_id=OWNER)
     assert response.status_code == 200 and response.headers["content-type"].startswith("text/html")
-    page = response.text
-    for tab in ("Вещи", "Профиль", "Вишлист", "вещей пока нет"):
-        assert tab in page
-    assert "innerHTML" not in page            # данные в DOM только через textContent
+    assert MARKER in response.text and "no-cache" in response.headers["cache-control"]
+
+
+def test_unbuilt_frontend_is_reported_not_crashed(tmp_path):
+    with patch.object(atelier_page, "ATELIER_PAGE", tmp_path / "missing.html"):
+        assert _get(tg_id=OWNER).status_code == 503
+        assert _get("/healthz").status_code == 503
 
 
 def test_someone_else_is_refused_without_a_redirect_loop():
     response = _get(tg_id=STRANGER)
-    assert response.status_code == 403 and "Вишлист" not in response.text
+    assert response.status_code == 403 and MARKER not in response.text
 
 
 def test_healthz_needs_no_login():
@@ -74,3 +86,25 @@ def test_other_hosts_are_not_gated_by_atelier():
 
 def test_data_behind_the_page_is_closed_without_session():
     assert _get("/api/obraz/items").status_code == 401
+
+
+def test_static_mount_never_serves_the_page_around_the_gate(tmp_path):
+    (tmp_path / "index.html").write_text("<title>mini-app</title>", encoding="utf-8")
+    (tmp_path / "atelier.html").write_text(f"<title>{MARKER}</title>", encoding="utf-8")
+    static = FastAPI()
+    static.mount("/", SPAStaticFiles(directory=str(tmp_path), html=True))
+    client = TestClient(static)
+    for path in ("/atelier.html", "/./atelier.html", "/x/%2e%2e/atelier.html"):
+        assert MARKER not in client.get(path).text
+
+
+def test_page_is_part_of_the_frontend_build():
+    assert "atelier: 'atelier.html'" in (FRONTEND / "vite.config.js").read_text(encoding="utf-8")
+    assert "/src/atelier/main.jsx" in (FRONTEND / "atelier.html").read_text(encoding="utf-8")
+
+
+def test_ui_never_injects_raw_html():
+    sources = [p for p in (FRONTEND / "src" / "atelier").rglob("*") if p.suffix in (".js", ".jsx")]
+    assert sources
+    for path in sources:
+        assert "innerhtml" not in path.read_text(encoding="utf-8").lower(), path.name

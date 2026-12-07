@@ -148,7 +148,7 @@ def get_item(user_id: str, item_id: int) -> Optional[Dict[str, Any]]:
 
 def list_items(user_id: str, *, type: Optional[str] = None, state: Optional[str] = None,
                condition: Optional[str] = None, availability: Optional[str] = None) -> List[Dict[str, Any]]:
-    """Without `state` the archive is hidden. Newest first."""
+    """Without `state` the archive is hidden. Newest first. Every item carries its shop `links`."""
     q = select(items_t).where(items_t.c.user_id == user_id)
     q = q.where(items_t.c.state == _choice(state, ITEM_STATES, "state")) if state else q.where(items_t.c.state != "archived")
     if type:
@@ -158,7 +158,26 @@ def list_items(user_id: str, *, type: Optional[str] = None, state: Optional[str]
     if availability:
         q = q.where(items_t.c.availability == _choice(availability, ITEM_AVAILABILITY, "availability"))
     with get_engine().connect() as c:
-        return [_row(r) for r in c.execute(q.order_by(items_t.c.id.desc()))]
+        return _with_links(c, user_id, [_row(r) for r in c.execute(q.order_by(items_t.c.id.desc()))])
+
+
+def _with_links(conn, user_id: str, items: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    by_item: Dict[int, List[Dict[str, Any]]] = {i["id"]: [] for i in items}
+    if by_item:
+        q = select(links_t).where(links_t.c.user_id == user_id, links_t.c.item_id.in_(by_item)).order_by(links_t.c.id)
+        for r in conn.execute(q):
+            by_item[r.item_id].append(_row(r))
+    for item in items:
+        item["links"] = by_item[item["id"]]
+    return items
+
+
+def price_of(item: Dict[str, Any]) -> Optional[Decimal]:
+    """What an item costs: the paid price, else the cheapest shop link. Same rule as look_cost."""
+    if item.get("purchase_price") is not None:
+        return item["purchase_price"]
+    prices = [link["price"] for link in item.get("links") or [] if link["price"] is not None]
+    return min(prices) if prices else None
 
 
 def update_item(user_id: str, item_id: int, values: Dict[str, Any]) -> Optional[Dict[str, Any]]:
@@ -370,25 +389,81 @@ def delete_measurement(user_id: str, measurement_id: int) -> bool:
 
 # ── aggregates and lookup ────────────────────────────────────────────────────
 
+def _analogs_of(user_id: str, item_ids: List[int]) -> Dict[int, List[Dict[str, Any]]]:
+    """item_id → brief cards of its analogs (what could replace it)."""
+    found: Dict[int, List[Dict[str, Any]]] = {i: [] for i in item_ids}
+    if not found:
+        return found
+    with get_engine().connect() as c:
+        pairs = c.execute(select(analogs_t.c.item_id, analogs_t.c.analog_item_id)
+                          .where(analogs_t.c.user_id == user_id, analogs_t.c.item_id.in_(found))
+                          .order_by(analogs_t.c.analog_item_id)).all()
+        wanted = {p.analog_item_id for p in pairs}
+        rows = [_row(r) for r in c.execute(select(items_t).where(items_t.c.user_id == user_id,
+                                                                 items_t.c.id.in_(wanted)))] if wanted else []
+        by_id = {i["id"]: i for i in _with_links(c, user_id, rows)}
+    for pair in pairs:
+        analog = by_id.get(pair.analog_item_id)
+        if analog:
+            found[pair.item_id].append({"id": analog["id"], "name": analog["name"], "state": analog["state"],
+                                        "price": price_of(analog)})
+    return found
+
+
+def _counted(values: Iterable[str]) -> List[tuple]:
+    """(first spelling, count), case-insensitive, most frequent first."""
+    names: Dict[str, str] = {}
+    counts: Dict[str, int] = {}
+    for value in values:
+        key = _fold(value)
+        names.setdefault(key, value)
+        counts[key] = counts.get(key, 0) + 1
+    return [(names[k], n) for k, n in sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))]
+
+
 def summary(user_id: str) -> Dict[str, Any]:
-    """What is there and what is missing. The archive is not counted."""
+    """Everything the overview screen shows. The archive is only counted (`archived`), never summed."""
     items = list_items(user_id)
     owned = [i for i in items if i["state"] == "owned"]
-    by_type = []
-    for code, label in ITEM_TYPES.items():
-        have = sum(1 for i in owned if i["type"] == code and i["availability"] != "out")
-        wanted = sum(1 for i in items if i["type"] == code and i["state"] == "wishlist")
-        by_type.append({"type": code, "label": label, "have": have, "wishlist": wanted})
     wishlist = sorted((i for i in items if i["state"] == "wishlist"),
                       key=lambda i: (i["priority"] or PRIORITY_MAX + 1, -i["id"]))
+    by_type = []
+    for code, label in ITEM_TYPES.items():
+        of_type = [i for i in owned if i["type"] == code]
+        by_type.append({
+            "type": code, "label": label,
+            "have": sum(1 for i in of_type if i["availability"] != "out"),
+            "wishlist": sum(1 for i in wishlist if i["type"] == code),
+            "cost": sum((i["purchase_price"] for i in of_type if i["purchase_price"] is not None), Decimal(0)),
+        })
+    out = [i for i in owned if i["availability"] == "out"]
+    running_low = [i for i in owned if i["availability"] == "running_low"]
+    analogs = _analogs_of(user_id, [i["id"] for i in out + running_low])
+    for item in out + running_low:
+        item["analogs"] = analogs[item["id"]]
+    paid = [i["purchase_price"] for i in owned if i["purchase_price"] is not None]
+    wanted_prices = [price_of(i) for i in wishlist]
+    with get_engine().connect() as c:
+        archived = c.execute(select(func.count()).select_from(items_t).where(
+            items_t.c.user_id == user_id, items_t.c.state == "archived")).scalar_one()
     return {
         "total": len(items),
-        "by_type": by_type,
-        "missing": {
-            "out": [i for i in owned if i["availability"] == "out"],
-            "running_low": [i for i in owned if i["availability"] == "running_low"],
-            "wishlist": wishlist,
+        "archived": archived,
+        "owned": {
+            "count": len(owned), "cost": sum(paid, Decimal(0)), "priced": len(paid),
+            # an owned item without a condition counts as in use
+            **{code: sum(1 for i in owned if (i["condition"] or "in_use") == code) for code in ITEM_CONDITIONS},
         },
+        "wishlist": {
+            "count": len(wishlist),
+            "cost": sum((p for p in wanted_prices if p is not None), Decimal(0)),
+            "unpriced": sum(1 for p in wanted_prices if p is None),
+            "top_priority": sum(1 for i in wishlist if i["priority"] == PRIORITY_MIN),
+        },
+        "by_type": by_type,
+        "palette": [{"color": name, "count": n} for name, n in _counted(i["color"] for i in owned if i["color"])],
+        "cat_risk": [{"tag": name, "count": n} for name, n in _counted(t for i in owned for t in i["cat_risk"])],
+        "missing": {"out": out, "running_low": running_low, "wishlist": wishlist},
     }
 
 

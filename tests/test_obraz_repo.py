@@ -195,3 +195,45 @@ def test_measurement_history_one_value_per_day_and_metric():
         repo.add_measurement(MARK, date(2026, 3, 1), "metric-a", 0)
     assert repo.delete_measurement(OTHER, history[0]["id"]) is False
     assert repo.delete_measurement(MARK, history[0]["id"]) is True
+
+
+def test_list_carries_links_and_price_rule():
+    item = make(state="wishlist")
+    for price in (70, 50):
+        repo.add_link(MARK, item["id"], {"url": "https://example.invalid/w", "price": price})
+    bare = make()
+    rows = {r["id"]: r for r in repo.list_items(MARK)}
+    assert [link["price"] for link in rows[item["id"]]["links"]] == [Decimal("70.00"), Decimal("50.00")]
+    assert rows[bare["id"]]["links"] == []
+    assert repo.price_of(rows[item["id"]]) == Decimal("50.00") and repo.price_of(rows[bare["id"]]) is None
+
+
+def test_summary_money_palette_cat_risk_and_analogs():
+    make(purchase_price=100, color="Синий", cat_risk=["шерсть"])
+    make(purchase_price=50, color="синий", condition="repair", cat_risk=["Шерсть", "когти"])
+    make(color="белый")
+    make(purchase_price=999, color="красный", state="archived", cat_risk=["когти"])
+    out = make(type="care", name="Крем А", availability="out")
+    spare = make(type="care", name="Крем Б", state="wishlist", priority=1)
+    repo.add_link(MARK, spare["id"], {"url": "https://example.invalid/s", "price": 30})
+    make(state="wishlist")
+    repo.add_analog(MARK, out["id"], spare["id"])
+
+    result = repo.summary(MARK)
+    assert result["archived"] == 1
+    assert result["owned"] == {"count": 4, "cost": Decimal("150.00"), "priced": 2,
+                               "in_use": 3, "repair": 1, "discard": 0, "keepsake": 0}
+    assert result["wishlist"] == {"count": 2, "cost": Decimal("30.00"), "unpriced": 1, "top_priority": 1}
+    assert {r["type"]: r["cost"] for r in result["by_type"]}["clothing"] == Decimal("150.00")
+    assert result["palette"] == [{"color": "синий", "count": 2}, {"color": "белый", "count": 1}] or \
+        result["palette"] == [{"color": "Синий", "count": 2}, {"color": "белый", "count": 1}]
+    assert [(r["tag"].lower(), r["count"]) for r in result["cat_risk"]] == [("шерсть", 2), ("когти", 1)]
+    assert result["missing"]["out"][0]["analogs"] == [
+        {"id": spare["id"], "name": "Крем Б", "state": "wishlist", "price": Decimal("30.00")}]
+
+
+def test_summary_of_nothing():
+    result = repo.summary(MARK)
+    assert result["total"] == 0 and result["archived"] == 0 and result["owned"]["cost"] == 0
+    assert result["palette"] == [] and result["cat_risk"] == []
+    assert result["missing"] == {"out": [], "running_low": [], "wishlist": []}

@@ -8,7 +8,8 @@
     "dev:tunnel": "concurrently -n build,preview -c yellow,cyan \"vite build --watch\" \"vite preview --host --port 5173\"",
     "build": "vite build",
     "preview": "vite preview",
-    "lint": "eslint src"
+    "lint": "eslint src",
+    "test": "node --test tests/atelier-logic.test.mjs"
   },
   "dependencies": {
     "@phosphor-icons/react": "^2.1.7",
