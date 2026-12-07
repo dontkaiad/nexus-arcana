@@ -133,6 +133,15 @@ def _frozen_clock(request):
 
 
 @pytest.fixture(autouse=True)
+def _no_rates_network():
+    """No test asks cbr.ru: a download is a network failure unless the test says otherwise."""
+    import httpx
+    from unittest.mock import patch
+    with patch("core.obraz_rates._download", side_effect=httpx.ConnectError("no network in tests")):
+        yield
+
+
+@pytest.fixture(autouse=True)
 def _mute_bot_notify():
     """Заглушить notify_user во всех роут-модулях Mini App.
 

@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, loadAll } from "./api.js";
 import {
-  GROUPS, NO_FILTERS, SEASONS, TYPES, hasFilters, itemsWord, matches, money, seasonOf,
+  GROUPS, NO_FILTERS, SEASONS, TYPES, hasFilters, itemsWord, matches, seasonOf, sumText,
 } from "./logic.js";
 import ItemCard, { CardActions } from "./ItemCard.jsx";
 import ItemForm from "./ItemForm.jsx";
@@ -171,8 +171,8 @@ export default function App() {
           <div className="brand">
             <div className="brand-name">Ателье</div>
             <div className="label accent">гардероб · уход · образ</div>
-            <div className="mono brand-stat">{summary ? `${itemsWord(summary.owned.count)} · ${money(summary.owned.cost)}` : "…"}</div>
-            <div className="meta">вишлист · {summary ? money(summary.wishlist.cost) : "…"}</div>
+            <div className="mono brand-stat">{summary ? `${itemsWord(summary.owned.count)} · ${sumText(summary.owned)}` : "…"}</div>
+            <div className="meta">вишлист · {summary ? sumText(summary.wishlist) : "…"}</div>
             <PaletteBar palette={summary?.palette} className="palette-strip" />
           </div>
           <SeasonSwitch on={seasonOn} onToggle={() => setSeasonOn(!seasonOn)} />

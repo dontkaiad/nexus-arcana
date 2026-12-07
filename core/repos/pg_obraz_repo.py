@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import json
 from contextlib import contextmanager
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Any, Dict, Iterable, List, Optional
 
@@ -17,6 +17,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from core.db import get_engine
 from core.repos.obraz_tables import (
+    CURRENCIES,
     ITEM_AVAILABILITY, ITEM_CONDITIONS, ITEM_STATES, ITEM_TYPES, MEASURE_UNITS, PRIORITY_MAX, PRIORITY_MIN,
     PROFILE_SECTIONS, SEASONS, TRUST_LEVELS, VERDICTS, DATE_PRECISION, ITEM_ROLES, SCHEDULE_KINDS, SERVICE_KINDS,
     SERVICE_STATUSES,
@@ -29,6 +30,7 @@ from core.repos.obraz_tables import (
     obraz_looks as looks_t,
     obraz_measure_types as types_t,
     obraz_profile as profile_t,
+    obraz_rates as rates_t,
     obraz_routines as routines_t,
     obraz_services as services_t,
     obraz_target_links as target_links_t,
@@ -133,6 +135,21 @@ def _choice(value: Any, allowed, field: str, *, optional: bool = False) -> Any:
 
 # ── items ────────────────────────────────────────────────────────────────────
 
+_CURRENCY_SIGNS = {"₽": "RUB", "€": "EUR", "$": "USD"}
+HOME_CURRENCY = CURRENCIES[0]
+
+
+def _currency(value: Any) -> str:
+    """A code or a sign; nothing means rubles."""
+    text_value = str(value or HOME_CURRENCY).strip()
+    return _choice(_CURRENCY_SIGNS.get(text_value, text_value.upper()), CURRENCIES, "currency")
+
+
+def home_today() -> date:
+    """Today in Moscow, for callers that do not know the owner's timezone."""
+    return datetime.now(timezone(timedelta(hours=3))).date()
+
+
 def _item_values(values: Dict[str, Any]) -> Dict[str, Any]:
     """Validates and normalises only the keys that were passed (PATCH-friendly)."""
     out: Dict[str, Any] = {}
@@ -163,6 +180,8 @@ def _item_values(values: Dict[str, Any]) -> Dict[str, Any]:
             out[key] = value
         elif key == "purchase_price":
             out[key] = _price(value)
+        elif key == "currency":
+            out[key] = _currency(value)
         elif key in ("purchased_on", "opened_on", "expires_on", "source_id"):
             out[key] = value
         elif key == "areas":
@@ -228,38 +247,128 @@ def list_items(user_id: str, *, type: Optional[str] = None, state: Optional[str]
         return _with_links(c, user_id, [_row(r) for r in c.execute(q.order_by(items_t.c.id.desc()))])
 
 
-def _with_links(conn, user_id: str, items: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-    by_item: Dict[int, List[Dict[str, Any]]] = {i["id"]: [] for i in items}
-    if by_item:
-        q = select(links_t).where(links_t.c.user_id == user_id, links_t.c.item_id.in_(by_item)).order_by(links_t.c.id)
-        for r in conn.execute(q):
-            by_item[r.item_id].append(_row(r))
-    for item in items:
-        item["links"] = by_item[item["id"]]
-    return items
+def current_rates(conn=None) -> Dict[str, tuple]:
+    """{currency: (rubles per unit, date of the rate)}: the newest one kept for each."""
+    q = (select(rates_t.c.currency, rates_t.c.rate, rates_t.c.on_date)
+         .distinct(rates_t.c.currency).order_by(rates_t.c.currency, rates_t.c.on_date.desc()))
+    with (get_engine().connect() if conn is None else _tx(conn)) as c:
+        return {r.currency: (r.rate, r.on_date) for r in c.execute(q)}
+
+
+def save_rates(on_date: date, rates: Dict[str, Decimal]) -> None:
+    with get_engine().begin() as c:
+        for currency, rate in rates.items():
+            stmt = pg_insert(rates_t).values(currency=currency, on_date=on_date, rate=rate)
+            c.execute(stmt.on_conflict_do_update(index_elements=[rates_t.c.currency, rates_t.c.on_date],
+                                                 set_={"rate": rate, "fetched_at": func.now()}))
+
+
+def items_awaiting_rate(user_id: Optional[str] = None, item_id: Optional[int] = None) -> List[Dict[str, Any]]:
+    """Bought things priced in a foreign currency whose purchase-day rate is not fixed yet."""
+    q = select(items_t.c.id, items_t.c.currency, items_t.c.purchased_on).where(
+        items_t.c.state.in_(("owned", "archived")), items_t.c.currency != HOME_CURRENCY,
+        items_t.c.purchase_price.is_not(None), items_t.c.purchase_rate.is_(None))
+    if user_id is not None:
+        q = q.where(items_t.c.user_id == user_id)
+    if item_id is not None:
+        q = q.where(items_t.c.id == item_id)
+    with get_engine().connect() as c:
+        return [dict(r._mapping) for r in c.execute(q.order_by(items_t.c.id))]
+
+
+def fix_rate(item_id: int, rate: Decimal, rate_date: date) -> None:
+    with get_engine().begin() as c:
+        c.execute(update(items_t).where(items_t.c.id == item_id)
+                  .values(purchase_rate=rate, purchase_rate_date=rate_date))
+
+
+def _money(price: Optional[Decimal], currency: Optional[str], rate: Optional[Decimal],
+           rate_date: Optional[date]) -> Dict[str, Any]:
+    """A price as it is and in rubles; `rub` is None when there is no rate to convert with."""
+    currency = (currency or HOME_CURRENCY) if price is not None else None
+    if price is None or currency == HOME_CURRENCY:
+        return {"price": price, "currency": currency, "rub": price, "rate_date": None}
+    rub = None if rate is None else (price * rate).quantize(Decimal("1"))
+    return {"price": price, "currency": currency, "rub": rub, "rate_date": None if rate is None else rate_date}
+
+
+def cost_of(item: Dict[str, Any], rates: Dict[str, tuple]) -> Dict[str, Any]:
+    """What an item costs: the paid price at the rate of the purchase day, else the cheapest shop link that was
+    not rejected at today's rate. Links are compared in rubles; without a rate, rubles come first."""
+    if item.get("purchase_price") is not None:
+        currency = item.get("currency") or HOME_CURRENCY
+        rate, rate_date = rates.get(currency, (None, None))
+        if item.get("purchase_rate") is not None and item.get("state") != "wishlist":
+            rate, rate_date = item["purchase_rate"], item.get("purchase_rate_date")
+        return _money(item["purchase_price"], currency, rate, rate_date)
+    offers = [_money(link["price"], link.get("currency"), *rates.get(link.get("currency"), (None, None)))
+              for link in item.get("links") or []
+              if link["price"] is not None and link.get("verdict") != "rejected"]
+    if not offers:
+        return _money(None, None, None, None)
+    converted = [o for o in offers if o["rub"] is not None]
+    if converted:
+        return min(converted, key=lambda o: o["rub"])
+    return min(offers, key=lambda o: (CURRENCIES.index(o["currency"]), o["price"]))
 
 
 def price_of(item: Dict[str, Any]) -> Optional[Decimal]:
-    """What an item costs: the paid price, else the cheapest shop link that was not rejected. Same rule as look_cost."""
-    if item.get("purchase_price") is not None:
-        return item["purchase_price"]
-    prices = [link["price"] for link in item.get("links") or []
-              if link["price"] is not None and link.get("verdict") != "rejected"]
-    return min(prices) if prices else None
+    return cost_of(item, {})["price"]
 
 
-def update_item(user_id: str, item_id: int, values: Dict[str, Any], conn=None) -> Optional[Dict[str, Any]]:
+def _totals(costs: Iterable[Dict[str, Any]]) -> Dict[str, Any]:
+    """Costs → the sum in rubles, whether any of it was converted, and what had no rate, by currency."""
+    total, approx, other = Decimal(0), False, {}
+    for cost in costs:
+        if cost["price"] is None:
+            continue
+        if cost["rub"] is None:
+            other[cost["currency"]] = other.get(cost["currency"], Decimal(0)) + cost["price"]
+        else:
+            total += cost["rub"]
+            approx = approx or cost["currency"] != HOME_CURRENCY
+    return {"cost": total, "approx": approx, "cost_other": other}
+
+
+def _with_links(conn, user_id: str, items: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Adds the shop `links` (each with its ruble value) and the `cost` of every item."""
+    by_item: Dict[int, List[Dict[str, Any]]] = {i["id"]: [] for i in items}
+    if not by_item:
+        return items
+    rates = current_rates(conn)
+    q = select(links_t).where(links_t.c.user_id == user_id, links_t.c.item_id.in_(by_item)).order_by(links_t.c.id)
+    for r in conn.execute(q):
+        link = _row(r)
+        money = _money(link["price"], link["currency"], *rates.get(link["currency"], (None, None)))
+        by_item[r.item_id].append({**link, "rub": money["rub"], "rate_date": money["rate_date"]})
+    for item in items:
+        item["links"] = by_item[item["id"]]
+        item["cost"] = cost_of(item, rates)
+    return items
+
+
+def update_item(user_id: str, item_id: int, values: Dict[str, Any], conn=None,
+                today: Optional[date] = None) -> Optional[Dict[str, Any]]:
+    """Marking a wishlist item as owned dates the purchase `today` unless a date is given. The fixed rate is
+    dropped when what it was taken for changes: the currency, the purchase day or the thing being bought at all."""
     vals = _item_values(values)
     if not vals:
         raise ValueError("nothing to change")
     if vals.get("state") == "owned" and "condition" not in vals:
         vals["condition"] = func.coalesce(items_t.c.condition, "in_use")     # bought from the wishlist
     with _tx(conn) as c:
+        current = c.execute(select(items_t.c.state, items_t.c.currency, items_t.c.purchased_on)
+                            .where(items_t.c.id == item_id, items_t.c.user_id == user_id).with_for_update()).first()
+        if current is None:
+            return None
+        bought = current.state == "wishlist" and vals.get("state") == "owned"
+        if bought and not vals.get("purchased_on", current.purchased_on):
+            vals["purchased_on"] = today or home_today()
+        if (vals.get("currency", current.currency) != current.currency
+                or str(vals.get("purchased_on", current.purchased_on)) != str(current.purchased_on)
+                or vals.get("state") in ("wishlist", "rejected")):
+            vals.update(purchase_rate=None, purchase_rate_date=None)
         if vals.get("purchase_no") is not None:
-            current = c.execute(select(items_t.c.state).where(items_t.c.id == item_id,
-                                                              items_t.c.user_id == user_id)).first()
-            if current is None:
-                return None
             _check_purchase_no(c, user_id, vals["purchase_no"], vals.get("state", current.state), item_id)
         r = c.execute(update(items_t).where(items_t.c.id == item_id, items_t.c.user_id == user_id)
                       .values(**vals, updated_at=func.now()).returning(items_t)).first()
@@ -292,8 +401,8 @@ def item_card(user_id: str, item_id: int) -> Optional[Dict[str, Any]]:
     if not item:
         return None
     with get_engine().connect() as c:
-        item["links"] = [_row(r) for r in c.execute(
-            select(links_t).where(links_t.c.item_id == item_id, links_t.c.user_id == user_id).order_by(links_t.c.id))]
+        _with_links(c, user_id, [item])
+        rates = current_rates(c)
         pair_columns = [analogs_t.c[name].label(f"pair_{name}") for name in _PAIR_FIELDS]
         for key, mine, other in (("analogs", analogs_t.c.item_id, analogs_t.c.analog_item_id),
                                  ("analog_of", analogs_t.c.analog_item_id, analogs_t.c.item_id)):
@@ -302,7 +411,9 @@ def item_card(user_id: str, item_id: int) -> Optional[Dict[str, Any]]:
                 .where(mine == item_id, analogs_t.c.user_id == user_id, items_t.c.user_id == user_id)
                 .order_by(items_t.c.id))]
             for row in rows:
-                row["pair"] = {name: row.pop(f"pair_{name}") for name in _PAIR_FIELDS}
+                pair = {name: row.pop(f"pair_{name}") for name in _PAIR_FIELDS}
+                money = _money(pair["price"], pair["currency"], *rates.get(pair["currency"], (None, None)))
+                row["pair"] = {**pair, "rub": money["rub"], "rate_date": money["rate_date"]}
             item[key] = _with_links(c, user_id, rows)
     return item
 
@@ -318,6 +429,8 @@ def _link_values(values: Dict[str, Any]) -> Dict[str, Any]:
             out[key] = _url(value)
         elif key == "price":
             out[key] = _price(value)
+        elif key == "currency":
+            out[key] = _currency(value)
         elif key in ("checked_on", "promo_until", "source_id"):
             out[key] = value
         elif key == "verdict":
@@ -353,7 +466,7 @@ def delete_link(user_id: str, link_id: int) -> bool:
         return bool(c.execute(delete(links_t).where(links_t.c.id == link_id, links_t.c.user_id == user_id)).rowcount)
 
 
-_PAIR_FIELDS = ("verdict", "verdict_reason", "price", "price_date", "shop")
+_PAIR_FIELDS = ("verdict", "verdict_reason", "price", "currency", "price_date", "shop")
 
 
 def _pair_values(values: Dict[str, Any]) -> Dict[str, Any]:
@@ -365,6 +478,8 @@ def _pair_values(values: Dict[str, Any]) -> Dict[str, Any]:
             out[key] = _block(value, 1000)
         elif key == "price":
             out[key] = _price(value)
+        elif key == "currency":
+            out[key] = _currency(value)
         elif key == "price_date":
             out[key] = value
         elif key == "shop":
@@ -737,7 +852,8 @@ def list_looks(user_id: str) -> List[Dict[str, Any]]:
             "position": entry["position"], "purchase_no": entry["purchase_no"], "free_text": entry["free_text"],
             "item": None if item is None else {
                 "id": item["id"], "name": item["name"], "type": item["type"], "state": item["state"],
-                "color": item["color"], "purchase_no": item["purchase_no"], "price": price_of(item)},
+                "color": item["color"], "purchase_no": item["purchase_no"],
+                **{k: item["cost"][k] for k in ("price", "currency", "rub")}},
         })
     for look in looks:
         look["entries"] = by_look[look["id"]]
@@ -873,7 +989,7 @@ def _analogs_of(user_id: str, item_ids: List[int]) -> Dict[int, List[Dict[str, A
         analog = by_id.get(pair.analog_item_id)
         if analog:
             found[pair.item_id].append({"id": analog["id"], "name": analog["name"], "state": analog["state"],
-                                        "price": price_of(analog)})
+                                        **{k: analog["cost"][k] for k in ("price", "currency", "rub")}})
     return found
 
 
@@ -901,15 +1017,15 @@ def summary(user_id: str) -> Dict[str, Any]:
             "type": code, "label": label,
             "have": sum(1 for i in of_type if i["availability"] != "out"),
             "wishlist": sum(1 for i in wishlist if i["type"] == code),
-            "cost": sum((i["purchase_price"] for i in of_type if i["purchase_price"] is not None), Decimal(0)),
+            **_totals(i["cost"] for i in of_type if i["purchase_price"] is not None),
         })
     out = [i for i in owned if i["availability"] == "out"]
     running_low = [i for i in owned if i["availability"] == "running_low"]
     analogs = _analogs_of(user_id, [i["id"] for i in out + running_low])
     for item in out + running_low:
         item["analogs"] = analogs[item["id"]]
-    paid = [i["purchase_price"] for i in owned if i["purchase_price"] is not None]
-    wanted_prices = [price_of(i) for i in wishlist]
+    paid = [i["cost"] for i in owned if i["purchase_price"] is not None]
+    wanted = [i["cost"] for i in wishlist]
     with get_engine().connect() as c:
         archived = c.execute(select(func.count()).select_from(items_t).where(
             items_t.c.user_id == user_id, items_t.c.state == "archived")).scalar_one()
@@ -917,14 +1033,15 @@ def summary(user_id: str) -> Dict[str, Any]:
         "total": len(items),
         "archived": archived,
         "owned": {
-            "count": len(owned), "cost": sum(paid, Decimal(0)), "priced": len(paid),
+            # `priced` goes with `cost`: the average of the screen is over what was summed
+            "count": len(owned), **_totals(paid), "priced": sum(1 for c in paid if c["rub"] is not None),
             # an owned item without a condition counts as in use
             **{code: sum(1 for i in owned if (i["condition"] or "in_use") == code) for code in ITEM_CONDITIONS},
         },
         "wishlist": {
             "count": len(wishlist),
-            "cost": sum((p for p in wanted_prices if p is not None), Decimal(0)),
-            "unpriced": sum(1 for p in wanted_prices if p is None),
+            **_totals(wanted),
+            "unpriced": sum(1 for c in wanted if c["price"] is None),
             "top_priority": sum(1 for i in wishlist if i["priority"] == PRIORITY_MIN),
         },
         "by_type": by_type,
@@ -942,23 +1059,24 @@ def look_cost(user_id: str, item_ids: List[int]) -> Dict[str, Any]:
     if not ids or len(ids) > 100:
         raise ValueError("pick 1 to 100 items")
     with get_engine().connect() as c:
-        prices = dict(c.execute(select(items_t.c.id, items_t.c.purchase_price)
-                                .where(items_t.c.user_id == user_id, items_t.c.id.in_(ids))).all())
-        if len(prices) != len(ids):
+        rows = [_row(r) for r in c.execute(select(items_t).where(items_t.c.user_id == user_id, items_t.c.id.in_(ids)))]
+        if len(rows) != len(ids):
             raise NotFound("item")
-        cheapest = dict(c.execute(select(links_t.c.item_id, func.min(links_t.c.price))
-                                  .where(links_t.c.user_id == user_id, links_t.c.item_id.in_(ids),
-                                         links_t.c.verdict != "rejected")
-                                  .group_by(links_t.c.item_id)).all())
-    total, from_links, unpriced = Decimal(0), Decimal(0), []
+        items = {i["id"]: i for i in _with_links(c, user_id, rows)}
+    paid, estimated, unpriced = [], [], []
     for item_id in ids:
-        if prices[item_id] is not None:
-            total += prices[item_id]
-        elif cheapest.get(item_id) is not None:
-            from_links += cheapest[item_id]
+        item = items[item_id]
+        if item["purchase_price"] is not None:
+            paid.append(item["cost"])
+        elif item["cost"]["price"] is not None:
+            estimated.append(item["cost"])
         else:
             unpriced.append(item_id)
-    return {"count": len(ids), "total": total, "from_links": from_links, "unpriced": unpriced}
+    total, from_links = _totals(paid), _totals(estimated)
+    return {"count": len(ids), "total": total["cost"], "total_approx": total["approx"],
+            "total_other": total["cost_other"], "from_links": from_links["cost"],
+            "from_links_approx": from_links["approx"], "from_links_other": from_links["cost_other"],
+            "unpriced": unpriced}
 
 
 def _fold(value: str) -> str:

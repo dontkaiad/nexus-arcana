@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import { api, loadImport } from "../api.js";
 import {
   IMPORT_STATUSES, ORIGINS, TARGETS, TARGET_FIELDS, commitError, draftFields, draftTitle, enumFor,
-  fieldLabel, linesOf, listFor, listOptions, payloadFromFields, plural, retargetFields, showValue,
+  fieldLabel, linesOf, listFor, listOptions, payloadFromFields, plural, retargetFields, showValue, CURRENCIES,
 } from "../logic.js";
 import Material from "../Material.jsx";
 import Select, { choices } from "../Select.jsx";
@@ -79,7 +79,12 @@ function Editor({ row, materials, onSaved, onShowSource }) {
           return <Material key={field.key} value={field.text} known={materials} onChange={write} />;
         }
         const area = field.kind === "long" || field.kind === "lines" || field.kind === "json";
-        return (
+        // a price always shows its currency, rubles until another is chosen
+        const currency = field.key === "purchase_price" && !fields.some((f) => f.key === "currency") ? (
+          <Select key="currency-of-price" label="Валюта" value="RUB" options={choices(CURRENCIES)}
+            onChange={(code) => setFields([...fields, { key: "currency", kind: "text", text: code }])} />
+        ) : null;
+        const input = (
           <Field key={field.key} label={fieldLabel(field.key, target)} wide={area}
             hint={field.kind === "lines" ? "по одному в строке" : field.kind === "json" ? "список в формате JSON" : undefined}>
             {area
@@ -87,6 +92,7 @@ function Editor({ row, materials, onSaved, onShowSource }) {
               : <input value={field.text} onChange={change} inputMode={field.kind === "number" ? "decimal" : undefined} />}
           </Field>
         );
+        return currency ? <React.Fragment key={field.key}>{input}{currency}</React.Fragment> : input;
       })}
       {missing.length ? (
         <Select label="Добавить поле" wide value="" placeholder="+ поле…" options={missing.map((key) => ({ value: key, label: fieldLabel(key, target) }))}

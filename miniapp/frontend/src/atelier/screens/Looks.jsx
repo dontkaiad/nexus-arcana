@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { SEASONS, STATES, money, plural } from "../logic.js";
+import { SEASONS, STATES, costText, plural } from "../logic.js";
 import { Dot, Empty, Icon, PageTitle } from "../ui.jsx";
 
 function Entry({ entry, onOpen }) {
@@ -24,7 +24,7 @@ function Entry({ entry, onOpen }) {
           <span className="line-name">{item.name}</span>
           <span className="meta">{[number ? `№ ${number}` : "", STATES[item.state], entry.free_text].filter(Boolean).join(" · ")}</span>
         </span>
-        <span className="price">{money(item.price)}</span>
+        <span className="price">{costText(item)}</span>
       </button>
     </li>
   );

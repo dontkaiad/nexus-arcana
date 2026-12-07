@@ -11,6 +11,8 @@ import {
 const item = (over = {}) => ({
   id: 1, type: "clothing", name: "Свитер ёлочный", brand: "Бренд-А", state: "owned", condition: null,
   seasons: [], cat_risk: [], notes: null, purchase_price: null, links: [], ...over,
+  cost: over.cost ?? (over.purchase_price === null || over.purchase_price === undefined ? null
+    : { price: over.purchase_price, currency: "RUB", rub: over.purchase_price }),
 });
 const plain = (text) => text.replace(/\s/g, " ");
 
@@ -21,10 +23,9 @@ test("status section of an item", () => {
   assert.equal(bucketOf(item({ state: "archived" })), "archived");
 });
 
-test("price: paid, else cheapest link, else nothing", () => {
-  const links = [{ price: 70 }, { price: null }, { price: 50 }];
-  assert.equal(priceOf(item({ purchase_price: 0, links })), 0);
-  assert.equal(priceOf(item({ links })), 50);
+test("the price of an item in rubles is the server's", () => {
+  assert.equal(priceOf(item({ cost: { price: 10, currency: "EUR", rub: 900 } })), 900);
+  assert.equal(priceOf(item({ cost: { price: 10, currency: "EUR", rub: null } })), null);
   assert.equal(priceOf(item()), null);
 });
 
@@ -66,7 +67,8 @@ test("filters", () => {
 
 test("new item payload omits empty values, edit sends null to clear", () => {
   const form = formFromItem(null, { name: "  Ботинки А ", type: "shoes" });
-  assert.deepEqual(payloadFromForm(form, { isNew: true }).payload, { type: "shoes", name: "Ботинки А", state: "owned" });
+  assert.deepEqual(payloadFromForm(form, { isNew: true }).payload,
+    { type: "shoes", name: "Ботинки А", state: "owned", currency: "RUB" });
   const edit = payloadFromForm(form, { isNew: false }).payload;
   assert.equal(edit.brand, null);
   assert.deepEqual(edit.seasons, []);
@@ -84,7 +86,7 @@ test("wishlist payload carries priority and clears condition", () => {
 test("link from the form", () => {
   const form = formFromItem(null, { name: "x", link_url: "https://www.example.invalid/p", link_price: "10" });
   assert.deepEqual(payloadFromForm(form, { isNew: true }).link,
-    { url: "https://www.example.invalid/p", shop: "example.invalid", price: 10 });
+    { url: "https://www.example.invalid/p", shop: "example.invalid", price: 10, currency: "RUB" });
   assert.ok(payloadFromForm({ ...form, link_url: "javascript:alert(1)" }, { isNew: true }).error);
   assert.ok(payloadFromForm({ ...form, name: " " }, { isNew: true }).error);
   assert.ok(payloadFromForm({ ...form, purchase_price: "много" }, { isNew: true }).error);
@@ -136,10 +138,6 @@ test("season, today and plurals", () => {
   assert.deepEqual([1, 2, 5, 11, 21].map(itemsWord), ["1 вещь", "2 вещи", "5 вещей", "11 вещей", "21 вещь"]);
 });
 
-test("a rejected variant sets no price", () => {
-  assert.equal(priceOf({ links: [{ price: 1, verdict: "rejected" }, { price: 9, verdict: "unchecked" }] }), 9);
-  assert.equal(priceOf({ links: [{ price: 1, verdict: "rejected" }] }), null);
-});
 
 test("care fields and the purchase number are sent only when the form shows them", () => {
   const plain = formFromItem({ type: "clothing", name: "Пальто", state: "owned", seasons: [], cat_risk: [] });
@@ -242,4 +240,28 @@ test("composition is saved for any thing, not only for care", async () => {
   const form = { ...L.formFromItem(null), name: "Юбка", composition: "хлопок 100%" };
   assert.equal(L.showsCare(form), false);
   assert.equal(L.payloadFromForm(form, { isNew: true }).payload.composition, "хлопок 100%");
+});
+
+test("a foreign price shows its ruble value, a sum with one is approximate", async () => {
+  const L = await import("../src/atelier/logic.js");
+  const plain = (text) => text.replace(/\s/g, " ");
+  assert.equal(plain(L.costText({ price: 120, currency: "EUR", rub: 11400 })), "120 € ≈ 11 400 ₽");
+  assert.equal(plain(L.costText({ price: 5, currency: "USD", rub: null })), "5 $");
+  assert.equal(plain(L.costText({ price: 700, currency: "RUB", rub: 700 })), "700 ₽");
+  assert.equal(L.costText({ price: null }), "—");
+  assert.equal(L.rateNote({ rate_date: "2026-12-07" }), "курс на 07.12.2026");
+  assert.equal(plain(L.sumText({ cost: 1000, approx: false, cost_other: {} })), "1 000 ₽");
+  assert.equal(plain(L.sumText({ cost: 1000, approx: true, cost_other: {} })), "≈ 1 000 ₽");
+  assert.equal(plain(L.sumText({ cost: 0, approx: false, cost_other: { EUR: 20 } })), "20 €");
+  const total = L.totalOf([{ cost: { price: 100, currency: "RUB", rub: 100 } }, { cost: { price: 2, currency: "EUR", rub: 190 } },
+    { cost: { price: 3, currency: "USD", rub: null } }, { cost: null }]);
+  assert.deepEqual(total, { cost: 290, approx: true, cost_other: { USD: 3 }, unpriced: 1 });
+});
+
+test("the currency goes with the price of a form and of a draft", async () => {
+  const L = await import("../src/atelier/logic.js");
+  const form = L.formFromItem(null, { name: "Берет", purchase_price: "30", currency: "EUR" });
+  assert.deepEqual([L.payloadFromForm(form, { isNew: true }).payload.currency, L.formFromItem(null).currency], ["EUR", "RUB"]);
+  assert.equal(L.enumFor("currency", "wishlist").USD, "$");
+  assert.equal(L.showValue("EUR", "currency", "item"), "€");
 });

@@ -24,6 +24,8 @@ ITEM_CONDITIONS = ("in_use", "repair", "discard", "keepsake")
 ITEM_AVAILABILITY = ("in_stock", "running_low", "out")
 SEASONS = ("winter", "spring", "summer", "autumn")
 PRIORITY_MIN, PRIORITY_MAX = 1, 3          # 1 = most wanted
+# of a price; nothing is converted, sums are kept apart. The first one is the default and the home currency
+CURRENCIES = ("RUB", "EUR", "USD")
 # offered materials; the column stays free text, so an own one can be added. Details go to `composition`
 MATERIALS = ("хлопок", "джинса", "лён", "модал", "флис", "шерсть", "нейлон/рипстоп", "трикотаж",
              "натуральная кожа", "стрейч-кожа", "кожзам", "серебро", "титан", "ниобий", "сталь")
@@ -106,6 +108,9 @@ obraz_items = Table(
     Column("color",           Text),
     Column("seasons",         ARRAY(Text), nullable=False, server_default=text("'{}'::text[]")),
     Column("purchase_price",  Numeric(12, 2)),
+    Column("currency",        Text, nullable=False, server_default=text("'RUB'")),
+    Column("purchase_rate",   Numeric(14, 6)),               # rubles per unit on the purchase day
+    Column("purchase_rate_date", Date),
     Column("purchased_on",    Date),
     Column("wear_notes",      Text),
     Column("care_notes",      Text),
@@ -140,6 +145,7 @@ obraz_item_links = Table(
     Column("shop",       Text),
     Column("url",        Text, nullable=False),
     Column("price",      Numeric(12, 2)),
+    Column("currency",   Text, nullable=False, server_default=text("'RUB'")),
     Column("checked_on", Date),                      # date of that price
     Column("promo_until", Date),                     # the price is a promotion until this day
     *_verdict(),
@@ -154,6 +160,7 @@ obraz_item_analogs = Table(
     _owner(),
     *_verdict(),
     Column("price",      Numeric(12, 2)),
+    Column("currency",   Text, nullable=False, server_default=text("'RUB'")),
     Column("price_date", Date),
     Column("shop",       Text),
     *_stamps(),
@@ -316,4 +323,16 @@ obraz_services = Table(
     _trust(),
     _source(),
     *_stamps(),
+)
+
+
+# Central bank rates: public data without an owner, hence a metadata of its own.
+shared_metadata = MetaData()
+
+obraz_rates = Table(
+    "obraz_rates", shared_metadata,
+    Column("currency",   Text, primary_key=True),
+    Column("on_date",    Date, primary_key=True),
+    Column("rate",       Numeric(14, 6), nullable=False),
+    Column("fetched_at", TIMESTAMP(timezone=True), nullable=False, server_default=text("now()")),
 )

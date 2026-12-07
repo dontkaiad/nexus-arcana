@@ -2,7 +2,7 @@
 
 - **Status:** Accepted
 - **Relates to:** ADR-0045 (wardrobe and care domain)
-- **Code:** `core/repos/pg_obraz_import_repo.py`, `scripts/obraz_import.py`, migrations `c8e0f2a4b679`, `d9f1a3b5c780`
+- **Code:** `core/repos/pg_obraz_import_repo.py`, `scripts/obraz_import.py`, `core/obraz_rates.py`, migrations `c8e0f2a4b679`, `d9f1a3b5c780`, `e1a3b5c7d902`
 
 ## Context
 
@@ -20,6 +20,7 @@ Years of notes about clothes and care live in documents of different ages. They 
 - **Derived numbers are not stored.** A «total» written in a note is dropped from the record and counted from the positions; the document still holds it.
 - **A wardrobe target names its things** (`obraz_target_links`: target, item, quantity), from a separate file loaded after the items and targets are committed. The count is the sum of quantities of the named things at hand (owned, not run out, not to be thrown away or avoided) and is computed when read. A named purchase counts as soon as the item is marked as owned. A target that names nothing has nothing.
 - **A material is one name, the details are the composition.** At commit a note such as «cotton 95%, elastane 5%» gives the listed material and moves whole into `composition`; a note offering a choice names no material. The column stays free text, so an own material needs no migration: the dropdown offers the list plus what the things already use.
+- **A price keeps its currency; rubles are derived.** Rates of the central bank are fetched once a day (`core/obraz_rates.py`, a GET for a date, no key) into `obraz_rates`. The wishlist, shop links and analogs are converted at the newest kept rate; a bought thing keeps the rate of its purchase day (the day it was marked as bought when no date is given). A rate is fixed only when the bank answered, otherwise the daily job tries again. Converted sums are marked «≈»; without any rate the price is shown as it is. Rejected: typing rates by hand (stale in a week) and converting stored prices (the original is lost).
 - **Structured routine steps live in a new column** (`step_list`); the old `steps` array keeps the texts so the previous code version still works after a rollback.
 
 ## Rejected

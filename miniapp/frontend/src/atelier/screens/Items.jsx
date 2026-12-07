@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { BUCKETS, GROUPS, TYPES, bucketOf, isHttpUrl, money, priceOf, shopFromUrl } from "../logic.js";
+import { BUCKETS, GROUPS, TYPES, bucketOf, costText, isHttpUrl, shopFromUrl } from "../logic.js";
 import { Dot, Empty, ErrorNote, Icon, PageTitle } from "../ui.jsx";
 
 export function ItemRow({ item, selected, onSelect, children }) {
@@ -11,7 +11,7 @@ export function ItemRow({ item, selected, onSelect, children }) {
         <span className="line-sub label">{[TYPES[item.type], item.brand].filter(Boolean).join(" · ")}</span>
         {children}
       </span>
-      <span className="price">{money(priceOf(item))}</span>
+      <span className="price">{costText(item.cost)}</span>
     </button>
   );
 }

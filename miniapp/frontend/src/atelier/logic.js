@@ -61,20 +61,44 @@ export const itemsWord = (n) => `${n} ${plural(n, "вещь", "вещи", "ве�
 
 const NUMBER = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 2 });
 export const num = (value) => NUMBER.format(value);
-export const money = (value) => (value === null || value === undefined ? "—" : `${NUMBER.format(value)} ₽`);
+export const CURRENCIES = { RUB: "₽", EUR: "€", USD: "$" };     // mirrors obraz_tables.CURRENCIES
+const known = (value) => value !== null && value !== undefined;
+export const money = (value, currency = "RUB") => (known(value) ? `${NUMBER.format(value)}\u00a0${CURRENCIES[currency] || "₽"}` : "—");
+/** {price, currency, rub} → "120 € ≈ 11 400 ₽"; without a rate only the price as it is. */
+export function costText(cost) {
+  if (!cost || !known(cost.price)) return "—";
+  const asIs = money(cost.price, cost.currency || "RUB");
+  return cost.currency && cost.currency !== "RUB" && known(cost.rub) ? `${asIs} ≈ ${money(cost.rub)}` : asIs;
+}
+/** Of which day the rate behind a converted price is. */
+export const rateNote = (cost) => (cost?.rate_date ? `курс на ${cost.rate_date.slice(0, 10).split("-").reverse().join(".")}` : "");
+/** {cost, approx, cost_other} → "≈ 45 000 ₽"; what has no rate is added in its own currency. */
+export function sumText(total, short = false) {
+  const other = Object.entries(total.cost_other || {}).map(([currency, sum]) => money(sum, currency));
+  const rubles = `${total.approx ? "≈ " : ""}${(short ? moneyShort : money)(total.cost)}`;
+  return [...(total.cost || !other.length ? [rubles] : []), ...other].join(" + ");
+}
+/** The same shape for a list of items counted on the page. */
+export function totalOf(items) {
+  const total = { cost: 0, approx: false, cost_other: {}, unpriced: 0 };
+  for (const { cost } of items) {
+    if (!cost || !known(cost.price)) total.unpriced += 1;
+    else if (!known(cost.rub)) total.cost_other[cost.currency] = (total.cost_other[cost.currency] || 0) + cost.price;
+    else {
+      total.cost += cost.rub;
+      total.approx = total.approx || cost.currency !== "RUB";
+    }
+  }
+  return total;
+}
 /** For a narrow tile: large sums are shortened to thousands. */
 export function moneyShort(value) {
   if (value < 100000) return money(value);
   return `${new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 1 }).format(value / 1000)} тыс.`;
 }
 
-/** The paid price, else the cheapest shop link that was not rejected, else null (same rule as the backend). */
-export function priceOf(item) {
-  if (item.purchase_price !== null && item.purchase_price !== undefined) return item.purchase_price;
-  const prices = (item.links || []).filter((l) => l.verdict !== "rejected")
-    .map((l) => l.price).filter((p) => p !== null && p !== undefined);
-  return prices.length ? Math.min(...prices) : null;
-}
+/** What an item costs in rubles, null when unknown. The rule and the rates are the server's (`item.cost`). */
+export const priceOf = (item) => item.cost?.rub ?? null;
 
 /** "1 640,50 ₽" → 1640.5; empty → null; anything else → NaN. */
 export function parsePrice(text) {
@@ -157,6 +181,7 @@ export function formFromItem(item, defaults = {}) {
     opened_on: source.opened_on || "", expires_on: source.expires_on || "", areas: [...(source.areas || [])],
     routine_order: source.routine_order ? String(source.routine_order) : "",
     purchase_no: source.purchase_no ? String(source.purchase_no) : "", role: source.role || "",
+    currency: source.currency || "RUB", link_currency: "RUB",
   };
   for (const key of [...TEXT_FIELDS, ...CARE_TEXT]) form[key] = source[key] || "";
   return { ...form, ...defaults };
@@ -221,7 +246,7 @@ export function payloadFromForm(form, { isNew }) {
   const payload = {
     type: form.type, name, state: form.state, seasons: form.seasons,
     cat_risk: form.cat_risk,
-    purchase_price: price, purchased_on: form.purchased_on || null,
+    purchase_price: price, currency: form.currency, purchased_on: form.purchased_on || null,
     availability: form.availability || null, role: form.role || null,
     priority: form.state === "wishlist" && form.priority ? Number(form.priority) : null,
   };
@@ -251,7 +276,7 @@ export function payloadFromForm(form, { isNew }) {
   if (!isHttpUrl(url)) return { error: "Ссылка должна начинаться с https://" };
   const linkPrice = parsePrice(form.link_price);
   if (Number.isNaN(linkPrice)) return { error: "Цена по ссылке — только число" };
-  return { payload, link: { url, shop: form.link_shop.trim() || shopFromUrl(url) || null, price: linkPrice } };
+  return { payload, link: { url, shop: form.link_shop.trim() || shopFromUrl(url) || null, price: linkPrice, currency: form.link_currency } };
 }
 
 // ── card and profile ─────────────────────────────────────────────────────────
@@ -274,7 +299,7 @@ export function groupRoutines(routines) {
 export function historyOf(item) {
   const rows = [];
   if (item.purchased_on) {
-    const paid = item.purchase_price === null ? "" : ` · ${money(item.purchase_price)}`;
+    const paid = item.purchase_price === null ? "" : ` · ${costText(item.cost)}`;
     rows.push({ what: "куплено", when: day(item.purchased_on) + paid });
   }
   rows.push({ what: "добавлено", when: day(item.created_at) });
@@ -321,7 +346,7 @@ export function today(date = new Date()) {
 
 export const FIELD_LABELS = {
   name: "Название", title: "Заголовок", type: "Тип вещи", brand: "Бренд", state: "Где она", condition: "Состояние",
-  color: "Цвет", seasons: "Сезоны", purchase_price: "Цена покупки", purchased_on: "Дата покупки",
+  color: "Цвет", seasons: "Сезоны", purchase_price: "Цена покупки", currency: "Валюта", purchased_on: "Дата покупки",
   wear_notes: "Как носить", care_notes: "Уход", cat_risk: "Кот-риск", why_this: "Почему эта",
   usage_notes: "Как использую", availability: "Наличие", priority: "Приоритет", notes: "Заметки",
   composition: "Состав", volume: "Объём", opened_on: "Вскрыто", expires_on: "Годен до", areas: "Область",
@@ -342,7 +367,7 @@ export const FIELD_LABELS = {
 const TARGET_LABELS = { routine: { condition: "Когда делать" } };
 export const fieldLabel = (key, target) => TARGET_LABELS[target]?.[key] || FIELD_LABELS[key] || key;
 
-const ITEM_ENUMS = { type: TYPES, state: STATES, condition: CONDITIONS, availability: AVAILABILITY, role: ROLES, priority: PRIORITIES };
+const ITEM_ENUMS = { currency: CURRENCIES, type: TYPES, state: STATES, condition: CONDITIONS, availability: AVAILABILITY, role: ROLES, priority: PRIORITIES };
 const ENUMS = {
   item: ITEM_ENUMS, wishlist: ITEM_ENUMS, profile: { section: PROFILE }, routine: { schedule_kind: SCHEDULES },
   service: { kind: SERVICE_KINDS, status: SERVICE_STATUSES },
@@ -365,7 +390,7 @@ export function listOptions(key, codes, values) {
 
 // what can be added to a draft of each target: field → how it is edited
 export const TARGET_FIELDS = {
-  item: { name: "text", type: "text", state: "text", condition: "text", availability: "text", priority: "number", seasons: "lines", brand: "text", color: "text", size: "text", material: "text", role: "text", replace_when: "long", notes: "long", composition: "long", volume: "text", areas: "lines", purchase_price: "number", purchase_no: "number", links: "json" },
+  item: { name: "text", type: "text", state: "text", condition: "text", availability: "text", priority: "number", seasons: "lines", currency: "text", brand: "text", color: "text", size: "text", material: "text", role: "text", replace_when: "long", notes: "long", composition: "long", volume: "text", areas: "lines", purchase_price: "number", purchase_no: "number", links: "json" },
   routine: { name: "text", steps: "lines", schedule_kind: "text", every_n_days: "number", condition: "text", periodicity: "text", notes: "long" },
   profile: { section: "text", content: "long", entries: "lines" },
   guide: { title: "text", body_md: "long", tags: "lines", category: "text", item_name: "text" },

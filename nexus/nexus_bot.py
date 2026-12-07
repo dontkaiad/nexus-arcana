@@ -1694,6 +1694,16 @@ async def main() -> None:
             id="notes_reminder_weekly",
             replace_existing=True,
         )
+        # Ателье: курс ЦБ раз в сутки 05:00 UTC (08:00 МСК) и сразу при старте
+        from core.obraz_rates import daily_job as obraz_rates_job
+        nexus_scheduler.add_job(
+            obraz_rates_job,
+            trigger=CronTrigger(hour=5, minute=0),
+            next_run_time=datetime.now(timezone.utc),
+            misfire_grace_time=3600,      # старт бота дольше секунды не должен съесть первый запуск
+            id="obraz_rates",
+            replace_existing=True,
+        )
         # 🗒️ Списки: клон повторяющихся покупок — ежедневно 00:00 UTC (03:00 МСК)
         from core.list_manager import clone_recurring, check_expiry
         nexus_scheduler.add_job(

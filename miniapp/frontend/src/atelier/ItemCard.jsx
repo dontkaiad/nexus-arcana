@@ -1,8 +1,8 @@
 import React, { useState } from "react";
 import { api } from "./api.js";
 import {
-  AVAILABILITY, CONDITIONS, PRIORITIES, ROLES, SEASONS, STATES, TYPES, VERDICTS, bucketOf, day, fieldLabel,
-  historyOf, isHttpUrl, money, parsePrice, priceOf, promoText, shopFromUrl, showValue, today,
+  AVAILABILITY, CONDITIONS, CURRENCIES, costText, rateNote, PRIORITIES, ROLES, SEASONS, STATES, TYPES, VERDICTS, bucketOf, day, fieldLabel,
+  historyOf, isHttpUrl, parsePrice, promoText, shopFromUrl, showValue, today,
 } from "./logic.js";
 import Select, { choices } from "./Select.jsx";
 import { ConfirmButton, Dot, ErrorNote, Field, Icon } from "./ui.jsx";
@@ -33,7 +33,7 @@ function Verdict({ value, reason, compare }) {
 /** A shop link, or (`pair`) what is known about an analog: verdict, price, shop. */
 function VariantForm({ initial, pair, onSave, onCancel }) {
   const [form, setForm] = useState({
-    url: initial?.url || "", shop: initial?.shop || "", price: priceText(initial?.price),
+    url: initial?.url || "", shop: initial?.shop || "", price: priceText(initial?.price), currency: initial?.currency || "RUB",
     verdict: initial?.verdict || "unchecked", verdict_reason: initial?.verdict_reason || "", promo_until: initial?.promo_until || "",
   });
   const [error, setError] = useState("");
@@ -43,7 +43,7 @@ function VariantForm({ initial, pair, onSave, onCancel }) {
     if (!pair && !isHttpUrl(form.url)) return setError("Ссылка должна начинаться с https://");
     const price = parsePrice(form.price);
     if (Number.isNaN(price)) return setError("Цена — только число");
-    const body = { price, verdict: form.verdict, verdict_reason: form.verdict_reason.trim() || null };
+    const body = { price, currency: form.currency, verdict: form.verdict, verdict_reason: form.verdict_reason.trim() || null };
     // the price date moves only when the price itself changes
     const dated = price !== null && price !== (initial?.price ?? null) ? today() : undefined;
     if (pair) Object.assign(body, { shop: form.shop.trim() || null }, dated ? { price_date: dated } : {});
@@ -55,7 +55,8 @@ function VariantForm({ initial, pair, onSave, onCancel }) {
     <form className="inline-form" onSubmit={submit} aria-label={pair ? "Оценка аналога" : "Вариант покупки"}>
       {pair ? null : <Field label="Ссылка" wide><input type="url" inputMode="url" value={form.url} onChange={set("url")} placeholder="https://…" autoFocus /></Field>}
       <Field label="Магазин"><input value={form.shop} onChange={set("shop")} /></Field>
-      <Field label="Цена, ₽"><input inputMode="decimal" value={form.price} onChange={set("price")} /></Field>
+      <Field label="Цена"><input inputMode="decimal" value={form.price} onChange={set("price")} /></Field>
+      <Select label="Валюта" value={form.currency} onChange={(currency) => setForm({ ...form, currency })} options={choices(CURRENCIES)} />
       {pair ? null : <Field label="Акция до" wide><input type="date" value={form.promo_until} onChange={set("promo_until")} /></Field>}
       <Select label="Вердикт" wide value={form.verdict} onChange={(verdict) => setForm({ ...form, verdict })} options={choices(VERDICTS)} />
       <Field label="Почему" wide><input value={form.verdict_reason} onChange={set("verdict_reason")} maxLength={1000} /></Field>
@@ -82,7 +83,7 @@ function Links({ item, changed }) {
         <div className="link-row" key={link.id}>
           <a href={link.url} target="_blank" rel="noopener noreferrer" className={link.verdict === "rejected" ? "dimmed" : ""}>
             <span className="link-shop">{link.shop || shopFromUrl(link.url)} <Icon name="external" size={14} /></span>
-            <span className="meta">{[money(link.price), link.checked_on ? `цена на ${day(link.checked_on)}` : "", promoText(link.promo_until)].filter(Boolean).join(" · ")}</span>
+            <span className="meta">{[costText(link), rateNote(link), link.checked_on ? `цена на ${day(link.checked_on)}` : "", promoText(link.promo_until)].filter(Boolean).join(" · ")}</span>
             <Verdict value={link.verdict} reason={link.verdict_reason} compare={compare} />
           </a>
           <button type="button" className="icon-btn" aria-label="Изменить ссылку" onClick={() => setEditing(link.id)}><Icon name="edit" size={18} /></button>
@@ -115,7 +116,7 @@ function Analogs({ item, allItems, changed, onOpen }) {
   return (
     <Block label={compare ? "Варианты: аналоги" : "Аналоги"}>
       {[...item.analogs].sort((a, b) => byVerdict(a.pair.verdict, b.pair.verdict)).map((analog) => {
-        const facts = [analog.pair.shop, analog.pair.price === null ? "" : money(analog.pair.price),
+        const facts = [analog.pair.shop, analog.pair.price === null ? "" : costText(analog.pair), rateNote(analog.pair),
           analog.pair.price_date ? `цена на ${day(analog.pair.price_date)}` : ""].filter(Boolean);
         return (
           <div className="variant" key={analog.id}>
@@ -180,7 +181,8 @@ export default function ItemCard({ item, allItems, changed, onOpen }) {
         <Dot color={item.color} size={44} />
         <div className="min0">
           <h2>{item.name}</h2>
-          <div className="label accent">{TYPES[item.type]} · {money(priceOf(item))}</div>
+          <div className="label accent">{TYPES[item.type]} · {costText(item.cost)}</div>
+          {rateNote(item.cost) ? <div className="meta">{rateNote(item.cost)} (ЦБ){item.purchase_price !== null && item.state !== "wishlist" ? ", на день покупки" : ""}</div> : null}
         </div>
       </div>
       <div className="tags">

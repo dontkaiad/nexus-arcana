@@ -303,6 +303,7 @@ class _Pair(_Payload):
     verdict: _Verdict = None
     verdict_reason: Optional[str] = None
     price: Optional[float] = None
+    currency: Optional[str] = None
     price_date: Optional[date] = None
     shop: Optional[str] = None
 
@@ -311,6 +312,7 @@ class _Link(_Payload):
     url: Optional[str] = None
     shop: Optional[str] = None
     price: Optional[float] = None
+    currency: Optional[str] = None
     price_date: Optional[date] = None
     checked_on: Optional[date] = None
     promo_until: Optional[date] = None
@@ -327,6 +329,7 @@ class _Item(_Payload):
     color: Optional[str] = None
     seasons: Optional[List[str]] = None
     purchase_price: Optional[float] = None
+    currency: Optional[str] = None
     purchased_on: Optional[date] = None
     wear_notes: Optional[str] = None
     care_notes: Optional[str] = None

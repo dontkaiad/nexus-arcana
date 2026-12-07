@@ -13,9 +13,11 @@ from typing import Any, Callable, Dict, List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict
 
+from core import obraz_rates
 from core.repos import pg_obraz_import_repo as imports
 from core.repos import pg_obraz_repo as repo
 from core.user_manager import get_user_id
+from miniapp.backend._helpers import today_user_tz
 from miniapp.backend.auth import current_user_id
 
 router = APIRouter()
@@ -71,6 +73,7 @@ class ItemBody(_Body):
     color: Optional[str] = None
     seasons: Optional[List[str]] = None
     purchase_price: Optional[float] = None
+    currency: Optional[str] = None
     purchased_on: Optional[date] = None
     wear_notes: Optional[str] = None
     care_notes: Optional[str] = None
@@ -101,6 +104,7 @@ class LinkBody(_Body):
     shop: Optional[str] = None
     url: Optional[str] = None
     price: Optional[float] = None
+    currency: Optional[str] = None
     checked_on: Optional[date] = None
     promo_until: Optional[date] = None
     verdict: Optional[str] = None
@@ -112,6 +116,7 @@ class AnalogBody(_Body):
     verdict: Optional[str] = None
     verdict_reason: Optional[str] = None
     price: Optional[float] = None
+    currency: Optional[str] = None
     price_date: Optional[date] = None
     shop: Optional[str] = None
 
@@ -178,8 +183,12 @@ async def items(type: Optional[str] = None, state: Optional[str] = None, conditi
 
 
 @router.post("/obraz/items", status_code=201)
-async def create_item(body: ItemBody, user_id: str = Depends(_owner)) -> Dict[str, Any]:
-    return await _run(repo.create_item, user_id, body.sent())
+async def create_item(body: ItemBody, user_id: str = Depends(_owner),
+                      tg_id: int = Depends(current_user_id)) -> Dict[str, Any]:
+    created = await _run(repo.create_item, user_id, body.sent())
+    today, _ = await today_user_tz(tg_id)
+    await asyncio.to_thread(obraz_rates.fix_purchase_rates, user_id, created["id"], today)
+    return created
 
 
 @router.get("/obraz/items/{item_id}")
@@ -188,8 +197,12 @@ async def item_card(item_id: int, user_id: str = Depends(_owner)) -> Dict[str, A
 
 
 @router.patch("/obraz/items/{item_id}")
-async def update_item(item_id: int, body: ItemBody, user_id: str = Depends(_owner)) -> Dict[str, Any]:
-    return _found(await _run(repo.update_item, user_id, item_id, body.sent()), "item")
+async def update_item(item_id: int, body: ItemBody, user_id: str = Depends(_owner),
+                      tg_id: int = Depends(current_user_id)) -> Dict[str, Any]:
+    today, _ = await today_user_tz(tg_id)
+    changed = _found(await _run(repo.update_item, user_id, item_id, body.sent(), today=today), "item")
+    await asyncio.to_thread(obraz_rates.fix_purchase_rates, user_id, item_id, today)
+    return changed
 
 
 @router.delete("/obraz/items/{item_id}")

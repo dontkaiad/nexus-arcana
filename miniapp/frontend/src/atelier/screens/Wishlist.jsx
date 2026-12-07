@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { PRIORITIES, money, priceOf, shopFromUrl } from "../logic.js";
+import { PRIORITIES, costText, shopFromUrl, sumText, totalOf } from "../logic.js";
 import { Empty, Icon, PageTitle } from "../ui.jsx";
 import { ItemRow } from "./Items.jsx";
 
@@ -28,9 +28,8 @@ function Rejected({ items, onSelect }) {
 
 export default function Wishlist({ items, total, rejected, selectedId, onSelect, onAdd, onReset }) {
   const sorted = [...items].sort((a, b) => (a.priority || 9) - (b.priority || 9) || b.id - a.id);
-  const priced = sorted.map(priceOf).filter((p) => p !== null);
-  const sum = priced.reduce((acc, p) => acc + p, 0);
-  const unpriced = sorted.length - priced.length;
+  const shown = totalOf(sorted);
+  const unpriced = shown.unpriced;
 
   return (
     <>
@@ -46,7 +45,7 @@ export default function Wishlist({ items, total, rejected, selectedId, onSelect,
         <>
           <section className="panel total" aria-label="Суммарная стоимость">
             <div className="label">Суммарная стоимость</div>
-            <div className="metric-value accent">{money(sum)}</div>
+            <div className="metric-value accent">{sumText(shown)}</div>
             <div className="metric-note">позиций: {sorted.length}{unpriced ? ` · без цены: ${unpriced}` : ""}</div>
           </section>
           {sorted.length === 0 ? (
@@ -62,7 +61,7 @@ export default function Wishlist({ items, total, rejected, selectedId, onSelect,
                     <div className="wish-links">
                       {item.links.filter((link) => link.verdict !== "rejected").map((link) => (
                         <a key={link.id} href={link.url} target="_blank" rel="noopener noreferrer" className="tag tag-accent">
-                          {link.shop || shopFromUrl(link.url)} · {money(link.price)} <Icon name="external" size={14} />
+                          {link.shop || shopFromUrl(link.url)} · {costText(link)} <Icon name="external" size={14} />
                         </a>
                       ))}
                     </div>

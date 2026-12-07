@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { api } from "./api.js";
 import {
-  AREAS, AVAILABILITY, CONDITIONS, PRIORITIES, ROLES, SEASONS, STATES, TYPES, addTags, formFromItem,
+  AREAS, AVAILABILITY, CURRENCIES, CONDITIONS, PRIORITIES, ROLES, SEASONS, STATES, TYPES, addTags, formFromItem,
   payloadFromForm, showsCare,
 } from "./logic.js";
 import Material from "./Material.jsx";
@@ -101,7 +101,8 @@ export default function ItemForm({ item, defaults, riskTags, materials, onClose,
         <Field label="Размер"><input value={form.size} onChange={set("size")} maxLength={60} /></Field>
         <Material value={form.material} known={materials} onChange={choose("material")} />
         <Field label="Состав" hint="проценты, плотность" wide><textarea rows={2} value={form.composition} onChange={set("composition")} maxLength={8000} /></Field>
-        <Field label="Цена покупки, ₽"><input inputMode="decimal" value={form.purchase_price} onChange={set("purchase_price")} /></Field>
+        <Field label="Цена покупки"><input inputMode="decimal" value={form.purchase_price} onChange={set("purchase_price")} /></Field>
+        <Select label="Валюта" value={form.currency} onChange={choose("currency")} options={choices(CURRENCIES)} />
         <Field label="Дата покупки"><input type="date" value={form.purchased_on} onChange={set("purchased_on")} /></Field>
         {form.state === "wishlist"
           ? <Field label="Номер покупки" hint="по нему образы находят вещь"><input inputMode="numeric" value={form.purchase_no} onChange={set("purchase_no")} /></Field> : null}
@@ -128,7 +129,8 @@ export default function ItemForm({ item, defaults, riskTags, materials, onClose,
           <>
             <Field label="Ссылка на магазин" wide><input type="url" inputMode="url" placeholder="https://…" value={form.link_url} onChange={set("link_url")} /></Field>
             <Field label="Магазин"><input value={form.link_shop} onChange={set("link_shop")} /></Field>
-            <Field label="Цена по ссылке, ₽"><input inputMode="decimal" value={form.link_price} onChange={set("link_price")} /></Field>
+            <Field label="Цена по ссылке"><input inputMode="decimal" value={form.link_price} onChange={set("link_price")} /></Field>
+            <Select label="Валюта по ссылке" value={form.link_currency} onChange={choose("link_currency")} options={choices(CURRENCIES)} />
           </>
         ) : (
           <div className="field field-wide">

@@ -92,7 +92,8 @@ def test_item_crud_links_analogs_and_cost(api):
     assert [i["id"] for i in card["analogs"]] == [b]
 
     cost = api.get("/api/obraz/look-cost", params=[("ids", a), ("ids", b)]).json()
-    assert cost == {"count": 2, "total": 10.5, "from_links": 15, "unpriced": []}
+    assert cost == {"count": 2, "total": 10.5, "total_approx": False, "total_other": {}, "from_links": 15,
+                    "from_links_approx": False, "from_links_other": {}, "unpriced": []}
 
     assert api.delete(f"/api/obraz/items/{a}/analogs/{b}").status_code == 200
     assert api.delete(f"/api/obraz/links/{link.json()['id']}").status_code == 200
@@ -192,7 +193,8 @@ def test_new_item_fields_and_verdicts(api):
     assert api.put(path).status_code == 200                     # no body: just the pair
     assert api.put(path, json={"verdict": "fits", "price": 12, "price_date": "2026-03-01", "shop": "А"}).status_code == 200
     pair = api.get(f"/api/obraz/items/{item['id']}").json()["analogs"][0]["pair"]
-    assert pair == {"verdict": "fits", "verdict_reason": None, "price": 12.0, "price_date": "2026-03-01", "shop": "А"}
+    assert pair == {"verdict": "fits", "verdict_reason": None, "price": 12.0, "price_date": "2026-03-01", "shop": "А",
+                    "currency": "RUB", "rub": 12.0, "rate_date": None}
 
 
 

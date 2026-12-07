@@ -1,5 +1,5 @@
 import React from "react";
-import { AVAILABILITY, PRIORITIES, TYPES, itemsWord, money, moneyShort, priceOf } from "../logic.js";
+import { AVAILABILITY, PRIORITIES, TYPES, costText, itemsWord, money, sumText } from "../logic.js";
 import { Dot, Empty, Icon, PageTitle, PaletteBar, SectionTitle } from "../ui.jsx";
 
 function Metric({ label, value, note, accent }) {
@@ -50,7 +50,7 @@ function Shortage({ item, onOpen }) {
         <span className="line-name">{item.name}</span>
         <span className="line-sub">
           {analog
-            ? `Аналог${analog.state === "wishlist" ? " из вишлиста" : ""}: ${analog.name}${analog.price === null ? "" : ` · ${money(analog.price)}`}`
+            ? `Аналог${analog.state === "wishlist" ? " из вишлиста" : ""}: ${analog.name}${analog.price === null ? "" : ` · ${costText(analog)}`}`
             : "Аналогов пока нет"}
         </span>
       </span>
@@ -89,11 +89,11 @@ export default function Overview({ summary, onOpen, onAdd }) {
         <>
           <section className="metrics" aria-label="Сводка">
             <Metric label="Вещей" value={owned.count} note={`носится ${owned.in_use} · в починке ${owned.repair}`} />
-            <Metric label="Стоимость гардероба" value={moneyShort(owned.cost)}
+            <Metric label="Стоимость гардероба" value={sumText(owned, true)}
               note={owned.priced ? `в среднем ${money(Math.round(owned.cost / owned.priced))}` : "цены не заполнены"} />
             <Metric label="Заканчивается" accent value={shortage.length}
               note={missing.out.length ? `нет в наличии: ${missing.out.length}` : "всё на месте"} />
-            <Metric label="Вишлист" value={wishlist.count} note={`${money(wishlist.cost)} · в приоритете\u00a0${wishlist.top_priority}`} />
+            <Metric label="Вишлист" value={wishlist.count} note={`${sumText(wishlist)} · в приоритете\u00a0${wishlist.top_priority}`} />
           </section>
 
           <div className="columns">
@@ -111,7 +111,7 @@ export default function Overview({ summary, onOpen, onAdd }) {
                     <span className="line-name">{item.name}</span>
                     <span className="line-sub label">{item.priority ? `приоритет · ${PRIORITIES[item.priority]}` : TYPES[item.type]}</span>
                   </span>
-                  <span className="price">{money(priceOf(item))}</span>
+                  <span className="price">{costText(item.cost)}</span>
                 </button>
               )) : targets.length ? null : <p className="muted">Вишлист пуст.</p>}
               {missing.wishlist.length > 5 ? <a className="more" href="#/wishlist">Весь вишлист: {itemsWord(missing.wishlist.length)}</a> : null}
@@ -124,7 +124,7 @@ export default function Overview({ summary, onOpen, onAdd }) {
                 <div className="cat-row" key={t.type}>
                   <span className="cat-name">{t.label}</span>
                   <span className="cat-track" aria-hidden="true"><span className="cat-fill" style={{ width: `${(t.have / most) * 100}%` }} /></span>
-                  <span className="cat-meta">{t.have} · {money(t.cost)}</span>
+                  <span className="cat-meta">{t.have} · {sumText(t)}</span>
                 </div>
               )) : <p className="muted">Пока нет вещей в наличии.</p>}
             </Panel>

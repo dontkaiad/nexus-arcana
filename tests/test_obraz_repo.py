@@ -144,7 +144,8 @@ def test_look_cost_splits_paid_estimated_and_unpriced():
         repo.add_link(MARK, wanted["id"], {"url": "https://example.invalid/w", "price": price})
     unknown = make()
     cost = repo.look_cost(MARK, [paid["id"], wanted["id"], unknown["id"], paid["id"]])
-    assert cost == {"count": 3, "total": Decimal("100.50"), "from_links": Decimal("50.00"),
+    assert cost == {"count": 3, "total": Decimal("100.50"), "total_approx": False, "total_other": {},
+                    "from_links": Decimal("50.00"), "from_links_approx": False, "from_links_other": {},
                     "unpriced": [unknown["id"]]}
     with pytest.raises(ValueError):
         repo.look_cost(MARK, [])
@@ -271,15 +272,17 @@ def test_summary_money_palette_cat_risk_and_analogs():
 
     result = repo.summary(MARK)
     assert result["archived"] == 1
-    assert result["owned"] == {"count": 4, "cost": Decimal("150.00"), "priced": 2,
+    assert result["owned"] == {"count": 4, "cost": Decimal("150.00"), "approx": False, "cost_other": {}, "priced": 2,
                                "in_use": 3, "repair": 1, "discard": 0, "keepsake": 0}
-    assert result["wishlist"] == {"count": 2, "cost": Decimal("30.00"), "unpriced": 1, "top_priority": 1}
+    assert result["wishlist"] == {"count": 2, "cost": Decimal("30.00"), "approx": False, "cost_other": {},
+                                  "unpriced": 1, "top_priority": 1}
     assert {r["type"]: r["cost"] for r in result["by_type"]}["clothing"] == Decimal("150.00")
     assert result["palette"] == [{"color": "синий", "count": 2}, {"color": "белый", "count": 1}] or \
         result["palette"] == [{"color": "Синий", "count": 2}, {"color": "белый", "count": 1}]
     assert [(r["tag"].lower(), r["count"]) for r in result["cat_risk"]] == [("шерсть", 2), ("когти", 1)]
     assert result["missing"]["out"][0]["analogs"] == [
-        {"id": spare["id"], "name": "Крем Б", "state": "wishlist", "price": Decimal("30.00")}]
+        {"id": spare["id"], "name": "Крем Б", "state": "wishlist", "price": Decimal("30.00"), "currency": "RUB",
+         "rub": Decimal("30.00")}]
 
 
 def test_summary_of_nothing():
