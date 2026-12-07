@@ -150,7 +150,8 @@ test("care fields and the purchase number are sent only when the form shows them
   assert.equal(payloadFromForm(kept, { isNew: false }).payload.composition, "шерсть 100%");   // an edit never clears it
   const serum = formFromItem({ type: "care", name: "Сыворотка", state: "wishlist", seasons: [], cat_risk: [], areas: ["лицо"], purchase_no: 4, routine_order: 2, trust: "needs_check" });
   const payload = payloadFromForm(serum, { isNew: false }).payload;
-  assert.deepEqual([payload.areas, payload.purchase_no, payload.routine_order, payload.trust], [["лицо"], 4, 2, "needs_check"]);
+  assert.deepEqual([payload.areas, payload.purchase_no, payload.routine_order], [["лицо"], 4, 2]);
+  assert.ok(!("trust" in payload), "trust is not shown, so it is never sent and stays as it was");
   assert.ok("error" in payloadFromForm({ ...serum, purchase_no: "три" }, { isNew: false }));
   assert.deepEqual([parseCount(""), parseCount("12")], [null, 12]);
   assert.ok(Number.isNaN(parseCount("0")));

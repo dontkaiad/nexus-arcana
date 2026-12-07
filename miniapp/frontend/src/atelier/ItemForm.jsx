@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { api } from "./api.js";
 import {
-  AREAS, AVAILABILITY, CONDITIONS, PRIORITIES, ROLES, SEASONS, STATES, TRUST, TYPES, addTags, formFromItem,
+  AREAS, AVAILABILITY, CONDITIONS, PRIORITIES, ROLES, SEASONS, STATES, TYPES, addTags, formFromItem,
   payloadFromForm, showsCare,
 } from "./logic.js";
 import Material from "./Material.jsx";
@@ -116,8 +116,6 @@ export default function ItemForm({ item, defaults, riskTags, materials, onClose,
             <Field label="Порядок в рутине"><input inputMode="numeric" value={form.routine_order} onChange={set("routine_order")} /></Field>
           </>
         ) : null}
-        {!isNew && (item.source_id || item.trust !== "stated")
-          ? <Select label="Доверие" value={form.trust} onChange={choose("trust")} options={choices(TRUST)} /> : null}
         <Select label="Сезон" wide multiple value={form.seasons} onChange={choose("seasons")} placeholder="круглый год" options={choices(SEASONS)} />
         <CatRisk value={form.cat_risk} known={riskTags} onChange={choose("cat_risk")} />
         <Field label="Как носить" wide><textarea rows={3} value={form.wear_notes} onChange={set("wear_notes")} maxLength={2000} /></Field>

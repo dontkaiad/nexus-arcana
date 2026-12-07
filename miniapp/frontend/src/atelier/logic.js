@@ -26,7 +26,6 @@ export const MATERIALS = [
 export const MEASURE_UNITS = ["см", "мм", "кг", "EU", "размер"];   // mirrors obraz_tables.MEASURE_UNITS
 export const PROFILE = { color_type: "Цветотип", figure: "Фигура", wear_rules: "Правила ношения", palette: "Палитра" };
 export const VERDICTS = { fits: "подходит", backup: "запасной", unchecked: "не проверен", rejected: "отклонён" };   // best first
-export const TRUST = { stated: "сказано мной", ai_generated: "от ИИ", needs_check: "проверить" };
 export const TARGETS = {
   item: "вещь", wishlist: "вишлист", routine: "рутина", profile: "профиль", guide: "гайд", measure: "замер",
   look: "образ", target: "норма гардероба", service: "услуга", unmapped: "без места",
@@ -157,7 +156,7 @@ export function formFromItem(item, defaults = {}) {
     link_url: "", link_shop: "", link_price: "",
     opened_on: source.opened_on || "", expires_on: source.expires_on || "", areas: [...(source.areas || [])],
     routine_order: source.routine_order ? String(source.routine_order) : "",
-    purchase_no: source.purchase_no ? String(source.purchase_no) : "", trust: source.trust || "", role: source.role || "",
+    purchase_no: source.purchase_no ? String(source.purchase_no) : "", role: source.role || "",
   };
   for (const key of [...TEXT_FIELDS, ...CARE_TEXT]) form[key] = source[key] || "";
   return { ...form, ...defaults };
@@ -239,7 +238,6 @@ export function payloadFromForm(form, { isNew }) {
     if (Number.isNaN(number)) return { error: "Номер покупки — целое число" };
     payload.purchase_no = number;
   }
-  if (!isNew && form.trust) payload.trust = form.trust;
   // an empty condition is not sent: the server keeps the current one or picks "in use" for an owned item
   if (form.state === "wishlist" || form.state === "rejected") payload.condition = null;
   else if (form.condition) payload.condition = form.condition;

@@ -1,5 +1,5 @@
 import React from "react";
-import { TRUST, groupRoutines } from "../logic.js";
+import { groupRoutines } from "../logic.js";
 import { Empty, PageTitle, SectionTitle } from "../ui.jsx";
 import { LookTabs } from "./Looks.jsx";
 
@@ -22,7 +22,6 @@ function Routine({ routine, onOpen }) {
         ))}
       </ol>
       {routine.notes ? <p className="prewrap">{routine.notes}</p> : null}
-      {routine.trust !== "stated" ? <span className="badge">{TRUST[routine.trust]}</span> : null}
     </article>
   );
 }

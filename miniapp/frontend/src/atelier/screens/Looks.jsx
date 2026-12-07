@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { SEASONS, STATES, TRUST, money, plural } from "../logic.js";
+import { SEASONS, STATES, money, plural } from "../logic.js";
 import { Dot, Empty, Icon, PageTitle } from "../ui.jsx";
 
 function Entry({ entry, onOpen }) {
@@ -71,7 +71,6 @@ export default function Looks({ looks, onOpen }) {
                       {look.entries.map((entry) => <Entry key={entry.position} entry={entry} onOpen={onOpen} />)}
                     </ol>
                     {look.notes ? <p className="prewrap">{look.notes}</p> : null}
-                    {look.trust !== "stated" ? <span className="badge">{TRUST[look.trust]}</span> : null}
                   </>
                 ) : null}
               </article>

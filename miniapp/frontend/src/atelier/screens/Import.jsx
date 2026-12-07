@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { api, loadImport } from "../api.js";
 import {
-  IMPORT_STATUSES, ORIGINS, TARGETS, TARGET_FIELDS, TRUST, commitError, draftFields, draftTitle, enumFor,
+  IMPORT_STATUSES, ORIGINS, TARGETS, TARGET_FIELDS, commitError, draftFields, draftTitle, enumFor,
   fieldLabel, linesOf, listFor, listOptions, payloadFromFields, plural, retargetFields, showValue,
 } from "../logic.js";
 import Material from "../Material.jsx";
@@ -33,7 +33,6 @@ function SourceText({ id, onClose }) {
 
 function Editor({ row, materials, onSaved, onShowSource }) {
   const [target, setTarget] = useState(row.target_type);
-  const [trust, setTrust] = useState(row.trust);
   const [notes, setNotes] = useState(row.notes || "");
   const [fields, setFields] = useState(() => draftFields(row.payload));
   const [error, setError] = useState("");
@@ -45,7 +44,7 @@ function Editor({ row, materials, onSaved, onShowSource }) {
     try {
       await api(`/import/staging/${row.id}`, {
         method: "PATCH",
-        body: { target_type: target, trust, notes: notes.trim() || null, payload, ...(status ? { status } : {}) },
+        body: { target_type: target, notes: notes.trim() || null, payload, ...(status ? { status } : {}) },
       });
       setError("");
       await onSaved();
@@ -56,7 +55,6 @@ function Editor({ row, materials, onSaved, onShowSource }) {
     <form className="inline-form draft-editor" aria-label="Правка черновика" onSubmit={(e) => { e.preventDefault(); save(); }} noValidate>
       <Select label="Куда записать" value={target} options={choices(TARGETS)}
         onChange={(next) => { setTarget(next); setFields((old) => retargetFields(old, next)); }} />
-      <Select label="Доверие" value={trust} onChange={setTrust} options={choices(TRUST)} />
       {fields.map((field, index) => {
         const write = (text) => setFields(fields.map((f, i) => (i === index ? { ...f, text } : f)));
         const change = (e) => write(e.target.value);
@@ -184,11 +182,10 @@ function Drafts({ data, materials, filters, setFilters, reload, changed, onShowS
                 onClick={() => setOpen(open === row.id ? null : row.id)}>
                 <span className="grow min0">
                   <span className="line-name">{draftTitle(row)}</span>
-                  <span className="meta">{[TARGETS[row.target_type], titles.get(row.source_id), row.source_ref,
-                    row.trust === "stated" ? "" : TRUST[row.trust],
-                    row.confidence === null ? "" : `уверенность ${Math.round(row.confidence * 100)}%`].filter(Boolean).join(" · ")}</span>
+                  <span className="meta">{[TARGETS[row.target_type], titles.get(row.source_id), row.source_ref].filter(Boolean).join(" · ")}</span>
                   {row.error ? <span className="draft-error">Не записалось: {commitError(row.error)}</span> : null}
                 </span>
+                {row.trust === "needs_check" ? <span className="badge">проверить</span> : null}
                 <span className={`badge status-draft-${row.status}`}>{IMPORT_STATUSES[row.status]}</span>
               </button>
             </div>
@@ -242,9 +239,9 @@ function Conflicts({ conflicts, onOpen }) {
         <section className="panel conflict" key={conflict.id}>
           <SectionTitle>{conflict.title}</SectionTitle>
           <div className="meta">{TARGETS[conflict.target_type]} · старая версия из «{conflict.source_title}», {priorityLabel(conflict.source_priority)}{conflict.source_ref ? ` · ${conflict.source_ref}` : ""}</div>
-          {conflict.fields.length === 0 ? <p className="muted">Расхождений нет: то же самое, что записано.</p> : (
+          {conflict.fields.every((f) => f.field === "trust") ? <p className="muted">Расхождений нет: то же самое, что записано.</p> : (
             <dl className="diff">
-              {conflict.fields.map((f) => (
+              {conflict.fields.filter((f) => f.field !== "trust").map((f) => (
                 <div key={f.field}>
                   <dt className="label">{fieldLabel(f.field, conflict.target_type)}</dt>
                   <dd><span className="meta">сейчас</span> {showValue(f.current, f.field, conflict.target_type)}</dd>

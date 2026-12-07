@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { api } from "./api.js";
 import {
-  AVAILABILITY, CONDITIONS, PRIORITIES, ROLES, SEASONS, STATES, TRUST, TYPES, VERDICTS, bucketOf, day, fieldLabel,
+  AVAILABILITY, CONDITIONS, PRIORITIES, ROLES, SEASONS, STATES, TYPES, VERDICTS, bucketOf, day, fieldLabel,
   historyOf, isHttpUrl, money, parsePrice, priceOf, promoText, shopFromUrl, showValue, today,
 } from "./logic.js";
 import Select, { choices } from "./Select.jsx";
@@ -189,7 +189,6 @@ export default function ItemCard({ item, allItems, changed, onOpen }) {
         {item.priority ? <span className="tag">приоритет: {PRIORITIES[item.priority]}</span> : null}
         {item.purchase_no ? <span className="tag">покупка № {item.purchase_no}</span> : null}
         {item.role ? <span className="tag">{ROLES[item.role]}</span> : null}
-        {item.trust !== "stated" ? <span className="tag tag-accent">{TRUST[item.trust]}</span> : null}
       </div>
       {facts.length ? <div className="meta">{facts.join(" · ")}</div> : null}
       {care.length ? (
