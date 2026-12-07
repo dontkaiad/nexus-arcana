@@ -5,13 +5,31 @@ export const TYPES = {
   clothing: "одежда", shoes: "обувь", jewelry: "украшения", perfume: "парфюм",
   hygiene: "гигиена", care: "уход", accessory: "аксессуар",
 };
-export const STATES = { owned: "есть", wishlist: "вишлист", archived: "архив" };
+export const STATES = { owned: "есть", wishlist: "вишлист", archived: "архив", rejected: "не брать" };
+export const ROLES = { primary: "основное", backup: "запасное", avoid: "не использовать" };
+export const SCHEDULES = {                                           // in the order they are shown
+  daily_am: "Каждое утро", daily_pm: "Каждый вечер", every_n_days: "Раз в несколько дней", weekly: "Раз в неделю",
+  monthly: "Раз в месяц", rare: "Редко",
+};
+export const SERVICE_KINDS = { salon: "салон", master: "мастер", atelier: "ателье", clinic: "клиника" };
+export const SERVICE_STATUSES = { found: "нашла", contacted: "связалась", used: "пользовалась" };
+export const DATE_PRECISION = { exact: "точная", approx: "примерная" };
 export const CONDITIONS = { in_use: "носится", repair: "в починке", discard: "на выброс", keepsake: "память" };
 export const AVAILABILITY = { in_stock: "есть", running_low: "заканчивается", out: "нет в наличии" };
 export const SEASONS = { winter: "зима", spring: "весна", summer: "лето", autumn: "осень" };
 export const PRIORITIES = { 1: "высокий", 2: "средний", 3: "низкий" };
 export const MEASURE_UNITS = ["см", "мм", "кг", "EU", "размер"];   // mirrors obraz_tables.MEASURE_UNITS
 export const PROFILE = { color_type: "Цветотип", figure: "Фигура", wear_rules: "Правила ношения", palette: "Палитра" };
+export const VERDICTS = { fits: "подходит", backup: "запасной", unchecked: "не проверен", rejected: "отклонён" };   // best first
+export const TRUST = { stated: "сказано мной", ai_generated: "от ИИ", needs_check: "проверить" };
+export const TARGETS = {
+  item: "вещь", wishlist: "вишлист", routine: "рутина", profile: "профиль", guide: "гайд", measure: "замер",
+  look: "образ", target: "норма гардероба", service: "услуга", unmapped: "без места",
+};
+export const IMPORT_STATUSES = { pending: "ждёт", approved: "одобрен", rejected: "отклонён", committed: "записан", legacy: "в конфликтах" };
+export const ORIGINS = { notion: "Notion", gdrive: "Google Drive", file: "файл" };
+export const AREAS = ["волосы", "лицо", "тело", "руки", "ногти", "ноги", "губы", "зубы"];
+export const CARE_TYPES = ["care", "hygiene", "perfume"];
 // sidebar sections that are the items list narrowed to a few types
 export const GROUPS = {
   jewelry: { title: "Украшения и парфюм", types: ["jewelry", "perfume"] },
@@ -26,7 +44,7 @@ export const BUCKETS = [
 /** The status section an item belongs to. An owned item without a condition is in use. */
 export function bucketOf(item) {
   if (item.state === "owned") return item.condition || "in_use";
-  return item.state === "wishlist" ? "wishlist" : "archived";
+  return item.state;
 }
 
 export function plural(n, one, few, many) {
@@ -46,10 +64,11 @@ export function moneyShort(value) {
   return `${new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 1 }).format(value / 1000)} тыс.`;
 }
 
-/** The paid price, else the cheapest shop link, else null (same rule as the backend). */
+/** The paid price, else the cheapest shop link that was not rejected, else null (same rule as the backend). */
 export function priceOf(item) {
   if (item.purchase_price !== null && item.purchase_price !== undefined) return item.purchase_price;
-  const prices = (item.links || []).map((l) => l.price).filter((p) => p !== null && p !== undefined);
+  const prices = (item.links || []).filter((l) => l.verdict !== "rejected")
+    .map((l) => l.price).filter((p) => p !== null && p !== undefined);
   return prices.length ? Math.min(...prices) : null;
 }
 
@@ -108,7 +127,19 @@ export const hasFilters = (filters) => Object.keys(NO_FILTERS).some((key) => fil
 
 // ── item form ────────────────────────────────────────────────────────────────
 
-const TEXT_FIELDS = ["brand", "color", "wear_notes", "care_notes", "why_this", "usage_notes", "notes"];
+const TEXT_FIELDS = ["brand", "color", "size", "material", "wear_notes", "care_notes", "why_this", "usage_notes", "replace_when", "notes"];
+const CARE_TEXT = ["composition", "volume", "usage_frequency"];
+
+/** The care fields are offered for care types and wherever one of them is already filled. */
+export const showsCare = (form) => CARE_TYPES.includes(form.type)
+  || [...CARE_TEXT, "opened_on", "expires_on", "routine_order"].some((key) => form[key]) || form.areas.length > 0;
+
+/** "3" → 3; empty → null; anything else → NaN. */
+export function parseCount(text) {
+  const cleaned = String(text ?? "").trim();
+  if (cleaned === "") return null;
+  return /^[1-9]\d{0,5}$/.test(cleaned) ? Number(cleaned) : NaN;
+}
 
 export function formFromItem(item, defaults = {}) {
   const source = item || {};
@@ -119,8 +150,11 @@ export function formFromItem(item, defaults = {}) {
     cat_risk: [...(source.cat_risk || [])], purchased_on: source.purchased_on || "",
     purchase_price: source.purchase_price === null || source.purchase_price === undefined ? "" : String(source.purchase_price),
     link_url: "", link_shop: "", link_price: "",
+    opened_on: source.opened_on || "", expires_on: source.expires_on || "", areas: [...(source.areas || [])],
+    routine_order: source.routine_order ? String(source.routine_order) : "",
+    purchase_no: source.purchase_no ? String(source.purchase_no) : "", trust: source.trust || "", role: source.role || "",
   };
-  for (const key of TEXT_FIELDS) form[key] = source[key] || "";
+  for (const key of [...TEXT_FIELDS, ...CARE_TEXT]) form[key] = source[key] || "";
   return { ...form, ...defaults };
 }
 
@@ -173,12 +207,25 @@ export function payloadFromForm(form, { isNew }) {
     type: form.type, name, state: form.state, seasons: form.seasons,
     cat_risk: form.cat_risk,
     purchase_price: price, purchased_on: form.purchased_on || null,
-    availability: form.availability || null,
+    availability: form.availability || null, role: form.role || null,
     priority: form.state === "wishlist" && form.priority ? Number(form.priority) : null,
   };
   for (const key of TEXT_FIELDS) payload[key] = form[key].trim() || null;
+  // fields the form does not show are not sent, so editing never clears them
+  if (showsCare(form)) {
+    const order = parseCount(form.routine_order);
+    if (Number.isNaN(order)) return { error: "Порядок в рутине — целое число" };
+    for (const key of CARE_TEXT) payload[key] = form[key].trim() || null;
+    Object.assign(payload, { opened_on: form.opened_on || null, expires_on: form.expires_on || null, areas: form.areas, routine_order: order });
+  }
+  if (form.state === "wishlist") {
+    const number = parseCount(form.purchase_no);
+    if (Number.isNaN(number)) return { error: "Номер покупки — целое число" };
+    payload.purchase_no = number;
+  }
+  if (!isNew && form.trust) payload.trust = form.trust;
   // an empty condition is not sent: the server keeps the current one or picks "in use" for an owned item
-  if (form.state === "wishlist") payload.condition = null;
+  if (form.state === "wishlist" || form.state === "rejected") payload.condition = null;
   else if (form.condition) payload.condition = form.condition;
   if (isNew) {
     for (const [key, value] of Object.entries(payload)) {
@@ -196,6 +243,18 @@ export function payloadFromForm(form, { isNew }) {
 // ── card and profile ─────────────────────────────────────────────────────────
 
 export const day = (iso) => (iso ? iso.slice(0, 10).split("-").reverse().join(".") : "");
+
+export const promoText = (until, now = today()) => (until ? `${until >= now ? "акция до" : "акция кончилась"} ${day(until)}` : "");
+
+export const measureDay = (row) => `${row.date_precision === "approx" ? "≈ " : ""}${day(row.measured_on)}`;
+
+/** Routines by how often they are done; the ones without a schedule come last. Empty groups are left out. */
+export function groupRoutines(routines) {
+  return [...Object.keys(SCHEDULES), null].map((kind) => ({
+    kind, title: kind ? SCHEDULES[kind] : "Без расписания",
+    routines: routines.filter((r) => (r.schedule_kind || null) === kind),
+  })).filter((group) => group.routines.length);
+}
 
 /** What is known about the item's past. There is no wear log yet. */
 export function historyOf(item) {
@@ -242,4 +301,134 @@ export function chartPoints(history, width, height, pad) {
 export function today(date = new Date()) {
   const pad = (n) => String(n).padStart(2, "0");
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
+// ── import drafts ────────────────────────────────────────────────────────────
+
+export const FIELD_LABELS = {
+  name: "Название", title: "Заголовок", type: "Тип вещи", brand: "Бренд", state: "Где она", condition: "Состояние",
+  color: "Цвет", seasons: "Сезоны", purchase_price: "Цена покупки", purchased_on: "Дата покупки",
+  wear_notes: "Как носить", care_notes: "Уход", cat_risk: "Кот-риск", why_this: "Почему эта",
+  usage_notes: "Как использую", availability: "Наличие", priority: "Приоритет", notes: "Заметки",
+  composition: "Состав", volume: "Объём", opened_on: "Вскрыто", expires_on: "Годен до", areas: "Область",
+  usage_frequency: "Частота", routine_order: "Порядок в рутине", purchase_no: "Номер покупки", links: "Ссылки",
+  analogs: "Аналоги", attrs: "Дополнительно", steps: "Шаги", periodicity: "Периодичность", section: "Секция",
+  content: "Текст", entries: "Список", body_md: "Текст", tags: "Теги", category: "Категория", item_name: "Вещь",
+  routine_name: "Рутина", value: "Значение", measured_on: "Дата замера", unit: "Единица", note: "Заметка",
+  scenario: "Сценарий", weather: "Погода", items: "Состав образа", text: "Исходный фрагмент",
+  url: "Ссылка", shop: "Магазин", price: "Цена", price_date: "Дата цены", checked_on: "Дата цены", verdict: "Вердикт",
+  verdict_reason: "Почему", free_text: "Своими словами", item_id: "Вещь №", links_from_import: "Ссылки из импорта",
+  analogs_from_import: "Аналоги из импорта", size: "Размер", material: "Материал", role: "Роль",
+  replace_when: "Когда менять", promo_until: "Акция до", target_qty: "Сколько нужно", spec: "Что именно",
+  kind: "Вид услуги", address: "Адрес", price_note: "Цены", valid_until: "Действует до", status: "Статус",
+  schedule_kind: "Расписание", every_n_days: "Каждые N дней", date_precision: "Точность даты",
+  steps_from_import: "Шаги из импорта", url_from_import: "Страница из импорта",
+};
+// the same key means something else for some targets
+const TARGET_LABELS = { routine: { condition: "Когда делать" } };
+export const fieldLabel = (key, target) => TARGET_LABELS[target]?.[key] || FIELD_LABELS[key] || key;
+
+const ITEM_ENUMS = { type: TYPES, state: STATES, condition: CONDITIONS, availability: AVAILABILITY, role: ROLES };
+const ENUMS = {
+  item: ITEM_ENUMS, wishlist: ITEM_ENUMS, profile: { section: PROFILE }, routine: { schedule_kind: SCHEDULES },
+  service: { kind: SERVICE_KINDS, status: SERVICE_STATUSES }, measure: { date_precision: DATE_PRECISION },
+};
+/** The choices of a draft field that takes only known codes, else null. */
+export const enumFor = (key, target) => ENUMS[target]?.[key] || null;
+
+// what can be added to a draft of each target: field → how it is edited
+export const TARGET_FIELDS = {
+  item: { name: "text", type: "text", brand: "text", color: "text", size: "text", material: "text", role: "text", replace_when: "long", notes: "long", composition: "long", volume: "text", areas: "lines", purchase_price: "number", purchase_no: "number", links: "json" },
+  routine: { name: "text", steps: "lines", schedule_kind: "text", every_n_days: "number", condition: "text", periodicity: "text", notes: "long" },
+  profile: { section: "text", content: "long", entries: "lines" },
+  guide: { title: "text", body_md: "long", tags: "lines", category: "text", item_name: "text" },
+  measure: { name: "text", value: "number", measured_on: "text", date_precision: "text", unit: "text", note: "text" },
+  target: { category: "text", spec: "text", target_qty: "number", note: "long" },
+  service: { kind: "text", name: "text", url: "text", address: "text", price_note: "long", valid_until: "text", status: "text", notes: "long" },
+  look: { title: "text", scenario: "long", seasons: "lines", weather: "text", notes: "long", items: "json" },
+};
+TARGET_FIELDS.wishlist = TARGET_FIELDS.item;
+const LONG = ["content", "body_md", "notes", "composition", "wear_notes", "care_notes", "why_this", "usage_notes", "text", "scenario"];
+
+export function fieldKind(key, value) {
+  if (Array.isArray(value)) return value.every((v) => typeof v === "string") ? "lines" : "json";
+  if (value !== null && typeof value === "object") return "json";
+  if (typeof value === "number") return "number";
+  return LONG.includes(key) || String(value ?? "").includes("\n") || String(value ?? "").length > 80 ? "long" : "text";
+}
+
+export function draftFields(payload) {
+  return Object.entries(payload).map(([key, value]) => {
+    const kind = fieldKind(key, value);
+    if (kind === "lines") return { key, kind, text: value.join("\n") };
+    if (kind === "json") return { key, kind, text: JSON.stringify(value, null, 2) };
+    return { key, kind, text: value === null ? "" : String(value) };
+  });
+}
+
+/** Edited fields → {payload} or {error}. An emptied field is removed from the draft. */
+export function payloadFromFields(fields) {
+  const payload = {};
+  for (const { key, kind, text } of fields) {
+    if (!text.trim()) continue;
+    if (kind === "lines") payload[key] = text.split("\n").map((line) => line.trim()).filter(Boolean);
+    else if (kind === "number") {
+      const number = Number(text.replace(/\s/g, "").replace(",", "."));
+      if (!Number.isFinite(number)) return { error: `${fieldLabel(key)}: только число` };
+      payload[key] = number;
+    } else if (kind === "json") {
+      try { payload[key] = JSON.parse(text); } catch { return { error: `${fieldLabel(key)}: это не похоже на JSON` }; }
+    } else payload[key] = kind === "long" ? text : text.trim();
+  }
+  return { payload };
+}
+
+// where the raw text of a fragment belongs once it gets a target
+const MAIN_TEXT = { guide: "body_md", profile: "content", item: "notes", wishlist: "notes", routine: "notes", look: "notes", measure: "note", target: "note", service: "notes" };
+
+export function retargetFields(fields, target) {
+  const key = MAIN_TEXT[target];
+  if (!key || fields.some((f) => f.key === key)) return fields;
+  return fields.map((f) => (f.key === "text" ? { ...f, key, kind: "long" } : f));
+}
+
+export function draftTitle(row) {
+  const p = row.payload || {};
+  const found = p.name || p.title || PROFILE[p.section] || p.section || p.category || p.text || Object.values(p).find((v) => typeof v === "string");
+  const text = String(found || "без названия").replace(/\s+/g, " ");
+  return text.length > 90 ? `${text.slice(0, 89)}…` : text;
+}
+
+export function showValue(value, key) {
+  if (key === "verdict" && VERDICTS[value]) return VERDICTS[value];
+  if (value === null || value === undefined || value === "" || (Array.isArray(value) && !value.length)) return "—";
+  if (Array.isArray(value)) return value.map((v) => showValue(v)).join(", ");
+  if (typeof value === "object") {
+    return Object.entries(value).filter(([, v]) => v !== null && v !== "").map(([k, v]) => `${fieldLabel(k)}: ${showValue(v, k)}`).join("; ") || "—";
+  }
+  return typeof value === "number" ? num(value) : String(value);
+}
+
+const COMMIT_ERRORS = {
+  "bad type": "не выбран тип вещи", "name is empty": "нет названия", "bad section": "неизвестная секция профиля",
+  "text too long": "текст не помещается в поле: сократи или запиши как гайд",
+  "too many list entries": "слишком много строк в списке", "choose a type first": "не выбрано, куда записать",
+  "purchase number is taken": "номер покупки уже занят",
+  "purchase number is for the wishlist": "номер покупки даётся только вишлисту",
+  "unknown measure type: add a unit to create it": "такого измерения нет: добавь поле «Единица»",
+  "another value is already recorded for this date": "на эту дату уже записано другое значение",
+  "price out of range": "цена вне допустимого", "value out of range": "значение вне допустимого",
+  "bad value step": "слишком точное значение", "bad season": "незнакомый сезон", "bad url": "ссылка не похожа на ссылку",
+  "guide text is empty": "у гайда нет текста", "empty entry in the formula": "в образе есть пустая строка",
+  "the database refused the value": "значение не принимается", "bad role": "выбери роль из списка",
+  "bad quantity": "нужно количество, от 1", "bad kind": "выбери вид услуги", "bad status": "выбери статус из списка",
+  "bad schedule": "выбери расписание из списка", "empty step": "в рутине есть пустой шаг",
+  "bad step": "шаг рутины записан не так", "bad date precision": "точность даты: точная или примерная",
+};
+
+/** Why a draft was not written, in words. Field errors come as "field: rule; field: rule". */
+export function commitError(text) {
+  if (COMMIT_ERRORS[text]) return COMMIT_ERRORS[text];
+  const fields = [...String(text).matchAll(/(?:^|; )([a-z_]+)(?:\.[\w.]+)?: /g)].map((m) => `«${fieldLabel(m[1])}»`);
+  return fields.length ? `проверь поле ${[...new Set(fields)].join(", ")}` : text;
 }

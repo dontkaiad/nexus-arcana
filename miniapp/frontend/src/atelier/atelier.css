@@ -246,4 +246,63 @@ a.tag, button.tag { min-height: 44px; }
   .side-nav a[aria-current="page"] { background: var(--selected); color: var(--accent); }
   .side .filters { border-top: 1px solid var(--line-2); padding-top: 18px; }
 }
+/* ── variants, looks, import ────────────────────────────────────────────── */
+.nowrap { white-space: nowrap; }
+.prewrap { white-space: pre-wrap; overflow-wrap: anywhere; }
+.break { overflow-wrap: anywhere; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.verdict { display: block; margin-top: 4px; }
+.badge.verdict-fits { background: var(--fill); color: var(--text); }
+.badge.verdict-backup, .badge.verdict-unchecked { background: transparent; color: var(--muted); border: 1px solid var(--line-3); }
+.badge.verdict-rejected { background: transparent; color: var(--muted); border: 1px dashed var(--line-3); }
+.dimmed .link-shop { color: var(--muted); text-decoration: line-through; }
+.variant { padding: 4px 0 8px; border-bottom: 1px solid var(--line); }
+
+.look-list, .coverage { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); gap: 12px; align-items: start; }
+.coverage .panel { gap: 10px; }
+.look .line-btn { border-bottom: 0; }
+.entries { list-style: none; margin: 0; padding: 0; }
+.entry { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 52px; padding: 8px 0; border-top: 1px solid var(--line); text-align: left; }
+
+.segments { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+.segments a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 14px; border: 1px solid var(--line-2); border-radius: 3px; color: var(--text); text-decoration: none; font-size: 14px; }
+.segments a[aria-current="page"] { border-color: var(--accent-line); background: var(--selected); color: var(--accent); }
+.import-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-bottom: 12px; }
+.bulk { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 10px; }
+.check-all, .draft-check { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-width: 44px; min-height: 44px; flex: none; cursor: pointer; }
+.check-all input, .draft-check input { width: 20px; height: 20px; min-height: 0; padding: 0; accent-color: var(--fill); }
+.drafts { list-style: none; margin: 0 0 12px; padding: 0; }
+.draft { border-bottom: 1px solid var(--line); }
+.draft-line { display: flex; align-items: flex-start; gap: 4px; }
+.draft-line > .draft-check { min-height: 52px; }
+.draft-line .line-btn { border-bottom: 0; min-width: 0; }
+.draft-line .line-btn:disabled { cursor: default; color: var(--text); }
+.draft .line-name, .draft .meta { overflow-wrap: anywhere; }
+.draft-editor { padding: 4px 0 16px 48px; }
+.draft-error { display: block; margin-top: 4px; font-size: 13px; color: var(--accent); overflow-wrap: anywhere; }
+.badge.status-draft-pending, .badge.status-draft-rejected, .badge.status-draft-legacy { background: transparent; color: var(--muted); border: 1px solid var(--line-3); }
+.badge.status-draft-approved { background: var(--fill); color: var(--text); }
+.notice { margin: 0 0 12px; color: var(--muted); }
+.warning { margin: 0 0 12px; padding: 12px 14px; border: 1px solid var(--accent); border-radius: 3px; background: var(--selected); }
+.source-text { margin: 12px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font: 400 13px/1.6 var(--f-mono); }
+.diff { margin: 0; }
+.diff > div { padding: 8px 0; border-top: 1px solid var(--line); }
+.diff dd { margin: 4px 0 0; overflow-wrap: anywhere; }
+.diff dd .meta { display: inline; margin-right: 6px; }
+.diff dd.old { color: var(--muted); }
+
+@media (max-width: 699px) { .draft-editor { padding-left: 0; } }
+@media (max-width: 400px) { .tabbar a { font-size: 10px; letter-spacing: 0; } }
+
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+
+/* routines, wardrobe targets, rejected candidates */
+.routine-group { display: grid; gap: 12px; margin-bottom: 24px; }
+.routine { display: grid; gap: 8px; align-content: start; }
+.routine h3 { margin: 0; }
+.steps { margin: 0; padding-left: 22px; display: grid; gap: 8px; }
+.steps li > * + * { margin-left: 8px; }
+.target { display: flex; align-items: flex-start; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.sub-label { margin-top: 12px; }
+.rejected { margin-top: 16px; }
+@media (min-width: 1100px) { .only-narrow { display: none; } }

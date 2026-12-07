@@ -21,6 +21,20 @@ function Panel({ title, children, className = "" }) {
   );
 }
 
+/** A wardrobe target that is not met yet, with what was counted towards it. */
+function Target({ target }) {
+  return (
+    <div className="target">
+      <span className="grow min0">
+        <span className="line-name">{target.spec ? `${target.category}: ${target.spec}` : target.category}</span>
+        {target.matched.length ? <span className="line-sub">засчитано: {target.matched.map((i) => i.name).join(", ")}</span> : null}
+        {target.note ? <span className="line-sub">{target.note}</span> : null}
+      </span>
+      <span className="badge nowrap">есть {target.have} из {target.target_qty}</span>
+    </div>
+  );
+}
+
 function Shortage({ item, onOpen }) {
   const analog = item.analogs[0];
   return (
@@ -44,7 +58,9 @@ export default function Overview({ summary, onOpen, onAdd }) {
   const shortage = [...missing.out, ...missing.running_low];
   const types = summary.by_type.filter((t) => t.have);
   const most = Math.max(1, ...types.map((t) => t.have));
-  const nothing = !summary.total && !summary.archived;
+  const targets = summary.targets || [];
+  const unmet = targets.filter((t) => t.have < t.target_qty);
+  const nothing = !summary.total && !summary.archived && !targets.length;
 
   return (
     <>
@@ -79,6 +95,9 @@ export default function Overview({ summary, onOpen, onAdd }) {
                 : <p className="muted">Всё на месте.</p>}
             </Panel>
             <Panel title="Чего не хватает">
+              {unmet.map((target) => <Target key={target.id} target={target} />)}
+              {targets.length && !unmet.length ? <p className="muted">По плану гардероба всё есть.</p> : null}
+              {targets.length && missing.wishlist.length ? <div className="label sub-label">Из вишлиста</div> : null}
               {missing.wishlist.length ? missing.wishlist.slice(0, 5).map((item) => (
                 <button type="button" className="line-btn" key={item.id} onClick={() => onOpen(item.id)}>
                   <span className="grow min0">
@@ -87,7 +106,7 @@ export default function Overview({ summary, onOpen, onAdd }) {
                   </span>
                   <span className="price">{money(priceOf(item))}</span>
                 </button>
-              )) : <p className="muted">Вишлист пуст.</p>}
+              )) : targets.length ? null : <p className="muted">Вишлист пуст.</p>}
               {missing.wishlist.length > 5 ? <a className="more" href="#/wishlist">Весь вишлист: {itemsWord(missing.wishlist.length)}</a> : null}
             </Panel>
           </div>

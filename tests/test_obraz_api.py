@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import delete
 
 from core.db import get_engine
+from core.repos import pg_obraz_import_repo as imports
 from core.repos.obraz_tables import metadata
 from miniapp.backend.app import app
 from miniapp.backend.auth import current_user_id
@@ -52,7 +53,7 @@ def test_every_obraz_route_requires_login():
         if response.status_code == 422:                      # body validation may answer first: no data leaks
             assert all(e["loc"][0] in ("body", "query") for e in response.json()["detail"])
     for method, path in routes:
-        if method == "GET" and "look" not in path:
+        if method == "GET" and not path.endswith(("look-cost", "lookup")):       # those need a query
             assert client.get(path).status_code == 401, path
 
 
@@ -136,3 +137,84 @@ def test_routines_profile_measurements(api):
     assert api.post("/api/obraz/measurements", json={**body, "unit": "кг"}).status_code == 422
     assert api.get("/api/obraz/measurements", params={"type_id": own.json()["id"]}).json()["total"] == 1
     assert api.delete(f"/api/obraz/measurements/{added.json()['id']}").status_code == 200
+
+
+def test_import_review_commit_and_reports(api):
+    assert api.get("/api/obraz/sources").json() == {"total": 0, "sources": []}
+    assert api.get("/api/obraz/import/coverage").json() == {"sources": [], "fragments": 0, "unmapped": 0}
+    assert api.get("/api/obraz/import/conflicts").json() == {"total": 0, "conflicts": []}
+    assert api.get("/api/obraz/looks").json() == {"total": 0, "looks": []}
+    assert api.get("/api/obraz/guides").json() == {"total": 0, "guides": []}
+
+    source_id = imports.load_document(MARK, {
+        "source": {"origin": "file", "title": "Пример", "priority": 1, "raw_text": "выдуманный текст"},
+        "fragments": [
+            {"target_type": "wishlist", "payload": {"type": "care", "name": "Бальзам", "purchase_no": 4}},
+            {"target_type": "unmapped", "payload": {"text": "хвост"}},
+            {"target_type": "look", "payload": {"title": "Выход", "items": [{"purchase_no": 4}]}},
+        ]})["source_id"]
+    assert api.get(f"/api/obraz/sources/{source_id}").json()["raw_text"] == "выдуманный текст"
+    assert api.get("/api/obraz/sources/999999999").status_code == 404
+
+    rows = api.get("/api/obraz/import/staging", params={"source_id": source_id}).json()["rows"]
+    assert len(rows) == 3 and "user_id" not in rows[0]
+    wish, tail, look = (r["id"] for r in rows)
+    assert api.get("/api/obraz/import/staging", params={"target_type": "unmapped"}).json()["total"] == 1
+    assert api.get("/api/obraz/import/staging", params={"status": "nope"}).status_code == 422
+    assert api.patch(f"/api/obraz/import/staging/{tail}", json={"status": "approved"}).status_code == 422
+    assert api.patch(f"/api/obraz/import/staging/{wish}", json={"notes": "проверено"}).json()["notes"] == "проверено"
+    assert api.patch("/api/obraz/import/staging/999999999", json={"notes": "x"}).status_code == 404
+
+    assert api.post("/api/obraz/import/status", json={"ids": [wish, tail, look], "status": "approved"}).json() == {
+        "changed": 2, "skipped": 1}
+    assert api.post("/api/obraz/import/commit", json={}).json() == {"committed": 2, "legacy": 0, "failed": []}
+    entry = api.get("/api/obraz/looks").json()["looks"][0]["entries"][0]
+    assert entry["item"]["name"] == "Бальзам" and entry["item"]["state"] == "wishlist"
+    coverage = api.get("/api/obraz/import/coverage").json()
+    assert coverage["unmapped"] == 1 and coverage["sources"][0]["by_status"] == {"pending": 1, "committed": 2}
+
+
+def test_new_item_fields_and_verdicts(api):
+    body = {"type": "care", "name": "Сыворотка", "state": "wishlist", "purchase_no": 1, "composition": "вода",
+            "volume": "30 мл", "opened_on": "2026-01-02", "expires_on": "2027-01-02", "areas": ["лицо"],
+            "usage_frequency": "вечером", "routine_order": 3, "attrs": {"k": "v"}}
+    item = api.post("/api/obraz/items", json=body).json()
+    assert {k: item[k] for k in body} == body and item["trust"] == "stated" and item["source_id"] is None
+    taken = api.post("/api/obraz/items", json={**body, "name": "Другая"})
+    assert taken.status_code == 422 and taken.json()["detail"] == "purchase number is taken"
+    assert api.patch(f"/api/obraz/items/{item['id']}", json={"source_id": 1}).status_code == 422
+    other = api.post("/api/obraz/items", json={"type": "care", "name": "Замена"}).json()
+    link = api.post(f"/api/obraz/items/{item['id']}/links", json={
+        "url": "https://example.invalid/s", "verdict": "backup", "verdict_reason": "дорого"}).json()
+    assert (link["verdict"], link["verdict_reason"]) == ("backup", "дорого")
+    assert api.patch(f"/api/obraz/links/{link['id']}", json={"verdict": "great"}).status_code == 422
+    path = f"/api/obraz/items/{item['id']}/analogs/{other['id']}"
+    assert api.put(path).status_code == 200                     # no body: just the pair
+    assert api.put(path, json={"verdict": "fits", "price": 12, "price_date": "2026-03-01", "shop": "А"}).status_code == 200
+    pair = api.get(f"/api/obraz/items/{item['id']}").json()["analogs"][0]["pair"]
+    assert pair == {"verdict": "fits", "verdict_reason": None, "price": 12.0, "price_date": "2026-03-01", "shop": "А"}
+
+
+
+def test_item_link_routine_and_measurement_extras_through_the_api(api):
+    item = api.post("/api/obraz/items", json={"type": "clothing", "name": "Проба", "state": "rejected", "role": "avoid",
+                                              "size": "S", "material": "лён", "replace_when": "сразу"}).json()
+    assert (item["state"], item["role"], item["size"]) == ("rejected", "avoid", "S")
+    assert api.get("/api/obraz/items").json()["total"] == 0
+    assert api.get("/api/obraz/items?state=rejected").json()["total"] == 1
+    assert api.patch(f"/api/obraz/items/{item['id']}", json={"role": "main"}).status_code == 422
+    link = api.post(f"/api/obraz/items/{item['id']}/links",
+                    json={"url": "https://example.invalid/p", "promo_until": "2026-04-01"}).json()
+    assert link["promo_until"] == "2026-04-01"
+    routine = api.post("/api/obraz/routines", json={"name": "Проба", "schedule_kind": "weekly",
+                                                    "steps": [{"text": "раз", "item_id": item["id"]}]}).json()
+    assert routine["steps"] == [{"order": 1, "text": "раз", "item_id": item["id"]}]
+    assert api.patch(f"/api/obraz/routines/{routine['id']}", json={"schedule_kind": "hourly"}).status_code == 422
+    assert api.post("/api/obraz/routines", json={"name": "Чужое", "steps": [{"text": "x", "item_id": 10**9}]}).status_code == 404
+    kind = api.get("/api/obraz/measure-types").json()["types"][0]["id"]
+    body = {"type_id": kind, "measured_on": "2026-01-05", "value": 100}
+    assert api.post("/api/obraz/measurements", json=body).json()["date_precision"] == "exact"
+    assert api.post("/api/obraz/measurements", json={**body, "date_precision": "approx"}).json()["date_precision"] == "approx"
+    assert api.post("/api/obraz/measurements", json={**body, "date_precision": "about"}).status_code == 422
+    assert api.get("/api/obraz/targets").json() == {"total": 0, "targets": []}
+    assert api.get("/api/obraz/services").json() == {"total": 0, "services": []}

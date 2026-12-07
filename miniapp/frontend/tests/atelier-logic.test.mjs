@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import {
   addTags, bucketOf, chartPoints, colorHex, formFromItem, groupMeasurements, historyOf, itemsWord, matches, money,
   moneyShort, moveIndex, num, parsePrice, payloadFromForm, priceOf, seasonOf, shopFromUrl, today, typeaheadIndex,
+  commitError, enumFor, fieldLabel, groupRoutines, measureDay, promoText, draftFields, draftTitle, parseCount, retargetFields, payloadFromFields, showValue, showsCare,
 } from "../src/atelier/logic.js";
 
 const item = (over = {}) => ({
@@ -134,3 +135,71 @@ test("season, today and plurals", () => {
   assert.equal(today(new Date(2026, 0, 5)), "2026-01-05");
   assert.deepEqual([1, 2, 5, 11, 21].map(itemsWord), ["1 вещь", "2 вещи", "5 вещей", "11 вещей", "21 вещь"]);
 });
+
+test("a rejected variant sets no price", () => {
+  assert.equal(priceOf({ links: [{ price: 1, verdict: "rejected" }, { price: 9, verdict: "unchecked" }] }), 9);
+  assert.equal(priceOf({ links: [{ price: 1, verdict: "rejected" }] }), null);
+});
+
+test("care fields and the purchase number are sent only when the form shows them", () => {
+  const plain = formFromItem({ type: "clothing", name: "Пальто", state: "owned", seasons: [], cat_risk: [] });
+  assert.equal(showsCare(plain), false);
+  const sent = payloadFromForm(plain, { isNew: false }).payload;
+  for (const key of ["composition", "areas", "opened_on", "purchase_no"]) assert.ok(!(key in sent), key);
+  const serum = formFromItem({ type: "care", name: "Сыворотка", state: "wishlist", seasons: [], cat_risk: [], areas: ["лицо"], purchase_no: 4, routine_order: 2, trust: "needs_check" });
+  const payload = payloadFromForm(serum, { isNew: false }).payload;
+  assert.deepEqual([payload.areas, payload.purchase_no, payload.routine_order, payload.trust], [["лицо"], 4, 2, "needs_check"]);
+  assert.ok("error" in payloadFromForm({ ...serum, purchase_no: "три" }, { isNew: false }));
+  assert.deepEqual([parseCount(""), parseCount("12")], [null, 12]);
+  assert.ok(Number.isNaN(parseCount("0")));
+});
+
+test("a draft survives the editor unchanged, and edits are typed back", () => {
+  const payload = { name: "Крем", purchase_price: 10.5, areas: ["лицо", "руки"], links: [{ url: "https://example.invalid" }], notes: "раз\nдва", "своё поле": "да" };
+  assert.deepEqual(payloadFromFields(draftFields(payload)).payload, payload);
+  const fields = draftFields({ name: "Крем", purchase_price: 1 });
+  assert.deepEqual(payloadFromFields([{ ...fields[0], text: " " }, { ...fields[1], text: "2,5" }]).payload, { purchase_price: 2.5 });
+  assert.ok("error" in payloadFromFields([{ key: "links", kind: "json", text: "[" }]));
+});
+
+test("why a draft was not written, in words", () => {
+  assert.equal(commitError("bad type"), "не выбран тип вещи");
+  assert.equal(commitError("opened_on: Input should be a valid date; links.0.price: Input should be a valid number"), "проверь поле «Вскрыто», «Ссылки»");
+  assert.equal(commitError("something new"), "something new");
+});
+
+test("the raw text follows the fragment into its new target", () => {
+  const fields = draftFields({ text: "хвост" });
+  assert.deepEqual(payloadFromFields(retargetFields(fields, "guide")).payload, { body_md: "хвост" });
+  assert.deepEqual(payloadFromFields(retargetFields(fields, "profile")).payload, { content: "хвост" });
+  assert.deepEqual(payloadFromFields(retargetFields(draftFields({ text: "а", notes: "б" }), "item")).payload, { text: "а", notes: "б" });
+  assert.equal(retargetFields(fields, "unmapped"), fields);
+});
+
+test("routines are grouped by how often they are done", () => {
+  const groups = groupRoutines([{ id: 1, schedule_kind: "weekly" }, { id: 2, schedule_kind: null }, { id: 3, schedule_kind: "daily_am" }]);
+  assert.deepEqual(groups.map((g) => [g.title, g.routines.map((r) => r.id)]),
+    [["Каждое утро", [3]], ["Раз в неделю", [1]], ["Без расписания", [2]]]);
+});
+
+test("promotions, approximate dates and draft choices", () => {
+  assert.equal(promoText("2026-03-05", "2026-03-05"), "акция до 05.03.2026");
+  assert.equal(promoText("2026-03-05", "2026-03-06"), "акция кончилась 05.03.2026");
+  assert.equal(promoText(null), "");
+  assert.equal(measureDay({ measured_on: "2026-01-02", date_precision: "approx" }), "≈ 02.01.2026");
+  assert.equal(measureDay({ measured_on: "2026-01-02", date_precision: "exact" }), "02.01.2026");
+  assert.equal(enumFor("kind", "service").atelier, "ателье");
+  assert.equal(enumFor("status", "item"), null);
+  assert.equal(fieldLabel("condition", "routine"), "Когда делать");
+  assert.equal(fieldLabel("condition", "item"), "Состояние");
+});
+
+test("draft titles and values in words", () => {
+  assert.equal(draftTitle({ payload: { name: "Крем" } }), "Крем");
+  assert.equal(draftTitle({ payload: { section: "figure" } }), "Фигура");
+  assert.equal(draftTitle({ payload: {} }), "без названия");
+  assert.equal(showValue([]), "—");
+  assert.equal(showValue([{ url: "https://example.invalid", price: 5 }]), "Ссылка: https://example.invalid; Цена: 5");
+  assert.equal(showValue({ verdict: "rejected" }), "Вердикт: отклонён");
+});
+

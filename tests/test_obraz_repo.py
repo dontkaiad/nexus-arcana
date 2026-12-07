@@ -166,7 +166,7 @@ def test_lookup_by_name_brand_type_and_notes():
 def test_routine_crud_keeps_step_order_and_repeats():
     routine = repo.create_routine(MARK, {"name": "Вечер", "steps": ["умыться", "крем", "умыться", " "],
                                          "periodicity": "ежедневно"})
-    assert routine["steps"] == ["умыться", "крем", "умыться"]
+    assert [(s["order"], s["text"]) for s in routine["steps"]] == [(1, "умыться"), (2, "крем"), (3, "умыться")]
     assert repo.update_routine(MARK, routine["id"], {"notes": "заметка"})["periodicity"] == "ежедневно"
     assert repo.update_routine(OTHER, routine["id"], {"notes": "x"}) is None
     assert repo.delete_routine(MARK, routine["id"]) is True and repo.list_routines(MARK) == []
@@ -193,7 +193,7 @@ def test_common_types_are_seeded_with_one_unit_each_and_no_values():
     assert [(t["name"], t["unit"]) for t in common] == [
         ("рост", "см"), ("обхват груди", "см"), ("под грудью", "см"), ("талия", "см"), ("бёдра", "см"),
         ("ширина плеч", "см"), ("обхват плеча", "см"), ("обхват бедра", "см"),
-        ("длина внутренней стороны ноги", "см"), ("длина стопы", "см"), ("размер обуви", "EU"), ("вес", "кг")]
+        ("длина внутренней стороны ноги", "см"), ("длина стопы", "см"), ("размер обуви", "EU"), ("вес", "кг"), ("обхват запястья", "см"), ("длина ладони", "см")]
     assert repo.list_measurements(MARK) == []
 
 

@@ -12,6 +12,7 @@ const PATHS = {
   down: "M6 9l6 6 6-6",
   right: "M9 6l6 6-6 6",
   check: "M5 12.5l4.5 4.5L19 7.5",
+  import: "M12 4v10M8 10l4 4 4-4M5 17v3h14v-3",
   filter: "M4 7h10M18 7h2M4 17h2M10 17h10M16 5v4M8 15v4",
   external: "M14 5h5v5M19 5l-8 8M17 14v5H5V7h5",
   trash: "M5 7h14M10 7V5h4v2M7 7l1 13h8l1-13",

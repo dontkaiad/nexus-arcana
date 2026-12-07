@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { api } from "../api.js";
-import { MEASURE_UNITS, chartPoints, day, groupMeasurements, num, parsePrice, today } from "../logic.js";
+import { MEASURE_UNITS, chartPoints, day, groupMeasurements, measureDay, num, parsePrice, today } from "../logic.js";
 import Select from "../Select.jsx";
 import { ConfirmButton, ErrorNote, Field, Icon, SectionTitle } from "../ui.jsx";
 
@@ -56,7 +56,7 @@ function NewType({ onSaved, onCancel }) {
 }
 
 export default function Measurements({ types, rows, changed }) {
-  const [form, setForm] = useState({ type: "", value: "", measured_on: today(), note: "" });
+  const [form, setForm] = useState({ type: "", value: "", measured_on: today(), note: "", approx: false });
   const [adding, setAdding] = useState(false);
   const [error, setError] = useState("");
   const [open, setOpen] = useState(null);
@@ -69,8 +69,8 @@ export default function Measurements({ types, rows, changed }) {
     if (!kind) return setError("Выбери измерение");
     if (value === null || Number.isNaN(value)) return setError("Значение — число");
     try {
-      await api("/measurements", { method: "POST", body: { type_id: kind.id, value, measured_on: form.measured_on, note: form.note.trim() || null } });
-      setForm({ ...form, value: "", note: "" });
+      await api("/measurements", { method: "POST", body: { type_id: kind.id, value, measured_on: form.measured_on, note: form.note.trim() || null, date_precision: form.approx ? "approx" : "exact" } });
+      setForm({ ...form, value: "", note: "", approx: false });
       setError("");
       await changed();
     } catch (err) { setError(err.message); }
@@ -89,7 +89,7 @@ export default function Measurements({ types, rows, changed }) {
               <Icon name={open === group.type_id ? "down" : "right"} size={18} />
               <span className="grow min0">
                 <span className="line-name">{group.name}</span>
-                <span className="meta">{day(group.latest.measured_on)}</span>
+                <span className="meta">{measureDay(group.latest)}</span>
               </span>
               {group.delta === null ? null : <span className="meta delta">{group.delta > 0 ? "+" : ""}{num(group.delta)}</span>}
               <span className="price">{num(group.latest.value)} {group.unit}</span>
@@ -98,7 +98,7 @@ export default function Measurements({ types, rows, changed }) {
             {open === group.type_id ? group.history.map((row) => (
               <div className="measure-row" key={row.id}>
                 <span className="grow min0">
-                  <span className="meta">{day(row.measured_on)}</span>
+                  <span className="meta">{measureDay(row)}</span>
                   {row.note ? <span className="line-sub">{row.note}</span> : null}
                 </span>
                 <span className="price">{num(row.value)} {group.unit}</span>
@@ -127,6 +127,10 @@ export default function Measurements({ types, rows, changed }) {
           action={{ label: "+ новое измерение", onSelect: () => setAdding(true) }} />
         <Field label={kind ? `Значение, ${kind.unit}` : "Значение"}><input inputMode="decimal" value={form.value} onChange={set("value")} /></Field>
         <Field label="Дата"><input type="date" value={form.measured_on} onChange={set("measured_on")} required /></Field>
+        <label className="check-all field-wide">
+          <input type="checkbox" checked={form.approx} onChange={(e) => setForm({ ...form, approx: e.target.checked })} />
+          <span>Дата примерная</span>
+        </label>
         <Field label="Заметка" wide><input value={form.note} onChange={set("note")} maxLength={300} /></Field>
         <ErrorNote>{error}</ErrorNote>
         <button type="submit" className="btn btn-fill">Записать замер</button>

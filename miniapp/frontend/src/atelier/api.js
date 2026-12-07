@@ -10,6 +10,12 @@ const MESSAGES = {
   "bad value step": "Не больше двух знаков после запятой; размер EU — целый или с половинкой",
   "type already exists": "Такое измерение уже есть",
   "item cannot be its own analog": "Вещь не может быть аналогом самой себя",
+  "purchase number is taken": "Этот номер покупки уже занят",
+  "purchase number is for the wishlist": "Номер покупки даётся только вещам из вишлиста",
+  "bad purchase number": "Номер покупки — целое число от 1",
+  "bad routine order": "Порядок в рутине — от 1 до 999",
+  "choose a type first": "Сначала выбери, куда это записать",
+  "already committed": "Этот черновик уже записан",
 };
 
 export async function api(path, { method = "GET", body } = {}) {
@@ -33,8 +39,9 @@ export async function api(path, { method = "GET", body } = {}) {
 
 /** Everything the screens show, in one go. */
 export async function loadAll() {
-  const [items, archive, summary, profile, types, measurements] = await Promise.all([
-    api("/items"), api("/items?state=archived"), api("/summary"), api("/profile"), api("/measure-types"), api("/measurements"),
+  const [items, archive, rejected, summary, profile, types, measurements, looks, routines] = await Promise.all([
+    api("/items"), api("/items?state=archived"), api("/items?state=rejected"), api("/summary"), api("/profile"), api("/measure-types"), api("/measurements"),
+    api("/looks"), api("/routines"),
   ]);
   return {
     items: [...items.items, ...archive.items],
@@ -42,5 +49,15 @@ export async function loadAll() {
     profile: profile.sections,
     measureTypes: types.types,
     measurements: measurements.measurements,
+    looks: looks.looks,
+    rejected: rejected.items,                 // decided against: kept apart from the wardrobe
+    routines: routines.routines,
   };
+}
+
+export async function loadImport() {
+  const [sources, staging, coverage, conflicts] = await Promise.all([
+    api("/sources"), api("/import/staging"), api("/import/coverage"), api("/import/conflicts"),
+  ]);
+  return { sources: sources.sources, rows: staging.rows, coverage, conflicts: conflicts.conflicts };
 }

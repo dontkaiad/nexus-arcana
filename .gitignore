@@ -256,3 +256,6 @@ result.json
 
 # prototype uploads: screenshots may contain personal data, never add new ones
 docs/prototype/uploads/
+
+# Atelier import: private documents, never in the repository or the image
+import_data/

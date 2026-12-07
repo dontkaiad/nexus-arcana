@@ -1,10 +1,10 @@
 import React, { useState } from "react";
 import { api } from "./api.js";
 import {
-  AVAILABILITY, CONDITIONS, PRIORITIES, SEASONS, STATES, TYPES, bucketOf, day, historyOf, isHttpUrl, money,
-  parsePrice, priceOf, shopFromUrl, today,
+  AVAILABILITY, CONDITIONS, PRIORITIES, ROLES, SEASONS, STATES, TRUST, TYPES, VERDICTS, bucketOf, day, fieldLabel,
+  historyOf, isHttpUrl, money, parsePrice, priceOf, promoText, shopFromUrl, showValue, today,
 } from "./logic.js";
-import Select from "./Select.jsx";
+import Select, { choices } from "./Select.jsx";
 import { ConfirmButton, Dot, ErrorNote, Field, Icon } from "./ui.jsx";
 
 function Block({ label, children }) {
@@ -16,28 +16,49 @@ function Block({ label, children }) {
   );
 }
 
-function LinkForm({ initial, onSave, onCancel }) {
+const priceText = (value) => (value === null || value === undefined ? "" : String(value));
+const byVerdict = (a, b) => Object.keys(VERDICTS).indexOf(a) - Object.keys(VERDICTS).indexOf(b);
+
+/** The verdict on a variant. An unchecked one is only marked where variants are being compared. */
+function Verdict({ value, reason, compare }) {
+  if (!compare && value === "unchecked" && !reason) return null;
+  return (
+    <span className="verdict">
+      <span className={`badge verdict-${value}`}>{VERDICTS[value]}</span>
+      {reason ? <span className="line-sub">{reason}</span> : null}
+    </span>
+  );
+}
+
+/** A shop link, or (`pair`) what is known about an analog: verdict, price, shop. */
+function VariantForm({ initial, pair, onSave, onCancel }) {
   const [form, setForm] = useState({
-    url: initial?.url || "", shop: initial?.shop || "",
-    price: initial?.price === null || initial?.price === undefined ? "" : String(initial.price),
+    url: initial?.url || "", shop: initial?.shop || "", price: priceText(initial?.price),
+    verdict: initial?.verdict || "unchecked", verdict_reason: initial?.verdict_reason || "", promo_until: initial?.promo_until || "",
   });
   const [error, setError] = useState("");
   const set = (key) => (e) => setForm({ ...form, [key]: e.target.value });
   async function submit(e) {
     e.preventDefault();
-    if (!isHttpUrl(form.url)) return setError("Ссылка должна начинаться с https://");
+    if (!pair && !isHttpUrl(form.url)) return setError("Ссылка должна начинаться с https://");
     const price = parsePrice(form.price);
     if (Number.isNaN(price)) return setError("Цена — только число");
-    try {
-      await onSave({ url: form.url.trim(), shop: form.shop.trim() || shopFromUrl(form.url) || null, price, checked_on: today() });
-    } catch (err) { setError(err.message); }
+    const body = { price, verdict: form.verdict, verdict_reason: form.verdict_reason.trim() || null };
+    // the price date moves only when the price itself changes
+    const dated = price !== null && price !== (initial?.price ?? null) ? today() : undefined;
+    if (pair) Object.assign(body, { shop: form.shop.trim() || null }, dated ? { price_date: dated } : {});
+    else Object.assign(body, { url: form.url.trim(), shop: form.shop.trim() || shopFromUrl(form.url) || null, promo_until: form.promo_until || null }, dated ? { checked_on: dated } : {});
+    try { await onSave(body); } catch (err) { setError(err.message); }
     return undefined;
   }
   return (
-    <form className="inline-form" onSubmit={submit}>
-      <Field label="Ссылка" wide><input type="url" inputMode="url" value={form.url} onChange={set("url")} placeholder="https://…" autoFocus /></Field>
+    <form className="inline-form" onSubmit={submit} aria-label={pair ? "Оценка аналога" : "Вариант покупки"}>
+      {pair ? null : <Field label="Ссылка" wide><input type="url" inputMode="url" value={form.url} onChange={set("url")} placeholder="https://…" autoFocus /></Field>}
       <Field label="Магазин"><input value={form.shop} onChange={set("shop")} /></Field>
       <Field label="Цена, ₽"><input inputMode="decimal" value={form.price} onChange={set("price")} /></Field>
+      {pair ? null : <Field label="Акция до" wide><input type="date" value={form.promo_until} onChange={set("promo_until")} /></Field>}
+      <Select label="Вердикт" wide value={form.verdict} onChange={(verdict) => setForm({ ...form, verdict })} options={choices(VERDICTS)} />
+      <Field label="Почему" wide><input value={form.verdict_reason} onChange={set("verdict_reason")} maxLength={1000} /></Field>
       <ErrorNote>{error}</ErrorNote>
       <div className="row">
         <button type="submit" className="btn btn-fill">Сохранить</button>
@@ -51,16 +72,18 @@ function Links({ item, changed }) {
   const [editing, setEditing] = useState(null);          // "new" | link id | null
   const close = () => setEditing(null);
   const done = async () => { close(); await changed(); };
+  const compare = item.state === "wishlist" || item.state === "rejected";
   return (
-    <Block label="Где купить">
-      {item.links.map((link) => (editing === link.id ? (
-        <LinkForm key={link.id} initial={link} onCancel={close}
+    <Block label={compare ? "Варианты: где купить" : "Где купить"}>
+      {[...item.links].sort((a, b) => byVerdict(a.verdict, b.verdict)).map((link) => (editing === link.id ? (
+        <VariantForm key={link.id} initial={link} onCancel={close}
           onSave={async (body) => { await api(`/links/${link.id}`, { method: "PATCH", body }); await done(); }} />
       ) : (
         <div className="link-row" key={link.id}>
-          <a href={link.url} target="_blank" rel="noopener noreferrer">
+          <a href={link.url} target="_blank" rel="noopener noreferrer" className={link.verdict === "rejected" ? "dimmed" : ""}>
             <span className="link-shop">{link.shop || shopFromUrl(link.url)} <Icon name="external" size={14} /></span>
-            <span className="meta">{money(link.price)}{link.checked_on ? ` · проверено ${day(link.checked_on)}` : ""}</span>
+            <span className="meta">{[money(link.price), link.checked_on ? `цена на ${day(link.checked_on)}` : "", promoText(link.promo_until)].filter(Boolean).join(" · ")}</span>
+            <Verdict value={link.verdict} reason={link.verdict_reason} compare={compare} />
           </a>
           <button type="button" className="icon-btn" aria-label="Изменить ссылку" onClick={() => setEditing(link.id)}><Icon name="edit" size={18} /></button>
           <ConfirmButton className="icon-btn" label="Удалить ссылку" confirm="Удалить?"
@@ -70,7 +93,7 @@ function Links({ item, changed }) {
         </div>
       )))}
       {editing === "new" ? (
-        <LinkForm onCancel={close}
+        <VariantForm onCancel={close}
           onSave={async (body) => { await api(`/items/${item.id}/links`, { method: "POST", body }); await done(); }} />
       ) : (
         <button type="button" className="btn btn-quiet btn-add" onClick={() => setEditing("new")}><Icon name="plus" size={16} /> Ссылка</button>
@@ -81,6 +104,8 @@ function Links({ item, changed }) {
 
 function Analogs({ item, allItems, changed, onOpen }) {
   const [error, setError] = useState("");
+  const [editing, setEditing] = useState(null);
+  const compare = item.state === "wishlist";
   const taken = new Set([item.id, ...item.analogs.map((a) => a.id)]);
   const candidates = allItems.filter((other) => !taken.has(other.id));
   async function run(call) {
@@ -88,16 +113,30 @@ function Analogs({ item, allItems, changed, onOpen }) {
     try { await call(); await changed(); } catch (err) { setError(err.message); }
   }
   return (
-    <Block label="Аналоги">
-      {item.analogs.map((analog) => (
-        <div className="analog-row" key={analog.id}>
-          <button type="button" className="tag tag-accent" onClick={() => onOpen(analog.id)}>{analog.name}</button>
-          <button type="button" className="icon-btn" aria-label={`Убрать аналог «${analog.name}»`}
-            onClick={() => run(() => api(`/items/${item.id}/analogs/${analog.id}`, { method: "DELETE" }))}>
-            <Icon name="close" size={18} />
-          </button>
-        </div>
-      ))}
+    <Block label={compare ? "Варианты: аналоги" : "Аналоги"}>
+      {[...item.analogs].sort((a, b) => byVerdict(a.pair.verdict, b.pair.verdict)).map((analog) => {
+        const facts = [analog.pair.shop, analog.pair.price === null ? "" : money(analog.pair.price),
+          analog.pair.price_date ? `цена на ${day(analog.pair.price_date)}` : ""].filter(Boolean);
+        return (
+          <div className="variant" key={analog.id}>
+            <div className="analog-row">
+              <button type="button" className="tag tag-accent" onClick={() => onOpen(analog.id)}>{analog.name}</button>
+              <button type="button" className="icon-btn" aria-label={`Оценить аналог «${analog.name}»`}
+                onClick={() => setEditing(editing === analog.id ? null : analog.id)}><Icon name="edit" size={18} /></button>
+              <button type="button" className="icon-btn" aria-label={`Убрать аналог «${analog.name}»`}
+                onClick={() => run(() => api(`/items/${item.id}/analogs/${analog.id}`, { method: "DELETE" }))}>
+                <Icon name="close" size={18} />
+              </button>
+            </div>
+            {facts.length ? <div className="meta">{facts.join(" · ")}</div> : null}
+            <Verdict value={analog.pair.verdict} reason={analog.pair.verdict_reason} compare={compare} />
+            {editing === analog.id ? (
+              <VariantForm pair initial={analog.pair} onCancel={() => setEditing(null)}
+                onSave={async (body) => { await api(`/items/${item.id}/analogs/${analog.id}`, { method: "PUT", body }); setEditing(null); await changed(); }} />
+            ) : null}
+          </div>
+        );
+      })}
       {item.analog_of.length ? (
         <div className="tags">
           <span className="meta">аналог для:</span>
@@ -129,8 +168,12 @@ export function CardActions({ onEdit }) {
 export default function ItemCard({ item, allItems, changed, onOpen }) {
   const bucket = bucketOf(item);
   const texts = [["Как носить", item.wear_notes], ["Уход", item.care_notes], ["Почему эта", item.why_this],
-    ["Как использую", item.usage_notes], ["Заметки", item.notes]].filter(([, text]) => text);
-  const facts = [item.brand, item.color, item.seasons.map((s) => SEASONS[s]).join(", ")].filter(Boolean);
+    ["Как использую", item.usage_notes], ["Состав", item.composition], ["Когда менять", item.replace_when], ["Заметки", item.notes]].filter(([, text]) => text);
+  const care = [["Область", item.areas.join(", ")], ["Объём", item.volume], ["Частота", item.usage_frequency],
+    ["Порядок в рутине", item.routine_order], ["Вскрыто", day(item.opened_on)], ["Годен до", day(item.expires_on)]]
+    .filter(([, value]) => value);
+  const extra = Object.entries(item.attrs || {});
+  const facts = [item.brand, item.color, item.size ? `размер ${item.size}` : "", item.material, item.seasons.map((s) => SEASONS[s]).join(", ")].filter(Boolean);
   return (
     <div className="item-card">
       <div className="item-head">
@@ -144,9 +187,22 @@ export default function ItemCard({ item, allItems, changed, onOpen }) {
         <span className="tag">{item.state === "owned" ? CONDITIONS[bucket] : STATES[item.state]}</span>
         {item.availability ? <span className={`tag status-${item.availability}`}>{AVAILABILITY[item.availability]}</span> : null}
         {item.priority ? <span className="tag">приоритет: {PRIORITIES[item.priority]}</span> : null}
+        {item.purchase_no ? <span className="tag">покупка № {item.purchase_no}</span> : null}
+        {item.role ? <span className="tag">{ROLES[item.role]}</span> : null}
+        {item.trust !== "stated" ? <span className="tag tag-accent">{TRUST[item.trust]}</span> : null}
       </div>
       {facts.length ? <div className="meta">{facts.join(" · ")}</div> : null}
-      {texts.map(([label, text]) => <Block key={label} label={label}><p>{text}</p></Block>)}
+      {care.length ? (
+        <Block label="Средство">
+          {care.map(([label, value]) => <div className="history-row" key={label}><span className="accent">{label}</span> <span>· {value}</span></div>)}
+        </Block>
+      ) : null}
+      {texts.map(([label, text]) => <Block key={label} label={label}><p className="prewrap">{text}</p></Block>)}
+      {extra.length ? (
+        <Block label="Дополнительно">
+          {extra.map(([key, value]) => <div className="history-row break" key={key}><span className="accent">{fieldLabel(key)}</span> <span>· {showValue(value)}</span></div>)}
+        </Block>
+      ) : null}
       <Block label="Кот-риск">
         <div className="tags">
           {(item.cat_risk.length ? item.cat_risk : ["без риска"]).map((tag) => <span className="tag" key={tag}>{tag}</span>)}

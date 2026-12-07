@@ -20,3 +20,7 @@ tools/people_import/data/
 *.session
 *.jsonl
 .venv312/
+
+# Atelier import: private documents, never in the repository or the image
+import_data/
+**/import_data

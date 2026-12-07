@@ -1,6 +1,6 @@
 """core/repos/obraz_tables.py — SQLAlchemy Core tables of the wardrobe / care domain (Atelier).
 
-Mirrors Alembic migrations a6c8d0e2f457 and b7d9e1f3a568. Enumerations live here: the repo validates against them,
+Mirrors Alembic migrations a6c8d0e2f457, b7d9e1f3a568 and c8e0f2a4b679. Enumerations live here: the repo validates against them,
 the migration repeats them as CHECK constraints.
 """
 from __future__ import annotations
@@ -9,7 +9,7 @@ from sqlalchemy import (
     BigInteger, Column, Date, ForeignKey, Integer, MetaData, Numeric, SmallInteger, Table, Text, TIMESTAMP,
     UniqueConstraint, text,
 )
-from sqlalchemy.dialects.postgresql import ARRAY
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 
 metadata = MetaData()
 
@@ -18,7 +18,8 @@ ITEM_TYPES = {
     "clothing": "одежда", "shoes": "обувь", "jewelry": "украшения", "perfume": "парфюм",
     "hygiene": "гигиена", "care": "уход", "accessory": "аксессуар",
 }
-ITEM_STATES = ("owned", "wishlist", "archived")
+ITEM_STATES = ("owned", "wishlist", "archived", "rejected")    # rejected: a candidate decided against
+ITEM_ROLES = ("primary", "backup", "avoid")
 ITEM_CONDITIONS = ("in_use", "repair", "discard", "keepsake")
 ITEM_AVAILABILITY = ("in_stock", "running_low", "out")
 SEASONS = ("winter", "spring", "summer", "autumn")
@@ -27,6 +28,20 @@ PROFILE_SECTIONS = ("color_type", "figure", "wear_rules", "palette")
 # unit → (lowest, highest, step) accepted for a value. Wide input sanity limits, not norms; low 0 is exclusive.
 MEASURE_UNITS = {"см": (0, 400, None), "мм": (0, 4000, None), "кг": (0, 700, None),
                  "EU": (1, 80, "0.5"), "размер": (0, 1000, None)}
+
+# how much a stored fact can be relied on; the later one wins when facts are merged
+TRUST_LEVELS = ("stated", "ai_generated", "needs_check")
+VERDICTS = ("fits", "backup", "rejected", "unchecked")       # of a shop link or an analog
+SOURCE_ORIGINS = ("notion", "gdrive", "file")
+IMPORT_TARGETS = ("item", "routine", "profile", "guide", "wishlist", "measure", "look", "target", "service",
+                  "unmapped")
+# approved → commit → committed, or legacy when a more reliable record already stands
+# excluded: deliberately left out, with a reason
+IMPORT_STATUSES = ("pending", "approved", "rejected", "committed", "legacy", "excluded")
+SCHEDULE_KINDS = ("daily_am", "daily_pm", "every_n_days", "weekly", "monthly", "rare")
+SERVICE_KINDS = ("salon", "master", "atelier", "clinic")
+SERVICE_STATUSES = ("found", "contacted", "used")
+DATE_PRECISION = ("exact", "approx")
 
 
 def _id() -> Column:
@@ -41,6 +56,41 @@ def _stamps() -> tuple:
     return (Column("created_at", TIMESTAMP(timezone=True), nullable=False, server_default=text("now()")),
             Column("updated_at", TIMESTAMP(timezone=True), nullable=False, server_default=text("now()")))
 
+
+def _texts(name: str) -> Column:
+    return Column(name, ARRAY(Text), nullable=False, server_default=text("'{}'::text[]"))
+
+
+def _object(name: str) -> Column:
+    return Column(name, JSONB, nullable=False, server_default=text("'{}'::jsonb"))
+
+
+def _source(**kw) -> Column:
+    return Column("source_id", BigInteger, ForeignKey("obraz_sources.id", ondelete="RESTRICT"), **kw)
+
+
+def _trust(default: str = "stated") -> Column:
+    return Column("trust", Text, nullable=False, server_default=text(f"'{default}'"))
+
+
+def _verdict() -> tuple:
+    return (Column("verdict", Text, nullable=False, server_default=text("'unchecked'")),
+            Column("verdict_reason", Text))
+
+
+obraz_sources = Table(
+    "obraz_sources", metadata,
+    _id(), _owner(),
+    Column("origin",       Text, nullable=False),
+    Column("title",        Text, nullable=False),
+    Column("location",     Text),                     # url or path
+    Column("raw_text",     Text, nullable=False),     # the document as it was
+    Column("content_hash", Text, nullable=False),
+    Column("priority",     SmallInteger, nullable=False),   # 1 = current documents, 2 = old ones; lower wins
+    Column("imported_at",  TIMESTAMP(timezone=True), nullable=False, server_default=text("now()")),
+    *_stamps(),
+    UniqueConstraint("user_id", "content_hash", name="uq_obraz_sources_hash"),
+)
 
 obraz_items = Table(
     "obraz_items", metadata,
@@ -63,6 +113,20 @@ obraz_items = Table(
     Column("priority",        SmallInteger),
     Column("photo_public_id", Text),
     Column("notes",           Text),
+    Column("composition",     Text),
+    Column("volume",          Text),                  # as written, with its unit
+    Column("opened_on",       Date),
+    Column("expires_on",      Date),
+    _texts("areas"),                                  # hair, face, body, hands …
+    Column("usage_frequency", Text),
+    Column("routine_order",   SmallInteger),
+    Column("purchase_no",     Integer),               # number in the shopping plan; unique per owner
+    Column("size",            Text),
+    Column("material",        Text),
+    Column("role",            Text),
+    Column("replace_when",    Text),
+    _object("attrs"),
+    _trust(), _source(),
     *_stamps(),
 )
 
@@ -73,7 +137,10 @@ obraz_item_links = Table(
     Column("shop",       Text),
     Column("url",        Text, nullable=False),
     Column("price",      Numeric(12, 2)),
-    Column("checked_on", Date),
+    Column("checked_on", Date),                      # date of that price
+    Column("promo_until", Date),                     # the price is a promotion until this day
+    *_verdict(),
+    _trust(), _source(),
     *_stamps(),
 )
 
@@ -82,6 +149,10 @@ obraz_item_analogs = Table(
     Column("item_id",        BigInteger, ForeignKey("obraz_items.id", ondelete="CASCADE"), primary_key=True),
     Column("analog_item_id", BigInteger, ForeignKey("obraz_items.id", ondelete="CASCADE"), primary_key=True),
     _owner(),
+    *_verdict(),
+    Column("price",      Numeric(12, 2)),
+    Column("price_date", Date),
+    Column("shop",       Text),
     *_stamps(),
 )
 
@@ -92,6 +163,13 @@ obraz_routines = Table(
     Column("steps",       ARRAY(Text), nullable=False, server_default=text("'{}'::text[]")),
     Column("periodicity", Text),
     Column("notes",       Text),
+    Column("schedule_kind", Text),
+    Column("every_n_days",  Integer),
+    Column("condition",     Text),
+    # [{order, text, item_id?}]; `steps` above mirrors the texts for the previous code version
+    Column("step_list",     JSONB, nullable=False, server_default=text("'[]'::jsonb")),
+    _object("attrs"),
+    _trust(), _source(),
     *_stamps(),
 )
 
@@ -101,6 +179,8 @@ obraz_profile = Table(
     Column("section", Text, nullable=False),
     Column("content", Text, nullable=False, server_default=text("''")),
     Column("entries", ARRAY(Text), nullable=False, server_default=text("'{}'::text[]")),
+    _object("attrs"),
+    _trust(), _source(),
     *_stamps(),
     UniqueConstraint("user_id", "section", name="uq_obraz_profile_section"),
 )
@@ -124,6 +204,100 @@ body_measurements = Table(
     Column("note",        Text),
     Column("metric",      Text),                      # replaced by type_id, kept so a rollback still works
     Column("unit",        Text),                      # same
+    Column("date_precision", Text, nullable=False, server_default=text("'exact'")),
+    _trust(), _source(),
     *_stamps(),
     UniqueConstraint("user_id", "measured_on", "type_id", name="uq_body_measurements_type_day"),
+)
+
+obraz_guides = Table(
+    "obraz_guides", metadata,
+    _id(), _owner(),
+    Column("title",      Text, nullable=False),
+    Column("body_md",    Text, nullable=False),
+    _texts("tags"),
+    Column("category",   Text),
+    Column("item_id",    BigInteger, ForeignKey("obraz_items.id", ondelete="SET NULL")),
+    Column("routine_id", BigInteger, ForeignKey("obraz_routines.id", ondelete="SET NULL")),
+    _source(),
+    _trust(),
+    _texts("images"),                                 # reserved for photos
+    _object("attrs"),
+    *_stamps(),
+)
+
+obraz_looks = Table(
+    "obraz_looks", metadata,
+    _id(), _owner(),
+    Column("title",    Text, nullable=False),
+    Column("scenario", Text),
+    _texts("seasons"),
+    Column("weather",  Text),
+    Column("notes",    Text),
+    _object("attrs"),
+    _trust(),
+    _source(),
+    *_stamps(),
+)
+
+# an entry is bound by item_id, by purchase_no (resolved when read) or is only free text
+obraz_look_items = Table(
+    "obraz_look_items", metadata,
+    _id(), _owner(),
+    Column("look_id",     BigInteger, ForeignKey("obraz_looks.id", ondelete="CASCADE"), nullable=False),
+    Column("item_id",     BigInteger, ForeignKey("obraz_items.id", ondelete="SET NULL")),
+    Column("purchase_no", Integer),
+    Column("free_text",   Text),
+    Column("position",    Integer, nullable=False, server_default=text("0")),
+    *_stamps(),
+)
+
+obraz_import_staging = Table(
+    "obraz_import_staging", metadata,
+    _id(), _owner(),
+    _source(nullable=False),
+    Column("source_ref",    Text),                    # section / paragraph of the document
+    Column("target_type",   Text, nullable=False),
+    _object("payload"),
+    Column("confidence",    Numeric(4, 3)),
+    _trust("needs_check"),
+    Column("status",        Text, nullable=False, server_default=text("'pending'")),
+    Column("notes",         Text),
+    Column("fragment_hash", Text, nullable=False),
+    Column("error",         Text),
+    Column("result_id",     BigInteger),
+    Column("legacy_of",     BigInteger),
+    Column("exclude_reason", Text),
+    *_stamps(),
+    UniqueConstraint("source_id", "fragment_hash", name="uq_obraz_import_staging_fragment"),
+)
+
+obraz_targets = Table(
+    "obraz_targets", metadata,
+    _id(), _owner(),
+    Column("category",   Text, nullable=False),
+    Column("spec",       Text),
+    Column("target_qty", Integer, nullable=False),
+    Column("note",       Text),
+    _object("attrs"),
+    _trust(),
+    _source(),
+    *_stamps(),
+)
+
+obraz_services = Table(
+    "obraz_services", metadata,
+    _id(), _owner(),
+    Column("kind",        Text, nullable=False),
+    Column("name",        Text, nullable=False),
+    Column("url",         Text),
+    Column("address",     Text),
+    Column("price_note",  Text),
+    Column("valid_until", Date),
+    Column("status",      Text, nullable=False, server_default=text("'found'")),
+    Column("notes",       Text),
+    _object("attrs"),
+    _trust(),
+    _source(),
+    *_stamps(),
 )

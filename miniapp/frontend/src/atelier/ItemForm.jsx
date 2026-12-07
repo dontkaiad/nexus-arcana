@@ -1,7 +1,8 @@
 import React, { useEffect, useRef, useState } from "react";
 import { api } from "./api.js";
 import {
-  AVAILABILITY, CONDITIONS, PRIORITIES, SEASONS, STATES, TYPES, addTags, formFromItem, payloadFromForm,
+  AREAS, AVAILABILITY, CONDITIONS, PRIORITIES, ROLES, SEASONS, STATES, TRUST, TYPES, addTags, formFromItem,
+  payloadFromForm, showsCare,
 } from "./logic.js";
 import Select, { choices } from "./Select.jsx";
 import { ConfirmButton, ErrorNote, Field, Modal } from "./ui.jsx";
@@ -87,19 +88,42 @@ export default function ItemForm({ item, defaults, riskTags, onClose, onSaved, o
         <Select label="Где она" value={form.state} onChange={choose("state")} options={choices(STATES)} />
         {form.state === "wishlist"
           ? <Select key="priority" label="Приоритет" value={form.priority} onChange={choose("priority")} placeholder="не задан" options={choices(PRIORITIES, "не задан")} />
-          : <Select key="condition" label="Состояние" value={form.condition} onChange={choose("condition")} placeholder="по умолчанию" options={choices(CONDITIONS, "по умолчанию")} />}
+          : null}
+        {form.state === "owned" || form.state === "archived"
+          ? <Select key="condition" label="Состояние" value={form.condition} onChange={choose("condition")} placeholder="по умолчанию" options={choices(CONDITIONS, "по умолчанию")} />
+          : null}
+        <Select label="Роль" value={form.role} onChange={choose("role")} placeholder="не задана" options={choices(ROLES, "не задана")} />
         <Select label="Наличие" hint="для косметики и расходников" value={form.availability} onChange={choose("availability")}
           placeholder="не отслеживать" options={choices(AVAILABILITY, "не отслеживать")} />
         <Field label="Бренд"><input value={form.brand} onChange={set("brand")} maxLength={120} /></Field>
         <Field label="Цвет" hint="словом или #rrggbb"><input value={form.color} onChange={set("color")} maxLength={80} /></Field>
+        <Field label="Размер"><input value={form.size} onChange={set("size")} maxLength={60} /></Field>
+        <Field label="Материал"><input value={form.material} onChange={set("material")} maxLength={200} /></Field>
         <Field label="Цена покупки, ₽"><input inputMode="decimal" value={form.purchase_price} onChange={set("purchase_price")} /></Field>
         <Field label="Дата покупки"><input type="date" value={form.purchased_on} onChange={set("purchased_on")} /></Field>
+        {form.state === "wishlist"
+          ? <Field label="Номер покупки" hint="по нему образы находят вещь"><input inputMode="numeric" value={form.purchase_no} onChange={set("purchase_no")} /></Field> : null}
+        {showsCare(form) ? (
+          <>
+            <Select label="Область" wide multiple value={form.areas} onChange={choose("areas")} placeholder="не задана"
+              options={addTags(AREAS, form.areas.join(",")).map((area) => ({ value: area, label: area }))} />
+            <Field label="Объём"><input value={form.volume} onChange={set("volume")} maxLength={60} /></Field>
+            <Field label="Частота"><input value={form.usage_frequency} onChange={set("usage_frequency")} maxLength={120} /></Field>
+            <Field label="Вскрыто"><input type="date" value={form.opened_on} onChange={set("opened_on")} /></Field>
+            <Field label="Годен до"><input type="date" value={form.expires_on} onChange={set("expires_on")} /></Field>
+            <Field label="Порядок в рутине"><input inputMode="numeric" value={form.routine_order} onChange={set("routine_order")} /></Field>
+            <Field label="Состав" wide><textarea rows={3} value={form.composition} onChange={set("composition")} maxLength={8000} /></Field>
+          </>
+        ) : null}
+        {!isNew && (item.source_id || item.trust !== "stated")
+          ? <Select label="Доверие" value={form.trust} onChange={choose("trust")} options={choices(TRUST)} /> : null}
         <Select label="Сезон" wide multiple value={form.seasons} onChange={choose("seasons")} placeholder="круглый год" options={choices(SEASONS)} />
         <CatRisk value={form.cat_risk} known={riskTags} onChange={choose("cat_risk")} />
         <Field label="Как носить" wide><textarea rows={3} value={form.wear_notes} onChange={set("wear_notes")} maxLength={2000} /></Field>
         <Field label="Уход" wide><textarea rows={3} value={form.care_notes} onChange={set("care_notes")} maxLength={2000} /></Field>
         <Field label="Почему эта" hint="критерии выбора" wide><textarea rows={2} value={form.why_this} onChange={set("why_this")} maxLength={2000} /></Field>
         <Field label="Как использую" wide><textarea rows={2} value={form.usage_notes} onChange={set("usage_notes")} maxLength={2000} /></Field>
+        <Field label="Когда менять" wide><textarea rows={2} value={form.replace_when} onChange={set("replace_when")} maxLength={1000} /></Field>
         <Field label="Заметки" wide><textarea rows={2} value={form.notes} onChange={set("notes")} maxLength={4000} /></Field>
         {isNew ? (
           <>

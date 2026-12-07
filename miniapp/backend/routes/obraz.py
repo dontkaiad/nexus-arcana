@@ -13,6 +13,7 @@ from typing import Any, Callable, Dict, List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict
 
+from core.repos import pg_obraz_import_repo as imports
 from core.repos import pg_obraz_repo as repo
 from core.user_manager import get_user_id
 from miniapp.backend.auth import current_user_id
@@ -80,6 +81,20 @@ class ItemBody(_Body):
     priority: Optional[int] = None
     photo_public_id: Optional[str] = None
     notes: Optional[str] = None
+    composition: Optional[str] = None
+    volume: Optional[str] = None
+    opened_on: Optional[date] = None
+    expires_on: Optional[date] = None
+    areas: Optional[List[str]] = None
+    usage_frequency: Optional[str] = None
+    routine_order: Optional[int] = None
+    purchase_no: Optional[int] = None
+    size: Optional[str] = None
+    material: Optional[str] = None
+    role: Optional[str] = None
+    replace_when: Optional[str] = None
+    attrs: Optional[Dict[str, Any]] = None
+    trust: Optional[str] = None
 
 
 class LinkBody(_Body):
@@ -87,18 +102,56 @@ class LinkBody(_Body):
     url: Optional[str] = None
     price: Optional[float] = None
     checked_on: Optional[date] = None
+    promo_until: Optional[date] = None
+    verdict: Optional[str] = None
+    verdict_reason: Optional[str] = None
+    trust: Optional[str] = None
+
+
+class AnalogBody(_Body):
+    verdict: Optional[str] = None
+    verdict_reason: Optional[str] = None
+    price: Optional[float] = None
+    price_date: Optional[date] = None
+    shop: Optional[str] = None
 
 
 class RoutineBody(_Body):
     name: Optional[str] = None
-    steps: Optional[List[str]] = None
+    steps: Optional[List[Any]] = None          # strings or {order, text, item_id?}
+    schedule_kind: Optional[str] = None
+    every_n_days: Optional[int] = None
+    condition: Optional[str] = None
     periodicity: Optional[str] = None
     notes: Optional[str] = None
+    attrs: Optional[Dict[str, Any]] = None
+    trust: Optional[str] = None
 
 
 class ProfileBody(_Body):
     content: str = ""
     entries: List[str] = []
+    attrs: Optional[Dict[str, Any]] = None
+    trust: Optional[str] = None
+
+
+class FragmentBody(_Body):
+    target_type: Optional[str] = None
+    payload: Optional[Dict[str, Any]] = None
+    trust: Optional[str] = None
+    status: Optional[str] = None
+    notes: Optional[str] = None
+    exclude_reason: Optional[str] = None
+
+
+class BulkStatusBody(_Body):
+    ids: List[int]
+    status: str
+
+
+class CommitBody(_Body):
+    ids: Optional[List[int]] = None
+    source_id: Optional[int] = None
 
 
 class MeasureTypeBody(_Body):
@@ -111,6 +164,7 @@ class MeasurementBody(_Body):
     measured_on: date
     value: float
     note: Optional[str] = None
+    date_precision: str = "exact"
 
 
 # ── items ────────────────────────────────────────────────────────────────────
@@ -161,8 +215,9 @@ async def delete_link(link_id: int, user_id: str = Depends(_owner)) -> Dict[str,
 
 
 @router.put("/obraz/items/{item_id}/analogs/{analog_id}")
-async def add_analog(item_id: int, analog_id: int, user_id: str = Depends(_owner)) -> Dict[str, Any]:
-    await _run(repo.add_analog, user_id, item_id, analog_id)
+async def add_analog(item_id: int, analog_id: int, body: Optional[AnalogBody] = None,
+                     user_id: str = Depends(_owner)) -> Dict[str, Any]:
+    await _run(repo.add_analog, user_id, item_id, analog_id, body.sent() if body else None)
     return {"ok": True}
 
 
@@ -225,7 +280,8 @@ async def profile(user_id: str = Depends(_owner)) -> Dict[str, Any]:
 
 @router.put("/obraz/profile/{section}")
 async def put_profile(section: str, body: ProfileBody, user_id: str = Depends(_owner)) -> Dict[str, Any]:
-    return await _run(repo.put_profile_section, user_id, section, body.content, body.entries)
+    return await _run(repo.put_profile_section, user_id, section, body.content, body.entries,
+                      attrs=body.attrs, trust=body.trust)
 
 
 @router.delete("/obraz/profile/{section}")
@@ -255,10 +311,83 @@ async def measurements(type_id: Optional[int] = None, user_id: str = Depends(_ow
 
 @router.post("/obraz/measurements", status_code=201)
 async def add_measurement(body: MeasurementBody, user_id: str = Depends(_owner)) -> Dict[str, Any]:
-    return await _run(repo.add_measurement, user_id, body.type_id, body.measured_on, body.value, note=body.note)
+    return await _run(repo.add_measurement, user_id, body.type_id, body.measured_on, body.value, note=body.note,
+                      date_precision=body.date_precision)
 
 
 @router.delete("/obraz/measurements/{measurement_id}")
 async def delete_measurement(measurement_id: int, user_id: str = Depends(_owner)) -> Dict[str, Any]:
     _found(await _run(repo.delete_measurement, user_id, measurement_id), "measurement")
     return {"ok": True}
+
+
+# ── outfit formulas and guides (read only: they come from the import) ────────
+
+@router.get("/obraz/looks")
+async def looks(user_id: str = Depends(_owner)) -> Dict[str, Any]:
+    rows = await _run(repo.list_looks, user_id)
+    return {"total": len(rows), "looks": rows}
+
+
+@router.get("/obraz/guides")
+async def guides(user_id: str = Depends(_owner)) -> Dict[str, Any]:
+    rows = await _run(repo.list_guides, user_id)
+    return {"total": len(rows), "guides": rows}
+
+
+@router.get("/obraz/targets")
+async def targets(user_id: str = Depends(_owner)) -> Dict[str, Any]:
+    rows = await _run(repo.list_targets, user_id)
+    return {"total": len(rows), "targets": rows}
+
+
+@router.get("/obraz/services")
+async def services(user_id: str = Depends(_owner)) -> Dict[str, Any]:
+    rows = await _run(repo.list_services, user_id)
+    return {"total": len(rows), "services": rows}
+
+
+# ── import: drafts are loaded by scripts/obraz_import.py and reviewed here ───
+
+@router.get("/obraz/sources")
+async def sources(user_id: str = Depends(_owner)) -> Dict[str, Any]:
+    rows = await _run(imports.list_sources, user_id)
+    return {"total": len(rows), "sources": rows}
+
+
+@router.get("/obraz/sources/{source_id}")
+async def source(source_id: int, user_id: str = Depends(_owner)) -> Dict[str, Any]:
+    return _found(await _run(imports.get_source, user_id, source_id), "source")
+
+
+@router.get("/obraz/import/staging")
+async def staging(source_id: Optional[int] = None, target_type: Optional[str] = None, status: Optional[str] = None,
+                  user_id: str = Depends(_owner)) -> Dict[str, Any]:
+    rows = await _run(imports.list_staging, user_id, source_id=source_id, target_type=target_type, status=status)
+    return {"total": len(rows), "rows": rows}
+
+
+@router.patch("/obraz/import/staging/{fragment_id}")
+async def update_fragment(fragment_id: int, body: FragmentBody, user_id: str = Depends(_owner)) -> Dict[str, Any]:
+    return _found(await _run(imports.update_fragment, user_id, fragment_id, body.sent()), "draft")
+
+
+@router.post("/obraz/import/status")
+async def bulk_status(body: BulkStatusBody, user_id: str = Depends(_owner)) -> Dict[str, Any]:
+    return await _run(imports.set_status, user_id, body.ids, body.status)
+
+
+@router.post("/obraz/import/commit")
+async def commit(body: CommitBody, user_id: str = Depends(_owner)) -> Dict[str, Any]:
+    return await _run(imports.commit, user_id, ids=body.ids, source_id=body.source_id)
+
+
+@router.get("/obraz/import/coverage")
+async def coverage(user_id: str = Depends(_owner)) -> Dict[str, Any]:
+    return await _run(imports.coverage, user_id)
+
+
+@router.get("/obraz/import/conflicts")
+async def conflicts(user_id: str = Depends(_owner)) -> Dict[str, Any]:
+    rows = await _run(imports.conflicts, user_id)
+    return {"total": len(rows), "conflicts": rows}

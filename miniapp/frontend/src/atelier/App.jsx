@@ -5,28 +5,35 @@ import {
 } from "./logic.js";
 import ItemCard, { CardActions } from "./ItemCard.jsx";
 import ItemForm from "./ItemForm.jsx";
+import Import from "./screens/Import.jsx";
 import Items from "./screens/Items.jsx";
+import Looks from "./screens/Looks.jsx";
 import Overview from "./screens/Overview.jsx";
 import Profile from "./screens/Profile.jsx";
+import Routines from "./screens/Routines.jsx";
 import Wishlist from "./screens/Wishlist.jsx";
 import Select, { choices } from "./Select.jsx";
-import { Empty, ErrorNote, Field, Icon, Modal, PageTitle, PaletteBar, useMediaQuery } from "./ui.jsx";
+import { Empty, ErrorNote, Field, Icon, Modal, PaletteBar, useMediaQuery } from "./ui.jsx";
 
 const SIDE_NAV = [
   ["#/", "Обзор"], ["#/items", "Вещи"], ["#/items/jewelry", GROUPS.jewelry.title], ["#/items/care", GROUPS.care.title],
-  ["#/profile", "Профиль"], ["#/wishlist", "Вишлист"], ["#/look", "Лук"],
+  ["#/profile", "Профиль"], ["#/wishlist", "Вишлист"], ["#/looks", "Образы"], ["#/routines", "Рутины"], ["#/import", "Импорт"],
 ];
 const TABS = [
-  ["overview", "#/", "Обзор"], ["items", "#/items", "Вещи"], ["look", "#/look", "Лук"],
-  ["wishlist", "#/wishlist", "Вишлист"], ["profile", "#/profile", "Профиль"],
+  ["overview", "#/", "Обзор"], ["items", "#/items", "Вещи"], ["looks", "#/looks", "Образы"],
+  ["wishlist", "#/wishlist", "Вишлист"], ["profile", "#/profile", "Профиль"], ["import", "#/import", "Импорт"],
 ];
-const SCREENS = ["overview", "items", "wishlist", "profile", "look"];
+const SCREENS = ["overview", "items", "wishlist", "profile", "looks", "routines", "import"];
+const IMPORT_VIEWS = ["coverage", "conflicts"];
+const TAB_ICONS = { looks: "look" };
+const TAB_OF = { routines: "looks" };          // on a phone the routines live next to the looks
 
 function readRoute() {
   const [screen, group] = window.location.hash.replace(/^#\/?/, "").split("/");
   return {
     screen: SCREENS.includes(screen) ? screen : "overview",
     group: screen === "items" && GROUPS[group] ? group : "",
+    view: screen === "import" && IMPORT_VIEWS.includes(group) ? group : "",
   };
 }
 
@@ -97,7 +104,7 @@ export default function App() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  const { screen, group } = route;
+  const { screen, group, view } = route;
   const listScreen = screen === "items" || screen === "wishlist";
   const pool = useMemo(() => {
     const all = data?.items || [];
@@ -112,7 +119,7 @@ export default function App() {
   const firstId = screen === "wishlist"
     ? [...visible].sort((a, b) => (a.priority || 9) - (b.priority || 9) || b.id - a.id)[0]?.id
     : (visible.find((i) => i.state === "owned" && (i.condition || "in_use") === "in_use") || visible[0])?.id;
-  const known = selected !== null && (data?.items || []).some((i) => i.id === selected);
+  const known = selected !== null && [...(data?.items || []), ...(data?.rejected || [])].some((i) => i.id === selected);
   const shownId = known ? selected : (desktop && listScreen ? firstId ?? null : null);
 
   useEffect(() => {
@@ -141,21 +148,21 @@ export default function App() {
     content = <Items key={group} items={visible} total={pool.length} group={group} filtered={hasFilters(filters) || seasonOn}
       selectedId={shownId} onSelect={setSelected} onAdd={add} onReset={resetFilters} />;
   } else if (screen === "wishlist") {
-    content = <Wishlist items={visible} total={pool.length} selectedId={shownId} onSelect={setSelected} onAdd={add} onReset={resetFilters} />;
+    content = <Wishlist items={visible} total={pool.length} rejected={data.rejected.filter((i) => matches(i, active))}
+      selectedId={shownId} onSelect={setSelected} onAdd={add} onReset={resetFilters} />;
   } else if (screen === "profile") {
     content = <Profile sections={data.profile} measureTypes={data.measureTypes} measurements={data.measurements} changed={reload} />;
+  } else if (screen === "looks") {
+    content = <Looks looks={data.looks} onOpen={setSelected} />;
+  } else if (screen === "routines") {
+    content = <Routines routines={data.routines} onOpen={setSelected} />;
   } else {
-    content = (
-      <>
-        <PageTitle>Лук</PageTitle>
-        <Empty title="Лук появится позже">Сначала нужен журнал «надела», из него будут собираться образы.</Empty>
-      </>
-    );
+    content = <Import view={view} changed={reload} onOpen={setSelected} />;
   }
 
   const summary = data?.summary;
   const showsColumn = desktop && listScreen;
-  const hash = screen === "overview" ? "#/" : `#/${screen}${group ? `/${group}` : ""}`;
+  const hash = screen === "overview" ? "#/" : `#/${screen}${group ? `/${group}` : ""}`;   // the import views share one nav entry
   return (
     <div className={showsColumn ? "app with-card" : "app"}>
       {desktop ? (
@@ -203,13 +210,13 @@ export default function App() {
           ) : null}
           <nav aria-label="Разделы" className="tabbar">
             {TABS.map(([code, href, label]) => (
-              <a key={code} href={href} aria-current={screen === code ? "page" : undefined}><Icon name={code} /><span>{label}</span></a>
+              <a key={code} href={href} aria-current={(TAB_OF[screen] || screen) === code ? "page" : undefined}><Icon name={TAB_ICONS[code] || code} /><span>{label}</span></a>
             ))}
           </nav>
         </div>
       ) : null}
 
-      {!desktop && selected !== null ? (
+      {!showsColumn && selected !== null ? (
         <Modal variant="sheet" title="Карточка вещи" onClose={() => setSelected(null)} footer={openCard ? <CardActions onEdit={edit} /> : null}>
           {cardView || <p className="muted">Загружаю…</p>}
         </Modal>

@@ -1,9 +1,32 @@
-import React from "react";
+import React, { useState } from "react";
 import { PRIORITIES, money, priceOf, shopFromUrl } from "../logic.js";
 import { Empty, Icon, PageTitle } from "../ui.jsx";
 import { ItemRow } from "./Items.jsx";
 
-export default function Wishlist({ items, total, selectedId, onSelect, onAdd, onReset }) {
+/** Candidates decided against: kept so they are not picked up again. */
+function Rejected({ items, onSelect }) {
+  const [open, setOpen] = useState(false);
+  if (!items.length) return null;
+  return (
+    <section className="panel rejected">
+      <button type="button" className="line-btn" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <Icon name={open ? "down" : "right"} size={18} />
+        <span className="grow">Не бери</span>
+        <span className="meta">{items.length}</span>
+      </button>
+      {open ? items.map((item) => (
+        <button type="button" className="line-btn" key={item.id} onClick={() => onSelect(item.id)}>
+          <span className="grow min0">
+            <span className="line-name">{item.name}</span>
+            {item.why_this || item.notes ? <span className="line-sub">{item.why_this || item.notes}</span> : null}
+          </span>
+        </button>
+      )) : null}
+    </section>
+  );
+}
+
+export default function Wishlist({ items, total, rejected, selectedId, onSelect, onAdd, onReset }) {
   const sorted = [...items].sort((a, b) => (a.priority || 9) - (b.priority || 9) || b.id - a.id);
   const priced = sorted.map(priceOf).filter((p) => p !== null);
   const sum = priced.reduce((acc, p) => acc + p, 0);
@@ -35,9 +58,9 @@ export default function Wishlist({ items, total, selectedId, onSelect, onAdd, on
                   <ItemRow item={item} selected={item.id === selectedId} onSelect={onSelect}>
                     {item.priority ? <span className={`badge priority-${item.priority}`}>приоритет · {PRIORITIES[item.priority]}</span> : null}
                   </ItemRow>
-                  {item.links.length ? (
+                  {item.links.some((link) => link.verdict !== "rejected") ? (
                     <div className="wish-links">
-                      {item.links.map((link) => (
+                      {item.links.filter((link) => link.verdict !== "rejected").map((link) => (
                         <a key={link.id} href={link.url} target="_blank" rel="noopener noreferrer" className="tag tag-accent">
                           {link.shop || shopFromUrl(link.url)} · {money(link.price)} <Icon name="external" size={14} />
                         </a>
@@ -50,6 +73,7 @@ export default function Wishlist({ items, total, selectedId, onSelect, onAdd, on
           )}
         </>
       )}
+      <Rejected items={rejected} onSelect={onSelect} />
     </>
   );
 }

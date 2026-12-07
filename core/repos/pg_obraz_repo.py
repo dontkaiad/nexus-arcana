@@ -6,6 +6,9 @@ Raises ValueError on bad input and NotFound when a referenced row is not the own
 """
 from __future__ import annotations
 
+import json
+import re
+from contextlib import contextmanager
 from datetime import date
 from decimal import Decimal
 from typing import Any, Dict, Iterable, List, Optional
@@ -16,14 +19,20 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from core.db import get_engine
 from core.repos.obraz_tables import (
     ITEM_AVAILABILITY, ITEM_CONDITIONS, ITEM_STATES, ITEM_TYPES, MEASURE_UNITS, PRIORITY_MAX, PRIORITY_MIN,
-    PROFILE_SECTIONS, SEASONS,
+    PROFILE_SECTIONS, SEASONS, TRUST_LEVELS, VERDICTS, DATE_PRECISION, ITEM_ROLES, SCHEDULE_KINDS, SERVICE_KINDS,
+    SERVICE_STATUSES,
     body_measurements as measurements_t,
+    obraz_guides as guides_t,
     obraz_item_analogs as analogs_t,
     obraz_item_links as links_t,
     obraz_items as items_t,
+    obraz_look_items as look_items_t,
+    obraz_looks as looks_t,
     obraz_measure_types as types_t,
     obraz_profile as profile_t,
     obraz_routines as routines_t,
+    obraz_services as services_t,
+    obraz_targets as targets_t,
 )
 
 
@@ -31,13 +40,42 @@ class NotFound(Exception):
     """The row does not exist or belongs to someone else."""
 
 
-_LINE_LIMITS = {"name": 200, "brand": 120, "color": 80, "photo_public_id": 255}
-_BLOCK_LIMITS = {"wear_notes": 2000, "care_notes": 2000, "why_this": 2000, "usage_notes": 2000, "notes": 4000}
+_LINE_LIMITS = {"name": 200, "brand": 120, "color": 80, "photo_public_id": 255, "volume": 60, "usage_frequency": 120,
+                "size": 60, "material": 200}
+_BLOCK_LIMITS = {"wear_notes": 2000, "care_notes": 2000, "why_this": 2000, "usage_notes": 2000, "notes": 4000,
+                 "composition": 8000, "replace_when": 1000}
+_ATTRS_MAX = 50_000
 _PRICE_MAX = Decimal("9999999999")
 
 
 def _row(r) -> Dict[str, Any]:
     return dict(r._mapping)
+
+
+@contextmanager
+def _tx(conn=None):
+    """The caller's transaction when there is one (import commits a fragment and its status together)."""
+    if conn is not None:
+        yield conn
+    else:
+        with get_engine().begin() as c:
+            yield c
+
+
+def _attrs(value: Any) -> Dict[str, Any]:
+    """Whatever has no column: a JSON object."""
+    value = value or {}
+    if not isinstance(value, dict) or len(json.dumps(value, ensure_ascii=False, default=str)) > _ATTRS_MAX:
+        raise ValueError("bad attrs")
+    return value
+
+
+def _number(value: Any, high: int, error: str) -> Optional[int]:
+    if value is None:
+        return None
+    if not 1 <= int(value) <= high:
+        raise ValueError(error)
+    return int(value)
 
 
 def _line(value: Optional[str], limit: int) -> Optional[str]:
@@ -109,6 +147,8 @@ def _item_values(values: Dict[str, Any]) -> Dict[str, Any]:
             out[key] = _choice(value, ITEM_STATES, "state")
         elif key == "condition":
             out[key] = _choice(value, ITEM_CONDITIONS, "condition", optional=True)
+        elif key == "role":
+            out[key] = _choice(value, ITEM_ROLES, "role", optional=True)
         elif key == "availability":
             out[key] = _choice(value, ITEM_AVAILABILITY, "availability", optional=True)
         elif key == "seasons":
@@ -123,8 +163,18 @@ def _item_values(values: Dict[str, Any]) -> Dict[str, Any]:
             out[key] = value
         elif key == "purchase_price":
             out[key] = _price(value)
-        elif key == "purchased_on":
+        elif key in ("purchased_on", "opened_on", "expires_on", "source_id"):
             out[key] = value
+        elif key == "areas":
+            out[key] = _list(value, 20, 40)
+        elif key == "routine_order":
+            out[key] = _number(value, 999, "bad routine order")
+        elif key == "purchase_no":
+            out[key] = _number(value, 100_000, "bad purchase number")
+        elif key == "attrs":
+            out[key] = _attrs(value)
+        elif key == "trust":
+            out[key] = _choice(value, TRUST_LEVELS, "trust")
         else:
             raise ValueError(f"unknown field {key}")
     if "name" in out and not out["name"]:
@@ -132,12 +182,27 @@ def _item_values(values: Dict[str, Any]) -> Dict[str, Any]:
     return out
 
 
-def create_item(user_id: str, values: Dict[str, Any]) -> Dict[str, Any]:
+def _check_purchase_no(conn, user_id: str, number: int, state: str, item_id: Optional[int] = None) -> None:
+    """A number is given to a wishlist item and is the owner's only one; it stays after the item is bought."""
+    q = select(items_t.c.id, items_t.c.state, items_t.c.purchase_no).where(items_t.c.user_id == user_id)
+    own = conn.execute(q.where(items_t.c.id == item_id)).first() if item_id else None
+    if own is not None and own.purchase_no == number:
+        return
+    if state != "wishlist":
+        raise ValueError("purchase number is for the wishlist")
+    taken = conn.execute(q.where(items_t.c.purchase_no == number)).first()
+    if taken is not None and taken.id != item_id:
+        raise ValueError("purchase number is taken")
+
+
+def create_item(user_id: str, values: Dict[str, Any], conn=None) -> Dict[str, Any]:
     vals = _item_values({"name": None, "type": None, **values})
     vals.setdefault("state", "owned")
     if vals["state"] == "owned":
         vals.setdefault("condition", "in_use")
-    with get_engine().begin() as c:
+    with _tx(conn) as c:
+        if vals.get("purchase_no") is not None:
+            _check_purchase_no(c, user_id, vals["purchase_no"], vals["state"])
         return _row(c.execute(insert(items_t).values(user_id=user_id, **vals).returning(items_t)).one())
 
 
@@ -149,9 +214,10 @@ def get_item(user_id: str, item_id: int) -> Optional[Dict[str, Any]]:
 
 def list_items(user_id: str, *, type: Optional[str] = None, state: Optional[str] = None,
                condition: Optional[str] = None, availability: Optional[str] = None) -> List[Dict[str, Any]]:
-    """Without `state` the archive is hidden. Newest first. Every item carries its shop `links`."""
+    """Without `state` the archive and the rejected candidates are hidden. Newest first, with shop `links`."""
     q = select(items_t).where(items_t.c.user_id == user_id)
-    q = q.where(items_t.c.state == _choice(state, ITEM_STATES, "state")) if state else q.where(items_t.c.state != "archived")
+    q = (q.where(items_t.c.state == _choice(state, ITEM_STATES, "state")) if state
+         else q.where(items_t.c.state.not_in(("archived", "rejected"))))
     if type:
         q = q.where(items_t.c.type == _choice(type, ITEM_TYPES, "type"))
     if condition:
@@ -174,20 +240,27 @@ def _with_links(conn, user_id: str, items: List[Dict[str, Any]]) -> List[Dict[st
 
 
 def price_of(item: Dict[str, Any]) -> Optional[Decimal]:
-    """What an item costs: the paid price, else the cheapest shop link. Same rule as look_cost."""
+    """What an item costs: the paid price, else the cheapest shop link that was not rejected. Same rule as look_cost."""
     if item.get("purchase_price") is not None:
         return item["purchase_price"]
-    prices = [link["price"] for link in item.get("links") or [] if link["price"] is not None]
+    prices = [link["price"] for link in item.get("links") or []
+              if link["price"] is not None and link.get("verdict") != "rejected"]
     return min(prices) if prices else None
 
 
-def update_item(user_id: str, item_id: int, values: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+def update_item(user_id: str, item_id: int, values: Dict[str, Any], conn=None) -> Optional[Dict[str, Any]]:
     vals = _item_values(values)
     if not vals:
         raise ValueError("nothing to change")
     if vals.get("state") == "owned" and "condition" not in vals:
         vals["condition"] = func.coalesce(items_t.c.condition, "in_use")     # bought from the wishlist
-    with get_engine().begin() as c:
+    with _tx(conn) as c:
+        if vals.get("purchase_no") is not None:
+            current = c.execute(select(items_t.c.state).where(items_t.c.id == item_id,
+                                                              items_t.c.user_id == user_id)).first()
+            if current is None:
+                return None
+            _check_purchase_no(c, user_id, vals["purchase_no"], vals.get("state", current.state), item_id)
         r = c.execute(update(items_t).where(items_t.c.id == item_id, items_t.c.user_id == user_id)
                       .values(**vals, updated_at=func.now()).returning(items_t)).first()
     return _row(r) if r else None
@@ -195,6 +268,16 @@ def update_item(user_id: str, item_id: int, values: Dict[str, Any]) -> Optional[
 
 def delete_item(user_id: str, item_id: int) -> bool:
     with get_engine().begin() as c:
+        gone = c.execute(select(items_t.c.name, items_t.c.purchase_no)
+                         .where(items_t.c.id == item_id, items_t.c.user_id == user_id)).first()
+        if gone is None:
+            return False
+        # outfit formulas keep the name of what they were built with
+        bound = look_items_t.c.item_id == item_id
+        if gone.purchase_no is not None:
+            bound = bound | (look_items_t.c.purchase_no == gone.purchase_no)
+        c.execute(update(look_items_t).where(look_items_t.c.user_id == user_id, bound, look_items_t.c.free_text.is_(None))
+                  .values(free_text=gone.name, updated_at=func.now()))
         return bool(c.execute(delete(items_t).where(items_t.c.id == item_id, items_t.c.user_id == user_id)).rowcount)
 
 
@@ -211,12 +294,16 @@ def item_card(user_id: str, item_id: int) -> Optional[Dict[str, Any]]:
     with get_engine().connect() as c:
         item["links"] = [_row(r) for r in c.execute(
             select(links_t).where(links_t.c.item_id == item_id, links_t.c.user_id == user_id).order_by(links_t.c.id))]
+        pair_columns = [analogs_t.c[name].label(f"pair_{name}") for name in _PAIR_FIELDS]
         for key, mine, other in (("analogs", analogs_t.c.item_id, analogs_t.c.analog_item_id),
                                  ("analog_of", analogs_t.c.analog_item_id, analogs_t.c.item_id)):
-            item[key] = [_row(r) for r in c.execute(
-                select(items_t).join(analogs_t, items_t.c.id == other)
+            rows = [_row(r) for r in c.execute(
+                select(items_t, *pair_columns).join(analogs_t, items_t.c.id == other)
                 .where(mine == item_id, analogs_t.c.user_id == user_id, items_t.c.user_id == user_id)
                 .order_by(items_t.c.id))]
+            for row in rows:
+                row["pair"] = {name: row.pop(f"pair_{name}") for name in _PAIR_FIELDS}
+            item[key] = _with_links(c, user_id, rows)
     return item
 
 
@@ -231,16 +318,22 @@ def _link_values(values: Dict[str, Any]) -> Dict[str, Any]:
             out[key] = _url(value)
         elif key == "price":
             out[key] = _price(value)
-        elif key == "checked_on":
+        elif key in ("checked_on", "promo_until", "source_id"):
             out[key] = value
+        elif key == "verdict":
+            out[key] = _choice(value, VERDICTS, "verdict")
+        elif key == "verdict_reason":
+            out[key] = _block(value, 1000)
+        elif key == "trust":
+            out[key] = _choice(value, TRUST_LEVELS, "trust")
         else:
             raise ValueError(f"unknown field {key}")
     return out
 
 
-def add_link(user_id: str, item_id: int, values: Dict[str, Any]) -> Dict[str, Any]:
+def add_link(user_id: str, item_id: int, values: Dict[str, Any], conn=None) -> Dict[str, Any]:
     vals = _link_values({"url": None, **values})
-    with get_engine().begin() as c:
+    with _tx(conn) as c:
         _own_item(c, user_id, item_id)
         return _row(c.execute(insert(links_t).values(user_id=user_id, item_id=item_id, **vals).returning(links_t)).one())
 
@@ -260,14 +353,40 @@ def delete_link(user_id: str, link_id: int) -> bool:
         return bool(c.execute(delete(links_t).where(links_t.c.id == link_id, links_t.c.user_id == user_id)).rowcount)
 
 
-def add_analog(user_id: str, item_id: int, analog_item_id: int) -> None:
+_PAIR_FIELDS = ("verdict", "verdict_reason", "price", "price_date", "shop")
+
+
+def _pair_values(values: Dict[str, Any]) -> Dict[str, Any]:
+    out: Dict[str, Any] = {}
+    for key, value in values.items():
+        if key == "verdict":
+            out[key] = _choice(value, VERDICTS, "verdict")
+        elif key == "verdict_reason":
+            out[key] = _block(value, 1000)
+        elif key == "price":
+            out[key] = _price(value)
+        elif key == "price_date":
+            out[key] = value
+        elif key == "shop":
+            out[key] = _line(value, 120)
+        else:
+            raise ValueError(f"unknown field {key}")
+    return out
+
+
+def add_analog(user_id: str, item_id: int, analog_item_id: int, values: Optional[Dict[str, Any]] = None,
+               conn=None) -> None:
+    """Links two items; `values` (verdict, price …) change only the fields that were passed."""
     if item_id == analog_item_id:
         raise ValueError("item cannot be its own analog")
-    with get_engine().begin() as c:
+    vals = _pair_values(values or {})
+    with _tx(conn) as c:
         _own_item(c, user_id, item_id)
         _own_item(c, user_id, analog_item_id)
-        c.execute(pg_insert(analogs_t).values(user_id=user_id, item_id=item_id, analog_item_id=analog_item_id)
-                  .on_conflict_do_nothing())
+        stmt = pg_insert(analogs_t).values(user_id=user_id, item_id=item_id, analog_item_id=analog_item_id, **vals)
+        key = [analogs_t.c.item_id, analogs_t.c.analog_item_id]
+        c.execute(stmt.on_conflict_do_update(index_elements=key, set_={**vals, "updated_at": func.now()})
+                  if vals else stmt.on_conflict_do_nothing())
 
 
 def remove_analog(user_id: str, item_id: int, analog_item_id: int) -> bool:
@@ -279,6 +398,28 @@ def remove_analog(user_id: str, item_id: int, analog_item_id: int) -> bool:
 
 # ── routines ─────────────────────────────────────────────────────────────────
 
+def _steps(value: Any) -> List[Dict[str, Any]]:
+    """Strings or {order, text, item_id?} → ordered objects. Order matters and a step may repeat."""
+    steps = []
+    for position, raw in enumerate(value or [], start=1):
+        if isinstance(raw, str):
+            raw = {"text": raw}
+            if not raw["text"].strip():
+                continue
+        if not isinstance(raw, dict) or set(raw) - {"order", "text", "item_id"}:
+            raise ValueError("bad step")
+        words = _line(raw.get("text"), 300)
+        if not words:
+            raise ValueError("empty step")
+        step = {"order": _number(raw.get("order"), 999, "bad step") or position, "text": words}
+        if raw.get("item_id") is not None:
+            step["item_id"] = int(raw["item_id"])
+        steps.append(step)
+    if len(steps) > 40:
+        raise ValueError("too many steps")
+    return sorted(steps, key=lambda s: s["order"])
+
+
 def _routine_values(values: Dict[str, Any]) -> Dict[str, Any]:
     out: Dict[str, Any] = {}
     for key, value in values.items():
@@ -286,40 +427,75 @@ def _routine_values(values: Dict[str, Any]) -> Dict[str, Any]:
             out[key] = _line(value, 200)
             if not out[key]:
                 raise ValueError("name is empty")
-        elif key == "steps":                      # order matters and a step may repeat: no de-duplication
-            steps = [s for s in (_line(v, 300) for v in value or []) if s]
-            if len(steps) > 40:
-                raise ValueError("too many steps")
-            out[key] = steps
+        elif key == "steps":
+            out["step_list"] = _steps(value)
+            out["steps"] = [s["text"] for s in out["step_list"]]
         elif key == "periodicity":
             out[key] = _line(value, 120)
         elif key == "notes":
             out[key] = _block(value, 4000)
+        elif key == "schedule_kind":
+            out[key] = _choice(value, SCHEDULE_KINDS, "schedule", optional=True)
+        elif key == "every_n_days":
+            out[key] = _number(value, 3650, "bad schedule")
+        elif key == "condition":
+            out[key] = _block(value, 500)
+        elif key == "attrs":
+            out[key] = _attrs(value)
+        elif key == "trust":
+            out[key] = _choice(value, TRUST_LEVELS, "trust")
+        elif key == "source_id":
+            out[key] = value
         else:
             raise ValueError(f"unknown field {key}")
     return out
 
 
+def routine_view(row: Dict[str, Any]) -> Dict[str, Any]:
+    """`steps` are the objects. The text column wins if the previous code version changed it."""
+    view = dict(row)
+    structured = view.pop("step_list", None) or []
+    if [s["text"] for s in structured] != view["steps"]:
+        structured = [{"order": n, "text": t} for n, t in enumerate(view["steps"], start=1)]
+    view["steps"] = structured
+    return view
+
+
+def _own_steps(conn, user_id: str, values: Dict[str, Any]) -> None:
+    for step in values.get("step_list") or []:
+        if "item_id" in step:
+            _own_item(conn, user_id, step["item_id"])
+
+
 def list_routines(user_id: str) -> List[Dict[str, Any]]:
+    """Each routine carries `items`: id and name of what its steps use."""
     with get_engine().connect() as c:
-        return [_row(r) for r in c.execute(
+        rows = [routine_view(_row(r)) for r in c.execute(
             select(routines_t).where(routines_t.c.user_id == user_id).order_by(routines_t.c.id))]
+        names = dict(c.execute(select(items_t.c.id, items_t.c.name).where(items_t.c.user_id == user_id)).all())
+    for row in rows:
+        used = dict.fromkeys(s["item_id"] for s in row["steps"] if s.get("item_id") in names)
+        row["items"] = [{"id": i, "name": names[i]} for i in used]
+    return rows
 
 
-def create_routine(user_id: str, values: Dict[str, Any]) -> Dict[str, Any]:
+def create_routine(user_id: str, values: Dict[str, Any], conn=None) -> Dict[str, Any]:
     vals = _routine_values({"name": None, **values})
-    with get_engine().begin() as c:
-        return _row(c.execute(insert(routines_t).values(user_id=user_id, **vals).returning(routines_t)).one())
+    with _tx(conn) as c:
+        _own_steps(c, user_id, vals)
+        return routine_view(_row(c.execute(insert(routines_t).values(user_id=user_id, **vals)
+                                           .returning(routines_t)).one()))
 
 
-def update_routine(user_id: str, routine_id: int, values: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+def update_routine(user_id: str, routine_id: int, values: Dict[str, Any], conn=None) -> Optional[Dict[str, Any]]:
     vals = _routine_values(values)
     if not vals:
         raise ValueError("nothing to change")
-    with get_engine().begin() as c:
+    with _tx(conn) as c:
+        _own_steps(c, user_id, vals)
         r = c.execute(update(routines_t).where(routines_t.c.id == routine_id, routines_t.c.user_id == user_id)
                       .values(**vals, updated_at=func.now()).returning(routines_t)).first()
-    return _row(r) if r else None
+    return routine_view(_row(r)) if r else None
 
 
 def delete_routine(user_id: str, routine_id: int) -> bool:
@@ -337,14 +513,54 @@ def list_profile(user_id: str) -> List[Dict[str, Any]]:
     return sorted(rows, key=lambda r: PROFILE_SECTIONS.index(r["section"]))
 
 
-def put_profile_section(user_id: str, section: str, content: str = "",
-                        entries: Optional[List[str]] = None) -> Dict[str, Any]:
-    """Replaces the whole section."""
+def put_profile_section(user_id: str, section: str, content: str = "", entries: Optional[List[str]] = None, *,
+                        attrs: Optional[Dict[str, Any]] = None, trust: Optional[str] = None) -> Dict[str, Any]:
+    """Replaces the text and the list of a section; attrs and trust change only when passed."""
     _choice(section, PROFILE_SECTIONS, "section")
     vals = {"content": _block(content, 4000) or "", "entries": _list(entries, 100, 300)}
+    if attrs is not None:
+        vals["attrs"] = _attrs(attrs)
+    if trust is not None:
+        vals["trust"] = _choice(trust, TRUST_LEVELS, "trust")
     stmt = pg_insert(profile_t).values(user_id=user_id, section=section, **vals)
     stmt = stmt.on_conflict_do_update(constraint="uq_obraz_profile_section", set_={**vals, "updated_at": func.now()})
     with get_engine().begin() as c:
+        return _row(c.execute(stmt.returning(profile_t)).one())
+
+
+def merge_attrs(old: Dict[str, Any], new: Dict[str, Any]) -> Dict[str, Any]:
+    """Adds without overwriting: a differing value is kept under a numbered key."""
+    merged = dict(old)
+    for key, value in new.items():
+        name, n = key, 2
+        while name in merged and merged[name] != value:
+            name, n = f"{key} ({n})", n + 1
+        merged[name] = value
+    return merged
+
+
+def extend_profile_section(user_id: str, section: str, content: str = "", entries: Optional[List[str]] = None, *,
+                           attrs: Optional[Dict[str, Any]] = None, trust: str = "needs_check",
+                           source_id: Optional[int] = None, conn=None) -> Dict[str, Any]:
+    """Adds to a section without removing anything: text goes after the existing one, new list entries are
+    appended, and the least reliable trust of the two stays."""
+    _choice(section, PROFILE_SECTIONS, "section")
+    _choice(trust, TRUST_LEVELS, "trust")
+    with _tx(conn) as c:
+        row = c.execute(select(profile_t).where(profile_t.c.user_id == user_id, profile_t.c.section == section)
+                        .with_for_update()).first()
+        old = _row(row) if row else {"content": "", "entries": [], "attrs": {}, "trust": "stated", "source_id": None}
+        added = (content or "").strip()
+        merged = old["content"] if added in old["content"] else "\n\n".join(p for p in (old["content"], added) if p)
+        vals = {
+            "content": _block(merged, 4000) or "",
+            "entries": _list([*old["entries"], *(entries or [])], 100, 300),
+            "attrs": _attrs(merge_attrs(old["attrs"], attrs or {})),
+            "trust": max(old["trust"], trust, key=TRUST_LEVELS.index) if row else trust,
+            "source_id": source_id or old["source_id"],
+        }
+        stmt = pg_insert(profile_t).values(user_id=user_id, section=section, **vals)
+        stmt = stmt.on_conflict_do_update(constraint="uq_obraz_profile_section", set_={**vals, "updated_at": func.now()})
         return _row(c.execute(stmt.returning(profile_t)).one())
 
 
@@ -371,14 +587,14 @@ def list_measure_types(user_id: str) -> List[Dict[str, Any]]:
         return [_type_view(r) for r in c.execute(_visible_types(user_id).order_by(types_t.c.position, types_t.c.id))]
 
 
-def add_measure_type(user_id: str, name: str, unit: str) -> Dict[str, Any]:
+def add_measure_type(user_id: str, name: str, unit: str, conn=None) -> Dict[str, Any]:
     """The owner's own type. A name already in the dictionary (any case) is refused: one name, one unit."""
     name = _line(name, 40)
     if not name:
         raise ValueError("name is empty")
     if unit not in MEASURE_UNITS:
         raise ValueError("unknown unit")
-    with get_engine().begin() as c:
+    with _tx(conn) as c:
         known = c.execute(_visible_types(user_id)).all()
         if any(_fold(r.name) == _fold(name) for r in known):
             raise ValueError("type already exists")
@@ -386,6 +602,34 @@ def add_measure_type(user_id: str, name: str, unit: str) -> Dict[str, Any]:
         row = c.execute(insert(types_t).values(user_id=user_id, name=name, unit=unit, position=position)
                         .returning(types_t)).one()
         return _type_view(row)
+
+
+def import_measurement(user_id: str, name: str, measured_on: date, value: Any, *, unit: Optional[str] = None,
+                       note: Optional[str] = None, date_precision: str = "exact", trust: str, source_id: int,
+                       conn) -> int:
+    """A measurement from a document. Unlike add_measurement it never replaces a recorded value."""
+    wanted = _fold(" ".join(name.split()))
+    kind = next((r for r in conn.execute(_visible_types(user_id)) if _fold(r.name) == wanted), None)
+    if kind is None:
+        if not unit:
+            raise ValueError("unknown measure type: add a unit to create it")
+        kind_id, kind_unit = add_measure_type(user_id, name, unit, conn=conn)["id"], unit
+    else:
+        kind_id, kind_unit = kind.id, kind.unit
+        if unit and unit != kind_unit:
+            raise ValueError(f"unit differs from the dictionary ({kind_unit})")
+    number = _measure_value(value, kind_unit)
+    m = measurements_t
+    old = conn.execute(select(m.c.id, m.c.value).where(m.c.user_id == user_id, m.c.type_id == kind_id,
+                                                       m.c.measured_on == measured_on)).first()
+    if old:
+        if old.value != number:
+            raise ValueError("another value is already recorded for this date")
+        return old.id
+    return conn.execute(insert(m).values(
+        user_id=user_id, type_id=kind_id, measured_on=measured_on, value=number, note=_line(note, 300),
+        date_precision=_choice(date_precision, DATE_PRECISION, "date precision"),
+        trust=_choice(trust, TRUST_LEVELS, "trust"), source_id=source_id).returning(m.c.id)).scalar_one()
 
 
 def _measure_value(value: Any, unit: str) -> Decimal:
@@ -399,13 +643,14 @@ def _measure_value(value: Any, unit: str) -> Decimal:
 
 
 def add_measurement(user_id: str, type_id: int, measured_on: date, value: Any, *,
-                    note: Optional[str] = None) -> Dict[str, Any]:
+                    note: Optional[str] = None, date_precision: str = "exact") -> Dict[str, Any]:
     """A second entry for the same day and type replaces the first one."""
     with get_engine().begin() as c:
         kind = c.execute(_visible_types(user_id).where(types_t.c.id == type_id)).first()
         if kind is None:
             raise NotFound("measure type")
-        vals = {"value": _measure_value(value, kind.unit), "note": _line(note, 300)}
+        vals = {"value": _measure_value(value, kind.unit), "note": _line(note, 300),
+                "date_precision": _choice(date_precision, DATE_PRECISION, "date precision")}
         stmt = pg_insert(measurements_t).values(user_id=user_id, type_id=type_id, measured_on=measured_on, **vals)
         stmt = stmt.on_conflict_do_update(constraint="uq_body_measurements_type_day",
                                           set_={**vals, "updated_at": func.now()})
@@ -416,7 +661,8 @@ def add_measurement(user_id: str, type_id: int, measured_on: date, value: Any, *
 def list_measurements(user_id: str, type_id: Optional[int] = None, limit: int = 2000) -> List[Dict[str, Any]]:
     """Newest first; every row carries the name and unit of its type."""
     m = measurements_t
-    q = (select(m.c.id, m.c.type_id, types_t.c.name, types_t.c.unit, m.c.measured_on, m.c.value, m.c.note)
+    q = (select(m.c.id, m.c.type_id, types_t.c.name, types_t.c.unit, m.c.measured_on, m.c.value, m.c.note,
+                m.c.date_precision)
          .select_from(m.join(types_t, m.c.type_id == types_t.c.id))
          .where(m.c.user_id == user_id))
     if type_id is not None:
@@ -432,6 +678,193 @@ def delete_measurement(user_id: str, measurement_id: int) -> bool:
             measurements_t.c.id == measurement_id, measurements_t.c.user_id == user_id)).rowcount)
 
 
+# ── outfit formulas (looks) ──────────────────────────────────────────────────
+
+def look_values(values: Dict[str, Any]) -> Dict[str, Any]:
+    title = _line(values.get("title"), 200)
+    if not title:
+        raise ValueError("name is empty")
+    seasons = _list(values.get("seasons"), len(SEASONS), 20)
+    if any(s not in SEASONS for s in seasons):
+        raise ValueError("bad season")
+    return {
+        "title": title, "seasons": seasons,
+        "scenario": _block(values.get("scenario"), 1000), "weather": _line(values.get("weather"), 200),
+        "notes": _block(values.get("notes"), 8000), "attrs": _attrs(values.get("attrs")),
+        "trust": _choice(values.get("trust") or "stated", TRUST_LEVELS, "trust"), "source_id": values.get("source_id"),
+    }
+
+
+def set_look_entries(conn, user_id: str, look_id: int, entries: List[Dict[str, Any]]) -> None:
+    """`entries`: {item_id?, purchase_no?, free_text?} in the order of the formula."""
+    if len(entries) > 60:
+        raise ValueError("too many list entries")
+    conn.execute(delete(look_items_t).where(look_items_t.c.look_id == look_id, look_items_t.c.user_id == user_id))
+    for position, entry in enumerate(entries, start=1):
+        item_id = entry.get("item_id")
+        number = _number(entry.get("purchase_no"), 100_000, "bad purchase number")
+        free_text = _line(entry.get("free_text"), 300)
+        if item_id is None and number is None and free_text is None:
+            raise ValueError("empty entry in the formula")
+        if item_id is not None:
+            _own_item(conn, user_id, item_id)
+        conn.execute(insert(look_items_t).values(user_id=user_id, look_id=look_id, item_id=item_id,
+                                                 purchase_no=number, free_text=free_text, position=position))
+
+
+def create_look(user_id: str, values: Dict[str, Any], entries: List[Dict[str, Any]], conn=None) -> Dict[str, Any]:
+    vals = look_values(values)
+    with _tx(conn) as c:
+        look = _row(c.execute(insert(looks_t).values(user_id=user_id, **vals).returning(looks_t)).one())
+        set_look_entries(c, user_id, look["id"], entries)
+    return look
+
+
+def list_looks(user_id: str) -> List[Dict[str, Any]]:
+    """Formulas with their entries; an entry's `item` is found by item_id, else by purchase number, else None."""
+    with get_engine().connect() as c:
+        looks = [_row(r) for r in c.execute(select(looks_t).where(looks_t.c.user_id == user_id)
+                                            .order_by(looks_t.c.title, looks_t.c.id))]
+        entries = [_row(r) for r in c.execute(select(look_items_t).where(look_items_t.c.user_id == user_id)
+                                              .order_by(look_items_t.c.look_id, look_items_t.c.position))]
+        items = _with_links(c, user_id, [_row(r) for r in c.execute(select(items_t).where(items_t.c.user_id == user_id))])
+    by_id = {i["id"]: i for i in items}
+    by_number = {i["purchase_no"]: i for i in items if i["purchase_no"] is not None}
+    by_look: Dict[int, List[Dict[str, Any]]] = {look["id"]: [] for look in looks}
+    for entry in entries:
+        item = by_id.get(entry["item_id"]) or by_number.get(entry["purchase_no"])
+        by_look[entry["look_id"]].append({
+            "position": entry["position"], "purchase_no": entry["purchase_no"], "free_text": entry["free_text"],
+            "item": None if item is None else {
+                "id": item["id"], "name": item["name"], "type": item["type"], "state": item["state"],
+                "color": item["color"], "purchase_no": item["purchase_no"], "price": price_of(item)},
+        })
+    for look in looks:
+        look["entries"] = by_look[look["id"]]
+    return looks
+
+
+def guide_values(values: Dict[str, Any]) -> Dict[str, Any]:
+    title = _line(values.get("title"), 200)
+    if not title:
+        raise ValueError("name is empty")
+    body = _block(values.get("body_md"), 200_000)
+    if not body:
+        raise ValueError("guide text is empty")
+    return {
+        "title": title, "body_md": body, "tags": _list(values.get("tags"), 30, 60),
+        "category": _line(values.get("category"), 80), "item_id": values.get("item_id"),
+        "routine_id": values.get("routine_id"), "attrs": _attrs(values.get("attrs")),
+        "trust": _choice(values.get("trust") or "stated", TRUST_LEVELS, "trust"), "source_id": values.get("source_id"),
+    }
+
+
+def create_guide(user_id: str, values: Dict[str, Any], conn=None) -> Dict[str, Any]:
+    vals = guide_values(values)
+    with _tx(conn) as c:
+        return _row(c.execute(insert(guides_t).values(user_id=user_id, **vals).returning(guides_t)).one())
+
+
+def list_guides(user_id: str) -> List[Dict[str, Any]]:
+    with get_engine().connect() as c:
+        return [_row(r) for r in c.execute(select(guides_t).where(guides_t.c.user_id == user_id)
+                                           .order_by(guides_t.c.title, guides_t.c.id))]
+
+
+# ── wardrobe targets and services (they come from the import) ────────────────
+
+def target_values(values: Dict[str, Any]) -> Dict[str, Any]:
+    category = _line(values.get("category"), 80)
+    if not category:
+        raise ValueError("name is empty")
+    quantity = _number(values.get("target_qty"), 1000, "bad quantity")
+    if quantity is None:
+        raise ValueError("bad quantity")
+    return {
+        "category": category, "target_qty": quantity, "spec": _block(values.get("spec"), 500),
+        "note": _block(values.get("note"), 1000), "attrs": _attrs(values.get("attrs")),
+        "trust": _choice(values.get("trust") or "stated", TRUST_LEVELS, "trust"), "source_id": values.get("source_id"),
+    }
+
+
+def create_target(user_id: str, values: Dict[str, Any], conn=None) -> Dict[str, Any]:
+    vals = target_values(values)
+    with _tx(conn) as c:
+        return _row(c.execute(insert(targets_t).values(user_id=user_id, **vals).returning(targets_t)).one())
+
+
+def _words(*texts: Optional[str]) -> List[str]:
+    return re.findall(r"\w+", _fold(" ".join(t for t in texts if t)))
+
+
+def _stem(word: str) -> str:
+    """Cuts a Russian ending, roughly: «футболки» finds «футболка»."""
+    return word[:-2] if len(word) >= 5 else word[:-1] if len(word) == 4 else word
+
+
+def _matching(target: Dict[str, Any], owned: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """What counts towards a target. A category naming an item type narrows by type, any other category is
+    searched like the spec; every word must start a word of the name, colour or material. Things that ran
+    out, are to be thrown away or are to be avoided do not count."""
+    kind = next((code for code, label in ITEM_TYPES.items()
+                 if _fold(target["category"]) in (code, _fold(label))), None)
+    words = _words(target["spec"]) if kind else _words(target["category"], target["spec"])
+    stems = [_stem(w) for w in words if len(w) > 2]
+    if not kind and not stems:
+        return []
+    found = []
+    for item in owned:
+        if (kind and item["type"] != kind) or item["availability"] == "out" or item["condition"] == "discard" \
+                or item["role"] == "avoid":
+            continue
+        have = _words(item["name"], item["color"], item["material"])
+        if all(any(word.startswith(stem) for word in have) for stem in stems):
+            found.append({"id": item["id"], "name": item["name"]})
+    return found
+
+
+def list_targets(user_id: str, owned: Optional[List[Dict[str, Any]]] = None) -> List[Dict[str, Any]]:
+    """Targets with what is there: `have` and the `matched` items, so the count can be checked by eye."""
+    if owned is None:
+        owned = list_items(user_id, state="owned")
+    with get_engine().connect() as c:
+        rows = [_row(r) for r in c.execute(select(targets_t).where(targets_t.c.user_id == user_id)
+                                           .order_by(targets_t.c.category, targets_t.c.id))]
+    for row in rows:
+        row["matched"] = _matching(row, owned)
+        row["have"] = len(row["matched"])
+    return rows
+
+
+def service_values(values: Dict[str, Any]) -> Dict[str, Any]:
+    name = _line(values.get("name"), 200)
+    if not name:
+        raise ValueError("name is empty")
+    status = values.get("status")
+    return {
+        "kind": _choice(values.get("kind"), SERVICE_KINDS, "kind"), "name": name,
+        "url": _url(values["url"]) if values.get("url") else None,
+        "address": _line(values.get("address"), 300), "price_note": _block(values.get("price_note"), 1000),
+        "valid_until": values.get("valid_until"), "notes": _block(values.get("notes"), 4000),
+        # no status given: a new row is "found", an existing one keeps its own
+        "status": _choice(status, SERVICE_STATUSES, "status") if status else None,
+        "attrs": _attrs(values.get("attrs")),
+        "trust": _choice(values.get("trust") or "stated", TRUST_LEVELS, "trust"), "source_id": values.get("source_id"),
+    }
+
+
+def create_service(user_id: str, values: Dict[str, Any], conn=None) -> Dict[str, Any]:
+    vals = {k: v for k, v in service_values(values).items() if v is not None}
+    with _tx(conn) as c:
+        return _row(c.execute(insert(services_t).values(user_id=user_id, **vals).returning(services_t)).one())
+
+
+def list_services(user_id: str) -> List[Dict[str, Any]]:
+    with get_engine().connect() as c:
+        return [_row(r) for r in c.execute(select(services_t).where(services_t.c.user_id == user_id)
+                                           .order_by(services_t.c.kind, services_t.c.name, services_t.c.id))]
+
+
 # ── aggregates and lookup ────────────────────────────────────────────────────
 
 def _analogs_of(user_id: str, item_ids: List[int]) -> Dict[int, List[Dict[str, Any]]]:
@@ -441,11 +874,12 @@ def _analogs_of(user_id: str, item_ids: List[int]) -> Dict[int, List[Dict[str, A
         return found
     with get_engine().connect() as c:
         pairs = c.execute(select(analogs_t.c.item_id, analogs_t.c.analog_item_id)
-                          .where(analogs_t.c.user_id == user_id, analogs_t.c.item_id.in_(found))
+                          .where(analogs_t.c.user_id == user_id, analogs_t.c.item_id.in_(found),
+                                 analogs_t.c.verdict != "rejected")
                           .order_by(analogs_t.c.analog_item_id)).all()
         wanted = {p.analog_item_id for p in pairs}
-        rows = [_row(r) for r in c.execute(select(items_t).where(items_t.c.user_id == user_id,
-                                                                 items_t.c.id.in_(wanted)))] if wanted else []
+        rows = [_row(r) for r in c.execute(select(items_t).where(
+            items_t.c.user_id == user_id, items_t.c.id.in_(wanted), items_t.c.state != "rejected"))] if wanted else []
         by_id = {i["id"]: i for i in _with_links(c, user_id, rows)}
     for pair in pairs:
         analog = by_id.get(pair.analog_item_id)
@@ -509,6 +943,7 @@ def summary(user_id: str) -> Dict[str, Any]:
         "palette": [{"color": name, "count": n} for name, n in _counted(i["color"] for i in owned if i["color"])],
         "cat_risk": [{"tag": name, "count": n} for name, n in _counted(t for i in owned for t in i["cat_risk"])],
         "missing": {"out": out, "running_low": running_low, "wishlist": wishlist},
+        "targets": list_targets(user_id, owned),
     }
 
 
@@ -524,7 +959,8 @@ def look_cost(user_id: str, item_ids: List[int]) -> Dict[str, Any]:
         if len(prices) != len(ids):
             raise NotFound("item")
         cheapest = dict(c.execute(select(links_t.c.item_id, func.min(links_t.c.price))
-                                  .where(links_t.c.user_id == user_id, links_t.c.item_id.in_(ids))
+                                  .where(links_t.c.user_id == user_id, links_t.c.item_id.in_(ids),
+                                         links_t.c.verdict != "rejected")
                                   .group_by(links_t.c.item_id)).all())
     total, from_links, unpriced = Decimal(0), Decimal(0), []
     for item_id in ids:
