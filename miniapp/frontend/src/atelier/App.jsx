@@ -114,6 +114,7 @@ export default function App() {
   const active = { ...filters, season: seasonOn ? seasonOf() : "" };
   const visible = pool.filter((i) => matches(i, active));
   const riskTags = useMemo(() => [...new Set((data?.items || []).flatMap((i) => i.cat_risk))].sort(), [data]);
+  const materials = useMemo(() => [...new Set((data?.items || []).map((i) => i.material).filter(Boolean))], [data]);
 
   // on a wide screen the right column is never idle: the first visible item is shown
   const firstId = screen === "wishlist"
@@ -157,7 +158,7 @@ export default function App() {
   } else if (screen === "routines") {
     content = <Routines routines={data.routines} onOpen={setSelected} />;
   } else {
-    content = <Import view={view} changed={reload} onOpen={setSelected} />;
+    content = <Import view={view} materials={materials} changed={reload} onOpen={setSelected} />;
   }
 
   const summary = data?.summary;
@@ -229,7 +230,7 @@ export default function App() {
         </Modal>
       ) : null}
       {form ? (
-        <ItemForm item={form.item} defaults={form.defaults} riskTags={riskTags} onClose={() => setForm(null)} onSaved={saved} onDeleted={deleted} />
+        <ItemForm item={form.item} defaults={form.defaults} riskTags={riskTags} materials={materials} onClose={() => setForm(null)} onSaved={saved} onDeleted={deleted} />
       ) : null}
     </div>
   );

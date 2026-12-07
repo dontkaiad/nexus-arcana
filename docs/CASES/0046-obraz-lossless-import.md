@@ -19,6 +19,7 @@ Years of notes about clothes and care live in documents of different ages. They 
 - **Leaving something out is explicit.** A fragment may be `excluded` with a reason: coverage counts it as dealt with, the review screen does not show it.
 - **Derived numbers are not stored.** A «total» written in a note is dropped from the record and counted from the positions; the document still holds it.
 - **A wardrobe target names its things** (`obraz_target_links`: target, item, quantity), from a separate file loaded after the items and targets are committed. The count is the sum of quantities of the named things at hand (owned, not run out, not to be thrown away or avoided) and is computed when read. A named purchase counts as soon as the item is marked as owned. A target that names nothing has nothing.
+- **A material is one name, the details are the composition.** At commit a note such as «cotton 95%, elastane 5%» gives the listed material and moves whole into `composition`; a note offering a choice names no material. The column stays free text, so an own material needs no migration: the dropdown offers the list plus what the things already use.
 - **Structured routine steps live in a new column** (`step_list`); the old `steps` array keeps the texts so the previous code version still works after a rollback.
 
 ## Rejected

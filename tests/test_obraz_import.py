@@ -3,6 +3,7 @@ priorities and conflicts, coverage. All documents and names are invented."""
 from __future__ import annotations
 
 import json
+import re
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
@@ -13,7 +14,7 @@ from sqlalchemy import delete
 from core.db import get_engine
 from core.repos import pg_obraz_import_repo as imports
 from core.repos import pg_obraz_repo as repo
-from core.repos.obraz_tables import metadata
+from core.repos.obraz_tables import MATERIALS, metadata
 from scripts import obraz_import
 
 MARK = "test-obraz-import"
@@ -623,3 +624,37 @@ def test_an_approximate_date_stays_approximate():
     assert approve_all()["committed"] == 2
     assert {m["name"]: m["date_precision"] for m in repo.list_measurements(MARK)} == {
         "обхват запястья": "approx", "длина ладони": "exact"}
+
+
+# ── materials ────────────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("note, material, composition", [
+    ("серебро", "серебро", None), ("Лен", "лён", None), ("рипстоп", "нейлон/рипстоп", None),
+    ("бархат", "бархат", None), ("натуральная замша", "натуральная замша", None),
+    ("хлопок 95%, эластан 5%", "хлопок", "хлопок 95%, эластан 5%"),
+    ("95% хлопок, 5% эластан", "хлопок", "95% хлопок, 5% эластан"),
+    ("натуральная кожа, матовая", "натуральная кожа", "натуральная кожа, матовая"),
+    ("хлопок с эластаном, интерлок от 180 г/м²", "хлопок", "хлопок с эластаном, интерлок от 180 г/м²"),
+    ("лён с хлопком или рипстоп", None, "лён с хлопком или рипстоп"),
+    ("футер от 300 г/м²", None, "футер от 300 г/м²"),
+    ("  ", None, None), (None, None, None),
+])
+def test_a_material_note_is_split_without_losing_anything(note, material, composition):
+    assert imports.split_material(note) == (material, composition)
+
+
+def test_committing_an_item_splits_the_material_and_keeps_the_composition():
+    load(fragment("item", {"type": "clothing", "name": "Майка", "material": "модал 80%, эластан 20%"}),
+         fragment("wishlist", {"type": "clothing", "name": "Юбка", "material": "лён или хлопок", "composition": "без подкладки"}),
+         fragment("item", {"type": "clothing", "name": "Берет", "material": "бархат"}))
+    assert approve_all()["committed"] == 3
+    shirt, skirt, hat = item_named("Майка"), item_named("Юбка"), item_named("Берет")
+    assert (shirt["material"], shirt["composition"]) == ("модал", "модал 80%, эластан 20%")
+    assert (skirt["material"], skirt["composition"]) == (None, "без подкладки\nлён или хлопок")
+    assert (hat["material"], hat["composition"]) == ("бархат", None)
+
+
+def test_the_page_offers_the_same_materials_as_the_server():
+    source = (ROOT / "miniapp/frontend/src/atelier/logic.js").read_text(encoding="utf-8")
+    block = source.split("export const MATERIALS = [", 1)[1].split("]", 1)[0]
+    assert tuple(re.findall(r'"([^"]+)"', block)) == MATERIALS

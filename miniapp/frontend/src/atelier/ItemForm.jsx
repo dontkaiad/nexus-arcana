@@ -4,6 +4,7 @@ import {
   AREAS, AVAILABILITY, CONDITIONS, PRIORITIES, ROLES, SEASONS, STATES, TRUST, TYPES, addTags, formFromItem,
   payloadFromForm, showsCare,
 } from "./logic.js";
+import Material from "./Material.jsx";
 import Select, { choices } from "./Select.jsx";
 import { ConfirmButton, ErrorNote, Field, Modal } from "./ui.jsx";
 
@@ -42,7 +43,7 @@ function CatRisk({ value, known, onChange }) {
 }
 
 /** Create (item = null) or edit an item: every obraz_items field except the photo. */
-export default function ItemForm({ item, defaults, riskTags, onClose, onSaved, onDeleted }) {
+export default function ItemForm({ item, defaults, riskTags, materials, onClose, onSaved, onDeleted }) {
   const isNew = !item;
   const [form, setForm] = useState(() => formFromItem(item, defaults));
   const [error, setError] = useState("");
@@ -98,7 +99,8 @@ export default function ItemForm({ item, defaults, riskTags, onClose, onSaved, o
         <Field label="Бренд"><input value={form.brand} onChange={set("brand")} maxLength={120} /></Field>
         <Field label="Цвет" hint="словом или #rrggbb"><input value={form.color} onChange={set("color")} maxLength={80} /></Field>
         <Field label="Размер"><input value={form.size} onChange={set("size")} maxLength={60} /></Field>
-        <Field label="Материал"><input value={form.material} onChange={set("material")} maxLength={200} /></Field>
+        <Material value={form.material} known={materials} onChange={choose("material")} />
+        <Field label="Состав" hint="проценты, плотность" wide><textarea rows={2} value={form.composition} onChange={set("composition")} maxLength={8000} /></Field>
         <Field label="Цена покупки, ₽"><input inputMode="decimal" value={form.purchase_price} onChange={set("purchase_price")} /></Field>
         <Field label="Дата покупки"><input type="date" value={form.purchased_on} onChange={set("purchased_on")} /></Field>
         {form.state === "wishlist"
@@ -112,7 +114,6 @@ export default function ItemForm({ item, defaults, riskTags, onClose, onSaved, o
             <Field label="Вскрыто"><input type="date" value={form.opened_on} onChange={set("opened_on")} /></Field>
             <Field label="Годен до"><input type="date" value={form.expires_on} onChange={set("expires_on")} /></Field>
             <Field label="Порядок в рутине"><input inputMode="numeric" value={form.routine_order} onChange={set("routine_order")} /></Field>
-            <Field label="Состав" wide><textarea rows={3} value={form.composition} onChange={set("composition")} maxLength={8000} /></Field>
           </>
         ) : null}
         {!isNew && (item.source_id || item.trust !== "stated")

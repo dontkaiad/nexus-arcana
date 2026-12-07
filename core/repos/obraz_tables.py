@@ -24,6 +24,9 @@ ITEM_CONDITIONS = ("in_use", "repair", "discard", "keepsake")
 ITEM_AVAILABILITY = ("in_stock", "running_low", "out")
 SEASONS = ("winter", "spring", "summer", "autumn")
 PRIORITY_MIN, PRIORITY_MAX = 1, 3          # 1 = most wanted
+# offered materials; the column stays free text, so an own one can be added. Details go to `composition`
+MATERIALS = ("хлопок", "джинса", "лён", "модал", "флис", "шерсть", "нейлон/рипстоп", "трикотаж",
+             "натуральная кожа", "стрейч-кожа", "кожзам", "серебро", "титан", "ниобий", "сталь")
 PROFILE_SECTIONS = ("color_type", "figure", "wear_rules", "palette")
 # unit → (lowest, highest, step) accepted for a value. Wide input sanity limits, not norms; low 0 is exclusive.
 MEASURE_UNITS = {"см": (0, 400, None), "мм": (0, 4000, None), "кг": (0, 700, None),

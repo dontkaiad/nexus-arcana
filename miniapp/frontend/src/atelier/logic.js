@@ -18,6 +18,11 @@ export const CONDITIONS = { in_use: "носится", repair: "в починке
 export const AVAILABILITY = { in_stock: "есть", running_low: "заканчивается", out: "нет в наличии" };
 export const SEASONS = { winter: "зима", spring: "весна", summer: "лето", autumn: "осень" };
 export const PRIORITIES = { 1: "высокий", 2: "средний", 3: "низкий" };
+// the offered materials; an own one can be typed in. Mirrors obraz_tables.MATERIALS
+export const MATERIALS = [
+  "хлопок", "джинса", "лён", "модал", "флис", "шерсть", "нейлон/рипстоп", "трикотаж",
+  "натуральная кожа", "стрейч-кожа", "кожзам", "серебро", "титан", "ниобий", "сталь",
+];
 export const MEASURE_UNITS = ["см", "мм", "кг", "EU", "размер"];   // mirrors obraz_tables.MEASURE_UNITS
 export const PROFILE = { color_type: "Цветотип", figure: "Фигура", wear_rules: "Правила ношения", palette: "Палитра" };
 export const VERDICTS = { fits: "подходит", backup: "запасной", unchecked: "не проверен", rejected: "отклонён" };   // best first
@@ -127,8 +132,8 @@ export const hasFilters = (filters) => Object.keys(NO_FILTERS).some((key) => fil
 
 // ── item form ────────────────────────────────────────────────────────────────
 
-const TEXT_FIELDS = ["brand", "color", "size", "material", "wear_notes", "care_notes", "why_this", "usage_notes", "replace_when", "notes"];
-const CARE_TEXT = ["composition", "volume", "usage_frequency"];
+const TEXT_FIELDS = ["brand", "color", "size", "material", "composition", "wear_notes", "care_notes", "why_this", "usage_notes", "replace_when", "notes"];
+const CARE_TEXT = ["volume", "usage_frequency"];
 
 /** The care fields are offered for care types and wherever one of them is already filled. */
 export const showsCare = (form) => CARE_TYPES.includes(form.type)
@@ -166,6 +171,17 @@ export function addTags(list, text) {
     if (tag && !out.some((t) => fold(t) === fold(tag))) out.push(tag);
   }
   return out;
+}
+
+/** Dropdown of materials: the list, then own ones already used on things, then the current value if it is new. */
+export function materialOptions(known, current) {
+  const names = [...MATERIALS];
+  for (const name of [...[...known].sort((a, b) => a.localeCompare(b, "ru")), current]) {
+    if (name && !names.some((n) => fold(n) === fold(name))) names.push(name);
+  }
+  // the current value keeps its own spelling, so that it shows as chosen
+  const spelled = (name) => (current && fold(name) === fold(current) ? current : name);
+  return [{ value: "", label: "не задан" }, ...names.map((name) => ({ value: spelled(name), label: spelled(name) }))];
 }
 
 // ── dropdown keyboard ────────────────────────────────────────────────────────
@@ -328,17 +344,30 @@ export const FIELD_LABELS = {
 const TARGET_LABELS = { routine: { condition: "Когда делать" } };
 export const fieldLabel = (key, target) => TARGET_LABELS[target]?.[key] || FIELD_LABELS[key] || key;
 
-const ITEM_ENUMS = { type: TYPES, state: STATES, condition: CONDITIONS, availability: AVAILABILITY, role: ROLES };
+const ITEM_ENUMS = { type: TYPES, state: STATES, condition: CONDITIONS, availability: AVAILABILITY, role: ROLES, priority: PRIORITIES };
 const ENUMS = {
   item: ITEM_ENUMS, wishlist: ITEM_ENUMS, profile: { section: PROFILE }, routine: { schedule_kind: SCHEDULES },
-  service: { kind: SERVICE_KINDS, status: SERVICE_STATUSES }, measure: { date_precision: DATE_PRECISION },
+  service: { kind: SERVICE_KINDS, status: SERVICE_STATUSES },
+  measure: { date_precision: DATE_PRECISION, unit: Object.fromEntries(MEASURE_UNITS.map((u) => [u, u])) },
 };
 /** The choices of a draft field that takes only known codes, else null. */
 export const enumFor = (key, target) => ENUMS[target]?.[key] || null;
 
+const ITEM_LISTS = { seasons: SEASONS, areas: Object.fromEntries(AREAS.map((a) => [a, a])) };
+const LISTS = { item: ITEM_LISTS, wishlist: ITEM_LISTS, look: { seasons: SEASONS } };
+/** The choices of a draft field that takes several of them, else null. */
+export const listFor = (key, target) => LISTS[target]?.[key] || null;
+/** The text of a list field ⇄ the chosen values. */
+export const linesOf = (text) => String(text || "").split("\n").map((line) => line.trim()).filter(Boolean);
+/** Options of a several-choice field. A value outside the list stays visible, so it can be unticked. */
+export function listOptions(key, codes, values) {
+  const own = values.filter((v) => !codes[v]).map((v) => ({ value: v, label: key === "seasons" ? `${v} — нет в списке` : v }));
+  return [...Object.entries(codes).map(([value, label]) => ({ value, label })), ...own];
+}
+
 // what can be added to a draft of each target: field → how it is edited
 export const TARGET_FIELDS = {
-  item: { name: "text", type: "text", brand: "text", color: "text", size: "text", material: "text", role: "text", replace_when: "long", notes: "long", composition: "long", volume: "text", areas: "lines", purchase_price: "number", purchase_no: "number", links: "json" },
+  item: { name: "text", type: "text", state: "text", condition: "text", availability: "text", priority: "number", seasons: "lines", brand: "text", color: "text", size: "text", material: "text", role: "text", replace_when: "long", notes: "long", composition: "long", volume: "text", areas: "lines", purchase_price: "number", purchase_no: "number", links: "json" },
   routine: { name: "text", steps: "lines", schedule_kind: "text", every_n_days: "number", condition: "text", periodicity: "text", notes: "long" },
   profile: { section: "text", content: "long", entries: "lines" },
   guide: { title: "text", body_md: "long", tags: "lines", category: "text", item_name: "text" },
@@ -371,7 +400,7 @@ export function payloadFromFields(fields) {
   const payload = {};
   for (const { key, kind, text } of fields) {
     if (!text.trim()) continue;
-    if (kind === "lines") payload[key] = text.split("\n").map((line) => line.trim()).filter(Boolean);
+    if (kind === "lines") payload[key] = linesOf(text);
     else if (kind === "number") {
       const number = Number(text.replace(/\s/g, "").replace(",", "."));
       if (!Number.isFinite(number)) return { error: `${fieldLabel(key)}: только число` };
@@ -399,10 +428,12 @@ export function draftTitle(row) {
   return text.length > 90 ? `${text.slice(0, 89)}…` : text;
 }
 
-export function showValue(value, key) {
+export function showValue(value, key, target) {
   if (key === "verdict" && VERDICTS[value]) return VERDICTS[value];
   if (value === null || value === undefined || value === "" || (Array.isArray(value) && !value.length)) return "—";
-  if (Array.isArray(value)) return value.map((v) => showValue(v)).join(", ");
+  const codes = target ? enumFor(key, target) || listFor(key, target) : null;
+  if (Array.isArray(value)) return value.map((v) => (codes ? showValue(v, key, target) : showValue(v))).join(", ");
+  if (codes?.[value]) return codes[value];
   if (typeof value === "object") {
     return Object.entries(value).filter(([, v]) => v !== null && v !== "").map(([k, v]) => `${fieldLabel(k)}: ${showValue(v, k)}`).join("; ") || "—";
   }

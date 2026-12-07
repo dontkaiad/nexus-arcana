@@ -2,8 +2,9 @@ import React, { useCallback, useEffect, useState } from "react";
 import { api, loadImport } from "../api.js";
 import {
   IMPORT_STATUSES, ORIGINS, TARGETS, TARGET_FIELDS, TRUST, commitError, draftFields, draftTitle, enumFor,
-  fieldLabel, payloadFromFields, plural, retargetFields, showValue,
+  fieldLabel, linesOf, listFor, listOptions, payloadFromFields, plural, retargetFields, showValue,
 } from "../logic.js";
+import Material from "../Material.jsx";
 import Select, { choices } from "../Select.jsx";
 import { ConfirmButton, Empty, ErrorNote, Field, Modal, PageTitle, SectionTitle } from "../ui.jsx";
 
@@ -30,7 +31,7 @@ function SourceText({ id, onClose }) {
   );
 }
 
-function Editor({ row, onSaved, onShowSource }) {
+function Editor({ row, materials, onSaved, onShowSource }) {
   const [target, setTarget] = useState(row.target_type);
   const [trust, setTrust] = useState(row.trust);
   const [notes, setNotes] = useState(row.notes || "");
@@ -68,6 +69,17 @@ function Editor({ row, onSaved, onShowSource }) {
               placeholder="не выбрано" options={[...unknown, ...choices(codes)]} />
           );
         }
+        const several = listFor(field.key, target);
+        if (several && field.kind === "lines") {
+          const values = linesOf(field.text);
+          return (
+            <Select key={field.key} label={fieldLabel(field.key, target)} multiple value={values} placeholder="не выбрано"
+              onChange={(next) => write(next.join("\n"))} options={listOptions(field.key, several, values)} />
+          );
+        }
+        if (field.key === "material" && (target === "item" || target === "wishlist")) {
+          return <Material key={field.key} value={field.text} known={materials} onChange={write} />;
+        }
         const area = field.kind === "long" || field.kind === "lines" || field.kind === "json";
         return (
           <Field key={field.key} label={fieldLabel(field.key, target)} wide={area}
@@ -94,7 +106,7 @@ function Editor({ row, onSaved, onShowSource }) {
   );
 }
 
-function Drafts({ data, filters, setFilters, reload, changed, onShowSource }) {
+function Drafts({ data, materials, filters, setFilters, reload, changed, onShowSource }) {
   const [picked, setPicked] = useState(() => new Set());
   const [open, setOpen] = useState(null);
   const [limit, setLimit] = useState(PAGE);
@@ -181,7 +193,7 @@ function Drafts({ data, filters, setFilters, reload, changed, onShowSource }) {
               </button>
             </div>
             {open === row.id ? (
-              <Editor key={row.updated_at} row={row} onShowSource={onShowSource}
+              <Editor key={row.updated_at} row={row} materials={materials} onShowSource={onShowSource}
                 onSaved={async () => { setOpen(null); await reload(); }} />
             ) : null}
           </li>
@@ -235,8 +247,8 @@ function Conflicts({ conflicts, onOpen }) {
               {conflict.fields.map((f) => (
                 <div key={f.field}>
                   <dt className="label">{fieldLabel(f.field, conflict.target_type)}</dt>
-                  <dd><span className="meta">сейчас</span> {showValue(f.current)}</dd>
-                  <dd className="old"><span className="meta">было / в старом</span> {showValue(f.legacy)}</dd>
+                  <dd><span className="meta">сейчас</span> {showValue(f.current, f.field, conflict.target_type)}</dd>
+                  <dd className="old"><span className="meta">было / в старом</span> {showValue(f.legacy, f.field, conflict.target_type)}</dd>
                 </div>
               ))}
             </dl>
@@ -251,7 +263,7 @@ function Conflicts({ conflicts, onOpen }) {
 }
 
 /** Drafts loaded by scripts/obraz_import.py: review, commit, coverage and conflicts. */
-export default function Import({ view, changed, onOpen }) {
+export default function Import({ view, materials, changed, onOpen }) {
   const [data, setData] = useState(null);
   const [failed, setFailed] = useState(false);
   const [filters, setFilters] = useState(NO_FILTER);
@@ -268,7 +280,7 @@ export default function Import({ view, changed, onOpen }) {
   else if (view === "conflicts") content = <Conflicts conflicts={data.conflicts} onOpen={onOpen} />;
   else if (!data.sources.length) content = <Empty title="Черновиков пока нет">Они появляются после запуска загрузчика scripts/obraz_import.py. Здесь ты проверяешь их и записываешь в Ателье.</Empty>;
   else if (view === "coverage") content = <Coverage report={data.coverage} onShowSource={setSource} onReview={(next) => { setFilters(next); window.location.hash = "#/import"; }} />;
-  else content = <Drafts data={data} filters={filters} setFilters={setFilters} reload={reload} changed={changed} onShowSource={setSource} />;
+  else content = <Drafts materials={materials} data={data} filters={filters} setFilters={setFilters} reload={reload} changed={changed} onShowSource={setSource} />;
 
   return (
     <>

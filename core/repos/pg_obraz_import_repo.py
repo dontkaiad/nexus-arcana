@@ -27,7 +27,7 @@ from sqlalchemy.exc import DataError, IntegrityError
 from core.db import get_engine
 from core.repos import pg_obraz_repo as repo
 from core.repos.obraz_tables import (
-    IMPORT_STATUSES, IMPORT_TARGETS, SOURCE_ORIGINS, TRUST_LEVELS, VERDICTS,
+    IMPORT_STATUSES, IMPORT_TARGETS, MATERIALS, SOURCE_ORIGINS, TRUST_LEVELS, VERDICTS,
     body_measurements as measurements_t,
     obraz_guides as guides_t,
     obraz_import_staging as staging_t,
@@ -547,9 +547,50 @@ def _add_links(ctx: _Context, item_id: int, links: List[_Link]) -> Tuple[List[Di
     return kept, replaced
 
 
+_MATERIAL_ALIASES = {"нейлон": "нейлон/рипстоп", "рипстоп": "нейлон/рипстоп"}
+
+
+def split_material(value: Optional[str]) -> tuple:
+    """A note about the material → (material, text for the composition). A note that begins with a listed
+    material gives it; whatever says more than the material is kept whole in the composition. A note that
+    offers a choice or only gives numbers names no material. Any other short name is an own material."""
+    note = " ".join((value or "").split())
+    if not note:
+        return None, None
+    known = {repo._fold(n): n for n in MATERIALS}
+    known.update({repo._fold(k): v for k, v in _MATERIAL_ALIASES.items()})
+    folded = repo._fold(note)
+    if folded in known:
+        return known[folded], None
+    either = " или " in f" {folded} "
+    start = re.sub(r"^\d+(?:[.,]\d+)?\s*%\s*", "", folded)
+    if not either:
+        for name in sorted(known, key=len, reverse=True):
+            if re.match(rf"{re.escape(name)}(?![\w/-])", start):
+                return known[name], note
+    if either or re.search(r"[\d%,;]", folded):
+        return None, note
+    return note, None
+
+
+def _with_material(values: Dict[str, Any]) -> Dict[str, Any]:
+    if not values.get("material"):
+        return values
+    material, detail = split_material(values["material"])
+    out = {k: v for k, v in values.items() if k != "material"}
+    if material:
+        out["material"] = material
+    composition = out.get("composition")
+    if detail and not composition:
+        out["composition"] = detail
+    elif detail and detail not in composition:
+        out["composition"] = f"{composition}\n{detail}"
+    return out
+
+
 def _commit_item(ctx: _Context) -> int:
     data = _Item.model_validate(ctx.row.payload)
-    values = data.known("links", "analogs")
+    values = _with_material(data.known("links", "analogs"))
     if ctx.row.target_type == "wishlist" and values.get("state") != "rejected":
         values["state"] = "wishlist"
     attrs = data.rest()

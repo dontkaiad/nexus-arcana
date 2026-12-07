@@ -29,6 +29,8 @@ One file is one document:
 
 Payload keys by target (any other key is kept in the record's attrs; sums such as `total` are not stored):
   item, wishlist  columns of an item (state may be `rejected`; role: primary | backup | avoid);
+                  material: one name; a note with details («хлопок 95%, эластан 5%») is split on commit into the
+                  listed material and `composition`;
                   links[{url, shop, price, price_date, promo_until, verdict, verdict_reason}];
                   analogs[{name | purchase_no, verdict, verdict_reason, price, price_date, shop}]
   routine         name, steps[text | {order, text, item_name | purchase_no}], periodicity, notes, condition,

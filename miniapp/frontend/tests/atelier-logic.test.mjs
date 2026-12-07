@@ -145,7 +145,9 @@ test("care fields and the purchase number are sent only when the form shows them
   const plain = formFromItem({ type: "clothing", name: "Пальто", state: "owned", seasons: [], cat_risk: [] });
   assert.equal(showsCare(plain), false);
   const sent = payloadFromForm(plain, { isNew: false }).payload;
-  for (const key of ["composition", "areas", "opened_on", "purchase_no"]) assert.ok(!(key in sent), key);
+  for (const key of ["volume", "areas", "opened_on", "purchase_no"]) assert.ok(!(key in sent), key);
+  const kept = formFromItem({ type: "clothing", name: "Пальто", state: "owned", seasons: [], cat_risk: [], composition: "шерсть 100%" });
+  assert.equal(payloadFromForm(kept, { isNew: false }).payload.composition, "шерсть 100%");   // an edit never clears it
   const serum = formFromItem({ type: "care", name: "Сыворотка", state: "wishlist", seasons: [], cat_risk: [], areas: ["лицо"], purchase_no: 4, routine_order: 2, trust: "needs_check" });
   const payload = payloadFromForm(serum, { isNew: false }).payload;
   assert.deepEqual([payload.areas, payload.purchase_no, payload.routine_order, payload.trust], [["лицо"], 4, 2, "needs_check"]);
@@ -203,3 +205,40 @@ test("draft titles and values in words", () => {
   assert.equal(showValue({ verdict: "rejected" }), "Вердикт: отклонён");
 });
 
+
+test("closed lists of a draft are chosen, not typed", async () => {
+  const L = await import("../src/atelier/logic.js");
+  for (const key of ["type", "state", "condition", "availability", "role", "priority"]) assert.ok(L.enumFor(key, "wishlist"), key);
+  assert.equal(L.enumFor("unit", "measure")["EU"], "EU");
+  assert.deepEqual(Object.values(L.listFor("seasons", "look")), ["зима", "весна", "лето", "осень"]);
+  assert.deepEqual(Object.keys(L.listFor("seasons", "item")), ["winter", "spring", "summer", "autumn"]);
+  assert.equal(L.listFor("seasons", "guide"), null);
+  for (const key of ["state", "condition", "availability", "priority", "seasons"]) assert.ok(L.TARGET_FIELDS.wishlist[key], key);
+});
+
+test("seasons and priority keep their codes in the draft", async () => {
+  const L = await import("../src/atelier/logic.js");
+  const fields = L.draftFields({ seasons: ["spring", "autumn"], priority: 2 });
+  assert.deepEqual(L.linesOf(fields[0].text), ["spring", "autumn"]);
+  assert.deepEqual(L.payloadFromFields(fields).payload, { seasons: ["spring", "autumn"], priority: 2 });
+  assert.deepEqual(L.listOptions("seasons", L.SEASONS, ["fall"]).at(-1), { value: "fall", label: "fall — нет в списке" });
+  assert.equal(L.showValue(["spring", "autumn"], "seasons", "item"), "весна, осень");
+  assert.equal(L.showValue("owned", "state", "item"), "есть");
+  assert.equal(L.showValue(1, "priority", "wishlist"), "высокий");
+});
+
+test("materials: the list, own ones from things, the current value", async () => {
+  const L = await import("../src/atelier/logic.js");
+  const values = L.materialOptions(["бархат", "Хлопок"], "замша").map((o) => o.value);
+  assert.deepEqual(values.slice(0, 2), ["", "хлопок"]);
+  assert.equal(values.length, 1 + L.MATERIALS.length + 2);
+  assert.ok(values.includes("бархат") && values.includes("замша"));
+  assert.ok(L.materialOptions([], "Лён").some((o) => o.value === "Лён"));
+});
+
+test("composition is saved for any thing, not only for care", async () => {
+  const L = await import("../src/atelier/logic.js");
+  const form = { ...L.formFromItem(null), name: "Юбка", composition: "хлопок 100%" };
+  assert.equal(L.showsCare(form), false);
+  assert.equal(L.payloadFromForm(form, { isNew: true }).payload.composition, "хлопок 100%");
+});
