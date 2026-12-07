@@ -462,6 +462,27 @@ export function payloadFromFields(fields) {
 // where the raw text of a fragment belongs once it gets a target
 const MAIN_TEXT = { guide: "body_md", profile: "content", item: "notes", wishlist: "notes", routine: "notes", look: "notes", measure: "note", target: "note", service: "notes" };
 
+// The base has one table of things and one `state`. The targets "item" and "wishlist" of a draft say the same
+// thing twice, so the editor asks once («Где она») and derives the target.
+export const isThing = (target) => target === "item" || target === "wishlist";
+
+/** Where the thing would be if committed now: a wishlist draft is on the wishlist unless rejected. */
+export function draftState(target, fields) {
+  const state = fields.find((f) => f.key === "state")?.text;
+  if (target === "wishlist" && state !== "rejected") return "wishlist";
+  return state || "owned";
+}
+
+/** The chosen place → {target, fields} of the draft. */
+export function placeThing(target, fields, state) {
+  return {
+    target: state === "wishlist" || (state === "rejected" && target === "wishlist") ? "wishlist" : "item",
+    fields: fields.some((f) => f.key === "state")
+      ? fields.map((f) => (f.key === "state" ? { ...f, text: state } : f))
+      : [...fields, { key: "state", kind: "text", text: state }],
+  };
+}
+
 export function retargetFields(fields, target) {
   const key = MAIN_TEXT[target];
   if (!key || fields.some((f) => f.key === key)) return fields;

@@ -2,7 +2,8 @@ import React, { useCallback, useEffect, useState } from "react";
 import { api, loadImport } from "../api.js";
 import {
   IMPORT_STATUSES, ORIGINS, TARGETS, TARGET_FIELDS, commitError, draftFields, draftTitle, enumFor,
-  fieldLabel, linesOf, listFor, listOptions, payloadFromFields, plural, retargetFields, showValue, CURRENCIES, OFFERS,
+  fieldLabel, linesOf, listFor, listOptions, payloadFromFields, plural, retargetFields, showValue, CURRENCIES, OFFERS, STATES,
+  draftState, isThing, placeThing,
 } from "../logic.js";
 import Material from "../Material.jsx";
 import Offers from "../Offers.jsx";
@@ -37,15 +38,25 @@ function Editor({ row, materials, onSaved, onShowSource }) {
   const [notes, setNotes] = useState(row.notes || "");
   const [fields, setFields] = useState(() => draftFields(row.payload));
   const [error, setError] = useState("");
-  const missing = Object.keys(TARGET_FIELDS[target] || {}).filter((key) => !fields.some((f) => f.key === key));
+  const thing = isThing(target);
+  const missing = Object.keys(TARGET_FIELDS[target] || {})
+    .filter((key) => !(thing && key === "state") && !fields.some((f) => f.key === key));
+  const { wishlist: _, ...kinds } = TARGETS;          // the wishlist is chosen in «Где она», not here
+  const place = (state) => {
+    const next = placeThing(target, fields, state);
+    setTarget(next.target);
+    setFields(next.fields);
+  };
 
   async function save(status) {
-    const { payload, error: problem } = payloadFromFields(fields);
+    // what is shown is what is saved: an old pair such as "wishlist target, owned state" is made to agree
+    const shown = thing ? placeThing(target, fields, draftState(target, fields)) : { target, fields };
+    const { payload, error: problem } = payloadFromFields(shown.fields);
     if (problem) return setError(problem);
     try {
       await api(`/import/staging/${row.id}`, {
         method: "PATCH",
-        body: { target_type: target, notes: notes.trim() || null, payload, ...(status ? { status } : {}) },
+        body: { target_type: shown.target, notes: notes.trim() || null, payload, ...(status ? { status } : {}) },
       });
       setError("");
       await onSaved();
@@ -54,11 +65,17 @@ function Editor({ row, materials, onSaved, onShowSource }) {
   }
   return (
     <form className="inline-form draft-editor" aria-label="Правка черновика" onSubmit={(e) => { e.preventDefault(); save(); }} noValidate>
-      <Select label="Куда записать" value={target} options={choices(TARGETS)}
-        onChange={(next) => { setTarget(next); setFields((old) => retargetFields(old, next)); }} />
+      <Select label="Куда записать" value={thing ? "item" : target} options={choices(kinds)}
+        onChange={(next) => {
+          if (thing && next === "item") return;
+          setTarget(next);
+          setFields((old) => retargetFields(old, next));
+        }} />
+      {thing ? <Select label="Где она" value={draftState(target, fields)} onChange={place} options={choices(STATES)} /> : null}
       {fields.map((field, index) => {
         const write = (text) => setFields(fields.map((f, i) => (i === index ? { ...f, text } : f)));
         const change = (e) => write(e.target.value);
+        if (thing && field.key === "state") return null;
         const codes = enumFor(field.key, target);
         if (codes) {
           // a code the list does not know stays visible, so it can be corrected

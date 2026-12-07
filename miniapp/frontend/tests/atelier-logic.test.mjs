@@ -276,3 +276,17 @@ test("a price inside a draft link is edited with its currency, the rest of the l
   assert.match(L.payloadFromFields([{ ...field, text: L.setOffer(field.text, 0, "price", "€20") }]).error, /только числом/);
   for (const broken of ["[{", '{"a":1}', "[1]"]) assert.equal(L.offerRows(broken), null);
 });
+
+test("the wishlist is chosen in one place: the target of a thing follows its state", async () => {
+  const L = await import("../src/atelier/logic.js");
+  const fields = L.draftFields({ name: "Берет", state: "owned" });
+  assert.equal(L.draftState("item", fields), "owned");
+  assert.equal(L.draftState("wishlist", fields), "wishlist");        // what the commit would write
+  assert.equal(L.draftState("item", L.draftFields({ name: "Берет" })), "owned");
+  assert.equal(L.placeThing("item", fields, "wishlist").target, "wishlist");
+  assert.equal(L.placeThing("wishlist", fields, "owned").target, "item");
+  assert.equal(L.placeThing("wishlist", fields, "archived").target, "item");
+  assert.equal(L.placeThing("wishlist", fields, "rejected").target, "wishlist");
+  const added = L.placeThing("wishlist", L.draftFields({ name: "Берет" }), "wishlist").fields;
+  assert.equal(L.payloadFromFields(added).payload.state, "wishlist");
+});
