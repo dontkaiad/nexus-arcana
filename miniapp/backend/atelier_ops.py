@@ -4,7 +4,8 @@
    route and error class. Uvicorn's loggers do not propagate to the root logger, so without this such errors
    reach nobody. The alert carries the route TEMPLATE, the exception class and «file:line func» frames — never
    the request path, query, body or exception message.
-2. ping_ready: once per deployed commit, «✅ atelier готов» — or 🔴 «фронт не собран» if the image has no built page.
+2. ping_ready: once per deployed commit, a silent «deployed» message in the ops-notify deploy_ok layout (commit
+   subject, sha) — or 🔴 «фронт не собран» if the image has no built page.
 """
 from __future__ import annotations
 
@@ -18,8 +19,8 @@ from typing import Dict, Optional, Set, Tuple
 
 from starlette.routing import Match
 
-from core.bot_notify import git_sha, notify_atelier_log
-from core.ops_alert import format_alert
+from core.bot_notify import git_sha, git_subject, notify_atelier_log
+from core.ops_alert import format_alert, format_deploy_ok
 from miniapp.backend.atelier_page import page_built
 
 logger = logging.getLogger("miniapp.atelier")
@@ -103,9 +104,11 @@ async def ping_ready(marker: Path = READY_MARKER) -> bool:
         outcome = sha if built else f"no-front:{sha}"
         if sha == "unknown" or (marker.is_file() and marker.read_text(encoding="utf-8").strip() == outcome):
             return False
-        message = (f"✅ atelier готов\n<i>{sha}</i>" if built
-                   else format_alert("atelier", "🔴", "error", "фронт не собран", sha))
-        if not await notify_atelier_log(message):
+        if built:
+            delivered = await notify_atelier_log(format_deploy_ok("atelier", git_subject(), sha), silent=True)
+        else:
+            delivered = await notify_atelier_log(format_alert("atelier", "🔴", "error", "фронт не собран", sha))
+        if not delivered:
             return False
         marker.parent.mkdir(parents=True, exist_ok=True)
         marker.write_text(outcome, encoding="utf-8")

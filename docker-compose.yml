@@ -30,6 +30,7 @@ services:
       context: .
       args:
         GIT_SHA: ${GIT_SHA:-}
+        GIT_SUBJECT: ${GIT_SUBJECT:-}
       provenance: false
       sbom: false
     image: nexus-arcana-bots
@@ -60,6 +61,7 @@ services:
       context: .
       args:
         GIT_SHA: ${GIT_SHA:-}
+        GIT_SUBJECT: ${GIT_SUBJECT:-}
       provenance: false
       sbom: false
     image: nexus-arcana-bots

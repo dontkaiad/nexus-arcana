@@ -124,14 +124,14 @@ async def notify_booking_log(text: str, *, timeout: Optional[float] = None) -> b
     return await notify_log_group(format_event("zarya", "📅", "booking", text), config.log_thread_booking, **extra)
 
 
-async def notify_atelier_log(text: str) -> bool:
+async def notify_atelier_log(text: str, *, silent: bool = False) -> bool:
     """Route «atelier» → the Atelier topic (`TG_LOG_THREAD_ATELIER`). Without a topic number the message is
     dropped with a warning: sending it anyway would land in General. Never raises."""
     thread = (config.log_thread_atelier or "").strip()
     if not thread.isdigit():
         logger.warning("notify_atelier_log: TG_LOG_THREAD_ATELIER is not set, message skipped")
         return False
-    return await notify_log_group(text, thread)
+    return await notify_log_group(text, thread, silent=silent)
 
 
 def _version_stamp() -> str:
@@ -164,6 +164,12 @@ def git_sha() -> str:
     """Коммит, запечённый в образ (ENV GIT_SHA из build-arg deploy.sh); пусто → 'unknown'."""
     import os
     return os.environ.get("GIT_SHA", "").strip() or "unknown"
+
+
+def git_subject() -> str:
+    """Тема того же коммита (ENV GIT_SUBJECT из build-arg deploy.sh); не передана → пусто."""
+    import os
+    return os.environ.get("GIT_SUBJECT", "").strip()
 
 
 def log_version(bot: str) -> None:

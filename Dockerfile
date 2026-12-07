@@ -32,5 +32,8 @@ ARG GIT_SHA=
 # ENV — чтобы `docker exec … printenv GIT_SHA` и лог старта показывали, какой коммит реально крутится.
 ENV GIT_SHA=${GIT_SHA}
 RUN printf 'built %s%s' "$(date -u +%Y-%m-%dT%H:%MZ)" "${GIT_SHA:+ · $GIT_SHA}" > /app/BUILD_STAMP
+# Тема того же коммита для сообщения «deployed» (atelier). Не передана → пусто, строки темы нет.
+ARG GIT_SUBJECT=
+ENV GIT_SUBJECT="${GIT_SUBJECT}"
 
 CMD ["python", "-m", "nexus.nexus_bot"]

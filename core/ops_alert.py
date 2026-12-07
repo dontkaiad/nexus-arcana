@@ -32,6 +32,7 @@ LABELS: Dict[str, Tuple[str, str]] = {
 }
 MAX_TITLE = 1000
 MAX_BODY = 2000
+DEPLOY_TITLE_MAX = 1200  # как MAX_TITLE в ops-notify.sh
 DEDUP_SECONDS = 60.0
 _last_sent: Dict[str, float] = {}
 
@@ -76,6 +77,17 @@ def format_alert(bot: str, emoji: str, word: str, title: str = "", body: str = "
     if body:
         msg += "\n<i>" + html.escape(_cut(body, MAX_BODY), quote=False) + "</i>"
     return msg
+
+
+def format_deploy_ok(bot: str, subject: str, sha: str) -> str:
+    """«deploy_ok» ровно как у ops-notify.sh: шапка без «·», тема коммита (если есть), sha в <code>.
+    Тема сначала экранируется, потом режется, чтобы на краю не осталась половина HTML-сущности."""
+    emoji, name = LABELS[bot]
+    title = html.escape(subject, quote=False)
+    if len(title) > DEPLOY_TITLE_MAX:
+        title = re.sub(r"&[a-z#0-9]{0,6}$", "", title[:DEPLOY_TITLE_MAX]) + "…"
+    lines = [f"✅ <b>{emoji} {name}</b> deployed", title, f"<code>{html.escape(sha[:7], quote=False)}</code>"]
+    return "\n".join(line for line in lines if line)
 
 
 def format_event(bot: str, emoji: str, word: str, html_text: str) -> str:

@@ -3,6 +3,7 @@ set -euo pipefail
 cd /home/kai/nexus-arcana
 git pull origin main
 GIT_SHA=$(git rev-parse --short HEAD)
+GIT_SUBJECT=$(git log -1 --format=%s)
 
 # #222/#23: docker compose build ВСЕГДА заворачивает вывод в attestation
 # manifest + manifest list, даже с build.provenance/sbom:false в
@@ -16,6 +17,7 @@ GIT_SHA=$(git rev-parse --short HEAD)
 docker buildx build --provenance=false --sbom=false --load \
   -f docker/postgres/Dockerfile -t nexus-arcana-db:latest docker/postgres
 docker buildx build --provenance=false --sbom=false --load \
+  --build-arg GIT_SUBJECT="$GIT_SUBJECT" \
   --build-arg GIT_SHA="$GIT_SHA" -t nexus-arcana-bots:latest .
 # SHA последнего коммита, трогавшего входы сборки Зари (zarya/build-inputs.txt), а не HEAD:
 # иначе образ и контейнер Зари менялись бы на каждом деплое.
