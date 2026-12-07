@@ -136,6 +136,7 @@ class AppConfig:
     log_thread_nexus: str = ""
     log_thread_arcana: str = ""
     log_thread_booking: str = ""  # топик Zarya/Booking в лог-группе (#23)
+    log_thread_atelier: str = ""  # топик дашборда Atelier (/api/obraz): 5xx и старт-пинг; пусто → не слать
     # ── Единый вход heylark.dev: cookie hl_session ставит login.heylark.dev,
     # nexus-arcana только проверяет её (см. miniapp/backend/auth.py) и
     # редиректит неавторизованных на LOGIN_BASE_URL/login?next=... ──
@@ -202,6 +203,7 @@ def load_config() -> AppConfig:
         log_thread_nexus = _optional("TG_LOG_THREAD_NEXUS"),
         log_thread_arcana = _optional("TG_LOG_THREAD_ARCANA"),
         log_thread_booking = _optional("TG_LOG_THREAD_BOOKING"),
+        log_thread_atelier = _optional("TG_LOG_THREAD_ATELIER"),
         session_secret       = _optional("SESSION_SECRET"),
         cookie_domain        = _optional("COOKIE_DOMAIN", ".heylark.dev"),
         login_base_url       = _optional("LOGIN_BASE_URL", "https://login.heylark.dev"),

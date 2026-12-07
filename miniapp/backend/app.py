@@ -10,6 +10,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from miniapp.backend.atelier_ops import AtelierErrorAlerts
 from miniapp.backend.routes import today, tasks, finance, lists, memory, writes
 from miniapp.backend.routes import calendar as cal
 from miniapp.backend.routes import categories
@@ -39,6 +40,7 @@ from miniapp.backend.routes import (
 )
 
 app = FastAPI(title="Nexus × Arcana API")
+app.add_middleware(AtelierErrorAlerts)          # 5xx under /api/obraz → log-group topic «atelier»
 
 # CORS: дефолт = telegram WebApp + локальный vite dev. Доп. домены — через
 # env MINIAPP_CORS_ORIGINS (CSV, перекрывает дефолт). Эфемерные tunnel-URL
