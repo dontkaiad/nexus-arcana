@@ -11,7 +11,38 @@ os.environ.setdefault("MEMORY_GENERATE_ANSWER", "0")
 os.environ.setdefault("LLM_USAGE_LOG", "0")          # журнал вызовов LLM в БД — не в обычных тестах
 
 # Добавить корень проекта в path
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, _ROOT)
+
+# ── Изоляция прогона от рабочего .env и dev-базы ─────────────────────────────
+# Тесты миграций делают downgrade/upgrade с коммитом (колонки пересоздаются пустыми), другие удаляют строки и таблицы.
+# Поэтому .env не читается вовсе, а база берётся ТОЛЬКО из TEST_DATABASE_URL: локальная и с именем *_test.
+import dotenv
+from urllib.parse import urlsplit
+
+_real_dotenv_values = dotenv.dotenv_values
+
+
+def _dotenv_values_without_repo_env(dotenv_path=None, stream=None, **kwargs):
+    if stream is None and (dotenv_path is None or os.path.abspath(dotenv_path) == os.path.join(_ROOT, ".env")):
+        return {}
+    return _real_dotenv_values(dotenv_path, stream, **kwargs)
+
+
+dotenv.load_dotenv = lambda *args, **kwargs: False
+dotenv.dotenv_values = _dotenv_values_without_repo_env
+
+_NO_DB = "postgresql+psycopg2://test:test@127.0.0.1:1/no_database_test"      # порт 1: подключиться некуда
+_db = os.environ.get("TEST_DATABASE_URL") or _NO_DB
+if urlsplit(_db).hostname not in ("127.0.0.1", "localhost") or not urlsplit(_db).path.endswith("_test"):
+    raise RuntimeError("TEST_DATABASE_URL: только локальная база с именем *_test (dev и прод называются иначе)")
+os.environ["DATABASE_URL"] = _db
+
+# Пустая строка, а не удаление: load_dotenv() в дочернем процессе не перезапишет уже заданную переменную.
+for _k in ("AUTH_DATABASE_URL", "ANTHROPIC_API_KEY_TOOLS", "CLOUDINARY_URL", "CLOUDINARY_CLOUD_NAME",
+           "CLOUDINARY_API_KEY", "CLOUDINARY_API_SECRET", "VK_TOKEN", "VOYAGE_API_KEY",
+           "TG_LOG_BOT_TOKEN", "TG_LOG_CHAT_ID"):
+    os.environ[_k] = ""
 
 # Мок .env до импорта config — ПРИНУДИТЕЛЬНО перезаписываем чтобы не зависеть от .env файла
 _TEST_ENV = {
@@ -38,9 +69,7 @@ _TEST_ENV = {
     "LOG_LEVEL": "WARNING",
     "LOG_FILE": "/dev/null",
 }
-for k, v in _TEST_ENV.items():
-    if k not in os.environ or not os.environ[k]:
-        os.environ[k] = v
+os.environ.update(_TEST_ENV)           # настоящие значения из shell тоже не должны доезжать до тестов
 
 
 # ── Исключить E2E-раннеры (Telethon, живые боты) из pytest collection ────────
@@ -116,6 +145,11 @@ def clock_base():
     if os.environ.get("TEST_REAL_CLOCK") == "1":
         return datetime.now(timezone.utc).replace(microsecond=0)
     return datetime.fromisoformat(os.environ.get("TEST_NOW", DEFAULT_TEST_NOW)).replace(tzinfo=timezone.utc)
+
+
+def pytest_report_header(config):
+    if os.environ["DATABASE_URL"] == _NO_DB:
+        return "тестовая БД не задана: тесты с БД упадут. Прогон с БД: scripts/test.sh"
 
 
 def pytest_configure(config):
