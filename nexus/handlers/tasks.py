@@ -3049,10 +3049,23 @@ async def handle_task_cancel(message: Message, task_hint: str, user_id: str = ""
         return
 
     scored.sort(key=lambda x: x[0], reverse=True)
+
+    # Неоднозначность: несколько задач с одинаковым лучшим скором. Отмена
+    # деструктивна (Archived) — не отменяем вслепую первую попавшуюся, а просим уточнить.
+    if len(scored) > 1 and scored[0][0] == scored[1][0]:
+        tied = [s for s in scored if s[0] == scored[0][0]][:5]
+        listed = "\n".join(f"  • {t}" for _, t, _ in tied)
+        await message.answer(
+            "🔍 Нашёл несколько подходящих задач — уточни какую отменить:\n"
+            f"{listed}"
+        )
+        return
+
     _, title, task_id = scored[0]
 
     try:
         await _repo.set_archived(task_id)
+        await delete_task_reminder(task_id)
         # Удаляем scheduler jobs
         if _scheduler:
             for prefix in ("reminder_", "deadline_"):
