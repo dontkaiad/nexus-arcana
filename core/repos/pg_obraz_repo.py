@@ -7,7 +7,6 @@ Raises ValueError on bad input and NotFound when a referenced row is not the own
 from __future__ import annotations
 
 import json
-import re
 from contextlib import contextmanager
 from datetime import date
 from decimal import Decimal
@@ -32,6 +31,7 @@ from core.repos.obraz_tables import (
     obraz_profile as profile_t,
     obraz_routines as routines_t,
     obraz_services as services_t,
+    obraz_target_links as target_links_t,
     obraz_targets as targets_t,
 )
 
@@ -793,46 +793,34 @@ def create_target(user_id: str, values: Dict[str, Any], conn=None) -> Dict[str, 
         return _row(c.execute(insert(targets_t).values(user_id=user_id, **vals).returning(targets_t)).one())
 
 
-def _words(*texts: Optional[str]) -> List[str]:
-    return re.findall(r"\w+", _fold(" ".join(t for t in texts if t)))
+def _on_hand(item: Dict[str, Any]) -> bool:
+    """There to be used: owned, not run out, not to be thrown away and not to be avoided."""
+    return item["state"] == "owned" and item["availability"] != "out" and item["condition"] != "discard" \
+        and item["role"] != "avoid"
 
 
-def _stem(word: str) -> str:
-    """Cuts a Russian ending, roughly: «футболки» finds «футболка»."""
-    return word[:-2] if len(word) >= 5 else word[:-1] if len(word) == 4 else word
-
-
-def _matching(target: Dict[str, Any], owned: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-    """What counts towards a target. A category naming an item type narrows by type, any other category is
-    searched like the spec; every word must start a word of the name, colour or material. Things that ran
-    out, are to be thrown away or are to be avoided do not count."""
-    kind = next((code for code, label in ITEM_TYPES.items()
-                 if _fold(target["category"]) in (code, _fold(label))), None)
-    words = _words(target["spec"]) if kind else _words(target["category"], target["spec"])
-    stems = [_stem(w) for w in words if len(w) > 2]
-    if not kind and not stems:
-        return []
-    found = []
-    for item in owned:
-        if (kind and item["type"] != kind) or item["availability"] == "out" or item["condition"] == "discard" \
-                or item["role"] == "avoid":
-            continue
-        have = _words(item["name"], item["color"], item["material"])
-        if all(any(word.startswith(stem) for word in have) for stem in stems):
-            found.append({"id": item["id"], "name": item["name"]})
-    return found
-
-
-def list_targets(user_id: str, owned: Optional[List[Dict[str, Any]]] = None) -> List[Dict[str, Any]]:
-    """Targets with what is there: `have` and the `matched` items, so the count can be checked by eye."""
-    if owned is None:
-        owned = list_items(user_id, state="owned")
+def list_targets(user_id: str) -> List[Dict[str, Any]]:
+    """Targets with what is there. A target names its things (obraz_target_links): `counted` are those at hand,
+    `have` is the sum of their quantities, `buy` is what still waits in the wishlist, so a purchase starts to
+    count the moment it is marked as owned. A target that names nothing has nothing."""
+    linked = (select(target_links_t.c.target_id, target_links_t.c.qty, items_t.c.id, items_t.c.name,
+                     items_t.c.state, items_t.c.availability, items_t.c.condition, items_t.c.role,
+                     items_t.c.purchase_no)
+              .join(items_t, items_t.c.id == target_links_t.c.item_id)
+              .where(target_links_t.c.user_id == user_id, items_t.c.user_id == user_id)
+              .order_by(target_links_t.c.position, target_links_t.c.id))
     with get_engine().connect() as c:
         rows = [_row(r) for r in c.execute(select(targets_t).where(targets_t.c.user_id == user_id)
                                            .order_by(targets_t.c.category, targets_t.c.id))]
+        by_target: Dict[int, List[Dict[str, Any]]] = {}
+        for r in c.execute(linked):
+            by_target.setdefault(r.target_id, []).append(dict(r._mapping))
     for row in rows:
-        row["matched"] = _matching(row, owned)
-        row["have"] = len(row["matched"])
+        mine = by_target.get(row["id"], [])
+        row["counted"] = [{"id": i["id"], "name": i["name"], "qty": i["qty"]} for i in mine if _on_hand(i)]
+        row["have"] = sum(i["qty"] for i in row["counted"])
+        row["buy"] = [{"id": i["id"], "name": i["name"], "qty": i["qty"], "purchase_no": i["purchase_no"]}
+                      for i in mine if i["state"] == "wishlist"]
     return rows
 
 
@@ -943,7 +931,7 @@ def summary(user_id: str) -> Dict[str, Any]:
         "palette": [{"color": name, "count": n} for name, n in _counted(i["color"] for i in owned if i["color"])],
         "cat_risk": [{"tag": name, "count": n} for name, n in _counted(t for i in owned for t in i["cat_risk"])],
         "missing": {"out": out, "running_low": running_low, "wishlist": wishlist},
-        "targets": list_targets(user_id, owned),
+        "targets": list_targets(user_id),
     }
 
 

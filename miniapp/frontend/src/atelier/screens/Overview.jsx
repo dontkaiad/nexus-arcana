@@ -21,14 +21,21 @@ function Panel({ title, children, className = "" }) {
   );
 }
 
-/** A wardrobe target that is not met yet, with what was counted towards it. */
-function Target({ target }) {
+/** A wardrobe target that is not met yet: what was counted towards it and what is still to be bought. */
+function Target({ target, onOpen }) {
+  const counted = target.counted.map((i) => (i.qty > 1 ? `${i.name} ×${i.qty}` : i.name)).join(", ");
   return (
     <div className="target">
       <span className="grow min0">
         <span className="line-name">{target.spec ? `${target.category}: ${target.spec}` : target.category}</span>
-        {target.matched.length ? <span className="line-sub">засчитано: {target.matched.map((i) => i.name).join(", ")}</span> : null}
+        {counted ? <span className="line-sub">засчитано: {counted}</span> : null}
         {target.note ? <span className="line-sub">{target.note}</span> : null}
+        {target.attrs.links_note ? <span className="line-sub">{target.attrs.links_note}</span> : null}
+        {target.buy.map((i) => (
+          <button type="button" className="more buy" key={i.id} onClick={() => onOpen(i.id)}>
+            купить: {i.purchase_no ? `№ ${i.purchase_no} · ` : ""}{i.name}
+          </button>
+        ))}
       </span>
       <span className="badge nowrap">есть {target.have} из {target.target_qty}</span>
     </div>
@@ -95,7 +102,7 @@ export default function Overview({ summary, onOpen, onAdd }) {
                 : <p className="muted">Всё на месте.</p>}
             </Panel>
             <Panel title="Чего не хватает">
-              {unmet.map((target) => <Target key={target.id} target={target} />)}
+              {unmet.map((target) => <Target key={target.id} target={target} onOpen={onOpen} />)}
               {targets.length && !unmet.length ? <p className="muted">По плану гардероба всё есть.</p> : null}
               {targets.length && missing.wishlist.length ? <div className="label sub-label">Из вишлиста</div> : null}
               {missing.wishlist.length ? missing.wishlist.slice(0, 5).map((item) => (

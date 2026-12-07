@@ -285,6 +285,19 @@ obraz_targets = Table(
     *_stamps(),
 )
 
+# What counts towards a target: its things, named one by one. Whether a thing is at hand or still to be bought
+# is read from the item itself.
+obraz_target_links = Table(
+    "obraz_target_links", metadata,
+    _id(), _owner(),
+    Column("target_id", BigInteger, ForeignKey("obraz_targets.id", ondelete="CASCADE"), nullable=False),
+    Column("item_id",   BigInteger, ForeignKey("obraz_items.id", ondelete="CASCADE"), nullable=False),
+    Column("qty",       Integer, nullable=False),
+    Column("position",  Integer, nullable=False, server_default=text("0")),
+    *_stamps(),
+    UniqueConstraint("target_id", "item_id", name="uq_obraz_target_links_pair"),
+)
+
 obraz_services = Table(
     "obraz_services", metadata,
     _id(), _owner(),

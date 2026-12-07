@@ -15,12 +15,13 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from datetime import date
 from decimal import Decimal
 from typing import Any, Callable, Dict, Iterable, List, Literal, Optional, Tuple, Union
 
 from pydantic import BaseModel, ConfigDict, ValidationError
-from sqlalchemy import func, insert, select, update
+from sqlalchemy import delete, func, insert, select, update
 from sqlalchemy.exc import DataError, IntegrityError
 
 from core.db import get_engine
@@ -39,6 +40,7 @@ from core.repos.obraz_tables import (
     obraz_routines as routines_t,
     obraz_services as services_t,
     obraz_sources as sources_t,
+    obraz_target_links as target_links_t,
     obraz_targets as targets_t,
 )
 
@@ -894,3 +896,108 @@ def conflicts(user_id: str) -> List[Dict[str, Any]]:
                         "source_title": row.source_title, "source_priority": row.source_priority,
                         "source_ref": row.source_ref, "exists": current is not None, "fields": fields})
     return out
+
+
+# ── target links: which things count towards which wardrobe target ───────────
+
+_LINK_KEYS = {"items", "buy", "buy_names", "note"}
+_PACK = re.compile(r"набор\s+(\d+)\s*(?:шт|пар)", re.IGNORECASE)
+
+
+def is_target_links(doc: Any) -> bool:
+    return isinstance(doc, dict) and bool(doc) and all(
+        isinstance(v, dict) and "items" in v for v in doc.values())
+
+
+def check_target_links(doc: Any) -> List[Dict[str, Any]]:
+    """{"target": {"items": [{"name", "qty"}], "buy": [purchase numbers], "buy_names": [names], "note"}}.
+    An unknown key is an error: nothing from the file is dropped silently."""
+    if not is_target_links(doc):
+        raise ValueError('expected {"target": {"items": [...], "buy": [...]}, ...}')
+
+    def number(value: Any) -> bool:
+        return isinstance(value, int) and not isinstance(value, bool) and 0 < value <= 100_000
+
+    def name(value: Any) -> bool:
+        return isinstance(value, str) and bool(value.strip())
+
+    checked = []
+    for category, entry in doc.items():
+        unknown = sorted(set(entry) - _LINK_KEYS)
+        items, buy = entry.get("items"), entry.get("buy") or []
+        buy_names, note = entry.get("buy_names") or [], entry.get("note")
+        if unknown:
+            raise ValueError(f"{category}: unknown keys {unknown}")
+        if not isinstance(items, list) or not all(
+                isinstance(i, dict) and name(i.get("name")) and number(i.get("qty", 1)) for i in items):
+            raise ValueError(f"{category}: items must be [{{name, qty}}]")
+        if not isinstance(buy, list) or not all(number(n) for n in buy):
+            raise ValueError(f"{category}: buy must be a list of purchase numbers")
+        if not isinstance(buy_names, list) or not all(name(n) for n in buy_names):
+            raise ValueError(f"{category}: buy_names must be a list of names")
+        if note is not None and not isinstance(note, str):
+            raise ValueError(f"{category}: note must be text")
+        checked.append({"category": category, "items": [(i["name"], i.get("qty", 1)) for i in items],
+                        "buy": buy, "buy_names": buy_names, "note": note})
+    return checked
+
+
+def _purchase_qty(item: Dict[str, Any]) -> int:
+    """How many pieces a purchase brings: the size of a pack named in the title, else its own `qty`, else one."""
+    pack = _PACK.search(item["name"])
+    if pack:
+        return int(pack.group(1))
+    qty = (item.get("attrs") or {}).get("qty")
+    return qty if isinstance(qty, int) and not isinstance(qty, bool) and qty > 0 else 1
+
+
+def load_target_links(user_id: str, doc: Any) -> Dict[str, int]:
+    """Replaces the links of the targets named in the file. All or nothing: every target and every thing must be
+    found, each by exactly one match; otherwise the error lists what was not and nothing changes."""
+    entries = check_target_links(doc)
+    with get_engine().begin() as conn:
+        targets = _rows(conn, targets_t, user_id)
+        things = _rows(conn, items_t, user_id)
+        problems: List[str] = []
+        planned = []
+
+        def one(found: List[Dict[str, Any]], what: str) -> Optional[Dict[str, Any]]:
+            if len(found) > 1:                      # of namesakes the owned one is meant
+                found = [i for i in found if i.get("state") == "owned"] or found
+            if len(found) == 1:
+                return found[0]
+            problems.append(f"{what}: {'not found' if not found else f'{len(found)} matches'}")
+            return None
+
+        for entry in entries:
+            category = entry["category"]
+            target = one([t for t in targets if _same(t["category"], category)], f"target «{category}»")
+            if target is None:
+                continue
+            links = []
+            for thing_name, qty in entry["items"]:
+                thing = one([i for i in things if _same(i["name"], thing_name)], f"{category}: «{thing_name}»")
+                if thing:
+                    links.append((thing["id"], qty))
+            wanted = [([i for i in things if i["purchase_no"] == n], f"purchase № {n}") for n in entry["buy"]]
+            wanted += [([i for i in things if _same(i["name"], n)], f"«{n}»") for n in entry["buy_names"]]
+            for found, what in wanted:
+                thing = one(found, f"{category}: {what}")
+                if thing:
+                    links.append((thing["id"], _purchase_qty(thing)))
+            if len({thing_id for thing_id, _ in links}) != len(links):
+                problems.append(f"{category}: the same thing is named twice")
+            planned.append((target, entry, links))
+        if problems:
+            raise ValueError("nothing was written:\n  " + "\n  ".join(problems))
+        for target, entry, links in planned:
+            conn.execute(delete(target_links_t).where(target_links_t.c.user_id == user_id,
+                                                      target_links_t.c.target_id == target["id"]))
+            for position, (thing_id, qty) in enumerate(links):
+                conn.execute(insert(target_links_t).values(
+                    user_id=user_id, target_id=target["id"], item_id=thing_id, qty=qty, position=position))
+            attrs = {k: v for k, v in (target["attrs"] or {}).items() if k != "links_note"}
+            if entry["note"]:
+                attrs["links_note"] = entry["note"]
+            conn.execute(update(targets_t).where(targets_t.c.id == target["id"]).values(attrs=attrs, updated_at=func.now()))
+    return {"targets": len(planned), "links": sum(len(links) for _, _, links in planned)}

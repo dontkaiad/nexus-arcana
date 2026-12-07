@@ -452,24 +452,110 @@ def test_item_extras_rejected_candidates_and_no_stored_sums():
 
 # ── wardrobe targets ─────────────────────────────────────────────────────────
 
-def test_targets_count_what_is_there():
-    def own(name, **extra):
-        return repo.create_item(MARK, {"type": "clothing", "name": name, **extra})
+def own(name, user=MARK, **extra):
+    return repo.create_item(user, {"type": "clothing", "name": name, **extra})
 
-    black = own("Футболка простая", color="чёрный")
-    own("Футболка с луной", color="белый")
-    own("Футболка старая", color="чёрный", condition="discard")
-    own("Футболка колючая", color="чёрный", role="avoid")
-    own("Свитер", color="чёрный")
-    repo.create_item(MARK, {"type": "clothing", "name": "Футболка мечты", "color": "чёрный", "state": "wishlist"})
-    load(fragment("target", {"category": "футболки", "spec": "чёрные", "target_qty": 3, "total": 1}),
-         fragment("target", {"category": "одежда", "target_qty": 2}),
-         fragment("target", {"category": "обувь", "target_qty": 1}))
-    assert approve_all()["committed"] == 3
-    found = {t["category"]: t for t in repo.summary(MARK)["targets"]}
-    assert (found["футболки"]["have"], found["футболки"]["matched"]) == (1, [{"id": black["id"], "name": black["name"]}])
-    assert (found["одежда"]["have"], found["обувь"]["have"]) == (3, 0)
-    assert found["футболки"]["attrs"] == {}
+
+def wish(name, user=MARK, **extra):
+    return own(name, user, state="wishlist", **extra)
+
+
+def target(category, qty, **extra):
+    return repo.create_target(MARK, {"category": category, "target_qty": qty, **extra})
+
+
+def targets():
+    return {t["category"]: t for t in repo.summary(MARK)["targets"]}
+
+
+def entry(*items, buy=(), **extra):
+    return {"items": [{"name": n, "qty": q} for n, q in items], "buy": list(buy), **extra}
+
+
+def test_a_target_counts_only_the_things_it_names_and_only_those_at_hand():
+    own("Носки в полоску")
+    own("Носки дырявые", condition="discard")
+    own("Носки колючие", role="avoid")
+    own("Носки кончились", availability="out")
+    own("Носки в архиве", state="archived")
+    own("Носки, которых нет в списке")
+    wish("Носки мечты", purchase_no=7)
+    target("Носки", 10)
+    target("Шарфы", 1)                                     # nothing named: nothing there, whatever the words say
+    own("Шарфы тёплые")
+    imports.load_target_links(MARK, {"носки": entry(
+        ("Носки в полоску", 4), ("носки  дырявые", 1), ("Носки колючие", 1), ("Носки кончились", 1),
+        ("Носки в архиве", 1), buy=[7])})
+    found = targets()
+    assert (found["Носки"]["have"], [i["name"] for i in found["Носки"]["counted"]]) == (4, ["Носки в полоску"])
+    assert [(i["name"], i["purchase_no"]) for i in found["Носки"]["buy"]] == [("Носки мечты", 7)]
+    assert (found["Шарфы"]["have"], found["Шарфы"]["counted"], found["Шарфы"]["buy"]) == (0, [], [])
+
+
+def test_a_purchase_counts_once_it_is_marked_as_owned():
+    pack = wish("Платки простые, набор 4 шт")
+    bundle = wish("Платки в клетку", purchase_no=2, attrs={"qty": 3})
+    single = wish("Платок шёлковый", purchase_no=3, attrs={"qty": "пара-тройка"})
+    target("Платки", 8)
+    imports.load_target_links(MARK, {"Платки": entry(buy=[2, 3], buy_names=["Платки простые, набор 4 шт"])})
+    assert (targets()["Платки"]["have"], len(targets()["Платки"]["buy"])) == (0, 3)
+    for number, item in enumerate((pack, bundle, single), start=1):
+        repo.update_item(MARK, item["id"], {"state": "owned"})
+        assert len(targets()["Платки"]["buy"]) == 3 - number
+    assert [(i["name"], i["qty"]) for i in targets()["Платки"]["counted"]] == [
+        ("Платки в клетку", 3), ("Платок шёлковый", 1), ("Платки простые, набор 4 шт", 4)]
+    repo.delete_item(MARK, pack["id"])                     # a removed thing leaves the count by itself
+    assert targets()["Платки"]["have"] == 4
+
+
+def test_loading_links_again_replaces_them_and_keeps_the_note_of_the_target():
+    own("Берет")
+    own("Панама")
+    target("Шляпы", 2, note="из документа")
+    imports.load_target_links(MARK, {"Шляпы": entry(("Берет", 1), note="только береты")})
+    assert (targets()["Шляпы"]["have"], targets()["Шляпы"]["attrs"]) == (1, {"links_note": "только береты"})
+    assert imports.load_target_links(MARK, {"Шляпы": entry(("Берет", 1), ("Панама", 1))}) == {"targets": 1, "links": 2}
+    found = targets()["Шляпы"]
+    assert (found["have"], found["note"], found["attrs"]) == (2, "из документа", {})
+
+
+def test_links_are_all_or_nothing_and_never_reach_another_owner():
+    own("Берет")
+    own("Чужая панама", user=OTHER)
+    own("Двойник")
+    own("Двойник")
+    target("Шляпы", 2)
+    target("Кепки", 1)
+    imports.load_target_links(MARK, {"Шляпы": entry(("Берет", 1))})
+    with pytest.raises(ValueError) as error:
+        imports.load_target_links(MARK, {"Шляпы": entry(("Чужая панама", 1), ("Двойник", 1), buy=[99]),
+                                         "Кепки": entry(("Берет", 1)), "Зонты": entry()})
+    for part in ("«Чужая панама»: not found", "«Двойник»: 2 matches", "purchase № 99: not found", "«Зонты»: not found"):
+        assert part in str(error.value)
+    assert (targets()["Шляпы"]["have"], targets()["Кепки"]["have"]) == (1, 0)   # as before the failed load
+
+
+@pytest.mark.parametrize("doc", [
+    {}, {"Шляпы": {"buy": []}}, {"Шляпы": {"items": [{"name": ""}]}}, {"Шляпы": {"items": [{"name": "Берет", "qty": 0}]}},
+    {"Шляпы": {"items": [], "buy": ["7"]}}, {"Шляпы": {"items": [], "buyy": [7]}},
+])
+def test_a_wrong_links_file_is_refused(doc):
+    with pytest.raises(ValueError):
+        imports.check_target_links(doc)
+
+
+def test_the_script_loads_links_and_the_folder_run_leaves_them_alone(tmp_path, capsys):
+    own("Берет")
+    target("Шляпы", 2)
+    path = tmp_path / "links.json"
+    path.write_text(json.dumps({"Шляпы": entry(("Берет", 1))}, ensure_ascii=False), encoding="utf-8")
+    assert obraz_import.run(tmp_path, MARK) == 0
+    assert "skip  links.json" in capsys.readouterr().out
+    assert obraz_import.main(["--target-links", str(path), "--check"]) == 0
+    assert obraz_import.main(["--target-links", str(path), "--user-id", MARK]) == 0
+    out = capsys.readouterr().out
+    assert "Шляпы | 2 | 1" in out and "итого: засчитано 1 из 2, норм с нулём: 0" in out
+    assert obraz_import.main(["--target-links", str(tmp_path / "нет.json"), "--user-id", MARK]) == 1
 
 
 def test_a_newer_document_changes_a_target_and_keeps_the_old_number():

@@ -2,7 +2,7 @@
 
 - **Status:** Accepted
 - **Relates to:** ADR-0045 (wardrobe and care domain)
-- **Code:** `core/repos/pg_obraz_import_repo.py`, `scripts/obraz_import.py`, migration `c8e0f2a4b679`
+- **Code:** `core/repos/pg_obraz_import_repo.py`, `scripts/obraz_import.py`, migrations `c8e0f2a4b679`, `d9f1a3b5c780`
 
 ## Context
 
@@ -18,13 +18,14 @@ Years of notes about clothes and care live in documents of different ages. They 
 - **One fragment, one transaction:** the record and the draft's new status appear together or not at all.
 - **Leaving something out is explicit.** A fragment may be `excluded` with a reason: coverage counts it as dealt with, the review screen does not show it.
 - **Derived numbers are not stored.** A «total» written in a note is dropped from the record and counted from the positions; the document still holds it.
-- **Wardrobe targets are matched by words,** not by links: an item type narrows by type, otherwise each word of the category and spec must start a word of the name, colour or material. The screen lists what was counted, so a wrong match is visible.
+- **A wardrobe target names its things** (`obraz_target_links`: target, item, quantity), from a separate file loaded after the items and targets are committed. The count is the sum of quantities of the named things at hand (owned, not run out, not to be thrown away or avoided) and is computed when read. A named purchase counts as soon as the item is marked as owned. A target that names nothing has nothing.
 - **Structured routine steps live in a new column** (`step_list`); the old `steps` array keeps the texts so the previous code version still works after a rollback.
 
 ## Rejected
 
 - **Writing extracted data straight into the tables** — no review step and no way to see what was skipped.
 - **Legacy versions as extra rows in the working tables** — every list, sum and search would have to filter them out.
+- **Matching targets to items by words** (the first version) — a description such as «black and khaki» lists several things, while the search demanded every word of one thing: the more detailed the target, the surer the zero. Most targets came out wrong.
 - **"Last write wins"** — the result would depend on the order in which documents were committed.
 - **A column for every attribute a note may mention** — `attrs` keeps the long tail without migrations.
 
