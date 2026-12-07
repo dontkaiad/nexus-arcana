@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 
 from core import bot_notify, ops_alert
 from core.config import config
-from miniapp.backend import atelier_ops
+from miniapp.backend import atelier_ops, atelier_page
 
 SECRET = "личный-текст-из-запроса"
 
@@ -19,6 +19,15 @@ def _fresh_debounce():
     atelier_ops._last_alert.clear()
     yield
     atelier_ops._last_alert.clear()
+
+
+@pytest.fixture
+def front(tmp_path):
+    """The built page as a real file: a test deletes or restores it. Independent of a local frontend build."""
+    page = tmp_path / "atelier.html"
+    page.write_text("<!doctype html>", encoding="utf-8")
+    with patch.object(atelier_page, "ATELIER_PAGE", page):
+        yield page
 
 
 def _app() -> FastAPI:
@@ -120,7 +129,7 @@ async def test_route_sends_into_the_atelier_topic():
 
 
 @pytest.mark.asyncio
-async def test_ready_ping_once_per_commit(tmp_path):
+async def test_ready_ping_once_per_commit(tmp_path, front):
     marker = tmp_path / "data" / "sha"
     with patch.object(atelier_ops, "notify_atelier_log", AsyncMock(return_value=True)) as send:
         with patch.object(atelier_ops, "git_sha", lambda: "aaa1111"):
@@ -134,7 +143,45 @@ async def test_ready_ping_once_per_commit(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_ready_ping_is_retried_if_not_delivered(tmp_path):
+async def test_ready_ping_is_retried_if_not_delivered(tmp_path, front):
+    marker = tmp_path / "sha"
+    with patch.object(atelier_ops, "git_sha", lambda: "aaa1111"), \
+         patch.object(atelier_ops, "notify_atelier_log", AsyncMock(return_value=False)):
+        assert await atelier_ops.ping_ready(marker) is False
+    assert not marker.exists()
+
+
+@pytest.mark.asyncio
+async def test_unbuilt_front_is_a_red_alert_not_a_ready_ping(tmp_path, front):
+    front.unlink()
+    marker = tmp_path / "sha"
+    with patch.object(atelier_ops, "git_sha", lambda: "aaa1111"), \
+         patch.object(atelier_ops, "notify_atelier_log", AsyncMock(return_value=True)) as send:
+        assert await atelier_ops.ping_ready(marker) is True
+        assert await atelier_ops.ping_ready(marker) is False              # перезапуск того же образа не спамит
+    message = send.call_args.args[0]
+    assert send.call_count == 1
+    assert "🔴" in message and "atelier" in message and "фронт не собран" in message and "aaa1111" in message
+    assert "✅" not in message and "готов" not in message
+
+
+@pytest.mark.asyncio
+async def test_same_commit_rebuilt_is_reported_again(tmp_path, front):
+    marker = tmp_path / "sha"
+    sent = []
+    with patch.object(atelier_ops, "git_sha", lambda: "aaa1111"), \
+         patch.object(atelier_ops, "notify_atelier_log", AsyncMock(side_effect=lambda text: sent.append(text) or True)):
+        await atelier_ops.ping_ready(marker)                              # собран
+        front.unlink()
+        await atelier_ops.ping_ready(marker)                              # тот же коммит, фронт пропал
+        front.write_text("<!doctype html>", encoding="utf-8")
+        await atelier_ops.ping_ready(marker)                              # и вернулся
+    assert ["✅" in text for text in sent] == [True, False, True]
+
+
+@pytest.mark.asyncio
+async def test_undelivered_red_alert_is_retried(tmp_path, front):
+    front.unlink()
     marker = tmp_path / "sha"
     with patch.object(atelier_ops, "git_sha", lambda: "aaa1111"), \
          patch.object(atelier_ops, "notify_atelier_log", AsyncMock(return_value=False)):

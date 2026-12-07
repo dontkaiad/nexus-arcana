@@ -4,7 +4,7 @@
    route and error class. Uvicorn's loggers do not propagate to the root logger, so without this such errors
    reach nobody. The alert carries the route TEMPLATE, the exception class and «file:line func» frames — never
    the request path, query, body or exception message.
-2. ping_ready: «✅ atelier готов», once per deployed commit.
+2. ping_ready: once per deployed commit, «✅ atelier готов» — or 🔴 «фронт не собран» if the image has no built page.
 """
 from __future__ import annotations
 
@@ -20,6 +20,7 @@ from starlette.routing import Match
 
 from core.bot_notify import git_sha, notify_atelier_log
 from core.ops_alert import format_alert
+from miniapp.backend.atelier_page import page_built
 
 logger = logging.getLogger("miniapp.atelier")
 
@@ -93,15 +94,21 @@ class AtelierErrorAlerts:
 
 
 async def ping_ready(marker: Path = READY_MARKER) -> bool:
-    """Sends the start ping once per commit. A local run (no GIT_SHA) stays silent. Never raises."""
+    """Sends the start ping once per commit and build outcome. A local run (no GIT_SHA) stays silent. Never raises.
+
+    The marker keeps the outcome too, so a rebuild of the same commit that fixes (or loses) the page is reported."""
     try:
         sha = git_sha()
-        if sha == "unknown" or (marker.is_file() and marker.read_text(encoding="utf-8").strip() == sha):
+        built = page_built()
+        outcome = sha if built else f"no-front:{sha}"
+        if sha == "unknown" or (marker.is_file() and marker.read_text(encoding="utf-8").strip() == outcome):
             return False
-        if not await notify_atelier_log(f"✅ atelier готов\n<i>{sha}</i>"):
+        message = (f"✅ atelier готов\n<i>{sha}</i>" if built
+                   else format_alert("atelier", "🔴", "error", "фронт не собран", sha))
+        if not await notify_atelier_log(message):
             return False
         marker.parent.mkdir(parents=True, exist_ok=True)
-        marker.write_text(sha, encoding="utf-8")
+        marker.write_text(outcome, encoding="utf-8")
         return True
     except Exception as e:  # noqa: BLE001
         logger.warning("atelier ready ping failed (%s)", type(e).__name__)
