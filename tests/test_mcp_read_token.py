@@ -603,7 +603,7 @@ def test_reminders_route_has_no_router_level_dependency_that_rejects_bearer():
 # Маршруты, которые отвечают 200 всем, с токеном и без него (публичные страницы, документация, выход, публичный
 # booking). Новый публичный маршрут нельзя добавить незаметно: тест упадёт, пока его не внесут сюда осознанно.
 PUBLIC_ROUTES = {
-    ("GET", "/"), ("GET", "/health"), ("GET", "/login"), ("GET", "/logout"), ("POST", "/logout"),
+    ("GET", "/"), ("GET", "/health"), ("GET", "/healthz"), ("GET", "/login"), ("GET", "/logout"), ("POST", "/logout"),
     ("GET", "/docs"), ("GET", "/docs/oauth2-redirect"), ("GET", "/redoc"), ("GET", "/openapi.json"),
     ("GET", "/api/booking/calendar"), ("GET", "/api/booking/me"), ("GET", "/api/booking/meeting-types"),
     ("GET", "/api/booking/public"), ("GET", "/api/booking/tip"),

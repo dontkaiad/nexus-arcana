@@ -11,6 +11,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from miniapp.backend.atelier_ops import AtelierErrorAlerts
+from miniapp.backend.atelier_page import ATELIER_PAGE, atelier_root, is_atelier_host
 from miniapp.backend.routes import today, tasks, finance, lists, memory, writes
 from miniapp.backend.routes import calendar as cal
 from miniapp.backend.routes import categories
@@ -101,6 +102,13 @@ async def health() -> dict:
     return {"ok": True}
 
 
+@app.get("/healthz", include_in_schema=False)
+async def healthz() -> JSONResponse:
+    """Atelier liveness for the host monitor: the process answers and its page is in the image."""
+    ok = ATELIER_PAGE.is_file()
+    return JSONResponse({"ok": ok}, status_code=200 if ok else 503)
+
+
 # booking.heylark.dev → отдельное мини-приложение Zarya (single-file, без
 # сборки; API на том же origin, cookie hl_session работает). #23 B5.
 _BOOKING_WEB = pathlib.Path(__file__).parent / "booking_web" / "index.html"
@@ -108,7 +116,9 @@ _BOOKING_WEB = pathlib.Path(__file__).parent / "booking_web" / "index.html"
 
 @app.get("/", include_in_schema=False)
 async def root(request: Request):
-    """`/` host-aware: booking.* → приложение Zarya; остальное → оболочка Mini App."""
+    """`/` host-aware: booking.* → приложение Zarya; atelier.* → дашборд за логином; остальное → оболочка Mini App."""
+    if is_atelier_host(request):
+        return atelier_root(request)
     if (request.headers.get("host", "") or "").split(":")[0].startswith("booking."):
         if _BOOKING_WEB.is_file():
             return FileResponse(str(_BOOKING_WEB), headers={"Cache-Control": "no-cache, must-revalidate"})

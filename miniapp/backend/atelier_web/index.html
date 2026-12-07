@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#dce8dc">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0e1119">
+<title>Atelier</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lora:ital,wght@0,500;1,500&family=Manrope:wght@400;600&display=swap">
+<style>
+  /* Tokens mirror miniapp/frontend/src/newdesign.css: sage by day, deep blue by night. */
+  :root {
+    --bg: linear-gradient(170deg, #dce8dc 0%, #c9dccd 55%, #b9d0c2 100%);
+    --text: #1f4a3a; --soft: #485650; --mute: #7a8580; --acc: #4a7a5e;
+    --card: rgba(255, 255, 254, 0.42); --brd: rgba(255, 255, 254, 0.55); --bar: rgba(255, 255, 254, 0.62);
+    --shadow: inset 0 1px 0 rgba(255, 255, 254, 0.7), 0 2px 8px rgba(60, 80, 70, 0.06);
+    --f-display: "Lora", Georgia, serif;
+    --f-body: "Manrope", -apple-system, system-ui, sans-serif;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: linear-gradient(170deg, #0e1119 0%, #101828 55%, #1a2240 100%);
+      --text: #f2eee8; --soft: #aea99e; --mute: #8a857b; --acc: #6fb8a4;
+      --card: rgba(20, 25, 42, 0.78); --brd: rgba(180, 188, 215, 0.22); --bar: rgba(34, 38, 58, 0.84);
+      --shadow: inset 0 1px 0 rgba(255, 240, 220, 0.05), 0 2px 16px rgba(0, 0, 0, 0.3);
+    }
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html { height: 100%; }
+  body {
+    min-height: 100%; min-height: 100dvh; background: var(--bg); background-attachment: fixed;
+    color: var(--text); font: 400 16px/1.5 var(--f-body); -webkit-tap-highlight-color: transparent;
+  }
+  main {
+    max-width: 480px; margin: 0 auto;
+    padding: calc(20px + env(safe-area-inset-top)) 16px calc(104px + env(safe-area-inset-bottom));
+  }
+  h1 { font: italic 500 24px/1.15 var(--f-display); letter-spacing: -0.2px; margin-bottom: 18px; }
+  h2 { font: italic 500 19px/1.2 var(--f-display); margin-bottom: 6px; }
+  .glass {
+    border-radius: 18px; padding: 28px 18px; text-align: center;
+    background: var(--card); border: 1px solid var(--brd); box-shadow: var(--shadow);
+    backdrop-filter: blur(24px) saturate(140%); -webkit-backdrop-filter: blur(24px) saturate(140%);
+  }
+  .glass p { color: var(--soft); font-size: 14px; }
+  button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
+  .retry {
+    margin-top: 14px; min-height: 48px; padding: 0 28px; border-radius: 100px;
+    border: 1px solid var(--brd); background: var(--bar); font-weight: 600;
+  }
+  /* Tabs live at the bottom: reachable with one thumb. */
+  nav {
+    position: fixed; left: 12px; right: 12px; bottom: calc(12px + env(safe-area-inset-bottom));
+    max-width: 456px; margin: 0 auto; display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px;
+    padding: 6px; border-radius: 22px; background: var(--bar); border: 1px solid var(--brd); box-shadow: var(--shadow);
+    backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px);
+  }
+  nav button { min-height: 56px; border-radius: 16px; font-weight: 600; font-size: 14px; color: var(--mute); }
+  nav button[aria-selected="true"] { color: var(--text); background: var(--card); box-shadow: var(--shadow); }
+  :focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
+</style>
+</head>
+<body>
+<main>
+  <h1 id="title">Вещи</h1>
+  <section class="glass" id="panel" role="tabpanel" aria-live="polite">
+    <h2 id="head">Загружаю…</h2>
+    <p id="note"></p>
+    <button class="retry" id="retry" type="button" hidden>Попробовать ещё раз</button>
+  </section>
+</main>
+<nav role="tablist" aria-label="Разделы">
+  <button type="button" role="tab" data-tab="items">Вещи</button>
+  <button type="button" role="tab" data-tab="profile">Профиль</button>
+  <button type="button" role="tab" data-tab="wishlist">Вишлист</button>
+</nav>
+<script>
+"use strict";
+// Skeleton only: it proves the chain login → API → page. The real UI is designed separately.
+const TABS = {
+  items:    { title: "Вещи",    url: "/api/obraz/items?state=owned",    empty: "вещей пока нет" },
+  profile:  { title: "Профиль", url: "/api/obraz/profile",              empty: "профиль пока пуст" },
+  wishlist: { title: "Вишлист", url: "/api/obraz/items?state=wishlist", empty: "вишлист пока пуст" },
+};
+const $ = (id) => document.getElementById(id);
+const buttons = [...document.querySelectorAll("nav button")];
+let current = "items";
+
+function show(head, note = "", retry = false) {
+  $("head").textContent = head;
+  $("note").textContent = note;
+  $("retry").hidden = !retry;
+}
+
+async function open(tab) {
+  current = tab;
+  const { title, url, empty } = TABS[tab];
+  $("title").textContent = title;
+  buttons.forEach((b) => b.setAttribute("aria-selected", String(b.dataset.tab === tab)));
+  show("Загружаю…");
+  try {
+    const response = await fetch(url, { credentials: "same-origin" });
+    if (response.status === 401) { location.replace("/"); return; }   // the server redirects to the login page
+    if (!response.ok) throw new Error(String(response.status));
+    const data = await response.json();
+    if (current !== tab) return;                                      // the user has already switched
+    if (!data.total) show(empty);
+    else show("Записей: " + data.total, "Список появится, когда согласуем интерфейс.");
+  } catch (error) {
+    if (current === tab) show("Не получилось загрузить", "Проверь сеть.", true);
+  }
+}
+
+buttons.forEach((b) => b.addEventListener("click", () => open(b.dataset.tab)));
+$("retry").addEventListener("click", () => open(current));
+open(current);
+</script>
+</body>
+</html>
