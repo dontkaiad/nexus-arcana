@@ -3,8 +3,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import {
-  bucketOf, colorHex, formFromItem, groupMeasurements, historyOf, itemsWord, matches, money, moneyShort,
-  num, parsePrice, payloadFromForm, priceOf, seasonOf, shopFromUrl, today,
+  addTags, bucketOf, chartPoints, colorHex, formFromItem, groupMeasurements, historyOf, itemsWord, matches, money,
+  moneyShort, moveIndex, num, parsePrice, payloadFromForm, priceOf, seasonOf, shopFromUrl, today, typeaheadIndex,
 } from "../src/atelier/logic.js";
 
 const item = (over = {}) => ({
@@ -73,7 +73,7 @@ test("new item payload omits empty values, edit sends null to clear", () => {
 });
 
 test("wishlist payload carries priority and clears condition", () => {
-  const form = formFromItem(null, { name: "x", state: "wishlist", priority: "1", condition: "repair", cat_risk: "когти, , шерсть" });
+  const form = formFromItem(null, { name: "x", state: "wishlist", priority: "1", condition: "repair", cat_risk: ["когти", "шерсть"] });
   const { payload } = payloadFromForm(form, { isNew: false });
   assert.equal(payload.priority, 1);
   assert.equal(payload.condition, null);
@@ -94,12 +94,37 @@ test("history and measurements", () => {
   const rows = historyOf(item({ purchased_on: "2026-01-02", purchase_price: 10, created_at: "2026-02-03T10:00:00", updated_at: "2026-02-03T10:00:30" }));
   assert.deepEqual(rows.map((r) => r.what), ["куплено", "добавлено"]);
   assert.equal(plain(rows[0].when), "02.01.2026 · 10 ₽");
-  const groups = groupMeasurements([
-    { metric: "metric-b", value: 5, unit: "см" },
-    { metric: "metric-a", value: 12.3, unit: "см" },
-    { metric: "metric-a", value: 11.1, unit: "см" },
-  ]);
-  assert.deepEqual(groups.map((g) => [g.metric, g.delta, g.history.length]), [["metric-a", 1.2, 2], ["metric-b", null, 1]]);
+});
+
+test("measurements: grouped by type in dictionary order, with the change against the previous one", () => {
+  const types = [{ id: 7 }, { id: 3 }];
+  const row = (type_id, value, measured_on) => ({ type_id, value, measured_on, name: `тип ${type_id}`, unit: "см" });
+  const groups = groupMeasurements([row(3, 5, "2026-03-01"), row(7, 12.3, "2026-02-01"), row(7, 11.1, "2026-01-01")], types);
+  assert.deepEqual(groups.map((g) => [g.name, g.delta, g.history.length]), [["тип 7", 1.2, 2], ["тип 3", null, 1]]);
+});
+
+test("chart points: dates on x, values on y, nothing for a single point", () => {
+  assert.equal(chartPoints([{ measured_on: "2026-01-01", value: 5 }], 100, 50, 5), null);
+  const history = [{ measured_on: "2026-01-11", value: 20 }, { measured_on: "2026-01-02", value: 10 }, { measured_on: "2026-01-01", value: 15 }];
+  assert.deepEqual(chartPoints(history, 110, 50, 5), [[5, 25], [15, 45], [105, 5]]);
+  const flat = [{ measured_on: "2026-02-01", value: 8 }, { measured_on: "2026-01-01", value: 8 }];
+  assert.deepEqual(chartPoints(flat, 100, 50, 5), [[5, 25], [95, 25]]);
+});
+
+test("dropdown keyboard", () => {
+  assert.deepEqual([moveIndex(0, "ArrowUp", 3), moveIndex(0, "ArrowDown", 3), moveIndex(2, "ArrowDown", 3)], [0, 1, 2]);
+  assert.deepEqual([moveIndex(1, "Home", 3), moveIndex(1, "End", 3), moveIndex(0, "End", 0)], [0, 2, 0]);
+  const labels = ["обувь", "одежда", "уход", "Ёлка"];
+  assert.equal(typeaheadIndex(labels, "о", 0), 1, "one letter moves to the next match");
+  assert.equal(typeaheadIndex(labels, "оо", 1), 0, "the same letter again keeps cycling");
+  assert.equal(typeaheadIndex(labels, "од", 0), 1);
+  assert.equal(typeaheadIndex(labels, "е", 0), 3, "ё and е are one letter");
+  assert.equal(typeaheadIndex(labels, "щ", 0), -1);
+});
+
+test("typed tags", () => {
+  assert.deepEqual(addTags(["Когти"], " когти,  шерсть   дыбом, "), ["Когти", "шерсть дыбом"]);
+  assert.deepEqual(addTags([], "  "), []);
 });
 
 test("season, today and plurals", () => {

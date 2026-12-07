@@ -1,14 +1,44 @@
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { api } from "./api.js";
 import {
-  AVAILABILITY, CONDITIONS, PRIORITIES, SEASONS, STATES, TYPES, formFromItem, payloadFromForm,
+  AVAILABILITY, CONDITIONS, PRIORITIES, SEASONS, STATES, TYPES, addTags, formFromItem, payloadFromForm,
 } from "./logic.js";
+import Select, { choices } from "./Select.jsx";
 import { ConfirmButton, ErrorNote, Field, Modal } from "./ui.jsx";
 
-const options = (map, empty) => [
-  empty !== undefined ? <option key="" value="">{empty}</option> : null,
-  ...Object.entries(map).map(([value, label]) => <option key={value} value={value}>{label}</option>),
-];
+/** Cat-risk tags: picked from the ones already used, or typed as a new one. */
+function CatRisk({ value, known, onChange }) {
+  const [typing, setTyping] = useState(false);
+  const [text, setText] = useState("");
+  const input = useRef(null);
+  useEffect(() => {
+    if (!typing) return undefined;
+    const timer = setTimeout(() => input.current?.focus(), 0);      // after the dropdown has gone
+    return () => clearTimeout(timer);
+  }, [typing]);
+  function add() {
+    onChange(addTags(value, text));
+    setText("");
+    setTyping(false);
+  }
+  return (
+    <>
+      <Select label="Кот-риск" wide multiple value={value} onChange={onChange} placeholder="без риска" emptyText="Тегов пока нет"
+        options={addTags(known, value.join(",")).map((tag) => ({ value: value.find((v) => v.toLowerCase() === tag.toLowerCase()) || tag, label: tag }))}
+        action={{ label: "+ новый тег", onSelect: () => setTyping(true) }} />
+      {typing ? (
+        <div className="field field-wide">
+          <label htmlFor="new-tag">Новый тег</label>
+          <div className="row nowrap">
+            <input id="new-tag" ref={input} className="grow" value={text} maxLength={60} onChange={(e) => setText(e.target.value)}
+              onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); add(); } }} />
+            <button type="button" className="btn btn-line" onClick={add}>Добавить тег</button>
+          </div>
+        </div>
+      ) : null}
+    </>
+  );
+}
 
 /** Create (item = null) or edit an item: every obraz_items field except the photo. */
 export default function ItemForm({ item, defaults, riskTags, onClose, onSaved, onDeleted }) {
@@ -17,9 +47,7 @@ export default function ItemForm({ item, defaults, riskTags, onClose, onSaved, o
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
-  const toggleSeason = (code) => setForm((f) => ({
-    ...f, seasons: f.seasons.includes(code) ? f.seasons.filter((s) => s !== code) : [...f.seasons, code],
-  }));
+  const choose = (key) => (value) => setForm((f) => ({ ...f, [key]: value }));
 
   async function submit(e) {
     e.preventDefault();
@@ -55,26 +83,19 @@ export default function ItemForm({ item, defaults, riskTags, onClose, onSaved, o
       <form id="item-form" className="form-grid" onSubmit={submit} noValidate>
         <ErrorNote>{error}</ErrorNote>
         <Field label="Название" wide><input value={form.name} onChange={set("name")} maxLength={200} required autoFocus={isNew && !form.link_url} /></Field>
-        <Field label="Тип"><select value={form.type} onChange={set("type")}>{options(TYPES)}</select></Field>
-        <Field label="Где она"><select value={form.state} onChange={set("state")}>{options(STATES)}</select></Field>
+        <Select label="Тип" value={form.type} onChange={choose("type")} options={choices(TYPES)} />
+        <Select label="Где она" value={form.state} onChange={choose("state")} options={choices(STATES)} />
         {form.state === "wishlist"
-          ? <Field label="Приоритет"><select value={form.priority} onChange={set("priority")}>{options(PRIORITIES, "не задан")}</select></Field>
-          : <Field label="Состояние"><select value={form.condition} onChange={set("condition")}>{options(CONDITIONS, "по умолчанию")}</select></Field>}
-        <Field label="Наличие" hint="для косметики и расходников"><select value={form.availability} onChange={set("availability")}>{options(AVAILABILITY, "не отслеживать")}</select></Field>
+          ? <Select key="priority" label="Приоритет" value={form.priority} onChange={choose("priority")} placeholder="не задан" options={choices(PRIORITIES, "не задан")} />
+          : <Select key="condition" label="Состояние" value={form.condition} onChange={choose("condition")} placeholder="по умолчанию" options={choices(CONDITIONS, "по умолчанию")} />}
+        <Select label="Наличие" hint="для косметики и расходников" value={form.availability} onChange={choose("availability")}
+          placeholder="не отслеживать" options={choices(AVAILABILITY, "не отслеживать")} />
         <Field label="Бренд"><input value={form.brand} onChange={set("brand")} maxLength={120} /></Field>
         <Field label="Цвет" hint="словом или #rrggbb"><input value={form.color} onChange={set("color")} maxLength={80} /></Field>
         <Field label="Цена покупки, ₽"><input inputMode="decimal" value={form.purchase_price} onChange={set("purchase_price")} /></Field>
         <Field label="Дата покупки"><input type="date" value={form.purchased_on} onChange={set("purchased_on")} /></Field>
-        <fieldset className="field field-wide">
-          <legend>Сезон (пусто — круглый год)</legend>
-          <div className="checks">
-            {Object.entries(SEASONS).map(([code, label]) => (
-              <label key={code} className="check"><input type="checkbox" checked={form.seasons.includes(code)} onChange={() => toggleSeason(code)} /> {label}</label>
-            ))}
-          </div>
-        </fieldset>
-        <Field label="Кот-риск" hint="теги через запятую" wide><input value={form.cat_risk} onChange={set("cat_risk")} list="risk-tags" /></Field>
-        <datalist id="risk-tags">{riskTags.map((tag) => <option key={tag} value={tag} />)}</datalist>
+        <Select label="Сезон" wide multiple value={form.seasons} onChange={choose("seasons")} placeholder="круглый год" options={choices(SEASONS)} />
+        <CatRisk value={form.cat_risk} known={riskTags} onChange={choose("cat_risk")} />
         <Field label="Как носить" wide><textarea rows={3} value={form.wear_notes} onChange={set("wear_notes")} maxLength={2000} /></Field>
         <Field label="Уход" wide><textarea rows={3} value={form.care_notes} onChange={set("care_notes")} maxLength={2000} /></Field>
         <Field label="Почему эта" hint="критерии выбора" wide><textarea rows={2} value={form.why_this} onChange={set("why_this")} maxLength={2000} /></Field>

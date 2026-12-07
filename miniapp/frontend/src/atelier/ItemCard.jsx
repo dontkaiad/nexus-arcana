@@ -4,6 +4,7 @@ import {
   AVAILABILITY, CONDITIONS, PRIORITIES, SEASONS, STATES, TYPES, bucketOf, day, historyOf, isHttpUrl, money,
   parsePrice, priceOf, shopFromUrl, today,
 } from "./logic.js";
+import Select from "./Select.jsx";
 import { ConfirmButton, Dot, ErrorNote, Field, Icon } from "./ui.jsx";
 
 function Block({ label, children }) {
@@ -104,11 +105,9 @@ function Analogs({ item, allItems, changed, onOpen }) {
         </div>
       ) : null}
       {candidates.length ? (
-        <select className="select-add" aria-label="Добавить аналог" value=""
-          onChange={(e) => e.target.value && run(() => api(`/items/${item.id}/analogs/${e.target.value}`, { method: "PUT" }))}>
-          <option value="">+ добавить аналог…</option>
-          {candidates.map((other) => <option key={other.id} value={other.id}>{other.name}</option>)}
-        </select>
+        <Select label="Добавить аналог" value="" placeholder="+ добавить аналог…"
+          options={candidates.map((other) => ({ value: String(other.id), label: other.name }))}
+          onChange={(other) => run(() => api(`/items/${item.id}/analogs/${other}`, { method: "PUT" }))} />
       ) : (!item.analogs.length && !item.analog_of.length ? <div className="meta">Нужна ещё одна вещь, чтобы связать</div> : null)}
       <ErrorNote>{error}</ErrorNote>
     </Block>

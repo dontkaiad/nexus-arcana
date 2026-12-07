@@ -1,6 +1,6 @@
 import React from "react";
-import { AVAILABILITY, PRIORITIES, TYPES, colorHex, itemsWord, money, moneyShort, priceOf } from "../logic.js";
-import { Dot, Empty, Icon, PageTitle, SectionTitle } from "../ui.jsx";
+import { AVAILABILITY, PRIORITIES, TYPES, itemsWord, money, moneyShort, priceOf } from "../logic.js";
+import { Dot, Empty, Icon, PageTitle, PaletteBar, SectionTitle } from "../ui.jsx";
 
 function Metric({ label, value, note, accent }) {
   return (
@@ -105,12 +105,7 @@ export default function Overview({ summary, onOpen, onAdd }) {
             <Panel title="Палитра">
               {summary.palette.length ? (
                 <>
-                  <div className="palette-bar" aria-hidden="true">
-                    {summary.palette.map((p) => (
-                      <span key={p.color} className={colorHex(p.color) ? "" : "dot-unknown"}
-                        style={{ flexGrow: p.count, background: colorHex(p.color) || undefined }} />
-                    ))}
-                  </div>
+                  <PaletteBar palette={summary.palette} className="palette-bar" />
                   <div className="legend">
                     {summary.palette.map((p) => <span key={p.color}><Dot color={p.color} size={12} /> {p.color} · {p.count}</span>)}
                   </div>

@@ -6,8 +6,9 @@ const MESSAGES = {
   "text too long": "Слишком длинный текст",
   "price out of range": "Цена вне допустимого",
   "too many list entries": "Слишком много строк в списке",
-  "value out of range": "Значение вне допустимого",
-  "metric is empty": "Нужно название мерки",
+  "value out of range": "Значение вне допустимого для этой единицы",
+  "bad value step": "Не больше двух знаков после запятой; размер EU — целый или с половинкой",
+  "type already exists": "Такое измерение уже есть",
   "item cannot be its own analog": "Вещь не может быть аналогом самой себя",
 };
 
@@ -32,13 +33,14 @@ export async function api(path, { method = "GET", body } = {}) {
 
 /** Everything the screens show, in one go. */
 export async function loadAll() {
-  const [items, archive, summary, profile, measurements] = await Promise.all([
-    api("/items"), api("/items?state=archived"), api("/summary"), api("/profile"), api("/measurements"),
+  const [items, archive, summary, profile, types, measurements] = await Promise.all([
+    api("/items"), api("/items?state=archived"), api("/summary"), api("/profile"), api("/measure-types"), api("/measurements"),
   ]);
   return {
     items: [...items.items, ...archive.items],
     summary,
     profile: profile.sections,
+    measureTypes: types.types,
     measurements: measurements.measurements,
   };
 }

@@ -101,11 +101,15 @@ class ProfileBody(_Body):
     entries: List[str] = []
 
 
+class MeasureTypeBody(_Body):
+    name: str
+    unit: str
+
+
 class MeasurementBody(_Body):
+    type_id: int
     measured_on: date
-    metric: str
     value: float
-    unit: str = "cm"
     note: Optional[str] = None
 
 
@@ -232,16 +236,26 @@ async def delete_profile(section: str, user_id: str = Depends(_owner)) -> Dict[s
 
 # ── body measurements ────────────────────────────────────────────────────────
 
+@router.get("/obraz/measure-types")
+async def measure_types(user_id: str = Depends(_owner)) -> Dict[str, Any]:
+    rows = await _run(repo.list_measure_types, user_id)
+    return {"total": len(rows), "types": rows}
+
+
+@router.post("/obraz/measure-types", status_code=201)
+async def add_measure_type(body: MeasureTypeBody, user_id: str = Depends(_owner)) -> Dict[str, Any]:
+    return await _run(repo.add_measure_type, user_id, body.name, body.unit)
+
+
 @router.get("/obraz/measurements")
-async def measurements(metric: Optional[str] = None, user_id: str = Depends(_owner)) -> Dict[str, Any]:
-    rows = await _run(repo.list_measurements, user_id, metric)
+async def measurements(type_id: Optional[int] = None, user_id: str = Depends(_owner)) -> Dict[str, Any]:
+    rows = await _run(repo.list_measurements, user_id, type_id)
     return {"total": len(rows), "measurements": rows}
 
 
 @router.post("/obraz/measurements", status_code=201)
 async def add_measurement(body: MeasurementBody, user_id: str = Depends(_owner)) -> Dict[str, Any]:
-    return await _run(repo.add_measurement, user_id, body.measured_on, body.metric, body.value,
-                      unit=body.unit, note=body.note)
+    return await _run(repo.add_measurement, user_id, body.type_id, body.measured_on, body.value, note=body.note)
 
 
 @router.delete("/obraz/measurements/{measurement_id}")

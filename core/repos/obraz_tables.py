@@ -1,12 +1,12 @@
 """core/repos/obraz_tables.py — SQLAlchemy Core tables of the wardrobe / care domain (Atelier).
 
-Mirrors Alembic migration a6c8d0e2f457. Enumerations live here: the repo validates against them,
+Mirrors Alembic migrations a6c8d0e2f457 and b7d9e1f3a568. Enumerations live here: the repo validates against them,
 the migration repeats them as CHECK constraints.
 """
 from __future__ import annotations
 
 from sqlalchemy import (
-    BigInteger, Column, Date, ForeignKey, MetaData, Numeric, SmallInteger, Table, Text, TIMESTAMP,
+    BigInteger, Column, Date, ForeignKey, Integer, MetaData, Numeric, SmallInteger, Table, Text, TIMESTAMP,
     UniqueConstraint, text,
 )
 from sqlalchemy.dialects.postgresql import ARRAY
@@ -24,6 +24,9 @@ ITEM_AVAILABILITY = ("in_stock", "running_low", "out")
 SEASONS = ("winter", "spring", "summer", "autumn")
 PRIORITY_MIN, PRIORITY_MAX = 1, 3          # 1 = most wanted
 PROFILE_SECTIONS = ("color_type", "figure", "wear_rules", "palette")
+# unit → (lowest, highest, step) accepted for a value. Wide input sanity limits, not norms; low 0 is exclusive.
+MEASURE_UNITS = {"см": (0, 400, None), "мм": (0, 4000, None), "кг": (0, 700, None),
+                 "EU": (1, 80, "0.5"), "размер": (0, 1000, None)}
 
 
 def _id() -> Column:
@@ -102,14 +105,25 @@ obraz_profile = Table(
     UniqueConstraint("user_id", "section", name="uq_obraz_profile_section"),
 )
 
+obraz_measure_types = Table(
+    "obraz_measure_types", metadata,
+    _id(),
+    Column("user_id",  Text),                         # NULL = common type, visible to every owner
+    Column("name",     Text, nullable=False),
+    Column("unit",     Text, nullable=False),
+    Column("position", Integer, nullable=False, server_default=text("1000")),
+    *_stamps(),
+)
+
 body_measurements = Table(
     "body_measurements", metadata,
     _id(), _owner(),
     Column("measured_on", Date, nullable=False),
-    Column("metric",      Text, nullable=False),
+    Column("type_id",     BigInteger, ForeignKey("obraz_measure_types.id", ondelete="RESTRICT")),
     Column("value",       Numeric(7, 2), nullable=False),
-    Column("unit",        Text, nullable=False, server_default=text("'cm'")),
     Column("note",        Text),
+    Column("metric",      Text),                      # replaced by type_id, kept so a rollback still works
+    Column("unit",        Text),                      # same
     *_stamps(),
-    UniqueConstraint("user_id", "measured_on", "metric", name="uq_body_measurements_day"),
+    UniqueConstraint("user_id", "measured_on", "type_id", name="uq_body_measurements_type_day"),
 )

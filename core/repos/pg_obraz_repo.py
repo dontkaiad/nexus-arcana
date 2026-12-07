@@ -15,12 +15,13 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from core.db import get_engine
 from core.repos.obraz_tables import (
-    ITEM_AVAILABILITY, ITEM_CONDITIONS, ITEM_STATES, ITEM_TYPES, PRIORITY_MAX, PRIORITY_MIN,
+    ITEM_AVAILABILITY, ITEM_CONDITIONS, ITEM_STATES, ITEM_TYPES, MEASURE_UNITS, PRIORITY_MAX, PRIORITY_MIN,
     PROFILE_SECTIONS, SEASONS,
     body_measurements as measurements_t,
     obraz_item_analogs as analogs_t,
     obraz_item_links as links_t,
     obraz_items as items_t,
+    obraz_measure_types as types_t,
     obraz_profile as profile_t,
     obraz_routines as routines_t,
 )
@@ -354,29 +355,73 @@ def delete_profile_section(user_id: str, section: str) -> bool:
             profile_t.c.user_id == user_id, profile_t.c.section == section)).rowcount)
 
 
-# ── body measurements (history by date, like cat_weights) ────────────────────
+# ── body measurements: a dictionary of types and a history by date ───────────
 
-def add_measurement(user_id: str, measured_on: date, metric: str, value: Any, *, unit: str = "cm",
-                    note: Optional[str] = None) -> Dict[str, Any]:
-    """A second entry for the same day and metric replaces the first one."""
-    metric = (_line(metric, 40) or "").casefold()
-    if not metric:
-        raise ValueError("metric is empty")
-    number = Decimal(str(value))
-    if not number.is_finite() or not 0 < number < 100000:
-        raise ValueError("value out of range")
-    vals = {"value": number, "unit": _line(unit, 10) or "cm", "note": _line(note, 300)}
-    stmt = pg_insert(measurements_t).values(user_id=user_id, measured_on=measured_on, metric=metric, **vals)
-    stmt = stmt.on_conflict_do_update(constraint="uq_body_measurements_day", set_={**vals, "updated_at": func.now()})
+def _visible_types(user_id: str):
+    return select(types_t).where(types_t.c.user_id.is_(None) | (types_t.c.user_id == user_id))
+
+
+def _type_view(r) -> Dict[str, Any]:
+    return {"id": r.id, "name": r.name, "unit": r.unit, "position": r.position, "common": r.user_id is None}
+
+
+def list_measure_types(user_id: str) -> List[Dict[str, Any]]:
+    """Common types and the owner's own ones, in dictionary order."""
+    with get_engine().connect() as c:
+        return [_type_view(r) for r in c.execute(_visible_types(user_id).order_by(types_t.c.position, types_t.c.id))]
+
+
+def add_measure_type(user_id: str, name: str, unit: str) -> Dict[str, Any]:
+    """The owner's own type. A name already in the dictionary (any case) is refused: one name, one unit."""
+    name = _line(name, 40)
+    if not name:
+        raise ValueError("name is empty")
+    if unit not in MEASURE_UNITS:
+        raise ValueError("unknown unit")
     with get_engine().begin() as c:
-        return _row(c.execute(stmt.returning(measurements_t)).one())
+        known = c.execute(_visible_types(user_id)).all()
+        if any(_fold(r.name) == _fold(name) for r in known):
+            raise ValueError("type already exists")
+        position = max((r.position for r in known), default=0) + 10
+        row = c.execute(insert(types_t).values(user_id=user_id, name=name, unit=unit, position=position)
+                        .returning(types_t)).one()
+        return _type_view(row)
 
 
-def list_measurements(user_id: str, metric: Optional[str] = None, limit: int = 500) -> List[Dict[str, Any]]:
-    q = select(measurements_t).where(measurements_t.c.user_id == user_id)
-    if metric:
-        q = q.where(measurements_t.c.metric == " ".join(metric.split()).casefold())
-    q = q.order_by(measurements_t.c.measured_on.desc(), measurements_t.c.metric).limit(max(1, min(int(limit), 2000)))
+def _measure_value(value: Any, unit: str) -> Decimal:
+    low, high, step = MEASURE_UNITS[unit]
+    number = Decimal(str(value))
+    if not number.is_finite() or number <= 0 or not low <= number <= high:
+        raise ValueError("value out of range")
+    if number != number.quantize(Decimal("0.01")) or (step and number % Decimal(step)):
+        raise ValueError("bad value step")
+    return number
+
+
+def add_measurement(user_id: str, type_id: int, measured_on: date, value: Any, *,
+                    note: Optional[str] = None) -> Dict[str, Any]:
+    """A second entry for the same day and type replaces the first one."""
+    with get_engine().begin() as c:
+        kind = c.execute(_visible_types(user_id).where(types_t.c.id == type_id)).first()
+        if kind is None:
+            raise NotFound("measure type")
+        vals = {"value": _measure_value(value, kind.unit), "note": _line(note, 300)}
+        stmt = pg_insert(measurements_t).values(user_id=user_id, type_id=type_id, measured_on=measured_on, **vals)
+        stmt = stmt.on_conflict_do_update(constraint="uq_body_measurements_type_day",
+                                          set_={**vals, "updated_at": func.now()})
+        row = c.execute(stmt.returning(measurements_t.c.id)).one()
+    return next(m for m in list_measurements(user_id, type_id) if m["id"] == row.id)
+
+
+def list_measurements(user_id: str, type_id: Optional[int] = None, limit: int = 2000) -> List[Dict[str, Any]]:
+    """Newest first; every row carries the name and unit of its type."""
+    m = measurements_t
+    q = (select(m.c.id, m.c.type_id, types_t.c.name, types_t.c.unit, m.c.measured_on, m.c.value, m.c.note)
+         .select_from(m.join(types_t, m.c.type_id == types_t.c.id))
+         .where(m.c.user_id == user_id))
+    if type_id is not None:
+        q = q.where(m.c.type_id == type_id)
+    q = q.order_by(m.c.measured_on.desc(), types_t.c.position, m.c.id).limit(max(1, min(int(limit), 5000)))
     with get_engine().connect() as c:
         return [_row(r) for r in c.execute(q)]
 

@@ -11,6 +11,7 @@ const PATHS = {
   close: "M6 6l12 12M18 6L6 18",
   down: "M6 9l6 6 6-6",
   right: "M9 6l6 6-6 6",
+  check: "M5 12.5l4.5 4.5L19 7.5",
   filter: "M4 7h10M18 7h2M4 17h2M10 17h10M16 5v4M8 15v4",
   external: "M14 5h5v5M19 5l-8 8M17 14v5H5V7h5",
   trash: "M5 7h14M10 7V5h4v2M7 7l1 13h8l1-13",
@@ -30,6 +31,19 @@ export function Icon({ name, size = 22 }) {
 export function Dot({ color, size = 26 }) {
   const hex = colorHex(color);
   return <span className={hex ? "dot" : "dot dot-unknown"} style={{ width: size, height: size, background: hex || undefined }} aria-hidden="true" />;
+}
+
+/** Shares of colours by number of items; a thin neutral line while there are none. */
+export function PaletteBar({ palette, className }) {
+  if (!palette?.length) return <div className="palette-empty" aria-hidden="true" />;
+  return (
+    <div className={className} role="img" aria-label={`Палитра гардероба: ${palette.map((p) => `${p.color} ${p.count}`).join(", ")}`}>
+      {palette.map((p) => (
+        <span key={p.color} className={colorHex(p.color) ? "" : "dot-unknown"}
+          style={{ flexGrow: p.count, background: colorHex(p.color) || undefined }} />
+      ))}
+    </div>
+  );
 }
 
 export function PageTitle({ children, over, action }) {
@@ -106,7 +120,7 @@ export function Modal({ title, onClose, children, footer, variant = "form", dism
   }, []);
   return (
     <dialog ref={ref} className={`modal modal-${variant}`} aria-label={title}
-      onCancel={(e) => { e.preventDefault(); onClose(); }}
+      onCancel={(e) => { if (e.target !== ref.current) return; e.preventDefault(); onClose(); }}   // not a nested sheet's
       onClick={(e) => { if (dismissable && e.target === ref.current) onClose(); }}>
       <div className="modal-box">
         <div className="modal-head">

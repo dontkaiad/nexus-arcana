@@ -9,7 +9,8 @@ import Items from "./screens/Items.jsx";
 import Overview from "./screens/Overview.jsx";
 import Profile from "./screens/Profile.jsx";
 import Wishlist from "./screens/Wishlist.jsx";
-import { Empty, ErrorNote, Field, Icon, Modal, PageTitle, useMediaQuery } from "./ui.jsx";
+import Select, { choices } from "./Select.jsx";
+import { Empty, ErrorNote, Field, Icon, Modal, PageTitle, PaletteBar, useMediaQuery } from "./ui.jsx";
 
 const SIDE_NAV = [
   ["#/", "Обзор"], ["#/items", "Вещи"], ["#/items/jewelry", GROUPS.jewelry.title], ["#/items/care", GROUPS.care.title],
@@ -44,27 +45,18 @@ function SeasonSwitch({ on, onToggle }) {
 
 function Filters({ filters, setFilters, riskTags, searchRef }) {
   const set = (key) => (e) => setFilters({ ...filters, [key]: e.target.value });
+  const choose = (key) => (value) => setFilters({ ...filters, [key]: value });
   return (
     <div className="filters">
       <div className="label">Фильтры</div>
       <Field label="Поиск (/)"><input ref={searchRef} type="search" placeholder="название / бренд / тип" value={filters.q} onChange={set("q")} /></Field>
-      <Field label="Тип">
-        <select value={filters.type} onChange={set("type")}>
-          <option value="">все</option>
-          {Object.entries(TYPES).map(([code, label]) => <option key={code} value={code}>{label}</option>)}
-        </select>
-      </Field>
+      <Select label="Тип" value={filters.type} onChange={choose("type")} placeholder="все" options={choices(TYPES, "все")} />
       <div className="row">
         <Field label="Цена от"><input inputMode="decimal" value={filters.min} onChange={set("min")} /></Field>
         <Field label="Цена до"><input inputMode="decimal" value={filters.max} onChange={set("max")} /></Field>
       </div>
-      <Field label="Кот-риск">
-        <select value={filters.risk} onChange={set("risk")}>
-          <option value="">любой</option>
-          <option value="-">без риска</option>
-          {riskTags.map((tag) => <option key={tag} value={tag}>{tag}</option>)}
-        </select>
-      </Field>
+      <Select label="Кот-риск" value={filters.risk} onChange={choose("risk")} placeholder="любой"
+        options={[{ value: "", label: "любой" }, { value: "-", label: "без риска" }, ...riskTags.map((tag) => ({ value: tag, label: tag }))]} />
       {hasFilters(filters) ? <button type="button" className="btn btn-quiet" onClick={() => setFilters(NO_FILTERS)}>Сбросить</button> : null}
     </div>
   );
@@ -97,7 +89,7 @@ export default function App() {
 
   useEffect(() => {
     const onKey = (e) => {
-      if (e.key !== "/" || /INPUT|TEXTAREA|SELECT/.test(e.target.tagName) || !searchRef.current) return;
+      if (e.key !== "/" || e.defaultPrevented || /INPUT|TEXTAREA/.test(e.target.tagName) || !searchRef.current) return;
       e.preventDefault();
       searchRef.current.focus();
     };
@@ -151,7 +143,7 @@ export default function App() {
   } else if (screen === "wishlist") {
     content = <Wishlist items={visible} total={pool.length} selectedId={shownId} onSelect={setSelected} onAdd={add} onReset={resetFilters} />;
   } else if (screen === "profile") {
-    content = <Profile sections={data.profile} measurements={data.measurements} changed={reload} />;
+    content = <Profile sections={data.profile} measureTypes={data.measureTypes} measurements={data.measurements} changed={reload} />;
   } else {
     content = (
       <>
@@ -169,13 +161,11 @@ export default function App() {
       {desktop ? (
         <aside className="side">
           <div className="brand">
-            <svg width="170" height="170" viewBox="0 0 170 170" fill="none" aria-hidden="true">
-              <circle cx="85" cy="85" r="80" /><circle cx="85" cy="85" r="52" /><circle cx="85" cy="85" r="24" /><path d="M85 5v160M5 85h160" />
-            </svg>
             <div className="brand-name">Ателье</div>
             <div className="label accent">гардероб · уход · образ</div>
             <div className="mono brand-stat">{summary ? `${itemsWord(summary.owned.count)} · ${money(summary.owned.cost)}` : "…"}</div>
             <div className="meta">вишлист · {summary ? money(summary.wishlist.cost) : "…"}</div>
+            <PaletteBar palette={summary?.palette} className="palette-strip" />
           </div>
           <SeasonSwitch on={seasonOn} onToggle={() => setSeasonOn(!seasonOn)} />
           <nav aria-label="Разделы" className="side-nav">

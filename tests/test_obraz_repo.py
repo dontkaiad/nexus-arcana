@@ -184,17 +184,67 @@ def test_profile_section_is_replaced_and_ordered():
     assert repo.delete_profile_section(MARK, "palette") is True
 
 
-def test_measurement_history_one_value_per_day_and_metric():
-    repo.add_measurement(MARK, date(2026, 1, 1), "Metric-A", 11)
-    repo.add_measurement(MARK, date(2026, 2, 1), "metric-a", 12)
-    repo.add_measurement(MARK, date(2026, 2, 1), "metric-a", 13, note="повтор")
-    history = repo.list_measurements(MARK, "METRIC-A")
+def kind(name="проверочная", unit="см", user=MARK):
+    return repo.add_measure_type(user, name, unit)
+
+
+def test_common_types_are_seeded_with_one_unit_each_and_no_values():
+    common = [t for t in repo.list_measure_types(MARK) if t["common"]]
+    assert [(t["name"], t["unit"]) for t in common] == [
+        ("рост", "см"), ("обхват груди", "см"), ("под грудью", "см"), ("талия", "см"), ("бёдра", "см"),
+        ("ширина плеч", "см"), ("обхват плеча", "см"), ("обхват бедра", "см"),
+        ("длина внутренней стороны ноги", "см"), ("длина стопы", "см"), ("размер обуви", "EU"), ("вес", "кг")]
+    assert repo.list_measurements(MARK) == []
+
+
+def test_own_type_is_private_and_a_name_is_taken_once():
+    mine = kind("Проверочная")
+    assert mine["common"] is False and repo.list_measure_types(MARK)[-1]["id"] == mine["id"]
+    assert mine["id"] not in [t["id"] for t in repo.list_measure_types(OTHER)]
+    for name, unit in (("проверочная", "кг"), ("РОСТ", "мм"), ("Бедра", "см"), ("  ", "см"), ("новая", "локоть")):
+        with pytest.raises(ValueError):
+            repo.add_measure_type(MARK, name, unit)
+
+
+def test_measurement_history_one_value_per_day_and_type():
+    a, b = kind("проба а"), kind("проба б")
+    repo.add_measurement(MARK, a["id"], date(2026, 1, 1), 11)
+    repo.add_measurement(MARK, a["id"], date(2026, 2, 1), 12)
+    repo.add_measurement(MARK, b["id"], date(2026, 2, 1), 99)
+    saved = repo.add_measurement(MARK, a["id"], date(2026, 2, 1), 13, note="повтор")
+    assert (saved["name"], saved["unit"], saved["note"]) == ("проба а", "см", "повтор")
+    history = repo.list_measurements(MARK, a["id"])
     assert [(m["measured_on"], m["value"]) for m in history] == [
         (date(2026, 2, 1), Decimal("13.00")), (date(2026, 1, 1), Decimal("11.00"))]
-    with pytest.raises(ValueError):
-        repo.add_measurement(MARK, date(2026, 3, 1), "metric-a", 0)
+    assert len(repo.list_measurements(MARK)) == 3 and repo.list_measurements(OTHER) == []
     assert repo.delete_measurement(OTHER, history[0]["id"]) is False
     assert repo.delete_measurement(MARK, history[0]["id"]) is True
+
+
+@pytest.mark.parametrize("unit,good,bad", [
+    ("см", ["0.5", "400"], [0, -1, 401, "1.005", "NaN"]),
+    ("кг", ["1", "700"], [0, 701]),
+    ("EU", ["1", "37.5", "80"], ["0.5", "37.3", 81]),
+])
+def test_values_are_checked_against_the_unit_of_the_type(unit, good, bad):
+    own = kind(f"проба {unit}", unit)
+    for value in good:
+        repo.add_measurement(MARK, own["id"], date(2026, 1, 1), value)
+    for value in bad:
+        with pytest.raises(ValueError):
+            repo.add_measurement(MARK, own["id"], date(2026, 1, 2), value)
+
+
+def test_someone_elses_type_cannot_be_used():
+    theirs = kind("чужая", user=OTHER)
+    with pytest.raises(repo.NotFound):
+        repo.add_measurement(MARK, theirs["id"], date(2026, 1, 1), 5)
+
+
+def test_summary_says_nothing_about_the_body():
+    own = kind("вес для проверки", "кг")
+    repo.add_measurement(MARK, own["id"], date(2026, 1, 1), 5)
+    assert "вес для проверки" not in str(repo.summary(MARK)) and "measure" not in str(repo.summary(MARK))
 
 
 def test_list_carries_links_and_price_rule():

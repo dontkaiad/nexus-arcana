@@ -121,8 +121,18 @@ def test_routines_profile_measurements(api):
     assert api.put("/api/obraz/profile/diet", json={}).status_code == 422
     assert api.delete("/api/obraz/profile/wear_rules").status_code == 200
 
-    added = api.post("/api/obraz/measurements", json={"measured_on": "2026-01-01", "metric": "metric-a", "value": 11})
+    common = api.get("/api/obraz/measure-types").json()
+    assert common["total"] >= 12 and {"name", "unit", "common"} <= set(common["types"][0])
+    own = api.post("/api/obraz/measure-types", json={"name": "проверочная", "unit": "см"})
+    assert own.status_code == 201
+    assert api.post("/api/obraz/measure-types", json={"name": "Проверочная", "unit": "кг"}).status_code == 422
+    body = {"type_id": own.json()["id"], "measured_on": "2026-01-01", "value": 11}
+    added = api.post("/api/obraz/measurements", json=body)
     assert added.status_code == 201
     assert added.json()["value"] == 11 and isinstance(added.json()["value"], float)
-    assert api.get("/api/obraz/measurements", params={"metric": "metric-a"}).json()["total"] == 1
+    assert added.json()["name"] == "проверочная" and added.json()["unit"] == "см"
+    assert api.post("/api/obraz/measurements", json={**body, "value": 4000}).status_code == 422
+    assert api.post("/api/obraz/measurements", json={**body, "type_id": 999999999}).status_code == 404
+    assert api.post("/api/obraz/measurements", json={**body, "unit": "кг"}).status_code == 422
+    assert api.get("/api/obraz/measurements", params={"type_id": own.json()["id"]}).json()["total"] == 1
     assert api.delete(f"/api/obraz/measurements/{added.json()['id']}").status_code == 200

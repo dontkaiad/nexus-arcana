@@ -108,3 +108,10 @@ def test_ui_never_injects_raw_html():
     assert sources
     for path in sources:
         assert "innerhtml" not in path.read_text(encoding="utf-8").lower(), path.name
+
+
+def test_every_list_is_the_one_dropdown_component():
+    for path in (FRONTEND / "src" / "atelier").rglob("*.jsx"):
+        source = path.read_text(encoding="utf-8")
+        for native in ("<select", "<datalist", "<option"):
+            assert native not in source, f"{path.name}: {native}"

@@ -10,6 +10,7 @@ export const CONDITIONS = { in_use: "носится", repair: "в починке
 export const AVAILABILITY = { in_stock: "есть", running_low: "заканчивается", out: "нет в наличии" };
 export const SEASONS = { winter: "зима", spring: "весна", summer: "лето", autumn: "осень" };
 export const PRIORITIES = { 1: "высокий", 2: "средний", 3: "низкий" };
+export const MEASURE_UNITS = ["см", "мм", "кг", "EU", "размер"];   // mirrors obraz_tables.MEASURE_UNITS
 export const PROFILE = { color_type: "Цветотип", figure: "Фигура", wear_rules: "Правила ношения", palette: "Палитра" };
 // sidebar sections that are the items list narrowed to a few types
 export const GROUPS = {
@@ -115,12 +116,45 @@ export function formFromItem(item, defaults = {}) {
     type: source.type || "clothing", name: source.name || "", state: source.state || "owned",
     condition: source.condition || "", availability: source.availability || "",
     priority: source.priority ? String(source.priority) : "", seasons: [...(source.seasons || [])],
-    cat_risk: (source.cat_risk || []).join(", "), purchased_on: source.purchased_on || "",
+    cat_risk: [...(source.cat_risk || [])], purchased_on: source.purchased_on || "",
     purchase_price: source.purchase_price === null || source.purchase_price === undefined ? "" : String(source.purchase_price),
     link_url: "", link_shop: "", link_price: "",
   };
   for (const key of TEXT_FIELDS) form[key] = source[key] || "";
   return { ...form, ...defaults };
+}
+
+/** "когти,  шерсть" typed by hand → appended to the list, without blanks or repeats in any case. */
+export function addTags(list, text) {
+  const out = [...list];
+  for (const raw of String(text || "").split(",")) {
+    const tag = raw.trim().replace(/\s+/g, " ");
+    if (tag && !out.some((t) => fold(t) === fold(tag))) out.push(tag);
+  }
+  return out;
+}
+
+// ── dropdown keyboard ────────────────────────────────────────────────────────
+
+export function moveIndex(index, key, count) {
+  if (!count) return 0;
+  if (key === "Home") return 0;
+  if (key === "End") return count - 1;
+  const step = key === "ArrowDown" ? 1 : -1;
+  return Math.min(count - 1, Math.max(0, index + step));
+}
+
+/** The option a typed prefix lands on. One letter repeated walks through the options starting with it. */
+export function typeaheadIndex(labels, typed, current) {
+  const text = fold(typed);
+  const repeated = text.length > 1 && [...text].every((c) => c === text[0]);
+  const prefix = repeated ? text[0] : text;
+  const start = prefix.length === 1 ? current + 1 : current;
+  for (let step = 0; step < labels.length; step += 1) {
+    const index = (start + step) % labels.length;
+    if (fold(labels[index]).startsWith(prefix)) return index;
+  }
+  return -1;
 }
 
 export const isHttpUrl = (text) => /^https?:\/\/\S+$/i.test(String(text || "").trim());
@@ -137,7 +171,7 @@ export function payloadFromForm(form, { isNew }) {
   if (Number.isNaN(price)) return { error: "Цена покупки — только число" };
   const payload = {
     type: form.type, name, state: form.state, seasons: form.seasons,
-    cat_risk: form.cat_risk.split(",").map((t) => t.trim()).filter(Boolean),
+    cat_risk: form.cat_risk,
     purchase_price: price, purchased_on: form.purchased_on || null,
     availability: form.availability || null,
     priority: form.state === "wishlist" && form.priority ? Number(form.priority) : null,
@@ -175,20 +209,34 @@ export function historyOf(item) {
   return rows;
 }
 
-/** Rows come newest first → one block per metric with the change against the previous value. */
-export function groupMeasurements(rows) {
+/** Rows come newest first → one block per type, in dictionary order, with the change against the previous value. */
+export function groupMeasurements(rows, types) {
   const groups = new Map();
   for (const row of rows) {
-    if (!groups.has(row.metric)) groups.set(row.metric, []);
-    groups.get(row.metric).push(row);
+    if (!groups.has(row.type_id)) groups.set(row.type_id, []);
+    groups.get(row.type_id).push(row);
   }
+  const order = new Map(types.map((t, index) => [t.id, index]));
   return [...groups.entries()]
-    .sort(([a], [b]) => a.localeCompare(b, "ru"))
-    .map(([metric, history]) => {
+    .sort(([a], [b]) => (order.get(a) ?? types.length) - (order.get(b) ?? types.length))
+    .map(([typeId, history]) => {
       const [latest, previous] = history;
-      const delta = previous && previous.unit === latest.unit ? Math.round((latest.value - previous.value) * 100) / 100 : null;
-      return { metric, latest, delta, history };
+      const delta = previous ? Math.round((latest.value - previous.value) * 100) / 100 : null;
+      return { type_id: typeId, name: latest.name, unit: latest.unit, latest, delta, history };
     });
+}
+
+/** History (newest first) → chart points oldest first: x by date, y by value. Fewer than two points: null. */
+export function chartPoints(history, width, height, pad) {
+  if (history.length < 2) return null;
+  const rows = [...history].reverse().map((r) => ({ t: Date.parse(r.measured_on), v: r.value }));
+  const first = rows[0].t, span = rows[rows.length - 1].t - first || 1;
+  const low = Math.min(...rows.map((r) => r.v)), high = Math.max(...rows.map((r) => r.v));
+  const round = (n) => Math.round(n * 10) / 10;
+  return rows.map((r) => [
+    round(pad + ((r.t - first) / span) * (width - 2 * pad)),
+    round(high === low ? height / 2 : height - pad - ((r.v - low) / (high - low)) * (height - 2 * pad)),
+  ]);
 }
 
 export function today(date = new Date()) {
