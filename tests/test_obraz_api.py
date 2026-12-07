@@ -1,0 +1,128 @@
+"""tests/test_obraz_api.py — /api/obraz/* with TestClient and a real test database. All data is invented."""
+from __future__ import annotations
+
+import re
+from unittest.mock import AsyncMock, patch
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import delete
+
+from core.db import get_engine
+from core.repos.obraz_tables import metadata
+from miniapp.backend.app import app
+from miniapp.backend.auth import current_user_id
+
+MARK = "test-obraz-api"
+TG = 700000098
+
+
+@pytest.fixture(autouse=True)
+def _cleanup():
+    yield
+    with get_engine().begin() as conn:
+        for table in reversed(metadata.sorted_tables):
+            conn.execute(delete(table).where(table.c.user_id == MARK))
+
+
+@pytest.fixture
+def api():
+    app.dependency_overrides[current_user_id] = lambda: TG
+    with patch("miniapp.backend.routes.obraz.get_user_id", AsyncMock(return_value=MARK)):
+        try:
+            yield TestClient(app)
+        finally:
+            app.dependency_overrides.clear()
+
+
+def _obraz_routes():
+    for route in app.routes:
+        if getattr(route, "path", "").startswith("/api/obraz"):
+            for method in route.methods:
+                yield method, re.sub(r"\{[^}]+\}", "1", route.path)
+
+
+def test_every_obraz_route_requires_login():
+    routes = list(_obraz_routes())
+    assert len(routes) > 20
+    client = TestClient(app)
+    for method, path in routes:
+        response = client.request(method, path, json={})
+        assert response.status_code in (401, 422), (method, path, response.status_code)
+        if response.status_code == 422:                      # body validation may answer first: no data leaks
+            assert all(e["loc"][0] in ("body", "query") for e in response.json()["detail"])
+    for method, path in routes:
+        if method == "GET" and "look" not in path:
+            assert client.get(path).status_code == 401, path
+
+
+def test_unknown_user_is_forbidden():
+    app.dependency_overrides[current_user_id] = lambda: TG
+    try:
+        with patch("miniapp.backend.routes.obraz.get_user_id", AsyncMock(return_value=None)):
+            assert TestClient(app).get("/api/obraz/items").status_code == 403
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_empty_lists(api):
+    assert api.get("/api/obraz/items").json() == {"total": 0, "items": []}
+    assert api.get("/api/obraz/routines").json() == {"total": 0, "routines": []}
+    assert api.get("/api/obraz/profile").json() == {"total": 0, "sections": []}
+    assert api.get("/api/obraz/measurements").json() == {"total": 0, "measurements": []}
+    assert api.get("/api/obraz/lookup", params={"q": "свитер"}).json() == {"total": 0, "items": []}
+    assert api.get("/api/obraz/summary").json()["total"] == 0
+
+
+def test_item_crud_links_analogs_and_cost(api):
+    created = api.post("/api/obraz/items", json={"type": "shoes", "name": "Ботинки А", "purchase_price": 10.5})
+    assert created.status_code == 201
+    a = created.json()["id"]
+    b = api.post("/api/obraz/items", json={"type": "shoes", "name": "Ботинки Б", "state": "wishlist"}).json()["id"]
+
+    patched = api.patch(f"/api/obraz/items/{a}", json={"color": "синий"}).json()
+    assert patched["color"] == "синий" and patched["name"] == "Ботинки А"
+
+    link = api.post(f"/api/obraz/items/{b}/links", json={"url": "https://example.invalid/b", "price": 20})
+    assert link.status_code == 201
+    assert api.patch(f"/api/obraz/links/{link.json()['id']}", json={"price": 15}).json()["price"] == 15
+    assert api.put(f"/api/obraz/items/{a}/analogs/{b}").json() == {"ok": True}
+    card = api.get(f"/api/obraz/items/{a}").json()
+    assert [i["id"] for i in card["analogs"]] == [b]
+
+    cost = api.get("/api/obraz/look-cost", params=[("ids", a), ("ids", b)]).json()
+    assert cost == {"count": 2, "total": 10.5, "from_links": 15, "unpriced": []}
+
+    assert api.delete(f"/api/obraz/items/{a}/analogs/{b}").status_code == 200
+    assert api.delete(f"/api/obraz/links/{link.json()['id']}").status_code == 200
+    assert api.delete(f"/api/obraz/items/{a}").status_code == 200
+    assert api.get(f"/api/obraz/items/{a}").status_code == 404
+
+
+def test_errors(api):
+    assert api.post("/api/obraz/items", json={"name": "без типа"}).status_code == 422
+    assert api.post("/api/obraz/items", json={"type": "shoes", "name": "x", "unknown": 1}).status_code == 422
+    assert api.get("/api/obraz/items", params={"state": "lost"}).status_code == 422
+    assert api.patch("/api/obraz/items/999999999", json={"color": "x"}).status_code == 404
+    item = api.post("/api/obraz/items", json={"type": "care", "name": "Крем А"}).json()["id"]
+    assert api.patch(f"/api/obraz/items/{item}", json={}).status_code == 422
+    assert api.patch(f"/api/obraz/items/{item}", json={"name": None}).status_code == 422
+    assert api.post(f"/api/obraz/items/{item}/links", json={"url": "ftp://example.invalid"}).status_code == 422
+    assert api.get("/api/obraz/look-cost", params={"ids": 999999999}).status_code == 404
+
+
+def test_routines_profile_measurements(api):
+    routine = api.post("/api/obraz/routines", json={"name": "Утро", "steps": ["шаг 1"]}).json()["id"]
+    assert api.patch(f"/api/obraz/routines/{routine}", json={"periodicity": "раз в неделю"}).status_code == 200
+    assert api.delete(f"/api/obraz/routines/{routine}").status_code == 200
+
+    assert api.put("/api/obraz/profile/wear_rules", json={"entries": ["правило 1"]}).status_code == 200
+    assert api.get("/api/obraz/profile").json()["sections"][0]["entries"] == ["правило 1"]
+    assert api.put("/api/obraz/profile/diet", json={}).status_code == 422
+    assert api.delete("/api/obraz/profile/wear_rules").status_code == 200
+
+    added = api.post("/api/obraz/measurements", json={"measured_on": "2026-01-01", "metric": "metric-a", "value": 11})
+    assert added.status_code == 201
+    assert added.json()["value"] == 11 and isinstance(added.json()["value"], float)
+    assert api.get("/api/obraz/measurements", params={"metric": "metric-a"}).json()["total"] == 1
+    assert api.delete(f"/api/obraz/measurements/{added.json()['id']}").status_code == 200

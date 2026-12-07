@@ -1,0 +1,197 @@
+"""tests/test_obraz_repo.py — wardrobe / care storage on a real test database (DATABASE_URL).
+
+All data is invented; rows are tagged with MARK owners.
+"""
+from __future__ import annotations
+
+from datetime import date
+from decimal import Decimal
+
+import pytest
+from sqlalchemy import delete, inspect
+
+from core.db import get_engine
+from core.repos import pg_obraz_repo as repo
+from core.repos.obraz_tables import metadata
+
+MARK = "test-obraz-repo"
+OTHER = "test-obraz-repo-other"
+
+
+@pytest.fixture(autouse=True)
+def _cleanup():
+    yield
+    with get_engine().begin() as conn:
+        for table in reversed(metadata.sorted_tables):
+            conn.execute(delete(table).where(table.c.user_id.in_([MARK, OTHER])))
+
+
+def make(user=MARK, **values):
+    values.setdefault("type", "clothing")
+    values.setdefault("name", "Тестовый свитер")
+    return repo.create_item(user, values)
+
+
+def ids(rows):
+    return [r["id"] for r in rows]
+
+
+def test_tables_in_code_match_the_migration():
+    insp = inspect(get_engine())
+    for table in metadata.sorted_tables:
+        in_db = {c["name"] for c in insp.get_columns(table.name)}
+        assert in_db == {c.name for c in table.columns}, table.name
+        assert {"user_id", "created_at", "updated_at"} <= in_db, table.name
+
+
+# ── items ────────────────────────────────────────────────────────────────────
+
+def test_create_item_defaults_and_cleaning():
+    item = make(name="  Тестовый   свитер ", brand=" ", cat_risk=["шерсть", "Шерсть", ""], seasons=["winter"],
+                notes="строка один\nстрока два")
+    assert item["name"] == "Тестовый свитер" and item["brand"] is None
+    assert item["state"] == "owned" and item["condition"] == "in_use"
+    assert item["cat_risk"] == ["шерсть"] and item["seasons"] == ["winter"]
+    assert item["notes"] == "строка один\nстрока два"
+
+
+def test_wishlist_item_has_no_condition_until_bought():
+    item = make(state="wishlist", priority=1)
+    assert item["condition"] is None
+    assert repo.update_item(MARK, item["id"], {"state": "owned"})["condition"] == "in_use"
+
+
+@pytest.mark.parametrize("values", [
+    {"type": "weapon"}, {"state": "lost"}, {"condition": "burnt"}, {"availability": "maybe"},
+    {"seasons": ["monsoon"]}, {"priority": 9}, {"purchase_price": -1}, {"name": "  "},
+])
+def test_bad_item_values_are_rejected(values):
+    with pytest.raises(ValueError):
+        make(**values)
+
+
+def test_update_clears_with_none_and_keeps_the_rest():
+    item = make(brand="Бренд-А", color="серый")
+    changed = repo.update_item(MARK, item["id"], {"brand": None})
+    assert changed["brand"] is None and changed["color"] == "серый"
+
+
+def test_other_owner_sees_and_changes_nothing():
+    item = make()
+    assert repo.get_item(OTHER, item["id"]) is None
+    assert repo.item_card(OTHER, item["id"]) is None
+    assert repo.update_item(OTHER, item["id"], {"color": "красный"}) is None
+    assert repo.delete_item(OTHER, item["id"]) is False
+    assert repo.list_items(OTHER) == []
+    with pytest.raises(repo.NotFound):
+        repo.add_link(OTHER, item["id"], {"url": "https://example.invalid/a"})
+    with pytest.raises(repo.NotFound):
+        repo.add_analog(MARK, item["id"], make(user=OTHER)["id"])
+    with pytest.raises(repo.NotFound):
+        repo.look_cost(OTHER, [item["id"]])
+
+
+def test_list_hides_archive_unless_asked():
+    owned, archived = make(), make(state="archived")
+    assert ids(repo.list_items(MARK)) == [owned["id"]]
+    assert ids(repo.list_items(MARK, state="archived")) == [archived["id"]]
+
+
+def test_card_with_links_and_analogs_and_cascade():
+    a, b = make(name="Вещь А"), make(name="Вещь Б")
+    link = repo.add_link(MARK, a["id"], {"shop": "Магазин-А", "url": "https://example.invalid/a", "price": 100,
+                                         "checked_on": date(2026, 1, 2)})
+    repo.add_analog(MARK, a["id"], b["id"])
+    repo.add_analog(MARK, a["id"], b["id"])                        # repeat is not an error
+    card = repo.item_card(MARK, a["id"])
+    assert ids(card["links"]) == [link["id"]] and ids(card["analogs"]) == [b["id"]] and card["analog_of"] == []
+    assert ids(repo.item_card(MARK, b["id"])["analog_of"]) == [a["id"]]
+    with pytest.raises(ValueError):
+        repo.add_analog(MARK, a["id"], a["id"])
+    assert repo.delete_item(MARK, a["id"]) is True
+    assert repo.item_card(MARK, b["id"])["analog_of"] == []
+    assert repo.delete_link(MARK, link["id"]) is False
+
+
+@pytest.mark.parametrize("url", ["javascript:alert(1)", "example.invalid/a", "https://exa mple.invalid", ""])
+def test_link_accepts_only_http_urls(url):
+    with pytest.raises(ValueError):
+        repo.add_link(MARK, make()["id"], {"url": url})
+
+
+# ── aggregates and lookup ────────────────────────────────────────────────────
+
+def test_summary_have_and_missing():
+    make(type="care", name="Крем А", availability="in_stock")
+    low = make(type="care", name="Крем Б", availability="running_low")
+    out = make(type="care", name="Крем В", availability="out")
+    later = make(type="shoes", name="Ботинки Б", state="wishlist", priority=3)
+    first = make(type="shoes", name="Ботинки А", state="wishlist", priority=1)
+    make(state="archived")
+    result = repo.summary(MARK)
+    by_type = {r["type"]: r for r in result["by_type"]}
+    assert result["total"] == 5
+    assert by_type["care"]["have"] == 2 and by_type["shoes"]["wishlist"] == 2 and by_type["clothing"]["have"] == 0
+    assert ids(result["missing"]["running_low"]) == [low["id"]]
+    assert ids(result["missing"]["out"]) == [out["id"]]
+    assert ids(result["missing"]["wishlist"]) == [first["id"], later["id"]]
+
+
+def test_look_cost_splits_paid_estimated_and_unpriced():
+    paid = make(purchase_price=100.5)
+    wanted = make(state="wishlist")
+    for price in (70, 50):
+        repo.add_link(MARK, wanted["id"], {"url": "https://example.invalid/w", "price": price})
+    unknown = make()
+    cost = repo.look_cost(MARK, [paid["id"], wanted["id"], unknown["id"], paid["id"]])
+    assert cost == {"count": 3, "total": Decimal("100.50"), "from_links": Decimal("50.00"),
+                    "unpriced": [unknown["id"]]}
+    with pytest.raises(ValueError):
+        repo.look_cost(MARK, [])
+
+
+def test_lookup_by_name_brand_type_and_notes():
+    sweater = make(name="Свитер ёлочный", brand="Бренд-А", notes="подарочный набор")
+    perfume = make(type="perfume", name="Флакон 1", state="archived")
+    assert ids(repo.lookup(MARK, "ЕЛОЧНЫЙ")) == [sweater["id"]]
+    assert ids(repo.lookup(MARK, "бренд-а набор")) == [sweater["id"]]
+    assert ids(repo.lookup(MARK, "парфюм")) == [perfume["id"]]
+    assert repo.lookup(MARK, "бренд-а ботинки") == []
+    assert repo.lookup(MARK, "%") == [] and repo.lookup(MARK, "_") == [] and repo.lookup(MARK, "  ") == []
+    assert repo.lookup(OTHER, "свитер") == []
+
+
+# ── routines, profile, measurements ──────────────────────────────────────────
+
+def test_routine_crud_keeps_step_order_and_repeats():
+    routine = repo.create_routine(MARK, {"name": "Вечер", "steps": ["умыться", "крем", "умыться", " "],
+                                         "periodicity": "ежедневно"})
+    assert routine["steps"] == ["умыться", "крем", "умыться"]
+    assert repo.update_routine(MARK, routine["id"], {"notes": "заметка"})["periodicity"] == "ежедневно"
+    assert repo.update_routine(OTHER, routine["id"], {"notes": "x"}) is None
+    assert repo.delete_routine(MARK, routine["id"]) is True and repo.list_routines(MARK) == []
+
+
+def test_profile_section_is_replaced_and_ordered():
+    repo.put_profile_section(MARK, "palette", entries=["синий", "белый"])
+    repo.put_profile_section(MARK, "color_type", content="черновик")
+    repo.put_profile_section(MARK, "color_type", content="итог")
+    sections = repo.list_profile(MARK)
+    assert [s["section"] for s in sections] == ["color_type", "palette"]
+    assert sections[0]["content"] == "итог" and sections[1]["entries"] == ["синий", "белый"]
+    with pytest.raises(ValueError):
+        repo.put_profile_section(MARK, "diet", content="x")
+    assert repo.delete_profile_section(MARK, "palette") is True
+
+
+def test_measurement_history_one_value_per_day_and_metric():
+    repo.add_measurement(MARK, date(2026, 1, 1), "Metric-A", 11)
+    repo.add_measurement(MARK, date(2026, 2, 1), "metric-a", 12)
+    repo.add_measurement(MARK, date(2026, 2, 1), "metric-a", 13, note="повтор")
+    history = repo.list_measurements(MARK, "METRIC-A")
+    assert [(m["measured_on"], m["value"]) for m in history] == [
+        (date(2026, 2, 1), Decimal("13.00")), (date(2026, 1, 1), Decimal("11.00"))]
+    with pytest.raises(ValueError):
+        repo.add_measurement(MARK, date(2026, 3, 1), "metric-a", 0)
+    assert repo.delete_measurement(OTHER, history[0]["id"]) is False
+    assert repo.delete_measurement(MARK, history[0]["id"]) is True

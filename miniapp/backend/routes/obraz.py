@@ -1,0 +1,250 @@
+"""miniapp/backend/routes/obraz.py — /api/obraz/*: wardrobe and care (the Atelier dashboard).
+
+Owner only (current_user_id: initData or the shared hl_session cookie). No service-token gate is attached.
+Field validation lives in core.repos.pg_obraz_repo; here ValueError → 422 and NotFound → 404.
+"""
+from __future__ import annotations
+
+import asyncio
+from datetime import date
+from decimal import Decimal
+from typing import Any, Callable, Dict, List, Optional
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, ConfigDict
+
+from core.repos import pg_obraz_repo as repo
+from core.user_manager import get_user_id
+from miniapp.backend.auth import current_user_id
+
+router = APIRouter()
+
+
+async def _owner(tg_id: int = Depends(current_user_id)) -> str:
+    user_id = await get_user_id(tg_id)
+    if not user_id:
+        raise HTTPException(status_code=403, detail="forbidden")
+    return user_id
+
+
+def _plain(value: Any) -> Any:
+    """Money and measurements go out as JSON numbers (a Decimal would be serialised as a string)."""
+    if isinstance(value, Decimal):
+        return float(value)
+    if isinstance(value, dict):
+        return {k: _plain(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_plain(v) for v in value]
+    return value
+
+
+async def _run(fn: Callable, *args: Any, **kwargs: Any) -> Any:
+    try:
+        return _plain(await asyncio.to_thread(fn, *args, **kwargs))
+    except repo.NotFound as e:
+        raise HTTPException(status_code=404, detail=f"{e} not found")
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+
+
+def _found(value: Any, what: str) -> Any:
+    if not value:
+        raise HTTPException(status_code=404, detail=f"{what} not found")
+    return value
+
+
+class _Body(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    def sent(self) -> Dict[str, Any]:
+        """Only what the client sent: an explicit null clears a field, an absent one keeps it."""
+        return self.model_dump(exclude_unset=True)
+
+
+class ItemBody(_Body):
+    type: Optional[str] = None
+    name: Optional[str] = None
+    brand: Optional[str] = None
+    state: Optional[str] = None
+    condition: Optional[str] = None
+    color: Optional[str] = None
+    seasons: Optional[List[str]] = None
+    purchase_price: Optional[float] = None
+    purchased_on: Optional[date] = None
+    wear_notes: Optional[str] = None
+    care_notes: Optional[str] = None
+    cat_risk: Optional[List[str]] = None
+    why_this: Optional[str] = None
+    usage_notes: Optional[str] = None
+    availability: Optional[str] = None
+    priority: Optional[int] = None
+    photo_public_id: Optional[str] = None
+    notes: Optional[str] = None
+
+
+class LinkBody(_Body):
+    shop: Optional[str] = None
+    url: Optional[str] = None
+    price: Optional[float] = None
+    checked_on: Optional[date] = None
+
+
+class RoutineBody(_Body):
+    name: Optional[str] = None
+    steps: Optional[List[str]] = None
+    periodicity: Optional[str] = None
+    notes: Optional[str] = None
+
+
+class ProfileBody(_Body):
+    content: str = ""
+    entries: List[str] = []
+
+
+class MeasurementBody(_Body):
+    measured_on: date
+    metric: str
+    value: float
+    unit: str = "cm"
+    note: Optional[str] = None
+
+
+# ── items ────────────────────────────────────────────────────────────────────
+
+@router.get("/obraz/items")
+async def items(type: Optional[str] = None, state: Optional[str] = None, condition: Optional[str] = None,
+                availability: Optional[str] = None, user_id: str = Depends(_owner)) -> Dict[str, Any]:
+    rows = await _run(repo.list_items, user_id, type=type, state=state, condition=condition,
+                      availability=availability)
+    return {"total": len(rows), "items": rows}
+
+
+@router.post("/obraz/items", status_code=201)
+async def create_item(body: ItemBody, user_id: str = Depends(_owner)) -> Dict[str, Any]:
+    return await _run(repo.create_item, user_id, body.sent())
+
+
+@router.get("/obraz/items/{item_id}")
+async def item_card(item_id: int, user_id: str = Depends(_owner)) -> Dict[str, Any]:
+    return _found(await _run(repo.item_card, user_id, item_id), "item")
+
+
+@router.patch("/obraz/items/{item_id}")
+async def update_item(item_id: int, body: ItemBody, user_id: str = Depends(_owner)) -> Dict[str, Any]:
+    return _found(await _run(repo.update_item, user_id, item_id, body.sent()), "item")
+
+
+@router.delete("/obraz/items/{item_id}")
+async def delete_item(item_id: int, user_id: str = Depends(_owner)) -> Dict[str, Any]:
+    _found(await _run(repo.delete_item, user_id, item_id), "item")
+    return {"ok": True}
+
+
+@router.post("/obraz/items/{item_id}/links", status_code=201)
+async def add_link(item_id: int, body: LinkBody, user_id: str = Depends(_owner)) -> Dict[str, Any]:
+    return await _run(repo.add_link, user_id, item_id, body.sent())
+
+
+@router.patch("/obraz/links/{link_id}")
+async def update_link(link_id: int, body: LinkBody, user_id: str = Depends(_owner)) -> Dict[str, Any]:
+    return _found(await _run(repo.update_link, user_id, link_id, body.sent()), "link")
+
+
+@router.delete("/obraz/links/{link_id}")
+async def delete_link(link_id: int, user_id: str = Depends(_owner)) -> Dict[str, Any]:
+    _found(await _run(repo.delete_link, user_id, link_id), "link")
+    return {"ok": True}
+
+
+@router.put("/obraz/items/{item_id}/analogs/{analog_id}")
+async def add_analog(item_id: int, analog_id: int, user_id: str = Depends(_owner)) -> Dict[str, Any]:
+    await _run(repo.add_analog, user_id, item_id, analog_id)
+    return {"ok": True}
+
+
+@router.delete("/obraz/items/{item_id}/analogs/{analog_id}")
+async def remove_analog(item_id: int, analog_id: int, user_id: str = Depends(_owner)) -> Dict[str, Any]:
+    _found(await _run(repo.remove_analog, user_id, item_id, analog_id), "analog")
+    return {"ok": True}
+
+
+# ── aggregates and lookup ────────────────────────────────────────────────────
+
+@router.get("/obraz/summary")
+async def summary(user_id: str = Depends(_owner)) -> Dict[str, Any]:
+    return await _run(repo.summary, user_id)
+
+
+@router.get("/obraz/look-cost")
+async def look_cost(ids: List[int] = Query(...), user_id: str = Depends(_owner)) -> Dict[str, Any]:
+    return await _run(repo.look_cost, user_id, ids)
+
+
+@router.get("/obraz/lookup")
+async def lookup(q: str = Query(..., max_length=200), limit: int = 50,
+                 user_id: str = Depends(_owner)) -> Dict[str, Any]:
+    rows = await _run(repo.lookup, user_id, q, limit)
+    return {"total": len(rows), "items": rows}
+
+
+# ── routines ─────────────────────────────────────────────────────────────────
+
+@router.get("/obraz/routines")
+async def routines(user_id: str = Depends(_owner)) -> Dict[str, Any]:
+    rows = await _run(repo.list_routines, user_id)
+    return {"total": len(rows), "routines": rows}
+
+
+@router.post("/obraz/routines", status_code=201)
+async def create_routine(body: RoutineBody, user_id: str = Depends(_owner)) -> Dict[str, Any]:
+    return await _run(repo.create_routine, user_id, body.sent())
+
+
+@router.patch("/obraz/routines/{routine_id}")
+async def update_routine(routine_id: int, body: RoutineBody, user_id: str = Depends(_owner)) -> Dict[str, Any]:
+    return _found(await _run(repo.update_routine, user_id, routine_id, body.sent()), "routine")
+
+
+@router.delete("/obraz/routines/{routine_id}")
+async def delete_routine(routine_id: int, user_id: str = Depends(_owner)) -> Dict[str, Any]:
+    _found(await _run(repo.delete_routine, user_id, routine_id), "routine")
+    return {"ok": True}
+
+
+# ── style profile ────────────────────────────────────────────────────────────
+
+@router.get("/obraz/profile")
+async def profile(user_id: str = Depends(_owner)) -> Dict[str, Any]:
+    rows = await _run(repo.list_profile, user_id)
+    return {"total": len(rows), "sections": rows}
+
+
+@router.put("/obraz/profile/{section}")
+async def put_profile(section: str, body: ProfileBody, user_id: str = Depends(_owner)) -> Dict[str, Any]:
+    return await _run(repo.put_profile_section, user_id, section, body.content, body.entries)
+
+
+@router.delete("/obraz/profile/{section}")
+async def delete_profile(section: str, user_id: str = Depends(_owner)) -> Dict[str, Any]:
+    _found(await _run(repo.delete_profile_section, user_id, section), "section")
+    return {"ok": True}
+
+
+# ── body measurements ────────────────────────────────────────────────────────
+
+@router.get("/obraz/measurements")
+async def measurements(metric: Optional[str] = None, user_id: str = Depends(_owner)) -> Dict[str, Any]:
+    rows = await _run(repo.list_measurements, user_id, metric)
+    return {"total": len(rows), "measurements": rows}
+
+
+@router.post("/obraz/measurements", status_code=201)
+async def add_measurement(body: MeasurementBody, user_id: str = Depends(_owner)) -> Dict[str, Any]:
+    return await _run(repo.add_measurement, user_id, body.measured_on, body.metric, body.value,
+                      unit=body.unit, note=body.note)
+
+
+@router.delete("/obraz/measurements/{measurement_id}")
+async def delete_measurement(measurement_id: int, user_id: str = Depends(_owner)) -> Dict[str, Any]:
+    _found(await _run(repo.delete_measurement, user_id, measurement_id), "measurement")
+    return {"ok": True}

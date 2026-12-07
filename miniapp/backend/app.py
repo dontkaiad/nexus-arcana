@@ -24,6 +24,7 @@ from miniapp.backend.routes import cat_health as cat_health_routes
 from miniapp.backend.routes import mcp_practice as mcp_practice_routes
 from miniapp.backend.routes import mcp_tasks as mcp_tasks_routes
 from miniapp.backend.routes import weather
+from miniapp.backend.routes import obraz as obraz_routes
 from miniapp.backend.routes import login as login_routes
 from miniapp.backend.routes import (
     arcana_today,
@@ -88,7 +89,7 @@ for _r in (
     arcana_today, arcana_sessions, arcana_clients,
     arcana_rituals, arcana_grimoire,
     arcana_inventory, arcana_finance, arcana_barter, arcana_debts,
-    writes, booking_routes, people_routes, cats_routes, sitter_routes, care_routes, care_write_routes, care_period_auto_routes, cat_health_routes, mcp_tasks_routes, mcp_practice_routes,
+    writes, booking_routes, people_routes, cats_routes, sitter_routes, care_routes, care_write_routes, care_period_auto_routes, cat_health_routes, mcp_tasks_routes, mcp_practice_routes, obraz_routes,
 ):
     app.include_router(_r.router, prefix="/api")
 
