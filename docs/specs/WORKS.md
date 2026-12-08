@@ -14,7 +14,7 @@ single parse, sister to `nexus/handlers/tasks.py:_get_effective_tz`, see
 column — free-form details (расходники/карты/пожелания клиента/context) that
 don't fit title/category/priority/client; Kai reported a detailed "работа"
 saving only title+date, root cause was there was nowhere structural to put
-the rest.) (+ 2adfb81: the work↔event link is stated as many-to-one, matching
+the rest.) (+ 845279d: the work↔event link is stated as many-to-one, matching
 `link_practice_record`.) This
 spec describes the works data model as of that commit; update it in the same
 PR that changes the model.

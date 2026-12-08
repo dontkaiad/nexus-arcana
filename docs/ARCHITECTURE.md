@@ -1,6 +1,6 @@
 # Architecture
 
-> Code conforms to: `2adfb81` · Update in the same PR that changes the architecture.
+> Code conforms to: `845279d` · Update in the same PR that changes the architecture.
 > This is an engineering overview, not a developer spec. For the data model and
 > contracts, see [`docs/specs/`](specs/) (domain specs) and the ADRs in
 > [`docs/CASES/`](CASES/). Read time: ~12–15 min.
