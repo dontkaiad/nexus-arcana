@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, loadAll } from "./api.js";
 import {
-  GROUPS, NO_FILTERS, SEASONS, TYPES, hasFilters, itemsWord, matches, seasonOf, sumText,
+  GROUPS, NO_FILTERS, SEASONS, TYPES, hasFilters, itemsWord, matches, newItemIn, seasonOf, sectionTypes, sumText,
 } from "./logic.js";
 import ItemCard, { CardActions } from "./ItemCard.jsx";
 import ItemForm from "./ItemForm.jsx";
@@ -50,14 +50,14 @@ function SeasonSwitch({ on, onToggle }) {
   );
 }
 
-function Filters({ filters, setFilters, riskTags, searchRef }) {
+function Filters({ filters, setFilters, types, riskTags, searchRef }) {
   const set = (key) => (e) => setFilters({ ...filters, [key]: e.target.value });
   const choose = (key) => (value) => setFilters({ ...filters, [key]: value });
   return (
     <div className="filters">
       <div className="label">Фильтры</div>
       <Field label="Поиск (/)"><input ref={searchRef} type="search" placeholder="название / бренд / тип" value={filters.q} onChange={set("q")} /></Field>
-      <Select label="Тип" value={filters.type} onChange={choose("type")} placeholder="все" options={choices(TYPES, "все")} />
+      <Select label="Тип" value={filters.type} onChange={choose("type")} placeholder="все" options={choices(Object.fromEntries(types.map((type) => [type, TYPES[type]])), "все")} />
       <div className="row">
         <Field label="Цена от"><input inputMode="decimal" value={filters.min} onChange={set("min")} /></Field>
         <Field label="Цена до"><input inputMode="decimal" value={filters.max} onChange={set("max")} /></Field>
@@ -109,9 +109,12 @@ export default function App() {
   const pool = useMemo(() => {
     const all = data?.items || [];
     if (screen === "wishlist") return all.filter((i) => i.state === "wishlist");
-    return group ? all.filter((i) => GROUPS[group].types.includes(i.type)) : all;
+    return all.filter((i) => sectionTypes(group).includes(i.type));
   }, [data, screen, group]);
-  const active = { ...filters, season: seasonOn ? seasonOf() : "" };
+  const types = screen === "items" ? sectionTypes(group) : Object.keys(TYPES);
+  // a type chosen in one section does not empty the list of another
+  const chosen = { ...filters, type: types.includes(filters.type) ? filters.type : "" };
+  const active = { ...chosen, season: seasonOn ? seasonOf() : "" };
   const visible = pool.filter((i) => matches(i, active));
   const riskTags = useMemo(() => [...new Set((data?.items || []).flatMap((i) => i.cat_risk))].sort(), [data]);
   const materials = useMemo(() => [...new Set((data?.items || []).map((i) => i.material).filter(Boolean))], [data]);
@@ -146,7 +149,7 @@ export default function App() {
   } else if (screen === "overview") {
     content = <Overview summary={data.summary} onOpen={setSelected} onAdd={add} />;
   } else if (screen === "items") {
-    content = <Items key={group} items={visible} total={pool.length} group={group} filtered={hasFilters(filters) || seasonOn}
+    content = <Items key={group} items={visible} total={pool.length} group={group} filtered={hasFilters(chosen) || seasonOn}
       selectedId={shownId} onSelect={setSelected} onAdd={add} onReset={resetFilters} />;
   } else if (screen === "wishlist") {
     content = <Wishlist items={visible} total={pool.length} rejected={data.rejected.filter((i) => matches(i, active))}
@@ -179,7 +182,7 @@ export default function App() {
           <nav aria-label="Разделы" className="side-nav">
             {SIDE_NAV.map(([href, label]) => <a key={href} href={href} aria-current={href === hash ? "page" : undefined}>{label}</a>)}
           </nav>
-          {listScreen ? <Filters filters={filters} setFilters={setFilters} riskTags={riskTags} searchRef={searchRef} /> : null}
+          {listScreen ? <Filters filters={chosen} setFilters={setFilters} types={types} riskTags={riskTags} searchRef={searchRef} /> : null}
         </aside>
       ) : null}
 
@@ -201,10 +204,10 @@ export default function App() {
             <div className="dock-actions">
               {listScreen ? (
                 <button type="button" className="btn btn-line" onClick={() => setFiltersOpen(true)}>
-                  <Icon name="filter" size={20} /> Фильтры{hasFilters(filters) || seasonOn ? " ·" : ""}
+                  <Icon name="filter" size={20} /> Фильтры{hasFilters(chosen) || seasonOn ? " ·" : ""}
                 </button>
               ) : null}
-              <button type="button" className="btn btn-fill grow" onClick={() => add(screen === "wishlist" ? { state: "wishlist" } : {})}>
+              <button type="button" className="btn btn-fill grow" onClick={() => add(screen === "wishlist" ? { state: "wishlist" } : newItemIn(group))}>
                 <Icon name="plus" size={20} /> {screen === "wishlist" ? "В вишлист" : "Добавить вещь"}
               </button>
             </div>
@@ -226,7 +229,7 @@ export default function App() {
         <Modal variant="sheet" title="Фильтры" onClose={() => setFiltersOpen(false)}
           footer={<button type="button" className="btn btn-fill grow" onClick={() => setFiltersOpen(false)}>Показать: {visible.length}</button>}>
           <SeasonSwitch on={seasonOn} onToggle={() => setSeasonOn(!seasonOn)} />
-          <Filters filters={filters} setFilters={setFilters} riskTags={riskTags} />
+          <Filters filters={chosen} setFilters={setFilters} types={types} riskTags={riskTags} />
         </Modal>
       ) : null}
       {form ? (

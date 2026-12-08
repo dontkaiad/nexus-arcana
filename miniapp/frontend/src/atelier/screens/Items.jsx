@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { BUCKETS, GROUPS, TYPES, bucketOf, costText, gapsOf, gapsWord, isHttpUrl, shopFromUrl } from "../logic.js";
+import { GROUPS, TYPES, bucketOf, bucketsOf, costText, gapsOf, gapsWord, isHttpUrl, newItemIn, shopFromUrl } from "../logic.js";
 import { Dot, Empty, ErrorNote, Icon, PageTitle } from "../ui.jsx";
 
 export function ItemRow({ item, selected, onSelect, children }) {
@@ -18,14 +18,14 @@ export function ItemRow({ item, selected, onSelect, children }) {
   );
 }
 
-function AddByLink({ onAdd }) {
+function AddByLink({ group, onAdd }) {
   const [url, setUrl] = useState("");
   const [error, setError] = useState("");
   function submit(e) {
     e.preventDefault();
     if (!isHttpUrl(url)) return setError("Вставь ссылку, начинающуюся с https://");
     setError("");
-    onAdd({ link_url: url.trim(), link_shop: shopFromUrl(url) });
+    onAdd({ ...newItemIn(group), link_url: url.trim(), link_shop: shopFromUrl(url) });
     return setUrl("");
   }
   return (
@@ -40,11 +40,22 @@ function AddByLink({ onAdd }) {
   );
 }
 
+/** Wardrobe and care, one tap apart on any screen width. */
+function SectionTabs({ group }) {
+  if (group && group !== "care") return null;
+  return (
+    <nav className="segments" aria-label="Гардероб и уход">
+      <a href="#/items" aria-current={group ? undefined : "page"}>Гардероб</a>
+      <a href="#/items/care" aria-current={group ? "page" : undefined}>Уход</a>
+    </nav>
+  );
+}
+
 /** `items` are already filtered; `total` is the count before the sidebar filters. */
 export default function Items({ items, total, group, filtered, selectedId, onSelect, onAdd, onReset }) {
   const [only, setOnly] = useState("");                  // status chip
   const [open, setOpen] = useState({ in_use: true });
-  const grouped = BUCKETS.map((b) => ({ ...b, rows: items.filter((i) => bucketOf(i) === b.key) }));
+  const grouped = bucketsOf(group).map((b) => ({ ...b, rows: items.filter((i) => bucketOf(i) === b.key) }));
   const filled = grouped.filter((g) => g.rows.length);
   const shown = only ? grouped.filter((g) => g.key === only) : filled;
   // a search, a chip or a single non-empty section opens what it found
@@ -53,13 +64,15 @@ export default function Items({ items, total, group, filtered, selectedId, onSel
   return (
     <>
       <PageTitle>{group ? GROUPS[group].title : "Вещи"}</PageTitle>
-      <AddByLink onAdd={onAdd} />
+      <SectionTabs group={group} />
+      <AddByLink group={group} onAdd={onAdd} />
       {total === 0 ? (
         <Empty title={group ? "В этом разделе пока пусто" : "Вещей пока нет"}
-          action={<button type="button" className="btn btn-fill" onClick={() => onAdd(group ? { type: GROUPS[group].types[0] } : {})}>
+          action={<button type="button" className="btn btn-fill" onClick={() => onAdd(newItemIn(group))}>
             {group ? "Добавить вещь" : "Добавить первую вещь"}
           </button>}>
-          Одежда, обувь, украшения, парфюм и уход — всё в одном списке.
+          {group ? `Здесь только: ${GROUPS[group].types.map((type) => TYPES[type]).join(", ")}.`
+            : "Одежда, обувь, украшения, аксессуары и парфюм. Уход и гигиена — в соседнем разделе «Уход»."}
         </Empty>
       ) : (
         <>

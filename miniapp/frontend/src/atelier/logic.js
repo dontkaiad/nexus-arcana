@@ -37,13 +37,22 @@ export const CARE_TYPES = ["care", "hygiene", "perfume"];
 // sidebar sections that are the items list narrowed to a few types
 export const GROUPS = {
   jewelry: { title: "Украшения и парфюм", types: ["jewelry", "perfume"] },
-  care: { title: "Уход и гигиена", types: ["care", "hygiene"] },
+  care: { title: "Уход", types: ["care", "hygiene"] },
 };
 export const BUCKETS = [
   { key: "in_use", label: "Носится" }, { key: "repair", label: "В починке" },
   { key: "discard", label: "На выброс" }, { key: "keepsake", label: "Память" },
   { key: "wishlist", label: "Вишлист" }, { key: "archived", label: "Архив" },
 ];
+
+/** The types a list of things offers. The wardrobe is everything but care and hygiene: those have their own section. */
+export const sectionTypes = (group) => (group ? GROUPS[group].types
+  : Object.keys(TYPES).filter((type) => !GROUPS.care.types.includes(type)));
+/** Care products are not worn, they are used. */
+export const bucketsOf = (group) => (group === "care"
+  ? BUCKETS.map((b) => (b.key === "in_use" ? { ...b, label: "В ходу" } : b)) : BUCKETS);
+/** What a new thing added from a section starts with. */
+export const newItemIn = (group) => (group ? { type: GROUPS[group].types[0] } : {});
 
 /** The status section an item belongs to. An owned item without a condition is in use. */
 export function bucketOf(item) {

@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import {
   addTags, bucketOf, chartPoints, colorHex, formFromItem, groupMeasurements, historyOf, itemsWord, matches, money,
   moneyShort, moveIndex, num, parsePrice, payloadFromForm, priceOf, seasonOf, shopFromUrl, today, typeaheadIndex,
-  commitError, enumFor, fieldLabel, groupRoutines, measureDay, promoText, draftFields, draftTitle, parseCount, retargetFields, payloadFromFields, showValue, showsCare,
+  bucketsOf, newItemIn, sectionTypes, commitError, enumFor, fieldLabel, groupRoutines, measureDay, promoText, draftFields, draftTitle, parseCount, retargetFields, payloadFromFields, showValue, showsCare,
 } from "../src/atelier/logic.js";
 
 const item = (over = {}) => ({
@@ -333,4 +333,16 @@ test("one filled field becomes its own patch", async () => {
   assert.ok(L.gapPatch(field("routine_order"), "первый").error);
   assert.deepEqual(L.gapPatch(field("seasons"), []), {});
   assert.deepEqual(L.gapPatch(field("seasons"), L.ALL_YEAR), { body: { seasons: ["winter", "spring", "summer", "autumn"] } });
+});
+
+test("care and hygiene have their own section, everything else is the wardrobe", () => {
+  const wardrobe = sectionTypes("");
+  assert.deepEqual(wardrobe, ["clothing", "shoes", "jewelry", "perfume", "accessory"]);
+  assert.deepEqual(sectionTypes("care"), ["care", "hygiene"]);
+  assert.equal(sectionTypes("jewelry").includes("perfume"), true);
+  const inUse = (group) => bucketsOf(group).find((b) => b.key === "in_use").label;
+  assert.equal(inUse("care"), "В ходу");
+  assert.equal(inUse(""), "Носится");
+  assert.deepEqual(newItemIn("care"), { type: "care" });
+  assert.deepEqual(newItemIn(""), {});
 });
