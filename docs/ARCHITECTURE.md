@@ -1,34 +1,31 @@
 # Architecture
 
-> Code conforms to: `c1ba2e6` · Update in the same PR that changes the architecture.
+> Code conforms to: `2adfb81` · Update in the same PR that changes the architecture.
 > This is an engineering overview, not a developer spec. For the data model and
-> contracts, see [`docs/specs/`](specs/) (12 domain specs) and the ADRs in
-> [`docs/CASES/`](CASES/) (26). Read time: ~12–15 min.
+> contracts, see [`docs/specs/`](specs/) (domain specs) and the ADRs in
+> [`docs/CASES/`](CASES/). Read time: ~12–15 min.
 
 ## What this is
 
-Two Telegram bots and a Mini App on a shared `core/`: ☀️ **Nexus** is my personal
+Three Telegram bots and a web layer on a shared `core/`: ☀️ **Nexus** is my personal
 assistant — tasks, finance, budget limits, ADHD-friendly nudges; 🌒 **Arcana** is the
 CRM for a small esoteric practice — clients, tarot sessions, rituals, the work pipeline
-that ties them together. Each lives as **two surfaces of one system**: a Telegram bot
+that ties them together; ⭐ **Zarya** is a small booking concierge. Nexus and Arcana each
+live as **two surfaces of one system**: a Telegram bot
 for capturing things on the go — a quick line of text or a voice note while I'm
 mid-thought — and a FastAPI + React/Vite **Mini App** for reviewing and managing them on
 a real screen. That split is deliberately ADHD-shaped: the friction of *recording* a
 thought has to be near zero, while *seeing* the whole picture deserves room to breathe.
-I designed and wrote the whole front end by hand, animations and all. Claude does the
+I develop it through Claude Code; tests, evals and CI hold the quality bar. Claude does the
 language work — intent classification, field parsing, tarot interpretations — routed by
 cost, with voice and photos handled too (more in the stack).
 
 I'll be honest about scale, because it's the context that explains every decision
-here. **Today there's one user — me — and I'm both the user and the engineer.** That's
-a fact about now, not a ceiling: the data layer is user-scoped end to end and
-fail-closed per user, so multi-user isolation is already in the code, not a
-rewrite waiting to happen. I built it that way on purpose — if this ever becomes a
-product other practitioners use, the architecture goes wide without me unpicking
-single-tenant assumptions. The bots run **24/7 in production on a VPS** — real money
+here. **Today there's one user — me — and I'm both the user and the engineer.**
+The bots run **24/7 in production on a VPS** — real money
 moves through the finance domain, real client data lives in the CRM — so I hold a
-team-grade bar regardless of headcount: versioned migrations, green tests on every
-commit, ADRs written *before* I commit to a decision. And there's a second thing this
+team-grade bar regardless of headcount: versioned migrations, a test run that has to be
+green before anything deploys, ADRs written *before* I commit to a decision. And there's a second thing this
 system honestly is: it's where I grow as an engineer. A real production system I depend
 on daily doubles as my proving ground for AI/LLM engineering — cost-aware routing,
 resilient LLM plumbing, retrieval — learned by shipping and maintaining, not by
@@ -38,30 +35,7 @@ while learning on it." That's the discipline the rest of this document is about.
 
 ## Decisions I'm proud of
 
-### 1. Direct cutover from Notion to PostgreSQL — no dual-write
-
-**Context.** The whole system started with Notion as the database (more on that in
-*How it evolved*). Migrating a live datastore, the textbook answer is dual-write:
-write to both backends in parallel, reconcile, then flip. I wrote that ADR first
-([ADR-0009](CASES/0009-migration-execution.md)).
-
-**Choice.** I threw it out and did a **direct cutover** per domain
-([ADR-0010](CASES/0010-migration-direct-cutover.md)): design the PG schema → Alembic
-migration → point the repository adapter at Postgres → verify → decommission the
-Notion path for that slice.
-
-**Alternatives rejected.** Dual-write, and "dual-write kept just to rehearse the
-pattern." I rejected both because the two conditions that justify dual-write didn't
-hold: no concurrent live traffic during the move, and the Notion source held only test
-data — nothing to reconcile. Carrying parallel-write code, a reconciliation step, and a
-`notion_id` linking column to protect against a risk that doesn't exist is the opposite
-of the signal I want to send.
-
-**Trade-off.** The cutover is **not zero-downtime** — acceptable here, would be
-unacceptable with live users. I paid for the simplicity with a hard rule: I never
-delete the old path on a guess. I prove it's dead first (see *How it evolved*).
-
-### 2. Single-owner identity hub — `clients.id` is the one place a client exists
+### 1. Single-owner identity hub — `clients.id` is the one place a client exists
 
 **Context.** A client shows up across sessions, rituals, and works. The lazy version
 duplicates the client's name/type onto each record, or threads relations every which
@@ -72,11 +46,11 @@ a nullable `client_id` FK pointing back to it; nobody duplicates client identity
 the bot extracts a client name from a message, `core/client_resolve.py` resolves-or-
 creates exactly one row and hands back its id ([CLIENTS spec](specs/CLIENTS.md)).
 User identity is the same shape one level up — `core_identity` is authoritative, keyed
-by the id every other table references in its `user_id` column (renamed from
-`user_notion_id` in #144; the PK keeps the name `notion_id`,
-[ADR-0024](CASES/0024-identity-pk-keeps-notion-id-name.md)). The single owner's two
-Telegram accounts fold to one shared `user_id` so owner-scoped reads never fragment
-across devices (#202, migration `e067a1b2c3d4`) ([ADR-0007](CASES/0007-identity-pg.md)).
+by the id other tables reference in their `user_id` column (renamed in #144; the primary
+key keeps its legacy column name, [ADR-0024](CASES/0024-identity-pk-keeps-notion-id-name.md)).
+The single owner's two Telegram accounts fold to one shared `user_id` so owner-scoped
+reads never fragment across devices (#202, migration `e067a1b2c3d4`)
+([ADR-0007](CASES/0007-identity-pg.md)).
 
 **Alternatives rejected.** Denormalizing client fields onto each event record (fast
 reads, but every rename/retype becomes a migration and the data drifts), and a generic
@@ -88,27 +62,27 @@ get right everywhere, not a guarantee the schema makes for me. I took that cost 
 purpose: one source of truth for who a client is beats a schema that can't drift but
 also can't tell you anything.
 
-### 3. `work_id` foreign key, not a junction table (Work ↔ Session/Ritual)
+### 2. `work_id` foreign key, not a junction table (Work ↔ Session/Ritual)
 
 **Context.** A planned **Work** (the pipeline item — "do a protection ritual for X")
-gets fulfilled by exactly one concrete Session or Ritual, which then closes it.
+gets fulfilled by a concrete Session or Ritual, which then closes it.
 
 **Choice.** A nullable `work_id` FK on the session/ritual row, `ON DELETE SET NULL`,
-indexed. Creating the event finds the one open Work for that client+category, stamps
-`work_id`, and marks the Work done — one transaction, in `core/work_relation.py`.
+indexed. Saving a performed event finds the client's open Work of that category (or
+creates one), stamps `work_id`, and marks the Work done — in `core/work_relation.py`.
 
-**Alternatives rejected.** A `work_links` junction table. I rejected it because the
-cardinality is genuinely **1:1** — I confirmed it from the real code (single relation,
-`page_size=1`, immediate close), not from a guess about future flexibility. A junction
-table models many-to-many; using one for a 1:1 relationship is over-engineering that
-buys a JOIN and a second write for a degree of freedom the domain doesn't have. If the
-cardinality ever changes, *that's* when the junction earns its place — and it's a clean
-migration, not a rewrite.
+**Alternatives rejected.** A `work_links` junction table. The relationship is
+**many-to-one**: an event row belongs to at most one Work, and a reading with several
+triplets stamps the same `work_id` on each of its rows. A junction table models
+many-to-many; it would buy a JOIN and a second table for a degree of freedom the domain
+doesn't have. If the cardinality ever changes, *that's* when the junction earns its
+place — and it's a clean migration, not a rewrite.
 
-**Trade-off.** If I'm wrong about 1:1, I migrate later. I'd rather migrate a wrong-but-
-simple model than maintain a right-but-speculative one. See [WORKS spec](specs/WORKS.md).
+**Trade-off.** Linking and closing are separate writes, not one transaction. A failure
+there is logged and never loses the event itself, but can leave a Work open. See
+[WORKS spec](specs/WORKS.md).
 
-### 4. SQLAlchemy Core, not the ORM; sync engine wrapped in `asyncio.to_thread`
+### 3. SQLAlchemy Core, not the ORM; sync engine wrapped in `asyncio.to_thread`
 
 **Context.** aiogram is async; the persistence layer has to not block the event loop.
 
@@ -122,61 +96,54 @@ asyncpg/SQLAlchemy-async (real benefit, but it colors the entire stack async and
 dependency; my query volume is tiny and `to_thread` is honest about what's actually
 happening — a blocking call moved off the loop).
 
-**Trade-off.** `to_thread` has per-call thread-pool overhead and I write my SQL by hand
-instead of getting it generated. For this workload that's a feature: the queries are
+**Trade-off.** `to_thread` has per-call thread-pool overhead and the SQL is explicit
+instead of generated. For this workload that's a feature: the queries are
 legible, I see every column, and there's no ORM magic between me and Postgres. If
-throughput ever demanded it, the repo seam (next decision) means I can swap the driver
-without touching a single handler.
+throughput ever demanded it, the repo modules (next decision) are where most of a driver
+swap would happen.
 
-### 5. Ports-and-adapters — handlers never see SQL, the domain never sees Notion
+### 4. A repository seam — queries live in repo modules
 
-**Context.** When everything ran on Notion, Notion's property-dict format leaked into
-the handlers. That coupling is exactly what made the backend painful to change — the
-lesson that shaped this layer.
+**Context.** When the storage format leaks into handlers, the backend gets painful to
+change. That lesson shaped this layer.
 
-**Choice.** A strict seam, four layers deep:
-`handler → repo (port) → pg_*_repo (adapter) → Table`. Handlers and Mini App routes call
-domain methods (`list_open`, `set_result`, `set_props`) and get back **plain domain
-dataclasses** — `Ritual`, `Client`, `Work`, `Task`, `Memory`. The repo seam
-(`core/repos/lists_repo.py`, `nexus/repos/tasks_repo.py`) is the only thing that knows a
-database exists; the adapter beneath it is the only thing that knows it's Postgres.
+**Choice.** `handler → repo → Table`. Handlers and Mini App routes call domain methods
+(`list_open`, `set_result`, `set_props`) and get back **plain domain dataclasses** —
+`Ritual`, `Client`, `Work`, `Task`, `Memory`. Several domains have a port module over a
+`pg_*_repo` adapter (`nexus/repos/tasks_repo.py`, `core/repos/lists_repo.py`); others
+are a single `pg_*_repo`.
 
-**Alternatives rejected.** Two options, both worse at the ends of a spectrum. **Letting
-handlers call the PG adapter directly** removes a layer but puts persistence detail
-straight back into business logic — the precise coupling I was migrating away from.
-**A full hexagonal framework** with formal abstract interface classes per port adds
-ceremony for an indirection I can already get from a module boundary; the seam is the
-value, the interface scaffolding isn't.
+**Alternatives rejected.** A full hexagonal framework with formal abstract interface
+classes per port: it adds ceremony for an indirection I can already get from a module
+boundary. The seam is the value, the interface scaffolding isn't.
 
-**Trade-off.** More files and a little boilerplate per domain. It paid for itself the
-moment the Notion removal became a *runtime-clean* operation: the final cutover deleted
-the entire Notion wrapper and a canary grep found **zero** Notion imports or SDK calls
-left in `core/`, `nexus/`, `arcana/`, `miniapp/`. The seam is why that was a deletion,
-not a rewrite.
+**Trade-off.** More files and a little boilerplate per domain — and the boundary is a
+convention, not something the build enforces (see *Known limitations*).
 
-### 6. Cost-aware model routing — Haiku by default, Sonnet only where it earns its price
+### 5. Cost-aware model routing — a call picks a role, not a model
 
 **Context.** I pay for every token out of my own pocket. Most LLM calls here are
 mechanical: classify an intent, pull two fields out of a sentence, correct a typo.
 
-**Choice.** **Haiku is the default** for everything routine — the intent router, all
-JSON field parsers, spell-correction, the one-line ADHD tip. **Sonnet is reserved** for
-the few places that genuinely need reasoning or empathy: tarot interpretations, the
-budget narrative, vision (receipt photos), session summaries. Every Anthropic call goes
-through one client wrapper with retries/backoff so resilience isn't reinvented per call
-site.
+**Choice.** Every call names a **role** (`ask_claude(..., role="parse")`), and
+[`core/models.py`](../core/models.py) is the one place that maps a role to a model,
+thinking mode and prompt-cache TTL. **Haiku** roles cover everything routine;
+**Sonnet** roles are the few that need reasoning or a personal tone: tarot
+interpretations, budget analysis, photos, ADHD advice, session summaries. A model change
+or rollback is an environment variable (`MODEL_<ROLE>`), not a code change. Every
+Anthropic call goes through one client wrapper with retries/backoff.
 
-**Alternatives rejected.** Sonnet everywhere (simpler, and quietly 10–20× the cost for
-no quality gain on a field-extraction task), and hand-tuned per-call model strings
-(drifts the instant someone copy-pastes a call).
+**Alternatives rejected.** Sonnet everywhere (simpler, and several times the price for
+no quality gain on a field-extraction task), and per-call model strings (they drift the
+instant someone copy-pastes a call, and can't be rolled back from outside).
 
-**Trade-off.** Routing by task means a tighter prompt budget for the cheap path and a
-rule I have to keep honest. So I made the rule executable: **`tests/test_models_audit.py`
-is a guard that fails the build if Haiku ever disappears from the router/parsers or
-Sonnet creeps somewhere it shouldn't.** A cost decision that isn't enforced is a cost
-decision that regresses on the next refactor.
+**Trade-off.** A rule I have to keep honest, so I made it executable:
+**`tests/test_models_audit.py` fails the build if a call has no known role, if a model
+name appears outside the routing layer, or if a Sonnet role is used in a file that isn't
+on its allow-list.** A cost decision that isn't enforced is a cost decision that
+regresses on the next refactor.
 
-### 7. Vector semantic recall — pgvector + Voyage, in the Postgres I already run
+### 6. Vector semantic recall — pgvector + Voyage, in the Postgres I already run
 
 **Context.** I wanted past readings searchable by *meaning*, not keyword — so the
 interpretation prompt can surface a client's own similar history and keep my voice
@@ -197,91 +164,116 @@ personal practice will never reach), and keyword-only recall (the deterministic 
 prompt assembly already covers context-by-key; it can't do similarity by meaning).
 
 **Trade-off.** pgvector + HNSW is right-sized for thousands of vectors, not millions; at
-that scale I'd re-open the choice. I held off committing until I'd actually decided
-rather than reaching for a vector DB by reflex — the reasoning is in ADR-0006. Memory
-rows and other sources beyond reading triplets stay on deterministic/keyword recall for
-now.
+that scale I'd re-open the choice ([ADR-0006](CASES/0006-rag-vector-backend.md)).
+
+The same store serves **memory**. A question is first parsed without an LLM
+(`core/query_parse.py`); if it names a person and a fact type, that is a direct query.
+Otherwise `core/memory_search.py` runs Postgres full-text search and vector search,
+merges them with reciprocal-rank fusion and optionally reranks with Haiku
+([ADR-0020](CASES/0020-memory-rag.md), [ADR-0028](CASES/0028-query-understanding.md)).
+Without a Voyage key it degrades to full-text only. Destructive commands ("forget X")
+never use fuzzy search.
 
 ## How it's built
 
 ```mermaid
 flowchart TD
     TG([Telegram]) --> H[aiogram handlers<br/>Nexus · Arcana]
-    WA([Mini App · React/Vite]) --> API[FastAPI routes]
+    TG --> Z[Zarya<br/>booking concierge]
+    WA([Web · React/Vite<br/>Mini App · Atelier · booking]) --> API[FastAPI<br/>inside the Nexus process]
 
-    H --> CORE[core/ shared logic<br/>preprocess · client_resolve<br/>reminders · message_pages]
+    H --> CORE[core/ shared logic]
     API --> CORE
+    Z --> CORE
 
-    H -. voice .-> WH[[OpenAI Whisper<br/>transcription]]
-    H -. photo · text .-> LLM{{Claude API · Haiku default<br/>Sonnet targeted · Vision for photos}}
-    CORE -. interpret · parse · classify .-> LLM
-    H -. media .-> CDN[(Cloudinary<br/>photo storage)]
+    H -. voice .-> WH[[OpenAI Whisper]]
+    CORE -. classify · parse · interpret · photos .-> LLM{{Claude API<br/>role → model}}
+    CORE -. embeddings .-> VY[[Voyage]]
+    CORE -. media .-> CDN[(Cloudinary)]
 
-    CORE --> PORT[repo seam / ports<br/>lists_repo · tasks_repo]
-    API --> PORT
-    PORT --> ADP[pg_*_repo adapters<br/>SQLAlchemy Core]
-    ADP --> DB[(PostgreSQL<br/>domain + lookup tables)]
-
-    ADP -. asyncio.to_thread .-> ADP
+    CORE --> REPO[repo modules<br/>SQLAlchemy Core]
+    REPO --> DB[(PostgreSQL 16 + pgvector)]
 ```
 
-**Stack.** Python 3.9, aiogram 3.13 (bots), FastAPI + React/Vite (Mini App),
-PostgreSQL 16, SQLAlchemy Core + Alembic (40+ migrations and counting). Claude API
-(Haiku 4.5 / Sonnet 4.6) for language, plus **Claude Vision** for photos — parsing
-receipts and tarot spreads. Voice notes are transcribed via the **OpenAI Whisper API**
-(`whisper-1`), wired through `core/voice.py` — supported in both bots. Media (client /
-object / session photos) is stored in **Cloudinary** via signed upload. A substantial
-test suite, green and zero-skipped on every commit.
+**Stack.** Python 3.12; aiogram 3.13 (bots); APScheduler 3.11; FastAPI 0.115 + React 18 /
+Vite 5 (web); PostgreSQL 16 with pgvector; SQLAlchemy 2.0 Core + Alembic. Claude API
+(defaults in `core/models.py`: Haiku 4.5, with a few roles already on Haiku 5.5, and
+Sonnet 4.6), Voyage `voyage-4-lite` for embeddings, OpenAI `whisper-1` for voice notes
+in Nexus and Arcana, Cloudinary (signed upload) for photos. Exact pins are in
+[`requirements.txt`](../requirements.txt) and
+[`miniapp/frontend/package.json`](../miniapp/frontend/package.json).
 
-**Data flow.** Input arrives in three shapes — text, a voice note (→ OpenAI Whisper →
-text), or a photo (→ Claude Vision, e.g. a receipt or a tarot spread); any uploaded media
-lands in Cloudinary. From there a message hits a handler → `core/preprocess.py` normalizes
-it (keyboard-layout fix + guarded Haiku spell-correction) → an intent router (Haiku)
-dispatches it →
-the domain handler parses fields, resolves the client/identity, and writes through the
-repo seam → a confirmation goes back, often with inline buttons and a reply-to-edit
-hook so I can amend the record by replying to the bot's message.
+**Modules.**
+
+| Path | What lives there |
+|---|---|
+| `nexus/` | Nexus bot (`nexus_bot.py`), its handlers; task and note repos |
+| `arcana/` | Arcana bot (`bot.py`), its handlers; client, session, ritual, work, grimoire repos |
+| `zarya/` | booking concierge bot, its own image and compose service |
+| `core/` | everything shared: LLM client and roles, classifier, memory and retrieval, reminders, reply-editing, client resolution, payments, ops alerts |
+| `core/repos/` | finance, lists, memory, identity, people, cats, wardrobe, idempotency |
+| `core/booking/` | free/busy and slot engine, `.ics` feed |
+| `miniapp/backend/` | FastAPI app: `routes/` per domain, booking web front, MCP endpoints |
+| `miniapp/frontend/` | Mini App (`src/App.jsx`, `people/`, `cats/`) and Atelier (`atelier/`) |
+| `alembic/` | migrations |
+| `evals/` | offline evals on synthetic data ([EVALS.md](EVALS.md)) |
+| `scripts/`, `tools/` | tests, deploy, one-off data jobs |
+
+Domains beyond tasks, money and the practice: **people** with facts about them
+([ADR-0027](CASES/0027-people-domain.md)), **cats** and care instructions for a sitter
+([ADR-0032](CASES/0032-cats-subject.md), [ADR-0034](CASES/0034-sitter-ask.md)),
+**wardrobe and care** — the Atelier ([ADR-0045](CASES/0045-obraz-wardrobe-domain.md)),
+**booking** ([ADR-0026](CASES/0026-booking-architecture.md)), and narrow token-guarded
+**MCP** endpoints ([ADR-0038](CASES/0038-mcp-read-tasks.md),
+[ADR-0039](CASES/0039-mcp-write-tasks.md)).
+
+Booking is a separate bot because the Nexus whitelist middleware drops messages from
+anyone but the owner, so a group-chat concierge can't live inside it. Roles (owner /
+friend / guest) are keyed on the sender's `tg_id`, from a `grants` table in a separate
+auth database shared across heylark products; free/busy is computed from internal tasks
+and works.
+
+**Data flow.** Input arrives as text, a voice note (→ Whisper → text) or a photo
+(→ Claude vision, e.g. a receipt or a tarot spread). Both bots fix the keyboard layout.
+Arcana then runs guarded spell-correction (`core/preprocess.py`) before routing. Nexus
+classifies the **original** text: regex pre-filters first, Haiku only when none match.
+The domain handler parses fields, resolves the client or person, writes through a repo,
+and replies, often with inline buttons and a reply-to-edit hook. The Mini App also keeps
+a write outbox for offline use, deduplicated by idempotency key
+([ADR-0025](CASES/0025-offline-write-queue-scope.md)).
 
 **Lookup tables over enums.** Statuses, priorities, types, payment sources, outcomes
 live in FK'd lookup tables, not string columns or Python enums
 ([ADR-0008](CASES/0008-lookup-tables.md)) — so adding a category is a row, the labels
 are canonical, and the schema enforces them.
 
-**Deploy.** Docker Compose runs Postgres 16 + the two bot services on a Vultr VPS;
-GitHub Actions deploys over SSH on push to `main`. A **Caddy** reverse proxy terminates
-TLS for the Mini App under my own domain, **heylark.dev** — which I bought partly so I
-could reach the system comfortably from my laptop, not only inside the Telegram Mini
-App. A separate, isolated dev Postgres stack keeps experiments off production, and prod
-is backed up nightly with a restore I've actually run — a backup you haven't restored is
-a hope, not a backup.
+**Deploy.** A push to `main` runs the **Tests** workflow (frontend lint, tests and build;
+migrations on a fresh Postgres; pytest; offline evals). Only when it is green does
+**Deploy** connect over SSH, where a forced command runs `deploy.sh`
+([ADR-0014](CASES/0014-deploy-forced-command-marker.md)): pull, build the images, dump
+the database (no dump, no deploy), `alembic upgrade head`, `docker compose up -d`.
+Success is the `deploy done` marker in the output. Compose runs four services —
+Postgres, Nexus (which also serves the web app), Arcana, Zarya; SQLite state sits on
+per-bot volumes. The source of the server script is
+[`scripts/deploy.sh`](../scripts/deploy.sh), installed on the server by hand. A **Caddy**
+reverse proxy, configured outside this repo, terminates TLS under my own domain,
+**heylark.dev** — which I bought partly so I could reach the system comfortably from my
+laptop, not only inside the Telegram Mini App. Local test runs use a throwaway Postgres
+(`scripts/test.sh`), and prod is backed up nightly.
 
 ## How it evolved
 
-This didn't start as a Postgres system. It started with **Notion as the backend** —
-databases as tables, the API as my data layer. That was the right call to *begin* with:
-I got a usable CRM and a working bot in days, with a UI I could eyeball, and zero schema
-work up front. It stopped being the right call when the domains grew relationships
-Notion can't model cheaply (the Work↔event pipeline, the client hub) and when ~250ms of
-API latency sat on the critical path of every permission check.
-
-So I migrated, one vertical slice at a time, ordered by risk — rituals first (most
-self-contained), identity and finance later (most connected). The part I'm proudest of
-isn't the schema; it's the **method**. I never deleted a Notion path because I assumed
-it was dead — I proved it with a **canary grep** across the runtime and confirmed the
-*production environment carries no Notion token at all*, so every remaining Notion code
-path was provably unreachable before I removed it. When I found a "dead" path that was
-still live (the Mini App's Today tab, a finance gate, a couple of backfill scripts), I
-stopped and said so instead of deleting it. The final step shrank the Notion wrapper to
-a tiny read-adapter used *only* by the migration scripts, with the runtime verified
-Notion-free.
+It didn't start on Postgres. Notion was the first backend; I moved to PostgreSQL one
+domain at a time with a **direct cutover** and no dual-write, because during the move
+there was no live traffic to protect and nothing to reconcile
+([ADR-0010](CASES/0010-migration-direct-cutover.md)).
 
 Two other things grew alongside the backend. The **Mini App came after the bots** — once
-the data was rich enough to be worth *seeing*, not just typing at. I designed and wrote
-the whole front end myself: the animations, the holo-foil "self-client" card, and the
-day/night identity of the two bots — switching from Nexus to Arcana plays as a literal
-sunset into moonrise (☀️ → 🌒), the sun going down as the moon comes up, and back again
-the other way. None of it generated, all of it mine. I mention it because the signal here
-isn't only backend; I care how the thing feels to use, and I can build that end too.
+the data was rich enough to be worth *seeing*, not just typing at. It has its own
+character: the animations, the holo-foil "self-client" card, and the day/night identity
+of the two bots — switching from Nexus to Arcana plays as a literal sunset into moonrise
+(☀️ → 🌒), the sun going down as the moon comes up, and back again the other way. I care
+how the thing feels to use, not only how the backend is built.
 
 And the box it runs on was a decision, not a default. First of all it had to get *off my
 MacBook*: the bot is where I capture things the instant they occur, so the system can't
@@ -292,10 +284,10 @@ over-provisioned from day one or wedged onto hardware it had outgrown. Always-av
 first, then right-sized — I'd rather upgrade infrastructure when the system earns it than
 pay for scale I'm only guessing at.
 
-The 12 specs in [`docs/specs/`](specs/) are written the same way: each one documents the
-code as it *is*, carries a conforms-to hash, and points at the files you can check it
-against — no aspirational data models, no "known limitations" prose (those are issues).
-A spec that describes the ideal instead of the real is a lie with a nice font.
+The specs in [`docs/specs/`](specs/) follow one rule: each documents the code as it
+*is*, carries a conforms-to hash, and points at the files you can check it against — no
+aspirational data models, no "known limitations" prose (those are issues). A spec that
+describes the ideal instead of the real is a lie with a nice font.
 
 ## Reference
 
@@ -304,36 +296,40 @@ the patterns worth learning once, and the mistakes the codebase has already made
 
 ### Model routing
 
-Haiku by default, Sonnet only where reasoning or empathy earns the price (decision 6).
-[`tests/test_models_audit.py`](../tests/test_models_audit.py) fails the build if this
-table drifts.
+A call names a role; [`core/models.py`](../core/models.py) maps it to a model (decision 5).
+[`tests/test_models_audit.py`](../tests/test_models_audit.py) guards the routing.
 
-| Where | Model | Why |
+| Role | Tier | Used for |
 |---|---|---|
-| Intent router (`arcana/handlers/base.py`, Nexus dispatch) | **Haiku** | 8-shot classification into a fixed label set |
-| All JSON field parsers — sessions, rituals, works, clients, lists, reply-update, delete-intent | **Haiku** | pull 2–8 named fields out of one message |
-| Spell-correction (`core/preprocess.py`) | **Haiku** | whitelist-guarded typo fix over a closed vocabulary |
-| Keyboard-layout convert (`core/layout.py`) | *no LLM* | deterministic QWERTY↔ЙЦУКЕН map |
-| Waite card parser (`core/waite_cards.py`) | *no LLM* | 78-card closed set, decision-tree + fuzzy match ([ADR-0013](CASES/0013-waite-deterministic-card-parser.md)) |
-| ADHD tip on the Mini App home | **Haiku** | one 15-word line |
-| Tarot interpretation — mode A expand & mode B generate (`arcana/handlers/sessions.py`) | **Sonnet** | narrative + the practitioner's voice ([ADR-0015](CASES/0015-voice-authorship-mode-a.md)) |
-| Session summary (`miniapp/backend/routes/arcana_sessions.py`) | **Sonnet** | synthesise across N triplets |
-| Budget analysis (`core/budget.py`) | **Sonnet** | multi-constraint planning narrative ([ADR-0022](CASES/0022-budget-arithmetic-determinism.md) keeps the *arithmetic* deterministic) |
-| Long-form ADHD advice, category 🦋 (`core/memory.py`) | **Sonnet** | empathy + length |
-| Vision — receipts, tarot-spread photos, TG screenshots (`core/vision.py`) | **Sonnet** | tier is non-negotiable for image input |
+| `classify` | Haiku | Nexus message classifier |
+| `route` | Haiku | Arcana intent router, Zarya |
+| `parse` | Haiku | JSON field parsers and short extractions |
+| `spell` | Haiku | typo correction over a guarded vocabulary |
+| `short_text` | Haiku | daily digest, nudges, tips, short summaries |
+| `memory_rerank`, `memory_answer` | Haiku | memory search and grounded answers ([ADR-0029](CASES/0029-memory-generated-answer.md)) |
+| `categorize` | Haiku | one-off labelling scripts |
+| `narrative` | Sonnet | tarot interpretation and its corrections ([ADR-0015](CASES/0015-voice-authorship-mode-a.md)) |
+| `analysis` | Sonnet | budget analysis ([ADR-0022](CASES/0022-budget-arithmetic-determinism.md) keeps the *arithmetic* deterministic) |
+| `vision` | Sonnet | receipts, bank screenshots, spread and client photos |
+| `wellbeing` | Sonnet | ADHD advice and profile, weather tip |
+| `summary` | Sonnet | reading summary in the Mini App |
+
+Some things need no model at all, or only as a fallback: keyboard-layout conversion
+(`core/layout.py`) is a deterministic map, and the Waite card parser
+(`core/waite_cards.py`) resolves the 78-card closed set in code, asking Haiku only about a
+phrase the dictionary can't read ([ADR-0013](CASES/0013-waite-deterministic-card-parser.md)).
 
 Every call goes through `core/claude_client.py` (`retry_transient`: 3 tries, backoff+jitter,
 `Retry-After` honoured, 60 s timeout, SDK retries off). A raw `client.messages.create`
 outside it is a bug — [`tests/test_llm_retry.py`](../tests/test_llm_retry.py) enforces it.
-Voyage (`voyage-4-lite`, dim 1024) for embeddings + a Haiku reranker over its candidates
-([ADR-0021](CASES/0021-memory-rag-reranking.md)); Whisper `whisper-1` for voice.
+Tokens, cache hits and latency are logged per call (`core/llm_usage.py`).
 
 ### State outside Postgres
 
-Postgres is the source of truth for every domain. A handful of **process-local SQLite
-files** hold interaction state and caches — auto-created on first run (`CREATE TABLE IF
-NOT EXISTS`), TTL-swept, safe to delete. Ephemeral by design: losing them costs an
-in-progress dialog or a cache warm-up, never a record.
+Postgres is the source of truth for the domains. **Process-local SQLite files** hold
+dialog state and caches, created on first run. Anything that must survive a deploy lives
+in `data/` on a volume ([ADR-0040](CASES/0040-sqlite-state-in-data-volume.md),
+`core/data_paths.py`).
 
 **Pending-dialog stores** (a bot question is open, waiting for the next message /
 button):
@@ -343,6 +339,7 @@ button):
 | `pending_tarot.db` | Arcana session parse / preview / intent & client disambiguation | 1 h |
 | `pending_works.db` | Arcana work preview-flow (`work_preview.py`) | 30 m |
 | `pending_tasks.db` | Nexus task preview & deadline/clarification | 30 m |
+| `pending_budget.db` | Nexus budget setup / shown plan | 60 m / 15 m |
 | `pending_lists.db` | «📋 Подзадачи» checklist input (`subtasks_handler`) | 30 m |
 | `pending_clients.db` | Client info-collection dialog | 10 m |
 | `pending_client_photo.db` | `/client_photo` name + photo flow | 10 m |
@@ -350,47 +347,43 @@ button):
 | `pending_barter.db` | «Что в бартере?» reply | 30 m |
 | `pending_grimoire_search.db` | Grimoire search query input | 10 m |
 | `pending_note_edit.db` | Nexus note tag edit | 10 m |
-| `pending_kv.db` | shared KV — finance clarify / custom-limit / windfall-manual / debt-overpaid, arcana & nexus "не поняла" button dialogs | per-call |
+| `pending_kv.db` | shared key-value store for button dialogs | per call |
 
 `pending_kv.db` is the generic version of the pattern (`core/pending_kv.py`): one table
 keyed `(uid, kind)`, JSON value, per-call TTL — new pending flows use it instead of
 hand-rolling a store or an in-memory dict.
 
-**Caches / mappings** (rebuildable, not dialog state): `message_pages.db` — `chat:msg_id
-→ page_id` so a reply to any bot message edits that record (30 d); `session_cache.db` —
-session/theme summary cache; `spell_whitelist.db` — the spell-correction whitelist
-(cards + terms + client names), invalidated on client create (1 h); `task_reminder_msg.db`
-— reminder-message tracking; `ru_calendar.db` — RU work-calendar holidays (30 d);
-`nexus_streaks.db` — per-task + global daily streak store (persistent, [ADR-0023](CASES/0023-streaks-out-of-scope-for-arcana-works.md)).
+**Caches and mappings:** `message_pages.db` — `chat:msg_id → record` so a reply to a bot
+message edits that record (30 d); `task_reminder_msg.db` — reminder messages (47 h);
+`session_cache.db` — session summary cache; `spell_whitelist.db` — spell-correction
+whitelist (1 h, invalidated on client create); `ru_calendar.db` — RU work-calendar
+holidays (30 d); `adhd_cache.db` — Mini App profile cache.
 
-Every button-driven "waiting for the next message / tap" dialog now lives in
-`pending_kv` or a dedicated `pending_*.db` — [`tests/test_shared.py`](../tests/test_shared.py)
-fails the build if a new module-level `_pending_*` dict shows up in a handler
-package or a bot entrypoint (#206/#208). A couple of remaining in-memory dicts
-are deliberately allowed there — timestamps and the classifier's own hand-off
-buffer, where a lost value costs nothing.
+**Not a cache:** `nexus_streaks.db` holds per-task and daily streaks
+([ADR-0023](CASES/0023-streaks-out-of-scope-for-arcana-works.md)); deleting it loses them.
 
 ### Patterns worth learning once
 
 Both bots are sisters — most UX primitives are shared and live in `core/`. Reimplementing
 one per-bot is treated as a bug.
 
-- **Preview-flow** (`arcana/handlers/work_preview.py`, Nexus tasks) — parse → show a
-  preview with `[✅ Сохранить]` → only then write. Nothing hits the DB before confirmation.
-- **`resolve_or_create` / `resolve_self_client`** (`core/client_resolve.py`) — any client
-  name a parser extracts goes through one resolver that finds-or-creates exactly one row,
-  announces «🆕 Создала клиента X», and wires a reply hook to change the type. No handler
-  writes a client-typed record without a client relation.
+- **Preview-flow** (`arcana/handlers/work_preview.py`) — parse → show a preview with
+  `[✅ Сохранить]` → only then write. Nexus tasks ask first only when something is missing;
+  a task with a named date is saved at once and edited from its card.
+- **`resolve_or_create` / `resolve_self_client`** (`core/client_resolve.py`) — a client
+  name extracted from a session, ritual or work goes through one resolver that
+  finds-or-creates the row, announces «🆕 Создала клиента X», and wires a reply hook to
+  change the type.
 - **`work_relation.link_practice_record`** (`core/work_relation.py`) — on a done
-  session/ritual, find the client's open Work of that category *or create one*, link the
-  event's `work_id`, close the Work — one transaction. Every performed event ends up with
-  a Work in history.
+  session/ritual with a client, find the open Work of that category *or create one*,
+  link the event's `work_id`, close the Work.
 - **`message_pages` + `reply_update`** — the reply-to-edit spine. `message_pages.db` maps
   a bot message back to its record; `core/reply_update.py` parses the reply and applies a
-  field-level patch. Works across tasks, notes, sessions, rituals, clients.
-- **Reminder scheduler** (`core/reminder_scheduler.py`) — one APScheduler flow for both
-  bots. Jobs are in-memory (lost on restart) and **restored from the columns on startup**;
-  a fired one-off reminder nulls its column so a restart can't re-send it (#206).
+  field-level patch: tasks, works, sessions, rituals, clients, memory, lists.
+- **Reminder engine** (`core/reminder_scheduler.py`) — one APScheduler flow with an adapter
+  per bot ([ADR-0043](CASES/0043-unified-reminder-engine.md)). Jobs are in memory and
+  **restored from the columns on startup and every 90 s**; a fired one-off reminder nulls
+  its column so a restart can't re-send it (#206). A parity test keeps the adapters equal.
 - **Subtasks factory** (`core/subtasks_handler.py`) — one `make_subtasks_router()` factory,
   not one Router mounted twice (aiogram forbids that).
 - **Lookup tables, not enums** — a new status/category is an INSERT, and the schema
@@ -398,60 +391,31 @@ one per-bot is treated as a bug.
 
 ### Anti-patterns (the codebase has made these)
 
-- **Handler calls the PG adapter directly** — persistence detail back in business logic,
-  the exact coupling the seam exists to prevent.
+- **Handler writes SQL itself** — persistence detail back in business logic, the
+  coupling the repo seam exists to prevent.
 - **Parallel per-bot implementation** of a shared primitive — if Arcana seems to need
   different UX than Nexus, that's a question for the owner, not a fork.
 - **Pending state in an in-memory dict** — vanishes on restart / redeploy; use
   `core/pending_kv.py` (or a dedicated `pending_*.db`).
-- **Deleting a "dead" code path on a guess** — prove it unreachable first (canary grep,
-  prod has no token for it), then remove. Two "dead" Notion paths turned out live.
+- **Deleting a "dead" code path on a guess** — prove it unreachable first (grep the
+  runtime, check the production config), then remove.
 - **Sonnet where a regex or Haiku would do**, or a bare `client.messages.create` — both
   fail a guard test.
 - **A spec that describes the ideal instead of the real** — every spec pins a commit hash
   and a file list you can check it against.
 
+## Known limitations
+
+- Data is isolated by `user_id`, enforcement in progress ([#367](https://github.com/dontkaiad/nexus-arcana/issues/367)).
+- The repository seam is a convention: some handlers and routes reach Postgres directly
+  ([#368](https://github.com/dontkaiad/nexus-arcana/issues/368)).
+- Some confirmation dialogs wait in process memory and are lost on restart
+  ([#369](https://github.com/dontkaiad/nexus-arcana/issues/369)).
+
 ## What's next
 
-In order — because sequencing is part of the engineering:
-
-- **Make sense of the test suite first.** It accumulated across the migration at varying
-  maturity — some tests are sharp, some are scaffolding I've outgrown. Before I add new
-  *kinds* of testing I want to audit, structure, and prune what's there, so the suite is a
-  tool I trust rather than a count I quote.
-- **Then evals + observability.** The model-audit guard is a start, but I want
-  structured evals on the interpretation/parse paths and real tracing on the LLM calls,
-  not just logs — so I can tell whether a prompt change made things *better*, not just
-  different.
-- **The Works epic** — deepening the planned-work ↔ fulfilled-event pipeline. The FK
-  foundation is in place and the Mini App now surfaces both directions (planned badge,
-  `from_work` reverse-link, create-from-app, a "done" tail so finished practice stays
-  visible); next is richer planning ergonomics on top of it.
-- **Offline for the Mini App.** Phase 1 (shipped, [ADR-0025](CASES/0025-offline-write-queue-scope.md))
-  is a write outbox: tasks / finance / lists / memory recorded with no connection go to
-  a `localStorage` queue and flush on reconnect, deduped by idempotency key. Phase 2 —
-  offline *reads* (service worker + PWA). Phase 3 — Arcana rituals/sessions offline
-  (their write is text-plus-parse, not an append, and has no Mini App create endpoint
-  yet). This is what "record a ritual in the forest where there's no signal" needs.
-- **heylark Booking** (built and live; further edits tracked in issues,
-  [ADR-0026](CASES/0026-booking-architecture.md), epic #23) —
-  `booking.heylark.dev` where friends see busy/free and book meetings and esoteric clients
-  book readings/rituals, visibility by role. Roles come from the shared heylark `grants`
-  table (not `core_identity`), keyed on the sender's `tg_id`, never on Telegram-group
-  membership. Free/busy is computed from internal Nexus/Arcana events (no Google Calendar —
-  Apple is the target, reached via one outbound `.ics` subscription feed). Built: `core/booking/`
-  (busy + slots engine), migration `d4e5f6a7b8c9` (`booking_*` + `works.scheduled_at`),
-  `core/auth_grants.py`, `miniapp/backend/routes/booking.py` (`/api/booking/*` + `/feed/*.ics`,
-  `booking_principal` seam, owner CRUD), the web front (`miniapp/backend/booking_web/`, three
-  faces by role) and the link from a confirmed booking to a Nexus task / 🔮 Work. `⭐ Zarya`
-  (`@heylark_booking_bot`, `zarya/`) runs as its own service in `docker-compose.yml` — a
-  separate bot, because the Nexus `WhitelistMiddleware` blocks non-owner messages, so a
-  group-chat concierge can't live inside Nexus. Status per ADR-0026: notifications to both
-  sides, reminders and cancellation are built; the admin config in the Mini App is
-  implemented and its follow-ups are open issues. The status above is as of 2026-11-11 (the
-  web front and the API answer on `booking.heylark.dev`).
-- **Apple-ecosystem integration** (planned, not built) — native reach into the
-  macOS/iOS side I actually live in, so the assistant meets me where I work.
+The backlog lives in [GitHub Issues](https://github.com/dontkaiad/nexus-arcana/issues),
+not in this document.
 
 The through-line, and where I'm taking this: **AI/LLM engineering** — cost-aware routing,
 resilient LLM plumbing, and retrieval, done with the same honesty as the rest of this

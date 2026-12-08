@@ -14,7 +14,8 @@ single parse, sister to `nexus/handlers/tasks.py:_get_effective_tz`, see
 column — free-form details (расходники/карты/пожелания клиента/context) that
 don't fit title/category/priority/client; Kai reported a detailed "работа"
 saving only title+date, root cause was there was nowhere structural to put
-the rest.) This
+the rest.) (+ 2adfb81: the work↔event link is stated as many-to-one, matching
+`link_practice_record`.) This
 spec describes the works data model as of that commit; update it in the same
 PR that changes the model.
 
@@ -93,13 +94,16 @@ Owned by the migrations (source of truth). Examples, non-exhaustive:
 
 ## Invariants
 
-- **Work↔event link is a PG FK on the event, 1:1 (#151).** `sessions` and
-  `rituals` each carry a nullable `work_id` → `works.id` (`ON DELETE SET NULL`,
-  indexed; migration `s9t0u1v2w3x4`). `works` itself holds no session/ritual
-  reference — the link is owned by the event row, not the work. Creating a
-  session/ritual finds the one open Work for that client+category, stamps
-  `work_id`, and closes the Work — in PG, via `core/work_relation.py` (no Notion).
-  A junction table was rejected because the cardinality is 1:1 (see ARCHITECTURE.md).
+- **Work↔event link is a PG FK on the event, many-to-one (#151).** `sessions`
+  and `rituals` each carry a nullable `work_id` → `works.id` (`ON DELETE SET
+  NULL`, indexed; migration `s9t0u1v2w3x4`). `works` itself holds no
+  session/ritual reference — the link is owned by the event row, not the work.
+  An event row belongs to at most one Work; one Work may be referenced by
+  several rows (a reading with several triplets stamps the same `work_id` on
+  each). Saving a performed session/ritual finds the client's open Work of that
+  category (or creates one), stamps `work_id`, and closes the Work — in PG, via
+  `core/work_relation.py`. A junction table was rejected because the
+  relationship is not many-to-many (see ARCHITECTURE.md).
   So an **open** Work of category `🃏 Расклад` / `✨ Ритуал` *is* the planned
   form of that practice (Mini App marks it `🔵 запланирован`); once performed
   it closes and the event card shows the reverse link (`from_work` — see
