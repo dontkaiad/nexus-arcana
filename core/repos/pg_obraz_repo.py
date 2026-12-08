@@ -835,6 +835,23 @@ def create_look(user_id: str, values: Dict[str, Any], entries: List[Dict[str, An
     return look
 
 
+_LOOK_PATCHABLE = ("scenario", "seasons", "weather", "notes")
+
+
+def update_look(user_id: str, look_id: int, values: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """The words around a formula: only the keys passed change, the formula itself stays."""
+    if not values or set(values) - set(_LOOK_PATCHABLE):
+        raise ValueError("nothing to change")
+    own = (looks_t.c.id == look_id, looks_t.c.user_id == user_id)
+    with _tx() as c:
+        current = c.execute(select(looks_t).where(*own).with_for_update()).first()
+        if current is None:
+            return None
+        checked = look_values({**current._mapping, **values})
+        return _row(c.execute(update(looks_t).where(*own).values(
+            **{k: checked[k] for k in values}, updated_at=func.now()).returning(looks_t)).one())
+
+
 def list_looks(user_id: str) -> List[Dict[str, Any]]:
     """Formulas with their entries; an entry's `item` is found by item_id, else by purchase number, else None."""
     with get_engine().connect() as c:

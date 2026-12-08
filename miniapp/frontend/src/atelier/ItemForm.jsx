@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { api } from "./api.js";
 import {
-  AREAS, AVAILABILITY, CURRENCIES, CONDITIONS, PRIORITIES, ROLES, SEASONS, STATES, TYPES, addTags, formFromItem,
+  ALL_YEAR, AREAS, AVAILABILITY, CURRENCIES, CONDITIONS, PRIORITIES, ROLES, SEASONS, STATES, TYPES, addTags, formFromItem,
   payloadFromForm, showsCare,
 } from "./logic.js";
 import Material from "./Material.jsx";
@@ -117,7 +117,8 @@ export default function ItemForm({ item, defaults, riskTags, materials, onClose,
             <Field label="Порядок в рутине"><input inputMode="numeric" value={form.routine_order} onChange={set("routine_order")} /></Field>
           </>
         ) : null}
-        <Select label="Сезон" wide multiple value={form.seasons} onChange={choose("seasons")} placeholder="круглый год" options={choices(SEASONS)} />
+        <Select label="Сезон" wide multiple value={form.seasons} onChange={choose("seasons")} placeholder="не задан" options={choices(SEASONS)}
+          action={{ label: "круглый год", onSelect: () => choose("seasons")(ALL_YEAR) }} />
         <CatRisk value={form.cat_risk} known={riskTags} onChange={choose("cat_risk")} />
         <Field label="Как носить" wide><textarea rows={3} value={form.wear_notes} onChange={set("wear_notes")} maxLength={2000} /></Field>
         <Field label="Уход" wide><textarea rows={3} value={form.care_notes} onChange={set("care_notes")} maxLength={2000} /></Field>

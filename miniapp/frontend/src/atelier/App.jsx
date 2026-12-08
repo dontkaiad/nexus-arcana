@@ -136,7 +136,7 @@ export default function App() {
   const resetFilters = () => { setFilters(NO_FILTERS); setSeasonOn(false); };
   const saved = async (id, warning) => { setForm(null); setNotice(warning || ""); await reload(); setSelected(id); };
   const deleted = async () => { setForm(null); setSelected(null); await reload(); };
-  const cardView = openCard ? <ItemCard key={openCard.id} item={openCard} allItems={data.items} changed={reload} onOpen={setSelected} /> : null;
+  const cardView = openCard ? <ItemCard key={openCard.id} item={openCard} allItems={data.items} materials={materials} changed={reload} onOpen={setSelected} /> : null;
 
   let content;
   if (failed) {
@@ -154,7 +154,7 @@ export default function App() {
   } else if (screen === "profile") {
     content = <Profile sections={data.profile} measureTypes={data.measureTypes} measurements={data.measurements} changed={reload} />;
   } else if (screen === "looks") {
-    content = <Looks looks={data.looks} onOpen={setSelected} />;
+    content = <Looks looks={data.looks} changed={reload} onOpen={setSelected} />;
   } else if (screen === "routines") {
     content = <Routines routines={data.routines} onOpen={setSelected} />;
   } else {

@@ -10,6 +10,7 @@ from sqlalchemy import delete
 
 from core.db import get_engine
 from core.repos import pg_obraz_import_repo as imports
+from core.repos import pg_obraz_repo as repo
 from core.repos.obraz_tables import metadata
 from miniapp.backend.app import app
 from miniapp.backend.auth import current_user_id
@@ -220,3 +221,29 @@ def test_item_link_routine_and_measurement_extras_through_the_api(api):
     assert api.post("/api/obraz/measurements", json={**body, "date_precision": "about"}).status_code == 422
     assert api.get("/api/obraz/targets").json() == {"total": 0, "targets": []}
     assert api.get("/api/obraz/services").json() == {"total": 0, "services": []}
+
+
+def test_a_look_is_filled_field_by_field(api):
+    look = repo.create_look(MARK, {"title": "Прогулка", "weather": "дождь"}, [{"free_text": "что угодно"}])
+    url = f"/api/obraz/looks/{look['id']}"
+    changed = api.patch(url, json={"scenario": "парк", "seasons": ["spring", "autumn"]}).json()
+    assert (changed["scenario"], changed["seasons"], changed["weather"], changed["title"]) == (
+        "парк", ["spring", "autumn"], "дождь", "Прогулка")
+    assert api.patch(url, json={"weather": None}).json()["weather"] is None
+    listed, = api.get("/api/obraz/looks").json()["looks"]
+    assert listed["scenario"] == "парк" and [e["free_text"] for e in listed["entries"]] == ["что угодно"]
+    assert api.patch(url, json={"seasons": ["monsoon"]}).status_code == 422
+    assert api.patch(url, json={"title": "Другое"}).status_code == 422      # the formula and its name come from import
+    assert api.patch(url, json={}).status_code == 422
+    assert api.patch("/api/obraz/looks/999999999", json={"notes": "x"}).status_code == 404
+
+
+def test_somebody_elses_look_is_not_found(api):
+    other = "test-obraz-api-other"
+    look = repo.create_look(other, {"title": "Чужой"}, [{"free_text": "x"}])
+    try:
+        assert api.patch(f"/api/obraz/looks/{look['id']}", json={"notes": "x"}).status_code == 404
+    finally:
+        with get_engine().begin() as conn:
+            for table in reversed(metadata.sorted_tables):
+                conn.execute(delete(table).where(table.c.user_id == other))

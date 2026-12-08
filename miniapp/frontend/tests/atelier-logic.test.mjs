@@ -290,3 +290,47 @@ test("the wishlist is chosen in one place: the target of a thing follows its sta
   const added = L.placeThing("wishlist", L.draftFields({ name: "Берет" }), "wishlist").fields;
   assert.equal(L.payloadFromFields(added).payload.state, "wishlist");
 });
+
+test("empty fields depend on what the thing is and where it is", async () => {
+  const L = await import("../src/atelier/logic.js");
+  const keys = (over) => L.gapsOf(item(over)).map((f) => f.key);
+  const owned = keys();
+  for (const key of ["color", "size", "seasons", "purchased_on", "condition", "purchase_price"]) assert.ok(owned.includes(key), key);
+  for (const key of ["priority", "purchase_no", "volume", "expires_on", "availability", "cat_risk", "currency", "brand"]) {
+    assert.ok(!owned.includes(key), key);              // the brand is filled in the fixture
+  }
+  const wish = keys({ state: "wishlist" });
+  assert.ok(wish.includes("priority") && wish.includes("purchase_no"));
+  assert.ok(!wish.includes("purchased_on") && !wish.includes("condition"));
+  const serum = keys({ type: "care" });
+  assert.ok(serum.includes("volume") && serum.includes("availability") && serum.includes("composition"));
+  assert.ok(!serum.includes("size") && !serum.includes("seasons") && !serum.includes("wear_notes"));
+  assert.ok(!keys({ type: "accessory" }).includes("size"));
+  const filled = keys({ color: "синий", seasons: ["winter"], purchase_price: 0, notes: "есть" });
+  for (const key of ["color", "seasons", "purchase_price", "notes"]) assert.ok(!filled.includes(key), key);
+});
+
+test("a look asks for the words around it; four seasons read as all year", async () => {
+  const L = await import("../src/atelier/logic.js");
+  const look = { title: "Выход", scenario: null, seasons: [], weather: "дождь", notes: "" };
+  assert.deepEqual(L.lookGaps(look).map((f) => f.key), ["scenario", "seasons", "notes"]);
+  assert.equal(L.seasonsText(L.ALL_YEAR), "круглый год");
+  assert.equal(L.seasonsText(["winter", "spring"]), "зима, весна");
+  assert.equal(L.seasonsText([]), "");
+  assert.deepEqual([1, 2, 5, 21].map(L.gapsWord), ["1 пустое", "2 пустых", "5 пустых", "21 пустое"]);
+});
+
+test("one filled field becomes its own patch", async () => {
+  const L = await import("../src/atelier/logic.js");
+  const field = (key) => L.ITEM_FIELDS.find((f) => f.key === key);
+  assert.deepEqual(L.gapPatch(field("brand"), "  Бренд-Б "), { body: { brand: "Бренд-Б" } });
+  assert.deepEqual(L.gapPatch(field("brand"), "   "), {});
+  assert.deepEqual(L.gapPatch(field("purchase_price"), "1 200,5", "EUR"), { body: { purchase_price: 1200.5, currency: "EUR" } });
+  assert.ok(L.gapPatch(field("purchase_price"), "дорого").error);
+  assert.deepEqual(L.gapPatch(field("purchase_price"), "₽"), {});
+  assert.deepEqual(L.gapPatch(field("priority"), "2"), { body: { priority: 2 } });
+  assert.deepEqual(L.gapPatch(field("purchase_no"), "7"), { body: { purchase_no: 7 } });
+  assert.ok(L.gapPatch(field("routine_order"), "первый").error);
+  assert.deepEqual(L.gapPatch(field("seasons"), []), {});
+  assert.deepEqual(L.gapPatch(field("seasons"), L.ALL_YEAR), { body: { seasons: ["winter", "spring", "summer", "autumn"] } });
+});

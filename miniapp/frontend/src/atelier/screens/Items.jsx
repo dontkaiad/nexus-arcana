@@ -1,8 +1,9 @@
 import React, { useState } from "react";
-import { BUCKETS, GROUPS, TYPES, bucketOf, costText, isHttpUrl, shopFromUrl } from "../logic.js";
+import { BUCKETS, GROUPS, TYPES, bucketOf, costText, gapsOf, gapsWord, isHttpUrl, shopFromUrl } from "../logic.js";
 import { Dot, Empty, ErrorNote, Icon, PageTitle } from "../ui.jsx";
 
 export function ItemRow({ item, selected, onSelect, children }) {
+  const gaps = gapsOf(item).length;
   return (
     <button type="button" className={selected ? "item-row selected" : "item-row"} aria-current={selected || undefined} onClick={() => onSelect(item.id)}>
       <Dot color={item.color} />
@@ -10,6 +11,7 @@ export function ItemRow({ item, selected, onSelect, children }) {
         <span className="line-name">{item.name}</span>
         <span className="line-sub label">{[TYPES[item.type], item.brand].filter(Boolean).join(" · ")}</span>
         {children}
+        {gaps ? <span className="gap-count">{gapsWord(gaps)}</span> : null}
       </span>
       <span className="price">{costText(item.cost)}</span>
     </button>

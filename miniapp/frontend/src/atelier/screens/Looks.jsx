@@ -1,6 +1,9 @@
 import React, { useState } from "react";
-import { SEASONS, STATES, costText, plural } from "../logic.js";
-import { Dot, Empty, Icon, PageTitle } from "../ui.jsx";
+import { api } from "../api.js";
+import { ALL_YEAR, SEASONS, STATES, costText, lookGaps, plural, seasonsText } from "../logic.js";
+import Select, { choices } from "../Select.jsx";
+import { Dot, Empty, ErrorNote, Field, Icon, PageTitle } from "../ui.jsx";
+import Unfilled from "../Unfilled.jsx";
 
 function Entry({ entry, onOpen }) {
   const { item } = entry;
@@ -40,9 +43,40 @@ export function LookTabs({ current }) {
   );
 }
 
-/** Outfit formulas, read only: they come from the import. */
-export default function Looks({ looks, onOpen }) {
+/** The words around a formula; the formula itself comes from the import. Clearing a field is saving it empty. */
+function LookForm({ look, save, onClose }) {
+  const [form, setForm] = useState({
+    scenario: look.scenario || "", seasons: [...look.seasons], weather: look.weather || "", notes: look.notes || "",
+  });
+  const [error, setError] = useState("");
+  const set = (key) => (e) => setForm({ ...form, [key]: e.target.value });
+  async function submit(e) {
+    e.preventDefault();
+    try {
+      await save({ scenario: form.scenario.trim() || null, seasons: form.seasons, weather: form.weather.trim() || null, notes: form.notes.trim() || null });
+      onClose();
+    } catch (err) { setError(err.message); }
+  }
+  return (
+    <form className="inline-form" aria-label="Правка образа" onSubmit={submit}>
+      <Field label="Сценарий" wide><textarea rows={2} value={form.scenario} onChange={set("scenario")} maxLength={1000} /></Field>
+      <Select label="Сезон" wide multiple value={form.seasons} onChange={(seasons) => setForm({ ...form, seasons })} placeholder="не задан"
+        options={choices(SEASONS)} action={{ label: "круглый год", onSelect: () => setForm((f) => ({ ...f, seasons: ALL_YEAR })) }} />
+      <Field label="Погода" wide><input value={form.weather} onChange={set("weather")} maxLength={200} /></Field>
+      <Field label="Заметки" wide><textarea rows={4} value={form.notes} onChange={set("notes")} maxLength={8000} /></Field>
+      <ErrorNote>{error}</ErrorNote>
+      <div className="row">
+        <button type="submit" className="btn btn-fill">Сохранить</button>
+        <button type="button" className="btn btn-quiet" onClick={onClose}>Отмена</button>
+      </div>
+    </form>
+  );
+}
+
+/** Outfit formulas: they come from the import; the words around them can be filled in here. */
+export default function Looks({ looks, changed, onOpen }) {
   const [open, setOpen] = useState(null);
+  const [editing, setEditing] = useState(null);
   return (
     <>
       <PageTitle>Образы</PageTitle>
@@ -53,7 +87,8 @@ export default function Looks({ looks, onOpen }) {
         <div className="look-list">
           {looks.map((look) => {
             const missing = look.entries.filter((e) => !["owned", "rejected"].includes(e.item?.state) && (e.item || e.purchase_no)).length;
-            const facts = [look.scenario, look.seasons.map((s) => SEASONS[s]).join(", "), look.weather].filter(Boolean);
+            const facts = [look.scenario, seasonsText(look.seasons), look.weather].filter(Boolean);
+            const save = async (body) => { await api(`/looks/${look.id}`, { method: "PATCH", body }); await changed(); };
             return (
               <article className="panel look" key={look.id}>
                 <button type="button" className="line-btn" aria-expanded={open === look.id} onClick={() => setOpen(open === look.id ? null : look.id)}>
@@ -71,6 +106,12 @@ export default function Looks({ looks, onOpen }) {
                       {look.entries.map((entry) => <Entry key={entry.position} entry={entry} onOpen={onOpen} />)}
                     </ol>
                     {look.notes ? <p className="prewrap">{look.notes}</p> : null}
+                    {editing === look.id ? <LookForm look={look} save={save} onClose={() => setEditing(null)} /> : (
+                      <>
+                        <button type="button" className="btn btn-quiet" onClick={() => setEditing(look.id)}><Icon name="edit" size={16} /> Править</button>
+                        <Unfilled fields={lookGaps(look)} save={save} />
+                      </>
+                    )}
                   </>
                 ) : null}
               </article>

@@ -279,6 +279,73 @@ export function payloadFromForm(form, { isNew }) {
   return { payload, link: { url, shop: form.link_shop.trim() || shopFromUrl(url) || null, price: linkPrice, currency: form.link_currency } };
 }
 
+// ── fields not filled yet ────────────────────────────────────────────────────
+
+const WEARABLE = ["clothing", "shoes", "jewelry", "accessory"];
+export const ALL_YEAR = Object.keys(SEASONS);
+/** All four chosen is "all year"; none chosen is "not said yet" (the season filter shows such a thing always). */
+export const seasonsText = (codes) => (codes.length === ALL_YEAR.length ? "круглый год" : codes.map((s) => SEASONS[s]).join(", "));
+
+// What a card asks to fill in, in this order. `types` and `states` say whom a field makes sense for; a filled
+// field is shown on the card whatever they say. No cat_risk here: an empty one means "no risk".
+export const ITEM_FIELDS = [
+  { key: "brand", label: "Бренд", kind: "text", max: 120 },
+  { key: "color", label: "Цвет", kind: "text", max: 80, hint: "словом или #rrggbb", types: WEARABLE },
+  { key: "size", label: "Размер", kind: "text", max: 60, types: ["clothing", "shoes", "jewelry"] },
+  { key: "material", label: "Материал", kind: "material", types: WEARABLE },
+  { key: "composition", label: "Состав", kind: "long", max: 8000 },
+  { key: "purchase_price", label: "Цена", kind: "price" },
+  { key: "purchased_on", label: "Дата покупки", kind: "date", states: ["owned"] },
+  { key: "condition", label: "Состояние", kind: "choice", options: CONDITIONS, states: ["owned"] },
+  { key: "seasons", label: "Сезон", kind: "seasons", types: WEARABLE },
+  { key: "priority", label: "Приоритет", kind: "choice", options: PRIORITIES, number: true, states: ["wishlist"] },
+  { key: "purchase_no", label: "Номер покупки", kind: "count", states: ["wishlist"] },
+  { key: "role", label: "Роль", kind: "choice", options: ROLES },
+  { key: "availability", label: "Наличие", kind: "choice", options: AVAILABILITY, types: CARE_TYPES },
+  { key: "areas", label: "Область", kind: "areas", types: CARE_TYPES },
+  { key: "volume", label: "Объём", kind: "text", max: 60, types: CARE_TYPES },
+  { key: "usage_frequency", label: "Частота", kind: "text", max: 120, types: CARE_TYPES },
+  { key: "routine_order", label: "Порядок в рутине", kind: "count", types: CARE_TYPES },
+  { key: "opened_on", label: "Вскрыто", kind: "date", types: CARE_TYPES },
+  { key: "expires_on", label: "Годен до", kind: "date", types: CARE_TYPES },
+  { key: "wear_notes", label: "Как носить", kind: "long", max: 2000, types: WEARABLE },
+  { key: "care_notes", label: "Уход", kind: "long", max: 2000, types: WEARABLE },
+  { key: "why_this", label: "Почему эта", kind: "long", max: 2000 },
+  { key: "usage_notes", label: "Как использую", kind: "long", max: 2000 },
+  { key: "replace_when", label: "Когда менять", kind: "long", max: 1000 },
+  { key: "notes", label: "Заметки", kind: "long", max: 4000 },
+];
+export const LOOK_FIELDS = [
+  { key: "scenario", label: "Сценарий", kind: "long", max: 1000 },
+  { key: "seasons", label: "Сезон", kind: "seasons" },
+  { key: "weather", label: "Погода", kind: "text", max: 200 },
+  { key: "notes", label: "Заметки", kind: "long", max: 8000 },
+];
+
+export const isBlank = (value) => value === null || value === undefined || value === ""
+  || (Array.isArray(value) && !value.length);
+
+export const gapsOf = (item) => ITEM_FIELDS.filter((f) => (!f.types || f.types.includes(item.type))
+  && (!f.states || f.states.includes(item.state)) && isBlank(item[f.key]));
+export const lookGaps = (look) => LOOK_FIELDS.filter((f) => isBlank(look[f.key]));
+export const gapsWord = (n) => `${n} ${plural(n, "пустое", "пустых", "пустых")}`;
+
+/** What was typed into one empty field → {body} for a PATCH, {error}, or {} while there is nothing to save. */
+export function gapPatch(field, value, currency = "RUB") {
+  const typed = typeof value === "string" ? value.trim() : value;
+  if (isBlank(typed)) return {};
+  if (field.kind === "price") {
+    const price = parsePrice(typed);
+    if (Number.isNaN(price)) return { error: "Цена — только число" };
+    return price === null ? {} : { body: { [field.key]: price, currency } };
+  }
+  if (field.kind === "count") {
+    const count = parseCount(typed);
+    return Number.isNaN(count) ? { error: `${field.label} — целое число` } : { body: { [field.key]: count } };
+  }
+  return { body: { [field.key]: field.number ? Number(typed) : typed } };
+}
+
 // ── card and profile ─────────────────────────────────────────────────────────
 
 export const day = (iso) => (iso ? iso.slice(0, 10).split("-").reverse().join(".") : "");

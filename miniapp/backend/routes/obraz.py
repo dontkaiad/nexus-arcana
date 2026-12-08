@@ -121,6 +121,13 @@ class AnalogBody(_Body):
     shop: Optional[str] = None
 
 
+class LookBody(_Body):
+    scenario: Optional[str] = None
+    seasons: Optional[List[str]] = None
+    weather: Optional[str] = None
+    notes: Optional[str] = None
+
+
 class RoutineBody(_Body):
     name: Optional[str] = None
     steps: Optional[List[Any]] = None          # strings or {order, text, item_id?}
@@ -334,12 +341,17 @@ async def delete_measurement(measurement_id: int, user_id: str = Depends(_owner)
     return {"ok": True}
 
 
-# ── outfit formulas and guides (read only: they come from the import) ────────
+# ── outfit formulas and guides (they come from the import) ───────────────────
 
 @router.get("/obraz/looks")
 async def looks(user_id: str = Depends(_owner)) -> Dict[str, Any]:
     rows = await _run(repo.list_looks, user_id)
     return {"total": len(rows), "looks": rows}
+
+
+@router.patch("/obraz/looks/{look_id}")
+async def update_look(look_id: int, body: LookBody, user_id: str = Depends(_owner)) -> Dict[str, Any]:
+    return _found(await _run(repo.update_look, user_id, look_id, body.sent()), "look")
 
 
 @router.get("/obraz/guides")

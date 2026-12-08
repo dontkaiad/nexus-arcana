@@ -1,11 +1,12 @@
 import React, { useState } from "react";
 import { api } from "./api.js";
 import {
-  AVAILABILITY, CONDITIONS, CURRENCIES, costText, rateNote, PRIORITIES, ROLES, SEASONS, STATES, TYPES, VERDICTS, bucketOf, day, fieldLabel,
-  historyOf, isHttpUrl, parsePrice, promoText, shopFromUrl, showValue, today,
+  AVAILABILITY, CONDITIONS, CURRENCIES, costText, rateNote, PRIORITIES, ROLES, STATES, TYPES, VERDICTS, bucketOf, day, fieldLabel, gapsOf,
+  historyOf, isHttpUrl, parsePrice, promoText, seasonsText, shopFromUrl, showValue, today,
 } from "./logic.js";
 import Select, { choices } from "./Select.jsx";
 import { ConfirmButton, Dot, ErrorNote, Field, Icon } from "./ui.jsx";
+import Unfilled from "./Unfilled.jsx";
 
 function Block({ label, children }) {
   return (
@@ -166,7 +167,7 @@ export function CardActions({ onEdit }) {
 }
 
 /** `item` is the full card from GET /items/{id} (links, analogs, analog_of). */
-export default function ItemCard({ item, allItems, changed, onOpen }) {
+export default function ItemCard({ item, allItems, materials, changed, onOpen }) {
   const bucket = bucketOf(item);
   const texts = [["Как носить", item.wear_notes], ["Уход", item.care_notes], ["Почему эта", item.why_this],
     ["Как использую", item.usage_notes], ["Состав", item.composition], ["Когда менять", item.replace_when], ["Заметки", item.notes]].filter(([, text]) => text);
@@ -174,7 +175,7 @@ export default function ItemCard({ item, allItems, changed, onOpen }) {
     ["Порядок в рутине", item.routine_order], ["Вскрыто", day(item.opened_on)], ["Годен до", day(item.expires_on)]]
     .filter(([, value]) => value);
   const extra = Object.entries(item.attrs || {});
-  const facts = [item.brand, item.color, item.size ? `размер ${item.size}` : "", item.material, item.seasons.map((s) => SEASONS[s]).join(", ")].filter(Boolean);
+  const facts = [item.brand, item.color, item.size ? `размер ${item.size}` : "", item.material, seasonsText(item.seasons)].filter(Boolean);
   return (
     <div className="item-card">
       <div className="item-head">
@@ -216,6 +217,8 @@ export default function ItemCard({ item, allItems, changed, onOpen }) {
           <div className="history-row" key={row.what}><span className="accent">{row.what}</span> <span>· {row.when}</span></div>
         ))}
       </Block>
+      <Unfilled fields={gapsOf(item)} materials={materials} wishlist={item.state === "wishlist"}
+        save={async (body) => { await api(`/items/${item.id}`, { method: "PATCH", body }); await changed(); }} />
     </div>
   );
 }
