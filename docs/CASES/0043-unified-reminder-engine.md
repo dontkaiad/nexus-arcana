@@ -2,7 +2,7 @@
 
 - **Status:** Accepted
 - **Date:** 2026-11-16
-- **Relates to:** ADR-0023 (recurring works), AUDIT_works_vs_tasks_parity (debt item 4), issues #69, #206, #210, #212, #306
+- **Relates to:** ADR-0023 (recurring works), AUDIT_works_vs_tasks_parity (debt item 4), issues #69, #206, #210, #212, #306, #370
 - **Code conforms to:** `core/reminder_scheduler.py`, `arcana/reminder_adapter.py`, `nexus/handlers/tasks.py` (`_flow`),
   `arcana/bot.py`, `arcana/repos/pg_works_repo.py`, `alembic/versions/f5b7c9d1e346_works_duration_source.py`, `core/duration.py`,
   `tests/test_reminder_parity.py`
@@ -44,11 +44,27 @@
    duration is user-set, and `tests/test_reminder_parity.py` pins both sides (user → end of the task, auto → the deadline itself).
    Not covered: reply-edit of a work card ("длительность 2 часа" as a reply) and `work_relation` (links, never user-set) do not write a duration.
 
+9. **A recurring series without an answer does not stand until a restart** (#370). `restore(periodic=True)` used to skip every
+   recurring reminder in pass 2, and the live "🔔" does not clear `reminder` on a recurring item, so an unanswered series stood
+   until the next real start. Now pass 2 asks `next_cycle_due` (reminder + one `next_cycle_anchored` step, canonical `repeat_time`
+   applied): inside the cycle the sweep stays silent (the live "🔔" is out and an answer is awaited, no "Пропущено" on top of it);
+   once the next cycle's time has come it shifts the series with `shift_cycle`, writes it to PG first, then sends. `shift_cycle`
+   steps over every missed cycle at once, so three days of silence cost one message, not three. A restart after the shift sees a
+   future reminder (pass 1) and sends nothing. Same engine, so Nexus and Arcana both get it; pinned by three parity scenarios and a
+   frozen-clock three-day walk on both bots. Consequence worth knowing: with no answer at all a daily series alternates "🔔" (live) and
+   "⏰ Пропущено … переношу" (the sweep that moves it), at most one message per cycle. Startup (non-periodic) behaviour is unchanged.
+
 ## Trade-offs
 
 - A work created in the Mini App is armed up to 90 s later, not instantly. The alternative (an RPC between the two processes) adds a
   moving part for a delay nobody can notice.
 - The adapter is a class with ~15 hooks. A smaller protocol would hide the passes' real needs; the hooks mirror the SQL queries each repo already has.
+
+## Rejected
+
+- **A morning summary of tasks in Nexus** (one message a day with the top tasks and done / tomorrow / cancel buttons, #371, closed as
+  not planned). A morning summary already existed in April 2026 and was not read; a rebuilt one would be the same feature with the same
+  fate. Not to be proposed again: the live "🔔" / "⏰" pings of this engine stay the only proactive task messages.
 
 ## Rollback
 

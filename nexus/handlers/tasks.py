@@ -446,8 +446,9 @@ async def restore_reminders_on_startup(periodic: bool = False) -> None:
     """Восстановить APScheduler jobs из PG: проходы 1–4 (логика — в core.reminder_scheduler).
 
     ``periodic=True`` — интервальный re-arm каждые 90 с (#210): APScheduler теряет
-    in-memory job'ы при рестарте, pass 1/3/4 идемпотентны, а pass 2 для повторяющихся
-    в periodic-режиме пропускается (иначе «⏰ Пропущено» сразу после живого «🔔»)."""
+    in-memory job'ы при рестарте, pass 1/3/4 идемпотентны, а pass 2 для повторяющихся в
+    periodic-режиме молчит, пока идёт цикл (иначе «⏰ Пропущено» сразу после живого «🔔»), и сдвигает
+    серию, когда срок следующего цикла пришёл, а ответа нет."""
     await _flow.restore(periodic=periodic)
 
 

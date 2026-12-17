@@ -37,7 +37,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 from aiogram import Bot
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
-from core.recurrence import interval_label, next_cycle_date, parse_repeat_time
+from core.recurrence import interval_label, next_cycle_anchored, next_cycle_date, parse_repeat_time
 
 logger = logging.getLogger("core.reminder_scheduler")
 
@@ -138,6 +138,29 @@ def shift_cycle(repeat: str, repeat_time: Optional[str], reminder_wall: str, dea
             except ValueError:
                 break
     return new_reminder, new_deadline
+
+
+def next_cycle_due(repeat: str, repeat_time: Optional[str], reminder_wall: str, tz_offset: int,
+                   now: Optional[datetime] = None) -> bool:
+    """Наступил ли срок СЛЕДУЮЩЕГО цикла повторяющейся записи: напоминание + один шаг серии.
+
+    Нужен periodic re-arm: повторяющееся напоминание после живого «🔔» остаётся в PG прошедшим,
+    пока на него не ответят. Внутри цикла это «ждём ответа» и трогать серию нельзя; когда срок
+    следующего цикла пришёл, а ответа нет, серию надо сдвигать (``shift_cycle``), иначе она стоит
+    до рестарта. Шаг считается от ИСХОДНОГО срока (``next_cycle_anchored``), а не от «сегодня», и с тем
+    же каноническим временем, что у ``shift_cycle``. Не разобрать дату → False (не трогаем)."""
+    now = now or datetime.now(timezone.utc)
+    try:
+        cur = _wall_to_dt(reminder_wall, tz_offset)
+    except ValueError:
+        return False
+    _, ivl_days = parse_repeat_time(repeat_time or "")
+    nxt = next_cycle_anchored(cur, repeat, ivl_days, cur)   # now=cur → ровно один шаг от cur
+    canon = explicit_repeat_time(repeat_time)
+    if canon:
+        h, m = map(int, canon.split(":"))
+        nxt = nxt.replace(hour=h, minute=m)
+    return nxt <= now
 
 
 @dataclass
@@ -541,7 +564,9 @@ class ReminderScheduler:
         return n
 
     async def _restore_missed(self, user_id, tg_id, tgids, tz, periodic) -> int:
-        """Проход 2: прошедшее напоминание — «⏰ Пропущено»."""
+        """Проход 2: прошедшее напоминание — «⏰ Пропущено».
+
+        Повторяющиеся: на старте сдвигаются всегда; в periodic — только когда пришёл срок следующего цикла."""
         ad, n = self.adapter, 0
         now_utc = datetime.now(timezone.utc)
         for raw in await ad.fetch_past_reminder(user_id):
@@ -578,8 +603,11 @@ class ReminderScheduler:
                     n += 1
                     continue
 
-                if periodic:
-                    continue  # повторяющиеся в periodic не трогаем — подхватит рестарт
+                # periodic: пока идёт цикл, живое «🔔» уже ушло и ответ ждём (молчим). Срок следующего
+                # цикла пришёл, а ответа нет — сдвигаем серию, иначе она стоит до рестарта.
+                # shift_cycle перешагивает ВСЕ пропущенные циклы за раз → одно сообщение, не по штуке за цикл.
+                if periodic and not next_cycle_due(repeat, item.repeat_time, item.reminder_wall, tz, now_utc):
+                    continue
 
                 # Повторяющаяся: СНАЧАЛА сдвинуть серию в PG, потом уведомить — если
                 # процесс перезапустят между send и записью, следующий restore увидит

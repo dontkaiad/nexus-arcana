@@ -116,6 +116,10 @@ class _Harness:
         norm = lambda w: w[:10] if w.endswith("T00:00") else w   # noqa: E731
         if reminder_wall:
             self.written["reminder"] = norm(reminder_wall)
+            # «PG» запоминает сдвиг: следующий restore (рестарт) видит уже новое напоминание
+            spec = self.specs.get(ITEM_ID)
+            if spec is not None and "T" in reminder_wall:
+                spec.reminder = datetime.strptime(reminder_wall[:16], "%Y-%m-%dT%H:%M").replace(tzinfo=MSK).astimezone(timezone.utc)
         if deadline_wall:
             self.written["deadline"] = norm(deadline_wall)
 
@@ -374,6 +378,26 @@ async def sc_periodic_skips_missed_recurring(h):
     await h.flow.restore(periodic=True)
 
 
+async def sc_periodic_shifts_an_unanswered_series(h):
+    """Прошёл целый цикл без ответа: periodic сдвигает серию на будущую дату и пишет ОДНО «Пропущено»."""
+    h.specs[ITEM_ID] = Spec(reminder=_now() - timedelta(days=1, minutes=10), repeat="Ежедневно")
+    await h.flow.restore(periodic=True)
+
+
+async def sc_periodic_three_days_without_an_answer_is_one_message(h):
+    """Три дня без ответа: серия сдвинута, сообщение одно (не по штуке за каждый пропущенный цикл)."""
+    h.specs[ITEM_ID] = Spec(reminder=_now() - timedelta(days=3, minutes=10), repeat="Ежедневно")
+    await h.flow.restore(periodic=True)
+
+
+async def sc_periodic_shift_then_restart_and_sweeps_stay_quiet(h):
+    """После сдвига в periodic ни рестарт, ни следующие sweep'ы не шлют ничего и не плодят jobs."""
+    h.specs[ITEM_ID] = Spec(reminder=_now() - timedelta(days=1, minutes=10), repeat="Ежедневно")
+    await h.flow.restore(periodic=True)
+    await h.flow.restore()
+    await h.flow.restore(periodic=True)
+
+
 async def sc_restart_shifts_missed_recurring(h):
     """Рестарт: пропущенное повторяющееся сдвигается на будущую дату + «Пропущено … переношу»."""
     h.specs[ITEM_ID] = Spec(reminder=_now() - timedelta(days=2), repeat="Ежедневно", repeat_time="10:00")
@@ -493,6 +517,8 @@ SCENARIOS = [
     sc_reminder_fires_and_clears, sc_closed_before_reminder_fires,
     sc_closed_before_deadline_fires, sc_closed_not_restored,
     sc_periodic_skips_missed_recurring, sc_restart_shifts_missed_recurring,
+    sc_periodic_shifts_an_unanswered_series, sc_periodic_three_days_without_an_answer_is_one_message,
+    sc_periodic_shift_then_restart_and_sweeps_stay_quiet,
     sc_recurring_without_reminder_revived, sc_periodic_rearms_future,
     sc_arm_reminder_wins_over_deadline,
     sc_restart_shift_keeps_times, sc_restart_shift_keeps_all_day, sc_restart_shift_canonical_time_wins,
@@ -577,6 +603,18 @@ async def test_closed_items_are_never_restored():
 async def test_periodic_does_not_report_missed_recurring():
     r = await _both(sc_periodic_skips_missed_recurring)
     assert r == {"jobs": [], "sent": [], "cleared": []}
+
+
+@pytest.mark.parametrize("scenario", [sc_periodic_shifts_an_unanswered_series,
+                                      sc_periodic_three_days_without_an_answer_is_one_message,
+                                      sc_periodic_shift_then_restart_and_sweeps_stay_quiet],
+                         ids=lambda f: f.__name__)
+async def test_periodic_moves_a_stuck_series_with_one_message(scenario):
+    r = await _both(scenario)
+    assert [c for c, _ in r["sent"]] == TG_IDS                 # одно сообщение, в оба чата (два аккаунта)
+    assert all(t.startswith("⏰ <b>Пропущено") for _, t in r["sent"])
+    assert len(r["jobs"]) == 1 and r["jobs"][0][0] == "reminder"
+    assert r["jobs"][0][1] > _wall(_now())                      # серия уехала в будущее, не стоит
 
 
 async def test_restart_shifts_missed_recurring_and_says_so():

@@ -1,7 +1,7 @@
 # TASKS — data-model contract (Nexus ✅ Задачи)
 
 Code conforms to: b9d3367 (+ this change: #149 — notion_id column dropped). (+ #144: user_notion_id → user_id.) (+ #241/#242, 24cb626: `duration_min`, `shared` columns.) (+ #26x: per-message timezone override for deadline/reminder parsing; duration
-parseable at creation time, not just via later edit.) This spec describes the tasks data model as of
+parseable at creation time, not just via later edit.) (+ #370: periodic pass 2 moves an unanswered recurring series.) This spec describes the tasks data model as of
 that commit; update it in the same PR that changes the model.
 
 > Contract, not snapshot. Describes the persistent model, the guarantees of
@@ -200,10 +200,14 @@ once and use the same local variable throughout.
   interval sweep + the 120 s grace in `_schedule_reminder` mean a missed
   reminder arrives within ~90 s instead of on the next deploy. In `periodic` mode pass 1
   (re-arm future, `replace_existing`) and pass 3 (revive `reminder IS NULL`)
-  run as normal, and pass 2 handles missed **one-off** reminders; missed
-  **recurring** reminders are left for the next real startup — a periodic
-  pass 2 would fire «⏰ Пропущено … переношу» on top of the live «🔔
-  Напоминание» before the user answers.
+  run as normal, and pass 2 handles missed **one-off** reminders. A **recurring**
+  reminder is left alone while its cycle is running (a periodic pass 2 would
+  fire «⏰ Пропущено … переношу» on top of the live «🔔 Напоминание» before the
+  user answers); once the time of the **next cycle** has come
+  (`core.reminder_scheduler.next_cycle_due`: reminder + one step of the series)
+  and there was no answer, the series is shifted by `shift_cycle` (#370), so it
+  never stands until a restart. All missed cycles cost one message, and the shift
+  is written to PG before it is sent, so a restart afterwards sends nothing.
 - **`restore_reminders_on_startup` iterates distinct `user_id`s, not raw
   `allowed_ids`, and a reminder fans out to every TG chat of its owner**
   (#211). Kai's two Telegram accounts share one `user_id` (#202); the old
@@ -324,6 +328,8 @@ category resolution on completion also runs on Haiku
   `docs/specs/BOOKING.md`)
 - `core/booking/busy.py` — busy-interval length honors `duration_min` (#241)
 - `nexus/nexus_bot.py` — `reminder_resync` interval job (90 s, #210)
+- `core/reminder_scheduler.py` — `next_cycle_due`, `_restore_missed` periodic branch (#370)
+- `tests/test_recurring_unanswered.py` — three-day walk on both bots
 - `core/classifier.py` — `build_system` future-task-money → `note` rule;
   `type=task` schema `duration` field (#26x)
 - `nexus/handlers/finance.py` — `expense_from_task_note`, `_write_one_time_expense`
