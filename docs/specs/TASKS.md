@@ -1,7 +1,7 @@
 # TASKS — data-model contract (Nexus ✅ Задачи)
 
 Code conforms to: b9d3367 (+ this change: #149 — notion_id column dropped). (+ #144: user_notion_id → user_id.) (+ #241/#242, 24cb626: `duration_min`, `shared` columns.) (+ #26x: per-message timezone override for deadline/reminder parsing; duration
-parseable at creation time, not just via later edit.) (+ #370: periodic pass 2 moves an unanswered recurring series.) This spec describes the tasks data model as of
+parseable at creation time, not just via later edit.) (+ #370: periodic pass 2 moves an unanswered recurring series.) (+ #374: one shared completion path for recurring tasks, bot and Mini App.) This spec describes the tasks data model as of
 that commit; update it in the same PR that changes the model.
 
 > Contract, not snapshot. Describes the persistent model, the guarantees of
@@ -111,8 +111,9 @@ extracts/normalizes them — a leftover of the Notion-era interface.
 - **complete** — non-recurring: status → `Done`, reminder/deadline jobs
   removed. Recurring (see Invariants): status is held at `In progress`,
   `completed_at` ("Время завершения") stamped = now as the "done today"
-  marker, and `deadline`/`reminder` advanced to the next cycle
-  (`_handle_recurring_task_reset`).
+  marker, and `deadline`/`reminder` advanced to the next cycle. Bot and
+  Mini App share one path, `complete_recurring_task` (#374); see "Recurring
+  completion" below.
 - **reschedule** — reminders are APScheduler jobs keyed `reminder_{id}` /
   `deadline_{id}`, rebuilt (not stored) from the `reminder`/`deadline`
   columns. Timezone change re-shifts all future reminders
@@ -262,6 +263,26 @@ once and use the same local variable throughout.
   from these columns and rebuilt on startup; the columns are the source of
   truth, the jobs are disposable.
 
+## Recurring completion (#374)
+
+A task is recurring when it has a `repeat` code **or** a `repeat_time`;
+either is enough, and such a task is never set to `Done`.
+`complete_recurring_task` (bot callback and `POST /api/tasks/{id}/done`):
+
+- **Same-day guard** — `completed_at` already falls on today's date in the
+  user's timezone → `already_done`: no second shift, no journal row, no
+  streak update.
+- **Rule** — the anchor is the reminder, else the deadline. Anchor on a past
+  day or today → both dates move to the first cycle strictly after today
+  (`shift_cycle`; a series with no reminder gets one from `repeat_time`,
+  never earlier than tomorrow). Anchor on a later day → `marked`: dates stay,
+  only status, `completed_at`, journal and streaks are written.
+- **Jobs** — a shift re-arms the reminder/deadline jobs immediately; `marked`
+  leaves them alone.
+- **Listing** — `GET /api/tasks` returns `done_today` (recurring and
+  `completed_at` is today in the user's timezone) and `next_date`; the list
+  renders "✓ сегодня, следующий раз <date>", so the state survives a reload.
+
 ## Lifecycle / status model
 
 ```
@@ -312,7 +333,8 @@ category resolution on completion also runs on Haiku
   accept `duration_min` from `props["Длительность"]` (#26x)
 - `nexus/repos/tasks_repo.py` — repository seam (`clear_reminder`)
 - `nexus/handlers/tasks.py` — create/complete/recurring reset
-  (`_handle_recurring_task_reset`, `_handle_recurring_reminder_done`),
+  (`complete_recurring_task`, `shift_recurring_task`,
+  `_handle_recurring_task_reset`, `_handle_recurring_reminder_done`),
   `restore_reminders_on_startup` (`periodic` param — #210; pass 4 deadline
   re-arm — #212), `_schedule_reminder`/`_schedule_deadline_check` (`recipients`
   fan-out — #211), `_parse_repeat_time`, `_reschedule_all_for_tz`,
@@ -330,6 +352,7 @@ category resolution on completion also runs on Haiku
 - `nexus/nexus_bot.py` — `reminder_resync` interval job (90 s, #210)
 - `core/reminder_scheduler.py` — `next_cycle_due`, `_restore_missed` periodic branch (#370)
 - `tests/test_recurring_unanswered.py` — three-day walk on both bots
+- `tests/test_recurring_done_shift.py` — shared completion path, bot vs Mini App (#374)
 - `core/classifier.py` — `build_system` future-task-money → `note` rule;
   `type=task` schema `duration` field (#26x)
 - `nexus/handlers/finance.py` — `expense_from_task_note`, `_write_one_time_expense`
@@ -337,5 +360,6 @@ category resolution on completion also runs on Haiku
 - `nexus/handlers/streaks.py` — global daily streak
 - `core/subtasks_handler.py` — "📋 Подзадачи" factory router → 🗒️ Списки
 - `miniapp/backend/routes/tasks.py` — `GET /api/tasks`
-- `miniapp/backend/routes/writes.py` — completion write + streak updates
+- `miniapp/backend/routes/writes.py` — completion write; recurring goes through
+  `complete_recurring_task` (#374)
 - `miniapp/backend/routes/streaks.py` — per-task streak read/reset

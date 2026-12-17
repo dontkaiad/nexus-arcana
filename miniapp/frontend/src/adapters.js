@@ -307,6 +307,9 @@ export function adaptTasks(data) {
       rpt: ivl ? `🔄 ${ivl}` : undefined,
       streak: t.streak || 0,
       closedAt: t.closed_at || null,
+      // #374: повтор отмечен сегодня (по поясу пользователя) → «✓ сегодня, следующий раз …»
+      doneToday: !!t.done_today,
+      nextDate: t.next_date ? formatDate(t.next_date, 'full') : null,
       duration_min: t.duration_min != null ? t.duration_min : null,
     }
   })

@@ -96,5 +96,7 @@ def test_callers_pass_interval_from_repeat_time():
     import inspect
     import miniapp.backend.routes.writes as w
     import nexus.handlers.tasks as t
-    assert "interval_days=parse_repeat_time(repeat_time)[1]" in inspect.getsource(w.task_done)
-    assert "interval_days=_parse_repeat_time(" in inspect.getsource(t._handle_recurring_deadline_done)
+    # #374: per-task стрик пишет ОДНО общее ядро; бот и Mini App ходят только через него.
+    assert "interval_days=_parse_repeat_time(" in inspect.getsource(t.complete_recurring_task)
+    assert "complete_recurring_task" in inspect.getsource(w.task_done)
+    assert "complete_recurring_task" in inspect.getsource(t._handle_recurring_deadline_done)

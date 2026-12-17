@@ -153,36 +153,45 @@ async def task_done(
 ) -> dict[str, Any]:
     user_id = (await get_user_id(tg_id)) or ""
     task = await _load_owned_task(task_id, user_id)
-    # Повторяющаяся задача (есть «Время повтора») → In progress, не Done.
+    # Повторяющаяся — есть «Повтор» ИЛИ «Время повтора». Такая задача никогда не Done:
+    # серия идёт дальше (#374: без «Времени повтора» она раньше получала Done и умирала).
     repeat_time = (task.repeat_time or "").strip()
     repeat_kind = task.repeat if task.repeat not in ("Нет", None) else ""
     is_repeating = bool(repeat_time or repeat_kind)
-    new_status = "In progress" if repeat_time else "Done"
-    ok = await _tasks_pg_repo.set_status(task_id, new_status)
+
+    if is_repeating:
+        # ОДИН путь с ботом: журнал + стрики + сдвиг серии + перепланирование job.
+        from nexus.handlers.tasks import complete_recurring_task
+        _, tz_offset = await today_user_tz(tg_id)
+        try:
+            res = await complete_recurring_task(
+                task_id, task, repeat_kind or "Ежедневно", task.title,
+                uid=tg_id, chat_id=tg_id, tz_offset=int(tz_offset), source="miniapp",
+            )
+        except Exception as e:
+            logger.warning("complete_recurring_task failed for %s: %s", task_id[:8], e)
+            raise HTTPException(status_code=500, detail="failed to update status")
+        if res.outcome != "already_done":
+            verb = "🔄 Отметила" if res.outcome == "shifted" else "✓ Отметила"
+            nxt = f" · следующий раз {res.next_date}" if res.next_date else ""
+            await notify_user(tg_id, f"{verb}: <b>{_esc(task.title)}</b>{nxt}", bot="nexus")
+            # #73: погасить живую плашку-напоминание этой задачи в чате (если висит).
+            await clear_task_reminder(task_id, bot="nexus")
+        return {
+            "ok": True, "status": "In progress", "outcome": res.outcome,
+            "done_today": True, "next": res.next_date or None,
+        }
+
+    ok = await _tasks_pg_repo.set_status(task_id, "Done")
     if not ok:
         raise HTTPException(status_code=500, detail="failed to update status")
-    if new_status != "Done":      # Done уже записан журналом внутри set_status
-        await _tasks_pg_repo.record_completion(task_id, done_by=str(tg_id), source="miniapp")
+    # Done уже записан журналом внутри set_status
     now_utc = datetime.now(timezone.utc)
     try:
         await _tasks_pg_repo.set_props(task_id, {"Время завершения": _date(now_utc.isoformat())})
     except Exception as e:
         logger.warning("could not set completion time: %s", e)
-    today_local, tz_offset = await today_user_tz(tg_id)
-    if is_repeating:
-        try:
-            from core.recurrence import parse_repeat_time
-            from core.task_streaks import update_task_streak
-            update_task_streak(
-                user_id=tg_id,
-                task_id=task_id,
-                task_title=task.title,
-                repeat_kind=repeat_kind or "Каждый день",
-                today_local=today_local.isoformat(),
-                interval_days=parse_repeat_time(repeat_time)[1],
-            )
-        except Exception as e:
-            logger.warning("update_task_streak failed: %s", e)
+    _, tz_offset = await today_user_tz(tg_id)
     # #38 fix per TASKS_SPEC: глобальный дневной стрик инкрементируется
     # от ЛЮБОЙ Done-задачи (повторяющейся или нет).
     try:
@@ -194,17 +203,13 @@ async def task_done(
         )
     except Exception as e:
         logger.warning("update_streak failed: %s", e)
-    verb = "🔄 Отметила" if is_repeating else "✅ Готово"
-    await notify_user(tg_id, f"{verb}: <b>{_esc(task.title)}</b>", bot="nexus")
+    await notify_user(tg_id, f"✅ Готово: <b>{_esc(task.title)}</b>", bot="nexus")
     # #73: погасить живую плашку-напоминание этой задачи в чате (если висит).
     await clear_task_reminder(task_id, bot="nexus")
-    if not is_repeating:
-        # Одноразовая задача реально завершена (Done) — снимаем ещё не
-        # сработавшие reminder_/deadline_ jobs, иначе они всё равно
-        # пингуют позже. Повторяющиеся (→ In progress) job не трогаем: это
-        # штатное ожидание дедлайн-этапа (см. TASKS.md "complete").
-        _cancel_task_jobs(task_id)
-    return {"ok": True, "status": new_status}
+    # Одноразовая задача реально завершена (Done) — снимаем ещё не сработавшие
+    # reminder_/deadline_ jobs, иначе они всё равно пингуют позже.
+    _cancel_task_jobs(task_id)
+    return {"ok": True, "status": "Done"}
 
 
 @router.post("/tasks/{task_id}/reopen")

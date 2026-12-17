@@ -1112,6 +1112,168 @@ async def handle_last_task_clarify(
 # вверху файла под теми же приватными именами.
 
 
+@dataclass
+class RecurringDone:
+    """Итог «Сделано» на повторяющейся задаче — одинаковый для бота и Mini App.
+
+    outcome: ``shifted`` — серия сдвинута на следующий цикл; ``marked`` — напоминание уже на
+    один из следующих дней, дату не трогали, только отметили; ``already_done`` — сегодня уже
+    отмечено (повторный тап: ни сдвига, ни записи в журнал и стрик)."""
+    outcome: str
+    next_wall: str = ""        # ближайший следующий срок: 'YYYY-MM-DD[THH:MM]' или ''
+    new_reminder: str = ""
+    new_deadline: str = ""
+    status: str = "In progress"
+
+    @property
+    def next_date(self) -> str:
+        return self.next_wall[:10]
+
+
+def _next_wall_of(reminder_wall: str, deadline_wall: str) -> str:
+    """Ближайший следующий срок серии для показа: дедлайн, иначе напоминание."""
+    return deadline_wall or reminder_wall or ""
+
+
+async def shift_recurring_task(
+    task_id: str,
+    task,
+    repeat: str,
+    title: str,
+    *,
+    tz_offset: int,
+    chat_id: int,
+    now: Optional[datetime] = None,
+) -> RecurringDone:
+    """Сдвиг повторяющейся задачи после «Сделано» — ОДНА реализация для бота и Mini App.
+
+    Правило (#374): напоминание (нет его — дедлайн) в прошлом или сегодня → следующий цикл
+    СТРОГО после сегодняшнего дня (``shift_cycle``); в один из следующих дней → даты не
+    трогаем, только отмечаем. Статус всегда «In progress» (повтор никогда не Done), «Время
+    завершения» = сейчас по поясу пользователя — маркер «выполнено сегодня». Сдвиг сразу
+    перепланирует jobs. Журнал и стрики здесь не пишутся — см. ``complete_recurring_task``."""
+    tz = timezone(timedelta(hours=tz_offset))
+    now_local = (now or datetime.now(timezone.utc)).astimezone(tz)
+    today = now_local.strftime("%Y-%m-%d")
+
+    current_deadline = task.deadline if task else ""
+    current_reminder = task.reminder if task else ""
+    # Даты — локальные настенные, «весь день» остаётся датой (см. _deadline_wall).
+    deadline_wall = _deadline_wall(task, tz_offset) if task else ""
+    reminder_wall = _to_local_wall(current_reminder, tz_offset) if current_reminder else ""
+
+    anchor = reminder_wall or deadline_wall
+    if anchor and anchor[:10] > today:
+        outcome, new_reminder, new_deadline = "marked", reminder_wall, deadline_wall
+    else:
+        outcome = "shifted"
+        # ЕДИНАЯ логика сдвига серии (core.reminder_scheduler.shift_cycle): время дедлайна и
+        # напоминания сохраняется; нет напоминания → первый future-run из «Времени повтора».
+        new_reminder, new_deadline = shift_cycle(
+            repeat, task.repeat_time if task else "", reminder_wall, deadline_wall,
+            tz_offset, now=now_local)
+        if new_reminder and new_reminder[:10] <= today:
+            # «Времени повтора» 16:00, отметили в 10:00 → первый запуск «сегодня в 16:00»;
+            # сегодняшний цикл только что закрыт, берём следующий день.
+            _ivl = _parse_repeat_time(task.repeat_time if task else "")[1]
+            new_reminder = _next_cycle_date(new_reminder, repeat, tz_offset, _ivl)
+
+    # v1.2.5 (bug #1): повтор после «Сделано» остаётся «In progress» (никогда не Done);
+    # «Время завершения» по поясу пользователя — маркер «выполнено сегодня».
+    completed_now = now_local.strftime("%Y-%m-%dT%H:%M:%S") + "{:+03d}:00".format(tz_offset)
+    update_props = {
+        "Статус": _status("In progress"),
+        "Время завершения": _date(completed_now),
+    }
+    if outcome == "shifted":
+        if current_deadline and new_deadline:
+            update_props["Дедлайн"] = _date_with_tz(new_deadline, tz_offset)
+        if new_reminder:
+            update_props["Напоминание"] = _date_with_tz(new_reminder, tz_offset)
+    await _repo.set_props(task_id, update_props)
+
+    if outcome == "shifted" and _scheduler:
+        # Пересоздать scheduler jobs с новыми датами
+        if new_reminder:
+            try:
+                _scheduler.remove_job(f"reminder_{task_id}")
+            except Exception:
+                pass
+            await _schedule_reminder(chat_id, title, new_reminder, task_id, tz_offset)
+        # Дедлайн: если есть напоминалка — пинг по дедлайну не нужен (issue #69)
+        if current_deadline and new_deadline:
+            try:
+                _scheduler.remove_job(f"deadline_{task_id}")
+            except Exception:
+                pass
+            if not new_reminder:
+                await _schedule_deadline_check(chat_id, title, new_deadline, task_id, tz_offset,
+                                                duration_min=task.duration_min if task else None)
+
+    return RecurringDone(outcome, _next_wall_of(new_reminder, new_deadline),
+                         new_reminder, new_deadline)
+
+
+async def complete_recurring_task(
+    task_id: str,
+    task,
+    repeat: str,
+    title: str,
+    *,
+    uid: int,
+    chat_id: int,
+    tz_offset: int,
+    source: str,
+    now: Optional[datetime] = None,
+) -> RecurringDone:
+    """«Сделано» на повторяющейся задаче: журнал + стрики + сдвиг. Общий путь бота и Mini App (#374).
+
+    Повторный тап в тот же день по поясу пользователя (``completed_at`` уже сегодня) → ``already_done``:
+    без второго сдвига и без записи в журнал и стрики."""
+    tz = timezone(timedelta(hours=tz_offset))
+    now_local = (now or datetime.now(timezone.utc)).astimezone(tz)
+    today = now_local.strftime("%Y-%m-%d")
+
+    done_raw = getattr(task, "completed_at", "") if task else ""
+    if done_raw and _to_local_wall(done_raw, tz_offset)[:10] == today:
+        return RecurringDone(
+            "already_done",
+            _next_wall_of(
+                _to_local_wall(task.reminder, tz_offset) if task.reminder else "",
+                _deadline_wall(task, tz_offset)),
+        )
+
+    try:
+        await _repo.set_in_progress(task_id)
+        await _repo.record_completion(task_id, done_by=str(uid or ""), source=source)
+    except Exception as e:
+        logger.warning("complete_recurring_task: journal/status failed: %s", e)
+
+    # #38 per TASKS_SPEC: дневной стрик — от ЛЮБОЙ «Сделано», включая повторяющиеся.
+    if uid:
+        try:
+            from nexus.handlers.streaks import update_streak
+            await update_streak(uid, tz_offset, source=f"{source}_recurring_done", task_id=task_id)
+        except Exception as e:
+            logger.debug("recurring streak update error: %s", e)
+        # per-task стрик (core/task_streaks.py) — один и тот же из бота и из Mini App.
+        try:
+            from core.task_streaks import update_task_streak
+            update_task_streak(
+                user_id=uid,
+                task_id=task_id,
+                task_title=title,
+                repeat_kind=repeat or "Ежедневно",
+                today_local=today,
+                interval_days=_parse_repeat_time(getattr(task, "repeat_time", "") or "")[1],
+            )
+        except Exception as e:
+            logger.debug("per-task streak update error: %s", e)
+
+    return await shift_recurring_task(
+        task_id, task, repeat, title, tz_offset=tz_offset, chat_id=chat_id, now=now_local)
+
+
 async def _handle_recurring_task_reset(
     message: Message,
     task_id: str,
@@ -1120,84 +1282,26 @@ async def _handle_recurring_task_reset(
     title: str,
     uid: int = 0,
 ) -> None:
-    """Сбросить повторяющуюся задачу: сдвинуть дедлайн/напоминание, статус → Not started."""
+    """Сдвинуть повторяющуюся задачу (без журнала и стриков) и ответить в чат."""
     tz_offset = await _get_user_tz(uid)
-
-    current_deadline = task.deadline if task else ""
-    current_reminder = task.reminder if task else ""
-    # Даты — локальные настенные, «весь день» остаётся датой (см. _deadline_wall).
-    deadline_wall = _deadline_wall(task, tz_offset) if task else ""
-    reminder_wall = _to_local_wall(current_reminder, tz_offset) if current_reminder else ""
-
-    # Если напоминание уже в будущем (сдвинуто restore_reminders_on_startup) — не двигать повторно
-    now = datetime.now(timezone(timedelta(hours=tz_offset)))
-    _already_future = False
-    if reminder_wall:
-        try:
-            rem_dt = datetime.strptime(_ensure_datetime(reminder_wall), "%Y-%m-%dT%H:%M").replace(
-                tzinfo=timezone(timedelta(hours=tz_offset))
-            )
-            if rem_dt > now:
-                _already_future = True
-                logger.info("_handle_recurring_task_reset: reminder %s already in future, skipping advance", current_reminder)
-        except ValueError:
-            pass
-
-    if _already_future:
-        new_reminder = reminder_wall
-        new_deadline = deadline_wall
-    else:
-        # ЕДИНАЯ логика сдвига серии (core.reminder_scheduler.shift_cycle): время дедлайна и
-        # напоминания сохраняется; нет напоминания → первый future-run из «Времени повтора».
-        new_reminder, new_deadline = shift_cycle(
-            repeat, task.repeat_time if task else "", reminder_wall, deadline_wall, tz_offset)
-
-    # v1.2.5 (bug #1): повторяющаяся задача после клика «Сделано» должна
-    # оставаться в «In progress» (а не сваливаться в Not started, как было),
-    # потому что повтор никогда полностью не Done. Дополнительно фиксируем
-    # «Время завершения = now» — это маркер для Mini App «выполнено сегодня»,
-    # чтобы расписание скрыло задачу до следующей итерации.
-    # По личному tz пользователя (tz_offset уже вычислен выше) — маркер «выполнено
-    # сегодня» в Mini App должен совпадать с ЕГО днём, не серверным.
-    _ct = datetime.now(timezone(timedelta(hours=tz_offset)))
-    completed_now = _ct.strftime("%Y-%m-%dT%H:%M:%S") + "{:+03d}:00".format(tz_offset)
-    update_props = {
-        "Статус": _status("In progress"),
-        "Время завершения": _date(completed_now),
-    }
-    if current_deadline and new_deadline:
-        update_props["Дедлайн"] = _date_with_tz(new_deadline, tz_offset)
-    if new_reminder:
-        update_props["Напоминание"] = _date_with_tz(new_reminder, tz_offset)
-
     try:
-        await _repo.set_props(task_id, update_props)
-        next_display = (new_deadline[:10] if new_deadline else new_reminder[:10] if new_reminder else "?")
-
-        # Пересоздать scheduler jobs с новыми датами
-        chat_id = message.chat.id
-        if _scheduler:
-            # Напоминание
-            if new_reminder:
-                try:
-                    _scheduler.remove_job(f"reminder_{task_id}")
-                except Exception:
-                    pass
-                await _schedule_reminder(chat_id, title, new_reminder, task_id, tz_offset)
-            # Дедлайн: если есть напоминалка — пинг по дедлайну не нужен (issue #69)
-            if current_deadline and new_deadline:
-                try:
-                    _scheduler.remove_job(f"deadline_{task_id}")
-                except Exception:
-                    pass
-                if not new_reminder:
-                    await _schedule_deadline_check(chat_id, title, new_deadline, task_id, tz_offset,
-                                                    duration_min=task.duration_min if task else None)
-
-        await message.answer(f"🔄 Повторяющаяся задача сброшена. Следующий раз: {next_display}")
+        res = await shift_recurring_task(
+            task_id, task, repeat, title, tz_offset=tz_offset, chat_id=message.chat.id)
     except Exception as e:
         logger.error("_handle_recurring_task_reset error: %s", e)
         await message.answer("⚠️ Ошибка обновления повторяющейся задачи.")
+        return
+    await _answer_recurring_done(message, res)
+
+
+async def _answer_recurring_done(message: Message, res: RecurringDone) -> None:
+    nxt = res.next_date or "?"
+    if res.outcome == "already_done":
+        await message.answer(f"✓ Сегодня уже отмечено. Следующий раз: {nxt}")
+    elif res.outcome == "marked":
+        await message.answer(f"✓ Отмечено. Следующий раз: {nxt}")
+    else:
+        await message.answer(f"🔄 Повторяющаяся задача сброшена. Следующий раз: {nxt}")
 
 
 async def _handle_recurring_reminder_done(
@@ -1238,43 +1342,18 @@ async def _handle_recurring_deadline_done(
     title: str,
     uid: int = 0,
 ) -> None:
-    """Повторяющаяся задача: отмечена выполненной → In progress (остаётся видимой),
-    затем сброс дедлайна на следующий цикл."""
+    """Повторяющаяся задача отмечена выполненной (бот): общий путь с Mini App —
+    ``complete_recurring_task`` (журнал + стрики + сдвиг), затем ответ в чат."""
+    tz_offset = await _get_user_tz(uid) or 3
     try:
-        await _repo.set_in_progress(task_id)
-        await _repo.record_completion(task_id, done_by=str(uid or ""), source="bot")
+        res = await complete_recurring_task(
+            task_id, task, repeat, title, uid=uid, chat_id=message.chat.id,
+            tz_offset=tz_offset, source="bot")
     except Exception as e:
-        logger.warning("_handle_recurring_deadline_done: failed to set In progress: %s", e)
-    # #38 fix per TASKS_SPEC: дневной стрик считается от ЛЮБОЙ Done-задачи,
-    # включая повторяющиеся. Раньше recurring-путь возвращался не дёрнув
-    # update_streak — счётчик пропускал день.
-    if uid:
-        tz = await _get_user_tz(uid) or 3
-        try:
-            from nexus.handlers.streaks import update_streak
-            await update_streak(uid, tz, source="bot_recurring_done", task_id=task_id)
-        except Exception as e:
-            logger.debug("recurring streak update error: %s", e)
-        # per-task стрик (core/task_streaks.py) раньше писался ТОЛЬКО из
-        # Mini App (miniapp/backend/routes/writes.py) — бот отмечал только
-        # общий дневной стрик выше. Из-за этого per-task стрик повторяющейся
-        # задачи никогда не продлевался при завершении через бота: следующий
-        # visit /api/streaks видел устаревший last_done_date и обнулял
-        # current через reset_broken_streaks. Зеркалим Mini App-путь здесь.
-        try:
-            from core.task_streaks import update_task_streak
-            today_local = datetime.now(timezone(timedelta(hours=tz))).strftime("%Y-%m-%d")
-            update_task_streak(
-                user_id=uid,
-                task_id=task_id,
-                task_title=title,
-                repeat_kind=repeat or "Ежедневно",
-                today_local=today_local,
-                interval_days=_parse_repeat_time(getattr(task, "repeat_time", "") or "")[1],
-            )
-        except Exception as e:
-            logger.debug("per-task streak update error: %s", e)
-    await _handle_recurring_task_reset(message, task_id, task, repeat, title, uid)
+        logger.error("_handle_recurring_deadline_done error: %s", e)
+        await message.answer("⚠️ Ошибка обновления повторяющейся задачи.")
+        return
+    await _answer_recurring_done(message, res)
 
 
 # ── Handlers ───────────────────────────────────────────────────────────────────

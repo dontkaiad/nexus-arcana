@@ -49,8 +49,8 @@ def test_task_done_one_shot_cancels_scheduler_jobs():
 
 
 def test_task_done_recurring_does_not_cancel_scheduler_jobs():
-    """Recurring task done (reminder step) → In progress, waiting for the
-    deadline stage — the still-pending deadline job must stay armed."""
+    """Recurring task done → In progress and shifted to the next cycle (#374): the one-shot
+    ``_remove_task_jobs`` must not run — the shift re-arms the jobs instead."""
     task = PgTask(id="task-2", title="полить цветы", user_id=FAKE_USER_ID,
                   repeat="Ежедневно", repeat_time="10:00")
     remove_jobs = MagicMock()
@@ -66,6 +66,9 @@ def test_task_done_recurring_does_not_cancel_scheduler_jobs():
                    AsyncMock(return_value=FAKE_USER_ID)), \
              patch("core.task_streaks.update_task_streak", MagicMock()), \
              patch("nexus.handlers.streaks.update_streak", AsyncMock(return_value=None)), \
+             patch("nexus.handlers.tasks._repo.set_in_progress", AsyncMock()), \
+             patch("nexus.handlers.tasks._repo.record_completion", AsyncMock(return_value=True)), \
+             patch("nexus.handlers.tasks._repo.set_props", AsyncMock()), \
              patch("nexus.handlers.tasks._remove_task_jobs", remove_jobs):
             r = _client().post("/api/tasks/task-2/done")
         assert r.status_code == 200

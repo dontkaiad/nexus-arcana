@@ -86,6 +86,15 @@ def _serialize_pg_task(task: PgTask, today_date, tz_offset: int) -> dict:
 
     repeat = task.repeat if task.repeat not in ("Нет", "", None) else None
 
+    # #374: повторяющаяся задача, отмеченная СЕГОДНЯ по поясу пользователя. Список показывает
+    # её как «✓ сегодня, следующий раз <дата>» — признак живёт в PG (completed_at), поэтому
+    # переживает обновление страницы.
+    done_today = bool(
+        (repeat or (task.repeat_time or "").strip())
+        and task.completed_at
+        and to_local_date(task.completed_at, tz_offset) == today_date
+    )
+
     return {
         "id": task.id,
         "title": task.title,
@@ -103,6 +112,8 @@ def _serialize_pg_task(task: PgTask, today_date, tz_offset: int) -> dict:
         "repeat_time": task.repeat_time or None,
         "reminder_min": _compute_reminder_min(deadline_raw, reminder_raw),
         "closed_at": closed_at,
+        "done_today": done_today,
+        "next_date": (deadline_local or reminder_local).isoformat() if (deadline_local or reminder_local) else None,
         "streak": None,
         "duration_min": task.duration_min,
         "cat_id": task.cat_id,

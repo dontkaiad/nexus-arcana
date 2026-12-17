@@ -1276,7 +1276,7 @@ function NxTasks({ s, openTask, taskClosedSig }) {
           : <Empty s={s} emoji="🌿" title="Чилл" text="Активных задач нет." />
       )}
       {!loading && !error && list.map((t) => (
-        <div key={t.id} className={`task glass${(t.status === "done" || t.status === "cancelled") ? " done" : ""}${removing[t.id] ? " removing" : ""}`} onClick={() => !removing[t.id] && openTask(t)} style={{ cursor: "pointer" }}>
+        <div key={t.id} className={`task glass${(t.status === "done" || t.status === "cancelled" || t.doneToday) ? " done" : ""}${removing[t.id] ? " removing" : ""}`} onClick={() => !removing[t.id] && openTask(t)} style={{ cursor: "pointer" }}>
           <div className="body">
             <div className="title">{t.title}</div>
             <div className="meta">
@@ -1293,6 +1293,9 @@ function NxTasks({ s, openTask, taskClosedSig }) {
               {t.rpt && <span>{t.rpt}</span>}
               {t.status === "done" && <span>✓ сделано</span>}
               {t.status === "cancelled" && <span>✕ отменено</span>}
+              {t.doneToday && t.status !== "done" && (
+                <span>✓ сегодня{t.nextDate ? `, следующий раз ${t.nextDate}` : ""}</span>
+              )}
             </div>
           </div>
           {t.cat && <div className="cat-badge">{String(t.cat).split(" ")[0]}</div>}
