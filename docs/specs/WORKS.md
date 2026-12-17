@@ -14,7 +14,7 @@ single parse, sister to `nexus/handlers/tasks.py:_get_effective_tz`, see
 column — free-form details (расходники/карты/пожелания клиента/context) that
 don't fit title/category/priority/client; Kai reported a detailed "работа"
 saving only title+date, root cause was there was nowhere structural to put
-the rest.) (+ 845279d: the work↔event link is stated as many-to-one, matching
+the rest.) (+ #375: "done" on a recurring work shifts the series, one code path for bot and Mini App.) (+ 845279d: the work↔event link is stated as many-to-one, matching
 `link_practice_record`.) This
 spec describes the works data model as of that commit; update it in the same
 PR that changes the model.
@@ -135,6 +135,21 @@ Status is FK-backed (`work_status`); `archived` is a status code (added in
 `o5h6i7j8k9l0`), not a separate boolean. `deadline`/`reminder` are scheduling
 attributes; reminder jobs are derived from the columns, not stored.
 
+### Recurring works
+
+A work with a `repeat` code other than "Нет" is a series: "done" never moves
+it to `done`. `arcana.handlers.work_reminder_kb.complete_recurring_work` is the
+single implementation, used by the ✅ reminder button, the text "сделала …",
+finishing a checklist whose parent is the work, and the Mini App
+`POST …/works/{id}/done` (#375). The shift-or-mark decision is
+`core.reminder_scheduler.plan_done_shift`, shared with Nexus tasks (see
+TASKS.md): anchor = reminder, else deadline; an anchor on a later day only
+marks, otherwise the next cycle lands strictly after today and the work stays
+`open` (`reschedule_cycle`). A second "done" the same day therefore writes
+nothing. No streaks for works (ADR-0023). In the Mini App process the Arcana
+reminder flow is not initialised; the periodic re-arm of the Arcana process
+sets the jobs (≤90 s). One-shot works are closed by `mark_done` as before.
+
 ## Callers
 
 - Bot — `arcana/handlers/works.py`, `arcana/handlers/work_preview.py`
@@ -179,6 +194,9 @@ Reads/writes are pure SQL.
 - `arcana/repos/pg_works_repo.py` — `PgWorksRepo` (create/status/deadline/mark_done),
   `list_by_client` (all statuses, #154 C4)
 - `arcana/repos/works_repo.py` — seam + `Work` object
+- `arcana/handlers/work_reminder_kb.py` — `complete_recurring_work` (#375)
+- `core/reminder_scheduler.py` — `plan_done_shift`
+- `tests/test_arcana_work_done_entries.py` — bot and Mini App end in the same state (#375)
 - `arcana/handlers/works.py`, `arcana/handlers/work_preview.py` — Haiku parse + preview;
   `work_preview.get_effective_tz` (#26x)
 - `core/location.py` — `resolve_offset`, `get_user_tz` (#26x)

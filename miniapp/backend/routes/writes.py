@@ -1214,6 +1214,20 @@ async def arcana_work_done(
     w = await _works_pg_repo.find_by_id(work_id)
     if not w:
         raise HTTPException(status_code=404, detail="work not found")
+    if (w.repeat or "Нет") != "Нет":
+        # Повторяющаяся работа: «Готово» сдвигает серию, а не закрывает её (#375). ОДНА логика с ботом.
+        from arcana.handlers.work_reminder_kb import complete_recurring_work
+        _, tz_offset = await today_user_tz(tg_id)
+        try:
+            outcome, nxt = await complete_recurring_work(
+                work_id, w, w.title, tz_offset=int(tz_offset), chat_id=tg_id, tg_id=tg_id)
+        except Exception as e:
+            logger.warning("complete_recurring_work failed for %s: %s", work_id, e)
+            raise HTTPException(status_code=500, detail="failed to update status")
+        if outcome == "shifted":
+            tail = f" · следующий раз {nxt}" if nxt else ""
+            await notify_user(tg_id, f"🔄 Отметила: <b>{_esc(w.title)}</b>{tail}", bot="arcana")
+        return {"ok": True, "status": "open", "outcome": outcome, "next": nxt or None}
     ok = await _works_pg_repo.set_status(work_id, "done")
     if not ok:
         raise HTTPException(status_code=500, detail="failed to update status")

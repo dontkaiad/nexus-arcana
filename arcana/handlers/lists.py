@@ -1191,6 +1191,25 @@ async def on_list_cross_no(query: CallbackQuery, user_id: str = "") -> None:
 async def on_complete_work(query: CallbackQuery, user_id: str = "") -> None:
     """Завершить работу после автозавершения всех подзадач."""
     work_id = query.data.replace("list_complete_work_", "")
+    # Повторяющаяся работа: чеклист закрыт = «Готово» за сегодня, серия идёт дальше (#375),
+    # тот же complete_recurring_work, что у кнопки напоминания и Mini App.
+    from arcana.repos.pg_works_repo import PgWorksRepo
+    _work = await PgWorksRepo().find_by_id(work_id)
+    if _work and _work.repeat and _work.repeat != "Нет":
+        from arcana.handlers.work_reminder_kb import complete_recurring_work
+        from core.shared_handlers import get_user_tz
+        tz_offset = int(await get_user_tz(query.from_user.id))
+        _, nxt = await complete_recurring_work(
+            work_id, _work, _work.title, tz_offset=tz_offset,
+            chat_id=query.message.chat.id, tg_id=query.from_user.id)
+        try:
+            await query.message.edit_reply_markup()
+        except Exception:
+            pass
+        await query.answer("✅ Отмечено!")
+        tail = f" Следующий раз: {nxt}" if nxt else ""
+        await query.message.reply(f"🔄 Повторяющаяся работа отмечена.{tail}")
+        return
     result = await _repo.mark_work_done(work_id)
     if result:
         try:
