@@ -29,7 +29,9 @@ from core.utils import cancel_button, secondary_button
 from core.task_reminder_msg import (
     save_task_reminder, delete_task_reminder, save_fired_reminder, get_fired_reminder, delete_fired_reminder,
 )
-from core.reminder_scheduler import ReminderAdapter, ReminderItem, ReminderScheduler, shift_cycle
+from core.reminder_scheduler import (
+    ReminderAdapter, ReminderItem, ReminderScheduler, plan_done_shift, shift_cycle,
+)
 from core.duration import parse_duration_minutes, format_duration
 from core.location import (
     CITY_TZ as _CITY_TZ,
@@ -1136,6 +1138,16 @@ def _next_wall_of(reminder_wall: str, deadline_wall: str) -> str:
     return deadline_wall or reminder_wall or ""
 
 
+def is_recurring_task(task) -> bool:
+    """Повторяющаяся ли задача: есть «Повтор» ИЛИ «Время повтора». ЕДИНЫЙ признак для всех мест,
+    которые закрывают задачу (кнопка, reply, текст, чеклист, трата, Mini App): повтор никогда не
+    получает Done — серия идёт дальше (#374, #376)."""
+    if not task:
+        return False
+    repeat = getattr(task, "repeat", "") or ""
+    return repeat not in ("", "Нет") or bool((getattr(task, "repeat_time", "") or "").strip())
+
+
 async def shift_recurring_task(
     task_id: str,
     task,
@@ -1155,7 +1167,6 @@ async def shift_recurring_task(
     перепланирует jobs. Журнал и стрики здесь не пишутся — см. ``complete_recurring_task``."""
     tz = timezone(timedelta(hours=tz_offset))
     now_local = (now or datetime.now(timezone.utc)).astimezone(tz)
-    today = now_local.strftime("%Y-%m-%d")
 
     current_deadline = task.deadline if task else ""
     current_reminder = task.reminder if task else ""
@@ -1163,21 +1174,10 @@ async def shift_recurring_task(
     deadline_wall = _deadline_wall(task, tz_offset) if task else ""
     reminder_wall = _to_local_wall(current_reminder, tz_offset) if current_reminder else ""
 
-    anchor = reminder_wall or deadline_wall
-    if anchor and anchor[:10] > today:
-        outcome, new_reminder, new_deadline = "marked", reminder_wall, deadline_wall
-    else:
-        outcome = "shifted"
-        # ЕДИНАЯ логика сдвига серии (core.reminder_scheduler.shift_cycle): время дедлайна и
-        # напоминания сохраняется; нет напоминания → первый future-run из «Времени повтора».
-        new_reminder, new_deadline = shift_cycle(
-            repeat, task.repeat_time if task else "", reminder_wall, deadline_wall,
-            tz_offset, now=now_local)
-        if new_reminder and new_reminder[:10] <= today:
-            # «Времени повтора» 16:00, отметили в 10:00 → первый запуск «сегодня в 16:00»;
-            # сегодняшний цикл только что закрыт, берём следующий день.
-            _ivl = _parse_repeat_time(task.repeat_time if task else "")[1]
-            new_reminder = _next_cycle_date(new_reminder, repeat, tz_offset, _ivl)
+    # Правило сдвига — общее для Задач и Работ (core.reminder_scheduler.plan_done_shift).
+    outcome, new_reminder, new_deadline = plan_done_shift(
+        repeat, task.repeat_time if task else "", reminder_wall, deadline_wall,
+        tz_offset, now=now_local)
 
     # v1.2.5 (bug #1): повтор после «Сделано» остаётся «In progress» (никогда не Done);
     # «Время завершения» по поясу пользователя — маркер «выполнено сегодня».
@@ -2396,7 +2396,7 @@ async def task_complete(call: CallbackQuery) -> None:
     await call.message.edit_reply_markup()
     await delete_task_reminder(task_id)
 
-    if repeat and repeat != "Нет":
+    if is_recurring_task(pg_task) or (repeat and repeat != "Нет"):
         # Повторяющаяся задача: различаем напоминание и дедлайн
         msg_text = call.message.text or ""
         is_deadline = "Дедлайн:" in msg_text
@@ -2420,6 +2420,39 @@ async def task_complete(call: CallbackQuery) -> None:
             await call.message.reply(f"{phrase}{title_line}{streak_line}")
         else:
             await call.answer("⚠️ Ошибка обновления", show_alert=True)
+
+async def handle_reminder_reply_done(msg: Message, task_id: str, title: str = "") -> None:
+    """Reply «сделано/готово/да/✅» на плашку напоминания = отметить задачу выполненной.
+
+    Повторяющаяся задача (#376) идёт тем же путём, что кнопка и Mini App
+    (``_handle_recurring_deadline_done`` → ``complete_recurring_task``): серия сдвигается, статус «In progress»,
+    повторный ответ в тот же день ничего не пишет. Одноразовая закрывается как раньше (Done)."""
+    import random
+    from nexus.handlers.utils import react
+    from core.task_reminder_msg import delete_task_reminder
+    uid = msg.from_user.id
+    task = None
+    try:
+        task = await _repo.retrieve_page(task_id)
+    except Exception as e:
+        logger.warning("handle_reminder_reply_done: retrieve_page failed: %s", e)
+    if is_recurring_task(task):
+        await delete_task_reminder(task_id)
+        await react(msg, "🔥")
+        await _handle_recurring_deadline_done(msg, task_id, task, task.repeat, title or task.title, uid)
+        return
+    result = await _repo.set_status(task_id, "Done")
+    if not result:
+        await msg.reply("⚠️ Ошибка обновления задачи.")
+        return
+    _remove_task_jobs(task_id)
+    await delete_task_reminder(task_id)
+    phrase = random.choice(_DONE_PHRASES)
+    title_line = f"\n✅ {title} — выполнено" if title else "\n✅ Выполнено"
+    streak_line = await _update_streak_line(uid, task_id)
+    await react(msg, "🔥")
+    await msg.reply(f"{phrase}{title_line}{streak_line}")
+
 
 @router.callback_query(F.data.startswith("task_failed_"))
 async def task_failed(call: CallbackQuery) -> None:
@@ -3308,7 +3341,7 @@ async def handle_task_done(message: Message, task_hint: str, user_id: str = "") 
         _, title, task_id, task = scored[0]
         repeat = task.repeat
         repeat_time = task.repeat_time
-        if (repeat and repeat != "Нет") or repeat_time:
+        if is_recurring_task(task):
             await _handle_recurring_deadline_done(message, task_id, task, repeat, title, uid)
             return
         result = await _repo.set_status(task_id, "Done")
@@ -3356,7 +3389,7 @@ async def task_done_select(call: CallbackQuery) -> None:
 
     await call.message.edit_reply_markup()
 
-    if (repeat and repeat != "Нет") or repeat_time:
+    if is_recurring_task(sel_task) or (repeat and repeat != "Нет") or repeat_time:
         await call.answer("✅ Выполнено!")
         await _handle_recurring_deadline_done(call.message, task_id, sel_task, repeat, title_text, uid)
         return
@@ -3403,7 +3436,7 @@ async def cb_done_multi_confirm(call: CallbackQuery) -> None:
         if task_id not in selected:
             continue
         repeat = task.repeat if task else "Нет"
-        if repeat and repeat != "Нет":
+        if is_recurring_task(task):
             await _handle_recurring_deadline_done(call.message, task_id, task, repeat, title, uid)
         else:
             result = await _repo.set_status(task_id, "Done")
@@ -3447,6 +3480,15 @@ async def on_task_cross(query: CallbackQuery) -> None:
             await query.message.edit_reply_markup(reply_markup=None)
         except Exception:
             pass
+        return
+    if is_recurring_task(task):
+        # Трата закрывает «сегодняшний» цикл, а не серию (#376): тот же путь, что у кнопки.
+        await query.answer(f"✅ {task.title} отмечена")
+        try:
+            await query.message.edit_reply_markup(reply_markup=None)
+        except Exception:
+            pass
+        await _handle_recurring_deadline_done(query.message, task_id, task, task.repeat, task.title, uid)
         return
     result = await _repo.set_status(task_id, "Done")
     if not result:
@@ -3781,6 +3823,12 @@ async def _apply_edit(
                 "архив": "Archived", "archived": "Archived", "отменено": "Archived",
             }
             real_status = _status_map.get(new_value.lower(), new_value)
+            if real_status == "Done" and is_recurring_task(page):
+                # «статус = готово» на повторе — это «Сделано» за сегодня, а не конец серии (#376).
+                _uid_e = message.from_user.id if message.from_user else 0
+                await _handle_recurring_deadline_done(
+                    message, page_id, page, page.repeat, page.title or label, _uid_e)
+                return
             await _repo.set_props(page_id, {"Статус": _status(real_status)})
             await message.answer(f"✏️ Статус{ctx_label}:\n📌 {label}\n📊 → {real_status}")
         elif field == "deadline":

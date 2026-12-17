@@ -1,7 +1,7 @@
 # TASKS — data-model contract (Nexus ✅ Задачи)
 
 Code conforms to: b9d3367 (+ this change: #149 — notion_id column dropped). (+ #144: user_notion_id → user_id.) (+ #241/#242, 24cb626: `duration_min`, `shared` columns.) (+ #26x: per-message timezone override for deadline/reminder parsing; duration
-parseable at creation time, not just via later edit.) (+ #370: periodic pass 2 moves an unanswered recurring series.) (+ #372: tasks-only calendar feed.) (+ #374: one shared completion path for recurring tasks, bot and Mini App.) (+ #373: reminder kept when a task is created from a button or from the Mini App form.) This spec describes the tasks data model as of
+parseable at creation time, not just via later edit.) (+ #370: periodic pass 2 moves an unanswered recurring series.) (+ #372: tasks-only calendar feed.) (+ #374: one shared completion path for recurring tasks, bot and Mini App.) (+ #373: reminder kept when a task is created from a button or from the Mini App form.) (+ #376: every "done" entry shares the recurring path; the shift rule lives in `plan_done_shift`.) This spec describes the tasks data model as of
 that commit; update it in the same PR that changes the model.
 
 > Contract, not snapshot. Describes the persistent model, the guarantees of
@@ -299,6 +299,16 @@ either is enough, and such a task is never set to `Done`.
   only status, `completed_at`, journal and streaks are written.
 - **Jobs** — a shift re-arms the reminder/deadline jobs immediately; `marked`
   leaves them alone.
+- **Entries** (#376) — every way to say "done" goes through it, recognised by
+  `is_recurring_task` (a `repeat` code or a `repeat_time`): the Mini App
+  endpoint, the ✅ button, a reply "сделано" to the reminder plate
+  (`handle_reminder_reply_done`), the text "сделала …", the pick-from-list and
+  multi-select buttons, closing a task from the finance cross-link, finishing
+  the parent task of a checklist, and a status edit to Done. One-shot tasks
+  still become `Done`. Direct `set_status(..., "Done")` calls are for one-shot
+  tasks only (`core/cat_health.py` closes its own visit tasks on purpose).
+- **Rule** — the shift-or-mark decision is `core.reminder_scheduler.plan_done_shift`,
+  shared with Arcana works (#375).
 - **Listing** — `GET /api/tasks` returns `done_today` (recurring and
   `completed_at` is today in the user's timezone) and `next_date`; the list
   renders "✓ сегодня, следующий раз <date>", so the state survives a reload.
@@ -375,6 +385,7 @@ category resolution on completion also runs on Haiku
 - `tests/test_recurring_unanswered.py` — three-day walk on both bots
 - `core/date_extract.py` — `strip_when_text`, `apply_daypart` (#373)
 - `tests/test_task_reminder_from_button_and_form.py` — button and form creation (#373)
+- `tests/test_done_entries_agree.py` — all entries end in the same state (#376)
 - `tests/test_recurring_done_shift.py` — shared completion path, bot vs Mini App (#374)
 - `core/classifier.py` — `build_system` future-task-money → `note` rule;
   `type=task` schema `duration` field (#26x)

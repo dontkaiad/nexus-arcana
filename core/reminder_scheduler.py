@@ -140,6 +140,32 @@ def shift_cycle(repeat: str, repeat_time: Optional[str], reminder_wall: str, dea
     return new_reminder, new_deadline
 
 
+def plan_done_shift(repeat: str, repeat_time: Optional[str], reminder_wall: str, deadline_wall: str,
+                    tz_offset: int, now: Optional[datetime] = None) -> Tuple[str, str, str]:
+    """Правило «Сделано» на повторяющейся записи — ОДНО для Задач Nexus и Работ Arcana, для бота и Mini App
+    (#374, #375). Вход/выход — локальные настенные строки.
+
+    Якорь — напоминание, а если его нет, дедлайн.
+      * якорь в один из СЛЕДУЮЩИХ дней (по поясу пользователя) → ``marked``: даты не трогаем, только отмечаем;
+        повторный тап после сдвига попадает сюда же, поэтому второго сдвига не бывает;
+      * якорь в прошлом или сегодня (или его нет) → ``shifted``: ``shift_cycle``, и новый срок строго
+        после сегодняшнего дня (запуск «сегодня позже» из «Времени повтора» — это уже закрытый цикл).
+
+    → (``'shifted'`` | ``'marked'``, напоминание, дедлайн)."""
+    tz = timezone(timedelta(hours=tz_offset))
+    now_local = (now or datetime.now(timezone.utc)).astimezone(tz)
+    today = now_local.strftime("%Y-%m-%d")
+    anchor = reminder_wall or deadline_wall
+    if anchor and anchor[:10] > today:
+        return "marked", reminder_wall, deadline_wall
+    new_reminder, new_deadline = shift_cycle(
+        repeat, repeat_time, reminder_wall, deadline_wall, tz_offset, now=now_local)
+    if new_reminder and new_reminder[:10] <= today:
+        _, ivl_days = parse_repeat_time(repeat_time or "")
+        new_reminder = next_cycle_date(new_reminder, repeat, tz_offset, ivl_days)
+    return "shifted", new_reminder, new_deadline
+
+
 def next_cycle_due(repeat: str, repeat_time: Optional[str], reminder_wall: str, tz_offset: int,
                    now: Optional[datetime] = None) -> bool:
     """Наступил ли срок СЛЕДУЮЩЕГО цикла повторяющейся записи: напоминание + один шаг серии.

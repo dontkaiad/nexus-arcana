@@ -1197,6 +1197,23 @@ async def on_complete_task(query: CallbackQuery, user_id: str = "") -> None:
     if not full_id:
         # fallback: use prefix as-is (may work for short UUIDs)
         full_id = id_prefix
+    # Повторяющаяся задача: чеклист закрыт = «Сделано» за сегодня, серия идёт дальше (#376).
+    from nexus.handlers.tasks import is_recurring_task, _handle_recurring_deadline_done
+    from nexus.repos.tasks_repo import _repo as _tasks_repo
+    _task = None
+    try:
+        _task = await _tasks_repo.retrieve_page(full_id)
+    except Exception:
+        _task = None
+    if is_recurring_task(_task):
+        try:
+            await query.message.edit_reply_markup()
+        except Exception:
+            pass
+        await query.answer("✅ Отмечено!")
+        await _handle_recurring_deadline_done(
+            query.message, full_id, _task, _task.repeat, _task.title, query.from_user.id)
+        return
     result = await _repo.mark_task_done(full_id)
     if result:
         try:
