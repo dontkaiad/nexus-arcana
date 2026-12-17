@@ -35,6 +35,7 @@ def _enabled() -> bool:
                 config.care_period_token or "", config.cats_write_token or "", config.booking_service_token or "",
                 config.mcp_write_token or "",          # токен чтения не равен токену записи (ADR-0039)
                 config.mcp_practice_token or "",       # и токену создания практики (ADR-0040)
+                config.mcp_memory_read_token or "",             # и токеном поиска по Памяти (ADR-0048)
             }
             and bool(config.mcp_read_owner_tg_id)
             and config.mcp_read_owner_tg_id in config.allowed_ids)

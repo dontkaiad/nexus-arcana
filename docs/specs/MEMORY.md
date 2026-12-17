@@ -9,6 +9,7 @@
 > (#6 / #205). Search: one hybrid path
 > (`core/memory_search.py`: Postgres FTS + pgvector → RRF → optional Haiku
 > rerank; ADR-0020/0021 as amended), exact ILIKE only on destructive paths.
+> (+ #379: `core/memory_search.py` takes an optional `topics` filter (`core/memory_mcp_scope.py`) for the read-only MCP search, ADR-0048.)
 > Update this spec in the same PR that changes the memory schema or search strategy.
 
 > Source of truth is the code, not Notion specs. Every statement is
@@ -444,8 +445,21 @@ name-matcher) → `search`.
 
 ---
 
+## MCP read access (ADR-0048)
+
+`POST /api/mcp/memory/search` (token `MCP_MEMORY_READ_TOKEN`, bearer only, query in the body) reads memory through
+`core.memory_search.answer(do_rerank=False, topics=TopicScope)`. `TopicScope.sql()` is appended to every query of the module
+(FTS, vector, direct person/cat, word-in-facts) before the top-k cut; callers that pass no `topics` are unchanged. Open topics are
+the names in `core.memory_mcp_scope` (people, preferences, work, home, pattern, insight, cats; health and ADHD only for facts about
+the owner); a closed, empty or unknown category and service keys are never returned. "Whose fact" is read from `person_id`
+(`people.is_self`), `cat_id`, `related_to` and the owner's other people by name; health vocabulary of a fact that is not provably the
+owner's hides it. Answer: at most 10 facts `{id, text, category, date}` in blocks by subject, plus a fixed note. No LLM call, no
+query or fact text in logs. See ADR-0048 for the contract and the measured reliability.
+
 ## Verify against code
 
+- `core/memory_mcp_scope.py`, `miniapp/backend/mcp_memory_auth.py`, `miniapp/backend/routes/mcp_memory.py` — MCP read access (#379)
+- `tests/test_mcp_memory_search.py` — topic filter, token, logs (#379)
 - `alembic/versions/j0c1d2e3f4g5_core_memories_pg.py` — table migration
 - `alembic/versions/bc23de45f012_drop_memories_value_text.py` — `value_text` dropped (#146)
 - `alembic/versions/cd34ef56a1b2_drop_dead_notion_id_columns.py` — `notion_id` dropped (#149)

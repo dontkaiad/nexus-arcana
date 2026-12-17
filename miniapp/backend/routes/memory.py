@@ -145,7 +145,7 @@ def _group_budget_memories(mems: list[Memory]) -> list[dict]:
 # _BUDGET_KEY_PREFIXES (сгруппированный вид), ни в EXCLUDED_CATEGORIES
 # (хранятся как «💰 Лимит», не «🎯 Цели») — без этой строки протекали сырой
 # карточкой «цель: … — 100000₽» в плоский список Памяти.
-EXCLUDED_KEY_PREFIXES = ("tz_", "city_", "impulse_windfall_", "цель_")
+from core.memory_mcp_scope import EXCLUDED_KEY_PREFIXES  # noqa: E402  (одно место: Mini App и MCP)
 
 # #49: канонический список категорий (из core/memory.py CATEGORIES,
 # без бюджетных/ADHD). Возвращаем всегда, чтобы фронт показывал все табы,

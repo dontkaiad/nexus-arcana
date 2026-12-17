@@ -41,6 +41,7 @@ from core.db import get_engine
 from core.people import owner_fact, person_label
 from core.rag import _embed, _vec_literal
 from core.repos.memories_table import memories
+from core.memory_mcp_scope import exc_name
 from core.repos.pg_memory_repo import Memory, _row_to_memory
 
 logger = logging.getLogger("core.memory_search")
@@ -134,12 +135,14 @@ def _person_sql(person_ids: Optional[Sequence[int]], params: dict, subject_self:
 
 
 def _fts_leg(query: str, scope: str, user_id: str, person_ids, n: int, subject_self: bool = False,
-             cat_ids=None) -> List[int]:
+             cat_ids=None, topics=None) -> List[int]:
     tsq = fts_query(query)
     if not tsq:
         return []
     params: dict = {"tsq": tsq, "n": n}
     extra = _scope_sql(scope, params, user_id) + _person_sql(person_ids, params, subject_self, cat_ids)
+    if topics is not None:
+        extra += topics.sql(params, user_id)
     sql = sa.text(f"""
         SELECT id FROM memories, to_tsquery('russian', :tsq) q
         WHERE fts @@ q AND {_FILTERS_SQL} {extra}
@@ -150,18 +153,20 @@ def _fts_leg(query: str, scope: str, user_id: str, person_ids, n: int, subject_s
         with get_engine().connect() as conn:
             return [r[0] for r in conn.execute(sql, params).all()]
     except Exception as e:
-        logger.warning("memory_search FTS failed: %s", e)
+        logger.warning("memory_search FTS failed: %s", exc_name(e, topics is not None))
         return []
 
 
 def _vector_leg(query: str, scope: str, user_id: str, person_ids, n: int, subject_self: bool = False,
-                cat_ids=None) -> List[tuple]:
+                cat_ids=None, topics=None) -> List[tuple]:
     """[(id, cosine_similarity)] по убыванию близости."""
     vecs = _embed(query, input_type="query")
     if not vecs:
         return []
     params: dict = {"q": _vec_literal(vecs[0]), "n": n}
     extra = _scope_sql(scope, params, user_id) + _person_sql(person_ids, params, subject_self, cat_ids)
+    if topics is not None:
+        extra += topics.sql(params, user_id)
     sql = sa.text(f"""
         SELECT id, 1 - (embedding <=> CAST(:q AS vector)) AS score
         FROM memories
@@ -173,7 +178,7 @@ def _vector_leg(query: str, scope: str, user_id: str, person_ids, n: int, subjec
         with get_engine().connect() as conn:
             return [(r[0], float(r[1])) for r in conn.execute(sql, params).all()]
     except Exception as e:
-        logger.warning("memory_search vector failed: %s", e)
+        logger.warning("memory_search vector failed: %s", exc_name(e, topics is not None))
         return []
 
 
@@ -291,8 +296,12 @@ async def hybrid_search(
     subject_self: bool = False,
     hint: str = "",
     cat_ids: Optional[Sequence[int]] = None,
+    topics=None,
 ) -> List[Hit]:
-    """FTS top-20 + vector top-20 → RRF → [Haiku-реранк] → top-k."""
+    """FTS top-20 + vector top-20 → RRF → [Haiku-реранк] → top-k.
+
+    `topics` (core.memory_mcp_scope.TopicScope) — фильтр тем MCP (ADR-0048): условие подмешано в оба запроса ДО top-k;
+    при нём запрос и тексты в лог не пишутся."""
     query = (query or "").strip()
     if not query:
         return []
@@ -305,8 +314,8 @@ async def hybrid_search(
                 pass
 
     fts_ids, vec = await asyncio.gather(
-        asyncio.to_thread(_fts_leg, query, scope, user_id, person_ids, FTS_TOP, subject_self, cat_ids),
-        asyncio.to_thread(_vector_leg, query, scope, user_id, person_ids, VEC_TOP, subject_self, cat_ids),
+        asyncio.to_thread(_fts_leg, query, scope, user_id, person_ids, FTS_TOP, subject_self, cat_ids, topics),
+        asyncio.to_thread(_vector_leg, query, scope, user_id, person_ids, VEC_TOP, subject_self, cat_ids, topics),
     )
     hits = rrf_fuse(fts_ids, vec)
     _t("legs", {"fts": list(fts_ids), "vec": [i for i, _ in vec], "vec_scores": [sc for _, sc in vec]})
@@ -326,10 +335,13 @@ async def hybrid_search(
         _t("rerank", {"ids": [h.memory.id for h in final]})
     else:
         final = final[:k]
-    logger.info(
-        "hybrid_search: q=%r rerank=%s ids=%s", query[:60], do_rerank,
-        [(h.memory.id, round(h.score, 4), h.fts_rank, h.vec_rank) for h in final],
-    )
+    if topics is None:
+        logger.info(
+            "hybrid_search: q=%r rerank=%s ids=%s", query[:60], do_rerank,
+            [(h.memory.id, round(h.score, 4), h.fts_rank, h.vec_rank) for h in final],
+        )
+    else:
+        logger.info("hybrid_search (mcp): n=%d", len(final))     # без запроса и без текстов
     return final
 
 
@@ -413,13 +425,15 @@ def _resolve_people(user_id: str, mentions: List[str]) -> List[Dict]:
     return prepo.resolve(user_id, mentions)
 
 
-def _word_in_facts(user_id: str, word: str) -> bool:
+def _word_in_facts(user_id: str, word: str, topics=None) -> bool:
     """Слово встречается в подтверждённых фактах владельца → это скорее предмет, а не неизвестный человек."""
     tsq = fts_query(word)
     if not tsq:
         return False
     params: dict = {"tsq": tsq}
     extra = _scope_sql("", params, user_id)
+    if topics is not None:
+        extra += topics.sql(params, user_id)
     sql = sa.text(f"SELECT 1 FROM memories, to_tsquery('russian', :tsq) q "
                   f"WHERE fts @@ q AND {_FILTERS_SQL} {extra} LIMIT 1")
     try:
@@ -429,13 +443,13 @@ def _word_in_facts(user_id: str, word: str) -> bool:
         return True       # при сомнении не объявляем «такого человека нет»
 
 
-def _resolve_cats(user_id: str, mentions: List[str]) -> List[Dict]:
+def _resolve_cats(user_id: str, mentions: List[str], quiet: bool = False) -> List[Dict]:
     """Коты владельца по упоминанию (имя, клички, падежи). Любой сбой (нет таблицы, БД) — пусто: поиск идёт как раньше."""
     try:
         from core.repos import pg_cats_repo
         return pg_cats_repo.resolve_cat(user_id, mentions)
     except Exception:
-        logger.warning("cat resolve for memory search failed, searching without cats", exc_info=True)
+        logger.warning("cat resolve for memory search failed, searching without cats", exc_info=not quiet)
         return []
 
 
@@ -461,21 +475,24 @@ def effective_type(fact_text: str, stored: str) -> str:
     return query_parse.fact_type_from_text(fact_text) or stored
 
 
-def _direct_facts(person_id: int, types: Sequence[str], user_id: str) -> List[Memory]:
+def _direct_facts(person_id: int, types: Sequence[str], user_id: str, topics=None) -> List[Memory]:
     """Подтверждённые факты человека нужных типов, важные первыми. Только общие фильтры чтения
     (confirmed, не tombstone, не rejected-человек, is_current, не archived). Тип — по тексту (лексикон),
     а где лексикон молчит — по ключу person_<id>_<type>_<hash>."""
-    return _direct_rows("person_id", person_id, _TYPE_SQL, types, user_id)
+    return _direct_rows("person_id", person_id, _TYPE_SQL, types, user_id, topics)
 
 
-def _direct_cat_facts(cat_id: int, types: Sequence[str], user_id: str) -> List[Memory]:
+def _direct_cat_facts(cat_id: int, types: Sequence[str], user_id: str, topics=None) -> List[Memory]:
     """То же для кота: факты с cat_id, тип — по тексту, иначе по ключу cat_<id>_<type>_<hash>."""
-    return _direct_rows("cat_id", cat_id, _CAT_TYPE_SQL, types, user_id)
+    return _direct_rows("cat_id", cat_id, _CAT_TYPE_SQL, types, user_id, topics)
 
 
-def _direct_rows(col: str, ent_id: int, type_sql: str, types: Sequence[str], user_id: str) -> List[Memory]:
+def _direct_rows(col: str, ent_id: int, type_sql: str, types: Sequence[str], user_id: str,
+                 topics=None) -> List[Memory]:
     params: dict = {"eid": int(ent_id)}
     extra = _scope_sql("", params, user_id)
+    if topics is not None:
+        extra += topics.sql(params, user_id)
     sql = sa.text(f"""
         SELECT id, {type_sql} AS t FROM memories
         WHERE {col} = :eid AND {_FILTERS_SQL} {extra}
@@ -507,9 +524,9 @@ def _hint_for(plan) -> str:
 
 
 async def answer(query: str, user_id: str = "", scope: str = "", k: int = DEFAULT_K,
-                 do_rerank: bool = True, trace: Optional[Trace] = None) -> Result:
+                 do_rerank: bool = True, trace: Optional[Trace] = None, topics=None) -> Result:
     """Обёртка над `_answer`: после ответа отдаёт трассе событие «result» (маршрут, субъект, итоговые id) — только id."""
-    res = await _answer(query, user_id=user_id, scope=scope, k=k, do_rerank=do_rerank, trace=trace)
+    res = await _answer(query, user_id=user_id, scope=scope, k=k, do_rerank=do_rerank, trace=trace, topics=topics)
     if trace:
         try:
             trace("result", {"route": res.route, "kind": res.kind, "subject": res.subject, "types": list(res.types),
@@ -520,7 +537,7 @@ async def answer(query: str, user_id: str = "", scope: str = "", k: int = DEFAUL
 
 
 async def _answer(query: str, user_id: str = "", scope: str = "", k: int = DEFAULT_K,
-                  do_rerank: bool = True, trace: Optional[Trace] = None) -> Result:
+                  do_rerank: bool = True, trace: Optional[Trace] = None, topics=None) -> Result:
     """Единая точка входа информационного поиска: понять вопрос → прямой запрос ИЛИ гибрид.
 
     Прямой путь (субъект-человек + тип, либо ДР): без Voyage и Haiku; пусто → kind='none'
@@ -539,7 +556,7 @@ async def _answer(query: str, user_id: str = "", scope: str = "", k: int = DEFAU
 
     async def _hybrid(route: str, subject: str, types=(), **kw) -> Result:
         hits = await hybrid_search(query, user_id=user_id, scope=scope, k=k, do_rerank=do_rerank,
-                                   trace=trace, **kw)
+                                   trace=trace, topics=topics, **kw)
         kind = "facts" if hits else "none"
         return Result(route=route, kind=kind, subject=subject, types=tuple(types),
                       groups=[Group(hits=hits)] if hits else [])
@@ -550,8 +567,8 @@ async def _answer(query: str, user_id: str = "", scope: str = "", k: int = DEFAU
     plan = await asyncio.to_thread(
         query_parse.parse, query,
         lambda cand: _resolve_people(user_id, cand),
-        lambda w: _word_in_facts(user_id, w),
-        lambda cand: _resolve_cats(user_id, cand),
+        lambda w: _word_in_facts(user_id, w, topics),
+        lambda cand: _resolve_cats(user_id, cand, topics is not None),
     )
     _t("parse", {"subject": plan.subject, "types": list(plan.types), "intent": plan.intent,
                  "people": [p["id"] for p in plan.people], "cats": [c["id"] for c in plan.cats]})
@@ -563,6 +580,8 @@ async def _answer(query: str, user_id: str = "", scope: str = "", k: int = DEFAU
 
     if plan.subject in ("person", "ambiguous", "cat"):
         labels = await asyncio.to_thread(_people_labels, [p["id"] for p in plan.people])
+        if plan.intent == "birthday" and plan.people and topics is not None and not topics.allows_people:
+            return Result(route="none", kind="none", subject=plan.subject)   # тема «Люди» закрыта и для ДР
         if plan.intent == "birthday" and plan.people:        # у кота ДР не хранится: только блоки людей
             from core.people import birthday_context
             groups = [Group(label=labels.get(p["id"], p["name"]), person_id=p["id"],
@@ -574,11 +593,11 @@ async def _answer(query: str, user_id: str = "", scope: str = "", k: int = DEFAU
         if plan.types:
             groups = []
             for p in plan.people:
-                mems = await asyncio.to_thread(_direct_facts, p["id"], plan.types, user_id)
+                mems = await asyncio.to_thread(_direct_facts, p["id"], plan.types, user_id, topics)
                 groups.append(Group(label=labels.get(p["id"], p["name"]), person_id=p["id"],
                                     hits=[Hit(memory_id=int(m.id), score=0.0, memory=m) for m in mems]))
             for c in plan.cats:                                  # блоки котов — после блоков людей
-                mems = await asyncio.to_thread(_direct_cat_facts, c["id"], plan.types, user_id)
+                mems = await asyncio.to_thread(_direct_cat_facts, c["id"], plan.types, user_id, topics)
                 groups.append(Group(label=c["name"], cat_id=c["id"],
                                     hits=[Hit(memory_id=int(m.id), score=0.0, memory=m) for m in mems]))
             _t("direct", {"ids": [h.memory.id for g in groups for h in g.hits]})
