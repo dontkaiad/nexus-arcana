@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
-from typing import Iterable, List
+from typing import Iterable, List, Optional
 
 PRODID = "-//heylark//Booking//RU"
 _MSK = timezone(timedelta(hours=3))  # display zone for all-day VALUE=DATE, same convention as busy.py
@@ -22,6 +22,9 @@ class IcsEvent:
     summary: str
     description: str = ""
     all_day: bool = False  # VALUE=DATE, no time-of-day
+    # Absolute display alarm (VALARM, TRIGGER;VALUE=DATE-TIME). None → no alarm: the booking feed never sets it,
+    # so its output is byte-for-byte what it was; only the Nexus tasks feed (core/booking/tasks_feed.py) does.
+    alarm_at: Optional[datetime] = None
 
 
 def _esc(text: str) -> str:
@@ -86,6 +89,14 @@ def build_ics(events: Iterable[IcsEvent], *, cal_name: str = "heylark Booking") 
         ]
         if ev.description:
             lines.append(f"DESCRIPTION:{_esc(ev.description)}")
+        if ev.alarm_at is not None:
+            lines += [
+                "BEGIN:VALARM",
+                "ACTION:DISPLAY",
+                f"DESCRIPTION:{_esc(ev.summary or 'Напоминание')}",     # DISPLAY alarms require a description
+                f"TRIGGER;VALUE=DATE-TIME:{_dt(ev.alarm_at)}",
+                "END:VALARM",
+            ]
         lines.append("END:VEVENT")
     lines.append("END:VCALENDAR")
     return "\r\n".join(_fold(ln) for ln in lines) + "\r\n"

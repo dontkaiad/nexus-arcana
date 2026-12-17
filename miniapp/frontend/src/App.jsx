@@ -1235,6 +1235,37 @@ function NxDay({ s, openTask, navigate, openStreaks }) {
 // NEXUS — TASKS
 // ═══════════════════════════════════════════════════════════════
 
+// Apple Календарь: отдельный фид только с задачами Nexus (уведомления на телефоне, ADR-0047).
+// Ссылка секретная: не показываем, не пишем в консоль и никуда не сохраняем — берём по тапу и сразу отдаём системе.
+function AppleCalendarButton({ s }) {
+  const [state, setState] = useState("idle"); // idle | busy | copied | error
+  const fetchUrl = async () => (await apiGet("/api/booking/nexus-feed-url")).url;
+  const connect = async () => {
+    setState("busy");
+    try {
+      window.location.href = await fetchUrl(); // webcal:// → iOS предлагает подписку
+      setState("idle");
+    } catch { setState("error"); }
+  };
+  const copy = async () => {
+    setState("busy");
+    try {
+      await navigator.clipboard.writeText(await fetchUrl());
+      setState("copied");
+    } catch { setState("error"); }
+  };
+  return (
+    <div style={{ marginTop: 18, display: "flex", flexDirection: "column", gap: 8 }}>
+      <div className="pills">
+        <Pill s={s} onClick={state === "busy" ? undefined : connect}>📅 Подключить Apple Календарь</Pill>
+        <Pill s={s} onClick={state === "busy" ? undefined : copy}>🔗 Скопировать ссылку</Pill>
+      </div>
+      {state === "copied" && <div style={{ fontSize: fs(12), opacity: 0.7 }}>Ссылка скопирована. Никому её не показывай.</div>}
+      {state === "error" && <div style={{ fontSize: fs(12), color: s.red }}>Не получилось, попробуй ещё раз.</div>}
+    </div>
+  );
+}
+
 function NxTasks({ s, openTask, taskClosedSig }) {
   const [f, setF] = useState("active");
   const { data, loading, error, refetch } = useApi(`/api/tasks?filter=${f}`, [f]);
@@ -1302,6 +1333,7 @@ function NxTasks({ s, openTask, taskClosedSig }) {
           <PrioDot s={s} prio={t.prio} />
         </div>
       ))}
+      <AppleCalendarButton s={s} />
     </div>
   );
 }

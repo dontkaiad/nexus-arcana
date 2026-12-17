@@ -1,7 +1,7 @@
 # BOOKING — data-model contract (heylark Booking, #23 / ADR-0026)
 
 Code conforms to: 6d03370. (+ #26x: linked-task exclusion in `busy_intervals`
-to stop double-counting a booked meeting; + `works.duration_source`, ADR-0043.) This spec describes the booking
+to stop double-counting a booked meeting; + `works.duration_source`, ADR-0043; + Nexus tasks feed, #372, ADR-0047.) This spec describes the booking
 data model as of that commit; update it in the same PR that changes the model.
 
 > Contract, not snapshot. Describes the persistent model, the guarantees of
@@ -161,6 +161,20 @@ image ships the table defs but not the full repos):
 - `update_linked_time(b)` (#220/B7) re-points the linked task's `deadline` or
   work's `scheduled_at` after a reschedule; never raises if unlinked.
 
+## Nexus tasks feed (#372, ADR-0047)
+
+A second outbound `.ics`, separate from the booking feed (which is unchanged and has no alarms): only the owner's Nexus tasks, so Apple
+Calendar can notify about them. Built by `core/booking/tasks_feed.py` straight from `tasks`, not from `busy_intervals`.
+
+- **Token:** its own (`tasks_feed_token`, another HMAC label than `feed_token`); neither opens the other feed; no `SESSION_SECRET` → off.
+- **Contents:** open tasks with a deadline or a reminder (reminder-only included, as a short event; they still do not block Zarya slots,
+  `busy.py` is untouched). Never: Arcana works, bookings, blocks, client names, practice categories, tasks tied to a booking, done/archived,
+  overdue, sitter tasks during a care period. `tasks.user_id` must equal the owner (rows with an empty owner are not returned). A recurring
+  task is one event for its nearest cycle (no `RRULE`); the UID is stable (`nexus-task-<id>@heylark`).
+- **Alarm** (`IcsEvent.alarm_at` → `VALARM`): at the reminder; else at the deadline; an all-day deadline without a reminder at 10:00 in the
+  owner's zone. A past alarm is not written.
+- **The URL is a secret:** not logged; `uvicorn.access` lines are filtered (`RedactFeedTokens`).
+
 ## API (`miniapp/backend/routes/booking.py`)
 
 Auth seam: `booking_principal` (session cookie or service token) →
@@ -180,6 +194,8 @@ file for the full route table):
 - **Owner admin** (role=admin only): `GET/POST/PATCH/DELETE /booking/availability`,
   `/booking/meeting-types`, `/booking/blocks`; `GET /booking/requests` +
   `POST /booking/requests/{id}/confirm|decline`; `GET /booking/feed-url`.
+- **Nexus tasks feed** (#372, below): `GET /feed/nexus/{token}.ics` (token, no login);
+  `GET /api/booking/nexus-feed-url` (Mini App initData) → `{"url": "webcal://…"}`.
 
 `AvailBody` requires exactly one of `weekday`/`specific_date` (XOR,
 model_validator mirrors the DB CHECK). `BookBody` requires non-empty `note`
@@ -238,6 +254,8 @@ to a group (`on_membership_changed` kicks her back out).
 - `core/booking/busy.py` — free/busy aggregator, per-row duration;
   `linked_task_ids` exclusion of `booking.nexus_task_id` from the task
   source (#26x)
+- `core/booking/tasks_feed.py` + `core/booking/ics.py` (`alarm_at`) — Nexus tasks feed (#372); `miniapp/backend/server.py:RedactFeedTokens`;
+  `tests/test_nexus_tasks_feed.py`
 - `core/booking/slots.py` — `free_slots`, one windows-based algorithm for both contexts (#243)
 - `core/booking/repo.py` — CRUD, `reschedule_booking`
 - `core/booking/linkage.py` — `link_booking`/`unlink_booking`/`update_linked_time`

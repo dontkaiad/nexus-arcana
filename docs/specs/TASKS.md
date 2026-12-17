@@ -1,7 +1,7 @@
 # TASKS — data-model contract (Nexus ✅ Задачи)
 
 Code conforms to: b9d3367 (+ this change: #149 — notion_id column dropped). (+ #144: user_notion_id → user_id.) (+ #241/#242, 24cb626: `duration_min`, `shared` columns.) (+ #26x: per-message timezone override for deadline/reminder parsing; duration
-parseable at creation time, not just via later edit.) (+ #370: periodic pass 2 moves an unanswered recurring series.) (+ #374: one shared completion path for recurring tasks, bot and Mini App.) (+ #373: reminder kept when a task is created from a button or from the Mini App form.) This spec describes the tasks data model as of
+parseable at creation time, not just via later edit.) (+ #370: periodic pass 2 moves an unanswered recurring series.) (+ #372: tasks-only calendar feed.) (+ #374: one shared completion path for recurring tasks, bot and Mini App.) (+ #373: reminder kept when a task is created from a button or from the Mini App form.) This spec describes the tasks data model as of
 that commit; update it in the same PR that changes the model.
 
 > Contract, not snapshot. Describes the persistent model, the guarantees of
@@ -252,6 +252,11 @@ once and use the same local variable throughout.
   Ordering the PG advance first makes it idempotent across restarts; the
   cost is losing a single missed-notification if `send_message` then fails
   (the next cycle still pings).
+- **Calendar feed** (#372, `core/booking/tasks_feed.py`, ADR-0047): Apple Calendar can subscribe to a tasks-only `.ics`
+  (`/feed/nexus/<token>.ics`) that rings at a task's `reminder`, else its `deadline` (an all-day deadline without a reminder: 10:00
+  in the owner's zone). It reads `tasks` by `user_id` only, drops done/archived/overdue/practice/booking-linked tasks, and gives a recurring
+  task as one event for the cycle its row holds. A reminder-only task is in the feed but still does not block a booking slot
+  (`busy.py`). Contract details: `docs/specs/BOOKING.md`.
 - **Streaks are not in `tasks`.** They live in two SQLite tables in
   `data/nexus_streaks.db` (per-task + global daily); verified no other streak
   writer in the codebase as of e938907 (only `core/task_streaks.py` writes
@@ -358,6 +363,7 @@ category resolution on completion also runs on Haiku
   `_haiku_parse_reminder_dt` (#26x — per-message tz override);
   `handle_task_parsed` converts `data["duration"]` → `data["duration_min"]`
   at creation time (#26x), `_do_save_task`/`_show_task_confirm` persist/display it
+- `core/booking/tasks_feed.py`, `tests/test_nexus_tasks_feed.py` — calendar feed of tasks (#372)
 - `core/location.py` — `resolve_offset`, `get_user_tz`, `CITY_TZ` (#26x)
 - `core/duration.py` — `parse_duration_minutes`/`format_duration` (#241, #26x)
 - `core/shared_items.py` — `shared_items_summary` reads `tasks.shared` (+

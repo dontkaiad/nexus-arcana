@@ -3,13 +3,17 @@
 - `feed_router` (no /api prefix): `GET /feed/<token>.ics` — the outbound
   subscription feed for Apple Calendar. Token is an HMAC of the owner's
   user_id under SESSION_SECRET; no login needed (Apple can't send cookies).
+- `feed_router`: `GET /feed/nexus/<token>.ics` — a SECOND, separate feed with Nexus tasks only (ADR-0047):
+  its own token (another HMAC label, so the booking token opens nothing here and vice versa), no Arcana, no bookings.
 - `router` (/api prefix): `GET /api/booking/feed-url` (owner) hands Kai her
-  feed URL. Slots / public / booking endpoints land in later phases (B5).
+  feed URL; `GET /api/booking/nexus-feed-url` her tasks-feed `webcal://` link.
+  Slots / public / booking endpoints land in later phases (B5).
 """
 from __future__ import annotations
 
 import hashlib
 import hmac
+import json
 import logging
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -119,6 +123,31 @@ async def _owner_for_token(token: str) -> Optional[str]:
     return None
 
 
+def tasks_feed_token(user_id: str) -> str:
+    """Token of the Nexus tasks feed (ADR-0047). A different HMAC label from `feed_token`, so the two feeds never open
+    each other. No SESSION_SECRET → no token at all (the booking feed's dev fallback is NOT inherited): '' = off."""
+    if not config.session_secret:
+        return ""
+    return hmac.new(config.session_secret.encode("utf-8"), f"nexus-tasks-feed:{user_id}".encode("utf-8"),
+                    hashlib.sha256).hexdigest()[:40]
+
+
+async def _tasks_feed_owner(token: str) -> Optional[tuple]:
+    """(user_id, tg_id) whose tasks-feed token this is; None if nobody's. tg_id is only for the time zone."""
+    from core.user_manager import get_user_id
+    if not token:
+        return None
+    for tg_id in config.allowed_ids:
+        try:
+            uid = await get_user_id(tg_id)
+        except Exception:
+            uid = None
+        expected = tasks_feed_token(uid) if uid else ""
+        if expected and hmac.compare_digest(expected, token):
+            return uid, tg_id
+    return None
+
+
 def _summary(iv: BusyInterval) -> str:
     if iv.source == "work":
         return f"🔮 {iv.label}" if iv.label else "🔮 Работа"
@@ -154,6 +183,25 @@ async def booking_feed(token: str) -> Response:
             "Content-Disposition": 'inline; filename="booking.ics"',
             "Cache-Control": "no-cache",
         },
+    )
+
+
+@feed_router.get("/feed/nexus/{token}.ics")
+async def nexus_tasks_feed(token: str) -> Response:
+    """Tasks-only feed for Apple Calendar notifications. The URL is a secret: nothing here logs it, and the
+    access-log filter in `miniapp/backend/server.py` blanks it in uvicorn's line."""
+    from core.booking.tasks_feed import tasks_feed_events
+    from core.location import get_user_tz
+    from miniapp.backend.routes.tasks import hidden_from_mcp
+    owner = await _tasks_feed_owner(token)
+    if not owner:
+        raise HTTPException(status_code=404, detail="not found")
+    uid, tg_id = owner
+    events = await tasks_feed_events(uid, await get_user_tz(tg_id), hide_category=hidden_from_mcp)
+    return Response(
+        content=build_ics(events, cal_name="Nexus — задачи"),
+        media_type="text/calendar; charset=utf-8",
+        headers={"Content-Disposition": 'inline; filename="nexus-tasks.ics"', "Cache-Control": "no-store"},
     )
 
 
@@ -705,3 +753,18 @@ async def booking_feed_url(request: Request, tg_id: int = Depends(current_user_i
         raise HTTPException(status_code=404, detail="no user")
     base = str(request.base_url).rstrip("/")
     return {"url": f"{base}/feed/{feed_token(uid)}.ics"}
+
+
+@router.get("/booking/nexus-feed-url")
+async def nexus_feed_url(request: Request, tg_id: int = Depends(current_user_id)) -> Response:
+    """The `webcal://` link for the tasks-only feed (the Mini App button «Подключить Apple Календарь»).
+    A secret: not logged here, not cached."""
+    from core.user_manager import get_user_id
+    uid = await get_user_id(tg_id)
+    if not uid:
+        raise HTTPException(status_code=404, detail="no user")
+    token = tasks_feed_token(uid)
+    if not token:
+        raise HTTPException(status_code=503, detail="feed is off")
+    body = json.dumps({"url": f"webcal://{request.base_url.netloc}/feed/nexus/{token}.ics"})
+    return Response(content=body, media_type="application/json", headers={"Cache-Control": "no-store"})
