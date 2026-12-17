@@ -198,7 +198,7 @@ async def test_handle_recurring_work_done_advances_and_keeps_open():
     with patch("arcana.repos.pg_works_repo.PgWorksRepo", return_value=fake_repo), \
          patch("arcana.bot.arcana_reminder_flow", fake_flow), \
          patch("core.task_streaks.update_task_streak") as m_streak:
-        nxt = await wk._handle_recurring_work_done(msg, "42", work, "Чистка чакр", 3)
+        nxt = await wk._handle_recurring_work_done(msg, "42", work, "Чистка чакр", 3, tg_id=111)
 
     # streaks сознательно НЕ трогаем (ADR-0023)
     m_streak.assert_not_called()

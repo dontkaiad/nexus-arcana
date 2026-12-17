@@ -25,6 +25,7 @@ from arcana.pending_tarot import get_pending, save_pending, delete_pending
 from arcana.repos.rituals_repo import goal_label, place_label
 from core.shared_handlers import get_user_tz
 
+from core.utils import message_as_actor
 logger = logging.getLogger("arcana.work_report")
 router = Router()
 
@@ -165,7 +166,7 @@ async def _finalize(message: Message, pending: dict) -> None:
         from core.work_relation import set_event_work_id, close_work_as_done
         work_closed = await set_event_work_id("ritual", result.id, work_id)
         if work_closed:
-            await close_work_as_done(work_id)
+            await close_work_as_done(work_id, user_id)
     except Exception as e:
         logger.warning("work_report: link/close work failed: %s", e)
 
@@ -274,7 +275,7 @@ async def cb_work_report_choice(call: CallbackQuery) -> None:
     except Exception:
         pass
     await call.answer()
-    await _advance(call.message, pending)
+    await _advance(message_as_actor(call), pending)
 
 
 @router.callback_query(F.data.startswith("wrep_skip:"))
@@ -294,7 +295,7 @@ async def cb_work_report_skip(call: CallbackQuery) -> None:
     except Exception:
         pass
     await call.answer("⏭")
-    await _advance(call.message, pending)
+    await _advance(message_as_actor(call), pending)
 
 
 @router.callback_query(F.data.startswith("wrep_cancel:"))

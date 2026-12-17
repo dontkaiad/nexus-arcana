@@ -13,7 +13,7 @@ from core.claude_client import LLMUnavailable, ask_claude
 from core.config import config as _cfg
 from core.error_log import log_error
 from core.tg_send import send_long
-from core.utils import react
+from core.utils import message_as_actor, react
 
 router = Router()
 logger = logging.getLogger("arcana.base")
@@ -695,6 +695,7 @@ async def on_arcana_unknown(query: CallbackQuery, user_id: str = "") -> None:
 
     # Parse action: aunk_session_123, aunk_ritual_123, etc.
     action = query.data.split("_")[1]  # session, ritual, client, tarot
+    message_as_actor(query)
 
     from arcana.handlers.clients import handle_add_client
     from arcana.handlers.sessions import handle_add_session, handle_tarot_interpret

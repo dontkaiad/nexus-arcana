@@ -20,6 +20,7 @@ from aiogram.types import (
     Message,
 )
 
+from core.utils import message_as_actor
 logger = logging.getLogger("arcana.intent_resolve")
 
 router = Router()
@@ -89,6 +90,7 @@ async def _resume_with_handler(
     except Exception:
         pass
 
+    message_as_actor(call)
     if handler_kind == "planned":
         from arcana.handlers.works import handle_add_work
         await handle_add_work(call.message, text, user_id)

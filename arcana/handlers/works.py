@@ -163,6 +163,7 @@ async def handle_work_done(message: Message, text: str, user_id: str = "") -> No
             full = await PgWorksRepo().find_by_id(best.id)
             nxt = await _handle_recurring_work_done(
                 message, best.id, full or best, best.title, tz_offset,
+                tg_id=message.from_user.id,
             )
             tail = f"\n🔄 Повтор: {best.repeat.lower()} — следующий раз {nxt}" if nxt else ""
             await message.answer(f"🔥 Работа выполнена!\n🔮 {best.title}{tail}")

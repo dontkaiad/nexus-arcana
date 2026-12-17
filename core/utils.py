@@ -43,6 +43,18 @@ def styled_button(
     return InlineKeyboardButton(text=text, callback_data=callback_data)
 
 
+def message_as_actor(call):
+    """``call.message`` с ``from_user`` = тот, кто нажал кнопку (#378).
+
+    У сообщения, под которым висит inline-кнопка, ``from_user`` — сам бот. Код, который берёт владельца из
+    ``message.from_user.id`` (pending, tz, получатели напоминаний), при передаче ``call.message`` работает от имени
+    бота: состояние пишется не туда, tz по умолчанию, получатели не находятся. Хендлеры, у которых есть явный
+    параметр с id, передают его; остальным callback отдаёт сообщение через эту функцию."""
+    msg = call.message
+    msg.from_user = call.from_user
+    return msg
+
+
 def cancel_button(
     text: str = "❌ Отмена", callback_data: str = "cancel"
 ) -> InlineKeyboardButton:

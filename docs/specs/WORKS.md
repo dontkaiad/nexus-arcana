@@ -14,7 +14,7 @@ single parse, sister to `nexus/handlers/tasks.py:_get_effective_tz`, see
 column — free-form details (расходники/карты/пожелания клиента/context) that
 don't fit title/category/priority/client; Kai reported a detailed "работа"
 saving only title+date, root cause was there was nowhere structural to put
-the rest.) (+ #375: "done" on a recurring work shifts the series, one code path for bot and Mini App.) (+ 845279d: the work↔event link is stated as many-to-one, matching
+the rest.) (+ #375: "done" on a recurring work shifts the series, one code path for bot and Mini App.) (+ #378: recording a ritual/spread against a recurring work shifts it too; the shared function moved to `arcana/work_cycle.py`.) (+ 845279d: the work↔event link is stated as many-to-one, matching
 `link_practice_record`.) This
 spec describes the works data model as of that commit; update it in the same
 PR that changes the model.
@@ -138,10 +138,17 @@ attributes; reminder jobs are derived from the columns, not stored.
 ### Recurring works
 
 A work with a `repeat` code other than "Нет" is a series: "done" never moves
-it to `done`. `arcana.handlers.work_reminder_kb.complete_recurring_work` is the
+it to `done`. `arcana.work_cycle.complete_recurring_work` is the
 single implementation, used by the ✅ reminder button, the text "сделала …",
-finishing a checklist whose parent is the work, and the Mini App
-`POST …/works/{id}/done` (#375). The shift-or-mark decision is
+finishing a checklist whose parent is the work, the Mini App
+`POST …/works/{id}/done` (#375), and saving a ritual or spread linked to the
+work (`core.work_relation.close_work_as_done`, #378: one-shot → `done`,
+recurring → next cycle; a shift error leaves the work untouched and does not
+fail saving the record; the `work_id` link on the record is always kept).
+The owner is resolved from the owner key (`get_tg_ids_for_user`) or passed
+explicitly as `tg_id` — never read from `message.from_user` of a message that
+carries an inline button, which is the bot itself (`core.utils.message_as_actor`
+fixes that for handlers that take only a message). The shift-or-mark decision is
 `core.reminder_scheduler.plan_done_shift`, shared with Nexus tasks (see
 TASKS.md): anchor = reminder, else deadline; an anchor on a later day only
 marks, otherwise the next cycle lands strictly after today and the work stays
@@ -194,7 +201,10 @@ Reads/writes are pure SQL.
 - `arcana/repos/pg_works_repo.py` — `PgWorksRepo` (create/status/deadline/mark_done),
   `list_by_client` (all statuses, #154 C4)
 - `arcana/repos/works_repo.py` — seam + `Work` object
-- `arcana/handlers/work_reminder_kb.py` — `complete_recurring_work` (#375)
+- `arcana/work_cycle.py` — `complete_recurring_work` (#375, #378)
+- `core/work_relation.py` — `close_work_as_done`, `link_practice_record` (#378)
+- `core/utils.py` — `message_as_actor` (#378)
+- `tests/test_work_close_recurring_and_actor.py` — records vs recurring works, owner id on the button (#378)
 - `core/reminder_scheduler.py` — `plan_done_shift`
 - `tests/test_arcana_work_done_entries.py` — bot and Mini App end in the same state (#375)
 - `arcana/handlers/works.py`, `arcana/handlers/work_preview.py` — Haiku parse + preview;

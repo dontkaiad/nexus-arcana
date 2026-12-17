@@ -1216,7 +1216,7 @@ async def arcana_work_done(
         raise HTTPException(status_code=404, detail="work not found")
     if (w.repeat or "Нет") != "Нет":
         # Повторяющаяся работа: «Готово» сдвигает серию, а не закрывает её (#375). ОДНА логика с ботом.
-        from arcana.handlers.work_reminder_kb import complete_recurring_work
+        from arcana.work_cycle import complete_recurring_work
         _, tz_offset = await today_user_tz(tg_id)
         try:
             outcome, nxt = await complete_recurring_work(

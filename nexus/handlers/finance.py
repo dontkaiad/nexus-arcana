@@ -57,6 +57,7 @@ from core.budget import (
 # можно уточнить позже, если понадобится.
 _HABITS_WEEKLY_DIVISOR = 4
 
+from core.utils import message_as_actor
 logger = logging.getLogger("nexus.finance")
 MOSCOW_TZ = timezone(timedelta(hours=3))
 
@@ -3425,7 +3426,7 @@ async def on_budget_payday_setup(call: CallbackQuery) -> None:
     uid = call.from_user.id
     state = _budget_get(uid) or {}
     notion_uid = state.get("notion_uid", "")
-    await start_budget_setup(call.message, notion_uid)
+    await start_budget_setup(message_as_actor(call), notion_uid)
 
 
 @router.callback_query(F.data == "budget_recalc_full")

@@ -255,7 +255,8 @@ class ArcanaHarness(_Harness):
         msg = MagicMock()
         msg.chat.id = TG_IDS[0]
         msg.from_user.id = TG_IDS[0]
-        await _handle_recurring_work_done(msg, spec.id, self._work(spec), spec.title, TZ)
+        await _handle_recurring_work_done(
+            msg, spec.id, self._work(spec), spec.title, TZ, tg_id=TG_IDS[0])
 
 
 HARNESSES = {"nexus": NexusHarness, "arcana": ArcanaHarness}

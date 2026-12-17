@@ -25,6 +25,7 @@ from arcana.pending_client_photo import (
     save as save_pending,
 )
 
+from core.utils import message_as_actor
 logger = logging.getLogger("arcana.client_photo")
 
 router = Router()
@@ -309,7 +310,7 @@ async def cb_confirm(cb: CallbackQuery, user_id: str = "") -> None:
         await cb.answer("Запрос устарел.")
         return
     await cb.answer("Загружаю...")
-    await _attach_photo(cb.message, pending, user_id=user_id, file_id=pending.get("file_id"))
+    await _attach_photo(message_as_actor(cb), pending, user_id=user_id, file_id=pending.get("file_id"))
 
 
 @router.callback_query(F.data.startswith("client_photo_cancel:"))

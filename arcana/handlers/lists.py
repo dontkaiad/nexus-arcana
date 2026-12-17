@@ -1196,7 +1196,7 @@ async def on_complete_work(query: CallbackQuery, user_id: str = "") -> None:
     from arcana.repos.pg_works_repo import PgWorksRepo
     _work = await PgWorksRepo().find_by_id(work_id)
     if _work and _work.repeat and _work.repeat != "Нет":
-        from arcana.handlers.work_reminder_kb import complete_recurring_work
+        from arcana.work_cycle import complete_recurring_work
         from core.shared_handlers import get_user_tz
         tz_offset = int(await get_user_tz(query.from_user.id))
         _, nxt = await complete_recurring_work(

@@ -100,6 +100,7 @@ async def test_work_relation_dispatch_and_close():
     with patch.object(PgWorksRepo, "find_active_for_client", AsyncMock(return_value=work)) as m_find, \
          patch.object(PgSessionsRepo, "set_work_id", AsyncMock(return_value=True)) as m_s, \
          patch.object(PgRitualsRepo, "set_work_id", AsyncMock(return_value=True)) as m_r, \
+         patch.object(PgWorksRepo, "find_by_id", AsyncMock(return_value=work)), \
          patch.object(PgWorksRepo, "set_status", AsyncMock(return_value=True)) as m_close:
         wid = await wr.find_active_work_for_client("5", "🃏 Расклад", "u-1")
         assert wid == "9"
@@ -156,6 +157,8 @@ async def test_link_practice_record_creates_work_when_none():
 
     with patch.object(PgWorksRepo, "find_active_for_client", AsyncMock(return_value=None)), \
          patch.object(PgWorksRepo, "create", AsyncMock(return_value="42")) as m_create, \
+         patch.object(PgWorksRepo, "find_by_id", AsyncMock(return_value=Work(
+             id="42", title="W", priority="Можно потом", deadline_str="", category_str="", has_client=True))), \
          patch.object(PgRitualsRepo, "set_work_id", AsyncMock(return_value=True)) as m_set, \
          patch.object(PgWorksRepo, "set_status", AsyncMock(return_value=True)) as m_close:
         wid, created = await wr.link_practice_record(
