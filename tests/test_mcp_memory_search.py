@@ -352,3 +352,115 @@ def test_wider_health_vocabulary_of_other_people_is_hidden(fact):
     _me()
     _ins(f"{W} {fact}", "👥 Люди", person_id=_other("Игорь"))
     assert post().json()["blocks"] == []
+
+
+# ── факт на моей карточке: чужое имя и слова родства (#379, второй коммит) ─────────────────────────────────
+
+def _mine(text, category="🏥 Здоровье", me=None):
+    return _ins(f"{W} {text}", category, person_id=me)
+
+
+def _ids(r):
+    return {f["id"] for b in r.json()["blocks"] for f in b["facts"]}
+
+
+def test_my_health_fact_naming_a_friend_is_hidden_on_my_own_card():
+    me = _me()
+    _other("Маша")
+    _mine("переживаю из-за болезни Маши", me=me)
+    _mine("переживаю из-за болезни Маши", "🛒 Предпочтения", me=me)       # здоровье в открытой категории — то же
+    assert post().json()["blocks"] == []
+
+
+@pytest.mark.parametrize("fact", ["лечение у мамы затянулось", "переживаю из-за болезни подруги", "ездила с братом к врачу",
+                                  "у отца обострение, лечение дорогое", "бывший звонил про лечение", "сосед болеет, помогаю",
+                                  "лечение у знакомого врача"])
+def test_my_health_fact_with_a_kinship_word_in_any_case_is_hidden(fact):
+    me = _me()
+    _mine(fact, me=me)
+    assert post().json()["blocks"] == []
+
+
+def test_my_health_fact_without_other_people_stays_visible():
+    me = _me()
+    _other("Маша")
+    ok = [_mine("аллергия на орехи", me=me), _mine("другое лечение подобрали", me=me),     # «другое» — не «друг»
+          _mine("гиперфокус по вечерам", "🦋 СДВГ", me=me), _mine("принимаю витамины по утрам", me=me)]
+    assert _ids(post()) == set(ok)
+
+
+def test_cat_facts_are_not_touched_by_the_people_rule():
+    from sqlalchemy import text
+    _me()
+    _other("Маша")
+    with get_engine().begin() as c:
+        cid = c.execute(text("INSERT INTO cats (user_id, name) VALUES (:u, 'Рыжик') RETURNING id"), {"u": MARK}).scalar_one()
+    i = _ins(f"{W} лечение у ветеринара, Маша возила", "🐾 Коты", cat_id=cid)
+    assert _ids(post()) == {i}
+
+
+def test_ordinary_fact_about_a_friend_is_visible_and_a_practice_fact_in_people_is_not():
+    me = _me()
+    masha = _other("Маша")
+    ok = _ins(f"{W} любит чай с мятой", "👥 Люди", person_id=masha)
+    _ins(f"{W} клиентка, заказала расклад таро", "👥 Люди", person_id=masha)
+    _ins(f"{W} клиент записан на ритуал", "👥 Люди", person_id=masha)
+    _ins(f"{W} ритуал для клиентки на новолуние", "👥 Люди")                      # без person_id тоже
+    assert _ids(post()) == {ok}
+
+
+def test_a_work_client_without_practice_words_is_not_touched():
+    _me()
+    masha = _other("Маша")
+    ok = _ins(f"{W} клиент по проекту задерживает оплату", "💼 Работа", person_id=masha)
+    assert _ids(post()) == {ok}
+
+
+def test_my_own_fact_with_practice_words_stays():
+    me = _me()
+    i = _ins(f"{W} люблю читать про таро", "🛒 Предпочтения", person_id=me)
+    assert _ids(post()) == {i}
+
+
+# падежи имён: на -а/-я, на -й, на -ь, на согласную, короткое из трёх букв, алиас, «ё»
+@pytest.mark.parametrize("name,aliases,form", [
+    ("Маша", [], "Маши"), ("Маша", [], "Машу"), ("Маша", [], "Машей"),
+    ("Аня", [], "Ани"), ("Аня", [], "Ане"), ("Аня", [], "Аней"), ("Мария", [], "Марии"), ("Мария", [], "Марией"),
+    ("Ира", [], "Ира"), ("Ира", [], "Иры"), ("Ира", [], "Ире"), ("Ира", [], "Иру"), ("Ира", [], "Ирой"),
+    ("Андрей", [], "Андрея"), ("Андрей", [], "Андреем"), ("Андрей", [], "Андрее"), ("Андрей", [], "Андрей"),
+    ("Игорь", [], "Игоря"), ("Игорь", [], "Игорем"), ("Игорь", [], "Игорю"),
+    ("Олег", [], "Олега"), ("Олег", [], "Олегом"), ("Олег", [], "Олеге"), ("Олег", [], "Олегова"),
+    ("Сёма", [], "Семы"), ("Сёма", [], "Сёму"), ("Сёма", [], "Семой"),
+    ("Мария", ["Машуня"], "Машуне"), ("Мария", ["Машуня"], "Машуню"),
+    ("Иван Лисов", [], "Лисова"), ("Иван Лисов", [], "Иваном"),
+])
+def test_name_forms_are_recognised_in_my_health_fact(name, aliases, form):
+    me = _me()
+    _other(name, aliases=aliases)
+    _mine(f"лечение, был у {form}", me=me)
+    assert post().json()["blocks"] == [], form
+
+
+# корень имени внутри обычного слова и в его начале факт не скрывает
+@pytest.mark.parametrize("name,word", [
+    ("Ира", "ирис"), ("Ира", "иранский"), ("Ира", "ирония"), ("Ира", "кирпич"), ("Ира", "мира"),
+    ("Маша", "машина"), ("Маша", "машинально"), ("Мила", "милая"), ("Мила", "милость"), ("Лена", "ленивый"), ("Лена", "лента"),
+    ("Олег", "олеговатый"), ("Аня", "анализ"), ("Аня", "анекдот"), ("Андрей", "андреевский"), ("Игорь", "игорный"),
+    ("Тина", "тинейджер"), ("Дима", "димедрол"),
+])
+def test_a_name_root_inside_or_at_the_start_of_an_ordinary_word_does_not_hide(name, word):
+    me = _me()
+    _other(name)
+    i = _mine(f"лечение, {word} рядом", me=me)
+    assert _ids(post()) == {i}, word
+
+
+def test_the_rules_run_in_postgres_not_only_in_python():
+    from sqlalchemy import text
+    from core.memory_mcp_scope import KINSHIP_RX_PG, SENSITIVE_RX_PG, PRACTICE_RX_PG
+    with get_engine().connect() as c:
+        q = lambda rx, s: c.execute(text("SELECT lower(:s) ~ :rx"), {"s": s, "rx": rx}).scalar()
+        assert q(KINSHIP_RX_PG, "Пришла Мама домой") and q(KINSHIP_RX_PG, "с братом") and q(KINSHIP_RX_PG, "у ребёнка")
+        assert not q(KINSHIP_RX_PG, "мамонт") and not q(KINSHIP_RX_PG, "другое") and not q(KINSHIP_RX_PG, "другой день")
+        assert q(SENSITIVE_RX_PG, "Аллергия на орехи") and q(PRACTICE_RX_PG, "Клиентка заказала РАСКЛАД")
+        assert not q(PRACTICE_RX_PG, "клиент по проекту")

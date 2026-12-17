@@ -452,8 +452,9 @@ name-matcher) → `search`.
 (FTS, vector, direct person/cat, word-in-facts) before the top-k cut; callers that pass no `topics` are unchanged. Open topics are
 the names in `core.memory_mcp_scope` (people, preferences, work, home, pattern, insight, cats; health and ADHD only for facts about
 the owner); a closed, empty or unknown category and service keys are never returned. "Whose fact" is read from `person_id`
-(`people.is_self`), `cat_id`, `related_to` and the owner's other people by name; health vocabulary of a fact that is not provably the
-owner's hides it. Answer: at most 10 facts `{id, text, category, date}` in blocks by subject, plus a fixed note. No LLM call, no
+(`people.is_self`), `cat_id`, `related_to`, the names and aliases of the owner's other people and kinship words (word-bounded, with case
+endings); health vocabulary of a fact that is not provably the owner's hides it, and so does a sensitive fact on the owner card that
+names someone else; practice vocabulary of a fact that is not provably the owner's hides it. Answer: at most 10 facts `{id, text, category, date}` in blocks by subject, plus a fixed note. No LLM call, no
 query or fact text in logs. See ADR-0048 for the contract and the measured reliability.
 
 ## Verify against code

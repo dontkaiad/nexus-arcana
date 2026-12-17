@@ -25,8 +25,10 @@ One new route, one new token, a topic filter that is part of every query.
 | Token | `MCP_MEMORY_READ_TOKEN` (at least 32 characters) and `MCP_MEMORY_READ_OWNER_TG_ID` (must be in `ALLOWED_TELEGRAM_IDS`). Off when unset, short, or **equal to any other service token**; the read, write and practice MCP gates check it too. Bearer mandatory (no `initData`/cookie fall-through), `hmac.compare_digest`, more than 10 failed attempts per IP in 60 s give 429 for everyone from that IP. A token opens this route only; a test walks every route with it. This token is for `kai-mcp` only. |
 | Topics bound to the token | The list of open topics comes from the server-side setting of this token (`MCP_MEMORY_READ_TOPICS`, optional CSV of names). The setting can only **narrow** the built-in list, never widen it; the client sends no topic. |
 | Open topics | Names from `core.memory.CATEGORIES`: People, Preferences, Work, Home, Pattern, Insight, Cats (cat health included) are open for any fact. Health and ADHD are open **only for facts about the owner**. Everything else is closed: practice, figurants, limits, permanent expenses, income, debts, goals; an empty or unknown category is closed; service keys (`EXCLUDED_KEY_PREFIXES`, `SYSTEM_KEY_PREFIXES`) are closed in any category. |
-| Whose fact | From data, not from the text alone. **Mine** = `person_id` points at the owner card (`people.is_self`), or (no `person_id`, no `cat_id`, empty `related_to`, category not People, and the text names no other person of the owner by name or alias). A fact about another person may have no `person_id` (older rows); `subject_self` in `core/memory_search.py` treats any unlinked fact as the owner's, which is right for the owner's own questions and wrong here, so the MCP filter does not use it. Health or ADHD facts without a link that have `related_to` or another person's name are hidden. |
+| Whose fact | From data, not from the text alone. A fact on the owner card (`people.is_self`) is the owner's, **unless it is about health or ADHD (the category or the vocabulary) and names someone else**: another person of the owner by name or alias, or a kinship or relation word in any case (mother, friend, ex, neighbour, client...). Then it is hidden, so "worries about a friend's illness" is not returned although it sits on the owner card. A fact with no `person_id` is the owner's only if it has no `cat_id`, an empty `related_to`, a category other than People and names nobody else. `subject_self` in `core/memory_search.py` treats any unlinked fact as the owner's, which is right for the owner's own questions and wrong here, so the MCP filter does not use it. Cat facts are not touched by the people rule. |
+| Name match | One rule for facts with and without `person_id`: word boundary + stem + case ending + word boundary, per word of the name or alias (at least three letters, `ё` = `е`). Names ending in a vowel `а/я` use the word without its last letter and the case endings (so a three-letter name is found in all its forms, and `Ира` does not match `ирис`); names ending in `й/ь` and in a consonant have their own ending sets. A stem therefore never matches the middle or the start of an ordinary word. Possessives of `а/я` names (`Машина`, `Машин`) are not matched, they coincide with ordinary words; a kinship word normally stands next to them. |
 | Health of others | Closed in **any** category: a fact that is not provably mine (and not about a cat) must not match the health/ADHD/psychiatry vocabulary (`SENSITIVE_RX_PG`: the rules of `core.memory_subjects` plus an extra net). When in doubt, hide. |
+| Practice in open categories | Practice is a closed topic, but a fact about it can sit in an open category (for example People). A fact that is not provably mine and has the practice vocabulary (`PRACTICE_RX_PG`: the esoteric words of `core.memory_subjects`, and "client" next to a practice word such as ritual or session) is hidden. A work client without practice words is not touched. |
 | Where the filter lives | `TopicScope.sql()` is appended to the WHERE clause of **every** query in `core/memory_search`: FTS leg, vector leg, direct person/cat query, the "word is in facts" probe, and the birthday path (a topic check). It runs before the top-k cut, so counts and ranks do not betray hidden rows. Nothing is filtered after the fact except a defensive category check. Other callers of `answer` pass no `topics` and behave as before. |
 | Search | `answer(do_rerank=False)`: parse (regex) + FTS + vector (Voyage embedding) + RRF. **No LLM call** (the rerank role is off; a test makes `ask_claude` raise). Voyage unavailable: FTS only, still 200. Only confirmed, current, not archived facts (`_FILTERS_SQL`). |
 | Answer | At most 10 facts in blocks `{about, facts: [{id, text, category, date}]}`. About = "я", a person (name and role, **not** the card's free-text notes), "кот <name>" or "без привязки к человеку". Namesakes are separate blocks, told apart by number. No quotes, keys, sources, notes. |
@@ -34,19 +36,18 @@ One new route, one new token, a topic filter that is part of every query.
 | Logs and alerts | Neither the query nor a fact text is logged: the search path logs only counts; exceptions are logged by type (a SQLAlchemy message carries parameters, that is, the query words). No alert is sent on use. |
 | Limit | 300 searches per day in process memory (429 with `Retry-After`); each search costs one embedding call. |
 
-## How reliable is the health filter (measured on the production database, 2026-12-17; no fact texts)
+## How reliable is the filter (measured on the production database, 2026-12-17; numbers only)
 
-- About 1.5k confirmed current facts; about 83 % of them are visible to this token. The rest are closed categories (practice,
-  budget, hobbies, appearance, relationships, "other", "check author") and a few facts of other people hidden by vocabulary.
-- **Every fact in the Health and ADHD categories is linked to the owner card; none has no `person_id`, none has `related_to`.** The
-  unlinked-fact trap therefore has no instance today. The name and `related_to` rules are a guard for future rows and are tested on
-  synthetic rows only.
-- Facts of other people in the open categories: all linked to a person card. About 5 % were hidden by the vocabulary rule.
-- A probe with a wider health vocabulary found **6 facts of other people that the first version would have shown** (a recall gap of
-  the vocabulary, not of the linkage); the vocabulary was widened to include those words and the rule now hides them.
-- What the filter cannot know: a health fact about another person written without any of the listed words (a paraphrase), or a fact
-  about the owner's own health that is hidden because it names a friend. The first is a leak risk, the second a loss; the filter
-  prefers the loss. The vocabulary is a net, not a proof of privacy: the tool description on the `kai-mcp` side and the owner's
+- About 1.5k confirmed current facts; about 82 % of them (1229) are visible to this token. The rest are closed categories and facts
+  hidden by the vocabulary or practice rules.
+- Of about 950 facts on the owner card, the name rule matches about 1.6 % and the kinship rule about 5 %; both run in PostgreSQL
+  (a test executes the regular expressions in the database, with word boundaries and with `ё`/`е`).
+- The practice rule hid 2 facts of other people that were visible before; no owner fact has practice words.
+- A first variant that looked for the name stem anywhere inside a word hid many facts it should not have: almost all of its hits
+  were stems inside ordinary words. The matching is therefore word-bounded and ends in a case ending (see "Name match").
+- What the filter cannot know: a sensitive fact about another person written without any listed word and without a name or
+  kinship word (a paraphrase) is a leak risk; a harmless owner fact that names a friend next to a sensitive word is a loss. The filter
+  prefers the loss. The vocabularies are nets, not proofs of privacy: the tool description on the `kai-mcp` side and the owner's
   reading of answers are separate guards.
 
 ## Alternatives rejected
@@ -67,8 +68,7 @@ One new route, one new token, a topic filter that is part of every query.
 - The token holder reads open-topic facts of the owner, 300 searches a day, nothing else. A leaked token works from outside until
   rotated (blocking `/api/mcp/*` on the public host in Caddy is a cheap extra guard).
 - `EXCLUDED_KEY_PREFIXES` moved to `core/memory_mcp_scope.py`; the Mini App imports it, so the two cannot drift.
-- Substring name matching (a stem of the first word of a name or alias, at least three letters) can hide an unrelated owner fact
-  that merely contains such a stem; accepted, hiding is the safe direction.
+- Name matching is bounded by words and case endings; a nickname or a spelling not in the person's name or aliases is not found. Add the nickname as an alias.
 
 ## Not covered
 
