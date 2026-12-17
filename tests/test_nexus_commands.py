@@ -182,8 +182,8 @@ class TestDataGetPattern:
 
 class TestQuickCreateTasksPG:
     """Quick-create задач (on_arcana_choice «нет» + on_unknown_clarify task)
-    создают задачу в PG через _repo.create, регистрируют контекст-правку
-    (last_record_set/_last_task_set) и НЕ трогают save_message_page.
+    создают задачу в PG через общий _do_save_task (#373), регистрируют контекст-правку
+    (last_record_set/_last_task_set) и карточку в message_pages.
     """
 
     @staticmethod
@@ -195,6 +195,8 @@ class TestQuickCreateTasksPG:
             patch("nexus.handlers.tasks.last_record_set", new=MagicMock()),
             patch("nexus.handlers.tasks._last_task_set", new=MagicMock()),
             patch("core.message_pages.save_message_page", new=AsyncMock()),
+            patch("nexus.handlers.tasks._check_procrastination_nudge",
+                  new=AsyncMock(return_value="")),
         )
 
     @pytest.mark.asyncio
@@ -208,21 +210,25 @@ class TestQuickCreateTasksPG:
         _pkv.save(uid, _PK_ARCANA, {"text": "купить молоко"}, ttl=600)
         cb = mock_callback(data="arcana_choice_no", from_id=uid)
 
-        p_create, p_lr, p_lt, p_smp = self._patches()
-        with p_create as m_create, p_lr as m_lr, p_lt as m_lt, p_smp as m_smp:
+        p_create, p_lr, p_lt, p_smp, p_nudge = self._patches()
+        with p_create as m_create, p_lr as m_lr, p_lt as m_lt, p_smp as m_smp, p_nudge:
             await on_arcana_choice(cb, user_id="u-1")
 
             m_create.assert_awaited_once()
             props = m_create.call_args.args[1]
             assert _extract_title(props["Задача"]) == "купить молоко"
             assert _extract_status(props["Статус"]) == "Not started"
-            assert _extract_select(props["Приоритет"]) == "Важно"
+            assert _extract_select(props["Приоритет"]) == "🟡 Важно"   # канонический код (#373: общий путь _do_save_task)
             assert _extract_select(props["Категория"]) == "💳 Прочее"
             assert props["🪪 Пользователи"]["relation"][0]["id"] == "u-1"
 
             m_lr.assert_called_once_with(uid, "task", "pg-123")
             m_lt.assert_called_once_with(uid, "pg-123")
-            m_smp.assert_not_called()
+            # #373: карточка идёт через общий _do_save_task и регистрируется в message_pages,
+            # поэтому reply на неё («перенеси на среду») находит задачу.
+            m_smp.assert_awaited_once()
+            assert m_smp.await_args.kwargs["page_id"] == "pg-123"
+            assert m_smp.await_args.kwargs["page_type"] == "task"
 
     @pytest.mark.asyncio
     async def test_arcana_choice_no_without_uid_omits_relation(self, mock_callback):
@@ -232,8 +238,8 @@ class TestQuickCreateTasksPG:
         _pkv.save(uid, _PK_ARCANA, {"text": "позвонить в банк"}, ttl=600)
         cb = mock_callback(data="arcana_choice_no", from_id=uid)
 
-        p_create, p_lr, p_lt, p_smp = self._patches()
-        with p_create as m_create, p_lr, p_lt, p_smp:
+        p_create, p_lr, p_lt, p_smp, p_nudge = self._patches()
+        with p_create as m_create, p_lr, p_lt, p_smp, p_nudge:
             await on_arcana_choice(cb, user_id="")
             props = m_create.call_args.args[1]
             assert "🪪 Пользователи" not in props
@@ -249,18 +255,22 @@ class TestQuickCreateTasksPG:
         _pkv.save(uid, _PK_UNKNOWN, {"text": "сделать отчёт", "user_id": "u-2"}, ttl=300)
         cb = mock_callback(data="unk_task_1", from_id=uid)
 
-        p_create, p_lr, p_lt, p_smp = self._patches()
-        with p_create as m_create, p_lr as m_lr, p_lt as m_lt, p_smp as m_smp:
+        p_create, p_lr, p_lt, p_smp, p_nudge = self._patches()
+        with p_create as m_create, p_lr as m_lr, p_lt as m_lt, p_smp as m_smp, p_nudge:
             await on_unknown_clarify(cb, user_id="")
 
             m_create.assert_awaited_once()
             props = m_create.call_args.args[1]
             assert _extract_title(props["Задача"]) == "сделать отчёт"
             assert _extract_status(props["Статус"]) == "Not started"
-            assert _extract_select(props["Приоритет"]) == "Важно"
+            assert _extract_select(props["Приоритет"]) == "🟡 Важно"   # канонический код (#373: общий путь _do_save_task)
             assert _extract_select(props["Категория"]) == "💳 Прочее"
             assert props["🪪 Пользователи"]["relation"][0]["id"] == "u-2"
 
             m_lr.assert_called_once_with(uid, "task", "pg-123")
             m_lt.assert_called_once_with(uid, "pg-123")
-            m_smp.assert_not_called()
+            # #373: карточка идёт через общий _do_save_task и регистрируется в message_pages,
+            # поэтому reply на неё («перенеси на среду») находит задачу.
+            m_smp.assert_awaited_once()
+            assert m_smp.await_args.kwargs["page_id"] == "pg-123"
+            assert m_smp.await_args.kwargs["page_type"] == "task"

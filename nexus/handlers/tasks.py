@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from html import escape as _html_escape
 import logging
 import sqlite3 as _sqlite3
 import time as _time
@@ -2948,7 +2949,7 @@ async def _do_save_task(message: Message, data: dict, chat_id: int = None, uid: 
         _is_routine = bool(_re.match(r"^\s*(купить|купи|заказать|закажи|выкинуть|убрать|погладить|помыть|постирать|протереть|вынести|выбросить|поесть|съесть|приготовить|сварить|разогреть|покормить)\s+", title, _re.IGNORECASE))
         _routine_cats = ("🍜 Продукты",)
         _is_routine = _is_routine or data.get("category", "") in _routine_cats
-        _uid = message.from_user.id
+        _uid = uid or message.from_user.id   # у callback-сообщения from_user — бот
         _norm_title = title.strip().lower()
         if _norm_title:
             _autosuggest_counts[_uid][_norm_title] += 1
@@ -2965,6 +2966,92 @@ async def _do_save_task(message: Message, data: dict, chat_id: int = None, uid: 
             await message.answer(nudge)
     except Exception as e:
         logger.debug("auto_suggest skip: %s", e)
+
+# ── Задача из кнопки («Задача» после неясного текста) ──────────────────────────
+
+_TASK_PICK_DEFAULTS = {"category": "💳 Прочее", "priority": "Важно"}
+
+
+def _fill_missing_date(when: dict, now: datetime) -> dict:
+    """Только время без даты («в 15») → сегодня, если оно ещё впереди, иначе завтра."""
+    if when.get("date") or not when.get("time"):
+        return when
+    hh, mm = int(when["time"][:2]), int(when["time"][3:5])
+    run = now.replace(hour=hh, minute=mm, second=0, microsecond=0)
+    when["date"] = (run if run > now else run + timedelta(days=1)).strftime("%Y-%m-%d")
+    return when
+
+
+async def create_task_from_text(
+    message: Message,
+    text: str,
+    *,
+    uid: int,
+    user_id: str = "",
+) -> None:
+    """Создать задачу из сырого текста кнопки «Задача» (``unk_task``, ``arcana_choice_no``) (#373).
+
+    ЕДИНЫЙ путь сохранения (``_do_save_task``): дата и время — из ``parse_when`` без LLM;
+    «Напомни …» = напоминание, всё остальное с датой = дедлайн. Из названия убирается только
+    распознанный хвост с датой. Молча не теряем ничего:
+      * «напомни» + дата без времени → спрашиваем время;
+      * «напомни», но дату не поняли или она уже прошла → спрашиваем, когда;
+      * дедлайн без времени сохраняется «на весь день» (как в основном потоке).
+    ``message`` — сообщение с кнопками (его редактируем), поэтому ``uid`` берётся снаружи:
+    у ``query.message.from_user`` это бот."""
+    from core.date_extract import apply_daypart, strip_when_text
+
+    text = (text or "").strip()
+    tz_offset, _tz_label = await _get_effective_tz(uid, text)
+    now = datetime.now(timezone(timedelta(hours=tz_offset)))
+    has_remind = _has_remind_word(text)
+    when = _parse_when(text, tz_offset, now)
+    when["time"] = apply_daypart(text, when["time"])
+    recognized = bool(when["date"] or when["time"])
+    when = _fill_missing_date(when, now)
+    title = (strip_when_text(text) if (recognized or has_remind) else text) or text
+
+    data: dict = {
+        "title": title, "category": _TASK_PICK_DEFAULTS["category"],
+        "priority": _TASK_PICK_DEFAULTS["priority"], "user_id": user_id,
+        "for_practice": False, "_tz_offset": tz_offset, "msg_id": message.message_id,
+    }
+    cancel_kb = InlineKeyboardMarkup(inline_keyboard=[[cancel_button("❌ Отмена", "task_cancel")]])
+
+    async def _ask(body: str, flag: str) -> None:
+        data[flag] = True
+        await message.edit_text(
+            f"📌 <b>{_html_escape(title)}</b>\n\n{body}", parse_mode="HTML", reply_markup=cancel_kb)
+        _pending_set(uid, data)
+
+    if has_remind:
+        if not when["date"]:
+            await _ask("<b>⏰ Когда напомнить?</b>\nПримеры: <code>завтра в 10:00</code>, "
+                       "<code>через 2 часа</code>, <code>в пятницу в 15</code>", "_awaiting_combined")
+            return
+        if not when["time"]:
+            data["reminder_time"] = when["date"]
+            await _ask("<b>⏰ В какое время напомнить?</b>\nПримеры: <code>в 10:00</code>, "
+                       "<code>в 18:30</code>, <code>через 2 часа</code>", "_awaiting_reminder_time")
+            return
+        reminder = f"{when['date']}T{when['time']}"
+        if datetime.strptime(reminder, "%Y-%m-%dT%H:%M").replace(tzinfo=now.tzinfo) <= now:
+            await _ask("<b>⏰ Это время уже прошло — когда напомнить?</b>\nПримеры: "
+                       "<code>завтра в 10:00</code>, <code>через 2 часа</code>", "_awaiting_combined")
+            return
+        data["reminder_time"] = reminder
+    elif when["date"]:
+        deadline = f"{when['date']}T{when['time']}" if when["time"] else when["date"]
+        data["deadline"] = deadline
+        auto = _default_reminder(deadline, tz_offset)
+        if auto:
+            data["reminder_time"] = auto
+        data["_auto_reminder"] = True
+    else:
+        data["_auto_reminder"] = True    # без даты: «🔔 Без напоминания», правка — кнопками/ответом
+
+    await _do_save_task(message, data, chat_id=message.chat.id, uid=uid)
+
 
 # ── Task done (fuzzy) ──────────────────────────────────────────────────────────
 

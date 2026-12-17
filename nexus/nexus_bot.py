@@ -1453,41 +1453,22 @@ async def on_arcana_choice(query: CallbackQuery, user_id: str = "") -> None:
     parts = query.data.split("_")
     choice = parts[2]  # yes или no
 
-    if choice == "yes":
-        msg_text = (
-            "🔮 <b>Это работа для Арканы!</b>\n\n"
-            "Перейди в <a href=\"https://t.me/arcana_kailark_bot\">🌒 Arcana</a> и отправь туда:\n"
-            f"<code>{text[:100]}</code>\n\n"
-            "Там я помогу с ритуалами, практикой и сеансами."
-        )
-    else:
-        from core.props import _title, _status, _select, _relation
-        from nexus.repos.tasks_repo import _repo
-        props = {
-            "Задача":    _title(text),
-            "Статус":    _status("Not started"),
-            "Приоритет": _select("Важно"),
-            "Категория": _select("💳 Прочее"),
-        }
-        if user_id:
-            props["🪪 Пользователи"] = _relation(user_id)
-        result = await _repo.create(config.nexus.db_tasks, props)
-        if result:
-            msg_text = (
-                f"✓ <b>{text}</b>\n🟡 Важно · 💳 Прочее\n\n"
-                f"<i>💬 Допиши дедлайн, напоминание или категорию — добавлю к этой задаче</i>"
-            )
-        else:
-            msg_text = "❌ Ошибка при создании задачи"
-            result = None
+    if choice != "yes":
+        # «Задача»: общий путь создания (#373) — дата/время из текста, не сырой текст в title.
+        # uid — из query.from_user: у query.message.from_user это бот.
+        from nexus.handlers.tasks import create_task_from_text
+        await query.answer("📋 Создаю задачу")
+        await create_task_from_text(query.message, text, uid=uid, user_id=user_id)
+        return
 
+    msg_text = (
+        "🔮 <b>Это работа для Арканы!</b>\n\n"
+        "Перейди в <a href=\"https://t.me/arcana_kailark_bot\">🌒 Arcana</a> и отправь туда:\n"
+        f"<code>{text[:100]}</code>\n\n"
+        "Там я помогу с ритуалами, практикой и сеансами."
+    )
     await query.message.edit_text(msg_text, parse_mode="HTML")
     await query.answer("✅ Выбор принят")
-
-    if choice != "yes" and result:
-        from nexus.handlers.tasks import last_record_set, _last_task_set
-        last_record_set(uid, "task", result)
-        _last_task_set(uid, result)
 
 
 @dp.callback_query(lambda c: c.data and c.data.startswith("fin_type_"))
@@ -1586,29 +1567,10 @@ async def on_unknown_clarify(query: CallbackQuery, user_id: str = "") -> None:
         await query.answer("🛒 Добавляю в покупки")
 
     elif action == "task":
-        from core.props import _title, _status, _select, _relation
-        from nexus.repos.tasks_repo import _repo
-        from nexus.handlers.tasks import last_record_set, _last_task_set
-        props = {
-            "Задача":    _title(original_text),
-            "Статус":    _status("Not started"),
-            "Приоритет": _select("Важно"),
-            "Категория": _select("💳 Прочее"),
-        }
-        if notion_id:
-            props["🪪 Пользователи"] = _relation(notion_id)
-        result = await _repo.create(config.nexus.db_tasks, props)
-        if result:
-            await query.message.edit_text(
-                f"📋 <b>{original_text}</b>\n🟡 Важно · 💳 Прочее\n\n"
-                f"<i>💬 Допиши дедлайн, напоминание или категорию — добавлю к этой задаче</i>",
-                parse_mode="HTML",
-            )
-            last_record_set(uid, "task", result)
-            _last_task_set(uid, result)
-        else:
-            await query.message.edit_text("❌ Ошибка при создании задачи")
-        await query.answer("📋 Задача создана" if result else "❌ Ошибка")
+        # Общий путь создания задачи (#373): дата/время из текста, напоминание — по «напомни».
+        from nexus.handlers.tasks import create_task_from_text
+        await query.answer("📋 Создаю задачу")
+        await create_task_from_text(query.message, original_text, uid=uid, user_id=notion_id)
 
     elif action == "note":
         from nexus.handlers.notes import handle_note

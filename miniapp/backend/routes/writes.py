@@ -314,6 +314,9 @@ class TaskCreateBody(BaseModel):
     cat: Optional[str] = None
     prio: Optional[str] = None
     date: Optional[str] = None
+    # #373: «🔔 Напоминание» формы — за сколько минут до срока задачи (0 = в момент срока).
+    # Нужны и дата, и время срока; иначе 400, а не тихая потеря.
+    reminder_min: Optional[int] = Field(default=None, ge=0, le=60 * 24 * 14)
 
 
 class TaskEditBody(BaseModel):
@@ -472,6 +475,29 @@ async def _task_create(body: "TaskCreateBody", tg_id: int) -> dict[str, Any]:
         props["Приоритет"] = _select(body.prio)
     if body.cat:
         props["Категория"] = _select(body.cat)
+    reminder_wall = ""
+    tz_offset: Optional[int] = None
+    if body.reminder_min is not None:
+        # Срок = дата + время в формате 'YYYY-MM-DDTHH:MM[:SS]'. Без любого из них напоминанию
+        # не от чего считаться: отвечаем ошибкой, форма её покажет.
+        if not body.date or "T" not in body.date:
+            raise HTTPException(
+                status_code=400,
+                detail="Для напоминания укажи дату и время задачи",
+            )
+        _, tz_offset = await today_user_tz(tg_id)
+        try:
+            due = datetime.strptime(body.date[:16], "%Y-%m-%dT%H:%M")
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Не разобрала дату и время задачи")
+        rem = due - timedelta(minutes=body.reminder_min)
+        now_local = datetime.now(timezone(timedelta(hours=tz_offset))).replace(tzinfo=None)
+        if rem <= now_local:
+            raise HTTPException(
+                status_code=400,
+                detail="Время напоминания уже прошло — выбери другое или сдвинь срок",
+            )
+        reminder_wall = rem.strftime("%Y-%m-%dT%H:%M")
     if body.date:
         deadline_iso = body.date
         # TaskForm шлёт "YYYY-MM-DDTHH:MM:SS" (наивное локальное время юзера)
@@ -480,15 +506,22 @@ async def _task_create(body: "TaskCreateBody", tg_id: int) -> dict[str, Any]:
         # reply-правках, см. core/reply_update.py _with_tz_suffix).
         # Дата без времени ("YYYY-MM-DD") — offset не нужен, не трогаем.
         if "T" in deadline_iso and "+" not in deadline_iso and "Z" not in deadline_iso:
-            _, tz_offset = await today_user_tz(tg_id)
+            if tz_offset is None:
+                _, tz_offset = await today_user_tz(tg_id)
             sign = "+" if tz_offset >= 0 else "-"
             deadline_iso = f"{deadline_iso}{sign}{abs(tz_offset):02d}:00"
         props["Дедлайн"] = _date(deadline_iso)
+    if reminder_wall:
+        sign = "+" if tz_offset >= 0 else "-"
+        props["Напоминание"] = _date(f"{reminder_wall}{sign}{abs(tz_offset):02d}:00")
     if user_id:
         props["🪪 Пользователи"] = _relation(user_id)
     pg_id = await _tasks_pg_repo.create("", props)
     if not pg_id:
         raise HTTPException(status_code=500, detail="failed to create task")
+    if reminder_wall:
+        # Сразу в job (процесс Nexus общий с Mini App), без ожидания периодического re-arm.
+        await _reschedule_task_reminder(pg_id, tg_id, body.title, reminder_wall, tz_offset)
     await notify_user(tg_id, f"➕ Создала задачу: <b>{_esc(body.title)}</b>", bot="nexus")
     return {"ok": True, "id": pg_id}
 

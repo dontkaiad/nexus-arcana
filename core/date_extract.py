@@ -239,6 +239,47 @@ def strip_when_tokens(text: str) -> str:
     return out
 
 
+_REMIND_WORD_RE = _re.compile(r"\bнапомн\w*(?:\s+мне)?\b", _re.IGNORECASE)
+_DAYPART_WORD_RE = _re.compile(r"\b(утра|утром|дня|днём|днем|вечера|вечером|ночи|ночью)\b", _re.IGNORECASE)
+_DANGLING_TAIL_RE = _re.compile(r"(?:\s+(?:в|во|на|к|до|по|с|за))+\s*$", _re.IGNORECASE)
+
+
+def strip_when_text(text: str) -> str:
+    """Название задачи без распознанного хвоста с датой: убирает ровно то, что понимает
+    ``parse_when`` (день, число, время, «через N …»), слово «напомни(ть) [мне]» и часть суток
+    («утра/вечера/…»), если рядом было время. Регистр остального текста сохраняется.
+    Не нашла ничего — вернёт текст как есть (только пробелы подчистит)."""
+    out = text or ""
+    had_time = any(rx.search(out) for rx in (_WHEN_HHMM_RE, _WHEN_HOURS_RE, _WHEN_AT_HOUR_RE))
+    for rx in _WHEN_STRIP_RES:
+        out = rx.sub(" ", out)
+    out = _REMIND_WORD_RE.sub(" ", out)
+    if had_time:
+        out = _DAYPART_WORD_RE.sub(" ", out)
+    out = _re.sub(r"\s+", " ", out).strip()
+    out = _DANGLING_TAIL_RE.sub("", out).strip(" ,.;:-—")
+    return out
+
+
+def apply_daypart(text: str, time: Optional[str]) -> Optional[str]:
+    """«в 8 вечера» → 20:00, «в 3 дня» → 15:00, «в 12 ночи» → 00:00; «утра» и 24-часовой
+    формат не трогаем. ``parse_when`` часть суток не знает — поправка применяется отдельно."""
+    if not time:
+        return time
+    m = _DAYPART_WORD_RE.search(text or "")
+    if not m:
+        return time
+    hh, mm = int(time[:2]), time[3:5]
+    word = m.group(1).lower()
+    if word.startswith("веч") and 1 <= hh <= 11:
+        hh += 12
+    elif word.startswith("дн") and 1 <= hh <= 6:
+        hh += 12
+    elif word.startswith("ноч") and hh == 12:
+        hh = 0
+    return "%02d:%s" % (hh, mm)
+
+
 # ── Хранение времени: соглашение Nexus (настоящий UTC в PG) ─────────────────
 # Запись: локальное настенное время + пояс пользователя → aware-datetime (wall_to_aware).
 # Чтение: aware из PG → локальное настенное (to_local_wall / dt_to_local_wall).

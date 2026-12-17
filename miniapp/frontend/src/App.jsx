@@ -8037,11 +8037,22 @@ function TaskForm({ s, onSubmit, busy }) {
           if (date && time) {
             dateValue = `${date}T${time}:00`;
           }
+          // #373: «🔔 Напоминание» раньше показывалось, но не отправлялось. Считается от срока
+          // задачи, поэтому нужны и дата, и время — иначе ошибка в форме, а не тихая потеря.
+          let reminderMin = null;
+          if (wantsReminder) {
+            if (!date || !time) throw new Error("Для напоминания укажи дату и время задачи");
+            reminderMin = reminderKey === "custom" ? parseInt(reminderCustom, 10) : parseInt(reminderKey, 10);
+            if (!Number.isInteger(reminderMin) || reminderMin < 0) {
+              throw new Error("Укажи, за сколько минут напомнить");
+            }
+          }
           await apiPost("/api/tasks", {
             title: title.trim(),
             cat: cat || null,
             prio,
             date: dateValue,
+            reminder_min: reminderMin,
           }, { idempotencyKey: idemKey });
         })}
       />

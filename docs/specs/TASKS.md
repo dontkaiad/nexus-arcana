@@ -1,7 +1,7 @@
 # TASKS — data-model contract (Nexus ✅ Задачи)
 
 Code conforms to: b9d3367 (+ this change: #149 — notion_id column dropped). (+ #144: user_notion_id → user_id.) (+ #241/#242, 24cb626: `duration_min`, `shared` columns.) (+ #26x: per-message timezone override for deadline/reminder parsing; duration
-parseable at creation time, not just via later edit.) (+ #370: periodic pass 2 moves an unanswered recurring series.) (+ #374: one shared completion path for recurring tasks, bot and Mini App.) This spec describes the tasks data model as of
+parseable at creation time, not just via later edit.) (+ #370: periodic pass 2 moves an unanswered recurring series.) (+ #374: one shared completion path for recurring tasks, bot and Mini App.) (+ #373: reminder kept when a task is created from a button or from the Mini App form.) This spec describes the tasks data model as of
 that commit; update it in the same PR that changes the model.
 
 > Contract, not snapshot. Describes the persistent model, the guarantees of
@@ -93,6 +93,21 @@ extracts/normalizes them — a leftover of the Notion-era interface.
   mentioned in the same message as task creation was silently dropped
   (only settable afterward via the `_apply_edit` `field == "duration"`
   edit command).
+- **create from text (button)** (#373) — the «Задача» buttons of the unknown-text
+  and Arcana-or-task questions go through `create_task_from_text` and then the
+  normal `_do_save_task`, never straight to the repo. Dates come from
+  `core.date_extract.parse_when` (no LLM; a time-of-day word shifts the hour via
+  `apply_daypart`). A phrase with «напомни» sets only the reminder; any other
+  dated phrase sets the deadline (all-day when no time) plus the default
+  reminder. The title loses only the recognised date tail (`strip_when_text`).
+  Nothing is saved silently wrong: reminder with a date but no time → ask the
+  time; reminder with no understood date, or a time already past → ask when.
+  The acting user is `query.from_user`, not `query.message.from_user` (the bot).
+- **create from the Mini App** (#373) — `POST /api/tasks` takes `reminder_min`
+  (minutes before the task's date+time, 0 = at that moment): the reminder is
+  stored in `tasks.reminder` and the job is armed at once. A reminder needs both
+  date and time of the task and must still be in the future; otherwise the
+  response is 400 and nothing is created.
 - **subtasks** — the "📋 Подзадачи" button (`core/subtasks_handler.py`,
   one factory router shared by both bots) writes child items into 🗒️ Списки
   with a relation back to the parent task/work. It does NOT create `tasks`
@@ -352,6 +367,8 @@ category resolution on completion also runs on Haiku
 - `nexus/nexus_bot.py` — `reminder_resync` interval job (90 s, #210)
 - `core/reminder_scheduler.py` — `next_cycle_due`, `_restore_missed` periodic branch (#370)
 - `tests/test_recurring_unanswered.py` — three-day walk on both bots
+- `core/date_extract.py` — `strip_when_text`, `apply_daypart` (#373)
+- `tests/test_task_reminder_from_button_and_form.py` — button and form creation (#373)
 - `tests/test_recurring_done_shift.py` — shared completion path, bot vs Mini App (#374)
 - `core/classifier.py` — `build_system` future-task-money → `note` rule;
   `type=task` schema `duration` field (#26x)
