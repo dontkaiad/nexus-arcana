@@ -68,6 +68,7 @@ Lists vN.x, Memory vN.x).
 - `source="auto"` пишется только `core/location.py`; `save_memory`/`save_parsed` всегда `"manual"` ([#148]).
 
 ### Removed
+- 🗑️ БД: удалены две ручные копии таблиц, не входившие в схему ([миграция `c3e5a7b9d1f2`](../alembic/versions/c3e5a7b9d1f2_drop_manual_backup_copies.py)): `memories_deleted_bak` (целые строки удалённых из Памяти фактов; удалённое должно исчезать полностью) и `person_accounts_bak` (копия без ссылок). Копии `memories_subject_bak` и `memories_text_bak` остаются: на них как на источник отката ссылаются разовые скрипты. Данные уже есть в ночных дампах до истечения их срока хранения (14 дней на сервере, 30 на маке); перед миграцией деплой делает свежий дамп.
 - Мёртвые `notion_id`-колонки (5 таблиц, кроме `core_identity.notion_id`) + backfill-скрипты под них ([#149]).
 - `memories.value_text` (никогда не заполнялась) ([#146]).
 - `core/memory._save_debt_from_memory` (0 вызовов после `parse_and_store`) ([#6]); frontend `_SessionDetailLegacy` (мёртвый), финансовая строка перенесена в живой `SessionPagerOverview` ([#204]).
