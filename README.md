@@ -141,15 +141,15 @@ location). `nexus/` and `arcana/` are domain packages that only talk to `core/`
 interfaces. The Mini App backend (`miniapp/backend/`) runs as a separate FastAPI
 process but shares the same Postgres and `core/` modules.
 
-**37 Architecture Decision Records** in [`docs/CASES/`](docs/CASES/) covering:
+**54 Architecture Decision Records** in [`docs/CASES/`](docs/CASES/) covering:
 RAG vector backend and right-sizing, voice authorship and RAG corpus gating,
 deterministic card parser, CI/CD forced-command deploy, single-writer location,
 Notion→PG migration strategy and execution, access model, and more. Each ADR states
 the rejected alternatives and the trade-offs — not just what was chosen.
 
-**14 domain specs** in [`docs/specs/`](docs/specs/) — Tasks, Finance, Sessions,
+**17 domain specs** in [`docs/specs/`](docs/specs/) — Tasks, Finance, Sessions,
 Rituals, Clients, Memory, Lists, Grimoire, Works, Budget, Cushion, Booking, Care for
-sitter, Sitter lists — each pinned to a commit hash and updated in the same PR that
+sitter, Sitter lists, Notes, Timezone, Export — each pinned to a commit hash and updated in the same PR that
 changes the model.
 
 ```mermaid
@@ -276,5 +276,30 @@ a green test suite.
 [GitHub Issues](https://github.com/dontkaiad/nexus-arcana/issues) (labels `bug`, `feature`, `tech-debt`, `priority:*`).
 There are no backlog files in the repository; decisions and their rationale are recorded as ADRs in
 [`docs/CASES/`](docs/CASES/).
+
+### Stage 1 of the harness epic: memory and rules that do not depend on one assistant
+
+The goal of [the epic](https://github.com/dontkaiad/nexus-arcana/issues/377) is one core of data and actions that any
+client, agent or model can be plugged into. Stage 1 is done:
+
+- **Memory over MCP:** an external agent searches and writes it, under separate tokens for reading and writing, with undo
+  ([ADR-0048](docs/CASES/0048-mcp-memory-search.md), [ADR-0049](docs/CASES/0049-mcp-memory-write.md)).
+- **Observations and ideas:** what an agent concluded by itself waits for a one-tap yes or no; an idea is saved in one
+  phrase and does not become a task ([ADR-0050](docs/CASES/0050-mcp-observations-and-ideas.md)).
+- **Export and restore:** one archive with all of the owner's data, restored into an empty database; checked on the real
+  data, where a second export was equal to the archive ([ADR-0051](docs/CASES/0051-owner-data-export.md)).
+- **[AGENTS.md](AGENTS.md):** the project rules for any coding agent; private rules live outside the repository.
+
+| | Before the stage | After |
+|---|---|---|
+| Memory and idea tools for an external agent | 0 | 7 |
+| Python tests | 5656 | 6153 |
+| Architecture decision records | 48 | 54 |
+| Domain specs | 14 | 17 |
+
+Issues of the stage: [#379](https://github.com/dontkaiad/nexus-arcana/issues/379),
+[#380](https://github.com/dontkaiad/nexus-arcana/issues/380), [#381](https://github.com/dontkaiad/nexus-arcana/issues/381),
+[#384](https://github.com/dontkaiad/nexus-arcana/issues/384), [#386](https://github.com/dontkaiad/nexus-arcana/issues/386),
+[#388](https://github.com/dontkaiad/nexus-arcana/issues/388), [#389](https://github.com/dontkaiad/nexus-arcana/issues/389).
 
 By Kai Lark ([@hey_lark](https://t.me/hey_lark))
