@@ -1,6 +1,6 @@
 # NOTES — data-model contract (💡 Заметки)
 
-Code conforms to: `0121246f` (+ this change: #384 — the MCP idea path and the journal `mcp_note_writes`, ADR-0050). Update this spec in
+Code conforms to: `b9d3e716` (+ this change: #385 — ideas are not counted by the weekly digest). Earlier: #384 — the MCP idea path and the journal `mcp_note_writes`, ADR-0050. Update this spec in
 the same PR that changes the model.
 
 > Contract, not snapshot. Describes the persistent model, the guarantees of each operation, and the invariants. Enumerations point at the
@@ -50,7 +50,8 @@ All four tables are defined in `nexus/repos/notes_tables.py`.
 
 `nexus/handlers/notes.py:send_notes_digest_all`, scheduled in `nexus/nexus_bot.py` (cron, Sunday 09:00 UTC), counts the owner's
 non-archived notes with a date older than seven days (`PgNotesRepo.find_older_than_days`) and, if there are any, sends one message with the
-count. It does not look at tags, so an idea counts like any other note. Nothing else reminds the owner of a note.
+count. Notes that carry the idea tag are not counted (issue #385): ideas are not meant to be sorted, so a digest with only ideas sends nothing.
+Nothing else reminds the owner of a note.
 
 ## MCP access
 

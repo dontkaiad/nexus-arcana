@@ -205,6 +205,8 @@ def _list_active_sync(user_id: str) -> List:
 
 
 def _find_older_than_days_sync(user_id: str, days: int) -> List[Note]:
+    """Не архивные заметки старше `days` дней: счёт для недельного пинга «не разобранные заметки». Идеи (тег «идея») не считаются:
+    их не разбирают, они лежат до нужного дня (ADR-0050)."""
     from datetime import timedelta
     cutoff = datetime.now(timezone.utc).date() - timedelta(days=days)
     q = (
@@ -217,6 +219,9 @@ def _find_older_than_days_sync(user_id: str, days: int) -> List[Note]:
         q = q.where(notes.c.user_id == user_id)
     q = q.order_by(notes.c.date.asc())
     with get_engine().connect() as conn:
+        idea_ids = [r.id for r in conn.execute(select(note_tags.c.id, note_tags.c.code)) if _tag_key(r.code) == IDEA_TAG]
+        if idea_ids:
+            q = q.where(notes.c.id.notin_(select(note_tag_map.c.note_id).where(note_tag_map.c.tag_id.in_(idea_ids))))
         rows = conn.execute(q).fetchall()
     return _enrich_notes_sync(rows)
 

@@ -510,15 +510,61 @@ def test_every_other_mcp_gate_switches_off_when_it_shares_the_notes_token(monkey
     assert gate_mod._enabled() is False
 
 
-# ── что делает существующий код с идеями (описано в ADR-0050, не меняется) ─────────────
+# ── недельный пинг заметок и идеи (issue #385) ──────────────────────────────────────────
+
+def _old(note_id):
+    with get_engine().begin() as c:
+        c.execute(text("UPDATE notes SET date = '2026-01-05' WHERE id = :i"), {"i": note_id})      # часы тестов заморожены
+
+
+def _plain_note(title, tags=()):
+    from nexus.repos.notes_tables import note_tag_map, note_tags, notes
+    with get_engine().begin() as c:
+        nid = c.execute(notes.insert().values(title=title, date="2026-01-05", user_id=MARK, is_archived=False).returning(notes.c.id)).scalar()
+        for code in tags:
+            tid = c.execute(text("SELECT id FROM note_tags WHERE code = :c"), {"c": code}).scalar()
+            c.execute(note_tag_map.insert().values(note_id=nid, tag_id=tid))
+    return nid
+
 
 @pytest.mark.asyncio
-async def test_the_weekly_digest_counts_an_idea_after_seven_days_like_any_note():
-    """Дайджест заметок срабатывает по cron сам. Идея от MCP с датой старше недели попадает в его счёт. Тест фиксирует поведение,
-    а не одобряет его: изменить дайджест — отдельное решение владелицы."""
+async def test_the_weekly_digest_does_not_count_ideas():
     from nexus.repos.pg_notes_repo import PgNotesRepo
     b = add().json()
-    with get_engine().begin() as c:
-        c.execute(text("UPDATE notes SET date = '2026-01-05' WHERE id = :i"), {"i": b["id"]})     # часы тестов заморожены
-    older = await PgNotesRepo().find_older_than_days(user_id=MARK, days=7)
-    assert [n.id for n in older] == [str(b["id"])]
+    _old(b["id"])
+    assert await PgNotesRepo().find_older_than_days(user_id=MARK, days=7) == []
+
+
+@pytest.mark.asyncio
+async def test_the_digest_counts_plain_notes_and_skips_an_idea_with_other_tags():
+    from nexus.repos.pg_notes_repo import PgNotesRepo
+    idea_id = _plain_note(f"{MARK} идея с тегами", ("💡 Идея", "📌 Важное"))
+    plain = _plain_note(f"{MARK} обычная заметка", ("📌 Важное",))
+    bare = _plain_note(f"{MARK} без тегов")
+    found = {n.id for n in await PgNotesRepo().find_older_than_days(user_id=MARK, days=7)}
+    assert found == {str(plain), str(bare)} and str(idea_id) not in found
+
+
+@pytest.mark.asyncio
+async def test_the_digest_message_is_not_sent_when_only_ideas_are_old():
+    from unittest.mock import AsyncMock
+    from nexus.handlers.notes import send_notes_digest
+    b = add().json()
+    _old(b["id"])
+    bot = AsyncMock()
+    await send_notes_digest(bot, 1, MARK)
+    bot.send_message.assert_not_called()
+    plain = _plain_note(f"{MARK} обычная")
+    await send_notes_digest(bot, 1, MARK)
+    bot.send_message.assert_awaited_once()
+    assert "У тебя 1 не разобранных заметок" in bot.send_message.await_args.args[1]
+    assert plain
+
+
+@pytest.mark.asyncio
+async def test_ideas_still_show_in_the_list_and_the_search():
+    from nexus.repos.pg_notes_repo import PgNotesRepo
+    b = add().json()
+    _old(b["id"])
+    assert [i["id"] for i in await PgNotesRepo().list_ideas(MARK, 20)] == [b["id"]]
+    assert str(b["id"]) in {n.id for n in await PgNotesRepo().list_recent(user_id=MARK, limit=50)}

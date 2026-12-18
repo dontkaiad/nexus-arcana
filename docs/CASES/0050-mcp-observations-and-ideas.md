@@ -53,9 +53,9 @@ An idea is a Nexus note (`notes`) tagged with the existing tag whose name is «�
 | Journal and undo | Table `mcp_note_writes` (owner, `note_id` with `ON DELETE CASCADE`, `created_at`, `undone_at`); the note, its tags and the journal row are one transaction. Undo archives the note (`is_archived`), only for a journal row of this owner, not undone, younger than 7 days; a second undo changes nothing. The route and the button call one function, `core.mcp_ideas.undo_idea`. |
 | Logs | No idea text in any log or alert; an exception is logged by its type. |
 
-### What the existing code does with ideas (not changed)
+### What the existing code does with ideas
 
-- The weekly digest `send_notes_digest_all` (cron, Sunday 09:00 UTC) counts **all** non-archived notes with a date older than 7 days and, if there are any, sends "N не разобранных заметок". It runs by itself, with no look at the list. An idea written by MCP carries a date and joins that count after a week. This ADR does not change the digest.
+- The weekly digest `send_notes_digest_all` (cron, Sunday 09:00 UTC) counts non-archived notes with a date older than 7 days and, if there are any, sends "N не разобранных заметок". It runs by itself, with no look at the list. An idea carries a date and would join that count after a week, so notes with the idea tag are left out of the count (issue #385); the list, the search and `idea_list` still show them.
 - The bot command `/notes` and the note search show ideas like any note. The Mini App has no notes route at all, so ideas (like every note) are not visible there.
 
 ## Alternatives rejected
@@ -66,7 +66,7 @@ An idea is a Nexus note (`notes`) tagged with the existing tag whose name is «�
 - **One token for memory and notes:** a leaked memory-write token would then also fill the owner's notes. Two tokens cost one more env pair.
 - **Create the missing tag or the missing «идея» tag:** tags are a lookup of the owner (ADR-0008); an agent must not extend it.
 - **Reuse the bot's note saving (`handle_note`):** it calls a model to pick tags and asks follow-up questions in the chat.
-- **Drop the date so the digest ignores MCP ideas:** hides the date from `idea_list` and changes digest semantics silently; the owner decides that separately.
+- **Drop the date so the digest ignores MCP ideas:** hides the date from `idea_list`; the digest instead leaves out the idea tag (issue #385).
 
 ## Consequences
 
