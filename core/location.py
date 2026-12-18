@@ -20,6 +20,7 @@ from __future__ import annotations
 import logging
 import re
 import time
+from datetime import datetime, timedelta, timezone
 from typing import Dict, Optional, Tuple
 
 from core.repos.pg_memory_repo import PgMemoryRepo
@@ -170,6 +171,26 @@ async def get_user_tz(tg_id: int) -> int:
         except (ValueError, TypeError):
             pass
     return 3
+
+
+async def get_user_city(tg_id: int, user_id: str) -> str:
+    """The city the owner set (bot text, /tz, Mini App): the exact keys `city_{tg_id}` / `location_{tg_id}` only.
+    No scan over facts (the weather widget does that as a fallback): a guess here would be read as «where she is»."""
+    if not user_id:
+        return ""
+    for key in (f"city_{tg_id}", f"location_{tg_id}"):
+        mems = await PgMemoryRepo().find_by_exact_key(key, user_id)
+        if mems and mems[0].fact:
+            return mems[0].fact.strip()
+    return ""
+
+
+async def get_whereabouts(tg_id: int, user_id: str) -> Dict[str, object]:
+    """Where the owner is right now, for a trusted agent (#388): city, zone and local time. Not facts of Memory."""
+    offset = await get_user_tz(tg_id)
+    local = datetime.now(timezone(timedelta(hours=offset)))
+    return {"city": await get_user_city(tg_id, user_id), "utc_offset": offset, "timezone": f"UTC{offset:+d}",
+            "local_time": local.strftime("%Y-%m-%dT%H:%M")}
 
 
 async def get_effective_tz(tg_id: int, text: str = "") -> Tuple[int, str]:

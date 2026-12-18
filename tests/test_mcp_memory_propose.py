@@ -16,6 +16,7 @@ from core import mcp_memory as rules
 from core import memory_search as ms
 from core.config import config
 from core.db import get_engine
+from core.memory_mcp_scope import TopicScope
 from core.repos.memories_table import memories
 from core.repos.people_tables import people
 from miniapp.backend import (care_period_auth, care_write_auth, cats_read_auth, cats_write_auth, mcp_memory_auth,
@@ -54,6 +55,10 @@ def env(monkeypatch):
     monkeypatch.setattr(config, "mcp_memory_read_owner_tg_id", OWNER)
     monkeypatch.setattr(config, "mcp_memory_read_topics", "")
     monkeypatch.setattr(config, "allowed_ids", [OWNER])
+    # Словарные фильтры и узкий список тем — профиль для будущих агентов (`TopicScope`); токен kai-mcp его не использует
+    # (tests/test_mcp_memory_trusted.py). Здесь роут получает узкий профиль, чтобы тот оставался под проверкой.
+    monkeypatch.setattr(route, "TrustedScope", TopicScope)
+    monkeypatch.setattr(search_route, "TrustedScope", TopicScope)
     for mod in (gate, mcp_memory_auth, mcp_read_auth, mcp_write_auth, mcp_practice_auth, mcp_notes_auth, cats_read_auth,
                 sitter_lists_auth, care_write_auth, care_period_auth, cats_write_auth):
         monkeypatch.setattr(mod, "_limiter", cats_read_auth.FailureLimiter())

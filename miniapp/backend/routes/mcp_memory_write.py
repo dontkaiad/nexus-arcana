@@ -21,7 +21,7 @@ from core import mcp_memory as rules
 from core.bot_notify import notify_user
 from core.config import config
 from core.mcp_tasks import DailyLimiter
-from core.memory_mcp_scope import TopicScope
+from core.memory_mcp_scope import TrustedScope
 from core.user_manager import get_user_id
 from miniapp.backend.auth import current_user_id
 from miniapp.backend.mcp_memory_write_auth import mcp_memory_write_gate
@@ -86,7 +86,7 @@ def _daily(limiter: DailyLimiter) -> None:
 @router.post("/mcp/memory/remember", dependencies=[Depends(mcp_memory_write_gate)])
 async def mcp_memory_remember(body: RememberBody, tg_id: int = Depends(current_user_id)) -> Dict[str, Any]:
     user_id = await _owner(tg_id)
-    scope = TopicScope.from_setting(config.mcp_memory_write_topics)
+    scope = TrustedScope.from_setting(config.mcp_memory_write_topics)
     _daily(_remember_limiter)
     try:
         res = await rules.remember(user_id, fact=body.fact, about=body.about, person_id=body.person_id,
@@ -128,7 +128,7 @@ async def mcp_memory_undo(body: UndoBody, tg_id: int = Depends(current_user_id))
 @router.post("/mcp/memory/propose", dependencies=[Depends(mcp_memory_write_gate)])
 async def mcp_memory_propose(body: ProposeBody, tg_id: int = Depends(current_user_id)) -> Dict[str, Any]:
     user_id = await _owner(tg_id)
-    scope = TopicScope.from_setting(config.mcp_memory_write_topics)
+    scope = TrustedScope.from_setting(config.mcp_memory_write_topics)
     _daily(_propose_limiter)
     try:
         res = await rules.propose(user_id, fact=body.fact, about=body.about, category=body.category, scope=scope)

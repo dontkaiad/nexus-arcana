@@ -50,6 +50,9 @@ def env(monkeypatch):
     monkeypatch.setattr(config, "mcp_memory_read_owner_tg_id", OWNER)
     monkeypatch.setattr(config, "mcp_memory_read_topics", "")
     monkeypatch.setattr(config, "allowed_ids", [OWNER])
+    # Словарные фильтры и узкий список тем — профиль для будущих агентов (`TopicScope`); токен kai-mcp его не использует
+    # (tests/test_mcp_memory_trusted.py). Здесь роут получает узкий профиль, чтобы тот оставался под проверкой.
+    monkeypatch.setattr(route, "TrustedScope", TopicScope)
     for mod in (gate, mcp_read_auth, mcp_write_auth, mcp_practice_auth, cats_read_auth, sitter_lists_auth, care_write_auth,
                 care_period_auth, cats_write_auth):
         monkeypatch.setattr(mod, "_limiter", cats_read_auth.FailureLimiter())
@@ -270,7 +273,7 @@ def test_shape_note_and_no_sources():
     _ins(f"{W} любит чай", key="person_1_likes_abcdef12")
     r = post()
     body = r.json()
-    assert set(body) == {"note", "blocks"} and body["note"] == route.NOTE
+    assert set(body) == {"note", "owner", "blocks"} and body["note"] == route.NOTE
     fact = body["blocks"][0]["facts"][0]
     assert set(fact) == {"id", "text", "category", "date"}
     assert "закрыт" in body["note"] and "для этого запроса" not in body["note"]

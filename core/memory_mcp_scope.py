@@ -1,5 +1,8 @@
 """core/memory_mcp_scope.py — какие факты Памяти видны MCP-серверу (ADR-0048).
 
+Два профиля: `TrustedScope` — токен kai-mcp (решение владелицы, #388: всё про неё, закрыты только служебные ключи и данные
+других клиентов Arcana); `TopicScope` — узкий список тем со словарными фильтрами, оставлен для будущих агентов. Ниже описан `TopicScope`.
+
 Одно место, где решается «открыта тема или нет». Результат — SQL-условие, которое `core/memory_search` подмешивает в КАЖДЫЙ
 запрос (FTS, вектор, прямой по человеку/коту, слово-в-фактах) ДО отбора top-k; ничего не фильтруется после выдачи.
 
@@ -85,12 +88,11 @@ PRACTICE_RX_PG = _pg(_PRACTICE_STRICT.pattern + r"|клиент\w*.{0,60}" + _PR
 #               падежей; притяжательные «Машина», «Машин» не берём: совпадают с обычными словами, рядом стоит слово родства;
 #   на -й/-ь  : корень без последней буквы, окончания «й ь я ю е ем»;
 #   на согласную и прочее: слово целиком, окончания «а у ом ем е ы ов…» необязательны (само слово тоже совпадает).
-NAME_MATCH_SQL = r"""EXISTS (
-            SELECT 1 FROM people o
-            CROSS JOIN LATERAL unnest(array_append(o.aliases, o.name)) AS nm
+_NAME_MATCH = r"""EXISTS (
+            SELECT 1 FROM {source}
             CROSS JOIN LATERAL regexp_split_to_table(translate(lower(nm), 'ё', 'е'), '\s+') AS w0
             CROSS JOIN LATERAL (SELECT regexp_replace(w0, '[^а-яa-z0-9]', '', 'g') AS w) AS cw
-            WHERE o.user_id = :mc_uid AND NOT o.is_self AND o.status <> 'rejected' AND length(cw.w) >= 3
+            WHERE {where} AND length(cw.w) >= 3
               AND translate(lower(memories.fact_text), 'ё', 'е') ~ (
                     '\y' || CASE
                       WHEN cw.w ~ '[ая]$' THEN left(cw.w, length(cw.w) - 1)
@@ -98,6 +100,16 @@ NAME_MATCH_SQL = r"""EXISTS (
                       WHEN cw.w ~ '[йь]$' THEN left(cw.w, length(cw.w) - 1) || '(й|ь|я|ю|е|ем)'
                       ELSE cw.w || '(а|у|ом|ем|е|ы|ов|ова|ову|овой|ове)?'
                     END || '\y'))"""
+
+
+def _name_match(source: str, where: str) -> str:
+    """The name rule over any source of names (a FROM clause giving column `nm`). `str.replace`, not `format`: the SQL has braces."""
+    return _NAME_MATCH.replace("{source}", source).replace("{where}", where)
+
+
+NAME_MATCH_SQL = _name_match(
+    "people o CROSS JOIN LATERAL unnest(array_append(o.aliases, o.name)) AS nm",
+    "o.user_id = :mc_uid AND NOT o.is_self AND o.status <> 'rejected'")
 
 
 @dataclass(frozen=True)
@@ -134,6 +146,8 @@ class TopicScope:
     @property
     def allows_people(self) -> bool:
         return PEOPLE_CATEGORY in self.any_categories
+
+    trusted = False      # the word filters below apply (see TrustedScope)
 
     def category_open(self, category: str) -> bool:
         return (category or "") in self.open_categories
@@ -178,6 +192,124 @@ class TopicScope:
                          OR ({txt} !~ :mc_sens AND {txt} !~ :mc_prac) ) ) )
         AND ( memories.category <> ALL(CAST(:mc_self AS text[])) OR {mine} )
         """
+
+
+# ── the trusted agent (owner's decision, #388) ──────────────────────────────
+# kai-mcp is the owner's own agent and sees everything about her: every category, no word filters. Two things stay closed:
+# service rows (zone, city, technical keys) and the data of OTHER clients of Arcana.
+
+TRUSTED_SERVICE_PREFIXES: Tuple[str, ...] = ("tz_", "city_", "location_", "impulse_windfall_")
+_TRUSTED_KEY_LIKES = [re.sub(r"([\\%_])", r"\\\1", p) + "%" for p in TRUSTED_SERVICE_PREFIXES]
+
+# A review bucket, not a topic: readable like everything, never a category to write into.
+_NOT_WRITABLE = ("❓ Проверить автора",)
+_PRACTICE_CATEGORIES = ["🔮 Практика", "🎭 Фигуранты"]
+CLIENT_PRACTICE_RX_PG = _pg(_PRACTICE_STRICT.pattern + r"|" + _PRACTICE_CTX)
+
+_NOT_SELF_CLIENT = "ct.code IS DISTINCT FROM 'self'"
+_CLIENT_NAME_SQL = _name_match(
+    "clients o LEFT JOIN client_type ct ON ct.id = o.type_id LEFT JOIN people lp ON lp.id = o.person_id "
+    "CROSS JOIN LATERAL unnest(array_append(COALESCE(lp.aliases, '{}'), o.name)) AS nm",
+    f"o.user_id = :mc_uid AND {_NOT_SELF_CLIENT} AND NOT COALESCE(lp.is_self, false)")
+
+# A row is the data of another client when BOTH hold:
+#   practice: the category of the practice (or the dictionary of figurants), scope arcana, or a word of the practice;
+#   a client: it is linked to the card of a non-self client, or names one (card name or alias), or says «клиент».
+# A friend who is also a client stays open outside the practice.
+CLIENT_DATA_SQL = f"""(
+        (memories.category = ANY(CAST(:mc_prac_cats AS text[])) OR memories.scope = 'arcana'
+         OR lower(memories.fact_text) ~ :mc_prac_words)
+    AND (COALESCE(memories.person_id IN (
+             SELECT c.person_id FROM clients c LEFT JOIN client_type ct ON ct.id = c.type_id
+             WHERE c.user_id = :mc_uid AND c.person_id IS NOT NULL AND {_NOT_SELF_CLIENT}
+               AND c.person_id NOT IN (SELECT s.id FROM people s WHERE s.is_self AND s.user_id = :mc_uid)), false)
+         OR lower(memories.fact_text) ~ '\\yклиент'
+         OR {_CLIENT_NAME_SQL})
+)"""
+
+
+def client_data_params(params: dict, user_id: str) -> None:
+    params["mc_uid"] = user_id or "\0"
+    params["mc_prac_cats"] = _PRACTICE_CATEGORIES
+    params["mc_prac_words"] = CLIENT_PRACTICE_RX_PG
+
+
+@lru_cache(maxsize=1)
+def _all_by_plain() -> Dict[str, str]:
+    """Every category the system knows: core.memory.CATEGORIES and the subject categories of chat imports."""
+    from core.memory import CATEGORIES
+    from core.memory_subjects import SELF_CATEGORIES
+    return {_plain(c): c for c in list(CATEGORIES) + list(SELF_CATEGORIES)}
+
+
+@dataclass(frozen=True)
+class TrustedScope:
+    """Same interface as TopicScope. `only` is None = every category (an unknown or empty one too); a token setting can
+    only narrow it to the named categories."""
+    only: Optional[FrozenSet[str]] = None
+
+    trusted = True
+
+    @classmethod
+    def from_setting(cls, csv: str = "") -> "TrustedScope":
+        want = {_plain(x) for x in (csv or "").split(",") if x.strip()}
+        return cls(None if not want else frozenset(n for n in want if n in _all_by_plain()))
+
+    def _allows(self, plain: str) -> bool:
+        return self.only is None or plain in self.only
+
+    @property
+    def any_categories(self) -> list:
+        return sorted(full for plain, full in _all_by_plain().items() if self._allows(plain))
+
+    @property
+    def self_categories(self) -> list:
+        return []
+
+    @property
+    def open_categories(self) -> list:
+        return self.any_categories
+
+    @property
+    def allows_people(self) -> bool:
+        return self._allows(_plain(PEOPLE_CATEGORY))
+
+    def category_open(self, category: str) -> bool:
+        return self._allows(_plain(category))
+
+    def match_category(self, raw: str) -> Optional[str]:
+        """A writable category named by the client («Отношения» → «💞 Отношения»), else None."""
+        full = _all_by_plain().get(_plain(raw)) if _plain(raw) else None
+        if not full or full in _NOT_WRITABLE or not self._allows(_plain(raw)):
+            return None
+        return full
+
+    def sql(self, params: dict, user_id: str) -> str:
+        client_data_params(params, user_id)
+        params["mc_keys"] = _TRUSTED_KEY_LIKES
+        cond = f"""
+        AND NOT (COALESCE(memories.key_name, '') LIKE ANY(CAST(:mc_keys AS text[])))
+        AND NOT {CLIENT_DATA_SQL}
+        """
+        if not user_id:
+            cond += " AND false "                           # no owner — nothing passes
+        if self.only is not None:
+            params["mc_open"] = self.open_categories
+            cond += " AND memories.category = ANY(CAST(:mc_open AS text[])) "
+        return cond
+
+
+def is_client_data(user_id: str, *, fact: str, category: str, person_id: Optional[int], scope: str = "global") -> bool:
+    """The same predicate for a row that is about to be WRITTEN (ADR-0049): a write never adds another client's data."""
+    import sqlalchemy as sa
+
+    from core.db import get_engine
+    params: dict = {"f": fact or "", "c": category or "", "s": scope, "p": person_id}
+    client_data_params(params, user_id)
+    query = f"""SELECT {CLIENT_DATA_SQL} FROM (SELECT CAST(:f AS text) AS fact_text, CAST(:c AS text) AS category,
+                CAST(:s AS text) AS scope, CAST(:p AS bigint) AS person_id) AS memories"""
+    with get_engine().connect() as conn:
+        return bool(conn.execute(sa.text(query), params).scalar())
 
 
 def exc_name(e: BaseException, quiet: bool) -> str:

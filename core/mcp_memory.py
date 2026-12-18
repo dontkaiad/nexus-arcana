@@ -15,7 +15,7 @@ import re
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional
 
-from core.memory_mcp_scope import PEOPLE_CATEGORY, SENSITIVE_RX_PY, TopicScope
+from core.memory_mcp_scope import PEOPLE_CATEGORY, SENSITIVE_RX_PY, TopicScope, TrustedScope, is_client_data
 from core.people import RELATIONS, fact_hash, guess_fact_type, related_to_str
 
 FACT_MAX = 300
@@ -154,7 +154,7 @@ def check_category(raw: Optional[str], scope: TopicScope) -> Optional[str]:
         return None
     cat = scope.match_category(raw)
     if cat is None:
-        hint = " (practice lives in Arcana)" if "практик" in raw.lower() else ""
+        hint = " (practice lives in Arcana)" if "практик" in raw.lower() and not scope.trusted else ""
         raise McpMemoryError(422, "closed_topic", f"this topic is closed for MCP writes{hint}")
     return cat
 
@@ -180,7 +180,10 @@ def choose_category(raw: Optional[str], target: Target, fact: str, scope: TopicS
 
 
 def choose_status(target: Target, fact: str, category: str, scope: TopicScope) -> str:
-    """Здоровье другого человека — на проверку; всё остальное (в том числе здоровье самой владелицы) — сразу."""
+    """Здоровье другого человека — на проверку; всё остальное (в том числе здоровье самой владелицы) — сразу.
+    Доверенный агент (`TrustedScope`) пишет всё сразу: словарных фильтров для него нет (#388)."""
+    if scope.trusted:
+        return "confirmed"
     return "pending" if target.kind == "person" and is_sensitive(fact, category, scope) else "confirmed"
 
 
@@ -190,6 +193,16 @@ def build_key(target: Target, fact: str) -> str:
         from core.cats import cat_fact_key
         return cat_fact_key(target.id, guess_fact_type(fact), fact)
     return "person_%d_%s_%s" % (target.id, guess_fact_type(fact), fact_hash(fact))
+
+
+# ── чужие клиенты ────────────────────────────────────────────────────────────
+
+async def _refuse_client_data(user_id: str, fact: str, category: str, target: Target) -> None:
+    """The one topic a write is closed for: the practice about another client of Arcana (same predicate as the search)."""
+    person_id = None if target.kind == "cat" else target.id
+    if await asyncio.to_thread(lambda: is_client_data(user_id, fact=fact, category=category, person_id=person_id)):
+        raise McpMemoryError(422, "client_data",
+                             "this is practice data about another client; it lives in Arcana, nothing was written")
 
 
 # ── запись и отмена ──────────────────────────────────────────────────────────
@@ -211,11 +224,12 @@ async def remember(user_id: str, *, fact: str, about: str, person_id: Optional[i
     """Проверить, найти, записать. → {id, undo_id, status, about, category, updated} + `fact` для сообщения владелице
     (наружу, агенту, текст не отдаётся: маршрут берёт `public()`)."""
     from core.repos import pg_mcp_memory_repo as repo
-    scope = scope or TopicScope.from_setting("")
+    scope = scope or TrustedScope.from_setting("")
     fact, about = clean_fact(fact), clean_about(about)
     cat_hint = check_category(category, scope)                      # закрытая тема отказывает раньше поиска человека
     target = await asyncio.to_thread(resolve_target, user_id, about, person_id, cat_id, cat_hint)
     cat = choose_category(category, target, fact, scope)
+    await _refuse_client_data(user_id, fact, cat, target)
     status = choose_status(target, fact, cat, scope)
     key = build_key(target, fact)
     related = target.name if target.kind == "cat" else related_to_str(target.name, target.aliases)
@@ -262,14 +276,15 @@ async def propose(user_id: str, *, fact: str, about: str = "я", category: Optio
     → {id, status: pending, fact}; `public()` отдаёт агенту только id и статус."""
     from core.memory_routing import _SELF_WORDS
     from core.repos import pg_mcp_memory_repo as repo
-    scope = scope or TopicScope.from_setting("")
+    scope = scope or TrustedScope.from_setting("")
     fact, about = clean_fact(fact), clean_about(about)
     if about.lower() not in _SELF_WORDS:
         raise McpMemoryError(422, "others_not_allowed", "observations are only about the owner; nothing was written")
     check_category(category, scope)                                  # закрытая тема отказывает раньше всего остального
     target = await asyncio.to_thread(resolve_target, user_id, about, None, None, None)
     cat = choose_category(category, target, fact, scope)
-    if is_sensitive(fact, cat, scope):
+    await _refuse_client_data(user_id, fact, cat, target)
+    if not scope.trusted and is_sensitive(fact, cat, scope):
         raise McpMemoryError(422, "health_not_allowed", "health and the psyche are not proposed; nothing was written")
     res = await asyncio.to_thread(
         lambda: repo.propose_fact(user_id=user_id, fact=fact, key=build_key(target, fact), category=cat,

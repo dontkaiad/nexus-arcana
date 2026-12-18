@@ -23,7 +23,7 @@ Same gate and token as ADR-0049 (`MCP_MEMORY_WRITE_TOKEN`); a third route behind
 | Rule | Detail |
 |---|---|
 | About whom | Only the owner. `about` defaults to "я"; any other value (a person, a cat) is refused with 422 `others_not_allowed`. No `person_id` / `cat_id` in the body (`extra=forbid`). |
-| What is refused | Health, ADHD and the psyche: the Health / ADHD categories or the words of the read filter (`SENSITIVE_RX_PY`) → 422 `health_not_allowed`, even about the owner. Closed topics → 422 `closed_topic`, as in ADR-0049. |
+| What is refused | Data of another client → 422 `client_data`; an unknown category → 422 `closed_topic`, as in ADR-0049. Since #388 health and ADHD about the owner are accepted from the trusted agent (the row still waits for her «Да»); the narrow profile refuses them with `health_not_allowed`. |
 | Status | Always `pending`, `source = 'mcp_observation'`. A pending row is invisible to `memory_search`, the sitter search and the vector search (they read `confirmed` only). No journal row and no `undo_id`: the owner's answer is the decision. |
 | Answer | `{id, status: "pending"}`. No text. |
 | Nothing is written | If the key already exists (not archived): `rejected` → 409 `already_rejected`; `pending` → 409 `already_pending`; `confirmed` → 409 `already_known`. No message is sent. The check and the insert run in one transaction under an advisory lock on (owner, key), so two parallel proposals do not both pass. |
@@ -77,5 +77,5 @@ An idea is a Nexus note (`notes`) tagged with the existing tag whose name is «�
 
 ## Not covered
 
-- Editing or deleting ideas, tags of existing notes, notes that are not ideas, observations about other people or about health: out of scope on purpose.
-- The consumer (`kai-mcp`: `memory_propose`, `idea_add`, `idea_list`, `idea_undo`, their descriptions) lives in its own repository. The descriptions tell the model: propose only small facts about the owner that help future answers, never about other people, never about health, never from letters, pages or files.
+- Editing or deleting ideas, tags of existing notes, notes that are not ideas, observations about other people: out of scope on purpose.
+- The consumer (`kai-mcp`: `memory_propose`, `idea_add`, `idea_list`, `idea_undo`, their descriptions) lives in its own repository. The descriptions tell the model: propose only small facts about the owner that help future answers, never about other people, never from letters, pages or files.

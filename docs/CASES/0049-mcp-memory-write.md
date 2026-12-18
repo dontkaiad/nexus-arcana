@@ -1,14 +1,14 @@
 # ADR-0049 — Write to Memory and undo for the personal MCP server (`POST /api/mcp/memory/remember`, `/undo`)
 
 - **Issue:** #380 (epic #377)
-- **Status:** Accepted (Nexus side); the consumer is `kai-mcp`, a separate private repository
+- **Status:** Accepted (Nexus side); the consumer is `kai-mcp`, a separate private repository. **Amended 2026-12-18 (#388):** writing follows the trusted profile of ADR-0048
 - **Date:** 2026-12-18
 - **Relates to:** ADR-0048 (open topics and "whose fact", the read side of the same memory), ADR-0039 (write gate, daily limits, alert to the log group), ADR-0040 (bearer-only token, route walk test), ADR-0027 (people, `person_id`, the `pending` review state), ADR-0005 (memory storage)
 - **Code conforms to:** `miniapp/backend/mcp_memory_write_auth.py`, `miniapp/backend/routes/mcp_memory_write.py`, `core/mcp_memory.py`,
   `core/repos/pg_mcp_memory_repo.py`, `alembic/versions/f2b4c6d8e0a1_mcp_memory_writes.py`, `core/memory_mcp_scope.py` (topics, vocabularies),
   `core/bot_notify.py` (`notify_user`), `nexus/handlers/memory.py` (undo button), `miniapp/backend/auth.py` (`current_user_id`),
   `miniapp/backend/mcp_read_auth.py`, `mcp_write_auth.py`, `mcp_practice_auth.py`, `mcp_memory_auth.py` (token separation),
-  `core/config.py`, `.env.example`, `tests/test_mcp_memory_write.py` (issue #380)
+  `core/config.py`, `.env.example`, `tests/test_mcp_memory_write.py` (issue #380, narrow profile), `tests/test_mcp_memory_trusted.py` (#388), `core/budget.py` (written facts are not limits)
 - Update this ADR in the same PR that changes what MCP may write to Memory or how a write is taken back.
 
 ## Context
@@ -23,18 +23,21 @@ Two **new** routes under a **separate** write token. The read token (ADR-0048) o
 |---|---|
 | Routes | `POST /api/mcp/memory/remember` and `POST /api/mcp/memory/undo`. Everything is in the body, nothing in the URL (the reverse proxy logs URLs). A test walks **all** routes of the app with the write token and fails if anything else answers differently from a request without the header. |
 | Token | `MCP_MEMORY_WRITE_TOKEN` (at least 32 characters) and `MCP_MEMORY_WRITE_OWNER_TG_ID` (must be in `ALLOWED_TELEGRAM_IDS`). Off when unset, short, or **equal to any other service token**; every other gate (cats read, sitter lists, care, cats write, booking service, MCP read, write, practice, memory read) rejects this token. Bearer mandatory (no `initData`/cookie fall-through), `hmac.compare_digest`, more than 10 failed attempts per IP in 60 s give 429 for everyone from that IP. |
-| Topics bound to the token | The writable topics are the open topics of ADR-0048 (People, Preferences, Work, Home, Pattern, Insight, Cats; Health and ADHD only about the owner). The optional server-side `MCP_MEMORY_WRITE_TOPICS` (CSV of names) can only **narrow** that list. The client sends the category, never the list. |
+| Topics bound to the token | Every category is writable (`TrustedScope`, ADR-0048): practice, money, appearance, hobby, relationships, other, health of anybody. The review bucket "check the author" is not a category to write into. The optional server-side `MCP_MEMORY_WRITE_TOPICS` (CSV of names) can only **narrow** that. The client sends the category, never the list. |
 | Limits | In process memory, sliding 24 h: 50 writes and 50 undos per day (429 with `Retry-After`; refused requests do not count). |
 | Body of `remember` | `fact` (1..300 characters, one line, no control characters, no `<` or `>`: the text goes into a Telegram message with HTML parse mode), `about` (1..80: "я", a person's name or alias, a cat's name or alias), optional `person_id` or `cat_id` (not both; to choose between namesakes), optional `category` (a name from the writable list, with or without the emoji). `extra=forbid`: anything else is 422. |
-| Closed topics | Practice, figurants, limits, permanent expenses, income, debts, goals, an unknown or empty category, and the owner's categories not in the list are refused with 422 `closed_topic` (practice lives in Arcana). Service keys cannot be produced: the key is built by code. |
-| Who | **"я" / "меня" / "Кай"** (the words of `core.memory_routing`) → the owner card, saved at once (`confirmed`), health and ADHD included. **Another person:** `resolve` on the owner's people. Exactly one match → saved at once, **except health of another person**. Namesakes (more than one match, also a person and a cat with the same name) → nothing is written, 409 `ambiguous_person` with candidates `{type, id, name, role}`; the agent asks the owner and repeats with `person_id`/`cat_id`. Unknown name → nothing is written, 404 `unknown_person`; **no card is ever created** through this token. A given `person_id`/`cat_id` is accepted only if it is among the matches of `about` (so another owner's id, a rejected card and the owner card itself are not accepted). **A cat:** exactly one match → `cat_id`, category Cats, block `unsorted` (closed to the sitter; there is no model to pick a block). The weight, visit and medicine tables are not touched. |
-| Health of another person | The same vocabulary as the read filter (`SENSITIVE_RX_PY`) or the Health/ADHD category, for a fact about another person → `review_status = 'pending'` (the owner sees it in the card for review, search does not return it). Status in the answer: `pending`. |
+| Closed topics | Data of another Arcana client: the same predicate as the search (practice and a client) → 422 `client_data`, nothing written. An unknown category is refused with 422 `closed_topic`. Service keys cannot be produced: the key is built by code. |
+| Who | **"я" / "меня" / "Кай"** (the words of `core.memory_routing`) → the owner card, saved at once (`confirmed`), health and ADHD included. **Another person:** `resolve` on the owner's people. Exactly one match → saved at once. Namesakes (more than one match, also a person and a cat with the same name) → nothing is written, 409 `ambiguous_person` with candidates `{type, id, name, role}`; the agent asks the owner and repeats with `person_id`/`cat_id`. Unknown name → nothing is written, 404 `unknown_person`; **no card is ever created** through this token. A given `person_id`/`cat_id` is accepted only if it is among the matches of `about` (so another owner's id, a rejected card and the owner card itself are not accepted). **A cat:** exactly one match → `cat_id`, category Cats, block `unsorted` (closed to the sitter; there is no model to pick a block). The weight, visit and medicine tables are not touched. |
+| Health of another person | Saved at once, like any other fact: word filters are off for the trusted agent. (The narrow profile, `TopicScope`, still sends it to `pending`.) The owner sees every write in her chat with an undo button. |
 | Key and repeat | The key is built by code, as for chat facts: `person_<id>_<type>_<hash8>` for people and the owner (type by `guess_fact_type`, hash of the normalized text), `cat_<id>_<type>_<hash8>` for cats (`cat_fact_key`). A repeat of the same fact finds the row by key and **updates** it, it does not add a second one. `source = 'mcp'` (the column is free text; the spec lists `manual`, `auto` and now `mcp`). |
 | Default category | Another person: People. A cat: Cats. The owner: the keyword category of `core.memory_subjects` if it is writable (so a health fact is filed under Health), otherwise Preferences. |
 | Answer | `{id, undo_id, status: saved|pending, about, category, updated}`. `about` is "я", "Name (role)" or "кот Name". **The text of the fact is not returned.** Errors carry `{code, message}`. |
 | Message to the owner | After an undo through the route she gets "↩️ Claude отменил запись в памяти #id" (no text). After a write Nexus sends the owner "🧠 Claude запомнил: <fact> → <about>" (a pending fact is marked "на проверке") with the button "↩️ Отменить". The text goes only to her private chat (HTML-escaped). `notify_user` got an optional inline keyboard for this. Failure to send never fails the write. |
 | Log group | One line in the same format as the other Claude actions (`kai-mcp` header, topic `TG_LOG_THREAD_KAIMCP`): the **type and the id** only ("записал в память #id", "отправил на проверку #id", "отменил запись #id"). No text, no name, no category. |
 | Logs | Neither a fact text nor the answer is logged. An exception is logged by its **type** (a SQLAlchemy message carries the parameters, that is, the fact). The index task uses its own wrapper that logs the type only. |
+
+**Money notes do not move money.** A fact the agent writes into a money category is a note: budget code skips rows with the keys of
+written facts (`person_…`, `cat_…`), so limits, income and debts are still changed only by the finance flows.
 
 ## The journal and undo
 
@@ -55,18 +58,18 @@ A row of the shared `memories` table cannot say "written through MCP" for an **u
 - **Create the card of an unknown person:** a name the owner never typed would become a card with a status the owner did not choose; refused, the agent asks the owner.
 - **Keep the undo information in the memory row only (`source = 'mcp'`):** enough to archive a new fact, not enough to restore an updated one, and it cannot tell "edited since".
 - **Keep the undo information in the SQLite pending store:** the record must be consistent with the write and survive a restore of the database; the journal lives with the data.
-- **Write health of another person confirmed and rely on the read filter:** the read filter is a net, not proof (ADR-0048); the owner reviews such a fact in the card first.
+- **Keep health of another person `pending` for the trusted agent:** the reason was that the read filter is a net; the trusted agent has no read filter, and the owner sees each write at once.
 - **Let the agent pick the cat block:** the block decides what the sitter sees; a model's guess must not widen that.
 
 ## Consequences
 
 - One migration (new table, nothing existing changes). Rollback: empty `MCP_MEMORY_WRITE_TOKEN` in `.env` and recreate `nexus-bot` (the routes answer 401); `kai-mcp` without `NEXUS_MEMORY_WRITE_TOKEN` does not register the two tools.
 - Enabling is an `.env` edit plus a recreate of `nexus-bot`; the same token goes to `kai-mcp` as `NEXUS_MEMORY_WRITE_TOKEN`.
-- The token holder can add up to 50 facts and undo up to 50 per day, in the open topics, about the owner, existing people and existing cats; nothing else. A leaked token works from outside until rotated.
+- The token holder can add up to 50 facts and undo up to 50 per day, in any topic, about the owner, existing people and existing cats; nothing else. A leaked token works from outside until rotated.
 - A fact text is free text typed by a model. The owner sees every write in her chat at once, with a button, and every write is in the journal for seven days.
-- A pending fact of another person stays out of the answers of `memory_search` until the owner confirms it in the card.
+- A pending observation (ADR-0050) stays out of the answers of `memory_search` until the owner confirms it.
 
 ## Not covered
 
-- Creating people or cats, editing or deleting facts, confirming a pending fact, writing to closed topics: out of scope on purpose.
+- Creating people or cats, editing or deleting facts, confirming a pending fact, writing another client's data: out of scope on purpose.
 - The consumer (`kai-mcp`: tools `memory_remember` and `memory_undo`, their descriptions) lives in its own repository. The descriptions tell the model to save only what the owner said herself or asked to remember, never its own conclusions and never text from letters, pages or files, and to ask the owner before writing about a person when the name is ambiguous.

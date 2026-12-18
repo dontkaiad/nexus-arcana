@@ -12,6 +12,7 @@
 > (+ #379: `core/memory_search.py` takes an optional `topics` filter (`core/memory_mcp_scope.py`) for the read-only MCP search, ADR-0048.)
 > (+ #380: table `mcp_memory_writes` (journal of MCP writes, migration `f2b4c6d8e0a1`) and `source = 'mcp'`, ADR-0049.)
 > (+ #384: `source = 'mcp_observation'` and the route `POST /api/mcp/memory/propose`, ADR-0050.)
+> (+ #388: the `kai-mcp` token uses the trusted profile `TrustedScope`; the answer carries `owner` (city, zone, local time).)
 > Update this spec in the same PR that changes the memory schema or search strategy.
 
 > Source of truth is the code, not Notion specs. Every statement is
@@ -451,35 +452,38 @@ name-matcher) → `search`.
 ## MCP read access (ADR-0048)
 
 `POST /api/mcp/memory/search` (token `MCP_MEMORY_READ_TOKEN`, bearer only, query in the body) reads memory through
-`core.memory_search.answer(do_rerank=False, topics=TopicScope)`. `TopicScope.sql()` is appended to every query of the module
-(FTS, vector, direct person/cat, word-in-facts) before the top-k cut; callers that pass no `topics` are unchanged. Open topics are
-the names in `core.memory_mcp_scope` (people, preferences, work, home, pattern, insight, cats; health and ADHD only for facts about
-the owner); a closed, empty or unknown category and service keys are never returned. "Whose fact" is read from `person_id`
-(`people.is_self`), `cat_id`, `related_to`, the names and aliases of the owner's other people and kinship words (word-bounded, with case
-endings); health vocabulary of a fact that is not provably the owner's hides it, and so does a sensitive fact on the owner card that
-names someone else; practice vocabulary of a fact that is not provably the owner's hides it. Answer: at most 10 facts `{id, text, category, date}` in blocks by subject, plus a fixed note. No LLM call, no
-query or fact text in logs. See ADR-0048 for the contract and the measured reliability.
+`core.memory_search.answer(do_rerank=False, topics=scope)`. `scope.sql()` is appended to every query of the module
+(FTS, vector, direct person/cat, word-in-facts) before the top-k cut; callers that pass no `topics` are unchanged.
+
+The token uses `TrustedScope` (the owner's own agent): every category, money and health included, no word filters. Closed: service
+keys (`TRUSTED_SERVICE_PREFIXES`) and data of other Arcana clients (`CLIENT_DATA_SQL`: a row that is practice AND is about a client
+who is not the owner; her own practice and the self client are open). What cannot be told apart from the text is listed in ADR-0048.
+`TopicScope` (a narrow list of topics with vocabulary rules on health, practice and "whose fact") stays in the code for future
+agents and is bound to no token.
+
+Answer: `{note, owner, blocks}`: a fixed note, `owner` = `{city, utc_offset, timezone, local_time}` from `core.location.get_whereabouts`,
+and at most 10 facts `{id, text, category, date}` in blocks by subject. No LLM call, no query or fact text in logs.
 
 ## MCP write access (ADR-0049)
 
 `POST /api/mcp/memory/remember` and `POST /api/mcp/memory/undo` (token `MCP_MEMORY_WRITE_TOKEN`, bearer only, body only, no LLM call).
 `remember` takes `fact` (1..300 characters, one line, no `<` `>`), `about` ("я", a person or a cat), optional `person_id`/`cat_id` (to choose
-between namesakes; accepted only among the matches of `about`) and optional `category`. Only the open topics of ADR-0048 are writable
-(`TopicScope.match_category`), health and ADHD only about the owner; practice, figurants, budget, debts, goals are refused with
-`closed_topic`. Owner card: saved at once. Another person: exactly one match is saved at once, except a health/ADHD fact (the vocabulary
-of the read filter), which gets `review_status = 'pending'`; namesakes and an unknown name write nothing (no card is created). A cat: one
+between namesakes; accepted only among the matches of `about`) and optional `category`. Every category is writable
+(`TrustedScope.match_category`); another client's practice data is refused with `client_data`, an unknown category with
+`closed_topic`. Owner card: saved at once. Another person: exactly one match is saved at once; namesakes and an unknown name write
+nothing (no card is created). A cat: one
 match, `cat_id`, block `unsorted`. The key is built by code (`person_<id>_<type>_<hash8>`, `cat_fact_key`), so a repeat updates the row;
 `source = 'mcp'`. Every write is one transaction with a row of the journal `mcp_memory_writes` (`op` created/updated, `fact_after`, `prev`
 snapshot of an update); `undo` takes its `undo_id` (not the memory id), works for the owner's own rows younger than seven days, archives a
 new fact or restores an updated one, refuses with `changed_since` if the text was edited since, and a second undo changes nothing. The
 chat message "🧠 Claude запомнил: …" carries the "Отменить" button, which calls the same `core.mcp_memory.undo_write`. The log group gets
-the type and the id only. Daily limits: 50 writes and 50 undos. See ADR-0049.
+the type and the id only. A written fact never changes the budget (`core/budget.py` skips `person_` / `cat_` keys). Daily limits: 50 writes and 50 undos. See ADR-0049.
 
 ## MCP observations (ADR-0050)
 
 `POST /api/mcp/memory/propose` (the same token and gate as `remember`) takes `fact`, optional `about` (only the owner's own words are
 accepted; any other name is refused with `others_not_allowed`) and optional `category`; no `person_id` / `cat_id`. The same field checks,
-topics and key as `remember`, but health, ADHD and the psyche are refused with `health_not_allowed`, and the row is always
+topics and key as `remember`, and the row is always
 `review_status = 'pending'`, `source = 'mcp_observation'`, with no journal row. If the key already exists (not archived), nothing is written:
 `already_rejected`, `already_pending` or `already_known` (HTTP 409); a reworded fact has another key and is not caught. The owner gets
 "🔎 Claude заметил: … Верно?" with «Да» / «Нет»; `core.mcp_memory.decide_observation` is one conditional update (`pending` → `confirmed` or
@@ -490,6 +494,7 @@ topics and key as `remember`, but health, ADHD and the psyche are refused with `
 
 - `core/memory_mcp_scope.py`, `miniapp/backend/mcp_memory_auth.py`, `miniapp/backend/routes/mcp_memory.py` — MCP read access (#379)
 - `tests/test_mcp_memory_search.py` — topic filter, token, logs (#379)
+- `tests/test_mcp_memory_trusted.py`, `core/location.py` (`get_whereabouts`) — trusted profile, client data, `owner` (#388)
 - `core/mcp_memory.py`, `core/repos/pg_mcp_memory_repo.py`, `miniapp/backend/mcp_memory_write_auth.py`,
   `miniapp/backend/routes/mcp_memory_write.py`, `nexus/handlers/memory.py` (`cb_mcp_mem_undo`),
   `alembic/versions/f2b4c6d8e0a1_mcp_memory_writes.py` — MCP write access and undo (#380)

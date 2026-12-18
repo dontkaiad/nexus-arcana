@@ -128,6 +128,10 @@ async def get_limits(mem_db: str = "") -> Dict[str, float]:
         return {}
 
     for m in mems:
+        # A fact written by an agent or an import (keys `person_…` / `cat_…`) is a note about money, not a limit: limits
+        # are written by the finance flows under their own keys. It must not change the budget (#388).
+        if str(getattr(m, "key", "") or "").startswith(("person_", "cat_")):
+            continue
         fact = m.fact or ""
         связь = (m.related_to or "").strip().lower()
 
