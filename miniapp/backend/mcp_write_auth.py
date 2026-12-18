@@ -36,6 +36,7 @@ def _enabled() -> bool:
                 config.mcp_read_token or "",                    # запись не открывается токеном чтения
                 config.mcp_practice_token or "",                # и токеном создания практики (ADR-0040)
                 config.mcp_memory_read_token or "",             # и токеном поиска по Памяти (ADR-0048)
+                config.mcp_memory_write_token or "",            # и токеном записи в Память (ADR-0049)
             }
             and bool(config.mcp_write_owner_tg_id)
             and config.mcp_write_owner_tg_id in config.allowed_ids)

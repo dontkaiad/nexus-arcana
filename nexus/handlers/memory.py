@@ -483,3 +483,37 @@ async def cb_memall(call: CallbackQuery) -> None:
 # Диалог маршрута «Запомни …» (тёзки / создать карточку?) — общий код в core.memory_route_ui
 from core import memory_route_ui  # noqa: E402
 memory_route_ui.register(router, "Запомнил")
+
+
+# ── «↩️ Отменить» под сообщением «🧠 Claude запомнил» (ADR-0049) ────────────────────────────────────────────────────
+
+@router.callback_query(F.data.startswith("mcp_mem_undo:"))
+async def cb_mcp_mem_undo(call: CallbackQuery) -> None:
+    """Та же функция, что у маршрута `POST /api/mcp/memory/undo`: `core.mcp_memory.undo_write`. Владелица — тот, кто нажал
+    (`call.from_user`), а не бот под сообщением. Текст факта в журнал не пишется."""
+    from core import mcp_memory
+    from core.user_manager import get_user_id
+    try:
+        write_id = int(call.data.split(":", 1)[1])
+    except (ValueError, IndexError):
+        await call.answer()
+        return
+    user_id = await get_user_id(call.from_user.id)
+    if not user_id:
+        await call.answer("Не нашла владелицу", show_alert=True)
+        return
+    try:
+        res = await mcp_memory.undo_write(user_id, write_id)
+    except Exception as e:  # noqa: BLE001 — в журнал только тип: текст ошибки базы несёт параметры
+        logger.warning("mcp memory undo button failed: %s", type(e).__name__)
+        await call.answer("Не вышло отменить, попробуй позже", show_alert=True)
+        return
+    word = mcp_memory.UNDO_WORDS[res["outcome"]]
+    await call.answer(word)
+    if res["outcome"] == "undone":
+        await mcp_memory.send_alert(mcp_memory.alert_undone(res["memory_id"]))
+    if res["outcome"] in ("undone", "already_undone"):
+        try:
+            await call.message.edit_text((call.message.html_text or "") + f"\n\n{word}", parse_mode="HTML", reply_markup=None)
+        except Exception as e:  # noqa: BLE001 — сообщение могло устареть; отмена уже сделана
+            logger.debug("mcp memory undo button: edit failed (%s)", type(e).__name__)

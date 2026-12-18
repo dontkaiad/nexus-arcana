@@ -33,8 +33,9 @@ def _token_for(bot: str) -> str:
     return config.nexus.tg_token or ""
 
 
-async def notify_user(tg_id: int, text: str, bot: str = "nexus") -> bool:
-    """Отправить text в чат tg_id от имени бота (nexus|arcana).
+async def notify_user(tg_id: int, text: str, bot: str = "nexus", reply_markup: Optional[dict] = None) -> bool:
+    """Отправить text в чат tg_id от имени бота (nexus|arcana). `reply_markup` — необязательная inline-клавиатура
+    (словарь Bot API `{"inline_keyboard": [[{"text", "callback_data"}]]}`), например кнопка «Отменить».
 
     Никогда не бросает: ошибка отправки не должна валить write-действие
     мини-аппы. Возвращает True если Telegram принял сообщение.
@@ -44,16 +45,16 @@ async def notify_user(tg_id: int, text: str, bot: str = "nexus") -> bool:
         logger.warning("notify_user: no token for bot=%s", bot)
         return False
     try:
+        payload = {
+            "chat_id": tg_id,
+            "text": text,
+            "parse_mode": "HTML",
+            "disable_web_page_preview": True,
+        }
+        if reply_markup:
+            payload["reply_markup"] = reply_markup
         async with httpx.AsyncClient(timeout=5) as client:
-            resp = await client.post(
-                _API.format(token=token),
-                json={
-                    "chat_id": tg_id,
-                    "text": text,
-                    "parse_mode": "HTML",
-                    "disable_web_page_preview": True,
-                },
-            )
+            resp = await client.post(_API.format(token=token), json=payload)
         if resp.status_code != 200:
             logger.warning("notify_user: %s %s", resp.status_code, resp.text[:200])
             return False

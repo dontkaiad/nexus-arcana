@@ -10,6 +10,7 @@
 > (`core/memory_search.py`: Postgres FTS + pgvector → RRF → optional Haiku
 > rerank; ADR-0020/0021 as amended), exact ILIKE only on destructive paths.
 > (+ #379: `core/memory_search.py` takes an optional `topics` filter (`core/memory_mcp_scope.py`) for the read-only MCP search, ADR-0048.)
+> (+ #380: table `mcp_memory_writes` (journal of MCP writes, migration `f2b4c6d8e0a1`) and `source = 'mcp'`, ADR-0049.)
 > Update this spec in the same PR that changes the memory schema or search strategy.
 
 > Source of truth is the code, not Notion specs. Every statement is
@@ -114,7 +115,7 @@ Field values as actually used in the code:
 - `scope` ∈ {`global`, `nexus`, `arcana`}. bot_label→scope mapping:
   `☀️ Nexus`→`nexus`, `🌒 Arcana`→`arcana`, otherwise `global`
   (`pg_memory_repo.bot_to_scope`).
-- `source` ∈ {`manual`, `auto`}. `core/memory.py:save_memory` and
+- `source` ∈ {`manual`, `auto`, `mcp`}; `mcp` is written only by the MCP write path (ADR-0049). `core/memory.py:save_memory` and
   `MemoryRepo.save_parsed` (auto-suggest confirm) both hardcode `"manual"`
   regardless of how the fact was captured (see #148); `core/location.py`
   is the one path that actually writes `source="auto"`.
@@ -457,10 +458,29 @@ endings); health vocabulary of a fact that is not provably the owner's hides it,
 names someone else; practice vocabulary of a fact that is not provably the owner's hides it. Answer: at most 10 facts `{id, text, category, date}` in blocks by subject, plus a fixed note. No LLM call, no
 query or fact text in logs. See ADR-0048 for the contract and the measured reliability.
 
+## MCP write access (ADR-0049)
+
+`POST /api/mcp/memory/remember` and `POST /api/mcp/memory/undo` (token `MCP_MEMORY_WRITE_TOKEN`, bearer only, body only, no LLM call).
+`remember` takes `fact` (1..300 characters, one line, no `<` `>`), `about` ("я", a person or a cat), optional `person_id`/`cat_id` (to choose
+between namesakes; accepted only among the matches of `about`) and optional `category`. Only the open topics of ADR-0048 are writable
+(`TopicScope.match_category`), health and ADHD only about the owner; practice, figurants, budget, debts, goals are refused with
+`closed_topic`. Owner card: saved at once. Another person: exactly one match is saved at once, except a health/ADHD fact (the vocabulary
+of the read filter), which gets `review_status = 'pending'`; namesakes and an unknown name write nothing (no card is created). A cat: one
+match, `cat_id`, block `unsorted`. The key is built by code (`person_<id>_<type>_<hash8>`, `cat_fact_key`), so a repeat updates the row;
+`source = 'mcp'`. Every write is one transaction with a row of the journal `mcp_memory_writes` (`op` created/updated, `fact_after`, `prev`
+snapshot of an update); `undo` takes its `undo_id` (not the memory id), works for the owner's own rows younger than seven days, archives a
+new fact or restores an updated one, refuses with `changed_since` if the text was edited since, and a second undo changes nothing. The
+chat message "🧠 Claude запомнил: …" carries the "Отменить" button, which calls the same `core.mcp_memory.undo_write`. The log group gets
+the type and the id only. Daily limits: 50 writes and 50 undos. See ADR-0049.
+
 ## Verify against code
 
 - `core/memory_mcp_scope.py`, `miniapp/backend/mcp_memory_auth.py`, `miniapp/backend/routes/mcp_memory.py` — MCP read access (#379)
 - `tests/test_mcp_memory_search.py` — topic filter, token, logs (#379)
+- `core/mcp_memory.py`, `core/repos/pg_mcp_memory_repo.py`, `miniapp/backend/mcp_memory_write_auth.py`,
+  `miniapp/backend/routes/mcp_memory_write.py`, `nexus/handlers/memory.py` (`cb_mcp_mem_undo`),
+  `alembic/versions/f2b4c6d8e0a1_mcp_memory_writes.py` — MCP write access and undo (#380)
+- `tests/test_mcp_memory_write.py` — write rules, undo, button, token, logs (#380)
 - `alembic/versions/j0c1d2e3f4g5_core_memories_pg.py` — table migration
 - `alembic/versions/bc23de45f012_drop_memories_value_text.py` — `value_text` dropped (#146)
 - `alembic/versions/cd34ef56a1b2_drop_dead_notion_id_columns.py` — `notion_id` dropped (#149)

@@ -138,6 +138,12 @@ class TopicScope:
     def category_open(self, category: str) -> bool:
         return (category or "") in self.open_categories
 
+    def match_category(self, raw: str) -> Optional[str]:
+        """Имя категории от клиента («Здоровье», «🏥 Здоровье») → полное имя, если она в открытом списке; иначе None
+        (закрытая, неизвестная или пустая). Для записи (ADR-0049): категорию из своих слов клиента не заводим."""
+        full = _full_by_plain().get(_plain(raw)) if _plain(raw) else None
+        return full if full in self.open_categories else None
+
     # ── SQL ───────────────────────────────────────────────────────────────────
     def sql(self, params: dict, user_id: str) -> str:
         """Условие для запроса по `memories` (таблица без алиаса). Добавляет параметры mc_*; `uid` — владелец."""

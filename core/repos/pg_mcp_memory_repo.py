@@ -1,0 +1,100 @@
+"""core/repos/pg_mcp_memory_repo.py — запись факта в Память через MCP и её отмена (ADR-0049).
+
+Одна транзакция на запись: строка `memories` + строка журнала `mcp_memory_writes`. Общий upsert (`PgMemoryRepo.upsert`) открывает
+своё соединение и не знает про журнал, поэтому у MCP-пути своя маленькая запись с теми же колонками и тем же сбросом вектора.
+Журнал — единственное место, где видно, что факт записал агент (у обновлённой строки `source` перезаписан) и каким он был до этого.
+Тексты фактов нигде не логируются: исключения наверх идут как есть, а логирует их вызывающий — только по типу.
+"""
+from __future__ import annotations
+
+import json
+from typing import Any, Dict, Optional
+
+from sqlalchemy import func, text
+
+from core.db import get_engine
+from core.repos.memories_table import memories
+
+SOURCE = "mcp"
+UNDO_DAYS = 7
+# Колонки строки, которые обновление перезаписывает: их снимок хранится в журнале и возвращается при отмене.
+_PREV_COLS = ("fact_text", "category", "scope", "source", "related_to", "is_current", "review_status",
+              "person_id", "cat_id", "cat_block")
+
+
+def write_fact(*, user_id: str, fact: str, key: str, category: str, related_to: str, person_id: Optional[int],
+               cat_id: Optional[int], cat_block: Optional[str], status: str) -> Dict[str, Any]:
+    """Новый факт или обновление строки с тем же ключом (не архивной) + строка журнала, одной транзакцией.
+    Статус уже подтверждённой строки не понижается (владелица подтвердила этот факт раньше).
+    → {memory_id, write_id, updated, status}."""
+    with get_engine().begin() as c:
+        row = c.execute(text(
+            "SELECT id, fact_text, category, scope, source, related_to, is_current, review_status, person_id, cat_id, cat_block "
+            "FROM memories WHERE key_name = :k AND user_id = :u AND NOT is_archived ORDER BY created_at DESC, id DESC "
+            "LIMIT 1 FOR UPDATE"), {"k": key, "u": user_id}).first()
+        if row:
+            prev = {col: getattr(row, col) for col in _PREV_COLS}
+            final = row.review_status if row.review_status == "confirmed" else status
+            values: Dict[str, Any] = dict(
+                fact_text=fact, category=category, scope="global", source=SOURCE, related_to=related_to or "",
+                is_current=True, review_status=final, updated_at=text("now()"))
+            if person_id is not None:
+                values["person_id"] = person_id
+            if cat_id is not None:
+                values["cat_id"] = cat_id
+            if cat_block is not None:                 # блок, который уже поставлен (в том числе владелицей), не перетираем
+                values["cat_block"] = func.coalesce(memories.c.cat_block, cat_block)
+            c.execute(memories.update().where(memories.c.id == row.id).values(**values))
+            c.execute(text("UPDATE memories SET embedding = NULL WHERE id = :i"), {"i": row.id})
+            memory_id, op_name = int(row.id), "updated"
+        else:
+            final, prev = status, None
+            memory_id = int(c.execute(memories.insert().values(
+                fact_text=fact, key_name=key, category=category, scope="global", source=SOURCE, related_to=related_to or "",
+                is_current=True, is_archived=False, user_id=user_id, person_id=person_id, cat_id=cat_id, cat_block=cat_block,
+                review_status=status).returning(memories.c.id)).scalar_one())
+            op_name = "created"
+        write_id = int(c.execute(text(
+            "INSERT INTO mcp_memory_writes (user_id, memory_id, op, fact_after, prev) "
+            "VALUES (:u, :m, :o, :f, CAST(:p AS jsonb)) RETURNING id"),
+            {"u": user_id, "m": memory_id, "o": op_name, "f": fact,
+             "p": json.dumps(prev, ensure_ascii=False) if prev is not None else None}).scalar_one())
+    return {"memory_id": memory_id, "write_id": write_id, "updated": op_name == "updated", "status": final}
+
+
+def undo_write(user_id: str, write_id: int) -> Dict[str, Any]:
+    """Отмена записи журнала ЭТОЙ владелицы. outcome: undone | already_undone | not_found | expired | changed_since.
+    Новый факт архивируется, обновлённый возвращается к снимку. Строка, текст которой с тех пор менялся, не трогается."""
+    with get_engine().begin() as c:
+        w = c.execute(text(
+            "SELECT id, memory_id, op, fact_after, prev, undone_at, created_at < now() - make_interval(days => :d) AS old "
+            "FROM mcp_memory_writes WHERE id = :w AND user_id = :u FOR UPDATE"),
+            {"w": write_id, "u": user_id, "d": UNDO_DAYS}).first()
+        if not w:
+            return {"outcome": "not_found"}
+        base = {"memory_id": int(w.memory_id), "op": w.op}
+        if w.undone_at is not None:
+            return {"outcome": "already_undone", **base}
+        if w.old:
+            return {"outcome": "expired", **base}
+        m = c.execute(text("SELECT fact_text, is_archived FROM memories WHERE id = :i AND user_id = :u FOR UPDATE"),
+                      {"i": w.memory_id, "u": user_id}).first()
+        if not m:
+            return {"outcome": "not_found"}
+        if w.op == "created":
+            if not m.is_archived:
+                if m.fact_text != w.fact_after:
+                    return {"outcome": "changed_since", **base}
+                c.execute(text("UPDATE memories SET is_archived = true, updated_at = now() WHERE id = :i"), {"i": w.memory_id})
+            restored = None
+        else:
+            if m.fact_text != w.fact_after:
+                return {"outcome": "changed_since", **base}
+            prev = w.prev or {}
+            c.execute(memories.update().where(memories.c.id == w.memory_id).values(
+                **{col: prev.get(col) for col in _PREV_COLS}, updated_at=text("now()")))
+            c.execute(text("UPDATE memories SET embedding = NULL WHERE id = :i"), {"i": w.memory_id})
+            restored = {"fact": prev.get("fact_text") or "", "related_to": prev.get("related_to") or "",
+                        "category": prev.get("category") or "", "person_id": prev.get("person_id")}
+        c.execute(text("UPDATE mcp_memory_writes SET undone_at = now() WHERE id = :w"), {"w": write_id})
+    return {"outcome": "undone", "restored": restored, **base}

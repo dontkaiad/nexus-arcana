@@ -1,0 +1,114 @@
+"""miniapp/backend/routes/mcp_memory_write.py — запись в Память и отмена для MCP-сервера kai-mcp (ADR-0049).
+
+Два маршрута под шлюзом `mcp_memory_write_gate` (Bearer обязателен), всё в теле запроса:
+  • `POST /api/mcp/memory/remember` — проверить поля, найти человека или кота, записать (core.mcp_memory.remember). LLM нет;
+  • `POST /api/mcp/memory/undo` — отменить запись ЭТОГО токена не старше 7 дней (core.mcp_memory.undo_write — та же функция,
+    что у кнопки «Отменить» в боте).
+Тексты фактов не попадают ни в журнал, ни в алерты, ни в ответ: при ошибке пишется только тип исключения; в лог-группу
+уходят тип и id. Владелице в её личный чат приходит «🧠 Claude запомнил: …» с кнопкой.
+"""
+from __future__ import annotations
+
+import logging
+from typing import Any, Dict, Optional
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, ConfigDict, Field
+
+from core import mcp_memory as rules
+from core.bot_notify import notify_user
+from core.config import config
+from core.mcp_tasks import DailyLimiter
+from core.memory_mcp_scope import TopicScope
+from core.user_manager import get_user_id
+from miniapp.backend.auth import current_user_id
+from miniapp.backend.mcp_memory_write_auth import mcp_memory_write_gate
+
+logger = logging.getLogger("miniapp.mcp_memory_write")
+
+router = APIRouter()
+
+_remember_limiter = DailyLimiter(rules.REMEMBER_LIMIT_PER_DAY)
+_undo_limiter = DailyLimiter(rules.UNDO_LIMIT_PER_DAY)
+
+_UNDO_STATUS = {"not_found": 404, "expired": 410, "changed_since": 409}
+
+
+class RememberBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    fact: str = Field(min_length=1, max_length=rules.FACT_MAX + 50)     # точную проверку делает rules.clean_fact
+    about: str = Field(min_length=1, max_length=rules.ABOUT_MAX + 50)
+    person_id: Optional[int] = Field(default=None, ge=1)
+    cat_id: Optional[int] = Field(default=None, ge=1)
+    category: Optional[str] = Field(default=None, max_length=60)
+
+
+class UndoBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    undo_id: int = Field(ge=1)
+
+
+def _http(e: rules.McpMemoryError) -> HTTPException:
+    return HTTPException(status_code=e.status, detail=e.detail())
+
+
+async def _tell_owner(tg_id: int, text: str, markup: Optional[dict] = None) -> None:
+    try:
+        await notify_user(tg_id, text, "nexus", reply_markup=markup)
+    except Exception as e:  # noqa: BLE001
+        logger.warning("mcp memory notify failed (%s)", type(e).__name__)
+
+
+async def _owner(tg_id: int) -> str:
+    user_id = await get_user_id(tg_id)
+    if not user_id:
+        raise HTTPException(status_code=409, detail={"code": "no_owner", "message": "owner is not configured"})
+    return user_id
+
+
+def _daily(limiter: DailyLimiter) -> None:
+    wait = limiter.reserve()
+    if wait:
+        raise HTTPException(status_code=429, detail="daily limit", headers={"Retry-After": str(wait)})
+
+
+@router.post("/mcp/memory/remember", dependencies=[Depends(mcp_memory_write_gate)])
+async def mcp_memory_remember(body: RememberBody, tg_id: int = Depends(current_user_id)) -> Dict[str, Any]:
+    user_id = await _owner(tg_id)
+    scope = TopicScope.from_setting(config.mcp_memory_write_topics)
+    _daily(_remember_limiter)
+    try:
+        res = await rules.remember(user_id, fact=body.fact, about=body.about, person_id=body.person_id,
+                                   cat_id=body.cat_id, category=body.category, scope=scope)
+    except rules.McpMemoryError as e:
+        _remember_limiter.release()
+        raise _http(e)
+    except Exception as e:  # noqa: BLE001 — в журнал только тип: текст ошибки SQLAlchemy несёт параметры, то есть факт
+        _remember_limiter.release()
+        logger.warning("mcp memory remember failed: %s", type(e).__name__)
+        raise HTTPException(status_code=503, detail={"code": "write_failed", "message": "memory is unavailable"})
+    await _tell_owner(tg_id, rules.chat_text(res["fact"], res["about"], res["status"]), rules.undo_keyboard(res["undo_id"]))
+    await rules.send_alert(rules.alert_written(res["id"], res["status"]))
+    return rules.public(res)
+
+
+@router.post("/mcp/memory/undo", dependencies=[Depends(mcp_memory_write_gate)])
+async def mcp_memory_undo(body: UndoBody, tg_id: int = Depends(current_user_id)) -> Dict[str, Any]:
+    user_id = await _owner(tg_id)
+    _daily(_undo_limiter)
+    try:
+        res = await rules.undo_write(user_id, body.undo_id)
+    except Exception as e:  # noqa: BLE001
+        _undo_limiter.release()
+        logger.warning("mcp memory undo failed: %s", type(e).__name__)
+        raise HTTPException(status_code=503, detail={"code": "undo_failed", "message": "memory is unavailable"})
+    outcome = res["outcome"]
+    if outcome in _UNDO_STATUS:
+        _undo_limiter.release()
+        raise HTTPException(status_code=_UNDO_STATUS[outcome], detail={"code": outcome, "message": rules.UNDO_WORDS[outcome]})
+    if outcome == "already_undone":
+        _undo_limiter.release()
+        return {"status": "already_undone", "id": res["memory_id"]}
+    await _tell_owner(tg_id, rules.undo_chat_text(res["memory_id"]))
+    await rules.send_alert(rules.alert_undone(res["memory_id"]))
+    return {"status": "undone", "id": res["memory_id"]}
