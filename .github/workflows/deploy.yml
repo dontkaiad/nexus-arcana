@@ -64,31 +64,55 @@ jobs:
           fi
           { echo "nexus=$nexus"; echo "arcana=$arcana"; echo "zarya=$zarya"; echo "note=$note"; } >> "$GITHUB_OUTPUT"
 
+      # Обычный ssh раннера, без сторонних действий (ADR-0014). Ключ хоста берётся только из секрета
+      # SSH_KNOWN_HOSTS (строка с именем deploy-target, без адреса), не совпал: команда на сервере не
+      # запускается. Диагностика самого ssh уходит в файл (-E), а не в публичный лог: в ней бывают
+      # адрес и отпечаток ключа. Вывод deploy.sh (stdout в файл для Verify, stderr в лог) не меняется.
       - name: Deploy over SSH
         id: deploy
-        uses: appleboy/ssh-action@v1.2.5
-        with:
-          host: ${{ secrets.SERVER_HOST }}
-          username: ${{ secrets.SERVER_USER }}
-          key: ${{ secrets.SSH_PRIVATE_KEY }}
-          command_timeout: "20m"
-          # Сервер использует forced command (~/.ssh/authorized_keys:
-          # command="<deploy user>/deploy.sh") → ЭТОТ script игнорируется, всегда
-          # гоняется deploy.sh. ssh-action к тому же глотает exit-код. Детект
-          # фейла — снаружи (Verify) по маркеру deploy.sh «deploy done», который
-          # печатается ПОСЛЕДНЕЙ строкой только при успехе (set -euo pipefail).
-          # capture_stdout кладёт вывод в steps.deploy.outputs.stdout для Verify.
-          capture_stdout: true
-          script: |
-            # Forced command in authorized_keys runs <deploy user>/deploy.sh; script body ignored. See ADR-0014.
+        env:
+          SERVER_HOST: ${{ secrets.SERVER_HOST }}
+          SERVER_USER: ${{ secrets.SERVER_USER }}
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
+        run: |
+          umask 077
+          dir="$RUNNER_TEMP/deploy-ssh"
+          mkdir -p "$dir"
+          printf '%s\n' "$SSH_PRIVATE_KEY" | tr -d '\r' > "$dir/key"
+          printf '%s\n' "$SSH_KNOWN_HOSTS" | tr -d '\r' > "$dir/known_hosts"
+          chmod 600 "$dir/key" "$dir/known_hosts"
+          # Команду задаёт forced command на сервере: слово deploy он не читает.
+          rc=0
+          timeout --kill-after=30s 20m ssh -T -n -E "$dir/ssh.log" -i "$dir/key" \
+            -o IdentitiesOnly=yes -o BatchMode=yes \
+            -o StrictHostKeyChecking=yes -o HostKeyAlias=deploy-target \
+            -o UserKnownHostsFile="$dir/known_hosts" -o GlobalKnownHostsFile=/dev/null \
+            -o ConnectTimeout=30 -o ServerAliveInterval=30 -o ServerAliveCountMax=6 \
+            "$SERVER_USER@$SERVER_HOST" deploy > "$RUNNER_TEMP/deploy.out" || rc=$?
+          if [ "$rc" -ne 0 ]; then
+            if [ "$rc" = 124 ] || [ "$rc" = 137 ]; then why="timed out after 20 minutes"
+            elif grep -qE 'Host key verification failed|REMOTE HOST IDENTIFICATION' "$dir/ssh.log"; then
+              why="host key check failed, nothing was run on the server"
+            elif grep -q 'Permission denied' "$dir/ssh.log"; then why="the server refused the key"
+            elif [ "$rc" = 255 ]; then why="could not connect or the connection was lost"
+            else why="deploy.sh failed"
+            fi
+            echo "::error::ssh exit $rc: $why"
+            exit "$rc"
+          fi
 
+      # Успех только по маркеру: deploy.sh печатает «deploy done» последней строкой, когда всё прошло.
       - name: Verify deploy marker
         if: always()
-        env:
-          OUT: ${{ steps.deploy.outputs.stdout }}
         run: |
+          OUT="$(cat "$RUNNER_TEMP/deploy.out" 2>/dev/null || true)"
           echo "$OUT"
           echo "$OUT" | grep -q "deploy done" || { echo "marker missing — deploy failed"; exit 1; }
+
+      - name: Remove the SSH key
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/deploy-ssh"
 
       # Сообщения в ops-группу через dontkaiad/ops-notify (копия heylark-infra/ops, закреплена по SHA;
       # репозиторий публичный). Топик по боту берётся из её topics.env; токен и chat id передаются

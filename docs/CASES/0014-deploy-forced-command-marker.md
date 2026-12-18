@@ -1,7 +1,7 @@
 # ADR-0014 — Automated deployment: forced command + deploy marker
 
 - **Status:** Accepted
-- **Date:** 2026-06-25
+- **Date:** 2026-06-25, updated 2026-12-19 (plain `ssh` instead of a third-party action, #390)
 - **Relates to:** ADR-0010 (direct cutover; `deploy.sh` runs `alembic upgrade head`)
 - **Code conforms to:** `.github/workflows/deploy.yml`
 - Update this ADR in the same PR that changes the deploy workflow or the
@@ -13,42 +13,47 @@ Every push to `main` needs to reach the VPS without a manual SSH session — for
 and because a skipped manual step is how "green locally" silently diverges from prod
 (container not rebuilt, migration not applied).
 
-Two failure modes shaped the design:
+What shaped the design:
 
-1. **`appleboy/ssh-action` swallows exit codes** — the step reports success even when
-   the remote command exits non-zero. Checking the step's own outcome doesn't work.
-2. **"SSH connected" ≠ "deploy succeeded"** — a container that didn't rebuild still
+1. **"SSH connected" ≠ "deploy succeeded"** — a container that didn't rebuild still
    runs; a clean SSH connection is not sufficient evidence.
+2. **The first version used `appleboy/ssh-action`.** It hid the exit code of the remote
+   command, verified no host key, was pinned by tag, and downloaded its own binary from
+   github.com on every run: on 2026-12-18 one deploy failed before reaching the server
+   because that download did not connect.
 
 ## Decision
 
-**GitHub Actions → forced command → `deploy.sh` on the VPS, verified by a deploy
-marker printed to stdout.**
+**GitHub Actions → the runner's own `ssh` → forced command → `deploy.sh` on the VPS, verified by a deploy marker.**
 
 - **Forced command in `~/.ssh/authorized_keys`:**
-  `command="<deploy user>/deploy.sh"` — Actions authenticates with `SSH_PRIVATE_KEY` and
-  regardless of the `script:` body the action sends, the server runs only `deploy.sh`.
-  This is least-privilege: the Actions key cannot execute arbitrary commands on prod,
-  only this one auditable script.
+  `command="<deploy user>/deploy.sh"` — whatever command the client sends (the workflow sends the word `deploy`), the server
+  runs only `deploy.sh`. Least privilege: the Actions key cannot execute arbitrary commands on prod, only this one
+  auditable script.
 
-- **`deploy.sh` (runs on the VPS; versioned in the repo as `scripts/deploy.sh`):** performs `git pull origin main`,
-  `docker compose up -d --build`, and `alembic upgrade head` (auto-migration baked in,
-  not driven by Actions). Per the inline documentation in `deploy.yml`, the script uses
-  `set -euo pipefail` and prints the literal string `deploy done` as its **final line,
-  and only on success** — any earlier failure aborts before the print.
+- **Plain `ssh`, no third-party action that fetches programs at run time.** The key comes from `SSH_PRIVATE_KEY` into a file
+  with mode 600 under `$RUNNER_TEMP`; an `if: always()` step removes it. The only other action is the owner's
+  `ops-notify`, pinned by SHA.
 
-- **Marker-based failure detection:** `capture_stdout: true` surfaces SSH output into
-  `steps.deploy.outputs.stdout`. The "Verify deploy marker" step (`if: always()`) greps
-  for `deploy done`; its absence means the deploy failed, and the step exits 1. This
-  works around ssh-action's exit-code swallowing.
+- **The host key is checked.** `SSH_KNOWN_HOSTS` holds one line, `deploy-target <key type> <key>`; `ssh` runs with
+  `StrictHostKeyChecking=yes`, `HostKeyAlias=deploy-target` and no global known_hosts. A wrong key stops the connection
+  before authentication, so nothing runs on the server. The secret names no address.
 
-- **Telegram alert on failure:** `if: failure()` fires a message with commit SHA,
-  actor, and a direct link to the Actions run into both Nexus and Arcana log threads.
-  No alert on success — signal-to-noise.
+- **Limits:** `timeout 20m` around `ssh`, `ConnectTimeout=30`, `ServerAliveInterval=30` with 6 misses.
 
-- **`deploy.sh` runs on the VPS; its source is `scripts/deploy.sh`** (the copy on the VPS is installed by hand). The `script:` block in
-  `deploy.yml` is a placeholder ignored by the forced command — it is documented as
-  such with a single comment pointing here (see §Consequences).
+- **The log of a public repository gets no address and no fingerprint.** `ssh` writes its own messages to a file (`-E`);
+  on a failure the step prints only the kind (host key check, refused key, connection, timeout, `deploy.sh`) and the exit
+  code. The output of `deploy.sh` is not touched: stderr goes to the log, stdout to a file for the next step.
+
+- **Success needs both** a zero exit code of `ssh` (the exit code of `deploy.sh`) **and the marker**: `deploy.sh` uses
+  `set -euo pipefail` and prints `deploy done` as its final line, only on success. "Verify deploy marker" (`if: always()`)
+  fails the run without it.
+
+- **Telegram:** `ops-notify` posts "deploy ok" for the bots whose code changed and "deploy failed" to all three topics
+  ([ADR-0042](0042-ops-alerts-template.md)).
+
+- **`deploy.sh` runs on the VPS; its source is `scripts/deploy.sh`** (the copy on the VPS is installed by hand): `git pull`,
+  image builds, a database dump, `alembic upgrade head`, `docker compose up -d`.
 
 ## Alternatives considered
 
@@ -61,8 +66,9 @@ marker printed to stdout.**
 - **Separate CD service** (Coolify, Woodpecker, self-hosted runner) — rejected:
   overkill for one VPS running two bots; adds an always-on daemon with its own attack
   surface and maintenance burden.
-- **Relying on ssh-action exit codes** — not viable: the action swallows non-zero exit
-  codes; the marker pattern is the workaround.
+- **Keeping the action, pinned by SHA** — rejected: the SHA pins the wrapper, not the binary it downloads at run time.
+- **`ssh-keyscan` on the runner, or `StrictHostKeyChecking=accept-new`** — rejected: every run starts empty, so either one
+  trusts whatever answers, which is no check.
 
 ## Consequences
 
@@ -77,6 +83,7 @@ marker printed to stdout.**
   (directory mode 700, dump mode 600), checks free space, checks that the dump is non-empty and that `pg_restore -l` lists entries, only then renames
   it to `predeploy_nexus_arcana_<date>_<time>.dump` and keeps the last 7 of **that prefix only**; the shared directory (cron dumps, manual snapshots)
   keeps its mode and content, only a directory created by the script gets mode 700. Any failure stops the script before `alembic` and `docker compose up -d`.
-- **The `script:` block in `deploy.yml` is never executed.** It now contains a single
-  comment pointing to this ADR, making the dead-code nature explicit rather than leaving
-  realistic-looking shell that silently does nothing.
+- **A new server or a regenerated host key** fails the deploy at the host key check until `SSH_KNOWN_HOSTS` is updated.
+  The new value is compared with `ssh-keygen -lf` run on the server itself before it is stored.
+- **A connection problem is diagnosed from the owner's machine:** the run log says only the kind of failure.
+- The bash of the deploy and verify steps is run by `tests/test_ops_workflows.py` with a stand-in `ssh`.

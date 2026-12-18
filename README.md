@@ -175,9 +175,9 @@ state-outside-Postgres inventory, patterns & anti-patterns.
 
 **CI/CD:** every push to `main` deploys to Vultr VPS via GitHub Actions. The deploy
 key uses a forced command in `authorized_keys` — the key can only trigger `deploy.sh`,
-nothing else. Failure detection is marker-based (ssh-action swallows exit codes, so
-`deploy.sh` prints `deploy done` as its final line only on success; the CI step greps
-for it). Telegram alert on failure.
+nothing else. The workflow uses the runner's own `ssh` with a pinned server host key,
+and a deploy is green only when the exit code is zero and `deploy.sh` has printed
+`deploy done` as its final line. Telegram alert on failure.
 → [ADR-0014](docs/CASES/0014-deploy-forced-command-marker.md)
 
 **Test coverage:** the suite covers intent classification, LLM retry logic, model

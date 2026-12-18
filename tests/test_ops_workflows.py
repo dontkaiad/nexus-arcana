@@ -161,3 +161,70 @@ def test_a_cut_file_list_means_all_three(tmp_path):
 def test_a_manual_redeploy_reports_all_three_and_calls_nothing(tmp_path):
     o = _run_plan(tmp_path, ["docs/a.md"], event="workflow_dispatch")
     assert _bots(o) == ALL and o["note"] == "manual redeploy / all bots" and o["calls"] == []
+
+
+# ── Deploy over SSH: plain ssh of the runner (ADR-0014, #390) ────────────────
+
+FAKE_SSH = """#!/usr/bin/env bash
+echo "$*" > "$SSH_ARGS"
+while [ $# -gt 0 ]; do [ "$1" = -E ] && printf '%s\\n' "$FAKE_DIAG" > "$2"; shift; done
+printf '%s' "$FAKE_OUT"
+exit "$FAKE_RC"
+"""
+
+
+def _step(name):
+    return next(s for s in DOC["deploy"]["jobs"]["deploy"]["steps"] if s.get("name") == name)
+
+
+def _deploy(tmp_path, *, out="", rc=0, diag=""):
+    """The real bash of the deploy and verify steps, with `ssh` and `timeout` replaced."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    for name, body in (("ssh", FAKE_SSH), ("timeout", '#!/bin/sh\nshift 2\nexec "$@"\n')):
+        (bin_dir / name).write_text(body)
+        (bin_dir / name).chmod(0o755)
+    env = dict(os.environ, PATH=f"{bin_dir}:{os.environ['PATH']}", RUNNER_TEMP=str(tmp_path), SERVER_HOST="host.invalid",
+               SERVER_USER="u", SSH_PRIVATE_KEY="key", SSH_KNOWN_HOSTS="deploy-target ssh-ed25519 AAAA",
+               SSH_ARGS=str(tmp_path / "args"), FAKE_OUT=out, FAKE_RC=str(rc), FAKE_DIAG=diag)
+
+    def run(name):
+        return subprocess.run(["bash", "-eo", "pipefail", "-c", _step(name)["run"]], capture_output=True, text=True, env=env)
+
+    return run("Deploy over SSH"), run("Verify deploy marker"), (tmp_path / "args").read_text()
+
+
+def test_deploy_uses_no_third_party_action():
+    used = [s["uses"] for s in DOC["deploy"]["jobs"]["deploy"]["steps"] if "uses" in s]
+    assert used and all(u.startswith("dontkaiad/ops-notify@") for u in used)
+
+
+def test_a_good_deploy_passes_and_the_host_key_is_checked(tmp_path):
+    deploy, verify, args = _deploy(tmp_path, out="built\ndeploy done: now\n")
+    assert (deploy.returncode, verify.returncode) == (0, 0), deploy.stdout + verify.stdout
+    for option in ("StrictHostKeyChecking=yes", "HostKeyAlias=deploy-target", "GlobalKnownHostsFile=/dev/null"):
+        assert option in args
+
+
+@pytest.mark.parametrize("out,rc,deploy_rc", [
+    ("backup aborted\n", 1, 1),                       # deploy.sh failed
+    ("deploy done: now\n", 1, 1),                     # the exit code counts even with the marker
+    ("built\n", 0, 0),                                # no marker: Verify turns the run red
+])
+def test_a_failed_deploy_turns_the_run_red(tmp_path, out, rc, deploy_rc):
+    deploy, verify, _ = _deploy(tmp_path, out=out, rc=rc)
+    assert deploy.returncode == deploy_rc
+    assert deploy.returncode != 0 or verify.returncode != 0
+
+
+def test_ssh_diagnostics_never_reach_the_public_log(tmp_path):
+    diag = "host.invalid: SHA256:abc\nHost key verification failed."
+    deploy, _, _ = _deploy(tmp_path, rc=255, diag=diag)
+    said = deploy.stdout + deploy.stderr
+    assert deploy.returncode == 255 and "nothing was run on the server" in said
+    assert "host.invalid" not in said and "SHA256" not in said
+
+
+def test_the_key_is_removed_even_after_a_failure():
+    step = _step("Remove the SSH key")
+    assert step["if"] == "always()" and 'rm -rf "$RUNNER_TEMP/deploy-ssh"' in step["run"]
