@@ -111,6 +111,32 @@ NAME_MATCH_SQL = _name_match(
     "people o CROSS JOIN LATERAL unnest(array_append(o.aliases, o.name)) AS nm",
     "o.user_id = :mc_uid AND NOT o.is_self AND o.status <> 'rejected'")
 
+# «Здоровье другого человека на карточке владельца»: ОДИН критерий для чтения (`TopicScope.sql` такое прячет) и для записи
+# агентом с about = «я» (`names_others_health` → pending). В факте назван кто-то ещё: другой человек владельца по
+# имени/алиасу ИЛИ слово родства/связи; про здоровье: категория здоровья/СДВГ или слова здоровья, психики, СДВГ.
+_OTHERS_SQL = f"(lower(memories.fact_text) ~ :mc_kin OR {NAME_MATCH_SQL})"
+_HEALTH_SQL = "(memories.category = ANY(CAST(:mc_self AS text[])) OR lower(memories.fact_text) ~ :mc_sens)"
+_OTHERS_HEALTH_SQL = f"({_HEALTH_SQL} AND {_OTHERS_SQL})"
+
+
+def _others_health_params(params: dict, user_id: str, health_categories: list) -> None:
+    params["mc_self"] = health_categories
+    params["mc_sens"] = SENSITIVE_RX_PG
+    params["mc_kin"] = KINSHIP_RX_PG
+    params["mc_uid"] = user_id or "\0"            # без владельца условие ничего не пропускает
+
+
+def names_others_health(user_id: str, *, fact: str, category: str) -> bool:
+    """Тот же критерий для строки, которую ещё только пишут (ADR-0049)."""
+    import sqlalchemy as sa
+
+    from core.db import get_engine
+    params: dict = {"f": fact or "", "c": category or ""}
+    _others_health_params(params, user_id, TopicScope.from_setting("").self_categories)
+    query = f"""SELECT {_OTHERS_HEALTH_SQL} FROM (SELECT CAST(:f AS text) AS fact_text, CAST(:c AS text) AS category) AS memories"""
+    with get_engine().connect() as conn:
+        return bool(conn.execute(sa.text(query), params).scalar())
+
 
 @dataclass(frozen=True)
 class TopicScope:
@@ -161,23 +187,17 @@ class TopicScope:
     # ── SQL ───────────────────────────────────────────────────────────────────
     def sql(self, params: dict, user_id: str) -> str:
         """Условие для запроса по `memories` (таблица без алиаса). Добавляет параметры mc_*; `uid` — владелец."""
+        _others_health_params(params, user_id, self.self_categories)
         params["mc_open"] = self.open_categories
         params["mc_any"] = self.any_categories
-        params["mc_self"] = self.self_categories
         params["mc_keys"] = _KEY_LIKES
-        params["mc_sens"] = SENSITIVE_RX_PG
-        params["mc_kin"] = KINSHIP_RX_PG
         params["mc_prac"] = PRACTICE_RX_PG
-        params["mc_uid"] = user_id or "\0"        # без владельца условие ничего не пропускает
         params["mc_people"] = PEOPLE_CATEGORY
         txt = "lower(memories.fact_text)"
-        # В факте назван кто-то ещё: другой человек владельца по имени/алиасу ИЛИ слово родства/связи.
-        others = f"""({txt} ~ :mc_kin OR {NAME_MATCH_SQL})"""
-        # Про здоровье: категория здоровья/СДВГ или слова здоровья, психики, СДВГ.
-        sens = f"(memories.category = ANY(CAST(:mc_self AS text[])) OR {txt} ~ :mc_sens)"
+        others = _OTHERS_SQL
         mine = f"""(
             (memories.person_id IN (SELECT s.id FROM people s WHERE s.is_self AND s.user_id = :mc_uid)
-             AND (memories.cat_id IS NOT NULL OR NOT ({sens} AND {others})))
+             AND (memories.cat_id IS NOT NULL OR NOT {_OTHERS_HEALTH_SQL}))
             OR (memories.person_id IS NULL AND memories.cat_id IS NULL
                 AND COALESCE(memories.related_to, '') = ''
                 AND memories.category <> :mc_people

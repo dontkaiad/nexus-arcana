@@ -15,7 +15,8 @@ import re
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional
 
-from core.memory_mcp_scope import PEOPLE_CATEGORY, SENSITIVE_RX_PY, TopicScope, TrustedScope, is_client_data
+from core.memory_mcp_scope import (PEOPLE_CATEGORY, SENSITIVE_RX_PY, TopicScope, TrustedScope, is_client_data,
+                                    names_others_health)
 from core.people import RELATIONS, fact_hash, guess_fact_type, related_to_str
 
 FACT_MAX = 300
@@ -179,10 +180,13 @@ def choose_category(raw: Optional[str], target: Target, fact: str, scope: TopicS
     return cat
 
 
-def choose_status(target: Target, fact: str, category: str) -> str:
-    """Здоровье другого человека — на проверку, для любого агента, доверенного тоже (решение владелицы, #388); всё остальное
-    (в том числе здоровье самой владелицы) — сразу. Категории здоровья берутся из полного списка, а не из профиля токена:
-    у `TrustedScope` нет тем «только про себя»."""
+def choose_status(user_id: str, target: Target, fact: str, category: str) -> str:
+    """Здоровье другого человека — на проверку, для любого агента, доверенного тоже (решение владелицы, #388): факт о
+    человеке про здоровье, а на своей карточке («я») — про здоровье И с упоминанием другого (`names_others_health`, критерий
+    фильтра чтения). Всё остальное (в том числе здоровье самой владелицы) — сразу. Категории здоровья берутся из полного
+    списка, а не из профиля токена: у `TrustedScope` нет тем «только про себя»."""
+    if target.kind == "self":
+        return "pending" if names_others_health(user_id, fact=fact, category=category) else "confirmed"
     health = category in TopicScope.from_setting("").self_categories or bool(_SENSITIVE.search(fact or ""))
     return "pending" if target.kind == "person" and health else "confirmed"
 
@@ -230,7 +234,7 @@ async def remember(user_id: str, *, fact: str, about: str, person_id: Optional[i
     target = await asyncio.to_thread(resolve_target, user_id, about, person_id, cat_id, cat_hint)
     cat = choose_category(category, target, fact, scope)
     await _refuse_client_data(user_id, fact, cat, target)
-    status = choose_status(target, fact, cat)
+    status = await asyncio.to_thread(choose_status, user_id, target, fact, cat)
     key = build_key(target, fact)
     related = target.name if target.kind == "cat" else related_to_str(target.name, target.aliases)
     from core import cat_blocks

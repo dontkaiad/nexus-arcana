@@ -169,6 +169,45 @@ def test_a_friend_who_is_also_a_client_is_open_outside_the_practice():
     assert found() == {plain}
 
 
+# ── writing about «я» that names somebody else's health ──────────────────────
+
+@pytest.mark.parametrize("fact,category", [
+    (f"{W} у Маши аллергия на орехи", None),                    # a name in a case form
+    (f"{W} Мышка лечится, лечение затянулось", None),           # another name of the card
+    (f"{W} у мамы диагноз", None),                              # a kinship word, no card needed
+    (f"{W} друг попал в стационар", "Быт"),
+    (f"{W} Маша советует другое средство", "Здоровье"),         # health by the category
+])
+def test_own_fact_about_somebody_elses_health_waits_for_review(fact, category):
+    me()
+    person("Маша", aliases=["Мышка"])
+    r = rem(fact, **({"category": category} if category else {}))
+    assert r.status_code == 200, r.text
+    assert (r.json()["about"], r.json()["status"]) == ("я", "pending")
+    assert found() == set()
+
+
+@pytest.mark.parametrize("fact", [
+    f"{W} аллергия на орехи",                                   # my health, nobody else
+    f"{W} Маша подарила чай",                                   # somebody else, no health
+    f"{W} у Кай аллергия",                                      # the owner's own name is not «somebody else»
+])
+def test_own_fact_without_both_signs_is_saved_at_once(fact):
+    me()
+    person("Маша")
+    r = rem(fact)
+    assert r.status_code == 200, r.text
+    assert r.json()["status"] == "saved"
+
+
+def test_an_observation_about_somebody_elses_health_is_pending_too():
+    me()
+    person("Маша")
+    r = prop(f"{W} переживает за диагноз у Маши")
+    assert r.status_code == 200, r.text
+    assert r.json()["status"] == "pending" and found() == set()
+
+
 # ── closed: other clients ────────────────────────────────────────────────────
 
 def test_practice_data_of_other_clients_is_hidden():
