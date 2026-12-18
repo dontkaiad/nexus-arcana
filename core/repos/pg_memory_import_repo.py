@@ -1,4 +1,4 @@
-"""core/repos/pg_memory_import_repo.py — review of imported facts (`source = 'import_claude'`, ADR-0053).
+"""core/repos/pg_memory_import_repo.py — review of imported facts (`source` in `memory_import.SOURCES`, ADR-0053).
 
 A group is a source project or a subject (a person, the owner card included, or a cat). Every query is bound to the owner
 and to imported rows: the review screen cannot touch anything else."""
@@ -9,9 +9,9 @@ from typing import Any, Dict, List, Optional, Sequence
 from sqlalchemy import text
 
 from core.db import get_engine
-from core.memory_import import SOURCE
+from core.memory_import import SOURCES
 
-_MINE = "m.user_id = :u AND m.source = :s AND NOT m.is_archived"
+_MINE = "m.user_id = :u AND m.source = ANY(:s) AND NOT m.is_archived"
 _NO_PROJECT = "—"
 STATUS_OF = {"approve": "confirmed", "reject": "rejected", "reset": "pending"}
 
@@ -32,7 +32,7 @@ def _where(project: Optional[str], person_id: Optional[int], cat_id: Optional[in
 
 def groups(user_id: str) -> Dict[str, Any]:
     """Pending counts. A fact of several projects is counted in each, so the project counts may exceed `pending`."""
-    params = {"u": user_id, "s": SOURCE}
+    params = {"u": user_id, "s": list(SOURCES)}
     pending = f"{_MINE} AND m.review_status = 'pending'"
     with get_engine().connect() as c:
         total = c.execute(text(f"SELECT count(*) FROM memories m WHERE {pending}"), params).scalar_one()
@@ -55,7 +55,7 @@ def groups(user_id: str) -> Dict[str, Any]:
 def facts(user_id: str, *, project: Optional[str] = None, person_id: Optional[int] = None,
           cat_id: Optional[int] = None) -> List[Dict[str, Any]]:
     """Pending facts of a group, in the order of import."""
-    params: dict = {"u": user_id, "s": SOURCE}
+    params: dict = {"u": user_id, "s": list(SOURCES)}
     cond = _where(project, person_id, cat_id, params)
     with get_engine().connect() as c:
         rows = c.execute(text(
@@ -72,7 +72,7 @@ def review(user_id: str, action: str, *, ids: Optional[Sequence[int]] = None, pr
     """approve / reject touch pending rows only; reset returns the given ids to pending (undo). Returns the changed ids.
     Without `ids` and without a group nothing is changed."""
     status = STATUS_OF[action]
-    params: dict = {"u": user_id, "s": SOURCE, "st": status}
+    params: dict = {"u": user_id, "s": list(SOURCES), "st": status}
     cond = _where(project, person_id, cat_id, params)
     if ids is not None:
         params["ids"] = list(ids)

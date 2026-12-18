@@ -307,3 +307,37 @@ def test_review_routes(monkeypatch):
     finally:
         app.dependency_overrides.pop(current_user_id, None)
     assert TestClient(app).get("/api/memory/import/groups").status_code == 401
+
+
+# ── several imports (round two) ──────────────────────────────────────────────
+
+def test_the_source_of_a_row_follows_the_prefix_and_review_shows_every_import():
+    me = person("Кай", is_self=True)
+    p = plan([fact(1, sources=("claude:account",)), fact(2, text_="носит синее", sources=("olya:документ",)),
+              fact(3, text_="играет в шахматы", sources=("chatgpt:memory",)), fact(4, text_="пьёт воду", sources=())])
+    assert imp.apply_plan(MARK, p) == 4
+    with get_engine().connect() as c:
+        got = [r[0] for r in c.execute(text("SELECT source FROM memories WHERE user_id = :u ORDER BY id"), {"u": MARK})]
+    assert got == ["import_claude", "import_olya_doc", "import_chatgpt", "import_claude"]
+    assert repo.groups(MARK)["pending"] == 4
+    assert len(repo.facts(MARK, person_id=me)) == 4
+    assert len(repo.review(MARK, "approve", project="chatgpt:memory")) == 1
+
+
+def test_a_later_import_sees_the_earlier_one():
+    person("Кай", is_self=True)
+    vector = vec((1, 1.0))
+    first = plan([fact(1, sources=("claude:account",)), fact(2, text_="бегает по утрам")], {"бегает": vector})
+    assert imp.apply_plan(MARK, first) == 2
+    later = plan([fact(7, sources=("chatgpt:memory",)), fact(8, text_="по утрам пробежка", sources=("chatgpt:memory",))],
+                 {"пробежка": vector})
+    assert later.already == [7]                                       # the same text about the same person: same key
+    assert [x["row"]["n"] for x in later.write] == [8]
+    assert [p["n"] for p in later.near] == [8]                        # close in meaning to a row of the first import
+
+
+def test_an_unknown_source_prefix_is_refused(tmp_path):
+    path = tmp_path / "facts.json"
+    path.write_text(json.dumps([fact(1, sources=("другое:место",))]), encoding="utf-8")
+    with pytest.raises(ValueError, match="unknown source prefix"):
+        imp.load_facts(str(path))

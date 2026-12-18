@@ -29,6 +29,8 @@ def _candidates(items) -> str:
 
 
 def report(facts, plan) -> str:
+    from core.memory_import import source_of
+
     write = plan.write
     kinds = Counter(x["subject"].kind for x in write)
     lines = [
@@ -47,6 +49,8 @@ def report(facts, plan) -> str:
     else:
         lines.append("похожие по смыслу: НЕ ПРОВЕРЕНЫ (эмбеддинги недоступны) — --apply откажет")
     projects = Counter(p for x in write for p in (x["row"]["sources"] or ["—"]))
+    lines.append("\nпо source записи:")
+    lines += [f"  {name}: {n}" for name, n in Counter(source_of(x["row"]["sources"]) for x in write).most_common()]
     lines.append("\nпо проектам (факт из двух проектов считается в обоих):")
     lines += [f"  {name}: {n}" for name, n in projects.most_common()]
     lines.append("по категориям:")

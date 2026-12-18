@@ -495,7 +495,8 @@ topics and key as `remember`, and the row is always
 
 `scripts/import_claude_memory.py` (dry run by default) reads a JSON list of facts exported from another assistant. `core/memory_import.py`
 finds the subject by code (owner card, person, cat; zero or several matches → a question, nothing written), skips exact duplicates,
-reports facts close in meaning (cosine ≥ the threshold of `core/self_dedup.py`) and writes the rest with `source = 'import_claude'`,
+reports facts close in meaning (cosine ≥ the threshold of `core/self_dedup.py`; earlier imports are compared too) and writes the rest with a
+`source` that names the import (`SOURCES` in `core/memory_import.py`, chosen by the prefix of `sources`),
 `review_status = 'pending'`, `source_quote`, `import_sources` (source projects, NULL for every other row) and a code-built key.
 Review: `GET /api/memory/import/groups`, `GET /api/memory/import/facts`, `POST /api/memory/import/review` (approve / reject a list or a
 whole group; `reset` of given ids is the undo); the screen is `miniapp/frontend/src/people/ImportReview.jsx`. See ADR-0053.

@@ -2,8 +2,9 @@
 
 No LLM. Code finds the subject of each fact (the owner card, a person, a cat); zero or several matches become a question and
 the fact is not written. An exact duplicate of a Memory fact is not written; a fact close in meaning is written and reported
-as a pair. Every written row is `review_status = 'pending'`, `source = 'import_claude'`: bots and search do not use it until
-the owner confirms it in the Mini App.
+as a pair. Every written row is `review_status = 'pending'`, `source = 'import_…'`: bots and search do not use it until
+the owner confirms it in the Mini App. The `source` of a row says which import it came from: the prefix of the first entry of
+`sources` (`claude:…`, `olya:…`, `chatgpt:…`).
 
 Input: a JSON list of {n, about, category, fact, original, sources: [str], stated_at: "YYYY-MM-DD" | ""}.
 """
@@ -27,6 +28,8 @@ from core.repos.memories_table import memories
 from core.self_dedup import DEFAULT_THRESHOLD, polarity
 
 SOURCE = "import_claude"
+_SOURCE_BY_PREFIX = {"claude": SOURCE, "olya": "import_olya_doc", "chatgpt": "import_chatgpt"}
+SOURCES = tuple(_SOURCE_BY_PREFIX.values())          # every `source` the review screen shows
 NEAR_THRESHOLD = DEFAULT_THRESHOLD      # the same cosine as the "similar facts" screen (0.90), same polarity only
 EMBED_BATCH = 128
 _FIELDS = ("n", "about", "category", "fact", "original", "sources", "stated_at")
@@ -36,6 +39,13 @@ _KIN = {
     "мама": r"мам|мать|матер", "мать": r"мам|мать|матер", "папа": r"пап|отец|отц", "отец": r"пап|отец|отц",
     "бабушка": r"бабушк|бабул", "дедушка": r"дедушк|дедул|\bдед\b", "брат": r"\bбрат", "сестра": r"сестр",
 }
+
+
+def source_of(sources: Sequence[str]) -> str:
+    """The `source` of a row by the prefix of its first entry («chatgpt:memory»); no entry or no prefix means the first
+    import. An unknown prefix is an error: the row would be filed under the wrong import."""
+    prefix, colon, _ = str(sources[0] if sources else "").partition(":")
+    return _SOURCE_BY_PREFIX[prefix] if colon else SOURCE
 
 
 def load_facts(path: str) -> List[Dict[str, Any]]:
@@ -48,6 +58,10 @@ def load_facts(path: str) -> List[Dict[str, Any]]:
         missing = [k for k in _FIELDS if k not in row]
         if missing:
             raise ValueError(f"facts file: a row lacks {', '.join(missing)}")
+        try:
+            source_of(row["sources"])
+        except KeyError as e:
+            raise ValueError(f"facts file: unknown source prefix {e}") from None
         if row["n"] in seen:
             raise ValueError("facts file: `n` is not unique")
         seen.add(row["n"])
@@ -139,12 +153,11 @@ def _same_subject_sql() -> str:
 
 
 def _existing_texts(user_id: str) -> List[Any]:
-    """Every live Memory row but the imported ones, the rejected too: a fact the owner refused does not come back."""
+    """Every live Memory row, the earlier imports and the rejected too: a fact the owner refused does not come back."""
     with get_engine().connect() as c:
         return c.execute(text(
             "SELECT id, fact_text, source_quote, related_to, person_id, cat_id FROM memories "
-            "WHERE user_id = :u AND NOT is_archived AND COALESCE(source, '') <> :s AND fact_text <> ''"),
-            {"u": user_id, "s": SOURCE}).all()
+            "WHERE user_id = :u AND NOT is_archived AND fact_text <> ''"), {"u": user_id}).all()
 
 
 def find_exact(rows: Sequence[Any], subject: Subject, fact: str, original: str) -> Optional[int]:
@@ -164,9 +177,9 @@ def find_near(user_id: str, subject: Subject, fact: str, vector: Sequence[float]
     with get_engine().connect() as c:
         rows = c.execute(text(
             "SELECT m.id, m.fact_text, 1 - (m.embedding <=> CAST(:e AS vector)) AS cos FROM memories m "
-            "WHERE m.user_id = :u AND NOT m.is_archived AND m.embedding IS NOT NULL AND COALESCE(m.source, '') <> :s "
+            "WHERE m.user_id = :u AND NOT m.is_archived AND m.embedding IS NOT NULL "
             f"AND {_same_subject_sql()} ORDER BY m.embedding <=> CAST(:e AS vector) LIMIT 5"),
-            {"u": user_id, "e": _vec_literal(vector), "s": SOURCE, "p": subject.person_id, "c": subject.cat_id}).all()
+            {"u": user_id, "e": _vec_literal(vector), "p": subject.person_id, "c": subject.cat_id}).all()
     want = polarity(fact)
     return [{"id": int(r.id), "cos": float(r.cos)} for r in rows if float(r.cos) >= 0.80 and polarity(r.fact_text) == want]
 
@@ -206,13 +219,13 @@ def build_plan(user_id: str, facts: Sequence[Dict[str, Any]],
         if not subject.kind or not fact:
             plan.questions.append({"n": row["n"], "about": about, "candidates": subject.candidates})
             continue
+        key = build_key(subject, fact)
+        if key in keys:                                   # first: a re-run of a file reports its own rows as written
+            plan.already.append(row["n"])
+            continue
         duplicate = find_exact(existing, subject, fact, row["original"])
         if duplicate:
             plan.exact.append({"n": row["n"], "id": duplicate})
-            continue
-        key = build_key(subject, fact)
-        if key in keys:
-            plan.already.append(row["n"])
             continue
         keys.add(key)
         fresh.append({"row": row, "subject": subject, "key": key, "vector": None})
@@ -251,7 +264,7 @@ def apply_plan(user_id: str, plan: Plan) -> int:
             row, subject = item["row"], item["subject"]
             new_id = c.execute(memories.insert().values(
                 fact_text=row["fact"].strip(), key_name=item["key"], category=row["category"], scope="global",
-                source=SOURCE, related_to=subject.name, is_current=True, is_archived=False, user_id=user_id,
+                source=source_of(row["sources"]), related_to=subject.name, is_current=True, is_archived=False, user_id=user_id,
                 person_id=subject.person_id, cat_id=subject.cat_id, cat_block="unsorted" if subject.cat_id else None,
                 review_status="pending", source_quote=(row["original"] or "").strip() or None,
                 source_message_date=_stated(row["stated_at"]), import_sources=list(row["sources"] or []),
