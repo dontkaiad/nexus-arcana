@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import json
 import logging
 import os
 import sys
@@ -85,6 +86,8 @@ def main(argv=None) -> int:
     mode = ap.add_mutually_exclusive_group()
     mode.add_argument("--dry-run", action="store_true", help="the default: plan and report, write nothing")
     mode.add_argument("--apply", action="store_true", help="write the planned facts as pending")
+    ap.add_argument("--collapse-to", metavar="PATH",
+                    help="first merge facts of the file that say the same, write the result here and plan from it")
     a = ap.parse_args(argv)
     logging.basicConfig(level=logging.ERROR)
 
@@ -95,6 +98,12 @@ def main(argv=None) -> int:
         print("ERROR: no user for this telegram id", file=sys.stderr)
         return 2
     facts = memory_import.load_facts(a.facts)
+    if a.collapse_to:
+        before, facts = len(facts), memory_import.collapse(facts)
+        fd = os.open(a.collapse_to, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(facts, f, ensure_ascii=False, indent=1)
+        print(f"схлопнуто внутри файла: {before} → {len(facts)}")
     plan = memory_import.build_plan(user_id, facts)
     print(report(facts, plan))
     if not a.apply:

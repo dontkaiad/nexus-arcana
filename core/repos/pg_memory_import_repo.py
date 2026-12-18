@@ -15,12 +15,17 @@ from core.repos import pg_memory_cleanup_repo as cleanup
 
 _MINE = "m.user_id = :u AND m.source = ANY(:s) AND NOT m.is_archived"
 _NO_PROJECT = "—"
+_CHATS = "ChatGPT"          # every chat of the export is a «project» of its own; the screen shows them as one group
+_CHAT_PREFIX = "chatgpt:%"
 STATUS_OF = {"approve": "confirmed", "reject": "rejected", "reset": "pending"}
 
 
 def _where(project: Optional[str], person_id: Optional[int], cat_id: Optional[int], params: dict) -> str:
     cond = ""
-    if project is not None:
+    if project == _CHATS:
+        params["chat"] = _CHAT_PREFIX
+        cond += " AND EXISTS (SELECT 1 FROM unnest(m.import_sources) AS x WHERE x LIKE :chat)"
+    elif project is not None:
         params["project"] = project
         cond += " AND CAST(:project AS text) = ANY(COALESCE(NULLIF(m.import_sources, '{}'), ARRAY['—']))"
     if person_id is not None:
@@ -39,9 +44,9 @@ def groups(user_id: str) -> Dict[str, Any]:
     with get_engine().connect() as c:
         total = c.execute(text(f"SELECT count(*) FROM memories m WHERE {pending}"), params).scalar_one()
         projects = c.execute(text(
-            f"SELECT p AS project, count(*) AS n FROM memories m "
+            f"SELECT CASE WHEN p LIKE :chat THEN '{_CHATS}' ELSE p END AS project, count(DISTINCT m.id) AS n FROM memories m "
             f"CROSS JOIN LATERAL unnest(COALESCE(NULLIF(m.import_sources, '{{}}'), ARRAY['{_NO_PROJECT}'])) AS p "
-            f"WHERE {pending} GROUP BY p ORDER BY n DESC, p"), params).all()
+            f"WHERE {pending} GROUP BY 1 ORDER BY n DESC, 1"), {**params, "chat": _CHAT_PREFIX}).all()
         subjects = c.execute(text(
             "SELECT m.person_id, m.cat_id, COALESCE(pp.name, ct.name, '') AS name, COALESCE(pp.is_self, false) AS is_self, "
             "count(*) AS n FROM memories m LEFT JOIN people pp ON pp.id = m.person_id LEFT JOIN cats ct ON ct.id = m.cat_id "

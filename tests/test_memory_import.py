@@ -83,11 +83,11 @@ def fact(n, about="я", text_="любит чай с мятой", category="🛒 
             "sources": list(sources), "stated_at": "2026-03-05"}
 
 
-def existing(fact_text, *, person_id=None, embedding=None, source="manual", status="confirmed", related="", quote=None):
+def existing(fact_text, *, person_id=None, embedding=None, source="manual", status="confirmed", related="", quote=None, **more):
     with get_engine().begin() as c:
         i = c.execute(insert(memories).values(
             fact_text=fact_text, key_name="", category="🛒 Предпочтения", user_id=MARK, person_id=person_id, source=source,
-            review_status=status, related_to=related, source_quote=quote).returning(memories.c.id)).scalar_one()
+            review_status=status, related_to=related, source_quote=quote, **more).returning(memories.c.id)).scalar_one()
         if embedding is not None:
             c.execute(text("UPDATE memories SET embedding = CAST(:e AS vector) WHERE id = :i"),
                       {"e": _vec_literal(embedding), "i": i})
@@ -341,3 +341,29 @@ def test_an_unknown_source_prefix_is_refused(tmp_path):
     path.write_text(json.dumps([fact(1, sources=("другое:место",))]), encoding="utf-8")
     with pytest.raises(ValueError, match="unknown source prefix"):
         imp.load_facts(str(path))
+
+
+def _row(n, fact, about="я", day="2029-01-01", source="chatgpt:a.md"):
+    return {"n": n, "about": about, "category": "🗂 Прочее", "fact": fact, "original": fact, "sources": [source], "stated_at": day}
+
+
+def test_collapse_merges_the_same_meaning_and_keeps_the_newest_with_all_sources():
+    rows_ = [_row(1, "любит чай"), _row(2, "очень любит чай", day="2030-05-01", source="chatgpt:b.md"),
+             _row(3, "не любит чай"), _row(4, "любит чай", about="Маша"), _row(5, "живёт у моря")]
+    out = imp.collapse(rows_, embed_by({"чай": vec((0, 1.0))}))
+    assert [r["n"] for r in out] == [1, 3, 4, 5]
+    assert (out[0]["fact"], out[0]["stated_at"], out[0]["sources"]) == ("очень любит чай", "2030-05-01", ["chatgpt:a.md", "chatgpt:b.md"])
+
+
+def test_collapse_refuses_without_embeddings():
+    with pytest.raises(RuntimeError):
+        imp.collapse([_row(1, "любит чай")], lambda texts: [])
+
+
+def test_chats_are_one_project_group_on_the_review_screen():
+    me = person("Кай", is_self=True)
+    a = existing("любит чай", person_id=me, status="pending", source="import_chatgpt", import_sources=["chatgpt:a.md", "chatgpt:b.md"])
+    b = existing("любит море", person_id=me, status="pending", source="import_chatgpt", import_sources=["chatgpt:c.md"])
+    assert repo.groups(MARK)["projects"] == [{"project": "ChatGPT", "pending": 2}]
+    assert [f["id"] for f in repo.facts(MARK, project="ChatGPT")] == [a, b]
+    assert repo.review(MARK, "approve", project="ChatGPT") == [a, b]

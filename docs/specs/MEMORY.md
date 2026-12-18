@@ -500,18 +500,25 @@ reports facts close in meaning (cosine ≥ the threshold of `core/self_dedup.py`
 `source` that names the import (`SOURCES` in `core/memory_import.py`, chosen by the prefix of `sources`),
 `review_status = 'pending'`, `source_quote`, `import_sources` (source projects, NULL for every other row) and a code-built key.
 Review: `GET /api/memory/import/groups`, `GET /api/memory/import/facts`, `POST /api/memory/import/review` (approve / reject a list or a
-whole group; `reset` of given ids is the undo); the screen is `miniapp/frontend/src/people/ImportReview.jsx`. See ADR-0053.
+whole group; `reset` of given ids is the undo); the screen is `miniapp/frontend/src/people/ImportReview.jsx`, where all chats of
+a ChatGPT export are one project group. See ADR-0053.
+
+Facts extracted from chat exports pass `core/import_filters.py` before the import (what is never taken is defined there).
+`--collapse-to PATH` first merges facts of one file that say the same about the same subject.
 
 ## Cleanup proposals (ADR-0054)
 
 `scripts/memory_cleanup.py` groups pending facts of one subject by stored embeddings (code) and asks the model (role `parse`)
-for one summary per group; `--apply` stores rows of `memory_cleanup_groups` (migration `f6b8c0d2e4a6`), which change no fact.
+for one summary per group; similar but different groups share a card (`card_id`) and are not merged. Thresholds and the checks
+on the model's answer are constants and code in `core/memory_cleanup.py`. `--apply` stores rows of `memory_cleanup_groups`
+(migrations `f6b8c0d2e4a6`, `a7c9e1f3b5d7`), which change no fact.
 `GET /api/memory/import/cleanup` lists the live proposals (all sources still pending); `POST /api/memory/import/cleanup/{id}`
-takes `accept` (optional `text`, `person_id`), `reject` or `undo`. Accepting writes a confirmed fact with
+takes `accept` (optional `text`, `person_id`; a proposal marked `to_self` moves to the owner card), `reject` or `undo`. Accepting writes a confirmed fact with
 `source = 'memory_cleanup'` and hides the sources with `merged_into`. Facts on a live card are left out of the per-fact groups.
 
 ## Verify against code
 
+- `core/import_filters.py`, `tests/test_import_filters.py` — what is not taken from a chat export (#389)
 - `core/memory_cleanup.py`, `core/repos/pg_memory_cleanup_repo.py`, `scripts/memory_cleanup.py`,
   `miniapp/frontend/src/people/CleanupCards.jsx`, `tests/test_memory_cleanup.py` — cleanup proposals (#392)
 

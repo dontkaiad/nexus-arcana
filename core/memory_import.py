@@ -11,6 +11,7 @@ Input: a JSON list of {n, about, category, fact, original, sources: [str], state
 from __future__ import annotations
 
 import json
+import math
 import re
 from dataclasses import dataclass, field
 from datetime import date
@@ -25,7 +26,7 @@ from core.people import fact_hash, guess_fact_type, norm_forms, owner_fact, stri
 from core.rag import _embed, _vec_literal
 from core.repos import pg_cats_repo, pg_people_repo
 from core.repos.memories_table import memories
-from core.self_dedup import DEFAULT_THRESHOLD, polarity
+from core.self_dedup import DEFAULT_THRESHOLD, clusters, polarity
 
 SOURCE = "import_claude"
 _SOURCE_BY_PREFIX = {"claude": SOURCE, "olya": "import_olya_doc", "chatgpt": "import_chatgpt"}
@@ -66,6 +67,31 @@ def load_facts(path: str) -> List[Dict[str, Any]]:
             raise ValueError("facts file: `n` is not unique")
         seen.add(row["n"])
     return data
+
+
+def collapse(facts: Sequence[Dict[str, Any]],
+             embed: Optional[Callable[[List[str]], List[List[float]]]] = None) -> List[Dict[str, Any]]:
+    """Facts of one file that say the same about the same subject (cosine ≥ NEAR_THRESHOLD, one polarity) become one: the
+    newest text, quote and date, all sources. Nothing is dropped for being old. Raises when embeddings are unavailable."""
+    embed = embed or (lambda texts: _embed(texts, input_type="document"))
+    rows = list(facts)
+    texts = [f"{r['about']}: {r['fact']}" for r in rows]
+    vectors = [v for start in range(0, len(texts), EMBED_BATCH) for v in embed(texts[start:start + EMBED_BATCH])]
+    if len(vectors) != len(rows):
+        raise RuntimeError("embeddings are unavailable: the file was not collapsed")
+    units = [[x / (math.sqrt(math.sumprod(v, v)) or 1.0) for x in v] for v in vectors]
+    by_about: Dict[str, List[int]] = {}
+    for i, r in enumerate(rows):
+        by_about.setdefault(normalize(r["about"]), []).append(i)
+    edges = [(a, b, cos) for same in by_about.values() for k, a in enumerate(same) for b in same[k + 1:]
+             if (cos := math.sumprod(units[a], units[b])) >= NEAR_THRESHOLD]
+    merged, gone = {}, set()
+    for group in clusters(edges, {i: polarity(r["fact"]) for i, r in enumerate(rows)}, threshold=NEAR_THRESHOLD):
+        newest = max(group, key=lambda i: (rows[i]["stated_at"] or "", len(rows[i]["fact"])))
+        sources = list(dict.fromkeys(s for i in group for s in rows[i]["sources"]))
+        merged[group[0]] = {**rows[newest], "n": rows[group[0]]["n"], "sources": sources}
+        gone.update(group[1:])
+    return [merged.get(i, r) for i, r in enumerate(rows) if i not in gone]
 
 
 # ── subjects ─────────────────────────────────────────────────────────────────
