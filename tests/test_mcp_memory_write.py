@@ -35,6 +35,7 @@ MARK, OTHER_MARK = "test-mcp-mwrite-user", "test-mcp-mwrite-other"
 H = {"Authorization": f"Bearer {TOKEN}"}
 HR = {"Authorization": f"Bearer {TOKEN_READ}"}
 REMEMBER, UNDO, SEARCH = "/api/mcp/memory/remember", "/api/mcp/memory/undo", "/api/mcp/memory/search"
+PROPOSE = "/api/mcp/memory/propose"        # наблюдения (ADR-0050) идут под тем же токеном
 W = "зюзябрикс"
 
 
@@ -54,8 +55,9 @@ def env(monkeypatch):
     monkeypatch.setattr(config, "mcp_memory_read_owner_tg_id", OWNER)
     monkeypatch.setattr(config, "mcp_memory_read_topics", "")
     monkeypatch.setattr(config, "allowed_ids", [OWNER])
-    for mod in (gate, mcp_memory_auth, mcp_read_auth, mcp_write_auth, mcp_practice_auth, cats_read_auth, sitter_lists_auth,
-                care_write_auth, care_period_auth, cats_write_auth):
+    from miniapp.backend import mcp_notes_auth
+    for mod in (gate, mcp_memory_auth, mcp_read_auth, mcp_write_auth, mcp_practice_auth, mcp_notes_auth, cats_read_auth,
+                sitter_lists_auth, care_write_auth, care_period_auth, cats_write_auth):
         monkeypatch.setattr(mod, "_limiter", cats_read_auth.FailureLimiter())
     monkeypatch.setattr(route, "_remember_limiter", route.DailyLimiter(rules.REMEMBER_LIMIT_PER_DAY))
     monkeypatch.setattr(route, "_undo_limiter", route.DailyLimiter(rules.UNDO_LIMIT_PER_DAY))
@@ -755,21 +757,21 @@ def _walk(headers) -> dict:
     return out
 
 
-def test_the_write_gate_is_attached_to_exactly_the_two_routes():
-    assert _gated_routes() == [("POST", REMEMBER), ("POST", UNDO)]
+def test_the_write_gate_is_attached_to_exactly_the_three_routes():
+    assert _gated_routes() == [("POST", PROPOSE), ("POST", REMEMBER), ("POST", UNDO)]
     c = TestClient(app)
-    for url in (REMEMBER, UNDO):
+    for url in (REMEMBER, UNDO, PROPOSE):
         for method in ("GET", "PUT", "PATCH", "DELETE"):
             assert c.request(method, url, headers=H).status_code in (404, 405)
         assert c.post(url + "?fact=x&about=y", headers=H).status_code == 422        # из адреса ничего не читается
 
 
-def test_the_write_token_opens_exactly_the_two_new_posts_across_all_routes():
+def test_the_write_token_opens_exactly_the_three_posts_across_all_routes():
     """ГЛАВНЫЙ тест: все маршруты приложения (app.routes) всеми методами с токеном записи в Память."""
     walk = _walk(H)
     assert len(walk) > 500
     opened = {k for k, (w, wo, _) in walk.items() if w != wo}                   # токен изменил исход запроса
-    two = {("POST", REMEMBER), ("POST", UNDO)}
+    two = {("POST", REMEMBER), ("POST", UNDO), ("POST", PROPOSE)}
     assert opened == two, sorted(opened ^ two)
     bad = [f"{m} {p} -> {raw}" for (m, p), (w, wo, raw) in walk.items() if (m, p) not in two and w not in (401, 403, 404, 405, 422) and w != wo]
     assert not bad, "\n".join(bad)
@@ -781,7 +783,7 @@ def test_the_write_token_opens_exactly_the_two_new_posts_across_all_routes():
 
 def test_the_read_token_opens_neither_write_route_across_all_routes():
     walk = _walk(HR)
-    assert walk[("POST", REMEMBER)][0] == 401 and walk[("POST", UNDO)][0] == 401
+    assert all(walk[("POST", u)][0] == 401 for u in (REMEMBER, UNDO, PROPOSE))
 
 
 def test_owner_without_user_id_gets_409_and_nothing_is_written(monkeypatch):

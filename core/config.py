@@ -193,6 +193,10 @@ class AppConfig:
     mcp_memory_write_token: str = ""
     mcp_memory_write_owner_tg_id: int = 0
     mcp_memory_write_topics: str = ""
+    # Идеи в Заметки из MCP (ADR-0050): ОТДЕЛЬНЫЙ токен (заметки и Память — разные права), только POST /api/mcp/notes/idea,
+    # /ideas и /idea/undo. Не равен ни одному другому служебному токену.
+    mcp_notes_token: str = ""
+    mcp_notes_owner_tg_id: int = 0
     log_thread_kaimcp: str = ""            # топик лог-группы для действий Claude (создал / перенёс задачу); пусто → топик Nexus
     # Пуши «у кого сегодня ДР» (core.birthdays): ОДИН получатель — личный tg_id Кай, без fan-out. Пусто → пуши выключены.
     birthday_push_tg_id: int = 0
@@ -242,6 +246,8 @@ def load_config() -> AppConfig:
         mcp_memory_write_token = _optional("MCP_MEMORY_WRITE_TOKEN").strip(),
         mcp_memory_write_owner_tg_id = _int_or_zero(_optional("MCP_MEMORY_WRITE_OWNER_TG_ID")),
         mcp_memory_write_topics = _optional("MCP_MEMORY_WRITE_TOPICS").strip(),
+        mcp_notes_token      = _optional("MCP_NOTES_TOKEN").strip(),
+        mcp_notes_owner_tg_id = _int_or_zero(_optional("MCP_NOTES_OWNER_TG_ID")),
         log_thread_kaimcp    = _optional("TG_LOG_THREAD_KAIMCP"),
         care_period_owner_tg_id = _int_or_zero(_optional("CARE_PERIOD_OWNER_TG_ID")),
         birthday_push_tg_id  = _int_or_zero(_optional("BIRTHDAY_PUSH_TG_ID")),

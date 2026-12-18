@@ -10,7 +10,7 @@ from typing import Dict, List, Optional, Tuple
 from sqlalchemy import select, text, delete
 from sqlalchemy.engine import Engine
 
-from nexus.repos.notes_tables import notes, note_tags, note_tag_map
+from nexus.repos.notes_tables import notes, note_tags, note_tag_map, mcp_note_writes
 
 logger = logging.getLogger("nexus.pg_notes_repo")
 
@@ -315,6 +315,95 @@ def _archive_sync(note_id: str) -> bool:
         return False
 
 
+# ── Идеи через MCP (ADR-0050) ──────────────────────────────────────────────────
+
+IDEA_UNDO_DAYS = 7
+IDEA_TAG = "идея"
+
+
+def _tag_key(code: str) -> str:
+    """Имя тега без эмодзи и регистра: «💡 Идея» → «идея». Сравнение строгое, не подстрокой (в отличие от _fuzzy_match_tag)."""
+    from core.option_helper import strip_emoji
+    return strip_emoji(code or "").strip().casefold()
+
+
+def _idea_add_sync(user_id: str, title: str, date: Optional[str], extra_tags: List[str]) -> Dict:
+    """Заметка + её теги + строка журнала — одной транзакцией. Теги только из существующих (читаются из базы, не из кеша),
+    новых не создаём. → {outcome: created | no_idea_tag | unknown_tag, ...}."""
+    parsed_date = None
+    if date:
+        try:
+            parsed_date = datetime.strptime(date[:10], "%Y-%m-%d").date()
+        except ValueError:
+            parsed_date = None
+    with get_engine().begin() as conn:
+        codes = {r.id: r.code for r in conn.execute(select(note_tags.c.id, note_tags.c.code))}
+        by_key = {_tag_key(code): (tid, code) for tid, code in codes.items()}
+        idea = by_key.get(IDEA_TAG)
+        if not idea:
+            return {"outcome": "no_idea_tag"}
+        picked = [idea]
+        for raw in extra_tags:
+            hit = by_key.get(_tag_key(raw))
+            if hit is None:
+                return {"outcome": "unknown_tag", "known": sorted(codes.values())}
+            if hit not in picked:
+                picked.append(hit)
+        note_id = int(conn.execute(notes.insert().values(title=title, date=parsed_date, user_id=user_id)
+                                   .returning(notes.c.id)).scalar_one())
+        for tid, _code in picked:
+            conn.execute(note_tag_map.insert().values(note_id=note_id, tag_id=tid))
+        write_id = int(conn.execute(mcp_note_writes.insert().values(user_id=user_id, note_id=note_id)
+                                    .returning(mcp_note_writes.c.id)).scalar_one())
+    return {"outcome": "created", "note_id": note_id, "write_id": write_id, "tags": [c for _t, c in picked],
+            "date": parsed_date.isoformat() if parsed_date else ""}
+
+
+def _ideas_list_sync(user_id: str, limit: int) -> List[Dict]:
+    """Последние не архивные заметки с тегом «идея», новые сверху: {id, text, date, tags}."""
+    with get_engine().connect() as conn:
+        tags = {r.id: r.code for r in conn.execute(select(note_tags.c.id, note_tags.c.code))}
+        idea_ids = [tid for tid, code in tags.items() if _tag_key(code) == IDEA_TAG]
+        if not idea_ids:
+            return []
+        rows = conn.execute(
+            select(notes.c.id, notes.c.title, notes.c.date)
+            .where(notes.c.user_id == user_id, notes.c.is_archived == False)  # noqa: E712
+            .where(notes.c.id.in_(select(note_tag_map.c.note_id).where(note_tag_map.c.tag_id.in_(idea_ids))))
+            .order_by(notes.c.date.desc().nulls_last(), notes.c.created_at.desc(), notes.c.id.desc())
+            .limit(limit)).fetchall()
+        ids = [r.id for r in rows]
+        by_note: Dict[int, List[str]] = {i: [] for i in ids}
+        if ids:
+            for nid, tid in conn.execute(select(note_tag_map.c.note_id, note_tag_map.c.tag_id)
+                                         .where(note_tag_map.c.note_id.in_(ids))):
+                if tid in tags:
+                    by_note[nid].append(tags[tid])
+    return [{"id": int(r.id), "text": r.title or "", "date": r.date.isoformat() if r.date else "",
+             "tags": sorted(by_note.get(r.id, []))} for r in rows]
+
+
+def _idea_undo_sync(user_id: str, write_id: int) -> Dict:
+    """Отмена идеи, записанной через MCP: заметка уходит в архив. Только строка журнала ЭТОЙ владелицы, не отменённая и не старше
+    7 дней. outcome: undone | already_undone | not_found | expired."""
+    with get_engine().begin() as conn:
+        w = conn.execute(text(
+            "SELECT id, note_id, undone_at, created_at < now() - make_interval(days => :d) AS old "
+            "FROM mcp_note_writes WHERE id = :w AND user_id = :u FOR UPDATE"),
+            {"w": write_id, "u": user_id, "d": IDEA_UNDO_DAYS}).first()
+        if not w:
+            return {"outcome": "not_found"}
+        base = {"note_id": int(w.note_id)}
+        if w.undone_at is not None:
+            return {"outcome": "already_undone", **base}
+        if w.old:
+            return {"outcome": "expired", **base}
+        conn.execute(notes.update().where(notes.c.id == w.note_id, notes.c.user_id == user_id)
+                     .values(is_archived=True, updated_at=text("now()")))
+        conn.execute(text("UPDATE mcp_note_writes SET undone_at = now() WHERE id = :w"), {"w": write_id})
+    return {"outcome": "undone", **base}
+
+
 # ── Public async API ───────────────────────────────────────────────────────────
 
 class PgNotesRepo:
@@ -365,3 +454,12 @@ class PgNotesRepo:
 
     async def archive(self, note_id: str) -> bool:
         return await asyncio.to_thread(_archive_sync, note_id)
+
+    async def add_idea(self, user_id: str, title: str, date: Optional[str], tags: List[str]) -> Dict:
+        return await asyncio.to_thread(_idea_add_sync, user_id, title, date, tags)
+
+    async def list_ideas(self, user_id: str, limit: int) -> List[Dict]:
+        return await asyncio.to_thread(_ideas_list_sync, user_id, limit)
+
+    async def undo_idea(self, user_id: str, write_id: int) -> Dict:
+        return await asyncio.to_thread(_idea_undo_sync, user_id, write_id)

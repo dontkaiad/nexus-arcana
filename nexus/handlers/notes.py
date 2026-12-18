@@ -6,6 +6,7 @@ import random
 from datetime import datetime, timezone, timedelta
 from typing import Dict, List
 
+from aiogram import Router, F
 from aiogram.types import Message, CallbackQuery, InlineKeyboardMarkup, InlineKeyboardButton
 from nexus.handlers.utils import react
 
@@ -14,6 +15,7 @@ from core.option_helper import confirm_keyboard, pick_keyboard, format_option
 from nexus.repos.notes_repo import NotesRepo
 
 _repo = NotesRepo()
+router = Router()
 
 logger = logging.getLogger("nexus.notes")
 MOSCOW_TZ = timezone(timedelta(hours=3))  # серверный fallback, не граница дня юзера
@@ -432,3 +434,37 @@ async def handle_note_delete(message: Message, data: dict, user_id: str = "") ->
     n = deleted
     suffix = "у" if n == 1 else "и" if n < 5 else ""
     await message.answer(f"🗑️ Удалил {n} заметк{suffix}{hint_display}")
+
+
+# ── «↩️ Отменить» под сообщением «💡 Claude записал идею» (ADR-0050) ────────────────────────────────────────────────
+
+@router.callback_query(F.data.startswith("mcp_idea_undo:"))
+async def cb_mcp_idea_undo(call: CallbackQuery) -> None:
+    """Та же функция, что у маршрута `POST /api/mcp/notes/idea/undo`: `core.mcp_ideas.undo_idea`. Владелица — тот, кто нажал
+    (`call.from_user`). Текст идеи в журнал не пишется."""
+    from core import mcp_ideas
+    from core.user_manager import get_user_id
+    try:
+        write_id = int(call.data.split(":", 1)[1])
+    except (ValueError, IndexError):
+        await call.answer()
+        return
+    user_id = await get_user_id(call.from_user.id)
+    if not user_id:
+        await call.answer("Не нашёл владельца", show_alert=True)
+        return
+    try:
+        res = await mcp_ideas.undo_idea(user_id, write_id)
+    except Exception as e:  # noqa: BLE001 — в журнал только тип: текст ошибки базы несёт параметры
+        logger.warning("mcp idea undo button failed: %s", type(e).__name__)
+        await call.answer("Не вышло отменить, попробуй позже", show_alert=True)
+        return
+    word = mcp_ideas.UNDO_WORDS[res["outcome"]]
+    await call.answer(word)
+    if res["outcome"] == "undone":
+        await mcp_ideas.send_alert(mcp_ideas.alert_undone(res["note_id"]))
+    if res["outcome"] in ("undone", "already_undone"):
+        try:
+            await call.message.edit_text((call.message.html_text or "") + f"\n\n{word}", parse_mode="HTML", reply_markup=None)
+        except Exception as e:  # noqa: BLE001 — сообщение могло устареть; отмена уже сделана
+            logger.debug("mcp idea undo button: edit failed (%s)", type(e).__name__)

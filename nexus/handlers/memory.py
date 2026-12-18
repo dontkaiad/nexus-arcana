@@ -500,7 +500,7 @@ async def cb_mcp_mem_undo(call: CallbackQuery) -> None:
         return
     user_id = await get_user_id(call.from_user.id)
     if not user_id:
-        await call.answer("Не нашла владелицу", show_alert=True)
+        await call.answer("Не нашёл владельца", show_alert=True)
         return
     try:
         res = await mcp_memory.undo_write(user_id, write_id)
@@ -517,3 +517,40 @@ async def cb_mcp_mem_undo(call: CallbackQuery) -> None:
             await call.message.edit_text((call.message.html_text or "") + f"\n\n{word}", parse_mode="HTML", reply_markup=None)
         except Exception as e:  # noqa: BLE001 — сообщение могло устареть; отмена уже сделана
             logger.debug("mcp memory undo button: edit failed (%s)", type(e).__name__)
+
+
+# ── «✅ Да» / «❌ Нет» под сообщением «🔎 Claude заметил» (ADR-0050) ─────────────────────────────────────────────────
+
+@router.callback_query(F.data.startswith("mcp_obs:"))
+async def cb_mcp_obs(call: CallbackQuery) -> None:
+    """Ответ владелицы на наблюдение агента: `core.mcp_memory.decide_observation` (одна функция). Владелица — тот, кто нажал
+    (`call.from_user`). Повторное нажатие ничего не меняет: отвечает текущим состоянием. Текст факта в журнал не пишется."""
+    from core import mcp_memory
+    from core.user_manager import get_user_id
+    try:
+        _, yn, raw_id = call.data.split(":", 2)
+        memory_id = int(raw_id)
+        if yn not in ("y", "n"):
+            raise ValueError
+    except ValueError:
+        await call.answer()
+        return
+    user_id = await get_user_id(call.from_user.id)
+    if not user_id:
+        await call.answer("Не нашёл владельца", show_alert=True)
+        return
+    try:
+        res = await mcp_memory.decide_observation(user_id, memory_id, "confirmed" if yn == "y" else "rejected")
+    except Exception as e:  # noqa: BLE001 — в журнал только тип: текст ошибки базы несёт параметры
+        logger.warning("mcp observation button failed: %s", type(e).__name__)
+        await call.answer("Не вышло, попробуй позже", show_alert=True)
+        return
+    word = mcp_memory.OBS_WORDS[res["outcome"]]
+    await call.answer(word)
+    if res["outcome"] in ("confirmed", "rejected"):
+        await mcp_memory.send_alert(mcp_memory.alert_observation(memory_id, res["outcome"]))
+    if res["outcome"] != "not_found":
+        try:
+            await call.message.edit_text((call.message.html_text or "") + f"\n\n{word}", parse_mode="HTML", reply_markup=None)
+        except Exception as e:  # noqa: BLE001 — сообщение могло устареть; ответ уже записан
+            logger.debug("mcp observation button: edit failed (%s)", type(e).__name__)

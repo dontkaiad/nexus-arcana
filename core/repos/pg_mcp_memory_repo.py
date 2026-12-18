@@ -16,6 +16,7 @@ from core.db import get_engine
 from core.repos.memories_table import memories
 
 SOURCE = "mcp"
+OBSERVATION_SOURCE = "mcp_observation"      # факт, который агент ВЫВЕЛ сам (ADR-0050): всегда pending, пока владелица не ответит
 UNDO_DAYS = 7
 # Колонки строки, которые обновление перезаписывает: их снимок хранится в журнале и возвращается при отмене.
 _PREV_COLS = ("fact_text", "category", "scope", "source", "related_to", "is_current", "review_status",
@@ -98,3 +99,47 @@ def undo_write(user_id: str, write_id: int) -> Dict[str, Any]:
                         "category": prev.get("category") or "", "person_id": prev.get("person_id")}
         c.execute(text("UPDATE mcp_memory_writes SET undone_at = now() WHERE id = :w"), {"w": write_id})
     return {"outcome": "undone", "restored": restored, **base}
+
+
+# ── наблюдения (ADR-0050) ────────────────────────────────────────────────────
+
+def propose_fact(*, user_id: str, fact: str, key: str, category: str, related_to: str, person_id: int) -> Dict[str, Any]:
+    """Новый pending-факт о владелице, если ключа ещё нет. Есть (не архивный) — ничего не пишем: rejected → already_rejected,
+    pending → already_pending, confirmed → already_known. Проверка и вставка под одной advisory-блокировкой (владелица, ключ):
+    два параллельных предложения не пройдут оба. Журнала и undo нет: решает ответ владелицы.
+    → {outcome: created | already_rejected | already_pending | already_known, memory_id}."""
+    with get_engine().begin() as c:
+        c.execute(text("SELECT pg_advisory_xact_lock(hashtext(:k))"), {"k": f"mcp_obs:{user_id}:{key}"})
+        row = c.execute(text(
+            "SELECT id, review_status FROM memories WHERE key_name = :k AND user_id = :u AND NOT is_archived "
+            "ORDER BY created_at DESC, id DESC LIMIT 1"), {"k": key, "u": user_id}).first()
+        if row:
+            outcome = {"rejected": "already_rejected", "pending": "already_pending"}.get(row.review_status, "already_known")
+            return {"outcome": outcome, "memory_id": int(row.id)}
+        memory_id = int(c.execute(memories.insert().values(
+            fact_text=fact, key_name=key, category=category, scope="global", source=OBSERVATION_SOURCE, related_to=related_to or "",
+            is_current=True, is_archived=False, user_id=user_id, person_id=person_id, review_status="pending",
+        ).returning(memories.c.id)).scalar_one())
+    return {"outcome": "created", "memory_id": memory_id}
+
+
+def decide_observation(user_id: str, memory_id: int, decision: str) -> Dict[str, Any]:
+    """Ответ владелицы на наблюдение: pending → confirmed | rejected, одним условным UPDATE (только source = mcp_observation
+    и только pending этой владелицы). Уже решённое не трогается: → already_confirmed | already_rejected. Нет строки → not_found.
+    → {outcome, row?}: `row` (текст для индекса) только при confirmed."""
+    st = "confirmed" if decision == "confirmed" else "rejected"
+    with get_engine().begin() as c:
+        hit = c.execute(text(
+            "UPDATE memories SET review_status = :st, updated_at = now(), "
+            "embedding = CASE WHEN :st = 'rejected' THEN NULL ELSE embedding END "
+            "WHERE id = :i AND user_id = :u AND source = :s AND review_status = 'pending' AND NOT is_archived "
+            "RETURNING fact_text, related_to, category, person_id"),
+            {"st": st, "i": memory_id, "u": user_id, "s": OBSERVATION_SOURCE}).first()
+        if hit:
+            return {"outcome": st, "row": {"fact": hit.fact_text, "related_to": hit.related_to or "", "category": hit.category or "",
+                                           "person_id": hit.person_id} if st == "confirmed" else None}
+        cur = c.execute(text("SELECT review_status FROM memories WHERE id = :i AND user_id = :u AND NOT is_archived"),
+                        {"i": memory_id, "u": user_id}).first()
+    if cur and cur.review_status in ("confirmed", "rejected"):
+        return {"outcome": f"already_{cur.review_status}", "row": None}
+    return {"outcome": "not_found", "row": None}

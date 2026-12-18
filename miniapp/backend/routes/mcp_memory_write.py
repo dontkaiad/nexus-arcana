@@ -1,9 +1,11 @@
 """miniapp/backend/routes/mcp_memory_write.py — запись в Память и отмена для MCP-сервера kai-mcp (ADR-0049).
 
-Два маршрута под шлюзом `mcp_memory_write_gate` (Bearer обязателен), всё в теле запроса:
+Три маршрута под шлюзом `mcp_memory_write_gate` (Bearer обязателен), всё в теле запроса:
   • `POST /api/mcp/memory/remember` — проверить поля, найти человека или кота, записать (core.mcp_memory.remember). LLM нет;
   • `POST /api/mcp/memory/undo` — отменить запись ЭТОГО токена не старше 7 дней (core.mcp_memory.undo_write — та же функция,
     что у кнопки «Отменить» в боте).
+  • `POST /api/mcp/memory/propose` — наблюдение (ADR-0050): факт о владелице, который агент вывел сам. Всегда pending,
+    владелице уходит «🔎 Claude заметил: … Верно?» с кнопками «Да» / «Нет» (решает core.mcp_memory.decide_observation).
 Тексты фактов не попадают ни в журнал, ни в алерты, ни в ответ: при ошибке пишется только тип исключения; в лог-группу
 уходят тип и id. Владелице в её личный чат приходит «🧠 Claude запомнил: …» с кнопкой.
 """
@@ -30,6 +32,7 @@ router = APIRouter()
 
 _remember_limiter = DailyLimiter(rules.REMEMBER_LIMIT_PER_DAY)
 _undo_limiter = DailyLimiter(rules.UNDO_LIMIT_PER_DAY)
+_propose_limiter = DailyLimiter(rules.PROPOSE_LIMIT_PER_DAY)
 
 _UNDO_STATUS = {"not_found": 404, "expired": 410, "changed_since": 409}
 
@@ -40,6 +43,14 @@ class RememberBody(BaseModel):
     about: str = Field(min_length=1, max_length=rules.ABOUT_MAX + 50)
     person_id: Optional[int] = Field(default=None, ge=1)
     cat_id: Optional[int] = Field(default=None, ge=1)
+    category: Optional[str] = Field(default=None, max_length=60)
+
+
+class ProposeBody(BaseModel):
+    """Наблюдение только о владелице: ни person_id, ни cat_id в теле нет. `about` по умолчанию «я»; другое имя — отказ кодом."""
+    model_config = ConfigDict(extra="forbid")
+    fact: str = Field(min_length=1, max_length=rules.FACT_MAX + 50)
+    about: str = Field(default="я", min_length=1, max_length=rules.ABOUT_MAX + 50)
     category: Optional[str] = Field(default=None, max_length=60)
 
 
@@ -112,3 +123,22 @@ async def mcp_memory_undo(body: UndoBody, tg_id: int = Depends(current_user_id))
     await _tell_owner(tg_id, rules.undo_chat_text(res["memory_id"]))
     await rules.send_alert(rules.alert_undone(res["memory_id"]))
     return {"status": "undone", "id": res["memory_id"]}
+
+
+@router.post("/mcp/memory/propose", dependencies=[Depends(mcp_memory_write_gate)])
+async def mcp_memory_propose(body: ProposeBody, tg_id: int = Depends(current_user_id)) -> Dict[str, Any]:
+    user_id = await _owner(tg_id)
+    scope = TopicScope.from_setting(config.mcp_memory_write_topics)
+    _daily(_propose_limiter)
+    try:
+        res = await rules.propose(user_id, fact=body.fact, about=body.about, category=body.category, scope=scope)
+    except rules.McpMemoryError as e:                      # в том числе already_rejected / already_pending / already_known
+        _propose_limiter.release()
+        raise _http(e)
+    except Exception as e:  # noqa: BLE001 — в журнал только тип: текст ошибки SQLAlchemy несёт параметры, то есть факт
+        _propose_limiter.release()
+        logger.warning("mcp memory propose failed: %s", type(e).__name__)
+        raise HTTPException(status_code=503, detail={"code": "write_failed", "message": "memory is unavailable"})
+    await _tell_owner(tg_id, rules.observation_text(res["fact"]), rules.observation_keyboard(res["id"]))
+    await rules.send_alert(rules.alert_proposed(res["id"]))
+    return rules.public(res)

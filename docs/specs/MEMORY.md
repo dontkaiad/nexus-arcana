@@ -11,6 +11,7 @@
 > rerank; ADR-0020/0021 as amended), exact ILIKE only on destructive paths.
 > (+ #379: `core/memory_search.py` takes an optional `topics` filter (`core/memory_mcp_scope.py`) for the read-only MCP search, ADR-0048.)
 > (+ #380: table `mcp_memory_writes` (journal of MCP writes, migration `f2b4c6d8e0a1`) and `source = 'mcp'`, ADR-0049.)
+> (+ #384: `source = 'mcp_observation'` and the route `POST /api/mcp/memory/propose`, ADR-0050.)
 > Update this spec in the same PR that changes the memory schema or search strategy.
 
 > Source of truth is the code, not Notion specs. Every statement is
@@ -115,7 +116,8 @@ Field values as actually used in the code:
 - `scope` ∈ {`global`, `nexus`, `arcana`}. bot_label→scope mapping:
   `☀️ Nexus`→`nexus`, `🌒 Arcana`→`arcana`, otherwise `global`
   (`pg_memory_repo.bot_to_scope`).
-- `source` ∈ {`manual`, `auto`, `mcp`}; `mcp` is written only by the MCP write path (ADR-0049). `core/memory.py:save_memory` and
+- `source` ∈ {`manual`, `auto`, `mcp`, `mcp_observation`}; `mcp` is written only by the MCP write path (ADR-0049), `mcp_observation` only by
+  the MCP observation path (ADR-0050). `core/memory.py:save_memory` and
   `MemoryRepo.save_parsed` (auto-suggest confirm) both hardcode `"manual"`
   regardless of how the fact was captured (see #148); `core/location.py`
   is the one path that actually writes `source="auto"`.
@@ -473,6 +475,17 @@ new fact or restores an updated one, refuses with `changed_since` if the text wa
 chat message "🧠 Claude запомнил: …" carries the "Отменить" button, which calls the same `core.mcp_memory.undo_write`. The log group gets
 the type and the id only. Daily limits: 50 writes and 50 undos. See ADR-0049.
 
+## MCP observations (ADR-0050)
+
+`POST /api/mcp/memory/propose` (the same token and gate as `remember`) takes `fact`, optional `about` (only the owner's own words are
+accepted; any other name is refused with `others_not_allowed`) and optional `category`; no `person_id` / `cat_id`. The same field checks,
+topics and key as `remember`, but health, ADHD and the psyche are refused with `health_not_allowed`, and the row is always
+`review_status = 'pending'`, `source = 'mcp_observation'`, with no journal row. If the key already exists (not archived), nothing is written:
+`already_rejected`, `already_pending` or `already_known` (HTTP 409); a reworded fact has another key and is not caught. The owner gets
+"🔎 Claude заметил: … Верно?" with «Да» / «Нет»; `core.mcp_memory.decide_observation` is one conditional update (`pending` → `confirmed` or
+`rejected`, only for `source = 'mcp_observation'`), a later press changes nothing, and a confirmed fact is indexed then. Search reads
+`confirmed` only, so `pending` and `rejected` are invisible to it. Limit: 10 proposals per day, separate from `remember`. See ADR-0050.
+
 ## Verify against code
 
 - `core/memory_mcp_scope.py`, `miniapp/backend/mcp_memory_auth.py`, `miniapp/backend/routes/mcp_memory.py` — MCP read access (#379)
@@ -481,6 +494,9 @@ the type and the id only. Daily limits: 50 writes and 50 undos. See ADR-0049.
   `miniapp/backend/routes/mcp_memory_write.py`, `nexus/handlers/memory.py` (`cb_mcp_mem_undo`),
   `alembic/versions/f2b4c6d8e0a1_mcp_memory_writes.py` — MCP write access and undo (#380)
 - `tests/test_mcp_memory_write.py` — write rules, undo, button, token, logs (#380)
+- `core/mcp_memory.py` (`propose`, `decide_observation`), `core/repos/pg_mcp_memory_repo.py` (`propose_fact`, `decide_observation`),
+  `miniapp/backend/routes/mcp_memory_write.py` (`/mcp/memory/propose`), `nexus/handlers/memory.py` (`cb_mcp_obs`) — observations (#384)
+- `tests/test_mcp_memory_propose.py` — observation rules, buttons, repeat, limit, logs (#384)
 - `alembic/versions/j0c1d2e3f4g5_core_memories_pg.py` — table migration
 - `alembic/versions/bc23de45f012_drop_memories_value_text.py` — `value_text` dropped (#146)
 - `alembic/versions/cd34ef56a1b2_drop_dead_notion_id_columns.py` — `notion_id` dropped (#149)

@@ -26,6 +26,8 @@ DEFAULT_SELF_CATEGORY = "🛒 Предпочтения"
 REMEMBER_LIMIT_PER_DAY = 50
 UNDO_LIMIT_PER_DAY = 50
 UNDO_CALLBACK = "mcp_mem_undo:"
+OBS_CALLBACK = "mcp_obs:"                  # mcp_obs:y:<id> | mcp_obs:n:<id> (ADR-0050)
+PROPOSE_LIMIT_PER_DAY = 10
 
 _CTRL = re.compile(r"[\x00-\x1f\x7f\u2028\u2029]")
 _SENSITIVE = re.compile(SENSITIVE_RX_PY, re.I)
@@ -244,6 +246,49 @@ async def undo_write(user_id: str, write_id: int) -> Dict[str, Any]:
     return res
 
 
+# ── наблюдения (ADR-0050) ────────────────────────────────────────────────────
+
+_PROPOSE_REFUSALS = {
+    "already_rejected": "the owner already said no to this fact; nothing was written",
+    "already_pending": "this fact is already waiting for the owner's answer; nothing was written",
+    "already_known": "the owner already has this fact; nothing was written",
+}
+
+
+async def propose(user_id: str, *, fact: str, about: str = "я", category: Optional[str] = None,
+                  scope: Optional[TopicScope] = None) -> Dict[str, Any]:
+    """Наблюдение: факт о владелице, который агент вывел сам. Те же проверки, что у remember, но только о владелице,
+    не здоровье, и ВСЕГДА pending (source mcp_observation). Ключ уже есть → ничего не пишем (409 с кодом).
+    → {id, status: pending, fact}; `public()` отдаёт агенту только id и статус."""
+    from core.memory_routing import _SELF_WORDS
+    from core.repos import pg_mcp_memory_repo as repo
+    scope = scope or TopicScope.from_setting("")
+    fact, about = clean_fact(fact), clean_about(about)
+    if about.lower() not in _SELF_WORDS:
+        raise McpMemoryError(422, "others_not_allowed", "observations are only about the owner; nothing was written")
+    check_category(category, scope)                                  # закрытая тема отказывает раньше всего остального
+    target = await asyncio.to_thread(resolve_target, user_id, about, None, None, None)
+    cat = choose_category(category, target, fact, scope)
+    if is_sensitive(fact, cat, scope):
+        raise McpMemoryError(422, "health_not_allowed", "health and the psyche are not proposed; nothing was written")
+    res = await asyncio.to_thread(
+        lambda: repo.propose_fact(user_id=user_id, fact=fact, key=build_key(target, fact), category=cat,
+                                  related_to=related_to_str(target.name, target.aliases), person_id=target.id))
+    if res["outcome"] != "created":
+        raise McpMemoryError(409, res["outcome"], _PROPOSE_REFUSALS[res["outcome"]])
+    return {"id": res["memory_id"], "status": "pending", "fact": fact}
+
+
+async def decide_observation(user_id: str, memory_id: int, decision: str) -> Dict[str, Any]:
+    """Одна функция ответа на наблюдение (её зовёт кнопка): confirmed | rejected | already_confirmed | already_rejected | not_found."""
+    from core.repos import pg_mcp_memory_repo as repo
+    res = await asyncio.to_thread(repo.decide_observation, user_id, int(memory_id), decision)
+    row = res.pop("row", None)
+    if row:                                                          # подтверждённое видно поиску: вектор строится сейчас
+        await _reindex(int(memory_id), row["fact"], row["related_to"], row["category"], row["person_id"])
+    return {"outcome": res["outcome"], "memory_id": int(memory_id)}
+
+
 # ── тексты ───────────────────────────────────────────────────────────────────
 
 def chat_text(fact: str, about: str, status: str) -> str:
@@ -269,12 +314,39 @@ def alert_undone(memory_id: int) -> str:
     return f"🤖 Отменена запись в памяти: #{int(memory_id)}"
 
 
+def observation_text(fact: str) -> str:
+    return f"🔎 Claude заметил: {html.escape(fact)}. Верно?"
+
+
+def observation_keyboard(memory_id: int) -> dict:
+    i = int(memory_id)
+    return {"inline_keyboard": [[{"text": "✅ Да", "callback_data": f"{OBS_CALLBACK}y:{i}"},
+                                 {"text": "❌ Нет", "callback_data": f"{OBS_CALLBACK}n:{i}"}]]}
+
+
+def alert_proposed(memory_id: int) -> str:
+    return f"🤖 Claude предложил факт на проверку: #{int(memory_id)}"
+
+
+def alert_observation(memory_id: int, outcome: str) -> str:
+    return f"🔎 Наблюдение #{int(memory_id)}: {'подтверждено' if outcome == 'confirmed' else 'отклонено'}"
+
+
+OBS_WORDS = {
+    "confirmed": "✅ Записал",
+    "rejected": "❌ Не буду запоминать",
+    "already_confirmed": "Уже записано",
+    "already_rejected": "Уже отклонено",
+    "not_found": "Не нашёл это наблюдение",
+}
+
+
 UNDO_WORDS = {
     "undone": "↩️ Отменено",
     "already_undone": "Уже отменено",
     "expired": "Срок отмены (7 дней) вышел",
     "changed_since": "Факт уже менялся, отмена не сработала",
-    "not_found": "Не нашла эту запись",
+    "not_found": "Не нашёл эту запись",
 }
 
 
