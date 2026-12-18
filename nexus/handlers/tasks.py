@@ -33,10 +33,11 @@ from core.reminder_scheduler import (
     ReminderAdapter, ReminderItem, ReminderScheduler, plan_done_shift, shift_cycle,
 )
 from core.duration import parse_duration_minutes, format_duration
+from core.tz_change import change_user_tz, tz_change_reply
+from core.tz_display import wall_origin_note
 from core.location import (
     CITY_TZ as _CITY_TZ,
     get_user_tz as _location_get_user_tz,
-    set_user_location as _set_user_location,
     resolve_offset as _resolve_offset,
     _tz_offsets as _user_tz_offset,
 )
@@ -477,6 +478,8 @@ def _format_task_dates(
     reminder_raw: str,
     is_repeat: bool = False,
     repeat_label: str = "",
+    tz_offset: Optional[int] = None,
+    origin_tz: Optional[int] = None,
 ) -> str:
     """Единый формат дат задачи для /tasks и дейли-пинга (issue #169).
 
@@ -490,6 +493,9 @@ def _format_task_dates(
 
     Вход — УЖЕ локализованные настенные строки (см. `_to_local_wall`), формат
     'YYYY-MM-DD' или 'YYYY-MM-DDTHH:MM'. Возвращает строку (может быть пустой).
+
+    Если известны ТЕКУЩИЙ пояс (`tz_offset`) и пояс постановки (`origin_tz`) и они различаются, рядом со временем
+    показываем исходное: «⏰ 20.12 16:00 (14:00 МСК)» (docs/specs/TIMEZONE.md). Совпали или неизвестны — без скобок.
     """
     if is_repeat:
         return f"🔄 {repeat_label}" if repeat_label else "🔄"
@@ -504,6 +510,10 @@ def _format_task_dates(
             time_part = raw.split("T", 1)[1][:5]
             if time_part:
                 s += f" {time_part}"
+                if tz_offset is not None:
+                    note = wall_origin_note(raw, tz_offset, origin_tz)
+                    if note:
+                        s += f" ({note})"
         parts.append(s)
     return " · ".join(parts)
 
@@ -566,48 +576,6 @@ async def _get_effective_tz(uid: int, text: str) -> Tuple[int, str]:
     return stored, f"UTC{stored:+d}"
 
 
-async def _reschedule_all_for_tz(uid: int, chat_id: int, old_offset: int, new_offset: int) -> None:
-    """Пересобрать APScheduler jobs при смене часового пояса.
-
-    Сохраняет «намеренное» локальное время (H:M) и пересчитывает UTC
-    для нового пояса. Обновляет PG и APScheduler за один проход.
-    """
-    from core.user_manager import get_user as _get_user
-    from nexus.repos.pg_tasks_repo import PgTasksRepo as _PgTasksRepo
-    from nexus.repos.pg_tasks_repo import _parse_iso
-    try:
-        user_data = await _get_user(uid)
-        if not user_data:
-            return
-        user_id = user_data.get("user_id", "")
-        _pg = _PgTasksRepo()
-        task_list = await _pg.active_with_future_reminder(user_id)
-        rescheduled = 0
-        for task in task_list:
-            try:
-                utc_dt = _parse_iso(task.reminder)
-                if not utc_dt:
-                    continue
-                # Восстанавливаем «намеренное» локальное время в старом поясе
-                local_dt = utc_dt.astimezone(timezone(timedelta(hours=old_offset)))
-                local_str = local_dt.strftime("%Y-%m-%dT%H:%M")
-                # Обновляем PG с новым tz суффиксом
-                await _repo.set_props(task.id, {"Напоминание": _date_with_tz(local_str, new_offset)})
-                # Снимаем старый job и планируем новый
-                try:
-                    _scheduler.remove_job(f"reminder_{task.id}")
-                except Exception:
-                    pass
-                await _schedule_reminder(chat_id, task.title or "Задача", local_str, task.id, new_offset)
-                rescheduled += 1
-            except Exception as e:
-                logger.error("tz_reschedule: task %s error: %s", task.id, e)
-        if rescheduled:
-            logger.info("tz_reschedule: uid=%s %s→%s, rescheduled %d jobs", uid, old_offset, new_offset, rescheduled)
-    except Exception as e:
-        logger.error("tz_reschedule outer: %s", e)
-
-
 async def _update_user_tz(message: Message, text: str, user_id: str = "") -> None:
     uid = message.from_user.id
 
@@ -641,29 +609,26 @@ confident=false ТОЛЬКО если реально не можешь опре�
             else:
                 offset = None
         except Exception as e:
-            # Инфраструктурный сбой (сеть/битый JSON) — не то же самое что
-            # "не поняла где ты": деградируем на старое поведение (МСК), а не
-            # притворяемся что не распознали локацию.
-            logger.warning("_update_user_tz: haiku fallback failed, defaulting to UTC+3: %s", e)
-            offset, confident = 3, True
+            # Сбой модели (сеть / битый JSON) — НЕ то же самое, что «Москва»: пояс не трогаем и честно говорим,
+            # что не поняли. Раньше здесь молча ставился UTC+3, и серии уезжали при каждой ошибке API.
+            logger.warning("_update_user_tz: model failed, zone unchanged: %s", e)
+            await message.answer(
+                "🌍 Не получилось разобрать город — попробуй ещё раз или напиши смещение, например UTC+5. "
+                "Пояс остался прежним."
+            )
+            return
 
-    if not confident or offset is None:
+    if not confident or offset is None or not -12 <= offset <= 14:
         await message.answer(
-            "🌍 Не поняла, где ты — уточни, пожалуйста, страну или область "
-            "(например «Россия, Башкортостан» или просто UTC+5), и я обновлю пояс и погоду."
+            "🌍 Не распознан город — уточни страну или область (например «Россия, Башкортостан» "
+            "или просто UTC+5), и я обновлю пояс и погоду. Пояс остался прежним."
         )
         return
 
-    old_offset = await _get_user_tz(uid)
-    # Единый writer: tz_ + city_ синхронно + инвалидация кеша (#170).
-    await _set_user_location(uid, offset=offset, city=matched_city, user_id=user_id)
+    # ЕДИНАЯ точка смены пояса (бот, /tz обоих ботов, Mini App): core/tz_change.py.
+    res = await change_user_tz(uid, offset=offset, city=matched_city, user_id=user_id)
+    await message.answer(f"🕐 {tz_change_reply(res)}")
 
-    sign = "+" if offset >= 0 else ""
-    await message.answer(f"🕐 Часовой пояс обновлён: UTC{sign}{offset}")
-
-    # Пересобрать APScheduler jobs с новым поясом
-    if old_offset != offset and _scheduler and _bot:
-        await _reschedule_all_for_tz(uid, message.chat.id, old_offset, offset)
 
 # ── Human date → ISO converter ────────────────────────────────────────────────
 
@@ -3927,6 +3892,7 @@ async def _build_today_digest(uid: int, user_id: str = "", greeting: str = "") -
             # issue #169: обе даты раздельно для общего форматтера ⏰/🔔.
             "deadline_raw": deadline_raw, "reminder_raw": reminder_raw,
             "repeat_label": _repeat_labels.get(repeat, (repeat or "").lower()),
+            "origin_tz": getattr(t, "tz_offset", None), "tz_offset": tz_offset,
         }
 
         if is_repeat and repeat == "Ежедневно":
@@ -4019,6 +3985,7 @@ async def _build_today_digest(uid: int, user_id: str = "", greeting: str = "") -
         dates = _format_task_dates(
             it.get("deadline_raw", ""), it.get("reminder_raw", ""),
             it.get("is_repeat", False), it.get("repeat_label", ""),
+            tz_offset=it.get("tz_offset"), origin_tz=it.get("origin_tz"),
         )
         if dates:
             line += f" · {dates}"

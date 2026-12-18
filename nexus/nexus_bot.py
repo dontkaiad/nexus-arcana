@@ -208,7 +208,8 @@ async def cmd_tasks(msg: Message, user_id: str = "") -> None:
         # issue #169: дедлайн и напоминание — две независимые даты; разводим
         # визуально общим хелпером (⏰ дедлайн / 🔔 напоминание), а не гибридом.
         repeat_label = _rep_labels.get(repeat, repeat.lower())
-        dl = _format_task_dates(deadline_raw, reminder_raw, is_repeat, repeat_label)
+        dl = _format_task_dates(deadline_raw, reminder_raw, is_repeat, repeat_label,
+                                tz_offset=tz_offset, origin_tz=getattr(t, "tz_offset", None))
 
         pri_icon = _pri_icons.get(priority, "⚪")
         item = {"pri_icon": pri_icon, "cat_icon": cat_icon, "title": title, "dl": dl,

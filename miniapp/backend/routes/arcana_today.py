@@ -33,6 +33,7 @@ from miniapp.backend._helpers import (
     extract_time,
     multi_select_names,
     prio_from_notion,
+    time_origin,
     rich_text_plain,
     select_of,
     title_plain,
@@ -909,6 +910,10 @@ async def get_arcana_works(
             "duration_min": w.duration_min if w.duration_source == "user" else None,
             "reminder": reminder_iso,
             "reminder_time": _work_local_time(w.reminder_dt, tz_offset),
+            # зона постановки отличается от текущей → исходное время рядом (core/tz_display.py)
+            "reminder_time_origin": time_origin(w.reminder_dt, tz_offset, w.tz_offset),
+            "deadline_time_origin": time_origin(w.deadline_dt, tz_offset, w.tz_offset,
+                                                all_day=_work_deadline_label(w.deadline_dt, tz_offset)[11:16] == ""),
             "is_overdue": _is_overdue(w),
             "client": ({"id": cli_id, "name": cli_info.get("name", ""),
                         "type": ctype_full.split()[0] if ctype_full else ""}

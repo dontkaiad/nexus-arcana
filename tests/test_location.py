@@ -283,4 +283,5 @@ async def test_bot_text_path_writes_both():
     written = {c.kwargs["key"]: c.kwargs["fact"] for c in upsert.call_args_list}
     assert written == {"tz_555": "3", "city_555": "спб"}
     assert loc._tz_offsets[555] == 3
-    msg.answer.assert_awaited_once_with("🕐 Часовой пояс обновлён: UTC+3")
+    msg.answer.assert_awaited_once()
+    assert "Пояс UTC+3" in msg.answer.await_args.args[0]

@@ -56,6 +56,7 @@ SQLAlchemy Core mirror: `arcana/repos/works_tables.py`.
 | `reminder` | TIMESTAMP(tz) | nullable |
 | `scheduled_at` | TIMESTAMP(tz) | nullable — forward-looking appointment time for an esoteric booking (#23 / ADR-0026); `works` is otherwise retrospective |
 | `duration_min` | Integer | nullable — overrides the default 1h busy-interval length used by `core/booking/busy.py` when `scheduled_at` is set (#241); no NL setter yet, column + busy-calculator only |
+| `tz_offset` | SmallInteger | nullable — zone (whole hours from UTC) in which `reminder` / `deadline` were set; see [TIMEZONE.md](TIMEZONE.md) (#387) |
 | `user_id` | Text | owner |
 | `created_at` / `updated_at` | TIMESTAMP(tz) | default `now()` |
 

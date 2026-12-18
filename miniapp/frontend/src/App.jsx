@@ -796,6 +796,7 @@ const TaskRow = ({ s, t, done, onToggle, onOpen, withTime }) => (
         }}
       >
         {t.time}
+        {t.timeOrigin && <span style={{ fontWeight: 400, fontSize: fs(11), opacity: 0.7 }}> ({t.timeOrigin})</span>}
       </span>
     )}
     <Chk s={s} done={done} onClick={onToggle} />
@@ -2324,7 +2325,7 @@ function ParentTaskHeader({ s, title, task }) {
         }}>
           {task?.date && (
             <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-              <span>📅</span><span>{task.date}{task?.time ? ` ${task.time}` : ""}</span>
+              <span>📅</span><span>{task.date}{task?.time ? ` ${task.time}` : ""}{task?.time && task?.timeOrigin ? ` (${task.timeOrigin})` : ""}</span>
             </span>
           )}
           {task?.rpt && <span>{task.rpt}</span>}
@@ -2986,7 +2987,7 @@ function ChecklistHeader({ s, title, task, large, onBack, sitterOn, onSitterTogg
         }}>
           {task?.date && (
             <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-              <span>📅</span><span>{task.date}{task?.time ? ` ${task.time}` : ""}</span>
+              <span>📅</span><span>{task.date}{task?.time ? ` ${task.time}` : ""}{task?.time && task?.timeOrigin ? ` (${task.timeOrigin})` : ""}</span>
             </span>
           )}
           {task?.rpt && <span>{task.rpt}</span>}
@@ -5927,7 +5928,7 @@ function ArWork({ s, openWork }) {
                   )}
                   {/* #10: напоминание — паритет с Nexus задачами */}
                   {(w.reminder_time || w.reminder) && (
-                    <span> · 🔔 {w.reminder_time || (w.reminder || "").slice(0, 16).replace("T", " ")}</span>
+                    <span> · 🔔 {w.reminder_time || (w.reminder || "").slice(0, 16).replace("T", " ")}{w.reminder_time && w.reminder_time_origin ? ` (${w.reminder_time_origin})` : ""}</span>
                   )}
                   {w.client?.name && <span> · 👤 {w.client.name}</span>}
                   {total > 0 && (

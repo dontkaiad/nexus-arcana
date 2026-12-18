@@ -61,7 +61,8 @@ async def test_city_whitelist_resolves_tz_without_claude(text, expected_tz):
 
     assert tasks_mod._user_tz_offset[999] == expected_tz
     sign = "+" if expected_tz >= 0 else ""
-    msg.answer.assert_awaited_once_with(f"🕐 Часовой пояс обновлён: UTC{sign}{expected_tz}")
+    msg.answer.assert_awaited_once()
+    assert f"Пояс UTC{sign}{expected_tz}" in msg.answer.await_args.args[0]
 
 
 class TestListManager:

@@ -44,7 +44,8 @@ async def test_niche_city_syncs_both_tz_and_city_via_haiku():
 
     written = {c.kwargs["key"]: c.kwargs["fact"] for c in upsert.call_args_list}
     assert written == {"tz_555": "8", "city_555": "Ulaanbaatar"}
-    msg.answer.assert_awaited_once_with("🕐 Часовой пояс обновлён: UTC+8")
+    msg.answer.assert_awaited_once()
+    assert "Пояс UTC+8" in msg.answer.await_args.args[0]
 
 
 @pytest.mark.asyncio
@@ -64,14 +65,14 @@ async def test_unclear_location_asks_for_clarification_and_writes_nothing():
 
     upsert.assert_not_awaited()
     msg.answer.assert_awaited_once()
-    assert "не поняла" in msg.answer.await_args.args[0].lower()
+    assert "не распознан" in msg.answer.await_args.args[0].lower()
+    assert "остался прежним" in msg.answer.await_args.args[0].lower()
 
 
 @pytest.mark.asyncio
-async def test_haiku_infra_failure_degrades_gracefully_not_as_unclear():
-    """A broken/unreachable Haiku call is an infra problem, not 'I don't
-    understand your location' — must fall back to the old UTC+3 default,
-    not surface the clarification message."""
+async def test_haiku_infra_failure_keeps_zone_and_says_it_did_not_understand():
+    """A broken/unreachable Haiku call must NOT move the owner to UTC+3 (it used to, silently, and every recurring
+    series moved with it, #387): the zone stays, nothing is written, the owner is told it was not understood."""
     from nexus.handlers import tasks as tasks_mod
 
     loc.invalidate_tz_cache(557)
@@ -85,6 +86,7 @@ async def test_haiku_infra_failure_degrades_gracefully_not_as_unclear():
          patch.object(tasks_mod, "ask_claude", haiku):
         await tasks_mod._update_user_tz(msg, "я в нарнии", user_id="u-9")
 
-    written = {c.kwargs["key"]: c.kwargs["fact"] for c in upsert.call_args_list}
-    assert written == {"tz_557": "3"}   # старый дефолт МСК, city_ не трогаем (matched_city=None)
-    msg.answer.assert_awaited_once_with("🕐 Часовой пояс обновлён: UTC+3")
+    upsert.assert_not_awaited()
+    msg.answer.assert_awaited_once()
+    reply = msg.answer.await_args.args[0]
+    assert "не получилось разобрать" in reply.lower() and "остался прежним" in reply.lower()

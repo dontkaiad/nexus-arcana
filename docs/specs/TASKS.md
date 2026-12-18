@@ -131,8 +131,9 @@ extracts/normalizes them — a leftover of the Notion-era interface.
   completion" below.
 - **reschedule** — reminders are APScheduler jobs keyed `reminder_{id}` /
   `deadline_{id}`, rebuilt (not stored) from the `reminder`/`deadline`
-  columns. Timezone change re-shifts all future reminders
-  (`_reschedule_all_for_tz`); "⏳ Отложить" reschedules a single task.
+  columns. A timezone change keeps the moment of one-off tasks and re-reads
+  recurring ones by the local clock (`core/tz_change.py`, see
+  [TIMEZONE.md](TIMEZONE.md)); "⏳ Отложить" reschedules a single task.
 - **recurring** — `repeat_time` (free text, parsed by
   `tasks._parse_repeat_time`) drives the next-run time and interval; the
   `repeat` code drives the period. Reminders advance per cycle rather than
@@ -367,7 +368,7 @@ category resolution on completion also runs on Haiku
   `_handle_recurring_task_reset`, `_handle_recurring_reminder_done`),
   `restore_reminders_on_startup` (`periodic` param — #210; pass 4 deadline
   re-arm — #212), `_schedule_reminder`/`_schedule_deadline_check` (`recipients`
-  fan-out — #211), `_parse_repeat_time`, `_reschedule_all_for_tz`,
+  fan-out — #211), `_parse_repeat_time`, `_update_user_tz` (zone change, #387),
   `_update_streak_line`, Haiku `ask_claude` calls; `_apply_edit` — NL field
   edits, incl. `duration` (#241) and `shared` (#242); `_get_effective_tz`,
   `_haiku_parse_reminder_dt` (#26x — per-message tz override);

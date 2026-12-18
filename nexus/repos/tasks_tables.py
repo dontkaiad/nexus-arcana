@@ -67,6 +67,8 @@ tasks = Table(
     Column("for_sitter", Boolean, nullable=False, server_default=text("false")),
     # Короткая метка для блока «последний раз» (миграция b8d4f2a6c731): только у for_sitter-задач, ≤ 30 символов.
     Column("care_label", Text),
+    # Whole hours from UTC of the zone in which reminder/deadline were set (migration d4f6a8c0e2b3); NULL = unknown.
+    Column("tz_offset", SmallInteger),
     Column("user_id", Text, nullable=False, server_default=text("''")),
     Column("created_at", TIMESTAMP(timezone=True), nullable=False,
            server_default=text("now()")),

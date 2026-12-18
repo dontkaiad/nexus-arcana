@@ -1393,7 +1393,7 @@ async def arcana_work_create(
                     conn.execute(
                         _t_works.update()
                         .where(_t_works.c.id == int(work_id))
-                        .values(reminder=rdt)
+                        .values(reminder=rdt, tz_offset=int(tz_offset) or None)   # зона постановки (#387)
                     )
             await _asyncio.to_thread(_set_reminder)
             from arcana.bot import arcana_reminder_flow

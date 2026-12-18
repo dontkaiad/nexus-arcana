@@ -172,6 +172,7 @@ export function adaptToday(data) {
         cat: x.cat || '',
         prio: x.prio || '⚪',
         time: rawTime,
+        timeOrigin: x.time_origin || null,
         rem: formatReminder(x.reminder_min),
         rpt: repeat ? `🔄 ${formatRepeat(repeat)}` : undefined,
         streak: x.streak || 0,
@@ -187,6 +188,8 @@ export function adaptToday(data) {
         date: formatDate(x.date, 'full'),
         deadlineTime: x.deadline_time || null,
         reminderTime: x.reminder_time || null,
+        deadlineTimeOrigin: x.deadline_time_origin || null,
+        reminderTimeOrigin: x.reminder_time_origin || null,
         rpt: ivl ? `🔄 ${ivl}` : undefined,
       }
     }),
@@ -299,6 +302,9 @@ export function adaptTasks(data) {
       time,
       deadlineTime: t.deadline_time || null,
       reminderTime: t.reminder_time || null,
+      // зона постановки ≠ текущая → исходное время рядом: «14:00 МСК» (docs/specs/TIMEZONE.md)
+      timeOrigin: t.deadline_time_origin || null,
+      reminderTimeOrigin: t.reminder_time_origin || null,
       reminderDate: showRemDate ? formatDate(t.reminder, 'full') : null,
       // raw ISO (YYYY-MM-DD / HH:MM) для пред-заполнения формы редактирования
       deadlineDateRaw: t.deadline || null,

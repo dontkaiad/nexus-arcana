@@ -78,6 +78,8 @@ works = Table(
     # Кто поставил duration_min: 'user' — пользователь (длительность дела), 'auto' — авто-слот Зари (_slot_fields, 60).
     # Только 'user' сдвигает пинг дедлайна на конец дела (ADR-0043, п. 8). Существующие строки — 'auto'.
     Column("duration_source", Text, nullable=False, server_default="auto"),
+    # Whole hours from UTC of the zone in which reminder/deadline were set (migration d4f6a8c0e2b3); NULL = unknown.
+    Column("tz_offset", SmallInteger),
     Column("user_id", Text),
 
     Column("created_at", TIMESTAMP(timezone=True), server_default=text("now()")),

@@ -38,6 +38,7 @@ from aiogram import Bot
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
 from core.recurrence import interval_label, next_cycle_anchored, next_cycle_date, parse_repeat_time
+from core.tz_display import origin_note
 
 logger = logging.getLogger("core.reminder_scheduler")
 
@@ -246,6 +247,11 @@ class ReminderAdapter:
         """Текущая запись из PG (для проверки статуса перед отправкой) или None."""
         return None
 
+    def origin_tz_of(self, raw: Any) -> Optional[int]:
+        """Zone (whole hours) in which the time of this record was set; None = unknown (nothing is added to the text)."""
+        value = getattr(raw, "tz_offset", None)
+        return value if isinstance(value, int) else None
+
     def status_of(self, raw: Any) -> str:
         return (getattr(raw, "status", "") or "")
 
@@ -417,9 +423,12 @@ class ReminderScheduler:
                 await ad.on_fire(page_id)
             except Exception as e:
                 logger.warning("send_reminder: on_fire failed: %s", e)
+            # Пояс постановки отличается от текущего → рядом исходное время (docs/specs/TIMEZONE.md).
+            note = origin_note(dt, tz_offset, ad.origin_tz_of(cur)) if cur is not None else ""
+            when = f" · {dt.astimezone(timezone(timedelta(hours=tz_offset))):%H:%M} ({note})" if note else ""
             first = await self._fan_out(
                 targets,
-                f"🔔 <b>Напоминание:</b> {title}\n\n{ad.ask_reminder}",
+                f"🔔 <b>Напоминание:</b> {title}{when}\n\n{ad.ask_reminder}",
                 ad.reminder_kb(page_id), "send_reminder",
             )
             if first is None:
@@ -487,12 +496,17 @@ class ReminderScheduler:
             return False
 
         async def check_deadline() -> None:
-            closed, _ = await self._is_closed(page_id, "check_deadline")
+            closed, cur = await self._is_closed(page_id, "check_deadline")
             if closed:
                 return
+            when = ""
+            if "T" in deadline_dt and cur is not None:     # дедлайн «на весь день» — дата, исходного часа у него нет
+                shown = _wall_to_dt(deadline_dt, tz_offset)
+                note = origin_note(shown, tz_offset, ad.origin_tz_of(cur))
+                when = f" · {shown:%H:%M} ({note})" if note else ""
             first = await self._fan_out(
                 targets,
-                f"⏰ <b>Дедлайн:</b> {title}\n\n{ad.ask_deadline}",
+                f"⏰ <b>Дедлайн:</b> {title}{when}\n\n{ad.ask_deadline}",
                 ad.deadline_kb(page_id), "check_deadline",
             )
             if first is None:

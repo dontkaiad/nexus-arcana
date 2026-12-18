@@ -486,6 +486,7 @@ async def set_weather_city(
     graceful: сохраняем city_ (погода найдёт), tz не трогаем, логируем.
     """
     from core.location import resolve_offset, set_user_location
+    from core.tz_change import change_user_tz, tz_change_reply
 
     city = (payload.get("city") or "").strip()
     if not city:
@@ -493,9 +494,16 @@ async def set_weather_city(
     user_id = (await get_user_id(tg_id)) or ""
 
     offset, _matched = resolve_offset(city)
-    await set_user_location(tg_id, offset=offset, city=city, user_id=user_id)
+    moved = 0
+    message = ""
     if offset is None:
+        # Город вне справочника: пишем только city_ (погода найдёт), пояс не трогаем и данные не двигаем.
+        await set_user_location(tg_id, offset=None, city=city, user_id=user_id)
         logger.info("set_weather_city[%s]: город %r вне справочника CITY_TZ — tz не изменён", tg_id, city)
+    else:
+        # ТОТ ЖЕ путь, что у бота и /tz: пояс + город + перенос данных (core/tz_change.py).
+        res = await change_user_tz(tg_id, offset=offset, city=city, user_id=user_id)
+        moved, message = res.recurring_moved, tz_change_reply(res)
 
     con = sqlite3.connect(_cache._DB_PATH)
     try:
@@ -503,4 +511,4 @@ async def set_weather_city(
         con.commit()
     finally:
         con.close()
-    return {"ok": True, "city": city, "tz": offset}
+    return {"ok": True, "city": city, "tz": offset, "moved_recurring": moved, "message": message}

@@ -64,7 +64,7 @@ async def test_cmd_tasks_uses_shared_formatter(mock_message, monkeypatch):
 
     calls = []
 
-    def _spy(deadline_raw, reminder_raw, is_repeat=False, repeat_label=""):
+    def _spy(deadline_raw, reminder_raw, is_repeat=False, repeat_label="", **_zone):
         calls.append((deadline_raw, reminder_raw, is_repeat, repeat_label))
         return "FMT"
 
@@ -91,7 +91,7 @@ async def test_daily_ping_uses_shared_formatter(monkeypatch):
     """Дейли-пинг (`_build_today_digest` → `_fmt`) зовёт тот же хелпер."""
     calls = []
 
-    def _spy(deadline_raw, reminder_raw, is_repeat=False, repeat_label=""):
+    def _spy(deadline_raw, reminder_raw, is_repeat=False, repeat_label="", **_zone):
         calls.append((deadline_raw, reminder_raw, is_repeat, repeat_label))
         return "FMT"
 

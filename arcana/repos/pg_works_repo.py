@@ -6,13 +6,14 @@ import logging
 from datetime import date, datetime, timedelta, timezone
 from typing import Optional, List
 
-from sqlalchemy import select, text
+from sqlalchemy import or_, select, text
 
 from arcana.repos.works_repo import Work
 from arcana.repos.works_tables import (
     works, work_priority, work_status, work_repeat, work_day_of_week,
 )
 from core.db import get_engine
+from core.tz_display import dt_offset, reinterpret
 
 logger = logging.getLogger("arcana.pg_works")
 
@@ -84,6 +85,18 @@ def _slot_fields(category: Optional[str], deadline: Optional[datetime], tz_offse
     return deadline, DEFAULT_SLOT_MINUTES
 
 
+def _origin_tz(*dts: Optional[datetime], fallback: Optional[int] = None) -> Optional[int]:
+    """Zone of setting for a written time: an explicit `tz_offset` of the caller wins, else the offset of the first
+    aware datetime (`wall_to_aware` gives a fixed-offset one); UTC / naive → None (not a zone of setting)."""
+    if fallback is not None:
+        return fallback if fallback != 0 else None
+    for dt in dts:
+        off = dt_offset(dt)
+        if off is not None:
+            return off
+    return None
+
+
 def _row_to_work(row) -> Work:
     # deadline_str здесь НЕ считаем: репозиторий не знает пояс пользователя.
     # Текст дедлайна формирует вызывающий код через work_deadline_str(work, tz_offset)
@@ -119,6 +132,7 @@ def _row_to_work(row) -> Work:
         notes=getattr(row, "notes", None) or "",
         duration_min=getattr(row, "duration_min", None) or None,
         duration_source=getattr(row, "duration_source", None) or "auto",
+        tz_offset=getattr(row, "tz_offset", None),
     )
 
 
@@ -138,6 +152,7 @@ def _select_works():
             works.c.repeat_time,
             works.c.duration_min,
             works.c.duration_source,
+            works.c.tz_offset,
             p.c.label.label("priority_label"),
             work_status.c.code.label("status_code"),
             rp.c.label.label("repeat_label"),
@@ -278,6 +293,7 @@ class PgWorksRepo:
                     day_of_week_id=dow_id,
                     repeat_time=repeat_time or None,
                     user_id=user_id or None,
+                    tz_offset=_origin_tz(deadline, fallback=tz_offset) if deadline else None,
                     **extra,
                 ).returning(works.c.id)
             ).fetchone()
@@ -308,6 +324,7 @@ class PgWorksRepo:
                 "priority_id": _resolve(conn, work_priority, pcode),
                 "status_id": _resolve(conn, work_status, "open"),
                 "user_id": user_id,
+                "tz_offset": _origin_tz(deadline, fallback=tz_offset) if deadline else None,
             }
             if slot:
                 values["scheduled_at"], values["duration_min"] = slot
@@ -431,8 +448,12 @@ class PgWorksRepo:
             wid = int(work_id)
         except (ValueError, TypeError):
             return False
+        vals: dict = {"reminder": reminder}
+        origin = _origin_tz(reminder)
+        if origin is not None:
+            vals["tz_offset"] = origin
         with get_engine().begin() as conn:
-            res = conn.execute(works.update().where(works.c.id == wid).values(reminder=reminder))
+            res = conn.execute(works.update().where(works.c.id == wid).values(**vals))
         return res.rowcount > 0
 
     def _set_status_sync(self, work_id: str, status_code: str) -> bool:
@@ -469,6 +490,8 @@ class PgWorksRepo:
                 select(works.c.deadline, works.c.scheduled_at).where(works.c.id == wid)
             ).fetchone()
             vals = {"deadline": new_dt}
+            if tz_offset:
+                vals["tz_offset"] = tz_offset
             # Перенос на дату без времени: авто-слот (scheduled_at == прежний deadline)
             # снимаем; слот брони/ручной scheduled_at не трогаем.
             if cur and cur.scheduled_at is not None and cur.scheduled_at == cur.deadline:
@@ -515,6 +538,9 @@ class PgWorksRepo:
                         # Nexus, см. core/reply_update.py _with_tz_suffix).
                         parsed = parsed.replace(tzinfo=timezone(timedelta(hours=tz_offset)))
                     vals["deadline"] = parsed
+                    origin = _origin_tz(parsed, fallback=tz_offset)
+                    if origin is not None:
+                        vals["tz_offset"] = origin
             # Длительность: >0 — задана пользователем ('user'); None/0 — снять пользовательскую,
             # вернуться к авто-слоту (если работа его занимает) или к «нет».
             reset_dur = False
@@ -571,6 +597,9 @@ class PgWorksRepo:
                 vals["deadline"] = deadline
             if reminder is not None:
                 vals["reminder"] = reminder
+            origin = _origin_tz(reminder, deadline)
+            if origin is not None:
+                vals["tz_offset"] = origin
             res = conn.execute(works.update().where(works.c.id == wid).values(**vals))
         return res.rowcount > 0
 
@@ -603,6 +632,54 @@ class PgWorksRepo:
         часовой пояс юзера, применяется к naive deadline (см. _set_props_sync).
         """
         return await asyncio.to_thread(self._set_props_sync, work_id, fields, tz_offset)
+
+    def _rebase_tz_sync(self, user_id: str, old_offset: int, new_offset: int) -> int:
+        """The owner moved from `old_offset` to `new_offset`. Open works of `user_id` only (same rule as tasks,
+        nexus/repos/pg_tasks_repo.py:_rebase_tz_sync):
+
+        * a RECURRING work is re-read by the local clock (16:00 stays 16:00) and takes the new zone of setting → counted;
+        * a one-off whose deadline is local midnight in the old zone («without time») keeps its CALENDAR DAY;
+        * any other one-off keeps its moment; a missing zone of setting is filled with the old zone.
+
+        → number of recurring works moved."""
+        stmt = (
+            select(works.c.id, works.c.deadline, works.c.reminder, works.c.tz_offset, works.c.scheduled_at,
+                   works.c.repeat_id, work_repeat.c.code.label("repeat_code"))
+            .select_from(works.outerjoin(work_repeat, works.c.repeat_id == work_repeat.c.id)
+                         .outerjoin(work_status, works.c.status_id == work_status.c.id))
+            .where(works.c.user_id == user_id)
+            .where(work_status.c.code.notin_(_TERMINAL_STATUS))
+            .where(or_(works.c.reminder.isnot(None), works.c.deadline.isnot(None)))
+        )
+        moved = 0
+        with get_engine().begin() as conn:
+            for row in conn.execute(stmt).fetchall():
+                recurring = bool(row.repeat_id) and (row.repeat_code or "none") != "none"
+                vals: dict = {}
+                midnight = (row.deadline is not None
+                            and row.deadline.astimezone(timezone(timedelta(hours=old_offset))).time().replace(microsecond=0)
+                            == datetime.min.time())
+                if recurring:
+                    if row.reminder is not None:
+                        vals["reminder"] = reinterpret(row.reminder, old_offset, new_offset)
+                    if row.deadline is not None:
+                        vals["deadline"] = reinterpret(row.deadline, old_offset, new_offset)
+                    vals["tz_offset"] = new_offset
+                    moved += 1
+                else:
+                    if midnight:
+                        vals["deadline"] = reinterpret(row.deadline, old_offset, new_offset)
+                    if row.tz_offset is None:
+                        vals["tz_offset"] = old_offset
+                if "deadline" in vals and row.scheduled_at is not None and row.scheduled_at == row.deadline:
+                    vals["scheduled_at"] = vals["deadline"]      # the auto slot follows its own deadline
+                if vals:
+                    conn.execute(works.update().where(works.c.id == row.id).values(**vals))
+        return moved
+
+    async def rebase_tz(self, user_id: str, old_offset: int, new_offset: int) -> int:
+        """Owner changed zone: recurring series by local clock, all-day dates keep their day (see `_rebase_tz_sync`)."""
+        return await asyncio.to_thread(self._rebase_tz_sync, user_id, old_offset, new_offset)
 
     # ── Public async interface ────────────────────────────────────────────────
 

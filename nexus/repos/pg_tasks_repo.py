@@ -7,9 +7,10 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Dict, List, Optional
 
-from sqlalchemy import select, text
+from sqlalchemy import or_, select, text
 from sqlalchemy.engine import Engine
 
+from core.tz_display import explicit_offset, reinterpret
 from nexus.repos.tasks_tables import (
     tasks, task_status, task_repeat, task_day_of_week,
     task_priority, task_category, task_completions,
@@ -54,6 +55,7 @@ class Task:
     deadline_all_day: bool = False      # дедлайн задан без времени ("до пятницы") — весь день
     cat_id: Optional[int] = None        # задача про конкретного кота (None — не про кота / про всех)
     for_sitter: bool = False            # входит в расписание ситтера (GET /api/care/schedule)
+    tz_offset: Optional[int] = None     # пояс (часы от UTC), в котором поставлены время напоминания/дедлайна; None — неизвестен
 
 
 # ── Lookup caches (loaded once per process) ────────────────────────────────────
@@ -224,6 +226,7 @@ def _to_task(row) -> Task:
         deadline_all_day=bool(getattr(row, "deadline_all_day", False)),
         cat_id=getattr(row, "cat_id", None),
         for_sitter=bool(getattr(row, "for_sitter", False)),
+        tz_offset=getattr(row, "tz_offset", None),
     )
 
 
@@ -328,6 +331,9 @@ def _create_sync(
         "note": (note or "").strip() or None,
         "duration_min": duration_min,
     }
+    origin = explicit_offset(reminder) if explicit_offset(reminder) is not None else explicit_offset(deadline)
+    if origin is not None:
+        vals["tz_offset"] = origin
     with get_engine().begin() as conn:
         result = conn.execute(tasks.insert().values(**vals).returning(tasks.c.id))
         return result.fetchone()[0]
@@ -412,8 +418,13 @@ def _set_props_sync(task_id: str, props: dict) -> None:
             raw = _extract_date(prop)
             vals["deadline"] = _parse_iso(raw)
             vals["deadline_all_day"] = _is_date_only(raw)
+            if explicit_offset(raw) is not None:
+                vals["tz_offset"] = explicit_offset(raw)
         elif field == "Напоминание":
-            vals["reminder"] = _parse_iso(_extract_date(prop))
+            raw = _extract_date(prop)
+            vals["reminder"] = _parse_iso(raw)
+            if explicit_offset(raw) is not None:
+                vals["tz_offset"] = explicit_offset(raw)
         elif field == "Время завершения":
             vals["completed_at"] = _parse_iso(_extract_date(prop))
         elif field == "Заметка":
@@ -560,7 +571,51 @@ def _active_recurring_without_reminder_sync(user_id: str) -> List[Task]:
 
 # ── Public async API ───────────────────────────────────────────────────────────
 
+def _rebase_tz_sync(user_id: str, old_offset: int, new_offset: int) -> int:
+    """The owner moved from `old_offset` to `new_offset` (whole hours). Active rows of `user_id` only:
+
+    * a RECURRING task lives by the local clock: reminder and deadline are re-read in the new zone (16:00 stays 16:00),
+      its zone of setting becomes the new one → counted in the result;
+    * a one-off with an all-day deadline keeps the CALENDAR DAY (midnight of the new zone), otherwise the day would slide;
+    * any other one-off keeps its moment; a missing zone of setting is filled with the old zone, so the new one can be
+      shown next to the time.
+
+    → number of recurring tasks moved."""
+    _ensure_lookups()
+    done_ids = select(task_status.c.id).where(task_status.c.code.in_(["Done", "Archived"]))
+    q = (
+        select(tasks)
+        .where(tasks.c.user_id == user_id)
+        .where(tasks.c.status_id.notin_(done_ids))
+        .where(or_(tasks.c.reminder.isnot(None), tasks.c.deadline.isnot(None)))
+    )
+    moved = 0
+    with get_engine().begin() as conn:
+        for row in conn.execute(q).fetchall():
+            recurring = bool(row.repeat_id) and _repeat_code.get(row.repeat_id, "Нет") != "Нет"
+            vals: dict = {}
+            if recurring:
+                if row.reminder is not None:
+                    vals["reminder"] = reinterpret(row.reminder, old_offset, new_offset)
+                if row.deadline is not None:
+                    vals["deadline"] = reinterpret(row.deadline, old_offset, new_offset)
+                vals["tz_offset"] = new_offset
+                moved += 1
+            else:
+                if row.deadline is not None and row.deadline_all_day:
+                    vals["deadline"] = reinterpret(row.deadline, old_offset, new_offset)
+                if row.tz_offset is None:
+                    vals["tz_offset"] = old_offset
+            if vals:
+                conn.execute(tasks.update().where(tasks.c.id == row.id).values(**vals))
+    return moved
+
+
 class PgTasksRepo:
+    async def rebase_tz(self, user_id: str, old_offset: int, new_offset: int) -> int:
+        """Owner changed zone: recurring series by local clock, all-day dates keep their day (see `_rebase_tz_sync`)."""
+        return await asyncio.to_thread(_rebase_tz_sync, user_id, old_offset, new_offset)
+
     async def find_by_title(self, query: str, user_id: str = "") -> List[Task]:
         return await asyncio.to_thread(_find_by_title_sync, query, user_id)
 

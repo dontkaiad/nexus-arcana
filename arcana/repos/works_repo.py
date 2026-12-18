@@ -33,6 +33,7 @@ class Work:
     # Только 'user' сдвигает пинг дедлайна на конец дела (arcana/reminder_adapter.py).
     duration_min: Optional[int] = None
     duration_source: str = "auto"
+    tz_offset: Optional[int] = None   # zone (whole hours from UTC) in which reminder/deadline were set; None = unknown
 
 
 def _pg_repo():

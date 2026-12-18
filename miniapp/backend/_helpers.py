@@ -192,6 +192,27 @@ def extract_time(iso: str, tz_offset: int, all_day: bool = False) -> Optional[st
     return dt.astimezone(timezone(timedelta(hours=tz_offset))).strftime("%H:%M")
 
 
+def time_origin(iso, tz_offset: int, origin_tz: Optional[int], all_day: bool = False) -> Optional[str]:
+    """The ORIGINAL time of a task/work when its zone of setting differs from the current one: '14:00 МСК' (None otherwise).
+
+    `iso` is an ISO string or an aware datetime from PG. A date without a time (all day) has no hour to show.
+    The same rule as the bot (core/tz_display.py): the Mini App only adds a field, it does not recompute times."""
+    from core.tz_display import origin_note
+    if all_day or not iso or origin_tz is None:
+        return None
+    if isinstance(iso, str):
+        if len(iso) <= 10:
+            return None
+        dt = _parse_iso(iso)
+    else:
+        dt = iso
+    if not dt:
+        return None
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return origin_note(dt, tz_offset, origin_tz) or None
+
+
 # ── Today / tz ───────────────────────────────────────────────────────────────
 
 async def today_user_tz(tg_id: int) -> Tuple[date, int]:

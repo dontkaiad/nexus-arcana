@@ -392,7 +392,8 @@ def test_create_personal_has_no_way_to_name_a_client_a_note_or_a_repeat():
     src = inspect.getsource(PgWorksRepo._create_personal_sync)
     tree = ast.parse(textwrap.dedent(src))
     keys = {k.value for n in ast.walk(tree) if isinstance(n, ast.Dict) for k in n.keys if isinstance(k, ast.Constant)}
-    assert keys == {"title", "deadline", "category", "priority_id", "status_id", "user_id"}     # весь набор колонок INSERT, кроме слота
+    # весь набор колонок INSERT, кроме слота; tz_offset — служебная зона постановки времени (#387), не клиент/заметка/повтор
+    assert keys == {"title", "deadline", "category", "priority_id", "status_id", "user_id", "tz_offset"}
 
 
 def test_the_route_never_passes_a_client_a_note_or_a_repeat_anywhere():

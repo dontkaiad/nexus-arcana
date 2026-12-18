@@ -149,7 +149,7 @@ def snapshot(task_id: str) -> dict:
     return dict(r._mapping)
 
 
-MOVABLE = {"deadline", "deadline_all_day", "reminder", "updated_at"}
+MOVABLE = {"deadline", "deadline_all_day", "reminder", "updated_at", "tz_offset"}     # tz_offset: зона, в которой поставлено новое время (#387)
 
 
 # ══ шлюз ═════════════════════════════════════════════════════════════════════
