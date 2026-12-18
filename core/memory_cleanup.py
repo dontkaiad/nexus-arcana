@@ -1,8 +1,9 @@
 """core/memory_cleanup.py — group pending facts by meaning and propose one summary per group (#392, ADR-0054).
 
-Grouping is code (stored embeddings, complete link, same polarity); the summary is a model call with the role `parse`.
-Code checks what the model returns: the category is from the list, the ids are of the group, and a summary with a number
-that no source has is replaced by the newest source text. Nothing is written here."""
+Grouping is code (stored embeddings, complete link). Facts close enough (THRESHOLD, same polarity) form a group with one
+summary; similar but different groups (RELATED) only share a card. The summary is a model call with the role `parse`, and
+code checks it: category from the list, ids of the group, no number that the sources do not have, not much longer than the
+longest source (else these are different facts), `stale` only for an undated state. Nothing is written here."""
 from __future__ import annotations
 
 import asyncio
@@ -19,7 +20,15 @@ from core.memory_subjects import SELF_CATEGORIES
 from core.self_dedup import clusters, polarity
 
 THRESHOLD = 0.83            # cosine of stored embeddings: every member of a group with every other
+RELATED = 0.74              # similar but different: shown side by side on one card, never merged
 MAX_GROUP = 8
+MAX_CARD = 8                # groups on one card
+MAX_GROWTH = 1.2            # a summary longer than this × the longest source is not one fact
+RELATIONS = "💞 Отношения"
+_STATE = re.compile(r"\b(?:сейчас|пока|на данный момент|в настоящее время|нынешн\w*|текущ\w*|в этом (?:году|месяце)|на этой неделе|"
+                    r"недавно|скоро|временно|ищет|планирует|собирается|хочет|жд[её]т|в поиске|в процессе)\b|\b\d{1,2}\s*(?:лет|года?)\b", re.I)
+_DATED = re.compile(r"\b(?:19|20)\d\d\b|\b\d{1,2}[./]\d{1,2}\b|\b(?:январ|феврал|апрел|июн|июл|август|сентябр|октябр|ноябр|декабр)|"
+                    r"\b(?:марта|марте|мая|мае)\b", re.I)
 CONCURRENCY = 4
 CATEGORIES: List[str] = ["👥 Люди"] + [c for c in SELF_CATEGORIES if not c.startswith("❓")]
 
@@ -27,15 +36,17 @@ SYSTEM = """Ты собираешь из нескольких записей п�
 
 Правила:
 - только то, что есть в записях: ничего не добавляй, не объясняй и не обобщай;
+- итог не длиннее самой длинной из объединяемых записей. Если всё в такую длину не помещается, это РАЗНЫЕ факты: объедини только те, что повторяют друг друга (их номера в ids), остальные не включай;
 - если записи расходятся, свежая по дате важнее; даты и «с какого времени» не теряй;
 - если запись одна и она уже хороша, верни её текст без изменений;
 - category — одна из списка: {categories};
 - subject_ok: false, если записи на самом деле о другом человеке, а не о названном субъекте; тогда в other напиши, о ком;
-- stale: true, если это возраст, «сейчас» или «пока» без даты, планы, срок которых мог пройти, или вряд ли это так сегодня;
+- stale: true ТОЛЬКО для состояния, привязанного к моменту и без даты: «сейчас ищет», «пока живёт у подруги», «27 лет», «собирается переехать». Событие («переехала», «купила», «рассталась»), факт с датой, вкус, привычка, черта характера — это не stale;
+- feelings: true, если запись о чувствах самой Кай к субъекту (нравится ей, скучает по нему, злится на него, влюблена), а не о том, какой субъект и что он делает. Тогда в fact назови субъекта по имени. Чувства Кай не объединяй с фактами о самом субъекте;
 - ids: номера записей, вошедших в итог; запись про другое не включай.
 
 Ответ — только JSON без пояснений и markdown:
-{{"fact": "...", "category": "...", "subject_ok": true, "other": "", "stale": false, "ids": [1]}}"""
+{{"fact": "...", "category": "...", "subject_ok": true, "other": "", "feelings": false, "stale": false, "ids": [1]}}"""
 
 
 @dataclass
@@ -59,7 +70,9 @@ class Proposal:
     subject_ok: bool
     other_name: str
     stale: bool
-    numbers_replaced: bool = False
+    replaced: bool = False              # the model's summary was not usable and the newest source text stands instead
+    to_self: bool = False               # the owner's feelings: accepting moves it to the owner card
+    card_id: int = 0
 
 
 def pending_facts(user_id: str, sources: Sequence[str], *, skip_ids: Sequence[int] = ()) -> List[Fact]:
@@ -99,10 +112,26 @@ def group_facts(facts: Sequence[Fact], pairs: Sequence[Tuple[int, int, float]], 
     return groups + [[f] for f in facts if f.id not in taken]
 
 
-def build_groups(user_id: str, sources: Sequence[str], *, threshold: float = THRESHOLD,
-                 skip_ids: Sequence[int] = ()) -> List[List[Fact]]:
+def card_groups(groups: Sequence[Sequence[Fact]], pairs: Sequence[Tuple[int, int, float]],
+                related: float = RELATED) -> List[List[List[Fact]]]:
+    """Cards of similar groups (complete link over the closest pair of facts of two groups); every group on exactly one."""
+    unit = {f.id: i for i, g in enumerate(groups) for f in g}
+    best: Dict[Tuple[int, int], float] = {}
+    for a, b, cos in pairs:
+        x, y = sorted((unit[a], unit[b]))
+        if x != y:
+            best[(x, y)] = max(cos, best.get((x, y), 0.0))
+    linked = clusters([(x, y, c) for (x, y), c in best.items()], {i: "" for i in range(len(groups))}, threshold=related)
+    cards = [c[start:start + MAX_CARD] for c in linked for start in range(0, len(c), MAX_CARD)]
+    taken = {i for c in cards for i in c}
+    return [[list(groups[i]) for i in c] for c in cards + [[i] for i in range(len(groups)) if i not in taken]]
+
+
+def build_cards(user_id: str, sources: Sequence[str], *, threshold: float = THRESHOLD, related: float = RELATED,
+                skip_ids: Sequence[int] = ()) -> List[List[List[Fact]]]:
     facts = pending_facts(user_id, sources, skip_ids=skip_ids)
-    return group_facts(facts, similar_pairs(user_id, [f.id for f in facts], threshold), threshold)
+    pairs = similar_pairs(user_id, [f.id for f in facts], min(related, threshold))
+    return card_groups(group_facts(facts, pairs, threshold), pairs, related)
 
 
 def prompt(group: Sequence[Fact], today: date) -> Tuple[str, str]:
@@ -136,32 +165,70 @@ def parse_answer(answer: str, group: Sequence[Fact]) -> Optional[Proposal]:
     used = [f for f in group if f.id in ids] or list(group)
     newest = max(used, key=lambda f: (f.day or date.min, f.id))
     known = set().union(*(_numbers(f"{f.text} {f.quote} {f.day.isoformat() if f.day else ''}") for f in used))
-    replaced = not _numbers(summary) <= known
+    replaced = not _numbers(summary) <= known or len(summary) > MAX_GROWTH * max(len(f.text) for f in used)
+    if replaced:
+        summary = newest.text
     category = {_plain(c): c for c in CATEGORIES}.get(_plain(str(data.get("category") or "")), newest.category)
+    subject_ok, other = data.get("subject_ok") is not False, str(data.get("other") or "").strip()
+    head = used[0]
+    to_self = data.get("feelings") is True and not head.is_self and head.cat_id is None
+    if to_self:
+        subject_ok, other, category = False, "я", RELATIONS
+        summary = _naming(summary, head.subject)
     return Proposal(
-        fact_ids=[f.id for f in used], summary=newest.text if replaced else summary, category=category,
-        subject_ok=data.get("subject_ok") is not False, other_name=str(data.get("other") or "").strip(),
-        stale=data.get("stale") is True, numbers_replaced=replaced)
+        fact_ids=[f.id for f in used], summary=summary, category=category, subject_ok=subject_ok, other_name=other,
+        stale=data.get("stale") is True and bool(_STATE.search(summary)) and not _DATED.search(summary),
+        replaced=replaced, to_self=to_self)
+
+
+def _naming(summary: str, name: str) -> str:
+    """A fact moved to the owner card must still say about whom: a person's facts are stored without the name."""
+    first = (name.split() or [""])[0]
+    stem = first[:max(3, len(first) - 1)].lower()
+    return summary if not stem or stem in summary.lower() else f"{name}: {summary}"
 
 
 Ask = Callable[[str, str, Dict[str, int]], Awaitable[str]]          # (system, user, usage_out) → answer
 
 
-async def propose(groups: Sequence[Sequence[Fact]], ask: Ask, today: date) -> Tuple[List[Optional[Proposal]], Dict[str, int]]:
-    """One call per group; the result is in the order of `groups`."""
-    usage = {"input_tokens": 0, "output_tokens": 0}
+async def propose(cards: Sequence[Sequence[Sequence[Fact]]], ask: Ask,
+                  today: date) -> Tuple[List[Proposal], Dict[str, int]]:
+    """Proposals of all cards, in card order. A fact the model left out of its group, or every fact of a group whose
+    summary did not pass the checks, gets a proposal of its own on the same card. The counters: tokens, `failed` (calls
+    without a usable answer), `split` (groups taken apart), of them `too_long` (the summary did not pass the length or
+    number check)."""
+    stats = {"input_tokens": 0, "output_tokens": 0, "failed": 0, "split": 0, "too_long": 0}
     gate = asyncio.Semaphore(CONCURRENCY)
 
-    async def one(group: Sequence[Fact]) -> Optional[Proposal]:
+    async def call(group: Sequence[Fact]) -> Optional[Proposal]:
         spent: Dict[str, int] = {}
         system, user = prompt(group, today)
         async with gate:
             try:
                 answer = await ask(system, user, spent)
             except Exception:                                   # the wrapper has retried; this group is skipped
-                return None
-        for key in usage:
-            usage[key] += spent.get(key, 0)
-        return parse_answer(answer, group)
+                answer = ""
+        for key in ("input_tokens", "output_tokens"):
+            stats[key] += spent.get(key, 0)
+        got = parse_answer(answer, group)
+        stats["failed"] += got is None
+        return got
 
-    return list(await asyncio.gather(*(one(g) for g in groups))), usage
+    async def unit(group: Sequence[Fact], card_id: int) -> List[Proposal]:
+        got = await call(group)
+        if got is None:
+            return []
+        rest = [f for f in group if f.id not in got.fact_ids]
+        if got.replaced and len(got.fact_ids) > 1:              # one text cannot stand for several facts
+            rest, got = list(group), None
+            stats["too_long"] += 1
+        if rest:
+            stats["split"] += 1
+        singles = [p for p in await asyncio.gather(*(call([f]) for f in rest)) if p]
+        out = ([got] if got else []) + singles
+        for p in out:
+            p.card_id = card_id
+        return out
+
+    done = await asyncio.gather(*(unit(g, min(f.id for gg in card for f in gg)) for card in cards for g in card))
+    return [p for part in done for p in part], stats

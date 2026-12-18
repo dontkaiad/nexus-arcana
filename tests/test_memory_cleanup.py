@@ -63,8 +63,12 @@ def row(fact_id):
         return c.execute(select(memories).where(memories.c.id == fact_id)).first()
 
 
+def cards():
+    return sorted(sorted(sorted(f.id for f in g) for g in card) for card in clean.build_cards(MARK, SOURCES))
+
+
 def groups():
-    return sorted(sorted(f.id for f in g) for g in clean.build_groups(MARK, SOURCES))
+    return sorted(g for card in cards() for g in card)
 
 
 def answer(ids, fact_="Маша любит зелёный чай", **extra):
@@ -110,6 +114,14 @@ def test_a_large_group_is_cut_into_parts():
     assert sizes == [2, clean.MAX_GROUP] and sorted(i for g in groups() for i in g) == ids
 
 
+def test_similar_but_different_facts_share_a_card_and_stay_separate():
+    pid = insert_person(MARK, "Маша")
+    a = fact("Маша любит чай", pid, axis=[(0, 1.0)])
+    b = fact("Маша любит травяные сборы", pid, axis=[(0, 0.8), (1, 0.6)])     # cosine 0.80: related, not the same
+    c = fact("Маша живёт у моря", pid, axis=5)
+    assert cards() == sorted([[[a], [b]], [[c]]])
+
+
 # ── the model's answer is checked by code ────────────────────────────────────
 
 def _group(*texts):
@@ -117,16 +129,36 @@ def _group(*texts):
 
 
 def test_category_comes_from_the_list_and_ids_from_the_group():
-    got = clean.parse_answer(answer([1, 2, 99]), _group("чай", "зелёный чай"))
-    assert got.category == "👥 Люди" and got.fact_ids == [1, 2] and got.subject_ok and not got.stale
+    got = clean.parse_answer(answer([1, 2, 99], "любит зелёный чай"), _group("любит чай с мятой", "любит зелёный чай"))
+    assert got.category == "👥 Люди" and got.fact_ids == [1, 2] and got.subject_ok and not got.stale and not got.replaced
     other = clean.parse_answer(json.dumps({"fact": "чай", "category": "Выдуманная", "ids": [1], "subject_ok": False,
-                                           "other": "Игорь", "stale": True}), _group("чай"))
-    assert (other.category, other.subject_ok, other.other_name, other.stale) == ("👥 Люди", False, "Игорь", True)
+                                           "other": "Игорь"}), _group("чай"))
+    assert (other.category, other.subject_ok, other.other_name) == ("👥 Люди", False, "Игорь")
 
 
-def test_a_number_that_no_source_has_is_not_accepted():
-    got = clean.parse_answer(answer([1, 2], "Маше 31 год"), _group("Маше 30 лет", "Маше всё ещё 30 лет"))
-    assert got.numbers_replaced and got.summary == "Маше всё ещё 30 лет"
+@pytest.mark.parametrize("summary", ["Маше 31 год", "Маше 30 лет, и об этом есть отдельная длинная история, которой нигде нет"])
+def test_an_invented_number_or_a_long_summary_is_not_accepted(summary):
+    got = clean.parse_answer(answer([1, 2], summary), _group("Маше 30 лет", "Маше всё ещё 30 лет"))
+    assert got.replaced and got.summary == "Маше всё ещё 30 лет"
+
+
+@pytest.mark.parametrize("text_,stale", [
+    ("сейчас ищет работу", True), ("Маше 27 лет", True),
+    ("переехала в новый дом", False),                              # an event
+    ("с марта 2029 ищет работу", False),                           # dated
+    ("любит зелёный чай", False),                                  # a taste
+])
+def test_stale_is_only_an_undated_state_whatever_the_model_says(text_, stale):
+    assert clean.parse_answer(answer([1], text_, stale=True), _group(text_)).stale is stale
+
+
+def test_the_owners_feelings_go_to_the_owner_card_and_keep_the_name():
+    got = clean.parse_answer(answer([1], "скучает по ней", feelings=True), _group("скучает по ней"))
+    assert (got.to_self, got.subject_ok, got.category, got.summary) == (True, False, "💞 Отношения", "Маша: скучает по ней")
+    named = clean.parse_answer(answer([1], "скучает по Маше", feelings=True), _group("скучает по Маше"))
+    assert named.summary == "скучает по Маше"
+    mine = clean.Fact(1, "скучает", "", "👥 Люди", None, 1, None, "Кай", True)
+    assert not clean.parse_answer(answer([1], "скучает", feelings=True), [mine]).to_self
 
 
 @pytest.mark.parametrize("bad", ["", "не знаю", '{"fact": ""}', '{"fact": "x", "ids": ["a"]}'])
@@ -139,15 +171,37 @@ def test_the_prompt_names_the_subject_and_lists_the_oldest_first():
     assert "🏥 Здоровье" in system and "Субъект: Маша" in user and user.index("старое") < user.index("новое")
 
 
-def test_one_failed_call_does_not_stop_the_others():
+def _propose(reply, *units):
+    """`reply(ids, user) -> summary, ids`."""
     async def ask(system, user, usage):
         usage.update(input_tokens=10, output_tokens=2)
+        ids = [int(line.split(" |")[0]) for line in user.splitlines() if line.split(" |")[0].isdigit()]
+        return answer(*reversed(reply(ids, user)))
+
+    return asyncio.run(clean.propose([[u] for u in units], ask, TODAY))
+
+
+def test_one_failed_call_does_not_stop_the_others():
+    def reply(ids, user):
         if "сломано" in user:
             raise RuntimeError("down")
-        return answer([1])
+        return "чай", ids
 
-    got, usage = asyncio.run(clean.propose([_group("сломано"), _group("чай")], ask, TODAY))
-    assert got[0] is None and got[1].summary and usage == {"input_tokens": 10, "output_tokens": 2}
+    got, stats = _propose(reply, _group("сломано"), _group("чай"))
+    assert [p.summary for p in got] == ["чай"] and stats["failed"] == 1 and stats["input_tokens"] == 20
+
+
+def test_a_summary_that_does_not_fit_takes_the_group_apart():
+    group = _group("любит чай", "живёт у моря")
+    got, stats = _propose(lambda ids, user: (("любит чай и при этом живёт у самого моря" if len(ids) > 1 else
+                                              ("любит чай" if ids == [1] else "живёт у моря")), ids), group)
+    assert [(p.fact_ids, p.summary) for p in got] == [([1], "любит чай"), ([2], "живёт у моря")]
+    assert stats["split"] == stats["too_long"] == 1 and {p.card_id for p in got} == {1}
+
+
+def test_a_fact_the_model_left_out_stays_on_the_card():
+    got, _ = _propose(lambda ids, user: ("чай", ids[:1]), _group("чай", "чай!", "море"))
+    assert sorted(p.fact_ids for p in got) == [[1], [2], [3]]
 
 
 # ── the script ───────────────────────────────────────────────────────────────
@@ -156,7 +210,7 @@ def _fake_model(monkeypatch, **extra):
     async def ask_claude(user, *, usage_out, **kw):
         usage_out.update(input_tokens=1000, output_tokens=100)
         ids = [int(line.split(" |")[0]) for line in user.splitlines() if line.split(" |")[0].isdigit()]
-        return answer(ids, "СЕКРЕТНЫЙ ИТОГ", **extra)
+        return answer(ids, "СЕКРЕТНО", **extra)
 
     monkeypatch.setattr(script, "ask_claude", ask_claude)
 
@@ -167,8 +221,8 @@ def test_dry_run_writes_nothing_and_prints_numbers_only(monkeypatch, capsys):
     _fake_model(monkeypatch, subject_ok=False, stale=True)
     assert script.main(["--source", "import_claude", "--user-id", MARK]) == 0
     out = capsys.readouterr().out
-    assert "групп: 1" in out and "subject_ok=false: 1" in out and "stale: 1" in out and "DRY RUN" in out
-    assert "Маша" not in out and "СЕКРЕТНЫЙ" not in out
+    assert "карточек: 1" in out and "subject_ok=false: 1" in out and "stale: 0" in out and "DRY RUN" in out
+    assert "Маша" not in out and "СЕКРЕТНО" not in out
     assert repo.live(MARK) == [] and row(a).review_status == row(b).review_status == "pending"
 
 
@@ -264,6 +318,18 @@ def test_the_review_screen_shows_the_card_instead_of_its_facts():
     assert [g["id"] for g in repo.live(MARK)] == [gid]
     import_repo.review(MARK, "reject", ids=[a])                             # handled by id: the card is gone
     assert (import_repo.groups(MARK)["cards"], [f["id"] for f in import_repo.facts(MARK, person_id=pid)]) == (0, [b])
+
+
+def test_a_card_counts_once_and_feelings_move_to_the_owner_card():
+    me, masha = insert_person(MARK, "Кай", is_self=True), insert_person(MARK, "Маша")
+    a, b = fact("скучает по ней", masha), fact("любит чай", masha)
+    repo.save(MARK, [proposal([a], "Маша: скучает по ней", to_self=True, category="💞 Отношения", card_id=a),
+                     proposal([b], "любит чай", card_id=a)], "test-model")
+    live = repo.live(MARK)
+    assert repo.count(MARK) == 1 and [g["card"] for g in live] == [a, a]
+    result, _ = repo.accept(MARK, live[0]["id"])
+    assert (row(result).person_id, row(result).related_to, row(result).category) == (me, "Кай", "💞 Отношения")
+    assert row(a).merged_into == result and row(b).person_id == masha and repo.count(MARK) == 1
 
 
 # ── routes ───────────────────────────────────────────────────────────────────

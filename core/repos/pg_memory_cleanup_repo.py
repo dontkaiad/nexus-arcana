@@ -35,7 +35,8 @@ def covered_ids(user_id: str) -> List[int]:
 
 def count(user_id: str) -> int:
     with get_engine().connect() as c:
-        return c.execute(text(f"SELECT count(*) FROM memory_cleanup_groups g WHERE {_LIVE}"), {"u": user_id}).scalar_one()
+        return c.execute(text(f"SELECT count(DISTINCT COALESCE(g.card_id, -g.id)) FROM memory_cleanup_groups g WHERE {_LIVE}"),
+                         {"u": user_id}).scalar_one()
 
 
 def save(user_id: str, proposals: Sequence[Any], model: str) -> int:
@@ -44,16 +45,16 @@ def save(user_id: str, proposals: Sequence[Any], model: str) -> int:
             c.execute(text("DELETE FROM memory_cleanup_groups WHERE user_id = :u AND status = 'open' AND fact_ids && CAST(:i AS bigint[])"),
                       {"u": user_id, "i": p.fact_ids})
             c.execute(text(
-                "INSERT INTO memory_cleanup_groups (user_id, fact_ids, summary, category, subject_ok, other_name, stale, model) "
-                "VALUES (:u, :i, :s, :c, :ok, :o, :st, :m)"),
+                "INSERT INTO memory_cleanup_groups (user_id, fact_ids, summary, category, subject_ok, other_name, stale, model, "
+                "card_id, to_self) VALUES (:u, :i, :s, :c, :ok, :o, :st, :m, :card, :self)"),
                 {"u": user_id, "i": p.fact_ids, "s": p.summary, "c": p.category, "ok": p.subject_ok,
-                 "o": p.other_name or None, "st": p.stale, "m": model})
+                 "o": p.other_name or None, "st": p.stale, "m": model, "card": p.card_id or None, "self": p.to_self})
     return len(proposals)
 
 
 def live(user_id: str) -> List[Dict[str, Any]]:
     with get_engine().connect() as c:
-        groups = c.execute(text(f"SELECT g.* FROM memory_cleanup_groups g WHERE {_LIVE} ORDER BY g.id"), {"u": user_id}).all()
+        groups = c.execute(text(f"SELECT g.* FROM memory_cleanup_groups g WHERE {_LIVE} ORDER BY g.card_id, g.id"), {"u": user_id}).all()
         ids = [i for g in groups for i in g.fact_ids]
         rows = c.execute(text(
             "SELECT m.id, m.fact_text, m.source_quote, m.category, m.import_sources, m.source_message_date, m.person_id, "
@@ -65,7 +66,7 @@ def live(user_id: str) -> List[Dict[str, Any]]:
     for g in groups:
         head = facts[g.fact_ids[0]]
         out.append({
-            "id": g.id, "summary": g.summary, "category": g.category, "subject_ok": g.subject_ok,
+            "id": g.id, "card": g.card_id or -g.id, "to_self": g.to_self, "summary": g.summary, "category": g.category, "subject_ok": g.subject_ok,
             "other": g.other_name or "", "stale": g.stale, "person_id": head.person_id, "cat_id": head.cat_id,
             "about": "я" if head.is_self else head.related_to,
             "sources": [{"id": i, "text": facts[i].fact_text, "quote": facts[i].source_quote, "category": facts[i].category,
@@ -121,6 +122,8 @@ def accept(user_id: str, group_id: int, *, summary: Optional[str] = None,
         if not final:
             raise ValueError("empty_text")
         pid, cat_id, name = rows[0].person_id, rows[0].cat_id, rows[0].related_to
+        if person_id is None and g.to_self:
+            person_id = c.execute(text("SELECT id FROM people WHERE user_id = :u AND is_self"), {"u": user_id}).scalar()
         if person_id is not None:
             card = c.execute(text("SELECT id, name FROM people WHERE id = :p AND user_id = :u AND status <> 'rejected'"),
                              {"p": person_id, "u": user_id}).first()

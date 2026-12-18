@@ -9,17 +9,22 @@ under the wrong subject. Deciding row by row does not happen.
 
 `scripts/memory_cleanup.py --source …` (dry run by default, numbers only):
 
-1. **Grouping is code.** Pending facts of one subject, stored embeddings, complete link, cosine ≥ 0.83, one polarity, at
-   most 8 per group (`core/memory_cleanup.py`, the clustering of `core/self_dedup.py`). A fact without a close one is a
-   group of its own.
-2. **One call per group**, role `parse`: summary, category from the list, `subject_ok`, `stale`, ids used. Code checks the
-   answer: unknown category → the category of the newest source; ids outside the group are dropped; a summary with a number
-   that no used source has is replaced by the newest source text.
+1. **Grouping is code.** Pending facts of one subject, stored embeddings, complete link (`core/memory_cleanup.py`, the
+   clustering of `core/self_dedup.py`). cosine ≥ 0.83 with one polarity = one group (one summary). Groups that are only
+   similar (≥ 0.74) are not merged: they share a card and are decided one by one. At most 8 per group and per card.
+2. **One call per group**, role `parse`: summary, category from the list, `subject_ok`, `feelings`, `stale`, ids used. Code
+   checks the answer:
+   - unknown category → the category of the newest source; ids outside the group are dropped;
+   - a summary longer than 1.2 × the longest source, or with a number that no source has, is not used: a group is taken
+     apart into single facts, a single fact keeps its own text;
+   - `stale` stands only for an undated state (the text has a marker like «сейчас» or an age, and no date);
+   - the owner's feelings about a person go to the owner card («💞 Отношения»), and the text keeps the person's name;
+   - a fact the model left out of its group gets a proposal of its own on the same card.
 3. **`--apply` stores proposals only** (`memory_cleanup_groups`). No fact changes.
-4. **The owner decides** on the review screen: accept, edit the text, move to another person, reject all, undo. Accepting
-   makes a confirmed fact (`source = 'memory_cleanup'`) and hides the sources under it with `merged_into`, the mechanism of
-   the "similar facts" screen. A group of one with unchanged text and category is confirmed in place.
-5. A card lives only while all its sources are pending; while it lives, those facts are not in the per-fact lists.
+4. **The owner decides** on the review screen: accept, edit the text, move to another person, reject, undo. Accepting makes
+   a confirmed fact (`source = 'memory_cleanup'`) and hides the sources under it with `merged_into`, the mechanism of the
+   "similar facts" screen. A single fact with unchanged text and category is confirmed in place.
+5. A proposal lives only while all its sources are pending; while it lives, those facts are not in the per-fact lists.
 
 ## Rejected alternatives
 
@@ -32,6 +37,7 @@ under the wrong subject. Deciding row by row does not happen.
 
 ## Trade-offs
 
-- A lower threshold than the duplicate screen (0.90) gives bigger groups; the model is told to leave unrelated records out.
-  A record it left out is not on the card: it stays in the per-fact lists.
+- The length rule is coarse: a true merge of two short facts can be longer than the limit and is then left as two rows.
+  Leaving facts apart is cheaper to fix than a merge of different things.
+- The `stale` markers miss states worded without them; the owner still reads every fact.
 - Proposals cost tokens even if the owner rejects them.
