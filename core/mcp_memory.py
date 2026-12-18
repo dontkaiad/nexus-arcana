@@ -179,12 +179,12 @@ def choose_category(raw: Optional[str], target: Target, fact: str, scope: TopicS
     return cat
 
 
-def choose_status(target: Target, fact: str, category: str, scope: TopicScope) -> str:
-    """Здоровье другого человека — на проверку; всё остальное (в том числе здоровье самой владелицы) — сразу.
-    Доверенный агент (`TrustedScope`) пишет всё сразу: словарных фильтров для него нет (#388)."""
-    if scope.trusted:
-        return "confirmed"
-    return "pending" if target.kind == "person" and is_sensitive(fact, category, scope) else "confirmed"
+def choose_status(target: Target, fact: str, category: str) -> str:
+    """Здоровье другого человека — на проверку, для любого агента, доверенного тоже (решение владелицы, #388); всё остальное
+    (в том числе здоровье самой владелицы) — сразу. Категории здоровья берутся из полного списка, а не из профиля токена:
+    у `TrustedScope` нет тем «только про себя»."""
+    health = category in TopicScope.from_setting("").self_categories or bool(_SENSITIVE.search(fact or ""))
+    return "pending" if target.kind == "person" and health else "confirmed"
 
 
 def build_key(target: Target, fact: str) -> str:
@@ -230,7 +230,7 @@ async def remember(user_id: str, *, fact: str, about: str, person_id: Optional[i
     target = await asyncio.to_thread(resolve_target, user_id, about, person_id, cat_id, cat_hint)
     cat = choose_category(category, target, fact, scope)
     await _refuse_client_data(user_id, fact, cat, target)
-    status = choose_status(target, fact, cat, scope)
+    status = choose_status(target, fact, cat)
     key = build_key(target, fact)
     related = target.name if target.kind == "cat" else related_to_str(target.name, target.aliases)
     from core import cat_blocks

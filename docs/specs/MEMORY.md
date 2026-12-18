@@ -471,7 +471,7 @@ and at most 10 facts `{id, text, category, date}` in blocks by subject. No LLM c
 `remember` takes `fact` (1..300 characters, one line, no `<` `>`), `about` ("я", a person or a cat), optional `person_id`/`cat_id` (to choose
 between namesakes; accepted only among the matches of `about`) and optional `category`. Every category is writable
 (`TrustedScope.match_category`); another client's practice data is refused with `client_data`, an unknown category with
-`closed_topic`. Owner card: saved at once. Another person: exactly one match is saved at once; namesakes and an unknown name write
+`closed_topic`. Owner card: saved at once. Another person: exactly one match is saved at once, except a health/ADHD fact, which gets `review_status = 'pending'`; namesakes and an unknown name write
 nothing (no card is created). A cat: one
 match, `cat_id`, block `unsorted`. The key is built by code (`person_<id>_<type>_<hash8>`, `cat_fact_key`), so a repeat updates the row;
 `source = 'mcp'`. Every write is one transaction with a row of the journal `mcp_memory_writes` (`op` created/updated, `fact_after`, `prev`

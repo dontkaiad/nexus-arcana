@@ -267,12 +267,28 @@ def test_an_unknown_category_is_still_refused(category):
     assert r.status_code == 422 and r.json()["detail"]["code"] == "closed_topic"
 
 
-def test_health_of_another_person_is_saved_at_once():
+@pytest.mark.parametrize("fact,category", [
+    (f"{W} у Маши аллергия на орехи", None),              # by the words
+    (f"{W} Маша болеет, лечение затянулось", "Люди"),
+    (f"{W} обычный факт", "Здоровье"),                    # by the category
+    (f"{W} обычный факт", "СДВГ"),
+])
+def test_health_of_another_person_waits_for_review(fact, category):
     me()
     person("Маша")
-    r = rem(f"{W} у Маши аллергия на орехи", about="Маша", category="Здоровье")
-    assert r.status_code == 200 and r.json()["status"] == "saved"
-    assert found() == {r.json()["id"]}
+    r = rem(fact, about="Маша", **({"category": category} if category else {}))
+    assert r.status_code == 200, r.text
+    assert r.json()["status"] == "pending"
+    with get_engine().connect() as c:
+        assert c.execute(text("SELECT review_status FROM memories WHERE id = :i"), {"i": r.json()["id"]}).scalar() == "pending"
+    assert found() == set()
+
+
+def test_only_health_and_only_of_another_person_waits():
+    me()
+    person("Маша")
+    assert rem(f"{W} любит чай", about="Маша").json()["status"] == "saved"
+    assert rem(f"{W} аллергия на орехи", category="Здоровье").json()["status"] == "saved"      # about the owner
 
 
 @pytest.mark.parametrize("fact,about,category", [
