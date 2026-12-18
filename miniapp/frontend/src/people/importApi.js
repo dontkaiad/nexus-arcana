@@ -7,3 +7,5 @@ const qs = (o) => '?' + Object.entries(o).filter(([, v]) => v !== undefined && v
 export const importGroups = () => apiGet('/api/memory/import/groups')
 export const importFacts = (group) => apiGet('/api/memory/import/facts' + qs(group))
 export const importReview = (action, selector) => apiPost('/api/memory/import/review', { action, ...selector })
+export const importCleanup = () => apiGet('/api/memory/import/cleanup')
+export const importDecide = (groupId, body) => apiPost(`/api/memory/import/cleanup/${groupId}`, body)

@@ -14,6 +14,7 @@
 > (+ #384: `source = 'mcp_observation'` and the route `POST /api/mcp/memory/propose`, ADR-0050.)
 > (+ #388: the `kai-mcp` token uses the trusted profile `TrustedScope`; the answer carries `owner` (city, zone, local time).)
 > (+ #389: column `memories.import_sources` (migration `e5a7b9c1d3f4`), `source = 'import_claude'`, ADR-0053.)
+> (+ #392: table `memory_cleanup_groups` (migration `f6b8c0d2e4a6`), `source = 'memory_cleanup'`, ADR-0054.)
 > Update this spec in the same PR that changes the memory schema or search strategy.
 
 > Source of truth is the code, not Notion specs. Every statement is
@@ -501,7 +502,18 @@ reports facts close in meaning (cosine ≥ the threshold of `core/self_dedup.py`
 Review: `GET /api/memory/import/groups`, `GET /api/memory/import/facts`, `POST /api/memory/import/review` (approve / reject a list or a
 whole group; `reset` of given ids is the undo); the screen is `miniapp/frontend/src/people/ImportReview.jsx`. See ADR-0053.
 
+## Cleanup proposals (ADR-0054)
+
+`scripts/memory_cleanup.py` groups pending facts of one subject by stored embeddings (code) and asks the model (role `parse`)
+for one summary per group; `--apply` stores rows of `memory_cleanup_groups` (migration `f6b8c0d2e4a6`), which change no fact.
+`GET /api/memory/import/cleanup` lists the live proposals (all sources still pending); `POST /api/memory/import/cleanup/{id}`
+takes `accept` (optional `text`, `person_id`), `reject` or `undo`. Accepting writes a confirmed fact with
+`source = 'memory_cleanup'` and hides the sources with `merged_into`. Facts on a live card are left out of the per-fact groups.
+
 ## Verify against code
+
+- `core/memory_cleanup.py`, `core/repos/pg_memory_cleanup_repo.py`, `scripts/memory_cleanup.py`,
+  `miniapp/frontend/src/people/CleanupCards.jsx`, `tests/test_memory_cleanup.py` — cleanup proposals (#392)
 
 - `core/memory_mcp_scope.py`, `miniapp/backend/mcp_memory_auth.py`, `miniapp/backend/routes/mcp_memory.py` — MCP read access (#379)
 - `tests/test_mcp_memory_search.py` — topic filter, token, logs (#379)

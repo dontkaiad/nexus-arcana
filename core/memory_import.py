@@ -210,7 +210,8 @@ def build_plan(user_id: str, facts: Sequence[Dict[str, Any]],
     existing = _existing_texts(user_id)
     with get_engine().connect() as c:
         keys = {r[0] for r in c.execute(text(
-            "SELECT key_name FROM memories WHERE user_id = :u AND NOT is_archived"), {"u": user_id})}
+            "SELECT key_name FROM memories WHERE user_id = :u AND (NOT is_archived OR merged_into IS NOT NULL)"),
+            {"u": user_id})}
     subjects: Dict[str, Subject] = {}
     fresh: List[Dict[str, Any]] = []
     for row in facts:

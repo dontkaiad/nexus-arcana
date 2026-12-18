@@ -3309,10 +3309,10 @@ function NxMemory({ s, openAdhd, openClientFromPeople }) {
           ))}
         </div>
       )}
-      {!q && imported.data?.pending > 0 && (
+      {!q && (imported.data?.pending > 0 || imported.data?.cards > 0) && (
         <Glass s={s} accent={s.acc} onClick={() => setImportOpen(true)} style={{ padding: "10px 14px" }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-            <div style={{ fontSize: fs(13), color: s.text, fontWeight: 600 }}>📥 Импорт на проверке: {imported.data.pending}</div>
+            <div style={{ fontSize: fs(13), color: s.text, fontWeight: 600 }}>📥 Импорт на проверке: {imported.data.pending}{imported.data.cards > 0 ? ` · групп: ${imported.data.cards}` : ""}</div>
             <ChevronRight size={fs(16)} color={s.tS} />
           </div>
         </Glass>

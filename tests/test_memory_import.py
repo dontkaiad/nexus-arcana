@@ -263,7 +263,7 @@ def test_groups_by_project_and_by_subject():
     assert g["pending"] == 3
     assert {(p["project"], p["pending"]) for p in g["projects"]} == {("проект-один", 2), ("проект-два", 2)}
     assert [(s["person_id"], s["is_self"], s["pending"]) for s in g["subjects"]] == [(me, True, 2), (masha, False, 1)]
-    assert repo.groups(OTHER) == {"pending": 0, "projects": [], "subjects": []}
+    assert repo.groups(OTHER) == {"pending": 0, "cards": 0, "projects": [], "subjects": []}
 
 
 def test_approve_reject_a_group_and_undo():

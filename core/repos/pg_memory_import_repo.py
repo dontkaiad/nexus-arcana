@@ -1,7 +1,8 @@
 """core/repos/pg_memory_import_repo.py — review of imported facts (`source` in `memory_import.SOURCES`, ADR-0053).
 
 A group is a source project or a subject (a person, the owner card included, or a cat). Every query is bound to the owner
-and to imported rows: the review screen cannot touch anything else."""
+and to imported rows: the review screen cannot touch anything else. A fact that stands on a cleanup card (ADR-0054) is
+left out of the groups: it is decided on the card."""
 from __future__ import annotations
 
 from typing import Any, Dict, List, Optional, Sequence
@@ -10,6 +11,7 @@ from sqlalchemy import text
 
 from core.db import get_engine
 from core.memory_import import SOURCES
+from core.repos import pg_memory_cleanup_repo as cleanup
 
 _MINE = "m.user_id = :u AND m.source = ANY(:s) AND NOT m.is_archived"
 _NO_PROJECT = "—"
@@ -33,7 +35,7 @@ def _where(project: Optional[str], person_id: Optional[int], cat_id: Optional[in
 def groups(user_id: str) -> Dict[str, Any]:
     """Pending counts. A fact of several projects is counted in each, so the project counts may exceed `pending`."""
     params = {"u": user_id, "s": list(SOURCES)}
-    pending = f"{_MINE} AND m.review_status = 'pending'"
+    pending = f"{_MINE} AND m.review_status = 'pending' AND NOT ({cleanup.ON_A_CARD})"
     with get_engine().connect() as c:
         total = c.execute(text(f"SELECT count(*) FROM memories m WHERE {pending}"), params).scalar_one()
         projects = c.execute(text(
@@ -46,6 +48,7 @@ def groups(user_id: str) -> Dict[str, Any]:
             f"WHERE {pending} GROUP BY 1, 2, 3, 4 ORDER BY is_self DESC, n DESC, name"), params).all()
     return {
         "pending": int(total),
+        "cards": cleanup.count(user_id),
         "projects": [{"project": r.project, "pending": int(r.n)} for r in projects],
         "subjects": [{"person_id": r.person_id, "cat_id": r.cat_id, "name": r.name, "is_self": bool(r.is_self),
                       "pending": int(r.n)} for r in subjects],
@@ -61,7 +64,7 @@ def facts(user_id: str, *, project: Optional[str] = None, person_id: Optional[in
         rows = c.execute(text(
             "SELECT m.id, m.fact_text, m.source_quote, m.category, m.related_to, m.import_sources, m.source_message_date, "
             "COALESCE(pp.is_self, false) AS is_self FROM memories m LEFT JOIN people pp ON pp.id = m.person_id "
-            f"WHERE {_MINE} AND m.review_status = 'pending'{cond} ORDER BY m.id"), params).all()
+            f"WHERE {_MINE} AND m.review_status = 'pending' AND NOT ({cleanup.ON_A_CARD}){cond} ORDER BY m.id"), params).all()
     return [{"id": r.id, "text": r.fact_text, "quote": r.source_quote, "category": r.category,
              "about": "я" if r.is_self else r.related_to, "projects": list(r.import_sources or []),
              "date": r.source_message_date.isoformat() if r.source_message_date else None} for r in rows]
@@ -80,6 +83,8 @@ def review(user_id: str, action: str, *, ids: Optional[Sequence[int]] = None, pr
     if not cond or (action == "reset" and ids is None):
         return []
     cond += " AND m.review_status <> 'pending'" if action == "reset" else " AND m.review_status = 'pending'"
+    if ids is None:
+        cond += f" AND NOT ({cleanup.ON_A_CARD})"      # a whole group never decides what is waiting on a card
     with get_engine().begin() as c:
         rows = c.execute(text(
             f"UPDATE memories m SET review_status = :st, updated_at = now() WHERE {_MINE}{cond} RETURNING m.id"),

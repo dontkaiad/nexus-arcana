@@ -7,6 +7,8 @@ from typing import Any, Dict, List, Literal, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
 
+from core.rag import _embed
+from core.repos import pg_memory_cleanup_repo as cleanup
 from core.repos import pg_memory_import_repo as repo
 from core.user_manager import get_user_id
 
@@ -56,3 +58,44 @@ async def import_review(body: ReviewBody, tg_id: int = Depends(current_user_id))
     ids = await asyncio.to_thread(repo.review, user_id, body.action, ids=body.ids, project=body.project,
                                   person_id=body.person_id, cat_id=body.cat_id)
     return {"changed": len(ids), "ids": ids}
+
+
+# ── cleanup proposals: one card per group of facts (ADR-0054) ────────────────
+
+class DecisionBody(BaseModel):
+    """`text` replaces the proposed summary, `person_id` moves the group to another card (both with `accept`)."""
+    model_config = ConfigDict(extra="forbid")
+
+    action: Literal["accept", "reject", "undo"]
+    text: Optional[str] = Field(default=None, min_length=1, max_length=2000)
+    person_id: Optional[int] = None
+
+
+def _accept(user_id: str, group_id: int, body: DecisionBody) -> int:
+    result, to_embed = cleanup.accept(user_id, group_id, summary=body.text, person_id=body.person_id)
+    if to_embed:
+        vectors = _embed([to_embed], input_type="document")           # empty: the fact stays without a vector
+        if vectors:
+            cleanup.set_vector(user_id, result, vectors[0])
+    return result
+
+
+@router.get("/memory/import/cleanup")
+async def cleanup_groups(tg_id: int = Depends(current_user_id)) -> Dict[str, Any]:
+    return {"groups": await asyncio.to_thread(cleanup.live, await _owner(tg_id))}
+
+
+@router.post("/memory/import/cleanup/{group_id}")
+async def cleanup_decide(group_id: int, body: DecisionBody, tg_id: int = Depends(current_user_id)) -> Dict[str, Any]:
+    user_id = await _owner(tg_id)
+    try:
+        if body.action == "accept":
+            return {"result_id": await asyncio.to_thread(_accept, user_id, group_id, body)}
+        ids = await asyncio.to_thread(cleanup.reject if body.action == "reject" else cleanup.undo, user_id, group_id)
+    except LookupError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except cleanup.Outdated:
+        raise HTTPException(status_code=409, detail="outdated")
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+    return {"ids": ids}

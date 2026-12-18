@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react'
 import { Undo2 } from 'lucide-react'
 import { Header } from './PersonCard'
+import CleanupCards from './CleanupCards'
 import { Btn, Chip, Note } from './parts'
 import { importFacts, importGroups, importReview } from './importApi'
 import { errText } from './peopleApi'
@@ -25,6 +26,7 @@ export default function ImportReview({ s, onClose }) {
   const [open, setOpen] = useState(null)          // раскрытая группа
   const [sure, setSure] = useState(null)          // 'approve' | 'reject' — ждём второй тап
   const [queue, setQueue] = useState(null)        // разбор по одному: {title, facts, total}
+  const [cards, setCards] = useState(false)       // карточки групп с итогом
   const [last, setLast] = useState(null)          // что вернуть: {ids, fact?}
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
@@ -80,7 +82,9 @@ export default function ImportReview({ s, onClose }) {
       position: 'fixed', inset: 0, zIndex: 60, overflowY: 'auto', overflowX: 'hidden', WebkitOverflowScrolling: 'touch',
       padding: '10px 14px calc(env(safe-area-inset-bottom, 0px) + 24px)', background: overlayBg(s),
     }}>
-      {queue ? (
+      {cards ? (
+        <CleanupCards s={s} onBack={() => { setCards(false); load() }} />
+      ) : queue ? (
         <div>
           <Header s={s} onBack={leave} title={queue.title}
             right={<span style={{ fontSize: fs(13), color: s.text, fontWeight: 700, whiteSpace: 'nowrap' }}>
@@ -118,6 +122,11 @@ export default function ImportReview({ s, onClose }) {
           <Header s={s} onBack={onClose} title="Импорт"
             sub={data && <div style={{ fontSize: fs(11), color: s.text }}>На проверке: {data.pending}</div>} />
           {undoButton}
+          {data?.cards > 0 && (
+            <Btn s={s} kind="primary" onClick={() => { setLast(null); setCards(true) }} style={{ marginBottom: 10 }}>
+              Группы с итогом: {data.cards}
+            </Btn>
+          )}
           <div style={{ display: 'flex', gap: 8, marginBottom: 10 }}>
             {[['project', 'По проекту'], ['subject', 'По человеку']].map(([k, label]) => (
               <Btn key={k} s={s} kind={by === k ? 'primary' : 'ghost'} style={{ flex: 1 }}
@@ -126,7 +135,7 @@ export default function ImportReview({ s, onClose }) {
           </div>
           {err && <Note s={s} color={redText(s)}>{err}</Note>}
           {!data && !err && <Note s={s}>Загружаю…</Note>}
-          {data?.pending === 0 && <Note s={s}>Проверять нечего</Note>}
+          {data?.pending === 0 && !data?.cards && <Note s={s}>Проверять нечего</Note>}
           {groupRows(data, by).map((g) => (
             <div key={g.key} className="glass" style={{ padding: '10px 14px', marginBottom: 6 }}>
               <div role="button" onClick={() => { setOpen(open === g.key ? null : g.key); setSure(null) }}

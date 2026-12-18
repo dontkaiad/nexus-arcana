@@ -1,0 +1,183 @@
+"""core/repos/pg_memory_cleanup_repo.py — stored proposals of the memory cleanup and the owner's decisions (ADR-0054).
+
+A proposal is live only while all its sources are still pending: a fact the owner handled one by one drops the card. Every
+query is bound to the owner. A decision keeps the previous state of the rows, so it can be undone."""
+from __future__ import annotations
+
+import json
+from datetime import date
+from typing import Any, Dict, List, Optional, Sequence, Tuple
+
+from sqlalchemy import text
+
+from core.db import get_engine
+from core.memory_import import Subject, build_key
+from core.people import owner_fact
+from core.rag import _vec_literal
+
+RESULT_SOURCE = "memory_cleanup"
+_LIVE = ("g.user_id = :u AND g.status = 'open' AND cardinality(g.fact_ids) = (SELECT count(*) FROM memories x "
+         "WHERE x.id = ANY(g.fact_ids) AND x.user_id = :u AND NOT x.is_archived AND x.review_status = 'pending')")
+# The facts of the memories row `m` that stand on a card: the review screen shows the card instead of them.
+ON_A_CARD = f"m.id IN (SELECT unnest(g.fact_ids) FROM memory_cleanup_groups g WHERE {_LIVE})"
+
+
+class Outdated(ValueError):
+    """The sources have changed since the proposal was made (or it is already decided)."""
+
+
+def covered_ids(user_id: str) -> List[int]:
+    """Facts that already have a live proposal: the next run leaves them alone."""
+    with get_engine().connect() as c:
+        return [r[0] for r in c.execute(text(f"SELECT unnest(g.fact_ids) FROM memory_cleanup_groups g WHERE {_LIVE}"),
+                                        {"u": user_id})]
+
+
+def count(user_id: str) -> int:
+    with get_engine().connect() as c:
+        return c.execute(text(f"SELECT count(*) FROM memory_cleanup_groups g WHERE {_LIVE}"), {"u": user_id}).scalar_one()
+
+
+def save(user_id: str, proposals: Sequence[Any], model: str) -> int:
+    with get_engine().begin() as c:
+        for p in proposals:
+            c.execute(text("DELETE FROM memory_cleanup_groups WHERE user_id = :u AND status = 'open' AND fact_ids && CAST(:i AS bigint[])"),
+                      {"u": user_id, "i": p.fact_ids})
+            c.execute(text(
+                "INSERT INTO memory_cleanup_groups (user_id, fact_ids, summary, category, subject_ok, other_name, stale, model) "
+                "VALUES (:u, :i, :s, :c, :ok, :o, :st, :m)"),
+                {"u": user_id, "i": p.fact_ids, "s": p.summary, "c": p.category, "ok": p.subject_ok,
+                 "o": p.other_name or None, "st": p.stale, "m": model})
+    return len(proposals)
+
+
+def live(user_id: str) -> List[Dict[str, Any]]:
+    with get_engine().connect() as c:
+        groups = c.execute(text(f"SELECT g.* FROM memory_cleanup_groups g WHERE {_LIVE} ORDER BY g.id"), {"u": user_id}).all()
+        ids = [i for g in groups for i in g.fact_ids]
+        rows = c.execute(text(
+            "SELECT m.id, m.fact_text, m.source_quote, m.category, m.import_sources, m.source_message_date, m.person_id, "
+            "m.cat_id, m.related_to, COALESCE(p.is_self, false) AS is_self FROM memories m "
+            "LEFT JOIN people p ON p.id = m.person_id WHERE m.id = ANY(:i) AND m.user_id = :u"),
+            {"i": ids, "u": user_id}).all() if ids else []
+    facts = {r.id: r for r in rows}
+    out = []
+    for g in groups:
+        head = facts[g.fact_ids[0]]
+        out.append({
+            "id": g.id, "summary": g.summary, "category": g.category, "subject_ok": g.subject_ok,
+            "other": g.other_name or "", "stale": g.stale, "person_id": head.person_id, "cat_id": head.cat_id,
+            "about": "я" if head.is_self else head.related_to,
+            "sources": [{"id": i, "text": facts[i].fact_text, "quote": facts[i].source_quote, "category": facts[i].category,
+                         "projects": list(facts[i].import_sources or []),
+                         "date": facts[i].source_message_date.isoformat() if facts[i].source_message_date else None}
+                        for i in g.fact_ids],
+        })
+    return out
+
+
+def _open_group(c, user_id: str, group_id: int):
+    """The group and its source rows, locked; raises when the card no longer describes the rows."""
+    g = c.execute(text("SELECT * FROM memory_cleanup_groups WHERE id = :g AND user_id = :u FOR UPDATE"),
+                  {"g": group_id, "u": user_id}).first()
+    if g is None:
+        raise LookupError("not_found")
+    rows = c.execute(text(
+        "SELECT * FROM memories WHERE id = ANY(:i) AND user_id = :u AND NOT is_archived AND review_status = 'pending' "
+        "ORDER BY id FOR UPDATE"), {"i": list(g.fact_ids), "u": user_id}).all()
+    if g.status != "open" or len(rows) != len(g.fact_ids):
+        raise Outdated("outdated")
+    return g, rows
+
+
+def _snapshot(rows) -> str:
+    return json.dumps([{"id": r.id, "person_id": r.person_id, "cat_id": r.cat_id, "related_to": r.related_to} for r in rows])
+
+
+def _close(c, group_id: int, status: str, result_id: Optional[int], rows) -> None:
+    c.execute(text("UPDATE memory_cleanup_groups SET status = :s, result_id = :r, undo_state = CAST(:b AS jsonb), "
+                   "decided_at = now() WHERE id = :g"), {"s": status, "r": result_id, "b": _snapshot(rows), "g": group_id})
+
+
+def reject(user_id: str, group_id: int) -> List[int]:
+    with get_engine().begin() as c:
+        _, rows = _open_group(c, user_id, group_id)
+        ids = [r.id for r in rows]
+        c.execute(text("UPDATE memories SET review_status = 'rejected', updated_at = now() WHERE id = ANY(:i)"), {"i": ids})
+        _close(c, group_id, "rejected", None, rows)
+    return ids
+
+
+def accept(user_id: str, group_id: int, *, summary: Optional[str] = None,
+           person_id: Optional[int] = None) -> Tuple[int, Optional[str]]:
+    """The summary becomes a confirmed fact and the sources are hidden under it (`merged_into`). A group of one whose text
+    and category do not change is confirmed in place. `person_id` moves the group to another card.
+
+    Returns the fact id and the text to embed for a new fact (None when no fact was made): the caller embeds it outside
+    the transaction and stores it with `set_vector`."""
+    with get_engine().begin() as c:
+        g, rows = _open_group(c, user_id, group_id)
+        final = (summary if summary is not None else g.summary).strip()
+        if not final:
+            raise ValueError("empty_text")
+        pid, cat_id, name = rows[0].person_id, rows[0].cat_id, rows[0].related_to
+        if person_id is not None:
+            card = c.execute(text("SELECT id, name FROM people WHERE id = :p AND user_id = :u AND status <> 'rejected'"),
+                             {"p": person_id, "u": user_id}).first()
+            if card is None:
+                raise LookupError("no_such_person")
+            pid, cat_id, name = card.id, None, card.name
+        ids = [r.id for r in rows]
+        to_embed = None
+        if len(rows) == 1 and final == rows[0].fact_text and g.category == rows[0].category:
+            c.execute(text("UPDATE memories SET review_status = 'confirmed', person_id = :p, cat_id = :c, related_to = :n, "
+                           "updated_at = now() WHERE id = :i"), {"p": pid, "c": cat_id, "n": name, "i": ids[0]})
+            result = ids[0]
+        else:
+            newest = max(rows, key=lambda r: (r.source_message_date or date.min, r.id))
+            subject = Subject("cat", cat_id, name) if cat_id else Subject("person", pid, name)
+            days = [r.source_message_date for r in rows if r.source_message_date]
+            projects = list(dict.fromkeys(p for r in rows for p in (r.import_sources or [])))
+            result = c.execute(text(
+                "INSERT INTO memories (fact_text, key_name, category, scope, source, related_to, is_current, is_archived, "
+                "user_id, person_id, cat_id, cat_block, review_status, source_quote, source_message_date, import_sources, "
+                "mention_count) VALUES (:f, :k, :cat_name, 'global', :src, :n, true, false, :u, :p, :c, :block, 'confirmed', "
+                ":q, :d, :proj, :mentions) RETURNING id"),
+                {"f": final, "k": build_key(subject, final), "cat_name": g.category, "src": RESULT_SOURCE, "n": name,
+                 "u": user_id, "p": pid, "c": cat_id, "block": "unsorted" if cat_id else None, "q": newest.source_quote,
+                 "d": max(days) if days else None, "proj": projects or None,
+                 "mentions": sum(r.mention_count or 1 for r in rows)}).scalar_one()
+            to_embed = owner_fact(final, name, pid)
+            c.execute(text("UPDATE memories SET is_archived = true, merged_into = :k, person_id = :p, cat_id = :c, "
+                           "related_to = :n, updated_at = now() WHERE id = ANY(:i)"),
+                      {"k": result, "p": pid, "c": cat_id, "n": name, "i": ids})
+        _close(c, group_id, "accepted", result, rows)
+    return int(result), to_embed
+
+
+def set_vector(user_id: str, fact_id: int, vector: Sequence[float]) -> None:
+    with get_engine().begin() as c:
+        c.execute(text("UPDATE memories SET embedding = CAST(:e AS vector) WHERE id = :i AND user_id = :u"),
+                  {"e": _vec_literal(vector), "i": fact_id, "u": user_id})
+
+
+def undo(user_id: str, group_id: int) -> List[int]:
+    """Back to pending, as before the decision; the summary fact made by accepting is removed."""
+    with get_engine().begin() as c:
+        g = c.execute(text("SELECT * FROM memory_cleanup_groups WHERE id = :g AND user_id = :u FOR UPDATE"),
+                      {"g": group_id, "u": user_id}).first()
+        if g is None:
+            raise LookupError("not_found")
+        if g.status == "open" or not g.undo_state:
+            raise Outdated("outdated")
+        for r in g.undo_state:
+            c.execute(text(
+                "UPDATE memories SET review_status = 'pending', is_archived = false, merged_into = NULL, person_id = :p, "
+                "cat_id = :c, related_to = :n, updated_at = now() WHERE id = :i AND user_id = :u"),
+                {"p": r["person_id"], "c": r["cat_id"], "n": r["related_to"], "i": r["id"], "u": user_id})
+        if g.result_id and g.result_id not in g.fact_ids:
+            c.execute(text("DELETE FROM memories WHERE id = :i AND user_id = :u AND source = :s"),
+                      {"i": g.result_id, "u": user_id, "s": RESULT_SOURCE})
+        c.execute(text("UPDATE memory_cleanup_groups SET status = 'open', result_id = NULL, undo_state = NULL, "
+                       "decided_at = NULL WHERE id = :g"), {"g": group_id})
+    return list(g.fact_ids)
