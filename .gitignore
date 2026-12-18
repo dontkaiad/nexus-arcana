@@ -182,7 +182,6 @@ cython_debug/
 .cursorignore
 .cursorindexingignore
 .DS_Store
-CLAUDE.md
 CLAUDE.local.md
 CONTRIBUTING.md
 miniapp/CLAUDE.md
@@ -259,3 +258,6 @@ docs/prototype/uploads/
 
 # Atelier import: private documents, never in the repository or the image
 import_data/
+
+# Separate repository checked out inside this one
+agentbus/
