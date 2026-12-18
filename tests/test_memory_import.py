@@ -1,0 +1,309 @@
+"""tests/test_memory_import.py — import of exported facts (ADR-0053): subjects by code, duplicates, pending rows, review.
+
+All names and facts are fictional; embeddings are faked, no network."""
+from __future__ import annotations
+
+import json
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import delete, insert, text
+
+from core import memory_import as imp
+from core.db import get_engine
+from core.rag import _vec_literal
+from core.repos import pg_memory_import_repo as repo
+from core.repos.memories_table import memories
+from core.repos.people_tables import people
+from scripts import import_claude_memory as script
+from tests._people_helpers import insert_person
+
+MARK, OTHER = "test-import-user", "test-import-other"
+
+
+def _clean():
+    with get_engine().begin() as c:
+        c.execute(delete(memories).where(memories.c.user_id.in_([MARK, OTHER])))
+        c.execute(delete(people).where(people.c.user_id.in_([MARK, OTHER])))
+        c.exec_driver_sql("DELETE FROM cats WHERE user_id IN (%s, %s)", (MARK, OTHER))
+
+
+@pytest.fixture(autouse=True)
+def env():
+    _clean()
+    yield
+    _clean()
+
+
+def person(name, user=MARK, **kw):
+    from core.repos import pg_people_repo as prepo
+    kw.setdefault("status", "confirmed")
+    pid = insert_person(user, name, **kw)
+    with get_engine().begin() as c:
+        prepo.sync_norm(c, pid)
+    return pid
+
+
+def cat(name="Рыжик"):
+    from core.repos import pg_cats_repo
+    with get_engine().begin() as c:
+        cid = c.execute(text("INSERT INTO cats (user_id, name) VALUES (:u, :n) RETURNING id"), {"u": MARK, "n": name}).scalar_one()
+        pg_cats_repo.sync_norm(c, cid)
+    return cid
+
+
+def vec(*axis):
+    """A unit vector of the table's dimension: the same axes → cosine 1, different → 0."""
+    v = [0.0] * 1024
+    for i, weight in axis:
+        v[i] = weight
+    return v
+
+
+def embed_by(table):
+    """Each text gets the vector of the first marker it contains, else its own axis."""
+    seen = {}
+
+    def embed(texts):
+        out = []
+        for t in texts:
+            for marker, v in table.items():
+                if marker in t:
+                    out.append(v)
+                    break
+            else:
+                out.append(vec((100 + seen.setdefault(t, len(seen)), 1.0)))
+        return out
+
+    return embed
+
+
+def fact(n, about="я", text_="любит чай с мятой", category="🛒 Предпочтения", sources=("проект-один",), original=None):
+    return {"n": n, "about": about, "category": category, "fact": text_, "original": original or f"цитата {n}: {text_}",
+            "sources": list(sources), "stated_at": "2026-03-05"}
+
+
+def existing(fact_text, *, person_id=None, embedding=None, source="manual", status="confirmed", related="", quote=None):
+    with get_engine().begin() as c:
+        i = c.execute(insert(memories).values(
+            fact_text=fact_text, key_name="", category="🛒 Предпочтения", user_id=MARK, person_id=person_id, source=source,
+            review_status=status, related_to=related, source_quote=quote).returning(memories.c.id)).scalar_one()
+        if embedding is not None:
+            c.execute(text("UPDATE memories SET embedding = CAST(:e AS vector) WHERE id = :i"),
+                      {"e": _vec_literal(embedding), "i": i})
+    return i
+
+
+def rows():
+    with get_engine().connect() as c:
+        return c.execute(text("SELECT * FROM memories WHERE user_id = :u AND source = :s ORDER BY id"),
+                         {"u": MARK, "s": imp.SOURCE}).mappings().all()
+
+
+def plan(facts, table=None):
+    return imp.build_plan(MARK, facts, embed=embed_by(table or {}))
+
+
+# ── subjects ─────────────────────────────────────────────────────────────────
+
+def test_self_person_alias_and_cat_are_found_by_code():
+    me = person("Кай", is_self=True)
+    masha = person("Маша Лисова", aliases=["Мышка"])
+    cid = cat("Рыжик")
+    assert (imp.resolve_subject(MARK, "я").kind, imp.resolve_subject(MARK, "я").id) == ("self", me)
+    for about in ("Маша", "Маша Лисова", "Мышка"):
+        s = imp.resolve_subject(MARK, about)
+        assert (s.kind, s.id) == ("person", masha), about
+    assert (imp.resolve_subject(MARK, "Рыжик").kind, imp.resolve_subject(MARK, "Рыжик").id) == ("cat", cid)
+
+
+def test_zero_or_several_matches_are_a_question_and_rejected_cards_are_marked():
+    person("Кай", is_self=True)
+    a, b = person("Игорь"), person("Игорь")
+    gone = person("Пончик", status="rejected")
+    assert imp.resolve_subject(MARK, "Игорь").kind is None
+    assert {c["id"] for c in imp.resolve_subject(MARK, "Игорь").candidates} == {a, b}
+    s = imp.resolve_subject(MARK, "Пончик")
+    assert s.kind is None and s.candidates == [{"type": "person", "id": gone, "name": "Пончик", "rejected": True}]
+    assert imp.resolve_subject(MARK, "Тучка").candidates == []
+
+
+def test_a_name_of_several_words_matches_the_whole_phrase_only():
+    igor = person("Игорь")
+    s = imp.resolve_subject(MARK, "Игорь Тестов")
+    assert s.kind is None and [c["id"] for c in s.candidates] == [igor]           # offered, not chosen
+
+
+def test_kinship_words_use_other_names_and_family_cards():
+    mum = person("Тамара", relation="family", about="мама")
+    gran = person("Нина", aliases=["бабушка"])
+    person("Мама Пончика", relation="friend")
+    assert imp.resolve_subject(MARK, "мама").id == mum
+    assert imp.resolve_subject(MARK, "бабушка").id == gran
+    assert imp.resolve_subject(MARK, "отец").kind is None
+
+
+def test_another_owner_is_never_a_candidate():
+    person("Маша", user=OTHER)
+    assert imp.resolve_subject(MARK, "Маша").candidates == []
+
+
+# ── duplicates and writing ───────────────────────────────────────────────────
+
+def test_dry_plan_writes_nothing_and_apply_writes_pending_rows():
+    me = person("Кай", is_self=True)
+    masha = person("Маша")
+    facts = [fact(1), fact(2, "Маша", "рисует акварелью", "👥 Люди", sources=("проект-один", "проект-два")),
+             fact(3, "Тучка", "незнакомое имя")]
+    p = plan(facts)
+    assert rows() == []
+    assert [x["row"]["n"] for x in p.write] == [1, 2] and [q["n"] for q in p.questions] == [3]
+    assert imp.apply_plan(MARK, p) == 2
+    first, second = rows()
+    assert (first["fact_text"], first["source_quote"], first["review_status"], first["person_id"]) == (
+        "любит чай с мятой", "цитата 1: любит чай с мятой", "pending", me)
+    assert (second["person_id"], second["category"], list(second["import_sources"])) == (
+        masha, "👥 Люди", ["проект-один", "проект-два"])
+    assert second["key_name"].startswith(f"person_{masha}_") and second["related_to"] == "Маша"
+    assert str(first["source_message_date"]) == "2026-03-05"
+    again = plan(facts)
+    assert again.write == [] and again.already == [1, 2]
+
+
+def test_a_cat_fact_gets_the_cat_and_the_closed_block():
+    cid = cat("Рыжик")
+    imp.apply_plan(MARK, plan([fact(1, "Рыжик", "боится пылесоса", "🐾 Коты")]))
+    row = rows()[0]
+    assert (row["cat_id"], row["person_id"], row["cat_block"]) == (cid, None, "unsorted")
+
+
+def test_exact_duplicates_are_counted_and_not_written():
+    me = person("Кай", is_self=True)
+    masha = person("Маша")
+    a = existing("Любит чай с мятой!", person_id=me)
+    b = existing("Маша: рисует акварелью", person_id=masha, related="Маша")
+    c = existing("кофе не пьёт", status="rejected")                    # a refused fact does not come back
+    existing("любит гулять", person_id=masha)                          # the same words about somebody else
+    p = plan([fact(1), fact(2, "Маша", "рисует акварелью"), fact(3, text_="другой пересказ", original="кофе не пьет"),
+              fact(4, text_="любит гулять")])
+    assert p.exact == [{"n": 1, "id": a}, {"n": 2, "id": b}, {"n": 3, "id": c}]
+    assert [x["row"]["n"] for x in p.write] == [4]
+
+
+def test_near_duplicates_are_written_and_reported_with_the_pair():
+    me = person("Кай", is_self=True)
+    near = existing("обожает мятный чай", person_id=me, embedding=vec((1, 1.0)))
+    existing("не выносит жару", person_id=me, embedding=vec((2, 1.0)))
+    p = plan([fact(1, text_="чай с мятой — любимый"), fact(2, text_="выносит жару спокойно")],
+             {"мятой": vec((1, 1.0)), "жару": vec((2, 1.0))})
+    assert p.near == [{"n": 1, "id": near, "cos": 1.0}]                  # the opposite polarity is not a pair
+    assert [x["row"]["n"] for x in p.write] == [1, 2]
+    imp.apply_plan(MARK, p)
+    with get_engine().connect() as c:
+        n = c.execute(text("SELECT count(*) FROM memories WHERE user_id = :u AND source = :s AND embedding IS NOT NULL"),
+                      {"u": MARK, "s": imp.SOURCE}).scalar()
+    assert n == 2
+
+
+def test_apply_refuses_when_embeddings_are_unavailable():
+    person("Кай", is_self=True)
+    p = imp.build_plan(MARK, [fact(1)], embed=lambda texts: [])
+    assert p.near_checked is False
+    with pytest.raises(RuntimeError):
+        imp.apply_plan(MARK, p)
+    assert rows() == []
+
+
+def test_imported_pending_facts_are_not_read_by_search():
+    from core import memory_search as ms
+    person("Кай", is_self=True)
+    imp.apply_plan(MARK, plan([fact(1, text_="зюзябрикс любит чай")]))
+    with get_engine().connect() as c:
+        assert c.execute(text(f"SELECT count(*) FROM memories WHERE user_id = :u AND {ms._FILTERS_SQL}"),
+                         {"u": MARK}).scalar() == 0
+
+
+def test_the_script_is_dry_by_default_and_prints_no_fact_text(tmp_path, capsys, monkeypatch):
+    person("Кай", is_self=True)
+    monkeypatch.setattr(imp, "_embed", lambda texts, input_type="document": [vec((5, 1.0)) for _ in texts])
+    path = tmp_path / "facts.json"
+    path.write_text(json.dumps([fact(1, text_="секретная-формулировка"), fact(2, "Тучка", "вторая-формулировка")]), "utf-8")
+    assert script.main([str(path), "--user-id", MARK]) == 0
+    out = capsys.readouterr().out
+    assert "DRY RUN" in out and "формулировка" not in out and "«Тучка» (1): n = 2" in out and rows() == []
+    assert script.main([str(path), "--user-id", MARK, "--apply"]) == 0
+    assert len(rows()) == 1
+
+
+def test_a_broken_file_is_refused(tmp_path):
+    path = tmp_path / "facts.json"
+    for bad in ({"n": 1}, [{"n": 1}], [fact(1), fact(1)]):
+        path.write_text(json.dumps(bad), "utf-8")
+        with pytest.raises(ValueError):
+            imp.load_facts(str(path))
+
+
+# ── review ───────────────────────────────────────────────────────────────────
+
+def _imported():
+    me = person("Кай", is_self=True)
+    masha = person("Маша")
+    imp.apply_plan(MARK, plan([fact(1), fact(2, "Маша", "рисует", sources=("проект-один", "проект-два")),
+                               fact(3, text_="бегает по утрам", sources=("проект-два",))]))
+    return me, masha
+
+
+def statuses():
+    return [r["review_status"] for r in rows()]
+
+
+def test_groups_by_project_and_by_subject():
+    me, masha = _imported()
+    g = repo.groups(MARK)
+    assert g["pending"] == 3
+    assert {(p["project"], p["pending"]) for p in g["projects"]} == {("проект-один", 2), ("проект-два", 2)}
+    assert [(s["person_id"], s["is_self"], s["pending"]) for s in g["subjects"]] == [(me, True, 2), (masha, False, 1)]
+    assert repo.groups(OTHER) == {"pending": 0, "projects": [], "subjects": []}
+
+
+def test_approve_reject_a_group_and_undo():
+    _, masha = _imported()
+    changed = repo.review(MARK, "approve", project="проект-два")
+    assert len(changed) == 2 and statuses() == ["pending", "confirmed", "confirmed"]
+    assert repo.review(MARK, "reset", ids=changed) == changed and statuses() == ["pending"] * 3
+    assert len(repo.review(MARK, "reject", person_id=masha)) == 1 and statuses() == ["pending", "rejected", "pending"]
+    assert [f["text"] for f in repo.facts(MARK, project="проект-один")] == ["любит чай с мятой"]
+
+
+def test_review_touches_only_imported_rows_of_the_owner():
+    me, _ = _imported()
+    own = existing("обычный факт на проверке", person_id=me, status="pending", source="auto")
+    assert own not in repo.review(MARK, "approve", ids=[own])
+    assert own not in repo.review(MARK, "approve", person_id=me)
+    assert repo.review(OTHER, "reject", ids=[r["id"] for r in rows()]) == []
+    assert repo.review(MARK, "approve") == [] and repo.review(MARK, "reset", project="проект-один") == []
+
+
+def test_review_routes(monkeypatch):
+    from miniapp.backend.app import app
+    from miniapp.backend.auth import current_user_id
+    from miniapp.backend.routes import memory_import as route
+
+    async def user_id(tg_id):
+        return MARK
+
+    monkeypatch.setattr(route, "get_user_id", user_id)
+    app.dependency_overrides[current_user_id] = lambda: 700000795
+    try:
+        _imported()
+        c = TestClient(app)
+        assert c.get("/api/memory/import/groups").json()["pending"] == 3
+        items = c.get("/api/memory/import/facts", params={"project": "проект-два"}).json()["facts"]
+        assert [(f["about"], f["text"]) for f in items] == [("Маша", "рисует"), ("я", "бегает по утрам")]
+        r = c.post("/api/memory/import/review", json={"action": "approve", "ids": [items[0]["id"]]})
+        assert r.json() == {"changed": 1, "ids": [items[0]["id"]]}
+        for body in ({"action": "approve"}, {"action": "reset", "project": "проект-два"}, {"action": "erase", "ids": [1]}):
+            assert c.post("/api/memory/import/review", json=body).status_code == 422
+    finally:
+        app.dependency_overrides.pop(current_user_id, None)
+    assert TestClient(app).get("/api/memory/import/groups").status_code == 401

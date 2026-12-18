@@ -1,0 +1,262 @@
+"""core/memory_import.py — import of facts exported from another assistant into Memory (#389, ADR-0053).
+
+No LLM. Code finds the subject of each fact (the owner card, a person, a cat); zero or several matches become a question and
+the fact is not written. An exact duplicate of a Memory fact is not written; a fact close in meaning is written and reported
+as a pair. Every written row is `review_status = 'pending'`, `source = 'import_claude'`: bots and search do not use it until
+the owner confirms it in the Mini App.
+
+Input: a JSON list of {n, about, category, fact, original, sources: [str], stated_at: "YYYY-MM-DD" | ""}.
+"""
+from __future__ import annotations
+
+import json
+import re
+from dataclasses import dataclass, field
+from datetime import date
+from typing import Any, Callable, Dict, List, Optional, Sequence
+
+from sqlalchemy import text
+
+from core.cats import cat_fact_key
+from core.db import get_engine
+from core.memory_routing import _SELF_WORDS
+from core.people import fact_hash, guess_fact_type, norm_forms, owner_fact, strip_name_prefix
+from core.rag import _embed, _vec_literal
+from core.repos import pg_cats_repo, pg_people_repo
+from core.repos.memories_table import memories
+from core.self_dedup import DEFAULT_THRESHOLD, polarity
+
+SOURCE = "import_claude"
+NEAR_THRESHOLD = DEFAULT_THRESHOLD      # the same cosine as the "similar facts" screen (0.90), same polarity only
+EMBED_BATCH = 128
+_FIELDS = ("n", "about", "category", "fact", "original", "sources", "stated_at")
+
+# A word of kinship is not a name: it is looked up in other names and in family cards that describe themselves with it.
+_KIN = {
+    "мама": r"мам|мать|матер", "мать": r"мам|мать|матер", "папа": r"пап|отец|отц", "отец": r"пап|отец|отц",
+    "бабушка": r"бабушк|бабул", "дедушка": r"дедушк|дедул|\bдед\b", "брат": r"\bбрат", "сестра": r"сестр",
+}
+
+
+def load_facts(path: str) -> List[Dict[str, Any]]:
+    with open(path, encoding="utf-8") as f:
+        data = json.load(f)
+    if not isinstance(data, list):
+        raise ValueError("facts file: a JSON list is expected")
+    seen = set()
+    for row in data:
+        missing = [k for k in _FIELDS if k not in row]
+        if missing:
+            raise ValueError(f"facts file: a row lacks {', '.join(missing)}")
+        if row["n"] in seen:
+            raise ValueError("facts file: `n` is not unique")
+        seen.add(row["n"])
+    return data
+
+
+# ── subjects ─────────────────────────────────────────────────────────────────
+
+@dataclass
+class Subject:
+    kind: Optional[str] = None              # 'self' | 'person' | 'cat'; None = a question
+    id: Optional[int] = None
+    name: str = ""
+    candidates: List[Dict[str, Any]] = field(default_factory=list)   # {type, id, name, rejected}
+
+    @property
+    def person_id(self) -> Optional[int]:
+        return self.id if self.kind in ("self", "person") else None
+
+    @property
+    def cat_id(self) -> Optional[int]:
+        return self.id if self.kind == "cat" else None
+
+
+def _mention_forms(about: str) -> List[str]:
+    """A name of several words is matched as a whole phrase only: word by word it would reach every namesake."""
+    forms = norm_forms(about)
+    return forms[:1] if len(about.split()) > 1 else forms
+
+
+def _match(user_id: str, table: str, forms: List[str], *, rejected: bool) -> List[Dict[str, Any]]:
+    if not forms:
+        return []
+    extra = " AND NOT is_self" if table == "people" else ""
+    op = "=" if rejected else "<>"
+    with get_engine().connect() as c:
+        rows = c.execute(text(
+            f"SELECT id, name FROM {table} WHERE user_id = :u AND status {op} 'rejected'{extra} "
+            "AND aliases_norm && CAST(:f AS text[]) ORDER BY id"), {"u": user_id, "f": forms}).all()
+    kind = "person" if table == "people" else "cat"
+    return [{"type": kind, "id": r.id, "name": r.name, "rejected": rejected} for r in rows]
+
+
+def _kin(user_id: str, kin: str, *, rejected: bool) -> List[Dict[str, Any]]:
+    """A card that IS that relative: its name or a whole other name is the word, or it is a family card that describes itself
+    with it. A word inside a longer name («мама Пончика») does not count."""
+    op = "=" if rejected else "<>"
+    with get_engine().connect() as c:
+        rows = c.execute(text(
+            f"SELECT id, name FROM people WHERE user_id = :u AND status {op} 'rejected' AND NOT is_self AND ("
+            "EXISTS (SELECT 1 FROM unnest(array_append(aliases, name)) AS nm WHERE replace(lower(trim(nm)), 'ё', 'е') = :w) "
+            "OR (relation = 'family' AND lower(COALESCE(about, '')) ~ :rx)) ORDER BY id"),
+            {"u": user_id, "w": kin, "rx": _KIN[kin].replace(r"\b", r"\y")}).all()
+    return [{"type": "person", "id": r.id, "name": r.name, "rejected": rejected} for r in rows]
+
+
+def resolve_subject(user_id: str, about: str) -> Subject:
+    word = " ".join((about or "").lower().replace("ё", "е").split())
+    if word in _SELF_WORDS:
+        me = pg_people_repo.find_self(user_id)
+        return Subject("self", me["id"], me["name"]) if me else Subject()
+    forms = _mention_forms(about)
+
+    def find(rejected: bool) -> List[Dict[str, Any]]:
+        if word in _KIN:                                    # never a cat
+            return _kin(user_id, word, rejected=rejected)
+        return _match(user_id, "people", forms, rejected=rejected) + _match(user_id, "cats", forms, rejected=rejected)
+
+    live = find(False)
+    if len(live) == 1:
+        one = live[0]
+        return Subject(one["type"], one["id"], one["name"])
+    candidates = live + find(True)
+    if not candidates and len(about.split()) > 1:           # nobody by the whole name: offer the cards sharing a word
+        words = norm_forms(about)[1:]
+        candidates = _match(user_id, "people", words, rejected=False) + _match(user_id, "cats", words, rejected=False)
+    return Subject(candidates=candidates)
+
+
+# ── duplicates ───────────────────────────────────────────────────────────────
+
+def normalize(value: str) -> str:
+    return " ".join(re.sub(r"[^\w\s]", " ", (value or "").lower().replace("ё", "е")).split())
+
+
+def _same_subject_sql() -> str:
+    return ("(m.person_id = CAST(:p AS bigint) OR m.cat_id = CAST(:c AS bigint) "
+            "OR (m.person_id IS NULL AND m.cat_id IS NULL))")
+
+
+def _existing_texts(user_id: str) -> List[Any]:
+    """Every live Memory row but the imported ones, the rejected too: a fact the owner refused does not come back."""
+    with get_engine().connect() as c:
+        return c.execute(text(
+            "SELECT id, fact_text, source_quote, related_to, person_id, cat_id FROM memories "
+            "WHERE user_id = :u AND NOT is_archived AND COALESCE(source, '') <> :s AND fact_text <> ''"),
+            {"u": user_id, "s": SOURCE}).all()
+
+
+def find_exact(rows: Sequence[Any], subject: Subject, fact: str, original: str) -> Optional[int]:
+    wanted = {normalize(fact), normalize(original)} - {""}
+    for r in rows:
+        if (r.person_id or r.cat_id) and (r.person_id, r.cat_id) != (subject.person_id, subject.cat_id):
+            continue
+        names = [n.strip() for n in (r.related_to or "").split(" | ") if n.strip()]
+        bare = strip_name_prefix(r.fact_text, names[0], names[1:]) if names else r.fact_text
+        if wanted & {normalize(r.fact_text), normalize(bare), normalize(r.source_quote or "")}:
+            return int(r.id)
+    return None
+
+
+def find_near(user_id: str, subject: Subject, fact: str, vector: Sequence[float]) -> List[Dict[str, Any]]:
+    """The closest facts of the same subject (or of nobody): [{id, cos}], best first, same polarity, cos ≥ 0.80."""
+    with get_engine().connect() as c:
+        rows = c.execute(text(
+            "SELECT m.id, m.fact_text, 1 - (m.embedding <=> CAST(:e AS vector)) AS cos FROM memories m "
+            "WHERE m.user_id = :u AND NOT m.is_archived AND m.embedding IS NOT NULL AND COALESCE(m.source, '') <> :s "
+            f"AND {_same_subject_sql()} ORDER BY m.embedding <=> CAST(:e AS vector) LIMIT 5"),
+            {"u": user_id, "e": _vec_literal(vector), "s": SOURCE, "p": subject.person_id, "c": subject.cat_id}).all()
+    want = polarity(fact)
+    return [{"id": int(r.id), "cos": float(r.cos)} for r in rows if float(r.cos) >= 0.80 and polarity(r.fact_text) == want]
+
+
+# ── plan and write ───────────────────────────────────────────────────────────
+
+def build_key(subject: Subject, fact: str) -> str:
+    if subject.kind == "cat":
+        return cat_fact_key(subject.cat_id, guess_fact_type(fact), fact)
+    return f"person_{subject.person_id}_{guess_fact_type(fact)}_{fact_hash(fact)}"
+
+
+@dataclass
+class Plan:
+    write: List[Dict[str, Any]] = field(default_factory=list)       # {row, subject, key, vector}
+    questions: List[Dict[str, Any]] = field(default_factory=list)   # {n, about, candidates}
+    exact: List[Dict[str, int]] = field(default_factory=list)       # {n, id}
+    near: List[Dict[str, Any]] = field(default_factory=list)        # {n, id, cos}
+    already: List[int] = field(default_factory=list)                # n: a row with this key exists
+    near_checked: bool = True
+    closest: List[float] = field(default_factory=list)              # best cosine of each fact, to judge the threshold
+
+
+def build_plan(user_id: str, facts: Sequence[Dict[str, Any]],
+               embed: Optional[Callable[[List[str]], List[List[float]]]] = None) -> Plan:
+    embed = embed or (lambda texts: _embed(texts, input_type="document"))
+    plan = Plan()
+    existing = _existing_texts(user_id)
+    with get_engine().connect() as c:
+        keys = {r[0] for r in c.execute(text(
+            "SELECT key_name FROM memories WHERE user_id = :u AND NOT is_archived"), {"u": user_id})}
+    subjects: Dict[str, Subject] = {}
+    fresh: List[Dict[str, Any]] = []
+    for row in facts:
+        about, fact = row["about"], (row["fact"] or "").strip()
+        subject = subjects.setdefault(about, resolve_subject(user_id, about))
+        if not subject.kind or not fact:
+            plan.questions.append({"n": row["n"], "about": about, "candidates": subject.candidates})
+            continue
+        duplicate = find_exact(existing, subject, fact, row["original"])
+        if duplicate:
+            plan.exact.append({"n": row["n"], "id": duplicate})
+            continue
+        key = build_key(subject, fact)
+        if key in keys:
+            plan.already.append(row["n"])
+            continue
+        keys.add(key)
+        fresh.append({"row": row, "subject": subject, "key": key, "vector": None})
+
+    for start in range(0, len(fresh), EMBED_BATCH):
+        chunk = fresh[start:start + EMBED_BATCH]
+        texts = [owner_fact(x["row"]["fact"].strip(), x["subject"].name, x["subject"].person_id) for x in chunk]
+        vectors = embed(texts)
+        if len(vectors) != len(chunk):
+            plan.near_checked = False
+            continue
+        for item, vector in zip(chunk, vectors):
+            item["vector"] = vector
+            found = find_near(user_id, item["subject"], item["row"]["fact"], vector)
+            if found:
+                plan.closest.append(found[0]["cos"])
+                if found[0]["cos"] >= NEAR_THRESHOLD:
+                    plan.near.append({"n": item["row"]["n"], "id": found[0]["id"], "cos": round(found[0]["cos"], 3)})
+    plan.write = fresh
+    return plan
+
+
+def _stated(value: str) -> Optional[date]:
+    try:
+        return date.fromisoformat((value or "")[:10])
+    except ValueError:
+        return None
+
+
+def apply_plan(user_id: str, plan: Plan) -> int:
+    """All rows in one transaction. Refuses a plan whose near-duplicates were not checked."""
+    if not plan.near_checked:
+        raise RuntimeError("near duplicates were not checked (embeddings unavailable): nothing written")
+    with get_engine().begin() as c:
+        for item in plan.write:
+            row, subject = item["row"], item["subject"]
+            new_id = c.execute(memories.insert().values(
+                fact_text=row["fact"].strip(), key_name=item["key"], category=row["category"], scope="global",
+                source=SOURCE, related_to=subject.name, is_current=True, is_archived=False, user_id=user_id,
+                person_id=subject.person_id, cat_id=subject.cat_id, cat_block="unsorted" if subject.cat_id else None,
+                review_status="pending", source_quote=(row["original"] or "").strip() or None,
+                source_message_date=_stated(row["stated_at"]), import_sources=list(row["sources"] or []),
+            ).returning(memories.c.id)).scalar_one()
+            if item["vector"] is not None:
+                c.execute(text("UPDATE memories SET embedding = CAST(:e AS vector) WHERE id = :i"),
+                          {"e": _vec_literal(item["vector"]), "i": new_id})
+    return len(plan.write)

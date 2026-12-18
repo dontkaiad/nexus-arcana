@@ -17,6 +17,7 @@ import { apiGet, apiPost, apiDelete, apiPatch, apiStream, flushOfflineQueue, out
 import { SelfListCard, SelfDetailHeader } from "./components/self/SelfClientCard.jsx";
 import ErrorBoundary from "./components/ErrorBoundary.jsx";
 import PeopleTab from "./people/PeopleTab.jsx";
+import ImportReview from "./people/ImportReview.jsx";
 import PersonCard from "./people/PersonCard.jsx";
 import CatsTab from "./cats/CatsTab.jsx";
 import { provenanceLine } from "./people/ui.js";
@@ -3222,6 +3223,8 @@ function NxMemory({ s, openAdhd, openClientFromPeople }) {
   const peopleDisp = useApi("/api/people/alias-disputes");
   const [catsOpen, setCatsOpen] = useState(false);
   const catsAll = useApi("/api/cats");
+  const [importOpen, setImportOpen] = useState(false);   // проверка импортированных фактов пачками
+  const imported = useApi("/api/memory/import/groups");
   // Разделы Памяти по субъекту: Я · Люди · Коты · Разное (счётчики из /api/memory/sections)
   const secs = useApi("/api/memory/sections");
   const [section, setSection] = useState(() => {
@@ -3306,6 +3309,14 @@ function NxMemory({ s, openAdhd, openClientFromPeople }) {
           ))}
         </div>
       )}
+      {!q && imported.data?.pending > 0 && (
+        <Glass s={s} accent={s.acc} onClick={() => setImportOpen(true)} style={{ padding: "10px 14px" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+            <div style={{ fontSize: fs(13), color: s.text, fontWeight: 600 }}>📥 Импорт на проверке: {imported.data.pending}</div>
+            <ChevronRight size={fs(16)} color={s.tS} />
+          </div>
+        </Glass>
+      )}
       {!q && section === "me" && (
         secs.data?.me?.id
           ? <PersonCard key={secs.data.me.id} embedded s={s} Sheet={Sheet} id={secs.data.me.id}
@@ -3352,6 +3363,10 @@ function NxMemory({ s, openAdhd, openClientFromPeople }) {
         </div>
       </Glass>
       )}
+      {importOpen && createPortal(
+        <div className="day" style={{ fontFamily: B }}>
+          <ImportReview s={s} onClose={() => { setImportOpen(false); imported.refetch(); secs.refetch(); peoplePending.refetch(); refetch(); }} />
+        </div>, document.body)}
       {catsOpen && createPortal(
         <div className="day" style={{ fontFamily: B }}>
           <CatsTab s={s} Sheet={Sheet} onClose={() => setCatsOpen(false)} onChanged={() => { catsAll.refetch(); refetch(); }} />

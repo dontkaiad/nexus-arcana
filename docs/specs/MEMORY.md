@@ -13,6 +13,7 @@
 > (+ #380: table `mcp_memory_writes` (journal of MCP writes, migration `f2b4c6d8e0a1`) and `source = 'mcp'`, ADR-0049.)
 > (+ #384: `source = 'mcp_observation'` and the route `POST /api/mcp/memory/propose`, ADR-0050.)
 > (+ #388: the `kai-mcp` token uses the trusted profile `TrustedScope`; the answer carries `owner` (city, zone, local time).)
+> (+ #389: column `memories.import_sources` (migration `e5a7b9c1d3f4`), `source = 'import_claude'`, ADR-0053.)
 > Update this spec in the same PR that changes the memory schema or search strategy.
 
 > Source of truth is the code, not Notion specs. Every statement is
@@ -490,6 +491,15 @@ topics and key as `remember`, and the row is always
 `rejected`, only for `source = 'mcp_observation'`), a later press changes nothing, and a confirmed fact is indexed then. Search reads
 `confirmed` only, so `pending` and `rejected` are invisible to it. Limit: 10 proposals per day, separate from `remember`. See ADR-0050.
 
+## Import of exported facts (ADR-0053)
+
+`scripts/import_claude_memory.py` (dry run by default) reads a JSON list of facts exported from another assistant. `core/memory_import.py`
+finds the subject by code (owner card, person, cat; zero or several matches → a question, nothing written), skips exact duplicates,
+reports facts close in meaning (cosine ≥ the threshold of `core/self_dedup.py`) and writes the rest with `source = 'import_claude'`,
+`review_status = 'pending'`, `source_quote`, `import_sources` (source projects, NULL for every other row) and a code-built key.
+Review: `GET /api/memory/import/groups`, `GET /api/memory/import/facts`, `POST /api/memory/import/review` (approve / reject a list or a
+whole group; `reset` of given ids is the undo); the screen is `miniapp/frontend/src/people/ImportReview.jsx`. See ADR-0053.
+
 ## Verify against code
 
 - `core/memory_mcp_scope.py`, `miniapp/backend/mcp_memory_auth.py`, `miniapp/backend/routes/mcp_memory.py` — MCP read access (#379)
@@ -502,6 +512,8 @@ topics and key as `remember`, and the row is always
 - `core/mcp_memory.py` (`propose`, `decide_observation`), `core/repos/pg_mcp_memory_repo.py` (`propose_fact`, `decide_observation`),
   `miniapp/backend/routes/mcp_memory_write.py` (`/mcp/memory/propose`), `nexus/handlers/memory.py` (`cb_mcp_obs`) — observations (#384)
 - `tests/test_mcp_memory_propose.py` — observation rules, buttons, repeat, limit, logs (#384)
+- `core/memory_import.py`, `scripts/import_claude_memory.py`, `core/repos/pg_memory_import_repo.py`, `miniapp/backend/routes/memory_import.py`,
+  `alembic/versions/e5a7b9c1d3f4_memories_import_sources.py`, `tests/test_memory_import.py` — import and its review (#389)
 - `alembic/versions/j0c1d2e3f4g5_core_memories_pg.py` — table migration
 - `alembic/versions/bc23de45f012_drop_memories_value_text.py` — `value_text` dropped (#146)
 - `alembic/versions/cd34ef56a1b2_drop_dead_notion_id_columns.py` — `notion_id` dropped (#149)

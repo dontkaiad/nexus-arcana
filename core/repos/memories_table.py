@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from sqlalchemy import (
-    BigInteger, Boolean, Column, Date, Index, Integer, MetaData, Table, Text,
+    ARRAY, BigInteger, Boolean, Column, Date, Index, Integer, MetaData, Table, Text,
     TIMESTAMP, text,
 )
 
@@ -46,6 +46,8 @@ memories = Table(
     Column("last_mention_date",   Date),
     # скрытый дубль: id факта, в который он объединён (миграция *_memories_merged_into); сам дубль is_archived
     Column("merged_into",         BigInteger),
+    # проекты-источники импортированного факта (миграция *_memories_import_sources); NULL у всех остальных строк
+    Column("import_sources",      ARRAY(Text)),
     Column("review_status",  Text,       nullable=False, server_default=text("'confirmed'")),
     Column("created_at",     TIMESTAMP(timezone=True), server_default=text("now()")),
     Column("updated_at",     TIMESTAMP(timezone=True), server_default=text("now()")),
