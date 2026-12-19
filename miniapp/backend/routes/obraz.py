@@ -125,6 +125,14 @@ class TargetLinkBody(_Body):
     qty: Optional[int] = None
 
 
+class TargetBody(_Body):
+    category: Optional[str] = None
+    spec: Optional[str] = None
+    target_qty: Optional[int] = None
+    note: Optional[str] = None
+    type: Optional[str] = None
+
+
 class LookBody(_Body):
     scenario: Optional[str] = None
     seasons: Optional[List[str]] = None
@@ -368,6 +376,25 @@ async def guides(user_id: str = Depends(_owner)) -> Dict[str, Any]:
 async def targets(user_id: str = Depends(_owner)) -> Dict[str, Any]:
     rows = await _run(repo.list_targets, user_id)
     return {"total": len(rows), "targets": rows}
+
+
+@router.post("/obraz/targets", status_code=201)
+async def create_target(body: TargetBody, user_id: str = Depends(_owner)) -> Dict[str, Any]:
+    """A point of the wardrobe plan made in the Atelier."""
+    return await _run(repo.create_target, user_id, body.sent())
+
+
+@router.patch("/obraz/targets/{target_id}")
+async def update_target(target_id: int, body: TargetBody, user_id: str = Depends(_owner)) -> Dict[str, Any]:
+    """A change by hand: the import no longer changes this target or brings back its old name."""
+    return _found(await _run(repo.update_target, user_id, target_id, body.sent()), "target")
+
+
+@router.delete("/obraz/targets/{target_id}")
+async def remove_target(target_id: int, user_id: str = Depends(_owner)) -> Dict[str, Any]:
+    """The target leaves the plan; its things stay, only their counting towards it goes."""
+    _found(await _run(repo.remove_target, user_id, target_id), "target")
+    return {"ok": True}
 
 
 @router.put("/obraz/targets/{target_id}/items/{item_id}")

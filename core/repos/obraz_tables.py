@@ -1,7 +1,7 @@
 """core/repos/obraz_tables.py — SQLAlchemy Core tables of the wardrobe / care domain (Atelier).
 
-Mirrors Alembic migrations a6c8d0e2f457, b7d9e1f3a568 and c8e0f2a4b679. Enumerations live here: the repo validates against them,
-the migration repeats them as CHECK constraints.
+Mirrors Alembic migrations a6c8d0e2f457, b7d9e1f3a568, c8e0f2a4b679 and the later obraz ones. Enumerations live
+here: the repo validates against them, the migration repeats them as CHECK constraints.
 """
 from __future__ import annotations
 
@@ -282,6 +282,9 @@ obraz_import_staging = Table(
     UniqueConstraint("source_id", "fragment_hash", name="uq_obraz_import_staging_fragment"),
 )
 
+# A point of the wardrobe plan: how many of something the owner wants. `category` is its name. `type`: the part of
+# the Atelier (ITEM_TYPES), none for an old imported one. `import_key`: the name the import knows it by, frozen at
+# the first change by hand; `removed_at`: removed by the owner, the import does not bring it back (b916c3e8d2f4).
 obraz_targets = Table(
     "obraz_targets", metadata,
     _id(), _owner(),
@@ -289,6 +292,9 @@ obraz_targets = Table(
     Column("spec",       Text),
     Column("target_qty", Integer, nullable=False),
     Column("note",       Text),
+    Column("type",       Text),
+    Column("import_key", Text),
+    Column("removed_at", TIMESTAMP(timezone=True)),
     _object("attrs"),
     _trust(),
     _source(),

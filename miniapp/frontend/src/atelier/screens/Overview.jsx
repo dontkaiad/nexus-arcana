@@ -1,8 +1,7 @@
-import React, { useState } from "react";
-import { api } from "../api.js";
-import { AVAILABILITY, PRIORITIES, TYPES, costText, itemsWord, money, sumText, targetCandidates, targetLabel } from "../logic.js";
-import Select from "../Select.jsx";
-import { Dot, Empty, ErrorNote, Icon, PageTitle, PaletteBar, SectionTitle } from "../ui.jsx";
+import React from "react";
+import { AVAILABILITY, PRIORITIES, TYPES, costText, itemsWord, money, sumText } from "../logic.js";
+import Target from "../Target.jsx";
+import { Dot, Empty, Icon, PageTitle, PaletteBar, SectionTitle } from "../ui.jsx";
 
 function Metric({ label, value, note, accent }) {
   return (
@@ -20,55 +19,6 @@ function Panel({ title, children, className = "" }) {
       <SectionTitle>{title}</SectionTitle>
       {children}
     </section>
-  );
-}
-
-/** A wardrobe target that is not met yet: what was counted towards it and what is still to be bought.
- *  The owner counts a thing by hand or takes it out; a hand link wins over the import. */
-function Target({ target, items, changed, onOpen }) {
-  const [error, setError] = useState("");
-  const candidates = targetCandidates(target, items);
-  const path = (id) => `/targets/${target.id}/items/${id}`;
-  async function run(call) {
-    setError("");
-    try { await call(); await changed(); } catch (err) { setError(err.message); }
-  }
-  const takeOut = (thing) => (
-    <button type="button" className="icon-btn" aria-label={`Не засчитывать «${thing.name}»`}
-      onClick={() => run(() => api(path(thing.id), { method: "DELETE" }))}>
-      <Icon name="close" size={18} />
-    </button>
-  );
-  return (
-    <div className="target">
-      <span className="grow min0">
-        <span className="line-name">{targetLabel(target)}</span>
-        {target.counted.length ? <span className="line-sub">засчитано:</span> : null}
-        {target.counted.map((i) => (
-          <span className="analog-row" key={i.id}>
-            <button type="button" className="tag tag-accent" onClick={() => onOpen(i.id)}>{i.qty > 1 ? `${i.name} ×${i.qty}` : i.name}</button>
-            {takeOut(i)}
-          </span>
-        ))}
-        {target.note ? <span className="line-sub">{target.note}</span> : null}
-        {target.attrs.links_note ? <span className="line-sub">{target.attrs.links_note}</span> : null}
-        {target.buy.map((i) => (
-          <span className="analog-row" key={i.id}>
-            <button type="button" className="more buy" onClick={() => onOpen(i.id)}>
-              купить: {i.purchase_no ? `№ ${i.purchase_no} · ` : ""}{i.name}
-            </button>
-            {takeOut(i)}
-          </span>
-        ))}
-        {candidates.length ? (
-          <Select label={`Засчитать в «${targetLabel(target)}»`} quietLabel value="" placeholder="+ засчитать вещь…"
-            options={candidates.map((i) => ({ value: String(i.id), label: i.state === "wishlist" ? `${i.name} · вишлист` : i.name }))}
-            onChange={(id) => run(() => api(path(id), { method: "PUT" }))} />
-        ) : null}
-        <ErrorNote>{error}</ErrorNote>
-      </span>
-      <span className="badge nowrap">есть {target.have} из {target.target_qty}</span>
-    </div>
   );
 }
 
@@ -134,6 +84,7 @@ export default function Overview({ summary, items, changed, onOpen, onAdd }) {
             <Panel title="Чего не хватает">
               {unmet.map((target) => <Target key={target.id} target={target} items={items} changed={changed} onOpen={onOpen} />)}
               {targets.length && !unmet.length ? <p className="muted">По плану гардероба всё есть.</p> : null}
+              <a className="more" href="#/plan">{targets.length ? "Весь план: править пункты" : "Составить план гардероба"}</a>
               {targets.length && missing.wishlist.length ? <div className="label sub-label">Из вишлиста</div> : null}
               {missing.wishlist.length ? missing.wishlist.slice(0, 5).map((item) => (
                 <button type="button" className="line-btn" key={item.id} onClick={() => onOpen(item.id)}>

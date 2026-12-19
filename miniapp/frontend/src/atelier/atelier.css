@@ -312,6 +312,7 @@ a.tag, button.tag { min-height: 44px; }
 .sub-label { margin-top: 12px; }
 .more.buy { display: flex; width: 100%; padding: 4px 0; text-align: left; }
 .target .analog-row { flex-wrap: nowrap; }
+.plan { display: flex; flex-direction: column; gap: 16px; }
 .target .analog-row .more.buy { width: auto; flex: 1 1 auto; min-width: 0; }
 .rejected { margin-top: 16px; }
 @media (min-width: 1100px) { .only-narrow { display: none; } }
