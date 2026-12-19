@@ -18,10 +18,11 @@ function place(trigger) {
 }
 
 /** The only dropdown of the dashboard. A panel under the field; a bottom sheet on a phone.
- *  options: [{value, label}]; value: string, or an array with `multiple`; action: {label, onSelect} ("+ new …"). */
+ *  options: [{value, label}]; value: string, or an array with `multiple`; action: {label, onSelect} ("+ new …").
+ *  quietLabel: the label is read out but not shown (the row around the field already names it). */
 export default function Select({
   label, value, onChange, options, multiple = false, placeholder = "не выбрано", emptyText = "Пока пусто",
-  action, hint, wide,
+  action, hint, wide, quietLabel = false,
 }) {
   const phone = useMediaQuery("(max-width: 700px)");
   const [open, setOpen] = useState(false);
@@ -189,7 +190,7 @@ export default function Select({
 
   return (
     <div className={wide ? "field field-wide select" : "field select"} ref={root}>
-      <label id={`${id}-label`} htmlFor={`${id}-trigger`}>{label}</label>
+      <label id={`${id}-label`} htmlFor={`${id}-trigger`} className={quietLabel ? "sr-only" : undefined}>{label}</label>
       <button type="button" ref={trigger} id={`${id}-trigger`} className="select-trigger" aria-haspopup="listbox"
         aria-expanded={open} aria-controls={open ? `${id}-list` : undefined} aria-labelledby={`${id}-label ${id}-value`}
         onClick={() => (open ? close() : show())} onKeyDown={onTriggerKey}>
