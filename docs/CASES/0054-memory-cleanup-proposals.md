@@ -22,14 +22,20 @@ under the wrong subject. Deciding row by row does not happen.
    - a fact the model left out of its group gets a proposal of its own on the same card.
 3. **`--apply` stores proposals only** (`memory_cleanup_groups`), and only where there is something to decide: facts
    becoming one, another subject, the owner's feelings, or `stale`. A reworded or re-categorised single fact gets no
-   proposal and stays in the per-fact lists, where a whole group can be confirmed at once. No fact changes.
-4. **The owner decides** on the review screen: accept, edit the text, move to another person, reject, undo. Accepting makes
+   proposal and stays in the per-fact lists, where a whole group can be confirmed at once. No fact text or status changes.
+   Every fact that got an answer is marked with its state (`memories.cleanup_mark`: a hash of text, category and subject)
+   and is not sent to the model again, dry run included, until that state changes. A fact of a failed call stays unmarked.
+4. **The owner decides** on the review screen: accept, edit the text, move to another person, reject the proposal, reject
+   the facts, undo. Rejecting the proposal changes no fact: they return to the per-fact lists as they were and stay marked.
+   Rejecting the facts is a separate button, the same decision as in those lists. Accepting makes
    a confirmed fact (`source = 'memory_cleanup'`) and hides the sources under it with `merged_into`, the mechanism of the
    "similar facts" screen. A single fact with unchanged text and category is confirmed in place.
 5. A proposal lives only while all its sources are pending; while it lives, those facts are not in the per-fact lists.
 
 ## Rejected alternatives
 
+- **A mark as a flag or a timestamp** — it would have to be cleared by every place that edits a fact. A hash of the state
+  needs no cooperation from them.
 - **The model groups and merges by itself over all facts of a person** — long prompts, ids get lost, and a wrong merge is
   hard to see. Grouping by vectors is free and repeatable.
 - **Apply proposals automatically when `subject_ok` and not `stale`** — the facts are about real people; a wrong summary
@@ -42,5 +48,6 @@ under the wrong subject. Deciding row by row does not happen.
 - The length rule is coarse: a true merge of two short facts can be longer than the limit and is then left as two rows.
   Leaving facts apart is cheaper to fix than a merge of different things.
 - The `stale` markers miss states worded without them; the owner still reads every fact.
-- Proposals cost tokens even if the owner rejects them. A fact without a proposal is asked about again on the next
-  `--apply` run.
+- Proposals cost tokens even if the owner rejects them.
+- A marked fact is not compared with facts imported later, so a new repeat of it gets no merge proposal. Comparing them
+  would send the old fact again. The import itself still names near-duplicates (ADR-0053).

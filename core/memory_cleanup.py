@@ -3,7 +3,8 @@
 Grouping is code (stored embeddings, complete link). Facts close enough (THRESHOLD, same polarity) form a group with one
 summary; similar but different groups (RELATED) only share a card. The summary is a model call with the role `parse`, and
 code checks it: category from the list, ids of the group, no number that the sources do not have, not much longer than the
-longest source (else these are different facts), `stale` only for an undated state. Nothing is written here."""
+longest source (else these are different facts), `stale` only for an undated state. A processed fact is marked with its
+state and is not sent again until that state changes. Nothing is written here."""
 from __future__ import annotations
 
 import asyncio
@@ -30,6 +31,9 @@ _STATE = re.compile(r"\b(?:сейчас|пока|на данный момент|
 _DATED = re.compile(r"\b(?:19|20)\d\d\b|\b\d{1,2}[./]\d{1,2}\b|\b(?:январ|феврал|апрел|июн|июл|август|сентябр|октябр|ноябр|декабр)|"
                     r"\b(?:марта|марте|мая|мае)\b", re.I)
 CONCURRENCY = 4
+# The state of the memories row `m` as the model sees it: text, category and subject. `m.cleanup_mark` keeps the processed one.
+MARK_SQL = ("md5(concat_ws(chr(31), m.fact_text, m.category, COALESCE(m.person_id::text, ''), COALESCE(m.cat_id::text, ''), "
+            "CASE WHEN m.person_id IS NULL AND m.cat_id IS NULL THEN m.related_to ELSE '' END))")
 CATEGORIES: List[str] = ["👥 Люди"] + [c for c in SELF_CATEGORIES if not c.startswith("❓")]
 
 SYSTEM = """Ты собираешь из нескольких записей памяти Кай ОДИН итоговый факт. Все записи отнесены к одному субъекту, он назван в начале.
@@ -60,6 +64,8 @@ class Fact:
     cat_id: Optional[int]
     subject: str
     is_self: bool
+    mark: str = ""                      # MARK_SQL of the row as it was read
+    done: bool = False                  # processed earlier and not changed since
 
 
 @dataclass
@@ -75,17 +81,20 @@ class Proposal:
     card_id: int = 0
 
 
-def pending_facts(user_id: str, sources: Sequence[str], *, skip_ids: Sequence[int] = ()) -> List[Fact]:
+def pending_facts(user_id: str, sources: Sequence[str], *, skip_ids: Sequence[int] = (),
+                  new_only: bool = False) -> List[Fact]:
+    """`new_only` leaves out the facts processed earlier in their present state."""
     with get_engine().connect() as c:
         rows = c.execute(text(
             "SELECT m.id, m.fact_text, m.source_quote, m.category, m.source_message_date, m.person_id, m.cat_id, "
-            "COALESCE(p.name, ct.name, m.related_to, '') AS subject, COALESCE(p.is_self, false) AS is_self "
+            "COALESCE(p.name, ct.name, m.related_to, '') AS subject, COALESCE(p.is_self, false) AS is_self, "
+            f"{MARK_SQL} AS mark, COALESCE(m.cleanup_mark = {MARK_SQL}, false) AS done "
             "FROM memories m LEFT JOIN people p ON p.id = m.person_id LEFT JOIN cats ct ON ct.id = m.cat_id "
             "WHERE m.user_id = :u AND m.source = ANY(:s) AND m.review_status = 'pending' AND NOT m.is_archived "
             "AND m.fact_text <> '' AND NOT (m.id = ANY(CAST(:skip AS bigint[]))) ORDER BY m.id"),
             {"u": user_id, "s": list(sources), "skip": list(skip_ids)}).all()
     return [Fact(r.id, r.fact_text, r.source_quote or "", r.category, r.source_message_date, r.person_id, r.cat_id,
-                 r.subject, r.is_self) for r in rows]
+                 r.subject, r.is_self, r.mark, r.done) for r in rows if not (new_only and r.done)]
 
 
 def similar_pairs(user_id: str, ids: Sequence[int], threshold: float) -> List[Tuple[int, int, float]]:
@@ -128,8 +137,8 @@ def card_groups(groups: Sequence[Sequence[Fact]], pairs: Sequence[Tuple[int, int
 
 
 def build_cards(user_id: str, sources: Sequence[str], *, threshold: float = THRESHOLD, related: float = RELATED,
-                skip_ids: Sequence[int] = ()) -> List[List[List[Fact]]]:
-    facts = pending_facts(user_id, sources, skip_ids=skip_ids)
+                skip_ids: Sequence[int] = (), new_only: bool = False) -> List[List[List[Fact]]]:
+    facts = pending_facts(user_id, sources, skip_ids=skip_ids, new_only=new_only)
     pairs = similar_pairs(user_id, [f.id for f in facts], min(related, threshold))
     return card_groups(group_facts(facts, pairs, threshold), pairs, related)
 

@@ -237,6 +237,62 @@ def test_apply_stores_proposals_and_a_second_run_leaves_them(monkeypatch, capsys
     assert "записано предложений: 0" in capsys.readouterr().out
 
 
+def _asked(monkeypatch, fail=(), **extra):
+    """The fake model; returns the fact ids of every call. A call that mentions a word of `fail` gives no answer."""
+    calls = []
+
+    async def ask_claude(user, *, usage_out, **kw):
+        usage_out.update(input_tokens=1000, output_tokens=100)
+        ids = [int(line.split(" |")[0]) for line in user.splitlines() if line.split(" |")[0].isdigit()]
+        calls.append(ids)
+        return "" if any(word in user for word in fail) else answer(ids, "чай", **extra)
+
+    monkeypatch.setattr(script, "ask_claude", ask_claude)
+    return calls
+
+
+def _run(*more):
+    assert script.main(["--source", "import_claude", "--user-id", MARK, *more]) == 0
+
+
+def test_a_processed_fact_is_not_sent_again_until_it_changes(monkeypatch, capsys):
+    pid, other = insert_person(MARK, "Маша"), insert_person(MARK, "Игорь")
+    a, b = fact("Маша любит чай", pid), fact("Маша живёт у моря", pid, axis=5)
+    calls = _asked(monkeypatch)
+    _run()                                                  # a dry run marks nothing
+    _run("--apply")
+    assert sorted(calls) == [[a], [a], [b], [b]] and repo.live(MARK) == []
+    assert "отмечено обработанными фактов: 2" in capsys.readouterr().out
+
+    calls.clear()
+    stamp = row(a).updated_at
+    _run("--apply")
+    _run()
+    assert calls == [] and "уже обработанных, модели не отправляются: 2" in capsys.readouterr().out
+    import_repo.review(MARK, "approve", ids=[a])
+    import_repo.review(MARK, "reset", ids=[a])              # a change of status and back is not a change of the fact
+    assert row(a).updated_at != stamp
+    _run("--apply")
+    assert calls == []
+
+    for column, value in (("fact_text", "Маша любит какао"), ("category", "🏠 Быт"), ("person_id", other)):
+        with get_engine().begin() as c:
+            c.execute(text(f"UPDATE memories SET {column} = :v WHERE id = :i"), {"v": value, "i": a})
+        calls.clear()
+        _run("--apply")
+        assert calls == [[a]], column
+
+
+def test_a_fact_without_an_answer_is_asked_about_again(monkeypatch, capsys):
+    pid = insert_person(MARK, "Маша")
+    a, b = fact("Маша любит чай", pid), fact("Маша живёт у моря", pid, axis=5)
+    calls = _asked(monkeypatch, fail=("моря",))
+    _run("--apply")
+    calls.clear()
+    _run("--apply")
+    assert calls == [[b]] and row(a).cleanup_mark and row(b).cleanup_mark is None
+
+
 def test_a_fact_that_stays_as_it_is_gets_no_proposal(monkeypatch, capsys):
     pid = insert_person(MARK, "Маша")
     a = fact("Маша любит чай", pid)
@@ -294,13 +350,34 @@ def test_edited_text_and_another_person():
     assert row(a).person_id == igor and row(a).merged_into == result
 
 
-def test_reject_all_and_undo():
+def _kept_fields(fact_id):
+    r = row(fact_id)
+    return (r.review_status, r.is_archived, r.fact_text, r.category, r.person_id, r.related_to, r.merged_into, r.updated_at)
+
+
+def test_rejecting_a_proposal_leaves_its_facts_as_they_were():
+    pid = insert_person(MARK, "Маша")
+    a, b = fact("Маша любит чай", pid), fact("Маша пьёт чай", pid)
+    gid = saved(a, b, stale=True)
+    before = _kept_fields(a), _kept_fields(b)
+    assert sorted(repo.reject(MARK, gid)) == [a, b]
+    assert (_kept_fields(a), _kept_fields(b)) == before and row(a).review_status == "pending"
+    assert repo.live(MARK) == [] and [f["id"] for f in import_repo.facts(MARK, person_id=pid)] == [a, b]
+    assert clean.pending_facts(MARK, SOURCES, new_only=True) == []      # the same is not proposed again
+
+    import_repo.review(MARK, "approve", ids=[a])                        # handled in the list, then the proposal reopened
+    assert sorted(repo.undo(MARK, gid)) == [a, b]
+    assert row(a).review_status == "confirmed" and row(b).review_status == "pending" and repo.live(MARK) == []
+
+
+def test_rejecting_the_facts_is_a_separate_decision_and_can_be_undone():
     pid = insert_person(MARK, "Маша")
     a, b = fact("Маша любит чай", pid), fact("Маша пьёт чай", pid)
     gid = saved(a, b)
-    assert sorted(repo.reject(MARK, gid)) == [a, b] and row(a).review_status == row(b).review_status == "rejected"
+    assert sorted(repo.reject_facts(MARK, gid)) == [a, b] and row(a).review_status == row(b).review_status == "rejected"
     repo.undo(MARK, gid)
     assert row(a).review_status == row(b).review_status == "pending"
+    assert [g["id"] for g in repo.live(MARK)] == [gid]
 
 
 def test_a_group_whose_source_was_handled_elsewhere_is_gone():
@@ -319,7 +396,7 @@ def test_another_owner_cannot_touch_the_group():
     pid = insert_person(MARK, "Маша")
     gid = saved(fact("Маша любит чай", pid))
     assert repo.live(OTHER) == []
-    for act in (repo.accept, repo.reject, repo.undo):
+    for act in (repo.accept, repo.reject, repo.reject_facts, repo.undo):
         with pytest.raises(LookupError):
             act(OTHER, gid)
     stranger = insert_person(OTHER, "Игорь")
@@ -381,4 +458,8 @@ def test_routes_list_accept_and_undo(client):
         assert c.execute(text("SELECT embedding IS NOT NULL FROM memories WHERE id = :i"), {"i": result}).scalar_one()
     assert client.post(f"/api/memory/import/cleanup/{gid}", json={"action": "accept"}).status_code == 409
     assert client.post(f"/api/memory/import/cleanup/{gid}", json={"action": "undo"}).json() == {"ids": [a, b]}
+    url = f"/api/memory/import/cleanup/{gid}"
+    assert client.post(url, json={"action": "reject"}).json() == {"ids": [a, b]} and row(a).review_status == "pending"
+    assert client.post(url, json={"action": "undo"}).json() == {"ids": [a, b]}
+    assert client.post(url, json={"action": "reject_facts"}).json() == {"ids": [a, b]} and row(a).review_status == "rejected"
     assert client.post("/api/memory/import/cleanup/0", json={"action": "reject"}).status_code == 404

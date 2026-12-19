@@ -515,9 +515,12 @@ the import report counts them. `scripts/import_all.py` restores an archive as it
 `scripts/memory_cleanup.py` groups pending facts of one subject by stored embeddings (code) and asks the model (role `parse`)
 for one summary per group; similar but different groups share a card (`card_id`) and are not merged. Thresholds and the checks
 on the model's answer are constants and code in `core/memory_cleanup.py`. `--apply` stores, only where there is something to decide, rows of `memory_cleanup_groups`
-(migrations `f6b8c0d2e4a6`, `a7c9e1f3b5d7`), which change no fact.
+(migrations `f6b8c0d2e4a6`, `a7c9e1f3b5d7`, `b8d0f2a4c6e8`), which change no fact, and writes `memories.cleanup_mark`
+(`MARK_SQL`: the state of text, category and subject) for every fact that got an answer. A fact whose state equals its mark
+is not sent to the model again.
 `GET /api/memory/import/cleanup` lists the live proposals (all sources still pending); `POST /api/memory/import/cleanup/{id}`
-takes `accept` (optional `text`, `person_id`; a proposal marked `to_self` moves to the owner card), `reject` or `undo`. Accepting writes a confirmed fact with
+takes `accept` (optional `text`, `person_id`; a proposal marked `to_self` moves to the owner card), `reject` (the proposal
+only: the facts stay as they are and return to the per-fact groups), `reject_facts` (rejects the sources) or `undo`. Accepting writes a confirmed fact with
 `source = 'memory_cleanup'` and hides the sources with `merged_into`. Facts on a live card are left out of the per-fact groups.
 
 ## Verify against code

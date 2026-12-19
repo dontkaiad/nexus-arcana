@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """scripts/memory_cleanup.py — propose one summary per group of pending facts. Issue #392, ADR-0054.
 
-Dry run by default: the model is called, nothing is written, the report has numbers only. `--apply` stores the proposals;
-they change no fact until the owner decides on the review screen.
+Dry run by default: the model is called, nothing is written, the report has numbers only. `--apply` stores the proposals
+and marks the processed facts; no text or status of a fact changes until the owner decides on the review screen. A marked
+fact is not sent to the model again (dry run too) until it changes.
 
     python -m scripts.memory_cleanup --source import_claude,import_chatgpt --tg-id 123            # dry run
     python -m scripts.memory_cleanup --source import_claude --tg-id 123 --apply
@@ -45,12 +46,12 @@ def cost(model: str, usage: dict) -> float:
     return usage["input_tokens"] / 1e6 * price_in + usage["output_tokens"] / 1e6 * price_out
 
 
-def report(cards, proposals, stats, model, threshold, related) -> str:
+def report(cards, proposals, stats, model, threshold, related, skipped=0) -> str:
     kept = [p for p in proposals if memory_cleanup.needs_decision(p)]
     groups = [g for card in cards for g in card]
     sizes = [len(g) for g in groups]
     return "\n".join([
-        f"фактов на проверке без предложения: {sum(sizes)}",
+        f"фактов на проверке к обработке: {sum(sizes)}; уже обработанных, модели не отправляются: {skipped}",
         f"карточек: {len(cards)} (похожие рядом, cosine ≥ {related}); с двумя и больше группами: "
         f"{sum(len(c) > 1 for c in cards)}",
         f"групп к объединению (cosine ≥ {threshold}): {sum(s > 1 for s in sizes)}, в них фактов: "
@@ -97,18 +98,23 @@ async def run(a) -> int:
         print("ERROR: no user for this telegram id", file=sys.stderr)
         return 2
     sources = [s.strip() for s in a.source.split(",") if s.strip()]
-    skip = repo.covered_ids(user_id) if a.apply else []
-    cards = memory_cleanup.build_cards(user_id, sources, threshold=a.threshold, related=a.related, skip_ids=skip)
+    new_only = not a.compare                          # a comparison of models may look at anything again
+    cards = memory_cleanup.build_cards(user_id, sources, threshold=a.threshold, related=a.related,
+                                       skip_ids=repo.covered_ids(user_id) if new_only else [], new_only=new_only)
     if a.compare:
         print(await compare([g for card in cards for g in card], a.compare, a.compare_out, date.today()))
         return 0
     model = MODELS[a.model]
     proposals, stats = await memory_cleanup.propose(cards, asker(model), date.today())
-    print(report(cards, proposals, stats, model, a.threshold, a.related))
+    marks = {f.id: f.mark for card in cards for g in card for f in g}
+    skipped = len(memory_cleanup.pending_facts(user_id, sources)) - len(marks)
+    print(report(cards, proposals, stats, model, a.threshold, a.related, skipped))
     if not a.apply:
         print("\nDRY RUN: ничего не записано.")
         return 0
-    print(f"\nзаписано предложений: {repo.save(user_id, [p for p in proposals if memory_cleanup.needs_decision(p)], model)}")
+    kept = [p for p in proposals if memory_cleanup.needs_decision(p)]
+    seen = {i: marks[i] for p in proposals for i in p.fact_ids}      # a fact without an answer is asked about next time
+    print(f"\nзаписано предложений: {repo.save(user_id, kept, model, seen=seen)}; отмечено обработанными фактов: {len(seen)}")
     return 0
 
 

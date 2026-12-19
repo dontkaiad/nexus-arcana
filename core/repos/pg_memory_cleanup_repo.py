@@ -11,6 +11,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 from sqlalchemy import text
 
 from core.db import get_engine
+from core.memory_cleanup import MARK_SQL
 from core.memory_import import Subject, build_key
 from core.people import owner_fact
 from core.rag import _vec_literal
@@ -39,8 +40,12 @@ def count(user_id: str) -> int:
                          {"u": user_id}).scalar_one()
 
 
-def save(user_id: str, proposals: Sequence[Any], model: str) -> int:
+def save(user_id: str, proposals: Sequence[Any], model: str, *, seen: Optional[Dict[int, str]] = None) -> int:
+    """Stores the proposals and marks every processed fact (`seen`: id → its state when it was read) in one transaction."""
     with get_engine().begin() as c:
+        for fact_id, mark in (seen or {}).items():
+            c.execute(text("UPDATE memories SET cleanup_mark = :m WHERE id = :i AND user_id = :u"),
+                      {"m": mark, "i": fact_id, "u": user_id})
         for p in proposals:
             c.execute(text("DELETE FROM memory_cleanup_groups WHERE user_id = :u AND status = 'open' AND fact_ids && CAST(:i AS bigint[])"),
                       {"u": user_id, "i": p.fact_ids})
@@ -96,16 +101,29 @@ def _snapshot(rows) -> str:
 
 
 def _close(c, group_id: int, status: str, result_id: Optional[int], rows) -> None:
+    """`rows`: the sources as they were, for undo; None when the decision changed no fact."""
     c.execute(text("UPDATE memory_cleanup_groups SET status = :s, result_id = :r, undo_state = CAST(:b AS jsonb), "
-                   "decided_at = now() WHERE id = :g"), {"s": status, "r": result_id, "b": _snapshot(rows), "g": group_id})
+                   "decided_at = now() WHERE id = :g"), {"s": status, "r": result_id, "b": None if rows is None else _snapshot(rows), "g": group_id})
 
 
 def reject(user_id: str, group_id: int) -> List[int]:
+    """Rejects the proposal only: its facts stay as they were and return to the per-fact lists. They count as processed,
+    so a later run does not propose the same again."""
+    with get_engine().begin() as c:
+        _, rows = _open_group(c, user_id, group_id)
+        ids = [r.id for r in rows]
+        c.execute(text(f"UPDATE memories m SET cleanup_mark = {MARK_SQL} WHERE m.id = ANY(:i)"), {"i": ids})
+        _close(c, group_id, "rejected", None, None)
+    return ids
+
+
+def reject_facts(user_id: str, group_id: int) -> List[int]:
+    """Rejects the source facts themselves, the same as in the per-fact lists."""
     with get_engine().begin() as c:
         _, rows = _open_group(c, user_id, group_id)
         ids = [r.id for r in rows]
         c.execute(text("UPDATE memories SET review_status = 'rejected', updated_at = now() WHERE id = ANY(:i)"), {"i": ids})
-        _close(c, group_id, "rejected", None, rows)
+        _close(c, group_id, "facts_rejected", None, rows)
     return ids
 
 
@@ -165,15 +183,16 @@ def set_vector(user_id: str, fact_id: int, vector: Sequence[float]) -> None:
 
 
 def undo(user_id: str, group_id: int) -> List[int]:
-    """Back to pending, as before the decision; the summary fact made by accepting is removed."""
+    """Back to pending, as before the decision; the summary fact made by accepting is removed. A rejected proposal is
+    only reopened: it changed no fact, and whatever the owner did with them since then stays."""
     with get_engine().begin() as c:
         g = c.execute(text("SELECT * FROM memory_cleanup_groups WHERE id = :g AND user_id = :u FOR UPDATE"),
                       {"g": group_id, "u": user_id}).first()
         if g is None:
             raise LookupError("not_found")
-        if g.status == "open" or not g.undo_state:
+        if g.status == "open" or (g.status != "rejected" and not g.undo_state):
             raise Outdated("outdated")
-        for r in g.undo_state:
+        for r in g.undo_state or []:
             c.execute(text(
                 "UPDATE memories SET review_status = 'pending', is_archived = false, merged_into = NULL, person_id = :p, "
                 "cat_id = :c, related_to = :n, updated_at = now() WHERE id = :i AND user_id = :u"),

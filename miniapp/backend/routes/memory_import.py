@@ -63,10 +63,11 @@ async def import_review(body: ReviewBody, tg_id: int = Depends(current_user_id))
 # ── cleanup proposals: one card per group of facts (ADR-0054) ────────────────
 
 class DecisionBody(BaseModel):
-    """`text` replaces the proposed summary, `person_id` moves the group to another card (both with `accept`)."""
+    """`reject` drops the proposal, `reject_facts` rejects its source facts. `text` replaces the proposed summary,
+    `person_id` moves the group to another card (both with `accept`)."""
     model_config = ConfigDict(extra="forbid")
 
-    action: Literal["accept", "reject", "undo"]
+    action: Literal["accept", "reject", "reject_facts", "undo"]
     text: Optional[str] = Field(default=None, min_length=1, max_length=2000)
     person_id: Optional[int] = None
 
@@ -91,7 +92,8 @@ async def cleanup_decide(group_id: int, body: DecisionBody, tg_id: int = Depends
     try:
         if body.action == "accept":
             return {"result_id": await asyncio.to_thread(_accept, user_id, group_id, body)}
-        ids = await asyncio.to_thread(cleanup.reject if body.action == "reject" else cleanup.undo, user_id, group_id)
+        act = {"reject": cleanup.reject, "reject_facts": cleanup.reject_facts, "undo": cleanup.undo}[body.action]
+        ids = await asyncio.to_thread(act, user_id, group_id)
     except LookupError as e:
         raise HTTPException(status_code=404, detail=str(e))
     except cleanup.Outdated:

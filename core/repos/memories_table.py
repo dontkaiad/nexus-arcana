@@ -48,6 +48,8 @@ memories = Table(
     Column("merged_into",         BigInteger),
     # проекты-источники импортированного факта (миграция *_memories_import_sources); NULL у всех остальных строк
     Column("import_sources",      ARRAY(Text)),
+    # состояние факта, уже обработанного уборкой (миграция *_memory_cleanup_mark); NULL = модели ещё не показывали
+    Column("cleanup_mark",        Text),
     Column("review_status",  Text,       nullable=False, server_default=text("'confirmed'")),
     Column("created_at",     TIMESTAMP(timezone=True), server_default=text("now()")),
     Column("updated_at",     TIMESTAMP(timezone=True), server_default=text("now()")),

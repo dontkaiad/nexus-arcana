@@ -20,6 +20,7 @@ function Proposal({ s, group, busy, onDecide }) {
   const [draft, setDraft] = useState(null)         // правка текста итога
   const [picking, setPicking] = useState(false)    // выбор другого человека
   const [target, setTarget] = useState(null)       // кому отдать: {id, label}
+  const [sure, setSure] = useState(false)          // отклонение фактов ждёт второй тап
   const [q, setQ] = useState('')
   const [found, setFound] = useState([])
 
@@ -85,8 +86,13 @@ function Proposal({ s, group, busy, onDecide }) {
           ))}
         </div>
       )}
-      <Btn s={s} kind="danger" disabled={busy} onClick={() => onDecide(group, { action: 'reject' })}>
-        ✕ Отклонить{group.sources.length > 1 ? ' всё' : ''}
+      <Btn s={s} disabled={busy} onClick={() => onDecide(group, { action: 'reject' })} style={{ marginBottom: 8 }}>
+        Отклонить предложение
+      </Btn>
+      <Btn s={s} kind="danger" disabled={busy}
+        onClick={() => (sure ? onDecide(group, { action: 'reject_facts' }) : setSure(true))}>
+        {sure ? 'Точно отклонить? Тап ещё раз'
+          : group.sources.length > 1 ? `✕ Отклонить факты (${group.sources.length})` : '✕ Отклонить факт'}
       </Btn>
     </div>
   )
@@ -96,7 +102,7 @@ function Proposal({ s, group, busy, onDecide }) {
 export default function CleanupCards({ s, onBack }) {
   const [cards, setCards] = useState(null)
   const [total, setTotal] = useState(0)
-  const [last, setLast] = useState(null)           // последнее решение — для «Отменить»
+  const [last, setLast] = useState(null)           // последнее решение {group, action} — для «Отменить»
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
 
@@ -112,15 +118,16 @@ export default function CleanupCards({ s, onBack }) {
 
   const decide = (group, body) => run(async () => {
     await importDecide(group.id, body)
-    setLast(group)
+    setLast({ group, action: body.action })
     setCards((list) => list.map((c) => c.filter((g) => g.id !== group.id)).filter((c) => c.length))
   })
 
   const undo = () => run(async () => {
-    await importDecide(last.id, { action: 'undo' })
-    setCards((list) => (list[0]?.[0].card === last.card
-      ? [[...list[0], last].sort((a, b) => a.id - b.id), ...list.slice(1)]
-      : [[last], ...list]))
+    const { group } = last
+    await importDecide(group.id, { action: 'undo' })
+    setCards((list) => (list[0]?.[0].card === group.card
+      ? [[...list[0], group].sort((a, b) => a.id - b.id), ...list.slice(1)]
+      : [[group], ...list]))
     setLast(null)
   })
 
@@ -134,6 +141,9 @@ export default function CleanupCards({ s, onBack }) {
         </span>} />
       {last && (
         <Btn s={s} onClick={undo} disabled={busy} style={{ marginBottom: 8 }}><Undo2 size={fs(15)} /> Отменить</Btn>
+      )}
+      {last?.action === 'reject' && (
+        <Note s={s}>Предложение отклонено. Факты ({last.group.sources.length}) вернулись в список на проверке без изменений.</Note>
       )}
       {err && <Note s={s} color={redText(s)}>{err}</Note>}
       {!cards && !err && <Note s={s}>Загружаю…</Note>}
