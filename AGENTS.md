@@ -150,7 +150,7 @@ The timezone is stored in Memory under the key `tz_{tg_id}`: read it only throug
 - Details: [ADR-0004](docs/CASES/0004-error-logging.md), [ADR-0042](docs/CASES/0042-ops-alerts-template.md).
 - Access for external agents over MCP: [ADR-0039](docs/CASES/0039-mcp-write-tasks.md),
   [ADR-0040](docs/CASES/0040-mcp-arcana-practice.md), [ADR-0048](docs/CASES/0048-mcp-memory-search.md),
-  [ADR-0049](docs/CASES/0049-mcp-memory-write.md).
+  [ADR-0049](docs/CASES/0049-mcp-memory-write.md), [ADR-0055](docs/CASES/0055-obraz-mcp-read-and-appearance-routing.md).
 
 ## Money: model routing, cache, resilience
 

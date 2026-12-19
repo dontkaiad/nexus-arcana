@@ -15,6 +15,8 @@
 > (+ #388: the `kai-mcp` token uses the trusted profile `TrustedScope`; the answer carries `owner` (city, zone, local time).)
 > (+ #389: column `memories.import_sources` (migration `e5a7b9c1d3f4`), `source = 'import_claude'`, ADR-0053.)
 > (+ #392: table `memory_cleanup_groups` (migration `f6b8c0d2e4a6`), `source = 'memory_cleanup'`, ADR-0054.)
+> (+ #352: an appearance fact about the owner from the bot or the Mini App form goes to the atelier style profile
+> (`obraz_profile`), not to `memories`; `parse_and_store` returns `kind: "obraz"`, ADR-0055.)
 > Update this spec in the same PR that changes the memory schema or search strategy.
 
 > Source of truth is the code, not Notion specs. Every statement is
@@ -158,6 +160,10 @@ effects (replies, СДВГ tip, `message_pages` plaque). The Mini App FAB calls
      `memories`**: `_parse_goal_from_fact` parses name/target/monthly and
      `pg_goals_repo.upsert` (#205). `save_memory` returns
      `kind: "goal"`.
+   - an appearance fact about the owner (`core/obraz_memory.py:is_appearance`: category `🪞 Внешность`, or `💡 Инсайт` /
+     `🛒 Предпочтения` / `🗂 Прочее` with body or clothing words) whose route is `self` or whose `связь` is a self word →
+     **not written to `memories`**: one entry in a section of `obraz_profile` (`store_appearance`, section chosen by words,
+     trust `stated`); `kind: "obraz"`. A failed atelier write falls through to the memory write below (#352, ADR-0055).
    - `category == "💰 Лимит"` and `ключ` present → `_repo.upsert` (find by
      `key_name` + owner among non-archived, update; else create — key match
      is category-independent since `a730a43`/#194). Returns `(id, was_updated)`.
@@ -530,6 +536,7 @@ only: the facts stay as they are and return to the per-fact groups), `reject_fac
 
 ## Verify against code
 
+- `core/obraz_memory.py`, `core/memory.py` (`parse_and_store`), `tests/test_obraz_memory_routing.py` — appearance of the owner goes to the atelier (#352)
 - `core/import_filters.py`, `tests/test_import_filters.py` — what is not taken from a chat export (#389)
 - `core/memory_cleanup.py`, `core/repos/pg_memory_cleanup_repo.py`, `scripts/memory_cleanup.py`,
   `miniapp/frontend/src/people/CleanupCards.jsx`, `tests/test_memory_cleanup.py` — cleanup proposals (#392)

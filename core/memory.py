@@ -205,6 +205,7 @@ def _single_fact(parsed) -> dict:
 
 
 from core import memory_routing as _routing  # noqa: E402
+from core import obraz_memory as _obraz_memory  # noqa: E402
 
 CATS_CATEGORY = "🐾 Коты"
 # Общие слова вместо имени кота: «кот боится пылесоса» — не неизвестный кот, а просто факт без привязки.
@@ -692,6 +693,18 @@ async def parse_and_store(text: str, user_id: str, bot_label: str, owner_tg: Opt
     elif category == PEOPLE_CATEGORY and связь:
         person = await asyncio.to_thread(_single_person, user_id, связь, text)
 
+    # «🪞 Внешность» о Кай живёт в ателье (#352, ADR-0055): строка в профиль стиля, в Память не пишется. Не вышло — как раньше.
+    # Только когда видно, что факт о ней: первое лицо или «я» в связи. Без лица и имени («рыжие волосы») — как раньше, в Память:
+    # в Arcana такой факт часто о клиентке.
+    if _obraz_memory.is_appearance(fact, category) and (
+            route["to"] == "self" or (route["to"] == "keep" and связь.lower() in _routing._SELF_WORDS)):
+        try:
+            placed = await asyncio.to_thread(_obraz_memory.store_appearance, user_id, fact)
+            return {"kind": "obraz", "fact": fact, "category": category, "key": ключ, "memory_id": None,
+                    "was_updated": False, "debt_name": "", "link": связь, "obraz": placed}
+        except Exception as e:  # noqa: BLE001 — раздел полон, база недоступна: факт не теряется, уходит в Память
+            logger.warning("appearance to the atelier failed (%s), saving to memory", type(e).__name__)
+
     # Коты: ровно один кот по имени/кличке ⇒ cat_id. Ноль или несколько — факт сохраняется без cat_id (без
     # догадок). Имя, которого нет в карточках (и это не «кот»/«коты»), уходит в ответ подсказкой завести карточку.
     cat = None
@@ -775,6 +788,10 @@ async def save_memory(
         return
     if r["kind"] == "cat_health":
         await message.answer(r["health"]["summary_html"])
+        return
+    if r["kind"] == "obraz":
+        verb = "Записала" if scope == "arcana" else "Записал"
+        await message.answer(f"🪞 {verb} в ателье, раздел «{escape(r['obraz']['label'])}»: {escape(fact)}")
         return
     if r["kind"] in ("choose_person", "ask_person"):
         from core import memory_route_ui
