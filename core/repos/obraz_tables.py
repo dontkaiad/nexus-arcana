@@ -262,6 +262,18 @@ obraz_look_items = Table(
     *_stamps(),
 )
 
+# The wear log: one row per thing and day, so marking twice on one day changes nothing (migration f2b4d6e8a013).
+# `look_id`: the thing was marked through a whole look; the row stays if the look goes.
+obraz_wears = Table(
+    "obraz_wears", metadata,
+    _id(), _owner(),
+    Column("item_id", BigInteger, ForeignKey("obraz_items.id", ondelete="CASCADE"), nullable=False),
+    Column("worn_on", Date, nullable=False),
+    Column("look_id", BigInteger, ForeignKey("obraz_looks.id", ondelete="SET NULL")),
+    *_stamps(),
+    UniqueConstraint("user_id", "item_id", "worn_on", name="uq_obraz_wears_item_day"),
+)
+
 obraz_import_staging = Table(
     "obraz_import_staging", metadata,
     _id(), _owner(),

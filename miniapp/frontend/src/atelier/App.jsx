@@ -198,7 +198,7 @@ export default function App() {
       {showsColumn ? (
         <aside className="card-col" aria-label="Карточка вещи">
           {cardView || <p className="muted">{shownId ? "Загружаю…" : "Здесь появится карточка выбранной вещи."}</p>}
-          {openCard ? <CardActions onEdit={edit} /> : null}
+          {openCard ? <CardActions item={openCard} onEdit={edit} changed={reload} /> : null}
         </aside>
       ) : null}
 
@@ -225,7 +225,7 @@ export default function App() {
       ) : null}
 
       {!showsColumn && selected !== null ? (
-        <Modal variant="sheet" title="Карточка вещи" onClose={() => setSelected(null)} footer={openCard ? <CardActions onEdit={edit} /> : null}>
+        <Modal variant="sheet" title="Карточка вещи" onClose={() => setSelected(null)} footer={openCard ? <CardActions item={openCard} onEdit={edit} changed={reload} /> : null}>
           {cardView || <p className="muted">Загружаю…</p>}
         </Modal>
       ) : null}

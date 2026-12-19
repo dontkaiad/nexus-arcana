@@ -1,6 +1,9 @@
 import React, { useState } from "react";
 import { api } from "../api.js";
-import { ALL_YEAR, SEASONS, STATES, costText, lookGaps, plural, seasonsText } from "../logic.js";
+import {
+  ALL_YEAR, OCCASIONS, REST_DAYS, SEASONS, STATES, WEATHERS, costText, lookGaps, plural, randomLookNote, randomLookQuery,
+  seasonOf, seasonsText, today,
+} from "../logic.js";
 import Select, { choices } from "../Select.jsx";
 import { Dot, Empty, ErrorNote, Field, Icon, PageTitle } from "../ui.jsx";
 import Unfilled from "../Unfilled.jsx";
@@ -73,6 +76,60 @@ function LookForm({ look, save, onClose }) {
   );
 }
 
+/** A look for today, at random among those that fit the occasion, season and weather and have rested. */
+function TodayLook({ changed, onOpen }) {
+  const [filters, setFilters] = useState({ scenario: "", season: seasonOf(), weather: "", gap: 7 });
+  const [result, setResult] = useState(null);
+  const [worn, setWorn] = useState(false);
+  const [error, setError] = useState("");
+  const set = (key) => (value) => setFilters({ ...filters, [key]: value });
+  async function pick() {
+    setError(""); setWorn(false);
+    try { setResult(await api(`/looks/random${randomLookQuery(filters)}`)); } catch (err) { setError(err.message); }
+  }
+  async function wear() {
+    setError("");
+    try { await api(`/looks/${result.look.id}/wears`, { method: "POST", body: { worn_on: today() } }); setWorn(true); await changed(); }
+    catch (err) { setError(err.message); }
+  }
+  const look = result?.look;
+  return (
+    <section className="panel today-look" aria-label="Образ на сегодня">
+      <div className="label">Образ на сегодня</div>
+      <div className="chips" role="group" aria-label="Повод">
+        {OCCASIONS.map((word) => (
+          <button type="button" key={word} className="tag chip" aria-pressed={filters.scenario === word}
+            onClick={() => set("scenario")(filters.scenario === word ? "" : word)}>{word}</button>
+        ))}
+      </div>
+      <Field label="Или свой повод"><input value={filters.scenario} onChange={(e) => set("scenario")(e.target.value)} maxLength={200} /></Field>
+      <Select label="Сезон" value={filters.season} onChange={set("season")} placeholder="любой" options={choices(SEASONS, "любой")} />
+      <Select label="Погода" value={filters.weather} onChange={set("weather")} placeholder="любая" options={choices(WEATHERS, "любая")} />
+      <Select label="Не повторять вещи" value={String(filters.gap)} onChange={(gap) => set("gap")(Number(gap))}
+        options={REST_DAYS.map((n) => ({ value: String(n), label: n ? `${n} ${plural(n, "день", "дня", "дней")}` : "можно повторять" }))} />
+      <div className="row">
+        <button type="button" className="btn btn-fill" onClick={pick}>{result ? "Другой образ" : "Подобрать"}</button>
+      </div>
+      {result && !look ? <p className="meta">{randomLookNote(result)}</p> : null}
+      {look ? (
+        <>
+          <div>
+            <div className="line-name">{look.title}</div>
+            <div className="line-sub">{[look.scenario, seasonsText(look.seasons), look.weather].filter(Boolean).join(" · ")}</div>
+          </div>
+          <ol className="entries">{look.entries.map((entry) => <Entry key={entry.position} entry={entry} onOpen={onOpen} />)}</ol>
+          {randomLookNote(result) ? <p className="meta">{randomLookNote(result)}</p> : null}
+          {result.recent.length ? <p className="meta">Недавно надевала: {result.recent.map((r) => r.name).join(", ")}</p> : null}
+          <div className="row">
+            <button type="button" className="btn btn-line" disabled={worn} onClick={wear}>{worn ? "Отмечено: надела" : "Надела этот образ"}</button>
+          </div>
+        </>
+      ) : null}
+      <ErrorNote>{error}</ErrorNote>
+    </section>
+  );
+}
+
 /** Outfit formulas: they come from the import; the words around them can be filled in here. */
 export default function Looks({ looks, changed, onOpen }) {
   const [open, setOpen] = useState(null);
@@ -84,6 +141,8 @@ export default function Looks({ looks, changed, onOpen }) {
       {looks.length === 0 ? (
         <Empty title="Образов пока нет">Формулы появятся после импорта: открой «Импорт», проверь черновики и запиши их.</Empty>
       ) : (
+        <>
+        <TodayLook changed={changed} onOpen={onOpen} />
         <div className="look-list">
           {looks.map((look) => {
             const missing = look.entries.filter((e) => !["owned", "rejected"].includes(e.item?.state) && (e.item || e.purchase_no)).length;
@@ -118,6 +177,7 @@ export default function Looks({ looks, changed, onOpen }) {
             );
           })}
         </div>
+        </>
       )}
     </>
   );

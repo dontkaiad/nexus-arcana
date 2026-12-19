@@ -68,8 +68,8 @@ main { display: flex; flex-direction: column; gap: 16px; min-width: 0; max-width
 .btn-add { align-self: flex-start; margin-top: 8px; }
 .armed { background: var(--fill) !important; color: #fff !important; border-color: var(--fill) !important; }
 .btn:disabled { background: var(--selected); color: var(--muted); border-color: var(--accent-line); }   /* no opacity: text keeps 4.5:1 */
-.soon { font-family: var(--f-mono); font-size: 11px; font-weight: 500; letter-spacing: 0.1em; text-transform: uppercase; border: 1px solid currentColor; border-radius: 3px; padding: 1px 6px; }
 .icon-btn { display: inline-flex; align-items: center; justify-content: center; flex: none; min-width: 44px; min-height: 44px; border-radius: var(--r); color: var(--muted); font-size: 13px; padding: 0 6px; }
+.icon-btn-small { min-width: 32px; min-height: 32px; margin-right: -8px; }
 
 input, textarea { width: 100%; min-width: 0; min-height: 44px; padding: 0 12px; border-radius: 3px; border: 1px solid var(--line-2); background: var(--field); font-size: 16px; }
 textarea { padding: 10px 12px; resize: vertical; line-height: 1.45; }
@@ -151,7 +151,8 @@ a.tag, button.tag { min-height: 44px; }
 .link-shop { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; }
 .analog-row .tag { justify-content: flex-start; }
 .history-row { padding: 8px 0; border-bottom: 1px solid var(--line); font-family: var(--f-mono); font-size: 12px; color: var(--muted); }
-.card-actions { display: flex; gap: 10px; width: 100%; }
+.card-actions { display: flex; flex-wrap: wrap; gap: 10px; width: 100%; }
+.card-actions .error { flex-basis: 100%; margin: 0; }
 .card-actions .btn { flex: 1; }
 
 /* ── profile ────────────────────────────────────────────────────────────── */
@@ -324,3 +325,7 @@ a.tag, button.tag { min-height: 44px; }
 .gap { padding: 12px 0; border-bottom: 1px solid var(--line); }
 .gap > .btn { grid-column: 1 / -1; justify-self: start; }
 .gap-count { display: block; margin-top: 2px; font-family: var(--f-mono); font-size: 11px; color: var(--muted); }
+
+.today-look { display: grid; gap: 12px; margin-bottom: 16px; }
+.today-look .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.today-look .chip[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
