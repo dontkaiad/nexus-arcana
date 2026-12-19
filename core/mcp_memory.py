@@ -103,7 +103,7 @@ def _candidates(people: List[dict], cats: List[dict]) -> List[dict]:
 
 
 def resolve_target(user_id: str, about: str, person_id: Optional[int], cat_id: Optional[int],
-                   category: Optional[str]) -> Target:
+                   category: Optional[str], fact: str = "") -> Target:
     """Один человек или один кот владельца. Ничего не создаёт и не угадывает: тёзки → 409 с кандидатами, неизвестное → 404."""
     from core.memory_routing import _SELF_WORDS
     from core.repos import pg_cats_repo, pg_people_repo as prepo
@@ -118,7 +118,10 @@ def resolve_target(user_id: str, about: str, person_id: Optional[int], cat_id: O
         return Target("self", int(me["id"]), me["name"], list(me.get("aliases") or []))
     only_cat = category == CATS_CATEGORY
     only_person = bool(category) and not only_cat
-    people = [] if only_cat else prepo.resolve(user_id, [about])
+    people, offered = ([], []) if only_cat else prepo.resolve_mention(user_id, about, fact)
+    if person_id is not None and not only_cat:          # the owner already chose: the quote does not narrow the choice away
+        by_name, by_word = prepo.resolve_mention(user_id, about)
+        people = list({int(p["id"]): p for p in people + by_name + by_word}.values())
     cats = [] if only_person else pg_cats_repo.resolve_cat(user_id, [about])
     if person_id is not None:
         people, cats = [p for p in people if int(p["id"]) == person_id], []
@@ -131,9 +134,12 @@ def resolve_target(user_id: str, about: str, person_id: Optional[int], cat_id: O
     found = len(people) + len(cats)
     if found == 0 and category and person_id is None and cat_id is None:
         # имя есть, но у другого вида: «Рыжик» с категорией Люди или «Маша» с категорией Коты — это не «неизвестное имя»
-        other = pg_cats_repo.resolve_cat(user_id, [about]) if only_person else prepo.resolve(user_id, [about])
+        other = pg_cats_repo.resolve_cat(user_id, [about]) if only_person else prepo.resolve_mention(user_id, about, fact)[0]
         if other:
             raise McpMemoryError(422, "bad_category", "the Cats category goes with a cat only, and a cat takes only that category")
+    if found == 0 and offered:
+        raise McpMemoryError(409, "ambiguous_person", "nobody has the whole name; nothing was written, ask the owner which one",
+                             _candidates(offered, []))
     if found == 0:
         raise McpMemoryError(404, "unknown_person",
                              "no person or cat with this name; nothing was written and no card was created, ask the owner")
@@ -232,7 +238,7 @@ async def remember(user_id: str, *, fact: str, about: str, person_id: Optional[i
     scope = scope or TrustedScope.from_setting("")
     fact, about = clean_fact(fact), clean_about(about)
     cat_hint = check_category(category, scope)                      # закрытая тема отказывает раньше поиска человека
-    target = await asyncio.to_thread(resolve_target, user_id, about, person_id, cat_id, cat_hint)
+    target = await asyncio.to_thread(resolve_target, user_id, about, person_id, cat_id, cat_hint, fact)
     cat = choose_category(category, target, fact, scope)
     await _refuse_client_data(user_id, fact, cat, target)            # by the named category: the dictionary is practice
     cat = ordinary_category(cat)

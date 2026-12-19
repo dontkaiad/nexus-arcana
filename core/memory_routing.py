@@ -48,12 +48,12 @@ def route_subject(text: str, category: str, link: str, key: str, user_id: str) -
         if link.lower() in _SELF_WORDS:
             return {"to": "self"}
         from core.repos import pg_people_repo as prepo
-        found = prepo.resolve(user_id, [link])
+        found, offered = prepo.resolve_mention(user_id, link, text)
         if len(found) == 1:
             return {"to": "keep"}                                  # один человек — привязка как раньше (_single_person)
-        if len(found) > 1:
+        if found or offered:
             return {"to": "choose", "candidates": [
-                {"id": p["id"], "label": person_label(p["name"], p.get("relation"), p.get("about"))} for p in found]}
+                {"id": p["id"], "label": person_label(p["name"], p.get("relation"), p.get("about"))} for p in found or offered]}
         return {"to": "ask", "name": link}
     if not link and first_person(text):
         return {"to": "self"}

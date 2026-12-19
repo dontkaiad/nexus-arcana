@@ -493,17 +493,27 @@ async def _get_adhd_tip(fact: str) -> str:
 PEOPLE_CATEGORY = "👥 Люди"
 
 
-def _single_person(user_id: str, mention: str) -> Optional[dict]:
+def _single_person(user_id: str, mention: str, quote: str = "") -> Optional[dict]:
     """Ровно один не-rejected, не-self человек по упоминанию → его карточка; иначе None (без догадок)."""
     try:
         from core.repos import pg_people_repo as prepo
-        found = prepo.resolve(user_id, [mention])
+        found, _ = prepo.resolve_mention(user_id, mention, quote)
         if len(found) != 1:
             return None
         return prepo.get_person(user_id, found[0]["id"])
     except Exception:
         logger.warning("person resolve for memory save failed, saving as plain fact", exc_info=True)
         return None
+
+
+def _shared_name(user_id: str, mention: str, quote: str) -> bool:
+    """A name that may mean several people is asked about as it is: no alias from the notes may narrow it first."""
+    try:
+        from core.repos import pg_people_repo as prepo
+        return len(prepo.resolve_mention(user_id, mention, quote)[0]) > 1
+    except Exception:
+        logger.warning("shared name check failed", exc_info=True)
+        return False
 
 
 def _self_person(user_id: str) -> Optional[dict]:
@@ -649,7 +659,7 @@ async def parse_and_store(text: str, user_id: str, bot_label: str, owner_tg: Opt
             return {"kind": "error", "fact": fact, "category": category, "key": ключ,
                     "memory_id": None, "was_updated": False, "debt_name": "", "link": g_name}
 
-    if category != "💰 Лимит" and связь:
+    if category != "💰 Лимит" and связь and not await asyncio.to_thread(_shared_name, user_id, связь, text):
         original_link = связь
         canonical_link = await _resolve_alias(связь, user_id)
         if canonical_link and canonical_link != original_link:
@@ -680,7 +690,7 @@ async def parse_and_store(text: str, user_id: str, bot_label: str, owner_tg: Opt
     elif route["to"] == "misc":
         person = None
     elif category == PEOPLE_CATEGORY and связь:
-        person = await asyncio.to_thread(_single_person, user_id, связь)
+        person = await asyncio.to_thread(_single_person, user_id, связь, text)
 
     # Коты: ровно один кот по имени/кличке ⇒ cat_id. Ноль или несколько — факт сохраняется без cat_id (без
     # догадок). Имя, которого нет в карточках (и это не «кот»/«коты»), уходит в ответ подсказкой завести карточку.

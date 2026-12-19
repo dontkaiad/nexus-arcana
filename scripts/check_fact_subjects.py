@@ -23,14 +23,15 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
-from core import memory_import, name_mentions  # noqa: E402
+from core import name_mentions  # noqa: E402
 from core.rag import _embed  # noqa: E402
 from core.repos import pg_memory_cleanup_repo as cleanup  # noqa: E402
 from core.repos import pg_memory_import_repo as repo  # noqa: E402
+from core.repos import pg_people_repo  # noqa: E402
 
 
 def audit(user_id: str, also: set) -> list:
-    cards = memory_import.name_cards(user_id)
+    cards = pg_people_repo.name_cards(user_id)
     names = {c.id: c.name for c in cards}
     out = []
     for r in repo.bound_facts(user_id):

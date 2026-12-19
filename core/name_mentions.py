@@ -138,3 +138,22 @@ def check(quote: str, bound: int, cards: Sequence[Card]) -> Tuple[str, List[int]
     if any(inflects(w, own) for w in free for own in _own_words(card)):
         return "ok", []
     return "unnamed", namesakes
+
+
+def candidates(mention: str, quote: str, found: Sequence[int], cards: Sequence[Card]) -> List[int]:
+    """Who a mention may mean, given the cards the name index `found` and the quote it stands in: one id → that person,
+    several → ask the owner. The one rule of the import, the MCP write and the bot."""
+    found = list(found)
+    if len(words(mention)) == 1 and first_names(mention):              # a bare first name: every bearer counts
+        bear = bearers(mention, cards)
+        said = bear & set(named(quote, cards))
+        if len(said) == 1:
+            return [said.pop()]
+        pool = found + [i for i in sorted(bear) if i not in found]
+        if len(pool) > 1:
+            return pool
+    if len(found) == 1:
+        verdict, others = check(quote, found[0], cards)
+        if verdict in ("rebind", "ask"):                               # the quote names somebody else instead
+            return found + others
+    return found

@@ -8,13 +8,14 @@ from __future__ import annotations
 
 import re
 from datetime import date
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Tuple
 
 from sqlalchemy import and_, func, insert, select, text, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from core.db import get_engine
-from core.people import aliases_norm_for, mention_candidates
+from core import name_mentions
+from core.people import aliases_norm_for, mention_candidates, norm_forms
 from core.repos.people_tables import people, person_accounts
 
 PLATFORMS = ("tg", "vk")
@@ -174,6 +175,36 @@ def resolve(user_id: str, mentions: List[str]) -> List[Dict]:
             "ORDER BY id"), {"u": user_id, "f": forms}).all()
     return [{"id": r.id, "name": r.name, "birthday": r.birthday, "birthday_year_known": r.birthday_year_known,
              "relation": r.relation, "about": r.about} for r in rows]
+
+
+def name_cards(user_id: str) -> List[name_mentions.Card]:
+    """The live people cards a quote can name; the owner is not one of them."""
+    with get_engine().connect() as c:
+        rows = c.execute(text("SELECT id, name, aliases FROM people WHERE user_id = :u AND status <> 'rejected' "
+                              "AND NOT is_self ORDER BY id"), {"u": user_id}).all()
+    return [name_mentions.Card(r.id, r.name, tuple(r.aliases or ())) for r in rows]
+
+
+def resolve_mention(user_id: str, mention: str, quote: str = "") -> Tuple[List[Dict], List[Dict]]:
+    """Whom a fact is about, for every write path (import, MCP, bot). → (found, suggested): `found` of one is the subject,
+    of several is a question (core/name_mentions.py); a name of several words matches as a whole phrase only, and when
+    nobody has it, the cards sharing a word are `suggested`. Rejected cards and the owner card are never used."""
+    with get_engine().connect() as c:
+        rows = c.execute(text(
+            "SELECT id, name, aliases, aliases_norm, birthday, birthday_year_known, relation, about FROM people "
+            "WHERE user_id = :u AND status <> 'rejected' AND NOT is_self ORDER BY id"), {"u": user_id}).all()
+    forms = norm_forms(mention)
+    if len(mention.split()) > 1:
+        forms = forms[:1]
+    people_ = {r.id: {"id": r.id, "name": r.name, "birthday": r.birthday, "birthday_year_known": r.birthday_year_known,
+                      "relation": r.relation, "about": r.about} for r in rows}
+    hit = [r.id for r in rows if set(forms) & set(r.aliases_norm or [])]
+    cards = [name_mentions.Card(r.id, r.name, tuple(r.aliases or ())) for r in rows]
+    ids = name_mentions.candidates(mention, quote, hit, cards)
+    if ids or len(mention.split()) < 2:
+        return [people_[i] for i in ids], []
+    loose = set(norm_forms(mention)[1:])
+    return [], [people_[r.id] for r in rows if loose & set(r.aliases_norm or [])]
 
 
 def confirmed_facts(person_id: int, limit: int = 20) -> List[Dict]:

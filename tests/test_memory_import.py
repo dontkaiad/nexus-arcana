@@ -463,3 +463,29 @@ def test_only_the_clear_cases_are_moved_and_they_stay_pending(monkeypatch, capsy
     moved = got[clear]
     assert (moved.person_id, moved.related_to, moved.review_status, moved.indexed) == (pid, "Саня Пончик", "pending", True)
     assert moved.key_name.startswith(f"person_{pid}_") and got[bare].person_id == other
+
+
+# ── one rule for every write path ────────────────────────────────────────────
+
+def test_mcp_refuses_a_shared_first_name_and_follows_a_full_name():
+    from core import mcp_memory as mcp
+
+    pid, other = _namesakes()
+    with pytest.raises(mcp.McpMemoryError) as e:
+        mcp.resolve_target(MARK, "Саша", None, None, None, "часто опаздывает")
+    assert e.value.code == "ambiguous_person" and sorted(c["id"] for c in e.value.candidates) == [pid, other]
+    assert mcp.resolve_target(MARK, "Саша", None, None, None, "Саша Пончик опаздывает").id == pid
+    assert mcp.resolve_target(MARK, "Саша", other, None, None, "Саша Пончик опаздывает").id == other   # chosen by the owner
+
+
+def test_the_bot_asks_about_a_shared_first_name():
+    from core import memory as mem
+    from core import memory_routing as routing
+
+    pid, other = _namesakes()
+    asked = routing.route_subject("запомни: Саша любит море", "👥 Люди", "Саша", "", MARK)
+    assert asked["to"] == "choose" and sorted(c["id"] for c in asked["candidates"]) == [pid, other]
+    assert routing.route_subject("запомни: Саша Пончик любит море", "👥 Люди", "Саша", "", MARK) == {"to": "keep"}
+    assert mem._single_person(MARK, "Саша", "Саша Пончик любит море")["id"] == pid
+    assert mem._single_person(MARK, "Саша", "Саша любит море") is None
+    assert mem._shared_name(MARK, "Саша", "Саша любит море")
