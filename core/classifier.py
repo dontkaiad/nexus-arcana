@@ -1094,6 +1094,14 @@ async def classify(text: str, tz_offset: int = 3, user_id: str = "") -> list[dic
         logger.info("classify: list_inventory_add pattern matched")
         return [{"type": "list_inventory_add", "text": text}]
 
+    # «какой у меня шампунь» / «что у меня из обуви» — ответ из Ателье кодом, только если там нашлась такая вещь (#348).
+    # Не нашлась — фраза идёт дальше как раньше (память, Haiku).
+    if user_id:
+        from core import obraz_answer
+        if obraz_answer.question_words(text) and await obraz_answer.find_for(user_id, text):
+            logger.info("classify: obraz_question matched")
+            return [{"type": "obraz_question", "text": text}]
+
     # Быстрый pre-фильтр: поиск по долгосрочной памяти (до Claude, чтобы не попал в note_search)
     if _MEMORY_SEARCH_RE.search(text):
         hint = re.sub(
@@ -1370,6 +1378,12 @@ async def process_item(data: Dict[str, Any], original_text: str, msg, clarify: d
         from nexus.handlers.memory import handle_memory_save
         data["text"] = data.get("text", original_text)
         await handle_memory_save(msg, data, user_id=user_id)
+        return ""
+
+    # АТЕЛЬЕ: вопрос о своей вещи (#348)
+    if kind == "obraz_question":
+        from nexus.handlers.obraz import handle_obraz_question
+        await handle_obraz_question(msg, data.get("text") or original_text, user_id=user_id)
         return ""
 
     # ПАМЯТЬ (memory_search)
