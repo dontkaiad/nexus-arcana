@@ -49,6 +49,9 @@ def report(facts, plan) -> str:
                                                                  ("≥0.95", "0.90–0.95", "0.85–0.90", "0.80–0.85")))
     else:
         lines.append("похожие по смыслу: НЕ ПРОВЕРЕНЫ (эмбеддинги недоступны) — --apply откажет")
+    if plan.moved:
+        lines.append(f"перенесено из служебных категорий: {len(plan.moved)} ("
+                     + ", ".join(f"{a} → {b}: {n}" for (a, b), n in Counter(plan.moved).most_common()) + ")")
     projects = Counter(p for x in write for p in (x["row"]["sources"] or ["—"]))
     lines.append("\nпо source записи:")
     lines += [f"  {name}: {n}" for name, n in Counter(source_of(x["row"]["sources"]) for x in write).most_common()]

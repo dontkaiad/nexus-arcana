@@ -46,6 +46,7 @@ def cost(model: str, usage: dict) -> float:
 
 
 def report(cards, proposals, stats, model, threshold, related) -> str:
+    kept = [p for p in proposals if memory_cleanup.needs_decision(p)]
     groups = [g for card in cards for g in card]
     sizes = [len(g) for g in groups]
     return "\n".join([
@@ -54,8 +55,9 @@ def report(cards, proposals, stats, model, threshold, related) -> str:
         f"{sum(len(c) > 1 for c in cards)}",
         f"групп к объединению (cosine ≥ {threshold}): {sum(s > 1 for s in sizes)}, в них фактов: "
         f"{sum(s for s in sizes if s > 1)}; разобрано обратно на отдельные: {stats['split']} (из них итог не прошёл проверку длины или чисел: {stats['too_long']})",
-        f"предложений: {len(proposals)} (из двух и больше фактов: {sum(len(p.fact_ids) > 1 for p in proposals)}); "
-        f"без ответа модели: {stats['failed']}",
+        f"предложений: {len(kept)} на {len({p.card_id for p in kept})} карточках (из двух и больше фактов: "
+        f"{sum(len(p.fact_ids) > 1 for p in kept)}); фактов остаются как есть, без предложения: "
+        f"{len(proposals) - len(kept)}; без ответа модели: {stats['failed']}",
         f"subject_ok=false: {sum(not p.subject_ok for p in proposals)} (из них чувства Кай → на «я»: "
         f"{sum(p.to_self for p in proposals)})",
         f"stale: {sum(p.stale for p in proposals)}",
@@ -106,7 +108,7 @@ async def run(a) -> int:
     if not a.apply:
         print("\nDRY RUN: ничего не записано.")
         return 0
-    print(f"\nзаписано предложений: {repo.save(user_id, proposals, model)}")
+    print(f"\nзаписано предложений: {repo.save(user_id, [p for p in proposals if memory_cleanup.needs_decision(p)], model)}")
     return 0
 
 

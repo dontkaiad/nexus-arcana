@@ -506,11 +506,15 @@ a ChatGPT export are one project group. See ADR-0053.
 Facts extracted from chat exports pass `core/import_filters.py` before the import (what is never taken is defined there).
 `--collapse-to PATH` first merges facts of one file that say the same about the same subject.
 
+Reserved categories (`ORDINARY_INSTEAD` in `core/memory_subjects.py`: read by the budget and the code-word dictionary) are
+written only by the owner in the bot. The import and the MCP write routes store the ordinary category given there instead;
+the import report counts them. `scripts/import_all.py` restores an archive as it was and changes no category.
+
 ## Cleanup proposals (ADR-0054)
 
 `scripts/memory_cleanup.py` groups pending facts of one subject by stored embeddings (code) and asks the model (role `parse`)
 for one summary per group; similar but different groups share a card (`card_id`) and are not merged. Thresholds and the checks
-on the model's answer are constants and code in `core/memory_cleanup.py`. `--apply` stores rows of `memory_cleanup_groups`
+on the model's answer are constants and code in `core/memory_cleanup.py`. `--apply` stores, only where there is something to decide, rows of `memory_cleanup_groups`
 (migrations `f6b8c0d2e4a6`, `a7c9e1f3b5d7`), which change no fact.
 `GET /api/memory/import/cleanup` lists the live proposals (all sources still pending); `POST /api/memory/import/cleanup/{id}`
 takes `accept` (optional `text`, `person_id`; a proposal marked `to_self` moves to the owner card), `reject` or `undo`. Accepting writes a confirmed fact with

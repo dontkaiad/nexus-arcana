@@ -188,6 +188,12 @@ def _naming(summary: str, name: str) -> str:
     return summary if not stem or stem in summary.lower() else f"{name}: {summary}"
 
 
+def needs_decision(p: Proposal) -> bool:
+    """Is there anything to decide: several facts become one, another subject, the owner's feelings, or an old state.
+    Otherwise the fact stays as it is, in the per-fact lists, and gets no proposal."""
+    return len(p.fact_ids) > 1 or not p.subject_ok or p.to_self or p.stale
+
+
 Ask = Callable[[str, str, Dict[str, int]], Awaitable[str]]          # (system, user, usage_out) → answer
 
 

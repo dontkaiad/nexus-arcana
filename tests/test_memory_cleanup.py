@@ -222,6 +222,7 @@ def test_dry_run_writes_nothing_and_prints_numbers_only(monkeypatch, capsys):
     assert script.main(["--source", "import_claude", "--user-id", MARK]) == 0
     out = capsys.readouterr().out
     assert "карточек: 1" in out and "subject_ok=false: 1" in out and "stale: 0" in out and "DRY RUN" in out
+    assert "предложений: 1 на 1 карточках" in out
     assert "Маша" not in out and "СЕКРЕТНО" not in out
     assert repo.live(MARK) == [] and row(a).review_status == row(b).review_status == "pending"
 
@@ -229,11 +230,30 @@ def test_dry_run_writes_nothing_and_prints_numbers_only(monkeypatch, capsys):
 def test_apply_stores_proposals_and_a_second_run_leaves_them(monkeypatch, capsys):
     pid = insert_person(MARK, "Маша")
     a = fact("Маша любит чай", pid)
-    _fake_model(monkeypatch)
+    _fake_model(monkeypatch, subject_ok=False)
     argv = ["--source", "import_claude", "--user-id", MARK, "--apply"]
     assert script.main(argv) == 0 and script.main(argv) == 0
     assert [g["sources"][0]["id"] for g in repo.live(MARK)] == [a] and row(a).review_status == "pending"
     assert "записано предложений: 0" in capsys.readouterr().out
+
+
+def test_a_fact_that_stays_as_it_is_gets_no_proposal(monkeypatch, capsys):
+    pid = insert_person(MARK, "Маша")
+    a = fact("Маша любит чай", pid)
+    _fake_model(monkeypatch)                      # one fact, its subject, not stale: only the wording and category differ
+    assert script.main(["--source", "import_claude", "--user-id", MARK, "--apply"]) == 0
+    out = capsys.readouterr().out
+    assert "остаются как есть, без предложения: 1" in out and "записано предложений: 0" in out
+    assert repo.live(MARK) == [] and [f["id"] for f in import_repo.facts(MARK, person_id=pid)] == [a]
+
+
+@pytest.mark.parametrize("change,needed", [
+    ({}, False), ({"category": "🏠 Быт", "summary": "другими словами"}, False),
+    ({"fact_ids": [1, 2]}, True), ({"subject_ok": False}, True), ({"to_self": True}, True), ({"stale": True}, True),
+])
+def test_what_needs_a_decision(change, needed):
+    assert clean.needs_decision(proposal([1], **change) if "fact_ids" not in change and "summary" not in change
+                                else clean.Proposal(**{**vars(proposal([1])), **change})) is needed
 
 
 # ── the owner decides ────────────────────────────────────────────────────────

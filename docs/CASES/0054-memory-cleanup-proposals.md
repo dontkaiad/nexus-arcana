@@ -20,7 +20,9 @@ under the wrong subject. Deciding row by row does not happen.
    - `stale` stands only for an undated state (the text has a marker like «сейчас» or an age, and no date);
    - the owner's feelings about a person go to the owner card («💞 Отношения»), and the text keeps the person's name;
    - a fact the model left out of its group gets a proposal of its own on the same card.
-3. **`--apply` stores proposals only** (`memory_cleanup_groups`). No fact changes.
+3. **`--apply` stores proposals only** (`memory_cleanup_groups`), and only where there is something to decide: facts
+   becoming one, another subject, the owner's feelings, or `stale`. A reworded or re-categorised single fact gets no
+   proposal and stays in the per-fact lists, where a whole group can be confirmed at once. No fact changes.
 4. **The owner decides** on the review screen: accept, edit the text, move to another person, reject, undo. Accepting makes
    a confirmed fact (`source = 'memory_cleanup'`) and hides the sources under it with `merged_into`, the mechanism of the
    "similar facts" screen. A single fact with unchanged text and category is confirmed in place.
@@ -40,4 +42,5 @@ under the wrong subject. Deciding row by row does not happen.
 - The length rule is coarse: a true merge of two short facts can be longer than the limit and is then left as two rows.
   Leaving facts apart is cheaper to fix than a merge of different things.
 - The `stale` markers miss states worded without them; the owner still reads every fact.
-- Proposals cost tokens even if the owner rejects them.
+- Proposals cost tokens even if the owner rejects them. A fact without a proposal is asked about again on the next
+  `--apply` run.

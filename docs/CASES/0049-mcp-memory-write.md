@@ -36,7 +36,7 @@ Two **new** routes under a **separate** write token. The read token (ADR-0048) o
 | Log group | One line in the same format as the other Claude actions (`kai-mcp` header, topic `TG_LOG_THREAD_KAIMCP`): the **type and the id** only ("записал в память #id", "отправил на проверку #id", "отменил запись #id"). No text, no name, no category. |
 | Logs | Neither a fact text nor the answer is logged. An exception is logged by its **type** (a SQLAlchemy message carries the parameters, that is, the fact). The index task uses its own wrapper that logs the type only. |
 
-**Money notes do not move money.** A fact the agent writes into a money category is a note: budget code skips rows with the keys of
+**Reserved categories are not written (amendment, #389).** The budget and the code-word dictionary read some categories (`ORDINARY_INSTEAD` in `core/memory_subjects.py`). A write that names one is accepted and stored under the ordinary category given there; the answer carries the stored category. The client-data check runs on the named category, before the change. A money note therefore never appears among budget rows.
 written facts (`person_…`, `cat_…`), so limits, income and debts are still changed only by the finance flows.
 
 ## The journal and undo

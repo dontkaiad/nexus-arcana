@@ -15,6 +15,7 @@ import re
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional
 
+from core.memory_subjects import ordinary_category
 from core.memory_mcp_scope import (PEOPLE_CATEGORY, SENSITIVE_RX_PY, TopicScope, TrustedScope, is_client_data,
                                     names_others_health)
 from core.people import RELATIONS, fact_hash, guess_fact_type, related_to_str
@@ -233,7 +234,8 @@ async def remember(user_id: str, *, fact: str, about: str, person_id: Optional[i
     cat_hint = check_category(category, scope)                      # закрытая тема отказывает раньше поиска человека
     target = await asyncio.to_thread(resolve_target, user_id, about, person_id, cat_id, cat_hint)
     cat = choose_category(category, target, fact, scope)
-    await _refuse_client_data(user_id, fact, cat, target)
+    await _refuse_client_data(user_id, fact, cat, target)            # by the named category: the dictionary is practice
+    cat = ordinary_category(cat)
     status = await asyncio.to_thread(choose_status, user_id, target, fact, cat)
     key = build_key(target, fact)
     related = target.name if target.kind == "cat" else related_to_str(target.name, target.aliases)
@@ -288,6 +290,7 @@ async def propose(user_id: str, *, fact: str, about: str = "я", category: Optio
     target = await asyncio.to_thread(resolve_target, user_id, about, None, None, None)
     cat = choose_category(category, target, fact, scope)
     await _refuse_client_data(user_id, fact, cat, target)
+    cat = ordinary_category(cat)                                     # budget and dictionary categories are not an agent's
     if not scope.trusted and is_sensitive(fact, cat, scope):
         raise McpMemoryError(422, "health_not_allowed", "health and the psyche are not proposed; nothing was written")
     res = await asyncio.to_thread(

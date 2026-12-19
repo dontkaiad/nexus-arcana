@@ -367,3 +367,28 @@ def test_chats_are_one_project_group_on_the_review_screen():
     assert repo.groups(MARK)["projects"] == [{"project": "ChatGPT", "pending": 2}]
     assert [f["id"] for f in repo.facts(MARK, project="ChatGPT")] == [a, b]
     assert repo.review(MARK, "approve", project="ChatGPT") == [a, b]
+
+
+# ── reserved categories ──────────────────────────────────────────────────────
+
+def test_every_category_the_budget_and_the_dictionary_read_is_reserved():
+    from core.budget import BUDGET_ALL_CATEGORIES
+    from core.memory import FIGURANT_CATEGORY
+    from core.memory_subjects import ORDINARY_INSTEAD, ordinary_category
+
+    assert set(BUDGET_ALL_CATEGORIES) | {FIGURANT_CATEGORY} <= set(ORDINARY_INSTEAD)
+    assert not set(ORDINARY_INSTEAD.values()) & set(ORDINARY_INSTEAD)
+    assert ordinary_category("Цели") == ordinary_category("🎯 Цели") == "🗂 Прочее"
+    assert ordinary_category("🏥 Здоровье") == "🏥 Здоровье" and ordinary_category("") == ""
+
+
+def test_the_import_moves_reserved_categories_and_says_how_many():
+    person("Кай", is_self=True)
+    facts = [{**_row(1, "хочет поехать к морю"), "category": "🎯 Цели"}, {**_row(2, "кот значит сосед"), "category": "Фигуранты"}]
+    plan = imp.build_plan(MARK, facts, embed=embed_by({}))
+    assert [x["row"]["category"] for x in plan.write] == ["🗂 Прочее", "👥 Люди"]
+    assert "перенесено из служебных категорий: 2" in script.report(facts, plan) and facts[0]["category"] == "🎯 Цели"
+    imp.apply_plan(MARK, plan)
+    with get_engine().connect() as c:
+        stored = [r[0] for r in c.execute(text("SELECT category FROM memories WHERE user_id = :u ORDER BY id"), {"u": MARK})]
+    assert stored == ["🗂 Прочее", "👥 Люди"]

@@ -15,13 +15,14 @@ import math
 import re
 from dataclasses import dataclass, field
 from datetime import date
-from typing import Any, Callable, Dict, List, Optional, Sequence
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from sqlalchemy import text
 
 from core.cats import cat_fact_key
 from core.db import get_engine
 from core.memory_routing import _SELF_WORDS
+from core.memory_subjects import ordinary_category
 from core.people import fact_hash, guess_fact_type, norm_forms, owner_fact, strip_name_prefix
 from core.rag import _embed, _vec_literal
 from core.repos import pg_cats_repo, pg_people_repo
@@ -226,6 +227,7 @@ class Plan:
     near: List[Dict[str, Any]] = field(default_factory=list)        # {n, id, cos}
     already: List[int] = field(default_factory=list)                # n: a row with this key exists
     near_checked: bool = True
+    moved: List[Tuple[str, str]] = field(default_factory=list)      # (reserved category, ordinary one) of rows to write
     closest: List[float] = field(default_factory=list)              # best cosine of each fact, to judge the threshold
 
 
@@ -255,6 +257,10 @@ def build_plan(user_id: str, facts: Sequence[Dict[str, Any]],
             plan.exact.append({"n": row["n"], "id": duplicate})
             continue
         keys.add(key)
+        category = ordinary_category(row["category"])
+        if category != row["category"]:
+            plan.moved.append((row["category"], category))
+            row = {**row, "category": category}
         fresh.append({"row": row, "subject": subject, "key": key, "vector": None})
 
     for start in range(0, len(fresh), EMBED_BATCH):

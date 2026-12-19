@@ -20,7 +20,13 @@ REVIEW_AUTHOR = "❓ Проверить автора"         # факт мог 
 FALLBACK_CATEGORY = "🗂 Прочее"
 CATS_CATEGORY = "🐾 Коты"
 # Бюджет и прочая системная память — не субъект, в разделы Памяти не попадает.
-SYSTEM_CATEGORIES = {"💰 Лимит", "🔒 Постоянные", "📥 Доход", "📋 Долги", "🎯 Цели", "🎭 Фигуранты", "Настройки"}
+# Reserved: the budget (core/budget.py) and the code-word dictionary (core.memory.FIGURANT_CATEGORY) read them, so only the
+# owner writes there, in the bot. A fact from an import or from an agent goes to the ordinary category beside each.
+ORDINARY_INSTEAD: Dict[str, str] = {
+    "💰 Лимит": FALLBACK_CATEGORY, "📥 Доход": FALLBACK_CATEGORY, "📋 Долги": FALLBACK_CATEGORY,
+    "🎯 Цели": FALLBACK_CATEGORY, "Настройки": FALLBACK_CATEGORY, "🔒 Постоянные": "🏠 Быт", "🎭 Фигуранты": "👥 Люди",
+}
+SYSTEM_CATEGORIES = set(ORDINARY_INSTEAD)
 SYSTEM_KEY_PREFIXES = ("income_", "постоянно_", "разовый_", "лимит_", "долг_", "цель_")
 # Категории старых памятей, которые по смыслу «про Кай».
 SELF_LEGACY = {"🦋 СДВГ", "🏥 Здоровье", "🛒 Предпочтения", "💼 Работа", "🔄 Паттерн", "💡 Инсайт", "🔮 Практика"}
@@ -35,6 +41,15 @@ def _cat_names_re(names: Tuple[str, ...]):
         return None
     return re.compile(r"^\W*(?:%s)(?!\w)(?!\s+[А-ЯЁA-Z])" % "|".join(re.escape(n) for n in sorted(names, key=len, reverse=True)))
 
+
+def _bare(category: str) -> str:
+    return re.sub(r"[^\w]+", "", category or "").lower()
+
+
+def ordinary_category(category: str) -> str:
+    """The category itself, or the ordinary one when it is reserved; «Цели» without the emoji counts too."""
+    reserved = {_bare(k): v for k, v in ORDINARY_INSTEAD.items()}
+    return reserved.get(_bare(category), category)
 
 def load_cat_names(user_id: str) -> List[str]:
     """Имена и клички котов владельца из таблицы cats. Нет БД, нет таблицы, нет котов — пустой список, без падения."""
