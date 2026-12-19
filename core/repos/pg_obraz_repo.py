@@ -7,6 +7,7 @@ Raises ValueError on bad input and NotFound when a referenced row is not the own
 from __future__ import annotations
 
 import json
+import re
 from contextlib import contextmanager
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
@@ -932,15 +933,29 @@ def _on_hand(item: Dict[str, Any]) -> bool:
         and item["role"] != "avoid"
 
 
+_PACK = re.compile(r"набор\s+(\d+)\s*(?:шт|пар)", re.IGNORECASE)
+
+
+def purchase_qty(item: Dict[str, Any]) -> int:
+    """How many pieces a thing brings to a target: the size of a pack named in the title, else its own `qty`
+    (attrs), else one."""
+    pack = _PACK.search(item["name"])
+    if pack:
+        return int(pack.group(1))
+    qty = (item.get("attrs") or {}).get("qty")
+    return qty if isinstance(qty, int) and not isinstance(qty, bool) and qty > 0 else 1
+
+
 def list_targets(user_id: str) -> List[Dict[str, Any]]:
     """Targets with what is there. A target names its things (obraz_target_links): `counted` are those at hand,
     `have` is the sum of their quantities, `buy` is what still waits in the wishlist, so a purchase starts to
-    count the moment it is marked as owned. A target that names nothing has nothing."""
-    linked = (select(target_links_t.c.target_id, target_links_t.c.qty, items_t.c.id, items_t.c.name,
-                     items_t.c.state, items_t.c.availability, items_t.c.condition, items_t.c.role,
+    count the moment it is marked as owned. A target that names nothing has nothing; a thing the owner took out
+    by hand (`excluded`) is not named. `manual` marks a link the owner set in the Atelier."""
+    linked = (select(target_links_t.c.target_id, target_links_t.c.qty, target_links_t.c.manual, items_t.c.id,
+                     items_t.c.name, items_t.c.state, items_t.c.availability, items_t.c.condition, items_t.c.role,
                      items_t.c.purchase_no)
               .join(items_t, items_t.c.id == target_links_t.c.item_id)
-              .where(target_links_t.c.user_id == user_id, items_t.c.user_id == user_id)
+              .where(target_links_t.c.user_id == user_id, items_t.c.user_id == user_id, ~target_links_t.c.excluded)
               .order_by(target_links_t.c.position, target_links_t.c.id))
     with get_engine().connect() as c:
         rows = [_row(r) for r in c.execute(select(targets_t).where(targets_t.c.user_id == user_id)
@@ -950,11 +965,53 @@ def list_targets(user_id: str) -> List[Dict[str, Any]]:
             by_target.setdefault(r.target_id, []).append(dict(r._mapping))
     for row in rows:
         mine = by_target.get(row["id"], [])
-        row["counted"] = [{"id": i["id"], "name": i["name"], "qty": i["qty"]} for i in mine if _on_hand(i)]
+        row["counted"] = [{"id": i["id"], "name": i["name"], "qty": i["qty"], "manual": i["manual"]}
+                          for i in mine if _on_hand(i)]
         row["have"] = sum(i["qty"] for i in row["counted"])
-        row["buy"] = [{"id": i["id"], "name": i["name"], "qty": i["qty"], "purchase_no": i["purchase_no"]}
-                      for i in mine if i["state"] == "wishlist"]
+        row["buy"] = [{"id": i["id"], "name": i["name"], "qty": i["qty"], "purchase_no": i["purchase_no"],
+                       "manual": i["manual"]} for i in mine if i["state"] == "wishlist"]
     return rows
+
+
+def _own_target(conn, user_id: str, target_id: int) -> None:
+    if not conn.execute(select(targets_t.c.id).where(targets_t.c.id == target_id,
+                                                     targets_t.c.user_id == user_id)).first():
+        raise NotFound("target")
+
+
+def link_target_item(user_id: str, target_id: int, item_id: int, qty: Optional[int] = None) -> None:
+    """The owner counts a thing towards a target by hand. Without `qty` the thing brings what its title or attrs
+    say (a pack of four brings four), else one; a link that was there keeps its own quantity. A hand link wins
+    over the links file (see load_target_links) and brings back a thing that was taken out."""
+    quantity = _number(qty, 1000, "bad quantity")
+    with get_engine().begin() as c:
+        _own_target(c, user_id, target_id)
+        item = c.execute(select(items_t.c.name, items_t.c.attrs).where(
+            items_t.c.id == item_id, items_t.c.user_id == user_id)).first()
+        if not item:
+            raise NotFound("item")
+        where = (target_links_t.c.user_id == user_id, target_links_t.c.target_id == target_id,
+                 target_links_t.c.item_id == item_id)
+        current = c.execute(select(target_links_t.c.id).where(*where)).first()
+        if current:
+            c.execute(update(target_links_t).where(*where).values(
+                manual=True, excluded=False, updated_at=func.now(), **({"qty": quantity} if quantity else {})))
+            return
+        last = c.execute(select(func.max(target_links_t.c.position)).where(
+            target_links_t.c.user_id == user_id, target_links_t.c.target_id == target_id)).scalar()
+        c.execute(insert(target_links_t).values(
+            user_id=user_id, target_id=target_id, item_id=item_id, manual=True,
+            qty=quantity or purchase_qty(dict(item._mapping)), position=0 if last is None else last + 1))
+
+
+def unlink_target_item(user_id: str, target_id: int, item_id: int) -> bool:
+    """The owner takes a thing out of a target. The row stays as `excluded`, so a reload of the links file does not
+    bring the thing back. False when the thing was not counted there."""
+    with get_engine().begin() as c:
+        return bool(c.execute(update(target_links_t).where(
+            target_links_t.c.user_id == user_id, target_links_t.c.target_id == target_id,
+            target_links_t.c.item_id == item_id, ~target_links_t.c.excluded,
+        ).values(manual=True, excluded=True, updated_at=func.now())).rowcount)
 
 
 def service_values(values: Dict[str, Any]) -> Dict[str, Any]:

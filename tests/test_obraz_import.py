@@ -545,6 +545,56 @@ def test_a_wrong_links_file_is_refused(doc):
         imports.check_target_links(doc)
 
 
+def test_the_owner_counts_a_thing_by_hand_and_takes_it_out():
+    knit = own("Водолазка чёрная")
+    pack = wish("Водолазки, набор 2 шт")
+    target("Водолазки", 3)
+    repo.link_target_item(MARK, targets()["Водолазки"]["id"], knit["id"])
+    repo.link_target_item(MARK, targets()["Водолазки"]["id"], pack["id"])       # the pack size is the default
+    found = targets()["Водолазки"]
+    assert (found["have"], found["counted"]) == (1, [{"id": knit["id"], "name": "Водолазка чёрная", "qty": 1,
+                                                      "manual": True}])
+    assert [(i["name"], i["qty"]) for i in found["buy"]] == [("Водолазки, набор 2 шт", 2)]
+    repo.link_target_item(MARK, found["id"], knit["id"], qty=2)                 # again: only the quantity changes
+    assert targets()["Водолазки"]["have"] == 2
+    assert repo.unlink_target_item(MARK, found["id"], knit["id"]) is True
+    assert (targets()["Водолазки"]["have"], targets()["Водолазки"]["counted"]) == (0, [])
+    assert repo.unlink_target_item(MARK, found["id"], knit["id"]) is False      # already out
+    repo.link_target_item(MARK, found["id"], knit["id"])                        # back in, with the quantity it had
+    assert targets()["Водолазки"]["have"] == 2
+
+
+def test_a_hand_link_never_reaches_another_owner_or_takes_a_bad_quantity():
+    mine = own("Берет")
+    theirs = own("Чужая панама", user=OTHER)
+    target("Шляпы", 2)
+    hats = targets()["Шляпы"]["id"]
+    alien = repo.create_target(OTHER, {"category": "Шляпы", "target_qty": 1})
+    with pytest.raises(repo.NotFound):
+        repo.link_target_item(MARK, hats, theirs["id"])
+    with pytest.raises(repo.NotFound):
+        repo.link_target_item(MARK, alien["id"], mine["id"])
+    with pytest.raises(ValueError):
+        repo.link_target_item(MARK, hats, mine["id"], qty=0)
+    assert repo.unlink_target_item(OTHER, hats, mine["id"]) is False
+    assert targets()["Шляпы"]["counted"] == []
+
+
+def test_reloading_the_links_file_keeps_what_the_owner_set_by_hand():
+    beret, panama, cap = own("Берет"), own("Панама"), own("Кепка")
+    target("Шляпы", 3)
+    imports.load_target_links(MARK, {"Шляпы": entry(("Берет", 1), ("Панама", 1))})
+    hats = targets()["Шляпы"]["id"]
+    repo.link_target_item(MARK, hats, cap["id"])                                # added by hand
+    repo.unlink_target_item(MARK, hats, panama["id"])                           # taken out by hand
+    repo.link_target_item(MARK, hats, beret["id"], qty=2)                       # a file link changed by hand
+    assert imports.load_target_links(MARK, {"Шляпы": entry(("Берет", 1), ("Панама", 1))}) == {"targets": 1, "links": 2}
+    found = targets()["Шляпы"]
+    assert [(i["name"], i["qty"], i["manual"]) for i in found["counted"]] == [("Берет", 2, True), ("Кепка", 1, True)]
+    imports.load_target_links(MARK, {"Шляпы": entry()})                         # the file names nothing now
+    assert [i["name"] for i in targets()["Шляпы"]["counted"]] == ["Берет", "Кепка"]
+
+
 def test_the_script_loads_links_and_the_folder_run_leaves_them_alone(tmp_path, capsys):
     own("Берет")
     target("Шляпы", 2)

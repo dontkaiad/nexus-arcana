@@ -607,3 +607,20 @@ export function commitError(text) {
   const fields = [...String(text).matchAll(/(?:^|; )([a-z_]+)(?:\.[\w.]+)?: /g)].map((m) => `«${fieldLabel(m[1])}»`);
   return fields.length ? `проверь поле ${[...new Set(fields)].join(", ")}` : text;
 }
+
+/** The name of a wardrobe target as the overview shows it. */
+export const targetLabel = (target) => (target.spec ? `${target.category}: ${target.spec}` : target.category);
+/** The things of a target, at hand first, then those still to buy. */
+export const targetThings = (target) => [...target.counted, ...target.buy];
+/** The targets a thing counts towards (at hand or to buy), and those it can still be counted towards. */
+export function targetsOfItem(targets, itemId) {
+  const counts = (target) => targetThings(target).some((thing) => thing.id === itemId);
+  return { in: targets.filter(counts), free: targets.filter((target) => !counts(target)) };
+}
+/** What can still be counted towards a target: things at hand and wishlist, not named there yet; owned first. */
+export function targetCandidates(target, items) {
+  const named = new Set(targetThings(target).map((thing) => thing.id));
+  const order = { owned: 0, wishlist: 1 };
+  return items.filter((item) => item.state in order && !named.has(item.id))
+    .sort((a, b) => order[a.state] - order[b.state] || a.name.localeCompare(b.name, "ru"));
+}

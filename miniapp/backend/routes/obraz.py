@@ -121,6 +121,10 @@ class AnalogBody(_Body):
     shop: Optional[str] = None
 
 
+class TargetLinkBody(_Body):
+    qty: Optional[int] = None
+
+
 class LookBody(_Body):
     scenario: Optional[str] = None
     seasons: Optional[List[str]] = None
@@ -364,6 +368,20 @@ async def guides(user_id: str = Depends(_owner)) -> Dict[str, Any]:
 async def targets(user_id: str = Depends(_owner)) -> Dict[str, Any]:
     rows = await _run(repo.list_targets, user_id)
     return {"total": len(rows), "targets": rows}
+
+
+@router.put("/obraz/targets/{target_id}/items/{item_id}")
+async def count_towards_target(target_id: int, item_id: int, body: Optional[TargetLinkBody] = None,
+                               user_id: str = Depends(_owner)) -> Dict[str, Any]:
+    """The owner counts a thing towards a wardrobe target by hand; it wins over the links file."""
+    await _run(repo.link_target_item, user_id, target_id, item_id, body.qty if body else None)
+    return {"ok": True}
+
+
+@router.delete("/obraz/targets/{target_id}/items/{item_id}")
+async def take_out_of_target(target_id: int, item_id: int, user_id: str = Depends(_owner)) -> Dict[str, Any]:
+    _found(await _run(repo.unlink_target_item, user_id, target_id, item_id), "link")
+    return {"ok": True}
 
 
 @router.get("/obraz/services")

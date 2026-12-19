@@ -139,7 +139,7 @@ export default function App() {
   const resetFilters = () => { setFilters(NO_FILTERS); setSeasonOn(false); };
   const saved = async (id, warning) => { setForm(null); setNotice(warning || ""); await reload(); setSelected(id); };
   const deleted = async () => { setForm(null); setSelected(null); await reload(); };
-  const cardView = openCard ? <ItemCard key={openCard.id} item={openCard} allItems={data.items} materials={materials} changed={reload} onOpen={setSelected} /> : null;
+  const cardView = openCard ? <ItemCard key={openCard.id} item={openCard} allItems={data.items} targets={data.summary.targets || []} materials={materials} changed={reload} onOpen={setSelected} /> : null;
 
   let content;
   if (failed) {
@@ -147,7 +147,7 @@ export default function App() {
   } else if (!data) {
     content = <p className="muted" role="status">Загружаю…</p>;
   } else if (screen === "overview") {
-    content = <Overview summary={data.summary} onOpen={setSelected} onAdd={add} />;
+    content = <Overview summary={data.summary} items={data.items} changed={reload} onOpen={setSelected} onAdd={add} />;
   } else if (screen === "items") {
     content = <Items key={group} items={visible} total={pool.length} group={group} filtered={hasFilters(chosen) || seasonOn}
       selectedId={shownId} onSelect={setSelected} onAdd={add} onReset={resetFilters} />;

@@ -6,6 +6,7 @@ import {
   addTags, bucketOf, chartPoints, colorHex, formFromItem, groupMeasurements, historyOf, itemsWord, matches, money,
   moneyShort, moveIndex, num, parsePrice, payloadFromForm, priceOf, seasonOf, shopFromUrl, today, typeaheadIndex,
   bucketsOf, newItemIn, sectionTypes, commitError, enumFor, fieldLabel, groupRoutines, measureDay, promoText, draftFields, draftTitle, parseCount, retargetFields, payloadFromFields, showValue, showsCare,
+  targetCandidates, targetLabel, targetsOfItem,
 } from "../src/atelier/logic.js";
 
 const item = (over = {}) => ({
@@ -345,4 +346,24 @@ test("care and hygiene have their own section, everything else is the wardrobe",
   assert.equal(inUse(""), "Носится");
   assert.deepEqual(newItemIn("care"), { type: "care" });
   assert.deepEqual(newItemIn(""), {});
+});
+
+test("wardrobe targets: what a thing counts towards and what can still be counted", () => {
+  const knit = { id: 1, name: "Водолазка", qty: 1, manual: true };
+  const socks = { id: 2, name: "Носки мечты", qty: 1, purchase_no: 7, manual: false };
+  const targets = [
+    { id: 10, category: "Водолазки", spec: null, counted: [knit], buy: [] },
+    { id: 11, category: "Носки", spec: "тёплые", counted: [], buy: [socks] },
+  ];
+  assert.equal(targetLabel(targets[0]), "Водолазки");
+  assert.equal(targetLabel(targets[1]), "Носки: тёплые");
+  assert.deepEqual(targetsOfItem(targets, 1).in.map((t) => t.id), [10]);
+  assert.deepEqual(targetsOfItem(targets, 1).free.map((t) => t.id), [11]);
+  assert.deepEqual(targetsOfItem(targets, 2).in.map((t) => t.id), [11]);
+  const items = [
+    item({ id: 3, name: "Шарф", state: "wishlist" }), item({ id: 1, name: "Водолазка" }),
+    item({ id: 4, name: "Берет" }), item({ id: 5, name: "Старое", state: "archived" }),
+    item({ id: 6, name: "Отказ", state: "rejected" }),
+  ];
+  assert.deepEqual(targetCandidates(targets[0], items).map((i) => i.id), [4, 3]);
 });
