@@ -61,7 +61,7 @@ function Target({ target, items, changed, onOpen }) {
           </span>
         ))}
         {candidates.length ? (
-          <Select label={`Засчитать в «${targetLabel(target)}»`} value="" placeholder="+ засчитать вещь…"
+          <Select label={`Засчитать в «${targetLabel(target)}»`} quietLabel value="" placeholder="+ засчитать вещь…"
             options={candidates.map((i) => ({ value: String(i.id), label: i.state === "wishlist" ? `${i.name} · вишлист` : i.name }))}
             onChange={(id) => run(() => api(path(id), { method: "PUT" }))} />
         ) : null}
