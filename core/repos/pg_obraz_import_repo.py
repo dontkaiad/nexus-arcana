@@ -945,7 +945,6 @@ def conflicts(user_id: str) -> List[Dict[str, Any]]:
 # ── target links: which things count towards which wardrobe target ───────────
 
 _LINK_KEYS = {"items", "buy", "buy_names", "note"}
-_PACK = re.compile(r"набор\s+(\d+)\s*(?:шт|пар)", re.IGNORECASE)
 
 
 def is_target_links(doc: Any) -> bool:
@@ -986,18 +985,10 @@ def check_target_links(doc: Any) -> List[Dict[str, Any]]:
     return checked
 
 
-def _purchase_qty(item: Dict[str, Any]) -> int:
-    """How many pieces a purchase brings: the size of a pack named in the title, else its own `qty`, else one."""
-    pack = _PACK.search(item["name"])
-    if pack:
-        return int(pack.group(1))
-    qty = (item.get("attrs") or {}).get("qty")
-    return qty if isinstance(qty, int) and not isinstance(qty, bool) and qty > 0 else 1
-
-
 def load_target_links(user_id: str, doc: Any) -> Dict[str, int]:
-    """Replaces the links of the targets named in the file. All or nothing: every target and every thing must be
-    found, each by exactly one match; otherwise the error lists what was not and nothing changes."""
+    """Replaces the links of the targets named in the file, except those the owner set or took out by hand in the
+    Atelier (`manual`). All or nothing: every target and every thing must be found, each by exactly one match;
+    otherwise the error lists what was not and nothing changes."""
     entries = check_target_links(doc)
     with get_engine().begin() as conn:
         targets = _rows(conn, targets_t, user_id)
@@ -1028,18 +1019,24 @@ def load_target_links(user_id: str, doc: Any) -> Dict[str, int]:
             for found, what in wanted:
                 thing = one(found, f"{category}: {what}")
                 if thing:
-                    links.append((thing["id"], _purchase_qty(thing)))
+                    links.append((thing["id"], repo.purchase_qty(thing)))
             if len({thing_id for thing_id, _ in links}) != len(links):
                 problems.append(f"{category}: the same thing is named twice")
             planned.append((target, entry, links))
         if problems:
             raise ValueError("nothing was written:\n  " + "\n  ".join(problems))
         for target, entry, links in planned:
+            # what the owner set or took out by hand stays as it is: the file does not override it
+            by_hand = set(conn.execute(select(target_links_t.c.item_id).where(
+                target_links_t.c.user_id == user_id, target_links_t.c.target_id == target["id"],
+                target_links_t.c.manual)).scalars())
             conn.execute(delete(target_links_t).where(target_links_t.c.user_id == user_id,
-                                                      target_links_t.c.target_id == target["id"]))
+                                                      target_links_t.c.target_id == target["id"],
+                                                      ~target_links_t.c.manual))
             for position, (thing_id, qty) in enumerate(links):
-                conn.execute(insert(target_links_t).values(
-                    user_id=user_id, target_id=target["id"], item_id=thing_id, qty=qty, position=position))
+                if thing_id not in by_hand:
+                    conn.execute(insert(target_links_t).values(
+                        user_id=user_id, target_id=target["id"], item_id=thing_id, qty=qty, position=position))
             attrs = {k: v for k, v in (target["attrs"] or {}).items() if k != "links_note"}
             if entry["note"]:
                 attrs["links_note"] = entry["note"]

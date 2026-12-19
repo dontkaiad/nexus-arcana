@@ -223,6 +223,22 @@ def test_item_link_routine_and_measurement_extras_through_the_api(api):
     assert api.get("/api/obraz/services").json() == {"total": 0, "services": []}
 
 
+def test_a_thing_is_counted_towards_a_target_by_hand_through_the_api(api):
+    item = repo.create_item(MARK, {"type": "clothing", "name": "Водолазка"})
+    target = repo.create_target(MARK, {"category": "Водолазки", "target_qty": 1})
+    url = f"/api/obraz/targets/{target['id']}/items/{item['id']}"
+    assert api.put(url).json() == {"ok": True}
+    found, = api.get("/api/obraz/summary").json()["targets"]
+    assert (found["have"], [i["name"] for i in found["counted"]]) == (1, ["Водолазка"])
+    assert api.put(url, json={"qty": 0}).status_code == 422
+    assert api.put(url, json={"qty": 1, "extra": 1}).status_code == 422
+    assert api.put(f"/api/obraz/targets/{target['id']}/items/999999999").status_code == 404
+    assert api.put(f"/api/obraz/targets/999999999/items/{item['id']}").status_code == 404
+    assert api.delete(url).json() == {"ok": True}
+    assert api.delete(url).status_code == 404
+    assert api.get("/api/obraz/targets").json()["targets"][0]["have"] == 0
+
+
 def test_a_look_is_filled_field_by_field(api):
     look = repo.create_look(MARK, {"title": "Прогулка", "weather": "дождь"}, [{"free_text": "что угодно"}])
     url = f"/api/obraz/looks/{look['id']}"

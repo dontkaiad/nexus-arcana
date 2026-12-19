@@ -6,7 +6,7 @@ the migration repeats them as CHECK constraints.
 from __future__ import annotations
 
 from sqlalchemy import (
-    BigInteger, Column, Date, ForeignKey, Integer, MetaData, Numeric, SmallInteger, Table, Text, TIMESTAMP,
+    BigInteger, Boolean, Column, Date, ForeignKey, Integer, MetaData, Numeric, SmallInteger, Table, Text, TIMESTAMP,
     UniqueConstraint, text,
 )
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
@@ -296,7 +296,8 @@ obraz_targets = Table(
 )
 
 # What counts towards a target: its things, named one by one. Whether a thing is at hand or still to be bought
-# is read from the item itself.
+# is read from the item itself. `manual`: set by the owner in the Atelier, a reload of the links file keeps it;
+# `excluded`: the owner took the thing out, the row only stops a reload from bringing it back (migration a705e46d4172).
 obraz_target_links = Table(
     "obraz_target_links", metadata,
     _id(), _owner(),
@@ -304,6 +305,8 @@ obraz_target_links = Table(
     Column("item_id",   BigInteger, ForeignKey("obraz_items.id", ondelete="CASCADE"), nullable=False),
     Column("qty",       Integer, nullable=False),
     Column("position",  Integer, nullable=False, server_default=text("0")),
+    Column("manual",    Boolean, nullable=False, server_default=text("false")),
+    Column("excluded",  Boolean, nullable=False, server_default=text("false")),
     *_stamps(),
     UniqueConstraint("target_id", "item_id", name="uq_obraz_target_links_pair"),
 )

@@ -1,6 +1,8 @@
-import React from "react";
-import { AVAILABILITY, PRIORITIES, TYPES, costText, itemsWord, money, sumText } from "../logic.js";
-import { Dot, Empty, Icon, PageTitle, PaletteBar, SectionTitle } from "../ui.jsx";
+import React, { useState } from "react";
+import { api } from "../api.js";
+import { AVAILABILITY, PRIORITIES, TYPES, costText, itemsWord, money, sumText, targetCandidates, targetLabel } from "../logic.js";
+import Select from "../Select.jsx";
+import { Dot, Empty, ErrorNote, Icon, PageTitle, PaletteBar, SectionTitle } from "../ui.jsx";
 
 function Metric({ label, value, note, accent }) {
   return (
@@ -21,21 +23,49 @@ function Panel({ title, children, className = "" }) {
   );
 }
 
-/** A wardrobe target that is not met yet: what was counted towards it and what is still to be bought. */
-function Target({ target, onOpen }) {
-  const counted = target.counted.map((i) => (i.qty > 1 ? `${i.name} ×${i.qty}` : i.name)).join(", ");
+/** A wardrobe target that is not met yet: what was counted towards it and what is still to be bought.
+ *  The owner counts a thing by hand or takes it out; a hand link wins over the import. */
+function Target({ target, items, changed, onOpen }) {
+  const [error, setError] = useState("");
+  const candidates = targetCandidates(target, items);
+  const path = (id) => `/targets/${target.id}/items/${id}`;
+  async function run(call) {
+    setError("");
+    try { await call(); await changed(); } catch (err) { setError(err.message); }
+  }
+  const takeOut = (thing) => (
+    <button type="button" className="icon-btn" aria-label={`Не засчитывать «${thing.name}»`}
+      onClick={() => run(() => api(path(thing.id), { method: "DELETE" }))}>
+      <Icon name="close" size={18} />
+    </button>
+  );
   return (
     <div className="target">
       <span className="grow min0">
-        <span className="line-name">{target.spec ? `${target.category}: ${target.spec}` : target.category}</span>
-        {counted ? <span className="line-sub">засчитано: {counted}</span> : null}
+        <span className="line-name">{targetLabel(target)}</span>
+        {target.counted.length ? <span className="line-sub">засчитано:</span> : null}
+        {target.counted.map((i) => (
+          <span className="analog-row" key={i.id}>
+            <button type="button" className="tag tag-accent" onClick={() => onOpen(i.id)}>{i.qty > 1 ? `${i.name} ×${i.qty}` : i.name}</button>
+            {takeOut(i)}
+          </span>
+        ))}
         {target.note ? <span className="line-sub">{target.note}</span> : null}
         {target.attrs.links_note ? <span className="line-sub">{target.attrs.links_note}</span> : null}
         {target.buy.map((i) => (
-          <button type="button" className="more buy" key={i.id} onClick={() => onOpen(i.id)}>
-            купить: {i.purchase_no ? `№ ${i.purchase_no} · ` : ""}{i.name}
-          </button>
+          <span className="analog-row" key={i.id}>
+            <button type="button" className="more buy" onClick={() => onOpen(i.id)}>
+              купить: {i.purchase_no ? `№ ${i.purchase_no} · ` : ""}{i.name}
+            </button>
+            {takeOut(i)}
+          </span>
         ))}
+        {candidates.length ? (
+          <Select label={`Засчитать в «${targetLabel(target)}»`} value="" placeholder="+ засчитать вещь…"
+            options={candidates.map((i) => ({ value: String(i.id), label: i.state === "wishlist" ? `${i.name} · вишлист` : i.name }))}
+            onChange={(id) => run(() => api(path(id), { method: "PUT" }))} />
+        ) : null}
+        <ErrorNote>{error}</ErrorNote>
       </span>
       <span className="badge nowrap">есть {target.have} из {target.target_qty}</span>
     </div>
@@ -59,7 +89,7 @@ function Shortage({ item, onOpen }) {
   );
 }
 
-export default function Overview({ summary, onOpen, onAdd }) {
+export default function Overview({ summary, items, changed, onOpen, onAdd }) {
   const { owned, wishlist, missing } = summary;
   const date = new Intl.DateTimeFormat("ru-RU", { weekday: "short", day: "numeric", month: "long" }).format(new Date());
   const shortage = [...missing.out, ...missing.running_low];
@@ -102,7 +132,7 @@ export default function Overview({ summary, onOpen, onAdd }) {
                 : <p className="muted">Всё на месте.</p>}
             </Panel>
             <Panel title="Чего не хватает">
-              {unmet.map((target) => <Target key={target.id} target={target} onOpen={onOpen} />)}
+              {unmet.map((target) => <Target key={target.id} target={target} items={items} changed={changed} onOpen={onOpen} />)}
               {targets.length && !unmet.length ? <p className="muted">По плану гардероба всё есть.</p> : null}
               {targets.length && missing.wishlist.length ? <div className="label sub-label">Из вишлиста</div> : null}
               {missing.wishlist.length ? missing.wishlist.slice(0, 5).map((item) => (

@@ -2,7 +2,7 @@ import React, { useState } from "react";
 import { api } from "./api.js";
 import {
   AVAILABILITY, CONDITIONS, CURRENCIES, costText, rateNote, PRIORITIES, ROLES, STATES, TYPES, VERDICTS, bucketOf, day, fieldLabel, gapsOf,
-  historyOf, isHttpUrl, parsePrice, promoText, seasonsText, shopFromUrl, showValue, today,
+  historyOf, isHttpUrl, parsePrice, promoText, seasonsText, shopFromUrl, showValue, targetLabel, targetsOfItem, today,
 } from "./logic.js";
 import Select, { choices } from "./Select.jsx";
 import { ConfirmButton, Dot, ErrorNote, Field, Icon } from "./ui.jsx";
@@ -155,6 +155,37 @@ function Analogs({ item, allItems, changed, onOpen }) {
   );
 }
 
+/** Which wardrobe targets the thing counts towards; the owner counts it in or takes it out by hand. */
+function Targets({ item, targets, changed }) {
+  const [error, setError] = useState("");
+  if (!targets.length || !(item.state === "owned" || item.state === "wishlist")) return null;
+  const { in: counted, free } = targetsOfItem(targets, item.id);
+  const path = (target) => `/targets/${target}/items/${item.id}`;
+  async function run(call) {
+    setError("");
+    try { await call(); await changed(); } catch (err) { setError(err.message); }
+  }
+  return (
+    <Block label="Засчитана в план гардероба">
+      {counted.map((target) => (
+        <div className="analog-row" key={target.id}>
+          <span className="tag tag-accent">{targetLabel(target)}</span>
+          <button type="button" className="icon-btn" aria-label={`Не засчитывать в «${targetLabel(target)}»`}
+            onClick={() => run(() => api(path(target.id), { method: "DELETE" }))}>
+            <Icon name="close" size={18} />
+          </button>
+        </div>
+      ))}
+      {free.length ? (
+        <Select label="Засчитать в пункт" value="" placeholder="+ засчитать в пункт…"
+          options={free.map((target) => ({ value: String(target.id), label: targetLabel(target) }))}
+          onChange={(target) => run(() => api(path(target), { method: "PUT" }))} />
+      ) : null}
+      <ErrorNote>{error}</ErrorNote>
+    </Block>
+  );
+}
+
 export function CardActions({ onEdit }) {
   return (
     <div className="card-actions">
@@ -167,7 +198,7 @@ export function CardActions({ onEdit }) {
 }
 
 /** `item` is the full card from GET /items/{id} (links, analogs, analog_of). */
-export default function ItemCard({ item, allItems, materials, changed, onOpen }) {
+export default function ItemCard({ item, allItems, targets = [], materials, changed, onOpen }) {
   const bucket = bucketOf(item);
   const texts = [["Как носить", item.wear_notes], ["Уход", item.care_notes], ["Почему эта", item.why_this],
     ["Как использую", item.usage_notes], ["Состав", item.composition], ["Когда менять", item.replace_when], ["Заметки", item.notes]].filter(([, text]) => text);
@@ -212,6 +243,7 @@ export default function ItemCard({ item, allItems, materials, changed, onOpen })
       </Block>
       <Links item={item} changed={changed} />
       <Analogs item={item} allItems={allItems} changed={changed} onOpen={onOpen} />
+      <Targets item={item} targets={targets} changed={changed} />
       <Block label="История">
         {historyOf(item).map((row) => (
           <div className="history-row" key={row.what}><span className="accent">{row.what}</span> <span>· {row.when}</span></div>
