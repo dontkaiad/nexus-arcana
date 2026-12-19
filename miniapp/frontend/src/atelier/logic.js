@@ -624,3 +624,31 @@ export function targetCandidates(target, items) {
   return items.filter((item) => item.state in order && !named.has(item.id))
     .sort((a, b) => order[a.state] - order[b.state] || a.name.localeCompare(b.name, "ru"));
 }
+
+/** The plan by the parts of the Atelier, in the order of TYPES; a target without a part comes last. */
+export function planSections(targets) {
+  const sections = Object.entries(TYPES).map(([type, label]) => ({ type, label, targets: targets.filter((t) => t.type === type) }));
+  sections.push({ type: "", label: "без раздела", targets: targets.filter((t) => !TYPES[t.type]) });
+  return sections.filter((section) => section.targets.length);
+}
+
+/** The editor's fields of a target (null for a new one, then `type` is where it was added from). */
+export function formFromTarget(target, type = "clothing") {
+  const source = target || {};
+  return {
+    category: source.category || "", spec: source.spec || "", note: source.note || "",
+    target_qty: target ? String(source.target_qty) : "1", type: target ? source.type || "" : type,
+  };
+}
+
+/** Form → POST body (new) or PATCH body with what changed (edit); {error} when it cannot be saved. */
+export function targetPayload(form, target = null) {
+  const category = form.category.trim();
+  if (!category) return { error: "Нужно название" };
+  const qty = parseCount(form.target_qty);
+  if (!Number.isInteger(qty) || qty < 1 || qty > 1000) return { error: "Сколько нужно — целое число от 1 до 1000" };
+  const full = { category, spec: form.spec.trim() || null, target_qty: qty, note: form.note.trim() || null, type: form.type || null };
+  if (!target) return { body: full };
+  const body = Object.fromEntries(Object.entries(full).filter(([key, value]) => value !== (target[key] ?? null)));
+  return Object.keys(body).length ? { body } : { error: "Ничего не изменилось" };
+}

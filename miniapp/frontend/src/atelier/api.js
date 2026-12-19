@@ -16,6 +16,9 @@ const MESSAGES = {
   "bad routine order": "Порядок в рутине — от 1 до 999",
   "choose a type first": "Сначала выбери, куда это записать",
   "already committed": "Этот черновик уже записан",
+  "target exists": "Такой пункт плана уже есть",
+  "bad quantity": "Сколько нужно — целое число от 1 до 1000",
+  "nothing to change": "Ничего не изменилось",
 };
 
 export async function api(path, { method = "GET", body } = {}) {

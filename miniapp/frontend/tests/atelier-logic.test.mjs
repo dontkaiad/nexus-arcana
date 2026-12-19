@@ -6,7 +6,7 @@ import {
   addTags, bucketOf, chartPoints, colorHex, formFromItem, groupMeasurements, historyOf, itemsWord, matches, money,
   moneyShort, moveIndex, num, parsePrice, payloadFromForm, priceOf, seasonOf, shopFromUrl, today, typeaheadIndex,
   bucketsOf, newItemIn, sectionTypes, commitError, enumFor, fieldLabel, groupRoutines, measureDay, promoText, draftFields, draftTitle, parseCount, retargetFields, payloadFromFields, showValue, showsCare,
-  targetCandidates, targetLabel, targetsOfItem,
+  targetCandidates, targetLabel, targetsOfItem, planSections, formFromTarget, targetPayload,
 } from "../src/atelier/logic.js";
 
 const item = (over = {}) => ({
@@ -366,4 +366,30 @@ test("wardrobe targets: what a thing counts towards and what can still be counte
     item({ id: 6, name: "Отказ", state: "rejected" }),
   ];
   assert.deepEqual(targetCandidates(targets[0], items).map((i) => i.id), [4, 3]);
+});
+
+test("the plan goes by the parts of the Atelier, a target without one last", () => {
+  const plan = [
+    { id: 1, category: "Чулки", type: null }, { id: 2, category: "Серьги", type: "jewelry" },
+    { id: 3, category: "Боди", type: "clothing" }, { id: 4, category: "Шампунь", type: "care" },
+  ];
+  assert.deepEqual(planSections(plan).map((s) => [s.label, s.targets.map((t) => t.id)]),
+    [["одежда", [3]], ["украшения", [2]], ["уход", [4]], ["без раздела", [1]]]);
+  assert.deepEqual(planSections([]), []);
+});
+
+test("a target is made and changed from the form", () => {
+  const fresh = formFromTarget(null, "jewelry");
+  assert.deepEqual(fresh, { category: "", spec: "", note: "", target_qty: "1", type: "jewelry" });
+  assert.equal(targetPayload(fresh).error, "Нужно название");
+  assert.match(targetPayload({ ...fresh, category: "Серьги", target_qty: "0" }).error, /от 1 до 1000/);
+  assert.match(targetPayload({ ...fresh, category: "Серьги", target_qty: "1001" }).error, /от 1 до 1000/);
+  assert.deepEqual(targetPayload({ ...fresh, category: " Серьги ", target_qty: "3", spec: "  " }).body,
+    { category: "Серьги", spec: null, target_qty: 3, note: null, type: "jewelry" });
+  const stored = { id: 7, category: "Носки", spec: "чёрные", target_qty: 7, note: null, type: null };
+  const form = formFromTarget(stored);
+  assert.deepEqual(form, { category: "Носки", spec: "чёрные", note: "", target_qty: "7", type: "" });
+  assert.equal(targetPayload(form, stored).error, "Ничего не изменилось");
+  assert.deepEqual(targetPayload({ ...form, target_qty: "10", type: "clothing", spec: "" }, stored).body,
+    { spec: null, target_qty: 10, type: "clothing" });
 });

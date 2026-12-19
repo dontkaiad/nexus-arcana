@@ -395,6 +395,7 @@ class _Target(_Payload):
     spec: Optional[str] = None
     target_qty: int
     note: Optional[str] = None
+    type: Optional[str] = None
     attrs: Optional[Dict[str, Any]] = None
 
 
@@ -778,11 +779,20 @@ def _upsert(ctx: _Context, table, existing: Optional[Dict[str, Any]], values: Di
 
 
 def _commit_target(ctx: _Context) -> int:
+    """A target is found by the name the import knows it by, which survives a rename by hand, else by its name.
+    One the owner removed or changed by hand stays as the owner left it (legacy)."""
     data = _Target.model_validate(ctx.row.payload)
-    existing = next((r for r in _rows(ctx.conn, targets_t, ctx.user_id)
-                     if _same(r["category"], data.category) and _same(r["spec"], data.spec)), None)
-    return _upsert(ctx, targets_t, existing, {**data.known(), "attrs": data.rest()},
-                   repo.target_values, repo.create_target)
+    key = repo.target_key(data.category, data.spec)
+    rows = _rows(ctx.conn, targets_t, ctx.user_id)
+    existing = next((r for r in rows if r["import_key"] == key), None) or next(
+        (r for r in rows if repo.target_key(r["category"], r["spec"]) == key), None)
+    if existing and existing["removed_at"] is not None:
+        raise _Legacy(existing["id"])
+
+    def create(user_id: str, values: Dict[str, Any], conn) -> Dict[str, Any]:
+        return repo.create_target(user_id, {**values, "import_key": key}, conn=conn)
+
+    return _upsert(ctx, targets_t, existing, {**data.known(), "attrs": data.rest()}, repo.target_values, create)
 
 
 def _commit_service(ctx: _Context) -> int:
@@ -919,6 +929,8 @@ def conflicts(user_id: str) -> List[Dict[str, Any]]:
             table = _TARGET_TABLES[row.target_type]
             found = c.execute(select(table).where(table.c.id == row.legacy_of, table.c.user_id == user_id)).first()
             current = dict(found._mapping) if found else None
+            if current and current.get("removed_at") is not None:          # a target the owner removed
+                current = None
             if current and row.target_type == "routine":
                 current = repo.routine_view(current)
             if current and row.target_type == "look":
@@ -987,11 +999,12 @@ def check_target_links(doc: Any) -> List[Dict[str, Any]]:
 
 def load_target_links(user_id: str, doc: Any) -> Dict[str, int]:
     """Replaces the links of the targets named in the file, except those the owner set or took out by hand in the
-    Atelier (`manual`). All or nothing: every target and every thing must be found, each by exactly one match;
-    otherwise the error lists what was not and nothing changes."""
+    Atelier (`manual`). A target the owner removed is passed over. All or nothing: every other target and every thing
+    must be found, each by exactly one match; otherwise the error lists what was not and nothing changes."""
     entries = check_target_links(doc)
     with get_engine().begin() as conn:
-        targets = _rows(conn, targets_t, user_id)
+        every_target = _rows(conn, targets_t, user_id)
+        targets = [t for t in every_target if t["removed_at"] is None]
         things = _rows(conn, items_t, user_id)
         problems: List[str] = []
         planned = []
@@ -1006,7 +1019,10 @@ def load_target_links(user_id: str, doc: Any) -> Dict[str, int]:
 
         for entry in entries:
             category = entry["category"]
-            target = one([t for t in targets if _same(t["category"], category)], f"target «{category}»")
+            named = [t for t in targets if _same(t["category"], category)]
+            if not named and any(_same(t["category"], category) for t in every_target):
+                continue                            # the owner removed this target: its links go nowhere
+            target = one(named, f"target «{category}»")
             if target is None:
                 continue
             links = []

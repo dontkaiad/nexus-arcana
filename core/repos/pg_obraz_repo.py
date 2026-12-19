@@ -905,7 +905,15 @@ def list_guides(user_id: str) -> List[Dict[str, Any]]:
                                            .order_by(guides_t.c.title, guides_t.c.id))]
 
 
-# ── wardrobe targets and services (they come from the import) ────────────────
+# ── wardrobe targets (the plan) and services ─────────────────────────────────
+# Targets come from the import or are kept by the owner in the Atelier. A change by hand makes the target the
+# owner's (no source, so no import outranks it); a removed one stays as a row with `removed_at`, so a reload of the
+# import neither brings it back nor creates it again under its old name (see _commit_target in the import).
+
+def target_key(category: Optional[str], spec: Optional[str]) -> str:
+    """How the import recognises a target: name and spec, case, ё/е and spacing ignored."""
+    return "\n".join(" ".join(_fold(part or "").split()) for part in (category, spec))
+
 
 def target_values(values: Dict[str, Any]) -> Dict[str, Any]:
     category = _line(values.get("category"), 80)
@@ -916,15 +924,87 @@ def target_values(values: Dict[str, Any]) -> Dict[str, Any]:
         raise ValueError("bad quantity")
     return {
         "category": category, "target_qty": quantity, "spec": _block(values.get("spec"), 500),
-        "note": _block(values.get("note"), 1000), "attrs": _attrs(values.get("attrs")),
+        "note": _block(values.get("note"), 1000), "type": _choice(values.get("type"), ITEM_TYPES, "type", optional=True),
+        "attrs": _attrs(values.get("attrs")),
         "trust": _choice(values.get("trust") or "stated", TRUST_LEVELS, "trust"), "source_id": values.get("source_id"),
     }
 
 
+def _target_change(values: Dict[str, Any]) -> Dict[str, Any]:
+    """What the owner changes in a target: only the fields sent; a name cannot be emptied, a quantity is 1..1000."""
+    out: Dict[str, Any] = {}
+    if "category" in values:
+        out["category"] = _line(values["category"], 80)
+        if not out["category"]:
+            raise ValueError("name is empty")
+    if "spec" in values:
+        out["spec"] = _block(values["spec"], 500)
+    if "target_qty" in values:
+        out["target_qty"] = _number(values["target_qty"], 1000, "bad quantity")
+        if out["target_qty"] is None:
+            raise ValueError("bad quantity")
+    if "note" in values:
+        out["note"] = _block(values["note"], 1000)
+    if "type" in values:
+        out["type"] = _choice(values["type"], ITEM_TYPES, "type", optional=True)
+    if not out:
+        raise ValueError("nothing to change")
+    return out
+
+
+def _check_target_free(conn, user_id: str, category: str, spec: Optional[str], target_id: Optional[int] = None) -> None:
+    """Two live targets of one name and spec would be one plan point counted twice."""
+    key = target_key(category, spec)
+    rows = conn.execute(select(targets_t.c.id, targets_t.c.category, targets_t.c.spec).where(
+        targets_t.c.user_id == user_id, targets_t.c.removed_at.is_(None)))
+    if any(r.id != target_id and target_key(r.category, r.spec) == key for r in rows):
+        raise ValueError("target exists")
+
+
 def create_target(user_id: str, values: Dict[str, Any], conn=None) -> Dict[str, Any]:
-    vals = target_values(values)
+    """`import_key` is set by the import only; a target made in the Atelier has none."""
+    vals = {**target_values(values), "import_key": values.get("import_key")}
     with _tx(conn) as c:
+        _check_target_free(c, user_id, vals["category"], vals["spec"])
         return _row(c.execute(insert(targets_t).values(user_id=user_id, **vals).returning(targets_t)).one())
+
+
+def _frozen_key(row) -> Optional[str]:
+    """The name the import knows an imported target by, kept from its first change by hand on."""
+    if row.import_key is None and row.source_id is not None:
+        return target_key(row.category, row.spec)
+    return row.import_key
+
+
+def update_target(user_id: str, target_id: int, values: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """The owner changes a target. From now on it is the owner's: no import changes it, and a rename does not make the
+    import create the old name again. None when there is no such live target of the owner."""
+    vals = _target_change(values)
+    with get_engine().begin() as c:
+        row = c.execute(select(targets_t).where(targets_t.c.id == target_id, targets_t.c.user_id == user_id,
+                                                targets_t.c.removed_at.is_(None))).first()
+        if not row:
+            return None
+        if "category" in vals or "spec" in vals:
+            _check_target_free(c, user_id, vals.get("category", row.category), vals.get("spec", row.spec), target_id)
+        return _row(c.execute(update(targets_t).where(targets_t.c.id == target_id).values(
+            **vals, import_key=_frozen_key(row), source_id=None, trust="stated", updated_at=func.now(),
+        ).returning(targets_t)).one())
+
+
+def remove_target(user_id: str, target_id: int) -> bool:
+    """The owner removes a target from the plan. Its things stay where they are, only their counting towards it
+    goes; the row stays as removed, so a reload of the import does not bring the target back."""
+    with get_engine().begin() as c:
+        row = c.execute(select(targets_t).where(targets_t.c.id == target_id, targets_t.c.user_id == user_id,
+                                                targets_t.c.removed_at.is_(None))).first()
+        if not row:
+            return False
+        c.execute(delete(target_links_t).where(target_links_t.c.user_id == user_id,
+                                               target_links_t.c.target_id == target_id))
+        c.execute(update(targets_t).where(targets_t.c.id == target_id).values(
+            import_key=_frozen_key(row), removed_at=func.now(), updated_at=func.now()))
+        return True
 
 
 def _on_hand(item: Dict[str, Any]) -> bool:
@@ -958,7 +1038,8 @@ def list_targets(user_id: str) -> List[Dict[str, Any]]:
               .where(target_links_t.c.user_id == user_id, items_t.c.user_id == user_id, ~target_links_t.c.excluded)
               .order_by(target_links_t.c.position, target_links_t.c.id))
     with get_engine().connect() as c:
-        rows = [_row(r) for r in c.execute(select(targets_t).where(targets_t.c.user_id == user_id)
+        rows = [_row(r) for r in c.execute(select(targets_t).where(targets_t.c.user_id == user_id,
+                                                                   targets_t.c.removed_at.is_(None))
                                            .order_by(targets_t.c.category, targets_t.c.id))]
         by_target: Dict[int, List[Dict[str, Any]]] = {}
         for r in c.execute(linked):
@@ -974,8 +1055,8 @@ def list_targets(user_id: str) -> List[Dict[str, Any]]:
 
 
 def _own_target(conn, user_id: str, target_id: int) -> None:
-    if not conn.execute(select(targets_t.c.id).where(targets_t.c.id == target_id,
-                                                     targets_t.c.user_id == user_id)).first():
+    if not conn.execute(select(targets_t.c.id).where(targets_t.c.id == target_id, targets_t.c.user_id == user_id,
+                                                     targets_t.c.removed_at.is_(None))).first():
         raise NotFound("target")
 
 

@@ -609,6 +609,68 @@ def test_the_script_loads_links_and_the_folder_run_leaves_them_alone(tmp_path, c
     assert obraz_import.main(["--target-links", str(tmp_path / "нет.json"), "--user-id", MARK]) == 1
 
 
+def test_the_owner_keeps_the_plan_by_hand():
+    earrings = target("Серьги", 2, spec="маленькие", type="jewelry")
+    assert (earrings["type"], earrings["source_id"], earrings["import_key"]) == ("jewelry", None, None)
+    with pytest.raises(ValueError, match="target exists"):
+        target("  серьги ", 5, spec="Маленькие")                                # case, ё and spacing are ignored
+    changed = repo.update_target(MARK, earrings["id"], {"category": "Кольца", "target_qty": 3, "note": "из серебра",
+                                                        "type": "jewelry", "spec": None})
+    assert (changed["category"], changed["spec"], changed["target_qty"], changed["note"]) == ("Кольца", None, 3, "из серебра")
+    assert repo.update_target(MARK, earrings["id"], {"note": None})["note"] is None
+    for bad in ({"category": " "}, {"target_qty": 0}, {"target_qty": None}, {"type": "food"}, {}):
+        with pytest.raises(ValueError):
+            repo.update_target(MARK, earrings["id"], bad)
+    target("Шампуни", 1, type="care")
+    with pytest.raises(ValueError, match="target exists"):
+        repo.update_target(MARK, earrings["id"], {"category": "шампуни"})
+    assert repo.update_target(OTHER, earrings["id"], {"note": "чужое"}) is None
+    assert repo.remove_target(OTHER, earrings["id"]) is False
+    assert {t["category"]: t["type"] for t in repo.list_targets(MARK)} == {"Кольца": "jewelry", "Шампуни": "care"}
+
+
+def test_removing_a_target_keeps_its_things_and_takes_the_counting_away():
+    beret, cap = own("Берет"), wish("Кепка", purchase_no=4)
+    hats = target("Шляпы", 2)
+    repo.link_target_item(MARK, hats["id"], beret["id"])
+    repo.link_target_item(MARK, hats["id"], cap["id"])
+    assert repo.remove_target(MARK, hats["id"]) is True
+    assert "Шляпы" not in targets()
+    assert repo.get_item(MARK, beret["id"]) and repo.get_item(MARK, cap["id"])     # the things stay
+    assert repo.remove_target(MARK, hats["id"]) is False                       # already removed
+    assert repo.update_target(MARK, hats["id"], {"note": "поздно"}) is None
+    with pytest.raises(repo.NotFound):
+        repo.link_target_item(MARK, hats["id"], beret["id"])
+    assert target("Шляпы", 1)["id"] != hats["id"]                              # the name is free again
+    # the links file still names the old target: it is passed over, the new one of the same name gets the links
+    assert imports.load_target_links(MARK, {"Шляпы": entry(("Берет", 1))}) == {"targets": 1, "links": 1}
+    assert targets()["Шляпы"]["have"] == 1
+
+
+def test_the_import_again_keeps_what_the_owner_changed_or_removed():
+    plan = (fragment("target", {"category": "Носки", "target_qty": 7}),
+            fragment("target", {"category": "Шарфы", "spec": "шерсть", "target_qty": 2}),
+            fragment("target", {"category": "Перчатки", "target_qty": 2}),
+            fragment("target", {"category": "Помады", "target_qty": 3, "type": "care"}))
+    load(*plan, priority=2, text="план старый")
+    assert approve_all()["committed"] == 4
+    found = targets()
+    assert found["Помады"]["type"] == "care" and found["Носки"]["import_key"] == "носки\n"
+    repo.update_target(MARK, found["Носки"]["id"], {"category": "Носки чёрные", "target_qty": 10})
+    repo.update_target(MARK, found["Шарфы"]["id"], {"target_qty": 4})
+    repo.remove_target(MARK, found["Перчатки"]["id"])
+    imports.load_target_links(MARK, {"Перчатки": entry()})                     # a removed target is passed over
+    # the same plan again, now as a current document that would outrank an untouched import
+    load(fragment("target", {"category": "носки", "target_qty": 5}),
+         fragment("target", {"category": "Шарфы", "spec": "Шерсть", "target_qty": 1}),
+         fragment("target", {"category": "Перчатки", "target_qty": 1}),
+         fragment("target", {"category": "Помады", "target_qty": 6, "type": "care"}), text="план новый")
+    assert approve_all() == {"committed": 1, "legacy": 3, "failed": []}
+    found = targets()
+    assert {k: v["target_qty"] for k, v in found.items()} == {"Носки чёрные": 10, "Помады": 6, "Шарфы": 4}
+    assert all(c["exists"] is False for c in imports.conflicts(MARK) if c["title"] == "Перчатки")
+
+
 def test_a_newer_document_changes_a_target_and_keeps_the_old_number():
     load(fragment("target", {"category": "носки", "target_qty": 5}), priority=2, text="старый")
     approve_all()

@@ -9,6 +9,7 @@ import Import from "./screens/Import.jsx";
 import Items from "./screens/Items.jsx";
 import Looks from "./screens/Looks.jsx";
 import Overview from "./screens/Overview.jsx";
+import Plan from "./screens/Plan.jsx";
 import Profile from "./screens/Profile.jsx";
 import Routines from "./screens/Routines.jsx";
 import Wishlist from "./screens/Wishlist.jsx";
@@ -16,17 +17,18 @@ import Select, { choices } from "./Select.jsx";
 import { Empty, ErrorNote, Field, Icon, Modal, PaletteBar, useMediaQuery } from "./ui.jsx";
 
 const SIDE_NAV = [
-  ["#/", "Обзор"], ["#/items", "Вещи"], ["#/items/jewelry", GROUPS.jewelry.title], ["#/items/care", GROUPS.care.title],
+  ["#/", "Обзор"], ["#/plan", "План"], ["#/items", "Вещи"], ["#/items/jewelry", GROUPS.jewelry.title], ["#/items/care", GROUPS.care.title],
   ["#/profile", "Профиль"], ["#/wishlist", "Вишлист"], ["#/looks", "Образы"], ["#/routines", "Рутины"], ["#/import", "Импорт"],
 ];
 const TABS = [
   ["overview", "#/", "Обзор"], ["items", "#/items", "Вещи"], ["looks", "#/looks", "Образы"],
   ["wishlist", "#/wishlist", "Вишлист"], ["profile", "#/profile", "Профиль"], ["import", "#/import", "Импорт"],
 ];
-const SCREENS = ["overview", "items", "wishlist", "profile", "looks", "routines", "import"];
+const SCREENS = ["overview", "plan", "items", "wishlist", "profile", "looks", "routines", "import"];
 const IMPORT_VIEWS = ["coverage", "conflicts"];
 const TAB_ICONS = { looks: "look" };
-const TAB_OF = { routines: "looks" };          // on a phone the routines live next to the looks
+const TAB_OF = { routines: "looks", plan: "overview" };    // on a phone the routines live next to the looks, the plan
+                                                          // is opened from the overview
 
 function readRoute() {
   const [screen, group] = window.location.hash.replace(/^#\/?/, "").split("/");
@@ -148,6 +150,8 @@ export default function App() {
     content = <p className="muted" role="status">Загружаю…</p>;
   } else if (screen === "overview") {
     content = <Overview summary={data.summary} items={data.items} changed={reload} onOpen={setSelected} onAdd={add} />;
+  } else if (screen === "plan") {
+    content = <Plan targets={data.summary.targets || []} items={data.items} changed={reload} onOpen={setSelected} />;
   } else if (screen === "items") {
     content = <Items key={group} items={visible} total={pool.length} group={group} filtered={hasFilters(chosen) || seasonOn}
       selectedId={shownId} onSelect={setSelected} onAdd={add} onReset={resetFilters} />;

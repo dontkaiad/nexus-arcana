@@ -239,6 +239,40 @@ def test_a_thing_is_counted_towards_a_target_by_hand_through_the_api(api):
     assert api.get("/api/obraz/targets").json()["targets"][0]["have"] == 0
 
 
+def test_the_plan_is_kept_through_the_api(api):
+    made = api.post("/api/obraz/targets", json={"category": "Серьги", "target_qty": 2, "type": "jewelry"})
+    assert made.status_code == 201
+    target = made.json()
+    url = f"/api/obraz/targets/{target['id']}"
+    assert api.post("/api/obraz/targets", json={"category": "серьги", "target_qty": 1}).json()["detail"] == "target exists"
+    assert api.post("/api/obraz/targets", json={"category": "Кольца"}).status_code == 422          # no quantity
+    assert api.post("/api/obraz/targets", json={"category": "Кольца", "target_qty": 1, "source_id": 1}).status_code == 422
+    changed = api.patch(url, json={"spec": "гвоздики", "target_qty": 4}).json()
+    assert (changed["category"], changed["spec"], changed["target_qty"], changed["type"]) == ("Серьги", "гвоздики", 4, "jewelry")
+    assert api.patch(url, json={"type": "food"}).status_code == 422
+    assert api.patch(url, json={}).status_code == 422
+    assert api.patch("/api/obraz/targets/999999999", json={"note": "x"}).status_code == 404
+    item = repo.create_item(MARK, {"type": "jewelry", "name": "Гвоздики серебряные"})
+    assert api.put(f"{url}/items/{item['id']}").json() == {"ok": True}
+    assert api.delete(url).json() == {"ok": True}
+    assert api.delete(url).status_code == 404
+    assert api.get("/api/obraz/targets").json() == {"total": 0, "targets": []}
+    assert api.get(f"/api/obraz/items/{item['id']}").status_code == 200                           # the thing stays
+
+
+def test_somebody_elses_target_is_not_found(api):
+    other = "test-obraz-api-other"
+    target = repo.create_target(other, {"category": "Чужое", "target_qty": 1})
+    try:
+        assert api.patch(f"/api/obraz/targets/{target['id']}", json={"note": "x"}).status_code == 404
+        assert api.delete(f"/api/obraz/targets/{target['id']}").status_code == 404
+        assert repo.list_targets(other)[0]["note"] is None
+    finally:
+        with get_engine().begin() as conn:
+            for table in reversed(metadata.sorted_tables):
+                conn.execute(delete(table).where(table.c.user_id == other))
+
+
 def test_a_look_is_filled_field_by_field(api):
     look = repo.create_look(MARK, {"title": "Прогулка", "weather": "дождь"}, [{"free_text": "что угодно"}])
     url = f"/api/obraz/looks/{look['id']}"
