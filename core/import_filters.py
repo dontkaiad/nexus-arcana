@@ -22,6 +22,11 @@ SEXUAL = re.compile(
     r"уролог|анализ\w*[^.;]{0,40}инфекц|инфекци\w*[^.;]{0,40}анализ|\bмазок на\b|\bаборт|"
     r"(?:анализ|справк)\w*[^.;]{0,60}(?:мужчин|партн[её]р|парн[яюе])|(?:мужчин|партн[её]р|парн[яюе]|просил)\w*[^.;]{0,60}(?:анализ|справк)", _I)
 
+# The menstrual cycle belongs to the same: «месячные расходы» and other monthly sums are not about it.
+CYCLE = re.compile(
+    r"менстр|овуляц|эндометри|\bпмс\b|\bпмдр\b|тампон|критические дни|(?:сбил\w*|задержк\w*) цикл|цикл\w* сбил|задержк\w* месячн|"
+    r"\bмесячн(?:ые|ых|ыми|ым)\b(?!\s+(?:расход|доход|плат|лимит|трат|бюджет|взнос|план|отч[её]т|подписк))", _I)
+
 _MONTH = r"(?:январ|феврал|март|апрел|мая\b|мае\b|июн|июл|август|сентябр|октябр|ноябр|декабр)"
 _BIRTH = re.compile(r"\bрожд[её]н|\bродил|\bдр\b|именин", _I)
 _WHEN = re.compile(r"\b(?:19|20)\d\d\b|\b\d{1,2}[./]\d{1,2}\b|\b\d{1,2}\s+" + _MONTH + "|" + _MONTH, _I)
@@ -48,7 +53,7 @@ def drop_reason(fact: str, quote: str = "", *, quote_found: bool = True) -> Opti
     for text in (fact or "", quote or ""):
         if SELF_HARM.search(text):
             return "self_harm"
-        if SEXUAL.search(text):
+        if SEXUAL.search(text) or CYCLE.search(text):
             return "sexual"
         if (_BIRTH.search(text) and _WHEN.search(text)) or _AGE.search(text) or _FULL_NAME.search(text) or _DOCUMENT.search(text) \
                 or _ADDRESS.search(text):
