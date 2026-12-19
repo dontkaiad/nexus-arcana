@@ -1,4 +1,4 @@
-"""tests/test_obraz_photo.py — photos of Atelier items (#350).
+"""tests/test_obraz_photo.py — photos of Atelier items (#350) and an item from a photo in Nexus (#349).
 
 Storage is never called: Cloudinary is replaced by fakes, the database is the test one. All data is invented.
 """
@@ -8,7 +8,7 @@ import base64
 import hashlib
 import json
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from fastapi.testclient import TestClient
@@ -175,3 +175,135 @@ def test_without_storage_the_answer_says_so(api, monkeypatch):
     item = _new(api)
     answer = api.post(f"/api/obraz/items/{item}/photo", files={"file": _jpeg()})
     assert answer.status_code == 501 and answer.json()["detail"] == "photo storage is not configured"
+
+
+# ── what the model sees in the photo ─────────────────────────────────────────
+
+def test_description_is_checked_by_code():
+    raw = '```json\n{"is_item": true, "type": "shoes", "name": " Ботинки  на шнуровке ", "brand": "", ' \
+          '"color": "чёрный", "material": null, "seasons": ["winter", "monsoon", "autumn"]}\n```'
+    assert obraz_photo.parse_description(raw) == {
+        "type": "shoes", "name": "Ботинки на шнуровке", "brand": None, "color": "чёрный", "material": None,
+        "seasons": ["winter", "autumn"], "trust": "ai_generated"}
+    assert obraz_photo.parse_description('{"is_item": true, "type": "spaceship", "name": ""}')["name"] == "Одежда"
+    assert obraz_photo.parse_description('{"is_item": false}') is None
+    assert obraz_photo.parse_description("не json") is None
+
+
+def test_describe_sends_the_caption_as_a_hint():
+    answer = '{"is_item": true, "type": "clothing", "name": "Косуха", "seasons": []}'
+    with patch("core.claude_client.ask_claude_vision", AsyncMock(return_value=answer)) as vision:
+        import asyncio
+        item = asyncio.run(obraz_photo.describe(b"img", hint="в ателье, косуха"))
+    assert item["name"] == "Косуха"
+    kw = vision.await_args.kwargs
+    assert "Подпись Кай к фото: в ателье, косуха" in kw["prompt"] and kw["temperature"] == 0
+    assert "role" not in kw                                   # the vision role: photos are what it is for
+
+
+# ── Nexus: a photo of a thing → an item ──────────────────────────────────────
+
+def test_caption_trigger():
+    from nexus.handlers import atelier_photo as h
+    assert h.wants_atelier("в ателье") and h.wants_atelier("Гардероб: куртка") and h.wants_atelier("в вишлист")
+    assert not h.wants_atelier("чек из магазина") and not h.wants_atelier(None) and not h.wants_atelier("ателье2")
+
+
+def test_preview_escapes_what_the_model_wrote():
+    from nexus.handlers import atelier_photo as h
+    text = h.preview_text({"type": "shoes", "name": "<b>Ботинки</b>", "brand": None, "color": "хаки",
+                           "material": None, "seasons": ["winter"]})
+    assert "&lt;b&gt;Ботинки&lt;/b&gt;" in text and "обувь · хаки · зима" in text
+
+
+def _callback(data: str, uid: int = 1):
+    cb = MagicMock()
+    cb.data = data
+    cb.from_user = SimpleNamespace(id=uid)
+    cb.answer = AsyncMock()
+    cb.message = MagicMock()
+    cb.message.edit_text = AsyncMock()
+    cb.message.answer = AsyncMock()
+    cb.bot = MagicMock()
+    cb.bot.get_file = AsyncMock(return_value=SimpleNamespace(file_path="p"))
+    cb.bot.download_file = AsyncMock(return_value=SimpleNamespace(read=lambda: b"\xff\xd8img"))
+    return cb
+
+
+@pytest.mark.asyncio
+async def test_nexus_writes_only_after_the_button(cloud, monkeypatch):
+    from core import pending_kv
+    from nexus.handlers import atelier_photo as h
+
+    msg = MagicMock()
+    msg.from_user = SimpleNamespace(id=1)
+    msg.answer = AsyncMock()
+    msg.bot = _callback("x").bot
+    seen = {"is_item": True, "type": "clothing", "name": "Бомбер А", "color": "хаки", "seasons": ["autumn"]}
+    with patch("core.claude_client.ask_claude_vision", AsyncMock(return_value=json.dumps(seen))):
+        await h.start(msg, MARK, "file-1", "в ателье")
+    assert repo.list_items(MARK) == []                                 # the preview writes nothing
+    assert msg.answer.await_args.kwargs["reply_markup"] is not None
+
+    cb = _callback("atelier_photo_wishlist")
+    await h.on_save(cb)
+    [item] = repo.list_items(MARK, state="wishlist")
+    assert (item["name"], item["color"], item["photo_public_id"], item["trust"]) == \
+           ("Бомбер А", "хаки", "obraz/p1", "ai_generated")
+    assert "в вишлист" in cb.message.edit_text.await_args.args[0]
+    assert pending_kv.get(1, h._PK_PREVIEW) is None
+
+    again = _callback("atelier_photo_owned")
+    await h.on_save(again)                                             # a second tap finds nothing to save
+    again.answer.assert_awaited_once()
+    assert len(repo.list_items(MARK, state="wishlist")) == 1
+
+
+@pytest.mark.asyncio
+async def test_nexus_keeps_the_item_when_storage_fails(cloud):
+    from core import pending_kv
+    from nexus.handlers import atelier_photo as h
+
+    cloud.answer = ""
+    pending_kv.save(2, h._PK_PREVIEW, {"file_id": "f", "user_id": MARK,
+                                       "item": {"type": "shoes", "name": "Ботинки Б", "trust": "ai_generated"}})
+    cb = _callback("atelier_photo_owned", uid=2)
+    await h.on_save(cb)
+    [item] = repo.list_items(MARK)
+    assert item["state"] == "owned" and item["photo_public_id"] is None
+    assert "Фото не сохранилось" in cb.message.edit_text.await_args.args[0]
+
+
+@pytest.mark.asyncio
+async def test_a_photo_that_is_not_a_receipt_offers_the_atelier():
+    from core import pending_kv
+    from nexus import nexus_bot
+    from nexus.handlers import atelier_photo as h
+
+    msg = MagicMock()
+    msg.from_user = SimpleNamespace(id=3)
+    msg.caption = None
+    msg.photo = [SimpleNamespace(file_id="file-3")]
+    msg.answer = AsyncMock()
+    msg.bot = _callback("x").bot
+    with patch("core.vision.parse_receipt", AsyncMock(return_value=None)), \
+         patch("nexus.handlers.utils.react", AsyncMock()):
+        await nexus_bot.handle_photo(msg, user_id=MARK)
+    assert msg.answer.await_args.kwargs["reply_markup"].inline_keyboard[0][0].callback_data == "atelier_photo_offer"
+    assert pending_kv.pop(3, h._PK_OFFER) == {"file_id": "file-3", "user_id": MARK}
+
+
+@pytest.mark.asyncio
+async def test_a_captioned_photo_skips_the_receipt_parser():
+    from nexus import nexus_bot
+    from nexus.handlers import atelier_photo as h
+
+    msg = MagicMock()
+    msg.caption = "в гардероб"
+    msg.photo = [SimpleNamespace(file_id="file-4")]
+    receipt = AsyncMock(return_value=None)
+    with patch("core.vision.parse_receipt", receipt), patch("nexus.handlers.utils.react", AsyncMock()), \
+         patch.object(h, "start", AsyncMock()) as start:
+        await nexus_bot.handle_photo(msg, user_id=MARK)
+    receipt.assert_not_awaited()
+    start.assert_awaited_once_with(msg, MARK, "file-4", "в гардероб")
