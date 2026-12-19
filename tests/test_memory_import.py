@@ -392,3 +392,74 @@ def test_the_import_moves_reserved_categories_and_says_how_many():
     with get_engine().connect() as c:
         stored = [r[0] for r in c.execute(text("SELECT category FROM memories WHERE user_id = :u ORDER BY id"), {"u": MARK})]
     assert stored == ["🗂 Прочее", "👥 Люди"]
+
+
+# ── the quote outweighs the model's `about` ──────────────────────────────────
+
+def _namesakes():
+    """Two bearers of one first name: only the second has it as a one-word other name, so the index alone finds it alone."""
+    first = person("Саня Пончик", aliases=["Саша Пончик"])
+    second = person("Александр Рыжиков", aliases=["Саша", "Рыжиков"])
+    return first, second
+
+
+def test_a_full_name_in_the_quote_wins_over_a_bare_first_name():
+    pid, other = _namesakes()
+    got = imp.resolve_subject(MARK, "Саша", "Саша Пончик опять опоздал")
+    assert (got.kind, got.id) == ("person", pid)
+    assert imp.resolve_subject(MARK, "Саша", "это всё Рыжиков").id == other
+
+
+def test_a_bare_first_name_of_two_cards_is_a_question():
+    pid, other = _namesakes()
+    for quote in ("Саша опять опоздал", ""):
+        got = imp.resolve_subject(MARK, "Саша", quote)
+        assert got.kind is None and sorted(c["id"] for c in got.candidates) == [pid, other]
+
+
+def test_a_quote_naming_somebody_else_instead_is_a_question():
+    pid, other = _namesakes()
+    igor = person("Игорь Тучкин", aliases=["Игорь"])
+    got = imp.resolve_subject(MARK, "Игорь", "он злится на Рыжикова")
+    assert got.kind is None and sorted(c["id"] for c in got.candidates) == [other, igor]
+    assert imp.resolve_subject(MARK, "Игорь", "Игорь злится на Рыжикова").id == igor
+
+
+def test_the_plan_reads_the_quote_of_every_row():
+    person("Кай", is_self=True)
+    pid, other = _namesakes()
+    rows_in = [fact(1, about="Саша", text_="часто опаздывает", original="Саша Пончик часто опаздывает"),
+               fact(2, about="Саша", text_="любит море", original="Рыжиков любит море"),
+               fact(3, about="Саша", text_="пьёт чай", original="Саша пьёт чай")]
+    p = plan(rows_in)
+    assert [x["subject"].id for x in p.write] == [pid, other] and [q["n"] for q in p.questions] == [3]
+
+
+# ── checking what is already written ─────────────────────────────────────────
+
+def _written(n, person_id, quote):
+    with get_engine().begin() as c:
+        return c.execute(text(
+            "INSERT INTO memories (fact_text, key_name, category, source, related_to, user_id, person_id, review_status, "
+            "source_quote) VALUES (:f, :k, '👥 Люди', 'import_chatgpt', 'x', :u, :p, 'pending', :q) RETURNING id"),
+            {"f": f"факт {n}", "k": f"k{n}", "u": MARK, "p": person_id, "q": quote}).scalar_one()
+
+
+def test_only_the_clear_cases_are_moved_and_they_stay_pending(monkeypatch, capsys):
+    from scripts import check_fact_subjects as audit
+
+    pid, other = _namesakes()
+    clear, bare = _written(1, other, "Саша Пончик опаздывает"), _written(2, other, "Саша опаздывает")
+    monkeypatch.setattr(audit, "_embed", lambda texts, input_type: [vec((3, 1.0))])
+    assert audit.main(["--user-id", MARK]) == 0
+    assert "DRY RUN" in capsys.readouterr().err
+    assert audit.main(["--user-id", MARK, "--apply"]) == 0
+    out = capsys.readouterr()
+    assert "'moved': 1" in out.err and "Саша" not in out.err
+    with get_engine().connect() as c:
+        got = {r.id: r for r in c.execute(text(
+            "SELECT id, person_id, related_to, key_name, review_status, embedding IS NOT NULL AS indexed FROM memories "
+            "WHERE user_id = :u"), {"u": MARK})}
+    moved = got[clear]
+    assert (moved.person_id, moved.related_to, moved.review_status, moved.indexed) == (pid, "Саня Пончик", "pending", True)
+    assert moved.key_name.startswith(f"person_{pid}_") and got[bare].person_id == other

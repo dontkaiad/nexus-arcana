@@ -495,13 +495,17 @@ topics and key as `remember`, and the row is always
 ## Import of exported facts (ADR-0053)
 
 `scripts/import_claude_memory.py` (dry run by default) reads a JSON list of facts exported from another assistant. `core/memory_import.py`
-finds the subject by code (owner card, person, cat; zero or several matches → a question, nothing written), skips exact duplicates,
+finds the subject by code (owner card, person, cat; zero or several matches → a question, nothing written; the quote outweighs
+the `about` of the file, see `core/name_mentions.py`), skips exact duplicates,
 reports facts close in meaning (cosine ≥ the threshold of `core/self_dedup.py`; earlier imports are compared too) and writes the rest with a
 `source` that names the import (`SOURCES` in `core/memory_import.py`, chosen by the prefix of `sources`),
 `review_status = 'pending'`, `source_quote`, `import_sources` (source projects, NULL for every other row) and a code-built key.
 Review: `GET /api/memory/import/groups`, `GET /api/memory/import/facts`, `POST /api/memory/import/review` (approve / reject a list or a
 whole group; `reset` of given ids is the undo); the screen is `miniapp/frontend/src/people/ImportReview.jsx`, where all chats of
 a ChatGPT export are one project group. See ADR-0053.
+
+`scripts/check_fact_subjects.py` (dry run by default) compares the quote of every pending imported fact with the card it
+stands on; `--apply` moves the clear cases, which stay pending.
 
 Facts extracted from chat exports pass `core/import_filters.py` before the import (what is never taken is defined there).
 `--collapse-to PATH` first merges facts of one file that say the same about the same subject.

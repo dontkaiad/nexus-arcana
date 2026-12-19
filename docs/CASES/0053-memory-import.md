@@ -5,7 +5,7 @@
 - **Date:** 2026-12-18
 - **Relates to:** ADR-0005 (memory storage), ADR-0027 (people, `pending` review), ADR-0049 (keys and subjects of written facts), ADR-0051 (export)
 - **Code conforms to:** `core/memory_import.py`, `scripts/import_claude_memory.py`, `core/repos/pg_memory_import_repo.py`,
-  `miniapp/backend/routes/memory_import.py`, `miniapp/frontend/src/people/ImportReview.jsx`,
+  `core/name_mentions.py`, `scripts/check_fact_subjects.py`, `miniapp/backend/routes/memory_import.py`, `miniapp/frontend/src/people/ImportReview.jsx`,
   `alembic/versions/e5a7b9c1d3f4_memories_import_sources.py`, `tests/test_memory_import.py`
 - Update this ADR in the same PR that changes how an imported fact is attributed, compared or confirmed.
 
@@ -21,6 +21,7 @@ plans and other things that are not facts. Nothing of it may become "known" to t
 |---|---|
 | No model | The text is already extracted. Code finds the subject, builds the key and compares. |
 | Subject | "я" and the other self words → the owner card. A name → people and cats by name and other names (case forms included). A name of several words matches as a whole phrase only. A word of kinship → a card whose name or whole other name is that word, or a family card that describes itself with it; a word inside a longer name does not count. Rejected cards are never used. |
+| The quote | It outweighs the model's `about` (amendment, #389): the model often has only a first name. A bare first name counts every card that bears it, pet forms included, even when the alias index finds one; a full name, or a surname or nickname of one card, in the quote settles it, otherwise it is a question. A quote that names somebody else that way and not the resolved card is a question too (`core/name_mentions.py`). The same rules check rows already written: `scripts/check_fact_subjects.py` moves only a namesake named by a full name or nickname and leaves the rest to the owner. |
 | Zero or several | The fact is not written; it is listed as a question (`n`, `about`, candidates, rejected ones marked). No card is created. |
 | Row | `fact_text` = the fact verbatim, `source_quote` = the original, `source` by the prefix of the first entry of `sources` (`claude:` → `import_claude`, `olya:` → `import_olya_doc`, `chatgpt:` → `import_chatgpt`; an unknown prefix is refused), `review_status = 'pending'`, category from the file, `import_sources` = the source projects, `source_message_date` = `stated_at`, key as for written facts (`person_…`, `cat_…`; a cat row gets block `unsorted`, closed to the sitter). |
 | Exact duplicate | The normalized fact or original equals a live Memory row (its text, its text without the name prefix, or its quote) of the same subject or of nobody → not written, counted. Rows of earlier imports and rejected rows count too: a refused fact does not come back. |
@@ -33,6 +34,8 @@ Pending rows are invisible to search and to every read that asks for confirmed f
 
 ## Alternatives rejected
 
+- **Add the first name as an alias to every card that bears it** — the fix then depends on each card being filled in by hand, and the
+  same index serves the bot, where a short name the owner uses for one person must keep finding that person.
 - **Let a model match names or merge duplicates:** a wrong match puts a fact about one person on another; a question costs one tap.
 - **Write confirmed and let the owner clean up:** the file holds plans and old states; search would use them at once.
 - **Extend the people review queue:** it walks people whose card is pending; imported facts attach to confirmed cards, and the

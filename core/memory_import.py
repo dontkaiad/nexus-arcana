@@ -1,7 +1,8 @@
 """core/memory_import.py — import of facts exported from another assistant into Memory (#389, ADR-0053).
 
 No LLM. Code finds the subject of each fact (the owner card, a person, a cat); zero or several matches become a question and
-the fact is not written. An exact duplicate of a Memory fact is not written; a fact close in meaning is written and reported
+the fact is not written. The quote outweighs the model's `about`: a full name or nickname in it settles a bare first name,
+and a quote that names somebody else instead becomes a question (core/name_mentions.py). An exact duplicate of a Memory fact is not written; a fact close in meaning is written and reported
 as a pair. Every written row is `review_status = 'pending'`, `source = 'import_…'`: bots and search do not use it until
 the owner confirms it in the Mini App. The `source` of a row says which import it came from: the prefix of the first entry of
 `sources` (`claude:…`, `olya:…`, `chatgpt:…`).
@@ -19,6 +20,7 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from sqlalchemy import text
 
+from core import name_mentions
 from core.cats import cat_fact_key
 from core.db import get_engine
 from core.memory_routing import _SELF_WORDS
@@ -145,7 +147,16 @@ def _kin(user_id: str, kin: str, *, rejected: bool) -> List[Dict[str, Any]]:
     return [{"type": "person", "id": r.id, "name": r.name, "rejected": rejected} for r in rows]
 
 
-def resolve_subject(user_id: str, about: str) -> Subject:
+def name_cards(user_id: str) -> List[name_mentions.Card]:
+    """The live people cards a quote can name; the owner is not one of them."""
+    with get_engine().connect() as c:
+        rows = c.execute(text("SELECT id, name, aliases FROM people WHERE user_id = :u AND status <> 'rejected' "
+                              "AND NOT is_self ORDER BY id"), {"u": user_id}).all()
+    return [name_mentions.Card(r.id, r.name, tuple(r.aliases or ())) for r in rows]
+
+
+def resolve_subject(user_id: str, about: str, quote: str = "",
+                    cards: Optional[Sequence[name_mentions.Card]] = None) -> Subject:
     word = " ".join((about or "").lower().replace("ё", "е").split())
     if word in _SELF_WORDS:
         me = pg_people_repo.find_self(user_id)
@@ -158,8 +169,27 @@ def resolve_subject(user_id: str, about: str) -> Subject:
         return _match(user_id, "people", forms, rejected=rejected) + _match(user_id, "cats", forms, rejected=rejected)
 
     live = find(False)
+    cards = name_cards(user_id) if cards is None else cards
+    names = {c.id: c.name for c in cards}
+
+    def card(i: int) -> Dict[str, Any]:
+        return {"type": "person", "id": i, "name": names[i], "rejected": False}
+
+    if len(about.split()) == 1 and name_mentions.first_names(word):      # a bare first name: every bearer counts
+        bearers = name_mentions.bearers(word, cards)
+        said = bearers & set(name_mentions.named(quote, cards))
+        if len(said) == 1:
+            one = said.pop()
+            return Subject("person", one, names[one])
+        pool = live + [card(i) for i in sorted(bearers - {x["id"] for x in live if x["type"] == "person"})]
+        if len(pool) > 1:
+            return Subject(candidates=pool + find(True))
     if len(live) == 1:
         one = live[0]
+        if one["type"] == "person":
+            verdict, others = name_mentions.check(quote, one["id"], cards)
+            if verdict in ("rebind", "ask"):                            # the quote names somebody else instead
+                return Subject(candidates=[one] + [card(i) for i in others])
         return Subject(one["type"], one["id"], one["name"])
     candidates = live + find(True)
     if not candidates and len(about.split()) > 1:           # nobody by the whole name: offer the cards sharing a word
@@ -240,11 +270,15 @@ def build_plan(user_id: str, facts: Sequence[Dict[str, Any]],
         keys = {r[0] for r in c.execute(text(
             "SELECT key_name FROM memories WHERE user_id = :u AND (NOT is_archived OR merged_into IS NOT NULL)"),
             {"u": user_id})}
-    subjects: Dict[str, Subject] = {}
+    cards = name_cards(user_id)
+    subjects: Dict[Tuple[str, str], Subject] = {}
     fresh: List[Dict[str, Any]] = []
     for row in facts:
         about, fact = row["about"], (row["fact"] or "").strip()
-        subject = subjects.setdefault(about, resolve_subject(user_id, about))
+        quote = row["original"] or ""
+        if (about, quote) not in subjects:
+            subjects[about, quote] = resolve_subject(user_id, about, quote, cards)
+        subject = subjects[about, quote]
         if not subject.kind or not fact:
             plan.questions.append({"n": row["n"], "about": about, "candidates": subject.candidates})
             continue

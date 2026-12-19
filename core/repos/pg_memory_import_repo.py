@@ -10,7 +10,8 @@ from typing import Any, Dict, List, Optional, Sequence
 from sqlalchemy import text
 
 from core.db import get_engine
-from core.memory_import import SOURCES
+from core.memory_import import SOURCES, Subject, build_key
+from core.people import owner_fact
 from core.repos import pg_memory_cleanup_repo as cleanup
 
 _MINE = "m.user_id = :u AND m.source = ANY(:s) AND NOT m.is_archived"
@@ -95,3 +96,33 @@ def review(user_id: str, action: str, *, ids: Optional[Sequence[int]] = None, pr
             f"UPDATE memories m SET review_status = :st, updated_at = now() WHERE {_MINE}{cond} RETURNING m.id"),
             params).all()
     return sorted(int(r.id) for r in rows)
+
+
+def bound_facts(user_id: str) -> List[Any]:
+    """Pending imported facts that stand on somebody else's card: id, person_id, fact_text, source_quote."""
+    with get_engine().connect() as c:
+        return c.execute(text(
+            "SELECT m.id, m.person_id, m.fact_text, m.source_quote FROM memories m JOIN people p ON p.id = m.person_id "
+            f"WHERE {_MINE} AND m.review_status = 'pending' AND NOT p.is_self ORDER BY m.id"),
+            {"u": user_id, "s": list(SOURCES)}).all()
+
+
+def rebind(user_id: str, fact_id: int, person_id: int) -> Optional[str]:
+    """Moves a pending fact to another card; it stays pending. → the text to embed (the name is part of it), None when
+    nothing moved: not a pending import, no such card, or that card already has the same fact."""
+    with get_engine().begin() as c:
+        row = c.execute(text(
+            f"SELECT m.id, m.fact_text FROM memories m WHERE m.id = :i AND {_MINE} AND m.review_status = 'pending' "
+            "FOR UPDATE"), {"i": fact_id, "u": user_id, "s": list(SOURCES)}).first()
+        card = c.execute(text("SELECT id, name FROM people WHERE id = :p AND user_id = :u AND status <> 'rejected'"),
+                         {"p": person_id, "u": user_id}).first()
+        if row is None or card is None:
+            return None
+        key = build_key(Subject("person", card.id, card.name), row.fact_text)
+        if c.execute(text("SELECT 1 FROM memories WHERE user_id = :u AND key_name = :k AND NOT is_archived AND id <> :i"),
+                     {"u": user_id, "k": key, "i": fact_id}).first():
+            return None
+        c.execute(text("UPDATE memories SET person_id = :p, related_to = :n, key_name = :k, embedding = NULL, "
+                       "updated_at = now() WHERE id = :i"), {"p": card.id, "n": card.name, "k": key, "i": fact_id})
+        c.execute(text("UPDATE memories SET person_id = :p WHERE merged_into = :i"), {"p": card.id, "i": fact_id})
+    return owner_fact(row.fact_text, card.name, card.id)
