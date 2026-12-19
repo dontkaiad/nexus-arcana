@@ -197,6 +197,12 @@ class AppConfig:
     # /ideas и /idea/undo. Не равен ни одному другому служебному токену.
     mcp_notes_token: str = ""
     mcp_notes_owner_tg_id: int = 0
+    # Чтение гардероба ателье из MCP (ADR-0055): ОТДЕЛЬНЫЙ токен (гардероб и Память — разные права), только
+    # POST /api/mcp/obraz/wardrobe. Не равен ни одному другому служебному токену. MCP_OBRAZ_READ_TOPICS (CSV) может только
+    # СУЗИТЬ встроенный список тем (core.obraz_read.TOPICS).
+    mcp_obraz_read_token: str = ""
+    mcp_obraz_read_owner_tg_id: int = 0
+    mcp_obraz_read_topics: str = ""
     log_thread_kaimcp: str = ""            # топик лог-группы для действий Claude (создал / перенёс задачу); пусто → топик Nexus
     # Пуши «у кого сегодня ДР» (core.birthdays): ОДИН получатель — личный tg_id Кай, без fan-out. Пусто → пуши выключены.
     birthday_push_tg_id: int = 0
@@ -248,6 +254,9 @@ def load_config() -> AppConfig:
         mcp_memory_write_topics = _optional("MCP_MEMORY_WRITE_TOPICS").strip(),
         mcp_notes_token      = _optional("MCP_NOTES_TOKEN").strip(),
         mcp_notes_owner_tg_id = _int_or_zero(_optional("MCP_NOTES_OWNER_TG_ID")),
+        mcp_obraz_read_token = _optional("MCP_OBRAZ_READ_TOKEN").strip(),
+        mcp_obraz_read_owner_tg_id = _int_or_zero(_optional("MCP_OBRAZ_READ_OWNER_TG_ID")),
+        mcp_obraz_read_topics = _optional("MCP_OBRAZ_READ_TOPICS").strip(),
         log_thread_kaimcp    = _optional("TG_LOG_THREAD_KAIMCP"),
         care_period_owner_tg_id = _int_or_zero(_optional("CARE_PERIOD_OWNER_TG_ID")),
         birthday_push_tg_id  = _int_or_zero(_optional("BIRTHDAY_PUSH_TG_ID")),
