@@ -2,7 +2,7 @@
 
 - **Status:** Accepted
 - **Relates to:** ADR-0026 (a web app served by the existing API process)
-- **Code:** `core/repos/obraz_tables.py`, `core/repos/pg_obraz_repo.py`, `miniapp/backend/routes/obraz.py`
+- **Code:** `core/repos/obraz_tables.py`, `core/repos/pg_obraz_repo.py`, `miniapp/backend/routes/obraz.py`, `core/obraz_photo.py`
 
 ## Context
 
@@ -44,3 +44,12 @@ The domain shares the process and the database with the bots: a heavy or broken 
 - **Wear log** (`obraz_wears`, `core/repos/pg_obraz_wear_repo.py`): one row per thing and day, so a second tap on the same day changes nothing and a wrong mark is one row to delete. A look marks all its things at hand at once and keeps its id on the rows. Only an owned thing can be worn, and not in the future. The cost of one wear is the paid price in rubles over the count, shown only where the price converts. **Rejected:** a counter on the item (no dates, so no rest period and no undo of one mark).
 - **A look for today** (`GET /api/obraz/looks/random`): chosen at random among the outfit formulas, never generated. A formula fits when its own words name the occasion, its seasons include the season (a formula without seasons is not tied to one) and its words match the weather code. A formula with a line still to buy is not offered. Things worn within the rest period (`gap`, default 7 days) rest; when every fitting formula rests, the one rested longest is offered and the answer says so. **Rejected:** assembling an outfit from single items (items carry no slot such as top or shoes, so the result would be noise) and a model call (the filters are fixed words; code matches them).
 - **A question from the bot** (`core/obraz_answer.py`): «какой у меня X» / «что у меня из X» is answered from the Atelier by code, before memory search and before the model, and only when the Atelier has such a thing; otherwise the message goes on exactly as before. Questions about tasks, money and stored numbers are never taken. The bot only reads the Atelier. «Есть ли у меня X» stays with the inventory.
+
+## Item photos
+
+- An item keeps only `photo_public_id`. The photo is a private Cloudinary asset (delivery type `authenticated`): the plain delivery URL does not open it.
+- Every item the API returns carries `photo_url` (the whole picture, at most 1200 px) and `photo_thumb` (a 320 px square), signed by the server over the transformation and the id. Only these two sizes open; the original and any other size need a signature only the server can make.
+- A photo comes from a file (`POST /api/obraz/items/{id}/photo`, image only, up to 10 MB) or a direct link to an image (`…/photo/url`). Cloudinary fetches the link itself, so the API process never opens an address the owner pasted.
+- Replacing or removing a photo, or deleting the item, deletes the old asset, best effort: a failed delete leaves an orphan asset, never a broken request.
+- The Nexus bot adds an item from a photo through the same module (`core/obraz_photo.py`): one vision call fills type, name, brand, colour, material and seasons (`trust = ai_generated`), the owner sees a preview, and nothing is written before the button. The item is kept when storage fails; the photo can be added later in the dashboard.
+- **Rejected:** public delivery with an unguessable id (a leaked URL opens the original for good, at any size); expiring token URLs (a paid Cloudinary feature, and a photo in the owner's own dashboard does not need to expire); proxying images through the API process (every list would stream images through the process the bots share).

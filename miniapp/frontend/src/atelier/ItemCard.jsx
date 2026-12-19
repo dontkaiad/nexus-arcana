@@ -1,8 +1,8 @@
-import React, { useState } from "react";
-import { api } from "./api.js";
+import React, { useRef, useState } from "react";
+import { api, photoFromLink, removePhoto, uploadPhoto } from "./api.js";
 import {
   AVAILABILITY, CONDITIONS, CURRENCIES, costText, rateNote, PRIORITIES, ROLES, STATES, TYPES, VERDICTS, bucketOf, day, fieldLabel, gapsOf,
-  historyOf, isHttpUrl, parsePrice, promoText, seasonsText, shopFromUrl, showValue, targetLabel, targetsOfItem, today, wearFacts,
+  historyOf, isHttpUrl, parsePrice, photoProblem, promoText, seasonsText, shopFromUrl, showValue, targetLabel, targetsOfItem, today, wearFacts,
   wornToday,
 } from "./logic.js";
 import Select, { choices } from "./Select.jsx";
@@ -215,6 +215,66 @@ function Wears({ item, changed }) {
   );
 }
 
+/** The item's photo: from the device (the phone offers the camera) or by a direct link to an image. */
+function Photo({ item, changed }) {
+  const input = useRef(null);
+  const [linking, setLinking] = useState(false);
+  const [url, setUrl] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  async function run(call) {
+    setError("");
+    setBusy(true);
+    try { await call(); setLinking(false); setUrl(""); await changed(); } catch (err) { setError(err.message); }
+    setBusy(false);
+  }
+  function picked(e) {
+    const file = e.target.files?.[0];
+    e.target.value = "";                                  // the same file can be picked again after an error
+    if (!file) return;
+    const problem = photoProblem(file);
+    if (problem) setError(problem);
+    else run(() => uploadPhoto(item.id, file));
+  }
+  function submitLink(e) {
+    e.preventDefault();
+    if (!isHttpUrl(url)) return setError("Ссылка должна начинаться с https://");
+    return run(() => photoFromLink(item.id, url.trim()));
+  }
+  const has = Boolean(item.photo_public_id);
+  return (
+    <Block label="Фото">
+      {item.photo_url ? <img className="item-photo" src={item.photo_url} alt={item.name} decoding="async" /> : null}
+      {has && !item.photo_url ? <div className="meta">Фото есть, но хранилище сейчас не отвечает</div> : null}
+      <input ref={input} type="file" accept="image/*" hidden onChange={picked} />
+      <div className="row">
+        <button type="button" className="btn btn-quiet btn-add" disabled={busy} onClick={() => input.current?.click()}>
+          <Icon name="plus" size={16} /> {has ? "Заменить фото" : "Фото"}
+        </button>
+        <button type="button" className="btn btn-quiet" disabled={busy} onClick={() => { setLinking(!linking); setError(""); }}>По ссылке</button>
+        {has ? (
+          <ConfirmButton label="Убрать фото" confirm="Убрать?" onConfirm={() => run(() => removePhoto(item.id))}>
+            <Icon name="trash" size={16} /> Убрать
+          </ConfirmButton>
+        ) : null}
+      </div>
+      {linking ? (
+        <form className="inline-form" onSubmit={submitLink} aria-label="Фото по ссылке">
+          <Field label="Ссылка на картинку" wide hint="Ссылка на само фото, не на страницу магазина">
+            <input type="url" inputMode="url" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://…" autoFocus />
+          </Field>
+          <div className="row">
+            <button type="submit" className="btn btn-fill" disabled={busy}>Загрузить</button>
+            <button type="button" className="btn btn-quiet" onClick={() => setLinking(false)}>Отмена</button>
+          </div>
+        </form>
+      ) : null}
+      {busy ? <div className="meta" role="status">Загружаю…</div> : null}
+      <ErrorNote>{error}</ErrorNote>
+    </Block>
+  );
+}
+
 export function CardActions({ item, onEdit, changed }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -267,6 +327,7 @@ export default function ItemCard({ item, allItems, targets = [], materials, chan
         {item.role ? <span className="tag">{ROLES[item.role]}</span> : null}
       </div>
       {facts.length ? <div className="meta">{facts.join(" · ")}</div> : null}
+      <Photo item={item} changed={changed} />
       {care.length ? (
         <Block label="Средство">
           {care.map(([label, value]) => <div className="history-row" key={label}><span className="accent">{label}</span> <span>· {value}</span></div>)}

@@ -8,6 +8,7 @@ import {
   bucketsOf, newItemIn, sectionTypes, commitError, enumFor, fieldLabel, groupRoutines, measureDay, promoText, draftFields, draftTitle, parseCount, retargetFields, payloadFromFields, showValue, showsCare,
   targetCandidates, targetLabel, targetsOfItem, planSections, formFromTarget, targetPayload,
 } from "../src/atelier/logic.js";
+import { PHOTO_MAX_BYTES, photoProblem } from "../src/atelier/logic.js";
 
 const item = (over = {}) => ({
   id: 1, type: "clothing", name: "Свитер ёлочный", brand: "Бренд-А", state: "owned", condition: null,
@@ -418,4 +419,12 @@ test("filters of the random look become a query, empty ones are left out", async
   assert.match(randomLookNote({ look: null, matching: 2 }), /Подходит 2/);
   assert.match(randomLookNote({ look: { id: 1 }, rested: false, gap: 7 }), /7 дней/);
   assert.equal(randomLookNote({ look: { id: 1 }, rested: true, gap: 7 }), "");
+});
+
+test("a photo is checked before it is sent: a picture, not empty, up to the size limit", () => {
+  assert.equal(photoProblem(null), "Выбери фото");
+  assert.equal(photoProblem({ type: "application/pdf", size: 10 }), "Это не картинка");
+  assert.equal(photoProblem({ type: "image/jpeg", size: 0 }), "Файл пустой");
+  assert.equal(photoProblem({ type: "image/png", size: PHOTO_MAX_BYTES + 1 }), "Фото больше 10 МБ");
+  assert.equal(photoProblem({ type: "image/heic", size: PHOTO_MAX_BYTES }), "");
 });

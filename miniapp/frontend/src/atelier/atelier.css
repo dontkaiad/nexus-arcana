@@ -116,6 +116,8 @@ input[type="checkbox"] { width: 20px; height: 20px; min-height: 0; accent-color:
 .legend { display: flex; flex-wrap: wrap; gap: 10px 16px; font-size: 13px; color: var(--muted); }
 .legend > span { display: inline-flex; align-items: center; gap: 8px; }
 .dot { display: inline-block; flex: none; border-radius: 50%; border: 1px solid var(--line-3); }
+.thumb { flex: none; object-fit: cover; border-radius: 6px; border: 1px solid var(--line-3); background: var(--line); }
+.item-photo { display: block; width: 100%; max-height: 70vh; object-fit: contain; border-radius: 8px; border: 1px solid var(--line); }
 .dot-unknown { background: repeating-linear-gradient(45deg, #24161B 0 4px, #3A2530 4px 8px); }
 .tags { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .tag { display: inline-flex; align-items: center; gap: 8px; min-height: 32px; padding: 0 12px; border-radius: var(--r); background: #24161B; border: 1px solid #3A2530; font-size: 13px; }

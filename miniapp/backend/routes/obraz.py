@@ -2,6 +2,7 @@
 
 Owner only (current_user_id: initData or the shared hl_session cookie). No service-token gate is attached.
 Field validation lives in core.repos.pg_obraz_repo; here ValueError → 422 and NotFound → 404.
+Item photos go through core.obraz_photo; every item that goes out carries signed `photo_url` / `photo_thumb`.
 """
 from __future__ import annotations
 
@@ -10,10 +11,10 @@ from datetime import date
 from decimal import Decimal
 from typing import Any, Callable, Dict, List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from pydantic import BaseModel, ConfigDict
 
-from core import obraz_rates
+from core import obraz_photo, obraz_rates
 from core.repos import pg_obraz_import_repo as imports
 from core.repos import pg_obraz_repo as repo
 from core.repos import pg_obraz_wear_repo as wears
@@ -32,11 +33,15 @@ async def _owner(tg_id: int = Depends(current_user_id)) -> str:
 
 
 def _plain(value: Any) -> Any:
-    """Money and measurements go out as JSON numbers (a Decimal would be serialised as a string)."""
+    """Money and measurements go out as JSON numbers (a Decimal would be serialised as a string).
+    An item (a dict with `photo_public_id`) also gets the signed URLs of its photo."""
     if isinstance(value, Decimal):
         return float(value)
     if isinstance(value, dict):
-        return {k: _plain(v) for k, v in value.items()}
+        out = {k: _plain(v) for k, v in value.items()}
+        if "photo_public_id" in out:
+            out.update(obraz_photo.photo_urls(out["photo_public_id"]))
+        return out
     if isinstance(value, list):
         return [_plain(v) for v in value]
     return value
@@ -99,6 +104,10 @@ class ItemBody(_Body):
     replace_when: Optional[str] = None
     attrs: Optional[Dict[str, Any]] = None
     trust: Optional[str] = None
+
+
+class PhotoLinkBody(_Body):
+    url: str
 
 
 class LinkBody(_Body):
@@ -235,8 +244,45 @@ async def update_item(item_id: int, body: ItemBody, user_id: str = Depends(_owne
 
 @router.delete("/obraz/items/{item_id}")
 async def delete_item(item_id: int, user_id: str = Depends(_owner)) -> Dict[str, Any]:
+    gone = await asyncio.to_thread(repo.get_item, user_id, item_id)
     _found(await _run(repo.delete_item, user_id, item_id), "item")
+    await obraz_photo.forget((gone or {}).get("photo_public_id"))
     return {"ok": True}
+
+
+# ── item photo: a file or a direct link to an image, stored privately in Cloudinary ──────────────────────
+
+async def _photo(call) -> Dict[str, Any]:
+    try:
+        return _plain(await call)
+    except obraz_photo.PhotoError as e:
+        raise HTTPException(status_code=e.status, detail=str(e))
+    except repo.NotFound:
+        raise HTTPException(status_code=404, detail="item not found")
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+
+
+@router.post("/obraz/items/{item_id}/photo")
+async def upload_photo(item_id: int, file: UploadFile = File(...), user_id: str = Depends(_owner)) -> Dict[str, Any]:
+    content = await file.read(obraz_photo.MAX_BYTES + 1)
+    try:
+        content = obraz_photo.check_file(content, file.content_type)
+    except obraz_photo.PhotoError as e:
+        raise HTTPException(status_code=e.status, detail=str(e))
+    return await _photo(obraz_photo.attach(user_id, item_id, content, file.filename or "item.jpg"))
+
+
+@router.post("/obraz/items/{item_id}/photo/url")
+async def photo_from_link(item_id: int, body: PhotoLinkBody, user_id: str = Depends(_owner)) -> Dict[str, Any]:
+    async def run():
+        return await obraz_photo.attach(user_id, item_id, obraz_photo.check_link(body.url))
+    return await _photo(run())
+
+
+@router.delete("/obraz/items/{item_id}/photo")
+async def remove_photo(item_id: int, user_id: str = Depends(_owner)) -> Dict[str, Any]:
+    return await _photo(obraz_photo.detach(user_id, item_id))
 
 
 @router.post("/obraz/items/{item_id}/links", status_code=201)
