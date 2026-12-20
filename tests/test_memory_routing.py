@@ -92,8 +92,8 @@ async def test_about_me_goes_to_self_card_with_own_category():
 async def test_adhd_category_is_kept_for_self():
     me = _me()
     r = await _store("в гиперфокусе нельзя отвлекать", _reply("в гиперфокусе нельзя отвлекать", "🦋 СДВГ", key="гиперфокус"))
-    # первого лица в тексте нет → остаётся как раньше (Разное): маршрут не угадывает «про себя» без маркера
-    assert _row(r["memory_id"]).person_id is None
+    # первого лица в тексте нет → маршрут не угадывает «про себя» без маркера, а спрашивает (#420)
+    assert r["kind"] == "ask_subject" and r["memory_id"] is None
     r2 = await _store("мне мешает гул вентилятора", _reply("гул вентилятора мешает", "🦋 СДВГ", key="шум"))
     assert _row(r2["memory_id"]).person_id == me and _row(r2["memory_id"]).category == "🦋 СДВГ"
 
@@ -158,10 +158,15 @@ async def test_unknown_person_no_goes_to_misc_without_card():
 
 
 @pytest.mark.asyncio
-async def test_plain_fact_still_goes_to_misc():
-    _me()
+async def test_a_nameless_fact_asks_whose_it_is():
+    me = _me()
     r = await _store("батон весит 4 кг", _reply("батон весит 4 кг", "🏠 Быт", "батон", "батон"))
-    assert r["kind"] == "memory" and _row(r["memory_id"]).person_id is None
+    assert r["kind"] == "ask_subject" and _count() == 0
+    res = await mem.finish_route(MARK, r["ask"], {"misc": True})
+    assert res["kind"] == "memory" and _row(res["memory_id"]).person_id is None
+    r2 = await _store("гиперфокус длится долго", _reply("гиперфокус длится долго", "🦋 СДВГ", key="фокус"))
+    res2 = await mem.finish_route(MARK, r2["ask"], {"self": True})
+    assert res2["kind"] == "memory" and _row(res2["memory_id"]).person_id == me
 
 
 @pytest.mark.asyncio

@@ -19,6 +19,7 @@
 > (`obraz_profile`), not to `memories`; `parse_and_store` returns `kind: "obraz"`, ADR-0055.)
 > (+ #393: tables `memory_statements`, `memory_clusters`, column `memories.similar_to` (migration `c1e3a5b7d9f2`), ADR-0056.)
 > (+ #419: topics and sections, domains, `memory_proposals` (migration `d2f4a6c8e0b1`), one write path, ADR-0058/0059.)
+> (+ #420: table `subjects`, `memories.subject_id` / `related_subject_id` (migration `f1b3d5e7a9c2`), one subject resolver.)
 > Update this spec in the same PR that changes the memory schema or search strategy.
 
 > Source of truth is the code, not Notion specs. Every statement is
@@ -189,6 +190,24 @@ The section is chosen by `core/memory_taxonomy.py:choose`: what code is sure of 
 then the key «раздел» of the same parser request, then a fallback by category and `cat_block`. An unknown section
 becomes `general`. A change of a person fact's type or of a cat fact's block in the Mini App moves the section with it;
 a section never changes `cat_block`.
+
+### Subjects (ADR-0058 §1)
+
+A fact says whose it is with one link: `memories.subject_id` → `subjects` (`kind_id` → `subject_kinds`: the owner,
+a person, a cat; a new kind is a row). `related_subject_id` is who else it is about. Every row of `people` and `cats`
+has its own subject. A client of Arcana has none of its own: it is reached through `clients.person_id`.
+
+Until #425 the old columns stay the source: database triggers (migration `f1b3d5e7a9c2`) set `subject_id` from
+`person_id` / `cat_id` and `related_subject_id` from `related_person_id`, whoever writes, and delete the subject of a
+deleted card. A writer sets `subject_id` itself only when there is no card on the row: the owner's own fact before she
+has a card, and a general fact about cats (the owner's, section `cats_general` of the cats domain).
+
+Whose a new fact from the bot or the Mini App is (`core/memory_routing.py:route_subject`): a named person or cat → it;
+namesakes → a question; an unknown name in the people category → «create a card?»; «мы / у нас» → no subject; the first
+person or a word for the owner → the owner; anything else → «Это про тебя?» (nothing is written before the answer). A
+confirmed suggestion («🧠 Да, запомнить») is written at once and the same question is a button under it (`mr:at:*`).
+
+`scripts/memory_subjects_backfill.py` (dry run by default) fills the rows written before and reports what it cannot.
 
 ### One write path (ADR-0058 §9)
 
@@ -593,6 +612,8 @@ added or lost).
 
 ## Verify against code
 
+- `alembic/versions/f1b3d5e7a9c2_memory_subjects.py`, `core/repos/pg_subjects_repo.py`, `core/memory_routing.py`,
+  `core/memory_route_ui.py`, `scripts/memory_subjects_backfill.py`, `tests/test_memory_subjects_table.py` — subjects (#420)
 - `core/memory_repeats.py`, `core/memory_dedup.py`, `core/repos/pg_memory_repeats_repo.py`, `scripts/memory_dedup.py`,
   `miniapp/backend/routes/memory_repeats.py`, `miniapp/frontend/src/people/RepeatCards.jsx`,
   `tests/test_memory_repeats.py` — repeated statements (#393)

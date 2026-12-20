@@ -24,6 +24,7 @@ from core import memory_trace as _memory_trace
 from core import memory_search as _memory_search
 from core import pending_kv as _pkv
 from core.repos.memory_repo import _repo as _mem_repo
+from core.repos import pg_subjects_repo
 from core.repos.pg_memory_repo import Memory, bot_to_scope
 from core.ru_morph import strip_case_ending as _normalize_word  # #136: вынесено в core/ru_morph
 
@@ -601,7 +602,21 @@ async def finish_route(user_id: str, ask: dict, choice: dict) -> dict:
             st = await _write.store(user_id, fact, add_misc, kind=None, related_to=связь, category=category)
             return {**base, **_written(st), "kind": "memory" if st.memory_id else "error", "person_id": None}
         from core.repos import pg_people_repo as prepo
-        if choice.get("create"):
+        me = None
+        if choice.get("self"):                                    # «Это про меня»
+            me = await asyncio.to_thread(_self_person, user_id)
+            if not me:
+                return {**base, "kind": "error", "memory_id": None}
+            category = _routing.self_category(category, fact, await asyncio.to_thread(_cat_names, user_id))
+            base["category"] = category
+            if _obraz_memory.is_appearance(fact, category):
+                try:
+                    placed = await asyncio.to_thread(_obraz_memory.store_appearance, user_id, fact)
+                    return {**base, "kind": "obraz", "memory_id": None, "obraz": placed}
+                except Exception as e:  # noqa: BLE001
+                    logger.warning("appearance to the atelier failed (%s), saving to memory", type(e).__name__)
+            pid = me["id"]
+        elif choice.get("create"):
             name = (ask.get("name") or "").strip()
             if not name:
                 return {**base, "kind": "error", "memory_id": None}
@@ -612,7 +627,7 @@ async def finish_route(user_id: str, ask: dict, choice: dict) -> dict:
             pid = int(choice.get("person_id") or 0)
             if pid not in {int(c["id"]) for c in ask.get("candidates") or []}:
                 return {**base, "kind": "error", "memory_id": None}
-        person = await asyncio.to_thread(prepo.get_person, user_id, pid)
+        person = me or await asyncio.to_thread(prepo.get_person, user_id, pid)
         if not person:
             return {**base, "kind": "error", "memory_id": None}
         state = {"key": ключ}
@@ -730,11 +745,19 @@ async def parse_and_store(text: str, user_id: str, bot_label: str, owner_tg: Opt
     # PR-3b: «запомни, что Уля любит X» → ровно один человек из «Людей» ⇒ факт привязан к нему
     # (person_id, confirmed, source=manual, ключ карточки). Ноль/несколько совпадений — как раньше.
     person = None
+    if route["to"] == "who" and await asyncio.to_thread(_self_person, user_id):
+        return {"kind": "ask_subject", "fact": fact, "category": category, "key": ключ, "memory_id": None,
+                "was_updated": False, "debt_name": "", "link": связь,
+                "ask": {**_routing.ask_payload("ask_subject", route, fact, category, ключ, связь, scope),
+                        "section": proposed}}
     if route["to"] == "self":
         person = await asyncio.to_thread(_self_person, user_id)
         if person:
             category = _routing.self_category(category, fact, await asyncio.to_thread(_cat_names, user_id))
-    elif route["to"] == "misc":
+    elif route["to"] == "person":
+        from core.repos import pg_people_repo as prepo
+        person = await asyncio.to_thread(prepo.get_person, user_id, route["person_id"])
+    elif route["to"] in ("misc", "cat", "who"):
         person = None
     elif category == PEOPLE_CATEGORY and связь:
         person = await asyncio.to_thread(_single_person, user_id, связь, text)
@@ -766,7 +789,10 @@ async def parse_and_store(text: str, user_id: str, bot_label: str, owner_tg: Opt
     # догадок). Имя, которого нет в карточках (и это не «кот»/«коты»), уходит в ответ подсказкой завести карточку.
     cat = None
     cat_unknown = None
-    if category == CATS_CATEGORY and связь:
+    if route["to"] == "cat":                                     # кот назван в другой категории
+        found = await asyncio.to_thread(_resolve_cats, user_id, связь)
+        cat = found[0] if len(found) == 1 else None
+    elif category == CATS_CATEGORY and связь:
         found = await asyncio.to_thread(_resolve_cats, user_id, связь)
         if len(found) == 1:
             cat = found[0]
@@ -775,7 +801,12 @@ async def parse_and_store(text: str, user_id: str, bot_label: str, owner_tg: Opt
             cat_unknown = связь
 
     # Блок факта про кота: только для «🐾 Коты» без карточки человека; нет ответа модели / сомнение → unsorted (закрыто), не NULL.
-    cat_block = cat_blocks.normalize(getattr(parsed, "block", None)) if category == CATS_CATEGORY and not person else None
+    cat_block = cat_blocks.normalize(getattr(parsed, "block", None)) \
+        if (category == CATS_CATEGORY or cat) and not person else None
+    # «про котов вообще»: ни карточки кота, ни имени — это знание самой Кай (субъект «я», раздел домена cats)
+    word = связь.lower().replace("ё", "е")
+    cats_general = category == CATS_CATEGORY and not cat and not person and (
+        not word or word in _GENERIC_CAT_WORDS or _normalize_word(word) in _GENERIC_CAT_WORDS)
     state = {"key": ключ}
 
     async def write():
@@ -802,15 +833,17 @@ async def parse_and_store(text: str, user_id: str, bot_label: str, owner_tg: Opt
             await _write.repeats.touch(user_id, [int(mid)], confirm=False)
         return mid, was_updated
 
-    # Чей это факт для раздела: кот; человек (или «Я»); без карточки и имени — о самой Кай.
-    if cat or category == CATS_CATEGORY:
+    # Чей это факт: кот; человек (или «Я»); «я» без карточки на строке — только когда код уверен.
+    if cats_general:
+        subject = "self"
+    elif cat or category == CATS_CATEGORY:
         subject = "cat"
     elif person:
         subject = "self" if route["to"] == "self" or related_person_id or person.get("is_self") else "person"
     elif route["to"] == "misc" or category == PEOPLE_CATEGORY:
         subject = None
     else:
-        subject = "self" if not связь or _routing.first_person(text) else None
+        subject = "self" if _routing.sure_self(text, связь) else None
     try:
         st = await _write.store(
             user_id, fact, write, kind=subject, person_id=person["id"] if person else None,
@@ -870,7 +903,7 @@ async def save_memory(
         verb = "Записала" if scope == "arcana" else "Записал"
         await message.answer(f"🪞 {verb} в ателье, раздел «{escape(r['obraz']['label'])}»: {escape(fact)}")
         return
-    if r["kind"] in ("choose_person", "ask_person"):
+    if r["kind"] in ("choose_person", "ask_person", "ask_subject"):
         from core import memory_route_ui
         await memory_route_ui.ask_in_chat(message, r, user_id)
         return
@@ -1567,10 +1600,24 @@ async def store_suggested(text: str, user_id: str, save, verb: str) -> Tuple[Opt
     async def write():
         return await save(fact, category, связь, ключ), False
 
-    st = await _write.store(user_id, fact, write, kind=None if связь else "self", related_to=связь, category=category,
-                            key=ключ, proposed=getattr(parsed, "section", None) or "")
+    route = await asyncio.to_thread(_routing.route_subject, text, category, связь, ключ, user_id)
+    me = await asyncio.to_thread(_self_person, user_id)
+    person_id = route.get("person_id") or (me["id"] if me and route["to"] == "self" else None)
+    cats_general = category == CATS_CATEGORY and not связь
+    kind = "person" if route["to"] == "person" else "self" if route["to"] == "self" or cats_general else None
+    st = await _write.store(user_id, fact, write, kind=kind, person_id=person_id, cat_id=route.get("cat_id"),
+                            related_to=связь, category=category, key=ключ,
+                            proposed=getattr(parsed, "section", None) or "")
     if not st.memory_id:
         return None, None
+    if person_id or route.get("cat_id"):
+        await asyncio.to_thread(pg_subjects_repo.attach, user_id, int(st.memory_id), person_id=person_id,
+                                cat_id=route.get("cat_id"))
+    whose = []                                          # «чей это факт?» — кнопки, без ожидающего состояния
+    if route["to"] == "who" and me:
+        whose = [("🙋 Это про меня", me["id"])]
+    elif route["to"] == "choose":
+        whose = [(c["label"][:60], c["id"]) for c in route["candidates"]]
     written = _written(st)
     changed = memory_proposal_ui.note(written)
     if changed:
@@ -1578,7 +1625,9 @@ async def store_suggested(text: str, user_id: str, save, verb: str) -> Tuple[Opt
     if st.outcome == "same":
         return f"🧠 Уже знаю: {escape(st.fact)}", None
     cat_label = f" [{category}]" if category else ""
-    return f"🧠 {verb}{cat_label}: {escape(fact)}", None
+    buttons = [[InlineKeyboardButton(text=label, callback_data=f"mr:at:{int(st.memory_id)}:{pid}")]
+               for label, pid in whose]
+    return f"🧠 {verb}{cat_label}: {escape(fact)}", InlineKeyboardMarkup(inline_keyboard=buttons) if buttons else None
 
 
 async def auto_suggest_memory(

@@ -183,8 +183,7 @@ def _section_labels() -> dict[int, dict]:
 
 
 def _serialize_memory(mem: Memory, sections: Optional[dict] = None, self_id: Optional[int] = None) -> dict:
-    subject = "cat" if mem.cat_id or mem.category == "🐾 Коты" else (
-        "person" if mem.person_id and mem.person_id != self_id else "self")
+    subject = "cat" if mem.cat_id else ("person" if mem.person_id and mem.person_id != self_id else "self")
     return {
         "section": (sections or {}).get(mem.section_id),
         "subject": subject,            # which topics the section may be picked from

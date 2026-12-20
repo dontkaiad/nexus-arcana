@@ -383,3 +383,12 @@ def test_the_screen_picks_a_section_only_of_the_facts_subject():
     assert row(fid).section_id == section("person.likes")
     assert asyncio.run(memory_write.set_section(MARK, fid, "food.likes")) == "bad_section"
     assert asyncio.run(memory_write.set_section(MARK, -1, "person.likes")) == "not_found"
+
+
+def test_without_a_neighbour_the_model_is_not_asked(monkeypatch):
+    pid = person()
+    fact(pid, "боится пылесоса", "person.likes")                              # another thought: not a neighbour
+    seen = []
+    model(monkeypatch, "same", seen=seen)
+    out = say(monkeypatch, "Саша Пончик любит море", sect="person.likes")
+    assert out["outcome"] == "new" and seen == []

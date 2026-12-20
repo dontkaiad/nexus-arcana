@@ -84,7 +84,7 @@ MIXED = frozenset({"obraz_measure_types"})
 # Файл JSON на сущность. Таблица с user_id, которой здесь нет, попадает в "other": потерять её нельзя.
 ENTITY_OF: Dict[str, str] = {
     "memories": "memory", "memory_dedup_dismissed": "memory", "mcp_memory_writes": "memory", "memory_cleanup_groups": "memory",
-    "memory_statements": "memory", "memory_clusters": "memory", "memory_proposals": "memory",
+    "memory_statements": "memory", "memory_clusters": "memory", "memory_proposals": "memory", "subjects": "memory",
     "people": "people", "person_accounts": "people", "people_alias_ok": "people",
     "cats": "cats", "cat_medications": "cats", "cat_vet_visits": "cats", "cat_weights": "cats",
     "tasks": "tasks", "task_completions": "tasks", "task_overrides": "tasks", "care_alerts": "tasks", "care_periods": "tasks",

@@ -22,6 +22,7 @@ _FOOD = re.compile(
 _FEARS = re.compile(r"\bбо(?:ится|юсь|ятся)\b", re.I)
 _HEALTH = re.compile("|".join([dict(_RULES)["🏥 Здоровье"], _PSYCH.pattern]), re.I)
 
+_CATS_GENERAL = "cats_general.general"
 _PERSON_KEY = re.compile(r"^person_\d+_([a-z]+)_[0-9a-f]{8}$")
 _CAT_KEY = re.compile(r"^cat_\d+_([a-z]+)_[0-9a-f]{8}$")
 _CAT_TOPIC = {"profile": "cat_profile", "care": "cat_care", "health": "cat_health", "relations": "cat_relations"}
@@ -91,6 +92,8 @@ def choose(kind: Optional[str], fact: str, known: Iterable[str], *, category: st
     known = set(known)
     if not kind or not known:
         return ""
+    if kind == SELF and category == "🐾 Коты" and _CATS_GENERAL in known:    # «про котов вообще»: the cats domain
+        return _CATS_GENERAL
     sure = _by_code(kind, fact or "")
     if sure in known:
         return sure
@@ -108,6 +111,8 @@ def obvious(text: str, *, key: str, category: str, is_self: bool, person_id: Opt
             cat_block: Optional[str]) -> str:
     """The section of an OLD fact that needs no judgement: a person's likes / dislikes / important from its key, a cat
     fact from its block. Empty — leave it to the cleanup (ADR-0058 §12)."""
+    if category == "🐾 Коты" and not cat_id and not person_id:
+        return _CATS_GENERAL
     if cat_id or category == "🐾 Коты":
         topic = _CAT_TOPIC.get(cat_block or "")
         if not topic:

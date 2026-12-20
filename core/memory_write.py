@@ -60,6 +60,7 @@ class Plan:
     similar_to: Optional[int] = None
     replaces: Optional[int] = None
     ask: bool = False                          # «объединить или оставить отдельно?»
+    own: bool = False                          # about the owner: the subject even without her card on the row
 
     @property
     def section_id(self) -> Optional[int]:
@@ -85,7 +86,7 @@ async def decide(user_id: str, fact: str, *, kind: Optional[str], person_id: Opt
                  trusted: bool = True, status: str = "confirmed", embed=None, ask=None) -> Plan:
     """What to do with a fact about to be written. `kind` — self | person | cat | None (unknown subject: no section).
     `trusted` — the owner's own words (bot, app, MCP remember); `status` — what the new row would get."""
-    plan = Plan(related_person_id=related_person_id)
+    plan = Plan(related_person_id=related_person_id, own=kind == "self")
     if is_system(category, key):
         return plan
     try:
@@ -126,7 +127,7 @@ async def decide(user_id: str, fact: str, *, kind: Optional[str], person_id: Opt
             plan.outcome = "replace"
     except Exception as e:  # noqa: BLE001 — a failed check never loses a write
         logger.warning("memory write path failed (%s)", type(e).__name__)
-        return Plan(related_person_id=related_person_id, section=plan.section)
+        return Plan(related_person_id=related_person_id, section=plan.section, own=plan.own)
     return plan
 
 
@@ -178,7 +179,7 @@ async def settle(user_id: str, memory_id: Any, plan: Plan, *, log: bool = True) 
         mid = int(memory_id)
         await asyncio.to_thread(proposals.settle, user_id, mid, section_id=plan.section_id,
                                 related_person_id=plan.related_person_id, similar_to=plan.similar_to,
-                                replaces=plan.replaces, retire=plan.outcome == "replace")
+                                replaces=plan.replaces, retire=plan.outcome == "replace", own=plan.own)
         proposal = None
         if plan.outcome == "replace" and plan.replaces != mid and log:
             proposal = await asyncio.to_thread(proposals.log_replace, user_id, plan.replaces, mid)
@@ -202,7 +203,7 @@ async def store(user_id: str, fact: str, writer: Callable[[], Awaitable[Tuple[An
         if proposal:
             return Stored("detail", str(plan.old_ids[0]), plan.merged, was_updated=True, old_fact=plan.old_text,
                           proposal_id=proposal)
-        plan = Plan(section=plan.section, related_person_id=plan.related_person_id, similar_to=plan.old_ids[0])
+        plan = Plan(section=plan.section, related_person_id=plan.related_person_id, similar_to=plan.old_ids[0], own=plan.own)
     memory_id, was_updated = await writer()
     proposal, similar = await settle(user_id, memory_id, plan)
     return Stored(plan.outcome, memory_id, fact, was_updated=was_updated, old_fact=plan.old_text, merged=plan.merged,
@@ -238,7 +239,9 @@ async def refile(user_id: str, fact_id: int, *, code: str = "") -> None:
 
 async def subject_of(user_id: str, *, person_id: Optional[int], cat_id: Optional[int], category: str) -> str:
     """self | person | cat of a stored fact: which topics it may be filed under."""
-    if cat_id or category == "🐾 Коты":
+    if cat_id or (category == "🐾 Коты" and not person_id):
+        if not cat_id:
+            return taxonomy.SELF                       # «про котов вообще» is the owner's
         return taxonomy.CAT
     if person_id and person_id != await asyncio.to_thread(pg_memory_taxonomy_repo.self_person_id, user_id):
         return taxonomy.PERSON

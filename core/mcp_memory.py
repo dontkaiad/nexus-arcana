@@ -263,7 +263,7 @@ async def remember(user_id: str, *, fact: str, about: str, person_id: Optional[i
             await memory_write.reindex(plan.old_ids)
             extra, fact = {"merged": True, "old_fact": plan.old_text}, plan.merged
         else:                                                       # the old fact changed meanwhile: a new row
-            plan = memory_write.Plan(section=plan.section, similar_to=plan.old_ids[0])
+            plan = memory_write.Plan(section=plan.section, similar_to=plan.old_ids[0], own=plan.own)
     if res is None:
         res = await asyncio.to_thread(
             lambda: repo.write_fact(user_id=user_id, fact=fact, key=key, category=cat, related_to=related, person_id=person,

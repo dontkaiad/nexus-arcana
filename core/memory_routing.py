@@ -2,8 +2,10 @@
 
 Чистая логика маршрута без записи; запись делает core/memory.py. LLM здесь нет: имя человека даёт парсер (`связь`),
 «про себя» определяется по лицу текста (я/мне/у меня/глагол 1 л.), «мы/у нас» — Разное (это не про Кай одну).
-  keep    — путь как раньше (бюджет, фигуранты, коты, один известный человек, «просто факт»);
-  self    — факт про Кай → карточка «Я», категория из SELF_CATEGORIES;
+  keep    — путь как раньше (бюджет, фигуранты, категория «Коты», один известный человек из «Людей»);
+  person  — названный в другой категории человек → его карточка; cat — названный кот → он;
+  self    — факт про Кай → карточка «Я», категория из SELF_CATEGORIES; только когда код уверен (`sure_self`);
+  who     — ни имени, ни «я»: «Это про тебя?» [Это про меня] [Разное];
   choose  — несколько человек с таким именем → кнопки (подпись «Имя — друг, пояснение»);
   ask     — имени нет в карточках → «Не знаю X. Создать карточку?» [Да/Нет];
   misc    — «Разное» (person_id пуст), сказали «мы/у нас».
@@ -14,7 +16,8 @@ import re
 from typing import Any, Dict, List
 
 from core.memory_subjects import (
-    CATS_CATEGORY, FALLBACK_CATEGORY, SELF_CATEGORIES, SYSTEM_CATEGORIES, SYSTEM_KEY_PREFIXES, keyword_category,
+    CATS_CATEGORY, FALLBACK_CATEGORY, SELF_CATEGORIES, SYSTEM_CATEGORIES, SYSTEM_KEY_PREFIXES,
+    keyword_category,
 )
 from core.memory_subjects import _O1, _S1, _verb1       # лицо текста: тот же детектор, что в атрибуции по цитате
 from core.people import RELATIONS, person_label
@@ -28,6 +31,31 @@ _ASK_KIND = "mem_route"
 def first_person(text: str) -> bool:
     t = text or ""
     return bool(_S1.search(t) or _O1.search(t) or _verb1(t))
+
+
+def sure_self(text: str, link: str = "") -> bool:
+    """«Я» only when code is sure (#420): the first person, or the parser named the owner. Otherwise she is asked."""
+    return first_person(text) or (link or "").strip().lower() in _SELF_WORDS
+
+
+def _choose(found) -> Dict[str, Any]:
+    return {"to": "choose", "candidates": [
+        {"id": p["id"], "label": person_label(p["name"], p.get("relation"), p.get("about"))} for p in found]}
+
+
+def _named(link: str, text: str, user_id: str) -> Dict[str, Any]:
+    """A name outside the «Люди» category: one person → them, namesakes → ask, one cat → it, else nobody."""
+    try:
+        from core.repos import pg_cats_repo, pg_people_repo as prepo
+        found, _ = prepo.resolve_mention(user_id, link, text)
+        if len(found) == 1:
+            return {"to": "person", "person_id": found[0]["id"]}
+        if found:
+            return _choose(found)
+        cats = pg_cats_repo.resolve_cat(user_id, [link])
+    except Exception:  # noqa: BLE001 — no lookup, no guess
+        return {}
+    return {"to": "cat", "cat_id": cats[0]["id"]} if len(cats) == 1 else {}
 
 
 def self_category(category: str, fact: str, cat_names: List[str] = None) -> str:
@@ -52,12 +80,16 @@ def route_subject(text: str, category: str, link: str, key: str, user_id: str) -
         if len(found) == 1:
             return {"to": "keep"}                                  # один человек — привязка как раньше (_single_person)
         if found or offered:
-            return {"to": "choose", "candidates": [
-                {"id": p["id"], "label": person_label(p["name"], p.get("relation"), p.get("about"))} for p in found or offered]}
+            return _choose(found or offered)
         return {"to": "ask", "name": link}
-    if not link and first_person(text):
+    named = bool(link) and link.lower() not in _SELF_WORDS
+    if named and not first_person(text):
+        found = _named(link, text, user_id)
+        if found:
+            return found
+    if sure_self(text, link):
         return {"to": "self"}
-    return {"to": "keep"}
+    return {"to": "who"}
 
 
 def ask_payload(kind: str, route: Dict[str, Any], fact: str, category: str, key: str, link: str, scope: str) -> Dict[str, Any]:

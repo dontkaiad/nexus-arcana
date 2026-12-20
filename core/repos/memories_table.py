@@ -59,6 +59,9 @@ memories = Table(
     Column("valid_from",          Date),
     Column("valid_to",            Date),
     Column("replaces_id",         BigInteger),
+    # ADR-0058 шаг 2 (миграция f1b3d5e7a9c2): субъект факта и «о ком»; заполняют триггеры из person_id / cat_id (до #425).
+    Column("subject_id",          BigInteger),
+    Column("related_subject_id",  BigInteger),
     Column("review_status",  Text,       nullable=False, server_default=text("'confirmed'")),
     Column("created_at",     TIMESTAMP(timezone=True), server_default=text("now()")),
     Column("updated_at",     TIMESTAMP(timezone=True), server_default=text("now()")),

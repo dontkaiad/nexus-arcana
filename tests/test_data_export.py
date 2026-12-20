@@ -433,7 +433,7 @@ def test_the_script_writes_a_private_file_and_refuses_the_repository(seeded, tmp
     assert stat.S_IMODE(out.stat().st_mode) == 0o600 and not (tmp_path / "a.tar.gz.partial").exists()
     assert "manifest.json" in files(out.read_bytes())
     err = capsys.readouterr().err
-    assert "memory=6" in err and "other=" not in err and "Маша" not in err and "Любит" not in err
+    assert "memory=9" in err and "other=" not in err and "Маша" not in err and "Любит" not in err
     inside = os.path.join(ROOT, "should_not_exist.tar.gz")
     assert export_all.main(["--user-id", OWNER, "--out", inside, "--database-url", os.environ["TEST_DATABASE_URL"]]) == 2
     assert not os.path.exists(inside)

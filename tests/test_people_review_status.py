@@ -95,12 +95,19 @@ def test_migration_up_down_reversible():
     tax = importlib.util.module_from_spec(tax_spec)
     tax_spec.loader.exec_module(tax)
 
+    # триггеры субъектов (#420) зависят от memories.person_id
+    sub_path = next((REPO / "alembic" / "versions").glob("*_memory_subjects.py"))
+    sub_spec = importlib.util.spec_from_file_location("_mig_subjects", sub_path)
+    subjects = importlib.util.module_from_spec(sub_spec)
+    sub_spec.loader.exec_module(subjects)
+
     eng = get_engine()
     with eng.connect() as conn:
         trans = conn.begin()
         try:
             ctx = MigrationContext.configure(conn)
             with Operations.context(ctx):
+                subjects.downgrade()
                 tax.downgrade()
                 okm.downgrade()                 # people_alias_ok держит FK на people
                 clm.downgrade()

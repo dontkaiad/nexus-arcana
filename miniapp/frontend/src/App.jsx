@@ -8300,14 +8300,17 @@ function MemoryAsk({ s, ask, onDone }) {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
       <div style={{ color: s.text, fontSize: fs(13), lineHeight: 1.4 }}>
-        {ask.kind === "choose_person" ? `Какой из них — «${ask.link}»?` : `Не знаю «${ask.name}». Создать карточку?`}
+        {ask.kind === "ask_subject" ? "Это про тебя?"
+          : ask.kind === "choose_person" ? `Какой из них — «${ask.link}»?` : `Не знаю «${ask.name}». Создать карточку?`}
         <div style={{ opacity: 0.8, marginTop: 4 }}>🧠 {ask.fact}</div>
       </div>
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
         {ask.kind === "choose_person"
           ? ask.candidates.map((c) => chip(c.label, () => send({ person_id: c.id })))
-          : chip("Да", () => send({ create: true }, true))}
-        {chip(ask.kind === "choose_person" ? "В «Разное»" : "Нет", () => send({ misc: true }))}
+          : ask.kind === "ask_subject"
+            ? chip("Это про меня", () => send({ self: true }))
+            : chip("Да", () => send({ create: true }, true))}
+        {chip(ask.kind === "ask_person" ? "Нет" : "В «Разное»", () => send({ misc: true }))}
       </div>
     </div>
   );

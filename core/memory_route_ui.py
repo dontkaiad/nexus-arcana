@@ -22,12 +22,18 @@ TTL = 3600
 
 
 def question_text(ask: dict) -> str:
+    if ask["kind"] == "ask_subject":
+        return f"Это про тебя?\n🧠 {ask['fact']}"
     if ask["kind"] == "choose_person":
         return f"Какой из них — «{ask.get('link') or ''}»?\n🧠 {ask['fact']}"
     return f"Не знаю «{ask.get('name') or ask.get('link') or ''}». Создать карточку?\n🧠 {ask['fact']}"
 
 
 def keyboard(ask: dict) -> InlineKeyboardMarkup:
+    if ask["kind"] == "ask_subject":
+        return InlineKeyboardMarkup(inline_keyboard=[[
+            InlineKeyboardButton(text="🙋 Это про меня", callback_data="mr:self"),
+            InlineKeyboardButton(text="📌 Разное", callback_data="mr:no")]])
     if ask["kind"] == "choose_person":
         rows = [[InlineKeyboardButton(text=c["label"][:60], callback_data=f"mr:p:{c['id']}")] for c in ask["candidates"]]
         rows.append([InlineKeyboardButton(text="📌 В «Разное»", callback_data="mr:no")])
@@ -52,6 +58,8 @@ async def ask_in_chat(message: Message, result: dict, user_id: str) -> None:
 
 
 def _done_text(res: dict, verb: str) -> str:
+    if res["kind"] == "obraz":
+        return f"🪞 {verb}а в ателье: {res['fact']}" if verb.endswith("ла") else f"🪞 {verb} в ателье: {res['fact']}"
     if res["kind"] != "memory":
         return "⚠️ Ошибка записи в базу"
     where = f" → {res['person_name']}" if res.get("person_name") else " → Разное"
@@ -67,6 +75,13 @@ async def on_callback(call: CallbackQuery, verb: str = "Запомнил") -> No
     await call.answer()
     parts = (call.data or "").split(":")
     uid = call.from_user.id
+    if parts[1:2] == ["at"] and len(parts) == 4:          # «чей это факт?» под уже записанным: состояния не нужно
+        from core.repos import pg_subjects_repo
+        from core.user_manager import get_user_id
+        done = await asyncio.to_thread(pg_subjects_repo.attach, await get_user_id(uid), int(parts[2]),
+                                       person_id=int(parts[3]))
+        await call.message.edit_text("👌 Записано на карточку" if done else "Уже на карточке")
+        return
     st = pending_kv.get(uid, KIND, ttl=TTL)
     if not st:
         await call.message.edit_text("⏱ Сессия истекла, скажи «запомни …» ещё раз.")
@@ -85,7 +100,9 @@ async def on_callback(call: CallbackQuery, verb: str = "Запомнил") -> No
         pending_kv.delete(uid, KIND)
         await call.message.edit_text("👥 Карточка создана. Допишешь «кто это» в Mini App → Люди.")
         return
-    if action == "p":
+    if action == "self":
+        res = await mem.finish_route(user_id, st, {"self": True})
+    elif action == "p":
         res = await mem.finish_route(user_id, st, {"person_id": int(parts[2])})
     elif action == "yes":
         res = await mem.finish_route(user_id, st, {"create": True})

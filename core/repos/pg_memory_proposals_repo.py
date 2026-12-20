@@ -86,7 +86,7 @@ def revive_replaced(c, user_id: str, new_id: int) -> None:
 
 
 def settle(user_id: str, memory_id: int, *, section_id: Optional[int], related_person_id: Optional[int],
-           similar_to: Optional[int], replaces: Optional[int], retire: bool) -> None:
+           similar_to: Optional[int], replaces: Optional[int], retire: bool, own: bool = False) -> None:
     """What the write path knows about the row just written."""
     with get_engine().begin() as c:
         if replaces:                      # a fact said again after being replaced: it is not replaced by its successor
@@ -94,13 +94,16 @@ def settle(user_id: str, memory_id: int, *, section_id: Optional[int], related_p
                       {"i": memory_id, "u": user_id})
         c.execute(text(
             "UPDATE memories SET section_id = COALESCE(section_id, :s), valid_to = NULL, "
+            "subject_id = CASE WHEN CAST(:own AS boolean) AND person_id IS NULL AND cat_id IS NULL "
+            "THEN COALESCE(subject_id, (SELECT subject_id FROM people WHERE user_id = :u AND is_self)) "
+            "ELSE subject_id END, "
             "related_person_id = COALESCE(CAST(:r AS bigint), related_person_id), "
             "similar_to = COALESCE(CAST(:o AS bigint), similar_to), "
             "replaces_id = COALESCE(CAST(:x AS bigint), replaces_id), "
             "valid_from = CASE WHEN CAST(:x AS bigint) IS NULL THEN valid_from ELSE CURRENT_DATE END "
             "WHERE id = :i AND user_id = :u"),
             {"s": section_id, "r": related_person_id, "o": similar_to if similar_to != memory_id else None,
-             "x": replaces if replaces != memory_id else None, "i": memory_id, "u": user_id})
+             "x": replaces if replaces != memory_id else None, "own": own, "i": memory_id, "u": user_id})
         if retire:
             retire_replaced(c, user_id, [memory_id])
 

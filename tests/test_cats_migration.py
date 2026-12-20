@@ -51,6 +51,14 @@ def _cleanup():
         conn.execute(delete(cats).where(cats.c.user_id == MARK))
 
 
+def _load_subjects_migration():
+    path = next((Path(__file__).resolve().parent.parent / "alembic" / "versions").glob("*_memory_subjects.py"))
+    spec = importlib.util.spec_from_file_location("_mig_subjects", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
 def test_migration_chain_and_columns():
     mig = _load_migration()
     assert mig.down_revision == "b3e7c9a14d58"
@@ -58,7 +66,7 @@ def test_migration_chain_and_columns():
     assert "cats" in insp.get_table_names()
     cols = {c["name"]: c for c in insp.get_columns("cats")}
     assert set(cols) == {"id", "user_id", "name", "aliases", "aliases_norm", "photo_url",
-                         "status", "created_at", "updated_at"}
+                         "status", "created_at", "updated_at", "subject_id"}
     assert cols["photo_url"]["nullable"] is True
     mem_cols = {c["name"]: c for c in insp.get_columns("memories")}
     assert "cat_id" in mem_cols and mem_cols["cat_id"]["nullable"] is True
@@ -81,6 +89,7 @@ def test_migration_up_down_reversible():
                 # tasks.cat_id (FK на cats) появился позже — откатываем зависимое первым, как это делает alembic.
                 dep = _load_dependent_migration()
                 health = _load_health_migration()          # таблицы здоровья ссылаются на cats: откатываются раньше неё
+                _load_subjects_migration().downgrade()     # триггеры субъектов зависят от memories.cat_id
                 health.downgrade()
                 dep.downgrade()
                 mig.downgrade()

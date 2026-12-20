@@ -788,6 +788,8 @@ def merge_people(user_id: str, source_id: int, target_id: int) -> Dict:
         else:
             stats_client = 0
         stats = _move_facts(conn, user_id, source_id, target_id)
+        conn.execute(text("UPDATE memories SET related_person_id = :t WHERE related_person_id = :s"),
+                     {"t": target_id, "s": source_id})          # «о ком» переезжает вместе с человеком
         stats["accounts_moved"] = _move_accounts(conn, source_id, target_id)
         stats["client_link_moved"] = stats_client
         _delete_person(conn, source_id)          # аккаунты уже переехали — каскад ничего не заберёт

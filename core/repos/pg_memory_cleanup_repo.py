@@ -97,7 +97,8 @@ def _open_group(c, user_id: str, group_id: int):
 
 
 def _snapshot(rows) -> str:
-    return json.dumps([{"id": r.id, "person_id": r.person_id, "cat_id": r.cat_id, "related_to": r.related_to} for r in rows])
+    return json.dumps([{"id": r.id, "person_id": r.person_id, "cat_id": r.cat_id, "related_to": r.related_to,
+                        "subject_id": r.subject_id} for r in rows])
 
 
 def _close(c, group_id: int, status: str, result_id: Optional[int], rows) -> None:
@@ -162,12 +163,13 @@ def accept(user_id: str, group_id: int, *, summary: Optional[str] = None,
             result = c.execute(text(
                 "INSERT INTO memories (fact_text, key_name, category, scope, source, related_to, is_current, is_archived, "
                 "user_id, person_id, cat_id, cat_block, review_status, source_quote, source_message_date, import_sources, "
-                "mention_count) VALUES (:f, :k, :cat_name, 'global', :src, :n, true, false, :u, :p, :c, :block, 'confirmed', "
-                ":q, :d, :proj, :mentions) RETURNING id"),
+                "mention_count, subject_id) VALUES (:f, :k, :cat_name, 'global', :src, :n, true, false, :u, :p, :c, :block, "
+                "'confirmed', :q, :d, :proj, :mentions, :subj) RETURNING id"),
                 {"f": final, "k": build_key(subject, final), "cat_name": g.category, "src": RESULT_SOURCE, "n": name,
                  "u": user_id, "p": pid, "c": cat_id, "block": "unsorted" if cat_id else None, "q": newest.source_quote,
                  "d": max(days) if days else None, "proj": projects or None,
-                 "mentions": sum(r.mention_count or 1 for r in rows)}).scalar_one()
+                 "mentions": sum(r.mention_count or 1 for r in rows),
+                 "subj": rows[0].subject_id}).scalar_one()      # a person or a cat on the row wins (trigger)
             to_embed = owner_fact(final, name, pid)
             c.execute(text("UPDATE memories SET is_archived = true, merged_into = :k, person_id = :p, cat_id = :c, "
                            "related_to = :n, updated_at = now() WHERE id = ANY(:i)"),
@@ -197,6 +199,10 @@ def undo(user_id: str, group_id: int) -> List[int]:
                 "UPDATE memories SET review_status = 'pending', is_archived = false, merged_into = NULL, person_id = :p, "
                 "cat_id = :c, related_to = :n, updated_at = now() WHERE id = :i AND user_id = :u"),
                 {"p": r["person_id"], "c": r["cat_id"], "n": r["related_to"], "i": r["id"], "u": user_id})
+            # a subject with neither a person nor a cat: the trigger of the update above cleared it
+            if r["person_id"] is None and r["cat_id"] is None and r.get("subject_id"):
+                c.execute(text("UPDATE memories SET subject_id = :s WHERE id = :i AND user_id = :u"),
+                          {"s": r["subject_id"], "i": r["id"], "u": user_id})
         if g.result_id and g.result_id not in g.fact_ids:
             c.execute(text("DELETE FROM memories WHERE id = :i AND user_id = :u AND source = :s"),
                       {"i": g.result_id, "u": user_id, "s": RESULT_SOURCE})

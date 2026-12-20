@@ -1914,7 +1914,7 @@ async def _memory_create(body: "NoteBody", tg_id: int) -> dict[str, Any]:
     if r["kind"] == "debt":
         await notify_user(tg_id, f"📋 Записала долг: <b>{_esc(r['fact'])}</b>", bot="nexus")
         return {"ok": True, "id": None, "kind": "debt"}
-    if r["kind"] in ("choose_person", "ask_person"):          # тёзки / неизвестное имя: ничего не записано, ждём ответ клиента
+    if r["kind"] in ("choose_person", "ask_person", "ask_subject"):          # тёзки / неизвестное имя: ничего не записано, ждём ответ клиента
         return {"ok": True, "id": None, "kind": r["kind"], "ask": r["ask"]}
     from core import memory_proposal_ui
     text = memory_proposal_ui.note(r) or (f"🧠 Уже знаю: <b>{_esc(r['fact'])}</b>" if r.get("duplicate")
@@ -1934,6 +1934,9 @@ async def memory_route_finish(body: RouteFinishBody, tg_id: int = Depends(curren
     user_id = (await get_user_id(tg_id)) or ""
     from core.memory import finish_route
     r = await finish_route(user_id, body.ask, body.choice)
+    if r["kind"] == "obraz":                                  # «это про меня» + внешность → профиль стиля
+        await notify_user(tg_id, f"🪞 Записала в ателье: <b>{_esc(r['fact'])}</b>", bot="nexus")
+        return {"ok": True, "id": None, "kind": "obraz"}
     if r["kind"] != "memory":
         raise HTTPException(status_code=400, detail="route failed")
     where = f" → {_esc(r['person_name'])}" if r.get("person_name") else " → Разное"
