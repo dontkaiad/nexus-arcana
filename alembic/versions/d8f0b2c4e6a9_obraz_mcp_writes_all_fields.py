@@ -1,6 +1,6 @@
 """obraz: more actions in the journal of an agent's wardrobe changes (#443)
 
-Revision ID: a2c4e6f8b0d1
+Revision ID: d8f0b2c4e6a9
 Revises: f1a3c5e7b9d2
 
 Only the CHECK on `obraz_mcp_writes.action` widens (state of a thing, wear marks, shop links, routines); no row changes, so
@@ -11,7 +11,7 @@ from typing import Sequence, Union
 from alembic import op
 
 
-revision: str = "a2c4e6f8b0d1"
+revision: str = "d8f0b2c4e6a9"
 down_revision: Union[str, Sequence[str], None] = "f1a3c5e7b9d2"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None

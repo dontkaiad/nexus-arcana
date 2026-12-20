@@ -6,7 +6,7 @@
 - **Relates to:** ADR-0055 (wardrobe read over MCP), ADR-0050 and ADR-0049 (an agent's write with a journal and undo), ADR-0039 (daily limiter, bearer-only token, route walk test)
 - **Code conforms to:** `core/obraz_write.py`, `core/repos/pg_obraz_mcp_repo.py`, `core/repos/obraz_tables.py` (`obraz_mcp_writes`),
   `alembic/versions/e5a7c9b1d346_obraz_mcp_writes.py`, `alembic/versions/b4d6f8a0c2e3_obraz_mcp_writes_more_actions.py`,
-  `alembic/versions/f1a3c5e7b9d2_obraz_mcp_writes_target_uncount.py`, `alembic/versions/a2c4e6f8b0d1_obraz_mcp_writes_all_fields.py`,
+  `alembic/versions/f1a3c5e7b9d2_obraz_mcp_writes_target_uncount.py`, `alembic/versions/d8f0b2c4e6a9_obraz_mcp_writes_all_fields.py`,
   `core/obraz_read.py` (look ids, profile keys), `miniapp/backend/mcp_obraz_write_auth.py`, `miniapp/backend/routes/mcp_obraz_write.py`,
   `nexus/handlers/atelier_photo.py` (`on_mcp_undo`), `miniapp/backend/auth.py` and every MCP gate (token separation), `core/config.py`,
   `.env.example`, `tests/test_obraz_mcp_write.py`
