@@ -206,7 +206,8 @@ def _single_fact(parsed) -> dict:
 
 from core import memory_routing as _routing  # noqa: E402
 from core import obraz_memory as _obraz_memory  # noqa: E402
-from core import memory_repeats as _repeats  # noqa: E402
+from core import memory_taxonomy as _taxonomy  # noqa: E402
+from core import memory_write as _write  # noqa: E402
 
 CATS_CATEGORY = "🐾 Коты"
 # Общие слова вместо имени кота: «кот боится пылесоса» — не неизвестный кот, а просто факт без привязки.
@@ -229,19 +230,24 @@ class _Parsed(tuple):
     Это обычный кортеж из четырёх элементов: код, который ждёт кортеж, не меняется."""
     health: Optional[dict] = None
     block: Optional[str] = None       # сырой ключ «блок» (core.cat_blocks) из ТОГО ЖЕ ответа Haiku; нормализует вызывающий
+    section: Optional[str] = None     # сырой ключ «раздел» (core.memory_taxonomy) из того же ответа
 
 
-def _with_health(core: tuple, health: Optional[dict], block: Optional[str] = None) -> "_Parsed":
+def _with_health(core: tuple, health: Optional[dict], block: Optional[str] = None,
+                 section: Optional[str] = None) -> "_Parsed":
     p = _Parsed(core)
     p.health = health if isinstance(health, dict) else None
     p.block = block if isinstance(block, str) else None
+    p.section = section if isinstance(section, str) else None
     return p
 
 
-async def _parse_fact(text: str, cat_names: Optional[List[str]] = None, health=None, block: bool = False) -> Tuple[str, str, str, str]:
+async def _parse_fact(text: str, cat_names: Optional[List[str]] = None, health=None, block: bool = False,
+                      sections: str = "") -> Tuple[str, str, str, str]:
     """Возвращает (fact, category, связь, ключ). `cat_names` — имена и клички котов владельца (необязательно).
     health=<сегодняшняя дата владельца> — к тому же запросу добавлен блок про здоровье кота; результат тогда несёт `.health` (см. _Parsed).
-    block=True — к тому же запросу добавлено описание блоков факта про кота (core.cat_blocks); результат несёт `.block`."""
+    block=True — к тому же запросу добавлено описание блоков факта про кота (core.cat_blocks); результат несёт `.block`.
+    sections — описание разделов Памяти (core.memory_taxonomy.prompt_block) для того же запроса; результат несёт `.section`."""
     try:
         extra = ""
         if health:
@@ -250,10 +256,11 @@ async def _parse_fact(text: str, cat_names: Optional[List[str]] = None, health=N
         if block:
             from core import cat_blocks
             extra += cat_blocks.prompt_block()
+        extra += sections
         raw = await ask_claude(
             text,
             system=_PARSE_SYSTEM + _cat_names_block(cat_names) + extra,
-            max_tokens=240 if block else 200,
+            max_tokens=(240 if block else 200) + (40 if sections else 0),
             role="parse",
             temperature=0,
         )
@@ -273,7 +280,8 @@ async def _parse_fact(text: str, cat_names: Optional[List[str]] = None, health=N
                 if stem and stem not in fact.lower():
                     fact = f"{связь[:1].upper()}{связь[1:]}: {fact}"
             return _with_health((fact, category, связь, ключ), parsed.get("здоровье") if health else None,
-                                parsed.get("блок") if block else None)
+                                parsed.get("блок") if block else None,
+                                parsed.get("раздел") if sections else None)
     except Exception as e:
         logger.error("memory _parse_fact error: %s", e)
 
@@ -571,14 +579,13 @@ def _write_key(fact: str, person: Optional[dict], cat: Optional[dict]) -> str:
     return ""                                               # add не обновляет: тот же текст ловит сама проверка
 
 
-async def _repeat_of(user_id: str, fact: str, category: str, *, person_id=None, cat_id=None, related_to: str = "",
-                     key: str = ""):
-    """Та же мысль уже в другой строке Памяти (ADR-0056) — вторая не пишется: у старой ещё одно упоминание, она подтверждена."""
-    found = await _repeats.check(user_id, fact, person_id=person_id, cat_id=cat_id, related_to=related_to,
-                                 category=category, key=key)
-    if found.kind == "same":
-        await _repeats.touch(user_id, found.fact_ids, confirm=True)
-    return found
+def _written(st: "_write.Stored") -> dict:
+    """What the write path did, for the messages and the buttons of the bot and the Mini App."""
+    out = {"fact": st.fact, "memory_id": st.memory_id, "was_updated": st.was_updated, "outcome": st.outcome,
+           "old_fact": st.old_fact, "proposal_id": st.proposal_id, "ask_merge": st.ask, "similar_to": st.similar_to}
+    if st.outcome == "same":
+        out["duplicate"] = True
+    return out
 
 
 async def finish_route(user_id: str, ask: dict, choice: dict) -> dict:
@@ -589,14 +596,10 @@ async def finish_route(user_id: str, ask: dict, choice: dict) -> dict:
     base = {"fact": fact, "category": category, "key": ключ, "was_updated": False, "debt_name": "", "link": связь}
     try:
         if choice.get("misc"):
-            seen = await _repeat_of(user_id, fact, category, related_to=связь)
-            if seen.kind == "same":
-                return {**base, "kind": "memory", "memory_id": str(seen.fact_id), "person_id": None, "was_updated": True,
-                        "duplicate": True, "fact": seen.text}
-            mid = await _mem_repo.add(fact, ключ, category, scope, связь, "manual", user_id)
-            if mid and seen.kind == "close":
-                await _repeats.mark_similar(user_id, mid, seen.fact_id)
-            return {**base, "kind": "memory" if mid else "error", "memory_id": mid, "person_id": None}
+            async def add_misc():
+                return await _mem_repo.add(fact, ключ, category, scope, связь, "manual", user_id), False
+            st = await _write.store(user_id, fact, add_misc, kind=None, related_to=связь, category=category)
+            return {**base, **_written(st), "kind": "memory" if st.memory_id else "error", "person_id": None}
         from core.repos import pg_people_repo as prepo
         if choice.get("create"):
             name = (ask.get("name") or "").strip()
@@ -612,16 +615,18 @@ async def finish_route(user_id: str, ask: dict, choice: dict) -> dict:
         person = await asyncio.to_thread(prepo.get_person, user_id, pid)
         if not person:
             return {**base, "kind": "error", "memory_id": None}
-        seen = await _repeat_of(user_id, fact, category, person_id=person["id"], key=_write_key(fact, person, None))
-        if seen.kind == "same":
-            return {**base, "kind": "memory", "memory_id": str(seen.fact_id), "was_updated": True, "duplicate": True,
-                    "fact": seen.text, "person_id": pid, "person_name": person["name"]}
-        ключ, mid, was_updated = await _store_person_fact(fact, category, scope, user_id, person)
-        if mid and was_updated:
-            await _repeats.touch(user_id, [int(mid)], confirm=False)
-        if mid and seen.kind == "close":
-            await _repeats.mark_similar(user_id, mid, seen.fact_id)
-        return {**base, "key": ключ, "kind": "memory" if mid else "error", "memory_id": mid, "was_updated": was_updated,
+        state = {"key": ключ}
+
+        async def add_person():
+            state["key"], mid, was_updated = await _store_person_fact(fact, category, scope, user_id, person)
+            if mid and was_updated:
+                await _write.repeats.touch(user_id, [int(mid)], confirm=False)
+            return mid, was_updated
+
+        st = await _write.store(user_id, fact, add_person, kind="self" if person.get("is_self") else "person",
+                                person_id=person["id"], category=category, key=_write_key(fact, person, None),
+                                proposed=ask.get("section") or "")
+        return {**base, "key": state["key"], **_written(st), "kind": "memory" if st.memory_id else "error",
                 "person_id": pid, "person_name": person["name"]}
     except Exception as e:
         logger.error("finish_route error: %s", e)
@@ -659,11 +664,15 @@ async def parse_and_store(text: str, user_id: str, bot_label: str, owner_tg: Opt
             today = await _health_today(owner_tg)
     from core import cat_blocks
     want_block = cat_blocks.wants_block(text, cat_names)
+    sections = await asyncio.to_thread(_write.load_sections)
     kw = {"health": today} if want_health else {}
+    if sections:
+        kw["sections"] = _taxonomy.prompt_block(sections)
     if want_block:
         kw["block"] = True
     parsed = await _parse_fact(text, cat_names, **kw) if kw else await _parse_fact(text, cat_names)
     fact, category, связь, ключ = parsed
+    proposed = getattr(parsed, "section", None) or ""
     scope = bot_to_scope(bot_label)
     if want_health and getattr(parsed, "health", None):
         done = await _store_cat_health(text, user_id, owner_tg, parsed.health, today, fact, category, связь, ключ)
@@ -715,7 +724,8 @@ async def parse_and_store(text: str, user_id: str, bot_label: str, owner_tg: Opt
     if route["to"] in ("choose", "ask"):
         kind = "choose_person" if route["to"] == "choose" else "ask_person"
         return {"kind": kind, "fact": fact, "category": category, "key": ключ, "memory_id": None, "was_updated": False,
-                "debt_name": "", "link": связь, "ask": _routing.ask_payload(kind, route, fact, category, ключ, связь, scope)}
+                "debt_name": "", "link": связь,
+                "ask": {**_routing.ask_payload(kind, route, fact, category, ключ, связь, scope), "section": proposed}}
 
     # PR-3b: «запомни, что Уля любит X» → ровно один человек из «Людей» ⇒ факт привязан к нему
     # (person_id, confirmed, source=manual, ключ карточки). Ноль/несколько совпадений — как раньше.
@@ -728,6 +738,17 @@ async def parse_and_store(text: str, user_id: str, bot_label: str, owner_tg: Opt
         person = None
     elif category == PEOPLE_CATEGORY and связь:
         person = await asyncio.to_thread(_single_person, user_id, связь, text)
+
+    # Чувства Кай к человеку — факт о ней самой, человек в «о ком» (ADR-0058, тема «Отношения»).
+    related_person_id = None
+    if proposed == "relationships.feelings" and _routing.first_person(text):
+        other = person
+        if not other and связь and связь.lower() not in _routing._SELF_WORDS:
+            other = await asyncio.to_thread(_single_person, user_id, связь, text)
+        me = await asyncio.to_thread(_self_person, user_id)
+        if other and me and other["id"] != me["id"]:
+            related_person_id, person = other["id"], me
+            category = _routing.self_category(category, fact, await asyncio.to_thread(_cat_names, user_id))
 
     # «🪞 Внешность» о Кай живёт в ателье (#352, ADR-0055): строка в профиль стиля, в Память не пишется. Не вышло — как раньше.
     # Только когда видно, что факт о ней: первое лицо или «я» в связи. Без лица и имени («рыжие волосы») — как раньше, в Память:
@@ -755,19 +776,12 @@ async def parse_and_store(text: str, user_id: str, bot_label: str, owner_tg: Opt
 
     # Блок факта про кота: только для «🐾 Коты» без карточки человека; нет ответа модели / сомнение → unsorted (закрыто), не NULL.
     cat_block = cat_blocks.normalize(getattr(parsed, "block", None)) if category == CATS_CATEGORY and not person else None
-    seen = await _repeat_of(user_id, fact, category, person_id=person["id"] if person else None,
-                            cat_id=cat["id"] if cat else None, related_to="" if person or cat else связь,
-                            key=_write_key(fact, person, cat)) \
-        if category != "💰 Лимит" else _repeats.Verdict()
-    if seen.kind == "same":
-        return {"kind": "memory", "fact": seen.text, "category": category, "key": ключ, "memory_id": str(seen.fact_id),
-                "was_updated": True, "duplicate": True, "debt_name": "", "link": связь,
-                "person_id": person["id"] if person else None,
-                "cat_id": cat["id"] if cat else None, "cat_unknown": cat_unknown}
-    try:
+    state = {"key": ключ}
+
+    async def write():
         was_updated = False
         if person:
-            ключ, mid, was_updated = await _store_person_fact(fact, category, scope, user_id, person)
+            state["key"], mid, was_updated = await _store_person_fact(fact, category, scope, user_id, person)
         elif category == "💰 Лимит" and ключ:
             mid, was_updated = await _mem_repo.upsert(
                 fact, ключ, category, scope, связь, "manual", user_id
@@ -776,26 +790,39 @@ async def parse_and_store(text: str, user_id: str, bot_label: str, owner_tg: Opt
             # ключ cat_<id>_<тип>_<hash>: тот же факт не дублируется, тип читается из ключа (как у людей)
             from core.cats import cat_fact_key
             from core.people import guess_fact_type
-            ключ = cat_fact_key(cat["id"], guess_fact_type(fact), fact)
+            state["key"] = cat_fact_key(cat["id"], guess_fact_type(fact), fact)
             mid, was_updated = await _mem_repo.upsert(
-                fact, ключ, category, scope, cat["name"], "manual", user_id, cat_id=cat["id"], cat_block=cat_block
+                fact, state["key"], category, scope, cat["name"], "manual", user_id, cat_id=cat["id"], cat_block=cat_block
             )
         else:
             mid = await _mem_repo.add(
                 fact, ключ, category, scope, связь, "manual", user_id, cat_block=cat_block
             )
+        if mid and was_updated and (person or cat):          # та же строка сказана ещё раз: упоминание и дата
+            await _write.repeats.touch(user_id, [int(mid)], confirm=False)
+        return mid, was_updated
+
+    # Чей это факт для раздела: кот; человек (или «Я»); без карточки и имени — о самой Кай.
+    if cat or category == CATS_CATEGORY:
+        subject = "cat"
+    elif person:
+        subject = "self" if route["to"] == "self" or related_person_id or person.get("is_self") else "person"
+    elif route["to"] == "misc" or category == PEOPLE_CATEGORY:
+        subject = None
+    else:
+        subject = "self" if not связь or _routing.first_person(text) else None
+    try:
+        st = await _write.store(
+            user_id, fact, write, kind=subject, person_id=person["id"] if person else None,
+            cat_id=cat["id"] if cat else None, related_to="" if person or cat else связь,
+            related_person_id=related_person_id, category=category, key=_write_key(fact, person, cat),
+            cat_block=cat_block, proposed=proposed)
     except Exception as e:
-        logger.error("parse_and_store: write error %s", e)
+        logger.error("parse_and_store: write error %s", type(e).__name__)
         return {"kind": "error", "fact": fact, "category": category, "key": ключ,
                 "memory_id": None, "was_updated": False, "debt_name": "", "link": связь}
-    if mid and was_updated and (person or cat):              # та же строка сказана ещё раз: упоминание и дата
-        await _repeats.touch(user_id, [int(mid)], confirm=False)
-    similar = seen.fact_id if mid and seen.kind == "close" else None
-    if similar:
-        await _repeats.mark_similar(user_id, mid, similar)
-    return {"kind": "memory" if mid else "error", "fact": fact, "category": category, "similar_to": similar,
-            "key": ключ, "memory_id": mid, "was_updated": was_updated, "debt_name": "", "link": связь,
-            "person_id": person["id"] if person else None,
+    return {"category": category, "key": state["key"], **_written(st), "kind": "memory" if st.memory_id else "error",
+            "debt_name": "", "link": связь, "person_id": person["id"] if person else None,
             "cat_id": cat["id"] if cat else None, "cat_unknown": cat_unknown}
 
 
@@ -856,7 +883,17 @@ async def save_memory(
     try:
         if result:
             logger.info("memory save: %s id=%s", "updated" if was_updated else "created", result)
-            if r.get("duplicate"):
+            from core import memory_proposal_ui
+            changed = memory_proposal_ui.note(r)
+            if changed:                                  # дописано, заменено или «объединить?» — с кнопками
+                sent = await message.answer(changed, reply_markup=memory_proposal_ui.markup(r))
+                try:                                     # reply на плашку правит этот факт (#188)
+                    from core.message_pages import save_message_page
+                    await save_message_page(chat_id=sent.chat.id, message_id=sent.message_id,
+                                            page_id=result, page_type="memory", bot=scope)
+                except Exception as e:  # noqa: BLE001
+                    logger.warning("memory save: register message_page failed: %s", type(e).__name__)
+            elif r.get("duplicate"):
                 await message.answer(f"🧠 Уже знаю: {fact}")
             elif was_updated and r.get("cat_id"):
                 await message.answer(f"🧠 Уже знаю про кота: {fact}")
@@ -1516,6 +1553,32 @@ def figurant_prompt_block(facts: List[str]) -> str:
 async def get_figurant_dictionary(user_id: str, max_results: int = 40) -> str:
     """Готовый блок для системного промпта парсера. "" если фигурантов нет."""
     return figurant_prompt_block(await get_figurant_facts(user_id, max_results))
+
+
+async def store_suggested(text: str, user_id: str, save, verb: str) -> Tuple[Optional[str], Optional[InlineKeyboardMarkup]]:
+    """«🧠 Да, запомнить» in both bots: the same write path (ADR-0058 §9). `save` is the caller's insert
+    (fact, category, link, key) → id. → (message, keyboard); (None, None) — the write failed."""
+    from core import memory_proposal_ui
+    sections = await asyncio.to_thread(_write.load_sections)
+    kw = {"sections": _taxonomy.prompt_block(sections)} if sections else {}
+    parsed = await _parse_fact(text, **kw)
+    fact, category, связь, ключ = parsed
+
+    async def write():
+        return await save(fact, category, связь, ключ), False
+
+    st = await _write.store(user_id, fact, write, kind=None if связь else "self", related_to=связь, category=category,
+                            key=ключ, proposed=getattr(parsed, "section", None) or "")
+    if not st.memory_id:
+        return None, None
+    written = _written(st)
+    changed = memory_proposal_ui.note(written)
+    if changed:
+        return changed, memory_proposal_ui.markup(written)
+    if st.outcome == "same":
+        return f"🧠 Уже знаю: {escape(st.fact)}", None
+    cat_label = f" [{category}]" if category else ""
+    return f"🧠 {verb}{cat_label}: {escape(fact)}", None
 
 
 async def auto_suggest_memory(

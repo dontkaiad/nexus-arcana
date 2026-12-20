@@ -67,6 +67,8 @@ CHILDREN: Dict[str, List[Tuple[str, str]]] = {
 # Справочники без владельца: выгружаются только строки, на которые ссылаются строки владельца; при импорте существующая строка
 # остаётся, а чужая с тем же ключом — ошибка. note_tags пополняется при работе бота, остальные задаёт миграция.
 SHARED = frozenset({
+    "domains", "memory_proposal_kinds", "memory_proposal_statuses", "memory_section_kinds", "memory_sections",
+    "memory_topic_kinds", "memory_topics", "subject_kinds",
     "client_status", "client_type", "engagement_type", "grimoire_category", "magical_purpose", "note_tags", "outcome_status",
     "payment_source", "ritual_place", "session_category", "session_outcome", "task_category", "task_day_of_week", "task_priority",
     "task_repeat", "task_status", "work_day_of_week", "work_priority", "work_repeat", "work_status",
@@ -82,7 +84,7 @@ MIXED = frozenset({"obraz_measure_types"})
 # Файл JSON на сущность. Таблица с user_id, которой здесь нет, попадает в "other": потерять её нельзя.
 ENTITY_OF: Dict[str, str] = {
     "memories": "memory", "memory_dedup_dismissed": "memory", "mcp_memory_writes": "memory", "memory_cleanup_groups": "memory",
-    "memory_statements": "memory", "memory_clusters": "memory",
+    "memory_statements": "memory", "memory_clusters": "memory", "memory_proposals": "memory",
     "people": "people", "person_accounts": "people", "people_alias_ok": "people",
     "cats": "cats", "cat_medications": "cats", "cat_vet_visits": "cats", "cat_weights": "cats",
     "tasks": "tasks", "task_completions": "tasks", "task_overrides": "tasks", "care_alerts": "tasks", "care_periods": "tasks",
@@ -237,10 +239,11 @@ def scope_sql(name: str, kinds: Dict[str, str], schema: Dict[str, Table], _seen:
 
 
 def _referenced_sql(name: str, kinds: Dict[str, str], schema: Dict[str, Table]) -> str:
-    """Строки таблицы `name`, на которые ссылается строка владельца."""
+    """Строки таблицы `name`, на которые ссылается строка владельца — прямо или через другой справочник
+    (факт → раздел → тема → домен)."""
     parts = []
     for src, t in schema.items():
-        if kinds.get(src) in ("owner", "child") and src != name:
+        if kinds.get(src) in ("owner", "child", "shared") and src != name:
             for col, dst, dcol in t.fks:
                 if dst == name:
                     parts.append(f"{q(name)}.{q(dcol)} IN (SELECT {q(col)} FROM {q(src)} WHERE {scope_sql(src, kinds, schema)} "

@@ -123,15 +123,22 @@ async def test_prompt_contains_cat_names_from_table_only():
     assert system.startswith(mem._PARSE_SYSTEM)            # статичный префикс не тронут (кеш промпта)
 
 
+def _plain_prompt():
+    """No cats: the static prompt and the sections of Memory, nothing else."""
+    from core import memory_taxonomy
+    from core.repos import pg_memory_taxonomy_repo
+    return mem._PARSE_SYSTEM + memory_taxonomy.prompt_block(pg_memory_taxonomy_repo.sections())
+
+
 async def test_prompt_unchanged_without_cats():
     _, llm = await _store("я не ем сахар", _haiku("не ем сахар", "", "диета_сахар", category="🛒 Предпочтения"))
-    assert llm.await_args.kwargs["system"] == mem._PARSE_SYSTEM
+    assert llm.await_args.kwargs["system"] == _plain_prompt()
 
 
 async def test_prompt_survives_cats_lookup_failure():
     with patch("core.repos.pg_cats_repo.cat_names", side_effect=RuntimeError("no table")):
         r, llm = await _store("я не ем сахар", _haiku("не ем сахар", "", "диета_сахар", category="🛒 Предпочтения"))
-    assert r["kind"] == "memory" and llm.await_args.kwargs["system"] == mem._PARSE_SYSTEM
+    assert r["kind"] == "memory" and llm.await_args.kwargs["system"] == _plain_prompt()
 
 
 # ── ответ бота (save_memory) ─────────────────────────────────────────────────

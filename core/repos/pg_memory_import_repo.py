@@ -13,6 +13,7 @@ from core.db import get_engine
 from core.memory_import import SOURCES, Subject, build_key
 from core.people import owner_fact
 from core.repos import pg_memory_cleanup_repo as cleanup
+from core.repos.pg_memory_proposals_repo import retire_replaced
 
 _MINE = "m.user_id = :u AND m.source = ANY(:s) AND NOT m.is_archived"
 _NO_PROJECT = "—"
@@ -98,6 +99,8 @@ def review(user_id: str, action: str, *, ids: Optional[Sequence[int]] = None, pr
         rows = c.execute(text(
             f"UPDATE memories m SET review_status = :st, updated_at = now() WHERE {_MINE}{cond} RETURNING m.id"),
             params).all()
+        if status == "confirmed":
+            retire_replaced(c, user_id, [int(r.id) for r in rows])
     return sorted(int(r.id) for r in rows)
 
 

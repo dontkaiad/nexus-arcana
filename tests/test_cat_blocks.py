@@ -133,11 +133,11 @@ async def test_one_llm_call_per_message_and_no_extra_cost_without_cat_words():
     llm = AsyncMock(return_value=_reply("купила молоко", "", None, category="🏠 Быт"))
     with patch.object(mem, "ask_claude", llm), patch.object(mem, "_resolve_alias", AsyncMock(return_value=None)), patch("core.repos.pg_memory_repo._spawn_index"):
         await mem.parse_and_store("купила молоко", MARK, "☀️ Nexus")
-    assert llm.await_count == 1 and llm.await_args.kwargs["max_tokens"] == 200
+    assert llm.await_count == 1 and llm.await_args.kwargs["max_tokens"] == 240   # 200 + ключ «раздел»
     llm = AsyncMock(return_value=_reply("боится пылесоса", "кот", "care"))
     with patch.object(mem, "ask_claude", llm), patch.object(mem, "_resolve_alias", AsyncMock(return_value=None)), patch("core.repos.pg_memory_repo._spawn_index"):
         await mem.parse_and_store("кот боится пылесоса", MARK, "☀️ Nexus")
-    assert llm.await_count == 1 and llm.await_args.kwargs["max_tokens"] == 240
+    assert llm.await_count == 1 and llm.await_args.kwargs["max_tokens"] == 280
 
 
 # ── запись ──────────────────────────────────────────────────────────────────

@@ -15,6 +15,7 @@ from sqlalchemy import text
 
 from core.db import get_engine
 from core.rag import _vec_literal
+from core.repos.pg_memory_proposals_repo import retire_replaced
 
 _LIVE = "NOT m.is_archived AND m.fact_text <> '' AND m.review_status IN ('confirmed', 'pending')"
 # The state of the row as a run read it: a fact changed since is not touched by `apply_plan`.
@@ -36,8 +37,33 @@ def _subject(subject) -> Tuple[str, Dict[str, Any]]:
 
 # ── the check of a new write ─────────────────────────────────────────────────
 
-def subject_facts(user_id: str, subject) -> List[Any]:
+def _neighbourhood(subject) -> Tuple[str, Dict[str, Any]]:
+    """The facts a new write is compared with: current ones of the same subject, of its section or without a section
+    (old facts are filed only by the cleanup, ADR-0058 §12, and must still be seen as repeats)."""
     where, params = _subject(subject)
+    where += " AND m.is_current"
+    if subject.section_id:
+        where += " AND (m.section_id = :s OR m.section_id IS NULL)"
+        params["s"] = subject.section_id
+    if subject.related_person_id:
+        where += " AND (m.related_person_id = :rp OR m.related_person_id IS NULL)"
+        params["rp"] = subject.related_person_id
+    return where, params
+
+
+def current_in_section(user_id: str, subject, section_id: int, related_person_id: Optional[int]) -> Optional[Any]:
+    """The newest current confirmed fact of this subject in this section about the same person (`single_current`)."""
+    where, params = _subject(subject)
+    with get_engine().connect() as c:
+        return c.execute(text(
+            f"SELECT m.id, m.fact_text, m.key_name FROM memories m WHERE m.user_id = :u AND {_LIVE} AND {where} "
+            f"AND m.is_current AND m.review_status = 'confirmed' AND m.section_id = :s "
+            f"AND m.related_person_id IS NOT DISTINCT FROM CAST(:rp AS bigint) ORDER BY m.id DESC LIMIT 1"),
+            {"u": user_id, "s": section_id, "rp": related_person_id, **params}).first()
+
+
+def subject_facts(user_id: str, subject) -> List[Any]:
+    where, params = _neighbourhood(subject)
     with get_engine().connect() as c:
         return c.execute(text(f"SELECT m.id, m.fact_text, m.key_name, m.review_status FROM memories m "
                               f"WHERE m.user_id = :u AND {_LIVE} AND {where} ORDER BY m.id"), {"u": user_id, **params}).all()
@@ -45,7 +71,7 @@ def subject_facts(user_id: str, subject) -> List[Any]:
 
 def nearest(user_id: str, subject, vectors: Sequence[Sequence[float]], limit: int, threshold: float) -> List[List[int]]:
     """For every vector the facts of the subject closest to it, by the whole fact or by one of its statements."""
-    where, params = _subject(subject)
+    where, params = _neighbourhood(subject)
     out = []
     with get_engine().connect() as c:
         for vector in vectors:
@@ -68,7 +94,7 @@ def touch(user_id: str, fact_ids: Sequence[int], *, confirm: bool, sources: Sequ
 
 
 def touch_in(c, user_id: str, fact_ids: Sequence[int], *, confirm: bool, sources: Sequence[str] = ()) -> int:
-    return c.execute(text(
+    touched = c.execute(text(
         "UPDATE memories SET mention_count = mention_count + 1, "
         "first_mention_date = COALESCE(first_mention_date, source_message_date, created_at::date), "
         "last_mention_date = GREATEST(COALESCE(last_mention_date, CURRENT_DATE), CURRENT_DATE), "
@@ -77,15 +103,9 @@ def touch_in(c, user_id: str, fact_ids: Sequence[int], *, confirm: bool, sources
         "review_status = CASE WHEN :confirm AND review_status = 'pending' THEN 'confirmed' ELSE review_status END, "
         "updated_at = now() WHERE id = ANY(:i) AND user_id = :u"),
         {"i": list(fact_ids), "u": user_id, "confirm": confirm, "s": list(sources)}).rowcount
-
-
-def set_similar(user_id: str, fact_id: int, other_id: int) -> None:
-    if fact_id == other_id:
-        return
-    with get_engine().begin() as c:
-        c.execute(text("UPDATE memories SET similar_to = :o WHERE id = :i AND user_id = :u"),
-                  {"o": other_id, "i": fact_id, "u": user_id})
-
+    if confirm:
+        retire_replaced(c, user_id, list(fact_ids))
+    return touched
 
 # ── a run over the whole Memory ──────────────────────────────────────────────
 

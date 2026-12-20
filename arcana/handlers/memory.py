@@ -138,14 +138,14 @@ async def cb_arcmem_auto_yes(call: CallbackQuery) -> None:
     if not pending:
         await call.message.edit_text("⏱ Сессия истекла.")
         return
-    fact, category, связь, ключ = await mem._parse_fact(pending["text"])
-    result = await _mem_repo.save_parsed(
-        fact, category, связь, ключ, BOT_LABEL,
-        user_id=pending.get("user_id", ""),
-    )
-    if result:
-        cat_label = f" [{category}]" if category else ""
-        await call.message.edit_text(f"🧠 Запомнила{cat_label}: {fact}")
+    user_id = pending.get("user_id", "")
+
+    async def save(fact, category, link, key):
+        return await _mem_repo.save_parsed(fact, category, link, key, BOT_LABEL, user_id=user_id)
+
+    message, keyboard = await mem.store_suggested(pending["text"], user_id, save, "Запомнила")
+    if message:
+        await call.message.edit_text(message, reply_markup=keyboard)
     else:
         await call.message.edit_text("⚠️ Ошибка записи в базу")
 
@@ -184,4 +184,7 @@ for _prefix, _handler in (
 
 # Диалог маршрута «Запомни …» (тёзки / создать карточку?) — общий код в core.memory_route_ui
 from core import memory_route_ui  # noqa: E402
+from core import memory_proposal_ui  # noqa: E402
+
+memory_proposal_ui.register(router)     # «Отменить» / «Объединить» под изменением памяти
 memory_route_ui.register(router, "Запомнила")

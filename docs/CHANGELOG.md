@@ -8,6 +8,9 @@ Lists vN.x, Memory vN.x).
 
 ## [Unreleased]
 
+### Added
+- 🧠 Память: темы и разделы фактов, один путь записи для ботов, Mini App, MCP и импорта (миграция `d2f4a6c8e0b1`, [#419]): повтор не создаёт строку, уточнение дописывается в старый факт, изменившееся значение уходит в историю; кнопки «Отменить» и «Объединить / Оставить отдельно».
+
 ### Changed
 - 🪞 Гардероб для kai-mcp ([#413]): план гардероба и история «Надела» в выдаче; вещи идут по носке, без фильтров одной строкой каждая (обрезка больше не выкидывает то, что она носит); `owned` — только то, что в ходу, `selling` с ценой и площадкой и `discard` по запросу; ссылки вырезаются из всех текстов.
 
@@ -313,6 +316,7 @@ Lists vN.x, Memory vN.x).
 [#408]: https://github.com/dontkaiad/nexus-arcana/issues/408
 [#410]: https://github.com/dontkaiad/nexus-arcana/issues/410
 [#413]: https://github.com/dontkaiad/nexus-arcana/issues/413
+[#419]: https://github.com/dontkaiad/nexus-arcana/issues/419
 [#411]: https://github.com/dontkaiad/nexus-arcana/issues/411
 [#386]: https://github.com/dontkaiad/nexus-arcana/issues/386
 [#387]: https://github.com/dontkaiad/nexus-arcana/issues/387

@@ -18,6 +18,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
 from core import mcp_memory as rules
+from core import memory_proposal_ui
 from core.bot_notify import notify_user
 from core.config import config
 from core.mcp_tasks import DailyLimiter
@@ -98,8 +99,12 @@ async def mcp_memory_remember(body: RememberBody, tg_id: int = Depends(current_u
         _remember_limiter.release()
         logger.warning("mcp memory remember failed: %s", type(e).__name__)
         raise HTTPException(status_code=503, detail={"code": "write_failed", "message": "memory is unavailable"})
+    markup = rules.undo_keyboard(res["undo_id"])
+    if res.get("proposal_id"):
+        markup["inline_keyboard"] += memory_proposal_ui.rows(res["proposal_id"], ask=True)
     await _tell_owner(tg_id, rules.chat_text(res["fact"], res["about"], res["status"], duplicate=res.get("duplicate", False),
-                                            similar_to=res.get("similar_to")), rules.undo_keyboard(res["undo_id"]))
+                                            similar_to=res.get("similar_to"), old_fact=res.get("old_fact", ""),
+                                            merged=res.get("merged", False)), markup)
     await rules.send_alert(rules.alert_written(res["id"], res["status"]))
     return rules.public(res)
 

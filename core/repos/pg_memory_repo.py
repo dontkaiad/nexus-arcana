@@ -10,6 +10,7 @@ from typing import Dict, List, Optional, Tuple
 from sqlalchemy import select, text, or_, and_, exists, func
 from sqlalchemy.engine import Engine
 
+from core.repos import pg_memory_proposals_repo
 from core.repos.memories_table import memories
 from core.repos.cats_tables import cats
 from core.repos.people_tables import people
@@ -334,6 +335,9 @@ def _delete_sync(memory_id: str) -> bool:
         return False
     try:
         with get_engine().begin() as conn:
+            owner = conn.execute(select(memories.c.user_id).where(memories.c.id == mid)).scalar()
+            if owner is not None:                                 # предложения хранят тексты этого факта
+                pg_memory_proposals_repo.forget(conn, owner, [mid])
             result = conn.execute(memories.delete().where(memories.c.id == mid))
         return result.rowcount > 0
     except Exception as e:

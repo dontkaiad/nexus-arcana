@@ -13,7 +13,7 @@ from typing import Any, Dict, Optional
 from sqlalchemy import func, text
 
 from core.db import get_engine
-from core.repos import pg_memory_repeats_repo
+from core.repos import pg_memory_proposals_repo, pg_memory_repeats_repo
 from core.repos.memories_table import memories
 
 SOURCE = "mcp"
@@ -21,7 +21,7 @@ OBSERVATION_SOURCE = "mcp_observation"      # факт, который аген�
 UNDO_DAYS = 7
 # Колонки строки, которые обновление перезаписывает: их снимок хранится в журнале и возвращается при отмене.
 _PREV_COLS = ("fact_text", "category", "scope", "source", "related_to", "is_current", "review_status",
-              "person_id", "cat_id", "cat_block")
+              "person_id", "cat_id", "cat_block", "key_name")
 
 
 def write_fact(*, user_id: str, fact: str, key: str, category: str, related_to: str, person_id: Optional[int],
@@ -31,7 +31,7 @@ def write_fact(*, user_id: str, fact: str, key: str, category: str, related_to: 
     → {memory_id, write_id, updated, status}."""
     with get_engine().begin() as c:
         row = c.execute(text(
-            "SELECT id, fact_text, category, scope, source, related_to, is_current, review_status, person_id, cat_id, cat_block "
+            "SELECT id, fact_text, category, scope, source, related_to, is_current, review_status, person_id, cat_id, cat_block, key_name "
             "FROM memories WHERE key_name = :k AND user_id = :u AND NOT is_archived ORDER BY created_at DESC, id DESC "
             "LIMIT 1 FOR UPDATE"), {"k": key, "u": user_id}).first()
         if row:
@@ -80,6 +80,23 @@ def touch_write(user_id: str, memory_id: int, *, confirm: bool) -> Dict[str, Any
     return {"memory_id": int(memory_id), "write_id": write_id, "updated": True, "status": status}
 
 
+def merge_write(user_id: str, memory_id: int, old_text: str, merged: str) -> Optional[Dict[str, Any]]:
+    """One more detail into the fact (ADR-0058 §9) with a journal record. None — the fact changed since it was read."""
+    with get_engine().begin() as c:
+        row = c.execute(text(
+            f"SELECT id, mention_count, last_mention_date, is_archived, {', '.join(_PREV_COLS)} FROM memories "
+            "WHERE id = :i AND user_id = :u FOR UPDATE"), {"i": memory_id, "u": user_id}).first()
+        if row is None or row.is_archived or row.fact_text != old_text:
+            return None
+        prev = {col: getattr(row, col) for col in _PREV_COLS}
+        pg_memory_proposals_repo.rewrite(c, row, merged)
+        write_id = int(c.execute(text(
+            "INSERT INTO mcp_memory_writes (user_id, memory_id, op, fact_after, prev) "
+            "VALUES (:u, :m, 'updated', :f, CAST(:p AS jsonb)) RETURNING id"),
+            {"u": user_id, "m": memory_id, "f": merged, "p": json.dumps(prev, ensure_ascii=False)}).scalar_one())
+    return {"memory_id": int(memory_id), "write_id": write_id, "updated": True, "status": row.review_status}
+
+
 def undo_write(user_id: str, write_id: int) -> Dict[str, Any]:
     """Отмена записи журнала ЭТОЙ владелицы. outcome: undone | already_undone | not_found | expired | changed_since.
     Новый факт архивируется, обновлённый возвращается к снимку. Строка, текст которой с тех пор менялся, не трогается."""
@@ -103,19 +120,28 @@ def undo_write(user_id: str, write_id: int) -> Dict[str, Any]:
             if not m.is_archived:
                 if m.fact_text != w.fact_after:
                     return {"outcome": "changed_since", **base}
+                pg_memory_proposals_repo.revive_replaced(c, user_id, w.memory_id)
                 c.execute(text("UPDATE memories SET is_archived = true, updated_at = now() WHERE id = :i"), {"i": w.memory_id})
             restored = None
         else:
             if m.fact_text != w.fact_after:
                 return {"outcome": "changed_since", **base}
             prev = w.prev or {}
+            if prev.get("review_status") != "confirmed":      # the write confirmed it and retired the older fact
+                pg_memory_proposals_repo.revive_replaced(c, user_id, w.memory_id)
             c.execute(memories.update().where(memories.c.id == w.memory_id).values(
-                **{col: prev.get(col) for col in _PREV_COLS}, updated_at=text("now()")))
+                **{col: prev.get(col) for col in _PREV_COLS if col in prev}, updated_at=text("now()")))
             c.execute(text("UPDATE memories SET embedding = NULL WHERE id = :i"), {"i": w.memory_id})
             restored = {"fact": prev.get("fact_text") or "", "related_to": prev.get("related_to") or "",
                         "category": prev.get("category") or "", "person_id": prev.get("person_id")}
         c.execute(text("UPDATE mcp_memory_writes SET undone_at = now() WHERE id = :w"), {"w": write_id})
     return {"outcome": "undone", "restored": restored, **base}
+
+
+def review_status(user_id: str, memory_id: int) -> str:
+    with get_engine().connect() as c:
+        return c.execute(text("SELECT review_status FROM memories WHERE id = :i AND user_id = :u"),
+                         {"i": memory_id, "u": user_id}).scalar() or ""
 
 
 # ── наблюдения (ADR-0050) ────────────────────────────────────────────────────
@@ -153,6 +179,8 @@ def decide_observation(user_id: str, memory_id: int, decision: str) -> Dict[str,
             "RETURNING fact_text, related_to, category, person_id"),
             {"st": st, "i": memory_id, "u": user_id, "s": OBSERVATION_SOURCE}).first()
         if hit:
+            if st == "confirmed":
+                pg_memory_proposals_repo.retire_replaced(c, user_id, [memory_id])
             return {"outcome": st, "row": {"fact": hit.fact_text, "related_to": hit.related_to or "", "category": hit.category or "",
                                            "person_id": hit.person_id} if st == "confirmed" else None}
         cur = c.execute(text("SELECT review_status FROM memories WHERE id = :i AND user_id = :u AND NOT is_archived"),

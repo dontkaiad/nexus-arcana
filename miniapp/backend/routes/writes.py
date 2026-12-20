@@ -1916,7 +1916,10 @@ async def _memory_create(body: "NoteBody", tg_id: int) -> dict[str, Any]:
         return {"ok": True, "id": None, "kind": "debt"}
     if r["kind"] in ("choose_person", "ask_person"):          # тёзки / неизвестное имя: ничего не записано, ждём ответ клиента
         return {"ok": True, "id": None, "kind": r["kind"], "ask": r["ask"]}
-    await notify_user(tg_id, f"🧠 Запомнила: <b>{_esc(r['fact'])}</b>", bot="nexus")
+    from core import memory_proposal_ui
+    text = memory_proposal_ui.note(r) or (f"🧠 Уже знаю: <b>{_esc(r['fact'])}</b>" if r.get("duplicate")
+                                          else f"🧠 Запомнила: <b>{_esc(r['fact'])}</b>")
+    await notify_user(tg_id, text, bot="nexus", reply_markup=memory_proposal_ui.keyboard(r))
     return {"ok": True, "id": r["memory_id"]}
 
 
@@ -1934,7 +1937,9 @@ async def memory_route_finish(body: RouteFinishBody, tg_id: int = Depends(curren
     if r["kind"] != "memory":
         raise HTTPException(status_code=400, detail="route failed")
     where = f" → {_esc(r['person_name'])}" if r.get("person_name") else " → Разное"
-    await notify_user(tg_id, f"🧠 Запомнила{where}: <b>{_esc(r['fact'])}</b>", bot="nexus")
+    from core import memory_proposal_ui
+    await notify_user(tg_id, memory_proposal_ui.note(r) or f"🧠 Запомнила{where}: <b>{_esc(r['fact'])}</b>", bot="nexus",
+                      reply_markup=memory_proposal_ui.keyboard(r))
     return {"ok": True, "id": r["memory_id"], "person_id": r.get("person_id")}
 
 
