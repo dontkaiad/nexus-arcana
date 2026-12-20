@@ -4,7 +4,7 @@ All names are invented (Тучка, Пончик); tokens are test-only."""
 from __future__ import annotations
 
 import logging
-from datetime import date, datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone
 from unittest.mock import AsyncMock
 
 import pytest
@@ -469,9 +469,10 @@ def test_a_wear_mark_for_a_thing_or_a_look_is_undone_without_touching_older_mark
     wanted = thing(name=f"Шарф {W}", state="wishlist")
     look = repo.create_look(MARK, {"title": f"Город {W}"}, [{"item_id": coat["id"]}, {"item_id": boots["id"]},
                                                           {"item_id": wanted["id"]}])
-    day = date(2026, 12, 19)
-    wears.mark_worn(MARK, coat["id"], day, date(2026, 12, 20))
-    r = post("/wear", {"look_id": look["id"], "worn_on": "2026-12-19"})
+    today = repo.home_today()                     # the route checks the day against the owner's today
+    day = today - timedelta(days=1)
+    wears.mark_worn(MARK, coat["id"], day, today)
+    r = post("/wear", {"look_id": look["id"], "worn_on": day.isoformat()})
     assert r.status_code == 200, r.text
     assert (r.json()["marked"], r.json()["already"]) == (1, 1)
     counts = lambda: {i: w["count"] for i, w in wears.wear_counts(MARK).items()}  # noqa: E731
