@@ -319,9 +319,16 @@ def check(items: Sequence[Item], chunk: Chunk) -> Tuple[List[Item], List[Tuple[I
 
 # ── the report for the owner (private: facts and names) ─────────────────────
 
-def report(results: Sequence[Tuple[Chunk, List[Item], List[Tuple[Item, str]]]], sections: Dict[str, Any]) -> str:
-    out = ["# Было → стало"]
+def report(results: Sequence[Tuple[Chunk, List[Item], List[Tuple[Item, str]]]], sections: Dict[str, Any],
+           failed: Optional[Dict[str, str]] = None) -> str:
+    """`failed`: chunks with no usable answer (cut off, not parsed) and why; nothing of them is proposed."""
+    failed = failed or {}
+    out = ["# Было → стало", "", f"Кусков: {len(results)}, провалено: {len(failed)}"]
     for chunk, good, bad in results:
+        if chunk.key in failed:
+            out += ["", f"## {chunk.key} — {chunk.name}: ПРОВАЛЕН ({failed[chunk.key]}), {len(chunk.facts)} фактов "
+                        "остаются как есть"]
+            continue
         facts = {f.id: f for f in chunk.facts}
         covered = {i for item in [*good, *(b for b, _ in bad)] for i in item.all_ids}
         out += ["", f"## {chunk.key} — {chunk.name}: {len(chunk.facts)} фактов → {len(good)} карточек"]

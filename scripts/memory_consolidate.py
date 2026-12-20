@@ -28,18 +28,23 @@ if ROOT not in sys.path:
 os.environ.setdefault("LLM_KEY_SCOPE", "tools")   # LLM only through ANTHROPIC_API_KEY_TOOLS, never the bots' key
 
 from core import memory_consolidate as cons, models  # noqa: E402
-from core.claude_client import ask_claude, count_input_tokens  # noqa: E402
+from core.claude_client import LLMUnavailable, ask_claude, count_input_tokens  # noqa: E402
 from core.repos import pg_memory_cleanup_repo as cleanup  # noqa: E402
 from core.repos import pg_memory_consolidate_repo as repo  # noqa: E402
 from core.repos import pg_memory_taxonomy_repo  # noqa: E402
 
 MODELS = {"5.5": models.HAIKU_NEW, "4.5": models.HAIKU_DEFAULT}
-MAX_OUTPUT = 32000
+MAX_OUTPUT = 16000            # answer limit of a chunk of the owner
+MAX_OUTPUT_CARD = 64000       # a whole card of a person or a cat answers for hundreds of facts
 
 
 def price(model: str, tokens_in: int, tokens_out: int) -> float:
     price_in, price_out = models.PRICE_PER_MTOK[model]
     return tokens_in / 1e6 * price_in + tokens_out / 1e6 * price_out
+
+
+def max_output(chunk) -> int:
+    return MAX_OUTPUT if chunk.kind == cons.SELF else MAX_OUTPUT_CARD
 
 
 def select(user_id: str, *, pilot: bool = False, person_id: int = 0, skip_keys: tuple = ()) -> list:
@@ -69,38 +74,54 @@ async def estimate(found: list, sections: dict, model: str) -> str:
         tokens_out = await count_input_tokens("", mock_answer(chunk), model)
         total_in, total_out = total_in + tokens_in, total_out + tokens_out
         lines.append(f"{chunk.key}: фактов {len(chunk.facts)}, вход {tokens_in}, выход до ~{tokens_out}")
-    ceiling = price(model, total_in, MAX_OUTPUT * len(found))
+    ceiling = price(model, total_in, sum(max_output(c) for c in found))
     lines += [f"кусков: {len(found)}; фактов: {sum(len(c.facts) for c in found)}; модель {model}",
               f"вход (точно): {total_in} токенов; выход, если ничего не склеится: {total_out}",
-              f"цена: ${price(model, total_in, total_out):.4f}; потолок (каждый ответ на {MAX_OUTPUT} токенов): ${ceiling:.4f}"]
+              f"цена: ${price(model, total_in, total_out):.4f}; потолок (все ответы на лимите токенов): ${ceiling:.4f}"]
     return "\n".join(lines)
 
 
 def _private(path: str, value: str) -> None:
-    with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8") as f:
+    with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as f:
         f.write(value)
 
 
 async def run_model(found: list, sections: dict, model: str, out: str) -> str:
     os.makedirs(out, mode=0o700, exist_ok=True)
-    answers, results, tokens = {}, [], {"input_tokens": 0, "output_tokens": 0}
+    path = os.path.join(out, "answers.json")
+    if os.path.exists(path):
+        raise SystemExit(f"ERROR: {path} уже есть; оплаченные ответы не перезаписываются, нужна другая --out")
+    answers, results, failed, tokens, cut = {}, [], {}, {"input_tokens": 0, "output_tokens": 0}, 0
     for chunk in found:
         system, user = cons.prompt(chunk, sections, date.today())
         usage: dict = {}
-        answer = await ask_claude(user, system=system, model=model, role="parse", temperature=0, max_tokens=MAX_OUTPUT,
-                                  usage_out=usage, strict=True, label="memory_consolidate", timeout=600)
+        try:
+            answer = await ask_claude(user, system=system, model=model, role="parse", temperature=0,
+                                      max_tokens=max_output(chunk), usage_out=usage, strict=True,
+                                      label="memory_consolidate", timeout=600)
+        except LLMUnavailable:
+            answer = ""
+            failed[chunk.key] = "модель не ответила"
         for key in tokens:
             tokens[key] += usage.get(key, 0)
+        truncated = bool(usage.get("truncated"))
+        cut += truncated
         answers[chunk.key] = {"kind": chunk.kind, "name": chunk.name, "person_id": chunk.person_id,
-                              "marks": {str(f.id): f.mark for f in chunk.facts}, "answer": answer, "model": model}
-        items = cons.parse_answer(answer, chunk, sections)
+                              "marks": {str(f.id): f.mark for f in chunk.facts}, "answer": answer, "model": model,
+                              "truncated": truncated}
+        _private(path, json.dumps(answers, ensure_ascii=False))       # after every chunk: a paid answer is not lost
+        items = None if truncated else cons.parse_answer(answer, chunk, sections)
+        if truncated:
+            failed[chunk.key] = "обрыв по лимиту токенов"
+        elif items is None:
+            failed.setdefault(chunk.key, "ответ не разобран")
         good, bad = cons.check(items or [], chunk)
         results.append((chunk, good, bad))
-        print(f"{chunk.key}: фактов {len(chunk.facts)} → карточек {len(good)}, не прошли проверку {len(bad)}"
-              + ("" if items is not None else ", ОТВЕТ НЕ РАЗОБРАН"), flush=True)
-    _private(os.path.join(out, "answers.json"), json.dumps(answers, ensure_ascii=False))
-    _private(os.path.join(out, "before-after.md"), cons.report(results, sections))
-    return (f"токены {tokens['input_tokens']}/{tokens['output_tokens']}, "
+        print(f"{chunk.key}: фактов {len(chunk.facts)}, выход {usage.get('output_tokens', 0)} из {max_output(chunk)}, "
+              f"обрыв: {'ДА' if truncated else 'нет'} → карточек {len(good)}, не прошли проверку {len(bad)}"
+              + (f", ПРОВАЛЕН: {failed[chunk.key]}" if chunk.key in failed else ""), flush=True)
+    _private(os.path.join(out, "before-after.md"), cons.report(results, sections, failed))
+    return (f"обрывов: {cut}; токены {tokens['input_tokens']}/{tokens['output_tokens']}, "
             f"${price(model, tokens['input_tokens'], tokens['output_tokens']):.4f}; файлы в {out}")
 
 
@@ -108,8 +129,11 @@ def cards(user_id: str, answers: dict, sections: dict) -> tuple:
     """Saved answers → cards. A fact changed since the run is skipped with the card that holds it."""
     from core.repos import pg_people_repo as prepo
     covered = set(cleanup_covered(user_id))
-    out, stats = [], {"cards": 0, "rejected_by_check": 0, "changed_since": 0, "nothing_to_do": 0}
+    out, stats = [], {"cards": 0, "rejected_by_check": 0, "changed_since": 0, "nothing_to_do": 0, "truncated": 0}
     for key, saved in answers.items():
+        if saved.get("truncated"):                 # a cut answer is never proposed, whatever could be read of it
+            stats["truncated"] += 1
+            continue
         ids = [int(i) for i in saved["marks"]]
         rows = {r.id: r for r in cons.load_facts(user_id, ids=ids)}
         # a fact that is gone keeps its place as an empty one, so that the card holding it is skipped, not shortened
@@ -180,7 +204,8 @@ async def run(a) -> int:
         used = next((v["model"] for v in answers.values()), model)
         repo.save(user_id, made, used)
         print(f"карточек создано: {stats['cards']}; отсеяно проверкой: {stats['rejected_by_check']}; "
-              f"пропущено (факт изменился): {stats['changed_since']}; уже на месте: {stats['nothing_to_do']}")
+              f"пропущено (факт изменился): {stats['changed_since']}; уже на месте: {stats['nothing_to_do']}; "
+              f"оборванных кусков: {stats['truncated']}")
         return 0
     person_id = a.person_id or (_person(user_id, a.person) if a.person else 0)
     if a.pilot and not person_id:

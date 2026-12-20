@@ -240,6 +240,8 @@ async def ask_claude(
         nums = llm_usage.usage_numbers(resp)
         if usage_out is not None:
             usage_out.update(nums)
+            if getattr(resp, "stop_reason", None) == "max_tokens":
+                usage_out["truncated"] = 1          # ответ оборван лимитом: вызывающий решает, годится ли он
         llm_usage.record(log_label, used_model, nums, int((time.monotonic() - t0) * 1000), True, cache_ttl, thinking)
         llm_health.on_ok()
         return _first_text(resp)

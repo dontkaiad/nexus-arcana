@@ -351,3 +351,45 @@ def test_merging_keeps_whom_a_fact_is_about(cards):
                                          "ids": ids}))
     result, _ = accept(live["Кай очень скучает по Пончику"]["id"])
     assert row(result).related_person_id == friend
+
+
+def test_a_cut_off_answer_fails_its_chunk(cards, monkeypatch, tmp_path):
+    import asyncio
+    _, friend = cards
+    fid = add("любит кофе", friend)
+    found = cons.chunks(cons.load_facts(USER))
+    limits = []
+    answer = reply({"fact": "любит кофе", "section": "person.likes", "ids": [fid]})      # readable, but cut
+
+    async def ask(*args, **kwargs):
+        limits.append(kwargs["max_tokens"])
+        kwargs["usage_out"].update(input_tokens=10, output_tokens=kwargs["max_tokens"], truncated=1)
+        return answer
+
+    monkeypatch.setattr(script, "ask_claude", ask)
+    out = tmp_path / "out"
+    assert "обрывов: 1" in asyncio.run(script.run_model(found, sections(), "claude-haiku-5-5", str(out)))
+    assert limits == [script.MAX_OUTPUT_CARD]
+    assert "ПРОВАЛЕН (обрыв по лимиту токенов)" in (out / "before-after.md").read_text()
+    made, stats = script.cards(USER, json.loads((out / "answers.json").read_text()), sections())
+    assert (made, stats["truncated"]) == ([], 1)
+    with pytest.raises(SystemExit):                                          # paid answers are not overwritten
+        asyncio.run(script.run_model(found, sections(), "claude-haiku-5-5", str(out)))
+
+
+@pytest.mark.parametrize("stop_reason, flag", [("max_tokens", {"truncated": 1}), ("end_turn", {})])
+def test_the_model_call_tells_when_it_was_cut_off(monkeypatch, stop_reason, flag):
+    import asyncio
+    from types import SimpleNamespace
+
+    from core import claude_client
+
+    async def create(**kwargs):
+        return SimpleNamespace(content=[SimpleNamespace(type="text", text="x")], stop_reason=stop_reason,
+                               usage=SimpleNamespace(input_tokens=1, output_tokens=2))
+
+    monkeypatch.setattr(claude_client, "_create_message", create)
+    monkeypatch.setattr(claude_client.llm_usage, "record", lambda *a, **k: None)
+    usage: dict = {}
+    asyncio.run(claude_client.ask_claude("p", model="claude-haiku-5-5", usage_out=usage))
+    assert usage.get("truncated") == flag.get("truncated")
