@@ -93,6 +93,13 @@ export default function ItemForm({ item, defaults, riskTags, materials, onClose,
         {form.state === "owned" || form.state === "archived"
           ? <Select key="condition" label="Состояние" value={form.condition} onChange={choose("condition")} placeholder="по умолчанию" options={choices(CONDITIONS, "по умолчанию")} />
           : null}
+        {(form.state === "owned" || form.state === "archived") && form.condition === "selling" ? (
+          <>
+            <Field label="Цена продажи"><input inputMode="decimal" value={form.sale_price} onChange={set("sale_price")} /></Field>
+            <Select label="Валюта продажи" value={form.sale_currency} onChange={choose("sale_currency")} options={choices(CURRENCIES)} />
+            <Field label="Где выставлена" hint="площадка или кому" wide><input value={form.sale_where} onChange={set("sale_where")} maxLength={120} /></Field>
+          </>
+        ) : null}
         <Select label="Роль" value={form.role} onChange={choose("role")} placeholder="не задана" options={choices(ROLES, "не задана")} />
         <Select label="Наличие" hint="для косметики и расходников" value={form.availability} onChange={choose("availability")}
           placeholder="не отслеживать" options={choices(AVAILABILITY, "не отслеживать")} />

@@ -273,7 +273,7 @@ def test_summary_money_palette_cat_risk_and_analogs():
     result = repo.summary(MARK)
     assert result["archived"] == 1
     assert result["owned"] == {"count": 4, "cost": Decimal("150.00"), "approx": False, "cost_other": {}, "priced": 2,
-                               "in_use": 3, "repair": 1, "discard": 0, "keepsake": 0}
+                               "in_use": 3, "repair": 1, "discard": 0, "keepsake": 0, "selling": 0}
     assert result["wishlist"] == {"count": 2, "cost": Decimal("30.00"), "approx": False, "cost_other": {},
                                   "unpriced": 1, "top_priority": 1}
     assert {r["type"]: r["cost"] for r in result["by_type"]}["clothing"] == Decimal("150.00")

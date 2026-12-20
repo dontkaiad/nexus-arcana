@@ -1,15 +1,21 @@
-import React from "react";
+import React, { useState } from "react";
 import { groupRoutines } from "../logic.js";
-import { Empty, PageTitle, SectionTitle } from "../ui.jsx";
+import RoutineForm from "../RoutineForm.jsx";
+import { Empty, Icon, PageTitle, SectionTitle } from "../ui.jsx";
 import { LookTabs } from "./Looks.jsx";
 
-function Routine({ routine, onOpen }) {
+function Routine({ routine, onOpen, onEdit }) {
   const names = new Map(routine.items.map((i) => [i.id, i.name]));
   const facts = [routine.every_n_days ? `каждые ${routine.every_n_days} дн.` : "", routine.periodicity,
     routine.condition ? `когда: ${routine.condition}` : ""].filter(Boolean);
   return (
     <article className="panel routine">
-      <h3 className="line-name">{routine.name}</h3>
+      <div className="row nowrap">
+        <h3 className="line-name grow">{routine.name}</h3>
+        <button type="button" className="icon-btn" aria-label={`Править «${routine.name}»`} onClick={() => onEdit(routine)}>
+          <Icon name="edit" size={18} />
+        </button>
+      </div>
       {facts.length ? <div className="meta">{facts.join(" · ")}</div> : null}
       <ol className="steps">
         {routine.steps.map((step, index) => (
@@ -26,22 +32,30 @@ function Routine({ routine, onOpen }) {
   );
 }
 
-/** Read only: routines come from the import. */
-export default function Routines({ routines, onOpen }) {
+/** Routines from the import or made here; each is changed or removed from its editor. */
+export default function Routines({ routines, items, changed, onOpen }) {
+  const [form, setForm] = useState(null);                 // {routine} to edit, {} to create
+  const saved = async () => { setForm(null); await changed(); };
+  const edit = (routine) => setForm({ routine });
   return (
     <>
-      <PageTitle>Рутины</PageTitle>
+      <PageTitle action={<button type="button" className="btn btn-fill" onClick={() => setForm({})}><Icon name="plus" size={18} /> Рутина</button>}>
+        Рутины
+      </PageTitle>
       <LookTabs current="routines" />
       {routines.length === 0 ? (
-        <Empty title="Рутин пока нет">Они появятся после импорта: открой «Импорт», проверь черновики и запиши их.</Empty>
+        <Empty title="Рутин пока нет" action={<button type="button" className="btn btn-fill" onClick={() => setForm({})}>Добавить рутину</button>}>
+          Запиши рутину здесь или перенеси из «Импорта».
+        </Empty>
       ) : groupRoutines(routines).map((group) => (
         <section className="routine-group" key={group.kind || "none"}>
           <SectionTitle>{group.title}</SectionTitle>
           <div className="coverage">
-            {group.routines.map((routine) => <Routine key={routine.id} routine={routine} onOpen={onOpen} />)}
+            {group.routines.map((routine) => <Routine key={routine.id} routine={routine} onOpen={onOpen} onEdit={edit} />)}
           </div>
         </section>
       ))}
+      {form ? <RoutineForm routine={form.routine} items={items} onClose={() => setForm(null)} onSaved={saved} /> : null}
     </>
   );
 }

@@ -2,7 +2,7 @@ import React, { useRef, useState } from "react";
 import { api, photoFromLink, removePhoto, uploadPhoto } from "./api.js";
 import {
   AVAILABILITY, CONDITIONS, CURRENCIES, costText, rateNote, PRIORITIES, ROLES, STATES, TYPES, VERDICTS, bucketOf, day, fieldLabel, gapsOf,
-  historyOf, isHttpUrl, parsePrice, photoProblem, promoText, seasonsText, shopFromUrl, showValue, targetLabel, targetsOfItem, today, wearFacts,
+  historyOf, isHttpUrl, parsePrice, photoProblem, promoText, saleText, seasonsText, shopFromUrl, showValue, targetLabel, targetsOfItem, today, wearFacts,
   wornToday,
 } from "./logic.js";
 import Select, { choices } from "./Select.jsx";
@@ -327,6 +327,7 @@ export default function ItemCard({ item, allItems, targets = [], materials, chan
         {item.role ? <span className="tag">{ROLES[item.role]}</span> : null}
       </div>
       {facts.length ? <div className="meta">{facts.join(" · ")}</div> : null}
+      {saleText(item) ? <div className="meta accent">продаю: {saleText(item)}</div> : null}
       <Photo item={item} changed={changed} />
       {care.length ? (
         <Block label="Средство">

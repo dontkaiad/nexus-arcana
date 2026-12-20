@@ -428,3 +428,95 @@ test("a photo is checked before it is sent: a picture, not empty, up to the size
   assert.equal(photoProblem({ type: "image/png", size: PHOTO_MAX_BYTES + 1 }), "Фото больше 10 МБ");
   assert.equal(photoProblem({ type: "image/heic", size: PHOTO_MAX_BYTES }), "");
 });
+
+// ── #403–#408 ────────────────────────────────────────────────────────────────
+import {
+  BUCKETS, SEASON_KEY, formFromLook, formFromRoutine, guideGroups, keepSeasonOn, lookPayload, mdBlocks, plainLine,
+  readSeasonOn, routinePayload, saleText, shortageText, splitPlan, targetNotes,
+} from "../src/atelier/logic.js";
+
+test("a thing being sold: its section, price and place; the fields are sent only while it is for sale", () => {
+  assert.equal(bucketOf(item({ condition: "selling" })), "selling");
+  assert.ok(BUCKETS.some((b) => b.key === "selling"));
+  const selling = item({ condition: "selling", sale_price: 4500, sale_currency: "RUB", sale_where: "Авито" });
+  assert.equal(plain(saleText(selling)), "4 500 ₽ · Авито");
+  assert.equal(saleText(item({ sale_price: 4500 })), "");
+  const form = formFromItem(selling);
+  assert.equal(form.sale_price, "4500");
+  assert.deepEqual(
+    (({ sale_price, sale_currency, sale_where }) => ({ sale_price, sale_currency, sale_where }))(payloadFromForm(form, { isNew: false }).payload),
+    { sale_price: 4500, sale_currency: "RUB", sale_where: "Авито" });
+  const back = payloadFromForm({ ...form, condition: "in_use" }, { isNew: false }).payload;
+  assert.ok(!("sale_price" in back) && !("sale_where" in back));
+  assert.equal(payloadFromForm({ ...form, sale_price: "дорого" }, { isNew: false }).error, "Цена продажи — только число");
+  assert.equal(payloadFromForm({ ...form, sale_price: "", sale_where: " " }, { isNew: false }).payload.sale_price, null);
+});
+
+test("the season switch is kept between visits and falls back to off", () => {
+  const box = new Map();
+  const storage = { getItem: (k) => box.get(k) ?? null, setItem: (k, v) => box.set(k, v) };
+  assert.equal(readSeasonOn(storage), false);
+  keepSeasonOn(storage, true);
+  assert.equal(box.get(SEASON_KEY), "on");
+  assert.equal(readSeasonOn(storage), true);
+  keepSeasonOn(storage, false);
+  assert.equal(readSeasonOn(storage), false);
+  const broken = { getItem: () => { throw new Error("denied"); }, setItem: () => { throw new Error("denied"); } };
+  assert.equal(readSeasonOn(broken), false);
+  assert.doesNotThrow(() => keepSeasonOn(broken, true));
+  assert.equal(readSeasonOn(null), false);
+});
+
+test("the plan: what is missing first, met points apart, the import's link note only without her own note", () => {
+  const plan = [
+    { id: 1, have: 1, target_qty: 3, note: null, attrs: { links_note: "старое" } },
+    { id: 2, have: 2, target_qty: 2, note: "моя", attrs: { links_note: "старое" } },
+    { id: 3, have: 0, target_qty: 1, note: null, attrs: {} },
+  ];
+  const { open, done } = splitPlan(plan);
+  assert.deepEqual([open.map((t) => t.id), done.map((t) => t.id)], [[1, 3], [2]]);
+  assert.equal(shortageText(plan[0]), "нет 2 из 3");
+  assert.equal(shortageText(plan[1]), "есть 2 из 2");
+  assert.deepEqual(targetNotes(plan[0]), ["старое"]);
+  assert.deepEqual(targetNotes(plan[1]), ["моя"]);
+  assert.deepEqual(targetNotes(plan[2]), []);
+});
+
+test("a look made by hand: things, purchase numbers and words in order, blanks dropped", () => {
+  const look = {
+    title: "Город", scenario: null, seasons: ["autumn"], weather: null, notes: null,
+    entries: [{ position: 1, item: { id: 5 }, free_text: null }, { position: 2, item: null, purchase_no: 7, free_text: "косуха" },
+      { position: 3, item: null, purchase_no: null, free_text: "чёрные ботинки" }],
+  };
+  const form = formFromLook(look);
+  assert.deepEqual(form.entries, [{ item_id: 5, free_text: "" }, { purchase_no: 7, free_text: "косуха" }, { purchase_no: null, free_text: "чёрные ботинки" }]);
+  const { body } = lookPayload({ ...form, entries: [...form.entries, { free_text: "  " }] });
+  assert.deepEqual(body.entries, [{ item_id: 5, free_text: null }, { purchase_no: 7, free_text: "косуха" }, { free_text: "чёрные ботинки" }]);
+  assert.deepEqual(body.seasons, ["autumn"]);
+  assert.equal(lookPayload({ ...form, title: " " }).error, "Нужно название");
+  assert.equal(lookPayload({ ...formFromLook(null), title: "Пусто" }).error, "Добавь в образ хотя бы одну вещь");
+});
+
+test("a routine made by hand: steps renumbered, a step's thing kept, days only for «every n days»", () => {
+  const form = { ...formFromRoutine(null), name: "Волосы", schedule_kind: "weekly",
+    steps: [{ text: "смыть", item_id: null }, { text: " ", item_id: null }, { text: "маска", item_id: 9 }] };
+  assert.deepEqual(routinePayload(form).body.steps, [{ order: 1, text: "смыть" }, { order: 2, text: "маска", item_id: 9 }]);
+  assert.equal(routinePayload(form).body.every_n_days, null);
+  assert.equal(routinePayload({ ...form, schedule_kind: "every_n_days", every_n_days: "3" }).body.every_n_days, 3);
+  assert.equal(routinePayload({ ...form, schedule_kind: "every_n_days", every_n_days: "" }).error, "Через сколько дней — целое число");
+  assert.equal(routinePayload({ ...form, name: "" }).error, "Нужно название");
+  const back = formFromRoutine({ name: "Утро", schedule_kind: "daily_am", steps: [{ order: 1, text: "умыться", item_id: 2 }] });
+  assert.deepEqual(back.steps, [{ text: "умыться", item_id: 2 }]);
+});
+
+test("guides by category, the uncategorised last; markdown becomes plain blocks", () => {
+  const groups = guideGroups([{ id: 1, category: "уход" }, { id: 2, category: null }, { id: 3, category: "кожа" }, { id: 4, category: "уход" }]);
+  assert.deepEqual(groups.map((g) => [g.name, g.guides.map((x) => x.id)]), [["кожа", [3]], ["уход", [1, 4]], ["Без категории", [2]]]);
+  assert.equal(plainLine("**Важно**: не *тереть*, `30°`, [ссылка](https://example.invalid)"), "Важно: не тереть, 30°, ссылка");
+  assert.deepEqual(mdBlocks("# Стирка\nРукой\nв холодной.\n\n- раз\n- два\n1. первое\n2) второе\n---\n> цитата\n<b>x</b>"), [
+    { kind: "h", text: "Стирка" }, { kind: "p", text: "Рукой в холодной." },
+    { kind: "ul", items: ["раз", "два"] }, { kind: "ol", items: ["первое", "второе"] },
+    { kind: "p", text: "цитата <b>x</b>" },
+  ]);
+  assert.deepEqual(mdBlocks(""), []);
+});

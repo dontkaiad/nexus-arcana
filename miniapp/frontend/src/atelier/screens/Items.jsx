@@ -1,6 +1,6 @@
 import React, { useState } from "react";
-import { GROUPS, TYPES, bucketOf, bucketsOf, costText, gapsOf, gapsWord, isHttpUrl, newItemIn, shopFromUrl } from "../logic.js";
-import { Empty, ErrorNote, Icon, PageTitle, Thumb } from "../ui.jsx";
+import { GROUPS, TYPES, bucketOf, bucketsOf, costText, gapsOf, gapsWord, newItemIn, saleText } from "../logic.js";
+import { Empty, Icon, PageTitle, Thumb } from "../ui.jsx";
 
 export function ItemRow({ item, selected, onSelect, children }) {
   const gaps = gapsOf(item).length;
@@ -10,33 +10,12 @@ export function ItemRow({ item, selected, onSelect, children }) {
       <span className="grow min0">
         <span className="line-name">{item.name}</span>
         <span className="line-sub label">{[TYPES[item.type], item.brand].filter(Boolean).join(" · ")}</span>
+        {saleText(item) ? <span className="line-sub">продаю: {saleText(item)}</span> : null}
         {children}
         {gaps ? <span className="gap-count">{gapsWord(gaps)}</span> : null}
       </span>
       <span className="price">{costText(item.cost)}</span>
     </button>
-  );
-}
-
-function AddByLink({ group, onAdd }) {
-  const [url, setUrl] = useState("");
-  const [error, setError] = useState("");
-  function submit(e) {
-    e.preventDefault();
-    if (!isHttpUrl(url)) return setError("Вставь ссылку, начинающуюся с https://");
-    setError("");
-    onAdd({ ...newItemIn(group), link_url: url.trim(), link_shop: shopFromUrl(url) });
-    return setUrl("");
-  }
-  return (
-    <form className="add-link only-desktop" onSubmit={submit} noValidate>
-      <label htmlFor="add-link" className="label">Добавить вещь по ссылке</label>
-      <div className="row">
-        <input id="add-link" type="url" className="grow mono" placeholder="https://…" value={url} onChange={(e) => setUrl(e.target.value)} />
-        <button type="submit" className="btn btn-accent-line"><Icon name="right" size={16} /> Добавить</button>
-      </div>
-      <ErrorNote>{error}</ErrorNote>
-    </form>
   );
 }
 
@@ -65,7 +44,6 @@ export default function Items({ items, total, group, filtered, selectedId, onSel
     <>
       <PageTitle>{group ? GROUPS[group].title : "Вещи"}</PageTitle>
       <SectionTabs group={group} />
-      <AddByLink group={group} onAdd={onAdd} />
       {total === 0 ? (
         <Empty title={group ? "В этом разделе пока пусто" : "Вещей пока нет"}
           action={<button type="button" className="btn btn-fill" onClick={() => onAdd(newItemIn(group))}>

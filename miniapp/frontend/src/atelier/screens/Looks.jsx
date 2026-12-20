@@ -1,9 +1,10 @@
 import React, { useState } from "react";
 import { api } from "../api.js";
 import {
-  ALL_YEAR, OCCASIONS, REST_DAYS, SEASONS, STATES, WEATHERS, costText, lookGaps, plural, randomLookNote, randomLookQuery,
+  OCCASIONS, REST_DAYS, SEASONS, STATES, WEATHERS, costText, lookGaps, plural, randomLookNote, randomLookQuery,
   seasonOf, seasonsText, today,
 } from "../logic.js";
+import LookForm from "../LookForm.jsx";
 import Select, { choices } from "../Select.jsx";
 import { Dot, Empty, ErrorNote, Field, Icon, PageTitle } from "../ui.jsx";
 import Unfilled from "../Unfilled.jsx";
@@ -36,43 +37,14 @@ function Entry({ entry, onOpen }) {
   );
 }
 
-/** Phone only: the sidebar of a wide screen lists both. */
+/** Phone only: the sidebar of a wide screen lists all three. */
 export function LookTabs({ current }) {
   return (
     <nav className="segments only-narrow" aria-label="Образы и рутины">
       <a href="#/looks" aria-current={current === "looks" ? "page" : undefined}>Образы</a>
       <a href="#/routines" aria-current={current === "routines" ? "page" : undefined}>Рутины</a>
+      <a href="#/guides" aria-current={current === "guides" ? "page" : undefined}>Гайды</a>
     </nav>
-  );
-}
-
-/** The words around a formula; the formula itself comes from the import. Clearing a field is saving it empty. */
-function LookForm({ look, save, onClose }) {
-  const [form, setForm] = useState({
-    scenario: look.scenario || "", seasons: [...look.seasons], weather: look.weather || "", notes: look.notes || "",
-  });
-  const [error, setError] = useState("");
-  const set = (key) => (e) => setForm({ ...form, [key]: e.target.value });
-  async function submit(e) {
-    e.preventDefault();
-    try {
-      await save({ scenario: form.scenario.trim() || null, seasons: form.seasons, weather: form.weather.trim() || null, notes: form.notes.trim() || null });
-      onClose();
-    } catch (err) { setError(err.message); }
-  }
-  return (
-    <form className="inline-form" aria-label="Правка образа" onSubmit={submit}>
-      <Field label="Сценарий" wide><textarea rows={2} value={form.scenario} onChange={set("scenario")} maxLength={1000} /></Field>
-      <Select label="Сезон" wide multiple value={form.seasons} onChange={(seasons) => setForm({ ...form, seasons })} placeholder="не задан"
-        options={choices(SEASONS)} action={{ label: "круглый год", onSelect: () => setForm((f) => ({ ...f, seasons: ALL_YEAR })) }} />
-      <Field label="Погода" wide><input value={form.weather} onChange={set("weather")} maxLength={200} /></Field>
-      <Field label="Заметки" wide><textarea rows={4} value={form.notes} onChange={set("notes")} maxLength={8000} /></Field>
-      <ErrorNote>{error}</ErrorNote>
-      <div className="row">
-        <button type="submit" className="btn btn-fill">Сохранить</button>
-        <button type="button" className="btn btn-quiet" onClick={onClose}>Отмена</button>
-      </div>
-    </form>
   );
 }
 
@@ -130,16 +102,20 @@ function TodayLook({ changed, onOpen }) {
   );
 }
 
-/** Outfit formulas: they come from the import; the words around them can be filled in here. */
-export default function Looks({ looks, changed, onOpen }) {
+/** Outfit formulas, from the import or made here; a look is changed or removed from its editor. */
+export default function Looks({ looks, items, changed, onOpen }) {
   const [open, setOpen] = useState(null);
-  const [editing, setEditing] = useState(null);
+  const [form, setForm] = useState(null);                 // {look} to edit, {} to create
+  const saved = async () => { setForm(null); await changed(); };
+  const addButton = <button type="button" className="btn btn-fill" onClick={() => setForm({})}><Icon name="plus" size={18} /> Образ</button>;
   return (
     <>
-      <PageTitle>Образы</PageTitle>
+      <PageTitle action={addButton}>Образы</PageTitle>
       <LookTabs current="looks" />
       {looks.length === 0 ? (
-        <Empty title="Образов пока нет">Формулы появятся после импорта: открой «Импорт», проверь черновики и запиши их.</Empty>
+        <Empty title="Образов пока нет" action={<button type="button" className="btn btn-fill" onClick={() => setForm({})}>Добавить образ</button>}>
+          Собери образ из своих вещей здесь или запиши формулы из «Импорта».
+        </Empty>
       ) : (
         <>
         <TodayLook changed={changed} onOpen={onOpen} />
@@ -165,12 +141,8 @@ export default function Looks({ looks, changed, onOpen }) {
                       {look.entries.map((entry) => <Entry key={entry.position} entry={entry} onOpen={onOpen} />)}
                     </ol>
                     {look.notes ? <p className="prewrap">{look.notes}</p> : null}
-                    {editing === look.id ? <LookForm look={look} save={save} onClose={() => setEditing(null)} /> : (
-                      <>
-                        <button type="button" className="btn btn-quiet" onClick={() => setEditing(look.id)}><Icon name="edit" size={16} /> Править</button>
-                        <Unfilled fields={lookGaps(look)} save={save} />
-                      </>
-                    )}
+                    <button type="button" className="btn btn-quiet" onClick={() => setForm({ look })}><Icon name="edit" size={16} /> Править</button>
+                    <Unfilled fields={lookGaps(look)} save={save} />
                   </>
                 ) : null}
               </article>
@@ -179,6 +151,7 @@ export default function Looks({ looks, changed, onOpen }) {
         </div>
         </>
       )}
+      {form ? <LookForm look={form.look} items={items} onClose={() => setForm(null)} onSaved={saved} /> : null}
     </>
   );
 }

@@ -102,6 +102,9 @@ class ItemBody(_Body):
     material: Optional[str] = None
     role: Optional[str] = None
     replace_when: Optional[str] = None
+    sale_price: Optional[float] = None
+    sale_currency: Optional[str] = None
+    sale_where: Optional[str] = None
     attrs: Optional[Dict[str, Any]] = None
     trust: Optional[str] = None
 
@@ -147,11 +150,19 @@ class WearBody(_Body):
     worn_on: Optional[date] = None             # the owner's today when absent
 
 
+class LookEntryBody(_Body):
+    item_id: Optional[int] = None
+    purchase_no: Optional[int] = None
+    free_text: Optional[str] = None
+
+
 class LookBody(_Body):
+    title: Optional[str] = None
     scenario: Optional[str] = None
     seasons: Optional[List[str]] = None
     weather: Optional[str] = None
     notes: Optional[str] = None
+    entries: Optional[List[LookEntryBody]] = None     # the whole formula, in order; absent keeps it
 
 
 class RoutineBody(_Body):
@@ -423,12 +434,20 @@ async def delete_measurement(measurement_id: int, user_id: str = Depends(_owner)
     return {"ok": True}
 
 
-# ── outfit formulas and guides (they come from the import) ───────────────────
+# ── outfit formulas (from the import or by hand) and guides (from the import) ─
 
 @router.get("/obraz/looks")
 async def looks(user_id: str = Depends(_owner)) -> Dict[str, Any]:
     rows = await _run(repo.list_looks, user_id)
     return {"total": len(rows), "looks": rows}
+
+
+@router.post("/obraz/looks", status_code=201)
+async def create_look(body: LookBody, user_id: str = Depends(_owner)) -> Dict[str, Any]:
+    """A look made by hand: it is the owner's, no import changes it."""
+    values = body.sent()
+    entries = values.pop("entries", None) or []
+    return await _run(repo.create_look, user_id, values, entries)
 
 
 @router.get("/obraz/looks/random")
@@ -450,6 +469,12 @@ async def mark_look_worn(look_id: int, body: Optional[WearBody] = None, user_id:
 @router.patch("/obraz/looks/{look_id}")
 async def update_look(look_id: int, body: LookBody, user_id: str = Depends(_owner)) -> Dict[str, Any]:
     return _found(await _run(repo.update_look, user_id, look_id, body.sent()), "look")
+
+
+@router.delete("/obraz/looks/{look_id}")
+async def delete_look(look_id: int, user_id: str = Depends(_owner)) -> Dict[str, Any]:
+    _found(await _run(repo.delete_look, user_id, look_id), "look")
+    return {"ok": True}
 
 
 @router.get("/obraz/guides")

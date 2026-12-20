@@ -1,13 +1,16 @@
 import React, { useState } from "react";
 import { api } from "./api.js";
-import { targetCandidates, targetLabel } from "./logic.js";
+import { shortageText, targetCandidates, targetLabel, targetNotes } from "./logic.js";
 import Select from "./Select.jsx";
 import { ErrorNote, Icon } from "./ui.jsx";
 
 /** A wardrobe target: what was counted towards it and what is still to be bought. The owner counts a thing by
- *  hand or takes it out; a hand link wins over the import. `onEdit` adds the button that opens the target's editor. */
+ *  hand or takes it out; a hand link wins over the import. `onEdit` adds the button that opens the target's editor.
+ *  Its note stays folded until asked for. */
 export default function Target({ target, items, changed, onOpen, onEdit }) {
   const [error, setError] = useState("");
+  const [notesOpen, setNotesOpen] = useState(false);
+  const notes = targetNotes(target);
   const candidates = targetCandidates(target, items);
   const path = (id) => `/targets/${target.id}/items/${id}`;
   async function run(call) {
@@ -31,8 +34,6 @@ export default function Target({ target, items, changed, onOpen, onEdit }) {
             {takeOut(i)}
           </span>
         ))}
-        {target.note ? <span className="line-sub">{target.note}</span> : null}
-        {target.attrs.links_note ? <span className="line-sub">{target.attrs.links_note}</span> : null}
         {target.buy.map((i) => (
           <span className="analog-row" key={i.id}>
             <button type="button" className="more buy" onClick={() => onOpen(i.id)}>
@@ -46,9 +47,15 @@ export default function Target({ target, items, changed, onOpen, onEdit }) {
             options={candidates.map((i) => ({ value: String(i.id), label: i.state === "wishlist" ? `${i.name} · вишлист` : i.name }))}
             onChange={(id) => run(() => api(path(id), { method: "PUT" }))} />
         ) : null}
+        {notes.length ? (
+          <button type="button" className="more note-toggle" aria-expanded={notesOpen} onClick={() => setNotesOpen(!notesOpen)}>
+            <Icon name={notesOpen ? "down" : "right"} size={16} /> заметка
+          </button>
+        ) : null}
+        {notesOpen ? notes.map((note) => <span className="line-sub prewrap" key={note}>{note}</span>) : null}
         <ErrorNote>{error}</ErrorNote>
       </span>
-      <span className="badge nowrap">есть {target.have} из {target.target_qty}</span>
+      <span className="badge nowrap">{shortageText(target)}</span>
       {onEdit ? (
         <button type="button" className="icon-btn" aria-label={`Править «${targetLabel(target)}»`} onClick={() => onEdit(target)}>
           <Icon name="edit" size={18} />

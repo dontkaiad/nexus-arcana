@@ -220,7 +220,6 @@ a.tag, button.tag { min-height: 44px; }
 @media (min-width: 1100px) {
   :root { --r: 3px; }
   .only-desktop { display: inline-flex !important; }
-  .add-link.only-desktop { display: flex !important; flex-direction: column; gap: 8px; }
   .app { display: grid; grid-template-columns: 280px minmax(0, 1fr); }
   .app.with-card { grid-template-columns: 280px minmax(0, 1fr) 380px; }
   .side, .card-col { position: sticky; top: 0; height: 100vh; overflow-y: auto; background: var(--panel-2); display: flex; flex-direction: column; }
@@ -331,3 +330,19 @@ a.tag, button.tag { min-height: 44px; }
 .today-look { display: grid; gap: 12px; margin-bottom: 16px; }
 .today-look .chips { display: flex; flex-wrap: wrap; gap: 8px; }
 .today-look .chip[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+
+/* looks, routines and the plan made by hand (#404, #408) */
+.flip svg { transform: rotate(180deg); }
+.icon-btn:disabled { opacity: .35; cursor: default; }
+.entry-edit { display: flex; align-items: center; gap: 4px; padding: 6px 0; border-top: 1px solid var(--line); }
+.entry-edit input { width: 100%; }
+.note-toggle { min-height: 36px; gap: 4px; color: var(--muted); }
+.done-target .target { border-bottom: 0; padding-left: 30px; }
+.add-row { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+
+/* guides (#403) */
+.guide-text h3 { margin: 14px 0 6px; font-size: 15px; }
+.guide-text p { margin: 0 0 8px; }
+.guide-text ul, .guide-text ol { margin: 0 0 8px; padding-left: 20px; }
+.guide-text li::marker { color: var(--accent); }
+.service { padding: 10px 0; border-bottom: 1px solid var(--line); }

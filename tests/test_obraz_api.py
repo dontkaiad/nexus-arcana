@@ -283,7 +283,7 @@ def test_a_look_is_filled_field_by_field(api):
     listed, = api.get("/api/obraz/looks").json()["looks"]
     assert listed["scenario"] == "парк" and [e["free_text"] for e in listed["entries"]] == ["что угодно"]
     assert api.patch(url, json={"seasons": ["monsoon"]}).status_code == 422
-    assert api.patch(url, json={"title": "Другое"}).status_code == 422      # the formula and its name come from import
+    assert api.patch(url, json={"title": " "}).status_code == 422
     assert api.patch(url, json={}).status_code == 422
     assert api.patch("/api/obraz/looks/999999999", json={"notes": "x"}).status_code == 404
 
@@ -297,3 +297,74 @@ def test_somebody_elses_look_is_not_found(api):
         with get_engine().begin() as conn:
             for table in reversed(metadata.sorted_tables):
                 conn.execute(delete(table).where(table.c.user_id == other))
+
+
+def test_a_look_is_made_changed_and_deleted_by_hand(api):
+    coat = repo.create_item(MARK, {"type": "clothing", "name": "Пальто"})
+    made = api.post("/api/obraz/looks", json={
+        "title": "Город", "seasons": ["autumn"],
+        "entries": [{"item_id": coat["id"]}, {"free_text": "чёрные ботинки"}, {"purchase_no": 7}]})
+    assert made.status_code == 201 and made.json()["source_id"] is None
+    look_id = made.json()["id"]
+    listed, = api.get("/api/obraz/looks").json()["looks"]
+    assert [(e["item"] or {}).get("id") for e in listed["entries"]] == [coat["id"], None, None]
+    assert [e["free_text"] for e in listed["entries"]] == [None, "чёрные ботинки", None]
+
+    changed = api.patch(f"/api/obraz/looks/{look_id}", json={"title": "Город вечером", "entries": [{"free_text": "шарф"}]})
+    assert changed.status_code == 200 and changed.json()["title"] == "Город вечером"
+    listed, = api.get("/api/obraz/looks").json()["looks"]
+    assert [e["free_text"] for e in listed["entries"]] == ["шарф"] and listed["seasons"] == ["autumn"]
+
+    assert api.post("/api/obraz/looks", json={"title": ""}).status_code == 422
+    assert api.post("/api/obraz/looks", json={"title": "Пусто", "entries": [{}]}).status_code == 422
+    assert api.patch(f"/api/obraz/looks/{look_id}", json={"entries": [{"item_id": 999999999}]}).status_code == 404
+    assert api.delete(f"/api/obraz/looks/{look_id}").status_code == 200
+    assert api.delete(f"/api/obraz/looks/{look_id}").status_code == 404
+    assert repo.get_item(MARK, coat["id"]) is not None                    # the thing stays
+
+
+def test_a_changed_formula_makes_an_imported_look_the_owners(api):
+    look = repo.create_look(MARK, {"title": "Из капсулы"}, [{"free_text": "x"}])
+    with get_engine().begin() as conn:
+        conn.execute(repo.looks_t.update().where(repo.looks_t.c.id == look["id"]).values(trust="ai_generated"))
+    words = api.patch(f"/api/obraz/looks/{look['id']}", json={"notes": "только слова"}).json()
+    assert words["trust"] == "ai_generated"                                   # words alone keep the origin
+    formula = api.patch(f"/api/obraz/looks/{look['id']}", json={"entries": [{"free_text": "y"}]}).json()
+    assert (formula["trust"], formula["source_id"]) == ("stated", None)
+
+
+def test_somebody_elses_look_cannot_be_deleted_or_get_my_things(api):
+    other = "test-obraz-api-other"
+    look = repo.create_look(other, {"title": "Чужой"}, [{"free_text": "x"}])
+    theirs = repo.create_item(other, {"type": "clothing", "name": "Чужая вещь"})
+    try:
+        assert api.delete(f"/api/obraz/looks/{look['id']}").status_code == 404
+        assert api.post("/api/obraz/looks", json={"title": "Мой", "entries": [{"item_id": theirs["id"]}]}).status_code == 404
+        assert api.get("/api/obraz/looks").json()["looks"] == []
+    finally:
+        with get_engine().begin() as conn:
+            for table in reversed(metadata.sorted_tables):
+                conn.execute(delete(table).where(table.c.user_id == other))
+
+
+def test_a_thing_is_put_up_for_sale_with_its_price_and_place(api):
+    item = repo.create_item(MARK, {"type": "clothing", "name": "Парка"})
+    url = f"/api/obraz/items/{item['id']}"
+    sold = api.patch(url, json={"condition": "selling", "sale_price": 4500, "sale_currency": "₽", "sale_where": "Авито"}).json()
+    assert (sold["condition"], sold["sale_price"], sold["sale_currency"], sold["sale_where"]) == (
+        "selling", 4500, "RUB", "Авито")
+    back = api.patch(url, json={"condition": "in_use"}).json()
+    assert (back["condition"], back["sale_price"], back["sale_where"]) == ("in_use", 4500, "Авито")   # kept until cleared
+    cleared = api.patch(url, json={"sale_price": None, "sale_where": None}).json()
+    assert (cleared["sale_price"], cleared["sale_where"]) == (None, None)
+    assert api.patch(url, json={"sale_currency": "GBP"}).status_code == 422
+    assert api.patch(url, json={"sale_price": -1}).status_code == 422
+    assert api.patch(url, json={"sale_where": "x" * 121}).status_code == 422
+    api.patch(url, json={"condition": "selling"})
+    assert api.get("/api/obraz/summary").json()["owned"]["selling"] == 1
+
+
+def test_a_thing_for_sale_does_not_count_towards_the_plan():
+    base = {"state": "owned", "availability": None, "role": None}
+    assert repo._on_hand({**base, "condition": "in_use"})
+    assert not repo._on_hand({**base, "condition": "selling"})

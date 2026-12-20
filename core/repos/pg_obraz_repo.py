@@ -44,7 +44,7 @@ class NotFound(Exception):
 
 
 _LINE_LIMITS = {"name": 200, "brand": 120, "color": 80, "photo_public_id": 255, "volume": 60, "usage_frequency": 120,
-                "size": 60, "material": 200}
+                "size": 60, "material": 200, "sale_where": 120}
 _BLOCK_LIMITS = {"wear_notes": 2000, "care_notes": 2000, "why_this": 2000, "usage_notes": 2000, "notes": 4000,
                  "composition": 8000, "replace_when": 1000}
 _ATTRS_MAX = 50_000
@@ -179,9 +179,9 @@ def _item_values(values: Dict[str, Any]) -> Dict[str, Any]:
             if value is not None and not PRIORITY_MIN <= int(value) <= PRIORITY_MAX:
                 raise ValueError("bad priority")
             out[key] = value
-        elif key == "purchase_price":
+        elif key in ("purchase_price", "sale_price"):
             out[key] = _price(value)
-        elif key == "currency":
+        elif key in ("currency", "sale_currency"):
             out[key] = _currency(value)
         elif key in ("purchased_on", "opened_on", "expires_on", "source_id"):
             out[key] = value
@@ -836,12 +836,17 @@ def create_look(user_id: str, values: Dict[str, Any], entries: List[Dict[str, An
     return look
 
 
-_LOOK_PATCHABLE = ("scenario", "seasons", "weather", "notes")
+_LOOK_PATCHABLE = ("title", "scenario", "seasons", "weather", "notes")
+_LOOK_OWNED = ("title", "entries")              # a change to these makes the look the owner's
 
 
 def update_look(user_id: str, look_id: int, values: Dict[str, Any]) -> Optional[Dict[str, Any]]:
-    """The words around a formula: only the keys passed change, the formula itself stays."""
-    if not values or set(values) - set(_LOOK_PATCHABLE):
+    """Only the keys passed change. `entries` replaces the formula. A new title or formula makes the look the owner's
+    (no source), so a later import does not take it back."""
+    values = dict(values)
+    entries = values.pop("entries", None)
+    has_entries = entries is not None
+    if (not values and not has_entries) or set(values) - set(_LOOK_PATCHABLE):
         raise ValueError("nothing to change")
     own = (looks_t.c.id == look_id, looks_t.c.user_id == user_id)
     with _tx() as c:
@@ -849,8 +854,19 @@ def update_look(user_id: str, look_id: int, values: Dict[str, Any]) -> Optional[
         if current is None:
             return None
         checked = look_values({**current._mapping, **values})
+        change = {k: checked[k] for k in values}
+        if has_entries or "title" in values:
+            change.update(source_id=None, trust="stated")
+        if has_entries:
+            set_look_entries(c, user_id, look_id, entries)
         return _row(c.execute(update(looks_t).where(*own).values(
-            **{k: checked[k] for k in values}, updated_at=func.now()).returning(looks_t)).one())
+            **change, updated_at=func.now()).returning(looks_t)).one())
+
+
+def delete_look(user_id: str, look_id: int) -> bool:
+    """The look and its formula go; things stay, and wears marked through it keep their days."""
+    with get_engine().begin() as c:
+        return bool(c.execute(delete(looks_t).where(looks_t.c.id == look_id, looks_t.c.user_id == user_id)).rowcount)
 
 
 def list_looks(user_id: str) -> List[Dict[str, Any]]:
@@ -1008,8 +1024,8 @@ def remove_target(user_id: str, target_id: int) -> bool:
 
 
 def _on_hand(item: Dict[str, Any]) -> bool:
-    """There to be used: owned, not run out, not to be thrown away and not to be avoided."""
-    return item["state"] == "owned" and item["availability"] != "out" and item["condition"] != "discard" \
+    """There to be used: owned, not run out, not to be thrown away or sold and not to be avoided."""
+    return item["state"] == "owned" and item["availability"] != "out" and item["condition"] not in ("discard", "selling") \
         and item["role"] != "avoid"
 
 
