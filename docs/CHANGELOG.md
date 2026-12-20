@@ -8,6 +8,9 @@ Lists vN.x, Memory vN.x).
 
 ## [Unreleased]
 
+### Changed
+- 🪞 Гардероб для kai-mcp ([#413]): план гардероба и история «Надела» в выдаче; вещи идут по носке, без фильтров одной строкой каждая (обрезка больше не выкидывает то, что она носит); `owned` — только то, что в ходу, `selling` с ценой и площадкой и `discard` по запросу; ссылки вырезаются из всех текстов.
+
 ### Added
 - 🪞 Ателье: экран «Гайды» с гайдами по категориям и мастерами ([#403]); образы и рутины добавляются, правятся и удаляются в ателье, новое название или формула делают образ своим, импорт его не трогает ([#404]); состояние «продаю» с ценой и площадкой, такая вещь не засчитывается в план (миграция `a3c5e7f9b124`, [#405]). Перед добавлением вещи форма ателье, черновик импорта и превью фото в Nexus называют похожие вещи, которые уже есть ([#410]). Заметку импорта у пункта плана можно поправить или стереть ([#411]).
 
@@ -309,6 +312,7 @@ Lists vN.x, Memory vN.x).
 [#407]: https://github.com/dontkaiad/nexus-arcana/issues/407
 [#408]: https://github.com/dontkaiad/nexus-arcana/issues/408
 [#410]: https://github.com/dontkaiad/nexus-arcana/issues/410
+[#413]: https://github.com/dontkaiad/nexus-arcana/issues/413
 [#411]: https://github.com/dontkaiad/nexus-arcana/issues/411
 [#386]: https://github.com/dontkaiad/nexus-arcana/issues/386
 [#387]: https://github.com/dontkaiad/nexus-arcana/issues/387

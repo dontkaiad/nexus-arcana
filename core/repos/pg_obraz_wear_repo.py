@@ -123,6 +123,14 @@ def last_worn(user_id: str, item_ids: Optional[Iterable[int]] = None) -> Dict[in
         return {r.item_id: r.last for r in c.execute(q)}
 
 
+def wear_counts(user_id: str) -> Dict[int, Dict[str, Any]]:
+    """item id → {count, last}: how many days it was worn and the last of them; things never worn are absent."""
+    q = (select(wears_t.c.item_id, func.count().label("count"), func.max(wears_t.c.worn_on).label("last"))
+         .where(wears_t.c.user_id == user_id).group_by(wears_t.c.item_id))
+    with get_engine().connect() as c:
+        return {r.item_id: {"count": r.count, "last": r.last} for r in c.execute(q)}
+
+
 def wears_of(user_id: str, item: Dict[str, Any], today: date) -> Dict[str, Any]:
     """The wear block of a card. `item` is a card from pg_obraz_repo.item_card (its `cost` is used).
 
