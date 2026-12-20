@@ -65,6 +65,7 @@ class Memory:
     source_quote: str = ""            # провенанс факта о человеке (цитата / платформа / дата сообщения)
     source_platform: str = ""
     source_message_date: str = ""     # ISO yyyy-mm-dd
+    section_id: Optional[int] = None  # ADR-0058; None = not filed yet
 
 
 # ── Row → domain object ───────────────────────────────────────────────────────
@@ -93,6 +94,7 @@ def _row_to_memory(row) -> Memory:
         source_quote=getattr(row, "source_quote", None) or "",
         source_platform=getattr(row, "source_platform", None) or "",
         source_message_date=(getattr(row, "source_message_date", None) or "") and row.source_message_date.isoformat(),
+        section_id=getattr(row, "section_id", None),
     )
 
 

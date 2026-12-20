@@ -3228,6 +3228,7 @@ function NxMemory({ s, openAdhd, openClientFromPeople }) {
   const imported = useApi("/api/memory/import/groups");
   const [repeatsOpen, setRepeatsOpen] = useState(false); // повторы по всей Памяти
   const repeats = useApi("/api/memory/repeats/count");
+  const topics = useApi("/api/memory/topics");   // темы и разделы для выбора раздела факта
   // Разделы Памяти по субъекту: Я · Люди · Коты · Разное (счётчики из /api/memory/sections)
   const secs = useApi("/api/memory/sections");
   const [section, setSection] = useState(() => {
@@ -3256,6 +3257,18 @@ function NxMemory({ s, openAdhd, openClientFromPeople }) {
       alert("Не получилось удалить: " + e.message);
     } finally {
       setDeletingId(null);
+    }
+  };
+
+  const fileFact = async (m, code) => {
+    setPatchingId(m.id);
+    try {
+      await apiPatch(`/api/memory/${m.id}/section`, { code });
+      refetch();
+    } catch (e) {
+      alert("Не получилось: " + e.message);
+    } finally {
+      setPatchingId(null);
     }
   };
 
@@ -3457,7 +3470,7 @@ function NxMemory({ s, openAdhd, openClientFromPeople }) {
         const catEmojiOnly = m.cat ? String(m.cat).split(" ")[0] : "";
         const busy = deletingId === m.id || patchingId === m.id;
         const dim = m.isCurrent === false;
-        const sub = [m.key && !m.personId && `🔑 ${m.key}`, m.related && !m.personId && `👤 ${m.related}`]
+        const sub = [m.section?.label, m.key && !m.personId && `🔑 ${m.key}`, m.related && !m.personId && `👤 ${m.related}`]
           .filter(Boolean).join("  ·  ");
         const expanded = expandedId === m.id;
         return (
@@ -3533,6 +3546,23 @@ function NxMemory({ s, openAdhd, openClientFromPeople }) {
                 onClick={() => !busy && removeMemory(m)}
               />
             </div>
+            {expanded && (topics.data?.topics || []).length > 0 && (
+              <select
+                aria-label="Раздел факта"
+                value={m.section?.code || ""}
+                disabled={busy}
+                onChange={(e) => fileFact(m, e.target.value)}
+                style={{ marginTop: 6, width: "100%", padding: "6px 8px", borderRadius: 10, fontSize: fs(12),
+                  background: "transparent", color: s.text, border: `1px solid ${s.tS}55` }}
+              >
+                <option value="" disabled>Раздел не выбран</option>
+                {topics.data.topics.filter((t) => t.subject === (m.subject || "self")).map((t) => (
+                  <optgroup key={t.code} label={t.name}>
+                    {t.sections.map((x) => <option key={x.code} value={x.code}>{t.name} · {x.name}</option>)}
+                  </optgroup>
+                ))}
+              </select>
+            )}
           </Glass>
         );
       })}

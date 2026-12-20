@@ -47,3 +47,32 @@ def set_section(user_id: str, fact_id: int, section_id: int) -> None:
     with get_engine().begin() as c:
         c.execute(text("UPDATE memories SET section_id = :s, updated_at = now() WHERE id = :i AND user_id = :u"),
                   {"s": section_id, "i": fact_id, "u": user_id})
+
+
+def self_person_id(user_id: str):
+    with get_engine().connect() as c:
+        return c.execute(text("SELECT id FROM people WHERE user_id = :u AND is_self"), {"u": user_id}).scalar()
+
+
+def unfiled(user_id: str):
+    """Live facts of persons and cats without a section, for `scripts/memory_file_obvious.py`."""
+    with get_engine().connect() as c:
+        return c.execute(text(
+            "SELECT m.id, m.fact_text, m.key_name, m.category, m.cat_id, m.cat_block, m.person_id, "
+            "COALESCE(p.is_self, false) AS is_self FROM memories m LEFT JOIN people p ON p.id = m.person_id "
+            "WHERE m.user_id = :u AND m.section_id IS NULL AND NOT m.is_archived AND m.fact_text <> '' "
+            "AND m.review_status IN ('confirmed', 'pending') ORDER BY m.id"), {"u": user_id}).all()
+
+
+def file_facts(user_id: str, by_section: dict) -> int:
+    """{section_id: [fact ids]} in one transaction; a fact filed meanwhile is left alone."""
+    with get_engine().begin() as c:
+        return sum(c.execute(text("UPDATE memories SET section_id = :s WHERE id = ANY(:i) AND user_id = :u "
+                                  "AND section_id IS NULL"), {"s": s, "i": ids, "u": user_id}).rowcount
+                   for s, ids in by_section.items())
+
+
+def unfile(user_id: str, ids: list) -> int:
+    with get_engine().begin() as c:
+        return c.execute(text("UPDATE memories SET section_id = NULL WHERE id = ANY(:i) AND user_id = :u"),
+                         {"i": ids, "u": user_id}).rowcount

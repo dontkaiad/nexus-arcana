@@ -475,6 +475,13 @@ def effective_type(fact_text: str, stored: str) -> str:
     return query_parse.fact_type_from_text(fact_text) or stored
 
 
+# the kind of the section → the type of a fact; the other kinds say nothing about it
+_SECTION_TYPE_SQL = ("(SELECT CASE k.code WHEN 'likes' THEN 'likes' WHEN 'dislikes' THEN 'dislikes' "
+                     "WHEN 'important' THEN 'important' WHEN 'restriction' THEN 'important' END "
+                     "FROM memory_sections s JOIN memory_section_kinds k ON k.id = s.kind_id "
+                     "WHERE s.id = memories.section_id)")
+
+
 def _direct_facts(person_id: int, types: Sequence[str], user_id: str, topics=None) -> List[Memory]:
     """Подтверждённые факты человека нужных типов, важные первыми. Только общие фильтры чтения
     (confirmed, не tombstone, не rejected-человек, is_current, не archived). Тип — по тексту (лексикон),
@@ -494,7 +501,7 @@ def _direct_rows(col: str, ent_id: int, type_sql: str, types: Sequence[str], use
     if topics is not None:
         extra += topics.sql(params, user_id)
     sql = sa.text(f"""
-        SELECT id, {type_sql} AS t FROM memories
+        SELECT id, COALESCE({_SECTION_TYPE_SQL}, {type_sql}) AS t FROM memories
         WHERE {col} = :eid AND {_FILTERS_SQL} {extra}
         ORDER BY id
     """)

@@ -43,7 +43,8 @@ def _neighbourhood(subject) -> Tuple[str, Dict[str, Any]]:
     where, params = _subject(subject)
     where += " AND m.is_current"
     if subject.section_id:
-        where += " AND (m.section_id = :s OR m.section_id IS NULL)"
+        where += (" AND (m.section_id = :s OR m.section_id IS NULL "          # «общее» = nobody knows yet
+                  "OR m.section_id IN (SELECT id FROM memory_sections WHERE code = 'general'))")
         params["s"] = subject.section_id
     if subject.related_person_id:
         where += " AND (m.related_person_id = :rp OR m.related_person_id IS NULL)"

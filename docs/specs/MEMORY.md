@@ -210,6 +210,14 @@ as a new one. Budget, system and dictionary rows skip the path.
 (`core/memory_proposal_ui.py`). Undo never overwrites a fact edited since. MCP writes are undone through
 `mcp_memory_writes` instead. Deleting or erasing a fact deletes the proposals that hold its text.
 
+### Sections in reading
+
+The direct route for a person or a cat takes the type of a fact from the text, else from the kind of its section
+(`likes` / `dislikes` / `important`; `restriction` counts as important), else from the key. Answers about the owner do not
+use sections yet. The Mini App shows «тема · раздел» on a fact and changes it (`GET /api/memory/topics`,
+`PATCH /api/memory/{id}/section`). `scripts/memory_file_obvious.py` files the old facts that need no judgement (dry run by
+default).
+
 ### Embedding indexing (ADR-0020)
 
 Every write that reaches `PgMemoryRepo.add`/`.upsert` — not just
