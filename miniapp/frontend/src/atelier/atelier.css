@@ -363,6 +363,7 @@ a.tag, button.tag { min-height: 44px; }
 .rich-table th { text-align: left; font-family: var(--f-mono); font-size: 11px; font-weight: 500; letter-spacing: 0.12em;
   text-transform: uppercase; color: var(--muted); padding: 6px 8px; border-bottom: 1px solid var(--line-3); }
 .rich-table td { padding: 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+.rich-table th, .rich-table td { overflow-wrap: normal; word-break: normal; hyphens: auto; }
 
 /* ── looks: the things of a look in a row, photos where there are some ──── */
 .look-strip { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 16px 14px 46px; }

@@ -157,12 +157,21 @@ export function paletteLine(line) {
   const colon = text.indexOf(":");
   const role = colon > 0 ? text.slice(0, colon).trim() : "";
   let rest = colon > 0 ? text.slice(colon + 1).trim() : text;
-  let note = "";
+  const notes = [];
+  const second = rest.indexOf(":");                         // «Burgundy, Teal: топы, боди» — after it, where
+  if (second > 0) { notes.push(rest.slice(second + 1).trim()); rest = rest.slice(0, second).trim(); }
+  // a closing bracket is a note when it lists places («(низ, обувь)»); one or two words qualify the colour («Teal (петроль)»)
   const bracket = rest.match(/\(([^)]*)\)\s*$/);
-  if (bracket) { note = bracket[1].trim(); rest = rest.slice(0, bracket.index).trim(); }
-  const colors = rest.split(/,|\s+и\s+|\s+and\s+/).map((c) => c.trim()).filter(Boolean)
+  if (bracket && (bracket[1].includes(",") || bracket[1].trim().split(/\s+/).length > 2)) {
+    notes.unshift(bracket[1].trim()); rest = rest.slice(0, bracket.index).trim();
+  }
+  let colors = rest.split(/,|\s+и\s+|\s+and\s+/).map((c) => c.trim()).filter(Boolean)
     .map((c) => ({ name: c, hex: colorHex(c) }));
-  return { role, colors, note };
+  // words with no colour at the end («одна фактура на образ») are a note, not a colour
+  while (colors.length > 1 && !colors[colors.length - 1].hex && colors[colors.length - 1].name.split(/\s+/).length > 1) {
+    notes.unshift(colors.pop().name);
+  }
+  return { role, colors, note: notes.filter(Boolean).join("; ") };
 }
 
 /** Text of a profile section as blocks: Markdown tables become rows of cells, the rest paragraphs; **bold** is kept as

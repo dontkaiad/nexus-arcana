@@ -555,6 +555,12 @@ test("brand colour names get their swatches; a palette line splits into role, co
   assert.equal(line.note, "низ, верхняя одежда, обувь");
   assert.deepEqual(paletteLine("Не берём: Bone и светлое").colors.map((c) => c.name), ["Bone", "светлое"]);
   assert.deepEqual(paletteLine("хаки").colors.map((c) => c.hex), ["#A9A77C"]);
+  const face = paletteLine("Цвет у лица: Burgundy, Teal (петроль): топы, боди, майки");
+  assert.deepEqual(face.colors.map((c) => c.name), ["Burgundy", "Teal (петроль)"]);
+  assert.equal(face.note, "топы, боди, майки");
+  const metal = paletteLine("Металл: серебро, сталь, одна фактура на образ");
+  assert.deepEqual(metal.colors.map((c) => c.name), ["серебро", "сталь"]);
+  assert.equal(metal.note, "одна фактура на образ");
 });
 
 test("text blocks: a Markdown table becomes rows, bold stays marked, no HTML", () => {
