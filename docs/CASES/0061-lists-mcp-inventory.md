@@ -29,6 +29,8 @@ token equals no other service token, and every other MCP gate refuses it.
 | `undo` | Undoes one addition of this token, once, within 7 days: removes the rows it created; a row the owner has changed since (`updated_at` moved) stays. All changed → `changed`, 409; nothing left → `gone`. |
 
 - Narrow on purpose: no change or delete of an existing row, only the inventory type (no Shopping or Checklist), no Arcana.
+  (#445: the Arcana inventory is reachable under the practice token instead, ADR-0040, with the same journal; the lists undo
+  route only undoes `inventory_add` rows, the practice one only `arcana_inventory_add`.)
   Categories are the Nexus ones from `core.list_manager.LIST_CATEGORIES`; practice categories and barter are refused (barter
   never lives in `nexus_lists`). Default category «💳 Прочее»; `remind_days` follows `REMIND_DEFAULTS` as a hand addition does.
 - The body is strict (`extra=forbid`); text is one line without < or >, because the owner's message goes to Telegram as HTML.

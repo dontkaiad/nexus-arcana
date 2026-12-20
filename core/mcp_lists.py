@@ -5,12 +5,17 @@ The routes (miniapp/backend/routes/mcp_lists.py) and the «↩️ Отменит
 agent already knows what to write. The rules of the agent's channel: one line of text without < or > (the owner's message
 goes to Telegram as HTML), a category only from the Nexus list categories, at most ITEMS_MAX things per call. Names of
 things never go to logs or alerts: alerts carry the action, an id and a count.
+
+#445: the Arcana inventory (the practice tab) in the same shape, for the practice token: its own categories, no barter, and
+a name or note that matches a client name is refused, as a practice title is (ADR-0040).
 """
 from __future__ import annotations
 
 import html
-from typing import Any, Dict, List, Optional
+from datetime import date
+from typing import Any, Dict, Iterable, List, Optional
 
+from core import mcp_practice                     # the client-name rule of practice titles (ADR-0040)
 from core.list_manager import LIST_CATEGORIES, REMIND_DEFAULTS
 from core.mcp_memory import McpMemoryError, send_alert  # noqa: F401 — send_alert: the same line format in the log group
 from core.obraz_write import line
@@ -26,6 +31,10 @@ _NAMES_IN_MESSAGE = 15
 
 # Nexus categories only: practice supplies live in Arcana, barter is never in nexus_lists.
 CATEGORIES = tuple(c for c in LIST_CATEGORIES if c not in ("🕯️ Расходники", "🌿 Травы/Масла", "🃏 Карты/Колоды", "🔄 Бартер"))
+# The Arcana inventory tab's categories (miniapp/backend/routes/arcana_inventory.py ARCANA_INV_CATEGORIES); never barter.
+ARCANA_CATEGORIES = ("🕯️ Расходники", "🌿 Травы/Масла", "🃏 Карты/Колоды", "💳 Прочее")
+# the action of each journal row by the token that may undo it
+NEXUS_ACTIONS, ARCANA_ACTIONS = (repo.NEXUS_ADD,), (repo.ARCANA_ADD,)
 
 UNDO_WORDS = {
     "undone": "↩️ Отменено",
@@ -69,9 +78,50 @@ def add_inventory(user_id: str, items: List[Dict[str, Any]]) -> Dict[str, Any]:
             "_names": [a["name"] for a in res["added"]]}
 
 
-def undo(user_id: str, write_id: int) -> Dict[str, Any]:
-    """One undo for the route and the button."""
-    return repo.undo(user_id, int(write_id))
+def undo(user_id: str, write_id: int, actions: Optional[tuple] = None) -> Dict[str, Any]:
+    """One undo for the routes and the button. A route passes the actions of its own token; the button passes none."""
+    return repo.undo(user_id, int(write_id), actions=actions)
+
+
+# ── the Arcana inventory (#445) ──────────────────────────────────────────────
+
+def _clean_arcana_item(raw: Dict[str, Any], client_names: Iterable[str]) -> Dict[str, Any]:
+    name = line(raw.get("name"), "name")
+    if not name:
+        raise McpMemoryError(422, "bad_name", "name is empty")
+    category = raw.get("category") or DEFAULT_CATEGORY
+    if category not in ARCANA_CATEGORIES:
+        raise McpMemoryError(422, "bad_category", f"category is one of: {', '.join(ARCANA_CATEGORIES)}")
+    quantity = raw.get("quantity")
+    if quantity is not None and not (0 < float(quantity) <= 10000):
+        raise McpMemoryError(422, "bad_quantity", "quantity is above 0 and at most 10000")
+    note = line(raw.get("note"), "note")
+    names = list(client_names)
+    for text in (name, note):
+        if text and mcp_practice.title_has_client_name(text, names):
+            raise McpMemoryError(422, "client_name", "a name or note matches a client name; write it without the name")
+    expires = raw.get("expires_at")
+    if expires is not None and not isinstance(expires, date):
+        raise McpMemoryError(422, "bad_expires_at", "expires_at is a date YYYY-MM-DD")
+    return {"name": name, "category": category, "quantity": quantity, "note": note, "expires_at": expires,
+            "remind_days": REMIND_DEFAULTS.get(category)}
+
+
+def list_arcana_inventory(user_id: str, query: Optional[str] = None, limit: int = 200) -> Dict[str, Any]:
+    query = line(query, "query")
+    limit = max(1, min(int(limit), READ_LIMIT_MAX))
+    items = repo.arcana_inventory(user_id, query, limit)
+    return {"items": items, "count": len(items)}
+
+
+def add_arcana_inventory(user_id: str, items: List[Dict[str, Any]], client_names: Iterable[str]) -> Dict[str, Any]:
+    if not items or len(items) > ITEMS_MAX:
+        raise McpMemoryError(422, "bad_items", f"give 1..{ITEMS_MAX} things")
+    names = list(client_names)
+    clean = [_clean_arcana_item(i, names) for i in items]
+    res = repo.add_arcana_inventory(user_id, clean)
+    return {"undo_id": res["write_id"], "added": res["added"], "skipped_existing": res["skipped_existing"],
+            "_names": [a["name"] for a in res["added"]]}
 
 
 def public(result: Dict[str, Any]) -> Dict[str, Any]:
@@ -81,11 +131,12 @@ def public(result: Dict[str, Any]) -> Dict[str, Any]:
 
 # ── texts ────────────────────────────────────────────────────────────────────
 
-def chat_text(names: List[str]) -> str:
+def chat_text(names: List[str], *, arcana: bool = False) -> str:
     shown = ", ".join(html.escape(n) for n in names[:_NAMES_IN_MESSAGE])
     rest = len(names) - _NAMES_IN_MESSAGE
     tail = f" и ещё {rest}" if rest > 0 else ""
-    return f"📦 Claude добавил в инвентарь ({len(names)}): {shown}{tail}"
+    where = "инвентарь Арканы" if arcana else "инвентарь"
+    return f"📦 Claude добавил в {where} ({len(names)}): {shown}{tail}"
 
 
 def undo_keyboard(write_id: int) -> dict:
@@ -103,10 +154,10 @@ def undo_words(res: Dict[str, Any]) -> str:
     return UNDO_WORDS[res["outcome"]]
 
 
-def alert_written(write_id: int, count: int) -> str:
+def alert_written(write_id: int, count: int, action: str = repo.NEXUS_ADD) -> str:
     """To the log group: the action, an id and a count only."""
-    return f"🤖 Claude, инвентарь: inventory_add #{int(write_id)} ({int(count)})"
+    return f"🤖 Claude, инвентарь: {action} #{int(write_id)} ({int(count)})"
 
 
-def alert_undone(write_id: int, removed: int) -> str:
-    return f"🤖 Отменено, инвентарь: inventory_add #{int(write_id)} ({int(removed)})"
+def alert_undone(write_id: int, removed: int, action: str = repo.NEXUS_ADD) -> str:
+    return f"🤖 Отменено, инвентарь: {action} #{int(write_id)} ({int(removed)})"

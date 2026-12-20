@@ -50,7 +50,8 @@ nexus_lists = Table(
     Column("updated_at",     TIMESTAMP(timezone=True), server_default=text("now()")),
 )
 
-# Inventory additions an agent made over the MCP lists token (ADR-0061, migration c7e9a1b3d5f2): the ids of the rows it
+# Inventory additions an agent made over MCP (ADR-0061, migration c7e9a1b3d5f2; Arcana inventory #445, e3b5d7f9a1c4): the
+# action (inventory_add for nexus_lists, arcana_inventory_add for arcana_inventory) and the ids of the rows it
 # created. The undo works only on these rows, once, for 7 days.
 nexus_lists_mcp_writes = Table(
     "nexus_lists_mcp_writes",

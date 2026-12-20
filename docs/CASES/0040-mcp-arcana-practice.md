@@ -6,7 +6,8 @@
 - **Code conforms to:** `miniapp/backend/mcp_practice_auth.py`, `miniapp/backend/routes/mcp_practice.py`, `core/mcp_practice.py`,
   `arcana/repos/pg_works_repo.py` (`create_personal`, `_slot_fields`), `miniapp/backend/auth.py` (`current_user_id`),
   `miniapp/backend/mcp_read_auth.py` and `mcp_write_auth.py` (token separation), `core/config.py`, `.env.example`,
-  `tests/test_mcp_practice.py`
+  `tests/test_mcp_practice.py`; #445: `miniapp/backend/routes/mcp_arcana_inventory.py`, `core/mcp_lists.py`,
+  `core/repos/pg_nexus_lists_mcp_repo.py`, `tests/test_mcp_arcana_inventory.py`
 - Update this ADR in the same PR that changes what MCP may write to Arcana.
 
 ## Context
@@ -23,7 +24,7 @@ One **new** route under a **separate** write token. The existing routes stay clo
 
 | Rule | Detail |
 |---|---|
-| Scope | Only `POST /api/mcp/practice`. A test walks **all** routes of the app with the practice token and fails if anything else answers differently from a request without the header; the read and write MCP tokens open nothing new and not this route; the practice token opens neither of their routes. |
+| Scope | Only `POST /api/mcp/practice`, and since #445 the Arcana inventory routes below. A test walks **all** routes of the app with the practice token and fails if anything else answers differently from a request without the header; the read and write MCP tokens open nothing new and not this route; the practice token opens neither of their routes. |
 | Token | `MCP_PRACTICE_TOKEN` (at least 32 characters) and `MCP_PRACTICE_OWNER_TG_ID` (must be in `ALLOWED_TELEGRAM_IDS`). Off when unset, short, or **equal to any other service token** (cats read, sitter lists, care write, care period, cats write, booking service, `MCP_READ_TOKEN`, `MCP_WRITE_TOKEN`); the read and write MCP gates check the practice token too. `hmac.compare_digest`; never logged. |
 | Bearer mandatory | No fall-through to `initData` or the cookie. Failed attempts are counted per IP in the gate's own window: more than 10 in 60 s gives 429, also for the right token, until the window clears. |
 | Identity | Always `MCP_PRACTICE_OWNER_TG_ID`; the work gets the owner's `user_id` (no `user_id`: 409, nothing written, because a work with an empty owner is visible to everybody in the booking busy view). |
@@ -83,6 +84,18 @@ letters or a client named only by a description; it is a guard against slips, no
 - **Allow `reminder` now:** it would be saved but not delivered until a restart. Left for a separate change that first gives the API
   process a way to reach the Arcana scheduler (or adds a sweep to the Arcana bot).
 - **Refuse by `client_id IS NULL` instead of by construction:** no, the field is never accepted at all.
+
+### The Arcana inventory under the same token (#445)
+
+The practice tab's inventory is part of the practice domain, so the practice token reads and adds to it and no other token does
+(the Nexus inventory stays under `MCP_LISTS_TOKEN`, ADR-0061). Routes `POST /api/mcp/practice/inventory` (read: inventory type,
+not archived, barter left out because it names sessions and rituals), `…/inventory/add` (1..30 rows: name, quantity, an Arcana
+category, note, expiry; a name already there is skipped; a name or note matching a client name is refused with the same matcher
+as a title, and a failed client read writes nothing) and `…/inventory/undo` (this token's own additions only, 7 days, rows the
+owner changed since stay). No change or delete of existing rows, no barter, no shopping or checklist rows, no works. The journal
+is `nexus_lists_mcp_writes` with action `arcana_inventory_add` (migration `e3b5d7f9a1c4`). Unlike a practice, an addition is
+told to the owner in Nexus («📦 Claude добавил в инвентарь Арканы …») with «↩️ Отменить», as in ADR-0061: a batch of rows is
+worth one look and one undo. 50 additions and 50 undos a day.
 
 ## Consequences
 
