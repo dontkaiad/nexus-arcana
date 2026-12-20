@@ -627,6 +627,8 @@ about in the bot, never merged silently.
 Step 1 of the consolidation, the section of every fact, is `scripts/memory_place.py` (`core/memory_place.py`): it
 compares the sections of saved answers of earlier runs (free), shows where they disagree, and places with the model
 (batches of up to 40 facts of one subject) only the facts of the chosen scope. Nothing is written to Memory.
+The prompt lists every section with a one-line definition and an invented example (`core/memory_place_guide.py`)
+and states the borders where sections are confused; the answer is compared with the facts earlier runs agreed on.
 
 ## Repeated statements (ADR-0056)
 

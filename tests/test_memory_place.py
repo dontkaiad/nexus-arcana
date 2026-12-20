@@ -139,3 +139,46 @@ def test_pricing_and_placing_the_rest(facts, monkeypatch, tmp_path):
     assert path.stat().st_mode & 0o777 == 0o600
     with pytest.raises(SystemExit):
         asyncio.run(script.place_rest(todo, sections(), "claude-haiku-5-5", str(path)))
+
+
+def test_every_section_has_a_definition_and_an_invented_example():
+    from core import memory_place_guide as guide
+    every = {code for kind in (cons.SELF, cons.PERSON, cons.CAT) for code in cons.open_codes(sections(), kind)}
+    assert not every - set(guide.GUIDE), sorted(every - set(guide.GUIDE))
+    assert not set(guide.GUIDE) - every - set(place.PSEUDO), sorted(set(guide.GUIDE) - every - set(place.PSEUDO))
+    for code, (what, example) in guide.GUIDE.items():
+        assert what and example and "\n" not in what + example, code
+
+
+def test_the_prompt_lists_definitions_examples_and_the_borders(facts):
+    friend, ids = facts
+    rows = cons.load_facts(USER, ids=ids)
+    system, user = place.prompt(cons.PERSON, "Пончик", rows, sections(), __import__("datetime").date(2026, 1, 1))
+    assert "person.who — Человек → кто это: кем человек приходится Кай сейчас" in system
+    assert "Пример: «Марк — коллега Кай по проекту»" in system
+    assert "relationships.feelings" in system and "«общее» ставь только если" in system
+    assert "«Еда → любит» — конкретная еда или напиток" in system
+    assert "food.likes" not in system, "a person's card is not offered the owner's sections"
+    own, _ = place.prompt(cons.SELF, "", rows, sections(), __import__("datetime").date(2026, 1, 1))
+    assert "food.likes — Еда → любит: конкретная еда или напиток" in own and "drop.app — описание" in own
+    assert user.splitlines()[0].startswith("Субъект: человек «Пончик»") and f"{ids[0]} | любит груши" in user
+
+
+def test_the_new_placement_is_compared_with_what_the_runs_agreed_on(facts):
+    friend, (likes, food, work, feel) = facts
+    runs = {r: saved([likes, food, work], old({"ids": [likes], "section": "person.likes"},
+                                             {"ids": [food], "section": "person.food"},
+                                             {"ids": [work], "section": "person.work"})) for r in ("a", "b")}
+    runs["b"] = saved([likes, food, work], new({"ids": [likes], "section": "person.likes"},
+                                               {"ids": [food], "section": "person.food"},
+                                               {"ids": [work], "section": "person.general"}))
+    said, subjects = place.votes(runs)
+    rows = {r.id: r for r in cons.load_facts(USER, ids=[likes, food, work])}
+    _, _, groups = place.compare(said, subjects, rows, sections(), ["a", "b"])
+    placed = {str(likes): {"section": "person.likes"}, str(food): {"section": "person.dislikes"},
+              str(work): {"section": "person.who"}}
+    report, numbers = place.against(placed, groups, rows, sections())
+    assert (numbers["agreed"], numbers["same"], numbers["differs"]) == (2, 1, 1)
+    assert (numbers["disputed"], numbers["joined_a_run"], numbers["joined_none"]) == (1, 0, 1)
+    assert f"#{food}: не ест лук" in report and "пробы сошлись: Человек → еда и аллергии" in report
+    assert "теперь: Человек → не любит" in report

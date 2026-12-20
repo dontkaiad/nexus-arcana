@@ -4,6 +4,7 @@
     --from A.json B.json …   compare the sections of saved answers (free) and write the report (mode 600, private)
     --price-rest             exact price of placing the facts of --scope (counts tokens, no generation)
     --place-rest FILE        place them with the model (PAID, only after the owner's yes); writes FILE (mode 600)
+    --placed FILE            compare such a file with the old runs (free)
 Nothing is written to Memory.
 
     python -m scripts.memory_place --tg-id 123 --from a.json b.json c.json --report r.md --price-rest
@@ -27,7 +28,7 @@ from core import memory_consolidate as cons, memory_place as place, models  # no
 from core.claude_client import LLMUnavailable, ask_claude, count_input_tokens  # noqa: E402
 from core.repos import pg_memory_taxonomy_repo  # noqa: E402
 
-MAX_OUTPUT = 8000
+MAX_OUTPUT = 5000
 
 
 def private(path: str, value: str) -> None:
@@ -118,6 +119,13 @@ async def run(a) -> int:
     todo = calls(uncovered, rows, subjects)
     if a.place_rest:
         print(await place_rest(todo, sections, model, a.place_rest))
+    placed_path = a.place_rest or a.placed
+    if placed_path:
+        with open(placed_path, encoding="utf-8") as f:
+            placed = json.load(f)["placed"]
+        again, numbers = place.against(placed, groups, rows, sections)
+        private(a.report, text + "\n" + again)
+        print("новая раскладка против прежних проб: " + ", ".join(f"{k} {v}" for k, v in numbers.items()))
     elif a.price_rest:
         print(await price(todo, sections, model))
         print("\nОЦЕНКА: модель не запускалась, ничего не записано.")
@@ -133,6 +141,7 @@ def main(argv=None) -> int:
                     help="which facts the model places: nobody's, the ones the runs disagree on, or all")
     ap.add_argument("--price-rest", action="store_true")
     ap.add_argument("--place-rest", metavar="FILE")
+    ap.add_argument("--placed", metavar="FILE", help="compare an earlier --place-rest answer with the old runs (free)")
     a = ap.parse_args(argv)
     logging.basicConfig(level=logging.ERROR)
     return asyncio.run(run(a))

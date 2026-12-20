@@ -12,16 +12,21 @@ from datetime import date
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from core import memory_consolidate as cons
+from core import memory_place_guide as guide
 
 BATCH = 40                                   # facts per model call
 PSEUDO = (cons.DROP_APP, cons.CARE_ITEM, cons.CARE_ROUTINE)
-_RULES = cons.SYSTEM[cons.SYSTEM.index("section — один код"): cons.SYSTEM.index("Ответ — только JSON")]
+_RULES = cons.SYSTEM[cons.SYSTEM.index("- аллергия на еду"): cons.SYSTEM.index("Ответ — только JSON")]
 
 SYSTEM = """Ты раскладываешь записи памяти Кай по разделам. Все записи — об одном субъекте, он назван в начале.
 По одной записи — один раздел. Текст записей не меняй, ничего не объединяй и не пропускай: каждый номер ровно один раз.
 Интимные и сексуальные подробности — обычные факты: раскладывай по разделам, не отклоняй.
 
-""" + _RULES + """Ответ — только JSON без пояснений и markdown:
+section — один код из списка (после двоеточия — что в раздел кладут и пример):
+{sections}
+""" + _RULES + "\n" + guide.BORDERS + """
+
+Ответ — только JSON без пояснений и markdown:
 {{"placed": [{{"id": 1, "section": "...", "about": "", "whose": "", "new_section": "", "name": "", "steps": []}}]}}"""
 
 
@@ -67,6 +72,40 @@ def valid_codes(sections: Dict[str, Any], kind: str) -> set:
     return set(cons.open_codes(sections, kind)) | set(PSEUDO)
 
 
+def against(placed: Dict[str, Any], groups: Dict[str, Any], rows: Dict[int, Any], sections: Dict[str, Any]) -> Tuple[str, Dict[str, int]]:
+    """The new placement against the old runs: where it differs from the facts they agreed on (the report is private)."""
+    agreed, voters = groups["agreed"], groups["voters"]
+    new = {int(i): v["section"] for i, v in placed.items()}
+    same = [i for i in agreed if new.get(i) == agreed[i]]
+    differs = [i for i in agreed if i in new and new[i] != agreed[i]]
+    disputed = [i for i, v in voters.items() if len(set(v.values())) > 1 and i in new]
+    with_a_run = [i for i in disputed if new[i] in voters[i].values()]
+    nothing = [i for i in rows if i not in new]
+    general = sum(1 for c in new.values() if c.endswith(".general"))
+    old_general = sum(1 for v in voters.values() for c in v.values() if c.endswith(".general"))
+    numbers = {"agreed": len(agreed), "same": len(same), "differs": len(differs), "disputed": len(disputed),
+               "joined_a_run": len(with_a_run), "joined_none": len(disputed) - len(with_a_run), "nothing": len(nothing),
+               "general_new": general, "general_old": old_general}
+    out = ["# Новая раскладка против прежних проб", "",
+           f"- согласных фактов было: {len(agreed)}; новая раскладка с ними совпала: {len(same)}, разошлась: {len(differs)}",
+           f"- спорных фактов: {len(disputed)}; новый раздел совпал с каким-то из прежних ответов: {len(with_a_run)}, "
+           f"ни с одним: {len(disputed) - len(with_a_run)}",
+           f"- без ответа модели: {len(nothing)}",
+           f"- в «общее» новая раскладка поставила {general} из {len(new)}", "",
+           f"## Расходится с тем, на чём пробы сошлись: {len(differs)}"]
+    for i in differs:
+        out += ["", f"#{i}: {rows[i].fact_text[:200]}", f"  - пробы сошлись: {label(agreed[i], sections)}",
+                f"  - теперь: {label(new[i], sections)}"]
+    out += ["", f"## Спорные, где новый ответ не совпал ни с одной пробой: {len(disputed) - len(with_a_run)}"]
+    for i in disputed:
+        if i not in with_a_run:
+            out += ["", f"#{i}: {rows[i].fact_text[:200]}"] + [f"  - {run}: {label(c, sections)}" for run, c in voters[i].items()]
+            out.append(f"  - теперь: {label(new[i], sections)}")
+    if nothing:
+        out += ["", f"## Модель не ответила: {len(nothing)}"] + [f"  - #{i}: {rows[i].fact_text[:140]}" for i in nothing]
+    return "\n".join(out) + "\n", numbers
+
+
 def kind_of(row) -> str:
     if row.cat_id:
         return cons.CAT
@@ -80,14 +119,15 @@ def label(code: str, sections: Dict[str, Any]) -> str:
 
 def compare(said: Dict[int, Dict[str, str]], subjects: Dict[int, str], rows: Dict[int, Any], sections: Dict[str, Any],
             runs: Sequence[str]) -> Tuple[str, Dict[str, Any], Dict[str, Dict[str, List[int]]]]:
-    """→ (the report, the numbers, {"uncovered" | "disputed" | "all": {kind: ids}}). The report holds fact texts: private."""
+    """→ (the report, the numbers, groups). groups: "uncovered" | "disputed" | "all" → {kind: ids}; "agreed" → {id: section}
+    of the facts two runs or more placed alike; "voters" → {id: {run: section}}. The report holds fact texts: private."""
     good: Dict[int, Dict[str, str]] = {}
     for i, row in rows.items():
         ok = valid_codes(sections, kind_of(row))
         good[i] = {run: code for run, code in said.get(i, {}).items() if code in ok}
     stats: Dict[str, Any] = {"facts": len(rows), "by_votes": {}, "agree": 0, "same_topic": 0, "different_topic": 0, "single": 0}
     per: Dict[str, Dict[str, int]] = {}
-    split, agreed, uncovered, disputed, everything = [], {}, {}, {}, {}
+    split, agreed, uncovered, disputed, everything, agreed_map = [], {}, {}, {}, {}, {}
     confused: Counter = Counter()
     for i, row in sorted(rows.items()):
         voters = good[i]
@@ -118,6 +158,8 @@ def compare(said: Dict[int, Dict[str, str]], subjects: Dict[int, str], rows: Dic
             confused.update(" ↔ ".join(pair) for pair in itertools.combinations(sorted(codes), 2))
         else:
             agreed.setdefault(codes.copy().pop(), []).append(i)
+            if len(voters) > 1:
+                agreed_map[i] = next(iter(codes))
 
     out = ["# Шаг 1: раскладка по разделам из сохранённых проб", "",
            f"Проб: {len(runs)} ({', '.join(runs)}). Фактов: {len(rows)}. Модель не вызывалась.", "",
@@ -136,7 +178,8 @@ def compare(said: Dict[int, Dict[str, str]], subjects: Dict[int, str], rows: Dic
     out += ["", f"## Раздел один у всех, кто ответил: {sum(len(v) for v in agreed.values())}"]
     for code, ids in sorted(agreed.items(), key=lambda p: label(p[0], sections)):
         out += ["", f"### {label(code, sections)} ({len(ids)})"] + [f"  - #{i}: {rows[i].fact_text[:140]}" for i in ids]
-    return "\n".join(out) + "\n", stats, {"uncovered": uncovered, "disputed": disputed, "all": everything}
+    return "\n".join(out) + "\n", stats, {"uncovered": uncovered, "disputed": disputed, "all": everything,
+                                           "agreed": agreed_map, "voters": good}
 
 
 # ── the model, for what nobody placed ────────────────────────────────────────
@@ -146,7 +189,8 @@ def batches(ids: Sequence[int], size: int = BATCH) -> List[List[int]]:
 
 
 def prompt(kind: str, name: str, facts: Sequence[Any], sections: Dict[str, Any], today: date) -> Tuple[str, str]:
-    lines = [f"  {code} — {sections[code].topic_name} → {sections[code].name}" for code in cons.open_codes(sections, kind)]
+    lines = [guide.line(code, sections[code].topic_name, sections[code].name) for code in cons.open_codes(sections, kind)]
+    lines += [guide.line(code, "", "") for code in PSEUDO] if kind == cons.SELF else []
     subject = {cons.SELF: "сама Кай, владелица памяти", cons.PERSON: f"человек «{name}»", cons.CAT: f"кот «{name}»"}[kind]
     user = [f"Субъект: {subject}. Сегодня {today.isoformat()}.", ""] + [f"{f.id} | {f.fact_text}" for f in facts]
     return SYSTEM.format(sections="\n".join(lines)), "\n".join(user)
