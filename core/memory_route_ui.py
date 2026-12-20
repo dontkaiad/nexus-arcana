@@ -12,6 +12,7 @@ from aiogram import F
 from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
 
 from core import memory as mem
+from core import memory_proposal_ui
 from core import pending_kv
 from core.people import RELATIONS
 
@@ -54,6 +55,9 @@ def _done_text(res: dict, verb: str) -> str:
     if res["kind"] != "memory":
         return "⚠️ Ошибка записи в базу"
     where = f" → {res['person_name']}" if res.get("person_name") else " → Разное"
+    changed = memory_proposal_ui.note(res)
+    if changed:
+        return changed
     if res.get("duplicate"):
         return f"🧠 Уже знаю{where}: {res['fact']}"
     return f"🧠 {verb}{where}: {res['fact']}"
@@ -92,7 +96,7 @@ async def on_callback(call: CallbackQuery, verb: str = "Запомнил") -> No
     else:                                               # mr:no → Разное
         res = await mem.finish_route(user_id, st, {"misc": True})
     pending_kv.delete(uid, KIND)
-    await call.message.edit_text(_done_text(res, verb))
+    await call.message.edit_text(_done_text(res, verb), reply_markup=memory_proposal_ui.markup(res))
 
 
 def register(router, verb: str = "Запомнил") -> None:

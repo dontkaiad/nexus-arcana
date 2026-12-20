@@ -21,7 +21,7 @@ from core.people import (
 from core.repos.pg_memory_repo import PgMemoryRepo, bot_to_scope
 from core.repos import pg_client_links as client_links
 from core.repos import pg_people_repo as repo
-from core import self_dedup
+from core import memory_proposal_ui, memory_write, self_dedup
 from core.memory_subjects import SELF_CATEGORIES
 from core.user_manager import get_user_id
 
@@ -449,14 +449,23 @@ async def add_fact(person_id: int, body: FactBody, tg_id: int = Depends(current_
         raise HTTPException(status_code=404, detail="person not found")
     key = "person_%d_%s_%s" % (person_id, body.type, fact_hash(text_))
     # текст без префикса «Имя: » — имя рисуется из person
-    mid, _ = await PgMemoryRepo().upsert(
-        text_, key, "👥 Люди", bot_to_scope("☀️ Nexus"),
-        related_to_str(p["name"], p.get("aliases") or []), "manual", user_id,
-        person_id=person_id, review_status="confirmed",
-    )
-    await asyncio.to_thread(repo.set_fact_status, user_id, person_id, int(mid), "confirmed")
+    async def write():
+        mid, was_updated = await PgMemoryRepo().upsert(
+            text_, key, "👥 Люди", bot_to_scope("☀️ Nexus"),
+            related_to_str(p["name"], p.get("aliases") or []), "manual", user_id,
+            person_id=person_id, review_status="confirmed",
+        )
+        await asyncio.to_thread(repo.set_fact_status, user_id, person_id, int(mid), "confirmed")
+        return mid, was_updated
+
+    me = await asyncio.to_thread(repo.find_self, user_id)
+    mine = bool(me) and me["id"] == person_id
+    st = await memory_write.store(
+        user_id, text_, write, kind="self" if mine else "person", person_id=person_id, category="👥 Люди", key=key,
+        proposed="" if mine or body.type == "other" else f"person.{body.type}")
+    await memory_proposal_ui.tell(tg_id, st)
     p = await asyncio.to_thread(repo.get_person, user_id, person_id)
-    return {"ok": True, "fact_id": int(mid), "counts": p["counts"]}
+    return {"ok": True, "fact_id": int(st.memory_id), "counts": p["counts"], "outcome": st.outcome}
 
 
 class FactTypeBody(BaseModel):
@@ -475,6 +484,9 @@ async def set_fact_type(person_id: int, fact_id: int, body: FactTypeBody,
         raise HTTPException(status_code=404, detail="fact not found")
     if res == "conflict":
         raise HTTPException(status_code=409, detail="same fact already has this type")
+    me = await asyncio.to_thread(repo.find_self, user_id)
+    if not (me and me["id"] == person_id):
+        await memory_write.refile(user_id, fact_id, code="person." + ("general" if body.type == "other" else body.type))
     p = await asyncio.to_thread(repo.get_person, user_id, person_id)
     return {"ok": True, "fact_id": fact_id, "type": body.type, "counts": p["counts"]}
 

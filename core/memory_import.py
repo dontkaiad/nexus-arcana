@@ -29,7 +29,7 @@ from core.people import fact_hash, guess_fact_type, norm_forms, owner_fact, stri
 from core.rag import _embed, _vec_literal
 from core.repos import pg_cats_repo, pg_people_repo
 from core.repos.memories_table import memories
-from core import memory_repeats
+from core import memory_repeats, memory_taxonomy, memory_write
 from core.repos import pg_memory_repeats_repo
 from core.self_dedup import DEFAULT_THRESHOLD, clusters, polarity
 
@@ -241,7 +241,8 @@ class Plan:
 def build_plan(user_id: str, facts: Sequence[Dict[str, Any]],
                embed: Optional[Callable[[List[str]], List[List[float]]]] = None,
                judge: Optional[memory_repeats.Ask] = None) -> Plan:
-    """`judge` (the model) turns on the check of ADR-0056: a row that says what Memory already says is not written."""
+    """`judge` (the model) turns on the check of ADR-0056: a row that says what Memory already says is not written.
+    Every row gets a section by code; nothing of an import changes a confirmed fact by itself (ADR-0058 §9)."""
     embed = embed or (lambda texts: _embed(texts, input_type="document"))
     plan = Plan()
     existing = _existing_texts(user_id)
@@ -251,6 +252,7 @@ def build_plan(user_id: str, facts: Sequence[Dict[str, Any]],
             {"u": user_id})}
     subjects: Dict[Tuple[str, str], Subject] = {}
     fresh: List[Dict[str, Any]] = []
+    sections = None
     for row in facts:
         about, fact = row["about"], (row["fact"] or "").strip()
         quote = row["original"] or ""
@@ -273,7 +275,10 @@ def build_plan(user_id: str, facts: Sequence[Dict[str, Any]],
         if category != row["category"]:
             plan.moved.append((row["category"], category))
             row = {**row, "category": category}
-        fresh.append({"row": row, "subject": subject, "key": key, "vector": None})
+        sections = sections if sections is not None else memory_write.load_sections()
+        code = memory_taxonomy.choose(subject.kind, fact, memory_taxonomy.open_to(sections, subject.kind), category=category)
+        fresh.append({"row": row, "subject": subject, "key": key, "vector": None,
+                      "section_id": sections[code].id if code else None})
 
     if judge and fresh:
         fresh = _without_repeats(user_id, fresh, plan, embed, judge)
@@ -303,16 +308,19 @@ def _without_repeats(user_id: str, fresh: List[Dict[str, Any]], plan: Plan, embe
         async def one(item):
             async with gate:
                 subject = item["subject"]
-                return await memory_repeats.check(user_id, item["row"]["fact"].strip(), person_id=subject.person_id,
-                                                  cat_id=subject.cat_id, category=item["row"]["category"], embed=embed, ask=judge)
+                return await memory_write.decide(
+                    user_id, item["row"]["fact"].strip(), kind=subject.kind, person_id=subject.person_id,
+                    cat_id=subject.cat_id, category=item["row"]["category"], trusted=False, status="pending",
+                    embed=embed, ask=judge)
         return await asyncio.gather(*(one(item) for item in fresh))
 
     left = []
     for item, verdict in zip(fresh, asyncio.run(seen())):
-        if verdict.kind == "same":
-            plan.repeats.append({"n": item["row"]["n"], "id": verdict.fact_id, "sources": list(item["row"]["sources"] or [])})
+        if verdict.outcome == "same":
+            plan.repeats.append({"n": item["row"]["n"], "id": verdict.old_ids[0],
+                                 "sources": list(item["row"]["sources"] or [])})
             continue
-        item["similar"] = verdict.fact_id if verdict.kind == "close" else None
+        item.update(similar=verdict.similar_to, replaces=verdict.replaces, section_id=verdict.section_id)
         left.append(item)
     return left
 
@@ -337,7 +345,7 @@ def apply_plan(user_id: str, plan: Plan) -> int:
                 person_id=subject.person_id, cat_id=subject.cat_id, cat_block="unsorted" if subject.cat_id else None,
                 review_status="pending", source_quote=(row["original"] or "").strip() or None,
                 source_message_date=_stated(row["stated_at"]), import_sources=list(row["sources"] or []),
-                similar_to=item.get("similar"),
+                similar_to=item.get("similar"), section_id=item.get("section_id"), replaces_id=item.get("replaces"), valid_from=date.today() if item.get("replaces") else None,
             ).returning(memories.c.id)).scalar_one()
             if item["vector"] is not None:
                 c.execute(text("UPDATE memories SET embedding = CAST(:e AS vector) WHERE id = :i"),

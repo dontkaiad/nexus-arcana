@@ -18,6 +18,7 @@
 > (+ #352: an appearance fact about the owner from the bot or the Mini App form goes to the atelier style profile
 > (`obraz_profile`), not to `memories`; `parse_and_store` returns `kind: "obraz"`, ADR-0055.)
 > (+ #393: tables `memory_statements`, `memory_clusters`, column `memories.similar_to` (migration `c1e3a5b7d9f2`), ADR-0056.)
+> (+ #419: topics and sections, domains, `memory_proposals` (migration `d2f4a6c8e0b1`), one write path, ADR-0058/0059.)
 > Update this spec in the same PR that changes the memory schema or search strategy.
 
 > Source of truth is the code, not Notion specs. Every statement is
@@ -175,6 +176,39 @@ effects (replies, СДВГ tip, `message_pages` plaque). The Mini App FAB calls
    message is registered in `message_pages` (`page_type="memory"`,
    `bot=scope`) so a reply on it can later correct the record (see Reply
    corrections below).
+
+### Sections (ADR-0058, ADR-0059)
+
+`memories.section_id` → `memory_sections` → `memory_topics` → `domains`; which subjects a topic is open to is
+`memory_topic_kinds`. All of them are lookup tables seeded by migration `d2f4a6c8e0b1` (the list of topics and sections
+lives there). Every topic has a `general` section. `memory_sections.single_current` marks sections where a new value
+replaces the old one for the same subject and the same `related_person_id`. `category` and `key_name` are unchanged.
+Facts written before the migration have no section.
+
+The section is chosen by `core/memory_taxonomy.py:choose`: what code is sure of (allergy, «не ест», likes of a person),
+then the key «раздел» of the same parser request, then a fallback by category and `cat_block`. An unknown section
+becomes `general`. A change of a person fact's type or of a cat fact's block in the Mini App moves the section with it;
+a section never changes `cat_block`.
+
+### One write path (ADR-0058 §9)
+
+`core/memory_write.py` serves the bots, the Mini App, MCP and the import. The new fact is compared with the current
+facts of the same subject, of the same section or without one (a `general` fact is compared with all of them).
+
+| Verdict | Owner's own words (bot, app, MCP remember) | Import, agent's guess, a fact that goes to review |
+|---|---|---|
+| the same thought | no new row, one more mention | the same |
+| the same thing with a detail | merged into the old fact if code sees every word, number and negation kept and nothing added; otherwise the new row is written and the owner is asked «объединить / оставить отдельно» | written as pending, `similar_to` |
+| a changed value, or a `single_current` section | new row with `replaces_id`, the old one gets `is_current = false`, `valid_to` | written as pending with `replaces_id`; the old one goes to history when the owner confirms |
+| new | new row | new pending row |
+
+A `restriction` or `important` fact never goes to history by the model's word. Any failure of the check writes the fact
+as a new one. Budget, system and dictionary rows skip the path.
+
+`memory_proposals(kind, payload, status, created_at, decided_at)` keeps what was done without asking (`detail`,
+`replace`: can be undone) and what waits for an answer (`merge`). Buttons are `mp:*` in both bots
+(`core/memory_proposal_ui.py`). Undo never overwrites a fact edited since. MCP writes are undone through
+`mcp_memory_writes` instead. Deleting or erasing a fact deletes the proposals that hold its text.
 
 ### Embedding indexing (ADR-0020)
 

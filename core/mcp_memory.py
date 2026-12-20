@@ -245,31 +245,47 @@ async def remember(user_id: str, *, fact: str, about: str, person_id: Optional[i
     status = await asyncio.to_thread(choose_status, user_id, target, fact, cat)
     key = build_key(target, fact)
     related = target.name if target.kind == "cat" else related_to_str(target.name, target.aliases)
-    from core import cat_blocks, memory_repeats
+    from core import cat_blocks, memory_repeats, memory_write
     person, pet = (None, target.id) if target.kind == "cat" else (target.id, None)
-    seen = await memory_repeats.check(user_id, fact, person_id=person, cat_id=pet, category=cat, key=key)
-    if seen.kind == "same":                                         # no second row for the same thought (ADR-0056)
-        res = await asyncio.to_thread(lambda: repo.touch_write(user_id, seen.fact_id, confirm=status == "confirmed"))
-        extra, fact = {"duplicate": True}, seen.text
-    else:
+    cat_block = cat_blocks.normalize(None) if pet else None
+    plan = await memory_write.decide(user_id, fact, kind=target.kind, person_id=person, cat_id=pet, related_to=related,
+                                     category=cat, key=key, cat_block=cat_block, status=status)
+    res, extra = None, {}
+    if plan.outcome == "same":                                      # no second row for the same thought (ADR-0056)
+        res = await asyncio.to_thread(
+            lambda: repo.touch_write(user_id, plan.old_ids[0], confirm=status == "confirmed"))
+        await memory_write.assign(user_id, plan.old_ids, plan)
+        extra, fact = {"duplicate": True}, plan.old_text
+    elif plan.outcome == "detail":
+        res = await asyncio.to_thread(repo.merge_write, user_id, plan.old_ids[0], plan.old_text, plan.merged)
+        if res:
+            await memory_write.assign(user_id, plan.old_ids, plan)
+            await memory_write.reindex(plan.old_ids)
+            extra, fact = {"merged": True, "old_fact": plan.old_text}, plan.merged
+        else:                                                       # the old fact changed meanwhile: a new row
+            plan = memory_write.Plan(section=plan.section, similar_to=plan.old_ids[0])
+    if res is None:
         res = await asyncio.to_thread(
             lambda: repo.write_fact(user_id=user_id, fact=fact, key=key, category=cat, related_to=related, person_id=person,
-                                    cat_id=pet, cat_block=cat_blocks.normalize(None) if pet else None, status=status))
+                                    cat_id=pet, cat_block=cat_block, status=status))
         await _reindex(res["memory_id"], fact, related, cat, person)
         if res["updated"]:                                          # the same row said again: one more mention
             await memory_repeats.touch(user_id, [res["memory_id"]], confirm=False)
-        extra = {}
-        if seen.kind == "close":
-            await memory_repeats.mark_similar(user_id, res["memory_id"], seen.fact_id)
-            extra = {"similar_to": seen.fact_id}
+        proposal, similar = await memory_write.settle(user_id, res["memory_id"], plan, log=False)
+        if similar:
+            extra["similar_to"] = similar
+        if plan.outcome == "replace":
+            extra.update(replaced=True, old_fact=plan.old_text)
+        if plan.ask and proposal:
+            extra.update(proposal_id=proposal, old_fact=plan.old_text)
     saved = "pending" if res["status"] == "pending" else "saved"        # review_status confirmed → saved
     return {"id": res["memory_id"], "undo_id": res["write_id"], "status": saved, "about": target.label,
             "category": cat, "updated": res["updated"], "fact": fact, **extra}
 
 
 def public(result: Dict[str, Any]) -> Dict[str, Any]:
-    """Ответ агенту: без текста факта."""
-    return {k: v for k, v in result.items() if k != "fact"}
+    """Ответ агенту: без текста факта (ни нового, ни старого)."""
+    return {k: v for k, v in result.items() if k not in ("fact", "old_fact", "proposal_id")}
 
 
 async def undo_write(user_id: str, write_id: int) -> Dict[str, Any]:
@@ -309,19 +325,20 @@ async def propose(user_id: str, *, fact: str, about: str = "я", category: Optio
     cat = ordinary_category(cat)                                     # budget and dictionary categories are not an agent's
     if not scope.trusted and is_sensitive(fact, cat, scope):
         raise McpMemoryError(422, "health_not_allowed", "health and the psyche are not proposed; nothing was written")
-    from core import memory_repeats
+    from core import memory_write
     key = build_key(target, fact)
-    seen = await memory_repeats.check(user_id, fact, person_id=target.id, category=cat, key=key)
-    if seen.kind == "same":
-        outcome = "already_pending" if seen.status == "pending" else "already_known"
+    plan = await memory_write.decide(user_id, fact, kind="self", person_id=target.id, category=cat, key=key,
+                                     trusted=False, status="pending")
+    if plan.outcome == "same":
+        status = await asyncio.to_thread(repo.review_status, user_id, plan.old_ids[0])
+        outcome = "already_pending" if status == "pending" else "already_known"
         raise McpMemoryError(409, outcome, _PROPOSE_REFUSALS[outcome])
     res = await asyncio.to_thread(
         lambda: repo.propose_fact(user_id=user_id, fact=fact, key=key, category=cat,
                                   related_to=related_to_str(target.name, target.aliases), person_id=target.id))
     if res["outcome"] != "created":
         raise McpMemoryError(409, res["outcome"], _PROPOSE_REFUSALS[res["outcome"]])
-    if seen.kind == "close":
-        await memory_repeats.mark_similar(user_id, res["memory_id"], seen.fact_id)
+    await memory_write.settle(user_id, res["memory_id"], plan, log=False)
     return {"id": res["memory_id"], "status": "pending", "fact": fact}
 
 
@@ -337,12 +354,15 @@ async def decide_observation(user_id: str, memory_id: int, decision: str) -> Dic
 
 # ── тексты ───────────────────────────────────────────────────────────────────
 
-def chat_text(fact: str, about: str, status: str, *, duplicate: bool = False, similar_to: Optional[int] = None) -> str:
+def chat_text(fact: str, about: str, status: str, *, duplicate: bool = False, similar_to: Optional[int] = None,
+              old_fact: str = "", merged: bool = False) -> str:
     """Сообщение владелице в её личный чат (HTML, текст экранирован)."""
     tail = " <i>(на проверке)</i>" if status == "pending" else ""
     if similar_to:
         tail += f"\n≈ похоже на #{int(similar_to)}"
-    verb = "Claude повторил, это уже было" if duplicate else "Claude запомнил"
+    if old_fact:
+        tail += f"\nбыло: {html.escape(old_fact)}"
+    verb = ("Claude повторил, это уже было" if duplicate else "Claude дописал" if merged else "Claude запомнил")
     return f"🧠 {verb}: {html.escape(fact)} → {html.escape(about)}{tail}"
 
 

@@ -12,7 +12,7 @@ from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile
 from pydantic import BaseModel, Field
 
-from core import care, cat_blocks
+from core import care, cat_blocks, memory_proposal_ui, memory_write
 from core.cats import cat_fact_key, group_facts, safe_photo_url
 from core.cloudinary_client import cloudinary_upload
 from core.people import FACT_TYPES, fact_text
@@ -213,6 +213,7 @@ async def set_fact_block(memory_id: int, body: FactBlockBody, tg_id: int = Depen
         raise HTTPException(status_code=422, detail="bad block")
     if not await asyncio.to_thread(repo.set_fact_block, user_id, memory_id, body.block):
         raise HTTPException(status_code=404, detail="fact not found")
+    await memory_write.refile(user_id, memory_id)
     return {"ok": True, "fact_id": memory_id, "block": body.block}
 
 
@@ -225,12 +226,20 @@ async def add_cat_fact(cat_id: int, body: CatFactBody, tg_id: int = Depends(curr
     if not text_ or body.type not in FACT_TYPES:
         raise HTTPException(status_code=422, detail="bad fact")
     text_ = fact_text(c["name"], text_)                      # «Имя: …» ради контекста бота; в карточке префикс срезается
-    mid, was_updated = await PgMemoryRepo().upsert(
-        text_, cat_fact_key(cat_id, body.type, text_), repo.CATS_CATEGORY, bot_to_scope("☀️ Nexus"),
-        c["name"], "manual", user_id, cat_id=cat_id, review_status="confirmed", cat_block=cat_blocks.normalize(body.block),
-    )
+    key, block = cat_fact_key(cat_id, body.type, text_), cat_blocks.normalize(body.block)
+
+    async def write():
+        return await PgMemoryRepo().upsert(
+            text_, key, repo.CATS_CATEGORY, bot_to_scope("☀️ Nexus"),
+            c["name"], "manual", user_id, cat_id=cat_id, review_status="confirmed", cat_block=block,
+        )
+
+    st = await memory_write.store(user_id, text_, write, kind="cat", cat_id=cat_id, category=repo.CATS_CATEGORY, key=key,
+                                  cat_block=block)
+    await memory_proposal_ui.tell(tg_id, st)
     n = (await asyncio.to_thread(repo.facts_count, user_id, [cat_id])).get(cat_id, 0)
-    return {"ok": True, "fact_id": int(mid), "was_updated": bool(was_updated), "facts_count": n}
+    return {"ok": True, "fact_id": int(st.memory_id), "was_updated": bool(st.was_updated), "facts_count": n,
+            "outcome": st.outcome}
 
 
 @router.post("/cats/{cat_id}/facts/{memory_id}/attach")

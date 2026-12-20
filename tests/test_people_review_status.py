@@ -89,12 +89,19 @@ def test_migration_up_down_reversible():
     okm = importlib.util.module_from_spec(ok_spec)
     ok_spec.loader.exec_module(okm)
 
+    # memories.related_person_id (#419) держит FK на people
+    tax_path = next((REPO / "alembic" / "versions").glob("*_memory_taxonomy_proposals.py"))
+    tax_spec = importlib.util.spec_from_file_location("_mig_taxonomy", tax_path)
+    tax = importlib.util.module_from_spec(tax_spec)
+    tax_spec.loader.exec_module(tax)
+
     eng = get_engine()
     with eng.connect() as conn:
         trans = conn.begin()
         try:
             ctx = MigrationContext.configure(conn)
             with Operations.context(ctx):
+                tax.downgrade()
                 okm.downgrade()                 # people_alias_ok держит FK на people
                 clm.downgrade()
                 acc.downgrade()

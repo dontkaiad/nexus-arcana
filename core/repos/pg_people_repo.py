@@ -17,6 +17,7 @@ from core.db import get_engine
 from core import name_mentions
 from core.people import aliases_norm_for, mention_candidates, norm_forms
 from core.repos.people_tables import people, person_accounts
+from core.repos.pg_memory_proposals_repo import forget, retire_replaced
 
 PLATFORMS = ("tg", "vk")
 
@@ -553,6 +554,8 @@ def set_fact_status(user_id: str, person_id: int, fact_id: int, status: str) -> 
             "UPDATE memories SET review_status = :st, updated_at = now() "
             "WHERE id = :f AND person_id = :p AND user_id = :u AND NOT is_archived AND fact_text <> ''"
         ), {"st": status, "f": fact_id, "p": person_id, "u": user_id})
+        if res.rowcount and status == "confirmed":
+            retire_replaced(c, user_id, [fact_id])
     return res.rowcount > 0
 
 
@@ -574,6 +577,7 @@ def erase_fact(user_id: str, person_id: int, fact_id: int) -> str:
             "source_chat_id = NULL, source_message_date = NULL, quote_author = NULL, source_platform = NULL, "
             "mention_count = 1, first_mention_date = NULL, last_mention_date = NULL, updated_at = now() "
             "WHERE id = :f"), {"f": fact_id})
+        forget(c, user_id, [fact_id])                      # a proposal would keep the erased text
     return "ok"
 
 
@@ -591,9 +595,12 @@ def review_all(user_id: str, person_id: int, to_status: str) -> Optional[int]:
             return None
         r = c.execute(text(
             "UPDATE memories SET review_status = :st, updated_at = now() "
-            "WHERE person_id = :p AND user_id = :u AND review_status = 'pending' AND NOT is_archived"
+            "WHERE person_id = :p AND user_id = :u AND review_status = 'pending' AND NOT is_archived RETURNING id"
         ), {"st": to_status, "p": person_id, "u": user_id})
-    return r.rowcount
+        ids = [x.id for x in r.fetchall()]
+        if to_status == "confirmed":
+            retire_replaced(c, user_id, ids)
+    return len(ids)
 
 
 def account_display_names(conn, person_id: int) -> List[str]:
@@ -678,6 +685,8 @@ def review_batch(user_id: str, person_id: int, approve: List[int], reject: List[
             if fact_ids:
                 c.execute(text("UPDATE memories SET review_status = :st, updated_at = now() WHERE id = ANY(:ids)"),
                           {"st": status, "ids": list(fact_ids)})
+                if status == "confirmed":
+                    retire_replaced(c, user_id, list(fact_ids))
         c.execute(update(people).where(people.c.id == person_id).values(status=person_status, updated_at=func.now()))
     return get_person(user_id, person_id)
 

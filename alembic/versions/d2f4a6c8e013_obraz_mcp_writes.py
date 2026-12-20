@@ -1,7 +1,7 @@
 """obraz: a journal of wardrobe changes made by an agent over MCP, for undo (#414)
 
 Revision ID: d2f4a6c8e013
-Revises: c1e3a5b7d9f2
+Revises: d2f4a6c8e0b1
 
 Additive: a new table, nothing existing changes, so the previous code version keeps working. One row per change written
 through the wardrobe write token: which action, which record, and what it was before. The undo works only on such rows.
@@ -14,7 +14,7 @@ from sqlalchemy.dialects import postgresql
 
 
 revision: str = "d2f4a6c8e013"
-down_revision: Union[str, Sequence[str], None] = "c1e3a5b7d9f2"
+down_revision: Union[str, Sequence[str], None] = "d2f4a6c8e0b1"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
