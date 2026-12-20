@@ -71,8 +71,10 @@ function Filters({ filters, setFilters, types, riskTags, searchRef }) {
         <Field label="Цена от"><input inputMode="decimal" value={filters.min} onChange={set("min")} /></Field>
         <Field label="Цена до"><input inputMode="decimal" value={filters.max} onChange={set("max")} /></Field>
       </div>
-      <Select label="Кот-риск" value={filters.risk} onChange={choose("risk")} placeholder="любой"
-        options={[{ value: "", label: "любой" }, { value: "-", label: "без риска" }, ...riskTags.map((tag) => ({ value: tag, label: tag }))]} />
+      {riskTags.length || filters.risk ? (
+        <Select label="Кот-риск" value={filters.risk} onChange={choose("risk")} placeholder="любой"
+          options={[{ value: "", label: "любой" }, { value: "-", label: "без риска" }, ...riskTags.map((tag) => ({ value: tag, label: tag }))]} />
+      ) : null}
       {hasFilters(filters) ? <button type="button" className="btn btn-quiet" onClick={() => setFilters(NO_FILTERS)}>Сбросить</button> : null}
     </div>
   );
@@ -194,10 +196,11 @@ export default function App() {
             <PaletteBar palette={summary?.palette} className="palette-strip" />
           </div>
           <SeasonSwitch on={seasonOn} onToggle={() => setSeasonOn(!seasonOn)} />
+          {/* on a list screen the search comes before the menu, so it is on screen without scrolling the side panel */}
+          {listScreen ? <Filters filters={chosen} setFilters={setFilters} types={types} riskTags={riskTags} searchRef={searchRef} /> : null}
           <nav aria-label="Разделы" className="side-nav">
             {SIDE_NAV.map(([href, label]) => <a key={href} href={href} aria-current={href === hash ? "page" : undefined}>{label}</a>)}
           </nav>
-          {listScreen ? <Filters filters={chosen} setFilters={setFilters} types={types} riskTags={riskTags} searchRef={searchRef} /> : null}
         </aside>
       ) : null}
 

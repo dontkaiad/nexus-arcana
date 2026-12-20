@@ -1190,8 +1190,9 @@ def summary(user_id: str) -> Dict[str, Any]:
     """Everything the overview screen shows. The archive is only counted (`archived`), never summed."""
     items = list_items(user_id)
     owned = [i for i in items if i["state"] == "owned"]
+    # high, middle, then the not ranked, then low: a priority set to «low» means «later», an empty one means «not decided»
     wishlist = sorted((i for i in items if i["state"] == "wishlist"),
-                      key=lambda i: (i["priority"] or PRIORITY_MAX + 1, -i["id"]))
+                      key=lambda i: (PRIORITY_MAX - 0.5 if i["priority"] is None else i["priority"], -i["id"]))
     by_type = []
     for code, label in ITEM_TYPES.items():
         of_type = [i for i in owned if i["type"] == code]

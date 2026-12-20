@@ -127,14 +127,15 @@ def test_summary_have_and_missing():
     out = make(type="care", name="Крем В", availability="out")
     later = make(type="shoes", name="Ботинки Б", state="wishlist", priority=3)
     first = make(type="shoes", name="Ботинки А", state="wishlist", priority=1)
+    undecided = make(type="shoes", name="Ботинки В", state="wishlist")
     make(state="archived")
     result = repo.summary(MARK)
     by_type = {r["type"]: r for r in result["by_type"]}
-    assert result["total"] == 5
-    assert by_type["care"]["have"] == 2 and by_type["shoes"]["wishlist"] == 2 and by_type["clothing"]["have"] == 0
+    assert result["total"] == 6
+    assert by_type["care"]["have"] == 2 and by_type["shoes"]["wishlist"] == 3 and by_type["clothing"]["have"] == 0
     assert ids(result["missing"]["running_low"]) == [low["id"]]
     assert ids(result["missing"]["out"]) == [out["id"]]
-    assert ids(result["missing"]["wishlist"]) == [first["id"], later["id"]]
+    assert ids(result["missing"]["wishlist"]) == [first["id"], undecided["id"], later["id"]]   # «low» after «not decided»
 
 
 def test_look_cost_splits_paid_estimated_and_unpriced():
