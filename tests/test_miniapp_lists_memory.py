@@ -926,6 +926,22 @@ def test_memory_create_debt_goes_to_debts_and_notifies(client):
     assert "долг" in notif.await_args.args[1].lower()
 
 
+def test_memory_create_appearance_goes_to_the_atelier_and_notifies(client):
+    """#352: внешность Кай → строка в профиль стиля ателье, в Память не пишется."""
+    pas = AsyncMock(return_value={
+        "kind": "obraz", "fact": "не носит шляпы", "category": "🛒 Предпочтения", "key": "x", "memory_id": None,
+        "was_updated": False, "debt_name": "", "link": "", "obraz": {"section": "wear_rules", "label": "Правила ношения"},
+    })
+    with patch("core.memory.parse_and_store", pas), \
+         patch("miniapp.backend.routes.writes.notify_user", AsyncMock()) as notif, \
+         patch("miniapp.backend.routes.writes.get_user_id",
+               AsyncMock(return_value=FAKE_USER_ID)):
+        r = client.post("/api/memory", json={"text": "я не ношу шляпы", "cat": None})
+    assert r.status_code == 200
+    assert r.json() == {"ok": True, "id": None, "kind": "obraz", "section": "wear_rules"}
+    assert "ателье" in notif.await_args.args[1] and "Правила ношения" in notif.await_args.args[1]
+
+
 # ── PATCH /api/memory/{id} — обратимая «неактуально» (#6) ───────────────────
 
 def test_memory_patch_toggles_is_current(client):

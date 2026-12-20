@@ -32,7 +32,7 @@ def _enabled() -> bool:
                 config.cats_read_token or "", config.sitter_lists_token or "", config.care_write_token or "",
                 config.care_period_token or "", config.cats_write_token or "", config.booking_service_token or "",
                 config.mcp_read_token or "", config.mcp_write_token or "", config.mcp_practice_token or "",
-                config.mcp_memory_read_token or "", config.mcp_notes_token or "",
+                config.mcp_memory_read_token or "", config.mcp_notes_token or "", config.mcp_obraz_read_token or "",
             }
             and bool(config.mcp_memory_write_owner_tg_id)
             and config.mcp_memory_write_owner_tg_id in config.allowed_ids)

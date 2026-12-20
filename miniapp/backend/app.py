@@ -29,6 +29,7 @@ from miniapp.backend.routes import mcp_memory as mcp_memory_routes
 from miniapp.backend.routes import memory_import as memory_import_routes
 from miniapp.backend.routes import mcp_memory_write as mcp_memory_write_routes
 from miniapp.backend.routes import mcp_notes as mcp_notes_routes
+from miniapp.backend.routes import mcp_obraz as mcp_obraz_routes
 from miniapp.backend.routes import mcp_practice as mcp_practice_routes
 from miniapp.backend.routes import mcp_tasks as mcp_tasks_routes
 from miniapp.backend.routes import weather
@@ -98,7 +99,7 @@ for _r in (
     arcana_today, arcana_sessions, arcana_clients,
     arcana_rituals, arcana_grimoire,
     arcana_inventory, arcana_finance, arcana_barter, arcana_debts,
-    writes, booking_routes, people_routes, cats_routes, sitter_routes, care_routes, care_write_routes, care_period_auto_routes, cat_health_routes, mcp_tasks_routes, mcp_practice_routes, mcp_memory_routes, mcp_memory_write_routes, mcp_notes_routes, memory_import_routes, obraz_routes,
+    writes, booking_routes, people_routes, cats_routes, sitter_routes, care_routes, care_write_routes, care_period_auto_routes, cat_health_routes, mcp_tasks_routes, mcp_practice_routes, mcp_memory_routes, mcp_memory_write_routes, mcp_notes_routes, mcp_obraz_routes, memory_import_routes, obraz_routes,
 ):
     app.include_router(_r.router, prefix="/api")
 

@@ -30,6 +30,8 @@ CURRENCIES = ("RUB", "EUR", "USD")
 MATERIALS = ("хлопок", "джинса", "лён", "модал", "флис", "шерсть", "нейлон/рипстоп", "трикотаж",
              "натуральная кожа", "стрейч-кожа", "кожзам", "серебро", "титан", "ниобий", "сталь")
 PROFILE_SECTIONS = ("color_type", "figure", "wear_rules", "palette")
+# the same labels as the atelier screen (miniapp/frontend/src/atelier/logic.js PROFILE)
+PROFILE_LABELS = {"color_type": "Цветотип", "figure": "Фигура", "wear_rules": "Правила ношения", "palette": "Палитра"}
 # unit → (lowest, highest, step) accepted for a value. Wide input sanity limits, not norms; low 0 is exclusive.
 MEASURE_UNITS = {"см": (0, 400, None), "мм": (0, 4000, None), "кг": (0, 700, None),
                  "EU": (1, 80, "0.5"), "размер": (0, 1000, None)}

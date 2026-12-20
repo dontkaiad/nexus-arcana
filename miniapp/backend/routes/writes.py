@@ -1907,6 +1907,10 @@ async def _memory_create(body: "NoteBody", tg_id: int) -> dict[str, Any]:
     if r["kind"] == "cat_health":                             # вес / визит / лекарство кота: записано в таблицы здоровья (+ задача-напоминание)
         await notify_user(tg_id, r["health"]["summary_html"], bot="nexus")
         return {"ok": True, "id": None, "kind": "cat_health", "health": {k: v for k, v in r["health"].items() if k != "summary_html"}}
+    if r["kind"] == "obraz":                                  # внешность Кай: строка в профиль стиля ателье, не в Память (#352)
+        label = r["obraz"]["label"]
+        await notify_user(tg_id, f"🪞 Записала в ателье, раздел «{_esc(label)}»: <b>{_esc(r['fact'])}</b>", bot="nexus")
+        return {"ok": True, "id": None, "kind": "obraz", "section": r["obraz"]["section"]}
     if r["kind"] == "debt":
         await notify_user(tg_id, f"📋 Записала долг: <b>{_esc(r['fact'])}</b>", bot="nexus")
         return {"ok": True, "id": None, "kind": "debt"}
