@@ -9,6 +9,12 @@ Lists vN.x, Memory vN.x).
 ## [Unreleased]
 
 ### Added
+- 🪞 Ателье: экран «Гайды» с гайдами по категориям и мастерами ([#403]); образы и рутины добавляются, правятся и удаляются в ателье, новое название или формула делают образ своим, импорт его не трогает ([#404]); состояние «продаю» с ценой и площадкой, такая вещь не засчитывается в план (миграция `a3c5e7f9b124`, [#405]).
+
+### Changed
+- 🪞 «План» в ателье: сначала незакрытые пункты с тем, чего нет, закрытые свёрнуты в одну строку, заметки по тапу ([#408]). Переключатель сезона помнит состояние после перезагрузки ([#407]). Убрано поле «добавить вещь по ссылке» на экране вещей ([#406]).
+
+### Added
 - 🪞 Гардероб ателье для kai-mcp ([#351]): `POST /api/mcp/obraz/wardrobe` под отдельным токеном `MCP_OBRAZ_READ_TOKEN`, только чтение, фильтры в теле. Вещи и вишлист, профиль стиля, последние мерки, формулы образов и уход; без ссылок на магазины, фото и архива. Темы токена (`MCP_OBRAZ_READ_TOPICS`) только сужают; LLM не вызывается. ADR-0055.
 
 ### Changed
@@ -294,6 +300,12 @@ Lists vN.x, Memory vN.x).
 [#380]: https://github.com/dontkaiad/nexus-arcana/issues/380
 [#384]: https://github.com/dontkaiad/nexus-arcana/issues/384
 [#385]: https://github.com/dontkaiad/nexus-arcana/issues/385
+[#403]: https://github.com/dontkaiad/nexus-arcana/issues/403
+[#404]: https://github.com/dontkaiad/nexus-arcana/issues/404
+[#405]: https://github.com/dontkaiad/nexus-arcana/issues/405
+[#406]: https://github.com/dontkaiad/nexus-arcana/issues/406
+[#407]: https://github.com/dontkaiad/nexus-arcana/issues/407
+[#408]: https://github.com/dontkaiad/nexus-arcana/issues/408
 [#386]: https://github.com/dontkaiad/nexus-arcana/issues/386
 [#387]: https://github.com/dontkaiad/nexus-arcana/issues/387
 [#388]: https://github.com/dontkaiad/nexus-arcana/issues/388
