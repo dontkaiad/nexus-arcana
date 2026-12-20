@@ -39,10 +39,10 @@ def lemmas(word: str) -> FrozenSet[str]:
 
 
 def meaningful(value: str) -> List[Word]:
-    """Words without the empty ones; «не» is not a word of its own but the negation of the word after it."""
+    """Words without the empty ones; «не» and «без» are not words of their own but the negation of the word after them."""
     out, negated = [], False
     for token in _WORD.findall((value or "").lower().replace("ё", "е")):
-        if token == "не":
+        if token in ("не", "без"):
             negated = True
         elif token not in _STOP:
             out.append(Word(token, lemmas(token), negated))

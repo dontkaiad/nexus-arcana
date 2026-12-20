@@ -607,13 +607,16 @@ report to files of mode 600) and `--apply` (cards from those files, no model). `
 chunks, `--same-as` takes the facts of an earlier run again. A chunk is one card of a person or a cat (a big card is
 split by theme), or a topic of the owner (the size limit is a constant in `core/memory_consolidate.py`).
 
-The model only rewords and joins. Code compares every result fact with its sources by lemmas (`core/memory_words.py`,
-pymorphy3) in both directions and drops the card when a meaningful word is added or lost or its negation changes. The
-period of a state, feeling or opinion is written by code from the source dates, never by the model. A fact about a
-person found among the owner's facts moves to that person's card; one about the owner that concerns a person keeps
-«о ком». In a namesake pair a kin word next to the name means the relative (`core/name_mentions.py`). Facts of a domain with its own
-app (ADR-0059) are never merged: filed one by one, or proposed to the Atelier (profile, care thing, routine). A
-description of the owner's own app is proposed for rejection.
+The model only groups record numbers, names a section and marks a group whose value changed. Code builds every text:
+a marked group is ordered by date (the latest is current, the rest chain into history); otherwise the record that says
+all the others say, else a list when all share one predicate, else the model's wording if it adds and loses no
+meaningful word (lemmas, `core/memory_words.py`, pymorphy3), else the records joined by «;». The period of a feeling or a
+status is written by code from the source dates. A fact about a person found among the owner's facts moves to that
+person's card; one about the owner that concerns a person keeps «о ком». In a namesake pair a kin word next to the name
+means the relative (`core/name_mentions.py`).
+
+Facts of a domain with its own app (ADR-0059) are never merged: filed one by one, or proposed to the Atelier (profile,
+care thing, routine). A description of the owner's own app is proposed for rejection.
 
 Cards are rows of `memory_cleanup_groups` with `kind = 'consolidate'` and a `payload` (migration `a2c4e6f8b0d1`). A card
 is shown only while its sources are unchanged since the model saw them. Accepting makes the result facts confirmed,

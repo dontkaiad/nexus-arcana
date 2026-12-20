@@ -69,12 +69,18 @@ def people_of(user_id: str):
     def find(item, kind: str, texts: str) -> tuple:
         if kind != cons.SELF or item.action != "keep":
             return None, None
-        move = one(item.whose, texts) if item.section.startswith("person.") else None
-        about = one(item.about, texts)
-        if not move and not about:                 # the model named nobody: whom does the text itself name
+        move = None
+        if item.section.startswith("person."):
+            move = one(item.whose, texts)
+            if not move:                           # no card to move to: it stays with the owner
+                item.section = "relationships.general"
+        if move:
+            return move, None
+        about = one(item.about or item.whose, texts)
+        if not about:                              # the model named nobody: whom does the text itself name
             named = {p["id"]: p for p in (one(w, texts) for w in re.findall(r"[А-ЯЁA-Z][а-яёa-z]+", texts)) if p}
             about = next(iter(named.values())) if len(named) == 1 else None
-        return move, None if move else about
+        return None, about
 
     return find
 
@@ -99,8 +105,9 @@ def cleanup_covered(user_id: str) -> list:
 
 def mock_answer(chunk) -> str:
     """The answer if nothing merged: every fact as its own item. Its size is the realistic upper bound of the output."""
-    return json.dumps({"facts": [{"fact": f.text, "section": "person.general", "ids": [f.id], "was": [], "about": "",
-                                  "new_section": "", "name": "", "steps": []} for f in chunk.facts]}, ensure_ascii=False)
+    return json.dumps({"groups": [{"ids": [f.id], "section": "person.general", "changed": False, "text": f.text,
+                                   "about": "", "whose": "", "new_section": "", "name": "", "steps": []}
+                                  for f in chunk.facts]}, ensure_ascii=False)
 
 
 async def estimate(found: list, sections: dict, model: str) -> str:
@@ -152,10 +159,9 @@ async def run_model(found: list, sections: dict, model: str, out: str, user_id: 
             failed[chunk.key] = "обрыв по лимиту токенов"
         elif items is None:
             failed.setdefault(chunk.key, "ответ не разобран")
-        good, bad = cons.check(items or [], chunk)
-        results.append((chunk, good, bad))
+        results.append((chunk, items or []))
         print(f"{chunk.key}: фактов {len(chunk.facts)}, выход {usage.get('output_tokens', 0)} из {max_output(chunk)}, "
-              f"обрыв: {'ДА' if truncated else 'нет'} → карточек {len(good)}, не прошли проверку {len(bad)}"
+              f"обрыв: {'ДА' if truncated else 'нет'} → карточек {len(items or [])}, {cons.summary(items or [])}"
               + (f", ПРОВАЛЕН: {failed[chunk.key]}" if chunk.key in failed else ""), flush=True)
     find, texts = people_of(user_id), {f.id: f.text for c in found for f in c.facts}
 
@@ -172,7 +178,7 @@ def cards(user_id: str, answers: dict, sections: dict) -> tuple:
     """Saved answers → cards. A fact changed since the run is skipped with the card that holds it."""
     find = people_of(user_id)
     covered = set(cleanup_covered(user_id))
-    out, stats = [], {"cards": 0, "rejected_by_check": 0, "changed_since": 0, "nothing_to_do": 0, "truncated": 0}
+    out, stats = [], {"cards": 0, "changed_since": 0, "nothing_to_do": 0, "truncated": 0}
     for key, saved in answers.items():
         if saved.get("truncated"):                 # a cut answer is never proposed, whatever could be read of it
             stats["truncated"] += 1
@@ -183,19 +189,14 @@ def cards(user_id: str, answers: dict, sections: dict) -> tuple:
         chunk = cons.Chunk(key, saved["kind"], saved["name"],
                            [cons._fact(rows[i]) if i in rows else cons.Fact(i, "", "", None, None, None, "")
                             for i in ids], saved["person_id"])
-        fresh = []
         for item in cons.parse_answer(saved["answer"], chunk, sections) or []:
-            if any(i in covered or i not in rows or rows[i].mark != saved["marks"][str(i)] for i in item.all_ids):
-                stats["changed_since"] += 1
-            else:
-                fresh.append(item)
-        good, bad = cons.check(fresh, chunk)
-        stats["rejected_by_check"] += len(bad)
-        for item in good:
             sources = item.all_ids
+            if any(i in covered or i not in rows or rows[i].mark != saved["marks"][str(i)] for i in sources):
+                stats["changed_since"] += 1
+                continue
+            move, about = find(item, chunk.kind, " ".join(rows[i].fact_text for i in sources))   # may correct the section
             section = sections.get(item.section)
             one = rows[sources[0]]
-            move, about = find(item, chunk.kind, " ".join(rows[i].fact_text for i in sources))
             if (len(sources) == 1 and item.action == "keep" and item.text == one.fact_text and section and not move
                     and one.review_status == "confirmed" and one.section_id == section.id
                     and not (chunk.kind == cons.PERSON and item.section == cons.FEELINGS)):
@@ -246,7 +247,7 @@ async def run(a) -> int:
         made, stats = cards(user_id, answers, sections)
         used = next((v["model"] for v in answers.values()), model)
         repo.save(user_id, made, used)
-        print(f"карточек создано: {stats['cards']}; отсеяно проверкой: {stats['rejected_by_check']}; "
+        print(f"карточек создано: {stats['cards']}; "
               f"пропущено (факт изменился): {stats['changed_since']}; уже на месте: {stats['nothing_to_do']}; "
               f"оборванных кусков: {stats['truncated']}")
         return 0

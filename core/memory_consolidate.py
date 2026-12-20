@@ -1,9 +1,10 @@
 """core/memory_consolidate.py — gather the facts of one subject and file them in one pass (#424, ADR-0058 §12).
 
-A chunk is one card of a person or a cat (a big one is split by theme), or a topic of the owner. The model only rewords
-and joins: code checks that no meaningful word is added or lost and drops what fails; the period of a state is written by
-code from the dates of the sources. Facts of a domain
-that has its own app (ADR-0059) are never merged here: they are only filed, or proposed to the Atelier. Nothing is written."""
+A chunk is one card of a person or a cat (a big one is split by theme), or a topic of the owner. The model only groups
+record numbers, names the section and says whether a value changed. Code builds every text from the sources: history by
+date, the covering record, a list, the model's wording if it passes the word check, else the records joined by «;». The
+period of a feeling or a status is written by code. Facts of a domain that has its own app (ADR-0059) are never merged
+here: they are only filed, or proposed to the Atelier. Nothing is written."""
 from __future__ import annotations
 
 import json
@@ -25,11 +26,19 @@ MAX_CHUNK = 60                                # facts in one chunk: bigger ones 
 DROP_APP, CARE_ITEM, CARE_ROUTINE = "drop.app", "atelier.care_item", "atelier.care_routine"
 FEELINGS = "relationships.feelings"
 CATS, OWNER_NAMES = "cats_general.general", ("Кай",)
-_DATED = {FEELINGS, "about.insights", "adhd.blockers", "adhd.attention", "health.conditions", "health.sleep"}
 _MONTHS = ("янв", "фев", "мар", "апр", "май", "июн", "июл", "авг", "сен", "окт", "ноя", "дек")
 # what cats eat and use is about the cats, whatever chunk it came in
 _CAT_FOOD = re.compile(r"\bкорм(а|у|ом|е|ы|ов)?\b|кошач|\bлоток\b|\bлотк|наполнител", re.I)
 _VENUE = re.compile(r"\bкафе\b|ресторан|кофейн|\bбар(е|ы|ов)?\b|пицц|суши|доставк|магазин|маркетплейс|бренд", re.I)
+# a fact of the owner that is about a relative: it belongs on the relative's card
+_HIMSELF = (
+    re.compile(r"^\s*(?:мо(?:его|ю|ей)\s+)?(?:отца|папу|маму|мать)\s+зовут\s+([А-ЯЁ][а-яё]+)", re.I),
+    re.compile(r"^\s*(?:мо(?:й|я)\s+)?(отец|папа|мама|мать)\s*[—–-]\s", re.I),
+)
+# «не ест лук»: records of one group with one predicate are a list
+_PREDICATE = re.compile(
+    r"^((?:не\s+)?(?:очень\s+)?(?:ест|пьет|пьёт|любит|обожает|переносит|носит|смотрит|слушает|читает|играет\s+в)|"
+    r"(?:не\s+)?нравится|аллергия\s+на|непереносимость)\s*:?\s+(.+?)[.;\s]*$", re.I)
 # themes of a big card, so that the values of one thing meet in one chunk
 _THEMES = (
     ("отношения", re.compile(r"отношен|встреч|расст|верну|вместе|\bмуж|\bжен[аыу]|бывш|партн|свидан|чувств|"
@@ -74,7 +83,8 @@ class Item:
     action: str = "keep"                      # keep | drop | appearance | item | routine
     about: str = ""                           # who else it is about (a name)
     whose: str = ""                           # a fact of the owner's chunk that belongs on this person's card
-    state: bool = False                       # a state, feeling or opinion: it gets the period of its sources
+    how: str = "one"                          # one | cover | list | model | joined | history
+    why: str = ""                             # why the model's wording was not taken
     new_section: str = ""
     name: str = ""                            # of a thing or a routine of the Atelier
     steps: List[str] = field(default_factory=list)
@@ -189,28 +199,21 @@ def open_codes(sections: Dict[str, Any], kind: str) -> List[str]:
     return out
 
 
-SYSTEM = """Ты объединяешь и раскладываешь по разделам записи памяти Кай. Все записи — об одном субъекте, он назван в начале.
+SYSTEM = """Ты группируешь записи памяти Кай и называешь раздел каждой группы. Все записи — об одном субъекте, он назван в начале.
+Тексты записей ты НЕ переписываешь: итог собирает программа из самих записей.
 
-Ты ТОЛЬКО переформулируешь и объединяешь. Это главное правило:
-- пиши словами из записей: нельзя добавить ни одного значимого слова и нельзя ни одного потерять;
-- никаких уточнений, усилений, синонимов и выводов: «ест» — не «любит», «не тянет» — не «не пьёт», «может пропустить» — не
-  «пропустит»; не объясняй, почему, и не додумывай, чего человек хочет;
-- подробности в скобках, названия, числа и имена сохраняй все;
-- не уверен, что можно объединить без потери, — оставь записи отдельными фактами.
-
-Объединение:
-- одна мысль, повторённая разными записями, → один факт;
-- однородные пункты одного раздела («не ест», «любит», «аллергия на») → ОДИН факт-список: «не ест: а, б, в»;
-- разные события, разные люди, разные периоды жизни НЕ склеивай;
-- состояние, чувство или мнение изменилось со временем → в fact то, что верно по самой поздней дате, прежнее — в was по
-  порядку от старого, каждое со своими ids. Не сливай разные периоды в «сейчас»;
-- даты и периоды («на май 2026») НЕ пиши: их допишет программа;
-- каждый номер записи — ровно в одном месте: в ids или в was. Пропускать записи нельзя.
+Группы:
+- одна группа = одна и та же мысль разными словами или однородные пункты одного раздела («не ест», «любит», «аллергия на»);
+- changed: true — это одно и то же, но значение менялось со временем (статус и отношение к человеку, чувства, работа, где и
+  с кем живёт). Клади в такую группу и старые, и новые записи: программа сама разложит их по датам. Ищи такие изменения
+  внимательно;
+- разные вещи, разные события, разных людей НЕ объединяй; записи без пары — группа из одной;
+- каждый номер записи — ровно в одной группе. Пропускать записи нельзя.
+- text — только для группы из двух и более записей с changed: false: одна фраза словами этих записей, без единого нового и
+  без единого потерянного слова (числа, даты, имена тоже). Не получается — пустая строка.
 Интимные и сексуальные подробности — обычные факты: раскладывай по разделам, не отклоняй и не смягчай.
 
-Поля:
-- state: true, если это состояние, чувство или мнение, которое может измениться;
-- section — один код из списка:
+section — один код из списка:
 {sections}
 - аллергия на еду → food.allergies, аллергия не на еду → health.allergies;
 - корм, еда котов и всё про котов → cats_general.general;
@@ -223,10 +226,11 @@ SYSTEM = """Ты объединяешь и раскладываешь по ра�
 - рутина ухода → atelier.care_routine, в name название рутины, в steps шаги.
 Люди (только когда субъект — сама Кай):
 - about — имя человека, если факт о Кай, но касается этого человека;
-- whose — имя человека, если факт о НЁМ САМОМ (его работа, вкусы, привычки, здоровье); тогда section из «Человек».
+- whose — имя человека, если факт о НЁМ САМОМ (как его зовут, его работа, вкусы, привычки, здоровье: «отца зовут Саша» →
+  whose «Саша»); тогда section из «Человек».
 
 Ответ — только JSON без пояснений и markdown:
-{{"facts": [{{"fact": "...", "section": "...", "ids": [1], "was": [{{"fact": "...", "ids": [2]}}], "state": false, "about": "", "whose": "", "new_section": "", "name": "", "steps": []}}]}}"""
+{{"groups": [{{"ids": [1, 2], "section": "...", "changed": false, "text": "", "about": "", "whose": "", "new_section": "", "name": "", "steps": []}}]}}"""
 
 
 def prompt(chunk: Chunk, sections: Dict[str, Any], today: date) -> Tuple[str, str]:
@@ -260,72 +264,19 @@ def _per_source(entry: Item, facts: Dict[int, Fact], action: str) -> List[Item]:
     return [Item(facts[i].text, entry.section, [i], action=action, new_section=entry.new_section) for i in entry.all_ids]
 
 
-def parse_answer(answer: str, chunk: Chunk, sections: Dict[str, Any]) -> Optional[List[Item]]:
-    """None — not an answer at all. A record is used once; a section that is not open becomes «общее» of its topic."""
-    try:
-        data = json.loads(answer[answer.index("{"): answer.rindex("}") + 1])
-        entries = data["facts"]
-        assert isinstance(entries, list)
-    except (ValueError, TypeError, KeyError, AssertionError):
-        return None
-    facts = {f.id: f for f in chunk.facts}
-    free, allowed = set(facts), set(open_codes(sections, chunk.kind))
-    out: List[Item] = []
-    for raw in entries:
-        if not isinstance(raw, dict):
-            continue
-        was = [(str(w.get("fact") or "").strip(), _ids(w.get("ids"), free)) for w in _list(raw.get("was"))
-               if isinstance(w, dict)]
-        entry = Item(str(raw.get("fact") or "").strip(), str(raw.get("section") or "").strip().lower(),
-                     _ids(raw.get("ids"), free), [(t, i) for t, i in was if t and i],
-                     about=str(raw.get("about") or "").strip(), whose=str(raw.get("whose") or "").strip(),
-                     state=raw.get("state") is True, new_section=str(raw.get("new_section") or "").strip(),
-                     name=str(raw.get("name") or "").strip(), steps=[str(s).strip() for s in _list(raw.get("steps")) if s])
-        if not entry.ids or not entry.text:
-            continue
-        if chunk.kind == SELF and CATS in sections and any(_CAT_FOOD.search(facts[i].text) for i in entry.all_ids):
-            entry.section = CATS
-        if chunk.kind == SELF and entry.section == DROP_APP:
-            out += _per_source(entry, facts, "drop")
-            continue
-        if chunk.kind == SELF and entry.section in (CARE_ITEM, CARE_ROUTINE):
-            entry.action = "item" if entry.section == CARE_ITEM else "routine"
-            entry.ids, entry.was = entry.all_ids, []
-            entry.text = "\n".join(facts[i].text for i in entry.ids)        # the whole text goes along
-            entry.name = entry.name or facts[entry.ids[0]].text[:80]
-            out.append(entry)
-            continue
-        if entry.section not in allowed:
-            general = f"{entry.section.split('.', 1)[0]}.general"
-            entry.section = general if general in allowed else ""
-        section = sections.get(entry.section)
-        if section is not None and section.domain == "atelier" and not _looks(entry, facts):
-            entry.section = "interests.general"              # a venue or a brand is not how she looks
-            section = sections.get(entry.section)
-        if section is None:
-            continue                                       # no section it could go to: the facts stay as they are
-        if chunk.kind == SELF and section.subject == PERSON and not entry.whose:
-            entry.section, section = "relationships.general", sections.get("relationships.general")
-            if section is None:
-                continue
-        if section.domain == "atelier":
-            out += _per_source(entry, facts, "appearance")
-        elif section.domain != "core":
-            out += _per_source(entry, facts, "keep")       # a domain with its own app: filed, never merged
-        else:
-            out.append(entry)
-    return out
+# ── the text of a group, built by code ───────────────────────────────────────
 
-
-def _looks(entry: Item, facts: Dict[int, Fact]) -> bool:
-    """Is it about her looks: by the words, whatever old category the fact has; never a venue or a brand."""
-    return all(not _VENUE.search(facts[i].text) and (obraz_memory.is_appearance(facts[i].text, facts[i].category)
-                                                    or obraz_memory.is_appearance(facts[i].text, "💡 Инсайт"))
-               for i in entry.all_ids)
+def about_himself(value: str) -> str:
+    """Whom a fact of the owner is about, when the words say so plainly («отца зовут …»)."""
+    for pattern in _HIMSELF:
+        found = pattern.match(value)
+        if found:
+            return found.group(1)
+    return ""
 
 
 def _fault(value: str, sources: Sequence[Fact], ignore: set) -> str:
-    """Why one result text cannot stand for its sources; empty — it says their words and no others."""
+    """Why one text cannot stand for its sources; empty — it says their words and no others."""
     said = [memory_words.meaningful(f.text) for f in sources]
     result = memory_words.meaningful(value)
     added = memory_words.absent(result, [w for words_ in said for w in words_], ignore)
@@ -334,24 +285,128 @@ def _fault(value: str, sources: Sequence[Fact], ignore: set) -> str:
     return "; ".join(parts)
 
 
-def check(items: Sequence[Item], chunk: Chunk) -> Tuple[List[Item], List[Tuple[Item, str]]]:
-    """→ (usable, [(rejected, why)]). The facts of a rejected item stay as they are."""
-    facts = {f.id: f for f in chunk.facts}
-    good, bad = [], []
-    for item in items:
-        if item.action != "keep":
-            good.append(item)                      # the text is the source text
+def _says_all(value: str, other: str, ignore: set) -> bool:
+    return not memory_words.absent(memory_words.meaningful(other), memory_words.meaningful(value), ignore)
+
+
+def _distinct(values: Sequence[str], ignore: set) -> List[str]:
+    """Without the ones another of them already says whole."""
+    out: List[str] = []
+    for value in values:
+        if any(_says_all(kept, value, ignore) for kept in out):
             continue
-        # names that may come and go: the subject of the card, the owner, whose card the fact moves to
-        ignore = memory_words.lemmas_of((chunk.name, item.whose, *OWNER_NAMES))
-        why = ""
-        for value, ids in [*item.was, (item.text, item.ids)]:
-            why = why or _fault(value, [facts[i] for i in ids], ignore)
-        if why:
-            bad.append((item, why))
+        out = [kept for kept in out if not _says_all(value, kept, ignore)] + [value]
+    return out
+
+
+def covering(facts: Sequence[Fact], ignore: set) -> Optional[Fact]:
+    """The record that says everything the others say (the fullest, then the latest)."""
+    for best in sorted(facts, key=lambda f: (len(memory_words.meaningful(f.text)), f.day or date.min, f.id), reverse=True):
+        if all(_says_all(best.text, other.text, ignore) for other in facts):
+            return best
+    return None
+
+
+def as_list(values: Sequence[str], names: Sequence[str], ignore: set) -> str:
+    """«не ест лук», «не ест чеснок» → «не ест: лук, чеснок»; empty when they do not share one predicate."""
+    subject = "|".join(re.escape(n) for n in names if n)
+    found = [_PREDICATE.match(re.sub(rf"^(?:{subject})\s+", "", v.strip(), flags=re.I)) for v in values]
+    if not all(found) or len({m.group(1).lower().replace("ё", "е") for m in found}) != 1:
+        return ""
+    items = _distinct([m.group(2) for m in found], ignore)
+    separator = "; " if any("," in item for item in items) else ", "
+    return f"{found[0].group(1).lower()}: {separator.join(items)}"
+
+
+def compose(facts: Sequence[Fact], proposed: str, names: Sequence[str]) -> Tuple[str, str, str]:
+    """→ (the text of a group, how it was built, why the model's wording was not taken). `names` — may be left out."""
+    if len(facts) == 1:
+        return facts[0].text, "one", ""
+    ignore = memory_words.lemmas_of(names)
+    best = covering(facts, ignore)
+    if best:
+        return best.text, "cover", ""
+    listed = as_list([f.text for f in facts], names, ignore)
+    if listed:
+        return listed, "list", ""
+    why = _fault(proposed, facts, ignore) if proposed else ""
+    if proposed and not why:
+        return proposed, "model", ""
+    return "; ".join(_distinct([f.text.strip().rstrip(".; ") for f in facts], ignore)), "joined", why
+
+
+def parse_answer(answer: str, chunk: Chunk, sections: Dict[str, Any]) -> Optional[List[Item]]:
+    """None — not an answer at all. A record is used once; a section that is not open becomes «общее» of its topic."""
+    try:
+        data = json.loads(answer[answer.index("{"): answer.rindex("}") + 1])
+        groups = data["groups"]
+        assert isinstance(groups, list)
+    except (ValueError, TypeError, KeyError, AssertionError):
+        return None
+    facts = {f.id: f for f in chunk.facts}
+    free, allowed = set(facts), set(open_codes(sections, chunk.kind))
+    out: List[Item] = []
+
+    def add(ids: List[int], raw: dict, section_code: str, whose: str, changed: bool) -> None:
+        entry = Item("", section_code, ids, about=str(raw.get("about") or "").strip(), whose=whose,
+                     new_section=str(raw.get("new_section") or "").strip(), name=str(raw.get("name") or "").strip(),
+                     steps=[str(s).strip() for s in _list(raw.get("steps")) if s])
+        if chunk.kind == SELF and entry.section == DROP_APP:
+            out.extend(_per_source(entry, facts, "drop"))
+            return
+        if chunk.kind == SELF and entry.section in (CARE_ITEM, CARE_ROUTINE):
+            entry.action = "item" if entry.section == CARE_ITEM else "routine"
+            entry.text = "\n".join(facts[i].text for i in ids)             # the whole text goes along
+            entry.name = entry.name or facts[ids[0]].text[:80]
+            out.append(entry)
+            return
+        if chunk.kind == SELF and entry.whose and not entry.section.startswith("person."):
+            entry.section = "person.general"
+        if entry.section not in allowed:
+            general = f"{entry.section.split('.', 1)[0]}.general"
+            entry.section = general if general in allowed else ""
+        section = sections.get(entry.section)
+        if section is not None and section.domain == "atelier" and not _looks(entry, facts):
+            entry.section = "interests.general"              # a venue or a brand is not how she looks
+            section = sections.get(entry.section)
+        if section is not None and chunk.kind == SELF and section.subject == PERSON and not entry.whose:
+            entry.section, section = "relationships.general", sections.get("relationships.general")
+        if section is None:
+            return                                           # no section it could go to: the facts stay as they are
+        if section.domain != "core":                         # a domain with its own app: filed, never merged
+            out.extend(_per_source(entry, facts, "appearance" if section.domain == "atelier" else "keep"))
+            return
+        if changed and len(ids) > 1:                         # history: by date, the latest is current
+            ordered = sorted(ids, key=lambda i: (facts[i].day or date.min, i))
+            entry.ids, entry.was = ordered[-1:], [(facts[i].text, [i]) for i in ordered[:-1]]
+            entry.text, entry.how = facts[ordered[-1]].text, "history"
         else:
-            good.append(item)
-    return good, bad
+            names = (chunk.name, entry.whose, *OWNER_NAMES)
+            entry.text, entry.how, entry.why = compose([facts[i] for i in ids], str(raw.get("text") or "").strip(), names)
+        out.append(entry)
+
+    for raw in groups:
+        if not isinstance(raw, dict):
+            continue
+        ids = _ids(raw.get("ids"), free)
+        section_code = str(raw.get("section") or "").strip().lower()
+        if chunk.kind == SELF:                               # what belongs elsewhere leaves the group on its own
+            for i in list(ids):
+                whose = about_himself(facts[i].text)
+                cats = CATS in sections and _CAT_FOOD.search(facts[i].text)
+                if whose or cats:
+                    ids.remove(i)
+                    add([i], {}, "person.general" if whose else CATS, whose, False)
+        if ids:
+            add(ids, raw, section_code, str(raw.get("whose") or "").strip(), raw.get("changed") is True)
+    return out
+
+
+def _looks(entry: Item, facts: Dict[int, Fact]) -> bool:
+    """Is it about her looks: by the words, whatever old category the fact has; never a venue or a brand."""
+    return all(not _VENUE.search(facts[i].text) and (obraz_memory.is_appearance(facts[i].text, facts[i].category)
+                                                    or obraz_memory.is_appearance(facts[i].text, "💡 Инсайт"))
+               for i in entry.all_ids)
 
 
 # ── the period of a state ────────────────────────────────────────────────────
@@ -371,13 +426,14 @@ def period(days: Sequence[Optional[date]]) -> str:
 
 
 def dated(item: Item, sections: Dict[str, Any]) -> bool:
+    """Only a feeling or a status gets a period."""
     section = sections.get(item.section)
     return item.action == "keep" and section is not None and section.domain == "core" and (
-        item.state or section.kind == "status" or item.section in _DATED)
+        section.kind == "status" or item.section == FEELINGS)
 
 
 def written(item: Item, chunk: Chunk, sections: Dict[str, Any]) -> Tuple[str, List[str]]:
-    """→ (the current text, the older values) as they will be saved: states carry the period of their sources."""
+    """→ (the current text, the older values) as they will be saved."""
     days = {f.id: f.day for f in chunk.facts}
 
     def stamp(value: str, ids: Sequence[int]) -> str:
@@ -389,41 +445,51 @@ def written(item: Item, chunk: Chunk, sections: Dict[str, Any]) -> Tuple[str, Li
 
 # ── the report for the owner (private: facts and names) ─────────────────────
 
-def report(results: Sequence[Tuple[Chunk, List[Item], List[Tuple[Item, str]]]], sections: Dict[str, Any],
+_HOW = {"cover": "один факт покрывает остальные", "list": "список собран кодом", "model": "текст модели, прошёл проверку",
+        "joined": "склеено кодом через «;»", "history": "история по датам"}
+
+
+def summary(items: Sequence[Item]) -> str:
+    """How many facts were gathered and how the texts were built."""
+    merged = [i for i in items if i.action == "keep" and len(i.all_ids) > 1]
+    built = ", ".join(f"{title} {sum(i.how == how for i in merged)}" for how, title in
+                      (("cover", "покрытие"), ("list", "список"), ("model", "модель"), ("joined", "склейка"),
+                       ("history", "история")))
+    return f"объединено {sum(len(i.all_ids) for i in merged)} фактов в {len(merged)} карточек ({built})"
+
+
+def report(results: Sequence[Tuple[Chunk, List[Item]]], sections: Dict[str, Any],
            failed: Optional[Dict[str, str]] = None, people: Optional[Callable[[Item, str], Tuple[str, str]]] = None) -> str:
     """`failed`: chunks with no usable answer (cut off, not parsed) and why; nothing of them is proposed.
-    `people(item, kind)` → (the card the fact moves to, whom else it is about), by name."""
+    `people(item, kind)` → (the card the fact moves to, whom else it is about), by name; it may correct the section."""
     failed = failed or {}
     out = ["# Было → стало", "", f"Кусков: {len(results)}, провалено: {len(failed)}"]
-    for chunk, good, bad in results:
+    for chunk, items in results:
         if chunk.key in failed:
             out += ["", f"## {chunk.key} — {chunk.name}: ПРОВАЛЕН ({failed[chunk.key]}), {len(chunk.facts)} фактов "
                         "остаются как есть"]
             continue
         facts = {f.id: f for f in chunk.facts}
-        covered = {i for item in [*good, *(b for b, _ in bad)] for i in item.all_ids}
-        out += ["", f"## {chunk.key} — {chunk.name}: {len(chunk.facts)} фактов → {len(good)} карточек"]
-        for item in sorted(good, key=lambda i: i.section):
+        names = [people(item, chunk.kind) if people else ("", "") for item in items]
+        out += ["", f"## {chunk.key} — {chunk.name}: {len(chunk.facts)} фактов → {len(items)} карточек; {summary(items)}"]
+        for item, (move, about) in sorted(zip(items, names), key=lambda p: (p[0].how == "one", p[0].section)):
             s = sections.get(item.section)
             title = f"{s.topic_name} → {s.name}" if s else {
                 DROP_APP: "отклонить: описание приложения", CARE_ITEM: "Ателье: вещь ухода",
                 CARE_ROUTINE: "Ателье: рутина"}.get(item.section, item.section)
             if item.action == "appearance":
                 title += " · в профиль стиля"
-            now, before = written(item, chunk, sections)
-            move, about = people(item, chunk.kind) if people else ("", "")
             title += (f" · на карточку «{move}»" if move else "") + (f" · о ком: {about}" if about else "")
+            now, before = written(item, chunk, sections)
             head = item.name if item.action in ("item", "routine") else now
             out += ["", f"**{title}**", f"стало: {head}"]
             out += [f"раньше: {value}" for value in before]
+            if item.how in _HOW:
+                out.append(f"как собран: {_HOW[item.how]}" + (f" (текст модели не прошёл — {item.why})" if item.why else ""))
             if item.new_section:
                 out.append(f"предлагает новый раздел: {item.new_section}")
             out += [f"  - было #{i} ({facts[i].day}): {facts[i].text}" for i in item.all_ids]
-        if bad:
-            out += ["", f"### Не прошли проверку кодом: {len(bad)} (факты останутся как есть)"]
-            for item, why in bad:
-                out += ["", f"{why}: {item.text}"] + [f"  - было #{i}: {facts[i].text}" for i in item.all_ids]
-        left = [f for f in chunk.facts if f.id not in covered]
+        left = [f for f in chunk.facts if f.id not in {i for item in items for i in item.all_ids}]
         if left:
             out += ["", f"### Модель не упомянула: {len(left)}"] + [f"  - #{f.id}: {f.text}" for f in left]
     return "\n".join(out) + "\n"
