@@ -9,7 +9,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import delete, insert, select, update
+from sqlalchemy import delete, insert, select, text, update
 
 from core import mcp_lists
 from core.config import config
@@ -27,6 +27,7 @@ MARK, OTHER_MARK = "test-mcp-lists", "test-mcp-lists-other"
 H = {"Authorization": f"Bearer {TOKEN}"}
 BASE = "/api/mcp/lists"
 W = "тучкобрикс"
+LATER = text("now() + interval '5 seconds'")   # the database clock: the test clock is frozen (conftest)
 
 
 def _clean():
@@ -167,7 +168,7 @@ def test_undo_removes_the_added_rows_but_keeps_what_she_changed_since():
     changed_id = body["added"][1]["id"]
     with get_engine().begin() as c:
         c.execute(update(nexus_lists).where(nexus_lists.c.id == changed_id)
-                  .values(location="полка", updated_at=datetime.now(timezone.utc) + timedelta(seconds=5)))
+                  .values(location="полка", updated_at=LATER))
     r = post("/undo", {"undo_id": body["undo_id"]})
     assert r.json() == {"status": "undone", "id": body["undo_id"], "removed": 1, "kept": 1}
     assert [x.id for x in rows()] == [changed_id]
@@ -178,7 +179,7 @@ def test_undo_leaves_everything_when_she_changed_every_row():
     body = post("/inventory/add", {"items": [{"name": f"Раз {W}"}]}).json()
     with get_engine().begin() as c:
         c.execute(update(nexus_lists).where(nexus_lists.c.user_id == MARK)
-                  .values(updated_at=datetime.now(timezone.utc) + timedelta(seconds=5)))
+                  .values(updated_at=LATER))
     assert post("/undo", {"undo_id": body["undo_id"]}).status_code == 409
     assert len(rows()) == 1
 
