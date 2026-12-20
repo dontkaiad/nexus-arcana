@@ -198,15 +198,16 @@ def _routines(user_id: str) -> List[Dict[str, Any]]:
 
 
 def _plan(user_id: str) -> List[Dict[str, Any]]:
-    """Open targets first (what is missing and what waits in the wishlist), then the met ones in one line each."""
+    """Open targets first (what is missing and what waits in the wishlist), then the met ones in one line each.
+    Each carries its id: the write routes (ADR-0060) name a target by it."""
     targets = repo.list_targets(user_id)
     open_, done = [], []
     for t in targets:
         name = f"{t['category']}: {t['spec']}" if t.get("spec") else t["category"]
         if t["have"] >= t["target_qty"]:
-            done.append({"target": name, "have": t["have"], "need": t["target_qty"]})
+            done.append({"id": t["id"], "target": name, "have": t["have"], "need": t["target_qty"]})
             continue
-        view: Dict[str, Any] = {"target": name, "have": t["have"], "need": t["target_qty"],
+        view: Dict[str, Any] = {"id": t["id"], "target": name, "have": t["have"], "need": t["target_qty"],
                                 "missing": t["target_qty"] - t["have"],
                                 "counted": [i["name"] for i in t["counted"]],
                                 "to_buy": [i["name"] for i in t["buy"]]}

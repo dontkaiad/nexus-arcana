@@ -337,9 +337,9 @@ def test_the_plan_shows_what_is_missing_first_and_the_wear_log_what_hangs_unused
     wears.mark_worn(MARK, have["id"], date(2026, 12, 18), date(2026, 12, 20))
     wears.mark_worn(MARK, have["id"], date(2026, 12, 19), date(2026, 12, 20))
     body = post({"parts": ["plan", "wears"]}).json()
-    assert body["plan"][0] == {"target": f"Боди {W}", "have": 0, "need": 3, "missing": 3, "counted": [],
+    assert body["plan"][0] == {"id": gap["id"], "target": f"Боди {W}", "have": 0, "need": 3, "missing": 3, "counted": [],
                                "to_buy": [f"Боди {W}"], "note": "см."}
-    assert body["plan"][1] == {"target": f"Водолазка {W}", "have": 1, "need": 1}
+    assert body["plan"][1] == {"id": met["id"], "target": f"Водолазка {W}", "have": 1, "need": 1}
     assert body["wears"]["most_worn"] == [{"name": f"Водолазка {W}", "times": 2, "last": "2026-12-19"}]
     assert {"name": f"Платье {W}", "last": None} in body["wears"]["not_worn_60_days"]
     assert all(x["name"] != f"Водолазка {W}" for x in body["wears"]["not_worn_60_days"])
