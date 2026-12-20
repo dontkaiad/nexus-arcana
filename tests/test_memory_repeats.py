@@ -113,7 +113,8 @@ def test_the_models_parts_must_add_and_lose_nothing():
     assert not dedup.faithful(["любит крепкий чай", "пьёт кофе"], source)                  # the negation is gone
     assert not dedup.faithful(["любит крепкий чай", "не пьёт кофе по утрам"], source)      # words from nowhere
     assert not dedup.faithful(["любит чай", "не пьёт кофе"], source)                       # a word is lost
-    assert dedup.canonical_of("любит чай", "любит крепкий чай", []) == "любит чай"
+    assert dedup.canonical_of("любит чай", "любит крепкий чай", []) == "любит крепкий чай"   # nothing of the seed is lost
+    assert dedup.canonical_of("крепкий чай любит", "любит крепкий чай", []) == "крепкий чай любит"
     assert dedup.canonical_of("обожает чай", "любит чай", []) == "любит чай"
 
 
@@ -257,6 +258,24 @@ def test_the_run_finds_the_repeat_inside_a_longer_fact_and_writes_nothing():
     assert (numbers["facts_hidden"], numbers["confirmed_changed"], numbers["statements_removed"]) == (1, 1, 2)
     assert "боится пылесоса" in dedup.top_report(plan) and "скрыт как дубль" in dedup.top_report(plan)
     assert snapshot(keeper, compound, waiting, opposite) == before and repo.count_open(MARK) == 0
+
+
+@pytest.mark.parametrize("answer,clusters", [("covered", 1), ("lost", 0)])
+def test_a_statement_with_words_of_its_own_is_removed_only_when_nothing_is_lost(answer, clusters):
+    pid = person()
+    fact(pid, "любит крепкий зелёный чай")
+    fact(pid, "обожает чай")
+    asked = []
+
+    async def strict(system, user, max_tokens):
+        if system == dedup.SYSTEM_LOSS:
+            asked.append(user)
+            return json.dumps({"1": answer})
+        return await model(system, user, max_tokens)
+
+    plan, stats = asyncio.run(dedup.build_plan(MARK, ask=strict, embed=embed))
+    assert len(asked) == 1 and "B: обожает чай" in asked[0]
+    assert (len(plan["clusters"]), stats["kept_apart"]) == (clusters, 1 - clusters)
 
 
 def test_accept_keeps_one_statement_and_undo_brings_everything_back():

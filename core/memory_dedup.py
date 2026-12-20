@@ -20,6 +20,7 @@ BATCH = 30                  # neighbours per question
 LONG = 90                   # a longer statement with several parts goes to the model
 SPLIT_BATCH = 15
 TOPIC_BATCH = 40
+PAIR_BATCH = 20
 EMBED_BATCH = 128
 CONCURRENCY = 4
 NO_TOPIC = "Без темы"
@@ -34,6 +35,11 @@ SYSTEM_SAME = """Ты ищешь повторы в памяти Кай. Дано
 Выбери те из списка, которые не сообщают НИЧЕГО сверх основного: та же мысль другими словами или её часть. Если утверждение добавляет деталь, уточнение, другую дату или число или говорит обратное, это не повтор.
 canonical — одна формулировка основной мысли, только словами этих утверждений, не длиннее основного.
 Ответ — только JSON без пояснений: {"same": [номера], "canonical": "..."}"""
+
+SYSTEM_LOSS = """Ты проверяешь, можно ли убрать запись B из памяти Кай, если остаётся запись A. Обе об одном субъекте.
+Для каждой пронумерованной пары: есть ли в B хоть что-то, чего нет в A, — деталь, уточнение, причина, место, время, имя, предмет, степень («очень», «иногда»), отрицание? Синонимы и другой порядок слов — не потеря.
+Сомневаешься — "lost".
+Ответ — только JSON без пояснений: {"1": "covered", "2": "lost"}"""
 
 SYSTEM_TOPIC = """Разложи пронумерованные утверждения из памяти Кай по темам. Тема — одно-три слова о том, про что утверждение. Одна тема объединяет много утверждений: если подходит уже названная, бери её дословно.
 Уже названные темы: {named}
@@ -78,11 +84,18 @@ def faithful(parts: Sequence[str], source: str) -> bool:
             and len(_NEGATION.findall(words.plain(joined))) >= len(_NEGATION.findall(words.plain(source))))
 
 
+def lost_words(value: str, kept: str) -> Set[str]:
+    """The words of `value` that the text which stays does not have."""
+    return words.stems(value) - words.stems(kept) - _GLUE
+
+
 def canonical_of(proposed: str, seed: str, members: Sequence[str]) -> str:
-    """The model's wording, or the seed's own text when the wording brings something the statements do not have."""
+    """The model's wording, or the seed's own text when the wording brings something the statements do not have, or
+    drops anything of the seed: the seed is the fullest statement, and the canonical text replaces it."""
     value = (proposed or "").strip().rstrip(".")
     sources = " ".join([seed, *members])
     if (not value or words.stems(value) - words.stems(sources) or words.numbers(value) - words.numbers(sources)
+            or lost_words(seed, value) or words.numbers(seed) - words.numbers(value)
             or len(value) > 1.2 * max(len(s) for s in [seed, *members]) or polarity(value) != polarity(seed)):
         return seed
     return value
@@ -169,6 +182,33 @@ async def _cluster(statements: List[Statement], edges: Sequence[Tuple[int, int, 
     return out
 
 
+async def _verify(statements: List[Statement], found: List[Tuple[int, List[int], str]], ask: Ask,
+                  stats: Dict[str, int]) -> List[Tuple[int, List[int], str]]:
+    """A second, strict question for every member whose words the canonical text does not all have: would anything be
+    lost without it? No clear «covered» → the statement stays where it is."""
+    doubtful = [(n, i) for n, (_, members, canonical) in enumerate(found) for i in members
+                if lost_words(statements[i].text, canonical)]
+    gate = asyncio.Semaphore(CONCURRENCY)
+
+    async def one(chunk):
+        user = "\n".join(f"{k}. A: {found[n][2]}\n   B: {statements[i].text}" for k, (n, i) in enumerate(chunk, 1))
+        async with gate:
+            try:
+                got = words.parse_json(await ask(SYSTEM_LOSS, user, 900))
+            except Exception:  # noqa: BLE001 — not checked means not removed
+                got = None
+        if not isinstance(got, dict):
+            stats["failed"] += 1
+            got = {}
+        return [pair for k, pair in enumerate(chunk, 1) if got.get(str(k)) != "covered"]
+
+    apart = {pair for part in await asyncio.gather(*(one(doubtful[s:s + PAIR_BATCH])
+                                                     for s in range(0, len(doubtful), PAIR_BATCH))) for pair in part}
+    stats["kept_apart"] = len(apart)
+    out = [(seed, [i for i in members if (n, i) not in apart], canonical) for n, (seed, members, canonical) in enumerate(found)]
+    return [cluster for cluster in out if cluster[1]]
+
+
 async def _topics(canonicals: Sequence[str], ask: Ask, stats: Dict[str, int]) -> List[str]:
     named: List[str] = []
     out = [NO_TOPIC] * len(canonicals)
@@ -227,7 +267,7 @@ async def build_plan(user_id: str, *, ask: Ask, embed: Embed) -> Tuple[Dict[str,
     mine = [(s.fact_id, s.text) for s in statements]
     edges = [(a, b, cos) for a, b, cos in pairs if signs[a] == signs[b] and frozenset((mine[a], mine[b])) not in apart]
 
-    found = await _cluster(statements, edges, ask, stats)
+    found = await _verify(statements, await _cluster(statements, edges, ask, stats), ask, stats)
     topics = await _topics([c for _, _, c in found], ask, stats)
     clusters = []
     for (seed, members, canonical), topic in zip(found, topics):
