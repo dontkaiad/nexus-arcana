@@ -69,11 +69,14 @@ def facts(user_id: str, *, project: Optional[str] = None, person_id: Optional[in
     with get_engine().connect() as c:
         rows = c.execute(text(
             "SELECT m.id, m.fact_text, m.source_quote, m.category, m.related_to, m.import_sources, m.source_message_date, "
+            "o.id AS similar_id, o.fact_text AS similar_text, "
             "COALESCE(pp.is_self, false) AS is_self FROM memories m LEFT JOIN people pp ON pp.id = m.person_id "
+            "LEFT JOIN memories o ON o.id = m.similar_to AND NOT o.is_archived AND o.review_status <> 'rejected' "
             f"WHERE {_MINE} AND m.review_status = 'pending' AND NOT ({cleanup.ON_A_CARD}){cond} ORDER BY m.id"), params).all()
     return [{"id": r.id, "text": r.fact_text, "quote": r.source_quote, "category": r.category,
              "about": "я" if r.is_self else r.related_to, "projects": list(r.import_sources or []),
-             "date": r.source_message_date.isoformat() if r.source_message_date else None} for r in rows]
+             "date": r.source_message_date.isoformat() if r.source_message_date else None,
+             "similar": {"id": r.similar_id, "text": r.similar_text} if r.similar_id else None} for r in rows]
 
 
 def review(user_id: str, action: str, *, ids: Optional[Sequence[int]] = None, project: Optional[str] = None,

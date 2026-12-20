@@ -18,6 +18,7 @@ import { SelfListCard, SelfDetailHeader } from "./components/self/SelfClientCard
 import ErrorBoundary from "./components/ErrorBoundary.jsx";
 import PeopleTab from "./people/PeopleTab.jsx";
 import ImportReview from "./people/ImportReview.jsx";
+import RepeatCards from "./people/RepeatCards.jsx";
 import PersonCard from "./people/PersonCard.jsx";
 import CatsTab from "./cats/CatsTab.jsx";
 import { provenanceLine } from "./people/ui.js";
@@ -3225,6 +3226,8 @@ function NxMemory({ s, openAdhd, openClientFromPeople }) {
   const catsAll = useApi("/api/cats");
   const [importOpen, setImportOpen] = useState(false);   // проверка импортированных фактов пачками
   const imported = useApi("/api/memory/import/groups");
+  const [repeatsOpen, setRepeatsOpen] = useState(false); // повторы по всей Памяти
+  const repeats = useApi("/api/memory/repeats/count");
   // Разделы Памяти по субъекту: Я · Люди · Коты · Разное (счётчики из /api/memory/sections)
   const secs = useApi("/api/memory/sections");
   const [section, setSection] = useState(() => {
@@ -3317,6 +3320,14 @@ function NxMemory({ s, openAdhd, openClientFromPeople }) {
           </div>
         </Glass>
       )}
+      {!q && repeats.data?.clusters > 0 && (
+        <Glass s={s} accent={s.acc} onClick={() => setRepeatsOpen(true)} style={{ padding: "10px 14px" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+            <div style={{ fontSize: fs(13), color: s.text, fontWeight: 600 }}>🔁 Повторы: {repeats.data.clusters}</div>
+            <ChevronRight size={fs(16)} color={s.tS} />
+          </div>
+        </Glass>
+      )}
       {!q && section === "me" && (
         secs.data?.me?.id
           ? <PersonCard key={secs.data.me.id} embedded s={s} Sheet={Sheet} id={secs.data.me.id}
@@ -3366,6 +3377,10 @@ function NxMemory({ s, openAdhd, openClientFromPeople }) {
       {importOpen && createPortal(
         <div className="day" style={{ fontFamily: B }}>
           <ImportReview s={s} onClose={() => { setImportOpen(false); imported.refetch(); secs.refetch(); peoplePending.refetch(); refetch(); }} />
+        </div>, document.body)}
+      {repeatsOpen && createPortal(
+        <div className="day" style={{ fontFamily: B }}>
+          <RepeatCards s={s} onClose={() => { setRepeatsOpen(false); repeats.refetch(); secs.refetch(); refetch(); }} />
         </div>, document.body)}
       {catsOpen && createPortal(
         <div className="day" style={{ fontFamily: B }}>

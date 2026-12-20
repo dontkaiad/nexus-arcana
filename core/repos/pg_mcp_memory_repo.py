@@ -13,6 +13,7 @@ from typing import Any, Dict, Optional
 from sqlalchemy import func, text
 
 from core.db import get_engine
+from core.repos import pg_memory_repeats_repo
 from core.repos.memories_table import memories
 
 SOURCE = "mcp"
@@ -61,6 +62,22 @@ def write_fact(*, user_id: str, fact: str, key: str, category: str, related_to: 
             {"u": user_id, "m": memory_id, "o": op_name, "f": fact,
              "p": json.dumps(prev, ensure_ascii=False) if prev is not None else None}).scalar_one())
     return {"memory_id": memory_id, "write_id": write_id, "updated": op_name == "updated", "status": final}
+
+
+def touch_write(user_id: str, memory_id: int, *, confirm: bool) -> Dict[str, Any]:
+    """The same thought is already in Memory (ADR-0056): one more mention of that row and a journal record, so that undo
+    works as for any write. → {memory_id, write_id, updated, status}."""
+    with get_engine().begin() as c:
+        row = c.execute(text(f"SELECT {', '.join(_PREV_COLS)} FROM memories WHERE id = :i AND user_id = :u FOR UPDATE"),
+                        {"i": memory_id, "u": user_id}).first()
+        prev = {col: getattr(row, col) for col in _PREV_COLS}
+        pg_memory_repeats_repo.touch_in(c, user_id, [memory_id], confirm=confirm)
+        status = c.execute(text("SELECT review_status FROM memories WHERE id = :i"), {"i": memory_id}).scalar_one()
+        write_id = int(c.execute(text(
+            "INSERT INTO mcp_memory_writes (user_id, memory_id, op, fact_after, prev) "
+            "VALUES (:u, :m, 'updated', :f, CAST(:p AS jsonb)) RETURNING id"),
+            {"u": user_id, "m": memory_id, "f": row.fact_text, "p": json.dumps(prev, ensure_ascii=False)}).scalar_one())
+    return {"memory_id": int(memory_id), "write_id": write_id, "updated": True, "status": status}
 
 
 def undo_write(user_id: str, write_id: int) -> Dict[str, Any]:

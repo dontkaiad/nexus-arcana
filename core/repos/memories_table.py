@@ -50,6 +50,8 @@ memories = Table(
     Column("import_sources",      ARRAY(Text)),
     # состояние факта, уже обработанного уборкой (миграция *_memory_cleanup_mark); NULL = модели ещё не показывали
     Column("cleanup_mark",        Text),
+    # «похоже на #id»: близкий, но не тот же факт, найденный при записи (миграция *_memory_repeats, ADR-0056)
+    Column("similar_to",          BigInteger),
     Column("review_status",  Text,       nullable=False, server_default=text("'confirmed'")),
     Column("created_at",     TIMESTAMP(timezone=True), server_default=text("now()")),
     Column("updated_at",     TIMESTAMP(timezone=True), server_default=text("now()")),

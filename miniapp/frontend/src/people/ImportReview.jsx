@@ -105,6 +105,11 @@ export default function ImportReview({ s, onClose }) {
                 {fact.quote && fact.quote !== fact.text && (
                   <div style={{ fontSize: fs(12), color: s.text, opacity: 0.75, marginTop: 8, wordBreak: 'break-word' }}>«{fact.quote}»</div>
                 )}
+                {fact.similar && (
+                  <div style={{ fontSize: fs(12), color: s.text, marginTop: 8, wordBreak: 'break-word' }}>
+                    ≈ похоже на #{fact.similar.id}: {fact.similar.text}
+                  </div>
+                )}
                 <div style={{ fontSize: fs(11), color: s.text, marginTop: 8 }}>
                   {fact.projects.map(projectLabel).join(', ')}{fact.date ? ` · ${fact.date}` : ''}
                 </div>

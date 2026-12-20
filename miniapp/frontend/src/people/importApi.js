@@ -9,3 +9,7 @@ export const importFacts = (group) => apiGet('/api/memory/import/facts' + qs(gro
 export const importReview = (action, selector) => apiPost('/api/memory/import/review', { action, ...selector })
 export const importCleanup = () => apiGet('/api/memory/import/cleanup')
 export const importDecide = (groupId, body) => apiPost(`/api/memory/import/cleanup/${groupId}`, body)
+
+// Повторы по всей Памяти (/api/memory/repeats, ADR-0056).
+export const repeatsList = () => apiGet('/api/memory/repeats')
+export const repeatDecide = (clusterId, action) => apiPost(`/api/memory/repeats/${clusterId}`, { action })

@@ -98,7 +98,8 @@ async def mcp_memory_remember(body: RememberBody, tg_id: int = Depends(current_u
         _remember_limiter.release()
         logger.warning("mcp memory remember failed: %s", type(e).__name__)
         raise HTTPException(status_code=503, detail={"code": "write_failed", "message": "memory is unavailable"})
-    await _tell_owner(tg_id, rules.chat_text(res["fact"], res["about"], res["status"]), rules.undo_keyboard(res["undo_id"]))
+    await _tell_owner(tg_id, rules.chat_text(res["fact"], res["about"], res["status"], duplicate=res.get("duplicate", False),
+                                            similar_to=res.get("similar_to")), rules.undo_keyboard(res["undo_id"]))
     await rules.send_alert(rules.alert_written(res["id"], res["status"]))
     return rules.public(res)
 

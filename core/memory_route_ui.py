@@ -54,6 +54,8 @@ def _done_text(res: dict, verb: str) -> str:
     if res["kind"] != "memory":
         return "⚠️ Ошибка записи в базу"
     where = f" → {res['person_name']}" if res.get("person_name") else " → Разное"
+    if res.get("duplicate"):
+        return f"🧠 Уже знаю{where}: {res['fact']}"
     return f"🧠 {verb}{where}: {res['fact']}"
 
 

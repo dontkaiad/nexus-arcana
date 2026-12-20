@@ -11,6 +11,7 @@ Input: a JSON list of {n, about, category, fact, original, sources: [str], state
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import math
 import re
@@ -28,6 +29,8 @@ from core.people import fact_hash, guess_fact_type, norm_forms, owner_fact, stri
 from core.rag import _embed, _vec_literal
 from core.repos import pg_cats_repo, pg_people_repo
 from core.repos.memories_table import memories
+from core import memory_repeats
+from core.repos import pg_memory_repeats_repo
 from core.self_dedup import DEFAULT_THRESHOLD, clusters, polarity
 
 SOURCE = "import_claude"
@@ -232,10 +235,13 @@ class Plan:
     near_checked: bool = True
     moved: List[Tuple[str, str]] = field(default_factory=list)      # (reserved category, ordinary one) of rows to write
     closest: List[float] = field(default_factory=list)              # best cosine of each fact, to judge the threshold
+    repeats: List[Dict[str, Any]] = field(default_factory=list)     # {n, id, sources}: the same thought is in Memory
 
 
 def build_plan(user_id: str, facts: Sequence[Dict[str, Any]],
-               embed: Optional[Callable[[List[str]], List[List[float]]]] = None) -> Plan:
+               embed: Optional[Callable[[List[str]], List[List[float]]]] = None,
+               judge: Optional[memory_repeats.Ask] = None) -> Plan:
+    """`judge` (the model) turns on the check of ADR-0056: a row that says what Memory already says is not written."""
     embed = embed or (lambda texts: _embed(texts, input_type="document"))
     plan = Plan()
     existing = _existing_texts(user_id)
@@ -269,6 +275,9 @@ def build_plan(user_id: str, facts: Sequence[Dict[str, Any]],
             row = {**row, "category": category}
         fresh.append({"row": row, "subject": subject, "key": key, "vector": None})
 
+    if judge and fresh:
+        fresh = _without_repeats(user_id, fresh, plan, embed, judge)
+
     for start in range(0, len(fresh), EMBED_BATCH):
         chunk = fresh[start:start + EMBED_BATCH]
         texts = [owner_fact(x["row"]["fact"].strip(), x["subject"].name, x["subject"].person_id) for x in chunk]
@@ -285,6 +294,27 @@ def build_plan(user_id: str, facts: Sequence[Dict[str, Any]],
                     plan.near.append({"n": item["row"]["n"], "id": found[0]["id"], "cos": round(found[0]["cos"], 3)})
     plan.write = fresh
     return plan
+
+
+def _without_repeats(user_id: str, fresh: List[Dict[str, Any]], plan: Plan, embed, judge) -> List[Dict[str, Any]]:
+    async def seen():
+        gate = asyncio.Semaphore(4)
+
+        async def one(item):
+            async with gate:
+                subject = item["subject"]
+                return await memory_repeats.check(user_id, item["row"]["fact"].strip(), person_id=subject.person_id,
+                                                  cat_id=subject.cat_id, category=item["row"]["category"], embed=embed, ask=judge)
+        return await asyncio.gather(*(one(item) for item in fresh))
+
+    left = []
+    for item, verdict in zip(fresh, asyncio.run(seen())):
+        if verdict.kind == "same":
+            plan.repeats.append({"n": item["row"]["n"], "id": verdict.fact_id, "sources": list(item["row"]["sources"] or [])})
+            continue
+        item["similar"] = verdict.fact_id if verdict.kind == "close" else None
+        left.append(item)
+    return left
 
 
 def _stated(value: str) -> Optional[date]:
@@ -307,8 +337,11 @@ def apply_plan(user_id: str, plan: Plan) -> int:
                 person_id=subject.person_id, cat_id=subject.cat_id, cat_block="unsorted" if subject.cat_id else None,
                 review_status="pending", source_quote=(row["original"] or "").strip() or None,
                 source_message_date=_stated(row["stated_at"]), import_sources=list(row["sources"] or []),
+                similar_to=item.get("similar"),
             ).returning(memories.c.id)).scalar_one()
             if item["vector"] is not None:
                 c.execute(text("UPDATE memories SET embedding = CAST(:e AS vector) WHERE id = :i"),
                           {"e": _vec_literal(item["vector"]), "i": new_id})
+        for repeat in plan.repeats:                       # one more mention of the old fact, with the new project
+            pg_memory_repeats_repo.touch_in(c, user_id, [repeat["id"]], confirm=False, sources=repeat["sources"])
     return len(plan.write)

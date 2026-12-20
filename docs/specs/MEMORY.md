@@ -17,6 +17,7 @@
 > (+ #392: table `memory_cleanup_groups` (migration `f6b8c0d2e4a6`), `source = 'memory_cleanup'`, ADR-0054.)
 > (+ #352: an appearance fact about the owner from the bot or the Mini App form goes to the atelier style profile
 > (`obraz_profile`), not to `memories`; `parse_and_store` returns `kind: "obraz"`, ADR-0055.)
+> (+ #393: tables `memory_statements`, `memory_clusters`, column `memories.similar_to` (migration `c1e3a5b7d9f2`), ADR-0056.)
 > Update this spec in the same PR that changes the memory schema or search strategy.
 
 > Source of truth is the code, not Notion specs. Every statement is
@@ -534,8 +535,25 @@ takes `accept` (optional `text`, `person_id`; a proposal marked `to_self` moves 
 only: the facts stay as they are and return to the per-fact groups), `reject_facts` (rejects the sources) or `undo`. Accepting writes a confirmed fact with
 `source = 'memory_cleanup'` and hides the sources with `merged_into`. Facts on a live card are left out of the per-fact groups.
 
+## Repeated statements (ADR-0056)
+
+The unit of a repeat is a statement: a fact cut on sentences and «;» (a compound one by the model, only when nothing is
+added or lost).
+
+- **A run** (`scripts/memory_dedup.py`, dry run by default) clusters the statements of one subject and names topics; the
+  saved plan becomes open proposals with `--apply`. Accepting a cluster keeps the statement in one fact, takes it out of
+  the others and hides an emptied fact (`merged_into`); statuses do not change; undo restores the text.
+  `memory_statements` keeps the cut text of each fact (`original`, `base_text`, `removed_by`); `memory_clusters` keeps the
+  proposals (`open` / `accepted` / `rejected`).
+- **A new write** (bot, MCP, import; `core/memory_repeats.check`): the same thought in another row → no new row, the old
+  one gets `mention_count` and `last_mention_date` (and is confirmed when the owner said it); close but not the same →
+  written with `similar_to`. The same row (same key) is updated as before. Budget and dictionary rows are not checked.
+
 ## Verify against code
 
+- `core/memory_repeats.py`, `core/memory_dedup.py`, `core/repos/pg_memory_repeats_repo.py`, `scripts/memory_dedup.py`,
+  `miniapp/backend/routes/memory_repeats.py`, `miniapp/frontend/src/people/RepeatCards.jsx`,
+  `tests/test_memory_repeats.py` — repeated statements (#393)
 - `core/obraz_memory.py`, `core/memory.py` (`parse_and_store`), `tests/test_obraz_memory_routing.py` — appearance of the owner goes to the atelier (#352)
 - `core/import_filters.py`, `tests/test_import_filters.py` — what is not taken from a chat export (#389)
 - `core/memory_cleanup.py`, `core/repos/pg_memory_cleanup_repo.py`, `scripts/memory_cleanup.py`,

@@ -2,7 +2,8 @@
 """scripts/import_claude_memory.py — import facts exported from another assistant into Memory. Issue #389, ADR-0053.
 
 Dry run by default: nothing is written. `--apply` writes every planned fact as `pending` (the owner confirms them in the
-Mini App). No LLM; the near-duplicate check calls the embedding model. The report has numbers, subjects and `n` of rows,
+Mini App). The near-duplicate check calls the embedding model; a row close to an old fact is shown to the model (role
+parse, the tools key), and one that says what Memory already says is not written (ADR-0056). The report has numbers, subjects and `n` of rows,
 never a fact text.
 
     python -m scripts.import_claude_memory /tmp/import/facts.json --tg-id 123            # dry run
@@ -23,6 +24,7 @@ from collections import Counter
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
+os.environ.setdefault("LLM_KEY_SCOPE", "tools")   # LLM only through ANTHROPIC_API_KEY_TOOLS, never the bots' key
 
 
 def _candidates(items) -> str:
@@ -40,6 +42,8 @@ def report(facts, plan) -> str:
         f"вопросы (не пишем): {len(plan.questions)}",
         f"точные дубли с Nexus (не пишем): {len(plan.exact)}",
         f"уже есть запись с тем же ключом (не пишем): {len(plan.already)}",
+        f"тот же смысл уже есть в памяти (не пишем, у старой ещё одно упоминание): {len(plan.repeats)}",
+        f"близко к старому, но не то же (пишем с пометкой «похоже на»): {sum(bool(x.get('similar')) for x in write)}",
     ]
     if plan.near_checked:
         hist = Counter("≥0.95" if c >= 0.95 else "0.90–0.95" if c >= 0.90 else "0.85–0.90" if c >= 0.85 else "0.80–0.85"
@@ -107,7 +111,9 @@ def main(argv=None) -> int:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             json.dump(facts, f, ensure_ascii=False, indent=1)
         print(f"схлопнуто внутри файла: {before} → {len(facts)}")
-    plan = memory_import.build_plan(user_id, facts)
+    from core import memory_repeats
+
+    plan = memory_import.build_plan(user_id, facts, judge=memory_repeats.ask_model)
     print(report(facts, plan))
     if not a.apply:
         print("\nDRY RUN: ничего не записано.")

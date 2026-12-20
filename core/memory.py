@@ -206,6 +206,7 @@ def _single_fact(parsed) -> dict:
 
 from core import memory_routing as _routing  # noqa: E402
 from core import obraz_memory as _obraz_memory  # noqa: E402
+from core import memory_repeats as _repeats  # noqa: E402
 
 CATS_CATEGORY = "🐾 Коты"
 # Общие слова вместо имени кота: «кот боится пылесоса» — не неизвестный кот, а просто факт без привязки.
@@ -559,6 +560,27 @@ async def _store_person_fact(fact: str, category: str, scope: str, user_id: str,
     return ключ, mid, was_updated
 
 
+def _write_key(fact: str, person: Optional[dict], cat: Optional[dict]) -> str:
+    """Ключ строки, которую запишет upsert: точный повтор с тем же ключом обновляет свою строку, как и раньше."""
+    from core.people import fact_hash, guess_fact_type
+    if person:
+        return "person_%d_%s_%s" % (person["id"], guess_fact_type(fact), fact_hash(fact))
+    if cat:
+        from core.cats import cat_fact_key
+        return cat_fact_key(cat["id"], guess_fact_type(fact), fact)
+    return ""                                               # add не обновляет: тот же текст ловит сама проверка
+
+
+async def _repeat_of(user_id: str, fact: str, category: str, *, person_id=None, cat_id=None, related_to: str = "",
+                     key: str = ""):
+    """Та же мысль уже в другой строке Памяти (ADR-0056) — вторая не пишется: у старой ещё одно упоминание, она подтверждена."""
+    found = await _repeats.check(user_id, fact, person_id=person_id, cat_id=cat_id, related_to=related_to,
+                                 category=category, key=key)
+    if found.kind == "same":
+        await _repeats.touch(user_id, found.fact_ids, confirm=True)
+    return found
+
+
 async def finish_route(user_id: str, ask: dict, choice: dict) -> dict:
     """Ответ на вопрос маршрута: {"person_id": N} (тёзка) | {"create": true, "relation": …} (новая карточка) | {"misc": true}.
     Возвращает словарь как parse_and_store. Чужие/неизвестные person_id не принимаются (только из ask["candidates"])."""
@@ -567,7 +589,13 @@ async def finish_route(user_id: str, ask: dict, choice: dict) -> dict:
     base = {"fact": fact, "category": category, "key": ключ, "was_updated": False, "debt_name": "", "link": связь}
     try:
         if choice.get("misc"):
+            seen = await _repeat_of(user_id, fact, category, related_to=связь)
+            if seen.kind == "same":
+                return {**base, "kind": "memory", "memory_id": str(seen.fact_id), "person_id": None, "was_updated": True,
+                        "duplicate": True, "fact": seen.text}
             mid = await _mem_repo.add(fact, ключ, category, scope, связь, "manual", user_id)
+            if mid and seen.kind == "close":
+                await _repeats.mark_similar(user_id, mid, seen.fact_id)
             return {**base, "kind": "memory" if mid else "error", "memory_id": mid, "person_id": None}
         from core.repos import pg_people_repo as prepo
         if choice.get("create"):
@@ -584,7 +612,15 @@ async def finish_route(user_id: str, ask: dict, choice: dict) -> dict:
         person = await asyncio.to_thread(prepo.get_person, user_id, pid)
         if not person:
             return {**base, "kind": "error", "memory_id": None}
+        seen = await _repeat_of(user_id, fact, category, person_id=person["id"], key=_write_key(fact, person, None))
+        if seen.kind == "same":
+            return {**base, "kind": "memory", "memory_id": str(seen.fact_id), "was_updated": True, "duplicate": True,
+                    "fact": seen.text, "person_id": pid, "person_name": person["name"]}
         ключ, mid, was_updated = await _store_person_fact(fact, category, scope, user_id, person)
+        if mid and was_updated:
+            await _repeats.touch(user_id, [int(mid)], confirm=False)
+        if mid and seen.kind == "close":
+            await _repeats.mark_similar(user_id, mid, seen.fact_id)
         return {**base, "key": ключ, "kind": "memory" if mid else "error", "memory_id": mid, "was_updated": was_updated,
                 "person_id": pid, "person_name": person["name"]}
     except Exception as e:
@@ -719,6 +755,15 @@ async def parse_and_store(text: str, user_id: str, bot_label: str, owner_tg: Opt
 
     # Блок факта про кота: только для «🐾 Коты» без карточки человека; нет ответа модели / сомнение → unsorted (закрыто), не NULL.
     cat_block = cat_blocks.normalize(getattr(parsed, "block", None)) if category == CATS_CATEGORY and not person else None
+    seen = await _repeat_of(user_id, fact, category, person_id=person["id"] if person else None,
+                            cat_id=cat["id"] if cat else None, related_to="" if person or cat else связь,
+                            key=_write_key(fact, person, cat)) \
+        if category != "💰 Лимит" else _repeats.Verdict()
+    if seen.kind == "same":
+        return {"kind": "memory", "fact": seen.text, "category": category, "key": ключ, "memory_id": str(seen.fact_id),
+                "was_updated": True, "duplicate": True, "debt_name": "", "link": связь,
+                "person_id": person["id"] if person else None,
+                "cat_id": cat["id"] if cat else None, "cat_unknown": cat_unknown}
     try:
         was_updated = False
         if person:
@@ -743,7 +788,12 @@ async def parse_and_store(text: str, user_id: str, bot_label: str, owner_tg: Opt
         logger.error("parse_and_store: write error %s", e)
         return {"kind": "error", "fact": fact, "category": category, "key": ключ,
                 "memory_id": None, "was_updated": False, "debt_name": "", "link": связь}
-    return {"kind": "memory" if mid else "error", "fact": fact, "category": category,
+    if mid and was_updated and (person or cat):              # та же строка сказана ещё раз: упоминание и дата
+        await _repeats.touch(user_id, [int(mid)], confirm=False)
+    similar = seen.fact_id if mid and seen.kind == "close" else None
+    if similar:
+        await _repeats.mark_similar(user_id, mid, similar)
+    return {"kind": "memory" if mid else "error", "fact": fact, "category": category, "similar_to": similar,
             "key": ключ, "memory_id": mid, "was_updated": was_updated, "debt_name": "", "link": связь,
             "person_id": person["id"] if person else None,
             "cat_id": cat["id"] if cat else None, "cat_unknown": cat_unknown}
@@ -806,8 +856,12 @@ async def save_memory(
     try:
         if result:
             logger.info("memory save: %s id=%s", "updated" if was_updated else "created", result)
-            if was_updated and r.get("cat_id"):
+            if r.get("duplicate"):
+                await message.answer(f"🧠 Уже знаю: {fact}")
+            elif was_updated and r.get("cat_id"):
                 await message.answer(f"🧠 Уже знаю про кота: {fact}")
+            elif was_updated and r.get("person_id"):
+                await message.answer(f"🧠 Уже знаю: {fact}")
             elif was_updated:
                 if ключ.startswith("постоянно_"):
                     if "0₽" in fact or "— 0" in fact:
@@ -824,6 +878,8 @@ async def save_memory(
                     hint = ""
                     if r.get("cat_unknown"):
                         hint = f"\n💡 Кота {escape(r['cat_unknown'])} нет в карточках, заведи в Mini App → Коты"
+                    if r.get("similar_to"):
+                        hint += f"\n≈ похоже на #{r['similar_to']}"
                     sent = await message.answer(f"🧠 Запомнил{cat_label}: {fact}{hint}")
                     # Регистрируем плашку для reply-исправлений (#188) — БЕЗ
                     # этого reply на «🧠 Запомнил» падал в общий classify() с
