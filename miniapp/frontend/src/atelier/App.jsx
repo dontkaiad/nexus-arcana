@@ -186,6 +186,7 @@ export default function App() {
       {desktop ? (
         <aside className="side">
           <div className="brand">
+            <div className="brand-mark" lang="en">Kai Lark</div>
             <div className="brand-name">Ателье</div>
             <div className="label accent">гардероб · уход · образ</div>
             <div className="mono brand-stat">{summary ? `${itemsWord(summary.owned.count)} · ${sumText(summary.owned)}` : "…"}</div>

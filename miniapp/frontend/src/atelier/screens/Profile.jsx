@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { api } from "../api.js";
-import { PROFILE } from "../logic.js";
+import { PROFILE, paletteLine, textBlocks } from "../logic.js";
 import { Dot, ErrorNote, Field, PageTitle, SectionTitle } from "../ui.jsx";
 import Measurements from "./Measurements.jsx";
 
@@ -48,9 +48,9 @@ function Section({ code, data, changed }) {
       ) : (
         <>
           {empty ? <p className="muted">{HINTS[code]}</p> : null}
-          {data?.content ? <p className="prewrap">{data.content}</p> : null}
+          {data?.content ? <RichText text={data.content} /> : null}
           {data?.entries.length ? (code === "palette" ? (
-            <div className="legend">{data.entries.map((c) => <span key={c}><Dot color={c} size={22} /> {c}</span>)}</div>
+            <ul className="palette-lines">{data.entries.map((line) => <PaletteLine key={line} line={line} />)}</ul>
           ) : (
             <ul className="entries">{data.entries.map((line) => <li key={line}>{line}</li>)}</ul>
           )) : null}
@@ -62,6 +62,39 @@ function Section({ code, data, changed }) {
         </>
       )}
     </section>
+  );
+}
+
+function Runs({ runs }) {
+  return runs.map((run, i) => (run.bold ? <strong key={i}>{run.text}</strong> : <React.Fragment key={i}>{run.text}</React.Fragment>));
+}
+
+/** A section's text: paragraphs and Markdown tables, as the import and agents write them. */
+function RichText({ text }) {
+  return textBlocks(text).map((block, i) => (block.kind === "table" ? (
+    <div key={i} className="table-wrap">
+      <table className="rich-table">
+        <thead><tr>{block.rows[0].map((cell, j) => <th key={j}><Runs runs={cell} /></th>)}</tr></thead>
+        <tbody>{block.rows.slice(1).map((row, r) => (
+          <tr key={r}>{row.map((cell, j) => <td key={j}><Runs runs={cell} /></td>)}</tr>
+        ))}</tbody>
+      </table>
+    </div>
+  ) : <p key={i} className="prewrap"><Runs runs={block.runs} /></p>));
+}
+
+/** «База: Void black, Khaki (низ, обувь)»: a swatch for each colour, the role and the note. */
+function PaletteLine({ line }) {
+  const { role, colors, note } = paletteLine(line);
+  return (
+    <li className="palette-line">
+      <span className="swatches" aria-hidden="true">{colors.map((c) => <Dot key={c.name} color={c.hex || c.name} size={22} />)}</span>
+      <span className="min0">
+        {role ? <span className="label">{role}</span> : null}
+        <span className="palette-names">{colors.map((c) => c.name).join(", ")}</span>
+        {note ? <span className="meta">{note}</span> : null}
+      </span>
+    </li>
   );
 }
 

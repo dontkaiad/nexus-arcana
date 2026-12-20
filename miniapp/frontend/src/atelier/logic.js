@@ -120,19 +120,69 @@ export const fold = (text) => String(text || "").toLowerCase().replace(/ё/g, "�
 
 // stem → swatch; order matters ("серебр" before "сер")
 const COLOURS = [
-  ["серебр", "#C9C5BF"], ["металл", "#C9C5BF"], ["золот", "#B8964F"], ["черн", "#1A1416"], ["графит", "#4A4A4F"],
+  ["серебр", "#C9C5BF"], ["металл", "#C9C5BF"], ["золот", "#B8964F"], ["черн", "#121310"], ["графит", "#4A4A4F"],
   ["сер", "#8A8788"], ["бел", "#EDEAE6"], ["молочн", "#E8DFD0"], ["беж", "#C8B49A"], ["коричн", "#6B4A36"],
   ["бордо", "#7A1F34"], ["винн", "#7A1F34"], ["красн", "#A8323E"], ["роз", "#C97B8E"], ["оранж", "#B8662F"],
-  ["желт", "#C9A93F"], ["хаки", "#8B8A5C"], ["олив", "#6F7242"], ["зелен", "#3E4A33"], ["голуб", "#7FA3BF"],
+  ["желт", "#C9A93F"], ["хаки", "#A9A77C"], ["олив", "#6F7242"], ["зелен", "#3E4A33"], ["голуб", "#7FA3BF"],
   ["син", "#2E4468"], ["фиолет", "#5A3F73"], ["сирен", "#9A84B0"],
 ];
-/** A colour word ("тёмно-зелёный") or "#rrggbb" → swatch colour; unknown → null. */
+// the brand palette by its own names (brand-book): phrases first, then stems in either language
+const BRAND_PHRASES = [["khaki dim", "#4A4A32"], ["void black", "#0B0C0A"]];
+const BRAND_COLOURS = [
+  ["void", "#0B0C0A"], ["khaki", "#A9A77C"], ["burgundy", "#6B1A2A"], ["teal", "#0F7C78"], ["petrol", "#0F5F63"],
+  ["петрол", "#0F5F63"], ["turquoise", "#5EE6D0"], ["бирюз", "#5EE6D0"], ["bone", "#EDE7DA"], ["кост", "#EDE7DA"],
+  ["ash", "#8E8A7F"], ["стал", "#8C9196"], ["silver", "#C9C5BF"], ["black", "#0B0C0A"],
+];
+/** A colour word ("тёмно-зелёный", "Khaki dim") or "#rrggbb" → swatch colour; unknown → null. */
 export function colorHex(name) {
   const text = fold(name).trim();
   if (/^#[0-9a-f]{6}$/.test(text)) return text;
+  const phrase = BRAND_PHRASES.find(([words]) => text === words || text.startsWith(`${words} `));
+  if (phrase) return phrase[1];
   const words = text.split(/[\s\-/,]+/);
-  const found = COLOURS.find(([stem]) => words.some((w) => w.startsWith(stem)));
+  const found = [...BRAND_COLOURS, ...COLOURS].find(([stem]) => words.some((w) => w.startsWith(stem)));
   return found ? found[1] : null;
+}
+
+/** A palette line «База: Void black, Khaki (низ, обувь)» → its role, each colour with its swatch, and the note in
+ * brackets. A line without a colon is one colour. Colours with no known swatch keep a null hex. */
+export function paletteLine(line) {
+  const text = String(line || "").trim();
+  const colon = text.indexOf(":");
+  const role = colon > 0 ? text.slice(0, colon).trim() : "";
+  let rest = colon > 0 ? text.slice(colon + 1).trim() : text;
+  let note = "";
+  const bracket = rest.match(/\(([^)]*)\)\s*$/);
+  if (bracket) { note = bracket[1].trim(); rest = rest.slice(0, bracket.index).trim(); }
+  const colors = rest.split(/,|\s+и\s+|\s+and\s+/).map((c) => c.trim()).filter(Boolean)
+    .map((c) => ({ name: c, hex: colorHex(c) }));
+  return { role, colors, note };
+}
+
+/** Text of a profile section as blocks: Markdown tables become rows of cells, the rest paragraphs; **bold** is kept as
+ * marked runs. Only these two forms: no HTML, no links. */
+export function textBlocks(text) {
+  const blocks = [];
+  const runs = (line) => line.split(/(\*\*[^*]+\*\*)/).filter(Boolean)
+    .map((part) => (/^\*\*[^*]+\*\*$/.test(part) ? { bold: true, text: part.slice(2, -2) } : { bold: false, text: part }));
+  let para = [];
+  const flush = () => { if (para.length) { blocks.push({ kind: "p", runs: runs(para.join("\n")) }); para = []; } };
+  for (const raw of String(text || "").split("\n")) {
+    const line = raw.trim();
+    if (/^\|.*\|$/.test(line)) {
+      flush();
+      if (/^\|[\s:|-]+\|$/.test(line)) continue;                          // the |---|---| separator
+      const cells = line.slice(1, -1).split("|").map((c) => runs(c.trim()));
+      const last = blocks[blocks.length - 1];
+      if (last && last.kind === "table") last.rows.push(cells); else blocks.push({ kind: "table", rows: [cells] });
+    } else if (!line) {
+      flush();
+    } else {
+      para.push(line);
+    }
+  }
+  flush();
+  return blocks;
 }
 
 export function seasonOf(date = new Date()) {
