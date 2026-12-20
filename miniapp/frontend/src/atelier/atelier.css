@@ -367,3 +367,8 @@ a.tag, button.tag { min-height: 44px; }
 /* ── looks: the things of a look in a row, photos where there are some ──── */
 .look-strip { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 16px 14px 46px; }
 .look-strip .dot { width: 44px !important; height: 44px !important; border-radius: 8px; }
+
+/* ── wishlist: capsule and supplies, «Купила» on each wish ─────────────── */
+.wish-kind { display: flex; flex-direction: column; gap: 8px; }
+.wish-bought { color: var(--text); border-color: var(--line-3); }
+.wish-bought:disabled { color: var(--muted); }

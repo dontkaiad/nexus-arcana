@@ -167,7 +167,7 @@ export default function App() {
       selectedId={shownId} onSelect={setSelected} onAdd={add} onReset={resetFilters} />;
   } else if (screen === "wishlist") {
     content = <Wishlist items={visible} total={pool.length} rejected={data.rejected.filter((i) => matches(i, active))}
-      selectedId={shownId} onSelect={setSelected} onAdd={add} onReset={resetFilters} />;
+      selectedId={shownId} onSelect={setSelected} onAdd={add} onReset={resetFilters} changed={reload} />;
   } else if (screen === "profile") {
     content = <Profile sections={data.profile} measureTypes={data.measureTypes} measurements={data.measurements} changed={reload} />;
   } else if (screen === "looks") {

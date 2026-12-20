@@ -116,6 +116,12 @@ export function parsePrice(text) {
   return /^\d+(\.\d{1,2})?$/.test(cleaned) ? Number(cleaned) : NaN;
 }
 
+/** Wishlist order: high, middle, not decided, low; the newest first inside each. */
+export function wishlistOrder(a, b) {
+  const rank = (item) => (item.priority == null ? 2.5 : item.priority);
+  return rank(a) - rank(b) || b.id - a.id;
+}
+
 export const fold = (text) => String(text || "").toLowerCase().replace(/ё/g, "е");
 
 // stem → swatch; order matters ("серебр" before "сер")
