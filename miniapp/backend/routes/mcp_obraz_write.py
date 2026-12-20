@@ -1,0 +1,185 @@
+"""miniapp/backend/routes/mcp_obraz_write.py — wardrobe changes for the MCP server kai-mcp (#414).
+
+Routes under the gate `mcp_obraz_write_gate` (Bearer required, a token of its own), everything in the body:
+  • `POST /api/mcp/obraz/write/wishlist` — a wanted thing (name, type, colour, size, why, priority, shop link and price);
+    the answer names similar things already there;
+  • `POST /api/mcp/obraz/write/target` — quantity, spec or note of a plan target;
+  • `POST /api/mcp/obraz/write/target/count` — count a thing towards a plan target;
+  • `POST /api/mcp/obraz/write/look` — a look from her things or words;
+  • `POST /api/mcp/obraz/write/condition` — an owned thing's condition (selling with price and place);
+  • `POST /api/mcp/obraz/write/undo` — undo one change of THIS token, not older than 7 days (the same function as the
+    «Отменить» button in Nexus).
+No deletes, no owned things created, no payments. No LLM. Texts of things never reach the logs or alerts: on an error only
+the exception type is logged, the log group gets the action and an id. The owner gets «🪞 Claude …» with an undo button.
+"""
+from __future__ import annotations
+
+import asyncio
+import logging
+from typing import Any, Callable, Dict, List, Literal, Optional
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, ConfigDict, Field
+
+from core import obraz_write as ow
+from core.bot_notify import notify_user
+from core.mcp_memory import McpMemoryError
+from core.mcp_tasks import DailyLimiter
+from core.repos.obraz_tables import CURRENCIES, ITEM_CONDITIONS, ITEM_TYPES, SEASONS
+from core.user_manager import get_user_id
+from miniapp.backend.auth import current_user_id
+from miniapp.backend.mcp_obraz_write_auth import mcp_obraz_write_gate
+
+logger = logging.getLogger("miniapp.mcp_obraz_write")
+
+router = APIRouter()
+
+_write_limiter = DailyLimiter(ow.WRITE_LIMIT_PER_DAY)
+_undo_limiter = DailyLimiter(ow.UNDO_LIMIT_PER_DAY)
+
+_UNDO_STATUS = {"not_found": 404, "expired": 410, "changed": 409}
+_Type = Literal[tuple(ITEM_TYPES)]                         # type: ignore[valid-type]
+_Currency = Literal[CURRENCIES]                            # type: ignore[valid-type]
+
+
+class _Body(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class WishlistBody(_Body):
+    name: str = Field(min_length=1, max_length=200)
+    type: _Type
+    color: Optional[str] = Field(default=None, max_length=80)
+    size: Optional[str] = Field(default=None, max_length=60)
+    why_this: Optional[str] = Field(default=None, max_length=2000)
+    priority: Optional[int] = Field(default=None, ge=1, le=3)
+    url: Optional[str] = Field(default=None, max_length=2000)
+    price: Optional[float] = Field(default=None, ge=0)
+    currency: Optional[_Currency] = None
+
+
+class TargetBody(_Body):
+    target_id: int = Field(ge=1)
+    target_qty: Optional[int] = Field(default=None, ge=1, le=1000)
+    spec: Optional[str] = Field(default=None, max_length=500)
+    note: Optional[str] = Field(default=None, max_length=1000)
+
+
+class CountBody(_Body):
+    target_id: int = Field(ge=1)
+    item_id: int = Field(ge=1)
+    qty: Optional[int] = Field(default=None, ge=1, le=1000)
+
+
+class EntryBody(_Body):
+    item_id: Optional[int] = Field(default=None, ge=1)
+    free_text: Optional[str] = Field(default=None, max_length=300)
+
+
+class LookBody(_Body):
+    title: str = Field(min_length=1, max_length=200)
+    entries: List[EntryBody] = Field(min_length=1, max_length=ow.LOOK_ENTRIES_MAX)
+    scenario: Optional[str] = Field(default=None, max_length=1000)
+    seasons: Optional[List[Literal[SEASONS]]] = None        # type: ignore[valid-type]
+    weather: Optional[str] = Field(default=None, max_length=200)
+    notes: Optional[str] = Field(default=None, max_length=2000)
+
+
+class ConditionBody(_Body):
+    item_id: int = Field(ge=1)
+    condition: Literal[ITEM_CONDITIONS]                     # type: ignore[valid-type]
+    sale_price: Optional[float] = Field(default=None, ge=0)
+    sale_currency: Optional[_Currency] = None
+    sale_where: Optional[str] = Field(default=None, max_length=120)
+
+
+class UndoBody(_Body):
+    undo_id: int = Field(ge=1)
+
+
+async def _owner(tg_id: int) -> str:
+    user_id = await get_user_id(tg_id)
+    if not user_id:
+        raise HTTPException(status_code=409, detail={"code": "no_owner", "message": "owner is not configured"})
+    return user_id
+
+
+def _daily(limiter: DailyLimiter) -> None:
+    wait = limiter.reserve()
+    if wait:
+        raise HTTPException(status_code=429, detail="daily limit", headers={"Retry-After": str(wait)})
+
+
+async def _tell_owner(tg_id: int, text: str, markup: Optional[dict] = None) -> None:
+    try:
+        await notify_user(tg_id, text, "nexus", reply_markup=markup)
+    except Exception as e:  # noqa: BLE001
+        logger.warning("mcp obraz write notify failed (%s)", type(e).__name__)
+
+
+async def _write(action: str, tg_id: int, fn: Callable, *args: Any, **kwargs: Any) -> Dict[str, Any]:
+    user_id = await _owner(tg_id)
+    _daily(_write_limiter)
+    try:
+        res = await asyncio.to_thread(fn, user_id, *args, **kwargs)
+    except McpMemoryError as e:
+        _write_limiter.release()
+        raise HTTPException(status_code=e.status, detail=e.detail())
+    except Exception as e:  # noqa: BLE001 — only the type: a database error carries the values, that is her things
+        _write_limiter.release()
+        logger.warning("mcp obraz write %s failed: %s", action, type(e).__name__)
+        raise HTTPException(status_code=503, detail={"code": "write_failed", "message": "the wardrobe is unavailable"})
+    await _tell_owner(tg_id, ow.chat_text(action, res["_text"]), ow.undo_keyboard(res["undo_id"]))
+    await ow.send_alert(ow.alert_written(action, res["id"]))
+    return ow.public(res)
+
+
+@router.post("/mcp/obraz/write/wishlist", dependencies=[Depends(mcp_obraz_write_gate)])
+async def mcp_wishlist(body: WishlistBody, tg_id: int = Depends(current_user_id)) -> Dict[str, Any]:
+    return await _write("wishlist_add", tg_id, lambda u: ow.add_wishlist(u, **body.model_dump()))
+
+
+@router.post("/mcp/obraz/write/target", dependencies=[Depends(mcp_obraz_write_gate)])
+async def mcp_target(body: TargetBody, tg_id: int = Depends(current_user_id)) -> Dict[str, Any]:
+    values = body.model_dump(exclude={"target_id"})
+    return await _write("target_change", tg_id, lambda u: ow.change_target(u, body.target_id, **values))
+
+
+@router.post("/mcp/obraz/write/target/count", dependencies=[Depends(mcp_obraz_write_gate)])
+async def mcp_target_count(body: CountBody, tg_id: int = Depends(current_user_id)) -> Dict[str, Any]:
+    return await _write("target_count", tg_id, lambda u: ow.count_towards_target(u, body.target_id, body.item_id, body.qty))
+
+
+@router.post("/mcp/obraz/write/look", dependencies=[Depends(mcp_obraz_write_gate)])
+async def mcp_look(body: LookBody, tg_id: int = Depends(current_user_id)) -> Dict[str, Any]:
+    values = body.model_dump(exclude={"entries"})
+    entries = [e.model_dump() for e in body.entries]
+    return await _write("look_add", tg_id, lambda u: ow.add_look(u, entries=entries, **values))
+
+
+@router.post("/mcp/obraz/write/condition", dependencies=[Depends(mcp_obraz_write_gate)])
+async def mcp_condition(body: ConditionBody, tg_id: int = Depends(current_user_id)) -> Dict[str, Any]:
+    values = body.model_dump(exclude={"item_id"})
+    return await _write("condition_set", tg_id, lambda u: ow.set_condition(u, body.item_id, **values))
+
+
+@router.post("/mcp/obraz/write/undo", dependencies=[Depends(mcp_obraz_write_gate)])
+async def mcp_undo(body: UndoBody, tg_id: int = Depends(current_user_id)) -> Dict[str, Any]:
+    user_id = await _owner(tg_id)
+    _daily(_undo_limiter)
+    try:
+        res = await asyncio.to_thread(ow.undo, user_id, body.undo_id)
+    except Exception as e:  # noqa: BLE001
+        _undo_limiter.release()
+        logger.warning("mcp obraz undo failed: %s", type(e).__name__)
+        raise HTTPException(status_code=503, detail={"code": "undo_failed", "message": "the wardrobe is unavailable"})
+    outcome = res["outcome"]
+    if outcome in _UNDO_STATUS:
+        _undo_limiter.release()
+        raise HTTPException(status_code=_UNDO_STATUS[outcome], detail={"code": outcome, "message": ow.UNDO_WORDS[outcome]})
+    if outcome == "already_undone":
+        _undo_limiter.release()
+        return {"status": "already_undone", "id": res["ref_id"]}
+    await _tell_owner(tg_id, ow.undo_chat_text(res["action"]))
+    await ow.send_alert(ow.alert_undone(res["action"], res["ref_id"]))
+    return {"status": outcome, "id": res["ref_id"]}

@@ -99,7 +99,8 @@ async def current_user_id(
                  or getattr(request.state, "mcp_memory_owner", None)
                  or getattr(request.state, "mcp_memory_write_owner", None)
                  or getattr(request.state, "mcp_notes_owner", None)
-                 or getattr(request.state, "mcp_obraz_owner", None))
+                 or getattr(request.state, "mcp_obraz_owner", None)
+                 or getattr(request.state, "mcp_obraz_write_owner", None))
         if owner:
             return int(owner)
     if x_telegram_init_data:

@@ -9,6 +9,7 @@ Lists vN.x, Memory vN.x).
 ## [Unreleased]
 
 ### Added
+- 🪞 Запись в гардероб для kai-mcp ([#414]): `POST /api/mcp/obraz/write/…` под отдельным токеном `MCP_OBRAZ_WRITE_TOKEN` — вещь в вишлист (с похожими в ответе), пункт плана, засчитать вещь, образ, состояние вещи («продаю» с ценой и площадкой). Каждое изменение с отменой на 7 дней (кнопка в Nexus и маршрут), удалять и покупать нельзя. Таблица `obraz_mcp_writes` (миграция). ADR-0060.
 - 🧠 Память: темы и разделы фактов, один путь записи для ботов, Mini App, MCP и импорта (миграция `d2f4a6c8e0b1`, [#419]): повтор не создаёт строку, уточнение дописывается в старый факт, изменившееся значение уходит в историю; кнопки «Отменить» и «Объединить / Оставить отдельно».
 - 🧠 Память: раздел факта виден и меняется в Mini App, поиск по людям и котам учитывает раздел, очевидные старые факты раскладываются скриптом `memory_file_obvious` (пробный прогон по умолчанию, [#419]).
 
@@ -317,6 +318,7 @@ Lists vN.x, Memory vN.x).
 [#408]: https://github.com/dontkaiad/nexus-arcana/issues/408
 [#410]: https://github.com/dontkaiad/nexus-arcana/issues/410
 [#413]: https://github.com/dontkaiad/nexus-arcana/issues/413
+[#414]: https://github.com/dontkaiad/nexus-arcana/issues/414
 [#419]: https://github.com/dontkaiad/nexus-arcana/issues/419
 [#411]: https://github.com/dontkaiad/nexus-arcana/issues/411
 [#386]: https://github.com/dontkaiad/nexus-arcana/issues/386

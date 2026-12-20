@@ -19,7 +19,7 @@ from core.repos import pg_obraz_repo as repo
 from core.repos import pg_obraz_wear_repo as wears
 from core.repos.obraz_tables import metadata
 from miniapp.backend import (care_period_auth, care_write_auth, cats_read_auth, cats_write_auth, mcp_memory_auth,
-                             mcp_memory_write_auth, mcp_notes_auth, mcp_obraz_auth as gate, mcp_practice_auth, mcp_read_auth,
+                             mcp_memory_write_auth, mcp_notes_auth, mcp_obraz_auth as gate, mcp_obraz_write_auth, mcp_practice_auth, mcp_read_auth,
                              mcp_write_auth, sitter_lists_auth)
 from miniapp.backend.app import app
 from miniapp.backend.routes import mcp_obraz as route
@@ -48,7 +48,8 @@ def env(monkeypatch):
     monkeypatch.setattr(config, "mcp_memory_read_token", TOKEN_MEMORY)
     monkeypatch.setattr(config, "mcp_memory_read_owner_tg_id", OWNER)
     monkeypatch.setattr(config, "allowed_ids", [OWNER])
-    for mod in (gate, mcp_memory_auth, mcp_memory_write_auth, mcp_notes_auth, mcp_read_auth, mcp_write_auth, mcp_practice_auth,
+    for mod in (gate, mcp_memory_auth, mcp_memory_write_auth, mcp_notes_auth, mcp_obraz_write_auth, mcp_read_auth, mcp_write_auth,
+                mcp_practice_auth,
                 cats_read_auth, sitter_lists_auth, care_write_auth, care_period_auth, cats_write_auth):
         monkeypatch.setattr(mod, "_limiter", cats_read_auth.FailureLimiter())
     monkeypatch.setattr(route, "_limiter", route.DailyLimiter(route.DAILY_LIMIT))
@@ -185,7 +186,8 @@ def test_the_gate_is_off_when_the_token_is_short_or_the_owner_is_unset_or_not_al
     assert post().status_code == 401
 
 
-@pytest.mark.parametrize("other", ["mcp_memory_read_token", "mcp_memory_write_token", "mcp_notes_token", "mcp_write_token",
+@pytest.mark.parametrize("other", ["mcp_memory_read_token", "mcp_memory_write_token", "mcp_notes_token", "mcp_obraz_write_token",
+                                   "mcp_write_token",
                                    "mcp_read_token", "mcp_practice_token", "cats_read_token", "booking_service_token"])
 def test_the_gate_is_off_when_the_token_equals_another_service_token(monkeypatch, other):
     monkeypatch.setattr(config, other, TOKEN)
@@ -197,7 +199,8 @@ def test_the_gate_is_off_when_the_token_equals_another_service_token(monkeypatch
     (mcp_practice_auth, "mcp_practice_token", "mcp_practice_owner_tg_id"),
     (mcp_memory_auth, "mcp_memory_read_token", "mcp_memory_read_owner_tg_id"),
     (mcp_memory_write_auth, "mcp_memory_write_token", "mcp_memory_write_owner_tg_id"),
-    (mcp_notes_auth, "mcp_notes_token", "mcp_notes_owner_tg_id")])
+    (mcp_notes_auth, "mcp_notes_token", "mcp_notes_owner_tg_id"),
+    (mcp_obraz_write_auth, "mcp_obraz_write_token", "mcp_obraz_write_owner_tg_id")])
 def test_every_other_mcp_gate_switches_off_when_it_shares_the_wardrobe_token(monkeypatch, gate_mod, tok_attr, owner_attr):
     monkeypatch.setattr(config, tok_attr, "z" * 40)
     monkeypatch.setattr(config, owner_attr, OWNER)

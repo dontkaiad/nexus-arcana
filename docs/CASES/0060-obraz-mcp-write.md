@@ -1,0 +1,51 @@
+# ADR-0060 — Wardrobe changes over MCP, each with undo
+
+- **Issue:** #414 (related: #394, #410, #413)
+- **Status:** Accepted (Nexus side); the consumer is `kai-mcp`, a separate private repository
+- **Date:** 2026-12-20
+- **Relates to:** ADR-0055 (wardrobe read over MCP), ADR-0050 and ADR-0049 (an agent's write with a journal and undo), ADR-0039 (daily limiter, bearer-only token, route walk test)
+- **Code conforms to:** `core/obraz_write.py`, `core/repos/pg_obraz_mcp_repo.py`, `core/repos/obraz_tables.py` (`obraz_mcp_writes`),
+  `alembic/versions/e5a7c9b1d346_obraz_mcp_writes.py`, `miniapp/backend/mcp_obraz_write_auth.py`, `miniapp/backend/routes/mcp_obraz_write.py`,
+  `nexus/handlers/atelier_photo.py` (`on_mcp_undo`), `miniapp/backend/auth.py` and every MCP gate (token separation), `core/config.py`,
+  `.env.example`, `tests/test_obraz_mcp_write.py`
+- Update this ADR in the same PR that changes what an agent may change in the wardrobe or how a change is undone.
+
+## Context
+
+ADR-0055 lets an agent read the wardrobe. Planning style through an agent then stops at advice: every result (a thing to
+buy, a changed plan, a look, a thing put up for sale) still has to be typed into the Atelier by hand.
+
+## Decision
+
+A write gate of its own, `MCP_OBRAZ_WRITE_TOKEN` (≥ 32 characters, owner in `MCP_OBRAZ_WRITE_OWNER_TG_ID`, which must be in
+`ALLOWED_IDS`). Reading and writing are different rights: the token equals no other service token, the read token included,
+and every other MCP gate refuses it.
+
+| Route (`POST /api/mcp/obraz/write/…`) | What it does | What the undo puts back |
+|---|---|---|
+| `wishlist` | A wanted thing: name, type, colour, size, why, priority, shop link and price. `trust = ai_generated`. The answer names similar things already there (#410). | Removes the thing, unless it has since been bought or moved by hand (`changed`, 409). |
+| `target` | Quantity, spec or note of a live plan target. | The target's previous values. |
+| `target/count` | Counts a thing towards a target as a hand link does. | The link as it was, or no link. |
+| `look` | A look from her things (`item_id`) or words; `trust = ai_generated`. | Removes the look; things stay. |
+| `condition` | An owned thing's condition; `selling` with asking price, currency and place. | The previous condition and sale fields. |
+| `undo` | Undoes one change of this token, once, within 7 days. | — |
+
+- Not allowed: deleting anything, creating an owned thing, paying. The body is strict (`extra=forbid`); text fields are one
+  line without < or >, because the owner's message goes to Telegram as HTML. Field limits and choices are the repo's.
+- Each action and its journal row (`obraz_mcp_writes`: action, record, `before` snapshot) run in one transaction.
+- The owner gets «🪞 Claude …» in Nexus with «↩️ Отменить»; the button and the route call the same `core.obraz_write.undo`.
+- 50 changes and 50 undos per 24 h; refused requests do not count. Logs get the exception type only, the log group the action
+  and an id.
+
+## Alternatives considered
+
+- **Reuse the read token with a write flag:** a leaked read token would then also change data.
+- **A generic PATCH of any field:** too wide for an agent; a narrow list of actions keeps the undo exact and the owner's
+  message readable.
+- **Write through the Atelier's own routes with a service cookie:** those routes are built for the owner's session and include
+  deletes; a separate gate keeps the agent's reach small.
+
+## Consequences
+
+- One additive table and migration; rollback of the feature is an empty `MCP_OBRAZ_WRITE_TOKEN` and a recreated `nexus`.
+- kai-mcp needs tools for these routes under the new token.
