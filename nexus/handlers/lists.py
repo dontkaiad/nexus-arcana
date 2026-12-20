@@ -2018,3 +2018,40 @@ async def on_list_cross_no(query: CallbackQuery, user_id: str = "") -> None:
         await query.message.edit_reply_markup(reply_markup=None)
     except Exception:
         pass
+
+
+# ── «↩️ Отменить» under «📦 Claude добавил в инвентарь …» made over MCP (ADR-0061) ──────────────────────────────────────
+
+@router.callback_query(lambda c: c.data and c.data.startswith("mcp_lists_undo:"))
+async def on_mcp_lists_undo(cb: CallbackQuery) -> None:
+    """The same function as `POST /api/mcp/lists/undo`: `core.mcp_lists.undo`. The owner is who pressed it."""
+    import asyncio
+    import html
+
+    from core import mcp_lists
+    from core.user_manager import get_user_id
+    try:
+        write_id = int(cb.data.split(":", 1)[1])
+    except (ValueError, IndexError):
+        await cb.answer()
+        return
+    user_id = await get_user_id(cb.from_user.id)
+    if not user_id:
+        await cb.answer("Не нашёл владельца", show_alert=True)
+        return
+    try:
+        res = await asyncio.to_thread(mcp_lists.undo, user_id, write_id)
+    except Exception as e:  # noqa: BLE001 — only the type: a database error carries the values
+        logger.warning("mcp lists undo button failed: %s", type(e).__name__)
+        await cb.answer("Не вышло отменить, попробуй позже", show_alert=True)
+        return
+    word = mcp_lists.undo_words(res)
+    await cb.answer(word)
+    if res["outcome"] == "undone":
+        await mcp_lists.send_alert(mcp_lists.alert_undone(res["ref_id"], res["removed"]))
+    if res["outcome"] != "not_found":
+        try:
+            await cb.message.edit_text((cb.message.html_text or "") + f"\n\n{html.escape(word)}", parse_mode="HTML",
+                                       reply_markup=None)
+        except Exception as e:  # noqa: BLE001 — the message may be old; the undo is done
+            logger.debug("mcp lists undo button: edit failed (%s)", type(e).__name__)

@@ -90,7 +90,7 @@ ENTITY_OF: Dict[str, str] = {
     "tasks": "tasks", "task_completions": "tasks", "task_overrides": "tasks", "care_alerts": "tasks", "care_periods": "tasks",
     "works": "works",
     "notes": "notes", "note_tag_map": "notes", "note_tags": "notes", "mcp_note_writes": "notes",
-    "nexus_lists": "lists", "arcana_inventory": "lists",
+    "nexus_lists": "lists", "arcana_inventory": "lists", "nexus_lists_mcp_writes": "lists",
     "nexus_budget": "finance", "arcana_pnl": "finance", "cushion": "finance", "cushion_transactions": "finance",
     "debts": "finance", "goals": "finance",
     "clients": "arcana", "sessions": "arcana", "rituals": "arcana", "grimoire_entries": "arcana",

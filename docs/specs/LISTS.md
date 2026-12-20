@@ -1,6 +1,6 @@
 # LISTS — data-model contract (🗒️ Списки)
 
-Code conforms to: b9d3367 (+ this change: #149 — notion_id column dropped). (+ #144: user_notion_id → user_id; + #45: Mini App `PATCH /api/lists/{id}` edit; + #45/C: Arcana 🛒 Покупки + 📋 Чеклисты surfaced in the Ритуалы / Работы tabs.) (+ #242, 24cb626: `nexus_lists.shared` column.) This spec describes the lists data model as of
+Code conforms to: b9d3367 (+ this change: #149 — notion_id column dropped). (+ #144: user_notion_id → user_id; + #45: Mini App `PATCH /api/lists/{id}` edit; + #45/C: Arcana 🛒 Покупки + 📋 Чеклисты surfaced in the Ритуалы / Работы tabs.) (+ #242, 24cb626: `nexus_lists.shared` column.) (+ #429: `nexus_lists_mcp_writes` journal, inventory over MCP.) This spec describes the lists data model as of
 that commit; update it in the same PR that changes the model.
 
 > Contract, not snapshot. Describes the persistent model, the guarantees of
@@ -65,6 +65,14 @@ Same shape minus the shopping-specific columns (`price_actual`, `price_plan`,
 `ix_arcana_inventory_list_type`, `…_status`, `…_category`, `…_user`,
 `…_expires_at`.
 
+### `nexus_lists_mcp_writes` (#429, ADR-0061)
+
+Journal of inventory additions an agent made over the MCP lists token (migration
+`c7e9a1b3d5f2_nexus_lists_mcp_writes.py`). Columns: `id`, `user_id`, `action`
+(CHECK, the one action `inventory_add`), `item_ids` (BIGINT[], the `nexus_lists`
+rows the addition created), `undone_at`, `created_at`, `updated_at`. Index
+`ix_nexus_lists_mcp_writes_user (user_id, id)`.
+
 ### Enumerated string fields (no FK; PG stores canonical lowercased codes)
 
 The owning maps are in `core/repos/pg_nexus_lists_repo.py`
@@ -117,6 +125,14 @@ multi-step flows; handlers call the facade, not the repos directly.
   `get_expiry_due(today)` returns inventory rows with `expires_at` set.
 - **barter (Arcana)** — `get_open_barter(user_id)` returns
   `arcana_inventory` rows with `category = '🔄 Бартер'` not yet done/archived.
+
+- **inventory over MCP (#429, ADR-0061)** — `core/repos/pg_nexus_lists_mcp_repo.py`:
+  `inventory(user_id, query, limit)` reads the live inventory; `add_inventory(user_id, items)`
+  inserts only new names (case and spaces ignored) with `list_type = 'инвентарь'`,
+  `status = 'not_started'` and one journal row, in one transaction; `undo(user_id, write_id)`
+  removes the rows of one addition within 7 days, except rows whose `updated_at` moved since.
+  No update or delete of an existing row. Entry points: `miniapp/backend/routes/mcp_lists.py`
+  (`POST /api/mcp/lists/…`) and the «↩️ Отменить» button in `nexus/handlers/lists.py`.
 
 ## Invariants
 
@@ -198,6 +214,8 @@ text). No Sonnet, no Opus. Reads/writes/status are pure SQL.
 - `core/list_manager.py` — add/check/checklist/inventory/recurring/expiry flows
 - `core/lists_parser.py` — Haiku buy-text parser
 - `nexus/handlers/lists.py`, `arcana/handlers/lists.py` — bot handlers
+- `alembic/versions/c7e9a1b3d5f2_nexus_lists_mcp_writes.py`, `core/repos/pg_nexus_lists_mcp_repo.py`,
+  `core/mcp_lists.py`, `miniapp/backend/routes/mcp_lists.py` — inventory over MCP (#429)
 - `arcana/handlers/barter_prompt.py`, `arcana/handlers/ritual_writeoff.py`
 - `core/subtasks_handler.py` — checklist children (task/works relation)
 - `core/cash_register.py` — open-barter count

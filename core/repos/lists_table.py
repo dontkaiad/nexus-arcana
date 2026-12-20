@@ -9,6 +9,7 @@ from sqlalchemy import (
     BigInteger, Boolean, Column, Date, MetaData, Numeric,
     Text, TIMESTAMP, Table, text,
 )
+from sqlalchemy.dialects.postgresql import ARRAY
 
 metadata = MetaData()
 
@@ -47,6 +48,20 @@ nexus_lists = Table(
     Column("user_id", Text,       nullable=False, server_default=text("''")),
     Column("created_at",     TIMESTAMP(timezone=True), server_default=text("now()")),
     Column("updated_at",     TIMESTAMP(timezone=True), server_default=text("now()")),
+)
+
+# Inventory additions an agent made over the MCP lists token (ADR-0061, migration c7e9a1b3d5f2): the ids of the rows it
+# created. The undo works only on these rows, once, for 7 days.
+nexus_lists_mcp_writes = Table(
+    "nexus_lists_mcp_writes",
+    metadata,
+    Column("id",         BigInteger, primary_key=True, autoincrement=True),
+    Column("user_id",    Text,       nullable=False),
+    Column("action",     Text,       nullable=False),
+    Column("item_ids",   ARRAY(BigInteger), nullable=False),
+    Column("undone_at",  TIMESTAMP(timezone=True)),
+    Column("created_at", TIMESTAMP(timezone=True), nullable=False, server_default=text("now()")),
+    Column("updated_at", TIMESTAMP(timezone=True), nullable=False, server_default=text("now()")),
 )
 
 arcana_inventory = Table(
