@@ -10,6 +10,7 @@ from core import memory_consolidate as cons
 from core.db import get_engine
 from core.repos import pg_memory_cleanup_repo as cleanup
 from core.repos import pg_memory_consolidate_repo as repo
+from core.repos import pg_people_repo
 from core.repos import pg_memory_taxonomy_repo
 from scripts import memory_consolidate as script
 from tests._people_helpers import insert_person
@@ -41,6 +42,8 @@ def env():
 def cards():
     me = insert_person(USER, "Кай", is_self=True, status="confirmed")
     friend = insert_person(USER, "Пончик", status="confirmed", aliases=["Пончик"])
+    with get_engine().begin() as c:
+        pg_people_repo.sync_norm(c, friend)                      # the name index the resolver looks in
     return me, friend
 
 
@@ -76,7 +79,8 @@ def answers(chunk, answer):
 def propose(chunk, answer):
     made, stats = script.cards(USER, answers(chunk, answer), sections())
     repo.save(USER, made, "m")
-    return stats, {g["summary"]: g for g in cleanup.live(USER)}
+    # the period code adds to a state is not part of the key the tests look a card up by
+    return stats, {g["summary"].split(" (на ")[0]: g for g in cleanup.live(USER)}
 
 
 def accept(group_id, **kwargs):
@@ -95,46 +99,120 @@ def test_chunks_gather_food_from_any_category_and_keep_a_card_whole(cards):
     assert [p.key for p in picked] == [f"person:{friend}", "self:food:1"]
 
 
-@pytest.mark.parametrize("result, why", [
-    ("ходит в походы", "потеряно число или дата"),
-    ("ходит в походы 3 раза в год вместе с Рыжиком", "имя, которого нет в записях"),
-    ("ходит в походы 5 раз", "число, которого нет в записях"),
-    ("не ходит в походы 3 раза в год", "пропало или появилось отрицание"),
-    ("3 года строит большой деревянный дом на берегу реки, ходит в походы", "слишком много нового"),
+# the kinds of additions and losses the trial found, on made-up texts
+@pytest.mark.parametrize("sources, result, why", [
+    (["не тянет на сок"], "не пьёт сок", "добавлено: не пьет; потеряно: не тянет"),
+    (["не может без супа"], "не может без супа, скорее пропустит обед", "добавлено: скорее, пропустит, обед"),
+    (["бутерброды с вареньем"], "бутерброды с вареньем (обычным, в тостере)", "добавлено: обычным, тостере"),
+    (["ест творог"], "любит творог", "добавлено: любит; потеряно: ест"),
+    (["хочет, чтобы Саша вернулся"], "хочет, чтобы Саша вернулся, и знать, что выбрали", "добавлено: знать, выбрали"),
+    (["ест белый хлеб, груши и сливы"], "ест груши", "потеряно: белый, хлеб, сливы"),
+    (["ходит в походы 3 раза в год"], "ходит в походы 5 раз в год", "добавлено: 5; потеряно: 3"),
+    (["не ест лук", "ест чеснок"], "не ест лук, чеснок", "потеряно: ест"),
 ])
-def test_a_result_that_loses_or_invents_is_rejected(cards, result, why):
+def test_a_result_that_adds_or_loses_a_word_is_rejected(cards, sources, result, why):
     _, friend = cards
-    fid = add("ходит в походы 3 раза в год", friend)
-    chunk = chunk_of(friend)
-    items = cons.parse_answer(reply({"fact": result, "section": "person.general", "ids": [fid]}), chunk, sections())
-    good, bad = cons.check(items, chunk)
+    ids = [add(value, friend) for value in sources]
+    items = cons.parse_answer(reply({"fact": result, "section": "person.general", "ids": ids}), chunk_of(friend), sections())
+    good, bad = cons.check(items, chunk_of(friend))
     assert good == [] and bad[0][1] == why
 
 
-def test_a_lost_item_of_a_food_list_rejects_the_card(cards):
+@pytest.mark.parametrize("sources, result", [
+    (["не ест лук", "не ест чеснок"], "не ест: лук, чеснок"),
+    (["Кай говорит, что Пончик любит груши", "Пончик любит сливу"], "говорит, что любит: груши, сливы"),
+    (["я люблю гулять по паркам"], "любит гулять по парку"),
+])
+def test_rewording_and_joining_pass(cards, sources, result):
     _, friend = cards
-    ids = [add("не ест лук и чеснок", friend), add("не ест лук", friend)]
-    chunk = chunk_of(friend)
-    items = cons.parse_answer(reply({"fact": "не ест лук", "section": "person.food", "ids": ids}), chunk, sections())
-    assert cons.check(items, chunk)[1][0][1] == "потеряны слова"
+    ids = [add(value, friend) for value in sources]
+    items = cons.parse_answer(reply({"fact": result, "section": "person.general", "ids": ids}), chunk_of(friend), sections())
+    assert cons.check(items, chunk_of(friend))[1] == []
+
+
+@pytest.mark.parametrize("days, text_", [
+    ([date(2030, 5, 3), date(2030, 5, 20)], "на май 2030"),
+    ([date(2030, 1, 3), date(2030, 5, 20)], "на янв–май 2030"),
+    ([date(2029, 12, 3), date(2030, 1, 20)], "на дек 2029 – янв 2030"),
+    ([None], ""),
+])
+def test_period(days, text_):
+    assert cons.period(days) == text_
+
+
+def test_a_state_carries_the_period_of_its_sources_and_keeps_history(cards):
+    _, friend = cards
+    old = add("работает в пекарне", friend, day=date(2029, 1, 1))
+    new = add("работает в библиотеке", friend, day=date(2029, 6, 1))
+    stats, live = propose(chunk_of(friend), reply({
+        "fact": "работает в библиотеке", "section": "person.work", "ids": [new],
+        "was": [{"fact": "работает в пекарне", "ids": [old]}]}))
+    group = live["работает в библиотеке"]
+    assert group["summary"] == "работает в библиотеке (на июн 2029)"
+    assert group["was"] == ["работает в пекарне (на янв 2029)"]
+    result, _ = accept(group["id"])
+    assert (row(result).fact_text, row(row(result).replaces_id).is_current) == ("работает в библиотеке (на июн 2029)", False)
+    cleanup.undo(USER, group["id"])
+    assert [row(i).is_current for i in (old, new)] == [True, True]
+
+
+def test_an_imported_fact_without_a_date_gets_no_period(cards):
+    _, friend = cards
+    add("злится", friend, source="import_claude")
+    assert chunk_of(friend).facts[0].day is None
+
+
+def test_a_fact_about_the_person_moves_to_his_card_and_a_fact_about_her_stays(cards):
+    me, friend = cards
+    own = add("Пончик печёт пироги", me)
+    mine = add("Кай печёт пироги для Пончика", me)
+    chunk = chunk_of()
+    stats, live = propose(chunk, reply(
+        {"fact": "печёт пироги", "section": "person.general", "ids": [own], "whose": "Пончик"},
+        {"fact": "печёт пироги для Пончика", "section": "home.general", "ids": [mine]}))
+    moved, stayed = live["печёт пироги"], live["печёт пироги для Пончика"]
+    assert (moved["move_to"], stayed["move_to"], stayed["related"]) == ("Пончик", "", "Пончик")
+    first, _ = accept(moved["id"])
+    second, _ = accept(stayed["id"])
+    assert (row(first).person_id, row(second).person_id, row(second).related_person_id) == (friend, me, friend)
+
+
+def test_cat_food_and_venues_go_where_they_belong(cards):
+    me, _ = cards
+    feed = add("корм для Тучки с индейкой", me, category="🛒 Предпочтения")
+    cafe = add("ходит в кафе у парка", me, category="🛒 Предпочтения")
+    chunk = cons.Chunk("self:food:1", cons.SELF, "Кай", [cons._fact(r) for r in cons.load_facts(USER)])
+    items = cons.parse_answer(reply(
+        {"fact": "корм для Тучки с индейкой", "section": "food.general", "ids": [feed]},
+        {"fact": "ходит в кафе у парка", "section": "appearance.general", "ids": [cafe]}), chunk, sections())
+    assert [(i.section, i.action) for i in items] == [("cats_general.general", "keep"), ("interests.general", "keep")]
+
+
+def test_a_big_card_is_cut_by_theme(cards):
+    _, friend = cards
+    facts = [cons.Fact(n, "работает тут" if n % 2 else "скучает", "", None, friend, None, "") for n in range(100)]
+    parts = cons.split_card(facts)
+    assert [len(p) for p in parts] == [50, 50]
+    assert [{f.text for f in p} for p in parts] == [{"скучает"}, {"работает тут"}]
 
 
 def test_a_changed_value_goes_to_history_and_undo_puts_everything_back(cards):
     _, friend = cards
-    old = add("работает в пекарне", friend, day=date(2029, 1, 1))
-    new = add("теперь работает в библиотеке", friend, day=date(2029, 6, 1), status="pending")
+    old = add("работал в пекарне", friend)
+    new = add("теперь работает в библиотеке", friend, status="pending")
     before = [dict(row(i)._mapping) for i in (old, new)]
     stats, live = propose(chunk_of(friend), reply({
         "fact": "теперь работает в библиотеке", "section": "person.work", "ids": [new],
-        "was": [{"fact": "работает в пекарне", "ids": [old]}]}))
+        "was": [{"fact": "работал в пекарне", "ids": [old]}]}))
     assert stats["cards"] == 1
     group = live["теперь работает в библиотеке"]
-    assert group["was"] == ["работает в пекарне"] and group["section"] == "Человек → работа и учёба"
+    assert group["was"][0].startswith("работал в пекарне (на ") and group["section"] == "Человек → работа и учёба"
 
     result, embed = accept(group["id"])
-    assert (result, embed) == (new, [])
-    assert (row(old).is_current, row(old).valid_to) == (False, date(2029, 6, 1))
-    assert (row(new).replaces_id, row(new).review_status) == (old, "confirmed")
+    assert len(embed) == 2 and [row(i).is_archived for i in (old, new)] == [True, True]
+    earlier = row(row(result).replaces_id)
+    assert (row(result).review_status, earlier.is_current, earlier.valid_to is not None) == ("confirmed", False, True)
+    assert earlier.fact_text.startswith("работал в пекарне (на ")
 
     cleanup.undo(USER, group["id"])
     after = [dict(row(i)._mapping) for i in (old, new)]
@@ -369,7 +447,7 @@ def test_a_cut_off_answer_fails_its_chunk(cards, monkeypatch, tmp_path):
     monkeypatch.setattr(script, "ask_claude", ask)
     out = tmp_path / "out"
     assert "обрывов: 1" in asyncio.run(script.run_model(found, sections(), "claude-haiku-5-5", str(out)))
-    assert limits == [script.MAX_OUTPUT_CARD]
+    assert limits == [script.MAX_OUTPUT]
     assert "ПРОВАЛЕН (обрыв по лимиту токенов)" in (out / "before-after.md").read_text()
     made, stats = script.cards(USER, json.loads((out / "answers.json").read_text()), sections())
     assert (made, stats["truncated"]) == ([], 1)
@@ -393,3 +471,12 @@ def test_the_model_call_tells_when_it_was_cut_off(monkeypatch, stop_reason, flag
     usage: dict = {}
     asyncio.run(claude_client.ask_claude("p", model="claude-haiku-5-5", usage_out=usage))
     assert usage.get("truncated") == flag.get("truncated")
+
+
+def test_the_same_facts_can_be_taken_again(cards, tmp_path):
+    _, friend = cards
+    ids = [add("любит кофе", friend), add("любит чай", friend)]
+    path = tmp_path / "answers.json"
+    path.write_text(json.dumps(answers(chunk_of(friend), "")))
+    add("новый факт после прогона", friend)
+    assert [(c.key, [f.id for f in c.facts]) for c in script.same_as(USER, str(path))] == [(f"person:{friend}", ids)]

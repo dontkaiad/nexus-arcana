@@ -19,6 +19,9 @@ SQLAlchemy==2.0.48
 psycopg2-binary==2.9.12
 alembic==1.16.5
 
+# Леммы: проверка, что сведённый факт не добавил и не потерял слов (core/memory_words.py)
+pymorphy3==2.0.6
+
 # Mini App backend (FastAPI)
 fastapi==0.115.5
 uvicorn==0.32.1

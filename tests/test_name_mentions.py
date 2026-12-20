@@ -41,3 +41,32 @@ def test_a_quote_names_by_a_whole_name_or_a_surname_of_one_card():
 ])
 def test_what_the_quote_says_about_the_binding(quote, bound, expected):
     assert nm.check(quote, bound, CARDS) == expected
+
+
+# the father and a founder share a first name; the father's card does not even have it
+_FATHER = nm.Card(1, "Папа", ("папа", "отец"))
+_FOUNDER = nm.Card(2, "Саша", ("Acme",))
+
+
+@pytest.mark.parametrize("quote, expected", [
+    ("отца зовут Саша", [1]),
+    ("отец Саша живёт у моря", [1]),
+    ("Саша — мой папа", [1]),
+    ("Саша позвал на работу", [2]),
+    ("начальник Саша уволил", [2]),
+    ("Саша из Acme звонил", [2]),
+    ("Саша помог отцу с переездом", [2]),
+    ("друг папы Саша приехал", [2]),
+])
+def test_a_kin_word_next_to_a_name_means_the_relative(quote, expected):
+    assert nm.candidates("Саша", quote, [2], [_FATHER, _FOUNDER]) == expected
+
+
+@pytest.mark.parametrize("quote, expected", [
+    ("Саша позвал на работу", [2]),
+    ("отец Саша звонил", [1]),
+    ("Саша звонил", [2, 1]),
+])
+def test_two_namesakes_where_one_is_the_father(quote, expected):
+    father = nm.Card(1, "Папа", ("папа", "Саша"))
+    assert nm.candidates("Саша", quote, [2], [father, _FOUNDER]) == expected

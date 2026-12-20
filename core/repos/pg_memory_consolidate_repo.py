@@ -23,7 +23,8 @@ _COLUMNS = ("person_id", "cat_id", "related_to", "subject_id", "review_status", 
 
 
 def save(user_id: str, cards: Sequence[Dict[str, Any]], model: str) -> int:
-    """`cards`: {ids, was, text, category, section_id, subject, action, marks, related, to_self, new_section, name, steps}.
+    """`cards`: {ids, was, text, category, section_id, subject, action, marks, related, person, to_self, new_section,
+    name, steps}. `person` — the card a fact of the owner moves to.
     Cards of one subject and section share a `card_id`: the screen shows them together."""
     with get_engine().begin() as c:
         next_card = int(c.execute(text("SELECT COALESCE(max(card_id), 0) FROM memory_cleanup_groups WHERE user_id = :u"),
@@ -35,7 +36,8 @@ def save(user_id: str, cards: Sequence[Dict[str, Any]], model: str) -> int:
                 next_card += 1
                 screens[key] = next_card
             ids = [i for w in card["was"] for i in w["ids"]] + card["ids"]
-            payload = {k: card[k] for k in ("ids", "was", "action", "marks", "related", "new_section", "name", "steps")}
+            payload = {k: card[k] for k in ("ids", "was", "action", "marks", "related", "person", "new_section", "name",
+                                            "steps")}
             c.execute(text(
                 "INSERT INTO memory_cleanup_groups (user_id, kind, fact_ids, summary, category, model, card_id, section_id, "
                 "to_self, payload) VALUES (:u, :k, :i, :s, :c, :m, :card, :sec, :self, CAST(:p AS jsonb))"),
@@ -133,6 +135,8 @@ def accept(c, user_id: str, g, rows, *, summary: Optional[str] = None,
     newest = max((by_id[i] for i in data["ids"]), key=lambda r: (r.source_message_date or date.min, r.id))
     target = {"person_id": newest.person_id, "cat_id": newest.cat_id, "related_to": newest.related_to, "category": None}
     related = data.get("related")
+    if person_id is None:
+        person_id = data.get("person")                     # about the person himself: onto his card
     if person_id is None and g.to_self:                    # the owner's feelings move to her card, «о ком» stays
         person_id = c.execute(text("SELECT id FROM people WHERE user_id = :u AND is_self"), {"u": user_id}).scalar()
         related, target["category"] = newest.person_id, RELATIONS

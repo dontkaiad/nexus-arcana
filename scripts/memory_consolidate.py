@@ -6,7 +6,8 @@ Three steps, each on its own:
     --run --out DIR     — calls the model (PAID), writes `answers.json` and `before-after.md` to DIR. No database writes.
     --apply --answers F — review cards from saved answers. The model is not called. Facts change only on the screen.
 
-`--pilot --person NAME` limits estimate and run to three chunks: that person's card, the owner's partners, her food.
+`--pilot --person NAME` limits estimate and run to the trial: that person's card, the owner's partners, her food.
+`--same-as answers.json` takes the facts of an earlier run again (its answers are not used).
 `--close-old` with `--apply` closes the open cards of the earlier cleanup. Files hold private facts: mode 600, never in
 the repository or a log.
 
@@ -19,6 +20,7 @@ import asyncio
 import json
 import logging
 import os
+import re
 import sys
 from datetime import date
 
@@ -34,8 +36,7 @@ from core.repos import pg_memory_consolidate_repo as repo  # noqa: E402
 from core.repos import pg_memory_taxonomy_repo  # noqa: E402
 
 MODELS = {"5.5": models.HAIKU_NEW, "4.5": models.HAIKU_DEFAULT}
-MAX_OUTPUT = 16000            # answer limit of a chunk of the owner
-MAX_OUTPUT_CARD = 64000       # a whole card of a person or a cat answers for hundreds of facts
+MAX_OUTPUT = 16000            # answer limit of a chunk, several times what a chunk of 60 facts needs
 
 
 def price(model: str, tokens_in: int, tokens_out: int) -> float:
@@ -43,8 +44,39 @@ def price(model: str, tokens_in: int, tokens_out: int) -> float:
     return tokens_in / 1e6 * price_in + tokens_out / 1e6 * price_out
 
 
-def max_output(chunk) -> int:
-    return MAX_OUTPUT if chunk.kind == cons.SELF else MAX_OUTPUT_CARD
+def same_as(user_id: str, path: str) -> list:
+    """The chunks of the facts an earlier run had (its answers are not used), cut the current way."""
+    with open(path, encoding="utf-8") as f:
+        old = json.load(f)
+    out, cards_ = [], []
+    for key, saved in old.items():
+        rows = cons.load_facts(user_id, ids=[int(i) for i in saved["marks"]])
+        if saved["kind"] == cons.SELF:
+            out.append(cons.Chunk(key, cons.SELF, "Кай", [cons._fact(r) for r in rows]))
+        else:
+            cards_ += rows
+    return cons.chunks(cards_) + out
+
+
+def people_of(user_id: str):
+    """→ find(item, kind, texts) = (card to move to | None, whom else it is about | None), both as {id, name}."""
+    from core.repos import pg_people_repo as prepo
+
+    def one(mention: str, quote: str):
+        found, _ = prepo.resolve_mention(user_id, mention, quote) if mention else ([], [])
+        return found[0] if len(found) == 1 else None
+
+    def find(item, kind: str, texts: str) -> tuple:
+        if kind != cons.SELF or item.action != "keep":
+            return None, None
+        move = one(item.whose, texts) if item.section.startswith("person.") else None
+        about = one(item.about, texts)
+        if not move and not about:                 # the model named nobody: whom does the text itself name
+            named = {p["id"]: p for p in (one(w, texts) for w in re.findall(r"[А-ЯЁA-Z][а-яёa-z]+", texts)) if p}
+            about = next(iter(named.values())) if len(named) == 1 else None
+        return move, None if move else about
+
+    return find
 
 
 def select(user_id: str, *, pilot: bool = False, person_id: int = 0, skip_keys: tuple = ()) -> list:
@@ -74,7 +106,7 @@ async def estimate(found: list, sections: dict, model: str) -> str:
         tokens_out = await count_input_tokens("", mock_answer(chunk), model)
         total_in, total_out = total_in + tokens_in, total_out + tokens_out
         lines.append(f"{chunk.key}: фактов {len(chunk.facts)}, вход {tokens_in}, выход до ~{tokens_out}")
-    ceiling = price(model, total_in, sum(max_output(c) for c in found))
+    ceiling = price(model, total_in, MAX_OUTPUT * len(found))
     lines += [f"кусков: {len(found)}; фактов: {sum(len(c.facts) for c in found)}; модель {model}",
               f"вход (точно): {total_in} токенов; выход, если ничего не склеится: {total_out}",
               f"цена: ${price(model, total_in, total_out):.4f}; потолок (все ответы на лимите токенов): ${ceiling:.4f}"]
@@ -86,7 +118,7 @@ def _private(path: str, value: str) -> None:
         f.write(value)
 
 
-async def run_model(found: list, sections: dict, model: str, out: str) -> str:
+async def run_model(found: list, sections: dict, model: str, out: str, user_id: str = "") -> str:
     os.makedirs(out, mode=0o700, exist_ok=True)
     path = os.path.join(out, "answers.json")
     if os.path.exists(path):
@@ -97,7 +129,7 @@ async def run_model(found: list, sections: dict, model: str, out: str) -> str:
         usage: dict = {}
         try:
             answer = await ask_claude(user, system=system, model=model, role="parse", temperature=0,
-                                      max_tokens=max_output(chunk), usage_out=usage, strict=True,
+                                      max_tokens=MAX_OUTPUT, usage_out=usage, strict=True,
                                       label="memory_consolidate", timeout=600)
         except LLMUnavailable:
             answer = ""
@@ -117,17 +149,23 @@ async def run_model(found: list, sections: dict, model: str, out: str) -> str:
             failed.setdefault(chunk.key, "ответ не разобран")
         good, bad = cons.check(items or [], chunk)
         results.append((chunk, good, bad))
-        print(f"{chunk.key}: фактов {len(chunk.facts)}, выход {usage.get('output_tokens', 0)} из {max_output(chunk)}, "
+        print(f"{chunk.key}: фактов {len(chunk.facts)}, выход {usage.get('output_tokens', 0)} из {MAX_OUTPUT}, "
               f"обрыв: {'ДА' if truncated else 'нет'} → карточек {len(good)}, не прошли проверку {len(bad)}"
               + (f", ПРОВАЛЕН: {failed[chunk.key]}" if chunk.key in failed else ""), flush=True)
-    _private(os.path.join(out, "before-after.md"), cons.report(results, sections, failed))
+    find, texts = people_of(user_id), {f.id: f.text for c in found for f in c.facts}
+
+    def names(item, kind: str) -> tuple:
+        move, about = find(item, kind, " ".join(texts[i] for i in item.all_ids))
+        return (move or {}).get("name", ""), (about or {}).get("name", "")
+
+    _private(os.path.join(out, "before-after.md"), cons.report(results, sections, failed, names))
     return (f"обрывов: {cut}; токены {tokens['input_tokens']}/{tokens['output_tokens']}, "
             f"${price(model, tokens['input_tokens'], tokens['output_tokens']):.4f}; файлы в {out}")
 
 
 def cards(user_id: str, answers: dict, sections: dict) -> tuple:
     """Saved answers → cards. A fact changed since the run is skipped with the card that holds it."""
-    from core.repos import pg_people_repo as prepo
+    find = people_of(user_id)
     covered = set(cleanup_covered(user_id))
     out, stats = [], {"cards": 0, "rejected_by_check": 0, "changed_since": 0, "nothing_to_do": 0, "truncated": 0}
     for key, saved in answers.items():
@@ -138,7 +176,7 @@ def cards(user_id: str, answers: dict, sections: dict) -> tuple:
         rows = {r.id: r for r in cons.load_facts(user_id, ids=ids)}
         # a fact that is gone keeps its place as an empty one, so that the card holding it is skipped, not shortened
         chunk = cons.Chunk(key, saved["kind"], saved["name"],
-                           [cons._fact(rows[i]) if i in rows else cons.Fact(i, "", "", "", None, None, None, "")
+                           [cons._fact(rows[i]) if i in rows else cons.Fact(i, "", "", None, None, None, "")
                             for i in ids], saved["person_id"])
         fresh = []
         for item in cons.parse_answer(saved["answer"], chunk, sections) or []:
@@ -152,19 +190,19 @@ def cards(user_id: str, answers: dict, sections: dict) -> tuple:
             sources = item.all_ids
             section = sections.get(item.section)
             one = rows[sources[0]]
-            if (len(sources) == 1 and item.action == "keep" and item.text == one.fact_text and section
+            move, about = find(item, chunk.kind, " ".join(rows[i].fact_text for i in sources))
+            if (len(sources) == 1 and item.action == "keep" and item.text == one.fact_text and section and not move
                     and one.review_status == "confirmed" and one.section_id == section.id
                     and not (chunk.kind == cons.PERSON and item.section == cons.FEELINGS)):
                 stats["nothing_to_do"] += 1                  # confirmed, filed, unchanged: no card
                 continue
-            related = None
-            if item.about and chunk.kind == cons.SELF:
-                found, _ = prepo.resolve_mention(user_id, item.about, item.text)
-                related = found[0]["id"] if len(found) == 1 else None
-            out.append({"ids": item.ids, "was": [{"fact": v, "ids": i} for v, i in item.was], "text": item.text,
-                        "category": rows[item.ids[-1]].category, "section_id": section.id if section else None,
-                        "subject": key.split(":")[0] + ":" + str(chunk.person_id or chunk.name), "action": item.action,
-                        "marks": {str(i): saved["marks"][str(i)] for i in sources}, "related": related,
+            now, before = cons.written(item, chunk, sections)
+            out.append({"ids": item.ids, "was": [{"fact": v, "ids": w[1]} for v, w in zip(before, item.was)],
+                        "text": now, "category": rows[item.ids[-1]].category,
+                        "section_id": section.id if section else None,
+                        "subject": f"{key.split(':')[0]}:{move['id'] if move else chunk.person_id or chunk.name}",
+                        "action": item.action, "marks": {str(i): saved["marks"][str(i)] for i in sources},
+                        "related": (about or {}).get("id"), "person": (move or {}).get("id"),
                         "to_self": chunk.kind == cons.PERSON and item.section == cons.FEELINGS,
                         "new_section": item.new_section, "name": item.name, "steps": item.steps})
     stats["cards"] = len(out)
@@ -215,9 +253,10 @@ async def run(a) -> int:
     for path in a.skip:
         with open(path, encoding="utf-8") as f:
             skip += tuple(json.load(f))
-    found = select(user_id, pilot=a.pilot, person_id=person_id, skip_keys=skip)
+    found = (same_as(user_id, a.same_as) if a.same_as
+             else select(user_id, pilot=a.pilot, person_id=person_id, skip_keys=skip))
     if a.run:
-        print(await run_model(found, sections, model, a.out))
+        print(await run_model(found, sections, model, a.out, user_id))
     else:
         print(await estimate(found, sections, model))
         print("\nОЦЕНКА: модель не запускалась, ничего не записано.")
@@ -235,6 +274,7 @@ def main(argv=None) -> int:
     ap.add_argument("--skip", nargs="+", default=[], help="answers.json files whose chunks are done")
     ap.add_argument("--close-old", action="store_true")
     ap.add_argument("--pilot", action="store_true")
+    ap.add_argument("--same-as", help="answers.json of an earlier run: take the same facts again")
     ap.add_argument("--person")
     ap.add_argument("--person-id", type=int)
     ap.add_argument("--model", choices=sorted(MODELS), default="5.5")

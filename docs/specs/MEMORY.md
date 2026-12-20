@@ -604,11 +604,14 @@ only: the facts stay as they are and return to the per-fact groups), `reject_fac
 `scripts/memory_consolidate.py` has three separate steps: the estimate (default: exact input tokens from
 `count_tokens`, no generation, nothing written), `--run` (calls the model, writes the raw answers and a before/after
 report to files of mode 600) and `--apply` (cards from those files, no model). `--pilot` limits the first two to three
-chunks. A chunk is one card of a person or a cat, or a topic of the owner (size limits are constants in
-`core/memory_consolidate.py`).
+chunks, `--same-as` takes the facts of an earlier run again. A chunk is one card of a person or a cat (a big card is
+split by theme), or a topic of the owner (the size limit is a constant in `core/memory_consolidate.py`).
 
-Code checks every result fact against its sources and drops the card when a number, a date, a name or a negation is
-lost or appears, too many words are new, or an item of a restriction list is missing. Facts of a domain with its own
+The model only rewords and joins. Code compares every result fact with its sources by lemmas (`core/memory_words.py`,
+pymorphy3) in both directions and drops the card when a meaningful word is added or lost or its negation changes. The
+period of a state, feeling or opinion is written by code from the source dates, never by the model. A fact about a
+person found among the owner's facts moves to that person's card; one about the owner that concerns a person keeps
+«о ком». In a namesake pair a kin word next to the name means the relative (`core/name_mentions.py`). Facts of a domain with its own
 app (ADR-0059) are never merged: filed one by one, or proposed to the Atelier (profile, care thing, routine). A
 description of the owner's own app is proposed for rejection.
 
@@ -643,7 +646,7 @@ added or lost).
 - `core/import_filters.py`, `tests/test_import_filters.py` — what is not taken from a chat export (#389)
 - `core/memory_cleanup.py`, `core/repos/pg_memory_cleanup_repo.py`, `scripts/memory_cleanup.py`,
   `miniapp/frontend/src/people/CleanupCards.jsx`, `tests/test_memory_cleanup.py` — cleanup proposals (#392)
-- `core/memory_consolidate.py`, `core/repos/pg_memory_consolidate_repo.py`, `scripts/memory_consolidate.py`,
+- `core/memory_consolidate.py`, `core/memory_words.py`, `core/repos/pg_memory_consolidate_repo.py`, `scripts/memory_consolidate.py`,
   `tests/test_memory_consolidate.py` — consolidation of old facts (#424)
 
 - `core/memory_mcp_scope.py`, `miniapp/backend/mcp_memory_auth.py`, `miniapp/backend/routes/mcp_memory.py` — MCP read access (#379)

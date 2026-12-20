@@ -140,16 +140,57 @@ def check(quote: str, bound: int, cards: Sequence[Card]) -> Tuple[str, List[int]
     return "unnamed", namesakes
 
 
+# «отца зовут Саша» is the father, whoever else is called Саша
+_KIN = {
+    "father": re.compile(r"^(отец|отца|отцу|отцом|отце|папа|папы|папе|папу|папой|батя|бати|батей|батю)$"),
+    "mother": re.compile(r"^(мама|мамы|маме|маму|мамой|мать|матери|матерью)$"),
+}
+_OF_SOMEBODY = re.compile(r"^(друг|друга|подруга|подруги|коллега|коллеги|знакомый|знакомая|брат|брата|сестра|сестры)$")
+_NAMED_AS = {"зовут", "по", "имени", "мой", "моя"}
+_WORK = re.compile(r"начальник|босс|работ|уволи|основател|компани")
+
+
+def _kin_of(word: str) -> str:
+    return next((group for group, pattern in _KIN.items() if pattern.match(word)), "")
+
+
+def card_kin(card: Card) -> Set[str]:
+    return {g for g in (_kin_of(w) for w in _own_words(card)) if g}
+
+
+def kin_next_to(mention: str, quote: str) -> str:
+    """The kinship the quote gives to the mentioned name: «отец Саша», «папу зовут Саша», «Саша — мой отец»."""
+    said, wanted = words(quote), first_names(mention)
+    for i, token in enumerate(said):
+        if not wanted & first_names(token):
+            continue
+        j = i - 1
+        while j >= 0 and i - j <= 3 and said[j] in _NAMED_AS:
+            j -= 1
+        if j >= 0 and _kin_of(said[j]) and not (j and _OF_SOMEBODY.match(said[j - 1])):
+            return _kin_of(said[j])
+        after = said[i + 1:i + 3]
+        if len(after) == 2 and after[0] in ("мой", "моя") and _kin_of(after[1]):
+            return _kin_of(after[1])
+    return ""
+
+
 def candidates(mention: str, quote: str, found: Sequence[int], cards: Sequence[Card]) -> List[int]:
     """Who a mention may mean, given the cards the name index `found` and the quote it stands in: one id → that person,
     several → ask the owner. The one rule of the import, the MCP write and the bot."""
     found = list(found)
     if len(words(mention)) == 1 and first_names(mention):              # a bare first name: every bearer counts
+        kin = kin_next_to(mention, quote)
+        relatives = [c.id for c in cards if kin in card_kin(c)] if kin else []
+        if len(relatives) == 1:                                        # the relative, even if the card has no such name
+            return relatives
         bear = bearers(mention, cards)
         said = bear & set(named(quote, cards))
         if len(said) == 1:
             return [said.pop()]
         pool = found + [i for i in sorted(bear) if i not in found]
+        if len(pool) > 1 and _WORK.search(quote.lower()) and not said:  # work talk is not about a relative
+            pool = [c for c in pool if not card_kin(next(x for x in cards if x.id == c))]
         if len(pool) > 1:
             return pool
     if len(found) == 1:
