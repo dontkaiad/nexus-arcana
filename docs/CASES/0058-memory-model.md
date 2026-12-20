@@ -6,7 +6,7 @@
   by shelves replaces the cluster run; the write check stays)
 - **Keeps:** ADR-0001 (two layers: SQL is the record, vectors are an index), ADR-0020 (the embedding is a column of the
   fact), ADR-0021, ADR-0028, ADR-0029 (retrieval and grounded answers), ADR-0035 (attribution by the quote)
-- **Relates to:** epic #377 (harness), ADR-0057 (clients leave the monorepo)
+- **Relates to:** epic #377 (harness), ADR-0057 (clients leave the monorepo), ADR-0059 (domain ownership of memory)
 - **Epic:** #418
 - **Amended 2026-12-20:** a flat list of fact types is replaced by sections inside each topic; one write path
   merges a new detail into the existing fact; the cleanup consolidates and files facts in one pass and runs right after
