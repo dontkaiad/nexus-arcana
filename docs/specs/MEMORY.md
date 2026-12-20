@@ -624,6 +624,10 @@ archives the sources under them, chains older values through `replaces_id`; undo
 what was created, in the Atelier too. A new fact is then compared with Memory by the write path and a repeat is asked
 about in the bot, never merged silently.
 
+Step 1 of the consolidation, the section of every fact, is `scripts/memory_place.py` (`core/memory_place.py`): it
+compares the sections of saved answers of earlier runs (free), shows where they disagree, and places with the model
+(batches of up to 40 facts of one subject) only the facts of the chosen scope. Nothing is written to Memory.
+
 ## Repeated statements (ADR-0056)
 
 The unit of a repeat is a statement: a fact cut on sentences and «;» (a compound one by the model, only when nothing is
@@ -650,7 +654,7 @@ added or lost).
 - `core/memory_cleanup.py`, `core/repos/pg_memory_cleanup_repo.py`, `scripts/memory_cleanup.py`,
   `miniapp/frontend/src/people/CleanupCards.jsx`, `tests/test_memory_cleanup.py` — cleanup proposals (#392)
 - `core/memory_consolidate.py`, `core/memory_words.py`, `core/repos/pg_memory_consolidate_repo.py`, `scripts/memory_consolidate.py`,
-  `tests/test_memory_consolidate.py` — consolidation of old facts (#424)
+  `tests/test_memory_consolidate.py`, `core/memory_place.py`, `scripts/memory_place.py`, `tests/test_memory_place.py` — consolidation of old facts (#424)
 
 - `core/memory_mcp_scope.py`, `miniapp/backend/mcp_memory_auth.py`, `miniapp/backend/routes/mcp_memory.py` — MCP read access (#379)
 - `tests/test_mcp_memory_search.py` — topic filter, token, logs (#379)

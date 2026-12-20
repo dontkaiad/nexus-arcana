@@ -1,0 +1,141 @@
+"""Step 1 of the consolidation (#424): the section of every fact, compared across saved runs. The model is faked;
+names and facts are fictional."""
+import asyncio
+import json
+
+import pytest
+from sqlalchemy import text
+
+from core import memory_consolidate as cons
+from core import memory_place as place
+from core.db import get_engine
+from core.repos import pg_memory_taxonomy_repo
+from scripts import memory_place as script
+from tests._people_helpers import insert_person
+
+USER = "u-place"
+
+
+def run_sql(sql, **params):
+    with get_engine().begin() as c:
+        result = c.execute(text(sql), {"u": USER, **params})
+        return result.all() if result.returns_rows else None
+
+
+@pytest.fixture(autouse=True)
+def env():
+    for table in ("memories", "people", "subjects"):
+        run_sql(f"DELETE FROM {table} WHERE user_id = :u")
+    yield
+    for table in ("memories", "people", "subjects"):
+        run_sql(f"DELETE FROM {table} WHERE user_id = :u")
+
+
+@pytest.fixture
+def facts():
+    friend = insert_person(USER, "Пончик", status="confirmed")
+    ids = [run_sql("INSERT INTO memories (fact_text, key_name, category, user_id, person_id, review_status) "
+                   "VALUES (:t, :t, '👥 Люди', :u, :p, 'confirmed') RETURNING id", t=t, p=friend)[0].id
+           for t in ("любит груши", "не ест лук", "работает в пекарне", "скучает")]
+    return friend, ids
+
+
+def sections():
+    return pg_memory_taxonomy_repo.sections()
+
+
+def old(*entries):
+    return json.dumps({"facts": [{"was": [], **e} for e in entries]})
+
+
+def new(*entries):
+    return json.dumps({"groups": list(entries)})
+
+
+def saved(ids, answer, key="person:1", **more):
+    return {key: {"marks": {str(i): "m" for i in ids}, "answer": answer, **more}}
+
+
+def test_both_shapes_of_an_answer_give_sections_and_history_ids_too():
+    assert place.placements(old({"ids": [1], "section": "Person.Likes", "was": [{"ids": [2], "fact": "x"}]})) == {
+        1: "person.likes", 2: "person.likes"}
+    assert place.placements(new({"ids": [3, 4], "section": "person.work"})) == {3: "person.work", 4: "person.work"}
+    assert place.placements("not json") == {}
+
+
+def test_a_cut_off_run_says_nothing_and_a_subject_is_the_same_whatever_the_cut():
+    said, subjects = place.votes({
+        "a": saved([1, 2], old({"ids": [1, 2], "section": "person.likes"}), key="person:7"),
+        "b": saved([1, 2], new({"ids": [1], "section": "person.likes"}), key="person:7:2", truncated=True)})
+    assert said == {1: {"a": "person.likes"}, 2: {"a": "person.likes"}}
+    assert subjects == {1: "person:7", 2: "person:7"}
+
+
+def test_the_comparison_counts_agreement_dispute_and_what_nobody_placed(facts):
+    friend, (likes, food, work, feel) = facts
+    runs = {
+        "a": saved([likes, food, work], old({"ids": [likes], "section": "person.likes"},
+                                           {"ids": [food], "section": "person.food"},
+                                           {"ids": [work], "section": "person.work"})),
+        "b": saved([likes, food, work], new({"ids": [likes], "section": "person.likes"},
+                                            {"ids": [food], "section": "person.dislikes"},
+                                            {"ids": [work], "section": "relationships.feelings"}))}
+    said, subjects = place.votes(runs)
+    subjects[feel] = "person:1"
+    rows = {r.id: r for r in cons.load_facts(USER, ids=[likes, food, work, feel])}
+    report, stats, groups = place.compare(said, subjects, rows, sections(), ["a", "b"])
+    assert (stats["agree"], stats["same_topic"], stats["different_topic"]) == (1, 1, 1)
+    assert groups["uncovered"] == {cons.PERSON: [feel]}
+    assert sorted(groups["disputed"][cons.PERSON]) == sorted([food, work])
+    assert sorted(groups["all"][cons.PERSON]) == sorted([likes, food, work, feel])
+    assert "## Ответы расходятся: 2" in report and "## Не разложил никто: 1" in report
+    assert f"#{feel}: скучает" in report
+
+
+def test_a_section_the_subject_does_not_have_counts_as_no_answer(facts):
+    _, (likes, *_rest) = facts
+    said, subjects = place.votes({"a": saved([likes], old({"ids": [likes], "section": "food.allergies"}))})
+    rows = {r.id: r for r in cons.load_facts(USER, ids=[likes])}
+    _, stats, groups = place.compare(said, subjects, rows, sections(), ["a"])
+    assert groups["uncovered"] == {cons.PERSON: [likes]}
+
+
+def test_the_answer_of_the_model_is_read_once_per_fact_and_a_bad_section_falls_back():
+    good = json.dumps({"placed": [{"id": 1, "section": "person.likes"}, {"id": 1, "section": "person.work"},
+                                  {"id": 2, "section": "person.nonsense"}, {"id": 9, "section": "person.likes"},
+                                  {"id": 3, "section": "nonsense.nothing"}]})
+    got = place.parse_placed(good, [1, 2, 3], cons.PERSON, sections())
+    assert {i: v["section"] for i, v in got.items()} == {1: "person.likes", 2: "person.general"}
+    assert place.parse_placed("no", [1], cons.PERSON, sections()) is None
+
+
+def test_batches_and_calls_keep_one_subject_per_call(facts):
+    friend, ids = facts
+    rows = {r.id: r for r in cons.load_facts(USER, ids=ids)}
+    subjects = {i: "person:1" for i in ids}
+    todo = script.calls({cons.PERSON: ids}, rows, subjects)
+    assert [(k, name, len(f)) for k, name, f in todo] == [(cons.PERSON, "Пончик", 4)]
+    assert [len(b) for b in place.batches(list(range(90)))] == [40, 40, 10]
+
+
+def test_pricing_and_placing_the_rest(facts, monkeypatch, tmp_path):
+    friend, ids = facts
+    rows = {r.id: r for r in cons.load_facts(USER, ids=ids)}
+    todo = script.calls({cons.PERSON: ids}, rows, {i: "person:1" for i in ids})
+
+    async def count(system, user, model):
+        return 1000
+
+    async def ask(*args, **kwargs):
+        kwargs["usage_out"].update(input_tokens=10, output_tokens=20)
+        return json.dumps({"placed": [{"id": i, "section": "person.general"} for i in ids]})
+
+    monkeypatch.setattr(script, "count_input_tokens", count)
+    monkeypatch.setattr(script, "ask_claude", ask)
+    assert "вход (точно): 1000" in asyncio.run(script.price(todo, sections(), "claude-haiku-5-5"))
+    path = tmp_path / "placed.json"
+    assert "обрывов: 0" in asyncio.run(script.place_rest(todo, sections(), "claude-haiku-5-5", str(path)))
+    assert sorted(json.loads(path.read_text())["placed"]) == sorted(str(i) for i in ids)
+    assert path.stat().st_mode & 0o777 == 0o600
+    with pytest.raises(SystemExit):
+        asyncio.run(script.place_rest(todo, sections(), "claude-haiku-5-5", str(path)))
