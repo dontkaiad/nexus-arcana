@@ -28,7 +28,7 @@ from core import memory_consolidate as cons, memory_place as place, models  # no
 from core.claude_client import LLMUnavailable, ask_claude, count_input_tokens  # noqa: E402
 from core.repos import pg_memory_taxonomy_repo, pg_people_repo  # noqa: E402
 
-MAX_OUTPUT = 2500
+MAX_OUTPUT = 3800
 MODELS = {"sonnet": models.SONNET_NEW, "haiku": models.HAIKU_NEW}   # a one-off cleanup; the bots stay on Haiku
 
 
@@ -57,7 +57,17 @@ def calls(uncovered: dict, rows: dict, subjects: dict) -> list:
 
 
 def mock_answer(facts) -> str:
-    return json.dumps({"placed": [{"id": f.id, "section": "person.general"} for f in facts]}, ensure_ascii=False)
+    """A realistic answer: every third fact is cut into three parts that hold all its words."""
+    placed = []
+    for n, f in enumerate(facts):
+        entry = {"id": f.id, "section": "person.general"}
+        if n % 3 == 0:
+            words = f.fact_text.split()
+            third = max(1, len(words) // 3)
+            entry["parts"] = [{"text": " ".join(chunk), "section": "person.general"}
+                              for chunk in (words[:third], words[third:2 * third], words[2 * third:]) if chunk]
+        placed.append(entry)
+    return json.dumps({"placed": placed}, ensure_ascii=False)
 
 
 def cost(model: str, used: dict) -> float:
@@ -109,11 +119,13 @@ async def place_rest(todo: list, sections: dict, model: str, path: str, names: t
             spent[key] += usage.get(key, 0)
         truncated = bool(usage.get("truncated"))
         cut += truncated
-        found = None if truncated else place.parse_placed(answer, {f.id: f.fact_text for f in facts}, kind, sections, names)
+        found = None if truncated else place.parse_placed(answer, {f.id: f.fact_text for f in facts}, kind, sections, names,
+                                                          (name, *cons.OWNER_NAMES))
         placed.update({str(i): v for i, v in (found or {}).items()})
         raw.append({"ids": [f.id for f in facts], "truncated": truncated, "answer": answer})
         private(path, json.dumps({"model": model, "placed": placed, "raw": raw}, ensure_ascii=False))
-        print(f"{len(facts)} фактов → разложено {len(found or {})}, обрыв: {'ДА' if truncated else 'нет'}", flush=True)
+        print(f"{len(facts)} фактов → разложено {len(found or {})}, из них разрезано {sum(1 for v in (found or {}).values() if v.get('parts'))}, "
+              f"обрыв: {'ДА' if truncated else 'нет'}", flush=True)
     return (f"обрывов: {cut}; без ответа: {failed}; токены {spent['input_tokens']}/{spent['output_tokens']}, "
             f"кеш записан {spent['cache_creation_input_tokens']}, прочитан {spent['cache_read_input_tokens']}; ${cost(model, spent):.4f}")
 

@@ -632,6 +632,12 @@ and states the borders where sections are confused; the answer is compared with 
 A section that is not in the reference, or is not a section of Memory (`drop.*`, `atelier.*`), is not a placement: the fact
 is held for the owner's check, as is a fact placed under «feelings about a person» whose subject is the person himself.
 The model of the placement is chosen by the script (`--model`; a one-off cleanup may use Sonnet, the bots stay on Haiku).
+A compound fact (several thoughts that belong to different sections) is cut by the same call: `parts`, each placed like a
+fact. Code checks the cut by words: no part has a meaningful lemma the fact does not have, and every lemma of the fact is in
+some part (names of the subject and of the owner may come or go). A cut that fails the check leaves the fact whole, under
+the section the model gave it for the whole, and is reported. On «go apply» the parts become new facts with the date and
+the source of the original, and the original is archived with a link to them; until then nothing is written, and a cut fact
+is left out of steps 2 and 3.
 
 Steps 2 and 3 are `scripts/memory_merge.py` (`core/memory_merge.py`). Step 2: inside one section of one subject the model
 only names the facts that repeat each other or are items of one list, and code builds the text (one fact covers the rest →

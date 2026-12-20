@@ -50,8 +50,8 @@ def plan(chunk: cons.Chunk, placed: Dict[str, dict], sections: Dict[str, Any]) -
     left: List[int] = []
     for fact in chunk.facts:
         value = placed.get(str(fact.id))
-        if not value or value.get("check") or not value.get("section"):
-            left.append(fact.id)
+        if not value or value.get("check") or not value.get("section") or value.get("parts"):
+            left.append(fact.id)          # a fact cut into parts waits: its parts become facts only on «go apply»
             continue
         whose, elsewhere = cons.leaving(chunk, fact, sections)
         final, entry = cons.route(chunk, facts, sections, allowed, [fact.id], value, elsewhere or value["section"],

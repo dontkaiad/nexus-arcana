@@ -67,6 +67,15 @@ def test_facts_without_a_section_or_held_for_the_owner_stay_as_they_are(card):
     assert sorted(left) == sorted([b, c]) and done == []
 
 
+def test_a_cut_fact_waits_for_go_apply_and_is_not_merged_whole(card):
+    a, b = add(card, "любит груши"), add(card, "любит сливы")
+    chunk = chunk_of(card, [a, b])
+    placed = placed_as({a: "person.likes", b: "person.likes"})
+    placed[str(a)]["parts"] = [{"text": "любит", "section": "person.likes"}, {"text": "груши", "section": "person.general"}]
+    _, blocks, left = merge.plan(chunk, placed, sections())
+    assert left == [a] and [len(blk.entries) for blk in blocks] == [1]
+
+
 def test_blocks_are_packed_into_calls_of_forty_and_single_facts_are_not_asked_about(card):
     ids = [add(card, f"любит блюдо {n}") for n in range(45)] + [add(card, "работает в пекарне")]
     chunk = chunk_of(card, ids)

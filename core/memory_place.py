@@ -28,9 +28,15 @@ section — один код из списка (после двоеточия —
 {sections}
 """ + _RULES + "\n" + guide.BORDERS + """
 
+Составная запись: в ней несколько разных мыслей, которые лягут в РАЗНЫЕ разделы (возраст + где живёт + статус + чувства).
+Её режь на 2–4 части в поле parts: text каждой части — слова самой записи, без единого нового слова и без единого
+потерянного (числа, даты, имена тоже), section — раздел этой части. Все части вместе говорят всё, что сказала запись.
+Не режь ради нарезки: список («любит груши и сливы») и одна мысль в нескольких словах — одна запись, parts не нужен.
+Простую запись не режь. section самой записи — раздел, в который она легла бы целиком, если резать нельзя.
+
 Ответ — только JSON без пояснений и markdown:
-{{"placed": [{{"id": 1, "section": "..."}}]}}
-Поля about, whose, new_section, name, steps добавляй к записи только когда они нужны; пустые не пиши."""
+{{"placed": [{{"id": 1, "section": "..."}}, {{"id": 2, "section": "...", "parts": [{{"text": "...", "section": "..."}}]}}]}}
+Поля about, whose, new_section, name, steps добавляй (к записи или к части) только когда они нужны; пустые не пиши."""
 
 
 # ── sections from saved answers ──────────────────────────────────────────────
@@ -78,23 +84,27 @@ def valid_codes(sections: Dict[str, Any], kind: str) -> set:
 def against(placed: Dict[str, Any], groups: Dict[str, Any], rows: Dict[int, Any], sections: Dict[str, Any]) -> Tuple[str, Dict[str, int]]:
     """The new placement against the old runs: where it differs from the facts they agreed on (the report is private)."""
     agreed, voters = groups["agreed"], groups["voters"]
-    held = {int(i): v["check"] for i, v in placed.items() if v.get("check")}
-    new = {int(i): v["section"] for i, v in placed.items() if not v.get("check")}
+    cut = {int(i): v for i, v in placed.items() if v.get("parts")}
+    failed_cut = {int(i): v["split_failed"] for i, v in placed.items() if v.get("split_failed")}
+    held = {int(i): v["check"] for i, v in placed.items() if v.get("check") and not v.get("parts")}
+    new = {int(i): v["section"] for i, v in placed.items() if not v.get("check") and not v.get("parts")}
     same = [i for i in agreed if new.get(i) == agreed[i]]
     differs = [i for i in agreed if i in new and new[i] != agreed[i]]
     disputed = [i for i, v in voters.items() if len(set(v.values())) > 1 and i in new]
     with_a_run = [i for i in disputed if new[i] in voters[i].values()]
-    nothing = [i for i in rows if i not in new and i not in held]
+    nothing = [i for i in rows if i not in new and i not in held and i not in cut]
     general = sum(1 for c in new.values() if c.endswith(".general"))
     old_general = sum(1 for v in voters.values() for c in v.values() if c.endswith(".general"))
     numbers = {"agreed": len(agreed), "same": len(same), "differs": len(differs), "disputed": len(disputed),
                "joined_a_run": len(with_a_run), "joined_none": len(disputed) - len(with_a_run), "nothing": len(nothing),
-               "general_new": general, "general_old": old_general, "held": len(held)}
+               "general_new": general, "general_old": old_general, "held": len(held),
+               "cut": len(cut), "cut_parts": sum(len(v["parts"]) for v in cut.values()), "cut_failed": len(failed_cut)}
     out = ["# Новая раскладка против прежних проб", "",
            f"- согласных фактов было: {len(agreed)}; новая раскладка с ними совпала: {len(same)}, разошлась: {len(differs)}",
            f"- спорных фактов: {len(disputed)}; новый раздел совпал с каким-то из прежних ответов: {len(with_a_run)}, "
            f"ни с одним: {len(disputed) - len(with_a_run)}",
            f"- без ответа модели: {len(nothing)}; на проверку (не разложены): {len(held)}",
+           f"- разрезано на части: {len(cut)} фактов → {numbers_parts(cut)} частей; нарезка не прошла проверку слов: {len(failed_cut)}",
            f"- в «общее» новая раскладка поставила {general} из {len(new)}", "",
            f"## Расходится с тем, на чём пробы сошлись: {len(differs)}"]
     for i in differs:
@@ -105,6 +115,16 @@ def against(placed: Dict[str, Any], groups: Dict[str, Any], rows: Dict[int, Any]
         if i not in with_a_run:
             out += ["", f"#{i}: {rows[i].fact_text[:200]}"] + [f"  - {run}: {label(c, sections)}" for run, c in voters[i].items()]
             out.append(f"  - теперь: {label(new[i], sections)}")
+    out += ["", f"## Разрезано: {len(cut)}"]
+    for i, value in sorted(cut.items()):
+        out += ["", f"#{i}: {rows[i].fact_text}"]
+        for part in value["parts"]:
+            where = label(part["section"], sections) if part.get("section") else f"НА ПРОВЕРКУ ({part.get('check', '')})"
+            out.append(f"  → [{where}] {part['text']}")
+    out += ["", f"## Нарезка не прошла проверку слов, факт остался целым: {len(failed_cut)}"]
+    for i, why in sorted(failed_cut.items()):
+        out += ["", f"#{i}: {rows[i].fact_text}", f"  - почему: {why}",
+                f"  - раздел целиком: {label(placed[str(i)]['section'], sections) if placed[str(i)].get('section') else '—'}"]
     out += ["", f"## На проверку, пока не разложены: {len(held)}"]
     for i, why in held.items():
         shown = placed[str(i)]
@@ -113,6 +133,10 @@ def against(placed: Dict[str, Any], groups: Dict[str, Any], rows: Dict[int, Any]
     if nothing:
         out += ["", f"## Модель не ответила: {len(nothing)}"] + [f"  - #{i}: {rows[i].fact_text[:140]}" for i in nothing]
     return "\n".join(out) + "\n", numbers
+
+
+def numbers_parts(cut: Dict[int, Any]) -> int:
+    return sum(len(v["parts"]) for v in cut.values())
 
 
 def kind_of(row) -> str:
@@ -229,30 +253,79 @@ def suspect(kind: str, text: str, code: str, names: Sequence[str] = ()) -> str:
     return ""
 
 
+MAX_PARTS = 4
+
+
+def split_fault(source: str, parts: Sequence[str], ignore: Sequence[str] = ()) -> str:
+    """Why parts cannot stand for the fact they were cut from; empty — they say its words and no others, all of them."""
+    skip = memory_words.lemmas_of(ignore)
+    said = memory_words.meaningful(source)
+    got = [memory_words.meaningful(part) for part in parts]
+    added = list(dict.fromkeys(w for words_ in got for w in memory_words.absent(words_, said, skip)))
+    lost = memory_words.absent(said, [w for words_ in got for w in words_], skip)
+    return "; ".join(f"{title}: {', '.join(found[:8])}" for title, found in (("добавлено", added), ("потеряно", lost)) if found)
+
+
+def _place(entry: dict, text: str, kind: str, sections: Dict[str, Any], names: Sequence[str]) -> Dict[str, Any]:
+    """One placement (a fact or a part of it): the section is a real one or the fact is held with the reason."""
+    ok = set(cons.open_codes(sections, kind))
+    code = str(entry.get("section") or "").strip().lower()
+    value = {"section": code, **{k: str(entry.get(k) or "").strip() for k in ("about", "whose", "new_section", "name")},
+             "steps": [str(s) for s in entry.get("steps") or [] if s]}
+    if code in PSEUDO:
+        value.update(section="", check=f"модель предложила не раздел памяти ({code})")
+    elif code not in ok:
+        value.update(section="", check=f"такого раздела нет в справочнике: «{code[:60]}»")
+    elif why := suspect(kind, text, code, names):
+        value.update(section="", check=why, proposed=code)
+    return value
+
+
+def _cut(entry: dict, text: str, kind: str, sections: Dict[str, Any], names: Sequence[str],
+         ignore: Sequence[str]) -> Tuple[List[Dict[str, Any]], str]:
+    """→ (the parts, ""), or ([], why the fact stays whole). Parts are checked by their words, not by the model's word."""
+    raw = entry.get("parts")
+    if raw is None:
+        return [], ""
+    if not isinstance(raw, list) or not all(isinstance(p, dict) and str(p.get("text") or "").strip() for p in raw):
+        return [], "части не разобраны"
+    if not 2 <= len(raw) <= MAX_PARTS:
+        return [], f"частей {len(raw)}: нужно от 2 до {MAX_PARTS}"
+    why = split_fault(text, [str(p["text"]) for p in raw], ignore)
+    if why:
+        return [], why
+    parts = []
+    for p in raw:
+        value = _place(p, str(p["text"]), kind, sections, names)
+        parts.append({**value, "text": str(p["text"]).strip()})
+    if any(v.get("check", "").startswith("такого раздела") for v in parts):
+        return [], "часть в разделе, которого нет в справочнике"
+    return parts, ""
+
+
 def parse_placed(answer: str, texts: Dict[int, str], kind: str, sections: Dict[str, Any],
-                 names: Sequence[str] = ()) -> Optional[Dict[int, Dict[str, Any]]]:
+                 names: Sequence[str] = (), ignore: Sequence[str] = ()) -> Optional[Dict[int, Dict[str, Any]]]:
     """None — not an answer. Each asked id once. A section that is not in the reference is not a placement: the fact
     gets `check` and no section; so does one the model put outside Memory (drop / Atelier) and one that
-    `suspect` doubts. Nothing is invented for it."""
+    `suspect` doubts. A fact cut into parts keeps them (`parts`, each placed like a fact) only if their words are the words
+    of the fact (`ignore`: names that may come or go); otherwise it stays whole with `split_failed`."""
     try:
         data = json.loads(answer[answer.index("{"): answer.rindex("}") + 1])
         entries = data["placed"]
         assert isinstance(entries, list)
     except (ValueError, TypeError, KeyError, AssertionError):
         return None
-    ok, free, out = set(cons.open_codes(sections, kind)), set(texts), {}
+    free, out = set(texts), {}
     for entry in entries:
         if not isinstance(entry, dict) or entry.get("id") not in free:
             continue
         free.discard(entry["id"])
-        code = str(entry.get("section") or "").strip().lower()
-        value = {"section": code, **{k: str(entry.get(k) or "").strip() for k in ("about", "whose", "new_section", "name")},
-                 "steps": [str(s) for s in entry.get("steps") or [] if s]}
-        if code in PSEUDO:
-            value.update(section="", check=f"модель предложила не раздел памяти ({code})")
-        elif code not in ok:
-            value.update(section="", check=f"такого раздела нет в справочнике: «{code[:60]}»")
-        elif why := suspect(kind, texts[entry["id"]], code, names):
-            value.update(section="", check=why, proposed=code)
+        text = texts[entry["id"]]
+        parts, why = _cut(entry, text, kind, sections, names, ignore)
+        value = _place(entry, text, kind, sections, names)
+        if parts:
+            value["parts"] = parts
+        elif why:
+            value["split_failed"] = why
         out[entry["id"]] = value
     return out

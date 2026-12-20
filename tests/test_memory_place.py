@@ -222,3 +222,70 @@ def test_the_cost_counts_cache_writes_and_reads_and_the_price_shows_both_ways(fa
     monkeypatch.setattr(script, "count_input_tokens", count)
     said = asyncio.run(script.price(todo, sections(), "claude-sonnet-5-5"))
     assert "без кеша" in said and "с кешем" in said and "потолок" in said
+
+
+def cut_answer(fact_id, whole, *parts, **more):
+    return json.dumps({"placed": [{"id": fact_id, "section": whole, "parts": [
+        {"text": text, "section": section} for text, section in parts], **more}]})
+
+
+SOURCE = "Марку 25 лет, живёт в Казани, Кай скучает по нему"
+
+
+def test_parts_must_say_the_words_of_the_fact_and_all_of_them():
+    assert place.split_fault(SOURCE, ["Марку 25 лет", "живёт в Казани", "Кай скучает по нему"]) == ""
+    assert "добавлено: любит" in place.split_fault(SOURCE, ["Марку 25 лет", "живёт в Казани", "Кай любит его"])
+    assert "казани" in place.split_fault(SOURCE, ["Марку 25 лет", "Кай скучает по нему"]).lower()
+    assert "добавлено" in place.split_fault(SOURCE, ["Марку 25 лет", "живёт в Казани", "Кай скучает по нему", "не ест лук"])
+    assert place.split_fault("Марк живёт в Казани", ["живёт в Казани"], ["Марк"]) == "", "a name may be left out"
+
+
+def test_a_fact_is_cut_when_the_parts_pass_and_stays_whole_when_they_do_not():
+    texts = {1: SOURCE}
+    good = cut_answer(1, "person.general", ("Марку 25 лет", "person.general"), ("живёт в Казани", "person.lives"),
+                      ("Кай скучает по нему", "relationships.feelings"))
+    got = place.parse_placed(good, texts, cons.SELF, sections(), ignore=["Марк"])[1]
+    assert [p["section"] for p in got["parts"]] == ["person.general", "person.lives", "relationships.feelings"]
+    assert "split_failed" not in got and got["section"] == "person.general"
+    lost = place.parse_placed(cut_answer(1, "person.general", ("Марку 25 лет", "person.general"),
+                                         ("Кай скучает по нему", "relationships.feelings")), texts, cons.SELF, sections())[1]
+    assert "parts" not in lost and "потеряно" in lost["split_failed"] and lost["section"] == "person.general"
+    added = place.parse_placed(cut_answer(1, "person.general", ("Марку 25 лет", "person.general"),
+                                          ("живёт в Казани и не ест лук", "person.lives")), texts, cons.SELF, sections())[1]
+    assert "добавлено" in added["split_failed"] and "parts" not in added
+    one = place.parse_placed(cut_answer(1, "person.general", (SOURCE, "person.general")), texts, cons.SELF, sections())[1]
+    assert "частей 1" in one["split_failed"]
+    nowhere = place.parse_placed(cut_answer(1, "person.general", ("Марку 25 лет", "person.general"),
+                                            ("живёт в Казани, Кай скучает по нему", "person.nonsense")), texts, cons.SELF, sections())[1]
+    assert "часть в разделе, которого нет" in nowhere["split_failed"]
+    simple = place.parse_placed(json.dumps({"placed": [{"id": 1, "section": "person.general"}]}), texts, cons.SELF, sections())[1]
+    assert "parts" not in simple and "split_failed" not in simple
+
+
+def test_a_part_about_him_placed_as_my_feelings_is_held_but_the_cut_stays():
+    texts = {1: "ему важно быть главным, Кай скучает"}
+    got = place.parse_placed(cut_answer(1, "person.general", ("ему важно быть главным", "relationships.feelings"),
+                                        ("Кай скучает", "relationships.feelings")), texts, cons.SELF, sections())[1]
+    held, fine = got["parts"]
+    assert held["section"] == "" and "факт о нём самом" in held["check"] and fine["section"] == "relationships.feelings"
+
+
+def test_the_report_shows_which_facts_were_cut_and_how(facts):
+    friend, (likes, food, work, feel) = facts
+    rows = {r.id: r for r in cons.load_facts(USER, ids=[likes, food])}
+    runs = {"a": saved([likes, food], old({"ids": [likes], "section": "person.likes"}, {"ids": [food], "section": "person.food"}))}
+    said, subjects = place.votes(runs)
+    _, _, groups = place.compare(said, subjects, rows, sections(), ["a"])
+    placed = {str(likes): {"section": "person.likes", "parts": [{"text": "любит", "section": "person.likes"},
+                                                              {"text": "груши", "section": "person.general"}]},
+              str(food): {"section": "person.food", "split_failed": "потеряно: лук"}}
+    report, numbers = place.against(placed, groups, rows, sections())
+    assert (numbers["cut"], numbers["cut_parts"], numbers["cut_failed"]) == (1, 2, 1)
+    assert f"#{likes}: любит груши" in report and "→ [Человек → любит] любит" in report and "→ [Человек → общее] груши" in report
+    assert "почему: потеряно: лук" in report and "раздел целиком: Человек → еда и аллергии" in report
+
+
+def test_the_prompt_teaches_cutting_but_not_for_the_sake_of_it(facts):
+    friend, ids = facts
+    system, _ = place.prompt(cons.PERSON, "Пончик", cons.load_facts(USER, ids=ids), sections(), __import__("datetime").date(2026, 1, 1))
+    assert "Составная запись" in system and "Не режь ради нарезки" in system and '"parts"' in system
