@@ -1,0 +1,167 @@
+"""core/memory_merge.py — steps 2 and 3 of the consolidation (#424, ADR-0058 §12), after every fact has its section.
+
+Step 2, inside one section of one subject: the model only says which facts repeat each other or are items of one list;
+the text of a group is built by code (`memory_consolidate.compose`: one fact covers the rest → a list → the model's wording
+if it passes the word check → the sources joined). Step 3, no model: in a section that holds one current value
+(`single_current`: who he is, where he lives, work) the facts are ordered by date, the latest is current, the rest go to
+the history. Nothing is written to Memory here."""
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass
+from datetime import date
+from typing import Any, Dict, List, Optional, Sequence, Tuple
+
+from core import memory_consolidate as cons
+
+BATCH = 40                                    # facts in one model call, over all its blocks
+
+SYSTEM = """Ты находишь в записях памяти Кай повторы и пункты одного списка. Все записи — об одном субъекте, он назван в начале.
+Записи разбиты на блоки: в блоке записи одного раздела памяти. Тексты записей ты НЕ переписываешь: итог собирает программа.
+
+Группа — это:
+- повтор: одна и та же мысль разными словами («любит груши» и «груши — её любимое»);
+- список: однородные пункты одного списка в одном блоке («не ест лук», «не ест грибы», «аллергия на орехи, мёд»).
+Разные вещи, разные события, разных людей НЕ объединяй. «ест» и «любит», «не тянет» и «не пьёт» — не одно и то же.
+Сомневаешься — не объединяй. Запись без пары в группы не попадает. Номер записи — не больше чем в одной группе, группа
+не выходит за пределы блока.
+text — только для группы-повтора: одна фраза словами этих записей, без единого нового и без единого потерянного слова
+(числа, даты, имена тоже). Для списка и когда не получается — пустая строка.
+Интимные и сексуальные подробности — обычные факты, не смягчай.
+
+Ответ — только JSON без пояснений и markdown:
+{"groups": [{"ids": [1, 2], "text": ""}]}"""
+
+
+@dataclass
+class Block:
+    key: Tuple[str, str]                       # (section, whom it is about)
+    entries: List[cons.Item]                   # one fact each: what may still be merged
+
+
+# ── routing: which facts may be merged at all ────────────────────────────────
+
+def plan(chunk: cons.Chunk, placed: Dict[str, dict], sections: Dict[str, Any]) -> Tuple[List[cons.Item], List[Block], List[int]]:
+    """→ (items that are final, the blocks to merge, the facts left as they are because they have no section or are held)."""
+    facts = {f.id: f for f in chunk.facts}
+    allowed = set(cons.open_codes(sections, chunk.kind))
+    done: List[cons.Item] = []
+    blocks: Dict[Tuple[str, str], Block] = {}
+    left: List[int] = []
+    for fact in chunk.facts:
+        value = placed.get(str(fact.id))
+        if not value or value.get("check") or not value.get("section"):
+            left.append(fact.id)
+            continue
+        whose, elsewhere = cons.leaving(chunk, fact, sections)
+        final, entry = cons.route(chunk, facts, sections, allowed, [fact.id], value, elsewhere or value["section"],
+                                  whose or str(value.get("whose") or ""))
+        done.extend(final)
+        if entry is None:
+            if not final:
+                left.append(fact.id)
+            continue
+        entry.text, entry.how = fact.text, "one"
+        key = (entry.section, entry.about or entry.whose)
+        blocks.setdefault(key, Block(key, [])).entries.append(entry)
+    return done, list(blocks.values()), left
+
+
+def packs(blocks: Sequence[Block], size: int = BATCH) -> List[List[Block]]:
+    """Blocks of at least two facts, packed into calls of at most `size` facts; a bigger block is cut in the order of its facts."""
+    out: List[List[Block]] = []
+    current, count = [], 0
+    for block in blocks:
+        if len(block.entries) < 2:
+            continue
+        parts = [Block(block.key, block.entries[i:i + size]) for i in range(0, len(block.entries), size)]
+        for part in parts:
+            if len(part.entries) < 2:
+                continue
+            if count + len(part.entries) > size:
+                out.append(current)
+                current, count = [], 0
+            current.append(part)
+            count += len(part.entries)
+    return out + ([current] if current else [])
+
+
+# ── the model: groups only ───────────────────────────────────────────────────
+
+def prompt(chunk: cons.Chunk, call: Sequence[Block], sections: Dict[str, Any], today: date) -> Tuple[str, str]:
+    subject = {cons.SELF: "сама Кай, владелица памяти", cons.PERSON: f"человек «{chunk.name}»",
+               cons.CAT: f"кот «{chunk.name}»"}[chunk.kind]
+    lines = [f"Субъект: {subject}. Сегодня {today.isoformat()}."]
+    for n, block in enumerate(call, 1):
+        section = sections[block.key[0]]
+        about = f" (о ком: {block.key[1]})" if block.key[1] else ""
+        lines += ["", f"Блок {n}: {section.topic_name} → {section.name}{about}"]
+        lines += [f"{e.ids[0]} | {e.text}" for e in block.entries]
+    return SYSTEM, "\n".join(lines)
+
+
+def parse_groups(answer: str, call: Sequence[Block]) -> Optional[List[Tuple[int, List[int], str]]]:
+    """None — not an answer. → [(block, ids, the model's wording)]: a fact once, a group inside one block, two facts or more."""
+    try:
+        data = json.loads(answer[answer.index("{"): answer.rindex("}") + 1])
+        groups = data["groups"]
+        assert isinstance(groups, list)
+    except (ValueError, TypeError, KeyError, AssertionError):
+        return None
+    where = {e.ids[0]: n for n, b in enumerate(call) for e in b.entries}
+    used: set = set()
+    out = []
+    for raw in groups:
+        if not isinstance(raw, dict):
+            continue
+        ids = []
+        for i in raw.get("ids") or []:
+            if isinstance(i, int) and i in where and i not in used and i not in ids:
+                ids.append(i)
+        if len(ids) < 2 or len({where[i] for i in ids}) != 1:      # a group of one, or across blocks: not a group
+            continue
+        used.update(ids)
+        out.append((where[ids[0]], ids, str(raw.get("text") or "").strip()))
+    return out
+
+
+# ── the cards: texts by code, history by date ────────────────────────────────
+
+def build(chunk: cons.Chunk, done: Sequence[cons.Item], blocks: Sequence[Block], found: Dict[Tuple[str, str], list],
+          sections: Dict[str, Any]) -> List[cons.Item]:
+    """`found[block key]` — [(ids, wording)] from the model. Step 3 is applied to every single_current section."""
+    facts = {f.id: f for f in chunk.facts}
+    items = list(done)
+    for block in blocks:
+        by_id = {e.ids[0]: e for e in block.entries}
+        taken: set = set()
+        made: List[cons.Item] = []
+        for ids, wording in found.get(block.key, []):
+            first = by_id[ids[0]]
+            item = cons.Item("", first.section, list(ids), about=first.about, whose=first.whose,
+                             new_section=next((by_id[i].new_section for i in ids if by_id[i].new_section), ""))
+            names = (chunk.name, item.whose, *cons.OWNER_NAMES)
+            item.text, item.how, item.why = cons.compose([facts[i] for i in ids], wording, names)
+            made.append(item)
+            taken.update(ids)
+        made += [e for e in block.entries if e.ids[0] not in taken]
+        items += history(made, facts, sections)
+    return items
+
+
+def history(items: List[cons.Item], facts: Dict[int, cons.Fact], sections: Dict[str, Any]) -> List[cons.Item]:
+    """Step 3. One current value per section: the latest by date, the older values go to its history, oldest first.
+    Facts with no date at all are ordered by number, and the card says so."""
+    section = sections.get(items[0].section) if items else None
+    if section is None or not section.single_current or len(items) < 2:
+        return items
+    def when(item: cons.Item):
+        days = [facts[i].day for i in item.ids if facts[i].day]
+        return (max(days) if days else date.min, max(item.ids))
+    ordered = sorted(items, key=when)
+    current = ordered[-1]
+    current.was = [(old.text, list(old.ids)) for old in ordered[:-1]]
+    current.how = "history"
+    if all(not facts[i].day for item in ordered for i in item.ids):
+        current.why = "дат нет ни у одного факта: текущим выбран последний по номеру"
+    return [current]

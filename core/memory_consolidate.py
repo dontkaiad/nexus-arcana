@@ -335,6 +335,49 @@ def compose(facts: Sequence[Fact], proposed: str, names: Sequence[str]) -> Tuple
     return "; ".join(_distinct([f.text.strip().rstrip(".; ") for f in facts], ignore)), "joined", why
 
 
+def route(chunk: Chunk, facts: Dict[int, Fact], sections: Dict[str, Any], allowed: set, ids: List[int], raw: dict,
+          section_code: str, whose: str) -> Tuple[List[Item], Optional[Item]]:
+    """Where facts of one answer entry go: → (items that are final, the entry that may still be merged or None).
+    The code fixes what the model got wrong: a venue is not looks, a person's own fact leaves the owner's card, a section
+    that does not exist becomes «общее» of its topic, a domain with its own app is filed and never merged."""
+    entry = Item("", section_code, ids, about=str(raw.get("about") or "").strip(), whose=whose,
+                 new_section=str(raw.get("new_section") or "").strip(), name=str(raw.get("name") or "").strip(),
+                 steps=[str(s).strip() for s in _list(raw.get("steps")) if s])
+    if chunk.kind == SELF and entry.section == DROP_APP:
+        return _per_source(entry, facts, "drop"), None
+    if chunk.kind == SELF and entry.section in (CARE_ITEM, CARE_ROUTINE):
+        entry.action = "item" if entry.section == CARE_ITEM else "routine"
+        entry.text = "\n".join(facts[i].text for i in ids)             # the whole text goes along
+        entry.name = entry.name or facts[ids[0]].text[:80]
+        return [entry], None
+    if chunk.kind == SELF and entry.whose and not entry.section.startswith("person."):
+        entry.section = "person.general"
+    if entry.section not in allowed:
+        general = f"{entry.section.split('.', 1)[0]}.general"
+        entry.section = general if general in allowed else ""
+    section = sections.get(entry.section)
+    if section is not None and section.domain == "atelier" and not _looks(entry, facts):
+        entry.section = "interests.general"              # a venue or a brand is not how she looks
+        section = sections.get(entry.section)
+    if section is not None and chunk.kind == SELF and section.subject == PERSON and not entry.whose:
+        entry.section, section = "relationships.general", sections.get("relationships.general")
+    if section is None:
+        return [], None                                  # no section it could go to: the facts stay as they are
+    if section.domain != "core":                         # a domain with its own app: filed, never merged
+        return _per_source(entry, facts, "appearance" if section.domain == "atelier" else "keep"), None
+    return [], entry
+
+
+def leaving(chunk: Chunk, fact: Fact, sections: Dict[str, Any]) -> Tuple[str, str]:
+    """→ (the whose, the section) of a fact of the owner's card that belongs elsewhere by its words; empty — it stays."""
+    if chunk.kind != SELF:
+        return "", ""
+    whose = about_himself(fact.text)
+    if whose:
+        return whose, "person.general"
+    return ("", CATS) if CATS in sections and _CAT_FOOD.search(fact.text) else ("", "")
+
+
 def parse_answer(answer: str, chunk: Chunk, sections: Dict[str, Any]) -> Optional[List[Item]]:
     """None — not an answer at all. A record is used once; a section that is not open becomes «общее» of its topic."""
     try:
@@ -348,33 +391,9 @@ def parse_answer(answer: str, chunk: Chunk, sections: Dict[str, Any]) -> Optiona
     out: List[Item] = []
 
     def add(ids: List[int], raw: dict, section_code: str, whose: str, changed: bool) -> None:
-        entry = Item("", section_code, ids, about=str(raw.get("about") or "").strip(), whose=whose,
-                     new_section=str(raw.get("new_section") or "").strip(), name=str(raw.get("name") or "").strip(),
-                     steps=[str(s).strip() for s in _list(raw.get("steps")) if s])
-        if chunk.kind == SELF and entry.section == DROP_APP:
-            out.extend(_per_source(entry, facts, "drop"))
-            return
-        if chunk.kind == SELF and entry.section in (CARE_ITEM, CARE_ROUTINE):
-            entry.action = "item" if entry.section == CARE_ITEM else "routine"
-            entry.text = "\n".join(facts[i].text for i in ids)             # the whole text goes along
-            entry.name = entry.name or facts[ids[0]].text[:80]
-            out.append(entry)
-            return
-        if chunk.kind == SELF and entry.whose and not entry.section.startswith("person."):
-            entry.section = "person.general"
-        if entry.section not in allowed:
-            general = f"{entry.section.split('.', 1)[0]}.general"
-            entry.section = general if general in allowed else ""
-        section = sections.get(entry.section)
-        if section is not None and section.domain == "atelier" and not _looks(entry, facts):
-            entry.section = "interests.general"              # a venue or a brand is not how she looks
-            section = sections.get(entry.section)
-        if section is not None and chunk.kind == SELF and section.subject == PERSON and not entry.whose:
-            entry.section, section = "relationships.general", sections.get("relationships.general")
-        if section is None:
-            return                                           # no section it could go to: the facts stay as they are
-        if section.domain != "core":                         # a domain with its own app: filed, never merged
-            out.extend(_per_source(entry, facts, "appearance" if section.domain == "atelier" else "keep"))
+        done, entry = route(chunk, facts, sections, allowed, ids, raw, section_code, whose)
+        out.extend(done)
+        if entry is None:
             return
         if changed and len(ids) > 1:                         # history: by date, the latest is current
             ordered = sorted(ids, key=lambda i: (facts[i].day or date.min, i))
@@ -390,13 +409,11 @@ def parse_answer(answer: str, chunk: Chunk, sections: Dict[str, Any]) -> Optiona
             continue
         ids = _ids(raw.get("ids"), free)
         section_code = str(raw.get("section") or "").strip().lower()
-        if chunk.kind == SELF:                               # what belongs elsewhere leaves the group on its own
-            for i in list(ids):
-                whose = about_himself(facts[i].text)
-                cats = CATS in sections and _CAT_FOOD.search(facts[i].text)
-                if whose or cats:
-                    ids.remove(i)
-                    add([i], {}, "person.general" if whose else CATS, whose, False)
+        for i in list(ids):                                  # what belongs elsewhere leaves the group on its own
+            whose, elsewhere = leaving(chunk, facts[i], sections)
+            if elsewhere:
+                ids.remove(i)
+                add([i], {}, elsewhere, whose, False)
         if ids:
             add(ids, raw, section_code, str(raw.get("whose") or "").strip(), raw.get("changed") is True)
     return out

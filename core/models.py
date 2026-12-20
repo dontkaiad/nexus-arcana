@@ -18,7 +18,9 @@ from typing import Dict, Optional
 HAIKU_DEFAULT = "claude-haiku-4-5-20251001"
 SONNET_DEFAULT = "claude-sonnet-4-6"
 HAIKU_NEW = "claude-haiku-5-5"           # для сравнения поколений в разовых скриптах
-PRICE_PER_MTOK = {HAIKU_DEFAULT: (1.0, 5.0), HAIKU_NEW: (0.10, 0.50)}   # $ за миллион токенов: вход, выход
+SONNET_NEW = "claude-sonnet-5-5"         # только разовые скрипты чистки памяти, по решению Кай; боты остаются на Haiku
+PRICE_PER_MTOK = {HAIKU_DEFAULT: (1.0, 5.0), HAIKU_NEW: (0.10, 0.50),
+                  SONNET_NEW: (2.0, 10.0)}   # $ за миллион токенов: вход, выход
 
 
 @dataclass(frozen=True)

@@ -7,12 +7,14 @@ from __future__ import annotations
 
 import json
 import itertools
+import re
 from collections import Counter
 from datetime import date
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from core import memory_consolidate as cons
 from core import memory_place_guide as guide
+from core import memory_words
 
 BATCH = 40                                   # facts per model call
 PSEUDO = (cons.DROP_APP, cons.CARE_ITEM, cons.CARE_ROUTINE)
@@ -27,7 +29,8 @@ section — один код из списка (после двоеточия —
 """ + _RULES + "\n" + guide.BORDERS + """
 
 Ответ — только JSON без пояснений и markdown:
-{{"placed": [{{"id": 1, "section": "...", "about": "", "whose": "", "new_section": "", "name": "", "steps": []}}]}}"""
+{{"placed": [{{"id": 1, "section": "..."}}]}}
+Поля about, whose, new_section, name, steps добавляй к записи только когда они нужны; пустые не пиши."""
 
 
 # ── sections from saved answers ──────────────────────────────────────────────
@@ -75,22 +78,23 @@ def valid_codes(sections: Dict[str, Any], kind: str) -> set:
 def against(placed: Dict[str, Any], groups: Dict[str, Any], rows: Dict[int, Any], sections: Dict[str, Any]) -> Tuple[str, Dict[str, int]]:
     """The new placement against the old runs: where it differs from the facts they agreed on (the report is private)."""
     agreed, voters = groups["agreed"], groups["voters"]
-    new = {int(i): v["section"] for i, v in placed.items()}
+    held = {int(i): v["check"] for i, v in placed.items() if v.get("check")}
+    new = {int(i): v["section"] for i, v in placed.items() if not v.get("check")}
     same = [i for i in agreed if new.get(i) == agreed[i]]
     differs = [i for i in agreed if i in new and new[i] != agreed[i]]
     disputed = [i for i, v in voters.items() if len(set(v.values())) > 1 and i in new]
     with_a_run = [i for i in disputed if new[i] in voters[i].values()]
-    nothing = [i for i in rows if i not in new]
+    nothing = [i for i in rows if i not in new and i not in held]
     general = sum(1 for c in new.values() if c.endswith(".general"))
     old_general = sum(1 for v in voters.values() for c in v.values() if c.endswith(".general"))
     numbers = {"agreed": len(agreed), "same": len(same), "differs": len(differs), "disputed": len(disputed),
                "joined_a_run": len(with_a_run), "joined_none": len(disputed) - len(with_a_run), "nothing": len(nothing),
-               "general_new": general, "general_old": old_general}
+               "general_new": general, "general_old": old_general, "held": len(held)}
     out = ["# Новая раскладка против прежних проб", "",
            f"- согласных фактов было: {len(agreed)}; новая раскладка с ними совпала: {len(same)}, разошлась: {len(differs)}",
            f"- спорных фактов: {len(disputed)}; новый раздел совпал с каким-то из прежних ответов: {len(with_a_run)}, "
            f"ни с одним: {len(disputed) - len(with_a_run)}",
-           f"- без ответа модели: {len(nothing)}",
+           f"- без ответа модели: {len(nothing)}; на проверку (не разложены): {len(held)}",
            f"- в «общее» новая раскладка поставила {general} из {len(new)}", "",
            f"## Расходится с тем, на чём пробы сошлись: {len(differs)}"]
     for i in differs:
@@ -101,6 +105,11 @@ def against(placed: Dict[str, Any], groups: Dict[str, Any], rows: Dict[int, Any]
         if i not in with_a_run:
             out += ["", f"#{i}: {rows[i].fact_text[:200]}"] + [f"  - {run}: {label(c, sections)}" for run, c in voters[i].items()]
             out.append(f"  - теперь: {label(new[i], sections)}")
+    out += ["", f"## На проверку, пока не разложены: {len(held)}"]
+    for i, why in held.items():
+        shown = placed[str(i)]
+        out += ["", f"#{i}: {rows[i].fact_text[:200]}", f"  - почему: {why}",
+                f"  - предложено: {label(shown.get('proposed') or shown['section'], sections) if shown.get('proposed') else '—'}"]
     if nothing:
         out += ["", f"## Модель не ответила: {len(nothing)}"] + [f"  - #{i}: {rows[i].fact_text[:140]}" for i in nothing]
     return "\n".join(out) + "\n", numbers
@@ -110,6 +119,11 @@ def kind_of(row) -> str:
     if row.cat_id:
         return cons.CAT
     return cons.PERSON if row.person_id and not row.is_self else cons.SELF
+
+
+def subject_key(row) -> str:
+    """The subject a fact belongs to: a person's card, a cat's card, or the owner."""
+    return f"person:{row.person_id}" if kind_of(row) == cons.PERSON else f"cat:{row.cat_id}" if row.cat_id else "self"
 
 
 def label(code: str, sections: Dict[str, Any]) -> str:
@@ -196,24 +210,49 @@ def prompt(kind: str, name: str, facts: Sequence[Any], sections: Dict[str, Any],
     return SYSTEM.format(sections="\n".join(lines)), "\n".join(user)
 
 
-def parse_placed(answer: str, ids: Sequence[int], kind: str, sections: Dict[str, Any]) -> Optional[Dict[int, Dict[str, Any]]]:
-    """None — not an answer. Each asked id once; a section that is not open becomes «общее» of its topic, or nothing."""
+_OWNER = re.compile(r"^\W*(кай|она|я|мне|меня|мной|мою|моё|мое)\b", re.I)
+_HE = re.compile(r"^\W*(он|его|ему|им|ним|нём|нем|него|нему|они|их|ей)\b", re.I)
+
+
+def suspect(kind: str, text: str, code: str, names: Sequence[str] = ()) -> str:
+    """Why a fact placed as «my feelings about a person» may not be that; empty — nothing to check.
+    On a person's card a text with no «Кай» in front is about the person; on the owner's card a text that starts with
+    «он / его / ему» or with a name of a person is about him."""
+    if code != cons.FEELINGS:
+        return ""
+    first = text.strip()
+    if kind == cons.PERSON:
+        return "" if _OWNER.match(first) else "на карточке человека подлежащее не Кай: факт о нём самом?"
+    word = re.match(r"\W*([\w-]+)", first)
+    if _HE.match(first) or (word and names and memory_words.lemmas_of([word.group(1)]) & memory_words.lemmas_of(names)):
+        return "подлежащее — человек, а не Кай: факт о нём самом?"
+    return ""
+
+
+def parse_placed(answer: str, texts: Dict[int, str], kind: str, sections: Dict[str, Any],
+                 names: Sequence[str] = ()) -> Optional[Dict[int, Dict[str, Any]]]:
+    """None — not an answer. Each asked id once. A section that is not in the reference is not a placement: the fact
+    gets `check` and no section; so does one the model put outside Memory (drop / Atelier) and one that
+    `suspect` doubts. Nothing is invented for it."""
     try:
         data = json.loads(answer[answer.index("{"): answer.rindex("}") + 1])
         entries = data["placed"]
         assert isinstance(entries, list)
     except (ValueError, TypeError, KeyError, AssertionError):
         return None
-    ok, free, out = valid_codes(sections, kind), set(ids), {}
+    ok, free, out = set(cons.open_codes(sections, kind)), set(texts), {}
     for entry in entries:
         if not isinstance(entry, dict) or entry.get("id") not in free:
             continue
-        code = str(entry.get("section") or "").strip().lower()
-        if code not in ok:
-            code = f"{code.split('.', 1)[0]}.general"
-            if code not in ok:
-                continue
         free.discard(entry["id"])
-        out[entry["id"]] = {"section": code, **{k: str(entry.get(k) or "").strip() for k in ("about", "whose", "new_section", "name")},
-                            "steps": [str(s) for s in entry.get("steps") or [] if s]}
+        code = str(entry.get("section") or "").strip().lower()
+        value = {"section": code, **{k: str(entry.get(k) or "").strip() for k in ("about", "whose", "new_section", "name")},
+                 "steps": [str(s) for s in entry.get("steps") or [] if s]}
+        if code in PSEUDO:
+            value.update(section="", check=f"модель предложила не раздел памяти ({code})")
+        elif code not in ok:
+            value.update(section="", check=f"такого раздела нет в справочнике: «{code[:60]}»")
+        elif why := suspect(kind, texts[entry["id"]], code, names):
+            value.update(section="", check=why, proposed=code)
+        out[entry["id"]] = value
     return out

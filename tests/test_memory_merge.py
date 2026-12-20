@@ -1,0 +1,180 @@
+"""Steps 2 and 3 of the consolidation (#424): groups from the model, texts and history by code. The model is faked;
+names and facts are fictional."""
+import asyncio
+import json
+from datetime import date
+
+import pytest
+from sqlalchemy import text
+
+from core import memory_consolidate as cons
+from core import memory_merge as merge
+from core.db import get_engine
+from core.repos import pg_memory_taxonomy_repo
+from scripts import memory_merge as script
+from tests._people_helpers import insert_person
+
+USER = "u-merge"
+
+
+def run_sql(sql, **params):
+    with get_engine().begin() as c:
+        result = c.execute(text(sql), {"u": USER, **params})
+        return result.all() if result.returns_rows else None
+
+
+@pytest.fixture(autouse=True)
+def env():
+    for table in ("memories", "people", "subjects"):
+        run_sql(f"DELETE FROM {table} WHERE user_id = :u")
+    yield
+    for table in ("memories", "people", "subjects"):
+        run_sql(f"DELETE FROM {table} WHERE user_id = :u")
+
+
+def sections():
+    return pg_memory_taxonomy_repo.sections()
+
+
+def add(person, fact, day=None, source="bot"):
+    return run_sql("INSERT INTO memories (fact_text, key_name, category, user_id, person_id, review_status, source_message_date, "
+                   "source) VALUES (:t, :t, '👥 Люди', :u, :p, 'confirmed', :d, :s) RETURNING id",
+                   t=fact, p=person, d=day, s=source)[0].id
+
+
+def chunk_of(person, ids):
+    rows = {r.id: r for r in cons.load_facts(USER, ids=ids)}
+    return script.chunks_of(rows)[0]
+
+
+def placed_as(codes):
+    return {str(i): {"section": code, "about": "", "whose": "", "new_section": "", "name": "", "steps": []}
+            for i, code in codes.items()}
+
+
+@pytest.fixture
+def card():
+    return insert_person(USER, "Пончик", status="confirmed")
+
+
+def test_facts_without_a_section_or_held_for_the_owner_stay_as_they_are(card):
+    a, b, c = add(card, "любит груши"), add(card, "любит сливы"), add(card, "скучает")
+    chunk = chunk_of(card, [a, b, c])
+    placed = placed_as({a: "person.likes"})
+    placed[str(b)] = {"section": "", "check": "подлежащее не Кай"}
+    done, blocks, left = merge.plan(chunk, placed, sections())
+    assert [blk.key for blk in blocks] == [("person.likes", "")] and len(blocks[0].entries) == 1
+    assert sorted(left) == sorted([b, c]) and done == []
+
+
+def test_blocks_are_packed_into_calls_of_forty_and_single_facts_are_not_asked_about(card):
+    ids = [add(card, f"любит блюдо {n}") for n in range(45)] + [add(card, "работает в пекарне")]
+    chunk = chunk_of(card, ids)
+    placed = placed_as({**{i: "person.likes" for i in ids[:45]}, ids[45]: "person.work"})
+    _, blocks, _ = merge.plan(chunk, placed, sections())
+    calls = merge.packs(blocks)
+    assert [sum(len(b.entries) for b in call) for call in calls] == [40, 5], "a block that is too big is cut in the order of its facts"
+    assert merge.packs([blocks[1]]) == [], "one fact has nobody to repeat"
+    system, user = merge.prompt(chunk, calls[0], sections(), date(2026, 1, 1))
+    assert user.splitlines()[0] == "Субъект: человек «Пончик». Сегодня 2026-01-01."
+    assert "Блок 1: Человек → любит" in user and f"{ids[0]} | любит блюдо 0" in user
+    assert "НЕ переписываешь" in system and "Сомневаешься — не объединяй" in system
+
+
+def test_the_groups_of_the_model_are_checked(card):
+    a, b, c, d = (add(card, t) for t in ("любит груши", "любит сливы", "не ест лук", "не ест грибы"))
+    chunk = chunk_of(card, [a, b, c, d])
+    _, blocks, _ = merge.plan(chunk, placed_as({a: "person.likes", b: "person.likes", c: "person.food", d: "person.food"}), sections())
+    call = merge.packs(blocks)[0]
+    answer = json.dumps({"groups": [{"ids": [a, b], "text": "любит груши и сливы"}, {"ids": [b, c]}, {"ids": [c, d, c]},
+                                    {"ids": [d]}, {"ids": [999, a]}, "x"]})
+    got = merge.parse_groups(answer, call)
+    assert [(ids, wording) for _, ids, wording in got] == [([a, b], "любит груши и сливы"), ([c, d], "")]
+    assert merge.parse_groups("not json", call) is None
+
+
+def test_the_text_of_a_group_is_built_by_code(card):
+    a, b = add(card, "не ест лук"), add(card, "не ест грибы")
+    c, d = add(card, "любит груши"), add(card, "груши — любимый фрукт и любит их свежими")
+    e, f = add(card, "любит чай"), add(card, "любит ромашковый чай")
+    chunk = chunk_of(card, [a, b, c, d, e, f])
+    placed = placed_as({a: "person.food", b: "person.food", c: "person.likes", d: "person.likes", e: "person.dislikes", f: "person.dislikes"})
+    done, blocks, _ = merge.plan(chunk, placed, sections())
+    found = {("person.food", ""): [([a, b], "")], ("person.dislikes", ""): [([e, f], "обожает чай и выдуманную пончиковую")]}
+    items = merge.build(chunk, done, blocks, found, sections())
+    by_ids = {tuple(sorted(i.ids)): i for i in items}
+    listed = by_ids[tuple(sorted([a, b]))]
+    assert listed.how == "list" and "лук" in listed.text and "грибы" in listed.text
+    covered = by_ids[tuple(sorted([e, f]))]
+    assert covered.how in ("cover", "joined") and "выдуманную" not in covered.text, "an added word never gets in"
+    assert by_ids[(c,)].how == "one" and by_ids[(d,)].how == "one", "not asked about: they stay apart"
+
+
+def test_one_current_value_the_latest_and_the_older_go_to_history_by_code(card):
+    old = add(card, "Марк — сосед Пончика", date(2025, 1, 10))
+    mid = add(card, "Марк — коллега Пончика", date(2025, 8, 3))
+    new = add(card, "Марк — друг Пончика", date(2026, 2, 20))
+    chunk = chunk_of(card, [old, mid, new])
+    done, blocks, _ = merge.plan(chunk, placed_as({old: "person.who", mid: "person.who", new: "person.who"}), sections())
+    items = merge.build(chunk, done, blocks, {}, sections())
+    assert len(items) == 1
+    item = items[0]
+    assert (item.text, item.ids, item.how) == ("Марк — друг Пончика", [new], "history")
+    assert [(t, ids) for t, ids in item.was] == [("Марк — сосед Пончика", [old]), ("Марк — коллега Пончика", [mid])]
+    now, before = cons.written(item, chunk, sections())
+    assert now.endswith("(на фев 2026)") and before[0].endswith("(на янв 2025)"), "a status is stamped with its period"
+
+
+def test_history_is_only_for_sections_with_one_current_value_and_undated_facts_say_so(card):
+    a, b = add(card, "любит груши", date(2025, 1, 1)), add(card, "любит сливы", date(2026, 1, 1))
+    c, d = add(card, "Марк — друг", source="import:test"), add(card, "Марк — сосед", source="import:test")
+    chunk = chunk_of(card, [a, b, c, d])
+    done, blocks, _ = merge.plan(chunk, placed_as({a: "person.likes", b: "person.likes", c: "person.who", d: "person.who"}), sections())
+    items = merge.build(chunk, done, blocks, {}, sections())
+    likes = [i for i in items if i.section == "person.likes"]
+    assert len(likes) == 2 and all(not i.was for i in likes), "a list of tastes is not a history"
+    who = next(i for i in items if i.section == "person.who")
+    assert who.ids == [d] and "дат нет" in who.why
+
+
+def test_the_owners_fact_about_a_person_moves_to_his_card_and_feelings_about_two_people_stay_apart():
+    owner = insert_person(USER, "Кай", status="confirmed", is_self=True)
+    a, b, c = (add(owner, t) for t in ("отца зовут Марк", "скучает по Марку", "скучает по Нике"))
+    chunk = chunk_of(owner, [a, b, c])
+    assert chunk.kind == cons.SELF
+    placed = placed_as({a: "relationships.general", b: "relationships.feelings", c: "relationships.feelings"})
+    placed[str(b)]["about"], placed[str(c)]["about"] = "Марк", "Ника"
+    _, blocks, left = merge.plan(chunk, placed, sections())
+    assert left == []
+    assert sorted(blk.key for blk in blocks) == [("person.general", "Марк"), ("relationships.feelings", "Марк"),
+                                                  ("relationships.feelings", "Ника")]
+    assert merge.packs(blocks) == [], "one fact in each block: nothing to ask"
+
+
+def test_the_price_the_paid_run_and_a_cut_answer(card, monkeypatch, tmp_path):
+    ids = [add(card, f"любит блюдо {n}") for n in range(6)]
+    chunk = chunk_of(card, ids)
+    plans = script.planned([chunk], placed_as({i: "person.likes" for i in ids}), sections())
+
+    async def count(system, user, model):
+        return 1000
+
+    async def ask(prompt, **kwargs):
+        kwargs["usage_out"].update(input_tokens=10, output_tokens=5)
+        return json.dumps({"groups": [{"ids": ids[:2], "text": ""}]})
+
+    monkeypatch.setattr(script, "count_input_tokens", count)
+    monkeypatch.setattr(script, "ask_claude", ask)
+    assert "вход (точно): 1000" in asyncio.run(script.price(plans, sections(), "claude-sonnet-5-5"))
+    path = tmp_path / "merge.json"
+    saved, note = asyncio.run(script.ask(plans, sections(), "claude-sonnet-5-5", str(path)))
+    assert "обрывов: 0" in note and path.stat().st_mode & 0o777 == 0o600
+    groups, lost = script.found_groups(plans, saved)
+    assert groups == {chunk.key: {("person.likes", ""): [(ids[:2], "")]}} and lost == []
+    cut = {chunk.key: [{**saved[chunk.key][0], "truncated": True}]}
+    groups, lost = script.found_groups(plans, cut)
+    assert groups == {} and len(lost) == 1, "a cut answer merges nothing"
+    cards = script.cards_of(plans, groups, sections())
+    assert len(cards[0][1]) == 6
+    with pytest.raises(SystemExit):
+        asyncio.run(script.ask(plans, sections(), "claude-sonnet-5-5", str(path)))

@@ -26,9 +26,16 @@ os.environ.setdefault("LLM_KEY_SCOPE", "tools")   # LLM only through ANTHROPIC_A
 
 from core import memory_consolidate as cons, memory_place as place, models  # noqa: E402
 from core.claude_client import LLMUnavailable, ask_claude, count_input_tokens  # noqa: E402
-from core.repos import pg_memory_taxonomy_repo  # noqa: E402
+from core.repos import pg_memory_taxonomy_repo, pg_people_repo  # noqa: E402
 
-MAX_OUTPUT = 5000
+MAX_OUTPUT = 2500
+MODELS = {"sonnet": models.SONNET_NEW, "haiku": models.HAIKU_NEW}   # a one-off cleanup; the bots stay on Haiku
+
+
+def everything(user_id: str) -> tuple:
+    """→ (rows by id, {id: subject}) for all the current facts of Memory: the scope of the whole cleanup."""
+    rows = {r.id: r for r in cons.load_facts(user_id)}
+    return rows, {i: place.subject_key(r) for i, r in rows.items()}
 
 
 def private(path: str, value: str) -> None:
@@ -50,48 +57,65 @@ def calls(uncovered: dict, rows: dict, subjects: dict) -> list:
 
 
 def mock_answer(facts) -> str:
-    return json.dumps({"placed": [{"id": f.id, "section": "person.general", "about": "", "whose": "", "new_section": "",
-                                   "name": "", "steps": []} for f in facts]}, ensure_ascii=False)
+    return json.dumps({"placed": [{"id": f.id, "section": "person.general"} for f in facts]}, ensure_ascii=False)
+
+
+def cost(model: str, used: dict) -> float:
+    """$ of the tokens used: input, cache writes (1.25×), cache reads (0.1×), output."""
+    price_in, price_out = models.PRICE_PER_MTOK[model]
+    return (used.get("input_tokens", 0) * price_in + used.get("cache_creation_input_tokens", 0) * price_in * 1.25
+            + used.get("cache_read_input_tokens", 0) * price_in * 0.1 + used.get("output_tokens", 0) * price_out) / 1e6
 
 
 async def price(todo: list, sections: dict, model: str) -> str:
+    """Exact input tokens (the API counts them), the output of a realistic answer, and the same with the system prompt cached
+    (it is the same for every call of a kind; a cache below the minimum of the model is not made, so this is a guide)."""
     total_in = total_out = 0
+    plain = cached = 0.0
+    seen: set = set()
+    price_in, price_out = models.PRICE_PER_MTOK[model]
     for kind, name, facts in todo:
         system, user = place.prompt(kind, name, facts, sections, date.today())
-        total_in += await count_input_tokens(system, user, model)
-        total_out += await count_input_tokens("", mock_answer(facts), model)
-    price_in, price_out = models.PRICE_PER_MTOK[model]
-    cost = lambda out: total_in / 1e6 * price_in + out / 1e6 * price_out  # noqa: E731
+        whole = await count_input_tokens(system, user, model)
+        head = await count_input_tokens(system, ".", model)
+        out = await count_input_tokens("", mock_answer(facts), model)
+        total_in, total_out = total_in + whole, total_out + out
+        rate = 1.0 if head < 1024 else 0.1 if system in seen else 1.25
+        seen.add(system)
+        plain += (whole * price_in + out * price_out) / 1e6
+        cached += ((whole - head) * price_in + head * price_in * rate + out * price_out) / 1e6
+    ceiling = total_in / 1e6 * price_in + MAX_OUTPUT * len(todo) / 1e6 * price_out
     return (f"вызовов: {len(todo)}; фактов: {sum(len(f) for _, _, f in todo)}; модель {model}\n"
             f"вход (точно): {total_in} токенов; выход ~{total_out}\n"
-            f"цена: ${cost(total_out):.4f}; потолок (каждый ответ на лимите {MAX_OUTPUT}): ${cost(MAX_OUTPUT * len(todo)):.4f}")
+            f"цена: ${plain:.4f} без кеша; ${cached:.4f} с кешем системного промпта (ориентир)\n"
+            f"потолок (каждый ответ на лимите {MAX_OUTPUT}, без кеша): ${ceiling:.4f}")
 
 
-async def place_rest(todo: list, sections: dict, model: str, path: str) -> str:
+async def place_rest(todo: list, sections: dict, model: str, path: str, names: tuple = ()) -> str:
     if os.path.exists(path):
         raise SystemExit(f"ERROR: {path} уже есть; оплаченные ответы не перезаписываются")
     placed: dict = {}
-    raw, cut, failed, spent = [], 0, 0, {"input_tokens": 0, "output_tokens": 0}
+    raw, cut, failed = [], 0, 0
+    spent = {"input_tokens": 0, "output_tokens": 0, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0}
     for kind, name, facts in todo:
         system, user = place.prompt(kind, name, facts, sections, date.today())
         usage: dict = {}
         try:
             answer = await ask_claude(user, system=system, model=model, role="parse", temperature=0, max_tokens=MAX_OUTPUT,
-                                      usage_out=usage, strict=True, label="memory_place", timeout=300)
+                                      usage_out=usage, strict=True, label="memory_place", timeout=300, cache_ttl="5m")
         except LLMUnavailable:
             answer, failed = "", failed + 1
         for key in spent:
             spent[key] += usage.get(key, 0)
         truncated = bool(usage.get("truncated"))
         cut += truncated
-        found = None if truncated else place.parse_placed(answer, [f.id for f in facts], kind, sections)
+        found = None if truncated else place.parse_placed(answer, {f.id: f.fact_text for f in facts}, kind, sections, names)
         placed.update({str(i): v for i, v in (found or {}).items()})
         raw.append({"ids": [f.id for f in facts], "truncated": truncated, "answer": answer})
         private(path, json.dumps({"model": model, "placed": placed, "raw": raw}, ensure_ascii=False))
         print(f"{len(facts)} фактов → разложено {len(found or {})}, обрыв: {'ДА' if truncated else 'нет'}", flush=True)
-    price_in, price_out = models.PRICE_PER_MTOK[model]
     return (f"обрывов: {cut}; без ответа: {failed}; токены {spent['input_tokens']}/{spent['output_tokens']}, "
-            f"${spent['input_tokens'] / 1e6 * price_in + spent['output_tokens'] / 1e6 * price_out:.4f}")
+            f"кеш записан {spent['cache_creation_input_tokens']}, прочитан {spent['cache_read_input_tokens']}; ${cost(model, spent):.4f}")
 
 
 async def run(a) -> int:
@@ -105,20 +129,24 @@ async def run(a) -> int:
     for n, path in enumerate(a.sources, 1):
         with open(path, encoding="utf-8") as f:
             files[f"проба {n}"] = json.load(f)
-    said, subjects = place.votes(files)
+    said, subjects = place.votes(files) if files else ({}, {})
     rows = {r.id: r for r in cons.load_facts(user_id, ids=sorted(subjects))}
+    if a.scope == "memory":                      # everything Memory holds, not only the facts of the trial runs
+        rows, subjects = everything(user_id)
     text, stats, groups = place.compare(said, subjects, rows, sections, list(files))
-    uncovered = groups[a.scope]
-    private(a.report, text)
+    uncovered = groups["all"] if a.scope == "memory" else groups[a.scope]
+    if not (a.scope == "memory" and not (a.place_rest or a.placed)):     # the whole memory's list of texts is not needed to price it
+        private(a.report, text)
     print(f"фактов {stats['facts']}; ответов проб на факт: {dict(sorted(stats['by_votes'].items()))}; согласны {stats['agree']}, "
           f"внутри темы {stats['same_topic']}, по темам {stats['different_topic']}, одна проба {stats['single']}; "
           f"не разложил никто: {sum(len(v) for v in groups['uncovered'].values())}; "
           f"спорных: {sum(len(v) for v in groups['disputed'].values())}; к модели ({a.scope}): "
           f"{sum(len(v) for v in uncovered.values())}; отчёт: {a.report}")
-    model = models.HAIKU_NEW
+    model = MODELS[a.model]
     todo = calls(uncovered, rows, subjects)
     if a.place_rest:
-        print(await place_rest(todo, sections, model, a.place_rest))
+        names = tuple(p["name"] for p in pg_people_repo.list_people(user_id) if p.get("name"))
+        print(await place_rest(todo, sections, model, a.place_rest, names))
     placed_path = a.place_rest or a.placed
     if placed_path:
         with open(placed_path, encoding="utf-8") as f:
@@ -135,10 +163,12 @@ async def run(a) -> int:
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--tg-id", type=int, required=True)
-    ap.add_argument("--from", dest="sources", nargs="+", required=True, help="answers.json files of earlier runs")
+    ap.add_argument("--from", dest="sources", nargs="*", default=[], help="answers.json files of earlier runs")
+    ap.add_argument("--model", choices=sorted(MODELS), default="sonnet")
     ap.add_argument("--report", required=True)
-    ap.add_argument("--scope", choices=("uncovered", "disputed", "all"), default="uncovered",
-                    help="which facts the model places: nobody's, the ones the runs disagree on, or all")
+    ap.add_argument("--scope", choices=("uncovered", "disputed", "all", "memory"), default="uncovered",
+                    help="which facts the model places: nobody's, the ones the runs disagree on, all of the runs, "
+                         "or every current fact of Memory")
     ap.add_argument("--price-rest", action="store_true")
     ap.add_argument("--place-rest", metavar="FILE")
     ap.add_argument("--placed", metavar="FILE", help="compare an earlier --place-rest answer with the old runs (free)")

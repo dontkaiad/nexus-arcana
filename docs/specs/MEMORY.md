@@ -629,6 +629,14 @@ compares the sections of saved answers of earlier runs (free), shows where they 
 (batches of up to 40 facts of one subject) only the facts of the chosen scope. Nothing is written to Memory.
 The prompt lists every section with a one-line definition and an invented example (`core/memory_place_guide.py`)
 and states the borders where sections are confused; the answer is compared with the facts earlier runs agreed on.
+A section that is not in the reference, or is not a section of Memory (`drop.*`, `atelier.*`), is not a placement: the fact
+is held for the owner's check, as is a fact placed under «feelings about a person» whose subject is the person himself.
+The model of the placement is chosen by the script (`--model`; a one-off cleanup may use Sonnet, the bots stay on Haiku).
+
+Steps 2 and 3 are `scripts/memory_merge.py` (`core/memory_merge.py`). Step 2: inside one section of one subject the model
+only names the facts that repeat each other or are items of one list, and code builds the text (one fact covers the rest →
+a list → the model's wording if it passes the word check → the sources joined with «; »). Step 3: in a `single_current`
+section code orders the facts by date, the latest is current, the older go to its history. Neither step writes to Memory.
 
 ## Repeated statements (ADR-0056)
 

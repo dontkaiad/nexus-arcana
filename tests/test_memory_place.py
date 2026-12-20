@@ -100,13 +100,37 @@ def test_a_section_the_subject_does_not_have_counts_as_no_answer(facts):
     assert groups["uncovered"] == {cons.PERSON: [likes]}
 
 
-def test_the_answer_of_the_model_is_read_once_per_fact_and_a_bad_section_falls_back():
+def test_the_answer_of_the_model_is_read_once_per_fact_and_a_section_outside_the_reference_is_not_a_placement():
     good = json.dumps({"placed": [{"id": 1, "section": "person.likes"}, {"id": 1, "section": "person.work"},
                                   {"id": 2, "section": "person.nonsense"}, {"id": 9, "section": "person.likes"},
-                                  {"id": 3, "section": "nonsense.nothing"}]})
-    got = place.parse_placed(good, [1, 2, 3], cons.PERSON, sections())
-    assert {i: v["section"] for i, v in got.items()} == {1: "person.likes", 2: "person.general"}
-    assert place.parse_placed("no", [1], cons.PERSON, sections()) is None
+                                  {"id": 3, "section": "drop.app"}, {"id": 4, "section": "food.likes"}]})
+    texts = {1: "любит груши", 2: "работает в пекарне", 3: "это бот", 4: "любит чай"}
+    got = place.parse_placed(good, texts, cons.PERSON, sections())
+    assert got[1]["section"] == "person.likes" and "check" not in got[1]
+    assert got[2]["section"] == "" and "такого раздела нет" in got[2]["check"]
+    assert got[3]["section"] == "" and "не раздел памяти" in got[3]["check"]
+    assert got[4]["section"] == "" and "food.likes" in got[4]["check"], "a person's card has no owner's sections"
+    assert 9 not in got
+    assert place.parse_placed("no", texts, cons.PERSON, sections()) is None
+
+
+def test_feelings_placed_on_a_text_that_is_about_him_are_held_for_the_owner():
+    feel = cons.FEELINGS
+    # on a person's card a text without «Кай» in front is about the person
+    assert place.suspect(cons.PERSON, "любит, когда Кай обнимает его", feel)
+    assert place.suspect(cons.PERSON, "ему важно быть главным", feel)
+    assert not place.suspect(cons.PERSON, "Кай скучает по нему", feel)
+    assert not place.suspect(cons.PERSON, "она хочет с ним встретиться", feel)
+    # on the owner's card: his pronoun or his name in front of the verb
+    assert place.suspect(cons.SELF, "ему важно быть главным", feel)
+    assert place.suspect(cons.SELF, "Марк не любит заканчивать отношения", feel, ["Марк"])
+    assert place.suspect(cons.SELF, "Марка раздражает шум", feel, ["Марк"]), "a name in any case"
+    assert not place.suspect(cons.SELF, "скучает по нему", feel, ["Марк"])
+    assert not place.suspect(cons.SELF, "Кай хочет встретиться с Марком", feel, ["Марк"])
+    assert not place.suspect(cons.PERSON, "ему важно быть главным", "person.important"), "only feelings are doubted"
+    got = place.parse_placed(json.dumps({"placed": [{"id": 1, "section": feel, "about": "Марк"}]}),
+                             {1: "ему важно быть главным"}, cons.SELF, sections(), ["Марк"])
+    assert got[1]["section"] == "" and got[1]["proposed"] == feel and "факт о нём самом" in got[1]["check"]
 
 
 def test_batches_and_calls_keep_one_subject_per_call(facts):
@@ -178,7 +202,23 @@ def test_the_new_placement_is_compared_with_what_the_runs_agreed_on(facts):
     placed = {str(likes): {"section": "person.likes"}, str(food): {"section": "person.dislikes"},
               str(work): {"section": "person.who"}}
     report, numbers = place.against(placed, groups, rows, sections())
-    assert (numbers["agreed"], numbers["same"], numbers["differs"]) == (2, 1, 1)
+    assert (numbers["agreed"], numbers["same"], numbers["differs"], numbers["held"]) == (2, 1, 1, 0)
     assert (numbers["disputed"], numbers["joined_a_run"], numbers["joined_none"]) == (1, 0, 1)
     assert f"#{food}: не ест лук" in report and "пробы сошлись: Человек → еда и аллергии" in report
     assert "теперь: Человек → не любит" in report
+
+
+def test_the_cost_counts_cache_writes_and_reads_and_the_price_shows_both_ways(facts, monkeypatch):
+    used = {"input_tokens": 1_000_000, "cache_creation_input_tokens": 1_000_000, "cache_read_input_tokens": 1_000_000,
+            "output_tokens": 1_000_000}
+    assert script.cost("claude-sonnet-5-5", used) == pytest.approx(2.0 + 2.5 + 0.2 + 10.0)
+    friend, ids = facts
+    rows = {r.id: r for r in cons.load_facts(USER, ids=ids)}
+    todo = script.calls({cons.PERSON: ids}, rows, {i: "person:1" for i in ids})
+
+    async def count(system, user, model):
+        return 5000 if user == "." else 6000
+
+    monkeypatch.setattr(script, "count_input_tokens", count)
+    said = asyncio.run(script.price(todo, sections(), "claude-sonnet-5-5"))
+    assert "без кеша" in said and "с кешем" in said and "потолок" in said
