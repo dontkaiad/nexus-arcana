@@ -82,6 +82,12 @@ async def on_callback(call: CallbackQuery, verb: str = "Запомнил") -> No
                                        person_id=int(parts[3]))
         await call.message.edit_text("👌 Записано на карточку" if done else "Уже на карточке")
         return
+    if parts[1:2] == ["undo"] and len(parts) == 3:        # записано на неё без вопроса → убрать
+        from core.repos import pg_subjects_repo
+        from core.user_manager import get_user_id
+        done = await asyncio.to_thread(pg_subjects_repo.drop, await get_user_id(uid), int(parts[2]))
+        await call.message.edit_text("↩️ Отменено" if done else "Уже отменено")
+        return
     st = pending_kv.get(uid, KIND, ttl=TTL)
     if not st:
         await call.message.edit_text("⏱ Сессия истекла, скажи «запомни …» ещё раз.")

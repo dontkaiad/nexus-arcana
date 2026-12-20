@@ -144,11 +144,12 @@ def test_a_new_kind_of_subject_is_a_row():
     assert fact(add_fact(subject_id=subject)).subject_id == subject
 
 
-@pytest.mark.parametrize("text_, pressed", [("батон свежий", True), ("у меня свежий батон", False)])
-def test_a_confirmed_suggestion_gets_its_subject(monkeypatch, text_, pressed):
+@pytest.mark.parametrize("text_, expect", [("у меня свежий батон", "sure"), ("батон свежий", "undo"),
+                                            ("она ест батон", "ask")])
+def test_a_confirmed_suggestion_gets_its_subject(monkeypatch, text_, expect):
     from core import memory_repeats, memory_write
     me = insert_person(USER, "Кай", is_self=True, status="confirmed")
-    monkeypatch.setattr(mem, "_parse_fact", AsyncMock(return_value=("батон свежий", "🏠 Быт", "", "батон")))
+    monkeypatch.setattr(mem, "_parse_fact", AsyncMock(return_value=(text_, "🏠 Быт", "", "батон")))
     monkeypatch.setattr(memory_write, "load_sections", lambda: {})
     monkeypatch.setattr(memory_repeats, "check", AsyncMock(return_value=memory_repeats.Verdict("new")))
 
@@ -157,11 +158,13 @@ def test_a_confirmed_suggestion_gets_its_subject(monkeypatch, text_, pressed):
 
     message, keyboard = asyncio.run(mem.store_suggested(text_, USER, save, "Запомнил"))
     row = rows("SELECT id, person_id, subject_id FROM memories WHERE user_id = :u")[0]
-    if not pressed:                                    # первое лицо: спрашивать нечего
+    if expect == "sure":                                # первое лицо: ни вопроса, ни отмены
         assert keyboard is None and row.person_id == me
-        return
-    assert row.subject_id is None
-    assert keyboard.inline_keyboard[0][0].callback_data == f"mr:at:{row.id}:{me}"
-    assert pg_subjects_repo.attach(USER, row.id, person_id=me)
-    assert fact(row.id).subject_id == subject_of("people", me)
-    assert not pg_subjects_repo.attach(USER, row.id, person_id=me)
+    elif expect == "undo":
+        assert row.person_id == me and keyboard.inline_keyboard[0][0].callback_data == f"mr:undo:{row.id}"
+    else:
+        assert row.subject_id is None
+        assert keyboard.inline_keyboard[0][0].callback_data == f"mr:at:{row.id}:{me}"
+        assert pg_subjects_repo.attach(USER, row.id, person_id=me)
+        assert fact(row.id).subject_id == subject_of("people", me)
+        assert not pg_subjects_repo.attach(USER, row.id, person_id=me)

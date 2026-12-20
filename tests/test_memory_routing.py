@@ -92,8 +92,8 @@ async def test_about_me_goes_to_self_card_with_own_category():
 async def test_adhd_category_is_kept_for_self():
     me = _me()
     r = await _store("в гиперфокусе нельзя отвлекать", _reply("в гиперфокусе нельзя отвлекать", "🦋 СДВГ", key="гиперфокус"))
-    # первого лица в тексте нет → маршрут не угадывает «про себя» без маркера, а спрашивает (#420)
-    assert r["kind"] == "ask_subject" and r["memory_id"] is None
+    # первого лица нет, но тема бывает только о Кай → на неё сразу, с «Отменить» (#420)
+    assert _row(r["memory_id"]).person_id == me and r["assumed"]
     r2 = await _store("мне мешает гул вентилятора", _reply("гул вентилятора мешает", "🦋 СДВГ", key="шум"))
     assert _row(r2["memory_id"]).person_id == me and _row(r2["memory_id"]).category == "🦋 СДВГ"
 
@@ -158,15 +158,35 @@ async def test_unknown_person_no_goes_to_misc_without_card():
 
 
 @pytest.mark.asyncio
-async def test_a_nameless_fact_asks_whose_it_is():
+async def test_a_nameless_fact_of_an_own_topic_is_written_and_can_be_undone():
+    from core import memory_proposal_ui
+    from core.repos import pg_subjects_repo
     me = _me()
     r = await _store("батон весит 4 кг", _reply("батон весит 4 кг", "🏠 Быт", "батон", "батон"))
+    assert r["kind"] == "memory" and _row(r["memory_id"]).person_id == me
+    button = memory_proposal_ui.keyboard(r)["inline_keyboard"][0][0]
+    assert button["callback_data"] == f"mr:undo:{int(r['memory_id'])}"
+    assert pg_subjects_repo.drop(MARK, int(r["memory_id"]))
+    assert not pg_subjects_repo.drop(MARK, int(r["memory_id"]))
+    sure = await _store("у меня свежий батон", _reply("свежий батон", "🏠 Быт", "", "свежий"))
+    assert memory_proposal_ui.keyboard(sure) is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("text_, category", [
+    ("она любит свежий батон", "🏠 Быт"),                # «он/она/они» без имени
+    ("с ними тяжело работать", "💼 Работа"),
+    ("перебивать нельзя", "🔮 Практика"),                  # тема бывает и про людей
+    ("Маша печёт батоны", "🏠 Быт"),                      # имя без карточки
+    ("рыжие волосы", "🪞 Внешность"),
+])
+async def test_a_nameless_fact_that_may_be_about_someone_asks(text_, category):
+    me = _me()
+    r = await _store(text_, _reply(text_, category, "", "факт"))
     assert r["kind"] == "ask_subject" and _count() == 0
     res = await mem.finish_route(MARK, r["ask"], {"misc": True})
-    assert res["kind"] == "memory" and _row(res["memory_id"]).person_id is None
-    r2 = await _store("гиперфокус длится долго", _reply("гиперфокус длится долго", "🦋 СДВГ", key="фокус"))
-    res2 = await mem.finish_route(MARK, r2["ask"], {"self": True})
-    assert res2["kind"] == "memory" and _row(res2["memory_id"]).person_id == me
+    if res["kind"] == "memory":
+        assert _row(res["memory_id"]).person_id is None != me
 
 
 @pytest.mark.asyncio

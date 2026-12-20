@@ -59,6 +59,14 @@ def attach(user_id: str, memory_id: int, *, person_id: Optional[int] = None, cat
             {"c": card, "i": memory_id, "u": user_id}).rowcount)
 
 
+def drop(user_id: str, memory_id: int) -> bool:
+    """«Отменить» under a fact written without asking: the soft delete of any other fact."""
+    with get_engine().begin() as c:
+        return bool(c.execute(text("UPDATE memories SET is_archived = true, updated_at = now() "
+                                   "WHERE id = :i AND user_id = :u AND NOT is_archived"),
+                              {"i": memory_id, "u": user_id}).rowcount)
+
+
 def apply(user_id: str) -> dict:
     """One transaction. → what was changed, enough for `undo`."""
     done: dict = {"people": [], "cats": [], "facts": [], "related": [], "sections": {}}

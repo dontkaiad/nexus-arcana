@@ -29,10 +29,13 @@ def rows(proposal_id: int, *, ask: bool = False, replaced: bool = False) -> List
 
 def keyboard(written: dict) -> dict | None:
     """The keyboard for the result of a write (`core.memory.parse_and_store`); None — nothing to decide."""
-    if not written.get("proposal_id"):
-        return None
-    return {"inline_keyboard": rows(written["proposal_id"], ask=bool(written.get("ask_merge")),
-                                    replaced=written.get("outcome") == "replace")}
+    out = []
+    if written.get("proposal_id"):
+        out = rows(written["proposal_id"], ask=bool(written.get("ask_merge")), replaced=written.get("outcome") == "replace")
+    # written on the owner without asking: a new row can be taken back (a change of an old fact has its own undo above)
+    if written.get("assumed") and written.get("outcome") == "new" and written.get("memory_id"):
+        out = out + [[{"text": "↩️ Отменить", "callback_data": f"mr:undo:{int(written['memory_id'])}"}]]
+    return {"inline_keyboard": out} if out else None
 
 
 def markup(written: dict):

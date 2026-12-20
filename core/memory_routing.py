@@ -4,8 +4,9 @@
 «про себя» определяется по лицу текста (я/мне/у меня/глагол 1 л.), «мы/у нас» — Разное (это не про Кай одну).
   keep    — путь как раньше (бюджет, фигуранты, категория «Коты», один известный человек из «Людей»);
   person  — названный в другой категории человек → его карточка; cat — названный кот → он;
-  self    — факт про Кай → карточка «Я», категория из SELF_CATEGORIES; только когда код уверен (`sure_self`);
-  who     — ни имени, ни «я»: «Это про тебя?» [Это про меня] [Разное];
+  self    — факт про Кай → карточка «Я», категория из SELF_CATEGORIES: первое лицо (`sure_self`) или безличный факт
+            темы, которая бывает только о ней (`only_mine`; тогда `assumed` — под ответом кнопка «Отменить»);
+  who     — «он/она/они» или имя без карточки, либо тема бывает и про людей: «Это про тебя?»;
   choose  — несколько человек с таким именем → кнопки (подпись «Имя — друг, пояснение»);
   ask     — имени нет в карточках → «Не знаю X. Создать карточку?» [Да/Нет];
   misc    — «Разное» (person_id пуст), сказали «мы/у нас».
@@ -20,12 +21,16 @@ from core.memory_subjects import (
     keyword_category,
 )
 from core.memory_subjects import _O1, _S1, _verb1       # лицо текста: тот же детектор, что в атрибуции по цитате
+from core.memory_taxonomy import self_topic
+from core.name_mentions import first_names, words
 from core.people import RELATIONS, person_label
 
 PEOPLE_CATEGORY = "👥 Люди"
 _WE = re.compile(r"\b(?:мы|нас|нам|нами|наш[аеиу]?|наши[хм]?|у нас)\b", re.I)
 _SELF_WORDS = {"я", "меня", "мне", "мной", "себя", "себе", "кай", "я сама"}
 _ASK_KIND = "mem_route"
+_THIRD = re.compile(r"\b(?:он|она|они|его|е[её]|их|ему|ей|им|ими|н[её]м|него|не[её]|них|нему|ней|ним|ними)\b", re.I)
+_ONLY_MINE = {"food", "health", "adhd", "home", "interests", "money", "about"}   # темы, которые бывают только о Кай
 
 
 def first_person(text: str) -> bool:
@@ -36,6 +41,16 @@ def first_person(text: str) -> bool:
 def sure_self(text: str, link: str = "") -> bool:
     """«Я» only when code is sure (#420): the first person, or the parser named the owner. Otherwise she is asked."""
     return first_person(text) or (link or "").strip().lower() in _SELF_WORDS
+
+
+def only_mine(text: str, category: str, link: str = "", section: str = "") -> bool:
+    """A nameless fact written on the owner without asking: nobody is hinted at and its topic is only ever about her."""
+    from core.obraz_memory import is_appearance
+    if category == PEOPLE_CATEGORY or _THIRD.search(text or "") or is_appearance(text or "", category):
+        return False                                   # a nameless look («рыжие волосы») may be about a client
+    if any(first_names(w) for w in words(f"{text} {link}") if w.lower() not in _SELF_WORDS):
+        return False
+    return self_topic(text, category, section) in _ONLY_MINE
 
 
 def _choose(found) -> Dict[str, Any]:
@@ -65,7 +80,8 @@ def self_category(category: str, fact: str, cat_names: List[str] = None) -> str:
     return keyword_category(fact, cat_names or []) or FALLBACK_CATEGORY
 
 
-def route_subject(text: str, category: str, link: str, key: str, user_id: str) -> Dict[str, Any]:
+def route_subject(text: str, category: str, link: str, key: str, user_id: str,
+                  section: str = "") -> Dict[str, Any]:
     """→ {"to": keep|self|choose|ask|misc, ...}. Читает только people (resolve), ничего не пишет."""
     if category in SYSTEM_CATEGORIES or (key or "").startswith(SYSTEM_KEY_PREFIXES) or category == CATS_CATEGORY:
         return {"to": "keep"}
@@ -89,6 +105,8 @@ def route_subject(text: str, category: str, link: str, key: str, user_id: str) -
             return found
     if sure_self(text, link):
         return {"to": "self"}
+    if only_mine(text, category, link, section):
+        return {"to": "self", "assumed": True}
     return {"to": "who"}
 
 

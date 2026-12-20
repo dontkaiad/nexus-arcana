@@ -735,7 +735,7 @@ async def parse_and_store(text: str, user_id: str, bot_label: str, owner_tg: Opt
                         original_link, canonical_link, old_key, ключ)
 
     # Маршрут по субъекту: про себя → «Я»; тёзки → вопрос кнопками; неизвестное имя → «Создать карточку?»; «мы» → Разное.
-    route = await asyncio.to_thread(_routing.route_subject, text, category, связь, ключ, user_id)
+    route = await asyncio.to_thread(_routing.route_subject, text, category, связь, ключ, user_id, proposed)
     if route["to"] in ("choose", "ask"):
         kind = "choose_person" if route["to"] == "choose" else "ask_person"
         return {"kind": kind, "fact": fact, "category": category, "key": ключ, "memory_id": None, "was_updated": False,
@@ -843,7 +843,7 @@ async def parse_and_store(text: str, user_id: str, bot_label: str, owner_tg: Opt
     elif route["to"] == "misc" or category == PEOPLE_CATEGORY:
         subject = None
     else:
-        subject = "self" if _routing.sure_self(text, связь) else None
+        subject = "self" if route["to"] == "self" or _routing.sure_self(text, связь) else None
     try:
         st = await _write.store(
             user_id, fact, write, kind=subject, person_id=person["id"] if person else None,
@@ -855,6 +855,7 @@ async def parse_and_store(text: str, user_id: str, bot_label: str, owner_tg: Opt
         return {"kind": "error", "fact": fact, "category": category, "key": ключ,
                 "memory_id": None, "was_updated": False, "debt_name": "", "link": связь}
     return {"category": category, "key": state["key"], **_written(st), "kind": "memory" if st.memory_id else "error",
+            "assumed": bool(route.get("assumed")),
             "debt_name": "", "link": связь, "person_id": person["id"] if person else None,
             "cat_id": cat["id"] if cat else None, "cat_unknown": cat_unknown}
 
@@ -950,7 +951,8 @@ async def save_memory(
                         hint = f"\n💡 Кота {escape(r['cat_unknown'])} нет в карточках, заведи в Mini App → Коты"
                     if r.get("similar_to"):
                         hint += f"\n≈ похоже на #{r['similar_to']}"
-                    sent = await message.answer(f"🧠 Запомнил{cat_label}: {fact}{hint}")
+                    sent = await message.answer(f"🧠 Запомнил{cat_label}: {fact}{hint}",
+                                                reply_markup=memory_proposal_ui.markup(r))
                     # Регистрируем плашку для reply-исправлений (#188) — БЕЗ
                     # этого reply на «🧠 Запомнил» падал в общий classify() с
                     # текстом-контекстом, который Haiku не понимал ({"type":
@@ -1600,7 +1602,8 @@ async def store_suggested(text: str, user_id: str, save, verb: str) -> Tuple[Opt
     async def write():
         return await save(fact, category, связь, ключ), False
 
-    route = await asyncio.to_thread(_routing.route_subject, text, category, связь, ключ, user_id)
+    route = await asyncio.to_thread(_routing.route_subject, text, category, связь, ключ, user_id,
+                                    getattr(parsed, "section", None) or "")
     me = await asyncio.to_thread(_self_person, user_id)
     person_id = route.get("person_id") or (me["id"] if me and route["to"] == "self" else None)
     cats_general = category == CATS_CATEGORY and not связь
@@ -1618,7 +1621,7 @@ async def store_suggested(text: str, user_id: str, save, verb: str) -> Tuple[Opt
         whose = [("🙋 Это про меня", me["id"])]
     elif route["to"] == "choose":
         whose = [(c["label"][:60], c["id"]) for c in route["candidates"]]
-    written = _written(st)
+    written = {**_written(st), "assumed": bool(route.get("assumed") and me)}
     changed = memory_proposal_ui.note(written)
     if changed:
         return changed, memory_proposal_ui.markup(written)
@@ -1627,7 +1630,8 @@ async def store_suggested(text: str, user_id: str, save, verb: str) -> Tuple[Opt
     cat_label = f" [{category}]" if category else ""
     buttons = [[InlineKeyboardButton(text=label, callback_data=f"mr:at:{int(st.memory_id)}:{pid}")]
                for label, pid in whose]
-    return f"🧠 {verb}{cat_label}: {escape(fact)}", InlineKeyboardMarkup(inline_keyboard=buttons) if buttons else None
+    return f"🧠 {verb}{cat_label}: {escape(fact)}", \
+        InlineKeyboardMarkup(inline_keyboard=buttons) if buttons else memory_proposal_ui.markup(written)
 
 
 async def auto_suggest_memory(

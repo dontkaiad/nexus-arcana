@@ -85,6 +85,12 @@ def _fallback(kind: str, fact: str, category: str, cat_block: Optional[str]) -> 
     return f"{topic}.general"
 
 
+def self_topic(fact: str, category: str, proposed: str = "") -> str:
+    """The topic a fact would get if it is the owner's: what code is sure of, then the parser, then the category."""
+    code = _by_code(SELF, fact or "") or (proposed or "").strip().lower() or _fallback(SELF, fact or "", category, None)
+    return code.split(".", 1)[0]
+
+
 def choose(kind: Optional[str], fact: str, known: Iterable[str], *, category: str = "", cat_block: Optional[str] = None,
            proposed: str = "") -> str:
     """«тема.раздел» for a fact of a subject of this kind; empty when the subject is unknown.

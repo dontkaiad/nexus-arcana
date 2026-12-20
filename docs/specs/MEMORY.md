@@ -204,8 +204,11 @@ has a card, and a general fact about cats (the owner's, section `cats_general` o
 
 Whose a new fact from the bot or the Mini App is (`core/memory_routing.py:route_subject`): a named person or cat → it;
 namesakes → a question; an unknown name in the people category → «create a card?»; «мы / у нас» → no subject; the first
-person or a word for the owner → the owner; anything else → «Это про тебя?» (nothing is written before the answer). A
-confirmed suggestion («🧠 Да, запомнить») is written at once and the same question is a button under it (`mr:at:*`).
+person or a word for the owner → the owner. A fact with neither is written on the owner at once, with «Отменить»
+(`mr:undo:*`), when its topic is only ever about her (food, health, ADHD, home, interests, money, about me). It asks
+«Это про тебя?» (nothing is written before the answer) when the text says «он / она / они», holds a first name without
+a card, describes a look, or its topic may be about people. A confirmed suggestion («🧠 Да, запомнить») is written at
+once and the same question is a button under it (`mr:at:*`).
 
 `scripts/memory_subjects_backfill.py` (dry run by default) fills the rows written before and reports what it cannot.
 
