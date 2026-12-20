@@ -236,6 +236,14 @@ def test_a_restriction_never_goes_to_history_by_the_models_word(monkeypatch):
 
 # ── whose fact it is ─────────────────────────────────────────────────────────
 
+def test_a_fact_in_general_is_still_seen_by_a_specific_section(monkeypatch):
+    pid = person()
+    old = fact(pid, "пьёт чай", "person.general")
+    model(monkeypatch, "same")
+    out = say(monkeypatch, "Саша Пончик: пьёт чай с удовольствием", sect="person.likes")
+    assert out["memory_id"] == str(old) and rows() == 1
+
+
 def test_an_unsure_section_compares_with_every_section_and_takes_the_old_ones(monkeypatch):
     pid = person()
     old = fact(pid, "пьёт чай", "person.likes")
@@ -336,3 +344,42 @@ def test_the_button_answers_and_removes_its_keyboard(monkeypatch):
     call.answer.assert_awaited_with("↩️ Отменено")
     assert message.edit_text.await_args.args[0] == "было\n\n↩️ Отменено"
     assert message.edit_text.await_args.kwargs["reply_markup"] is None
+
+
+# ── old facts and the screen ─────────────────────────────────────────────────
+
+def test_only_obvious_old_facts_are_filed_and_the_filing_is_undone(tmp_path):
+    from scripts import memory_file_obvious as script
+    pid = person()
+    likes = fact(pid, "любит настолки", key=f"person_{pid}_likes_0123abcd")
+    food = fact(pid, "не любит молоко", key=f"person_{pid}_likes_1123abcd")          # the text overrides the key
+    other = fact(pid, "играет на укулеле", key=f"person_{pid}_other_2123abcd")
+    found = script.plan(MARK)
+    assert found == {"person.likes": [likes], "person.dislikes": [food], "": [other]}
+    assert row(likes).section_id is None                                             # a plan changes nothing
+
+    rollback = tmp_path / "rollback.json"
+    assert script.apply(MARK, found, str(rollback)) == 2
+    assert row(food).section_id == section("person.dislikes") and row(other).section_id is None
+    with pytest.raises(FileExistsError):
+        script.apply(MARK, found, str(rollback))
+    assert taxonomy_repo.unfile(MARK, json.loads(rollback.read_text())) == 2 and row(likes).section_id is None
+
+
+def test_the_section_answers_the_type_where_the_key_does_not(monkeypatch):
+    from core import memory_search
+    pid = person()
+    by_section = fact(pid, "настолки по пятницам", "person.likes")
+    by_key = fact(pid, "настолки по субботам", key=f"person_{pid}_likes_0123abcd")
+    neither = fact(pid, "настолки по средам", "person.general")
+    got = [int(m.id) for m in memory_search._direct_facts(pid, ("likes",), MARK)]
+    assert got == [by_section, by_key] and neither not in got
+
+
+def test_the_screen_picks_a_section_only_of_the_facts_subject():
+    pid = person()
+    fid = fact(pid, "настолки по пятницам")
+    assert asyncio.run(memory_write.set_section(MARK, fid, "person.likes")) == "ok"
+    assert row(fid).section_id == section("person.likes")
+    assert asyncio.run(memory_write.set_section(MARK, fid, "food.likes")) == "bad_section"
+    assert asyncio.run(memory_write.set_section(MARK, -1, "person.likes")) == "not_found"

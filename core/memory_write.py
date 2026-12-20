@@ -234,3 +234,25 @@ async def refile(user_id: str, fact_id: int, *, code: str = "") -> None:
             await asyncio.to_thread(pg_memory_taxonomy_repo.set_section, user_id, fact_id, sections[code].id)
     except Exception as e:  # noqa: BLE001 — the type or the block is already changed
         logger.warning("memory refile failed (%s)", type(e).__name__)
+
+
+async def subject_of(user_id: str, *, person_id: Optional[int], cat_id: Optional[int], category: str) -> str:
+    """self | person | cat of a stored fact: which topics it may be filed under."""
+    if cat_id or category == "🐾 Коты":
+        return taxonomy.CAT
+    if person_id and person_id != await asyncio.to_thread(pg_memory_taxonomy_repo.self_person_id, user_id):
+        return taxonomy.PERSON
+    return taxonomy.SELF
+
+
+async def set_section(user_id: str, fact_id: int, code: str) -> str:
+    """The owner picks the section on the screen. → ok | not_found | bad_section."""
+    sections = await asyncio.to_thread(load_sections)
+    row = await asyncio.to_thread(pg_memory_taxonomy_repo.fact, user_id, fact_id)
+    if row is None:
+        return "not_found"
+    subject = await subject_of(user_id, person_id=row.person_id, cat_id=row.cat_id, category=row.category)
+    if code not in taxonomy.open_to(sections, subject):
+        return "bad_section"
+    await asyncio.to_thread(pg_memory_taxonomy_repo.set_section, user_id, fact_id, sections[code].id)
+    return "ok"

@@ -531,6 +531,8 @@ export function adaptMemory(data) {
       quote: m.source_quote || null,
       platform: m.source_platform || null,
       messageDate: m.source_message_date || null,
+      section: m.section || null,            // {code, label}: тема · раздел (ADR-0058)
+      subject: m.subject || null,
     })),
     categories: data.categories || [],
     // «💰 Лимит» — сгруппированный спец-вид (Постоянные/Разовые/Лимиты/Доход)

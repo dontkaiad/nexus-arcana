@@ -1,18 +1,22 @@
 """miniapp/backend/routes/memory.py — GET /api/memory, GET /api/memory/adhd (PG-native)."""
 from __future__ import annotations
 
+import asyncio
 import logging
 from typing import Any, List, Optional
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel
 
 import re
 from datetime import datetime
 
+from core import memory_write
 from core.config import config
 from core.claude_client import ask_claude
 from core.memory_search import answer
 from core.user_manager import get_user_id
+from core.repos import pg_memory_taxonomy_repo as taxonomy_repo
 from core.repos.pg_memory_repo import PgMemoryRepo, Memory
 from core.budget import (
     INCOME_RE,
@@ -172,8 +176,18 @@ def _all_categories(present: set[str]) -> list[str]:
     return list(CANONICAL_CATEGORIES) + extra + [LIMIT_CATEGORY]
 
 
-def _serialize_memory(mem: Memory) -> dict:
+def _section_labels() -> dict[int, dict]:
+    """{section_id: {code, label}} for the lists."""
+    return {s.id: {"code": code, "label": f"{s.emoji} {s.topic_name} · {s.name}"}
+            for code, s in memory_write.load_sections().items()}
+
+
+def _serialize_memory(mem: Memory, sections: Optional[dict] = None, self_id: Optional[int] = None) -> dict:
+    subject = "cat" if mem.cat_id or mem.category == "🐾 Коты" else (
+        "person" if mem.person_id and mem.person_id != self_id else "self")
     return {
+        "section": (sections or {}).get(mem.section_id),
+        "subject": subject,            # which topics the section may be picked from
         "id": mem.id,
         "text": mem.fact,
         "cat": mem.category or None,
@@ -234,10 +248,36 @@ def _section_counts(user_id: str) -> dict:
             "people": {"total": ppl[0], "pending": ppl[1]}, "cats": {"total": cats_n}}
 
 
+@router.get("/memory/topics")
+async def memory_topics(tg_id: int = Depends(current_user_id)) -> dict[str, Any]:
+    """Topics and their sections (ADR-0058) for the section picker of a fact."""
+    sections = await asyncio.to_thread(memory_write.load_sections)
+    topics: dict[str, dict] = {}
+    for code, s in sections.items():
+        topic = topics.setdefault(s.topic, {"code": s.topic, "name": f"{s.emoji} {s.topic_name}", "subject": s.subject,
+                                            "sections": []})
+        topic["sections"].append({"code": code, "name": s.name})
+    return {"topics": list(topics.values())}
+
+
+class SectionBody(BaseModel):
+    code: str
+
+
+@router.patch("/memory/{memory_id}/section")
+async def memory_set_section(memory_id: int, body: SectionBody, tg_id: int = Depends(current_user_id)) -> dict[str, Any]:
+    user_id = (await get_user_id(tg_id)) or ""
+    result = await memory_write.set_section(user_id, memory_id, body.code)
+    if result == "not_found":
+        raise HTTPException(status_code=404, detail="fact not found")
+    if result == "bad_section":
+        raise HTTPException(status_code=422, detail="bad section")
+    return {"ok": True, "id": memory_id, "code": body.code}
+
+
 @router.get("/memory/sections")
 async def memory_sections(tg_id: int = Depends(current_user_id)) -> dict[str, Any]:
     """Разделы Памяти по субъекту — 👤 Я · 👥 Люди · 🐾 Коты · 📌 Разное — со счётчиками (раздел выводится из данных)."""
-    import asyncio
     user_id = (await get_user_id(tg_id)) or ""
     counts = await asyncio.to_thread(_section_counts, user_id)
     raw = await _fetch_rows(user_id, False)
@@ -304,7 +344,6 @@ async def get_memory(
         # Ищет только по актуальным (is_current) записям, include_inactive на поиск не влияет.
         by_id = {m.id: m for m in visible}
         from core.memory_trace import Tracer
-        import asyncio
         tracer, err = Tracer("miniapp", user_id, q), None
         try:
             res = await answer(q, user_id=user_id, k=20, do_rerank=True, trace=tracer)
@@ -317,8 +356,10 @@ async def get_memory(
         if res is not None and not visible:
             note = _search_note(res)
 
+    labels = await asyncio.to_thread(_section_labels)
+    self_id = await asyncio.to_thread(taxonomy_repo.self_person_id, user_id)
     out = {
-        "items": [_serialize_memory(m) for m in visible],
+        "items": [_serialize_memory(m, labels, self_id) for m in visible],
         "categories": _all_categories(categories),
     }
     if note:
@@ -328,7 +369,6 @@ async def get_memory(
 
 async def _self_section(user_id: str, cat: Optional[str]) -> dict[str, Any]:
     """Раздел «Я»: факты карточки «Я» (кроме отклонённых) плоским списком, фильтр по категории «Я» (cat)."""
-    import asyncio
     from core.memory_subjects import SELF_CATEGORIES
     from core.repos import pg_people_repo as prepo
     me = await asyncio.to_thread(prepo.find_self, user_id)
@@ -338,8 +378,9 @@ async def _self_section(user_id: str, cat: Optional[str]) -> dict[str, Any]:
     present = {f["category"] for f in facts if f["category"]}
     if cat:
         facts = [f for f in facts if f["category"] == cat]
+    labels = await asyncio.to_thread(_section_labels)
     items = [{"id": f["id"], "text": f["text"], "cat": f["category"], "review_status": f["review_status"],
-              "person_id": me["id"], "mention_count": f["mention_count"] or 1} for f in facts]
+              "section": labels.get(f["section_id"]), "subject": "self", "person_id": me["id"], "mention_count": f["mention_count"] or 1} for f in facts]
     return {"items": items, "categories": [c for c in SELF_CATEGORIES if c in present]}
 
 
