@@ -2,7 +2,8 @@ import React, { useState } from "react";
 import { api } from "./api.js";
 import {
   AVAILABILITY, CONDITIONS, CURRENCIES, costText, rateNote, PRIORITIES, ROLES, STATES, TYPES, VERDICTS, bucketOf, day, fieldLabel, gapsOf,
-  historyOf, isHttpUrl, parsePrice, promoText, seasonsText, shopFromUrl, showValue, targetLabel, targetsOfItem, today,
+  historyOf, isHttpUrl, parsePrice, promoText, seasonsText, shopFromUrl, showValue, targetLabel, targetsOfItem, today, wearFacts,
+  wornToday,
 } from "./logic.js";
 import Select, { choices } from "./Select.jsx";
 import { ConfirmButton, Dot, ErrorNote, Field, Icon } from "./ui.jsx";
@@ -186,13 +187,54 @@ function Targets({ item, targets, changed }) {
   );
 }
 
-export function CardActions({ onEdit }) {
+/** When the thing was worn; a wrong mark is taken back here. Only for things at hand. */
+function Wears({ item, changed }) {
+  const [error, setError] = useState("");
+  if (item.state !== "owned" || !item.wears) return null;
+  async function unmark(wear) {
+    setError("");
+    try { await api(`/wears/${wear.id}`, { method: "DELETE" }); await changed(); } catch (err) { setError(err.message); }
+  }
+  return (
+    <Block label="Носка">
+      {wearFacts(item.wears).map((row) => <div className="history-row" key={row}>{row}</div>)}
+      {item.wears.recent.length ? (
+        <div className="tags">
+          {item.wears.recent.map((wear) => (
+            <span className="tag" key={wear.id}>
+              {day(wear.worn_on)}
+              <button type="button" className="icon-btn icon-btn-small" aria-label={`Убрать отметку за ${day(wear.worn_on)}`} onClick={() => unmark(wear)}>
+                <Icon name="close" size={14} />
+              </button>
+            </span>
+          ))}
+        </div>
+      ) : null}
+      <ErrorNote>{error}</ErrorNote>
+    </Block>
+  );
+}
+
+export function CardActions({ item, onEdit, changed }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const owned = item?.state === "owned";
+  const done = wornToday(item?.wears);
+  async function wear() {
+    setBusy(true); setError("");
+    try { await api(`/items/${item.id}/wears`, { method: "POST", body: { worn_on: today() } }); await changed(); }
+    catch (err) { setError(err.message); }
+    finally { setBusy(false); }
+  }
   return (
     <div className="card-actions">
-      <button type="button" className="btn btn-fill" disabled aria-describedby="worn-soon">
-        Надела <span className="soon" id="worn-soon">скоро</span>
-      </button>
+      {owned ? (
+        <button type="button" className="btn btn-fill" disabled={busy || done} onClick={wear}>
+          {done ? <><Icon name="check" size={18} /> Надела сегодня</> : "Надела"}
+        </button>
+      ) : null}
       <button type="button" className="btn btn-line" onClick={onEdit}>Править</button>
+      <ErrorNote>{error}</ErrorNote>
     </div>
   );
 }
@@ -244,6 +286,7 @@ export default function ItemCard({ item, allItems, targets = [], materials, chan
       <Links item={item} changed={changed} />
       <Analogs item={item} allItems={allItems} changed={changed} onOpen={onOpen} />
       <Targets item={item} targets={targets} changed={changed} />
+      <Wears item={item} changed={changed} />
       <Block label="История">
         {historyOf(item).map((row) => (
           <div className="history-row" key={row.what}><span className="accent">{row.what}</span> <span>· {row.when}</span></div>

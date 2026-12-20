@@ -371,7 +371,7 @@ export function groupRoutines(routines) {
   })).filter((group) => group.routines.length);
 }
 
-/** What is known about the item's past. There is no wear log yet. */
+/** What is known about the item's past; when it was worn is in `wearFacts`. */
 export function historyOf(item) {
   const rows = [];
   if (item.purchased_on) {
@@ -651,4 +651,46 @@ export function targetPayload(form, target = null) {
   if (!target) return { body: full };
   const body = Object.fromEntries(Object.entries(full).filter(([key, value]) => value !== (target[key] ?? null)));
   return Object.keys(body).length ? { body } : { error: "Ничего не изменилось" };
+}
+
+// ── the wear log and a look for today ────────────────────────────────────────
+
+const daysWord = (n) => `${n} ${plural(n, "день", "дня", "дней")}`;
+
+/** The wear block of a card (`item.wears` from the server) → lines to show; an item never worn has one line. */
+export function wearFacts(wears) {
+  if (!wears || !wears.count) return ["ещё не надевала"];
+  const ago = wears.days_since === 0 ? "сегодня" : wears.days_since === 1 ? "вчера" : `${daysWord(wears.days_since)} назад`;
+  const rows = [`надевала ${wears.count} ${plural(wears.count, "раз", "раза", "раз")}`, `последний раз ${day(wears.last_worn_on)}, ${ago}`];
+  if (known(wears.per_wear)) rows.push(`один выход ${wears.per_wear_approx ? "≈ " : ""}${money(wears.per_wear)}`);
+  return rows;
+}
+
+export const wornToday = (wears, now = today()) => Boolean(wears && wears.last_worn_on === now);
+
+// occasions offered as chips; a look matches when its own words name the occasion
+export const OCCASIONS = ["город", "работа", "лес", "урбекс", "бар", "ресторан"];
+export const WEATHERS = { cold: "холодно", cool: "прохладно", warm: "тепло", hot: "жарко", rain: "дождь" };   // obraz WEATHER codes
+export const REST_DAYS = [0, 3, 7, 14, 30];
+
+/** Filters of the random look → the query string of GET /looks/random; empty filters are left out. */
+export function randomLookQuery({ scenario = "", season = "", weather = "", gap = null } = {}) {
+  const params = new URLSearchParams();
+  if (scenario.trim()) params.set("scenario", scenario.trim());
+  if (season) params.set("season", season);
+  if (weather) params.set("weather", weather);
+  if (gap !== null && gap !== undefined && gap !== "") params.set("gap", String(gap));
+  const query = params.toString();
+  return query ? `?${query}` : "";
+}
+
+/** Why there is no look, or why the offered one has not rested, in one line. */
+export function randomLookNote(result) {
+  if (!result) return "";
+  if (!result.look) {
+    if (!result.matching) return "Под эти фильтры образов нет. Убери фильтр или допиши сценарий образу.";
+    return `Подходит ${result.matching}, но для всех нужно что-то докупить.`;
+  }
+  if (!result.rested) return `Все подходящие образы надевались за последние ${daysWord(result.gap)}: этот отдыхал дольше всех.`;
+  return "";
 }

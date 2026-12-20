@@ -1027,7 +1027,7 @@ async def process_text(msg: Message, text: str, user_id: str = "") -> None:
     # Только валидные Telegram реакции!
     _REACTION_MAP = {
         "task": "⚡", "expense": "👌", "income": "🏆",
-        "note": "✍️", "memory_save": "💅", "memory_search": "👀",
+        "note": "✍️", "memory_save": "💅", "memory_search": "👀", "obraz_question": "👀",
         "memory_delete": "💅", "memory_deactivate": "💅",
         "edit_note": "✍️", "note_search": "👀", "note_delete": "✍️",
         "task_done": "🔥", "task_cancel": "😈",

@@ -393,3 +393,29 @@ test("a target is made and changed from the form", () => {
   assert.deepEqual(targetPayload({ ...form, target_qty: "10", type: "clothing", spec: "" }, stored).body,
     { spec: null, target_qty: 10, type: "clothing" });
 });
+
+test("the wear block of a card in words", async () => {
+  const { wearFacts, wornToday } = await import("../src/atelier/logic.js");
+  assert.deepEqual(wearFacts({ count: 0 }), ["ещё не надевала"]);
+  assert.deepEqual(wearFacts(null), ["ещё не надевала"]);
+  const rows = wearFacts({ count: 3, last_worn_on: "2026-12-17", days_since: 2, per_wear: 1500, per_wear_approx: false });
+  assert.equal(rows[0], "надевала 3 раза");
+  assert.equal(rows[1], "последний раз 17.12.2026, 2 дня назад");
+  assert.equal(plain(rows[2]), "один выход 1 500 ₽");
+  assert.equal(wearFacts({ count: 1, last_worn_on: "2026-12-19", days_since: 0, per_wear: null })[1], "последний раз 19.12.2026, сегодня");
+  assert.equal(plain(wearFacts({ count: 5, last_worn_on: "2026-12-18", days_since: 1, per_wear: 900, per_wear_approx: true })[2]), "один выход ≈ 900 ₽");
+  assert.equal(wornToday({ last_worn_on: "2026-12-19" }, "2026-12-19"), true);
+  assert.equal(wornToday({ last_worn_on: "2026-12-18" }, "2026-12-19"), false);
+  assert.equal(wornToday(undefined, "2026-12-19"), false);
+});
+
+test("filters of the random look become a query, empty ones are left out", async () => {
+  const { randomLookQuery, randomLookNote } = await import("../src/atelier/logic.js");
+  assert.equal(randomLookQuery({}), "");
+  assert.equal(randomLookQuery({ scenario: "  лес ", season: "winter", weather: "", gap: 0 }), "?scenario=%D0%BB%D0%B5%D1%81&season=winter&gap=0");
+  assert.equal(randomLookQuery({ weather: "rain", gap: null }), "?weather=rain");
+  assert.match(randomLookNote({ look: null, matching: 0 }), /образов нет/);
+  assert.match(randomLookNote({ look: null, matching: 2 }), /Подходит 2/);
+  assert.match(randomLookNote({ look: { id: 1 }, rested: false, gap: 7 }), /7 дней/);
+  assert.equal(randomLookNote({ look: { id: 1 }, rested: true, gap: 7 }), "");
+});

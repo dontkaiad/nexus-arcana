@@ -16,6 +16,7 @@ from pydantic import BaseModel, ConfigDict
 from core import obraz_rates
 from core.repos import pg_obraz_import_repo as imports
 from core.repos import pg_obraz_repo as repo
+from core.repos import pg_obraz_wear_repo as wears
 from core.user_manager import get_user_id
 from miniapp.backend._helpers import today_user_tz
 from miniapp.backend.auth import current_user_id
@@ -133,6 +134,10 @@ class TargetBody(_Body):
     type: Optional[str] = None
 
 
+class WearBody(_Body):
+    worn_on: Optional[date] = None             # the owner's today when absent
+
+
 class LookBody(_Body):
     scenario: Optional[str] = None
     seasons: Optional[List[str]] = None
@@ -211,8 +216,12 @@ async def create_item(body: ItemBody, user_id: str = Depends(_owner),
 
 
 @router.get("/obraz/items/{item_id}")
-async def item_card(item_id: int, user_id: str = Depends(_owner)) -> Dict[str, Any]:
-    return _found(await _run(repo.item_card, user_id, item_id), "item")
+async def item_card(item_id: int, user_id: str = Depends(_owner),
+                    tg_id: int = Depends(current_user_id)) -> Dict[str, Any]:
+    card = _found(await asyncio.to_thread(repo.item_card, user_id, item_id), "item")
+    today, _ = await today_user_tz(tg_id)
+    card["wears"] = await asyncio.to_thread(wears.wears_of, user_id, card, today)
+    return _plain(card)
 
 
 @router.patch("/obraz/items/{item_id}")
@@ -256,6 +265,21 @@ async def add_analog(item_id: int, analog_id: int, body: Optional[AnalogBody] = 
 @router.delete("/obraz/items/{item_id}/analogs/{analog_id}")
 async def remove_analog(item_id: int, analog_id: int, user_id: str = Depends(_owner)) -> Dict[str, Any]:
     _found(await _run(repo.remove_analog, user_id, item_id, analog_id), "analog")
+    return {"ok": True}
+
+
+# ── the wear log («Надела») ──────────────────────────────────────────────────
+
+@router.post("/obraz/items/{item_id}/wears", status_code=201)
+async def mark_worn(item_id: int, body: Optional[WearBody] = None, user_id: str = Depends(_owner),
+                    tg_id: int = Depends(current_user_id)) -> Dict[str, Any]:
+    today, _ = await today_user_tz(tg_id)
+    return await _run(wears.mark_worn, user_id, item_id, (body and body.worn_on) or today, today)
+
+
+@router.delete("/obraz/wears/{wear_id}")
+async def unmark_worn(wear_id: int, user_id: str = Depends(_owner)) -> Dict[str, Any]:
+    _found(await _run(wears.unmark, user_id, wear_id), "wear")
     return {"ok": True}
 
 
@@ -359,6 +383,22 @@ async def delete_measurement(measurement_id: int, user_id: str = Depends(_owner)
 async def looks(user_id: str = Depends(_owner)) -> Dict[str, Any]:
     rows = await _run(repo.list_looks, user_id)
     return {"total": len(rows), "looks": rows}
+
+
+@router.get("/obraz/looks/random")
+async def random_look(scenario: Optional[str] = Query(None, max_length=200), season: Optional[str] = None,
+                      weather: Optional[str] = None, gap: Optional[int] = None, user_id: str = Depends(_owner),
+                      tg_id: int = Depends(current_user_id)) -> Dict[str, Any]:
+    """A look to wear by occasion, season and weather; things worn within `gap` days rest (see the repo)."""
+    today, _ = await today_user_tz(tg_id)
+    return await _run(wears.random_look, user_id, today, scenario=scenario, season=season, weather=weather, gap=gap)
+
+
+@router.post("/obraz/looks/{look_id}/wears", status_code=201)
+async def mark_look_worn(look_id: int, body: Optional[WearBody] = None, user_id: str = Depends(_owner),
+                         tg_id: int = Depends(current_user_id)) -> Dict[str, Any]:
+    today, _ = await today_user_tz(tg_id)
+    return await _run(wears.mark_look_worn, user_id, look_id, (body and body.worn_on) or today, today)
 
 
 @router.patch("/obraz/looks/{look_id}")
