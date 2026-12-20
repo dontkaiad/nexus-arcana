@@ -110,7 +110,7 @@ def test_the_gate_guards_exactly_the_write_routes_and_the_read_token_opens_none(
         return any(d.call is gate.mcp_obraz_write_gate or has_gate(d) for d in dep.dependencies)
 
     gated = sorted(r.path for r in app.routes if isinstance(r, APIRoute) and has_gate(r.dependant))
-    assert gated == sorted(f"{BASE}{p}" for p in ("/wishlist", "/target", "/target/count", "/look", "/condition", "/undo",
+    assert gated == sorted(f"{BASE}{p}" for p in ("/wishlist", "/target", "/target/count", "/target/uncount", "/look", "/condition", "/undo",
                                                    "/item", "/item/edit", "/item/bought", "/profile", "/measurement",
                                                    "/target/add", "/look/edit"))
     assert TestClient(app).post("/api/mcp/obraz/wardrobe", json={}, headers=H).status_code == 401
@@ -167,6 +167,26 @@ def test_a_thing_is_counted_towards_a_target_and_the_undo_restores_the_link():
     assert [t["have"] for t in repo.list_targets(MARK) if t["id"] == target["id"]] == [0]
     other = thing(user=OTHER_MARK, name="Чужая вещь")
     assert post("/target/count", {"target_id": target["id"], "item_id": other["id"]}).status_code == 404
+
+
+def test_a_counted_thing_is_taken_out_of_a_target_and_the_undo_counts_it_again(env):
+    target = repo.create_target(MARK, {"category": f"Майки {W}", "target_qty": 2})
+    thin, dense = thing(name=f"Майка тонкая {W}"), thing(name=f"Майка плотная {W}")
+    for t in (thin, dense):
+        repo.link_target_item(MARK, target["id"], t["id"])
+    have = lambda: [x["have"] for x in repo.list_targets(MARK) if x["id"] == target["id"]]  # noqa: E731
+    assert have() == [2]
+    r = post("/target/uncount", {"target_id": target["id"], "item_id": thin["id"]})
+    assert r.status_code == 200, r.text
+    assert have() == [1]
+    assert "снял с пункта плана" in env.await_args.args[1] and f"Майка тонкая {W}" in env.await_args.args[1]
+    # not counted any more: refused, nothing written
+    assert post("/target/uncount", {"target_id": target["id"], "item_id": thin["id"]}).status_code == 404
+    post("/undo", {"undo_id": r.json()["undo_id"]})
+    assert have() == [2]
+    other = repo.create_target(OTHER_MARK, {"category": "Чужой пункт", "target_qty": 1})
+    assert post("/target/uncount", {"target_id": other["id"], "item_id": dense["id"]}).status_code == 404
+    assert post("/target/uncount", {"target_id": target["id"], "item_id": 999999999}).status_code == 404
 
 
 def test_a_look_is_added_from_her_things_and_words_and_undone():

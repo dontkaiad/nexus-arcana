@@ -5,6 +5,7 @@ Routes under the gate `mcp_obraz_write_gate` (Bearer required, a token of its ow
     the answer names similar things already there;
   • `POST /api/mcp/obraz/write/target` — quantity, spec or note of a plan target;
   • `POST /api/mcp/obraz/write/target/count` — count a thing towards a plan target;
+  • `POST /api/mcp/obraz/write/target/uncount` — take a counted thing out of a plan target (#441);
   • `POST /api/mcp/obraz/write/look` — a look from her things or words;
   • `POST /api/mcp/obraz/write/condition` — an owned thing's condition (selling with price and place);
   • `POST /api/mcp/obraz/write/item` — a thing she already has (#432);
@@ -72,6 +73,11 @@ class TargetBody(_Body):
     target_qty: Optional[int] = Field(default=None, ge=1, le=1000)
     spec: Optional[str] = Field(default=None, max_length=500)
     note: Optional[str] = Field(default=None, max_length=1000)
+
+
+class UncountBody(_Body):
+    target_id: int = Field(ge=1)
+    item_id: int = Field(ge=1)
 
 
 class CountBody(_Body):
@@ -235,6 +241,11 @@ async def mcp_target(body: TargetBody, tg_id: int = Depends(current_user_id)) ->
 @router.post("/mcp/obraz/write/target/count", dependencies=[Depends(mcp_obraz_write_gate)])
 async def mcp_target_count(body: CountBody, tg_id: int = Depends(current_user_id)) -> Dict[str, Any]:
     return await _write("target_count", tg_id, lambda u: ow.count_towards_target(u, body.target_id, body.item_id, body.qty))
+
+
+@router.post("/mcp/obraz/write/target/uncount", dependencies=[Depends(mcp_obraz_write_gate)])
+async def mcp_target_uncount(body: UncountBody, tg_id: int = Depends(current_user_id)) -> Dict[str, Any]:
+    return await _write("target_uncount", tg_id, lambda u: ow.uncount_from_target(u, body.target_id, body.item_id))
 
 
 @router.post("/mcp/obraz/write/look", dependencies=[Depends(mcp_obraz_write_gate)])

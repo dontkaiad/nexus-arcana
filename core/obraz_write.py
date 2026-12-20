@@ -16,7 +16,7 @@ from core.repos import pg_obraz_mcp_repo as writes
 from core.repos import pg_obraz_repo as repo
 from core.repos.obraz_tables import PROFILE_LABELS
 
-WRITE_LIMIT_PER_DAY = 50
+WRITE_LIMIT_PER_DAY = 200   # one cleanup of cards, plan and looks takes more than 50 (#441)
 UNDO_LIMIT_PER_DAY = 50
 UNDO_CALLBACK = "mcp_obraz_undo:"
 LOOK_ENTRIES_MAX = 30
@@ -31,6 +31,7 @@ UNDO_WORDS = {
 }
 _ACTION_WORDS = {
     "wishlist_add": "добавил в вишлист", "target_change": "поправил пункт плана", "target_count": "засчитал в план",
+    "target_uncount": "снял с пункта плана",
     "look_add": "собрал образ", "condition_set": "поменял состояние",
     "item_add": "добавил вещь", "item_edit": "поправил вещь", "item_bought": "отметил купленной",
     "profile_change": "поправил профиль", "measurement_add": "записал мерку", "target_add": "добавил пункт плана",
@@ -109,6 +110,12 @@ def count_towards_target(user_id: str, target_id: int, item_id: int, qty: Option
     res = _run(writes.count_towards_target, user_id, target_id, item_id, qty)
     return {"id": target_id, "undo_id": res["write_id"],
             "_text": f"«{res['item_name']}» → «{_target_name(res['target'])}»"}
+
+
+def uncount_from_target(user_id: str, target_id: int, item_id: int) -> Dict[str, Any]:
+    res = _run(writes.uncount_from_target, user_id, target_id, item_id)
+    return {"id": target_id, "undo_id": res["write_id"],
+            "_text": f"«{res['item_name']}» ← «{_target_name(res['target'])}»"}
 
 
 def _clean_entries(entries: List[Dict[str, Any]]) -> List[Dict[str, Any]]:

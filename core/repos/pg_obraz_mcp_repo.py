@@ -9,6 +9,9 @@ deletes, never creates an owned thing and never pays.
 thing, mark a wishlist thing bought, change a profile section, record a measurement, add a plan point, rewrite a look.
 Still no deletes and no payments.
 
+#441 adds the opposite of counting: take a counted thing out of a plan target, as a hand removal does (the link stays as
+`excluded`, so a reload of the links file does not bring it back).
+
 The undo works only on journal rows, once, for UNDO_DAYS. It puts back exactly what was there: a new row goes, a changed
 row gets its old values. A thing the agent created that has since been changed by hand is not removed (`changed`).
 """
@@ -106,6 +109,25 @@ def count_towards_target(user_id: str, target_id: int, item_id: int, qty: Option
         name = c.execute(select(items_t.c.name).where(items_t.c.id == item_id)).scalar_one()
         return {"target": dict(target._mapping), "item_name": name,
                 "write_id": _journal(c, user_id, "target_count", target_id, snapshot, item_id=item_id)}
+
+
+def uncount_from_target(user_id: str, target_id: int, item_id: int) -> Dict[str, Any]:
+    """Take a counted thing out of a target as a hand removal does: the link stays, marked `excluded`. Raises NotFound
+    when the target is not the owner's live one or the thing is not counted there. The undo puts back the link as it was."""
+    with get_engine().begin() as c:
+        target = c.execute(select(targets_t.c.category, targets_t.c.spec).where(
+            targets_t.c.id == target_id, targets_t.c.user_id == user_id, targets_t.c.removed_at.is_(None))).first()
+        if target is None:
+            raise repo.NotFound("target")
+        where = (links_t.c.user_id == user_id, links_t.c.target_id == target_id, links_t.c.item_id == item_id)
+        old = c.execute(select(links_t).where(*where, ~links_t.c.excluded).with_for_update()).first()
+        if old is None:
+            raise repo.NotFound("counted item")
+        c.execute(update(links_t).where(*where).values(manual=True, excluded=True, updated_at=func.now()))
+        name = c.execute(select(items_t.c.name).where(items_t.c.id == item_id)).scalar_one()
+        return {"target": dict(target._mapping), "item_name": name,
+                "write_id": _journal(c, user_id, "target_uncount", target_id,
+                                     {k: old._mapping[k] for k in _LINK_FIELDS}, item_id=item_id)}
 
 
 def add_look(user_id: str, values: Dict[str, Any], entries: List[Dict[str, Any]]) -> Dict[str, Any]:
@@ -358,6 +380,7 @@ def _put_back_look(c, user_id: str, row) -> str:
 
 
 _UNDO = {"wishlist_add": _drop_wishlist, "target_change": _put_back_target, "target_count": _put_back_link,
+         "target_uncount": _put_back_link,
          "look_add": _drop_look, "condition_set": _put_back_item, "item_add": _drop_new_item,
          "item_edit": _put_back_fields, "item_bought": _put_back_fields, "profile_change": _put_back_profile,
          "measurement_add": _put_back_measurement, "target_add": _drop_target, "look_change": _put_back_look}
