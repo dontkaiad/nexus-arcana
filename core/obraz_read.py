@@ -153,7 +153,8 @@ def _items(user_id: str, scope: WardrobeScope, query: Optional[str], type_: Opti
 
 
 def _profile(user_id: str) -> List[Dict[str, Any]]:
-    return [{"section": PROFILE_LABELS.get(p["section"], p["section"]), "text": _clean(p["content"] or "", 4000),
+    return [{"key": p["section"], "section": PROFILE_LABELS.get(p["section"], p["section"]),
+             "text": _clean(p["content"] or "", 4000),
              "entries": [_clean(e, 500) for e in p["entries"] or []], "trust": p["trust"]} for p in repo.list_profile(user_id)]
 
 
@@ -173,7 +174,7 @@ def _looks(user_id: str) -> List[Dict[str, Any]]:
     out = []
     for look in repo.list_looks(user_id):
         parts = [e["item"]["name"] if e["item"] else _clean(e["free_text"] or "", 300) for e in look["entries"]]
-        view = {"title": look["title"], "items": [p for p in parts if p]}
+        view = {"id": look["id"], "title": look["title"], "items": [p for p in parts if p]}
         missing = [e["item"]["name"] for e in look["entries"] if e["item"] and e["item"]["state"] == "wishlist"]
         if missing:
             view["to_buy"] = missing

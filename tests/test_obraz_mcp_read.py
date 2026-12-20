@@ -110,11 +110,11 @@ def test_the_whole_view_has_owned_wishlist_profile_measurements_looks_and_routin
     assert "photo_public_id" not in j and "links" not in j and "source_id" not in j
     assert full[f"Пальто {W}"]["priority"] == 1 and full[f"Пальто {W}"]["why_this"] == "тёплое"
     assert body["items_total"] == 3
-    assert body["profile"] == [{"section": "Правила ношения", "text": "без шляп", "entries": ["брюки со стрелками"],
+    assert body["profile"] == [{"key": "wear_rules", "section": "Правила ношения", "text": "без шляп", "entries": ["брюки со стрелками"],
                                 "trust": "stated"}]
     m = [x for x in body["measurements"] if x["name"] == kind["name"]]
     assert m == [{"name": kind["name"], "value": 92, "unit": "см", "date": "2026-03-05"}]   # только последнее значение
-    assert body["looks"] == [{"title": "Море", "items": [f"Куртка {W}", "шарф"], "scenario": "прогулка"}]
+    assert body["looks"] == [{"id": repo.list_looks(MARK)[0]["id"], "title": "Море", "items": [f"Куртка {W}", "шарф"], "scenario": "прогулка"}]
     assert body["routines"] == [{"name": "Утро", "steps": ["умыться", "крем"]}]
     assert "shop.example" not in r.text
 

@@ -376,8 +376,8 @@ def update_item(user_id: str, item_id: int, values: Dict[str, Any], conn=None,
     return _row(r) if r else None
 
 
-def delete_item(user_id: str, item_id: int) -> bool:
-    with get_engine().begin() as c:
+def delete_item(user_id: str, item_id: int, conn=None) -> bool:
+    with _tx(conn) as c:
         gone = c.execute(select(items_t.c.name, items_t.c.purchase_no)
                          .where(items_t.c.id == item_id, items_t.c.user_id == user_id)).first()
         if gone is None:
@@ -840,23 +840,24 @@ _LOOK_PATCHABLE = ("title", "scenario", "seasons", "weather", "notes")
 _LOOK_OWNED = ("title", "entries")              # a change to these makes the look the owner's
 
 
-def update_look(user_id: str, look_id: int, values: Dict[str, Any]) -> Optional[Dict[str, Any]]:
-    """Only the keys passed change. `entries` replaces the formula. A new title or formula makes the look the owner's
-    (no source), so a later import does not take it back."""
+def update_look(user_id: str, look_id: int, values: Dict[str, Any], conn=None, *,
+                trust: str = "stated") -> Optional[Dict[str, Any]]:
+    """Only the keys passed change. `entries` replaces the formula. A new title or formula takes the look off its
+    source, so a later import does not take it back; `trust` is who made that change (an agent passes ai_generated)."""
     values = dict(values)
     entries = values.pop("entries", None)
     has_entries = entries is not None
     if (not values and not has_entries) or set(values) - set(_LOOK_PATCHABLE):
         raise ValueError("nothing to change")
     own = (looks_t.c.id == look_id, looks_t.c.user_id == user_id)
-    with _tx() as c:
+    with _tx(conn) as c:
         current = c.execute(select(looks_t).where(*own).with_for_update()).first()
         if current is None:
             return None
         checked = look_values({**current._mapping, **values})
         change = {k: checked[k] for k in values}
         if has_entries or "title" in values:
-            change.update(source_id=None, trust="stated")
+            change.update(source_id=None, trust=_choice(trust, TRUST_LEVELS, "trust"))
         if has_entries:
             set_look_entries(c, user_id, look_id, entries)
         return _row(c.execute(update(looks_t).where(*own).values(
