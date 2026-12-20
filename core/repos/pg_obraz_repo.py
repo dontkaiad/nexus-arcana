@@ -994,11 +994,11 @@ def _frozen_key(row) -> Optional[str]:
     return row.import_key
 
 
-def update_target(user_id: str, target_id: int, values: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+def update_target(user_id: str, target_id: int, values: Dict[str, Any], conn=None) -> Optional[Dict[str, Any]]:
     """The owner changes a target. From now on it is the owner's: no import changes it, and a rename does not make the
     import create the old name again. None when there is no such live target of the owner."""
     vals = _target_change(values)
-    with get_engine().begin() as c:
+    with _tx(conn) as c:
         row = c.execute(select(targets_t).where(targets_t.c.id == target_id, targets_t.c.user_id == user_id,
                                                 targets_t.c.removed_at.is_(None))).first()
         if not row:
@@ -1086,12 +1086,12 @@ def _own_target(conn, user_id: str, target_id: int) -> None:
         raise NotFound("target")
 
 
-def link_target_item(user_id: str, target_id: int, item_id: int, qty: Optional[int] = None) -> None:
+def link_target_item(user_id: str, target_id: int, item_id: int, qty: Optional[int] = None, conn=None) -> None:
     """The owner counts a thing towards a target by hand. Without `qty` the thing brings what its title or attrs
     say (a pack of four brings four), else one; a link that was there keeps its own quantity. A hand link wins
     over the links file (see load_target_links) and brings back a thing that was taken out."""
     quantity = _number(qty, 1000, "bad quantity")
-    with get_engine().begin() as c:
+    with _tx(conn) as c:
         _own_target(c, user_id, target_id)
         item = c.execute(select(items_t.c.name, items_t.c.attrs).where(
             items_t.c.id == item_id, items_t.c.user_id == user_id)).first()

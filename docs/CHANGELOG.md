@@ -8,6 +8,9 @@ Lists vN.x, Memory vN.x).
 
 ## [Unreleased]
 
+### Added
+- 🪞 Запись в гардероб для kai-mcp ([#414]): `POST /api/mcp/obraz/write/…` под отдельным токеном `MCP_OBRAZ_WRITE_TOKEN` — вещь в вишлист (с похожими в ответе), пункт плана, засчитать вещь, образ, состояние вещи («продаю» с ценой и площадкой). Каждое изменение с отменой на 7 дней (кнопка в Nexus и маршрут), удалять и покупать нельзя. Таблица `obraz_mcp_writes` (миграция). ADR-0060.
+
 ### Changed
 - 🪞 Гардероб для kai-mcp ([#413]): план гардероба и история «Надела» в выдаче; вещи идут по носке, без фильтров одной строкой каждая (обрезка больше не выкидывает то, что она носит); `owned` — только то, что в ходу, `selling` с ценой и площадкой и `discard` по запросу; ссылки вырезаются из всех текстов.
 
@@ -313,6 +316,7 @@ Lists vN.x, Memory vN.x).
 [#408]: https://github.com/dontkaiad/nexus-arcana/issues/408
 [#410]: https://github.com/dontkaiad/nexus-arcana/issues/410
 [#413]: https://github.com/dontkaiad/nexus-arcana/issues/413
+[#414]: https://github.com/dontkaiad/nexus-arcana/issues/414
 [#411]: https://github.com/dontkaiad/nexus-arcana/issues/411
 [#386]: https://github.com/dontkaiad/nexus-arcana/issues/386
 [#387]: https://github.com/dontkaiad/nexus-arcana/issues/387

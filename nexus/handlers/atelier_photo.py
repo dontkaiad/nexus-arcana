@@ -7,6 +7,7 @@ The item and its photo are stored through core.obraz_photo, the same way in as t
 """
 from __future__ import annotations
 
+import asyncio
 import html
 import logging
 import re
@@ -139,3 +140,36 @@ async def on_cancel(cb: CallbackQuery) -> None:
     _pkv.delete(cb.from_user.id, _PK_OFFER)
     await cb.answer()
     await cb.message.edit_reply_markup(reply_markup=None)
+
+
+# ── «↩️ Отменить» under «🪞 Claude …» about a wardrobe change made over MCP (#414) ─────────────────────────────────────
+
+@router.callback_query(F.data.startswith("mcp_obraz_undo:"))
+async def on_mcp_undo(cb: CallbackQuery) -> None:
+    """The same function as `POST /api/mcp/obraz/write/undo`: `core.obraz_write.undo`. The owner is who pressed it."""
+    from core import obraz_write
+    from core.user_manager import get_user_id
+    try:
+        write_id = int(cb.data.split(":", 1)[1])
+    except (ValueError, IndexError):
+        await cb.answer()
+        return
+    user_id = await get_user_id(cb.from_user.id)
+    if not user_id:
+        await cb.answer("Не нашёл владельца", show_alert=True)
+        return
+    try:
+        res = await asyncio.to_thread(obraz_write.undo, user_id, write_id)
+    except Exception as e:  # noqa: BLE001 — only the type: a database error carries the values
+        logger.warning("mcp obraz undo button failed: %s", type(e).__name__)
+        await cb.answer("Не вышло отменить, попробуй позже", show_alert=True)
+        return
+    word = obraz_write.UNDO_WORDS[res["outcome"]]
+    await cb.answer(word)
+    if res["outcome"] == "undone":
+        await obraz_write.send_alert(obraz_write.alert_undone(res["action"], res["ref_id"]))
+    if res["outcome"] != "not_found":
+        try:
+            await cb.message.edit_text((cb.message.html_text or "") + f"\n\n{word}", parse_mode="HTML", reply_markup=None)
+        except Exception as e:  # noqa: BLE001 — the message may be old; the undo is done
+            logger.debug("mcp obraz undo button: edit failed (%s)", type(e).__name__)

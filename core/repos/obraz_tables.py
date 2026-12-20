@@ -267,6 +267,20 @@ obraz_look_items = Table(
     *_stamps(),
 )
 
+# Changes an agent made over the MCP write token (#414, migration d2f4a6c8e013): `before` is what the undo puts back,
+# null when the change created the row. The undo works only on these rows, once, for 7 days.
+MCP_WRITE_ACTIONS = ("wishlist_add", "target_change", "target_count", "look_add", "condition_set")
+obraz_mcp_writes = Table(
+    "obraz_mcp_writes", metadata,
+    _id(), _owner(),
+    Column("action",     Text, nullable=False),
+    Column("ref_id",     BigInteger, nullable=False),
+    Column("item_id",    BigInteger),
+    Column("before",     JSONB),
+    Column("undone_at",  TIMESTAMP(timezone=True)),
+    *_stamps(),
+)
+
 # The wear log: one row per thing and day, so marking twice on one day changes nothing (migration f2b4d6e8a013).
 # `look_id`: the thing was marked through a whole look; the row stays if the look goes.
 obraz_wears = Table(

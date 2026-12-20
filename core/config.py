@@ -203,6 +203,10 @@ class AppConfig:
     mcp_obraz_read_token: str = ""
     mcp_obraz_read_owner_tg_id: int = 0
     mcp_obraz_read_topics: str = ""
+    # Wardrobe changes from MCP (#414): a SEPARATE token (reading and writing the wardrobe are different rights), only the
+    # POST /api/mcp/obraz/write/… routes. Equals no other service token.
+    mcp_obraz_write_token: str = ""
+    mcp_obraz_write_owner_tg_id: int = 0
     log_thread_kaimcp: str = ""            # топик лог-группы для действий Claude (создал / перенёс задачу); пусто → топик Nexus
     # Пуши «у кого сегодня ДР» (core.birthdays): ОДИН получатель — личный tg_id Кай, без fan-out. Пусто → пуши выключены.
     birthday_push_tg_id: int = 0
@@ -257,6 +261,8 @@ def load_config() -> AppConfig:
         mcp_obraz_read_token = _optional("MCP_OBRAZ_READ_TOKEN").strip(),
         mcp_obraz_read_owner_tg_id = _int_or_zero(_optional("MCP_OBRAZ_READ_OWNER_TG_ID")),
         mcp_obraz_read_topics = _optional("MCP_OBRAZ_READ_TOPICS").strip(),
+        mcp_obraz_write_token = _optional("MCP_OBRAZ_WRITE_TOKEN").strip(),
+        mcp_obraz_write_owner_tg_id = _int_or_zero(_optional("MCP_OBRAZ_WRITE_OWNER_TG_ID")),
         log_thread_kaimcp    = _optional("TG_LOG_THREAD_KAIMCP"),
         care_period_owner_tg_id = _int_or_zero(_optional("CARE_PERIOD_OWNER_TG_ID")),
         birthday_push_tg_id  = _int_or_zero(_optional("BIRTHDAY_PUSH_TG_ID")),
