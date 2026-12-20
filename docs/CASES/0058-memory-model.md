@@ -1,4 +1,4 @@
-# ADR-0058: The memory model of the core — subjects, topics, types, sources, proposals
+# ADR-0058: The memory model of the core — subjects, topics, sections, sources, proposals
 
 - **Status:** Accepted
 - **Supersedes:** ADR-0005 (its split was never built; this ADR replaces it)
@@ -8,6 +8,10 @@
   fact), ADR-0021, ADR-0028, ADR-0029 (retrieval and grounded answers), ADR-0035 (attribution by the quote)
 - **Relates to:** epic #377 (harness), ADR-0057 (clients leave the monorepo)
 - **Epic:** #418
+- **Amended 2026-12-20:** a flat list of fact types is replaced by sections inside each topic; one write path
+  merges a new detail into the existing fact; the cleanup consolidates and files facts in one pass and runs right after
+  subjects. Checked against real facts of the owner (a partner type repeated in many facts, a status of one person
+  stated many times, food restrictions spread over health and preferences).
 
 ## Context
 
@@ -59,10 +63,10 @@ and no double writes:
 | Column | Meaning |
 |---|---|
 | `id`, `user_id` | as everywhere |
-| `subject_id` | FK `subjects` |
-| `topic_id` | FK `memory_topics` — what the fact is about |
-| `type_id` | FK `memory_fact_types` — what kind of statement |
-| `text` | one thought, short; a date or source context stays in the text when it belongs to the thought |
+| `subject_id` | FK `subjects` — whose fact it is |
+| `section_id` | FK `memory_sections` — where it lives (a section belongs to a topic, see 3) |
+| `related_subject_id` | FK `subjects`, nullable — another subject the fact is about (the owner's feelings about a person) |
+| `text` | one thing, complete: a single thought, or a list of items of one kind («does not eat: …»). New details of the same thing are merged into this text, not written as a new fact |
 | `valid_from`, `valid_to` | when the fact is true (nullable: unknown) |
 | `replaces_id` | FK `facts` — the older fact this one supersedes |
 | `status` | lookup: `pending`, `confirmed`, `rejected`, `archived` |
@@ -74,14 +78,30 @@ and no double writes:
 A fact is current when `status = confirmed`, no confirmed fact replaces it, and `valid_to` is empty or in the future.
 Readers get current facts only; history is read on request.
 
-### 3. Topics and types are two lookups
+### 3. Topics and sections: a hierarchy, not two flat lists
 
-- `memory_topics` (non-exhaustive: work, health, ADHD, food, appearance, relationships, home, interests, practice,
-  money notes, communication rules, other). Each topic lists the subject kinds it applies to. A cat topic set
-  (profile, care, health, relations) absorbs `cat_block`'s content dimension.
-- `memory_fact_types` (non-exhaustive: likes, dislikes, important, pattern, insight, rule, fact). The same types for
-  every subject kind, so ADR-0028 routing works for the owner and cats too.
-- Both are rows in migrations (ADR-0008). No emoji in the key; the emoji is a display attribute of the row.
+**Subject → topic → section → facts.** A topic is a large area; a section is a place inside it. Each topic has its own
+sections; a flat list of fact types shared by every topic does not describe «food: likes / does not eat / allergies» or
+«appearance: colour type / style / care».
+
+- `memory_topics`: code, name, display emoji, the subject kinds it applies to, order.
+- `memory_sections`: code, name, `topic_id`, order, and two attributes:
+  - `kind` — a cross-cutting lookup (non-exhaustive: likes, dislikes, important, restriction, status, pattern, rule,
+    fact). Query understanding (ADR-0028) routes «what does X not like» by `kind` across sections, for every subject kind.
+  - `single_current` — the section holds one current fact (a relationship status, a job, where someone lives). A new fact
+    there always replaces the previous one.
+- Examples (non-exhaustive; the seed set is decided in the step issue with the owner):
+  - owner — Food: likes · does not eat · allergies and intolerances · eating habits. Relationships: partner type (likes) ·
+    partner type (does not like) · feelings and state (with `related_subject_id`). Appearance: colour type · style · care ·
+    does not wear. Health: conditions · medication · doctors. Communication rules: how to talk to her · how to work with
+    her.
+  - person — one topic «person» with sections: who this is to the owner (`single_current`) · important · likes ·
+    does not like · health (another person's health stays pending until confirmed) · general.
+  - cat — topics profile, care, health, relations (the content of `cat_block`), each with sections.
+- A fact has exactly one section. A food allergy lives in Food → allergies, because that is where an agent planning a
+  meal looks; a non-food allergy lives in Health.
+- New topics and sections are rows (ADR-0008). The model may propose a new section during a write or a cleanup; it is a
+  proposal, and until the owner accepts it the fact goes to the topic's «general» section.
 
 ### 4. Audiences
 
@@ -117,25 +137,32 @@ A client of the practice is a person subject in the core. Arcana keeps only the 
 (sessions, rituals, notes about the client's case) with the subject id. Private data of clients does not enter core memory.
 The owner as her own client is the `self` subject.
 
-### 9. One write path
+### 9. One write path, no repeats
 
 Every write (bot, MCP, import, app) goes through one core function:
 
-1. resolve the subject (one resolver for every channel, already `core/name_mentions.py`);
-2. classify topic and type (code first: lexicon and keywords; the model only when code cannot decide, inside the same
-   parse request — no extra call);
-3. compare with current facts of the same subject and topic (ADR-0056 write check):
-   the same thought → add a source to the existing fact; a changed value of the same thing → a new fact with
-   `replaces_id`; a new thought → a new fact; an agent's inference → a proposal;
-4. embed the text (failure → the fact is saved without a vector and embedded later, as now).
+1. Resolve the subject (one resolver for every channel, `core/name_mentions.py`).
+2. Choose the section: code first (lexicon, keywords, the parser's category), the model only when code cannot decide,
+   inside the same parse request — no extra call.
+3. Look for the same thing among current facts **of the same section** (vector neighbours; the model is asked only when a
+   neighbour exists) and decide:
+   - **the same, nothing new** → no new row; the source is added to the existing fact;
+   - **the same thing with a new detail** → the detail is merged into the existing fact's text. Code checks that every
+     word, number and name of the old text is still there; if so the merge is applied (logged, with undo), otherwise it
+     becomes a proposal;
+   - **a changed value** (a status, an age, who lives with whom), or any write into a `single_current` section → a new
+     fact with `replaces_id`, the old one goes to history;
+   - **a new thing** → a new fact;
+   - **an agent's inference** → a proposal (ADR-0050).
+4. Embed the text (failure → the fact is saved without a vector and embedded later, as now).
 
 ### 10. Read and RAG
 
 RAG is an index, not the record (ADR-0001). Retrieval keeps the existing order (ADR-0028, ADR-0021, ADR-0029):
 
-1. Parse the question in code: subject, topic, type, polarity.
-2. Subject and type known → a direct SQL lookup. No vectors, no model.
-3. Subject or topic known → hybrid search (FTS + vector + RRF) **inside that shelf**, then rerank.
+1. Parse the question in code: subject, topic, section kind, polarity.
+2. Subject and section (or section kind) known → a direct SQL lookup. No vectors, no model.
+3. Subject or topic known → hybrid search (FTS + vector + RRF) **inside that subject or topic**, then rerank.
 4. Nothing parsed → hybrid search over all current facts the caller may see, then rerank.
 5. The answer is written only from the found facts, every phrase cites fact ids.
 
@@ -145,29 +172,41 @@ Exact data (tasks, money, lists, wardrobe) is read by SQL from its own tables an
 
 - `bootstrap()` — the owner's card and the topic «communication rules» in full, without search; the first call of any
   agent.
-- `search(subject?, topic?, type?, query)` — current facts the caller's audiences allow.
+- `search(subject?, topic?, section?, query)` — current facts the caller's audiences allow.
 - `write(fact)` — the one write path above.
 - `history(subject, topic?)` — superseded and archived facts.
 
-### 12. Cleanup by shelves (replaces the cluster run of ADR-0056)
+### 12. Cleanup: consolidate and file in one pass (replaces the cluster run of ADR-0056)
 
-A shelf is a subject × a topic. The model reads one shelf (tens of facts) and rewrites it into short facts, one thought
-each. Code checks that every number, date and name of the sources is present in the result; a shelf that loses anything
-is not proposed. The owner accepts or rejects a whole shelf («N facts → M facts») with undo; old facts are archived, not
-deleted, and stay linked as sources. The cleanup runs **after** topics and types exist: a cleanup by today's categories
-would merge unrelated things that share a mixed category.
+Labelling every old fact and then merging the repeats is double work: one thought stored in dozens of facts would be
+labelled dozens of times. The cleanup does both at once.
+
+- **Input:** the current facts of one subject. A person or a cat is one shelf (its card holds tens of facts). The owner's
+  facts are read in chunks of at most ~60, grouped by the old category, then by date.
+- **The model** reads one chunk and returns consolidated facts, each with a section: repeats become one fact; details of
+  the same thing are merged into it; values that changed over time become a current fact plus history (`replaces_id`);
+  a list fact («does not eat: …») stays one fact in its section. A needed section that does not exist is proposed.
+- **Code checks** every result: every number, date and name of the source facts is present; nothing appears that is not
+  in the sources. A chunk that fails is not proposed and goes to the report.
+- **The owner** sees one proposal per chunk: «N facts → M facts», grouped by topic and section; accept or reject with
+  undo. Accepted: new facts confirmed with embeddings, old facts archived and kept as sources.
+- **Cost before any call:** the number of chunks, input and output tokens and the total in $ are computed without the
+  model and shown to the owner; nothing runs without her «yes».
+- Repeats across chunks of the owner's facts (the same thought under two old categories) are caught by the write path
+  (9) when the accepted facts are written: a second copy merges into the first.
 
 ## Migration
 
 Expand → migrate → contract, one step per issue, each useful on its own, `user_id` everywhere:
 
-1. Lookups for topics and types; every existing fact gets a topic and a type (code mapping first; the model only for
-   what code cannot map, with a cost estimate and the owner's permission before any paid run).
-2. `subjects`; every fact gets a subject.
-3. Settings, limits and the codeword dictionary move out of memory.
-4. `fact_sources` and `memory_proposals`; review columns move out of the fact row.
-5. `valid_from`, `valid_to`, `replaces_id`; audiences replace `scope` and `cat_block`.
-6. Cleanup by shelves.
+1. Topics and sections (lookups), `section_id`, `related_subject_id`, `valid_from`, `valid_to`, `replaces_id` on facts.
+   New writes choose a section and go through the write path of section 9 — new repeats stop here. Old facts are **not**
+   labelled one by one: they are filed by the cleanup (step 3).
+2. `subjects`; every fact gets a subject; clients are linked to people.
+3. Cleanup: consolidate and file (section 12). Until step 5 it uses the existing cleanup proposals (ADR-0054).
+4. Settings, limits and the codeword dictionary move out of memory.
+5. `fact_sources` and `memory_proposals`; review columns move out of the fact row; all proposals on one screen.
+6. Status lookup and audiences replace `is_current` / `is_archived` / `review_status`, `scope` and `cat_block`.
 7. The core API (`bootstrap`, `search`, `write`, `history`); the old columns (`category`, `key_name` as a type carrier,
    `scope`, `cat_block`, review columns) are dropped and the table is renamed to `facts` only after every reader and
    writer uses the new columns.
@@ -181,16 +220,23 @@ Every data step: a dump before, a dry run first, `--apply` only after the owner'
   and a special case to every reader.
 - **One lookup for topic and type together.** The current mixed category shows the failure: shelves that hold unrelated
   facts, and routing by type available only where the type was encoded by hand.
+- **A flat list of fact types shared by all topics.** It cannot say «food: does not eat / allergies» or «appearance: colour
+  type / style»; sections per topic can, and the cross-cutting `kind` keeps routing by «likes / does not like».
+- **Label every old fact first, merge repeats later.** One thought stored in dozens of facts would be labelled dozens of
+  times; code alone leaves a large share unlabelled. Consolidating and filing in one pass reads each fact once.
+- **Skip a new fact when a similar one exists.** Loses the new detail; the write path merges the detail instead.
 - **A separate table for embeddings.** Rejected again for the reason of ADR-0020: a vector apart from its fact drifts.
 - **Merge `people` and `cats` into one subject table with all fields.** Their details differ (birthdays and accounts vs
   photos, health and care); a supertable with detail tables keeps both and adds new kinds without nullable columns.
-- **Clean up first, restructure later.** A cleanup by mixed categories would be redone after the restructure.
+- **Clean up by the old mixed categories without sections.** The result would have to be refiled; the cleanup files each
+  consolidated fact into its section in the same pass.
 - **Everything in vectors.** Rejected in ADR-0001: exact values and aggregates are unreliable by similarity.
 
 ## Consequences
 
 - More tables, joins in every read path; covered by the existing repo layer (`handler → repo → pg_*_repo → Table`).
-- Routing by type works for every subject: more questions answered by SQL, fewer model calls.
+- Routing by section and its kind works for every subject: more questions answered by SQL, fewer model calls.
+- A thing is stored once: a repeat adds a source, a detail extends the fact, a change replaces it.
 - Agents get a stable contract (`bootstrap`, `search`, `write`, `history`) independent of the storage.
-- A new subject kind, topic, type or audience is a row in a migration; a new agent is a token with audiences and topics.
+- A new subject kind, topic, section or audience is a row in a migration; a new agent is a token with audiences and topics.
 - The migration touches every memory reader; it is done in steps, and the old columns stay until the last step.
