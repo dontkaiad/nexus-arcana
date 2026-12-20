@@ -16,6 +16,7 @@ from core import obraz_read
 from core.config import config
 from core.db import get_engine
 from core.repos import pg_obraz_repo as repo
+from core.repos import pg_obraz_wear_repo as wears
 from core.repos.obraz_tables import metadata
 from miniapp.backend import (care_period_auth, care_write_auth, cats_read_auth, cats_write_auth, mcp_memory_auth,
                              mcp_memory_write_auth, mcp_notes_auth, mcp_obraz_auth as gate, mcp_practice_auth, mcp_read_auth,
@@ -98,11 +99,15 @@ def test_the_whole_view_has_owned_wishlist_profile_measurements_looks_and_routin
     assert body["note"] == route.NOTE
     names = {i["name"]: i for i in body["items"]}
     assert set(names) == {f"Куртка {W}", "Ботинки Пончик", f"Пальто {W}"}          # архив не входит
-    j = names[f"Куртка {W}"]
-    assert j["type"] == "одежда" and j["state"] == "owned" and j["color"] == "синий" and j["seasons"] == ["autumn"]
-    assert j["wear_notes"] == "с футболкой" and j["price"] == 12000 and j["currency"] == "RUB"
+    assert body["items_short"] is True                                              # без фильтров — одной строкой
+    short = names[f"Куртка {W}"]
+    assert short["type"] == "одежда" and short["state"] == "owned" and short["color"] == "синий"
+    assert "wear_notes" not in short and "seasons" not in short
+    full = {i["name"]: i for i in post({"query": W}).json()["items"]}
+    j = full[f"Куртка {W}"]
+    assert j["seasons"] == ["autumn"] and j["wear_notes"] == "с футболкой" and j["price"] == 12000 and j["currency"] == "RUB"
     assert "photo_public_id" not in j and "links" not in j and "source_id" not in j
-    assert names[f"Пальто {W}"]["priority"] == 1 and names[f"Пальто {W}"]["why_this"] == "тёплое"
+    assert full[f"Пальто {W}"]["priority"] == 1 and full[f"Пальто {W}"]["why_this"] == "тёплое"
     assert body["items_total"] == 3
     assert body["profile"] == [{"section": "Правила ношения", "text": "без шляп", "entries": ["брюки со стрелками"],
                                 "trust": "stated"}]
@@ -121,7 +126,7 @@ def test_query_type_and_state_narrow_the_things_only():
     assert [i["name"] for i in post({"type": "shoes"}).json()["items"]] == ["Ботинки Пончик"]
     assert [i["name"] for i in post({"state": "wishlist"}).json()["items"]] == [f"Пальто {W}"]
     only = post({"parts": ["items"]}).json()
-    assert set(only) == {"note", "items", "items_total"}
+    assert set(only) == {"note", "items", "items_total", "items_short"}
 
 
 def test_other_owner_gets_nothing_of_the_first():
@@ -146,7 +151,7 @@ def test_topic_setting_narrows_and_unknown_names_open_nothing(monkeypatch):
     _wardrobe()
     monkeypatch.setattr(config, "mcp_obraz_read_topics", "items, profile")
     body = post().json()
-    assert set(body) == {"note", "items", "items_total", "profile"}
+    assert set(body) == {"note", "items", "items_total", "items_short", "profile"}
     assert {i["state"] for i in body["items"]} == {"owned"}                         # вишлист закрыт
     assert all("price" not in i for i in body["items"])                             # цены закрыты
     assert post({"state": "wishlist"}).json()["items"] == []
@@ -279,3 +284,67 @@ def test_daily_limit(monkeypatch):
     assert post().status_code == 200
     r = post()
     assert r.status_code == 429 and int(r.headers["Retry-After"]) > 0
+
+
+# ── порядок по носке, ссылки, продажа и выброс, план, носка (#413) ─────────────
+
+def test_things_in_use_and_most_worn_come_first_and_survive_the_cut(monkeypatch):
+    old = item(name=f"Карго {W}")
+    for n in range(5):
+        item(name=f"Новая футболка {n} {W}")
+    item(name=f"Хлам {W}", condition="discard")
+    wears.mark_worn(MARK, old["id"], date(2026, 12, 1), date(2026, 12, 20))
+    monkeypatch.setattr(obraz_read, "MAX_ROWS", 3)
+    body = post().json()
+    assert body["items"][0]["name"] == f"Карго {W}" and body["items"][0]["worn"] == 1
+    assert len(body["items"]) == 3 and body["items_total"] == 6                    # на выброс не считается
+
+
+def test_links_inside_notes_never_leave():
+    item(name=f"Боди {W}", notes="брала тут https://shop.example/123?ref=x и www.shop.example/a, сидит хорошо")
+    repo.put_profile_section(MARK, "palette", "ещё https://palette.example", [])
+    r = post({"query": W})
+    assert "shop.example" not in r.text and "palette.example" not in post({"parts": ["profile"]}).text
+    assert r.json()["items"][0]["notes"] == "брала тут и сидит хорошо"
+
+
+def test_owned_means_on_hand_selling_and_discard_are_their_own_states():
+    item(name=f"Носится {W}")
+    item(name=f"Плащ {W}", condition="selling", sale_price="9000", sale_where="Авито")
+    item(name=f"Хлам {W}", condition="discard")
+    item(name=f"Ремонт {W}", condition="repair")
+    owned = {i["name"] for i in post({"state": "owned"}).json()["items"]}
+    assert owned == {f"Носится {W}", f"Ремонт {W}"}
+    selling, = post({"state": "selling", "query": W}).json()["items"]
+    assert (selling["state"], selling["sale_where"], selling["sale_price"], selling["sale_currency"]) == ("selling", "Авито", 9000, "RUB")
+    assert [i["name"] for i in post({"state": "discard"}).json()["items"]] == [f"Хлам {W}"]
+    default = {i["name"]: i["state"] for i in post().json()["items"]}
+    assert f"Хлам {W}" not in default and default[f"Плащ {W}"] == "selling"      # на выброс — только по запросу
+    assert {i["name"]: i.get("condition") for i in post({"state": "owned"}).json()["items"]}[f"Ремонт {W}"] == "repair"
+
+
+def test_the_plan_shows_what_is_missing_first_and_the_wear_log_what_hangs_unused():
+    have = item(name=f"Водолазка {W}")
+    want = item(name=f"Боди {W}", state="wishlist")
+    item(name=f"Платье {W}")
+    met = repo.create_target(MARK, {"category": f"Водолазка {W}", "target_qty": 1})
+    gap = repo.create_target(MARK, {"category": f"Боди {W}", "target_qty": 3, "note": "см. https://x.example"})
+    repo.link_target_item(MARK, met["id"], have["id"])
+    repo.link_target_item(MARK, gap["id"], want["id"])
+    wears.mark_worn(MARK, have["id"], date(2026, 12, 18), date(2026, 12, 20))
+    wears.mark_worn(MARK, have["id"], date(2026, 12, 19), date(2026, 12, 20))
+    body = post({"parts": ["plan", "wears"]}).json()
+    assert body["plan"][0] == {"target": f"Боди {W}", "have": 0, "need": 3, "missing": 3, "counted": [],
+                               "to_buy": [f"Боди {W}"], "note": "см."}
+    assert body["plan"][1] == {"target": f"Водолазка {W}", "have": 1, "need": 1}
+    assert body["wears"]["most_worn"] == [{"name": f"Водолазка {W}", "times": 2, "last": "2026-12-19"}]
+    assert {"name": f"Платье {W}", "last": None} in body["wears"]["not_worn_60_days"]
+    assert all(x["name"] != f"Водолазка {W}" for x in body["wears"]["not_worn_60_days"])
+
+
+def test_plan_and_wears_follow_the_token_topics(monkeypatch):
+    item(name=f"Вещь {W}")
+    monkeypatch.setattr(config, "mcp_obraz_read_topics", "items")
+    body = post().json()
+    assert "plan" not in body and "wears" not in body
+    assert post({"parts": ["plan"]}).json() == {"note": route.NOTE}
