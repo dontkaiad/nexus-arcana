@@ -8,6 +8,10 @@ An addition runs in one transaction with its journal row (`nexus_lists_mcp_write
 live inventory (case and spaces ignored) is skipped, not doubled. The undo works only on journal rows, once, for UNDO_DAYS:
 it removes the rows the addition created, except a row the owner has changed since (its `updated_at` moved): her change
 stays.
+
+#445 adds the Arcana inventory (`arcana_inventory`, the practice tab) under the practice token, in the same shape: read the
+live practice inventory (barter left out: it names sessions and rituals), add new rows, undo an addition. The journal row's
+`action` says which table its ids belong to; each token undoes only its own actions.
 """
 from __future__ import annotations
 
@@ -17,6 +21,7 @@ from typing import Any, Dict, List, Optional
 from sqlalchemy import delete, func, insert, select, update
 
 from core.db import get_engine
+from core.repos.lists_table import arcana_inventory as arcana_t
 from core.repos.lists_table import nexus_lists as t
 from core.repos.lists_table import nexus_lists_mcp_writes as writes_t
 
@@ -24,6 +29,9 @@ UNDO_DAYS = 7
 INVENTORY = "инвентарь"
 ARCHIVED = "archived"
 NEW_STATUS = "not_started"
+BARTER = "🔄 Бартер"
+NEXUS_ADD, ARCANA_ADD = "inventory_add", "arcana_inventory_add"
+_TABLE = {NEXUS_ADD: t, ARCANA_ADD: arcana_t}
 
 
 def _key(name: str) -> str:
@@ -50,6 +58,57 @@ def inventory(user_id: str, query: Optional[str] = None, limit: int = 200) -> Li
     q = q.order_by(t.c.created_at.desc(), t.c.id.desc()).limit(limit)
     with get_engine().connect() as c:
         return [_plain(r) for r in c.execute(q).fetchall()]
+
+
+def _arcana_live(user_id: str):
+    return (arcana_t.c.user_id == user_id, arcana_t.c.list_type == INVENTORY, arcana_t.c.status != ARCHIVED,
+            arcana_t.c.category != BARTER)
+
+
+def _arcana_plain(row) -> Dict[str, Any]:
+    qty = row.quantity
+    if qty is not None:
+        qty = int(qty) if qty == int(qty) else float(qty)
+    return {"id": int(row.id), "name": row.name, "category": row.category or None, "quantity": qty,
+            "note": row.note or None, "expires_at": row.expires_at.isoformat() if row.expires_at else None}
+
+
+def arcana_inventory(user_id: str, query: Optional[str] = None, limit: int = 200) -> List[Dict[str, Any]]:
+    """The live Arcana inventory of the owner (no barter), newest first; `query` matches a part of the name."""
+    a = arcana_t
+    q = select(a.c.id, a.c.name, a.c.category, a.c.quantity, a.c.note, a.c.expires_at).where(*_arcana_live(user_id))
+    if query:
+        q = q.where(a.c.name.ilike(f"%{query}%"))
+    q = q.order_by(a.c.created_at.desc(), a.c.id.desc()).limit(limit)
+    with get_engine().connect() as c:
+        return [_arcana_plain(r) for r in c.execute(q).fetchall()]
+
+
+def add_arcana_inventory(user_id: str, items: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """New Arcana inventory rows from clean values (name, category, quantity, note, expires_at, remind_days); the same
+    answer and journal as `add_inventory`."""
+    with get_engine().begin() as c:
+        have = {_key(n) for n in c.execute(select(arcana_t.c.name).where(*_arcana_live(user_id))).scalars()}
+        added: List[Dict[str, Any]] = []
+        skipped: List[str] = []
+        for item in items:
+            key = _key(item["name"])
+            if key in have:
+                skipped.append(item["name"])
+                continue
+            have.add(key)
+            row = c.execute(insert(arcana_t).values(
+                user_id=user_id, list_type=INVENTORY, status=NEW_STATUS, name=item["name"],
+                category=item.get("category") or "", quantity=item.get("quantity"), note=item.get("note") or "",
+                expires_at=item.get("expires_at"), remind_days=item.get("remind_days"),
+            ).returning(arcana_t.c.id, arcana_t.c.name)).one()
+            added.append({"id": int(row.id), "name": row.name})
+        write_id = None
+        if added:
+            write_id = c.execute(insert(writes_t).values(
+                user_id=user_id, action=ARCANA_ADD, item_ids=[a["id"] for a in added],
+            ).returning(writes_t.c.id)).scalar_one()
+        return {"added": added, "skipped_existing": skipped, "write_id": write_id}
 
 
 def add_inventory(user_id: str, items: List[Dict[str, Any]]) -> Dict[str, Any]:
@@ -79,23 +138,27 @@ def add_inventory(user_id: str, items: List[Dict[str, Any]]) -> Dict[str, Any]:
         return {"added": added, "skipped_existing": skipped, "write_id": write_id}
 
 
-def undo(user_id: str, write_id: int, now: Optional[datetime] = None) -> Dict[str, Any]:
+def undo(user_id: str, write_id: int, now: Optional[datetime] = None,
+         actions: Optional[tuple] = None) -> Dict[str, Any]:
     """→ {outcome, action?, ref_id?, removed?, kept?}. outcome: undone (kept counts rows she changed since, they stay),
     already_undone, expired, not_found, changed (she changed every row since: nothing removed, the row stays open),
-    gone (none of the rows is there any more; the row is closed all the same)."""
+    gone (none of the rows is there any more; the row is closed all the same). `actions`: the journal actions this caller
+    may undo (a token undoes only its own); None (the owner's button) means any."""
     now = now or datetime.now(timezone.utc)
     with get_engine().begin() as c:
         row = c.execute(select(writes_t).where(writes_t.c.id == write_id, writes_t.c.user_id == user_id)
                         .with_for_update()).first()
-        if row is None:
+        if row is None or (actions is not None and row.action not in actions):
             return {"outcome": "not_found"}
+        table = _TABLE[row.action]                # the table this addition wrote to
         out = {"action": row.action, "ref_id": int(row.id)}
         if row.undone_at is not None:
             return {"outcome": "already_undone", **out}
         if now - row.created_at > timedelta(days=UNDO_DAYS):
             return {"outcome": "expired", **out}
         ids = list(row.item_ids or [])
-        present = c.execute(select(t.c.id, t.c.updated_at).where(t.c.id.in_(ids), t.c.user_id == user_id)
+        present = c.execute(select(table.c.id, table.c.updated_at)
+                            .where(table.c.id.in_(ids), table.c.user_id == user_id)
                             .with_for_update()).fetchall()
         untouched = [r.id for r in present if r.updated_at is None or r.updated_at <= row.created_at]
         kept = len(present) - len(untouched)
@@ -104,7 +167,7 @@ def undo(user_id: str, write_id: int, now: Optional[datetime] = None) -> Dict[st
         elif not untouched:
             return {"outcome": "changed", "removed": 0, "kept": kept, **out}
         else:
-            c.execute(delete(t).where(t.c.id.in_(untouched), t.c.user_id == user_id))
+            c.execute(delete(table).where(table.c.id.in_(untouched), table.c.user_id == user_id))
             outcome = "undone"
         c.execute(update(writes_t).where(writes_t.c.id == write_id).values(undone_at=now, updated_at=func.now()))
         return {"outcome": outcome, "removed": len(untouched), "kept": kept, **out}

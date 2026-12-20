@@ -6,7 +6,8 @@ Routes under the gate `mcp_lists_gate` (Bearer required, a token of its own), ev
     the answer;
   • `POST /api/mcp/lists/undo` — undo one addition of THIS token, not older than 7 days (the same function as the
     «Отменить» button in Nexus).
-No changes to existing rows, no deletes but the undo, no Shopping or Checklist, no Arcana. No LLM. Names of things never
+No changes to existing rows, no deletes but the undo, no Shopping or Checklist, no Arcana (its inventory is under the
+practice token, mcp_arcana_inventory.py; this undo never reaches it). No LLM. Names of things never
 reach the logs or alerts: on an error only the exception type is logged, the log group gets the action, an id and a count.
 The owner gets «📦 Claude добавил в инвентарь …» with an undo button.
 """
@@ -122,7 +123,7 @@ async def mcp_lists_undo(body: UndoBody, tg_id: int = Depends(current_user_id)) 
     user_id = await _owner(tg_id)
     _daily(_undo_limiter)
     try:
-        res = await asyncio.to_thread(ml.undo, user_id, body.undo_id)
+        res = await asyncio.to_thread(ml.undo, user_id, body.undo_id, ml.NEXUS_ACTIONS)   # only this token's own
     except Exception as e:  # noqa: BLE001
         _undo_limiter.release()
         logger.warning("mcp lists undo failed: %s", type(e).__name__)

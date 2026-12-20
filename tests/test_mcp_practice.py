@@ -606,6 +606,10 @@ def test_the_own_client_card_is_not_in_the_name_list(env):
 # ══ главный тест: обход ВСЕХ маршрутов ═══════════════════════════════════════
 
 PRACTICE_ROUTE = ("POST", "/api/mcp/practice")
+# #445: the Arcana inventory is part of the practice domain and sits under the same gate (tests/test_mcp_arcana_inventory.py)
+INVENTORY_ROUTES = {("POST", "/api/mcp/practice/inventory"), ("POST", "/api/mcp/practice/inventory/add"),
+                    ("POST", "/api/mcp/practice/inventory/undo")}
+GATED = {PRACTICE_ROUTE} | INVENTORY_ROUTES
 ALL_METHODS = ("GET", "POST", "PUT", "PATCH", "DELETE")
 
 
@@ -615,15 +619,15 @@ def _gated_routes() -> list:
     return sorted((m, r.path) for r in app.routes if isinstance(r, APIRoute) and has_gate(r.dependant) for m in sorted(r.methods))
 
 
-def test_the_practice_gate_is_attached_to_exactly_one_route():
-    assert _gated_routes() == [PRACTICE_ROUTE]
+def test_the_practice_gate_is_attached_to_exactly_the_practice_and_its_inventory_routes():
+    assert _gated_routes() == sorted(GATED)
 
 
 def test_there_is_no_way_to_move_edit_or_delete_through_the_practice_route():
     for method in ("GET", "PUT", "PATCH", "DELETE"):
         assert api().request(method, "/api/mcp/practice", headers=P).status_code in (404, 405)
     paths = {r.path for r in app.routes if isinstance(r, APIRoute) and "/mcp/practice" in r.path}
-    assert paths == {"/api/mcp/practice"}
+    assert paths == {p for _, p in GATED}
 
 
 def _walk(headers) -> dict:
@@ -654,9 +658,9 @@ def test_practice_token_opens_exactly_the_one_new_post_across_all_routes():
                    "/api/booking", "/api/lists", "/api/tasks", "/api/mcp"):
         assert any(p.startswith(prefix) for _, p in walk), prefix
     opened = {k for k, (w, wo, _) in walk.items() if w != wo}                  # токен изменил исход запроса
-    assert opened == {PRACTICE_ROUTE}, sorted(opened ^ {PRACTICE_ROUTE})
+    assert opened == GATED, sorted(opened ^ GATED)
     bad = [f"{m} {p} -> {raw}" for (m, p), (w, wo, raw) in walk.items()
-           if (m, p) != PRACTICE_ROUTE and w not in (401, 403, 404, 405, 422) and w != wo]
+           if (m, p) not in GATED and w not in (401, 403, 404, 405, 422) and w != wo]
     assert not bad, "\n".join(bad)
     assert all(raw < 500 for _, _, raw in walk.values())
     # существующее создание работы из Mini App по токену практики закрыто
