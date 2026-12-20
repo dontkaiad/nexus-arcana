@@ -108,14 +108,20 @@ def test_the_whole_view_has_owned_wishlist_profile_measurements_looks_and_routin
     j = full[f"Куртка {W}"]
     assert j["seasons"] == ["autumn"] and j["wear_notes"] == "с футболкой" and j["price"] == 12000 and j["currency"] == "RUB"
     assert "photo_public_id" not in j and "links" not in j and "source_id" not in j
+    assert j["photo"] is True                                                       # фото — только отметкой
+    link_id = repo.links_of(MARK, [jacket["id"]])[jacket["id"]][0]["id"]
+    assert j["offers"] == [{"id": link_id, "price": 100, "currency": "RUB"}]          # предложение без адреса
     assert full[f"Пальто {W}"]["priority"] == 1 and full[f"Пальто {W}"]["why_this"] == "тёплое"
     assert body["items_total"] == 3
     assert body["profile"] == [{"key": "wear_rules", "section": "Правила ношения", "text": "без шляп", "entries": ["брюки со стрелками"],
                                 "trust": "stated"}]
     m = [x for x in body["measurements"] if x["name"] == kind["name"]]
-    assert m == [{"name": kind["name"], "value": 92, "unit": "см", "date": "2026-03-05"}]   # только последнее значение
-    assert body["looks"] == [{"id": repo.list_looks(MARK)[0]["id"], "title": "Море", "items": [f"Куртка {W}", "шарф"], "scenario": "прогулка"}]
-    assert body["routines"] == [{"name": "Утро", "steps": ["умыться", "крем"]}]
+    assert m == [{"name": kind["name"], "value": 92, "unit": "см", "date": "2026-03-05",
+                  "earlier": [{"value": 90, "date": "2026-01-05"}]}]              # последнее значение и прежние
+    assert body["looks"] == [{"id": repo.list_looks(MARK)[0]["id"], "title": "Море", "items": [f"Куртка {W}", "шарф"],
+                              "item_ids": [jacket["id"], None], "scenario": "прогулка"}]
+    assert body["routines"] == [{"id": repo.list_routines(MARK)[0]["id"], "name": "Утро", "steps": ["умыться", "крем"]}]
+    assert body["guides"] == [] and body["services"] == []
     assert "shop.example" not in r.text
 
 
@@ -137,7 +143,7 @@ def test_other_owner_gets_nothing_of_the_first():
 
 
 def test_bad_body_is_422_and_filters_are_not_read_from_the_url():
-    for body in ({"type": "spaceship"}, {"state": "archived"}, {"parts": []}, {"parts": ["links"]}, {"query": "x" * 201},
+    for body in ({"type": "spaceship"}, {"state": "lost"}, {"parts": []}, {"parts": ["links"]}, {"query": "x" * 201},
                  {"extra": 1}):
         assert post(body).status_code == 422, body
     c = TestClient(app)
@@ -339,7 +345,7 @@ def test_the_plan_shows_what_is_missing_first_and_the_wear_log_what_hangs_unused
     wears.mark_worn(MARK, have["id"], date(2026, 12, 19), date(2026, 12, 20))
     body = post({"parts": ["plan", "wears"]}).json()
     assert body["plan"][0] == {"id": gap["id"], "target": f"Боди {W}", "have": 0, "need": 3, "missing": 3, "counted": [],
-                               "to_buy": [f"Боди {W}"], "note": "см."}
+                               "to_buy": [f"Боди {W}"], "to_buy_ids": [want["id"]], "note": "см."}
     assert body["plan"][1] == {"id": met["id"], "target": f"Водолазка {W}", "have": 1, "need": 1}
     assert body["wears"]["most_worn"] == [{"name": f"Водолазка {W}", "times": 2, "last": "2026-12-19"}]
     assert {"name": f"Платье {W}", "last": None} in body["wears"]["not_worn_60_days"]
@@ -352,3 +358,53 @@ def test_plan_and_wears_follow_the_token_topics(monkeypatch):
     body = post().json()
     assert "plan" not in body and "wears" not in body
     assert post({"parts": ["plan"]}).json() == {"note": route.NOTE}
+
+
+# ── #443: every field and part ───────────────────────────────────────────────
+
+def test_care_supplies_show_their_availability_in_the_short_line_and_every_field_in_the_card():
+    item(type="care", name=f"Шампунь {W}", availability="running_low", volume="250 мл", areas=["волосы"],
+         usage_frequency="2 раза в неделю", opened_on=date(2026, 11, 1), expires_on=date(2027, 11, 1), routine_order=2,
+         composition="вода, ПАВ", cat_risk=["ядовито"], purchased_on=date(2026, 10, 30))
+    item(type="care", name=f"Крем {W}")
+    short = {i["name"]: i for i in post({"parts": ["items"]}).json()["items"]}
+    assert short[f"Шампунь {W}"]["availability"] == "running_low" and "availability" not in short[f"Крем {W}"]
+    card, = [i for i in post({"type": "care"}).json()["items"] if i["name"] == f"Шампунь {W}"]
+    assert (card["volume"], card["areas"], card["usage_frequency"], card["routine_order"]) == \
+        ("250 мл", ["волосы"], "2 раза в неделю", 2)
+    assert (card["opened_on"], card["expires_on"], card["purchased_on"]) == ("2026-11-01", "2027-11-01", "2026-10-30")
+    assert card["composition"] == "вода, ПАВ" and card["cat_risk"] == ["ядовито"]
+
+
+def test_the_archive_and_rejected_candidates_come_only_when_asked_for():
+    item(name=f"Старый жакет {W}", state="archived")
+    item(name=f"Не нужна {W}", state="rejected")
+    item(name=f"Носится {W}")
+    assert {i["name"] for i in post().json()["items"]} == {f"Носится {W}"}
+    assert [i["name"] for i in post({"state": "archived"}).json()["items"]] == [f"Старый жакет {W}"]
+    assert [i["name"] for i in post({"state": "rejected", "query": W}).json()["items"]] == [f"Не нужна {W}"]
+
+
+def test_routines_guides_and_services_carry_what_a_write_needs():
+    cream = item(type="care", name=f"Крем {W}")
+    routine = repo.create_routine(MARK, {"name": "Вечер", "steps": [{"text": "крем", "item_id": cream["id"]}, "спать"],
+                                         "schedule_kind": "daily_pm", "condition": "если сухо"})
+    repo.create_guide(MARK, {"title": "Как стирать", "body_md": "Холодной водой, см. https://x.example", "tags": ["стирка"],
+                             "item_id": cream["id"], "routine_id": routine["id"]})
+    repo.create_service(MARK, {"kind": "atelier", "name": "Тучка-ателье", "url": "https://atelier.example",
+                               "price_note": "подгонка от 500"})
+    body = post({"parts": ["routines", "guides", "services"]}).json()
+    assert body["routines"] == [{"id": routine["id"], "name": "Вечер", "steps": ["крем", "спать"],
+                                 "step_item_ids": [cream["id"], None], "condition": "если сухо",
+                                 "schedule_kind": "daily_pm"}]
+    guide, = body["guides"]
+    assert (guide["title"], guide["text"], guide["item"], guide["routine"], guide["tags"]) == \
+        ("Как стирать", "Холодной водой, см.", f"Крем {W}", "Вечер", ["стирка"])
+    service, = body["services"]
+    assert (service["kind"], service["name"], service["price_note"]) == ("atelier", "Тучка-ателье", "подгонка от 500")
+    assert "example" not in post({"parts": ["guides", "services"]}).text
+
+
+def test_guides_and_services_follow_the_token_topics(monkeypatch):
+    monkeypatch.setattr(config, "mcp_obraz_read_topics", "items")
+    assert post({"parts": ["guides", "services"]}).json() == {"note": route.NOTE}

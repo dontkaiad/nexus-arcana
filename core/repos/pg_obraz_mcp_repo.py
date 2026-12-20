@@ -12,6 +12,10 @@ Still no deletes and no payments.
 #441 adds the opposite of counting: take a counted thing out of a plan target, as a hand removal does (the link stays as
 `excluded`, so a reload of the links file does not bring it back).
 
+#443 opens the rest of the Atelier: every field of a thing, its state (archive, reject, bring back), the wear log («Надела»),
+shop links, routines, and a measure type created with its first value. Still no deletes of her rows and no payments: the
+undo of a creation removes only what the agent created.
+
 The undo works only on journal rows, once, for UNDO_DAYS. It puts back exactly what was there: a new row goes, a changed
 row gets its old values. A thing the agent created that has since been changed by hand is not removed (`changed`).
 """
@@ -25,9 +29,14 @@ from sqlalchemy import delete, func, insert, select, update
 
 from core.db import get_engine
 from core.repos import pg_obraz_repo as repo
-from core.repos.obraz_tables import PROFILE_SECTIONS
+from core.repos import pg_obraz_wear_repo as wear_repo
+from core.repos.obraz_tables import ITEM_STATES, PROFILE_SECTIONS
 from core.repos.obraz_tables import (
+    obraz_item_links as item_links_t,
     obraz_items as items_t,
+    obraz_measure_types as measure_types_t,
+    obraz_routines as routines_t,
+    obraz_wears as wears_t,
     body_measurements as measurements_t,
     obraz_look_items as look_items_t,
     obraz_looks as looks_t,
@@ -44,7 +53,19 @@ _ITEM_FIELDS = ("condition", "sale_price", "sale_currency", "sale_where")
 _LINK_FIELDS = ("qty", "manual", "excluded", "position")
 # what an agent may change in a thing (item_edit); the journal keeps the old value of each field it changed
 EDITABLE_ITEM_FIELDS = ("name", "type", "brand", "color", "size", "material", "seasons", "wear_notes", "care_notes",
-                        "usage_notes", "why_this", "replace_when", "notes", "priority")
+                        "usage_notes", "why_this", "replace_when", "notes", "priority",
+                        # #443: the rest of a thing's own fields
+                        "availability", "role", "composition", "volume", "opened_on", "expires_on", "areas",
+                        "usage_frequency", "routine_order", "cat_risk", "purchased_on", "purchase_price", "currency",
+                        "purchase_no")
+# a field the agent may empty; the currency always has a value and the list fields empty to []
+CLEARABLE_ITEM_FIELDS = tuple(f for f in EDITABLE_ITEM_FIELDS if f not in ("name", "type", "currency"))
+LIST_ITEM_FIELDS = ("seasons", "areas", "cat_risk")
+# a change of these drops the fixed purchase rate (pg_obraz_repo.update_item); the snapshot keeps it for the undo
+_RATE_FIELDS = ("purchase_rate", "purchase_rate_date")
+_STATE_FIELDS = ("state", "condition", "purchased_on") + _RATE_FIELDS
+_LINK_ROW_FIELDS = ("shop", "url", "price", "currency", "checked_on", "promo_until", "verdict", "verdict_reason")
+_ROUTINE_FIELDS = ("name", "steps", "step_list", "periodicity", "notes", "schedule_kind", "every_n_days", "condition")
 _BOUGHT_FIELDS = ("state", "condition", "purchased_on", "purchase_price", "currency", "purchase_rate",
                   "purchase_rate_date", "size", "color")
 _LOOK_FIELDS = ("title", "scenario", "seasons", "weather", "notes", "source_id", "trust")
@@ -169,8 +190,107 @@ def edit_item(user_id: str, item_id: int, values: Dict[str, Any]) -> Dict[str, A
         if before is None:
             raise repo.NotFound("item")
         item = repo.update_item(user_id, item_id, values, conn=c)
-        snapshot = {k: before._mapping[k] for k in values}
+        keys = list(values) + (list(_RATE_FIELDS) if {"purchase_price", "currency", "purchased_on"} & set(values) else [])
+        snapshot = {k: before._mapping[k] for k in keys}
         return {"item": item, "write_id": _journal(c, user_id, "item_edit", item_id, snapshot)}
+
+
+def set_state(user_id: str, item_id: int, state: str) -> Dict[str, Any]:
+    """Archive a thing, reject a wanted one, or bring one back. A wanted thing becomes owned only through `mark_bought`
+    (ValueError("use bought")); the same state again is ValueError("same state")."""
+    repo._choice(state, ITEM_STATES, "state")
+    with get_engine().begin() as c:
+        before = c.execute(select(items_t).where(items_t.c.id == item_id, items_t.c.user_id == user_id)
+                           .with_for_update()).first()
+        if before is None:
+            raise repo.NotFound("item")
+        if before.state == state:
+            raise ValueError("same state")
+        if before.state == "wishlist" and state == "owned":
+            raise ValueError("use bought")
+        item = repo.update_item(user_id, item_id, {"state": state}, conn=c)
+        snapshot = {k: before._mapping[k] for k in _STATE_FIELDS}
+        return {"item": item, "write_id": _journal(c, user_id, "item_state", item_id, snapshot)}
+
+
+def add_wear(user_id: str, worn_on: date, today: date, *, item_id: Optional[int] = None,
+             look_id: Optional[int] = None) -> Dict[str, Any]:
+    """«Надела»: one owned thing, or every owned thing of a look, on `worn_on`. A day already marked stays as it was; the
+    undo removes only the marks this call made. → {name, worn_on, marked, write_id}."""
+    wear_repo._check_day(worn_on, today)
+    with get_engine().begin() as c:
+        if item_id is not None:
+            item = c.execute(select(items_t.c.state, items_t.c.name).where(items_t.c.id == item_id,
+                                                                          items_t.c.user_id == user_id)).first()
+            if item is None:
+                raise repo.NotFound("item")
+            if item.state != "owned":
+                raise ValueError("only an owned thing can be worn")
+            ids, name, ref = [item_id], item.name, None
+        else:
+            look = next((row for row in repo.list_looks(user_id) if row["id"] == look_id), None)
+            if look is None:
+                raise repo.NotFound("look")
+            ids = list(dict.fromkeys(e["item"]["id"] for e in look["entries"]
+                                     if e["item"] and e["item"]["state"] == "owned"))
+            if not ids:
+                raise ValueError("nothing in the look to wear")
+            name, ref = look["title"], look_id
+        had = {r.item_id for r in c.execute(select(wears_t.c.item_id).where(
+            wears_t.c.user_id == user_id, wears_t.c.worn_on == worn_on, wears_t.c.item_id.in_(ids)))}
+        made = [wear_repo._mark(c, user_id, i, worn_on, look_id)["id"] for i in ids if i not in had]
+        ref_id = ref if ref is not None else (made[0] if made else
+                                              wear_repo._wear_row(c, user_id, item_id, worn_on)["id"])
+        write_id = _journal(c, user_id, "wear_add", ref_id, {"made": made, "look": look_id is not None}, item_id=item_id)
+        return {"name": name, "worn_on": worn_on, "marked": len(made), "already": len(ids) - len(made),
+                "write_id": write_id}
+
+
+def add_link(user_id: str, item_id: int, values: Dict[str, Any]) -> Dict[str, Any]:
+    """A shop link of a thing, marked as the agent's. → {link, item_name, write_id}."""
+    with get_engine().begin() as c:
+        link = repo.add_link(user_id, item_id, {**values, "trust": AGENT_TRUST}, conn=c)
+        name = c.execute(select(items_t.c.name).where(items_t.c.id == item_id)).scalar_one()
+        return {"link": link, "item_name": name,
+                "write_id": _journal(c, user_id, "link_add", link["id"], item_id=item_id)}
+
+
+def change_link(user_id: str, link_id: int, values: Dict[str, Any]) -> Dict[str, Any]:
+    """Shop, address, price, dates or verdict of a link; a None value clears it (not the address). NotFound for another
+    owner's link."""
+    vals = repo._link_values(values)
+    if not vals:
+        raise ValueError("nothing to change")
+    if "url" in vals and not vals["url"]:
+        raise ValueError("url is empty")
+    with get_engine().begin() as c:
+        before = c.execute(select(item_links_t).where(item_links_t.c.id == link_id, item_links_t.c.user_id == user_id)
+                           .with_for_update()).first()
+        if before is None:
+            raise repo.NotFound("link")
+        c.execute(update(item_links_t).where(item_links_t.c.id == link_id).values(**vals, updated_at=func.now()))
+        name = c.execute(select(items_t.c.name).where(items_t.c.id == before.item_id)).scalar_one()
+        snapshot = {k: before._mapping[k] for k in vals}
+        return {"link_id": link_id, "item_name": name,
+                "write_id": _journal(c, user_id, "link_change", link_id, snapshot, item_id=before.item_id)}
+
+
+def add_routine(user_id: str, values: Dict[str, Any]) -> Dict[str, Any]:
+    with get_engine().begin() as c:
+        routine = repo.create_routine(user_id, {**values, "trust": AGENT_TRUST}, conn=c)
+        return {"routine": routine, "write_id": _journal(c, user_id, "routine_add", routine["id"])}
+
+
+def change_routine(user_id: str, routine_id: int, values: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """Name, steps (the whole list), schedule, condition or notes of a routine. None when there is no such routine."""
+    with get_engine().begin() as c:
+        before = c.execute(select(routines_t).where(routines_t.c.id == routine_id, routines_t.c.user_id == user_id)
+                           .with_for_update()).first()
+        if before is None:
+            return None
+        routine = repo.update_routine(user_id, routine_id, values, conn=c)
+        snapshot = {k: before._mapping[k] for k in _ROUTINE_FIELDS}
+        return {"routine": routine, "write_id": _journal(c, user_id, "routine_change", routine_id, snapshot)}
 
 
 def mark_bought(user_id: str, item_id: int, values: Dict[str, Any]) -> Dict[str, Any]:
@@ -218,14 +338,23 @@ def change_profile(user_id: str, section: str, *, text: Optional[str] = None, ad
         return {"id": ref, "section": section, "write_id": _journal(c, user_id, "profile_change", ref, snapshot)}
 
 
-def add_measurement(user_id: str, name: str, value: Any, measured_on: date, note: Optional[str] = None) -> Dict[str, Any]:
-    """A value of a measure type already in the dictionary, matched by name (case and ё ignored). The same type and day
-    replaces the value, as the Atelier does; the undo puts the old value back."""
+def add_measurement(user_id: str, name: str, value: Any, measured_on: date, note: Optional[str] = None,
+                    unit: Optional[str] = None) -> Dict[str, Any]:
+    """A value of a measure type, matched by name (case and ё ignored). A name not in the dictionary is NotFound, unless a
+    unit is given: then the owner's own type is created with it (#443). A unit that differs from the dictionary's is
+    ValueError. The same type and day replaces the value, as the Atelier does; the undo puts the old value back and
+    removes a type it created."""
     wanted = repo._fold(" ".join(name.split()))
     with get_engine().begin() as c:
         kind = next((r for r in c.execute(repo._visible_types(user_id)) if repo._fold(r.name) == wanted), None)
+        new_type = None
         if kind is None:
-            raise repo.NotFound("measure type")
+            if not unit:
+                raise repo.NotFound("measure type")
+            new_type = repo.add_measure_type(user_id, name, unit, conn=c)["id"]
+            kind = c.execute(select(measure_types_t).where(measure_types_t.c.id == new_type)).one()
+        elif unit and unit != kind.unit:
+            raise ValueError("unit differs from the dictionary")
         number = repo._measure_value(value, kind.unit)
         m = measurements_t
         old = c.execute(select(m).where(m.c.user_id == user_id, m.c.type_id == kind.id, m.c.measured_on == measured_on)
@@ -234,7 +363,7 @@ def add_measurement(user_id: str, name: str, value: Any, measured_on: date, note
         if old is None:
             ref = c.execute(insert(m).values(user_id=user_id, type_id=kind.id, measured_on=measured_on, **vals)
                             .returning(m.c.id)).scalar_one()
-            snapshot = None
+            snapshot = None if new_type is None else {"new_type": new_type}
         else:
             c.execute(update(m).where(m.c.id == old.id).values(**vals, updated_at=func.now()))
             ref = old.id
@@ -324,7 +453,7 @@ def _item_snapshot(before: Dict[str, Any]) -> Dict[str, Any]:
     for key in ("purchase_price", "sale_price", "purchase_rate"):
         if out.get(key) is not None:
             out[key] = Decimal(out[key])
-    for key in ("purchased_on", "purchase_rate_date"):
+    for key in ("purchased_on", "purchase_rate_date", "opened_on", "expires_on"):
         if out.get(key):
             out[key] = date.fromisoformat(out[key])
     return out
@@ -347,8 +476,12 @@ def _put_back_profile(c, user_id: str, row) -> str:
 
 def _put_back_measurement(c, user_id: str, row) -> str:
     where = (measurements_t.c.id == row.ref_id, measurements_t.c.user_id == user_id)
-    if row.before is None:
+    new_type = (row.before or {}).get("new_type")
+    if row.before is None or new_type:
         done = c.execute(delete(measurements_t).where(*where)).rowcount
+        if new_type and c.execute(select(measurements_t.c.id).where(measurements_t.c.type_id == new_type)).first() is None:
+            c.execute(delete(measure_types_t).where(measure_types_t.c.id == new_type,
+                                                    measure_types_t.c.user_id == user_id))
     else:
         values = {**row.before, "value": Decimal(row.before["value"])}
         done = c.execute(update(measurements_t).where(*where).values(**values, updated_at=func.now())).rowcount
@@ -379,11 +512,49 @@ def _put_back_look(c, user_id: str, row) -> str:
     return "undone"
 
 
+def _drop_wears(c, user_id: str, row) -> str:
+    """Only the marks this call made; a day that was marked before stays."""
+    made = (row.before or {}).get("made") or []
+    if made:
+        c.execute(delete(wears_t).where(wears_t.c.user_id == user_id, wears_t.c.id.in_(made)))
+    return "undone"
+
+
+def _drop_link(c, user_id: str, row) -> str:
+    done = c.execute(delete(item_links_t).where(item_links_t.c.id == row.ref_id, item_links_t.c.user_id == user_id)).rowcount
+    return "undone" if done else "gone"
+
+
+def _put_back_link_row(c, user_id: str, row) -> str:
+    before = dict(row.before)
+    if before.get("price") is not None:
+        before["price"] = Decimal(before["price"])
+    for key in ("checked_on", "promo_until"):
+        if before.get(key):
+            before[key] = date.fromisoformat(before[key])
+    done = c.execute(update(item_links_t).where(item_links_t.c.id == row.ref_id, item_links_t.c.user_id == user_id)
+                     .values(**before, updated_at=func.now())).rowcount
+    return "undone" if done else "gone"
+
+
+def _drop_routine(c, user_id: str, row) -> str:
+    done = c.execute(delete(routines_t).where(routines_t.c.id == row.ref_id, routines_t.c.user_id == user_id)).rowcount
+    return "undone" if done else "gone"
+
+
+def _put_back_routine(c, user_id: str, row) -> str:
+    done = c.execute(update(routines_t).where(routines_t.c.id == row.ref_id, routines_t.c.user_id == user_id)
+                     .values(**row.before, updated_at=func.now())).rowcount
+    return "undone" if done else "gone"
+
+
 _UNDO = {"wishlist_add": _drop_wishlist, "target_change": _put_back_target, "target_count": _put_back_link,
          "target_uncount": _put_back_link,
          "look_add": _drop_look, "condition_set": _put_back_item, "item_add": _drop_new_item,
          "item_edit": _put_back_fields, "item_bought": _put_back_fields, "profile_change": _put_back_profile,
-         "measurement_add": _put_back_measurement, "target_add": _drop_target, "look_change": _put_back_look}
+         "measurement_add": _put_back_measurement, "target_add": _drop_target, "look_change": _put_back_look,
+         "item_state": _put_back_fields, "wear_add": _drop_wears, "link_add": _drop_link, "link_change": _put_back_link_row,
+         "routine_add": _drop_routine, "routine_change": _put_back_routine}
 
 
 def undo(user_id: str, write_id: int, now: Optional[datetime] = None) -> Dict[str, Any]:

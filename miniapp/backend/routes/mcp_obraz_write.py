@@ -15,6 +15,10 @@ Routes under the gate `mcp_obraz_write_gate` (Bearer required, a token of its ow
   • `POST /api/mcp/obraz/write/measurement` — a value of a known measure type;
   • `POST /api/mcp/obraz/write/target/add` — a new plan point;
   • `POST /api/mcp/obraz/write/look/edit` — a look's fields or its whole formula;
+  • `POST /api/mcp/obraz/write/item/state` — archive a thing, reject a wanted one, bring one back (#443);
+  • `POST /api/mcp/obraz/write/wear` — «Надела»: a thing or a whole look on a day;
+  • `POST /api/mcp/obraz/write/link` and `…/link/edit` — a shop link of a thing, and its price, dates or verdict;
+  • `POST /api/mcp/obraz/write/routine` and `…/routine/edit` — a care routine and its steps;
   • `POST /api/mcp/obraz/write/undo` — undo one change of THIS token, not older than 7 days (the same function as the
     «Отменить» button in Nexus).
 No deletes, no payments. No LLM. Texts of things never reach the logs or alerts: on an error only
@@ -25,7 +29,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from datetime import date
-from typing import Any, Callable, Dict, List, Literal, Optional
+from typing import Annotated, Any, Callable, Dict, List, Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
@@ -35,7 +39,8 @@ from core.bot_notify import notify_user
 from core.mcp_memory import McpMemoryError
 from core.mcp_tasks import DailyLimiter
 from core.repos import pg_obraz_mcp_repo as writes
-from core.repos.obraz_tables import CURRENCIES, ITEM_CONDITIONS, ITEM_TYPES, PROFILE_SECTIONS, SEASONS
+from core.repos.obraz_tables import (CURRENCIES, ITEM_AVAILABILITY, ITEM_CONDITIONS, ITEM_ROLES, ITEM_STATES, ITEM_TYPES,
+                                    MEASURE_UNITS, PROFILE_SECTIONS, SCHEDULE_KINDS, SEASONS, VERDICTS)
 from core.user_manager import get_user_id
 from miniapp.backend.auth import current_user_id
 from miniapp.backend.mcp_obraz_write_auth import mcp_obraz_write_gate
@@ -112,6 +117,9 @@ _Season = Literal[SEASONS]                                 # type: ignore[valid-
 _Line = lambda n: Field(default=None, max_length=n)       # noqa: E731
 
 
+_Tag = Annotated[str, Field(min_length=1, max_length=40)]
+
+
 class ThingFields(_Body):
     brand: Optional[str] = _Line(120)
     color: Optional[str] = _Line(80)
@@ -124,6 +132,17 @@ class ThingFields(_Body):
     why_this: Optional[str] = _Line(2000)
     replace_when: Optional[str] = _Line(1000)
     notes: Optional[str] = _Line(4000)
+    # #443: the rest of a thing's own fields
+    availability: Optional[Literal[ITEM_AVAILABILITY]] = None    # type: ignore[valid-type]
+    role: Optional[Literal[ITEM_ROLES]] = None                    # type: ignore[valid-type]
+    composition: Optional[str] = _Line(8000)
+    volume: Optional[str] = _Line(60)
+    usage_frequency: Optional[str] = _Line(120)
+    opened_on: Optional[date] = None
+    expires_on: Optional[date] = None
+    areas: Optional[List[_Tag]] = Field(default=None, max_length=20)
+    cat_risk: Optional[List[_Tag]] = Field(default=None, max_length=20)
+    routine_order: Optional[int] = Field(default=None, ge=1, le=999)
 
 
 class ItemBody(ThingFields):
@@ -134,7 +153,9 @@ class ItemBody(ThingFields):
     purchased_on: Optional[date] = None
 
 
-_Clearable = Literal[tuple(f for f in writes.EDITABLE_ITEM_FIELDS if f not in ("name", "type"))]  # type: ignore[valid-type]
+# the public name of the purchase price is `price`, as in `item` and `item/bought`
+_CLEARABLE = tuple("price" if f == "purchase_price" else f for f in writes.CLEARABLE_ITEM_FIELDS)
+_Clearable = Literal[_CLEARABLE]                           # type: ignore[valid-type]
 
 
 class ItemEditBody(ThingFields):
@@ -142,7 +163,80 @@ class ItemEditBody(ThingFields):
     name: Optional[str] = Field(default=None, min_length=1, max_length=200)
     type: Optional[_Type] = None
     priority: Optional[int] = Field(default=None, ge=1, le=3)
-    clear: Optional[List[_Clearable]] = Field(default=None, max_length=len(writes.EDITABLE_ITEM_FIELDS))
+    purchased_on: Optional[date] = None
+    price: Optional[float] = Field(default=None, ge=0)
+    currency: Optional[_Currency] = None
+    purchase_no: Optional[int] = Field(default=None, ge=1, le=100_000)
+    clear: Optional[List[_Clearable]] = Field(default=None, max_length=len(_CLEARABLE))
+
+
+class StateBody(_Body):
+    item_id: int = Field(ge=1)
+    state: Literal[ITEM_STATES]                             # type: ignore[valid-type]
+
+
+class WearBody(_Body):
+    item_id: Optional[int] = Field(default=None, ge=1)
+    look_id: Optional[int] = Field(default=None, ge=1)
+    worn_on: Optional[date] = None
+
+
+_Verdict = Literal[VERDICTS]                               # type: ignore[valid-type]
+
+
+class LinkBody(_Body):
+    item_id: int = Field(ge=1)
+    url: str = Field(min_length=1, max_length=2000)
+    shop: Optional[str] = _Line(120)
+    price: Optional[float] = Field(default=None, ge=0)
+    currency: Optional[_Currency] = None
+    checked_on: Optional[date] = None
+    promo_until: Optional[date] = None
+    verdict: Optional[_Verdict] = None
+    verdict_reason: Optional[str] = _Line(1000)
+
+
+class LinkEditBody(_Body):
+    link_id: int = Field(ge=1)
+    url: Optional[str] = Field(default=None, min_length=1, max_length=2000)
+    shop: Optional[str] = _Line(120)
+    price: Optional[float] = Field(default=None, ge=0)
+    currency: Optional[_Currency] = None
+    checked_on: Optional[date] = None
+    promo_until: Optional[date] = None
+    verdict: Optional[_Verdict] = None
+    verdict_reason: Optional[str] = _Line(1000)
+    clear: Optional[List[Literal["shop", "price", "checked_on", "promo_until", "verdict_reason"]]] = Field(
+        default=None, max_length=5)
+
+
+class StepBody(_Body):
+    text: str = Field(min_length=1, max_length=300)
+    item_id: Optional[int] = Field(default=None, ge=1)
+
+
+_Schedule = Literal[SCHEDULE_KINDS]                        # type: ignore[valid-type]
+
+
+class RoutineFields(_Body):
+    periodicity: Optional[str] = _Line(120)
+    schedule_kind: Optional[_Schedule] = None
+    every_n_days: Optional[int] = Field(default=None, ge=1, le=3650)
+    condition: Optional[str] = _Line(500)
+    notes: Optional[str] = _Line(4000)
+
+
+class RoutineBody(RoutineFields):
+    name: str = Field(min_length=1, max_length=200)
+    steps: List[StepBody] = Field(min_length=1, max_length=40)
+
+
+class RoutineEditBody(RoutineFields):
+    routine_id: int = Field(ge=1)
+    name: Optional[str] = Field(default=None, min_length=1, max_length=200)
+    steps: Optional[List[StepBody]] = Field(default=None, min_length=1, max_length=40)
+    clear: Optional[List[Literal["periodicity", "schedule_kind", "every_n_days", "condition", "notes"]]] = Field(
+        default=None, max_length=5)
 
 
 class BoughtBody(_Body):
@@ -166,6 +260,7 @@ class MeasurementBody(_Body):
     value: float = Field(gt=0)
     measured_on: Optional[date] = None
     note: Optional[str] = _Line(300)
+    unit: Optional[Literal[tuple(MEASURE_UNITS)]] = None      # type: ignore[valid-type]  # creates a missing type (#443)
 
 
 class TargetAddBody(_Body):
@@ -300,6 +395,39 @@ async def mcp_look_edit(body: LookEditBody, tg_id: int = Depends(current_user_id
     if body.entries is not None:
         values["entries"] = [e.model_dump() for e in body.entries]
     return await _write("look_change", tg_id, lambda u: ow.change_look(u, body.look_id, **values))
+
+
+@router.post("/mcp/obraz/write/item/state", dependencies=[Depends(mcp_obraz_write_gate)])
+async def mcp_item_state(body: StateBody, tg_id: int = Depends(current_user_id)) -> Dict[str, Any]:
+    return await _write("item_state", tg_id, lambda u: ow.set_state(u, body.item_id, state=body.state))
+
+
+@router.post("/mcp/obraz/write/wear", dependencies=[Depends(mcp_obraz_write_gate)])
+async def mcp_wear(body: WearBody, tg_id: int = Depends(current_user_id)) -> Dict[str, Any]:
+    return await _write("wear_add", tg_id, lambda u: ow.add_wear(u, **body.model_dump()))
+
+
+@router.post("/mcp/obraz/write/link", dependencies=[Depends(mcp_obraz_write_gate)])
+async def mcp_link(body: LinkBody, tg_id: int = Depends(current_user_id)) -> Dict[str, Any]:
+    values = body.model_dump(exclude={"item_id"})
+    return await _write("link_add", tg_id, lambda u: ow.add_link(u, body.item_id, **values))
+
+
+@router.post("/mcp/obraz/write/link/edit", dependencies=[Depends(mcp_obraz_write_gate)])
+async def mcp_link_edit(body: LinkEditBody, tg_id: int = Depends(current_user_id)) -> Dict[str, Any]:
+    values = body.model_dump(exclude={"link_id"}, exclude_none=True)
+    return await _write("link_change", tg_id, lambda u: ow.change_link(u, body.link_id, **values))
+
+
+@router.post("/mcp/obraz/write/routine", dependencies=[Depends(mcp_obraz_write_gate)])
+async def mcp_routine(body: RoutineBody, tg_id: int = Depends(current_user_id)) -> Dict[str, Any]:
+    return await _write("routine_add", tg_id, lambda u: ow.add_routine(u, **body.model_dump(exclude_none=True)))
+
+
+@router.post("/mcp/obraz/write/routine/edit", dependencies=[Depends(mcp_obraz_write_gate)])
+async def mcp_routine_edit(body: RoutineEditBody, tg_id: int = Depends(current_user_id)) -> Dict[str, Any]:
+    values = body.model_dump(exclude={"routine_id"}, exclude_none=True)
+    return await _write("routine_change", tg_id, lambda u: ow.change_routine(u, body.routine_id, **values))
 
 
 @router.post("/mcp/obraz/write/undo", dependencies=[Depends(mcp_obraz_write_gate)])

@@ -4,7 +4,7 @@ All names are invented (Тучка, Пончик); tokens are test-only."""
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from unittest.mock import AsyncMock
 
 import pytest
@@ -112,7 +112,8 @@ def test_the_gate_guards_exactly_the_write_routes_and_the_read_token_opens_none(
     gated = sorted(r.path for r in app.routes if isinstance(r, APIRoute) and has_gate(r.dependant))
     assert gated == sorted(f"{BASE}{p}" for p in ("/wishlist", "/target", "/target/count", "/target/uncount", "/look", "/condition", "/undo",
                                                    "/item", "/item/edit", "/item/bought", "/profile", "/measurement",
-                                                   "/target/add", "/look/edit"))
+                                                   "/target/add", "/look/edit", "/item/state", "/wear", "/link",
+                                                   "/link/edit", "/routine", "/routine/edit"))
     assert TestClient(app).post("/api/mcp/obraz/wardrobe", json={}, headers=H).status_code == 401
     assert TestClient(app).get("/api/obraz/items", headers=H).status_code in (401, 403)
 
@@ -407,3 +408,141 @@ def test_the_read_answer_names_looks_and_profile_sections():
     data = wardrobe(MARK, WardrobeScope.from_setting(None), parts=["profile", "looks"])
     assert [l["id"] for l in data["looks"]] == [look["id"]]
     assert [p["key"] for p in data["profile"]] == ["palette"]
+
+
+# ── #443: every field, state, «Надела», shop links, routines, a new measure type ──
+
+def test_care_fields_and_availability_are_set_cleared_and_put_back(env):
+    shampoo = thing(type="care", name=f"Шампунь {W}", availability="out", purchase_price="700", currency="RUB")
+    r = post("/item/edit", {"item_id": shampoo["id"], "availability": "in_stock", "volume": "250 мл",
+                            "areas": ["волосы"], "opened_on": "2026-12-20", "routine_order": 1, "role": "primary",
+                            "composition": "вода, ПАВ", "cat_risk": ["ядовито"], "price": 750, "purchased_on": "2026-12-20"})
+    assert r.status_code == 200, r.text
+    assert set(r.json()["changed"]) == {"availability", "volume", "areas", "opened_on", "routine_order", "role",
+                                        "composition", "cat_risk", "purchase_price", "purchased_on"}
+    now = repo.get_item(MARK, shampoo["id"])
+    assert (now["availability"], now["volume"], now["areas"], str(now["opened_on"]), now["role"]) == \
+        ("in_stock", "250 мл", ["волосы"], "2026-12-20", "primary")
+    assert float(now["purchase_price"]) == 750.0 and "наличие" in env.await_args.args[1]
+    post("/undo", {"undo_id": r.json()["undo_id"]})
+    back = repo.get_item(MARK, shampoo["id"])
+    assert (back["availability"], back["volume"], back["areas"], back["opened_on"], back["role"]) == ("out", None, [], None, None)
+    assert float(back["purchase_price"]) == 700.0 and back["purchased_on"] is None
+    cleared = post("/item/edit", {"item_id": shampoo["id"], "clear": ["availability", "price", "cat_risk"]})
+    assert cleared.status_code == 200, cleared.text
+    gone = repo.get_item(MARK, shampoo["id"])
+    assert (gone["availability"], gone["purchase_price"], gone["cat_risk"]) == (None, None, [])
+    assert post("/item/edit", {"item_id": shampoo["id"], "clear": ["currency"]}).status_code == 422
+    assert post("/item/edit", {"item_id": shampoo["id"], "availability": "lots"}).status_code == 422
+
+
+def test_a_new_thing_takes_care_fields_too():
+    r = post("/item", {"name": f"Маска {W}", "type": "care", "availability": "running_low", "areas": ["лицо"],
+                       "expires_on": "2027-06-01"})
+    assert r.status_code == 200, r.text
+    item = repo.get_item(MARK, r.json()["id"])
+    assert (item["availability"], item["areas"], str(item["expires_on"])) == ("running_low", ["лицо"], "2027-06-01")
+
+
+def test_a_wanted_thing_is_rejected_and_brought_back_and_never_bought_by_a_state(env):
+    wanted = thing(name=f"Ненужная {W}", state="wishlist", priority=2)
+    r = post("/item/state", {"item_id": wanted["id"], "state": "rejected"})
+    assert r.status_code == 200, r.text
+    assert repo.get_item(MARK, wanted["id"])["state"] == "rejected"
+    assert "отказалась" in env.await_args.args[1]
+    post("/undo", {"undo_id": r.json()["undo_id"]})
+    assert repo.get_item(MARK, wanted["id"])["state"] == "wishlist"
+    assert post("/item/state", {"item_id": wanted["id"], "state": "owned"}).json()["detail"]["code"] == "use_bought"
+    assert post("/item/state", {"item_id": wanted["id"], "state": "wishlist"}).json()["detail"]["code"] == "same_state"
+    old = thing(name=f"Старая {W}", condition="discard")
+    archived = post("/item/state", {"item_id": old["id"], "state": "archived"})
+    assert repo.get_item(MARK, old["id"])["state"] == "archived"
+    post("/undo", {"undo_id": archived.json()["undo_id"]})
+    back = repo.get_item(MARK, old["id"])
+    assert (back["state"], back["condition"]) == ("owned", "discard")
+    assert post("/item/state", {"item_id": old["id"], "state": "gone"}).status_code == 422
+
+
+def test_a_wear_mark_for_a_thing_or_a_look_is_undone_without_touching_older_marks():
+    from core.repos import pg_obraz_wear_repo as wears
+    coat, boots = thing(name=f"Пальто {W}"), thing(name=f"Ботинки {W}", type="shoes")
+    wanted = thing(name=f"Шарф {W}", state="wishlist")
+    look = repo.create_look(MARK, {"title": f"Город {W}"}, [{"item_id": coat["id"]}, {"item_id": boots["id"]},
+                                                          {"item_id": wanted["id"]}])
+    day = date(2026, 12, 19)
+    wears.mark_worn(MARK, coat["id"], day, date(2026, 12, 20))
+    r = post("/wear", {"look_id": look["id"], "worn_on": "2026-12-19"})
+    assert r.status_code == 200, r.text
+    assert (r.json()["marked"], r.json()["already"]) == (1, 1)
+    counts = lambda: {i: w["count"] for i, w in wears.wear_counts(MARK).items()}  # noqa: E731
+    assert counts() == {coat["id"]: 1, boots["id"]: 1}
+    post("/undo", {"undo_id": r.json()["undo_id"]})
+    assert counts() == {coat["id"]: 1}
+    one = post("/wear", {"item_id": boots["id"]})
+    assert one.status_code == 200 and counts() == {coat["id"]: 1, boots["id"]: 1}
+    post("/undo", {"undo_id": one.json()["undo_id"]})
+    assert counts() == {coat["id"]: 1}
+    assert post("/wear", {"item_id": wanted["id"]}).json()["detail"]["code"] == "not_owned"
+    assert post("/wear", {"item_id": coat["id"], "look_id": look["id"]}).status_code == 422
+    assert post("/wear", {}).status_code == 422
+    assert post("/wear", {"item_id": coat["id"], "worn_on": "2099-01-01"}).status_code == 422
+
+
+def test_a_shop_link_is_added_changed_and_both_are_undone(env):
+    body = thing(name=f"Боди {W}", state="wishlist")
+    r = post("/link", {"item_id": body["id"], "url": "https://shop.example/body", "shop": "Тучка-шоп", "price": 4990,
+                       "verdict": "fits"})
+    assert r.status_code == 200, r.text
+    link, = repo.links_of(MARK, [body["id"]])[body["id"]]
+    assert (link["shop"], float(link["price"]), link["verdict"], link["trust"]) == ("Тучка-шоп", 4990.0, "fits", "ai_generated")
+    assert "shop.example" not in env.await_args.args[1]
+    changed = post("/link/edit", {"link_id": link["id"], "price": 3990, "promo_until": "2026-12-31",
+                                  "clear": ["shop"]})
+    assert changed.status_code == 200, changed.text
+    now, = repo.links_of(MARK, [body["id"]])[body["id"]]
+    assert (float(now["price"]), str(now["promo_until"]), now["shop"]) == (3990.0, "2026-12-31", None)
+    post("/undo", {"undo_id": changed.json()["undo_id"]})
+    back, = repo.links_of(MARK, [body["id"]])[body["id"]]
+    assert (float(back["price"]), back["promo_until"], back["shop"]) == (4990.0, None, "Тучка-шоп")
+    post("/undo", {"undo_id": r.json()["undo_id"]})
+    assert repo.links_of(MARK, [body["id"]])[body["id"]] == []
+    assert post("/link", {"item_id": body["id"], "url": "ftp://x"}).status_code == 422
+    assert post("/link/edit", {"link_id": 999999999, "price": 1}).status_code == 404
+    other = thing(user=OTHER_MARK, name="Чужая")
+    assert post("/link", {"item_id": other["id"], "url": "https://shop.example/x"}).status_code == 404
+
+
+def test_a_routine_is_added_rewritten_and_both_are_undone():
+    cream = thing(type="care", name=f"Крем {W}")
+    r = post("/routine", {"name": f"Вечер {W}", "steps": [{"text": "умыться"}, {"text": "крем", "item_id": cream["id"]}],
+                          "schedule_kind": "daily_pm"})
+    assert r.status_code == 200, r.text
+    routine, = repo.list_routines(MARK)
+    assert ([s["text"] for s in routine["steps"]], routine["trust"]) == (["умыться", "крем"], "ai_generated")
+    changed = post("/routine/edit", {"routine_id": routine["id"], "steps": [{"text": "только крем", "item_id": cream["id"]}],
+                                     "condition": "если сухо", "clear": ["schedule_kind"]})
+    assert changed.status_code == 200, changed.text
+    now, = repo.list_routines(MARK)
+    assert ([s["text"] for s in now["steps"]], now["condition"], now["schedule_kind"]) == (["только крем"], "если сухо", None)
+    post("/undo", {"undo_id": changed.json()["undo_id"]})
+    back, = repo.list_routines(MARK)
+    assert ([s["text"] for s in back["steps"]], back["condition"], back["schedule_kind"]) == (["умыться", "крем"], None, "daily_pm")
+    post("/undo", {"undo_id": r.json()["undo_id"]})
+    assert repo.list_routines(MARK) == []
+    assert post("/routine", {"name": "x", "steps": []}).status_code == 422
+    assert post("/routine/edit", {"routine_id": 999999999, "notes": "x"}).status_code == 404
+    other = thing(user=OTHER_MARK, name="Чужой крем", type="care")
+    assert post("/routine", {"name": "x", "steps": [{"text": "a", "item_id": other["id"]}]}).status_code == 404
+
+
+def test_a_measurement_with_a_unit_creates_its_type_and_the_undo_removes_both():
+    r = post("/measurement", {"name": f"Обхват запястья {W}", "value": 16, "unit": "см", "measured_on": "2026-12-20"})
+    assert r.status_code == 200, r.text
+    kind, = [t for t in repo.list_measure_types(MARK) if t["name"] == f"Обхват запястья {W}"]
+    assert [float(m["value"]) for m in repo.list_measurements(MARK, kind["id"])] == [16.0]
+    post("/undo", {"undo_id": r.json()["undo_id"]})
+    assert [t for t in repo.list_measure_types(MARK) if t["name"] == f"Обхват запястья {W}"] == []
+    known = repo.add_measure_type(MARK, f"Шея {W}", "см")
+    assert post("/measurement", {"name": f"Шея {W}", "value": 36, "unit": "мм"}).status_code == 422
+    assert post("/measurement", {"name": f"Шея {W}", "value": 36, "unit": "см"}).status_code == 200
+    assert len(repo.list_measurements(MARK, known["id"])) == 1

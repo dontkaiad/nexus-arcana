@@ -36,13 +36,23 @@ _ACTION_WORDS = {
     "item_add": "добавил вещь", "item_edit": "поправил вещь", "item_bought": "отметил купленной",
     "profile_change": "поправил профиль", "measurement_add": "записал мерку", "target_add": "добавил пункт плана",
     "look_change": "поправил образ",
+    "item_state": "перенёс вещь", "wear_add": "отметил «Надела»", "link_add": "добавил ссылку на магазин",
+    "link_change": "поправил ссылку на магазин", "routine_add": "добавил уход", "routine_change": "поправил уход",
 }
 _FIELD_WORDS = {
     "name": "название", "type": "вид", "brand": "бренд", "color": "цвет", "size": "размер", "material": "материал",
     "seasons": "сезоны", "wear_notes": "как носить", "care_notes": "уход", "usage_notes": "как пользоваться",
     "why_this": "почему она", "replace_when": "когда заменить", "notes": "заметки", "priority": "приоритет",
     "title": "название", "scenario": "сценарий", "weather": "погода", "entries": "состав",
+    "availability": "наличие", "role": "роль", "composition": "состав", "volume": "объём", "opened_on": "вскрыто",
+    "expires_on": "годен до", "areas": "область", "usage_frequency": "частота", "routine_order": "порядок в рутине",
+    "cat_risk": "кот-риск", "purchased_on": "дата покупки", "purchase_price": "цена", "currency": "валюта",
+    "purchase_no": "номер покупки", "shop": "магазин", "url": "адрес", "price": "цена", "checked_on": "дата цены",
+    "promo_until": "акция до", "verdict": "вердикт", "verdict_reason": "почему", "steps": "шаги",
+    "periodicity": "как часто", "schedule_kind": "расписание", "every_n_days": "раз в N дней", "condition": "условие",
 }
+_STATE_WORDS = {"owned": "в «есть»", "wishlist": "в вишлист", "archived": "в архив", "rejected": "в «отказалась»"}
+_AVAILABILITY_WORDS = {"in_stock": "есть", "running_low": "заканчивается", "out": "закончилось"}
 _CONDITION_WORDS = {"in_use": "носится", "repair": "в починке", "discard": "на выброс", "keepsake": "память", "selling": "продаю"}
 
 
@@ -169,7 +179,8 @@ def set_condition(user_id: str, item_id: int, *, condition: str, sale_price: Opt
 
 
 _TEXT_FIELDS = ("name", "brand", "color", "size", "material", "wear_notes", "care_notes", "usage_notes", "why_this",
-                "replace_when", "notes")
+                "replace_when", "notes", "composition", "volume", "usage_frequency")
+_TEXT_LISTS = ("areas", "cat_risk")
 
 
 def _thing_values(values: Dict[str, Any]) -> Dict[str, Any]:
@@ -178,7 +189,12 @@ def _thing_values(values: Dict[str, Any]) -> Dict[str, Any]:
     for key, value in values.items():
         if value is None:
             continue
-        out[key] = line(value, key) if key in _TEXT_FIELDS else value
+        if key in _TEXT_FIELDS:
+            out[key] = line(value, key)
+        elif key in _TEXT_LISTS:
+            out[key] = [x for x in (line(v, key) for v in value) if x]
+        else:
+            out[key] = value
     return out
 
 
@@ -203,20 +219,152 @@ def add_item(user_id: str, *, name: str, type: str, price: Optional[float] = Non
     return {"id": item["id"], "undo_id": res["write_id"], "similar": similar, "_text": f"«{item['name']}»"}
 
 
-def edit_item(user_id: str, item_id: int, *, clear: Optional[List[str]] = None, **fields: Any) -> Dict[str, Any]:
+def edit_item(user_id: str, item_id: int, *, clear: Optional[List[str]] = None, price: Optional[float] = None,
+              **fields: Any) -> Dict[str, Any]:
+    """Fields of a thing. `price` is the purchase price; `currency` may change alone. `clear` names fields to empty
+    (`price` for the purchase price)."""
     values = _thing_values(fields)
-    for key in clear or []:
-        if key in ("name", "type"):
-            raise McpMemoryError(422, "bad_clear", "name and type cannot be cleared")
+    if price is not None:
+        values["purchase_price"] = price
+    for name in clear or []:
+        key = "purchase_price" if name == "price" else name
+        if key in ("name", "type", "currency"):
+            raise McpMemoryError(422, "bad_clear", "name, type and currency cannot be cleared")
         if key in values:
-            raise McpMemoryError(422, "bad_clear", f"{key} is both set and cleared")
-        values[key] = [] if key == "seasons" else None
+            raise McpMemoryError(422, "bad_clear", f"{name} is both set and cleared")
+        values[key] = [] if key in writes.LIST_ITEM_FIELDS else None
     if not values:
         raise McpMemoryError(422, "nothing_to_change", "give a field to set or to clear")
     res = _run(writes.edit_item, user_id, item_id, values)
     item = res["item"]
     words = ", ".join(_FIELD_WORDS.get(k, k) for k in values)
     return {"id": item["id"], "undo_id": res["write_id"], "changed": sorted(values), "_text": f"«{item['name']}»: {words}"}
+
+
+def set_state(user_id: str, item_id: int, *, state: str) -> Dict[str, Any]:
+    try:
+        res = writes.set_state(user_id, item_id, state)
+    except ValueError as e:
+        if str(e) == "use bought":
+            raise McpMemoryError(409, "use_bought", "a wanted thing becomes owned through item/bought")
+        if str(e) == "same state":
+            raise McpMemoryError(409, "same_state", "the thing is already in this state")
+        raise _repo_error(e)
+    except repo.NotFound as e:
+        raise _repo_error(e)
+    item = res["item"]
+    return {"id": item["id"], "undo_id": res["write_id"], "state": state,
+            "_text": f"«{item['name']}» {_STATE_WORDS.get(state, state)}"}
+
+
+def add_wear(user_id: str, *, item_id: Optional[int] = None, look_id: Optional[int] = None,
+             worn_on: Optional[date] = None) -> Dict[str, Any]:
+    if (item_id is None) == (look_id is None):
+        raise McpMemoryError(422, "bad_wear", "give item_id or look_id, one of them")
+    today = repo.home_today()
+    try:
+        res = writes.add_wear(user_id, worn_on or today, today, item_id=item_id, look_id=look_id)
+    except ValueError as e:
+        if str(e) == "only an owned thing can be worn":
+            raise McpMemoryError(409, "not_owned", "only an owned thing can be worn")
+        if str(e) == "nothing in the look to wear":
+            raise McpMemoryError(409, "nothing_to_wear", "the look has no owned thing")
+        raise _repo_error(e)
+    except repo.NotFound as e:
+        raise _repo_error(e)
+    day = res["worn_on"].isoformat()
+    return {"id": item_id or look_id, "undo_id": res["write_id"], "worn_on": day, "marked": res["marked"],
+            "already": res["already"], "_text": f"«{res['name']}», {day}"}
+
+
+def add_link(user_id: str, item_id: int, *, url: str, shop: Optional[str] = None, price: Optional[float] = None,
+             currency: Optional[str] = None, checked_on: Optional[date] = None, promo_until: Optional[date] = None,
+             verdict: Optional[str] = None, verdict_reason: Optional[str] = None) -> Dict[str, Any]:
+    values: Dict[str, Any] = {"url": url, "shop": line(shop, "shop"), "verdict_reason": line(verdict_reason, "verdict_reason"),
+                              "checked_on": checked_on, "promo_until": promo_until, "verdict": verdict}
+    values = {k: v for k, v in values.items() if v is not None}
+    if price is not None:
+        values.update(price=price, currency=currency or "RUB")
+    elif currency is not None:
+        raise McpMemoryError(422, "bad_value", "currency goes only with price")
+    res = _run(writes.add_link, user_id, item_id, values)
+    return {"id": res["link"]["id"], "undo_id": res["write_id"], "_text": f"«{res['item_name']}»"}
+
+
+_LINK_CLEARABLE = ("shop", "price", "checked_on", "promo_until", "verdict_reason")
+
+
+def change_link(user_id: str, link_id: int, *, clear: Optional[List[str]] = None, **fields: Any) -> Dict[str, Any]:
+    values: Dict[str, Any] = {}
+    for key, value in fields.items():
+        if value is None:
+            continue
+        values[key] = line(value, key) if key in ("shop", "verdict_reason") else value
+    for key in clear or []:
+        if key not in _LINK_CLEARABLE:
+            raise McpMemoryError(422, "bad_clear", f"{key} cannot be cleared")
+        if key in values:
+            raise McpMemoryError(422, "bad_clear", f"{key} is both set and cleared")
+        values[key] = None
+    if not values:
+        raise McpMemoryError(422, "nothing_to_change", "give a field to set or to clear")
+    res = _run(writes.change_link, user_id, link_id, values)
+    words = ", ".join(_FIELD_WORDS.get(k, k) for k in values)
+    return {"id": link_id, "undo_id": res["write_id"], "changed": sorted(values), "_text": f"«{res['item_name']}»: {words}"}
+
+
+def _steps(steps: Optional[List[Dict[str, Any]]]) -> Optional[List[Dict[str, Any]]]:
+    if steps is None:
+        return None
+    clean = []
+    for step in steps:
+        words = line(step.get("text"), "step")
+        if not words:
+            raise McpMemoryError(422, "bad_step", "each step has text")
+        clean.append({"text": words, **({"item_id": int(step["item_id"])} if step.get("item_id") else {})})
+    if not clean:
+        raise McpMemoryError(422, "bad_step", "a routine has at least one step")
+    return clean
+
+
+def _routine_values(fields: Dict[str, Any]) -> Dict[str, Any]:
+    values: Dict[str, Any] = {}
+    for key in ("name", "periodicity", "notes", "condition"):
+        if fields.get(key) is not None:
+            values[key] = line(fields[key], key)
+    for key in ("schedule_kind", "every_n_days"):
+        if fields.get(key) is not None:
+            values[key] = fields[key]
+    if fields.get("steps") is not None:
+        values["steps"] = _steps(fields["steps"])
+    return values
+
+
+def add_routine(user_id: str, **fields: Any) -> Dict[str, Any]:
+    values = _routine_values(fields)
+    if not values.get("name"):
+        raise McpMemoryError(422, "bad_name", "name is empty")
+    res = _run(writes.add_routine, user_id, values)
+    return {"id": res["routine"]["id"], "undo_id": res["write_id"], "_text": f"«{res['routine']['name']}»"}
+
+
+def change_routine(user_id: str, routine_id: int, *, clear: Optional[List[str]] = None, **fields: Any) -> Dict[str, Any]:
+    values = _routine_values(fields)
+    if "name" in values and not values["name"]:
+        raise McpMemoryError(422, "bad_name", "name is empty")
+    for key in clear or []:
+        if key not in ("periodicity", "notes", "condition", "schedule_kind", "every_n_days"):
+            raise McpMemoryError(422, "bad_clear", f"{key} cannot be cleared")
+        if key in values:
+            raise McpMemoryError(422, "bad_clear", f"{key} is both set and cleared")
+        values[key] = None
+    if not values:
+        raise McpMemoryError(422, "nothing_to_change", "give a field to set or to clear")
+    res = _run(writes.change_routine, user_id, routine_id, values)
+    if res is None:
+        raise McpMemoryError(404, "not_found", "routine not found")
+    words = ", ".join(_FIELD_WORDS.get(k, k) for k in values)
+    return {"id": routine_id, "undo_id": res["write_id"], "_text": f"«{res['routine']['name']}»: {words}"}
 
 
 def mark_bought(user_id: str, item_id: int, *, price: Optional[float] = None, currency: Optional[str] = None,
@@ -257,12 +405,12 @@ def change_profile(user_id: str, section: str, *, text: Optional[str] = None, ad
 
 
 def add_measurement(user_id: str, *, name: str, value: float, measured_on: Optional[date] = None,
-                    note: Optional[str] = None) -> Dict[str, Any]:
+                    note: Optional[str] = None, unit: Optional[str] = None) -> Dict[str, Any]:
     name = line(name, "name")
     if not name:
         raise McpMemoryError(422, "bad_name", "name is empty")
     try:
-        res = writes.add_measurement(user_id, name, value, measured_on or repo.home_today(), line(note, "note"))
+        res = writes.add_measurement(user_id, name, value, measured_on or repo.home_today(), line(note, "note"), unit)
     except repo.NotFound:
         raise McpMemoryError(404, "no_measure_type", "no such measure type in the Atelier")
     except ValueError as e:
