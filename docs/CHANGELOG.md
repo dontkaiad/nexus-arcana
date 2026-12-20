@@ -9,6 +9,8 @@ Lists vN.x, Memory vN.x).
 ## [Unreleased]
 
 ### Changed
+- 🪞 Образы в ателье показывают свои вещи в ряд: фото, где оно есть, иначе кружок цвета; сценарий, повторяющий название, не дублируется ([#436]).
+- 🪞 Гардероб для kai-mcp: вещь, которую ни разу не надевали, считается «не носит 60+ дней» только через 60 дней после покупки или внесения, а не сразу после импорта ([#437]).
 - 🪞 Ателье в бренд-коде ([#434]): фон void black, текст цвета кости, линии хаки, бирюза только как акцент, кнопки teal; шрифты Inter и JetBrains Mono, Pirata One только для латинского имени в боковой панели. В профиле текст раздела показывает Markdown-таблицы и жирный, строка палитры «Роль: цвет, цвет (где)» показывает кружок каждого цвета; названия цветов бренда по-английски и по-русски получают свои кружки.
 
 ### Added
@@ -329,6 +331,8 @@ Lists vN.x, Memory vN.x).
 [#414]: https://github.com/dontkaiad/nexus-arcana/issues/414
 [#420]: https://github.com/dontkaiad/nexus-arcana/issues/420
 [#424]: https://github.com/dontkaiad/nexus-arcana/issues/424
+[#437]: https://github.com/dontkaiad/nexus-arcana/issues/437
+[#436]: https://github.com/dontkaiad/nexus-arcana/issues/436
 [#434]: https://github.com/dontkaiad/nexus-arcana/issues/434
 [#432]: https://github.com/dontkaiad/nexus-arcana/issues/432
 [#429]: https://github.com/dontkaiad/nexus-arcana/issues/429

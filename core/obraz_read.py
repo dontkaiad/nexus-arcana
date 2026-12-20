@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
 from typing import Any, Dict, Iterable, List, Optional
 
 from core.repos import pg_obraz_repo as repo
@@ -220,14 +220,27 @@ def _plan(user_id: str) -> List[Dict[str, Any]]:
     return open_ + done
 
 
+def _since(item: Dict[str, Any]) -> date:
+    """Since when the thing is hers: the purchase day if known, else the day it was entered. A thing entered last week
+    and never worn is not «unused for 60 days» yet."""
+    if item.get("purchased_on"):
+        return item["purchased_on"]
+    created = item.get("created_at")
+    return created.date() if isinstance(created, datetime) else date.min
+
+
 def _wears(user_id: str, worn: Dict[int, Dict[str, Any]], today: date) -> Dict[str, Any]:
-    """Most worn, and things in use never worn or not worn for 60+ days: what hangs unused."""
+    """Most worn, and things in use not worn for 60+ days (never worn counts from the day the thing became hers):
+    what hangs unused."""
     items = {i["id"]: i for i in repo.list_items(user_id, state="owned") if view_state(i) == "owned"}
     worn_rows = sorted(((iid, w) for iid, w in worn.items() if iid in items),
                        key=lambda pair: (-pair[1]["count"], pair[0]))
     most = [{"name": items[iid]["name"], "times": w["count"], "last": w["last"].isoformat()} for iid, w in worn_rows[:20]]
-    idle = [i for i in items.values() if i["type"] in ("clothing", "shoes", "jewelry", "accessory")
-            and (i["id"] not in worn or (today - worn[i["id"]]["last"]).days >= 60)]
+    def unused(i: Dict[str, Any]) -> bool:
+        last = worn[i["id"]]["last"] if i["id"] in worn else _since(i)
+        return (today - last).days >= 60
+
+    idle = [i for i in items.values() if i["type"] in ("clothing", "shoes", "jewelry", "accessory") and unused(i)]
     idle.sort(key=lambda i: (i["id"] in worn, worn.get(i["id"], {}).get("last") or date.min, -i["id"]))
     return {
         "marked_days_total": sum(w["count"] for w in worn.values()),
