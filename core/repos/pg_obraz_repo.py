@@ -887,7 +887,7 @@ def list_looks(user_id: str) -> List[Dict[str, Any]]:
             "position": entry["position"], "purchase_no": entry["purchase_no"], "free_text": entry["free_text"],
             "item": None if item is None else {
                 "id": item["id"], "name": item["name"], "type": item["type"], "state": item["state"],
-                "color": item["color"], "purchase_no": item["purchase_no"],
+                "color": item["color"], "purchase_no": item["purchase_no"], "photo_public_id": item["photo_public_id"],
                 **{k: item["cost"][k] for k in ("price", "currency", "rub")}},
         })
     for look in looks:
