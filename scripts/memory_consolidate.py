@@ -34,7 +34,7 @@ from core.repos import pg_memory_consolidate_repo as repo  # noqa: E402
 from core.repos import pg_memory_taxonomy_repo  # noqa: E402
 
 MODELS = {"5.5": models.HAIKU_NEW, "4.5": models.HAIKU_DEFAULT}
-MAX_OUTPUT = 16000
+MAX_OUTPUT = 32000
 
 
 def price(model: str, tokens_in: int, tokens_out: int) -> float:

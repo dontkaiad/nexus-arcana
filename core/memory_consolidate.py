@@ -23,7 +23,7 @@ from core.self_dedup import polarity
 
 SELF, PERSON, CAT = "self", "person", "cat"
 MAX_SELF = 60                                 # facts in one chunk of the owner
-MAX_CARD = 120                                # a card of a person or a cat goes whole up to this
+MAX_CARD = 300                                # a card of a person or a cat goes whole: history needs all of it
 DROP_APP, CARE_ITEM, CARE_ROUTINE = "drop.app", "atelier.care_item", "atelier.care_routine"
 FEELINGS = "relationships.feelings"
 # nothing of these may be dropped by paraphrase: every word of the source stays
