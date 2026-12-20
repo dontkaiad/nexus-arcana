@@ -267,9 +267,11 @@ obraz_look_items = Table(
     *_stamps(),
 )
 
-# Changes an agent made over the MCP write token (#414, migration e5a7c9b1d346): `before` is what the undo puts back,
-# null when the change created the row. The undo works only on these rows, once, for 7 days.
-MCP_WRITE_ACTIONS = ("wishlist_add", "target_change", "target_count", "look_add", "condition_set")
+# Changes an agent made over the MCP write token (#414, migration e5a7c9b1d346; more actions #432, b4d6f8a0c2e3):
+# `before` is what the undo puts back, null when the change created the row. The undo works only on these rows, once,
+# for 7 days.
+MCP_WRITE_ACTIONS = ("wishlist_add", "target_change", "target_count", "look_add", "condition_set",
+                     "item_add", "item_edit", "item_bought", "profile_change", "measurement_add", "target_add", "look_change")
 obraz_mcp_writes = Table(
     "obraz_mcp_writes", metadata,
     _id(), _owner(),

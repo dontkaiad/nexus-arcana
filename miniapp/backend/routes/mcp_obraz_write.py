@@ -7,15 +7,23 @@ Routes under the gate `mcp_obraz_write_gate` (Bearer required, a token of its ow
   • `POST /api/mcp/obraz/write/target/count` — count a thing towards a plan target;
   • `POST /api/mcp/obraz/write/look` — a look from her things or words;
   • `POST /api/mcp/obraz/write/condition` — an owned thing's condition (selling with price and place);
+  • `POST /api/mcp/obraz/write/item` — a thing she already has (#432);
+  • `POST /api/mcp/obraz/write/item/edit` — fields of a thing, set or cleared;
+  • `POST /api/mcp/obraz/write/item/bought` — a wishlist thing becomes owned;
+  • `POST /api/mcp/obraz/write/profile` — a profile section: entries added or removed, text replaced;
+  • `POST /api/mcp/obraz/write/measurement` — a value of a known measure type;
+  • `POST /api/mcp/obraz/write/target/add` — a new plan point;
+  • `POST /api/mcp/obraz/write/look/edit` — a look's fields or its whole formula;
   • `POST /api/mcp/obraz/write/undo` — undo one change of THIS token, not older than 7 days (the same function as the
     «Отменить» button in Nexus).
-No deletes, no owned things created, no payments. No LLM. Texts of things never reach the logs or alerts: on an error only
+No deletes, no payments. No LLM. Texts of things never reach the logs or alerts: on an error only
 the exception type is logged, the log group gets the action and an id. The owner gets «🪞 Claude …» with an undo button.
 """
 from __future__ import annotations
 
 import asyncio
 import logging
+from datetime import date
 from typing import Any, Callable, Dict, List, Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -25,7 +33,8 @@ from core import obraz_write as ow
 from core.bot_notify import notify_user
 from core.mcp_memory import McpMemoryError
 from core.mcp_tasks import DailyLimiter
-from core.repos.obraz_tables import CURRENCIES, ITEM_CONDITIONS, ITEM_TYPES, SEASONS
+from core.repos import pg_obraz_mcp_repo as writes
+from core.repos.obraz_tables import CURRENCIES, ITEM_CONDITIONS, ITEM_TYPES, PROFILE_SECTIONS, SEASONS
 from core.user_manager import get_user_id
 from miniapp.backend.auth import current_user_id
 from miniapp.backend.mcp_obraz_write_auth import mcp_obraz_write_gate
@@ -91,6 +100,84 @@ class ConditionBody(_Body):
     sale_price: Optional[float] = Field(default=None, ge=0)
     sale_currency: Optional[_Currency] = None
     sale_where: Optional[str] = Field(default=None, max_length=120)
+
+
+_Season = Literal[SEASONS]                                 # type: ignore[valid-type]
+_Line = lambda n: Field(default=None, max_length=n)       # noqa: E731
+
+
+class ThingFields(_Body):
+    brand: Optional[str] = _Line(120)
+    color: Optional[str] = _Line(80)
+    size: Optional[str] = _Line(60)
+    material: Optional[str] = _Line(200)
+    seasons: Optional[List[_Season]] = None
+    wear_notes: Optional[str] = _Line(2000)
+    care_notes: Optional[str] = _Line(2000)
+    usage_notes: Optional[str] = _Line(2000)
+    why_this: Optional[str] = _Line(2000)
+    replace_when: Optional[str] = _Line(1000)
+    notes: Optional[str] = _Line(4000)
+
+
+class ItemBody(ThingFields):
+    name: str = Field(min_length=1, max_length=200)
+    type: _Type
+    price: Optional[float] = Field(default=None, ge=0)
+    currency: Optional[_Currency] = None
+    purchased_on: Optional[date] = None
+
+
+_Clearable = Literal[tuple(f for f in writes.EDITABLE_ITEM_FIELDS if f not in ("name", "type"))]  # type: ignore[valid-type]
+
+
+class ItemEditBody(ThingFields):
+    item_id: int = Field(ge=1)
+    name: Optional[str] = Field(default=None, min_length=1, max_length=200)
+    type: Optional[_Type] = None
+    priority: Optional[int] = Field(default=None, ge=1, le=3)
+    clear: Optional[List[_Clearable]] = Field(default=None, max_length=len(writes.EDITABLE_ITEM_FIELDS))
+
+
+class BoughtBody(_Body):
+    item_id: int = Field(ge=1)
+    price: Optional[float] = Field(default=None, ge=0)
+    currency: Optional[_Currency] = None
+    purchased_on: Optional[date] = None
+    size: Optional[str] = _Line(60)
+    color: Optional[str] = _Line(80)
+
+
+class ProfileBody(_Body):
+    section: Literal[PROFILE_SECTIONS]                       # type: ignore[valid-type]
+    text: Optional[str] = _Line(4000)
+    add: Optional[List[str]] = Field(default=None, max_length=20)
+    remove: Optional[List[str]] = Field(default=None, max_length=20)
+
+
+class MeasurementBody(_Body):
+    name: str = Field(min_length=1, max_length=40)
+    value: float = Field(gt=0)
+    measured_on: Optional[date] = None
+    note: Optional[str] = _Line(300)
+
+
+class TargetAddBody(_Body):
+    category: str = Field(min_length=1, max_length=80)
+    need: int = Field(ge=1, le=1000)
+    spec: Optional[str] = _Line(500)
+    note: Optional[str] = _Line(1000)
+    type: Optional[_Type] = None
+
+
+class LookEditBody(_Body):
+    look_id: int = Field(ge=1)
+    title: Optional[str] = Field(default=None, min_length=1, max_length=200)
+    entries: Optional[List[EntryBody]] = Field(default=None, min_length=1, max_length=ow.LOOK_ENTRIES_MAX)
+    scenario: Optional[str] = _Line(1000)
+    seasons: Optional[List[_Season]] = None
+    weather: Optional[str] = _Line(200)
+    notes: Optional[str] = _Line(2000)
 
 
 class UndoBody(_Body):
@@ -161,6 +248,47 @@ async def mcp_look(body: LookBody, tg_id: int = Depends(current_user_id)) -> Dic
 async def mcp_condition(body: ConditionBody, tg_id: int = Depends(current_user_id)) -> Dict[str, Any]:
     values = body.model_dump(exclude={"item_id"})
     return await _write("condition_set", tg_id, lambda u: ow.set_condition(u, body.item_id, **values))
+
+
+@router.post("/mcp/obraz/write/item", dependencies=[Depends(mcp_obraz_write_gate)])
+async def mcp_item(body: ItemBody, tg_id: int = Depends(current_user_id)) -> Dict[str, Any]:
+    return await _write("item_add", tg_id, lambda u: ow.add_item(u, **body.model_dump(exclude_none=True)))
+
+
+@router.post("/mcp/obraz/write/item/edit", dependencies=[Depends(mcp_obraz_write_gate)])
+async def mcp_item_edit(body: ItemEditBody, tg_id: int = Depends(current_user_id)) -> Dict[str, Any]:
+    values = body.model_dump(exclude={"item_id"}, exclude_none=True)
+    return await _write("item_edit", tg_id, lambda u: ow.edit_item(u, body.item_id, **values))
+
+
+@router.post("/mcp/obraz/write/item/bought", dependencies=[Depends(mcp_obraz_write_gate)])
+async def mcp_item_bought(body: BoughtBody, tg_id: int = Depends(current_user_id)) -> Dict[str, Any]:
+    values = body.model_dump(exclude={"item_id"}, exclude_none=True)
+    return await _write("item_bought", tg_id, lambda u: ow.mark_bought(u, body.item_id, **values))
+
+
+@router.post("/mcp/obraz/write/profile", dependencies=[Depends(mcp_obraz_write_gate)])
+async def mcp_profile(body: ProfileBody, tg_id: int = Depends(current_user_id)) -> Dict[str, Any]:
+    values = body.model_dump(exclude={"section"}, exclude_none=True)
+    return await _write("profile_change", tg_id, lambda u: ow.change_profile(u, body.section, **values))
+
+
+@router.post("/mcp/obraz/write/measurement", dependencies=[Depends(mcp_obraz_write_gate)])
+async def mcp_measurement(body: MeasurementBody, tg_id: int = Depends(current_user_id)) -> Dict[str, Any]:
+    return await _write("measurement_add", tg_id, lambda u: ow.add_measurement(u, **body.model_dump(exclude_none=True)))
+
+
+@router.post("/mcp/obraz/write/target/add", dependencies=[Depends(mcp_obraz_write_gate)])
+async def mcp_target_add(body: TargetAddBody, tg_id: int = Depends(current_user_id)) -> Dict[str, Any]:
+    return await _write("target_add", tg_id, lambda u: ow.add_target(u, **body.model_dump(exclude_none=True)))
+
+
+@router.post("/mcp/obraz/write/look/edit", dependencies=[Depends(mcp_obraz_write_gate)])
+async def mcp_look_edit(body: LookEditBody, tg_id: int = Depends(current_user_id)) -> Dict[str, Any]:
+    values = body.model_dump(exclude={"look_id", "entries"}, exclude_none=True)
+    if body.entries is not None:
+        values["entries"] = [e.model_dump() for e in body.entries]
+    return await _write("look_change", tg_id, lambda u: ow.change_look(u, body.look_id, **values))
 
 
 @router.post("/mcp/obraz/write/undo", dependencies=[Depends(mcp_obraz_write_gate)])
