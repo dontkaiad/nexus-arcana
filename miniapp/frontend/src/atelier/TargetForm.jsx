@@ -42,6 +42,11 @@ export default function TargetForm({ target, type, onClose, onSaved }) {
           placeholder="без раздела" options={choices(TYPES, "без раздела")} />
         <Field label="Что именно" wide><textarea rows={2} value={form.spec} onChange={set("spec")} maxLength={500} /></Field>
         <Field label="Заметка" wide><textarea rows={2} value={form.note} onChange={set("note")} maxLength={1000} /></Field>
+        {!isNew && target.attrs?.links_note ? (
+          <Field label="Заметка из импорта" hint="сотри, если устарела" wide>
+            <textarea rows={2} value={form.links_note} onChange={set("links_note")} maxLength={1000} />
+          </Field>
+        ) : null}
         {isNew ? null : (
           <div className="field field-wide">
             <ConfirmButton className="btn btn-danger" confirm="Удалить пункт? Вещи останутся"

@@ -346,3 +346,4 @@ a.tag, button.tag { min-height: 44px; }
 .guide-text ul, .guide-text ol { margin: 0 0 8px; padding-left: 20px; }
 .guide-text li::marker { color: var(--accent); }
 .service { padding: 10px 0; border-bottom: 1px solid var(--line); }
+.similar { padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r); gap: 6px; }

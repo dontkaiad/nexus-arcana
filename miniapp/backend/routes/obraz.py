@@ -143,6 +143,7 @@ class TargetBody(_Body):
     spec: Optional[str] = None
     target_qty: Optional[int] = None
     note: Optional[str] = None
+    links_note: Optional[str] = None            # the import's second note; null removes it
     type: Optional[str] = None
 
 
@@ -233,6 +234,15 @@ async def create_item(body: ItemBody, user_id: str = Depends(_owner),
     today, _ = await today_user_tz(tg_id)
     await asyncio.to_thread(obraz_rates.fix_purchase_rates, user_id, created["id"], today)
     return created
+
+
+@router.get("/obraz/items/similar")
+async def similar_items(name: str = Query(..., max_length=200), type: Optional[str] = None,
+                        color: Optional[str] = Query(None, max_length=80), exclude: Optional[int] = None,
+                        user_id: str = Depends(_owner)) -> Dict[str, Any]:
+    """Things she already has or wants that look like the one about to be added (before a second copy)."""
+    rows = await _run(repo.similar_items, user_id, name, type=type, color=color, exclude_id=exclude)
+    return {"total": len(rows), "items": rows}
 
 
 @router.get("/obraz/items/{item_id}")

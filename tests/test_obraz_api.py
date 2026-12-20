@@ -368,3 +368,34 @@ def test_a_thing_for_sale_does_not_count_towards_the_plan():
     base = {"state": "owned", "availability": None, "role": None}
     assert repo._on_hand({**base, "condition": "in_use"})
     assert not repo._on_hand({**base, "condition": "selling"})
+
+
+def test_similar_things_are_found_before_a_copy_is_added(api):
+    make = lambda **kw: repo.create_item(MARK, {"type": "clothing", **kw})
+    bomber = make(name="Бомбер хаки оверсайз", color="хаки")
+    make(name="Чёрная футболка", color="чёрный")
+    make(name="Белая футболка", color="белый")
+    make(name="Старый бомбер", state="archived")
+    boots = repo.create_item(MARK, {"type": "shoes", "name": "Бомбер-ботинки"})
+
+    found = api.get("/api/obraz/items/similar", params={"name": "хаки бомбер", "type": "clothing"}).json()["items"]
+    assert [i["id"] for i in found] == [bomber["id"]]                  # archived and another type are left out
+    assert [i["name"] for i in repo.similar_items(MARK, "Кожаную куртку")] == []
+    make(name="Кожаная куртка")
+    assert [i["name"] for i in repo.similar_items(MARK, "кожаную куртку")] == ["Кожаная куртка"]   # word forms meet
+    tees = repo.similar_items(MARK, "футболка", type="clothing", color="чёрный")
+    assert [t["name"] for t in tees][:1] == ["Чёрная футболка"]       # the colour puts the same one first
+    assert "Белая футболка" not in [t["name"] for t in repo.similar_items(MARK, "Чёрная футболка", color="чёрный")]
+    assert api.get("/api/obraz/items/similar", params={"name": "хаки бомбер", "type": "clothing", "exclude": bomber["id"]}).json()["items"] == []
+    assert api.get("/api/obraz/items/similar", params={"name": "и в"}).json()["items"] == []
+    assert api.get("/api/obraz/items/similar", params={"name": "x", "type": "spaceship"}).status_code == 422
+    assert boots["id"] not in [i["id"] for i in found]
+
+
+def test_the_imports_note_on_a_target_is_edited_and_removed(api):
+    target = repo.create_target(MARK, {"category": "Верхняя одежда", "target_qty": 2, "attrs": {"links_note": "устарело", "x": 1}})
+    url = f"/api/obraz/targets/{target['id']}"
+    changed = api.patch(url, json={"links_note": "две куртки, одна дублёнка"}).json()
+    assert changed["attrs"] == {"links_note": "две куртки, одна дублёнка", "x": 1} and changed["source_id"] is None
+    assert api.patch(url, json={"links_note": None}).json()["attrs"] == {"x": 1}
+    assert api.patch(url, json={"links_note": "x" * 1001}).status_code == 422

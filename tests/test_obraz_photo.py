@@ -307,3 +307,21 @@ async def test_a_captioned_photo_skips_the_receipt_parser():
         await nexus_bot.handle_photo(msg, user_id=MARK)
     receipt.assert_not_awaited()
     start.assert_awaited_once_with(msg, MARK, "file-4", "в гардероб")
+
+
+@pytest.mark.asyncio
+async def test_the_preview_names_a_similar_thing_already_there(cloud):
+    from nexus.handlers import atelier_photo as h
+
+    repo.create_item(MARK, {"type": "clothing", "name": "Бомбер хаки оверсайз", "color": "хаки"})
+    msg = MagicMock()
+    msg.from_user = SimpleNamespace(id=1)
+    msg.answer = AsyncMock()
+    msg.bot = _callback("x").bot
+    seen = {"is_item": True, "type": "clothing", "name": "Бомбер хаки", "color": "хаки"}
+    with patch("core.claude_client.ask_claude_vision", AsyncMock(return_value=json.dumps(seen))):
+        await h.start(msg, MARK, "file-1", "в ателье")
+    text = msg.answer.await_args.args[0]
+    assert "Похожее уже есть" in text and "«Бомбер хаки оверсайз»" in text
+    assert len(repo.list_items(MARK)) == 1                             # still nothing written
+    assert "Похожее" not in h.preview_text({"type": "shoes", "name": "Ботинки"}, [])

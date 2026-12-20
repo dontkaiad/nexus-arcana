@@ -657,6 +657,7 @@ export function formFromTarget(target, type = "clothing") {
   return {
     category: source.category || "", spec: source.spec || "", note: source.note || "",
     target_qty: target ? String(source.target_qty) : "1", type: target ? source.type || "" : type,
+    links_note: source.attrs?.links_note || "",
   };
 }
 
@@ -668,7 +669,9 @@ export function targetPayload(form, target = null) {
   if (!Number.isInteger(qty) || qty < 1 || qty > 1000) return { error: "Сколько нужно — целое число от 1 до 1000" };
   const full = { category, spec: form.spec.trim() || null, target_qty: qty, note: form.note.trim() || null, type: form.type || null };
   if (!target) return { body: full };
-  const body = Object.fromEntries(Object.entries(full).filter(([key, value]) => value !== (target[key] ?? null)));
+  full.links_note = (form.links_note || "").trim() || null;
+  const current = { ...target, links_note: target.attrs?.links_note ?? null };
+  const body = Object.fromEntries(Object.entries(full).filter(([key, value]) => value !== (current[key] ?? null)));
   return Object.keys(body).length ? { body } : { error: "Ничего не изменилось" };
 }
 
@@ -749,11 +752,8 @@ export const shortageText = (target) => (isMet(target)
   ? `есть ${target.have} из ${target.target_qty}`
   : `нет ${target.target_qty - target.have} из ${target.target_qty}`);
 
-/** A target's notes: the owner's own note; the import's note on its links only while she has written none. */
-export function targetNotes(target) {
-  if (target.note) return [target.note];
-  return target.attrs?.links_note ? [target.attrs.links_note] : [];
-}
+/** A target's notes: her own note, then the import's note on its links (both editable in the target's editor). */
+export const targetNotes = (target) => [target.note, target.attrs?.links_note].filter(Boolean);
 
 // ── looks and routines made by hand ──────────────────────────────────────────
 
@@ -860,4 +860,19 @@ export function mdBlocks(markdown) {
   }
   flush();
   return blocks;
+}
+
+// ── similar things: a warning before a copy ──────────────────────────────────
+
+/** «Боди чёрное (вишлист), Боди хаки» for a warning; a wanted thing says so. */
+export const similarText = (items) => items.map((i) => (i.state === "wishlist" ? `${i.name} (вишлист)` : i.name)).join(", ");
+
+/** The query of GET /items/similar for what the form is about to add; "" when there is no name to compare. */
+export function similarQuery(form) {
+  const name = String(form.name || "").trim();
+  if (!name) return "";
+  const params = new URLSearchParams({ name });
+  if (form.type) params.set("type", form.type);
+  if (String(form.color || "").trim()) params.set("color", form.color.trim());
+  return `?${params.toString()}`;
 }

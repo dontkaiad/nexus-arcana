@@ -381,7 +381,7 @@ test("the plan goes by the parts of the Atelier, a target without one last", () 
 
 test("a target is made and changed from the form", () => {
   const fresh = formFromTarget(null, "jewelry");
-  assert.deepEqual(fresh, { category: "", spec: "", note: "", target_qty: "1", type: "jewelry" });
+  assert.deepEqual(fresh, { category: "", spec: "", note: "", target_qty: "1", type: "jewelry", links_note: "" });
   assert.equal(targetPayload(fresh).error, "Нужно название");
   assert.match(targetPayload({ ...fresh, category: "Серьги", target_qty: "0" }).error, /от 1 до 1000/);
   assert.match(targetPayload({ ...fresh, category: "Серьги", target_qty: "1001" }).error, /от 1 до 1000/);
@@ -389,7 +389,7 @@ test("a target is made and changed from the form", () => {
     { category: "Серьги", spec: null, target_qty: 3, note: null, type: "jewelry" });
   const stored = { id: 7, category: "Носки", spec: "чёрные", target_qty: 7, note: null, type: null };
   const form = formFromTarget(stored);
-  assert.deepEqual(form, { category: "Носки", spec: "чёрные", note: "", target_qty: "7", type: "" });
+  assert.deepEqual(form, { category: "Носки", spec: "чёрные", note: "", target_qty: "7", type: "", links_note: "" });
   assert.equal(targetPayload(form, stored).error, "Ничего не изменилось");
   assert.deepEqual(targetPayload({ ...form, target_qty: "10", type: "clothing", spec: "" }, stored).body,
     { spec: null, target_qty: 10, type: "clothing" });
@@ -467,7 +467,7 @@ test("the season switch is kept between visits and falls back to off", () => {
   assert.equal(readSeasonOn(null), false);
 });
 
-test("the plan: what is missing first, met points apart, the import's link note only without her own note", () => {
+test("the plan: what is missing first, met points apart, both notes", () => {
   const plan = [
     { id: 1, have: 1, target_qty: 3, note: null, attrs: { links_note: "старое" } },
     { id: 2, have: 2, target_qty: 2, note: "моя", attrs: { links_note: "старое" } },
@@ -478,7 +478,7 @@ test("the plan: what is missing first, met points apart, the import's link note 
   assert.equal(shortageText(plan[0]), "нет 2 из 3");
   assert.equal(shortageText(plan[1]), "есть 2 из 2");
   assert.deepEqual(targetNotes(plan[0]), ["старое"]);
-  assert.deepEqual(targetNotes(plan[1]), ["моя"]);
+  assert.deepEqual(targetNotes(plan[1]), ["моя", "старое"]);
   assert.deepEqual(targetNotes(plan[2]), []);
 });
 
@@ -519,4 +519,25 @@ test("guides by category, the uncategorised last; markdown becomes plain blocks"
     { kind: "p", text: "цитата <b>x</b>" },
   ]);
   assert.deepEqual(mdBlocks(""), []);
+});
+
+// ── #410, #411 ───────────────────────────────────────────────────────────────
+import { similarQuery, similarText } from "../src/atelier/logic.js";
+
+test("the similar-things check asks by name, type and colour, and names a wanted thing", () => {
+  assert.equal(similarQuery({ name: " ", type: "clothing" }), "");
+  assert.equal(decodeURIComponent(similarQuery({ name: "Бомбер хаки", type: "clothing", color: " хаки " })),
+    "?name=Бомбер+хаки&type=clothing&color=хаки");
+  assert.equal(similarQuery({ name: "Боди", type: "", color: "" }), "?name=%D0%91%D0%BE%D0%B4%D0%B8");
+  assert.equal(similarText([{ name: "Боди", state: "owned" }, { name: "Боди хаки", state: "wishlist" }]), "Боди, Боди хаки (вишлист)");
+});
+
+test("the import's note on a target is edited, removed, and sent only when it changed", () => {
+  const target = { id: 1, category: "Верх", spec: null, target_qty: 2, note: null, type: "clothing", attrs: { links_note: "старое" } };
+  const form = formFromTarget(target);
+  assert.equal(form.links_note, "старое");
+  assert.equal(targetPayload(form, target).error, "Ничего не изменилось");
+  assert.deepEqual(targetPayload({ ...form, links_note: " " }, target).body, { links_note: null });
+  assert.deepEqual(targetPayload({ ...form, links_note: "новое" }, target).body, { links_note: "новое" });
+  assert.deepEqual(targetNotes({ note: "моя", attrs: { links_note: "из импорта" } }), ["моя", "из импорта"]);
 });

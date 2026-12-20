@@ -963,6 +963,8 @@ def _target_change(values: Dict[str, Any]) -> Dict[str, Any]:
         out["note"] = _block(values["note"], 1000)
     if "type" in values:
         out["type"] = _choice(values["type"], ITEM_TYPES, "type", optional=True)
+    if "links_note" in values:                  # lives in attrs; update_target merges it there
+        out["links_note"] = _block(values["links_note"], 1000)
     if not out:
         raise ValueError("nothing to change")
     return out
@@ -1003,6 +1005,14 @@ def update_target(user_id: str, target_id: int, values: Dict[str, Any]) -> Optio
             return None
         if "category" in vals or "spec" in vals:
             _check_target_free(c, user_id, vals.get("category", row.category), vals.get("spec", row.spec), target_id)
+        if "links_note" in vals:
+            attrs = dict(row.attrs or {})
+            note = vals.pop("links_note")
+            if note:
+                attrs["links_note"] = note
+            else:
+                attrs.pop("links_note", None)
+            vals["attrs"] = attrs
         return _row(c.execute(update(targets_t).where(targets_t.c.id == target_id).values(
             **vals, import_key=_frozen_key(row), source_id=None, trust="stated", updated_at=func.now(),
         ).returning(targets_t)).one())
@@ -1270,3 +1280,63 @@ def lookup(user_id: str, query: str, limit: int = 50) -> List[Dict[str, Any]]:
     sql = text(f"SELECT * FROM obraz_items WHERE user_id = :u AND {' AND '.join(clauses)} ORDER BY id DESC LIMIT :l")
     with get_engine().connect() as c:
         return [_row(r) for r in c.execute(sql, params)]
+
+
+# ── similar things: a warning before a second copy is added ──────────────────
+# Things come from the Atelier form, the import and the Nexus photo flow; each asks here before it adds one.
+
+_WORD = re.compile(r"\w+")
+_STOP = frozenset({"и", "с", "со", "на", "в", "во", "из", "для", "без", "по", "под", "от"})
+_SIMILAR_STATES = ("owned", "wishlist")
+
+
+def _stems(name: Optional[str]) -> set:
+    """The words of a name cut to five letters, so «кожаная куртка» meets «кожаную куртку»."""
+    return {w[:5] for w in _WORD.findall(_fold(name or "")) if len(w) > 1 and w not in _STOP}
+
+
+def _similar_score(name: str, stems: set, color: Optional[str], row: Dict[str, Any]) -> Optional[float]:
+    theirs = _stems(row["name"])
+    if not stems or not theirs:
+        return None
+    share = len(stems & theirs) / min(len(stems), len(theirs))
+    contains = _fold(name) in _fold(row["name"]) or _fold(row["name"]) in _fold(name)
+    same_color = bool(color and row.get("color")) and _fold(color.strip()) == _fold(row["color"].strip())
+    other_color = bool(color and row.get("color")) and not same_color
+    # two colours named and different: only one name inside the other still counts (a black and a white tee differ)
+    if other_color and share < 1 and not contains:
+        return None
+    if share < 0.5 and not contains:
+        return None
+    return share + (0.5 if same_color else 0) + (0.25 if contains else 0)
+
+
+def similar_in(rows: Iterable[Dict[str, Any]], name: Optional[str], *, type: Optional[str] = None,
+               color: Optional[str] = None, exclude_id: Optional[int] = None, limit: int = 3) -> List[Dict[str, Any]]:
+    """Owned and wishlist things among `rows` that look like the one described, closest first, as brief cards.
+    The type must be the same when it is given."""
+    name = " ".join((name or "").split())
+    stems = _stems(name)
+    scored = []
+    for row in rows:
+        if row["state"] not in _SIMILAR_STATES or row["id"] == exclude_id or (type and row["type"] != type):
+            continue
+        score = _similar_score(name, stems, color, row)
+        if score is not None:
+            scored.append((score, row))
+    scored.sort(key=lambda pair: (-pair[0], -pair[1]["id"]))
+    return [{k: row[k] for k in ("id", "name", "type", "state", "color", "brand")} for _, row in scored[:max(0, limit)]]
+
+
+def similar_items(user_id: str, name: Optional[str], *, type: Optional[str] = None, color: Optional[str] = None,
+                  exclude_id: Optional[int] = None, limit: int = 3, conn=None) -> List[Dict[str, Any]]:
+    if type is not None:
+        _choice(type, ITEM_TYPES, "type")
+    if not _stems(name):
+        return []
+    q = select(items_t).where(items_t.c.user_id == user_id, items_t.c.state.in_(_SIMILAR_STATES))
+    if type:
+        q = q.where(items_t.c.type == type)
+    with _tx(conn) as c:
+        rows = [_row(r) for r in c.execute(q)]
+    return similar_in(rows, name, type=type, color=color, exclude_id=exclude_id, limit=limit)

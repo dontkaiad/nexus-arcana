@@ -247,7 +247,8 @@ export default function App() {
         </Modal>
       ) : null}
       {form ? (
-        <ItemForm item={form.item} defaults={form.defaults} riskTags={riskTags} materials={materials} onClose={() => setForm(null)} onSaved={saved} onDeleted={deleted} />
+        <ItemForm item={form.item} defaults={form.defaults} riskTags={riskTags} materials={materials} onClose={() => setForm(null)} onSaved={saved} onDeleted={deleted}
+          onOpenItem={(id) => { setForm(null); setSelected(id); }} />
       ) : null}
     </div>
   );

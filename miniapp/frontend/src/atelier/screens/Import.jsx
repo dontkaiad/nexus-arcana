@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { api, loadImport } from "../api.js";
 import {
-  IMPORT_STATUSES, ORIGINS, TARGETS, TARGET_FIELDS, commitError, draftFields, draftTitle, enumFor,
+  IMPORT_STATUSES, ORIGINS, TARGETS, TARGET_FIELDS, commitError, draftFields, draftTitle, enumFor, similarText,
   fieldLabel, linesOf, listFor, listOptions, payloadFromFields, plural, retargetFields, showValue, CURRENCIES, OFFERS, STATES,
   draftState, isThing, placeThing,
 } from "../logic.js";
@@ -211,6 +211,7 @@ function Drafts({ data, materials, filters, setFilters, reload, changed, onShowS
                   <span className="line-name">{draftTitle(row)}</span>
                   <span className="meta">{[TARGETS[row.target_type], titles.get(row.source_id), row.source_ref].filter(Boolean).join(" · ")}</span>
                   {row.error ? <span className="draft-error">Не записалось: {commitError(row.error)}</span> : null}
+                  {row.similar?.length ? <span className="meta accent">похожее уже есть: {similarText(row.similar)}</span> : null}
                 </span>
                 {row.trust === "needs_check" ? <span className="badge">проверить</span> : null}
                 <span className={`badge status-draft-${row.status}`}>{IMPORT_STATUSES[row.status]}</span>
