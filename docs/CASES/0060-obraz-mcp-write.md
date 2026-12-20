@@ -5,7 +5,7 @@
 - **Date:** 2026-12-20
 - **Relates to:** ADR-0055 (wardrobe read over MCP), ADR-0050 and ADR-0049 (an agent's write with a journal and undo), ADR-0039 (daily limiter, bearer-only token, route walk test)
 - **Code conforms to:** `core/obraz_write.py`, `core/repos/pg_obraz_mcp_repo.py`, `core/repos/obraz_tables.py` (`obraz_mcp_writes`),
-  `alembic/versions/d2f4a6c8e013_obraz_mcp_writes.py`, `miniapp/backend/mcp_obraz_write_auth.py`, `miniapp/backend/routes/mcp_obraz_write.py`,
+  `alembic/versions/e5a7c9b1d346_obraz_mcp_writes.py`, `miniapp/backend/mcp_obraz_write_auth.py`, `miniapp/backend/routes/mcp_obraz_write.py`,
   `nexus/handlers/atelier_photo.py` (`on_mcp_undo`), `miniapp/backend/auth.py` and every MCP gate (token separation), `core/config.py`,
   `.env.example`, `tests/test_obraz_mcp_write.py`
 - Update this ADR in the same PR that changes what an agent may change in the wardrobe or how a change is undone.
