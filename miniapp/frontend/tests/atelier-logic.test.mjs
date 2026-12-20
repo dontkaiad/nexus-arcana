@@ -3,7 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import {
-  addTags, bucketOf, chartPoints, colorHex, formFromItem, groupMeasurements, historyOf, itemsWord, matches, money,
+  addTags, bucketOf, chartPoints, colorHex, paletteLine, textBlocks, formFromItem, groupMeasurements, historyOf, itemsWord, matches, money,
   moneyShort, moveIndex, num, parsePrice, payloadFromForm, priceOf, seasonOf, shopFromUrl, today, typeaheadIndex,
   bucketsOf, newItemIn, sectionTypes, commitError, enumFor, fieldLabel, groupRoutines, measureDay, promoText, draftFields, draftTitle, parseCount, retargetFields, payloadFromFields, showValue, showsCare,
   targetCandidates, targetLabel, targetsOfItem, planSections, formFromTarget, targetPayload,
@@ -43,7 +43,7 @@ test("money formatting and parsing", () => {
 });
 
 test("colour words become swatches", () => {
-  assert.equal(colorHex("Чёрный"), "#1A1416");
+  assert.equal(colorHex("Чёрный"), "#121310");
   assert.equal(colorHex("тёмно-зелёный"), "#3E4A33");
   assert.equal(colorHex("серебристый"), "#C9C5BF");
   assert.equal(colorHex("серый"), "#8A8788");
@@ -540,4 +540,27 @@ test("the import's note on a target is edited, removed, and sent only when it ch
   assert.deepEqual(targetPayload({ ...form, links_note: " " }, target).body, { links_note: null });
   assert.deepEqual(targetPayload({ ...form, links_note: "новое" }, target).body, { links_note: "новое" });
   assert.deepEqual(targetNotes({ note: "моя", attrs: { links_note: "из импорта" } }), ["моя", "из импорта"]);
+});
+
+
+test("brand colour names get their swatches; a palette line splits into role, colours and note", () => {
+  assert.equal(colorHex("Void black"), "#0B0C0A");
+  assert.equal(colorHex("Khaki dim"), "#4A4A32");
+  assert.equal(colorHex("Khaki"), "#A9A77C");
+  assert.equal(colorHex("Teal (петроль)"), "#0F7C78");
+  assert.equal(colorHex("серебро"), "#C9C5BF");
+  const line = paletteLine("База: Void black, Khaki, Khaki dim (низ, верхняя одежда, обувь)");
+  assert.equal(line.role, "База");
+  assert.deepEqual(line.colors.map((c) => c.hex), ["#0B0C0A", "#A9A77C", "#4A4A32"]);
+  assert.equal(line.note, "низ, верхняя одежда, обувь");
+  assert.deepEqual(paletteLine("Не берём: Bone и светлое").colors.map((c) => c.name), ["Bone", "светлое"]);
+  assert.deepEqual(paletteLine("хаки").colors.map((c) => c.hex), ["#A9A77C"]);
+});
+
+test("text blocks: a Markdown table becomes rows, bold stays marked, no HTML", () => {
+  const blocks = textBlocks("| Роль | Где |\n|---|---|\n| База | Низ |\n\n**Правило:** чёрное <b>низом</b>");
+  assert.equal(blocks.length, 2);
+  assert.equal(blocks[0].kind, "table");
+  assert.deepEqual(blocks[0].rows.map((r) => r.map((c) => c[0].text)), [["Роль", "Где"], ["База", "Низ"]]);
+  assert.deepEqual(blocks[1].runs, [{ bold: true, text: "Правило:" }, { bold: false, text: " чёрное <b>низом</b>" }]);
 });
