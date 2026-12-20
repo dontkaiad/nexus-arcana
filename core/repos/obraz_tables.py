@@ -20,7 +20,7 @@ ITEM_TYPES = {
 }
 ITEM_STATES = ("owned", "wishlist", "archived", "rejected")    # rejected: a candidate decided against
 ITEM_ROLES = ("primary", "backup", "avoid")
-ITEM_CONDITIONS = ("in_use", "repair", "discard", "keepsake")
+ITEM_CONDITIONS = ("in_use", "repair", "discard", "keepsake", "selling")    # selling: listed for sale
 ITEM_AVAILABILITY = ("in_stock", "running_low", "out")
 SEASONS = ("winter", "spring", "summer", "autumn")
 PRIORITY_MIN, PRIORITY_MAX = 1, 3          # 1 = most wanted
@@ -135,6 +135,9 @@ obraz_items = Table(
     Column("material",        Text),
     Column("role",            Text),
     Column("replace_when",    Text),
+    Column("sale_price",      Numeric(12, 2)),        # asked for a thing being sold (condition «selling»)
+    Column("sale_currency",   Text, nullable=False, server_default=text("'RUB'")),
+    Column("sale_where",      Text),                  # where it is listed, as the owner names it
     _object("attrs"),
     _trust(), _source(),
     *_stamps(),

@@ -102,6 +102,9 @@ class ItemBody(_Body):
     material: Optional[str] = None
     role: Optional[str] = None
     replace_when: Optional[str] = None
+    sale_price: Optional[float] = None
+    sale_currency: Optional[str] = None
+    sale_where: Optional[str] = None
     attrs: Optional[Dict[str, Any]] = None
     trust: Optional[str] = None
 
@@ -140,6 +143,7 @@ class TargetBody(_Body):
     spec: Optional[str] = None
     target_qty: Optional[int] = None
     note: Optional[str] = None
+    links_note: Optional[str] = None            # the import's second note; null removes it
     type: Optional[str] = None
 
 
@@ -147,11 +151,19 @@ class WearBody(_Body):
     worn_on: Optional[date] = None             # the owner's today when absent
 
 
+class LookEntryBody(_Body):
+    item_id: Optional[int] = None
+    purchase_no: Optional[int] = None
+    free_text: Optional[str] = None
+
+
 class LookBody(_Body):
+    title: Optional[str] = None
     scenario: Optional[str] = None
     seasons: Optional[List[str]] = None
     weather: Optional[str] = None
     notes: Optional[str] = None
+    entries: Optional[List[LookEntryBody]] = None     # the whole formula, in order; absent keeps it
 
 
 class RoutineBody(_Body):
@@ -222,6 +234,15 @@ async def create_item(body: ItemBody, user_id: str = Depends(_owner),
     today, _ = await today_user_tz(tg_id)
     await asyncio.to_thread(obraz_rates.fix_purchase_rates, user_id, created["id"], today)
     return created
+
+
+@router.get("/obraz/items/similar")
+async def similar_items(name: str = Query(..., max_length=200), type: Optional[str] = None,
+                        color: Optional[str] = Query(None, max_length=80), exclude: Optional[int] = None,
+                        user_id: str = Depends(_owner)) -> Dict[str, Any]:
+    """Things she already has or wants that look like the one about to be added (before a second copy)."""
+    rows = await _run(repo.similar_items, user_id, name, type=type, color=color, exclude_id=exclude)
+    return {"total": len(rows), "items": rows}
 
 
 @router.get("/obraz/items/{item_id}")
@@ -423,12 +444,20 @@ async def delete_measurement(measurement_id: int, user_id: str = Depends(_owner)
     return {"ok": True}
 
 
-# ── outfit formulas and guides (they come from the import) ───────────────────
+# ── outfit formulas (from the import or by hand) and guides (from the import) ─
 
 @router.get("/obraz/looks")
 async def looks(user_id: str = Depends(_owner)) -> Dict[str, Any]:
     rows = await _run(repo.list_looks, user_id)
     return {"total": len(rows), "looks": rows}
+
+
+@router.post("/obraz/looks", status_code=201)
+async def create_look(body: LookBody, user_id: str = Depends(_owner)) -> Dict[str, Any]:
+    """A look made by hand: it is the owner's, no import changes it."""
+    values = body.sent()
+    entries = values.pop("entries", None) or []
+    return await _run(repo.create_look, user_id, values, entries)
 
 
 @router.get("/obraz/looks/random")
@@ -450,6 +479,12 @@ async def mark_look_worn(look_id: int, body: Optional[WearBody] = None, user_id:
 @router.patch("/obraz/looks/{look_id}")
 async def update_look(look_id: int, body: LookBody, user_id: str = Depends(_owner)) -> Dict[str, Any]:
     return _found(await _run(repo.update_look, user_id, look_id, body.sent()), "look")
+
+
+@router.delete("/obraz/looks/{look_id}")
+async def delete_look(look_id: int, user_id: str = Depends(_owner)) -> Dict[str, Any]:
+    _found(await _run(repo.delete_look, user_id, look_id), "look")
+    return {"ok": True}
 
 
 @router.get("/obraz/guides")

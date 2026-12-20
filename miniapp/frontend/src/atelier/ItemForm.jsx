@@ -1,8 +1,8 @@
 import React, { useEffect, useRef, useState } from "react";
 import { api } from "./api.js";
 import {
-  ALL_YEAR, AREAS, AVAILABILITY, CURRENCIES, CONDITIONS, PRIORITIES, ROLES, SEASONS, STATES, TYPES, addTags, formFromItem,
-  payloadFromForm, showsCare,
+  ALL_YEAR, AREAS, AVAILABILITY, CURRENCIES, CONDITIONS, PRIORITIES, ROLES, SEASONS, STATES, TYPES, addTags,
+  formFromItem, payloadFromForm, showsCare, similarQuery,
 } from "./logic.js";
 import Material from "./Material.jsx";
 import Select, { choices } from "./Select.jsx";
@@ -43,11 +43,13 @@ function CatRisk({ value, known, onChange }) {
 }
 
 /** Create (item = null) or edit an item: every obraz_items field except the photo. */
-export default function ItemForm({ item, defaults, riskTags, materials, onClose, onSaved, onDeleted }) {
+export default function ItemForm({ item, defaults, riskTags, materials, onClose, onSaved, onDeleted, onOpenItem }) {
   const isNew = !item;
   const [form, setForm] = useState(() => formFromItem(item, defaults));
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [similar, setSimilar] = useState(null);          // things like this one, shown once before a new one is added
+  const [checkedFor, setCheckedFor] = useState("");      // the query they were shown for: «add anyway» holds for it
   const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
   const choose = (key) => (value) => setForm((f) => ({ ...f, [key]: value }));
 
@@ -57,6 +59,15 @@ export default function ItemForm({ item, defaults, riskTags, materials, onClose,
     if (problem) return setError(problem);
     setBusy(true);
     setError("");
+    const query = isNew ? similarQuery(form) : "";
+    if (query && query !== checkedFor) {
+      try {
+        const found = (await api(`/items/similar${query}`)).items;
+        setCheckedFor(query);
+        if (found.length) { setSimilar(found); setBusy(false); return undefined; }
+      } catch { /* the warning is a help only: a failed check does not stop the save */ }
+    }
+    setSimilar(null);
     try {
       const saved = await api(isNew ? "/items" : `/items/${item.id}`, { method: isNew ? "POST" : "PATCH", body: payload });
       let notice = "";
@@ -75,7 +86,9 @@ export default function ItemForm({ item, defaults, riskTags, materials, onClose,
 
   const footer = (
     <div className="row">
-      <button type="submit" form="item-form" className="btn btn-fill grow" disabled={busy}>{isNew ? "Добавить" : "Сохранить"}</button>
+      <button type="submit" form="item-form" className="btn btn-fill grow" disabled={busy}>
+        {isNew ? (similar ? "Всё равно добавить" : "Добавить") : "Сохранить"}
+      </button>
       <button type="button" className="btn btn-line" onClick={onClose}>Отмена</button>
     </div>
   );
@@ -84,6 +97,18 @@ export default function ItemForm({ item, defaults, riskTags, materials, onClose,
     <Modal title={isNew ? "Новая вещь" : "Правка вещи"} onClose={onClose} footer={footer} dismissable={false}>
       <form id="item-form" className="form-grid" onSubmit={submit} noValidate>
         <ErrorNote>{error}</ErrorNote>
+        {similar ? (
+          <div className="field field-wide similar" role="alert">
+            <span className="label accent">Похожее уже есть</span>
+            {similar.map((thing) => (
+              <div className="row nowrap" key={thing.id}>
+                <span className="grow min0 line-name">{thing.name}<span className="meta"> · {STATES[thing.state]}</span></span>
+                {onOpenItem ? <button type="button" className="btn btn-line" onClick={() => onOpenItem(thing.id)}>Открыть</button> : null}
+              </div>
+            ))}
+            <span className="meta">Если это другая вещь, нажми «Всё равно добавить».</span>
+          </div>
+        ) : null}
         <Field label="Название" wide><input value={form.name} onChange={set("name")} maxLength={200} required autoFocus={isNew && !form.link_url} /></Field>
         <Select label="Тип" value={form.type} onChange={choose("type")} options={choices(TYPES)} />
         <Select label="Где она" value={form.state} onChange={choose("state")} options={choices(STATES)} />
@@ -93,6 +118,13 @@ export default function ItemForm({ item, defaults, riskTags, materials, onClose,
         {form.state === "owned" || form.state === "archived"
           ? <Select key="condition" label="Состояние" value={form.condition} onChange={choose("condition")} placeholder="по умолчанию" options={choices(CONDITIONS, "по умолчанию")} />
           : null}
+        {(form.state === "owned" || form.state === "archived") && form.condition === "selling" ? (
+          <>
+            <Field label="Цена продажи"><input inputMode="decimal" value={form.sale_price} onChange={set("sale_price")} /></Field>
+            <Select label="Валюта продажи" value={form.sale_currency} onChange={choose("sale_currency")} options={choices(CURRENCIES)} />
+            <Field label="Где выставлена" hint="площадка или кому" wide><input value={form.sale_where} onChange={set("sale_where")} maxLength={120} /></Field>
+          </>
+        ) : null}
         <Select label="Роль" value={form.role} onChange={choose("role")} placeholder="не задана" options={choices(ROLES, "не задана")} />
         <Select label="Наличие" hint="для косметики и расходников" value={form.availability} onChange={choose("availability")}
           placeholder="не отслеживать" options={choices(AVAILABILITY, "не отслеживать")} />

@@ -193,7 +193,23 @@ def list_staging(user_id: str, *, source_id: Optional[int] = None, target_type: 
         q = q.where(staging_t.c.status != "excluded")
     q = q.order_by(staging_t.c.source_id, staging_t.c.id).limit(max(1, min(int(limit), 5000)))
     with get_engine().connect() as c:
-        return [_view(r) for r in c.execute(q)]
+        rows = [_view(r) for r in c.execute(q)]
+        things = [r for r in rows if r["target_type"] in ("item", "wishlist") and r["status"] in ("pending", "approved")]
+        items = _rows(c, items_t, user_id) if things else []
+    for row in things:
+        row["similar"] = _similar_to_draft(items, row["payload"] or {})
+    return rows
+
+
+def _similar_to_draft(items: List[Dict[str, Any]], payload: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """Things already in the Atelier that look like a draft of a thing. One with the very same name is left out: the
+    commit updates that one instead of adding a copy."""
+    name = payload.get("name") if isinstance(payload.get("name"), str) else None
+    color = payload.get("color") if isinstance(payload.get("color"), str) else None
+    kind = payload.get("type") if payload.get("type") in repo.ITEM_TYPES else None
+    if not name:
+        return []
+    return [i for i in repo.similar_in(items, name, type=kind, color=color, limit=4) if not _same(i["name"], name)][:3]
 
 
 def coverage(user_id: str) -> Dict[str, Any]:

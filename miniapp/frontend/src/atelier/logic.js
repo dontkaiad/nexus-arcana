@@ -14,7 +14,7 @@ export const SCHEDULES = {                                           // in the o
 export const SERVICE_KINDS = { salon: "салон", master: "мастер", atelier: "ателье", clinic: "клиника" };
 export const SERVICE_STATUSES = { found: "нашла", contacted: "связалась", used: "пользовалась" };
 export const DATE_PRECISION = { exact: "точная", approx: "примерная" };
-export const CONDITIONS = { in_use: "носится", repair: "в починке", discard: "на выброс", keepsake: "память" };
+export const CONDITIONS = { in_use: "носится", repair: "в починке", discard: "на выброс", keepsake: "память", selling: "продаю" };
 export const AVAILABILITY = { in_stock: "есть", running_low: "заканчивается", out: "нет в наличии" };
 export const SEASONS = { winter: "зима", spring: "весна", summer: "лето", autumn: "осень" };
 export const PRIORITIES = { 1: "высокий", 2: "средний", 3: "низкий" };
@@ -41,7 +41,7 @@ export const GROUPS = {
 };
 export const BUCKETS = [
   { key: "in_use", label: "Носится" }, { key: "repair", label: "В починке" },
-  { key: "discard", label: "На выброс" }, { key: "keepsake", label: "Память" },
+  { key: "discard", label: "На выброс" }, { key: "selling", label: "Продаю" }, { key: "keepsake", label: "Память" },
   { key: "wishlist", label: "Вишлист" }, { key: "archived", label: "Архив" },
 ];
 
@@ -191,6 +191,8 @@ export function formFromItem(item, defaults = {}) {
     routine_order: source.routine_order ? String(source.routine_order) : "",
     purchase_no: source.purchase_no ? String(source.purchase_no) : "", role: source.role || "",
     currency: source.currency || "RUB", link_currency: "RUB",
+    sale_price: source.sale_price === null || source.sale_price === undefined ? "" : String(source.sale_price),
+    sale_currency: source.sale_currency || "RUB", sale_where: source.sale_where || "",
   };
   for (const key of [...TEXT_FIELDS, ...CARE_TEXT]) form[key] = source[key] || "";
   return { ...form, ...defaults };
@@ -282,6 +284,12 @@ export function payloadFromForm(form, { isNew }) {
     const number = parseCount(form.purchase_no);
     if (Number.isNaN(number)) return { error: "Номер покупки — целое число" };
     payload.purchase_no = number;
+  }
+  // the sale fields are shown for a thing being sold and sent only then, so another condition never clears them
+  if ((form.state === "owned" || form.state === "archived") && form.condition === "selling") {
+    const sale = parsePrice(form.sale_price);
+    if (Number.isNaN(sale)) return { error: "Цена продажи — только число" };
+    Object.assign(payload, { sale_price: sale, sale_currency: form.sale_currency, sale_where: form.sale_where.trim() || null });
   }
   // an empty condition is not sent: the server keeps the current one or picks "in use" for an owned item
   if (form.state === "wishlist" || form.state === "rejected") payload.condition = null;
@@ -649,6 +657,7 @@ export function formFromTarget(target, type = "clothing") {
   return {
     category: source.category || "", spec: source.spec || "", note: source.note || "",
     target_qty: target ? String(source.target_qty) : "1", type: target ? source.type || "" : type,
+    links_note: source.attrs?.links_note || "",
   };
 }
 
@@ -660,7 +669,9 @@ export function targetPayload(form, target = null) {
   if (!Number.isInteger(qty) || qty < 1 || qty > 1000) return { error: "Сколько нужно — целое число от 1 до 1000" };
   const full = { category, spec: form.spec.trim() || null, target_qty: qty, note: form.note.trim() || null, type: form.type || null };
   if (!target) return { body: full };
-  const body = Object.fromEntries(Object.entries(full).filter(([key, value]) => value !== (target[key] ?? null)));
+  full.links_note = (form.links_note || "").trim() || null;
+  const current = { ...target, links_note: target.attrs?.links_note ?? null };
+  const body = Object.fromEntries(Object.entries(full).filter(([key, value]) => value !== (current[key] ?? null)));
   return Object.keys(body).length ? { body } : { error: "Ничего не изменилось" };
 }
 
@@ -704,4 +715,164 @@ export function randomLookNote(result) {
   }
   if (!result.rested) return `Все подходящие образы надевались за последние ${daysWord(result.gap)}: этот отдыхал дольше всех.`;
   return "";
+}
+
+// ── a thing being sold ───────────────────────────────────────────────────────
+
+/** «4 500 ₽ · Авито» for a thing being sold, "" for any other. */
+export function saleText(item) {
+  if (item.state !== "owned" || item.condition !== "selling") return "";
+  return [known(item.sale_price) ? money(item.sale_price, item.sale_currency) : "", item.sale_where].filter(Boolean).join(" · ");
+}
+
+// ── the season switch, kept between visits ───────────────────────────────────
+
+export const SEASON_KEY = "atelier.season";
+
+/** The switch as it was left; off when nothing was kept or the storage cannot be read. */
+export function readSeasonOn(storage) {
+  try { return storage?.getItem(SEASON_KEY) === "on"; } catch { return false; }
+}
+
+export function keepSeasonOn(storage, on) {
+  try { storage?.setItem(SEASON_KEY, on ? "on" : "off"); } catch { /* private mode: the switch lives until a reload */ }
+}
+
+// ── the plan: what is missing first ──────────────────────────────────────────
+
+export const isMet = (target) => target.have >= target.target_qty;
+
+/** Open targets (still missing something) and done ones, each in the order they came. */
+export function splitPlan(targets) {
+  return { open: targets.filter((t) => !isMet(t)), done: targets.filter(isMet) };
+}
+
+/** «нет 2 из 3» for an open target, «есть 3 из 3» for a done one. */
+export const shortageText = (target) => (isMet(target)
+  ? `есть ${target.have} из ${target.target_qty}`
+  : `нет ${target.target_qty - target.have} из ${target.target_qty}`);
+
+/** A target's notes: her own note, then the import's note on its links (both editable in the target's editor). */
+export const targetNotes = (target) => [target.note, target.attrs?.links_note].filter(Boolean);
+
+// ── looks and routines made by hand ──────────────────────────────────────────
+
+/** A formula entry in the editor: a thing of hers ({item_id}) or words ({free_text}); a purchase number is kept. */
+function entryOf(entry) {
+  if (entry.item) return { item_id: entry.item.id, free_text: entry.free_text || "" };
+  return { purchase_no: entry.purchase_no ?? null, free_text: entry.free_text || "" };
+}
+
+export function formFromLook(look) {
+  const source = look || { seasons: [], entries: [] };
+  return {
+    title: source.title || "", scenario: source.scenario || "", seasons: [...(source.seasons || [])],
+    weather: source.weather || "", notes: source.notes || "", entries: (source.entries || []).map(entryOf),
+  };
+}
+
+/** Form → body of POST /looks or PATCH /looks/{id} (the whole formula goes every time); {error} when not ready. */
+export function lookPayload(form) {
+  const title = form.title.trim();
+  if (!title) return { error: "Нужно название" };
+  const entries = [];
+  for (const entry of form.entries) {
+    const words = entry.free_text.trim() || null;
+    if (entry.item_id) entries.push({ item_id: entry.item_id, free_text: words });
+    else if (entry.purchase_no) entries.push({ purchase_no: entry.purchase_no, free_text: words });
+    else if (words) entries.push({ free_text: words });
+  }
+  if (!entries.length) return { error: "Добавь в образ хотя бы одну вещь" };
+  return {
+    body: {
+      title, scenario: form.scenario.trim() || null, seasons: form.seasons, weather: form.weather.trim() || null,
+      notes: form.notes.trim() || null, entries,
+    },
+  };
+}
+
+export function formFromRoutine(routine) {
+  const source = routine || {};
+  return {
+    name: source.name || "", schedule_kind: source.schedule_kind || "",
+    every_n_days: source.every_n_days ? String(source.every_n_days) : "", condition: source.condition || "",
+    periodicity: source.periodicity || "", notes: source.notes || "",
+    steps: (source.steps || []).map((step) => ({ text: step.text || "", item_id: step.item_id ?? null })),
+  };
+}
+
+/** Form → body of POST /routines or PATCH /routines/{id}; blank steps are dropped, the order is the list's. */
+export function routinePayload(form) {
+  const name = form.name.trim();
+  if (!name) return { error: "Нужно название" };
+  const steps = form.steps.filter((step) => step.text.trim()).map((step, index) => ({
+    order: index + 1, text: step.text.trim(), ...(step.item_id ? { item_id: step.item_id } : {}),
+  }));
+  let every = null;
+  if (form.schedule_kind === "every_n_days") {
+    every = parseCount(form.every_n_days);
+    if (!Number.isInteger(every)) return { error: "Через сколько дней — целое число" };
+  }
+  return {
+    body: {
+      name, steps, schedule_kind: form.schedule_kind || null, every_n_days: every,
+      condition: form.condition.trim() || null, periodicity: form.periodicity.trim() || null, notes: form.notes.trim() || null,
+    },
+  };
+}
+
+// ── guides and services ──────────────────────────────────────────────────────
+
+/** Guides by category, categories in alphabetical order, the uncategorised last. */
+export function guideGroups(guides) {
+  const names = [...new Set(guides.map((g) => g.category || ""))]
+    .sort((a, b) => (a === "") - (b === "") || a.localeCompare(b, "ru"));
+  return names.map((name) => ({ name: name || "Без категории", guides: guides.filter((g) => (g.category || "") === name) }));
+}
+
+const INLINE = /\*\*(.+?)\*\*|__(.+?)__|\*(.+?)\*|`(.+?)`|\[([^\]]+)\]\([^)]*\)/g;
+/** Markdown marks inside a line are dropped: the text is shown as is, a link as its words. */
+export const plainLine = (line) => line.replace(INLINE, (...m) => m.slice(1, 6).find((x) => x !== undefined));
+
+/** A guide's markdown → blocks to draw as plain elements: {kind: "h" | "p" | "ul" | "ol", text | items}. No HTML
+ *  is ever made from it. */
+export function mdBlocks(markdown) {
+  const blocks = [];
+  let para = [];
+  const flush = () => { if (para.length) blocks.push({ kind: "p", text: para.join(" ") }); para = []; };
+  for (const raw of String(markdown || "").split(/\r?\n/)) {
+    const line = raw.trim();
+    const heading = /^#{1,6}\s+(.*)$/.exec(line);
+    const bullet = /^[-*+•]\s+(.*)$/.exec(line);
+    const numbered = /^\d+[.)]\s+(.*)$/.exec(line);
+    if (!line || /^(-{3,}|\*{3,}|_{3,})$/.test(line)) { flush(); continue; }
+    if (heading) { flush(); blocks.push({ kind: "h", text: plainLine(heading[1]) }); continue; }
+    const list = bullet ? "ul" : numbered ? "ol" : "";
+    if (list) {
+      flush();
+      const last = blocks[blocks.length - 1];
+      const text = plainLine((bullet || numbered)[1]);
+      if (last && last.kind === list) last.items.push(text);
+      else blocks.push({ kind: list, items: [text] });
+      continue;
+    }
+    para.push(plainLine(line.replace(/^>\s?/, "")));
+  }
+  flush();
+  return blocks;
+}
+
+// ── similar things: a warning before a copy ──────────────────────────────────
+
+/** «Боди чёрное (вишлист), Боди хаки» for a warning; a wanted thing says so. */
+export const similarText = (items) => items.map((i) => (i.state === "wishlist" ? `${i.name} (вишлист)` : i.name)).join(", ");
+
+/** The query of GET /items/similar for what the form is about to add; "" when there is no name to compare. */
+export function similarQuery(form) {
+  const name = String(form.name || "").trim();
+  if (!name) return "";
+  const params = new URLSearchParams({ name });
+  if (form.type) params.set("type", form.type);
+  if (String(form.color || "").trim()) params.set("color", form.color.trim());
+  return `?${params.toString()}`;
 }

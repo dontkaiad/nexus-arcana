@@ -10,7 +10,7 @@ from __future__ import annotations
 import html
 import logging
 import re
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 from aiogram import F, Router
 from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
@@ -38,13 +38,16 @@ def wants_atelier(caption: Optional[str]) -> bool:
     return bool(caption and _TRIGGER.search(caption))
 
 
-def preview_text(item: Dict[str, Any]) -> str:
+def preview_text(item: Dict[str, Any], similar: Optional[List[Dict[str, Any]]] = None) -> str:
     facts = [ITEM_TYPES.get(item.get("type"), ""), item.get("brand"), item.get("color"), item.get("material"),
              ", ".join(_SEASONS_RU[s] for s in item.get("seasons") or [])]
     lines = ["👗 <b>В ателье</b>", html.escape(item.get("name") or "")]
     facts_line = " · ".join(html.escape(f) for f in facts if f)
     if facts_line:
         lines.append(f"<i>{facts_line}</i>")
+    if similar:
+        names = ", ".join(f"«{html.escape(s['name'])}»" for s in similar)
+        lines.append(f"\n⚠️ Похожее уже есть в ателье: {names}. Если это она, лучше не добавлять копию.")
     lines.append("\nКуда записать? Остальное можно поправить в ателье.")
     return "\n".join(lines)
 
@@ -88,7 +91,8 @@ async def start(msg: Message, user_id: str, file_id: str, caption: str = "", *, 
         await msg.answer("📸 Не разглядел вещь на фото. Пришли другое фото или добавь её в ателье руками.")
         return
     _pkv.save(uid, _PK_PREVIEW, {"file_id": file_id, "item": item, "user_id": user_id}, ttl=_TTL)
-    await msg.answer(preview_text(item), parse_mode="HTML", reply_markup=_preview_kb())
+    similar = await obraz_photo.similar_to(user_id, item)
+    await msg.answer(preview_text(item, similar), parse_mode="HTML", reply_markup=_preview_kb())
 
 
 @router.callback_query(F.data == "atelier_photo_offer")

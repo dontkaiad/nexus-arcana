@@ -770,3 +770,15 @@ def test_the_page_offers_the_same_materials_as_the_server():
     source = (ROOT / "miniapp/frontend/src/atelier/logic.js").read_text(encoding="utf-8")
     block = source.split("export const MATERIALS = [", 1)[1].split("]", 1)[0]
     assert tuple(re.findall(r'"([^"]+)"', block)) == MATERIALS
+
+
+def test_a_draft_of_a_thing_names_similar_things_already_there():
+    repo.create_item(MARK, {"type": "clothing", "name": "Кожаная куртка оверсайз"})
+    repo.create_item(MARK, {"type": "clothing", "name": "Боди чёрное"})
+    load(fragment("item", {"type": "clothing", "name": "Кожаную куртку"}),
+         fragment("item", {"type": "clothing", "name": "Боди чёрное"}),
+         fragment("profile", {"section": "figure", "content": "песочные часы"}))
+    rows = {r["payload"].get("name") or r["target_type"]: r for r in imports.list_staging(MARK)}
+    assert [i["name"] for i in rows["Кожаную куртку"]["similar"]] == ["Кожаная куртка оверсайз"]
+    assert rows["Боди чёрное"]["similar"] == []           # the same name is updated by the commit, not copied
+    assert "similar" not in rows["profile"]

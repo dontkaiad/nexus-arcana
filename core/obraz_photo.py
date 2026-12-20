@@ -116,6 +116,16 @@ async def create_with_photo(user_id: str, values: Dict[str, Any], content: bytes
     return created, public_id is not None
 
 
+async def similar_to(user_id: str, item: Dict[str, Any]) -> list:
+    """Things she already has or wants that look like the one in the photo; [] when the lookup fails."""
+    try:
+        return await asyncio.to_thread(repo.similar_items, user_id, item.get("name"), type=item.get("type"),
+                                       color=item.get("color"))
+    except Exception as e:                               # a warning only: the preview goes on without it
+        logger.warning("similar items lookup failed: %s", type(e).__name__)
+        return []
+
+
 # ── what is in the photo: one vision call, the answer is checked by code ─────────────────────────────────
 
 _TYPE_LIST = ", ".join(f"{code} ({label})" for code, label in ITEM_TYPES.items())

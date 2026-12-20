@@ -1,10 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, loadAll } from "./api.js";
 import {
-  GROUPS, NO_FILTERS, SEASONS, TYPES, hasFilters, itemsWord, matches, newItemIn, seasonOf, sectionTypes, sumText,
+  GROUPS, NO_FILTERS, SEASONS, TYPES, hasFilters, itemsWord, keepSeasonOn, matches, newItemIn, readSeasonOn, seasonOf,
+  sectionTypes, sumText,
 } from "./logic.js";
 import ItemCard, { CardActions } from "./ItemCard.jsx";
 import ItemForm from "./ItemForm.jsx";
+import Guides from "./screens/Guides.jsx";
 import Import from "./screens/Import.jsx";
 import Items from "./screens/Items.jsx";
 import Looks from "./screens/Looks.jsx";
@@ -18,17 +20,22 @@ import { Empty, ErrorNote, Field, Icon, Modal, PaletteBar, useMediaQuery } from 
 
 const SIDE_NAV = [
   ["#/", "Обзор"], ["#/plan", "План"], ["#/items", "Вещи"], ["#/items/jewelry", GROUPS.jewelry.title], ["#/items/care", GROUPS.care.title],
-  ["#/profile", "Профиль"], ["#/wishlist", "Вишлист"], ["#/looks", "Образы"], ["#/routines", "Рутины"], ["#/import", "Импорт"],
+  ["#/profile", "Профиль"], ["#/wishlist", "Вишлист"], ["#/looks", "Образы"], ["#/routines", "Рутины"], ["#/guides", "Гайды"], ["#/import", "Импорт"],
 ];
 const TABS = [
   ["overview", "#/", "Обзор"], ["items", "#/items", "Вещи"], ["looks", "#/looks", "Образы"],
   ["wishlist", "#/wishlist", "Вишлист"], ["profile", "#/profile", "Профиль"], ["import", "#/import", "Импорт"],
 ];
-const SCREENS = ["overview", "plan", "items", "wishlist", "profile", "looks", "routines", "import"];
+const SCREENS = ["overview", "plan", "items", "wishlist", "profile", "looks", "routines", "guides", "import"];
 const IMPORT_VIEWS = ["coverage", "conflicts"];
 const TAB_ICONS = { looks: "look" };
-const TAB_OF = { routines: "looks", plan: "overview" };    // on a phone the routines live next to the looks, the plan
-                                                          // is opened from the overview
+const TAB_OF = { routines: "looks", guides: "looks", plan: "overview" };   // on a phone the routines and guides live
+                                                                         // next to the looks, the plan opens from the overview
+
+/** The browser's storage, or null where even asking for it fails (some private modes). */
+function storage() {
+  try { return window.localStorage; } catch { return null; }
+}
 
 function readRoute() {
   const [screen, group] = window.location.hash.replace(/^#\/?/, "").split("/");
@@ -78,7 +85,8 @@ export default function App() {
   const [failed, setFailed] = useState(false);
   const [notice, setNotice] = useState("");
   const [filters, setFilters] = useState(NO_FILTERS);
-  const [seasonOn, setSeasonOn] = useState(false);
+  const [seasonOn, setSeasonOnState] = useState(() => readSeasonOn(storage()));
+  const setSeasonOn = (on) => { setSeasonOnState(on); keepSeasonOn(storage(), on); };
   const [selected, setSelected] = useState(null);
   const [card, setCard] = useState(null);
   const [form, setForm] = useState(null);                // {item} to edit, {defaults} to create
@@ -161,9 +169,11 @@ export default function App() {
   } else if (screen === "profile") {
     content = <Profile sections={data.profile} measureTypes={data.measureTypes} measurements={data.measurements} changed={reload} />;
   } else if (screen === "looks") {
-    content = <Looks looks={data.looks} changed={reload} onOpen={setSelected} />;
+    content = <Looks looks={data.looks} items={data.items} changed={reload} onOpen={setSelected} />;
   } else if (screen === "routines") {
-    content = <Routines routines={data.routines} onOpen={setSelected} />;
+    content = <Routines routines={data.routines} items={data.items} changed={reload} onOpen={setSelected} />;
+  } else if (screen === "guides") {
+    content = <Guides />;
   } else {
     content = <Import view={view} materials={materials} changed={reload} onOpen={setSelected} />;
   }
@@ -237,7 +247,8 @@ export default function App() {
         </Modal>
       ) : null}
       {form ? (
-        <ItemForm item={form.item} defaults={form.defaults} riskTags={riskTags} materials={materials} onClose={() => setForm(null)} onSaved={saved} onDeleted={deleted} />
+        <ItemForm item={form.item} defaults={form.defaults} riskTags={riskTags} materials={materials} onClose={() => setForm(null)} onSaved={saved} onDeleted={deleted}
+          onOpenItem={(id) => { setForm(null); setSelected(id); }} />
       ) : null}
     </div>
   );
