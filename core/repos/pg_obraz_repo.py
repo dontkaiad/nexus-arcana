@@ -452,6 +452,19 @@ def add_link(user_id: str, item_id: int, values: Dict[str, Any], conn=None) -> D
         return _row(c.execute(insert(links_t).values(user_id=user_id, item_id=item_id, **vals).returning(links_t)).one())
 
 
+def links_of(user_id: str, item_ids: Iterable[int]) -> Dict[int, List[Dict[str, Any]]]:
+    """Shop links of the given things, oldest first: item id → rows."""
+    ids = list(dict.fromkeys(int(i) for i in item_ids))
+    out: Dict[int, List[Dict[str, Any]]] = {i: [] for i in ids}
+    if not ids:
+        return out
+    with get_engine().connect() as c:
+        for r in c.execute(select(links_t).where(links_t.c.user_id == user_id, links_t.c.item_id.in_(ids))
+                           .order_by(links_t.c.id)):
+            out[r.item_id].append(_row(r))
+    return out
+
+
 def update_link(user_id: str, link_id: int, values: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     vals = _link_values(values)
     if not vals:
