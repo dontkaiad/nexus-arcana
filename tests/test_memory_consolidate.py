@@ -480,3 +480,11 @@ def test_the_same_facts_can_be_taken_again(cards, tmp_path):
     path.write_text(json.dumps(answers(chunk_of(friend), "")))
     add("новый факт после прогона", friend)
     assert [(c.key, [f.id for f in c.facts]) for c in script.same_as(USER, str(path))] == [(f"person:{friend}", ids)]
+
+
+def test_the_relationship_theme_is_never_cut(cards):
+    _, friend = cards
+    facts = [cons.Fact(n, "скучает" if n < 100 else "работает тут", "", None, friend, None, "") for n in range(140)]
+    parts = cons.split_card(facts)
+    assert [len(p) for p in parts] == [100, 40]
+    assert [script.max_output(cons.Chunk("k", cons.PERSON, "n", p)) for p in parts] == [32000, 16000]

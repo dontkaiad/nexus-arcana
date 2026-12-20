@@ -79,6 +79,11 @@ def people_of(user_id: str):
     return find
 
 
+def max_output(chunk) -> int:
+    """A part that had to stay whole and is bigger than usual gets a bigger answer limit."""
+    return MAX_OUTPUT * 2 if len(chunk.facts) > cons.MAX_CHUNK * 3 // 2 else MAX_OUTPUT
+
+
 def select(user_id: str, *, pilot: bool = False, person_id: int = 0, skip_keys: tuple = ()) -> list:
     rows = cons.load_facts(user_id, skip_ids=cleanup_covered(user_id))
     found = cons.chunks(rows)
@@ -106,7 +111,7 @@ async def estimate(found: list, sections: dict, model: str) -> str:
         tokens_out = await count_input_tokens("", mock_answer(chunk), model)
         total_in, total_out = total_in + tokens_in, total_out + tokens_out
         lines.append(f"{chunk.key}: фактов {len(chunk.facts)}, вход {tokens_in}, выход до ~{tokens_out}")
-    ceiling = price(model, total_in, MAX_OUTPUT * len(found))
+    ceiling = price(model, total_in, sum(max_output(c) for c in found))
     lines += [f"кусков: {len(found)}; фактов: {sum(len(c.facts) for c in found)}; модель {model}",
               f"вход (точно): {total_in} токенов; выход, если ничего не склеится: {total_out}",
               f"цена: ${price(model, total_in, total_out):.4f}; потолок (все ответы на лимите токенов): ${ceiling:.4f}"]
@@ -129,7 +134,7 @@ async def run_model(found: list, sections: dict, model: str, out: str, user_id: 
         usage: dict = {}
         try:
             answer = await ask_claude(user, system=system, model=model, role="parse", temperature=0,
-                                      max_tokens=MAX_OUTPUT, usage_out=usage, strict=True,
+                                      max_tokens=max_output(chunk), usage_out=usage, strict=True,
                                       label="memory_consolidate", timeout=600)
         except LLMUnavailable:
             answer = ""
@@ -149,7 +154,7 @@ async def run_model(found: list, sections: dict, model: str, out: str, user_id: 
             failed.setdefault(chunk.key, "ответ не разобран")
         good, bad = cons.check(items or [], chunk)
         results.append((chunk, good, bad))
-        print(f"{chunk.key}: фактов {len(chunk.facts)}, выход {usage.get('output_tokens', 0)} из {MAX_OUTPUT}, "
+        print(f"{chunk.key}: фактов {len(chunk.facts)}, выход {usage.get('output_tokens', 0)} из {max_output(chunk)}, "
               f"обрыв: {'ДА' if truncated else 'нет'} → карточек {len(good)}, не прошли проверку {len(bad)}"
               + (f", ПРОВАЛЕН: {failed[chunk.key]}" if chunk.key in failed else ""), flush=True)
     find, texts = people_of(user_id), {f.id: f.text for c in found for f in c.facts}

@@ -39,6 +39,7 @@ _THEMES = (
     ("здоровье", re.compile(r"здоров|боли|болеет|врач|диагноз|\bсон\b|\bспит", re.I)),
     ("интересы", re.compile(r"любит|нравит|игра|слушает|смотрит|увлека|чита", re.I)),
 )
+_WHOLE = {"отношения"}                        # themes never cut: a change of status must be seen in one piece
 _PARTNER = re.compile(r"типаж|партн[её]р|отношени|свидани|влюбл|флирт", re.I)
 _EATING = re.compile(r"аллерг|непереносим|\bед[аыуе]\b|\bне\s+(?:ем|ест|пью|пь[её]т)\b", re.I)
 
@@ -124,7 +125,8 @@ def _theme(value: str) -> str:
 
 
 def split_card(facts: Sequence[Fact]) -> List[List[Fact]]:
-    """A card in parts of up to MAX_CHUNK: whole themes are packed together, a bigger theme is cut by date."""
+    """A card in parts of up to MAX_CHUNK: whole themes are packed together, a bigger theme is cut by date — except the
+    ones in `_WHOLE`, which make a bigger part of their own."""
     if len(facts) <= MAX_CHUNK:
         return [list(facts)]
     themes: Dict[str, List[Fact]] = {}
@@ -135,10 +137,11 @@ def split_card(facts: Sequence[Fact]) -> List[List[Fact]]:
         group = themes.get(name, [])
         if parts[-1] and len(parts[-1]) + len(group) > MAX_CHUNK:
             parts.append([])
-        for start in range(0, len(group), MAX_CHUNK):
+        step = max(len(group), 1) if name in _WHOLE else MAX_CHUNK
+        for start in range(0, len(group), step):
             if start:
                 parts.append([])
-            parts[-1] += group[start:start + MAX_CHUNK]
+            parts[-1] += group[start:start + step]
     return [p for p in parts if p]
 
 
