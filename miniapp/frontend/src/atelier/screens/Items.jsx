@@ -1,12 +1,12 @@
 import React, { useState } from "react";
 import { GROUPS, TYPES, bucketOf, bucketsOf, costText, gapsOf, gapsWord, isHttpUrl, newItemIn, shopFromUrl } from "../logic.js";
-import { Dot, Empty, ErrorNote, Icon, PageTitle } from "../ui.jsx";
+import { Empty, ErrorNote, Icon, PageTitle, Thumb } from "../ui.jsx";
 
 export function ItemRow({ item, selected, onSelect, children }) {
   const gaps = gapsOf(item).length;
   return (
     <button type="button" className={selected ? "item-row selected" : "item-row"} aria-current={selected || undefined} onClick={() => onSelect(item.id)}>
-      <Dot color={item.color} />
+      <Thumb item={item} photoSize={40} />
       <span className="grow min0">
         <span className="line-name">{item.name}</span>
         <span className="line-sub label">{[TYPES[item.type], item.brand].filter(Boolean).join(" · ")}</span>

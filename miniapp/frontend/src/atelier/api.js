@@ -19,14 +19,20 @@ const MESSAGES = {
   "target exists": "Такой пункт плана уже есть",
   "bad quantity": "Сколько нужно — целое число от 1 до 1000",
   "nothing to change": "Ничего не изменилось",
+  "only images": "Это не картинка",
+  "empty file": "Файл пустой",
+  "photo too large": "Фото больше 10 МБ",
+  "no image at this link": "По ссылке нет картинки. Нужна ссылка на само фото, а не на страницу",
+  "photo storage is not configured": "Хранилище фото не настроено",
+  "photo upload failed": "Фото не загрузилось. Попробуй ещё раз",
 };
 
-export async function api(path, { method = "GET", body } = {}) {
+export async function api(path, { method = "GET", body, form } = {}) {
   const response = await fetch(`/api/obraz${path}`, {
     method,
     credentials: "same-origin",
-    headers: body ? { "Content-Type": "application/json" } : undefined,
-    body: body ? JSON.stringify(body) : undefined,
+    headers: body ? { "Content-Type": "application/json" } : undefined,   // a FormData sets its own boundary
+    body: form || (body ? JSON.stringify(body) : undefined),
   });
   if (response.status === 401) {
     window.location.replace("/");          // the page route sends the browser to the login service
@@ -39,6 +45,16 @@ export async function api(path, { method = "GET", body } = {}) {
   }
   return data;
 }
+
+/** The item's photo: a file from the device, or a direct link to an image (Cloudinary fetches it). */
+export function uploadPhoto(itemId, file) {
+  const form = new FormData();
+  form.append("file", file);
+  return api(`/items/${itemId}/photo`, { method: "POST", form });
+}
+
+export const photoFromLink = (itemId, url) => api(`/items/${itemId}/photo/url`, { method: "POST", body: { url } });
+export const removePhoto = (itemId) => api(`/items/${itemId}/photo`, { method: "DELETE" });
 
 /** Everything the screens show, in one go. */
 export async function loadAll() {

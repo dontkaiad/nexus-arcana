@@ -48,6 +48,7 @@ from nexus.handlers.finance import router as finance_router
 from nexus.handlers.memory import router as memory_router
 from nexus.handlers.notes import router as notes_router
 from nexus.handlers.lists import router as lists_router
+from nexus.handlers.atelier_photo import router as atelier_photo_router
 from core.subtasks_handler import make_subtasks_router
 dp.include_router(make_subtasks_router())  # task_subtask_* (общий с Arcana)
 dp.include_router(tasks_router)
@@ -55,6 +56,7 @@ dp.include_router(finance_router)
 dp.include_router(memory_router)
 dp.include_router(notes_router)
 dp.include_router(lists_router)
+dp.include_router(atelier_photo_router)  # фото вещи → ателье (#349)
 
 MOSCOW_TZ = timezone(timedelta(hours=3))  # серверный fallback, не граница дня юзера
 
@@ -94,7 +96,7 @@ async def cmd_start(msg: Message, user_id: str = "") -> None:
         "✍️ <b>Заметки</b> — сохранять и искать по тегам\n"
         "🧠 <b>Память</b> — запоминать предпочтения и привычки\n"
         "🦋 <b>СДВГ</b> — персональный профиль, нудж, поддержка\n"
-        "📸 <b>Фото</b> — скрины из банка → автопарсинг\n"
+        "📸 <b>Фото</b> — скрины из банка → автопарсинг, фото вещи с подписью «в ателье» → в гардероб\n"
         "🎤 <b>Голосовые</b> — надиктуй, я пойму\n\n"
         "Подробнее — /help\n\n"
         '👩‍💻 Создатель: <a href="https://github.com/dontkaiad">Кай Ларк</a>\n'
@@ -1267,12 +1269,17 @@ def _receipt_confirm_kb(is_bank: bool) -> InlineKeyboardMarkup:
 
 @dp.message(F.photo)
 async def handle_photo(msg: Message, user_id: str = "") -> None:
-    """Фото → Vision → парсинг чека ИЛИ caption → текст."""
+    """Фото → Vision → парсинг чека ИЛИ caption → текст. Подпись «в ателье» / «в гардероб» → вещь в ателье."""
     from nexus.handlers.utils import react
     from core.vision import parse_receipt
     from core.list_manager import pending_set
+    from nexus.handlers import atelier_photo
 
     photo = msg.photo[-1]
+    if atelier_photo.wants_atelier(msg.caption):
+        await react(msg, "👀")
+        await atelier_photo.start(msg, user_id, photo.file_id, msg.caption or "")
+        return
     file = await msg.bot.get_file(photo.file_id)
     file_io = await msg.bot.download_file(file.file_path)
     content = file_io.read()
@@ -1325,7 +1332,9 @@ async def handle_photo(msg: Message, user_id: str = "") -> None:
 
         await process_text(msg, text, user_id)
     else:
-        await msg.answer("📸 Не смог распознать. Попробуй сфоткать ровнее или напиши текстом.")
+        atelier_photo.remember_offer(msg.from_user.id, photo.file_id, user_id)
+        await msg.answer("📸 Чека тут не вижу. Если это вещь, добавлю её в ателье.",
+                         reply_markup=atelier_photo.offer_kb())
 
 
 @dp.callback_query(lambda c: c.data and c.data.startswith("receipt_"))

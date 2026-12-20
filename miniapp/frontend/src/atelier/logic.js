@@ -242,6 +242,17 @@ export function typeaheadIndex(labels, typed, current) {
 
 export const isHttpUrl = (text) => /^https?:\/\/\S+$/i.test(String(text || "").trim());
 
+export const PHOTO_MAX_BYTES = 10 * 1024 * 1024;
+
+/** Why a file cannot be the item's photo, checked before it is sent; "" when it can. */
+export function photoProblem(file) {
+  if (!file) return "Выбери фото";
+  if (!String(file.type || "").startsWith("image/")) return "Это не картинка";
+  if (!file.size) return "Файл пустой";
+  if (file.size > PHOTO_MAX_BYTES) return "Фото больше 10 МБ";
+  return "";
+}
+
 export function shopFromUrl(url) {
   try { return new URL(url).hostname.replace(/^www\./, ""); } catch { return ""; }
 }

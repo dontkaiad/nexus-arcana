@@ -34,6 +34,12 @@ export function Dot({ color, size = 26 }) {
   return <span className={hex ? "dot" : "dot dot-unknown"} style={{ width: size, height: size, background: hex || undefined }} aria-hidden="true" />;
 }
 
+/** The item's photo in a list or a card head; the coloured circle while there is none. */
+export function Thumb({ item, size = 26, photoSize = size }) {
+  if (!item.photo_thumb) return <Dot color={item.color} size={size} />;
+  return <img className="thumb" src={item.photo_thumb} alt="" width={photoSize} height={photoSize} loading="lazy" decoding="async" />;
+}
+
 /** Shares of colours by number of items; a thin neutral line while there are none. */
 export function PaletteBar({ palette, className }) {
   if (!palette?.length) return <div className="palette-empty" aria-hidden="true" />;

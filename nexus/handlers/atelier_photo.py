@@ -1,0 +1,137 @@
+"""nexus/handlers/atelier_photo.py — a photo of a thing → an Atelier item (issue #349).
+
+Preview flow as in Nexus tasks: photo → vision → preview → [✅ В гардероб] / [🔖 В вишлист] / [Нет] → write.
+Nothing is written before the button. A photo reaches this flow when its caption names the Atelier, or from the
+«👗 В ателье» button that Nexus offers when a captionless photo turned out not to be a receipt.
+The item and its photo are stored through core.obraz_photo, the same way in as the dashboard uses.
+"""
+from __future__ import annotations
+
+import html
+import logging
+import re
+from typing import Any, Dict, Optional
+
+from aiogram import F, Router
+from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
+
+from core import obraz_photo
+from core import pending_kv as _pkv
+from core.error_log import log_error
+from core.repos.obraz_tables import ITEM_TYPES
+from core.utils import cancel_button, react
+
+logger = logging.getLogger("nexus.atelier_photo")
+
+router = Router()
+
+_PK_PREVIEW = "nexus_atelier_photo"    # {"file_id": str, "item": {...}, "user_id": str}
+_PK_OFFER = "nexus_atelier_offer"      # {"file_id": str, "user_id": str}
+_TTL = 3600
+
+_TRIGGER = re.compile(r"(?<!\w)(ателье|гардероб\w*|вишлист\w*)(?!\w)", re.IGNORECASE)
+_SEASONS_RU = {"winter": "зима", "spring": "весна", "summer": "лето", "autumn": "осень"}
+
+
+def wants_atelier(caption: Optional[str]) -> bool:
+    """A caption that names the Atelier sends the photo here instead of the receipt parser."""
+    return bool(caption and _TRIGGER.search(caption))
+
+
+def preview_text(item: Dict[str, Any]) -> str:
+    facts = [ITEM_TYPES.get(item.get("type"), ""), item.get("brand"), item.get("color"), item.get("material"),
+             ", ".join(_SEASONS_RU[s] for s in item.get("seasons") or [])]
+    lines = ["👗 <b>В ателье</b>", html.escape(item.get("name") or "")]
+    facts_line = " · ".join(html.escape(f) for f in facts if f)
+    if facts_line:
+        lines.append(f"<i>{facts_line}</i>")
+    lines.append("\nКуда записать? Остальное можно поправить в ателье.")
+    return "\n".join(lines)
+
+
+def _preview_kb() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(inline_keyboard=[[
+        InlineKeyboardButton(text="✅ В гардероб", callback_data="atelier_photo_owned"),
+        InlineKeyboardButton(text="🔖 В вишлист", callback_data="atelier_photo_wishlist"),
+        cancel_button("Нет", "atelier_photo_cancel"),
+    ]])
+
+
+def offer_kb() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(inline_keyboard=[[
+        InlineKeyboardButton(text="👗 В ателье", callback_data="atelier_photo_offer"),
+        cancel_button("Нет", "atelier_photo_cancel"),
+    ]])
+
+
+def remember_offer(uid: int, file_id: str, user_id: str) -> None:
+    """The photo was not a receipt: keep it for the «👗 В ателье» button."""
+    _pkv.save(uid, _PK_OFFER, {"file_id": file_id, "user_id": user_id}, ttl=_TTL)
+
+
+async def _download(bot, file_id: str) -> bytes:
+    file = await bot.get_file(file_id)
+    return (await bot.download_file(file.file_path)).read()
+
+
+async def start(msg: Message, user_id: str, file_id: str, caption: str = "", *, uid: Optional[int] = None) -> None:
+    """Recognise the thing and show the preview. `msg` is where to answer; `uid` defaults to its sender."""
+    uid = uid or msg.from_user.id
+    try:
+        content = await _download(msg.bot, file_id)
+        item = await obraz_photo.describe(content, hint=caption)
+    except Exception as e:
+        logger.error("atelier photo describe: %s", e)
+        await log_error("atelier_photo", "atelier_photo_describe", traceback=type(e).__name__)
+        item = None
+    if not item:
+        await msg.answer("📸 Не разглядел вещь на фото. Пришли другое фото или добавь её в ателье руками.")
+        return
+    _pkv.save(uid, _PK_PREVIEW, {"file_id": file_id, "item": item, "user_id": user_id}, ttl=_TTL)
+    await msg.answer(preview_text(item), parse_mode="HTML", reply_markup=_preview_kb())
+
+
+@router.callback_query(F.data == "atelier_photo_offer")
+async def on_offer(cb: CallbackQuery, user_id: str = "") -> None:
+    state = _pkv.pop(cb.from_user.id, _PK_OFFER, ttl=_TTL)
+    if not state:
+        await cb.answer("Фото устарело, пришли его ещё раз", show_alert=True)
+        return
+    await cb.answer()
+    await cb.message.edit_reply_markup(reply_markup=None)
+    await react(cb, "👀")
+    await start(cb.message, state.get("user_id") or user_id, state["file_id"], uid=cb.from_user.id)
+
+
+@router.callback_query(F.data.in_({"atelier_photo_owned", "atelier_photo_wishlist"}))
+async def on_save(cb: CallbackQuery, user_id: str = "") -> None:
+    state = _pkv.pop(cb.from_user.id, _PK_PREVIEW, ttl=_TTL)
+    if not state:
+        await cb.answer("Превью устарело, пришли фото ещё раз", show_alert=True)
+        return
+    await cb.answer()
+    owner = state.get("user_id") or user_id
+    wishlist = cb.data == "atelier_photo_wishlist"
+    values = {**state["item"], "state": "wishlist" if wishlist else "owned"}
+    try:
+        content = await _download(cb.bot, state["file_id"])
+        created, photo_stored = await obraz_photo.create_with_photo(owner, values, content)
+    except Exception as e:
+        logger.error("atelier photo save: %s", e)
+        await log_error("atelier_photo", "atelier_photo_save", traceback=type(e).__name__)
+        _pkv.save(cb.from_user.id, _PK_PREVIEW, state, ttl=_TTL)          # the buttons still work for a retry
+        await cb.message.answer("⚠️ Не получилось записать. Нажми кнопку ещё раз.")
+        return
+    where = "в вишлист" if wishlist else "в гардероб"
+    text = f"✅ Добавил {where}: <b>{html.escape(created['name'])}</b>"
+    if not photo_stored:
+        text += "\nФото не сохранилось: хранилище не ответило. Его можно добавить в карточке вещи в ателье."
+    await cb.message.edit_text(text, parse_mode="HTML", reply_markup=None)
+
+
+@router.callback_query(F.data == "atelier_photo_cancel")
+async def on_cancel(cb: CallbackQuery) -> None:
+    _pkv.delete(cb.from_user.id, _PK_PREVIEW)
+    _pkv.delete(cb.from_user.id, _PK_OFFER)
+    await cb.answer()
+    await cb.message.edit_reply_markup(reply_markup=None)
