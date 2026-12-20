@@ -1,0 +1,353 @@
+"""Consolidation of old facts (#424, ADR-0058 §12): chunks, the check, cards, accept and undo. The model is faked;
+names and facts are fictional."""
+import json
+from datetime import date
+
+import pytest
+from sqlalchemy import text
+
+from core import memory_consolidate as cons
+from core.db import get_engine
+from core.repos import pg_memory_cleanup_repo as cleanup
+from core.repos import pg_memory_consolidate_repo as repo
+from core.repos import pg_memory_taxonomy_repo
+from scripts import memory_consolidate as script
+from tests._people_helpers import insert_person
+
+USER = "u-consolidate"
+TODAY = date(2030, 1, 10)
+
+
+def run_sql(sql, **params):
+    with get_engine().begin() as c:
+        result = c.execute(text(sql), {"u": USER, **params})
+        return result.all() if result.returns_rows else None
+
+
+def clean():
+    for table in ("memory_cleanup_groups", "memory_proposals", "memories", "people", "subjects", "obraz_items", "obraz_routines",
+                  "obraz_profile"):
+        run_sql(f"DELETE FROM {table} WHERE user_id = :u")
+
+
+@pytest.fixture(autouse=True)
+def env():
+    clean()
+    yield
+    clean()
+
+
+@pytest.fixture
+def cards():
+    me = insert_person(USER, "Кай", is_self=True, status="confirmed")
+    friend = insert_person(USER, "Пончик", status="confirmed", aliases=["Пончик"])
+    return me, friend
+
+
+def add(value, person_id, *, day=None, status="confirmed", category="👥 Люди", **cols):
+    cols = {"fact_text": value, "key_name": value, "category": category, "user_id": USER, "person_id": person_id,
+            "review_status": status, "source_message_date": day, **cols}
+    names = ", ".join(cols)
+    return run_sql(f"INSERT INTO memories ({names}) VALUES ({', '.join(':' + n for n in cols)}) RETURNING id", **cols)[0].id
+
+
+def row(fact_id):
+    return run_sql("SELECT * FROM memories WHERE id = :i", i=fact_id)[0]
+
+
+def sections():
+    return pg_memory_taxonomy_repo.sections()
+
+
+def chunk_of(person_id=None):
+    found = cons.chunks(cons.load_facts(USER))
+    return next(c for c in found if c.person_id == person_id)
+
+
+def reply(*facts):
+    return json.dumps({"facts": [{"was": [], **f} for f in facts]}, ensure_ascii=False)
+
+
+def answers(chunk, answer):
+    return {chunk.key: {"kind": chunk.kind, "name": chunk.name, "person_id": chunk.person_id,
+                        "marks": {str(f.id): f.mark for f in chunk.facts}, "answer": answer, "model": "m"}}
+
+
+def propose(chunk, answer):
+    made, stats = script.cards(USER, answers(chunk, answer), sections())
+    repo.save(USER, made, "m")
+    return stats, {g["summary"]: g for g in cleanup.live(USER)}
+
+
+def accept(group_id, **kwargs):
+    return cleanup.accept(USER, group_id, **kwargs)
+
+
+def test_chunks_gather_food_from_any_category_and_keep_a_card_whole(cards):
+    me, friend = cards
+    a = add("аллергия на орехи", me, category="🏥 Здоровье")
+    b = add("не ест лук", me, category="🛒 Предпочтения")
+    c = add("любит кофе", friend)
+    add("отклонённое", friend, status="rejected")
+    found = {chunk.key: [f.id for f in chunk.facts] for chunk in cons.chunks(cons.load_facts(USER))}
+    assert found == {"self:food:1": [a, b], f"person:{friend}": [c]}
+    picked = cons.pilot(cons.chunks(cons.load_facts(USER)), friend)
+    assert [p.key for p in picked] == [f"person:{friend}", "self:food:1"]
+
+
+@pytest.mark.parametrize("result, why", [
+    ("ходит в походы", "потеряно число или дата"),
+    ("ходит в походы 3 раза в год вместе с Рыжиком", "имя, которого нет в записях"),
+    ("ходит в походы 5 раз", "число, которого нет в записях"),
+    ("не ходит в походы 3 раза в год", "пропало или появилось отрицание"),
+    ("3 года строит большой деревянный дом на берегу реки, ходит в походы", "слишком много нового"),
+])
+def test_a_result_that_loses_or_invents_is_rejected(cards, result, why):
+    _, friend = cards
+    fid = add("ходит в походы 3 раза в год", friend)
+    chunk = chunk_of(friend)
+    items = cons.parse_answer(reply({"fact": result, "section": "person.general", "ids": [fid]}), chunk, sections())
+    good, bad = cons.check(items, chunk)
+    assert good == [] and bad[0][1] == why
+
+
+def test_a_lost_item_of_a_food_list_rejects_the_card(cards):
+    _, friend = cards
+    ids = [add("не ест лук и чеснок", friend), add("не ест лук", friend)]
+    chunk = chunk_of(friend)
+    items = cons.parse_answer(reply({"fact": "не ест лук", "section": "person.food", "ids": ids}), chunk, sections())
+    assert cons.check(items, chunk)[1][0][1] == "потеряны слова"
+
+
+def test_a_changed_value_goes_to_history_and_undo_puts_everything_back(cards):
+    _, friend = cards
+    old = add("работает в пекарне", friend, day=date(2029, 1, 1))
+    new = add("теперь работает в библиотеке", friend, day=date(2029, 6, 1), status="pending")
+    before = [dict(row(i)._mapping) for i in (old, new)]
+    stats, live = propose(chunk_of(friend), reply({
+        "fact": "теперь работает в библиотеке", "section": "person.work", "ids": [new],
+        "was": [{"fact": "работает в пекарне", "ids": [old]}]}))
+    assert stats["cards"] == 1
+    group = live["теперь работает в библиотеке"]
+    assert group["was"] == ["работает в пекарне"] and group["section"] == "Человек → работа и учёба"
+
+    result, embed = accept(group["id"])
+    assert (result, embed) == (new, [])
+    assert (row(old).is_current, row(old).valid_to) == (False, date(2029, 6, 1))
+    assert (row(new).replaces_id, row(new).review_status) == (old, "confirmed")
+
+    cleanup.undo(USER, group["id"])
+    after = [dict(row(i)._mapping) for i in (old, new)]
+    for was, now in zip(before, after):
+        was.pop("updated_at"), now.pop("updated_at")
+        assert was == now
+    assert cleanup.count(USER) == 1
+
+
+def test_merging_makes_one_confirmed_fact_and_keeps_the_sources(cards):
+    _, friend = cards
+    ids = [add("любит кофе по утрам", friend), add("любит кофе с корицей", friend, status="pending")]
+    _, live = propose(chunk_of(friend), reply({"fact": "любит кофе по утрам с корицей", "section": "person.likes",
+                                               "ids": ids}))
+    group = live["любит кофе по утрам с корицей"]
+    result, embed = accept(group["id"])
+    assert [i for i, _ in embed] == [result]
+    new = row(result)
+    assert (new.review_status, new.person_id, new.section_id is not None) == ("confirmed", friend, True)
+    assert new.subject_id == row(ids[0]).subject_id
+    assert [(row(i).is_archived, row(i).merged_into) for i in ids] == [(True, result)] * 2
+    cleanup.undo(USER, group["id"])
+    assert not run_sql("SELECT id FROM memories WHERE id = :i", i=result)
+    assert [row(i).is_archived for i in ids] == [False, False]
+
+
+def test_a_fact_changed_after_the_run_is_left_alone(cards):
+    _, friend = cards
+    fid = add("любит кофе", friend)
+    chunk = chunk_of(friend)
+    answer = reply({"fact": "любит кофе", "section": "person.likes", "ids": [fid]})
+    run_sql("UPDATE memories SET fact_text = 'любит чай' WHERE id = :i", i=fid)
+    made, stats = script.cards(USER, answers(chunk, answer), sections())
+    assert made == [] and stats["changed_since"] == 1
+
+
+def test_a_card_drops_when_its_fact_changes_later(cards):
+    _, friend = cards
+    fid = add("любит кофе", friend)
+    _, live = propose(chunk_of(friend), reply({"fact": "любит кофе", "section": "person.likes", "ids": [fid]}))
+    run_sql("UPDATE memories SET fact_text = 'любит чай' WHERE id = :i", i=fid)
+    assert cleanup.live(USER) == []
+    with pytest.raises(cleanup.Outdated):
+        accept(live["любит кофе"]["id"])
+
+
+def test_feelings_move_to_the_owner_and_remember_who(cards):
+    me, friend = cards
+    fid = add("Кай скучает по Пончику", friend)
+    _, live = propose(chunk_of(friend), reply({"fact": "Кай скучает по Пончику", "section": "relationships.feelings",
+                                               "ids": [fid]}))
+    result, _ = accept(live["Кай скучает по Пончику"]["id"])
+    assert (row(result).person_id, row(result).related_person_id) == (me, friend)
+
+
+def test_other_domains_are_filed_one_by_one_and_go_to_the_atelier(cards):
+    me, _ = cards
+    work = [add("пишет код", me, category="💼 Работа"), add("пишет тесты", me, category="💼 Работа")]
+    look = add("рыжие волосы", me, category="🛒 Предпочтения")
+    cream = add("крем с ромашкой на ночь", me, category="🛒 Предпочтения")
+    app = add("Рыжик — это CRM для пекарни", me, category="💡 Инсайт")
+    everything = cons.load_facts(USER)
+    chunk = cons.Chunk("self:about:1", cons.SELF, "Кай", [cons._fact(r) for r in everything])
+    stats, live = propose(chunk, reply(
+        {"fact": "пишет код и тесты", "section": "work.skills", "ids": work},
+        {"fact": "рыжие волосы", "section": "appearance.general", "ids": [look]},
+        {"fact": "крем", "section": "atelier.care_item", "ids": [cream], "name": "крем с ромашкой"},
+        {"fact": "CRM", "section": "drop.app", "ids": [app]}))
+    assert stats["cards"] == 5                       # работа не склеена: по карточке на факт
+
+    accept(live["пишет код"]["id"])
+    assert (row(work[0]).fact_text, row(work[0]).section_id is not None) == ("пишет код", True)
+
+    accept(live["рыжие волосы"]["id"])
+    assert row(look).is_archived
+    assert run_sql("SELECT entries FROM obraz_profile WHERE user_id = :u")[0].entries == ["рыжие волосы"]
+    cleanup.undo(USER, live["рыжие волосы"]["id"])
+    assert not row(look).is_archived
+    assert run_sql("SELECT entries FROM obraz_profile WHERE user_id = :u")[0].entries == []
+
+    item = live["крем с ромашкой на ночь"]
+    accept(item["id"])
+    made = run_sql("SELECT name, type, care_notes FROM obraz_items WHERE user_id = :u")
+    assert [(m.name, m.type, m.care_notes) for m in made] == [("крем с ромашкой", "care", "крем с ромашкой на ночь")]
+    cleanup.undo(USER, item["id"])
+    assert run_sql("SELECT id FROM obraz_items WHERE user_id = :u") == []
+
+    accept(live["Рыжик — это CRM для пекарни"]["id"])
+    assert row(app).review_status == "rejected"
+
+
+def test_a_routine_goes_to_the_atelier(cards):
+    me, _ = cards
+    fid = add("вечером умывание, потом крем", me, category="🛒 Предпочтения")
+    chunk = cons.Chunk("self:about:1", cons.SELF, "Кай", [cons._fact(r) for r in cons.load_facts(USER)])
+    _, live = propose(chunk, reply({"fact": "вечер", "section": "atelier.care_routine", "ids": [fid], "name": "вечер",
+                                    "steps": ["умывание", "крем"]}))
+    accept(live["вечером умывание, потом крем"]["id"])
+    made = run_sql("SELECT name, steps FROM obraz_routines WHERE user_id = :u")[0]
+    assert (made.name, made.steps) == ("вечер", ["умывание", "крем"])
+
+
+def test_old_cards_are_closed_without_touching_facts(cards):
+    _, friend = cards
+    fid = add("любит кофе", friend, status="pending")
+    run_sql("INSERT INTO memory_cleanup_groups (user_id, fact_ids, summary, category) VALUES (:u, ARRAY[:i], 'x', 'y')",
+            i=fid)
+    assert cleanup.count(USER) == 1
+    assert repo.close_old(USER) == 1
+    assert cleanup.count(USER) == 0 and row(fid).review_status == "pending"
+
+
+@pytest.mark.parametrize("merged", [False, True])
+def test_an_accepted_replacement_on_a_summary_card_retires_the_old_fact(cards, merged):
+    _, friend = cards
+    old = add("работает в пекарне", friend)
+    ids = [add("работает в библиотеке", friend, status="pending", replaces_id=old)]
+    if merged:
+        ids.append(add("работает в библиотеке у парка", friend, status="pending"))
+    summary = "работает в библиотеке у парка" if merged else "работает в библиотеке"
+    group = run_sql("INSERT INTO memory_cleanup_groups (user_id, fact_ids, summary, category) "
+                    "VALUES (:u, :i, :s, '👥 Люди') RETURNING id", i=ids, s=summary)[0].id
+    result, _ = cleanup.accept(USER, group)
+    assert (row(old).is_current, row(old).valid_to is not None, row(result).is_current) == (False, True, True)
+    cleanup.undo(USER, group)
+    assert (row(old).is_current, row(old).valid_to) == (True, None)
+
+
+def test_the_estimate_and_the_run_never_touch_the_database(cards, monkeypatch, tmp_path):
+    _, friend = cards
+    fid = add("любит кофе", friend)
+    found = cons.chunks(cons.load_facts(USER))
+    counted = []
+
+    async def count(system, user, model):
+        counted.append(model)
+        return 1000
+
+    async def ask(*args, **kwargs):
+        kwargs["usage_out"].update(input_tokens=10, output_tokens=20)
+        return reply({"fact": "любит кофе", "section": "person.likes", "ids": [fid]})
+
+    monkeypatch.setattr(script, "count_input_tokens", count)
+    monkeypatch.setattr(script, "ask_claude", ask)
+    import asyncio
+    estimate = asyncio.run(script.estimate(found, sections(), "claude-haiku-5-5"))
+    assert "вход (точно): 1000" in estimate and len(counted) == 2
+    asyncio.run(script.run_model(found, sections(), "claude-haiku-5-5", str(tmp_path / "out")))
+    assert "стало: любит кофе" in (tmp_path / "out" / "before-after.md").read_text()
+    assert (tmp_path / "out" / "answers.json").stat().st_mode & 0o777 == 0o600
+    assert cleanup.count(USER) == 0 and row(fid).section_id is None
+
+
+def test_a_confirmed_filed_and_unchanged_fact_gets_no_card(cards):
+    _, friend = cards
+    fid = add("любит кофе", friend, section_id=sections()["person.likes"].id)
+    stats, live = propose(chunk_of(friend), reply({"fact": "любит кофе", "section": "person.likes", "ids": [fid]}))
+    assert (stats["cards"], stats["nothing_to_do"], live) == (0, 1, {})
+
+
+def test_a_repeat_across_chunks_is_asked_not_merged(cards):
+    import asyncio
+    from core import memory_write
+    _, friend = cards
+    old = add("любит крепкий кофе", friend)
+    new = add("Любит крепкий кофе.", friend)
+
+    async def no_model(system, user):
+        raise AssertionError("an exact repeat needs no model")
+
+    found = asyncio.run(memory_write.ask_repeat(USER, new, exclude=[], ask=no_model))
+    assert (found["similar_to"], found["ask_merge"]) == (old, True)
+    assert asyncio.run(memory_write.ask_repeat(USER, new, exclude=[old], ask=no_model)) is None
+    assert row(old).fact_text == "любит крепкий кофе" and row(new).is_current
+    run_sql("DELETE FROM memory_proposals WHERE user_id = :u")
+
+
+def test_the_screen_gets_the_cards_and_accepts_them(cards, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from miniapp.backend.app import app
+    from miniapp.backend.auth import current_user_id
+    from miniapp.backend.routes import memory_import as route
+    _, friend = cards
+    ids = [add("любит кофе по утрам", friend), add("любит кофе с корицей", friend)]
+    propose(chunk_of(friend), reply({"fact": "любит кофе по утрам с корицей", "section": "person.likes", "ids": ids}))
+    asked = []
+
+    async def owner(tg_id):
+        return USER
+
+    async def repeats_(tg_id, user_id, made):
+        asked.extend(made)
+
+    monkeypatch.setattr(route, "_owner", owner)
+    monkeypatch.setattr(route, "_embed", lambda texts, **kw: [])
+    monkeypatch.setattr(route, "_ask_repeats", repeats_)
+    app.dependency_overrides[current_user_id] = lambda: 1
+    try:
+        client = TestClient(app)
+        group = client.get("/api/memory/import/cleanup").json()["groups"][0]
+        assert (group["kind"], group["section"], group["was"]) == ("consolidate", "Человек → любит", [])
+        result = client.post(f"/api/memory/import/cleanup/{group['id']}", json={"action": "accept"}).json()["result_id"]
+    finally:
+        app.dependency_overrides.clear()
+    assert asked == [result] and row(result).fact_text == "любит кофе по утрам с корицей"
+
+
+def test_merging_keeps_whom_a_fact_is_about(cards):
+    me, friend = cards
+    ids = [add("Кай скучает по Пончику", me, related_person_id=friend),
+           add("Кай очень скучает по Пончику", me, related_person_id=friend)]
+    _, live = propose(chunk_of(), reply({"fact": "Кай очень скучает по Пончику", "section": "relationships.feelings",
+                                         "ids": ids}))
+    result, _ = accept(live["Кай очень скучает по Пончику"]["id"])
+    assert row(result).related_person_id == friend

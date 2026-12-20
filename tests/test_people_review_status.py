@@ -101,12 +101,19 @@ def test_migration_up_down_reversible():
     subjects = importlib.util.module_from_spec(sub_spec)
     sub_spec.loader.exec_module(subjects)
 
+    # карточки сведения (#424) держат FK на memory_sections
+    cards_path = next((REPO / "alembic" / "versions").glob("*_memory_cleanup_sections.py"))
+    cards_spec = importlib.util.spec_from_file_location("_mig_cleanup_sections", cards_path)
+    cards = importlib.util.module_from_spec(cards_spec)
+    cards_spec.loader.exec_module(cards)
+
     eng = get_engine()
     with eng.connect() as conn:
         trans = conn.begin()
         try:
             ctx = MigrationContext.configure(conn)
             with Operations.context(ctx):
+                cards.downgrade()
                 subjects.downgrade()
                 tax.downgrade()
                 okm.downgrade()                 # people_alias_ok держит FK на people

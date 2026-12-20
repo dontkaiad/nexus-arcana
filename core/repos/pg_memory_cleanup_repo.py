@@ -15,10 +15,15 @@ from core.memory_cleanup import MARK_SQL
 from core.memory_import import Subject, build_key
 from core.people import owner_fact
 from core.rag import _vec_literal
+from core.repos import pg_memory_consolidate_repo as consolidate
 
 RESULT_SOURCE = "memory_cleanup"
+# A summary card holds pending facts; a consolidation card also confirmed ones, unchanged since the model saw them.
+_UNCHANGED = MARK_SQL.replace("m.", "x.") + " = g.payload->'marks'->>(x.id::text)"
+_SOURCE = ("CASE WHEN g.kind = 'consolidate' THEN x.review_status IN ('confirmed', 'pending') AND x.is_current IS NOT FALSE "
+           f"AND {_UNCHANGED} ELSE x.review_status = 'pending' END")
 _LIVE = ("g.user_id = :u AND g.status = 'open' AND cardinality(g.fact_ids) = (SELECT count(*) FROM memories x "
-         "WHERE x.id = ANY(g.fact_ids) AND x.user_id = :u AND NOT x.is_archived AND x.review_status = 'pending')")
+         f"WHERE x.id = ANY(g.fact_ids) AND x.user_id = :u AND NOT x.is_archived AND {_SOURCE})")
 # The facts of the memories row `m` that stand on a card: the review screen shows the card instead of them.
 ON_A_CARD = f"m.id IN (SELECT unnest(g.fact_ids) FROM memory_cleanup_groups g WHERE {_LIVE})"
 
@@ -59,7 +64,10 @@ def save(user_id: str, proposals: Sequence[Any], model: str, *, seen: Optional[D
 
 def live(user_id: str) -> List[Dict[str, Any]]:
     with get_engine().connect() as c:
-        groups = c.execute(text(f"SELECT g.* FROM memory_cleanup_groups g WHERE {_LIVE} ORDER BY g.card_id, g.id"), {"u": user_id}).all()
+        groups = c.execute(text(
+            "SELECT g.*, s.name AS section_name, t.name AS topic_name FROM memory_cleanup_groups g "
+            "LEFT JOIN memory_sections s ON s.id = g.section_id LEFT JOIN memory_topics t ON t.id = s.topic_id "
+            f"WHERE {_LIVE} ORDER BY g.card_id, g.id"), {"u": user_id}).all()
         ids = [i for g in groups for i in g.fact_ids]
         rows = c.execute(text(
             "SELECT m.id, m.fact_text, m.source_quote, m.category, m.import_sources, m.source_message_date, m.person_id, "
@@ -70,7 +78,11 @@ def live(user_id: str) -> List[Dict[str, Any]]:
     out = []
     for g in groups:
         head = facts[g.fact_ids[0]]
+        data = g.payload or {}
         out.append({
+            "kind": g.kind, "action": data.get("action", "keep"), "was": [w["fact"] for w in data.get("was", [])],
+            "section": f"{g.topic_name} → {g.section_name}" if g.section_name else "",
+            "new_section": data.get("new_section", ""), "name": data.get("name", ""),
             "id": g.id, "card": g.card_id or -g.id, "to_self": g.to_self, "summary": g.summary, "category": g.category, "subject_ok": g.subject_ok,
             "other": g.other_name or "", "stale": g.stale, "person_id": head.person_id, "cat_id": head.cat_id,
             "about": "я" if head.is_self else head.related_to,
@@ -88,23 +100,29 @@ def _open_group(c, user_id: str, group_id: int):
                   {"g": group_id, "u": user_id}).first()
     if g is None:
         raise LookupError("not_found")
+    state = ("x.review_status = 'pending'" if g.kind != consolidate.KIND else
+             "x.review_status IN ('confirmed', 'pending') AND x.is_current IS NOT FALSE")
     rows = c.execute(text(
-        "SELECT * FROM memories WHERE id = ANY(:i) AND user_id = :u AND NOT is_archived AND review_status = 'pending' "
-        "ORDER BY id FOR UPDATE"), {"i": list(g.fact_ids), "u": user_id}).all()
+        f"SELECT x.*, {MARK_SQL.replace('m.', 'x.')} AS mark FROM memories x WHERE x.id = ANY(:i) AND x.user_id = :u "
+        f"AND NOT x.is_archived AND {state} ORDER BY x.id FOR UPDATE"), {"i": list(g.fact_ids), "u": user_id}).all()
+    if g.kind == consolidate.KIND:
+        rows = [r for r in rows if r.mark == g.payload["marks"].get(str(r.id))]
     if g.status != "open" or len(rows) != len(g.fact_ids):
         raise Outdated("outdated")
     return g, rows
 
 
-def _snapshot(rows) -> str:
+def _snapshot(rows, retired: Sequence[int] = ()) -> str:
+    """`retired`: facts sent to history by accepting, kept with the first row so that undo brings them back."""
     return json.dumps([{"id": r.id, "person_id": r.person_id, "cat_id": r.cat_id, "related_to": r.related_to,
-                        "subject_id": r.subject_id} for r in rows])
+                        "subject_id": r.subject_id, **({"retired": list(retired)} if n == 0 and retired else {})}
+                       for n, r in enumerate(rows)])
 
 
-def _close(c, group_id: int, status: str, result_id: Optional[int], rows) -> None:
+def _close(c, group_id: int, status: str, result_id: Optional[int], rows, *, retired: Sequence[int] = ()) -> None:
     """`rows`: the sources as they were, for undo; None when the decision changed no fact."""
     c.execute(text("UPDATE memory_cleanup_groups SET status = :s, result_id = :r, undo_state = CAST(:b AS jsonb), "
-                   "decided_at = now() WHERE id = :g"), {"s": status, "r": result_id, "b": None if rows is None else _snapshot(rows), "g": group_id})
+                   "decided_at = now() WHERE id = :g"), {"s": status, "r": result_id, "b": None if rows is None else _snapshot(rows, retired), "g": group_id})
 
 
 def reject(user_id: str, group_id: int) -> List[int]:
@@ -121,8 +139,11 @@ def reject(user_id: str, group_id: int) -> List[int]:
 def reject_facts(user_id: str, group_id: int) -> List[int]:
     """Rejects the source facts themselves, the same as in the per-fact lists."""
     with get_engine().begin() as c:
-        _, rows = _open_group(c, user_id, group_id)
+        g, rows = _open_group(c, user_id, group_id)
         ids = [r.id for r in rows]
+        if g.kind == consolidate.KIND:
+            consolidate.reject_facts(c, user_id, g, rows)
+            return ids
         c.execute(text("UPDATE memories SET review_status = 'rejected', updated_at = now() WHERE id = ANY(:i)"), {"i": ids})
         _close(c, group_id, "facts_rejected", None, rows)
     return ids
@@ -137,6 +158,8 @@ def accept(user_id: str, group_id: int, *, summary: Optional[str] = None,
     the transaction and stores it with `set_vector`."""
     with get_engine().begin() as c:
         g, rows = _open_group(c, user_id, group_id)
+        if g.kind == consolidate.KIND:
+            return consolidate.accept(c, user_id, g, rows, summary=summary, person_id=person_id)
         final = (summary if summary is not None else g.summary).strip()
         if not final:
             raise ValueError("empty_text")
@@ -150,6 +173,7 @@ def accept(user_id: str, group_id: int, *, summary: Optional[str] = None,
                 raise LookupError("no_such_person")
             pid, cat_id, name = card.id, None, card.name
         ids = [r.id for r in rows]
+        replaced = [r.replaces_id for r in rows if r.replaces_id and r.replaces_id not in ids]
         to_embed = None
         if len(rows) == 1 and final == rows[0].fact_text and g.category == rows[0].category:
             c.execute(text("UPDATE memories SET review_status = 'confirmed', person_id = :p, cat_id = :c, related_to = :n, "
@@ -174,7 +198,12 @@ def accept(user_id: str, group_id: int, *, summary: Optional[str] = None,
             c.execute(text("UPDATE memories SET is_archived = true, merged_into = :k, person_id = :p, cat_id = :c, "
                            "related_to = :n, updated_at = now() WHERE id = ANY(:i)"),
                       {"k": result, "p": pid, "c": cat_id, "n": name, "i": ids})
-        _close(c, group_id, "accepted", result, rows)
+        retired = c.execute(text(
+            "UPDATE memories SET is_current = false, valid_to = CURRENT_DATE, updated_at = now() WHERE id = ANY(:i) "
+            "AND user_id = :u AND is_current RETURNING id"), {"i": replaced, "u": user_id}).scalars().all() if replaced else []
+        if retired and result != ids[0]:
+            c.execute(text("UPDATE memories SET replaces_id = :o WHERE id = :i"), {"o": retired[0], "i": result})
+        _close(c, group_id, "accepted", result, rows, retired=retired)
     return int(result), to_embed
 
 
@@ -194,7 +223,17 @@ def undo(user_id: str, group_id: int) -> List[int]:
             raise LookupError("not_found")
         if g.status == "open" or (g.status != "rejected" and not g.undo_state):
             raise Outdated("outdated")
+        if g.kind == consolidate.KIND:
+            if g.undo_state:
+                consolidate.undo(c, user_id, g)
+            else:
+                c.execute(text("UPDATE memory_cleanup_groups SET status = 'open', decided_at = NULL WHERE id = :g"),
+                          {"g": group_id})
+            return list(g.fact_ids)
         for r in g.undo_state or []:
+            if r.get("retired"):
+                c.execute(text("UPDATE memories SET is_current = true, valid_to = NULL WHERE id = ANY(:i) AND user_id = :u"),
+                          {"i": r["retired"], "u": user_id})
             c.execute(text(
                 "UPDATE memories SET review_status = 'pending', is_archived = false, merged_into = NULL, person_id = :p, "
                 "cat_id = :c, related_to = :n, updated_at = now() WHERE id = :i AND user_id = :u"),

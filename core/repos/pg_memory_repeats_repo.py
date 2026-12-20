@@ -49,6 +49,9 @@ def _neighbourhood(subject) -> Tuple[str, Dict[str, Any]]:
     if subject.related_person_id:
         where += " AND (m.related_person_id = :rp OR m.related_person_id IS NULL)"
         params["rp"] = subject.related_person_id
+    if subject.exclude:
+        where += " AND NOT (m.id = ANY(CAST(:x AS bigint[])))"
+        params["x"] = [int(i) for i in subject.exclude]
     return where, params
 
 

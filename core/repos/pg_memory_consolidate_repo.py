@@ -1,0 +1,209 @@
+"""core/repos/pg_memory_consolidate_repo.py — cards of the consolidation (#424): creating them and the owner's decision.
+
+A card is one result fact with its older values. It lives only while its sources are unchanged since the model saw them.
+Accepting keeps everything needed to undo it; an old fact is never rewritten, only archived or sent to history."""
+from __future__ import annotations
+
+import json
+from datetime import date
+from typing import Any, Dict, List, Optional, Sequence, Tuple
+
+from sqlalchemy import text
+
+from core.db import get_engine
+from core.memory_cleanup import RELATIONS
+from core.memory_import import Subject, build_key
+from core.people import owner_fact
+
+KIND = "consolidate"
+RESULT_SOURCE = "memory_cleanup"
+# what an undo puts back on a source row
+_COLUMNS = ("person_id", "cat_id", "related_to", "subject_id", "review_status", "is_archived", "merged_into", "section_id",
+            "is_current", "valid_from", "valid_to", "replaces_id", "related_person_id")
+
+
+def save(user_id: str, cards: Sequence[Dict[str, Any]], model: str) -> int:
+    """`cards`: {ids, was, text, category, section_id, subject, action, marks, related, to_self, new_section, name, steps}.
+    Cards of one subject and section share a `card_id`: the screen shows them together."""
+    with get_engine().begin() as c:
+        next_card = int(c.execute(text("SELECT COALESCE(max(card_id), 0) FROM memory_cleanup_groups WHERE user_id = :u"),
+                                  {"u": user_id}).scalar_one())
+        screens: Dict[Tuple, int] = {}
+        for card in cards:
+            key = (card["subject"], card["section_id"], card["action"])
+            if key not in screens:
+                next_card += 1
+                screens[key] = next_card
+            ids = [i for w in card["was"] for i in w["ids"]] + card["ids"]
+            payload = {k: card[k] for k in ("ids", "was", "action", "marks", "related", "new_section", "name", "steps")}
+            c.execute(text(
+                "INSERT INTO memory_cleanup_groups (user_id, kind, fact_ids, summary, category, model, card_id, section_id, "
+                "to_self, payload) VALUES (:u, :k, :i, :s, :c, :m, :card, :sec, :self, CAST(:p AS jsonb))"),
+                {"u": user_id, "k": KIND, "i": ids, "s": card["text"], "c": card["category"], "m": model,
+                 "card": screens[key], "sec": card["section_id"], "self": card["to_self"],
+                 "p": json.dumps(payload, ensure_ascii=False)})
+    return len(cards)
+
+
+def on_open_cards(user_id: str) -> List[int]:
+    """Facts still waiting on a card: they are not compared with what has just been accepted."""
+    with get_engine().connect() as c:
+        return list(c.execute(text("SELECT DISTINCT unnest(fact_ids) FROM memory_cleanup_groups "
+                                   "WHERE user_id = :u AND status = 'open' AND kind = :k"),
+                              {"u": user_id, "k": KIND}).scalars())
+
+
+def close_old(user_id: str) -> int:
+    """The open cards of the earlier cleanup are closed without touching a fact (they can be reopened by undo)."""
+    with get_engine().begin() as c:
+        return c.execute(text("UPDATE memory_cleanup_groups SET status = 'rejected', decided_at = now() "
+                              "WHERE user_id = :u AND status = 'open' AND kind = 'summary'"), {"u": user_id}).rowcount
+
+
+def _json(value):
+    return value.isoformat() if isinstance(value, date) else value
+
+
+def _state(rows, created: Sequence[int] = (), atelier: Optional[dict] = None, retired: Sequence[int] = ()) -> str:
+    return json.dumps({"rows": [{"id": r.id, **{k: _json(getattr(r, k)) for k in _COLUMNS}} for r in rows],
+                       "created": list(created), "atelier": atelier or {}, "retired": list(retired)}, ensure_ascii=False)
+
+
+def _close(c, group_id: int, status: str, result_id: Optional[int], state: Optional[str]) -> None:
+    c.execute(text("UPDATE memory_cleanup_groups SET status = :s, result_id = :r, undo_state = CAST(:b AS jsonb), "
+                   "decided_at = now() WHERE id = :g"), {"s": status, "r": result_id, "b": state, "g": group_id})
+
+
+def reject_facts(c, user_id: str, g, rows, *, status: str = "facts_rejected") -> None:
+    c.execute(text("UPDATE memories SET review_status = 'rejected', updated_at = now() WHERE id = ANY(:i)"),
+              {"i": [r.id for r in rows]})
+    _close(c, g.id, status, None, _state(rows))
+
+
+def _archive(c, ids: Sequence[int], into: Optional[int] = None) -> None:
+    c.execute(text("UPDATE memories SET is_archived = true, merged_into = :k, updated_at = now() WHERE id = ANY(:i)"),
+              {"k": into, "i": list(ids)})
+
+
+def _materialize(c, user_id: str, value: str, sources, g, target: Dict[str, Any], related: Optional[int]):
+    """One result fact of these sources. → (id, text to embed or None, was it created)."""
+    newest = max(sources, key=lambda r: (r.source_message_date or date.min, r.id))
+    if len(sources) == 1 and value == newest.fact_text and target["person_id"] == newest.person_id:
+        c.execute(text("UPDATE memories SET section_id = COALESCE(:s, section_id), review_status = 'confirmed', "
+                       "related_person_id = COALESCE(CAST(:r AS bigint), related_person_id), updated_at = now() "
+                       "WHERE id = :i"), {"s": g.section_id, "r": related, "i": newest.id})
+        return newest.id, None, False
+    days = [r.source_message_date for r in sources if r.source_message_date]
+    projects = list(dict.fromkeys(p for r in sources for p in (r.import_sources or [])))
+    pid, cat_id, name = target["person_id"], target["cat_id"], target["related_to"]
+    subject = Subject("cat", cat_id, name) if cat_id else Subject("person", pid, name)
+    new = c.execute(text(
+        "INSERT INTO memories (fact_text, key_name, category, scope, source, related_to, is_current, is_archived, user_id, "
+        "person_id, cat_id, cat_block, review_status, source_quote, source_message_date, import_sources, mention_count, "
+        "subject_id, section_id, related_person_id) VALUES (:f, :k, :cat_name, 'global', :src, :n, true, false, :u, :p, :c, "
+        ":block, 'confirmed', :q, :d, :proj, :mentions, :subj, :sec, :rel) RETURNING id"),
+        {"f": value, "k": build_key(subject, value), "cat_name": target["category"] or newest.category,
+         "src": RESULT_SOURCE, "n": name, "u": user_id, "p": pid, "c": cat_id, "block": newest.cat_block if cat_id else None,
+         "q": newest.source_quote, "d": max(days) if days else None, "proj": projects or None,
+         "mentions": sum(r.mention_count or 1 for r in sources), "subj": newest.subject_id, "sec": g.section_id,
+         # «о ком» of the sources stays: a merged fact is still about the same person
+         "rel": related or next((r.related_person_id for r in sources if r.related_person_id), None)}).scalar_one()
+    _archive(c, [r.id for r in sources], new)
+    return new, owner_fact(value, name, pid), True
+
+
+def accept(c, user_id: str, g, rows, *, summary: Optional[str] = None,
+           person_id: Optional[int] = None) -> Tuple[Optional[int], List[Tuple[int, str]]]:
+    """→ (the current fact or None, [(id, text to embed)])."""
+    data = g.payload
+    by_id = {r.id: r for r in rows}
+    final = (summary if summary is not None else g.summary).strip()
+    if not final:
+        raise ValueError("empty_text")
+    action = data["action"]
+    if action == "drop":
+        reject_facts(c, user_id, g, rows, status="accepted")
+        return None, []
+    if action in ("appearance", "item", "routine"):
+        made = _to_atelier(c, user_id, action, final, data)
+        _archive(c, [r.id for r in rows])
+        _close(c, g.id, "accepted", None, _state(rows, atelier=made))
+        return None, []
+
+    newest = max((by_id[i] for i in data["ids"]), key=lambda r: (r.source_message_date or date.min, r.id))
+    target = {"person_id": newest.person_id, "cat_id": newest.cat_id, "related_to": newest.related_to, "category": None}
+    related = data.get("related")
+    if person_id is None and g.to_self:                    # the owner's feelings move to her card, «о ком» stays
+        person_id = c.execute(text("SELECT id FROM people WHERE user_id = :u AND is_self"), {"u": user_id}).scalar()
+        related, target["category"] = newest.person_id, RELATIONS
+    if person_id is not None:
+        card = c.execute(text("SELECT id, name FROM people WHERE id = :p AND user_id = :u AND status <> 'rejected'"),
+                         {"p": person_id, "u": user_id}).first()
+        if card is None:
+            raise LookupError("no_such_person")
+        target.update(person_id=card.id, cat_id=None, related_to=card.name)
+
+    created, to_embed, chain = [], [], []
+    for value, ids in [*((w["fact"], w["ids"]) for w in data["was"]), (final, data["ids"])]:
+        fact_id, embed, made = _materialize(c, user_id, value, [by_id[i] for i in ids], g, target, related)
+        chain.append((fact_id, max((by_id[i].source_message_date for i in ids if by_id[i].source_message_date),
+                                   default=None)))
+        if made:
+            created.append(fact_id)
+            to_embed.append((fact_id, embed))
+    for (old, _), (new, since) in zip(chain, chain[1:]):     # history: each value replaces the one before
+        c.execute(text("UPDATE memories SET is_current = false, valid_to = COALESCE(:d, CURRENT_DATE) WHERE id = :i"),
+                  {"d": since, "i": old})
+        c.execute(text("UPDATE memories SET replaces_id = :o, valid_from = :d WHERE id = :i"),
+                  {"o": old, "d": since, "i": new})
+    result = chain[-1][0]
+    # a pending «значение изменилось» accepted here sends the fact it replaces to history, as any confirmation does
+    outside = [r.replaces_id for r in rows if r.replaces_id and r.replaces_id not in by_id]
+    retired = c.execute(text("UPDATE memories SET is_current = false, valid_to = CURRENT_DATE, updated_at = now() "
+                             "WHERE id = ANY(:i) AND user_id = :u AND is_current RETURNING id"),
+                        {"i": outside, "u": user_id}).scalars().all() if outside else []
+    _close(c, g.id, "accepted", result, _state(rows, created=created, retired=retired))
+    return result, to_embed
+
+
+def _to_atelier(c, user_id: str, action: str, final: str, data: dict) -> dict:
+    from core import obraz_memory
+    from core.repos import pg_obraz_repo as obraz
+    if action == "appearance":
+        section = obraz_memory.section_for(final)
+        obraz.extend_profile_section(user_id, section, entries=[final], trust="stated", conn=c)
+        return {"profile": [section, final]}
+    if action == "item":
+        made = obraz.create_item(user_id, {"name": data["name"][:200], "type": "care", "care_notes": final[:2000]}, conn=c)
+        return {"item": made["id"]}
+    made = obraz.create_routine(user_id, {"name": data["name"][:200], "steps": data["steps"], "notes": final[:4000]},
+                                conn=c)
+    return {"routine": made["id"]}
+
+
+def undo(c, user_id: str, g) -> None:
+    state = g.undo_state
+    made = state["atelier"]
+    for r in state["rows"]:
+        sets = ", ".join(f"{k} = CAST(:{k} AS date)" if k.startswith("valid_") else f"{k} = :{k}" for k in _COLUMNS)
+        params = {**{k: r[k] for k in _COLUMNS}, "i": r["id"], "u": user_id}
+        c.execute(text(f"UPDATE memories SET {sets}, updated_at = now() WHERE id = :i AND user_id = :u"), params)
+        # the trigger of person_id / cat_id may have cleared a subject that has neither
+        c.execute(text("UPDATE memories SET subject_id = :s WHERE id = :i AND user_id = :u"),
+                  {"s": r["subject_id"], "i": r["id"], "u": user_id})
+    if state["retired"]:
+        c.execute(text("UPDATE memories SET is_current = true, valid_to = NULL WHERE id = ANY(:i) AND user_id = :u"),
+                  {"i": state["retired"], "u": user_id})
+    if state["created"]:
+        c.execute(text("DELETE FROM memories WHERE id = ANY(:i) AND user_id = :u AND source = :s"),
+                  {"i": state["created"], "u": user_id, "s": RESULT_SOURCE})
+    if "item" in made:
+        c.execute(text("DELETE FROM obraz_items WHERE id = :i AND user_id = :u"), {"i": made["item"], "u": user_id})
+    if "routine" in made:
+        c.execute(text("DELETE FROM obraz_routines WHERE id = :i AND user_id = :u"), {"i": made["routine"], "u": user_id})
+    if "profile" in made:
+        section, entry = made["profile"]
+        c.execute(text("UPDATE obraz_profile SET entries = array_remove(entries, :e) WHERE user_id = :u AND section = :s"),
+                  {"e": entry, "u": user_id, "s": section})
+    c.execute(text("UPDATE memory_cleanup_groups SET status = 'open', result_id = NULL, undo_state = NULL, "
+                   "decided_at = NULL WHERE id = :g"), {"g": g.id})

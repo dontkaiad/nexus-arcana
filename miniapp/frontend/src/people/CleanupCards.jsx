@@ -14,6 +14,14 @@ const byCard = (groups) => {
   return [...cards.values()]
 }
 
+// Что сделает «Принять», если это не обычный факт
+const ACTIONS = {
+  drop: 'описание приложения: отклонить',
+  appearance: 'в профиль стиля Ателье',
+  item: 'в Ателье: вещь ухода',
+  routine: 'в Ателье: рутина',
+}
+
 // Один предложенный итог со своими кнопками. Ничего не применяется само.
 function Proposal({ s, group, busy, onDecide }) {
   const [open, setOpen] = useState(false)          // исходники раскрыты
@@ -44,7 +52,9 @@ function Proposal({ s, group, busy, onDecide }) {
     <div className="glass" style={{ padding: '12px 14px', marginBottom: 10 }}>
       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 6 }}>
         <Chip s={s} color={s.acc}>{target ? `→ ${target.label}` : group.to_self ? `${group.about} → Я` : group.about}</Chip>
-        <Chip s={s}>{group.category}</Chip>
+        <Chip s={s}>{group.section || group.category}</Chip>
+        {ACTIONS[group.action] && <Chip s={s} color={s.amber}>{ACTIONS[group.action]}</Chip>}
+        {group.new_section && <Chip s={s} color={s.amber}>новый раздел? {group.new_section}</Chip>}
         {group.to_self && <Chip s={s} color={s.amber}>твои чувства</Chip>}
         {!group.subject_ok && !group.to_self && <Chip s={s} color={s.red}>про другого{group.other ? `: ${group.other}` : ''}</Chip>}
         {group.stale && <Chip s={s} color={s.amber}>возможно устарело</Chip>}
@@ -53,6 +63,10 @@ function Proposal({ s, group, busy, onDecide }) {
         ? <div style={{ fontSize: fs(16), color: s.text, wordBreak: 'break-word' }}>{group.summary}</div>
         : <textarea aria-label="Текст итога" value={draft} onChange={(e) => setDraft(e.target.value)} rows={4}
             style={{ ...inputStyle(s), resize: 'vertical' }} />}
+      {group.name && <div style={{ fontSize: fs(12), color: s.text, fontWeight: 600 }}>название: {group.name}</div>}
+      {group.was?.map((old, n) => (
+        <div key={n} style={{ fontSize: fs(13), color: s.text, opacity: 0.75, wordBreak: 'break-word' }}>раньше: {old}</div>
+      ))}
       <div role="button" onClick={() => setOpen(!open)}
         style={{ minHeight: 36, display: 'flex', alignItems: 'center', fontSize: fs(12), color: s.text, fontWeight: 600, cursor: 'pointer' }}>
         {open ? '▾' : '▸'} Исходные факты: {group.sources.length}
@@ -122,12 +136,28 @@ export default function CleanupCards({ s, onBack }) {
     setCards((list) => list.map((c) => c.filter((g) => g.id !== group.id)).filter((c) => c.length))
   })
 
+  // весь раздел одним тапом: по одному решению на карточку, чтобы ошибка остановила на месте
+  const acceptAll = (groups) => run(async () => {
+    const done = []
+    try {
+      for (const group of groups) {
+        await importDecide(group.id, { action: 'accept' })
+        done.push(group)
+      }
+    } finally {
+      const ids = new Set(done.map((g) => g.id))
+      if (done.length) setLast({ groups: done, group: done[0], action: 'accept' })
+      setCards((list) => list.map((c) => c.filter((g) => !ids.has(g.id))).filter((c) => c.length))
+    }
+  })
+
   const undo = () => run(async () => {
+    const groups = last.groups || [last.group]
+    for (const group of [...groups].reverse()) await importDecide(group.id, { action: 'undo' })
     const { group } = last
-    await importDecide(group.id, { action: 'undo' })
     setCards((list) => (list[0]?.[0].card === group.card
-      ? [[...list[0], group].sort((a, b) => a.id - b.id), ...list.slice(1)]
-      : [[group], ...list]))
+      ? [[...list[0], ...groups].sort((a, b) => a.id - b.id), ...list.slice(1)]
+      : [groups, ...list]))
     setLast(null)
   })
 
@@ -150,7 +180,14 @@ export default function CleanupCards({ s, onBack }) {
       {cards && !card && <Note s={s}>Группы разобраны</Note>}
       {card && (
         <>
-          {card.length > 1 && <Label s={s}>Похожие, но разные: {card.length}</Label>}
+          {card.length > 1 && <Label s={s}>
+            {card[0].kind === 'consolidate' ? `${card[0].section || ACTIONS[card[0].action]}: ${card.length}` : `Похожие, но разные: ${card.length}`}
+          </Label>}
+          {card[0].kind === 'consolidate' && card.length > 1 && (
+            <Btn s={s} kind="primary" disabled={busy} onClick={() => acceptAll(card)} style={{ marginBottom: 10 }}>
+              ✓ Принять раздел ({card.length})
+            </Btn>
+          )}
           {card.map((g) => <Proposal key={g.id} s={s} group={g} busy={busy} onDecide={decide} />)}
           <Btn s={s} disabled={busy} onClick={() => { setErr(''); setCards((list) => list.slice(1)) }}>Пропустить карточку</Btn>
         </>

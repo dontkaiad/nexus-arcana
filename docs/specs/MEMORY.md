@@ -599,6 +599,25 @@ takes `accept` (optional `text`, `person_id`; a proposal marked `to_self` moves 
 only: the facts stay as they are and return to the per-fact groups), `reject_facts` (rejects the sources) or `undo`. Accepting writes a confirmed fact with
 `source = 'memory_cleanup'` and hides the sources with `merged_into`. Facts on a live card are left out of the per-fact groups.
 
+## Consolidation of old facts (ADR-0058 §12, #424)
+
+`scripts/memory_consolidate.py` has three separate steps: the estimate (default: exact input tokens from
+`count_tokens`, no generation, nothing written), `--run` (calls the model, writes the raw answers and a before/after
+report to files of mode 600) and `--apply` (cards from those files, no model). `--pilot` limits the first two to three
+chunks. A chunk is one card of a person or a cat, or a topic of the owner (size limits are constants in
+`core/memory_consolidate.py`).
+
+Code checks every result fact against its sources and drops the card when a number, a date, a name or a negation is
+lost or appears, too many words are new, or an item of a restriction list is missing. Facts of a domain with its own
+app (ADR-0059) are never merged: filed one by one, or proposed to the Atelier (profile, care thing, routine). A
+description of the owner's own app is proposed for rejection.
+
+Cards are rows of `memory_cleanup_groups` with `kind = 'consolidate'` and a `payload` (migration `a2c4e6f8b0d1`). A card
+is shown only while its sources are unchanged since the model saw them. Accepting makes the result facts confirmed,
+archives the sources under them, chains older values through `replaces_id`; undo restores every source row and removes
+what was created, in the Atelier too. A new fact is then compared with Memory by the write path and a repeat is asked
+about in the bot, never merged silently.
+
 ## Repeated statements (ADR-0056)
 
 The unit of a repeat is a statement: a fact cut on sentences and «;» (a compound one by the model, only when nothing is
@@ -624,6 +643,8 @@ added or lost).
 - `core/import_filters.py`, `tests/test_import_filters.py` — what is not taken from a chat export (#389)
 - `core/memory_cleanup.py`, `core/repos/pg_memory_cleanup_repo.py`, `scripts/memory_cleanup.py`,
   `miniapp/frontend/src/people/CleanupCards.jsx`, `tests/test_memory_cleanup.py` — cleanup proposals (#392)
+- `core/memory_consolidate.py`, `core/repos/pg_memory_consolidate_repo.py`, `scripts/memory_consolidate.py`,
+  `tests/test_memory_consolidate.py` — consolidation of old facts (#424)
 
 - `core/memory_mcp_scope.py`, `miniapp/backend/mcp_memory_auth.py`, `miniapp/backend/routes/mcp_memory.py` — MCP read access (#379)
 - `tests/test_mcp_memory_search.py` — topic filter, token, logs (#379)

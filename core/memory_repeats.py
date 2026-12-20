@@ -84,6 +84,7 @@ class Subject:
     related_to: str = ""
     section_id: Optional[int] = None                    # neighbours of this section and facts without a section
     related_person_id: Optional[int] = None             # «о ком» a fact of the owner is
+    exclude: Sequence[int] = ()                         # facts not to compare with (the fact being checked itself)
 
 
 @dataclass
@@ -180,7 +181,7 @@ async def _check(user_id: str, fact: str, subject: Subject, key: str, embed: Emb
 
 async def check(user_id: str, fact: str, *, person_id: Optional[int] = None, cat_id: Optional[int] = None,
                 related_to: str = "", category: str = "", key: str = "", section_id: Optional[int] = None,
-                related_person_id: Optional[int] = None, embed: Optional[Embed] = None,
+                related_person_id: Optional[int] = None, exclude: Sequence[int] = (), embed: Optional[Embed] = None,
                 ask: Optional[Ask] = None) -> Verdict:
     """What Memory already knows of a fact about to be written. Never raises; the log has the exception class only."""
     if is_system(category, key):
@@ -188,8 +189,8 @@ async def check(user_id: str, fact: str, *, person_id: Optional[int] = None, cat
     embed = embed or (lambda texts: _embed(texts, input_type="document"))
     try:
         return await asyncio.wait_for(
-            _check(user_id, fact, Subject(person_id, cat_id, related_to or "", section_id, related_person_id), key,
-                   embed, ask or ask_model), TIMEOUT)
+            _check(user_id, fact, Subject(person_id, cat_id, related_to or "", section_id, related_person_id, exclude),
+                   key, embed, ask or ask_model), TIMEOUT)
     except Exception as e:  # noqa: BLE001 — a failed check never loses a write
         logger.warning("repeat check failed (%s)", type(e).__name__)
         return Verdict()

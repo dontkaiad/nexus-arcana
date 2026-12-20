@@ -110,6 +110,17 @@ async def _create_message(**kwargs):
     return await get_anthropic().messages.create(**kwargs)
 
 
+@retry_transient
+async def count_input_tokens(system: str, prompt: str, model: str) -> int:
+    """Сколько входных токенов займёт запрос (/v1/messages/count_tokens: бесплатно, модель не вызывается).
+    Для подсчёта цены разовых прогонов до их запуска. SDK 0.40 знает этот метод только как beta."""
+    kwargs: Dict = {"model": model, "messages": [{"role": "user", "content": prompt}]}
+    if system:
+        kwargs["system"] = system
+    result = await get_anthropic().beta.messages.count_tokens(**kwargs)
+    return int(result.input_tokens)
+
+
 # ── Модели 5.x: единая обработка параметров ──────────────────────────────────
 # Haiku 5.5 / Sonnet 5.5 / Opus 5.x / Fable: `temperature` → 400 («deprecated for this model»; проверено на
 # проде), мышление включено по умолчанию (адаптивное: ~3 с на короткий JSON против ~0.7 с с выключенным).
@@ -191,6 +202,7 @@ async def ask_claude(
     label: str = "",
     role: str = "",
     strict: bool = False,
+    timeout: Optional[float] = None,
 ) -> str:
     """Простой текстовый запрос. Возвращает строку.
 
@@ -219,6 +231,8 @@ async def ask_claude(
     if system:
         kwargs["system"] = cacheable_system(system, cache_ttl)
     apply_model_params(kwargs, used_model, temperature, thinking)
+    if timeout:                                    # долгие разовые вызовы (сведение памяти пакетами)
+        kwargs["timeout"] = timeout
 
     t0 = time.monotonic()
     try:

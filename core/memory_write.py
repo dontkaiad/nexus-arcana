@@ -218,6 +218,27 @@ async def answer(user_id: str, proposal_id: int, action: str) -> str:
     return out["outcome"]
 
 
+async def ask_repeat(user_id: str, fact_id: int, *, exclude: List[int], embed=None, ask=None) -> Optional[Dict[str, Any]]:
+    """A fact written past the write path (a consolidation card, #424): is it already in Memory? → what
+    `memory_proposal_ui` needs to ask «объединить или оставить отдельно», or None. Nothing is merged here."""
+    try:
+        row = await asyncio.to_thread(pg_memory_taxonomy_repo.fact, user_id, fact_id)
+        if row is None:
+            return None
+        verdict = await repeats.check(user_id, row.fact_text, person_id=row.person_id, cat_id=row.cat_id,
+                                      category=row.category or "", section_id=row.section_id,
+                                      exclude=[fact_id, *exclude], embed=embed, ask=ask)
+        if verdict.kind not in ("same", "detail") or not verdict.fact_ids:
+            return None
+        proposal = await asyncio.to_thread(proposals.ask_merge, user_id, verdict.fact_ids[0], fact_id,
+                                           verdict.merged or verdict.text)
+    except Exception as e:  # noqa: BLE001 — the fact is written; only the question is lost
+        logger.warning("repeat question failed (%s)", type(e).__name__)
+        return None
+    return {"proposal_id": proposal, "ask_merge": True, "fact": row.fact_text, "old_fact": verdict.text,
+            "similar_to": verdict.fact_ids[0]} if proposal else None
+
+
 async def refile(user_id: str, fact_id: int, *, code: str = "") -> None:
     """The owner changed the type or the block of a card fact: the section follows. `code` — the section itself
     (a person's fact); empty — a cat fact, chosen from its block. Never touches cat_block."""

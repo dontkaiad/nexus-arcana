@@ -1,0 +1,226 @@
+#!/usr/bin/env python3
+"""scripts/memory_consolidate.py — gather and file the old facts (#424, ADR-0058 §12).
+
+Three steps, each on its own:
+    estimate (default)  — chunks, exact input tokens and the price. The model is not run, nothing is written.
+    --run --out DIR     — calls the model (PAID), writes `answers.json` and `before-after.md` to DIR. No database writes.
+    --apply --answers F — review cards from saved answers. The model is not called. Facts change only on the screen.
+
+`--pilot --person NAME` limits estimate and run to three chunks: that person's card, the owner's partners, her food.
+`--close-old` with `--apply` closes the open cards of the earlier cleanup. Files hold private facts: mode 600, never in
+the repository or a log.
+
+    python -m scripts.memory_consolidate --tg-id 123 --pilot --person Тучка
+"""
+from __future__ import annotations
+
+import argparse
+import asyncio
+import json
+import logging
+import os
+import sys
+from datetime import date
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if ROOT not in sys.path:
+    sys.path.insert(0, ROOT)
+os.environ.setdefault("LLM_KEY_SCOPE", "tools")   # LLM only through ANTHROPIC_API_KEY_TOOLS, never the bots' key
+
+from core import memory_consolidate as cons, models  # noqa: E402
+from core.claude_client import ask_claude, count_input_tokens  # noqa: E402
+from core.repos import pg_memory_cleanup_repo as cleanup  # noqa: E402
+from core.repos import pg_memory_consolidate_repo as repo  # noqa: E402
+from core.repos import pg_memory_taxonomy_repo  # noqa: E402
+
+MODELS = {"5.5": models.HAIKU_NEW, "4.5": models.HAIKU_DEFAULT}
+MAX_OUTPUT = 16000
+
+
+def price(model: str, tokens_in: int, tokens_out: int) -> float:
+    price_in, price_out = models.PRICE_PER_MTOK[model]
+    return tokens_in / 1e6 * price_in + tokens_out / 1e6 * price_out
+
+
+def select(user_id: str, *, pilot: bool = False, person_id: int = 0, skip_keys: tuple = ()) -> list:
+    rows = cons.load_facts(user_id, skip_ids=cleanup_covered(user_id))
+    found = cons.chunks(rows)
+    if pilot:
+        found = cons.pilot(found, person_id)
+    return [c for c in found if c.key not in skip_keys]
+
+
+def cleanup_covered(user_id: str) -> list:
+    """Facts already on a consolidation card (the cards of the earlier cleanup do not count)."""
+    return [i for g in cleanup.live(user_id) if g["kind"] == repo.KIND for i in (s["id"] for s in g["sources"])]
+
+
+def mock_answer(chunk) -> str:
+    """The answer if nothing merged: every fact as its own item. Its size is the realistic upper bound of the output."""
+    return json.dumps({"facts": [{"fact": f.text, "section": "person.general", "ids": [f.id], "was": [], "about": "",
+                                  "new_section": "", "name": "", "steps": []} for f in chunk.facts]}, ensure_ascii=False)
+
+
+async def estimate(found: list, sections: dict, model: str) -> str:
+    lines, total_in, total_out = [], 0, 0
+    for chunk in found:
+        system, user = cons.prompt(chunk, sections, date.today())
+        tokens_in = await count_input_tokens(system, user, model)
+        tokens_out = await count_input_tokens("", mock_answer(chunk), model)
+        total_in, total_out = total_in + tokens_in, total_out + tokens_out
+        lines.append(f"{chunk.key}: фактов {len(chunk.facts)}, вход {tokens_in}, выход до ~{tokens_out}")
+    ceiling = price(model, total_in, MAX_OUTPUT * len(found))
+    lines += [f"кусков: {len(found)}; фактов: {sum(len(c.facts) for c in found)}; модель {model}",
+              f"вход (точно): {total_in} токенов; выход, если ничего не склеится: {total_out}",
+              f"цена: ${price(model, total_in, total_out):.4f}; потолок (каждый ответ на {MAX_OUTPUT} токенов): ${ceiling:.4f}"]
+    return "\n".join(lines)
+
+
+def _private(path: str, value: str) -> None:
+    with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8") as f:
+        f.write(value)
+
+
+async def run_model(found: list, sections: dict, model: str, out: str) -> str:
+    os.makedirs(out, mode=0o700, exist_ok=True)
+    answers, results, tokens = {}, [], {"input_tokens": 0, "output_tokens": 0}
+    for chunk in found:
+        system, user = cons.prompt(chunk, sections, date.today())
+        usage: dict = {}
+        answer = await ask_claude(user, system=system, model=model, role="parse", temperature=0, max_tokens=MAX_OUTPUT,
+                                  usage_out=usage, strict=True, label="memory_consolidate", timeout=600)
+        for key in tokens:
+            tokens[key] += usage.get(key, 0)
+        answers[chunk.key] = {"kind": chunk.kind, "name": chunk.name, "person_id": chunk.person_id,
+                              "marks": {str(f.id): f.mark for f in chunk.facts}, "answer": answer, "model": model}
+        items = cons.parse_answer(answer, chunk, sections)
+        good, bad = cons.check(items or [], chunk)
+        results.append((chunk, good, bad))
+        print(f"{chunk.key}: фактов {len(chunk.facts)} → карточек {len(good)}, не прошли проверку {len(bad)}"
+              + ("" if items is not None else ", ОТВЕТ НЕ РАЗОБРАН"), flush=True)
+    _private(os.path.join(out, "answers.json"), json.dumps(answers, ensure_ascii=False))
+    _private(os.path.join(out, "before-after.md"), cons.report(results, sections))
+    return (f"токены {tokens['input_tokens']}/{tokens['output_tokens']}, "
+            f"${price(model, tokens['input_tokens'], tokens['output_tokens']):.4f}; файлы в {out}")
+
+
+def cards(user_id: str, answers: dict, sections: dict) -> tuple:
+    """Saved answers → cards. A fact changed since the run is skipped with the card that holds it."""
+    from core.repos import pg_people_repo as prepo
+    covered = set(cleanup_covered(user_id))
+    out, stats = [], {"cards": 0, "rejected_by_check": 0, "changed_since": 0, "nothing_to_do": 0}
+    for key, saved in answers.items():
+        ids = [int(i) for i in saved["marks"]]
+        rows = {r.id: r for r in cons.load_facts(user_id, ids=ids)}
+        # a fact that is gone keeps its place as an empty one, so that the card holding it is skipped, not shortened
+        chunk = cons.Chunk(key, saved["kind"], saved["name"],
+                           [cons._fact(rows[i]) if i in rows else cons.Fact(i, "", "", "", None, None, None, "")
+                            for i in ids], saved["person_id"])
+        fresh = []
+        for item in cons.parse_answer(saved["answer"], chunk, sections) or []:
+            if any(i in covered or i not in rows or rows[i].mark != saved["marks"][str(i)] for i in item.all_ids):
+                stats["changed_since"] += 1
+            else:
+                fresh.append(item)
+        good, bad = cons.check(fresh, chunk)
+        stats["rejected_by_check"] += len(bad)
+        for item in good:
+            sources = item.all_ids
+            section = sections.get(item.section)
+            one = rows[sources[0]]
+            if (len(sources) == 1 and item.action == "keep" and item.text == one.fact_text and section
+                    and one.review_status == "confirmed" and one.section_id == section.id
+                    and not (chunk.kind == cons.PERSON and item.section == cons.FEELINGS)):
+                stats["nothing_to_do"] += 1                  # confirmed, filed, unchanged: no card
+                continue
+            related = None
+            if item.about and chunk.kind == cons.SELF:
+                found, _ = prepo.resolve_mention(user_id, item.about, item.text)
+                related = found[0]["id"] if len(found) == 1 else None
+            out.append({"ids": item.ids, "was": [{"fact": v, "ids": i} for v, i in item.was], "text": item.text,
+                        "category": rows[item.ids[-1]].category, "section_id": section.id if section else None,
+                        "subject": key.split(":")[0] + ":" + str(chunk.person_id or chunk.name), "action": item.action,
+                        "marks": {str(i): saved["marks"][str(i)] for i in sources}, "related": related,
+                        "to_self": chunk.kind == cons.PERSON and item.section == cons.FEELINGS,
+                        "new_section": item.new_section, "name": item.name, "steps": item.steps})
+    stats["cards"] = len(out)
+    return out, stats
+
+
+async def _user_id(tg_id: int):
+    from core.user_manager import get_user_id
+    return await get_user_id(tg_id)
+
+
+def _person(user_id: str, name: str) -> int:
+    from core.repos import pg_people_repo as prepo
+    found, offered = prepo.resolve_mention(user_id, name, name)
+    people = found or offered
+    if len(people) != 1:
+        raise SystemExit("ERROR: --person должен указывать на одного человека; найдено: "
+                         + (", ".join(str(p["id"]) for p in people) or "никого") + " (можно --person-id)")
+    return int(people[0]["id"])
+
+
+async def run(a) -> int:
+    user_id = await _user_id(a.tg_id)
+    if not user_id:
+        print("ERROR: no user for this telegram id", file=sys.stderr)
+        return 2
+    sections = pg_memory_taxonomy_repo.sections()
+    model = MODELS[a.model]
+    if a.apply:
+        answers: dict = {}
+        for path in a.answers:
+            with open(path, encoding="utf-8") as f:
+                answers.update(json.load(f))
+        if a.close_old:
+            print(f"старых карточек закрыто: {repo.close_old(user_id)}")
+        made, stats = cards(user_id, answers, sections)
+        used = next((v["model"] for v in answers.values()), model)
+        repo.save(user_id, made, used)
+        print(f"карточек создано: {stats['cards']}; отсеяно проверкой: {stats['rejected_by_check']}; "
+              f"пропущено (факт изменился): {stats['changed_since']}; уже на месте: {stats['nothing_to_do']}")
+        return 0
+    person_id = a.person_id or (_person(user_id, a.person) if a.person else 0)
+    if a.pilot and not person_id:
+        print("ERROR: --pilot needs --person or --person-id", file=sys.stderr)
+        return 2
+    skip: tuple = ()
+    for path in a.skip:
+        with open(path, encoding="utf-8") as f:
+            skip += tuple(json.load(f))
+    found = select(user_id, pilot=a.pilot, person_id=person_id, skip_keys=skip)
+    if a.run:
+        print(await run_model(found, sections, model, a.out))
+    else:
+        print(await estimate(found, sections, model))
+        print("\nОЦЕНКА: модель не запускалась, ничего не записано.")
+    return 0
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("--tg-id", type=int, required=True)
+    mode = ap.add_mutually_exclusive_group()
+    mode.add_argument("--run", action="store_true", help="call the model (paid)")
+    mode.add_argument("--apply", action="store_true", help="cards from saved answers, no model")
+    ap.add_argument("--out", help="directory for --run")
+    ap.add_argument("--answers", nargs="+", default=[], help="answers.json files for --apply")
+    ap.add_argument("--skip", nargs="+", default=[], help="answers.json files whose chunks are done")
+    ap.add_argument("--close-old", action="store_true")
+    ap.add_argument("--pilot", action="store_true")
+    ap.add_argument("--person")
+    ap.add_argument("--person-id", type=int)
+    ap.add_argument("--model", choices=sorted(MODELS), default="5.5")
+    a = ap.parse_args(argv)
+    if a.run and not a.out:
+        ap.error("--run needs --out")
+    if a.apply and not a.answers:
+        ap.error("--apply needs --answers")
+    logging.basicConfig(level=logging.ERROR)
+    return asyncio.run(run(a))
+
+
+if __name__ == "__main__":
+    sys.exit(main())

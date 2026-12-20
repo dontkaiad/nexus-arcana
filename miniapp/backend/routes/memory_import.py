@@ -2,13 +2,15 @@
 from __future__ import annotations
 
 import asyncio
-from typing import Any, Dict, List, Literal, Optional
+from typing import Any, Dict, List, Literal, Optional, Tuple
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
 
+from core import memory_proposal_ui, memory_write
 from core.rag import _embed
 from core.repos import pg_memory_cleanup_repo as cleanup
+from core.repos import pg_memory_consolidate_repo as consolidate
 from core.repos import pg_memory_import_repo as repo
 from core.user_manager import get_user_id
 
@@ -72,13 +74,26 @@ class DecisionBody(BaseModel):
     person_id: Optional[int] = None
 
 
-def _accept(user_id: str, group_id: int, body: DecisionBody) -> int:
+def _accept(user_id: str, group_id: int, body: DecisionBody) -> Tuple[int, List[int]]:
     result, to_embed = cleanup.accept(user_id, group_id, summary=body.text, person_id=body.person_id)
-    if to_embed:
-        vectors = _embed([to_embed], input_type="document")           # empty: the fact stays without a vector
-        if vectors:
-            cleanup.set_vector(user_id, result, vectors[0])
-    return result
+    # a consolidation makes several facts at once (the current one and its older values)
+    pairs = to_embed if isinstance(to_embed, list) else [(result, to_embed)] if to_embed else []
+    if pairs:
+        vectors = _embed([t for _, t in pairs], input_type="document")  # empty: the facts stay without a vector
+        for (fact_id, _), vector in zip(pairs, vectors or []):
+            cleanup.set_vector(user_id, fact_id, vector)
+    # the current fact of a consolidation that made a new row: ask if Memory already has it (repeats across chunks)
+    return result, [result] if isinstance(to_embed, list) and any(i == result for i, _ in pairs) else []
+
+
+async def _ask_repeats(tg_id: int, user_id: str, made: List[int]) -> None:
+    from miniapp.backend.routes.writes import notify_user
+    waiting = await asyncio.to_thread(consolidate.on_open_cards, user_id)
+    for fact_id in made:
+        found = await memory_write.ask_repeat(user_id, fact_id, exclude=waiting)
+        if found:
+            await notify_user(tg_id, memory_proposal_ui.note(found), bot="nexus",
+                              reply_markup=memory_proposal_ui.keyboard(found))
 
 
 @router.get("/memory/import/cleanup")
@@ -87,11 +102,15 @@ async def cleanup_groups(tg_id: int = Depends(current_user_id)) -> Dict[str, Any
 
 
 @router.post("/memory/import/cleanup/{group_id}")
-async def cleanup_decide(group_id: int, body: DecisionBody, tg_id: int = Depends(current_user_id)) -> Dict[str, Any]:
+async def cleanup_decide(group_id: int, body: DecisionBody, background: BackgroundTasks,
+                         tg_id: int = Depends(current_user_id)) -> Dict[str, Any]:
     user_id = await _owner(tg_id)
     try:
         if body.action == "accept":
-            return {"result_id": await asyncio.to_thread(_accept, user_id, group_id, body)}
+            result, made = await asyncio.to_thread(_accept, user_id, group_id, body)
+            if made:
+                background.add_task(_ask_repeats, tg_id, user_id, made)
+            return {"result_id": result}
         act = {"reject": cleanup.reject, "reject_facts": cleanup.reject_facts, "undo": cleanup.undo}[body.action]
         ids = await asyncio.to_thread(act, user_id, group_id)
     except LookupError as e:
