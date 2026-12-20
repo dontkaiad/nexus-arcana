@@ -17,7 +17,9 @@ The unit of a repeat is a **statement**, not a fact.
    stays whole.
 3. **Cluster** within one subject. Embeddings give neighbours (cosine ≥ 0.78, one polarity); the model says which of the
    neighbours state nothing beyond the fullest one. No chaining: every member is judged against the seed. The canonical
-   wording is the model's, and is replaced by the seed's own text when it brings a word the members do not have.
+   wording is the model's, and is replaced by the seed's own text when it brings a word the members do not have or drops
+   a word of the seed. A member with words that the canonical text lacks is asked about once more, strictly («would
+   anything be lost without it?»); without a clear «no» it stays where it is.
 4. **Topics** are names the model gives to clusters, reusing names it has already given. Nothing is hard-coded.
 5. **Proposals, not edits.** A cluster holds the canonical statement and the facts it would change. Accepting keeps the
    statement in one fact (a confirmed one when any member is confirmed), takes it out of the others, and hides a fact
