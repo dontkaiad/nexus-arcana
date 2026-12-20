@@ -1,11 +1,12 @@
 # ADR-0060 — Wardrobe changes over MCP, each with undo
 
-- **Issue:** #414, widened by #432 (related: #394, #410, #413)
+- **Issue:** #414, widened by #432 and #441 (related: #394, #410, #413)
 - **Status:** Accepted (Nexus side); the consumer is `kai-mcp`, a separate private repository
 - **Date:** 2026-12-20
 - **Relates to:** ADR-0055 (wardrobe read over MCP), ADR-0050 and ADR-0049 (an agent's write with a journal and undo), ADR-0039 (daily limiter, bearer-only token, route walk test)
 - **Code conforms to:** `core/obraz_write.py`, `core/repos/pg_obraz_mcp_repo.py`, `core/repos/obraz_tables.py` (`obraz_mcp_writes`),
   `alembic/versions/e5a7c9b1d346_obraz_mcp_writes.py`, `alembic/versions/b4d6f8a0c2e3_obraz_mcp_writes_more_actions.py`,
+  `alembic/versions/f1a3c5e7b9d2_obraz_mcp_writes_target_uncount.py`,
   `core/obraz_read.py` (look ids, profile keys), `miniapp/backend/mcp_obraz_write_auth.py`, `miniapp/backend/routes/mcp_obraz_write.py`,
   `nexus/handlers/atelier_photo.py` (`on_mcp_undo`), `miniapp/backend/auth.py` and every MCP gate (token separation), `core/config.py`,
   `.env.example`, `tests/test_obraz_mcp_write.py`
@@ -27,6 +28,7 @@ and every other MCP gate refuses it.
 | `wishlist` | A wanted thing: name, type, colour, size, why, priority, shop link and price. `trust = ai_generated`. The answer names similar things already there (#410). | Removes the thing, unless it has since been bought or moved by hand (`changed`, 409). |
 | `target` | Quantity, spec or note of a live plan target. | The target's previous values. |
 | `target/count` | Counts a thing towards a target as a hand link does. | The link as it was, or no link. |
+| `target/uncount` (#441) | Takes a counted thing out of a target as a hand removal does: the link stays, marked `excluded`. A thing not counted there is refused (404). | The link as it was. |
 | `look` | A look from her things (`item_id`) or words; `trust = ai_generated`. | Removes the look; things stay. |
 | `condition` | An owned thing's condition; `selling` with asking price, currency and place. | The previous condition and sale fields. |
 | `item` (#432) | A thing she already has: owned, in use, `trust = ai_generated`; the answer names similar things. | Removes the thing, unless it has changed since (`changed`, 409). |
@@ -43,7 +45,7 @@ and every other MCP gate refuses it.
   line without < or >, because the owner's message goes to Telegram as HTML. Field limits and choices are the repo's.
 - Each action and its journal row (`obraz_mcp_writes`: action, record, `before` snapshot) run in one transaction.
 - The owner gets «🪞 Claude …» in Nexus with «↩️ Отменить»; the button and the route call the same `core.obraz_write.undo`.
-- 50 changes and 50 undos per 24 h; refused requests do not count. Logs get the exception type only, the log group the action
+- 200 changes (#441: one cleanup of cards, plan and looks takes more than 50) and 50 undos per 24 h; refused requests do not count. Logs get the exception type only, the log group the action
   and an id.
 
 ## Alternatives considered
@@ -52,6 +54,8 @@ and every other MCP gate refuses it.
   by hand, which defeated the point of planning her style in a chat. Each new action keeps the same shape (one record,
   a `before` snapshot, an exact undo); deleting stays out because an undo of a delete would have to recreate rows other
   records point to.
+- **#441, why 200 a day and not unlimited:** every change still sends the owner a message with an undo button; the cap
+  keeps a runaway agent from flooding her chat, while a full cleanup fits in one day.
 - **Reuse the read token with a write flag:** a leaked read token would then also change data.
 - **A generic PATCH of any field:** too wide for an agent; a narrow list of actions keeps the undo exact and the owner's
   message readable.
@@ -60,5 +64,5 @@ and every other MCP gate refuses it.
 
 ## Consequences
 
-- One additive table and migration, and a second migration that only widens its CHECK on `action` (#432); rollback of the feature is an empty `MCP_OBRAZ_WRITE_TOKEN` and a recreated `nexus`.
+- One additive table and migration, and two migrations that only widen its CHECK on `action` (#432, #441); rollback of the feature is an empty `MCP_OBRAZ_WRITE_TOKEN` and a recreated `nexus`.
 - kai-mcp needs tools for these routes under the new token.
