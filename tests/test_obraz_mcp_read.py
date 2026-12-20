@@ -329,7 +329,8 @@ def test_owned_means_on_hand_selling_and_discard_are_their_own_states():
 def test_the_plan_shows_what_is_missing_first_and_the_wear_log_what_hangs_unused():
     have = item(name=f"Водолазка {W}")
     want = item(name=f"Боди {W}", state="wishlist")
-    item(name=f"Платье {W}")
+    item(name=f"Платье {W}", purchased_on=date(2026, 9, 1))
+    item(name=f"Новая юбка {W}")                       # entered today, never worn: not unused for 60 days yet
     met = repo.create_target(MARK, {"category": f"Водолазка {W}", "target_qty": 1})
     gap = repo.create_target(MARK, {"category": f"Боди {W}", "target_qty": 3, "note": "см. https://x.example"})
     repo.link_target_item(MARK, met["id"], have["id"])
@@ -342,7 +343,7 @@ def test_the_plan_shows_what_is_missing_first_and_the_wear_log_what_hangs_unused
     assert body["plan"][1] == {"id": met["id"], "target": f"Водолазка {W}", "have": 1, "need": 1}
     assert body["wears"]["most_worn"] == [{"name": f"Водолазка {W}", "times": 2, "last": "2026-12-19"}]
     assert {"name": f"Платье {W}", "last": None} in body["wears"]["not_worn_60_days"]
-    assert all(x["name"] != f"Водолазка {W}" for x in body["wears"]["not_worn_60_days"])
+    assert all(x["name"] not in (f"Водолазка {W}", f"Новая юбка {W}") for x in body["wears"]["not_worn_60_days"])
 
 
 def test_plan_and_wears_follow_the_token_topics(monkeypatch):

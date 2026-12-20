@@ -6,7 +6,7 @@ import {
 } from "../logic.js";
 import LookForm from "../LookForm.jsx";
 import Select, { choices } from "../Select.jsx";
-import { Dot, Empty, ErrorNote, Field, Icon, PageTitle } from "../ui.jsx";
+import { Dot, Empty, ErrorNote, Field, Icon, PageTitle, Thumb } from "../ui.jsx";
 import Unfilled from "../Unfilled.jsx";
 
 function Entry({ entry, onOpen }) {
@@ -122,7 +122,9 @@ export default function Looks({ looks, items, changed, onOpen }) {
         <div className="look-list">
           {looks.map((look) => {
             const missing = look.entries.filter((e) => !["owned", "rejected"].includes(e.item?.state) && (e.item || e.purchase_no)).length;
-            const facts = [look.scenario, seasonsText(look.seasons), look.weather].filter(Boolean);
+            const scenario = look.scenario && look.scenario.trim() !== look.title.trim() ? look.scenario : "";
+            const facts = [scenario, seasonsText(look.seasons), look.weather].filter(Boolean);
+            const pictured = look.entries.filter((e) => e.item);
             const save = async (body) => { await api(`/looks/${look.id}`, { method: "PATCH", body }); await changed(); };
             return (
               <article className="panel look" key={look.id}>
@@ -135,6 +137,11 @@ export default function Looks({ looks, items, changed, onOpen }) {
                   {missing ? <span className="badge">купить: {missing}</span> : null}
                   <span className="meta nowrap">{look.entries.length} {plural(look.entries.length, "вещь", "вещи", "вещей")}</span>
                 </button>
+                {pictured.length ? (
+                  <div className="look-strip" aria-hidden="true">
+                    {pictured.map((e) => <Thumb key={e.position} item={e.item} size={44} photoSize={56} />)}
+                  </div>
+                ) : null}
                 {open === look.id ? (
                   <>
                     <ol className="entries">

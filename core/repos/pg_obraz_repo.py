@@ -887,7 +887,7 @@ def list_looks(user_id: str) -> List[Dict[str, Any]]:
             "position": entry["position"], "purchase_no": entry["purchase_no"], "free_text": entry["free_text"],
             "item": None if item is None else {
                 "id": item["id"], "name": item["name"], "type": item["type"], "state": item["state"],
-                "color": item["color"], "purchase_no": item["purchase_no"],
+                "color": item["color"], "purchase_no": item["purchase_no"], "photo_public_id": item["photo_public_id"],
                 **{k: item["cost"][k] for k in ("price", "currency", "rub")}},
         })
     for look in looks:
@@ -1190,8 +1190,9 @@ def summary(user_id: str) -> Dict[str, Any]:
     """Everything the overview screen shows. The archive is only counted (`archived`), never summed."""
     items = list_items(user_id)
     owned = [i for i in items if i["state"] == "owned"]
+    # high, middle, then the not ranked, then low: a priority set to «low» means «later», an empty one means «not decided»
     wishlist = sorted((i for i in items if i["state"] == "wishlist"),
-                      key=lambda i: (i["priority"] or PRIORITY_MAX + 1, -i["id"]))
+                      key=lambda i: (PRIORITY_MAX - 0.5 if i["priority"] is None else i["priority"], -i["id"]))
     by_type = []
     for code, label in ITEM_TYPES.items():
         of_type = [i for i in owned if i["type"] == code]

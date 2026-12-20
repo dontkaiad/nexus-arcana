@@ -135,6 +135,10 @@ def test_upload_replace_and_remove_a_photo(api, cloud):
     assert second.json()["photo_public_id"] == "obraz/p2"
     assert cloud.uploads[1][0] == "https://example.invalid/b.jpg" and cloud.destroyed == ["obraz/p1"]
 
+    api.post("/api/obraz/looks", json={"title": "Город", "entries": [{"item_id": item}, {"free_text": "шарф"}]})
+    entry = api.get("/api/obraz/looks").json()["looks"][0]["entries"][0]
+    assert entry["item"]["photo_thumb"].endswith("/obraz/p2")          # a look shows its things' photos
+
     removed = api.delete(f"/api/obraz/items/{item}/photo").json()
     assert removed["photo_public_id"] is None and removed["photo_url"] is None
     assert cloud.destroyed == ["obraz/p1", "obraz/p2"]

@@ -3,7 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import {
-  addTags, bucketOf, chartPoints, colorHex, paletteLine, textBlocks, formFromItem, groupMeasurements, historyOf, itemsWord, matches, money,
+  addTags, bucketOf, chartPoints, colorHex, paletteLine, textBlocks, wishlistOrder, formFromItem, groupMeasurements, historyOf, itemsWord, matches, money,
   moneyShort, moveIndex, num, parsePrice, payloadFromForm, priceOf, seasonOf, shopFromUrl, today, typeaheadIndex,
   bucketsOf, newItemIn, sectionTypes, commitError, enumFor, fieldLabel, groupRoutines, measureDay, promoText, draftFields, draftTitle, parseCount, retargetFields, payloadFromFields, showValue, showsCare,
   targetCandidates, targetLabel, targetsOfItem, planSections, formFromTarget, targetPayload,
@@ -555,6 +555,12 @@ test("brand colour names get their swatches; a palette line splits into role, co
   assert.equal(line.note, "низ, верхняя одежда, обувь");
   assert.deepEqual(paletteLine("Не берём: Bone и светлое").colors.map((c) => c.name), ["Bone", "светлое"]);
   assert.deepEqual(paletteLine("хаки").colors.map((c) => c.hex), ["#A9A77C"]);
+  const face = paletteLine("Цвет у лица: Burgundy, Teal (петроль): топы, боди, майки");
+  assert.deepEqual(face.colors.map((c) => c.name), ["Burgundy", "Teal (петроль)"]);
+  assert.equal(face.note, "топы, боди, майки");
+  const metal = paletteLine("Металл: серебро, сталь, одна фактура на образ");
+  assert.deepEqual(metal.colors.map((c) => c.name), ["серебро", "сталь"]);
+  assert.equal(metal.note, "одна фактура на образ");
 });
 
 test("text blocks: a Markdown table becomes rows, bold stays marked, no HTML", () => {
@@ -563,4 +569,10 @@ test("text blocks: a Markdown table becomes rows, bold stays marked, no HTML", (
   assert.equal(blocks[0].kind, "table");
   assert.deepEqual(blocks[0].rows.map((r) => r.map((c) => c[0].text)), [["Роль", "Где"], ["База", "Низ"]]);
   assert.deepEqual(blocks[1].runs, [{ bold: true, text: "Правило:" }, { bold: false, text: " чёрное <b>низом</b>" }]);
+});
+
+
+test("wishlist order: high, middle, not decided, low; newest first inside", () => {
+  const rows = [{ id: 1, priority: 3 }, { id: 2, priority: null }, { id: 3, priority: 1 }, { id: 4, priority: 2 }, { id: 5 }];
+  assert.deepEqual([...rows].sort(wishlistOrder).map((r) => r.id), [3, 4, 5, 2, 1]);
 });

@@ -1,6 +1,5 @@
 import React from "react";
 import { AVAILABILITY, PRIORITIES, TYPES, costText, itemsWord, money, sumText } from "../logic.js";
-import Target from "../Target.jsx";
 import { Dot, Empty, Icon, PageTitle, PaletteBar, SectionTitle } from "../ui.jsx";
 
 function Metric({ label, value, note, accent }) {
@@ -39,7 +38,25 @@ function Shortage({ item, onOpen }) {
   );
 }
 
-export default function Overview({ summary, items, changed, onOpen, onAdd }) {
+// the capsule: what the overview offers to buy next; care, hygiene and perfume are bought as they run out
+const CAPSULE = new Set(["clothing", "shoes", "accessory", "jewelry"]);
+
+/** One plan point in a line: what, how many are missing, and the first thing waiting for it in the wishlist. */
+function Gap({ target }) {
+  const name = target.spec ? `${target.category}: ${target.spec}` : target.category;
+  const next = target.buy?.[0];
+  return (
+    <a className="line-btn" href="#/plan">
+      <span className="grow min0">
+        <span className="line-name">{name}</span>
+        {next ? <span className="line-sub">купить: {next.name}</span> : null}
+      </span>
+      <span className="badge">нет {target.target_qty - target.have} из {target.target_qty}</span>
+    </a>
+  );
+}
+
+export default function Overview({ summary, onOpen, onAdd }) {
   const { owned, wishlist, missing } = summary;
   const date = new Intl.DateTimeFormat("ru-RU", { weekday: "short", day: "numeric", month: "long" }).format(new Date());
   const shortage = [...missing.out, ...missing.running_low];
@@ -47,6 +64,7 @@ export default function Overview({ summary, items, changed, onOpen, onAdd }) {
   const most = Math.max(1, ...types.map((t) => t.have));
   const targets = summary.targets || [];
   const unmet = targets.filter((t) => t.have < t.target_qty);
+  const toBuy = missing.wishlist.filter((item) => CAPSULE.has(item.type));
   const nothing = !summary.total && !summary.archived && !targets.length;
 
   return (
@@ -70,7 +88,7 @@ export default function Overview({ summary, items, changed, onOpen, onAdd }) {
           <section className="metrics" aria-label="Сводка">
             <Metric label="Вещей" value={owned.count} note={`носится ${owned.in_use} · в починке ${owned.repair}`} />
             <Metric label="Стоимость гардероба" value={sumText(owned, true)}
-              note={owned.priced ? `в среднем ${money(Math.round(owned.cost / owned.priced))}` : "цены не заполнены"} />
+              note={owned.priced ? `цена есть у ${owned.priced} из ${owned.count} · в среднем ${money(Math.round(owned.cost / owned.priced))}` : "цены не заполнены"} />
             <Metric label="Заканчивается" accent value={shortage.length}
               note={missing.out.length ? `нет в наличии: ${missing.out.length}` : "всё на месте"} />
             <Metric label="Вишлист" value={wishlist.count} note={`${sumText(wishlist)} · в приоритете\u00a0${wishlist.top_priority}`} />
@@ -82,11 +100,12 @@ export default function Overview({ summary, items, changed, onOpen, onAdd }) {
                 : <p className="muted">Всё на месте.</p>}
             </Panel>
             <Panel title="Чего не хватает">
-              {unmet.map((target) => <Target key={target.id} target={target} items={items} changed={changed} onOpen={onOpen} />)}
+              {unmet.slice(0, 6).map((target) => <Gap key={target.id} target={target} />)}
               {targets.length && !unmet.length ? <p className="muted">По плану гардероба всё есть.</p> : null}
-              <a className="more" href="#/plan">{targets.length ? "Весь план: править пункты" : "Составить план гардероба"}</a>
-              {targets.length && missing.wishlist.length ? <div className="label sub-label">Из вишлиста</div> : null}
-              {missing.wishlist.length ? missing.wishlist.slice(0, 5).map((item) => (
+              <a className="more" href="#/plan">{!targets.length ? "Составить план гардероба"
+                : unmet.length > 6 ? `Весь план: ещё ${unmet.length - 6}` : "Весь план"}</a>
+              {targets.length && toBuy.length ? <div className="label sub-label">Купить следующим</div> : null}
+              {toBuy.length ? toBuy.slice(0, 5).map((item) => (
                 <button type="button" className="line-btn" key={item.id} onClick={() => onOpen(item.id)}>
                   <span className="grow min0">
                     <span className="line-name">{item.name}</span>
@@ -119,13 +138,13 @@ export default function Overview({ summary, items, changed, onOpen, onAdd }) {
                 </>
               ) : <p className="muted">Укажи цвет у вещей — соберётся палитра.</p>}
             </Panel>
-            <Panel title="Кот-риск">
-              {summary.cat_risk.length ? (
+            {summary.cat_risk.length ? (
+              <Panel title="Кот-риск">
                 <div className="tags">
                   {summary.cat_risk.map((r) => <span className="tag" key={r.tag}>{r.tag} <span className="accent mono">{r.count}</span></span>)}
                 </div>
-              ) : <p className="muted">Теги задаются у каждой вещи.</p>}
-            </Panel>
+              </Panel>
+            ) : null}
           </div>
         </>
       )}
