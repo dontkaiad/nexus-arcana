@@ -25,6 +25,9 @@ function Line({ line, onSwap, onOpen }) {
         {line.slot ? <span className="label">{line.slot}</span> : null}
         <span className="line-name">{item ? item.name : line.text || "вещь из образа"}</span>
         {line.swapped ? <span className="meta">вместо: {line.original.name}</span> : null}
+        {!line.swapped && line.merged ? (
+          <span className="meta">или: {[line.original, ...line.alternatives].filter((o) => o.id !== item?.id).map((o) => o.name).join(", ")}</span>
+        ) : null}
       </button>
       {line.missing ? <span className="badge badge-out">нет</span> : null}
       {line.options.length > 1 ? (
@@ -67,7 +70,8 @@ function TodayLook({ looks, items, weather, day, changed, onOpen }) {
 
   const lines = useMemo(() => (state.look ? lookLines(state.look, items, picks) : []), [state.look, items, picks]);
   const shownIds = [...new Set(lines.filter((l) => l.shown).map((l) => l.shown.id))];
-  const swapped = state.fallback || lines.some((l) => l.swapped);
+  // a look worn as it is marks the look; a stand-in or a choice between the look's own things marks each thing worn
+  const swapped = state.fallback || lines.some((l) => l.swapped || l.merged);
 
   async function wear() {
     setError("");

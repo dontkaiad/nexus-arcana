@@ -640,6 +640,37 @@ test("a look's lines: a thing to buy is replaced from the wardrobe, a pick cycle
   assert.equal(lookLines(look, [tee, tank], { 0: 1 })[0].shown.id, 1);
 });
 
+test("a look's choice: two layers, two bottoms or two pairs of shoes are one line with the other as an option", () => {
+  const cargo = item({ id: 8, name: "Карго хаки" });
+  const tank = item({ id: 15, name: "Майка с горлом" });
+  const shirt = item({ id: 13, name: "Рубашка чёрная" });
+  const softshell = item({ id: 6, name: "Софтшелл Тучка" });
+  const bomber = item({ id: 5, name: "Хаки бомбер" });
+  const thermal = item({ id: 66, name: "Термобельё: леггинсы" });
+  const look = { title: "Урбекс", entries: [cargo, tank, shirt, softshell, bomber, thermal].map((i) => ({ item: i })) };
+  const lines = lookLines(look, [cargo, tank, shirt, softshell, bomber, thermal]);
+  assert.deepEqual(lines.map((l) => l.shown.id), [8, 15, 13, 6, 66]);  // tops layer, the two jackets are a choice
+  const layer = lines.find((l) => l.slot === "слой");
+  assert.ok(layer.merged && !layer.swapped);
+  assert.deepEqual(layer.options.slice(0, 2).map((o) => o.id), [6, 5]);
+  assert.equal(slotOf(thermal), "");                     // thermal underwear sits under the cargo, not instead of it
+});
+
+test("a rough day takes no fine thing as a stand-in; gloves stand in for gloves", () => {
+  const fine = item({ id: 36, name: "Боди Пончик", wear_notes: "Лучшая роль — как топ, в бар и на вечер", care_notes: "Руками, как лифчик" });
+  const tank = item({ id: 15, name: "Майка с горлом" });
+  const wanted = item({ id: 74, name: "Плотные боди", state: "wishlist" });
+  const urbex = { title: "Урбекс", entries: [{ item: wanted }] };
+  assert.equal(lookLines(urbex, [fine, tank, wanted])[0].shown.id, 15);
+  assert.deepEqual(lookLines(urbex, [fine, tank, wanted])[0].options.map((o) => o.id), [15]);
+  const bar = { title: "Панк-бар", entries: [{ item: wanted }] };
+  assert.equal(lookLines(bar, [fine, tank, wanted])[0].options.length, 2);
+  const leather = item({ id: 80, type: "accessory", name: "Кожаные перчатки без пальцев на заказ", state: "wishlist" });
+  const warm = item({ id: 25, type: "accessory", name: "Перчатки без пальцев, тёплые зимние" });
+  const belt = item({ id: 52, type: "accessory", name: "Ремень с люверсами" });
+  assert.deepEqual(swapOptions(leather, [leather, warm, belt]).map((i) => i.id), [25]);
+});
+
 test("weather → a look's weather code", () => {
   assert.equal(weatherCode({ temp: -6, kind: "snow" }), "cold");
   assert.equal(weatherCode({ temp: 8, kind: "cloudy" }), "cool");

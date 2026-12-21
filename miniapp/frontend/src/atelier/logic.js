@@ -1002,6 +1002,7 @@ export function similarQuery(form) {
 
 // a thing of a look stands in one slot; any owned thing of the same slot can take its place
 const SLOT_WORDS = [
+  ["", /термо/],                                             // thermal underwear sits under the rest, never stands in
   ["слой", /куртк|косух|бомбер|пальт|софтшелл|дублен|ветровк|джинсовк|парк[аи]|плащ|шуб|пуховик|жакет|пиджак/],
   ["низ", /карго|джинс|юбк|шорт|брюк|штан|леггинс|лосин/],
   ["ноги", /колгот|чулк|гольф|носк/],
@@ -1028,24 +1029,62 @@ export function swapOptions(item, items) {
   const slot = slotOf(item);
   const own = atHand(item) ? [item] : [];
   if (!slot) return own;
-  // a belt stands in only for a belt, a chain for a chain: jewellery and accessories share a slot by their first word
-  const kind = (i) => fold(i.name).split(/[\s,]+/)[0].slice(0, 5);
+  // a belt stands in only for a belt, gloves for gloves: jewellery and accessories share a slot by their first noun
+  // («Кожаные перчатки…» and «Перчатки без пальцев…» are both gloves: words like «кожаные», «бордовый» are skipped)
+  const kind = (i) => {
+    const words = fold(i.name).split(/[\s,()«»]+/).filter(Boolean);
+    return (words.find((w) => !/(ые|ый|ая|ое|ий|ой|яя|ее|ие)$/.test(w)) || words[0] || "").slice(0, 5);
+  };
   const narrow = slot === "аксессуар" || slot === "украшение";
   const others = items.filter((i) => i.id !== item.id && atHand(i) && slotOf(i) === slot && (!narrow || kind(i) === kind(item)))
     .sort((a, b) => a.name.localeCompare(b.name, "ru"));
   return [...own, ...others];
 }
 
-/** A look's lines for today: each named thing with what stands in for it (`options`, the chosen one at `pick`). */
+// Two things of one of these slots in a look are a choice, not worn together: «софтшелл или хаки бомбер», «карго или
+// мом-джинсы», two pairs of shoes. Tops and legwear do layer (a shirt open over a tank, fishnets over tights).
+const CHOICE_SLOTS = new Set(["слой", "низ", "обувь"]);
+
+// A day of climbing, dirt or smoke: a thing that may tear or needs hand washing is not put in there as a stand-in
+const ROUGH_DAY = /урбекс|заброш|лес|шашлык|поход|(^|[^а-я])дач|костр|спортзал|трениров/;
+const DELICATE = /руками|деликатн|как лифчик|кружев|шелк|капрон|на вечер|в бар/;
+
+/** A look for a rough day (urbex, the forest, a barbecue): judged by its title, scenario and notes. */
+export const roughLook = (look) => ROUGH_DAY.test(fold([look?.title, look?.scenario, look?.notes].filter(Boolean).join(" ")));
+
+/** A thing that is too fine for a rough day, by her own words on how to wear and wash it. */
+export const delicate = (item) => DELICATE.test(fold([item?.wear_notes, item?.care_notes, item?.composition].filter(Boolean).join(" ")));
+
+/** A look's lines for today: each named thing with what stands in for it (`options`, the chosen one at `pick`). Things
+ * of a choice slot become one line, the look's own alternatives first (`alternatives`, `merged`). */
 export function lookLines(look, items, picks = {}) {
   const byId = new Map(items.map((i) => [i.id, i]));
-  return look.entries.map((entry, index) => {
+  const lines = [];
+  const bySlot = new Map();
+  look.entries.forEach((entry, index) => {
     const original = entry.item ? byId.get(entry.item.id) || entry.item : null;
-    if (!original) return { key: index, slot: "", original: null, options: [], shown: null, text: entry.free_text || "", missing: !entry.free_text };
-    const options = swapOptions(original, items);
-    const shown = options.length ? options[(picks[index] || 0) % options.length] : null;
-    return { key: index, slot: slotOf(original), original, options, shown, text: "", missing: !shown,
-      swapped: Boolean(shown && shown.id !== original.id) };
+    if (!original) {
+      lines.push({ key: index, slot: "", original: null, alternatives: [], text: entry.free_text || "", missing: !entry.free_text });
+      return;
+    }
+    const slot = slotOf(original);
+    const same = CHOICE_SLOTS.has(slot) ? bySlot.get(slot) : null;
+    if (same) { same.alternatives.push(original); return; }
+    const line = { key: index, slot, original, alternatives: [], text: "" };
+    if (CHOICE_SLOTS.has(slot)) bySlot.set(slot, line);
+    lines.push(line);
+  });
+  const fits = roughLook(look) ? (thing) => !delicate(thing) : () => true;
+  return lines.map((line) => {
+    if (!line.original) return { ...line, options: [], shown: null, merged: false };
+    const own = [line.original, ...line.alternatives];
+    const options = own.filter((thing) => atHand(thing) && fits(thing));
+    for (const thing of own) {
+      for (const other of swapOptions(thing, items)) if (fits(other) && !options.some((o) => o.id === other.id)) options.push(other);
+    }
+    const shown = options.length ? options[(picks[line.key] || 0) % options.length] : null;
+    return { ...line, options, shown, missing: !shown, merged: line.alternatives.length > 0,
+      swapped: Boolean(shown && !own.some((o) => o.id === shown.id)) };
   });
 }
 
