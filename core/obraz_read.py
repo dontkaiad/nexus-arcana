@@ -42,7 +42,7 @@ _NOTE_LEN = 500
 # text fields of a thing that say how to wear it, care for it or why it is wanted; composition and long documents stay out
 _NOTES = ("wear_notes", "care_notes", "usage_notes", "why_this", "replace_when", "notes", "composition")
 _PLAIN = ("brand", "color", "material", "size", "availability", "role", "volume", "usage_frequency", "routine_order",
-          "purchase_no")
+          "purchase_no", "uses_per_pack")
 _DATES = ("purchased_on", "opened_on", "expires_on")
 _LISTS = ("seasons", "places", "areas", "cat_risk")
 _OFFER_VERDICTS = ("fits", "backup", "rejected")
