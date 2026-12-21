@@ -23,8 +23,10 @@ export default function Me({ data }) {
     <>
       <PageTitle over="Kai Lark">Я</PageTitle>
       <div className="hub">
-        <Row href="#/profile" title="Профиль и мерки"
-          sub={`${Object.values(PROFILE).join(", ").toLowerCase()}${filled ? "" : " · пока не заполнено"} · замеров: ${data.measurements.length}`} />
+        <Row href="#/profile" title="Профиль"
+          sub={`${Object.values(PROFILE).join(", ").toLowerCase()}${filled ? "" : " · пока не заполнено"}`} />
+        <Row href="#/measurements" title="Мерки"
+          sub={data.measurements.length ? `журнал замеров: ${data.measurements.length}` : "пока нет замеров"} />
         <Row href="#/routines" title="Рутины ухода"
           sub={routines ? `${routines} ${plural(routines, "рутина", "рутины", "рутин")}: что и когда делать` : "пока нет"} />
         <Row href="#/summary" title="Сводка" sub={`стоимость гардероба ${sumText(owned)}, палитра, что заканчивается`} />

@@ -559,6 +559,9 @@ test("brand colour names get their swatches; a palette line splits into role, co
   const face = paletteLine("Цвет у лица: Burgundy, Teal (петроль): топы, боди, майки");
   assert.deepEqual(face.colors.map((c) => c.name), ["Burgundy", "Teal (петроль)"]);
   assert.equal(face.note, "топы, боди, майки");
+  const mark = paletteLine("Метка бренда: Turquoise (мелко и не у лица: сигил на кармане, манжете, подкладке)");
+  assert.deepEqual(mark.colors.map((c) => c.name), ["Turquoise"]);     // a colon inside the bracket does not cut it
+  assert.equal(mark.note, "мелко и не у лица: сигил на кармане, манжете, подкладке");
   const metal = paletteLine("Металл: серебро, сталь, одна фактура на образ");
   assert.deepEqual(metal.colors.map((c) => c.name), ["серебро", "сталь"]);
   assert.equal(metal.note, "одна фактура на образ");
@@ -680,15 +683,31 @@ test("the care calendar: daily every day, every N days on a rhythm, weekly on Su
   assert.deepEqual(offCalendar([am, day, rare]).map((r) => r.id), [6]);
 });
 
+test("measurements: a journal by date, newest first, values in dictionary order", async () => {
+  const { measureJournal } = await import("../src/atelier/logic.js");
+  const types = [{ id: 1, name: "рост" }, { id: 2, name: "талия" }];
+  const rows = [
+    { id: 5, type_id: 2, name: "талия", value: 70, measured_on: "2026-09-01" },
+    { id: 4, type_id: 1, name: "рост", value: 160, measured_on: "2026-09-01" },
+    { id: 3, type_id: 2, name: "талия", value: 72, measured_on: "2026-03-01", date_precision: "approx" },
+  ];
+  const journal = measureJournal(rows, types);
+  assert.deepEqual(journal.map((d) => d.date), ["2026-09-01", "2026-03-01"]);
+  assert.deepEqual(journal[0].rows.map((r) => r.name), ["рост", "талия"]);
+  assert.equal(journal[1].approx, true);
+  assert.deepEqual(measureJournal([], types), []);
+});
+
 test("four sections hold every screen", () => {
   assert.equal(SECTIONS.length, 4);
-  for (const screen of ["items", "looks", "wishlist", "profile", "routines", "guides", "summary", "me"]) {
+  for (const screen of ["items", "looks", "wishlist", "profile", "measurements", "routines", "guides", "summary", "me"]) {
     assert.ok(SCREENS.includes(screen), screen);
   }
   assert.equal(sectionOf("wishlist"), "buy");
   assert.ok(!SCREENS.includes("plan"));                  // the plan lives inside «Купить» now
   assert.ok(!SCREENS.includes("import"));
   assert.equal(sectionOf("looks"), "wardrobe");
+  assert.equal(sectionOf("measurements"), "me");
 });
 
 test("buy next: what the plan waits for first, in the server's order; care is never offered", async () => {

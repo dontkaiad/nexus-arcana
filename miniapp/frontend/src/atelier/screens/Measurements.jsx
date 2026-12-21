@@ -1,8 +1,8 @@
 import React, { useEffect, useRef, useState } from "react";
 import { api } from "../api.js";
-import { MEASURE_UNITS, chartPoints, day, groupMeasurements, measureDay, num, parsePrice, today } from "../logic.js";
+import { MEASURE_UNITS, chartPoints, day, groupMeasurements, measureDay, measureJournal, num, pagesOf, parsePrice, plural, today } from "../logic.js";
 import Select from "../Select.jsx";
-import { ConfirmButton, ErrorNote, Field, Icon, SectionTitle } from "../ui.jsx";
+import { ConfirmButton, ErrorNote, Field, Icon, PageTitle, SectionTitle, SubNav } from "../ui.jsx";
 
 const CHART = { width: 280, height: 56, pad: 5 };
 
@@ -58,6 +58,7 @@ function NewType({ onSaved, onCancel }) {
 export default function Measurements({ types, rows, changed }) {
   const [form, setForm] = useState({ type: "", value: "", measured_on: today(), note: "", approx: false });
   const [adding, setAdding] = useState(false);
+  const [writing, setWriting] = useState(false);
   const [error, setError] = useState("");
   const [open, setOpen] = useState(null);
   const set = (key) => (e) => setForm({ ...form, [key]: e.target.value });
@@ -70,17 +71,26 @@ export default function Measurements({ types, rows, changed }) {
     if (value === null || Number.isNaN(value)) return setError("Значение — число");
     try {
       await api("/measurements", { method: "POST", body: { type_id: kind.id, value, measured_on: form.measured_on, note: form.note.trim() || null, date_precision: form.approx ? "approx" : "exact" } });
-      setForm({ ...form, value: "", note: "", approx: false });
+      setForm({ ...form, value: "", note: "", approx: false });   // the date stays: a fitting is several values of one day
       setError("");
       await changed();
     } catch (err) { setError(err.message); }
     return undefined;
   }
 
+  const journal = measureJournal(rows, types);
   return (
-    <section className="panel measurements">
-      <SectionTitle>Мерки</SectionTitle>
-      {rows.length === 0 ? <p className="muted">Замеров пока нет. Выбери измерение и запиши первый — дальше будет видна динамика.</p> : null}
+    <>
+      <PageTitle over={rows.length ? `журнал: ${journal.length} ${plural(journal.length, "день", "дня", "дней")} замеров` : null}
+        action={<button type="button" className="btn btn-fill" aria-expanded={writing} onClick={() => setWriting(!writing)}>Новый замер</button>}>
+        Мерки
+      </PageTitle>
+      <SubNav label="Я" pages={pagesOf("me")} current="measurements" />
+      {writing ? <section className="panel measurements measure-write">{writeForm()}</section> : null}
+      {rows.length === 0 ? <p className="lead">Замеров пока нет. Нажми «Новый замер» и запиши первый — дальше будет видна динамика.</p> : null}
+      {rows.length ? (
+      <section className="panel measurements">
+      <SectionTitle>Сейчас</SectionTitle>
       <div className="measure-grid">
         {groupMeasurements(rows, types).map((group) => (
           <article className="measure" key={group.type_id}>
@@ -111,7 +121,33 @@ export default function Measurements({ types, rows, changed }) {
           </article>
         ))}
       </div>
+      </section>
+      ) : null}
+      {journal.length ? (
+        <section className="panel measurements">
+          <SectionTitle>Журнал</SectionTitle>
+          <ol className="journal">
+            {journal.map((entry) => (
+              <li key={entry.date} className="journal-day">
+                <span className="journal-date">{entry.approx ? "≈ " : ""}{day(entry.date)}</span>
+                <span className="journal-values">
+                  {entry.rows.map((row) => (
+                    <span key={row.id} className="journal-value" title={row.note || undefined}>
+                      <span className="meta">{row.name}</span> {num(row.value)} {row.unit}
+                    </span>
+                  ))}
+                </span>
+              </li>
+            ))}
+          </ol>
+        </section>
+      ) : null}
+    </>
+  );
 
+  function writeForm() {
+    return (
+      <>
       {adding ? (
         <NewType onCancel={() => setAdding(false)}
           onSaved={async (created) => {
@@ -133,8 +169,12 @@ export default function Measurements({ types, rows, changed }) {
         </label>
         <Field label="Заметка" wide><input value={form.note} onChange={set("note")} maxLength={300} /></Field>
         <ErrorNote>{error}</ErrorNote>
-        <button type="submit" className="btn btn-fill">Записать замер</button>
+        <div className="row">
+          <button type="submit" className="btn btn-fill">Записать замер</button>
+          <button type="button" className="btn btn-quiet" onClick={() => setWriting(false)}>Готово</button>
+        </div>
       </form>
-    </section>
-  );
+      </>
+    );
+  }
 }

@@ -180,13 +180,24 @@ export function colorHex(name) {
 
 /** A palette line «База: Void black, Khaki (низ, обувь)» → its role, each colour with its swatch, and the note in
  * brackets. A line without a colon is one colour. Colours with no known swatch keep a null hex. */
+/** The first colon not inside brackets: «Turquoise (мелко: сигил на кармане)» has none. -1 when there is none. */
+function colonOutsideBrackets(text) {
+  let depth = 0;
+  for (let i = 0; i < text.length; i += 1) {
+    if (text[i] === "(") depth += 1;
+    else if (text[i] === ")") depth = Math.max(0, depth - 1);
+    else if (text[i] === ":" && depth === 0) return i;
+  }
+  return -1;
+}
+
 export function paletteLine(line) {
   const text = String(line || "").trim();
   const colon = text.indexOf(":");
   const role = colon > 0 ? text.slice(0, colon).trim() : "";
   let rest = colon > 0 ? text.slice(colon + 1).trim() : text;
   const notes = [];
-  const second = rest.indexOf(":");                         // «Burgundy, Teal: топы, боди» — after it, where
+  const second = colonOutsideBrackets(rest);               // «Burgundy, Teal: топы, боди» — after it, where
   if (second > 0) { notes.push(rest.slice(second + 1).trim()); rest = rest.slice(0, second).trim(); }
   // a closing bracket is a note when it lists places («(низ, обувь)»); one or two words qualify the colour («Teal (петроль)»)
   const bracket = rest.match(/\(([^)]*)\)\s*$/);
@@ -494,6 +505,22 @@ export function historyOf(item) {
   rows.push({ what: "добавлено", when: day(item.created_at) });
   if (item.updated_at.slice(0, 16) !== item.created_at.slice(0, 16)) rows.push({ what: "изменено", when: day(item.updated_at) });
   return rows;
+}
+
+/** The measurements as a journal: one entry per date (newest first), the values of that day in dictionary order. */
+export function measureJournal(rows, types) {
+  const order = new Map(types.map((t, index) => [t.id, index]));
+  const days = new Map();
+  for (const row of rows) {
+    const key = String(row.measured_on || "").slice(0, 10);
+    if (!days.has(key)) days.set(key, { date: key, approx: false, rows: [] });
+    const entry = days.get(key);
+    entry.rows.push(row);
+    if (row.date_precision === "approx") entry.approx = true;
+  }
+  return [...days.values()]
+    .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0))
+    .map((entry) => ({ ...entry, rows: entry.rows.sort((a, b) => (order.get(a.type_id) ?? types.length) - (order.get(b.type_id) ?? types.length)) }));
 }
 
 /** Rows come newest first → one block per type, in dictionary order, with the change against the previous value. */
@@ -1123,7 +1150,7 @@ export const SECTIONS = [
   { code: "wardrobe", href: "#/items", title: "Гардероб", icon: "items", pages: [["items", "#/items", "Вещи"], ["looks", "#/looks", "Образы"]] },
   { code: "buy", href: "#/wishlist", title: "Купить", icon: "buy", pages: [["wishlist", "#/wishlist", "Что купить"]] },
   { code: "me", href: "#/me", title: "Я", icon: "profile",
-    pages: [["profile", "#/profile", "Профиль"], ["routines", "#/routines", "Рутины"], ["summary", "#/summary", "Сводка"], ["guides", "#/guides", "Гайды"]] },
+    pages: [["profile", "#/profile", "Профиль"], ["measurements", "#/measurements", "Мерки"], ["routines", "#/routines", "Рутины"], ["summary", "#/summary", "Сводка"], ["guides", "#/guides", "Гайды"]] },
 ];
 // pages that open from another page and belong to its section
 const EXTRA_PAGES = { me: "me" };

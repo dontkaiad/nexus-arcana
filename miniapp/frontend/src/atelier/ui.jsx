@@ -71,7 +71,7 @@ export function PageTitle({ children, over, action }) {
 /** The pages of one section, one tap apart: segments under the page title. */
 export function SubNav({ label, pages, current }) {
   return (
-    <nav className="segments" aria-label={label}>
+    <nav className="segments only-narrow" aria-label={label}>
       {pages.map(([code, href, title]) => (
         <a key={code} href={href} aria-current={code === current ? "page" : undefined}>{title}</a>
       ))}

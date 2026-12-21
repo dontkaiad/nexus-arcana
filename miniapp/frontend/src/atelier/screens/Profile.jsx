@@ -2,7 +2,6 @@ import React, { useState } from "react";
 import { api } from "../api.js";
 import { PROFILE, pagesOf, paletteLine, textBlocks } from "../logic.js";
 import { Dot, ErrorNote, Field, PageTitle, SectionTitle, SubNav } from "../ui.jsx";
-import Measurements from "./Measurements.jsx";
 
 const HINTS = {
   color_type: "Какие оттенки и контраст тебе идут.",
@@ -15,6 +14,7 @@ function Section({ code, data, changed }) {
   const [form, setForm] = useState(null);
   const [error, setError] = useState("");
   const empty = !data || (!data.content && !data.entries.length);
+  const palette = code === "palette" && data?.entries.length > 0;
 
   async function save(e) {
     e.preventDefault();
@@ -48,12 +48,18 @@ function Section({ code, data, changed }) {
       ) : (
         <>
           {empty ? <p className="muted">{HINTS[code]}</p> : null}
-          {data?.content ? <RichText text={data.content} /> : null}
-          {data?.entries.length ? (code === "palette" ? (
-            <ul className="palette-lines">{data.entries.map((line) => <PaletteLine key={line} line={line} />)}</ul>
+          {palette ? (
+            <>
+              <ul className="palette-lines">{data.entries.map((line) => <PaletteLine key={line} line={line} />)}</ul>
+              {/* the colours are already above as swatches: a table of the same roles would show them twice */}
+              {data.content ? <div className="palette-note"><RichText text={data.content} skipTables /></div> : null}
+            </>
           ) : (
-            <ul className="entries">{data.entries.map((line) => <li key={line}>{line}</li>)}</ul>
-          )) : null}
+            <>
+              {data?.content ? <RichText text={data.content} /> : null}
+              {data?.entries.length ? <ul className="entries">{data.entries.map((line) => <li key={line}>{line}</li>)}</ul> : null}
+            </>
+          )}
           <button type="button" className={empty ? "btn btn-accent-line" : "btn btn-quiet"}
             aria-label={`${empty ? "Заполнить" : "Изменить"}: ${PROFILE[code]}`}
             onClick={() => { setError(""); setForm({ content: data?.content || "", entries: (data?.entries || []).join("\n") }); }}>
@@ -70,8 +76,8 @@ function Runs({ runs }) {
 }
 
 /** A section's text: paragraphs and Markdown tables, as the import and agents write them. */
-function RichText({ text }) {
-  return textBlocks(text).map((block, i) => (block.kind === "table" ? (
+function RichText({ text, skipTables = false }) {
+  return textBlocks(text).filter((block) => !(skipTables && block.kind === "table")).map((block, i) => (block.kind === "table" ? (
     <div key={i} className="table-wrap">
       <table className="rich-table">
         <thead><tr>{block.rows[0].map((cell, j) => <th key={j}><Runs runs={cell} /></th>)}</tr></thead>
@@ -98,17 +104,16 @@ function PaletteLine({ line }) {
   );
 }
 
-export default function Profile({ sections, measureTypes, measurements, changed }) {
+export default function Profile({ sections, changed }) {
   const byCode = Object.fromEntries(sections.map((s) => [s.section, s]));
   return (
     <>
       <PageTitle>Профиль</PageTitle>
       <SubNav label="Я" pages={pagesOf("me")} current="profile" />
-      {!sections.length && !measurements.length ? <p className="lead">Профиль пока пуст — заполни профиль, с любой секции.</p> : null}
+      {!sections.length ? <p className="lead">Профиль пока пуст — заполни профиль, с любой секции.</p> : null}
       <div className="profile-grid">
         {Object.keys(PROFILE).map((code) => <Section key={code} code={code} data={byCode[code]} changed={changed} />)}
       </div>
-      <Measurements types={measureTypes} rows={measurements} changed={changed} />
     </>
   );
 }

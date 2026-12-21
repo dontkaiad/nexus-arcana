@@ -12,6 +12,7 @@ import Looks from "./screens/Looks.jsx";
 import Me from "./screens/Me.jsx";
 import Overview from "./screens/Overview.jsx";
 import Profile from "./screens/Profile.jsx";
+import Measurements from "./screens/Measurements.jsx";
 import Routines from "./screens/Routines.jsx";
 import Today from "./screens/Today.jsx";
 import Wishlist from "./screens/Wishlist.jsx";
@@ -154,7 +155,9 @@ export default function App() {
       filtered={hasFilters(chosen) || seasonOn}
       selectedId={shownId} onSelect={setSelected} onAdd={add} onReset={resetFilters} changed={reload} />;
   } else if (screen === "profile") {
-    content = <Profile sections={data.profile} measureTypes={data.measureTypes} measurements={data.measurements} changed={reload} />;
+    content = <Profile sections={data.profile} changed={reload} />;
+  } else if (screen === "measurements") {
+    content = <Measurements types={data.measureTypes} rows={data.measurements} changed={reload} />;
   } else if (screen === "looks") {
     content = <Looks looks={data.looks} items={data.items} changed={reload} onOpen={setSelected} />;
   } else if (screen === "routines") {

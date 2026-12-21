@@ -178,6 +178,16 @@ a.tag, button.tag { min-height: 44px; }
 .chart circle { fill: var(--accent); }
 .measure-row { padding-left: 30px; min-height: 48px; border-bottom: 0; border-top: 1px solid var(--line); }
 .measure-form { margin-top: 18px; border-top: 1px solid var(--line-2); padding-top: 14px; }
+.measure-write .measure-form { margin-top: 0; border-top: 0; padding-top: 0; }
+.journal { list-style: none; margin: 0; padding: 0; }
+.journal-day { display: flex; gap: 16px; align-items: baseline; padding: 10px 0; border-top: 1px solid var(--line); }
+.journal-day:first-child { border-top: 0; }
+.journal-date { flex: 0 0 96px; font-variant-numeric: tabular-nums; color: var(--text); }
+.journal-values { display: flex; flex-wrap: wrap; gap: 4px 18px; min-width: 0; }
+.journal-value { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.journal-value .meta { display: inline; }
+.palette-note { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 12px; }
+.palette-note p { color: var(--muted); font-size: 14px; }
 .new-type { margin-top: 18px; border: 1px solid var(--accent-line); border-radius: 3px; padding: 14px; }
 
 /* ── dropdown: one component for every list ─────────────────────────────── */
