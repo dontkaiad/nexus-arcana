@@ -74,13 +74,6 @@ export async function loadAll() {
   };
 }
 
-export async function loadImport() {
-  const [sources, staging, coverage, conflicts] = await Promise.all([
-    api("/sources"), api("/import/staging"), api("/import/coverage"), api("/import/conflicts"),
-  ]);
-  return { sources: sources.sources, rows: staging.rows, coverage, conflicts: conflicts.conflicts };
-}
-
 /** The weather where the owner is now (the Mini App's widget, same login): null when it cannot be read. */
 export async function weatherNow() {
   const stop = new AbortController();

@@ -681,11 +681,11 @@ test("the care calendar: daily every day, every N days on a rhythm, weekly on Su
 
 test("four sections hold every screen", () => {
   assert.equal(SECTIONS.length, 4);
-  for (const screen of ["items", "looks", "wishlist", "plan", "profile", "routines", "guides", "summary", "me", "import"]) {
+  for (const screen of ["items", "looks", "wishlist", "plan", "profile", "routines", "guides", "summary", "me"]) {
     assert.ok(SCREENS.includes(screen), screen);
   }
   assert.equal(sectionOf("plan"), "buy");
-  assert.equal(sectionOf("import"), "me");
+  assert.ok(!SCREENS.includes("import"));
   assert.equal(sectionOf("looks"), "wardrobe");
 });
 

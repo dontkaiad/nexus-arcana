@@ -4,7 +4,8 @@
     python scripts/obraz_import.py --target-links FILE [--check] [--user-id ID]
 
 DIR (default: import_data/) holds *.json files and is ignored by git and by the Docker build: the documents are
-private. Nothing goes into the working tables here, only drafts that are reviewed on the «Импорт» tab.
+private. Nothing goes into the working tables here, only drafts. The Atelier has no screen for them any more: review
+and commit them through /api/obraz/import/staging, /status and /commit.
 Running it again is safe: a document is recognised by the hash of its text, a fragment by its own hash.
 --check validates the files without touching the database.
 
