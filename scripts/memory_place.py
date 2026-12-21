@@ -76,10 +76,13 @@ def reparse(saved: dict, rows: dict, sections: dict, names: tuple) -> dict:
     return placed
 
 
-def to_redo(base: dict, rows: dict) -> dict:
-    """{kind: ids} of the facts placed in «общее» or held for the owner's check (a cut fact is not asked again)."""
+def to_redo(base: dict, rows: dict, only: tuple = ()) -> dict:
+    """{kind: ids} of the facts placed in «общее» or held for the owner's check (a cut fact is not asked again). `only`: just
+    the facts whose section starts with one of these prefixes («home.», «person.»)."""
     out: dict = {}
     for i, v in sorted(base.items(), key=lambda p: int(p[0])):
+        if only and not str(v.get("section", "")).startswith(only):
+            continue
         if int(i) in rows and not v.get("parts") and (v.get("check") or v.get("section", "").endswith(".general")):
             out.setdefault(place.kind_of(rows[int(i)]), []).append(int(i))
     return out
@@ -207,7 +210,7 @@ async def run(a) -> int:
             private(a.reparse_out, json.dumps({**earlier, "placed": base}, ensure_ascii=False))
             print(f"прочитано заново: {len(base)} фактов; файл {a.reparse_out}")
         else:
-            uncovered = to_redo(base, rows)
+            uncovered = to_redo(base, rows, tuple(a.redo_only))
             print(f"заново: {sum(len(v) for v in uncovered.values())} фактов («общее» и «на проверку»)")
     todo = calls(uncovered, rows, subjects)
     if a.place_rest:
@@ -241,6 +244,7 @@ def main(argv=None) -> int:
     ap.add_argument("--reparse", metavar="FILE", help="read the saved answers of an earlier --place-rest again with today's rules (free)")
     ap.add_argument("--reparse-out", metavar="FILE", help="where --reparse writes the result")
     ap.add_argument("--stop-at", type=float, default=0.0, metavar="USD", help="with --place-rest: stop asking once the spend reaches this")
+    ap.add_argument("--redo-only", nargs="+", default=[], metavar="PREFIX", help="with --redo: only «общее» of these sections («home.», «person.»)")
     ap.add_argument("--keep", metavar="FILE", help="with --scope memory: facts this placed file already has are kept, only the rest is asked")
     ap.add_argument("--redo", metavar="FILE", help="with --price-rest / --place-rest: only the facts that file placed in «общее» "
                                                    "or held for check; the rest is kept")

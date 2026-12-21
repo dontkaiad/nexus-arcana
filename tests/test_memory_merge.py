@@ -212,7 +212,7 @@ def test_history_is_only_for_sections_with_one_current_value_and_undated_facts_s
     likes = [i for i in items if i.section == "person.likes"]
     assert len(likes) == 2 and all(not i.was for i in likes), "a list of tastes is not a history"
     who = next(i for i in items if i.section == "person.who")
-    assert who.ids == [d] and "дат нет" in who.why
+    assert who.action == "choose" and sorted(who.all_ids) == sorted([c, d]), "no dates at all: she is asked, nothing is guessed"
 
 
 def test_the_owners_fact_about_a_person_moves_to_his_card_and_feelings_about_two_people_stay_apart():
@@ -395,8 +395,9 @@ def test_facts_the_model_did_not_sort_are_never_put_into_a_history(card):
 def test_the_order_follows_the_date_in_the_text_then_the_source_message_and_never_the_row_date(card):
     stated = add(card, "Декабрь 2025: Марк — коллега", date(2026, 6, 1))        # said later, about December
     later = add(card, "Марк — друг", date(2026, 1, 10))
-    stored = run_sql("INSERT INTO memories (fact_text, key_name, category, user_id, person_id, review_status, created_at) "
-                     "VALUES ('Марк — сосед', 'k', '👥 Люди', :u, :p, 'confirmed', '2030-01-01') RETURNING id", p=card)[0].id
+    stored = run_sql("INSERT INTO memories (fact_text, key_name, category, user_id, person_id, review_status, created_at, source) "
+                     "VALUES ('Марк — сосед', 'k', '👥 Люди', :u, :p, 'confirmed', '2030-01-01', 'import_claude') RETURNING id",
+                     p=card)[0].id
     chunk = chunk_of(card, [stated, later, stored])
     days = {f.id: f.day for f in chunk.facts}
     assert days == {stated: date(2025, 12, 1), later: date(2026, 1, 10), stored: None}, "the day a row was written is no date"
@@ -474,3 +475,105 @@ def test_a_group_from_an_old_call_does_not_enter_a_single_value_section_and_a_fa
     groups, kinds, _ = script.found_groups(plans, saved, sections())
     [item] = script.cards_of(plans, groups, sections(), kinds)[0][1]
     assert sorted(item.all_ids) == [a, b, c] and len(item.was) == 1, "b is in one group only: no item repeats another"
+
+
+def direct(card, value, written):
+    """a fact the owner said herself (her «запомни»): dated by the day it was written"""
+    return run_sql("INSERT INTO memories (fact_text, key_name, category, user_id, person_id, review_status, created_at, source) "
+                   "VALUES (:t, :t, '👥 Люди', :u, :p, 'confirmed', :c, 'mcp') RETURNING id", t=value, p=card, c=written)[0].id
+
+
+def one_current(items, section):
+    return [i for i in items if i.section == section and not i.check]
+
+
+def test_the_owners_own_words_win_over_an_import_of_the_same_or_an_earlier_day(card):
+    imported = add(card, "Марк — друг Пончика", date(2026, 12, 20), source="import_claude")
+    earlier = add(card, "Марк — коллега Пончика", date(2026, 12, 25), source="import_claude")
+    said = direct(card, "Марк — приятель Пончика, не родственник", "2026-12-20 10:00")
+    chunk = chunk_of(card, [imported, earlier, said])
+    assert {f.id: f.direct for f in chunk.facts} == {imported: False, earlier: False, said: True}
+    done, blocks, _ = merge.plan(chunk, placed_as({i: "person.who" for i in (imported, earlier, said)}), sections())
+    [item] = merge.build(chunk, done, blocks, {}, sections(), statuses(imported, earlier, said))
+    assert item.ids == [earlier] and item.how == "history", "a later import still wins: it is a later day"
+    on_the_day = add(card, "Марк — сосед Пончика", date(2026, 12, 20), source="import_claude")
+    chunk = chunk_of(card, [imported, said, on_the_day])
+    done, blocks, _ = merge.plan(chunk, placed_as({i: "person.who" for i in (imported, said, on_the_day)}), sections())
+    [item] = merge.build(chunk, done, blocks, {}, sections(), statuses(imported, said, on_the_day))
+    assert item.ids == [said] and item.how == "history", "the same day: her own words beat the imports"
+    assert {ids[0] for _, ids in item.was} == {imported, on_the_day}
+
+
+def test_when_the_dates_cannot_tell_the_card_is_a_question_with_the_candidates_and_picking_one_makes_it_current(card):
+    from core.repos import pg_memory_cleanup_repo as cleanup
+    from core.repos import pg_memory_consolidate_repo as repo
+    a, b, c = story(card, [("Марк — друг Пончика", date(2026, 3, 1)), ("Марк — сосед Пончика", date(2026, 3, 1)),
+                           ("Марк — коллега Пончика", date(2025, 1, 1))])
+    chunk = chunk_of(card, [a, b, c])
+    done, blocks, _ = merge.plan(chunk, placed_as({i: "person.who" for i in (a, b, c)}), sections())
+    results = [(chunk, merge.build(chunk, done, blocks, {}, sections(), statuses(a, b, c)))]
+    made, _, batch = script.to_cards(USER, results, sections())
+    assert [m["action"] for m in made] == ["choose"] and batch == [] and script.kind_of(made[0]) == "question"
+    assert [o["ids"] for o in made[0]["options"]] == [[c], [a], [b]] and all("(на " in o["text"] for o in made[0]["options"])
+    repo.save(USER, made, "m")
+    [live] = cleanup.live(USER)
+    assert live["action"] == "choose" and len(live["options"]) == 3
+    with pytest.raises(ValueError):
+        cleanup.accept(USER, live["id"])
+    with pytest.raises(ValueError):
+        cleanup.accept(USER, live["id"], choice=7)
+    result, _ = cleanup.accept(USER, live["id"], choice=0)
+    row_ = run_sql("SELECT fact_text, is_current FROM memories WHERE id = :i", i=result)[0]
+    assert row_.is_current and row_.fact_text.startswith("Марк — коллега Пончика"), "she picked the oldest: it is current now"
+    current = run_sql("SELECT count(*) AS n FROM memories WHERE user_id = :u AND person_id = :p AND is_current AND NOT is_archived", p=card)[0].n
+    assert current == 1, "the other two are history"
+    cleanup.undo(USER, live["id"])
+    assert run_sql("SELECT count(*) AS n FROM memories WHERE user_id = :u AND is_current AND NOT is_archived")[0].n == 3
+
+
+def test_one_current_value_per_subject_and_section_whatever_the_model_did_with_the_rest():
+    owner = insert_person(USER, "Кай", status="confirmed", is_self=True)
+    now, sale, bugs, odd, cat = story(owner, [
+        ("снимает однокомнатную квартиру уже три года", date(2026, 5, 1)), ("продаёт квартиру в другом городе", date(2026, 6, 1)),
+        ("по кухне бегают насекомые", date(2026, 7, 1)), ("что-то непонятное про дом", date(2026, 8, 1)),
+        ("кошка орёт по ночам", date(2026, 9, 1))])
+    chunk = chunk_of(owner, [now, sale, bugs, odd, cat])
+    placed = placed_as({i: "home.where" for i in (now, sale, bugs, odd, cat)})
+    done, blocks, _ = merge.plan(chunk, placed, sections())
+    kinds = {now: ("status", "", 0), sale: ("other", "", 0), bugs: ("event", "", 0), cat: ("other", "cats_general.general", 0)}
+    items = merge.build(chunk, done, blocks, {}, sections(), kinds)
+    assert [i.ids for i in one_current(items, "home.where")] == [[now]], "exactly one «now» in the section"
+    by_ids = {tuple(i.ids): i for i in items}
+    assert by_ids[(sale,)].section == "home.general" and by_ids[(bugs,)].section == "home.general"
+    assert by_ids[(cat,)].section == "cats_general.general"
+    assert by_ids[(odd,)].check and by_ids[(odd,)].section == "home.where", "a fact nobody sorted is a check card, not a second «now»"
+    now_text, _ = cons.written(by_ids[(now,)], chunk, sections())
+    assert now_text.endswith("(на май 2026)"), "the period of a single-value section is always visible"
+
+
+def test_the_period_is_written_for_every_single_value_section_even_of_another_domain():
+    owner = insert_person(USER, "Кай", status="confirmed", is_self=True)
+    a, b = story(owner, [("работает в студии", date(2025, 2, 1)), ("работает в банке", date(2026, 4, 1))])
+    chunk = chunk_of(owner, [a, b])
+    done, blocks, _ = merge.plan(chunk, placed_as({a: "work.current", b: "work.current"}), sections())
+    items = merge.build(chunk, done, blocks, {}, sections(), statuses(a, b))
+    assert blocks == [] and len(items) == 2, "a section of another app is filed one by one, never merged"
+    assert sorted(cons.written(i, chunk, sections())[0] for i in items) == ["работает в банке (на апр 2026)", "работает в студии (на фев 2025)"]
+
+
+def test_a_status_that_denies_something_later_is_a_status_and_the_owners_words_make_it_current(card):
+    old = add(card, "Марк — коллега Пончика", date(2026, 3, 1), source="import_claude")
+    said = direct(card, "Марк — приятель Пончика, не бывший коллега", "2026-12-20 10:00")
+    chunk = chunk_of(card, [old, said])
+    done, blocks, _ = merge.plan(chunk, placed_as({old: "person.who", said: "person.who"}), sections())
+    [item] = merge.build(chunk, done, blocks, {}, sections(), statuses(old, said))
+    assert item.ids == [said] and item.was == [("Марк — коллега Пончика", [old])], "the denial is inside its own status"
+
+
+def test_the_sorting_of_single_value_sections_can_be_asked_again(card):
+    a, b = story(card, [("Марк — друг", date(2026, 1, 1)), ("Марк — сосед", date(2025, 1, 1))])
+    chunk = chunk_of(card, [a, b])
+    _, blocks, _ = merge.plan(chunk, placed_as({a: "person.who", b: "person.who"}), sections())
+    saved = [{"blocks": [["person.who", ""]], "mode": "status", "answer": "{}", "truncated": False}]
+    assert merge.answered(blocks, saved) == {("person.who", "")}
+    assert merge.answered(blocks, saved, redo_single=True) == frozenset()

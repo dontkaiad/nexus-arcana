@@ -191,7 +191,7 @@ def card_for(key: str, chunk, item, rows: dict, marks: dict, find, sections: dic
         return {"ids": item.ids, "was": [], "text": "\n".join(p["text"] for p in parts), "category": one.category,
                 "section_id": None, "subject": f"{key.split(':')[0]}:{chunk.person_id or chunk.name}", "action": "split",
                 "marks": {str(i): marks[str(i)] for i in sources}, "related": None, "person": None, "to_self": False,
-                "new_section": "", "name": "", "steps": [], "check": "", "how": "split", "parts": parts}, ""
+                "new_section": "", "name": "", "steps": [], "check": "", "how": "split", "options": [], "parts": parts}, ""
     move, about = find(item, chunk.kind, " ".join(rows[i].fact_text for i in sources))   # may correct the section
     section = sections.get(item.section)
     plain = (len(sources) == 1 and item.action == "keep" and item.text == one.fact_text and section and not move
@@ -204,7 +204,10 @@ def card_for(key: str, chunk, item, rows: dict, marks: dict, find, sections: dic
             return None, "nothing_to_do"
         return {"id": one.id, "section_id": section.id, "mark": marks[str(one.id)]}, "batch"
     now, before = cons.written(item, chunk, sections)
-    return {"ids": item.ids, "was": [{"fact": v, "ids": w[1]} for v, w in zip(before, item.was)],
+    options = ([{"text": v, "ids": w[1]} for v, w in zip(before, item.was)] + [{"text": now, "ids": item.ids}]
+               if item.action == "choose" else [])
+    return {"ids": item.ids, "was": [] if options else [{"fact": v, "ids": w[1]} for v, w in zip(before, item.was)],
+            "options": options,
             "text": now, "category": rows[item.ids[-1]].category,
             "section_id": section.id if section else None,
             "subject": f"{key.split(':')[0]}:{move['id'] if move else chunk.person_id or chunk.name}",

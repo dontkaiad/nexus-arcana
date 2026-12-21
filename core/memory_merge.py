@@ -52,6 +52,8 @@ STATUS_SYSTEM = """Ты разбираешь записи памяти Кай о
 Несколько одновременно верных вещей — это не смена статуса. «Живёт в Сочи», «есть квартира в Пскове», «недвижимость в
 Туле»: в разделе «где живёт» статус — только место, где человек живёт; квартира, деньги на жильё, недвижимость — other.
 Сомневаешься между status и event — event. Тексты записей не переписывай.
+Определение раздела дано под названием блока: всё, что в него не входит (планы, сделки, прочее про жильё,
+чужие события), — не status. Повадки и характер животных — other, раздел cats_general.general.
 Повторы: записи-статусы, которые говорят одно и то же, дай группой в groups (ids — не меньше двух номеров, text — пустая строка).
 Каждая запись блока должна быть в facts ровно один раз.
 
@@ -179,13 +181,15 @@ def mode_of(call: Sequence[Block]) -> str:
     return "status" if call and call[0].single else "groups"
 
 
-def answered(blocks: Sequence[Block], calls: Sequence[dict]) -> frozenset:
-    """Keys of the blocks a saved call has already answered: a single-value section only by a call that sorted its facts."""
+def answered(blocks: Sequence[Block], calls: Sequence[dict], redo_single: bool = False) -> frozenset:
+    """Keys of the blocks a saved call has already answered: a single-value section only by a call that sorted its facts.
+    `redo_single`: the sorting is asked again (the rules changed), whatever was saved."""
     done = {tuple(k) for c in calls if not c.get("truncated") and c.get("answer") and c.get("mode", "groups") == "groups"
             for k in c["blocks"]}
     sorted_ = {tuple(k) for c in calls if not c.get("truncated") and c.get("answer") and c.get("mode") == "status"
                for k in c["blocks"]}
-    return frozenset(b.key for b in blocks if b.key in (sorted_ if b.single else done | sorted_))
+    return frozenset(b.key for b in blocks
+                     if ((b.key in sorted_ and not redo_single) if b.single else b.key in (done | sorted_)))
 
 
 def call_blocks(blocks: Sequence[Block], saved: dict) -> List[Block]:
@@ -215,6 +219,8 @@ def prompt(chunk: cons.Chunk, call: Sequence[Block], sections: Dict[str, Any], t
         section = sections[block.key[0]]
         about = f" (о ком: {block.key[1]})" if block.key[1] else ""
         lines += ["", f"Блок {n}: {section.topic_name} → {section.name}{about}"]
+        if single:
+            lines.append(guide.line(block.key[0], "", "").strip())            # what this section holds, and what it does not
         if single:
             lines += [f"{e.ids[0]} | {facts[e.ids[0]].day.isoformat() if facts[e.ids[0]].day else 'без даты'} | {e.text}"
                       for e in block.entries]
@@ -318,13 +324,27 @@ def build(chunk: cons.Chunk, done: Sequence[cons.Item], blocks: Sequence[Block],
 
 
 def _is_correction(fact: cons.Fact, kind: str) -> bool:
-    return kind == "correction" or (kind == "status" and bool(_NEGATION.search(fact.text)))
+    """A correction is what the model calls so, or a record that is only a denial: the negation stands right after the subject
+    («Марк не был родственником»). A record that states a status and denies something later in the sentence is a status."""
+    if kind == "correction":
+        return True
+    hit = _NEGATION.search(fact.text) if kind == "status" else None
+    return bool(hit) and len(fact.text[:hit.start()].split()) <= 3
+
+
+def _general(section_code: str, sections: Dict[str, Any], allowed: set) -> str:
+    """«общее» of the topic of a section: where a fact goes that is not the value of a single-value section."""
+    code = section_code.split(".", 1)[0] + ".general"
+    return code if code in sections and code in allowed and code != section_code else ""
 
 
 def _single(chunk: cons.Chunk, block: Block, grouped: List[cons.Item], rest: List[cons.Item], facts: Dict[int, cons.Fact],
             kinds: Dict[int, Tuple[str, str, int]], sections: Dict[str, Any]) -> List[cons.Item]:
-    """One section with one current value: events and other facts leave, a correction joins its status, the statuses make the
-    history. Facts the model did not sort stay where they are, one by one."""
+    """One section with one current value. Events and other facts leave it (to «наша история», the section the model names,
+    else «общее» of the topic); a correction joins its status; the statuses make the history and exactly one of them is
+    current — or, when the dates cannot tell, a question for the owner. A fact the model did not sort, or one with nowhere to
+    go, is a check card of its own: it never stands in the section as a second «now»."""
+    section_code = block.key[0]
     out: List[cons.Item] = []
     statuses = list(grouped)
     corrections: List[cons.Item] = []
@@ -332,17 +352,22 @@ def _single(chunk: cons.Chunk, block: Block, grouped: List[cons.Item], rest: Lis
     for e in rest:
         kind, code, _ = kinds.get(e.ids[0], ("", "", 0))
         fact = facts[e.ids[0]]
-        if kind == "event":
-            target = HISTORY if chunk.kind == cons.PERSON and HISTORY in sections else ""
-            out.append(_moved(chunk, e, target, facts, sections, allowed))
-        elif kind == "other":
-            out.append(_moved(chunk, e, code, facts, sections, allowed))
+        if kind in ("event", "other"):
+            code = (HISTORY if kind == "event" and chunk.kind == cons.PERSON and HISTORY in sections else code) \
+                or _general(section_code, sections, allowed)
+            moved = _moved(chunk, e, code, facts, sections, allowed)
+            if moved is None:
+                e.check = "не значение раздела, а куда его убрать — не нашла"
+                moved = e
+            out.append(moved)
         elif kind in ("status", "correction"):
             (corrections if _is_correction(fact, kind) else statuses).append(e)
         else:
+            e.check = "модель не разобрала, значение это раздела или нет"
             out.append(e)
     for e in corrections:
         if not statuses:                                  # a correction with nothing to correct is a fact like any other
+            e.check = "поправка без статуса, к которому её дописать"
             out.append(e)
             continue
         wanted = kinds.get(e.ids[0], ("", "", 0))[2]
@@ -358,37 +383,46 @@ def _nearest(statuses: List[cons.Item], correction: cons.Item, facts: Dict[int, 
     """The status a correction is about when the model did not say: the latest one dated not after it, else the latest."""
     day = facts[correction.ids[0]].day
     ordered = sorted(statuses, key=lambda s: _when(s, facts))
-    before = [s for s in ordered if day and _when(s, facts)[0] <= day]
+    before = [s for s in ordered if day and _when(s, facts)[0][0] <= day]
     return (before or ordered)[-1]
 
 
 def _moved(chunk: cons.Chunk, entry: cons.Item, code: str, facts: Dict[int, cons.Fact], sections: Dict[str, Any],
-           allowed: set) -> cons.Item:
-    """The fact goes to another section of the same subject, alone and with its own text. No usable section: it stays."""
+           allowed: set) -> Optional[cons.Item]:
+    """The fact goes to another section of the same subject, alone and with its own text. None: there is no usable section."""
     if not code or code not in allowed or code == entry.section:
-        return entry
+        return None
     done, moved = cons.route(chunk, facts, sections, allowed, entry.ids, {}, code, entry.whose)
-    if done or moved is None:
-        return entry
+    if moved is None:                               # a section of a domain with its own app is filed as it is, never merged
+        return done[0] if len(done) == 1 and done[0].action == "keep" and done[0].section else None
     moved.text, moved.how = entry.text, "one"
     return moved
 
 
-def _when(item: cons.Item, facts: Dict[int, cons.Fact]):
+def _rank(item: cons.Item, facts: Dict[int, cons.Fact]) -> Tuple[date, bool]:
+    """How recent a value is: its date (written in the text, else of the source message; none → the oldest), and at the same
+    date the owner's own words beat an import."""
     days = [facts[i].day for i in item.ids if facts[i].day]
-    return (max(days) if days else date.min, max(item.ids))
+    return (max(days) if days else date.min, any(facts[i].direct for i in item.ids))
+
+
+def _when(item: cons.Item, facts: Dict[int, cons.Fact]):
+    return _rank(item, facts), max(item.ids)
 
 
 def history(items: List[cons.Item], facts: Dict[int, cons.Fact], sections: Dict[str, Any]) -> List[cons.Item]:
-    """Step 3. One current value per section: the latest by date, the older values go to its history, oldest first. The date is
-    the one in the text or of the source message. Facts with no date at all are ordered by number, and the card says so."""
+    """Step 3. Exactly one current value per section: the latest by date, the older values go to its history, oldest first.
+    The owner's own words win at the same date. When the latest two cannot be told apart (no dates, or the same date and the
+    same kind of source) nothing is guessed: the card is a question «что сейчас?» with the candidates as options."""
     section = sections.get(items[0].section) if items else None
     if section is None or not section.single_current or len(items) < 2:
         return items
     ordered = sorted(items, key=lambda item: _when(item, facts))
     current = ordered[-1]
     current.was = [(old.text, list(old.ids)) for old in ordered[:-1]]
-    current.how = "history"
-    if all(not facts[i].day for item in ordered for i in item.ids):
-        current.why = "дат нет ни у одного факта: текущим выбран последний по номеру"
+    if _rank(current, facts) == _rank(ordered[-2], facts):
+        current.action, current.how = "choose", "choose"
+        current.why = "даты нет или она одна и та же: что сейчас, решаешь ты"
+    else:
+        current.how = "history"
     return [current]

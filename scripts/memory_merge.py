@@ -59,10 +59,10 @@ def mock_answer(call) -> str:
     return json.dumps({"groups": groups})
 
 
-async def price(plans: list, sections: dict, model: str, saved: dict = None) -> str:
+async def price(plans: list, sections: dict, model: str, saved: dict = None, redo_single: bool = False) -> str:
     total_in = total_out = n = 0
     for chunk, _done, blocks, _left in plans:
-        for call in merge.packs(blocks, answered=merge.answered(blocks, (saved or {}).get(chunk.key, []))):
+        for call in merge.packs(blocks, answered=merge.answered(blocks, (saved or {}).get(chunk.key, []), redo_single)):
             system, user = merge.prompt(chunk, call, sections, date.today())
             total_in += await count_input_tokens(system, user, model)
             total_out += await count_input_tokens("", mock_answer(call), model)
@@ -73,7 +73,8 @@ async def price(plans: list, sections: dict, model: str, saved: dict = None) -> 
             f"цена: ${cost(total_out):.4f}; потолок (каждый ответ на лимите {MAX_OUTPUT}): ${cost(MAX_OUTPUT * n):.4f}")
 
 
-async def ask(plans: list, sections: dict, model: str, path: str, stop_at: float = 0.0, resume: bool = False) -> tuple:
+async def ask(plans: list, sections: dict, model: str, path: str, stop_at: float = 0.0, resume: bool = False,
+              redo_single: bool = False) -> tuple:
     """The paid part. Every answer is saved at once: {chunk key: [{block keys, answer, truncated}]}."""
     if os.path.exists(path) and not resume:
         raise SystemExit(f"ERROR: {path} уже есть; оплаченные ответы не перезаписываются (--resume дописывает недостающее)")
@@ -81,12 +82,14 @@ async def ask(plans: list, sections: dict, model: str, path: str, stop_at: float
     if resume and os.path.exists(path):             # a run cut off by a restart goes on: the paid calls are not asked again
         with open(path, encoding="utf-8") as fh:
             saved = json.load(fh)["calls"]
+        if redo_single:                              # the sorting of single-value sections is asked again: the old one is dropped
+            saved = {k: [c for c in calls if c.get("mode") != "status"] for k, calls in saved.items()}
     price_in, price_out = models.PRICE_PER_MTOK[model]
 
     def now() -> float:
         return spent["input_tokens"] / 1e6 * price_in + spent["output_tokens"] / 1e6 * price_out
     for chunk, _done, blocks, _left in plans:
-        for call in merge.packs(blocks, answered=merge.answered(blocks, saved.get(chunk.key, []))):
+        for call in merge.packs(blocks, answered=merge.answered(blocks, saved.get(chunk.key, []), redo_single)):
             if stop_at and now() >= stop_at:            # the hard stop: what is done stays saved
                 stopped = f"; СТОП: расход ${now():.4f} дошёл до ${stop_at}"
                 break
@@ -143,7 +146,7 @@ def cards_of(plans: list, groups: dict, sections: dict, kinds: dict = None) -> l
             for chunk, done, blocks, _ in plans]
 
 
-KINDS = (("arcana", "в Arcana"), ("split", "разрез"), ("merge", "склейка"), ("list", "список"), ("history", "история («раньше»)"), ("drop", "отклонить"),
+KINDS = (("question", "вопрос «что сейчас?»"), ("arcana", "в Arcana"), ("split", "разрез"), ("merge", "склейка"), ("list", "список"), ("history", "история («раньше»)"), ("drop", "отклонить"),
          ("check", "на проверку"), ("atelier", "в Ателье"), ("move", "перенос или правка текста"))
 
 
@@ -155,6 +158,8 @@ def kind_of(card: dict) -> str:
         return "drop"
     if card["action"] == "arcana":
         return "arcana"
+    if card["action"] == "choose":
+        return "question"
     if card["action"] in ("appearance", "item", "routine"):
         return "atelier"
     if card.get("check"):
@@ -222,11 +227,18 @@ def history_file(plans: list, results: list, sections: dict, names: list, extra:
     for chunk, key, stay, gone, _score, texts in wanted + others:
         section = sections[key[0]]
         out.append(f"\n## {chunk.name} — {section.topic_name} → {section.name}\n")
-        for item in stay:
-            out.append(f"**сейчас:** {item.text}")
-            out += [f"  - раньше: {old}" for old, _ in item.was]
+        current = [i for i in stay if not i.check]
+        for item in current:
+            if item.action == "choose":
+                out.append(f"**ВОПРОС «что сейчас?»** ({item.why}); варианты, от старого к последнему:")
+                out += [f"  - {old}" for old, _ in item.was] + [f"  - {item.text}"]
+                continue
+            now, before = cons.written(item, next(c for c, _ in results if c.key == chunk.key), sections)
+            out.append(f"**сейчас:** {now}")
+            out += [f"  - раньше: {old}" for old in before]
             if len(item.ids) > 1 or item.how == "joined":
                 out += [f"  - из: {texts[i]}" for i in item.ids]
+        out += [f"**на проверку (не второе «сейчас»):** {i.text} — {i.check}" for i in stay if i.check]
         if gone:
             out.append("\n**ушло из раздела (не статус):**")
             out += [f"  - → {sections[i.section].topic_name} → {sections[i.section].name}: {i.text}" for i in gone]
@@ -269,7 +281,7 @@ async def run(a) -> int:
             previous = json.load(fh)["calls"]
     saved, lost, note = dict(previous), [], "шаг 2 (модель) не запускался: прежние ответы, новые вызовы не сделаны"
     if a.run:
-        saved, note = await ask(plans, sections, model, answers_path, a.stop_at, a.resume)
+        saved, note = await ask(plans, sections, model, answers_path, a.stop_at, a.resume, a.redo_single)
     elif a.answers:
         with open(a.answers, encoding="utf-8") as f:
             saved = json.load(f)["calls"]
@@ -300,7 +312,7 @@ async def run(a) -> int:
     print(f"{note}\nфактов {len(rows)}; карточек {len(items)}; не разложены (на проверку или без раздела): {held}; "
           f"{cons.summary(items)}; вызовов без результата: {len(lost)}")
     if not a.run and not a.answers:
-        print(await price(plans, sections, model, previous))
+        print(await price(plans, sections, model, previous, a.redo_single))
         print("\nОЦЕНКА: модель не запускалась, ничего не записано.")
     return 0
 
@@ -312,6 +324,7 @@ def main(argv=None) -> int:
     ap.add_argument("--out", help="directory for before-after.md and merge-answers.json")
     ap.add_argument("--undo-batch", type=int, metavar="ID", help="put every fact of an applied batch of sections back (one command)")
     ap.add_argument("--model", choices=sorted(MODELS), default="sonnet")
+    ap.add_argument("--redo-single", action="store_true", help="sort the facts of single-value sections again (the rules changed)")
     ap.add_argument("--resume", action="store_true", help="with --run: ask only the calls the answers file does not have")
     ap.add_argument("--stop-at", type=float, default=0.0, metavar="USD", help="with --run: stop asking once the spend reaches this")
     ap.add_argument("--show", nargs="+", default=[], metavar="NAME", help="write history.md for these subjects (and 3 more)")

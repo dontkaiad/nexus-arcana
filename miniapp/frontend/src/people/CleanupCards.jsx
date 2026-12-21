@@ -18,6 +18,7 @@ const byCard = (groups) => {
 const ACTIONS = {
   drop: 'описание приложения или документа: отклонить',
   split: 'разрезать на части: каждая станет фактом',
+  choose: 'что сейчас? даты не решают: выбери значение',
   arcana: 'в Arcana (домен ещё не подключён): факт остаётся как есть, не склеивается',
   appearance: 'в профиль стиля Ателье',
   item: 'в Ателье: вещь ухода',
@@ -88,10 +89,16 @@ function Proposal({ s, group, busy, onDecide }) {
           {f.date && <div style={{ fontSize: fs(11), opacity: 0.75 }}>{f.date}</div>}
         </div>
       ))}
-      <Btn s={s} kind="primary" disabled={busy || (draft !== null && !draft.trim())} onClick={accept}
-        style={{ marginTop: 6, marginBottom: 8 }}>✓ Принять</Btn>
+      {group.action === 'choose' && group.options?.map((option, n) => (
+        <Btn key={`option-${n}`} s={s} kind="primary" disabled={busy} style={{ marginTop: 6 }}
+          onClick={() => onDecide(group, { action: 'accept', choice: n })}>Сейчас: {option}</Btn>
+      ))}
+      {group.action !== 'choose' && (
+        <Btn s={s} kind="primary" disabled={busy || (draft !== null && !draft.trim())} onClick={accept}
+          style={{ marginTop: 6, marginBottom: 8 }}>✓ Принять</Btn>
+      )}
       <div style={{ display: 'flex', gap: 8, marginBottom: 8 }}>
-        {group.action !== 'split' && (
+        {group.action !== 'split' && group.action !== 'choose' && (
           <Btn s={s} style={{ flex: 1 }} disabled={busy} onClick={() => setDraft(draft === null ? group.summary : null)}>
             {draft === null ? 'Поправить текст' : 'Вернуть текст'}
           </Btn>
@@ -152,7 +159,7 @@ export default function CleanupCards({ s, onBack }) {
   const acceptAll = (groups) => run(async () => {
     const done = []
     try {
-      for (const group of groups) {
+      for (const group of groups.filter((g) => g.action !== 'choose')) {       // «что сейчас?» решается только выбором
         await importDecide(group.id, { action: 'accept' })
         done.push(group)
       }

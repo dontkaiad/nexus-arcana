@@ -36,11 +36,14 @@ def save(user_id: str, cards: Sequence[Dict[str, Any]], model: str) -> int:
             if key not in screens:
                 next_card += 1
                 screens[key] = next_card
-            ids = [i for w in card["was"] for i in w["ids"]] + card["ids"]
+            ids = ([i for o in card["options"] for i in o["ids"]] if card.get("options")
+                   else [i for w in card["was"] for i in w["ids"]] + card["ids"])
             payload = {k: card[k] for k in ("ids", "was", "action", "marks", "related", "person", "new_section", "name",
                                             "steps")}
             if card.get("check"):
                 payload["check"] = card["check"]
+            if card.get("options"):                    # «что сейчас?»: the owner picks the current value among these
+                payload["options"] = card["options"]
             if card.get("parts"):                      # a cut fact: the new facts, each with its section and its card
                 payload["parts"] = card["parts"]
             c.execute(text(
@@ -157,14 +160,22 @@ def _split(c, user_id: str, g, rows, data: dict) -> Tuple[int, List[Tuple[int, s
 
 
 def accept(c, user_id: str, g, rows, *, summary: Optional[str] = None,
-           person_id: Optional[int] = None) -> Tuple[Optional[int], List[Tuple[int, str]]]:
-    """→ (the current fact or None, [(id, text to embed)])."""
+           person_id: Optional[int] = None, choice: Optional[int] = None) -> Tuple[Optional[int], List[Tuple[int, str]]]:
+    """→ (the current fact or None, [(id, text to embed)]). `choice`: the option picked on a «что сейчас?» card."""
     data = g.payload
     by_id = {r.id: r for r in rows}
     final = (summary if summary is not None else g.summary).strip()
+    action = data["action"]
+    if action == "choose":                              # the owner says which value is current; the others go to «раньше»
+        options = data["options"]
+        if choice is None or not 0 <= choice < len(options):
+            raise ValueError("choose_one")
+        picked = options[choice]
+        data = {**data, "ids": picked["ids"], "was": [{"fact": o["text"], "ids": o["ids"]}
+                                                       for n, o in enumerate(options) if n != choice]}
+        final, action = picked["text"].strip(), "keep"
     if not final:
         raise ValueError("empty_text")
-    action = data["action"]
     if action == "drop":
         reject_facts(c, user_id, g, rows, status="accepted")
         return None, []

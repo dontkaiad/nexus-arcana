@@ -90,7 +90,7 @@ def live(user_id: str) -> List[Dict[str, Any]]:
         out.append({
             "kind": g.kind, "action": data.get("action", "keep"), "was": [w["fact"] for w in data.get("was", [])],
             "section": f"{g.topic_name} → {g.section_name}" if g.section_name else "",
-            "new_section": data.get("new_section", ""), "check": data.get("check", ""), "name": data.get("name", ""),
+            "new_section": data.get("new_section", ""), "check": data.get("check", ""), "options": [o["text"] for o in data.get("options", [])], "name": data.get("name", ""),
             "move_to": names.get(data.get("person"), ""), "related": names.get(data.get("related"), ""),
             "parts": [{"text": p["text"], "section": sections.get(p.get("section_id"), ""),
                        "to_self": bool(p.get("to_self")), "move_to": names.get(p.get("person"), "")}
@@ -162,7 +162,7 @@ def reject_facts(user_id: str, group_id: int) -> List[int]:
 
 
 def accept(user_id: str, group_id: int, *, summary: Optional[str] = None,
-           person_id: Optional[int] = None) -> Tuple[int, Optional[str]]:
+           person_id: Optional[int] = None, choice: Optional[int] = None) -> Tuple[int, Optional[str]]:
     """The summary becomes a confirmed fact and the sources are hidden under it (`merged_into`). A group of one whose text
     and category do not change is confirmed in place. `person_id` moves the group to another card.
 
@@ -171,7 +171,7 @@ def accept(user_id: str, group_id: int, *, summary: Optional[str] = None,
     with get_engine().begin() as c:
         g, rows = _open_group(c, user_id, group_id)
         if g.kind == consolidate.KIND:
-            return consolidate.accept(c, user_id, g, rows, summary=summary, person_id=person_id)
+            return consolidate.accept(c, user_id, g, rows, summary=summary, person_id=person_id, choice=choice)
         final = (summary if summary is not None else g.summary).strip()
         if not final:
             raise ValueError("empty_text")

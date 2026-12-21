@@ -26,6 +26,7 @@ SELF, PERSON, CAT = "self", "person", "cat"
 MAX_CHUNK = 60                                # facts in one chunk: bigger ones lose facts and merge too much
 DROP_APP, CARE_ITEM, CARE_ROUTINE = "drop.app", "atelier.care_item", "atelier.care_routine"
 FEELINGS = "relationships.feelings"
+DIRECT_SOURCES = ("auto", "manual", "mcp")          # the owner's own words; the rest is an import or a cleanup result
 CATS, OWNER_NAMES = "cats_general.general", ("Кай",)
 _MONTHS = ("янв", "фев", "мар", "апр", "май", "июн", "июл", "авг", "сен", "окт", "ноя", "дек")
 # what cats eat and use is about the cats, whatever chunk it came in
@@ -63,6 +64,7 @@ class Fact:
     person_id: Optional[int]
     cat_id: Optional[int]
     mark: str
+    direct: bool = False                       # the owner's own words (the bot, her «запомни», typed), not an import
 
 
 @dataclass
@@ -81,7 +83,7 @@ class Item:
     section: str                              # «тема.раздел» or a pseudo code (drop.app, atelier.care_*)
     ids: List[int]
     was: List[Tuple[str, List[int]]] = field(default_factory=list)     # older values, oldest first
-    action: str = "keep"                      # keep | drop | appearance | item | routine
+    action: str = "keep"                      # keep | drop | appearance | item | routine | split | arcana | choose
     about: str = ""                           # who else it is about (a name)
     whose: str = ""                           # a fact of the owner's chunk that belongs on this person's card
     how: str = "one"                          # one | cover | list | model | joined | history
@@ -90,7 +92,8 @@ class Item:
     name: str = ""                            # of a thing or a routine of the Atelier
     steps: List[str] = field(default_factory=list)
     check: str = ""                           # why the owner must look at it (a held placement); the card says so
-    parts: List["Item"] = field(default_factory=list)      # action «split»: the new facts a compound fact is cut into
+    parts: List["Item"] = field(default_factory=list)      # action «split»
+    # action «choose»: `was` holds the other candidates, this item the last one; the owner says which is current: the new facts a compound fact is cut into
 
     @property
     def all_ids(self) -> List[int]:
@@ -105,7 +108,9 @@ def load_facts(user_id: str, *, skip_ids: Sequence[int] = (), ids: Optional[Sequ
         rows = c.execute(text(
             "SELECT m.id, m.fact_text, m.category, m.key_name, m.person_id, m.cat_id, m.section_id, m.review_status, "
             # the date of the message it came from; the date the row was written is never a date of the fact
-            "m.source_message_date AS day, p.name AS person, ct.name AS cat, "
+            # the owner's own words are dated by the day she said them; an import by its own date only, never by the import day
+            "CASE WHEN m.source IN ('auto', 'manual', 'mcp') THEN COALESCE(m.source_message_date, m.created_at::date) "
+            "ELSE m.source_message_date END AS day, m.source, p.name AS person, ct.name AS cat, "
             f"COALESCE(p.is_self, false) AS is_self, {MARK_SQL} AS mark FROM memories m "
             "LEFT JOIN people p ON p.id = m.person_id LEFT JOIN cats ct ON ct.id = m.cat_id "
             "LEFT JOIN memory_sections s ON s.id = m.section_id LEFT JOIN memory_topics t ON t.id = s.topic_id "
@@ -119,7 +124,8 @@ def load_facts(user_id: str, *, skip_ids: Sequence[int] = (), ids: Optional[Sequ
 
 def _fact(r) -> Fact:
     """`day`: the date written in the text, else the date of the source message, else none."""
-    return Fact(r.id, r.fact_text, r.category, text_date(r.fact_text) or r.day, r.person_id, r.cat_id, r.mark)
+    return Fact(r.id, r.fact_text, r.category, text_date(r.fact_text) or r.day, r.person_id, r.cat_id, r.mark,
+                getattr(r, "source", "") in DIRECT_SOURCES)
 
 
 def topic_of(value: str, category: str) -> str:
@@ -446,10 +452,11 @@ def period(days: Sequence[Optional[date]]) -> str:
 
 
 def dated(item: Item, sections: Dict[str, Any]) -> bool:
-    """Only a feeling or a status gets a period."""
+    """A feeling, a status and every value of a single-value section get a period: an old value must not look like today's."""
     section = sections.get(item.section)
-    return item.action == "keep" and section is not None and section.domain == "core" and (
-        section.kind == "status" or item.section == FEELINGS)
+    if item.action not in ("keep", "choose") or section is None:
+        return False
+    return section.single_current or (section.domain == "core" and (section.kind == "status" or item.section == FEELINGS))
 
 
 def written(item: Item, chunk: Chunk, sections: Dict[str, Any]) -> Tuple[str, List[str]]:

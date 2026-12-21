@@ -68,16 +68,17 @@ async def import_review(body: ReviewBody, tg_id: int = Depends(current_user_id))
 
 class DecisionBody(BaseModel):
     """`reject` drops the proposal, `reject_facts` rejects its source facts. `text` replaces the proposed summary,
-    `person_id` moves the group to another card (both with `accept`)."""
+    `person_id` moves the group to another card, `choice` picks the current value on a question card (all with `accept`)."""
     model_config = ConfigDict(extra="forbid")
 
     action: Literal["accept", "reject", "reject_facts", "undo"]
     text: Optional[str] = Field(default=None, min_length=1, max_length=2000)
     person_id: Optional[int] = None
+    choice: Optional[int] = Field(default=None, ge=0, le=50)      # «что сейчас?»: the index of the option she picked
 
 
 def _accept(user_id: str, group_id: int, body: DecisionBody) -> Tuple[int, List[int]]:
-    result, to_embed = cleanup.accept(user_id, group_id, summary=body.text, person_id=body.person_id)
+    result, to_embed = cleanup.accept(user_id, group_id, summary=body.text, person_id=body.person_id, choice=body.choice)
     # a consolidation makes several facts at once (the current one and its older values)
     pairs = to_embed if isinstance(to_embed, list) else [(result, to_embed)] if to_embed else []
     if pairs:
