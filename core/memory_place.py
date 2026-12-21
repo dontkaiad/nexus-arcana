@@ -31,6 +31,9 @@ section — один код из списка (после двоеточия —
 Составная запись: в ней несколько разных мыслей, которые лягут в РАЗНЫЕ разделы (возраст + где живёт + статус + чувства).
 Её режь на 2–4 части в поле parts: text каждой части — слова самой записи, без единого нового слова и без единого
 потерянного (числа, даты, имена тоже), section — раздел этой части. Все части вместе говорят всё, что сказала запись.
+Каждая часть — законченное предложение с подлежащим (имя, «Кай», он, она): имя и подлежащее из записи или о ком она,
+повторяй в каждой части, если без них часть повисает («которого она описывает как панка» на карточке Марка →
+«Кай описывает Марка как панка»). Обрубок без подлежащего не принимается, и запись остаётся целой.
 Не режь ради нарезки: список («любит груши и сливы») и одна мысль в нескольких словах — одна запись, parts не нужен.
 Простую запись не режь. section самой записи — раздел, в который она легла бы целиком, если резать нельзя.
 
@@ -234,21 +237,36 @@ def prompt(kind: str, name: str, facts: Sequence[Any], sections: Dict[str, Any],
     return SYSTEM.format(sections="\n".join(lines)), "\n".join(user)
 
 
-_OWNER = re.compile(r"^\W*(кай|она|я|мне|меня|мной|мою|моё|мое)\b", re.I)
-_HE = re.compile(r"^\W*(он|его|ему|им|ним|нём|нем|него|нему|они|их|ей)\b", re.I)
+_OWNER = frozenset("кай она ее её ей ею я мне меня мной мою моё мое".split())
+_HE = frozenset("он его ему им ним нём нем него нему они их".split())
+_MONTH = r"(?:январ|феврал|март|апрел|ма[йя]|июн|июл|август|сентябр|октябр|ноябр|декабр)\w*"
+_DATE_LEAD = re.compile(
+    rf"^\W*(?:(?:на|в|с|к)\s+)?(?:(?:конец|начало|середину|начале|конце|середине)\s+)?"
+    rf"(?:\d{{1,2}}\.\d{{1,2}}\.\d{{2,4}}|(?:\d{{1,2}}\s+)?{_MONTH}(?:\s+\d{{4}})?|\d{{4}})\.?\s*[,:]?\s*", re.I)
+
+
+def _lead(text: str) -> List[str]:
+    """The first words of a fact once a date at its start and a «не» are put aside."""
+    rest = _DATE_LEAD.sub("", text.strip(), count=1)
+    words = re.findall(r"[\w-]+", rest.lower().replace("ё", "е"))
+    return words[1:] if words[:1] == ["не"] else words
 
 
 def suspect(kind: str, text: str, code: str, names: Sequence[str] = ()) -> str:
     """Why a fact placed as «my feelings about a person» may not be that; empty — nothing to check.
-    On a person's card a text with no «Кай» in front is about the person; on the owner's card a text that starts with
-    «он / его / ему» or with a name of a person is about him."""
+    The subject is read from the start of the fact, after a date: «Кай», «она / её / ей», or a verb in the feminine past
+    («приняла») is the owner; «он / его / ему» or a name of a person is him. On a person's card a text with no owner
+    in front is about the person, so is a bare verb in the present («любит, когда Кай обнимает его»)."""
     if code != cons.FEELINGS:
         return ""
-    first = text.strip()
+    words = _lead(text)
+    first = words[0] if words else ""
+    owner = first.replace("ё", "е") in _OWNER or memory_words.feminine_past(first)
     if kind == cons.PERSON:
-        return "" if _OWNER.match(first) else "на карточке человека подлежащее не Кай: факт о нём самом?"
-    word = re.match(r"\W*([\w-]+)", first)
-    if _HE.match(first) or (word and names and memory_words.lemmas_of([word.group(1)]) & memory_words.lemmas_of(names)):
+        return "" if owner else "на карточке человека подлежащее не Кай: факт о нём самом?"
+    if owner:
+        return ""
+    if first in _HE or (first and names and memory_words.lemmas_of([first]) & memory_words.lemmas_of(names)):
         return "подлежащее — человек, а не Кай: факт о нём самом?"
     return ""
 
@@ -294,6 +312,9 @@ def _cut(entry: dict, text: str, kind: str, sections: Dict[str, Any], names: Seq
     why = split_fault(text, [str(p["text"]) for p in raw], ignore)
     if why:
         return [], why
+    stump = next((str(p["text"]).strip() for p in raw if not memory_words.has_subject(str(p["text"]))), "")
+    if stump:
+        return [], f"часть без подлежащего: «{stump[:80]}»"
     parts = []
     for p in raw:
         value = _place(p, str(p["text"]), kind, sections, names)

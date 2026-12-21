@@ -56,6 +56,35 @@ def calls(uncovered: dict, rows: dict, subjects: dict) -> list:
     return out
 
 
+def call_of(rows: dict, ids: list) -> tuple:
+    """→ (kind, the name of the subject, the facts) of one saved call."""
+    facts = [rows[i] for i in ids if i in rows]
+    kind = place.kind_of(facts[0])
+    name = facts[0].person if kind == cons.PERSON else facts[0].cat if kind == cons.CAT else "Кай"
+    return kind, name or "", facts
+
+
+def reparse(saved: dict, rows: dict, sections: dict, names: tuple) -> dict:
+    """The saved answers of the model read again with today's rules: free, nothing is asked."""
+    placed: dict = {}
+    for call in saved["raw"]:
+        if call["truncated"] or not [i for i in call["ids"] if i in rows]:
+            continue
+        kind, name, facts = call_of(rows, call["ids"])
+        found = place.parse_placed(call["answer"], {f.id: f.fact_text for f in facts}, kind, sections, names, (name, *cons.OWNER_NAMES))
+        placed.update({str(i): v for i, v in (found or {}).items()})
+    return placed
+
+
+def to_redo(base: dict, rows: dict) -> dict:
+    """{kind: ids} of the facts placed in «общее» or held for the owner's check (a cut fact is not asked again)."""
+    out: dict = {}
+    for i, v in sorted(base.items(), key=lambda p: int(p[0])):
+        if int(i) in rows and not v.get("parts") and (v.get("check") or v.get("section", "").endswith(".general")):
+            out.setdefault(place.kind_of(rows[int(i)]), []).append(int(i))
+    return out
+
+
 def mock_answer(facts) -> str:
     """A realistic answer: every third fact is cut into three parts that hold all its words."""
     placed = []
@@ -101,11 +130,13 @@ async def price(todo: list, sections: dict, model: str) -> str:
             f"потолок (каждый ответ на лимите {MAX_OUTPUT}, без кеша): ${ceiling:.4f}")
 
 
-async def place_rest(todo: list, sections: dict, model: str, path: str, names: tuple = ()) -> str:
+async def place_rest(todo: list, sections: dict, model: str, path: str, names: tuple = (), base: dict = None,
+                     base_raw: list = None) -> str:
+    """`base`: placements to keep, with their saved answers `base_raw`; the facts of `todo` replace theirs when the model answers."""
     if os.path.exists(path):
         raise SystemExit(f"ERROR: {path} уже есть; оплаченные ответы не перезаписываются")
-    placed: dict = {}
-    raw, cut, failed = [], 0, 0
+    placed: dict = dict(base or {})
+    raw, cut, failed = list(base_raw or []), 0, 0
     spent = {"input_tokens": 0, "output_tokens": 0, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0}
     for kind, name, facts in todo:
         system, user = place.prompt(kind, name, facts, sections, date.today())
@@ -155,11 +186,22 @@ async def run(a) -> int:
           f"спорных: {sum(len(v) for v in groups['disputed'].values())}; к модели ({a.scope}): "
           f"{sum(len(v) for v in uncovered.values())}; отчёт: {a.report}")
     model = MODELS[a.model]
+    names = tuple(p["name"] for p in pg_people_repo.list_people(user_id) if p.get("name"))
+    base: dict = {}
+    if a.redo or a.reparse:
+        with open(a.redo or a.reparse, encoding="utf-8") as f:
+            earlier = json.load(f)
+        base = reparse(earlier, rows, sections, names) if a.reparse else earlier["placed"]
+        if a.reparse:
+            private(a.reparse_out, json.dumps({**earlier, "placed": base}, ensure_ascii=False))
+            print(f"прочитано заново: {len(base)} фактов; файл {a.reparse_out}")
+        else:
+            uncovered = to_redo(base, rows)
+            print(f"заново: {sum(len(v) for v in uncovered.values())} фактов («общее» и «на проверку»)")
     todo = calls(uncovered, rows, subjects)
     if a.place_rest:
-        names = tuple(p["name"] for p in pg_people_repo.list_people(user_id) if p.get("name"))
-        print(await place_rest(todo, sections, model, a.place_rest, names))
-    placed_path = a.place_rest or a.placed
+        print(await place_rest(todo, sections, model, a.place_rest, names, base, earlier["raw"] if a.redo else []))
+    placed_path = a.place_rest or a.placed or a.reparse_out
     if placed_path:
         with open(placed_path, encoding="utf-8") as f:
             placed = json.load(f)["placed"]
@@ -184,7 +226,15 @@ def main(argv=None) -> int:
     ap.add_argument("--price-rest", action="store_true")
     ap.add_argument("--place-rest", metavar="FILE")
     ap.add_argument("--placed", metavar="FILE", help="compare an earlier --place-rest answer with the old runs (free)")
+    ap.add_argument("--reparse", metavar="FILE", help="read the saved answers of an earlier --place-rest again with today's rules (free)")
+    ap.add_argument("--reparse-out", metavar="FILE", help="where --reparse writes the result")
+    ap.add_argument("--redo", metavar="FILE", help="with --price-rest / --place-rest: only the facts that file placed in «общее» "
+                                                   "or held for check; the rest is kept")
     a = ap.parse_args(argv)
+    if a.reparse and not a.reparse_out:
+        ap.error("--reparse needs --reparse-out")
+    if a.redo and not (a.price_rest or a.place_rest):
+        ap.error("--redo goes with --price-rest or --place-rest")
     logging.basicConfig(level=logging.ERROR)
     return asyncio.run(run(a))
 

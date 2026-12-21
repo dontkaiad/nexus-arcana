@@ -116,16 +116,26 @@ def test_the_answer_of_the_model_is_read_once_per_fact_and_a_section_outside_the
 
 def test_feelings_placed_on_a_text_that_is_about_him_are_held_for_the_owner():
     feel = cons.FEELINGS
-    # on a person's card a text without «Кай» in front is about the person
+    # on a person's card a text with no owner in front is about the person
     assert place.suspect(cons.PERSON, "любит, когда Кай обнимает его", feel)
     assert place.suspect(cons.PERSON, "ему важно быть главным", feel)
+    assert place.suspect(cons.PERSON, "говорит, что всё ещё любит его", feel), "a bare verb in the present has no owner"
     assert not place.suspect(cons.PERSON, "Кай скучает по нему", feel)
     assert not place.suspect(cons.PERSON, "она хочет с ним встретиться", feel)
+    assert not place.suspect(cons.PERSON, "Её тянет больше тёплый климат, чем встреча", feel), "её / ей / ею are the owner"
+    assert not place.suspect(cons.PERSON, "ей кажется, что он отдаляется", feel)
+    # a date at the start and a «не» are put aside; a verb in the feminine past is the owner
+    assert not place.suspect(cons.PERSON, "На конец ноября 2026: приняла, что её чувства к нему не уходят", feel)
+    assert not place.suspect(cons.PERSON, "01.10.2026 не ответила на его сообщение", feel)
+    assert place.suspect(cons.PERSON, "На 25.10.2026 он не писал ей почти месяц", feel)
+    assert place.suspect(cons.PERSON, "на октябрь 2026 не виделись около полугода", feel), "a plural past has no owner either"
     # on the owner's card: his pronoun or his name in front of the verb
     assert place.suspect(cons.SELF, "ему важно быть главным", feel)
     assert place.suspect(cons.SELF, "Марк не любит заканчивать отношения", feel, ["Марк"])
     assert place.suspect(cons.SELF, "Марка раздражает шум", feel, ["Марк"]), "a name in any case"
+    assert place.suspect(cons.SELF, "В октябре 2026 он написал первым", feel)
     assert not place.suspect(cons.SELF, "скучает по нему", feel, ["Марк"])
+    assert not place.suspect(cons.SELF, "ей важно, чтобы он писал первым", feel, ["Марк"])
     assert not place.suspect(cons.SELF, "Кай хочет встретиться с Марком", feel, ["Марк"])
     assert not place.suspect(cons.PERSON, "ему важно быть главным", "person.important"), "only feelings are doubted"
     got = place.parse_placed(json.dumps({"placed": [{"id": 1, "section": feel, "about": "Марк"}]}),
@@ -229,43 +239,46 @@ def cut_answer(fact_id, whole, *parts, **more):
         {"text": text, "section": section} for text, section in parts], **more}]})
 
 
-SOURCE = "Марку 25 лет, живёт в Казани, Кай скучает по нему"
+SOURCE = "Марк работает в пекарне, живёт в Казани, Кай скучает по нему"
 
 
 def test_parts_must_say_the_words_of_the_fact_and_all_of_them():
-    assert place.split_fault(SOURCE, ["Марку 25 лет", "живёт в Казани", "Кай скучает по нему"]) == ""
-    assert "добавлено: любит" in place.split_fault(SOURCE, ["Марку 25 лет", "живёт в Казани", "Кай любит его"])
-    assert "казани" in place.split_fault(SOURCE, ["Марку 25 лет", "Кай скучает по нему"]).lower()
-    assert "добавлено" in place.split_fault(SOURCE, ["Марку 25 лет", "живёт в Казани", "Кай скучает по нему", "не ест лук"])
+    assert place.split_fault(SOURCE, ["Марк работает в пекарне", "Марк живёт в Казани", "Кай скучает по нему"], ["Марк"]) == ""
+    assert "добавлено: любит" in place.split_fault(SOURCE, ["Марк работает в пекарне", "Марк живёт в Казани", "Кай любит его"], ["Марк"])
+    assert "казани" in place.split_fault(SOURCE, ["Марк работает в пекарне", "Кай скучает по нему"], ["Марк"]).lower()
+    assert "добавлено" in place.split_fault(SOURCE, ["Марк работает в пекарне", "Марк живёт в Казани", "Кай скучает по нему",
+                                                     "Марк не ест лук"], ["Марк"])
     assert place.split_fault("Марк живёт в Казани", ["живёт в Казани"], ["Марк"]) == "", "a name may be left out"
 
 
 def test_a_fact_is_cut_when_the_parts_pass_and_stays_whole_when_they_do_not():
     texts = {1: SOURCE}
-    good = cut_answer(1, "person.general", ("Марку 25 лет", "person.general"), ("живёт в Казани", "person.lives"),
+    good = cut_answer(1, "person.general", ("Марк работает в пекарне", "person.work"), ("Марк живёт в Казани", "person.lives"),
                       ("Кай скучает по нему", "relationships.feelings"))
     got = place.parse_placed(good, texts, cons.SELF, sections(), ignore=["Марк"])[1]
-    assert [p["section"] for p in got["parts"]] == ["person.general", "person.lives", "relationships.feelings"]
+    assert [p["section"] for p in got["parts"]] == ["person.work", "person.lives", "relationships.feelings"], got.get("split_failed")
     assert "split_failed" not in got and got["section"] == "person.general"
-    lost = place.parse_placed(cut_answer(1, "person.general", ("Марку 25 лет", "person.general"),
-                                         ("Кай скучает по нему", "relationships.feelings")), texts, cons.SELF, sections())[1]
+    lost = place.parse_placed(cut_answer(1, "person.general", ("Марк работает в пекарне", "person.work"),
+                                         ("Кай скучает по нему", "relationships.feelings")), texts, cons.SELF, sections(), ignore=["Марк"])[1]
     assert "parts" not in lost and "потеряно" in lost["split_failed"] and lost["section"] == "person.general"
-    added = place.parse_placed(cut_answer(1, "person.general", ("Марку 25 лет", "person.general"),
-                                          ("живёт в Казани и не ест лук", "person.lives")), texts, cons.SELF, sections())[1]
+    added = place.parse_placed(cut_answer(1, "person.general", ("Марк работает в пекарне", "person.work"),
+                                          ("Марк живёт в Казани и не ест лук", "person.lives")), texts, cons.SELF, sections(),
+                               ignore=["Марк"])[1]
     assert "добавлено" in added["split_failed"] and "parts" not in added
     one = place.parse_placed(cut_answer(1, "person.general", (SOURCE, "person.general")), texts, cons.SELF, sections())[1]
     assert "частей 1" in one["split_failed"]
-    nowhere = place.parse_placed(cut_answer(1, "person.general", ("Марку 25 лет", "person.general"),
-                                            ("живёт в Казани, Кай скучает по нему", "person.nonsense")), texts, cons.SELF, sections())[1]
+    nowhere = place.parse_placed(cut_answer(1, "person.general", ("Марк работает в пекарне", "person.work"),
+                                            ("Марк живёт в Казани, Кай скучает по нему", "person.nonsense")), texts, cons.SELF,
+                                 sections(), ignore=["Марк"])[1]
     assert "часть в разделе, которого нет" in nowhere["split_failed"]
     simple = place.parse_placed(json.dumps({"placed": [{"id": 1, "section": "person.general"}]}), texts, cons.SELF, sections())[1]
     assert "parts" not in simple and "split_failed" not in simple
 
 
 def test_a_part_about_him_placed_as_my_feelings_is_held_but_the_cut_stays():
-    texts = {1: "ему важно быть главным, Кай скучает"}
-    got = place.parse_placed(cut_answer(1, "person.general", ("ему важно быть главным", "relationships.feelings"),
-                                        ("Кай скучает", "relationships.feelings")), texts, cons.SELF, sections())[1]
+    texts = {1: "Он любит быть главным, а Кай скучает по нему"}
+    got = place.parse_placed(cut_answer(1, "person.general", ("Он любит быть главным", "relationships.feelings"),
+                                        ("Кай скучает по нему", "relationships.feelings")), texts, cons.SELF, sections())[1]
     held, fine = got["parts"]
     assert held["section"] == "" and "факт о нём самом" in held["check"] and fine["section"] == "relationships.feelings"
 
@@ -289,3 +302,45 @@ def test_the_prompt_teaches_cutting_but_not_for_the_sake_of_it(facts):
     friend, ids = facts
     system, _ = place.prompt(cons.PERSON, "Пончик", cons.load_facts(USER, ids=ids), sections(), __import__("datetime").date(2026, 1, 1))
     assert "Составная запись" in system and "Не режь ради нарезки" in system and '"parts"' in system
+
+
+def test_a_part_is_a_whole_sentence_with_a_subject():
+    from core import memory_words
+    assert memory_words.has_subject("Кай описывает Марка как панка") and memory_words.has_subject("он отказывается")
+    assert memory_words.has_subject("Тучка прячется") and memory_words.has_subject("она ответила")
+    assert not memory_words.has_subject("которого описывает как панка") and not memory_words.has_subject("живёт в Казани")
+    assert not memory_words.has_subject("не виделись около полугода")
+    texts = {1: "которого она описывает как панка, живёт в Казани"}
+    stump = place.parse_placed(cut_answer(1, "person.general", ("которого она описывает как панка", "person.character"),
+                                          ("живёт в Казани", "person.lives")), texts, cons.PERSON, sections(), ignore=["Марк"])[1]
+    assert "parts" not in stump and "без подлежащего" in stump["split_failed"]
+    whole = place.parse_placed(cut_answer(1, "person.general", ("Кай описывает Марка как панка", "person.character"),
+                                          ("Марк живёт в Казани", "person.lives")), texts, cons.PERSON, sections(), ignore=["Марк", "Кай"])[1]
+    assert [p["section"] for p in whole["parts"]] == ["person.character", "person.lives"], whole.get("split_failed")
+
+
+def test_a_person_has_history_and_character_sections_and_the_status_is_not_pushed_out_by_events():
+    s = sections()
+    assert (s["person.history"].name, s["person.history"].kind, s["person.history"].single_current) == ("наша история", "fact", False)
+    assert (s["person.character"].name, s["person.character"].kind, s["person.character"].single_current) == (
+        "характер и привычки", "pattern", False)
+    order = {r.code: r.sort for r in run_sql("SELECT s.code, s.sort FROM memory_sections s JOIN memory_topics t ON t.id = s.topic_id "
+                                             "WHERE t.code = 'person'")}
+    assert s["person.who"].single_current and order["general"] > order["character"] > order["history"] > order["health"]
+    from core import memory_place_guide as guide
+    assert "наша история" in guide.BORDERS and "только сегодняшнее состояние, не события" in guide.BORDERS
+
+
+def test_the_saved_answers_are_read_again_and_only_general_and_held_are_asked_again(facts):
+    friend, (likes, food, work, feel) = facts
+    rows = {r.id: r for r in cons.load_facts(USER, ids=[likes, food, work, feel])}
+    answer = json.dumps({"placed": [{"id": likes, "section": "person.likes"}, {"id": food, "section": "person.general"},
+                                    {"id": work, "section": "drop.app"}, {"id": feel, "section": "relationships.feelings"}]})
+    saved = {"raw": [{"ids": [likes, food, work, feel], "truncated": False, "answer": answer},
+                     {"ids": [likes], "truncated": True, "answer": "x"}]}
+    placed = script.reparse(saved, rows, sections(), ())
+    assert placed[str(likes)]["section"] == "person.likes" and placed[str(work)]["check"]
+    assert "check" in placed[str(feel)], "«скучает» on a person's card has no owner in front"
+    assert script.to_redo(placed, rows) == {cons.PERSON: sorted([food, work, feel])}
+    placed[str(food)]["parts"] = [{"text": "a", "section": "person.likes"}]
+    assert script.to_redo(placed, rows) == {cons.PERSON: sorted([work, feel])}, "a cut fact is not asked again"

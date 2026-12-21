@@ -13,7 +13,7 @@ _STOP = frozenset((
     "и а но или да в во на с со к ко по из у о об обо за для от до при про под над перед через между как что чтобы то же "
     "ли бы это этот эта эти этого этой этим он она оно они его ее их ему ей им ими него нее них нему ней ним нею я мне "
     "меня мной мой моя мое мои моего моей моих моим свой своя свое свои своего своей своих своим который которая которое "
-    "которые").split())
+    "которые которого которому которым которой которую которыми которых котором").split())
 _WORD = re.compile(r"[a-zа-я]+|\d+")
 
 
@@ -64,3 +64,23 @@ def absent(words: List[Word], others: List[Word], ignore: Set[str]) -> List[str]
         if not any(word.negated == other.negated and word.lemmas & other.lemmas for other in others):
             out.append(("не " if word.negated else "") + word.text)
     return list(dict.fromkeys(out))
+
+
+def has_subject(value: str) -> bool:
+    """Does the sentence have a subject: a noun or a pronoun in the nominative (a name, «Кай», он, она). Any reading of an
+    ambiguous word counts if it is likely enough."""
+    for token in _WORD.findall((value or "").lower()):
+        if re.match(r"[a-z]{2,}", token):
+            return True                                   # a Latin name or title
+        if not re.match(r"[а-я]", token):
+            continue
+        for parse in _morph().parse(token):
+            if parse.tag.POS in ("NOUN", "NPRO") and parse.tag.case == "nomn" and parse.score >= 0.25:
+                return True
+    return False
+
+
+def feminine_past(token: str) -> bool:
+    """A verb in the past tense, feminine: «приняла», «ушла» — in her own facts the owner speaks about herself."""
+    return any(p.tag.POS == "VERB" and p.tag.tense == "past" and p.tag.gender == "femn" and p.score >= 0.5
+               for p in _morph().parse((token or "").lower()))

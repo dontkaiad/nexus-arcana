@@ -638,6 +638,11 @@ some part (names of the subject and of the owner may come or go). A cut that fai
 the section the model gave it for the whole, and is reported. On «go apply» the parts become new facts with the date and
 the source of the original, and the original is archived with a link to them; until then nothing is written, and a cut fact
 is left out of steps 2 and 3.
+A part is a whole sentence with a subject (a noun or a pronoun in the nominative: a name, «Кай», он, она); the subject and the
+name may be repeated in every part, a stump without a subject refuses the cut. A person's card has the sections «наша история»
+(dated events between the owner and the person) and «характер и привычки» next to «кто это», which holds one current value.
+`scripts/memory_place.py --reparse` reads the saved answers of the model again with the current rules (free) and `--redo`
+asks again only for the facts placed in «общее» or held for check.
 
 Steps 2 and 3 are `scripts/memory_merge.py` (`core/memory_merge.py`). Step 2: inside one section of one subject the model
 only names the facts that repeat each other or are items of one list, and code builds the text (one fact covers the rest →

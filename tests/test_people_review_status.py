@@ -107,12 +107,19 @@ def test_migration_up_down_reversible():
     cards = importlib.util.module_from_spec(cards_spec)
     cards_spec.loader.exec_module(cards)
 
+    # the two sections of a person's card (#424) go first: facts filed in them return to «общее»
+    hist_path = next((REPO / "alembic" / "versions").glob("*_memory_person_history_character.py"))
+    hist_spec = importlib.util.spec_from_file_location("_mig_person_history", hist_path)
+    hist = importlib.util.module_from_spec(hist_spec)
+    hist_spec.loader.exec_module(hist)
+
     eng = get_engine()
     with eng.connect() as conn:
         trans = conn.begin()
         try:
             ctx = MigrationContext.configure(conn)
             with Operations.context(ctx):
+                hist.downgrade()
                 cards.downgrade()
                 subjects.downgrade()
                 tax.downgrade()
