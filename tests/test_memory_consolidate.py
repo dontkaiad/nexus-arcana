@@ -313,7 +313,7 @@ def test_other_domains_are_filed_one_by_one_and_go_to_the_atelier(cards):
     assert run_sql("SELECT entries FROM obraz_profile WHERE user_id = :u")[0].entries == ["рыжие волосы"]
     cleanup.undo(USER, live["рыжие волосы"]["id"])
     assert not row(look).is_archived
-    assert run_sql("SELECT entries FROM obraz_profile WHERE user_id = :u")[0].entries == []
+    assert run_sql("SELECT entries FROM obraz_profile WHERE user_id = :u") == [], "the card made the section: it goes"
 
     item = live["крем с ромашкой на ночь"]
     accept(item["id"])
@@ -335,6 +335,36 @@ def test_a_routine_goes_to_the_atelier(cards):
     accept(live["вечером умывание, потом крем"]["id"])
     made = run_sql("SELECT name, steps FROM obraz_routines WHERE user_id = :u")[0]
     assert (made.name, made.steps) == ("вечер", ["умывание", "крем"])
+
+
+def test_undo_of_an_atelier_card_puts_back_exactly_what_the_card_wrote(cards):
+    me, _ = cards
+    facts = [add("рыжие волосы", me, category="🛒 Предпочтения"), add("носит очки", me, category="🛒 Предпочтения"),
+             add("вечером умывание, потом крем", me, category="🛒 Предпочтения")]
+    chunk = cons.Chunk("self:about:1", cons.SELF, "Кай", [cons._fact(r) for r in cons.load_facts(USER)])
+    _, live = propose(chunk, reply({"section": "appearance.general", "ids": [facts[0]]},
+                                   {"section": "appearance.general", "ids": [facts[1]]},
+                                   {"section": "atelier.care_routine", "ids": [facts[2]], "name": "вечер",
+                                    "steps": ["умывание", "крем"]}))
+    profile = "SELECT section, entries, trust FROM obraz_profile WHERE user_id = :u"
+    accept(live["рыжие волосы"]["id"])
+    [(section, entries, _)] = [tuple(r) for r in run_sql(profile)]
+    # the profile already holds an entry of its own and the owner's note: undo must not take them
+    run_sql("UPDATE obraz_profile SET entries = ARRAY['своя запись', 'носит очки'] WHERE user_id = :u AND section = :s", s=section)
+    accept(live["носит очки"]["id"])
+    after = {r.section: list(r.entries) for r in run_sql(profile)}
+    assert "носит очки" in after[section]
+    cleanup.undo(USER, live["носит очки"]["id"])
+    assert "носит очки" in {r.section: list(r.entries) for r in run_sql(profile)}[section], "it was there before the card: it stays"
+    cleanup.undo(USER, live["рыжие волосы"]["id"])
+    assert "рыжие волосы" not in {r.section: list(r.entries) for r in run_sql(profile)}[section]
+    assert "своя запись" in {r.section: list(r.entries) for r in run_sql(profile)}[section]
+    accept(live["вечером умывание, потом крем"]["id"])
+    assert run_sql("SELECT count(*) AS n FROM obraz_routines WHERE user_id = :u")[0].n == 1
+    cleanup.undo(USER, live["вечером умывание, потом крем"]["id"])
+    assert run_sql("SELECT count(*) AS n FROM obraz_routines WHERE user_id = :u")[0].n == 0, "the routine is gone"
+    assert not [r for r in run_sql("SELECT id FROM memories WHERE id = ANY(:i) AND is_archived", i=facts)], "sources are back"
+    assert [live_["action"] for live_ in cleanup.live(USER)].count("routine") == 1, "the card is open again"
 
 
 def test_old_cards_are_closed_without_touching_facts(cards):

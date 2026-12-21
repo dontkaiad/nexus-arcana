@@ -222,8 +222,12 @@ def _to_atelier(c, user_id: str, action: str, final: str, data: dict) -> dict:
     from core.repos import pg_obraz_repo as obraz
     if action == "appearance":
         section = obraz_memory.section_for(final)
+        before = c.execute(text("SELECT entries, trust FROM obraz_profile WHERE user_id = :u AND section = :s"),
+                           {"u": user_id, "s": section}).first()
         obraz.extend_profile_section(user_id, section, entries=[final], trust="stated", conn=c)
-        return {"profile": [section, final]}
+        # what the undo needs to put back: the entry (only if it was not there), the row (only if the card made it), the trust
+        return {"profile": [section, final], "had": bool(before and final in (before.entries or [])),
+                "row": before is not None, "trust": before.trust if before else None}
     if action == "item":
         made = obraz.create_item(user_id, {"name": data["name"][:200], "type": "care", "care_notes": final[:2000]}, conn=c)
         return {"item": made["id"]}
@@ -254,7 +258,14 @@ def undo(c, user_id: str, g) -> None:
         c.execute(text("DELETE FROM obraz_routines WHERE id = :i AND user_id = :u"), {"i": made["routine"], "u": user_id})
     if "profile" in made:
         section, entry = made["profile"]
-        c.execute(text("UPDATE obraz_profile SET entries = array_remove(entries, :e) WHERE user_id = :u AND section = :s"),
-                  {"e": entry, "u": user_id, "s": section})
+        if not made.get("had"):                    # an entry that was already there before the card stays
+            c.execute(text("UPDATE obraz_profile SET entries = array_remove(entries, :e) WHERE user_id = :u AND section = :s"),
+                      {"e": entry, "u": user_id, "s": section})
+        if made.get("row") is False:               # the card made the whole section: it goes if nothing else is in it
+            c.execute(text("DELETE FROM obraz_profile WHERE user_id = :u AND section = :s AND content = '' "
+                           "AND cardinality(entries) = 0"), {"u": user_id, "s": section})
+        elif made.get("trust"):
+            c.execute(text("UPDATE obraz_profile SET trust = :t WHERE user_id = :u AND section = :s"),
+                      {"t": made["trust"], "u": user_id, "s": section})
     c.execute(text("UPDATE memory_cleanup_groups SET status = 'open', result_id = NULL, undo_state = NULL, "
                    "decided_at = NULL WHERE id = :g"), {"g": g.id})
