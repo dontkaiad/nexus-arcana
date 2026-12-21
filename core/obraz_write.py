@@ -38,6 +38,8 @@ _ACTION_WORDS = {
     "look_change": "поправил образ",
     "item_state": "перенёс вещь", "wear_add": "отметил «Надела»", "link_add": "добавил ссылку на магазин",
     "link_change": "поправил ссылку на магазин", "routine_add": "добавил уход", "routine_change": "поправил уход",
+    "guide_add": "добавил гайд", "guide_change": "поправил гайд", "service_add": "добавил мастера",
+    "service_change": "поправил мастера",
 }
 _FIELD_WORDS = {
     "name": "название", "type": "вид", "brand": "бренд", "color": "оттенок", "color_category": "цвет", "size": "размер", "material": "материал",
@@ -49,6 +51,8 @@ _FIELD_WORDS = {
     "cat_risk": "кот-риск", "purchased_on": "дата покупки", "purchase_price": "цена", "currency": "валюта",
     "purchase_no": "номер покупки", "shop": "магазин", "url": "адрес", "price": "цена", "checked_on": "дата цены",
     "promo_until": "акция до", "verdict": "вердикт", "verdict_reason": "почему", "steps": "шаги",
+    "body_md": "текст", "tags": "теги", "category": "раздел", "item_id": "вещь", "routine_id": "уход",
+    "kind": "вид", "address": "адрес", "price_note": "цены", "valid_until": "актуально до", "status": "статус",
     "periodicity": "как часто", "schedule_kind": "расписание", "every_n_days": "раз в N дней", "condition": "условие",
 }
 _STATE_WORDS = {"owned": "в «есть»", "wishlist": "в вишлист", "archived": "в архив", "rejected": "в «отказалась»"}
@@ -367,6 +371,96 @@ def change_routine(user_id: str, routine_id: int, *, clear: Optional[List[str]] 
         raise McpMemoryError(404, "not_found", "routine not found")
     words = ", ".join(_FIELD_WORDS.get(k, k) for k in values)
     return {"id": routine_id, "undo_id": res["write_id"], "_text": f"«{res['routine']['name']}»: {words}"}
+
+
+_GUIDE_CLEARABLE = ("tags", "category", "item_id", "routine_id")
+_SERVICE_CLEARABLE = ("url", "address", "price_note", "valid_until", "notes")
+
+
+def _cleared(values: Dict[str, Any], clear: Optional[List[str]], allowed: tuple) -> Dict[str, Any]:
+    for key in clear or []:
+        if key not in allowed:
+            raise McpMemoryError(422, "bad_clear", f"{key} cannot be cleared")
+        if key in values:
+            raise McpMemoryError(422, "bad_clear", f"{key} is both set and cleared")
+        values[key] = [] if key == "tags" else None
+    if not values:
+        raise McpMemoryError(422, "nothing_to_change", "give a field to set or to clear")
+    return values
+
+
+def _guide_values(fields: Dict[str, Any]) -> Dict[str, Any]:
+    values: Dict[str, Any] = {}
+    for key in ("title", "category"):
+        if fields.get(key) is not None:
+            values[key] = line(fields[key], key)
+    if fields.get("body_md") is not None:
+        body = fields["body_md"].replace("\r\n", "\n").strip()
+        # markdown keeps its line breaks and tabs; no other control characters and no < (no HTML in a guide)
+        if _CTRL.search(body.replace("\n", "").replace("\t", "")) or "<" in body:
+            raise McpMemoryError(422, "bad_text", "guide text without control characters and without <")
+        if not body:
+            raise McpMemoryError(422, "bad_text", "guide text is empty")
+        values["body_md"] = body
+    if fields.get("tags") is not None:
+        values["tags"] = [t for t in (line(t, "tag") for t in fields["tags"]) if t]
+    for key in ("item_id", "routine_id"):
+        if fields.get(key) is not None:
+            values[key] = int(fields[key])
+    return values
+
+
+def add_guide(user_id: str, **fields: Any) -> Dict[str, Any]:
+    values = _guide_values(fields)
+    if not values.get("title"):
+        raise McpMemoryError(422, "bad_name", "title is empty")
+    if not values.get("body_md"):
+        raise McpMemoryError(422, "bad_text", "guide text is empty")
+    res = _run(writes.add_guide, user_id, values)
+    return {"id": res["guide"]["id"], "undo_id": res["write_id"], "_text": f"«{res['guide']['title']}»"}
+
+
+def change_guide(user_id: str, guide_id: int, *, clear: Optional[List[str]] = None, **fields: Any) -> Dict[str, Any]:
+    values = _guide_values(fields)
+    if "title" in values and not values["title"]:
+        raise McpMemoryError(422, "bad_name", "title is empty")
+    values = _cleared(values, clear, _GUIDE_CLEARABLE)
+    res = _run(writes.change_guide, user_id, guide_id, values)
+    if res is None:
+        raise McpMemoryError(404, "not_found", "guide not found")
+    words = ", ".join(_FIELD_WORDS.get(k, k) for k in values)
+    return {"id": guide_id, "undo_id": res["write_id"], "_text": f"«{res['guide']['title']}»: {words}"}
+
+
+def _service_values(fields: Dict[str, Any]) -> Dict[str, Any]:
+    values: Dict[str, Any] = {}
+    for key in ("name", "address", "price_note", "notes"):
+        if fields.get(key) is not None:
+            values[key] = line(fields[key], key)
+    for key in ("kind", "status", "url", "valid_until"):
+        if fields.get(key) is not None:
+            values[key] = fields[key]
+    return values
+
+
+def add_service(user_id: str, **fields: Any) -> Dict[str, Any]:
+    values = _service_values(fields)
+    if not values.get("name"):
+        raise McpMemoryError(422, "bad_name", "name is empty")
+    res = _run(writes.add_service, user_id, values)
+    return {"id": res["service"]["id"], "undo_id": res["write_id"], "_text": f"«{res['service']['name']}»"}
+
+
+def change_service(user_id: str, service_id: int, *, clear: Optional[List[str]] = None, **fields: Any) -> Dict[str, Any]:
+    values = _service_values(fields)
+    if "name" in values and not values["name"]:
+        raise McpMemoryError(422, "bad_name", "name is empty")
+    values = _cleared(values, clear, _SERVICE_CLEARABLE)
+    res = _run(writes.change_service, user_id, service_id, values)
+    if res is None:
+        raise McpMemoryError(404, "not_found", "service not found")
+    words = ", ".join(_FIELD_WORDS.get(k, k) for k in values)
+    return {"id": service_id, "undo_id": res["write_id"], "_text": f"«{res['service']['name']}»: {words}"}
 
 
 def mark_bought(user_id: str, item_id: int, *, price: Optional[float] = None, currency: Optional[str] = None,

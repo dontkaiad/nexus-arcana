@@ -1,6 +1,6 @@
 # ADR-0060 — Wardrobe changes over MCP, each with undo
 
-- **Issue:** #414, widened by #432, #441 and #443 (related: #394, #410, #413)
+- **Issue:** #414, widened by #432, #441, #443 and #452 (related: #394, #410, #413)
 - **Status:** Accepted (Nexus side); the consumer is `kai-mcp`, a separate private repository
 - **Date:** 2026-12-20
 - **Relates to:** ADR-0055 (wardrobe read over MCP), ADR-0050 and ADR-0049 (an agent's write with a journal and undo), ADR-0039 (daily limiter, bearer-only token, route walk test)
@@ -44,6 +44,10 @@ and every other MCP gate refuses it.
 | `link/edit` (#443) | A link's address, shop, price, dates or verdict; `clear` empties one. | The old value of each field changed. |
 | `routine` (#443) | A care routine: name, steps (each text, optionally a thing), schedule, condition, notes; `trust = ai_generated`. | Removes the routine. |
 | `routine/edit` (#443) | Name, the whole step list, schedule, condition or notes; `clear` empties one. | The routine as it was. |
+| `guide` (#452) | A guide: title, markdown text (line breaks kept, no `<`), tags, category, her thing or routine; `trust = ai_generated`. | Removes the guide. |
+| `guide/edit` (#452) | Title, the whole text, tags, category, thing or routine; `clear` empties tags, category, thing or routine. The whole guide is checked as a new one. | The old value of each field changed. |
+| `service` (#452) | A master, salon, atelier or clinic: name, page, address, price note, valid until, status, notes; `trust = ai_generated`. | Removes the service. |
+| `service/edit` (#452) | Any of those fields; `clear` empties page, address, price note, date or notes. | The old value of each field changed. |
 | `undo` | Undoes one change of this token, once, within 7 days. | — |
 
 - The read answer (ADR-0055) carries each look's id and each profile section's key, so the agent can name them.

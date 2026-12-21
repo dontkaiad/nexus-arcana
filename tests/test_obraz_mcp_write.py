@@ -113,7 +113,8 @@ def test_the_gate_guards_exactly_the_write_routes_and_the_read_token_opens_none(
     assert gated == sorted(f"{BASE}{p}" for p in ("/wishlist", "/target", "/target/count", "/target/uncount", "/look", "/condition", "/undo",
                                                    "/item", "/item/edit", "/item/bought", "/profile", "/measurement",
                                                    "/target/add", "/look/edit", "/item/state", "/wear", "/link",
-                                                   "/link/edit", "/routine", "/routine/edit"))
+                                                   "/link/edit", "/routine", "/routine/edit", "/guide", "/guide/edit",
+                                                   "/service", "/service/edit"))
     assert TestClient(app).post("/api/mcp/obraz/wardrobe", json={}, headers=H).status_code == 401
     assert TestClient(app).get("/api/obraz/items", headers=H).status_code in (401, 403)
 
@@ -566,3 +567,50 @@ def test_a_colour_category_is_set_derived_and_put_back_by_undo():
     assert r.status_code == 200 and repo.get_item(MARK, plain["id"])["color_category"] == "burgundy"
     assert post("/item/edit", {"item_id": plain["id"], "clear": ["color_category"]}).status_code == 200
     assert repo.get_item(MARK, plain["id"])["color_category"] is None
+
+
+# ── #452: guides and services ────────────────────────────────────────────────
+
+def test_a_guide_is_added_changed_cleared_and_both_are_undone(env):
+    cream = thing(type="care", name=f"Крем {W}")
+    r = post("/guide", {"title": f"Лицо {W}", "body_md": "## Вечер\n\n1. умыться\n2. крем", "tags": ["лицо"],
+                        "item_id": cream["id"]})
+    assert r.status_code == 200, r.text
+    guide, = repo.list_guides(MARK)
+    assert (guide["body_md"], guide["item_id"], guide["trust"]) == ("## Вечер\n\n1. умыться\n2. крем", cream["id"],
+                                                                     "ai_generated")
+    assert env.await_count == 1
+    changed = post("/guide/edit", {"guide_id": guide["id"], "title": f"Лицо: схема {W}", "clear": ["item_id", "tags"]})
+    assert changed.status_code == 200, changed.text
+    now, = repo.list_guides(MARK)
+    assert (now["title"], now["item_id"], now["tags"], now["body_md"]) == (f"Лицо: схема {W}", None, [], guide["body_md"])
+    post("/undo", {"undo_id": changed.json()["undo_id"]})
+    back, = repo.list_guides(MARK)
+    assert (back["title"], back["item_id"], back["tags"]) == (f"Лицо {W}", cream["id"], ["лицо"])
+    post("/undo", {"undo_id": r.json()["undo_id"]})
+    assert repo.list_guides(MARK) == []
+    assert post("/guide", {"title": "x", "body_md": "<script>x</script>"}).status_code == 422
+    assert post("/guide/edit", {"guide_id": 999999999, "title": "x"}).status_code == 404
+    assert post("/guide/edit", {"guide_id": 1, "clear": ["title"]}).status_code == 422
+    other = thing(user=OTHER_MARK, name="Чужой крем", type="care")
+    assert post("/guide", {"title": "x", "body_md": "y", "item_id": other["id"]}).status_code == 404
+
+
+def test_a_service_is_added_changed_and_both_are_undone():
+    r = post("/service", {"kind": "master", "name": f"Тучка-мастер {W}", "url": "https://master.example/t",
+                          "price_note": "перчатки по мерке", "valid_until": "2027-01-31"})
+    assert r.status_code == 200, r.text
+    service, = repo.list_services(MARK)
+    assert (service["status"], service["trust"], str(service["valid_until"])) == ("found", "ai_generated", "2027-01-31")
+    changed = post("/service/edit", {"service_id": service["id"], "status": "contacted", "clear": ["valid_until", "url"]})
+    assert changed.status_code == 200, changed.text
+    now, = repo.list_services(MARK)
+    assert (now["status"], now["valid_until"], now["url"]) == ("contacted", None, None)
+    post("/undo", {"undo_id": changed.json()["undo_id"]})
+    back, = repo.list_services(MARK)
+    assert (back["status"], str(back["valid_until"]), back["url"]) == ("found", "2027-01-31", "https://master.example/t")
+    post("/undo", {"undo_id": r.json()["undo_id"]})
+    assert repo.list_services(MARK) == []
+    assert post("/service", {"kind": "shop", "name": "x"}).status_code == 422
+    assert post("/service", {"kind": "master", "name": "x", "url": "ftp://x"}).status_code == 422
+    assert post("/service/edit", {"service_id": 999999999, "notes": "x"}).status_code == 404

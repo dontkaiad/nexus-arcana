@@ -16,6 +16,8 @@ Still no deletes and no payments.
 shop links, routines, and a measure type created with its first value. Still no deletes of her rows and no payments: the
 undo of a creation removes only what the agent created.
 
+#452 adds the guides and the services (masters, salons, ateliers, clinics): create one, change its fields.
+
 The undo works only on journal rows, once, for UNDO_DAYS. It puts back exactly what was there: a new row goes, a changed
 row gets its old values. A thing the agent created that has since been changed by hand is not removed (`changed`).
 """
@@ -35,7 +37,9 @@ from core.repos.obraz_tables import (
     obraz_item_links as item_links_t,
     obraz_items as items_t,
     obraz_measure_types as measure_types_t,
+    obraz_guides as guides_t,
     obraz_routines as routines_t,
+    obraz_services as services_t,
     obraz_wears as wears_t,
     body_measurements as measurements_t,
     obraz_look_items as look_items_t,
@@ -68,6 +72,9 @@ _LINK_ROW_FIELDS = ("shop", "url", "price", "currency", "checked_on", "promo_unt
 _ROUTINE_FIELDS = ("name", "steps", "step_list", "periodicity", "notes", "schedule_kind", "every_n_days", "condition")
 _BOUGHT_FIELDS = ("state", "condition", "purchased_on", "purchase_price", "currency", "purchase_rate",
                   "purchase_rate_date", "size", "color", "color_category")
+# what an agent may change in a guide and in a service (#452); the journal keeps the old value of each field it changed
+GUIDE_FIELDS = ("title", "body_md", "tags", "category", "item_id", "routine_id")
+SERVICE_FIELDS = ("kind", "name", "url", "address", "price_note", "valid_until", "status", "notes")
 _LOOK_FIELDS = ("title", "scenario", "seasons", "weather", "notes", "source_id", "trust")
 
 
@@ -293,6 +300,67 @@ def change_routine(user_id: str, routine_id: int, values: Dict[str, Any]) -> Opt
         routine = repo.update_routine(user_id, routine_id, values, conn=c)
         snapshot = {k: before._mapping[k] for k in _ROUTINE_FIELDS}
         return {"routine": routine, "write_id": _journal(c, user_id, "routine_change", routine_id, snapshot)}
+
+
+def _own_refs(c, user_id: str, values: Dict[str, Any]) -> None:
+    """A guide may name her thing or her routine only: NotFound for anyone else's or for none (#452)."""
+    for key, table in (("item_id", items_t), ("routine_id", routines_t)):
+        ref = values.get(key)
+        if ref is not None and not c.execute(select(table.c.id).where(table.c.id == ref, table.c.user_id == user_id)).first():
+            raise repo.NotFound(key[:-3])
+
+
+def add_guide(user_id: str, values: Dict[str, Any]) -> Dict[str, Any]:
+    """A guide (title, markdown text, tags, category, her thing or routine), marked as the agent's. → {guide, write_id}."""
+    with get_engine().begin() as c:
+        _own_refs(c, user_id, values)
+        guide = repo.create_guide(user_id, {**values, "trust": AGENT_TRUST}, conn=c)
+        return {"guide": guide, "write_id": _journal(c, user_id, "guide_add", guide["id"])}
+
+
+def change_guide(user_id: str, guide_id: int, values: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """The given fields of a guide; None (a key with None) empties an optional one. The whole guide is checked as the
+    Atelier checks a new one. None when there is no such guide of the owner."""
+    with get_engine().begin() as c:
+        before = c.execute(select(guides_t).where(guides_t.c.id == guide_id, guides_t.c.user_id == user_id)
+                           .with_for_update()).first()
+        if before is None:
+            return None
+        _own_refs(c, user_id, values)
+        merged = {**{k: before._mapping[k] for k in GUIDE_FIELDS}, **values,
+                  "trust": before.trust, "source_id": before.source_id, "attrs": before.attrs}
+        clean = repo.guide_values(merged)
+        changed = {k: clean[k] for k in values}
+        row = c.execute(update(guides_t).where(guides_t.c.id == guide_id).values(**changed, updated_at=func.now())
+                        .returning(guides_t)).one()
+        snapshot = {k: before._mapping[k] for k in changed}
+        return {"guide": dict(row._mapping), "write_id": _journal(c, user_id, "guide_change", guide_id, snapshot)}
+
+
+def add_service(user_id: str, values: Dict[str, Any]) -> Dict[str, Any]:
+    """A master, salon, atelier or clinic, marked as the agent's. → {service, write_id}."""
+    with get_engine().begin() as c:
+        service = repo.create_service(user_id, {**values, "trust": AGENT_TRUST}, conn=c)
+        return {"service": service, "write_id": _journal(c, user_id, "service_add", service["id"])}
+
+
+def change_service(user_id: str, service_id: int, values: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """The given fields of a service; None (a key with None) empties an optional one. None when there is no such service."""
+    with get_engine().begin() as c:
+        before = c.execute(select(services_t).where(services_t.c.id == service_id, services_t.c.user_id == user_id)
+                           .with_for_update()).first()
+        if before is None:
+            return None
+        merged = {**{k: before._mapping[k] for k in SERVICE_FIELDS}, **values,
+                  "trust": before.trust, "source_id": before.source_id, "attrs": before.attrs}
+        clean = repo.service_values(merged)
+        changed = {k: clean.get(k) for k in values}
+        if "status" in changed and changed["status"] is None:
+            raise ValueError("status cannot be empty")
+        row = c.execute(update(services_t).where(services_t.c.id == service_id).values(**changed, updated_at=func.now())
+                        .returning(services_t)).one()
+        snapshot = {k: before._mapping[k] for k in changed}
+        return {"service": dict(row._mapping), "write_id": _journal(c, user_id, "service_change", service_id, snapshot)}
 
 
 def mark_bought(user_id: str, item_id: int, values: Dict[str, Any]) -> Dict[str, Any]:
@@ -550,13 +618,40 @@ def _put_back_routine(c, user_id: str, row) -> str:
     return "undone" if done else "gone"
 
 
+def _drop_guide(c, user_id: str, row) -> str:
+    done = c.execute(delete(guides_t).where(guides_t.c.id == row.ref_id, guides_t.c.user_id == user_id)).rowcount
+    return "undone" if done else "gone"
+
+
+def _put_back_guide(c, user_id: str, row) -> str:
+    done = c.execute(update(guides_t).where(guides_t.c.id == row.ref_id, guides_t.c.user_id == user_id)
+                     .values(**row.before, updated_at=func.now())).rowcount
+    return "undone" if done else "gone"
+
+
+def _drop_service(c, user_id: str, row) -> str:
+    done = c.execute(delete(services_t).where(services_t.c.id == row.ref_id, services_t.c.user_id == user_id)).rowcount
+    return "undone" if done else "gone"
+
+
+def _put_back_service(c, user_id: str, row) -> str:
+    before = dict(row.before)
+    if before.get("valid_until"):
+        before["valid_until"] = date.fromisoformat(before["valid_until"])
+    done = c.execute(update(services_t).where(services_t.c.id == row.ref_id, services_t.c.user_id == user_id)
+                     .values(**before, updated_at=func.now())).rowcount
+    return "undone" if done else "gone"
+
+
 _UNDO = {"wishlist_add": _drop_wishlist, "target_change": _put_back_target, "target_count": _put_back_link,
          "target_uncount": _put_back_link,
          "look_add": _drop_look, "condition_set": _put_back_item, "item_add": _drop_new_item,
          "item_edit": _put_back_fields, "item_bought": _put_back_fields, "profile_change": _put_back_profile,
          "measurement_add": _put_back_measurement, "target_add": _drop_target, "look_change": _put_back_look,
          "item_state": _put_back_fields, "wear_add": _drop_wears, "link_add": _drop_link, "link_change": _put_back_link_row,
-         "routine_add": _drop_routine, "routine_change": _put_back_routine}
+         "routine_add": _drop_routine, "routine_change": _put_back_routine,
+         "guide_add": _drop_guide, "guide_change": _put_back_guide, "service_add": _drop_service,
+         "service_change": _put_back_service}
 
 
 def undo(user_id: str, write_id: int, now: Optional[datetime] = None) -> Dict[str, Any]:

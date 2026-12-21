@@ -19,6 +19,8 @@ Routes under the gate `mcp_obraz_write_gate` (Bearer required, a token of its ow
   • `POST /api/mcp/obraz/write/wear` — «Надела»: a thing or a whole look on a day;
   • `POST /api/mcp/obraz/write/link` and `…/link/edit` — a shop link of a thing, and its price, dates or verdict;
   • `POST /api/mcp/obraz/write/routine` and `…/routine/edit` — a care routine and its steps;
+  • `POST /api/mcp/obraz/write/guide` and `…/guide/edit` — a guide: title, markdown text, tags, her thing or routine (#452);
+  • `POST /api/mcp/obraz/write/service` and `…/service/edit` — a master, salon, atelier or clinic (#452);
   • `POST /api/mcp/obraz/write/undo` — undo one change of THIS token, not older than 7 days (the same function as the
     «Отменить» button in Nexus).
 No deletes, no payments. No LLM. Texts of things never reach the logs or alerts: on an error only
@@ -40,7 +42,8 @@ from core.mcp_memory import McpMemoryError
 from core.mcp_tasks import DailyLimiter
 from core.repos import pg_obraz_mcp_repo as writes
 from core.repos.obraz_tables import (COLOR_CATEGORIES, CURRENCIES, ITEM_AVAILABILITY, ITEM_CONDITIONS, ITEM_ROLES, ITEM_STATES, ITEM_TYPES,
-                                    MEASURE_UNITS, PROFILE_SECTIONS, SCHEDULE_KINDS, SEASONS, VERDICTS)
+                                    MEASURE_UNITS, PROFILE_SECTIONS, SCHEDULE_KINDS, SEASONS, SERVICE_KINDS,
+                                    SERVICE_STATUSES, VERDICTS)
 from core.user_manager import get_user_id
 from miniapp.backend.auth import current_user_id
 from miniapp.backend.mcp_obraz_write_auth import mcp_obraz_write_gate
@@ -242,6 +245,47 @@ class RoutineEditBody(RoutineFields):
         default=None, max_length=5)
 
 
+class GuideFields(_Body):
+    category: Optional[str] = _Line(80)
+    tags: Optional[List[Annotated[str, Field(min_length=1, max_length=60)]]] = Field(default=None, max_length=30)
+    item_id: Optional[int] = Field(default=None, ge=1)
+    routine_id: Optional[int] = Field(default=None, ge=1)
+
+
+class GuideBody(GuideFields):
+    title: str = Field(min_length=1, max_length=200)
+    body_md: str = Field(min_length=1, max_length=50_000)
+
+
+class GuideEditBody(GuideFields):
+    guide_id: int = Field(ge=1)
+    title: Optional[str] = Field(default=None, min_length=1, max_length=200)
+    body_md: Optional[str] = Field(default=None, min_length=1, max_length=50_000)
+    clear: Optional[List[Literal["tags", "category", "item_id", "routine_id"]]] = Field(default=None, max_length=4)
+
+
+class ServiceFields(_Body):
+    url: Optional[str] = Field(default=None, min_length=1, max_length=2000)
+    address: Optional[str] = _Line(300)
+    price_note: Optional[str] = _Line(1000)
+    valid_until: Optional[date] = None
+    status: Optional[Literal[SERVICE_STATUSES]] = None             # type: ignore[valid-type]
+    notes: Optional[str] = _Line(4000)
+
+
+class ServiceBody(ServiceFields):
+    kind: Literal[SERVICE_KINDS]                                     # type: ignore[valid-type]
+    name: str = Field(min_length=1, max_length=200)
+
+
+class ServiceEditBody(ServiceFields):
+    service_id: int = Field(ge=1)
+    kind: Optional[Literal[SERVICE_KINDS]] = None                    # type: ignore[valid-type]
+    name: Optional[str] = Field(default=None, min_length=1, max_length=200)
+    clear: Optional[List[Literal["url", "address", "price_note", "valid_until", "notes"]]] = Field(default=None,
+                                                                                                    max_length=5)
+
+
 class BoughtBody(_Body):
     item_id: int = Field(ge=1)
     price: Optional[float] = Field(default=None, ge=0)
@@ -432,6 +476,28 @@ async def mcp_routine(body: RoutineBody, tg_id: int = Depends(current_user_id)) 
 async def mcp_routine_edit(body: RoutineEditBody, tg_id: int = Depends(current_user_id)) -> Dict[str, Any]:
     values = body.model_dump(exclude={"routine_id"}, exclude_none=True)
     return await _write("routine_change", tg_id, lambda u: ow.change_routine(u, body.routine_id, **values))
+
+
+@router.post("/mcp/obraz/write/guide", dependencies=[Depends(mcp_obraz_write_gate)])
+async def mcp_guide(body: GuideBody, tg_id: int = Depends(current_user_id)) -> Dict[str, Any]:
+    return await _write("guide_add", tg_id, lambda u: ow.add_guide(u, **body.model_dump(exclude_none=True)))
+
+
+@router.post("/mcp/obraz/write/guide/edit", dependencies=[Depends(mcp_obraz_write_gate)])
+async def mcp_guide_edit(body: GuideEditBody, tg_id: int = Depends(current_user_id)) -> Dict[str, Any]:
+    values = body.model_dump(exclude={"guide_id"}, exclude_none=True)
+    return await _write("guide_change", tg_id, lambda u: ow.change_guide(u, body.guide_id, **values))
+
+
+@router.post("/mcp/obraz/write/service", dependencies=[Depends(mcp_obraz_write_gate)])
+async def mcp_service(body: ServiceBody, tg_id: int = Depends(current_user_id)) -> Dict[str, Any]:
+    return await _write("service_add", tg_id, lambda u: ow.add_service(u, **body.model_dump(exclude_none=True)))
+
+
+@router.post("/mcp/obraz/write/service/edit", dependencies=[Depends(mcp_obraz_write_gate)])
+async def mcp_service_edit(body: ServiceEditBody, tg_id: int = Depends(current_user_id)) -> Dict[str, Any]:
+    values = body.model_dump(exclude={"service_id"}, exclude_none=True)
+    return await _write("service_change", tg_id, lambda u: ow.change_service(u, body.service_id, **values))
 
 
 @router.post("/mcp/obraz/write/undo", dependencies=[Depends(mcp_obraz_write_gate)])
