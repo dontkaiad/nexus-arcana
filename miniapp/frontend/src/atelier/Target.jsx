@@ -64,3 +64,18 @@ export default function Target({ target, items, changed, onOpen, onEdit }) {
     </div>
   );
 }
+
+/** A met point as one line; a tap opens it in full, to change it or the things counted towards it. */
+export function DoneTarget({ target, items, changed, onOpen, onEdit }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="done-target">
+      <button type="button" className="line-btn" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <Icon name={open ? "down" : "right"} size={18} />
+        <span className="grow min0 line-name">{targetLabel(target)}</span>
+        <span className="meta nowrap">{shortageText(target)}</span>
+      </button>
+      {open ? <Target target={target} items={items} changed={changed} onOpen={onOpen} onEdit={onEdit} /> : null}
+    </div>
+  );
+}

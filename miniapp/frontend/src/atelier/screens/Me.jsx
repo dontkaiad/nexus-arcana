@@ -29,7 +29,7 @@ export default function Me({ data }) {
           sub={routines ? `${routines} ${plural(routines, "рутина", "рутины", "рутин")}: что и когда делать` : "пока нет"} />
         <Row href="#/summary" title="Сводка" sub={`стоимость гардероба ${sumText(owned)}, палитра, что заканчивается`} />
         <Row href="#/items" title="Продаю, память, архив" sub="в гардеробе, по статусам над списком" />
-        <Row href="#/guides" title="Гайды и мастера" sub="советы по уходу и вещам, мастера и салоны; импорт там же" />
+        <Row href="#/guides" title="Гайды и мастера" sub="советы по уходу и вещам, мастера и салоны" />
       </div>
     </>
   );

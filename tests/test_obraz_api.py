@@ -399,3 +399,25 @@ def test_the_imports_note_on_a_target_is_edited_and_removed(api):
     assert changed["attrs"] == {"links_note": "две куртки, одна дублёнка", "x": 1} and changed["source_id"] is None
     assert api.patch(url, json={"links_note": None}).json()["attrs"] == {"x": 1}
     assert api.patch(url, json={"links_note": "x" * 1001}).status_code == 422
+
+
+def test_today_gives_the_date_in_her_time_zone_and_the_weather_without_a_model_call(api):
+    from datetime import date
+    weather = {"city": "Тучкоград", "temp": -6, "code": 71, "kind": "snow", "description": "Снег"}
+    with patch("miniapp.backend.routes.obraz.today_user_tz", AsyncMock(return_value=(date(2026, 12, 21), 5))), \
+         patch("miniapp.backend.routes.weather.weather_without_tip", AsyncMock(return_value=weather)):
+        body = api.get("/api/obraz/today").json()
+    assert body == {"today": "2026-12-21", "tz_offset": 5, "weather": weather}
+    with patch("miniapp.backend.routes.obraz.today_user_tz", AsyncMock(return_value=(date(2026, 12, 21), 3))), \
+         patch("miniapp.backend.routes.weather.weather_without_tip", AsyncMock(side_effect=RuntimeError("down"))):
+        assert api.get("/api/obraz/today").json()["weather"] is None
+
+
+@pytest.mark.asyncio
+async def test_the_atelier_weather_reads_the_widget_cache_and_never_asks_a_model():
+    from miniapp.backend.routes import weather as w
+    cached = {"city": "Тучкоград", "temp": 3, "code": 3, "kind": "cloudy", "description": "Пасмурно", "tip": "совет"}
+    with patch.object(w, "_cached", return_value=cached), patch.object(w, "_generate_tip", AsyncMock()) as tip:
+        got = await w.weather_without_tip(TG)
+    assert got == {"city": "Тучкоград", "temp": 3, "code": 3, "kind": "cloudy", "description": "Пасмурно"}
+    tip.assert_not_called()

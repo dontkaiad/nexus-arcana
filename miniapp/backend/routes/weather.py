@@ -402,6 +402,23 @@ async def _resolve_city_from_memory(tg_id: int, user_id: str) -> Optional[str]:
     return None
 
 
+async def weather_without_tip(tg_id: int) -> Optional[dict]:
+    """The weather where the owner is, for the Atelier: the widget's cache when fresh, else Open-Meteo directly.
+    No advice line, so no model call; nothing is stored, the widget's own cache keeps its tip. None when unknown."""
+    keep = ("city", "temp", "code", "kind", "description")
+    cached = _cached(tg_id)
+    if cached and not cached.get("error"):
+        return {k: cached[k] for k in keep if k in cached}
+    user_id = (await get_user_id(tg_id)) or ""
+    city = await _resolve_city_from_memory(tg_id, user_id)
+    if not city:
+        tz_mems = await _memory_repo.find_by_exact_key(f"tz_{tg_id}", user_id)
+        tz_raw = tz_mems[0].fact if tz_mems else ""
+        city = TZ_TO_CITY.get((tz_raw or "Europe/Moscow").strip(), "Moscow")
+    data = await _fetch_openmeteo(city)
+    return {k: data[k] for k in keep if k in data} if data else None
+
+
 @router.get("/weather/debug")
 async def weather_debug(tg_id: int = Depends(current_user_id)) -> dict:
     """wave8.11: диагностика — показывает откуда резолвится город."""
