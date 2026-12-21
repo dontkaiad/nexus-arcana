@@ -88,6 +88,7 @@ class Item:
     new_section: str = ""
     name: str = ""                            # of a thing or a routine of the Atelier
     steps: List[str] = field(default_factory=list)
+    parts: List["Item"] = field(default_factory=list)      # action «split»: the new facts a compound fact is cut into
 
     @property
     def all_ids(self) -> List[int]:
@@ -343,7 +344,7 @@ def route(chunk: Chunk, facts: Dict[int, Fact], sections: Dict[str, Any], allowe
     entry = Item("", section_code, ids, about=str(raw.get("about") or "").strip(), whose=whose,
                  new_section=str(raw.get("new_section") or "").strip(), name=str(raw.get("name") or "").strip(),
                  steps=[str(s).strip() for s in _list(raw.get("steps")) if s])
-    if chunk.kind == SELF and entry.section == DROP_APP:
+    if entry.section == DROP_APP:                        # a description of an app or of the analysis document, on any card
         return _per_source(entry, facts, "drop"), None
     if chunk.kind == SELF and entry.section in (CARE_ITEM, CARE_ROUTINE):
         entry.action = "item" if entry.section == CARE_ITEM else "routine"

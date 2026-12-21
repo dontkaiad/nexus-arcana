@@ -644,6 +644,14 @@ name may be repeated in every part, a stump without a subject refuses the cut. A
 `scripts/memory_place.py --reparse` reads the saved answers of the model again with the current rules (free) and `--redo`
 asks again only for the facts placed in «общее» or held for check.
 
+Applying (`scripts/memory_merge.py --cards` counts, `--apply` writes, only on the owner's «go apply» and after a dump of
+`memories`): every result is a review card in the existing cleanup screen, with undo. A fact in its section is a card that sets
+the section; a merge or a history is a card with the older values; a fact cut into parts is one card (`action` «split») whose
+`parts` become new facts on accepting: each keeps the date, the quote and the project sources of the original and gets its
+own section (and its own card when it is about the person himself or is the owner's feeling), the original is archived and
+linked to the first part, and undo deletes the parts and restores the original. Notes about the analysis document are cards
+that reject the fact (`drop`).
+
 Steps 2 and 3 are `scripts/memory_merge.py` (`core/memory_merge.py`). Step 2: inside one section of one subject the model
 only names the facts that repeat each other or are items of one list, and code builds the text (one fact covers the rest →
 a list → the model's wording if it passes the word check → the sources joined with «; »). Step 3: in a `single_current`

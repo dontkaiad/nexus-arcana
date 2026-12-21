@@ -188,6 +188,13 @@ async def run(a) -> int:
     model = MODELS[a.model]
     names = tuple(p["name"] for p in pg_people_repo.list_people(user_id) if p.get("name"))
     base: dict = {}
+    earlier: dict = {}
+    if a.keep:                                   # the facts that file already placed are not asked again
+        with open(a.keep, encoding="utf-8") as f:
+            earlier = json.load(f)
+        base = earlier["placed"]
+        uncovered = {k: [i for i in ids if str(i) not in base] for k, ids in uncovered.items()}
+        print(f"оставлено прежних: {len(base)}; к модели: {sum(len(v) for v in uncovered.values())}")
     if a.redo or a.reparse:
         with open(a.redo or a.reparse, encoding="utf-8") as f:
             earlier = json.load(f)
@@ -200,7 +207,7 @@ async def run(a) -> int:
             print(f"заново: {sum(len(v) for v in uncovered.values())} фактов («общее» и «на проверку»)")
     todo = calls(uncovered, rows, subjects)
     if a.place_rest:
-        print(await place_rest(todo, sections, model, a.place_rest, names, base, earlier["raw"] if a.redo else []))
+        print(await place_rest(todo, sections, model, a.place_rest, names, base, earlier.get("raw", []) if (a.redo or a.keep) else []))
     placed_path = a.place_rest or a.placed or a.reparse_out
     if placed_path:
         with open(placed_path, encoding="utf-8") as f:
@@ -228,11 +235,14 @@ def main(argv=None) -> int:
     ap.add_argument("--placed", metavar="FILE", help="compare an earlier --place-rest answer with the old runs (free)")
     ap.add_argument("--reparse", metavar="FILE", help="read the saved answers of an earlier --place-rest again with today's rules (free)")
     ap.add_argument("--reparse-out", metavar="FILE", help="where --reparse writes the result")
+    ap.add_argument("--keep", metavar="FILE", help="with --scope memory: facts this placed file already has are kept, only the rest is asked")
     ap.add_argument("--redo", metavar="FILE", help="with --price-rest / --place-rest: only the facts that file placed in «общее» "
                                                    "or held for check; the rest is kept")
     a = ap.parse_args(argv)
     if a.reparse and not a.reparse_out:
         ap.error("--reparse needs --reparse-out")
+    if a.keep and a.scope != "memory":
+        ap.error("--keep goes with --scope memory")
     if a.redo and not (a.price_rest or a.place_rest):
         ap.error("--redo goes with --price-rest or --place-rest")
     logging.basicConfig(level=logging.ERROR)

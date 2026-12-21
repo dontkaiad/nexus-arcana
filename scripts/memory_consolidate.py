@@ -174,6 +174,54 @@ async def run_model(found: list, sections: dict, model: str, out: str, user_id: 
             f"${price(model, tokens['input_tokens'], tokens['output_tokens']):.4f}; файлы в {out}")
 
 
+def card_for(key: str, chunk, item, rows: dict, marks: dict, find, sections: dict) -> tuple:
+    """One item of a chunk → (the card to save | None, why there is none: «nothing_to_do»)."""
+    sources = item.all_ids
+    one = rows[sources[0]]
+    if item.action == "split":                       # a compound fact: its parts become new facts, one card for all of them
+        parts = []
+        for part in item.parts:
+            move, about = find(part, chunk.kind, part.text)                # may correct the section
+            section = sections.get(part.section)
+            now, _ = cons.written(part, chunk, sections)
+            parts.append({"text": now, "section_id": section.id if section else None, "person": (move or {}).get("id"),
+                          "related": (about or {}).get("id"), "to_self": chunk.kind == cons.PERSON and part.section == cons.FEELINGS})
+        return {"ids": item.ids, "was": [], "text": "\n".join(p["text"] for p in parts), "category": one.category,
+                "section_id": None, "subject": f"{key.split(':')[0]}:{chunk.person_id or chunk.name}", "action": "split",
+                "marks": {str(i): marks[str(i)] for i in sources}, "related": None, "person": None, "to_self": False,
+                "new_section": "", "name": "", "steps": [], "parts": parts}, ""
+    move, about = find(item, chunk.kind, " ".join(rows[i].fact_text for i in sources))   # may correct the section
+    section = sections.get(item.section)
+    if (len(sources) == 1 and item.action == "keep" and item.text == one.fact_text and section and not move
+            and one.review_status == "confirmed" and one.section_id == section.id
+            and not (chunk.kind == cons.PERSON and item.section == cons.FEELINGS)):
+        return None, "nothing_to_do"                  # confirmed, filed, unchanged: no card
+    now, before = cons.written(item, chunk, sections)
+    return {"ids": item.ids, "was": [{"fact": v, "ids": w[1]} for v, w in zip(before, item.was)],
+            "text": now, "category": rows[item.ids[-1]].category,
+            "section_id": section.id if section else None,
+            "subject": f"{key.split(':')[0]}:{move['id'] if move else chunk.person_id or chunk.name}",
+            "action": item.action, "marks": {str(i): marks[str(i)] for i in sources},
+            "related": (about or {}).get("id"), "person": (move or {}).get("id"),
+            "to_self": chunk.kind == cons.PERSON and item.section == cons.FEELINGS,
+            "new_section": item.new_section, "name": item.name, "steps": item.steps}, ""
+
+
+def cards_of(user_id: str, key: str, chunk, items: list, rows: dict, marks: dict, find, sections: dict, covered: set,
+             stats: dict, out: list) -> None:
+    """The items of one chunk → cards appended to `out`. An item whose fact changed since the model saw it, or that is
+    already on a card, is skipped with the card that holds it."""
+    for item in items:
+        if any(i in covered or i not in rows or rows[i].mark != marks[str(i)] for i in item.all_ids):
+            stats["changed_since"] += 1
+            continue
+        card, why = card_for(key, chunk, item, rows, marks, find, sections)
+        if card is None:
+            stats[why] += 1
+        else:
+            out.append(card)
+
+
 def cards(user_id: str, answers: dict, sections: dict) -> tuple:
     """Saved answers → cards. A fact changed since the run is skipped with the card that holds it."""
     find = people_of(user_id)
@@ -189,28 +237,8 @@ def cards(user_id: str, answers: dict, sections: dict) -> tuple:
         chunk = cons.Chunk(key, saved["kind"], saved["name"],
                            [cons._fact(rows[i]) if i in rows else cons.Fact(i, "", "", None, None, None, "")
                             for i in ids], saved["person_id"])
-        for item in cons.parse_answer(saved["answer"], chunk, sections) or []:
-            sources = item.all_ids
-            if any(i in covered or i not in rows or rows[i].mark != saved["marks"][str(i)] for i in sources):
-                stats["changed_since"] += 1
-                continue
-            move, about = find(item, chunk.kind, " ".join(rows[i].fact_text for i in sources))   # may correct the section
-            section = sections.get(item.section)
-            one = rows[sources[0]]
-            if (len(sources) == 1 and item.action == "keep" and item.text == one.fact_text and section and not move
-                    and one.review_status == "confirmed" and one.section_id == section.id
-                    and not (chunk.kind == cons.PERSON and item.section == cons.FEELINGS)):
-                stats["nothing_to_do"] += 1                  # confirmed, filed, unchanged: no card
-                continue
-            now, before = cons.written(item, chunk, sections)
-            out.append({"ids": item.ids, "was": [{"fact": v, "ids": w[1]} for v, w in zip(before, item.was)],
-                        "text": now, "category": rows[item.ids[-1]].category,
-                        "section_id": section.id if section else None,
-                        "subject": f"{key.split(':')[0]}:{move['id'] if move else chunk.person_id or chunk.name}",
-                        "action": item.action, "marks": {str(i): saved["marks"][str(i)] for i in sources},
-                        "related": (about or {}).get("id"), "person": (move or {}).get("id"),
-                        "to_self": chunk.kind == cons.PERSON and item.section == cons.FEELINGS,
-                        "new_section": item.new_section, "name": item.name, "steps": item.steps})
+        cards_of(user_id, key, chunk, cons.parse_answer(saved["answer"], chunk, sections) or [], rows, saved["marks"],
+                 find, sections, covered, stats, out)
     stats["cards"] = len(out)
     return out, stats
 

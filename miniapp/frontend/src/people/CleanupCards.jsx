@@ -16,7 +16,8 @@ const byCard = (groups) => {
 
 // Что сделает «Принять», если это не обычный факт
 const ACTIONS = {
-  drop: 'описание приложения: отклонить',
+  drop: 'описание приложения или документа: отклонить',
+  split: 'разрезать на части: каждая станет фактом',
   appearance: 'в профиль стиля Ателье',
   item: 'в Ателье: вещь ухода',
   routine: 'в Ателье: рутина',
@@ -66,6 +67,11 @@ function Proposal({ s, group, busy, onDecide }) {
         : <textarea aria-label="Текст итога" value={draft} onChange={(e) => setDraft(e.target.value)} rows={4}
             style={{ ...inputStyle(s), resize: 'vertical' }} />}
       {group.name && <div style={{ fontSize: fs(12), color: s.text, fontWeight: 600 }}>название: {group.name}</div>}
+      {group.parts?.map((part, n) => (
+        <div key={`part-${n}`} style={{ fontSize: fs(13), color: s.text, opacity: 0.9, wordBreak: 'break-word' }}>
+          → [{part.section}{part.move_to ? ` · на карточку: ${part.move_to}` : ''}{part.to_self ? ' · твои чувства' : ''}] {part.text}
+        </div>
+      ))}
       {group.was?.map((old, n) => (
         <div key={n} style={{ fontSize: fs(13), color: s.text, opacity: 0.75, wordBreak: 'break-word' }}>раньше: {old}</div>
       ))}
@@ -83,9 +89,11 @@ function Proposal({ s, group, busy, onDecide }) {
       <Btn s={s} kind="primary" disabled={busy || (draft !== null && !draft.trim())} onClick={accept}
         style={{ marginTop: 6, marginBottom: 8 }}>✓ Принять</Btn>
       <div style={{ display: 'flex', gap: 8, marginBottom: 8 }}>
-        <Btn s={s} style={{ flex: 1 }} disabled={busy} onClick={() => setDraft(draft === null ? group.summary : null)}>
-          {draft === null ? 'Поправить текст' : 'Вернуть текст'}
-        </Btn>
+        {group.action !== 'split' && (
+          <Btn s={s} style={{ flex: 1 }} disabled={busy} onClick={() => setDraft(draft === null ? group.summary : null)}>
+            {draft === null ? 'Поправить текст' : 'Вернуть текст'}
+          </Btn>
+        )}
         <Btn s={s} style={{ flex: 1 }} disabled={busy} onClick={() => { setPicking(!picking); setTarget(null) }}>
           Другой человек
         </Btn>

@@ -25,7 +25,8 @@ os.environ.setdefault("LLM_KEY_SCOPE", "tools")   # LLM only through ANTHROPIC_A
 from core import memory_consolidate as cons, memory_merge as merge, memory_place as place, models  # noqa: E402
 from core.claude_client import LLMUnavailable, ask_claude, count_input_tokens  # noqa: E402
 from core.repos import pg_memory_taxonomy_repo  # noqa: E402
-from scripts.memory_consolidate import people_of  # noqa: E402
+from core.repos import pg_memory_consolidate_repo as repo  # noqa: E402
+from scripts.memory_consolidate import card_for, cards_of as cards_from_items, cleanup_covered, people_of  # noqa: E402
 from scripts.memory_place import MODELS, private  # noqa: E402
 
 MAX_OUTPUT = 3000
@@ -116,6 +117,19 @@ def cards_of(plans: list, groups: dict, sections: dict) -> list:
     return [(chunk, merge.build(chunk, done, blocks, groups.get(chunk.key, {}), sections)) for chunk, done, blocks, _ in plans]
 
 
+def to_cards(user_id: str, results: list, sections: dict) -> tuple:
+    """The cards the results would make: (cards, stats). Nothing is written. A fact on an open card, or one that has changed
+    since the model read it, is skipped."""
+    find, covered = people_of(user_id), set(cleanup_covered(user_id))
+    out, stats = [], {"cards": 0, "changed_since": 0, "nothing_to_do": 0}
+    for chunk, items in results:
+        rows = {r.id: r for r in cons.load_facts(user_id, ids=[f.id for f in chunk.facts])}
+        marks = {str(f.id): f.mark for f in chunk.facts}
+        cards_from_items(user_id, chunk.key, chunk, items, rows, marks, find, sections, covered, stats, out)
+    stats["cards"] = len(out)
+    return out, stats
+
+
 async def run(a) -> int:
     from core.user_manager import get_user_id
     user_id = await get_user_id(a.tg_id)
@@ -149,6 +163,13 @@ async def run(a) -> int:
     private(os.path.join(a.out, "before-after.md"), cons.report(results, sections, None, names))
     items = [i for _, found in results for i in found]
     held = sum(len(left) for *_, left in plans)
+    if a.cards or a.apply:
+        made, stats = to_cards(user_id, results, sections)
+        splits = sum(1 for c in made if c["action"] == "split")
+        print(f"карточек: {stats['cards']} (из них разрезанных фактов: {splits}); уже на месте: {stats['nothing_to_do']}; "
+              f"факт изменился: {stats['changed_since']}")
+        if a.apply:                               # only after the owner's «go apply», and after a dump of memories
+            print(f"записано карточек: {repo.save(user_id, made, model)}")
     print(f"{note}\nфактов {len(rows)}; карточек {len(items)}; не разложены (на проверку или без раздела): {held}; "
           f"{cons.summary(items)}; вызовов без результата: {len(lost)}")
     if not a.run and not a.answers:
@@ -163,6 +184,8 @@ def main(argv=None) -> int:
     ap.add_argument("--placed", required=True, help="answer of scripts.memory_place --place-rest")
     ap.add_argument("--out", required=True, help="directory for before-after.md and merge-answers.json")
     ap.add_argument("--model", choices=sorted(MODELS), default="sonnet")
+    ap.add_argument("--cards", action="store_true", help="count the cards the result would make (nothing is written)")
+    ap.add_argument("--apply", action="store_true", help="WRITE the cards for review; only after the owner's «go apply»")
     mode = ap.add_mutually_exclusive_group()
     mode.add_argument("--run", action="store_true", help="call the model (PAID)")
     mode.add_argument("--answers", help="merge-answers.json of an earlier run: rebuild, free")

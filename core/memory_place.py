@@ -231,7 +231,7 @@ def batches(ids: Sequence[int], size: int = BATCH) -> List[List[int]]:
 
 def prompt(kind: str, name: str, facts: Sequence[Any], sections: Dict[str, Any], today: date) -> Tuple[str, str]:
     lines = [guide.line(code, sections[code].topic_name, sections[code].name) for code in cons.open_codes(sections, kind)]
-    lines += [guide.line(code, "", "") for code in PSEUDO] if kind == cons.SELF else []
+    lines += [guide.line(cons.DROP_APP, "", "")] + ([guide.line(code, "", "") for code in PSEUDO[1:]] if kind == cons.SELF else [])
     subject = {cons.SELF: "сама Кай, владелица памяти", cons.PERSON: f"человек «{name}»", cons.CAT: f"кот «{name}»"}[kind]
     user = [f"Субъект: {subject}. Сегодня {today.isoformat()}.", ""] + [f"{f.id} | {f.fact_text}" for f in facts]
     return SYSTEM.format(sections="\n".join(lines)), "\n".join(user)
@@ -290,7 +290,9 @@ def _place(entry: dict, text: str, kind: str, sections: Dict[str, Any], names: S
     code = str(entry.get("section") or "").strip().lower()
     value = {"section": code, **{k: str(entry.get(k) or "").strip() for k in ("about", "whose", "new_section", "name")},
              "steps": [str(s) for s in entry.get("steps") or [] if s]}
-    if code in PSEUDO:
+    if code == cons.DROP_APP:
+        pass                                           # the owner's rule: notes about the analysis document are dropped
+    elif code in PSEUDO:
         value.update(section="", check=f"модель предложила не раздел памяти ({code})")
     elif code not in ok:
         value.update(section="", check=f"такого раздела нет в справочнике: «{code[:60]}»")

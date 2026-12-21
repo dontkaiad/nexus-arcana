@@ -50,8 +50,16 @@ def plan(chunk: cons.Chunk, placed: Dict[str, dict], sections: Dict[str, Any]) -
     left: List[int] = []
     for fact in chunk.facts:
         value = placed.get(str(fact.id))
-        if not value or value.get("check") or not value.get("section") or value.get("parts"):
-            left.append(fact.id)          # a fact cut into parts waits: its parts become facts only on «go apply»
+        if not value:
+            left.append(fact.id)
+            continue
+        if value.get("parts"):                          # a cut fact: its parts become new facts on «go apply»
+            cut = _cut(chunk, fact, value, facts, allowed, sections)
+            if cut is not None:
+                done.append(cut)
+                continue
+        if value.get("check") or not value.get("section"):
+            left.append(fact.id)
             continue
         whose, elsewhere = cons.leaving(chunk, fact, sections)
         final, entry = cons.route(chunk, facts, sections, allowed, [fact.id], value, elsewhere or value["section"],
@@ -65,6 +73,23 @@ def plan(chunk: cons.Chunk, placed: Dict[str, dict], sections: Dict[str, Any]) -
         key = (entry.section, entry.about or entry.whose)
         blocks.setdefault(key, Block(key, [])).entries.append(entry)
     return done, list(blocks.values()), left
+
+
+def _cut(chunk: cons.Chunk, fact: cons.Fact, value: dict, facts: Dict[int, cons.Fact], allowed: set,
+         sections: Dict[str, Any]) -> Optional[cons.Item]:
+    """The «split» item of a cut fact, or None: a part with no section, one held for check, or one that goes to an app
+    of its own (the Atelier, the cats) is not applied, and the fact stays whole under its own placement."""
+    parts: List[cons.Item] = []
+    for raw in value["parts"]:
+        code = str(raw.get("section") or "")
+        if not code or raw.get("check"):
+            return None
+        done, entry = cons.route(chunk, facts, sections, allowed, [fact.id], raw, code, str(raw.get("whose") or ""))
+        if done or entry is None:
+            return None
+        entry.text, entry.how = str(raw["text"]).strip(), "one"
+        parts.append(entry)
+    return cons.Item("\n".join(p.text for p in parts), "", [fact.id], action="split", parts=parts)
 
 
 def packs(blocks: Sequence[Block], size: int = BATCH) -> List[List[Block]]:

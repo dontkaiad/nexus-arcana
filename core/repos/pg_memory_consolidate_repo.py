@@ -24,7 +24,8 @@ _COLUMNS = ("person_id", "cat_id", "related_to", "subject_id", "review_status", 
 
 def save(user_id: str, cards: Sequence[Dict[str, Any]], model: str) -> int:
     """`cards`: {ids, was, text, category, section_id, subject, action, marks, related, person, to_self, new_section,
-    name, steps}. `person` — the card a fact of the owner moves to.
+    name, steps, parts}. `person` — the card a fact of the owner moves to; `parts` — [{text, section_id, person, related,
+    to_self}] of a cut fact (action «split»).
     Cards of one subject and section share a `card_id`: the screen shows them together."""
     with get_engine().begin() as c:
         next_card = int(c.execute(text("SELECT COALESCE(max(card_id), 0) FROM memory_cleanup_groups WHERE user_id = :u"),
@@ -38,6 +39,8 @@ def save(user_id: str, cards: Sequence[Dict[str, Any]], model: str) -> int:
             ids = [i for w in card["was"] for i in w["ids"]] + card["ids"]
             payload = {k: card[k] for k in ("ids", "was", "action", "marks", "related", "person", "new_section", "name",
                                             "steps")}
+            if card.get("parts"):                      # a cut fact: the new facts, each with its section and its card
+                payload["parts"] = card["parts"]
             c.execute(text(
                 "INSERT INTO memory_cleanup_groups (user_id, kind, fact_ids, summary, category, model, card_id, section_id, "
                 "to_self, payload) VALUES (:u, :k, :i, :s, :c, :m, :card, :sec, :self, CAST(:p AS jsonb))"),
@@ -114,6 +117,43 @@ def _materialize(c, user_id: str, value: str, sources, g, target: Dict[str, Any]
     return new, owner_fact(value, name, pid), True
 
 
+def _retarget(c, user_id: str, target: Dict[str, Any], newest, person_id: Optional[int], to_self: bool,
+              related: Optional[int]) -> Optional[int]:
+    """Moves `target` to another card when asked: the person himself, or the owner's card for her feelings (then the
+    person stays as «о ком»). → the «о ком» to keep."""
+    if person_id is None and to_self:
+        person_id = c.execute(text("SELECT id FROM people WHERE user_id = :u AND is_self"), {"u": user_id}).scalar()
+        related, target["category"] = newest.person_id, RELATIONS
+    if person_id is not None:
+        card = c.execute(text("SELECT id, name FROM people WHERE id = :p AND user_id = :u AND status <> 'rejected'"),
+                         {"p": person_id, "u": user_id}).first()
+        if card is None:
+            raise LookupError("no_such_person")
+        target.update(person_id=card.id, cat_id=None, related_to=card.name)
+    return related
+
+
+def _split(c, user_id: str, g, rows, data: dict) -> Tuple[int, List[Tuple[int, str]]]:
+    """A compound fact becomes its parts: new facts with the date, the quote and the sources of the original, each in its
+    section (and on its card); the original is archived and linked to the first part."""
+    from types import SimpleNamespace
+    source = rows[0]
+    created, to_embed = [], []
+    for part in data["parts"]:
+        target = {"person_id": source.person_id, "cat_id": source.cat_id, "related_to": source.related_to, "category": None}
+        related = _retarget(c, user_id, target, source, part.get("person"), bool(part.get("to_self")), part.get("related"))
+        new, embed, made = _materialize(c, user_id, part["text"], [source], SimpleNamespace(section_id=part.get("section_id")),
+                                        target, related)
+        if not made:
+            raise ValueError("part_equals_source")
+        c.execute(text("UPDATE memories SET created_at = :t WHERE id = :i"), {"t": source.created_at, "i": new})
+        created.append(new)
+        to_embed.append((new, embed))
+    _archive(c, [source.id], created[0])
+    _close(c, g.id, "accepted", created[0], _state(rows, created=created))
+    return created[0], to_embed
+
+
 def accept(c, user_id: str, g, rows, *, summary: Optional[str] = None,
            person_id: Optional[int] = None) -> Tuple[Optional[int], List[Tuple[int, str]]]:
     """→ (the current fact or None, [(id, text to embed)])."""
@@ -132,20 +172,14 @@ def accept(c, user_id: str, g, rows, *, summary: Optional[str] = None,
         _close(c, g.id, "accepted", None, _state(rows, atelier=made))
         return None, []
 
+    if action == "split":
+        return _split(c, user_id, g, rows, data)
+
     newest = max((by_id[i] for i in data["ids"]), key=lambda r: (r.source_message_date or date.min, r.id))
     target = {"person_id": newest.person_id, "cat_id": newest.cat_id, "related_to": newest.related_to, "category": None}
-    related = data.get("related")
     if person_id is None:
         person_id = data.get("person")                     # about the person himself: onto his card
-    if person_id is None and g.to_self:                    # the owner's feelings move to her card, «о ком» stays
-        person_id = c.execute(text("SELECT id FROM people WHERE user_id = :u AND is_self"), {"u": user_id}).scalar()
-        related, target["category"] = newest.person_id, RELATIONS
-    if person_id is not None:
-        card = c.execute(text("SELECT id, name FROM people WHERE id = :p AND user_id = :u AND status <> 'rejected'"),
-                         {"p": person_id, "u": user_id}).first()
-        if card is None:
-            raise LookupError("no_such_person")
-        target.update(person_id=card.id, cat_id=None, related_to=card.name)
+    related = _retarget(c, user_id, target, newest, person_id, bool(g.to_self), data.get("related"))
 
     created, to_embed, chain = [], [], []
     for value, ids in [*((w["fact"], w["ids"]) for w in data["was"]), (final, data["ids"])]:

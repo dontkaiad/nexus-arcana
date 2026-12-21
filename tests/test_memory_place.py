@@ -103,13 +103,15 @@ def test_a_section_the_subject_does_not_have_counts_as_no_answer(facts):
 def test_the_answer_of_the_model_is_read_once_per_fact_and_a_section_outside_the_reference_is_not_a_placement():
     good = json.dumps({"placed": [{"id": 1, "section": "person.likes"}, {"id": 1, "section": "person.work"},
                                   {"id": 2, "section": "person.nonsense"}, {"id": 9, "section": "person.likes"},
-                                  {"id": 3, "section": "drop.app"}, {"id": 4, "section": "food.likes"}]})
-    texts = {1: "любит груши", 2: "работает в пекарне", 3: "это бот", 4: "любит чай"}
+                                  {"id": 3, "section": "atelier.care_item"}, {"id": 4, "section": "food.likes"},
+                                  {"id": 5, "section": "drop.app"}]})
+    texts = {1: "любит груши", 2: "работает в пекарне", 3: "это бот", 4: "любит чай", 5: "документ обновлён"}
     got = place.parse_placed(good, texts, cons.PERSON, sections())
     assert got[1]["section"] == "person.likes" and "check" not in got[1]
     assert got[2]["section"] == "" and "такого раздела нет" in got[2]["check"]
     assert got[3]["section"] == "" and "не раздел памяти" in got[3]["check"]
     assert got[4]["section"] == "" and "food.likes" in got[4]["check"], "a person's card has no owner's sections"
+    assert got[5]["section"] == "drop.app" and "check" not in got[5], "notes about the analysis document are dropped, not held"
     assert 9 not in got
     assert place.parse_placed("no", texts, cons.PERSON, sections()) is None
 
@@ -335,7 +337,7 @@ def test_the_saved_answers_are_read_again_and_only_general_and_held_are_asked_ag
     friend, (likes, food, work, feel) = facts
     rows = {r.id: r for r in cons.load_facts(USER, ids=[likes, food, work, feel])}
     answer = json.dumps({"placed": [{"id": likes, "section": "person.likes"}, {"id": food, "section": "person.general"},
-                                    {"id": work, "section": "drop.app"}, {"id": feel, "section": "relationships.feelings"}]})
+                                    {"id": work, "section": "atelier.care_item"}, {"id": feel, "section": "relationships.feelings"}]})
     saved = {"raw": [{"ids": [likes, food, work, feel], "truncated": False, "answer": answer},
                      {"ids": [likes], "truncated": True, "answer": "x"}]}
     placed = script.reparse(saved, rows, sections(), ())
@@ -344,3 +346,14 @@ def test_the_saved_answers_are_read_again_and_only_general_and_held_are_asked_ag
     assert script.to_redo(placed, rows) == {cons.PERSON: sorted([food, work, feel])}
     placed[str(food)]["parts"] = [{"text": "a", "section": "person.likes"}]
     assert script.to_redo(placed, rows) == {cons.PERSON: sorted([work, feel])}, "a cut fact is not asked again"
+
+
+def test_the_prompt_says_where_cooking_goes_and_what_to_do_with_notes_about_the_document(facts):
+    friend, ids = facts
+    day = __import__("datetime").date(2026, 1, 1)
+    system, _ = place.prompt(cons.SELF, "Кай", cons.load_facts(USER, ids=ids), sections(), day)
+    assert "Готовка и кулинарные навыки — «Еда → общее», не «Работа → опыт и навыки»" in system
+    assert "Заметки о самом документе-разборе" in system and "drop.app — описание" in system
+    on_a_card, _ = place.prompt(cons.PERSON, "Пончик", cons.load_facts(USER, ids=ids), sections(), day)
+    assert "drop.app — описание" in on_a_card, "a person's card can drop a document note too"
+    assert "atelier.care_item — средство" not in on_a_card, "but the Atelier lines are the owner's only"

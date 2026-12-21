@@ -67,13 +67,72 @@ def test_facts_without_a_section_or_held_for_the_owner_stay_as_they_are(card):
     assert sorted(left) == sorted([b, c]) and done == []
 
 
-def test_a_cut_fact_waits_for_go_apply_and_is_not_merged_whole(card):
-    a, b = add(card, "любит груши"), add(card, "любит сливы")
-    chunk = chunk_of(card, [a, b])
-    placed = placed_as({a: "person.likes", b: "person.likes"})
-    placed[str(a)]["parts"] = [{"text": "любит", "section": "person.likes"}, {"text": "груши", "section": "person.general"}]
-    _, blocks, left = merge.plan(chunk, placed, sections())
-    assert left == [a] and [len(blk.entries) for blk in blocks] == [1]
+def cut_fact(card):
+    fact = run_sql("INSERT INTO memories (fact_text, key_name, category, user_id, person_id, review_status, source_message_date, "
+                   "source, source_quote, import_sources) VALUES (:t, :t, '👥 Люди', :u, :p, 'confirmed', :d, 'bot', :q, :s) "
+                   "RETURNING id", t="Марк работает в пекарне, живёт в Казани", p=card, d=date(2026, 3, 1), q="цитата", s=["проект"])[0].id
+    placed = placed_as({fact: "person.general"})
+    placed[str(fact)]["parts"] = [{"text": "Марк работает в пекарне", "section": "person.work"},
+                                  {"text": "Марк живёт в Казани", "section": "person.lives"}]
+    return fact, placed
+
+
+def test_a_cut_fact_is_planned_as_one_split_item_and_falls_back_to_its_whole_placement(card):
+    fact, placed = cut_fact(card)
+    chunk = chunk_of(card, [fact])
+    done, blocks, left = merge.plan(chunk, placed, sections())
+    assert blocks == [] and left == [] and len(done) == 1
+    item = done[0]
+    assert (item.action, item.ids, [(p.section, p.text) for p in item.parts]) == (
+        "split", [fact], [("person.work", "Марк работает в пекарне"), ("person.lives", "Марк живёт в Казани")])
+    placed[str(fact)]["parts"][1]["section"] = ""                      # a part with no section: not applied
+    done, blocks, left = merge.plan(chunk, placed, sections())
+    assert done == [] and [(b.key, len(b.entries)) for b in blocks] == [(("person.general", ""), 1)]
+    placed[str(fact)]["check"], placed[str(fact)]["section"] = "x", ""
+    assert merge.plan(chunk, placed, sections())[2] == [fact], "no usable part and no usable whole: the fact stays as it is"
+
+
+def test_a_cut_fact_becomes_its_parts_with_the_date_and_the_source_and_undo_restores_it(card):
+    from core.repos import pg_memory_cleanup_repo as cleanup
+    from core.repos import pg_memory_consolidate_repo as repo
+    fact, placed = cut_fact(card)
+    before = dict(run_sql("SELECT * FROM memories WHERE id = :i", i=fact)[0]._mapping)
+    chunk = chunk_of(card, [fact])
+    done, blocks, _ = merge.plan(chunk, placed, sections())
+    results = [(chunk, merge.build(chunk, done, blocks, {}, sections()))]
+    made, stats = script.to_cards(USER, results, sections())
+    assert stats["cards"] == 1 and made[0]["action"] == "split" and len(made[0]["parts"]) == 2
+    repo.save(USER, made, "m")
+    live = cleanup.live(USER)
+    assert len(live) == 1 and live[0]["action"] == "split"
+    assert [p["section"] for p in live[0]["parts"]] == ["Человек → работа и учёба", "Человек → где живёт"]
+
+    result, embed = cleanup.accept(USER, live[0]["id"])
+    parts = run_sql("SELECT * FROM memories WHERE source = 'memory_cleanup' AND user_id = :u ORDER BY id")
+    assert len(parts) == 2 and [i for i, _ in embed] == [p.id for p in parts] and result == parts[0].id
+    assert [p.fact_text.split(" (на ")[0] for p in parts] == ["Марк работает в пекарне", "Марк живёт в Казани"]
+    for part in parts:
+        assert (part.person_id, part.review_status, part.is_current, part.is_archived) == (card, "confirmed", True, False)
+        assert (part.source_message_date, part.source_quote, part.import_sources) == (date(2026, 3, 1), "цитата", ["проект"])
+        assert part.created_at == before["created_at"] and part.section_id is not None
+    assert parts[0].section_id != parts[1].section_id
+    original = run_sql("SELECT * FROM memories WHERE id = :i", i=fact)[0]
+    assert (original.is_archived, original.merged_into) == (True, parts[0].id)
+
+    cleanup.undo(USER, live[0]["id"])
+    assert not run_sql("SELECT id FROM memories WHERE source = 'memory_cleanup' AND user_id = :u")
+    after = dict(run_sql("SELECT * FROM memories WHERE id = :i", i=fact)[0]._mapping)
+    before.pop("updated_at"), after.pop("updated_at")
+    assert before == after
+
+
+def test_a_description_of_the_analysis_document_is_dropped_on_a_persons_card_too(card):
+    fact = add(card, "Документ обновлён до конца осени, прежние главы остаются частью контекста")
+    chunk = chunk_of(card, [fact])
+    done, blocks, left = merge.plan(chunk, placed_as({fact: "drop.app"}), sections())
+    assert [(i.action, i.ids) for i in done] == [("drop", [fact])] and blocks == [] and left == []
+    made, _ = script.to_cards(USER, [(chunk, done)], sections())
+    assert made[0]["action"] == "drop"
 
 
 def test_blocks_are_packed_into_calls_of_forty_and_single_facts_are_not_asked_about(card):

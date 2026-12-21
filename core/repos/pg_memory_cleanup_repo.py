@@ -74,7 +74,12 @@ def live(user_id: str) -> List[Dict[str, Any]]:
             "m.cat_id, m.related_to, COALESCE(p.is_self, false) AS is_self FROM memories m "
             "LEFT JOIN people p ON p.id = m.person_id WHERE m.id = ANY(:i) AND m.user_id = :u"),
             {"i": ids, "u": user_id}).all() if ids else []
-        named = [i for g in groups for i in ((g.payload or {}).get("person"), (g.payload or {}).get("related")) if i]
+        named = [i for g in groups for i in ((g.payload or {}).get("person"), (g.payload or {}).get("related"),
+                                             *[p.get("person") for p in (g.payload or {}).get("parts", [])]) if i]
+        wanted = [p["section_id"] for g in groups for p in (g.payload or {}).get("parts", []) if p.get("section_id")]
+        sections = {i: f"{t} → {n}" for i, t, n in c.execute(text(
+            "SELECT s.id, t.name, s.name FROM memory_sections s JOIN memory_topics t ON t.id = s.topic_id "
+            "WHERE s.id = ANY(:i)"), {"i": wanted}).all()} if wanted else {}
         names = dict(c.execute(text("SELECT id, name FROM people WHERE id = ANY(:i) AND user_id = :u"),
                                {"i": named, "u": user_id}).all()) if named else {}
     facts = {r.id: r for r in rows}
@@ -87,6 +92,9 @@ def live(user_id: str) -> List[Dict[str, Any]]:
             "section": f"{g.topic_name} → {g.section_name}" if g.section_name else "",
             "new_section": data.get("new_section", ""), "name": data.get("name", ""),
             "move_to": names.get(data.get("person"), ""), "related": names.get(data.get("related"), ""),
+            "parts": [{"text": p["text"], "section": sections.get(p.get("section_id"), ""),
+                       "to_self": bool(p.get("to_self")), "move_to": names.get(p.get("person"), "")}
+                      for p in data.get("parts", [])],
             "id": g.id, "card": g.card_id or -g.id, "to_self": g.to_self, "summary": g.summary, "category": g.category, "subject_ok": g.subject_ok,
             "other": g.other_name or "", "stale": g.stale, "person_id": head.person_id, "cat_id": head.cat_id,
             "about": "я" if head.is_self else head.related_to,
