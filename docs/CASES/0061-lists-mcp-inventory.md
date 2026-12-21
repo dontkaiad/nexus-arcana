@@ -1,12 +1,13 @@
-# ADR-0061 — The Nexus inventory over MCP: read and add, with undo
+# ADR-0061 — The Nexus inventory and shopping list over MCP: read and add, with undo
 
-- **Issue:** #429
+- **Issue:** #429 (shopping: #461)
 - **Status:** Accepted (Nexus side); the consumer is `kai-mcp`, a separate private repository
 - **Date:** 2026-12-20
 - **Relates to:** ADR-0060 (wardrobe changes over MCP, the same journal-and-undo shape), ADR-0050 (ideas over MCP), ADR-0039
   (daily limiter, bearer-only token, route walk test)
 - **Code conforms to:** `core/mcp_lists.py`, `core/repos/pg_nexus_lists_mcp_repo.py`, `core/repos/lists_table.py`
-  (`nexus_lists_mcp_writes`), `alembic/versions/c7e9a1b3d5f2_nexus_lists_mcp_writes.py`, `miniapp/backend/mcp_lists_auth.py`,
+  (`nexus_lists_mcp_writes`), `alembic/versions/c7e9a1b3d5f2_nexus_lists_mcp_writes.py`,
+  `alembic/versions/f1c3e5a7b9d2_nexus_lists_mcp_writes_shopping.py`, `miniapp/backend/mcp_lists_auth.py`,
   `miniapp/backend/routes/mcp_lists.py`, `nexus/handlers/lists.py` (`on_mcp_lists_undo`), `miniapp/backend/auth.py` and every
   MCP gate (token separation), `core/config.py`, `.env.example`, `tests/test_mcp_lists.py`
 - Update this ADR in the same PR that changes what an agent may do with the lists or how an addition is undone.
@@ -26,17 +27,19 @@ token equals no other service token, and every other MCP gate refuses it.
 |---|---|
 | `inventory` | The live inventory (`list_type = инвентарь`, not archived), newest first; a part of the name narrows it. |
 | `inventory/add` | 1..30 new rows: name, quantity, category, location, note. A name already in the live inventory (case and runs of spaces ignored, also within the batch) is skipped and returned in `skipped_existing`. |
+| `shopping` | The open shopping list (`list_type = покупки`, not bought, not archived), newest first; a part of the name narrows it (#461). |
+| `shopping/add` | 1..30 new rows: name, quantity, category, note, optional priority (`можно_потом`, `важно`, `срочно`). A name already on the open list is skipped; a bought or archived row is not a duplicate (#461). |
 | `undo` | Undoes one addition of this token, once, within 7 days: removes the rows it created; a row the owner has changed since (`updated_at` moved) stays. All changed → `changed`, 409; nothing left → `gone`. |
 
-- Narrow on purpose: no change or delete of an existing row, only the inventory type (no Shopping or Checklist), no Arcana.
+- Narrow on purpose: no change or delete of an existing row, only the inventory and shopping types (no Checklist), no Arcana.
   (#445: the Arcana inventory is reachable under the practice token instead, ADR-0040, with the same journal; the lists undo
-  route only undoes `inventory_add` rows, the practice one only `arcana_inventory_add`.)
+  route only undoes `inventory_add` and `shopping_add` rows, the practice one only `arcana_inventory_add`.)
   Categories are the Nexus ones from `core.list_manager.LIST_CATEGORIES`; practice categories and barter are refused (barter
   never lives in `nexus_lists`). Default category «💳 Прочее»; `remind_days` follows `REMIND_DEFAULTS` as a hand addition does.
 - The body is strict (`extra=forbid`); text is one line without < or >, because the owner's message goes to Telegram as HTML.
 - The rows and their journal row (`nexus_lists_mcp_writes`: the ids created) are written in one transaction. Nothing new →
   no journal row, no message, the call does not count towards the daily limit.
-- The owner gets «📦 Claude добавил в инвентарь (N): …» in Nexus with «↩️ Отменить» (the first 15 names, then a count); the
+- The owner gets «📦 Claude добавил в инвентарь (N): …» (shopping: «🛒 Claude добавил в покупки (N): …») in Nexus with «↩️ Отменить» (the first 15 names, then a count); the
   button and the route call the same `core.mcp_lists.undo`.
 - 50 additions and 50 undos per 24 h; refused requests do not count. Logs get the exception type only; the log group gets the
   action, an id and a count, never a name.

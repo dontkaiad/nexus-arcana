@@ -2,7 +2,7 @@
 of an addition (ADR-0061).
 
 What an agent may do is narrow on purpose: read the live inventory and add new things to it. It never changes or deletes a
-row the owner made, never touches Shopping or Checklist, never touches Arcana.
+row the owner made and never touches Checklist (Shopping and Arcana: see #461 and #445 below).
 
 An addition runs in one transaction with its journal row (`nexus_lists_mcp_writes`). A thing whose name is already in the
 live inventory (case and spaces ignored) is skipped, not doubled. The undo works only on journal rows, once, for UNDO_DAYS:
@@ -12,6 +12,9 @@ stays.
 #445 adds the Arcana inventory (`arcana_inventory`, the practice tab) under the practice token, in the same shape: read the
 live practice inventory (barter left out: it names sessions and rituals), add new rows, undo an addition. The journal row's
 `action` says which table its ids belong to; each token undoes only its own actions.
+
+#461 adds Shopping (`nexus_lists`, `list_type = покупки`) under the lists token: read the open shopping list (not bought,
+not archived) and add new rows to it, with the same journal and undo. Bought or archived rows never count as a duplicate.
 """
 from __future__ import annotations
 
@@ -30,8 +33,10 @@ INVENTORY = "инвентарь"
 ARCHIVED = "archived"
 NEW_STATUS = "not_started"
 BARTER = "🔄 Бартер"
-NEXUS_ADD, ARCANA_ADD = "inventory_add", "arcana_inventory_add"
-_TABLE = {NEXUS_ADD: t, ARCANA_ADD: arcana_t}
+SHOPPING = "покупки"
+DONE = "done"
+NEXUS_ADD, ARCANA_ADD, SHOPPING_ADD = "inventory_add", "arcana_inventory_add", "shopping_add"
+_TABLE = {NEXUS_ADD: t, ARCANA_ADD: arcana_t, SHOPPING_ADD: t}
 
 
 def _key(name: str) -> str:
@@ -134,6 +139,54 @@ def add_inventory(user_id: str, items: List[Dict[str, Any]]) -> Dict[str, Any]:
         if added:
             write_id = c.execute(insert(writes_t).values(
                 user_id=user_id, action="inventory_add", item_ids=[a["id"] for a in added],
+            ).returning(writes_t.c.id)).scalar_one()
+        return {"added": added, "skipped_existing": skipped, "write_id": write_id}
+
+
+def _shop_open(user_id: str):
+    return (t.c.user_id == user_id, t.c.list_type == SHOPPING, t.c.status.notin_((DONE, ARCHIVED)))
+
+
+def shopping(user_id: str, query: Optional[str] = None, limit: int = 200) -> List[Dict[str, Any]]:
+    """The open shopping list of the owner (not bought, not archived), newest first; `query` matches a part of the name."""
+    q = select(t.c.id, t.c.name, t.c.category, t.c.quantity, t.c.note, t.c.priority).where(*_shop_open(user_id))
+    if query:
+        q = q.where(t.c.name.ilike(f"%{query}%"))
+    q = q.order_by(t.c.created_at.desc(), t.c.id.desc()).limit(limit)
+    with get_engine().connect() as c:
+        out = []
+        for r in c.execute(q).fetchall():
+            qty = r.quantity
+            if qty is not None:
+                qty = int(qty) if qty == int(qty) else float(qty)
+            out.append({"id": int(r.id), "name": r.name, "category": r.category or None, "quantity": qty,
+                        "note": r.note or None, "priority": r.priority or None})
+        return out
+
+
+def add_shopping(user_id: str, items: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """New shopping rows from clean values (name, category, quantity, note, priority); the same answer and journal as
+    `add_inventory`. A name already on the open list is skipped."""
+    with get_engine().begin() as c:
+        have = {_key(n) for n in c.execute(select(t.c.name).where(*_shop_open(user_id))).scalars()}
+        added: List[Dict[str, Any]] = []
+        skipped: List[str] = []
+        for item in items:
+            key = _key(item["name"])
+            if key in have:
+                skipped.append(item["name"])
+                continue
+            have.add(key)
+            row = c.execute(insert(t).values(
+                user_id=user_id, list_type=SHOPPING, status=NEW_STATUS, name=item["name"],
+                category=item.get("category") or "", quantity=item.get("quantity"), note=item.get("note") or "",
+                priority=item.get("priority") or "",
+            ).returning(t.c.id, t.c.name)).one()
+            added.append({"id": int(row.id), "name": row.name})
+        write_id = None
+        if added:
+            write_id = c.execute(insert(writes_t).values(
+                user_id=user_id, action=SHOPPING_ADD, item_ids=[a["id"] for a in added],
             ).returning(writes_t.c.id)).scalar_one()
         return {"added": added, "skipped_existing": skipped, "write_id": write_id}
 

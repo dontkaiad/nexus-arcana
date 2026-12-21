@@ -2048,7 +2048,7 @@ async def on_mcp_lists_undo(cb: CallbackQuery) -> None:
     word = mcp_lists.undo_words(res)
     await cb.answer(word)
     if res["outcome"] == "undone":
-        await mcp_lists.send_alert(mcp_lists.alert_undone(res["ref_id"], res["removed"]))
+        await mcp_lists.send_alert(mcp_lists.alert_undone(res["ref_id"], res["removed"], res["action"]))
     if res["outcome"] != "not_found":
         try:
             await cb.message.edit_text((cb.message.html_text or "") + f"\n\n{html.escape(word)}", parse_mode="HTML",
