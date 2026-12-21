@@ -23,11 +23,41 @@ export const placesOf = (item) => item?.places || [];
 /** «дом», «город, лес и урбекс»; "" when not marked. */
 export const placesText = (item) => placesOf(item).map((p) => PLACES[p] || p).join(", ");
 export const PRIORITIES = { 1: "срочно", 2: "следом", 3: "может подождать" };
+// for care, hygiene and perfume the middle one waits for what she has to run out
+export const priorityText = (item) => (item.priority === 2 && CARE_TYPES.includes(item.type) ? "когда закончится" : PRIORITIES[item.priority]);
+// what a care thing is for, so a wish can stand in for what runs out: an antiperspirant for an antiperspirant
+const CARE_KINDS = [
+  ["антиперспирант", /антиперспир|дезодор|(^|[^а-я])dry /], ["паста", /зубн[а-я]* паст|(^|[^а-я])паста/], ["щётка", /насадк|зубн[а-я]* щет/],
+  ["бритва", /кассет|станок|бритв/], ["шампунь", /шампун/], ["маска", /маск/], ["кондиционер", /кондиционер|бальзам-конд/],
+  ["нить", /зубн[а-я]* нит|floss/], ["умывание", /умыван|cleanser/], ["spf", /spf|солнцезащ/],
+];
+export function careKind(item) {
+  const name = fold(item?.name);
+  return CARE_KINDS.find(([, words]) => words.test(name))?.[0] || "";
+}
+
+/** Care, hygiene, perfume as a queue by what is at hand: what ran out first (to keep the routine), then what is
+ *  running low, the daily base she has none of (priority 1) and a wish that replaces something running out; then what
+ *  waits for the current one to end (priority 2). The rest waits below. */
+export function careQueue(wishes, owned) {
+  const own = owned.filter((i) => CARE_TYPES.includes(i.type) && i.state === "owned");
+  const low = new Set(own.filter((i) => i.availability === "out" || i.availability === "running_low").map(careKind).filter(Boolean));
+  const care = wishes.filter((w) => CARE_TYPES.includes(w.type));
+  const rises = (w) => w.priority === 1 || (w.priority === 2 && low.has(careKind(w)));
+  return [
+    { key: "out", title: "Закончилось: купить снова", wishes: own.filter((i) => i.availability === "out") },
+    { key: "low", title: "Заканчивается", wishes: own.filter((i) => i.availability === "running_low") },
+    { key: "urgent", title: "Срочно", wishes: care.filter(rises) },
+    { key: "later", title: "Когда закончится то, что есть", wishes: care.filter((w) => w.priority === 2 && !rises(w)) },
+  ].filter((tier) => tier.wishes.length);
+}
+
 /** The wishlist as a queue: what is needed now, what comes next; the rest waits below. `wishes` are already sorted. */
 export function buyQueue(wishes) {
+  const capsule = wishes.filter((w) => !CARE_TYPES.includes(w.type));
   return [
-    { priority: 1, title: "Купить срочно", wishes: wishes.filter((w) => w.priority === 1) },
-    { priority: 2, title: "Следом", wishes: wishes.filter((w) => w.priority === 2) },
+    { key: "urgent", title: "Купить срочно", wishes: capsule.filter((w) => w.priority === 1) },
+    { key: "next", title: "Следом", wishes: capsule.filter((w) => w.priority === 2) },
   ].filter((tier) => tier.wishes.length);
 }
 // the offered materials; an own one can be typed in. Mirrors obraz_tables.MATERIALS

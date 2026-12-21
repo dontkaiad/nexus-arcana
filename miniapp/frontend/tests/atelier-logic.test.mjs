@@ -735,6 +735,24 @@ test("the buy queue: urgent, next, and the rest waits", async () => {
   assert.equal(nextBuy(summary).item.id, 235);            // urgent first, even before what the plan waits for
 });
 
+test("care queue: what ran out first, a replacement rises when hers runs low, the rest waits", async () => {
+  const { careQueue, careKind, buyQueue, priorityText } = await import("../src/atelier/logic.js");
+  const nivea = { id: 211, type: "hygiene", state: "owned", name: "Антиперспирант Тучка", availability: "running_low" };
+  const mask = { id: 41, type: "care", state: "owned", name: "Маска Пончик", availability: "out" };
+  const paste = { id: 226, type: "hygiene", state: "owned", name: "Зубная паста Рыжик", availability: "in_stock" };
+  const dry = { id: 94, type: "hygiene", state: "wishlist", name: "Dry 7 Regular (утренний антиперспирант)", priority: 2 };
+  const elmex = { id: 134, type: "hygiene", state: "wishlist", name: "Зубная паста Пончик", priority: 2 };
+  const cleanser = { id: 110, type: "care", state: "wishlist", name: "Гель для умывания", priority: 1 };
+  const patch = { id: 115, type: "care", state: "wishlist", name: "Патчи", priority: 3 };
+  assert.equal(careKind(dry), "антиперспирант");
+  const tiers = careQueue([dry, elmex, cleanser, patch], [nivea, mask, paste]);
+  assert.deepEqual(tiers.map((t) => [t.key, t.wishes.map((w) => w.id)]),
+    [["out", [41]], ["low", [211]], ["urgent", [94, 110]], ["later", [134]]]);
+  assert.deepEqual(buyQueue([dry, cleanser, patch]), []);   // care has its own queue
+  assert.equal(priorityText(elmex), "когда закончится");
+  assert.equal(priorityText({ type: "shoes", priority: 2 }), "следом");
+});
+
 test("weather → a look's weather code", () => {
   assert.equal(weatherCode({ temp: -6, kind: "snow" }), "cold");
   assert.equal(weatherCode({ temp: 8, kind: "cloudy" }), "cool");
