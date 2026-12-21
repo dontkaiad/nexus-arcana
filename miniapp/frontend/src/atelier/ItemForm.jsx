@@ -150,6 +150,9 @@ export default function ItemForm({ item, defaults, riskTags, materials, onClose,
             <Field label="Вскрыто"><input type="date" value={form.opened_on} onChange={set("opened_on")} /></Field>
             <Field label="Годен до"><input type="date" value={form.expires_on} onChange={set("expires_on")} /></Field>
             <Field label="Порядок в рутине"><input inputMode="numeric" value={form.routine_order} onChange={set("routine_order")} /></Field>
+            <Field label="Хватает на, раз" hint="по галочкам в уходе: ближе к концу встанет в «Заканчивается»">
+              <input inputMode="numeric" value={form.uses_per_pack} onChange={set("uses_per_pack")} />
+            </Field>
           </>
         ) : null}
         <Select label="Сезон" wide multiple value={form.seasons} onChange={choose("seasons")} placeholder="не задан" options={choices(SEASONS)}

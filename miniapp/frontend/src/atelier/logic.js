@@ -317,7 +317,7 @@ const CARE_TEXT = ["volume", "usage_frequency"];
 
 /** The care fields are offered for care types and wherever one of them is already filled. */
 export const showsCare = (form) => CARE_TYPES.includes(form.type)
-  || [...CARE_TEXT, "opened_on", "expires_on", "routine_order"].some((key) => form[key]) || form.areas.length > 0;
+  || [...CARE_TEXT, "opened_on", "expires_on", "routine_order", "uses_per_pack"].some((key) => form[key]) || form.areas.length > 0;
 
 /** "3" → 3; empty → null; anything else → NaN. */
 export function parseCount(text) {
@@ -337,6 +337,7 @@ export function formFromItem(item, defaults = {}) {
     link_url: "", link_shop: "", link_price: "",
     opened_on: source.opened_on || "", expires_on: source.expires_on || "", areas: [...(source.areas || [])],
     routine_order: source.routine_order ? String(source.routine_order) : "",
+    uses_per_pack: source.uses_per_pack ? String(source.uses_per_pack) : "",
     purchase_no: source.purchase_no ? String(source.purchase_no) : "", role: source.role || "",
     currency: source.currency || "RUB", link_currency: "RUB",
     sale_price: source.sale_price === null || source.sale_price === undefined ? "" : String(source.sale_price),
@@ -425,9 +426,11 @@ export function payloadFromForm(form, { isNew }) {
   // fields the form does not show are not sent, so editing never clears them
   if (showsCare(form)) {
     const order = parseCount(form.routine_order);
+    const pack = parseCount(form.uses_per_pack ?? "");
+    if (Number.isNaN(pack)) return { error: "«Хватает на» — целое число раз" };
     if (Number.isNaN(order)) return { error: "Порядок в рутине — целое число" };
     for (const key of CARE_TEXT) payload[key] = form[key].trim() || null;
-    Object.assign(payload, { opened_on: form.opened_on || null, expires_on: form.expires_on || null, areas: form.areas, routine_order: order });
+    Object.assign(payload, { opened_on: form.opened_on || null, expires_on: form.expires_on || null, areas: form.areas, routine_order: order, uses_per_pack: pack });
   }
   if (form.state === "wishlist") {
     const number = parseCount(form.purchase_no);

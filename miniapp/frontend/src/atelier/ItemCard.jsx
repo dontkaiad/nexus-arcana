@@ -315,7 +315,7 @@ export default function ItemCard({ item, allItems, targets = [], materials, chan
   const texts = [["Как носить", item.wear_notes], ["Уход", item.care_notes], ["Почему эта", item.why_this],
     ["Как использую", item.usage_notes], ["Состав", item.composition], ["Когда менять", item.replace_when], ["Заметки", item.notes]].filter(([, text]) => text);
   const care = [["Область", item.areas.join(", ")], ["Объём", item.volume], ["Частота", item.usage_frequency],
-    ["Порядок в рутине", item.routine_order], ["Вскрыто", day(item.opened_on)], ["Годен до", day(item.expires_on)]]
+    ["Порядок в рутине", item.routine_order], ["Хватает на", item.uses_per_pack ? `${item.uses_per_pack} раз` : ""], ["Вскрыто", day(item.opened_on)], ["Годен до", day(item.expires_on)]]
     .filter(([, value]) => value);
   const extra = Object.entries(item.attrs || {});
   const facts = [item.brand, colorText(item), item.size ? `размер ${item.size}` : "", item.material, seasonsText(item.seasons), placesText(item) ? `где: ${placesText(item)}` : ""].filter(Boolean);

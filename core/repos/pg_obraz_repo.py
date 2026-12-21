@@ -194,6 +194,8 @@ def _item_values(values: Dict[str, Any]) -> Dict[str, Any]:
             out[key] = value
         elif key == "areas":
             out[key] = _list(value, 20, 40)
+        elif key == "uses_per_pack":
+            out[key] = _number(value, 10_000, "bad uses per pack")
         elif key == "routine_order":
             out[key] = _number(value, 999, "bad routine order")
         elif key == "purchase_no":

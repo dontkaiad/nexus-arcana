@@ -149,6 +149,7 @@ obraz_items = Table(
     _texts("areas"),                                  # hair, face, body, hands …
     Column("usage_frequency", Text),
     Column("routine_order",   SmallInteger),
+    Column("uses_per_pack",   SmallInteger),          # how many routine steps a pack lasts, by her estimate
     Column("purchase_no",     Integer),               # number in the shopping plan; unique per owner
     Column("size",            Text),
     Column("material",        Text),
@@ -316,6 +317,18 @@ obraz_wears = Table(
     Column("look_id", BigInteger, ForeignKey("obraz_looks.id", ondelete="SET NULL")),
     *_stamps(),
     UniqueConstraint("user_id", "item_id", "worn_on", name="uq_obraz_wears_item_day"),
+)
+
+# a step of a care routine done on a day: the history of the care, and the count of uses of the thing the step names
+obraz_care_marks = Table(
+    "obraz_care_marks", metadata,
+    _id(), _owner(),
+    Column("routine_id", BigInteger, ForeignKey("obraz_routines.id", ondelete="CASCADE"), nullable=False),
+    Column("step_order", SmallInteger, nullable=False),
+    Column("item_id", BigInteger, ForeignKey("obraz_items.id", ondelete="SET NULL")),
+    Column("done_on", Date, nullable=False),
+    *_stamps(),
+    UniqueConstraint("user_id", "routine_id", "step_order", "done_on", name="uq_obraz_care_marks_step_day"),
 )
 
 obraz_import_staging = Table(

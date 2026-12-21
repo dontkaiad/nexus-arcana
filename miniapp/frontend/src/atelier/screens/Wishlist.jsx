@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { api } from "../api.js";
-import { buyQueue, priorityText, careQueue, costText, shopFromUrl, shortageText, splitPlan, sumText, targetLabel, totalOf, wishGroups, wishlistOrder } from "../logic.js";
+import { buyQueue, priorityText, today, careQueue, costText, shopFromUrl, shortageText, splitPlan, sumText, targetLabel, totalOf, wishGroups, wishlistOrder } from "../logic.js";
 import Target, { DoneTarget } from "../Target.jsx";
 import TargetForm from "../TargetForm.jsx";
 import { Empty, ErrorNote, Icon, PageTitle, SectionTitle } from "../ui.jsx";
@@ -65,7 +65,8 @@ function Wish({ item, selectedId, onSelect, changed }) {
   async function bought() {
     setBusy(true); setError("");
     // a wish becomes hers; a thing of hers that ran out is in stock again
-    const body = item.state === "owned" ? { availability: "in_stock" } : { state: "owned" };
+    // a new pack is opened today: its uses count from here
+    const body = item.state === "owned" ? { availability: "in_stock", opened_on: today() } : { state: "owned" };
     try { await api(`/items/${item.id}`, { method: "PATCH", body }); await changed(); }
     catch (err) { setError(err.message); setBusy(false); }
   }

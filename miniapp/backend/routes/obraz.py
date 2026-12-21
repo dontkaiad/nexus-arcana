@@ -15,6 +15,7 @@ from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from pydantic import BaseModel, ConfigDict
 
 from core import obraz_photo, obraz_rates
+from core.repos import pg_obraz_care_repo as care
 from core.repos import pg_obraz_import_repo as imports
 from core.repos import pg_obraz_repo as repo
 from core.repos import pg_obraz_wear_repo as wears
@@ -99,6 +100,7 @@ class ItemBody(_Body):
     areas: Optional[List[str]] = None
     usage_frequency: Optional[str] = None
     routine_order: Optional[int] = None
+    uses_per_pack: Optional[int] = None
     purchase_no: Optional[int] = None
     size: Optional[str] = None
     material: Optional[str] = None
@@ -151,6 +153,13 @@ class TargetBody(_Body):
 
 class WearBody(_Body):
     worn_on: Optional[date] = None             # the owner's today when absent
+
+
+class CareMarkBody(_Body):
+    routine_id: int
+    step_order: int
+    done_on: Optional[date] = None             # the owner's today when absent
+    done: bool = True
 
 
 class LookEntryBody(_Body):
@@ -399,6 +408,20 @@ async def create_routine(body: RoutineBody, user_id: str = Depends(_owner)) -> D
 @router.patch("/obraz/routines/{routine_id}")
 async def update_routine(routine_id: int, body: RoutineBody, user_id: str = Depends(_owner)) -> Dict[str, Any]:
     return _found(await _run(repo.update_routine, user_id, routine_id, body.sent()), "routine")
+
+
+@router.get("/obraz/care-marks")
+async def care_marks(start: date = Query(..., alias="from"), end: date = Query(..., alias="to"),
+                     user_id: str = Depends(_owner)) -> Dict[str, Any]:
+    """The care history: which steps were done on which day."""
+    return {"marks": await _run(care.list_marks, user_id, start, end), "uses": await _run(care.uses, user_id)}
+
+
+@router.put("/obraz/care-marks")
+async def care_mark(body: CareMarkBody, user_id: str = Depends(_owner),
+                    tg_id: int = Depends(current_user_id)) -> Dict[str, Any]:
+    today, _ = await today_user_tz(tg_id)
+    return await _run(care.set_mark, user_id, body.routine_id, body.step_order, body.done_on or today, body.done, today)
 
 
 @router.delete("/obraz/routines/{routine_id}")
