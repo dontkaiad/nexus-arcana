@@ -1,5 +1,5 @@
 import React, { useEffect, useId, useRef, useState } from "react";
-import { colorHex } from "./logic.js";
+import { colorHex, itemHex } from "./logic.js";
 
 const PATHS = {
   overview: "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z",
@@ -28,15 +28,15 @@ export function Icon({ name, size = 22 }) {
   );
 }
 
-/** A coloured circle stands in for the photo. */
-export function Dot({ color, size = 26 }) {
-  const hex = colorHex(color);
+/** A coloured circle stands in for the photo: `hex` when known, else read from a colour word. */
+export function Dot({ color, hex: given, size = 26 }) {
+  const hex = given || colorHex(color);
   return <span className={hex ? "dot" : "dot dot-unknown"} style={{ width: size, height: size, background: hex || undefined }} aria-hidden="true" />;
 }
 
 /** The item's photo in a list or a card head; the coloured circle while there is none. */
 export function Thumb({ item, size = 26, photoSize = size }) {
-  if (!item.photo_thumb) return <Dot color={item.color} size={size} />;
+  if (!item.photo_thumb) return <Dot hex={itemHex(item)} size={size} />;
   return <img className="thumb" src={item.photo_thumb} alt="" width={photoSize} height={photoSize} loading="lazy" decoding="async" />;
 }
 
@@ -44,10 +44,10 @@ export function Thumb({ item, size = 26, photoSize = size }) {
 export function PaletteBar({ palette, className }) {
   if (!palette?.length) return <div className="palette-empty" aria-hidden="true" />;
   return (
-    <div className={className} role="img" aria-label={`Палитра гардероба: ${palette.map((p) => `${p.color} ${p.count}`).join(", ")}`}>
+    <div className={className} role="img" aria-label={`Палитра гардероба: ${palette.map((p) => `${p.label} ${p.count}`).join(", ")}`}>
       {palette.map((p) => (
-        <span key={p.color} className={colorHex(p.color) ? "" : "dot-unknown"}
-          style={{ flexGrow: p.count, background: colorHex(p.color) || undefined }} />
+        <span key={p.code || "none"} className={p.hex ? "" : "dot-unknown"}
+          style={{ flexGrow: p.count, background: p.hex || undefined }} />
       ))}
     </div>
   );

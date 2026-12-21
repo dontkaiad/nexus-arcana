@@ -17,9 +17,10 @@ from sqlalchemy import delete, func, insert, select, text, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from core.db import get_engine
+from core.obraz_colors import category_of
 from core.repos.obraz_tables import (
     CURRENCIES,
-    ITEM_AVAILABILITY, ITEM_CONDITIONS, ITEM_STATES, ITEM_TYPES, MEASURE_UNITS, PRIORITY_MAX, PRIORITY_MIN,
+    COLOR_CATEGORIES, ITEM_AVAILABILITY, ITEM_CONDITIONS, PALETTE_TYPES, ITEM_STATES, ITEM_TYPES, MEASURE_UNITS, PRIORITY_MAX, PRIORITY_MIN,
     PROFILE_SECTIONS, SEASONS, TRUST_LEVELS, VERDICTS, DATE_PRECISION, ITEM_ROLES, SCHEDULE_KINDS, SERVICE_KINDS,
     SERVICE_STATUSES,
     body_measurements as measurements_t,
@@ -167,6 +168,8 @@ def _item_values(values: Dict[str, Any]) -> Dict[str, Any]:
             out[key] = _choice(value, ITEM_CONDITIONS, "condition", optional=True)
         elif key == "role":
             out[key] = _choice(value, ITEM_ROLES, "role", optional=True)
+        elif key == "color_category":
+            out[key] = _choice(value, COLOR_CATEGORIES, "color category", optional=True)
         elif key == "availability":
             out[key] = _choice(value, ITEM_AVAILABILITY, "availability", optional=True)
         elif key == "seasons":
@@ -220,6 +223,8 @@ def create_item(user_id: str, values: Dict[str, Any], conn=None) -> Dict[str, An
     vals.setdefault("state", "owned")
     if vals["state"] == "owned":
         vals.setdefault("condition", "in_use")
+    if not vals.get("color_category") and vals.get("color"):
+        vals["color_category"] = category_of(vals["color"])
     with _tx(conn) as c:
         if vals.get("purchase_no") is not None:
             _check_purchase_no(c, user_id, vals["purchase_no"], vals["state"])
@@ -358,10 +363,16 @@ def update_item(user_id: str, item_id: int, values: Dict[str, Any], conn=None,
     if vals.get("state") == "owned" and "condition" not in vals:
         vals["condition"] = func.coalesce(items_t.c.condition, "in_use")     # bought from the wishlist
     with _tx(conn) as c:
-        current = c.execute(select(items_t.c.state, items_t.c.currency, items_t.c.purchased_on)
+        current = c.execute(select(items_t.c.state, items_t.c.currency, items_t.c.purchased_on, items_t.c.color,
+                                   items_t.c.color_category)
                             .where(items_t.c.id == item_id, items_t.c.user_id == user_id).with_for_update()).first()
         if current is None:
             return None
+        if "color" in vals or "color_category" in vals:
+            # an empty category follows the colour text; a picked one is never changed by the text
+            text_now = vals.get("color", current.color)
+            if not vals.get("color_category", current.color_category) and text_now:
+                vals["color_category"] = category_of(text_now)
         bought = current.state == "wishlist" and vals.get("state") == "owned"
         if bought and not vals.get("purchased_on", current.purchased_on):
             vals["purchased_on"] = today or home_today()
@@ -1199,6 +1210,26 @@ def _counted(values: Iterable[str]) -> List[tuple]:
     return [(names[k], n) for k, n in sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))]
 
 
+def palette(items: Iterable[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Colour categories of what is worn and still hers: owned, not on discard or for sale, of PALETTE_TYPES. Most
+    frequent first, the list order on a tie. A coloured thing with no category is counted apart (`code` None), so that
+    it can be found and given one."""
+    counts: Dict[Optional[str], int] = {}
+    for item in items:
+        if (item["state"] != "owned" or item["condition"] in ("discard", "selling")
+                or item["type"] not in PALETTE_TYPES):
+            continue
+        code = item.get("color_category")
+        if code or item.get("color"):
+            counts[code] = counts.get(code, 0) + 1
+    order = list(COLOR_CATEGORIES)
+    out = [{"code": code, "label": COLOR_CATEGORIES[code][0], "hex": COLOR_CATEGORIES[code][1], "count": n}
+           for code, n in sorted(((k, v) for k, v in counts.items() if k), key=lambda kv: (-kv[1], order.index(kv[0])))]
+    if counts.get(None):
+        out.append({"code": None, "label": "без категории", "hex": None, "count": counts[None]})
+    return out
+
+
 def summary(user_id: str) -> Dict[str, Any]:
     """Everything the overview screen shows. The archive is only counted (`archived`), never summed."""
     items = list_items(user_id)
@@ -1241,7 +1272,7 @@ def summary(user_id: str) -> Dict[str, Any]:
             "top_priority": sum(1 for i in wishlist if i["priority"] == PRIORITY_MIN),
         },
         "by_type": by_type,
-        "palette": [{"color": name, "count": n} for name, n in _counted(i["color"] for i in owned if i["color"])],
+        "palette": palette(owned),
         "cat_risk": [{"tag": name, "count": n} for name, n in _counted(t for i in owned for t in i["cat_risk"])],
         "missing": {"out": out, "running_low": running_low, "wishlist": wishlist},
         "targets": list_targets(user_id),

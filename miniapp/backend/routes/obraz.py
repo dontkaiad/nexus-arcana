@@ -77,6 +77,7 @@ class ItemBody(_Body):
     state: Optional[str] = None
     condition: Optional[str] = None
     color: Optional[str] = None
+    color_category: Optional[str] = None
     seasons: Optional[List[str]] = None
     purchase_price: Optional[float] = None
     currency: Optional[str] = None

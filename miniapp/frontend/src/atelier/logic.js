@@ -23,6 +23,34 @@ export const MATERIALS = [
   "хлопок", "джинса", "лён", "модал", "флис", "шерсть", "нейлон/рипстоп", "трикотаж",
   "натуральная кожа", "стрейч-кожа", "кожзам", "серебро", "титан", "ниобий", "сталь",
 ];
+// colour categories in the picker's order: [code, label, swatch]; `multi` has no single swatch.
+// Mirrors obraz_tables.COLOR_CATEGORIES
+export const COLOR_CATEGORIES = [
+  ["black", "чёрный", "#0B0C0A"], ["graphite", "графит", "#45464A"], ["grey", "серый", "#8E8A7F"],
+  ["white", "белый / кость", "#EDE7DA"], ["beige", "бежевый", "#C8B49A"], ["brown", "коричневый", "#6B4A36"],
+  ["khaki", "хаки", "#A9A77C"], ["olive", "олива", "#4A4A32"], ["green", "зелёный", "#3E5A3F"],
+  ["mustard", "горчичный / жёлтый", "#B8962F"], ["orange", "оранжевый", "#B8662F"], ["red", "красный", "#A8323E"],
+  ["burgundy", "бордо", "#6B1A2A"], ["pink", "розовый", "#C97B8E"], ["purple", "фиолетовый", "#5A3F73"],
+  ["blue", "синий", "#2E4468"], ["petrol", "петроль", "#0F7C78"], ["turquoise", "бирюзовый", "#5EE6D0"],
+  ["silver", "серебро / металл", "#C9C5BF"], ["gold", "золото", "#B8964F"], ["multi", "принт / много цветов", null],
+];
+const CATEGORY = Object.fromEntries(COLOR_CATEGORIES.map(([code, label, hex]) => [code, { label, hex }]));
+export const colorLabel = (code) => CATEGORY[code]?.label || "";
+
+/** The item's swatch: its colour category, else a colour word or #rrggbb in its colour text; unknown → null. */
+export function itemHex(item) {
+  if (item?.color_category && CATEGORY[item.color_category]) return CATEGORY[item.color_category].hex;
+  return colorHex(item?.color);
+}
+
+/** «чёрный · еле видная бордовая клетка»: the category, then the shade as written (unless it only repeats it). */
+export function colorText(item) {
+  const label = colorLabel(item?.color_category);
+  const shade = String(item?.color || "").trim();
+  if (!label) return shade;
+  return shade && fold(shade) !== fold(label) ? `${label} · ${shade}` : label;
+}
+
 export const MEASURE_UNITS = ["см", "мм", "кг", "EU", "размер"];   // mirrors obraz_tables.MEASURE_UNITS
 export const PROFILE = { color_type: "Цветотип", figure: "Фигура", wear_rules: "Правила ношения", palette: "Палитра" };
 export const VERDICTS = { fits: "подходит", backup: "запасной", unchecked: "не проверен", rejected: "отклонён" };   // best first
@@ -258,6 +286,7 @@ export function formFromItem(item, defaults = {}) {
     currency: source.currency || "RUB", link_currency: "RUB",
     sale_price: source.sale_price === null || source.sale_price === undefined ? "" : String(source.sale_price),
     sale_currency: source.sale_currency || "RUB", sale_where: source.sale_where || "",
+    color_category: source.color_category || "",
   };
   for (const key of [...TEXT_FIELDS, ...CARE_TEXT]) form[key] = source[key] || "";
   return { ...form, ...defaults };
@@ -334,7 +363,7 @@ export function payloadFromForm(form, { isNew }) {
     type: form.type, name, state: form.state, seasons: form.seasons,
     cat_risk: form.cat_risk,
     purchase_price: price, currency: form.currency, purchased_on: form.purchased_on || null,
-    availability: form.availability || null, role: form.role || null,
+    availability: form.availability || null, role: form.role || null, color_category: form.color_category || null,
     priority: form.state === "wishlist" && form.priority ? Number(form.priority) : null,
   };
   for (const key of TEXT_FIELDS) payload[key] = form[key].trim() || null;
@@ -383,7 +412,7 @@ export const seasonsText = (codes) => (codes.length === ALL_YEAR.length ? "кр�
 // field is shown on the card whatever they say. No cat_risk here: an empty one means "no risk".
 export const ITEM_FIELDS = [
   { key: "brand", label: "Бренд", kind: "text", max: 120 },
-  { key: "color", label: "Цвет", kind: "text", max: 80, hint: "словом или #rrggbb", types: WEARABLE },
+  { key: "color_category", label: "Цвет", kind: "color", types: WEARABLE },
   { key: "size", label: "Размер", kind: "text", max: 60, types: ["clothing", "shoes", "jewelry"] },
   { key: "material", label: "Материал", kind: "material", types: WEARABLE },
   { key: "composition", label: "Состав", kind: "long", max: 8000 },
@@ -506,7 +535,7 @@ export function today(date = new Date()) {
 
 export const FIELD_LABELS = {
   name: "Название", title: "Заголовок", type: "Тип вещи", brand: "Бренд", state: "Где она", condition: "Состояние",
-  color: "Цвет", seasons: "Сезоны", purchase_price: "Цена покупки", currency: "Валюта", purchased_on: "Дата покупки",
+  color: "Цвет", color_category: "Категория цвета", seasons: "Сезоны", purchase_price: "Цена покупки", currency: "Валюта", purchased_on: "Дата покупки",
   wear_notes: "Как носить", care_notes: "Уход", cat_risk: "Кот-риск", why_this: "Почему эта",
   usage_notes: "Как использую", availability: "Наличие", priority: "Приоритет", notes: "Заметки",
   composition: "Состав", volume: "Объём", opened_on: "Вскрыто", expires_on: "Годен до", areas: "Область",

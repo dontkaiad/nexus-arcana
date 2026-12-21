@@ -40,7 +40,7 @@ _ACTION_WORDS = {
     "link_change": "поправил ссылку на магазин", "routine_add": "добавил уход", "routine_change": "поправил уход",
 }
 _FIELD_WORDS = {
-    "name": "название", "type": "вид", "brand": "бренд", "color": "цвет", "size": "размер", "material": "материал",
+    "name": "название", "type": "вид", "brand": "бренд", "color": "оттенок", "color_category": "цвет", "size": "размер", "material": "материал",
     "seasons": "сезоны", "wear_notes": "как носить", "care_notes": "уход", "usage_notes": "как пользоваться",
     "why_this": "почему она", "replace_when": "когда заменить", "notes": "заметки", "priority": "приоритет",
     "title": "название", "scenario": "сценарий", "weather": "погода", "entries": "состав",
@@ -83,13 +83,15 @@ def _run(fn, *args, **kwargs):
 
 # ── actions (sync: the routes call them in a thread) ─────────────────────────
 
-def add_wishlist(user_id: str, *, name: str, type: str, color: Optional[str] = None, size: Optional[str] = None,
+def add_wishlist(user_id: str, *, name: str, type: str, color: Optional[str] = None,
+                 color_category: Optional[str] = None, size: Optional[str] = None,
                  why_this: Optional[str] = None, priority: Optional[int] = None, url: Optional[str] = None,
                  price: Optional[float] = None, currency: Optional[str] = None) -> Dict[str, Any]:
     name = line(name, "name")
     if not name:
         raise McpMemoryError(422, "bad_name", "name is empty")
-    values = {"name": name, "type": type, "color": line(color, "color"), "size": line(size, "size"),
+    values = {"name": name, "type": type, "color": line(color, "color"), "color_category": color_category,
+              "size": line(size, "size"),
               "why_this": line(why_this, "why_this"), "priority": priority}
     values = {k: v for k, v in values.items() if v is not None}
     similar = _run(repo.similar_items, user_id, name, type=type, color=values.get("color"))
@@ -369,8 +371,8 @@ def change_routine(user_id: str, routine_id: int, *, clear: Optional[List[str]] 
 
 def mark_bought(user_id: str, item_id: int, *, price: Optional[float] = None, currency: Optional[str] = None,
                 purchased_on: Optional[date] = None, size: Optional[str] = None,
-                color: Optional[str] = None) -> Dict[str, Any]:
-    values = _thing_values({"size": size, "color": color})
+                color: Optional[str] = None, color_category: Optional[str] = None) -> Dict[str, Any]:
+    values = _thing_values({"size": size, "color": color, "color_category": color_category})
     _money(values, price, currency)
     if purchased_on is not None:
         values["purchased_on"] = purchased_on

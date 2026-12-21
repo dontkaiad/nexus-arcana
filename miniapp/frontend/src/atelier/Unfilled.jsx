@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import { ALL_YEAR, AREAS, CURRENCIES, SEASONS, gapPatch, isBlank } from "./logic.js";
+import ColorPicker from "./ColorPicker.jsx";
 import Material from "./Material.jsx";
 import Select, { choices } from "./Select.jsx";
 import { ErrorNote, Field, Icon } from "./ui.jsx";
@@ -27,6 +28,8 @@ function Gap({ field, wishlist, materials, save }) {
   if (field.kind === "choice") {
     control = <Select label={field.label} wide value={value} placeholder="выбрать…" options={choices(field.options)}
       onChange={(next) => { setValue(next); send(next); }} />;
+  } else if (field.kind === "color") {
+    control = <ColorPicker label={field.label} value={value} onChange={(next) => { setValue(next); send(next); }} />;
   } else if (field.kind === "seasons") {
     control = (
       <>
@@ -63,7 +66,7 @@ function Gap({ field, wishlist, materials, save }) {
     <form className="inline-form gap" aria-label={field.label} noValidate onSubmit={(e) => { e.preventDefault(); send(); }}>
       {control}
       <ErrorNote>{error}</ErrorNote>
-      {field.kind !== "choice" && !isBlank(value)
+      {field.kind !== "choice" && field.kind !== "color" && !isBlank(value)
         ? <button type="submit" className="btn btn-fill" disabled={busy}>Сохранить</button> : null}
     </form>
   );

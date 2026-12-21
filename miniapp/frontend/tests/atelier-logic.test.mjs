@@ -297,7 +297,7 @@ test("empty fields depend on what the thing is and where it is", async () => {
   const L = await import("../src/atelier/logic.js");
   const keys = (over) => L.gapsOf(item(over)).map((f) => f.key);
   const owned = keys();
-  for (const key of ["color", "size", "seasons", "purchased_on", "condition", "purchase_price"]) assert.ok(owned.includes(key), key);
+  for (const key of ["color_category", "size", "seasons", "purchased_on", "condition", "purchase_price"]) assert.ok(owned.includes(key), key);
   for (const key of ["priority", "purchase_no", "volume", "expires_on", "availability", "cat_risk", "currency", "brand"]) {
     assert.ok(!owned.includes(key), key);              // the brand is filled in the fixture
   }
@@ -308,8 +308,9 @@ test("empty fields depend on what the thing is and where it is", async () => {
   assert.ok(serum.includes("volume") && serum.includes("availability") && serum.includes("composition"));
   assert.ok(!serum.includes("size") && !serum.includes("seasons") && !serum.includes("wear_notes"));
   assert.ok(!keys({ type: "accessory" }).includes("size"));
-  const filled = keys({ color: "синий", seasons: ["winter"], purchase_price: 0, notes: "есть" });
-  for (const key of ["color", "seasons", "purchase_price", "notes"]) assert.ok(!filled.includes(key), key);
+  const filled = keys({ color_category: "blue", seasons: ["winter"], purchase_price: 0, notes: "есть" });
+  for (const key of ["color_category", "seasons", "purchase_price", "notes"]) assert.ok(!filled.includes(key), key);
+  assert.ok(!owned.includes("color"));                 // the shade is optional: the card asks for the category
 });
 
 test("a look asks for the words around it; four seasons read as all year", async () => {
@@ -575,4 +576,22 @@ test("text blocks: a Markdown table becomes rows, bold stays marked, no HTML", (
 test("wishlist order: high, middle, not decided, low; newest first inside", () => {
   const rows = [{ id: 1, priority: 3 }, { id: 2, priority: null }, { id: 3, priority: 1 }, { id: 4, priority: 2 }, { id: 5 }];
   assert.deepEqual([...rows].sort(wishlistOrder).map((r) => r.id), [3, 4, 5, 2, 1]);
+});
+
+test("a colour category gives the swatch and leads the colour text; the shade follows", async () => {
+  const L = await import("../src/atelier/logic.js");
+  assert.equal(L.itemHex({ color_category: "black", color: "еле видная бордовая клетка" }), "#0B0C0A");
+  assert.equal(L.itemHex({ color_category: "multi" }), null);
+  assert.equal(L.itemHex({ color: "хаки" }), "#A9A77C");          // no category yet: the colour word
+  assert.equal(L.colorText({ color_category: "black", color: "чёрный, еле видная бордовая клетка" }),
+    "чёрный · чёрный, еле видная бордовая клетка");
+  assert.equal(L.colorText({ color_category: "black", color: "Чёрный" }), "чёрный");
+  assert.equal(L.colorText({ color_category: "graphite" }), "графит");
+  assert.equal(L.colorText({ color: "графит" }), "графит");
+  assert.equal(L.colorLabel("nope"), "");
+  const form = L.formFromItem({ name: "x", color_category: "petrol", color: "глубокий" });
+  assert.equal(form.color_category, "petrol");
+  assert.equal(L.payloadFromForm(form, { isNew: false }).payload.color_category, "petrol");
+  assert.equal(L.payloadFromForm({ ...form, color_category: "" }, { isNew: false }).payload.color_category, null);
+  assert.equal(new Set(L.COLOR_CATEGORIES.map(([code]) => code)).size, L.COLOR_CATEGORIES.length);
 });

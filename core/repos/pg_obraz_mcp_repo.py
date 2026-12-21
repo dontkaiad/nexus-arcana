@@ -52,7 +52,7 @@ _TARGET_FIELDS = ("category", "spec", "target_qty", "note", "type", "source_id",
 _ITEM_FIELDS = ("condition", "sale_price", "sale_currency", "sale_where")
 _LINK_FIELDS = ("qty", "manual", "excluded", "position")
 # what an agent may change in a thing (item_edit); the journal keeps the old value of each field it changed
-EDITABLE_ITEM_FIELDS = ("name", "type", "brand", "color", "size", "material", "seasons", "wear_notes", "care_notes",
+EDITABLE_ITEM_FIELDS = ("name", "type", "brand", "color", "color_category", "size", "material", "seasons", "wear_notes", "care_notes",
                         "usage_notes", "why_this", "replace_when", "notes", "priority",
                         # #443: the rest of a thing's own fields
                         "availability", "role", "composition", "volume", "opened_on", "expires_on", "areas",
@@ -67,7 +67,7 @@ _STATE_FIELDS = ("state", "condition", "purchased_on") + _RATE_FIELDS
 _LINK_ROW_FIELDS = ("shop", "url", "price", "currency", "checked_on", "promo_until", "verdict", "verdict_reason")
 _ROUTINE_FIELDS = ("name", "steps", "step_list", "periodicity", "notes", "schedule_kind", "every_n_days", "condition")
 _BOUGHT_FIELDS = ("state", "condition", "purchased_on", "purchase_price", "currency", "purchase_rate",
-                  "purchase_rate_date", "size", "color")
+                  "purchase_rate_date", "size", "color", "color_category")
 _LOOK_FIELDS = ("title", "scenario", "seasons", "weather", "notes", "source_id", "trust")
 
 
@@ -191,6 +191,8 @@ def edit_item(user_id: str, item_id: int, values: Dict[str, Any]) -> Dict[str, A
             raise repo.NotFound("item")
         item = repo.update_item(user_id, item_id, values, conn=c)
         keys = list(values) + (list(_RATE_FIELDS) if {"purchase_price", "currency", "purchased_on"} & set(values) else [])
+        if "color" in values and "color_category" not in values:      # an empty category follows the new text
+            keys.append("color_category")
         snapshot = {k: before._mapping[k] for k in keys}
         return {"item": item, "write_id": _journal(c, user_id, "item_edit", item_id, snapshot)}
 

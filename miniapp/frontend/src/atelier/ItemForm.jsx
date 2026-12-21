@@ -4,6 +4,7 @@ import {
   ALL_YEAR, AREAS, AVAILABILITY, CURRENCIES, CONDITIONS, PRIORITIES, ROLES, SEASONS, STATES, TYPES, addTags,
   formFromItem, payloadFromForm, showsCare, similarQuery,
 } from "./logic.js";
+import ColorPicker from "./ColorPicker.jsx";
 import Material from "./Material.jsx";
 import Select, { choices } from "./Select.jsx";
 import { ConfirmButton, ErrorNote, Field, Modal } from "./ui.jsx";
@@ -129,7 +130,9 @@ export default function ItemForm({ item, defaults, riskTags, materials, onClose,
         <Select label="Наличие" hint="для косметики и расходников" value={form.availability} onChange={choose("availability")}
           placeholder="не отслеживать" options={choices(AVAILABILITY, "не отслеживать")} />
         <Field label="Бренд"><input value={form.brand} onChange={set("brand")} maxLength={120} /></Field>
-        <Field label="Цвет" hint="словом или #rrggbb"><input value={form.color} onChange={set("color")} maxLength={80} /></Field>
+        <ColorPicker value={form.color_category} onChange={choose("color_category")}
+          hint={form.color_category ? undefined : "не выбран: возьму из оттенка при сохранении"} />
+        <Field label="Оттенок, узор" hint="как есть: «графит (асфальт)», «в бордовую клетку»"><input value={form.color} onChange={set("color")} maxLength={80} /></Field>
         <Field label="Размер"><input value={form.size} onChange={set("size")} maxLength={60} /></Field>
         <Material value={form.material} known={materials} onChange={choose("material")} />
         <Field label="Состав" hint="проценты, плотность" wide><textarea rows={2} value={form.composition} onChange={set("composition")} maxLength={8000} /></Field>

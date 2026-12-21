@@ -547,3 +547,22 @@ def test_a_measurement_with_a_unit_creates_its_type_and_the_undo_removes_both():
     assert post("/measurement", {"name": f"Шея {W}", "value": 36, "unit": "мм"}).status_code == 422
     assert post("/measurement", {"name": f"Шея {W}", "value": 36, "unit": "см"}).status_code == 200
     assert len(repo.list_measurements(MARK, known["id"])) == 1
+
+
+def test_a_colour_category_is_set_derived_and_put_back_by_undo():
+    wish = post("/wishlist", {"name": f"Худи {W}", "type": "clothing", "color": "бордо или тёмный хаки",
+                              "color_category": "olive"})
+    assert wish.status_code == 200, wish.text
+    assert repo.get_item(MARK, wish.json()["id"])["color_category"] == "olive"
+    assert post("/wishlist", {"name": f"Худи {W}", "type": "clothing", "color_category": "фуксия"}).status_code == 422
+    plain = thing(name=f"Майка {W}")
+    r = post("/item/edit", {"item_id": plain["id"], "color": "глубокий петроль"})
+    assert r.status_code == 200, r.text
+    assert repo.get_item(MARK, plain["id"])["color_category"] == "petrol"     # an empty category follows the text
+    post("/undo", {"undo_id": r.json()["undo_id"]})
+    back = repo.get_item(MARK, plain["id"])
+    assert (back["color"], back["color_category"]) == (None, None)
+    r = post("/item/edit", {"item_id": plain["id"], "color_category": "burgundy"})
+    assert r.status_code == 200 and repo.get_item(MARK, plain["id"])["color_category"] == "burgundy"
+    assert post("/item/edit", {"item_id": plain["id"], "clear": ["color_category"]}).status_code == 200
+    assert repo.get_item(MARK, plain["id"])["color_category"] is None
