@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { api, weatherNow } from "../api.js";
+import { api, todayNow } from "../api.js";
 import {
   OCCASIONS, WEATHERS, careDay, careWeek, fittingLooks, lookLines, nextBuy, offCalendar, randomLookNote, randomLookQuery, seasonOf,
   today, weatherCode,
@@ -37,7 +37,7 @@ function Line({ line, onSwap, onOpen }) {
 }
 
 /** The look for today: by season and the weather where she is, any owned thing of the same slot can replace one. */
-function TodayLook({ looks, items, weather, changed, onOpen }) {
+function TodayLook({ looks, items, weather, day, changed, onOpen }) {
   const code = weatherCode(weather);
   const [scenario, setScenario] = useState("");
   const [state, setState] = useState({ look: null, note: "", fallback: false, weatherKept: Boolean(code) });
@@ -57,9 +57,10 @@ function TodayLook({ looks, items, weather, changed, onOpen }) {
       }
       if (result.look) { setState({ look: result.look, note: randomLookNote(result), fallback: false, weatherKept }); return; }
       // every look that fits needs something to buy: take one anyway, its missing things are replaced from the wardrobe
-      const pool = fittingLooks(looks, { season, weather: code });
+      const pool = fittingLooks(looks, { season, weather: code, scenario: nextScenario });
       const chosen = pool.length ? pool[Math.floor(Math.random() * pool.length)] : null;
-      setState({ look: chosen, note: chosen ? "Чего нет, заменила похожим из твоего." : randomLookNote(result), fallback: true, weatherKept: false });
+      const none = nextScenario ? `Образа с поводом «${nextScenario}» нет. Добавь его в разделе «Гардероб» → «Образы».` : randomLookNote(result);
+      setState({ look: chosen, note: chosen ? "Чего нет, заменила похожим из твоего." : none, fallback: true, weatherKept: false });
     } catch (err) { setError(err.message); }
   }
   useEffect(() => { if (looks.length) pick(); }, [code, looks.length]);   // eslint-disable-line react-hooks/exhaustive-deps
@@ -71,8 +72,8 @@ function TodayLook({ looks, items, weather, changed, onOpen }) {
   async function wear() {
     setError("");
     try {
-      if (!swapped) await api(`/looks/${state.look.id}/wears`, { method: "POST", body: { worn_on: today() } });
-      else for (const id of shownIds) await api(`/items/${id}/wears`, { method: "POST", body: { worn_on: today() } });
+      if (!swapped) await api(`/looks/${state.look.id}/wears`, { method: "POST", body: { worn_on: day } });
+      else for (const id of shownIds) await api(`/items/${id}/wears`, { method: "POST", body: { worn_on: day } });
       setWorn(true); await changed();
     } catch (err) { setError(err.message); }
   }
@@ -140,8 +141,7 @@ function Steps({ routine, done, toggle }) {
 }
 
 /** Care of the day from the routines' schedules, with a week ahead; ticks are kept on this device for the day. */
-function Care({ routines }) {
-  const now = today();
+function Care({ routines, now }) {
   const [day, setDay] = useState(now);
   const [done, setDone] = useState(() => readDone(now));
   useEffect(() => { setDone(readDone(day)); }, [day]);
@@ -202,19 +202,28 @@ function NextBuy({ summary }) {
   );
 }
 
+/** «пн · 21 декабря» of her day; the server gives it in her time zone. */
+function dayTitle(iso) {
+  const [y, m, d] = iso.split("-").map(Number);
+  return new Intl.DateTimeFormat("ru-RU", { weekday: "short", day: "numeric", month: "long", timeZone: "UTC" })
+    .format(new Date(Date.UTC(y, m - 1, d))).replace(",", " ·");
+}
+
 export default function Today({ data, changed, onOpen }) {
-  const [weather, setWeather] = useState(undefined);       // undefined while asking, null when unknown
-  useEffect(() => { let alive = true; weatherNow().then((w) => { if (alive) setWeather(w); }); return () => { alive = false; }; }, []);
-  const date = new Intl.DateTimeFormat("ru-RU", { weekday: "short", day: "numeric", month: "long" }).format(new Date());
-  const over = [date.replace(",", " ·"), weather ? `${weather.temp > 0 ? "+" : ""}${Math.round(weather.temp)}° · ${weather.city}` : ""]
+  const [ctx, setCtx] = useState(undefined);              // undefined while asking; {today, weather} after
+  useEffect(() => { let alive = true; todayNow().then((c) => { if (alive) setCtx(c); }); return () => { alive = false; }; }, []);
+  const day = ctx?.today || today();
+  const weather = ctx?.weather || null;
+  const sign = (t) => (t > 0 ? `+${t}` : `${t}`);
+  const over = [dayTitle(day), weather ? `${sign(Math.round(weather.temp))}° · ${weather.description.toLowerCase()} · ${weather.city}` : ""]
     .filter(Boolean).join(" · ");
   const owned = data.items.filter((i) => i.state === "owned");
   return (
     <>
       <PageTitle over={over}>Сегодня</PageTitle>
-      {weather === undefined ? <p className="muted" role="status">Смотрю погоду…</p>
-        : <TodayLook looks={data.looks} items={owned} weather={weather} changed={changed} onOpen={onOpen} />}
-      <Care routines={data.routines} />
+      {ctx === undefined ? <p className="muted" role="status">Смотрю погоду там, где ты…</p>
+        : <TodayLook looks={data.looks} items={owned} weather={weather} day={day} changed={changed} onOpen={onOpen} />}
+      <Care key={day} routines={data.routines} now={day} />
       <NextBuy summary={data.summary} />
     </>
   );

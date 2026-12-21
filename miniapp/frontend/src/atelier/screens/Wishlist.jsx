@@ -1,8 +1,9 @@
 import React, { useState } from "react";
 import { api } from "../api.js";
-import { PRIORITIES, costText, pagesOf, shopFromUrl, sumText, totalOf, wishlistOrder } from "../logic.js";
-import { Empty, ErrorNote, Icon, PageTitle, SectionTitle, SubNav } from "../ui.jsx";
-import { Gap } from "./Overview.jsx";
+import { PRIORITIES, costText, shopFromUrl, shortageText, splitPlan, sumText, targetLabel, totalOf, wishGroups, wishlistOrder } from "../logic.js";
+import Target, { DoneTarget } from "../Target.jsx";
+import TargetForm from "../TargetForm.jsx";
+import { Empty, ErrorNote, Icon, PageTitle } from "../ui.jsx";
 import { ItemRow } from "./Items.jsx";
 
 /** Candidates decided against: kept so they are not picked up again. */
@@ -34,20 +35,30 @@ const KINDS = [
   { key: "supplies", title: "Уход и расходники", types: ["care", "hygiene", "perfume"] },
 ];
 
-/** One wished thing: its row, its shops, and «Купила», which moves it to the things she has (dated today). */
-/** Open plan points first, one line each: what is missing and what waits for it here. */
-function PlanGaps({ targets }) {
-  const open = targets.filter((t) => t.have < t.target_qty);
-  if (!open.length) return null;
+/** A plan point with what waits for it: how many are missing, and its counting and note one tap away. */
+function PlanGroup({ group, allItems, selectedId, onSelect, changed, onEdit }) {
+  const [open, setOpen] = useState(false);
+  const { target, wishes } = group;
   return (
-    <section className="panel" aria-label="Не хватает по плану">
-      <SectionTitle aside={<a className="meta" href="#/plan">весь план</a>}>Не хватает по плану</SectionTitle>
-      {open.slice(0, 6).map((target) => <Gap key={target.id} target={target} />)}
-      {open.length > 6 ? <a className="more" href="#/plan">Ещё пунктов: {open.length - 6}</a> : null}
-    </section>
+    <div className="plan-group">
+      <div className="plan-group-head">
+        <button type="button" className="line-btn grow" aria-expanded={open} onClick={() => setOpen(!open)}>
+          <Icon name={open ? "down" : "right"} size={18} />
+          <span className="grow min0 line-name">{targetLabel(target)}</span>
+          <span className="badge nowrap">{shortageText(target)}</span>
+        </button>
+        <button type="button" className="icon-btn" aria-label={`Править пункт «${targetLabel(target)}»`} onClick={() => onEdit(target)}>
+          <Icon name="edit" size={18} />
+        </button>
+      </div>
+      {open ? <Target target={target} items={allItems} changed={changed} onOpen={onSelect} /> : null}
+      {wishes.map((item) => <Wish key={item.id} item={item} selectedId={selectedId} onSelect={onSelect} changed={changed} />)}
+      {!wishes.length ? <p className="muted">В вишлисте под этот пункт пока ничего.</p> : null}
+    </div>
   );
 }
 
+/** One wished thing: its row, its shops, and «Купила», which moves it to the things she has (dated today). */
 function Wish({ item, selectedId, onSelect, changed }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -76,37 +87,45 @@ function Wish({ item, selectedId, onSelect, changed }) {
   );
 }
 
-export default function Wishlist({ items, total, rejected, targets = [], selectedId, onSelect, onAdd, onReset, changed }) {
+/** «Купить»: the wishlist laid out by the plan. Each unmet plan point with the wishes it waits for, then the wishes
+ *  outside the plan; care and supplies apart; met points folded; things decided against at the end. */
+export default function Wishlist({ items, total, rejected, targets = [], allItems = [], filtered = false, selectedId, onSelect, onAdd, onReset, changed }) {
   const sorted = [...items].sort(wishlistOrder);
   const shown = totalOf(sorted);
   const unpriced = shown.unpriced;
   const [closed, setClosed] = useState({ supplies: true });
+  const [doneOpen, setDoneOpen] = useState(false);
+  const [form, setForm] = useState(null);                 // {target} to edit, {type} to create
+  const { done } = splitPlan(targets);
+  const saved = async () => { setForm(null); await changed(); };
+  const edit = (target) => setForm({ target });
+  const actions = (
+    <span className="row nowrap">
+      <button type="button" className="btn btn-line" onClick={() => setForm({ type: "clothing" })}><Icon name="plus" size={18} /> Пункт плана</button>
+      <button type="button" className="btn btn-fill only-desktop" onClick={() => onAdd({ state: "wishlist" })}><Icon name="plus" size={18} /> В вишлист</button>
+    </span>
+  );
 
   return (
     <>
-      <PageTitle action={<button type="button" className="btn btn-fill only-desktop" onClick={() => onAdd({ state: "wishlist" })}><Icon name="plus" size={18} /> В вишлист</button>}>
+      <PageTitle over={sorted.length ? `${sorted.length} в вишлисте · ${sumText(shown)}${unpriced ? ` · без цены: ${unpriced}` : ""}` : undefined} action={actions}>
         Купить
       </PageTitle>
-      <SubNav label="Купить" pages={pagesOf("buy")} current="wishlist" />
-      <PlanGaps targets={targets} />
-      {total === 0 ? (
-        <Empty title="Вишлист пока пуст"
+      {total === 0 && !targets.length ? (
+        <Empty title="Пока нечего покупать"
           action={<button type="button" className="btn btn-fill" onClick={() => onAdd({ state: "wishlist" })}>Добавить первую вещь</button>}>
-          Сюда складывается то, что хочется купить: с приоритетом, ценой и ссылками.
+          Сюда складывается то, что хочется купить, по пунктам плана: сколько чего нужно и что под это присмотрено.
         </Empty>
       ) : (
         <>
-          <section className="panel total" aria-label="Суммарная стоимость">
-            <div className="label">Суммарная стоимость</div>
-            <div className="metric-value accent">{sumText(shown)}</div>
-            <div className="metric-note">позиций: {sorted.length}{unpriced ? ` · без цены: ${unpriced}` : ""}</div>
-          </section>
-          {sorted.length === 0 ? (
+          {sorted.length === 0 && filtered ? (
             <Empty title="Ничего не нашлось" action={<button type="button" className="btn btn-line" onClick={onReset}>Сбросить фильтры</button>} />
           ) : (
             KINDS.map((kind) => {
               const own = sorted.filter((item) => kind.types.includes(item.type));
-              if (!own.length) return null;
+              const plan = targets.filter((t) => kind.types.includes(t.type) || (kind.key === "capsule" && !t.type));
+              const { groups, rest } = wishGroups(own, plan, { filtered });
+              if (!own.length && !groups.length) return null;
               const open = !closed[kind.key];
               return (
                 <section key={kind.key} className="wish-kind" aria-label={kind.title}>
@@ -118,16 +137,38 @@ export default function Wishlist({ items, total, rejected, targets = [], selecte
                   </button>
                   {open ? (
                     <div className="rows">
-                      {own.map((item) => <Wish key={item.id} item={item} selectedId={selectedId} onSelect={onSelect} changed={changed} />)}
+                      {groups.map((group) => (
+                        <PlanGroup key={group.target.id} group={group} allItems={allItems} selectedId={selectedId} onSelect={onSelect}
+                          changed={changed} onEdit={edit} />
+                      ))}
+                      {rest.length ? (
+                        <div className="plan-group">
+                          {groups.length ? <div className="label sub-label">Вне плана</div> : null}
+                          {rest.map((item) => <Wish key={item.id} item={item} selectedId={selectedId} onSelect={onSelect} changed={changed} />)}
+                        </div>
+                      ) : null}
                     </div>
                   ) : null}
                 </section>
               );
             })
           )}
+          {done.length ? (
+            <section className="wish-kind" aria-label="Закрыто по плану">
+              <button type="button" className="line-btn" aria-expanded={doneOpen} onClick={() => setDoneOpen(!doneOpen)}>
+                <Icon name={doneOpen ? "down" : "right"} size={18} />
+                <span className="grow line-name">Закрыто по плану</span>
+                <span className="meta">{done.length}</span>
+              </button>
+              {doneOpen ? done.map((target) => (
+                <DoneTarget key={target.id} target={target} items={allItems} changed={changed} onOpen={onSelect} onEdit={edit} />
+              )) : null}
+            </section>
+          ) : null}
         </>
       )}
       <Rejected items={rejected} onSelect={onSelect} />
+      {form ? <TargetForm target={form.target} type={form.type} onClose={() => setForm(null)} onSaved={saved} /> : null}
     </>
   );
 }

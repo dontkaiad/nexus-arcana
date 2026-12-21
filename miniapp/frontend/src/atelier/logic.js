@@ -1001,7 +1001,10 @@ export function swapOptions(item, items) {
   const slot = slotOf(item);
   const own = atHand(item) ? [item] : [];
   if (!slot) return own;
-  const others = items.filter((i) => i.id !== item.id && atHand(i) && slotOf(i) === slot)
+  // a belt stands in only for a belt, a chain for a chain: jewellery and accessories share a slot by their first word
+  const kind = (i) => fold(i.name).split(/[\s,]+/)[0].slice(0, 5);
+  const narrow = slot === "аксессуар" || slot === "украшение";
+  const others = items.filter((i) => i.id !== item.id && atHand(i) && slotOf(i) === slot && (!narrow || kind(i) === kind(item)))
     .sort((a, b) => a.name.localeCompare(b.name, "ru"));
   return [...own, ...others];
 }
@@ -1011,7 +1014,7 @@ export function lookLines(look, items, picks = {}) {
   const byId = new Map(items.map((i) => [i.id, i]));
   return look.entries.map((entry, index) => {
     const original = entry.item ? byId.get(entry.item.id) || entry.item : null;
-    if (!original) return { key: index, slot: "", original: null, options: [], shown: null, text: entry.free_text || "", missing: true };
+    if (!original) return { key: index, slot: "", original: null, options: [], shown: null, text: entry.free_text || "", missing: !entry.free_text };
     const options = swapOptions(original, items);
     const shown = options.length ? options[(picks[index] || 0) % options.length] : null;
     return { key: index, slot: slotOf(original), original, options, shown, text: "", missing: !shown,
@@ -1034,9 +1037,18 @@ export function weatherCode(weather) {
   return weather.temp <= 24 ? "warm" : "hot";
 }
 
-/** Looks that fit the season and the weather, as the server matches them; with none for the weather, those of the season. */
-export function fittingLooks(looks, { season = "", weather = "" } = {}) {
-  const bySeason = looks.filter((l) => !season || !l.seasons?.length || l.seasons.includes(season));
+/** Whether a look's own words name the occasion: «урбекс» finds «Урбекс», «бар» finds «Панк-бар». */
+export function namesOccasion(look, occasion) {
+  const words = fold(occasion).split(/\s+/).filter(Boolean);
+  if (!words.length) return true;
+  const text = fold([look.title, look.scenario, look.notes].filter(Boolean).join(" "));
+  return words.every((w) => text.includes(w.length > 4 ? w.slice(0, w.length - 2) : w));
+}
+
+/** Looks that fit the occasion, the season and the weather, as the server matches them; with none for the weather,
+ *  those of the season. An occasion is never dropped: with no look for it the list is empty. */
+export function fittingLooks(looks, { season = "", weather = "", scenario = "" } = {}) {
+  const bySeason = looks.filter((l) => (!season || !l.seasons?.length || l.seasons.includes(season)) && namesOccasion(l, scenario));
   if (!weather) return bySeason;
   const words = WEATHER_WORDS[weather] || [];
   const byWeather = bySeason.filter((l) => {
@@ -1109,7 +1121,7 @@ export const offCalendar = (routines) => routines.filter((r) => r.schedule_kind 
 export const SECTIONS = [
   { code: "today", href: "#/", title: "Сегодня", icon: "today", pages: [["today", "#/", "Сегодня"]] },
   { code: "wardrobe", href: "#/items", title: "Гардероб", icon: "items", pages: [["items", "#/items", "Вещи"], ["looks", "#/looks", "Образы"]] },
-  { code: "buy", href: "#/wishlist", title: "Купить", icon: "buy", pages: [["wishlist", "#/wishlist", "Что купить"], ["plan", "#/plan", "План"]] },
+  { code: "buy", href: "#/wishlist", title: "Купить", icon: "buy", pages: [["wishlist", "#/wishlist", "Что купить"]] },
   { code: "me", href: "#/me", title: "Я", icon: "profile",
     pages: [["profile", "#/profile", "Профиль"], ["routines", "#/routines", "Рутины"], ["summary", "#/summary", "Сводка"], ["guides", "#/guides", "Гайды"]] },
 ];
@@ -1117,7 +1129,7 @@ export const SECTIONS = [
 const EXTRA_PAGES = { me: "me", import: "me" };
 export const SCREENS = [...SECTIONS.flatMap((s) => s.pages.map(([code]) => code)), ...Object.keys(EXTRA_PAGES)];
 // old addresses from before the four sections keep working
-export const OLD_SCREENS = { overview: "today" };
+export const OLD_SCREENS = { overview: "today", plan: "wishlist" };
 
 /** The section a screen belongs to. */
 export function sectionOf(screen) {
@@ -1135,4 +1147,24 @@ export function nextBuy(summary) {
   const wishes = (summary.missing?.wishlist || []).filter((i) => CAPSULE_TYPES.includes(i.type));
   const item = wishes.find((i) => targetOf.has(i.id)) || wishes[0];
   return item ? { item, target: targetOf.get(item.id) || null } : null;
+}
+
+
+/** The wishlist laid out by the plan: each unmet point with the wishes it waits for, then the wishes no point waits for.
+ *  Points whose wishes come first in the wishlist's own order lead; points with nothing wished follow (unless `filtered`,
+ *  then they are left out). `wishes` are already sorted. */
+export function wishGroups(wishes, targets, { filtered = false } = {}) {
+  const open = targets.filter((t) => t.have < t.target_qty);
+  const rank = new Map(wishes.map((w, i) => [w.id, i]));
+  const claimed = new Set();
+  const groups = open.map((target) => {
+    const own = (target.buy || []).map((b) => b.id).filter((id) => rank.has(id) && !claimed.has(id));
+    own.forEach((id) => claimed.add(id));
+    return { target, wishes: own.sort((a, b) => rank.get(a) - rank.get(b)).map((id) => wishes[rank.get(id)]) };
+  });
+  const first = (g) => (g.wishes.length ? rank.get(g.wishes[0].id) : Infinity);
+  return {
+    groups: groups.filter((g) => g.wishes.length || !filtered).sort((a, b) => first(a) - first(b)),
+    rest: wishes.filter((w) => !claimed.has(w.id)),
+  };
 }

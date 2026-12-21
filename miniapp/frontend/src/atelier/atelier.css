@@ -426,3 +426,14 @@ a.chip { color: var(--text); white-space: nowrap; }
   .side-filters { display: flex; flex-direction: column; gap: 16px; border-top: 1px solid var(--line-2); padding-top: 18px; }
   .card-col-head { display: flex; align-items: center; justify-content: space-between; margin: -12px -8px 0 0; }
 }
+
+/* reading pages: one column of text, no ragged card grid; panels side by side keep their own height */
+.columns { align-items: flex-start; }
+.profile-grid { grid-template-columns: minmax(0, 1fr); max-width: 820px; }
+.routine-group .coverage { display: flex; flex-direction: column; max-width: 820px; }
+.routine .prewrap { color: var(--muted); font-size: 14px; }
+.plan-group { display: flex; flex-direction: column; gap: 4px; padding: 10px 0 14px; border-bottom: 1px solid var(--line); }
+.plan-group:last-child { border-bottom: 0; }
+.plan-group-head { display: flex; align-items: center; gap: 8px; }
+.plan-group .target { padding: 8px 0 8px 26px; }
+@media (min-width: 1100px) { .page-title .row { gap: 10px; } }

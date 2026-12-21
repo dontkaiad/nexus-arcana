@@ -46,7 +46,7 @@ export function Gap({ target }) {
   const name = target.spec ? `${target.category}: ${target.spec}` : target.category;
   const next = target.buy?.[0];
   return (
-    <a className="line-btn" href="#/plan">
+    <a className="line-btn" href="#/wishlist">
       <span className="grow min0">
         <span className="line-name">{name}</span>
         {next ? <span className="line-sub">купить: {next.name}</span> : null}
@@ -106,7 +106,7 @@ export default function Overview({ summary, onOpen, onAdd }) {
             <Panel title="Чего не хватает">
               {unmet.slice(0, 6).map((target) => <Gap key={target.id} target={target} />)}
               {targets.length && !unmet.length ? <p className="muted">По плану гардероба всё есть.</p> : null}
-              <a className="more" href="#/plan">{!targets.length ? "Составить план гардероба"
+              <a className="more" href="#/wishlist">{!targets.length ? "Составить план гардероба"
                 : unmet.length > 6 ? `Весь план: ещё ${unmet.length - 6}` : "Весь план"}</a>
               {targets.length && toBuy.length ? <div className="label sub-label">Купить следующим</div> : null}
               {toBuy.length ? toBuy.slice(0, 5).map((item) => (

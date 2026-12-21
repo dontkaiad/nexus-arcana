@@ -81,18 +81,7 @@ export async function loadImport() {
   return { sources: sources.sources, rows: staging.rows, coverage, conflicts: conflicts.conflicts };
 }
 
-/** The weather where the owner is now (the Mini App's widget, same login): null when it cannot be read. */
-export async function weatherNow() {
-  const stop = new AbortController();
-  const timer = setTimeout(() => stop.abort(), 4000);         // the look does not wait longer than that for the weather
-  try {
-    const response = await fetch("/api/weather", { credentials: "same-origin", signal: stop.signal });
-    if (!response.ok) return null;
-    const data = await response.json();
-    return data && !data.error ? data : null;
-  } catch {
-    return null;
-  } finally {
-    clearTimeout(timer);
-  }
+/** Her day where she is: {today, tz_offset, weather}; the weather is null when unknown. Null when the call fails. */
+export async function todayNow() {
+  try { return await api("/today"); } catch { return null; }
 }

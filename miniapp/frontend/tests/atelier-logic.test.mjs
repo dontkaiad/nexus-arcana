@@ -632,7 +632,8 @@ test("a look's lines: a thing to buy is replaced from the wardrobe, a pick cycle
   const [first, second] = lookLines(look, [tee, tank]);
   assert.equal(first.shown.id, 2);
   assert.ok(first.swapped);
-  assert.equal(second.missing, true);
+  assert.equal(second.missing, false);                    // a line of free text is a note, not a missing thing
+  assert.equal(second.text, "одна цепь");
   assert.equal(lookLines(look, [tee, tank], { 0: 1 })[0].shown.id, 1);
 });
 
@@ -681,10 +682,11 @@ test("the care calendar: daily every day, every N days on a rhythm, weekly on Su
 
 test("four sections hold every screen", () => {
   assert.equal(SECTIONS.length, 4);
-  for (const screen of ["items", "looks", "wishlist", "plan", "profile", "routines", "guides", "summary", "me", "import"]) {
+  for (const screen of ["items", "looks", "wishlist", "profile", "routines", "guides", "summary", "me", "import"]) {
     assert.ok(SCREENS.includes(screen), screen);
   }
-  assert.equal(sectionOf("plan"), "buy");
+  assert.equal(sectionOf("wishlist"), "buy");
+  assert.ok(!SCREENS.includes("plan"));                  // the plan lives inside «Купить» now
   assert.equal(sectionOf("import"), "me");
   assert.equal(sectionOf("looks"), "wardrobe");
 });
@@ -704,4 +706,42 @@ test("buy next: what the plan waits for first, in the server's order; care is ne
   assert.equal(got.target.id, 15);
   assert.equal(nextBuy({ targets: [], missing: { wishlist: [cream, free] } }).item.id, 9);
   assert.equal(nextBuy({ targets: [], missing: { wishlist: [cream] } }), null);
+});
+
+
+test("a belt stands in for a belt, not a tie; clothes swap within their slot", async () => {
+  const { swapOptions } = await import("../src/atelier/logic.js");
+  const belt = item({ id: 1, type: "accessory", name: "Ремень с люверсами", state: "wishlist" });
+  const tie = item({ id: 2, type: "accessory", name: "Галстук бордо" });
+  const belt2 = item({ id: 3, type: "accessory", name: "Ремень гладкий" });
+  assert.deepEqual(swapOptions(belt, [tie, belt2]).map((i) => i.id), [3]);
+  assert.deepEqual(swapOptions(belt, [tie]).map((i) => i.id), []);
+});
+
+test("an occasion is kept when nothing for it is wearable: urbex never turns into an interview", async () => {
+  const { fittingLooks, namesOccasion } = await import("../src/atelier/logic.js");
+  const urbex = { id: 7, title: "Урбекс", scenario: "Урбекс", seasons: [] };
+  const work = { id: 13, title: "Работа, собеседование", scenario: "", seasons: [] };
+  const bar = { id: 9, title: "Панк-бар", scenario: "", seasons: [] };
+  assert.deepEqual(fittingLooks([urbex, work], { scenario: "урбекс" }).map((l) => l.id), [7]);
+  assert.deepEqual(fittingLooks([work], { scenario: "урбекс" }), []);
+  assert.ok(namesOccasion(bar, "бар"));
+  assert.ok(namesOccasion(work, "работа"));
+  assert.ok(namesOccasion(work, ""));
+});
+
+test("the wishlist by the plan: points with wishes lead in the wishlist's order, the rest is outside the plan", async () => {
+  const { wishGroups } = await import("../src/atelier/logic.js");
+  const boots = { id: 85, name: "Ботинки" }, jeans = { id: 77, name: "Джинсы" }, scarf = { id: 9, name: "Шарф" };
+  const targets = [
+    { id: 10, have: 1, target_qty: 2, buy: [{ id: 77 }] },
+    { id: 15, have: 1, target_qty: 6, buy: [{ id: 85 }] },
+    { id: 21, have: 0, target_qty: 2, buy: [] },
+    { id: 30, have: 3, target_qty: 3, buy: [{ id: 9 }] },               // met: not a group, its wish is outside
+  ];
+  const { groups, rest } = wishGroups([boots, jeans, scarf], targets);
+  assert.deepEqual(groups.map((g) => g.target.id), [15, 10, 21]);
+  assert.deepEqual(groups[0].wishes.map((w) => w.id), [85]);
+  assert.deepEqual(rest.map((w) => w.id), [9]);
+  assert.deepEqual(wishGroups([boots], targets, { filtered: true }).groups.map((g) => g.target.id), [15]);
 });

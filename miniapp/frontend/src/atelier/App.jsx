@@ -12,7 +12,6 @@ import Items from "./screens/Items.jsx";
 import Looks from "./screens/Looks.jsx";
 import Me from "./screens/Me.jsx";
 import Overview from "./screens/Overview.jsx";
-import Plan from "./screens/Plan.jsx";
 import Profile from "./screens/Profile.jsx";
 import Routines from "./screens/Routines.jsx";
 import Today from "./screens/Today.jsx";
@@ -151,13 +150,12 @@ export default function App() {
     content = <Overview summary={data.summary} items={data.items} changed={reload} onOpen={setSelected} onAdd={add} />;
   } else if (screen === "me") {
     content = <Me data={data} />;
-  } else if (screen === "plan") {
-    content = <Plan targets={data.summary.targets || []} items={data.items} changed={reload} onOpen={setSelected} />;
   } else if (screen === "items") {
     content = <Items key={group} items={visible} total={pool.length} group={group} filtered={hasFilters(chosen) || seasonOn}
       selectedId={shownId} onSelect={setSelected} onAdd={add} onReset={resetFilters} />;
   } else if (screen === "wishlist") {
-    content = <Wishlist items={visible} total={pool.length} rejected={data.rejected.filter((i) => matches(i, active))} targets={data.summary.targets || []}
+    content = <Wishlist items={visible} total={pool.length} rejected={data.rejected.filter((i) => matches(i, active))} targets={data.summary.targets || []} allItems={data.items}
+      filtered={hasFilters(chosen) || seasonOn}
       selectedId={shownId} onSelect={setSelected} onAdd={add} onReset={resetFilters} changed={reload} />;
   } else if (screen === "profile") {
     content = <Profile sections={data.profile} measureTypes={data.measureTypes} measurements={data.measurements} changed={reload} />;

@@ -358,6 +358,18 @@ async def summary(user_id: str = Depends(_owner)) -> Dict[str, Any]:
     return await _run(repo.summary, user_id)
 
 
+@router.get("/obraz/today")
+async def today_context(user_id: str = Depends(_owner), tg_id: int = Depends(current_user_id)) -> Dict[str, Any]:
+    """Her day where she is: the date in her time zone (Nexus's `tz_`) and the weather of her city, for «Сегодня»."""
+    from miniapp.backend.routes.weather import weather_without_tip
+    today, offset = await today_user_tz(tg_id)
+    try:
+        weather = await asyncio.wait_for(weather_without_tip(tg_id), timeout=8)
+    except Exception:                                    # the weather is a hint: the screen works without it
+        weather = None
+    return {"today": today.isoformat(), "tz_offset": offset, "weather": weather}
+
+
 @router.get("/obraz/look-cost")
 async def look_cost(ids: List[int] = Query(...), user_id: str = Depends(_owner)) -> Dict[str, Any]:
     return await _run(repo.look_cost, user_id, ids)
