@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import re
 import sqlite3
 import time
 from typing import Any, List, Optional
@@ -410,13 +411,27 @@ async def weather_without_tip(tg_id: int) -> Optional[dict]:
     if cached and not cached.get("error"):
         return {k: cached[k] for k in keep if k in cached}
     user_id = (await get_user_id(tg_id)) or ""
-    city = await _resolve_city_from_memory(tg_id, user_id)
-    if not city:
-        tz_mems = await _memory_repo.find_by_exact_key(f"tz_{tg_id}", user_id)
-        tz_raw = tz_mems[0].fact if tz_mems else ""
-        city = TZ_TO_CITY.get((tz_raw or "Europe/Moscow").strip(), "Moscow")
-    data = await _fetch_openmeteo(city)
-    return {k: data[k] for k in keep if k in data} if data else None
+    found = await _resolve_city_from_memory(tg_id, user_id)
+    tz_mems = await _memory_repo.find_by_exact_key(f"tz_{tg_id}", user_id)
+    tz_raw = tz_mems[0].fact if tz_mems else ""
+    by_tz = TZ_TO_CITY.get((tz_raw or "Europe/Moscow").strip(), "Moscow")
+    # a memory fact often comes whole («Кай: живёт в Санкт-Петербурге»): a known city inside it is the city; when
+    # nothing geocodes, the time zone's city stands in, so the screen gets the weather without a model call
+    for city in dict.fromkeys(c for c in (_city_in_text(found), found, by_tz) if c):
+        data = await _fetch_openmeteo(city)
+        if data:
+            return {k: data[k] for k in keep if k in data}
+    logger.warning("atelier weather[%s]: no city geocoded", tg_id)
+    return None
+
+
+def _city_in_text(text: Optional[str]) -> Optional[str]:
+    """The first known Russian city named anywhere in a text («…живёт в Санкт-Петербурге» → «Санкт-Петербург»)."""
+    for word in re.findall(r"[\w-]+", (text or "").lower()):
+        for prefix, canonical in _CITY_PREFIXES:
+            if word.startswith(prefix):
+                return canonical
+    return None
 
 
 @router.get("/weather/debug")

@@ -1090,6 +1090,12 @@ export function slotOf(item) {
 /** Owned and worn now: not in repair, not being sold, not a keepsake. */
 export const atHand = (item) => item.state === "owned" && (!item.condition || item.condition === "in_use");
 
+/** What a thing is, by its first noun: «Кожаные перчатки…» and «Перчатки без пальцев…» are both «перча». */
+export function thingKind(item) {
+  const words = fold(item?.name).split(/[\s,()«»:]+/).filter(Boolean);
+  return (words.find((w) => !/(ые|ый|ая|ое|ий|ой|яя|ее|ие)$/.test(w)) || words[0] || "").slice(0, 5);
+}
+
 /** The things that can stand in for `item` today, the thing itself first when it is at hand. */
 export function swapOptions(item, items) {
   const slot = slotOf(item);
@@ -1097,10 +1103,7 @@ export function swapOptions(item, items) {
   if (!slot) return own;
   // a belt stands in only for a belt, gloves for gloves: jewellery and accessories share a slot by their first noun
   // («Кожаные перчатки…» and «Перчатки без пальцев…» are both gloves: words like «кожаные», «бордовый» are skipped)
-  const kind = (i) => {
-    const words = fold(i.name).split(/[\s,()«»]+/).filter(Boolean);
-    return (words.find((w) => !/(ые|ый|ая|ое|ий|ой|яя|ее|ие)$/.test(w)) || words[0] || "").slice(0, 5);
-  };
+  const kind = thingKind;
   const narrow = slot === "аксессуар" || slot === "украшение";
   const others = items.filter((i) => i.id !== item.id && atHand(i) && slotOf(i) === slot && (!narrow || kind(i) === kind(item)))
     .sort((a, b) => a.name.localeCompare(b.name, "ru"));
@@ -1179,10 +1182,12 @@ export function lookLines(look, items, picks = {}, weather = null) {
       return;
     }
     const slot = slotOf(original);
-    const same = CHOICE_SLOTS.has(slot) ? bySlot.get(slot) : null;
+    // two shirts are a choice too («хаки или чёрная рубашка»); a shirt under a sweatshirt is a layer
+    const group = CHOICE_SLOTS.has(slot) ? slot : slot === "верх" ? `верх:${thingKind(original)}` : "";
+    const same = group ? bySlot.get(group) : null;
     if (same) { same.alternatives.push(original); return; }
     const line = { key: index, slot, original, alternatives: [], text: "" };
-    if (CHOICE_SLOTS.has(slot)) bySlot.set(slot, line);
+    if (group) bySlot.set(group, line);
     lines.push(line);
   });
   const rough = roughLook(look);
@@ -1209,11 +1214,19 @@ export function lookLines(look, items, picks = {}, weather = null) {
     for (const thing of own) {
       for (const other of swapOptions(thing, items)) if (fits(other) && !options.some((o) => o.id === other.id)) options.push(other);
     }
-    const ordered = [...options.filter((o) => own.includes(o)), ...dryFirst(options.filter((o) => !own.includes(o)))];
+    let ordered = [...options.filter((o) => own.includes(o)), ...dryFirst(options.filter((o) => !own.includes(o)))];
+    // the cold asks for its own outer layer (First or the coat at −6): a look's lighter jacket gives way, but not on a
+    // rough day, where the look itself says what goes (no leather at a fire)
+    let byWeather = false;
+    if (line.slot === "слой" && rule?.layer && !rough && !ordered.some((o) => rule.layer.test(fold(o.name)) && own.includes(o))) {
+      const warm = atHandOf("слой", rule.layer);
+      if (warm.length) { ordered = [...warm, ...ordered.filter((o) => !warm.includes(o))]; byWeather = true; }
+    }
     const shown = ordered.length ? ordered[(picks[line.key] || 0) % ordered.length] : null;
     return { ...line, options: ordered, shown, missing: !shown, merged: line.alternatives.length > 0,
       swapped: Boolean(shown && !own.some((o) => o.id === shown.id)),
-      wetNote: Boolean(shown && wet && soaks(line.original)) };
+      wetNote: Boolean(shown && wet && soaks(line.original)),
+      weatherNote: Boolean(byWeather && shown && rule.layer.test(fold(shown.name))) };
   }).concat(added.map(({ key, slot, words }) => {
     const options = atHandOf(slot, words);
     const shown = options.length ? options[(picks[key] || 0) % options.length] : null;
@@ -1297,11 +1310,52 @@ export function routineDue(routine, iso) {
   return false;
 }
 
+// the routine of her period days: it never falls on a day by itself, the «месячные» switch on «Сегодня» turns it on
+// (`attrs.on_since`, the day it was turned on), until a cycle calendar does it
+const PERIOD = /месячн/;
+export const periodRoutine = (routines) => routines.find((r) => r.schedule_kind === "rare" && PERIOD.test(fold(r.name))) || null;
+export const periodOn = (routine, iso) => Boolean(routine?.attrs?.on_since && (!iso || routine.attrs.on_since <= iso));
+const STEP_PART = /^(утро|утром|день|днём|днем|вечер|вечером|на ночь|ночь)\s*:\s*/i;
+const PART_OF = { утро: "утро", утром: "утро", день: "день", днём: "день", днем: "день", вечер: "вечер", вечером: "вечер", "на ночь": "вечер", ночь: "вечер" };
+
+/** The period routine split into the parts of the day by its steps' «Утро:», «День:», «Вечер:», «На ночь:»; a step
+ * without one goes to the day. Each part is the same routine with its own steps, so ticks keep their step numbers. */
+export function periodParts(routine) {
+  const byPart = new Map();
+  routine.steps.forEach((step, index) => {
+    const found = String(step.text || "").match(STEP_PART);
+    const part = found ? PART_OF[found[1].toLowerCase()] : "день";
+    const rest = found ? step.text.slice(found[0].length) : step.text;
+    const text = found && /ноч/.test(found[1].toLowerCase()) ? `На ночь: ${rest}` : rest;
+    if (!byPart.has(part)) byPart.set(part, []);
+    byPart.get(part).push({ ...step, order: step.order ?? index + 1, text });
+  });
+  return [...byPart].map(([part, steps]) => ({ part, routine: { ...routine, steps } }));
+}
+
 const PARTS = ["утро", "день", "вечер", "по графику"];
-/** The day's care: routines due that day, grouped by part of the day in order. */
+/** The day's care: routines due that day, grouped by part of the day in order; on a period day (the switch on since
+ * then) the period steps join their parts. */
 export function careDay(routines, iso) {
   const due = routines.filter((r) => routineDue(r, iso));
-  return PARTS.map((part) => ({ part, routines: due.filter((r) => carePart(r) === part) })).filter((g) => g.routines.length);
+  const period = periodRoutine(routines);
+  const extra = periodOn(period, iso) ? periodParts(period) : [];
+  return PARTS.map((part) => ({ part, routines: [...due.filter((r) => carePart(r) === part),
+    ...extra.filter((p) => p.part === part).map((p) => p.routine)] })).filter((g) => g.routines.length);
+}
+
+/** How a day went: steps that were due (a step «по ситуации» is never a miss) and how many of them are ticked. */
+export function careTally(routines, iso, marked) {
+  let due = 0; let made = 0;
+  for (const group of careDay(routines, iso)) {
+    for (const routine of group.routines) {
+      routine.steps.forEach((step, index) => {
+        const done = marked(routine.id, step.order ?? index + 1);
+        if (!situational(step)) { due += 1; if (done) made += 1; }
+      });
+    }
+  }
+  return { due, made };
 }
 
 /** Seven days from `iso`: what beyond the daily routines falls on each. */
@@ -1313,8 +1367,14 @@ export function careWeek(routines, iso) {
   });
 }
 
+// a step done only when its moment comes («выходишь на улицу», «в обильные дни», «когда руки сохнут»): not a miss when
+// left unticked
+const SITUATIONAL = /(^|[^а-я])(если|когда|выходишь|по ситуации|при необходимости|в обильные|по желанию)([^а-я]|$)/;
+export const situational = (step) => SITUATIONAL.test(fold(step?.text));
+
 /** Rare routines and those without a rhythm: listed apart, they never land on a day. */
-export const offCalendar = (routines) => routines.filter((r) => r.schedule_kind === "rare" || (!r.schedule_kind && carePart(r) !== "день"));
+export const offCalendar = (routines) => routines.filter((r) => (r.schedule_kind === "rare" && !PERIOD.test(fold(r.name)))
+  || (!r.schedule_kind && carePart(r) !== "день"));
 
 // ── navigation: four sections, each with its pages ───────────────────────────
 

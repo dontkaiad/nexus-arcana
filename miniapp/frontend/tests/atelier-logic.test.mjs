@@ -886,3 +886,50 @@ test("the wishlist by the plan: points with wishes lead in the wishlist's order,
   assert.deepEqual(rest.map((w) => w.id), [9]);
   assert.deepEqual(wishGroups([boots], targets, { filtered: true }).groups.map((g) => g.target.id), [15]);
 });
+
+test("two shirts in a look are a choice; a shirt under a sweatshirt stays a layer", async () => {
+  const { weatherRule } = await import("../src/atelier/logic.js");
+  const khaki = item({ id: 13, name: "Рубашка хаки" });
+  const black = item({ id: 14, name: "Рубашка чёрная" });
+  const sweat = item({ id: 154, name: "Свитшот графит" });
+  const tank = item({ id: 15, name: "Майка Пончик" });
+  const look = { title: "Работа", entries: [tank, khaki, black].map((i) => ({ item: i })) };
+  const lines = lookLines(look, [tank, khaki, black]);
+  assert.deepEqual(lines.map((l) => l.shown.id), [15, 13]);
+  assert.ok(lines[1].merged);
+  const layered = { title: "Работа", entries: [tank, khaki, sweat].map((i) => ({ item: i })) };
+  assert.deepEqual(lookLines(layered, [tank, khaki, sweat]).map((l) => l.shown.id), [15, 13, 154]);
+  // at −6 the look's leather jacket gives way to First, which the cold rule asks for; on a rough day it stays
+  const leather = item({ id: 2, name: "Кожаная оверсайз куртка" });
+  const first = item({ id: 1, name: "Косуха First" });
+  const work = { title: "Работа", entries: [tank, leather].map((i) => ({ item: i })) };
+  const cold = weatherRule({ temp: -6, kind: "cloudy", code: 3 });
+  const layer = lookLines(work, [tank, leather, first], {}, cold)[1];
+  assert.equal(layer.shown.id, 1);
+  assert.ok(layer.swapped && layer.weatherNote);
+  const forest = { title: "Лес", entries: [tank, leather].map((i) => ({ item: i })) };
+  assert.equal(lookLines(forest, [tank, leather, first], {}, cold)[1].shown.id, 2);
+  assert.equal(lookLines(work, [tank, leather, first], {}, weatherRule({ temp: 2, kind: "cloudy", code: 3 }))[1].shown.id, 2);
+});
+
+test("a step «по ситуации» is never a miss; the period switch adds its steps to the parts of the day", async () => {
+  const { situational, careTally, periodRoutine, periodOn, periodParts } = await import("../src/atelier/logic.js");
+  assert.ok(situational({ text: "Выходишь на улицу: SPF" }));
+  assert.ok(situational({ text: "Масло для кутикулы, когда руки сохнут." }));
+  assert.ok(!situational({ text: "Зубы щёткой с пастой" }));
+  const morning = { id: 1, name: "Утро", schedule_kind: "daily_am", steps: [{ order: 1, text: "Зубы" }, { order: 2, text: "Выходишь на улицу: SPF" }] };
+  const period = { id: 9, name: "В месячные дни", schedule_kind: "rare", attrs: {},
+    steps: [{ order: 1, text: "Утро: свежая прокладка" }, { order: 2, text: "День: менять каждые 3–4 часа" },
+      { order: 3, text: "Вечер: душ" }, { order: 4, text: "На ночь: ночная" }] };
+  const day = "2026-12-21";
+  assert.deepEqual(careTally([morning, period], day, () => false), { due: 1, made: 0 });
+  assert.deepEqual(careTally([morning, period], day, (id, order) => id === 1), { due: 1, made: 1 });
+  assert.equal(periodRoutine([morning, period]).id, 9);
+  assert.ok(!offCalendar([morning, period]).length);
+  assert.deepEqual(careDay([morning, period], day).map((g) => g.part), ["утро"]);
+  const on = { ...period, attrs: { on_since: day } };
+  assert.ok(periodOn(on, day) && !periodOn(on, addDays(day, -1)));
+  assert.deepEqual(careDay([morning, on], day).map((g) => [g.part, g.routines.length]), [["утро", 2], ["день", 1], ["вечер", 1]]);
+  assert.deepEqual(periodParts(on).find((p) => p.part === "вечер").routine.steps.map((s) => [s.order, s.text]), [[3, "душ"], [4, "На ночь: ночная"]]);
+  assert.deepEqual(careTally([morning, on], day, () => false), { due: 5, made: 0 });
+});
