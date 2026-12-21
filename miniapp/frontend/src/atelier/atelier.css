@@ -420,3 +420,9 @@ a.chip { color: var(--text); white-space: nowrap; }
   .look-today .slot-lines { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 24px; }
   .slot-line:nth-last-child(2):nth-child(odd) { border-bottom: 0; }
 }
+
+/* the side panel: sections first, then the season and the filters of a list; the card column only while a thing is open */
+@media (min-width: 1100px) {
+  .side-filters { display: flex; flex-direction: column; gap: 16px; border-top: 1px solid var(--line-2); padding-top: 18px; }
+  .card-col-head { display: flex; align-items: center; justify-content: space-between; margin: -12px -8px 0 0; }
+}

@@ -1,8 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, loadAll } from "./api.js";
 import {
-  GROUPS, NO_FILTERS, OLD_SCREENS, SCREENS, SEASONS, SECTIONS, TYPES, hasFilters, itemsWord, keepSeasonOn, matches, newItemIn,
-  pagesOf, readSeasonOn, seasonOf, sectionOf, sectionTypes, sumText,
+  GROUPS, NO_FILTERS, OLD_SCREENS, SCREENS, SEASONS, SECTIONS, TYPES, hasFilters, keepSeasonOn, matches, newItemIn,
+  pagesOf, readSeasonOn, seasonOf, sectionOf, sectionTypes,
 } from "./logic.js";
 import ItemCard, { CardActions } from "./ItemCard.jsx";
 import ItemForm from "./ItemForm.jsx";
@@ -18,7 +18,7 @@ import Routines from "./screens/Routines.jsx";
 import Today from "./screens/Today.jsx";
 import Wishlist from "./screens/Wishlist.jsx";
 import Select, { choices } from "./Select.jsx";
-import { Empty, ErrorNote, Field, Icon, Modal, PaletteBar, useMediaQuery } from "./ui.jsx";
+import { Empty, ErrorNote, Field, Icon, Modal, useMediaQuery } from "./ui.jsx";
 
 const IMPORT_VIEWS = ["coverage", "conflicts"];
 
@@ -122,12 +122,8 @@ export default function App() {
   const riskTags = useMemo(() => [...new Set((data?.items || []).flatMap((i) => i.cat_risk))].sort(), [data]);
   const materials = useMemo(() => [...new Set((data?.items || []).map((i) => i.material).filter(Boolean))], [data]);
 
-  // on a wide screen the right column is never idle: the first visible item is shown
-  const firstId = screen === "wishlist"
-    ? [...visible].sort((a, b) => (a.priority || 9) - (b.priority || 9) || b.id - a.id)[0]?.id
-    : (visible.find((i) => i.state === "owned" && (i.condition || "in_use") === "in_use") || visible[0])?.id;
   const known = selected !== null && [...(data?.items || []), ...(data?.rejected || [])].some((i) => i.id === selected);
-  const shownId = known ? selected : (desktop && listScreen ? firstId ?? null : null);
+  const shownId = known ? selected : null;          // a card opens only when she picks a thing
 
   useEffect(() => {
     if (shownId === null || shownId === undefined) { setCard(null); return undefined; }
@@ -175,8 +171,7 @@ export default function App() {
     content = <Import view={view} materials={materials} changed={reload} onOpen={setSelected} />;
   }
 
-  const summary = data?.summary;
-  const showsColumn = desktop && listScreen;
+  const showsColumn = desktop && listScreen && shownId !== null;
   const section = sectionOf(screen);
   return (
     <div className={showsColumn ? "app with-card" : "app"}>
@@ -185,14 +180,7 @@ export default function App() {
           <div className="brand">
             <div className="brand-mark" lang="en">Kai Lark</div>
             <div className="brand-name">Ателье</div>
-            <div className="label accent">гардероб · уход · образ</div>
-            <div className="mono brand-stat">{summary ? `${itemsWord(summary.owned.count)} · ${sumText(summary.owned)}` : "…"}</div>
-            <div className="meta">вишлист · {summary ? sumText(summary.wishlist) : "…"}</div>
-            <PaletteBar palette={summary?.palette} className="palette-strip" />
           </div>
-          <SeasonSwitch on={seasonOn} onToggle={() => setSeasonOn(!seasonOn)} />
-          {/* on a list screen the search comes before the menu, so it is on screen without scrolling the side panel */}
-          {listScreen ? <Filters filters={chosen} setFilters={setFilters} types={types} riskTags={riskTags} searchRef={searchRef} /> : null}
           <nav aria-label="Разделы" className="side-nav">
             {SECTIONS.map((s) => (
               <React.Fragment key={s.code}>
@@ -207,6 +195,13 @@ export default function App() {
               </React.Fragment>
             ))}
           </nav>
+          {/* the sections come first; the season and the filters of a list follow them */}
+          {listScreen ? (
+            <div className="side-filters">
+              <SeasonSwitch on={seasonOn} onToggle={() => setSeasonOn(!seasonOn)} />
+              <Filters filters={chosen} setFilters={setFilters} types={types} riskTags={riskTags} searchRef={searchRef} />
+            </div>
+          ) : null}
         </aside>
       ) : null}
 
@@ -217,7 +212,11 @@ export default function App() {
 
       {showsColumn ? (
         <aside className="card-col" aria-label="Карточка вещи">
-          {cardView || <p className="muted">{shownId ? "Загружаю…" : "Здесь появится карточка выбранной вещи."}</p>}
+          <div className="card-col-head">
+            <span className="label">Карточка вещи</span>
+            <button type="button" className="icon-btn" onClick={() => setSelected(null)} aria-label="Закрыть карточку"><Icon name="close" /></button>
+          </div>
+          {cardView || <p className="muted">Загружаю…</p>}
           {openCard ? <CardActions item={openCard} onEdit={edit} changed={reload} onDeleted={deleted} /> : null}
         </aside>
       ) : null}
