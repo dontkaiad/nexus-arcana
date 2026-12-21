@@ -1,6 +1,6 @@
 # LISTS — data-model contract (🗒️ Списки)
 
-Code conforms to: b9d3367 (+ this change: #149 — notion_id column dropped). (+ #144: user_notion_id → user_id; + #45: Mini App `PATCH /api/lists/{id}` edit; + #45/C: Arcana 🛒 Покупки + 📋 Чеклисты surfaced in the Ритуалы / Работы tabs.) (+ #242, 24cb626: `nexus_lists.shared` column.) (+ #429: `nexus_lists_mcp_writes` journal, inventory over MCP.) This spec describes the lists data model as of
+Code conforms to: b9d3367 (+ this change: #149 — notion_id column dropped). (+ #144: user_notion_id → user_id; + #45: Mini App `PATCH /api/lists/{id}` edit; + #45/C: Arcana 🛒 Покупки + 📋 Чеклисты surfaced in the Ритуалы / Работы tabs.) (+ #242, 24cb626: `nexus_lists.shared` column.) (+ #429: `nexus_lists_mcp_writes` journal, inventory over MCP; + #461: shopping over MCP.) This spec describes the lists data model as of
 that commit; update it in the same PR that changes the model.
 
 > Contract, not snapshot. Describes the persistent model, the guarantees of
@@ -69,7 +69,7 @@ Same shape minus the shopping-specific columns (`price_actual`, `price_plan`,
 
 Journal of inventory additions an agent made over the MCP lists token (migration
 `c7e9a1b3d5f2_nexus_lists_mcp_writes.py`). Columns: `id`, `user_id`, `action`
-(CHECK, the one action `inventory_add`), `item_ids` (BIGINT[], the `nexus_lists`
+(CHECK, the actions in the latest migration that widens it, e.g. `inventory_add`, `shopping_add`; non-exhaustive), `item_ids` (BIGINT[], the `nexus_lists`
 rows the addition created), `undone_at`, `created_at`, `updated_at`. Index
 `ix_nexus_lists_mcp_writes_user (user_id, id)`.
 
@@ -131,6 +131,8 @@ multi-step flows; handlers call the facade, not the repos directly.
   inserts only new names (case and spaces ignored) with `list_type = 'инвентарь'`,
   `status = 'not_started'` and one journal row, in one transaction; `undo(user_id, write_id)`
   removes the rows of one addition within 7 days, except rows whose `updated_at` moved since.
+  #461: `shopping(user_id, query, limit)` reads the open shopping list (not `done`, not archived);
+  `add_shopping(user_id, items)` inserts only names not already open, `list_type = 'покупки'`, journal action `shopping_add`.
   No update or delete of an existing row. Entry points: `miniapp/backend/routes/mcp_lists.py`
   (`POST /api/mcp/lists/…`) and the «↩️ Отменить» button in `nexus/handlers/lists.py`.
 
