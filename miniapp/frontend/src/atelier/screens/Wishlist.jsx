@@ -1,7 +1,8 @@
 import React, { useState } from "react";
 import { api } from "../api.js";
-import { PRIORITIES, costText, shopFromUrl, sumText, totalOf, wishlistOrder } from "../logic.js";
-import { Empty, ErrorNote, Icon, PageTitle } from "../ui.jsx";
+import { PRIORITIES, costText, pagesOf, shopFromUrl, sumText, totalOf, wishlistOrder } from "../logic.js";
+import { Empty, ErrorNote, Icon, PageTitle, SectionTitle, SubNav } from "../ui.jsx";
+import { Gap } from "./Overview.jsx";
 import { ItemRow } from "./Items.jsx";
 
 /** Candidates decided against: kept so they are not picked up again. */
@@ -34,6 +35,19 @@ const KINDS = [
 ];
 
 /** One wished thing: its row, its shops, and «Купила», which moves it to the things she has (dated today). */
+/** Open plan points first, one line each: what is missing and what waits for it here. */
+function PlanGaps({ targets }) {
+  const open = targets.filter((t) => t.have < t.target_qty);
+  if (!open.length) return null;
+  return (
+    <section className="panel" aria-label="Не хватает по плану">
+      <SectionTitle aside={<a className="meta" href="#/plan">весь план</a>}>Не хватает по плану</SectionTitle>
+      {open.slice(0, 6).map((target) => <Gap key={target.id} target={target} />)}
+      {open.length > 6 ? <a className="more" href="#/plan">Ещё пунктов: {open.length - 6}</a> : null}
+    </section>
+  );
+}
+
 function Wish({ item, selectedId, onSelect, changed }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -62,7 +76,7 @@ function Wish({ item, selectedId, onSelect, changed }) {
   );
 }
 
-export default function Wishlist({ items, total, rejected, selectedId, onSelect, onAdd, onReset, changed }) {
+export default function Wishlist({ items, total, rejected, targets = [], selectedId, onSelect, onAdd, onReset, changed }) {
   const sorted = [...items].sort(wishlistOrder);
   const shown = totalOf(sorted);
   const unpriced = shown.unpriced;
@@ -71,8 +85,10 @@ export default function Wishlist({ items, total, rejected, selectedId, onSelect,
   return (
     <>
       <PageTitle action={<button type="button" className="btn btn-fill only-desktop" onClick={() => onAdd({ state: "wishlist" })}><Icon name="plus" size={18} /> В вишлист</button>}>
-        Вишлист
+        Купить
       </PageTitle>
+      <SubNav label="Купить" pages={pagesOf("buy")} current="wishlist" />
+      <PlanGaps targets={targets} />
       {total === 0 ? (
         <Empty title="Вишлист пока пуст"
           action={<button type="button" className="btn btn-fill" onClick={() => onAdd({ state: "wishlist" })}>Добавить первую вещь</button>}>

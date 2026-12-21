@@ -1,12 +1,9 @@
 import React, { useState } from "react";
 import { api } from "../api.js";
-import {
-  OCCASIONS, REST_DAYS, SEASONS, STATES, WEATHERS, costText, lookGaps, plural, randomLookNote, randomLookQuery,
-  seasonOf, seasonsText, today, itemHex,
-} from "../logic.js";
+import { STATES, costText, itemHex, lookGaps, pagesOf, plural, seasonsText } from "../logic.js";
+import LookCost from "../LookCost.jsx";
 import LookForm from "../LookForm.jsx";
-import Select, { choices } from "../Select.jsx";
-import { Dot, Empty, ErrorNote, Field, Icon, PageTitle, Thumb } from "../ui.jsx";
+import { Dot, Empty, Icon, PageTitle, SubNav, Thumb } from "../ui.jsx";
 import Unfilled from "../Unfilled.jsx";
 
 function Entry({ entry, onOpen }) {
@@ -37,71 +34,6 @@ function Entry({ entry, onOpen }) {
   );
 }
 
-/** Phone only: the sidebar of a wide screen lists all three. */
-export function LookTabs({ current }) {
-  return (
-    <nav className="segments only-narrow" aria-label="Образы и рутины">
-      <a href="#/looks" aria-current={current === "looks" ? "page" : undefined}>Образы</a>
-      <a href="#/routines" aria-current={current === "routines" ? "page" : undefined}>Рутины</a>
-      <a href="#/guides" aria-current={current === "guides" ? "page" : undefined}>Гайды</a>
-    </nav>
-  );
-}
-
-/** A look for today, at random among those that fit the occasion, season and weather and have rested. */
-function TodayLook({ changed, onOpen }) {
-  const [filters, setFilters] = useState({ scenario: "", season: seasonOf(), weather: "", gap: 7 });
-  const [result, setResult] = useState(null);
-  const [worn, setWorn] = useState(false);
-  const [error, setError] = useState("");
-  const set = (key) => (value) => setFilters({ ...filters, [key]: value });
-  async function pick() {
-    setError(""); setWorn(false);
-    try { setResult(await api(`/looks/random${randomLookQuery(filters)}`)); } catch (err) { setError(err.message); }
-  }
-  async function wear() {
-    setError("");
-    try { await api(`/looks/${result.look.id}/wears`, { method: "POST", body: { worn_on: today() } }); setWorn(true); await changed(); }
-    catch (err) { setError(err.message); }
-  }
-  const look = result?.look;
-  return (
-    <section className="panel today-look" aria-label="Образ на сегодня">
-      <div className="label">Образ на сегодня</div>
-      <div className="chips" role="group" aria-label="Повод">
-        {OCCASIONS.map((word) => (
-          <button type="button" key={word} className="tag chip" aria-pressed={filters.scenario === word}
-            onClick={() => set("scenario")(filters.scenario === word ? "" : word)}>{word}</button>
-        ))}
-      </div>
-      <Field label="Или свой повод"><input value={filters.scenario} onChange={(e) => set("scenario")(e.target.value)} maxLength={200} /></Field>
-      <Select label="Сезон" value={filters.season} onChange={set("season")} placeholder="любой" options={choices(SEASONS, "любой")} />
-      <Select label="Погода" value={filters.weather} onChange={set("weather")} placeholder="любая" options={choices(WEATHERS, "любая")} />
-      <Select label="Не повторять вещи" value={String(filters.gap)} onChange={(gap) => set("gap")(Number(gap))}
-        options={REST_DAYS.map((n) => ({ value: String(n), label: n ? `${n} ${plural(n, "день", "дня", "дней")}` : "можно повторять" }))} />
-      <div className="row">
-        <button type="button" className="btn btn-fill" onClick={pick}>{result ? "Другой образ" : "Подобрать"}</button>
-      </div>
-      {result && !look ? <p className="meta">{randomLookNote(result)}</p> : null}
-      {look ? (
-        <>
-          <div>
-            <div className="line-name">{look.title}</div>
-            <div className="line-sub">{[look.scenario, seasonsText(look.seasons), look.weather].filter(Boolean).join(" · ")}</div>
-          </div>
-          <ol className="entries">{look.entries.map((entry) => <Entry key={entry.position} entry={entry} onOpen={onOpen} />)}</ol>
-          {randomLookNote(result) ? <p className="meta">{randomLookNote(result)}</p> : null}
-          {result.recent.length ? <p className="meta">Недавно надевала: {result.recent.map((r) => r.name).join(", ")}</p> : null}
-          <div className="row">
-            <button type="button" className="btn btn-line" disabled={worn} onClick={wear}>{worn ? "Отмечено: надела" : "Надела этот образ"}</button>
-          </div>
-        </>
-      ) : null}
-      <ErrorNote>{error}</ErrorNote>
-    </section>
-  );
-}
-
 /** Outfit formulas, from the import or made here; a look is changed or removed from its editor. */
 export default function Looks({ looks, items, changed, onOpen }) {
   const [open, setOpen] = useState(null);
@@ -110,15 +42,14 @@ export default function Looks({ looks, items, changed, onOpen }) {
   const addButton = <button type="button" className="btn btn-fill" onClick={() => setForm({})}><Icon name="plus" size={18} /> Образ</button>;
   return (
     <>
-      <PageTitle action={addButton}>Образы</PageTitle>
-      <LookTabs current="looks" />
+      <PageTitle action={addButton}>Гардероб</PageTitle>
+      <SubNav label="Гардероб" pages={pagesOf("wardrobe")} current="looks" />
+      <p className="lead">Образ это формула из вещей. Подобрать на сегодня и заменить вещь похожей можно в разделе «Сегодня».</p>
       {looks.length === 0 ? (
         <Empty title="Образов пока нет" action={<button type="button" className="btn btn-fill" onClick={() => setForm({})}>Добавить образ</button>}>
           Собери образ из своих вещей здесь.
         </Empty>
       ) : (
-        <>
-        <TodayLook changed={changed} onOpen={onOpen} />
         <div className="look-list">
           {looks.map((look) => {
             const missing = look.entries.filter((e) => !["owned", "rejected"].includes(e.item?.state) && (e.item || e.purchase_no)).length;
@@ -142,6 +73,7 @@ export default function Looks({ looks, items, changed, onOpen }) {
                     {pictured.map((e) => <Thumb key={e.position} item={e.item} size={44} photoSize={56} />)}
                   </div>
                 ) : null}
+                <LookCost ids={[...new Set(look.entries.filter((e) => e.item?.state === "owned").map((e) => e.item.id))]} />
                 {open === look.id ? (
                   <>
                     <ol className="entries">
@@ -156,7 +88,6 @@ export default function Looks({ looks, items, changed, onOpen }) {
             );
           })}
         </div>
-        </>
       )}
       {form ? <LookForm look={form.look} items={items} onClose={() => setForm(null)} onSaved={saved} /> : null}
     </>

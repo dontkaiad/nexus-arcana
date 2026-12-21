@@ -1,6 +1,6 @@
 import React from "react";
-import { AVAILABILITY, PRIORITIES, TYPES, costText, itemsWord, money, sumText } from "../logic.js";
-import { Dot, Empty, Icon, PageTitle, PaletteBar, SectionTitle } from "../ui.jsx";
+import { AVAILABILITY, PRIORITIES, TYPES, costText, itemsWord, money, pagesOf, sumText } from "../logic.js";
+import { Dot, Empty, Icon, PageTitle, PaletteBar, SectionTitle, SubNav } from "../ui.jsx";
 
 function Metric({ label, value, note, accent }) {
   return (
@@ -42,7 +42,7 @@ function Shortage({ item, onOpen }) {
 const CAPSULE = new Set(["clothing", "shoes", "accessory", "jewelry"]);
 
 /** One plan point in a line: what, how many are missing, and the first thing waiting for it in the wishlist. */
-function Gap({ target }) {
+export function Gap({ target }) {
   const name = target.spec ? `${target.category}: ${target.spec}` : target.category;
   const next = target.buy?.[0];
   return (
@@ -71,8 +71,9 @@ export default function Overview({ summary, onOpen, onAdd }) {
     <>
       <PageTitle over={date.replace(",", " ·")}
         action={<button type="button" className="btn btn-fill only-desktop" onClick={() => onAdd({})}><Icon name="plus" size={18} /> Добавить вещь</button>}>
-        Обзор
+        Сводка
       </PageTitle>
+      <SubNav label="Я" pages={pagesOf("me")} current="summary" />
       {nothing ? (
         <Empty title="Гардероб пока пуст"
           action={(

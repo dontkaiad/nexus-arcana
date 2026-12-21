@@ -595,3 +595,96 @@ test("a colour category gives the swatch and leads the colour text; the shade fo
   assert.equal(L.payloadFromForm({ ...form, color_category: "" }, { isNew: false }).payload.color_category, null);
   assert.equal(new Set(L.COLOR_CATEGORIES.map(([code]) => code)).size, L.COLOR_CATEGORIES.length);
 });
+
+// ── today: slots, weather, the care calendar, the four sections ─────────────
+import {
+  slotOf, swapOptions, lookLines, weatherCode, fittingLooks, routineDue, carePart, careDay, careWeek, offCalendar, weekdayOf, addDays,
+  sectionOf, SCREENS, SECTIONS,
+} from "../src/atelier/logic.js";
+
+test("a thing's slot comes from its type and the words of its name", () => {
+  assert.equal(slotOf(item({ name: "Майка бордо" })), "верх");
+  assert.equal(slotOf(item({ name: "Боди Тучка" })), "верх");
+  assert.equal(slotOf(item({ name: "Карго хаки" })), "низ");
+  assert.equal(slotOf(item({ name: "Чёрные мом-джинсы" })), "низ");
+  assert.equal(slotOf(item({ name: "Джинсовка" })), "слой");
+  assert.equal(slotOf(item({ name: "Колготки в сетку" })), "ноги");
+  assert.equal(slotOf(item({ name: "Спортивный топ" })), "верх");
+  assert.equal(slotOf(item({ name: "Топливо" })), "");
+  assert.equal(slotOf(item({ type: "shoes", name: "Ботинки" })), "обувь");
+  assert.equal(slotOf(item({ type: "care", name: "Крем" })), "");
+});
+
+test("any owned thing at hand of the same slot can stand in; the thing itself comes first", () => {
+  const tee = item({ id: 1, name: "Футболка Пончик" });
+  const tank = item({ id: 2, name: "Майка Рыжик" });
+  const sold = item({ id: 3, name: "Майка Тучка", condition: "selling" });
+  const skirt = item({ id: 4, name: "Юбка" });
+  assert.deepEqual(swapOptions(tee, [tee, tank, sold, skirt]).map((i) => i.id), [1, 2]);
+  const wanted = item({ id: 5, name: "Майка новая", state: "wishlist" });
+  assert.deepEqual(swapOptions(wanted, [tee, tank, wanted]).map((i) => i.id), [2, 1]);
+});
+
+test("a look's lines: a thing to buy is replaced from the wardrobe, a pick cycles the options", () => {
+  const tee = item({ id: 1, name: "Футболка" });
+  const tank = item({ id: 2, name: "Майка" });
+  const look = { entries: [{ item: { id: 9, name: "Майка мечты", type: "clothing", state: "wishlist" } }, { item: null, free_text: "одна цепь" }] };
+  const [first, second] = lookLines(look, [tee, tank]);
+  assert.equal(first.shown.id, 2);
+  assert.ok(first.swapped);
+  assert.equal(second.missing, true);
+  assert.equal(lookLines(look, [tee, tank], { 0: 1 })[0].shown.id, 1);
+});
+
+test("weather → a look's weather code", () => {
+  assert.equal(weatherCode({ temp: -6, kind: "snow" }), "cold");
+  assert.equal(weatherCode({ temp: 8, kind: "cloudy" }), "cool");
+  assert.equal(weatherCode({ temp: 8, kind: "rain" }), "rain");
+  assert.equal(weatherCode({ temp: 20, kind: "clear" }), "warm");
+  assert.equal(weatherCode({ temp: 30, kind: "clear" }), "hot");
+  assert.equal(weatherCode(null), "");
+});
+
+test("looks for the weather, or for the season when none names it", () => {
+  const frost = { id: 1, seasons: ["winter"], weather: "мороз" };
+  const any = { id: 2, seasons: [], weather: "" };
+  const summer = { id: 3, seasons: ["summer"], weather: "тепло" };
+  assert.deepEqual(fittingLooks([frost, any, summer], { season: "winter", weather: "cold" }).map((l) => l.id), [1]);
+  assert.deepEqual(fittingLooks([any, summer], { season: "winter", weather: "cold" }).map((l) => l.id), [2]);
+});
+
+test("the care calendar: daily every day, every N days on a rhythm, weekly on Sunday, monthly on the first Sunday", () => {
+  const am = { id: 1, name: "Утро", schedule_kind: "daily_am", steps: [] };
+  const day = { id: 2, name: "Днём", schedule_kind: null, periodicity: "в течение дня", steps: [] };
+  const hair = { id: 3, name: "Голова", schedule_kind: "every_n_days", every_n_days: 3, steps: [] };
+  const week = { id: 4, name: "Неделя", schedule_kind: "weekly", steps: [] };
+  const month = { id: 5, name: "Месяц", schedule_kind: "monthly", steps: [] };
+  const rare = { id: 6, name: "Реже", schedule_kind: "rare", steps: [] };
+  assert.equal(weekdayOf("2026-12-21"), 0);               // Monday
+  assert.equal(weekdayOf("2026-12-27"), 6);
+  assert.equal(carePart(day), "день");
+  const dueDays = Array.from({ length: 9 }, (_, n) => addDays("2026-12-21", n)).filter((d) => routineDue(hair, d));
+  assert.equal(dueDays.length, 3);
+  assert.equal(routineDue(week, "2026-12-27"), true);
+  assert.equal(routineDue(week, "2026-12-26"), false);
+  assert.equal(routineDue(month, "2027-01-03"), true);
+  assert.equal(routineDue(month, "2026-12-27"), false);
+  assert.equal(routineDue(rare, "2026-12-27"), false);
+  assert.deepEqual(careDay([am, day, week], "2026-12-27").map((g) => g.part), ["утро", "день", "по графику"]);
+  const ahead = careWeek([am, hair, week], "2026-12-21");
+  assert.equal(ahead.length, 7);
+  assert.equal(ahead[6].weekday, "вс");
+  assert.ok(ahead[6].routines.some((r) => r.id === 4));
+  assert.ok(ahead.every((d) => !d.routines.some((r) => r.id === 1)));
+  assert.deepEqual(offCalendar([am, day, rare]).map((r) => r.id), [6]);
+});
+
+test("four sections hold every screen", () => {
+  assert.equal(SECTIONS.length, 4);
+  for (const screen of ["items", "looks", "wishlist", "plan", "profile", "routines", "guides", "summary", "me", "import"]) {
+    assert.ok(SCREENS.includes(screen), screen);
+  }
+  assert.equal(sectionOf("plan"), "buy");
+  assert.equal(sectionOf("import"), "me");
+  assert.equal(sectionOf("looks"), "wardrobe");
+});

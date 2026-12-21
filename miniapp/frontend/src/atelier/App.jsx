@@ -1,8 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, loadAll } from "./api.js";
 import {
-  GROUPS, NO_FILTERS, SEASONS, TYPES, hasFilters, itemsWord, keepSeasonOn, matches, newItemIn, readSeasonOn, seasonOf,
-  sectionTypes, sumText,
+  GROUPS, NO_FILTERS, OLD_SCREENS, SCREENS, SEASONS, SECTIONS, TYPES, hasFilters, itemsWord, keepSeasonOn, matches, newItemIn,
+  pagesOf, readSeasonOn, seasonOf, sectionOf, sectionTypes, sumText,
 } from "./logic.js";
 import ItemCard, { CardActions } from "./ItemCard.jsx";
 import ItemForm from "./ItemForm.jsx";
@@ -10,28 +10,17 @@ import Guides from "./screens/Guides.jsx";
 import Import from "./screens/Import.jsx";
 import Items from "./screens/Items.jsx";
 import Looks from "./screens/Looks.jsx";
+import Me from "./screens/Me.jsx";
 import Overview from "./screens/Overview.jsx";
 import Plan from "./screens/Plan.jsx";
 import Profile from "./screens/Profile.jsx";
 import Routines from "./screens/Routines.jsx";
+import Today from "./screens/Today.jsx";
 import Wishlist from "./screens/Wishlist.jsx";
 import Select, { choices } from "./Select.jsx";
 import { Empty, ErrorNote, Field, Icon, Modal, PaletteBar, useMediaQuery } from "./ui.jsx";
 
-const SIDE_NAV = [
-  ["#/", "Обзор"], ["#/plan", "План"], ["#/items", "Вещи"], ["#/items/jewelry", GROUPS.jewelry.title], ["#/items/care", GROUPS.care.title],
-  ["#/profile", "Профиль"], ["#/wishlist", "Вишлист"], ["#/looks", "Образы"], ["#/routines", "Рутины"], ["#/guides", "Гайды"],
-];
-const TABS = [
-  ["overview", "#/", "Обзор"], ["items", "#/items", "Вещи"], ["looks", "#/looks", "Образы"],
-  ["wishlist", "#/wishlist", "Вишлист"], ["profile", "#/profile", "Профиль"],
-];
-const SCREENS = ["overview", "plan", "items", "wishlist", "profile", "looks", "routines", "guides", "import"];
 const IMPORT_VIEWS = ["coverage", "conflicts"];
-const TAB_ICONS = { looks: "look" };
-const TAB_OF = { routines: "looks", guides: "looks", import: "looks", plan: "overview" };   // on a phone the routines and guides live
-                                                                         // next to the looks, the plan opens from the overview;
-                                                                         // the import is off the menus and opens from the guides
 
 /** The browser's storage, or null where even asking for it fails (some private modes). */
 function storage() {
@@ -39,9 +28,10 @@ function storage() {
 }
 
 function readRoute() {
-  const [screen, group] = window.location.hash.replace(/^#\/?/, "").split("/");
+  const [asked, group] = window.location.hash.replace(/^#\/?/, "").split("/");
+  const screen = OLD_SCREENS[asked] || asked;
   return {
-    screen: SCREENS.includes(screen) ? screen : "overview",
+    screen: SCREENS.includes(screen) ? screen : "today",
     group: screen === "items" && GROUPS[group] ? group : "",
     view: screen === "import" && IMPORT_VIEWS.includes(group) ? group : "",
   };
@@ -159,15 +149,19 @@ export default function App() {
     content = <Empty title="Не получилось загрузить" action={<button type="button" className="btn btn-fill" onClick={reload}>Попробовать ещё раз</button>}>Проверь сеть.</Empty>;
   } else if (!data) {
     content = <p className="muted" role="status">Загружаю…</p>;
-  } else if (screen === "overview") {
+  } else if (screen === "today") {
+    content = <Today data={data} changed={reload} onOpen={setSelected} />;
+  } else if (screen === "summary") {
     content = <Overview summary={data.summary} items={data.items} changed={reload} onOpen={setSelected} onAdd={add} />;
+  } else if (screen === "me") {
+    content = <Me data={data} />;
   } else if (screen === "plan") {
     content = <Plan targets={data.summary.targets || []} items={data.items} changed={reload} onOpen={setSelected} />;
   } else if (screen === "items") {
     content = <Items key={group} items={visible} total={pool.length} group={group} filtered={hasFilters(chosen) || seasonOn}
       selectedId={shownId} onSelect={setSelected} onAdd={add} onReset={resetFilters} />;
   } else if (screen === "wishlist") {
-    content = <Wishlist items={visible} total={pool.length} rejected={data.rejected.filter((i) => matches(i, active))}
+    content = <Wishlist items={visible} total={pool.length} rejected={data.rejected.filter((i) => matches(i, active))} targets={data.summary.targets || []}
       selectedId={shownId} onSelect={setSelected} onAdd={add} onReset={resetFilters} changed={reload} />;
   } else if (screen === "profile") {
     content = <Profile sections={data.profile} measureTypes={data.measureTypes} measurements={data.measurements} changed={reload} />;
@@ -183,7 +177,7 @@ export default function App() {
 
   const summary = data?.summary;
   const showsColumn = desktop && listScreen;
-  const hash = screen === "overview" ? "#/" : `#/${screen}${group ? `/${group}` : ""}`;   // the import views share one nav entry
+  const section = sectionOf(screen);
   return (
     <div className={showsColumn ? "app with-card" : "app"}>
       {desktop ? (
@@ -200,7 +194,18 @@ export default function App() {
           {/* on a list screen the search comes before the menu, so it is on screen without scrolling the side panel */}
           {listScreen ? <Filters filters={chosen} setFilters={setFilters} types={types} riskTags={riskTags} searchRef={searchRef} /> : null}
           <nav aria-label="Разделы" className="side-nav">
-            {SIDE_NAV.map(([href, label]) => <a key={href} href={href} aria-current={href === hash ? "page" : undefined}>{label}</a>)}
+            {SECTIONS.map((s) => (
+              <React.Fragment key={s.code}>
+                <a href={s.href} aria-current={s.code === section ? "true" : undefined}><Icon name={s.icon} size={20} />{s.title}</a>
+                {s.code === section && s.pages.length > 1 ? (
+                  <div className="side-sub">
+                    {pagesOf(s.code).map(([code, href, title]) => (
+                      <a key={code} href={href} aria-current={code === screen ? "page" : undefined}>{title}</a>
+                    ))}
+                  </div>
+                ) : null}
+              </React.Fragment>
+            ))}
           </nav>
         </aside>
       ) : null}
@@ -219,7 +224,7 @@ export default function App() {
 
       {!desktop ? (
         <div className="dock">
-          {data && !failed && (listScreen || screen === "overview") ? (
+          {data && !failed && listScreen ? (
             <div className="dock-actions">
               {listScreen ? (
                 <button type="button" className="btn btn-line" onClick={() => setFiltersOpen(true)}>
@@ -232,8 +237,8 @@ export default function App() {
             </div>
           ) : null}
           <nav aria-label="Разделы" className="tabbar">
-            {TABS.map(([code, href, label]) => (
-              <a key={code} href={href} aria-current={(TAB_OF[screen] || screen) === code ? "page" : undefined}><Icon name={TAB_ICONS[code] || code} /><span>{label}</span></a>
+            {SECTIONS.map((s) => (
+              <a key={s.code} href={s.href} aria-current={s.code === section ? "page" : undefined}><Icon name={s.icon} /><span>{s.title}</span></a>
             ))}
           </nav>
         </div>

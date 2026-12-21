@@ -1,6 +1,6 @@
 import React, { useState } from "react";
-import { GROUPS, TYPES, bucketOf, bucketsOf, costText, gapsOf, gapsWord, newItemIn, saleText } from "../logic.js";
-import { Empty, Icon, PageTitle, Thumb } from "../ui.jsx";
+import { GROUPS, TYPES, bucketOf, bucketsOf, costText, gapsOf, gapsWord, newItemIn, pagesOf, saleText } from "../logic.js";
+import { Empty, Icon, PageTitle, SubNav, Thumb } from "../ui.jsx";
 
 export function ItemRow({ item, selected, onSelect, children }) {
   const gaps = gapsOf(item).length;
@@ -19,14 +19,13 @@ export function ItemRow({ item, selected, onSelect, children }) {
   );
 }
 
-/** Wardrobe and care, one tap apart on any screen width. */
+/** Clothes and the rest, jewellery and perfume, care: one tap apart on any screen width. */
 function SectionTabs({ group }) {
-  if (group && group !== "care") return null;
+  const parts = [["", "#/items", "Одежда, обувь, аксессуары"], ["jewelry", "#/items/jewelry", GROUPS.jewelry.title], ["care", "#/items/care", GROUPS.care.title]];
   return (
-    <nav className="segments" aria-label="Гардероб и уход">
-      <a href="#/items" aria-current={group ? undefined : "page"}>Гардероб</a>
-      <a href="#/items/care" aria-current={group ? "page" : undefined}>Уход</a>
-    </nav>
+    <div className="chips scroll-x" role="group" aria-label="Что показать">
+      {parts.map(([code, href, title]) => <a key={code || "all"} className="chip" href={href} aria-current={group === code ? "page" : undefined}>{title}</a>)}
+    </div>
   );
 }
 
@@ -42,7 +41,8 @@ export default function Items({ items, total, group, filtered, selectedId, onSel
 
   return (
     <>
-      <PageTitle>{group ? GROUPS[group].title : "Вещи"}</PageTitle>
+      <PageTitle>Гардероб</PageTitle>
+      <SubNav label="Гардероб" pages={pagesOf("wardrobe")} current="items" />
       <SectionTabs group={group} />
       {total === 0 ? (
         <Empty title={group ? "В этом разделе пока пусто" : "Вещей пока нет"}
