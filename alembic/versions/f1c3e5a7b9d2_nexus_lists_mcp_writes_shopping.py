@@ -1,7 +1,7 @@
 """lists: the agent's journal also records additions to Shopping (#461)
 
 Revision ID: f1c3e5a7b9d2
-Revises: e5a7c9b1d3f4
+Revises: f8b0d2e4a6c1
 
 Only the CHECK on `nexus_lists_mcp_writes.action` widens; no row changes, so the previous code version keeps working.
 """
@@ -11,7 +11,7 @@ from alembic import op
 
 
 revision: str = "f1c3e5a7b9d2"
-down_revision: Union[str, Sequence[str], None] = "e5a7c9b1d3f4"
+down_revision: Union[str, Sequence[str], None] = "f8b0d2e4a6c1"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
