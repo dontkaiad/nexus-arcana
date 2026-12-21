@@ -48,7 +48,7 @@ function Service({ service }) {
   );
 }
 
-/** Guides by category and the masters, salons and ateliers she found: both come from the import, read here. */
+/** Guides by category and the masters, salons and ateliers she found. */
 export default function Guides() {
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
@@ -67,7 +67,7 @@ export default function Guides() {
   else if (!data.guides.length && !data.services.length) {
     content = (
       <Empty title="Гайдов пока нет">
-        Гайды и мастера ждут в черновиках импорта: <a href="#/import">открой импорт</a>, проверь их и запиши.
+        Здесь будут гайды по стилю и уходу, мастера и салоны.
       </Empty>
     );
   } else {

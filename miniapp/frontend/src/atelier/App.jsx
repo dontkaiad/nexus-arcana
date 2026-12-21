@@ -7,7 +7,6 @@ import {
 import ItemCard, { CardActions } from "./ItemCard.jsx";
 import ItemForm from "./ItemForm.jsx";
 import Guides from "./screens/Guides.jsx";
-import Import from "./screens/Import.jsx";
 import Items from "./screens/Items.jsx";
 import Looks from "./screens/Looks.jsx";
 import Me from "./screens/Me.jsx";
@@ -20,8 +19,6 @@ import Wishlist from "./screens/Wishlist.jsx";
 import Select, { choices } from "./Select.jsx";
 import { Empty, ErrorNote, Field, Icon, Modal, useMediaQuery } from "./ui.jsx";
 
-const IMPORT_VIEWS = ["coverage", "conflicts"];
-
 /** The browser's storage, or null where even asking for it fails (some private modes). */
 function storage() {
   try { return window.localStorage; } catch { return null; }
@@ -33,7 +30,6 @@ function readRoute() {
   return {
     screen: SCREENS.includes(screen) ? screen : "today",
     group: screen === "items" && GROUPS[group] ? group : "",
-    view: screen === "import" && IMPORT_VIEWS.includes(group) ? group : "",
   };
 }
 
@@ -107,7 +103,7 @@ export default function App() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  const { screen, group, view } = route;
+  const { screen, group } = route;
   const listScreen = screen === "items" || screen === "wishlist";
   const pool = useMemo(() => {
     const all = data?.items || [];
@@ -165,10 +161,8 @@ export default function App() {
     content = <Looks looks={data.looks} items={data.items} changed={reload} onOpen={setSelected} />;
   } else if (screen === "routines") {
     content = <Routines routines={data.routines} items={data.items} changed={reload} onOpen={setSelected} />;
-  } else if (screen === "guides") {
-    content = <Guides />;
   } else {
-    content = <Import view={view} materials={materials} changed={reload} onOpen={setSelected} />;
+    content = <Guides />;
   }
 
   const showsColumn = desktop && listScreen && shownId !== null;

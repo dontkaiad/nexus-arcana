@@ -1114,7 +1114,7 @@ export const SECTIONS = [
     pages: [["profile", "#/profile", "Профиль"], ["routines", "#/routines", "Рутины"], ["summary", "#/summary", "Сводка"], ["guides", "#/guides", "Гайды"]] },
 ];
 // pages that open from another page and belong to its section
-const EXTRA_PAGES = { me: "me", import: "me" };
+const EXTRA_PAGES = { me: "me" };
 export const SCREENS = [...SECTIONS.flatMap((s) => s.pages.map(([code]) => code)), ...Object.keys(EXTRA_PAGES)];
 // old addresses from before the four sections keep working
 export const OLD_SCREENS = { overview: "today" };
