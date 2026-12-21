@@ -17,6 +17,11 @@ export const DATE_PRECISION = { exact: "точная", approx: "примерна
 export const CONDITIONS = { in_use: "носится", repair: "в починке", discard: "на выброс", keepsake: "память", selling: "продаю" };
 export const AVAILABILITY = { in_stock: "есть", running_low: "заканчивается", out: "нет в наличии" };
 export const SEASONS = { winter: "зима", spring: "весна", summer: "лето", autumn: "осень" };
+// where a thing is worn; none marked = anywhere. Mirrors core/repos/obraz_tables.py PLACES
+export const PLACES = { city: "город", home: "дом", outdoor: "лес и урбекс", gym: "зал" };
+export const placesOf = (item) => item?.places || [];
+/** «дом», «город, лес и урбекс»; "" when not marked. */
+export const placesText = (item) => placesOf(item).map((p) => PLACES[p] || p).join(", ");
 export const PRIORITIES = { 1: "высокий", 2: "средний", 3: "низкий" };
 // the offered materials; an own one can be typed in. Mirrors obraz_tables.MATERIALS
 export const MATERIALS = [
@@ -246,11 +251,13 @@ export function seasonOf(date = new Date()) {
   return month <= 7 ? "summer" : "autumn";
 }
 
-export const NO_FILTERS = { q: "", type: "", min: "", max: "", risk: "" };
+export const NO_FILTERS = { q: "", type: "", min: "", max: "", risk: "", place: "" };
 
 /** `filters` — the sidebar fields plus optional `group` and `season` codes. */
 export function matches(item, filters) {
-  const { q = "", type = "", min = "", max = "", risk = "", group = "", season = "" } = filters;
+  const { q = "", type = "", min = "", max = "", risk = "", group = "", season = "", place = "" } = filters;
+  if (place === "-" && placesOf(item).length) return false;
+  if (place && place !== "-" && !placesOf(item).includes(place)) return false;
   if (group && !GROUPS[group].types.includes(item.type)) return false;
   if (type && item.type !== type) return false;
   if (season && item.seasons.length && !item.seasons.includes(season)) return false;   // no season = all year
@@ -287,7 +294,7 @@ export function formFromItem(item, defaults = {}) {
   const form = {
     type: source.type || "clothing", name: source.name || "", state: source.state || "owned",
     condition: source.condition || "", availability: source.availability || "",
-    priority: source.priority ? String(source.priority) : "", seasons: [...(source.seasons || [])],
+    priority: source.priority ? String(source.priority) : "", seasons: [...(source.seasons || [])], places: [...(source.places || [])],
     cat_risk: [...(source.cat_risk || [])], purchased_on: source.purchased_on || "",
     purchase_price: source.purchase_price === null || source.purchase_price === undefined ? "" : String(source.purchase_price),
     link_url: "", link_shop: "", link_price: "",
@@ -371,7 +378,7 @@ export function payloadFromForm(form, { isNew }) {
   const price = parsePrice(form.purchase_price);
   if (Number.isNaN(price)) return { error: "Цена покупки — только число" };
   const payload = {
-    type: form.type, name, state: form.state, seasons: form.seasons,
+    type: form.type, name, state: form.state, seasons: form.seasons, places: form.places || [],
     cat_risk: form.cat_risk,
     purchase_price: price, currency: form.currency, purchased_on: form.purchased_on || null,
     availability: form.availability || null, role: form.role || null, color_category: form.color_category || null,
@@ -562,7 +569,7 @@ export function today(date = new Date()) {
 
 export const FIELD_LABELS = {
   name: "Название", title: "Заголовок", type: "Тип вещи", brand: "Бренд", state: "Где она", condition: "Состояние",
-  color: "Цвет", color_category: "Категория цвета", seasons: "Сезоны", purchase_price: "Цена покупки", currency: "Валюта", purchased_on: "Дата покупки",
+  color: "Цвет", color_category: "Категория цвета", seasons: "Сезоны", places: "Где носить", purchase_price: "Цена покупки", currency: "Валюта", purchased_on: "Дата покупки",
   wear_notes: "Как носить", care_notes: "Уход", cat_risk: "Кот-риск", why_this: "Почему эта",
   usage_notes: "Как использую", availability: "Наличие", priority: "Приоритет", notes: "Заметки",
   composition: "Состав", volume: "Объём", opened_on: "Вскрыто", expires_on: "Годен до", areas: "Область",
@@ -592,7 +599,7 @@ const ENUMS = {
 /** The choices of a draft field that takes only known codes, else null. */
 export const enumFor = (key, target) => ENUMS[target]?.[key] || null;
 
-const ITEM_LISTS = { seasons: SEASONS, areas: Object.fromEntries(AREAS.map((a) => [a, a])) };
+const ITEM_LISTS = { seasons: SEASONS, places: PLACES, areas: Object.fromEntries(AREAS.map((a) => [a, a])) };
 const LISTS = { item: ITEM_LISTS, wishlist: ITEM_LISTS, look: { seasons: SEASONS } };
 /** The choices of a draft field that takes several of them, else null. */
 export const listFor = (key, target) => LISTS[target]?.[key] || null;
@@ -1079,7 +1086,10 @@ export function lookLines(look, items, picks = {}) {
     if (CHOICE_SLOTS.has(slot)) bySlot.set(slot, line);
     lines.push(line);
   });
-  const fits = roughLook(look) ? (thing) => !delicate(thing) : () => true;
+  const rough = roughLook(look);
+  const out = rough ? ["city", "outdoor"] : ["city"];
+  // a stand-in is worn where the look goes: not a home or gym thing, nothing fine on a rough day; unmarked goes anywhere
+  const fits = (thing) => (!placesOf(thing).length || placesOf(thing).some((p) => out.includes(p))) && !(rough && delicate(thing));
   return lines.map((line) => {
     if (!line.original) return { ...line, options: [], shown: null, merged: false };
     const own = [line.original, ...line.alternatives];

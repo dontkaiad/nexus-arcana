@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { api } from "./api.js";
 import {
-  ALL_YEAR, AREAS, AVAILABILITY, CURRENCIES, CONDITIONS, PRIORITIES, ROLES, SEASONS, STATES, TYPES, addTags,
+  ALL_YEAR, AREAS, AVAILABILITY, CURRENCIES, CONDITIONS, PLACES, PRIORITIES, ROLES, SEASONS, STATES, TYPES, addTags,
   formFromItem, payloadFromForm, showsCare, similarQuery,
 } from "./logic.js";
 import ColorPicker from "./ColorPicker.jsx";
@@ -154,6 +154,7 @@ export default function ItemForm({ item, defaults, riskTags, materials, onClose,
         ) : null}
         <Select label="Сезон" wide multiple value={form.seasons} onChange={choose("seasons")} placeholder="не задан" options={choices(SEASONS)}
           action={{ label: "круглый год", onSelect: () => choose("seasons")(ALL_YEAR) }} />
+        <Select label="Где носить" wide multiple value={form.places} onChange={choose("places")} placeholder="везде" options={choices(PLACES)} />
         <CatRisk value={form.cat_risk} known={riskTags} onChange={choose("cat_risk")} />
         <Field label="Как носить" wide><textarea rows={3} value={form.wear_notes} onChange={set("wear_notes")} maxLength={2000} /></Field>
         <Field label="Уход" wide><textarea rows={3} value={form.care_notes} onChange={set("care_notes")} maxLength={2000} /></Field>

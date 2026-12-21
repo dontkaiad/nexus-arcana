@@ -43,7 +43,7 @@ _ACTION_WORDS = {
 }
 _FIELD_WORDS = {
     "name": "название", "type": "вид", "brand": "бренд", "color": "оттенок", "color_category": "цвет", "size": "размер", "material": "материал",
-    "seasons": "сезоны", "wear_notes": "как носить", "care_notes": "уход", "usage_notes": "как пользоваться",
+    "seasons": "сезоны", "places": "где носить", "wear_notes": "как носить", "care_notes": "уход", "usage_notes": "как пользоваться",
     "why_this": "почему она", "replace_when": "когда заменить", "notes": "заметки", "priority": "приоритет",
     "title": "название", "scenario": "сценарий", "weather": "погода", "entries": "состав",
     "availability": "наличие", "role": "роль", "composition": "состав", "volume": "объём", "opened_on": "вскрыто",

@@ -680,6 +680,21 @@ test("a rough day takes no fine thing as a stand-in; gloves stand in for gloves"
   assert.deepEqual(swapOptions(leather, [leather, warm, belt]).map((i) => i.id), [25]);
 });
 
+test("where a thing is worn: a filter, the form, and no home or gym thing as a stand-in outside", async () => {
+  const { PLACES, placesText } = await import("../src/atelier/logic.js");
+  assert.deepEqual(Object.keys(PLACES), ["city", "home", "outdoor", "gym"]);
+  const homeTee = item({ id: 200, name: "Футболка Тучка", places: ["home"] });
+  const tank = item({ id: 15, name: "Майка Пончик", places: ["city", "outdoor"] });
+  const plainTee = item({ id: 3, name: "Футболка Рыжик" });
+  assert.equal(placesText(tank), "город, лес и урбекс");
+  assert.ok(matches(homeTee, { place: "home" }) && !matches(tank, { place: "home" }));
+  assert.ok(matches(plainTee, { place: "-" }) && !matches(homeTee, { place: "-" }));
+  assert.deepEqual(payloadFromForm(formFromItem(homeTee), { isNew: false }).payload.places, ["home"]);
+  const wanted = item({ id: 74, name: "Майка мечты", state: "wishlist" });
+  const city = { title: "Город", entries: [{ item: wanted }] };
+  assert.deepEqual(lookLines(city, [homeTee, tank, plainTee, wanted])[0].options.map((o) => o.id), [15, 3]);
+});
+
 test("weather → a look's weather code", () => {
   assert.equal(weatherCode({ temp: -6, kind: "snow" }), "cold");
   assert.equal(weatherCode({ temp: 8, kind: "cloudy" }), "cool");

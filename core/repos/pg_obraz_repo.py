@@ -21,7 +21,7 @@ from core.obraz_colors import category_of
 from core.repos.obraz_tables import (
     CURRENCIES,
     COLOR_CATEGORIES, ITEM_AVAILABILITY, ITEM_CONDITIONS, PALETTE_TYPES, ITEM_STATES, ITEM_TYPES, MEASURE_UNITS, PRIORITY_MAX, PRIORITY_MIN,
-    PROFILE_SECTIONS, SEASONS, TRUST_LEVELS, VERDICTS, DATE_PRECISION, ITEM_ROLES, SCHEDULE_KINDS, SERVICE_KINDS,
+    PLACES, PROFILE_SECTIONS, SEASONS, TRUST_LEVELS, VERDICTS, DATE_PRECISION, ITEM_ROLES, SCHEDULE_KINDS, SERVICE_KINDS,
     SERVICE_STATUSES,
     body_measurements as measurements_t,
     obraz_guides as guides_t,
@@ -176,6 +176,10 @@ def _item_values(values: Dict[str, Any]) -> Dict[str, Any]:
             out[key] = _list(value, len(SEASONS), 20)
             if any(s not in SEASONS for s in out[key]):
                 raise ValueError("bad season")
+        elif key == "places":
+            out[key] = _list(value, len(PLACES), 20)
+            if any(p not in PLACES for p in out[key]):
+                raise ValueError("bad place")
         elif key == "cat_risk":
             out[key] = _list(value, 20, 40)
         elif key == "priority":

@@ -42,7 +42,7 @@ from core.mcp_memory import McpMemoryError
 from core.mcp_tasks import DailyLimiter
 from core.repos import pg_obraz_mcp_repo as writes
 from core.repos.obraz_tables import (COLOR_CATEGORIES, CURRENCIES, ITEM_AVAILABILITY, ITEM_CONDITIONS, ITEM_ROLES, ITEM_STATES, ITEM_TYPES,
-                                    MEASURE_UNITS, PROFILE_SECTIONS, SCHEDULE_KINDS, SEASONS, SERVICE_KINDS,
+                                    MEASURE_UNITS, PLACES, PROFILE_SECTIONS, SCHEDULE_KINDS, SEASONS, SERVICE_KINDS,
                                     SERVICE_STATUSES, VERDICTS)
 from core.user_manager import get_user_id
 from miniapp.backend.auth import current_user_id
@@ -119,6 +119,7 @@ class ConditionBody(_Body):
 
 
 _Season = Literal[SEASONS]                                 # type: ignore[valid-type]
+_Place = Literal[tuple(PLACES)]                            # type: ignore[valid-type]
 _Line = lambda n: Field(default=None, max_length=n)       # noqa: E731
 
 
@@ -132,6 +133,7 @@ class ThingFields(_Body):
     size: Optional[str] = _Line(60)
     material: Optional[str] = _Line(200)
     seasons: Optional[List[_Season]] = None
+    places: Optional[List[_Place]] = None
     wear_notes: Optional[str] = _Line(2000)
     care_notes: Optional[str] = _Line(2000)
     usage_notes: Optional[str] = _Line(2000)
