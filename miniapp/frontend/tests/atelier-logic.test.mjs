@@ -606,13 +606,14 @@ import {
 } from "../src/atelier/logic.js";
 
 test("a thing's slot comes from its type and the words of its name", () => {
-  assert.equal(slotOf(item({ name: "Майка бордо" })), "верх");
-  assert.equal(slotOf(item({ name: "Боди Тучка" })), "верх");
+  assert.equal(slotOf(item({ name: "Майка бордо" })), "база");
+  assert.equal(slotOf(item({ name: "Боди Тучка" })), "база");
+  assert.equal(slotOf(item({ name: "Рубашка хаки" })), "верх");
   assert.equal(slotOf(item({ name: "Карго хаки" })), "низ");
   assert.equal(slotOf(item({ name: "Чёрные мом-джинсы" })), "низ");
   assert.equal(slotOf(item({ name: "Джинсовка" })), "слой");
   assert.equal(slotOf(item({ name: "Колготки в сетку" })), "ноги");
-  assert.equal(slotOf(item({ name: "Спортивный топ" })), "верх");
+  assert.equal(slotOf(item({ name: "Спортивный топ" })), "база");
   assert.equal(slotOf(item({ name: "Топливо" })), "");
   assert.equal(slotOf(item({ type: "shoes", name: "Ботинки" })), "обувь");
   assert.equal(slotOf(item({ type: "care", name: "Крем" })), "");
@@ -654,6 +655,14 @@ test("a look's choice: two layers, two bottoms or two pairs of shoes are one lin
   assert.ok(layer.merged && !layer.swapped);
   assert.deepEqual(layer.options.slice(0, 2).map((o) => o.id), [6, 5]);
   assert.equal(slotOf(thermal), "");                     // thermal underwear sits under the cargo, not instead of it
+  // a sports top on the list: the tank stands for it until it is bought, then the top comes first by itself
+  const sport = item({ id: 88, name: "Спортивный топ Пончик", state: "wishlist" });
+  const urbex = { title: "Урбекс", entries: [cargo, sport, tank, shirt].map((i) => ({ item: i })) };
+  const before = lookLines(urbex, [cargo, sport, tank, shirt]);
+  assert.deepEqual(before.map((l) => l.shown.id), [8, 15, 13]);
+  assert.ok(!before[1].swapped && before[1].merged);
+  const bought = { ...sport, state: "owned" };
+  assert.equal(lookLines({ ...urbex, entries: [cargo, bought, tank, shirt].map((i) => ({ item: i })) }, [cargo, bought, tank, shirt])[1].shown.id, 88);
 });
 
 test("a rough day takes no fine thing as a stand-in; gloves stand in for gloves", () => {

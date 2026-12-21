@@ -1006,10 +1006,14 @@ const SLOT_WORDS = [
   ["слой", /куртк|косух|бомбер|пальт|софтшелл|дублен|ветровк|джинсовк|парк[аи]|плащ|шуб|пуховик|жакет|пиджак/],
   ["низ", /карго|джинс|юбк|шорт|брюк|штан|леггинс|лосин/],
   ["ноги", /колгот|чулк|гольф|носк/],
-  ["верх", /майк|боди|футболк|водолазк|рубашк|(^|[^а-я])топ([^а-я]|$)|худи|свитер|кофт|лонгслив|сетк/],
+  // the one fitted thing next to the body (a tank, a body, a sports top) and what goes over it (a shirt, a hoodie) differ:
+  // two bases in a look are a choice, a shirt over a tank is a layer
+  ["база", /майк|боди|футболк|водолазк|(^|[^а-я])топ([^а-я]|$)/],
+  ["верх", /рубашк|худи|свитер|свитшот|кофт|лонгслив|сетк/],
 ];
 
-/** The slot of a thing in a look: «верх», «низ», «слой», «ноги», «обувь», «украшение», «аксессуар», or "" (not swapped). */
+/** The slot of a thing in a look: «база», «верх», «низ», «слой», «ноги», «обувь», «украшение», «аксессуар», or "" (not
+ * swapped). */
 export function slotOf(item) {
   if (!item) return "";
   if (item.type === "shoes") return "обувь";
@@ -1041,9 +1045,10 @@ export function swapOptions(item, items) {
   return [...own, ...others];
 }
 
-// Two things of one of these slots in a look are a choice, not worn together: «софтшелл или хаки бомбер», «карго или
-// мом-джинсы», two pairs of shoes. Tops and legwear do layer (a shirt open over a tank, fishnets over tights).
-const CHOICE_SLOTS = new Set(["слой", "низ", "обувь"]);
+// Two things of one of these slots in a look are a choice, not worn together: «майка или спортивный топ», «софтшелл или
+// хаки бомбер», «карго или мом-джинсы», two pairs of shoes. What goes over the base and legwear do layer (a shirt open
+// over a tank, fishnets over tights).
+const CHOICE_SLOTS = new Set(["база", "слой", "низ", "обувь"]);
 
 // A day of climbing, dirt or smoke: a thing that may tear or needs hand washing is not put in there as a stand-in
 const ROUGH_DAY = /урбекс|заброш|лес|шашлык|поход|(^|[^а-я])дач|костр|спортзал|трениров/;
