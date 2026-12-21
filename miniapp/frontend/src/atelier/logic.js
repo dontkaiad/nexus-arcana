@@ -864,11 +864,12 @@ export const WEATHERS = { cold: "холодно", cool: "прохладно", wa
 export const REST_DAYS = [0, 3, 7, 14, 30];
 
 /** Filters of the random look → the query string of GET /looks/random; empty filters are left out. */
-export function randomLookQuery({ scenario = "", season = "", weather = "", gap = null } = {}) {
+export function randomLookQuery({ scenario = "", season = "", weather = "", gap = null, temp = null } = {}) {
   const params = new URLSearchParams();
   if (scenario.trim()) params.set("scenario", scenario.trim());
   if (season) params.set("season", season);
   if (weather) params.set("weather", weather);
+  if (typeof temp === "number" && Number.isFinite(temp)) params.set("temp", String(Math.round(temp)));
   if (gap !== null && gap !== undefined && gap !== "") params.set("gap", String(gap));
   const query = params.toString();
   return query ? `?${query}` : "";
@@ -1260,13 +1261,29 @@ export function namesOccasion(look, occasion) {
 
 /** Looks that fit the occasion, the season and the weather, as the server matches them; with none for the weather,
  *  those of the season. An occasion is never dropped: with no look for it the list is empty. */
-export function fittingLooks(looks, { season = "", weather = "", scenario = "" } = {}) {
+/** A look's degrees from its own weather words (mirrors pg_obraz_wear_repo.temp_range): «от 0 до -5» → [-5, 0],
+ * «-10 и ниже» → [-99, -10], one figure alone → three degrees around it; null when it names none. */
+export function tempRange(text) {
+  const t = fold(text).replace(/[−–]/g, "-");
+  const nums = [...t.matchAll(/([+-]?)\s*(\d{1,2})(?!\d)/g)].map((m) => Number(`${m[1]}${m[2]}`));
+  if (!nums.length) return null;
+  if (nums.length >= 2) return [Math.min(nums[0], nums[1]), Math.max(nums[0], nums[1])];
+  if (/ниже|меньше/.test(t)) return [-99, nums[0]];
+  if (/выше|больше/.test(t)) return [nums[0], 99];
+  return [nums[0] - 3, nums[0] + 3];
+}
+const fitsTemp = (look, temp) => {
+  const range = tempRange(look.weather);
+  return typeof temp === "number" && range !== null && range[0] - 1 <= temp && temp <= range[1] + 1;
+};
+
+export function fittingLooks(looks, { season = "", weather = "", scenario = "", temp = null } = {}) {
   const bySeason = looks.filter((l) => (!season || !l.seasons?.length || l.seasons.includes(season)) && namesOccasion(l, scenario));
   if (!weather) return bySeason;
   const words = WEATHER_WORDS[weather] || [];
   const byWeather = bySeason.filter((l) => {
     const text = fold([l.weather, l.scenario, l.notes].filter(Boolean).join(" "));
-    return words.some((w) => text.includes(w));
+    return words.some((w) => text.includes(w)) || fitsTemp(l, temp);
   });
   return byWeather.length ? byWeather : bySeason;
 }

@@ -499,11 +499,12 @@ async def create_look(body: LookBody, user_id: str = Depends(_owner)) -> Dict[st
 
 @router.get("/obraz/looks/random")
 async def random_look(scenario: Optional[str] = Query(None, max_length=200), season: Optional[str] = None,
-                      weather: Optional[str] = None, gap: Optional[int] = None, user_id: str = Depends(_owner),
-                      tg_id: int = Depends(current_user_id)) -> Dict[str, Any]:
-    """A look to wear by occasion, season and weather; things worn within `gap` days rest (see the repo)."""
+                      weather: Optional[str] = None, gap: Optional[int] = None, temp: Optional[float] = None,
+                      user_id: str = Depends(_owner), tg_id: int = Depends(current_user_id)) -> Dict[str, Any]:
+    """A look to wear by occasion, season, weather and degrees; things worn within `gap` days rest (see the repo)."""
     today, _ = await today_user_tz(tg_id)
-    return await _run(wears.random_look, user_id, today, scenario=scenario, season=season, weather=weather, gap=gap)
+    return await _run(wears.random_look, user_id, today, scenario=scenario, season=season, weather=weather, gap=gap,
+                      temp=temp)
 
 
 @router.post("/obraz/looks/{look_id}/wears", status_code=201)
