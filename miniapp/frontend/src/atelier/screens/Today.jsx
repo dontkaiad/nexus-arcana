@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { api, todayNow } from "../api.js";
 import {
-  OCCASIONS, WEATHERS, WEEKDAYS, addDays, careDay, careWeek, weekdayOf, fittingLooks, lookLines, nextBuy, offCalendar, randomLookNote, randomLookQuery, seasonOf,
+  OCCASIONS, WEATHERS, WEEKDAYS, addDays, careDay, careTally, careWeek, periodOn, periodRoutine, situational, weekdayOf, fittingLooks, lookLines, nextBuy, offCalendar, randomLookNote, randomLookQuery, seasonOf,
   today, WEATHER_RULES, WET_RULES, weatherCode, weatherRule,
 } from "../logic.js";
 import LookCost from "../LookCost.jsx";
@@ -17,7 +17,7 @@ function Line({ line, onSwap, onOpen }) {
       <button type="button" className="slot-name" onClick={() => item && onOpen(item.id)} disabled={!item}>
         {line.slot ? <span className="label">{line.slot}</span> : null}
         <span className="line-name">{item ? item.name : line.text || "вещь из образа"}</span>
-        {line.swapped ? <span className="meta">вместо: {line.original.name}{line.wetNote ? " — мокнет" : ""}</span> : null}
+        {line.swapped ? <span className="meta">вместо: {line.original.name}{line.wetNote ? " — мокнет" : line.weatherNote ? " — по погоде" : ""}</span> : null}
         {line.added ? <span className="meta">по погоде</span> : null}
         {!line.swapped && line.merged ? (
           <span className="meta">или: {[line.original, ...line.alternatives].filter((o) => o.id !== item?.id).map((o) => o.name).join(", ")}</span>
@@ -120,6 +120,46 @@ function TodayLook({ looks, items, weather, day, changed, onOpen }) {
 }
 
 /** «Погода → что надеть»: today's rule first, all of them a tap away. */
+const sign = (t) => (t > 0 ? `+${t}` : `${t}`);
+
+/** A plain picture of the sky by the weather's kind. */
+function WeatherIcon({ kind }) {
+  const sun = <g><circle cx="24" cy="24" r="8" /><path d="M24 6v5M24 37v5M6 24h5M37 24h5M11 11l3.5 3.5M33.5 33.5L37 37M37 11l-3.5 3.5M14.5 33.5L11 37" /></g>;
+  const cloud = <path d="M15 34h19a7 7 0 0 0 0-14 10 10 0 0 0-19 3 5.5 5.5 0 0 0 0 11z" />;
+  const drops = <path d="M17 39l-2 5M25 39l-2 5M33 39l-2 5" />;
+  const flakes = <path d="M17 40v4M15 42h4M25 40v4M23 42h4M33 40v4M31 42h4" />;
+  const fog = <path d="M10 38h28M14 43h20" />;
+  const body = { clear: sun, cloudy: cloud, rain: <g>{cloud}{drops}</g>, snow: <g>{cloud}{flakes}</g>, fog: <g>{cloud}{fog}</g> }[kind] || cloud;
+  return (
+    <svg className="weather-icon" viewBox="0 0 48 48" width="56" height="56" aria-hidden="true" fill="none" stroke="currentColor"
+      strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">{body}</svg>
+  );
+}
+
+/** Now where she is: the sky, the degrees, the city and the rule they pick. */
+function WeatherNow({ weather, rules }) {
+  if (!weather || weather.error || typeof weather.temp !== "number") {
+    return <p className="muted">Погоду сейчас не вижу, поэтому правило не выбрано. Все правила ниже.</p>;
+  }
+  return (
+    <div className="panel weather-now">
+      <WeatherIcon kind={weather.kind} />
+      <div className="grow min0">
+        <div className="weather-temp">{sign(Math.round(weather.temp))}°</div>
+        <div className="line-name">{weather.description}</div>
+        <div className="meta">{weather.city}</div>
+      </div>
+      {rules ? (
+        <div className="weather-picked">
+          <span className="label">правило</span>
+          <span className="line-name">{rules.rule.title}</span>
+          {rules.wet ? <span className="badge badge-out">{rules.wet.title}</span> : null}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 function WeatherRules({ weather }) {
   const [all, setAll] = useState(false);
   const rules = weatherRule(weather);
@@ -129,12 +169,13 @@ function WeatherRules({ weather }) {
       <SectionTitle aside={<button type="button" className="btn btn-quiet" aria-expanded={all} onClick={() => setAll(!all)}>{all ? "Свернуть" : "Все правила"}</button>}>
         Погода → что надеть
       </SectionTitle>
+      <WeatherNow weather={weather} rules={rules} />
       {rules ? (
         <div className="panel weather-rule">
-          <div className="line-name">{rules.rule.title}{rules.wet ? `, ${rules.wet.title}` : ""}</div>
+          <div className="label">что надеть: {rules.rule.title}{rules.wet ? `, ${rules.wet.title}` : ""}</div>
           <ul className="rule-lines">{rules.rule.lines.map(row)}{rules.wet ? rules.wet.lines.map(row) : null}</ul>
         </div>
-      ) : <p className="muted">Погода сейчас неизвестна: правило не выбрано.</p>}
+      ) : null}
       {all ? (
         <div className="rule-all">
           {[...WEATHER_RULES, ...Object.values(WET_RULES)].map((r) => (
@@ -165,6 +206,7 @@ function Steps({ routine, done, toggle, locked, uses, items }) {
                 <span className="care-box" aria-hidden="true">{done[key] ? <Icon name="check" size={16} /> : null}</span>
                 <span className="min0">
                   {step.text}
+                  {situational(step) ? <span className="meta">по ситуации: не пропуск, если не было повода</span> : null}
                   {thing && thing.uses_per_pack ? <span className="meta">{thing.name}: {count} из {thing.uses_per_pack}</span> : null}
                 </span>
               </button>
@@ -221,19 +263,36 @@ function Care({ routines, items, now, changed }) {
       </section>
     );
   }
+  const period = periodRoutine(routines);
+  const periodNow = periodOn(period);
+  async function switchPeriod() {
+    const attrs = { ...(period.attrs || {}) };
+    if (periodNow) delete attrs.on_since; else attrs.on_since = now;
+    setError("");
+    try { await api(`/routines/${period.id}`, { method: "PATCH", body: { attrs } }); await changed(); }
+    catch (err) { setError(err.message); }
+  }
   const parts = careDay(routines, day);
   const week = careWeek(routines, now);
   const rare = offCalendar(routines);
   const done = Object.fromEntries([...marks].filter((k) => k.startsWith(`${day}|`)).map((k) => [k.slice(day.length + 1), true]));
   const history = Array.from({ length: 7 }, (_, n) => {
     const date = addDays(from, n);
-    const due = careDay(routines, date).flatMap((g) => g.routines).reduce((sum, r) => sum + r.steps.length, 0);
-    const made = [...marks].filter((k) => k.startsWith(`${date}|`)).length;
+    const { due, made } = careTally(routines, date, (id, order) => marks.has(markKey(date, id, order)));
     return { date, weekday: WEEKDAYS[weekdayOf(date)], due, made };
   });
   return (
     <section className="today-block" aria-label="Уход">
       <SectionTitle aside={<a className="meta" href="#/routines">рутины</a>}>Уход</SectionTitle>
+      {period ? (
+        <button type="button" className="period-switch" role="switch" aria-checked={periodNow} onClick={switchPeriod}>
+          <span className="switch-track" aria-hidden="true"><span /></span>
+          <span className="min0">
+            <span className="line-name">Месячные</span>
+            <span className="meta">{periodNow ? "шаги этих дней добавлены в утро, день и вечер, пока не выключишь" : "включи, и шаги этих дней встанут в уход"}</span>
+          </span>
+        </button>
+      ) : null}
       <div className="week" role="group" aria-label="Неделя ухода">
         {week.map((d) => (
           <button type="button" key={d.date} className="week-day" aria-pressed={d.date === day} onClick={() => setDay(d.date)}>
@@ -300,7 +359,6 @@ export default function Today({ data, changed, onOpen }) {
   useEffect(() => { let alive = true; todayNow().then((c) => { if (alive) setCtx(c); }); return () => { alive = false; }; }, []);
   const day = ctx?.today || today();
   const weather = ctx?.weather || null;
-  const sign = (t) => (t > 0 ? `+${t}` : `${t}`);
   const over = [dayTitle(day), weather ? `${sign(Math.round(weather.temp))}° · ${weather.description.toLowerCase()} · ${weather.city}` : ""]
     .filter(Boolean).join(" · ");
   const owned = data.items.filter((i) => i.state === "owned");

@@ -471,3 +471,18 @@ a.chip { color: var(--text); white-space: nowrap; }
 .note-ok { color: var(--accent); font-size: 14px; margin: 8px 0; }
 .guide-text .table-wrap { margin: 0 0 12px; -webkit-overflow-scrolling: touch; }
 .guide-text .rich-table { min-width: 480px; }
+
+/* weather now and the period switch on «Сегодня» */
+.weather-now { display: flex; align-items: center; gap: 14px; margin-bottom: 10px; }
+.weather-icon { color: var(--accent, #5EE6D0); flex: none; }
+.weather-temp { font-size: 34px; line-height: 1; font-weight: 600; }
+.weather-picked { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; text-align: right; }
+.period-switch { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; background: none; border: 0;
+  padding: 8px 0 12px; color: inherit; cursor: pointer; }
+.switch-track { flex: none; width: 40px; height: 22px; border-radius: 11px; border: 1px solid currentColor; opacity: .7;
+  position: relative; transition: background .15s; }
+.switch-track span { position: absolute; top: 3px; left: 3px; width: 14px; height: 14px; border-radius: 50%; background: currentColor;
+  transition: transform .15s; }
+.period-switch[aria-checked="true"] .switch-track { background: var(--accent, #5EE6D0); border-color: var(--accent, #5EE6D0); opacity: 1; }
+.period-switch[aria-checked="true"] .switch-track span { transform: translateX(18px); background: #0B0C0A; }
+.period-switch .meta { display: block; }

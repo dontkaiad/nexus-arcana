@@ -423,6 +423,35 @@ async def test_the_atelier_weather_reads_the_widget_cache_and_never_asks_a_model
     tip.assert_not_called()
 
 
+@pytest.mark.asyncio
+async def test_the_atelier_weather_finds_the_city_inside_a_whole_memory_fact_and_falls_back_to_the_time_zone():
+    from miniapp.backend.routes import weather as w
+    tz = type("Fact", (), {"fact": "Europe/Moscow"})()
+    tried = []
+
+    async def fetch(city, ok=("Saint Petersburg",)):
+        tried.append(city)
+        return {"city": "Санкт-Петербург", "temp": -6, "code": 3, "kind": "cloudy", "description": "Пасмурно"} if city in ok else None
+
+    with patch.object(w, "_cached", return_value=None), patch.object(w, "get_user_id", AsyncMock(return_value="u")), \
+         patch.object(w, "_resolve_city_from_memory", AsyncMock(return_value="Кай: живёт в Санкт-Петербурге с котом Тучкой")), \
+         patch.object(w._memory_repo, "find_by_exact_key", AsyncMock(return_value=[tz])), \
+         patch.object(w, "_fetch_openmeteo", fetch):
+        got = await w.weather_without_tip(TG)
+    assert tried == ["Saint Petersburg"] and got["temp"] == -6
+    tried.clear()
+
+    async def only_moscow(city):
+        return await fetch(city, ok=("Moscow",))
+
+    with patch.object(w, "_cached", return_value=None), patch.object(w, "get_user_id", AsyncMock(return_value="u")), \
+         patch.object(w, "_resolve_city_from_memory", AsyncMock(return_value="Тучкоград где-то там")), \
+         patch.object(w._memory_repo, "find_by_exact_key", AsyncMock(return_value=[tz])), \
+         patch.object(w, "_fetch_openmeteo", only_moscow):
+        got = await w.weather_without_tip(TG)
+    assert tried == ["Тучкоград где-то там", "Moscow"] and got is not None
+
+
 def test_care_marks_keep_the_history_count_uses_and_set_a_pack_running_low(api):
     from datetime import date
     cream = api.post("/api/obraz/items", json={"type": "care", "name": "Крем Тучка", "uses_per_pack": 6,
