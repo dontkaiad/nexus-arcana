@@ -1,9 +1,9 @@
 import React, { useState } from "react";
 import { api } from "../api.js";
-import { PRIORITIES, costText, shopFromUrl, shortageText, splitPlan, sumText, targetLabel, totalOf, wishGroups, wishlistOrder } from "../logic.js";
+import { PRIORITIES, buyQueue, costText, shopFromUrl, shortageText, splitPlan, sumText, targetLabel, totalOf, wishGroups, wishlistOrder } from "../logic.js";
 import Target, { DoneTarget } from "../Target.jsx";
 import TargetForm from "../TargetForm.jsx";
-import { Empty, ErrorNote, Icon, PageTitle } from "../ui.jsx";
+import { Empty, ErrorNote, Icon, PageTitle, SectionTitle } from "../ui.jsx";
 import { ItemRow } from "./Items.jsx";
 
 /** Candidates decided against: kept so they are not picked up again. */
@@ -121,7 +121,17 @@ export default function Wishlist({ items, total, rejected, targets = [], allItem
           {sorted.length === 0 && filtered ? (
             <Empty title="Ничего не нашлось" action={<button type="button" className="btn btn-line" onClick={onReset}>Сбросить фильтры</button>} />
           ) : (
-            KINDS.map((kind) => {
+            <>
+            {buyQueue(sorted).map((tier) => (
+              <section key={tier.priority} className="panel buy-queue" aria-label={tier.title}>
+                <SectionTitle aside={<span className="meta nowrap">{tier.wishes.length} · {sumText(totalOf(tier.wishes))}</span>}>{tier.title}</SectionTitle>
+                <div className="rows">
+                  {tier.wishes.map((item) => <Wish key={item.id} item={item} selectedId={selectedId} onSelect={onSelect} changed={changed} />)}
+                </div>
+              </section>
+            ))}
+            {buyQueue(sorted).length ? <p className="meta">Остальное может подождать: ниже всё по плану.</p> : null}
+            {KINDS.map((kind) => {
               const own = sorted.filter((item) => kind.types.includes(item.type));
               const plan = targets.filter((t) => kind.types.includes(t.type) || (kind.key === "capsule" && !t.type));
               const { groups, rest } = wishGroups(own, plan, { filtered });
@@ -151,7 +161,8 @@ export default function Wishlist({ items, total, rejected, targets = [], allItem
                   ) : null}
                 </section>
               );
-            })
+            })}
+            </>
           )}
           {done.length ? (
             <section className="wish-kind" aria-label="Закрыто по плану">

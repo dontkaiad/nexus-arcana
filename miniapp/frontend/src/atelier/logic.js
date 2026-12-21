@@ -22,7 +22,14 @@ export const PLACES = { city: "город", home: "дом", outdoor: "лес и 
 export const placesOf = (item) => item?.places || [];
 /** «дом», «город, лес и урбекс»; "" when not marked. */
 export const placesText = (item) => placesOf(item).map((p) => PLACES[p] || p).join(", ");
-export const PRIORITIES = { 1: "высокий", 2: "средний", 3: "низкий" };
+export const PRIORITIES = { 1: "срочно", 2: "следом", 3: "может подождать" };
+/** The wishlist as a queue: what is needed now, what comes next; the rest waits below. `wishes` are already sorted. */
+export function buyQueue(wishes) {
+  return [
+    { priority: 1, title: "Купить срочно", wishes: wishes.filter((w) => w.priority === 1) },
+    { priority: 2, title: "Следом", wishes: wishes.filter((w) => w.priority === 2) },
+  ].filter((tier) => tier.wishes.length);
+}
 // the offered materials; an own one can be typed in. Mirrors obraz_tables.MATERIALS
 export const MATERIALS = [
   "хлопок", "джинса", "лён", "модал", "флис", "шерсть", "нейлон/рипстоп", "трикотаж",
@@ -1067,9 +1074,53 @@ export const roughLook = (look) => ROUGH_DAY.test(fold([look?.title, look?.scena
 /** A thing that is too fine for a rough day, by her own words on how to wear and wash it. */
 export const delicate = (item) => DELICATE.test(fold([item?.wear_notes, item?.care_notes, item?.composition].filter(Boolean).join(" ")));
 
+// ── weather → what to wear (her rules, 21 Dec) ───────────────────────────────
+// By temperature, one rule each; `layer` names the outer layer it takes, `shirt` asks for a shirt open over the base.
+export const WEATHER_RULES = [
+  { title: "ниже −10", below: -10, layer: /дубл/, shirt: false,
+    lines: [["Сверху", "дублёнка"], ["Под низ", "термо сверху и снизу, водолазка"], ["Обувь", "зимние ботинки"],
+      ["Ещё", "тёплые перчатки, шапка, шарф"]] },
+  { title: "от −10 до −3", below: -3, layer: /косух|first|пальт/, shirt: false,
+    lines: [["Сверху", "First нараспашку или пальто с ремнём"], ["Под низ", "термокофта под майку"],
+      ["Обувь", "New Rock или зимние ботинки"], ["Ещё", "тёплые перчатки, шапка"]] },
+  { title: "от −3 до +5", below: 5, layer: /косух|first|пальт|кожан/, shirt: false,
+    lines: [["Сверху", "First, пальто или кожаная оверсайз"], ["Под низ", "свитшот или худи"], ["Обувь", "New Rock"],
+      ["Ещё", "тонкие перчатки"]] },
+  { title: "от +5 до +12", below: 12, layer: /софтшелл|кожан|джинсовк|бомбер/, shirt: true,
+    lines: [["Сверху", "софтшелл, кожаная оверсайз, джинсовка или бомбер"], ["Под низ", "майка или боди, сверху рубашка нараспашку"],
+      ["Обувь", "New Rock"]] },
+  { title: "от +12 до +20", below: 20, layer: null, shirt: true,
+    lines: [["Сверху", "рубашка или джинсовка нараспашку"], ["Под низ", "майка, боди или топ"], ["Обувь", "New Rock или берцы"]] },
+  { title: "выше +20", below: Infinity, layer: null, shirt: false,
+    lines: [["Низ", "шорты карго или юбка"], ["Верх", "майка, от солнца рубашка нараспашку"],
+      ["Обувь", "летние кроссовки или сандалии из вишлиста; пока их нет — кроссовки для зала, в New Rock жарко"]] },
+];
+const HEAVY_RAIN = [63, 65, 81, 82, 95, 96, 99];
+// what gets wet, by name and by her notes; leather and New Rock never do
+const SOAKS = /джинсовк|флис|бомбер|замш/;
+export const WET_RULES = {
+  rain: { title: "дождь", avoid: SOAKS, lines: [["Сверху", "кожа или софтшелл"], ["Обувь", "New Rock, Ranger или зимние ботинки"],
+    ["Не брать", "джинсовку, флиску, бомбер и нежное"]] },
+  downpour: { title: "ливень", avoid: new RegExp(`${SOAKS.source}|софтшелл`), lines: [["Сверху", "только кожа"],
+    ["Обувь", "New Rock, Ranger или зимние ботинки"], ["Не брать", "джинсовку, софтшелл, флиску, бомбер и нежное"]] },
+  slush: { title: "мокрый снег", avoid: new RegExp(`${SOAKS.source}|дубл`), lines: [["Обувь", "зимние ботинки или New Rock"],
+    ["Низ", "на манжете или заправить в ботинки"], ["Не брать", "дублёнку, джинсовку, флиску и нежное"]] },
+};
+const DRY_FIRST = /кож|косух|first/;
+
+/** The weather of today → {rule, wet}: the temperature rule and the rain or slush rule, if any. null without weather. */
+export function weatherRule(weather) {
+  if (!weather || weather.error || typeof weather.temp !== "number") return null;
+  const rule = WEATHER_RULES.find((r) => weather.temp < r.below) || WEATHER_RULES[WEATHER_RULES.length - 1];
+  let wet = null;
+  if (weather.kind === "rain") wet = HEAVY_RAIN.includes(weather.code) ? WET_RULES.downpour : WET_RULES.rain;
+  else if (weather.kind === "snow" && weather.temp >= -1) wet = WET_RULES.slush;
+  return { rule, wet };
+}
+
 /** A look's lines for today: each named thing with what stands in for it (`options`, the chosen one at `pick`). Things
  * of a choice slot become one line, the look's own alternatives first (`alternatives`, `merged`). */
-export function lookLines(look, items, picks = {}) {
+export function lookLines(look, items, picks = {}, weather = null) {
   const byId = new Map(items.map((i) => [i.id, i]));
   const lines = [];
   const bySlot = new Map();
@@ -1088,8 +1139,21 @@ export function lookLines(look, items, picks = {}) {
   });
   const rough = roughLook(look);
   const out = rough ? ["city", "outdoor"] : ["city"];
-  // a stand-in is worn where the look goes: not a home or gym thing, nothing fine on a rough day; unmarked goes anywhere
-  const fits = (thing) => (!placesOf(thing).length || placesOf(thing).some((p) => out.includes(p))) && !(rough && delicate(thing));
+  const wet = weather?.wet || null;
+  const soaks = (thing) => Boolean(wet && thing.type === "clothing" && (wet.avoid.test(fold(thing.name)) || delicate(thing)));
+  // a stand-in is worn where the look goes: not a home or gym thing, nothing fine on a rough day, nothing that gets wet
+  // in the rain; unmarked goes anywhere
+  const fits = (thing) => (!placesOf(thing).length || placesOf(thing).some((p) => out.includes(p)))
+    && !(rough && delicate(thing)) && !soaks(thing);
+  const dryFirst = (list) => (wet ? [...list].sort((a, b) => Number(DRY_FIRST.test(fold(b.name))) - Number(DRY_FIRST.test(fold(a.name)))) : list);
+  const rule = weather?.rule || null;
+  // what the weather adds to a look that lacks it: the outer layer of the rule, a shirt open over the base
+  const atHandOf = (slot, words) => dryFirst(items.filter((i) => atHand(i) && fits(i) && slotOf(i) === slot && words.test(fold(i.name)))
+    .sort((a, b) => a.name.localeCompare(b.name, "ru")));
+  const has = (slot) => lines.some((l) => l.slot === slot);
+  const added = [];
+  if (rule?.layer && !has("слой")) added.push({ key: "w-слой", slot: "слой", words: rule.layer });
+  if (rule?.shirt && has("база") && !has("верх")) added.push({ key: "w-верх", slot: "верх", words: /рубашк/ });
   return lines.map((line) => {
     if (!line.original) return { ...line, options: [], shown: null, merged: false };
     const own = [line.original, ...line.alternatives];
@@ -1097,10 +1161,17 @@ export function lookLines(look, items, picks = {}) {
     for (const thing of own) {
       for (const other of swapOptions(thing, items)) if (fits(other) && !options.some((o) => o.id === other.id)) options.push(other);
     }
-    const shown = options.length ? options[(picks[line.key] || 0) % options.length] : null;
-    return { ...line, options, shown, missing: !shown, merged: line.alternatives.length > 0,
-      swapped: Boolean(shown && !own.some((o) => o.id === shown.id)) };
-  });
+    const ordered = [...options.filter((o) => own.includes(o)), ...dryFirst(options.filter((o) => !own.includes(o)))];
+    const shown = ordered.length ? ordered[(picks[line.key] || 0) % ordered.length] : null;
+    return { ...line, options: ordered, shown, missing: !shown, merged: line.alternatives.length > 0,
+      swapped: Boolean(shown && !own.some((o) => o.id === shown.id)),
+      wetNote: Boolean(shown && wet && soaks(line.original)) };
+  }).concat(added.map(({ key, slot, words }) => {
+    const options = atHandOf(slot, words);
+    const shown = options.length ? options[(picks[key] || 0) % options.length] : null;
+    return shown ? { key, slot, original: null, alternatives: [], text: "", options, shown, missing: false, merged: false,
+      swapped: false, added: true } : null;
+  }).filter(Boolean));
 }
 
 // mirrors pg_obraz_wear_repo.WEATHER: the words a look's text is matched against
@@ -1226,7 +1297,9 @@ export function nextBuy(summary) {
   const targetOf = new Map();
   for (const t of open) for (const b of t.buy || []) if (!targetOf.has(b.id)) targetOf.set(b.id, t);
   const wishes = (summary.missing?.wishlist || []).filter((i) => CAPSULE_TYPES.includes(i.type));
-  const item = wishes.find((i) => targetOf.has(i.id)) || wishes[0];
+  // what she marked urgent goes first, then what the plan waits for
+  const urgent = wishes.filter((i) => i.priority === 1).sort(wishlistOrder);
+  const item = urgent.find((i) => targetOf.has(i.id)) || urgent[0] || wishes.find((i) => targetOf.has(i.id)) || wishes[0];
   return item ? { item, target: targetOf.get(item.id) || null } : null;
 }
 

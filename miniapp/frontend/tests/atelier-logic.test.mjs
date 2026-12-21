@@ -225,7 +225,7 @@ test("seasons and priority keep their codes in the draft", async () => {
   assert.deepEqual(L.listOptions("seasons", L.SEASONS, ["fall"]).at(-1), { value: "fall", label: "fall — нет в списке" });
   assert.equal(L.showValue(["spring", "autumn"], "seasons", "item"), "весна, осень");
   assert.equal(L.showValue("owned", "state", "item"), "есть");
-  assert.equal(L.showValue(1, "priority", "wishlist"), "высокий");
+  assert.equal(L.showValue(1, "priority", "wishlist"), "срочно");
 });
 
 test("materials: the list, own ones from things, the current value", async () => {
@@ -693,6 +693,46 @@ test("where a thing is worn: a filter, the form, and no home or gym thing as a s
   const wanted = item({ id: 74, name: "Майка мечты", state: "wishlist" });
   const city = { title: "Город", entries: [{ item: wanted }] };
   assert.deepEqual(lookLines(city, [homeTee, tank, plainTee, wanted])[0].options.map((o) => o.id), [15, 3]);
+});
+
+test("weather rules: a range by degrees, rain keeps denim off and leather first, the weather adds a layer and a shirt", async () => {
+  const { weatherRule } = await import("../src/atelier/logic.js");
+  assert.equal(weatherRule({ temp: -6, kind: "snow", code: 73 }).rule.title, "от −10 до −3");
+  assert.equal(weatherRule({ temp: -6, kind: "snow", code: 73 }).wet, null);
+  assert.equal(weatherRule({ temp: 0, kind: "snow", code: 73 }).wet.title, "мокрый снег");
+  assert.equal(weatherRule({ temp: 25, kind: "clear", code: 0 }).rule.title, "выше +20");
+  assert.equal(weatherRule({ temp: 8, kind: "rain", code: 65 }).wet.title, "ливень");
+  assert.equal(weatherRule(null), null);
+  const denim = item({ id: 4, name: "Чёрная джинсовка" });
+  const leather = item({ id: 2, name: "Кожаная оверсайз куртка" });
+  const softshell = item({ id: 6, name: "Софтшелл Тучка" });
+  const tank = item({ id: 15, name: "Майка Пончик" });
+  const shirt = item({ id: 13, name: "Рубашка чёрная" });
+  const all = [denim, leather, softshell, tank, shirt];
+  const look = { title: "Город", entries: [{ item: denim }, { item: tank }] };
+  const rain = lookLines(look, all, {}, weatherRule({ temp: 8, kind: "rain", code: 61 }));
+  assert.equal(rain[0].shown.id, 2);                      // denim gets wet: leather first
+  assert.ok(rain[0].swapped && rain[0].wetNote);
+  assert.ok(!rain[0].options.some((o) => o.id === 4));
+  assert.deepEqual(rain.filter((l) => l.added).map((l) => [l.slot, l.shown.id]), [["верх", 13]]);
+  const downpour = lookLines(look, all, {}, weatherRule({ temp: 8, kind: "rain", code: 65 }));
+  assert.deepEqual(downpour[0].options.map((o) => o.id), [2]);  // no softshell in a downpour
+  const bare = { title: "Город", entries: [{ item: tank }] };
+  const cold = lookLines(bare, all, {}, weatherRule({ temp: 2, kind: "cloudy", code: 3 }));
+  assert.deepEqual(cold.filter((l) => l.added).map((l) => [l.slot, l.shown.id]), [["слой", 2]]);
+  assert.equal(lookLines(bare, all).length, 1);          // no weather, nothing added
+});
+
+test("the buy queue: urgent, next, and the rest waits", async () => {
+  const { buyQueue, nextBuy } = await import("../src/atelier/logic.js");
+  const bra = { id: 235, name: "Лифчик Тучка", type: "clothing", priority: 1 };
+  const boots = { id: 85, name: "Ботинки Пончик", type: "shoes", priority: 2 };
+  const towel = { id: 101, name: "Полотенце", type: "accessory", priority: null };
+  assert.deepEqual(buyQueue([bra, boots, towel]).map((t) => [t.title, t.wishes.map((w) => w.id)]),
+    [["Купить срочно", [235]], ["Следом", [85]]]);
+  assert.deepEqual(buyQueue([towel]), []);
+  const summary = { targets: [{ id: 1, have: 0, target_qty: 1, buy: [{ id: 85 }] }], missing: { wishlist: [boots, bra] } };
+  assert.equal(nextBuy(summary).item.id, 235);            // urgent first, even before what the plan waits for
 });
 
 test("weather → a look's weather code", () => {
