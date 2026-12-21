@@ -175,6 +175,7 @@ class ItemEditBody(ThingFields):
     price: Optional[float] = Field(default=None, ge=0)
     currency: Optional[_Currency] = None
     purchase_no: Optional[int] = Field(default=None, ge=1, le=100_000)
+    uses_per_pack: Optional[int] = Field(default=None, ge=1, le=10_000)
     clear: Optional[List[_Clearable]] = Field(default=None, max_length=len(_CLEARABLE))
 
 

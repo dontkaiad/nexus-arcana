@@ -61,7 +61,7 @@ EDITABLE_ITEM_FIELDS = ("name", "type", "brand", "color", "color_category", "siz
                         # #443: the rest of a thing's own fields
                         "availability", "role", "composition", "volume", "opened_on", "expires_on", "areas",
                         "usage_frequency", "routine_order", "cat_risk", "purchased_on", "purchase_price", "currency",
-                        "purchase_no")
+                        "purchase_no", "uses_per_pack")
 # a field the agent may empty; the currency always has a value and the list fields empty to []
 CLEARABLE_ITEM_FIELDS = tuple(f for f in EDITABLE_ITEM_FIELDS if f not in ("name", "type", "currency"))
 LIST_ITEM_FIELDS = ("seasons", "places", "areas", "cat_risk")

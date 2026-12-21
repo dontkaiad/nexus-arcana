@@ -627,3 +627,13 @@ def test_where_a_thing_is_worn_is_set_cleared_and_put_back_by_undo():
     assert post("/item/edit", {"item_id": home["id"], "places": ["city", "outdoor"]}).status_code == 200
     assert post("/item/edit", {"item_id": home["id"], "clear": ["places"]}).status_code == 200
     assert repo.get_item(MARK, home["id"])["places"] == []
+
+
+def test_how_many_uses_a_pack_lasts_is_set_and_cleared():
+    paste = thing(name=f"Паста {W}", type="hygiene")
+    r = post("/item/edit", {"item_id": paste["id"], "uses_per_pack": 75})
+    assert r.status_code == 200, r.text
+    assert repo.get_item(MARK, paste["id"])["uses_per_pack"] == 75
+    assert post("/item/edit", {"item_id": paste["id"], "uses_per_pack": 0}).status_code == 422
+    assert post("/item/edit", {"item_id": paste["id"], "clear": ["uses_per_pack"]}).status_code == 200
+    assert repo.get_item(MARK, paste["id"])["uses_per_pack"] is None
