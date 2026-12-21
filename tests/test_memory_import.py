@@ -263,7 +263,28 @@ def test_groups_by_project_and_by_subject():
     assert g["pending"] == 3
     assert {(p["project"], p["pending"]) for p in g["projects"]} == {("проект-один", 2), ("проект-два", 2)}
     assert [(s["person_id"], s["is_self"], s["pending"]) for s in g["subjects"]] == [(me, True, 2), (masha, False, 1)]
-    assert repo.groups(OTHER) == {"pending": 0, "cards": 0, "projects": [], "subjects": []}
+    assert repo.groups(OTHER) == {"pending": 0, "cards": 0, "projects": [], "subjects": [], "sections": []}
+
+
+def test_pending_facts_with_a_section_are_listed_by_subject_and_section_and_a_section_is_accepted_and_undone():
+    me, masha = _imported()
+    from core.repos import pg_memory_taxonomy_repo as taxonomy
+    likes, who = taxonomy.sections()["person.likes"], taxonomy.sections()["person.who"]
+    with get_engine().begin() as c:
+        c.execute(text("UPDATE memories SET section_id = NULL WHERE user_id = :u"), {"u": MARK})
+        for fact_text, section in (("рисует", likes), ("бегает по утрам", who)):
+            c.execute(text("UPDATE memories SET section_id = :s WHERE user_id = :u AND fact_text = :t"),
+                      {"s": section.id, "u": MARK, "t": fact_text})
+    sections = repo.groups(MARK)["sections"]
+    assert [(x["person_id"], x["section"], x["pending"]) for x in sections] == [
+        (me, f"{who.topic_name} → {who.name}", 1), (masha, f"{likes.topic_name} → {likes.name}", 1)]
+    mine = sections[1]
+    assert [f["text"] for f in repo.facts(MARK, person_id=masha, section_id=likes.id)] == ["рисует"]
+    assert repo.facts(MARK, person_id=masha, section_id=who.id) == []
+    assert repo.review(MARK, "approve", ids=mine["ids"]) == mine["ids"], "«Принять раздел» confirms exactly these facts"
+    assert [x["person_id"] for x in repo.groups(MARK)["sections"]] == [me]
+    assert repo.review(MARK, "reset", ids=mine["ids"]) == mine["ids"], "and the undo puts them back"
+    assert len(repo.groups(MARK)["sections"]) == 2
 
 
 def test_approve_reject_a_group_and_undo():

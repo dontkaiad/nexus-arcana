@@ -615,6 +615,20 @@ status is written by code from the source dates. A fact about a person found amo
 person's card; one about the owner that concerns a person keeps «о ком». In a namesake pair a kin word next to the name
 means the relative (`core/name_mentions.py`).
 
+A section with one current value (`single_current`) is not merged by date alone. In the same model call of step 2 every fact
+of such a block is sorted as a **status** of the section, a **correction** of a status («не был родственником»), an **event** or
+**other**. Only statuses make the history: the latest by date is current, the older ones go to «раньше». A correction is written
+after the status it corrects and never replaces it (the model names it, and code also reads a denial pattern); an event moves
+to «наша история» of the person; another fact moves to the section the model names (several things true at once, such as a
+place of living and property, are never a history). A fact the model did not sort stays where it is, alone. The date used for
+the order and for a period is the date written in the text (`core/memory_dates.py`), else the date of the source message;
+the date a row was written to the database is never a date of the fact. A fact of a practice client (a debt, a payment, a
+barter for a work, «клиентка практики») is never merged in the core: it is a card «в Arcana» (domain pending, ADR-0059) that
+keeps the fact as it is when accepted.
+
+A fact that is only placed in a section and is still pending is listed on the review screen by subject → section («По разделу»);
+«Принять раздел» confirms exactly those facts, and the undo of the review puts them back to pending.
+
 Facts of a domain with its own app (ADR-0059) are never merged: filed one by one, or proposed to the Atelier (profile,
 care thing, routine). A description of the owner's own app is proposed for rejection.
 

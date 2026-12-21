@@ -13,6 +13,12 @@ const subjectLabel = (x) => (x.is_self ? 'Я' : x.cat_id ? `🐾 ${x.name}` : x.
 // Группы для вкладки: название, счётчик и селектор для API (project | person_id | cat_id).
 export const groupRows = (data, by) => by === 'project'
   ? (data?.projects || []).map((p) => ({ key: p.project, label: projectLabel(p.project), n: p.pending, selector: { project: p.project } }))
+  : by === 'section'
+    // уже разложенные по разделам, но не подтверждённые: субъект → раздел, «Принять раздел» подтверждает именно эти факты
+    ? (data?.sections || []).map((x) => ({
+      key: `${x.person_id}:${x.cat_id}:${x.section_id}`, label: `${subjectLabel(x)} → ${x.section}`, n: x.pending, accept: 'Принять раздел',
+      selector: { ids: x.ids }, factsSelector: x.cat_id ? { cat_id: x.cat_id, section_id: x.section_id } : { person_id: x.person_id, section_id: x.section_id },
+    }))
   : (data?.subjects || []).map((x) => ({
     key: `${x.person_id}:${x.cat_id}`, label: subjectLabel(x), n: x.pending,
     selector: x.cat_id ? { cat_id: x.cat_id } : { person_id: x.person_id },
@@ -50,7 +56,7 @@ export default function ImportReview({ s, onClose }) {
   }
 
   const oneByOne = (g) => run(async () => {
-    const r = await importFacts(g.selector)
+    const r = await importFacts(g.factsSelector || g.selector)
     setLast(null)
     setQueue({ title: g.label, facts: r.facts, total: r.facts.length })
   })
@@ -133,7 +139,7 @@ export default function ImportReview({ s, onClose }) {
             </Btn>
           )}
           <div style={{ display: 'flex', gap: 8, marginBottom: 10 }}>
-            {[['project', 'По проекту'], ['subject', 'По человеку']].map(([k, label]) => (
+            {[['project', 'По проекту'], ['subject', 'По человеку'], ['section', 'По разделу']].map(([k, label]) => (
               <Btn key={k} s={s} kind={by === k ? 'primary' : 'ghost'} style={{ flex: 1 }}
                 onClick={() => { setBy(k); setOpen(null); setSure(null) }}>{label}</Btn>
             ))}
@@ -152,7 +158,7 @@ export default function ImportReview({ s, onClose }) {
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 8 }}>
                   <Btn s={s} kind="primary" disabled={busy} onClick={() => oneByOne(g)}>Пройтись по одному</Btn>
                   <Btn s={s} disabled={busy} onClick={() => bulk('approve', g)}>
-                    {sure === 'approve' ? `Точно принять ${g.n}? Тап ещё раз` : `✓ Подтвердить всё (${g.n})`}
+                    {sure === 'approve' ? `Точно принять ${g.n}? Тап ещё раз` : `✓ ${g.accept || 'Подтвердить всё'} (${g.n})`}
                   </Btn>
                   <Btn s={s} kind="danger" disabled={busy} onClick={() => bulk('reject', g)}>
                     {sure === 'reject' ? `Точно отклонить ${g.n}? Тап ещё раз` : `✕ Отклонить всё (${g.n})`}

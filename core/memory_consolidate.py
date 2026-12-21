@@ -19,6 +19,7 @@ from core import memory_taxonomy as taxonomy
 from core import memory_words, obraz_memory
 from core.db import get_engine
 from core.memory_cleanup import MARK_SQL
+from core.memory_dates import text_date
 from core.memory_subjects import is_system
 
 SELF, PERSON, CAT = "self", "person", "cat"
@@ -103,9 +104,8 @@ def load_facts(user_id: str, *, skip_ids: Sequence[int] = (), ids: Optional[Sequ
     with get_engine().connect() as c:
         rows = c.execute(text(
             "SELECT m.id, m.fact_text, m.category, m.key_name, m.person_id, m.cat_id, m.section_id, m.review_status, "
-            # an imported fact without a date of its own must not get the date of the import
-            "CASE WHEN m.source LIKE 'import%' THEN m.source_message_date "
-            "ELSE COALESCE(m.source_message_date, m.created_at::date) END AS day, p.name AS person, ct.name AS cat, "
+            # the date of the message it came from; the date the row was written is never a date of the fact
+            "m.source_message_date AS day, p.name AS person, ct.name AS cat, "
             f"COALESCE(p.is_self, false) AS is_self, {MARK_SQL} AS mark FROM memories m "
             "LEFT JOIN people p ON p.id = m.person_id LEFT JOIN cats ct ON ct.id = m.cat_id "
             "LEFT JOIN memory_sections s ON s.id = m.section_id LEFT JOIN memory_topics t ON t.id = s.topic_id "
@@ -118,7 +118,8 @@ def load_facts(user_id: str, *, skip_ids: Sequence[int] = (), ids: Optional[Sequ
 
 
 def _fact(r) -> Fact:
-    return Fact(r.id, r.fact_text, r.category, r.day, r.person_id, r.cat_id, r.mark)
+    """`day`: the date written in the text, else the date of the source message, else none."""
+    return Fact(r.id, r.fact_text, r.category, text_date(r.fact_text) or r.day, r.person_id, r.cat_id, r.mark)
 
 
 def topic_of(value: str, category: str) -> str:

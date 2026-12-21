@@ -22,8 +22,12 @@ _CHAT_PREFIX = "chatgpt:%"
 STATUS_OF = {"approve": "confirmed", "reject": "rejected", "reset": "pending"}
 
 
-def _where(project: Optional[str], person_id: Optional[int], cat_id: Optional[int], params: dict) -> str:
+def _where(project: Optional[str], person_id: Optional[int], cat_id: Optional[int], params: dict,
+           section_id: Optional[int] = None) -> str:
     cond = ""
+    if section_id is not None:
+        params["section"] = section_id
+        cond += " AND m.section_id = :section"
     if project == _CHATS:
         params["chat"] = _CHAT_PREFIX
         cond += " AND EXISTS (SELECT 1 FROM unnest(m.import_sources) AS x WHERE x LIKE :chat)"
@@ -53,9 +57,19 @@ def groups(user_id: str) -> Dict[str, Any]:
             "SELECT m.person_id, m.cat_id, COALESCE(pp.name, ct.name, '') AS name, COALESCE(pp.is_self, false) AS is_self, "
             "count(*) AS n FROM memories m LEFT JOIN people pp ON pp.id = m.person_id LEFT JOIN cats ct ON ct.id = m.cat_id "
             f"WHERE {pending} GROUP BY 1, 2, 3, 4 ORDER BY is_self DESC, n DESC, name"), params).all()
+        # pending facts that already have a section (placed in a batch): by subject → section, «Принять раздел» confirms them
+        sections = c.execute(text(
+            "SELECT m.person_id, m.cat_id, COALESCE(pp.name, ct.name, '') AS name, COALESCE(pp.is_self, false) AS is_self, "
+            "m.section_id, t.name || ' → ' || s.name AS section, array_agg(m.id ORDER BY m.id) AS ids FROM memories m "
+            "JOIN memory_sections s ON s.id = m.section_id JOIN memory_topics t ON t.id = s.topic_id "
+            "LEFT JOIN people pp ON pp.id = m.person_id LEFT JOIN cats ct ON ct.id = m.cat_id "
+            f"WHERE {pending} GROUP BY 1, 2, 3, 4, 5, 6, t.sort, s.sort ORDER BY is_self DESC, name, t.sort, s.sort"), params).all()
     return {
         "pending": int(total),
         "cards": cleanup.count(user_id),
+        "sections": [{"person_id": r.person_id, "cat_id": r.cat_id, "name": r.name, "is_self": bool(r.is_self),
+                      "section_id": r.section_id, "section": r.section, "ids": list(r.ids), "pending": len(r.ids)}
+                     for r in sections],
         "projects": [{"project": r.project, "pending": int(r.n)} for r in projects],
         "subjects": [{"person_id": r.person_id, "cat_id": r.cat_id, "name": r.name, "is_self": bool(r.is_self),
                       "pending": int(r.n)} for r in subjects],
@@ -63,10 +77,10 @@ def groups(user_id: str) -> Dict[str, Any]:
 
 
 def facts(user_id: str, *, project: Optional[str] = None, person_id: Optional[int] = None,
-          cat_id: Optional[int] = None) -> List[Dict[str, Any]]:
+          cat_id: Optional[int] = None, section_id: Optional[int] = None) -> List[Dict[str, Any]]:
     """Pending facts of a group, in the order of import."""
     params: dict = {"u": user_id, "s": list(SOURCES)}
-    cond = _where(project, person_id, cat_id, params)
+    cond = _where(project, person_id, cat_id, params, section_id)
     with get_engine().connect() as c:
         rows = c.execute(text(
             "SELECT m.id, m.fact_text, m.source_quote, m.category, m.related_to, m.import_sources, m.source_message_date, "

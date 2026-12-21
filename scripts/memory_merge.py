@@ -53,13 +53,16 @@ def planned(chunks: list, placed: dict, sections: dict) -> list:
 def mock_answer(call) -> str:
     """The answer if every fact were paired with the next: the realistic upper bound of the output."""
     ids = [e.ids[0] for b in call for e in b.entries]
-    return json.dumps({"groups": [{"ids": ids[i:i + 2], "text": ""} for i in range(0, len(ids) - 1, 2)]})
+    groups = [{"ids": ids[i:i + 2], "text": ""} for i in range(0, len(ids) - 1, 2)]
+    if merge.mode_of(call) == "status":
+        return json.dumps({"facts": [{"id": i, "kind": "correction", "of": ids[0]} for i in ids], "groups": groups[:len(ids) // 4]})
+    return json.dumps({"groups": groups})
 
 
-async def price(plans: list, sections: dict, model: str) -> str:
+async def price(plans: list, sections: dict, model: str, saved: dict = None) -> str:
     total_in = total_out = n = 0
     for chunk, _done, blocks, _left in plans:
-        for call in merge.packs(blocks):
+        for call in merge.packs(blocks, answered=merge.answered(blocks, (saved or {}).get(chunk.key, []))):
             system, user = merge.prompt(chunk, call, sections, date.today())
             total_in += await count_input_tokens(system, user, model)
             total_out += await count_input_tokens("", mock_answer(call), model)
@@ -83,13 +86,10 @@ async def ask(plans: list, sections: dict, model: str, path: str, stop_at: float
     def now() -> float:
         return spent["input_tokens"] / 1e6 * price_in + spent["output_tokens"] / 1e6 * price_out
     for chunk, _done, blocks, _left in plans:
-        for call in merge.packs(blocks):
+        for call in merge.packs(blocks, answered=merge.answered(blocks, saved.get(chunk.key, []))):
             if stop_at and now() >= stop_at:            # the hard stop: what is done stays saved
                 stopped = f"; СТОП: расход ${now():.4f} дошёл до ${stop_at}"
                 break
-            keys = [list(b.key) for b in call]
-            if any(c["blocks"] == keys and c["answer"] for c in saved.get(chunk.key, [])):
-                continue
             system, user = merge.prompt(chunk, call, sections, date.today())
             usage: dict = {}
             try:
@@ -101,7 +101,9 @@ async def ask(plans: list, sections: dict, model: str, path: str, stop_at: float
                 spent[key] += usage.get(key, 0)
             truncated = bool(usage.get("truncated"))
             cut += truncated
-            saved.setdefault(chunk.key, []).append({"blocks": [list(b.key) for b in call], "answer": answer, "truncated": truncated})
+            saved.setdefault(chunk.key, []).append({"blocks": [list(b.key) for b in call], "mode": merge.mode_of(call),
+                                                    "ids": [e.ids[0] for b in call for e in b.entries], "answer": answer,
+                                                    "truncated": truncated})
             private(path, json.dumps({"model": model, "calls": saved}, ensure_ascii=False))
             print(f"{chunk.key}: блоков {len(call)}, фактов {sum(len(b.entries) for b in call)}, "
                   f"обрыв: {'ДА' if truncated else 'нет'}", flush=True)
@@ -109,28 +111,37 @@ async def ask(plans: list, sections: dict, model: str, path: str, stop_at: float
                    f"${now():.4f}{stopped}")
 
 
-def found_groups(plans: list, saved: dict) -> tuple:
-    """→ ({chunk key: {block key: [(ids, wording)]}}, [calls that gave nothing]): a cut or unreadable answer merges nothing."""
-    out: dict = {}
+def found_groups(plans: list, saved: dict, sections: dict) -> tuple:
+    """→ (groups, kinds, [calls that gave nothing]): groups {chunk key: {block key: [(ids, wording)]}}, kinds {chunk key: {fact id:
+    (kind, section, of)}}. A cut or unreadable answer gives nothing: the facts of the call stay as they are."""
+    groups: dict = {}
+    kinds: dict = {}
     lost = []
     for chunk, _done, blocks, _left in plans:
+        allowed = set(merge.cons.open_codes(sections, chunk.kind))
         for call in saved.get(chunk.key, []):
-            keys = [tuple(k) for k in call["blocks"]]
-            parts = [b for b in merge.packs(blocks) if [x.key for x in b] == keys]
-            found = None if call["truncated"] or not parts else merge.parse_groups(call["answer"], parts[0])
-            if found is None:
+            asked = merge.call_blocks(blocks, call)
+            keys = [b.key for b in asked]
+            if call["truncated"] or not asked:
+                lost.append((chunk.key, keys))
+                continue
+            found = merge.parse_groups(call["answer"], asked)
+            sorted_ = merge.parse_kinds(call["answer"], asked, allowed) if call.get("mode") == "status" else {}
+            if found is None or sorted_ is None:
                 lost.append((chunk.key, keys))
                 continue
             for n, ids, wording in found:
-                out.setdefault(chunk.key, {}).setdefault(keys[n], []).append((ids, wording))
-    return out, lost
+                groups.setdefault(chunk.key, {}).setdefault(keys[n], []).append((ids, wording))
+            kinds.setdefault(chunk.key, {}).update(sorted_)
+    return groups, kinds, lost
 
 
-def cards_of(plans: list, groups: dict, sections: dict) -> list:
-    return [(chunk, merge.build(chunk, done, blocks, groups.get(chunk.key, {}), sections)) for chunk, done, blocks, _ in plans]
+def cards_of(plans: list, groups: dict, sections: dict, kinds: dict = None) -> list:
+    return [(chunk, merge.build(chunk, done, blocks, groups.get(chunk.key, {}), sections, (kinds or {}).get(chunk.key)))
+            for chunk, done, blocks, _ in plans]
 
 
-KINDS = (("split", "разрез"), ("merge", "склейка"), ("list", "список"), ("history", "история («раньше»)"), ("drop", "отклонить"),
+KINDS = (("arcana", "в Arcana"), ("split", "разрез"), ("merge", "склейка"), ("list", "список"), ("history", "история («раньше»)"), ("drop", "отклонить"),
          ("check", "на проверку"), ("atelier", "в Ателье"), ("move", "перенос или правка текста"))
 
 
@@ -140,6 +151,8 @@ def kind_of(card: dict) -> str:
         return "split"
     if card["action"] == "drop":
         return "drop"
+    if card["action"] == "arcana":
+        return "arcana"
     if card["action"] in ("appearance", "item", "routine"):
         return "atelier"
     if card.get("check"):
@@ -215,15 +228,19 @@ async def run(a) -> int:
     plans = planned(chunks_of(rows), placed, sections)
     os.makedirs(a.out, exist_ok=True)
     answers_path = os.path.join(a.out, "merge-answers.json")
-    saved, lost, note = {}, [], "шаг 2 (модель) не запускался: только история по датам"
+    previous: dict = {}
+    if os.path.exists(answers_path):                 # the paid answers of an earlier run: what they answered is not asked again
+        with open(answers_path, encoding="utf-8") as fh:
+            previous = json.load(fh)["calls"]
+    saved, lost, note = dict(previous), [], "шаг 2 (модель) не запускался: прежние ответы, новые вызовы не сделаны"
     if a.run:
         saved, note = await ask(plans, sections, model, answers_path, a.stop_at, a.resume)
     elif a.answers:
         with open(a.answers, encoding="utf-8") as f:
             saved = json.load(f)["calls"]
         note = f"ответы модели из {a.answers}"
-    groups, lost = found_groups(plans, saved)
-    results = cards_of(plans, groups, sections)
+    groups, kinds, lost = found_groups(plans, saved, sections)
+    results = cards_of(plans, groups, sections, kinds)
     find = people_of(user_id)
     texts = {f.id: f.text for c in chunks_of(rows) for f in c.facts}
 
@@ -246,7 +263,7 @@ async def run(a) -> int:
     print(f"{note}\nфактов {len(rows)}; карточек {len(items)}; не разложены (на проверку или без раздела): {held}; "
           f"{cons.summary(items)}; вызовов без результата: {len(lost)}")
     if not a.run and not a.answers:
-        print(await price(plans, sections, model))
+        print(await price(plans, sections, model, previous))
         print("\nОЦЕНКА: модель не запускалась, ничего не записано.")
     return 0
 

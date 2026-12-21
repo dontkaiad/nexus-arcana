@@ -223,8 +223,8 @@ def test_a_big_card_is_cut_by_theme(cards):
 
 def test_a_changed_value_goes_to_history_and_undo_puts_everything_back(cards):
     _, friend = cards
-    old = add("работал в пекарне", friend)
-    new = add("теперь работает в библиотеке", friend, status="pending")
+    old = add("работал в пекарне", friend, day=date(2025, 1, 5))
+    new = add("теперь работает в библиотеке", friend, day=date(2026, 2, 7), status="pending")
     before = [dict(row(i)._mapping) for i in (old, new)]
     stats, live = propose(chunk_of(friend), reply({"ids": [old, new], "section": "person.work", "changed": True}))
     assert stats["cards"] == 1

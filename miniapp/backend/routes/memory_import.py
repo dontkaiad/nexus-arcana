@@ -44,9 +44,11 @@ async def import_groups(tg_id: int = Depends(current_user_id)) -> Dict[str, Any]
 
 @router.get("/memory/import/facts")
 async def import_facts(project: Optional[str] = Query(None, min_length=1, max_length=200), person_id: Optional[int] = None,
-                       cat_id: Optional[int] = None, tg_id: int = Depends(current_user_id)) -> Dict[str, Any]:
+                       cat_id: Optional[int] = None, section_id: Optional[int] = None,
+                       tg_id: int = Depends(current_user_id)) -> Dict[str, Any]:
     user_id = await _owner(tg_id)
-    items = await asyncio.to_thread(repo.facts, user_id, project=project, person_id=person_id, cat_id=cat_id)
+    items = await asyncio.to_thread(repo.facts, user_id, project=project, person_id=person_id, cat_id=cat_id,
+                                    section_id=section_id)
     return {"facts": items}
 
 
