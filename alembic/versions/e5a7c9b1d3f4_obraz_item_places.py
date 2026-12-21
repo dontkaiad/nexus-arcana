@@ -1,7 +1,7 @@
 """obraz: where a thing is worn (city, home, outdoor, gym)
 
 Revision ID: e5a7c9b1d3f4
-Revises: d4f6a8b0c2e5
+Revises: e7a9c1d3f5b2
 
 Additive: one text[] column, empty by default (not marked = worn anywhere), with a CHECK against the fixed codes of
 core/repos/obraz_tables.py PLACES. Nothing is filled here: the owner's things are marked one by one through the
@@ -15,7 +15,7 @@ from sqlalchemy.dialects import postgresql
 
 
 revision: str = "e5a7c9b1d3f4"
-down_revision: Union[str, Sequence[str], None] = "d4f6a8b0c2e5"
+down_revision: Union[str, Sequence[str], None] = "e7a9c1d3f5b2"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 

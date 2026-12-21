@@ -217,7 +217,7 @@ function Care({ routines, now }) {
           {group.routines.map((routine) => <Steps key={routine.id} routine={routine} done={done} toggle={toggle} />)}
         </div>
       ))}
-      {rare.length ? <p className="meta">Реже, по своему графику: {rare.map((r) => r.name).join(", ")}.</p> : null}
+      {rare.length ? <p className="meta">Реже, по своему графику: {rare.map((r) => r.name.replace(/^реже:\s*/i, "")).join(", ")}.</p> : null}
     </section>
   );
 }
