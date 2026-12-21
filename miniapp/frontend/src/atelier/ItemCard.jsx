@@ -3,7 +3,7 @@ import { api, photoFromLink, removePhoto, uploadPhoto } from "./api.js";
 import {
   AVAILABILITY, CONDITIONS, CURRENCIES, costText, rateNote, PRIORITIES, ROLES, STATES, TYPES, VERDICTS, bucketOf, day, fieldLabel, gapsOf,
   historyOf, isHttpUrl, parsePrice, photoProblem, promoText, saleText, seasonsText, shopFromUrl, showValue, targetLabel, targetsOfItem, today, wearFacts,
-  wornToday,
+  wornToday, colorText, itemHex,
 } from "./logic.js";
 import Select, { choices } from "./Select.jsx";
 import { ConfirmButton, Dot, ErrorNote, Field, Icon } from "./ui.jsx";
@@ -318,11 +318,11 @@ export default function ItemCard({ item, allItems, targets = [], materials, chan
     ["Порядок в рутине", item.routine_order], ["Вскрыто", day(item.opened_on)], ["Годен до", day(item.expires_on)]]
     .filter(([, value]) => value);
   const extra = Object.entries(item.attrs || {});
-  const facts = [item.brand, item.color, item.size ? `размер ${item.size}` : "", item.material, seasonsText(item.seasons)].filter(Boolean);
+  const facts = [item.brand, colorText(item), item.size ? `размер ${item.size}` : "", item.material, seasonsText(item.seasons)].filter(Boolean);
   return (
     <div className="item-card">
       <div className="item-head">
-        <Dot color={item.color} size={44} />
+        <Dot hex={itemHex(item)} size={44} />
         <div className="min0">
           <h2>{item.name}</h2>
           <div className="label accent">{TYPES[item.type]} · {costText(item.cost)}</div>

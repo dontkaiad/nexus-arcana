@@ -126,6 +126,10 @@ input[type="checkbox"] { width: 20px; height: 20px; min-height: 0; accent-color:
 .tag { display: inline-flex; align-items: center; gap: 8px; min-height: 32px; padding: 0 12px; border-radius: var(--r); background: #161912; border: 1px solid var(--line-2); font-size: 13px; }
 a.tag, button.tag { min-height: 44px; }
 .tag-accent { background: transparent; border-color: var(--accent-line); color: var(--text); }
+.color-picker { display: flex; flex-wrap: wrap; gap: 6px; }
+.color-chip { display: inline-flex; align-items: center; gap: 8px; min-height: 32px; padding: 0 12px; border-radius: var(--r);
+  background: var(--panel-3); border: 1px solid var(--line-2); color: var(--text); font: inherit; font-size: 13px; cursor: pointer; }
+.color-chip.chosen { border-color: var(--accent); background: var(--selected); }
 
 .empty { display: flex; flex-direction: column; align-items: center; gap: 12px; text-align: center; padding: 36px 18px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); }
 .empty-title { font-family: var(--f-head); font-weight: 600; font-size: 22px; letter-spacing: 0.05em; text-transform: uppercase; }

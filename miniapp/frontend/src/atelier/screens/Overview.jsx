@@ -133,10 +133,10 @@ export default function Overview({ summary, onOpen, onAdd }) {
                 <>
                   <PaletteBar palette={summary.palette} className="palette-bar" />
                   <div className="legend">
-                    {summary.palette.map((p) => <span key={p.color}><Dot color={p.color} size={12} /> {p.color} · {p.count}</span>)}
+                    {summary.palette.map((p) => <span key={p.code || "none"}><Dot hex={p.hex} size={12} /> {p.label} · {p.count}</span>)}
                   </div>
                 </>
-              ) : <p className="muted">Укажи цвет у вещей — соберётся палитра.</p>}
+              ) : <p className="muted">Выбери цвет у вещей, и соберётся палитра.</p>}
             </Panel>
             {summary.cat_risk.length ? (
               <Panel title="Кот-риск">

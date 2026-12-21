@@ -278,8 +278,8 @@ def test_summary_money_palette_cat_risk_and_analogs():
     assert result["wishlist"] == {"count": 2, "cost": Decimal("30.00"), "approx": False, "cost_other": {},
                                   "unpriced": 1, "top_priority": 1}
     assert {r["type"]: r["cost"] for r in result["by_type"]}["clothing"] == Decimal("150.00")
-    assert result["palette"] == [{"color": "синий", "count": 2}, {"color": "белый", "count": 1}] or \
-        result["palette"] == [{"color": "Синий", "count": 2}, {"color": "белый", "count": 1}]
+    assert result["palette"] == [{"code": "blue", "label": "синий", "hex": "#2E4468", "count": 2},
+                                 {"code": "white", "label": "белый / кость", "hex": "#EDE7DA", "count": 1}]
     assert [(r["tag"].lower(), r["count"]) for r in result["cat_risk"]] == [("шерсть", 2), ("когти", 1)]
     assert result["missing"]["out"][0]["analogs"] == [
         {"id": spare["id"], "name": "Крем Б", "state": "wishlist", "price": Decimal("30.00"), "currency": "RUB",

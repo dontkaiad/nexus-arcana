@@ -29,6 +29,20 @@ CURRENCIES = ("RUB", "EUR", "USD")
 # offered materials; the column stays free text, so an own one can be added. Details go to `composition`
 MATERIALS = ("хлопок", "джинса", "лён", "модал", "флис", "шерсть", "нейлон/рипстоп", "трикотаж",
              "натуральная кожа", "стрейч-кожа", "кожзам", "серебро", "титан", "ниобий", "сталь")
+# colour category of a thing: code → (label, swatch). One standard for the palette; the free-text `color` keeps the
+# shade or the pattern. In the order the picker shows them; `multi` has no single swatch. Mirrored in
+# miniapp/frontend/src/atelier/logic.js COLOR_CATEGORIES; the words that map text to a code are in core/obraz_colors.py
+COLOR_CATEGORIES = {
+    "black": ("чёрный", "#0B0C0A"), "graphite": ("графит", "#45464A"), "grey": ("серый", "#8E8A7F"),
+    "white": ("белый / кость", "#EDE7DA"), "beige": ("бежевый", "#C8B49A"), "brown": ("коричневый", "#6B4A36"),
+    "khaki": ("хаки", "#A9A77C"), "olive": ("олива", "#4A4A32"), "green": ("зелёный", "#3E5A3F"),
+    "mustard": ("горчичный / жёлтый", "#B8962F"), "orange": ("оранжевый", "#B8662F"), "red": ("красный", "#A8323E"),
+    "burgundy": ("бордо", "#6B1A2A"), "pink": ("розовый", "#C97B8E"), "purple": ("фиолетовый", "#5A3F73"),
+    "blue": ("синий", "#2E4468"), "petrol": ("петроль", "#0F7C78"), "turquoise": ("бирюзовый", "#5EE6D0"),
+    "silver": ("серебро / металл", "#C9C5BF"), "gold": ("золото", "#B8964F"), "multi": ("принт / много цветов", None),
+}
+# the palette is of what is worn: care, hygiene and perfume keep their colour, but it is not counted
+PALETTE_TYPES = ("clothing", "shoes", "accessory", "jewelry")
 PROFILE_SECTIONS = ("color_type", "figure", "wear_rules", "palette")
 # the same labels as the atelier screen (miniapp/frontend/src/atelier/logic.js PROFILE)
 PROFILE_LABELS = {"color_type": "Цветотип", "figure": "Фигура", "wear_rules": "Правила ношения", "palette": "Палитра"}
@@ -107,7 +121,8 @@ obraz_items = Table(
     Column("brand",           Text),
     Column("state",           Text, nullable=False, server_default=text("'owned'")),
     Column("condition",       Text),
-    Column("color",           Text),
+    Column("color",           Text),                  # the shade or pattern, as written
+    Column("color_category",  Text),                  # COLOR_CATEGORIES code
     Column("seasons",         ARRAY(Text), nullable=False, server_default=text("'{}'::text[]")),
     Column("purchase_price",  Numeric(12, 2)),
     Column("currency",        Text, nullable=False, server_default=text("'RUB'")),

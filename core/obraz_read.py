@@ -130,6 +130,8 @@ def item_view(item: Dict[str, Any], scope: WardrobeScope, worn: Optional[Dict[in
                            "state": state}
     if item.get("condition") in _SHOWN_CONDITIONS:
         out["condition"] = item["condition"]
+    if item.get("color_category"):            # the code: the write tools take it
+        out["color_category"] = item["color_category"]
     if item.get("color"):
         out["color"] = item["color"]
     if state == "wishlist" and item.get("priority"):

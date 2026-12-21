@@ -2,7 +2,7 @@ import React, { useState } from "react";
 import { api } from "../api.js";
 import {
   OCCASIONS, REST_DAYS, SEASONS, STATES, WEATHERS, costText, lookGaps, plural, randomLookNote, randomLookQuery,
-  seasonOf, seasonsText, today,
+  seasonOf, seasonsText, today, itemHex,
 } from "../logic.js";
 import LookForm from "../LookForm.jsx";
 import Select, { choices } from "../Select.jsx";
@@ -26,7 +26,7 @@ function Entry({ entry, onOpen }) {
   return (
     <li>
       <button type="button" className="entry entry-btn" onClick={() => onOpen(item.id)}>
-        <Dot color={item.color} size={22} />
+        <Dot hex={itemHex(item)} size={22} />
         <span className="grow min0">
           <span className="line-name">{item.name}</span>
           <span className="meta">{[number ? `№ ${number}` : "", STATES[item.state], entry.free_text].filter(Boolean).join(" · ")}</span>

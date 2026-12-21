@@ -39,7 +39,7 @@ from core.bot_notify import notify_user
 from core.mcp_memory import McpMemoryError
 from core.mcp_tasks import DailyLimiter
 from core.repos import pg_obraz_mcp_repo as writes
-from core.repos.obraz_tables import (CURRENCIES, ITEM_AVAILABILITY, ITEM_CONDITIONS, ITEM_ROLES, ITEM_STATES, ITEM_TYPES,
+from core.repos.obraz_tables import (COLOR_CATEGORIES, CURRENCIES, ITEM_AVAILABILITY, ITEM_CONDITIONS, ITEM_ROLES, ITEM_STATES, ITEM_TYPES,
                                     MEASURE_UNITS, PROFILE_SECTIONS, SCHEDULE_KINDS, SEASONS, VERDICTS)
 from core.user_manager import get_user_id
 from miniapp.backend.auth import current_user_id
@@ -55,6 +55,7 @@ _undo_limiter = DailyLimiter(ow.UNDO_LIMIT_PER_DAY)
 _UNDO_STATUS = {"not_found": 404, "expired": 410, "changed": 409}
 _Type = Literal[tuple(ITEM_TYPES)]                         # type: ignore[valid-type]
 _Currency = Literal[CURRENCIES]                            # type: ignore[valid-type]
+_ColorCategory = Literal[tuple(COLOR_CATEGORIES)]          # type: ignore[valid-type]
 
 
 class _Body(BaseModel):
@@ -65,6 +66,7 @@ class WishlistBody(_Body):
     name: str = Field(min_length=1, max_length=200)
     type: _Type
     color: Optional[str] = Field(default=None, max_length=80)
+    color_category: Optional[_ColorCategory] = None
     size: Optional[str] = Field(default=None, max_length=60)
     why_this: Optional[str] = Field(default=None, max_length=2000)
     priority: Optional[int] = Field(default=None, ge=1, le=3)
@@ -123,6 +125,7 @@ _Tag = Annotated[str, Field(min_length=1, max_length=40)]
 class ThingFields(_Body):
     brand: Optional[str] = _Line(120)
     color: Optional[str] = _Line(80)
+    color_category: Optional[_ColorCategory] = None
     size: Optional[str] = _Line(60)
     material: Optional[str] = _Line(200)
     seasons: Optional[List[_Season]] = None
@@ -246,6 +249,7 @@ class BoughtBody(_Body):
     purchased_on: Optional[date] = None
     size: Optional[str] = _Line(60)
     color: Optional[str] = _Line(80)
+    color_category: Optional[_ColorCategory] = None
 
 
 class ProfileBody(_Body):
