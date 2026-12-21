@@ -93,7 +93,8 @@ def live(user_id: str) -> List[Dict[str, Any]]:
             "new_section": data.get("new_section", ""), "check": data.get("check", ""), "options": [o["text"] for o in data.get("options", [])], "name": data.get("name", ""),
             "move_to": names.get(data.get("person"), ""), "related": names.get(data.get("related"), ""),
             "parts": [{"text": p["text"], "section": sections.get(p.get("section_id"), ""),
-                       "to_self": bool(p.get("to_self")), "move_to": names.get(p.get("person"), "")}
+                       "to_self": bool(p.get("to_self")), "move_to": names.get(p.get("person"), ""),
+                       "removed": bool(p.get("removed")), "moved": "before" in p}
                       for p in data.get("parts", [])],
             "id": g.id, "card": g.card_id or -g.id, "to_self": g.to_self, "summary": g.summary, "category": g.category, "subject_ok": g.subject_ok,
             "other": g.other_name or "", "stale": g.stale, "person_id": head.person_id, "cat_id": head.cat_id,
@@ -146,6 +147,13 @@ def reject(user_id: str, group_id: int) -> List[int]:
         c.execute(text(f"UPDATE memories m SET cleanup_mark = {MARK_SQL} WHERE m.id = ANY(:i)"), {"i": ids})
         _close(c, group_id, "rejected", None, None)
     return ids
+
+
+def edit_part(user_id: str, group_id: int, index: int, action: str, person_id: Optional[int] = None) -> List[Dict[str, Any]]:
+    """Removes, moves or restores one part of an open «split» card; → the card's parts as `live` shows them."""
+    with get_engine().begin() as c:
+        consolidate.edit_part(c, user_id, group_id, index, action, person_id)
+    return next(g["parts"] for g in live(user_id) if g["id"] == group_id)
 
 
 def reject_facts(user_id: str, group_id: int) -> List[int]:

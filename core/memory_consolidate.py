@@ -466,10 +466,16 @@ def written(item: Item, chunk: Chunk, sections: Dict[str, Any]) -> Tuple[str, Li
     days = {f.id: f.day for f in chunk.facts}
 
     def stamp(value: str, ids: Sequence[int]) -> str:
-        when = period([days.get(i) for i in ids]) if dated(item, sections) else ""
-        return f"{value.rstrip('. ')} ({when})" if when and when not in value else value
+        return stamped(value, [days.get(i) for i in ids]) if dated(item, sections) else value
 
     return stamp(item.text, item.ids), [stamp(value, ids) for value, ids in item.was]
+
+
+def stamped(value: str, days: Sequence[Optional[date]]) -> str:
+    """The value with its period «(на мес год)». A text that already says when («Декабрь 2026: …», «01.10.2026 …», «(декабрь
+    2026)») is left as it is: a second date next to the first only repeats it."""
+    when = period(days)
+    return f"{value.rstrip('. ')} ({when})" if when and when not in value and text_date(value) is None else value
 
 
 def written_choices(item: Item, chunk: Chunk, sections: Dict[str, Any]) -> List[str]:
@@ -477,8 +483,7 @@ def written_choices(item: Item, chunk: Chunk, sections: Dict[str, Any]) -> List[
     days = {f.id: f.day for f in chunk.facts}
     out = []
     for value, ids in item.choices:
-        when = period([days.get(i) for i in ids]) if dated(item, sections) else ""
-        out.append(f"{value.rstrip('. ')} ({when})" if when and when not in value else value)
+        out.append(stamped(value, [days.get(i) for i in ids]) if dated(item, sections) else value)
     return out
 
 

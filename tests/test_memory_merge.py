@@ -599,3 +599,59 @@ def test_an_undated_import_next_to_a_dated_value_is_a_question_but_her_own_words
 def test_with_whom_is_a_set_one_fact_for_each_and_repeats_merged():
     s = sections()
     assert not s["home.with_whom"].single_current and s["home.where"].single_current
+
+
+def test_a_part_of_a_cut_card_can_be_removed_moved_to_another_person_and_brought_back(card):
+    from core.repos import pg_memory_cleanup_repo as cleanup
+    from core.repos import pg_memory_consolidate_repo as repo
+    fact, placed = cut_fact(card)
+    placed[str(fact)]["parts"].append({"text": "Ника любит ужастики", "section": "person.likes"})
+    chunk = chunk_of(card, [fact])
+    done, blocks, _ = merge.plan(chunk, placed, sections())
+    made, _, _ = script.to_cards(USER, [(chunk, merge.build(chunk, done, blocks, {}, sections()))], sections())
+    repo.save(USER, made, "m")
+    [live] = cleanup.live(USER)
+    other = insert_person(USER, "Ника", status="confirmed")
+
+    parts = cleanup.edit_part(USER, live["id"], 2, "remove")
+    assert [(p["removed"], p["moved"]) for p in parts] == [(False, False), (False, False), (True, False)]
+    assert cleanup.live(USER)[0]["summary"].count("\n") == 1, "the summary no longer holds the removed part"
+    parts = cleanup.edit_part(USER, live["id"], 1, "move", other)
+    assert parts[1]["move_to"] == "Ника" and parts[1]["moved"] and not parts[1]["removed"]
+    with pytest.raises(ValueError, match="no_such_person"):
+        cleanup.edit_part(USER, live["id"], 0, "move", 999999)
+    parts = cleanup.edit_part(USER, live["id"], 2, "restore")
+    assert not parts[2]["removed"]
+    parts = cleanup.edit_part(USER, live["id"], 1, "restore")
+    assert parts[1]["move_to"] == "" and not parts[1]["moved"], "a moved part goes back to the card it came from"
+
+    cleanup.edit_part(USER, live["id"], 2, "remove")
+    cleanup.edit_part(USER, live["id"], 1, "move", other)
+    cleanup.accept(USER, live["id"])
+    made_rows = run_sql("SELECT fact_text, person_id FROM memories WHERE source = 'memory_cleanup' AND user_id = :u ORDER BY id")
+    assert sorted(r.person_id for r in made_rows) == sorted([card, other]) and len(made_rows) == 2, "the removed part was never written"
+    assert not [r for r in made_rows if "ужастики" in r.fact_text]
+    cleanup.undo(USER, live["id"])
+    assert not run_sql("SELECT id FROM memories WHERE source = 'memory_cleanup' AND user_id = :u")
+    assert len(cleanup.live(USER)[0]["parts"]) == 3, "the card is open again with its edits"
+
+
+def test_the_last_part_cannot_be_removed(card):
+    from core.repos import pg_memory_cleanup_repo as cleanup
+    from core.repos import pg_memory_consolidate_repo as repo
+    fact, placed = cut_fact(card)
+    chunk = chunk_of(card, [fact])
+    done, blocks, _ = merge.plan(chunk, placed, sections())
+    made, _, _ = script.to_cards(USER, [(chunk, merge.build(chunk, done, blocks, {}, sections()))], sections())
+    repo.save(USER, made, "m")
+    [live] = cleanup.live(USER)
+    cleanup.edit_part(USER, live["id"], 0, "remove")
+    with pytest.raises(ValueError, match="last_part"):
+        cleanup.edit_part(USER, live["id"], 1, "remove")
+
+
+def test_a_text_that_already_says_when_gets_no_second_date():
+    day = date(2026, 12, 5)
+    assert cons.stamped("Хочет снять квартиру (декабрь 2026)", [day]) == "Хочет снять квартиру (декабрь 2026)"
+    assert cons.stamped("01.10.2026 она поехала", [day]) == "01.10.2026 она поехала"
+    assert cons.stamped("Хочет снять квартиру", [day]) == "Хочет снять квартиру (на дек 2026)"

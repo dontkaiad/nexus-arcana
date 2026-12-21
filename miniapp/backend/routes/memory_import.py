@@ -99,6 +99,26 @@ async def _ask_repeats(tg_id: int, user_id: str, made: List[int]) -> None:
                               reply_markup=memory_proposal_ui.keyboard(found))
 
 
+class PartBody(BaseModel):
+    """One part of a «split» card: `remove` it, `move` it to another person's card (`person_id`), or `restore` it."""
+    model_config = ConfigDict(extra="forbid")
+
+    index: int = Field(ge=0, le=50)
+    action: Literal["remove", "move", "restore"]
+    person_id: Optional[int] = None
+
+
+@router.post("/memory/import/cleanup/{group_id}/part")
+async def cleanup_part(group_id: int, body: PartBody, tg_id: int = Depends(current_user_id)) -> Dict[str, Any]:
+    try:
+        parts = await asyncio.to_thread(cleanup.edit_part, await _owner(tg_id), group_id, body.index, body.action, body.person_id)
+    except LookupError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+    return {"parts": parts}
+
+
 @router.get("/memory/import/cleanup")
 async def cleanup_groups(tg_id: int = Depends(current_user_id)) -> Dict[str, Any]:
     return {"groups": await asyncio.to_thread(cleanup.live, await _owner(tg_id))}

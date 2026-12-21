@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react'
 import { Undo2 } from 'lucide-react'
 import { Header } from './PersonCard'
 import { Btn, Chip, Label, Note, inputStyle } from './parts'
-import { importCleanup, importDecide } from './importApi'
+import { importCleanup, importDecide, importPart } from './importApi'
 import { errText, listPeople } from './peopleApi'
 import { fs, haptic, redText } from './ui'
 
@@ -26,10 +26,10 @@ const ACTIONS = {
 }
 
 // Один предложенный итог со своими кнопками. Ничего не применяется само.
-function Proposal({ s, group, busy, onDecide }) {
+function Proposal({ s, group, busy, onDecide, onPart }) {
   const [open, setOpen] = useState(false)          // исходники раскрыты
   const [draft, setDraft] = useState(null)         // правка текста итога
-  const [picking, setPicking] = useState(false)    // выбор другого человека
+  const [picking, setPicking] = useState(false)    // выбор другого человека: true — для всей карточки, число — для части
   const [target, setTarget] = useState(null)       // кому отдать: {id, label}
   const [sure, setSure] = useState(false)          // отклонение фактов ждёт второй тап
   const [q, setQ] = useState('')
@@ -71,8 +71,24 @@ function Proposal({ s, group, busy, onDecide }) {
             style={{ ...inputStyle(s), resize: 'vertical' }} />}
       {group.name && <div style={{ fontSize: fs(12), color: s.text, fontWeight: 600 }}>название: {group.name}</div>}
       {group.parts?.map((part, n) => (
-        <div key={`part-${n}`} style={{ fontSize: fs(13), color: s.text, opacity: 0.9, wordBreak: 'break-word' }}>
-          → [{part.section}{part.move_to ? ` · на карточку: ${part.move_to}` : ''}{part.to_self ? ' · твои чувства' : ''}] {part.text}
+        <div key={`part-${n}`} style={{ fontSize: fs(13), color: s.text, opacity: part.removed ? 0.5 : 0.9, wordBreak: 'break-word', marginBottom: 4 }}>
+          <span style={{ textDecoration: part.removed ? 'line-through' : 'none' }}>
+            → [{part.section}{part.move_to ? ` · на карточку: ${part.move_to}` : ''}{part.to_self ? ' · твои чувства' : ''}] {part.text}
+          </span>
+          {group.action === 'split' && (
+            <div style={{ display: 'flex', gap: 6, marginTop: 2 }}>
+              {part.removed || part.moved
+                ? <Btn s={s} disabled={busy} onClick={() => onPart(group, n, { action: 'restore' })}>Вернуть часть</Btn>
+                : (
+                  <>
+                    <Btn s={s} disabled={busy} onClick={() => onPart(group, n, { action: 'remove' })}>Убрать часть</Btn>
+                    <Btn s={s} disabled={busy} onClick={() => { setPicking(picking === n ? false : n); setTarget(null); setQ('') }}>
+                      Другому человеку
+                    </Btn>
+                  </>
+                )}
+            </div>
+          )}
         </div>
       ))}
       {group.was?.map((old, n) => (
@@ -103,7 +119,7 @@ function Proposal({ s, group, busy, onDecide }) {
             {draft === null ? 'Поправить текст' : 'Вернуть текст'}
           </Btn>
         )}
-        <Btn s={s} style={{ flex: 1 }} disabled={busy} onClick={() => { setPicking(!picking); setTarget(null) }}>
+        <Btn s={s} style={{ flex: 1 }} disabled={busy} onClick={() => { setPicking(picking === true ? false : true); setTarget(null) }}>
           Другой человек
         </Btn>
       </div>
@@ -113,7 +129,11 @@ function Proposal({ s, group, busy, onDecide }) {
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Имя или другое имя" style={inputStyle(s)} />
           {found.map((p) => (
             <Btn key={p.id} s={s} style={{ marginTop: 6 }}
-              onClick={() => { setTarget({ id: p.id, label: personLabel(p) }); setPicking(false); setQ('') }}>
+              onClick={() => {
+                if (typeof picking === 'number') onPart(group, picking, { action: 'move', person_id: p.id })
+                else setTarget({ id: p.id, label: personLabel(p) })
+                setPicking(false); setQ('')
+              }}>
               {personLabel(p)}
             </Btn>
           ))}
@@ -153,6 +173,13 @@ export default function CleanupCards({ s, onBack }) {
     await importDecide(group.id, body)
     setLast({ group, action: body.action })
     setCards((list) => list.map((c) => c.filter((g) => g.id !== group.id)).filter((c) => c.length))
+  })
+
+  // часть разреза: убрать, перенести другому человеку или вернуть; карточка остаётся на экране с новыми частями
+  const editPart = (group, index, body) => run(async () => {
+    const { parts } = await importPart(group.id, { index, ...body })
+    setCards((list) => list.map((c) => c.map((g) => (g.id === group.id
+      ? { ...g, parts, summary: parts.filter((p) => !p.removed).map((p) => p.text).join('\n') } : g))))
   })
 
   // весь раздел одним тапом: по одному решению на карточку, чтобы ошибка остановила на месте
@@ -207,7 +234,7 @@ export default function CleanupCards({ s, onBack }) {
               ✓ Принять раздел ({card.length})
             </Btn>
           )}
-          {card.map((g) => <Proposal key={g.id} s={s} group={g} busy={busy} onDecide={decide} />)}
+          {card.map((g) => <Proposal key={g.id} s={s} group={g} busy={busy} onDecide={decide} onPart={editPart} />)}
           <Btn s={s} disabled={busy} onClick={() => { setErr(''); setCards((list) => list.slice(1)) }}>Пропустить карточку</Btn>
         </>
       )}

@@ -138,13 +138,51 @@ def _retarget(c, user_id: str, target: Dict[str, Any], newest, person_id: Option
     return related
 
 
+def edit_part(c, user_id: str, group_id: int, index: int, action: str, person_id: Optional[int] = None) -> dict:
+    """A part of an open «split» card: `remove` it (it is a duplicate), `move` it to another person's card, or `restore` what
+    the last of those did. The card keeps the part and what it was before, so nothing is lost and every step is reversible;
+    accepting skips a removed part. → the payload."""
+    g = c.execute(text("SELECT id, kind, status, payload FROM memory_cleanup_groups WHERE id = :g AND user_id = :u FOR UPDATE"),
+                  {"g": group_id, "u": user_id}).first()
+    if g is None:
+        raise LookupError("not_found")
+    data = dict(g.payload or {})
+    parts = [dict(p) for p in data.get("parts", [])]
+    if g.kind != KIND or g.status != "open" or data.get("action") != "split" or not 0 <= index < len(parts):
+        raise ValueError("no_such_part")
+    part = parts[index]
+    if action == "remove":
+        if sum(not p.get("removed") for p in parts) < 2:
+            raise ValueError("last_part")                    # a card of nothing is «Отклонить», not an empty split
+        part["removed"] = True
+    elif action == "move":
+        if c.execute(text("SELECT 1 FROM people WHERE id = :p AND user_id = :u AND status <> 'rejected'"),
+                     {"p": person_id, "u": user_id}).first() is None:
+            raise ValueError("no_such_person")
+        part.setdefault("before", {"person": part.get("person"), "to_self": bool(part.get("to_self")),
+                                   "related": part.get("related")})
+        part.update(person=person_id, to_self=False, related=None, removed=False)
+    elif action == "restore":
+        before = part.pop("before", None)
+        if before is not None:
+            part.update(person=before["person"], to_self=before["to_self"], related=before["related"])
+        part["removed"] = False
+    else:
+        raise ValueError("bad_action")
+    data["parts"] = parts
+    summary = "\n".join(p["text"] for p in parts if not p.get("removed"))
+    c.execute(text("UPDATE memory_cleanup_groups SET payload = CAST(:p AS jsonb), summary = :s WHERE id = :g"),
+              {"p": json.dumps(data, ensure_ascii=False), "s": summary, "g": group_id})
+    return data
+
+
 def _split(c, user_id: str, g, rows, data: dict) -> Tuple[int, List[Tuple[int, str]]]:
     """A compound fact becomes its parts: new facts with the date, the quote and the sources of the original, each in its
     section (and on its card); the original is archived and linked to the first part."""
     from types import SimpleNamespace
     source = rows[0]
     created, to_embed = [], []
-    for part in data["parts"]:
+    for part in (p for p in data["parts"] if not p.get("removed")):
         target = {"person_id": source.person_id, "cat_id": source.cat_id, "related_to": source.related_to, "category": None}
         related = _retarget(c, user_id, target, source, part.get("person"), bool(part.get("to_self")), part.get("related"))
         new, embed, made = _materialize(c, user_id, part["text"], [source], SimpleNamespace(section_id=part.get("section_id")),
