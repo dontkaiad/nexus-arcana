@@ -357,3 +357,19 @@ def test_the_prompt_says_where_cooking_goes_and_what_to_do_with_notes_about_the_
     on_a_card, _ = place.prompt(cons.PERSON, "Пончик", cons.load_facts(USER, ids=ids), sections(), day)
     assert "drop.app — описание" in on_a_card, "a person's card can drop a document note too"
     assert "atelier.care_item — средство" not in on_a_card, "but the Atelier lines are the owner's only"
+
+
+def test_the_spending_stop_keeps_what_is_done_and_asks_no_more(tmp_path, monkeypatch):
+    import asyncio
+    from scripts import memory_place as script
+    calls = []
+
+    async def fake(user, **kwargs):
+        calls.append(user)
+        kwargs["usage_out"].update(input_tokens=1_000_000, output_tokens=0)
+        return json.dumps({"placed": []})
+    monkeypatch.setattr(script, "ask_claude", fake)
+    todo = [(cons.SELF, "Кай", []), (cons.SELF, "Кай", []), (cons.SELF, "Кай", [])]
+    out = tmp_path / "placed.json"
+    text = asyncio.run(script.place_rest(todo, {}, script.MODELS["haiku"], str(out), stop_at=0.05))
+    assert len(calls) == 1 and "СТОП" in text and out.exists(), "the first call costs $0.10: the next one is never made"

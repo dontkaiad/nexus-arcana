@@ -131,14 +131,18 @@ async def price(todo: list, sections: dict, model: str) -> str:
 
 
 async def place_rest(todo: list, sections: dict, model: str, path: str, names: tuple = (), base: dict = None,
-                     base_raw: list = None) -> str:
+                     base_raw: list = None, stop_at: float = 0.0) -> str:
     """`base`: placements to keep, with their saved answers `base_raw`; the facts of `todo` replace theirs when the model answers."""
     if os.path.exists(path):
         raise SystemExit(f"ERROR: {path} уже есть; оплаченные ответы не перезаписываются")
     placed: dict = dict(base or {})
     raw, cut, failed = list(base_raw or []), 0, 0
     spent = {"input_tokens": 0, "output_tokens": 0, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0}
+    stopped = ""
     for kind, name, facts in todo:
+        if stop_at and cost(model, spent) >= stop_at:      # the hard stop: what is done stays saved
+            stopped = f"; СТОП: расход ${cost(model, spent):.4f} дошёл до ${stop_at}, дальше не спрашиваю"
+            break
         system, user = place.prompt(kind, name, facts, sections, date.today())
         usage: dict = {}
         try:
@@ -158,7 +162,7 @@ async def place_rest(todo: list, sections: dict, model: str, path: str, names: t
         print(f"{len(facts)} фактов → разложено {len(found or {})}, из них разрезано {sum(1 for v in (found or {}).values() if v.get('parts'))}, "
               f"обрыв: {'ДА' if truncated else 'нет'}", flush=True)
     return (f"обрывов: {cut}; без ответа: {failed}; токены {spent['input_tokens']}/{spent['output_tokens']}, "
-            f"кеш записан {spent['cache_creation_input_tokens']}, прочитан {spent['cache_read_input_tokens']}; ${cost(model, spent):.4f}")
+            f"кеш записан {spent['cache_creation_input_tokens']}, прочитан {spent['cache_read_input_tokens']}; ${cost(model, spent):.4f}{stopped}")
 
 
 async def run(a) -> int:
@@ -207,7 +211,8 @@ async def run(a) -> int:
             print(f"заново: {sum(len(v) for v in uncovered.values())} фактов («общее» и «на проверку»)")
     todo = calls(uncovered, rows, subjects)
     if a.place_rest:
-        print(await place_rest(todo, sections, model, a.place_rest, names, base, earlier.get("raw", []) if (a.redo or a.keep) else []))
+        print(await place_rest(todo, sections, model, a.place_rest, names, base, earlier.get("raw", []) if (a.redo or a.keep) else [],
+                               a.stop_at))
     placed_path = a.place_rest or a.placed or a.reparse_out
     if placed_path:
         with open(placed_path, encoding="utf-8") as f:
@@ -235,6 +240,7 @@ def main(argv=None) -> int:
     ap.add_argument("--placed", metavar="FILE", help="compare an earlier --place-rest answer with the old runs (free)")
     ap.add_argument("--reparse", metavar="FILE", help="read the saved answers of an earlier --place-rest again with today's rules (free)")
     ap.add_argument("--reparse-out", metavar="FILE", help="where --reparse writes the result")
+    ap.add_argument("--stop-at", type=float, default=0.0, metavar="USD", help="with --place-rest: stop asking once the spend reaches this")
     ap.add_argument("--keep", metavar="FILE", help="with --scope memory: facts this placed file already has are kept, only the rest is asked")
     ap.add_argument("--redo", metavar="FILE", help="with --price-rest / --place-rest: only the facts that file placed in «общее» "
                                                    "or held for check; the rest is kept")
