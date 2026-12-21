@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { api, weatherNow } from "../api.js";
 import {
-  OCCASIONS, WEATHERS, careDay, careWeek, fittingLooks, lookLines, offCalendar, randomLookNote, randomLookQuery, seasonOf,
+  OCCASIONS, WEATHERS, careDay, careWeek, fittingLooks, lookLines, nextBuy, offCalendar, randomLookNote, randomLookQuery, seasonOf,
   today, weatherCode,
 } from "../logic.js";
 import LookCost from "../LookCost.jsx";
@@ -185,18 +185,17 @@ function Care({ routines }) {
   );
 }
 
-/** The first open plan point with what waits for it in the wishlist. */
-function NextBuy({ targets }) {
-  const open = targets.filter((t) => t.have < t.target_qty);
-  const first = open.find((t) => t.buy?.length) || open[0];
-  if (!first) return null;
-  const name = first.spec ? `${first.category}: ${first.spec}` : first.category;
+/** The next thing to buy: what the plan waits for first, by priority and purchase number. */
+function NextBuy({ summary }) {
+  const next = nextBuy(summary);
+  if (!next) return null;
+  const { item, target } = next;
   return (
     <a className="next-buy" href="#/wishlist">
       <span className="grow min0">
         <span className="label accent">купить следующим</span>
-        <span className="line-name">{first.buy?.[0]?.name || name}</span>
-        <span className="line-sub">{first.category}: есть {first.have} из {first.target_qty}</span>
+        <span className="line-name">{item.name}</span>
+        <span className="line-sub">{target ? `${target.category}: есть ${target.have} из ${target.target_qty}` : "из вишлиста"}</span>
       </span>
       <Icon name="right" size={20} />
     </a>
@@ -216,7 +215,7 @@ export default function Today({ data, changed, onOpen }) {
       {weather === undefined ? <p className="muted" role="status">Смотрю погоду…</p>
         : <TodayLook looks={data.looks} items={owned} weather={weather} changed={changed} onOpen={onOpen} />}
       <Care routines={data.routines} />
-      <NextBuy targets={data.summary.targets || []} />
+      <NextBuy summary={data.summary} />
     </>
   );
 }

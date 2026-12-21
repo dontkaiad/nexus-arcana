@@ -1124,3 +1124,15 @@ export function sectionOf(screen) {
   return SECTIONS.find((s) => s.pages.some(([code]) => code === screen))?.code || EXTRA_PAGES[screen] || "today";
 }
 export const pagesOf = (section) => SECTIONS.find((s) => s.code === section)?.pages || [];
+
+const CAPSULE_TYPES = ["clothing", "shoes", "accessory", "jewelry"];
+/** What to buy next: a capsule wish an unmet plan point waits for, then any capsule wish; within each, the server's order
+ *  (priority, then the plan's waits, then the purchase number). Returns {item, target} or null. */
+export function nextBuy(summary) {
+  const open = (summary.targets || []).filter((t) => t.have < t.target_qty);
+  const targetOf = new Map();
+  for (const t of open) for (const b of t.buy || []) if (!targetOf.has(b.id)) targetOf.set(b.id, t);
+  const wishes = (summary.missing?.wishlist || []).filter((i) => CAPSULE_TYPES.includes(i.type));
+  const item = wishes.find((i) => targetOf.has(i.id)) || wishes[0];
+  return item ? { item, target: targetOf.get(item.id) || null } : null;
+}

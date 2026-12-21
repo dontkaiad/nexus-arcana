@@ -688,3 +688,20 @@ test("four sections hold every screen", () => {
   assert.equal(sectionOf("import"), "me");
   assert.equal(sectionOf("looks"), "wardrobe");
 });
+
+test("buy next: what the plan waits for first, in the server's order; care is never offered", async () => {
+  const { nextBuy } = await import("../src/atelier/logic.js");
+  const boots = { id: 85, name: "Ботинки Тучка", type: "shoes", priority: 1 };
+  const jeans = { id: 77, name: "Джинсы Пончик", type: "clothing", priority: 2 };
+  const cream = { id: 5, name: "Крем", type: "care", priority: 1 };
+  const free = { id: 9, name: "Шарф", type: "accessory", priority: 1 };
+  const targets = [
+    { id: 10, category: "Джинсы", target_qty: 2, have: 1, buy: [{ id: 77 }] },
+    { id: 15, category: "Обувь", target_qty: 6, have: 1, buy: [{ id: 85 }] },
+  ];
+  const got = nextBuy({ targets, missing: { wishlist: [cream, free, boots, jeans] } });
+  assert.equal(got.item.id, 85);
+  assert.equal(got.target.id, 15);
+  assert.equal(nextBuy({ targets: [], missing: { wishlist: [cream, free] } }).item.id, 9);
+  assert.equal(nextBuy({ targets: [], missing: { wishlist: [cream] } }), null);
+});
