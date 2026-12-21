@@ -100,7 +100,7 @@ def test_a_cut_fact_becomes_its_parts_with_the_date_and_the_source_and_undo_rest
     chunk = chunk_of(card, [fact])
     done, blocks, _ = merge.plan(chunk, placed, sections())
     results = [(chunk, merge.build(chunk, done, blocks, {}, sections()))]
-    made, stats = script.to_cards(USER, results, sections())
+    made, stats, _ = script.to_cards(USER, results, sections())
     assert stats["cards"] == 1 and made[0]["action"] == "split" and len(made[0]["parts"]) == 2
     repo.save(USER, made, "m")
     live = cleanup.live(USER)
@@ -131,7 +131,7 @@ def test_a_description_of_the_analysis_document_is_dropped_on_a_persons_card_too
     chunk = chunk_of(card, [fact])
     done, blocks, left = merge.plan(chunk, placed_as({fact: "drop.app"}), sections())
     assert [(i.action, i.ids) for i in done] == [("drop", [fact])] and blocks == [] and left == []
-    made, _ = script.to_cards(USER, [(chunk, done)], sections())
+    made, _, _ = script.to_cards(USER, [(chunk, done)], sections())
     assert made[0]["action"] == "drop"
 
 
@@ -246,3 +246,85 @@ def test_the_price_the_paid_run_and_a_cut_answer(card, monkeypatch, tmp_path):
     assert len(cards[0][1]) == 6
     with pytest.raises(SystemExit):
         asyncio.run(script.ask(plans, sections(), "claude-sonnet-5-5", str(path)))
+
+
+def test_a_cut_off_run_goes_on_without_asking_the_paid_calls_again(card, tmp_path, monkeypatch):
+    import asyncio
+    import json as _json
+    first = add(card, "любит чай с мятой")
+    second = add(card, "любит чай с мятой и лимоном")
+    chunk = chunk_of(card, [first, second])
+    done, blocks, left = merge.plan(chunk, placed_as({first: "person.likes", second: "person.likes"}), sections())
+    calls = []
+
+    async def fake(user, **kwargs):
+        calls.append(user)
+        kwargs["usage_out"].update(input_tokens=10, output_tokens=5)
+        return _json.dumps({"groups": []})
+    monkeypatch.setattr(script, "ask_claude", fake)
+    path = str(tmp_path / "answers.json")
+    plans = [(chunk, done, blocks, left)]
+    asyncio.run(script.ask(plans, sections(), script.MODELS["haiku"], path))
+    assert len(calls) == 1
+    asyncio.run(script.ask(plans, sections(), script.MODELS["haiku"], path, resume=True))
+    assert len(calls) == 1, "the saved answer is not paid for twice"
+    with pytest.raises(SystemExit):
+        asyncio.run(script.ask(plans, sections(), script.MODELS["haiku"], path))
+
+
+def test_a_fact_that_only_gets_a_section_is_a_batch_entry_not_a_card_and_one_command_undoes_the_batch(card):
+    from core.repos import pg_memory_cleanup_repo as cleanup
+    from core.repos import pg_memory_placement_repo as placement
+    plain = add(card, "любит чай с мятой")
+    pending = run_sql("INSERT INTO memories (fact_text, key_name, category, user_id, person_id, review_status) "
+                      "VALUES ('любит сыр', 'любит сыр', '👥 Люди', :u, :p, 'pending') RETURNING id", p=card)[0].id
+    cut = run_sql("INSERT INTO memories (fact_text, key_name, category, user_id, person_id, review_status) "
+                  "VALUES ('Марк работает в пекарне, живёт в Казани', 'k', '👥 Люди', :u, :p, 'confirmed') RETURNING id", p=card)[0].id
+    placed = placed_as({plain: "person.likes", pending: "person.likes", cut: "person.general"})
+    placed[str(cut)]["parts"] = [{"text": "Марк работает в пекарне", "section": "person.work"},
+                                 {"text": "Марк живёт в Казани", "section": "person.lives"}]
+    chunk = chunk_of(card, [plain, pending, cut])
+    done, blocks, _ = merge.plan(chunk, placed, sections())
+    results = [(chunk, merge.build(chunk, done, blocks, {}, sections()))]
+    made, stats, batch = script.to_cards(USER, results, sections())
+    assert sorted(b["id"] for b in batch) == sorted([plain, pending]) and stats["batch"] == 2
+    assert [c["action"] for c in made] == ["split"], "only a changed content is a card"
+    assert script.kind_of(made[0]) == "split" and "пакетом" in script.breakdown(made, batch)
+
+    before = {i: run_sql("SELECT section_id, review_status, fact_text FROM memories WHERE id = :i", i=i)[0] for i in (plain, pending)}
+    result = placement.apply(USER, batch, "m")
+    assert (result["applied"], result["skipped"]) == (2, 0)
+    after = {i: run_sql("SELECT section_id, review_status, fact_text FROM memories WHERE id = :i", i=i)[0] for i in (plain, pending)}
+    for i in (plain, pending):
+        assert after[i].section_id is not None and after[i][1:] == before[i][1:], "only the section changes, not the status or the text"
+    assert placement.apply(USER, batch, "m") == {"batch": None, "applied": 0, "skipped": 2}, "a second apply changes nothing"
+
+    run_sql("UPDATE memories SET section_id = NULL WHERE id = :i", i=pending)           # the owner moved one by hand
+    back = placement.undo(USER, result["batch"])
+    assert back == {"restored": 1, "left": 1}
+    assert [run_sql("SELECT section_id FROM memories WHERE id = :i", i=i)[0].section_id for i in (plain, pending)] == [None, None]
+    with pytest.raises(ValueError):
+        placement.undo(USER, result["batch"])
+    assert [b["status"] for b in placement.batches(USER)] == ["undone"]
+    assert cleanup.count(USER) == 0
+
+
+def test_a_fact_changed_after_the_model_read_it_is_not_put_in_a_batch(card):
+    from core.repos import pg_memory_placement_repo as placement
+    fact = add(card, "любит чай с мятой")
+    chunk = chunk_of(card, [fact])
+    done, blocks, _ = merge.plan(chunk, placed_as({fact: "person.likes"}), sections())
+    _, _, batch = script.to_cards(USER, [(chunk, merge.build(chunk, done, blocks, {}, sections()))], sections())
+    run_sql("UPDATE memories SET fact_text = 'не любит чай' WHERE id = :i", i=fact)
+    assert placement.apply(USER, batch, "m")["applied"] == 0
+
+
+def test_a_held_fact_with_a_section_becomes_a_card_that_says_why(card):
+    fact = add(card, "Кай любит его за заботу")
+    placed = placed_as({fact: cons.FEELINGS})
+    placed[str(fact)]["check"] = "чувства на карточке человека"
+    chunk = chunk_of(card, [fact])
+    done, blocks, left = merge.plan(chunk, placed, sections())
+    assert blocks == [] and left == [] and [(i.check, i.ids) for i in done] == [("чувства на карточке человека", [fact])]
+    made, _, batch = script.to_cards(USER, [(chunk, done)], sections())
+    assert batch == [] and script.kind_of(made[0]) == "check"

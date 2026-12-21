@@ -55,6 +55,7 @@ function Proposal({ s, group, busy, onDecide }) {
         <Chip s={s} color={s.acc}>{target ? `→ ${target.label}` : group.to_self ? `${group.about} → Я` : group.about}</Chip>
         <Chip s={s}>{group.section || group.category}</Chip>
         {ACTIONS[group.action] && <Chip s={s} color={s.amber}>{ACTIONS[group.action]}</Chip>}
+        {group.check && <Chip s={s} color={s.red}>проверь: {group.check}</Chip>}
         {group.new_section && <Chip s={s} color={s.amber}>новый раздел? {group.new_section}</Chip>}
         {group.move_to && <Chip s={s} color={s.amber}>на карточку: {group.move_to}</Chip>}
         {group.related && <Chip s={s}>о ком: {group.related}</Chip>}

@@ -90,7 +90,7 @@ def live(user_id: str) -> List[Dict[str, Any]]:
         out.append({
             "kind": g.kind, "action": data.get("action", "keep"), "was": [w["fact"] for w in data.get("was", [])],
             "section": f"{g.topic_name} → {g.section_name}" if g.section_name else "",
-            "new_section": data.get("new_section", ""), "name": data.get("name", ""),
+            "new_section": data.get("new_section", ""), "check": data.get("check", ""), "name": data.get("name", ""),
             "move_to": names.get(data.get("person"), ""), "related": names.get(data.get("related"), ""),
             "parts": [{"text": p["text"], "section": sections.get(p.get("section_id"), ""),
                        "to_self": bool(p.get("to_self")), "move_to": names.get(p.get("person"), "")}

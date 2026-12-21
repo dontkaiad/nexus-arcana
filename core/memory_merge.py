@@ -59,7 +59,11 @@ def plan(chunk: cons.Chunk, placed: Dict[str, dict], sections: Dict[str, Any]) -
                 done.append(cut)
                 continue
         if value.get("check") or not value.get("section"):
-            left.append(fact.id)
+            held = _held(chunk, fact, value, facts, allowed, sections)
+            if held is None:
+                left.append(fact.id)
+            else:
+                done.append(held)
             continue
         whose, elsewhere = cons.leaving(chunk, fact, sections)
         final, entry = cons.route(chunk, facts, sections, allowed, [fact.id], value, elsewhere or value["section"],
@@ -73,6 +77,20 @@ def plan(chunk: cons.Chunk, placed: Dict[str, dict], sections: Dict[str, Any]) -
         key = (entry.section, entry.about or entry.whose)
         blocks.setdefault(key, Block(key, [])).entries.append(entry)
     return done, list(blocks.values()), left
+
+
+def _held(chunk: cons.Chunk, fact: cons.Fact, value: dict, facts: Dict[int, cons.Fact], allowed: set,
+          sections: Dict[str, Any]) -> Optional[cons.Item]:
+    """A fact held for check that still has a section of the reference: a card that says why it needs a look. One with no
+    usable section stays out of the cards (the report lists it)."""
+    code = str(value.get("section") or "")
+    if not value.get("check") or code not in allowed:
+        return None
+    done, entry = cons.route(chunk, facts, sections, allowed, [fact.id], value, code, str(value.get("whose") or ""))
+    if done or entry is None:
+        return None
+    entry.text, entry.how, entry.check = fact.text, "one", str(value["check"])
+    return entry
 
 
 def _cut(chunk: cons.Chunk, fact: cons.Fact, value: dict, facts: Dict[int, cons.Fact], allowed: set,

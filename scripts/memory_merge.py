@@ -26,6 +26,7 @@ from core import memory_consolidate as cons, memory_merge as merge, memory_place
 from core.claude_client import LLMUnavailable, ask_claude, count_input_tokens  # noqa: E402
 from core.repos import pg_memory_taxonomy_repo  # noqa: E402
 from core.repos import pg_memory_consolidate_repo as repo  # noqa: E402
+from core.repos import pg_memory_placement_repo as placement  # noqa: E402
 from scripts.memory_consolidate import card_for, cards_of as cards_from_items, cleanup_covered, people_of  # noqa: E402
 from scripts.memory_place import MODELS, private  # noqa: E402
 
@@ -69,13 +70,26 @@ async def price(plans: list, sections: dict, model: str) -> str:
             f"цена: ${cost(total_out):.4f}; потолок (каждый ответ на лимите {MAX_OUTPUT}): ${cost(MAX_OUTPUT * n):.4f}")
 
 
-async def ask(plans: list, sections: dict, model: str, path: str) -> tuple:
+async def ask(plans: list, sections: dict, model: str, path: str, stop_at: float = 0.0, resume: bool = False) -> tuple:
     """The paid part. Every answer is saved at once: {chunk key: [{block keys, answer, truncated}]}."""
-    if os.path.exists(path):
-        raise SystemExit(f"ERROR: {path} уже есть; оплаченные ответы не перезаписываются")
-    saved, spent, cut, failed = {}, {"input_tokens": 0, "output_tokens": 0}, 0, 0
+    if os.path.exists(path) and not resume:
+        raise SystemExit(f"ERROR: {path} уже есть; оплаченные ответы не перезаписываются (--resume дописывает недостающее)")
+    saved, spent, cut, failed, stopped = {}, {"input_tokens": 0, "output_tokens": 0}, 0, 0, ""
+    if resume and os.path.exists(path):             # a run cut off by a restart goes on: the paid calls are not asked again
+        with open(path, encoding="utf-8") as fh:
+            saved = json.load(fh)["calls"]
+    price_in, price_out = models.PRICE_PER_MTOK[model]
+
+    def now() -> float:
+        return spent["input_tokens"] / 1e6 * price_in + spent["output_tokens"] / 1e6 * price_out
     for chunk, _done, blocks, _left in plans:
         for call in merge.packs(blocks):
+            if stop_at and now() >= stop_at:            # the hard stop: what is done stays saved
+                stopped = f"; СТОП: расход ${now():.4f} дошёл до ${stop_at}"
+                break
+            keys = [list(b.key) for b in call]
+            if any(c["blocks"] == keys and c["answer"] for c in saved.get(chunk.key, [])):
+                continue
             system, user = merge.prompt(chunk, call, sections, date.today())
             usage: dict = {}
             try:
@@ -91,9 +105,8 @@ async def ask(plans: list, sections: dict, model: str, path: str) -> tuple:
             private(path, json.dumps({"model": model, "calls": saved}, ensure_ascii=False))
             print(f"{chunk.key}: блоков {len(call)}, фактов {sum(len(b.entries) for b in call)}, "
                   f"обрыв: {'ДА' if truncated else 'нет'}", flush=True)
-    price_in, price_out = models.PRICE_PER_MTOK[model]
     return saved, (f"обрывов: {cut}; без ответа: {failed}; токены {spent['input_tokens']}/{spent['output_tokens']}, "
-                   f"${spent['input_tokens'] / 1e6 * price_in + spent['output_tokens'] / 1e6 * price_out:.4f}")
+                   f"${now():.4f}{stopped}")
 
 
 def found_groups(plans: list, saved: dict) -> tuple:
@@ -117,17 +130,72 @@ def cards_of(plans: list, groups: dict, sections: dict) -> list:
     return [(chunk, merge.build(chunk, done, blocks, groups.get(chunk.key, {}), sections)) for chunk, done, blocks, _ in plans]
 
 
+KINDS = (("split", "разрез"), ("merge", "склейка"), ("list", "список"), ("history", "история («раньше»)"), ("drop", "отклонить"),
+         ("check", "на проверку"), ("atelier", "в Ателье"), ("move", "перенос или правка текста"))
+
+
+def kind_of(card: dict) -> str:
+    """The sort of review card (the batch of section-only facts is not a card)."""
+    if card["action"] == "split":
+        return "split"
+    if card["action"] == "drop":
+        return "drop"
+    if card["action"] in ("appearance", "item", "routine"):
+        return "atelier"
+    if card.get("check"):
+        return "check"
+    if card["was"] or card.get("how") == "history":
+        return "history"
+    if card.get("how") == "list":
+        return "list"
+    if len(card["ids"]) > 1 or card.get("how") in ("cover", "model", "joined"):
+        return "merge"
+    return "move"
+
+
+def breakdown(made: list, batch: list, held: int = 0) -> str:
+    counts = {k: 0 for k, _ in KINDS}
+    for card in made:
+        counts[kind_of(card)] += 1
+    lines = [f"пакетом (без карточек, только раздел): {len(batch)} фактов"]
+    lines += [f"карточек «{name}»: {counts[k]}" for k, name in KINDS]
+    tail = f"\nна проверку без раздела (в файле, карточки нет): {held}" if held else ""
+    return "; ".join(lines[:1]) + "\n" + "\n".join(lines[1:]) + f"\nвсего карточек: {len(made)}" + tail
+
+
+def examples(made: list, batch: list, rows: dict, sections: dict, held: list = (), per_kind: int = 6) -> str:
+    """A private file for the owner: a few real cards of every sort and a few of the batch. Never goes to the repo."""
+    names = {s.id: f"{s.topic_name} → {s.name}" for s in sections.values()}
+    out = ["# Примеры по каждому виду (приватно)\n"]
+    out.append(f"## Пакет: только раздел ({len(batch)} фактов)\n")
+    for item in batch[:per_kind]:
+        out.append(f"- {rows[item['id']].fact_text}  →  {names.get(item['section_id'], item['section_id'])}")
+    for kind, name in KINDS:
+        picked = [c for c in made if kind_of(c) == kind][:per_kind]
+        out.append(f"\n## {name} ({sum(1 for c in made if kind_of(c) == kind)})\n")
+        for card in picked:
+            out.append(f"**{card['text'].replace(chr(10), ' | ')}**  [{names.get(card['section_id'], '')}]")
+            out += [f"  - раньше: {w['fact']}" for w in card["was"]]
+            if card.get("check"):
+                out.append(f"  - проверь: {card['check']}")
+            out += [f"  - из: {rows[i].fact_text}" for i in card["ids"] if i in rows]
+            out += [f"  - часть: {p['text']}" for p in card.get("parts", [])]
+    out.append(f"\n## на проверку, без карточки: нет раздела ({len(held)})\n")
+    out += [f"- {fact}  — {why}" for fact, why in held]
+    return "\n".join(out) + "\n"
+
+
 def to_cards(user_id: str, results: list, sections: dict) -> tuple:
-    """The cards the results would make: (cards, stats). Nothing is written. A fact on an open card, or one that has changed
-    since the model read it, is skipped."""
+    """What the results would make: (cards, stats, batch). Nothing is written. A fact on an open card, or one that has changed
+    since the model read it, is skipped. `batch`: [{id, section_id, mark}] of the facts that only get a section."""
     find, covered = people_of(user_id), set(cleanup_covered(user_id))
-    out, stats = [], {"cards": 0, "changed_since": 0, "nothing_to_do": 0}
+    out, batch, stats = [], [], {"cards": 0, "changed_since": 0, "nothing_to_do": 0, "batch": 0}
     for chunk, items in results:
         rows = {r.id: r for r in cons.load_facts(user_id, ids=[f.id for f in chunk.facts])}
         marks = {str(f.id): f.mark for f in chunk.facts}
-        cards_from_items(user_id, chunk.key, chunk, items, rows, marks, find, sections, covered, stats, out)
+        cards_from_items(user_id, chunk.key, chunk, items, rows, marks, find, sections, covered, stats, out, batch)
     stats["cards"] = len(out)
-    return out, stats
+    return out, stats, batch
 
 
 async def run(a) -> int:
@@ -136,6 +204,9 @@ async def run(a) -> int:
     if not user_id:
         print("ERROR: no user for this telegram id", file=sys.stderr)
         return 2
+    if a.undo_batch:
+        print(placement.undo(user_id, a.undo_batch))
+        return 0
     sections = pg_memory_taxonomy_repo.sections()
     model = MODELS[a.model]
     with open(a.placed, encoding="utf-8") as f:
@@ -146,7 +217,7 @@ async def run(a) -> int:
     answers_path = os.path.join(a.out, "merge-answers.json")
     saved, lost, note = {}, [], "шаг 2 (модель) не запускался: только история по датам"
     if a.run:
-        saved, note = await ask(plans, sections, model, answers_path)
+        saved, note = await ask(plans, sections, model, answers_path, a.stop_at, a.resume)
     elif a.answers:
         with open(a.answers, encoding="utf-8") as f:
             saved = json.load(f)["calls"]
@@ -164,12 +235,14 @@ async def run(a) -> int:
     items = [i for _, found in results for i in found]
     held = sum(len(left) for *_, left in plans)
     if a.cards or a.apply:
-        made, stats = to_cards(user_id, results, sections)
-        splits = sum(1 for c in made if c["action"] == "split")
-        print(f"карточек: {stats['cards']} (из них разрезанных фактов: {splits}); уже на месте: {stats['nothing_to_do']}; "
-              f"факт изменился: {stats['changed_since']}")
+        made, stats, batch = to_cards(user_id, results, sections)
+        unplaced = [(texts[i], str(placed[str(i)].get("check") or "нет раздела")) for *_, left in plans for i in left]
+        print(breakdown(made, batch, len(unplaced)))
+        print(f"уже на месте: {stats['nothing_to_do']}; факт изменился с прочтения: {stats['changed_since']}")
+        private(os.path.join(a.out, "examples.md"), examples(made, batch, {r.id: r for r in rows.values()}, sections, unplaced))
         if a.apply:                               # only after the owner's «go apply», and after a dump of memories
             print(f"записано карточек: {repo.save(user_id, made, model)}")
+            print(f"пакет: {placement.apply(user_id, batch, model)}")
     print(f"{note}\nфактов {len(rows)}; карточек {len(items)}; не разложены (на проверку или без раздела): {held}; "
           f"{cons.summary(items)}; вызовов без результата: {len(lost)}")
     if not a.run and not a.answers:
@@ -181,15 +254,20 @@ async def run(a) -> int:
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--tg-id", type=int, required=True)
-    ap.add_argument("--placed", required=True, help="answer of scripts.memory_place --place-rest")
-    ap.add_argument("--out", required=True, help="directory for before-after.md and merge-answers.json")
+    ap.add_argument("--placed", help="answer of scripts.memory_place --place-rest")
+    ap.add_argument("--out", help="directory for before-after.md and merge-answers.json")
+    ap.add_argument("--undo-batch", type=int, metavar="ID", help="put every fact of an applied batch of sections back (one command)")
     ap.add_argument("--model", choices=sorted(MODELS), default="sonnet")
+    ap.add_argument("--resume", action="store_true", help="with --run: ask only the calls the answers file does not have")
+    ap.add_argument("--stop-at", type=float, default=0.0, metavar="USD", help="with --run: stop asking once the spend reaches this")
     ap.add_argument("--cards", action="store_true", help="count the cards the result would make (nothing is written)")
     ap.add_argument("--apply", action="store_true", help="WRITE the cards for review; only after the owner's «go apply»")
     mode = ap.add_mutually_exclusive_group()
     mode.add_argument("--run", action="store_true", help="call the model (PAID)")
     mode.add_argument("--answers", help="merge-answers.json of an earlier run: rebuild, free")
     a = ap.parse_args(argv)
+    if not a.undo_batch and not (a.placed and a.out):
+        ap.error("--placed and --out are required")
     logging.basicConfig(level=logging.ERROR)
     return asyncio.run(run(a))
 

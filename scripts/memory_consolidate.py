@@ -174,8 +174,10 @@ async def run_model(found: list, sections: dict, model: str, out: str, user_id: 
             f"${price(model, tokens['input_tokens'], tokens['output_tokens']):.4f}; файлы в {out}")
 
 
-def card_for(key: str, chunk, item, rows: dict, marks: dict, find, sections: dict) -> tuple:
-    """One item of a chunk → (the card to save | None, why there is none: «nothing_to_do»)."""
+def card_for(key: str, chunk, item, rows: dict, marks: dict, find, sections: dict, batched: bool = False) -> tuple:
+    """One item of a chunk → (the card to save | None, why there is none: «nothing_to_do» / «batch»). With `batched`, a fact that
+    changes nothing but its section is not a card: the second value is «batch» and the first is its entry
+    {id, section_id, mark} (a fact already in that section is «nothing_to_do»)."""
     sources = item.all_ids
     one = rows[sources[0]]
     if item.action == "split":                       # a compound fact: its parts become new facts, one card for all of them
@@ -189,13 +191,18 @@ def card_for(key: str, chunk, item, rows: dict, marks: dict, find, sections: dic
         return {"ids": item.ids, "was": [], "text": "\n".join(p["text"] for p in parts), "category": one.category,
                 "section_id": None, "subject": f"{key.split(':')[0]}:{chunk.person_id or chunk.name}", "action": "split",
                 "marks": {str(i): marks[str(i)] for i in sources}, "related": None, "person": None, "to_self": False,
-                "new_section": "", "name": "", "steps": [], "parts": parts}, ""
+                "new_section": "", "name": "", "steps": [], "check": "", "how": "split", "parts": parts}, ""
     move, about = find(item, chunk.kind, " ".join(rows[i].fact_text for i in sources))   # may correct the section
     section = sections.get(item.section)
-    if (len(sources) == 1 and item.action == "keep" and item.text == one.fact_text and section and not move
-            and one.review_status == "confirmed" and one.section_id == section.id
-            and not (chunk.kind == cons.PERSON and item.section == cons.FEELINGS)):
+    plain = (len(sources) == 1 and item.action == "keep" and item.text == one.fact_text and section and not move
+             and not about and not item.new_section and not item.check
+             and not (chunk.kind == cons.PERSON and item.section == cons.FEELINGS))
+    if plain and one.review_status == "confirmed" and one.section_id == section.id:
         return None, "nothing_to_do"                  # confirmed, filed, unchanged: no card
+    if plain and batched:
+        if one.section_id == section.id:
+            return None, "nothing_to_do"
+        return {"id": one.id, "section_id": section.id, "mark": marks[str(one.id)]}, "batch"
     now, before = cons.written(item, chunk, sections)
     return {"ids": item.ids, "was": [{"fact": v, "ids": w[1]} for v, w in zip(before, item.was)],
             "text": now, "category": rows[item.ids[-1]].category,
@@ -204,19 +211,23 @@ def card_for(key: str, chunk, item, rows: dict, marks: dict, find, sections: dic
             "action": item.action, "marks": {str(i): marks[str(i)] for i in sources},
             "related": (about or {}).get("id"), "person": (move or {}).get("id"),
             "to_self": chunk.kind == cons.PERSON and item.section == cons.FEELINGS,
-            "new_section": item.new_section, "name": item.name, "steps": item.steps}, ""
+            "new_section": item.new_section, "name": item.name, "steps": item.steps, "check": item.check,
+            "how": item.how}, ""
 
 
 def cards_of(user_id: str, key: str, chunk, items: list, rows: dict, marks: dict, find, sections: dict, covered: set,
-             stats: dict, out: list) -> None:
+             stats: dict, out: list, batch: list = None) -> None:
     """The items of one chunk → cards appended to `out`. An item whose fact changed since the model saw it, or that is
     already on a card, is skipped with the card that holds it."""
     for item in items:
         if any(i in covered or i not in rows or rows[i].mark != marks[str(i)] for i in item.all_ids):
             stats["changed_since"] += 1
             continue
-        card, why = card_for(key, chunk, item, rows, marks, find, sections)
-        if card is None:
+        card, why = card_for(key, chunk, item, rows, marks, find, sections, batch is not None)
+        if why == "batch":
+            batch.append(card)
+            stats["batch"] = stats.get("batch", 0) + 1
+        elif card is None:
             stats[why] += 1
         else:
             out.append(card)

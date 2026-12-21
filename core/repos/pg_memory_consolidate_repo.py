@@ -39,6 +39,8 @@ def save(user_id: str, cards: Sequence[Dict[str, Any]], model: str) -> int:
             ids = [i for w in card["was"] for i in w["ids"]] + card["ids"]
             payload = {k: card[k] for k in ("ids", "was", "action", "marks", "related", "person", "new_section", "name",
                                             "steps")}
+            if card.get("check"):
+                payload["check"] = card["check"]
             if card.get("parts"):                      # a cut fact: the new facts, each with its section and its card
                 payload["parts"] = card["parts"]
             c.execute(text(

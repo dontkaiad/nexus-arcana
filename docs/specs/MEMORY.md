@@ -645,8 +645,11 @@ name may be repeated in every part, a stump without a subject refuses the cut. A
 asks again only for the facts placed in «общее» or held for check.
 
 Applying (`scripts/memory_merge.py --cards` counts, `--apply` writes, only on the owner's «go apply» and after a dump of
-`memories`): every result is a review card in the existing cleanup screen, with undo. A fact in its section is a card that sets
-the section; a merge or a history is a card with the older values; a fact cut into parts is one card (`action` «split») whose
+`memories`). A fact that keeps its text and subject and only gets a section is **not a card**: all of them are applied as one
+batch (`memory_placement_batches`, `core/repos/pg_memory_placement_repo.py`). The batch never touches the text or the review
+status; a fact changed since the model read it, archived, or already in that section is left alone and counted. One row keeps
+the section each fact had, and `--undo-batch ID` puts them all back (a fact whose section was moved by hand since then stays).
+Every other result is a review card in the existing cleanup screen, with undo: a merge or a history is a card with the older values; a fact cut into parts is one card (`action` «split») whose
 `parts` become new facts on accepting: each keeps the date, the quote and the project sources of the original and gets its
 own section (and its own card when it is about the person himself or is the owner's feeling), the original is archived and
 linked to the first part, and undo deletes the parts and restores the original. Notes about the analysis document are cards

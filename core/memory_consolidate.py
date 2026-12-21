@@ -88,6 +88,7 @@ class Item:
     new_section: str = ""
     name: str = ""                            # of a thing or a routine of the Atelier
     steps: List[str] = field(default_factory=list)
+    check: str = ""                           # why the owner must look at it (a held placement); the card says so
     parts: List["Item"] = field(default_factory=list)      # action «split»: the new facts a compound fact is cut into
 
     @property
