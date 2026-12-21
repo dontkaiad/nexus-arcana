@@ -275,7 +275,7 @@ function Photo({ item, changed }) {
   );
 }
 
-export function CardActions({ item, onEdit, changed }) {
+export function CardActions({ item, onEdit, changed, onDeleted }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const owned = item?.state === "owned";
@@ -286,6 +286,11 @@ export function CardActions({ item, onEdit, changed }) {
     catch (err) { setError(err.message); }
     finally { setBusy(false); }
   }
+  async function remove() {
+    setError("");
+    try { await api(`/items/${item.id}`, { method: "DELETE" }); await onDeleted(); }
+    catch (err) { setError(err.message); }
+  }
   return (
     <div className="card-actions">
       {owned ? (
@@ -294,6 +299,11 @@ export function CardActions({ item, onEdit, changed }) {
         </button>
       ) : null}
       <button type="button" className="btn btn-line" onClick={onEdit}>Править</button>
+      {onDeleted ? (
+        <ConfirmButton className="btn btn-danger" label={`Удалить «${item.name}»`} confirm="Удалить насовсем?" onConfirm={remove}>
+          <Icon name="trash" size={18} /> Удалить
+        </ConfirmButton>
+      ) : null}
       <ErrorNote>{error}</ErrorNote>
     </div>
   );

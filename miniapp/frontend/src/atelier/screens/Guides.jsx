@@ -68,7 +68,7 @@ export default function Guides() {
   else if (!data.guides.length && !data.services.length) {
     content = (
       <Empty title="Гайдов пока нет">
-        Гайды и мастера появятся после импорта: открой «Импорт», проверь черновики и запиши их.
+        Гайды и мастера ждут в черновиках импорта: <a href="#/import">открой импорт</a>, проверь их и запиши.
       </Empty>
     );
   } else {

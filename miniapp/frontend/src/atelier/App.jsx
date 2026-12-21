@@ -20,17 +20,18 @@ import { Empty, ErrorNote, Field, Icon, Modal, PaletteBar, useMediaQuery } from 
 
 const SIDE_NAV = [
   ["#/", "Обзор"], ["#/plan", "План"], ["#/items", "Вещи"], ["#/items/jewelry", GROUPS.jewelry.title], ["#/items/care", GROUPS.care.title],
-  ["#/profile", "Профиль"], ["#/wishlist", "Вишлист"], ["#/looks", "Образы"], ["#/routines", "Рутины"], ["#/guides", "Гайды"], ["#/import", "Импорт"],
+  ["#/profile", "Профиль"], ["#/wishlist", "Вишлист"], ["#/looks", "Образы"], ["#/routines", "Рутины"], ["#/guides", "Гайды"],
 ];
 const TABS = [
   ["overview", "#/", "Обзор"], ["items", "#/items", "Вещи"], ["looks", "#/looks", "Образы"],
-  ["wishlist", "#/wishlist", "Вишлист"], ["profile", "#/profile", "Профиль"], ["import", "#/import", "Импорт"],
+  ["wishlist", "#/wishlist", "Вишлист"], ["profile", "#/profile", "Профиль"],
 ];
 const SCREENS = ["overview", "plan", "items", "wishlist", "profile", "looks", "routines", "guides", "import"];
 const IMPORT_VIEWS = ["coverage", "conflicts"];
 const TAB_ICONS = { looks: "look" };
-const TAB_OF = { routines: "looks", guides: "looks", plan: "overview" };   // on a phone the routines and guides live
-                                                                         // next to the looks, the plan opens from the overview
+const TAB_OF = { routines: "looks", guides: "looks", import: "looks", plan: "overview" };   // on a phone the routines and guides live
+                                                                         // next to the looks, the plan opens from the overview;
+                                                                         // the import is off the menus and opens from the guides
 
 /** The browser's storage, or null where even asking for it fails (some private modes). */
 function storage() {
@@ -212,7 +213,7 @@ export default function App() {
       {showsColumn ? (
         <aside className="card-col" aria-label="Карточка вещи">
           {cardView || <p className="muted">{shownId ? "Загружаю…" : "Здесь появится карточка выбранной вещи."}</p>}
-          {openCard ? <CardActions item={openCard} onEdit={edit} changed={reload} /> : null}
+          {openCard ? <CardActions item={openCard} onEdit={edit} changed={reload} onDeleted={deleted} /> : null}
         </aside>
       ) : null}
 
@@ -239,7 +240,7 @@ export default function App() {
       ) : null}
 
       {!showsColumn && selected !== null ? (
-        <Modal variant="sheet" title="Карточка вещи" onClose={() => setSelected(null)} footer={openCard ? <CardActions item={openCard} onEdit={edit} changed={reload} /> : null}>
+        <Modal variant="sheet" title="Карточка вещи" onClose={() => setSelected(null)} footer={openCard ? <CardActions item={openCard} onEdit={edit} changed={reload} onDeleted={deleted} /> : null}>
           {cardView || <p className="muted">Загружаю…</p>}
         </Modal>
       ) : null}

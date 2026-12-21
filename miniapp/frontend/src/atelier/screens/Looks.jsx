@@ -114,7 +114,7 @@ export default function Looks({ looks, items, changed, onOpen }) {
       <LookTabs current="looks" />
       {looks.length === 0 ? (
         <Empty title="Образов пока нет" action={<button type="button" className="btn btn-fill" onClick={() => setForm({})}>Добавить образ</button>}>
-          Собери образ из своих вещей здесь или запиши формулы из «Импорта».
+          Собери образ из своих вещей здесь.
         </Empty>
       ) : (
         <>
