@@ -92,12 +92,14 @@ class Item:
     name: str = ""                            # of a thing or a routine of the Atelier
     steps: List[str] = field(default_factory=list)
     check: str = ""                           # why the owner must look at it (a held placement); the card says so
-    parts: List["Item"] = field(default_factory=list)      # action «split»
-    # action «choose»: `was` holds the other candidates, this item the last one; the owner says which is current: the new facts a compound fact is cut into
+    parts: List["Item"] = field(default_factory=list)      # action «split»: the new facts a compound fact is cut into
+    # action «choose»: the owner says which is current. `choices` are the other candidates, this item is the last one, `was`
+    # holds the values that are certainly older
+    choices: List[Tuple[str, List[int]]] = field(default_factory=list)
 
     @property
     def all_ids(self) -> List[int]:
-        return [i for _, ids in self.was for i in ids] + self.ids
+        return [i for _, ids in self.was for i in ids] + [i for _, ids in self.choices for i in ids] + self.ids
 
 
 def load_facts(user_id: str, *, skip_ids: Sequence[int] = (), ids: Optional[Sequence[int]] = None) -> List[Any]:
@@ -468,6 +470,16 @@ def written(item: Item, chunk: Chunk, sections: Dict[str, Any]) -> Tuple[str, Li
         return f"{value.rstrip('. ')} ({when})" if when and when not in value else value
 
     return stamp(item.text, item.ids), [stamp(value, ids) for value, ids in item.was]
+
+
+def written_choices(item: Item, chunk: Chunk, sections: Dict[str, Any]) -> List[str]:
+    """The other candidates of a question card, with their periods."""
+    days = {f.id: f.day for f in chunk.facts}
+    out = []
+    for value, ids in item.choices:
+        when = period([days.get(i) for i in ids]) if dated(item, sections) else ""
+        out.append(f"{value.rstrip('. ')} ({when})" if when and when not in value else value)
+    return out
 
 
 # ── the report for the owner (private: facts and names) ─────────────────────

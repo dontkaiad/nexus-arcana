@@ -204,9 +204,9 @@ def card_for(key: str, chunk, item, rows: dict, marks: dict, find, sections: dic
             return None, "nothing_to_do"
         return {"id": one.id, "section_id": section.id, "mark": marks[str(one.id)]}, "batch"
     now, before = cons.written(item, chunk, sections)
-    options = ([{"text": v, "ids": w[1]} for v, w in zip(before, item.was)] + [{"text": now, "ids": item.ids}]
-               if item.action == "choose" else [])
-    return {"ids": item.ids, "was": [] if options else [{"fact": v, "ids": w[1]} for v, w in zip(before, item.was)],
+    options = ([{"text": v, "ids": w[1]} for v, w in zip(cons.written_choices(item, chunk, sections), item.choices)]
+               + [{"text": now, "ids": item.ids}] if item.action == "choose" else [])
+    return {"ids": item.ids, "was": [{"fact": v, "ids": w[1]} for v, w in zip(before, item.was)],
             "options": options,
             "text": now, "category": rows[item.ids[-1]].category,
             "section_id": section.id if section else None,

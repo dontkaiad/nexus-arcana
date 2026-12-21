@@ -230,8 +230,11 @@ def history_file(plans: list, results: list, sections: dict, names: list, extra:
         current = [i for i in stay if not i.check]
         for item in current:
             if item.action == "choose":
-                out.append(f"**ВОПРОС «что сейчас?»** ({item.why}); варианты, от старого к последнему:")
-                out += [f"  - {old}" for old, _ in item.was] + [f"  - {item.text}"]
+                now, before = cons.written(item, next(c for c, _ in results if c.key == chunk.key), sections)
+                chunk_ = next(c for c, _ in results if c.key == chunk.key)
+                out.append(f"**ВОПРОС «что сейчас?»** ({item.why}); варианты:")
+                out += [f"  - {v}" for v in [*cons.written_choices(item, chunk_, sections), now]]
+                out += [f"  - раньше (точно): {old}" for old in before]
                 continue
             now, before = cons.written(item, next(c for c, _ in results if c.key == chunk.key), sections)
             out.append(f"**сейчас:** {now}")

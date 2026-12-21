@@ -25,7 +25,7 @@ def test_every_topic_has_a_general_section_and_a_domain(sections):
 
 def test_one_current_value_only_where_a_value_replaces_the_old_one(sections):
     assert {c for c, s in sections.items() if s.single_current} == {
-        "person.who", "person.work", "person.lives", "home.where", "home.with_whom", "work.current"}
+        "person.who", "person.work", "person.lives", "home.where", "work.current"}
 
 
 @pytest.mark.parametrize("kind,fact,kw,code", [

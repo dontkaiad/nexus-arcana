@@ -36,8 +36,8 @@ def save(user_id: str, cards: Sequence[Dict[str, Any]], model: str) -> int:
             if key not in screens:
                 next_card += 1
                 screens[key] = next_card
-            ids = ([i for o in card["options"] for i in o["ids"]] if card.get("options")
-                   else [i for w in card["was"] for i in w["ids"]] + card["ids"])
+            ids = ([i for w in card["was"] for i in w["ids"]]
+                   + ([i for o in card["options"] for i in o["ids"]] if card.get("options") else card["ids"]))
             payload = {k: card[k] for k in ("ids", "was", "action", "marks", "related", "person", "new_section", "name",
                                             "steps")}
             if card.get("check"):
@@ -171,8 +171,8 @@ def accept(c, user_id: str, g, rows, *, summary: Optional[str] = None,
         if choice is None or not 0 <= choice < len(options):
             raise ValueError("choose_one")
         picked = options[choice]
-        data = {**data, "ids": picked["ids"], "was": [{"fact": o["text"], "ids": o["ids"]}
-                                                       for n, o in enumerate(options) if n != choice]}
+        data = {**data, "ids": picked["ids"], "was": data["was"] + [{"fact": o["text"], "ids": o["ids"]}
+                                                                    for n, o in enumerate(options) if n != choice]}
         final, action = picked["text"].strip(), "keep"
     if not final:
         raise ValueError("empty_text")

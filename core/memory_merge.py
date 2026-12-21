@@ -412,17 +412,23 @@ def _when(item: cons.Item, facts: Dict[int, cons.Fact]):
 
 def history(items: List[cons.Item], facts: Dict[int, cons.Fact], sections: Dict[str, Any]) -> List[cons.Item]:
     """Step 3. Exactly one current value per section: the latest by date, the older values go to its history, oldest first.
-    The owner's own words win at the same date. When the latest two cannot be told apart (no dates, or the same date and the
-    same kind of source) nothing is guessed: the card is a question «что сейчас?» with the candidates as options."""
+    The owner's own words (dated by the day she said them) win at the same date. Nothing is guessed: when the latest cannot be
+    told from another candidate — a value with no date (only an import has none) or a second one of the same date and the
+    same kind of source — the card is a question «что сейчас?» with those candidates as options."""
     section = sections.get(items[0].section) if items else None
     if section is None or not section.single_current or len(items) < 2:
         return items
-    ordered = sorted(items, key=lambda item: _when(item, facts))
-    current = ordered[-1]
-    current.was = [(old.text, list(old.ids)) for old in ordered[:-1]]
-    if _rank(current, facts) == _rank(ordered[-2], facts):
-        current.action, current.how = "choose", "choose"
-        current.why = "даты нет или она одна и та же: что сейчас, решаешь ты"
-    else:
+    dated_ = sorted((i for i in items if any(facts[n].day for n in i.ids)), key=lambda item: _when(item, facts))
+    undated = [i for i in items if i not in dated_]
+    top = [i for i in dated_ if _rank(i, facts) == _rank(dated_[-1], facts)] if dated_ else []
+    older = [i for i in dated_ if i not in top]
+    candidates = undated + top
+    current = candidates[-1]
+    current.was = [(old.text, list(old.ids)) for old in older]
+    if len(candidates) == 1:
         current.how = "history"
+        return [current]
+    current.choices = [(c.text, list(c.ids)) for c in candidates[:-1]]
+    current.action, current.how = "choose", "choose"
+    current.why = ("у значения нет даты (импорт) или дата та же" if undated else "дата та же, источник тот же") + ": что сейчас, решаешь ты"
     return [current]

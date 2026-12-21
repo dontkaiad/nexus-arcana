@@ -403,7 +403,8 @@ def test_the_order_follows_the_date_in_the_text_then_the_source_message_and_neve
     assert days == {stated: date(2025, 12, 1), later: date(2026, 1, 10), stored: None}, "the day a row was written is no date"
     done, blocks, _ = merge.plan(chunk, placed_as({i: "person.who" for i in (stated, later, stored)}), sections())
     [item] = merge.build(chunk, done, blocks, {}, sections(), statuses(stated, later, stored))
-    assert item.ids == [later] and [ids for _, ids in item.was] == [[stored], [stated]]
+    assert item.action == "choose" and item.ids == [later] and [ids for _, ids in item.choices] == [[stored]]
+    assert [ids for _, ids in item.was] == [[stated]], "an import with no date is asked about, never put first or last by a guess"
 
 
 def test_the_answer_about_kinds_is_checked(card):
@@ -514,17 +515,18 @@ def test_when_the_dates_cannot_tell_the_card_is_a_question_with_the_candidates_a
     results = [(chunk, merge.build(chunk, done, blocks, {}, sections(), statuses(a, b, c)))]
     made, _, batch = script.to_cards(USER, results, sections())
     assert [m["action"] for m in made] == ["choose"] and batch == [] and script.kind_of(made[0]) == "question"
-    assert [o["ids"] for o in made[0]["options"]] == [[c], [a], [b]] and all("(на " in o["text"] for o in made[0]["options"])
+    assert [o["ids"] for o in made[0]["options"]] == [[a], [b]] and all("(на " in o["text"] for o in made[0]["options"])
+    assert [w["ids"] for w in made[0]["was"]] == [[c]], "the older dated value is history whatever she picks"
     repo.save(USER, made, "m")
     [live] = cleanup.live(USER)
-    assert live["action"] == "choose" and len(live["options"]) == 3
+    assert live["action"] == "choose" and len(live["options"]) == 2
     with pytest.raises(ValueError):
         cleanup.accept(USER, live["id"])
     with pytest.raises(ValueError):
         cleanup.accept(USER, live["id"], choice=7)
-    result, _ = cleanup.accept(USER, live["id"], choice=0)
+    result, _ = cleanup.accept(USER, live["id"], choice=1)
     row_ = run_sql("SELECT fact_text, is_current FROM memories WHERE id = :i", i=result)[0]
-    assert row_.is_current and row_.fact_text.startswith("Марк — коллега Пончика"), "she picked the oldest: it is current now"
+    assert row_.is_current and row_.fact_text.startswith("Марк — сосед Пончика"), "she picked the second candidate: it is current now"
     current = run_sql("SELECT count(*) AS n FROM memories WHERE user_id = :u AND person_id = :p AND is_current AND NOT is_archived", p=card)[0].n
     assert current == 1, "the other two are history"
     cleanup.undo(USER, live["id"])
@@ -577,3 +579,23 @@ def test_the_sorting_of_single_value_sections_can_be_asked_again(card):
     saved = [{"blocks": [["person.who", ""]], "mode": "status", "answer": "{}", "truncated": False}]
     assert merge.answered(blocks, saved) == {("person.who", "")}
     assert merge.answered(blocks, saved, redo_single=True) == frozenset()
+
+
+def test_an_undated_import_next_to_a_dated_value_is_a_question_but_her_own_words_always_have_a_date(card):
+    old = add(card, "Марк — друг Пончика", date(2026, 1, 1), source="import_claude")
+    nodate = add(card, "Марк — сосед Пончика", None, source="import_chatgpt")
+    said = direct(card, "Марк — коллега Пончика", "2026-12-20 10:00")
+    chunk = chunk_of(card, [old, nodate, said])
+    assert {f.id: f.day for f in chunk.facts}[said] == date(2026, 12, 20), "a live record is dated by when she said it"
+    done, blocks, _ = merge.plan(chunk, placed_as({i: "person.who" for i in (old, nodate, said)}), sections())
+    [item] = merge.build(chunk, done, blocks, {}, sections(), statuses(old, nodate, said))
+    assert item.action == "choose" and item.ids == [said] and [ids for _, ids in item.choices] == [[nodate]]
+    assert [ids for _, ids in item.was] == [[old]]
+    done, blocks, _ = merge.plan(chunk_of(card, [old, said]), placed_as({old: "person.who", said: "person.who"}), sections())
+    [clear] = merge.build(chunk_of(card, [old, said]), done, blocks, {}, sections(), statuses(old, said))
+    assert clear.action == "keep" and clear.ids == [said], "only the dated values: no question"
+
+
+def test_with_whom_is_a_set_one_fact_for_each_and_repeats_merged():
+    s = sections()
+    assert not s["home.with_whom"].single_current and s["home.where"].single_current

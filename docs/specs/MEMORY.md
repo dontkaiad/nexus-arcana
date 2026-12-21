@@ -621,8 +621,13 @@ of such a block is sorted as a **status** of the section, a **correction** of a 
 after the status it corrects and never replaces it (the model names it, and code also reads a denial pattern); an event moves
 to «наша история» of the person; another fact moves to the section the model names (several things true at once, such as a
 place of living and property, are never a history). A fact the model did not sort stays where it is, alone. The date used for
-the order and for a period is the date written in the text (`core/memory_dates.py`), else the date of the source message;
-the date a row was written to the database is never a date of the fact. A fact of a practice client (a debt, a payment, a
+the order and for a period is the date written in the text (`core/memory_dates.py`), else the date of the source message; for
+a live record (the bot, MCP, the Mini App: `auto`, `manual`, `mcp`) the day it was written is the day the owner said it, so it
+always has a date. An import has none of its own, and the day it was imported is never a date of the fact. Exactly one value of
+the section is current: the latest by date, and at the same date the owner's own words win. When the latest cannot be told from
+another candidate (an import with no date, or the same date from the same kind of source) the card is a question «что сейчас?»
+with those candidates as options; the values that are certainly older are history whatever is picked. «Быт → с кем живу» is not
+such a section: it is a set (one fact for each, repeats merged). A fact of a practice client (a debt, a payment, a
 barter for a work, «клиентка практики») is never merged in the core: it is a card «в Arcana» (domain pending, ADR-0059) that
 keeps the fact as it is when accepted.
 
