@@ -119,7 +119,7 @@ def test_the_gate_guards_exactly_the_lists_routes_and_opens_nothing_else():
         return any(d.call is gate.mcp_lists_gate or has_gate(d) for d in dep.dependencies)
 
     gated = sorted(r.path for r in app.routes if isinstance(r, APIRoute) and has_gate(r.dependant))
-    assert gated == sorted(f"{BASE}{p}" for p in ("/inventory", "/inventory/add", "/undo"))
+    assert gated == sorted(f"{BASE}{p}" for p in ("/inventory", "/inventory/add", "/shopping", "/shopping/add", "/undo"))
     assert TestClient(app).post("/api/mcp/obraz/wardrobe", json={}, headers=H).status_code == 401
     assert TestClient(app).get("/api/lists", headers=H).status_code in (401, 403, 404, 422)
 
@@ -232,6 +232,59 @@ def test_the_message_names_at_most_fifteen_things():
     assert "(20)" in text and "Пункт 14" in text and "Пункт 15" not in text and "и ещё 5" in text
     assert "&lt;" in mcp_lists.chat_text(["a<b"])
 
+
+
+# ── Shopping (#461) ──────────────────────────────────────────────────────────
+
+def test_shopping_reads_only_her_open_list():
+    own_row(f"Свич {W}", list_type="покупки")
+    own_row(f"Купленный свич {W}", list_type="покупки", status="done")
+    own_row(f"Старый свич {W}", list_type="покупки", status="archived")
+    own_row(f"Кабель {W}")
+    own_row(f"Чужой свич {W}", user=OTHER_MARK, list_type="покупки")
+    r = post("/shopping", {})
+    assert r.status_code == 200, r.text
+    assert [i["name"] for i in r.json()["items"]] == [f"Свич {W}"]
+
+
+def test_shopping_adds_skips_open_names_and_tells_the_owner(env):
+    own_row(f"Роутер {W}", list_type="покупки")
+    own_row(f"Свич {W}", list_type="покупки", status="done")      # bought: a new one may go on the list
+    own_row(f"Патч-корд {W}")                                       # in the inventory: not a duplicate on Shopping
+    r = post("/shopping/add", {"items": [
+        {"name": f"роутер {W}"},
+        {"name": f"Свич {W}", "category": "💻 Техника", "priority": "важно"},
+        {"name": f"Патч-корд {W}", "quantity": 7, "note": "0,25–0,5 м"},
+    ]})
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert [a["name"] for a in body["added"]] == [f"Свич {W}", f"Патч-корд {W}"]
+    assert body["skipped_existing"] == [f"роутер {W}"]
+    new = {x.id: x for x in rows() if x.id in {a["id"] for a in body["added"]}}
+    sw = new[body["added"][0]["id"]]
+    assert (sw.list_type, sw.status, sw.category, sw.priority) == ("покупки", "not_started", "💻 Техника", "важно")
+    text = env.await_args.args[1]
+    assert text.startswith("🛒 Claude добавил в покупки (2)") and f"Свич {W}" in text
+    assert env.await_args.kwargs["reply_markup"]["inline_keyboard"][0][0]["callback_data"] == f"mcp_lists_undo:{body['undo_id']}"
+
+
+def test_shopping_undo_uses_the_same_route_and_says_purchases(env):
+    body = post("/shopping/add", {"items": [{"name": f"Роутер {W}"}]}).json()
+    r = post("/undo", {"undo_id": body["undo_id"]})
+    assert r.json() == {"status": "undone", "id": body["undo_id"], "removed": 1, "kept": 0}
+    assert [x.name for x in rows()] == []
+    assert "из покупок" in env.await_args.args[1]
+
+
+def test_shopping_bodies_are_strict():
+    for body in ({"items": []},
+                 {"items": [{"name": "x", "priority": "вчера"}]},
+                 {"items": [{"name": "x", "category": "🔄 Бартер"}]},
+                 {"items": [{"name": "x", "location": "полка"}]},
+                 {"items": [{"name": "x", "price_plan": 100}]},
+                 {"items": [{"name": "<b>x</b>"}]}):
+        assert post("/shopping/add", body).status_code == 422, body
+    assert rows() == []
 
 @pytest.mark.asyncio
 async def test_the_nexus_button_undoes_the_same_addition(monkeypatch):

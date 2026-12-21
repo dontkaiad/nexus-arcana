@@ -8,6 +8,8 @@ things never go to logs or alerts: alerts carry the action, an id and a count.
 
 #445: the Arcana inventory (the practice tab) in the same shape, for the practice token: its own categories, no barter, and
 a name or note that matches a client name is refused, as a practice title is (ADR-0040).
+
+#461: Shopping in Nexus Lists under the lists token: the Nexus categories, an optional priority, the same undo.
 """
 from __future__ import annotations
 
@@ -34,7 +36,9 @@ CATEGORIES = tuple(c for c in LIST_CATEGORIES if c not in ("🕯️ Расход
 # The Arcana inventory tab's categories (miniapp/backend/routes/arcana_inventory.py ARCANA_INV_CATEGORIES); never barter.
 ARCANA_CATEGORIES = ("🕯️ Расходники", "🌿 Травы/Масла", "🃏 Карты/Колоды", "💳 Прочее")
 # the action of each journal row by the token that may undo it
-NEXUS_ACTIONS, ARCANA_ACTIONS = (repo.NEXUS_ADD,), (repo.ARCANA_ADD,)
+NEXUS_ACTIONS, ARCANA_ACTIONS = (repo.NEXUS_ADD, repo.SHOPPING_ADD), (repo.ARCANA_ADD,)
+# Shopping priorities as stored (core/repos/pg_nexus_lists_repo.py NOTION_PRIORITY_TO_PG values)
+PRIORITIES = ("можно_потом", "важно", "срочно")
 
 UNDO_WORDS = {
     "undone": "↩️ Отменено",
@@ -81,6 +85,41 @@ def add_inventory(user_id: str, items: List[Dict[str, Any]]) -> Dict[str, Any]:
 def undo(user_id: str, write_id: int, actions: Optional[tuple] = None) -> Dict[str, Any]:
     """One undo for the routes and the button. A route passes the actions of its own token; the button passes none."""
     return repo.undo(user_id, int(write_id), actions=actions)
+
+
+# ── Shopping (#461) ──────────────────────────────────────────────────────────
+
+def _clean_shop_item(raw: Dict[str, Any]) -> Dict[str, Any]:
+    name = line(raw.get("name"), "name")
+    if not name:
+        raise McpMemoryError(422, "bad_name", "name is empty")
+    category = raw.get("category") or DEFAULT_CATEGORY
+    if category not in CATEGORIES:
+        raise McpMemoryError(422, "bad_category", f"category is one of: {', '.join(CATEGORIES)}")
+    quantity = raw.get("quantity")
+    if quantity is not None and not (0 < float(quantity) <= 10000):
+        raise McpMemoryError(422, "bad_quantity", "quantity is above 0 and at most 10000")
+    priority = raw.get("priority")
+    if priority is not None and priority not in PRIORITIES:
+        raise McpMemoryError(422, "bad_priority", f"priority is one of: {', '.join(PRIORITIES)}")
+    return {"name": name, "category": category, "quantity": quantity, "note": line(raw.get("note"), "note"),
+            "priority": priority}
+
+
+def list_shopping(user_id: str, query: Optional[str] = None, limit: int = 200) -> Dict[str, Any]:
+    query = line(query, "query")
+    limit = max(1, min(int(limit), READ_LIMIT_MAX))
+    items = repo.shopping(user_id, query, limit)
+    return {"items": items, "count": len(items)}
+
+
+def add_shopping(user_id: str, items: List[Dict[str, Any]]) -> Dict[str, Any]:
+    if not items or len(items) > ITEMS_MAX:
+        raise McpMemoryError(422, "bad_items", f"give 1..{ITEMS_MAX} things")
+    clean = [_clean_shop_item(i) for i in items]
+    res = repo.add_shopping(user_id, clean)
+    return {"undo_id": res["write_id"], "added": res["added"], "skipped_existing": res["skipped_existing"],
+            "_names": [a["name"] for a in res["added"]]}
 
 
 # ── the Arcana inventory (#445) ──────────────────────────────────────────────
@@ -131,10 +170,12 @@ def public(result: Dict[str, Any]) -> Dict[str, Any]:
 
 # ── texts ────────────────────────────────────────────────────────────────────
 
-def chat_text(names: List[str], *, arcana: bool = False) -> str:
+def chat_text(names: List[str], *, arcana: bool = False, shopping: bool = False) -> str:
     shown = ", ".join(html.escape(n) for n in names[:_NAMES_IN_MESSAGE])
     rest = len(names) - _NAMES_IN_MESSAGE
     tail = f" и ещё {rest}" if rest > 0 else ""
+    if shopping:
+        return f"🛒 Claude добавил в покупки ({len(names)}): {shown}{tail}"
     where = "инвентарь Арканы" if arcana else "инвентарь"
     return f"📦 Claude добавил в {where} ({len(names)}): {shown}{tail}"
 
@@ -143,9 +184,10 @@ def undo_keyboard(write_id: int) -> dict:
     return {"inline_keyboard": [[{"text": "↩️ Отменить", "callback_data": f"{UNDO_CALLBACK}{int(write_id)}"}]]}
 
 
-def undo_chat_text(removed: int, kept: int) -> str:
+def undo_chat_text(removed: int, kept: int, action: str = repo.NEXUS_ADD) -> str:
     tail = f", {kept} оставил: ты их уже меняла" if kept else ""
-    return f"↩️ Claude убрал из инвентаря {removed}{tail}"
+    where = "покупок" if action == repo.SHOPPING_ADD else "инвентаря"
+    return f"↩️ Claude убрал из {where} {removed}{tail}"
 
 
 def undo_words(res: Dict[str, Any]) -> str:
