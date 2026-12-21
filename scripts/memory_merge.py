@@ -131,6 +131,8 @@ def found_groups(plans: list, saved: dict, sections: dict) -> tuple:
                 lost.append((chunk.key, keys))
                 continue
             for n, ids, wording in found:
+                if asked[n].single and call.get("mode") != "status":
+                    continue                       # an old call that only looked for repeats: its groups ignore statuses and events
                 groups.setdefault(chunk.key, {}).setdefault(keys[n], []).append((ids, wording))
             kinds.setdefault(chunk.key, {}).update(sorted_)
     return groups, kinds, lost
@@ -198,6 +200,39 @@ def examples(made: list, batch: list, rows: dict, sections: dict, held: list = (
     return "\n".join(out) + "\n"
 
 
+def history_file(plans: list, results: list, sections: dict, names: list, extra: int = 3) -> str:
+    """A private file for the owner: for the subjects asked for (by name) and for the `extra` most changed other ones, every
+    section with one current value: the current text, «раньше», and what left the section (events, other facts).
+    Real facts: it goes to the owner's disk, never to the repo."""
+    done = {chunk.key: items for chunk, items in results}
+    rows = []                                              # (chunk, block key, current items, moved items, score)
+    for chunk, _done, blocks, _left in plans:
+        texts = {f.id: f.text for f in chunk.facts}
+        for block in blocks:
+            if not block.single:
+                continue
+            ids = {e.ids[0] for e in block.entries}
+            mine = [i for i in done[chunk.key] if set(i.all_ids) & ids]
+            stay = [i for i in mine if i.section == block.key[0]]
+            gone = [i for i in mine if i.section != block.key[0]]
+            rows.append((chunk, block.key, stay, gone, sum(len(i.was) for i in stay) + len(gone), texts))
+    wanted = [r for r in rows if any(n.lower() in r[0].name.lower() for n in names)]
+    others = sorted((r for r in rows if r not in wanted and r[4]), key=lambda r: -r[4])[:extra]
+    out = ["# История в разделах с одним значением (приватно)\n"]
+    for chunk, key, stay, gone, _score, texts in wanted + others:
+        section = sections[key[0]]
+        out.append(f"\n## {chunk.name} — {section.topic_name} → {section.name}\n")
+        for item in stay:
+            out.append(f"**сейчас:** {item.text}")
+            out += [f"  - раньше: {old}" for old, _ in item.was]
+            if len(item.ids) > 1 or item.how == "joined":
+                out += [f"  - из: {texts[i]}" for i in item.ids]
+        if gone:
+            out.append("\n**ушло из раздела (не статус):**")
+            out += [f"  - → {sections[i.section].topic_name} → {sections[i.section].name}: {i.text}" for i in gone]
+    return "\n".join(out) + "\n"
+
+
 def to_cards(user_id: str, results: list, sections: dict) -> tuple:
     """What the results would make: (cards, stats, batch). Nothing is written. A fact on an open card, or one that has changed
     since the model read it, is skipped. `batch`: [{id, section_id, mark}] of the facts that only get a section."""
@@ -256,6 +291,8 @@ async def run(a) -> int:
         unplaced = [(texts[i], str(placed[str(i)].get("check") or "нет раздела")) for *_, left in plans for i in left]
         print(breakdown(made, batch, len(unplaced)))
         print(f"уже на месте: {stats['nothing_to_do']}; факт изменился с прочтения: {stats['changed_since']}")
+        if a.show:
+            private(os.path.join(a.out, "history.md"), history_file(plans, results, sections, a.show))
         private(os.path.join(a.out, "examples.md"), examples(made, batch, {r.id: r for r in rows.values()}, sections, unplaced))
         if a.apply:                               # only after the owner's «go apply», and after a dump of memories
             print(f"записано карточек: {repo.save(user_id, made, model)}")
@@ -277,6 +314,7 @@ def main(argv=None) -> int:
     ap.add_argument("--model", choices=sorted(MODELS), default="sonnet")
     ap.add_argument("--resume", action="store_true", help="with --run: ask only the calls the answers file does not have")
     ap.add_argument("--stop-at", type=float, default=0.0, metavar="USD", help="with --run: stop asking once the spend reaches this")
+    ap.add_argument("--show", nargs="+", default=[], metavar="NAME", help="write history.md for these subjects (and 3 more)")
     ap.add_argument("--cards", action="store_true", help="count the cards the result would make (nothing is written)")
     ap.add_argument("--apply", action="store_true", help="WRITE the cards for review; only after the owner's «go apply»")
     mode = ap.add_mutually_exclusive_group()

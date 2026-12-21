@@ -300,6 +300,8 @@ def build(chunk: cons.Chunk, done: Sequence[cons.Item], blocks: Sequence[Block],
         for ids, wording in found.get(block.key, []):
             if block.single and any(kinds.get(i, ("",))[0] != "status" for i in ids):
                 continue                                 # only statuses repeat each other
+            if taken & set(ids):
+                continue                                 # a fact is in one group only, whatever calls the groups came from
             first = by_id[ids[0]]
             item = cons.Item("", first.section, list(ids), about=first.about, whose=first.whose,
                              new_section=next((by_id[i].new_section for i in ids if by_id[i].new_section), ""))

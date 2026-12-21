@@ -446,3 +446,31 @@ def test_an_arcana_card_keeps_the_fact_as_it_is_when_accepted(card):
     assert result == fact and not embed
     row_ = run_sql("SELECT fact_text, review_status, is_archived FROM memories WHERE id = :i", i=fact)[0]
     assert (row_.fact_text, row_.review_status, row_.is_archived) == ("Ника — клиентка практики", "confirmed", False)
+
+
+def test_the_history_file_shows_what_stays_what_is_older_and_what_left(card):
+    old, now, trip = story(card, [("Марк — сосед Пончика", date(2025, 1, 1)), ("Марк — друг Пончика", date(2026, 1, 1)),
+                                  ("01.10.2026 Марк пригласил Пончика в гости", date(2026, 10, 2))])
+    chunk = chunk_of(card, [old, now, trip])
+    plans = script.planned([chunk], placed_as({i: "person.who" for i in (old, now, trip)}), sections())
+    kinds = {old: ("status", "", 0), now: ("status", "", 0), trip: ("event", "", 0)}
+    results = script.cards_of(plans, {}, sections(), {chunk.key: kinds})
+    text_ = script.history_file(plans, results, sections(), ["Пончик"])
+    assert "**сейчас:** Марк — друг Пончика" in text_ and "раньше: Марк — сосед Пончика" in text_
+    assert "→ Человек → наша история: 01.10.2026 Марк пригласил Пончика в гости" in text_
+
+
+def test_a_group_from_an_old_call_does_not_enter_a_single_value_section_and_a_fact_is_in_one_group_only(card):
+    a, b, c = story(card, [("Марк — друг", date(2026, 1, 1)), ("Марк друг", date(2026, 2, 1)), ("Марк — сосед", date(2025, 1, 1))])
+    chunk = chunk_of(card, [a, b, c])
+    plans = script.planned([chunk], placed_as({i: "person.who" for i in (a, b, c)}), sections())
+    both = json.dumps({"groups": [{"ids": [a, b], "text": ""}]})
+    saved = {chunk.key: [{"blocks": [["person.who", ""]], "answer": both, "truncated": False}]}      # an old call: no mode
+    groups, _, lost = script.found_groups(plans, saved, sections())
+    assert groups == {} and lost == []
+    saved[chunk.key].append({"blocks": [["person.who", ""]], "mode": "status", "ids": [a, b, c], "truncated": False,
+                             "answer": json.dumps({"facts": [{"id": i, "kind": "status"} for i in (a, b, c)],
+                                                   "groups": [{"ids": [a, b], "text": ""}, {"ids": [b, c], "text": ""}]})})
+    groups, kinds, _ = script.found_groups(plans, saved, sections())
+    [item] = script.cards_of(plans, groups, sections(), kinds)[0][1]
+    assert sorted(item.all_ids) == [a, b, c] and len(item.was) == 1, "b is in one group only: no item repeats another"
