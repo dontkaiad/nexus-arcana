@@ -1,8 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { api } from "../api.js";
-import { SERVICE_KINDS, SERVICE_STATUSES, day, guideGroups, isHttpUrl, mdBlocks, plural } from "../logic.js";
-import { Empty, ErrorNote, Icon, PageTitle, SectionTitle } from "../ui.jsx";
-import { LookTabs } from "./Looks.jsx";
+import { SERVICE_KINDS, SERVICE_STATUSES, day, guideGroups, isHttpUrl, mdBlocks, pagesOf, plural } from "../logic.js";
+import { Empty, ErrorNote, Icon, PageTitle, SectionTitle, SubNav } from "../ui.jsx";
 
 /** A guide's text as plain elements: headings, paragraphs and lists. No HTML is made from it. */
 function GuideText({ markdown }) {
@@ -98,7 +97,7 @@ export default function Guides() {
   return (
     <>
       <PageTitle>Гайды</PageTitle>
-      <LookTabs current="guides" />
+      <SubNav label="Я" pages={pagesOf("me")} current="guides" />
       {content}
     </>
   );

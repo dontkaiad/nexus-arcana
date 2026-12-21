@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { api } from "../api.js";
-import { PROFILE, paletteLine, textBlocks } from "../logic.js";
-import { Dot, ErrorNote, Field, PageTitle, SectionTitle } from "../ui.jsx";
+import { PROFILE, pagesOf, paletteLine, textBlocks } from "../logic.js";
+import { Dot, ErrorNote, Field, PageTitle, SectionTitle, SubNav } from "../ui.jsx";
 import Measurements from "./Measurements.jsx";
 
 const HINTS = {
@@ -103,6 +103,7 @@ export default function Profile({ sections, measureTypes, measurements, changed 
   return (
     <>
       <PageTitle>Профиль</PageTitle>
+      <SubNav label="Я" pages={pagesOf("me")} current="profile" />
       {!sections.length && !measurements.length ? <p className="lead">Профиль пока пуст — заполни профиль, с любой секции.</p> : null}
       <div className="profile-grid">
         {Object.keys(PROFILE).map((code) => <Section key={code} code={code} data={byCode[code]} changed={changed} />)}

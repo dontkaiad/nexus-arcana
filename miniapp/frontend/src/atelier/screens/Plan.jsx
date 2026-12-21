@@ -1,8 +1,8 @@
 import React, { useState } from "react";
-import { planSections, shortageText, splitPlan, targetLabel } from "../logic.js";
+import { pagesOf, planSections, shortageText, splitPlan, targetLabel } from "../logic.js";
 import Target from "../Target.jsx";
 import TargetForm from "../TargetForm.jsx";
-import { Empty, Icon, PageTitle, SectionTitle } from "../ui.jsx";
+import { Empty, Icon, PageTitle, SectionTitle, SubNav } from "../ui.jsx";
 
 /** A met point as one line; a tap opens it in full, to change it or the things counted towards it. */
 function DoneTarget({ target, items, changed, onOpen, onEdit }) {
@@ -34,8 +34,9 @@ export default function Plan({ targets, items, changed, onOpen }) {
     <>
       <PageTitle over={targets.length ? `не хватает: ${open.length} · закрыто: ${done.length}` : undefined}
         action={<button type="button" className="btn btn-fill" onClick={() => add()}><Icon name="plus" size={18} /> Пункт</button>}>
-        План
+        Купить
       </PageTitle>
+      <SubNav label="Купить" pages={pagesOf("buy")} current="plan" />
       {targets.length ? (
         <div className="plan">
           {sections.map((section) => (

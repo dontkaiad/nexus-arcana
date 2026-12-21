@@ -17,6 +17,9 @@ const PATHS = {
   external: "M14 5h5v5M19 5l-8 8M17 14v5H5V7h5",
   trash: "M5 7h14M10 7V5h4v2M7 7l1 13h8l1-13",
   edit: "M5 19h4L19 9l-4-4L5 15zM13 7l4 4",
+  swap: "M4 9h13l-3-3M20 15H7l3 3",
+  today: "M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M5.6 18.4L7 17M17 7l1.4-1.4",
+  buy: "M6 8h12l-1 12H7zM9 8V6a3 3 0 0 1 6 0v2",
 };
 
 export function Icon({ name, size = 22 }) {
@@ -63,6 +66,17 @@ export function PageTitle({ children, over, action }) {
       </div>
       {action}
     </header>
+  );
+}
+
+/** The pages of one section, one tap apart: segments under the page title. */
+export function SubNav({ label, pages, current }) {
+  return (
+    <nav className="segments" aria-label={label}>
+      {pages.map(([code, href, title]) => (
+        <a key={code} href={href} aria-current={code === current ? "page" : undefined}>{title}</a>
+      ))}
+    </nav>
   );
 }
 

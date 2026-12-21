@@ -970,3 +970,157 @@ export function similarQuery(form) {
   if (String(form.color || "").trim()) params.set("color", form.color.trim());
   return `?${params.toString()}`;
 }
+
+// ── today: the look's slots, the weather, the care calendar ──────────────────
+
+// a thing of a look stands in one slot; any owned thing of the same slot can take its place
+const SLOT_WORDS = [
+  ["слой", /куртк|косух|бомбер|пальт|софтшелл|дублен|ветровк|джинсовк|парк[аи]|плащ|шуб|пуховик|жакет|пиджак/],
+  ["низ", /карго|джинс|юбк|шорт|брюк|штан|леггинс|лосин/],
+  ["ноги", /колгот|чулк|гольф|носк/],
+  ["верх", /майк|боди|футболк|водолазк|рубашк|(^|[^а-я])топ([^а-я]|$)|худи|свитер|кофт|лонгслив|сетк/],
+];
+
+/** The slot of a thing in a look: «верх», «низ», «слой», «ноги», «обувь», «украшение», «аксессуар», or "" (not swapped). */
+export function slotOf(item) {
+  if (!item) return "";
+  if (item.type === "shoes") return "обувь";
+  if (item.type === "jewelry") return "украшение";
+  if (item.type === "accessory") return "аксессуар";
+  if (item.type !== "clothing") return "";
+  const name = fold(item.name);
+  const found = SLOT_WORDS.find(([, words]) => words.test(name));
+  return found ? found[0] : "";
+}
+
+/** Owned and worn now: not in repair, not being sold, not a keepsake. */
+export const atHand = (item) => item.state === "owned" && (!item.condition || item.condition === "in_use");
+
+/** The things that can stand in for `item` today, the thing itself first when it is at hand. */
+export function swapOptions(item, items) {
+  const slot = slotOf(item);
+  const own = atHand(item) ? [item] : [];
+  if (!slot) return own;
+  const others = items.filter((i) => i.id !== item.id && atHand(i) && slotOf(i) === slot)
+    .sort((a, b) => a.name.localeCompare(b.name, "ru"));
+  return [...own, ...others];
+}
+
+/** A look's lines for today: each named thing with what stands in for it (`options`, the chosen one at `pick`). */
+export function lookLines(look, items, picks = {}) {
+  const byId = new Map(items.map((i) => [i.id, i]));
+  return look.entries.map((entry, index) => {
+    const original = entry.item ? byId.get(entry.item.id) || entry.item : null;
+    if (!original) return { key: index, slot: "", original: null, options: [], shown: null, text: entry.free_text || "", missing: true };
+    const options = swapOptions(original, items);
+    const shown = options.length ? options[(picks[index] || 0) % options.length] : null;
+    return { key: index, slot: slotOf(original), original, options, shown, text: "", missing: !shown,
+      swapped: Boolean(shown && shown.id !== original.id) };
+  });
+}
+
+// mirrors pg_obraz_wear_repo.WEATHER: the words a look's text is matched against
+const WEATHER_WORDS = {
+  cold: ["холод", "мороз", "зим"], cool: ["прохлад", "межсезон", "ветр", "ветер"], warm: ["тепл"],
+  hot: ["жар", "зной", "пекл"], rain: ["дожд", "ливн", "сыро", "слякот"],
+};
+
+/** The weather of /api/weather → a weather code of the looks; "" when it is unknown. */
+export function weatherCode(weather) {
+  if (!weather || weather.error || typeof weather.temp !== "number") return "";
+  if (weather.kind === "rain") return "rain";
+  if (weather.temp <= 0) return "cold";
+  if (weather.temp <= 12) return "cool";
+  return weather.temp <= 24 ? "warm" : "hot";
+}
+
+/** Looks that fit the season and the weather, as the server matches them; with none for the weather, those of the season. */
+export function fittingLooks(looks, { season = "", weather = "" } = {}) {
+  const bySeason = looks.filter((l) => !season || !l.seasons?.length || l.seasons.includes(season));
+  if (!weather) return bySeason;
+  const words = WEATHER_WORDS[weather] || [];
+  const byWeather = bySeason.filter((l) => {
+    const text = fold([l.weather, l.scenario, l.notes].filter(Boolean).join(" "));
+    return words.some((w) => text.includes(w));
+  });
+  return byWeather.length ? byWeather : bySeason;
+}
+
+/** A day as a number counted from a Monday: the care calendar repeats the same way every week. */
+const EPOCH_MONDAY = Date.UTC(2026, 0, 5);
+export function dayNumber(iso) {
+  const [y, m, d] = iso.split("-").map(Number);
+  return Math.round((Date.UTC(y, m - 1, d) - EPOCH_MONDAY) / 86400000);
+}
+export const WEEKDAYS = ["пн", "вт", "ср", "чт", "пт", "сб", "вс"];
+export const weekdayOf = (iso) => ((dayNumber(iso) % 7) + 7) % 7;      // 0 is Monday
+export function addDays(iso, n) {
+  const [y, m, d] = iso.split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10);
+}
+
+const DAYTIME = /в течение дня|днём|днем|каждый день|ежедневно/;
+export const CARE_WEEKDAY = 6;          // a weekly routine falls on Sunday, a monthly one on the first Sunday
+
+/** The part of the day a routine belongs to: «утро», «день», «вечер» for daily ones, «по графику» for the rest. */
+export function carePart(routine) {
+  if (routine.schedule_kind === "daily_am") return "утро";
+  if (routine.schedule_kind === "daily_pm") return "вечер";
+  if (!routine.schedule_kind && DAYTIME.test(fold(`${routine.periodicity || ""} ${routine.name}`))) return "день";
+  return "по графику";
+}
+
+/** Whether a routine is to be done on the day: daily ones always, every N days on a fixed rhythm, weekly on Sunday,
+ *  monthly on the first Sunday; rare ones and those without a schedule never land on the calendar. */
+export function routineDue(routine, iso) {
+  const kind = routine.schedule_kind;
+  if (kind === "daily_am" || kind === "daily_pm") return true;
+  if (!kind) return carePart(routine) === "день";
+  if (kind === "every_n_days") {
+    const n = Math.max(1, routine.every_n_days || 2);
+    return (((dayNumber(iso) - (routine.id % n)) % n) + n) % n === 0;
+  }
+  if (kind === "weekly") return weekdayOf(iso) === CARE_WEEKDAY;
+  if (kind === "monthly") return weekdayOf(iso) === CARE_WEEKDAY && Number(iso.slice(8, 10)) <= 7;
+  return false;
+}
+
+const PARTS = ["утро", "день", "вечер", "по графику"];
+/** The day's care: routines due that day, grouped by part of the day in order. */
+export function careDay(routines, iso) {
+  const due = routines.filter((r) => routineDue(r, iso));
+  return PARTS.map((part) => ({ part, routines: due.filter((r) => carePart(r) === part) })).filter((g) => g.routines.length);
+}
+
+/** Seven days from `iso`: what beyond the daily routines falls on each. */
+export function careWeek(routines, iso) {
+  return Array.from({ length: 7 }, (_, n) => {
+    const date = addDays(iso, n);
+    return { date, weekday: WEEKDAYS[weekdayOf(date)], day: Number(date.slice(8, 10)),
+      routines: routines.filter((r) => carePart(r) === "по графику" && routineDue(r, date)) };
+  });
+}
+
+/** Rare routines and those without a rhythm: listed apart, they never land on a day. */
+export const offCalendar = (routines) => routines.filter((r) => r.schedule_kind === "rare" || (!r.schedule_kind && carePart(r) !== "день"));
+
+// ── navigation: four sections, each with its pages ───────────────────────────
+
+export const SECTIONS = [
+  { code: "today", href: "#/", title: "Сегодня", icon: "today", pages: [["today", "#/", "Сегодня"]] },
+  { code: "wardrobe", href: "#/items", title: "Гардероб", icon: "items", pages: [["items", "#/items", "Вещи"], ["looks", "#/looks", "Образы"]] },
+  { code: "buy", href: "#/wishlist", title: "Купить", icon: "buy", pages: [["wishlist", "#/wishlist", "Что купить"], ["plan", "#/plan", "План"]] },
+  { code: "me", href: "#/me", title: "Я", icon: "profile",
+    pages: [["profile", "#/profile", "Профиль"], ["routines", "#/routines", "Рутины"], ["summary", "#/summary", "Сводка"], ["guides", "#/guides", "Гайды"]] },
+];
+// pages that open from another page and belong to its section
+const EXTRA_PAGES = { me: "me", import: "me" };
+export const SCREENS = [...SECTIONS.flatMap((s) => s.pages.map(([code]) => code)), ...Object.keys(EXTRA_PAGES)];
+// old addresses from before the four sections keep working
+export const OLD_SCREENS = { overview: "today" };
+
+/** The section a screen belongs to. */
+export function sectionOf(screen) {
+  return SECTIONS.find((s) => s.pages.some(([code]) => code === screen))?.code || EXTRA_PAGES[screen] || "today";
+}
+export const pagesOf = (section) => SECTIONS.find((s) => s.code === section)?.pages || [];

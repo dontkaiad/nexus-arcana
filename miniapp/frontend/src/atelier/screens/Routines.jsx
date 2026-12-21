@@ -1,8 +1,7 @@
 import React, { useState } from "react";
-import { groupRoutines } from "../logic.js";
+import { groupRoutines, pagesOf } from "../logic.js";
 import RoutineForm from "../RoutineForm.jsx";
-import { Empty, Icon, PageTitle, SectionTitle } from "../ui.jsx";
-import { LookTabs } from "./Looks.jsx";
+import { Empty, Icon, PageTitle, SectionTitle, SubNav } from "../ui.jsx";
 
 function Routine({ routine, onOpen, onEdit }) {
   const names = new Map(routine.items.map((i) => [i.id, i.name]));
@@ -42,7 +41,8 @@ export default function Routines({ routines, items, changed, onOpen }) {
       <PageTitle action={<button type="button" className="btn btn-fill" onClick={() => setForm({})}><Icon name="plus" size={18} /> Рутина</button>}>
         Рутины
       </PageTitle>
-      <LookTabs current="routines" />
+      <SubNav label="Я" pages={pagesOf("me")} current="routines" />
+      <p className="lead">Когда что делать по дням недели, видно в разделе «Сегодня»: раз в неделю выпадает на воскресенье, раз в месяц на первое воскресенье месяца.</p>
       {routines.length === 0 ? (
         <Empty title="Рутин пока нет" action={<button type="button" className="btn btn-fill" onClick={() => setForm({})}>Добавить рутину</button>}>
           Запиши первую рутину здесь.
