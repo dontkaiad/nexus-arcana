@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, loadAll } from "./api.js";
 import {
-  GROUPS, NO_FILTERS, OLD_SCREENS, SCREENS, SEASONS, SECTIONS, TYPES, hasFilters, keepSeasonOn, matches, newItemIn,
+  GROUPS, NO_FILTERS, OLD_SCREENS, PLACES, SCREENS, SEASONS, SECTIONS, TYPES, hasFilters, keepSeasonOn, matches, newItemIn,
   pagesOf, readSeasonOn, seasonOf, sectionOf, sectionTypes,
 } from "./logic.js";
 import ItemCard, { CardActions } from "./ItemCard.jsx";
@@ -62,6 +62,8 @@ function Filters({ filters, setFilters, types, riskTags, searchRef }) {
         <Select label="Кот-риск" value={filters.risk} onChange={choose("risk")} placeholder="любой"
           options={[{ value: "", label: "любой" }, { value: "-", label: "без риска" }, ...riskTags.map((tag) => ({ value: tag, label: tag }))]} />
       ) : null}
+      <Select label="Где носить" value={filters.place} onChange={choose("place")} placeholder="везде"
+        options={[{ value: "", label: "везде" }, ...Object.entries(PLACES).map(([value, label]) => ({ value, label })), { value: "-", label: "без отметки" }]} />
       {hasFilters(filters) ? <button type="button" className="btn btn-quiet" onClick={() => setFilters(NO_FILTERS)}>Сбросить</button> : null}
     </div>
   );

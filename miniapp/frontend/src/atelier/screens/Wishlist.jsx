@@ -1,9 +1,9 @@
 import React, { useState } from "react";
 import { api } from "../api.js";
-import { PRIORITIES, costText, shopFromUrl, shortageText, splitPlan, sumText, targetLabel, totalOf, wishGroups, wishlistOrder } from "../logic.js";
+import { buyQueue, priorityText, careQueue, costText, shopFromUrl, shortageText, splitPlan, sumText, targetLabel, totalOf, wishGroups, wishlistOrder } from "../logic.js";
 import Target, { DoneTarget } from "../Target.jsx";
 import TargetForm from "../TargetForm.jsx";
-import { Empty, ErrorNote, Icon, PageTitle } from "../ui.jsx";
+import { Empty, ErrorNote, Icon, PageTitle, SectionTitle } from "../ui.jsx";
 import { ItemRow } from "./Items.jsx";
 
 /** Candidates decided against: kept so they are not picked up again. */
@@ -64,14 +64,16 @@ function Wish({ item, selectedId, onSelect, changed }) {
   const [error, setError] = useState("");
   async function bought() {
     setBusy(true); setError("");
-    try { await api(`/items/${item.id}`, { method: "PATCH", body: { state: "owned" } }); await changed(); }
+    // a wish becomes hers; a thing of hers that ran out is in stock again
+    const body = item.state === "owned" ? { availability: "in_stock" } : { state: "owned" };
+    try { await api(`/items/${item.id}`, { method: "PATCH", body }); await changed(); }
     catch (err) { setError(err.message); setBusy(false); }
   }
-  const links = item.links.filter((link) => link.verdict !== "rejected");
+  const links = (item.links || []).filter((link) => link.verdict !== "rejected");
   return (
     <div className="wish">
       <ItemRow item={item} selected={item.id === selectedId} onSelect={onSelect}>
-        {item.priority ? <span className={`badge priority-${item.priority}`}>приоритет · {PRIORITIES[item.priority]}</span> : null}
+        {item.state === "wishlist" && item.priority ? <span className={`badge priority-${item.priority}`}>{priorityText(item)}</span> : null}
       </ItemRow>
       <div className="wish-links">
         {links.map((link) => (
@@ -80,7 +82,7 @@ function Wish({ item, selectedId, onSelect, changed }) {
           </a>
         ))}
         <button type="button" className="tag wish-bought" disabled={busy} onClick={bought}
-          aria-label={`Купила: ${item.name}`}><Icon name="check" size={14} /> Купила</button>
+          aria-label={`Купила: ${item.name}`}><Icon name="check" size={14} /> {item.state === "owned" ? "Купила снова" : "Купила"}</button>
       </div>
       <ErrorNote>{error}</ErrorNote>
     </div>
@@ -121,7 +123,17 @@ export default function Wishlist({ items, total, rejected, targets = [], allItem
           {sorted.length === 0 && filtered ? (
             <Empty title="Ничего не нашлось" action={<button type="button" className="btn btn-line" onClick={onReset}>Сбросить фильтры</button>} />
           ) : (
-            KINDS.map((kind) => {
+            <>
+            {[...buyQueue(sorted), ...careQueue(sorted, allItems).map((t) => ({ ...t, key: `care-${t.key}`, title: `Уход · ${t.title}` }))].map((tier) => (
+              <section key={tier.key} className="panel buy-queue" aria-label={tier.title}>
+                <SectionTitle aside={<span className="meta nowrap">{tier.wishes.length} · {sumText(totalOf(tier.wishes))}</span>}>{tier.title}</SectionTitle>
+                <div className="rows">
+                  {tier.wishes.map((item) => <Wish key={item.id} item={item} selectedId={selectedId} onSelect={onSelect} changed={changed} />)}
+                </div>
+              </section>
+            ))}
+            {buyQueue(sorted).length || careQueue(sorted, allItems).length ? <p className="meta">Остальное может подождать: ниже всё по плану.</p> : null}
+            {KINDS.map((kind) => {
               const own = sorted.filter((item) => kind.types.includes(item.type));
               const plan = targets.filter((t) => kind.types.includes(t.type) || (kind.key === "capsule" && !t.type));
               const { groups, rest } = wishGroups(own, plan, { filtered });
@@ -151,7 +163,8 @@ export default function Wishlist({ items, total, rejected, targets = [], allItem
                   ) : null}
                 </section>
               );
-            })
+            })}
+            </>
           )}
           {done.length ? (
             <section className="wish-kind" aria-label="Закрыто по плану">

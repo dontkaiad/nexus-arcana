@@ -79,6 +79,7 @@ class ItemBody(_Body):
     color: Optional[str] = None
     color_category: Optional[str] = None
     seasons: Optional[List[str]] = None
+    places: Optional[List[str]] = None
     purchase_price: Optional[float] = None
     currency: Optional[str] = None
     purchased_on: Optional[date] = None

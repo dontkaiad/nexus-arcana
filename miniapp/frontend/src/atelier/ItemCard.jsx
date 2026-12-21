@@ -2,7 +2,7 @@ import React, { useRef, useState } from "react";
 import { api, photoFromLink, removePhoto, uploadPhoto } from "./api.js";
 import {
   AVAILABILITY, CONDITIONS, CURRENCIES, costText, rateNote, PRIORITIES, ROLES, STATES, TYPES, VERDICTS, bucketOf, day, fieldLabel, gapsOf,
-  historyOf, isHttpUrl, parsePrice, photoProblem, promoText, saleText, seasonsText, shopFromUrl, showValue, targetLabel, targetsOfItem, today, wearFacts,
+  historyOf, isHttpUrl, placesText, parsePrice, photoProblem, promoText, saleText, seasonsText, shopFromUrl, showValue, targetLabel, targetsOfItem, today, wearFacts,
   wornToday, colorText, itemHex,
 } from "./logic.js";
 import Select, { choices } from "./Select.jsx";
@@ -318,7 +318,7 @@ export default function ItemCard({ item, allItems, targets = [], materials, chan
     ["Порядок в рутине", item.routine_order], ["Вскрыто", day(item.opened_on)], ["Годен до", day(item.expires_on)]]
     .filter(([, value]) => value);
   const extra = Object.entries(item.attrs || {});
-  const facts = [item.brand, colorText(item), item.size ? `размер ${item.size}` : "", item.material, seasonsText(item.seasons)].filter(Boolean);
+  const facts = [item.brand, colorText(item), item.size ? `размер ${item.size}` : "", item.material, seasonsText(item.seasons), placesText(item) ? `где: ${placesText(item)}` : ""].filter(Boolean);
   return (
     <div className="item-card">
       <div className="item-head">

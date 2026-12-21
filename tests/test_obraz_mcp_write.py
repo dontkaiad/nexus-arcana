@@ -614,3 +614,16 @@ def test_a_service_is_added_changed_and_both_are_undone():
     assert post("/service", {"kind": "shop", "name": "x"}).status_code == 422
     assert post("/service", {"kind": "master", "name": "x", "url": "ftp://x"}).status_code == 422
     assert post("/service/edit", {"service_id": 999999999, "notes": "x"}).status_code == 404
+
+
+def test_where_a_thing_is_worn_is_set_cleared_and_put_back_by_undo():
+    home = thing(name=f"Футболка домашняя {W}")
+    r = post("/item/edit", {"item_id": home["id"], "places": ["home"]})
+    assert r.status_code == 200, r.text
+    assert repo.get_item(MARK, home["id"])["places"] == ["home"]
+    assert post("/item/edit", {"item_id": home["id"], "places": ["балкон"]}).status_code == 422
+    post("/undo", {"undo_id": r.json()["undo_id"]})
+    assert repo.get_item(MARK, home["id"])["places"] == []
+    assert post("/item/edit", {"item_id": home["id"], "places": ["city", "outdoor"]}).status_code == 200
+    assert post("/item/edit", {"item_id": home["id"], "clear": ["places"]}).status_code == 200
+    assert repo.get_item(MARK, home["id"])["places"] == []

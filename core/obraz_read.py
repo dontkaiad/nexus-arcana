@@ -44,7 +44,7 @@ _NOTES = ("wear_notes", "care_notes", "usage_notes", "why_this", "replace_when",
 _PLAIN = ("brand", "color", "material", "size", "availability", "role", "volume", "usage_frequency", "routine_order",
           "purchase_no")
 _DATES = ("purchased_on", "opened_on", "expires_on")
-_LISTS = ("seasons", "areas", "cat_risk")
+_LISTS = ("seasons", "places", "areas", "cat_risk")
 _OFFER_VERDICTS = ("fits", "backup", "rejected")
 _LINK = re.compile(r"(?:https?://|www\.)\S+", re.IGNORECASE)
 _SHOWN_CONDITIONS = ("repair", "keepsake")      # "in use" goes without saying; selling and discard are states here

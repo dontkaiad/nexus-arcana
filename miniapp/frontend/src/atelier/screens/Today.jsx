@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { api, todayNow } from "../api.js";
 import {
   OCCASIONS, WEATHERS, careDay, careWeek, fittingLooks, lookLines, nextBuy, offCalendar, randomLookNote, randomLookQuery, seasonOf,
-  today, weatherCode,
+  today, WEATHER_RULES, WET_RULES, weatherCode, weatherRule,
 } from "../logic.js";
 import LookCost from "../LookCost.jsx";
 import { ErrorNote, Icon, PageTitle, SectionTitle, Thumb } from "../ui.jsx";
@@ -24,7 +24,8 @@ function Line({ line, onSwap, onOpen }) {
       <button type="button" className="slot-name" onClick={() => item && onOpen(item.id)} disabled={!item}>
         {line.slot ? <span className="label">{line.slot}</span> : null}
         <span className="line-name">{item ? item.name : line.text || "вещь из образа"}</span>
-        {line.swapped ? <span className="meta">вместо: {line.original.name}</span> : null}
+        {line.swapped ? <span className="meta">вместо: {line.original.name}{line.wetNote ? " — мокнет" : ""}</span> : null}
+        {line.added ? <span className="meta">по погоде</span> : null}
         {!line.swapped && line.merged ? (
           <span className="meta">или: {[line.original, ...line.alternatives].filter((o) => o.id !== item?.id).map((o) => o.name).join(", ")}</span>
         ) : null}
@@ -68,10 +69,11 @@ function TodayLook({ looks, items, weather, day, changed, onOpen }) {
   }
   useEffect(() => { if (looks.length) pick(); }, [code, looks.length]);   // eslint-disable-line react-hooks/exhaustive-deps
 
-  const lines = useMemo(() => (state.look ? lookLines(state.look, items, picks) : []), [state.look, items, picks]);
+  const rules = useMemo(() => weatherRule(weather), [weather]);
+  const lines = useMemo(() => (state.look ? lookLines(state.look, items, picks, rules) : []), [state.look, items, picks, rules]);
   const shownIds = [...new Set(lines.filter((l) => l.shown).map((l) => l.shown.id))];
   // a look worn as it is marks the look; a stand-in or a choice between the look's own things marks each thing worn
-  const swapped = state.fallback || lines.some((l) => l.swapped || l.merged);
+  const swapped = state.fallback || lines.some((l) => l.swapped || l.merged || l.added);
 
   async function wear() {
     setError("");
@@ -104,6 +106,7 @@ function TodayLook({ looks, items, weather, day, changed, onOpen }) {
           <div className="look-today-head">
             <span className="line-name">{state.look.title}</span>
             {state.note ? <span className="meta">{state.note}</span> : null}
+            {rules ? <span className="meta">правило погоды: {rules.rule.title}{rules.wet ? `, ${rules.wet.title}` : ""}</span> : null}
           </div>
           <ol className="slot-lines">
             {lines.map((line) => (
@@ -119,6 +122,36 @@ function TodayLook({ looks, items, weather, day, changed, onOpen }) {
         </div>
       ) : <p className="muted">{state.note || "Подбираю…"}</p>}
       <ErrorNote>{error}</ErrorNote>
+    </section>
+  );
+}
+
+/** «Погода → что надеть»: today's rule first, all of them a tap away. */
+function WeatherRules({ weather }) {
+  const [all, setAll] = useState(false);
+  const rules = weatherRule(weather);
+  const row = ([label, text]) => <li key={label}><span className="label">{label}</span> {text}</li>;
+  return (
+    <section className="today-block" aria-label="Погода и что надеть">
+      <SectionTitle aside={<button type="button" className="btn btn-quiet" aria-expanded={all} onClick={() => setAll(!all)}>{all ? "Свернуть" : "Все правила"}</button>}>
+        Погода → что надеть
+      </SectionTitle>
+      {rules ? (
+        <div className="panel weather-rule">
+          <div className="line-name">{rules.rule.title}{rules.wet ? `, ${rules.wet.title}` : ""}</div>
+          <ul className="rule-lines">{rules.rule.lines.map(row)}{rules.wet ? rules.wet.lines.map(row) : null}</ul>
+        </div>
+      ) : <p className="muted">Погода сейчас неизвестна: правило не выбрано.</p>}
+      {all ? (
+        <div className="rule-all">
+          {[...WEATHER_RULES, ...Object.values(WET_RULES)].map((r) => (
+            <div key={r.title} className={rules && (r === rules.rule || r === rules.wet) ? "rule-card current" : "rule-card"}>
+              <div className="label">{r.title}</div>
+              <ul className="rule-lines">{r.lines.map(row)}</ul>
+            </div>
+          ))}
+        </div>
+      ) : null}
     </section>
   );
 }
@@ -226,7 +259,12 @@ export default function Today({ data, changed, onOpen }) {
     <>
       <PageTitle over={over}>Сегодня</PageTitle>
       {ctx === undefined ? <p className="muted" role="status">Смотрю погоду там, где ты…</p>
-        : <TodayLook looks={data.looks} items={owned} weather={weather} day={day} changed={changed} onOpen={onOpen} />}
+        : (
+          <>
+            <TodayLook looks={data.looks} items={owned} weather={weather} day={day} changed={changed} onOpen={onOpen} />
+            <WeatherRules weather={weather} />
+          </>
+        )}
       <Care key={day} routines={data.routines} now={day} />
       <NextBuy summary={data.summary} />
     </>

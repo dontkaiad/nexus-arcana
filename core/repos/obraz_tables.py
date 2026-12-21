@@ -23,6 +23,9 @@ ITEM_ROLES = ("primary", "backup", "avoid")
 ITEM_CONDITIONS = ("in_use", "repair", "discard", "keepsake", "selling")    # selling: listed for sale
 ITEM_AVAILABILITY = ("in_stock", "running_low", "out")
 SEASONS = ("winter", "spring", "summer", "autumn")
+# where a thing is worn: code → Russian label. None set = not marked (worn anywhere). Mirrored in
+# miniapp/frontend/src/atelier/logic.js PLACES
+PLACES = {"city": "город", "home": "дом", "outdoor": "лес и урбекс", "gym": "зал"}
 PRIORITY_MIN, PRIORITY_MAX = 1, 3          # 1 = most wanted
 # of a price; nothing is converted, sums are kept apart. The first one is the default and the home currency
 CURRENCIES = ("RUB", "EUR", "USD")
@@ -124,6 +127,7 @@ obraz_items = Table(
     Column("color",           Text),                  # the shade or pattern, as written
     Column("color_category",  Text),                  # COLOR_CATEGORIES code
     Column("seasons",         ARRAY(Text), nullable=False, server_default=text("'{}'::text[]")),
+    Column("places",          ARRAY(Text), nullable=False, server_default=text("'{}'::text[]")),   # PLACES codes
     Column("purchase_price",  Numeric(12, 2)),
     Column("currency",        Text, nullable=False, server_default=text("'RUB'")),
     Column("purchase_rate",   Numeric(14, 6)),               # rubles per unit on the purchase day

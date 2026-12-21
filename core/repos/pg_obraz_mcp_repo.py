@@ -56,7 +56,7 @@ _TARGET_FIELDS = ("category", "spec", "target_qty", "note", "type", "source_id",
 _ITEM_FIELDS = ("condition", "sale_price", "sale_currency", "sale_where")
 _LINK_FIELDS = ("qty", "manual", "excluded", "position")
 # what an agent may change in a thing (item_edit); the journal keeps the old value of each field it changed
-EDITABLE_ITEM_FIELDS = ("name", "type", "brand", "color", "color_category", "size", "material", "seasons", "wear_notes", "care_notes",
+EDITABLE_ITEM_FIELDS = ("name", "type", "brand", "color", "color_category", "size", "material", "seasons", "places", "wear_notes", "care_notes",
                         "usage_notes", "why_this", "replace_when", "notes", "priority",
                         # #443: the rest of a thing's own fields
                         "availability", "role", "composition", "volume", "opened_on", "expires_on", "areas",
@@ -64,7 +64,7 @@ EDITABLE_ITEM_FIELDS = ("name", "type", "brand", "color", "color_category", "siz
                         "purchase_no")
 # a field the agent may empty; the currency always has a value and the list fields empty to []
 CLEARABLE_ITEM_FIELDS = tuple(f for f in EDITABLE_ITEM_FIELDS if f not in ("name", "type", "currency"))
-LIST_ITEM_FIELDS = ("seasons", "areas", "cat_risk")
+LIST_ITEM_FIELDS = ("seasons", "places", "areas", "cat_risk")
 # a change of these drops the fixed purchase rate (pg_obraz_repo.update_item); the snapshot keeps it for the undo
 _RATE_FIELDS = ("purchase_rate", "purchase_rate_date")
 _STATE_FIELDS = ("state", "condition", "purchased_on") + _RATE_FIELDS

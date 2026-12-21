@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { GROUPS, TYPES, bucketOf, bucketsOf, costText, gapsOf, gapsWord, newItemIn, pagesOf, saleText } from "../logic.js";
+import { GROUPS, PLACES, TYPES, bucketOf, placesOf, bucketsOf, costText, gapsOf, gapsWord, newItemIn, pagesOf, saleText } from "../logic.js";
 import { Empty, Icon, PageTitle, SubNav, Thumb } from "../ui.jsx";
 
 export function ItemRow({ item, selected, onSelect, children }) {
@@ -9,6 +9,9 @@ export function ItemRow({ item, selected, onSelect, children }) {
       <Thumb item={item} photoSize={40} />
       <span className="grow min0">
         <span className="line-name">{item.name}</span>
+        {placesOf(item).length ? (
+          <span className="place-tags">{placesOf(item).map((p) => <span key={p} className={`place-tag place-${p}`}>{PLACES[p] || p}</span>)}</span>
+        ) : null}
         <span className="line-sub label">{[TYPES[item.type], item.brand].filter(Boolean).join(" · ")}</span>
         {saleText(item) ? <span className="line-sub">продаю: {saleText(item)}</span> : null}
         {children}
