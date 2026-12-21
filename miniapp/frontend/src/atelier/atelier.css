@@ -469,3 +469,5 @@ a.chip { color: var(--text); white-space: nowrap; }
 .history-bar > span { display: block; height: 100%; background: var(--accent); }
 .care-step .meta { margin-top: 2px; }
 .note-ok { color: var(--accent); font-size: 14px; margin: 8px 0; }
+.guide-text .table-wrap { margin: 0 0 12px; -webkit-overflow-scrolling: touch; }
+.guide-text .rich-table { min-width: 480px; }

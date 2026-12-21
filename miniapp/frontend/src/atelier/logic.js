@@ -1002,29 +1002,44 @@ const INLINE = /\*\*(.+?)\*\*|__(.+?)__|\*(.+?)\*|`(.+?)`|\[([^\]]+)\]\([^)]*\)/
 /** Markdown marks inside a line are dropped: the text is shown as is, a link as its words. */
 export const plainLine = (line) => line.replace(INLINE, (...m) => m.slice(1, 6).find((x) => x !== undefined));
 
-/** A guide's markdown → blocks to draw as plain elements: {kind: "h" | "p" | "ul" | "ol", text | items}. No HTML
- *  is ever made from it. */
+/** A line → runs of plain text, bold where it was **bold**; links, code and italics become plain words. */
+export const boldRuns = (line) => String(line || "").split(/(\*\*[^*]+\*\*|__[^_]+__)/).filter(Boolean)
+  .map((part) => (/^(\*\*[^*]+\*\*|__[^_]+__)$/.test(part) ? { bold: true, text: plainLine(part.slice(2, -2)) } : { bold: false, text: plainLine(part) }));
+
+/** A guide's markdown → blocks to draw as plain elements: {kind: "h" | "p" | "ul" | "ol" | "table", text | items |
+ *  rows}. A table's rows are lists of cells, the first row is the head; each cell, item and paragraph also comes as
+ *  `runs` (bold kept). No HTML is ever made from it. */
 export function mdBlocks(markdown) {
   const blocks = [];
   let para = [];
-  const flush = () => { if (para.length) blocks.push({ kind: "p", text: para.join(" ") }); para = []; };
+  const flush = () => { if (para.length) blocks.push({ kind: "p", text: plainLine(para.join(" ")), runs: boldRuns(para.join(" ")) }); para = []; };
   for (const raw of String(markdown || "").split(/\r?\n/)) {
     const line = raw.trim();
+    if (/^\|.*\|$/.test(line)) {
+      flush();
+      if (/^\|[\s:|-]+\|$/.test(line)) continue;                      // the |---|---| separator
+      const cells = line.slice(1, -1).split("|").map((c) => c.trim());
+      const last = blocks[blocks.length - 1];
+      if (last && last.kind === "table") last.rows.push(cells.map(boldRuns));
+      else blocks.push({ kind: "table", rows: [cells.map(boldRuns)] });
+      continue;
+    }
     const heading = /^#{1,6}\s+(.*)$/.exec(line);
     const bullet = /^[-*+•]\s+(.*)$/.exec(line);
     const numbered = /^\d+[.)]\s+(.*)$/.exec(line);
     if (!line || /^(-{3,}|\*{3,}|_{3,})$/.test(line)) { flush(); continue; }
-    if (heading) { flush(); blocks.push({ kind: "h", text: plainLine(heading[1]) }); continue; }
+    if (heading) { flush(); blocks.push({ kind: "h", text: plainLine(heading[1].replace(/\*\*/g, "")) }); continue; }
     const list = bullet ? "ul" : numbered ? "ol" : "";
     if (list) {
       flush();
       const last = blocks[blocks.length - 1];
-      const text = plainLine((bullet || numbered)[1]);
-      if (last && last.kind === list) last.items.push(text);
-      else blocks.push({ kind: list, items: [text] });
+      const source = (bullet || numbered)[1];
+      const text = plainLine(source);
+      if (last && last.kind === list) { last.items.push(text); last.runs.push(boldRuns(source)); }
+      else blocks.push({ kind: list, items: [text], runs: [boldRuns(source)] });
       continue;
     }
-    para.push(plainLine(line.replace(/^>\s?/, "")));
+    para.push(line.replace(/^>\s?/, ""));
   }
   flush();
   return blocks;

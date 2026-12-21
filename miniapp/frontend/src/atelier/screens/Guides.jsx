@@ -3,16 +3,35 @@ import { api } from "../api.js";
 import { SERVICE_KINDS, SERVICE_STATUSES, day, guideGroups, isHttpUrl, mdBlocks, pagesOf, plural } from "../logic.js";
 import { Empty, ErrorNote, Icon, PageTitle, SectionTitle, SubNav } from "../ui.jsx";
 
-/** A guide's text as plain elements: headings, paragraphs and lists. No HTML is made from it. */
+function Runs({ runs }) {
+  return runs.map((run, i) => (run.bold ? <strong key={i}>{run.text}</strong> : <React.Fragment key={i}>{run.text}</React.Fragment>));
+}
+
+/** A guide's text as plain elements: headings, paragraphs, lists and tables (scrolling sideways on a phone). No HTML
+ * is made from it. */
 function GuideText({ markdown }) {
   return (
     <div className="guide-text">
       {mdBlocks(markdown).map((block, index) => {
         const key = `${block.kind}-${index}`;
         if (block.kind === "h") return <h3 key={key}>{block.text}</h3>;
-        if (block.kind === "p") return <p key={key}>{block.text}</p>;
+        if (block.kind === "p") return <p key={key}><Runs runs={block.runs} /></p>;
+        if (block.kind === "table") {
+          const width = Math.max(...block.rows.map((r) => r.length));
+          const pad = (row) => [...row, ...Array(width - row.length).fill([])];
+          return (
+            <div key={key} className="table-wrap">
+              <table className="rich-table">
+                <thead><tr>{pad(block.rows[0]).map((cell, j) => <th key={j}><Runs runs={cell} /></th>)}</tr></thead>
+                <tbody>{block.rows.slice(1).map((row, r) => (
+                  <tr key={r}>{pad(row).map((cell, j) => <td key={j}><Runs runs={cell} /></td>)}</tr>
+                ))}</tbody>
+              </table>
+            </div>
+          );
+        }
         const List = block.kind === "ol" ? "ol" : "ul";
-        return <List key={key}>{block.items.map((text, i) => <li key={`${i}-${text}`}>{text}</li>)}</List>;
+        return <List key={key}>{block.runs.map((runs, i) => <li key={`${i}-${block.items[i]}`}><Runs runs={runs} /></li>)}</List>;
       })}
     </div>
   );

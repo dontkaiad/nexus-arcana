@@ -514,11 +514,20 @@ test("guides by category, the uncategorised last; markdown becomes plain blocks"
   const groups = guideGroups([{ id: 1, category: "уход" }, { id: 2, category: null }, { id: 3, category: "кожа" }, { id: 4, category: "уход" }]);
   assert.deepEqual(groups.map((g) => [g.name, g.guides.map((x) => x.id)]), [["кожа", [3]], ["уход", [1, 4]], ["Без категории", [2]]]);
   assert.equal(plainLine("**Важно**: не *тереть*, `30°`, [ссылка](https://example.invalid)"), "Важно: не тереть, 30°, ссылка");
-  assert.deepEqual(mdBlocks("# Стирка\nРукой\nв холодной.\n\n- раз\n- два\n1. первое\n2) второе\n---\n> цитата\n<b>x</b>"), [
+  const plain = (blocks) => blocks.map(({ runs, rows, ...rest }) => (rows ? { ...rest, rows: rows.map((r) => r.map((c) => c.map((x) => x.text).join(""))) } : rest));
+  assert.deepEqual(plain(mdBlocks("# Стирка\nРукой\nв холодной.\n\n- раз\n- два\n1. первое\n2) второе\n---\n> цитата\n<b>x</b>")), [
     { kind: "h", text: "Стирка" }, { kind: "p", text: "Рукой в холодной." },
     { kind: "ul", items: ["раз", "два"] }, { kind: "ol", items: ["первое", "второе"] },
     { kind: "p", text: "цитата <b>x</b>" },
   ]);
+  const table = mdBlocks("Как стирать:\n| Вещь | Режим |\n|---|:---:|\n| **Кожа** | не стирать |\n| Хлопок | 30° |\n- **важно:** наизнанку");
+  assert.deepEqual(plain(table), [
+    { kind: "p", text: "Как стирать:" },
+    { kind: "table", rows: [["Вещь", "Режим"], ["Кожа", "не стирать"], ["Хлопок", "30°"]] },
+    { kind: "ul", items: ["важно: наизнанку"] },
+  ]);
+  assert.deepEqual(table[1].rows[1][0], [{ bold: true, text: "Кожа" }]);
+  assert.deepEqual(table[2].runs[0], [{ bold: true, text: "важно:" }, { bold: false, text: " наизнанку" }]);
   assert.deepEqual(mdBlocks(""), []);
 });
 
