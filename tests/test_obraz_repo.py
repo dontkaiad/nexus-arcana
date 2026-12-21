@@ -138,6 +138,31 @@ def test_summary_have_and_missing():
     assert ids(result["missing"]["wishlist"]) == [first["id"], undecided["id"], later["id"]]   # «low» after «not decided»
 
 
+def test_summary_leaves_out_what_is_going_and_puts_the_plan_first():
+    """#451: a thing on discard or for sale is not the wardrobe; within one priority the plan's waits come first."""
+    kept = make(name="Куртка Тучки", purchase_price=1000, cat_risk=["шерсть"])
+    make(name="Куртка Пончика", condition="discard", purchase_price=500, cat_risk=["мех"])
+    make(name="Парка Рыжика", condition="selling", purchase_price=700)
+    make(type="care", name="Старый крем", availability="out", condition="discard")
+    result = repo.summary(MARK)
+    owned = result["owned"]
+    assert (owned["count"], owned["cost"], owned["priced"]) == (1, Decimal("1000.00"), 1)
+    assert (owned["discard"], owned["selling"]) == (2, 1)                 # still counted apart, under their condition
+    assert {r["type"]: r["have"] for r in result["by_type"]}["clothing"] == 1
+    assert [r["tag"] for r in result["cat_risk"]] == ["шерсть"]
+    assert result["missing"]["out"] == []
+    assert kept["id"]
+
+    newest = make(name="Очки", type="accessory", state="wishlist")
+    second = make(name="Ботинки", type="shoes", state="wishlist", purchase_no=12)
+    first = make(name="Боди", state="wishlist", purchase_no=1)
+    waited = make(name="Сандалии", type="shoes", state="wishlist", purchase_no=9)
+    target = repo.create_target(MARK, {"category": "Обувь", "target_qty": 2})
+    repo.link_target_item(MARK, target["id"], waited["id"])
+    order = ids(repo.summary(MARK)["missing"]["wishlist"])
+    assert order == [waited["id"], first["id"], second["id"], newest["id"]]
+
+
 def test_look_cost_splits_paid_estimated_and_unpriced():
     paid = make(purchase_price=100.5)
     wanted = make(state="wishlist")

@@ -60,6 +60,8 @@ export default function Overview({ summary, onOpen, onAdd }) {
   const { owned, wishlist, missing } = summary;
   const date = new Intl.DateTimeFormat("ru-RU", { weekday: "short", day: "numeric", month: "long" }).format(new Date());
   const shortage = [...missing.out, ...missing.running_low];
+  // on discard or for sale: still hers, counted apart from the wardrobe (#451)
+  const going = (owned.discard || 0) + (owned.selling || 0);
   const types = summary.by_type.filter((t) => t.have);
   const most = Math.max(1, ...types.map((t) => t.have));
   const targets = summary.targets || [];
@@ -87,16 +89,17 @@ export default function Overview({ summary, onOpen, onAdd }) {
       ) : (
         <>
           <section className="metrics" aria-label="Сводка">
-            <Metric label="Вещей" value={owned.count} note={`носится ${owned.in_use} · в починке ${owned.repair}`} />
+            <Metric label="Вещей" value={owned.count}
+              note={`носится ${owned.in_use} · в починке ${owned.repair}${going ? ` · уходят ${going}` : ""}`} />
             <Metric label="Стоимость гардероба" value={sumText(owned, true)}
               note={owned.priced ? `цена есть у ${owned.priced} из ${owned.count} · в среднем ${money(Math.round(owned.cost / owned.priced))}` : "цены не заполнены"} />
-            <Metric label="Заканчивается" accent value={shortage.length}
-              note={missing.out.length ? `нет в наличии: ${missing.out.length}` : "всё на месте"} />
+            <Metric label="Докупить" accent value={shortage.length}
+              note={shortage.length ? `закончилось ${missing.out.length} · заканчивается ${missing.running_low.length}` : "всё на месте"} />
             <Metric label="Вишлист" value={wishlist.count} note={`${sumText(wishlist)} · в приоритете\u00a0${wishlist.top_priority}`} />
           </section>
 
           <div className="columns">
-            <Panel title="Закончилось">
+            <Panel title="Докупить">
               {shortage.length ? shortage.map((item) => <Shortage key={item.id} item={item} onOpen={onOpen} />)
                 : <p className="muted">Всё на месте.</p>}
             </Panel>

@@ -1230,28 +1230,42 @@ def palette(items: Iterable[Dict[str, Any]]) -> List[Dict[str, Any]]:
     return out
 
 
+def _going(item: Dict[str, Any]) -> bool:
+    """An owned thing on its way out: marked for discard or for sale. It is still hers, but not her wardrobe (#451)."""
+    return item["condition"] in ("discard", "selling")
+
+
 def summary(user_id: str) -> Dict[str, Any]:
-    """Everything the overview screen shows. The archive is only counted (`archived`), never summed."""
+    """Everything the overview screen shows. The archive is only counted (`archived`), never summed. The count, the cost,
+    the categories and the cat risk are over what she keeps: a thing marked for discard or for sale is counted apart, under
+    its condition (#451)."""
     items = list_items(user_id)
     owned = [i for i in items if i["state"] == "owned"]
-    # high, middle, then the not ranked, then low: a priority set to «low» means «later», an empty one means «not decided»
+    kept = [i for i in owned if not _going(i)]
+    targets = list_targets(user_id)
+    # what an unmet plan point waits for in the wishlist: within one priority it comes before the rest (#451)
+    awaited = {b["id"] for t in targets if t["have"] < t["target_qty"] for b in t["buy"]}
+    # high, middle, then the not ranked, then low: a priority set to «low» means «later», an empty one means «not decided»;
+    # then what the plan waits for, then the purchase number, then the newest
     wishlist = sorted((i for i in items if i["state"] == "wishlist"),
-                      key=lambda i: (PRIORITY_MAX - 0.5 if i["priority"] is None else i["priority"], -i["id"]))
+                      key=lambda i: (PRIORITY_MAX - 0.5 if i["priority"] is None else i["priority"],
+                                     i["id"] not in awaited,
+                                     i["purchase_no"] if i["purchase_no"] is not None else float("inf"), -i["id"]))
     by_type = []
     for code, label in ITEM_TYPES.items():
-        of_type = [i for i in owned if i["type"] == code]
+        of_type = [i for i in kept if i["type"] == code]
         by_type.append({
             "type": code, "label": label,
             "have": sum(1 for i in of_type if i["availability"] != "out"),
             "wishlist": sum(1 for i in wishlist if i["type"] == code),
             **_totals(i["cost"] for i in of_type if i["purchase_price"] is not None),
         })
-    out = [i for i in owned if i["availability"] == "out"]
-    running_low = [i for i in owned if i["availability"] == "running_low"]
+    out = [i for i in kept if i["availability"] == "out"]
+    running_low = [i for i in kept if i["availability"] == "running_low"]
     analogs = _analogs_of(user_id, [i["id"] for i in out + running_low])
     for item in out + running_low:
         item["analogs"] = analogs[item["id"]]
-    paid = [i["cost"] for i in owned if i["purchase_price"] is not None]
+    paid = [i["cost"] for i in kept if i["purchase_price"] is not None]
     wanted = [i["cost"] for i in wishlist]
     with get_engine().connect() as c:
         archived = c.execute(select(func.count()).select_from(items_t).where(
@@ -1261,7 +1275,7 @@ def summary(user_id: str) -> Dict[str, Any]:
         "archived": archived,
         "owned": {
             # `priced` goes with `cost`: the average of the screen is over what was summed
-            "count": len(owned), **_totals(paid), "priced": sum(1 for c in paid if c["rub"] is not None),
+            "count": len(kept), **_totals(paid), "priced": sum(1 for c in paid if c["rub"] is not None),
             # an owned item without a condition counts as in use
             **{code: sum(1 for i in owned if (i["condition"] or "in_use") == code) for code in ITEM_CONDITIONS},
         },
@@ -1273,9 +1287,9 @@ def summary(user_id: str) -> Dict[str, Any]:
         },
         "by_type": by_type,
         "palette": palette(owned),
-        "cat_risk": [{"tag": name, "count": n} for name, n in _counted(t for i in owned for t in i["cat_risk"])],
+        "cat_risk": [{"tag": name, "count": n} for name, n in _counted(t for i in kept for t in i["cat_risk"])],
         "missing": {"out": out, "running_low": running_low, "wishlist": wishlist},
-        "targets": list_targets(user_id),
+        "targets": targets,
     }
 
 
