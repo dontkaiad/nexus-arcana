@@ -45,7 +45,7 @@ export default function Routines({ routines, items, changed, onOpen }) {
       <LookTabs current="routines" />
       {routines.length === 0 ? (
         <Empty title="Рутин пока нет" action={<button type="button" className="btn btn-fill" onClick={() => setForm({})}>Добавить рутину</button>}>
-          Запиши рутину здесь или перенеси из «Импорта».
+          Запиши первую рутину здесь.
         </Empty>
       ) : groupRoutines(routines).map((group) => (
         <section className="routine-group" key={group.kind || "none"}>
