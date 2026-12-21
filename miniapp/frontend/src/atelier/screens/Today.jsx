@@ -1,19 +1,12 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { api, todayNow } from "../api.js";
 import {
-  OCCASIONS, WEATHERS, careDay, careWeek, fittingLooks, lookLines, nextBuy, offCalendar, randomLookNote, randomLookQuery, seasonOf,
+  OCCASIONS, WEATHERS, WEEKDAYS, addDays, careDay, careWeek, weekdayOf, fittingLooks, lookLines, nextBuy, offCalendar, randomLookNote, randomLookQuery, seasonOf,
   today, WEATHER_RULES, WET_RULES, weatherCode, weatherRule,
 } from "../logic.js";
 import LookCost from "../LookCost.jsx";
 import { ErrorNote, Icon, PageTitle, SectionTitle, Thumb } from "../ui.jsx";
 
-function storage() {
-  try { return window.localStorage; } catch { return null; }
-}
-const doneKey = (iso) => `atelier-care-${iso}`;
-function readDone(iso) {
-  try { return JSON.parse(storage()?.getItem(doneKey(iso)) || "{}"); } catch { return {}; }
-}
 
 /** «Карго хаки» or «Карго хаки вместо …» with the swap button; a thing with no stand-in is marked as missing. */
 function Line({ line, onSwap, onOpen }) {
@@ -156,18 +149,24 @@ function WeatherRules({ weather }) {
   );
 }
 
-function Steps({ routine, done, toggle }) {
+function Steps({ routine, done, toggle, locked, uses, items }) {
   return (
     <div className="care-routine">
       <div className="meta">{routine.name}</div>
       <ul className="care-steps">
         {routine.steps.map((step, index) => {
-          const key = `${routine.id}-${index}`;
+          const key = `${routine.id}-${step.order ?? index + 1}`;
+          const thing = step.item_id ? items.get(step.item_id) : null;
+          const count = thing ? uses[thing.id] || 0 : 0;
           return (
             <li key={key}>
-              <button type="button" className="care-step" aria-pressed={Boolean(done[key])} onClick={() => toggle(key)}>
+              <button type="button" className="care-step" aria-pressed={Boolean(done[key])} disabled={locked}
+                onClick={() => toggle(routine.id, step.order ?? index + 1)}>
                 <span className="care-box" aria-hidden="true">{done[key] ? <Icon name="check" size={16} /> : null}</span>
-                <span>{step.text}</span>
+                <span className="min0">
+                  {step.text}
+                  {thing && thing.uses_per_pack ? <span className="meta">{thing.name}: {count} из {thing.uses_per_pack}</span> : null}
+                </span>
               </button>
             </li>
           );
@@ -177,16 +176,43 @@ function Steps({ routine, done, toggle }) {
   );
 }
 
-/** Care of the day from the routines' schedules, with a week ahead; ticks are kept on this device for the day. */
-function Care({ routines, now }) {
+const markKey = (day, routineId, order) => `${day}|${routineId}-${order}`;
+
+/** Care of the day from the routines' schedules: ticks are kept on the server, the last seven days show how it went,
+ * and a step with a thing counts its uses, so a pack near its end goes to «Заканчивается» by itself. */
+function Care({ routines, items, now, changed }) {
   const [day, setDay] = useState(now);
-  const [done, setDone] = useState(() => readDone(now));
-  useEffect(() => { setDone(readDone(day)); }, [day]);
-  const toggle = (key) => {
-    const next = { ...done, [key]: !done[key] };
-    setDone(next);
-    try { storage()?.setItem(doneKey(day), JSON.stringify(next)); } catch { /* private mode: ticks live until reload */ }
-  };
+  const [marks, setMarks] = useState(() => new Set());
+  const [uses, setUses] = useState({});
+  const [note, setNote] = useState("");
+  const [error, setError] = useState("");
+  const from = addDays(now, -6);
+  useEffect(() => {
+    let alive = true;
+    api(`/care-marks?from=${from}&to=${now}`)
+      .then((r) => { if (alive) { setMarks(new Set(r.marks.map((m) => markKey(m.done_on, m.routine_id, m.step_order)))); setUses(r.uses || {}); } })
+      .catch((err) => { if (alive) setError(err.message); });
+    return () => { alive = false; };
+  }, [from, now]);
+  const byId = useMemo(() => new Map(items.map((i) => [i.id, i])), [items]);
+
+  async function toggle(routineId, order) {
+    const key = markKey(day, routineId, order);
+    const done = !marks.has(key);
+    const next = new Set(marks);
+    if (done) next.add(key); else next.delete(key);
+    setMarks(next); setError(""); setNote("");
+    try {
+      const r = await api("/care-marks", { method: "PUT", body: { routine_id: routineId, step_order: order, done_on: day, done } });
+      if (r.item) {
+        setUses((u) => ({ ...u, [r.item.id]: r.item.uses }));
+        if (r.item.low_now) { setNote(`«${r.item.name}» заканчивается: замена поднялась в «Купить».`); await changed(); }
+      }
+    } catch (err) {
+      setMarks(marks); setError(err.message);
+    }
+  }
+
   if (!routines.length) {
     return (
       <section className="today-block" aria-label="Уход">
@@ -198,6 +224,13 @@ function Care({ routines, now }) {
   const parts = careDay(routines, day);
   const week = careWeek(routines, now);
   const rare = offCalendar(routines);
+  const done = Object.fromEntries([...marks].filter((k) => k.startsWith(`${day}|`)).map((k) => [k.slice(day.length + 1), true]));
+  const history = Array.from({ length: 7 }, (_, n) => {
+    const date = addDays(from, n);
+    const due = careDay(routines, date).flatMap((g) => g.routines).reduce((sum, r) => sum + r.steps.length, 0);
+    const made = [...marks].filter((k) => k.startsWith(`${date}|`)).length;
+    return { date, weekday: WEEKDAYS[weekdayOf(date)], due, made };
+  });
   return (
     <section className="today-block" aria-label="Уход">
       <SectionTitle aside={<a className="meta" href="#/routines">рутины</a>}>Уход</SectionTitle>
@@ -211,12 +244,28 @@ function Care({ routines, now }) {
           </button>
         ))}
       </div>
+      {day > now ? <p className="meta">Это день впереди: отметить его можно, когда он наступит.</p> : null}
       {parts.map((group) => (
         <div className="care-part" key={group.part}>
           <div className="label accent">{group.part}</div>
-          {group.routines.map((routine) => <Steps key={routine.id} routine={routine} done={done} toggle={toggle} />)}
+          {group.routines.map((routine) => (
+            <Steps key={routine.id} routine={routine} done={done} toggle={toggle} locked={day > now} uses={uses} items={byId} />
+          ))}
         </div>
       ))}
+      {note ? <p className="note-ok" role="status">{note}</p> : null}
+      <ErrorNote>{error}</ErrorNote>
+      <div className="label care-history-title">Последние 7 дней</div>
+      <div className="care-history" role="group" aria-label="Уход за последние 7 дней">
+        {history.map((d) => (
+          <button type="button" key={d.date} className="history-day" aria-pressed={d.date === day} onClick={() => setDay(d.date)}
+            aria-label={`${d.weekday} ${Number(d.date.slice(8, 10))}: сделано ${d.made} из ${d.due}`}>
+            <span className="label">{d.weekday}</span>
+            <span className="history-bar" aria-hidden="true"><span style={{ width: `${d.due ? Math.min(100, Math.round((d.made / d.due) * 100)) : 0}%` }} /></span>
+            <span className="meta">{d.made}/{d.due}</span>
+          </button>
+        ))}
+      </div>
       {rare.length ? <p className="meta">Реже, по своему графику: {rare.map((r) => r.name.replace(/^реже:\s*/i, "")).join(", ")}.</p> : null}
     </section>
   );
@@ -265,7 +314,7 @@ export default function Today({ data, changed, onOpen }) {
             <WeatherRules weather={weather} />
           </>
         )}
-      <Care key={day} routines={data.routines} now={day} />
+      <Care key={day} routines={data.routines} items={data.items} now={day} changed={changed} />
       <NextBuy summary={data.summary} />
     </>
   );

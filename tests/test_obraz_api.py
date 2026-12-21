@@ -54,7 +54,7 @@ def test_every_obraz_route_requires_login():
         if response.status_code == 422:                      # body validation may answer first: no data leaks
             assert all(e["loc"][0] in ("body", "query") for e in response.json()["detail"])
     for method, path in routes:
-        if method == "GET" and not path.endswith(("look-cost", "lookup")):       # those need a query
+        if method == "GET" and not path.endswith(("look-cost", "lookup", "care-marks")):       # those need a query
             assert client.get(path).status_code == 401, path
 
 
@@ -421,3 +421,30 @@ async def test_the_atelier_weather_reads_the_widget_cache_and_never_asks_a_model
         got = await w.weather_without_tip(TG)
     assert got == {"city": "Тучкоград", "temp": 3, "code": 3, "kind": "cloudy", "description": "Пасмурно"}
     tip.assert_not_called()
+
+
+def test_care_marks_keep_the_history_count_uses_and_set_a_pack_running_low(api):
+    from datetime import date
+    cream = api.post("/api/obraz/items", json={"type": "care", "name": "Крем Тучка", "uses_per_pack": 6,
+                                                "availability": "in_stock"}).json()
+    routine = api.post("/api/obraz/routines", json={"name": "Вечер", "steps": [
+        {"order": 1, "text": "умыться"}, {"order": 2, "text": "крем", "item_id": cream["id"]}]}).json()
+    day = date(2026, 12, 21)
+    with patch("miniapp.backend.routes.obraz.today_user_tz", AsyncMock(return_value=(day, 3))):
+        put = lambda **b: api.put("/api/obraz/care-marks", json={"routine_id": routine["id"], **b})   # noqa: E731
+        assert put(step_order=1).json() == {"done": True}
+        assert put(step_order=1).status_code == 200                       # twice on one day is one mark
+        for n in range(1, 5):
+            r = put(step_order=2, done_on=f"2026-12-{16 + n}").json()
+            assert r["item"]["uses"] == n and r["item"]["low_now"] is False
+        r = put(step_order=2).json()                                      # the fifth use of six: running low
+        assert r["item"]["uses"] == 5 and r["item"]["low_now"] is True and r["item"]["availability"] == "running_low"
+        assert api.get(f"/api/obraz/items/{cream['id']}").json()["availability"] == "running_low"
+        assert put(step_order=2, done=False).json()["item"]["uses"] == 4
+        assert put(step_order=9).status_code == 422
+        assert put(step_order=1, done_on="2026-12-22").status_code == 422  # not a day ahead
+    got = api.get("/api/obraz/care-marks", params={"from": "2026-12-15", "to": "2026-12-21"}).json()
+    assert {(m["step_order"], m["done_on"]) for m in got["marks"]} == {
+        (1, "2026-12-21"), (2, "2026-12-17"), (2, "2026-12-18"), (2, "2026-12-19"), (2, "2026-12-20")}
+    assert got["uses"] == {str(cream["id"]): 4}
+    assert api.get("/api/obraz/care-marks", params={"from": "2026-01-01", "to": "2026-12-21"}).status_code == 422

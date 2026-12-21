@@ -459,3 +459,13 @@ a.chip { color: var(--text); white-space: nowrap; }
 .rule-card { border: 1px solid var(--line); border-radius: var(--r); padding: 12px; }
 .rule-card.current { border-color: var(--accent-line); }
 .buy-queue { margin-bottom: 12px; }
+
+/* care history */
+.care-history-title { margin-top: 16px; }
+.care-history { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; margin: 6px 0 12px; }
+.history-day { display: flex; flex-direction: column; align-items: center; gap: 4px; min-height: 44px; padding: 6px 2px; border: 1px solid var(--line); border-radius: var(--r); background: transparent; color: var(--text); }
+.history-day[aria-pressed="true"] { border-color: var(--accent-line); }
+.history-bar { display: block; width: 100%; max-width: 40px; height: 4px; border-radius: 2px; background: var(--line-2); overflow: hidden; }
+.history-bar > span { display: block; height: 100%; background: var(--accent); }
+.care-step .meta { margin-top: 2px; }
+.note-ok { color: var(--accent); font-size: 14px; margin: 8px 0; }
