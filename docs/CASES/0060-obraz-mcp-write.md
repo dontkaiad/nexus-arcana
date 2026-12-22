@@ -67,8 +67,8 @@ and every other MCP gate refuses it.
 - **#443, why archive and reject instead of delete:** the owner asked for every part of the Atelier to be reachable; a state
   change keeps the row and everything that points to it (looks, plan, wear log), so the undo stays exact. The wear mark and
   a shop link are the agent's own new rows, so their undo removes only those.
-- **#441, why 200 a day and not unlimited:** every change still sends the owner a message with an undo button; the cap
-  keeps a runaway agent from flooding her chat, while a full cleanup fits in one day.
+- **#441, why 500 a day and not unlimited:** every change still sends the owner a message with an undo button; the cap
+  keeps a runaway agent from flooding her chat, while a full pass over every card (about 250 writes) fits in one day.
 - **Reuse the read token with a write flag:** a leaked read token would then also change data.
 - **A generic PATCH of any field:** too wide for an agent; a narrow list of actions keeps the undo exact and the owner's
   message readable.
