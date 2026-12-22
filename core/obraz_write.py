@@ -16,7 +16,7 @@ from core.repos import pg_obraz_mcp_repo as writes
 from core.repos import pg_obraz_repo as repo
 from core.repos.obraz_tables import PROFILE_LABELS
 
-WRITE_LIMIT_PER_DAY = 200   # one cleanup of cards, plan and looks takes more than 50 (#441)
+WRITE_LIMIT_PER_DAY = 500   # filling every field of every card takes ~250 writes (#441)
 UNDO_LIMIT_PER_DAY = 50
 UNDO_CALLBACK = "mcp_obraz_undo:"
 LOOK_ENTRIES_MAX = 30
