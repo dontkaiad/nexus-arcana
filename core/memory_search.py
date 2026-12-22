@@ -87,6 +87,9 @@ class Hit:
     vec_rank: Optional[int] = None    # 1-based позиция в векторной выдаче
     vec_score: Optional[float] = None  # cosine similarity
     reranked: bool = False
+    topic: Optional[str] = None       # полка (#467): код темы и раздела, где лежит факт
+    section: Optional[str] = None
+    section_name: str = ""
 
 
 Trace = Callable[[str, dict], None]
@@ -396,16 +399,18 @@ class Group:
     cat_id: Optional[int] = None
     hits: List[Hit] = field(default_factory=list)
     birthday: str = ""        # «ДР: 05.03» (intent=birthday)
+    truncated: List[dict] = field(default_factory=list)   # полка: разделы, которые не влезли в потолок (#467)
 
 
 @dataclass
 class Result:
-    route: str                # direct | birthday | hybrid | hybrid_self | hybrid_person | hybrid_cat | unknown_person | none
+    route: str                # shelf | direct | birthday | hybrid | hybrid_self | hybrid_person | hybrid_cat | unknown_person | none
     kind: str                 # facts | birthday | none | unknown_person
     subject: str              # self | person | cat | ambiguous | unknown_person | unclear
     types: Tuple[str, ...] = ()
     groups: List[Group] = field(default_factory=list)
     unknown_name: str = ""
+    shelf: bool = False       # ответ прочитан полкой по разделам (route == "shelf")
 
     @property
     def hits(self) -> List[Hit]:
@@ -530,10 +535,61 @@ def _hint_for(plan) -> str:
     return ", ".join(bits)
 
 
+def _shelf_groups(user_id: str, plan, scope, query: str) -> List[Group]:
+    """Полки субъектов вопроса: один блок на человека / кота / владельца (тёзки — разные блоки). Пустые полки не возвращаются."""
+    from core import memory_shelf as shelf
+    words = query_parse.tokens(query)
+    hint = plan.hint
+    subjects: List[Tuple[shelf.Subject, str]] = []
+    if plan.subject == "self" or (plan.subject == "unclear" and not plan.people and not plan.cats):
+        subjects.append((shelf.Subject("self"), ""))
+    else:
+        labels = _people_labels([p["id"] for p in plan.people])
+        subjects += [(shelf.Subject("person", p["id"]), labels.get(p["id"], p["name"])) for p in plan.people]
+        subjects += [(shelf.Subject("cat", c["id"]), c["name"]) for c in plan.cats]
+    groups: List[Group] = []
+    for subj, label in subjects:
+        asked = shelf.asked_sections(subj, hint, plan.types)
+        read = shelf.read(user_id, subj, scope, topics=hint.topics, asked=asked, words=words)
+        if not read.facts:
+            continue
+        loaded = _load([f.id for f in read.facts])
+        hits = [Hit(memory_id=f.id, score=0.0, memory=loaded[f.id], topic=f.topic, section=f.section,
+                    section_name=f.section_name) for f in read.facts if f.id in loaded]
+        groups.append(Group(label=label, person_id=subj.id if subj.kind == "person" else None,
+                            cat_id=subj.id if subj.kind == "cat" else None, hits=hits, truncated=read.truncated))
+    return groups
+
+
+async def _shelf_result(plan, user_id: str, scope, query: str) -> Optional[Result]:
+    """Тема и субъект известны → полка по разделам (#467); иначе None, и поиск идёт как раньше.
+    Владелец: нужна тема (без темы — гибрид внутри моих фактов). Человек и кот: вся карточка, если вопрос не про тип без темы
+    («что любит X» — прямой запрос по типу, как раньше). День рождения — как раньше."""
+    hint = plan.hint
+    if plan.intent == "birthday":
+        return None
+    own = plan.subject == "self" or (plan.subject == "unclear" and not plan.people and not plan.cats)
+    if own:
+        if not hint.topics:
+            return None
+    elif plan.subject in ("person", "ambiguous", "cat"):
+        if plan.types and not hint:
+            return None
+    else:
+        return None
+    groups = await asyncio.to_thread(_shelf_groups, user_id, plan, scope, query)
+    if not groups:
+        return None
+    return Result(route="shelf", kind="facts", subject="self" if own else plan.subject, types=plan.types, groups=groups,
+                  shelf=True)
+
+
 async def answer(query: str, user_id: str = "", scope: str = "", k: int = DEFAULT_K,
-                 do_rerank: bool = True, trace: Optional[Trace] = None, topics=None) -> Result:
-    """Обёртка над `_answer`: после ответа отдаёт трассе событие «result» (маршрут, субъект, итоговые id) — только id."""
-    res = await _answer(query, user_id=user_id, scope=scope, k=k, do_rerank=do_rerank, trace=trace, topics=topics)
+                 do_rerank: bool = True, trace: Optional[Trace] = None, topics=None, shelves: bool = False) -> Result:
+    """Обёртка над `_answer`: после ответа отдаёт трассе событие «result» (маршрут, субъект, итоговые id) — только id.
+    `shelves=True` (MCP, #467): субъект и тема известны → чтение полкой по разделам; остальным вызовам всё как раньше."""
+    res = await _answer(query, user_id=user_id, scope=scope, k=k, do_rerank=do_rerank, trace=trace, topics=topics,
+                        shelves=shelves)
     if trace:
         try:
             trace("result", {"route": res.route, "kind": res.kind, "subject": res.subject, "types": list(res.types),
@@ -544,7 +600,7 @@ async def answer(query: str, user_id: str = "", scope: str = "", k: int = DEFAUL
 
 
 async def _answer(query: str, user_id: str = "", scope: str = "", k: int = DEFAULT_K,
-                  do_rerank: bool = True, trace: Optional[Trace] = None, topics=None) -> Result:
+                  do_rerank: bool = True, trace: Optional[Trace] = None, topics=None, shelves: bool = False) -> Result:
     """Единая точка входа информационного поиска: понять вопрос → прямой запрос ИЛИ гибрид.
 
     Прямой путь (субъект-человек + тип, либо ДР): без Voyage и Haiku; пусто → kind='none'
@@ -584,6 +640,12 @@ async def _answer(query: str, user_id: str = "", scope: str = "", k: int = DEFAU
     if plan.subject == "unknown_person":
         return Result(route="unknown_person", kind="unknown_person", subject=plan.subject,
                       types=plan.types, unknown_name=plan.unknown_name)
+
+    if shelves and topics is not None:
+        shelved = await _shelf_result(plan, user_id, topics, query)
+        if shelved is not None:
+            _t("shelf", {"ids": [h.memory.id for h in shelved.hits], "truncated": sum(len(g.truncated) for g in shelved.groups)})
+            return shelved
 
     if plan.subject in ("person", "ambiguous", "cat"):
         labels = await asyncio.to_thread(_people_labels, [p["id"] for p in plan.people])

@@ -20,6 +20,7 @@
 > (+ #393: tables `memory_statements`, `memory_clusters`, column `memories.similar_to` (migration `c1e3a5b7d9f2`), ADR-0056.)
 > (+ #419: topics and sections, domains, `memory_proposals` (migration `d2f4a6c8e0b1`), one write path, ADR-0058/0059.)
 > (+ #420: table `subjects`, `memories.subject_id` / `related_subject_id` (migration `f1b3d5e7a9c2`), one subject resolver.)
+> (+ #467: reading by shelves for the MCP routes — `core/memory_shelf.py`, the topic lexicon in `core/query_parse.py`, `POST /api/mcp/memory/bootstrap`; MCP read contract v2. No migration.)
 > Update this spec in the same PR that changes the memory schema or search strategy.
 
 > Source of truth is the code, not Notion specs. Every statement is
@@ -235,10 +236,30 @@ as a new one. Budget, system and dictionary rows skip the path.
 ### Sections in reading
 
 The direct route for a person or a cat takes the type of a fact from the text, else from the kind of its section
-(`likes` / `dislikes` / `important`; `restriction` counts as important), else from the key. Answers about the owner do not
-use sections yet. The Mini App shows «тема · раздел» on a fact and changes it (`GET /api/memory/topics`,
-`PATCH /api/memory/{id}/section`). `scripts/memory_file_obvious.py` files the old facts that need no judgement (dry run by
-default).
+(`likes` / `dislikes` / `important`; `restriction` counts as important), else from the key. The Mini App shows «тема · раздел» on a
+fact and changes it (`GET /api/memory/topics`, `PATCH /api/memory/{id}/section`). `scripts/memory_file_obvious.py` files the old
+facts that need no judgement (dry run by default).
+
+**Reading by shelves (#467, ADR-0058 §10 and the amendment of 2026-12-22).** `memory_search.answer(..., shelves=True)` (only the MCP
+routes pass it; the bots and the Mini App are unchanged) reads a shelf with direct SQL when the subject and a topic are known: no
+vector, no model.
+
+- **Topic of the question** — `query_parse.detect_topic`: a lexicon of word stems per topic code (food, health, communication, work,
+  home, relationships, adhd, money, interests, appearance, practice, projects, about) plus phrases («как со мной общаться» is
+  communication and wins over the rest; «аллергия» is food and health; a named section such as «лекарства» narrows the topics to its
+  own). A topic word is never taken for a name. For a person: «кто такой» → section `who`; «подарить» → `likes`, `dislikes`;
+  «приготовить» → `food`, `likes`; «работа» / «где живёт» / «здоровье» → `work` / `lives` / `health`. A name in the question
+  decides the subject: «что подарить <name>» is about that person, not the owner; homonyms are separate blocks. A topic with no name
+  and no «я» is about the owner.
+- **Order** (`core/memory_shelf.py`, `SECTION_ORDER`): first the sections that are never cut (kinds `restriction` and `important`,
+  `food.dislikes`, `person.who`, the whole topic `communication`), then the asked sections, then the rest in the order of the topic;
+  food is allergies → does not eat → habits → likes. A person is who → important → health → food → asked → the rest. Free words of
+  the question sort facts inside a section and drop nothing.
+- **Ceiling** — `CEILING` characters of fact text per block on top of the never-cut facts. What does not fit is named in `truncated`
+  (`{topic, section, name, omitted}`). Never-cut facts ignore the ceiling.
+- **Nothing found on shelves** (no topic, facts without a section, an empty shelf) → the route table below, unchanged.
+- Every query carries the common read filters and `scope.sql`, so a closed topic does not come out by the question, the structure
+  or the map.
 
 ### Embedding indexing (ADR-0020)
 
@@ -346,6 +367,7 @@ Person facts are shown through `owner_fact`, which replaces any old `Name:` pref
 | person(s) + birthday | `birthday`: card (`birthday_context`) | «ДР не указан» |
 | self | `hybrid_self`: hybrid restricted to own facts (`person_id IS NULL` or the self card), strict rerank | none |
 | person, no type | `hybrid_person` (`person_ids`) | none |
+| subject and topic known, MCP only (`shelves=True`) | `shelf`: sections in the order above, ceiling, `truncated` | falls through to the rows above |
 | unresolved name in subject position and not found in facts | `unknown_person` | — |
 | anything else | `hybrid` (stage 1) | none |
 
@@ -535,8 +557,36 @@ who is not the owner; her own practice and the self client are open). What canno
 `TopicScope` (a narrow list of topics with vocabulary rules on health, practice and "whose fact") stays in the code for future
 agents and is bound to no token.
 
+**Contract, version 2 (#467).** Version 1 was `query` only; it still works the same, and a question that names no subject and no
+topic goes to the hybrid search as before.
+
+`POST /api/mcp/memory/search` body (extra fields are refused; at least one of `query`, `about`, `topic`):
+
+| Field | Meaning |
+|---|---|
+| `query` | the question, up to 300 characters |
+| `about` | `я` (default) or the name of a person or a cat; homonyms come as separate blocks |
+| `topic` | a topic code of `memory_topics` (`food`, `health`, `communication`, …); for a person `person`, `food`, `health`, `work`, `home`; for a cat `cat_care`, `cat_health`, … |
+| `section` | a section code of that topic; reads exactly that section |
+
+An unknown topic, a topic that does not belong to the subject, or an unknown section is `422` with `{code, message, allowed}`. A
+section without a topic is `422` for the owner. A name nobody has gives `200` with no blocks. `about` = the owner without `topic`
+falls back to `query`.
+
 Answer: `{note, owner, blocks}`: a fixed note, `owner` = `{city, utc_offset, timezone, local_time}` from `core.location.get_whereabouts`,
-and at most 10 facts `{id, text, category, date}` in blocks by subject. No LLM call, no query or fact text in logs.
+and blocks by subject: `{about, facts, truncated?}`; a fact is `{id, text, category, date, topic, section, section_name}` (the three
+last are null for a fact with no section). The hybrid answer has at most 10 facts; a shelf has no count limit, only the ceiling. No
+LLM call and no embedding on the shelf path; no query or fact text in logs.
+
+`POST /api/mcp/memory/bootstrap` (same gate, daily limit and note; no body) is the first call of an agent about the owner. Read only,
+no model, no vector: `{note, owner, who, communication, restrictions, work_now, map}`.
+
+- `who` — the name of the owner card and up to three short facts of «Обо мне → общее» with no health or psyche words;
+- `communication` — the topic «Общение» in full, by section;
+- `restrictions` — food allergies, «не ест», allergies outside food, by section;
+- `work_now` — «Работа → где и кем сейчас»;
+- `map` — topics with sections and the number of visible facts; people and cats with a role and a number. Only numbers and names of the
+  lookup. Intimate facts, traumas and details of health are not in the answer: only a direct question returns them.
 
 ## MCP write access (ADR-0049)
 
@@ -719,6 +769,8 @@ added or lost).
 - `core/memory_consolidate.py`, `core/memory_words.py`, `core/repos/pg_memory_consolidate_repo.py`, `scripts/memory_consolidate.py`,
   `tests/test_memory_consolidate.py`, `core/memory_place.py`, `scripts/memory_place.py`, `tests/test_memory_place.py` — consolidation of old facts (#424)
 
+- `core/memory_shelf.py`, `core/memory_bootstrap.py`, `core/query_parse.py` (`detect_topic`), `core/memory_search.py` (`_shelf_result`),
+  `tests/test_memory_shelf.py` — reading by shelves and bootstrap (#467)
 - `core/memory_mcp_scope.py`, `miniapp/backend/mcp_memory_auth.py`, `miniapp/backend/routes/mcp_memory.py` — MCP read access (#379)
 - `tests/test_mcp_memory_search.py` — topic filter, token, logs (#379)
 - `tests/test_mcp_memory_trusted.py`, `core/location.py` (`get_whereabouts`) — trusted profile, client data, `owner` (#388)

@@ -275,7 +275,7 @@ def test_shape_note_and_no_sources():
     body = r.json()
     assert set(body) == {"note", "owner", "blocks"} and body["note"] == route.NOTE
     fact = body["blocks"][0]["facts"][0]
-    assert set(fact) == {"id", "text", "category", "date"}
+    assert set(fact) == {"id", "text", "category", "date", "topic", "section", "section_name"}
     assert "закрыт" in body["note"] and "для этого запроса" not in body["note"]
     assert post("совсем ничего такого").json()["note"] == route.NOTE      # пустой ответ несёт ту же заметку
 

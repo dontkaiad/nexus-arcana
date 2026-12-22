@@ -1,7 +1,8 @@
 """core/query_parse.py — понимание вопроса к 🧠 Памяти ДО поиска (этап 2). Без LLM, без сети.
 
 parse(query, resolve) -> Plan: субъект (я / человек(и) / кот / неизвестное имя / неясно),
-тип факта (dislikes / important / likes), intent (facts / birthday / other).
+тип факта (dislikes / important / likes), intent (facts / birthday / other) и ТЕМА вопроса (ADR-0058, разд. 10:
+еда, здоровье, общение, работа… по словарю ниже; модель не вызывается).
 
 Субъект-человек определяет единственный источник правды — `pg_people_repo.resolve`
 (формы имён, падежи, отказ rejected и «Я»); субъект-кот — `pg_cats_repo.resolve_cat` (тот же нормализатор,
@@ -51,10 +52,106 @@ _QUERY_WORDS = {
     "дата", "рождения", "человек", "человека", "человеку", "памяти", "память", "факты", "факт", "заметки",
     "мне", "меня", "не", "нет", "ни", "очень", "сильно", "точно", "вот",
     "др", "рождения", "родился", "родилась", "родились", "лет", "возраст", "именины",
+    "придумай", "посоветуй", "предложи", "подскажи", "составь", "помоги", "выбери", "порекомендуй", "подбери",
+    "приготовь", "закажи", "сделай", "надо", "нужно", "можно", "хочется",
 }
 _ANCHOR_BEFORE = {"про", "о", "об", "обо", "у", "для", "к", "ко", "от", "с", "со", "насчёт", "насчет"}
 
 DISLIKES, LIKES, IMPORTANT = "dislikes", "likes", "important"
+
+# ── тема вопроса ────────────────────────────────────────────────────────────
+# Слова → тема из справочника `memory_topics` (код темы). Основы сравниваются по префиксу, короткие слова — точно.
+# Названий людей в словаре нет и быть не должно: слово из словаря не считается именем («любов» нарочно нет — это имя).
+TOPIC_STEMS: Dict[str, Tuple[str, ...]] = {
+    "food": ("ужин", "обед", "завтрак", "перекус", "меню", "рецепт", "приготов", "блюд", "поесть", "покушать", "съесть",
+             "накорм", "угости", "вегетариан", "диет", "голод", "аллерг"),
+    "health": ("лекарств", "таблетк", "препарат", "диагноз", "болезн", "болею", "болеет", "болен", "врач", "доктор",
+               "здоров", "лечен", "лечит", "лечусь", "симптом", "анализ", "прививк", "психиатр", "терапевт", "давлени",
+               "температур", "самочувств", "витамин", "диабет", "астм", "беремен", "сплю", "спать", "бессонн", "аллерг"),
+    "work": ("работ", "вакан", "зарплат", "должност", "карьер", "резюме", "собеседован", "портфолио", "фриланс",
+             "увольн", "работодат", "заказчик", "навык", "умею", "умеет"),
+    "home": ("жиль", "жилищ", "квартир", "аренд", "съехат", "съезжат", "переезд", "переех", "сосед", "ипотек"),
+    "relationships": ("отношен", "парн", "партнер", "влюбл", "свидан", "расстав", "ревнов", "секс"),
+    "adhd": ("сдвг", "фокус", "концентр", "прокрастин", "внимани", "отвлека"),
+    "money": ("деньг", "бюджет", "трат", "доход", "долг", "накоплен", "кредит"),
+    "interests": ("хобби", "увлечен", "фильм", "сериал", "музык", "книг", "игр"),
+    "appearance": ("внешн", "одежд", "одева", "волос", "макияж"),
+    "practice": ("таро", "расклад", "ритуал", "практик"),
+    "projects": ("проект", "бренд"),
+    "about": ("биограф", "ценност"),
+}
+_TOPIC_EXACT = {"ем": "food", "ест": "food", "ешь": "food", "пью": "food", "пьет": "food", "пьешь": "food", "еда": "food",
+                "еды": "food", "еду": "food", "еде": "food", "сон": "health", "сна": "health", "сну": "health",
+                "сне": "health"}
+# «как со мной общаться / говорить / работать», «правила общения» — тема «Общение»; она сильнее остальных
+_COMM_RX = re.compile(r"общени|общат|общаюс|как со мной|как ко мне|как мне (?:писать|отвечать|говорить)|как писать мне")
+_COMM_VERB = re.compile(r"разговарив|говорит|писат|отвечат|работат|общат")
+_COMM_WITH_ME = re.compile(r"со мной|ко мне|с мной")
+_HOME_RX = re.compile(r"где\s+(?:я\s+|она\s+|он\s+)?жив|с\s+кем\s+жив|снять\s+жиль")
+# разделы по словам вопроса: «тема.раздел» (коды из memory_sections)
+_SECTION_STEMS: Tuple[Tuple[Tuple[str, ...], Tuple[str, ...]], ...] = (
+    (("лекарств", "таблетк", "препарат"), ("health.medication",)),
+    (("диагноз", "болезн", "состояни"), ("health.conditions",)),
+    (("врач", "доктор", "психиатр", "терапевт"), ("health.doctors",)),
+    (("сплю", "спать", "бессонн"), ("health.sleep",)),
+    (("аллерг",), ("food.allergies", "health.allergies")),
+    (("навык", "умею", "умеет", "опыт"), ("work.skills",)),
+    (("планир", "планы"), ("work.plans",)),
+)
+_WHO_RX = re.compile(r"\bкто\s+так(?:ой|ая|ое|ие)\b|\bкто\s+(?:это|он|она)\b")
+_GIFT_STEMS = ("подар", "порадова")
+_COOK_STEMS = ("приготов", "накорм", "угости")
+
+
+@dataclass(frozen=True)
+class TopicHint:
+    topics: Tuple[str, ...] = ()       # коды тем владельца; у человека и кота переводятся в их разделы при чтении
+    sections: Tuple[str, ...] = ()     # «тема.раздел», если вопрос назвал раздел
+    who: bool = False                  # «кто такой X»
+    gift: bool = False                 # «что подарить X»
+    cook: bool = False                 # «что приготовить X»
+
+    def __bool__(self) -> bool:
+        return bool(self.topics or self.sections or self.who or self.gift or self.cook)
+
+
+def _topic_word(w: str) -> bool:
+    if w in _TOPIC_EXACT:
+        return True
+    return any(w.startswith(s) for stems in TOPIC_STEMS.values() for s in stems) or w.startswith(_GIFT_STEMS + _COOK_STEMS)
+
+
+def detect_topic(query: str, words: Sequence[str]) -> TopicHint:
+    """Тема вопроса по словарю, без модели. Нет ни одного слова — пустая подсказка (поиск идёт как раньше)."""
+    t = " ".join(words)
+    who = bool(_WHO_RX.search(t))
+    gift = any(w.startswith(_GIFT_STEMS) for w in words)
+    cook = any(w.startswith(_COOK_STEMS) for w in words)
+    if _COMM_RX.search(t) or (_COMM_VERB.search(t) and _COMM_WITH_ME.search(t)):
+        return TopicHint(topics=("communication",), who=who)
+    topics: List[str] = []
+    for w in words:
+        code = _TOPIC_EXACT.get(w)
+        if code is None:
+            code = next((c for c, stems in TOPIC_STEMS.items() if any(w.startswith(s) for s in stems)), None)
+        if code and code not in topics:
+            topics.append(code)
+        if w.startswith("аллерг"):                       # аллергия — и в Еде, и в Здоровье
+            for c in ("food", "health"):
+                if c not in topics:
+                    topics.append(c)
+    if _HOME_RX.search(t) and "home" not in topics:
+        topics.append("home")
+    sections: List[str] = []
+    for stems, sec in _SECTION_STEMS:
+        if any(w.startswith(stems) for w in words):
+            sections.extend(x for x in sec if x not in sections)
+    if _HOME_RX.search(t):
+        sections.append("home.with_whom" if re.search(r"с\s+кем", t) else "home.where")
+    if sections:                                         # раздел назван прямо: его темы важнее случайных слов («лекарства я пью»)
+        topics = list(dict.fromkeys(x.split(".")[0] for x in sections))
+    return TopicHint(topics=tuple(topics), sections=tuple(sections), who=who, gift=gift, cook=cook)
+
 
 
 @dataclass
@@ -67,6 +164,7 @@ class Plan:
     intent: str = "facts"              # facts | birthday
     negated: bool = False
     residual: List[str] = field(default_factory=list)  # значимые слова, не объяснённые разбором
+    hint: TopicHint = field(default_factory=TopicHint)  # тема вопроса (пусто, если слов темы нет)
 
     @property
     def structured(self) -> bool:
@@ -175,9 +273,10 @@ def parse(
     def _known(w: str) -> bool:
         return (w in _QUERY_WORDS or w in _SELF_WORDS or w in _NEG
                 or _has(_LIKE_STEM + _EAT_STEM + _HATE_STEM + _IMPORTANT_HARD + _IMPORTANT_SOFT, [w])
-                or w in _SELF_VERBS or len(w) < 2)
+                or w in _SELF_VERBS or len(w) < 2 or _topic_word(w))
 
     cand = [w for w in words if not _known(w)]
+    hint = detect_topic(query, words)
 
     people: List[Dict] = resolve(cand) if cand else []
     cats: List[Dict] = resolve_cats(cand) if (cand and resolve_cats) else []
@@ -186,24 +285,24 @@ def parse(
     if (people or cats) and self_marked:
         # «что я люблю из того, что любит X» — смешанный субъект: не гадаем
         return Plan(subject="unclear", people=people, cats=cats, types=types, intent=intent, negated=neg,
-                    residual=cand)
+                    residual=cand, hint=hint)
     if people or cats:
         # слова, не объяснённые резолвом (остаток) — информация для логов.
         # Один человек → person, один кот → cat; тёзки, кот и человек с одним именем → ambiguous (не выбираем).
         n = len(people) + len(cats)
         subject = "ambiguous" if n > 1 else ("person" if people else "cat")
         return Plan(subject=subject, people=people, cats=cats, types=types,
-                    intent=intent, negated=neg, residual=[])
+                    intent=intent, negated=neg, residual=[], hint=hint)
     if self_marked:
-        return Plan(subject="self", types=types, intent=intent, negated=neg, residual=cand)
+        return Plan(subject="self", types=types, intent=intent, negated=neg, residual=cand, hint=hint)
 
     # имя без совпадений: только при ЯКОРЕ («про X», «что любит X», «у X ...») и если слова нет в фактах
-    if len(cand) == 1 and (types or intent == "birthday"):
+    if len(cand) == 1 and (types or intent == "birthday" or hint):
         name = cand[0]
         if _anchored(words, name) and not (name_in_facts and name_in_facts(name)):
             return Plan(subject="unknown_person", unknown_name=name, types=types, intent=intent,
-                        negated=neg, residual=[])
-    return Plan(subject="unclear", types=types, intent=intent, negated=neg, residual=cand)
+                        negated=neg, residual=[], hint=hint)
+    return Plan(subject="unclear", types=types, intent=intent, negated=neg, residual=cand, hint=hint)
 
 
 def _anchored(words: Sequence[str], name: str) -> bool:
