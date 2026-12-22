@@ -14,32 +14,40 @@ from core.repos.pg_memory_repo import Memory
 
 
 @pytest.mark.asyncio
-async def test_save_memory_entry_writes_pg_unified_category():
+async def test_save_memory_entry_writes_a_budget_line_not_a_memory():
+    """Строка плана идёт в budget_lines (#421), а не в Память: ни upsert, ни save_parsed памяти не зовутся."""
+    from core import budget_lines
     from nexus.handlers.finance import _save_memory_entry
 
-    with patch("core.repos.memory_repo._repo.upsert",
-               AsyncMock(return_value=("m-1", False))) as m_upsert:
-        await _save_memory_entry("постоянно_жильё_квартира",
-                                 "постоянно: квартира — 25000₽/мес", "u-1")
+    with patch("core.repos.memory_repo._repo.upsert", AsyncMock()) as m_upsert, \
+         patch("core.repos.memory_repo._repo.save_parsed", AsyncMock()) as m_save:
+        await _save_memory_entry("постоянно_жильё_квартира", "постоянно: квартира (🏠 Жильё) — 25000₽/мес", "u-1")
 
-    m_upsert.assert_awaited_once()
-    args = m_upsert.call_args.args
-    # (fact, key, category, scope, related_to, source, user_id)
-    assert args[1] == "постоянно_жильё_квартира"
-    assert args[2] == "💰 Лимит"          # ЕДИНАЯ категория, НЕ «🔒 Постоянные»
-    assert args[3] == "nexus"
-    assert args[5] == "manual"
-    assert args[6] == "u-1"
+    m_upsert.assert_not_called()
+    m_save.assert_not_called()
+    got = await budget_lines.lines("u-1", "fixed")
+    assert [(ln.name, ln.category, ln.amount, ln.slug) for ln in got] == [("квартира", "🏠 Жильё", 25000.0, "жильё_квартира")]
+
+
+@pytest.mark.asyncio
+async def test_save_memory_entry_updates_the_same_line():
+    from core import budget_lines
+    from nexus.handlers.finance import _save_memory_entry
+
+    await _save_memory_entry("лимит_кафе", "лимит: 🍱 Кафе — 3000₽/мес", "u-1")
+    await _save_memory_entry("лимит_кафе", "лимит: 🍱 Кафе — 4000₽/мес", "u-1")
+    got = await budget_lines.lines("u-1", "limit")
+    assert [ln.amount for ln in got] == [4000.0]
 
 
 @pytest.mark.asyncio
 async def test_save_memory_entry_fail_closed_no_user():
     from nexus.handlers.finance import _save_memory_entry
 
-    with patch("core.repos.memory_repo._repo.upsert", AsyncMock()) as m_upsert:
-        await _save_memory_entry("лимит_кафе", "лимит: Кафе — 5000₽/мес", "")
+    from core import budget_lines
+    await _save_memory_entry("лимит_кафе", "лимит: Кафе — 5000₽/мес", "")
 
-    m_upsert.assert_not_called()
+    assert await budget_lines.lines("", "limit") == []
 
 
 @pytest.mark.asyncio

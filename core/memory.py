@@ -720,6 +720,21 @@ async def parse_and_store(text: str, user_id: str, bot_label: str, owner_tg: Opt
             return {"kind": "error", "fact": fact, "category": category, "key": ключ,
                     "memory_id": None, "was_updated": False, "debt_name": "", "link": g_name}
 
+    # Строка плана бюджета (доход, постоянный расход, разовая позиция, лимит) → таблица budget_lines (#421), не строка Памяти
+    # (аналог долг_ / цель_ выше).
+    from core import budget_lines
+    if budget_lines.kind_of_key(ключ):
+        try:
+            updated = await budget_lines.save_from_fact(user_id, ключ, fact, связь)
+        except Exception as e:
+            logger.error("parse_and_store: budget line error %s", type(e).__name__)
+            updated = None
+        if updated is None:
+            return {"kind": "error", "fact": fact, "category": category, "key": ключ,
+                    "memory_id": None, "was_updated": False, "debt_name": "", "link": связь}
+        return {"kind": "budget", "fact": fact, "category": category, "key": ключ,
+                "memory_id": None, "was_updated": bool(updated), "debt_name": "", "link": связь}
+
     if category != "💰 Лимит" and связь and not await asyncio.to_thread(_shared_name, user_id, связь, text):
         original_link = связь
         canonical_link = await _resolve_alias(связь, user_id)
@@ -896,6 +911,20 @@ async def save_memory(
         return
     if r["kind"] == "goal":
         await message.answer(f"🎯 Добавил цель: {fact}")
+        return
+    if r["kind"] == "budget":
+        was = r["was_updated"]
+        if ключ.startswith("постоянно_"):
+            if "0₽" in fact or "— 0" in fact:
+                await message.answer(f"🧠 Убрал постоянный расход: {связь or ключ}")
+            elif was:
+                await message.answer(f"🧠 Обновил постоянный расход: {fact}")
+            else:
+                await message.answer(f"📌 Добавил постоянный расход: {fact}")
+        elif was:
+            await message.answer(f"🧠 Обновил лимит: {fact}")
+        else:
+            await message.answer(f"🧠 Запомнил [{category}]: {fact}" if category else f"🧠 Запомнил: {fact}")
         return
     if r["kind"] == "cat_health":
         await message.answer(r["health"]["summary_html"])

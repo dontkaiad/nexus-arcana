@@ -17,13 +17,9 @@ async def test_get_limits_reads_pg_ignoring_env(monkeypatch):
     monkeypatch.delenv("NOTION_DB_MEMORY", raising=False)
     from core import budget
 
-    class _Mem:
-        fact = "лимит: 🛒 Продукты — 15000₽/мес"
-        related_to = "🛒 продукты"
-
-    with patch("core.repos.memory_repo._repo.find_by_category",
-               AsyncMock(return_value=[_Mem()])):
-        limits = await budget.get_limits("")   # env не задан — всё равно читает PG
+    from core import budget_lines
+    await budget_lines.save("u-1", "limit", "🛒 продукты", 15000, category="🛒 Продукты")
+    limits = await budget.get_limits("")   # env не задан — всё равно читает PG
     assert any(v == 15000.0 for v in limits.values())
 
 

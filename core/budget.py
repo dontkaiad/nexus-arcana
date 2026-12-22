@@ -1,4 +1,4 @@
-"""core/budget.py — парсинг бюджета из Памяти.
+"""core/budget.py — загрузка бюджета (план живёт в таблице budget_lines, #421) и расчёты над ним.
 
 Общий слой для Nexus-хендлера /budget и Mini App /api/finance.
 Держит в одном месте: regex-парсеры, константы, публичные функции загрузки.
@@ -116,98 +116,57 @@ def is_parallel_limit(name: str) -> bool:
 
 # ── Public API ───────────────────────────────────────────────────────────────
 
-async def get_limits(mem_db: str = "") -> Dict[str, float]:
-    """Все лимиты из Памяти (PG). Возвращает {cat_link: amount}."""
-    from core.repos.memory_repo import _repo as _mem_repo
-    limits: Dict[str, float] = {}
+async def get_limits(user_id: str = "") -> Dict[str, float]:
+    """Все лимиты по категориям (таблица budget_lines, #421). Возвращает {cat_link: amount}.
+    Пустой user_id — без фильтра по владельцу (как раньше: вызывающие передавали "")."""
+    from core import budget_lines
     try:
-        mems = await _mem_repo.find_by_category("💰 Лимит", is_current=True, page_size=100)
-        logger.info("get_limits: found %d limit memories", len(mems))
+        found = await budget_lines.lines(user_id, "limit")
     except Exception as e:
-        logger.error("get_limits: %s", e)
+        logger.error("get_limits: %s", type(e).__name__)
         return {}
-
-    for m in mems:
-        # A fact written by an agent or an import (keys `person_…` / `cat_…`) is a note about money, not a limit: limits
-        # are written by the finance flows under their own keys. It must not change the budget (#388).
-        if str(getattr(m, "key", "") or "").startswith(("person_", "cat_")):
-            continue
-        fact = m.fact or ""
-        связь = (m.related_to or "").strip().lower()
-
-        fact_match = LIMIT_FACT_RE.search(fact)
-        if fact_match and not связь:
-            связь = cat_link(fact_match.group(1).strip())
-
-        amount_match = LIMIT_AMOUNT_RE.search(fact)
-        logger.info("get_limits: fact=%r связь=%r amount=%r",
-                    fact, связь, amount_match.group(0) if amount_match else None)
-
-        if связь and amount_match:
-            limits[связь] = float(amount_match.group(1).replace(' ', '').replace(',', '.'))
-        else:
-            logger.warning("get_limits: skip — связь=%r fact=%r", связь, fact)
-
-    logger.info("get_limits: result=%s", limits)
+    limits: Dict[str, float] = {}
+    for ln in found:
+        if ln.name:
+            limits[ln.name.strip().lower()] = ln.amount
+    logger.info("get_limits: %d limits", len(limits))
     return limits
 
 
 async def load_budget_data(user_id: str = "") -> Dict[str, list]:
-    """Все бюджетные записи Памяти (PG).
+    """Весь бюджетный план (таблица budget_lines, #421) + долги, цели, подушка из своих таблиц.
 
     Возвращает {"доходы": [...], "постоянные": [...], "цели": [...],
                 "долги": [...], "лимиты": [...], "разовые": [...]}.
-    "разовые" — персистентные разовый_* факты (индивидуальные позиции
-    принятого плана), нужны чтобы пересчёт УЖЕ принятого плана не терял
+    "разовые" — персистентные разовые позиции (kind one_time, индивидуальные
+    позиции принятого плана), нужны чтобы пересчёт УЖЕ принятого плана не терял
     one_time (см. nexus/handlers/finance.py:_build_sonnet_input — сессионный
-    буфер к тому моменту пуст, факты в Памяти — источник истины).
+    буфер к тому моменту пуст, таблица budget_lines — источник истины).
     """
-    from core.repos.memory_repo import _repo as _mem_repo
+    from core import budget_lines
 
     empty = {"доходы": [], "постоянные": [], "цели": [], "долги": [], "лимиты": [], "разовые": []}
     try:
-        mems = await _mem_repo.find_by_key_prefixes(
-            ["income_", "постоянно_", "лимит_", "разовый_"],  # цель_ → таблица goals (#205)
-            user_id=user_id,
-        )
+        income = await budget_lines.lines(user_id, "income")
+        fixed = await budget_lines.lines(user_id, "fixed")
+        limits = await budget_lines.lines(user_id, "limit")
+        one_time = await budget_lines.lines(user_id, "one_time")
     except Exception as e:
-        logger.error("load_budget_data: %s", e)
+        logger.error("load_budget_data: %s", type(e).__name__)
         return empty
 
-    result: Dict[str, list] = {"доходы": [], "постоянные": [], "цели": [],
-                               "долги": [], "лимиты": [], "разовые": []}
-    for m in mems:
-        fact = m.fact or ""
-        key = (m.key or "").strip().lower()
-        if not m.is_current:
-            continue
-
-        if key.startswith("income_"):
-            m = INCOME_RE.search(fact)
-            if m:
-                amt = parse_amount(m.group(2))
-                if amt > 0:
-                    result["доходы"].append({"name": m.group(1).strip(), "amount": amt})
-        elif key.startswith("постоянно_"):
-            m = PERMANENT_RE.search(fact)
-            if m:
-                amt = parse_amount(m.group(2))
-                if amt > 0:
-                    result["постоянные"].append({"name": m.group(1).strip(), "amount": amt})
-        elif key.startswith("лимит_"):
-            amount_m = LIMIT_AMOUNT_RE.search(fact)
-            if amount_m:
-                связь = (m.related_to or "").strip()
-                result["лимиты"].append({
-                    "name": связь or key,
-                    "amount": parse_amount(amount_m.group(1)),
-                })
-        elif key.startswith("разовый_"):
-            ot_m = ONE_TIME_FACT_RE.search(fact)
-            if ot_m:
-                amt = parse_amount(ot_m.group(2))
-                if amt > 0:
-                    result["разовые"].append({"name": ot_m.group(1).strip(), "amount": amt})
+    result: Dict[str, list] = {"доходы": [], "постоянные": [], "цели": [], "долги": [], "лимиты": [], "разовые": []}
+    for ln in income:
+        if ln.amount > 0:
+            result["доходы"].append({"name": ln.name, "amount": ln.amount})
+    for ln in fixed:
+        if ln.amount > 0:
+            result["постоянные"].append({"name": budget_lines.display_name(ln), "amount": ln.amount})
+    for ln in limits:
+        result["лимиты"].append({"name": ln.name or ln.slug, "amount": ln.amount})
+    for ln in one_time:
+        if ln.amount > 0:
+            result["разовые"].append({"name": ln.name, "amount": ln.amount})
 
     # Долги — читаем из таблицы debts (not Memory)
     try:

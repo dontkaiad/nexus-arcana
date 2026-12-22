@@ -278,17 +278,15 @@ async def test_cb_mem_auto_yes_uses_repo():
 # ── finance._save_limit_to_memory → Repo ─────────────────────────────────────
 
 @pytest.mark.asyncio
-async def test_save_limit_to_memory_uses_repo():
-    """_save_limit_to_memory делегирует в _mem_repo.save_parsed с upsert=True."""
+async def test_save_limit_to_memory_writes_a_budget_line():
+    """_save_limit_to_memory пишет лимит в budget_lines (#421), Память не трогает."""
     import nexus.handlers.finance as fmod
+    from core import budget_lines
     from core.repos import memory_repo as mrmod
 
     with patch.object(mrmod._repo, "save_parsed", AsyncMock(return_value="p-lim")) as sp:
         await fmod._save_limit_to_memory("кафе", 5000, user_id="u-2")
 
-    sp.assert_awaited_once()
-    kw = sp.await_args.kwargs
-    assert kw["fact"] == "лимит: кафе — 5000₽/мес"
-    assert kw["category"] == "💰 Лимит"
-    assert kw["ключ"] == "лимит_кафе"
-    assert kw["upsert"] is True
+    sp.assert_not_called()
+    got = await budget_lines.lines("u-2", "limit")
+    assert [(ln.slug, ln.name, ln.amount) for ln in got] == [("кафе", "кафе", 5000.0)]

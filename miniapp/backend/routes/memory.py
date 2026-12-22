@@ -18,14 +18,6 @@ from core.memory_search import answer
 from core.user_manager import get_user_id
 from core.repos import pg_memory_taxonomy_repo as taxonomy_repo
 from core.repos.pg_memory_repo import PgMemoryRepo, Memory
-from core.budget import (
-    INCOME_RE,
-    LIMIT_AMOUNT_RE,
-    LIMIT_FACT_RE,
-    ONE_TIME_FACT_RE,
-    PERMANENT_RE,
-    parse_amount,
-)
 
 from miniapp.backend import cache
 from miniapp.backend.auth import current_user_id
@@ -52,9 +44,9 @@ EXCLUDED_CATEGORIES = {
 # ключу надёжнее — не зависит от того, каким путём факт создан).
 LIMIT_CATEGORY = "💰 Лимит"
 _BUDGET_KEY_PREFIXES = ("income_", "постоянно_", "разовый_", "лимит_")
-# лимит_фикс / лимит_разовые — агрегаты (= суммы Постоянных / Разовых, уже
+# лимит «фикс» / «разовые» — агрегаты (= суммы Постоянных / Разовых, уже
 # показанных отдельными группами), не самостоятельные позиции.
-_BUDGET_AGGREGATE_KEYS = {"лимит_фикс", "лимит_разовые"}
+_BUDGET_AGGREGATE_SLUGS = {"фикс", "разовые"}
 
 _RU_MONTHS = {
     1: "январь", 2: "февраль", 3: "март", 4: "апрель", 5: "май", 6: "июнь",
@@ -63,62 +55,28 @@ _RU_MONTHS = {
 _EMOJI_RE = re.compile(r"[\U0001F000-\U0001FAFF☀-➿]")
 
 
-def _name_amount(fact: str) -> tuple[str, str, float]:
-    """(читаемое_имя, эмодзи, сумма) из fact_text бюджетной записи.
-
-    Переиспользует те же регексы core.budget, что парсер сопоставления
-    Фикс/Разовые (PERMANENT_RE / ONE_TIME_FACT_RE), плюс INCOME_RE / LIMIT_FACT_RE.
-    """
-    for rx in (PERMANENT_RE, ONE_TIME_FACT_RE, INCOME_RE):
-        m = rx.search(fact)
-        if m:
-            raw = m.group(1).strip()
-            emoji_m = _EMOJI_RE.search(raw)
-            name = re.sub(r"\s*\([^)]*\)\s*$", "", raw).strip()  # убрать хвост «(🏠 Жильё)»
-            return name, (emoji_m.group(0) if emoji_m else ""), parse_amount(m.group(2))
-
-    m = LIMIT_FACT_RE.search(fact)
-    if m:
-        raw = m.group(1).strip()            # напр. «🍜 Продукты»
-        emoji_m = _EMOJI_RE.search(raw)
-        emoji = emoji_m.group(0) if emoji_m else ""
-        name = raw[len(emoji):].strip() if emoji else raw
-        return name, emoji, parse_amount(m.group(2))
-
-    # запас: сумма регексом, имя — вся строка после «:» без суммы
-    am = LIMIT_AMOUNT_RE.search(fact)
-    amount = float(am.group(1).replace(" ", "").replace(",", ".")) if am else 0.0
-    name = re.sub(r"\s*[—-]\s*\d.*$", "", fact.split(":", 1)[-1]).strip() or fact
-    return name, "", amount
+def _item(ln, group: str) -> dict:
+    """Строка плана → {id, name, emoji, amount, unit} для экрана «💰 Лимит» (имя без хвоста «(🏠 Жильё)» и без эмодзи у лимита)."""
+    raw = ln.category or ln.name if ln.kind == "limit" else (f"{ln.name} ({ln.category})" if ln.category else ln.name)
+    emoji_m = _EMOJI_RE.search(raw)
+    emoji = emoji_m.group(0) if emoji_m else ""
+    name = raw[len(emoji):].strip() if ln.kind == "limit" and emoji and raw.startswith(emoji) else ln.name
+    return {"id": ln.id, "name": name, "emoji": emoji, "amount": int(round(ln.amount)),
+            "unit": "₽" if group == "📦 Разовые" else "₽/мес"}
 
 
-def _group_budget_memories(mems: list[Memory]) -> list[dict]:
-    """[{title, meta, subtitle?, items:[{id,name,emoji,amount,unit}]}] — непустые группы."""
-    buckets: dict[str, list[dict]] = {
-        "📥 Доход": [], "🔒 Постоянные": [], "📦 Разовые": [], "📊 Лимиты категорий": [],
-    }
-    for m in mems:
-        key = (m.key or "").lower()
-        if key in _BUDGET_AGGREGATE_KEYS:
-            continue
-        if key.startswith("income_"):
-            grp = "📥 Доход"
-        elif key.startswith("постоянно_"):
-            grp = "🔒 Постоянные"
-        elif key.startswith("разовый_"):
-            grp = "📦 Разовые"
-        elif key.startswith("лимит_"):
-            grp = "📊 Лимиты категорий"
-        else:
-            continue
-        name, emoji, amount = _name_amount(m.fact or "")
-        buckets[grp].append({
-            "id": m.id,
-            "name": name,
-            "emoji": emoji,
-            "amount": int(round(amount)),
-            "unit": "₽" if grp == "📦 Разовые" else "₽/мес",
-        })
+async def _group_budget_lines(user_id: str) -> list[dict]:
+    """[{title, meta, subtitle?, items:[{id,name,emoji,amount,unit}]}] — непустые группы плана бюджета (budget_lines, #421)."""
+    from core import budget_lines
+    kinds = (("income", "📥 Доход"), ("fixed", "🔒 Постоянные"), ("one_time", "📦 Разовые"), ("limit", "📊 Лимиты категорий"))
+    buckets: dict[str, list[dict]] = {}
+    for kind, title in kinds:
+        items = []
+        for ln in await budget_lines.lines(user_id, kind):
+            if kind == "limit" and ln.slug in _BUDGET_AGGREGATE_SLUGS:
+                continue
+            items.append(_item(ln, title))
+        buckets[title] = items
 
     now = datetime.now()
     groups: list[dict] = []
@@ -299,7 +257,6 @@ async def get_memory(
 
     visible: list[Memory] = []
     categories: set[str] = set()
-    budget_mems: list[Memory] = []
     for mem in raw:
         c = mem.category or None
         # ЛЮБАЯ строка категории «💰 Лимит» — это бюджет, у неё свой
@@ -309,8 +266,6 @@ async def get_memory(
         # пометкой «неактуально»). Сгруппированный вид зеркалит бюджет, а он
         # считает только is_current=True — include_inactive этого не касается.
         if c == LIMIT_CATEGORY or (mem.key or "").lower().startswith(_BUDGET_KEY_PREFIXES):
-            if mem.is_current:
-                budget_mems.append(mem)
             continue
         if c in EXCLUDED_CATEGORIES:
             continue
@@ -331,7 +286,7 @@ async def get_memory(
             "items": [],
             "categories": _all_categories(categories),
             "grouped": True,
-            "groups": _group_budget_memories(budget_mems),
+            "groups": await _group_budget_lines(user_id),
         }
 
     if cat:

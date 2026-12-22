@@ -742,9 +742,17 @@ def _limit_mems():
     ]
 
 
+def _legacy_finder(mems):
+    """Старые строки плана, как их видит переходное чтение: по префиксу ключа."""
+    async def find(prefixes, user_id=""):
+        return [m for m in mems if any((m.key or "").startswith(p) for p in prefixes)]
+    return find
+
+
 def test_memory_limit_category_grouped(client):
     with patch("miniapp.backend.routes.memory._memory_repo.find_recent",
                AsyncMock(return_value=_limit_mems())), \
+         patch("core.repos.memory_repo._repo.find_by_key_prefixes", _legacy_finder(_limit_mems())), \
          patch("miniapp.backend.routes.memory.get_user_id",
                AsyncMock(return_value=FAKE_USER_ID)):
         data = client.get("/api/memory" + _LIMIT_CAT_Q).json()

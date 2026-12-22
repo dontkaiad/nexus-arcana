@@ -806,7 +806,7 @@ added or lost).
 - `nexus/handlers/reply_update.py`, `arcana/handlers/reply_update.py` —
   reply dispatch, `_move_memory_to_notes` (Nexus only)
 - `scripts/migrate_memory_embeddings.py` — embedding backfill (dry-run default)
-- `core/budget.py` — budget reads via `find_by_key_prefixes` (`лимит_`/`постоянно_`/`income_`/`разовый_`)
+- `core/budget_lines.py` — the budget plan reads and writes the `budget_lines` table (#421); the old memory rows are read only until `scripts/budget_move.py` has moved them
 - `core/memory.py` — `_parse_debt_from_fact` / `_parse_goal_from_fact` (write-time diversion in `parse_and_store`)
 - `core/repos/pg_debts_repo.py` / `core/repos/pg_goals_repo.py` — `долг_`/`цель_` targets (#6/#205)
 - `core/ru_morph.py` — `strip_case_ending` (case-ending stemmer, `_normalize_word`, #136)

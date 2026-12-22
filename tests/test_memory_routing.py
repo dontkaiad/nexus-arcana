@@ -193,7 +193,10 @@ async def test_a_nameless_fact_that_may_be_about_someone_asks(text_, category):
 async def test_budget_path_untouched():
     _me()
     r = await _store("лимит на кафе 5000р", _reply("лимит: 🍱 Кафе/Доставка — 5000₽/мес", "💰 Лимит", "кафе", "лимит_кафе"))
-    assert r["kind"] == "memory" and _row(r["memory_id"]).person_id is None and _row(r["memory_id"]).category == "💰 Лимит"
+    # строка плана идёт в budget_lines (#421), не в Память и не к человеку
+    from core import budget_lines
+    assert r["kind"] == "budget" and r["memory_id"] is None
+    assert [ln.amount for ln in await budget_lines.lines(MARK, "limit")] == [5000.0]
 
 
 # ── диалог в боте (pending_kv + кнопки) ────────────────────────────────────

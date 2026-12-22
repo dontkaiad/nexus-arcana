@@ -427,15 +427,15 @@ pending крупной суммы между предпросмотром и к�
 
 ## Purpose
 
-Budget is a **derived planning view**, not a stored table. It is computed
-on demand from existing data: budget facts in Memory (the `memories` table)
+Budget is a **derived planning view**. It is computed on demand from the
+plan lines (the `budget_lines` table, see "Storage of the plan" below)
 plus active debts (the `debts` table). `core/budget.py` is the shared layer
 behind the Nexus `/budget` command and the Mini App finance/day views; it
 turns saved plan facts into per-category limits and a single daily spend
 limit.
 
-**Iron rule: planning writes only to Memory and the service tables (`debts`,
-`goals`, `cushion`). Planning never writes to Finance.** A `nexus_budget` transaction
+**Iron rule: planning writes only to the budget tables (`budget_lines`,
+`budget_windfall`) and the service tables (`debts`, `goals`, `cushion`); never to Memory. Planning never writes to Finance.** A `nexus_budget` transaction
 is created only by Kai, by hand, on an actual spend or income event — never
 by `/budget`, plan Accept, or recalc. `plan["one_time"]` items are declared
 intentions, not payments; they affect only the arithmetic of the recalc that
@@ -777,7 +777,25 @@ trade-offs); Haiku is used only for the smaller sub-parses along the way
 (debt-strategy free text → `_parse_debt_strategy_with_haiku`, one-time
 expense items → `_ONE_TIME_PARSE_SYSTEM`).
 
+## Storage of the plan (#421, ADR-0058 section 7)
+
+The plan is not a set of Memory facts. `budget_lines(id, user_id, kind_id, slug, name, category, amount, manual, is_active, ...)`
+holds one row per income / fixed / one-time / limit line; `kind_id` points to the lookup `budget_line_kinds`
+(codes: see migration `b8d0f2a4c6e1`); `(user_id, kind_id, slug)` is unique, `slug` is what the old memory key carried after its
+prefix. A removed line stays as a row with `is_active = false`. `manual` replaces the old `[ручной]` tag of a limit.
+`budget_windfall(user_id, period_start, amount)` is the impulse-limit counter of a payment period (not a fact).
+
+- `core/budget_lines.py` is the only door: `lines()`, `save()`, `save_from_fact()`, `deactivate_missing()`, `windfall_*`.
+  A writer that still speaks the old shape (`ключ` `лимит_кафе` + fact text) goes through `save_from_fact`;
+  `core/memory.py:parse_and_store` diverts these keys the way it diverts `долг_` / `цель_`.
+- `scripts/budget_move.py` moves the rows that existed before the change (dry run by default, `--apply`, `--undo` by a manifest in
+  `data/`); until it runs, `lines()` also reads the old memory rows and a table row with the same slug wins.
+- The payday (`budget_payday`, one Memory fact) is not part of this move.
+
 ## Verify against code
+
+- `core/budget_lines.py`, `core/repos/pg_budget_repo.py`, `core/repos/budget_tables.py`, migration `b8d0f2a4c6e1`,
+  `scripts/budget_move.py`, `tests/test_budget_move.py`, `tests/test_core_budget.py`
 
 - `core/budget.py` — `_period_days_remaining(payday, tz_offset)`, `BUDGET_KEY_TO_CATEGORY`, `LIMIT_DISPLAY`, regexes
   (`PERMANENT_RE`, `ONE_TIME_FACT_RE` et al.), `get_limits`, `load_budget_data`,

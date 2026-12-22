@@ -667,10 +667,9 @@ async def test_save_budget_plan_one_time_not_written_to_finance(tmp_budget_db):
 
 @pytest.mark.asyncio
 async def test_save_budget_plan_deactivates_stale_one_time(tmp_budget_db):
-    """Старые разовый_* прошлого периода, которых нет в новом плане, — деактивируются
-    (как постоянно_*)."""
+    """Старые разовые строки прошлого периода, которых нет в новом плане, — выключаются (как постоянные)."""
     from nexus.handlers import finance
-    from core.repos import memory_repo as mrmod
+    from core import budget_lines
 
     uid = 999_401
     plan = {
@@ -679,6 +678,7 @@ async def test_save_budget_plan_deactivates_stale_one_time(tmp_budget_db):
         "one_time_total": 8000,
     }
     _seed_state(uid, {"plan": plan, "notion_uid": "u-1", "state": "has_plan", "msg_id": 0})
+    await budget_lines.save("u-1", "one_time", "старая поездка", 5000)
 
     loading = await _fake_loading()
     msg = MagicMock()
@@ -686,27 +686,13 @@ async def test_save_budget_plan_deactivates_stale_one_time(tmp_budget_db):
     msg.bot = AsyncMock()
     msg.answer = AsyncMock(return_value=loading)
 
-    stale = MagicMock(id="m-old", is_current=True, key="разовый_старая_поездка", fact="разовое: старая поездка — 5000₽")
-    keep = MagicMock(id="m-viza", is_current=True, key="разовый_виза", fact="разовое: виза — 8000₽")
-
-    async def fake_prefixes(prefixes, user_id=""):
-        if "разовый_" in prefixes:
-            return [stale, keep]
-        return []
-
-    set_active_calls = []
-
-    with patch.object(finance, "_save_memory_entry", AsyncMock()), \
-         patch.object(finance, "_write_one_time_expense", AsyncMock()), \
+    with patch.object(finance, "_write_one_time_expense", AsyncMock()), \
          patch.object(finance, "_get_limits", AsyncMock(return_value={})), \
-         patch.object(finance, "build_budget_message", AsyncMock(return_value="ok")), \
-         patch.object(mrmod._repo, "find_by_key_prefixes", AsyncMock(side_effect=fake_prefixes)), \
-         patch.object(mrmod._repo, "set_active", AsyncMock(side_effect=lambda ids, active: set_active_calls.append((list(ids), active)))):
+         patch.object(finance, "build_budget_message", AsyncMock(return_value="ok")):
         await finance._save_budget_plan(msg, uid)
 
-    deactivated = [i for call in set_active_calls if call[1] is False for i in call[0]]
-    assert "m-old" in deactivated
-    assert "m-viza" not in deactivated
+    names = sorted(ln.name for ln in await budget_lines.lines("u-1", "one_time"))
+    assert names == ["виза"]
 
 
 @pytest.mark.asyncio

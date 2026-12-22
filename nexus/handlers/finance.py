@@ -955,43 +955,31 @@ async def _update_last_finance(uid: int, field: str, value: str) -> bool:
 
 # Потолок бонуса в 🎲 Импульсивные из windfall-доходов ЗА ПЕРИОД (не за раз).
 _IMPULSE_WINDFALL_CAP = 3000.0
-_IMPULSE_WINDFALL_KEY_PREFIX = "impulse_windfall_бонус_"
 
 
 async def _get_impulse_windfall_bonus(user_id: str, period_start: str) -> float:
     """Сколько уже добавлено в 🎲 Импульсивные из windfall-доходов ЗА ТЕКУЩИЙ
-    период. Ключ содержит period_start — новый период (после payday) → новый
-    ключ → 0, отдельного сброса на ✅ Принять не требуется."""
+    период (таблица budget_windfall, #421). Строка привязана к period_start —
+    новый период (после payday) → новая строка → 0, отдельного сброса на
+    ✅ Принять не требуется."""
     if not user_id:
         return 0.0
     try:
-        from core.repos.pg_memory_repo import PgMemoryRepo
-        mems = await PgMemoryRepo().find_by_exact_key(
-            _IMPULSE_WINDFALL_KEY_PREFIX + period_start, user_id,
-        )
-        if mems and mems[0].is_current:
-            return float(mems[0].fact or 0)
+        from core import budget_lines
+        return await budget_lines.windfall_get(user_id, period_start)
     except Exception as e:
-        logger.error("_get_impulse_windfall_bonus: %s", e)
+        logger.error("_get_impulse_windfall_bonus: %s", type(e).__name__)
     return 0.0
 
 
 async def _add_impulse_windfall_bonus(user_id: str, period_start: str, amount: float) -> float:
     """Прибавить к накопленному windfall-бонусу этого периода. Возвращает новую сумму.
 
-    Ключ НЕ входит в income_/постоянно_/разовый_/лимит_ — это внутренний
-    счётчик, не факт Памяти для показа Кай. Спрятан из Mini App «Память»
-    через EXCLUDED_KEY_PREFIXES (miniapp/backend/routes/memory.py), тем же
-    способом что tz_/city_."""
-    current = await _get_impulse_windfall_bonus(user_id, period_start)
-    new_total = current + float(amount or 0)
-    if user_id:
-        from core.repos.memory_repo import _repo as _mem_repo
-        await _mem_repo.upsert(
-            str(new_total), _IMPULSE_WINDFALL_KEY_PREFIX + period_start,
-            "💰 Лимит", "nexus", "", "manual", user_id,
-        )
-    return new_total
+    Внутренний счётчик, не факт Памяти: живёт в budget_windfall (#421)."""
+    if not user_id:
+        return float(amount or 0)
+    from core import budget_lines
+    return await budget_lines.windfall_add(user_id, period_start, amount)
 
 
 # Порог, выше которого непредвиденный доход слишком крупный для автоматики —
@@ -1453,22 +1441,11 @@ async def on_set_limit(call: CallbackQuery, user_id: str = "") -> None:
 
 
 async def _save_limit_to_memory(cat_link: str, amount: int, user_id: str = "") -> None:
-    """Сохранить лимит в Память."""
-    from core.repos.memory_repo import _repo as _mem_repo
-    key = f"лимит_{cat_link}"
-    fact = f"лимит: {cat_link} — {amount}₽/мес"
+    """Сохранить лимит категории в план бюджета (budget_lines, #421)."""
     try:
-        await _mem_repo.save_parsed(
-            fact=fact,
-            category="💰 Лимит",
-            связь=cat_link,
-            ключ=key,
-            bot_label="☀️ Nexus",
-            user_id=user_id,
-            upsert=True,
-        )
+        await _save_memory_entry(f"лимит_{cat_link}", f"лимит: {cat_link} — {amount}₽/мес", user_id)
     except Exception as e:
-        logger.error("_save_limit_to_memory: %s", e)
+        logger.error("_save_limit_to_memory: %s", type(e).__name__)
 
 
 async def handle_bank_screenshot(message: Message, bot_label: str = "☀️ Nexus") -> None:
@@ -4265,14 +4242,13 @@ async def _save_budget_plan(message: Message, uid: int) -> None:
 
     if notion_uid:
         try:
-            from core.repos.memory_repo import _repo as _mem_repo
-            old_fixed = await _mem_repo.find_by_key_prefixes(["постоянно_"], notion_uid)
-            stale_ids = [m.id for m in old_fixed if m.is_current and m.key not in new_fixed_keys]
-            if stale_ids:
-                await _mem_repo.set_active(stale_ids, False)
-                logger.info("_save_budget_plan: deactivated %d removed fixed", len(stale_ids))
+            from core import budget_lines
+            stale = await budget_lines.deactivate_missing(
+                notion_uid, "fixed", {k[len("постоянно_"):] for k in new_fixed_keys})
+            if stale:
+                logger.info("_save_budget_plan: deactivated %d removed fixed", stale)
         except Exception as e:
-            logger.error("_save_budget_plan: failed to deactivate old fixed: %s", e)
+            logger.error("_save_budget_plan: failed to deactivate old fixed: %s", type(e).__name__)
 
     for f in plan.get("fixed", []):
         cat = f.get("category", "📌 Прочее")
@@ -4308,14 +4284,13 @@ async def _save_budget_plan(message: Message, uid: int) -> None:
 
     if notion_uid:
         try:
-            from core.repos.memory_repo import _repo as _mem_repo
-            old_ot = await _mem_repo.find_by_key_prefixes(["разовый_"], notion_uid)
-            stale_ot_ids = [m.id for m in old_ot if m.is_current and m.key not in new_one_time_keys]
-            if stale_ot_ids:
-                await _mem_repo.set_active(stale_ot_ids, False)
-                logger.info("_save_budget_plan: deactivated %d stale one-time", len(stale_ot_ids))
+            from core import budget_lines
+            stale_ot = await budget_lines.deactivate_missing(
+                notion_uid, "one_time", {k[len("разовый_"):] for k in new_one_time_keys})
+            if stale_ot:
+                logger.info("_save_budget_plan: deactivated %d stale one-time", stale_ot)
         except Exception as e:
-            logger.error("_save_budget_plan: failed to deactivate old one-time: %s", e)
+            logger.error("_save_budget_plan: failed to deactivate old one-time: %s", type(e).__name__)
 
     for ot in one_time_items:
         ot_name = ot.get("name") or ot.get("description") or "разовый расход"
@@ -4350,12 +4325,8 @@ async def _save_budget_plan(message: Message, uid: int) -> None:
             _skip = False
             if notion_uid:
                 try:
-                    from core.repos.pg_memory_repo import PgMemoryRepo
-                    _existing = await PgMemoryRepo().find_by_exact_key(
-                        "лимит_{}".format(cat_key), notion_uid,
-                    )
-                    if _existing and "[ручной]" in (_existing[0].fact or ""):
-                        _skip = True
+                    from core import budget_lines
+                    _skip = await budget_lines.is_manual_limit(notion_uid, cat_key)
                 except Exception:
                     pass
             if _skip:
@@ -4513,23 +4484,21 @@ async def _save_budget_plan(message: Message, uid: int) -> None:
 
 
 async def _save_memory_entry(key: str, fact: str, user_id: str = "") -> None:
-    """Upsert бюджет-памяти в PG (#145).
+    """Upsert строки плана бюджета (#421): доход, постоянный расход, разовая позиция или лимит.
 
-    Единая категория «💰 Лимит» для ВСЕХ бюджетных ключей (постоянно_/цель_/
-    лимит_/income_/долг_) — консистентно с натуральным путём
-    core.memory._PARSE_SYSTEM. find по key+category → update; иначе create.
+    Ключ (`income_` / `постоянно_` / `разовый_` / `лимит_`) называет вид строки, факт несёт имя и сумму — в таком виде пишут все
+    писатели плана. Строка идёт в таблицу budget_lines, а не в Память.
     """
     if not user_id:
         logger.warning("_save_memory_entry: no user_id, skip key=%s", key)
         return
-    from core.repos.memory_repo import _repo as _mem_repo
+    from core import budget_lines
     logger.info("_save_memory_entry: key=%s user=%s", key, user_id[:8])
     try:
-        await _mem_repo.upsert(
-            fact, key, "💰 Лимит", "nexus", "", "manual", user_id,
-        )
+        if await budget_lines.save_from_fact(user_id, key, fact) is None:
+            logger.error("_save_memory_entry: not a plan line, key=%s", key)
     except Exception as e:
-        logger.error("_save_memory_entry FAILED: %s for key=%s", e, key)
+        logger.error("_save_memory_entry FAILED: %s for key=%s", type(e).__name__, key)
 
 
 # ── Payday Review + Reminder ─────────────────────────────────────────────────

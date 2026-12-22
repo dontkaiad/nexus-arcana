@@ -123,13 +123,10 @@ async def test_known_budget_positions_parses_names_and_amounts():
 async def test_get_limits_reads_fixed_and_one_time_categories():
     from core.budget import get_limits
 
-    mems = [
-        MagicMock(fact="лимит: 🔒 Фикс — 35000₽/мес", related_to=""),
-        MagicMock(fact="лимит: 📦 Разовые — 18500₽/мес", related_to=""),
-        MagicMock(fact="лимит: 🍜 Продукты — 10000₽/мес", related_to=""),
-    ]
-    with patch("core.repos.memory_repo._repo.find_by_category", AsyncMock(return_value=mems)):
-        limits = await get_limits()
+    from core import budget_lines
+    for name, amount in (("🔒 Фикс", 35000), ("📦 Разовые", 18500), ("🍜 Продукты", 10000)):
+        await budget_lines.save("u-1", "limit", name, amount, category=name)
+    limits = await get_limits()
 
     assert limits["фикс"] == 35000
     assert limits["разовые"] == 18500

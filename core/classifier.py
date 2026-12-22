@@ -476,40 +476,21 @@ def build_system(tz_offset: int = 3) -> str:
 
 
 async def _known_budget_positions(user_id: str) -> "tuple[list[str], list[str]]":
-    """(постоянные, разовые) — имена + суммы из Памяти для сопоставления трат.
+    """(постоянные, разовые) — имена + суммы из плана бюджета (budget_lines, #421) для сопоставления трат.
 
     Дешёвый PG-запрос (не LLM). Пусто при любой ошибке / без user_id.
     """
     if not user_id:
         return [], []
     try:
-        from core.repos.memory_repo import _repo as _mem_repo
-        from core.budget import PERMANENT_RE, ONE_TIME_FACT_RE
-        mems = await _mem_repo.find_by_key_prefixes(
-            ["постоянно_", "разовый_"], user_id=user_id,
-        )
+        from core import budget_lines
+        fixed_lines = await budget_lines.lines(user_id, "fixed")
+        one_time_lines = await budget_lines.lines(user_id, "one_time")
     except Exception as e:
-        logger.error("_known_budget_positions: %s", e)
+        logger.error("_known_budget_positions: %s", type(e).__name__)
         return [], []
-
-    fixed: list[str] = []
-    one_time: list[str] = []
-    for m in mems:
-        if not getattr(m, "is_current", True):
-            continue
-        key = (m.key or "").lower()
-        fact = m.fact or ""
-        if key.startswith("постоянно_"):
-            pm = PERMANENT_RE.search(fact)
-            if pm:
-                nm = re.sub(r"\s*\([^)]*\)\s*$", "", pm.group(1).strip()).strip()
-                fixed.append("{} — {:.0f}₽".format(
-                    nm, float(pm.group(2).replace(" ", "").replace(",", "."))))
-        elif key.startswith("разовый_"):
-            om = ONE_TIME_FACT_RE.search(fact)
-            if om:
-                one_time.append("{} — {:.0f}₽".format(
-                    om.group(1).strip(), float(om.group(2).replace(" ", "").replace(",", "."))))
+    fixed = ["{} — {:.0f}₽".format(ln.name, ln.amount) for ln in fixed_lines]
+    one_time = ["{} — {:.0f}₽".format(ln.name, ln.amount) for ln in one_time_lines]
     return fixed, one_time
 
 
