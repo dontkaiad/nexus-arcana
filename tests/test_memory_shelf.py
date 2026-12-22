@@ -175,6 +175,14 @@ def test_arrange_puts_never_cut_first_and_cuts_the_rest_by_ceiling():
     assert out.truncated == [{"topic": "food", "section": "general", "name": "general", "omitted": 1}]
 
 
+def test_asked_section_comes_right_after_the_restrictions_among_the_never_cut():
+    fs = [_sf(1, "диагноз", "health", "conditions", "important", never=True, order=(2, 2)),
+          _sf(2, "таблетка", "health", "medication", "important", never=True, order=(2, 3)),
+          _sf(3, "аллергия на пыльцу", "health", "allergies", "restriction", never=True, order=(2, 1))]
+    out = shelf.arrange(fs, asked=["health.medication"])
+    assert [f.id for f in out.facts] == [3, 2, 1]
+
+
 def test_never_cut_ignores_the_ceiling():
     fs = [_sf(i, "а" * 90, "food", "allergies", "restriction", never=True) for i in range(1, 6)]
     out = shelf.arrange(fs, ceiling=10)

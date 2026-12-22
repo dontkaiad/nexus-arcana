@@ -193,8 +193,13 @@ def arrange(facts: Sequence[ShelfFact], asked: Sequence[str] = (), words: Sequen
             group = 2 if tcode else 3                       # без раздела — в самый конец
         order = SECTION_ORDER.get(tcode or "", ())
         idx = order.index(scode) if scode in order else len(order)
-        # у человека не режущиеся идут в порядке его списка (кто это → важное → здоровье → еда), у остальных — по теме
-        return (group, idx if tcode == PERSON_TOPIC and group == 0 else 0, _section_rank(f0))
+        if group == 0 and tcode == PERSON_TOPIC:             # у человека: кто это → важное → здоровье → еда
+            sub = (idx, 0)
+        elif group == 0:                                     # у темы владельца: запреты, затем спрошенный раздел, затем остальное
+            sub = (0 if f0.kind == "restriction" else 1 if _is_asked(f0, asked) else 2, idx)
+        else:
+            sub = (0, 0)
+        return (group, sub, _section_rank(f0))
 
     shelf = Shelf()
     used = 0
