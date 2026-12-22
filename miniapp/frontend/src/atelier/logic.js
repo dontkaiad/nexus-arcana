@@ -1110,6 +1110,22 @@ export function slotOf(item) {
 const THERMO = /термо/;
 // what covers the arms over a thermal top: then the top goes under it unseen, and no tank goes over it
 const SLEEVES = /худи|свитер|свитшот|водолазк|лонгслив|кофт/;
+const SHORT_SLEEVES = /футболк|майк|топ/;            // «Футболка-водолазка» has a high neck but bare arms
+const coversArms = (name) => SLEEVES.test(name) && !SHORT_SLEEVES.test(name) && !/сетк|полупрозрач/.test(name);
+
+// her own words on how a thing is worn decide where it may stand in: «только нижним слоем», «носить под расстёгнутой
+// рубашкой» need something over it; «только поверх слоя», «не на голый лифчик» need a base under it; «только под слоем,
+// который закрывает грудь» never stands in by itself
+const HIDDEN_ONLY = /закрывает грудь/;
+const UNDER_ONLY = /только нижним слоем|только под слоем|без слоя сверху|носить под расстегнут/;
+const OVER_ONLY = /только поверх|не на голый|носить поверх рубашки или боди/;
+export function layerRule(thing) {
+  const words = fold(thing?.wear_notes);
+  if (HIDDEN_ONLY.test(words)) return "hidden";
+  if (UNDER_ONLY.test(words)) return "under";
+  if (OVER_ONLY.test(words)) return "over";
+  return "";
+}
 const thermoTop = (thing) => thing?.type === "clothing" && THERMO.test(fold(thing.name)) && slotOf(thing) === "база";
 
 /** Owned and worn now: not in repair, not being sold, not a keepsake. */
@@ -1205,7 +1221,7 @@ export function lookLines(look, items, picks = {}, weather = null) {
   const bySlot = new Map();
   // a thermal top under a hoodie or a sweater is a layer of its own; without one it is a base, so a tank and the
   // thermal top in one look are one or the other, never one over the other
-  const armsCovered = look.entries.some((e) => e.item && !THERMO.test(fold(e.item.name)) && SLEEVES.test(fold(e.item.name)));
+  const armsCovered = look.entries.some((e) => e.item && !THERMO.test(fold(e.item.name)) && coversArms(fold(e.item.name)));
   // and with a thermal top in the look no tank, top or tee is put out as a base at all: the thermal top is the base
   const thermoBase = !armsCovered && look.entries.some((e) => e.item && thermoTop(byId.get(e.item.id) || e.item));
   look.entries.forEach((entry, index) => {
@@ -1230,8 +1246,16 @@ export function lookLines(look, items, picks = {}, weather = null) {
   const soaks = (thing) => Boolean(wet && thing.type === "clothing" && (wet.avoid.test(fold(thing.name)) || delicate(thing)));
   // a stand-in is worn where the look goes: not a home or gym thing, nothing fine on a rough day, nothing that gets wet
   // in the rain; unmarked goes anywhere
+  const over = lines.some((l) => l.slot === "верх" || l.slot === "слой");
+  const base = lines.some((l) => l.slot === "база");
+  const layered = (thing) => {
+    const rule = layerRule(thing);
+    return !rule || (rule === "under" && over) || (rule === "over" && base);
+  };
   const fits = (thing) => (!placesOf(thing).length || placesOf(thing).some((p) => out.includes(p)))
     && !(rough && delicate(thing)) && !soaks(thing);
+  // a stand-in also keeps her layering words; a thing the look itself names is worn as the look says
+  const standsIn = (thing) => fits(thing) && layered(thing);
   const dryFirst = (list) => (wet ? [...list].sort((a, b) => Number(DRY_FIRST.test(fold(b.name))) - Number(DRY_FIRST.test(fold(a.name)))) : list);
   const rule = weather?.rule || null;
   // what the weather adds to a look that lacks it: the outer layer of the rule, a shirt open over the base
@@ -1249,7 +1273,7 @@ export function lookLines(look, items, picks = {}, weather = null) {
     const own = [line.original, ...line.alternatives];
     const options = own.filter((thing) => atHand(thing) && fits(thing));
     for (const thing of own) {
-      for (const other of swapOptions(thing, items)) if (fits(other) && !options.some((o) => o.id === other.id)) options.push(other);
+      for (const other of swapOptions(thing, items)) if (standsIn(other) && !options.some((o) => o.id === other.id)) options.push(other);
     }
     let ordered = [...options.filter((o) => own.includes(o)), ...dryFirst(options.filter((o) => !own.includes(o)))];
     // the cold asks for its own outer layer (First or the coat at −6): a look's lighter jacket gives way, but not on a

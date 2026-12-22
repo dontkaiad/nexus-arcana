@@ -964,3 +964,25 @@ test("a two-tone thing has a circle of its colours; a print of unnamed colours h
   assert.deepEqual(itemColors({ color_category: "black", color: "" }), { colors: ["#0B0C0A"], print: false });
   assert.deepEqual(itemColors({ color: "" }), { colors: [], print: false });
 });
+
+test("her layering words decide where a thing stands in: under-only needs a layer over it, over-only a base under it", async () => {
+  const { layerRule } = await import("../src/atelier/logic.js");
+  const holed = item({ id: 162, name: "Боди-майка чёрное", wear_notes: "Только под слоем, который закрывает грудь: корсет, застёгнутая рубашка." });
+  const racer = item({ id: 151, name: "Майка-борцовка петроль", wear_notes: "Носить под расстёгнутой рубашкой или курткой." });
+  const tank = item({ id: 15, name: "Майка с горлом" });
+  const fine = item({ id: 160, name: "Кофта в мелкую сетку", wear_notes: "Только поверх слоя, не на голый лифчик." });
+  const hoodie = item({ id: 149, name: "Худи чёрное" });
+  const cargo = item({ id: 7, name: "Карго чёрные" });
+  assert.deepEqual([holed, racer, fine, tank].map(layerRule), ["hidden", "under", "over", ""]);
+  const wanted = item({ id: 74, name: "Плотные боди", state: "wishlist" });
+  const bare = { title: "Город", entries: [cargo, wanted].map((i) => ({ item: i })) };
+  assert.deepEqual(lookLines(bare, [cargo, wanted, holed, racer, tank]).find((l) => l.slot === "база").options.map((o) => o.id), [15]);
+  const jacket = item({ id: 2, name: "Кожаная оверсайз куртка" });
+  const layered = { title: "Город", entries: [cargo, wanted, jacket].map((i) => ({ item: i })) };
+  assert.deepEqual(lookLines(layered, [cargo, wanted, holed, racer, tank, jacket]).find((l) => l.slot === "база").options.map((o) => o.id), [15, 151]);
+  const wantedTop = item({ id: 90, name: "Худи бордо", state: "wishlist" });
+  const noBase = { title: "Город", entries: [cargo, wantedTop].map((i) => ({ item: i })) };
+  assert.deepEqual(lookLines(noBase, [cargo, wantedTop, fine, hoodie]).find((l) => l.slot === "верх").options.map((o) => o.id), [149]);
+  const withBase = { title: "Город", entries: [cargo, tank, wantedTop].map((i) => ({ item: i })) };
+  assert.ok(lookLines(withBase, [cargo, tank, wantedTop, fine, hoodie]).find((l) => l.slot === "верх").options.some((o) => o.id === 160));
+});
