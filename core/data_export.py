@@ -92,7 +92,7 @@ ENTITY_OF: Dict[str, str] = {
     "notes": "notes", "note_tag_map": "notes", "note_tags": "notes", "mcp_note_writes": "notes",
     "nexus_lists": "lists", "arcana_inventory": "lists", "nexus_lists_mcp_writes": "lists",
     "nexus_budget": "finance", "arcana_pnl": "finance", "cushion": "finance", "cushion_transactions": "finance",
-    "debts": "finance", "goals": "finance", "budget_lines": "finance", "budget_windfall": "finance",
+    "debts": "finance", "goals": "finance", "budget_lines": "finance", "budget_windfall": "finance", "arcana_codewords": "arcana",
     "clients": "arcana", "sessions": "arcana", "rituals": "arcana", "grimoire_entries": "arcana",
     "booking": "booking", "booking_availability": "booking", "booking_block": "booking", "booking_meeting_type": "booking",
     "core_identity": "identity", "user_settings": "identity", "body_measurements": "atelier",

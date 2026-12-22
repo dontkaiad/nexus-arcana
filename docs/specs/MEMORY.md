@@ -49,12 +49,13 @@ from `save_memory` is diverted at write time (`parse_and_store`, see Write) to
 the `debts` / `goals` table (`pg_debts_repo` / `pg_goals_repo`, #205), never
 persisted as a Memory row.
 
-`🎭 Фигуранты` (#85) is a codeword dictionary — a stored `memories` row per
-"codeword → who/what it is". Kai hides the identities of raskladi subjects
+`🎭 Фигуранты` (#85) is a codeword dictionary — one row of the table `arcana_codewords` (`user_id`, `word`, `meaning`,
+`is_active`; #421, not a Memory row; the memory parser diverts the category to `core/codewords.py`, the way it diverts `долг_` /
+`цель_`; `scripts/codewords_move.py` moved the old rows) per "codeword → who/what it is". Kai hides the identities of raskladi subjects
 behind common-noun nicknames («корабль», «дом») to keep names out of the bot
 chat. The Arcana session parser
 (`arcana/handlers/sessions.py:handle_add_session`) pulls **only this
-category** via `get_figurant_facts(user_id)` and injects it into the Haiku
+dictionary** via `get_figurant_facts(user_id)` and injects it into the Haiku
 `PARSE_SESSION_SYSTEM` prompt (`figurant_prompt_block`) so a codeword used as
 a question subject is read as a figure, not a metaphor, and lands in
 `session_name` as `{Client} — {codeword} ({real name if known})`. The same

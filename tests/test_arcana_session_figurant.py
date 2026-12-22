@@ -17,16 +17,13 @@ def _fig(fact: str, key: str) -> Memory:
 
 @pytest.mark.asyncio
 async def test_figurant_dictionary_builds_block():
+    """Словарь живёт в таблице arcana_codewords (#421); вымышленные слова."""
     import core.memory as mem
-    rows = [
-        _fig("корабль = объект приворота клиентки Ули, реальное имя Пётр", "корабль"),
-        _fig("дом = квартира мамы", "дом"),
-    ]
-    with patch.object(mem, "_mem_repo") as repo:
-        repo.find_by_category = AsyncMock(return_value=rows)
-        block = await mem.get_figurant_dictionary("u")
+    from core import codewords
+    await codewords.save("u-cw", "корабль", "объект приворота клиентки Ули, реальное имя Пётр")
+    await codewords.save("u-cw", "дом", "квартира мамы")
+    block = await mem.get_figurant_dictionary("u-cw")
 
-    repo.find_by_category.assert_awaited_once()
     assert "СЛОВАРЬ КОДОВЫХ СЛОВ" in block
     assert "корабль = объект приворота клиентки Ули" in block
     assert "дом = квартира мамы" in block
@@ -36,18 +33,28 @@ async def test_figurant_dictionary_builds_block():
 
 
 @pytest.mark.asyncio
+async def test_figurant_dictionary_reads_old_memory_rows_until_the_move_and_the_table_wins():
+    import core.memory as mem
+    from core import codewords
+    old = [_fig("корабль = старое значение", "корабль"), _fig("лодка = чайка", "лодка")]
+    with patch("core.repos.memory_repo._repo.find_by_category", AsyncMock(return_value=old)):
+        assert sorted(await mem.get_figurant_facts("u")) == ["корабль = старое значение", "лодка = чайка"]
+        await codewords.save("u", "корабль", "новое значение")                       # a newer write wins
+        await codewords.save("u", "лодка", "чайка", active=False)                    # removed: hides the old row
+        assert await mem.get_figurant_facts("u") == ["корабль = новое значение"]
+
+
+@pytest.mark.asyncio
 async def test_figurant_dictionary_empty_when_no_rows():
     import core.memory as mem
-    with patch.object(mem, "_mem_repo") as repo:
-        repo.find_by_category = AsyncMock(return_value=[])
-        assert await mem.get_figurant_dictionary("u") == ""
+    with patch("core.repos.memory_repo._repo.find_by_category", AsyncMock(return_value=[])):
+        assert await mem.get_figurant_dictionary("u-none") == ""
 
 
 @pytest.mark.asyncio
 async def test_figurant_dictionary_empty_on_repo_error():
     import core.memory as mem
-    with patch.object(mem, "_mem_repo") as repo:
-        repo.find_by_category = AsyncMock(side_effect=RuntimeError("pg down"))
+    with patch("core.codewords._list_sync", side_effect=RuntimeError("pg down")):
         assert await mem.get_figurant_dictionary("u") == ""
 
 

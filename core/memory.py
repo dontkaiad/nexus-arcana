@@ -720,6 +720,20 @@ async def parse_and_store(text: str, user_id: str, bot_label: str, owner_tg: Opt
             return {"kind": "error", "fact": fact, "category": category, "key": ключ,
                     "memory_id": None, "was_updated": False, "debt_name": "", "link": g_name}
 
+    # Кодовое слово («корабль = …») → таблица arcana_codewords (#421), не строка Памяти (аналог долг_ / цель_ выше).
+    if category == FIGURANT_CATEGORY:
+        from core import codewords
+        try:
+            updated = await codewords.save_from_fact(user_id, fact, ключ or связь)
+        except Exception as e:
+            logger.error("parse_and_store: codeword error %s", type(e).__name__)
+            updated = None
+        if updated is None:
+            return {"kind": "error", "fact": fact, "category": category, "key": ключ,
+                    "memory_id": None, "was_updated": False, "debt_name": "", "link": связь}
+        return {"kind": "codeword", "fact": fact, "category": category, "key": ключ,
+                "memory_id": None, "was_updated": bool(updated), "debt_name": "", "link": связь}
+
     # Строка плана бюджета (доход, постоянный расход, разовая позиция, лимит) → таблица budget_lines (#421), не строка Памяти
     # (аналог долг_ / цель_ выше).
     from core import budget_lines
@@ -911,6 +925,11 @@ async def save_memory(
         return
     if r["kind"] == "goal":
         await message.answer(f"🎯 Добавил цель: {fact}")
+        return
+    if r["kind"] == "codeword":
+        verb = "Записала" if scope == "arcana" else "Записал"
+        await message.answer(f"🎭 {verb} кодовое слово: {escape(fact)}" if not r["was_updated"]
+                             else f"🎭 Обновил{'а' if scope == 'arcana' else ''} кодовое слово: {escape(fact)}")
         return
     if r["kind"] == "budget":
         was = r["was_updated"]
@@ -1580,18 +1599,10 @@ async def get_memories_for_context(
 
 
 async def get_figurant_facts(user_id: str, max_results: int = 40) -> List[str]:
-    """#85: сырые факты из категории 🎭 Фигуранты (словарь кодовых слов).
+    """#85: строки «кодовое слово = кто/что это» из словаря кодовых слов (таблица arcana_codewords, #421).
     Пустой список → у юзера нет фигурантов (fallback на прежнее поведение)."""
-    if not user_id:
-        return []
-    try:
-        mems = await _mem_repo.find_by_category(
-            FIGURANT_CATEGORY, is_current=True, user_id=user_id, page_size=max_results,
-        )
-    except Exception:
-        logger.warning("get_figurant_facts failed, continuing without dictionary")
-        return []
-    return [m.fact.strip() for m in (mems or []) if m.fact and m.fact.strip()]
+    from core import codewords
+    return await codewords.facts(user_id, max_results)
 
 
 def figurant_prompt_block(facts: List[str]) -> str:

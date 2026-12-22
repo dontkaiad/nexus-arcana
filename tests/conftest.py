@@ -168,18 +168,22 @@ def _frozen_clock(request):
 
 @pytest.fixture(autouse=True)
 def _clean_budget_tables():
-    """The budget plan lives in tables (#421): a test that wrote a line must not leak it into the next test, which reads the plan
+    """The budget plan and the codeword dictionary live in tables (#421): a test that wrote a line must not leak it into the next test, which reads the plan
     of every owner when it asks with an empty user_id. Only when the test imported the repo (so the DB is in play)."""
     yield
     import sys
-    if "core.repos.pg_budget_repo" not in sys.modules or os.environ["DATABASE_URL"] == _NO_DB:
+    if os.environ["DATABASE_URL"] == _NO_DB:
+        return
+    tables = [t for mod, ts in (("core.repos.pg_budget_repo", ("budget_lines", "budget_windfall")),
+                                ("core.codewords", ("arcana_codewords",))) if mod in sys.modules for t in ts]
+    if not tables:
         return
     try:
         from sqlalchemy import text
         from arcana.repos.pg_sessions_repo import get_engine
         with get_engine().begin() as conn:
-            conn.execute(text("DELETE FROM budget_lines"))
-            conn.execute(text("DELETE FROM budget_windfall"))
+            for t in tables:
+                conn.execute(text(f"DELETE FROM {t}"))
     except Exception:
         pass
 
