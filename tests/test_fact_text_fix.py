@@ -1,8 +1,6 @@
 """scripts/fact_text_fix.py: one live fact gets a new text and a new vector; the old text is kept for an exact undo. Fictional text."""
 from __future__ import annotations
 
-import io
-
 import pytest
 from sqlalchemy import text
 

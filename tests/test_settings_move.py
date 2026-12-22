@@ -17,7 +17,8 @@ OWNER = "test-settings-a"
 
 
 @pytest.fixture(autouse=True)
-def clean():
+def clean(monkeypatch, tmp_path):
+    monkeypatch.setattr(settings_move, "_manifest_dir", lambda: str(tmp_path))
     def wipe():
         with get_engine().begin() as c:
             c.execute(text("DELETE FROM memories WHERE user_id LIKE 'test-settings-%'"))
@@ -117,6 +118,38 @@ def test_apply_twice_changes_nothing_the_second_time():
 def test_undo_puts_the_rows_back():
     mem(f"tz_{TG}", "5"); mem(f"city_{TG}", "Город")
     settings_move.apply(write=True)
-    assert settings_move.undo() == {"rows put back": 2}
-    assert archived(f"tz_{TG}") is False and tuple(row(TG)) == (OWNER, None, None)
+    assert settings_move.undo() == {"rows put back": 2, "fields cleared": 2, "fields kept (changed since)": 0}
+    assert archived(f"tz_{TG}") is False and row(TG) is None                 # the row the move created is gone with its fields
     assert asyncio.run(loc.get_stored_tz(TG, OWNER)) == "5"
+
+
+def test_undo_touches_only_what_the_move_did():
+    mem(f"tz_{TG}", "1", archived=True)                  # archived long before the move: must stay archived
+    mem(f"city_{TG}", "Старый", archived=True)
+    mem(f"tz_{TG2}", "5")
+    mem(f"city_{TG2}", "Город")
+    p = settings_move.apply(write=True)
+    assert p["stats"]["live legacy rows"] == 2 and p["manifest"]
+    assert archived(f"tz_{TG}") and archived(f"tz_{TG2}")
+    settings_move.undo()
+    assert archived(f"tz_{TG}") is True and archived(f"city_{TG}") is True       # still archived
+    assert archived(f"tz_{TG2}") is False and archived(f"city_{TG2}") is False   # the move's own rows are back
+
+
+def test_undo_keeps_a_field_written_after_the_move_and_a_row_that_existed_before():
+    mem(f"tz_{TG}", "5"); mem(f"city_{TG}", "Город")
+    asyncio.run(pg_settings_repo.set_fields(TG, user_id=OWNER, offset=2))            # the table had an offset before the move
+    settings_move.apply(write=True)                                                  # the city is moved, the offset is kept
+    asyncio.run(pg_settings_repo.set_fields(TG, user_id=OWNER, city="Новый город"))  # a newer city, written after the move
+    out = settings_move.undo()
+    assert out["fields cleared"] == 0 and out["fields kept (changed since)"] == 1
+    assert tuple(row(TG)) == (OWNER, 2, "Новый город")                               # nothing of it was touched
+    assert archived(f"tz_{TG}") is False and archived(f"city_{TG}") is False
+
+
+def test_a_used_manifest_cannot_be_undone_twice():
+    mem(f"tz_{TG}", "5")
+    settings_move.apply(write=True)
+    settings_move.undo()
+    with pytest.raises(SystemExit):
+        settings_move.undo()
