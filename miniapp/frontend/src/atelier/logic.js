@@ -1065,7 +1065,10 @@ export function similarQuery(form) {
 
 // a thing of a look stands in one slot; any owned thing of the same slot can take its place
 const SLOT_WORDS = [
-  ["", /термо/],                                             // thermal underwear sits under the rest, never stands in
+  // thermal underwear: the leggings go under the trousers; the long-sleeved top is either a base of its own or sits
+  // under something that covers the arms, never under a tank (see lookLines)
+  ["под низ", /термо.*(леггинс|штан|кальсон|низ)|(леггинс|штан|кальсон).*термо/],
+  ["база", /термо/],
   ["слой", /куртк|косух|бомбер|пальт|софтшелл|дублен|ветровк|джинсовк|парк[аи]|плащ|шуб|пуховик|жакет|пиджак/],
   ["низ", /карго|джинс|юбк|шорт|брюк|штан|леггинс|лосин/],
   ["ноги", /колгот|чулк|гольф|носк/],
@@ -1088,6 +1091,11 @@ export function slotOf(item) {
   return found ? found[0] : "";
 }
 
+const THERMO = /термо/;
+// what covers the arms over a thermal top: then the top goes under it unseen, and no tank goes over it
+const SLEEVES = /худи|свитер|свитшот|водолазк|лонгслив|кофт/;
+const thermoTop = (thing) => thing?.type === "clothing" && THERMO.test(fold(thing.name)) && slotOf(thing) === "база";
+
 /** Owned and worn now: not in repair, not being sold, not a keepsake. */
 export const atHand = (item) => item.state === "owned" && (!item.condition || item.condition === "in_use");
 
@@ -1106,7 +1114,9 @@ export function swapOptions(item, items) {
   // («Кожаные перчатки…» and «Перчатки без пальцев…» are both gloves: words like «кожаные», «бордовый» are skipped)
   const kind = thingKind;
   const narrow = slot === "аксессуар" || slot === "украшение";
-  const others = items.filter((i) => i.id !== item.id && atHand(i) && slotOf(i) === slot && (!narrow || kind(i) === kind(item)))
+  const thermo = THERMO.test(fold(item.name));   // thermal stands in for thermal only
+  const others = items.filter((i) => i.id !== item.id && atHand(i) && slotOf(i) === slot && (!narrow || kind(i) === kind(item))
+    && THERMO.test(fold(i.name)) === thermo)
     .sort((a, b) => a.name.localeCompare(b.name, "ru"));
   return [...own, ...others];
 }
@@ -1129,11 +1139,12 @@ export const delicate = (item) => DELICATE.test(fold([item?.wear_notes, item?.ca
 // ── weather → what to wear (her rules, 21 Dec) ───────────────────────────────
 // By temperature, one rule each; `layer` names the outer layer it takes, `shirt` asks for a shirt open over the base.
 export const WEATHER_RULES = [
-  { title: "ниже −10", below: -10, layer: /дубл/, shirt: false,
-    lines: [["Сверху", "дублёнка"], ["Под низ", "термо сверху и снизу, водолазка"], ["Обувь", "зимние ботинки"],
+  { title: "ниже −10", below: -10, layer: /дубл/, shirt: false, thermo: true,
+    lines: [["Сверху", "дублёнка"], ["Под низ", "термолеггинсы под брюки, термокофта под водолазку или свитер"], ["Обувь", "зимние ботинки"],
       ["Ещё", "тёплые перчатки, шапка, шарф"]] },
-  { title: "от −10 до −3", below: -3, layer: /косух|first|пальт/, shirt: false,
-    lines: [["Сверху", "First нараспашку или пальто с ремнём"], ["Под низ", "термокофта под майку"],
+  { title: "от −10 до −3", below: -3, layer: /косух|first|пальт/, shirt: false, thermo: true,
+    lines: [["Сверху", "First нараспашку или пальто с ремнём"],
+      ["Под низ", "термолеггинсы под карго; термокофта под худи или свитер, или сама вместо майки, но не под майку"],
       ["Обувь", "New Rock или зимние ботинки"], ["Ещё", "тёплые перчатки, шапка"]] },
   { title: "от −3 до +5", below: 5, layer: /косух|first|пальт|кожан/, shirt: false,
     lines: [["Сверху", "First, пальто или кожаная оверсайз"], ["Под низ", "свитшот или худи"], ["Обувь", "New Rock"],
@@ -1176,13 +1187,16 @@ export function lookLines(look, items, picks = {}, weather = null) {
   const byId = new Map(items.map((i) => [i.id, i]));
   const lines = [];
   const bySlot = new Map();
+  // a thermal top under a hoodie or a sweater is a layer of its own; without one it is a base, so a tank and the
+  // thermal top in one look are one or the other, never one over the other
+  const armsCovered = look.entries.some((e) => e.item && !THERMO.test(fold(e.item.name)) && SLEEVES.test(fold(e.item.name)));
   look.entries.forEach((entry, index) => {
     const original = entry.item ? byId.get(entry.item.id) || entry.item : null;
     if (!original) {
       lines.push({ key: index, slot: "", original: null, alternatives: [], text: entry.free_text || "", missing: !entry.free_text });
       return;
     }
-    const slot = slotOf(original);
+    const slot = thermoTop(original) && armsCovered ? "под верх" : slotOf(original);
     // two shirts are a choice too («хаки или чёрная рубашка»); a shirt under a sweatshirt is a layer
     const group = CHOICE_SLOTS.has(slot) ? slot : slot === "верх" ? `верх:${thingKind(original)}` : "";
     const same = group ? bySlot.get(group) : null;
@@ -1208,6 +1222,9 @@ export function lookLines(look, items, picks = {}, weather = null) {
   const added = [];
   if (rule?.layer && !has("слой")) added.push({ key: "w-слой", slot: "слой", words: rule.layer });
   if (rule?.shirt && has("база") && !has("верх")) added.push({ key: "w-верх", slot: "верх", words: /рубашк/ });
+  // in the cold the thermal leggings go under trousers (not under a skirt or shorts, where tights do the job)
+  const trousers = lines.some((l) => l.slot === "низ" && !/юбк|шорт/.test(fold(l.original?.name)));
+  if (rule?.thermo && trousers && !has("под низ")) added.push({ key: "w-термо", slot: "под низ", words: THERMO });
   return lines.map((line) => {
     if (!line.original) return { ...line, options: [], shown: null, merged: false };
     const own = [line.original, ...line.alternatives];

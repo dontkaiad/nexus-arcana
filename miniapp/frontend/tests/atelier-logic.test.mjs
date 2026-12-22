@@ -663,7 +663,7 @@ test("a look's choice: two layers, two bottoms or two pairs of shoes are one lin
   const layer = lines.find((l) => l.slot === "слой");
   assert.ok(layer.merged && !layer.swapped);
   assert.deepEqual(layer.options.slice(0, 2).map((o) => o.id), [6, 5]);
-  assert.equal(slotOf(thermal), "");                     // thermal underwear sits under the cargo, not instead of it
+  assert.equal(slotOf(thermal), "под низ");              // thermal underwear sits under the cargo, not instead of it
   // a sports top on the list: the tank stands for it until it is bought, then the top comes first by itself
   const sport = item({ id: 88, name: "Спортивный топ Пончик", state: "wishlist" });
   const urbex = { title: "Урбекс", entries: [cargo, sport, tank, shirt].map((i) => ({ item: i })) };
@@ -932,4 +932,27 @@ test("a step «по ситуации» is never a miss; the period switch adds i
   assert.deepEqual(careDay([morning, on], day).map((g) => [g.part, g.routines.length]), [["утро", 2], ["день", 1], ["вечер", 1]]);
   assert.deepEqual(periodParts(on).find((p) => p.part === "вечер").routine.steps.map((s) => [s.order, s.text]), [[3, "душ"], [4, "На ночь: ночная"]]);
   assert.deepEqual(careTally([morning, on], day, () => false), { due: 5, made: 0 });
+});
+
+test("a thermal top is a base of its own or goes under a hoodie, never under a tank; the cold adds thermal leggings", async () => {
+  const { weatherRule } = await import("../src/atelier/logic.js");
+  const cargo = item({ id: 7, name: "Карго чёрные" });
+  const tank = item({ id: 15, name: "Майка с горлом" });
+  const thermoTop = item({ id: 65, name: "Термобельё: кофта без горла" });
+  const leggings = item({ id: 66, name: "Термобельё: леггинсы" });
+  const first = item({ id: 1, name: "Косуха First" });
+  const hoodie = item({ id: 154, name: "Свитшот графитовый" });
+  const all = [cargo, tank, thermoTop, leggings, first, hoodie];
+  const open = { title: "Город, холод", entries: [cargo, tank, first, thermoTop].map((i) => ({ item: i })) };
+  const lines = lookLines(open, all);
+  const base = lines.find((l) => l.slot === "база");
+  assert.equal(base.shown.id, 15);
+  assert.ok(base.merged && base.alternatives.some((a) => a.id === 65));      // one or the other
+  assert.equal(lines.filter((l) => l.shown?.id === 65).length, 0);
+  assert.deepEqual(swapOptions(thermoTop, all).map((i) => i.id), [65]);      // a tank never stands in for it
+  const under = { title: "Город", entries: [cargo, thermoTop, hoodie].map((i) => ({ item: i })) };
+  assert.deepEqual(lookLines(under, all).map((l) => [l.slot, l.shown.id]), [["низ", 7], ["под верх", 65], ["верх", 154]]);
+  const cold = lookLines(open, all, {}, weatherRule({ temp: -6, kind: "cloudy", code: 3 }));
+  assert.ok(cold.some((l) => l.added && l.shown.id === 66 && l.slot === "под низ"));
+  assert.ok(!lookLines(open, all, {}, weatherRule({ temp: 1, kind: "cloudy", code: 3 })).some((l) => l.shown?.id === 66));
 });

@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { api, todayNow } from "../api.js";
 import {
-  OCCASIONS, WEATHERS, WEEKDAYS, addDays, careDay, careTally, careWeek, periodOn, periodRoutine, situational, weekdayOf, fittingLooks, lookLines, nextBuy, offCalendar, randomLookNote, randomLookQuery, seasonOf,
+  OCCASIONS, WEEKDAYS, addDays, careDay, careTally, careWeek, periodOn, periodRoutine, situational, weekdayOf, fittingLooks, lookLines, nextBuy, offCalendar, randomLookNote, randomLookQuery, seasonOf,
   today, WEATHER_RULES, WET_RULES, weatherCode, weatherRule,
 } from "../logic.js";
 import LookCost from "../LookCost.jsx";
@@ -41,6 +41,7 @@ function TodayLook({ looks, items, weather, day, changed, onOpen }) {
   const [picks, setPicks] = useState({});
   const [worn, setWorn] = useState(false);
   const [error, setError] = useState("");
+  const [allRules, setAllRules] = useState(false);
 
   async function pick(nextScenario = scenario) {
     setError(""); setWorn(false); setPicks({});
@@ -88,7 +89,7 @@ function TodayLook({ looks, items, weather, day, changed, onOpen }) {
   }
   return (
     <section className="today-block" aria-label="Что надеть">
-      <SectionTitle aside={code ? <span className="meta">{state.weatherKept ? `по погоде: ${WEATHERS[code]}` : "вещи подстроены под погоду"}</span> : null}>Что надеть</SectionTitle>
+      <SectionTitle aside={<WeatherChip weather={weather} />}>Что надеть</SectionTitle>
       <div className="chips scroll-x" role="group" aria-label="Повод, если нужен">
         {OCCASIONS.map((word) => (
           <button type="button" key={word} className="chip" aria-pressed={scenario === word}
@@ -100,8 +101,13 @@ function TodayLook({ looks, items, weather, day, changed, onOpen }) {
           <div className="look-today-head">
             <span className="line-name">{state.look.title}</span>
             {state.note ? <span className="meta">{state.note}</span> : null}
-            {rules ? <span className="meta">правило погоды: {rules.rule.title}{rules.wet ? `, ${rules.wet.title}` : ""}</span> : null}
+            {rules ? (
+              <button type="button" className="meta rule-toggle" aria-expanded={allRules} onClick={() => setAllRules(!allRules)}>
+                {code && !state.weatherKept ? "вещи подстроены под погоду" : "по погоде"}: {rules.rule.title}{rules.wet ? `, ${rules.wet.title}` : ""} · {allRules ? "свернуть правила" : "все правила"}
+              </button>
+            ) : null}
           </div>
+          {allRules ? <AllRules rules={rules} /> : null}
           <ol className="slot-lines">
             {lines.map((line) => (
               <Line key={line.key} line={line} onOpen={onOpen}
@@ -132,62 +138,34 @@ function WeatherIcon({ kind }) {
   const fog = <path d="M10 38h28M14 43h20" />;
   const body = { clear: sun, cloudy: cloud, rain: <g>{cloud}{drops}</g>, snow: <g>{cloud}{flakes}</g>, fog: <g>{cloud}{fog}</g> }[kind] || cloud;
   return (
-    <svg className="weather-icon" viewBox="0 0 48 48" width="56" height="56" aria-hidden="true" fill="none" stroke="currentColor"
+    <svg className="weather-icon" viewBox="0 0 48 48" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor"
       strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">{body}</svg>
   );
 }
 
-/** Now where she is: the sky, the degrees, the city and the rule they pick. */
-function WeatherNow({ weather, rules }) {
-  if (!weather || weather.error || typeof weather.temp !== "number") {
-    return <p className="muted">Погоду сейчас не вижу, поэтому правило не выбрано. Все правила ниже.</p>;
-  }
+/** The weather in a corner: the sky, the degrees, the city; the rule it picks is in the look itself. */
+function WeatherChip({ weather }) {
+  if (!weather || weather.error || typeof weather.temp !== "number") return <span className="meta">погода неизвестна</span>;
   return (
-    <div className="panel weather-now">
+    <span className="weather-chip" title={weather.description}>
       <WeatherIcon kind={weather.kind} />
-      <div className="grow min0">
-        <div className="weather-temp">{sign(Math.round(weather.temp))}°</div>
-        <div className="line-name">{weather.description}</div>
-        <div className="meta">{weather.city}</div>
-      </div>
-      {rules ? (
-        <div className="weather-picked">
-          <span className="label">правило</span>
-          <span className="line-name">{rules.rule.title}</span>
-          {rules.wet ? <span className="badge badge-out">{rules.wet.title}</span> : null}
-        </div>
-      ) : null}
-    </div>
+      <span>{sign(Math.round(weather.temp))}° · {weather.city}</span>
+    </span>
   );
 }
 
-function WeatherRules({ weather }) {
-  const [all, setAll] = useState(false);
-  const rules = weatherRule(weather);
+/** Every weather rule, for a look ahead: today's is marked. */
+function AllRules({ rules }) {
   const row = ([label, text]) => <li key={label}><span className="label">{label}</span> {text}</li>;
   return (
-    <section className="today-block" aria-label="Погода и что надеть">
-      <SectionTitle aside={<button type="button" className="btn btn-quiet" aria-expanded={all} onClick={() => setAll(!all)}>{all ? "Свернуть" : "Все правила"}</button>}>
-        Погода → что надеть
-      </SectionTitle>
-      <WeatherNow weather={weather} rules={rules} />
-      {rules ? (
-        <div className="panel weather-rule">
-          <div className="label">что надеть: {rules.rule.title}{rules.wet ? `, ${rules.wet.title}` : ""}</div>
-          <ul className="rule-lines">{rules.rule.lines.map(row)}{rules.wet ? rules.wet.lines.map(row) : null}</ul>
+    <div className="rule-all">
+      {[...WEATHER_RULES, ...Object.values(WET_RULES)].map((r) => (
+        <div key={r.title} className={rules && (r === rules.rule || r === rules.wet) ? "rule-card current" : "rule-card"}>
+          <div className="label">{r.title}</div>
+          <ul className="rule-lines">{r.lines.map(row)}</ul>
         </div>
-      ) : null}
-      {all ? (
-        <div className="rule-all">
-          {[...WEATHER_RULES, ...Object.values(WET_RULES)].map((r) => (
-            <div key={r.title} className={rules && (r === rules.rule || r === rules.wet) ? "rule-card current" : "rule-card"}>
-              <div className="label">{r.title}</div>
-              <ul className="rule-lines">{r.lines.map(row)}</ul>
-            </div>
-          ))}
-        </div>
-      ) : null}
-    </section>
+      ))}
+    </div>
   );
 }
 
@@ -366,15 +344,18 @@ export default function Today({ data, changed, onOpen }) {
   return (
     <>
       <PageTitle over={over}>Сегодня</PageTitle>
-      {ctx === undefined ? <p className="muted" role="status">Смотрю погоду там, где ты…</p>
-        : (
-          <>
-            <TodayLook looks={data.looks} items={owned} weather={weather} day={day} changed={changed} onOpen={onOpen} />
-            <WeatherRules weather={weather} />
-          </>
-        )}
-      <Care key={day} routines={data.routines} items={data.items} now={day} changed={changed} />
-      <NextBuy summary={data.summary} />
+      {/* on a wide screen what to wear and the care of the day stand side by side, so both are seen at once */}
+      <div className="today-grid">
+        <div className="today-col">
+          {ctx === undefined ? <p className="muted" role="status">Смотрю погоду там, где ты…</p>
+            : <TodayLook looks={data.looks} items={owned} weather={weather} day={day} changed={changed} onOpen={onOpen} />}
+          <div className="only-wide"><NextBuy summary={data.summary} /></div>
+        </div>
+        <div className="today-col">
+          <Care key={day} routines={data.routines} items={data.items} now={day} changed={changed} />
+          <div className="only-narrow"><NextBuy summary={data.summary} /></div>
+        </div>
+      </div>
     </>
   );
 }
