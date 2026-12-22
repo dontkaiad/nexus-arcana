@@ -486,3 +486,21 @@ a.chip { color: var(--text); white-space: nowrap; }
 .period-switch[aria-checked="true"] .switch-track { background: var(--accent, #5EE6D0); border-color: var(--accent, #5EE6D0); opacity: 1; }
 .period-switch[aria-checked="true"] .switch-track span { transform: translateX(18px); background: #0B0C0A; }
 .period-switch .meta { display: block; }
+
+/* «Сегодня»: the weather as a small mark in the corner; on a wide screen the look and the care side by side */
+.weather-chip { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); white-space: nowrap; }
+.weather-chip .weather-icon { color: var(--accent); flex: none; }
+.rule-toggle { background: none; border: 0; padding: 0; text-align: left; cursor: pointer; color: var(--muted); }
+.rule-toggle:hover { color: var(--accent); }
+.look-today .rule-all { margin: 8px 0 4px; }
+.today-grid { display: flex; flex-direction: column; gap: 28px; }
+.today-col { display: flex; flex-direction: column; gap: 28px; min-width: 0; }
+.only-wide { display: none; }
+@media (min-width: 1100px) {
+  .only-wide { display: block; }
+  .today-grid { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 40px; align-items: start; }
+  .today-grid .look-today .slot-lines { grid-template-columns: minmax(0, 1fr); }
+}
+/* a print of colours that the shade does not name: dots, not the stripes of «no colour» */
+.dot-print { background: radial-gradient(circle at 30% 30%, #A9A77C 0 18%, transparent 19%), radial-gradient(circle at 70% 38%, #6B1A2A 0 16%, transparent 17%),
+  radial-gradient(circle at 45% 72%, #0F7C78 0 17%, transparent 18%), #2A2E23; }

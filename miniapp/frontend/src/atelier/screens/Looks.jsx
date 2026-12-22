@@ -1,9 +1,9 @@
 import React, { useState } from "react";
 import { api } from "../api.js";
-import { STATES, costText, itemHex, lookGaps, pagesOf, plural, seasonsText } from "../logic.js";
+import { STATES, costText, lookGaps, pagesOf, plural, seasonsText } from "../logic.js";
 import LookCost from "../LookCost.jsx";
 import LookForm from "../LookForm.jsx";
-import { Dot, Empty, Icon, PageTitle, SubNav, Thumb } from "../ui.jsx";
+import { Dot, Empty, ItemDot, Icon, PageTitle, SubNav, Thumb } from "../ui.jsx";
 import Unfilled from "../Unfilled.jsx";
 
 function Entry({ entry, onOpen }) {
@@ -23,7 +23,7 @@ function Entry({ entry, onOpen }) {
   return (
     <li>
       <button type="button" className="entry entry-btn" onClick={() => onOpen(item.id)}>
-        <Dot hex={itemHex(item)} size={22} />
+        <ItemDot item={item} size={22} />
         <span className="grow min0">
           <span className="line-name">{item.name}</span>
           <span className="meta">{[number ? `№ ${number}` : "", STATES[item.state], entry.free_text].filter(Boolean).join(" · ")}</span>

@@ -3,10 +3,10 @@ import { api, photoFromLink, removePhoto, uploadPhoto } from "./api.js";
 import {
   AVAILABILITY, CONDITIONS, CURRENCIES, costText, rateNote, PRIORITIES, ROLES, STATES, TYPES, VERDICTS, bucketOf, day, fieldLabel, gapsOf,
   historyOf, isHttpUrl, placesText, parsePrice, photoProblem, promoText, saleText, seasonsText, shopFromUrl, showValue, targetLabel, targetsOfItem, today, wearFacts,
-  wornToday, colorText, itemHex,
+  wornToday, colorText,
 } from "./logic.js";
 import Select, { choices } from "./Select.jsx";
-import { ConfirmButton, Dot, ErrorNote, Field, Icon } from "./ui.jsx";
+import { ConfirmButton, Dot, ItemDot, ErrorNote, Field, Icon } from "./ui.jsx";
 import Unfilled from "./Unfilled.jsx";
 
 function Block({ label, children }) {
@@ -322,7 +322,7 @@ export default function ItemCard({ item, allItems, targets = [], materials, chan
   return (
     <div className="item-card">
       <div className="item-head">
-        <Dot hex={itemHex(item)} size={44} />
+        <ItemDot item={item} size={44} />
         <div className="min0">
           <h2>{item.name}</h2>
           <div className="label accent">{TYPES[item.type]} · {costText(item.cost)}</div>

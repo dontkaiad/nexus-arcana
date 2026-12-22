@@ -1,5 +1,5 @@
 import React, { useEffect, useId, useRef, useState } from "react";
-import { colorHex, itemHex } from "./logic.js";
+import { colorHex, itemColors } from "./logic.js";
 
 const PATHS = {
   overview: "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z",
@@ -30,15 +30,26 @@ export function Icon({ name, size = 22 }) {
   );
 }
 
-/** A coloured circle stands in for the photo: `hex` when known, else read from a colour word. */
-export function Dot({ color, hex: given, size = 26 }) {
-  const hex = given || colorHex(color);
-  return <span className={hex ? "dot" : "dot dot-unknown"} style={{ width: size, height: size, background: hex || undefined }} aria-hidden="true" />;
+/** A coloured circle stands in for the photo: `hex` when known, else read from a colour word; a two-tone thing is
+ * split in its colours (`colors`), a print of unnamed colours has its own mark; the stripes mean no colour at all. */
+export function Dot({ color, hex: given, colors, print = false, size = 26 }) {
+  const list = colors?.length ? colors : [given || colorHex(color)].filter(Boolean);
+  const background = list.length > 1
+    ? `conic-gradient(${list.map((c, n) => `${c} ${(n * 100) / list.length}% ${((n + 1) * 100) / list.length}%`).join(", ")})`
+    : list[0];
+  const className = list.length ? "dot" : print ? "dot dot-print" : "dot dot-unknown";
+  return <span className={className} style={{ width: size, height: size, background: background || undefined }} aria-hidden="true" />;
+}
+
+/** The circle of a thing: its colour, its two colours, or the print mark. */
+export function ItemDot({ item, size = 26 }) {
+  const { colors, print } = itemColors(item);
+  return <Dot colors={colors} print={print} size={size} />;
 }
 
 /** The item's photo in a list or a card head; the coloured circle while there is none. */
 export function Thumb({ item, size = 26, photoSize = size }) {
-  if (!item.photo_thumb) return <Dot hex={itemHex(item)} size={size} />;
+  if (!item.photo_thumb) return <ItemDot item={item} size={size} />;
   return <img className="thumb" src={item.photo_thumb} alt="" width={photoSize} height={photoSize} loading="lazy" decoding="async" />;
 }
 
