@@ -501,3 +501,6 @@ a.chip { color: var(--text); white-space: nowrap; }
   .today-grid { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 40px; align-items: start; }
   .today-grid .look-today .slot-lines { grid-template-columns: minmax(0, 1fr); }
 }
+/* a print of colours that the shade does not name: dots, not the stripes of «no colour» */
+.dot-print { background: radial-gradient(circle at 30% 30%, #A9A77C 0 18%, transparent 19%), radial-gradient(circle at 70% 38%, #6B1A2A 0 16%, transparent 17%),
+  radial-gradient(circle at 45% 72%, #0F7C78 0 17%, transparent 18%), #2A2E23; }

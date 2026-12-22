@@ -85,6 +85,22 @@ export function itemHex(item) {
   return colorHex(item?.color);
 }
 
+/** The item's colours for its circle: one swatch; for a print or a two-tone thing («чёрно-белая», «петроль / кость,
+ * пополам») the colours its shade names, up to three. [] when nothing is known; `print` when it is a print of colours
+ * that the shade does not name. */
+export function itemColors(item) {
+  const hex = itemHex(item);
+  if (hex) return { colors: [hex], print: false };
+  const shade = fold(item?.color);
+  const colors = [];
+  for (const word of shade.split(/[\s\-/,+·()]+/).filter(Boolean)) {
+    if (word === "и" || word === "с") continue;
+    const found = colorHex(word);
+    if (found && !colors.includes(found)) colors.push(found);
+  }
+  return { colors: colors.slice(0, 3), print: item?.color_category === "multi" && !colors.length };
+}
+
 /** «чёрный · еле видная бордовая клетка»: the category, then the shade as written (unless it only repeats it). */
 export function colorText(item) {
   const label = colorLabel(item?.color_category);
@@ -1190,6 +1206,8 @@ export function lookLines(look, items, picks = {}, weather = null) {
   // a thermal top under a hoodie or a sweater is a layer of its own; without one it is a base, so a tank and the
   // thermal top in one look are one or the other, never one over the other
   const armsCovered = look.entries.some((e) => e.item && !THERMO.test(fold(e.item.name)) && SLEEVES.test(fold(e.item.name)));
+  // and with a thermal top in the look no tank, top or tee is put out as a base at all: the thermal top is the base
+  const thermoBase = !armsCovered && look.entries.some((e) => e.item && thermoTop(byId.get(e.item.id) || e.item));
   look.entries.forEach((entry, index) => {
     const original = entry.item ? byId.get(entry.item.id) || entry.item : null;
     if (!original) {
@@ -1197,6 +1215,7 @@ export function lookLines(look, items, picks = {}, weather = null) {
       return;
     }
     const slot = thermoTop(original) && armsCovered ? "под верх" : slotOf(original);
+    if (thermoBase && slot === "база" && !thermoTop(original)) return;
     // two shirts are a choice too («хаки или чёрная рубашка»); a shirt under a sweatshirt is a layer
     const group = CHOICE_SLOTS.has(slot) ? slot : slot === "верх" ? `верх:${thingKind(original)}` : "";
     const same = group ? bySlot.get(group) : null;

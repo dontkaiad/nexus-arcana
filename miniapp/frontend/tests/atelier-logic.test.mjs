@@ -945,14 +945,22 @@ test("a thermal top is a base of its own or goes under a hoodie, never under a t
   const all = [cargo, tank, thermoTop, leggings, first, hoodie];
   const open = { title: "Город, холод", entries: [cargo, tank, first, thermoTop].map((i) => ({ item: i })) };
   const lines = lookLines(open, all);
-  const base = lines.find((l) => l.slot === "база");
-  assert.equal(base.shown.id, 15);
-  assert.ok(base.merged && base.alternatives.some((a) => a.id === 65));      // one or the other
-  assert.equal(lines.filter((l) => l.shown?.id === 65).length, 0);
+  const bases = lines.filter((l) => l.slot === "база");
+  assert.deepEqual(bases.map((l) => [l.shown.id, l.options.map((o) => o.id)]), [[65, [65]]]);   // the thermal top alone
+  assert.ok(!lines.some((l) => l.shown?.id === 15));
   assert.deepEqual(swapOptions(thermoTop, all).map((i) => i.id), [65]);      // a tank never stands in for it
   const under = { title: "Город", entries: [cargo, thermoTop, hoodie].map((i) => ({ item: i })) };
   assert.deepEqual(lookLines(under, all).map((l) => [l.slot, l.shown.id]), [["низ", 7], ["под верх", 65], ["верх", 154]]);
   const cold = lookLines(open, all, {}, weatherRule({ temp: -6, kind: "cloudy", code: 3 }));
   assert.ok(cold.some((l) => l.added && l.shown.id === 66 && l.slot === "под низ"));
   assert.ok(!lookLines(open, all, {}, weatherRule({ temp: 1, kind: "cloudy", code: 3 })).some((l) => l.shown?.id === 66));
+});
+
+test("a two-tone thing has a circle of its colours; a print of unnamed colours has its own mark", async () => {
+  const { itemColors } = await import("../src/atelier/logic.js");
+  assert.deepEqual(itemColors({ color_category: "multi", color: "чёрно-белая" }).colors.length, 2);
+  assert.deepEqual(itemColors({ color_category: "multi", color: "петроль / кость (bone), пополам" }).colors, ["#0F5F63", "#EDE7DA"]);
+  assert.deepEqual(itemColors({ color_category: "multi", color: "яркий принт" }), { colors: [], print: true });
+  assert.deepEqual(itemColors({ color_category: "black", color: "" }), { colors: ["#0B0C0A"], print: false });
+  assert.deepEqual(itemColors({ color: "" }), { colors: [], print: false });
 });
