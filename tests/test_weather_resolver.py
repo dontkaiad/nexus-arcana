@@ -1,7 +1,7 @@
 """issue #70: смена локации должна обновлять город в Mini App.
 
 Резолвер (PG-native):
-1. явный ключ city_{tg_id} побеждает fuzzy-скан (_memory_repo.find_by_exact_key);
+1. явный город (user_settings, get_user_city) побеждает fuzzy-скан;
 2. fuzzy-скан через find_recent — свежая запись (updated_at DESC) побеждает старую.
 """
 import pytest
@@ -16,17 +16,12 @@ def _mem(fact, key="", updated_at=""):
 
 @pytest.mark.asyncio
 async def test_explicit_city_key_overrides_fuzzy_scan():
-    """city_{tg_id} найден в find_by_exact_key → find_recent не вызывается."""
+    """Явный город найден (get_user_city) → find_recent не вызывается."""
     from miniapp.backend.routes import weather
-
-    async def fake_find_by_exact_key(key, user_id="", page_size=1):
-        if key == "city_42":
-            return [_mem("Питер", key=key)]
-        return []
 
     find_recent = AsyncMock(side_effect=AssertionError("find_recent не должен вызываться при override"))
 
-    with patch.object(weather._memory_repo, "find_by_exact_key", fake_find_by_exact_key), \
+    with patch.object(weather, "get_user_city", AsyncMock(return_value="Питер")), \
          patch.object(weather._memory_repo, "find_recent", find_recent):
         city = await weather._resolve_city_from_memory(42, "")
 
@@ -39,9 +34,6 @@ async def test_fuzzy_scan_sorts_by_updated_at_desc():
     """find_recent вызывается с правильными параметрами; более свежая запись (updated_at DESC) побеждает."""
     from miniapp.backend.routes import weather
 
-    # find_by_exact_key не находит override
-    async def no_override(key, user_id="", page_size=1):
-        return []
 
     # find_recent возвращает «Москва» раньше «Питер» в списке,
     # но Питер новее — после сортировки по updated_at DESC он должен победить
@@ -57,7 +49,7 @@ async def test_fuzzy_scan_sorts_by_updated_at_desc():
         captured["page_size"] = page_size
         return memories
 
-    with patch.object(weather._memory_repo, "find_by_exact_key", no_override), \
+    with patch.object(weather, "get_user_city", AsyncMock(return_value="")), \
          patch.object(weather._memory_repo, "find_recent", fake_find_recent):
         city = await weather._resolve_city_from_memory(42, "user-x")
 

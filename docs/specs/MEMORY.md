@@ -318,9 +318,8 @@ exception — it stays owner-wide (inline, latency-sensitive, read-only hint).
 1. Exact key — `find_by_exact_key(key, user_id, page_size)`:
    `key_name == key` (strict equality), `is_current=True`,
    `is_archived=False`, sorted by `updated_at desc`. Actual calls:
-   `tz_{tg_id}` (timezone — `core/shared_handlers.py`,
-   `nexus/handlers/tasks.py`, `miniapp/.../weather.py`),
-   `budget_payday` (`nexus/handlers/finance.py`).
+   `budget_payday` (`nexus/handlers/finance.py`). The timezone and the city are not read from here: they live in `user_settings`
+   (#421, `core/location.py`).
 2. Substring search — `search(terms, scope, user_id, page_size, match_all)`:
    `ILIKE %term%` over `fact_text`, `key_name`, `related_to` (AND over terms
    with `match_all=True`); activity filter (`is_current=True`,
@@ -430,8 +429,8 @@ name-matcher) → `search`.
   through `_find_pages_by_hint` since #202) **and** by scope (keeps a scope
   match OR `global`), returns a text block "Контекст из памяти:". Called by
   `arcana/handlers/sessions.py`, `clients.py`, `rituals.py`.
-- Auto-save: `core/location.py:set_user_location` (`tz_`/`city_` on a
-  resolved location) — the sole location writer (ADR-0016). It used to be
+- Auto-save: `core/location.py:set_user_location` (the zone and the city
+  go to `user_settings`, not to Memory, #421) — the sole location writer (ADR-0016). It used to be
   double-called from `core/classifier.py`'s `timezone_update` branch
   together with a separate raw-text `save_memory()`, producing two
   uncoordinated rows from one message; the duplicate call was removed.

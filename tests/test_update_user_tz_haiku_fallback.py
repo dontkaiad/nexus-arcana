@@ -33,17 +33,17 @@ async def test_niche_city_syncs_both_tz_and_city_via_haiku():
 
     loc.invalidate_tz_cache(555)
     msg = _msg(555)
-    upsert = AsyncMock(return_value=("1", True))
+    put = AsyncMock()
     haiku = AsyncMock(return_value='{"offset":8,"city":"Ulaanbaatar","confident":true}')
 
-    with patch.object(loc.PgMemoryRepo, "upsert", upsert), \
+    with patch.object(loc.pg_settings_repo, "set_fields", put), \
+         patch.object(loc.pg_settings_repo, "get", AsyncMock(return_value=None)), \
          patch.object(loc.PgMemoryRepo, "find_by_exact_key", AsyncMock(return_value=[])), \
          patch.object(loc, "_invalidate_weather_cache"), \
          patch.object(tasks_mod, "ask_claude", haiku):
         await tasks_mod._update_user_tz(msg, "я в улан-баторе", user_id="u-9")
 
-    written = {c.kwargs["key"]: c.kwargs["fact"] for c in upsert.call_args_list}
-    assert written == {"tz_555": "8", "city_555": "Ulaanbaatar"}
+    put.assert_awaited_once_with(555, user_id="u-9", offset=8, city="Ulaanbaatar")
     msg.answer.assert_awaited_once()
     assert "Пояс UTC+8" in msg.answer.await_args.args[0]
 
@@ -54,16 +54,17 @@ async def test_unclear_location_asks_for_clarification_and_writes_nothing():
 
     loc.invalidate_tz_cache(556)
     msg = _msg(556)
-    upsert = AsyncMock(return_value=("1", True))
+    put = AsyncMock()
     haiku = AsyncMock(return_value='{"offset":null,"city":null,"confident":false}')
 
-    with patch.object(loc.PgMemoryRepo, "upsert", upsert), \
+    with patch.object(loc.pg_settings_repo, "set_fields", put), \
+         patch.object(loc.pg_settings_repo, "get", AsyncMock(return_value=None)), \
          patch.object(loc.PgMemoryRepo, "find_by_exact_key", AsyncMock(return_value=[])), \
          patch.object(loc, "_invalidate_weather_cache"), \
          patch.object(tasks_mod, "ask_claude", haiku):
         await tasks_mod._update_user_tz(msg, "я где-то там", user_id="u-9")
 
-    upsert.assert_not_awaited()
+    put.assert_not_awaited()
     msg.answer.assert_awaited_once()
     assert "не распознан" in msg.answer.await_args.args[0].lower()
     assert "остался прежним" in msg.answer.await_args.args[0].lower()
@@ -77,16 +78,17 @@ async def test_haiku_infra_failure_keeps_zone_and_says_it_did_not_understand():
 
     loc.invalidate_tz_cache(557)
     msg = _msg(557)
-    upsert = AsyncMock(return_value=("1", True))
+    put = AsyncMock()
     haiku = AsyncMock(side_effect=RuntimeError("network down"))
 
-    with patch.object(loc.PgMemoryRepo, "upsert", upsert), \
+    with patch.object(loc.pg_settings_repo, "set_fields", put), \
+         patch.object(loc.pg_settings_repo, "get", AsyncMock(return_value=None)), \
          patch.object(loc.PgMemoryRepo, "find_by_exact_key", AsyncMock(return_value=[])), \
          patch.object(loc, "_invalidate_weather_cache"), \
          patch.object(tasks_mod, "ask_claude", haiku):
         await tasks_mod._update_user_tz(msg, "я в нарнии", user_id="u-9")
 
-    upsert.assert_not_awaited()
+    put.assert_not_awaited()
     msg.answer.assert_awaited_once()
     reply = msg.answer.await_args.args[0]
     assert "не получилось разобрать" in reply.lower() and "остался прежним" in reply.lower()

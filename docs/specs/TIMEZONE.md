@@ -1,14 +1,16 @@
 # TIMEZONE — what happens to times when the owner changes time zone
 
-Code conforms to: `96ffea98` (+ this change: #387, ADR-0052). Update this spec in the same PR that changes the rule for one-off or recurring
+Code conforms to: `96ffea98` (+ this change: #387, ADR-0052; #421). Update this spec in the same PR that changes the rule for one-off or recurring
 records, the way a zone is shown, or the paths that change a zone.
 
 > Contract, not snapshot. Which categories and columns exist is owned by the code; this document states the rule and where it lives.
 
 ## Model
 
-- The owner's zone is a whole-hour offset stored as the Memory fact `tz_<tg_id>`. Read it only through `core.location.get_user_tz`, write it
-  only through `core.location.set_user_location`; every telegram account of the same `user_id` carries the same offset.
+- The owner's zone is a whole-hour offset and her city is a name; both live in the `user_settings` table, one row per telegram account (`tg_id`),
+  the owner key `user_id` beside it (#421, ADR-0058 section 7). They are not facts of Memory. Read the zone only through `core.location.get_user_tz`
+  (the city through `get_user_city`), write both only through `core.location.set_user_location`; a change goes to every telegram account of the
+  same `user_id` (`core/tz_change.py`), so they carry the same offset.
 - `tasks.reminder`, `tasks.deadline`, `works.reminder`, `works.deadline` are `timestamptz`: an instant. A recurring record is read as a wall
   clock («16:00 every day») in the owner's zone at the time of reading.
 - `tasks.tz_offset` and `works.tz_offset` (SmallInteger, nullable): the zone, in whole hours from UTC, in which the time of the record was set.
@@ -59,4 +61,5 @@ all-day date: nothing is added.
 `core/tz_display.py`, `core/tz_change.py`, `core/location.py`, `nexus/handlers/tasks.py` (`_update_user_tz`, `_format_task_dates`),
 `nexus/repos/pg_tasks_repo.py` (`_rebase_tz_sync`, stamping in `_create_sync` / `_set_props_sync`), `arcana/repos/pg_works_repo.py` (`_rebase_tz_sync`,
 `_origin_tz`), `miniapp/backend/routes/weather.py` (`set_weather_city`), `miniapp/backend/_helpers.py` (`time_origin`),
-`alembic/versions/d4f6a8c0e2b3_tz_offset_origin.py`, `tests/test_tz_change.py`.
+`alembic/versions/d4f6a8c0e2b3_tz_offset_origin.py`, `core/repos/pg_settings_repo.py`, `core/repos/settings_table.py`,
+`alembic/versions/a7c9e1b3d5f2_user_settings.py`, `scripts/settings_move.py`, `tests/test_tz_change.py`, `tests/test_settings_move.py`.

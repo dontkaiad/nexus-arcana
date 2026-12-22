@@ -8,8 +8,12 @@
 
 Теперь:
 - ОДИН writer  — `set_user_location()`: пишет ОБА поля синхронно + чистит кеш;
-- ОДИН reader  — `get_user_tz()`: TTL-кеш + ключ `tz_{tg_id}`;
+- ОДИН reader  — `get_user_tz()`: TTL-кеш + таблица `user_settings` (#421);
 - ОДИН справочник город→offset — `CITY_TZ` (+ `resolve_offset`).
+
+Пояс и город живут в `user_settings`, не в Памяти (#421, ADR-0058 раздел 7). Пока строки не перенесены скриптом
+`scripts/settings_move.py`, читатели берут старую строку Памяти `tz_{tg_id}` / `city_{tg_id}` как запасной путь; писатель
+пишет только в таблицу. Запасной путь уходит вместе с шагом 4 эпика #418.
 
 Все ЯВНЫЕ пути ввода локации (текст боту, /tz, мини-апп set city) идут через
 них. Инцидентное упоминание города в заметке tz НЕ меняет — это остаётся
@@ -23,6 +27,7 @@ import time
 from datetime import datetime, timedelta, timezone
 from typing import Dict, Optional, Tuple
 
+from core.repos import pg_settings_repo
 from core.repos.pg_memory_repo import PgMemoryRepo
 
 logger = logging.getLogger("core.location")
@@ -156,13 +161,12 @@ def _cache_offset(uid: int, offset: int) -> None:
 
 
 async def get_user_tz(tg_id: int) -> int:
-    """ЕДИНСТВЕННЫЙ reader tz. TTL-кеш + чтение ключа `tz_{tg_id}` из памяти.
-    Дефолт 3 (МСК), если ничего не сохранено / не парсится."""
+    """ЕДИНСТВЕННЫЙ reader tz. TTL-кеш + таблица `user_settings` (#421); пока строка не перенесена — старый ключ
+    `tz_{tg_id}` Памяти. Дефолт 3 (МСК), если ничего не сохранено / не парсится."""
     ts = _tz_cached_at.get(tg_id)
     if ts is not None and tg_id in _tz_offsets and (time.monotonic() - ts) < _TZ_TTL:
         return _tz_offsets[tg_id]
-    mems = await PgMemoryRepo().find_by_exact_key(f"tz_{tg_id}")
-    stored = mems[0].fact if mems else None
+    stored = await get_stored_tz(tg_id)
     if stored:
         try:
             offset = int(stored)
@@ -173,11 +177,25 @@ async def get_user_tz(tg_id: int) -> int:
     return 3
 
 
+async def get_stored_tz(tg_id: int, user_id: str = "") -> str:
+    """The stored offset as text (`"5"`), empty when none: for a reader that wants the raw value (the weather debug screen).
+    Settings table first, the old memory row second (until `scripts/settings_move.py` has moved it)."""
+    row = await pg_settings_repo.get(tg_id)
+    if row is not None and row.utc_offset is not None:
+        return str(row.utc_offset)
+    mems = await PgMemoryRepo().find_by_exact_key(f"tz_{tg_id}", user_id)
+    return (mems[0].fact or "") if mems else ""
+
+
 async def get_user_city(tg_id: int, user_id: str) -> str:
-    """The city the owner set (bot text, /tz, Mini App): the exact keys `city_{tg_id}` / `location_{tg_id}` only.
-    No scan over facts (the weather widget does that as a fallback): a guess here would be read as «where she is»."""
+    """The city the owner set (bot text, /tz, Mini App): the settings row, else the old exact keys `city_{tg_id}` /
+    `location_{tg_id}` of memory (until `scripts/settings_move.py` has moved them). No scan over facts (the weather widget
+    does that as a fallback): a guess here would be read as «where she is»."""
     if not user_id:
         return ""
+    row = await pg_settings_repo.get(tg_id)
+    if row is not None and (row.city or "").strip():
+        return row.city.strip()
     for key in (f"city_{tg_id}", f"location_{tg_id}"):
         mems = await PgMemoryRepo().find_by_exact_key(key, user_id)
         if mems and mems[0].fact:
@@ -220,25 +238,13 @@ async def set_user_location(
     city: Optional[str] = None,
     user_id: str = "",
 ) -> Optional[int]:
-    """ЕДИНСТВЕННЫЙ writer локации. Пишет `tz_` и/или `city_` СИНХРОННО +
+    """ЕДИНСТВЕННЫЙ writer локации. Пишет пояс и/или город в `user_settings` СИНХРОННО +
     обновляет кеш. `offset=None` → tz_ НЕ трогаем (город вне справочника —
-    graceful, погода всё равно получит city_). Возвращает записанный offset."""
-    repo = PgMemoryRepo()
-    if offset is not None:
-        # category="Настройки" не входит в core/memory.py:CATEGORIES (15
-        # canonical значений) — тот же класс бага, что и "⭐ Предпочтения"
-        # у city (#184). Ближайший подходящий существующий бакет — 🏠 Быт.
-        await repo.upsert(
-            fact=str(offset), key=f"tz_{tg_id}", category="🏠 Быт",
-            scope="global", source="auto", user_id=user_id,
-        )
-        _cache_offset(tg_id, offset)  # свой процесс — обновляем кеш сразу
-    if city:
-        await repo.upsert(
-            fact=city, key=f"city_{tg_id}", category="🛒 Предпочтения",
-            scope="nexus", source="auto", user_id=user_id,
-        )
+    graceful, погода всё равно получит город). Возвращает записанный offset."""
     if offset is not None or city:
+        await pg_settings_repo.set_fields(tg_id, user_id=user_id, offset=offset, city=city)
+        if offset is not None:
+            _cache_offset(tg_id, offset)  # свой процесс — обновляем кеш сразу
         _invalidate_weather_cache(tg_id)
     return offset
 

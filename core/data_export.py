@@ -95,7 +95,7 @@ ENTITY_OF: Dict[str, str] = {
     "debts": "finance", "goals": "finance",
     "clients": "arcana", "sessions": "arcana", "rituals": "arcana", "grimoire_entries": "arcana",
     "booking": "booking", "booking_availability": "booking", "booking_block": "booking", "booking_meeting_type": "booking",
-    "core_identity": "identity", "body_measurements": "atelier",
+    "core_identity": "identity", "user_settings": "identity", "body_measurements": "atelier",
 }
 for _t in SHARED - {"note_tags"}:
     ENTITY_OF[_t] = "reference"

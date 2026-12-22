@@ -611,7 +611,7 @@ cushion is its own table (CUSHION.md); the migration backfills the other
   (`nexus/handlers/finance.py:_period_bounds`, `_today`, `_check_budget_limit`,
   `_period_spending`, `build_budget_message`, transaction dates) likewise take
   a `tz_offset` resolved from `core.location.get_user_tz(tg_id)`; `_MOSCOW_TZ` /
-  default `3` is the fallback when a user has no `tz_{tg_id}` fact. `payday` is
+  default `3` is the fallback when a user has no stored zone (`user_settings`). `payday` is
   read from Memory key `budget_payday` (`_budget_payday`, default `1`).
 - **Debts are sourced from the `debts` table**, not Memory; only
   `kind='i_owe'`, and only `monthly_payment > 0` contributes to the daily

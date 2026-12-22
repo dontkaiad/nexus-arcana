@@ -12,6 +12,7 @@ from fastapi import APIRouter, Body, Depends
 
 from core.claude_client import ask_claude
 from core.config import config
+from core.location import get_stored_tz, get_user_city
 from core.repos.pg_memory_repo import PgMemoryRepo
 from core.user_manager import get_user_id
 
@@ -355,19 +356,17 @@ def _extract_city_from_text(text: str) -> Optional[str]:
 async def _resolve_city_from_memory(tg_id: int, user_id: str) -> Optional[str]:
     """Ищем город в Памяти (PG): exact-key override → fuzzy-скан find_recent.
 
-    issue #70: сначала проверяем явные ключи city_{tg_id} / location_{tg_id}
-    (override от POST /api/weather/city), потом — full scan с сортировкой по
+    issue #70: сначала проверяем город, который она назвала сама (user_settings;
+    override от POST /api/weather/city), потом — full scan с сортировкой по
     updated_at DESC, чтобы свежая запись побеждала старую.
     """
-    # 1) Явный override (точный матч, не ilike)
-    for key in (f"city_{tg_id}", f"location_{tg_id}"):
-        mems = await _memory_repo.find_by_exact_key(key, user_id)
-        if mems:
-            raw = mems[0].fact
-            city = _extract_city_from_text(raw) or _normalize_city(raw)
-            if city:
-                logger.info("resolve_city[%s]: override key=%s → %s", tg_id, key, city)
-                return city
+    # 1) Явный override: город, который она назвала сама (user_settings, #421)
+    raw = await get_user_city(tg_id, user_id)
+    if raw:
+        city = _extract_city_from_text(raw) or _normalize_city(raw)
+        if city:
+            logger.info("resolve_city[%s]: override → %s", tg_id, city)
+            return city
 
     # 2) Full scan актуальных записей юзера
     memories_list = await _memory_repo.find_recent(
@@ -425,8 +424,7 @@ async def weather_without_tip(tg_id: int) -> Optional[dict]:
         return {k: cached[k] for k in keep if k in cached}
     user_id = (await get_user_id(tg_id)) or ""
     found = await _resolve_city_from_memory(tg_id, user_id)
-    tz_mems = await _memory_repo.find_by_exact_key(f"tz_{tg_id}", user_id)
-    tz_raw = tz_mems[0].fact if tz_mems else ""
+    tz_raw = await get_stored_tz(tg_id, user_id)
     by_tz = TZ_TO_CITY.get((tz_raw or "Europe/Moscow").strip(), "Moscow")
     # a memory fact often comes whole («Кай: живёт в Санкт-Петербурге»): a known city inside it is the city; when
     # nothing geocodes, the time zone's city stands in, so the screen gets the weather without a model call
@@ -469,8 +467,7 @@ async def weather_debug(tg_id: int = Depends(current_user_id)) -> dict:
     """wave8.11: диагностика — показывает откуда резолвится город."""
     user_id = (await get_user_id(tg_id)) or ""
     resolved = await _resolve_city_from_memory(tg_id, user_id)
-    tz_mems = await _memory_repo.find_by_exact_key(f"tz_{tg_id}", user_id)
-    tz_raw = tz_mems[0].fact if tz_mems else ""
+    tz_raw = await get_stored_tz(tg_id, user_id)
     return {
         "tg_id": tg_id,
         "user_id": user_id,
@@ -491,8 +488,7 @@ async def get_weather(tg_id: int = Depends(current_user_id)) -> dict:
         city = await _resolve_city_from_memory(tg_id, user_id)
         source = "memory"
         if not city:
-            tz_mems = await _memory_repo.find_by_exact_key(f"tz_{tg_id}", user_id)
-            tz_raw = tz_mems[0].fact if tz_mems else ""
+            tz_raw = await get_stored_tz(tg_id, user_id)
             tz = (tz_raw or "Europe/Moscow").strip()
             city = TZ_TO_CITY.get(tz, "Moscow")
             source = f"tz_fallback({tz})"

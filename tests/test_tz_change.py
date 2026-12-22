@@ -49,6 +49,7 @@ def _env():
         c.execute(text("DELETE FROM tasks WHERE user_id LIKE 'test-tz-change-%'"))
         c.execute(text("DELETE FROM works WHERE user_id LIKE 'test-tz-change-%'"))
         c.execute(text("DELETE FROM memories WHERE user_id LIKE 'test-tz-change-%'"))
+        c.execute(text("DELETE FROM user_settings WHERE user_id LIKE 'test-tz-change-%'"))
     loc.invalidate_tz_cache()
 
 
@@ -262,8 +263,11 @@ async def test_change_rearms_jobs_and_writes_zone_for_every_account_of_the_owner
     loc.invalidate_tz_cache()
     assert await loc.get_user_tz(TG_A) == 5 and await loc.get_user_tz(TG_A2) == 5
     with get_engine().connect() as c:
-        keys = {r[0] for r in c.execute(text("SELECT key_name FROM memories WHERE user_id=:u"), {"u": OWNER})}
-    assert keys == {f"tz_{TG_A}", f"city_{TG_A}", f"tz_{TG_A2}"}          # the city belongs to the account that asked
+        rows = {r[0]: (r[1], r[2]) for r in c.execute(
+            text("SELECT tg_id, utc_offset, city FROM user_settings WHERE user_id=:u"), {"u": OWNER})}
+        in_memory = c.execute(text("SELECT count(*) FROM memories WHERE user_id=:u AND key_name ~ '^(tz|city)_'"), {"u": OWNER}).scalar()
+    assert rows == {TG_A: (5, "Екатеринбург"), TG_A2: (5, None)}        # the city belongs to the account that asked
+    assert in_memory == 0                                               # nothing of the zone is written to memory any more
 
 
 # ── one path: bot, /tz, Mini App ──────────────────────────────────────────────
