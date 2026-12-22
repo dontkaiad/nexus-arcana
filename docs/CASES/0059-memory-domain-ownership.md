@@ -2,7 +2,8 @@
 
 - **Status:** Accepted
 - **Relates to:** ADR-0057 (clients leave the monorepo), ADR-0058 (the memory model), ADR-0033 (cats read API),
-  ADR-0045 and ADR-0055 (the Atelier and appearance routing), ADR-0040 (MCP practice), epic #377 (harness), epic #418
+  ADR-0045 and ADR-0055 (the Atelier and appearance routing), ADR-0040 (MCP practice), epic #377 (harness), epic #418,
+  ADR-0063 (modules on the Today screen)
 - **Epic:** #418
 
 ## Context

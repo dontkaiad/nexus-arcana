@@ -1,0 +1,51 @@
+# ADR-0063: One Today screen over many modules
+
+- **Status:** Accepted; the contract is a draft until the first module (the Atelier) is connected
+- **Date:** 2026-12-22
+- **Relates to:** ADR-0057 (clients leave the monorepo), ADR-0059 (one home per domain), ADR-0025 (offline write queue),
+  ADR-0043 (reminder engine), epic #377 (harness), epic #415
+- **Code:** none yet
+
+## Context
+
+The owner's apps each know something about her day: the cat app knows that food runs out, the Atelier knows the care steps
+for the evening, the job-hunter agent has cards waiting for a decision, Arcana has a spread to finish. Opening five apps to
+learn what to do now does not work, above all with ADHD. Copying this data into Nexus gives two truths: a step ticked in one
+place stays open in the other.
+
+ADR-0059 answers who owns the facts. This one answers how the owner sees and does the work of every module in one place.
+
+## Decision
+
+1. **Nexus is the brain and the one screen; a module is the home of its data.** Today asks every live module what it has for
+   the day and shows it next to the core's own tasks.
+2. **A tick on Today is written in the module.** Nexus passes the action on and shows the module's answer. It keeps no state
+   of a module's item. A tick made in the module's own app is seen on Today the same way.
+3. **One contract for all modules:**
+   - *read*: the items of a day. An item has an id, a kind (`task`, `steps`, `purchase`, `decision`; extensible), a title, a
+     time or a part of the day or neither, the steps with their state when there are any, the actions it accepts, and a
+     link that opens it in the module;
+   - *act*: item id, step id when there is one, the action (`done`, `undo`), the day it is for, and an idempotency key. A
+     double tap or a retry counts once.
+4. **Kinds decide the look, not the module.** Nexus draws a kind it knows; a new module needs no new screen code. An unknown
+   kind is drawn as a title with a link.
+5. **A pile is one line.** Many cards to review come as one `decision` item with a count and a link («N cards to review»),
+   never as N lines. The module's own screen is where they are worked through.
+6. **A module that does not answer never breaks Today.** Its last known items are shown with their time, a tick waits in the
+   queue (ADR-0025) with its day and key, and the rest of the screen works. A module has a short timeout.
+7. **Agents use the same contract** through the core, with the audiences of their token. Items of Arcana carry no client
+   data outside Arcana.
+8. **A module works alone.** Its own app and its other users (the cat sitter) do not depend on Nexus.
+9. **A new module** is a row in `domains` (ADR-0059), a token and these endpoints.
+
+## Alternatives rejected
+
+- **Copy module items into core tasks and sync.** Two writers of one state; repeats, snoozes and undo would have to be kept
+  equal on both sides.
+- **Links only.** Honest and cheap, but the owner still has to visit every app for a two-second tick.
+- **Embed the modules' pages.** Five designs and five loading states on one screen, and nothing can be sorted by time.
+
+## Open
+
+- Who sends reminders of a module's items. The owner is not happy with notifications as they are; this is decided together
+  with their review. Until then a module keeps its own, and an item must not be announced twice.

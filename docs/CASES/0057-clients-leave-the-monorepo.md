@@ -1,9 +1,10 @@
 # ADR-0057: Arcana, Zarya and the Atelier leave the monorepo as clients of the Nexus core
 
-- **Status:** Accepted
+- **Status:** Accepted, amended 2026-12-22 (cats, order of the moves, Arcana without the core; see «Amendment»)
 - **Amends:** ADR-0002 (modular monolith with a shared kernel), ADR-0045 («a separate service» rejected), epic #377
   (principle 8: a new domain plugs in as a module)
 - **Epic:** #415
+- **See also:** ADR-0059 (who owns which facts), ADR-0063 (modules on the Today screen)
 - **Code:** none yet; each step is an issue of the epic
 
 ## Context
@@ -58,3 +59,21 @@
 - Foreign keys across domains (a work that points at a client) become ids resolved over the API.
 - Single-pane views (the agenda) read core deeds; client-specific detail is fetched from the client.
 - Each client move carries a data migration with a dump before it and a dry run first.
+
+## Amendment 2026-12-22
+
+Where this section and the text above disagree, this section is right.
+
+1. **Cats leave the core too.** The cat app already lives in its own repository, but its data (cards, facts, health, the
+   care schedule, what the sitter sees) is stored here and served to it (ADR-0033). The data moves to the cat app and the
+   direction turns: Nexus asks the cat app. The cats screen of the Mini App goes away; care appears on Today (ADR-0063).
+   Food and litter that run out are the cat app's needs, shown among purchases. A message about a cat sent to the bot is
+   still understood here and handed to the cat app. The sitter must not notice the move: the sitter's view is compared
+   before and after it.
+2. **Order:** the shared library → the Atelier → cats → Zarya → Arcana. The Atelier goes before Zarya: the owner needs it
+   sooner, and its read and write routes already exist (ADR-0055, ADR-0060). One move at a time, as before.
+3. **Arcana works without the core.** It may later serve other practitioners (#355), who have no Nexus. So Arcana keeps its
+   own timezone, calendar, reminders and people it works with, and Nexus is an optional connection. For the owner it is
+   connected. Nothing of a SaaS (sign-up, billing, plans) is built in this epic; it only must not be made impossible.
+4. **The switch between Nexus and Arcana stays:** one tap, a shared login, the same day/night transition. Separate code and
+   database are not visible to the owner.
