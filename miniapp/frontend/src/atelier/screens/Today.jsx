@@ -46,7 +46,8 @@ function TodayLook({ looks, items, weather, day, changed, onOpen }) {
     setError(""); setWorn(false); setPicks({});
     const season = seasonOf();
     try {
-      let result = await api(`/looks/random${randomLookQuery({ scenario: nextScenario, season, weather: code, gap: 7 })}`);
+      const temp = typeof weather?.temp === "number" ? weather.temp : null;
+      let result = await api(`/looks/random${randomLookQuery({ scenario: nextScenario, season, weather: code, gap: 7, temp })}`);
       let weatherKept = Boolean(code);
       if (!result.look && code) {
         result = await api(`/looks/random${randomLookQuery({ scenario: nextScenario, season, gap: 7 })}`);
@@ -54,7 +55,7 @@ function TodayLook({ looks, items, weather, day, changed, onOpen }) {
       }
       if (result.look) { setState({ look: result.look, note: randomLookNote(result), fallback: false, weatherKept }); return; }
       // every look that fits needs something to buy: take one anyway, its missing things are replaced from the wardrobe
-      const pool = fittingLooks(looks, { season, weather: code, scenario: nextScenario });
+      const pool = fittingLooks(looks, { season, weather: code, scenario: nextScenario, temp });
       const chosen = pool.length ? pool[Math.floor(Math.random() * pool.length)] : null;
       const none = nextScenario ? `Образа с поводом «${nextScenario}» нет. Добавь его в разделе «Гардероб» → «Образы».` : randomLookNote(result);
       setState({ look: chosen, note: chosen ? "Чего нет, заменила похожим из твоего." : none, fallback: true, weatherKept: false });
@@ -87,7 +88,7 @@ function TodayLook({ looks, items, weather, day, changed, onOpen }) {
   }
   return (
     <section className="today-block" aria-label="Что надеть">
-      <SectionTitle aside={code ? <span className="meta">{state.weatherKept ? `по погоде: ${WEATHERS[code]}` : "под погоду образа нет"}</span> : null}>Что надеть</SectionTitle>
+      <SectionTitle aside={code ? <span className="meta">{state.weatherKept ? `по погоде: ${WEATHERS[code]}` : "вещи подстроены под погоду"}</span> : null}>Что надеть</SectionTitle>
       <div className="chips scroll-x" role="group" aria-label="Повод, если нужен">
         {OCCASIONS.map((word) => (
           <button type="button" key={word} className="chip" aria-pressed={scenario === word}

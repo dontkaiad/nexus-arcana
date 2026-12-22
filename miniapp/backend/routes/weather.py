@@ -331,7 +331,13 @@ def _extract_city_from_text(text: str) -> Optional[str]:
     if ":" in t:
         tail = t.split(":", 1)[1].strip()
         if tail:
-            return _normalize_city(tail)
+            # «город: СПб» is the city itself; «Кай: живёт в Санкт-Петербурге» is a sentence to read on
+            known = _city_in_text(tail)
+            if known:
+                return known
+            if len(tail.split()) <= 2:
+                return _normalize_city(tail)
+            t = tail
     # «живу в СПб» / «сейчас в Питере»
     words = t.split()
     for i, w in enumerate(words[:-1]):
@@ -367,6 +373,13 @@ async def _resolve_city_from_memory(tg_id: int, user_id: str) -> Optional[str]:
     memories_list = await _memory_repo.find_recent(
         is_current=True, user_id=user_id, page_size=200
     )
+
+    # «живу в Питере» / «Кай живёт в Санкт-Петербурге» — the newest such fact names where she lives; a city she only
+    # likes or visits («любит Казань», «часто бывает в Москве») never wins over it
+    lives = _lives_in(memories_list)
+    if lives:
+        logger.info("resolve_city[%s]: lives in → %s", tg_id, lives)
+        return lives
 
     logger.info("resolve_city[%s]: scanning %d memory records", tg_id, len(memories_list))
 
@@ -422,6 +435,23 @@ async def weather_without_tip(tg_id: int) -> Optional[dict]:
         if data:
             return {k: data[k] for k in keep if k in data}
     logger.warning("atelier weather[%s]: no city geocoded", tg_id)
+    return None
+
+
+_LIVES = re.compile(r"(^|\W)(живу|живёт|живет|живём|живем|проживает|проживаю)(\W|$)", re.IGNORECASE)
+
+
+def _lives_in(memories: List[Any]) -> Optional[str]:
+    """The known city of the newest current fact about the owner herself (not a person or a cat of hers) that says
+    where she lives."""
+    own = (m for m in memories if m.fact and getattr(m, "person_id", None) is None and getattr(m, "cat_id", None) is None
+           and getattr(m, "review_status", "confirmed") != "rejected")
+    facts = sorted((m for m in own if _LIVES.search(m.fact)),
+                   key=lambda m: str(m.updated_at or ""), reverse=True)
+    for mem in facts:
+        city = _city_in_text(mem.fact.split(":", 1)[-1])
+        if city:
+            return city
     return None
 
 

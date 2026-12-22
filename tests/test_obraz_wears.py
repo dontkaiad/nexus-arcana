@@ -134,6 +134,22 @@ def test_filters_by_occasion_season_and_weather():
     assert {pick(scenario="")["matching"]} == {3}
 
 
+def test_a_look_whose_weather_names_degrees_fits_by_the_temperature():
+    assert wears.temp_range("от 0 до -5") == (-5, 0)
+    assert wears.temp_range("от +12 до +3") == (3, 12)
+    assert wears.temp_range("−10 и ниже") == (-99, -10)
+    assert wears.temp_range("мороз") is None
+    a, b, c = make(name="Карго"), make(name="Свитшот"), make(name="Дублёнка")
+    near_zero = look("Город", [a], weather="от 0 до -5")
+    mild = look("Прохлада", [b], weather="от +12 до +3")
+    frost = look("Мороз", [c], weather="-10 и ниже")
+    pick = lambda **kw: wears.random_look(MARK, TODAY, rng=random.Random(1), **kw)
+    assert pick(weather="cool", temp=1)["look"]["id"] == near_zero["id"]          # +1 is a degree off «0…−5»
+    assert pick(weather="cool", temp=8)["look"]["id"] == mild["id"]
+    assert pick(weather="cold", temp=-14)["look"]["id"] == frost["id"]
+    assert pick(weather="cool", temp=30)["look"] is None
+
+
 def test_a_look_with_things_to_buy_is_not_offered():
     owned, wanted = make(name="Карго"), make(name="Ботинки", state="wishlist")
     look("Урбекс", [owned, wanted], scenario="урбекс")

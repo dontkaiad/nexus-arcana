@@ -32,6 +32,31 @@ WEATHER = {
     "rain": ("дожд", "ливн", "сыро", "слякот"),
 }
 
+_DEGREES = re.compile(r"([+-]?)\s*(\d{1,2})(?!\d)")
+TEMP_SLACK = 1                  # a degree either side of a look's range still fits it
+
+
+def temp_range(text: Any) -> Optional[tuple]:
+    """A look's temperatures from its own words: «от 0 до -5» → (-5, 0), «-10 и ниже» → (-99, -10), «+20 и выше» →
+    (20, 99), one figure alone → three degrees around it. None when the text names no degrees."""
+    t = _fold(text).replace("−", "-").replace("–", "-")
+    nums = [int(sign + n) for sign, n in _DEGREES.findall(t)]
+    if not nums:
+        return None
+    if len(nums) >= 2:
+        return min(nums[:2]), max(nums[:2])
+    if "ниже" in t or "меньше" in t:
+        return -99, nums[0]
+    if "выше" in t or "больше" in t:
+        return nums[0], 99
+    return nums[0] - 3, nums[0] + 3
+
+
+def fits_temp(look: Dict[str, Any], temp: Optional[float]) -> bool:
+    found = temp_range(look.get("weather"))
+    return temp is not None and found is not None and found[0] - TEMP_SLACK <= temp <= found[1] + TEMP_SLACK
+
+
 _ENDING = re.compile(r"(ами|ями|ого|его|ому|ему|ыми|ими|ов|ев|ей|ой|ий|ый|ая|яя|ое|ее|ые|ие|ам|ям|ах|ях|ом|ем|ую|юю|"
                      r"ы|и|а|я|у|ю|е|о|ь|й)$")
 
@@ -173,22 +198,26 @@ def _mentions(look: Dict[str, Any], wanted: List[str], fields: Iterable[str]) ->
     return all(any(w.startswith(s) or (len(w) >= 4 and s.startswith(w)) for w in words) for s in wanted)
 
 
-def _matches(look: Dict[str, Any], scenario: List[str], season: Optional[str], weather: Optional[str]) -> bool:
+def _matches(look: Dict[str, Any], scenario: List[str], season: Optional[str], weather: Optional[str],
+             temp: Optional[float] = None) -> bool:
     # a look without seasons is not tied to one; an occasion or weather is matched only where the look names it
     if season and look["seasons"] and season not in look["seasons"]:
         return False
     if scenario and not _mentions(look, scenario, ("scenario", "title", "notes")):
         return False
     if weather:
+        # «от 0 до -5» in the look's weather is read as degrees; words («мороз», «тепло») still count
         text = " ".join(stems(" ".join(str(look.get(f) or "") for f in ("weather", "scenario", "notes"))))
-        if not any(word in text for word in WEATHER[weather]):
+        if not any(word in text for word in WEATHER[weather]) and not fits_temp(look, temp):
             return False
+    elif temp is not None and not fits_temp(look, temp):
+        return False
     return True
 
 
 def random_look(user_id: str, today: date, *, scenario: Optional[str] = None, season: Optional[str] = None,
                 weather: Optional[str] = None, gap: Optional[int] = None,
-                rng: Optional[random.Random] = None) -> Dict[str, Any]:
+                rng: Optional[random.Random] = None, temp: Optional[float] = None) -> Dict[str, Any]:
     """A look to wear, chosen at random among those that fit the filters and can be worn now.
 
     A look whose things were worn within `gap` days rests; when every fitting look rests, the one rested longest
@@ -200,7 +229,9 @@ def random_look(user_id: str, today: date, *, scenario: Optional[str] = None, se
     days = _gap(gap)
     wanted = stems(scenario or "")[:6]
     rng = rng or random.Random()
-    fitting = [look for look in repo.list_looks(user_id) if _matches(look, wanted, season, weather)]
+    if temp is not None and not -60 <= temp <= 60:
+        raise ValueError("bad temp")
+    fitting = [look for look in repo.list_looks(user_id) if _matches(look, wanted, season, weather, temp)]
     wearable = [look for look in fitting if _wearable(look)]
     worn = last_worn(user_id, {e["item"]["id"] for look in wearable for e in look["entries"] if e["item"]})
     since = today - timedelta(days=days)

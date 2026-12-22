@@ -452,6 +452,19 @@ async def test_the_atelier_weather_finds_the_city_inside_a_whole_memory_fact_and
     assert tried == ["Тучкоград где-то там", "Moscow"] and got is not None
 
 
+def test_where_she_lives_wins_over_a_city_she_likes_or_visits_and_a_person_s_city_never_counts():
+    from miniapp.backend.routes import weather as w
+    from core.repos.pg_memory_repo import Memory
+    facts = [Memory(id="1", fact="Кай: любит Казань как город", updated_at="2026-12-20"),
+             Memory(id="2", fact="Кай: часто бывает в Москве", updated_at="2026-12-21"),
+             Memory(id="3", fact="Пончик живёт в Сочи", updated_at="2026-12-22", person_id=7),
+             Memory(id="4", fact="Кай живёт в Санкт-Петербурге", updated_at="2026-12-19")]
+    assert w._lives_in(facts) == "Saint Petersburg"
+    assert w._lives_in(facts[:3]) is None
+    assert w._extract_city_from_text("Кай: живёт в Санкт-Петербурге") == "Saint Petersburg"
+    assert w._extract_city_from_text("город: СПб") == "Saint Petersburg"
+
+
 def test_care_marks_keep_the_history_count_uses_and_set_a_pack_running_low(api):
     from datetime import date
     cream = api.post("/api/obraz/items", json={"type": "care", "name": "Крем Тучка", "uses_per_pack": 6,
