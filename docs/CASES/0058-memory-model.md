@@ -240,3 +240,17 @@ Every data step: a dump before, a dry run first, `--apply` only after the owner'
 - Agents get a stable contract (`bootstrap`, `search`, `write`, `history`) independent of the storage.
 - A new subject kind, topic, section or audience is a row in a migration; a new agent is a token with audiences and topics.
 - The migration touches every memory reader; it is done in steps, and the old columns stay until the last step.
+
+## Amendment 2026-12-22: read by sections goes first
+
+After the consolidation (#424) the facts lie in their sections, but the search did not use them: a question about food returned
+the ten nearest phrases and could leave the allergies out. The read half of section 11 (`bootstrap`, `search` by subject,
+topic and section) therefore moves before steps 4–6 (#467); it needs no migration and does not depend on them.
+
+Two rules are added to section 10:
+
+- **A restriction is never cut by a limit.** Facts of the kinds `restriction` and `important` of the asked topic are always
+  returned, and first. When something else did not fit, the answer says which sections were cut.
+- **The topic is found by code**, from a lexicon next to the subject parser; no model is called for it.
+
+`bootstrap` leaves out intimate facts, traumas and details of health: they are returned only to a direct question.
