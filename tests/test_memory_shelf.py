@@ -431,7 +431,8 @@ def test_bootstrap_shape_and_content():
     ins("не ест грибы", "food", "dislikes", person_id=k)
     ins("аллергия на пыльцу", "health", "allergies", person_id=k)
     ins("фриланс на полставки", "work", "current", person_id=k)
-    ins("инженер, любит порядок", "about", "general", person_id=k)
+    ins("инженер, любит порядок", "about", "who", person_id=k)
+    ins("полное имя для анкет — вымышленное", "about", "general", person_id=k)
     ins("принимает витамины по утрам", "health", "medication", person_id=k)
     ins("была травма в детстве", "about", "biography", person_id=k)
     ins("любит лаванду", "person", "likes", person_id=friend)
@@ -440,7 +441,8 @@ def test_bootstrap_shape_and_content():
     assert r.status_code == 200
     b = r.json()
     assert {"note", "owner", "who", "communication", "restrictions", "work_now", "map"} <= set(b)
-    assert b["who"]["name"] == "Кай" and [f["text"] for f in b["who"]["facts"]] == ["инженер, любит порядок"]
+    assert b["who"]["name"] == "Кай" and b["who"]["pronouns"] == "она/её"
+    assert [f["text"] for f in b["who"]["facts"]] == ["инженер, любит порядок"]          # только раздел «кто она»
     assert {s["section"] for s in b["communication"]} == {"talk", "never"}
     assert [(s["topic"], s["section"]) for s in b["restrictions"]] == [("food", "allergies"), ("food", "dislikes"),
                                                                        ("health", "allergies")]
@@ -451,6 +453,36 @@ def test_bootstrap_shape_and_content():
     assert b["map"]["cats"] == [{"name": "Рыжик", "role": "кот", "facts": 1}]
     text_all = str(b)
     assert "витамины" not in text_all and "травма" not in text_all          # подробности здоровья и травмы — только прямым вопросом
+    assert "вымышленное" not in text_all                                    # «общее» из раздела about не отдаётся
+
+
+def mark_hidden(*fact_ids):
+    with get_engine().begin() as c:
+        c.execute(text("UPDATE memories SET offer_unasked = false WHERE id = ANY(:i)"), {"i": list(fact_ids)})
+
+
+def test_a_marked_fact_is_not_offered_unasked_but_a_direct_question_finds_it():
+    """Признак у факта, не слова в коде: помеченный факт остаётся в своём разделе, bootstrap его не отдаёт, прямой вопрос находит."""
+    k = me()
+    shown = ins("аллергия на пыльцу тополя", "health", "allergies", person_id=k)
+    hidden = ins("аллергия на громкий звук", "health", "allergies", person_id=k)
+    money = ins("за проект получит условную сумму", "work", "current", person_id=k)
+    keep = ins("делает проект для заказчика", "work", "current", person_id=k)
+    mark_hidden(hidden, money)
+    b = post({}, BOOT).json()
+    assert [f["id"] for s in b["restrictions"] for f in s["facts"]] == [shown]
+    assert [f["id"] for f in b["work_now"]] == [keep]
+    found = ids(post({"query": "какие у неё аллергии не на еду", "about": "я", "topic": "health"}))
+    assert {shown, hidden} <= set(found)                                    # прямым вопросом — оба
+
+
+def test_bootstrap_who_is_only_the_who_section_with_a_cap():
+    k = me()
+    for i in range(8):
+        ins(f"короткий факт {i}", "about", "who", person_id=k, key=f"w{i}")
+    ins("прежнее имя и документы — вымышленные", "about", "general", person_id=k)
+    b = post({}, BOOT).json()
+    assert len(b["who"]["facts"]) == 5 and "документы" not in str(b["who"])
 
 
 def test_bootstrap_keeps_every_communication_fact_without_a_limit():

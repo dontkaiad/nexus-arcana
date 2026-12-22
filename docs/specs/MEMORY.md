@@ -20,7 +20,7 @@
 > (+ #393: tables `memory_statements`, `memory_clusters`, column `memories.similar_to` (migration `c1e3a5b7d9f2`), ADR-0056.)
 > (+ #419: topics and sections, domains, `memory_proposals` (migration `d2f4a6c8e0b1`), one write path, ADR-0058/0059.)
 > (+ #420: table `subjects`, `memories.subject_id` / `related_subject_id` (migration `f1b3d5e7a9c2`), one subject resolver.)
-> (+ #467: reading by shelves for the MCP routes — `core/memory_shelf.py`, the topic lexicon in `core/query_parse.py`, `POST /api/mcp/memory/bootstrap`; MCP read contract v2. No migration.)
+> (+ #467: reading by shelves for the MCP routes — `core/memory_shelf.py`, the topic lexicon in `core/query_parse.py`, `POST /api/mcp/memory/bootstrap`; MCP read contract v2; the section `about.who` and the column `memories.offer_unasked`.)
 > Update this spec in the same PR that changes the memory schema or search strategy.
 
 > Source of truth is the code, not Notion specs. Every statement is
@@ -580,10 +580,16 @@ LLM call and no embedding on the shelf path; no query or fact text in logs.
 `POST /api/mcp/memory/bootstrap` (same gate, daily limit and note; no body) is the first call of an agent about the owner. Read only,
 no model, no vector: `{note, owner, who, communication, restrictions, work_now, map}`.
 
-- `who` — the name of the owner card and up to three short facts of «Обо мне → общее» with no health or psyche words;
+The selection rule is one: the **section** decides what the call offers (`about.who`, «Общение», the allergy and prohibition
+sections, `work.current`), and the **mark of the fact** decides what it never offers unasked: `memories.offer_unasked = false`
+(default true). A marked fact stays in its section and a direct question finds it; the call skips it. No word list and no fact
+id lives in the code; `scripts/memory_bootstrap_mark.py` files facts and sets the mark (dry run, `--apply`, `--undo` by a manifest).
+
+- `who` — `{name, pronouns, city, facts}`: the name of the owner card, the pronouns, the city of `user_settings`, and up to five
+  facts of the section `about.who` («кто она, коротко»; documents and former names do not belong there);
 - `communication` — the topic «Общение» in full, by section;
 - `restrictions` — food allergies, «не ест», allergies outside food, by section;
-- `work_now` — «Работа → где и кем сейчас»;
+- `work_now` — «Работа → где и кем сейчас» (facts with the mark off are skipped);
 - `map` — topics with sections and the number of visible facts; people and cats with a role and a number. Only numbers and names of the
   lookup. Intimate facts, traumas and details of health are not in the answer: only a direct question returns them.
 

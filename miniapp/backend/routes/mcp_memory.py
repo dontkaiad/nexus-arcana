@@ -324,8 +324,8 @@ async def mcp_memory_bootstrap(tg_id: int = Depends(current_user_id)) -> Dict[st
     try:
         from core.repos import pg_people_repo as prepo
         me = await asyncio.to_thread(prepo.find_self, user_id)
-        data = await asyncio.to_thread(memory_bootstrap.build, user_id, scope, (me or {}).get("name"))
         owner = await get_whereabouts(tg_id, user_id)
+        data = await asyncio.to_thread(memory_bootstrap.build, user_id, scope, (me or {}).get("name"), owner.get("city") or "")
     except Exception as e:  # noqa: BLE001
         logger.warning("mcp memory bootstrap failed: %s", type(e).__name__)
         raise HTTPException(status_code=503, detail={"code": "search_failed", "message": "memory is unavailable"})

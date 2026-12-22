@@ -61,6 +61,7 @@ class ShelfFact:
     never_cut: bool                 # не режется потолком
     order: tuple
     lead: bool = False              # идёт первой: запреты, «кто это», тема «Общение»
+    offer_unasked: bool = True      # false: только прямому вопросу, в первый вызов агента (bootstrap) не идёт
 
 
 @dataclass
@@ -96,7 +97,7 @@ def fetch(user_id: str, subject: Subject, scope, topics: Optional[Sequence[str]]
         cond += " AND t.code = ANY(CAST(:tops AS text[]))"          # без раздела (t IS NULL) полке владельца не принадлежит
     sql = sa.text(f"""
         SELECT memories.id, memories.fact_text, t.code AS tcode, t.sort AS tsort, s.code AS scode, s.name AS sname,
-               s.sort AS ssort, s.single_current AS single, k.code AS kind
+               s.sort AS ssort, s.single_current AS single, k.code AS kind, memories.offer_unasked AS offer
         FROM memories
         LEFT JOIN memory_sections s ON s.id = memories.section_id
         LEFT JOIN memory_topics t ON t.id = s.topic_id
@@ -119,7 +120,7 @@ def fetch(user_id: str, subject: Subject, scope, topics: Optional[Sequence[str]]
         out.append(ShelfFact(id=int(r.id), text=r.fact_text, topic=tcode, section=scode, section_name=r.sname or "без раздела",
                              kind=kind, never_cut=lead or bool(r.single),          # «где живёт», «работа» — крошечные, но тоже целиком
                              order=(r.tsort if r.tsort is not None else 10 ** 6, r.ssort if r.ssort is not None else 10 ** 6),
-                             lead=lead))
+                             lead=lead, offer_unasked=bool(r.offer)))
     return out
 
 

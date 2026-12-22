@@ -76,3 +76,19 @@ def unfile(user_id: str, ids: list) -> int:
     with get_engine().begin() as c:
         return c.execute(text("UPDATE memories SET section_id = NULL WHERE id = ANY(:i) AND user_id = :u"),
                          {"i": ids, "u": user_id}).rowcount
+
+
+def marks(user_id: str, ids: list) -> list:
+    """[(id, section_id, offer_unasked)] of the live facts among `ids`, for `scripts/memory_bootstrap_mark.py`."""
+    with get_engine().connect() as c:
+        return [tuple(r) for r in c.execute(text(
+            "SELECT id, section_id, offer_unasked FROM memories WHERE id = ANY(:i) AND user_id = :u ORDER BY id"),
+            {"i": ids, "u": user_id})]
+
+
+def set_marks(user_id: str, rows: list) -> int:
+    """[(id, section_id, offer_unasked)] written back exactly (apply and undo)."""
+    with get_engine().begin() as c:
+        return sum(c.execute(text("UPDATE memories SET section_id = :s, offer_unasked = :o, updated_at = now() "
+                                  "WHERE id = :i AND user_id = :u"), {"s": s, "o": o, "i": i, "u": user_id}).rowcount
+                   for i, s, o in rows)

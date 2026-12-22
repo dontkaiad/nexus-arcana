@@ -55,6 +55,8 @@ memories = Table(
     # ADR-0058 шаг 1 (миграция d2f4a6c8e0b1): раздел (тема и домен — через него), «о ком» факт владелицы, срок и замена.
     # FK на memory_sections / people / memories — в миграции.
     Column("section_id",          BigInteger),
+    # false = the fact is found by a direct question and never offered in the first call of an agent (core/memory_bootstrap.py)
+    Column("offer_unasked",       Boolean, nullable=False, server_default=text("true")),
     Column("related_person_id",   BigInteger),
     Column("valid_from",          Date),
     Column("valid_to",            Date),
