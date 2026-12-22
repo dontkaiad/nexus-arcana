@@ -674,6 +674,17 @@ own section (and its own card when it is about the person himself or is the owne
 linked to the first part, and undo deletes the parts and restores the original. Notes about the analysis document are cards
 that reject the fact (`drop`).
 
+The final consolidation of facts already accepted (one thought = one fact) is not a set of cards either: it is one private plan
+applied as one batch (`scripts/memory_final.py`, `core/repos/pg_memory_final_repo.py`; dry run by default, `--apply` only on the
+owner's «go apply» and after a full dump, `--undo-batch ID`). The plan lists, for each group, the source facts and the facts they
+become (a section, a person, «о ком», a category, history or current). Every source is compared with the state recorded in the plan
+inside the transaction; one changed source stops the whole batch with nothing written. A new fact gets the newest date, the quote,
+the project sources and the summed mentions of its sources; a source is archived and linked (`merged_into`), a dropped fact is
+rejected, a history fact is not current and starts on the date of its source. The batch is a row of `memory_placement_batches`
+whose `items` is a dict (`before`, `after`, `created`): undo restores every touched column of every source, deletes the created
+facts, and stops naming the ids if a touched row changed after the batch. New facts are embedded after the commit; a failed
+embedding leaves the vector empty (filled in later as everywhere).
+
 Steps 2 and 3 are `scripts/memory_merge.py` (`core/memory_merge.py`). Step 2: inside one section of one subject the model
 only names the facts that repeat each other or are items of one list, and code builds the text (one fact covers the rest →
 a list → the model's wording if it passes the word check → the sources joined with «; »). Step 3: in a `single_current`
@@ -695,6 +706,7 @@ added or lost).
 
 ## Verify against code
 
+- `core/repos/pg_memory_final_repo.py`, `scripts/memory_final.py`, `tests/test_memory_final.py` — the final consolidation batch (#424)
 - `alembic/versions/f1b3d5e7a9c2_memory_subjects.py`, `core/repos/pg_subjects_repo.py`, `core/memory_routing.py`,
   `core/memory_route_ui.py`, `scripts/memory_subjects_backfill.py`, `tests/test_memory_subjects_table.py` — subjects (#420)
 - `core/memory_repeats.py`, `core/memory_dedup.py`, `core/repos/pg_memory_repeats_repo.py`, `scripts/memory_dedup.py`,

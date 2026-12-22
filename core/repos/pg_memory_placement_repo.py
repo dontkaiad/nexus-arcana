@@ -39,7 +39,7 @@ def undo(user_id: str, batch_id: int) -> Dict[str, int]:
     with get_engine().begin() as c:
         batch = c.execute(text("SELECT * FROM memory_placement_batches WHERE id = :b AND user_id = :u FOR UPDATE"),
                           {"b": batch_id, "u": user_id}).first()
-        if batch is None:
+        if batch is None or not isinstance(batch.items, list):      # a batch of the final consolidation is undone elsewhere
             raise LookupError("not_found")
         if batch.status != "applied":
             raise ValueError("already_undone")
@@ -54,6 +54,7 @@ def undo(user_id: str, batch_id: int) -> Dict[str, int]:
 
 def batches(user_id: str) -> List[Dict[str, Any]]:
     with get_engine().connect() as c:
-        return [{"id": r.id, "status": r.status, "facts": len(r.items), "created_at": r.created_at.isoformat()}
+        return [{"id": r.id, "status": r.status, "facts": len(r.items) if isinstance(r.items, list) else len(r.items["before"]),
+                 "created_at": r.created_at.isoformat()}
                 for r in c.execute(text("SELECT id, status, items, created_at FROM memory_placement_batches "
                                         "WHERE user_id = :u ORDER BY id"), {"u": user_id})]
