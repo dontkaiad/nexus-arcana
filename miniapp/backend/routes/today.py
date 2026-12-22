@@ -13,6 +13,7 @@ from core.budget import (
     budget_day_limit_from_plan,
     is_parallel_limit,
 )
+from core.recurrence import series_falls_on
 from core.repos.pg_finance_repo import PgNexusBudgetRepo
 from nexus.repos.pg_tasks_repo import PgTasksRepo, Task as PgTask
 
@@ -321,6 +322,8 @@ async def get_today(tg_id: int = Depends(current_user_id)) -> dict[str, Any]:
                 is_occurrence_today = (today_date - anchor).days % interval_days == 0
             else:
                 is_occurrence_today = False
+        elif repeat_time and s["repeat"] in ("Еженедельно", "Ежемесячно"):
+            is_occurrence_today = series_falls_on(today_date, s["repeat"], deadline_date, reminder_date)
 
         if deadline_date and deadline_date < today_date:
             overdue.append({

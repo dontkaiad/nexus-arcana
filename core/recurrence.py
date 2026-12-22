@@ -134,6 +134,19 @@ def next_cycle_date(current_date_str: str, repeat: str, tz_offset: int = 3,
     return result
 
 
+def series_falls_on(day, repeat: str, deadline=None, reminder=None) -> bool:
+    """Выпадает ли на `day` недельная или месячная запись. Строка хранит ближайший цикл, поэтому день цикла — это её срок
+    или напоминание. Без срока прошедшее напоминание задаёт серию дальше: тот же день недели или то же число месяца
+    (в коротком месяце последний день)."""
+    if day in (deadline, reminder):
+        return True
+    if deadline or not reminder or reminder > day:
+        return False
+    if repeat == "Еженедельно":
+        return (day - reminder).days % 7 == 0
+    return day.day == min(reminder.day, _calendar.monthrange(day.year, day.month)[1])
+
+
 def next_cycle_anchored(cur: datetime, repeat: str, interval_days: int, now: datetime) -> datetime:
     """Следующий срок от ИСХОДНОГО срока цикла `cur`, а не от «сегодня»: выполнение или перенос не сдвигают базу серии.
 

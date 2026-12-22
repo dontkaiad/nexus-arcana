@@ -183,6 +183,37 @@ def test_today_returns_all_keys_and_classifies_tasks(client):
     assert claude_mock.await_count == 1
 
 
+@pytest.mark.parametrize("repeat", ["Еженедельно", "Ежемесячно"])
+@pytest.mark.parametrize("days,shown", [(0, True), (3, False)])
+def test_today_shows_weekly_and_monthly_only_on_their_day(client, repeat, days, shown):
+    day = (_today_local_date() + timedelta(days=days)).isoformat()
+    task = _make_task("t-series", "Полить кактус", deadline=f"{day}T16:00:00+03:00",
+                      reminder=f"{day}T16:00:00+03:00", repeat_time="16:00", repeat=repeat)
+    with patch("miniapp.backend.routes.today._tasks_repo.active", AsyncMock(return_value=[task])), \
+         patch("miniapp.backend.routes.today._budget_repo.query", AsyncMock(return_value=[])), \
+         patch("miniapp.backend.routes.today.budget_day_limit_from_plan", AsyncMock(return_value=3000)), \
+         patch("miniapp.backend.routes.today.ask_claude", AsyncMock(return_value="")), \
+         patch("miniapp.backend.routes.today.today_user_tz", AsyncMock(return_value=(_today_local_date(), 3))), \
+         patch("miniapp.backend.routes.today.get_user_id", AsyncMock(return_value=FAKE_USER_ID)):
+        data = client.get("/api/today").json()
+    assert [s["id"] for s in data["scheduled"]] == (["t-series"] if shown else [])
+
+
+def test_series_falls_on():
+    from datetime import date
+
+    from core.recurrence import series_falls_on as falls
+    # срок в будущем: только сам срок и напоминание
+    assert not falls(date(2026, 12, 22), "Ежемесячно", date(2027, 1, 25), date(2026, 12, 25))
+    assert falls(date(2026, 12, 25), "Ежемесячно", date(2027, 1, 25), date(2026, 12, 25))
+    # без срока прошедшее напоминание ведёт серию
+    assert falls(date(2027, 2, 28), "Ежемесячно", None, date(2027, 1, 31))
+    assert not falls(date(2027, 2, 27), "Ежемесячно", None, date(2027, 1, 31))
+    assert falls(date(2026, 12, 22), "Еженедельно", None, date(2026, 12, 8))
+    assert not falls(date(2026, 12, 23), "Еженедельно", None, date(2026, 12, 8))
+    assert not falls(date(2026, 12, 22), "Еженедельно", None, None)
+
+
 def test_today_progress_total_excludes_no_date_tasks(client):
     """Счётчик «Мой день» (0/N) = scheduled + today_no_time; задачи без даты
     вообще (no_date, весь бэклог) в него НЕ входят, даже если их много."""
