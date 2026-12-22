@@ -332,7 +332,10 @@ def _extract_city_from_text(text: str) -> Optional[str]:
         tail = t.split(":", 1)[1].strip()
         if tail:
             # «город: СПб» is the city itself; «Кай: живёт в Санкт-Петербурге» is a sentence to read on
-            if len(tail.split()) <= 3:
+            known = _city_in_text(tail)
+            if known:
+                return known
+            if len(tail.split()) <= 2:
                 return _normalize_city(tail)
             t = tail
     # «живу в СПб» / «сейчас в Питере»
