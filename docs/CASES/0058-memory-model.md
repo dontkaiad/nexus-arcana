@@ -268,6 +268,7 @@ Two rules are added to section 10:
   strict: no audience means the owner only. Between the deploy and the end of the move the table has facts without an audience; strict from the first
   minute would hide them from the token and the sitter. The switch is flipped after the move and its check, and flipped back at no cost.
 - **Closing a topic from agents is a mechanism with an empty list** (`CLOSED_FROM_AGENTS`: sections, topics, words); what goes in is the owner's decision.
-- **`status_id` is kept by a trigger** from `review_status` + `is_archived`, so every existing writer is covered without a change; the view
-  `memory_current_facts` is the one definition of «current» (section 2). Readers move to it with step 7, when the flags go.
+- **`status_id` is kept by a trigger** from `review_status` + `is_archived`, so every existing writer is covered without a change; the one
+  definition of «current» (section 2) is a SQL fragment, `core/memory_current.py`, not a view: a view over `memories` would block the `DROP COLUMN` of step 7.
+  Readers move to it with step 7, when the flags go.
 

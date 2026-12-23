@@ -21,7 +21,7 @@
 > (+ #419: topics and sections, domains, `memory_proposals` (migration `d2f4a6c8e0b1`), one write path, ADR-0058/0059.)
 > (+ #420: table `subjects`, `memories.subject_id` / `related_subject_id` (migration `f1b3d5e7a9c2`), one subject resolver.)
 > (+ #467: reading by shelves for the MCP routes — `core/memory_shelf.py`, the topic lexicon in `core/query_parse.py`, `POST /api/mcp/memory/bootstrap`; MCP read contract v2; the section `about.who` and the column `memories.offer_unasked`.)
-> (+ #423: `memory_audiences`, `memories.audience_id`, `memory_statuses`, `memories.status_id`, the view `memory_current_facts` (migration `c6e8a0b2d4f7`), ADR-0058 §2, §4.)
+> (+ #423: `memory_audiences`, `memories.audience_id`, `memory_statuses`, `memories.status_id` (migration `c6e8a0b2d4f7`), `core/memory_current.py`, ADR-0058 §2, §4.)
 > (+ #422: tables `fact_sources` and the references of `memory_proposals` (migration `a4c6e8b0d2f5`), the inbox «На решении» (API only), ADR-0058 §5, §6.)
 > Update this spec in the same PR that changes the memory schema or search strategy.
 
@@ -785,11 +785,12 @@ audience is at least as open (`core/memory_audience.reader_sql`). A fact **witho
 - **By hand.** `GET` / `PATCH /api/memory/{id}/marks` `{audience?, offer_unasked?}` (only what is given changes; another owner's fact is a 404). A hand-set value is
   never overwritten by the move. The control on the fact card is not built.
 
-### Status (`memory_statuses`, `memories.status_id`) and the current-facts view
+### Status (`memory_statuses`, `memories.status_id`) and the current-facts fragment
 
 `status_id` is `archived` when `is_archived`, else the `review_status` (`pending`, `confirmed`, `rejected`). A trigger keeps it in step on every insert and every change of
-those two columns; the move fills the old rows. `memory_current_facts` is a view: confirmed, not archived, `is_current`, not erased, `valid_to` empty or in the
-future, and no confirmed fact replaces it (ADR-0058 §2). The readers keep their own filters until step 7; a test pins the view to the rule.
+those two columns; the move fills the old rows. `core/memory_current.current_sql` is the one definition of «current»: confirmed, not archived, `is_current`, not erased, `valid_to` empty or in the
+future, and no confirmed fact replaces it (ADR-0058 §2). It is a SQL fragment, not a view (a view over `memories` would block the `DROP COLUMN` of step 7).
+The readers keep their own filters until step 7; a test pins the fragment to the rule.
 
 ### The mark «offered only to a direct question» at write (`core/memory_marks.py`)
 
@@ -874,7 +875,7 @@ from the `actions` of the card, not from the client.
 
 ## Verify against code
 
-- `alembic/versions/c6e8a0b2d4f7_memory_audiences_statuses.py`, `core/memory_audience.py`, `core/memory_marks.py`, `core/repos/pg_memory_marks_repo.py`,
+- `alembic/versions/c6e8a0b2d4f7_memory_audiences_statuses.py`, `core/memory_audience.py`, `core/memory_marks.py`, `core/memory_current.py`, `core/repos/pg_memory_marks_repo.py`,
   `miniapp/backend/routes/memory_marks.py`, `scripts/memory_audience_move.py`, `tests/test_memory_audience.py` — audiences, status, marks (#423)
 - `alembic/versions/b5d7f9a1c3e6_proposal_kind_extracted.py` — the card kind `extracted` (#422)
 - `alembic/versions/a4c6e8b0d2f5_fact_sources_proposal_refs.py`, `core/repos/fact_sources_table.py`, `core/repos/pg_fact_sources_repo.py`,

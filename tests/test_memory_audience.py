@@ -221,7 +221,7 @@ def test_apply_refuses_when_the_sitter_would_see_what_the_token_does_not(monkeyp
         assert c.execute(text("SELECT count(*) FROM memories WHERE user_id = :u AND audience_id IS NOT NULL"), {"u": MARK}).scalar() == 0
 
 
-# ── the status lookup and the current-facts view ─────────────────────────────
+# ── the status lookup and the current-facts fragment ─────────────────────────────
 
 def test_the_status_follows_the_flags_by_a_trigger_and_the_move_fills_the_old_rows():
     a = fact("Рыжик играет", status="pending")
@@ -240,7 +240,8 @@ def test_the_status_follows_the_flags_by_a_trigger_and_the_move_fills_the_old_ro
         assert c.execute(text("SELECT s.code FROM memories m JOIN memory_statuses s ON s.id = m.status_id WHERE m.id = :i"), {"i": a}).scalar() == "archived"
 
 
-def test_the_current_facts_view_is_the_rule_of_adr_0058_section_2():
+def test_the_current_facts_fragment_is_the_rule_of_adr_0058_section_2():
+    from core.memory_current import current_sql
     old = fact("Рыжик живёт у окна", category="🏠 Быт")
     new = fact("Рыжик живёт у двери", category="🏠 Быт", replaces_id=old)
     pend = fact("Пончик любит рыбу", status="pending")
@@ -248,7 +249,9 @@ def test_the_current_facts_view_is_the_rule_of_adr_0058_section_2():
     ended = fact("Тучка весила три", valid_to="2020-01-01")
     not_cur = fact("Рыжик худой", is_current=False)
     with get_engine().connect() as c:
-        got = {r.id for r in c.execute(text("SELECT id FROM memory_current_facts WHERE user_id = :u"), {"u": MARK})}
+        got = {r.id for r in c.execute(text(f"SELECT id FROM memories WHERE user_id = :u AND {current_sql('memories')}"), {"u": MARK})}
+        sql_alias = {r.id for r in c.execute(text(f"SELECT m.id FROM memories m WHERE m.user_id = :u AND {current_sql('m')}"), {"u": MARK})}
+    assert got == sql_alias
     assert new in got and not ({old, pend, arch, ended, not_cur} & got)
 
 

@@ -31,7 +31,7 @@ def _make_engine():
             "is_current INTEGER NOT NULL DEFAULT 1, "
             "is_archived INTEGER NOT NULL DEFAULT 0, "
             "user_id TEXT NOT NULL DEFAULT '', "
-            "person_id INTEGER, cat_id INTEGER, cat_block TEXT, source_quote TEXT, source_chat_id INTEGER, source_message_date DATE, quote_author TEXT, source_platform TEXT, mention_count INTEGER NOT NULL DEFAULT 1, first_mention_date DATE, last_mention_date DATE, merged_into INTEGER, import_sources TEXT, cleanup_mark TEXT, similar_to INTEGER, section_id INTEGER, offer_unasked BOOLEAN NOT NULL DEFAULT 1, related_person_id INTEGER, valid_from DATE, valid_to DATE, replaces_id INTEGER, subject_id INTEGER, related_subject_id INTEGER, "
+            "person_id INTEGER, cat_id INTEGER, cat_block TEXT, source_quote TEXT, source_chat_id INTEGER, source_message_date DATE, quote_author TEXT, source_platform TEXT, mention_count INTEGER NOT NULL DEFAULT 1, first_mention_date DATE, last_mention_date DATE, merged_into INTEGER, import_sources TEXT, cleanup_mark TEXT, similar_to INTEGER, section_id INTEGER, offer_unasked BOOLEAN NOT NULL DEFAULT 1, related_person_id INTEGER, valid_from DATE, valid_to DATE, replaces_id INTEGER, subject_id INTEGER, related_subject_id INTEGER, audience_id INTEGER, status_id INTEGER, "
             "review_status TEXT NOT NULL DEFAULT 'confirmed', "
             "created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, "
             "updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)"

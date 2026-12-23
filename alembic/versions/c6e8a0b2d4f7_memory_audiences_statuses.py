@@ -1,12 +1,12 @@
-"""memory_audiences, memory_statuses, memory_current_facts: who may see a fact, the status as a lookup, one rule for «current» (#423, step 6 of ADR-0058)
+"""memory_audiences, memory_statuses: who may see a fact and the status as a lookup (#423, step 6 of ADR-0058)
 
 Revision ID: c6e8a0b2d4f7
 Revises: b5d7f9a1c3e6
 
 `memory_audiences` (owner, agents, sitter; a rank orders them by how open they are: a fact of rank N is seen by a reader of rank <= N) and the nullable
 `memories.audience_id`: no audience means the owner only (a closed default). `memory_statuses` (pending, confirmed, rejected, archived) and
-`memories.status_id`, kept in step with `review_status` + `is_archived` by a trigger, so every existing writer is covered without a change.
-`memory_current_facts` is the one definition of a current fact (ADR-0058 section 2) for the readers that move to it.
+`memories.status_id`, kept in step with `review_status` + `is_archived` by a trigger, so every existing writer is covered without a change. There is deliberately no view over `memories`: a view
+would block the `DROP COLUMN` of step 7 and of the older downgrades; the one definition of «current» is a SQL fragment in `core/memory_current.py`.
 No row of `memories` is rewritten here (new columns are NULL until `scripts/memory_audience_move.py` fills them). The old columns stay (step 7). Reversible.
 """
 from typing import Sequence, Union
@@ -47,24 +47,18 @@ def upgrade() -> None:
     op.execute("""
         CREATE FUNCTION memories_status_sync() RETURNS trigger LANGUAGE plpgsql AS $fn$
         BEGIN
-            NEW.status_id := (SELECT id FROM memory_statuses WHERE code =
-                CASE WHEN NEW.is_archived THEN 'archived' ELSE COALESCE(NULLIF(NEW.review_status, ''), 'confirmed') END);
+            IF TG_OP = 'INSERT' OR NEW.review_status IS DISTINCT FROM OLD.review_status OR NEW.is_archived IS DISTINCT FROM OLD.is_archived THEN
+                NEW.status_id := (SELECT id FROM memory_statuses WHERE code =
+                    CASE WHEN NEW.is_archived THEN 'archived' ELSE COALESCE(NULLIF(NEW.review_status, ''), 'confirmed') END);
+            END IF;
             RETURN NEW;
         END
         $fn$""")
-    op.execute("CREATE TRIGGER memories_status_sync BEFORE INSERT OR UPDATE OF review_status, is_archived ON memories "
-               "FOR EACH ROW EXECUTE FUNCTION memories_status_sync()")
-    op.execute("""
-        CREATE VIEW memory_current_facts AS
-        SELECT m.* FROM memories m
-        WHERE m.review_status = 'confirmed' AND NOT m.is_archived AND m.is_current AND m.fact_text <> ''
-          AND (m.valid_to IS NULL OR m.valid_to > CURRENT_DATE)
-          AND NOT EXISTS (SELECT 1 FROM memories n WHERE n.replaces_id = m.id AND n.user_id = m.user_id
-                          AND n.review_status = 'confirmed' AND NOT n.is_archived)""")
+    # No `UPDATE OF <columns>`: a column list makes the trigger depend on those columns and blocks `DROP COLUMN` (step 7, older downgrades).
+    op.execute("CREATE TRIGGER memories_status_sync BEFORE INSERT OR UPDATE ON memories FOR EACH ROW EXECUTE FUNCTION memories_status_sync()")
 
 
 def downgrade() -> None:
-    op.execute("DROP VIEW IF EXISTS memory_current_facts")
     op.execute("DROP TRIGGER IF EXISTS memories_status_sync ON memories")
     op.execute("DROP FUNCTION IF EXISTS memories_status_sync()")
     op.drop_index("ix_memories_audience", table_name="memories")
