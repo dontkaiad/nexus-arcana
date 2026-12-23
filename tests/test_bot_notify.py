@@ -1,6 +1,6 @@
-"""Тесты core/bot_notify + что write-роуты Mini App дёргают notify_user.
+"""Тесты core/bot_notify + что действие из Mini App не пишет в чат: результат виден на экране.
 
-Уведа в бота при действиях из мини-аппы (issue #72). notify_user всюду
+notify_user всюду
 заглушён autouse-фикстурой `_mute_bot_notify`; здесь местами снимаем её,
 чтобы проверить, что роут реально вызвал notify_user.
 """
@@ -105,9 +105,9 @@ def test_token_for_booking_uses_zarya_bot_token(bot):
         assert bot_notify._token_for(bot) == "zarya-token-abc"
 
 
-# ── routes call notify_user ──────────────────────────────────────────────────
+# ── an action made in the app is seen on the screen: nothing goes to the chat ──
 
-def test_task_done_notifies(client):
+def test_task_done_is_silent(client):
     task = PgTask(id="task-1", title="разобрать гардероб", user_id=FAKE_USER_ID)
     notify = AsyncMock(return_value=True)
     with patch("miniapp.backend.routes.writes.notify_user", notify), \
@@ -122,14 +122,10 @@ def test_task_done_notifies(client):
          patch("nexus.handlers.streaks.update_streak", AsyncMock(return_value=None)):
         r = client.post("/api/tasks/task-1/done")
     assert r.status_code == 200
-    notify.assert_awaited_once()
-    args, kwargs = notify.call_args
-    assert args[0] == FAKE_TG_ID
-    assert "разобрать гардероб" in args[1]
-    assert kwargs.get("bot") == "nexus"
+    notify.assert_not_awaited()
 
 
-def test_task_create_notifies(client):
+def test_task_create_is_silent(client):
     notify = AsyncMock(return_value=True)
     with patch("miniapp.backend.routes.writes.notify_user", notify), \
          patch("miniapp.backend.routes.writes._tasks_pg_repo.create",
@@ -138,12 +134,10 @@ def test_task_create_notifies(client):
                AsyncMock(return_value=FAKE_USER_ID)):
         r = client.post("/api/tasks", json={"title": "купить молоко"})
     assert r.status_code == 200
-    notify.assert_awaited_once()
-    assert "купить молоко" in notify.call_args[0][1]
-    assert notify.call_args.kwargs.get("bot") == "nexus"
+    notify.assert_not_awaited()
 
 
-def test_task_cancel_notifies(client):
+def test_task_cancel_is_silent(client):
     task = PgTask(id="task-9", title="старая задача", user_id=FAKE_USER_ID)
     notify = AsyncMock(return_value=True)
     with patch("miniapp.backend.routes.writes.notify_user", notify), \
@@ -155,12 +149,10 @@ def test_task_cancel_notifies(client):
                AsyncMock(return_value=FAKE_USER_ID)):
         r = client.post("/api/tasks/task-9/cancel")
     assert r.status_code == 200
-    notify.assert_awaited_once()
-    assert notify.call_args.kwargs.get("bot") == "nexus"
+    notify.assert_not_awaited()
 
 
-def test_session_verify_notifies(client):
-    # #7: вердикт расклада из детали тоже шлёт уведу (как accuracy/verify).
+def test_session_verify_is_silent(client):
     from decimal import Decimal
     from arcana.repos.sessions_repo import TripletEntry
     triplet = TripletEntry(
@@ -180,14 +172,10 @@ def test_session_verify_notifies(client):
                AsyncMock(return_value=FAKE_USER_ID)):
         r = client.post("/api/arcana/sessions/s-1/verify", json={"status": "✅ Да"})
     assert r.status_code == 200
-    notify.assert_awaited_once()
-    assert notify.call_args.kwargs.get("bot") == "arcana"
-    assert "деньги в марте" in notify.call_args[0][1]
-    assert "сбылось" in notify.call_args[0][1]
+    notify.assert_not_awaited()
 
 
-def test_ritual_result_notifies(client):
-    # #8: результат ритуала из детали тоже шлёт уведу (как session_verify).
+def test_ritual_result_is_silent(client):
     from arcana.repos.rituals_repo import Ritual
     ritual = Ritual(id="r-1", name="ритуал на защиту")
     mock_repo = MagicMock()
@@ -200,14 +188,10 @@ def test_ritual_result_notifies(client):
                AsyncMock(return_value=FAKE_USER_ID)):
         r = client.post("/api/arcana/rituals/r-1/result", json={"status": "✅ Сработало"})
     assert r.status_code == 200
-    notify.assert_awaited_once()
-    assert notify.call_args.kwargs.get("bot") == "arcana"
-    assert "ритуал на защиту" in notify.call_args[0][1]
-    assert "сработало" in notify.call_args[0][1]
+    notify.assert_not_awaited()
 
 
-def test_arcana_work_done_notifies(client):
-    # #10: отметка Работы done из Mini App шлёт уведу в Arcana-бот.
+def test_arcana_work_done_is_silent(client):
     from arcana.repos.works_repo import Work
     pg_work = Work(
         id="42", title="расклад на неделю", priority="Важно",
@@ -221,17 +205,15 @@ def test_arcana_work_done_notifies(client):
          patch("miniapp.backend.routes.writes._works_pg_repo", mock_repo):
         r = client.post("/api/arcana/works/42/done")
     assert r.status_code == 200
-    notify.assert_awaited_once()
-    assert notify.call_args.kwargs.get("bot") == "arcana"
-    assert "расклад на неделю" in notify.call_args[0][1]
+    notify.assert_not_awaited()
 
 
-def test_arcana_accuracy_verify_notifies(client):
+def test_arcana_accuracy_verify_is_silent(client):
     mock_sess_repo = MagicMock()
     mock_sess_repo.set_outcome = AsyncMock(return_value=True)
     mock_sess_repo.list_all = AsyncMock(return_value=[])
     notify = AsyncMock(return_value=True)
-    with patch("miniapp.backend.routes.arcana_today.notify_user", notify), \
+    with patch("core.bot_notify.notify_user", notify), \
          patch("miniapp.backend.routes.arcana_today._pg_sessions_repo", mock_sess_repo), \
          patch("miniapp.backend.routes.arcana_today._pg_rituals_repo.list_all",
                AsyncMock(return_value=[])), \
@@ -240,6 +222,4 @@ def test_arcana_accuracy_verify_notifies(client):
         r = client.post("/api/arcana/accuracy/verify",
                         json={"id": "s-1", "type": "session", "verdict": "yes"})
     assert r.status_code == 200
-    notify.assert_awaited_once()
-    assert notify.call_args.kwargs.get("bot") == "arcana"
-    assert "Расклад" in notify.call_args[0][1]
+    notify.assert_not_awaited()

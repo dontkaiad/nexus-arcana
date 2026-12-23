@@ -172,9 +172,6 @@ async def task_done(
             logger.warning("complete_recurring_task failed for %s: %s", task_id[:8], e)
             raise HTTPException(status_code=500, detail="failed to update status")
         if res.outcome != "already_done":
-            verb = "🔄 Отметила" if res.outcome == "shifted" else "✓ Отметила"
-            nxt = f" · следующий раз {res.next_date}" if res.next_date else ""
-            await notify_user(tg_id, f"{verb}: <b>{_esc(task.title)}</b>{nxt}", bot="nexus")
             # #73: погасить живую плашку-напоминание этой задачи в чате (если висит).
             await clear_task_reminder(task_id, bot="nexus")
         return {
@@ -203,7 +200,6 @@ async def task_done(
         )
     except Exception as e:
         logger.warning("update_streak failed: %s", e)
-    await notify_user(tg_id, f"✅ Готово: <b>{_esc(task.title)}</b>", bot="nexus")
     # #73: погасить живую плашку-напоминание этой задачи в чате (если висит).
     await clear_task_reminder(task_id, bot="nexus")
     # Одноразовая задача реально завершена (Done) — снимаем ещё не сработавшие
@@ -218,11 +214,10 @@ async def task_reopen(
     tg_id: int = Depends(current_user_id),
 ) -> dict[str, Any]:
     user_id = (await get_user_id(tg_id)) or ""
-    task = await _load_owned_task(task_id, user_id)
+    await _load_owned_task(task_id, user_id)
     ok = await _tasks_pg_repo.set_status(task_id, "Not started")
     if not ok:
         raise HTTPException(status_code=500, detail="failed to update status")
-    await notify_user(tg_id, f"↩️ Снова активна: <b>{_esc(task.title)}</b>", bot="nexus")
     return {"ok": True}
 
 
@@ -283,11 +278,6 @@ async def task_postpone(
             f"{new_date.isoformat()}T{int(hh):02d}:{int(mm):02d}", tz_offset,
         )
 
-    await notify_user(
-        tg_id,
-        f"📅 Перенесла на {new_date.isoformat()}: <b>{_esc(task.title)}</b>",
-        bot="nexus",
-    )
     return {"ok": True, "new_date": new_date.isoformat(), "reminder": remind_iso}
 
 
@@ -297,11 +287,10 @@ async def task_cancel(
     tg_id: int = Depends(current_user_id),
 ) -> dict[str, Any]:
     user_id = (await get_user_id(tg_id)) or ""
-    task = await _load_owned_task(task_id, user_id)
+    await _load_owned_task(task_id, user_id)
     ok = await _tasks_pg_repo.set_status(task_id, "Archived")
     if not ok:
         raise HTTPException(status_code=500, detail="failed to cancel")
-    await notify_user(tg_id, f"❌ Отменила: <b>{_esc(task.title)}</b>", bot="nexus")
     # Отменённая задача не должна пинговать напоминанием/дедлайном позже
     # (симметрично боту, см. handle_task_cancel).
     await clear_task_reminder(task_id, bot="nexus")
@@ -451,7 +440,6 @@ async def task_edit(
     # (restore_reminders_on_startup нужен только для холодного старта).
     if remind_local_dt:
         await _reschedule_task_reminder(task_id, tg_id, new_title, remind_local_dt, tz_offset)
-    await notify_user(tg_id, f"✏️ Изменила: <b>{_esc(new_title)}</b>", bot="nexus")
     return {"ok": True}
 
 
@@ -522,7 +510,6 @@ async def _task_create(body: "TaskCreateBody", tg_id: int) -> dict[str, Any]:
     if reminder_wall:
         # Сразу в job (процесс Nexus общий с Mini App), без ожидания периодического re-arm.
         await _reschedule_task_reminder(pg_id, tg_id, body.title, reminder_wall, tz_offset)
-    await notify_user(tg_id, f"➕ Создала задачу: <b>{_esc(body.title)}</b>", bot="nexus")
     return {"ok": True, "id": pg_id}
 
 
@@ -681,16 +668,6 @@ async def _finance_debt_create(body: "DebtBody", tg_id: int) -> dict[str, Any]:
         logger.error("finance_debt_create failed: %s", e)
         raise HTTPException(status_code=500, detail="failed to save debt")
 
-    a = f"{amount:,}".replace(",", " ")
-    _MSG = {
-        "borrowed": f"📋 Записала долг: <b>{_esc(name)} — {a}₽</b>",
-        "lent":     f"🫴 Записала: <b>{_esc(name)}</b> должен(а) <b>{a}₽</b>",
-        "repaid":   (f"🎉 Долг <b>{_esc(name)}</b> закрыт!" if result.get("closed")
-                     else f"💰 Внесла {a}₽ за долг <b>{_esc(name)}</b>"),
-        "received": (f"🎉 <b>{_esc(name)}</b> вернул(а) всё!" if result.get("closed")
-                     else f"💰 <b>{_esc(name)}</b> вернул(а) {a}₽"),
-    }[body.direction]
-    await notify_user(tg_id, _MSG, bot="nexus")
     return result
 
 
@@ -713,8 +690,6 @@ async def finance_debt_close(
         raise HTTPException(status_code=500, detail="failed to close debt")
     if not found:
         raise HTTPException(status_code=404, detail="debt not found")
-    verb = "Долг" if body.kind == "i_owe" else "Долг передо мной"
-    await notify_user(tg_id, f"🎉 {verb} <b>{_esc(name)}</b> закрыт!", bot="nexus")
     return {"ok": True, "name": name, "kind": body.kind}
 
 
@@ -751,9 +726,6 @@ async def finance_goal_upsert(
         logger.error("finance_goal_upsert failed: %s", e)
         raise HTTPException(status_code=500, detail="failed to save goal")
 
-    verb = "Переименовала" if renamed else "Сохранила"
-    target_disp = f"{target:,}".replace(",", " ")
-    await notify_user(tg_id, f"🎯 {verb} цель: <b>{_esc(name)} — {target_disp}₽</b>", bot="nexus")
     return {"ok": True, "name": name, "target": target, "monthly": monthly}
 
 
@@ -782,8 +754,6 @@ async def finance_goal_close(
     if not found:
         raise HTTPException(status_code=404, detail="goal not found")
 
-    msg = "🎉 Цель достигнута!" if body.achieved else "✅ Цель убрана."
-    await notify_user(tg_id, msg, bot="nexus")
     return {"ok": True, "name": name, "achieved": body.achieved}
 
 
@@ -816,8 +786,6 @@ async def _finance_goal_contribute(body: "GoalContributeBody", tg_id: int) -> di
         raise HTTPException(status_code=500, detail="failed to contribute")
     if new_saved is None:
         raise HTTPException(status_code=404, detail="goal not found")
-    a = f"{amount:,}".replace(",", " ")
-    await notify_user(tg_id, f"🎯 В цель «{_esc(name)}»: <b>+{a}₽</b>", bot="nexus")
     return {"ok": True, "name": name, "saved": int(round(new_saved))}
 
 
@@ -875,8 +843,6 @@ async def _finance_cushion_deposit(body: "CushionDepositBody", tg_id: int) -> di
     except Exception as e:
         logger.error("finance_cushion_deposit failed: %s", e)
         raise HTTPException(status_code=500, detail="failed to deposit")
-    a = f"{amount:,}".replace(",", " ")
-    await notify_user(tg_id, f"🛡️ В подушку: <b>+{a}₽</b>", bot="nexus")
     return {"ok": True, "amount": amount, "balance": int(round(new_balance))}
 
 
@@ -1082,12 +1048,6 @@ async def session_verify(
     except Exception:
         pass
 
-    _verdict_word = {
-        "✅ Да": "сбылось ✅", "〰️ Частично": "частично 🌗",
-        "❌ Нет": "не сбылось ❌", "⏳ Не проверено": "не проверено ⏳",
-    }.get(body.status, body.status)
-    q = t.question or "расклад"
-    await notify_user(tg_id, f"🔮 {_esc(q)}: {_verdict_word}", bot="arcana")
     return {"ok": True, "status": body.status}
 
 
@@ -1221,14 +1181,10 @@ async def arcana_work_done(
         except Exception as e:
             logger.warning("complete_recurring_work failed for %s: %s", work_id, e)
             raise HTTPException(status_code=500, detail="failed to update status")
-        if outcome == "shifted":
-            tail = f" · следующий раз {nxt}" if nxt else ""
-            await notify_user(tg_id, f"🔄 Отметила: <b>{_esc(w.title)}</b>{tail}", bot="arcana")
         return {"ok": True, "status": "open", "outcome": outcome, "next": nxt or None}
     ok = await _works_pg_repo.set_status(work_id, "done")
     if not ok:
         raise HTTPException(status_code=500, detail="failed to update status")
-    await notify_user(tg_id, f"✅ Готово: <b>{_esc(w.title)}</b>", bot="arcana")
     return {"ok": True, "status": "Done"}
 
 
@@ -1243,7 +1199,6 @@ async def arcana_work_cancel(
     ok = await _works_pg_repo.set_status(work_id, "archived")
     if not ok:
         raise HTTPException(status_code=500, detail="failed to cancel")
-    await notify_user(tg_id, f"❌ Отменила: <b>{_esc(w.title)}</b>", bot="arcana")
     return {"ok": True, "status": "Archived"}
 
 
@@ -1286,11 +1241,6 @@ async def arcana_work_postpone(
             )
         except Exception as e:  # noqa: BLE001 — sweep подхватит
             logger.warning("arcana work deadline ping schedule failed: %s", e)
-    await notify_user(
-        tg_id,
-        f"📅 Перенесла на {new_date.isoformat()}: <b>{_esc(w.title)}</b>",
-        bot="arcana",
-    )
     return {"ok": True, "new_date": new_date.isoformat()}
 
 
@@ -1341,7 +1291,6 @@ async def arcana_work_edit(
     # a work with a reminder is reminded at its new moment; the jobs themselves are re-armed by the Arcana process
     if moment and w.reminder_dt and body.deadline_time:
         await _works_pg_repo.set_reminder(work_id, moment)
-    await notify_user(tg_id, f"✏️ Изменила: <b>{_esc(w.title)}</b>", bot="arcana")
     return {"ok": True}
 
 
@@ -1471,7 +1420,6 @@ async def arcana_work_create(
         except Exception as e:  # noqa: BLE001 — sweep подхватит
             logger.warning("arcana work deadline ping schedule failed: %s", e)
 
-    await notify_user(tg_id, f"⚡ Создала работу: <b>{_esc(body.title.strip())}</b>", bot="arcana")
     return {"ok": True, "id": work_id, "reminder": reminder_iso}
 
 
@@ -1501,7 +1449,6 @@ async def arcana_grimoire_create(
     )
     if not entry_id:
         raise HTTPException(status_code=500, detail="failed to create grimoire entry")
-    await notify_user(tg_id, f"✍️ Записала в гримуар: <b>{_esc(body.title.strip())}</b>", bot="arcana")
     return {"ok": True, "id": entry_id}
 
 
@@ -1519,12 +1466,6 @@ async def ritual_result(
     ok = await _rituals_pg_repo.set_result(ritual_id, body.status)
     if not ok:
         raise HTTPException(status_code=500, detail="failed to update Результат")
-    _result_word = {
-        "✅ Сработало": "сработало ✅", "〰️ Частично": "частично 🌗",
-        "❌ Не сработало": "не сработало ❌", "⏳ Не проверено": "не проверено ⏳",
-    }.get(body.status, body.status)
-    name = ritual.name or "ритуал"
-    await notify_user(tg_id, f"🕯 {_esc(name)}: {_result_word}", bot="arcana")
     return {"ok": True, "status": body.status}
 
 
@@ -1953,21 +1894,17 @@ async def _memory_create(body: "NoteBody", tg_id: int) -> dict[str, Any]:
     if r["kind"] == "error":
         raise HTTPException(status_code=500, detail="failed to create memory")
     if r["kind"] == "cat_health":                             # вес / визит / лекарство кота: записано в таблицы здоровья (+ задача-напоминание)
-        await notify_user(tg_id, r["health"]["summary_html"], bot="nexus")
         return {"ok": True, "id": None, "kind": "cat_health", "health": {k: v for k, v in r["health"].items() if k != "summary_html"}}
     if r["kind"] == "obraz":                                  # внешность Кай: строка в профиль стиля ателье, не в Память (#352)
-        label = r["obraz"]["label"]
-        await notify_user(tg_id, f"🪞 Записала в ателье, раздел «{_esc(label)}»: <b>{_esc(r['fact'])}</b>", bot="nexus")
         return {"ok": True, "id": None, "kind": "obraz", "section": r["obraz"]["section"]}
     if r["kind"] == "debt":
-        await notify_user(tg_id, f"📋 Записала долг: <b>{_esc(r['fact'])}</b>", bot="nexus")
         return {"ok": True, "id": None, "kind": "debt"}
     if r["kind"] in ("choose_person", "ask_person", "ask_subject"):          # тёзки / неизвестное имя: ничего не записано, ждём ответ клиента
         return {"ok": True, "id": None, "kind": r["kind"], "ask": r["ask"]}
     from core import memory_proposal_ui
-    text = memory_proposal_ui.note(r) or (f"🧠 Уже знаю: <b>{_esc(r['fact'])}</b>" if r.get("duplicate")
-                                          else f"🧠 Запомнила: <b>{_esc(r['fact'])}</b>")
-    await notify_user(tg_id, text, bot="nexus", reply_markup=memory_proposal_ui.keyboard(r))
+    text = memory_proposal_ui.note(r)                          # only a question about an older fact goes to the chat
+    if text:
+        await notify_user(tg_id, text, bot="nexus", reply_markup=memory_proposal_ui.keyboard(r))
     return {"ok": True, "id": r["memory_id"]}
 
 
@@ -1983,14 +1920,13 @@ async def memory_route_finish(body: RouteFinishBody, tg_id: int = Depends(curren
     from core.memory import finish_route
     r = await finish_route(user_id, body.ask, body.choice)
     if r["kind"] == "obraz":                                  # «это про меня» + внешность → профиль стиля
-        await notify_user(tg_id, f"🪞 Записала в ателье: <b>{_esc(r['fact'])}</b>", bot="nexus")
         return {"ok": True, "id": None, "kind": "obraz"}
     if r["kind"] != "memory":
         raise HTTPException(status_code=400, detail="route failed")
-    where = f" → {_esc(r['person_name'])}" if r.get("person_name") else " → Разное"
     from core import memory_proposal_ui
-    await notify_user(tg_id, memory_proposal_ui.note(r) or f"🧠 Запомнила{where}: <b>{_esc(r['fact'])}</b>", bot="nexus",
-                      reply_markup=memory_proposal_ui.keyboard(r))
+    text = memory_proposal_ui.note(r)
+    if text:
+        await notify_user(tg_id, text, bot="nexus", reply_markup=memory_proposal_ui.keyboard(r))
     return {"ok": True, "id": r["memory_id"], "person_id": r.get("person_id")}
 
 

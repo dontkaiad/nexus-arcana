@@ -71,7 +71,12 @@ export async function mockApi(page, data = makeData(), rules = {}) {
     if (path === '/api/weather') return json({ kind: 'clear', temp: -3, description: 'Ясно', city: 'Город' })
     if (path === '/api/people') return json({ total: 3, people: people.map(([name, about], i) => ({ id: i + 1, name, label: `${name} — ${about}`, aliases: [], accounts: [], status: 'confirmed', counts: { confirmed: 2 } })) })
     if (path === '/api/people/alias-disputes') return json({ total: 0, people: [] })
-    if (path === '/api/notes') return json({ notes: [{ id: '1', title: 'Плейлист для вечерней работы', tags: ['идеи'], date: '2026-12-20' }] })
+    // `data.broken` hands a section a shape it cannot draw: its screen throws, as a bug would
+    if (path === '/api/notes') return json({ notes: data.broken ? null : [{ id: '1', title: 'Плейлист для вечерней работы', tags: ['идеи'], date: '2026-12-20' }] })
+    if (path === '/api/tasks' && method === 'GET') return json({ tasks: ['Поменять воду', 'Собрать статью', 'Купить лампочку', 'Полить цветы', 'Позвонить в сервис'].map((title, i) => ({ id: String(i + 1), title, cat: '🏠 Быт', prio: '🟡', deadline: '2026-12-23', status: 'active' })) })
+    if (path === '/api/finance' && method === 'GET') return json({ total: 300, budget: { day: 1000, spent: 300, left: 700, pct: 30 }, items: [{ id: '1', desc: 'Проезд', cat: '🚇 Транспорт', amt: 100 }, { id: '2', desc: 'Обед', cat: '🍜 Кафе', amt: 200 }] })
+    if (path === '/api/memory/sections') return json({ me: { total: 12, pending: 0 }, people: { total: 3, pending: 0 }, cats: { total: 2 }, misc: { total: 5 } })
+    if (path === '/api/memory' && method === 'GET') return json({ items: [], categories: [] })
     if (path === '/api/lists') return json({ type: url.searchParams.get('type'), items: ['Корм котам', 'Молоко', 'Лампочка E14', 'Скотч'].map((name, i) => ({ id: String(i), name, cat: {}, done: false, status: 'Not started' })), summary: {} })
 
     let m = path.match(/^\/api\/(tasks|arcana\/works)\/([^/]+)\/(done|reopen)$/)

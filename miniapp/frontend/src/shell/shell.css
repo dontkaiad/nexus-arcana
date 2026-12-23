@@ -176,12 +176,11 @@
   .app-shell .rail p { font-size: 14px; font-weight: 600; color: var(--soft); padding: 12px 11px 5px; border-top: 1px solid var(--line); margin-top: 8px; }
 
   kbd { font: 600 14px var(--f-body); padding: 3px 9px; border-radius: 8px; background: rgba(var(--g), .5); color: var(--soft); }
-  .line .drop { position: absolute; left: 0; right: 0; top: 62px; border-radius: 20px; padding: 8px 18px 12px; background: #f1faf7; box-shadow: 0 24px 50px -16px rgba(0,30,36,.6); }
-  .night .line .drop { background: #2c121b; }
+  .app-shell .line .glass.drop { position: absolute; left: 0; right: 0; top: 62px; border-radius: 20px; padding: 8px 18px 12px; background: rgba(var(--g), .96); box-shadow: 0 24px 50px -16px rgba(0,30,36,.6); }
   .drop .hint { padding: 9px 0; color: var(--soft); }
   .drop .kinds { padding-top: 8px; border-top: 1px solid var(--line); }
   .drop .hint + .kinds { border-top: 0; }
-  .app-shell .drop .chip { min-height: 36px; padding: 0 13px; }
+  .app-shell .drop .chip { min-height: 36px; padding: 0 13px; background: color-mix(in srgb, var(--acc) 12%, transparent); }
   .app-shell .panel .chip { min-height: 36px; padding: 0 13px; }
   .toast { bottom: 24px; }
   .line .line-error { margin-top: 8px; }
@@ -208,12 +207,15 @@
   .app-shell .panel .top { align-items: center; }
   .desk .panel .work-name { display: none; }
   /* a section is one card; a translucent ground, not .glass: the screens inside already have glass cards */
-  .section-card { padding: 16px 18px 6px; border-radius: 26px; background: rgba(var(--g), .42); box-shadow: inset 0 0 0 1px var(--line), 0 18px 44px -20px var(--sh); }
+  .section-card { padding: 16px 18px 18px; border-radius: 26px; background: rgba(var(--g), .42); box-shadow: inset 0 0 0 1px var(--line), 0 18px 44px -20px var(--sh); }
   .app-shell .section-card > .top { align-items: center; }
   /* the screens that existed before use the whole width: their lists flow in columns, their own title is gone */
   /* wherever an old screen stacks cards, they stand side by side; what is not a card keeps the whole row */
   .desk .section-body div:has(> .glass ~ .glass) { display: grid !important; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 8px 10px; align-content: start; }
   .desk .section-body div:has(> .glass ~ .glass) > :not(.glass) { grid-column: 1 / -1; }
+  /* the switcher of a date and the wide notices of a screen are rows, not cards of the grid */
+  .desk .section-body .glass.row { grid-column: 1 / -1; }
+  .desk .section-body > * { margin-bottom: 0; }
   .desk .acts { display: flex; gap: 8px; }
   .desk .acts > button, .desk .acts > div[role=button] { width: auto !important; min-width: 220px; }
   .desk .section-body .card.list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 24px; }

@@ -74,8 +74,7 @@ async def test_verify_ritual_calls_set_result():
     with patch.object(at._pg_rituals_repo, "set_result", AsyncMock(return_value=True)) as m_set, \
          patch.object(at._pg_sessions_repo, "list_all", AsyncMock(return_value=[])), \
          patch.object(at._pg_rituals_repo, "list_all", AsyncMock(return_value=[])), \
-         patch.object(at, "get_user_id", AsyncMock(return_value="u")), \
-         patch.object(at, "notify_user", AsyncMock()):
+         patch.object(at, "get_user_id", AsyncMock(return_value="u")):
         res = await at.post_arcana_accuracy_verify(body, tg_id=1)
     m_set.assert_awaited_once_with("3", "positive")   # yes → positive
     assert res["ok"] is True

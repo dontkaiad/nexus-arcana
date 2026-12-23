@@ -3,7 +3,8 @@ import './shell/shell.css'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { apiPost } from "./api";
 import { act } from "./data/act.js";
-import { load, patch, useData } from "./data/store.js";
+import { forgetUnused, load, patch, useData } from "./data/store.js";
+import ErrorBoundary from "./components/ErrorBoundary.jsx";
 import { B } from "./theme.js";
 import { Sky } from "./sky/Sky.jsx";
 import { dayPhase, nightPhase, ownerNow } from "./sky/timeOfDay.js";
@@ -295,7 +296,12 @@ function AppShell() {
     back();
   };
 
-  const sectionScreen = current && <div className="section-body" key={`${mode}-${current.key}`}>{current.render(ctx)}</div>;
+  // a section that breaks takes down only itself
+  const sectionScreen = current && (
+    <ErrorBoundary section label={current.key} key={`${mode}-${current.key}`} onRetry={forgetUnused}>
+      <div className="section-body"><Draw render={current.render} ctx={ctx} /></div>
+    </ErrorBoundary>
+  );
 
   let screen;
   if (wide) {
@@ -406,6 +412,9 @@ function AppShell() {
     </div>
   );
 }
+
+// the section's own render runs inside its boundary
+const Draw = ({ render, ctx }) => render(ctx);
 
 // the phone's «+»: one line for a new thing, the other kinds of record under it
 function Add({ night, kinds, busy, error, onWrite, onKind }) {

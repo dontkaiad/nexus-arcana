@@ -19,7 +19,6 @@ from core.cash_register import (
 )
 from core.repos.finance_repo import FinanceRepo
 from core.user_manager import get_user_id
-from core.bot_notify import notify_user
 
 from miniapp.backend.auth import current_user_id
 from core.repos.idempotency_repo import idempotent
@@ -86,11 +85,6 @@ async def pay_salary(
             user_id=user_id,
         )
         new_cash = cash - body.amount
-        await notify_user(
-            tg_id,
-            f"💰 Выплата себе: <b>{int(round(body.amount))}₽</b> (в кассе осталось {int(round(new_cash))}₽)",
-            bot="arcana",
-        )
         return {
             "ok": True,
             "finance_id": fin_id,

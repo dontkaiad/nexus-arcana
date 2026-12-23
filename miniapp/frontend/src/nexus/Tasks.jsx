@@ -64,7 +64,7 @@ export function NxTasks({ s, openTask, taskClosedSig }) {
   }, [taskClosedSig]);  // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 0 }}>
+    <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
       <div className="page-title" style={{ marginBottom: 10 }}>Задачи</div>
       <div className="pills" style={{ marginBottom: 10 }}>
         {[["all","Все"],["active","Активные"],["overdue","Просрочено"],["done","Закрытые"]].map(([k,l]) => (

@@ -32,6 +32,11 @@ export function patch(path, change) {
   return () => { e.run++; set(e, before) }
 }
 
+// what nobody shows is thrown away, so a screen that broke on it asks afresh
+export function forgetUnused() {
+  for (const [path, e] of entries) if (!e.listeners.size) entries.delete(path)
+}
+
 export function refreshShown() {
   for (const [path, e] of entries) if (e.listeners.size) load(path)
 }

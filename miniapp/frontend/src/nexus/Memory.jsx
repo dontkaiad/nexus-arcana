@@ -108,7 +108,7 @@ export function NxMemory({ s, openAdhd, openClientFromPeople }) {
         s={s}
         accent={s.acc}
         onClick={openAdhd}
-        style={{ padding: "10px 14px" }}
+        style={{ padding: "10px 14px", gridColumn: "1 / -1" }}
       >
         <div
           style={{

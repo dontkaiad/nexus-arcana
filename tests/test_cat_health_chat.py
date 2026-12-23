@@ -313,7 +313,7 @@ async def test_miniapp_fab_returns_the_health_result(cat):
          patch.object(writes, "get_user_id", AsyncMock(return_value=MARK)), patch.object(writes, "notify_user", notify):
         out = await writes._memory_create(writes.NoteBody(text="Тучка весит 4,2 кг"), OWNER_TG)
     assert out["kind"] == "cat_health" and out["ok"] is True and out["health"]["type"] == "weight" and "summary_html" not in out["health"]
-    notify.assert_awaited_once()
+    notify.assert_not_awaited()
 
 
 def test_classifier_routes_cat_health_to_memory_not_to_tasks():

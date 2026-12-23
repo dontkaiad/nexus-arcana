@@ -137,3 +137,27 @@ test('«back» closes a card inside a section before the section', async ({ page
   await page.goBack()
   await expect(page.getByText('+ Человек')).toBeVisible()
 })
+
+test('a section that breaks takes down only itself', async ({ page }) => {
+  const api = await open(page)
+  const go = async (name) => {
+    if (phone()) await page.locator('.app-nav').getByText('Мозг').click()
+    await page.locator(phone() ? '.tile' : '.rail button', { hasText: name }).click()
+  }
+  api.data.broken = true
+  await go('Заметки')
+  await expect(page.getByRole('alert')).toContainText('Что-то сломалось')
+  await expect(page.locator(phone() ? '.app-nav' : '.rail')).toBeVisible()
+  if (!phone()) await expect(page.locator('.line input')).toBeVisible()
+  api.data.broken = false
+  await page.getByRole('button', { name: 'Повторить' }).click()
+  await expect(page.getByText('Плейлист для вечерней работы')).toBeVisible()
+
+  api.data.broken = true
+  await page.reload()
+  await go('Заметки')
+  await expect(page.getByRole('alert')).toBeVisible()
+  await go('Покупки')
+  await expect(page.getByText('Молоко')).toBeVisible()
+  await expect(page.getByRole('alert')).toHaveCount(0)
+})

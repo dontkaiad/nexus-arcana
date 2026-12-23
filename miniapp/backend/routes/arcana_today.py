@@ -22,7 +22,6 @@ from core.repos.pg_nexus_lists_repo import PgArcanaInventoryRepo as _PgArcanaInv
 _arcana_inv_repo_lists = _PgArcanaInventoryRepoClass()
 _pnl_repo = PgArcanaPnlRepo()
 from core.user_manager import get_user_id
-from core.bot_notify import notify_user
 
 from miniapp.backend._moon import moon_phase, next_phases
 from miniapp.backend.auth import current_user_id
@@ -978,9 +977,6 @@ async def post_arcana_accuracy_verify(
         raise HTTPException(status_code=400, detail="type must be session|ritual")
     if not ok:
         raise HTTPException(status_code=500, detail="failed to update")
-    _kind = "Расклад" if body.type == "session" else "Ритуал"
-    _verdict_word = {"yes": "сбылось ✅", "half": "частично 🌗", "no": "не сбылось ❌"}[body.verdict]
-    await notify_user(tg_id, f"🔮 {_kind}: {_verdict_word}", bot="arcana")
     user_id = (await get_user_id(tg_id)) or ""
     _pg_sess = await _pg_sessions_repo.list_all(user_id=user_id)
     sessions = [triplet_to_stub(t) for t in _pg_sess]
