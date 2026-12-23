@@ -15,6 +15,7 @@ import asyncio
 import json
 import math
 import re
+from collections import Counter
 from dataclasses import dataclass, field
 from datetime import date
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
@@ -29,7 +30,7 @@ from core.people import fact_hash, guess_fact_type, norm_forms, owner_fact, stri
 from core.rag import _embed, _vec_literal
 from core.repos import pg_cats_repo, pg_people_repo
 from core.repos.memories_table import memories
-from core import memory_repeats, memory_taxonomy, memory_write
+from core import import_filters, memory_repeats, memory_taxonomy, memory_write
 from core.repos import pg_fact_sources_repo, pg_memory_repeats_repo
 from core.self_dedup import DEFAULT_THRESHOLD, clusters, polarity
 
@@ -72,6 +73,12 @@ def load_facts(path: str) -> List[Dict[str, Any]]:
             raise ValueError("facts file: `n` is not unique")
         seen.add(row["n"])
     return data
+
+
+def screen(facts: Sequence[Dict[str, Any]]):
+    """(facts that are taken, counter of the dropped by reason): what a chat export never gives to Memory (core/import_filters.py).
+    A dropped row is not kept anywhere, not even its `n`."""
+    return import_filters.screen(facts, fact=lambda r: r["fact"] or "", quote=lambda r: r["original"] or "")
 
 
 def collapse(facts: Sequence[Dict[str, Any]],
@@ -236,6 +243,7 @@ class Plan:
     moved: List[Tuple[str, str]] = field(default_factory=list)      # (reserved category, ordinary one) of rows to write
     closest: List[float] = field(default_factory=list)              # best cosine of each fact, to judge the threshold
     repeats: List[Dict[str, Any]] = field(default_factory=list)     # {n, id, sources}: the same thought is in Memory
+    dropped: Counter = field(default_factory=Counter)               # facts the filter refused, by reason: numbers only (#489)
 
 
 def build_plan(user_id: str, facts: Sequence[Dict[str, Any]],
@@ -245,6 +253,7 @@ def build_plan(user_id: str, facts: Sequence[Dict[str, Any]],
     Every row gets a section by code; nothing of an import changes a confirmed fact by itself (ADR-0058 §9)."""
     embed = embed or (lambda texts: _embed(texts, input_type="document"))
     plan = Plan()
+    facts, plan.dropped = screen(facts)               # first of all: a refused fact reaches no lookup, question, embedding or row
     existing = _existing_texts(user_id)
     with get_engine().connect() as c:
         keys = {r[0] for r in c.execute(text(

@@ -5,7 +5,7 @@
 - **Date:** 2026-12-18
 - **Relates to:** ADR-0005 (memory storage), ADR-0027 (people, `pending` review), ADR-0049 (keys and subjects of written facts), ADR-0051 (export)
 - **Code conforms to:** `core/memory_import.py`, `scripts/import_claude_memory.py`, `core/repos/pg_memory_import_repo.py`,
-  `core/name_mentions.py`, `scripts/check_fact_subjects.py`, `miniapp/backend/routes/memory_import.py`, `miniapp/frontend/src/people/ImportReview.jsx`,
+  `core/name_mentions.py`, `scripts/check_fact_subjects.py`, `core/import_filters.py`, `scripts/import_filter_report.py`, `miniapp/backend/routes/memory_import.py`, `miniapp/frontend/src/people/ImportReview.jsx`,
   `alembic/versions/e5a7b9c1d3f4_memories_import_sources.py`, `tests/test_memory_import.py`
 - Update this ADR in the same PR that changes how an imported fact is attributed, compared or confirmed.
 
@@ -26,6 +26,7 @@ plans and other things that are not facts. Nothing of it may become "known" to t
 | Row | `fact_text` = the fact verbatim, `source_quote` = the original, `source` by the prefix of the first entry of `sources` (`claude:` → `import_claude`, `olya:` → `import_olya_doc`, `chatgpt:` → `import_chatgpt`; an unknown prefix is refused), `review_status = 'pending'`, category from the file, `import_sources` = the source projects, `source_message_date` = `stated_at`, key as for written facts (`person_…`, `cat_…`; a cat row gets block `unsorted`, closed to the sitter). |
 | Exact duplicate | The normalized fact or original equals a live Memory row (its text, its text without the name prefix, or its quote) of the same subject or of nobody → not written, counted. Rows of earlier imports and rejected rows count too: a refused fact does not come back. |
 | Close in meaning | Cosine ≥ **0.90** and the same polarity, against rows of the same subject or of nobody → written as `pending`, the pair `n ↔ id` reported. The threshold and the polarity rule are those of the "similar facts" screen (`core/self_dedup.py`). Nothing is merged. |
+| Filter (amendment, #489) | Before any lookup, embedding or write, `build_plan` passes every fact and its quote through `core/import_filters.py:screen` (`self_harm`, `sexual`, `identity`, `no_quote`). A refused fact is gone: it is neither a question, nor a pair, nor a row, nor a line of the `--collapse-to` file (the screen runs before the collapse), and the report counts it by reason and names no text and no `n`. The people import (`tools/people_import/import_memory.py`, `finalize`) calls the same `screen` on the facts of a person before the dedupe and the keys; its birthdays are separate rows and go to `people.birthday` as before. A person left with no fact and no birthday gets no card. |
 | Repeat | A live row with the same key → skipped. Running `--apply` twice adds nothing. |
 | Safety | Dry run by default; `--apply` refuses if the embeddings were unavailable, so duplicates are never left unchecked; one transaction. The report has no fact text. |
 | Review | Mini App, Memory → "Импорт на проверке": groups by source project and by subject; approve all, reject all (second tap), or one by one; "undo" returns the changed rows to `pending`. The routes touch imported rows of the owner only. |

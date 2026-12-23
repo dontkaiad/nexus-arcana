@@ -375,3 +375,30 @@ def test_erased_fact_is_not_resurrected_by_reimport(staging):
     assert after == before                                              # ни новой строки, ни возвращённого текста
     assert [f["text"] for f in prepo.list_facts(ppl[0].id)] == ["не ест рыбу"]   # в выдаче стёртого нет; без префикса «Имя: »
     assert prepo.counts_for([ppl[0].id])[ppl[0].id]["counts"] == {"pending": 1, "confirmed": 0, "rejected": 0}
+
+
+# ── the filter of chat exports (#489) ────────────────────────────────────────
+
+def test_refused_facts_are_not_written_and_the_run_prints_only_numbers(staging, capsys):
+    staging["rows"] = [
+        row("Маша Тестова", "любит чай", tg_id=1),
+        row("Маша Тестова", "лечит молочницу", tg_id=1, quote="лечу молочницу"),
+        row("Маша Тестова", "Маше 27 лет", tg_id=1, quote="Маше 27 лет"),
+        row("Олег Образцов", "паспорт 4510 123456", tg_id=2, quote="паспорт 4510 123456"),   # only refused facts: no card
+        row("Кай", "не хочет жить", "important", tg_id=3, about="kai", quote="не хочу жить"),
+    ]
+    assert _run() == 0
+    out = capsys.readouterr().out
+    assert "отброшено фильтром, нигде не записано: 4 (self_harm: 1, sexual: 1, identity: 2, no_quote: 0)" in out
+    for secret in ("молочниц", "27", "паспорт", "жить"):
+        assert secret not in out
+    ppl, mem = _state()
+    assert [p.name for p in ppl if not p.is_self] == ["Маша Тестова"]
+    assert [m.fact_text.lower() for m in mem] == ["любит чай"]
+
+
+def test_a_dry_run_counts_the_same_and_writes_nothing(staging, capsys):
+    staging["rows"] = [row("Маша Тестова", "любит чай", tg_id=1), row("Маша Тестова", "ходит к гинекологу", tg_id=1)]
+    assert _run(dry=True) == 0
+    assert "отброшено фильтром, нигде не записано: 1 (self_harm: 0, sexual: 1, identity: 0, no_quote: 0)" in capsys.readouterr().out
+    assert _state() == ([], [])
