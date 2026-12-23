@@ -230,6 +230,8 @@ def apply_plan(user_id: str, plan: Dict[str, Any], vectors: Dict[Tuple[int, int]
                 {"u": user_id, "p": g["person_id"], "c": g["cat_id"], "r": g["related_to"], "t": g["topic"],
                  "canon": g["canonical"], "k": ids[keeper], "s": [ids[keeper]] + [ids[m] for m in members]})
             written += 1
+    from core.repos import pg_memory_inbox_repo
+    pg_memory_inbox_repo.sync(user_id)                # the cards of the new clusters (#422)
     return {"clusters": written, "facts": len(facts), "skipped_facts": len(plan["facts"]) - len(facts)}
 
 

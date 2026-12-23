@@ -106,6 +106,9 @@ def settle(user_id: str, memory_id: int, *, section_id: Optional[int], related_p
              "x": replaces if replaces != memory_id else None, "own": own, "i": memory_id, "u": user_id})
         if retire:
             retire_replaced(c, user_id, [memory_id])
+    if similar_to and similar_to != memory_id:
+        from core.repos import pg_memory_inbox_repo
+        pg_memory_inbox_repo.sync(user_id)            # «looks like fact N» waits for an answer: its card (#422)
 
 
 def assign_section(user_id: str, ids: Sequence[int], section_id: int) -> None:

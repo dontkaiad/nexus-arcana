@@ -354,4 +354,6 @@ def apply_plan(user_id: str, plan: Plan) -> int:
                                                message_date=_stated(row["stated_at"]), projects=list(row["sources"] or []))
         for repeat in plan.repeats:                       # one more mention of the old fact, with the new project
             pg_memory_repeats_repo.touch_in(c, user_id, [repeat["id"]], confirm=False, sources=repeat["sources"])
+    from core.repos import pg_memory_inbox_repo
+    pg_memory_inbox_repo.sync(user_id)                # the cards of the new facts (#422)
     return len(plan.write)

@@ -60,6 +60,8 @@ def save(user_id: str, proposals: Sequence[Any], model: str, *, seen: Optional[D
                 "card_id, to_self) VALUES (:u, :i, :s, :c, :ok, :o, :st, :m, :card, :self)"),
                 {"u": user_id, "i": p.fact_ids, "s": p.summary, "c": p.category, "ok": p.subject_ok,
                  "o": p.other_name or None, "st": p.stale, "m": model, "card": p.card_id or None, "self": p.to_self})
+    from core.repos import pg_memory_inbox_repo
+    pg_memory_inbox_repo.sync(user_id)                # the cards of the new proposals (#422)
     return len(proposals)
 
 
