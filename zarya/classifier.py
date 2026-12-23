@@ -78,18 +78,26 @@ friend, "что у Кай по делам" → {"intent":"chat","day":"","reply"
 friend, "ты вообще живая?" → {"intent":"chat","day":"","reply":"Нет, кисуль, я программа. Зато какая 💅✨"}
 """
 
+# В группе модель не получает ничего личного: ни контекста о Кай, ни расшаренных планов.
+_PUBLIC_CHAT = """
+Это ОБЩИЙ чат: твой ответ читают посторонние, кто бы ни спросил. Ничего личного о Кай: ни дел, ни планов,
+ни где она, ни чем занята, ни с кем встречается.
+"""
+
 _MAX_TOKENS = 500
 _MAX_DAY_AHEAD = 60
 
 _ROLE_LABEL = {"admin": "admin", "friend": "friend", "guest": "guest"}
 
 
-def _system_prompt(role: str, shared_summary: str = "") -> str:
+def _system_prompt(role: str, shared_summary: str = "", public: bool = False) -> str:
     """Базовый промпт + контекст о Кай из ZARYA_KAI_CONTEXT (.env, НЕ в коде —
     репо публичный). Гостям (публичная страница записи) контекст не отдаём —
     только admin/friend. #242: друзьям (не admin — Кай не рассказывает себе
     про себя в третьем лице) добавляем расшаренные активные задачи Кай."""
     prompt = ZARYA_SYSTEM
+    if public:
+        return prompt + _PUBLIC_CHAT
     ctx = (config.zarya_kai_context or "").strip()
     if ctx and role != "guest":
         prompt += f"\n\nКонтекст о Кай (не для гостей, не пересказывай его дословно):\n{ctx}"
@@ -135,18 +143,19 @@ def _parse_day(value, today: date) -> Optional[date]:
     return day if today <= day <= today + timedelta(days=_MAX_DAY_AHEAD) else None
 
 
-async def classify_zarya(text: str, role: str = "guest", history: Optional[List[dict]] = None) -> dict:
+async def classify_zarya(text: str, role: str = "guest", history: Optional[List[dict]] = None,
+                         public: bool = False) -> dict:
     """Вернуть {"intent": "slots"|"help"|"agenda"|"chat", "reply": str, "day": date|None}. Fail-safe:
     любая ошибка (сеть/парсинг) → intent="chat" с пустым reply — вызывающий
     код должен показать свою дефолтную заглушку в этом случае."""
     role_label = _ROLE_LABEL.get(role, "guest")
-    shared_summary = await _friend_shared_summary() if role_label == "friend" else ""
+    shared_summary = await _friend_shared_summary() if role_label == "friend" and not public else ""
     now = datetime.now(MSK)
     today = now.date()
     prompt = (f"Роль пишущего: {role_label}\nСегодня: {day_header(now)}.{today.year} ({today.isoformat()})\n"
               f"{_history_block(history or [])}Сообщение: {text}")
     # temperature модели 5.x не получают (claude_client), он остаётся для отката на 4.5
-    raw = await ask_claude(prompt, system=_system_prompt(role_label, shared_summary),
+    raw = await ask_claude(prompt, system=_system_prompt(role_label, shared_summary, public),
                            max_tokens=_MAX_TOKENS, temperature=0.7, role="zarya")
     empty = {"intent": "chat", "reply": "", "day": None}
     try:

@@ -2,7 +2,7 @@
 
 Role comes from the shared `grants` table (`core.auth_grants.booking_role`),
 keyed on the sender's tg_id. Nobody is blocked outright — a guest just gets
-the public view and a nudge. Group chats: only replies to /commands, an
+the public view and a nudge. What a group may see: zarya/privacy.py. Group chats: only replies to /commands, an
 @mention or a reply to the bot (Telegram privacy mode does most of this).
 """
 from __future__ import annotations
@@ -32,7 +32,8 @@ from core.booking.repo import (
 )
 from core.booking.slots import free_slots
 from core.config import config
-from zarya import history, scheduler
+from zarya import history, privacy, scheduler
+from zarya.privacy import PERSONAL, PUBLIC
 from zarya.formatting import (
     MSK, day_phrase, epoch, extract_asked_date, from_epoch, group_slots_by_day,
     agenda_range, date_from_bot_reply, day_shift, follow_up_day, format_agenda, free_day_phrase, parse_quick_booking, slot_label, wants_agenda, wants_slots,
@@ -40,6 +41,11 @@ from zarya.formatting import (
 
 logger = logging.getLogger("zarya.handlers")
 router = Router()
+router.message.middleware(privacy.PrivacyMiddleware())
+router.callback_query.middleware(privacy.PrivacyMiddleware())
+
+_PUBLIC = {"audience": PUBLIC}
+_PERSONAL = {"audience": PERSONAL}
 
 _ZARYA_USERNAME = "heylark_booking_bot"
 _SLOT_DAYS = 21
@@ -101,15 +107,21 @@ def _ids(msg) -> "tuple[Any, Any]":
 
 def _heard(msg, role: str) -> None:
     """Реплика, обращённая к Заре. Повторный вызов на то же сообщение ничего не пишет."""
+    if privacy.active():
+        return
     history.add(*_ids(msg), role, "user", getattr(msg, "text", None) or "", message_id=getattr(msg, "message_id", None))
 
 
 def _did(msg, role: str, what: str, *, topic: str = "", day: Optional[date] = None) -> None:
     """Что она сделала без модели — одной строкой. msg — сообщение пользователя."""
+    if privacy.active():
+        return
     history.add(*_ids(msg), role, "zarya", what, topic=topic, day=day)
 
 
 def _did_on_button(call, role: str, what: str) -> None:
+    if privacy.active():
+        return
     history.add(getattr(getattr(call.message, "chat", None), "id", None),
                 getattr(getattr(call, "from_user", None), "id", None), role, "zarya", what)
 
@@ -122,7 +134,7 @@ def _ctx_for(role: str) -> str:
 # Заря теперь знает больше про Кай (#228) — её нельзя пускать в группу, куда
 # добавила не сама Кай, иначе личный контекст утечёт кому попало.
 
-@router.my_chat_member()
+@router.my_chat_member(flags=_PUBLIC)
 async def on_membership_changed(update: ChatMemberUpdated) -> None:
     if update.chat.type not in ("group", "supergroup"):
         return
@@ -234,7 +246,7 @@ def _login_kb(token: str) -> InlineKeyboardMarkup:
 # незакрытый вопрос "на что бронируешь", следующее его сообщение ВСЕГДА
 # уходит сюда, а не в nl_slots/on_unrecognized (иначе "шашлыки в среду"
 # улетело бы в показ слотов по слову "сред").
-@router.message(_has_pending_purpose)
+@router.message(_has_pending_purpose, flags=_PUBLIC)
 async def on_purpose_text(msg: Message, role: str = "guest") -> None:
     pending = await pop_pending(msg.from_user.id)
     if not pending:
@@ -288,7 +300,7 @@ def _is_booking_reply(message: Message):
     return {"booking_id": bid} if bid else False
 
 
-@router.message(_is_booking_reply)
+@router.message(_is_booking_reply, flags=_PUBLIC)
 async def on_booking_reply(msg: Message, booking_id: int, role: str = "guest", tg_id: int = 0) -> None:
     b = await get_booking(booking_id=booking_id)
     if not b:
@@ -307,7 +319,8 @@ async def on_booking_reply(msg: Message, booking_id: int, role: str = "guest", t
     when = slot_label(b2.start_at, hours=b2.hours or 1)
     try:
         await msg.reply_to_message.edit_text(
-            f"✅ {when}\n💬 {html.escape(note)}", reply_markup=_cancel_kb(booking_id),
+            f"✅ {when}" if privacy.is_group(msg.chat) else f"✅ {when}\n💬 {html.escape(note)}",
+            reply_markup=_cancel_kb(booking_id),
         )
     except Exception as e:  # noqa: BLE001 — сообщение могло устареть / текст не изменился
         logger.info("booking #%s reply edit failed: %s", booking_id, e)
@@ -349,7 +362,7 @@ def _trip_kb(block_id: int, task_id) -> InlineKeyboardMarkup:
 
 
 # Регистрируется ДО быстрой брони: «уезжаю с 20 по 25 ноября» не должно уйти в показ слотов.
-@router.message(_is_trip)
+@router.message(_is_trip, flags=_PERSONAL)
 async def on_trip(msg: Message, role: str = "guest") -> None:
     if not _bot_addressed(msg):
         return
@@ -375,7 +388,7 @@ async def on_trip(msg: Message, role: str = "guest") -> None:
     _did(msg, role, f"записала отъезд {trip.start:%d.%m}–{trip.end:%d.%m}")
 
 
-@router.callback_query(F.data.startswith("z:trip_cx:"))
+@router.callback_query(F.data.startswith("z:trip_cx:"), flags=_PERSONAL)
 async def on_trip_cancel(call: CallbackQuery, role: str = "guest") -> None:
     if role != "admin":
         await call.answer("Это не твоё", show_alert=True)
@@ -413,7 +426,7 @@ def _is_quick_booking(message: Message, role: str = "guest") -> bool:
     return parse_quick_booking(text, datetime.now(MSK).date()) is not None
 
 
-@router.message(_is_quick_booking)
+@router.message(_is_quick_booking, flags=_PERSONAL)
 async def on_quick_booking(msg: Message, role: str = "guest") -> None:
     # Тот же гейт, что у nl_slots: в группе с выключенным Privacy не реагируем
     # на обычную болтовню, пока к Заре не обратились.
@@ -447,6 +460,7 @@ async def on_quick_booking(msg: Message, role: str = "guest") -> None:
             source="tg_group" if msg.chat.type in ("group", "supergroup") else "tg_dm",
         )
         await _confirm_flow(b, msg.bot)
+        privacy.set_stub("Записала 💅")
         note_line = f"\n💬 {q.note}" if q.note else ""
         warn = "".join(
             f"\n⚠️ пересекается с: {iv.label or 'занято'} "
@@ -473,7 +487,7 @@ async def on_quick_booking(msg: Message, role: str = "guest") -> None:
     )
 
 
-@router.message(Command("start"))
+@router.message(Command("start"), flags=_PUBLIC)
 async def cmd_start(msg: Message, command: CommandObject = None, role: str = "guest") -> None:
     # #23 follow-up: /start login_<token> deep link from login.heylark.dev —
     # Заря подтверждает вход вместо номера телефона в Telegram Login Widget.
@@ -521,7 +535,7 @@ async def cmd_start(msg: Message, command: CommandObject = None, role: str = "gu
     )
 
 
-@router.message(Command("help"))
+@router.message(Command("help"), flags=_PUBLIC)
 async def cmd_help(msg: Message, role: str = "guest") -> None:
     _heard(msg, role)
     _did(msg, role, "показала, что умею и как записаться")
@@ -593,7 +607,7 @@ async def _show_slots(msg: Message, role: str, model_day: Optional[date] = None)
         # gib the opaque busy view as a fallback so the answer isn't empty
         now = datetime.now(timezone.utc)
         merged = merge_intervals(await busy_intervals(uid, now, now + timedelta(days=7)))
-        if role == "guest":
+        if role == "guest" or privacy.is_group(msg.chat):
             await msg.answer(
                 "Свободных окон под запись сейчас нет 💅\n"
                 "Публичная запись: <a href=\"https://booking.heylark.dev\">booking.heylark.dev</a>"
@@ -659,7 +673,7 @@ async def _show_slots_beyond(msg: Message, role: str, ctx: str, uid: str, shown:
     _did(msg, role, f"показала окна {day_phrase(day)} ({day:%d.%m})", topic="slots", day=day)
 
 
-@router.message(Command("slots"))
+@router.message(Command("slots"), flags=_PUBLIC)
 async def cmd_slots(msg: Message, role: str = "guest") -> None:
     await _show_slots(msg, role)
 
@@ -676,6 +690,11 @@ def _is_agenda(message: Message, role: str = "guest") -> bool:
 
 
 async def _show_agenda(msg: Message, model_day: Optional[date] = None) -> None:
+    async with privacy.personal(msg.chat, msg.bot, msg.from_user.id):
+        await _agenda_answer(msg, model_day)
+
+
+async def _agenda_answer(msg: Message, model_day: Optional[date]) -> None:
     from core.booking.agenda import day_agenda
     uid = await _owner_user_id()
     if not uid:
@@ -702,14 +721,14 @@ async def _show_agenda(msg: Message, model_day: Optional[date] = None) -> None:
     await msg.answer(format_agenda(items, day_from, day_to, today))
 
 
-@router.message(_is_agenda)
+@router.message(_is_agenda, flags=_PERSONAL)
 async def nl_agenda(msg: Message, role: str = "guest") -> None:
     if not _bot_addressed(msg):
         return
     await _show_agenda(msg)
 
 
-@router.message(F.text.func(lambda t: wants_slots(t or "")))
+@router.message(F.text.func(lambda t: wants_slots(t or "")), flags=_PUBLIC)
 async def nl_slots(msg: Message, role: str = "guest") -> None:
     # #228: с выключенным Group Privacy бот видит ВСЮ переписку группы — обычная
     # реплика ("открой окно", "у меня свободное время сегодня") легко матчит
@@ -721,7 +740,7 @@ async def nl_slots(msg: Message, role: str = "guest") -> None:
 
 # ── slot picked ─────────────────────────────────────────────────────────────
 
-@router.callback_query(F.data.startswith("z:slot:"))
+@router.callback_query(F.data.startswith("z:slot:"), flags=_PUBLIC)
 async def on_slot(call: CallbackQuery, role: str = "guest") -> None:
     _, _, ctx, ep = call.data.split(":", 3)
     if ctx == "friends" and role not in ("friend", "admin"):
@@ -745,7 +764,7 @@ async def on_slot(call: CallbackQuery, role: str = "guest") -> None:
     await call.answer()
 
 
-@router.callback_query(F.data.startswith("z:book:"))
+@router.callback_query(F.data.startswith("z:book:"), flags=_PUBLIC)
 async def on_book(call: CallbackQuery, role: str = "guest") -> None:
     parts = call.data.split(":")
     ctx, ep = parts[2], parts[3]
@@ -808,9 +827,10 @@ async def _do_book(ctx: str, ep: str, hours: float, role: str, *,
                 f"записала встречу на {when}" if status == "confirmed" else f"отправила заявку на {when}")
     in_group = chat_type in ("group", "supergroup")
     purpose_line = f"\n💬 {purpose}" if purpose else ""
+    shown_purpose = "" if in_group else purpose_line      # в группе цель встречи не повторяем
     if status == "confirmed":
         await reply(
-            f"✅ Записала: {when}{purpose_line}\nНапомню за сутки и за 2 часа 💫\n"
+            f"✅ Записала: {when}{shown_purpose}\nНапомню за сутки и за 2 часа 💫\n"
             "Ответь на бронь — допишу цель.",
             reply_markup=_cancel_kb(b.id),
         )
@@ -826,7 +846,7 @@ async def _do_book(ctx: str, ep: str, hours: float, role: str, *,
             )
     else:
         await reply(
-            f"📝 Заявка на {when} принята!{purpose_line}\nКак только Кай подтвердит — сразу напишу тебе."
+            f"📝 Заявка на {when} принята!{shown_purpose}\nКак только Кай подтвердит — сразу напишу тебе."
         )
         if from_user.id not in config.allowed_ids:
             await _notify_owner(
@@ -838,7 +858,7 @@ async def _do_book(ctx: str, ep: str, hours: float, role: str, *,
 
 # ── admin cockpit ───────────────────────────────────────────────────────────
 
-@router.message(Command("requests"))
+@router.message(Command("requests"), flags=_PERSONAL)
 async def cmd_requests(msg: Message, role: str = "guest") -> None:
     if role != "admin":
         await msg.answer("Это только для Кай 🙂")
@@ -862,7 +882,7 @@ async def cmd_requests(msg: Message, role: str = "guest") -> None:
         )
 
 
-@router.callback_query(F.data.startswith("z:ok:"))
+@router.callback_query(F.data.startswith("z:ok:"), flags=_PERSONAL)
 async def on_approve(call: CallbackQuery, role: str = "guest") -> None:
     if role != "admin":
         await call.answer("Это не тебе 🙂", show_alert=True)
@@ -884,7 +904,7 @@ async def on_approve(call: CallbackQuery, role: str = "guest") -> None:
     await call.answer()
 
 
-@router.callback_query(F.data.startswith("z:no:"))
+@router.callback_query(F.data.startswith("z:no:"), flags=_PERSONAL)
 async def on_reject(call: CallbackQuery, role: str = "guest") -> None:
     if role != "admin":
         await call.answer("Это не тебе 🙂", show_alert=True)
@@ -901,7 +921,7 @@ async def on_reject(call: CallbackQuery, role: str = "guest") -> None:
     await call.answer()
 
 
-@router.callback_query(F.data.startswith("z:cx:"))
+@router.callback_query(F.data.startswith("z:cx:"), flags=_PUBLIC)
 async def on_cancel(call: CallbackQuery, role: str = "guest", tg_id: int = 0) -> None:
     bid = int(call.data.split(":")[2])
     b = await get_booking(booking_id=bid)
@@ -940,7 +960,7 @@ async def on_cancel(call: CallbackQuery, role: str = "guest", tg_id: int = 0) ->
 
 # ── /start login_<token> confirm/deny ────────────────────────────────────────
 
-@router.callback_query(F.data.startswith("z:login_ok:"))
+@router.callback_query(F.data.startswith("z:login_ok:"), flags=_PUBLIC)
 async def on_login_confirm(call: CallbackQuery, tg_id: int = 0) -> None:
     token = call.data.split(":", 2)[2]
     ok = await login_tokens_mod.approve(token, tg_id)
@@ -952,7 +972,7 @@ async def on_login_confirm(call: CallbackQuery, tg_id: int = 0) -> None:
     await call.answer()
 
 
-@router.callback_query(F.data.startswith("z:login_no:"))
+@router.callback_query(F.data.startswith("z:login_no:"), flags=_PUBLIC)
 async def on_login_deny(call: CallbackQuery, tg_id: int = 0) -> None:
     token = call.data.split(":", 2)[2]
     await login_tokens_mod.deny(token, tg_id)
@@ -960,7 +980,7 @@ async def on_login_deny(call: CallbackQuery, tg_id: int = 0) -> None:
     await call.answer()
 
 
-@router.message(Command("bookings"))
+@router.message(Command("bookings"), flags=_PERSONAL)
 async def cmd_bookings(msg: Message, role: str = "guest") -> None:
     if role != "admin":
         await msg.answer("Это только для Кай 🙂")
@@ -1009,7 +1029,7 @@ def _bot_addressed(msg: Message) -> bool:
     return False
 
 
-@router.message(F.text)
+@router.message(F.text, flags=_PUBLIC)
 async def on_unrecognized(msg: Message, role: str = "guest") -> None:
     if not _bot_addressed(msg):
         return
@@ -1023,7 +1043,7 @@ async def on_unrecognized(msg: Message, role: str = "guest") -> None:
     _heard(msg, role)
     try:
         from zarya.classifier import classify_zarya
-        result = await classify_zarya(text, role=role, history=past)
+        result = await classify_zarya(text, role=role, history=past, public=privacy.is_group(msg.chat))
     except Exception as e:
         logger.warning("zarya classify failed (%s)", type(e).__name__)
         result = {"intent": "chat", "reply": ""}
