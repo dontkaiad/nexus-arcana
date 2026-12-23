@@ -174,6 +174,16 @@ merges them with reciprocal-rank fusion and optionally reranks with Haiku
 Without a Voyage key it degrades to full-text only. Destructive commands ("forget X")
 never use fuzzy search.
 
+A fact is more than a string. It sits in a section of a topic, belongs to a subject (the
+owner, a person or a cat: table `subjects`), has a status (lookup `memory_statuses`) and
+keeps its sources in `fact_sources`; what the bot is unsure of waits as a card in
+`memory_proposals`, and the owner can lock a fact. The read-only MCP routes
+(`/api/mcp/memory/search` and `/bootstrap`) read by shelves when the subject and the topic
+are known: direct SQL by section, no vector and no model (`core/memory_shelf.py`); an agent
+writes through one path. Time zone and city are not facts: they live in `owner_settings`
+([ADR-0058](CASES/0058-memory-model.md), [ADR-0059](CASES/0059-memory-domain-ownership.md),
+[ADR-0048](CASES/0048-mcp-memory-search.md), [ADR-0049](CASES/0049-mcp-memory-write.md)).
+
 ## How it's built
 
 ```mermaid
@@ -225,7 +235,10 @@ Domains beyond tasks, money and the practice: **people** with facts about them
 **wardrobe and care** — the Atelier ([ADR-0045](CASES/0045-obraz-wardrobe-domain.md)),
 **booking** ([ADR-0026](CASES/0026-booking-architecture.md)), and narrow token-guarded
 **MCP** endpoints ([ADR-0038](CASES/0038-mcp-read-tasks.md),
-[ADR-0039](CASES/0039-mcp-write-tasks.md)).
+[ADR-0039](CASES/0039-mcp-write-tasks.md), [ADR-0040](CASES/0040-mcp-arcana-practice.md),
+[ADR-0048](CASES/0048-mcp-memory-search.md), [ADR-0049](CASES/0049-mcp-memory-write.md),
+[ADR-0055](CASES/0055-obraz-mcp-read-and-appearance-routing.md), [ADR-0060](CASES/0060-obraz-mcp-write.md),
+[ADR-0061](CASES/0061-lists-mcp-inventory.md)).
 
 Booking is a separate bot because the Nexus whitelist middleware drops messages from
 anyone but the owner, so a group-chat concierge can't live inside it. Roles (owner /

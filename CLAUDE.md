@@ -11,7 +11,8 @@ Below is only what concerns Claude Code itself.
 
 ## Sub-agents
 
-The repo has no sub-agents of its own. The `.claude/` folder is in `.gitignore`, so an agent file that must land in the
+The repo has one sub-agent of its own: `pr-reviewer` (`.claude/agents/pr-reviewer.md`; when it is mandatory and how many rounds it gets:
+AGENTS.md → "Reviewer before merge"). The `.claude/` folder is in `.gitignore`, so an agent file that must land in the
 repo is added with `git add -f .claude/agents/<name>.md`.
 
 ## Skills

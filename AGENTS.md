@@ -68,6 +68,9 @@ ADHD-friendly UX as a design principle; architecture, technologies, patterns; ge
   [docs/specs/BOOKING.md](docs/specs/BOOKING.md).
 - RAG: spread triplets and memory facts live in pgvector (Voyage `voyage-4-lite`), reranked on top
   (ADR-0006, 0020, 0021).
+- Memory: a fact has a section of a topic, a subject (the owner, a person, a cat), a status, its sources in `fact_sources`; the agent's
+  guesses wait as cards in `memory_proposals`. The contract is [docs/specs/MEMORY.md](docs/specs/MEMORY.md),
+  [ADR-0058](docs/CASES/0058-memory-model.md), [ADR-0059](docs/CASES/0059-memory-domain-ownership.md).
 
 Sources of truth: code → [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) (overview), [docs/specs/](docs/specs/) (domain contracts),
 [docs/CASES/](docs/CASES/) (ADRs), [docs/EVALS.md](docs/EVALS.md). Old specs from outside the repo are not code: when
@@ -100,7 +103,9 @@ The two bots deliberately share most UX patterns and logic primitives.
 Voice of the bots: **Nexus is masculine, Arcana is feminine** in their texts. Every prompt inside a bot is written in
 Russian, in the feminine form, and addresses the owner as Кай; this holds for Haiku and Sonnet prompts alike.
 
-The timezone is stored in Memory under the key `tz_{tg_id}`: read it only through `core/location.py:get_user_tz`, write it only through `set_user_location`.
+The time zone and the city are not facts of Memory: they live in the `owner_settings` table, one row per owner, whatever number of telegram accounts
+she writes from ([docs/specs/TIMEZONE.md](docs/specs/TIMEZONE.md)). Read the zone only through `core/location.py:get_user_tz`, write it only through
+`set_user_location`; Memory refuses a row with a `tz_` / `city_` / `location_` key (`core/memory_reserved.py`).
 
 ### Shared primitives (all already in `core/` or `nexus/`)
 
@@ -150,7 +155,8 @@ The timezone is stored in Memory under the key `tz_{tg_id}`: read it only throug
 - Details: [ADR-0004](docs/CASES/0004-error-logging.md), [ADR-0042](docs/CASES/0042-ops-alerts-template.md).
 - Access for external agents over MCP: [ADR-0039](docs/CASES/0039-mcp-write-tasks.md),
   [ADR-0040](docs/CASES/0040-mcp-arcana-practice.md), [ADR-0048](docs/CASES/0048-mcp-memory-search.md),
-  [ADR-0049](docs/CASES/0049-mcp-memory-write.md), [ADR-0055](docs/CASES/0055-obraz-mcp-read-and-appearance-routing.md).
+  [ADR-0049](docs/CASES/0049-mcp-memory-write.md), [ADR-0055](docs/CASES/0055-obraz-mcp-read-and-appearance-routing.md),
+  [ADR-0060](docs/CASES/0060-obraz-mcp-write.md), [ADR-0061](docs/CASES/0061-lists-mcp-inventory.md).
 
 ## Money: model routing, cache, resilience
 
