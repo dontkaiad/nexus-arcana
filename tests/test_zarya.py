@@ -269,8 +269,8 @@ async def test_unrecognized_routes_to_slots():
     with patch("zarya.classifier.classify_zarya", AsyncMock(return_value={"intent": "slots", "reply": ""})) as clf, \
          patch("zarya.handlers._show_slots", AsyncMock()) as show_slots:
         await on_unrecognized(m, role="friend")
-    show_slots.assert_awaited_once_with(m, "friend")
-    clf.assert_awaited_once_with("и где", role="friend")  # Заря знает КТО спрашивает
+    show_slots.assert_awaited_once_with(m, "friend", model_day=None)
+    clf.assert_awaited_once_with("и где", role="friend", history=[])  # Заря знает КТО спрашивает
 
 
 @pytest.mark.asyncio

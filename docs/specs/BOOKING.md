@@ -1,7 +1,7 @@
 # BOOKING — data-model contract (heylark Booking, #23 / ADR-0026)
 
 Code conforms to: 6d03370. (+ #26x: linked-task exclusion in `busy_intervals`
-to stop double-counting a booked meeting; + `works.duration_source`, ADR-0043; + Nexus tasks feed, #372, ADR-0047.) This spec describes the booking
+to stop double-counting a booked meeting; + `works.duration_source`, ADR-0043; + Nexus tasks feed, #372, ADR-0047; + Zarya conversation memory, #498, ADR-0066.) This spec describes the booking
 data model as of that commit; update it in the same PR that changes the model.
 
 > Contract, not snapshot. Describes the persistent model, the guarantees of
@@ -233,11 +233,21 @@ end of the task (ADR-0043). A task has no slot, so any task duration is user-set
 
 Deterministic-first: `wants_slots()` regex + slash commands handle ordinary
 traffic at zero LLM cost; only genuinely unrecognized text reaches
-`zarya/classifier.py:classify_zarya()` (one Haiku call). Group-chat gate:
+`zarya/classifier.py:classify_zarya()` (one call of the `zarya` role). Group-chat gate:
 `_bot_addressed()` requires a DM, an `@mention`, or a reply to Zarya's own
-message before either the regex path or the Haiku fallback responds — Zarya
+message before either the regex path or the model fallback responds — Zarya
 never reacts to un-addressed group chatter. Non-owner users cannot add Zarya
 to a group (`on_membership_changed` kicks her back out).
+
+### Conversation memory (ADR-0066)
+
+- `zarya/history.py`: recent lines of both sides per (chat, person, role); the limit and lifetime are its `LIMIT` and `TTL`.
+- Only addressed messages are stored. Answers made by code are stored as one line without times or task titles.
+- Day of a follow-up: the current message, then memory (`zarya/formatting.py:follow_up_day`), then the model's `day`.
+- "Later" / "earlier" after one shown day (`day_shift`) move to the nearest day with windows in that direction, not
+  before today and within `_SLOT_DAYS`; a day named in the message wins. Rules only.
+- The model never states free windows or times; history is passed to it as data.
+- A sincere question whether she is a human or a bot gets an honest answer (rule in `ZARYA_SYSTEM`).
 
 ### Lesson: role wiring and how to test the bot (2026-11-09)
 
@@ -264,6 +274,6 @@ to a group (`on_membership_changed` kicks her back out).
 - `core/duration.py` — `parse_duration_minutes`/`format_duration`
 - `miniapp/backend/routes/booking.py` — full route table + `AvailBody`/`BookBody` validators
 - `miniapp/backend/booking_web/index.html` — web front (guest/friend/admin faces)
-- `zarya/` — bot; `zarya/classifier.py` — Haiku fallback + shared-items prompt injection
+- `zarya/` — bot; `zarya/classifier.py` — model fallback + shared-items prompt injection; `zarya/history.py` — conversation memory; `tests/test_zarya_context.py`
 - `nexus/handlers/tasks.py:_apply_edit` — `duration`/`shared` field branches
 - `core/classifier.py` — `_EDIT_RE`/`_SHARE_RE`/`_EDIT_PARSE_SYSTEM`
