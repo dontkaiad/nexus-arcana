@@ -222,34 +222,6 @@ def serialize_session_brief(page: dict, clients_map: dict, tz_offset: int) -> di
 
 # ── Ritual parsing ──────────────────────────────────────────────────────────
 
-def serialize_ritual_brief(page: dict, clients_map: dict, tz_offset: int) -> dict:
-    """Короткая сериализация ритуала для списков."""
-    client_name, client_id = client_name_from(page, clients_map)
-    # Цель — multi_select в schema, но на записи иногда select; поддержим оба
-    goals = multi_select_names(page, "Цель")
-    if not goals:
-        single = select_of(page, "Цель")
-        if single:
-            goals = [single]
-    place = select_of(page, "Место")
-    result = select_of(page, "Результат") or "⏳ Не проверено"
-    deadline_raw = date_of(page, "Дата")
-    date_local = to_local_date(deadline_raw, tz_offset)
-    return {
-        "id": page.get("id", ""),
-        "name": title_plain(page, "Название"),
-        "goal": goals[0] if goals else None,
-        "goals": goals,
-        "place": place or None,
-        "date": date_local.isoformat() if date_local else None,
-        "type": select_of(page, "Тип") or None,
-        "client": client_name,
-        "client_id": client_id,
-        "result": result,
-        "price": int(round(number_of(page, "Цена за ритуал"))),
-        "paid": int(round(number_of(page, "Оплачено"))),
-    }
-
 
 def parse_supplies(raw: str) -> tuple[list[dict], int]:
     """Парсит «Свечи чёрные × 3 — 180\\nЛадан — 95» → list + total.
@@ -293,9 +265,3 @@ def split_lines(raw: str) -> list[str]:
 
 # ── Finance helpers ─────────────────────────────────────────────────────────
 
-def month_bounds(month: str) -> tuple:
-    y, m = int(month[:4]), int(month[5:7])
-    start = f"{y}-{m:02d}-01"
-    ny, nm = (y + 1, 1) if m == 12 else (y, m + 1)
-    end = f"{ny}-{nm:02d}-01"
-    return start, end

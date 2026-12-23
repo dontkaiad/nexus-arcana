@@ -225,13 +225,3 @@ async def today_user_tz(tg_id: int) -> Tuple[date, int]:
 
 # ── Bot filter ───────────────────────────────────────────────────────────────
 
-def is_bot_nexus(page: dict) -> bool:
-    """Проверка: поле 'Бот' страницы равно '☀️ Nexus'."""
-    props = page.get("properties", {})
-    return select_name(props.get("Бот", {})) == BOT_NEXUS
-
-
-def is_bot_arcana(page: dict) -> bool:
-    """Проверка: поле 'Бот' страницы равно '🌒 Arcana'."""
-    props = page.get("properties", {})
-    return select_name(props.get("Бот", {})) == BOT_ARCANA

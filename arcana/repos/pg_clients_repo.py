@@ -52,11 +52,6 @@ _NOTION_STATUS_TO_CODE = {
 }
 
 
-def _type_code(raw: Optional[str]) -> Optional[str]:
-    if not raw:
-        return None
-    return _NOTION_TYPE_TO_CODE.get(raw.lower().strip())
-
 
 def _status_code(raw: Optional[str]) -> Optional[str]:
     if not raw:

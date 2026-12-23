@@ -75,11 +75,3 @@ def cache_delete(key: str) -> None:
         pass
 
 
-def cache_delete_prefix(prefix: str) -> None:
-    try:
-        c = _conn()
-        c.execute("DELETE FROM kv WHERE k LIKE ?", (prefix + "%",))
-        c.commit()
-        c.close()
-    except Exception:
-        pass

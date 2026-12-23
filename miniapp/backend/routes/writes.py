@@ -995,9 +995,6 @@ async def upload_session_photo_by_slug(
     return {"ok": True, "url": url, "updated_count": updated}
 
 
-class SummarizeBody(BaseModel):
-    pass
-
 
 @router.post("/arcana/sessions/{session_id}/summarize")
 async def summarize_session(

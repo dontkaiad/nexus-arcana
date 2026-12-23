@@ -8,7 +8,6 @@ dict-маппинги. БЕЗ обращений к Notion API.
 """
 from __future__ import annotations
 
-from typing import List
 
 
 # ─── Prop helpers ─────────────────────────────────────────────────────────────
@@ -37,9 +36,6 @@ def _status(name: str) -> dict:
     """Для полей типа Status (не Select)."""
     return {"status": {"name": name}}
 
-
-def _multi_select(names: List[str]) -> dict:
-    return {"multi_select": [{"name": n} for n in names]}
 
 
 def _date(iso: str) -> dict:

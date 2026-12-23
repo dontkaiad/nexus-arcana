@@ -1237,18 +1237,6 @@ async def on_keep_task(query: CallbackQuery, user_id: str = "") -> None:
 
 # ── Unchanged text handlers ──────────────────────────────────────────────────
 
-async def handle_list_checklist_toggle(msg: Message, data: dict, user_id: str = "") -> None:
-    await react(msg, "⚡")
-    item_name = data.get("item", data.get("text", msg.text or ""))
-    result = await _repo.checklist_toggle(item_name, BOT_NAME, user_id)
-    if result.get("error") == "not_found":
-        await msg.answer(f"❓ Не нашёл «{item_name}» в чеклистах.")
-        return
-    lines = [f"✅ {result['checked']}"]
-    if result.get("group_complete"):
-        lines.append(f"\n🎉 Чеклист «{result['group']}» завершён!")
-    await msg.answer("\n".join(lines), parse_mode="HTML")
-
 
 def _normalize_inv_items(parsed) -> list[dict]:
     """Haiku может вернуть {items:[...]}, одиночный {item:...} или сразу [...]."""

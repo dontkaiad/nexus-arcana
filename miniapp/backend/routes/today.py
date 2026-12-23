@@ -43,10 +43,6 @@ _tasks_repo = PgTasksRepo()
 _WEEKDAYS_RU = ["пн", "вт", "ср", "чт", "пт", "сб", "вс"]
 
 
-def _date_start(prop: dict) -> str:
-    d = prop.get("date") or {}
-    return d.get("start") or ""
-
 
 def _parse_iso(s: str):
     from datetime import datetime, timezone

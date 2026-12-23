@@ -917,7 +917,7 @@ are kept in step with them. Two tools watch this, read only, no model:
   (`TopicScope.foreign`), `core/repos/pg_memory_marks_repo.py`, `miniapp/backend/routes/memory_marks.py`, `scripts/memory_status_move.py`, `tests/test_memory_lock.py` — status,
   the lock, marks (#423)
 - `alembic/versions/b5d7f9a1c3e6_proposal_kind_extracted.py` — the card kind `extracted` (#422)
-- `alembic/versions/a4c6e8b0d2f5_fact_sources_proposal_refs.py`, `core/repos/fact_sources_table.py`, `core/repos/pg_fact_sources_repo.py`,
+- `alembic/versions/a4c6e8b0d2f5_fact_sources_proposal_refs.py`, `core/repos/pg_fact_sources_repo.py`,
   `scripts/fact_sources_move.py`, `tests/test_fact_sources.py` — sources of a fact (#422)
 - `core/repos/pg_memory_inbox_repo.py`, `core/memory_inbox.py`, `miniapp/backend/routes/memory_inbox.py`, `scripts/memory_inbox_move.py`,
   `tests/test_memory_inbox.py`, `tests/test_memory_replace_accept.py`, `tests/test_memory_insert_guard.py` — the inbox «На решении» (#422)

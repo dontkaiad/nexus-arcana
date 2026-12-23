@@ -53,17 +53,6 @@ def person_ids_by_client(user_id: str) -> Dict[str, int]:
             "SELECT id, person_id FROM clients WHERE user_id = :u AND person_id IS NOT NULL"), {"u": user_id})}
 
 
-def person_brief(user_id: str, client_id) -> Optional[Dict]:
-    """{id, name} связанного человека или None."""
-    try:
-        cl = get_client(user_id, int(client_id))
-    except (TypeError, ValueError):
-        return None
-    if not cl or not cl["person_id"]:
-        return None
-    p = prepo.get_person(user_id, cl["person_id"])
-    return {"id": p["id"], "name": p["name"]} if p else None
-
 
 def person_block(user_id: str, client_id) -> Optional[Dict]:
     """Блок «Из Людей» для досье Арканы (read-only): человек, ДР, аккаунты со ссылками и подтверждённые

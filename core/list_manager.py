@@ -121,11 +121,6 @@ _nexus_repo = PgNexusListsRepo()
 _arcana_repo = PgArcanaInventoryRepo()
 
 
-def _get_repo(bot_name: str):
-    if bot_name == "☀️ Nexus":
-        return _nexus_repo
-    return _arcana_repo
-
 
 # ── Domain → dict converters (stable API for handlers) ────────────────────────
 

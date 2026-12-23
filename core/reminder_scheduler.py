@@ -354,8 +354,6 @@ class ReminderScheduler:
     def _build_reminder_kb(self, page_id: str) -> InlineKeyboardMarkup:
         return self.adapter.reminder_kb(page_id)
 
-    def _build_deadline_kb(self, page_id: str) -> InlineKeyboardMarkup:
-        return self.adapter.deadline_kb(page_id)
 
     async def _is_closed(self, item_id: str, who: str) -> Tuple[bool, Any]:
         """Перечитать запись: колонки БД — источник истины, job может протухнуть

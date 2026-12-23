@@ -83,10 +83,6 @@ class ListsRepo:
     async def mark_done(self, page_ids: list) -> int:
         return await _lm.mark_items_done(page_ids)
 
-    async def find_matching(
-        self, description: str, category: str, bot_name: str, user_page_id: str
-    ) -> list:
-        return await _lm.find_matching_items(description, category, bot_name, user_page_id)
 
     async def find_task(
         self,

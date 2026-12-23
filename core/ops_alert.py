@@ -14,10 +14,8 @@ repr исключения (он несёт текст запроса). Толь�
 from __future__ import annotations
 
 import html
-import os
 import re
 import time
-import traceback as _tb
 from typing import Dict, Optional, Tuple
 
 from core.config import config
@@ -101,23 +99,6 @@ def format_event(bot: str, emoji: str, word: str, html_text: str) -> str:
 _CLASS_RE = re.compile(r"^([A-Za-z_][\w.]*(?:Error|Exception|Exit|Warning|Interrupt|Timeout|TimedOut|Cancelled)):")
 _FRAME_RE = re.compile(r'File "[^"]*?([^/\\"]+)", line (\d+), in (\w+)')
 
-
-def exc_label(exc: BaseException) -> str:
-    """Класс исключения (и HTTP-статус, если есть). Без текста: в нём бывает запрос пользователя."""
-    name = type(exc).__name__
-    status = getattr(exc, "status_code", None)
-    return f"{name} (HTTP {status})" if isinstance(status, int) else name
-
-
-def exc_where(exc: BaseException) -> str:
-    try:
-        frames = _tb.extract_tb(exc.__traceback__)
-        if not frames:
-            return ""
-        f = frames[-1]
-        return f"{os.path.basename(f.filename)}:{f.lineno} in {f.name}"
-    except Exception:  # noqa: BLE001 — место в коде не стоит сбоя алерта
-        return ""
 
 
 def tb_summary(traceback_text: str) -> Tuple[str, str]:

@@ -34,10 +34,6 @@ def load_decks() -> dict:
     return _decks_cache
 
 
-def _clear_cache_for_tests() -> None:
-    global _decks_cache
-    _decks_cache = None
-
 
 # Алиасы названий колод → id папки. Все ключи в lowercase.
 DECK_ALIASES: dict[str, str] = {
