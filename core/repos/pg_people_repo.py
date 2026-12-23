@@ -17,6 +17,7 @@ from core.db import get_engine
 from core import name_mentions
 from core.people import aliases_norm_for, mention_candidates, norm_forms
 from core.repos.people_tables import people, person_accounts
+from core.repos import pg_fact_sources_repo as fact_sources_repo
 from core.repos.pg_memory_proposals_repo import forget, retire_replaced
 
 PLATFORMS = ("tg", "vk")
@@ -560,7 +561,7 @@ def set_fact_status(user_id: str, person_id: int, fact_id: int, status: str) -> 
 
 
 def erase_fact(user_id: str, person_id: int, fact_id: int) -> str:
-    """«Стереть» отклонённый факт: удаляет текст, цитату, эмбеддинг, related_to и происхождение, оставляя
+    """«Стереть» отклонённый факт: удаляет текст, цитату, эмбеддинг, related_to, происхождение и строки `fact_sources` (#481), оставляя
     ТОЛЬКО ключ и review_status='rejected' (tombstone): импорт пропускает существующие ключи, поэтому
     факт не воскреснет при повторном импорте. Не архивируем (архивные ключи импорт не видит и создал бы заново).
     Возвращает 'ok' | 'not_found' | 'not_rejected'."""
@@ -578,6 +579,7 @@ def erase_fact(user_id: str, person_id: int, fact_id: int) -> str:
             "mention_count = 1, first_mention_date = NULL, last_mention_date = NULL, updated_at = now() "
             "WHERE id = :f"), {"f": fact_id})
         forget(c, user_id, [fact_id])                      # a proposal would keep the erased text
+        fact_sources_repo.delete_in(c, fact_id)            # so would the quote of a source
     return "ok"
 
 
