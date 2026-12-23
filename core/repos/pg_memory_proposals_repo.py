@@ -76,6 +76,7 @@ def retire_replaced(c, user_id: str, ids: Sequence[int]) -> None:
         "WHERE n.replaces_id = o.id AND n.id = ANY(:i) AND n.user_id = :u AND o.user_id = :u "
         "AND n.review_status = 'confirmed' AND NOT n.is_archived AND o.is_current"),
         {"i": [int(i) for i in ids], "u": user_id})
+    inherit_lock(c, user_id, ids)
 
 
 def revive_replaced(c, user_id: str, new_id: int) -> None:
@@ -87,13 +88,40 @@ def revive_replaced(c, user_id: str, new_id: int) -> None:
         "AND n2.review_status = 'confirmed' AND NOT n2.is_archived)"), {"n": new_id, "u": user_id})        # replacement still holds it in history
 
 
+def inherit_lock(c, user_id: str, ids: Sequence[int], *, fresh: bool = False) -> None:
+    """A fact that replaces a locked fact is locked too (#423): the owner locked the thing, not one wording of it. `locked_from` remembers whose lock it
+    is, so that taking the replacement back takes the lock back (`release_lock`). A lock the owner set or cleared by hand on the row (`locked_from = 0`)
+    is never inherited over; `fresh` (a new link was just made) forgets such a decision, because it was about another link."""
+    if not ids:
+        return
+    ids = [int(i) for i in ids]
+    if fresh:
+        c.execute(text("UPDATE memories SET locked_from = NULL WHERE id = ANY(:i) AND user_id = :u AND locked_from = 0"), {"i": ids, "u": user_id})
+    c.execute(text(
+        "UPDATE memories n SET locked = true, locked_from = o.id, updated_at = now() FROM memories o "
+        "WHERE n.id = ANY(:i) AND n.user_id = :u AND o.user_id = :u AND n.replaces_id = o.id AND o.locked AND NOT n.locked "
+        "AND n.locked_from IS NULL"), {"i": ids, "u": user_id})
+
+
+def release_lock(c, user_id: str, ids: Sequence[int], *, link_gone_only: bool = True) -> None:
+    """The replacement is taken back: the lock the row inherited goes. A lock set or cleared by hand since (`locked_from` is 0 or empty) stays.
+    `link_gone_only`: leave it when the row still replaces the same fact (an undo that returns a fact to «waiting» keeps the link)."""
+    if not ids:
+        return
+    c.execute(text(
+        "UPDATE memories SET locked = false, locked_from = NULL, updated_at = now() WHERE id = ANY(:i) AND user_id = :u AND locked_from > 0"
+        + (" AND locked_from IS DISTINCT FROM replaces_id" if link_gone_only else "")), {"i": [int(i) for i in ids], "u": user_id})
+
+
 def settle(user_id: str, memory_id: int, *, section_id: Optional[int], related_person_id: Optional[int],
            similar_to: Optional[int], replaces: Optional[int], retire: bool, own: bool = False) -> None:
     """What the write path knows about the row just written."""
     with get_engine().begin() as c:
         if replaces:                      # a fact said again after being replaced: it is not replaced by its successor
+            successors = list(c.execute(text("SELECT id FROM memories WHERE replaces_id = :i AND user_id = :u"), {"i": memory_id, "u": user_id}).scalars())
             c.execute(text("UPDATE memories SET replaces_id = NULL WHERE replaces_id = :i AND user_id = :u"),
                       {"i": memory_id, "u": user_id})
+            release_lock(c, user_id, successors)
         c.execute(text(
             "UPDATE memories SET section_id = COALESCE(section_id, :s), valid_to = NULL, "
             "subject_id = CASE WHEN CAST(:own AS boolean) AND person_id IS NULL AND cat_id IS NULL "
@@ -106,6 +134,8 @@ def settle(user_id: str, memory_id: int, *, section_id: Optional[int], related_p
             "WHERE id = :i AND user_id = :u"),
             {"s": section_id, "r": related_person_id, "o": similar_to if similar_to != memory_id else None,
              "x": replaces if replaces != memory_id else None, "own": own, "i": memory_id, "u": user_id})
+        if replaces and replaces != memory_id:
+            inherit_lock(c, user_id, [memory_id], fresh=True)          # the new wording of a locked fact is locked, even while it waits (#423)
         if retire:
             retire_replaced(c, user_id, [memory_id])
     if similar_to and similar_to != memory_id:
@@ -204,9 +234,11 @@ def decide(user_id: str, proposal_id: int, action: str) -> Dict[str, Any]:
             revive_replaced(c, user_id, new.id)
             if action == "keep":
                 c.execute(text("UPDATE memories SET replaces_id = NULL, valid_from = NULL WHERE id = :i"), {"i": new.id})
+                release_lock(c, user_id, [new.id])                    # the link is gone: the lock it brought goes (#423)
                 _set_status(c, p.id, "rejected", data)
             else:
                 c.execute(text("UPDATE memories SET is_archived = true, updated_at = now() WHERE id = :i"), {"i": new.id})
+                release_lock(c, user_id, [new.id], link_gone_only=False)
                 _set_status(c, p.id, "undone", data)
             return {**base, "outcome": "done"}
         if action == "separate":

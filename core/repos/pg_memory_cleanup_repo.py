@@ -15,7 +15,7 @@ from core.memory_cleanup import MARK_SQL
 from core.memory_import import Subject, build_key
 from core.people import owner_fact
 from core.rag import _vec_literal
-from core.repos import pg_fact_sources_repo
+from core.repos import pg_fact_sources_repo, pg_memory_proposals_repo
 from core.repos import pg_memory_consolidate_repo as consolidate
 
 RESULT_SOURCE = "memory_cleanup"
@@ -228,6 +228,7 @@ def accept(user_id: str, group_id: int, *, summary: Optional[str] = None,
             "AND user_id = :u AND is_current RETURNING id"), {"i": replaced, "u": user_id}).scalars().all() if replaced else []
         if retired and result != ids[0]:
             c.execute(text("UPDATE memories SET replaces_id = :o WHERE id = :i"), {"o": retired[0], "i": result})
+            pg_memory_proposals_repo.inherit_lock(c, user_id, [result], fresh=True)         # replacing a locked fact: locked too (#423)
         _close(c, group_id, "accepted", result, rows, retired=retired)
     return int(result), to_embed
 

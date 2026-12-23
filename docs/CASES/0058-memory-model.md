@@ -274,7 +274,8 @@ token, and never reads a locked fact. There is no foreign agent today: no token 
 
 **The lock.** `memories.locked`, boolean, default false, nothing to transfer. Set and cleared only by the owner (`PATCH /api/memory/{id}/marks`); a guard test lists the
 files allowed to touch the column. On a merge the lock of any source stays on the result and an undo returns it as it was (a lock changed by hand since is
-not overwritten). Money and intimate sections do not lock: they set `offer_unasked = false` at write by a rule in code, which only stops an unasked offer.
+not overwritten). A fact that replaces a locked one is locked too, on every path that makes the replacement, including the acceptance in «На решении»; taking the
+replacement back takes the inherited lock back, a lock set or cleared by hand stays (`locked_from` records which is which). Money and intimate sections do not lock: they set `offer_unasked = false` at write by a rule in code, which only stops an unasked offer.
 
 **Why so, and not**
 - *Not an audience stored on every fact (a ladder owner < agents < sitter, a strict mode, lists of topics and words that close facts).* The reader's key already says who

@@ -26,7 +26,7 @@ from sqlalchemy import text
 from core.db import get_engine
 from core.memory_import import Subject, build_key
 from core.people import owner_fact
-from core.repos import pg_fact_sources_repo
+from core.repos import pg_fact_sources_repo, pg_memory_proposals_repo
 
 RESULT_SOURCE = "memory_cleanup"
 KIND = "final"
@@ -206,6 +206,7 @@ def apply(user_id: str, plan: Dict[str, Any], *, write: bool = False) -> Dict[st
                 older = next((f for f, h in made if h), None)
                 if older and any(n.get("chain") for n in g["new"]):
                     c.execute(text("UPDATE memories SET replaces_id = :o WHERE id = :i"), {"o": older, "i": first})
+                    pg_memory_proposals_repo.inherit_lock(c, user_id, [first], fresh=True)          # replacing a locked fact: locked too (#423)
         after_rows = _load(c, user_id, list(rows) + created)
         batch = c.execute(text("INSERT INTO memory_placement_batches (user_id, model, items) VALUES (:u, :m, CAST(:j AS jsonb)) "
                                "RETURNING id"),

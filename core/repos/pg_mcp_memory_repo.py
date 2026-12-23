@@ -121,6 +121,7 @@ def undo_write(user_id: str, write_id: int) -> Dict[str, Any]:
                 if m.fact_text != w.fact_after:
                     return {"outcome": "changed_since", **base}
                 pg_memory_proposals_repo.revive_replaced(c, user_id, w.memory_id)
+                pg_memory_proposals_repo.release_lock(c, user_id, [w.memory_id], link_gone_only=False)      # the replacement is taken back (#423)
                 c.execute(text("UPDATE memories SET is_archived = true, updated_at = now() WHERE id = :i"), {"i": w.memory_id})
             restored = None
         else:
@@ -132,6 +133,7 @@ def undo_write(user_id: str, write_id: int) -> Dict[str, Any]:
             c.execute(memories.update().where(memories.c.id == w.memory_id).values(
                 **{col: prev.get(col) for col in _PREV_COLS if col in prev}, updated_at=text("now()")))
             c.execute(text("UPDATE memories SET embedding = NULL WHERE id = :i"), {"i": w.memory_id})
+            pg_memory_proposals_repo.release_lock(c, user_id, [w.memory_id])                 # the link as it was: so is the lock it brought (#423)
             restored = {"fact": prev.get("fact_text") or "", "related_to": prev.get("related_to") or "",
                         "category": prev.get("category") or "", "person_id": prev.get("person_id")}
         c.execute(text("UPDATE mcp_memory_writes SET undone_at = now() WHERE id = :w"), {"w": write_id})

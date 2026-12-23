@@ -785,8 +785,13 @@ The reader's key decides; a fact has only the owner's lock for exceptions (`lock
 - **Only the owner's hand sets the lock:** `GET` / `PATCH /api/memory/{id}/marks` `{locked?, offer_unasked?}` (only what is given changes; another owner's fact is a 404).
   No write path, import, model or script sets it, and a test lists the files allowed to touch the column. The control on the fact card is not built.
 - **A merge keeps it.** When a result is made of several facts (an accepted «merge» proposal, a cleanup summary, a consolidation card, the final plan), the lock of any
-  source is on the result; undoing the merge returns it as it was, except a lock the owner changed by hand since. A fact written to replace a locked one is not locked on its
-  own: the owner locks it.
+  source is on the result; undoing the merge returns it as it was, except a lock the owner changed by hand since.
+- **A replacement keeps it too.** A fact whose `replaces_id` points at a locked fact is locked as well (`pg_memory_proposals_repo.inherit_lock`), on every path that makes
+  the link: the write path (`settle`), an import, an acceptance in «На решении» (`retire_replaced`), a cleanup summary, a consolidation card, the final plan. It is locked
+  while it waits, too. `memories.locked_from` records whose lock it is (NULL: nothing recorded; the id of the replaced fact: inherited; 0: the owner's hand decided).
+  Taking the replacement back (a «replace» proposal undone or kept apart, an MCP write undone, a consolidation undone, a fact said again) releases the inherited lock
+  (`release_lock`); an undo that only returns a fact to «waiting» keeps the link and the lock. A lock the owner set or cleared by hand is never released and never
+  inherited over again.
 
 ### Status (`memory_statuses`, `memories.status_id`) and the current-facts fragment
 

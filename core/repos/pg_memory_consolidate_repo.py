@@ -14,7 +14,7 @@ from core.db import get_engine
 from core.memory_cleanup import RELATIONS
 from core.memory_import import Subject, build_key
 from core.people import owner_fact
-from core.repos import pg_fact_sources_repo
+from core.repos import pg_fact_sources_repo, pg_memory_proposals_repo
 
 KIND = "consolidate"
 RESULT_SOURCE = "memory_cleanup"
@@ -248,6 +248,7 @@ def accept(c, user_id: str, g, rows, *, summary: Optional[str] = None,
                   {"d": since, "i": old})
         c.execute(text("UPDATE memories SET replaces_id = :o, valid_from = :d WHERE id = :i"),
                   {"o": old, "d": since, "i": new})
+        pg_memory_proposals_repo.inherit_lock(c, user_id, [new], fresh=True)             # replacing a locked fact: locked too (#423)
     result = chain[-1][0]
     # a pending «значение изменилось» accepted here sends the fact it replaces to history, as any confirmation does
     outside = [r.replaces_id for r in rows if r.replaces_id and r.replaces_id not in by_id]
@@ -287,6 +288,7 @@ def undo(c, user_id: str, g) -> None:
         # the trigger of person_id / cat_id may have cleared a subject that has neither
         c.execute(text("UPDATE memories SET subject_id = :s WHERE id = :i AND user_id = :u"),
                   {"s": r["subject_id"], "i": r["id"], "u": user_id})
+    pg_memory_proposals_repo.release_lock(c, user_id, [r["id"] for r in state["rows"]])      # the links are back as they were: so is the lock they brought
     if state["retired"]:
         c.execute(text("UPDATE memories SET is_current = true, valid_to = NULL WHERE id = ANY(:i) AND user_id = :u"),
                   {"i": state["retired"], "u": user_id})

@@ -188,13 +188,14 @@ def test_a_foreign_agent_never_sees_another_owners_facts():
 # ── only the owner's hand sets the lock ──────────────────────────────────────
 
 def test_no_module_outside_the_allowed_ones_writes_the_lock():
-    """`locked` is set by the owner's hand (`pg_memory_marks_repo`, from the route) and passed on a merge (four repos). A new file that touches
+    """`locked` is set by the owner's hand (`pg_memory_marks_repo`, from the route) and passed on a merge or a replacement (the repos below). A new file that touches
     it is a new way to set a lock without the owner: this test makes the author stop and ask."""
     root = pathlib.Path(__file__).resolve().parent.parent
     allowed = {"core/repos/memories_table.py", "core/repos/pg_memory_marks_repo.py", "core/repos/pg_memory_proposals_repo.py",
                "core/repos/pg_memory_cleanup_repo.py", "core/repos/pg_memory_consolidate_repo.py", "core/repos/pg_memory_final_repo.py",
                "core/cat_blocks.py", "core/memory_mcp_scope.py", "core/memory_marks.py", "core/memory_write.py",
                "miniapp/backend/routes/memory_marks.py",
+               "core/memory_import.py",             # an imported wording that replaces a locked fact (inherit_lock)
                "core/repos/pg_people_repo.py"}      # here `locked` is a local variable of the merge of two people (row locks), not the column
     word = re.compile(r"\blocked\b")
     found = set()
@@ -277,6 +278,93 @@ def test_a_merge_of_two_unlocked_facts_locks_nothing_and_another_owners_fact_is_
     assert row(other).locked is True
     with get_engine().connect() as c:
         assert c.execute(text("SELECT count(*) FROM memories WHERE user_id = :u AND locked"), {"u": MARK}).scalar() == 0
+
+
+# ── a replacement keeps the lock ─────────────────────────────────────────────
+
+def replaced_pair(old_locked: bool = True, tag: str = "", *, status: str = "confirmed", retire: bool = True):
+    """The write path: a new wording of a fact is written and settled as a replacement of the old one."""
+    from core.repos import pg_memory_proposals_repo as proposals
+    old = fact(f"Кай пьёт чай{tag}", category="🛒 Предпочтения", locked=old_locked)
+    new = fact(f"Кай пьёт кофе{tag}", category="🛒 Предпочтения", status=status)
+    proposals.settle(MARK, new, section_id=None, related_person_id=None, similar_to=None, replaces=old, retire=retire)
+    return proposals, old, new
+
+
+def test_a_fact_that_replaces_a_locked_fact_is_locked_and_undoing_the_replacement_takes_the_lock_back():
+    proposals, old, new = replaced_pair()
+    assert row(new).locked is True and row(new).locked_from == old and row(old).is_current is False
+    assert new not in foreign_sees("Предпочтения") and new in agent_sees()
+    pid = proposals.log_replace(MARK, old, new)
+    assert proposals.decide(MARK, pid, "undo")["outcome"] == "done"
+    assert row(new).locked is False and row(new).locked_from is None and row(old).locked is True and row(old).is_current is True
+
+
+def test_keeping_both_facts_takes_the_inherited_lock_off_the_new_one():
+    proposals, old, new = replaced_pair(tag=" k")
+    pid = proposals.log_replace(MARK, old, new)
+    assert proposals.decide(MARK, pid, "keep")["outcome"] == "done"
+    assert row(new).replaces_id is None and row(new).locked is False and row(old).locked is True
+
+
+def test_a_replacement_of_an_unlocked_fact_is_not_locked():
+    _, old, new = replaced_pair(old_locked=False, tag=" u")
+    assert row(new).locked is False and row(new).locked_from is None
+
+
+def test_a_replacement_that_waits_is_locked_at_once():
+    _, old, new = replaced_pair(tag=" w", status="pending", retire=False)
+    assert row(new).review_status == "pending" and row(new).locked is True
+    assert new not in foreign_sees("Предпочтения")
+
+
+def test_accepting_a_replacement_in_the_inbox_keeps_the_lock_and_undoing_the_accept_keeps_it_too():
+    from core.repos import pg_memory_inbox_repo as inbox
+    _, old, new = replaced_pair(tag=" i", status="pending", retire=False)
+    assert inbox.decide_extracted(MARK, new, "accept") == {"changed": [new]}
+    assert row(new).locked is True and row(old).is_current is False
+    assert inbox.decide_extracted(MARK, new, "undo") == {"changed": [new]}
+    assert row(new).review_status == "pending" and row(new).locked is True and row(old).is_current is True      # still the same waiting replacement
+
+
+def test_an_old_fact_locked_while_its_replacement_waits_passes_the_lock_on_when_the_replacement_is_accepted():
+    from core.repos import pg_memory_inbox_repo as inbox
+    _, old, new = replaced_pair(old_locked=False, tag=" l", status="pending", retire=False)
+    assert row(new).locked is False
+    with get_engine().begin() as c:
+        c.execute(text("UPDATE memories SET locked = true WHERE id = :i"), {"i": old})
+    inbox.decide_extracted(MARK, new, "accept")
+    assert row(new).locked is True and row(new).locked_from == old
+
+
+def test_the_lock_the_owner_changed_by_hand_is_not_touched_by_undo_nor_inherited_over_again():
+    from core.repos import pg_memory_inbox_repo as inbox
+    from core.repos import pg_memory_marks_repo as hand
+    proposals, old, new = replaced_pair(tag=" h")
+    hand.set_marks(MARK, new, locked=False)                                              # she opened it by hand
+    assert row(new).locked is False and row(new).locked_from == 0
+    assert row(new).review_status == "confirmed"
+    inbox.decide_extracted(MARK, new, "undo")
+    inbox.decide_extracted(MARK, new, "accept")                                           # accepted again: not locked over her decision
+    assert row(new).locked is False
+    pid = proposals.log_replace(MARK, old, new)
+    proposals.decide(MARK, pid, "undo")
+    assert row(new).locked is False
+    # and the other way: she locked the replacement by hand, an undo does not unlock it
+    proposals2, old2, new2 = replaced_pair(old_locked=False, tag=" h2")
+    hand.set_marks(MARK, new2, locked=True)
+    pid2 = proposals2.log_replace(MARK, old2, new2)
+    proposals2.decide(MARK, pid2, "undo")
+    assert row(new2).locked is True
+
+
+def test_a_fact_said_again_after_being_replaced_releases_the_lock_of_its_successor():
+    from core.repos import pg_memory_proposals_repo as proposals
+    _, old, new = replaced_pair(tag=" s")
+    assert row(new).locked is True
+    again = fact("Кай снова пьёт чай s", category="🛒 Предпочтения")
+    proposals.settle(MARK, old, section_id=None, related_person_id=None, similar_to=None, replaces=again, retire=False)      # old is said again
+    assert row(new).replaces_id is None and row(new).locked is False
 
 
 # ── the status lookup and the current-facts fragment ─────────────────────────────
