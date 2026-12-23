@@ -65,7 +65,7 @@ export function WorkSheet({ s, work, onClose }) {
 
   return (
     <div>
-      <div style={{ ...T.h2, marginBottom: 4 }}>
+      <div className="work-name" style={{ ...T.h2, marginBottom: 4 }}>
         {work.title}
       </div>
       {deadlineFmt && (

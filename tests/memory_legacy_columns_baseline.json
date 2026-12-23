@@ -466,6 +466,10 @@
   "quote_author": 2,
   "review_status": 5
  },
+ "miniapp/backend/routes/shell.py": {
+  "cat_id": 1,
+  "category": 7
+ },
  "miniapp/backend/routes/today.py": {
   "category": 2,
   "is_current": 1

@@ -11,6 +11,7 @@ from sqlalchemy import select, text, or_, and_, exists, func
 from sqlalchemy.engine import Engine
 
 from core.repos import pg_fact_sources_repo, pg_memory_proposals_repo
+from core.memory_current import current_sql
 from core.repos.memories_table import memories
 from core.repos.cats_tables import cats
 from core.repos.people_tables import people
@@ -509,6 +510,16 @@ def _find_recent_sync(
     return [_row_to_memory(r) for r in rows]
 
 
+def _find_current_sync(user_id: str, page_size: int) -> List[Memory]:
+    """Current facts of one owner by the single definition of «current» (core/memory_current.py)."""
+    q = (select(memories).where(memories.c.user_id == user_id).where(text(current_sql()))
+         .where(_not_rejected_person()).where(_not_rejected_cat())
+         .order_by(memories.c.created_at.desc()).limit(page_size))
+    with get_engine().connect() as conn:
+        rows = conn.execute(q).fetchall()
+    return [_row_to_memory(r) for r in rows]
+
+
 # ── Embedding index hook (#186) ────────────────────────────────────────────────
 # Индексация на уровне репо — ЕДИНСТВЕННАЯ точка, через которую проходят ВСЕ
 # записи памяти (save_memory, save_parsed авто-подсказки, бюджетные upsert'ы
@@ -671,6 +682,9 @@ class PgMemoryRepo:
         page_size: int = 1,
     ) -> List[Memory]:
         return await asyncio.to_thread(_find_by_exact_key_sync, key, user_id, page_size)
+
+    async def find_current(self, user_id: str, page_size: int = 10) -> List[Memory]:
+        return await asyncio.to_thread(_find_current_sync, user_id, page_size)
 
     async def find_recent(
         self,

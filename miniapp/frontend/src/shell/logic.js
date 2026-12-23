@@ -1,0 +1,60 @@
+// Rules of the one line, without a model: the time and the day of a new task, and the search over what is loaded.
+
+const TIME = /(?:^|\s)(?:в\s+)?([01]?\d|2[0-3]):([0-5]\d)(?=$|[\s,.!?])/i
+const DAY = /(?:^|\s)(сегодня|завтра|послезавтра)(?=$|[\s,.!?])/i
+const SHIFT = { сегодня: 0, завтра: 1, послезавтра: 2 }
+
+const addDays = (iso, n) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * 86400000).toISOString().slice(0, 10)
+
+// «полить цветы завтра в 18:00» → { title, date: 'YYYY-MM-DD', time: 'HH:MM' | '' }
+export function parseLine(text, today) {
+  let rest = ` ${text.trim()} `
+  let time = ''
+  let shift = null
+  const t = rest.match(TIME)
+  if (t) {
+    time = `${t[1].padStart(2, '0')}:${t[2]}`
+    rest = rest.replace(t[0], ' ')
+  }
+  const d = rest.match(DAY)
+  if (d) {
+    shift = SHIFT[d[1].toLowerCase()]
+    rest = rest.replace(d[0], ' ')
+  }
+  const title = rest.replace(/\s+/g, ' ').trim()
+  // a line that is nothing but a time or a day stays as written
+  if (!title) return { title: text.trim(), date: today, time: '' }
+  return { title, date: addDays(today, shift ?? 0), time }
+}
+
+const norm = (s) => String(s || '').toLowerCase().replace(/ё/g, 'е')
+
+export function findItems(items, query, limit = 30) {
+  const q = norm(query).trim()
+  if (q.length < 2) return []
+  const out = []
+  for (const it of items || []) {
+    if (norm(`${it.title} ${it.sub} ${it.words}`).includes(q)) out.push(it)
+    if (out.length >= limit) break
+  }
+  return out
+}
+
+// «/» puts the cursor into the line; in the Russian layout the same key types «.»
+export const isSlash = (e) => !e.ctrlKey && !e.metaKey && !e.altKey && (e.code === 'Slash' || e.key === '/')
+
+export function rankName(days) {
+  if (days >= 100) return { name: 'Invictus', next: null }
+  if (days >= 30) return { name: 'Феникс', next: { name: 'Invictus', at: 100 } }
+  if (days >= 7) return { name: 'Гелиос', next: { name: 'Феникса', at: 30 } }
+  return { name: 'Солярис', next: { name: 'Гелиоса', at: 7 } }
+}
+
+// ── the history stack ───────────────────────────────────────────────────────
+export const ROOT = { tab: 'day', section: null, open: null }
+
+// how many «back» presses lead from the day to this place
+export function levelOf({ tab, section, open }) {
+  const screen = tab === 'brain' ? (section ? 2 : 1) : tab === 'add' || section ? 1 : 0
+  return screen + (open ? 1 : 0)
+}

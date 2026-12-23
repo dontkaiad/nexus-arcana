@@ -478,7 +478,8 @@ async def weather_debug(tg_id: int = Depends(current_user_id)) -> dict:
 
 
 @router.get("/weather")
-async def get_weather(tg_id: int = Depends(current_user_id)) -> dict:
+async def get_weather(tg_id: int = Depends(current_user_id), tip: bool = True) -> dict:
+    """`tip=0`: the header shows no advice line, so none is generated (no model call)."""
     try:
         cached = _cached(tg_id)
         if cached:
@@ -510,7 +511,7 @@ async def get_weather(tg_id: int = Depends(current_user_id)) -> dict:
                 return {"city": city, "temp": 0, "code": 0, "kind": "clear",
                         "description": "—", "tip": "", "error": "fetch_failed"}
 
-        data["tip"] = await _generate_tip(data["kind"], data["temp"], data["description"])
+        data["tip"] = await _generate_tip(data["kind"], data["temp"], data["description"]) if tip else ""
         _store(tg_id, data)
         return data
     except Exception:

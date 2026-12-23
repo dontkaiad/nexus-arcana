@@ -163,7 +163,7 @@ function ArRitualsList({ s, openRitual }) {
 
 const ARCANA_INV_CATS = ["🕯️ Расходники", "🌿 Травы/Масла", "🃏 Карты/Колоды", "💳 Прочее"];
 
-function ArInventory({ s }) {
+export function ArInventory({ s }) {
   const [cat, setCat] = useState("all");
   const [q, setQ] = useState("");
   const [openItem, setOpenItem] = useState(null);

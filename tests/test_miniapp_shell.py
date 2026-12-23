@@ -1,0 +1,96 @@
+"""The first screen of the Mini App (#497): /api/day, /api/sections, /api/search-index, /api/notes on a real database."""
+from __future__ import annotations
+
+import uuid
+from datetime import datetime, timedelta, timezone
+from unittest.mock import AsyncMock, patch
+
+import pytest
+from fastapi.testclient import TestClient
+
+from core.repos.pg_memory_repo import PgMemoryRepo
+from core.repos.pg_nexus_lists_repo import PgNexusListsRepo
+from miniapp.backend.app import app
+from miniapp.backend.auth import current_user_id
+from miniapp.backend.routes import shell
+from nexus.repos.pg_tasks_repo import PgTasksRepo
+
+TG = 700000001
+
+
+def _day(offset: int = 0) -> str:
+    return (datetime.now(timezone.utc) + timedelta(hours=3, days=offset)).strftime("%Y-%m-%d")
+
+
+@pytest.fixture
+def owner():
+    """A fresh owner per test: nothing from other files is counted."""
+    uid = f"shell-{uuid.uuid4()}"
+    app.dependency_overrides[current_user_id] = lambda: TG
+    with patch.object(shell, "get_user_id", AsyncMock(return_value=uid)), \
+         patch.object(shell, "today_user_tz", AsyncMock(side_effect=lambda _: (datetime.fromisoformat(_day()).date(), 3))):
+        yield uid
+    app.dependency_overrides.clear()
+
+
+@pytest.fixture
+def client():
+    return TestClient(app)
+
+
+async def _task(uid: str, title: str, deadline: str = "") -> str:
+    props = {"Задача": {"title": [{"text": {"content": title}}]},
+             "🪪 Пользователи": {"relation": [{"id": uid}]}}
+    if deadline:
+        props["Дедлайн"] = {"date": {"start": deadline}}
+    return await PgTasksRepo().create("", props)
+
+
+@pytest.mark.asyncio
+async def test_plan_has_today_only_overdue_waits_and_subtasks_are_counted(owner, client):
+    today = await _task(owner, "Полить цветы", f"{_day()}T18:00:00+03:00")
+    late = await _task(owner, "Купить корм", _day(-2))
+    await _task(owner, "Позже", _day(3))
+    await _task(owner, "Без срока")
+    await PgNexusListsRepo().add_item(name="Набрать воду", list_type="📋 Чеклист", task_id=today, user_id=owner)
+
+    data = client.get("/api/day?mode=nexus").json()
+
+    assert [p["title"] for p in data["plan"]] == ["Полить цветы"]
+    assert data["plan"][0]["time"] == "18:00" and data["plan"][0]["section"] == "Дела"
+    assert [s["title"] for s in data["plan"][0]["subtasks"]] == ["Набрать воду"]
+    card = data["waiting"][0]
+    assert card["question"] == "Купить корм" and "просрочено на 2" in card["section"]
+    assert card["yes"]["path"] == f"/api/tasks/{late}/done"
+    assert card["no"] == {"label": "На завтра", "path": f"/api/tasks/{late}/postpone", "body": {"date": _day(1)}}
+
+
+@pytest.mark.asyncio
+async def test_a_task_closed_today_stays_in_the_plan_as_done(owner, client):
+    task = await _task(owner, "Сделанное", _day())
+    await PgTasksRepo().set_status(task, "Done")
+    await PgTasksRepo().set_props(task, {"Время завершения": {"date": {"start": datetime.now(timezone.utc).isoformat(timespec="seconds")}}})
+
+    plan = client.get("/api/day?mode=nexus").json()["plan"]
+
+    assert [(p["title"], p["done"]) for p in plan] == [("Сделанное", True)]
+
+
+@pytest.mark.asyncio
+async def test_search_index_and_counts_read_the_owner_only(owner, client):
+    await PgMemoryRepo().add(fact="Тучка любит коробки", key="тучка", category="🐾 Коты", user_id=owner)
+    await PgNexusListsRepo().add_item(name="Корм", list_type="🛒 Покупки", user_id=owner)
+
+    items = client.get("/api/search-index?mode=nexus").json()["items"]
+    counts = client.get("/api/sections?mode=nexus").json()["counts"]
+
+    assert {(i["section"], i["title"]) for i in items} == {("mem", "Тучка любит коробки"), ("shop", "Корм")}
+    assert counts["mem"] == 1 and counts["shop"] == 1 and counts["ppl"] == 0
+
+
+def test_arcana_day_and_notes_answer_on_an_empty_owner(owner, client):
+    day = client.get("/api/day?mode=arcana").json()
+    assert day["plan"] == [] and day["waiting"] == [] and day["label"]
+    assert client.get("/api/sections?mode=arcana").json()["counts"]["cli"] == 0
+    assert client.get("/api/search-index?mode=arcana").status_code == 200
+    assert client.get("/api/notes").json() == {"notes": []}

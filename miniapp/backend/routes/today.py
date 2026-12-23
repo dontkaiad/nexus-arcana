@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from datetime import timedelta
 from typing import Any, Optional
 
@@ -80,6 +81,29 @@ def _task_summary(task: PgTask, tz_offset: int) -> dict:
         # wave8.22: для задач без срока — дата создания, чтобы фронт показал «N дней назад».
         "created_at": created,
     }
+
+
+def _occurrence(repeat_time: str, repeat: Optional[str], today_date, deadline_date, reminder_date) -> bool:
+    """Is today a real occurrence of a repeating series (wave8.58: anchor ± k × interval)."""
+    m = re.search(r"every_(\d+)d", repeat_time or "")
+    interval = int(m.group(1)) if m else None
+    if interval:
+        anchor = reminder_date or deadline_date
+        return bool(anchor) and (today_date - anchor).days % interval == 0
+    if repeat_time and repeat in ("Еженедельно", "Ежемесячно"):
+        return series_falls_on(today_date, repeat, deadline_date, reminder_date)
+    return True
+
+
+def occurs_on(task: PgTask, today_date, tz_offset: int) -> bool:
+    """Does an open, not overdue task belong to the plan of `today_date`."""
+    deadline = to_local_date(task.deadline, tz_offset)
+    reminder = to_local_date(task.reminder, tz_offset)
+    repeat_time = (task.repeat_time or "").strip()
+    repeat = task.repeat if task.repeat not in ("Нет", "", None) else None
+    if repeat_time:
+        return _occurrence(repeat_time, repeat, today_date, deadline, reminder) or today_date in (deadline, reminder)
+    return today_date in (deadline, reminder)
 
 
 async def _fetch_nexus_tasks(user_id: str) -> list[PgTask]:
@@ -284,9 +308,6 @@ async def get_today(tg_id: int = Depends(current_user_id)) -> dict[str, Any]:
     no_date: list[dict] = []  # wave7.3: без дедлайна и без напоминалки
     future: list[dict] = []
 
-    import re as _re
-    _every_re = _re.compile(r"every_(\d+)d")
-
     for s in summaries:
         deadline_date = to_local_date(s["deadline_raw"], tz_offset)
         deadline_time = extract_time(s["deadline_raw"], tz_offset, s.get("deadline_all_day", False))
@@ -304,22 +325,7 @@ async def get_today(tg_id: int = Depends(current_user_id)) -> dict[str, Any]:
         if completed_today:
             continue
 
-        # wave8.58: повторяющаяся задача показывается в «Мой день» только
-        # когда сегодня — её реальное вхождение (anchor ± k × интервал).
-        interval_days: Optional[int] = None
-        if repeat_time:
-            _m = _every_re.search(repeat_time)
-            if _m:
-                interval_days = int(_m.group(1))
-        is_occurrence_today = True
-        if interval_days and interval_days > 0:
-            anchor = reminder_date or deadline_date
-            if anchor:
-                is_occurrence_today = (today_date - anchor).days % interval_days == 0
-            else:
-                is_occurrence_today = False
-        elif repeat_time and s["repeat"] in ("Еженедельно", "Ежемесячно"):
-            is_occurrence_today = series_falls_on(today_date, s["repeat"], deadline_date, reminder_date)
+        is_occurrence_today = _occurrence(repeat_time or "", s["repeat"], today_date, deadline_date, reminder_date)
 
         if deadline_date and deadline_date < today_date:
             overdue.append({

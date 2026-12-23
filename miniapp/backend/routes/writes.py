@@ -188,7 +188,7 @@ async def task_done(
     # Done уже записан журналом внутри set_status
     now_utc = datetime.now(timezone.utc)
     try:
-        await _tasks_pg_repo.set_props(task_id, {"Время завершения": _date(now_utc.isoformat())})
+        await _tasks_pg_repo.set_props(task_id, {"Время завершения": _date(now_utc.isoformat(timespec="seconds"))})
     except Exception as e:
         logger.warning("could not set completion time: %s", e)
     _, tz_offset = await today_user_tz(tg_id)

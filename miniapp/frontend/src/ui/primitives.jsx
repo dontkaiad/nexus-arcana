@@ -253,6 +253,7 @@ export const Sheet = ({ s, open, onClose, title, children }) => {
   return (
     <OutOfScroll>
       <div
+        className="sheet-wrap"
         style={{
           position: "fixed",
           inset: 0,

@@ -58,8 +58,8 @@ function ParentTaskHeader({ s, title, task }) {
   );
 }
 
-export function NxLists({ s }) {
-  const [tab, setTab] = useState("buy");
+export function NxLists({ s, initialTab = "buy" }) {
+  const [tab, setTab] = useState(initialTab);
   const [q, setQ] = useState("");
   const [selectedChecklist, setSelectedChecklist] = useState(null);
   const [checklistAddOpen, setChecklistAddOpen] = useState(false);
@@ -141,12 +141,11 @@ export function NxLists({ s }) {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
       <div className="page-title">Списки</div>
-      {!selectedGroup && (
+      {!selectedGroup && initialTab !== "inv" && (
         <div style={{ display: "flex", gap: 6 }}>
           {[
             ["buy", "🛒 Покупки"],
             ["check", "📋 Чеклист"],
-            ["inv", "📦 Инвентарь"],
           ].map(([k, l]) => (
             <Pill key={k} s={s} active={tab === k} onClick={() => setTab(k)}>
               {l}

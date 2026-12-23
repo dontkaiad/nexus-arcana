@@ -1,0 +1,395 @@
+"""The first screen of the Mini App and its navigation (#497): GET /api/day, /api/sections, /api/search-index, /api/notes.
+
+Everything here is read through the existing repos; no model is called. «Ждёт тебя» comes with ready actions (path + body of an existing
+write route), so the screen does not need to know what kind of thing it is answering."""
+from __future__ import annotations
+
+import asyncio
+import logging
+import re
+from datetime import date, datetime, timedelta, timezone
+from typing import Any, Dict, List, Optional
+
+from fastapi import APIRouter, Depends, Query
+
+from arcana.repos.pg_clients_repo import PgClientsRepo
+from arcana.repos.pg_grimoire_repo import PgGrimoireRepo
+from arcana.repos.pg_rituals_repo import PgRitualsRepo
+from arcana.repos.pg_sessions_repo import PgSessionsRepo
+from arcana.repos.pg_works_repo import PgWorksRepo
+from core import memory_inbox
+from core.memory_mcp_scope import EXCLUDED_KEY_PREFIXES
+from core.booking.repo import list_bookings
+from core.repos import pg_cats_repo, pg_people_repo
+from core.repos.pg_memory_repo import PgMemoryRepo
+from core.repos.pg_nexus_lists_repo import PgArcanaInventoryRepo, PgNexusListsRepo
+from core.user_manager import get_user_id
+from miniapp.backend._helpers import cat_from_notion, extract_time, prio_from_notion, select_of, title_plain, to_local_date, today_user_tz
+from miniapp.backend._moon import next_phases
+from miniapp.backend.auth import current_user_id
+from miniapp.backend.routes._arcana_common import (
+    SESSION_UNVERIFIED, client_name_from, load_clients_map, ritual_to_stub, triplet_to_stub,
+)
+from miniapp.backend.routes.today import occurs_on
+from nexus.repos.pg_notes_repo import PgNotesRepo
+from nexus.repos.pg_tasks_repo import PgTasksRepo
+
+logger = logging.getLogger("miniapp.shell")
+router = APIRouter()
+
+_tasks = PgTasksRepo()
+_lists = PgNexusListsRepo()
+_inventory = PgArcanaInventoryRepo()
+_works = PgWorksRepo()
+_sessions = PgSessionsRepo()
+_rituals = PgRitualsRepo()
+_clients = PgClientsRepo()
+_grimoire = PgGrimoireRepo()
+_memory = PgMemoryRepo()
+# budget rows and goals are shown in Деньги, not among the facts
+_MONEY_KEYS = ("income_", "постоянно_", "разовый_", "лимит_", "цель_") + EXCLUDED_KEY_PREFIXES
+_notes = PgNotesRepo()
+
+_CLOSED_WORK = ("done", "archived")
+# inbox kinds that are one-press guesses of an agent; the bulk reviews (import, cleanup, repeats) stay inside Память
+_GUESSES = ("inference", "extracted")
+_MONTHS = ["янв", "фев", "мар", "апр", "мая", "июн", "июл", "авг", "сен", "окт", "ноя", "дек"]
+_WEEKDAYS = ["Понедельник", "Вторник", "Среда", "Четверг", "Пятница", "Суббота", "Воскресенье"]
+
+
+async def _owner(tg_id: int) -> str:
+    return (await get_user_id(tg_id)) or ""
+
+
+def _norm(s: str) -> str:
+    return " ".join((s or "").lower().split())
+
+
+async def _safe(coro, fallback):
+    """One broken source must not blank the whole screen."""
+    try:
+        return await coro
+    except Exception as e:  # noqa: BLE001
+        logger.warning("shell source failed: %s", type(e).__name__)
+        return fallback
+
+
+def _day_label(d: date) -> str:
+    return f"{_WEEKDAYS[d.weekday()]}, {d.day} {_MONTHS[d.month - 1]}"
+
+
+def _moon_line(today: date) -> str:
+    phase = next_phases(count=1)[0]
+    days = (date.fromisoformat(phase["date"]) - today).days
+    name = phase["name"].lower()
+    if days <= 0:
+        return f"Сегодня {name}"
+    if days == 1:
+        return f"Завтра {name}"
+    return f"{phase['name']} {date.fromisoformat(phase['date']).day} {_MONTHS[date.fromisoformat(phase['date']).month - 1]}"
+
+
+# ── Nexus: tasks ─────────────────────────────────────────────────────────────
+
+def _task_section(task) -> str:
+    if task.cat_id:
+        return "Коты"
+    name = cat_from_notion(task.category).get("name") or ""
+    return "Дела" if name in ("", "Прочее") else name
+
+
+def _task_item(task, today: date, tz: int, subtasks: List[dict], done: bool) -> dict:
+    all_day = bool(getattr(task, "deadline_all_day", False))
+    deadline = to_local_date(task.deadline, tz)
+    repeat_time = (task.repeat_time or "").split("|")[0].strip()
+    time = repeat_time or (extract_time(task.deadline, tz, all_day) if deadline == today else None)
+    if not time and to_local_date(task.reminder, tz) == today:
+        time = extract_time(task.reminder, tz)
+    return {
+        "id": task.id, "source": "task", "title": task.title, "time": time or "", "section": _task_section(task), "done": done,
+        "subtasks": subtasks,
+        # what the task sheet needs to open without another request
+        "cat": task.category or "", "prio": prio_from_notion(task.priority), "date": deadline.isoformat() if deadline else "",
+        "repeat": task.repeat if task.repeat not in ("Нет", "", None) else "",
+    }
+
+
+async def _nexus_plan(user_id: str, today: date, tz: int) -> Dict[str, Any]:
+    tasks, checks = await asyncio.gather(
+        _safe(_tasks.list_all(user_id), []),
+        _safe(_lists.get_summary_items(user_id, list_type="📋 Чеклист"), []),
+    )
+    by_task: Dict[str, list] = {}
+    by_group: Dict[str, list] = {}
+    for c in checks:
+        row = {"id": c.id, "title": c.name, "done": c.status == "done"}
+        if c.task_id:
+            by_task.setdefault(str(c.task_id), []).append(row)
+        elif c.group_name:
+            by_group.setdefault(_norm(c.group_name), []).append(row)
+
+    plan: List[dict] = []
+    overdue: List[dict] = []
+    for t in tasks:
+        if t.archived or t.status == "Archived":
+            continue
+        subtasks = by_task.get(str(t.id)) or by_group.get(_norm(t.title)) or []
+        # a task closed by the bot may carry no completion time: the last change stands for it
+        done_today = to_local_date(t.completed_at or (t.last_edited if t.status in ("Done", "Complete") else ""), tz) == today
+        if t.status in ("Done", "Complete"):
+            if done_today:
+                plan.append(_task_item(t, today, tz, subtasks, True))
+            continue
+        repeating = bool((t.repeat_time or "").strip())
+        if repeating and done_today:
+            plan.append(_task_item(t, today, tz, subtasks, True))
+            continue
+        deadline = to_local_date(t.deadline, tz)
+        if deadline and deadline < today:
+            overdue.append({"id": t.id, "title": t.title, "section": _task_section(t), "days": (today - deadline).days,
+                            "item": _task_item(t, today, tz, subtasks, False)})
+            continue
+        if occurs_on(t, today, tz):
+            plan.append(_task_item(t, today, tz, subtasks, False))
+    plan.sort(key=lambda x: (x["time"] or "99:99", x["title"]))
+    overdue.sort(key=lambda x: -x["days"])
+    return {"plan": plan, "overdue": overdue}
+
+
+async def _guesses(user_id: str) -> List[dict]:
+    out: List[dict] = []
+    for kind in _GUESSES:
+        res = await _safe(asyncio.to_thread(memory_inbox.cards, user_id, kind=kind, limit=20), {"cards": []})
+        for card in res["cards"]:
+            fact = (card.get("fact") or {}).get("text")
+            if not fact:
+                continue
+            path = f"/api/memory/inbox/{card['id']}"
+            out.append({
+                "key": f"memory:{card['id']}", "question": f"Запомнить: «{fact}»?", "section": "Память", "open": {"section": "mem"},
+                "yes": {"label": "Да", "path": path, "body": {"action": "accept"}},
+                "no": {"label": "Нет", "path": path, "body": {"action": "reject"}},
+            })
+    return out
+
+
+def _overdue_cards(overdue: List[dict], tomorrow: date) -> List[dict]:
+    return [{
+        "key": f"task:{o['id']}", "question": o["title"], "section": f"{o['section']}, просрочено на {o['days']} дн.",
+        "open": {"task": o["item"]},
+        "yes": {"label": "Сделано", "path": f"/api/tasks/{o['id']}/done", "body": {}},
+        "no": {"label": "На завтра", "path": f"/api/tasks/{o['id']}/postpone", "body": {"date": tomorrow.isoformat()}},
+    } for o in overdue]
+
+
+# ── Arcana ───────────────────────────────────────────────────────────────────
+
+async def _arcana_plan(user_id: str, today: date, tz: int) -> Dict[str, Any]:
+    works = await _safe(_works.list_all(user_id), [])
+    plan: List[dict] = []
+    overdue: List[dict] = []
+    for w in works:
+        deadline = to_local_date(w.deadline_dt.isoformat(), tz) if w.deadline_dt else None
+        reminder = to_local_date(w.reminder_dt.isoformat(), tz) if w.reminder_dt else None
+        closed = w.status in _CLOSED_WORK
+        if closed:
+            finished = to_local_date(w.updated_at.isoformat(), tz) if w.updated_at else None
+            if not (w.status == "done" and finished == today and today in (deadline, reminder)):
+                continue
+        elif deadline and deadline < today:
+            overdue.append(w)
+            continue
+        elif today not in (deadline, reminder):
+            continue
+        time = extract_time(w.reminder_dt.isoformat(), tz) if reminder == today else None
+        if not time and deadline == today:
+            time = extract_time(w.deadline_dt.isoformat(), tz)
+        plan.append({"id": w.id, "source": "work", "title": w.title, "time": time or "", "section": w.category or "Работа",
+                     "done": closed, "subtasks": [], "prio": w.priority, "cat": w.category or "", "date": today.isoformat(),
+                     "repeat": w.repeat if w.repeat != "Нет" else ""})
+    if plan:
+        items = await _safe(_inventory.get_items_for_works([p["id"] for p in plan], user_id), [])
+        for it in items:
+            for p in plan:
+                if p["id"] == it.works_id:
+                    p["subtasks"].append({"id": it.id, "title": it.name, "done": it.status == "done"})
+    plan.sort(key=lambda x: (x["time"] or "99:99", x["title"]))
+    return {"plan": plan, "overdue": overdue}
+
+
+async def _unverified_spreads(user_id: str, today: date, tz: int) -> List[dict]:
+    """Spreads of earlier days without a verdict, the newest first."""
+    triplets, clients = await asyncio.gather(_safe(_sessions.list_all(user_id=user_id), []), _safe(load_clients_map(user_id), {}))
+    rows = []
+    for t in triplets:
+        stub = triplet_to_stub(t)
+        if select_of(stub, "Сбылось") not in SESSION_UNVERIFIED:
+            continue
+        day = to_local_date(t.date or "", tz)
+        if not day or day >= today:
+            continue
+        rows.append((day, t, stub))
+    rows.sort(key=lambda r: r[0], reverse=True)
+    out = []
+    for day, t, stub in rows:
+        name, _ = client_name_from(stub, clients)
+        title = title_plain(stub, "Тема") or "Расклад"
+        out.append({
+            "key": f"session:{t.id}", "question": f"«{title}» сбылся?",
+            "section": ", ".join(x for x in ("Расклады", name, f"{day.day} {_MONTHS[day.month - 1]}") if x),
+            "open": {"session": {"id": t.id}},
+            "yes": {"label": "Сбылся", "path": f"/api/arcana/sessions/{t.id}/verify", "body": {"status": "✅ Да"}},
+            # «not yet» is not a verdict: nothing is written, the screen asks again another day
+            "no": {"label": "Ещё нет"},
+        })
+    return out
+
+
+def _work_cards(overdue: list, today: date, tz: int) -> List[dict]:
+    out = []
+    for w in sorted(overdue, key=lambda x: x.deadline_dt):
+        days = (today - to_local_date(w.deadline_dt.isoformat(), tz)).days
+        out.append({
+            "key": f"work:{w.id}", "question": w.title, "section": f"Работы, просрочено на {days} дн.", "open": {"section": "anote"},
+            "yes": {"label": "Сделано", "path": f"/api/arcana/works/{w.id}/done", "body": {}},
+            "no": {"label": "На завтра", "path": f"/api/arcana/works/{w.id}/postpone",
+                   "body": {"date": (today + timedelta(days=1)).isoformat()}},
+        })
+    return out
+
+
+# ── routes ───────────────────────────────────────────────────────────────────
+
+@router.get("/day")
+async def get_day(mode: str = Query("nexus", pattern="^(nexus|arcana)$"), tg_id: int = Depends(current_user_id)) -> Dict[str, Any]:
+    today, tz = await today_user_tz(tg_id)
+    user_id = await _owner(tg_id)
+    out: Dict[str, Any] = {"date": today.isoformat(), "tz_offset": tz}
+    if mode == "arcana":
+        day, spreads = await asyncio.gather(_arcana_plan(user_id, today, tz), _unverified_spreads(user_id, today, tz))
+        out.update(label=_moon_line(today), plan=day["plan"], waiting=_work_cards(day["overdue"], today, tz) + spreads)
+        return out
+    from nexus.handlers.streaks import get_streak
+
+    day, guesses = await asyncio.gather(_nexus_plan(user_id, today, tz), _guesses(user_id))
+    streak = get_streak(tg_id)
+    out.update(
+        label=_day_label(today), plan=day["plan"], waiting=_overdue_cards(day["overdue"], today + timedelta(days=1)) + guesses,
+        streak={"current": streak.get("streak", 0), "today": streak.get("last_activity_date") == today.isoformat()},
+    )
+    return out
+
+
+async def _facts(user_id: str) -> list:
+    """Current facts of Память, without budget lines (those live in Деньги)."""
+    if not user_id:
+        return []
+    rows = await _safe(_memory.find_current(user_id, page_size=5000), [])
+    return [m for m in rows if not (m.key or "").lower().startswith(_MONEY_KEYS)]
+
+
+@router.get("/sections")
+async def get_sections(mode: str = Query("nexus", pattern="^(nexus|arcana)$"), tg_id: int = Depends(current_user_id)) -> Dict[str, Any]:
+    """One live number per section, only where there is a real one. A source that fails is left out, not shown as zero."""
+    today, tz = await today_user_tz(tg_id)
+    user_id = await _owner(tg_id)
+    counts: Dict[str, int] = {}
+
+    async def put(key: str, coro, value) -> None:
+        try:
+            counts[key] = value(await coro)
+        except Exception as e:  # noqa: BLE001
+            logger.warning("section count %s failed: %s", key, type(e).__name__)
+
+    if mode == "arcana":
+        def future(rows):
+            return sum(1 for r in rows if (to_local_date(select_date(ritual_to_stub(r)), tz) or date.min) >= today)
+
+        def select_date(stub):
+            return ((stub.get("properties", {}).get("Дата", {}).get("date") or {}).get("start")) or ""
+
+        await asyncio.gather(
+            put("cli", _clients.list_all(user_id), lambda rows: sum(1 for c in rows if c.status_code == "active" and c.type_code != "self")),
+            put("spr", _unverified_spreads(user_id, today, tz), len),
+            put("rit", _rituals.list_all(user_id=user_id), future),
+            put("gri", _grimoire.list_all(user_id), len),
+            put("anote", _works.list_all(user_id), lambda rows: sum(1 for w in rows if w.status not in _CLOSED_WORK)),
+        )
+        return {"counts": counts}
+
+    await asyncio.gather(
+        put("mem", _facts(user_id), len),
+        put("ppl", asyncio.to_thread(pg_people_repo.list_people, user_id),
+            lambda rows: sum(1 for p in rows if p.get("status") != "rejected" and not p.get("is_self"))),
+        put("shop", _lists.get_summary_items(user_id, list_type="🛒 Покупки"),
+            lambda rows: sum(1 for i in rows if i.status not in ("done", "archived"))),
+        put("cats", _nexus_plan(user_id, today, tz), lambda d: sum(1 for p in d["plan"] if p["section"] == "Коты" and not p["done"])),
+        put("za", list_bookings(user_id, statuses=("pending",), upcoming_only=True), len),
+    )
+    return {"counts": counts}
+
+
+@router.get("/search-index")
+async def get_search_index(mode: str = Query("nexus", pattern="^(nexus|arcana)$"), tg_id: int = Depends(current_user_id)) -> Dict[str, Any]:
+    """Everything the line can find, loaded once and filtered on the device: instant, no model."""
+    user_id = await _owner(tg_id)
+    out: List[dict] = []
+
+    def add(section: str, title: str, sub: str = "", words: str = "") -> None:
+        if title:
+            out.append({"section": section, "title": title, "sub": sub, "words": words})
+
+    if mode == "arcana":
+        clients, works, grimoire, inventory, triplets, rituals = await asyncio.gather(
+            _safe(load_clients_map(user_id), {}), _safe(_works.list_all(user_id), []), _safe(_grimoire.list_all(user_id), []),
+            _safe(_inventory.get_list(user_id=user_id, page_size=1000), []), _safe(_sessions.list_all(user_id=user_id), []),
+            _safe(_rituals.list_all(user_id=user_id), []),
+        )
+        for c in clients.values():
+            add("cli", c["name"], c["request"], c["contact"])
+        for w in works:
+            if w.status not in _CLOSED_WORK:
+                add("anote", w.title, w.category)
+        for g in grimoire:
+            add("gri", g.title)
+        for i in inventory:
+            add("ainv", i.name, i.category, i.note)
+        for t in triplets:
+            stub = triplet_to_stub(t)
+            name, _ = client_name_from(stub, clients)
+            add("spr", title_plain(stub, "Тема"), name)
+        for r in rituals:
+            add("rit", title_plain(ritual_to_stub(r), "Название"))
+        return {"items": out}
+
+    facts, people, items, notes, tasks, cats = await asyncio.gather(
+        _facts(user_id),
+        _safe(asyncio.to_thread(pg_people_repo.list_people, user_id), []),
+        _safe(_lists.get_summary_items(user_id), []),
+        _safe(_notes.list_recent(user_id=user_id, limit=500), []),
+        _safe(_tasks.active(user_id), []),
+        _safe(asyncio.to_thread(pg_cats_repo.list_cats, user_id), []),
+    )
+    for m in facts:
+        add("mem", m.fact, "", m.related_to)
+    for p in people:
+        if p.get("status") != "rejected":
+            add("ppl", p["name"], "", " ".join(p.get("aliases") or []))
+    for i in items:
+        kind = (i.list_type or "").lower()
+        section = "inv" if "инвентар" in kind else "shop" if "покуп" in kind else ""
+        if section and i.status not in ("done", "archived"):
+            add(section, i.name, getattr(i, "location", "") or "", i.note)
+    for n in notes:
+        add("notes", n.title, "", " ".join(n.tags))
+    for t in tasks:
+        add("tasks", t.title, cat_from_notion(t.category).get("name") or "")
+    for c in cats:
+        add("cats", c["name"], "", " ".join(c.get("aliases") or []))
+    return {"items": out}
+
+
+@router.get("/notes")
+async def get_notes(tg_id: int = Depends(current_user_id)) -> Dict[str, Any]:
+    rows = await _notes.list_recent(user_id=await _owner(tg_id), limit=200)
+    return {"notes": [{"id": n.id, "title": n.title, "tags": n.tags, "date": n.date} for n in rows]}
