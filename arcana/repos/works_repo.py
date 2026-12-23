@@ -34,6 +34,7 @@ class Work:
     duration_min: Optional[int] = None
     duration_source: str = "auto"
     tz_offset: Optional[int] = None   # zone (whole hours from UTC) in which reminder/deadline were set; None = unknown
+    updated_at: Optional[Any] = None  # datetime of the last status change (today's plan shows what was closed today)
 
 
 def _pg_repo():

@@ -6,7 +6,7 @@ import logging
 from datetime import date, datetime, timedelta, timezone
 from typing import Optional, List
 
-from sqlalchemy import or_, select, text
+from sqlalchemy import func, or_, select, text
 
 from arcana.repos.works_repo import Work
 from arcana.repos.works_tables import (
@@ -133,6 +133,7 @@ def _row_to_work(row) -> Work:
         duration_min=getattr(row, "duration_min", None) or None,
         duration_source=getattr(row, "duration_source", None) or "auto",
         tz_offset=getattr(row, "tz_offset", None),
+        updated_at=getattr(row, "updated_at", None),
     )
 
 
@@ -463,7 +464,7 @@ class PgWorksRepo:
             return False
         with get_engine().begin() as conn:
             sid = _resolve(conn, work_status, status_code)
-            vals = {"status_id": sid}
+            vals = {"status_id": sid, "updated_at": func.now()}
             if status_code in ("done", "archived"):
                 vals = _release_auto_slot(conn, wid, vals)
             res = conn.execute(
