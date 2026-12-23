@@ -36,13 +36,13 @@ async def test_niche_city_syncs_both_tz_and_city_via_haiku():
     put = AsyncMock()
     haiku = AsyncMock(return_value='{"offset":8,"city":"Ulaanbaatar","confident":true}')
 
-    with patch.object(loc.pg_settings_repo, "set_fields", put), \
+    with patch.object(loc.pg_settings_repo, "set_owner_fields", put), \
          patch.object(loc.pg_settings_repo, "get", AsyncMock(return_value=None)), \
          patch.object(loc, "_invalidate_weather_cache"), \
          patch.object(tasks_mod, "ask_claude", haiku):
         await tasks_mod._update_user_tz(msg, "я в улан-баторе", user_id="u-9")
 
-    put.assert_awaited_once_with(555, user_id="u-9", offset=8, city="Ulaanbaatar")
+    put.assert_awaited_once_with("u-9", offset=8, city="Ulaanbaatar")
     msg.answer.assert_awaited_once()
     assert "Пояс UTC+8" in msg.answer.await_args.args[0]
 
@@ -56,7 +56,7 @@ async def test_unclear_location_asks_for_clarification_and_writes_nothing():
     put = AsyncMock()
     haiku = AsyncMock(return_value='{"offset":null,"city":null,"confident":false}')
 
-    with patch.object(loc.pg_settings_repo, "set_fields", put), \
+    with patch.object(loc.pg_settings_repo, "set_owner_fields", put), \
          patch.object(loc.pg_settings_repo, "get", AsyncMock(return_value=None)), \
          patch.object(loc, "_invalidate_weather_cache"), \
          patch.object(tasks_mod, "ask_claude", haiku):
@@ -79,7 +79,7 @@ async def test_haiku_infra_failure_keeps_zone_and_says_it_did_not_understand():
     put = AsyncMock()
     haiku = AsyncMock(side_effect=RuntimeError("network down"))
 
-    with patch.object(loc.pg_settings_repo, "set_fields", put), \
+    with patch.object(loc.pg_settings_repo, "set_owner_fields", put), \
          patch.object(loc.pg_settings_repo, "get", AsyncMock(return_value=None)), \
          patch.object(loc, "_invalidate_weather_cache"), \
          patch.object(tasks_mod, "ask_claude", haiku):

@@ -59,15 +59,12 @@ async def change_user_tz(
     """Set the owner's zone to `offset` (whole hours) and move their data by the rule above. `city` goes to the weather.
 
     Callers decide WHETHER the zone is known; this function never guesses one: it takes a resolved offset only."""
-    from core.user_manager import get_tg_ids_for_user, get_user_id
+    from core.user_manager import get_user_id
 
     old = await get_user_tz(tg_id)
     user_id = user_id or (await get_user_id(tg_id)) or ""
 
-    await set_user_location(tg_id, offset=offset, city=city, user_id=user_id)
-    for other in await get_tg_ids_for_user(user_id):
-        if other != tg_id:
-            await set_user_location(other, offset=offset, user_id=user_id)
+    await set_user_location(tg_id, offset=offset, city=city, user_id=user_id)   # one row per owner: every account of hers reads it (#468)
 
     res = TzChange(old=old, new=offset)
     if not res.changed or not user_id:

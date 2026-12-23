@@ -51,6 +51,7 @@ def _env():
         c.execute(text("DELETE FROM works WHERE user_id LIKE 'test-tz-change-%'"))
         c.execute(text("DELETE FROM memories WHERE user_id LIKE 'test-tz-change-%'"))
         c.execute(text("DELETE FROM user_settings WHERE user_id LIKE 'test-tz-change-%'"))
+        c.execute(text("DELETE FROM owner_settings WHERE user_id LIKE 'test-tz-change-%'"))
     loc.invalidate_tz_cache()
 
 
@@ -256,18 +257,18 @@ async def test_unchanged_zone_touches_nothing_and_does_not_rearm():
 
 
 @pytest.mark.asyncio
-async def test_change_rearms_jobs_and_writes_zone_for_every_account_of_the_owner():
+async def test_change_rearms_jobs_and_writes_one_zone_for_the_owner():
     with patch("core.tz_change._rearm_jobs", AsyncMock()) as rearm, \
-         patch("core.user_manager.get_tg_ids_for_user", AsyncMock(return_value=[TG_A, TG_A2])):
+         patch("core.user_manager.get_tg_ids_for_user", AsyncMock(return_value=[TG_A, TG_A2])), \
+         patch("core.user_manager.get_user_id", AsyncMock(return_value=OWNER)):
         await change_user_tz(TG_A, offset=5, city="Екатеринбург", user_id=OWNER)
+        loc.invalidate_tz_cache()
+        assert await loc.get_user_tz(TG_A) == 5 and await loc.get_user_tz(TG_A2) == 5    # one row, both accounts read it (#468)
     rearm.assert_awaited_once()
-    loc.invalidate_tz_cache()
-    assert await loc.get_user_tz(TG_A) == 5 and await loc.get_user_tz(TG_A2) == 5
     with get_engine().connect() as c:
-        rows = {r[0]: (r[1], r[2]) for r in c.execute(
-            text("SELECT tg_id, utc_offset, city FROM user_settings WHERE user_id=:u"), {"u": OWNER})}
+        row = c.execute(text("SELECT utc_offset, city FROM owner_settings WHERE user_id=:u"), {"u": OWNER}).one()
         in_memory = c.execute(text("SELECT count(*) FROM memories WHERE user_id=:u AND key_name ~ '^(tz|city)_'"), {"u": OWNER}).scalar()
-    assert rows == {TG_A: (5, "Екатеринбург"), TG_A2: (5, None)}        # the city belongs to the account that asked
+    assert tuple(row) == (5, "Екатеринбург")
     assert in_memory == 0                                               # nothing of the zone is written to memory any more
 
 

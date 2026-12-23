@@ -59,12 +59,12 @@ def test_resolve_offset_unknown(text):
 async def test_set_user_location_writes_both_keys():
     loc.invalidate_tz_cache(77)
     put = AsyncMock()
-    with patch.object(loc.pg_settings_repo, "set_fields", put), \
+    with patch.object(loc.pg_settings_repo, "set_owner_fields", put), \
          patch.object(loc, "_invalidate_weather_cache"):
         ret = await loc.set_user_location(77, offset=3, city="спб", user_id="u-1")
 
     assert ret == 3
-    put.assert_awaited_once_with(77, user_id="u-1", offset=3, city="спб")   # одна запись, user_id протянут (#421)
+    put.assert_awaited_once_with("u-1", offset=3, city="спб")   # одна запись на владельца (#468)
     assert loc._tz_offsets[77] == 3                                          # кеш обновлён в своём процессе
 
 
@@ -72,12 +72,12 @@ async def test_set_user_location_writes_both_keys():
 async def test_set_user_location_offset_none_writes_only_city():
     loc.invalidate_tz_cache(78)
     put = AsyncMock()
-    with patch.object(loc.pg_settings_repo, "set_fields", put), \
+    with patch.object(loc.pg_settings_repo, "set_owner_fields", put), \
          patch.object(loc, "_invalidate_weather_cache"):
         ret = await loc.set_user_location(78, offset=None, city="нарния", user_id="u-2")
 
     assert ret is None
-    put.assert_awaited_once_with(78, user_id="u-2", offset=None, city="нарния")   # пояс не трогали
+    put.assert_awaited_once_with("u-2", offset=None, city="нарния")   # пояс не трогали
     assert 78 not in loc._tz_offsets             # tz-кеш не тронут
 
 
@@ -92,7 +92,7 @@ async def test_set_user_location_invalidates_weather_cache():
     чистил только miniapp/backend/routes/weather.py:set_weather_city (путь
     из Mini App) — единый writer теперь чистит кеш САМ, для обоих вызывающих."""
     loc.invalidate_tz_cache(555)
-    with patch.object(loc.pg_settings_repo, "set_fields", AsyncMock()), \
+    with patch.object(loc.pg_settings_repo, "set_owner_fields", AsyncMock()), \
          patch.object(loc, "_invalidate_weather_cache") as invalidate:
         await loc.set_user_location(555, offset=5, city="Гай", user_id="u-x")
 
@@ -104,7 +104,7 @@ async def test_set_user_location_offset_none_still_invalidates_cache():
     """city_ без tz_ (город вне справочника) всё равно должен сбросить кеш —
     погода резолвится по city_, а не по offset."""
     loc.invalidate_tz_cache(556)
-    with patch.object(loc.pg_settings_repo, "set_fields", AsyncMock()), \
+    with patch.object(loc.pg_settings_repo, "set_owner_fields", AsyncMock()), \
          patch.object(loc, "_invalidate_weather_cache") as invalidate:
         await loc.set_user_location(556, offset=None, city="Нарния", user_id="u-y")
 
@@ -221,13 +221,13 @@ async def test_set_weather_city_updates_tz_and_city():
 
     loc.invalidate_tz_cache(42)
     put = AsyncMock()
-    with patch.object(loc.pg_settings_repo, "set_fields", put), \
+    with patch.object(loc.pg_settings_repo, "set_owner_fields", put), \
          patch.object(loc, "_invalidate_weather_cache"), \
          patch.object(weather, "get_user_id", AsyncMock(return_value="notion-x")), \
          patch.object(weather, "sqlite3", MagicMock()):
         res = await weather.set_weather_city(tg_id=42, payload={"city": "Питер"})
 
-    put.assert_awaited_once_with(42, user_id="notion-x", offset=3, city="Питер")   # ОБА поля
+    put.assert_awaited_once_with("notion-x", offset=3, city="Питер")   # ОБА поля
     assert res["tz"] == 3 and res["city"] == "Питер"
 
 
@@ -237,13 +237,13 @@ async def test_set_weather_city_unknown_city_keeps_tz():
 
     loc.invalidate_tz_cache(43)
     put = AsyncMock()
-    with patch.object(loc.pg_settings_repo, "set_fields", put), \
+    with patch.object(loc.pg_settings_repo, "set_owner_fields", put), \
          patch.object(loc, "_invalidate_weather_cache"), \
          patch.object(weather, "get_user_id", AsyncMock(return_value="notion-y")), \
          patch.object(weather, "sqlite3", MagicMock()):
         res = await weather.set_weather_city(tg_id=43, payload={"city": "Нарния"})
 
-    put.assert_awaited_once_with(43, user_id="notion-y", offset=None, city="Нарния")   # пояс не тронут (graceful)
+    put.assert_awaited_once_with("notion-y", offset=None, city="Нарния")   # пояс не тронут (graceful)
     assert res["tz"] is None
 
 
@@ -259,14 +259,14 @@ async def test_bot_text_path_writes_both():
     msg.answer = AsyncMock()
 
     put = AsyncMock()
-    with patch.object(loc.pg_settings_repo, "set_fields", put), \
+    with patch.object(loc.pg_settings_repo, "set_owner_fields", put), \
          patch.object(loc.pg_settings_repo, "get", AsyncMock(return_value=None)), \
          patch.object(loc, "_invalidate_weather_cache"), \
          patch.object(tasks_mod, "ask_claude",
                       AsyncMock(side_effect=AssertionError("whitelist-город — Claude не нужен"))):
         await tasks_mod._update_user_tz(msg, "я в спб", user_id="u-9")
 
-    put.assert_awaited_once_with(555, user_id="u-9", offset=3, city="спб")
+    put.assert_awaited_once_with("u-9", offset=3, city="спб")
     assert loc._tz_offsets[555] == 3
     msg.answer.assert_awaited_once()
     assert "Пояс UTC+3" in msg.answer.await_args.args[0]

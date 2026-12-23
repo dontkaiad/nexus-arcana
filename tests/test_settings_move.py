@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import asyncio
 
+from unittest.mock import AsyncMock
+
 import pytest
 from sqlalchemy import text
 
@@ -23,6 +25,7 @@ def clean(monkeypatch, tmp_path):
     def wipe():
         with get_engine().begin() as c:
             c.execute(text("DELETE FROM memories WHERE user_id LIKE 'test-settings-%'"))
+            c.execute(text("DELETE FROM owner_settings WHERE user_id LIKE 'test-settings-%'"))
             c.execute(text("DELETE FROM user_settings WHERE user_id LIKE 'test-settings-%' OR tg_id IN (:a, :b, :c)"),
                       {"a": TG, "b": TG2, "c": TG3})
     wipe()
@@ -43,6 +46,11 @@ def row(tg):
         return c.execute(text("SELECT user_id, utc_offset, city FROM user_settings WHERE tg_id=:t"), {"t": tg}).fetchone()
 
 
+def owner_row(owner):
+    with get_engine().connect() as c:
+        return c.execute(text("SELECT utc_offset, city FROM owner_settings WHERE user_id=:u"), {"u": owner}).fetchone()
+
+
 def archived(key):
     with get_engine().connect() as c:
         return c.execute(text("SELECT is_archived FROM memories WHERE key_name=:k"), {"k": key}).scalar()
@@ -52,10 +60,11 @@ def archived(key):
 async def test_write_goes_to_the_table_not_to_memory(monkeypatch):
     monkeypatch.setattr(loc, "_invalidate_weather_cache", lambda tg: None)
     assert await loc.set_user_location(TG, offset=5, city="Город", user_id=OWNER) == 5
-    assert tuple(row(TG)) == (OWNER, 5, "Город")
+    assert tuple(owner_row(OWNER)) == (5, "Город")                      # one row per owner (#468)
     with get_engine().connect() as c:
         assert c.execute(text("SELECT count(*) FROM memories WHERE key_name ~ '^(tz|city)_'  AND user_id=:u"), {"u": OWNER}).scalar() == 0
     loc.invalidate_tz_cache()
+    monkeypatch.setattr("core.user_manager.get_user_id", AsyncMock(return_value=OWNER))
     assert await loc.get_user_tz(TG) == 5 and await loc.get_user_city(TG, OWNER) == "Город"
 
 
@@ -64,9 +73,9 @@ async def test_city_alone_keeps_the_offset_and_offset_alone_keeps_the_city(monke
     monkeypatch.setattr(loc, "_invalidate_weather_cache", lambda tg: None)
     await loc.set_user_location(TG, offset=4, user_id=OWNER)
     await loc.set_user_location(TG, city="Город", user_id=OWNER)
-    assert tuple(row(TG)) == (OWNER, 4, "Город")
+    assert tuple(owner_row(OWNER)) == (4, "Город")
     await loc.set_user_location(TG, offset=6, user_id=OWNER)
-    assert tuple(row(TG)) == (OWNER, 6, "Город")
+    assert tuple(owner_row(OWNER)) == (6, "Город")
 
 
 def test_dry_run_counts_and_writes_nothing():

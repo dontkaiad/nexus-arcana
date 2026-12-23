@@ -8,12 +8,13 @@
 
 Теперь:
 - ОДИН writer  — `set_user_location()`: пишет ОБА поля синхронно + чистит кеш;
-- ОДИН reader  — `get_user_tz()`: TTL-кеш + таблица `user_settings` (#421);
+- ОДИН reader  — `get_user_tz()`: TTL-кеш + таблица `owner_settings` (#468);
 - ОДИН справочник город→offset — `CITY_TZ` (+ `resolve_offset`).
 
-Пояс и город живут в `user_settings`, не в Памяти (#421, ADR-0058 раздел 7). Пока строки не перенесены скриптом
-`scripts/settings_move.py`, читатели берут старую строку Памяти `tz_{tg_id}` / `city_{tg_id}` как запасной путь; писатель
-пишет только в таблицу. Запасной путь уходит вместе с шагом 4 эпика #418.
+Пояс и город живут в `owner_settings`, не в Памяти (#421, ADR-0058 раздел 7): одна строка на ВЛАДЕЛЬЦА (`user_id`), а не на
+аккаунт Telegram (#468) — смена с любого аккаунта видна всем аккаунтам владельца. Аккаунт без `user_id` работает как раньше
+(по своей строке `user_settings`, иначе значение по умолчанию). Пока `scripts/settings_owner_move.py` не перенёс строки
+`user_settings`, читатели берут их как запасной путь (только чтение, по полям); писатель пишет только в `owner_settings`.
 
 Все ЯВНЫЕ пути ввода локации (текст боту, /tz, мини-апп set city) идут через
 них. Инцидентное упоминание города в заметке tz НЕ меняет — это остаётся
@@ -159,9 +160,37 @@ def _cache_offset(uid: int, offset: int) -> None:
     _tz_cached_at[uid] = time.monotonic()
 
 
+async def _owner_of(tg_id: int, user_id: str = "") -> str:
+    """The owner key of the account: the one given, else the account's `core_identity` row; empty when unknown."""
+    if user_id:
+        return user_id
+    try:
+        from core.user_manager import get_user_id
+        return (await get_user_id(tg_id)) or ""
+    except Exception:
+        return ""
+
+
+async def _stored(tg_id: int, user_id: str = "") -> Tuple[Optional[int], str]:
+    """(offset, city) as stored for the owner of this account (#468). A field the owner row does not have yet is taken from the
+    account's old `user_settings` row (read only, until `scripts/settings_owner_move.py` has moved it)."""
+    uid = await _owner_of(tg_id, user_id)
+    owner = await pg_settings_repo.get_owner(uid) if uid else None
+    offset = owner.utc_offset if owner is not None else None
+    city = (owner.city or "").strip() if owner is not None else ""
+    if offset is None or not city:
+        old = await pg_settings_repo.get(tg_id)
+        if old is not None:
+            if offset is None:
+                offset = old.utc_offset
+            if not city:
+                city = (old.city or "").strip()
+    return offset, city
+
+
 async def get_user_tz(tg_id: int) -> int:
-    """ЕДИНСТВЕННЫЙ reader tz. TTL-кеш + таблица `user_settings` (#421); пока строка не перенесена — старый ключ
-    `tz_{tg_id}` Памяти. Дефолт 3 (МСК), если ничего не сохранено / не парсится."""
+    """ЕДИНСТВЕННЫЙ reader tz. TTL-кеш + таблица `owner_settings` (#468): пояс один на владельца, любой его аккаунт видит один и тот же.
+    Дефолт 3 (МСК), если ничего не сохранено / не парсится."""
     ts = _tz_cached_at.get(tg_id)
     if ts is not None and tg_id in _tz_offsets and (time.monotonic() - ts) < _TZ_TTL:
         return _tz_offsets[tg_id]
@@ -177,12 +206,9 @@ async def get_user_tz(tg_id: int) -> int:
 
 
 async def get_stored_tz(tg_id: int, user_id: str = "") -> str:
-    """The stored offset as text (`"5"`), empty when none: for a reader that wants the raw value (the weather debug screen).
-    It lives in the settings table only (`user_id` is kept for the callers' signature)."""
-    row = await pg_settings_repo.get(tg_id)
-    if row is not None and row.utc_offset is not None:
-        return str(row.utc_offset)
-    return ""
+    """The stored offset as text (`"5"`), empty when none: for a reader that wants the raw value (the weather debug screen)."""
+    offset, _ = await _stored(tg_id, user_id)
+    return "" if offset is None else str(offset)
 
 
 async def get_user_city(tg_id: int, user_id: str) -> str:
@@ -190,10 +216,8 @@ async def get_user_city(tg_id: int, user_id: str) -> str:
     a fallback): a guess here would be read as «where she is»."""
     if not user_id:
         return ""
-    row = await pg_settings_repo.get(tg_id)
-    if row is not None and (row.city or "").strip():
-        return row.city.strip()
-    return ""
+    _, city = await _stored(tg_id, user_id)
+    return city
 
 
 async def get_whereabouts(tg_id: int, user_id: str) -> Dict[str, object]:
@@ -231,14 +255,27 @@ async def set_user_location(
     city: Optional[str] = None,
     user_id: str = "",
 ) -> Optional[int]:
-    """ЕДИНСТВЕННЫЙ writer локации. Пишет пояс и/или город в `user_settings` СИНХРОННО +
-    обновляет кеш. `offset=None` → tz_ НЕ трогаем (город вне справочника —
-    graceful, погода всё равно получит город). Возвращает записанный offset."""
+    """ЕДИНСТВЕННЫЙ writer локации. Пишет пояс и/или город в `owner_settings` СИНХРОННО (одна строка на владельца, #468) +
+    обновляет кеш ВСЕХ аккаунтов владельца. `offset=None` → tz_ НЕ трогаем (город вне справочника —
+    graceful, погода всё равно получит город). Аккаунт без `user_id` пишет в свою строку `user_settings`, как раньше.
+    Возвращает записанный offset."""
     if offset is not None or city:
-        await pg_settings_repo.set_fields(tg_id, user_id=user_id, offset=offset, city=city)
-        if offset is not None:
-            _cache_offset(tg_id, offset)  # свой процесс — обновляем кеш сразу
-        _invalidate_weather_cache(tg_id)
+        uid = await _owner_of(tg_id, user_id)
+        if uid:
+            await pg_settings_repo.set_owner_fields(uid, offset=offset, city=city)
+        else:
+            await pg_settings_repo.set_fields(tg_id, user_id="", offset=offset, city=city)
+        accounts = {tg_id}
+        if uid:
+            try:
+                from core.user_manager import get_tg_ids_for_user
+                accounts.update(await get_tg_ids_for_user(uid))
+            except Exception as e:
+                logger.warning("set_user_location: accounts of the owner not read: %s", type(e).__name__)
+        for a in accounts:
+            if offset is not None:
+                _cache_offset(a, offset)  # свой процесс — обновляем кеш сразу, всем аккаунтам владельца
+            _invalidate_weather_cache(a)
     return offset
 
 
