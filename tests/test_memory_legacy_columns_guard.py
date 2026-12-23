@@ -5,8 +5,6 @@ The old columns stay until the last step of the memory model (ADR-0058 section 7
 The counter and its rules: `scripts/memory_legacy_columns.py`. No database."""
 from __future__ import annotations
 
-import json
-
 import pytest
 
 from scripts import memory_legacy_columns as g
@@ -48,7 +46,9 @@ def test_a_new_file_and_a_new_column_in_an_old_file_both_fail_with_the_hint():
     ('sa.text("SELECT id FROM memories WHERE review_status = \'confirmed\' AND person_id = 1")\n',
      {"review_status": 1, "person_id": 1}),
     ("def f(m: Memory):\n    return m.category, m.scope, row.cat_id\n", {"category": 1, "scope": 1, "cat_id": 1}),
-    ("x = other.category   # no mention of the table or the class\n", {}),
+    ("x = other.category   # nothing about memory in this file\n", {}),
+    ("from core.repos import pg_memory_repo\nrows = pg_memory_repo.load()\nx = [r.category for r in rows if r.person_id]\n",
+     {"category": 1, "person_id": 1}),                                          # a file that reads facts through a repo never says `memories`
     ("memories = 1\nx = key_name + related_to\n", {}),                       # undecided columns are not counted
     # the forms a writer uses: keywords, dict keys, a SELECT list before FROM
     ("memories.update().values(is_archived=True, cat_block='x')\n", {"is_archived": 1, "cat_block": 1}),
@@ -62,9 +62,3 @@ def test_a_new_file_and_a_new_column_in_an_old_file_both_fail_with_the_hint():
 ])
 def test_the_counter_sees_the_three_ways_a_column_is_touched(src, want):
     assert g.count_text(src) == want
-
-
-def test_the_baseline_file_is_what_the_code_gives_today_or_more():
-    # the baseline may be above the code (a place went away), never below it: the first test above covers that, this pins the format
-    with open(g.BASELINE, encoding="utf-8") as fh:
-        assert json.load(fh) == g.load_baseline()

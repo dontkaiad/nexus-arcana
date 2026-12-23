@@ -8,7 +8,7 @@ A new place that reads or writes an old column fails the test with a hint about 
   python -m scripts.memory_legacy_columns --write    rewrite the baseline from the code as it is now. Do this only when a place
                                                      went away (the baseline goes down); a baseline that goes UP needs a reason in the PR.
 
-What counts, per file that mentions `memories` or `Memory` (code only: not tests, not migrations):
+What counts, per file that mentions memory at all (the text `memor` anywhere: an import, a name; code only: not tests, not migrations):
   • `memories.c.<col>` and `memories.<col>`;
   • an SQL statement (`FROM|JOIN|UPDATE|INSERT INTO memories …`) that names the column, from its `SELECT` list to the end: one per statement and column;
   • an attribute `.<col>` (a row or a `Memory` object) not already counted above;
@@ -57,7 +57,9 @@ INSTEAD: Dict[str, str] = {
     "cleanup_mark": "a card of `memory_proposals` (kind `cleanup`)",
 }
 COLUMNS = tuple(INSTEAD)
-_MEM = re.compile(r"\bmemories\b|\bMemory\b")
+# a file that deals with memory at all: the word anywhere (an import of `core.memory`, `pg_memory_repo`, a path, a name); a file that reads
+# facts through a repo never says `memories`, yet it reads `r.category` or `row["person_id"]`
+_MEM = re.compile(r"memor", re.IGNORECASE)
 _START = re.compile(r"(?:FROM|JOIN|UPDATE|INSERT\s+INTO)\s+memories\b")
 _ALT = "|".join(COLUMNS)
 _QUALIFIED = re.compile(rf"\bmemories\.(?:c\.)?({_ALT})\b")

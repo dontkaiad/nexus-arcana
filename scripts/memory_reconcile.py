@@ -63,15 +63,20 @@ def source_checks(conn) -> Dict[str, int]:
     out = {"sources: a fact with source columns and no source row": _count(
         conn, f"{has} AND NOT EXISTS (SELECT 1 FROM fact_sources s WHERE s.fact_id = memories.id)")}
     diff = 0
+    fields = ("platform", "chat_id", "message_date", "quote", "quote_author")
     for r in conn.execute(text(
             "SELECT m.id, m.source_quote, m.source_chat_id, m.source_message_date, m.quote_author, m.source_platform, m.import_sources "
             f"FROM memories m WHERE {HAS_SOURCE} AND EXISTS (SELECT 1 FROM fact_sources s WHERE s.fact_id = m.id)")).fetchall():
         want = rows_of(r)
         src = conn.execute(text("SELECT platform, chat_id, message_date, quote, quote_author, import_batch FROM fact_sources "
                                 "WHERE fact_id = :i ORDER BY id"), {"i": r.id}).fetchall()
-        if not want or len(src) < len(want) or any(dict(s._mapping) != w for s, w in zip(src, want)):
+        # the first row carries the quote, the day, the chat; an import batch of a LATER repeat is a row of its own, so batches are
+        # compared as a set and never as a part of the first row
+        first_ok = not want or any(all(dict(s._mapping)[k] == want[0][k] for k in fields) for s in src[:1])
+        batches_ok = set(r.import_sources or []) <= {s.import_batch for s in src}
+        if not (first_ok and batches_ok):
             diff += 1
-    out["sources: the first source rows differ from the columns"] = diff
+    out["sources: the source rows differ from the columns"] = diff
     return out
 
 

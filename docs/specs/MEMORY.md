@@ -899,8 +899,8 @@ are kept in step with them. Two tools watch this, read only, no model:
   SQL statement on `memories` (its `SELECT` list too), an attribute `.<col>`, a keyword or key (`is_archived=True`, `["category"]`). Not seen: a
   column named by a variable, `SELECT *`, a statement built from pieces. A new place fails the test and names what
   to read instead (`status_id` / `current_sql`, `subject_id`, `section_id`, `fact_sources`, `memory_proposals`). `key_name` and `related_to`
-  are not counted (what replaces them is not decided). The baseline only goes down: `python -m scripts.memory_legacy_columns --write`
-  after a place went away.
+  are not counted (what replaces them is not decided). A file counts when it mentions memory at all (the text `memor`: an import, a name). The baseline is lowered with
+  `python -m scripts.memory_legacy_columns --write` when a place goes away; a rise needs a reason in the PR.
 - **The reconciliation** (`python -m scripts.memory_reconcile`, run in the bot container): status against the flags, subject against
   `person_id` / `cat_id` / `related_person_id`, the first source row against the source columns; numbers and «совпало / не совпало», no
   text and no id; exit code 1 when a check does not match. Lines «инфо» (the new definition of a current fact against the old flags) are

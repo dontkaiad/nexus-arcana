@@ -81,8 +81,22 @@ def test_each_kind_of_drift_is_seen():
     assert d["status: facts without a status"] == 1
     assert d["subject: person_id set, subject differs from the person's"] == 1
     assert d["sources: a fact with source columns and no source row"] == 1       # f3
-    assert d["sources: the first source rows differ from the columns"] == 1       # f4
+    assert d["sources: the source rows differ from the columns"] == 1       # f4
     assert f3 and f4
+
+
+def test_a_later_import_repeat_is_a_normal_state_and_a_lost_batch_is_not():
+    before = now()
+    f = fact(source_quote="цитата", source_chat_id=7, import_sources=["проект-А"])
+    g = fact(source_quote="другая", source_chat_id=8, import_sources=["проект-Б"])
+    with get_engine().begin() as c:
+        # the bot wrote the quote first; a later import repeat added a row of its own with the batch
+        for fid, chat, quote in ((f, 7, "цитата"), (g, 8, "другая")):
+            c.execute(text("INSERT INTO fact_sources (fact_id, user_id, chat_id, quote) VALUES (:i, :u, :c, :q)"),
+                      {"i": fid, "u": MARK, "c": chat, "q": quote})
+        c.execute(text("INSERT INTO fact_sources (fact_id, user_id, import_batch) VALUES (:i, :u, 'проект-А')"), {"i": f, "u": MARK})
+    d = delta(before, now())
+    assert d.get("sources: the source rows differ from the columns") == 1        # only g: its batch has no row
 
 
 def test_a_status_that_disagrees_with_the_flags_is_seen():

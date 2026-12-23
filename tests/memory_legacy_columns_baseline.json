@@ -1,9 +1,23 @@
 {
+ "arcana/handlers/lists.py": {
+  "category": 29
+ },
+ "arcana/handlers/sessions.py": {
+  "cat_id": 1
+ },
  "core/budget.py": {
   "category": 2
  },
  "core/budget_lines.py": {
   "category": 8
+ },
+ "core/cat_health_chat.py": {
+  "cat_id": 3,
+  "category": 3
+ },
+ "core/classifier.py": {
+  "category": 59,
+  "scope": 2
  },
  "core/data_export.py": {
   "cat_id": 2,
@@ -13,6 +27,24 @@
   "merged_into": 3,
   "person_id": 2,
   "review_status": 3
+ },
+ "core/list_manager.py": {
+  "category": 41
+ },
+ "core/lists_parser.py": {
+  "category": 4
+ },
+ "core/mcp_lists.py": {
+  "category": 9
+ },
+ "core/mcp_memory.py": {
+  "cat_block": 3,
+  "cat_id": 2,
+  "category": 9,
+  "person_id": 8,
+  "review_status": 1,
+  "scope": 2,
+  "similar_to": 2
  },
  "core/memory.py": {
   "cat_block": 4,
@@ -25,6 +57,12 @@
   "review_status": 2,
   "scope": 6,
   "similar_to": 4
+ },
+ "core/memory_answer.py": {
+  "person_id": 2,
+  "source_message_date": 2,
+  "source_platform": 1,
+  "source_quote": 1
  },
  "core/memory_cleanup.py": {
   "cat_id": 12,
@@ -69,6 +107,10 @@
   "source_message_date": 1,
   "source_quote": 3
  },
+ "core/memory_inbox.py": {
+  "category": 2,
+  "person_id": 3
+ },
  "core/memory_mcp_scope.py": {
   "cat_id": 3,
   "category": 7,
@@ -94,6 +136,15 @@
  "core/memory_repeats.py": {
   "review_status": 2
  },
+ "core/memory_route_ui.py": {
+  "person_id": 5
+ },
+ "core/memory_routing.py": {
+  "cat_id": 1,
+  "category": 1,
+  "person_id": 1,
+  "scope": 1
+ },
  "core/memory_search.py": {
   "cat_id": 4,
   "category": 2,
@@ -115,8 +166,17 @@
   "related_person_id": 7,
   "similar_to": 12
  },
+ "core/obraz_write.py": {
+  "category": 5
+ },
+ "core/reply_update.py": {
+  "category": 22
+ },
  "core/repos/cats_tables.py": {
   "cat_id": 1
+ },
+ "core/repos/lists_repo.py": {
+  "category": 2
  },
  "core/repos/memories_table.py": {
   "cat_id": 1,
@@ -300,6 +360,9 @@
   "related_person_id": 4,
   "review_status": 3
  },
+ "core/schema.py": {
+  "category": 2
+ },
  "core/self_dedup.py": {
   "category": 1,
   "first_mention_date": 2,
@@ -320,6 +383,9 @@
   "is_current": 2,
   "person_id": 2,
   "review_status": 2
+ },
+ "evals/__main__.py": {
+  "cat_block": 2
  },
  "evals/grounding_eval.py": {
   "is_archived": 1,
@@ -342,6 +408,12 @@
   "person_id": 1,
   "review_status": 2
  },
+ "miniapp/backend/_helpers.py": {
+  "category": 1
+ },
+ "miniapp/backend/routes/arcana_sessions.py": {
+  "category": 5
+ },
  "miniapp/backend/routes/cats.py": {
   "cat_block": 2,
   "cat_id": 3,
@@ -357,6 +429,13 @@
   "category": 6,
   "person_id": 8,
   "scope": 2
+ },
+ "miniapp/backend/routes/mcp_memory_write.py": {
+  "cat_id": 2,
+  "category": 4,
+  "person_id": 2,
+  "scope": 4,
+  "similar_to": 2
  },
  "miniapp/backend/routes/memory.py": {
   "cat_id": 3,
@@ -374,6 +453,20 @@
   "cat_id": 4,
   "person_id": 7
  },
+ "miniapp/backend/routes/memory_inbox.py": {
+  "person_id": 2
+ },
+ "miniapp/backend/routes/memory_repeats.py": {
+  "person_id": 1
+ },
+ "miniapp/backend/routes/people.py": {
+  "category": 8,
+  "is_current": 2,
+  "mention_count": 7,
+  "person_id": 3,
+  "quote_author": 2,
+  "review_status": 5
+ },
  "miniapp/backend/routes/today.py": {
   "category": 2,
   "is_current": 1
@@ -381,8 +474,31 @@
  "miniapp/backend/routes/weather.py": {
   "is_current": 1
  },
+ "miniapp/backend/routes/writes.py": {
+  "cat_id": 5,
+  "category": 16,
+  "is_current": 3,
+  "person_id": 2
+ },
  "nexus/handlers/finance.py": {
   "category": 70
+ },
+ "nexus/handlers/lists.py": {
+  "category": 70
+ },
+ "nexus/handlers/memory.py": {
+  "category": 3,
+  "is_current": 5
+ },
+ "nexus/handlers/tasks.py": {
+  "category": 28
+ },
+ "nexus/nexus_bot.py": {
+  "category": 19
+ },
+ "nexus/repos/pg_tasks_repo.py": {
+  "cat_id": 2,
+  "category": 2
  },
  "scripts/assign_memory_subjects.py": {
   "category": 12,
@@ -397,6 +513,10 @@
  "scripts/budget_move.py": {
   "category": 1,
   "is_archived": 2
+ },
+ "scripts/check_fact_subjects.py": {
+  "person_id": 5,
+  "source_quote": 2
  },
  "scripts/codewords_move.py": {
   "category": 1,
@@ -416,6 +536,20 @@
  },
  "scripts/import_claude_memory.py": {
   "category": 1
+ },
+ "scripts/memory_consolidate.py": {
+  "category": 4,
+  "person_id": 8,
+  "review_status": 1
+ },
+ "scripts/memory_file_obvious.py": {
+  "cat_block": 2,
+  "cat_id": 2,
+  "category": 2,
+  "person_id": 2
+ },
+ "scripts/memory_final.py": {
+  "person_id": 2
  },
  "scripts/memory_inbox_move.py": {
   "is_archived": 1,
@@ -484,6 +618,9 @@
  },
  "tools/people_import/audit_aliases.py": {
   "person_id": 1
+ },
+ "tools/people_import/common.py": {
+  "source_chat_id": 1
  },
  "tools/people_import/fix_people.py": {
   "first_mention_date": 4,
