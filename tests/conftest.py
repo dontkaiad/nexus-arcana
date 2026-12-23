@@ -326,6 +326,16 @@ def _no_llm_network(request, monkeypatch, _offline_anthropic):
 
 
 @pytest.fixture(autouse=True)
+def _no_calendar_network():
+    """No test asks the production-calendar site: an unmocked download is a failed one, and the code takes its fallback year at once. Against
+    the real host every calendar test of CI waited the full 10 s timeout (14 tests, over two minutes of worker time, #484). A test that
+    checks the download patches `_fetch_remote` itself."""
+    from unittest.mock import AsyncMock, patch
+    with patch("core.ru_calendar._fetch_remote", new=AsyncMock(return_value=None)):
+        yield
+
+
+@pytest.fixture(autouse=True)
 def _no_rates_network():
     """No test asks cbr.ru: a download is a network failure unless the test says otherwise."""
     import httpx
