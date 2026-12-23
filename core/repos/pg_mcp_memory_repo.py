@@ -163,6 +163,8 @@ def propose_fact(*, user_id: str, fact: str, key: str, category: str, related_to
             fact_text=fact, key_name=key, category=category, scope="global", source=OBSERVATION_SOURCE, related_to=related_to or "",
             is_current=True, is_archived=False, user_id=user_id, person_id=person_id, review_status="pending",
         ).returning(memories.c.id)).scalar_one())
+    from core.repos import pg_memory_inbox_repo
+    pg_memory_inbox_repo.sync(user_id)                # the card of the guess (#422)
     return {"outcome": "created", "memory_id": memory_id}
 
 

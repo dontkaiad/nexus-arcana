@@ -14,6 +14,7 @@ from core.db import get_engine
 from core.memory_cleanup import RELATIONS
 from core.memory_import import Subject, build_key
 from core.people import owner_fact
+from core.repos import pg_fact_sources_repo
 
 KIND = "consolidate"
 RESULT_SOURCE = "memory_cleanup"
@@ -118,6 +119,7 @@ def _materialize(c, user_id: str, value: str, sources, g, target: Dict[str, Any]
          "mentions": sum(r.mention_count or 1 for r in sources), "subj": newest.subject_id, "sec": g.section_id,
          # «о ком» of the sources stays: a merged fact is still about the same person
          "rel": related or next((r.related_person_id for r in sources if r.related_person_id), None)}).scalar_one()
+    pg_fact_sources_repo.copy_in(c, user_id, [r.id for r in sources], new)          # the summary has every source of its facts (#422)
     _archive(c, [r.id for r in sources], new)
     return new, owner_fact(value, name, pid), True
 

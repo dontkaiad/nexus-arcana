@@ -15,6 +15,7 @@ from core.memory_cleanup import MARK_SQL
 from core.memory_import import Subject, build_key
 from core.people import owner_fact
 from core.rag import _vec_literal
+from core.repos import pg_fact_sources_repo
 from core.repos import pg_memory_consolidate_repo as consolidate
 
 RESULT_SOURCE = "memory_cleanup"
@@ -59,6 +60,8 @@ def save(user_id: str, proposals: Sequence[Any], model: str, *, seen: Optional[D
                 "card_id, to_self) VALUES (:u, :i, :s, :c, :ok, :o, :st, :m, :card, :self)"),
                 {"u": user_id, "i": p.fact_ids, "s": p.summary, "c": p.category, "ok": p.subject_ok,
                  "o": p.other_name or None, "st": p.stale, "m": model, "card": p.card_id or None, "self": p.to_self})
+    from core.repos import pg_memory_inbox_repo
+    pg_memory_inbox_repo.sync(user_id)                # the cards of the new proposals (#422)
     return len(proposals)
 
 
@@ -215,6 +218,7 @@ def accept(user_id: str, group_id: int, *, summary: Optional[str] = None,
                  "mentions": sum(r.mention_count or 1 for r in rows),
                  "subj": rows[0].subject_id}).scalar_one()      # a person or a cat on the row wins (trigger)
             to_embed = owner_fact(final, name, pid)
+            pg_fact_sources_repo.copy_in(c, user_id, ids, result)                  # the summary has every source of its facts (#422)
             c.execute(text("UPDATE memories SET is_archived = true, merged_into = :k, person_id = :p, cat_id = :c, "
                            "related_to = :n, updated_at = now() WHERE id = ANY(:i)"),
                       {"k": result, "p": pid, "c": cat_id, "n": name, "i": ids})
