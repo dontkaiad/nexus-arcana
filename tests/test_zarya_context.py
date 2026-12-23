@@ -91,7 +91,7 @@ def thursday():
 
 # ── уточнение дня ───────────────────────────────────────────────────────────
 
-@pytest.mark.parametrize("follow_up,shift", [("а попозже?", 0), ("и где", 0), ("ну что там", 0),
+@pytest.mark.parametrize("follow_up,shift", [("и где", 0), ("ну что там", 0),
                                              ("а на следующий день?", 1), ("а днём позже?", 1)])
 async def test_a_follow_up_keeps_the_day_of_the_question(env, follow_up, shift):
     await send(env, "есть окна в четверг?")                    # правила, без модели
@@ -104,7 +104,7 @@ async def test_a_follow_up_keeps_the_day_of_the_question(env, follow_up, shift):
 
 async def test_a_follow_up_caught_by_rules_also_uses_memory_without_the_model(env):
     await send(env, "есть окна в четверг?")
-    await send(env, "а окна попозже есть?")
+    await send(env, "а окна там есть?")
     assert env.asked_days[-1] == (thursday(), thursday())
     env.llm.assert_not_awaited()
 
@@ -132,7 +132,7 @@ async def test_memory_beats_the_model_and_the_model_is_last(env):
     await send(env, "а что там потом?")                        # в памяти пусто → день модели
     assert env.asked_days[-1] == (far, far)
     await send(env, "есть окна в четверг?")
-    await send(env, "а попозже?")
+    await send(env, "и где")
     assert env.asked_days[-1] == (thursday(), thursday())
 
 
@@ -163,6 +163,106 @@ async def test_the_owner_agenda_follow_up_keeps_the_day(env):
         env.llm.return_value = model_says("agenda")
         await send(env, "а на следующий день?", role="admin")
     assert days[-1] == (thursday() + timedelta(days=1),) * 2
+
+
+# ── «попозже» / «пораньше» после конкретного дня ────────────────────────────
+
+class Calendar:
+    """Окна по дням (смещение от сегодня → часы МСК); запоминает кнопки и тексты."""
+
+    def __init__(self, hours_by_offset):
+        self.days = {date.today() + timedelta(days=k): v for k, v in hours_by_offset.items()}
+
+    async def free_slots(self, uid, ctx, *, day_from, day_to):
+        out = []
+        for d, hours in sorted(self.days.items()):
+            if day_from <= d <= day_to:
+                for h in hours:
+                    start = datetime.combine(d, datetime.min.time(), tzinfo=MSK) + timedelta(hours=h)
+                    out.append(SimpleNamespace(start=start, end=start + timedelta(hours=1)))
+        return out
+
+
+def day_offset():
+    return (thursday() - date.today()).days
+
+
+async def ask_about_thursday_then(env, hours_by_offset, follow_up, *, start="есть окна в четверг?"):
+    cal = Calendar(hours_by_offset)
+    keyboards = []
+
+    async def answer(self, text, *a, **k):
+        env.answers.append(text)
+        kb = k.get("reply_markup")
+        keyboards.append([b.text for row in kb.inline_keyboard for b in row] if kb else [])
+
+    env.llm.return_value = model_says("slots", day=(date.today() + timedelta(days=15)).isoformat())   # день модели не в счёт
+    with patch("zarya.handlers.free_slots", cal.free_slots), patch.object(Message, "answer", answer):
+        await send(env, start)
+        await send(env, follow_up)
+    return env.answers[-1], keyboards[-1]
+
+
+def ddmm(offset):
+    return f"{date.today() + timedelta(days=offset):%d.%m}"
+
+
+@pytest.mark.parametrize("follow_up", ["а попозже?", "а окна позже есть?"])
+async def test_later_goes_to_the_next_day_that_has_windows(env, follow_up):
+    d = day_offset()
+    text, buttons = await ask_about_thursday_then(env, {d: [12, 19], d + 2: [15, 16], d + 3: [10]}, follow_up)
+    assert text.startswith("Позже 19:00 в четверг ничего 💅 Дальше свободна суббота")
+    assert f"({ddmm(d + 2)}): 15:00, 16:00" in text and "12:00" not in text
+    assert len(buttons) == 2 and all(ddmm(d + 2) in b for b in buttons)
+    assert history.last_day(env.chat, 42, "friend", "slots") == date.today() + timedelta(days=d + 2)
+
+
+async def test_later_twice_walks_on_from_the_new_day(env):
+    d = day_offset()
+    cal = {d: [19], d + 2: [15], d + 3: [10]}
+    await ask_about_thursday_then(env, cal, "а попозже?")
+    with patch("zarya.handlers.free_slots", Calendar(cal).free_slots):
+        await send(env, "а ещё попозже?")
+    assert "Позже 15:00 в субботу" in env.answers[-1] and ddmm(d + 3) in env.answers[-1]
+
+
+async def test_earlier_goes_to_the_nearest_previous_day_not_before_today(env):
+    d = day_offset()                                            # четверг — сегодня или позже: берём следующий за ним день
+    text, buttons = await ask_about_thursday_then(env, {d: [11], d + 1: [14, 18]}, "а пораньше?", start="есть окна в пятницу?")
+    assert text.startswith("Раньше 14:00 в пятницу ничего 💅 До этого свободен четверг")
+    assert f"({ddmm(d)}): 11:00" in text and len(buttons) == 1
+    assert history.last_day(env.chat, 42, "friend", "slots") == thursday()
+
+
+@pytest.mark.parametrize("follow_up,want", [("а попозже?", "Позже 19:00 в четверг ничего, и в следующие дни тоже пусто 💅"),
+                                            ("а пораньше?", "Раньше 19:00 в четверг ничего, и в дни до этого тоже пусто 💅")])
+async def test_nothing_that_way_is_one_line_without_the_old_list(env, follow_up, want):
+    d = day_offset()
+    text, buttons = await ask_about_thursday_then(env, {d: [19], d + 30: [12]}, follow_up)   # d+30 дальше _SLOT_DAYS
+    assert text == want and buttons == []
+    assert history.last_day(env.chat, 42, "friend", "slots") == thursday()
+
+
+async def test_later_after_a_fully_booked_day(env):
+    d = day_offset()
+    text, _ = await ask_about_thursday_then(env, {d + 1: [13]}, "а попозже?")
+    assert text.startswith("В четверг всё занято 💅 Дальше свободна пятница")
+
+
+async def test_a_day_named_with_later_shows_that_day(env):
+    d = day_offset()
+    sat = extract_asked_date("в субботу", date.today())
+    cal = {d: [19], (sat - date.today()).days: [9, 21]}
+    text, buttons = await ask_about_thursday_then(env, cal, "а в субботу попозже?")
+    assert text.startswith("Да! в субботу") and "09:00, 21:00" in text and len(buttons) == 2
+
+
+async def test_later_after_the_general_list_stays_general(env):
+    env.llm.return_value = model_says("slots")
+    await send(env, "когда у Кай окно")
+    await send(env, "а попозже?")
+    first, last = env.asked_days[-1]
+    assert first != last
 
 
 # ── что попадает в память ───────────────────────────────────────────────────
@@ -214,7 +314,7 @@ async def test_memory_expires_after_thirty_minutes(env):
     with freeze_time(datetime.now(timezone.utc) + timedelta(minutes=31)):
         assert said(env) == []
         env.llm.return_value = model_says("slots")
-        await send(env, "а попозже?")
+        await send(env, "и где")
         first, last = env.asked_days[-1]
         assert first != last and "<история>" not in env.prompt()
 
@@ -234,7 +334,7 @@ async def test_memory_survives_a_restart_because_it_is_on_disk(env):
     env.llm.return_value = model_says("slots")
     build_dispatcher()                                          # новый диспетчер, как после запуска
     H.router._parent_router = None
-    await send(env, "а попозже?")
+    await send(env, "и где")
     assert env.asked_days[-1] == (thursday(), thursday())
 
 

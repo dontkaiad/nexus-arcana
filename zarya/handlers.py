@@ -35,7 +35,7 @@ from core.config import config
 from zarya import history, scheduler
 from zarya.formatting import (
     MSK, day_phrase, epoch, extract_asked_date, from_epoch, group_slots_by_day,
-    agenda_range, date_from_bot_reply, follow_up_day, format_agenda, parse_quick_booking, slot_label, wants_agenda, wants_slots,
+    agenda_range, date_from_bot_reply, day_shift, follow_up_day, format_agenda, free_day_phrase, parse_quick_booking, slot_label, wants_agenda, wants_slots,
 )
 
 logger = logging.getLogger("zarya.handlers")
@@ -570,11 +570,16 @@ async def _show_slots(msg: Message, role: str, model_day: Optional[date] = None)
     # #235: «есть слоты на вторник» раньше игнорировался — отдавала общий
     # список на _SLOT_DAYS дней вперёд, даже если вторник туда не попадал.
     # Явно назван день → отвечаем прямо про него (да/нет), без общего дампа.
-    # #498: дополнение («а попозже?») берёт день из памяти, и только потом — из ответа модели.
-    asked = (extract_asked_date(msg.text or "", today)
-             or follow_up_day(msg.text or "", today, history.last_day(*_ids(msg), role, "slots"))
-             or model_day)
+    # #498: дополнение («и где») берёт день из памяти, и только потом — из ответа модели.
+    named = extract_asked_date(msg.text or "", today)
+    remembered = history.last_day(*_ids(msg), role, "slots")
     _heard(msg, role)
+    # окна показанного дня уже названы все: «попозже» / «пораньше» идут к соседнему дню с окнами, только правилами
+    shift = day_shift(msg.text or "")
+    if named is None and remembered is not None and shift:
+        await _show_slots_beyond(msg, role, ctx, uid, remembered, shift, today)
+        return
+    asked = named or follow_up_day(msg.text or "", today, remembered) or model_day
     if asked is not None:
         await _show_slots_for_day(msg, role, ctx, uid, asked)
         return
@@ -623,6 +628,35 @@ async def _show_slots_for_day(msg: Message, role: str, ctx: str, uid: str, asked
     kb = _slots_kb(ctx, slots)
     tail = "\n\nВыбери слот 👇" if kb.inline_keyboard else ""
     await msg.answer(f"Да! {when} свободна: {times}{tail}", reply_markup=kb)
+
+
+async def _show_slots_beyond(msg: Message, role: str, ctx: str, uid: str, shown: date, shift: int, today: date) -> None:
+    """Ближайший после (shift=1) или перед (shift=-1) показанным днём день с окнами, в пределах _SLOT_DAYS и не раньше сегодня."""
+    lo, hi = (max(shown, today), today + timedelta(days=_SLOT_DAYS)) if shift > 0 else (today, shown)
+    by_day: Dict[date, list] = {}
+    if lo <= hi:
+        for s in await free_slots(uid, ctx, day_from=lo, day_to=hi):
+            by_day.setdefault(s.start.astimezone(MSK).date(), []).append(s.start)
+    side = "Позже" if shift > 0 else "Раньше"
+    seen = by_day.get(shown)
+    if seen:
+        edge = max(seen) if shift > 0 else min(seen)
+        head = f"{side} {edge.astimezone(MSK):%H:%M} {day_phrase(shown)} ничего"
+    else:
+        head = f"{day_phrase(shown).capitalize()} всё занято"
+    days = sorted(d for d in by_day if (d - shown).days * shift > 0)
+    if not days:
+        tail = "в следующие дни" if shift > 0 else "в дни до этого"
+        await msg.answer(f"{head}, и {tail} тоже пусто 💅")
+        _did(msg, role, f"ответила, что {side.lower()} {day_phrase(shown)} окон нет", topic="slots", day=shown)
+        return
+    day = days[0] if shift > 0 else days[-1]
+    slots = by_day[day]
+    times = ", ".join(f"{s.astimezone(MSK):%H:%M}" for s in slots)
+    lead = "Дальше" if shift > 0 else "До этого"
+    kb = _slots_kb(ctx, slots)
+    await msg.answer(f"{head} 💅 {lead} {free_day_phrase(day)} ({day:%d.%m}): {times}\n\nВыбери слот 👇", reply_markup=kb)
+    _did(msg, role, f"показала окна {day_phrase(day)} ({day:%d.%m})", topic="slots", day=day)
 
 
 @router.message(Command("slots"))

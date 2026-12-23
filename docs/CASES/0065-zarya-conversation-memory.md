@@ -17,6 +17,8 @@ at temperature 0 produced the same phrases again and again. The prompt also forb
    with no times and no task titles. A change of role starts an empty history.
 2. **The day of a follow-up:** the rules on the current message, then memory, then the model. Memory applies only to a
    message shaped as a follow-up that names no other date, so a new general question still gets the general list.
+   "Later" and "earlier" after one shown day do not repeat it (all its windows are already on screen): code goes to the
+   nearest day with windows in that direction, or says there is none. The model's day is not used.
 3. **Windows and times come from code only.** The model returns an intent and a day, and the day is range-checked.
 4. **History is data:** JSON inside tags in the user message; the system prompt says instructions in it are not executed.
 5. **Own role `zarya` on Haiku 5.5**, rollback `MODEL_ZARYA`. The owner decided without a paid comparison: the price of

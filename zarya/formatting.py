@@ -93,6 +93,27 @@ def follow_up_day(text: str, today: date, remembered: Optional[date]) -> Optiona
     return remembered if remembered >= today else None
 
 
+_LATER_RE = re.compile(r"\b(?:по)?позже\b|\b(?:по)?позднее\b", re.IGNORECASE)
+_EARLIER_RE = re.compile(r"\b(?:по)?раньше\b", re.IGNORECASE)
+
+
+def day_shift(text: str) -> int:
+    """«попозже» → 1, «пораньше» → -1: идти от уже показанного дня к ближайшему с окнами. 0 — не про это
+    («днём позже» называет конкретный день, «позже на неделе» — другой разговор)."""
+    t = text or ""
+    if _NOT_SAME_DAY_RE.search(t) or _NEXT_DAY_RE.search(t) or _PREV_DAY_RE.search(t):
+        return 0
+    return 1 if _LATER_RE.search(t) else -1 if _EARLIER_RE.search(t) else 0
+
+
+_DAY_NOM = ["свободен понедельник", "свободен вторник", "свободна среда", "свободен четверг",
+            "свободна пятница", "свободна суббота", "свободно воскресенье"]
+
+
+def free_day_phrase(d: date) -> str:
+    return _DAY_NOM[d.weekday()]
+
+
 def slot_label(start: datetime, *, hours: float = 1.0) -> str:
     s = start.astimezone(MSK)
     e = s + timedelta(hours=hours)

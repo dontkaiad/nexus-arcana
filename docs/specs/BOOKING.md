@@ -244,6 +244,8 @@ to a group (`on_membership_changed` kicks her back out).
 - `zarya/history.py`: recent lines of both sides per (chat, person, role); the limit and lifetime are its `LIMIT` and `TTL`.
 - Only addressed messages are stored. Answers made by code are stored as one line without times or task titles.
 - Day of a follow-up: the current message, then memory (`zarya/formatting.py:follow_up_day`), then the model's `day`.
+- "Later" / "earlier" after one shown day (`day_shift`) move to the nearest day with windows in that direction, not
+  before today and within `_SLOT_DAYS`; a day named in the message wins. Rules only.
 - The model never states free windows or times; history is passed to it as data.
 - A sincere question whether she is a human or a bot gets an honest answer (rule in `ZARYA_SYSTEM`).
 
