@@ -26,6 +26,7 @@ from sqlalchemy import text
 from core.db import get_engine
 from core.memory_import import Subject, build_key
 from core.people import owner_fact
+from core.repos import pg_fact_sources_repo
 
 RESULT_SOURCE = "memory_cleanup"
 KIND = "final"
@@ -149,6 +150,7 @@ def _create(c, user_id: str, item: Dict[str, Any], sources: Sequence[Any]) -> Tu
          "p": person.id, "q": newest.source_quote, "d": max(days) if days else None, "proj": projects or None,
          "mentions": sum(r.mention_count or 1 for r in sources), "sec": item["section_id"],
          "rel": item.get("related_person_id"), "vf": item.get("valid_from")}).scalar_one()
+    pg_fact_sources_repo.copy_in(c, user_id, [r.id for r in sources], new)          # (#422)
     return new, owner_fact(item["text"], name, person.id)
 
 

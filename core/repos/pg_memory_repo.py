@@ -10,7 +10,7 @@ from typing import Dict, List, Optional, Tuple
 from sqlalchemy import select, text, or_, and_, exists, func
 from sqlalchemy.engine import Engine
 
-from core.repos import pg_memory_proposals_repo
+from core.repos import pg_fact_sources_repo, pg_memory_proposals_repo
 from core.repos.memories_table import memories
 from core.repos.cats_tables import cats
 from core.repos.people_tables import people
@@ -135,7 +135,10 @@ def _add_sync(
                 user_id=user_id or "",
             ).returning(memories.c.id)
         )
-        return str(result.fetchone()[0])
+        new_id = result.fetchone()[0]
+        # #422: the source goes to `fact_sources` too (the old columns are written until step 7)
+        pg_fact_sources_repo.add_from_columns_in(conn, user_id or "", new_id, quote=source_quote, provenance=provenance)
+        return str(new_id)
 
 
 def _upsert_sync(
@@ -207,6 +210,7 @@ def _upsert_sync(
                         updated_at=text("now()"),
                     )
                 )
+                pg_fact_sources_repo.add_from_columns_in(conn, user_id or "", mem_id, quote=source_quote, provenance=provenance)
             # Текст факта сменился → старый вектор ему больше не соответствует.
             # NULL-им отдельной транзакцией/try (#186, до переиндексации): если
             # эмбеддинг-колонки ещё нет (миграция не накатана) или БД капризит,

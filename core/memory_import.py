@@ -30,7 +30,7 @@ from core.rag import _embed, _vec_literal
 from core.repos import pg_cats_repo, pg_people_repo
 from core.repos.memories_table import memories
 from core import memory_repeats, memory_taxonomy, memory_write
-from core.repos import pg_memory_repeats_repo
+from core.repos import pg_fact_sources_repo, pg_memory_repeats_repo
 from core.self_dedup import DEFAULT_THRESHOLD, clusters, polarity
 
 SOURCE = "import_claude"
@@ -350,6 +350,8 @@ def apply_plan(user_id: str, plan: Plan) -> int:
             if item["vector"] is not None:
                 c.execute(text("UPDATE memories SET embedding = CAST(:e AS vector) WHERE id = :i"),
                           {"e": _vec_literal(item["vector"]), "i": new_id})
+            pg_fact_sources_repo.add_import_in(c, user_id, new_id, quote=(row["original"] or "").strip() or None,
+                                               message_date=_stated(row["stated_at"]), projects=list(row["sources"] or []))
         for repeat in plan.repeats:                       # one more mention of the old fact, with the new project
             pg_memory_repeats_repo.touch_in(c, user_id, [repeat["id"]], confirm=False, sources=repeat["sources"])
     return len(plan.write)

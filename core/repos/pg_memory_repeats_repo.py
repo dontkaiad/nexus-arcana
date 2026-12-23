@@ -15,6 +15,7 @@ from sqlalchemy import text
 
 from core.db import get_engine
 from core.rag import _vec_literal
+from core.repos import pg_fact_sources_repo
 from core.repos.pg_memory_proposals_repo import retire_replaced
 
 _LIVE = "NOT m.is_archived AND m.fact_text <> '' AND m.review_status IN ('confirmed', 'pending')"
@@ -107,6 +108,9 @@ def touch_in(c, user_id: str, fact_ids: Sequence[int], *, confirm: bool, sources
         "review_status = CASE WHEN :confirm AND review_status = 'pending' THEN 'confirmed' ELSE review_status END, "
         "updated_at = now() WHERE id = ANY(:i) AND user_id = :u"),
         {"i": list(fact_ids), "u": user_id, "confirm": confirm, "s": list(sources)}).rowcount
+    for fid in fact_ids:                       # the mention is a source of its own (#422)
+        for project in dict.fromkeys(sources):
+            pg_fact_sources_repo.add_in(c, user_id, int(fid), import_batch=project)
     if confirm:
         retire_replaced(c, user_id, list(fact_ids))
     return touched
