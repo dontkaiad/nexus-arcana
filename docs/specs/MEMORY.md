@@ -791,7 +791,8 @@ cards that mirror an item of an older mechanism).
 | `cleanup` | a cleanup / consolidation card | `cleanup:<group id>` | cleanup run |
 | `inference` | an agent's guess (`source = mcp_observation`) | `fact:<id>` | `propose_fact` |
 | `similar` | a pending fact marked «looks like fact N» (`similar_to`) | `fact:<id>` | the write path (`settle`) |
-| `repeat` | a cluster of repeated statements | `cluster:<id>` | repeats run |
+| `extracted` | a pending fact the bot took out of a dialogue (no import source, no agent source, no link to another fact, not on a cleanup card) | `fact:<id>` | the reconcile after the write |
+| `repeat` | a cluster of repeated statements that can still be applied | `cluster:<id>` | repeats run |
 | `merge`, `replace`, `detail` | the cards of the write path | none | the write path |
 
 The mirrored kinds follow their item: `core/repos/pg_memory_inbox_repo.reconcile(user_id)` makes a pending card for every open item, closes
@@ -800,6 +801,9 @@ after their transaction (`sync`); reading the list calls it too, so a missed cal
 `scripts/memory_inbox_move.py` does the same once for the existing items: dry run by default, `--apply`, `--undo` (deletes only the cards the
 last move created, by manifest), and after `--apply` it compares the number of open cards of each kind with the open items counted from the
 old state («совпало / не совпало»).
+
+An open cluster of repeats whose facts are already archived or merged (#424) cannot be applied and gets no card; a card it had is closed.
+The dry run of `scripts/memory_inbox_move.py` counts those clusters apart. The `decided` list holds the mirrored kinds and the `merge` cards.
 
 A replacement that is accepted sends the replaced fact to history (`is_current = false`); taking the acceptance back brings it again, unless
 another accepted replacement of the same fact still holds it (`retire_replaced` / `revive_replaced`).
@@ -823,8 +827,9 @@ the day and the project(s) from `fact_sources` (the old columns while a fact has
 | `inference` | the fact an agent guessed, who it is about, the older fact it replaces if any | **Accept** (confirm), **Reject** | none |
 | `similar` | the new fact next to the older one it looks like | **Accept** («a different thing»: confirm, the link is dropped), **Reject** | **Undo** (the link is restored, waiting again) |
 | `cleanup` | the proposed summary, the facts it would replace (each with its quote and day), the subject, the facts a value changed from (history) | **Accept** (optionally with an edited text, another card via `person_id`, the current value via `choice`), **Reject** (the card only), **Reject the facts** (the facts too) | **Undo** (the facts come back, the summary goes) |
+| `extracted` | the fact the bot took out of a dialogue, who it is about, the quote and the day, the older fact it replaces if any | **Accept** (confirm), **Reject** | **Undo** (back to waiting; what the acceptance sent to history comes back) |
 | `repeat` | the topic, the wording kept, the facts that lose the statement | **Accept**, **Reject** | **Undo** (the statements return to their facts) |
-| `merge` | the old fact, the new one, the merged text | **Merge**, **Keep apart** | **Undo** |
+| `merge` | the old fact, the new one, the merged text | **Merge**, **Keep apart** | **Undo** after a merge only; a pair kept apart is listed, with no button |
 
 Rules for the screen (to discuss before it is built): one list, newest or oldest first, a filter by kind and a counter per kind; a card is
 decided in place and the counter drops at once; a decided card stays reachable for an undo (the `decided` list); the buttons of a kind come
@@ -832,6 +837,7 @@ from the `actions` of the card, not from the client.
 
 ## Verify against code
 
+- `alembic/versions/b5d7f9a1c3e6_proposal_kind_extracted.py` — the card kind `extracted` (#422)
 - `alembic/versions/a4c6e8b0d2f5_fact_sources_proposal_refs.py`, `core/repos/fact_sources_table.py`, `core/repos/pg_fact_sources_repo.py`,
   `scripts/fact_sources_move.py`, `tests/test_fact_sources.py` — sources of a fact (#422)
 - `core/repos/pg_memory_inbox_repo.py`, `core/memory_inbox.py`, `miniapp/backend/routes/memory_inbox.py`, `scripts/memory_inbox_move.py`,

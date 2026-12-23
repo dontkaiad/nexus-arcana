@@ -5,8 +5,9 @@
     python -m scripts.memory_inbox_move --apply   WRITES: only after the owner's «go apply» and a dump of `memory_proposals`
     python -m scripts.memory_inbox_move --undo    deletes ONLY the cards this move created
 
-What gets a card: an imported fact on review, a cleanup card, an agent's guess, a fact marked «looks like fact N», a cluster of repeated
-statements — each as it stands now (open). What is already decided gets none: a decided fact, card or cluster stays decided, nothing comes
+What gets a card: an imported fact on review, a cleanup card, an agent's guess, a fact marked «looks like fact N», a fact the bot took out
+of a dialogue and that waits for a check, a cluster of repeated statements that can still be applied — each as it stands now (open).
+An open cluster whose facts are already archived or merged (#424) gets no card; the dry run counts those apart. What is already decided gets none: a decided fact, card or cluster stays decided, nothing comes
 back for a second review. The facts and the old cards are NOT changed. A card holds ids, never texts.
 Nothing here prints a text: only counts and «совпало / не совпало». `--apply` first saves a manifest in `data/` (a volume, mode 600): the ids of
 the cards it created; `--undo` deletes exactly those. After `--apply` the number of open cards of every kind is compared with the number of
@@ -54,6 +55,7 @@ def plan() -> dict:
         items = {u: inbox._items(conn, u) for u in users}
     per_kind = {k: 0 for k in inbox.KINDS}
     new = {k: 0 for k in inbox.KINDS}
+    stale = sum(inbox.stale_clusters(u) for u in users)
     for u, its in items.items():
         for i in its:
             per_kind[i["kind"]] += 1
@@ -62,6 +64,7 @@ def plan() -> dict:
     stats = {"owners with something waiting": len(users)}
     for k in inbox.KINDS:
         stats[f"open {k}"] = per_kind[k]
+    stats["stale open clusters of repeats (their facts are archived or merged): no card"] = stale
     stats["cards to create"] = sum(new.values())
     return {"users": users, "expected": per_kind, "stats": stats}
 

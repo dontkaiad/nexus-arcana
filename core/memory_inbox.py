@@ -27,6 +27,7 @@ ACTIONS: Dict[str, Dict[str, Tuple[str, ...]]] = {
     "import":    {"pending": ("accept", "reject"), "decided": ("undo",)},
     "inference": {"pending": ("accept", "reject"), "decided": ()},
     "similar":   {"pending": ("accept", "reject"), "decided": ("undo",)},
+    "extracted": {"pending": ("accept", "reject"), "decided": ("undo",)},
     "cleanup":   {"pending": ("accept", "reject", "reject_facts"), "decided": ("undo",)},
     "repeat":    {"pending": ("accept", "reject"), "decided": ("undo",)},
     "merge":     {"pending": ("accept", "reject"), "decided": ("undo",)},
@@ -46,6 +47,15 @@ sync_after_write = inbox.sync                                       # writers ca
 
 # ── cards ────────────────────────────────────────────────────────────────────
 
+def offered(kind: str, status: str) -> Tuple[str, ...]:
+    """The buttons of a card in a status. A merge that was kept apart cannot be taken back: only an accepted one has an undo."""
+    if status == "pending":
+        return ACTIONS.get(kind, {}).get("pending", ())
+    if kind == "merge" and status != "accepted":
+        return ()
+    return ACTIONS.get(kind, {}).get("decided", ())
+
+
 def _fact(r: Any) -> Dict[str, Any]:
     return {"id": int(r.id), "text": r.fact_text, "category": r.category, "about": "я" if r.is_self else (r.related_to or ""),
             "quote": r.quote, "date": r.day.isoformat() if r.day else None, "projects": list(r.projects or [])}
@@ -53,10 +63,9 @@ def _fact(r: Any) -> Dict[str, Any]:
 
 def _card(p: Dict[str, Any], status: str, facts: Dict[int, Any], rich: Dict[str, Dict[int, Any]]) -> Dict[str, Any]:
     kind, data = p["kind"], p["payload"] or {}
-    card: Dict[str, Any] = {"id": p["id"], "kind": kind, "status": status,
-                            "actions": list(ACTIONS.get(kind, {}).get("pending" if status == "pending" else "decided", ())),
+    card: Dict[str, Any] = {"id": p["id"], "kind": kind, "status": status, "actions": list(offered(kind, status)),
                             "created_at": p["created_at"].isoformat() if p.get("created_at") else None}
-    if kind in ("import", "inference", "similar"):
+    if kind in ("import", "inference", "similar", "extracted"):
         f = facts.get(int(data.get("fact_id", 0)))
         card["fact"] = _fact(f) if f is not None else None
         sim = facts.get(int(data.get("similar_id") or 0))
@@ -121,7 +130,7 @@ async def decide(user_id: str, proposal_id: int, action: str, *, text: Optional[
     if card is None:
         raise Refused("not_found")
     kind, data, status = card["kind"], card["payload"] or {}, card["status"]
-    allowed = ACTIONS.get(kind, {}).get("pending" if status == "pending" else "decided", ())
+    allowed = offered(kind, status)
     if action not in allowed:
         raise Refused("already" if status != "pending" else "bad_action")
     ask: List[int] = []
@@ -140,6 +149,12 @@ async def decide(user_id: str, proposal_id: int, action: str, *, text: Optional[
             res = await asyncio.to_thread(inbox.decide_similar, user_id, int(data["fact_id"]), action)
             if res is None:
                 raise Refused("changed_since")
+        elif kind == "extracted":
+            res = await asyncio.to_thread(inbox.decide_extracted, user_id, int(data["fact_id"]), action)
+            if res is None:
+                raise Refused("changed_since")
+            if action == "accept":
+                await memory_write.reindex(res["changed"])         # a confirmed fact is found by search: its vector
         elif kind == "cleanup":
             gid = int(data["group_id"])
             if action == "accept":

@@ -296,14 +296,27 @@ def _changes(cluster, facts, rows, busy: set) -> Optional[Changes]:
 def live(user_id: str) -> List[Dict[str, Any]]:
     """Open clusters that can still be applied, each with what accepting would change."""
     with get_engine().connect() as c:
-        clusters = c.execute(text(
-            "SELECT g.*, p.name AS person_name, COALESCE(p.is_self, false) AS is_self, k.name AS cat_name "
-            "FROM memory_clusters g LEFT JOIN people p ON p.id = g.person_id LEFT JOIN cats k ON k.id = g.cat_id "
-            "WHERE g.user_id = :u AND g.status = 'open' ORDER BY g.id"), {"u": user_id}).all()
-        if not clusters:
-            return []
-        busy = _on_cleanup_cards(c, user_id)
-        facts, rows = _load(c, user_id, [i for g in clusters for i in g.statement_ids], lock=False)
+        return live_in(c, user_id)
+
+
+def stale_ids(c, user_id: str) -> List[int]:
+    """Open clusters that cannot be applied any more: their facts are archived, merged (#424) or changed since the run."""
+    open_ids = [int(r.id) for r in c.execute(text("SELECT id FROM memory_clusters WHERE user_id = :u AND status = 'open' ORDER BY id"),
+                                             {"u": user_id})]
+    alive = {int(g["id"]) for g in live_in(c, user_id)}
+    return [i for i in open_ids if i not in alive]
+
+
+def live_in(c, user_id: str) -> List[Dict[str, Any]]:
+    """`live` on a connection of the caller."""
+    clusters = c.execute(text(
+        "SELECT g.*, p.name AS person_name, COALESCE(p.is_self, false) AS is_self, k.name AS cat_name "
+        "FROM memory_clusters g LEFT JOIN people p ON p.id = g.person_id LEFT JOIN cats k ON k.id = g.cat_id "
+        "WHERE g.user_id = :u AND g.status = 'open' ORDER BY g.id"), {"u": user_id}).all()
+    if not clusters:
+        return []
+    busy = _on_cleanup_cards(c, user_id)
+    facts, rows = _load(c, user_id, [i for g in clusters for i in g.statement_ids], lock=False)
     out = []
     for g in clusters:
         found = _changes(g, facts, rows, busy)

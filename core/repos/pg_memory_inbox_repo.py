@@ -18,12 +18,12 @@ from sqlalchemy import text
 from core.db import get_engine
 from core.memory_import import SOURCES
 from core.repos import pg_memory_cleanup_repo as cleanup
+from core.repos import pg_memory_repeats_repo as repeats
 from core.repos.pg_mcp_memory_repo import OBSERVATION_SOURCE
 
 logger = logging.getLogger("core.memory_inbox")
-KINDS = ("import", "cleanup", "inference", "similar", "repeat")
-_PREFIX = {"import": "fact", "inference": "fact", "similar": "fact", "cleanup": "cleanup", "repeat": "cluster"}
-_FACT_KINDS = ("import", "inference", "similar")
+KINDS = ("import", "cleanup", "inference", "similar", "extracted", "repeat")
+WRITE_PATH_KINDS = ("merge",)            # cards the write path makes itself: no `ref`, decided through `pg_memory_proposals_repo.decide`
 _MINE = "m.user_id = :u AND m.source = ANY(:s) AND NOT m.is_archived"
 _MERGE_OPEN = ("EXISTS (SELECT 1 FROM memory_proposals p JOIN memory_proposal_kinds k ON k.id = p.kind_id "
                "JOIN memory_proposal_statuses st ON st.id = p.status_id WHERE k.code = 'merge' AND st.code = 'pending' "
@@ -50,13 +50,25 @@ def _items(c, user_id: str) -> List[Dict[str, Any]]:
             {"u": user_id, "s": list(SOURCES), "o": OBSERVATION_SOURCE, "r": cleanup.RESULT_SOURCE}):
         out.append({"kind": "similar", "ref": f"fact:{r.id}", "fact_ids": [int(r.id)],
                     "payload": {"fact_id": int(r.id), "similar_id": int(r.similar_to)}})
+    for r in c.execute(text(
+            "SELECT m.id FROM memories m WHERE m.user_id = :u AND m.review_status = 'pending' AND NOT m.is_archived AND m.similar_to IS NULL "
+            "AND NOT (m.source = ANY(:s)) AND m.source <> :o AND m.source <> :r "
+            f"AND NOT ({cleanup.ON_A_CARD}) AND NOT {_MERGE_OPEN} ORDER BY m.id"),
+            {"u": user_id, "s": list(SOURCES), "o": OBSERVATION_SOURCE, "r": cleanup.RESULT_SOURCE}):
+        out.append({"kind": "extracted", "ref": f"fact:{r.id}", "fact_ids": [int(r.id)], "payload": {"fact_id": int(r.id)}})
     for r in c.execute(text(f"SELECT g.id, g.kind, g.card_id, g.fact_ids FROM memory_cleanup_groups g WHERE {cleanup._LIVE} "
                             "ORDER BY g.id"), {"u": user_id}):
         out.append({"kind": "cleanup", "ref": f"cleanup:{r.id}", "fact_ids": [int(i) for i in r.fact_ids],
                     "payload": {"group_id": int(r.id), "group_kind": r.kind, "card_id": r.card_id}})
-    for r in c.execute(text("SELECT id FROM memory_clusters WHERE user_id = :u AND status = 'open' ORDER BY id"), {"u": user_id}):
-        out.append({"kind": "repeat", "ref": f"cluster:{r.id}", "fact_ids": [], "payload": {"cluster_id": int(r.id)}})
+    for g in repeats.live_in(c, user_id):         # a cluster whose facts are archived or merged has no card: nothing to apply
+        out.append({"kind": "repeat", "ref": f"cluster:{g['id']}", "fact_ids": [], "payload": {"cluster_id": int(g["id"])}})
     return out
+
+
+def stale_clusters(user_id: str) -> int:
+    """Open clusters of repeats that cannot be applied any more (their facts are archived or merged, #424): no card for them."""
+    with get_engine().connect() as c:
+        return len(repeats.stale_ids(c, user_id))
 
 
 def expected_open(user_id: str) -> Dict[str, int]:
@@ -180,14 +192,14 @@ def facts_of(user_id: str, ids: Sequence[int]) -> Dict[int, Any]:
 
 
 def decided(user_id: str, kind: Optional[str] = None, limit: int = 30) -> List[Dict[str, Any]]:
-    """The newest decided cards (accepted or rejected) of the mirrored kinds: the ones an «undo» can still reach."""
+    """The newest decided cards (accepted or rejected), mirrored kinds and the merge cards of the write path: the ones an «undo» can still reach."""
     with get_engine().connect() as c:
         rows = c.execute(text(
             "SELECT p.id, k.code AS kind, s.code AS status, p.payload, p.fact_ids, p.ref, p.decided_at FROM memory_proposals p "
             "JOIN memory_proposal_kinds k ON k.id = p.kind_id JOIN memory_proposal_statuses s ON s.id = p.status_id "
-            "WHERE p.user_id = :u AND s.code IN ('accepted', 'rejected') AND p.ref IS NOT NULL AND k.code = ANY(:ks) "
+            "WHERE p.user_id = :u AND s.code IN ('accepted', 'rejected') AND k.code = ANY(:ks) "
             "AND (CAST(:k AS text) IS NULL OR k.code = :k) ORDER BY p.decided_at DESC NULLS LAST, p.id DESC LIMIT :l"),
-            {"u": user_id, "ks": list(KINDS), "k": kind, "l": limit}).all()
+            {"u": user_id, "ks": [*KINDS, *WRITE_PATH_KINDS], "k": kind, "l": limit}).all()
     return [dict(r._mapping) for r in rows]
 
 
@@ -228,3 +240,28 @@ def clusters_of(user_id: str, ids: Sequence[int]) -> Dict[int, Dict[str, Any]]:
         rows = c.execute(text("SELECT id, topic, canonical, status FROM memory_clusters WHERE id = ANY(:i) AND user_id = :u"),
                          {"i": [int(i) for i in ids], "u": user_id}).all()
     return {int(r.id): {"id": int(r.id), "topic": r.topic, "canonical": r.canonical, "applicable": False} for r in rows}
+
+
+def decide_extracted(user_id: str, fact_id: int, action: str) -> Optional[Dict[str, Any]]:
+    """A fact the bot took out of a dialogue and that waits for a check: accept = confirm (what it replaces goes to history), reject,
+    undo = waiting again (what was sent to history comes back). → {changed: [ids]} or None when the fact is not in the state the action needs."""
+    from core.repos.pg_memory_proposals_repo import retire_replaced, revive_replaced
+    with get_engine().begin() as c:
+        row = c.execute(text("SELECT review_status FROM memories WHERE id = :i AND user_id = :u AND NOT is_archived AND fact_text <> '' "
+                             "FOR UPDATE"), {"i": fact_id, "u": user_id}).first()
+        if row is None:
+            return None
+        if action == "undo":
+            if row.review_status == "pending":
+                return None
+            c.execute(text("UPDATE memories SET review_status = 'pending', updated_at = now() WHERE id = :i"), {"i": fact_id})
+            if row.review_status == "confirmed":
+                revive_replaced(c, user_id, fact_id)
+            return {"changed": [fact_id]}
+        if row.review_status != "pending":
+            return None
+        status = "confirmed" if action == "accept" else "rejected"
+        c.execute(text("UPDATE memories SET review_status = :s, updated_at = now() WHERE id = :i"), {"s": status, "i": fact_id})
+        if status == "confirmed":
+            retire_replaced(c, user_id, [fact_id])
+        return {"changed": [fact_id]}

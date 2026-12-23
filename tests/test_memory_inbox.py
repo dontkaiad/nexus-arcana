@@ -64,9 +64,14 @@ def group(ids, summary="сводка", **cols):
 
 
 def cluster(ids):
+    """A cluster over the facts: one statement per fact, as the run of repeats cuts them."""
     with get_engine().begin() as c:
+        sids = [c.execute(text(
+            "INSERT INTO memory_statements (user_id, fact_id, pos, text, original, base_text) SELECT :u, id, 0, fact_text, fact_text, fact_text "
+            "FROM memories WHERE id = :i ON CONFLICT (fact_id, pos) DO UPDATE SET pos = 0 RETURNING id"), {"u": MARK, "i": i}).scalar_one()
+            for i in ids]
         return c.execute(text("INSERT INTO memory_clusters (user_id, topic, canonical, keeper_id, statement_ids) "
-                              "VALUES (:u, 'еда', 'канон', :k, :s) RETURNING id"), {"u": MARK, "k": ids[0], "s": ids}).scalar_one()
+                              "VALUES (:u, 'еда', 'канон', :k, :s) RETURNING id"), {"u": MARK, "k": sids[0], "s": sids}).scalar_one()
 
 
 def world():
@@ -82,6 +87,7 @@ def world():
     w["group"] = group([w["c1"], w["c2"]])
     w["s1"], w["s2"] = fact("Рыжик ест корм", source="manual", status="confirmed"), fact("Рыжик ест сухой корм", source="manual", status="confirmed")
     w["cluster"] = cluster([w["s1"], w["s2"]])
+    w["ext"] = fact("Пончик боится грома", source="auto")                       # the bot took it out of a dialogue
     return w
 
 
@@ -89,12 +95,12 @@ def world():
 
 def test_every_kind_gets_a_card_and_what_is_decided_gets_none():
     w = world()
-    assert inbox.expected_open(MARK) == {"import": 1, "cleanup": 1, "inference": 1, "similar": 1, "repeat": 1}
-    assert inbox.reconcile(MARK) == {"created": 5, "reopened": 0, "closed": 0}
+    assert inbox.expected_open(MARK) == {"import": 1, "cleanup": 1, "inference": 1, "similar": 1, "extracted": 1, "repeat": 1}
+    assert inbox.reconcile(MARK) == {"created": 6, "reopened": 0, "closed": 0}
     assert inbox.open_cards(MARK) == inbox.expected_open(MARK)
     assert card_of(f"fact:{w['imp']}").kind == "import" and card_of(f"fact:{w['guess']}").kind == "inference"
     assert card_of(f"fact:{w['sim']}").kind == "similar" and card_of(f"cleanup:{w['group']}").kind == "cleanup"
-    assert card_of(f"cluster:{w['cluster']}").kind == "repeat"
+    assert card_of(f"cluster:{w['cluster']}").kind == "repeat" and card_of(f"fact:{w['ext']}").kind == "extracted"
     assert card_of(f"fact:{w['imp_done']}") is None and card_of(f"fact:{w['imp_no']}") is None     # decided: no card, nothing comes back
     assert card_of(f"fact:{w['c1']}") is None                                                      # on a cleanup card: decided there
     assert inbox.reconcile(MARK) == {"created": 0, "reopened": 0, "closed": 0}                    # twice: nothing new
@@ -127,7 +133,7 @@ def test_another_owner_has_his_own_cards():
     fact("чужой факт", user=OTHER, import_sources=["alpha"])
     inbox.reconcile(MARK)
     inbox.reconcile(OTHER)
-    assert sum(inbox.open_cards(MARK).values()) == 5 and sum(inbox.open_cards(OTHER).values()) == 1
+    assert sum(inbox.open_cards(MARK).values()) == 6 and sum(inbox.open_cards(OTHER).values()) == 1
 
 
 # ── decisions ────────────────────────────────────────────────────────────────
@@ -184,7 +190,6 @@ async def test_a_cleanup_card_accept_makes_one_fact_and_undo_takes_it_back():
     pid = card_of(f"cleanup:{w['group']}").id
     res = await svc.decide(MARK, pid, "accept", text="Пончик любит играть")
     assert res["kind"] == "cleanup"
-    assert status_of(w["c1"]) == "confirmed" or True                         # the sources are hidden under the summary
     with get_engine().connect() as c:
         made = c.execute(text("SELECT id, review_status FROM memories WHERE user_id = :u AND source = 'memory_cleanup'"), {"u": MARK}).all()
     assert len(made) == 1 and made[0].review_status == "confirmed"
@@ -234,7 +239,7 @@ async def test_an_item_changed_since_the_card_was_made_is_refused_not_overwritte
 def test_the_list_has_every_kind_with_what_a_card_shows_and_a_filter():
     w = world()
     out = svc.cards(MARK)
-    assert out["counts"]["total"] == 5 and out["counts"]["by_kind"] == {"import": 1, "cleanup": 1, "inference": 1, "similar": 1, "repeat": 1}
+    assert out["counts"]["total"] == 6 and out["counts"]["by_kind"] == {"import": 1, "cleanup": 1, "inference": 1, "similar": 1, "extracted": 1, "repeat": 1}
     by = {c["kind"]: c for c in out["cards"]}
     assert by["import"]["fact"]["text"] == "Тучка спит на шкафу" and by["import"]["projects"] == ["alpha"]
     assert by["import"]["actions"] == ["accept", "reject"] and by["cleanup"]["actions"] == ["accept", "reject", "reject_facts"]
@@ -268,19 +273,19 @@ def test_the_routes(monkeypatch):
     app_module.app.dependency_overrides[current_user_id] = lambda: 1
     try:
         http = TestClient(app_module.app)
-        assert http.get("/api/memory/inbox/count").json()["total"] == 5
+        assert http.get("/api/memory/inbox/count").json()["total"] == 6
         got = http.get("/api/memory/inbox", params={"kind": "import"}).json()
         [card] = got["cards"]
-        assert card["kind"] == "import" and got["counts"]["total"] == 5
+        assert card["kind"] == "import" and got["counts"]["total"] == 6
         assert http.get("/api/memory/inbox", params={"kind": "nonsense"}).status_code == 422
         r = http.post(f"/api/memory/inbox/{card['id']}", json={"action": "accept"})
-        assert r.status_code == 200 and r.json()["counts"]["total"] == 4 and status_of(w["imp"]) == "confirmed"
+        assert r.status_code == 200 and r.json()["counts"]["total"] == 5 and status_of(w["imp"]) == "confirmed"
         assert http.post(f"/api/memory/inbox/{card['id']}", json={"action": "accept"}).status_code == 409
         assert http.post(f"/api/memory/inbox/{card['id']}", json={"action": "bogus"}).status_code == 422
         assert http.post("/api/memory/inbox/999999999", json={"action": "accept"}).status_code == 404
         decided = http.get("/api/memory/inbox", params={"status": "decided"}).json()["cards"]
         assert [(c["kind"], c["actions"]) for c in decided] == [("import", ["undo"])]
-        assert http.post(f"/api/memory/inbox/{card['id']}", json={"action": "undo"}).json()["counts"]["total"] == 5
+        assert http.post(f"/api/memory/inbox/{card['id']}", json={"action": "undo"}).json()["counts"]["total"] == 6
     finally:
         app_module.app.dependency_overrides.clear()
 
@@ -324,3 +329,81 @@ def test_apply_makes_the_cards_the_numbers_match_and_undo_deletes_only_them():
     assert card_of(f"fact:{w['imp']}") is None
     with get_engine().connect() as c:
         assert c.execute(text("SELECT count(*) FROM memory_proposals WHERE id = :i"), {"i": keep}).scalar() == 1
+
+
+# ── #422 follow-up: the merge cards, the bot's own facts, the stale clusters ──
+
+def merge_card(old, new, status="pending"):
+    from core.repos import pg_memory_proposals_repo as proposals
+    pid = proposals.ask_merge(MARK, old, new, "Тучка любит лежанку у окна")
+    if status != "pending":
+        with get_engine().begin() as c:
+            c.execute(text("UPDATE memory_proposals SET status_id = (SELECT id FROM memory_proposal_statuses WHERE code = :s) WHERE id = :i"),
+                      {"s": status, "i": pid})
+    return pid
+
+
+@pytest.mark.asyncio
+async def test_a_decided_merge_card_is_in_the_decided_list_and_can_be_undone():
+    a = fact("Тучка любит лежанку", source="manual", status="confirmed")
+    b = fact("Тучка любит лежанку у окна", source="manual", status="confirmed")
+    pid = merge_card(a, b)
+    assert [c["kind"] for c in svc.cards(MARK, kind="merge")["cards"]] == ["merge"]
+    await svc.decide(MARK, pid, "accept")
+    [done] = svc.cards(MARK, status="decided")["cards"]
+    assert (done["id"], done["kind"], done["status"], done["actions"]) == (pid, "merge", "accepted", ["undo"])
+    await svc.decide(MARK, pid, "undo")
+    with get_engine().connect() as c:
+        assert c.execute(text("SELECT is_archived FROM memories WHERE id = :i"), {"i": b}).scalar() is False
+    assert svc.cards(MARK, status="decided")["cards"] == []                       # undone: waits again as a pending one
+    assert svc.cards(MARK, kind="merge", status="pending")["cards"] == []         # undone is neither waiting nor decided
+
+
+@pytest.mark.asyncio
+async def test_a_merge_kept_apart_is_listed_but_offers_no_undo():
+    a = fact("Рыжик любит окно", source="manual", status="confirmed")
+    b = fact("Рыжик любит смотреть в окно", source="manual", status="confirmed")
+    pid = merge_card(a, b)
+    await svc.decide(MARK, pid, "reject")
+    [done] = svc.cards(MARK, status="decided")["cards"]
+    assert (done["status"], done["actions"]) == ("rejected", [])
+    with pytest.raises(svc.Refused) as e:
+        await svc.decide(MARK, pid, "undo")
+    assert e.value.code == "already"
+
+
+@pytest.mark.asyncio
+async def test_a_fact_the_bot_took_out_of_a_dialogue_gets_a_card_accept_reject_undo():
+    ext = fact("Пончик боится грома", source="auto")
+    [c] = svc.cards(MARK, kind="extracted")["cards"]
+    assert (c["fact"]["text"], c["actions"]) == ("Пончик боится грома", ["accept", "reject"])
+    pid = c["id"]
+    await svc.decide(MARK, pid, "accept")
+    assert status_of(ext) == "confirmed" and card_of(f"fact:{ext}").status == "accepted"
+    await svc.decide(MARK, pid, "undo")
+    assert status_of(ext) == "pending" and card_of(f"fact:{ext}").status == "pending"
+    await svc.decide(MARK, pid, "reject")
+    assert status_of(ext) == "rejected" and [x["status"] for x in svc.cards(MARK, status="decided")["cards"]] == ["rejected"]
+
+
+def test_only_the_bots_own_pending_facts_are_extracted():
+    fact("Тучка спит днём", source="auto", status="confirmed")                      # decided
+    fact("Пончик ест рыбу", source="import_claude")                                 # an import card
+    fact("Кай любит чай", source="mcp_observation")                                 # an inference card
+    fact("Рыжик играет", source="auto", similar_to=fact("Рыжик бегает", source="manual", status="confirmed"))   # a «looks like» card
+    gone = fact("Тучка линяет", source="auto", is_archived=True)                    # archived: nothing to check
+    assert inbox.expected_open(MARK)["extracted"] == 0
+    assert card_of(f"fact:{gone}") is None or card_of(f"fact:{gone}").status != "pending"
+
+
+def test_a_stale_cluster_gets_no_card_and_the_dry_run_counts_it_apart():
+    w = world()
+    with get_engine().begin() as c:                                                 # its facts were merged away in #424
+        c.execute(text("UPDATE memories SET is_archived = true, merged_into = :k WHERE id = :i"), {"k": w["s1"], "i": w["s2"]})
+    stale = cluster([w["s2"], w["s1"]])
+    assert inbox.stale_clusters(MARK) >= 1
+    inbox.reconcile(MARK)
+    assert card_of(f"cluster:{stale}") is None
+    p = move.apply(False)
+    assert p["stats"]["stale open clusters of repeats (their facts are archived or merged): no card"] >= 1
+    assert inbox.open_cards(MARK)["repeat"] == inbox.expected_open(MARK)["repeat"]

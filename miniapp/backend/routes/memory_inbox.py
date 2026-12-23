@@ -41,7 +41,7 @@ class DecisionBody(BaseModel):
 
 
 @router.get("/memory/inbox")
-async def inbox_cards(kind: Optional[Literal["import", "cleanup", "inference", "similar", "repeat", "merge"]] = None,
+async def inbox_cards(kind: Optional[Literal["import", "cleanup", "inference", "similar", "extracted", "repeat", "merge"]] = None,
                       status: Literal["pending", "decided"] = "pending", limit: int = Query(100, ge=1, le=500),
                       offset: int = Query(0, ge=0), tg_id: int = Depends(current_user_id)) -> Dict[str, Any]:
     return await asyncio.to_thread(memory_inbox.cards, await _owner(tg_id), kind=kind, status=status, limit=limit, offset=offset)
