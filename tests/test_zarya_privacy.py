@@ -292,6 +292,12 @@ def test_every_handler_declares_its_audience():
         assert h.flags.get("audience") in (privacy.PUBLIC, privacy.PERSONAL), h.callback.__name__
 
 
+def test_no_handlers_outside_the_guarded_observers():
+    """The privacy middleware sits on messages and buttons; a handler of another update type needs it too."""
+    used = {name for name, o in H.router.observers.items() if o.handlers}
+    assert used == {"message", "callback_query", "my_chat_member"}, used
+
+
 def test_every_handler_has_a_case():
     names = {h.callback.__name__ for h in _all_handlers()}
     assert names == {c.handler for c in CASES}
