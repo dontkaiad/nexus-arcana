@@ -160,7 +160,7 @@ export default function ReviewMode({ s, Sheet, onExit, only }) {
       {card && done > 0 && <div style={{ fontSize: fs(11), color: s.text, textAlign: 'center', marginTop: 6 }}>Уже принято ранее: {done}</div>}
       {card && err && <Note s={s} color={redText(s)}>{err}</Note>}
 
-      <div style={{
+      <div className="column-bar" style={{
         position: 'fixed', left: 0, right: 0, bottom: 0, zIndex: 5,
         padding: '18px 14px calc(env(safe-area-inset-bottom, 0px) + 14px)',
         background: `linear-gradient(to top, ${s.base} 72%, transparent)`,

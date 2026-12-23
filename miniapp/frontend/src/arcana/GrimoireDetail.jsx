@@ -41,7 +41,6 @@ export function GrimoireDetail({ s, id }) {
         padding: "14px 16px", marginBottom: 12,
         background: s.card, borderRadius: 12,
         borderLeft: `2px solid ${GRIM_GOLD}`,
-        backdropFilter: "blur(10px)",
       }}>
         <div style={{
           fontFamily: FONT_MONO, fontSize: fs(9), color: s.tM,

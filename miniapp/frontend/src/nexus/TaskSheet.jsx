@@ -46,7 +46,7 @@ export function TaskSheet({ s, task, onClose, onClosed }) {
         style={{
           flex: 1, minWidth: 0, padding: "8px 10px",
           background: s.card, border: `1px solid ${s.brd}`,
-          borderRadius: 10, backdropFilter: "blur(10px)", textAlign: "center",
+          borderRadius: 10, textAlign: "center",
         }}
       >
         <div style={{ fontSize: fs(10), color: s.tM, marginBottom: 2, textTransform: "uppercase", letterSpacing: 0.4 }}>
@@ -138,7 +138,6 @@ export function TaskSheet({ s, task, onClose, onClosed }) {
         background: s.card,
         border: `1px solid ${s.brd}`,
         borderRadius: 10,
-        backdropFilter: "blur(10px)",
         textAlign: "center",
       }}
     >
@@ -198,7 +197,6 @@ export function TaskSheet({ s, task, onClose, onClosed }) {
             background: s.card,
             border: `1px solid ${s.brd}`,
             borderRadius: 12,
-            backdropFilter: "blur(10px)",
             cursor: "pointer",
             color: s.text,
           }}

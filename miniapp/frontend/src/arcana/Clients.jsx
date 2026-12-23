@@ -32,7 +32,7 @@ export function ArClients({ s, openClient }) {
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-      <Glass s={s} glow>
+      <Glass s={s}>
         <span className="page-title">Клиенты</span>
         <div style={{ display: "flex", gap: 6, marginTop: 10 }}>
           <Metric s={s} v={total} sub="всего" />

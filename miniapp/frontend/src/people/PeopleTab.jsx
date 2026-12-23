@@ -5,7 +5,7 @@ import ReviewMode from './ReviewMode'
 import PersonCreate from './PersonCreate'
 import { Btn, Chip, Note, SourceLinks, inputStyle } from './parts'
 import { aliasDisputes, listPeople } from './peopleApi'
-import { fmtBirthday, fs, overlayBg, pendingOf, plural, primaryColors, redText } from './ui'
+import { fmtBirthday, fs, pendingOf, plural, primaryColors, redText } from './ui'
 
 const FILTERS = [
   { k: 'all', l: 'Все', status: undefined },
@@ -58,7 +58,7 @@ export default function PeopleTab({ s, Sheet, onClose, onChanged, initialId, ini
     <div style={{
       position: 'fixed', inset: 0, zIndex: 60, overflowY: 'auto', overflowX: 'hidden', WebkitOverflowScrolling: 'touch',
       padding: '10px 14px calc(env(safe-area-inset-bottom, 0px) + 24px)',
-      background: overlayBg(s),
+      
     }}>
       {view.name === 'review' && <ReviewMode s={s} Sheet={Sheet} onExit={back} only={view.only} />}
       {view.name === 'card' && <PersonCard s={s} Sheet={Sheet} id={view.id} onBack={back} onChanged={onChanged} onOpenClient={onOpenClient}

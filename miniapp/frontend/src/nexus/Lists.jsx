@@ -1,4 +1,5 @@
 // Nexus: lists tab.
+import { OutOfScroll } from "../ui/OutOfScroll.jsx";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useApi } from "../hooks/useApi";
 import { adaptLists, adaptListsSummary, adaptTasks, formatRub } from "../adapters";
@@ -198,17 +199,19 @@ export function NxLists({ s }) {
             )}
             {/* Локальный FAB «+» для чеклиста уровня 2:
                 prefill type=check + group=title (issue #12). */}
-            <div
-              onClick={() => setChecklistAddOpen(true)}
-              style={{
-                position: "fixed", right: 18, bottom: 86, zIndex: 9,
-                width: 44, height: 44, borderRadius: 22,
-                background: s.acc, color: "#fff",
-                display: "flex", alignItems: "center", justifyContent: "center",
-                fontSize: 22, cursor: "pointer",
-                boxShadow: "0 4px 16px rgba(0,0,0,0.35)",
-              }}
-            >+</div>
+            <OutOfScroll>
+              <div className="column-right"
+                onClick={() => setChecklistAddOpen(true)}
+                style={{
+                  position: "fixed", right: 18, bottom: 86, zIndex: 9,
+                  width: 44, height: 44, borderRadius: 22,
+                  background: s.acc, color: "#fff",
+                  display: "flex", alignItems: "center", justifyContent: "center",
+                  fontSize: 22, cursor: "pointer",
+                  boxShadow: "0 4px 16px rgba(0,0,0,0.35)",
+                }}
+              >+</div>
+            </OutOfScroll>
             {checklistAddOpen && (
               <ChecklistAddSheet
                 s={s}
@@ -549,11 +552,13 @@ export function DoneSection({ s, label, count, open, onToggle, children }) {
   return (
     <div style={{ marginTop: 6 }}>
       <div
+        className="glass"
         onClick={onToggle}
         style={{
+          marginBottom: 6, color: s.text,
           display: "flex", justifyContent: "space-between", alignItems: "center",
-          padding: "8px 4px", cursor: "pointer",
-          fontSize: fs(13), color: s.tS, fontWeight: 500,
+          padding: "10px 14px", cursor: "pointer",
+          fontSize: fs(13), fontWeight: 500,
         }}
       >
         <span>✅ {label} ({count})</span>

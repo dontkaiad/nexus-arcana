@@ -1,6 +1,7 @@
 // Nexus: «Мой день» and the streak card.
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { useApi } from "../hooks/useApi";
+import { rememberOwnerOffset } from "../sky/ownerClock.js";
 import { adaptToday } from "../adapters";
 import { apiPost } from "../api";
 import { CloudSun, Flame as LucideFlame, RefreshCw } from "lucide-react";
@@ -92,7 +93,7 @@ function StreakAchievedCard({ current, best, lastDateIso, todayIso, onClick }) {
   const badge = (lastDateIso && todayIso && lastDateIso === todayIso) ? "+1" : "🔥";
 
   return (
-    <div onClick={onClick} style={{
+    <div onClick={onClick} className="streak-card" style={{
       position: "relative", width: "100%", height: "100%", minHeight: 74,
       borderRadius: 14, overflow: "hidden",
       cursor: onClick ? "pointer" : "default",
@@ -147,7 +148,7 @@ function StreakAchievedCard({ current, best, lastDateIso, todayIso, onClick }) {
         position: "absolute", top: 6, left: 8,
         fontFamily: "var(--f-mono)", fontSize: 7, letterSpacing: "0.14em",
         textTransform: "uppercase", opacity: 0.72, lineHeight: 1, color: "#3d2a10",
-      }}>{rank} · {serial}</div>
+      }}>{rank}<span className="streak-serial"> · {serial}</span></div>
       <div style={{
         position: "absolute", top: 5, right: 6,
         display: "inline-flex", alignItems: "center", gap: 3,
@@ -196,6 +197,8 @@ function StreakAchievedCard({ current, best, lastDateIso, todayIso, onClick }) {
 export function NxDay({ s, openTask, navigate, openStreaks }) {
   const [done, setDone] = useState({});
   const { data, loading, error, refetch } = useApi('/api/today');
+  // the sky takes the owner's time zone from here instead of asking again
+  useEffect(() => { rememberOwnerOffset(data?.tz_offset); }, [data]);
   // wave6.5: погода (календарь стриков теперь только в StreaksSheet)
   const weatherApi = useApi('/api/weather');
 
@@ -227,7 +230,7 @@ export function NxDay({ s, openTask, navigate, openStreaks }) {
 
   return (
     <>
-      <div className="hero glass glow">
+      <div className="hero glass">
         <div className="hero-h">
           <div>
             <div className="hero-title">Мой день</div>
@@ -279,7 +282,7 @@ export function NxDay({ s, openTask, navigate, openStreaks }) {
       </div>
 
       {t.adhdTip && (
-        <div className="tip">
+        <div className="tip glass">
           <div className="tip-h">
             <span>🦋 СДВГ-совет</span>
             <RefreshCw size={15} style={{ cursor: "pointer", opacity: 0.6 }} onClick={async () => { try { await apiPost("/api/today/refresh-tip"); refetch(); } catch (_) {} }} />

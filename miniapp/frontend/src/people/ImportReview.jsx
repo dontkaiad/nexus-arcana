@@ -5,7 +5,7 @@ import CleanupCards from './CleanupCards'
 import { Btn, Chip, Note } from './parts'
 import { importFacts, importGroups, importReview } from './importApi'
 import { errText } from './peopleApi'
-import { fs, haptic, overlayBg, redText } from './ui'
+import { fs, haptic, redText } from './ui'
 
 const projectLabel = (p) => p.replace(/^claude:(project:)?/, '')
 const subjectLabel = (x) => (x.is_self ? 'Я' : x.cat_id ? `🐾 ${x.name}` : x.name)
@@ -86,7 +86,7 @@ export default function ImportReview({ s, onClose }) {
   return (
     <div style={{
       position: 'fixed', inset: 0, zIndex: 60, overflowY: 'auto', overflowX: 'hidden', WebkitOverflowScrolling: 'touch',
-      padding: '10px 14px calc(env(safe-area-inset-bottom, 0px) + 24px)', background: overlayBg(s),
+      padding: '10px 14px calc(env(safe-area-inset-bottom, 0px) + 24px)', 
     }}>
       {cards ? (
         <CleanupCards s={s} onBack={() => { setCards(false); load() }} />

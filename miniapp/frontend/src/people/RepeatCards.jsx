@@ -4,7 +4,7 @@ import { Header } from './PersonCard'
 import { Btn, Chip, Label, Note } from './parts'
 import { repeatDecide, repeatsList } from './importApi'
 import { errText } from './peopleApi'
-import { fs, haptic, overlayBg, redText } from './ui'
+import { fs, haptic, redText } from './ui'
 
 // «Я» первым, дальше по числу кластеров; внутри субъекта темы тоже по числу.
 const tree = (clusters) => {
@@ -82,7 +82,7 @@ export default function RepeatCards({ s, onClose }) {
   return (
     <div style={{
       position: 'fixed', inset: 0, zIndex: 60, overflowY: 'auto', overflowX: 'hidden', WebkitOverflowScrolling: 'touch',
-      padding: '10px 14px calc(env(safe-area-inset-bottom, 0px) + 24px)', background: overlayBg(s),
+      padding: '10px 14px calc(env(safe-area-inset-bottom, 0px) + 24px)', 
     }}>
       <Header s={s} onBack={onClose} title="Повторы"
         sub={clusters && <div style={{ fontSize: fs(11), color: s.text }}>Кластеров: {clusters.length}</div>} />

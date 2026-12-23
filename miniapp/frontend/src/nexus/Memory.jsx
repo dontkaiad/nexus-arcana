@@ -198,19 +198,19 @@ export function NxMemory({ s, openAdhd, openClientFromPeople }) {
       </Glass>
       )}
       {importOpen && createPortal(
-        <div className="day" style={{ fontFamily: B }}>
+        <div className="sky-window day" style={{ fontFamily: B }}>
           <ImportReview s={s} onClose={() => { setImportOpen(false); imported.refetch(); secs.refetch(); peoplePending.refetch(); refetch(); }} />
         </div>, document.body)}
       {repeatsOpen && createPortal(
-        <div className="day" style={{ fontFamily: B }}>
+        <div className="sky-window day" style={{ fontFamily: B }}>
           <RepeatCards s={s} onClose={() => { setRepeatsOpen(false); repeats.refetch(); secs.refetch(); refetch(); }} />
         </div>, document.body)}
       {catsOpen && createPortal(
-        <div className="day" style={{ fontFamily: B }}>
+        <div className="sky-window day" style={{ fontFamily: B }}>
           <CatsTab s={s} Sheet={Sheet} onClose={() => setCatsOpen(false)} onChanged={() => { catsAll.refetch(); refetch(); }} />
         </div>, document.body)}
       {peopleOpen && createPortal(
-        <div className="day" style={{ fontFamily: B }}>
+        <div className="sky-window day" style={{ fontFamily: B }}>
           <PeopleTab s={s} Sheet={Sheet} initialId={peopleId} initialReviewId={reviewId} key={reviewId || "people"}
             onClose={() => { setPeopleOpen(false); setPeopleId(null); setReviewId(null); secs.refetch(); }}
             onChanged={() => { peoplePending.refetch(); peopleAll.refetch(); peopleDisp.refetch(); secs.refetch(); }}

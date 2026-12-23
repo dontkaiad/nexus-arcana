@@ -50,7 +50,6 @@ export function QuickAdd({ s, actions, onPick }) {
               background: s.card,
               border: `1px solid ${s.brd}`,
               borderRadius: 14,
-              backdropFilter: "blur(10px)",
               cursor: "pointer",
               minHeight: 80,
               transition: "all 0.15s",

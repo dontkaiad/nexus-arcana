@@ -1,0 +1,57 @@
+// UI colour tokens per sky. `--nx-*` is Nexus, `--ar-*` is Arcana; `s` (the JS mirror) stays hex
+// because screens append an alpha to it (`${s.acc}22`).
+
+// The one switch of the Nexus set: 'sky' — dark text in the sky's colour, 'white' — white text on dark glass.
+export const NEXUS_TEXT = 'sky'
+
+const ON_LIGHT = { red: '#9c2f22', amber: '#80530c', good: '#2a6444' }
+const ON_DARK = { red: '#ffa592', amber: '#f0c070', good: '#8fd6a8' }
+
+const light = (ink, soft, acc, on, line, sh) => ({ ink, soft, acc, on, line, sh, g: [255, 255, 255], ga: .56, gb: .46, ...ON_LIGHT })
+const dark = (ink, soft, acc, on, g, ga, gb, line, sh) => ({ ink, soft, acc, on, g, ga, gb, line, sh, ...ON_DARK })
+
+const NEXUS_SKY = [
+  light('#24475a', '#3a586a', '#2a5b6a', '#f3fffb', 'rgba(36,71,90,.18)', 'rgba(6,40,44,.26)'),
+  light('#07494b', '#215c58', '#0a615d', '#f3fffb', 'rgba(7,73,75,.18)', 'rgba(6,40,44,.26)'),
+  light('#5a1f36', '#70344a', '#7d2b48', '#fff4ef', 'rgba(90,31,54,.18)', 'rgba(90,30,40,.28)'),
+]
+// white text over the day sky: the sky under the glass is dimmed too, as in the reference
+const NEXUS_WHITE = { ...dark('#f6fffb', '#c9e8df', '#ffe0a1', '#123f42', [6, 66, 73], .6, .5, 'rgba(225,255,245,.17)', 'rgba(4,40,46,.42)'), dim: .74 }
+const ARCANA = [
+  dark('#fbefe9', '#d9bdb8', '#e9bda4', '#35131c', [66, 23, 36], .58, .48, 'rgba(255,205,185,.16)', 'rgba(20,2,8,.55)'),
+  dark('#eff3ff', '#b4bfe0', '#8fe3d6', '#0b1a2c', [38, 38, 96], .46, .38, 'rgba(200,210,255,.15)', 'rgba(2,3,20,.55)'),
+]
+
+export function palette(night, dayPhase, nightPhase) {
+  if (night) return ARCANA[nightPhase]
+  return NEXUS_TEXT === 'white' ? NEXUS_WHITE : NEXUS_SKY[dayPhase]
+}
+
+// the object screens receive as `s`
+export function theme(p) {
+  const rgb = p.g.join(',')
+  return {
+    text: p.ink, tS: p.soft, tM: p.soft, acc: p.acc, on: p.on, brd: p.line,
+    red: p.red, amber: p.amber, good: p.good,
+    card: `rgba(${rgb},${p.gb})`,
+    // opaque backing for places that must hide what scrolls under them
+    base: `rgb(${rgb})`,
+  }
+}
+
+const VARS = { ink: 'text', soft: 'text-soft', acc: 'acc', on: 'on', line: 'brd', red: 'red', amber: 'amber', good: 'good' }
+
+export function applyTokens(night, p, root = document.documentElement) {
+  const set = (k, v) => root.style.setProperty(k, v)
+  const prefix = night ? '--ar-' : '--nx-'
+  for (const [key, name] of Object.entries(VARS)) set(prefix + name, p[key])
+  set(prefix + 'text-mute', p.soft)
+  set(prefix + 'card', `rgba(${p.g.join(',')},${p.gb})`)
+  set('--ink', p.ink)
+  set('--soft', p.soft)
+  set('--acc', p.acc)
+  set('--on', p.on)
+  set('--g', p.g.join(','))
+  set('--line', p.line)
+  set('--sh', p.sh)
+}

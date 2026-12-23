@@ -44,7 +44,7 @@ export function NxFinance({ s }) {
     setFinMonth(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`);
   };
   const monthNav = tab === "month" ? (
-    <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+    <div className="glass" style={{ display: "flex", alignItems: "center", gap: 8, padding: "6px 8px", marginBottom: 0 }}>
       <span
         onClick={() => shiftFinMonth(-1)}
         aria-label="Предыдущий месяц"
@@ -70,7 +70,7 @@ export function NxFinance({ s }) {
     setFinDay(`${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}-${String(dt.getDate()).padStart(2, "0")}`);
   };
   const dayNav = tab === "today" ? (
-    <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+    <div className="glass" style={{ display: "flex", alignItems: "center", gap: 8, padding: "6px 8px", marginBottom: 0 }}>
       <span
         onClick={() => shiftFinDay(-1)}
         aria-label="Предыдущий день"

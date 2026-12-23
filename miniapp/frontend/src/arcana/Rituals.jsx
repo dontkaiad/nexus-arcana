@@ -1,4 +1,5 @@
 // Arcana: rituals tab, inventory and purchases.
+import { OutOfScroll } from "../ui/OutOfScroll.jsx";
 import { useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useApi } from "../hooks/useApi";
@@ -244,17 +245,19 @@ function ArInventory({ s }) {
         />
       )}
       {/* Локальный FAB «+» внутри сегмента инвентаря */}
-      <div
-        onClick={() => setAddOpen(true)}
-        style={{
-          position: "fixed", right: 18, bottom: 86, zIndex: 9,
-          width: 44, height: 44, borderRadius: 22,
-          background: s.acc, color: "#fff",
-          display: "flex", alignItems: "center", justifyContent: "center",
-          fontSize: 22, cursor: "pointer",
-          boxShadow: "0 4px 16px rgba(0,0,0,0.35)",
-        }}
-      >+</div>
+      <OutOfScroll>
+        <div className="column-right"
+          onClick={() => setAddOpen(true)}
+          style={{
+            position: "fixed", right: 18, bottom: 86, zIndex: 9,
+            width: 44, height: 44, borderRadius: 22,
+            background: s.acc, color: "#fff",
+            display: "flex", alignItems: "center", justifyContent: "center",
+            fontSize: 22, cursor: "pointer",
+            boxShadow: "0 4px 16px rgba(0,0,0,0.35)",
+          }}
+        >+</div>
+      </OutOfScroll>
     </>
   );
 }
