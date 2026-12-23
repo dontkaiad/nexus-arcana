@@ -28,10 +28,11 @@ from functools import lru_cache
 from dataclasses import dataclass
 from typing import Dict, FrozenSet, Optional, Sequence, Tuple
 
-from core.memory_subjects import SYSTEM_KEY_PREFIXES, _PRACTICE_STRICT, _PSYCH, _RULES
+from core.memory_reserved import RESERVED_KEY_PREFIXES, SERVICE_KEY_PREFIXES, like_patterns
+from core.memory_subjects import _PRACTICE_STRICT, _PSYCH, _RULES
 
 # Служебные ключи, которые Mini App тоже не показывает как факты (routes/memory.py берёт константу отсюда).
-EXCLUDED_KEY_PREFIXES: Tuple[str, ...] = ("tz_", "city_", "impulse_windfall_", "цель_")
+EXCLUDED_KEY_PREFIXES: Tuple[str, ...] = RESERVED_KEY_PREFIXES
 
 OPEN_ANY_NAMES: Tuple[str, ...] = ("Люди", "Предпочтения", "Работа", "Быт", "Паттерн", "Инсайт", "Коты")
 OPEN_SELF_ONLY_NAMES: Tuple[str, ...] = ("Здоровье", "СДВГ")
@@ -63,7 +64,7 @@ _EXTRA = (r"лечени|симптом|хронич|беремен|обостр
 SENSITIVE_RX_PY = "|".join([_RULE["🏥 Здоровье"], _RULE["🦋 СДВГ"], _PSYCH.pattern, _EXTRA])
 SENSITIVE_RX_PG = _pg(SENSITIVE_RX_PY)
 
-_KEY_LIKES = [re.sub(r"([\\%_])", r"\\\1", p) + "%" for p in EXCLUDED_KEY_PREFIXES + tuple(SYSTEM_KEY_PREFIXES)]
+_KEY_LIKES = like_patterns()
 
 # Слова родства и связи (с падежами): в факте есть ещё кто-то, кроме владельца. Целые слова, без «друг…» как приставки:
 # «другой», «другое» сюда не входят.
@@ -218,8 +219,8 @@ class TopicScope:
 # kai-mcp is the owner's own agent and sees everything about her: every category, no word filters. Two things stay closed:
 # service rows (zone, city, technical keys) and the data of OTHER clients of Arcana.
 
-TRUSTED_SERVICE_PREFIXES: Tuple[str, ...] = ("tz_", "city_", "location_", "impulse_windfall_")
-_TRUSTED_KEY_LIKES = [re.sub(r"([\\%_])", r"\\\1", p) + "%" for p in TRUSTED_SERVICE_PREFIXES]
+TRUSTED_SERVICE_PREFIXES: Tuple[str, ...] = SERVICE_KEY_PREFIXES
+_TRUSTED_KEY_LIKES = like_patterns(SERVICE_KEY_PREFIXES)
 
 # A review bucket, not a topic: readable like everything, never a category to write into.
 _NOT_WRITABLE = ("❓ Проверить автора",)

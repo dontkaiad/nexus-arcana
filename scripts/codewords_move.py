@@ -9,7 +9,13 @@ What moves: the live memory rows of the category «🎭 Фигуранты» (re
 already has is kept (a newer write wins). The old rows are archived; so are the switched-off old rows (not copied). Rows that do
 not read as «word = meaning» are left alone and counted. The words and meanings name real people: nothing here prints one, only
 counts and «совпало / не совпало». `--apply` saves a manifest in `data/` (mode 600) before the commit; `--undo` reads the newest
-unused one. After `--apply` the dictionary the session parser reads is asked again and compared with its answer from before."""
+unused one. After `--apply` the dictionary the session parser reads is asked again and compared with its answer from before.
+
+AFTER STEP 4 of #421 (the readers no longer fall back to the old memory rows; the trigger `memories_reserved_guard` refuses a live
+row with these keys): `--undo` does NOT give a working rollback. It cannot un-archive a row (the guard refuses it) and nothing
+would read the row if it did. A rollback needs the code before step 4 and the migration `e2a4c6b8d0f3` downgraded first. The
+script is kept as the record of how the rows were moved; `--apply` has nothing left to move.
+"""
 from __future__ import annotations
 
 import argparse

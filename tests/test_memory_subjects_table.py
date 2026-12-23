@@ -103,7 +103,6 @@ def test_backfill_fills_old_rows_and_undo_takes_it_back(tmp_path, monkeypatch):
     about_friend = add_fact("a", person_id=friend)
     general = add_fact("про котов вообще", category="🐾 Коты")
     nobody = add_fact("ничей")
-    setting = add_fact("лимит", category="💰 Лимит", key_name="лимит_x")
     with get_engine().begin() as c:                     # the state before #420
         c.execute(text("UPDATE memories SET subject_id = NULL WHERE user_id = :u"), {"u": USER})
         for table in ("people", "cats"):
@@ -112,7 +111,6 @@ def test_backfill_fills_old_rows_and_undo_takes_it_back(tmp_path, monkeypatch):
 
     assert pg_subjects_repo.missing(USER) == {"people": 2, "cats": 1, "facts": 1, "related": 0, "general_cats": 1}
     assert [r.id for r in script.left_without_subject(USER)] == [nobody]
-    assert setting not in [r.id for r in script.left_without_subject(USER)]
 
     rollback = tmp_path / "rollback.json"
     script.apply(USER, str(rollback))

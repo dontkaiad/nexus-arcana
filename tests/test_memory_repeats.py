@@ -134,7 +134,6 @@ def test_the_check_tells_same_close_and_new():
     assert check(pid, "не любит зелёный чай", judge("same")).kind == "close"      # a negation is never «the same»
     assert check(pid, "пьёт чай в 7 утра", judge("same")).kind == "close"         # nor another number
     assert check(pid, "боится пылесоса", judge("same")).kind == "new"             # nothing near: the model is not asked
-    assert check(pid, "обожает зелёный чай", judge("same"), category="💰 Лимит").kind == "new"
 
 
 def test_a_failed_check_lets_the_write_go_on():

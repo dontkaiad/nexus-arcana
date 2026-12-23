@@ -11,7 +11,13 @@ archived; so are the switched-off old rows of the budget (history, not copied). 
 and counted. Nothing here prints an amount, a name or a text: only counts and «совпало / не совпало».
 `--apply` saves a manifest in `data/` (a volume, mode 600) before the commit; `--undo` reads the newest unused one.
 After `--apply` the readers the bots and the Mini App use (`load_budget_data`, `get_limits`, the positions the classifier matches
-spending against, the grouped Mini App view) are asked again and compared with their answer from before the move."""
+spending against, the grouped Mini App view) are asked again and compared with their answer from before the move.
+
+AFTER STEP 4 of #421 (the readers no longer fall back to the old memory rows; the trigger `memories_reserved_guard` refuses a live
+row with these keys): `--undo` does NOT give a working rollback. It cannot un-archive a row (the guard refuses it) and nothing
+would read the row if it did. A rollback needs the code before step 4 and the migration `e2a4c6b8d0f3` downgraded first. The
+script is kept as the record of how the rows were moved; `--apply` has nothing left to move.
+"""
 from __future__ import annotations
 
 import argparse

@@ -25,13 +25,12 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
-from core.memory_subjects import is_system  # noqa: E402
 from core.repos import pg_subjects_repo as repo  # noqa: E402
 
 
 def left_without_subject(user_id: str) -> list:
     """Settings, budget and dictionary rows are not facts: they leave Memory in #421."""
-    return [r for r in repo.without_subject(user_id) if not is_system(r.category, r.key_name)]
+    return list(repo.without_subject(user_id))
 
 
 def apply(user_id: str, rollback: str) -> dict:

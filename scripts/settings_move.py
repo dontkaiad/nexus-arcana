@@ -11,7 +11,13 @@ outside -12..14) is counted and left alone. Nothing here prints a value: only co
 `--apply` first saves a manifest in `data/` (a volume, mode 600): the ids it archives and the fields it writes, with their values; `--undo`
 reads the newest unused manifest and touches nothing else (a row that was archived before the move stays archived; a field written
 since is kept). After `--apply` the same readers the bots use (`get_user_tz`, `get_user_city`, `get_whereabouts`) are asked for every moved account and
-compared with what the old rows said."""
+compared with what the old rows said.
+
+AFTER STEP 4 of #421 (the readers no longer fall back to the old memory rows; the trigger `memories_reserved_guard` refuses a live
+row with these keys): `--undo` does NOT give a working rollback. It cannot un-archive a row (the guard refuses it) and nothing
+would read the row if it did. A rollback needs the code before step 4 and the migration `e2a4c6b8d0f3` downgraded first. The
+script is kept as the record of how the rows were moved; `--apply` has nothing left to move.
+"""
 from __future__ import annotations
 
 import argparse

@@ -8,6 +8,7 @@ from sqlalchemy import text
 from arcana.repos.pg_sessions_repo import get_engine
 from core import budget_lines
 from core.budget import get_limits, load_budget_data
+from tests._legacy_rows import guard_off
 from scripts import budget_move
 
 OWNER = "test-budget-a"
@@ -39,7 +40,7 @@ def clean(monkeypatch, tmp_path):
 
 
 def mem(key, fact, user=OWNER, current=True, archived=False):
-    with get_engine().begin() as c:
+    with get_engine().begin() as c, guard_off(c):               # the old rows the move reads: the guard refuses them now
         c.execute(text("INSERT INTO memories (fact_text, key_name, category, user_id, is_current, is_archived) "
                        "VALUES (:f, :k, '💰 Лимит', :u, :c, :a)"), {"f": fact, "k": key, "u": user, "c": current, "a": archived})
 
@@ -73,25 +74,6 @@ def test_dry_run_counts_and_writes_nothing():
 
 
 @pytest.mark.asyncio
-async def test_apply_keeps_what_the_readers_answer(tmp_path):
-    seed()
-    before = await budget_move.snapshot([OWNER])
-    p = budget_move.apply(True)
-    assert p["manifest"]
-    after = await budget_move.snapshot([OWNER])
-    assert before == after
-    assert all(d == 0 for _, d in budget_move.compare(before, after).values())
-    # the plan really comes from the table now: the old rows are archived
-    assert count("SELECT count(*) FROM memories WHERE user_id=:u AND is_current AND NOT is_archived", u=OWNER) == 0
-    assert count("SELECT count(*) FROM budget_lines WHERE user_id=:u", u=OWNER) == 6
-    assert await get_limits(OWNER) == {"кафе": 3000.0, "продукты": 10000.0}
-    data = await load_budget_data(OWNER)
-    assert [d["name"] for d in data["постоянные"]] == ["аренда (🏠 Жильё)", "корм (🐾 Коты)"]
-    assert await budget_lines.windfall_get(OWNER, "2026-01-05") == 1500.0
-    assert await budget_lines.is_manual_limit(OWNER, "продукты")
-
-
-@pytest.mark.asyncio
 async def test_a_line_the_table_already_has_is_kept():
     seed()
     await budget_lines.save(OWNER, "income", "зарплата", 120000)                  # a newer write
@@ -116,39 +98,6 @@ def test_another_owner_is_moved_as_its_own():
     assert count("SELECT count(*) FROM budget_lines WHERE user_id=:u", u=OTHER) == 6
 
 
-def test_undo_puts_back_only_what_the_move_did():
-    seed()
-    mem("лимит_ранний", "лимит: 🎲 Импульсивные — 1000₽/мес", archived=True)            # archived before the move
-    mem("лимит_ранний2", "лимит: 🎲 Импульсивные — 1000₽/мес", current=False)           # switched off before the move
-    budget_move.apply(True)
-    assert budget_move.undo()["rows put back"] == 8
-    assert count("SELECT count(*) FROM budget_lines WHERE user_id=:u", u=OWNER) == 0
-    assert count("SELECT count(*) FROM budget_windfall WHERE user_id=:u", u=OWNER) == 0
-    assert count("SELECT is_archived FROM memories WHERE key_name='лимит_ранний'") is True    # still archived
-    assert count("SELECT count(*) FROM memories WHERE user_id=:u AND is_current AND NOT is_archived", u=OWNER) == 7
-
-
-@pytest.mark.asyncio
-async def test_undo_keeps_a_line_edited_after_the_move_and_a_used_manifest_cannot_be_undone_twice():
-    seed()
-    budget_move.apply(True)
-    await budget_lines.save(OWNER, "income", "зарплата", 130000)                  # edited after the move
-    r = budget_move.undo()
-    assert r["lines kept (edited since)"] == 1 and r["lines removed"] == 5
-    with pytest.raises(SystemExit):
-        budget_move.undo()
-
-
-@pytest.mark.asyncio
-async def test_writers_go_to_the_table_and_the_old_row_is_hidden_by_a_removal():
-    seed()
-    # before the move: the old rows are read, a removal in the plan hides the old row
-    assert {ln.name for ln in await budget_lines.lines(OWNER, "fixed")} == {"аренда", "корм"}
-    await budget_lines.deactivate_missing(OWNER, "fixed", {"жильё_аренда"})
-    assert {ln.name for ln in await budget_lines.lines(OWNER, "fixed")} == {"аренда"}
-    assert count("SELECT count(*) FROM memories WHERE user_id=:u AND key_name LIKE 'постоянно_%' AND is_current", u=OWNER) == 2
-
-
 def test_a_row_that_does_not_read_as_a_plan_line_is_left_alone():
     mem("постоянно_странное", "что-то без суммы")
     mem("долг_маша", "долг: Маша Тестова — 5000₽")
@@ -161,3 +110,25 @@ def test_the_migration_is_reversible():
     """Both directions run in scripts/test.sh (alembic upgrade head); here the tables and the four kinds exist."""
     assert count("SELECT count(*) FROM budget_line_kinds") == 4
     assert count("SELECT count(*) FROM information_schema.tables WHERE table_name IN ('budget_lines','budget_windfall')") == 2
+
+
+@pytest.mark.asyncio
+async def test_apply_copies_the_plan_and_archives_the_old_rows():
+    seed()
+    assert budget_move.apply(True)["manifest"]
+    assert count("SELECT count(*) FROM memories WHERE user_id=:u AND is_current AND NOT is_archived", u=OWNER) == 0
+    assert count("SELECT count(*) FROM budget_lines WHERE user_id=:u", u=OWNER) == 6
+    assert await get_limits(OWNER) == {"кафе": 3000.0, "продукты": 10000.0}
+    data = await load_budget_data(OWNER)
+    assert [d["name"] for d in data["постоянные"]] == ["аренда (🏠 Жильё)", "корм (🐾 Коты)"]
+    assert await budget_lines.windfall_get(OWNER, "2026-01-05") == 1500.0
+    assert await budget_lines.is_manual_limit(OWNER, "продукты")
+
+
+def test_undo_is_refused_by_the_guard_after_step_4():
+    """Step 4 of #421: a live row with a plan key cannot come back, so `--undo` has no working rollback; the table stays."""
+    seed()
+    budget_move.apply(True)
+    with pytest.raises(Exception):
+        budget_move.undo()
+    assert count("SELECT count(*) FROM budget_lines WHERE user_id=:u", u=OWNER) == 6

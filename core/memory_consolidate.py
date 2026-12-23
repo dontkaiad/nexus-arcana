@@ -20,7 +20,6 @@ from core import memory_words, obraz_memory
 from core.db import get_engine
 from core.memory_cleanup import MARK_SQL
 from core.memory_dates import text_date
-from core.memory_subjects import is_system
 
 SELF, PERSON, CAT = "self", "person", "cat"
 MAX_CHUNK = 60                                # facts in one chunk: bigger ones lose facts and merge too much
@@ -121,7 +120,7 @@ def load_facts(user_id: str, *, skip_ids: Sequence[int] = (), ids: Optional[Sequ
             "AND COALESCE(t.code, '') <> 'cats_general' AND NOT (m.id = ANY(CAST(:skip AS bigint[]))) "
             f"{only}ORDER BY day NULLS FIRST, m.id"),
             {"u": user_id, "skip": list(skip_ids), **({"ids": list(ids)} if ids is not None else {})}).all()
-    return [r for r in rows if not is_system(r.category, r.key_name)]
+    return list(rows)
 
 
 def _fact(r) -> Fact:

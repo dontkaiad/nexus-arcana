@@ -395,10 +395,10 @@ def test_chats_are_one_project_group_on_the_review_screen():
 def test_every_category_the_budget_and_the_dictionary_read_is_reserved():
     from core.budget import BUDGET_ALL_CATEGORIES
     from core.memory import FIGURANT_CATEGORY
-    from core.memory_subjects import ORDINARY_INSTEAD, ordinary_category
+    from core.memory_reserved import ORDINARY_FOR, ordinary_category
 
-    assert set(BUDGET_ALL_CATEGORIES) | {FIGURANT_CATEGORY} <= set(ORDINARY_INSTEAD)
-    assert not set(ORDINARY_INSTEAD.values()) & set(ORDINARY_INSTEAD)
+    assert set(BUDGET_ALL_CATEGORIES) | {FIGURANT_CATEGORY} <= set(ORDINARY_FOR)
+    assert not set(ORDINARY_FOR.values()) & set(ORDINARY_FOR)
     assert ordinary_category("Цели") == ordinary_category("🎯 Цели") == "🗂 Прочее"
     assert ordinary_category("🏥 Здоровье") == "🏥 Здоровье" and ordinary_category("") == ""
 

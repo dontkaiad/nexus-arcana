@@ -24,6 +24,7 @@ from miniapp.backend.app import app
 from miniapp.backend.routes import mcp_memory as search_route
 from miniapp.backend.routes import mcp_memory_write as route
 from tests._people_helpers import insert_person
+from tests._legacy_rows import guard_off
 
 from fastapi.testclient import TestClient
 
@@ -41,6 +42,7 @@ def _clean():
         c.execute(delete(memories).where(memories.c.user_id == MARK))
         c.exec_driver_sql("DELETE FROM clients WHERE user_id = %s", (MARK,))
         c.execute(delete(people).where(people.c.user_id == MARK))
+        c.execute(text("DELETE FROM user_settings WHERE user_id = :u"), {"u": MARK})
 
 
 @pytest.fixture(autouse=True)
@@ -80,7 +82,7 @@ def env(monkeypatch):
 
 
 def ins(fact, category="🛒 Предпочтения", *, person_id=None, key="", scope="global", status="confirmed", **kw):
-    with get_engine().begin() as c:
+    with get_engine().begin() as c, guard_off(c):             # a read test needs rows the guard would refuse
         return c.execute(insert(memories).values(
             fact_text=fact, key_name=key, category=category, user_id=MARK, review_status=status, person_id=person_id,
             scope=scope, **kw).returning(memories.c.id)).scalar_one()
@@ -270,8 +272,9 @@ def test_the_setting_only_narrows(monkeypatch):
 # ── where the owner is ───────────────────────────────────────────────────────
 
 def test_every_answer_carries_city_zone_and_local_time():
-    ins("Городок", "🏠 Быт", key=f"city_{OWNER}")
-    ins("5", "🏠 Быт", key=f"tz_{OWNER}")
+    with get_engine().begin() as c:                            # the zone and the city live in the settings table (#421)
+        c.execute(text("INSERT INTO user_settings (tg_id, user_id, utc_offset, city) VALUES (:t, :u, 5, 'Городок')"),
+                  {"t": OWNER, "u": MARK})
     body = ask("совсем ничего такого")
     assert body["blocks"] == []
     owner = body["owner"]
@@ -366,19 +369,9 @@ def test_a_health_observation_about_the_owner_waits_for_the_button():
 
 @pytest.mark.asyncio
 async def test_a_money_note_does_not_change_the_budget():
+    from core import budget_lines
     from core.budget import get_limits
     me()
-    ins("лимит: кафе 500₽/мес", "💰 Лимит", key="лимит_кафе", related_to="кафе")
-    assert rem("лимит: такси 9000₽/мес", category="Лимит").status_code == 200
-    from core.repos.memory_repo import _repo
-    real = _repo.find_by_category
-
-    async def of_this_owner(category, **kw):
-        kw["user_id"] = MARK
-        return await real(category, **kw)
-
-    _repo.find_by_category = of_this_owner
-    try:
-        assert await get_limits() == {"кафе": 500.0}
-    finally:
-        _repo.find_by_category = real
+    await budget_lines.save(MARK, "limit", "кафе", 500, category="🍱 Кафе")
+    assert rem("лимит: такси 9000₽/мес", category="Лимит").status_code == 200       # an agent's note: an ordinary fact
+    assert await get_limits(MARK) == {"кафе": 500.0}

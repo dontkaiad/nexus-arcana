@@ -7,6 +7,7 @@ from sqlalchemy import text
 
 from arcana.repos.pg_sessions_repo import get_engine
 from core import codewords
+from tests._legacy_rows import guard_off
 from scripts import codewords_move as move
 
 OWNER, OTHER = "test-cw-a", "test-cw-b"
@@ -29,7 +30,7 @@ def clean(monkeypatch, tmp_path):
 
 
 def mem(key, fact, user=OWNER, current=True, archived=False):
-    with get_engine().begin() as c:
+    with get_engine().begin() as c, guard_off(c):               # the old rows the move reads: the guard refuses them now
         c.execute(text("INSERT INTO memories (fact_text, key_name, category, user_id, is_current, is_archived) "
                        "VALUES (:f, :k, :c, :u, :cur, :a)"), {"f": fact, "k": key, "c": codewords.CATEGORY, "u": user, "cur": current, "a": archived})
 
@@ -54,17 +55,6 @@ def test_dry_run_counts_and_writes_nothing():
     assert count("SELECT count(*) FROM memories WHERE user_id=:u AND is_archived", u=OWNER) == 0
 
 
-@pytest.mark.asyncio
-async def test_apply_keeps_what_the_session_parser_reads():
-    seed()
-    before = await move.snapshot([OWNER])
-    assert move.apply(True)["manifest"]
-    assert await move.snapshot([OWNER]) == before
-    assert count("SELECT count(*) FROM memories WHERE user_id=:u AND is_current AND NOT is_archived", u=OWNER) == 0
-    assert sorted(await codewords.facts(OWNER)) == ["дом = квартира тёти (в раскладах)", "корабль = объект приворота клиентки Маши Тестовой, реальное имя Олег",
-                                                    "лодка = чайка"]
-
-
 def test_a_word_the_table_already_has_is_kept_and_apply_twice_is_empty():
     seed()
     codewords._save_sync(OWNER, "лодка", "новое значение", True)
@@ -72,27 +62,6 @@ def test_a_word_the_table_already_has_is_kept_and_apply_twice_is_empty():
     assert s["words already in the table (kept)"] == 1 and s["words to write"] == 2
     assert count("SELECT meaning FROM arcana_codewords WHERE user_id=:u AND word='лодка'", u=OWNER) == "новое значение"
     assert move.apply(True)["stats"]["live old rows"] == 0
-
-
-def test_undo_puts_back_only_what_the_move_did():
-    seed()
-    mem("раннее", "раннее = в архиве", archived=True)
-    mem("раннее2", "раннее2 = выключено", current=False)
-    move.apply(True)
-    assert move.undo()["rows put back"] == 4
-    assert count("SELECT count(*) FROM arcana_codewords WHERE user_id=:u", u=OWNER) == 0
-    assert count("SELECT is_archived FROM memories WHERE key_name='раннее'") is True
-    assert count("SELECT count(*) FROM memories WHERE user_id=:u AND is_current AND NOT is_archived", u=OWNER) == 3
-    with pytest.raises(SystemExit):
-        move.undo()
-
-
-def test_undo_keeps_a_word_edited_after_the_move():
-    seed()
-    move.apply(True)
-    codewords._save_sync(OWNER, "лодка", "правка после переноса", True)
-    r = move.undo()
-    assert r["words kept (edited since)"] == 1 and r["words removed"] == 2
 
 
 def test_a_row_that_does_not_read_as_a_word_is_left_alone():
@@ -118,3 +87,21 @@ def test_split_fact_reads_the_known_shapes():
     assert (e.word, e.meaning) == ("корабль", "объект приворота")
     assert codewords.split_fact("просто текст", "ключ").word == "ключ"
     assert codewords.split_fact("просто текст") is None and codewords.split_fact("  ") is None
+
+
+@pytest.mark.asyncio
+async def test_apply_copies_the_words_and_archives_the_old_rows():
+    seed()
+    assert move.apply(True)["manifest"]
+    assert count("SELECT count(*) FROM memories WHERE user_id=:u AND is_current AND NOT is_archived", u=OWNER) == 0
+    assert sorted(await codewords.facts(OWNER)) == ["дом = квартира тёти (в раскладах)",
+                                                    "корабль = объект приворота клиентки Маши Тестовой, реальное имя Олег", "лодка = чайка"]
+
+
+def test_undo_is_refused_by_the_guard_after_step_4():
+    """Step 4 of #421: a live row of the dictionary category cannot come back, so `--undo` has no working rollback."""
+    seed()
+    move.apply(True)
+    with pytest.raises(Exception):
+        move.undo()
+    assert count("SELECT count(*) FROM arcana_codewords WHERE user_id=:u", u=OWNER) == 3

@@ -38,7 +38,6 @@ async def test_niche_city_syncs_both_tz_and_city_via_haiku():
 
     with patch.object(loc.pg_settings_repo, "set_fields", put), \
          patch.object(loc.pg_settings_repo, "get", AsyncMock(return_value=None)), \
-         patch.object(loc.PgMemoryRepo, "find_by_exact_key", AsyncMock(return_value=[])), \
          patch.object(loc, "_invalidate_weather_cache"), \
          patch.object(tasks_mod, "ask_claude", haiku):
         await tasks_mod._update_user_tz(msg, "я в улан-баторе", user_id="u-9")
@@ -59,7 +58,6 @@ async def test_unclear_location_asks_for_clarification_and_writes_nothing():
 
     with patch.object(loc.pg_settings_repo, "set_fields", put), \
          patch.object(loc.pg_settings_repo, "get", AsyncMock(return_value=None)), \
-         patch.object(loc.PgMemoryRepo, "find_by_exact_key", AsyncMock(return_value=[])), \
          patch.object(loc, "_invalidate_weather_cache"), \
          patch.object(tasks_mod, "ask_claude", haiku):
         await tasks_mod._update_user_tz(msg, "я где-то там", user_id="u-9")
@@ -83,7 +81,6 @@ async def test_haiku_infra_failure_keeps_zone_and_says_it_did_not_understand():
 
     with patch.object(loc.pg_settings_repo, "set_fields", put), \
          patch.object(loc.pg_settings_repo, "get", AsyncMock(return_value=None)), \
-         patch.object(loc.PgMemoryRepo, "find_by_exact_key", AsyncMock(return_value=[])), \
          patch.object(loc, "_invalidate_weather_cache"), \
          patch.object(tasks_mod, "ask_claude", haiku):
         await tasks_mod._update_user_tz(msg, "я в нарнии", user_id="u-9")

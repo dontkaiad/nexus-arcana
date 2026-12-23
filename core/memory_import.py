@@ -24,7 +24,7 @@ from sqlalchemy import text
 from core.cats import cat_fact_key
 from core.db import get_engine
 from core.memory_routing import _SELF_WORDS
-from core.memory_subjects import ordinary_category
+from core.memory_reserved import ordinary_category
 from core.people import fact_hash, guess_fact_type, norm_forms, owner_fact, strip_name_prefix
 from core.rag import _embed, _vec_literal
 from core.repos import pg_cats_repo, pg_people_repo

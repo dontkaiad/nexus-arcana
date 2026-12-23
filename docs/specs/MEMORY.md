@@ -51,7 +51,7 @@ persisted as a Memory row.
 
 `🎭 Фигуранты` (#85) is a codeword dictionary — one row of the table `arcana_codewords` (`user_id`, `word`, `meaning`,
 `is_active`; #421, not a Memory row; the memory parser diverts the category to `core/codewords.py`, the way it diverts `долг_` /
-`цель_`; `scripts/codewords_move.py` moved the old rows) per "codeword → who/what it is". Kai hides the identities of raskladi subjects
+`цель_`; `scripts/codewords_move.py` moved the old rows, none are left) per "codeword → who/what it is". Kai hides the identities of raskladi subjects
 behind common-noun nicknames («корабль», «дом») to keep names out of the bot
 chat. The Arcana session parser
 (`arcana/handlers/sessions.py:handle_add_session`) pulls **only this
@@ -638,9 +638,13 @@ stands on; `--apply` moves the clear cases, which stay pending.
 Facts extracted from chat exports pass `core/import_filters.py` before the import (what is never taken is defined there).
 `--collapse-to PATH` first merges facts of one file that say the same about the same subject.
 
-Reserved categories (`ORDINARY_INSTEAD` in `core/memory_subjects.py`: read by the budget and the code-word dictionary) are
-written only by the owner in the bot. The import and the MCP write routes store the ordinary category given there instead;
-the import report counts them. `scripts/import_all.py` restores an archive as it was and changes no category.
+Reserved categories and keys (`core/memory_reserved.py`: `RESERVED_CATEGORIES`, `RESERVED_KEY_PREFIXES`; the zone and the city, the budget
+plan, debts, goals and the code-word dictionary have their own tables, #421) are never stored as a live Memory row. The bot parser sends such
+a phrase to its table; the import and the MCP write routes store the ordinary category from `ORDINARY_FOR` instead (a fact the model filed under
+«Цели», «Доход» or «Фигуранты» is not lost); the import report counts them. The database trigger `memories_reserved_guard` (migration
+`e2a4c6b8d0f3`) refuses a live row with a reserved key or category on any path (an insert, an update of the key or category, an un-archive);
+archived rows keep their old keys as history. The same list closes these keys to the agents' reads (`core/memory_mcp_scope.py`) and to the
+Mini App list. `scripts/import_all.py` restores an archive as it was and changes no category.
 
 ## Cleanup proposals (ADR-0054)
 
@@ -813,7 +817,8 @@ added or lost).
 - `nexus/handlers/reply_update.py`, `arcana/handlers/reply_update.py` —
   reply dispatch, `_move_memory_to_notes` (Nexus only)
 - `scripts/migrate_memory_embeddings.py` — embedding backfill (dry-run default)
-- `core/budget_lines.py` — the budget plan reads and writes the `budget_lines` table (#421); the old memory rows are read only until `scripts/budget_move.py` has moved them
+- `core/budget_lines.py` — the budget plan reads and writes the `budget_lines` table (#421); Memory holds no plan row
+- `core/memory_reserved.py`, `alembic/versions/e2a4c6b8d0f3_memories_reserved_guard.py`, `tests/test_memory_reserved_guard.py` — what Memory never holds (#421)
 - `core/memory.py` — `_parse_debt_from_fact` / `_parse_goal_from_fact` (write-time diversion in `parse_and_store`)
 - `core/repos/pg_debts_repo.py` / `core/repos/pg_goals_repo.py` — `долг_`/`цель_` targets (#6/#205)
 - `core/ru_morph.py` — `strip_case_ending` (case-ending stemmer, `_normalize_word`, #136)

@@ -2,17 +2,12 @@
 
 The plan lives in `budget_lines` (`core/repos/pg_budget_repo.py`), not in Memory. This module is the only door to it: readers take
 `lines()`, writers take `save()` / `deactivate_missing()`, the impulse counter takes `windfall_*`. Amounts are never logged.
-
-TRANSITION (removed with step 4 of #418, together with `ORDINARY_INSTEAD`): until `scripts/budget_move.py` has moved the old rows,
-`lines()` also reads the plan from the old memory rows (`income_` / `постоянно_` / `разовый_` / `лимит_`) and a line of the table wins
-over an old row with the same slug, so a plan edited between the deploy and the move never loses the rest of the plan. Everything
-below the marker «── legacy ──» goes away then; nothing above it knows about memory.
 """
 from __future__ import annotations
 
 import logging
 import re
-from typing import Dict, List, Optional
+from typing import List, Optional
 
 from core.budget import (
     INCOME_RE, LIMIT_AMOUNT_RE, LIMIT_FACT_RE, ONE_TIME_FACT_RE, PERMANENT_RE, cat_link, parse_amount,
@@ -43,14 +38,8 @@ def display_name(line: Line) -> str:
 
 
 async def lines(user_id: str, kind: str, *, active_only: bool = True) -> List[Line]:
-    """The plan lines of one kind. The table wins over an old memory row with the same slug (transition, see the module doc)."""
-    table = await pg_budget_repo.list_lines(user_id, kind, active_only=False)
-    by_slug: Dict[tuple, Line] = {(ln.user_id, ln.slug): ln for ln in table}
-    for old in await _legacy_lines(user_id, kind):
-        by_slug.setdefault((old.user_id, old.slug), old)
-    out = [ln for ln in by_slug.values() if ln.is_active or not active_only]
-    out.sort(key=lambda ln: (ln.id <= 0, ln.id))
-    return out
+    """The plan lines of one kind, in the order they were written."""
+    return await pg_budget_repo.list_lines(user_id, kind, active_only=active_only)
 
 
 async def save(user_id: str, kind: str, name: str, amount: float, *, category: str = "", manual: bool = False,
@@ -82,8 +71,7 @@ async def save_from_fact(user_id: str, key: str, fact: str, related_to: str = ""
 
 
 async def deactivate_missing(user_id: str, kind: str, keep: set) -> int:
-    """Switches off every active line of the kind whose slug is not in `keep` (the plan was replaced). An old memory row that is not
-    in the table yet gets a switched-off line, so the merge in `lines()` hides it."""
+    """Switches off every active line of the kind whose slug is not in `keep` (the plan was replaced)."""
     n = 0
     for ln in await lines(user_id, kind):
         if ln.slug not in keep:
@@ -107,7 +95,7 @@ async def windfall_add(user_id: str, period_start: str, amount: float) -> float:
     return new_total
 
 
-# ── legacy ── (removed with step 4 of #418) ─────────────────────────────────────────────────────────────────────
+# ── the shape of a plan fact: `ключ` `лимит_кафе` + text `лимит: 🍱 Кафе — 3000₽/мес` (what every writer speaks) ───────────────
 
 LEGACY_PREFIX = {"income": "income_", "fixed": "постоянно_", "one_time": "разовый_", "limit": "лимит_"}
 _PAREN_TAIL = re.compile(r"^(.*?)\s*\(([^)]*)\)\s*$")
@@ -135,22 +123,3 @@ def parse_legacy(kind: str, key: str, fact: str, related_to: str = "") -> Option
     related = (related_to or "").strip().lower()
     name = related or (cat_link(fm.group(1).strip()) if fm else slug)
     return Line(kind, slug, name, fm.group(1).strip() if fm else "", parse_amount(amount_m.group(1)), manual=MANUAL_TAG in fact)
-
-
-async def _legacy_lines(user_id: str, kind: str) -> List[Line]:
-    try:
-        from core.repos.memory_repo import _repo as _mem_repo
-        mems = await _mem_repo.find_by_key_prefixes([LEGACY_PREFIX[kind]], user_id=user_id)
-    except Exception as e:
-        logger.error("budget legacy read failed: %s", type(e).__name__)
-        return []
-    out: List[Line] = []
-    for i, m in enumerate(mems):
-        if not m.is_current or not (m.key or "").lower().startswith(LEGACY_PREFIX[kind]):
-            continue
-        ln = parse_legacy(kind, (m.key or "").strip().lower(), m.fact or "", m.related_to or "")
-        if ln is not None:
-            ln.user_id = getattr(m, "user_id", "") or user_id or ""
-            ln.id = -(i + 1)                                   # an old row: sorts after the table, never clashes with a table id
-            out.append(ln)
-    return out

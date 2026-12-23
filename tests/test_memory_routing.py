@@ -71,8 +71,7 @@ def test_self_category_keeps_own_and_maps_foreign():
     assert mr.self_category("👥 Люди", "любит рисовать") == "🎮 Хобби"
 
 
-def test_route_keeps_system_and_cats():
-    assert mr.route_subject("лимит на кафе 5000", "💰 Лимит", "кафе", "лимит_кафе", MARK) == {"to": "keep"}
+def test_route_keeps_cats():
     assert mr.route_subject("у меня кот", "🐾 Коты", "кот", "кот", MARK) == {"to": "keep"}
     assert mr.route_subject("у нас дома тихо", "🏠 Быт", "", "тихо", MARK)["to"] == "misc"
 

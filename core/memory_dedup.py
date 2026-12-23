@@ -11,7 +11,6 @@ from dataclasses import dataclass
 from typing import Any, Awaitable, Callable, Dict, List, Optional, Sequence, Set, Tuple
 
 from core import memory_repeats as words
-from core.memory_subjects import is_system
 from core.repos import pg_memory_repeats_repo as repo
 from core.self_dedup import polarity
 
@@ -235,7 +234,7 @@ async def _topics(canonicals: Sequence[str], ask: Ask, stats: Dict[str, int]) ->
 
 async def build_plan(user_id: str, *, ask: Ask, embed: Embed) -> Tuple[Dict[str, Any], Dict[str, int]]:
     stats = {"facts": 0, "statements": 0, "compound": 0, "split_by_model": 0, "clusters": 0, "topics": 0, "failed": 0}
-    rows = [r for r in await asyncio.to_thread(repo.all_facts, user_id) if not is_system(r.category, r.key_name)]
+    rows = list(await asyncio.to_thread(repo.all_facts, user_id))
     facts = {r.id: r for r in rows}
     stored = await asyncio.to_thread(repo.stored_statements, user_id)
 

@@ -16,10 +16,7 @@ from __future__ import annotations
 import re
 from typing import Any, Dict, List
 
-from core.memory_subjects import (
-    CATS_CATEGORY, FALLBACK_CATEGORY, SELF_CATEGORIES, SYSTEM_CATEGORIES, SYSTEM_KEY_PREFIXES,
-    keyword_category,
-)
+from core.memory_subjects import CATS_CATEGORY, FALLBACK_CATEGORY, SELF_CATEGORIES, keyword_category
 from core.memory_subjects import _O1, _S1, _verb1       # лицо текста: тот же детектор, что в атрибуции по цитате
 from core.memory_taxonomy import self_topic
 from core.name_mentions import first_names, words
@@ -83,7 +80,7 @@ def self_category(category: str, fact: str, cat_names: List[str] = None) -> str:
 def route_subject(text: str, category: str, link: str, key: str, user_id: str,
                   section: str = "") -> Dict[str, Any]:
     """→ {"to": keep|self|choose|ask|misc, ...}. Читает только people (resolve), ничего не пишет."""
-    if category in SYSTEM_CATEGORIES or (key or "").startswith(SYSTEM_KEY_PREFIXES) or category == CATS_CATEGORY:
+    if category == CATS_CATEGORY:
         return {"to": "keep"}
     if _WE.search(text or ""):
         return {"to": "misc"}

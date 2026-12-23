@@ -16,7 +16,6 @@ from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple
 
 from core import memory_repeats as repeats
 from core import memory_taxonomy as taxonomy
-from core.memory_subjects import is_system
 from core.repos import pg_memory_proposals_repo as proposals
 from core.repos import pg_memory_repeats_repo as repeats_repo
 from core.repos import pg_memory_taxonomy_repo
@@ -87,8 +86,6 @@ async def decide(user_id: str, fact: str, *, kind: Optional[str], person_id: Opt
     """What to do with a fact about to be written. `kind` — self | person | cat | None (unknown subject: no section).
     `trusted` — the owner's own words (bot, app, MCP remember); `status` — what the new row would get."""
     plan = Plan(related_person_id=related_person_id, own=kind == "self")
-    if is_system(category, key):
-        return plan
     try:
         sections = await asyncio.to_thread(load_sections) if kind else {}
         code = taxonomy.choose(kind, fact, taxonomy.open_to(sections, kind), category=category, cat_block=cat_block,

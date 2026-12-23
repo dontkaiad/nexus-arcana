@@ -15,7 +15,7 @@ import re
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional
 
-from core.memory_subjects import ordinary_category
+from core.memory_reserved import ordinary_category
 from core.memory_mcp_scope import (PEOPLE_CATEGORY, SENSITIVE_RX_PY, TopicScope, TrustedScope, is_client_data,
                                     names_others_health)
 from core.people import RELATIONS, fact_hash, guess_fact_type, related_to_str

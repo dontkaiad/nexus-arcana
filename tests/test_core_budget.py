@@ -139,27 +139,6 @@ async def test_load_budget_data_skips_inactive():
     assert data["цели"] == [] and data["постоянные"] == []
 
 
-@pytest.mark.asyncio
-async def test_old_memory_row_is_read_until_the_move_and_the_table_wins():
-    """Переходное чтение (до budget_move): старая строка Памяти читается; строка таблицы с тем же slug её перекрывает,
-    выключенная строка таблицы прячет старую."""
-    from unittest.mock import AsyncMock
-    from core import budget_lines
-    from core.repos import memory_repo as mrmod
-    from core.repos.pg_memory_repo import Memory
-
-    old = [Memory(id="1", fact="постоянно: аренда (🏠 Жильё) — 40000₽/мес", key="постоянно_жильё_аренда", user_id="u-1", is_current=True),
-           Memory(id="2", fact="постоянно: зал (💳 Прочее) — 3000₽/мес", key="постоянно_прочее_зал", user_id="u-1", is_current=True)]
-    with patch.object(mrmod._repo, "find_by_key_prefixes", AsyncMock(return_value=old)):
-        got = await budget_lines.lines("u-1", "fixed")
-        assert sorted(ln.amount for ln in got) == [3000, 40000]
-        await budget_lines.save("u-1", "fixed", "аренда", 45000, category="🏠 Жильё")        # a newer write wins
-        from core.repos import pg_budget_repo
-        await pg_budget_repo.upsert("u-1", "fixed", "прочее_зал", "зал", 3000, category="💳 Прочее", active=False)   # removed from the plan
-        got = await budget_lines.lines("u-1", "fixed")
-        assert [ln.amount for ln in got] == [45000]
-
-
 # ── БАГ 2: "бюджет X рублей" / "у меня 100к в месяц" распознаётся как income_ ──
 
 def test_parse_system_has_budget_income_examples():
@@ -181,27 +160,16 @@ def test_income_regex_parses_budget_phrasing_fact():
 
 @pytest.mark.asyncio
 async def test_load_budget_data_reads_persistent_one_time():
-    """load_budget_data читает разовый_* факты в bucket 'разовые' (переиспользует
-    ONE_TIME_FACT_RE) — нужно чтобы пересчёт принятого плана не терял one_time."""
-    from unittest.mock import AsyncMock
-    from core.repos.pg_memory_repo import Memory
-    from core.repos import memory_repo as mrmod
+    """load_budget_data читает разовые позиции (kind one_time) в bucket 'разовые' — нужно чтобы пересчёт принятого плана не терял
+    one_time. Выключенная позиция пропускается."""
+    from core import budget_lines
+    from core.repos import pg_budget_repo
 
-    fake_mems = [
-        Memory(id="1", fact="разовое: билет в казань — 15000₽", key="разовый_билет_в_казань"),
-        Memory(id="2", fact="разовое: госпошлина — 3500₽", key="разовый_госпошлина"),
-        Memory(id="3", fact="разовое: старое — 999₽", key="разовый_старое", is_current=False),
-    ]
-    captured_prefixes = {}
+    await budget_lines.save("u-1", "one_time", "билет в казань", 15000)
+    await budget_lines.save("u-1", "one_time", "госпошлина", 3500)
+    await pg_budget_repo.upsert("u-1", "one_time", "старое", "старое", 999, active=False)
+    data = await load_budget_data("u-1")
 
-    async def fake_find(prefixes, user_id=""):
-        captured_prefixes["prefixes"] = prefixes
-        return fake_mems
-
-    with patch.object(mrmod._repo, "find_by_key_prefixes", fake_find):
-        data = await load_budget_data("u-1")
-
-    assert "разовый_" in captured_prefixes["prefixes"]
     assert len(data["разовые"]) == 2  # неактивная запись пропущена
     names = {r["name"]: r["amount"] for r in data["разовые"]}
     assert names == {"билет в казань": 15000.0, "госпошлина": 3500.0}
@@ -209,14 +177,9 @@ async def test_load_budget_data_reads_persistent_one_time():
 
 @pytest.mark.asyncio
 async def test_load_budget_data_reads_budget_phrasing_income():
-    from unittest.mock import AsyncMock
-    from core.repos.pg_memory_repo import Memory
-    from core.repos import memory_repo as mrmod
+    """«бюджет 100000 рублей» (ключ income_бюджет, факт «доход: 💰 Бюджет — …») — доход плана."""
+    from core import budget_lines
 
-    fake_mems = [
-        Memory(id="1", fact="доход: 💰 Бюджет — 100000₽/мес", key="income_бюджет"),
-    ]
-    with patch.object(mrmod._repo, "find_by_key_prefixes", AsyncMock(return_value=fake_mems)):
-        data = await load_budget_data()
-
+    assert await budget_lines.save_from_fact("u-1", "income_бюджет", "доход: 💰 Бюджет — 100000₽/мес") is False
+    data = await load_budget_data("u-1")
     assert data["доходы"] == [{"name": "💰 Бюджет", "amount": 100000.0}]

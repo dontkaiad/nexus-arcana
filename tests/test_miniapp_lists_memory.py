@@ -742,17 +742,21 @@ def _limit_mems():
     ]
 
 
-def _legacy_finder(mems):
-    """Старые строки плана, как их видит переходное чтение: по префиксу ключа."""
-    async def find(prefixes, user_id=""):
-        return [m for m in mems if any((m.key or "").startswith(p) for p in prefixes)]
-    return find
+def _seed_plan():
+    """Строки плана в budget_lines (#421): те же факты, что в _limit_mems(), разобранные как их разбирает писатель плана."""
+    from core import budget_lines
+    from core.repos import pg_budget_repo
+    for m in _limit_mems():
+        kind = budget_lines.kind_of_key(m.key)
+        ln = budget_lines.parse_legacy(kind, m.key, m.fact) if kind else None
+        if ln:
+            pg_budget_repo._upsert_sync(FAKE_USER_ID, kind, ln.slug, ln.name, ln.amount, ln.category, ln.manual, True)
 
 
 def test_memory_limit_category_grouped(client):
+    _seed_plan()
     with patch("miniapp.backend.routes.memory._memory_repo.find_recent",
-               AsyncMock(return_value=_limit_mems())), \
-         patch("core.repos.memory_repo._repo.find_by_key_prefixes", _legacy_finder(_limit_mems())), \
+               AsyncMock(return_value=[m for m in _limit_mems() if m.category != "💰 Лимит"])), \
          patch("miniapp.backend.routes.memory.get_user_id",
                AsyncMock(return_value=FAKE_USER_ID)):
         data = client.get("/api/memory" + _LIMIT_CAT_Q).json()

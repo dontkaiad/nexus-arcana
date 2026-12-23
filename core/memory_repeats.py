@@ -15,7 +15,6 @@ from typing import Any, Awaitable, Callable, Dict, List, Optional, Sequence
 
 from core import models
 from core.claude_client import ask_claude
-from core.memory_subjects import is_system
 from core.rag import _embed
 from core.repos import pg_memory_repeats_repo as repo
 from core.self_dedup import polarity
@@ -184,8 +183,6 @@ async def check(user_id: str, fact: str, *, person_id: Optional[int] = None, cat
                 related_person_id: Optional[int] = None, exclude: Sequence[int] = (), embed: Optional[Embed] = None,
                 ask: Optional[Ask] = None) -> Verdict:
     """What Memory already knows of a fact about to be written. Never raises; the log has the exception class only."""
-    if is_system(category, key):
-        return Verdict()
     embed = embed or (lambda texts: _embed(texts, input_type="document"))
     try:
         return await asyncio.wait_for(

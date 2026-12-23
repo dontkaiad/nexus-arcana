@@ -17,6 +17,7 @@ from aiogram.types import Message, InlineKeyboardMarkup, InlineKeyboardButton
 from core.claude_client import ask_claude
 from core.config import config as _cfg
 from core.layout import maybe_convert
+from core.memory_reserved import SETTINGS_KEYS, ordinary_category
 from core.people import owner_fact
 from core import memory_rag as _memory_rag
 from core import memory_answer as _memory_answer
@@ -749,7 +750,14 @@ async def parse_and_store(text: str, user_id: str, bot_label: str, owner_tg: Opt
         return {"kind": "budget", "fact": fact, "category": category, "key": ключ,
                 "memory_id": None, "was_updated": bool(updated), "debt_name": "", "link": связь}
 
-    if category != "💰 Лимит" and связь and not await asyncio.to_thread(_shared_name, user_id, связь, text):
+    # Всё, что осталось от закрытых категорий и ключей (core/memory_reserved.py), в Памяти — обычным фактом: не теряется, но и не
+    # пишется под чужим ключом (триггер memories_reserved_guard такую строку не пропустит).
+    category = ordinary_category(category)
+    for _p in SETTINGS_KEYS + ("impulse_windfall_",):
+        if ключ.lower().startswith(_p):
+            ключ = ключ[len(_p):] or "факт"
+
+    if связь and not await asyncio.to_thread(_shared_name, user_id, связь, text):
         original_link = связь
         canonical_link = await _resolve_alias(связь, user_id)
         if canonical_link and canonical_link != original_link:
@@ -842,10 +850,6 @@ async def parse_and_store(text: str, user_id: str, bot_label: str, owner_tg: Opt
         was_updated = False
         if person:
             state["key"], mid, was_updated = await _store_person_fact(fact, category, scope, user_id, person)
-        elif category == "💰 Лимит" and ключ:
-            mid, was_updated = await _mem_repo.upsert(
-                fact, ключ, category, scope, связь, "manual", user_id
-            )
         elif cat:
             # ключ cat_<id>_<тип>_<hash>: тот же факт не дублируется, тип читается из ключа (как у людей)
             from core.cats import cat_fact_key

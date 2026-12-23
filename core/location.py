@@ -28,7 +28,6 @@ from datetime import datetime, timedelta, timezone
 from typing import Dict, Optional, Tuple
 
 from core.repos import pg_settings_repo
-from core.repos.pg_memory_repo import PgMemoryRepo
 
 logger = logging.getLogger("core.location")
 
@@ -179,27 +178,21 @@ async def get_user_tz(tg_id: int) -> int:
 
 async def get_stored_tz(tg_id: int, user_id: str = "") -> str:
     """The stored offset as text (`"5"`), empty when none: for a reader that wants the raw value (the weather debug screen).
-    Settings table first, the old memory row second (until `scripts/settings_move.py` has moved it)."""
+    It lives in the settings table only (`user_id` is kept for the callers' signature)."""
     row = await pg_settings_repo.get(tg_id)
     if row is not None and row.utc_offset is not None:
         return str(row.utc_offset)
-    mems = await PgMemoryRepo().find_by_exact_key(f"tz_{tg_id}", user_id)
-    return (mems[0].fact or "") if mems else ""
+    return ""
 
 
 async def get_user_city(tg_id: int, user_id: str) -> str:
-    """The city the owner set (bot text, /tz, Mini App): the settings row, else the old exact keys `city_{tg_id}` /
-    `location_{tg_id}` of memory (until `scripts/settings_move.py` has moved them). No scan over facts (the weather widget
-    does that as a fallback): a guess here would be read as «where she is»."""
+    """The city the owner set (bot text, /tz, Mini App): the settings row. No scan over facts (the weather widget does that as
+    a fallback): a guess here would be read as «where she is»."""
     if not user_id:
         return ""
     row = await pg_settings_repo.get(tg_id)
     if row is not None and (row.city or "").strip():
         return row.city.strip()
-    for key in (f"city_{tg_id}", f"location_{tg_id}"):
-        mems = await PgMemoryRepo().find_by_exact_key(key, user_id)
-        if mems and mems[0].fact:
-            return mems[0].fact.strip()
     return ""
 
 

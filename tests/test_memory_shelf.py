@@ -25,6 +25,7 @@ from miniapp.backend import (care_period_auth, care_write_auth, cats_read_auth, 
 from miniapp.backend.app import app
 from miniapp.backend.routes import mcp_memory as route
 from tests._people_helpers import insert_person
+from tests._legacy_rows import guard_off
 
 from fastapi.testclient import TestClient
 
@@ -85,7 +86,7 @@ def sec(topic: str, section: str) -> int:
 
 
 def ins(fact, topic, section, *, person_id=None, cat_id=None, category="🛒 Предпочтения", key="", status="confirmed"):
-    with get_engine().begin() as c:
+    with get_engine().begin() as c, guard_off(c):             # a read test needs rows the guard would refuse
         return c.execute(insert(memories).values(
             fact_text=fact, key_name=key, category=category, user_id=MARK, review_status=status, person_id=person_id,
             cat_id=cat_id, scope="global", section_id=sec(topic, section)).returning(memories.c.id)).scalar_one()

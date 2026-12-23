@@ -3,12 +3,12 @@
 Гарантии:
 - resolve_offset: RU / EN-канон / UTC±X / неизвестный город;
 - set_user_location пишет ОБА поля (пояс + город) в user_settings синхронно; offset=None → только город (#421);
-- get_user_tz читает таблицу (старый ключ tz_ — запасной путь до переноса) + TTL-кеш + инвалидация;
+- get_user_tz читает таблицу user_settings + TTL-кеш + инвалидация (старых ключей tz_ в Памяти больше нет, #421);
 - мини-апп set_weather_city обновляет И пояс (был главный баг);
 - текст-путь (_update_user_tz) пишет оба поля;
 - город вне справочника не ломает запись (graceful).
 
-Репо-методы мокаются на границе pg_settings_repo / PgMemoryRepo (PG Postgres-bound, не SQLite —
+Репо-методы мокаются на границе pg_settings_repo (PG Postgres-bound, не SQLite —
 как в существующих tests/test_weather_resolver.py / test_shared.py).
 """
 from __future__ import annotations
@@ -18,7 +18,11 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 import core.location as loc
-from core.repos.pg_memory_repo import Memory
+from types import SimpleNamespace
+
+
+def _row(offset, city=""):
+    return SimpleNamespace(utc_offset=offset, city=city)
 
 
 # ── resolve_offset ────────────────────────────────────────────────────────────
@@ -54,16 +58,13 @@ def test_resolve_offset_unknown(text):
 @pytest.mark.asyncio
 async def test_set_user_location_writes_both_keys():
     loc.invalidate_tz_cache(77)
-    memory = AsyncMock(return_value=("1", True))
     put = AsyncMock()
     with patch.object(loc.pg_settings_repo, "set_fields", put), \
-         patch.object(loc.PgMemoryRepo, "upsert", memory), \
          patch.object(loc, "_invalidate_weather_cache"):
         ret = await loc.set_user_location(77, offset=3, city="спб", user_id="u-1")
 
     assert ret == 3
     put.assert_awaited_once_with(77, user_id="u-1", offset=3, city="спб")   # одна запись, user_id протянут (#421)
-    memory.assert_not_awaited()                                              # в Память пояс и город больше не пишутся
     assert loc._tz_offsets[77] == 3                                          # кеш обновлён в своём процессе
 
 
@@ -142,36 +143,31 @@ async def test_invalidate_weather_cache_deletes_row(tmp_path, monkeypatch):
 @pytest.mark.asyncio
 async def test_get_user_tz_reads_and_caches():
     loc.invalidate_tz_cache(91)
-    find = AsyncMock(return_value=[Memory(id="1", fact="7", key="tz_91")])
-    with patch.object(loc.pg_settings_repo, "get", AsyncMock(return_value=None)), \
-         patch.object(loc.PgMemoryRepo, "find_by_exact_key", find):
+    get = AsyncMock(return_value=_row(7))
+    with patch.object(loc.pg_settings_repo, "get", get):
         assert await loc.get_user_tz(91) == 7
         assert await loc.get_user_tz(91) == 7      # второй вызов — из TTL-кеша
 
-    find.assert_awaited_once()                     # PG прочитан ровно раз
-    assert find.await_args.args[0] == "tz_91"
+    get.assert_awaited_once_with(91)               # PG прочитан ровно раз
 
 
 @pytest.mark.asyncio
 async def test_get_user_tz_default_when_absent():
     loc.invalidate_tz_cache(92)
-    find = AsyncMock(return_value=[])
-    with patch.object(loc.pg_settings_repo, "get", AsyncMock(return_value=None)), \
-         patch.object(loc.PgMemoryRepo, "find_by_exact_key", find):
+    with patch.object(loc.pg_settings_repo, "get", AsyncMock(return_value=None)):
         assert await loc.get_user_tz(92) == 3      # дефолт МСК
 
 
 @pytest.mark.asyncio
 async def test_invalidate_forces_reread():
     loc.invalidate_tz_cache(93)
-    find = AsyncMock(return_value=[Memory(id="1", fact="4", key="tz_93")])
-    with patch.object(loc.pg_settings_repo, "get", AsyncMock(return_value=None)), \
-         patch.object(loc.PgMemoryRepo, "find_by_exact_key", find):
+    get = AsyncMock(return_value=_row(4))
+    with patch.object(loc.pg_settings_repo, "get", get):
         assert await loc.get_user_tz(93) == 4
         loc.invalidate_tz_cache(93)                # сброс → перечитать PG
         assert await loc.get_user_tz(93) == 4
 
-    assert find.await_count == 2
+    assert get.await_count == 2
 
 
 # ── get_effective_tz: per-message override для перелётов (#26x) ──────────────
@@ -179,9 +175,8 @@ async def test_invalidate_forces_reread():
 @pytest.mark.asyncio
 async def test_get_effective_tz_uses_stored_when_no_override_in_text():
     loc.invalidate_tz_cache(94)
-    find = AsyncMock(return_value=[Memory(id="1", fact="5", key="tz_94")])
-    with patch.object(loc.pg_settings_repo, "get", AsyncMock(return_value=None)), \
-         patch.object(loc.PgMemoryRepo, "find_by_exact_key", find):
+    get = AsyncMock(return_value=_row(5))
+    with patch.object(loc.pg_settings_repo, "get", get):
         offset, label = await loc.get_effective_tz(94, "забрать воду")
         assert offset == 5
         assert label == "UTC+5"
@@ -190,9 +185,8 @@ async def test_get_effective_tz_uses_stored_when_no_override_in_text():
 @pytest.mark.asyncio
 async def test_get_effective_tz_explicit_city_in_text_overrides_stored():
     loc.invalidate_tz_cache(95)
-    find = AsyncMock(return_value=[Memory(id="1", fact="5", key="tz_95")])
-    with patch.object(loc.pg_settings_repo, "get", AsyncMock(return_value=None)), \
-         patch.object(loc.PgMemoryRepo, "find_by_exact_key", find):
+    get = AsyncMock(return_value=_row(5))
+    with patch.object(loc.pg_settings_repo, "get", get):
         offset, label = await loc.get_effective_tz(95, "забрать воду с 13 до 18 мск")
         assert offset == 3
         assert label == "мск"
@@ -201,9 +195,8 @@ async def test_get_effective_tz_explicit_city_in_text_overrides_stored():
 @pytest.mark.asyncio
 async def test_get_effective_tz_explicit_utc_pattern_overrides_stored():
     loc.invalidate_tz_cache(96)
-    find = AsyncMock(return_value=[Memory(id="1", fact="5", key="tz_96")])
-    with patch.object(loc.pg_settings_repo, "get", AsyncMock(return_value=None)), \
-         patch.object(loc.PgMemoryRepo, "find_by_exact_key", find):
+    get = AsyncMock(return_value=_row(5))
+    with patch.object(loc.pg_settings_repo, "get", get):
         offset, label = await loc.get_effective_tz(96, "встреча в 10:00 UTC+2")
         assert offset == 2
         assert label == "UTC+2"
@@ -212,9 +205,8 @@ async def test_get_effective_tz_explicit_utc_pattern_overrides_stored():
 @pytest.mark.asyncio
 async def test_get_effective_tz_override_does_not_persist_stored_tz():
     loc.invalidate_tz_cache(97)
-    find = AsyncMock(return_value=[Memory(id="1", fact="5", key="tz_97")])
-    with patch.object(loc.pg_settings_repo, "get", AsyncMock(return_value=None)), \
-         patch.object(loc.PgMemoryRepo, "find_by_exact_key", find):
+    get = AsyncMock(return_value=_row(5))
+    with patch.object(loc.pg_settings_repo, "get", get):
         await loc.get_effective_tz(97, "с 13 до 18 мск")
         # Override не должен писать в память/кеш — повторное чтение
         # сохранённого tz всё ещё возвращает старое значение (5), а не 3.
@@ -269,7 +261,6 @@ async def test_bot_text_path_writes_both():
     put = AsyncMock()
     with patch.object(loc.pg_settings_repo, "set_fields", put), \
          patch.object(loc.pg_settings_repo, "get", AsyncMock(return_value=None)), \
-         patch.object(loc.PgMemoryRepo, "find_by_exact_key", AsyncMock(return_value=[])), \
          patch.object(loc, "_invalidate_weather_cache"), \
          patch.object(tasks_mod, "ask_claude",
                       AsyncMock(side_effect=AssertionError("whitelist-город — Claude не нужен"))):

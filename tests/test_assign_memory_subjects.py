@@ -17,6 +17,7 @@ from core.db import get_engine
 from core.repos import pg_people_repo as prepo
 from core.repos.memories_table import memories
 from core.repos.people_tables import people
+from tests._legacy_rows import guard_off
 
 REPO = Path(__file__).resolve().parent.parent
 MARK = "test-assign-subjects"
@@ -163,8 +164,6 @@ def test_adhd_rule_not_triggered_by_substring_noise():
 
 
 @pytest.mark.parametrize("cat,key,pids,want", [
-    ("💰 Лимит", "лимит_кафе", [], "system"),
-    ("🛒 Предпочтения", "постоянно_вода", [], "system"),        # по ключу, даже при чужой категории
     ("🦋 СДВГ", "триггер_шум", [], "self"),
     ("🐾 Коты", "кот_еда", [], "cats"),
     ("👥 Люди", "нюша", [5], "person"),
@@ -208,7 +207,7 @@ def world(tmp_path):
 
     def mem(fact, cat, key="k", person=None, status="confirmed", related="", chat=None,
             quote="я так считаю", author="kai"):
-        with get_engine().begin() as c:
+        with get_engine().begin() as c, guard_off(c):
             return c.execute(insert(memories).values(
                 fact_text=fact, key_name=key, category=cat, related_to=related, person_id=person,
                 review_status=status, user_id=MARK, source="auto", source_chat_id=chat,
@@ -240,18 +239,16 @@ def test_plan_then_apply_keeps_review_status(world):
     old_self = mem("диета без глютена", "🦋 СДВГ", "диета", None, "confirmed")
     old_friend = mem("Уля любит чай", "👥 Люди", "уля", None, "confirmed", "Уля")
     old_misc = mem("батон весит 4 кг", "🏠 Быт", "батон", None, "confirmed")
-    old_sys = mem("лимит: кафе", "💰 Лимит", "лимит_кафе", None, "confirmed")
 
     with patch.object(sc, "_haiku", _haiku_stub("🏠 Быт")):
         sc.plan("", "", "all")
     plan = json.loads(Path(sc.PLAN).read_text())
     assert {i["id"]: (i["cat"], i["by"]) for i in plan["self"]} == {a: ("🏥 Здоровье", "kw"), b: ("🏠 Быт", "haiku")}
-    mine = {old_self, old_friend, old_misc, old_sys}                 # в тестовой БД могут лежать чужие строки
+    mine = {old_self, old_friend, old_misc}                 # в тестовой БД могут лежать чужие строки
     assert {i["id"]: i["to"] for i in plan["legacy"] if i["id"] in mine} == {
-        old_self: "self", old_friend: "person", old_misc: "misc", old_sys: "system"}
+        old_self: "self", old_friend: "person", old_misc: "misc"}
     sample = Path(sc.SAMPLE).read_text()
     assert "аллергия на пыль" in sample and "играет на гитаре" in sample and "батон весит" in sample
-    assert "лимит: кафе" not in sample                              # бюджет в выборку не идёт
 
     with get_engine().connect() as c:                                # dry-run ничего не записал
         assert c.execute(text("SELECT category FROM memories WHERE id=:i"), {"i": a}).scalar() == "👥 Люди"
@@ -266,7 +263,7 @@ def test_plan_then_apply_keeps_review_status(world):
     assert rows[old_self].key_name.startswith(f"person_{me}_") and rows[old_self].review_status == "confirmed"
     assert rows[old_self].related_to.startswith("Кай")
     assert rows[old_friend].person_id == world["friend"]
-    assert rows[old_misc].person_id is None and rows[old_sys].person_id is None
+    assert rows[old_misc].person_id is None
     with get_engine().connect() as c:                                # бэкап есть и откатывает
         assert c.execute(text("SELECT count(*) FROM memories_subject_bak WHERE id = ANY(:i)"),
                          {"i": [a, b, old_self, old_friend]}).scalar() == 4

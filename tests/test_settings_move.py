@@ -10,6 +10,7 @@ from sqlalchemy import text
 import core.location as loc
 from arcana.repos.pg_sessions_repo import get_engine
 from core.repos import pg_settings_repo
+from tests._legacy_rows import guard_off
 from scripts import settings_move
 
 TG, TG2, TG3 = 700000701, 700000702, 700000703
@@ -32,7 +33,7 @@ def clean(monkeypatch, tmp_path):
 
 
 def mem(key, value, user=OWNER, archived=False):
-    with get_engine().begin() as c:
+    with get_engine().begin() as c, guard_off(c):               # the old rows the move reads: the guard refuses them now
         c.execute(text("INSERT INTO memories (fact_text, key_name, user_id, is_archived) VALUES (:v, :k, :u, :a)"),
                   {"v": value, "k": key, "u": user, "a": archived})
 
@@ -68,20 +69,6 @@ async def test_city_alone_keeps_the_offset_and_offset_alone_keeps_the_city(monke
     assert tuple(row(TG)) == (OWNER, 6, "Город")
 
 
-@pytest.mark.asyncio
-async def test_old_memory_row_is_the_fallback_until_it_is_moved():
-    mem(f"tz_{TG}", "7")
-    mem(f"city_{TG}", "Старый город")
-    loc.invalidate_tz_cache()
-    assert await loc.get_user_tz(TG) == 7
-    assert await loc.get_user_city(TG, OWNER) == "Старый город"
-    assert await loc.get_stored_tz(TG, OWNER) == "7"
-    await pg_settings_repo.set_fields(TG, user_id=OWNER, offset=2)           # the table wins as soon as it has the field
-    loc.invalidate_tz_cache()
-    assert await loc.get_user_tz(TG) == 2
-    assert await loc.get_user_city(TG, OWNER) == "Старый город"              # the city was not written: still the old one
-
-
 def test_dry_run_counts_and_writes_nothing():
     mem(f"tz_{TG}", "5"); mem(f"city_{TG}", "Город"); mem(f"tz_{TG2}", "abc"); mem(f"tz_{TG3}", "99")
     p = settings_move.apply(write=False)
@@ -115,41 +102,10 @@ def test_apply_twice_changes_nothing_the_second_time():
     assert p["stats"]["live legacy rows"] == 0 and tuple(row(TG)) == (OWNER, 5, None)
 
 
-def test_undo_puts_the_rows_back():
-    mem(f"tz_{TG}", "5"); mem(f"city_{TG}", "Город")
-    settings_move.apply(write=True)
-    assert settings_move.undo() == {"rows put back": 2, "fields cleared": 2, "fields kept (changed since)": 0}
-    assert archived(f"tz_{TG}") is False and row(TG) is None                 # the row the move created is gone with its fields
-    assert asyncio.run(loc.get_stored_tz(TG, OWNER)) == "5"
-
-
-def test_undo_touches_only_what_the_move_did():
-    mem(f"tz_{TG}", "1", archived=True)                  # archived long before the move: must stay archived
-    mem(f"city_{TG}", "Старый", archived=True)
-    mem(f"tz_{TG2}", "5")
-    mem(f"city_{TG2}", "Город")
-    p = settings_move.apply(write=True)
-    assert p["stats"]["live legacy rows"] == 2 and p["manifest"]
-    assert archived(f"tz_{TG}") and archived(f"tz_{TG2}")
-    settings_move.undo()
-    assert archived(f"tz_{TG}") is True and archived(f"city_{TG}") is True       # still archived
-    assert archived(f"tz_{TG2}") is False and archived(f"city_{TG2}") is False   # the move's own rows are back
-
-
-def test_undo_keeps_a_field_written_after_the_move_and_a_row_that_existed_before():
-    mem(f"tz_{TG}", "5"); mem(f"city_{TG}", "Город")
-    asyncio.run(pg_settings_repo.set_fields(TG, user_id=OWNER, offset=2))            # the table had an offset before the move
-    settings_move.apply(write=True)                                                  # the city is moved, the offset is kept
-    asyncio.run(pg_settings_repo.set_fields(TG, user_id=OWNER, city="Новый город"))  # a newer city, written after the move
-    out = settings_move.undo()
-    assert out["fields cleared"] == 0 and out["fields kept (changed since)"] == 1
-    assert tuple(row(TG)) == (OWNER, 2, "Новый город")                               # nothing of it was touched
-    assert archived(f"tz_{TG}") is False and archived(f"city_{TG}") is False
-
-
-def test_a_used_manifest_cannot_be_undone_twice():
+def test_undo_is_refused_by_the_guard_after_step_4():
+    """Step 4 of #421: a live row with a zone or city key cannot come back, so `--undo` has no working rollback."""
     mem(f"tz_{TG}", "5")
     settings_move.apply(write=True)
-    settings_move.undo()
-    with pytest.raises(SystemExit):
+    with pytest.raises(Exception):
         settings_move.undo()
+    assert archived(f"tz_{TG}") is True and tuple(row(TG)) == (OWNER, 5, None)

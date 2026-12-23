@@ -20,26 +20,29 @@ def _as_text(system):
     return "\n".join(b["text"] for b in system)
 
 
-def _mem(key: str, fact: str):
-    return MagicMock(key=key, fact=fact, is_current=True, id=key)
+async def _seed(*rows):
+    """Строки плана в budget_lines (#421): (вид, имя, категория, сумма)."""
+    from core import budget_lines
+    for kind, name, category, amount in rows:
+        await budget_lines.save("u-1", kind, name, amount, category=category)
+
+
+_FIXED = ("fixed", "квартира", "🏠 Жильё", 30000)
+_ONE_TIME = ("one_time", "коммуналка Бор", "", 16000)
 
 
 # ── Обогащение промпта classify известными позициями ───────────────────────
 
 @pytest.mark.asyncio
 async def test_classify_prompt_enriched_with_known_positions():
-    mems = [
-        _mem("постоянно_жильё_квартира", "постоянно: квартира (🏠 Жильё) — 30000₽/мес"),
-        _mem("разовый_коммуналка_бор", "разовое: коммуналка Бор — 16000₽"),
-    ]
+    await _seed(_FIXED, _ONE_TIME)
     captured = {}
 
     async def fake_ask(text, system="", **kw):
         captured["system"] = _as_text(system)
         return '{"type":"expense","amount":8000,"category":"📦 Разовые","source":"💳 Карта","confidence":"high"}'
 
-    with patch("core.repos.memory_repo._repo.find_by_key_prefixes", AsyncMock(return_value=mems)), \
-         patch.object(clf, "ask_claude", side_effect=fake_ask):
+    with patch.object(clf, "ask_claude", side_effect=fake_ask):
         res = await clf.classify("коммуналка бор 8к", user_id="u-1")
 
     assert res[0]["category"] == "📦 Разовые"
@@ -54,16 +57,15 @@ async def test_classify_prompt_enriched_with_known_positions():
 
 @pytest.mark.asyncio
 async def test_classify_repeat_expense_same_position_still_matches():
-    """Тот же факт всё ещё в Памяти → промпт снова содержит позицию (не «уже потрачено»)."""
-    mems = [_mem("разовый_коммуналка_бор", "разовое: коммуналка Бор — 16000₽")]
+    """Та же строка всё ещё в плане → промпт снова содержит позицию (не «уже потрачено»)."""
+    await _seed(_ONE_TIME)
     seen = []
 
     async def fake_ask(text, system="", **kw):
         seen.append(_as_text(system))
         return '{"type":"expense","amount":10000,"category":"📦 Разовые","source":"💳 Карта","confidence":"high"}'
 
-    with patch("core.repos.memory_repo._repo.find_by_key_prefixes", AsyncMock(return_value=mems)), \
-         patch.object(clf, "ask_claude", side_effect=fake_ask):
+    with patch.object(clf, "ask_claude", side_effect=fake_ask):
         await clf.classify("коммуналка бор 8к", user_id="u-1")
         await clf.classify("коммуналка бор 10к", user_id="u-1")
 
@@ -80,8 +82,7 @@ async def test_classify_no_positions_prompt_not_enriched():
         captured["system"] = _as_text(system)
         return '{"type":"expense","amount":500,"category":"🚕 Транспорт","source":"💳 Карта","confidence":"high"}'
 
-    with patch("core.repos.memory_repo._repo.find_by_key_prefixes", AsyncMock(return_value=[])), \
-         patch.object(clf, "ask_claude", side_effect=fake_ask):
+    with patch.object(clf, "ask_claude", side_effect=fake_ask):
         res = await clf.classify("такси 500", user_id="u-1")
 
     assert res[0]["category"] == "🚕 Транспорт"
@@ -90,13 +91,13 @@ async def test_classify_no_positions_prompt_not_enriched():
 
 @pytest.mark.asyncio
 async def test_classify_without_notion_id_skips_memory_lookup():
-    """Без user_id — не ходим в Память вообще."""
+    """Без user_id — не ходим в таблицу плана вообще."""
     m_prefix = AsyncMock(return_value=[])
 
     async def fake_ask(text, system="", **kw):
         return '{"type":"expense","amount":500,"category":"🚕 Транспорт","source":"💳 Карта","confidence":"high"}'
 
-    with patch("core.repos.memory_repo._repo.find_by_key_prefixes", m_prefix), \
+    with patch("core.budget_lines.lines", m_prefix), \
          patch.object(clf, "ask_claude", side_effect=fake_ask):
         await clf.classify("такси 500")
 
@@ -105,13 +106,10 @@ async def test_classify_without_notion_id_skips_memory_lookup():
 
 @pytest.mark.asyncio
 async def test_known_budget_positions_parses_names_and_amounts():
-    mems = [
-        _mem("постоянно_жильё_квартира", "постоянно: квартира (🏠 Жильё) — 30000₽/мес"),
-        _mem("разовый_коммуналка_бор", "разовое: коммуналка Бор — 16000₽"),
-        MagicMock(key="разовый_старьё", fact="разовое: старьё — 1000₽", is_current=False, id="x"),
-    ]
-    with patch("core.repos.memory_repo._repo.find_by_key_prefixes", AsyncMock(return_value=mems)):
-        fixed, one_time = await clf._known_budget_positions("u-1")
+    from core.repos import pg_budget_repo
+    await _seed(_FIXED, _ONE_TIME)
+    await pg_budget_repo.upsert("u-1", "one_time", "старьё", "старьё", 1000, active=False)
+    fixed, one_time = await clf._known_budget_positions("u-1")
 
     assert fixed == ["квартира — 30000₽"]
     assert one_time == ["коммуналка Бор — 16000₽"]  # неактивный факт отброшен

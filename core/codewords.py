@@ -2,17 +2,13 @@
 
 The dictionary lives in `arcana_codewords`, not in Memory. The session parser asks `facts()` (lines «word = meaning») and puts them
 into its prompt; writers go through `save()`. Meanings name real people: nothing here logs a word or a meaning.
-
-TRANSITION (removed with step 4 of #418, together with `ORDINARY_INSTEAD`): until `scripts/codewords_move.py` has moved the old
-rows, `entries()` also reads the memory rows of the category «🎭 Фигуранты»; a table row with the same word wins over an old one and
-a switched-off table row hides it. Everything below the marker «── legacy ──» goes away then.
 """
 from __future__ import annotations
 
 import logging
 import re
 from dataclasses import dataclass
-from typing import Dict, List, Optional
+from typing import List, Optional
 
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
@@ -85,14 +81,9 @@ async def save(user_id: str, word: str, meaning: str, *, active: bool = True) ->
 
 
 async def entries(user_id: str, *, active_only: bool = True) -> List[Entry]:
-    """The dictionary of the owner: the table first; an old memory row is added only for a word the table does not know."""
+    """The dictionary of the owner, in the order the words were written."""
     table = await asyncio.to_thread(_list_sync, user_id)
-    by_word: Dict[tuple, Entry] = {(e.user_id, e.word): e for e in table}
-    for old in await _legacy(user_id):
-        by_word.setdefault((old.user_id, old.word), old)
-    out = [e for e in by_word.values() if e.is_active or not active_only]
-    out.sort(key=lambda e: (e.id <= 0, e.id))
-    return out
+    return [e for e in table if e.is_active or not active_only]
 
 
 async def facts(user_id: str, max_results: int = 40) -> List[str]:
@@ -114,21 +105,3 @@ async def save_from_fact(user_id: str, fact: str, key: str = "") -> Optional[boo
         logger.warning("codeword not written: the fact does not read as «word = meaning»")
         return None
     return await save(user_id, e.word, e.meaning)
-
-
-# ── legacy ── (removed with step 4 of #418) ─────────────────────────────────────────────────────────────────────
-
-async def _legacy(user_id: str) -> List[Entry]:
-    try:
-        from core.repos.memory_repo import _repo as _mem_repo
-        mems = await _mem_repo.find_by_category(CATEGORY, is_current=True, user_id=user_id, page_size=200)
-    except Exception as e:  # noqa: BLE001
-        logger.error("codewords legacy read failed: %s", type(e).__name__)
-        return []
-    out: List[Entry] = []
-    for i, m in enumerate(mems or []):
-        e = split_fact(m.fact or "", m.key or m.related_to or "")
-        if e is not None:
-            e.user_id, e.id = getattr(m, "user_id", "") or user_id or "", -(i + 1)
-            out.append(e)
-    return out

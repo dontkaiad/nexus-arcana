@@ -21,6 +21,7 @@ from core.props import _date, _select, _title
 from core.tz_change import TzChange, change_user_tz, tz_change_reply
 from core.tz_display import explicit_offset, origin_note, reinterpret, with_origin, zone_label
 from nexus.repos.pg_tasks_repo import PgTasksRepo
+from tests._legacy_rows import guard_off
 
 REPO = Path(__file__).resolve().parent.parent
 OWNER = "test-tz-change-a"
@@ -416,7 +417,7 @@ def test_migration_backfills_old_rows_with_the_zone_of_their_owner():
     spec = importlib.util.spec_from_file_location("tz_origin_mig", REPO / "alembic/versions/d4f6a8c0e2b3_tz_offset_origin.py")
     mig = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mig)
-    with get_engine().begin() as c:
+    with get_engine().begin() as c, guard_off(c):
         c.execute(text("INSERT INTO memories (fact_text, key_name, user_id) VALUES ('5', 'tz_1', :a), ('abc', 'tz_2', :b)"),
                   {"a": OWNER, "b": OWNER_B})
         sid = c.execute(text("SELECT id FROM task_status WHERE code='Not started'")).scalar()

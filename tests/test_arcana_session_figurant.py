@@ -33,22 +33,19 @@ async def test_figurant_dictionary_builds_block():
 
 
 @pytest.mark.asyncio
-async def test_figurant_dictionary_reads_old_memory_rows_until_the_move_and_the_table_wins():
+async def test_figurant_dictionary_ignores_a_removed_word_and_the_old_memory_category():
     import core.memory as mem
     from core import codewords
-    old = [_fig("корабль = старое значение", "корабль"), _fig("лодка = чайка", "лодка")]
-    with patch("core.repos.memory_repo._repo.find_by_category", AsyncMock(return_value=old)):
-        assert sorted(await mem.get_figurant_facts("u")) == ["корабль = старое значение", "лодка = чайка"]
-        await codewords.save("u", "корабль", "новое значение")                       # a newer write wins
-        await codewords.save("u", "лодка", "чайка", active=False)                    # removed: hides the old row
-        assert await mem.get_figurant_facts("u") == ["корабль = новое значение"]
+    await codewords.save("u", "лодка", "чайка")
+    await codewords.save("u", "корабль", "новое значение")
+    await codewords.save("u", "лодка", "чайка", active=False)                    # removed from the dictionary
+    assert await mem.get_figurant_facts("u") == ["корабль = новое значение"]
 
 
 @pytest.mark.asyncio
 async def test_figurant_dictionary_empty_when_no_rows():
     import core.memory as mem
-    with patch("core.repos.memory_repo._repo.find_by_category", AsyncMock(return_value=[])):
-        assert await mem.get_figurant_dictionary("u-none") == ""
+    assert await mem.get_figurant_dictionary("u-none") == ""
 
 
 @pytest.mark.asyncio
