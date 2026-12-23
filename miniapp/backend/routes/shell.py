@@ -18,6 +18,7 @@ from arcana.repos.pg_rituals_repo import PgRitualsRepo
 from arcana.repos.pg_sessions_repo import PgSessionsRepo
 from arcana.repos.pg_works_repo import PgWorksRepo
 from core import memory_inbox
+from core.memory_mcp_scope import EXCLUDED_KEY_PREFIXES
 from core.booking.repo import list_bookings
 from core.repos import pg_cats_repo, pg_people_repo
 from core.repos.pg_memory_repo import PgMemoryRepo
@@ -45,6 +46,8 @@ _rituals = PgRitualsRepo()
 _clients = PgClientsRepo()
 _grimoire = PgGrimoireRepo()
 _memory = PgMemoryRepo()
+# budget rows and goals are shown in Деньги, not among the facts
+_MONEY_KEYS = ("income_", "постоянно_", "разовый_", "лимит_", "цель_") + EXCLUDED_KEY_PREFIXES
 _notes = PgNotesRepo()
 
 _CLOSED_WORK = ("done", "archived")
@@ -279,8 +282,10 @@ async def get_day(mode: str = Query("nexus", pattern="^(nexus|arcana)$"), tg_id:
 
 async def _facts(user_id: str) -> list:
     """Current facts of Память, without budget lines (those live in Деньги)."""
-    rows = await _safe(_memory.find_recent(is_current=True, user_id=user_id, page_size=5000), [])
-    return [m for m in rows if m.fact and m.review_status != "rejected" and not (m.category or "").startswith("💰")]
+    if not user_id:
+        return []
+    rows = await _safe(_memory.find_current(user_id, page_size=5000), [])
+    return [m for m in rows if not (m.key or "").lower().startswith(_MONEY_KEYS)]
 
 
 @router.get("/sections")
