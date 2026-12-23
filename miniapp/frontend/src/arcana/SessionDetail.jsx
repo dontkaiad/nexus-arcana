@@ -185,7 +185,6 @@ function VerdictRow({ s, current, busy, onPick }) {
             border: `1px solid ${active ? b.c : b.c + "44"}`,
             color: b.c, fontSize: fs(12), fontWeight: 500,
             cursor: busy ? "progress" : "pointer", opacity: busy ? 0.6 : 1,
-            backdropFilter: "blur(10px)",
           }}>{b.ic} {b.lbl}</div>
         );
       })}
@@ -617,7 +616,6 @@ export function VerifyButtons({ s, id, path, action, options, onDone }) {
               fontWeight: 500,
               cursor: busy ? "progress" : "pointer",
               opacity: busy ? 0.6 : 1,
-              backdropFilter: "blur(10px)",
             }}
           >
             {b.label}

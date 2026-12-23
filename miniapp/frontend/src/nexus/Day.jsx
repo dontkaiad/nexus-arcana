@@ -1,6 +1,7 @@
 // Nexus: «Мой день» and the streak card.
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { useApi } from "../hooks/useApi";
+import { rememberOwnerOffset } from "../sky/ownerClock.js";
 import { adaptToday } from "../adapters";
 import { apiPost } from "../api";
 import { CloudSun, Flame as LucideFlame, RefreshCw } from "lucide-react";
@@ -196,6 +197,8 @@ function StreakAchievedCard({ current, best, lastDateIso, todayIso, onClick }) {
 export function NxDay({ s, openTask, navigate, openStreaks }) {
   const [done, setDone] = useState({});
   const { data, loading, error, refetch } = useApi('/api/today');
+  // the sky takes the owner's time zone from here instead of asking again
+  useEffect(() => { rememberOwnerOffset(data?.tz_offset); }, [data]);
   // wave6.5: погода (календарь стриков теперь только в StreaksSheet)
   const weatherApi = useApi('/api/weather');
 
@@ -279,7 +282,7 @@ export function NxDay({ s, openTask, navigate, openStreaks }) {
       </div>
 
       {t.adhdTip && (
-        <div className="tip">
+        <div className="tip glass">
           <div className="tip-h">
             <span>🦋 СДВГ-совет</span>
             <RefreshCw size={15} style={{ cursor: "pointer", opacity: 0.6 }} onClick={async () => { try { await apiPost("/api/today/refresh-tip"); refetch(); } catch (_) {} }} />

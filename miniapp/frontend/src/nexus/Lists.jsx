@@ -198,7 +198,7 @@ export function NxLists({ s }) {
             )}
             {/* Локальный FAB «+» для чеклиста уровня 2:
                 prefill type=check + group=title (issue #12). */}
-            <div
+            <div className="column-right"
               onClick={() => setChecklistAddOpen(true)}
               style={{
                 position: "fixed", right: 18, bottom: 86, zIndex: 9,
@@ -549,11 +549,13 @@ export function DoneSection({ s, label, count, open, onToggle, children }) {
   return (
     <div style={{ marginTop: 6 }}>
       <div
+        className="glass"
         onClick={onToggle}
         style={{
+          marginBottom: 6, color: s.text,
           display: "flex", justifyContent: "space-between", alignItems: "center",
-          padding: "8px 4px", cursor: "pointer",
-          fontSize: fs(13), color: s.tS, fontWeight: 500,
+          padding: "10px 14px", cursor: "pointer",
+          fontSize: fs(13), fontWeight: 500,
         }}
       >
         <span>✅ {label} ({count})</span>

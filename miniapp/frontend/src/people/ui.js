@@ -1,6 +1,5 @@
-// Общие мелочи раздела «Люди». Масштаб шрифта = FS из theme.js (держать в синхроне).
-export const FS = 1.2
-export const fs = (n) => Math.round(n * FS)
+// Общие мелочи раздела «Люди». Масштаб шрифта и нижняя граница — из theme.js.
+export { fs } from '../theme.js'
 
 // Порядок и подписи групп фактов: important первым (как отдаёт API).
 export const TYPE_META = {
@@ -45,17 +44,6 @@ const _lum = (hex) => {
 }
 export const isDay = (s) => _lum(s.text) < 0.35
 export const redText = (s) => (isDay(s) ? '#8a2a1e' : '#ffa592')
-
-// Подложка оверлея «Люди». Днём небо идёт от тёмно-бирюзового к светлому, и тёмный текст на верхней половине
-// выходил <4.5:1 — поэтому днём градиент разбавлен белым (текст читается на любой высоте), ночью небо уже тёмное.
-const _mix = (hex, k) => {
-  const m = /^#?([0-9a-f]{6})$/i.exec(hex || '')
-  if (!m) return hex
-  return '#' + [0, 2, 4].map((i) => Math.round(parseInt(m[1].slice(i, i + 2), 16) * (1 - k) + 255 * k).toString(16).padStart(2, '0')).join('')
-}
-export const overlayBg = (s) => (isDay(s)
-  ? `linear-gradient(180deg, ${_mix(s.warm, 0.62)} 0%, ${_mix(s.glow, 0.6)} 55%, ${_mix(s.base, 0.35)} 100%)`
-  : `linear-gradient(180deg, ${s.deep} 0%, ${s.mid} 25%, ${s.warm} 55%, ${s.glow} 75%, ${s.base} 100%)`)
 
 // Главная кнопка: белый текст на s.acc даёт ~3.4:1 — днём берём тёмный акцент, ночью тёмный текст на светлом акценте.
 export const primaryColors = (s) => (isDay(s) ? { background: '#3d6a55', color: '#fff' } : { background: s.acc, color: '#08110e' })

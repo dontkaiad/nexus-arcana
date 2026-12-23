@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react'
 import { Header } from '../people/PersonCard'
 import { Btn, Chip, Note } from '../people/parts'
-import { fs, overlayBg, plural, redText } from '../people/ui'
+import { fs, plural, redText } from '../people/ui'
 import CatAvatar from './CatAvatar'
 import CatCard from './CatCard'
 import CatForm from './CatForm'
@@ -34,7 +34,7 @@ export default function CatsTab({ s, Sheet, onClose, onChanged, initialId }) {
     <div style={{
       position: 'fixed', inset: 0, zIndex: 60, overflowY: 'auto', overflowX: 'hidden', WebkitOverflowScrolling: 'touch',
       padding: '10px 14px calc(env(safe-area-inset-bottom, 0px) + 24px)',
-      background: overlayBg(s),
+      
     }}>
       {view.name === 'card' && <CatCard s={s} Sheet={Sheet} id={view.id} onBack={back} onChanged={onChanged} />}
       {view.name === 'general' && <GeneralFacts s={s} onBack={back} onChanged={onChanged} />}

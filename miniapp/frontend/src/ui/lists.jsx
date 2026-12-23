@@ -262,7 +262,6 @@ export function SearchInput({ s, value, onChange, placeholder }) {
         borderRadius: 12,
         border: `1px solid ${s.brd}`,
         padding: "8px 12px",
-        backdropFilter: "blur(10px)",
       }}
     >
       <Search size={fs(14)} color={s.tS} />

@@ -45,7 +45,7 @@ export function WorkSheet({ s, work, onClose }) {
     <div style={{
       flex: 1, minWidth: 0, padding: "8px 10px",
       background: s.card, border: `1px solid ${s.brd}`,
-      borderRadius: 10, backdropFilter: "blur(10px)", textAlign: "center",
+      borderRadius: 10, textAlign: "center",
     }}>
       <div style={{ fontSize: fs(10), color: s.tM, marginBottom: 2, textTransform: "uppercase", letterSpacing: 0.4 }}>{label}</div>
       <div style={{ fontSize: fs(13), color: s.text, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{value}</div>
@@ -110,7 +110,7 @@ export function WorkSheet({ s, work, onClose }) {
           style={{
             display: "flex", alignItems: "center", gap: 12, padding: "12px 14px",
             background: s.card, border: `1px solid ${s.brd}`, borderRadius: 12,
-            backdropFilter: "blur(10px)", cursor: "pointer", color: s.text,
+            cursor: "pointer", color: s.text,
           }}
         >
           <span style={{ display: "flex" }}>
@@ -151,7 +151,7 @@ export function WorkSheet({ s, work, onClose }) {
           style={{
             display: "flex", alignItems: "center", gap: 12, padding: "12px 14px",
             background: s.card, border: `1px solid ${s.brd}`, borderRadius: 12,
-            backdropFilter: "blur(10px)", cursor: "pointer", color: s.text,
+            cursor: "pointer", color: s.text,
           }}
         >
           <span style={{ display: "flex" }}>

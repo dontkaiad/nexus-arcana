@@ -1,6 +1,7 @@
 // Arcana: the day screen.
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { useApi } from "../hooks/useApi";
+import { rememberOwnerOffset } from "../sky/ownerClock.js";
 import { adaptArcanaToday } from "../adapters";
 import { CloudSun } from "lucide-react";
 import { H } from "../theme.js";
@@ -19,6 +20,8 @@ export function ArDay({ s, openClient, navigate, openMoonPhases }) {
   const [cashSheet, setCashSheet] = useState(false);
   const pnlApi = useApi('/api/arcana/finance/pnl');
   const { data, loading, error, refetch } = useApi('/api/arcana/today');
+  // the sky takes the owner's time zone from here instead of asking again
+  useEffect(() => { rememberOwnerOffset(data?.tz_offset); }, [data]);
   const weatherApi = useApi('/api/weather');
   // «Встречи» для подписи = клиентские сессии (не триплеты, без self), #163
   const rawSessions = data?.client_sessions_today ?? 0;

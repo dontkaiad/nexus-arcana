@@ -69,7 +69,7 @@ export const PrioDot = ({ s, prio }) => {
 };
 
 export const SectionLabel = ({ s, children, meta, action }) => (
-  <div className="section-h">
+  <div className="section-h glass">
     <span>{children}</span>
     {meta && <span className="meta">{meta}</span>}
     {action && <span>{action}</span>}
@@ -93,6 +93,7 @@ export const Empty = ({ s, text, chill, emoji, title }) => {
   if (!isLoading) {
     return (
       <div
+        className="glass"
         style={{
           textAlign: "center",
           padding: "18px 12px",
@@ -117,6 +118,7 @@ export const Empty = ({ s, text, chill, emoji, title }) => {
   const coreInner = isDayMode ? "#fff2c8" : "#eef4ff";
   return (
     <div
+      className="glass"
       style={{
         display: "flex",
         flexDirection: "column",
@@ -218,6 +220,7 @@ export const ErrorBox = ({ s, error, refetch }) => (
 
 export const FAB = ({ s, onClick }) => (
   <div
+    className="column-right"
     onClick={onClick}
     style={{
       // wave5.4: fixed + safe-area-inset; wave8.7: glass-стиль с акцентной рамкой
@@ -228,14 +231,13 @@ export const FAB = ({ s, onClick }) => (
       height: 56,
       borderRadius: 28,
       background: `${s.acc}dd`,
-      color: "#fff",
+      color: s.on,
       display: "flex",
       alignItems: "center",
       justifyContent: "center",
       cursor: "pointer",
       zIndex: 50,
       boxShadow: `0 4px 16px ${s.acc}66`,
-      backdropFilter: "blur(12px)",
       border: `1px solid ${s.acc}88`,
     }}
   >
@@ -246,7 +248,6 @@ export const FAB = ({ s, onClick }) => (
 export const Sheet = ({ s, open, onClose, title, children }) => {
   if (!open) return null;
   const isDayMode = s.text && parseInt(s.text.slice(1, 3), 16) < 0x80;
-  const sheetBorder = isDayMode ? "rgba(255,255,255,0.6)" : "rgba(180,188,215,0.3)";
   const sheetShadow = isDayMode ? "0 -8px 48px rgba(60,80,70,0.15)" : "0 -8px 48px rgba(0,0,0,0.6)";
   return (
     <div
@@ -260,22 +261,8 @@ export const Sheet = ({ s, open, onClose, title, children }) => {
       }}
       onClick={onClose}
     >
-      <div
-        onClick={(e) => e.stopPropagation()}
-        style={{
-          width: "100%",
-          background: s.card,
-          backdropFilter: "blur(40px)",
-          WebkitBackdropFilter: "blur(40px)",
-          boxShadow: sheetShadow,
-          borderTop: `1px solid ${sheetBorder}`,
-          borderTopLeftRadius: 22,
-          borderTopRightRadius: 22,
-          padding: "14px 16px 96px",
-          maxHeight: "86%",
-          overflowY: "auto",
-        }}
-      >
+      <div className="glass sheet" onClick={(e) => e.stopPropagation()} style={{ boxShadow: sheetShadow }}>
+      <div className="sheet-body">
         <div
           style={{
             width: 36,
@@ -305,6 +292,7 @@ export const Sheet = ({ s, open, onClose, title, children }) => {
         )}
         <ErrorBoundary label="sheet" inline onBack={onClose}>{children}</ErrorBoundary>
       </div>
+      </div>
     </div>
   );
 };
@@ -321,7 +309,6 @@ export function ActionRow({ s, icon, label, onClick, destructive }) {
         background: s.card,
         border: `1px solid ${s.brd}`,
         borderRadius: 12,
-        backdropFilter: "blur(10px)",
         cursor: "pointer",
         color: destructive ? s.red : s.text,
       }}
