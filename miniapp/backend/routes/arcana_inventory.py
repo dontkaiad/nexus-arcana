@@ -20,7 +20,6 @@ from core.repos.pg_nexus_lists_repo import (
     InventoryItem,
 )
 from core.user_manager import get_user_id
-from core.bot_notify import notify_user
 
 from miniapp.backend.auth import current_user_id
 from miniapp.backend._helpers import BOT_ARCANA
@@ -256,11 +255,6 @@ async def purchase_inventory(
             cur = float(inv_item.quantity or 0)
             await _arcana_inv_repo.update(item_id, quantity=cur + float(body.qty_added))
         from html import escape as _esc
-        await notify_user(
-            tg_id,
-            f"🛒 Купила: <b>{_esc(title)}</b> — {int(round(body.price))}₽",
-            bot="arcana",
-        )
         return {
             "ok": True,
             "finance_id": fin_id,
@@ -299,11 +293,4 @@ async def depleted_inventory(
             )
             if created:
                 buy_id = created[0].get("id")
-    from html import escape as _esc
-    suffix = " → в 🛒 Покупки" if buy_id else ""
-    await notify_user(
-        tg_id,
-        f"🌚 Закончилось: <b>{_esc(title or 'расходник')}</b>{suffix}",
-        bot="arcana",
-    )
     return {"ok": True, "archived": True, "buy_id": buy_id}

@@ -905,8 +905,7 @@ def test_memory_401_without_init_data():
 # ── POST /api/memory ─────────────────────────────────────────────────────────
 
 def test_memory_create(client):
-    """#6: FAB зовёт общее ядро parse_and_store (Haiku-парс + запись) и
-    шлёт уведомление в Nexus."""
+    """#6: FAB зовёт общее ядро parse_and_store (Haiku-парс + запись); в чат ничего не пишет."""
     pas = AsyncMock(return_value={
         "kind": "memory", "fact": "Kent = сигареты", "category": "🛒 Предпочтения",
         "key": "kent", "memory_id": "mem-id", "was_updated": False,
@@ -920,10 +919,10 @@ def test_memory_create(client):
     assert r.status_code == 200
     assert r.json() == {"ok": True, "id": "mem-id"}
     assert pas.await_args.args[0] == "Kent = сигареты"
-    assert "Запомнила" in notif.await_args.args[1]
+    notif.assert_not_awaited()
 
 
-def test_memory_create_debt_goes_to_debts_and_notifies(client):
+def test_memory_create_debt_goes_to_debts(client):
     pas = AsyncMock(return_value={
         "kind": "debt", "fact": "долг: 👤 Нюша — 5000₽", "category": "💰 Лимит",
         "key": "долг_нюша", "memory_id": None, "was_updated": False,
@@ -935,10 +934,10 @@ def test_memory_create_debt_goes_to_debts_and_notifies(client):
                AsyncMock(return_value=FAKE_USER_ID)):
         r = client.post("/api/memory", json={"text": "долг нюше 5000", "cat": None})
     assert r.status_code == 200 and r.json()["kind"] == "debt"
-    assert "долг" in notif.await_args.args[1].lower()
+    notif.assert_not_awaited()
 
 
-def test_memory_create_appearance_goes_to_the_atelier_and_notifies(client):
+def test_memory_create_appearance_goes_to_the_atelier(client):
     """#352: внешность Кай → строка в профиль стиля ателье, в Память не пишется."""
     pas = AsyncMock(return_value={
         "kind": "obraz", "fact": "не носит шляпы", "category": "🛒 Предпочтения", "key": "x", "memory_id": None,
@@ -951,7 +950,21 @@ def test_memory_create_appearance_goes_to_the_atelier_and_notifies(client):
         r = client.post("/api/memory", json={"text": "я не ношу шляпы", "cat": None})
     assert r.status_code == 200
     assert r.json() == {"ok": True, "id": None, "kind": "obraz", "section": "wear_rules"}
-    assert "ателье" in notif.await_args.args[1] and "Правила ношения" in notif.await_args.args[1]
+    notif.assert_not_awaited()
+
+
+def test_memory_create_that_changed_an_older_fact_still_asks(client):
+    """A question with buttons is not a confirmation: it goes to the chat."""
+    pas = AsyncMock(return_value={
+        "kind": "memory", "fact": "Тучка весит 5 кг", "old_fact": "Тучка весит 4 кг", "outcome": "replace", "proposal_id": 7,
+        "category": "🐾 Коты", "key": "x", "memory_id": "mem-id", "was_updated": True, "debt_name": "", "link": "",
+    })
+    with patch("core.memory.parse_and_store", pas), \
+         patch("miniapp.backend.routes.writes.notify_user", AsyncMock()) as notif, \
+         patch("miniapp.backend.routes.writes.get_user_id", AsyncMock(return_value=FAKE_USER_ID)):
+        r = client.post("/api/memory", json={"text": "Тучка весит 5 кг", "cat": None})
+    assert r.status_code == 200
+    assert notif.await_args.kwargs["reply_markup"]["inline_keyboard"]
 
 
 # ── PATCH /api/memory/{id} — обратимая «неактуально» (#6) ───────────────────

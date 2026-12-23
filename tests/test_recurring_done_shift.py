@@ -265,7 +265,7 @@ def test_miniapp_double_tap_reports_already_done_and_writes_nothing_twice():
         second = c.post("/api/tasks/t374/done").json()
     assert first["outcome"] == "shifted" and second["outcome"] == "already_done"
     assert env.state() == snap
-    assert env.notify.await_count == 1                        # второй тап молчит
+    env.notify.assert_not_awaited()                           # из приложения в чат не пишет ни один тап
 
 
 @freeze_time("2026-12-17 09:00:00")
