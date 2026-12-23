@@ -332,7 +332,7 @@ function AppShell() {
               {inPanel ? (
                 <section className="glass card panel">
                   <div className="top"><h2>{heading || "Расклад"}</h2><button type="button" className="x" aria-label="Закрыть" onClick={back}>×</button></div>
-                  {detail()}
+                  <div className="panel-body">{detail()}</div>
                 </section>
               ) : waiting}
             </div>

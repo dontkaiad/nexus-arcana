@@ -209,3 +209,17 @@ test('weather: the city is in the header and follows the server without a reload
   await expect(line).toContainText('Ереван')
   expect(asked.every((q) => q === '?tip=0')).toBe(true)
 })
+
+test('a sheet keeps its title and cross while the body scrolls', async ({ page }) => {
+  await open(page)
+  test.skip(!phone(), 'on the computer a task opens beside the day')
+  await page.setViewportSize({ width: 360, height: 420 })
+  await openTask(page, 'Созвон по проекту')
+  const cross = page.locator('.sheet-head').getByRole('button', { name: 'Закрыть' })
+  const before = await cross.boundingBox()
+  const moved = await page.locator('.sheet-body').evaluate((el) => { el.scrollTop = el.scrollHeight; return el.scrollTop })
+  expect(moved).toBeGreaterThan(0)
+  expect(await cross.boundingBox()).toEqual(before)
+  await cross.click()
+  await expect(page.locator('.sheet')).toHaveCount(0)
+})

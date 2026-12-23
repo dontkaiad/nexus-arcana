@@ -184,34 +184,14 @@ export const Sheet = ({ s, open, onClose, title, children, managed }) => {
         onClick={onClose}
       >
         <div className="glass sheet" {...swipe} onClick={(e) => e.stopPropagation()} style={{ boxShadow: sheetShadow }}>
+        <div className="sheet-head">
+          <div className="grab" />
+          <div className="line-h">
+            {title && <span className="page-title">{title}</span>}
+            <button type="button" aria-label="Закрыть" onClick={onClose}><X size={fs(20)} /></button>
+          </div>
+        </div>
         <div className="sheet-body">
-          <div
-            style={{
-              width: 36,
-              height: 4,
-              borderRadius: 2,
-              background: s.brd,
-              margin: "0 auto 14px",
-            }}
-          />
-          {title && (
-            <div
-              style={{
-                display: "flex",
-                justifyContent: "space-between",
-                alignItems: "center",
-                marginBottom: 14,
-              }}
-            >
-              <span className="page-title">{title}</span>
-              <span
-                onClick={onClose}
-                style={{ color: s.tS, cursor: "pointer", display: "flex" }}
-              >
-                <X size={fs(20)} />
-              </span>
-            </div>
-          )}
           <ErrorBoundary label="sheet" inline onBack={onClose}>{children}</ErrorBoundary>
         </div>
         </div>

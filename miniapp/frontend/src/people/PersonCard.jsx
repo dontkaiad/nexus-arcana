@@ -316,7 +316,7 @@ const iconBtn = (c) => ({
 
 export function Header({ s, onBack, title, right, sub }) {
   return (
-    <div style={{ display: 'flex', alignItems: 'center', gap: 4, minHeight: 48 }}>
+    <div className="win-head" style={{ display: 'flex', alignItems: 'center', gap: 4, minHeight: 48 }}>
       {onBack && <div onClick={onBack} style={{ width: 44, height: 44, marginLeft: -10, display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}>
         <ArrowLeft size={fs(20)} color={s.text} />
       </div>}
