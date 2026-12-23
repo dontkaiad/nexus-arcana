@@ -457,7 +457,8 @@ def test_the_shelf_itself_is_the_same_with_and_without_the_block():
     assert ids(without) == ids(with_block) and "also_found" not in without.json()
 
 
-@pytest.mark.parametrize("q", ["придумай мне ужин", "как со мной общаться", "что у меня с работой", "что я не ем"])
+@pytest.mark.parametrize("q", ["придумай мне ужин", "как со мной общаться", "что у меня с работой", "что я не ем", "где я живу",
+                               "что посоветовать на завтрак"])
 def test_a_question_of_topic_words_only_has_no_block_and_the_same_answer(q):
     k = me()
     on = ins("аллергия на кедр", "food", "allergies", person_id=k)
@@ -467,6 +468,7 @@ def test_a_question_of_topic_words_only_has_no_block_and_the_same_answer(q):
     ins("ужин с коллегами не любит обсуждать работу", "work", "dislikes", person_id=k, category="💼 Работа")
     ins("общаться с заказчиком лучше письмами", "work", "skills", person_id=k, category="💼 Работа")
     ins("не ест перед сном, сон важнее", "health", "sleep", person_id=k, category="🏥 Здоровье")
+    ins("лучше всего живу за городом, посоветовать могу только дачу", "interests", "general", person_id=k)
     r = post({"query": q})
     assert r.status_code == 200 and "also_found" not in r.json(), q
     assert set(r.json()) == {"note", "owner", "blocks"}
@@ -506,6 +508,14 @@ def test_the_block_obeys_the_same_closing_as_the_shelf(monkeypatch):
     with get_engine().begin() as c:                          # замочек владелицы закрывает и этот блок
         c.execute(text("UPDATE memories SET locked = true WHERE id = :i"), {"i": ok})
     assert "also_found" not in post({"query": "переезд в Тучкоград"}).json()
+
+
+def test_the_owners_own_agent_sees_a_locked_fact_in_the_block_as_on_the_shelf():
+    k, home, plan = _move_plans()
+    with get_engine().begin() as c:
+        c.execute(text("UPDATE memories SET locked = true WHERE id = :i"), {"i": plan})
+    r = post({"query": "что говорили про переезд в Тучкоград"})
+    assert ids(r) == [home] and also(r) == [plan]
 
 
 def test_structured_section_read_leaves_the_rest_of_the_topic_to_the_block():

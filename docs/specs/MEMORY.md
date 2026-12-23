@@ -269,7 +269,7 @@ vector, no model.
   question words and the verbs of a question are dropped). Full-text search only (the vector is not computed on this path, no model);
   at most `ALSO_LIMIT` (10) facts, best match first, no repeats of the shelf. A question made of topic words only («придумай ужин»,
   «как со мной общаться») has no words left: no block, the answer is the same as before. A named person or cat is read as a whole
-  card, so it has no block. The same filters and `scope.sql` apply: a closed topic and a locked fact do not come out here either.
+  card, so it has no block. The same filters and `scope.sql` apply as on the shelf: a closed topic does not come out here, and the owner's lock hides a fact from a foreign agent only (the owner's own agent ignores it, as on the shelf).
 - Every query carries the common read filters and `scope.sql`, so a closed topic does not come out by the question, the structure
   or the map.
 
