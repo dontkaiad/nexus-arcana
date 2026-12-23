@@ -124,6 +124,53 @@ def fetch(user_id: str, subject: Subject, scope, topics: Optional[Sequence[str]]
     return out
 
 
+ALSO_LIMIT = 10                      # «ещё нашлось»: не больше десяти фактов вне прочитанной полки
+
+
+def also_found(user_id: str, scope, words: Sequence[str], hint, *, only: Optional[str] = None,
+               limit: int = ALSO_LIMIT) -> List[ShelfFact]:
+    """Факты владельца с ДРУГИХ полок, подходящие под предмет вопроса (#477): «переезд в Европу» читает полку «Быт», а факт про
+    Европу лежит в «Работа → планы». Только полнотекстовый поиск (FTS): вектор на этом пути не считается, модель не вызывается.
+    Слова темы («переезд», «ужин») совпадением не считаются — ищутся остальные слова вопроса; нет остальных слов → пусто.
+    Прочитанная полка (темы вопроса, а при структурном запросе — один раздел) не повторяется. Права те же, что у полки:
+    фильтры чтения и условие области подмешаны в запрос, закрытое не выходит."""
+    from core import memory_search as ms
+    from core import query_parse
+    extra = query_parse.subject_words(words, hint)
+    tsq = ms.fts_query(" ".join(extra))
+    if not tsq or not (hint.topics or only):
+        return []
+    params: dict = {"uid": user_id, "tsq": tsq, "n": int(limit)}
+    cond = _subject_sql(Subject("self"), params) + scope.sql(params, user_id)
+    if only:                                                  # прочитан один раздел: остальное той же темы — другая полка
+        params["only"] = only
+        cond += " AND COALESCE(t.code, '') || '.' || COALESCE(s.code, '') <> :only"
+    else:
+        params["tops"] = list(hint.topics)
+        cond += " AND (t.code IS NULL OR t.code <> ALL(CAST(:tops AS text[])))"
+    sql = sa.text(f"""
+        SELECT memories.id, memories.fact_text, t.code AS tcode, t.sort AS tsort, s.code AS scode, s.name AS sname,
+               s.sort AS ssort, k.code AS kind, memories.offer_unasked AS offer
+        FROM memories CROSS JOIN to_tsquery('russian', :tsq) q
+        LEFT JOIN memory_sections s ON s.id = memories.section_id
+        LEFT JOIN memory_topics t ON t.id = s.topic_id
+        LEFT JOIN memory_section_kinds k ON k.id = s.kind_id
+        WHERE memories.user_id = :uid AND memories.fts @@ q AND {ms._FILTERS_SQL} {cond}
+        ORDER BY ts_rank(memories.fts, q) DESC, memories.id DESC
+        LIMIT :n
+    """)
+    try:
+        with get_engine().connect() as conn:
+            rows = conn.execute(sql, params).all()
+    except Exception as e:  # noqa: BLE001 — только тип: текст ошибки SQLAlchemy несёт параметры
+        logger.warning("memory also_found failed: %s", exc_name(e, True))
+        return []
+    return [ShelfFact(id=int(r.id), text=r.fact_text, topic=r.tcode, section=r.scode, section_name=r.sname or "без раздела",
+                      kind=r.kind or "fact", never_cut=False,
+                      order=(r.tsort if r.tsort is not None else 10 ** 6, r.ssort if r.ssort is not None else 10 ** 6),
+                      offer_unasked=bool(r.offer)) for r in rows]
+
+
 def asked_sections(subject: Subject, hint, types: Sequence[str] = ()) -> List[str]:
     """Спрошенные разделы в виде «тема.раздел» (для человека тема — «person», для кота — код темы кота)."""
     asked: List[str] = []

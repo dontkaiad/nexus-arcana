@@ -411,6 +411,7 @@ class Result:
     groups: List[Group] = field(default_factory=list)
     unknown_name: str = ""
     shelf: bool = False       # ответ прочитан полкой по разделам (route == "shelf")
+    also: List[Hit] = field(default_factory=list)   # «ещё нашлось» (#477): совпадения по словам вопроса вне прочитанной полки
 
     @property
     def hits(self) -> List[Hit]:
@@ -561,6 +562,15 @@ def _shelf_groups(user_id: str, plan, scope, query: str) -> List[Group]:
     return groups
 
 
+def also_hits(user_id: str, scope, words, hint, only: Optional[str] = None) -> List[Hit]:
+    """«Ещё нашлось» (#477) как попадания с темой и разделом: общий код для MCP и всего, что читает полку."""
+    from core import memory_shelf as shelf
+    found = shelf.also_found(user_id, scope, words, hint, only=only)
+    loaded = _load([f.id for f in found])
+    return [Hit(memory_id=f.id, score=0.0, memory=loaded[f.id], topic=f.topic, section=f.section, section_name=f.section_name)
+            for f in found if f.id in loaded]
+
+
 async def _shelf_result(plan, user_id: str, scope, query: str) -> Optional[Result]:
     """Тема и субъект известны → полка по разделам (#467); иначе None, и поиск идёт как раньше.
     Владелец: нужна тема (без темы — гибрид внутри моих фактов). Человек и кот: вся карточка, если вопрос не про тип без темы
@@ -580,8 +590,11 @@ async def _shelf_result(plan, user_id: str, scope, query: str) -> Optional[Resul
     groups = await asyncio.to_thread(_shelf_groups, user_id, plan, scope, query)
     if not groups:
         return None
+    also: List[Hit] = []
+    if own:                                              # чужая карточка читается целиком: «другой полки» у неё нет
+        also = await asyncio.to_thread(also_hits, user_id, scope, query_parse.tokens(query), hint)
     return Result(route="shelf", kind="facts", subject="self" if own else plan.subject, types=plan.types, groups=groups,
-                  shelf=True)
+                  shelf=True, also=also)
 
 
 async def answer(query: str, user_id: str = "", scope: str = "", k: int = DEFAULT_K,

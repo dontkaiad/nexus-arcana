@@ -152,6 +152,20 @@ def _shelf_blocks(user_id: str, res, scope: TrustedScope) -> List[Dict[str, Any]
     return out
 
 
+def build_also(res, scope: TrustedScope) -> List[Dict[str, Any]]:
+    """«Ещё нашлось» (#477): факты владельца с других полок, подходящие под предмет вопроса; с темой и разделом. Пусто — ключа в
+    ответе нет, ответ тот же, что раньше. Страховка поверх SQL: закрытая категория не выходит."""
+    out: List[Dict[str, Any]] = []
+    for h in getattr(res, "also", None) or []:
+        m = h.memory
+        if m is None or not scope.category_open(m.category):
+            continue
+        f = _fact(m)
+        f.update(topic=h.topic, section=h.section, section_name=h.section_name)
+        out.append(f)
+    return out[:memory_shelf.ALSO_LIMIT]
+
+
 def build_blocks(user_id: str, res, scope: TrustedScope, limit: int = MAX_FACTS) -> List[Dict[str, Any]]:
     """Результат поиска → блоки «о ком». Не более `limit` фактов суммарно (полка — без лимита, см. `_shelf_blocks`). Страховка
     поверх SQL-фильтра: факт, чья категория вне открытого списка, не выходит в любом случае."""
@@ -282,8 +296,14 @@ async def _structured(user_id: str, scope: TrustedScope, body: SearchBody) -> me
         groups.append(memory_search.Group(person_id=sub.id if sub.kind == "person" else None,
                                           cat_id=sub.id if sub.kind == "cat" else None, hits=hits, truncated=read.truncated))
     kind = "facts" if any(g.hits for g in groups) else "none"
+    also: List[memory_search.Hit] = []
+    if len(subjects) == 1 and subjects[0].kind == "self" and body.query:        # другая полка есть только у владельца
+        hint = query_parse.TopicHint(topics=(body.topic,) if body.topic else ())
+        if not hint.topics:
+            hint = query_parse.detect_topic(body.query, words)
+        also = await asyncio.to_thread(memory_search.also_hits, user_id, scope, words, hint, only)
     return memory_search.Result(route="shelf", kind=kind, subject="self" if subjects[0].kind == "self" else "person",
-                                groups=groups, shelf=True)
+                                groups=groups, shelf=True, also=also)
 
 
 @router.post("/mcp/memory/search", dependencies=[Depends(mcp_memory_gate)])
@@ -302,13 +322,17 @@ async def mcp_memory_search(body: SearchBody, tg_id: int = Depends(current_user_
         else:
             res = await memory_search.answer(body.query, user_id=user_id, k=MAX_FACTS, do_rerank=False, topics=scope, shelves=True)
         blocks = await asyncio.to_thread(build_blocks, user_id, res, scope)
+        also = await asyncio.to_thread(build_also, res, scope)
         owner = await get_whereabouts(tg_id, user_id)
     except HTTPException:
         raise
     except Exception as e:  # noqa: BLE001 — в журнал только тип: текст ошибки может нести слова запроса
         logger.warning("mcp memory search failed: %s", type(e).__name__)
         raise HTTPException(status_code=503, detail={"code": "search_failed", "message": "search is unavailable"})
-    return {"note": NOTE, "owner": owner, "blocks": blocks}
+    out: Dict[str, Any] = {"note": NOTE, "owner": owner, "blocks": blocks}
+    if also:
+        out["also_found"] = also
+    return out
 
 
 @router.post("/mcp/memory/bootstrap", dependencies=[Depends(mcp_memory_gate)])

@@ -125,3 +125,17 @@ def test_structured_requires_person_and_type():
     assert plan("что не любит сёма").structured            # тёзки тоже структурны (два блока)
     assert not plan("что я не ем").structured              # «я» → гибрид внутри моих фактов
     assert not plan("номер квартиры").structured
+
+
+@pytest.mark.parametrize("q,left", [
+    ("переезд в Европу", ["европу"]),
+    ("придумай мне ужин", []),
+    ("как со мной общаться", []),
+    ("что говорили про переезд в Тучкоград ради работы", ["тучкоград"]),
+    ("где я живу", []),
+    ("как мне лучше работать", []),
+    ("что посоветовать на завтрак", []),
+])
+def test_subject_words_drop_the_topic_and_the_question(q, left):
+    w = qp.tokens(q)
+    assert qp.subject_words(w, qp.detect_topic(q, w)) == left

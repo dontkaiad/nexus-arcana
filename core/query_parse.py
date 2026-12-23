@@ -255,6 +255,33 @@ def _is_self(words: Sequence[str]) -> bool:
     return any(w in _SELF_VERBS for w in ws) and any(x in _NEG for x in ws)
 
 
+def _known(w: str) -> bool:
+    """Слово самого вопроса: вопросительное, глагол, тип факта, слово темы. Не имя и не предмет вопроса."""
+    return (w in _QUERY_WORDS or w in _SELF_WORDS or w in _NEG
+            or _has(_LIKE_STEM + _EAT_STEM + _HATE_STEM + _IMPORTANT_HARD + _IMPORTANT_SOFT, [w])
+            or w in _SELF_VERBS or len(w) < 2 or _topic_word(w))
+
+
+# глаголы и предлоги пересказа вопроса: «что говорили про переезд ради работы» — предмет тут не они
+_ASK_FILLER = {"говорили", "говорил", "говорила", "говорю", "говорит", "обсуждали", "обсуждали", "писали", "писал", "писала",
+               "ради", "насчет", "насчёт", "поводу", "касательно", "рассказывала", "рассказывал", "упоминала", "упоминал",
+               "лучше", "хуже", "живу", "живет", "живёт", "живешь", "живёшь", "жить", "посоветовать", "подсказать", "сказать",
+               "рассказать", "помнишь", "знаешь", "делать", "сделать", "нужен", "нужна", "нужно", "надо", "хочется"}
+
+
+def subject_words(words: Sequence[str], hint: "TopicHint") -> List[str]:
+    """О чём вопрос, кроме слов темы (#477): «переезд в Европу» → [«европу»], «придумай ужин» → []. Слова темы («переезд», «ужин»,
+    «общаться»), вопросительные слова и глаголы вопроса предмета не несут: по ним полка уже прочитана."""
+    comm = "communication" in hint.topics
+    out: List[str] = []
+    for w in words:
+        if _known(w) or w in _ASK_FILLER or (comm and (_COMM_RX.search(w) or _COMM_VERB.search(w) or _COMM_WITH_ME.search(w))):
+            continue
+        if w not in out:
+            out.append(w)
+    return out
+
+
 def parse(
     query: str,
     resolve: Callable[[List[str]], List[Dict]],
@@ -270,11 +297,6 @@ def parse(
         types = ()
 
     # кандидаты в имена: всё, что не слово вопроса / глагол / тип
-    def _known(w: str) -> bool:
-        return (w in _QUERY_WORDS or w in _SELF_WORDS or w in _NEG
-                or _has(_LIKE_STEM + _EAT_STEM + _HATE_STEM + _IMPORTANT_HARD + _IMPORTANT_SOFT, [w])
-                or w in _SELF_VERBS or len(w) < 2 or _topic_word(w))
-
     cand = [w for w in words if not _known(w)]
     hint = detect_topic(query, words)
 
