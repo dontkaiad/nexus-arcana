@@ -889,8 +889,29 @@ Rules for the screen (to discuss before it is built): one list, newest or oldest
 decided in place and the counter drops at once; a decided card stays reachable for an undo (the `decided` list); the buttons of a kind come
 from the `actions` of the card, not from the client.
 
+## The old columns until they are dropped (ADR-0058 §7, #425)
+
+The old columns of `memories` stay until the last step, and the new ones (`status_id`, `subject_id`, `related_subject_id`, `fact_sources`)
+are kept in step with them. Two tools watch this, read only, no model:
+
+- **The guard** (`tests/test_memory_legacy_columns_guard.py`, counter `scripts/memory_legacy_columns.py`): the number of places that touch an
+  old column, per file and per column, is pinned in `tests/memory_legacy_columns_baseline.json`: `memories.c.<col>`, `memories.<col>`, a column in an
+  SQL statement on `memories` (its `SELECT` list too), an attribute `.<col>`, a keyword (`is_archived=True`) and a name as a quoted literal anywhere (`["category"]`, `getattr(m, "review_status", None)`, a tuple of names). Not seen: a
+  column named by a variable, `SELECT *`, a statement built from pieces (a column list kept in a constant, such as `_FACT_COLS`, or a fragment
+  glued with `%s`). The two rule fragments `core.cat_blocks.sitter_sql` and `core.memory_current.current_sql` read old columns and are not counted:
+  they are changed at the drop. A new place fails the test and names what
+  to read instead (`status_id` / `current_sql`, `subject_id`, `section_id`, `fact_sources`, `memory_proposals`). `key_name` and `related_to`
+  are not counted (what replaces them is not decided). The flags and marks no other table has (`review_status`, `is_current`, `is_archived`, `cat_block`, `merged_into`, `similar_to`, `cleanup_mark`, the mention and import columns) count in every file; the generic names (`category`, `scope`, `person_id`, `cat_id`, `source_*`) only in a file that mentions memory (the text `memor`: an import, a name). The baseline is lowered with
+  `python -m scripts.memory_legacy_columns --write` when a place goes away; a rise needs a reason in the PR.
+- **The reconciliation** (`python -m scripts.memory_reconcile`, run in the bot container): status against the flags, subject against
+  `person_id` / `cat_id` / `related_person_id`, the first source row against the source columns; numbers and «совпало / не совпало», no
+  text and no id; exit code 1 when a check does not match. Lines «инфо» (the new definition of a current fact against the old flags) are
+  numbers to read, not failures.
+
 ## Verify against code
 
+- `scripts/memory_legacy_columns.py`, `scripts/memory_reconcile.py`, `tests/test_memory_legacy_columns_guard.py`, `tests/test_memory_reconcile.py`,
+  `tests/memory_legacy_columns_baseline.json` — the guard and the reconciliation of the old columns (#425)
 - `alembic/versions/c6e8a0b2d4f7_memory_statuses_lock.py`, `core/memory_marks.py`, `core/memory_current.py`, `core/cat_blocks.py` (`sitter_sql`), `core/memory_mcp_scope.py`
   (`TopicScope.foreign`), `core/repos/pg_memory_marks_repo.py`, `miniapp/backend/routes/memory_marks.py`, `scripts/memory_status_move.py`, `tests/test_memory_lock.py` — status,
   the lock, marks (#423)
