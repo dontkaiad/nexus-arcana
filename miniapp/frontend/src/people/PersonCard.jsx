@@ -1,3 +1,4 @@
+import { ErrorBox } from '../ui/primitives.jsx'
 import React, { useCallback, useEffect, useState } from 'react'
 import { ArrowLeft, Pencil } from 'lucide-react'
 import FactGroups from './FactGroups'
@@ -50,7 +51,7 @@ export default function PersonCard({ s, Sheet, id, onBack, onChanged, onStartRev
     return (
       <div>
         <Header s={s} onBack={onBack} title="" />
-        <Note s={s} color={err ? redText(s) : undefined}>{err || 'Загружаю…'}</Note>
+        {err ? <ErrorBox s={s} error={{ message: err }} refetch={load} /> : <Note s={s}>Загружаю…</Note>}
       </div>
     )
   }

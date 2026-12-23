@@ -1,3 +1,4 @@
+import { ErrorBox } from '../ui/primitives.jsx'
 import React, { useCallback, useEffect, useState } from 'react'
 import { Undo2 } from 'lucide-react'
 import { Header } from './PersonCard'
@@ -144,8 +145,9 @@ export default function ImportReview({ s, onClose }) {
                 onClick={() => { setBy(k); setOpen(null); setSure(null) }}>{label}</Btn>
             ))}
           </div>
-          {err && <Note s={s} color={redText(s)}>{err}</Note>}
+          {data && err && <Note s={s} color={redText(s)}>{err}</Note>}
           {!data && !err && <Note s={s}>Загружаю…</Note>}
+          {!data && err && <ErrorBox s={s} error={{ message: err }} refetch={() => { setErr(''); load() }} />}
           {data?.pending === 0 && !data?.cards && <Note s={s}>Проверять нечего</Note>}
           {groupRows(data, by).map((g) => (
             <div key={g.key} className="glass" style={{ padding: '10px 14px', marginBottom: 6 }}>

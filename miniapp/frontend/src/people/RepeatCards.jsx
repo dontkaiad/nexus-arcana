@@ -1,3 +1,4 @@
+import { ErrorBox } from '../ui/primitives.jsx'
 import React, { useCallback, useEffect, useState } from 'react'
 import { Undo2 } from 'lucide-react'
 import { Header } from './PersonCard'
@@ -87,7 +88,7 @@ export default function RepeatCards({ s, onClose }) {
       <Header s={s} onBack={onClose} title="Повторы"
         sub={clusters && <div style={{ fontSize: fs(11), color: s.text }}>Кластеров: {clusters.length}</div>} />
       {last && <Btn s={s} onClick={undo} disabled={busy} style={{ marginBottom: 8 }}><Undo2 size={fs(15)} /> Отменить</Btn>}
-      {err && <Note s={s} color={redText(s)}>{err}</Note>}
+      {err && (clusters ? <Note s={s} color={redText(s)}>{err}</Note> : <ErrorBox s={s} error={{ message: err }} refetch={() => { setErr(''); load() }} />)}
       {!clusters && !err && <Note s={s}>Загружаю…</Note>}
       {clusters && !clusters.length && <Note s={s}>Повторов на разбор нет</Note>}
       {clusters && tree(clusters).map((subject) => (

@@ -1,3 +1,4 @@
+import { ErrorBox } from '../ui/primitives.jsx'
 import { createPortal } from 'react-dom'
 import { Icon } from '../shell/Brain.jsx'
 import React, { useEffect, useState } from 'react'
@@ -108,7 +109,7 @@ export default function PeopleTab({ s, Sheet, onClose, onChanged, inline, titleS
           </div>
 
           {rows === null && <Note s={s}>Загружаю…</Note>}
-          {err && <Note s={s} color={redText(s)}>{err}</Note>}
+          {err && <ErrorBox s={s} error={{ message: err }} refetch={() => setTick((t) => t + 1)} />}
           {rows && rows.length === 0 && !err && <Note s={s}>{dq ? 'Никого не нашла' : 'Здесь пока пусто'}</Note>}
           {(rows || []).map((p) => {
             const n = pendingOf(p)

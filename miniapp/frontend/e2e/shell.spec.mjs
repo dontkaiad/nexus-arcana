@@ -223,3 +223,19 @@ test('a sheet keeps its title and cross while the body scrolls', async ({ page }
   await cross.click()
   await expect(page.locator('.sheet')).toHaveCount(0)
 })
+
+test('Memory: a failed load is an error with «Повторить», not an empty section', async ({ page }) => {
+  let down = true
+  await open(page)
+  await page.route(/\/api\/memory\/sections/, (route) => (down
+    ? route.fulfill({ status: 500, json: { detail: 'boom' } })
+    : route.fulfill({ json: { me: { total: 12, pending: 0 }, people: { total: 3, pending: 0 }, cats: { total: 2 }, misc: { total: 5 } } })))
+  if (phone()) await page.locator('.app-nav').getByText('Мозг').click()
+  await page.locator(phone() ? '.tile' : '.rail button', { hasText: 'Память' }).click()
+  await expect(page.getByText('Ошибка загрузки')).toBeVisible()
+  await expect(page.getByText('Карточки «Я» ещё нет.')).toHaveCount(0)
+  down = false
+  await page.getByText('Повторить').click()
+  await expect(page.getByText('Ошибка загрузки')).toHaveCount(0)
+  await expect(page.getByText('Я · 12')).toBeVisible()
+})

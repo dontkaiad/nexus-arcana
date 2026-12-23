@@ -1,4 +1,5 @@
 // Arcana: cash register and statistics sheets.
+import { ErrorBox } from '../ui/primitives.jsx'
 import { useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useApi } from "../hooks/useApi";
@@ -114,7 +115,7 @@ export function CashSheet({ s, pnl, onClose, onPaid }) {
 export function StatsSheet({ s, onClose }) {
   const [scope, setScope] = useState("all");
   const [openMonth, setOpenMonth] = useState(null);
-  const { data, loading } = useApi("/api/arcana/stats");
+  const { data, loading, error, refetch } = useApi("/api/arcana/stats");
 
   const pct = data?.[`accuracy_pct_${scope === "all" ? "overall" : scope}`] ?? 0;
   const breakdown = data?.[`breakdown_${scope === "all" ? "overall" : scope}`]
@@ -194,7 +195,8 @@ export function StatsSheet({ s, onClose }) {
                     ? Math.round(((showSess ? m.sessions_pct * m.sessions_checked : 0)
                                  + (showRit ? m.rituals_pct * m.rituals_checked : 0)) / checked)
                     : 0;
-                  return (
+                  if (error) return <ErrorBox s={s} error={error} refetch={refetch} />;
+  return (
                     <div key={m.month}
                          onClick={() => setOpenMonth(isOpen ? null : m.month)}
                          style={{ cursor: "pointer", padding: "8px 0", borderBottom: `1px solid ${s.brd}` }}>

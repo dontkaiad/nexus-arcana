@@ -12,10 +12,10 @@ function renderBoldMd(text) {
 }
 
 export function MoonPhasesSheet({ s, open }) {
-  const { data, loading, error } = useApi(open ? "/api/arcana/moon-phases?count=4" : null, [open]);
+  const { data, loading, error, refetch } = useApi(open ? "/api/arcana/moon-phases?count=4" : null, [open]);
   if (!open) return null;
   if (loading) return <Empty s={s} text="Загружаю..." />;
-  if (error) return <ErrorBox s={s} error={error} />;
+  if (error) return <ErrorBox s={s} error={error} refetch={refetch} />;
 
   const current = data?.current || {};
   const upcoming = data?.upcoming || [];

@@ -161,7 +161,8 @@ export function NxMemory({ s, openAdhd, openClientFromPeople }) {
           </div>
         </Glass>
       )}
-      {!q && section === "me" && (
+      {!q && secs.error && <ErrorBox s={s} error={secs.error} refetch={secs.refetch} />}
+      {!q && section === "me" && !secs.error && (
         secs.data?.me?.id
           ? <PersonCard key={secs.data.me.id} embedded s={s} Sheet={Sheet} id={secs.data.me.id}
               onChanged={() => { secs.refetch(); peoplePending.refetch(); }}

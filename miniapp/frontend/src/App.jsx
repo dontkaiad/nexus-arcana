@@ -119,7 +119,7 @@ function AppShell() {
   const [wantIndex, setWantIndex] = useState(false);
   // the place beside a section's title, for what the section puts there
   const [titleSlot, setTitleSlot] = useState(null);
-  const { data: index } = useData(wantIndex ? indexPath : null);
+  const { data: index, error: indexError } = useData(wantIndex ? indexPath : null);
   // the city may be changed in the bot while the tab stays open; `tip=0`, so no model is asked
   const { data: weather } = useData(WEATHER);
   useKeptFresh(WEATHER, 10 * 60 * 1000);
@@ -353,7 +353,7 @@ function AppShell() {
     );
   } else if (tab === "brain") {
     screen = (
-      <Brain night={isN} sections={sections} counts={counts} items={index?.items} labels={LABELS}
+      <Brain failed={indexError && !index ? () => load(indexPath) : null} night={isN} sections={sections} counts={counts} items={index?.items} labels={LABELS}
         onFocus={() => setWantIndex(true)} onOpen={openSection} />
     );
   } else if (tab === "add") {

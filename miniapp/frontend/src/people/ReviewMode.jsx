@@ -1,3 +1,4 @@
+import { ErrorBox } from '../ui/primitives.jsx'
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { Pencil, Undo2 } from 'lucide-react'
 import FactGroups from './FactGroups'
@@ -36,17 +37,19 @@ export default function ReviewMode({ s, Sheet, onExit, only }) {
   const cache = useRef(new Map())
   const cur = queue && queue[0]
 
+  const [tick, setTick] = useState(0)
+  const retry = () => { setErr(''); setTick((t) => t + 1) }
   useEffect(() => {
     if (only) {                                    // разбор одной карточки («Я»): без общей очереди и счётчика
-      getPerson(only).then((p) => { setTotal(1); setQueue([p]) }).catch((e) => { setErr(errText(e)); setQueue([]) })
+      getPerson(only).then((p) => { setTotal(1); setQueue([p]) }).catch((e) => { setErr(errText(e)) })
       return
     }
     listPeople({ status: 'pending' }).then((d) => {
       const ppl = (d.people || []).filter((x) => !x.is_self)
       const t = ppl.length ? Math.max(readTotal(), ppl.length) : 0
       writeTotal(t); setTotal(t); setQueue(ppl)
-    }).catch((e) => { setErr(errText(e)); setQueue([]) })
-  }, [])
+    }).catch((e) => { setErr(errText(e)) })
+  }, [tick])
 
   const loadCard = useCallback(async (id) => {
     if (cache.current.has(id)) return cache.current.get(id)
@@ -67,7 +70,7 @@ export default function ReviewMode({ s, Sheet, onExit, only }) {
     }).catch((e) => !dead && setErr(errText(e)))
     if (queue[1]) loadCard(queue[1].id).catch(() => {})        // префетч следующего
     return () => { dead = true }
-  }, [cur?.id])
+  }, [cur?.id, tick])
 
   const remaining = queue ? queue.length : 0
   const position = total ? Math.min(total, total - remaining + 1) : 0
@@ -118,7 +121,7 @@ export default function ReviewMode({ s, Sheet, onExit, only }) {
   const toggleCheck = (id) => setChecked((p) => { const n = new Set(p); n.has(id) ? n.delete(id) : n.add(id); return n })
   const toggleOpen = (id) => setExpanded((p) => { const n = new Set(p); n.has(id) ? n.delete(id) : n.add(id); return n })
 
-  if (queue === null) return <div><Header s={s} onBack={onExit} title="Разбор" /><Note s={s} color={err ? redText(s) : undefined}>{err || 'Загружаю…'}</Note></div>
+  if (queue === null) return <div><Header s={s} onBack={onExit} title="Разбор" />{err ? <ErrorBox s={s} error={{ message: err }} refetch={retry} /> : <Note s={s}>Загружаю…</Note>}</div>
 
   if (!cur) {
     return (
@@ -151,7 +154,7 @@ export default function ReviewMode({ s, Sheet, onExit, only }) {
         </div>
       )}
 
-      {!card && <Note s={s} color={err ? redText(s) : undefined}>{err || 'Загружаю…'}</Note>}
+      {!card && (err ? <ErrorBox s={s} error={{ message: err }} refetch={retry} /> : <Note s={s}>Загружаю…</Note>)}
       {card && pend.length === 0 && <Note s={s}>Новых фактов нет — можно просто подтвердить человека</Note>}
       {card && (
         <FactGroups s={s} groups={pendingGroups(card)} expanded={expanded} onToggle={toggleOpen} showMentions={card.is_self}

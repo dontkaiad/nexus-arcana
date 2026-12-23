@@ -1,4 +1,5 @@
 // Arcana: quick-add forms (work, grimoire, session photo, client).
+import { ErrorBox } from '../ui/primitives.jsx'
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useApi } from "../hooks/useApi";
 import { adaptRituals, adaptSessions } from "../adapters";
@@ -170,7 +171,7 @@ export function SessionPhotoUpload({ s, onDone, mode = "session" }) {
   const uploadPath = (id) => isRitual
     ? `/api/arcana/rituals/${id}/photo`
     : `/api/arcana/sessions/by-slug/${id}/photo`;
-  const { data, loading, error } = useApi(listPath);
+  const { data, loading, error, refetch } = useApi(listPath);
   const items = useMemo(() => {
     if (loading || error) return [];
     if (isRitual) {
@@ -304,7 +305,7 @@ export function SessionPhotoUpload({ s, onDone, mode = "session" }) {
       <div style={{ fontSize: fs(11), color: s.tS }}>{isRitual ? "Выбери ритуал" : "Выбери расклад"}</div>
       <SearchInput s={s} value={q} onChange={setQ} placeholder={isRitual ? "Поиск по названию или клиенту" : "Поиск по вопросу или клиенту"} />
       {loading && <Empty s={s} text="Загружаю..." />}
-      {error && <div style={{ fontSize: fs(12), color: s.red }}>Не удалось загрузить</div>}
+      {error && <ErrorBox s={s} error={error} refetch={refetch} />}
       {!loading && !error && filtered.length === 0 && (
         <Empty s={s} emoji={isRitual ? "🕯️" : "🔮"} title={isRitual ? "Нет ритуалов" : "Нет раскладов"} text={isRitual ? "Сначала создай ритуал через бота." : "Сначала создай расклад через бота."} />
       )}
