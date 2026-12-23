@@ -51,15 +51,6 @@ def _full_by_plain() -> Dict[str, str]:
     return {_plain(c): c for c in CATEGORIES}
 
 
-def audience_sql(with_audience: bool = True) -> str:
-    """The audience condition of the token (core/memory_audience.py): empty when not asked for (the transfer derives the audience from the rest)."""
-    if not with_audience:
-        return ""
-    from core.config import config
-    from core.memory_audience import consumer_of, reader_sql
-    return reader_sql(consumer_of(config.mcp_memory_read_audience), "memories")
-
-
 def _pg(rx: str) -> str:
     """Python-регэксп → синтаксис PostgreSQL ARE: граница слова `\\b` там `\\y`."""
     return rx.replace(r"\b", r"\y")
@@ -163,6 +154,15 @@ class TopicScope:
         return cls(frozenset(n for n in OPEN_ANY_NAMES if keep(n)),
                    frozenset(n for n in OPEN_SELF_ONLY_NAMES if keep(n)))
 
+    @classmethod
+    def foreign(cls, opened: str = "") -> "TopicScope":
+        """A foreign agent (not the owner's own, #423): by default it sees NOTHING; the owner opens topics on its token (`opened`, CSV of names),
+        and only names of the built-in list count. Unlike `from_setting`, an empty value here is «nothing open», not «the whole list»."""
+        want = {_plain(x) for x in (opened or "").split(",") if x.strip()}
+        if not want:
+            return cls(frozenset(), frozenset())
+        return cls.from_setting(opened)
+
     # ── категории ─────────────────────────────────────────────────────────────
     def full(self, names: Sequence[str]) -> list:
         return sorted(_full_by_plain()[_plain(n)] for n in names if _plain(n) in _full_by_plain())
@@ -195,8 +195,9 @@ class TopicScope:
         return full if full in self.open_categories else None
 
     # ── SQL ───────────────────────────────────────────────────────────────────
-    def sql(self, params: dict, user_id: str, with_audience: bool = True) -> str:
-        """Условие для запроса по `memories` (таблица без алиаса). Добавляет параметры mc_*; `uid` — владелец."""
+    def sql(self, params: dict, user_id: str) -> str:
+        """Условие для запроса по `memories` (таблица без алиаса). Добавляет параметры mc_*; `uid` — владелец.
+        Факт под замочком владелицы (`locked`, #423) чужому агенту не виден никогда, какая бы тема ни была открыта."""
         _others_health_params(params, user_id, self.self_categories)
         params["mc_open"] = self.open_categories
         params["mc_any"] = self.any_categories
@@ -221,7 +222,8 @@ class TopicScope:
                    AND ( memories.cat_id IS NOT NULL
                          OR ({txt} !~ :mc_sens AND {txt} !~ :mc_prac) ) ) )
         AND ( memories.category <> ALL(CAST(:mc_self AS text[])) OR {mine} )
-        """ + audience_sql(with_audience)
+        AND NOT memories.locked
+        """
 
 
 # ── the trusted agent (owner's decision, #388) ──────────────────────────────
@@ -314,7 +316,8 @@ class TrustedScope:
             return None
         return full
 
-    def sql(self, params: dict, user_id: str, with_audience: bool = True) -> str:
+    def sql(self, params: dict, user_id: str) -> str:
+        """Своему агенту открыто всё о владелице, и замочек на него не действует (решение владелицы, #423)."""
         client_data_params(params, user_id)
         params["mc_keys"] = _TRUSTED_KEY_LIKES
         cond = f"""
@@ -326,7 +329,7 @@ class TrustedScope:
         if self.only is not None:
             params["mc_open"] = self.open_categories
             cond += " AND memories.category = ANY(CAST(:mc_open AS text[])) "
-        return cond + audience_sql(with_audience)
+        return cond
 
 
 def is_client_data(user_id: str, *, fact: str, category: str, person_id: Optional[int], scope: str = "global") -> bool:

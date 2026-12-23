@@ -262,6 +262,26 @@ def test_merging_makes_one_confirmed_fact_and_keeps_the_sources(cards):
     assert [row(i).is_archived for i in ids] == [False, False]
 
 
+def test_the_owners_lock_on_a_source_stays_on_the_merged_fact_and_undo_puts_the_sources_back(cards):
+    _, friend = cards
+    ids = [add("любит кофе по утрам", friend), add("любит кофе с корицей", friend, status="pending")]
+    run_sql("UPDATE memories SET locked = true WHERE id = :i", i=ids[1])
+    _, live = propose(chunk_of(friend), reply({"ids": ids, "section": "person.likes", "text": "любит кофе по утрам с корицей"}))
+    group = live["любит: кофе по утрам, кофе с корицей"]
+    result, _ = accept(group["id"])
+    assert row(result).locked is True and [row(i).locked for i in ids] == [False, True]
+    cleanup.undo(USER, group["id"])
+    assert not run_sql("SELECT id FROM memories WHERE id = :i", i=result) and [row(i).locked for i in ids] == [False, True]
+
+
+def test_a_merge_of_unlocked_facts_makes_an_unlocked_fact(cards):
+    _, friend = cards
+    ids = [add("любит кофе по утрам", friend), add("любит кофе с корицей", friend, status="pending")]
+    _, live = propose(chunk_of(friend), reply({"ids": ids, "section": "person.likes", "text": "любит кофе по утрам с корицей"}))
+    result, _ = accept(live["любит: кофе по утрам, кофе с корицей"]["id"])
+    assert row(result).locked is False
+
+
 def test_a_fact_changed_after_the_run_is_left_alone(cards):
     _, friend = cards
     fid = add("любит кофе", friend)

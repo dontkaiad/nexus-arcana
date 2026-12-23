@@ -168,6 +168,18 @@ def test_undo_puts_the_whole_table_back_exactly_as_it_was(world):
         final.undo(USER, batch)
 
 
+def test_the_owners_lock_on_a_source_stays_on_the_new_fact_and_the_undo_is_exact(world):
+    w = world
+    run_sql("UPDATE memories SET locked = true WHERE id = :i", i=w["b"])
+    before = snapshot()
+    batch = final.apply(USER, full_plan(w), write=True)["batch"]
+    made = {r.fact_text: r for r in run_sql("SELECT * FROM memories WHERE user_id = :u AND source = 'memory_cleanup'")}
+    assert made["Тучка любит груши"].locked is True                      # one of its two sources was locked
+    assert all(r.locked is False for k, r in made.items() if k != "Тучка любит груши")
+    final.undo(USER, batch)
+    assert snapshot() == before
+
+
 def test_undo_keeps_the_subject_columns_of_a_fact_that_moved_to_another_card(world):
     w = world
     run_sql("UPDATE memories SET related_person_id = :r WHERE id = :i", r=w["tuchka"], i=w["other"])

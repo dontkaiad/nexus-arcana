@@ -2,7 +2,7 @@
 
 A fact is current when it is confirmed, not archived, still marked current, not erased, `valid_to` is empty or in the future, and no confirmed
 fact replaces it. A SQL fragment, not a database view: a view over `memories` would block the `DROP COLUMN` of step 7 and of older downgrades.
-The readers keep their own filters until step 7; `tests/test_memory_audience.py` pins this fragment to the rule."""
+The readers keep their own filters until step 7; `tests/test_memory_lock.py` pins this fragment to the rule."""
 from __future__ import annotations
 
 

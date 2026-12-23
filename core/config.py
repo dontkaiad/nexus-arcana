@@ -187,10 +187,6 @@ class AppConfig:
     mcp_memory_read_token: str = ""
     mcp_memory_read_owner_tg_id: int = 0
     mcp_memory_read_topics: str = ""
-    # Аудитории (#423, ADR-0058 §4): под какой аудиторией читает токен kai-mcp (пусто = agents; owner видит всё, sitter — только открытое ситтеру)
-    # и строгий режим чтения: без аудитории факт виден только владелице. По умолчанию выключен (старое правило решает, пока аудитории не перенесены).
-    mcp_memory_read_audience: str = ""
-    memory_audience_strict: bool = False
     # Запись в Память из MCP (ADR-0049): ОТДЕЛЬНЫЙ токен, только POST /api/mcp/memory/remember и /undo. Не равен ни одному другому
     # служебному токену (включая MCP_MEMORY_READ_TOKEN). Список открытых тем привязан к токену: MCP_MEMORY_WRITE_TOPICS (CSV)
     # может только СУЗИТЬ встроенный список.
@@ -261,8 +257,6 @@ def load_config() -> AppConfig:
         mcp_memory_read_token = _optional("MCP_MEMORY_READ_TOKEN").strip(),
         mcp_memory_read_owner_tg_id = _int_or_zero(_optional("MCP_MEMORY_READ_OWNER_TG_ID")),
         mcp_memory_read_topics = _optional("MCP_MEMORY_READ_TOPICS").strip(),
-        mcp_memory_read_audience = _optional("MCP_MEMORY_READ_AUDIENCE").strip().lower(),
-        memory_audience_strict = _optional("MEMORY_AUDIENCE_STRICT").strip().lower() in ("1", "true", "yes", "on"),
         mcp_memory_write_token = _optional("MCP_MEMORY_WRITE_TOKEN").strip(),
         mcp_memory_write_owner_tg_id = _int_or_zero(_optional("MCP_MEMORY_WRITE_OWNER_TG_ID")),
         mcp_memory_write_topics = _optional("MCP_MEMORY_WRITE_TOPICS").strip(),

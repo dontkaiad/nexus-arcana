@@ -143,13 +143,14 @@ def _create(c, user_id: str, item: Dict[str, Any], sources: Sequence[Any]) -> Tu
     new = c.execute(text(
         "INSERT INTO memories (fact_text, key_name, category, scope, source, related_to, is_current, is_archived, user_id, "
         "person_id, review_status, source_quote, source_message_date, import_sources, mention_count, section_id, "
-        "related_person_id, valid_from) VALUES (:f, :k, :cat, 'global', :src, :n, :cur, false, :u, :p, 'confirmed', :q, :d, "
-        ":proj, :mentions, :sec, :rel, CAST(:vf AS date)) RETURNING id"),
+        "related_person_id, valid_from, locked) VALUES (:f, :k, :cat, 'global', :src, :n, :cur, false, :u, :p, 'confirmed', :q, :d, "
+        ":proj, :mentions, :sec, :rel, CAST(:vf AS date), :lk) RETURNING id"),
         {"f": item["text"], "k": build_key(Subject("person", person.id, name), item["text"]),
          "cat": item.get("category") or newest.category, "src": RESULT_SOURCE, "n": name, "cur": not history, "u": user_id,
          "p": person.id, "q": newest.source_quote, "d": max(days) if days else None, "proj": projects or None,
          "mentions": sum(r.mention_count or 1 for r in sources), "sec": item["section_id"],
-         "rel": item.get("related_person_id"), "vf": item.get("valid_from")}).scalar_one()
+         "rel": item.get("related_person_id"), "vf": item.get("valid_from"),
+         "lk": any(r.locked for r in sources)}).scalar_one()      # the owner's lock on any source stays on the new fact (#423)
     pg_fact_sources_repo.copy_in(c, user_id, [r.id for r in sources], new)          # (#422)
     return new, owner_fact(item["text"], name, person.id)
 

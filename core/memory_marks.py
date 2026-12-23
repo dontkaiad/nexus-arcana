@@ -2,7 +2,8 @@
 
 A new fact is offered in the first call of an agent (`core/memory_bootstrap.py`) unless it is marked. At write time the mark is set to false at once
 for a fact that carries a sum of money (a rule in code, below) or sits in an intimate section (a topic or a section named in `INTIMATE_TOPICS` /
-`INTIMATE_SECTIONS`). The write only ever sets false: a mark the owner set by hand is never turned back, a fact is never made more open here.
+`INTIMATE_SECTIONS`). The write only ever sets false: a mark the owner set by hand is never turned back, a fact is never made more open here. The lock of a fact
+(`memories.locked`) is not touched here either: money and an intimate section only stop an unasked offer, they never close a fact from a reader.
 No model is called: a regexp and two sets. The owner changes the sets here (and says so in `docs/specs/MEMORY.md`)."""
 from __future__ import annotations
 

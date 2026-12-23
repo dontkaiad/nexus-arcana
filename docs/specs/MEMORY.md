@@ -21,7 +21,7 @@
 > (+ #419: topics and sections, domains, `memory_proposals` (migration `d2f4a6c8e0b1`), one write path, ADR-0058/0059.)
 > (+ #420: table `subjects`, `memories.subject_id` / `related_subject_id` (migration `f1b3d5e7a9c2`), one subject resolver.)
 > (+ #467: reading by shelves for the MCP routes — `core/memory_shelf.py`, the topic lexicon in `core/query_parse.py`, `POST /api/mcp/memory/bootstrap`; MCP read contract v2; the section `about.who` and the column `memories.offer_unasked`.)
-> (+ #423: `memory_audiences`, `memories.audience_id`, `memory_statuses`, `memories.status_id` (migration `c6e8a0b2d4f7`), `core/memory_current.py`, ADR-0058 §2, §4.)
+> (+ #423: `memory_statuses`, `memories.status_id`, `memories.locked` (migration `c6e8a0b2d4f7`), `core/memory_current.py`, ADR-0058 §2, §4.)
 > (+ #422: tables `fact_sources` and the references of `memory_proposals` (migration `a4c6e8b0d2f5`), the inbox «На решении» (API only), ADR-0058 §5, §6.)
 > Update this spec in the same PR that changes the memory schema or search strategy.
 
@@ -766,24 +766,27 @@ added or lost).
   one gets `mention_count` and `last_mention_date` (and is confirmed when the owner said it); close but not the same →
   written with `similar_to`. The same row (same key) is updated as before. Budget and dictionary rows are not checked.
 
-## Audiences, status and marks (ADR-0058 §2, §4; #423)
+## Access, status and marks (ADR-0058 §2, §4; #423)
 
-### Audiences (`memory_audiences`, `memories.audience_id`)
+### Who reads what, and the lock (`memories.locked`)
 
-Three audiences, ordered by openness (`rank`): `owner` (1), `agents` (2), `sitter` (3). A fact has one audience; a reader of a rank sees the facts whose
-audience is at least as open (`core/memory_audience.reader_sql`). A fact **without** an audience is the owner's alone.
+The reader's key decides; a fact has only the owner's lock for exceptions (`locked`, boolean, default false; nothing to transfer).
 
-- **Readers.** The MCP token reads as `MCP_MEMORY_READ_AUDIENCE` (empty = `agents`); the condition is added by `TrustedScope.sql` / `TopicScope.sql` to every
-  query. The sitter's readers (`cat_blocks.sitter_sql`, used by `pg_cats_repo` and `sitter_search`) add the `sitter` condition.
-- **Two modes** (`MEMORY_AUDIENCE_STRICT`, default off). Legacy: a fact without an audience is decided by the old rule exactly as before and an audience that is set
-  can only narrow it. Strict: a fact without an audience is invisible to every reader but the owner. The two give the same answer once the move is done.
-- **Derivation.** `agents` = the fact passes the token scope; `sitter` = it also passes `cat_blocks.sitter_sql`; `owner` = the rest and everything
-  `CLOSED_FROM_AGENTS` names. At write time `memory_write.settle` assigns it (`assign`, never raises); `scripts/memory_audience_move.py` does the same
-  for the existing facts.
-- **Closing a topic from agents.** `core/memory_audience.CLOSED_FROM_AGENTS` (`ClosedRules`: `sections`, `topics`, `words`). The list is empty: nothing is closed
-  by rule until the owner fills it.
-- **By hand.** `GET` / `PATCH /api/memory/{id}/marks` `{audience?, offer_unasked?}` (only what is given changes; another owner's fact is a 404). A hand-set value is
-  never overwritten by the move. The control on the fact card is not built.
+| Reader | Sees | The lock |
+|---|---|---|
+| the owner (Mini App) | everything of hers | no effect |
+| her own agent (trusted token of kai-mcp, `TrustedScope`) | everything about her; service keys and the data of other clients of the practice are closed | no effect |
+| the cat sitter (`cat_blocks.sitter_sql`, used by `pg_cats_repo` and `sitter_search`) | cat facts of the blocks profile, care, relations; health only «critical» | locked facts are not read |
+| a foreign agent (`TopicScope.foreign(opened)`) | nothing by default; the topics opened on its token, by the topic rules | locked facts are not read |
+
+- **The sitter's rule is live.** A cat fact whose block changes (health → care) is open to the sitter at once, and closed at once when it goes back; nothing is stored.
+- **No foreign agent exists today.** No token and no screen; the rule is in the code and under tests. `TopicScope.from_setting("")` still means the whole built-in list
+  (used by the tests of the topic filters); a foreign agent is built with `foreign`, where empty means nothing.
+- **Only the owner's hand sets the lock:** `GET` / `PATCH /api/memory/{id}/marks` `{locked?, offer_unasked?}` (only what is given changes; another owner's fact is a 404).
+  No write path, import, model or script sets it, and a test lists the files allowed to touch the column. The control on the fact card is not built.
+- **A merge keeps it.** When a result is made of several facts (an accepted «merge» proposal, a cleanup summary, a consolidation card, the final plan), the lock of any
+  source is on the result; undoing the merge returns it as it was, except a lock the owner changed by hand since. A fact written to replace a locked one is not locked on its
+  own: the owner locks it.
 
 ### Status (`memory_statuses`, `memories.status_id`) and the current-facts fragment
 
@@ -797,11 +800,10 @@ The readers keep their own filters until step 7; a test pins the fragment to the
 `memory_write.settle` sets `offer_unasked = false` on a new fact that carries a sum of money (a number with a currency word or sign, one regexp) or sits in an
 intimate section (`INTIMATE_TOPICS`, `INTIMATE_SECTIONS`). It only ever sets false: a mark set by hand is never turned back. No model is called.
 
-### The move (`scripts/memory_audience_move.py`)
+### The move (`scripts/memory_status_move.py`)
 
-Dry run by default (counts only), `--apply` (after the owner's «go apply» and a dump), `--undo` by manifest. It writes `audience_id` and `status_id` only into rows
-that have none, refuses to start when a fact is open to the sitter and closed to the token, and after `--apply` compares the new answer of each reader with the old
-rule on every fact it wrote («совпало / не совпало»). Old columns are not touched.
+Dry run by default (counts only), `--apply` (after the owner's «go apply» and a dump), `--undo` by manifest. It writes `status_id` only into rows that have none and, after
+`--apply`, compares the status of every fact with its flags («совпало / не совпало»). Old columns are not touched; the lock has no data to move.
 
 ## Sources of a fact and the inbox «На решении» (ADR-0058 §5, §6; #422)
 
@@ -875,8 +877,9 @@ from the `actions` of the card, not from the client.
 
 ## Verify against code
 
-- `alembic/versions/c6e8a0b2d4f7_memory_audiences_statuses.py`, `core/memory_audience.py`, `core/memory_marks.py`, `core/memory_current.py`, `core/repos/pg_memory_marks_repo.py`,
-  `miniapp/backend/routes/memory_marks.py`, `scripts/memory_audience_move.py`, `tests/test_memory_audience.py` — audiences, status, marks (#423)
+- `alembic/versions/c6e8a0b2d4f7_memory_statuses_lock.py`, `core/memory_marks.py`, `core/memory_current.py`, `core/cat_blocks.py` (`sitter_sql`), `core/memory_mcp_scope.py`
+  (`TopicScope.foreign`), `core/repos/pg_memory_marks_repo.py`, `miniapp/backend/routes/memory_marks.py`, `scripts/memory_status_move.py`, `tests/test_memory_lock.py` — status,
+  the lock, marks (#423)
 - `alembic/versions/b5d7f9a1c3e6_proposal_kind_extracted.py` — the card kind `extracted` (#422)
 - `alembic/versions/a4c6e8b0d2f5_fact_sources_proposal_refs.py`, `core/repos/fact_sources_table.py`, `core/repos/pg_fact_sources_repo.py`,
   `scripts/fact_sources_move.py`, `tests/test_fact_sources.py` — sources of a fact (#422)

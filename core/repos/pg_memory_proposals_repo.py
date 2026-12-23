@@ -15,7 +15,7 @@ from core.db import get_engine
 from core.people import fact_hash
 
 _KEY = re.compile(r"^((?:person|cat)_\d+_[a-z]+_)[0-9a-f]{8}$")
-_FACT = ("SELECT id, fact_text, key_name, review_status, mention_count, last_mention_date, is_current, is_archived "
+_FACT = ("SELECT id, fact_text, key_name, review_status, mention_count, last_mention_date, is_current, is_archived, locked "
          "FROM memories WHERE id = :i AND user_id = :u FOR UPDATE")
 
 
@@ -218,6 +218,10 @@ def decide(user_id: str, proposal_id: int, action: str) -> Dict[str, Any]:
                     or new.is_archived):
                 return changed
             data["before"] = rewrite(c, old, data["merged"])
+            lock = bool(old.locked or new.locked)                  # the text of both is in the kept fact: the owner's lock on either stays (#423)
+            data["lock"] = {"before": bool(old.locked), "after": lock}
+            if lock != bool(old.locked):
+                c.execute(text("UPDATE memories SET locked = :l WHERE id = :i"), {"l": lock, "i": old.id})
             c.execute(text("UPDATE memories SET review_status = 'confirmed' WHERE id = :i"), {"i": old.id})
             c.execute(text("UPDATE memories SET is_archived = true, merged_into = :k, updated_at = now() WHERE id = :i"),
                       {"k": old.id, "i": new.id})
@@ -226,6 +230,9 @@ def decide(user_id: str, proposal_id: int, action: str) -> Dict[str, Any]:
         if old.fact_text != data["merged"]:                                            # undo of an accepted merge
             return changed
         _restore(c, old.id, data["before"])
+        lock = data.get("lock")
+        if lock and bool(old.locked) == lock["after"] and lock["after"] != lock["before"]:      # the lock the merge added; one set by hand since stays
+            c.execute(text("UPDATE memories SET locked = :l WHERE id = :i"), {"l": lock["before"], "i": old.id})
         c.execute(text("UPDATE memories SET is_archived = false, merged_into = NULL, updated_at = now() WHERE id = :i"),
                   {"i": new.id})
         _set_status(c, p.id, "undone", data)
