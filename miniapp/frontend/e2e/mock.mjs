@@ -1,0 +1,109 @@
+// A stand-in API with invented data (the same people and cats as in the design reference). Used by the browser scenarios and the screenshots.
+export function makeData() {
+  const sub = (id, title, done = false) => ({ id, title, done })
+  const task = (id, time, title, section, extra = {}) => ({ id, source: 'task', time, title, section, done: false, subtasks: [], cat: section, prio: '🟡', date: '2026-12-23', repeat: '', ...extra })
+  const work = (id, time, title, section, subtasks = []) => ({ id, source: 'work', time, title, section, done: false, subtasks, cat: section, prio: '🟡', date: '2026-12-23', repeat: '' })
+  const card = (key, question, section, yes, no, open = { section: 'mem' }) => ({
+    key, question, section, open,
+    yes: { label: yes, path: `/api/answer/${key}`, body: { v: 1 } }, no: no === 'Ещё нет' ? { label: no } : { label: no, path: `/api/answer/${key}`, body: { v: 0 } },
+  })
+  return {
+    nexus: {
+      date: '2026-12-23', tz_offset: 3, label: 'Среда, 23 дек', streak: { current: 17, today: false },
+      plan: [
+        task('1', '11:00', 'Поменять воду', 'Коты'),
+        task('2', '15:00', 'Собрать статью', 'Дела', { subtasks: [sub('s1', 'План', true), sub('s2', 'Черновик'), sub('s3', 'Картинки')] }),
+        task('3', '19:00', 'Созвон по проекту', 'Заря'),
+        task('4', '21:30', 'Маска для волос', 'Ателье'),
+      ],
+      waiting: [
+        card('a', 'Корм кончится через 5 дней. Заказать?', 'Коты', 'Заказала', 'Завтра'),
+        card('b', 'Запомнить, что ты любишь план с утра?', 'Память', 'Да', 'Нет'),
+        card('c', 'Купить лампочку', 'Дела, просрочено на 2 дн.', 'Сделано', 'На завтра'),
+      ],
+    },
+    arcana: {
+      date: '2026-12-23', tz_offset: 3, label: 'Завтра полнолуние',
+      plan: [
+        work('11', '17:00', 'Расклад для Марины', 'Онлайн, час'),
+        work('12', '20:00', 'Отправить трактовку', 'Работа', [sub('s4', 'Фото карт', true), sub('s5', 'Итог в три строки')]),
+        work('13', '23:00', 'Подготовить алтарь', 'К полнолунию'),
+      ],
+      waiting: [
+        card('d', '«Три карты на работу» сбылся?', 'Расклады, Марина, 21 дек', 'Сбылся', 'Ещё нет', { section: 'spr' }),
+        card('e', 'Осталось 2 белые свечи, нужны завтра', 'Кладовая', 'Купить', 'Есть замена', { section: 'ainv' }),
+      ],
+    },
+    counts: { nexus: { mem: 312, ppl: 14, shop: 4, cats: 2 }, arcana: { cli: 9, spr: 3, rit: 1, gri: 42, anote: 5 } },
+    index: {
+      nexus: [
+        ['mem', 'Не любит кориандр'], ['mem', 'Отвечать списком'], ['inv', 'Паяльник', 'коробка на шкафу'], ['inv', 'Кабель USB-C, 3 шт.', 'верхний ящик стола'],
+        ['shop', 'Корм котам', 'осталось на 5 дней'], ['shop', 'Молоко'], ['ppl', 'Маша'], ['ppl', 'Тимур'],
+      ].map(([section, title, s = '']) => ({ section, title, sub: s, words: '' })),
+      arcana: [['cli', 'Вера'], ['cli', 'Марина'], ['spr', 'Три карты на работу', 'Марина'], ['gri', 'Свойства полыни']]
+        .map(([section, title, s = '']) => ({ section, title, sub: s, words: '' })),
+    },
+  }
+}
+
+const people = [['Маша', 'любит пионы'], ['Тимур', 'не ест рыбу'], ['Тётя Лена', 'звонить по воскресеньям']]
+
+// Answers every /api/** request of a page. `rules` lets a scenario make a path slow or broken.
+export async function mockApi(page, data = makeData(), rules = {}) {
+  const calls = []
+  let id = 100
+  await page.route('**/api/**', async (route) => {
+    const req = route.request()
+    const url = new URL(req.url())
+    const path = url.pathname
+    const method = req.method()
+    const body = method === 'GET' ? null : JSON.parse(req.postData() || 'null')
+    if (method !== 'GET') calls.push({ method, path, body })
+    const rule = Object.entries(rules).find(([k]) => `${method} ${path}`.startsWith(k))?.[1]
+    if (rule?.delay) await new Promise((r) => setTimeout(r, rule.delay))
+    if (rule?.status) return route.fulfill({ status: rule.status, json: { detail: 'broken on purpose' } })
+
+    const mode = url.searchParams.get('mode') || 'nexus'
+    const json = (x) => route.fulfill({ json: x })
+    if (path === '/api/day') return json(data[mode])
+    if (path === '/api/sections') return json({ counts: data.counts[mode] })
+    if (path === '/api/search-index') return json({ items: data.index[mode] })
+    if (path === '/api/weather') return json({ kind: 'clear', temp: -3, description: 'Ясно', city: 'Город' })
+    if (path === '/api/people') return json({ total: 3, people: people.map(([name, about], i) => ({ id: i + 1, name, label: `${name} — ${about}`, aliases: [], accounts: [], status: 'confirmed', counts: { confirmed: 2 } })) })
+    if (path === '/api/people/alias-disputes') return json({ total: 0, people: [] })
+    if (path === '/api/notes') return json({ notes: [{ id: '1', title: 'Плейлист для вечерней работы', tags: ['идеи'], date: '2026-12-20' }] })
+    if (path === '/api/lists') return json({ type: url.searchParams.get('type'), items: ['Корм котам', 'Молоко', 'Лампочка E14', 'Скотч'].map((name, i) => ({ id: String(i), name, cat: {}, done: false, status: 'Not started' })), summary: {} })
+
+    let m = path.match(/^\/api\/(tasks|arcana\/works)\/([^/]+)\/(done|reopen)$/)
+    if (m && method === 'POST') {
+      for (const mode2 of ['nexus', 'arcana']) {
+        const item = data[mode2].plan.find((x) => x.id === m[2])
+        if (item) item.done = m[3] === 'done'
+      }
+      if (m[3] === 'done') data.nexus.streak = { current: 18, today: true }
+      return json({ ok: true })
+    }
+    m = path.match(/^\/api\/lists\/([^/]+)\/done$/)
+    if (m) {
+      for (const x of [...data.nexus.plan, ...data.arcana.plan]) for (const s of x.subtasks) if (s.id === m[1]) s.done = true
+      return json({ ok: true })
+    }
+    m = path.match(/^\/api\/answer\/(.+)$/)
+    if (m) {
+      for (const mode2 of ['nexus', 'arcana']) data[mode2].waiting = data[mode2].waiting.filter((c) => c.key !== m[1])
+      return json({ ok: true })
+    }
+    if (path === '/api/tasks' && method === 'POST') {
+      const [date, time = ''] = String(body.date).split('T')
+      const task = { id: String(++id), source: 'task', time: time.slice(0, 5), title: body.title, section: 'Дела', done: false, subtasks: [], cat: '', prio: '🟡', date, repeat: '' }
+      if (date === data.nexus.date) data.nexus.plan = [...data.nexus.plan, task].sort((a, b) => (a.time || '99').localeCompare(b.time || '99'))
+      return json({ ok: true, id: task.id })
+    }
+    if (path === '/api/arcana/sessions') return json({ sessions: [['Три карты на работу', 'Марина'], ['Расклад на месяц', 'Личный'], ['Да или нет', 'Олег']].map(([title, client], i) => ({ slug: `s${i}`, id: String(i), ru_title: title, client, first_date: '2026-12-21', status: 'wait' })) })
+    if (path === '/api/categories') return json({ categories: [] })
+    return method === 'GET' ? route.fulfill({ status: 404, json: {} }) : json({ ok: true })
+  })
+  await page.route(/telegram\.org/, (r) => r.fulfill({ body: '', contentType: 'application/javascript' }))
+  await page.addInitScript(() => sessionStorage.setItem('hl_login_attempt', '1'))
+  return { calls, data }
+}

@@ -1,0 +1,36 @@
+// The title on the sky: emblem and name, the date, the weather, the streak.
+import { EMBLEM_DAY, EMBLEM_NIGHT } from './art.js'
+import { shortCity } from '../ui/weather.jsx'
+
+const degrees = (t) => `${t > 0 ? '+' : t < 0 ? '−' : ''}${Math.abs(t)}°`
+
+export function StreakIcon({ filled }) {
+  return (
+    <svg viewBox="0 0 22 22" fill={filled ? '#ffd77a' : 'none'} stroke="#ffd77a" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
+      <circle cx="11" cy="11" r="4.5" />
+      <path d="M11 1.5v2M11 18.5v2M1.5 11h2M18.5 11h2M4.3 4.3l1.4 1.4M16.3 16.3l1.4 1.4M4.3 17.7l1.4-1.4M16.3 5.7l1.4-1.4" />
+    </svg>
+  )
+}
+
+export function Header({ night, title, sub, emblem, weather, streak, onStreak, children }) {
+  const w = emblem && weather && !weather.error ? weather : null
+  return (
+    <>
+      <h1>
+        {emblem && <i className="emblem" aria-hidden="true" dangerouslySetInnerHTML={{ __html: night ? EMBLEM_NIGHT : EMBLEM_DAY }} />}
+        <span>{title}</span>
+        {children}
+      </h1>
+      <div className="meta">
+        <p>{sub}</p>
+        {w && <p title={shortCity(w.city)}>{degrees(w.temp)}, {String(w.description || '').toLowerCase()}</p>}
+        {streak && (
+          <button type="button" className="chip-streak" onClick={onStreak} aria-label={`Стрик: ${streak.current}`}>
+            <StreakIcon filled={streak.today} />{streak.current}
+          </button>
+        )}
+      </div>
+    </>
+  )
+}

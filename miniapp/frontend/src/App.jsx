@@ -1,61 +1,34 @@
 import './newdesign.css'
+import './shell/shell.css'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { createPortal } from "react-dom";
-import { useApi } from "./hooks/useApi";
-import PeopleTab from "./people/PeopleTab.jsx";
-import { Brain, Calendar, Check, Coins, List as ListIcon, Sparkles as LucideSparkles, Sun, Users } from "lucide-react";
-import { BookOpen, Flame, Moon, Sparkles } from "./ui/icons.jsx";
-import { B, fs } from "./theme.js";
+import { apiPost } from "./api";
+import { load, patch, useData } from "./data/store.js";
+import { B } from "./theme.js";
 import { Sky } from "./sky/Sky.jsx";
 import { dayPhase, nightPhase, ownerNow } from "./sky/timeOfDay.js";
-import { onOwnerOffset, ownerOffset } from "./sky/ownerClock.js";
+import { onOwnerOffset, ownerOffset, rememberOwnerOffset } from "./sky/ownerClock.js";
 import { applyTokens, palette, theme } from "./tokens.js";
 import { useOfflineQueue } from "./hooks/useOfflineQueue.js";
-import { FAB, Sheet } from "./ui/primitives.jsx";
-import { ArcanaLogo, NexusLogo } from "./ui/logos.jsx";
-import { NxDay } from "./nexus/Day.jsx";
-import { NxTasks } from "./nexus/Tasks.jsx";
+import { Sheet } from "./ui/primitives.jsx";
 import { TaskSheet } from "./nexus/TaskSheet.jsx";
-import { NxFinance } from "./nexus/Finance.jsx";
-import { NxLists } from "./nexus/Lists.jsx";
-import { NxMemory } from "./nexus/Memory.jsx";
-import { NxCal } from "./nexus/Calendar.jsx";
-import { ArDay } from "./arcana/Day.jsx";
-import { ArSessions } from "./arcana/Sessions.jsx";
-import { ArClients } from "./arcana/Clients.jsx";
-import { ArRituals } from "./arcana/Rituals.jsx";
-import { ArGrimoire } from "./arcana/Grimoire.jsx";
 import { GrimoireDetail } from "./arcana/GrimoireDetail.jsx";
-import { ArWork } from "./arcana/Work.jsx";
 import { WorkSheet } from "./arcana/WorkSheet.jsx";
 import { SessionDetail } from "./arcana/SessionDetail.jsx";
 import { RitualDetail } from "./arcana/RitualDetail.jsx";
 import { ClientDetail } from "./arcana/ClientDetail.jsx";
 import { ARCANA_ADD, NEXUS_ADD, QuickAdd } from "./sheets/QuickAdd.jsx";
-import { AdhdSheet, MoonPhasesSheet, StreaksSheet } from "./sheets/Profile.jsx";
+import { AdhdSheet } from "./sheets/Profile.jsx";
 import { FAB_TITLE, QuickForm } from "./sheets/QuickForm.jsx";
-
-// ═══════════════════════════════════════════════════════════════
-// APP
-// ═══════════════════════════════════════════════════════════════
-
-const nxTabs = [
-  { k: "day", I: Sun, l: "День" },
-  { k: "tasks", I: Check, l: "Задачи" },
-  { k: "fin", I: Coins, l: "Финансы" },
-  { k: "lists", I: ListIcon, l: "Списки" },
-  { k: "mem", I: Brain, l: "Память" },
-  { k: "cal", I: Calendar, l: "Календарь" },
-];
-
-const arTabs = [
-  { k: "day", I: Moon, l: "День" },
-  { k: "work", I: Sparkles, l: "Работы" },
-  { k: "cli", I: Users, l: "Клиенты" },
-  { k: "sess", I: LucideSparkles, l: "Расклады" },
-  { k: "rit", I: Flame, l: "Ритуалы" },
-  { k: "grim", I: BookOpen, l: "Гримуар" },
-];
+import { Header } from "./shell/Header.jsx";
+import { StreakCard } from "./shell/StreakCard.jsx";
+import { Plan, Subtasks } from "./shell/Plan.jsx";
+import { Strip, Waiting } from "./shell/Waiting.jsx";
+import { Line } from "./shell/Line.jsx";
+import { Brain, Rail } from "./shell/Brain.jsx";
+import { LABELS, SECTIONS } from "./shell/registry.jsx";
+import { parseLine } from "./shell/logic.js";
+import { useNav } from "./shell/nav.js";
+import { useWide } from "./shell/useWide.js";
 
 // Единый вход на всю инфраструктуру: core.heylark.dev должен требовать
 // логин так же, как остальные *.heylark.dev. Внутри настоящего Telegram
@@ -91,24 +64,21 @@ export default function AppGate() {
   return <AppShell />;
 }
 
+// what «не сейчас» was said to today: the card comes back another day
+const SNOOZE = "hl_waiting_later";
+const readSnoozed = (day) => {
+  try { const v = JSON.parse(localStorage.getItem(SNOOZE)); return v?.day === day ? v.keys : []; } catch { return []; }
+};
+
 function AppShell() {
   // Начальный вид без анимации: /arcana → Night, всё остальное → Day.
-  // Lazy-initializer гарантирует однократное чтение pathname до первого рендера.
-  const [isN, setIsN] = useState(() => typeof window !== "undefined" && window.location.pathname === "/arcana");
-  const [nxP, setNxP] = useState("day");
-  const [arP, setArP] = useState("day");
-  const [modal, setModal] = useState(null);
-  // Сигнал «задача закрыта из шита» → списки проигрывают exit-анимацию + refetch.
-  const [taskClosedSig, setTaskClosedSig] = useState(null);
-  // wave: статус сессии расклада вычисляется на бэке из вердиктов триплетов
-  // (не хранится отдельным полем) — список ArSessions не узнаёт о вердиктах,
-  // проставленных внутри открытого шита. Бампаем при закрытии шита сессии,
-  // чтобы список перезапросил актуальный статус.
-  const [sessChangedSig, setSessChangedSig] = useState(0);
-  // PR-8: «Открыть в Людях» из досье / «Клиент Арканы» из карточки человека (в любом режиме)
-  const [peopleReq, setPeopleReq] = useState(null);
-  const [fabOpen, setFabOpen] = useState(false);
-  const [fabForm, setFabForm] = useState(null);
+  const [isN, setIsN] = useState(() => window.location.pathname === "/arcana");
+  const { nav, go, back } = useNav();
+  const wide = useWide();
+  const { tab, section, open } = nav;
+  const mode = isN ? "arcana" : "nexus";
+  const sections = SECTIONS[mode];
+
   // the sky lives outside React (sky/engine.js); these are its handles
   const skyRef = useRef(null);
   const contentRef = useRef(null);
@@ -116,38 +86,43 @@ function AppShell() {
   // the page scrolls inside .app-scroll: focused once, so arrows and space work without a click
   const scrollRef = useRef(null);
   useEffect(() => { scrollRef.current?.focus({ preventScroll: true }); }, []);
+  useEffect(() => { if (scrollRef.current) scrollRef.current.scrollTop = 0; }, [tab, section, mode]);
   const offline = useOfflineQueue();
-
-  // the sun and the moon switch by themselves (sky/engine.js); this is for screens that need the other side
-  const go = (toN) => {
-    // URL обновляется немедленно — без перезагрузки, анимация продолжается
-    history.pushState(null, "", toN ? "/arcana" : "/nexus");
-    skyRef.current?.goTo(toN);
-  };
 
   // the transition passed its middle: the screens change under the sunk cards
   const onNight = useCallback((toN) => {
     const path = toN ? "/arcana" : "/nexus";
-    if (window.location.pathname !== path) history.pushState(null, "", path);
+    if (window.location.pathname !== path) window.history.pushState({ depth: 0 }, "", path);
     setIsN(toN);
-    // #37: при переключении ботов всегда сбрасываем оба бота на первый таб
-    // («День» — Мой день / Сегодня), а не показываем последнее открытое.
-    setNxP("day");
-    setArP("day");
-  }, []);
+    go({}, path);
+  }, [go]);
 
-  // Синхронизировать вид при навигации «Назад» (без анимации — поведение браузера)
+  // «Назад» through a change of mode: no animation, as the browser does it
   useEffect(() => {
     const onPop = () => {
       const toArcana = window.location.pathname === "/arcana";
       skyRef.current?.jump(toArcana);
       setIsN(toArcana);
-      setNxP("day");
-      setArP("day");
     };
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
   }, []);
+
+  // ── what the first screen is made of ───────────────────────────────────
+  const dayPath = `/api/day?mode=${mode}`;
+  const sectionsPath = `/api/sections?mode=${mode}`;
+  const indexPath = `/api/search-index?mode=${mode}`;
+  const { data: day, error: dayError } = useData(dayPath);
+  const { data: numbers } = useData(sectionsPath);
+  const [wantIndex, setWantIndex] = useState(false);
+  const { data: index } = useData(wantIndex ? indexPath : null);
+  const { data: weather } = useData("/api/weather?tip=0");
+  const counts = numbers?.counts || {};
+  const reload = useCallback(() => { load(dayPath); load(sectionsPath); }, [dayPath, sectionsPath]);
+  // what was changed inside a section shows on return
+  useEffect(() => { if (!section && !open) reload(); }, [section, open, reload]);
+  // the sky takes the owner's time zone from here instead of asking again
+  useEffect(() => { rememberOwnerOffset(day?.tz_offset); }, [day]);
 
   // the owner's hour: rechecked each minute and when a screen brings her offset
   const [hour, setHour] = useState(() => ownerNow(ownerOffset()).hour);
@@ -157,9 +132,7 @@ function AppShell() {
     const off = onOwnerOffset(tick);
     return () => { clearInterval(timer); off(); };
   }, []);
-
-  const weatherApi = useApi('/api/weather');
-  const weatherKind = weatherApi.data?.kind || 'clear';
+  const weatherKind = weather?.kind || "clear";
   const dp = dayPhase(hour);
   const np = nightPhase(hour);
   const scene = useMemo(() => ({ dayPhase: dp, nightPhase: np, weather: weatherKind }), [dp, np, weatherKind]);
@@ -170,251 +143,313 @@ function AppShell() {
     applyTokens(isN, palette(isN, dp, np));
   }, [isN, dp, np]);
 
-  const isDay = !isN;
-  const tabs = isDay ? nxTabs : arTabs;
-  const page = isDay ? nxP : arP;
-  const setPage = isDay ? setNxP : setArP;
+  // ── «Ждёт тебя» ────────────────────────────────────────────────────────
+  const [later, setLater] = useState({ day: null, keys: [] });
+  const today = day?.date;
+  const snoozed = later.day === today ? later.keys : readSnoozed(today);
+  const [gone, setGone] = useState([]);          // answered in this visit
+  const [failed, setFailed] = useState("");
+  const cards = (day?.waiting || []).filter((c) => !gone.includes(c.key) && !snoozed.includes(c.key));
 
-  const openTask = (t) => setModal({ type: "task", payload: t });
-  const openAdhd = () => setModal({ type: "adhd" });
-  const openClient = (c) => setModal({ type: "client", payload: c });
-  const openSession = (x) => setModal({ type: "session", payload: x });
-  const openRitual = (r) => setModal({ type: "ritual", payload: r });
-  const openGrimoire = (g) => setModal({ type: "grimoire", payload: g });
-  const openWork = (w) => setModal({ type: "work", payload: w });
-  // wave6.3: модалки для streaks + moon phases
-  const openStreaks = () => setModal({ type: "streaks" });
-  const openMoonPhases = () => setModal({ type: "moon-phases" });
-
-  // wave9: внешний триггер фильтра для Расклады (тап «Сбылось в практике» → wait)
-  const [sessFilterRequest, setSessFilterRequest] = useState(null);
-  const consumeSessFilter = () => {
-    const v = sessFilterRequest;
-    if (v) setSessFilterRequest(null);
-    return v;
+  const answer = async (card, action) => {
+    setFailed("");
+    if (!action.path) {
+      const keys = [...snoozed, card.key];
+      try { localStorage.setItem(SNOOZE, JSON.stringify({ day: today, keys })); } catch { /* приватный режим */ }
+      setLater({ day: today, keys });
+      return;
+    }
+    setGone((g) => [...g, card.key]);
+    try {
+      await apiPost(action.path, action.body);
+    } catch (e) {
+      if (!e.queued) {
+        setGone((g) => g.filter((k) => k !== card.key));
+        setFailed("Ответ не сохранился, попробуй ещё раз");
+        return;
+      }
+    }
+    reload();
   };
 
-  // из карточки человека → досье клиента в Аркане (переключаем на ночь, если сейчас день)
+  // ── «План» ─────────────────────────────────────────────────────────────
+  const plan = day?.plan || [];
+  const next = plan.find((x) => !x.done);
+  const [streakOpen, setStreakOpen] = useState(false);
+  const closeStreak = useCallback(() => setStreakOpen(false), []);
+
+  const send = async (path, change) => {
+    setFailed("");
+    patch(dayPath, change);
+    try {
+      await apiPost(path);
+    } catch (e) {
+      if (!e.queued) setFailed("Не сохранилось, попробуй ещё раз");
+      load(dayPath);
+      return false;
+    }
+    reload();
+    return true;
+  };
+  const toggle = async (item) => {
+    const done = !item.done;
+    const base = item.source === "work" ? "/api/arcana/works" : "/api/tasks";
+    const first = done && !isN && day?.streak && !day.streak.today;
+    const ok = await send(`${base}/${item.id}/${done ? "done" : "reopen"}`,
+      (d) => ({ ...d, plan: d.plan.map((x) => (x.id === item.id ? { ...x, done } : x)) }));
+    if (ok && first) { await load(dayPath); setStreakOpen(true); }
+  };
+  const toggleSub = (sub) => send(`/api/lists/${sub.id}/done`,
+    (d) => ({ ...d, plan: d.plan.map((x) => ({ ...x, subtasks: x.subtasks.map((y) => (y.id === sub.id ? { ...y, done: true } : y)) })) }));
+
+  // ── moving around ──────────────────────────────────────────────────────
+  const show = (type, payload) => go({ tab, section, open: { type, payload } });
+  const openSection = (key) => go(wide ? { section: key } : { tab: "brain", section: key });
+  const home = () => go({});
+  const openPlanItem = (x) => show(x.source === "work" ? "work" : "task", x);
   const openClientFromPeople = (cid) => {
-    if (isDay) go(true);
-    setModal({ type: "client", payload: { id: String(cid) } });
+    if (!isN) skyRef.current?.goTo(true);
+    show("client", { id: String(cid) });
   };
-  const openPersonFromClient = (pid) => {
-    setModal(null);
-    setPeopleReq({ id: pid });
+  const openCard = (card) => {
+    const to = card.open || {};
+    if (to.task) show("task", to.task);
+    else if (to.session) show("session", to.session);
+    else if (to.section) openSection(to.section);
+  };
+  const [sessChangedSig, setSessChangedSig] = useState(0);
+  const [taskClosedSig, setTaskClosedSig] = useState(null);
+  const [personId, setPersonId] = useState(null);
+  const ctx = {
+    s: sky, close: back, taskClosedSig, sessChangedSig, personId, openClientFromPeople,
+    openAdhd: () => show("adhd"), openClient: (c) => show("client", c), openSession: (x) => show("session", x),
+    openRitual: (r) => show("ritual", r), openGrimoire: (g) => show("grimoire", g), openWork: (w) => show("work", w),
+    openTask: (t) => show("task", t),
   };
 
-  const shared = {
-    s: sky, openClientFromPeople, openTask, openAdhd, openClient, openSession, openRitual, openGrimoire, openWork,
-    openStreaks, openMoonPhases,
-    taskClosedSig,
-    sessChangedSig,
-    sessFilterRequest, consumeSessFilter,
-    // wave6.3: навигация по табам из виджетов
-    navigate: (tab, opts) => {
-      if (tab === "sess" && opts?.filter) setSessFilterRequest(opts.filter);
-      setPage(tab);
-    },
+  // ── writing ────────────────────────────────────────────────────────────
+  const [writing, setWriting] = useState(false);
+  const [writeError, setWriteError] = useState("");
+  const write = async (line) => {
+    const { title, date, time } = parseLine(line, today || ownerNow(ownerOffset()).date);
+    setWriting(true);
+    setWriteError("");
+    let created = null;
+    try {
+      if (isN) {
+        created = await apiPost("/api/arcana/works", { title, date, ...(time ? { deadline_time: time } : {}) });
+      } else {
+        const body = { title, date: time ? `${date}T${time}:00` : date };
+        // a time still ahead gets its reminder, as in the bot
+        const at = new Date(`${date}T${time || "00:00"}:00Z`).getTime() - ownerOffset() * 3600000;
+        created = await apiPost("/api/tasks", time && at > Date.now() + 60000 ? { ...body, reminder_min: 0 } : body);
+      }
+    } catch (e) {
+      if (!e.queued) {
+        setWriteError("Не записалось. Текст на месте, попробуй ещё раз");
+        setWriting(false);
+        return false;
+      }
+    }
+    setWriting(false);
+    await load(dayPath);
+    load(sectionsPath);
+    if (wantIndex) load(indexPath);
+    // on the computer the new thing opens on the left, ready to be looked at
+    if (wide && !section && date === today && created?.id) {
+      show(isN ? "work" : "task", { id: String(created.id), source: isN ? "work" : "task", title, time, date, done: false, subtasks: [], cat: "", prio: "", repeat: "" });
+    }
+    return true;
   };
-  const nxS = { day: NxDay, tasks: NxTasks, fin: NxFinance, lists: NxLists, mem: NxMemory, cal: NxCal };
-  const arS = { day: ArDay, work: ArWork, sess: ArSessions, cli: ArClients, rit: ArRituals, grim: ArGrimoire };
-  const Scr = (isDay ? nxS : arS)[page];
+  const kinds = (isN ? ARCANA_ADD : NEXUS_ADD).filter((k) => k.key !== (isN ? "work" : "task"));
+
+  // ── the screens ────────────────────────────────────────────────────────
+  const current = sections.find((x) => x.key === section);
+  const title = !wide && current ? current.label
+    : !wide && tab === "brain" ? (isN ? "Практика" : "Мозг")
+    : !wide && tab === "add" ? "Записать"
+    : isN ? "Arcana" : "Nexus";
+  const phoneSub = tab === "add" ? "Можно одной фразой" : isN ? "Всё о твоей практике" : "Всё, что ты помнишь и знаешь";
+  const emblem = wide || tab === "day";
+
+  const dayCard = isN ? "Эта ночь" : "План";
+  const planBlock = (
+    <Plan title={dayCard} items={plan} wide={wide} selected={open?.payload?.id} onToggle={toggle} onSubtask={toggleSub} onOpen={openPlanItem} />
+  );
+  const waiting = <Waiting cards={cards} answered={gone.length + snoozed.length} onAnswer={answer} onOpen={openCard} />;
+  const skeleton = <section className="glass card skeleton" aria-busy="true"><i /><i /><i /></section>;
+  const loadFailed = (
+    <section className="glass card">
+      <p>Не получилось загрузить день.</p>
+      <button type="button" className="btn" onClick={reload}>Повторить</button>
+    </section>
+  );
+  const dayBody = day ? planBlock : dayError ? loadFailed : skeleton;
+
+  // on the computer a thing of the day opens on the left, in place of «Ждёт тебя»; the plan does not move
+  const inPanel = wide && !section && ["task", "work", "session"].includes(open?.type);
+  const detail = () => {
+    const x = open?.payload;
+    if (!x) return null;
+    if (open.type === "task") {
+      return (
+        <TaskSheet s={sky} key={x.id} onClose={back} onClosed={(id) => setTaskClosedSig({ id, ts: Date.now() })}
+          task={{ ...x, status: x.status || (x.done ? "done" : "not_started"), rpt: x.rpt || x.repeat }} />
+      );
+    }
+    if (open.type === "work") {
+      const work = x.payload || { id: x.id, title: x.title, category: x.cat, priority: x.prio, deadline: x.date, subtasks: (x.subtasks || []).map((y) => ({ id: y.id, name: y.title, done: y.done })) };
+      return <WorkSheet s={sky} key={work.id} work={work} onClose={back} />;
+    }
+    if (open.type === "session") return <SessionDetail s={sky} id={x.id} slug={x.slug || x.id} />;
+    return null;
+  };
+  const heading = open?.type === "task" || open?.type === "work" ? open.payload?.title || open.payload?.payload?.title : "";
+
+  const sheetTitle = {
+    task: heading || "Задача", work: "Работа", session: "Расклад", ritual: "Ритуал", client: "Клиент", grimoire: "Гримуар",
+    adhd: "🦋 СДВГ-профиль", add: "Добавить", form: FAB_TITLE[open?.payload] || "",
+  }[open?.type];
+  const closeSheet = () => {
+    if (open?.type === "session") setSessChangedSig((x) => x + 1);
+    back();
+  };
+
+  const sectionScreen = current && <div className="section-body" key={`${mode}-${current.key}`}>{current.render(ctx)}</div>;
+
+  let screen;
+  if (wide) {
+    screen = (
+      <div className="desk">
+        <Rail night={isN} sections={sections} counts={counts} current={section} onHome={home} onOpen={openSection} />
+        <div className="topline">
+          <Line night={isN} items={index?.items} labels={LABELS} kinds={kinds} busy={writing} error={writeError}
+            onFocus={() => setWantIndex(true)} onWrite={write}
+            onHit={(h) => openSection(h.section)} onKind={(k) => show("form", k)} />
+        </div>
+        {current ? (
+          <div className="mid wide">
+            <Strip next={next} waiting={cards.length} onHome={home} />
+            <section className="section-card" aria-label={current.label}>
+              <div className="top">
+                <h2>{current.label}</h2>
+                <button type="button" className="x" aria-label="Закрыть" onClick={home}>×</button>
+              </div>
+              {sectionScreen}
+            </section>
+          </div>
+        ) : (
+          <div className="mid two">
+            <div className="col">
+              {inPanel ? (
+                <section className="glass card panel">
+                  <div className="top"><h2>{heading || "Расклад"}</h2><button type="button" className="x" aria-label="Закрыть" onClick={back}>×</button></div>
+                  {detail()}
+                </section>
+              ) : waiting}
+            </div>
+            <div className="col">{dayBody}</div>
+          </div>
+        )}
+      </div>
+    );
+  } else if (current) {
+    screen = (
+      <>
+        <button type="button" className="back" onClick={back}>← {isN ? "Практика" : "Мозг"}</button>
+        {sectionScreen}
+      </>
+    );
+  } else if (tab === "brain") {
+    screen = (
+      <Brain night={isN} sections={sections} counts={counts} items={index?.items} labels={LABELS}
+        onFocus={() => setWantIndex(true)} onOpen={openSection} />
+    );
+  } else if (tab === "add") {
+    screen = <Add night={isN} kinds={kinds} busy={writing} error={writeError} onKind={(k) => show("form", k)}
+      onWrite={async (line) => { const ok = await write(line); if (ok) go({}); return ok; }} />;
+  } else {
+    screen = <>{waiting}{dayBody}</>;
+  }
 
   return (
-    <div className={`app-shell-root ${isDay ? "day" : "night"}`} style={{ fontFamily: B }}>
+    <div className={`app-shell-root ${isN ? "night" : "day"}`} style={{ fontFamily: B }}>
       <Sky night={isN} scene={scene} engineRef={skyRef} contentRef={contentRef} headerRef={headerRef} onNight={onNight} />
 
       <div className="app-shell">
-      <div ref={scrollRef} className="app-scroll" tabIndex={-1}>
-      {/* HEADER с аватаркой */}
-      <header ref={headerRef} className="app-header">
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: 10,
-          }}
-        >
-          {isDay ? <NexusLogo color="#fff" /> : <ArcanaLogo />}
-          {(offline.queued > 0 || !offline.online) && (
-            <div
-              onClick={() => offline.flushNow()}
-              title={offline.online ? "Отправить отложенные записи" : "Нет сети — записи в очереди"}
-              style={{
-                display: "inline-flex", alignItems: "center", gap: 4,
-                padding: "3px 8px", borderRadius: 999, cursor: "pointer",
-                fontSize: fs(10), fontWeight: 600, letterSpacing: "0.2px",
-                background: sky.base,
-                color: offline.online ? sky.amber : sky.red,
-                border: `0.5px solid ${offline.online ? sky.amber : sky.red}55`,
-                whiteSpace: "nowrap",
-              }}
-            >
-              📴 {offline.queued > 0 ? offline.queued : ""}{offline.online && offline.queued > 0 ? " ↑" : ""}
-            </div>
-          )}
+        <div ref={scrollRef} className="app-scroll" tabIndex={-1}>
+          <header ref={headerRef} className="app-header">
+            <Header night={isN} title={title} emblem={emblem}
+              sub={emblem ? day?.label : phoneSub} weather={weather}
+              streak={emblem && !isN ? day?.streak : null} onStreak={() => setStreakOpen(true)}>
+              {(offline.queued > 0 || !offline.online) && (
+                <button type="button" className="chip-offline" onClick={() => offline.flushNow()}
+                  title={offline.online ? "Отправить отложенные записи" : "Нет сети, записи в очереди"}>
+                  Не отправлено: {offline.queued}
+                </button>
+              )}
+            </Header>
+          </header>
+
+          <main ref={contentRef} className="app-content">
+            {failed && <p className="line-error" role="alert">{failed}</p>}
+            {screen}
+          </main>
         </div>
-      </header>
 
-      {/* BODY */}
-      <main ref={contentRef} className="app-content">
-        {Scr && <Scr {...shared} />}
-      </main>
+        {!wide && (
+          <nav className="app-nav glass" aria-label="Разделы">
+            {[["day", isN ? "Ночь" : "День"], ["brain", isN ? "Практика" : "Мозг"]].map(([k, label]) => (
+              <button key={k} type="button" aria-current={tab === k ? "page" : undefined} onClick={() => go({ tab: k })}>{label}</button>
+            ))}
+            <button type="button" className="add" aria-label="Добавить" aria-current={tab === "add" ? "page" : undefined}
+              onClick={() => go({ tab: "add" })}>+</button>
+          </nav>
+        )}
       </div>
 
-      {/* FAB — wave7.5.5: скрываем когда открыт любой модал */}
-      {!fabOpen && !fabForm && !modal && (
-        <FAB s={sky} onClick={() => setFabOpen(true)} />
-      )}
-
-      {/* BOTTOM NAV */}
-      <nav className="app-nav glass" aria-label="Разделы">
-        {tabs.map((t) => {
-          const active = page === t.k;
-          const Ic = t.I;
-          return (
-            <div
-              key={t.k}
-              onClick={() => setPage(t.k)}
-              style={{
-                flex: "1 1 auto",
-                textAlign: "center",
-                padding: "7px 0",
-                borderRadius: 18,
-                cursor: "pointer",
-                background: active ? sky.acc : "transparent",
-                color: active ? sky.on : sky.tS,
-                transition: "all 0.2s",
-              }}
-            >
-              <div style={{ display: "flex", justifyContent: "center" }}>
-                <Ic
-                  size={fs(19)}
-                  color={active ? sky.on : sky.tS}
-                  strokeWidth={active ? 2.2 : 1.6}
-                />
-              </div>
-              <div
-                style={{
-                  fontSize: fs(10),
-                  marginTop: 3,
-                  fontWeight: active ? 500 : 400,
-                }}
-              >
-                {t.l}
-              </div>
-            </div>
-          );
-        })}
-      </nav>
-      </div>
-
-      {/* МОДАЛКИ */}
-      <Sheet s={sky} open={modal?.type === "task"} onClose={() => setModal(null)} title={modal?.payload?.title || "Задача"}>
-        {modal?.payload && (
-          <TaskSheet
-            s={sky}
-            task={modal.payload}
-            onClose={() => setModal(null)}
-            onClosed={(id) => setTaskClosedSig({ id, ts: Date.now() })}
-          />
+      <Sheet s={sky} open={!!open && !inPanel} onClose={closeSheet} title={sheetTitle}>
+        {["task", "work", "session"].includes(open?.type) && detail()}
+        {open?.type === "adhd" && <AdhdSheet s={sky} open />}
+        {open?.type === "client" && open.payload?.id && (
+          <ClientDetail s={sky} id={open.payload.id} onOpenPerson={(pid) => { setPersonId(pid); go(wide ? { section: "ppl" } : { tab: "brain", section: "ppl" }); }} />
+        )}
+        {open?.type === "ritual" && open.payload?.id && <RitualDetail s={sky} id={open.payload.id} />}
+        {open?.type === "grimoire" && open.payload?.id && <GrimoireDetail s={sky} id={open.payload.id} />}
+        {open?.type === "add" && <QuickAdd s={sky} actions={isN ? ARCANA_ADD : NEXUS_ADD} onPick={(k) => show("form", k)} />}
+        {open?.type === "form" && (
+          <QuickForm s={sky} kind={open.payload} botType={mode} onDone={() => { back(); reload(); }} />
         )}
       </Sheet>
 
-      <Sheet s={sky} open={modal?.type === "adhd"} onClose={() => setModal(null)} title="🦋 СДВГ-профиль">
-        <AdhdSheet s={sky} open={modal?.type === "adhd"} />
-      </Sheet>
-
-      <Sheet s={sky} open={modal?.type === "streaks"} onClose={() => setModal(null)} title="🔥 Стрики">
-        <StreaksSheet s={sky} open={modal?.type === "streaks"} />
-      </Sheet>
-
-      <Sheet s={sky} open={modal?.type === "moon-phases"} onClose={() => setModal(null)} title="Фазы луны">
-        <MoonPhasesSheet s={sky} open={modal?.type === "moon-phases"} />
-      </Sheet>
-
-      <Sheet
-        s={sky}
-        open={modal?.type === "client"}
-        onClose={() => setModal(null)}
-        title="Клиент"
-      >
-        {modal?.payload?.id && <ClientDetail s={sky} id={modal.payload.id} onOpenPerson={openPersonFromClient} />}
-      </Sheet>
-
-      {peopleReq && createPortal(
-        <div className={`sky-window ${isDay ? "day" : "night"}`} style={{ fontFamily: B }}>
-          <PeopleTab s={sky} Sheet={Sheet} initialId={peopleReq.id} onClose={() => setPeopleReq(null)}
-            onOpenClient={(cid) => { setPeopleReq(null); openClientFromPeople(cid); }} />
-        </div>, document.body)}
-
-      <Sheet
-        s={sky}
-        open={modal?.type === "session"}
-        onClose={() => { setModal(null); setSessChangedSig((x) => x + 1); }}
-        title="Расклад"
-      >
-        {(modal?.payload?.slug || modal?.payload?.id) && (
-          <SessionDetail
-            s={sky}
-            id={modal.payload.id}
-            slug={modal.payload.slug || modal.payload.id}
-          />
-        )}
-      </Sheet>
-
-      <Sheet
-        s={sky}
-        open={modal?.type === "ritual"}
-        onClose={() => setModal(null)}
-        title="Ритуал"
-      >
-        {modal?.payload?.id && <RitualDetail s={sky} id={modal.payload.id} />}
-      </Sheet>
-
-      <Sheet
-        s={sky}
-        open={modal?.type === "grimoire"}
-        onClose={() => setModal(null)}
-        title="Гримуар"
-      >
-        {modal?.payload?.id && <GrimoireDetail s={sky} id={modal.payload.id} />}
-      </Sheet>
-
-      <Sheet
-        s={sky}
-        open={modal?.type === "work"}
-        onClose={() => setModal(null)}
-        title="Работа"
-      >
-        {modal?.payload?.payload && (
-          <WorkSheet s={sky} work={modal.payload.payload} onClose={() => setModal(null)} />
-        )}
-      </Sheet>
-
-      <Sheet s={sky} open={fabOpen && !fabForm} onClose={() => setFabOpen(false)} title="Добавить">
-        <QuickAdd
-          s={sky}
-          actions={isDay ? NEXUS_ADD : ARCANA_ADD}
-          onPick={(k) => setFabForm(k)}
-        />
-      </Sheet>
-
-      <Sheet
-        s={sky}
-        open={!!fabForm}
-        onClose={() => { setFabForm(null); setFabOpen(false); }}
-        title={FAB_TITLE[fabForm] || ""}
-      >
-        {fabForm && (
-          <QuickForm
-            s={sky}
-            kind={fabForm}
-            botType={isDay ? "nexus" : "arcana"}
-            onDone={() => { setFabForm(null); setFabOpen(false); }}
-          />
-        )}
-      </Sheet>
+      {streakOpen && day?.streak && <StreakCard streak={day.streak} onClose={closeStreak} />}
     </div>
+  );
+}
+
+// the phone's «+»: one line for a new thing, the other kinds of record under it
+function Add({ night, kinds, busy, error, onWrite, onKind }) {
+  const [text, setText] = useState("");
+  const submit = async (e) => {
+    e.preventDefault();
+    const line = text.trim();
+    if (line && !busy && await onWrite(line)) setText("");
+  };
+  return (
+    <>
+      <form className="glass card" onSubmit={submit}>
+        <h2>{night ? "Новая работа" : "Новое дело"}</h2>
+        <label className="field">
+          <input value={text} onChange={(e) => setText(e.target.value)} autoComplete="off" autoFocus
+            placeholder="Например, полить цветы" aria-label="Что сделать" />
+        </label>
+        {error && <p className="line-error" role="alert">{error}</p>}
+        <button type="submit" className="btn go wide-btn" disabled={busy}>Добавить</button>
+      </form>
+      <div className="kinds on-sky">
+        <span>Записать другое:</span>
+        {kinds.map((k) => <button key={k.key} type="button" className="chip" onClick={() => onKind(k.key)}>{k.label}</button>)}
+      </div>
+    </>
   );
 }

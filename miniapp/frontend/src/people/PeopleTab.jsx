@@ -18,7 +18,7 @@ const FILTERS = [
 // не помещается). Список → «Разобрать» (ReviewMode) или карточка человека.
 // `Sheet` и тема `s` приходят из App.jsx (props; сами компоненты — ui/primitives.jsx, theme.js) — циклического импорта нет.
 // initialReviewId — сразу «Разобрать по одному» для этой карточки (вход из раздела «Я» в Памяти); выход из разбора закрывает оверлей.
-export default function PeopleTab({ s, Sheet, onClose, onChanged, initialId, initialReviewId, onOpenClient }) {
+export default function PeopleTab({ s, Sheet, onClose, onChanged, inline, initialId, initialReviewId, onOpenClient }) {
   const [view, setView] = useState(initialReviewId ? { name: 'review', only: initialReviewId } : initialId ? { name: 'card', id: initialId } : { name: 'list' })
   const [filter, setFilter] = useState('all')
   const [q, setQ] = useState('')
@@ -55,17 +55,16 @@ export default function PeopleTab({ s, Sheet, onClose, onChanged, initialId, ini
   }
 
   return (
-    <div style={{
+    <div className={inline ? 'inline-tab' : undefined} style={inline ? undefined : {
       position: 'fixed', inset: 0, zIndex: 60, overflowY: 'auto', overflowX: 'hidden', WebkitOverflowScrolling: 'touch',
       padding: '10px 14px calc(env(safe-area-inset-bottom, 0px) + 24px)',
-      
     }}>
       {view.name === 'review' && <ReviewMode s={s} Sheet={Sheet} onExit={back} only={view.only} />}
       {view.name === 'card' && <PersonCard s={s} Sheet={Sheet} id={view.id} onBack={back} onChanged={onChanged} onOpenClient={onOpenClient}
         onStartReview={(id) => setView({ name: 'review', only: id })} />}
       {view.name === 'list' && (
         <div>
-          <Header s={s} onBack={onClose} title="Люди"
+          <Header s={s} onBack={inline ? undefined : onClose} title="Люди"
             right={<div onClick={() => { setSearchOpen((v) => !v); if (searchOpen) setQ('') }}
               style={{ width: 44, height: 44, display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}>
               {searchOpen ? <X size={fs(19)} color={s.tS} /> : <Search size={fs(19)} color={s.tS} />}
@@ -75,12 +74,14 @@ export default function PeopleTab({ s, Sheet, onClose, onChanged, initialId, ini
               style={{ ...inputStyle(s), marginBottom: 8 }} />
           )}
 
+          <div className="acts">
           <Btn s={s} style={{ width: '100%', marginBottom: 8 }} onClick={() => setCreating(true)}>+ Человек</Btn>
           <PersonCreate s={s} Sheet={Sheet} open={creating} onClose={() => setCreating(false)}
             onCreated={(p) => { setCreating(false); refresh(); setView({ name: 'card', id: p.id }) }} />
           <Btn s={s} kind="primary" disabled={!pendingTotal} onClick={() => setView({ name: 'review' })} style={{ width: '100%', marginBottom: 8 }}>
             {pendingTotal ? `Разобрать: ${pendingTotal}` : pendingTotal === 0 ? 'Разбирать нечего' : 'Разобрать…'}
           </Btn>
+          </div>
           {disp?.total > 0 && (
             <div role="button" onClick={() => setFilter(filter === 'disputed' ? 'all' : 'disputed')} style={{
               display: 'flex', alignItems: 'center', justifyContent: 'space-between', minHeight: 44, padding: '6px 12px', marginBottom: 8, borderRadius: 12, cursor: 'pointer',

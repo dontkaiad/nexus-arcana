@@ -12,7 +12,7 @@ import { listCats } from './catsApi'
 // Раздел «Коты»: полноэкранный оверлей над Mini App (как «Люди»). Список строится от таблицы cats,
 // а не от категории Памяти. Отдельной строкой — «Общее про котов» (факты категории без кота).
 // `Sheet` и тема `s` приходят из App.jsx (props; сами компоненты — ui/primitives.jsx, theme.js) — циклического импорта нет.
-export default function CatsTab({ s, Sheet, onClose, onChanged, initialId }) {
+export default function CatsTab({ s, Sheet, onClose, onChanged, inline, initialId }) {
   const [view, setView] = useState(initialId ? { name: 'card', id: initialId } : { name: 'list' })
   const [data, setData] = useState(null)
   const [err, setErr] = useState('')
@@ -31,16 +31,15 @@ export default function CatsTab({ s, Sheet, onClose, onChanged, initialId }) {
   const back = () => { setView({ name: 'list' }); refresh() }
 
   return (
-    <div style={{
+    <div className={inline ? 'inline-tab' : undefined} style={inline ? undefined : {
       position: 'fixed', inset: 0, zIndex: 60, overflowY: 'auto', overflowX: 'hidden', WebkitOverflowScrolling: 'touch',
       padding: '10px 14px calc(env(safe-area-inset-bottom, 0px) + 24px)',
-      
     }}>
       {view.name === 'card' && <CatCard s={s} Sheet={Sheet} id={view.id} onBack={back} onChanged={onChanged} />}
       {view.name === 'general' && <GeneralFacts s={s} onBack={back} onChanged={onChanged} />}
       {view.name === 'list' && (
         <div>
-          <Header s={s} onBack={onClose} title="Коты" />
+          {!inline && <Header s={s} onBack={onClose} title="Коты" />}
           <Btn s={s} style={{ width: '100%', marginBottom: 8 }} onClick={() => setCreating(true)}>+ Кот</Btn>
           <CatForm s={s} Sheet={Sheet} open={creating} onClose={() => setCreating(false)}
             onSaved={(c) => { setCreating(false); refresh(); setView({ name: 'card', id: c.id }) }} />
