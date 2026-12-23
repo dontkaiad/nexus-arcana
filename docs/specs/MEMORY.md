@@ -1,6 +1,6 @@
 # MEMORY — memory data model
 
-> **Status: AS-BUILT, code conforms to `fcf8c74`** (+ #85: `🎭 Фигуранты`
+> **Status: AS-BUILT, code conforms to `6a1385af`** (+ #85: `🎭 Фигуранты`
 > codeword-dictionary category + `get_figurant_facts` / `figurant_prompt_block`).
 > Notion→PostgreSQL
 > migration is complete. Schema: `value_text` dropped (#146), `notion_id`
@@ -21,6 +21,7 @@
 > (+ #419: topics and sections, domains, `memory_proposals` (migration `d2f4a6c8e0b1`), one write path, ADR-0058/0059.)
 > (+ #420: table `subjects`, `memories.subject_id` / `related_subject_id` (migration `f1b3d5e7a9c2`), one subject resolver.)
 > (+ #467: reading by shelves for the MCP routes — `core/memory_shelf.py`, the topic lexicon in `core/query_parse.py`, `POST /api/mcp/memory/bootstrap`; MCP read contract v2; the section `about.who` and the column `memories.offer_unasked`.)
+> (+ #422: tables `fact_sources` and the references of `memory_proposals` (migration `a4c6e8b0d2f5`), the inbox «На решении» (API only), ADR-0058 §5, §6.)
 > Update this spec in the same PR that changes the memory schema or search strategy.
 
 > Source of truth is the code, not Notion specs. Every statement is
@@ -764,8 +765,77 @@ added or lost).
   one gets `mention_count` and `last_mention_date` (and is confirmed when the owner said it); close but not the same →
   written with `similar_to`. The same row (same key) is updated as before. Budget and dictionary rows are not checked.
 
+## Sources of a fact and the inbox «На решении» (ADR-0058 §5, §6; #422)
+
+### Sources (`fact_sources`)
+
+One fact has any number of sources. A row: `fact_id`, `user_id`, `platform`, `chat_id`, `message_date`, `quote`, `quote_author`,
+`import_batch` (the project of an import), `created_at`; deleting a fact deletes its sources.
+
+- The write path adds a source row **next to** the old columns (`source_quote`, `source_chat_id`, `source_message_date`, `source_author`,
+  `source_platform`, `import_sources`): a dual write. The old columns are not dropped and the readers of them are not switched yet;
+  `mention_count` and the first / last mention still come from the old columns.
+- A summary fact made from several facts (cleanup, consolidation, final batch) gets the sources of all of them (`copy_in`).
+- `scripts/fact_sources_move.py` fills the table for existing facts: dry run by default, `--apply`, `--undo` by manifest, `verify` prints
+  only «совпало / не совпало». It never touches the old columns and never prints a text.
+
+### Cards (`memory_proposals`)
+
+Everything that waits for the owner is one row of `memory_proposals`: `kind`, `status` (`pending` / `accepted` / `rejected` / `undone`),
+`payload` (ids and numbers, never a fact text), `fact_ids` (every fact the card is about, GIN-indexed), `ref` (unique per owner, set on the
+cards that mirror an item of an older mechanism).
+
+| kind | item it stands for | `ref` | made by |
+|---|---|---|---|
+| `import` | an imported fact on review | `fact:<id>` | import write |
+| `cleanup` | a cleanup / consolidation card | `cleanup:<group id>` | cleanup run |
+| `inference` | an agent's guess (`source = mcp_observation`) | `fact:<id>` | `propose_fact` |
+| `similar` | a pending fact marked «looks like fact N» (`similar_to`) | `fact:<id>` | the write path (`settle`) |
+| `repeat` | a cluster of repeated statements | `cluster:<id>` | repeats run |
+| `merge`, `replace`, `detail` | the cards of the write path | none | the write path |
+
+The mirrored kinds follow their item: `core/repos/pg_memory_inbox_repo.reconcile(user_id)` makes a pending card for every open item, closes
+the card of an item decided elsewhere (`accepted` / `rejected` / `undone`) and reopens a card whose item is open again. The writers call it
+after their transaction (`sync`); reading the list calls it too, so a missed call heals itself. Something already decided never gets a card.
+`scripts/memory_inbox_move.py` does the same once for the existing items: dry run by default, `--apply`, `--undo` (deletes only the cards the
+last move created, by manifest), and after `--apply` it compares the number of open cards of each kind with the open items counted from the
+old state («совпало / не совпало»).
+
+A replacement that is accepted sends the replaced fact to history (`is_current = false`); taking the acceptance back brings it again, unless
+another accepted replacement of the same fact still holds it (`retire_replaced` / `revive_replaced`).
+
+### API (no screen yet)
+
+- `GET /api/memory/inbox?kind=&status=pending|decided&limit=&offset=` → `{counts: {total, by_kind}, cards: [...]}`; `decided` lists the newest decided
+  cards so that an undo can reach them.
+- `GET /api/memory/inbox/count` → `{total, by_kind}`.
+- `POST /api/memory/inbox/{id}` `{action, text?, person_id?, choice?}`; `action` is one of what the card lists in `actions`. Refusals: 404 no such
+  card, 409 already decided / changed since / outdated, 422 an action the kind does not offer.
+
+### Kinds of a card: what it shows, what the buttons do
+
+A card always shows: the kind, the age, the fact text with its subject (a person, a cat, «я») and category, and where it came from — the quote,
+the day and the project(s) from `fact_sources` (the old columns while a fact has no rows there).
+
+| kind | shows | buttons while it waits | after it was decided |
+|---|---|---|---|
+| `import` | the fact, the quote, the day, the project(s) of the import; the older fact it resembles if there is one | **Accept** (confirm), **Reject** | **Undo** (back to waiting; what the acceptance sent to history comes back) |
+| `inference` | the fact an agent guessed, who it is about, the older fact it replaces if any | **Accept** (confirm), **Reject** | none |
+| `similar` | the new fact next to the older one it looks like | **Accept** («a different thing»: confirm, the link is dropped), **Reject** | **Undo** (the link is restored, waiting again) |
+| `cleanup` | the proposed summary, the facts it would replace (each with its quote and day), the subject, the facts a value changed from (history) | **Accept** (optionally with an edited text, another card via `person_id`, the current value via `choice`), **Reject** (the card only), **Reject the facts** (the facts too) | **Undo** (the facts come back, the summary goes) |
+| `repeat` | the topic, the wording kept, the facts that lose the statement | **Accept**, **Reject** | **Undo** (the statements return to their facts) |
+| `merge` | the old fact, the new one, the merged text | **Merge**, **Keep apart** | **Undo** |
+
+Rules for the screen (to discuss before it is built): one list, newest or oldest first, a filter by kind and a counter per kind; a card is
+decided in place and the counter drops at once; a decided card stays reachable for an undo (the `decided` list); the buttons of a kind come
+from the `actions` of the card, not from the client.
+
 ## Verify against code
 
+- `alembic/versions/a4c6e8b0d2f5_fact_sources_proposal_refs.py`, `core/repos/fact_sources_table.py`, `core/repos/pg_fact_sources_repo.py`,
+  `scripts/fact_sources_move.py`, `tests/test_fact_sources.py` — sources of a fact (#422)
+- `core/repos/pg_memory_inbox_repo.py`, `core/memory_inbox.py`, `miniapp/backend/routes/memory_inbox.py`, `scripts/memory_inbox_move.py`,
+  `tests/test_memory_inbox.py`, `tests/test_memory_replace_accept.py`, `tests/test_memory_insert_guard.py` — the inbox «На решении» (#422)
 - `core/repos/pg_memory_final_repo.py`, `scripts/memory_final.py`, `tests/test_memory_final.py` — the final consolidation batch (#424)
 - `alembic/versions/f1b3d5e7a9c2_memory_subjects.py`, `core/repos/pg_subjects_repo.py`, `core/memory_routing.py`,
   `core/memory_route_ui.py`, `scripts/memory_subjects_backfill.py`, `tests/test_memory_subjects_table.py` — subjects (#420)
