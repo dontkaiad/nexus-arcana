@@ -306,13 +306,6 @@ async def classify_waite_card_llm(phrase: str) -> Optional[str]:
     return resolve_waite(cand)
 
 
-async def resolve_or_llm(phrase: str) -> Optional[str]:
-    """Полный гибрид: детерминированно, иначе Haiku-фоллбэк. EN ∈ 78 | None."""
-    en = resolve_waite(phrase)
-    if en:
-        return en
-    return await classify_waite_card_llm(phrase)
-
 
 # ── Оркестрация: нормализация карт парс-результата (Уэйт) ─────────────────────
 

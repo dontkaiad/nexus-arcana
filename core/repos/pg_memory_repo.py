@@ -38,9 +38,6 @@ def bot_to_scope(bot_label: str) -> str:
     return _BOT_TO_SCOPE.get(bot_label, "global")
 
 
-def scope_to_bot(scope: str) -> str:
-    return _SCOPE_TO_BOT.get(scope, "")
-
 
 # ── Domain object ──────────────────────────────────────────────────────────────
 

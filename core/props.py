@@ -1,14 +1,13 @@
 """core/props.py — чистые конструкторы Notion-формата props + ритуальные
 dict-маппинги. БЕЗ обращений к Notion API.
 
-Релокейт из notion_client (Notion-removal). Эти dict-конструкторы живут потому,
+Старый адаптер Notion удалён. Эти dict-конструкторы живут потому,
 что PG-пути принимают props в Notion-форме и сами парсят их в PG-колонки
 (PgTasksRepo.set_props, miniapp writes, lists_repo). Это чистые словари —
 не вызовы API.
 """
 from __future__ import annotations
 
-from typing import List
 
 
 # ─── Prop helpers ─────────────────────────────────────────────────────────────
@@ -37,9 +36,6 @@ def _status(name: str) -> dict:
     """Для полей типа Status (не Select)."""
     return {"status": {"name": name}}
 
-
-def _multi_select(names: List[str]) -> dict:
-    return {"multi_select": [{"name": n} for n in names]}
 
 
 def _date(iso: str) -> dict:

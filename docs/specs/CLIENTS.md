@@ -78,7 +78,7 @@ sync SQLAlchemy). Notion-style type/status labels are mapped to codes via
   found**, else inserts (default `type='paid'`, `status='active'`). This
   guard exists to prevent duplicate clients.
 - **resolve-or-create** — `core/client_resolve.py:resolve_or_create` wraps
-  `core.notion_client.find_or_create_client(name)`: `find(name)` → existing
+  `core.client_resolve.find_or_create_client(name)`: `find(name)` → existing
   `(id, False)` else `create` → `(str(pg_id), True)` and announces
   "🆕 Создала клиента …". The returned `str(pg_id)` is used as `client_id`
   across sessions/rituals/works.
@@ -159,7 +159,7 @@ Reads/writes are pure SQL.
 - `arcana/handlers/intent_resolve.py` — `is_self_marked`,
   `ask_ritual_self_or_client` / `_resolve_dialog_kb` (self/client dialog, #154 stage 4)
 - `arcana/repos/pg_works_repo.py` — `list_by_client` (all statuses, #154 C4)
-- `core/notion_client.py` — `find_or_create_client`, `client_find`
+- `core/client_resolve.py` — `find_or_create_client`, `client_find`
 - `core/client_object_photos.py` — `URL | note` serialization
 - `core/cloudinary_client.py` — photo upload
 - `arcana/handlers/clients.py`, `arcana/handlers/client_photo.py` — handlers

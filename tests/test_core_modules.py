@@ -245,7 +245,6 @@ class TestConfig:
     def test_config_loaded(self):
         from core.config import config
         assert config is not None
-        assert config.notion_token
         assert config.nexus.tg_token
 
     def test_allowed_ids(self):

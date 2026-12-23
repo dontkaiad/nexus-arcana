@@ -498,7 +498,7 @@ async def _apply_client(page_id: str, updates: Dict[str, Any]) -> Dict[str, Any]
             code = "paid"
         kw["type_code"] = code
         applied["Тип клиента"] = nt
-        # Self-кеш в notion_client (PG-shim) мог измениться — сбросить best-effort.
+        # Self-кеш клиента (core.client_resolve) мог измениться — сбросить best-effort.
         try:
             from core.client_resolve import _SELF_CLIENT_CACHE
             _SELF_CLIENT_CACHE.clear()

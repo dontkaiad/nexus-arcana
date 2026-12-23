@@ -9,7 +9,6 @@ import asyncio
 import json
 import logging
 import os
-import re
 import subprocess
 import sys
 from pathlib import Path
@@ -115,17 +114,6 @@ async def test_log_error_alert_has_no_user_text_but_the_container_log_keeps_it(s
     assert len(sent) == 1 and "ЛИЧНОЕ" not in sent[0]["text"] and sent[0]["thread"] == "9"
     assert any("ЛИЧНОЕ" in r.getMessage() for r in caplog.records)      # полный текст остался в docker logs
 
-
-def test_exc_label_and_where_hold_class_status_and_place_only():
-    class Boom(Exception):
-        status_code = 529
-
-    try:
-        raise Boom(SECRET)
-    except Boom as exc:
-        assert ops_alert.exc_label(exc) == "Boom (HTTP 529)"
-        assert re.fullmatch(r"test_ops_alerts\.py:\d+ in test_exc_label_and_where_hold_class_status_and_place_only",
-                            ops_alert.exc_where(exc))
 
 
 # --- события «как есть», только в шаблоне ---------------------------------------

@@ -7,23 +7,13 @@ class TestTimezone:
     """Тесты timezone."""
 
     @pytest.mark.asyncio
-    async def test_get_user_tz(self, mock_notion):
+    async def test_get_user_tz(self):
         """get_user_tz возвращает число."""
         try:
             from core.shared_handlers import get_user_tz
 
-            # Мокаем query_pages которую использует get_user_tz
-            with patch("core.notion_client.query_pages", new_callable=AsyncMock) as mock_qp:
-                mock_qp.return_value = [{
-                    "properties": {
-                        "Текст": {"title": [{"plain_text": "3"}]},
-                        "Ключ": {"rich_text": [{"plain_text": "tz_700000001"}]},
-                        "Актуально": {"checkbox": True}
-                    }
-                }]
-
-                tz = await get_user_tz(700000001)
-                assert isinstance(tz, (int, float)), f"TZ не число: {type(tz)}"
+            tz = await get_user_tz(700000001)
+            assert isinstance(tz, (int, float)), f"TZ не число: {type(tz)}"
         except ImportError:
             pytest.skip("get_user_tz не найден")
 
@@ -69,7 +59,7 @@ class TestListManager:
     """Тесты list_manager."""
 
     @pytest.mark.asyncio
-    async def test_import(self, mock_notion):
+    async def test_import(self):
         """list_manager импортируется."""
         try:
             from core.list_manager import ListManager
@@ -86,7 +76,7 @@ class TestMemory:
     """Тесты памяти."""
 
     @pytest.mark.asyncio
-    async def test_memory_module_exists(self, mock_notion):
+    async def test_memory_module_exists(self):
         """core/memory.py существует и импортируется."""
         try:
             import core.memory as mem

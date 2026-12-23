@@ -269,7 +269,7 @@ def _last_task_del(uid: int) -> None:
 
 # ── Global state ───────────────────────────────────────────────────────────────
 # _user_tz_offset импортируется из core.location (#170) — единый tz-кеш,
-# общий для бота, time_manager и _now(); пишется через set_user_location.
+# общий для бота и _now(); пишется через set_user_location.
 _scheduler = None
 _bot: Optional[Bot] = None
 

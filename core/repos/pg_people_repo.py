@@ -141,15 +141,6 @@ def find_named(user_id: str) -> List[Dict]:
     return attach_accounts([_row(r) for r in rows])
 
 
-def find_idless(user_id: str) -> List[Dict]:
-    """Люди без единого аккаунта."""
-    with get_engine().connect() as c:
-        rows = c.execute(select(people).where(and_(
-            people.c.user_id == user_id,
-            ~select(person_accounts.c.id).where(person_accounts.c.person_id == people.c.id).exists(),
-        ))).all()
-    return attach_accounts([_row(r) for r in rows])
-
 
 def sync_norm(conn, person_id: int) -> None:
     """Пересчитывает aliases_norm из текущих name+aliases (вызывать в той же транзакции после их изменения)."""

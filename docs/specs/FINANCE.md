@@ -128,7 +128,6 @@ archived or deleted by code; `date` (the accounting day) and `created_at`
   today/month/limits/goals views), `arcana_finance.py`
   (`GET /api/arcana/finance/pnl`, `POST /api/arcana/finance/pay_salary`),
   `writes.py`, `today.py`, `arcana_today.py`.
-- Backfill — `scripts/backfill_finance.py` (Notion → PG).
 
 ## Model routing (from code)
 
@@ -152,4 +151,3 @@ BUDGET.md. Ledger reads/writes are pure SQL.
 - `core/cash_register.py` — Arcana P&L derivation (salary category)
 - `core/repos/lists_repo.py` — `record_purchase` (list purchase → expense)
 - `miniapp/backend/routes/finance.py`, `arcana_finance.py` — finance views, pay_salary
-- `scripts/backfill_finance.py` — Notion → PG backfill

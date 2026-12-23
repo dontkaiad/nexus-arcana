@@ -106,9 +106,8 @@ def _category_from_hint(word: str) -> str:
     return ""
 
 
-# Парсер одной строки инвентаря вынесен в core/inv_line_parser.py,
-# чтобы scripts/fix_inv_quantities_*.py могли импортировать без подтягивания
-# цепочки core.claude_client → ANTHROPIC_API_KEY на импорте.
+# Парсер одной строки инвентаря вынесен в core/inv_line_parser.py
+# (без цепочки core.claude_client → ANTHROPIC_API_KEY на импорте).
 from core.inv_line_parser import (  # noqa: E402
     parse_inv_line as _parse_inv_line,
     extract_expiry,
@@ -1236,18 +1235,6 @@ async def on_keep_task(query: CallbackQuery, user_id: str = "") -> None:
 
 
 # ── Unchanged text handlers ──────────────────────────────────────────────────
-
-async def handle_list_checklist_toggle(msg: Message, data: dict, user_id: str = "") -> None:
-    await react(msg, "⚡")
-    item_name = data.get("item", data.get("text", msg.text or ""))
-    result = await _repo.checklist_toggle(item_name, BOT_NAME, user_id)
-    if result.get("error") == "not_found":
-        await msg.answer(f"❓ Не нашёл «{item_name}» в чеклистах.")
-        return
-    lines = [f"✅ {result['checked']}"]
-    if result.get("group_complete"):
-        lines.append(f"\n🎉 Чеклист «{result['group']}» завершён!")
-    await msg.answer("\n".join(lines), parse_mode="HTML")
 
 
 def _normalize_inv_items(parsed) -> list[dict]:

@@ -54,7 +54,7 @@ persisted as a Memory row.
 
 `🎭 Фигуранты` (#85) is a codeword dictionary — one row of the table `arcana_codewords` (`user_id`, `word`, `meaning`,
 `is_active`; #421, not a Memory row; the memory parser diverts the category to `core/codewords.py`, the way it diverts `долг_` /
-`цель_`; `scripts/codewords_move.py` moved the old rows, none are left) per "codeword → who/what it is". Kai hides the identities of raskladi subjects
+`цель_`; the old rows were moved, none are left) per "codeword → who/what it is". Kai hides the identities of raskladi subjects
 behind common-noun nicknames («корабль», «дом») to keep names out of the bot
 chat. The Arcana session parser
 (`arcana/handlers/sessions.py:handle_add_session`) pulls **only this
@@ -215,7 +215,7 @@ person or a word for the owner → the owner. A fact with neither is written on 
 a card, describes a look, or its topic may be about people. A confirmed suggestion («🧠 Да, запомнить») is written at
 once and the same question is a button under it (`mr:at:*`).
 
-`scripts/memory_subjects_backfill.py` (dry run by default) fills the rows written before and reports what it cannot.
+The rows written before #420 were filled once by a one-off script.
 
 ### One write path (ADR-0058 §9)
 
@@ -241,8 +241,8 @@ as a new one. Budget, system and dictionary rows skip the path.
 
 The direct route for a person or a cat takes the type of a fact from the text, else from the kind of its section
 (`likes` / `dislikes` / `important`; `restriction` counts as important), else from the key. The Mini App shows «тема · раздел» on a
-fact and changes it (`GET /api/memory/topics`, `PATCH /api/memory/{id}/section`). `scripts/memory_file_obvious.py` files the old
-facts that need no judgement (dry run by default).
+fact and changes it (`GET /api/memory/topics`, `PATCH /api/memory/{id}/section`). The old facts that needed no judgement were
+filed once by a one-off script.
 
 **Reading by shelves (#467, ADR-0058 §10 and the amendment of 2026-12-22).** `memory_search.answer(..., shelves=True)` (only the MCP
 routes pass it; the bots and the Mini App are unchanged) reads a shelf with direct SQL when the subject and a topic are known: no
@@ -595,7 +595,7 @@ no model, no vector: `{note, owner, who, communication, restrictions, work_now, 
 The selection rule is one: the **section** decides what the call offers (`about.who`, «Общение», the allergy and prohibition
 sections, `work.current`), and the **mark of the fact** decides what it never offers unasked: `memories.offer_unasked = false`
 (default true). A marked fact stays in its section and a direct question finds it; the call skips it. No word list and no fact
-id lives in the code; `scripts/memory_bootstrap_mark.py` files facts and sets the mark (dry run, `--apply`, `--undo` by a manifest).
+id lives in the code; the marks were set once by a one-off script.
 
 - `who` — `{name, pronouns, city, facts}`: the name of the owner card, the pronouns, the city of `user_settings`, and up to five
   facts of the section `about.who` («кто она, коротко»; documents and former names do not belong there);
@@ -659,9 +659,9 @@ Mini App list. `scripts/import_all.py` restores an archive as it was and changes
 
 ## Cleanup proposals (ADR-0054)
 
-`scripts/memory_cleanup.py` groups pending facts of one subject by stored embeddings (code) and asks the model (role `parse`)
+Pending facts of one subject are grouped by stored embeddings (code) and the model (role `parse`) is asked
 for one summary per group; similar but different groups share a card (`card_id`) and are not merged. Thresholds and the checks
-on the model's answer are constants and code in `core/memory_cleanup.py`. `--apply` stores, only where there is something to decide, rows of `memory_cleanup_groups`
+on the model's answer are constants and code in `core/memory_cleanup.py`. The run stores, only where there is something to decide, rows of `memory_cleanup_groups`
 (migrations `f6b8c0d2e4a6`, `a7c9e1f3b5d7`, `b8d0f2a4c6e8`), which change no fact, and writes `memories.cleanup_mark`
 (`MARK_SQL`: the state of text, category and subject) for every fact that got an answer. A fact whose state equals its mark
 is not sent to the model again.
@@ -672,94 +672,28 @@ only: the facts stay as they are and return to the per-fact groups), `reject_fac
 
 ## Consolidation of old facts (ADR-0058 §12, #424)
 
-`scripts/memory_consolidate.py` has three separate steps: the estimate (default: exact input tokens from
-`count_tokens`, no generation, nothing written), `--run` (calls the model, writes the raw answers and a before/after
-report to files of mode 600) and `--apply` (cards from those files, no model). `--pilot` limits the first two to three
-chunks, `--same-as` takes the facts of an earlier run again. A chunk is one card of a person or a cat (a big card is
-split by theme), or a topic of the owner (the size limit is a constant in `core/memory_consolidate.py`).
-
-The model only groups record numbers, names a section and marks a group whose value changed. Code builds every text:
-a marked group is ordered by date (the latest is current, the rest chain into history); otherwise the record that says
-all the others say, else a list when all share one predicate, else the model's wording if it adds and loses no
-meaningful word (lemmas, `core/memory_words.py`, pymorphy3), else the records joined by «;». The period of a feeling or a
-status is written by code from the source dates. A fact about a person found among the owner's facts moves to that
-person's card; one about the owner that concerns a person keeps «о ком». In a namesake pair a kin word next to the name
-means the relative (`core/name_mentions.py`).
-
-A section with one current value (`single_current`) is not merged by date alone. In the same model call of step 2 every fact
-of such a block is sorted as a **status** of the section, a **correction** of a status («не был родственником»), an **event** or
-**other**. Only statuses make the history: the latest by date is current, the older ones go to «раньше». A correction is written
-after the status it corrects and never replaces it (the model names it, and code also reads a denial pattern); an event moves
-to «наша история» of the person; another fact moves to the section the model names (several things true at once, such as a
-place of living and property, are never a history). A fact the model did not sort stays where it is, alone. The date used for
-the order and for a period is the date written in the text (`core/memory_dates.py`), else the date of the source message; for
-a live record (the bot, MCP, the Mini App: `auto`, `manual`, `mcp`) the day it was written is the day the owner said it, so it
-always has a date. An import has none of its own, and the day it was imported is never a date of the fact. Exactly one value of
-the section is current: the latest by date, and at the same date the owner's own words win. When the latest cannot be told from
-another candidate (an import with no date, or the same date from the same kind of source) the card is a question «что сейчас?»
-with those candidates as options; the values that are certainly older are history whatever is picked. «Быт → с кем живу» is not
-such a section: it is a set (one fact for each, repeats merged). A fact of a practice client (a debt, a payment, a
-barter for a work, «клиентка практики») is never merged in the core: it is a card «в Arcana» (domain pending, ADR-0059) that
-keeps the fact as it is when accepted.
+The old facts were consolidated once, in steps run by one-off scripts (the section of every fact, the merge of repeats and of histories, the final
+batch of the accepted facts). The scripts and the code that built the plan are not in the tree any more (they are in the git history); what they
+left is the contract below.
 
 A fact that is only placed in a section and is still pending is listed on the review screen by subject → section («По разделу»);
 «Принять раздел» confirms exactly those facts, and the undo of the review puts them back to pending.
 
 Facts of a domain with its own app (ADR-0059) are never merged: filed one by one, or proposed to the Atelier (profile,
-care thing, routine). A description of the owner's own app is proposed for rejection.
+care thing, routine). A description of the owner's own app is proposed for rejection. A fact of a practice client (a debt, a payment, a
+barter for a work, «клиентка практики») is never merged in the core: it is a card «в Arcana» (domain pending, ADR-0059) that
+keeps the fact as it is when accepted.
 
 Cards are rows of `memory_cleanup_groups` with `kind = 'consolidate'` and a `payload` (migration `a2c4e6f8b0d1`). A card
 is shown only while its sources are unchanged since the model saw them. Accepting makes the result facts confirmed,
 archives the sources under them, chains older values through `replaces_id`; undo restores every source row and removes
 what was created, in the Atelier too. A new fact is then compared with Memory by the write path and a repeat is asked
-about in the bot, never merged silently.
+about in the bot, never merged silently. A fact cut into parts is one card (`action` «split») whose `parts` become new facts on accepting:
+each keeps the date, the quote and the project sources of the original, the original is archived and linked to the first part, and undo deletes
+the parts and restores the original. Notes about the analysis document are cards that reject the fact (`drop`).
 
-Step 1 of the consolidation, the section of every fact, is `scripts/memory_place.py` (`core/memory_place.py`): it
-compares the sections of saved answers of earlier runs (free), shows where they disagree, and places with the model
-(batches of up to 40 facts of one subject) only the facts of the chosen scope. Nothing is written to Memory.
-The prompt lists every section with a one-line definition and an invented example (`core/memory_place_guide.py`)
-and states the borders where sections are confused; the answer is compared with the facts earlier runs agreed on.
-A section that is not in the reference, or is not a section of Memory (`drop.*`, `atelier.*`), is not a placement: the fact
-is held for the owner's check, as is a fact placed under «feelings about a person» whose subject is the person himself.
-The model of the placement is chosen by the script (`--model`; a one-off cleanup may use Sonnet, the bots stay on Haiku).
-A compound fact (several thoughts that belong to different sections) is cut by the same call: `parts`, each placed like a
-fact. Code checks the cut by words: no part has a meaningful lemma the fact does not have, and every lemma of the fact is in
-some part (names of the subject and of the owner may come or go). A cut that fails the check leaves the fact whole, under
-the section the model gave it for the whole, and is reported. On «go apply» the parts become new facts with the date and
-the source of the original, and the original is archived with a link to them; until then nothing is written, and a cut fact
-is left out of steps 2 and 3.
-A part is a whole sentence with a subject (a noun or a pronoun in the nominative: a name, «Кай», он, она); the subject and the
-name may be repeated in every part, a stump without a subject refuses the cut. A person's card has the sections «наша история»
-(dated events between the owner and the person) and «характер и привычки» next to «кто это», which holds one current value.
-`scripts/memory_place.py --reparse` reads the saved answers of the model again with the current rules (free) and `--redo`
-asks again only for the facts placed in «общее» or held for check.
-
-Applying (`scripts/memory_merge.py --cards` counts, `--apply` writes, only on the owner's «go apply» and after a dump of
-`memories`). A fact that keeps its text and subject and only gets a section is **not a card**: all of them are applied as one
-batch (`memory_placement_batches`, `core/repos/pg_memory_placement_repo.py`). The batch never touches the text or the review
-status; a fact changed since the model read it, archived, or already in that section is left alone and counted. One row keeps
-the section each fact had, and `--undo-batch ID` puts them all back (a fact whose section was moved by hand since then stays).
-Every other result is a review card in the existing cleanup screen, with undo: a merge or a history is a card with the older values; a fact cut into parts is one card (`action` «split») whose
-`parts` become new facts on accepting: each keeps the date, the quote and the project sources of the original and gets its
-own section (and its own card when it is about the person himself or is the owner's feeling), the original is archived and
-linked to the first part, and undo deletes the parts and restores the original. Notes about the analysis document are cards
-that reject the fact (`drop`).
-
-The final consolidation of facts already accepted (one thought = one fact) is not a set of cards either: it is one private plan
-applied as one batch (`scripts/memory_final.py`, `core/repos/pg_memory_final_repo.py`; dry run by default, `--apply` only on the
-owner's «go apply» and after a full dump, `--undo-batch ID`). The plan lists, for each group, the source facts and the facts they
-become (a section, a person, «о ком», a category, history or current). Every source is compared with the state recorded in the plan
-inside the transaction; one changed source stops the whole batch with nothing written. A new fact gets the newest date, the quote,
-the project sources and the summed mentions of its sources; a source is archived and linked (`merged_into`), a dropped fact is
-rejected, a history fact is not current and starts on the date of its source. The batch is a row of `memory_placement_batches`
-whose `items` is a dict (`before`, `after`, `created`): undo restores every touched column of every source, deletes the created
-facts, and stops naming the ids if a touched row changed after the batch. New facts are embedded after the commit; a failed
-embedding leaves the vector empty (filled in later as everywhere).
-
-Steps 2 and 3 are `scripts/memory_merge.py` (`core/memory_merge.py`). Step 2: inside one section of one subject the model
-only names the facts that repeat each other or are items of one list, and code builds the text (one fact covers the rest →
-a list → the model's wording if it passes the word check → the sources joined with «; »). Step 3: in a `single_current`
-section code orders the facts by date, the latest is current, the older go to its history. Neither step writes to Memory.
+`memory_placement_batches` keeps the record of the batches applied by the one-off run (`items`: `before`, `after`, `created`); no code writes to it
+any more.
 
 ## Repeated statements (ADR-0056)
 
@@ -852,12 +786,11 @@ cards that mirror an item of an older mechanism).
 The mirrored kinds follow their item: `core/repos/pg_memory_inbox_repo.reconcile(user_id)` makes a pending card for every open item, closes
 the card of an item decided elsewhere (`accepted` / `rejected` / `undone`) and reopens a card whose item is open again. The writers call it
 after their transaction (`sync`); reading the list calls it too, so a missed call heals itself. Something already decided never gets a card.
-`scripts/memory_inbox_move.py` does the same once for the existing items: dry run by default, `--apply`, `--undo` (deletes only the cards the
-last move created, by manifest), and after `--apply` it compares the number of open cards of each kind with the open items counted from the
-old state («совпало / не совпало»).
+The existing items got their cards once, by a one-off move; after it the number of open cards of each kind matched the open items counted from the
+old state.
 
 An open cluster of repeats whose facts are already archived or merged (#424) cannot be applied and gets no card; a card it had is closed.
-The dry run of `scripts/memory_inbox_move.py` counts those clusters apart. The `decided` list holds the mirrored kinds and the `merge` cards.
+The `decided` list holds the mirrored kinds and the `merge` cards.
 
 A replacement that is accepted sends the replaced fact to history (`is_current = false`); taking the acceptance back brings it again, unless
 another accepted replacement of the same fact still holds it (`retire_replaced` / `revive_replaced`).
@@ -905,34 +838,32 @@ are kept in step with them. Two tools watch this, read only, no model:
   `python -m scripts.memory_legacy_columns --write` when a place goes away; a rise needs a reason in the PR.
 - **The reconciliation** (`python -m scripts.memory_reconcile`, run in the bot container): status against the flags, subject against
   `person_id` / `cat_id` / `related_person_id`, the first source row against the source columns, and an erased fact (empty text) that still has a
-  source row (must be 0: the erase deletes the sources with the text, `scripts/erased_sources_clean.py` clears the older ones, #481); numbers and «совпало / не совпало», no
+  source row (must be 0: the erase deletes the sources with the text, the older ones were cleared once, #481); numbers and «совпало / не совпало», no
   text and no id; exit code 1 when a check does not match. Lines «инфо» (the new definition of a current fact against the old flags) are
   numbers to read, not failures.
 
 ## Verify against code
 
-- `scripts/memory_legacy_columns.py`, `scripts/memory_reconcile.py`, `scripts/erased_sources_clean.py`, `tests/test_erase_fact_sources.py`, `tests/test_memory_legacy_columns_guard.py`, `tests/test_memory_reconcile.py`,
+- `scripts/memory_legacy_columns.py`, `scripts/memory_reconcile.py`, `tests/test_erase_fact_sources.py`, `tests/test_memory_legacy_columns_guard.py`, `tests/test_memory_reconcile.py`,
   `tests/memory_legacy_columns_baseline.json` — the guard and the reconciliation of the old columns (#425)
 - `alembic/versions/c6e8a0b2d4f7_memory_statuses_lock.py`, `core/memory_marks.py`, `core/memory_current.py`, `core/cat_blocks.py` (`sitter_sql`), `core/memory_mcp_scope.py`
   (`TopicScope.foreign`), `core/repos/pg_memory_marks_repo.py`, `miniapp/backend/routes/memory_marks.py`, `scripts/memory_status_move.py`, `tests/test_memory_lock.py` — status,
   the lock, marks (#423)
 - `alembic/versions/b5d7f9a1c3e6_proposal_kind_extracted.py` — the card kind `extracted` (#422)
-- `alembic/versions/a4c6e8b0d2f5_fact_sources_proposal_refs.py`, `core/repos/fact_sources_table.py`, `core/repos/pg_fact_sources_repo.py`,
+- `alembic/versions/a4c6e8b0d2f5_fact_sources_proposal_refs.py`, `core/repos/pg_fact_sources_repo.py`,
   `scripts/fact_sources_move.py`, `tests/test_fact_sources.py` — sources of a fact (#422)
-- `core/repos/pg_memory_inbox_repo.py`, `core/memory_inbox.py`, `miniapp/backend/routes/memory_inbox.py`, `scripts/memory_inbox_move.py`,
+- `core/repos/pg_memory_inbox_repo.py`, `core/memory_inbox.py`, `miniapp/backend/routes/memory_inbox.py`,
   `tests/test_memory_inbox.py`, `tests/test_memory_replace_accept.py`, `tests/test_memory_insert_guard.py` — the inbox «На решении» (#422)
-- `core/repos/pg_memory_final_repo.py`, `scripts/memory_final.py`, `tests/test_memory_final.py` — the final consolidation batch (#424)
 - `alembic/versions/f1b3d5e7a9c2_memory_subjects.py`, `core/repos/pg_subjects_repo.py`, `core/memory_routing.py`,
-  `core/memory_route_ui.py`, `scripts/memory_subjects_backfill.py`, `tests/test_memory_subjects_table.py` — subjects (#420)
+  `core/memory_route_ui.py`, `tests/test_memory_subjects_table.py` — subjects (#420)
 - `core/memory_repeats.py`, `core/memory_dedup.py`, `core/repos/pg_memory_repeats_repo.py`, `scripts/memory_dedup.py`,
   `miniapp/backend/routes/memory_repeats.py`, `miniapp/frontend/src/people/RepeatCards.jsx`,
   `tests/test_memory_repeats.py` — repeated statements (#393)
 - `core/obraz_memory.py`, `core/memory.py` (`parse_and_store`), `tests/test_obraz_memory_routing.py` — appearance of the owner goes to the atelier (#352)
 - `core/import_filters.py`, `tests/test_import_filters.py` — what is not taken from a chat export (#389)
-- `core/memory_cleanup.py`, `core/repos/pg_memory_cleanup_repo.py`, `scripts/memory_cleanup.py`,
+- `core/memory_cleanup.py`, `core/repos/pg_memory_cleanup_repo.py`,
   `miniapp/frontend/src/people/CleanupCards.jsx`, `tests/test_memory_cleanup.py` — cleanup proposals (#392)
-- `core/memory_consolidate.py`, `core/memory_words.py`, `core/repos/pg_memory_consolidate_repo.py`, `scripts/memory_consolidate.py`,
-  `tests/test_memory_consolidate.py`, `core/memory_place.py`, `scripts/memory_place.py`, `tests/test_memory_place.py` — consolidation of old facts (#424)
+- `core/repos/pg_memory_consolidate_repo.py`, `tests/test_memory_consolidate_cards.py` — the cards of the consolidation of old facts (#424)
 
 - `core/memory_shelf.py`, `core/memory_bootstrap.py`, `core/query_parse.py` (`detect_topic`), `core/memory_search.py` (`_shelf_result`),
   `tests/test_memory_shelf.py` — reading by shelves and bootstrap (#467)

@@ -319,22 +319,6 @@ async def request_rest_day(user_id: int, tz_offset: int = 3) -> str:
     )
 
 
-def get_streak_stats(user_id: int) -> str:
-    """Formatted streak stats for /stats display."""
-    data = get_streak(user_id)
-    streak = data["streak"]
-    best = data["best"]
-    rest_used = data["rest_days_used"]
-
-    lines = [
-        "\U0001f525 \u0421\u0442\u0440\u0438\u043a: {} \u0434\u043d\u0435\u0439 \u043f\u043e\u0434\u0440\u044f\u0434".format(streak),
-        "\U0001f3c6 \u041b\u0443\u0447\u0448\u0438\u0439: {} \u0434\u043d\u0435\u0439".format(best),
-        "\U0001f33f \u041f\u0435\u0440\u0435\u0434\u044b\u0448\u0435\u043a: {}/1 \u0437\u0430 5 \u0434\u043d\u0435\u0439".format(
-            _rest_days_in_window(user_id)
-        ),
-    ]
-    return "\n".join(lines)
-
 
 def _rest_days_in_window(user_id: int) -> int:
     """Return how many rest days were used in the last 5 days (0 or 1)."""

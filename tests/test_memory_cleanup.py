@@ -18,7 +18,6 @@ from core.repos import pg_memory_cleanup_repo as repo
 from core.repos import pg_memory_import_repo as import_repo
 from core.repos.memories_table import memories
 from core.repos.people_tables import people
-from scripts import memory_cleanup as script
 from tests._people_helpers import insert_person
 
 MARK, OTHER = "test-cleanup-user", "test-cleanup-other"
@@ -205,102 +204,6 @@ def test_a_fact_the_model_left_out_stays_on_the_card():
 
 
 # ── the script ───────────────────────────────────────────────────────────────
-
-def _fake_model(monkeypatch, **extra):
-    async def ask_claude(user, *, usage_out, **kw):
-        usage_out.update(input_tokens=1000, output_tokens=100)
-        ids = [int(line.split(" |")[0]) for line in user.splitlines() if line.split(" |")[0].isdigit()]
-        return answer(ids, "СЕКРЕТНО", **extra)
-
-    monkeypatch.setattr(script, "ask_claude", ask_claude)
-
-
-def test_dry_run_writes_nothing_and_prints_numbers_only(monkeypatch, capsys):
-    pid = insert_person(MARK, "Маша")
-    a, b = fact("Маша любит чай", pid), fact("Маша пьёт чай", pid)
-    _fake_model(monkeypatch, subject_ok=False, stale=True)
-    assert script.main(["--source", "import_claude", "--user-id", MARK]) == 0
-    out = capsys.readouterr().out
-    assert "карточек: 1" in out and "subject_ok=false: 1" in out and "stale: 0" in out and "DRY RUN" in out
-    assert "предложений: 1 на 1 карточках" in out
-    assert "Маша" not in out and "СЕКРЕТНО" not in out
-    assert repo.live(MARK) == [] and row(a).review_status == row(b).review_status == "pending"
-
-
-def test_apply_stores_proposals_and_a_second_run_leaves_them(monkeypatch, capsys):
-    pid = insert_person(MARK, "Маша")
-    a = fact("Маша любит чай", pid)
-    _fake_model(monkeypatch, subject_ok=False)
-    argv = ["--source", "import_claude", "--user-id", MARK, "--apply"]
-    assert script.main(argv) == 0 and script.main(argv) == 0
-    assert [g["sources"][0]["id"] for g in repo.live(MARK)] == [a] and row(a).review_status == "pending"
-    assert "записано предложений: 0" in capsys.readouterr().out
-
-
-def _asked(monkeypatch, fail=(), **extra):
-    """The fake model; returns the fact ids of every call. A call that mentions a word of `fail` gives no answer."""
-    calls = []
-
-    async def ask_claude(user, *, usage_out, **kw):
-        usage_out.update(input_tokens=1000, output_tokens=100)
-        ids = [int(line.split(" |")[0]) for line in user.splitlines() if line.split(" |")[0].isdigit()]
-        calls.append(ids)
-        return "" if any(word in user for word in fail) else answer(ids, "чай", **extra)
-
-    monkeypatch.setattr(script, "ask_claude", ask_claude)
-    return calls
-
-
-def _run(*more):
-    assert script.main(["--source", "import_claude", "--user-id", MARK, *more]) == 0
-
-
-def test_a_processed_fact_is_not_sent_again_until_it_changes(monkeypatch, capsys):
-    pid, other = insert_person(MARK, "Маша"), insert_person(MARK, "Игорь")
-    a, b = fact("Маша любит чай", pid), fact("Маша живёт у моря", pid, axis=5)
-    calls = _asked(monkeypatch)
-    _run()                                                  # a dry run marks nothing
-    _run("--apply")
-    assert sorted(calls) == [[a], [a], [b], [b]] and repo.live(MARK) == []
-    assert "отмечено обработанными фактов: 2" in capsys.readouterr().out
-
-    calls.clear()
-    stamp = row(a).updated_at
-    _run("--apply")
-    _run()
-    assert calls == [] and "уже обработанных, модели не отправляются: 2" in capsys.readouterr().out
-    import_repo.review(MARK, "approve", ids=[a])
-    import_repo.review(MARK, "reset", ids=[a])              # a change of status and back is not a change of the fact
-    assert row(a).updated_at != stamp
-    _run("--apply")
-    assert calls == []
-
-    for column, value in (("fact_text", "Маша любит какао"), ("category", "🏠 Быт"), ("person_id", other)):
-        with get_engine().begin() as c:
-            c.execute(text(f"UPDATE memories SET {column} = :v WHERE id = :i"), {"v": value, "i": a})
-        calls.clear()
-        _run("--apply")
-        assert calls == [[a]], column
-
-
-def test_a_fact_without_an_answer_is_asked_about_again(monkeypatch, capsys):
-    pid = insert_person(MARK, "Маша")
-    a, b = fact("Маша любит чай", pid), fact("Маша живёт у моря", pid, axis=5)
-    calls = _asked(monkeypatch, fail=("моря",))
-    _run("--apply")
-    calls.clear()
-    _run("--apply")
-    assert calls == [[b]] and row(a).cleanup_mark and row(b).cleanup_mark is None
-
-
-def test_a_fact_that_stays_as_it_is_gets_no_proposal(monkeypatch, capsys):
-    pid = insert_person(MARK, "Маша")
-    a = fact("Маша любит чай", pid)
-    _fake_model(monkeypatch)                      # one fact, its subject, not stale: only the wording and category differ
-    assert script.main(["--source", "import_claude", "--user-id", MARK, "--apply"]) == 0
-    out = capsys.readouterr().out
-    assert "остаются как есть, без предложения: 1" in out and "записано предложений: 0" in out
-    assert repo.live(MARK) == [] and [f["id"] for f in import_repo.facts(MARK, person_id=pid)] == [a]
 
 
 @pytest.mark.parametrize("change,needed", [

@@ -88,7 +88,6 @@ _TEST_ENV = {
     "ANTHROPIC_API_KEY": "fake-key",
     "CLAUDE_HAIKU": "claude-haiku-4-5-20251001",
     "CLAUDE_SONNET": "claude-sonnet-4-20250514",
-    "NOTION_TOKEN": "fake-token",
     "NOTION_DB_TASKS": "fake-db-id",
     "NOTION_DB_FINANCE": "fake-db-id",
     "NOTION_DB_MEMORY": "fake-db-id",
@@ -425,26 +424,6 @@ def mock_callback():
 
 
 @pytest.fixture
-def mock_notion():
-    """Мок всех Notion операций — патчим NotionClient синглтон."""
-    mock_client = MagicMock()
-    mock_client.create_page = AsyncMock(return_value="fake-page-id")
-    mock_client.update_page = AsyncMock()
-    mock_client.query_database = AsyncMock(return_value=[])
-    mock_client._client = MagicMock()
-    mock_client._client.pages.create = AsyncMock(return_value={
-        "id": "fake-page-id",
-        "url": "https://notion.so/fake-page"
-    })
-    mock_client._client.pages.update = AsyncMock(return_value={"id": "fake-page-id"})
-    mock_client._client.databases.query = AsyncMock(return_value={"results": []})
-
-    with patch("core.notion_client._notion", return_value=mock_client), \
-         patch("core.notion_client._instance", mock_client):
-        yield mock_client
-
-
-@pytest.fixture
 def mock_claude():
     """Мок Claude API ответов."""
     async def fake_classify(text, *args, **kwargs):
@@ -491,8 +470,8 @@ def mock_claude():
 
 @pytest.fixture
 def user_id():
-    """Фейковый Notion user ID."""
-    return "fake-user-notion-id"
+    """Фейковый user_id владельца."""
+    return "fake-user-id"
 
 
 @pytest.fixture(autouse=True)

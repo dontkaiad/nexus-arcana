@@ -6,7 +6,6 @@
 Используется:
 - regex-fallback в ``nexus.handlers.lists.handle_list_inv_add`` (когда Haiku
   не справился с batch'ем)
-- одноразовый backfill ``scripts/fix_inv_quantities_2026_06.py``
 """
 from __future__ import annotations
 

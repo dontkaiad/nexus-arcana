@@ -307,7 +307,7 @@ sessions repo. Outcome can be revised via `set_outcome`.
 - `arcana/handlers/sessions.py` — card parsing, modes A/B, RAG gate, multi-flow, summary,
   `🎭 Фигуранты` codeword dictionary in the parser + Sonnet context (#85),
   `after_ritual` + `_link_session_to_ritual` (#84)
-- `core/memory.py` — `get_figurant_facts` / `figurant_prompt_block` (#85); `core/codewords.py`, `scripts/codewords_move.py` (#421)
+- `core/memory.py` — `get_figurant_facts` / `figurant_prompt_block` (#85); `core/codewords.py` (#421)
 - `alembic/versions/b2c3d4e5f6a7_sessions_ritual_id.py` — `ritual_id` column (#84)
 - `arcana/repos/pg_sessions_repo.py` — `set_ritual_id`, `list_by_ritual`,
   `_attach_titles` (work + ritual) (#84)

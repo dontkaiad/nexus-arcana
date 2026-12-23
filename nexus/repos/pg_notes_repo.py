@@ -59,12 +59,6 @@ def _ensure_lookups() -> None:
         _load_lookups_sync()
 
 
-def _reload_lookups_sync() -> None:
-    """Reload after adding new tags."""
-    _tag_id.clear()
-    _tag_code.clear()
-    _load_lookups_sync()
-
 
 def _fuzzy_match_tag(raw: str) -> Optional[str]:
     """Fuzzy match raw string against canonical tag codes. Returns canonical or None."""

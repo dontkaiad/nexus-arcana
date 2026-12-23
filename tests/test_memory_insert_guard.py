@@ -2,7 +2,7 @@
 a fact written around the write path has no section, no sources in `fact_sources` and no card in «На решении». The list is the debt, shrink it.
 
 The write path (the functions that also write sources and make the cards): `core/repos/pg_memory_repo.py` (add / upsert), `core/memory_import.py`
-(import), the cards that make a summary (`pg_memory_cleanup_repo`, `pg_memory_consolidate_repo`, `pg_memory_final_repo`), the agent's guess
+(import), the cards that make a summary (`pg_memory_cleanup_repo`, `pg_memory_consolidate_repo`), the agent's guess
 (`pg_mcp_memory_repo`). No script inserts a fact."""
 from __future__ import annotations
 
@@ -16,7 +16,6 @@ ALLOWED = {
     "core/repos/pg_mcp_memory_repo.py",
     "core/repos/pg_memory_cleanup_repo.py",
     "core/repos/pg_memory_consolidate_repo.py",
-    "core/repos/pg_memory_final_repo.py",
     "core/repos/pg_memory_repo.py",
     # synthetic data of the offline evals
     "evals/synthetic/memory_world.py",

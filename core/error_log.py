@@ -1,6 +1,6 @@
 """core/error_log.py — структурное логирование ошибок ботов.
 
-Релокейт log_error из notion_client (Notion-removal). Пишет в Python-логгер
+log_error: пишет в Python-логгер
 (journald на VPS) И, если включено в .env, зеркалит ошибку в общую TG-группу
 логов через общий лог-бот — Nexus и Arcana в свои топики форума (per-bot).
 Сигнатура и возврат (True) сохранены для всех вызывателей.

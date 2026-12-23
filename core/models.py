@@ -58,9 +58,6 @@ def _env(name: str) -> str:
     return (os.environ.get(name) or "").strip()
 
 
-def role_names():
-    return tuple(ROLES)
-
 
 def model_for(role: str) -> str:
     """Модель роли: MODEL_<РОЛЬ> → MODEL_HAIKU / MODEL_SONNET → умолчание. Неизвестная роль — ошибка (опечатка не должна

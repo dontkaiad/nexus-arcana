@@ -5,7 +5,7 @@ import json
 import logging
 import traceback as tb
 from datetime import date, timedelta
-from typing import List, Optional
+from typing import Optional
 
 from aiogram.types import Message
 
@@ -100,15 +100,6 @@ def _date_matches(page_date: str, target_date: str, delta_days: int = 3) -> bool
     except ValueError:
         return False
 
-
-def _pages_near_date(pages: List[dict], target_date: str) -> List[dict]:
-    """Отфильтровать страницы с датой в пределах ±3 дней от target_date."""
-    result = []
-    for p in pages:
-        d = _extract_date(p.get("properties", {}))
-        if _date_matches(d, target_date):
-            result.append(p)
-    return result
 
 
 def _rituals_near_date(ritual_list: list, target_date: str) -> list:

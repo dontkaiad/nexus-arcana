@@ -237,12 +237,6 @@ async def handle_grimoire_menu(message: Message, user_id: str = "") -> None:
 
 # ── Callback handlers ─────────────────────────────────────────────────────────
 
-async def _get_user_id(callback: CallbackQuery) -> str:
-    """Извлечь user_id из middleware data (через bot_data fallback)."""
-    # middleware прикрепляет user_id к data при каждом апдейте;
-    # для callback_query тоже проходит через middleware, значение доступно напрямую
-    return ""  # будет перекрыто при регистрации через wrapper
-
 
 @router.callback_query(F.data == "grim_menu")
 async def cb_grim_menu(callback: CallbackQuery, user_id: str = "") -> None:

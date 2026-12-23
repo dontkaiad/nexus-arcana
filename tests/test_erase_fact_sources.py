@@ -1,5 +1,4 @@
-"""#481: «стереть» a fact deletes its `fact_sources` rows in the same transaction; `scripts/erased_sources_clean.py` clears the ones left
-by erases made before; `scripts/memory_reconcile.py` counts an erased fact that still has a source row. Fictional owner and names."""
+"""#481: «стереть» a fact deletes its `fact_sources` rows in the same transaction; `scripts/memory_reconcile.py` counts an erased fact that still has a source row. Fictional owner and names."""
 from __future__ import annotations
 
 import pytest
@@ -8,7 +7,6 @@ from sqlalchemy import delete, insert, text
 from core.db import get_engine
 from core.repos import pg_people_repo as prepo
 from core.repos.memories_table import memories
-from scripts import erased_sources_clean as clean_script
 from scripts import memory_reconcile as rec
 from tests._people_helpers import insert_person
 
@@ -84,20 +82,3 @@ def test_the_reconciliation_sees_an_erased_fact_with_a_source_row():
     assert _reconcile() == before + 1
 
 
-def test_the_script_deletes_only_the_sources_of_erased_facts_and_prints_numbers_only(capsys):
-    pid = insert_person(MARK, "Тучка Тестова", status="confirmed")
-    victim, alive = fact(pid, "секрет Пончика"), fact(pid, "любит Рыжика", status="confirmed")
-    source(victim)
-    source(victim, "вторая")
-    source(alive)
-    with get_engine().begin() as c:
-        c.execute(text("UPDATE memories SET fact_text = '' WHERE id = :i"), {"i": victim})
-    assert clean_script.main([]) == 0                    # dry run: nothing deleted
-    assert n_sources(victim) == 2
-    assert "ПРОБНЫЙ ПРОГОН" in capsys.readouterr().out
-    assert clean_script.main(["--apply"]) == 0
-    out = capsys.readouterr().out
-    assert "НЕ совпало" not in out and "секрет" not in out and "цитата" not in out and "вторая" not in out
-    assert n_sources(victim) == 0 and n_sources(alive) == 1
-    assert clean_script.main(["--apply"]) == 0           # nothing left to delete: a second run is harmless
-    assert n_sources(alive) == 1
