@@ -19,7 +19,7 @@
   "is_current": 2
  },
  "core/classifier.py": {
-  "category": 59,
+  "category": 60,
   "scope": 2
  },
  "core/data_export.py": {
@@ -51,8 +51,8 @@
  },
  "core/memory.py": {
   "cat_block": 4,
-  "cat_id": 15,
-  "category": 88,
+  "cat_id": 16,
+  "category": 89,
   "is_archived": 1,
   "is_current": 8,
   "person_id": 22,
@@ -98,7 +98,7 @@
  "core/memory_import.py": {
   "cat_block": 1,
   "cat_id": 13,
-  "category": 10,
+  "category": 11,
   "import_sources": 1,
   "is_archived": 5,
   "is_current": 1,
@@ -128,13 +128,13 @@
   "similar_to": 3
  },
  "core/memory_rag.py": {
-  "cat_id": 1,
-  "category": 2,
+  "cat_id": 2,
+  "category": 3,
   "is_archived": 3,
   "is_current": 3,
-  "person_id": 2,
+  "person_id": 3,
   "review_status": 1,
-  "scope": 7
+  "scope": 9
  },
  "core/memory_repeats.py": {
   "review_status": 2
@@ -149,11 +149,11 @@
   "scope": 1
  },
  "core/memory_search.py": {
-  "cat_id": 4,
+  "cat_id": 5,
   "category": 2,
   "is_archived": 1,
   "is_current": 1,
-  "person_id": 7,
+  "person_id": 8,
   "review_status": 4,
   "scope": 5
  },
@@ -170,20 +170,45 @@
   "similar_to": 12
  },
  "core/obraz_write.py": {
-  "category": 5
+  "category": 8
  },
  "core/reply_update.py": {
   "category": 22
  },
+ "core/repos/budget_tables.py": {
+  "category": 1
+ },
  "core/repos/cats_tables.py": {
-  "cat_id": 1
+  "cat_id": 5
+ },
+ "core/repos/fact_sources_table.py": {
+  "quote_author": 1
  },
  "core/repos/lists_repo.py": {
   "category": 2
  },
  "core/repos/memories_table.py": {
-  "cat_id": 1,
-  "person_id": 1
+  "cat_block": 1,
+  "cat_id": 2,
+  "category": 1,
+  "cleanup_mark": 1,
+  "first_mention_date": 1,
+  "import_sources": 1,
+  "is_archived": 1,
+  "is_current": 1,
+  "last_mention_date": 1,
+  "mention_count": 1,
+  "merged_into": 1,
+  "person_id": 2,
+  "quote_author": 1,
+  "related_person_id": 1,
+  "review_status": 1,
+  "scope": 1,
+  "similar_to": 1,
+  "source_chat_id": 1,
+  "source_message_date": 1,
+  "source_platform": 1,
+  "source_quote": 1
  },
  "core/repos/memory_repo.py": {
   "cat_block": 2,
@@ -207,16 +232,16 @@
   "review_status": 2
  },
  "core/repos/pg_mcp_memory_repo.py": {
-  "cat_block": 4,
-  "cat_id": 3,
-  "category": 9,
+  "cat_block": 5,
+  "cat_id": 4,
+  "category": 10,
   "is_archived": 11,
-  "is_current": 4,
+  "is_current": 5,
   "last_mention_date": 1,
   "mention_count": 1,
-  "person_id": 9,
-  "review_status": 16,
-  "scope": 4
+  "person_id": 10,
+  "review_status": 17,
+  "scope": 5
  },
  "core/repos/pg_memory_cleanup_repo.py": {
   "cat_block": 1,
@@ -236,30 +261,31 @@
  },
  "core/repos/pg_memory_consolidate_repo.py": {
   "cat_block": 2,
-  "cat_id": 7,
+  "cat_id": 8,
   "category": 7,
   "import_sources": 2,
-  "is_archived": 2,
-  "is_current": 4,
+  "is_archived": 3,
+  "is_current": 5,
   "mention_count": 2,
-  "merged_into": 1,
-  "person_id": 12,
-  "related_person_id": 4,
-  "review_status": 3,
+  "merged_into": 2,
+  "person_id": 13,
+  "related_person_id": 5,
+  "review_status": 4,
   "scope": 1,
   "source_message_date": 7,
   "source_quote": 2
  },
  "core/repos/pg_memory_final_repo.py": {
-  "category": 8,
+  "cat_id": 2,
+  "category": 11,
   "import_sources": 2,
-  "is_archived": 2,
-  "is_current": 2,
+  "is_archived": 4,
+  "is_current": 4,
   "mention_count": 2,
-  "merged_into": 1,
-  "person_id": 7,
-  "related_person_id": 8,
-  "review_status": 2,
+  "merged_into": 3,
+  "person_id": 10,
+  "related_person_id": 11,
+  "review_status": 4,
   "scope": 1,
   "source_message_date": 4,
   "source_quote": 2
@@ -323,16 +349,16 @@
  },
  "core/repos/pg_memory_repo.py": {
   "cat_block": 3,
-  "cat_id": 4,
+  "cat_id": 5,
   "category": 7,
   "is_archived": 8,
   "is_current": 10,
-  "person_id": 7,
-  "review_status": 5,
+  "person_id": 8,
+  "review_status": 6,
   "scope": 10,
-  "source_message_date": 2,
-  "source_platform": 1,
-  "source_quote": 3
+  "source_message_date": 3,
+  "source_platform": 2,
+  "source_quote": 4
  },
  "core/repos/pg_memory_taxonomy_repo.py": {
   "cat_block": 3,
@@ -360,10 +386,10 @@
   "source_quote": 3
  },
  "core/repos/pg_subjects_repo.py": {
-  "cat_id": 6,
+  "cat_id": 8,
   "category": 4,
   "is_archived": 2,
-  "person_id": 7,
+  "person_id": 9,
   "related_person_id": 4,
   "review_status": 3
  },
@@ -447,6 +473,9 @@
   "scope": 4,
   "similar_to": 2
  },
+ "miniapp/backend/routes/mcp_obraz_write.py": {
+  "category": 1
+ },
  "miniapp/backend/routes/memory.py": {
   "cat_id": 3,
   "category": 12,
@@ -482,7 +511,10 @@
   "is_current": 1
  },
  "miniapp/backend/routes/weather.py": {
-  "is_current": 1
+  "cat_id": 1,
+  "is_current": 1,
+  "person_id": 1,
+  "review_status": 1
  },
  "miniapp/backend/routes/writes.py": {
   "cat_id": 5,
@@ -494,7 +526,7 @@
   "similar_to": 1
  },
  "nexus/handlers/finance.py": {
-  "category": 70
+  "category": 72
  },
  "nexus/handlers/lists.py": {
   "category": 70
@@ -504,16 +536,19 @@
   "is_current": 5
  },
  "nexus/handlers/tasks.py": {
-  "category": 28
+  "category": 31
  },
  "nexus/nexus_bot.py": {
-  "category": 19
+  "category": 21
+ },
+ "nexus/repos/notes_tables.py": {
+  "is_archived": 1
  },
  "nexus/repos/pg_notes_repo.py": {
   "is_archived": 11
  },
  "nexus/repos/pg_tasks_repo.py": {
-  "cat_id": 2,
+  "cat_id": 3,
   "category": 2
  },
  "scripts/assign_memory_subjects.py": {
@@ -594,7 +629,7 @@
  "scripts/migrate_memory_embeddings.py": {
   "category": 6,
   "is_archived": 2,
-  "person_id": 1
+  "person_id": 2
  },
  "scripts/retype_person_facts.py": {
   "is_archived": 2,
@@ -615,7 +650,7 @@
   "source_quote": 2
  },
  "scripts/settings_move.py": {
-  "is_archived": 2
+  "is_archived": 3
  },
  "scripts/sort_cat_blocks.py": {
   "cat_block": 5,
@@ -636,7 +671,9 @@
   "person_id": 1
  },
  "tools/people_import/common.py": {
-  "source_chat_id": 1
+  "quote_author": 1,
+  "source_chat_id": 2,
+  "source_message_date": 1
  },
  "tools/people_import/fix_people.py": {
   "first_mention_date": 4,

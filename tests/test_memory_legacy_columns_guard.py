@@ -59,6 +59,12 @@ def test_a_new_file_and_a_new_column_in_an_old_file_both_fail_with_the_hint():
      {"person_id": 1, "category": 1, "review_status": 1}),
     ("row = r[\"category\"]; v = d.get('scope'); e = {\"cat_id\": 1}  # Memory\n", {"category": 1, "scope": 1, "cat_id": 1}),
     ('sa.text("SELECT id, category, person_id FROM memories WHERE user_id = :u")\n', {"category": 1, "person_id": 1}),
+    # a name as a literal in getattr: the row converter of the memory repo does exactly this
+    ('ok = getattr(m, "review_status", "confirmed") != "rejected" and not getattr(m, "is_archived", False)\n',
+     {"review_status": 1, "is_archived": 1}),
+    ('_COLS = ("category", "scope", "cat_block")  # Memory\n', {"category": 1, "scope": 1, "cat_block": 1}),
+    ('rows = _direct_rows("person_id", 3)  # Memory\n', {"person_id": 1}),
+    ('q = f"SELECT id, category FROM {TABLE_MEMORIES} WHERE x = 1"\n', {"category": 1}),     # the table named by a constant
     ('a = sa.text("SELECT id FROM people")\nb = sa.text("SELECT id FROM memories WHERE x = 1")\n', {}),   # not the other statement's list
     ('a = text("SELECT category FROM people")\nb = text("SELECT id FROM memories")\n', {}),
     ('x = a == b\nmemories\nif person_id == 3: pass\n', {}),                    # a comparison is not a keyword

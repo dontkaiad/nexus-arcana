@@ -13,7 +13,8 @@ What counts, per file of the code (not tests, not migrations); the generic colum
   • `memories.c.<col>` and `memories.<col>`;
   • an SQL statement (`FROM|JOIN|UPDATE|INSERT INTO memories …`) that names the column, from its `SELECT` list to the end: one per statement and column;
   • an attribute `.<col>` (a row or a `Memory` object) not already counted above;
-  • a keyword or a key: `col=` (`.values(is_archived=True)`, `add(person_id=3)`), `["col"]`, `.get("col")`, `"col":`.
+  • a keyword `col=` (`.values(is_archived=True)`, `add(person_id=3)`) and the name as a quoted literal anywhere: `row["category"]`,
+    `.get("scope")`, `getattr(m, "review_status", None)`, `{"cat_id": 1}`, a tuple of names, `_direct_rows("person_id", 3)`.
 Not seen: a column named by a variable (`getattr(m, name)`), a `SELECT *`, and a statement built from pieces in several places.
 `key_name` and `related_to` are not counted: what replaces them is decided later (#425). The count is a ratchet, not a proof: a word such
 as `category` of another table in a file that also mentions `memories` is in the baseline from day one, and only growth fails.
@@ -66,11 +67,13 @@ _MEM = re.compile(r"memor", re.IGNORECASE)
 # belong to other tables too and are counted only in files that mention memory.
 UNGATED = frozenset({"review_status", "is_current", "is_archived", "cat_block", "merged_into", "similar_to", "cleanup_mark",
                      "import_sources", "mention_count", "first_mention_date", "last_mention_date"})
-_START = re.compile(r"(?:FROM|JOIN|UPDATE|INSERT\s+INTO)\s+memories\b")
+_START = re.compile(r"(?:FROM|JOIN|UPDATE|INSERT\s+INTO)\s+(?:memories\b|\{TABLE_MEMORIES\})")
 _ALT = "|".join(COLUMNS)
 _QUALIFIED = re.compile(rf"\bmemories\.(?:c\.)?({_ALT})\b")
 _ATTR = re.compile(rf"\.({_ALT})\b")
-_KEYED = re.compile(rf"""(?<![\w.])({_ALT})\s*=(?!=)|\[\s*["']({_ALT})["']\s*\]|\.get\(\s*["']({_ALT})["']|["']({_ALT})["']\s*:""")
+# `col=` (a keyword: `.values(is_archived=True)`) and the name as a quoted literal anywhere: `row["category"]`, `.get("scope")`,
+# `getattr(m, "review_status", None)`, `{"cat_id": 1}`, a tuple of names, `_direct_rows("person_id", 3)`
+_KEYED = re.compile(rf"""(?<![\w.])({_ALT})\s*=(?!=)|["']({_ALT})["']""")
 _WORD = {c: re.compile(rf"\b{c}\b") for c in COLUMNS}
 
 
