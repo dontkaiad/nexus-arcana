@@ -1,0 +1,327 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Nexus и Аркана, живое небо</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@600&family=Literata:opsz,wght@7..72,400;7..72,500;7..72,600;7..72,700&display=swap">
+<style>
+:root{color-scheme:dark;--ink:#f6fffb;--soft:#c9e8df;--acc:#ffe0a1;--on:#123f42;--g:6,66,73;--ga:.6;--gb:.5;--line:rgba(225,255,245,.17);--sh:rgba(4,40,46,.42);--disp:"Playfair Display",Georgia,serif;--dw:600;--ds:1.1;--dl:-.02em;--txt:Literata,Georgia,serif}
+body.lt:not(.n){--ink:#07494b;--soft:#266864;--acc:#0b6f6a;--on:#f3fffb;--g:255,255,255;--ga:.56;--gb:.46;--line:rgba(7,73,75,.16);--sh:rgba(6,40,44,.26)}
+body.lt.h0:not(.n){--ink:#24475a;--soft:#436173;--acc:#2f6474;--line:rgba(36,71,90,.16)}
+body.lt.h2:not(.n){--ink:#5a1f36;--soft:#7a3c50;--acc:#7d2b48;--on:#fff4ef;--line:rgba(90,31,54,.16);--sh:rgba(90,30,40,.28)}
+body.n{--ink:#fbefe9;--soft:#d9bdb8;--acc:#e9bda4;--on:#35131c;--g:66,23,36;--ga:.58;--gb:.48;--line:rgba(255,205,185,.16);--sh:rgba(20,2,8,.55)}
+body.n.deep{--ink:#eff3ff;--soft:#b4bfe0;--acc:#8fe3d6;--on:#0b1a2c;--g:38,38,96;--ga:.46;--gb:.38;--line:rgba(200,210,255,.15);--sh:rgba(2,3,20,.55)}
+*{box-sizing:border-box;min-width:0;margin:0}
+html,body{height:100%}
+body{background:#114f55;color:var(--ink);font:500 17px/1.4 var(--txt);overflow:hidden;-webkit-font-smoothing:antialiased}
+body.n{background:#1d0710}
+button,input{font:inherit;color:inherit}
+button{background:none;border:0;padding:0;text-align:left;cursor:pointer;-webkit-tap-highlight-color:transparent}
+:focus-visible{outline:2px solid var(--acc);outline-offset:3px;border-radius:12px}
+h1,h2,.num{font-family:var(--disp);font-weight:var(--dw);letter-spacing:var(--dl)}
+small{font-size:15px;color:var(--soft)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+#sky{position:fixed;inset:0;width:100%;height:100%;display:block}
+#fx{position:fixed;inset:0;width:100%;height:100%;z-index:1;pointer-events:none}
+.glass>canvas.fx{position:absolute;inset:0;width:100%;height:100%;z-index:-1;border-radius:inherit;pointer-events:none}
+#disc{position:fixed;z-index:1;pointer-events:none;opacity:0;transform:translate(-50%,-50%)}
+#orb{position:fixed;z-index:3;border-radius:50%;touch-action:none;transform:translate(-50%,-50%);cursor:grab}
+#orb:active{cursor:grabbing}
+#app{position:fixed;inset:0;-webkit-mask-image:linear-gradient(#000 calc(100% - 128px),transparent calc(100% - 80px));mask-image:linear-gradient(#000 calc(100% - 128px),transparent calc(100% - 80px));z-index:2;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:none;padding:0 max(14px,env(safe-area-inset-right)) calc(130px + env(safe-area-inset-bottom)) max(14px,env(safe-area-inset-left))}
+#app::-webkit-scrollbar{display:none}
+.wrap{max-width:1080px;margin:0 auto}
+header{height:calc(158px + env(safe-area-inset-top));display:flex;flex-direction:column;justify-content:flex-end;padding:0 6px 14px;color:#fff;text-shadow:0 1px 2px rgba(0,36,44,.55),0 2px 16px rgba(0,36,44,.6);pointer-events:none}
+header h1{font-size:calc(clamp(38px,10.4vw,60px)*var(--ds));line-height:1}
+header p{font-size:15.5px;font-weight:600}
+.meta{display:flex;align-items:center;gap:14px;min-height:44px;margin-top:2px}
+.meta button{pointer-events:auto;height:44px;font-weight:600;font-size:15.5px;text-shadow:inherit}
+#chip{margin-left:auto;display:flex;align-items:center;gap:7px;color:#fff}
+#chip[hidden]{display:none}#chip{padding:0 13px 0 9px;height:36px!important;border-radius:18px;background:rgba(3,48,52,.62);text-shadow:none!important;position:relative}#chip::after{content:'';position:absolute;inset:-6px}
+#chip svg{width:22px;height:22px}
+#card{position:fixed;inset:0;z-index:9;display:grid;place-items:center;padding:24px;background:rgba(4,34,38,.78);}
+#card[hidden]{display:none}
+#card .streak{width:min(310px,100%);height:min(440px,80vh);padding:26px;display:flex;flex-direction:column;justify-content:flex-end;animation:up .8s cubic-bezier(.2,1.2,.3,1)}
+@keyframes up{from{transform:translateY(60vh) rotateX(50deg) rotate(-9deg);opacity:0}}
+#card .streak svg{width:330px;height:330px;right:-40px;top:-46px;opacity:.75}
+#card .num{font-size:104px;line-height:.9;margin:0}
+.try{color:#fff;padding:22px 4px 0;display:grid;gap:10px;text-shadow:0 1px 10px rgba(0,20,30,.7);font-size:14px}
+.try div{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none}
+.try button{flex:none;height:44px;padding:0 15px;border-radius:22px;background:rgba(0,30,36,.36);color:#fff;font-weight:600}
+.try button[aria-pressed=true]{background:#fff;color:#123;text-shadow:none}
+#view,header{will-change:transform}
+#view{display:grid;gap:14px;grid-template-columns:minmax(0,1fr)}#view.in>*{animation:in .5s cubic-bezier(.2,.8,.2,1) backwards}#view.in>:nth-child(2){animation-delay:.06s}@keyframes in{from{transform:translateY(26px)}}
+
+.glass{position:relative;border-radius:26px;padding:18px;isolation:isolate;contain:layout style;box-shadow:0 18px 44px -20px var(--sh),inset 0 1px 0 rgba(255,255,255,.34),inset 0 -14px 26px -20px rgba(255,255,255,.4)}
+.glass::before,.glass::after{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none}
+.glass::before{background:linear-gradient(160deg,rgba(var(--g),var(--ga)),rgba(var(--g),var(--gb)));z-index:-1}
+.glass>canvas.bg{position:absolute;inset:0;width:100%;height:100%;border-radius:inherit;z-index:-2;pointer-events:none}
+.glass::after{padding:1.3px;background:linear-gradient(215deg,var(--rim,#fff6d8),rgba(255,255,255,.34) 38%,rgba(255,255,255,.14));-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask:linear-gradient(#000 0 0) content-box exclude,linear-gradient(#000 0 0)}
+body.n .glass{--lite:rgba(255,160,115,.26);--rim:#ffd9c4}body.n.deep .glass{--lite:rgba(160,180,255,.26);--rim:#dfe6ff}
+.glass>*{position:relative;z-index:1}
+h2{font-size:calc(21px*var(--ds));line-height:1.05}
+.top{display:flex;justify-content:space-between;align-items:baseline;gap:12px;margin-bottom:8px}
+@media(min-width:860px){#view.two{grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);align-items:start}#view.two .tall{grid-column:2;grid-row:1/span 3}}
+</style>
+<canvas id="sky" aria-hidden="true"></canvas>
+<canvas id="fx" aria-hidden="true"></canvas>
+<canvas id="disc" width="384" height="384" aria-hidden="true"></canvas>
+<button id="orb" aria-label="Переключить день и ночь"></button>
+<div id="app"><div class="wrap">
+<header><h1 id="ttl">Мой день</h1><div class="meta"><p id="sub"></p><button id="wx" aria-label="Сменить погоду"></button><button id="chip" aria-label="Стрик"></button></div></header>
+<main id="view" class="two"></main><div class="try" id="try"></div>
+</div></div>
+
+<style>
+#nav{position:fixed;z-index:5;left:50%;bottom:calc(14px + env(safe-area-inset-bottom));transform:translateX(-50%);display:flex;gap:4px;padding:5px;border-radius:29px;width:min(320px,calc(100% - 60px))}
+nav button{flex:1;height:46px;border-radius:25px;text-align:center;font-weight:600;font-size:16.5px;color:var(--soft);transition:background .3s,color .3s}
+nav button[aria-current=page]{background:var(--acc);color:var(--on);box-shadow:0 6px 18px -8px var(--acc)}
+nav .add{flex:0 0 46px;font-size:28px;font-weight:500;line-height:1;color:var(--ink);background:rgba(255,255,255,.2)}
+.row{display:flex;align-items:center;gap:12px;min-height:66px;border-top:1px solid var(--line);padding:7px 0}
+.row:first-of-type{border-top:0}
+.row time{width:54px;font-weight:600;font-size:17px;color:var(--acc);font-variant-numeric:tabular-nums}
+.grow{flex:1}.row b{display:block;font-weight:500;font-size:18.5px;line-height:1.25}
+.done b{text-decoration:line-through;opacity:.62}
+.ck{width:44px;height:44px;margin:-4px -8px -4px 0;display:grid;place-items:center;flex:none}
+.ck i{width:26px;height:26px;border-radius:9px;border:2px solid var(--acc);display:grid;place-items:center;transition:.25s}
+.ck[aria-pressed=true] i{background:var(--acc);transform:scale(1.06)}
+.ck i::after{content:"";width:11px;height:6px;border:solid var(--on);border-width:0 0 2.4px 2.4px;transform:rotate(-45deg) translate(1px,-1px);opacity:0}
+.ck[aria-pressed=true] i::after{opacity:1}
+.sub{padding:0 0 8px 66px;display:grid;gap:2px}.sub .row{min-height:44px;border:0;padding:0}.sub b{font-size:17px;font-weight:400}
+.btns{display:flex;gap:8px;margin-top:14px}
+.btn{flex:1;min-height:46px;border-radius:16px;text-align:center;font-weight:600;font-size:17px;background:rgba(var(--g),.42);box-shadow:inset 0 0 0 1px var(--line)}
+.btn.go{background:var(--acc);color:var(--on);box-shadow:0 10px 22px -12px var(--acc)}
+.ask{font-size:20.5px;font-weight:500;line-height:1.3}
+.streak{overflow:hidden;color:#3c2605;min-height:148px;border-radius:26px;position:relative;padding:18px;width:100%;display:block;isolation:isolate;background:linear-gradient(125deg,#fff8e2,#f7d98f 48%,#e2a549);box-shadow:0 20px 44px -20px rgba(110,70,10,.6),inset 0 1px 0 #fff}
+.streak::before{content:"";position:absolute;inset:0;z-index:-1;background:conic-gradient(from calc(var(--t,0)*1deg) at var(--hx,70%) var(--hy,40%),#7fe6d3aa,#f7c8e6aa,#ffe28caa,#b7a4f4aa,#7fe6d3aa);mix-blend-mode:color-burn;opacity:.5}
+.streak::after{content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(105deg,transparent 36%,rgba(255,255,255,.75) 48%,transparent 60%);background-size:260% 100%;animation:sh 6s ease-in-out infinite}
+@keyframes sh{0%,55%{background-position:130% 0}100%{background-position:-60% 0}}
+.streak svg{position:absolute;right:-26px;top:-24px;width:200px;height:200px;opacity:.5;z-index:-1;animation:sp 90s linear infinite}
+@keyframes sp{to{transform:rotate(1turn)}}
+.streak .num{font-size:74px;line-height:.8;display:inline-block;margin-right:10px;font-feature-settings:"lnum"}
+.streak p{font-weight:700}.streak small{color:#5b3c0c}
+.days{display:flex;gap:5px;margin-top:16px}.days i{flex:1;height:7px;border-radius:4px;background:#6b430b}.days i.t{background:rgba(107,67,11,.24)}
+</style>
+<div id="card" role="dialog" aria-label="Стрик" hidden></div>
+<nav class="glass" id="nav" aria-label="Разделы"></nav>
+
+<style>
+.find{display:flex;align-items:center;gap:10px;height:58px;padding:0 18px;border-radius:22px}
+.find input{flex:1;background:none;border:0;outline:0;height:100%;font-size:17px}.find input::placeholder{color:var(--soft);opacity:1}
+.find:focus-within{box-shadow:0 0 0 2px var(--acc),0 18px 44px -20px var(--sh)}
+.tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+@media(min-width:700px){.tiles{grid-template-columns:repeat(4,minmax(0,1fr))}}
+.tile{min-height:132px;padding:16px;display:flex;flex-direction:column;justify-content:space-between;transition:transform .2s}
+.tile:active{transform:scale(.97)}
+.tile svg{width:34px;height:34px;stroke:var(--acc);fill:none;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.tile b{display:block;font-family:var(--disp);font-weight:var(--dw);letter-spacing:var(--dl);font-size:calc(19px*var(--ds));line-height:1}
+.tile small{display:block;margin-top:5px;line-height:1.25}
+.tile.plus{background:none;box-shadow:inset 0 0 0 1.5px rgba(255,255,255,.55);color:#fff}
+.tile.plus::before,.tile.plus::after{display:none}.tile.plus small{color:#fff}.tile.plus svg{stroke:#fff}
+.lab{color:#fff;font-family:var(--disp);font-weight:var(--dw);letter-spacing:var(--dl);font-size:calc(21px*var(--ds));padding:10px 6px 0;text-shadow:0 1px 14px rgba(0,30,40,.5)}
+.back{color:#fff;font-weight:700;height:44px;padding:0 6px;text-shadow:0 1px 12px rgba(0,30,40,.6);justify-self:start}
+.chips{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;margin:0 -14px;padding:0 14px}
+.chip{flex:none;height:44px;padding:0 17px;border-radius:22px;font-weight:600;font-size:15px;background:rgba(var(--g),.62);}
+.chip[aria-pressed=true]{background:var(--acc);color:var(--on)}
+.full{grid-column:1/-1}
+#hint{position:fixed;z-index:4;left:50%;transform:translateX(-50%);bottom:calc(84px + env(safe-area-inset-bottom));color:#fff;font-size:14px;font-weight:600;white-space:nowrap;padding:10px 16px;border-radius:20px;background:rgba(5,50,54,.82);transition:opacity .6s;pointer-events:none}
+</style>
+<div id="hint">Нажми на солнце или потяни вниз</div>
+
+<script>
+{
+const $=s=>document.querySelector(s),esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const calm=matchMedia('(prefers-reduced-motion:reduce)').matches;
+/* ── модули: добавить раздел = добавить строку ── */
+const I={brain:'M12 5a5 5 0 0 0-5 4 5 5 0 0 0 0 9 5 5 0 0 0 5 9m0-22v22m0-22a5 5 0 0 1 5 4 5 5 0 0 1 0 9 5 5 0 0 1-5 9M8 13h4m0 6h5',ppl:'M12 15a5 5 0 1 0 0-10 5 5 0 0 0 0 10ZM3 28c0-6 4-9 9-9s9 3 9 9M22 6a5 5 0 0 1 0 9m2 4c4 1 6 4 6 9',box:'M4 10 16 4l12 6v12l-12 6-12-6V10Zm0 0 12 6 12-6M16 16v12',cart:'M3 5h4l3 15h15l3-11H8M12 27h.1M23 27h.1',chk:'M5 16l7 7L27 8',cal:'M5 8h22v19H5zM5 14h22M11 4v7M21 4v7',coin:'M16 28a12 12 0 1 0 0-24 12 12 0 0 0 0 24ZM12 22V10h5a4 4 0 0 1 0 8h-7',note:'M7 4h13l6 6v18H7zM19 4v7h7M12 17h9M12 22h6',cat:'M6 28V6l6 5h8l6-5v22ZM12 18h.1M20 18h.1M14 23h4',hang:'M16 11V9a3 3 0 1 1 3-3M16 11 3 22c-1 1 0 3 2 3h22c2 0 3-2 2-3L16 11Z',star:'M16 3l3 10 10 3-10 3-3 10-3-10-10-3 10-3z',bag:'M4 11h24v16H4zM12 11V6h8v5M4 18h24',plus:'M16 6v20M6 16h20',cards:'M9 7l12-3 5 20-12 3zM9 7 5 9l3 17 6 1',fire:'M16 3c1 7 8 9 8 16a8 8 0 0 1-16 0c0-4 3-5 4-9 2 2 3 4 3 6 2-3 2-8 1-13Z',book:'M16 8c-3-3-7-3-12-3v20c5 0 9 0 12 3 3-3 7-3 12-3V5c-5 0-9 0-12 3Zm0 0v20'};
+const N=[['mem','brain','Память','312 фактов'],['ppl','ppl','Люди','14 карточек'],['inv','box','Инвентарь','где что лежит'],['shop','cart','Покупки','4 позиции'],['cal','cal','Календарь','2 встречи'],['money','coin','Деньги','отдельный модуль'],['notes','note','Заметки','и идеи'],['tasks','chk','Все дела','с подзадачами']];
+const A=[['cats','cat','Коты','2 дела сегодня'],['at','hang','Ателье','уход и вещи'],['za','star','Заря','записи'],['jh','bag','Джобхантер','6 новых']];
+const R=[['cli','ppl','Клиенты','9 активных'],['spr','cards','Расклады','3 ждут проверки'],['rit','fire','Ритуалы','1 завтра'],['gri','book','Гримуар','42 записи'],['ainv','box','Кладовая','свечи, травы'],['cash','coin','Касса','декабрь'],['acal','cal','Луна','календарь фаз'],['anote','note','Работы','5 в процессе']];
+const D={
+mem:{chips:['Всё','Еда','Общение','Работа','Быт'],rows:[['Не любит кориандр','Еда'],['Любит острую лапшу','Еда'],['Отвечать списком','Общение'],['Присылать план с утра','Общение'],['Проект «Маяк» до весны','Работа'],['Ключи всегда в синей чаше','Быт']]},
+ppl:{chips:['Все','Друзья','Семья'],rows:[['Маша','Друзья','любит пионы, день рождения 4 марта'],['Тимур','Друзья','не ест рыбу'],['Тётя Лена','Семья','звонить по воскресеньям']]},
+inv:{chips:['Всё','Техника','Аптечка','Дом'],rows:[['Кабель USB-C, 3 шт.','Техника','верхний ящик стола'],['Паяльник','Техника','коробка на шкафу'],['Пластырь','Аптечка','пенал у дивана'],['Вакуумные пакеты','Дом','под кроватью']]},
+shop:{chips:['Всё'],rows:[['Корм котам','Всё','осталось на 5 дней'],['Молоко','Всё'],['Лампочка E14','Всё'],['Скотч','Всё']]},
+spr:{chips:['Все','Ждут','Сбылось'],rows:[['Три карты на работу','Ждут','клиентка Марина'],['Расклад на месяц','Ждут','личный'],['Да или нет','Сбылось','клиент Олег']]},
+cli:{chips:['Все','Платные','Свои'],rows:[['Марина','Платные','сеанс сегодня в 17:00'],['Олег','Платные','последний раз 12 декабря'],['Вера','Свои','подруга']]},
+ainv:{chips:['Всё','Свечи','Травы'],rows:[['Белые свечи, 2 шт.','Свечи','мало'],['Полынь','Травы','стеклянная банка'],['Лаванда','Травы']]}};
+const HR=new Date().getHours();
+const S={n:false,done:false,wx:0,ft:0,hd:HR>=5&&HR<11?0:HR>=11&&HR<17?1:2,hn:HR>=22||HR<5?1:0,tab:'day',open:null,chip:null,q:'',w:[0,0],
+ plan:[{t:'11:00',b:'Поменять воду',f:'Коты'},{t:'15:00',b:'Собрать статью',f:'Дела',o:1,s:[{b:'План',d:1},{b:'Черновик'},{b:'Картинки'}]},{t:'19:00',b:'Созвон по проекту',f:'Заря'},{t:'21:30',b:'Маска для волос',f:'Ателье'}],
+ night:[{t:'17:00',b:'Расклад для Марины',f:'Онлайн, час'},{t:'20:00',b:'Отправить трактовку',f:'Работа',o:1,s:[{b:'Фото карт',d:1},{b:'Итог в три строки'}]},{t:'23:00',b:'Подготовить алтарь',f:'К полнолунию'}]};
+const W=[[['Корм кончится через 5 дней. Заказать?','Заказала','Завтра','Коты'],['6 вакансий, две хорошо подходят','Посмотреть','Вечером','Джобхантер'],['Запомнить, что ты любишь план с утра?','Да','Нет','Память']],[['Расклад от понедельника сбылся?','Сбылся','Ещё нет','Расклады'],['Осталось 2 белые свечи, нужны завтра','Купить','Есть замена','Кладовая']]];
+const svg=(k,b=32)=>`<svg viewBox="0 0 ${b} ${b}" aria-hidden="true"><path d="${I[k]}"/></svg>`;
+const ck=(d,a)=>`<button class="ck" data-ck="${a}" aria-pressed="${!!d}" aria-label="Отметить"><i></i></button>`;
+const plan=()=>S[S.n?'night':'plan'];
+const rows=()=>plan().map((x,i)=>`<div class="row ${x.d?'done':''}"><time>${x.t||''}</time>${x.s?`<button class="grow" data-fold="${i}"><b>${esc(x.b)}</b><small>${x.f}, ${x.s.filter(y=>y.d).length} из ${x.s.length}</small></button>`:`<div class="grow"><b>${esc(x.b)}</b><small>${x.f}</small></div>`}${ck(x.d,i)}</div>${x.s&&x.o?`<div class="sub">${x.s.map((y,j)=>`<div class="row ${y.d?'done':''}"><div class="grow"><b>${esc(y.b)}</b></div>${ck(y.d,i+'.'+j)}</div>`).join('')}</div>`:''}`).join('');
+const wait=()=>{const k=+S.n,l=W[k],w=l[S.w[k]];return `<section class="glass"><div class="top"><h2>Ждёт тебя</h2><small>${w?`${S.w[k]+1} из ${l.length}`:''}</small></div>${w?`<p class="ask">${w[0]}</p><small>${w[3]}</small><div class="btns"><button class="btn go" data-dec>${w[1]}</button><button class="btn" data-dec>${w[2]}</button></div>`:'<p class="ask">Всё решено</p>'}</section>`};
+const sun=()=>{let r='';for(let i=0;i<48;i++){const a=i*Math.PI/24,o=i%2?74:i%4?84:96;r+=`<line x1="${100+Math.cos(a)*52}" y1="${100+Math.sin(a)*52}" x2="${100+Math.cos(a)*o}" y2="${100+Math.sin(a)*o}"/>`}return `<svg viewBox="0 0 200 200" fill="none" stroke="#6b430b" stroke-width="1.3" aria-hidden="true">${r}<circle cx="100" cy="100" r="44"/><circle cx="100" cy="100" r="34"/><path d="M74 100q26-24 52 0-26 24-52 0Z"/><circle cx="100" cy="100" r="8" fill="#6b430b"/></svg>`};
+const RAY=sun();
+const full=()=>`<button class="streak" id="st">${RAY}<small style="font-weight:700;letter-spacing:.02em">Гелиос</small><span class="num">${S.done?18:17}</span><p>дней подряд</p><small style="margin-top:10px;font-weight:600">${S.done?'Сегодня засчитано':'Закрой одно дело, и день засчитан'}<br>До Феникса ${S.done?12:13}</small><span class="days">${Array.from({length:14},(_,i)=>`<i class="${i==13&&!S.done?'t':''}"></i>`).join('')}</span></button>`;
+const show=()=>{$('#card').innerHTML=full();$('#card').hidden=false;$('#st').focus({preventScroll:true})},hide=()=>{$('#card').hidden=true};
+const dayV=()=>{const p=plan(),d=p.filter(x=>x.d).length;return `${wait()}<section class="glass tall"><div class="top"><h2>${S.n?'Эта ночь':'План'}</h2><small>${d} из ${p.length}</small></div>${rows()}</section>`};
+const WX=[['ясно','−3°',[0,0,0]],['облачно','−1°',[1,0,0]],['снег','−4°',[.8,1,0]],['дождь','+3°',[1,0,1]]];
+const tryV=()=>{const g=(k,l,c)=>`<div>${l.map((x,i)=>`<button data-try="${k}.${i}" aria-pressed="${i==c}">${x}</button>`).join('')}</div>`;$('#try').innerHTML='Примерка: время, погода, стекло'+g('h',S.n?['Закат','Глубокая ночь']:['Утро','День','Вечер'],S.n?S.hn:S.hd)+g('w',WX.map(x=>x[0]),S.wx)+(S.n?'':g('g',['Текст в цвет неба','Белый текст'],S.lt||0))+'<span id="fps">'+(S.fps||'')+'</span><span>Прототип, все данные вымышленные</span>'};
+const font=()=>{};
+const tile=x=>`<button class="glass tile" data-open="${x[0]}">${svg(x[1])}<span><b>${x[2]}</b><small>${x[3]}</small></span></button>`;
+const all=()=>S.n?R:[...N,...A];
+const hubV=()=>{const q=S.q.toLowerCase();let hits='';if(q){const f=[];for(const k in D){const m=all().find(x=>x[0]==k);if(m)D[k].rows.forEach(r=>{if(r.join(' ').toLowerCase().includes(q))f.push(`<div class="row"><div class="grow"><b>${r[0]}</b><small>${m[2]}${r[2]?', '+r[2]:''}</small></div></div>`)})}hits=`<section class="glass full">${f.join('')||'<p>Ничего не нашлось. Попробуй «кабель» или «рыбу»</p>'}</section>`}
+return `<label class="glass find full"><input id="q" value="${esc(S.q)}" placeholder="${S.n?'Клиент, карта, трава':'Спроси или найди что угодно'}" aria-label="Поиск" autocomplete="off"></label><div class="full" id="hub">${hits||hubT()}</div>`};
+const hubT=()=>`<div class="tiles">${(S.n?R:N).map(tile).join('')}</div>${S.n?'':`<div class="lab" style="margin:14px 0 12px">Приложения</div><div class="tiles">${A.map(tile).join('')}<button class="glass tile plus" data-plus>${svg('plus')}<span><b>Подключить</b><small>новый модуль встанет сюда плиткой</small></span></button></div>`}`;
+const openV=()=>{const m=all().find(x=>x[0]==S.open),d=D[S.open];const b=`<button class="back full" data-back>← ${S.n?'Практика':'Мозг'}</button>`;if(S.open=='tasks')return b+`<section class="glass full">${rows()}</section>`;if(!d)return b+`<section class="glass full"><h2>${m[2]}</h2><p style="margin-top:8px">В прототипе этот раздел пустой. Работают Память, Люди, Инвентарь, Покупки, Все дела, Клиенты, Расклады и Кладовая.</p></section>`;const c=S.chip||d.chips[0];return b+`<div class="chips full">${d.chips.map(x=>`<button class="chip" data-chip="${x}" aria-pressed="${x==c}">${x}</button>`).join('')}</div><section class="glass full">${d.rows.filter(r=>c==d.chips[0]||r[1]==c).map(r=>`<div class="row"><div class="grow"><b>${r[0]}</b><small>${r[2]||r[1]}</small></div></div>`).join('')}</section>`};
+const addV=()=>`<form class="glass full" id="f"><h2>${S.n?'Новая работа':'Новое дело'}</h2><div class="find" style="margin:14px 0;background:rgba(var(--g),.4)"><input id="nt" placeholder="Например, полить цветы" aria-label="Что сделать" autocomplete="off"></div><button class="btn go" style="width:100%">Добавить</button></form>`;
+const draw=()=>{document.body.classList.toggle('lt',!S.lt);document.body.classList.toggle('h0',S.hd==0);document.body.classList.toggle('h2',S.hd==2);document.body.classList.toggle('deep',S.n&&S.hn==1);tryV();$('#wx').hidden=S.tab!='day';$('#wx').textContent=WX[S.wx][1]+', '+WX[S.wx][0];$('#chip').innerHTML=S.n?'':`<svg viewBox="0 0 22 22" fill="${S.done?'#ffd77a':'none'}" stroke="#ffd77a" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="4.5"/><path d="M11 1.5v2M11 18.500v2M1.500 11h2M18.500 11h2M4.300 4.300l1.400 1.400M16.300 16.300l1.400 1.400M4.300 17.700l1.400-1.400M16.300 5.700l1.400-1.400"/></svg>${S.done?18:17}`;$('#chip').hidden=S.n||S.tab!='day';const t=S.tab,m=S.open&&all().find(x=>x[0]==S.open);$('#ttl').textContent=m&&t=='hub'?m[2]:t=='day'?(S.n?'Моя ночь':'Мой день'):t=='add'?'Записать':S.n?'Практика':'Мозг';
+$('#sub').textContent=t=='day'?(S.n?'Завтра полнолуние':'Среда, 23 дек'):t=='add'?'Можно одной фразой':S.n?'Всё о твоей практике':'Всё, что ты помнишь и знаешь';
+$('#view').className=t=='day'?'two':'';$('#view').innerHTML=t=='day'?dayV():t=='add'?addV():S.open?openV():hubV();
+$('#nav').innerHTML=[['day',S.n?'Ночь':'День'],['hub',S.n?'Практика':'Мозг']].map(x=>`<button data-tab="${x[0]}" ${t==x[0]?'aria-current="page"':''}>${x[1]}</button>`).join('')+'<button class="add" data-tab="add" aria-label="Добавить">+</button>';light()};
+const swap=f=>{f();draw();$('#app').scrollTop=0;const v=$('#view');v.classList.remove('in');void v.offsetWidth;v.classList.add('in')};
+document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset;
+if(d.tab)swap(()=>{S.tab=d.tab;S.open=null;S.q=''});
+else if(d.ck){const[i,j]=d.ck.split('.'),x=plan()[i];if(j){x.s[j].d=!x.s[j].d;x.d=x.s.every(y=>y.d)}else{x.d=!x.d;if(x.s)x.s.forEach(y=>y.d=x.d)}if(x.d&&!S.n&&!S.done){S.done=true;setTimeout(show,350)}draw()}
+else if(d.try){const[k,i]=d.try.split('.');S[k=='w'?'wx':k=='g'?'lt':S.n?'hn':'hd']=+i;font();draw()}
+else if(b.id=='wx'){S.wx=(S.wx+1)%4;draw()}
+else if(b.id=='chip')show();
+else if(b.id=='st')hide();
+else if(d.fold){const x=plan()[d.fold];x.o=!x.o;draw()}
+else if('dec'in d){S.w[+S.n]++;draw()}
+else if(d.open)swap(()=>{S.open=d.open;S.chip=null;S.q=''});
+else if('back'in d)swap(()=>{S.open=null});
+else if(d.chip){S.chip=d.chip;draw()}
+else if('plus'in d){A.push(['new'+A.length,'star','Новый модуль','только что подключён']);draw()}});
+document.addEventListener('input',e=>{if(e.target.id=='q'){S.q=e.target.value;const t=document.createElement('div');t.innerHTML=hubV();$('#hub').innerHTML=t.querySelector('#hub').innerHTML;light()}});
+document.addEventListener('submit',e=>{e.preventDefault();const v=$('#nt').value.trim();if(v)swap(()=>{plan().push({t:'',b:v,f:'Только что'});S.tab='day'})});
+
+/* ── небо ── */
+const MS=`precision highp float;uniform vec2 R;
+float h(vec2 v){v=fract(v*vec2(123.34,456.21));v+=dot(v,v+45.32);return fract(v.x*v.y);}
+float ns(vec2 v){vec2 i=floor(v),f=fract(v);f=f*f*(3.-2.*f);return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y);}
+float fb(vec2 v){float s=0.,a=.5;for(int i=0;i<5;i++){s+=a*ns(v);v=v*2.03+vec2(7.1,3.7);a*=.5;}return s;}
+float cr(vec2 v){vec2 i=floor(v),f=fract(v);float s=0.;for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){vec2 g=vec2(x,y);vec2 o=vec2(h(i+g),h(i+g+9.7))*.7+.15;float r=.14+.3*h(i+g+3.3);float d=length(g+o-f)/r;s+=smoothstep(1.25,1.,d)*smoothstep(.55,1.,d)*.6-smoothstep(1.,.25,d)*.5;}return s;}
+void main(){vec2 q=(gl_FragCoord.xy/R-.5)/.49;float z=sqrt(max(0.,1.-dot(q,q)));vec3 n=vec3(q,z);vec2 m=q/(.55+z*.6)*1.25;
+float e=.012;float b0=cr(m*2.3)+cr(m*5.2+4.)*.45+fb(m*7.)*.35,bx=cr((m+vec2(e,0))*2.3)+cr((m+vec2(e,0))*5.2+4.)*.45+fb((m+vec2(e,0))*7.)*.35,by=cr((m+vec2(0,e))*2.3)+cr((m+vec2(0,e))*5.2+4.)*.45+fb((m+vec2(0,e))*7.)*.35;
+n=normalize(n-vec3(bx-b0,by-b0,0.)*.9);float l=clamp(dot(n,normalize(vec3(-.3,.26,.92))),0.,1.);
+float mar=smoothstep(.38,.62,fb(m*1.35+2.4));vec3 al=mix(vec3(1.,.97,.9),vec3(.62,.6,.7),mar*.75)*(.86+.24*fb(m*11.));
+gl_FragColor=vec4(al*(pow(l,.8)*1.12+.05)/1.5,l);}`;
+const FS=`precision highp float;uniform vec2 R;uniform float T,p;uniform vec3 sn,mn,wx;uniform vec3 D[9];uniform vec3 N[9];
+uniform sampler2D Nz,Mt;
+float h(vec2 v){v=fract(v*vec2(.12334,.45621));v+=dot(v,v+45.32);return fract(v.x*v.y*97.3);}
+float ns(vec2 v){vec2 i=floor(v),f=fract(v);f=f*f*(3.-2.*f);return texture2D(Nz,(i+f+.5)/256.).r;}
+float fb(vec2 v){float s=0.,a=.5;for(int i=0;i<4;i++){s+=a*ns(v);v=v*2.03+vec2(7.1,3.7);a*=.5;}return s+.03;}
+vec3 ramp(float t,vec3 a,vec3 b,vec3 c,vec3 d){return t<.22?mix(a,b,t/.22):t<.58?mix(b,c,(t-.22)/.36):mix(c,d,(t-.58)/.42);}
+void main(){vec2 u=gl_FragCoord.xy/R;float a=R.x/R.y,H=.15;vec2 P=vec2(u.x*a,u.y);vec2 P0=P;bool wt=P.y<H;float dep=0.;
+if(wt){dep=(H-P.y)/H;P.y=H+(H-P.y)*2.1;float w=ns(vec2(P.x*9.,u.y*150.-T*.9))-.5;P.x+=w*.05*(.4+dep*2.);P.y+=w*.05*dep;}
+float t=clamp((P.y-H)/(1.-H),0.,1.);
+float day=1.-smoothstep(.04,.46,p),nt=smoothstep(.5,.95,p),dk=clamp(1.-day-nt,0.,1.);
+vec3 c=ramp(t,D[0],D[1],D[2],D[3])*day
++ramp(t,vec3(1.,.6,.3),vec3(.93,.4,.42),vec3(.42,.24,.5),vec3(.05,.22,.31))*dk
++ramp(t,N[0],N[1],N[2],N[3])*nt;
+float ds=distance(P,sn.xy),dm=distance(P,mn.xy);
+vec3 sc=mix(D[8],vec3(1.,.46,.2),smoothstep(0.,.45,p));
+float so=1.-smoothstep(.47,.56,p);
+float cl=fb(vec2(P.x*1.7+T*.012,P.y*4.6-T*.004)+fb(P*2.2+T*.01)*.9);
+float cm=smoothstep(.5-.24*wx.x,.86-.16*wx.x,cl)*(1.-smoothstep(.55,1.,t)*.55);
+float st=0.;if(nt>.01&&t>0.)for(int k=0;k<2;k++){vec2 g=P*(48.+float(k)*46.);vec2 i=floor(g),f=fract(g)-.5;float r=h(i+float(k)*31.);vec2 o=(vec2(h(i+1.7),h(i+5.1))-.5)*.6;st+=step(.86,r)*smoothstep(.11,0.,length(f-o))*(.45+.55*sin(T*(1.+r*3.)+r*90.))*(.4+r*.6);}
+c+=mix(N[8],vec3(1.),.4)*st*.8*nt*(1.-cm*.9)*smoothstep(.02,.3,t);
+c=mix(c,sc*vec3(1.05,1.02,1.),so*clamp(exp(-ds*4.6)*.62+exp(-max(ds-sn.z,0.)*20.)*.6,0.,.96));
+float ang=abs(atan(P.x-sn.x,P.y-sn.y))+.35*sin((P.x-sn.x)*3.);c+=vec3(1.,.8,.45)*so*day*exp(-ds*3.)*.2*pow(ns(vec2(ang*8.,T*.12)),2.);
+c+=N[8]*N[8]*smoothstep(.4,.8,p)*(exp(-max(dm-mn.z,0.)*10.)*.6+exp(-max(dm-mn.z,0.)*2.4)*.13);
+float sz=sqrt(max(0.,1.-pow(min(ds/sn.z,1.),2.)));vec3 sd=mix(sc*vec3(1.,.86,.62),mix(sc,vec3(1.,.97,.84),.72),pow(sz,.7));sd*=.95+.1*fb((P-sn.xy)/sn.z*2.6+T*.04);c=mix(c,sd,so*(1.-smoothstep(sn.z-2.2/R.y,sn.z,ds)));
+if(p>.4&&dm<mn.z*1.02){vec2 q=(P-mn.xy)/mn.z;vec4 mm=texture2D(Mt,q*.49+.5);vec3 mo=mm.rgb*1.5;mo=mix(mo*N[8]*1.12,N[2]*1.3,.2*(1.-mm.a)+.1);c=mix(c,mo,1.-smoothstep(1.-2./(R.y*mn.z),1.,length(q)));}
+vec3 cc=day*D[7]+dk*vec3(1.,.62,.5)+nt*N[7];
+c=mix(c,cc+sc*so*exp(-ds*3.)*.3+N[8]*.5*nt*exp(-dm*4.)*.6,cm*(.62*day+.6*dk+.42*nt));
+if(wx.x>.01&&!wt){vec2 lp=mix(sn.xy,mn.xy,smoothstep(.45,.55,p));vec2 v=vec2(P.x*3.1-T*.022,P.y*6.2);float w=fb(v*.8+4.)*.7;float d=fb(v+w)+.16*smoothstep(.45,.95,P.y)-.04;float ld=distance(lp,P);vec2 L=(lp-P)/(ld+.12)*vec2(.17,.32);float d2=fb(v+w+L)+.16*smoothstep(.45,.95,P.y)-.04;
+float cv=smoothstep(.5,.66,d)*smoothstep(.1,.45,t)*wx.x*(1.-.72*exp(-pow(ld*7.5,2.)));float li=clamp(.55+(d-d2)*3.2,0.,1.);vec3 hi=day*mix(D[7],D[2],.42)*.93+dk*vec3(1.,.72,.58)+nt*mix(N[7]*1.5,N[8]*.62,.55),lo=day*mix(D[2],D[7],.12)*.74+dk*vec3(.42,.28,.4)+nt*N[7]*.55;
+c=mix(c,mix(lo,hi,li)+D[8]*so*exp(-ds*5.)*.18,cv*.93);}
+if(P.y<H+.16){float l1=.035+.075*fb(vec2(P.x*2.1+3.,1.))+.018*ns(vec2(P.x*13.,2.)),l2=.012+.05*fb(vec2(P.x*3.3+9.,4.))+.012*ns(vec2(P.x*26.,7.));
+vec3 k1=day*D[4]+dk*vec3(.44,.26,.4)+nt*N[4],k2=day*D[5]+dk*vec3(.18,.14,.27)+nt*N[5];
+float y=P.y-H;c=mix(c,mix(k1,c,.28),smoothstep(l1+.002,l1-.002,y));c=mix(c,k2,smoothstep(l2+.002,l2-.002,y));
+}
+if(wt){c=mix(c,day*D[6]+dk*vec3(.18,.16,.3)+nt*N[6],.22+dep*.42);
+float gx=abs(P.x-(p<.52?sn.x:mn.x));float gl=smoothstep(.56,.9,ns(vec2(P.x*30.,u.y*420.-T*1.6)))*1.3*exp(-gx*(9.-dep*4.));c+=(p<.52?sc:N[8])*gl*.75*(p<.52?so:smoothstep(.6,.9,p));}
+c=mix(c,vec3(dot(c,vec3(.33))),wx.x*.08);
+c+=(h(gl_FragCoord.xy+fract(T))-.5)*.018;gl_FragColor=vec4(c,1.);}`;
+const cv=$('#sky'),gl=cv.getContext('webgl',{antialias:false,alpha:false,powerPreference:'high-performance'});let U,ok=false;
+const MP=new Uint8Array(512*512*4);
+const mk=src=>{const pr=gl.createProgram();for(const[t,x]of[[gl.VERTEX_SHADER,'attribute vec2 v;void main(){gl_Position=vec4(v,0.,1.);}'],[gl.FRAGMENT_SHADER,src]]){const o=gl.createShader(t);gl.shaderSource(o,x);gl.compileShader(o);if(!gl.getShaderParameter(o,gl.COMPILE_STATUS))console.error(gl.getShaderInfoLog(o));gl.attachShader(pr,o)}gl.bindAttribLocation(pr,0,'v');gl.linkProgram(pr);return gl.getProgramParameter(pr,gl.LINK_STATUS)?pr:null};
+const tex=(n,w,data,min,wrap)=>{gl.activeTexture(gl.TEXTURE0+n);const t=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,t);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,w,w,0,gl.RGBA,gl.UNSIGNED_BYTE,data);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,min);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,wrap);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,wrap);return t};
+if(gl){gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,2,gl.FLOAT,false,0,0);
+/* луна рисуется один раз в текстуру, шум берётся из текстуры: так небо тянет обычный телефон */
+const M=mk(MS),pr=mk(FS);ok=!!(M&&pr);if(ok){const mt=tex(1,512,null,gl.LINEAR_MIPMAP_LINEAR,gl.CLAMP_TO_EDGE),fbo=gl.createFramebuffer();gl.bindFramebuffer(gl.FRAMEBUFFER,fbo);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,mt,0);gl.useProgram(M);gl.viewport(0,0,512,512);gl.uniform2f(gl.getUniformLocation(M,'R'),512,512);gl.drawArrays(gl.TRIANGLES,0,3);gl.readPixels(0,0,512,512,gl.RGBA,gl.UNSIGNED_BYTE,MP);gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.generateMipmap(gl.TEXTURE_2D);
+const nd=new Uint8Array(256*256*4);for(let i=0;i<nd.length;i++)nd[i]=Math.random()*256;tex(0,256,nd,gl.LINEAR,gl.REPEAT);
+gl.useProgram(pr);U=n=>gl.getUniformLocation(pr,n);U=Object.fromEntries(['R','T','p','sn','mn','wx','D','N','Nz','Mt'].map(n=>[n,U(n)]));gl.uniform1i(U.Nz,0);gl.uniform1i(U.Mt,1)}}
+const PD=[[1,.86,.74, .96,.78,.74, .5,.72,.74, .2,.46,.54, .62,.62,.64, .2,.42,.45, .3,.5,.54, 1,.93,.9, 1,.78,.56],
+[1,.95,.7, .62,.93,.8, .18,.68,.66, .02,.33,.39, .36,.63,.6, .07,.37,.37, .08,.42,.43, 1,1,.96, 1,.9,.62],
+[1,.8,.47, 1,.58,.46, .66,.42,.52, .16,.28,.38, .5,.4,.48, .13,.24,.32, .3,.32,.42, 1,.76,.64, 1,.72,.36]];
+const PN=[[.96,.56,.38, .6,.2,.23, .27,.07,.13, .08,.03,.055, .26,.115,.15, .04,.095,.115, .06,.12,.14, .4,.2,.24, .98,.85,.77],
+[.12,.42,.46, .11,.24,.42, .1,.11,.3, .03,.035,.13, .09,.16,.3, .03,.07,.15, .04,.1,.2, .17,.19,.4, .82,.87,1]];
+const cD=new Float32Array(PD[S.hd]),cN=new Float32Array(PN[S.hn]),cW=[0,0,0];
+const ease=()=>{let m=0;const f=(c,t)=>{for(let i=0;i<c.length;i++){const d=t[i]-c[i];c[i]+=calm?d:d*.07;m=Math.max(m,Math.abs(d))}};f(cD,PD[S.hd]);f(cN,PN[S.hn]);f(cW,WX[S.wx][2]);return m>.004};
+let p=0,q=1,W0=0,H0=0,cur={x:0,y:0,r:50};
+const size=()=>{W0=innerWidth;H0=innerHeight;NT=$('#nav').getBoundingClientRect().top||H0-70;const k=Math.min(devicePixelRatio||1,1.35)*q;cv.width=Math.max(1,W0*k|0);cv.height=Math.max(1,H0*k|0);dirty=true};
+const ss=(a,b,x)=>{x=Math.min(1,Math.max(0,(x-a)/(b-a)));return x*x*(3-2*x)};
+const pos=()=>{const a=W0/H0,big=W0>700,r=(big?52:43)/H0*(1+1.25*ss(.02,.34,p)*(1-ss(.62,.98,p))),x=(Math.min(W0-(big?90:64),W0/2+470))/H0,y=1-(big?84:74)/H0;const s=ss(0,.52,p),m=ss(.46,1,p);return{s:[x-(x-a*.5)*ss(0,.4,p),y-(y+.2)*s,r],m:[x-(x-a*.5)*(1-ss(.68,1,p)),-.2+(y+.2)*m,r*1.08]}};
+/* стекло: размытое небо под карточкой считается в крошечный холст и растягивается, живого размытия нет */
+const LUT=new Float32Array(65*3);let sk=null;
+const prep=o=>{const day=1-ss(.04,.46,p),nt=ss(.5,.95,p),dk=Math.max(0,1-day-nt),K=[1,.6,.3,.93,.4,.42,.42,.24,.5,.05,.22,.31],L=(A,j,t,n)=>{const g=i=>A[i*3+n];return t<.22?g(0)+(g(1)-g(0))*t/.22:t<.58?g(1)+(g(2)-g(1))*(t-.22)/.36:g(2)+(g(3)-g(2))*(t-.58)/.42};
+for(let i=0;i<65;i++)for(let n=0;n<3;n++)LUT[i*3+n]=L(cD,0,i/64,n)*day+L(K,0,i/64,n)*dk+L(cN,0,i/64,n)*nt;
+const w=(a,b,c)=>[0,1,2].map(n=>cD[a*3+n]*day+b[n]*dk+cN[a*3+n]*nt),e=ss(0,.45,p);
+sk={o,near:w(5,[.18,.14,.27]),wat:w(6,[.18,.16,.3]),cl:w(7,[1,.62,.5]),sc:[0,1,2].map(n=>cD[24+n]*(1-e)+[1,.46,.2][n]*e),so:1-ss(.47,.56,p),mg:ss(.4,.8,p),nt}};
+const glass=(g,b)=>{let c=g._bg;if(!c||c.parentNode!=g){c=g._bg=document.createElement('canvas');c.className='bg';g.prepend(c)}const w=Math.max(4,Math.ceil(b.width/18)),h=Math.max(4,Math.ceil(b.height/14));if(c.width!=w||c.height!=h||!c._x){c.width=w;c.height=h;c._x=c.getContext('2d');c._d=c._x.createImageData(w,h)}
+const d=c._d.data,{o,near,wat,cl,sc,so,mg,nt}=sk,sat=nt>.5?1.3:1.55,dm0=S.n||!S.lt?1:.74,ca=cW[0]*.35,W=[0,0,0];let i=0;
+for(let y=0;y<h;y++){let Y=1-(b.top+(y+.5)/h*b.height)/H0;const wt=Y<.15,dep=wt?(.15-Y)/.15:0;if(wt)Y=.15+(.15-Y)*2.1;const t=Math.min(1,Math.max(0,(Y-.15)/.85)),q=t*64,a=q|0,f=q-a,A=a*3,B=Math.min(64,a+1)*3,hl=1-ss(.0,.075,Y-.15);
+for(let x=0;x<w;x++){const X=(b.left+(x+.5)/w*b.width)/H0,ds=Math.hypot(X-o.s[0],Y-o.s[1]),dm=Math.max(0,Math.hypot(X-o.m[0],Y-o.m[1])-o.m[2]),gs=so*Math.min(.96,Math.exp(-ds*4.6)*.62+Math.exp(-Math.max(ds-o.s[2],0)*16)*.55),gm=mg*(Math.exp(-dm*9)*.4+Math.exp(-dm*2.4)*.13);
+for(let n=0;n<3;n++){let v=LUT[A+n]*(1-f)+LUT[B+n]*f;v+=(sc[n]-v)*gs;v+=cN[24+n]*cN[24+n]*gm;v+=(cl[n]*.8-v)*ca*t;v+=(near[n]-v)*hl*.8;if(wt)v+=(wat[n]-v)*(.3+dep*.4);W[n]=v}
+const m=(W[0]+W[1]+W[2])/3;for(let n=0;n<3;n++)d[i++]=Math.max(0,Math.min(255,(m+(W[n]-m)*sat)*255*dm0));d[i++]=255}}c._x.putImageData(c._d,0,0)};
+/* в покое поверх неба лежит чёткий диск, нарисованный один раз: сколько бы телефон ни упростил небо, светило резкое */
+let dk='';const disc=()=>{const e=$('#disc'),n=p>=.5,key=n+'|'+S.hd+S.hn;const o=pos(),c=n?o.m:o.s,d=c[2]*H0*2;
+if(key!=dk){dk=key;const x=e.getContext('2d'),w=384,im=x.createImageData(w,w),A=im.data,D=n?cN:cD;let i=0;const mx=(a,b,t)=>a+(b-a)*t;
+for(let y=0;y<w;y++)for(let X=0;X<w;X++,i+=4){const u=(X+.5)/w*2-1,v=1-(y+.5)/w*2,l=Math.hypot(u,v),al=Math.min(1,Math.max(0,(1-l)*w/2.6));if(!al)continue;
+if(n){const j=((((v*.49+.5)*512)|0)*512+(((u*.49+.5)*512)|0))*4,L=MP[j+3]/255;for(let q=0;q<3;q++)A[i+q]=Math.min(255,mx(MP[j+q]/255*1.5*D[24+q]*1.12,D[6+q]*1.3,.2*(1-L)+.1)*255)}
+else{const z=Math.pow(Math.sqrt(1-l*l>0?1-l*l:0),.7),a=[1,.86,.62],b=[1,.97,.84];for(let q=0;q<3;q++)A[i+q]=Math.min(255,mx(D[24+q]*a[q],mx(D[24+q],b[q],.72),z)*.995*255)}A[i+3]=al*255}
+x.putImageData(im,0,0)}
+e.style.left=c[0]*H0+'px';e.style.top=(1-c[1])*H0+'px';e.style.width=e.style.height=d+'px';css(e,'opacity',String(1-cW[0]*.6))};
+const light=()=>{if(!W0)return;prep(pos());document.querySelectorAll('.glass').forEach(g=>{const b=g.getBoundingClientRect();if(b.width&&b.bottom>0&&b.top<H0)glass(g,b)})};
+let sc0=0,mv0=false,fps=[],NT=innerHeight-70,dirty=true,last=0,slow=0,anim=null;
+var css=(e,k,v)=>{if(e['_'+k]!==v){e['_'+k]=v;e.style[k]=v}};
+const sink=()=>{const k=ss(.015,.2,Math.min(p,1-p));$('#view').style.transform=k?`translateY(${k*H0*.95}px)`:'';$('#try').style.visibility=k>.02?'hidden':'';$('header').style.opacity=1-k;$('header').style.transform=k?`translateY(${-k*30}px)`:''};
+const place=()=>{sink();const o=pos(),c=p<.5?o.s:o.m;cur={x:c[0]*H0,y:(1-c[1])*H0,r:c[2]*H0};if(!anim){const b=$('#orb');b.style.left=cur.x+'px';b.style.top=cur.y+'px';b.style.width=b.style.height=cur.r*2.3+'px'}light();return o};
+const frame=t=>{requestAnimationFrame(frame);if(document.hidden)return;const busy=anim||drag;if(!dirty&&!busy&&(calm?t-last<400:t-sc0<160||t-last<(fxOn||mv0?32:64)))return;const dt=t-last;last=t;
+if(anim){const k=Math.min(1,Math.max(0,t-anim.t)/(calm?1:anim.d||1900));p=anim.a+(anim.b-anim.a)*(k<.5?4*k*k*k:1-Math.pow(-2*k+2,3)/2);if(k>=1){anim=null;dirty=true;tell()}}
+const mv=ease();if(mv||mv0)dirty=true;mv0=mv;fall(t/1000);const rest=(p<.001||p>.999)&&!anim&&!drag;if(rest&&!mv)disc();else css($('#disc'),'opacity','0');const o=(busy||dirty)?place():pos();dirty=false;mode(p>=.5);
+if(ok){gl.viewport(0,0,cv.width,cv.height);gl.uniform2f(U.R,cv.width,cv.height);gl.uniform1f(U.T,calm?20:t/1000%4000);gl.uniform1f(U.p,p);gl.uniform3f(U.sn,...o.s);gl.uniform3f(U.mn,...o.m);gl.uniform3f(U.wx,...cW);gl.uniform3fv(U.D,cD);gl.uniform3fv(U.N,cN);gl.drawArrays(gl.TRIANGLES,0,3);
+if(busy&&dt>0&&dt<400){fps.push(dt);if(dt>21){if(++slow>5&&q>.55){q=Math.max(.52,q*.78);slow=0;size()}}else if(slow)slow-=.5}}
+const st=$('#st');if(st&&!calm)st.style.setProperty('--t',t/40%360)};
+const tell=()=>{if(fps.length>8){const a=fps.slice().sort((x,y)=>x-y);S.fps='Плавность перехода: '+Math.round(1000/(fps.reduce((x,y)=>x+y)/fps.length))+' кадров в секунду, худший кадр '+Math.round(a[a.length-1])+' мс, чёткость неба '+Math.round(q*100)+'%';const e=$('#fps');if(e)e.textContent=S.fps}fps=[]};
+const mode=n=>{if(n==S.n)return;S.n=n;S.open=null;S.q='';if(S.tab=='add')S.tab='day';document.body.classList.toggle('n',n);draw();$('#app').scrollTop=0;$('#view').classList.remove('in');$('#hint').style.opacity=0};
+/* осадки: одни и те же частицы рисуются в небе и внутри карточек, под текстом */
+const FL=Array.from({length:120},(_,i)=>{const z=Math.random();return{x:Math.random(),y:Math.random(),z,s:Math.random()*6.3}});
+const fx=$('#fx').getContext('2d');let fxOn=false;
+const parts=(c,ox,oy,w,h,k,t)=>{const sn=cW[1],rn=cW[2];
+if(sn>.02){c.fillStyle='#fff';for(const f of FL){const r=1.2+f.z*3,x=((f.x*W0+Math.sin(t*.6+f.s)*18*(.4+f.z))%W0)-ox,y=((f.y*(H0+40)+t*(26+f.z*62))%(H0+40))-20-oy;if(x<-6||y<-6||x>w+6||y>h+6)continue;c.globalAlpha=sn*k*(.45+f.z*.55);c.beginPath();c.arc(x,y,r,0,7);c.fill()}}
+if(rn>.02){c.strokeStyle='#eafcff';c.lineCap='round';for(const f of FL){const l=12+f.z*20,H=H0+80,y=((f.y*H+t*(520+f.z*420))%H)-40-oy,x=f.x*(W0+60)-(y+oy)*.09-ox;if(x<-6||y<-l||x>w+6||y>h+6)continue;c.globalAlpha=rn*k*(.25+f.z*.4);c.lineWidth=.8+f.z*.9;c.beginPath();c.moveTo(x,y);c.lineTo(x-l*.09,y+l);c.stroke()}}c.globalAlpha=1};
+const fit=(c,w,h)=>{w=Math.round(w);h=Math.round(h);if(c.canvas.width!=w||c.canvas.height!=h){c.canvas.width=w;c.canvas.height=h}c.setTransform(1,0,0,1,0,0);c.clearRect(0,0,w,h)};
+const fall=t=>{const on=cW[1]>.02||cW[2]>.02;if(!on&&!fxOn)return;fxOn=on;if(calm)t=7;fit(fx,W0,H0);parts(fx,0,0,W0,H0,1,t);
+document.querySelectorAll('main .glass').forEach(g=>{let c=g.querySelector(':scope>canvas.fx');if(!on){c&&c.remove();return}const b=g.getBoundingClientRect();if(b.bottom<0||b.top>NT)return;if(!c){c=document.createElement('canvas');c.className='fx';g.append(c)}const x=c.getContext('2d');fit(x,b.width,b.height);parts(x,b.left,b.top,b.width,b.height,S.n?.3:.75,t)})};
+const go=b=>{anim={t:performance.now(),a:p,b}};
+let drag=null,lq=0;const ob=$('#orb');
+ob.onpointerdown=e=>{ob.setPointerCapture(e.pointerId);drag={y:e.clientY,x:e.clientX,p,m:0};anim=null};
+ob.onpointermove=e=>{if(!drag)return;const d=Math.abs(e.clientY-drag.y)+Math.abs(e.clientX-drag.x);drag.m=Math.max(drag.m,d);if(drag.m>6){const k=(e.clientY-drag.y)/H0;p=Math.min(1,Math.max(0,drag.p<.5?drag.p+k*.95:drag.p-k*.95))}};
+const end=()=>{if(!drag)return;const d=drag;drag=null;if(d.m<=6)go(d.p<.5?1:0);else go(d.p<.5?(p>.2?1:0):(p<.8?0:1))};ob.onpointerup=end;ob.onpointercancel=end;
+ob.onkeydown=e=>{if(e.key=='Enter'||e.key==' '){e.preventDefault();go(p<.5?1:0)}};
+$('#app').addEventListener('scroll',()=>{const y=$('#app').scrollTop;ob.style.pointerEvents=y>60?'none':'auto';sc0=performance.now();if(!lq){lq=1;requestAnimationFrame(()=>{lq=0;light()})}},{passive:true});
+document.addEventListener('pointermove',e=>{const s=$('#st');if(s){const b=s.getBoundingClientRect();s.style.setProperty('--hx',(e.clientX-b.left)/b.width*100+'%');s.style.setProperty('--hy',(e.clientY-b.top)/b.height*100+'%')}},{passive:true});
+if(location.hash=='#night'){p=1;S.n=true;document.body.classList.add('n')}
+addEventListener('keydown',e=>{if(e.key=='Escape')hide()});$('#card').addEventListener('click',e=>{if(e.target.id=='card')hide()});
+addEventListener('resize',()=>{size();light()});draw();size();document.fonts&&document.fonts.ready.then(()=>{size();light()});place();requestAnimationFrame(frame);setTimeout(()=>$('#hint').style.opacity=0,7000);
+if(/^#p(\d+)$/.test(location.hash)){p=+RegExp.$1/100;dirty=true}
+if(!location.hash&&!calm){p=.44;anim={t:performance.now()+350,a:.44,b:0,d:1600}}
+window.__p=v=>{anim=null;__q(v)};window.__q=v=>{p=v;dirty=true};window.__s=o=>{Object.assign(S,o);font();draw()};
+}
+</script>
+</body>
+</html>
