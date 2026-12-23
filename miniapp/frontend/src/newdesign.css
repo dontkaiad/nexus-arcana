@@ -71,20 +71,6 @@ input::placeholder { color: var(--soft); opacity: 0.75 }
 .day { color: var(--nx-text); }
 .night { color: var(--ar-text); }
 
-.mode-toggle {
-  padding: 6px 14px;
-  border-radius: 100px;
-  isolation: isolate;
-}
-.day .mode-toggle {
-  background: var(--nx-card);
-  border: 1px solid var(--nx-brd);
-}
-.night .mode-toggle {
-  background: var(--ar-card);
-  border: 1px solid var(--ar-brd);
-}
-
 /* the sky under a card is painted into .glass-bg (glass/manager.js); no live blur */
 .glass {
   position: relative;

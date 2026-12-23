@@ -115,6 +115,7 @@ function AppShell() {
   const headerRef = useRef(null);
   const offline = useOfflineQueue();
 
+  // the sun and the moon switch by themselves (sky/engine.js); this is for screens that need the other side
   const go = (toN) => {
     // URL обновляется немедленно — без перезагрузки, анимация продолжается
     history.pushState(null, "", toN ? "/arcana" : "/nexus");
@@ -248,28 +249,6 @@ function AppShell() {
               📴 {offline.queued > 0 ? offline.queued : ""}{offline.online && offline.queued > 0 ? " ↑" : ""}
             </div>
           )}
-        <div
-          className="mode-toggle"
-          onClick={() => go(!isN)}
-          style={{
-            cursor: "pointer",
-            fontSize: fs(11),
-            userSelect: "none",
-            display: "flex",
-            alignItems: "center",
-            gap: 6,
-          }}
-        >
-          {isDay ? (
-            <>
-              <Moon size={fs(13)} color={sky.tS} /> →
-            </>
-          ) : (
-            <>
-              ← <Sun size={fs(13)} color={sky.tS} />
-            </>
-          )}
-        </div>
         </div>
       </header>
 
