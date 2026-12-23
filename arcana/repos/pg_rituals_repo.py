@@ -24,6 +24,7 @@ from arcana.repos.rituals_tables import (
     ritual_place,
     rituals,
 )
+from arcana.repos.pg_ownership import not_foreign_ritual
 from core.db import get_engine
 from sqlalchemy import text as _sql_text
 
@@ -413,6 +414,8 @@ class PgRitualsRepo:
         result_filter: Optional[str],
     ) -> List[Ritual]:
         stmt = _select_rituals().where(rituals.c.archived == False)  # noqa: E712
+        if user_id:
+            stmt = stmt.where(not_foreign_ritual(user_id))
         if result_filter:
             code = _code_for(_RESULT_TO_CODE, result_filter) or result_filter
             oc = outcome_status.alias("oc")

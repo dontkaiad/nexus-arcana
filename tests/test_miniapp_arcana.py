@@ -24,6 +24,13 @@ FAKE_USER_ID = "user-notion-id-42"
 
 
 @pytest.fixture(autouse=True)
+def _record_is_own():
+    """The repos here are fakes: whose record it is is checked in tests/test_miniapp_record_owner.py."""
+    with patch("miniapp.backend.routes._owned.owns", AsyncMock(return_value=True)):
+        yield
+
+
+@pytest.fixture(autouse=True)
 def isolated_cache(tmp_path, monkeypatch):
     db_file = tmp_path / "adhd_cache.db"
     monkeypatch.setattr(cache, "_DB_PATH", str(db_file))

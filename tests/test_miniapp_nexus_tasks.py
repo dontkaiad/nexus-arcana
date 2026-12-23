@@ -422,7 +422,7 @@ def test_task_postpone_falls_back_to_today_when_no_deadline(client):
          patch("miniapp.backend.routes.writes.today_user_tz",
                AsyncMock(return_value=(today, tz))), \
          patch("miniapp.backend.routes.writes.get_user_id",
-               AsyncMock(return_value="")):
+               AsyncMock(return_value=FAKE_USER_ID)):
         r = client.post("/api/tasks/t-4/postpone", json={"days": 5})
     assert r.status_code == 200
     assert r.json()["new_date"] == (today + timedelta(days=5)).isoformat()

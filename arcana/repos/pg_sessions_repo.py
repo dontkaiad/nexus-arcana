@@ -536,6 +536,8 @@ class PgSessionsRepo:
         except (ValueError, TypeError):
             return []
         stmt = _select_sessions().where(sessions.c.ritual_id == rid)
+        if user_id:
+            stmt = stmt.where(sessions.c.user_id == user_id)
         with get_engine().connect() as conn:
             rows = conn.execute(stmt).fetchall()
         return [_row_to_triplet(r) for r in rows]

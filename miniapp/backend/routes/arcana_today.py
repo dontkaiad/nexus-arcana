@@ -55,6 +55,7 @@ from miniapp.backend.routes._arcana_common import (
     serialize_session_brief,
     triplet_to_stub,
 )
+from miniapp.backend.routes._owned import require_identity, require_own
 
 
 async def _load_rituals(user_id: str) -> list[dict]:
@@ -287,6 +288,7 @@ async def get_arcana_today(tg_id: int = Depends(current_user_id)) -> dict[str, A
     today_iso = today_date.isoformat()
     weekday = _WEEKDAYS_RU[today_date.weekday()]
     user_id = (await get_user_id(tg_id)) or ""
+    require_identity(user_id)
 
     # Moon — по текущему UTC
     moon = moon_phase(datetime.now(timezone.utc))
@@ -600,6 +602,7 @@ async def get_arcana_stats(
 ) -> dict[str, Any]:
     """Развёрнутая статистика практики для StatsSheet."""
     user_id = (await get_user_id(tg_id)) or ""
+    require_identity(user_id)
     _pg_sess = await _pg_sessions_repo.list_all(user_id=user_id)
     sessions = [triplet_to_stub(t) for t in _pg_sess]
     rituals = await _load_rituals(user_id)
@@ -842,6 +845,7 @@ async def get_arcana_works(
     if filter not in _WORK_FILTERS:
         filter = "active"
     user_id = (await get_user_id(tg_id)) or ""
+    require_identity(user_id)
     today_date, tz_offset = await today_user_tz(tg_id)
     try:
         works_list = await _pg_works_repo.list_all(user_id)
@@ -931,6 +935,7 @@ async def get_arcana_accuracy(
     if scope not in ("all", "sessions", "rituals"):
         scope = "all"
     user_id = (await get_user_id(tg_id)) or ""
+    require_identity(user_id)
     _pg_sess = await _pg_sessions_repo.list_all(user_id=user_id)
     sessions = [triplet_to_stub(t) for t in _pg_sess]
     rituals = await _load_rituals(user_id)
@@ -965,19 +970,20 @@ async def post_arcana_accuracy_verify(
 ) -> dict[str, Any]:
     if body.verdict not in _VERDICT_TO_SESSION:
         raise HTTPException(status_code=400, detail="verdict must be yes|half|no")
+    if body.type not in ("session", "ritual"):
+        raise HTTPException(status_code=400, detail="type must be session|ritual")
+    user_id = (await get_user_id(tg_id)) or ""
+    await require_own(body.type, body.id, user_id)
     if body.type == "session":
         # PG-backed session verdict: map "yes"/"half"/"no" → outcome code
         _outcome_map = {"yes": "yes", "half": "partial", "no": "no"}
         ok = await _pg_sessions_repo.set_outcome(body.id, _outcome_map[body.verdict])
-    elif body.type == "ritual":
+    else:
         # PG-backed ritual verdict: "yes"/"half"/"no" → outcome code
         _ritual_outcome_map = {"yes": "positive", "half": "partial", "no": "negative"}
         ok = await _pg_rituals_repo.set_result(body.id, _ritual_outcome_map[body.verdict])
-    else:
-        raise HTTPException(status_code=400, detail="type must be session|ritual")
     if not ok:
         raise HTTPException(status_code=500, detail="failed to update")
-    user_id = (await get_user_id(tg_id)) or ""
     _pg_sess = await _pg_sessions_repo.list_all(user_id=user_id)
     sessions = [triplet_to_stub(t) for t in _pg_sess]
     rituals = await _load_rituals(user_id)

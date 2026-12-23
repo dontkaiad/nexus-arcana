@@ -23,6 +23,7 @@ from core.user_manager import get_user_id
 from miniapp.backend.auth import current_user_id
 from miniapp.backend._helpers import today_user_tz
 from miniapp.backend.routes._arcana_common import parse_supplies, split_lines
+from miniapp.backend.routes._owned import require_identity, require_own
 
 logger = logging.getLogger("miniapp.arcana.rituals")
 
@@ -82,6 +83,7 @@ async def list_rituals(
     result: Optional[str] = Query(None, description="unverified|verified (#153)"),
 ) -> dict[str, Any]:
     user_id = (await get_user_id(tg_id)) or ""
+    require_identity(user_id)
     _, tz_offset = await today_user_tz(tg_id)
 
     try:
@@ -121,6 +123,8 @@ async def ritual_detail(
     ritual_id: str,
     tg_id: int = Depends(current_user_id),
 ) -> dict[str, Any]:
+    user_id = (await get_user_id(tg_id)) or ""
+    await require_own("ritual", ritual_id, user_id)
     _, tz_offset = await today_user_tz(tg_id)
     try:
         r = await _rituals_repo.find_by_id(ritual_id)
@@ -137,7 +141,7 @@ async def ritual_detail(
     linked_sessions: list = []
     try:
         from arcana.repos.pg_sessions_repo import PgSessionsRepo
-        trips = await PgSessionsRepo().list_by_ritual(str(r.id))
+        trips = await PgSessionsRepo().list_by_ritual(str(r.id), user_id)
         seen: set = set()
         for t in sorted(trips, key=lambda x: x.date or "", reverse=True):
             name = t.session_name or t.question or "Расклад"

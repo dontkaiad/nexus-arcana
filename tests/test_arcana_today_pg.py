@@ -22,6 +22,13 @@ from miniapp.backend.routes._arcana_common import ritual_to_stub
 
 # ── ritual_to_stub ────────────────────────────────────────────────────────────
 
+@pytest.fixture(autouse=True)
+def _record_is_own():
+    """The repos here are fakes: whose record it is is checked in tests/test_miniapp_record_owner.py."""
+    with patch("miniapp.backend.routes._owned.owns", AsyncMock(return_value=True)):
+        yield
+
+
 def test_ritual_to_stub_shape_and_verdict():
     r = Ritual(
         id="7", name="Свеча", date=datetime(2026, 6, 1, 14, 30),

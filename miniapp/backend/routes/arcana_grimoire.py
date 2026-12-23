@@ -15,6 +15,7 @@ from core.user_manager import get_user_id
 
 from miniapp.backend.auth import current_user_id
 from miniapp.backend._helpers import first_emoji
+from miniapp.backend.routes._owned import require_identity
 
 logger = logging.getLogger("miniapp.arcana.grimoire")
 
@@ -47,6 +48,7 @@ async def list_grimoire(
         return [{"name": name, "count": 0} for name in GRIMOIRE_CATEGORY_OPTIONS]
 
     user_id = (await get_user_id(tg_id)) or ""
+    require_identity(user_id)
 
     try:
         entries = await _grimoire_repo.list_all(user_id)
@@ -102,6 +104,7 @@ async def grimoire_detail(
     tg_id: int = Depends(current_user_id),
 ) -> dict[str, Any]:
     user_id = (await get_user_id(tg_id)) or ""
+    require_identity(user_id)
     try:
         entry = await _grimoire_repo.find_by_id(entry_id, user_id)
     except Exception:

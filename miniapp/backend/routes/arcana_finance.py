@@ -22,6 +22,7 @@ from core.user_manager import get_user_id
 
 from miniapp.backend.auth import current_user_id
 from core.repos.idempotency_repo import idempotent
+from miniapp.backend.routes._owned import require_identity
 
 logger = logging.getLogger("miniapp.arcana.finance")
 
@@ -36,6 +37,7 @@ async def get_pnl(
     tg_id: int = Depends(current_user_id),
 ) -> dict[str, Any]:
     user_id = (await get_user_id(tg_id)) or ""
+    require_identity(user_id)
     today = _date.today()
     year, month = today.year, today.month
     # period поддерживает только current_month сейчас
@@ -62,6 +64,7 @@ async def pay_salary(
     idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key"),
 ) -> dict[str, Any]:
     user_id = (await get_user_id(tg_id)) or ""
+    require_identity(user_id)
     today = _date.today()
     pnl = await compute_pnl(user_id, today.year, today.month)
     cash = pnl["cash_balance"]

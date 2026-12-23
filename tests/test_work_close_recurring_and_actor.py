@@ -15,6 +15,13 @@ from test_arcana_work_done_entries import FakeWorks, MSK, NOW, TG, _call, _work,
 BOT_ID = 7770001
 
 
+@pytest.fixture(autouse=True)
+def _record_is_own():
+    """The repos here are fakes: whose record it is is checked in tests/test_miniapp_record_owner.py."""
+    with patch("miniapp.backend.routes._owned.owns", AsyncMock(return_value=True)):
+        yield
+
+
 class Works(FakeWorks):
     """Добавляет то, что трогает link_practice_record."""
 

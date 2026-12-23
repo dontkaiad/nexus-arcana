@@ -27,6 +27,7 @@ from core.repos.pg_nexus_lists_repo import (
 from core.user_manager import get_user_id
 
 from miniapp.backend.auth import current_user_id
+from miniapp.backend.routes._owned import require_identity
 
 logger = logging.getLogger("miniapp.arcana.debts")
 
@@ -181,6 +182,7 @@ def _build_barter(barter_items: list, sessions, rituals, clients_by_id: dict) ->
 @router.get("/arcana/debts")
 async def list_debts(tg_id: int = Depends(current_user_id)) -> dict[str, Any]:
     user_id = (await get_user_id(tg_id)) or ""
+    require_identity(user_id)
 
     clients_list = await _clients_repo.list_all(user_id)
     clients_by_id: dict = {}

@@ -24,6 +24,7 @@ from core.user_manager import get_user_id
 from miniapp.backend.auth import current_user_id
 from miniapp.backend._helpers import BOT_ARCANA
 from core.repos.idempotency_repo import idempotent
+from miniapp.backend.routes._owned import require_identity
 
 _arcana_inv_repo = _PgArcanaInventoryRepoClass()
 _fin_repo = FinanceRepo()
@@ -72,6 +73,7 @@ async def list_inventory(
     q: Optional[str] = Query(None),
 ) -> dict[str, Any]:
     user_id = (await get_user_id(tg_id)) or ""
+    require_identity(user_id)
     pg_items = await _fetch_arcana_inventory(user_id)
     items: list[dict] = []
     counts: dict[str, int] = {c: 0 for c in ARCANA_INV_CATEGORIES}
@@ -96,6 +98,7 @@ async def inventory_categories(
     tg_id: int = Depends(current_user_id),
 ) -> dict[str, Any]:
     user_id = (await get_user_id(tg_id)) or ""
+    require_identity(user_id)
     pg_items = await _fetch_arcana_inventory(user_id)
     counts: dict[str, int] = {c: 0 for c in ARCANA_INV_CATEGORIES}
     for inv_item in pg_items:
@@ -133,6 +136,7 @@ async def list_purchases(
 ) -> dict[str, Any]:
     """🛒 Покупки практики — расходники, которые надо докупить (list_type='покупки')."""
     user_id = (await get_user_id(tg_id)) or ""
+    require_identity(user_id)
     try:
         rows = await _arcana_inv_repo.get_list(category=None, status=None, user_id=user_id)
     except Exception as e:
@@ -154,6 +158,7 @@ async def list_checklists(
     """📋 Standalone-чеклисты Арканы (list_type='чеклист' БЕЗ works_id, не бартер).
     Пункты с works_id живут как подзадачи на карточках Работ; бартер — в Клиентах."""
     user_id = (await get_user_id(tg_id)) or ""
+    require_identity(user_id)
     try:
         rows = await _arcana_inv_repo.get_list(category=None, status=None, user_id=user_id)
     except Exception as e:
@@ -193,7 +198,7 @@ async def _ensure_owned(item_id: str, user_id: str) -> InventoryItem:
     if item.list_type != "инвентарь":
         raise HTTPException(status_code=404, detail="not an inventory item")
     # допускаем legacy items без owner
-    if user_id and item.user_id and item.user_id != user_id:
+    if not user_id or (item.user_id and item.user_id != user_id):
         raise HTTPException(status_code=404, detail="not found")
     return item
 
@@ -205,6 +210,7 @@ async def edit_inventory(
     tg_id: int = Depends(current_user_id),
 ) -> dict[str, Any]:
     user_id = (await get_user_id(tg_id)) or ""
+    require_identity(user_id)
     await _ensure_owned(item_id, user_id)
     fields: dict = {}
     if body.qty is not None:
@@ -235,6 +241,7 @@ async def purchase_inventory(
     """«Купила» — append в Финансы (Бот=Arcana, кат=🕯️ Расходники) +
     приплюсовать qty в инвентарь."""
     user_id = (await get_user_id(tg_id)) or ""
+    require_identity(user_id)
     inv_item = await _ensure_owned(item_id, user_id)
     title = inv_item.name or "покупка"
     cat = inv_item.category or "💳 Прочее"
@@ -277,6 +284,7 @@ async def depleted_inventory(
 ) -> dict[str, Any]:
     """Закончился — статус Archived. Опционально создать айтем в 🛒 Покупки."""
     user_id = (await get_user_id(tg_id)) or ""
+    require_identity(user_id)
     inv_item = await _ensure_owned(item_id, user_id)
     await _arcana_inv_repo.update_status(item_id, "Archived")
     title = inv_item.name or ""

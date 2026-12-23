@@ -23,6 +23,13 @@ MSK = timezone(timedelta(hours=3))
 NOW = "2026-12-17 09:00:00"          # 12:00 МСК
 
 
+@pytest.fixture(autouse=True)
+def _record_is_own():
+    """The repos here are fakes: whose record it is is checked in tests/test_miniapp_record_owner.py."""
+    with patch("miniapp.backend.routes._owned.owns", AsyncMock(return_value=True)):
+        yield
+
+
 class FakeWorks:
     """Одна Работа в памяти; интерфейс — то, что трогают три входа."""
 
