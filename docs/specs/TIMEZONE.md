@@ -70,4 +70,4 @@ all-day date: nothing is added.
 `alembic/versions/d4f6a8c0e2b3_tz_offset_origin.py`, `core/repos/pg_settings_repo.py`, `core/repos/settings_table.py`, `alembic/versions/f3b5d7e9a1c4_owner_settings.py`,
 `tests/test_settings_per_owner.py`,
 `alembic/versions/a7c9e1b3d5f2_user_settings.py`, `alembic/versions/e2a4c6b8d0f3_memories_reserved_guard.py`, `core/memory_reserved.py`,
-`tests/test_tz_change.py`, `tests/test_settings_move.py`, `tests/test_memory_reserved_guard.py`.
+`tests/test_tz_change.py`, `tests/test_settings_table.py`, `tests/test_memory_reserved_guard.py`.

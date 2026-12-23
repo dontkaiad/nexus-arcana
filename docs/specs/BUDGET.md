@@ -796,7 +796,7 @@ prefix. A removed line stays as a row with `is_active = false`. `manual` replace
 ## Verify against code
 
 - `core/budget_lines.py`, `core/repos/pg_budget_repo.py`, `core/repos/budget_tables.py`, migration `b8d0f2a4c6e1`,
-  `core/memory_reserved.py`, `tests/test_budget_move.py`, `tests/test_core_budget.py`,
+  `core/memory_reserved.py`, `tests/test_budget_table.py`, `tests/test_core_budget.py`,
   `tests/test_memory_reserved_guard.py`
 
 - `core/budget.py` — `_period_days_remaining(payday, tz_offset)`, `BUDGET_KEY_TO_CATEGORY`, `LIMIT_DISPLAY`, regexes

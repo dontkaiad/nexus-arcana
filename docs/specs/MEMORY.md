@@ -863,7 +863,7 @@ are kept in step with them. Two tools watch this, read only, no model:
 - `core/import_filters.py`, `tests/test_import_filters.py` — what is not taken from a chat export (#389)
 - `core/memory_cleanup.py`, `core/repos/pg_memory_cleanup_repo.py`,
   `miniapp/frontend/src/people/CleanupCards.jsx`, `tests/test_memory_cleanup.py` — cleanup proposals (#392)
-- `core/repos/pg_memory_consolidate_repo.py`, `tests/test_memory_consolidate.py` — the cards of the consolidation of old facts (#424)
+- `core/repos/pg_memory_consolidate_repo.py`, `tests/test_memory_consolidate_cards.py` — the cards of the consolidation of old facts (#424)
 
 - `core/memory_shelf.py`, `core/memory_bootstrap.py`, `core/query_parse.py` (`detect_topic`), `core/memory_search.py` (`_shelf_result`),
   `tests/test_memory_shelf.py` — reading by shelves and bootstrap (#467)
