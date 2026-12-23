@@ -67,7 +67,7 @@ CHILDREN: Dict[str, List[Tuple[str, str]]] = {
 # Справочники без владельца: выгружаются только строки, на которые ссылаются строки владельца; при импорте существующая строка
 # остаётся, а чужая с тем же ключом — ошибка. note_tags пополняется при работе бота, остальные задаёт миграция.
 SHARED = frozenset({
-    "budget_line_kinds", "domains", "memory_proposal_kinds", "memory_proposal_statuses", "memory_section_kinds", "memory_sections",
+    "budget_line_kinds", "domains", "memory_audiences", "memory_statuses", "memory_proposal_kinds", "memory_proposal_statuses", "memory_section_kinds", "memory_sections",
     "memory_topic_kinds", "memory_topics", "subject_kinds",
     "client_status", "client_type", "engagement_type", "grimoire_category", "magical_purpose", "note_tags", "outcome_status",
     "payment_source", "ritual_place", "session_category", "session_outcome", "task_category", "task_day_of_week", "task_priority",

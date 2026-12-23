@@ -65,6 +65,9 @@ memories = Table(
     Column("subject_id",          BigInteger),
     Column("related_subject_id",  BigInteger),
     Column("review_status",  Text,       nullable=False, server_default=text("'confirmed'")),
+    # ADR-0058 шаг 6 (миграция c6e8a0b2d4f7): кто может видеть факт (NULL = только владелица) и статус как справочник (его ведёт триггер)
+    Column("audience_id",    BigInteger),
+    Column("status_id",      BigInteger),
     Column("created_at",     TIMESTAMP(timezone=True), server_default=text("now()")),
     Column("updated_at",     TIMESTAMP(timezone=True), server_default=text("now()")),
 )

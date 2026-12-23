@@ -254,3 +254,20 @@ Two rules are added to section 10:
 - **The topic is found by code**, from a lexicon next to the subject parser; no model is called for it.
 
 `bootstrap` leaves out intimate facts, traumas and details of health: they are returned only to a direct question.
+
+## Amendment 2026-12-23: audiences are a ladder, strict reading is a switch (#423)
+
+- **Audiences are ordered** (`memory_audiences.rank`: owner 1, agents 2, sitter 3). A fact has one audience and is seen by every reader whose rank is at
+  most the fact's: a `sitter` fact by everyone, an `agents` fact by agents and the owner, an `owner` fact by the owner. One column (`audience_id`)
+  suffices because today's sets nest (what the sitter sees, the token sees too). A fact the sitter sees and the token does not cannot be placed; the
+  transfer script refuses to start and counts them.
+- **The audience is derived from the rules the readers run today** (the scope of the token, `cat_blocks.sitter_sql`), by the same SQL, so the move writes down
+  what is already visible and changes nobody's rights. `scope` keeps routing facts between the bots; what it closed for agents (client data) is carried by the
+  derivation. It is dropped with the other old columns in step 7.
+- **Two reading modes** (`MEMORY_AUDIENCE_STRICT`): legacy (default): no audience means the old rule decides, and an audience that is set can only narrow;
+  strict: no audience means the owner only. Between the deploy and the end of the move the table has facts without an audience; strict from the first
+  minute would hide them from the token and the sitter. The switch is flipped after the move and its check, and flipped back at no cost.
+- **Closing a topic from agents is a mechanism with an empty list** (`CLOSED_FROM_AGENTS`: sections, topics, words); what goes in is the owner's decision.
+- **`status_id` is kept by a trigger** from `review_status` + `is_archived`, so every existing writer is covered without a change; the view
+  `memory_current_facts` is the one definition of «current» (section 2). Readers move to it with step 7, when the flags go.
+

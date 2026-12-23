@@ -21,6 +21,7 @@
 > (+ #419: topics and sections, domains, `memory_proposals` (migration `d2f4a6c8e0b1`), one write path, ADR-0058/0059.)
 > (+ #420: table `subjects`, `memories.subject_id` / `related_subject_id` (migration `f1b3d5e7a9c2`), one subject resolver.)
 > (+ #467: reading by shelves for the MCP routes — `core/memory_shelf.py`, the topic lexicon in `core/query_parse.py`, `POST /api/mcp/memory/bootstrap`; MCP read contract v2; the section `about.who` and the column `memories.offer_unasked`.)
+> (+ #423: `memory_audiences`, `memories.audience_id`, `memory_statuses`, `memories.status_id`, the view `memory_current_facts` (migration `c6e8a0b2d4f7`), ADR-0058 §2, §4.)
 > (+ #422: tables `fact_sources` and the references of `memory_proposals` (migration `a4c6e8b0d2f5`), the inbox «На решении» (API only), ADR-0058 §5, §6.)
 > Update this spec in the same PR that changes the memory schema or search strategy.
 
@@ -765,6 +766,42 @@ added or lost).
   one gets `mention_count` and `last_mention_date` (and is confirmed when the owner said it); close but not the same →
   written with `similar_to`. The same row (same key) is updated as before. Budget and dictionary rows are not checked.
 
+## Audiences, status and marks (ADR-0058 §2, §4; #423)
+
+### Audiences (`memory_audiences`, `memories.audience_id`)
+
+Three audiences, ordered by openness (`rank`): `owner` (1), `agents` (2), `sitter` (3). A fact has one audience; a reader of a rank sees the facts whose
+audience is at least as open (`core/memory_audience.reader_sql`). A fact **without** an audience is the owner's alone.
+
+- **Readers.** The MCP token reads as `MCP_MEMORY_READ_AUDIENCE` (empty = `agents`); the condition is added by `TrustedScope.sql` / `TopicScope.sql` to every
+  query. The sitter's readers (`cat_blocks.sitter_sql`, used by `pg_cats_repo` and `sitter_search`) add the `sitter` condition.
+- **Two modes** (`MEMORY_AUDIENCE_STRICT`, default off). Legacy: a fact without an audience is decided by the old rule exactly as before and an audience that is set
+  can only narrow it. Strict: a fact without an audience is invisible to every reader but the owner. The two give the same answer once the move is done.
+- **Derivation.** `agents` = the fact passes the token scope; `sitter` = it also passes `cat_blocks.sitter_sql`; `owner` = the rest and everything
+  `CLOSED_FROM_AGENTS` names. At write time `memory_write.settle` assigns it (`assign`, never raises); `scripts/memory_audience_move.py` does the same
+  for the existing facts.
+- **Closing a topic from agents.** `core/memory_audience.CLOSED_FROM_AGENTS` (`ClosedRules`: `sections`, `topics`, `words`). The list is empty: nothing is closed
+  by rule until the owner fills it.
+- **By hand.** `GET` / `PATCH /api/memory/{id}/marks` `{audience?, offer_unasked?}` (only what is given changes; another owner's fact is a 404). A hand-set value is
+  never overwritten by the move. The control on the fact card is not built.
+
+### Status (`memory_statuses`, `memories.status_id`) and the current-facts view
+
+`status_id` is `archived` when `is_archived`, else the `review_status` (`pending`, `confirmed`, `rejected`). A trigger keeps it in step on every insert and every change of
+those two columns; the move fills the old rows. `memory_current_facts` is a view: confirmed, not archived, `is_current`, not erased, `valid_to` empty or in the
+future, and no confirmed fact replaces it (ADR-0058 §2). The readers keep their own filters until step 7; a test pins the view to the rule.
+
+### The mark «offered only to a direct question» at write (`core/memory_marks.py`)
+
+`memory_write.settle` sets `offer_unasked = false` on a new fact that carries a sum of money (a number with a currency word or sign, one regexp) or sits in an
+intimate section (`INTIMATE_TOPICS`, `INTIMATE_SECTIONS`). It only ever sets false: a mark set by hand is never turned back. No model is called.
+
+### The move (`scripts/memory_audience_move.py`)
+
+Dry run by default (counts only), `--apply` (after the owner's «go apply» and a dump), `--undo` by manifest. It writes `audience_id` and `status_id` only into rows
+that have none, refuses to start when a fact is open to the sitter and closed to the token, and after `--apply` compares the new answer of each reader with the old
+rule on every fact it wrote («совпало / не совпало»). Old columns are not touched.
+
 ## Sources of a fact and the inbox «На решении» (ADR-0058 §5, §6; #422)
 
 ### Sources (`fact_sources`)
@@ -837,6 +874,8 @@ from the `actions` of the card, not from the client.
 
 ## Verify against code
 
+- `alembic/versions/c6e8a0b2d4f7_memory_audiences_statuses.py`, `core/memory_audience.py`, `core/memory_marks.py`, `core/repos/pg_memory_marks_repo.py`,
+  `miniapp/backend/routes/memory_marks.py`, `scripts/memory_audience_move.py`, `tests/test_memory_audience.py` — audiences, status, marks (#423)
 - `alembic/versions/b5d7f9a1c3e6_proposal_kind_extracted.py` — the card kind `extracted` (#422)
 - `alembic/versions/a4c6e8b0d2f5_fact_sources_proposal_refs.py`, `core/repos/fact_sources_table.py`, `core/repos/pg_fact_sources_repo.py`,
   `scripts/fact_sources_move.py`, `tests/test_fact_sources.py` — sources of a fact (#422)

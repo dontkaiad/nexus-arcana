@@ -25,11 +25,15 @@ def critical_key(key_name: Optional[str]) -> Optional[str]:
     return CRITICAL_TYPE if _CRITICAL_KEY_RE.match(key_name or "") else None
 
 
-def sitter_sql(alias: str = "") -> str:
+def sitter_sql(alias: str = "", with_audience: bool = True) -> str:
     """Условие SQL «факт открыт ситтеру» (то же правило, что `audience`): блок profile / care / relations или health с «критичным» ключом.
     NULL и всё остальное в условие не попадают (NULL IN (...) не истина). Вставлять в WHERE каждого запроса, который отдаёт факты про котов ситтеру."""
     a = alias + "." if alias else ""
-    return ("(%scat_block IN ('profile', 'care', 'relations') OR (%scat_block = 'health' AND %skey_name ~ '%s'))" % (a, a, a, _CRITICAL_KEY_SQL))
+    base = "(%scat_block IN ('profile', 'care', 'relations') OR (%scat_block = 'health' AND %skey_name ~ '%s'))" % (a, a, a, _CRITICAL_KEY_SQL)
+    if not with_audience:
+        return base
+    from core.memory_audience import SITTER, reader_sql        # #423: the owner's «closed» (audience owner/agents) narrows; no audience: the rule above decides
+    return "(" + base + reader_sql(SITTER, alias) + ")"
 
 _CAT_WORDS = re.compile(r"\bкот|кошк|котик|котят|котён|котен|питомец|питомц|\bкиса\b|\bкису\b|\bкисе\b", re.I)
 

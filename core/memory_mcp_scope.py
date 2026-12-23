@@ -51,6 +51,15 @@ def _full_by_plain() -> Dict[str, str]:
     return {_plain(c): c for c in CATEGORIES}
 
 
+def audience_sql(with_audience: bool = True) -> str:
+    """The audience condition of the token (core/memory_audience.py): empty when not asked for (the transfer derives the audience from the rest)."""
+    if not with_audience:
+        return ""
+    from core.config import config
+    from core.memory_audience import consumer_of, reader_sql
+    return reader_sql(consumer_of(config.mcp_memory_read_audience), "memories")
+
+
 def _pg(rx: str) -> str:
     """Python-регэксп → синтаксис PostgreSQL ARE: граница слова `\\b` там `\\y`."""
     return rx.replace(r"\b", r"\y")
@@ -186,7 +195,7 @@ class TopicScope:
         return full if full in self.open_categories else None
 
     # ── SQL ───────────────────────────────────────────────────────────────────
-    def sql(self, params: dict, user_id: str) -> str:
+    def sql(self, params: dict, user_id: str, with_audience: bool = True) -> str:
         """Условие для запроса по `memories` (таблица без алиаса). Добавляет параметры mc_*; `uid` — владелец."""
         _others_health_params(params, user_id, self.self_categories)
         params["mc_open"] = self.open_categories
@@ -212,7 +221,7 @@ class TopicScope:
                    AND ( memories.cat_id IS NOT NULL
                          OR ({txt} !~ :mc_sens AND {txt} !~ :mc_prac) ) ) )
         AND ( memories.category <> ALL(CAST(:mc_self AS text[])) OR {mine} )
-        """
+        """ + audience_sql(with_audience)
 
 
 # ── the trusted agent (owner's decision, #388) ──────────────────────────────
@@ -305,7 +314,7 @@ class TrustedScope:
             return None
         return full
 
-    def sql(self, params: dict, user_id: str) -> str:
+    def sql(self, params: dict, user_id: str, with_audience: bool = True) -> str:
         client_data_params(params, user_id)
         params["mc_keys"] = _TRUSTED_KEY_LIKES
         cond = f"""
@@ -317,7 +326,7 @@ class TrustedScope:
         if self.only is not None:
             params["mc_open"] = self.open_categories
             cond += " AND memories.category = ANY(CAST(:mc_open AS text[])) "
-        return cond
+        return cond + audience_sql(with_audience)
 
 
 def is_client_data(user_id: str, *, fact: str, category: str, person_id: Optional[int], scope: str = "global") -> bool:
