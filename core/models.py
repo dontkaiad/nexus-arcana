@@ -37,7 +37,7 @@ ROLES: Dict[str, Role] = {
     "classify":      Role("haiku", "классификатор сообщений Nexus (промпт ~14K токенов)", "off", "5m"),
     "route":         Role("haiku", "короткая маршрутизация интента (Arcana-роутер, парсер времени)", "off"),
     "zarya":         Role("haiku", "Заря: интент и короткий ответ в характере, с историей разговора", "off",
-                          default="claude-haiku-5-5"),      # #498, ADR-0065; откат: MODEL_ZARYA=<4.5>
+                          default="claude-haiku-5-5"),      # #498, ADR-0066; откат: MODEL_ZARYA=<4.5>
     "parse":         Role("haiku", "JSON-парсеры и короткие извлечения (задачи, финансы, списки, клиенты, ритуалы…)", "off"),
     "spell":         Role("haiku", "исправление опечаток (preprocess.normalize_text)", "off",
                           default="claude-haiku-5-5"),      # пилот перехода на 5.5: A/B 5/5 совпало; откат: MODEL_SPELL=<4.5>

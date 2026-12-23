@@ -1,4 +1,4 @@
-"""zarya/history.py — short conversation memory (#498, ADR-0065).
+"""zarya/history.py — short conversation memory (#498, ADR-0066).
 
 One history per (chat, person, role) in core/pending_kv.py: the last LIMIT lines of both sides, each line lives TTL
 seconds. A change of role starts an empty history, so nothing said to a friend or to Kai survives a lost grant.

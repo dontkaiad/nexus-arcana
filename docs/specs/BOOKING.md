@@ -1,7 +1,7 @@
 # BOOKING — data-model contract (heylark Booking, #23 / ADR-0026)
 
 Code conforms to: 6d03370. (+ #26x: linked-task exclusion in `busy_intervals`
-to stop double-counting a booked meeting; + `works.duration_source`, ADR-0043; + Nexus tasks feed, #372, ADR-0047; + Zarya conversation memory, #498, ADR-0065.) This spec describes the booking
+to stop double-counting a booked meeting; + `works.duration_source`, ADR-0043; + Nexus tasks feed, #372, ADR-0047; + Zarya conversation memory, #498, ADR-0066.) This spec describes the booking
 data model as of that commit; update it in the same PR that changes the model.
 
 > Contract, not snapshot. Describes the persistent model, the guarantees of
@@ -239,7 +239,7 @@ message before either the regex path or the model fallback responds — Zarya
 never reacts to un-addressed group chatter. Non-owner users cannot add Zarya
 to a group (`on_membership_changed` kicks her back out).
 
-### Conversation memory (ADR-0065)
+### Conversation memory (ADR-0066)
 
 - `zarya/history.py`: recent lines of both sides per (chat, person, role); the limit and lifetime are its `LIMIT` and `TTL`.
 - Only addressed messages are stored. Answers made by code are stored as one line without times or task titles.

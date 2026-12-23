@@ -1,4 +1,4 @@
-"""tests/test_zarya_context.py — Заря помнит разговор (#498, ADR-0065).
+"""tests/test_zarya_context.py — Заря помнит разговор (#498, ADR-0066).
 
 Путь сообщения настоящий: Dispatcher из zarya/bot.py, её роутер и память в SQLite; подменены только модель (`ask_claude`),
 окна/повестка из базы и Message.answer. Платных вызовов нет. Имена и даты вымышленные."""

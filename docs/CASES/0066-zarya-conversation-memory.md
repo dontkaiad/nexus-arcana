@@ -1,4 +1,4 @@
-# ADR-0065: Zarya remembers the conversation, moves to Haiku 5.5 and says she is a program
+# ADR-0066: Zarya remembers the conversation, moves to Haiku 5.5 and says she is a program
 
 - **Status:** Accepted
 - **Date:** 2026-12-24

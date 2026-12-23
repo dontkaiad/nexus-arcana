@@ -360,7 +360,7 @@ button):
 | `pending_barter.db` | «Что в бартере?» reply | 30 m |
 | `pending_grimoire_search.db` | Grimoire search query input | 10 m |
 | `pending_note_edit.db` | Nexus note tag edit | 10 m |
-| `pending_kv.db` | shared key-value store for button dialogs and Zarya's conversation memory (ADR-0065) | per call |
+| `pending_kv.db` | shared key-value store for button dialogs and Zarya's conversation memory (ADR-0066) | per call |
 
 `pending_kv.db` is the generic version of the pattern (`core/pending_kv.py`): one table
 keyed `(uid, kind)`, JSON value, per-call TTL — new pending flows use it instead of
