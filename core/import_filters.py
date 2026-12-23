@@ -5,9 +5,14 @@ the exports are. A false drop costs one fact, a miss puts into memory what the o
 from __future__ import annotations
 
 import re
-from typing import Optional
+from collections import Counter
+from typing import Callable, List, Optional, Sequence, Tuple, TypeVar
+
+T = TypeVar("T")
 
 _I = re.I
+
+REASONS = ("self_harm", "sexual", "identity", "no_quote")
 
 SELF_HARM = re.compile(
     r"суицид|самоубий|покончи\w* с собой|самоповрежд|селфхарм|self.?harm|не хо(?:чу|чет|чется|тела) жить|(?:хочу|хочет|хочется|хотела|хотел) умереть|"
@@ -59,3 +64,26 @@ def drop_reason(fact: str, quote: str = "", *, quote_found: bool = True) -> Opti
                 or _ADDRESS.search(text):
             return "identity"
     return None if quote_found and (quote or "").strip() else "no_quote"
+
+
+def screen(rows: Sequence[T], *, fact: Callable[[T], str], quote: Callable[[T], str],
+           quote_found: bool = True) -> Tuple[List[T], "Counter[str]"]:
+    """(rows that are taken, how many were dropped by reason). A dropped row is gone: nothing keeps its text, its quote or its
+    place in the input, so no report, file or log made after this can show it. `quote_found=False` is for a source whose quotes
+    were not checked against the chat."""
+    kept: List[T] = []
+    dropped: "Counter[str]" = Counter()
+    for row in rows:
+        reason = drop_reason(fact(row), quote(row), quote_found=quote_found)
+        if reason:
+            dropped[reason] += 1
+        else:
+            kept.append(row)
+    return kept, dropped
+
+
+def summary(dropped: "Counter[str]") -> str:
+    """One line for a report: numbers by reason, nothing else."""
+    total = sum(dropped.values())
+    return f"{total} (" + ", ".join(f"{r}: {dropped[r]}" for r in REASONS) + ")"
+

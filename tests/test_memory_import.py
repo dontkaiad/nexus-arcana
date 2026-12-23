@@ -510,3 +510,56 @@ def test_the_bot_asks_about_a_shared_first_name():
     assert mem._single_person(MARK, "Саша", "Саша Пончик любит море")["id"] == pid
     assert mem._single_person(MARK, "Саша", "Саша любит море") is None
     assert mem._shared_name(MARK, "Саша", "Саша любит море")
+
+
+# ── the filter of chat exports (#489): a refused fact is only a number ───────
+
+def _filtered_file(tmp_path):
+    return [
+        fact(1, text_="любит зелёный чай"),
+        fact(2, "Тучка", "ходит к гинекологу", original="Тучка была у гинеколога"),
+        fact(3, "Маша Тестова", "Маше 27 лет", original="Маше 27 лет"),
+        fact(4, text_="хочет умереть", original="хочу умереть"),
+        fact(5, "Тучка", "любит сметану", original="  "),
+        fact(6, "Олег Образцов", "рисует акварелью", original="Олег рисует акварелью"),
+    ]
+
+
+def test_refused_facts_are_not_planned_not_asked_and_not_counted_anywhere_but_the_counter():
+    person("Кай", is_self=True)
+    person("Маша Тестова")
+    person("Олег Образцов")
+    got = plan(_filtered_file(None))
+    assert sorted(x["row"]["n"] for x in got.write) == [1, 6]
+    assert got.dropped == {"sexual": 1, "identity": 1, "self_harm": 1, "no_quote": 1}
+    assert got.questions == [] and got.exact == [] and got.near == [] and got.already == []   # nothing of them left
+
+
+def test_the_script_reports_numbers_by_reason_and_never_a_text_or_an_n(tmp_path, capsys, monkeypatch):
+    person("Кай", is_self=True)
+    person("Маша Тестова")
+    person("Олег Образцов")
+    monkeypatch.setattr(imp, "_embed", lambda texts, input_type="document": [vec((5, 1.0)) for _ in texts])
+    path = tmp_path / "facts.json"
+    path.write_text(json.dumps(_filtered_file(None)), "utf-8")
+    assert script.main([str(path), "--user-id", MARK, "--apply"]) == 0
+    out = capsys.readouterr().out
+    assert "фактов в файле: 6" in out
+    assert "отброшено фильтром, нигде не записано: 4 (self_harm: 1, sexual: 1, identity: 1, no_quote: 1)" in out
+    for secret in ("гинеколог", "27", "умереть", "сметан", "Тучка"):
+        assert secret not in out
+    assert sorted(r["fact_text"] for r in rows()) == ["любит зелёный чай", "рисует акварелью"]
+    with get_engine().connect() as c:
+        stored = c.execute(text("SELECT count(*) FROM memories WHERE user_id = :u AND (fact_text ~ 'гинеколог|27 лет|умереть|сметан' "
+                                "OR source_quote ~ 'гинеколог|27 лет|умереть')"), {"u": MARK}).scalar()
+    assert stored == 0
+
+
+def test_the_collapse_file_does_not_keep_a_refused_fact(tmp_path, monkeypatch):
+    person("Кай", is_self=True)
+    monkeypatch.setattr(imp, "_embed", lambda texts, input_type="document": [vec((i, 1.0)) for i, _ in enumerate(texts)])
+    path, out = tmp_path / "facts.json", tmp_path / "collapsed.json"
+    path.write_text(json.dumps([fact(1, text_="любит зелёный чай"), fact(2, text_="сдала мазок на инфекции", original="сдала мазок на инфекции")]), "utf-8")
+    assert script.main([str(path), "--user-id", MARK, "--collapse-to", str(out)]) == 0
+    saved = out.read_text("utf-8")
+    assert "зелёный чай" in saved and "мазок" not in saved

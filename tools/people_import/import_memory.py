@@ -30,6 +30,7 @@ import sqlalchemy as sa
 from tools.people_import.common import env, fact_hash, load_staging, name_key, parse_birthday
 from tools.people_import.selfblock import SelfBlock, load_selfblock
 
+from core import import_filters
 from core.db import get_engine
 from core.memory_rag import _embed_text, index_memories_batch
 from core.people import fact_text as _fact_text, related_to_str
@@ -271,8 +272,10 @@ def threshold_report(facts: List[Dict], vecs: Sequence[Sequence[float]],
 def finalize(c: Dict, sb: Optional[SelfBlock] = None, threshold: float = 0.9,
              embed: Optional[Callable] = None) -> Dict:
     sb = sb or load_selfblock()
+    # What a chat never gives to Memory goes first, before the dedupe and the keys (#489): a dropped fact is only a number.
+    taken, dropped = import_filters.screen(c["facts"], fact=lambda f: f["fact"], quote=lambda f: f["quote"])
     if c["is_self"]:
-        facts, dedupe_how = dedupe_self(c["facts"], threshold, embed)
+        facts, dedupe_how = dedupe_self(taken, threshold, embed)
         name, aliases = SELF_NAME, sb.display_names()
         ids = {"tg_id": sb.primary_tg_id(), "tg_username": sb.primary_username(), "vk_id": sb.primary_vk_id(),
                "accounts": sb.account_list()}                # все аккаунты владельца → person_accounts «Я»
@@ -290,7 +293,7 @@ def finalize(c: Dict, sb: Optional[SelfBlock] = None, threshold: float = 0.9,
                 seen.add(a.lower())
                 aliases.append(a)
         facts, uniq = [], set()
-        for f in c["facts"]:
+        for f in taken:
             h = (f["type"], fact_hash(f["fact"]))
             if h not in uniq:
                 uniq.add(h)
@@ -305,7 +308,7 @@ def finalize(c: Dict, sb: Optional[SelfBlock] = None, threshold: float = 0.9,
     return {"name": name, "aliases": aliases, **ids, "is_self": c["is_self"], "birthday": bd,
             "bday_known": bday_known, "bday_origin": bd_origin, "facts": facts,
             "sources": sorted(c["sources"]), "bday_unparsed": c["bday_unparsed"],
-            "raw_facts": len(c["facts"]), "dedupe": dedupe_how}
+            "raw_facts": len(c["facts"]), "dedupe": dedupe_how, "dropped": dropped}
 
 
 fact_text = _fact_text  # общая реализация: core.people.fact_text
@@ -378,6 +381,7 @@ async def run(dry: bool, no_embed: bool, batch_size: int, pause: float, threshol
     rows = load_staging()
     raw, gstats = group_candidates(rows, sb)
     plan = [finalize(c, sb, threshold, embed) for c in raw]
+    dropped: Counter = sum((p["dropped"] for p in plan), Counter())     # before the people with no facts left are skipped
     skipped = [p for p in plan if not p["facts"] and not p["birthday"] and not p["is_self"]]
     plan = [p for p in plan if p["facts"] or p["birthday"] or p["is_self"]]
 
@@ -459,6 +463,7 @@ async def run(dry: bool, no_embed: bool, batch_size: int, pause: float, threshol
     print("— факты по type (всего / новых): " + ", ".join(
         "%s %d/%d" % (t, fact_types[t], fact_new[t]) for t in sorted(fact_types)))
     print("— факты всего=%d, новых=%d" % (sum(fact_types.values()), sum(fact_new.values())))
+    print("— отброшено фильтром, нигде не записано: %s" % import_filters.summary(dropped))
     if dry:
         print("DRY-RUN: в БД ничего не писал")
         return 0
