@@ -187,7 +187,7 @@ transaction** as the increment.
 - `miniapp/backend/routes/writes.py` — `POST /finance/cushion/target`,
   `POST /finance/cushion/deposit` (#123; `deposit` idempotency-guarded for the
   offline write queue — #189 / ADR-0025)
-- `miniapp/frontend/src/App.jsx` — `CushionScreen`, `DebtDrillSheet`
+- `miniapp/frontend/src/nexus/Finance.jsx` — `CushionScreen`, `DebtDrillSheet`
   (debt-overpaid → cushion prompt); `adapters.js` — `adaptFinanceCushion`
 
 ## Verify against code

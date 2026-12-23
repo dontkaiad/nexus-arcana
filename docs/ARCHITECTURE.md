@@ -224,7 +224,7 @@ in Nexus and Arcana, Cloudinary (signed upload) for photos. Exact pins are in
 | `core/repos/` | finance, lists, memory, identity, people, cats, wardrobe, idempotency |
 | `core/booking/` | free/busy and slot engine, `.ics` feed |
 | `miniapp/backend/` | FastAPI app: `routes/` per domain, booking web front, MCP endpoints |
-| `miniapp/frontend/` | Mini App (`src/App.jsx`, `people/`, `cats/`) and Atelier (`atelier/`) |
+| `miniapp/frontend/` | Mini App (`src/App.jsx` shell, `nexus/`, `arcana/`, `ui/`, `sheets/`, `people/`, `cats/`) and Atelier (`atelier/`) |
 | `alembic/` | migrations |
 | `evals/` | offline evals on synthetic data ([EVALS.md](EVALS.md)) |
 | `scripts/`, `tools/` | tests, deploy, one-off data jobs |

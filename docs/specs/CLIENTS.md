@@ -137,7 +137,7 @@ delete/archive method in `PgClientsRepo` — a client persists once created.
 - Mini App — `miniapp/backend/routes/arcana_clients.py`
   (`GET /api/arcana/clients`, `GET /api/arcana/clients/{client_id}` — the
   dossier returns `works[]` + `stats.works_active`, #154 C4).
-  `App.jsx:ClientDetail` renders a `🔮 Работы` section with
+  `arcana/ClientDetail.jsx:ClientDetail` renders a `🔮 Работы` section with
   Активные/Завершённые tabs.
 
 ## Model routing (from code)
