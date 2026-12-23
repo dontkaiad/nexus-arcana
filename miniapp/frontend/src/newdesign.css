@@ -60,7 +60,7 @@ input::placeholder { color: var(--soft); opacity: 0.75 }
 :root {
   --column: 640px;
   /* overwritten by tokens.js for the current sky; the values here are the first frame */
-  --ink: #07494b; --soft: #215c58; --acc: #0a615d; --on: #f3fffb; --g: 255,255,255;
+  --ink: #07494b; --soft: #215c58; --acc: #0a615d; --on: #f3fffb; --g: 255,255,255; --ga: .56; --gb: .46;
   --line: rgba(7,73,75,.18); --sh: rgba(6,40,44,.26);
   --nx-text: #07494b; --nx-text-soft: #215c58; --nx-text-mute: #215c58; --nx-acc: #0a615d; --nx-on: #f3fffb;
   --nx-card: rgba(255,255,255,.5); --nx-brd: rgba(7,73,75,.18); --nx-red: #9c2f22; --nx-amber: #80530c; --nx-good: #2a6444;
@@ -71,7 +71,8 @@ input::placeholder { color: var(--soft); opacity: 0.75 }
 .day { color: var(--nx-text); }
 .night { color: var(--ar-text); }
 
-/* the sky under a card is painted into .glass-bg (glass/manager.js); no live blur */
+/* a card is see-through: the sky and what falls from it are the real ones behind it, one canvas for all; no blur,
+   nothing to recompute when the page scrolls */
 .glass {
   position: relative;
   border-radius: 24px;
@@ -80,18 +81,9 @@ input::placeholder { color: var(--soft); opacity: 0.75 }
   padding: 14px 16px;
   margin-bottom: 18px;
   transition: transform 0.15s ease;
-  background: rgba(var(--g), .78);
+  background: linear-gradient(135deg, rgba(var(--g), var(--ga)), rgba(var(--g), var(--gb)));
   border: 1px solid var(--line);
   box-shadow: 0 18px 44px -20px var(--sh), inset 0 1px 0 rgba(255,255,255,.34), inset 0 -14px 26px -20px rgba(255,255,255,.4);
-}
-.glass-bg, .glass-fx {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  border-radius: inherit;
-  pointer-events: none;
-  z-index: -1;
 }
 .glass.tap { cursor: pointer; }
 .glass.tap:active { transform: scale(0.98); }

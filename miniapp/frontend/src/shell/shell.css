@@ -176,7 +176,7 @@
   .app-shell .rail p { font-size: 14px; font-weight: 600; color: var(--soft); padding: 12px 11px 5px; border-top: 1px solid var(--line); margin-top: 8px; }
 
   kbd { font: 600 14px var(--f-body); padding: 3px 9px; border-radius: 8px; background: rgba(var(--g), .5); color: var(--soft); }
-  .app-shell .line .glass.drop { position: absolute; left: 0; right: 0; top: 62px; border-radius: 20px; padding: 8px 18px 12px; background: rgba(var(--g), .96); box-shadow: 0 24px 50px -16px rgba(0,30,36,.6); }
+  .app-shell .line .glass.drop { position: absolute; left: 0; right: 0; top: 62px; border-radius: 20px; padding: 8px 18px 12px; background: rgba(var(--g), .97); box-shadow: 0 24px 50px -16px rgba(0,30,36,.6); }
   .drop .hint { padding: 9px 0; color: var(--soft); }
   .drop .kinds { padding-top: 8px; border-top: 1px solid var(--line); }
   .drop .hint + .kinds { border-top: 0; }

@@ -52,6 +52,9 @@ export function applyTokens(night, p, root = document.documentElement) {
   set('--acc', p.acc)
   set('--on', p.on)
   set('--g', p.g.join(','))
+  // how much of the sky a card hides, from its upper left corner to the lower right one
+  set('--ga', p.ga)
+  set('--gb', p.gb)
   set('--line', p.line)
   set('--sh', p.sh)
 }

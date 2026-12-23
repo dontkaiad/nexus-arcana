@@ -4,7 +4,6 @@ import { dayPhase, nightPhase, ownerNow } from '../src/sky/timeOfDay.js'
 import { weatherVector } from '../src/sky/weather.js'
 import { orbit } from '../src/sky/orbit.js'
 import { dawnPlan } from '../src/sky/dawn.js'
-import { gridSize, paintGlass, prepare } from '../src/glass/compute.js'
 import { DAY, NIGHT } from '../src/sky/palettes.js'
 import { palette, theme } from '../src/tokens.js'
 import { fs } from '../src/theme.js'
@@ -61,21 +60,6 @@ test('dawn: Arcana rises mirrored, reduced motion does not rise', () => {
   assert.equal(night.to, 1)
   assert.ok(night.from > .5)
   assert.equal(dawnPlan({ lastDate: null, today: '2026-12-24', night: false, calm: true }), null)
-})
-
-test('glass: a card gets opaque colours of the sky under it, mixed with its tint', () => {
-  const frame = prepare({ p: 0, day: DAY[1], night: NIGHT[1], weather: weatherVector('clear'), width: 360, height: 780 })
-  const rect = { left: 14, top: 200, width: 332, height: 140 }
-  const [w, h] = gridSize(rect)
-  const paint = (tint) => {
-    const out = new Uint8ClampedArray(w * h * 4)
-    paintGlass(out, w, h, rect, frame, tint)
-    return out
-  }
-  const white = paint({ g: [255, 255, 255], ga: .56, gb: .46 })
-  const black = paint({ g: [0, 0, 0], ga: .56, gb: .46 })
-  assert.ok(white.every((v, i) => (i % 4 === 3 ? v === 255 : v >= black[i])))
-  assert.ok(white[0] > black[0])
 })
 
 test('tokens: theme colours stay hex, screens append an alpha to them', () => {

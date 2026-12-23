@@ -161,3 +161,28 @@ test('a section that breaks takes down only itself', async ({ page }) => {
   await expect(page.getByText('Молоко')).toBeVisible()
   await expect(page.getByRole('alert')).toHaveCount(0)
 })
+
+test('rain: one canvas over the sky, none in the cards, and it goes on while the page scrolls', async ({ page }) => {
+  const api = await open(page)
+  await page.route(/\/api\/weather/, (route) => route.fulfill({ json: { kind: 'rain', temp: 3, description: 'Дождь', city: 'Город' } }))
+  // with reduced motion the rain stands on purpose
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  await page.reload()
+  await expect(page.locator('.glass').first()).toBeVisible()
+  await expect(page.locator('.glass canvas')).toHaveCount(0)
+  // the picture of the rain canvas changes between two frames of a scroll that never stops
+  const changed = await page.evaluate(() => new Promise((done) => {
+    const scroller = document.querySelector('.app-scroll')
+    const fx = document.querySelector('.sky-fx')
+    const shots = []
+    let n = 0
+    const tick = () => {
+      scroller.scrollTop = n % 2 ? 0 : 40
+      if (n === 30 || n === 40) shots.push(fx.toDataURL())
+      if (++n <= 40) requestAnimationFrame(tick)
+      else done(shots[0] !== shots[1])
+    }
+    requestAnimationFrame(tick)
+  }))
+  expect(changed).toBe(true)
+})
