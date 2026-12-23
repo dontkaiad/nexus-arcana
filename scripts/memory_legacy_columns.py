@@ -10,8 +10,10 @@ A new place that reads or writes an old column fails the test with a hint about 
 
 What counts, per file that mentions `memories` or `Memory` (code only: not tests, not migrations):
   • `memories.c.<col>` and `memories.<col>`;
-  • an SQL statement (`FROM|JOIN|UPDATE|INSERT INTO memories …`) that names the column: one per statement and column;
-  • an attribute `.<col>` (a row or a `Memory` object) not already counted above.
+  • an SQL statement (`FROM|JOIN|UPDATE|INSERT INTO memories …`) that names the column, from its `SELECT` list to the end: one per statement and column;
+  • an attribute `.<col>` (a row or a `Memory` object) not already counted above;
+  • a keyword or a key: `col=` (`.values(is_archived=True)`, `add(person_id=3)`), `["col"]`, `.get("col")`, `"col":`.
+Not seen: a column named by a variable (`getattr(m, name)`), a `SELECT *`, and a statement built from pieces in several places.
 `key_name` and `related_to` are not counted: what replaces them is decided later (#425). The count is a ratchet, not a proof: a word such
 as `category` of another table in a file that also mentions `memories` is in the baseline from day one, and only growth fails.
 """
@@ -60,6 +62,7 @@ _START = re.compile(r"(?:FROM|JOIN|UPDATE|INSERT\s+INTO)\s+memories\b")
 _ALT = "|".join(COLUMNS)
 _QUALIFIED = re.compile(rf"\bmemories\.(?:c\.)?({_ALT})\b")
 _ATTR = re.compile(rf"\.({_ALT})\b")
+_KEYED = re.compile(rf"""(?<![\w.])({_ALT})\s*=(?!=)|\[\s*["']({_ALT})["']\s*\]|\.get\(\s*["']({_ALT})["']|["']({_ALT})["']\s*:""")
 _WORD = {c: re.compile(rf"\b{c}\b") for c in COLUMNS}
 
 
@@ -81,14 +84,27 @@ def count_text(text: str) -> Dict[str, int]:
     for m in _QUALIFIED.finditer(text):
         out[m.group(1)] = out.get(m.group(1), 0) + 1
     blanked = _QUALIFIED.sub(lambda m: " " * len(m.group(0)), text)
+    spans = []
     for m in _START.finditer(text):
         ends = [x for x in (text.find('"""', m.end()), text.find('")', m.end())) if x != -1]
-        window = text[m.start(): (min(ends) if ends else m.start() + 1500)][:2500]
+        head = text[max(0, m.start() - 800): m.start()]
+        for cut in ('"""', '")'):                       # the SELECT list of THIS statement, not of the one before it
+            if cut in head:
+                head = head[head.rfind(cut) + len(cut):]
+        sel = head.rfind("SELECT")
+        start = m.start() - (len(head) - sel) if sel != -1 else m.start()
+        window = text[start: (min(ends) if ends else m.start() + 1500)][:3300]
+        spans.append((start, start + len(window)))
         for c, rx in _WORD.items():
             if rx.search(window):
                 out[c] = out.get(c, 0) + 1
     for m in _ATTR.finditer(blanked):
         out[m.group(1)] = out.get(m.group(1), 0) + 1
+    for a, b in spans:                                   # a comparison inside an SQL statement is that statement's count, not a keyword
+        blanked = blanked[:a] + " " * (b - a) + blanked[b:]
+    for m in _KEYED.finditer(blanked):
+        col = next(g for g in m.groups() if g)
+        out[col] = out.get(col, 0) + 1
     return out
 
 

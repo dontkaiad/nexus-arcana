@@ -50,6 +50,15 @@ def test_a_new_file_and_a_new_column_in_an_old_file_both_fail_with_the_hint():
     ("def f(m: Memory):\n    return m.category, m.scope, row.cat_id\n", {"category": 1, "scope": 1, "cat_id": 1}),
     ("x = other.category   # no mention of the table or the class\n", {}),
     ("memories = 1\nx = key_name + related_to\n", {}),                       # undecided columns are not counted
+    # the forms a writer uses: keywords, dict keys, a SELECT list before FROM
+    ("memories.update().values(is_archived=True, cat_block='x')\n", {"is_archived": 1, "cat_block": 1}),
+    ("add_memory(text, person_id=3, category='c', review_status='pending')  # Memory\n",
+     {"person_id": 1, "category": 1, "review_status": 1}),
+    ("row = r[\"category\"]; v = d.get('scope'); e = {\"cat_id\": 1}  # Memory\n", {"category": 1, "scope": 1, "cat_id": 1}),
+    ('sa.text("SELECT id, category, person_id FROM memories WHERE user_id = :u")\n', {"category": 1, "person_id": 1}),
+    ('a = sa.text("SELECT id FROM people")\nb = sa.text("SELECT id FROM memories WHERE x = 1")\n', {}),   # not the other statement's list
+    ('a = text("SELECT category FROM people")\nb = text("SELECT id FROM memories")\n', {}),
+    ('x = a == b\nmemories\nif person_id == 3: pass\n', {}),                    # a comparison is not a keyword
 ])
 def test_the_counter_sees_the_three_ways_a_column_is_touched(src, want):
     assert g.count_text(src) == want

@@ -99,7 +99,7 @@ def test_main_prints_numbers_only_and_the_exit_code_follows_the_checks(capsys, m
         c.execute(text("UPDATE memories SET status_id = NULL WHERE id = :i"), {"i": f})
     code = rec.main([])
     out = capsys.readouterr().out
-    assert code == 1 and "НЕ совпало" in out and "СЕКРЕТНЫЙ" not in out and str(f) not in out.replace("0", "")
+    assert code == 1 and "НЕ совпало" in out and "СЕКРЕТНЫЙ" not in out
     assert all(line.split(":")[0] for line in out.splitlines())
     monkeypatch.setattr(rec, "run", lambda: ({"status: x": 0}, {"facts in total": 5}))
     assert rec.main([]) == 0

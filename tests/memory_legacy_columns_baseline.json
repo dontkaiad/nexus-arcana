@@ -3,60 +3,71 @@
   "category": 2
  },
  "core/budget_lines.py": {
-  "category": 4
+  "category": 8
  },
  "core/data_export.py": {
   "cat_id": 2,
   "category": 5,
-  "is_archived": 2,
-  "is_current": 2,
-  "merged_into": 2,
+  "is_archived": 3,
+  "is_current": 3,
+  "merged_into": 3,
   "person_id": 2,
-  "review_status": 2
+  "review_status": 3
  },
  "core/memory.py": {
-  "cat_id": 2,
-  "category": 13,
+  "cat_block": 4,
+  "cat_id": 15,
+  "category": 88,
   "is_archived": 1,
-  "is_current": 6,
-  "person_id": 5,
-  "similar_to": 1
+  "is_current": 8,
+  "person_id": 22,
+  "related_person_id": 2,
+  "review_status": 2,
+  "scope": 6,
+  "similar_to": 4
  },
  "core/memory_cleanup.py": {
   "cat_id": 12,
-  "category": 4,
-  "cleanup_mark": 2,
+  "category": 10,
+  "cleanup_mark": 3,
   "is_archived": 2,
   "person_id": 11,
   "review_status": 2,
-  "source_message_date": 2,
-  "source_quote": 2
+  "source_message_date": 3,
+  "source_quote": 3
  },
  "core/memory_consolidate.py": {
   "cat_id": 7,
-  "category": 4,
+  "category": 5,
   "is_archived": 2,
   "is_current": 2,
   "person_id": 10,
   "review_status": 3,
-  "source_message_date": 2
+  "source_message_date": 3
  },
  "core/memory_current.py": {
   "is_archived": 2,
-  "review_status": 2
+  "review_status": 3
  },
  "core/memory_dedup.py": {
-  "cat_id": 3,
-  "person_id": 3,
+  "cat_id": 4,
+  "person_id": 4,
   "review_status": 2
  },
  "core/memory_import.py": {
-  "cat_id": 10,
-  "is_archived": 4,
+  "cat_block": 1,
+  "cat_id": 13,
+  "category": 10,
+  "import_sources": 1,
+  "is_archived": 5,
+  "is_current": 1,
   "merged_into": 1,
-  "person_id": 10,
-  "similar_to": 1,
-  "source_quote": 1
+  "person_id": 13,
+  "review_status": 2,
+  "scope": 1,
+  "similar_to": 2,
+  "source_message_date": 1,
+  "source_quote": 3
  },
  "core/memory_mcp_scope.py": {
   "cat_id": 3,
@@ -69,31 +80,40 @@
   "person_id": 2
  },
  "core/memory_proposal_ui.py": {
-  "similar_to": 1
+  "similar_to": 3
  },
  "core/memory_rag.py": {
   "cat_id": 1,
-  "person_id": 1
+  "category": 2,
+  "is_archived": 3,
+  "is_current": 3,
+  "person_id": 2,
+  "review_status": 1,
+  "scope": 7
  },
  "core/memory_repeats.py": {
   "review_status": 2
  },
  "core/memory_search.py": {
-  "cat_id": 1,
+  "cat_id": 4,
   "category": 2,
-  "person_id": 3
+  "is_archived": 1,
+  "is_current": 1,
+  "person_id": 7,
+  "review_status": 4,
+  "scope": 5
  },
  "core/memory_shelf.py": {
   "cat_id": 4,
   "person_id": 5
  },
  "core/memory_write.py": {
-  "cat_block": 1,
-  "cat_id": 3,
-  "category": 4,
-  "person_id": 3,
-  "related_person_id": 2,
-  "similar_to": 8
+  "cat_block": 3,
+  "cat_id": 6,
+  "category": 8,
+  "person_id": 6,
+  "related_person_id": 7,
+  "similar_to": 12
  },
  "core/repos/cats_tables.py": {
   "cat_id": 1
@@ -102,48 +122,61 @@
   "cat_id": 1,
   "person_id": 1
  },
+ "core/repos/memory_repo.py": {
+  "cat_block": 2,
+  "cat_id": 2,
+  "category": 1,
+  "person_id": 3,
+  "review_status": 3,
+  "scope": 1
+ },
  "core/repos/pg_cats_repo.py": {
   "cat_block": 7,
-  "cat_id": 18,
-  "category": 7,
+  "cat_id": 19,
+  "category": 8,
   "is_archived": 11,
-  "is_current": 4,
-  "person_id": 12,
+  "is_current": 5,
+  "person_id": 13,
   "review_status": 9
  },
  "core/repos/pg_mcp_memory_repo.py": {
-  "cat_block": 1,
-  "category": 2,
-  "is_archived": 7,
-  "person_id": 2,
-  "review_status": 7
+  "cat_block": 4,
+  "cat_id": 3,
+  "category": 9,
+  "is_archived": 11,
+  "is_current": 4,
+  "last_mention_date": 1,
+  "mention_count": 1,
+  "person_id": 9,
+  "review_status": 16,
+  "scope": 4
  },
  "core/repos/pg_memory_cleanup_repo.py": {
   "cat_block": 1,
-  "cat_id": 8,
-  "category": 8,
+  "cat_id": 13,
+  "category": 11,
   "cleanup_mark": 2,
-  "import_sources": 4,
+  "import_sources": 5,
   "is_archived": 7,
   "is_current": 5,
   "mention_count": 2,
   "merged_into": 2,
-  "person_id": 10,
+  "person_id": 16,
   "review_status": 8,
   "scope": 1,
-  "source_message_date": 7,
-  "source_quote": 4
+  "source_message_date": 8,
+  "source_quote": 5
  },
  "core/repos/pg_memory_consolidate_repo.py": {
   "cat_block": 2,
-  "cat_id": 3,
-  "category": 2,
+  "cat_id": 7,
+  "category": 7,
   "import_sources": 2,
   "is_archived": 2,
   "is_current": 4,
   "mention_count": 2,
   "merged_into": 1,
-  "person_id": 5,
+  "person_id": 12,
   "related_person_id": 4,
   "review_status": 3,
   "scope": 1,
@@ -151,38 +184,38 @@
   "source_quote": 2
  },
  "core/repos/pg_memory_final_repo.py": {
-  "category": 5,
+  "category": 8,
   "import_sources": 2,
   "is_archived": 2,
   "is_current": 2,
   "mention_count": 2,
   "merged_into": 1,
-  "person_id": 2,
-  "related_person_id": 3,
+  "person_id": 7,
+  "related_person_id": 8,
   "review_status": 2,
   "scope": 1,
   "source_message_date": 4,
   "source_quote": 2
  },
  "core/repos/pg_memory_import_repo.py": {
-  "cat_id": 9,
-  "category": 2,
-  "import_sources": 6,
+  "cat_id": 11,
+  "category": 5,
+  "import_sources": 8,
   "is_archived": 5,
   "merged_into": 1,
-  "person_id": 16,
+  "person_id": 19,
   "review_status": 14,
   "similar_to": 3,
-  "source_message_date": 3,
-  "source_quote": 3
+  "source_message_date": 5,
+  "source_quote": 6
  },
  "core/repos/pg_memory_inbox_repo.py": {
   "category": 1,
-  "import_sources": 3,
+  "import_sources": 5,
   "is_archived": 9,
   "person_id": 2,
-  "review_status": 19,
-  "similar_to": 11,
+  "review_status": 22,
+  "similar_to": 13,
   "source_message_date": 1,
   "source_quote": 1
  },
@@ -195,19 +228,20 @@
  },
  "core/repos/pg_memory_proposals_repo.py": {
   "cat_id": 1,
-  "is_archived": 14,
-  "is_current": 4,
-  "last_mention_date": 4,
-  "mention_count": 3,
+  "category": 1,
+  "is_archived": 15,
+  "is_current": 5,
+  "last_mention_date": 6,
+  "mention_count": 5,
   "merged_into": 2,
-  "person_id": 1,
+  "person_id": 2,
   "related_person_id": 1,
-  "review_status": 10,
+  "review_status": 12,
   "similar_to": 2
  },
  "core/repos/pg_memory_repeats_repo.py": {
-  "cat_id": 9,
-  "category": 3,
+  "cat_id": 10,
+  "category": 6,
   "first_mention_date": 1,
   "import_sources": 1,
   "is_archived": 6,
@@ -215,42 +249,44 @@
   "last_mention_date": 1,
   "mention_count": 3,
   "merged_into": 3,
-  "person_id": 11,
+  "person_id": 14,
   "related_person_id": 6,
-  "review_status": 9,
+  "review_status": 11,
   "source_message_date": 1
  },
  "core/repos/pg_memory_repo.py": {
-  "cat_block": 1,
-  "cat_id": 1,
-  "category": 3,
-  "is_archived": 5,
-  "is_current": 4,
-  "person_id": 2,
-  "review_status": 3,
-  "scope": 7,
-  "source_message_date": 1
+  "cat_block": 3,
+  "cat_id": 4,
+  "category": 7,
+  "is_archived": 8,
+  "is_current": 10,
+  "person_id": 7,
+  "review_status": 5,
+  "scope": 10,
+  "source_message_date": 2,
+  "source_platform": 1,
+  "source_quote": 3
  },
  "core/repos/pg_memory_taxonomy_repo.py": {
-  "cat_block": 1,
-  "cat_id": 1,
-  "category": 1,
+  "cat_block": 3,
+  "cat_id": 3,
+  "category": 3,
   "is_archived": 2,
-  "person_id": 3,
+  "person_id": 4,
   "review_status": 2
  },
  "core/repos/pg_people_repo.py": {
-  "category": 5,
+  "category": 7,
   "first_mention_date": 3,
-  "is_archived": 14,
+  "is_archived": 15,
   "is_current": 3,
   "last_mention_date": 3,
   "mention_count": 3,
   "merged_into": 1,
-  "person_id": 37,
+  "person_id": 47,
   "quote_author": 3,
   "related_person_id": 1,
-  "review_status": 9,
+  "review_status": 12,
   "source_chat_id": 5,
   "source_message_date": 3,
   "source_platform": 3,
@@ -262,19 +298,20 @@
   "is_archived": 2,
   "person_id": 7,
   "related_person_id": 4,
-  "review_status": 2
+  "review_status": 3
  },
  "core/self_dedup.py": {
-  "first_mention_date": 1,
-  "is_archived": 10,
-  "last_mention_date": 1,
-  "mention_count": 2,
-  "merged_into": 7,
+  "category": 1,
+  "first_mention_date": 2,
+  "is_archived": 11,
+  "last_mention_date": 2,
+  "mention_count": 7,
+  "merged_into": 8,
   "person_id": 8,
-  "review_status": 6,
-  "source_message_date": 1,
-  "source_platform": 1,
-  "source_quote": 1
+  "review_status": 8,
+  "source_message_date": 2,
+  "source_platform": 2,
+  "source_quote": 2
  },
  "core/sitter_search.py": {
   "cat_id": 5,
@@ -286,7 +323,8 @@
  },
  "evals/grounding_eval.py": {
   "is_archived": 1,
-  "is_current": 1
+  "is_current": 1,
+  "person_id": 1
  },
  "evals/memory_eval.py": {
   "category": 1,
@@ -298,46 +336,63 @@
   "is_archived": 1,
   "is_current": 1
  },
+ "evals/synthetic/memory_world.py": {
+  "cat_id": 1,
+  "category": 2,
+  "person_id": 1,
+  "review_status": 2
+ },
  "miniapp/backend/routes/cats.py": {
-  "cat_id": 1
+  "cat_block": 2,
+  "cat_id": 3,
+  "category": 1,
+  "review_status": 1
  },
  "miniapp/backend/routes/finance.py": {
-  "category": 11
+  "category": 12,
+  "is_current": 1
  },
  "miniapp/backend/routes/mcp_memory.py": {
-  "cat_id": 5,
-  "category": 4,
-  "person_id": 7
+  "cat_id": 6,
+  "category": 6,
+  "person_id": 8,
+  "scope": 2
  },
  "miniapp/backend/routes/memory.py": {
   "cat_id": 3,
-  "category": 7,
+  "category": 12,
   "is_archived": 1,
-  "is_current": 1,
-  "person_id": 7,
-  "source_message_date": 1,
-  "source_platform": 1,
-  "source_quote": 1
+  "is_current": 6,
+  "mention_count": 2,
+  "person_id": 9,
+  "review_status": 4,
+  "source_message_date": 2,
+  "source_platform": 2,
+  "source_quote": 2
  },
  "miniapp/backend/routes/memory_import.py": {
-  "cat_id": 2,
-  "person_id": 4
+  "cat_id": 4,
+  "person_id": 7
  },
  "miniapp/backend/routes/today.py": {
-  "category": 2
+  "category": 2,
+  "is_current": 1
+ },
+ "miniapp/backend/routes/weather.py": {
+  "is_current": 1
  },
  "nexus/handlers/finance.py": {
-  "category": 13
+  "category": 70
  },
  "scripts/assign_memory_subjects.py": {
-  "category": 8,
+  "category": 12,
   "is_archived": 7,
   "is_current": 1,
-  "person_id": 18,
-  "quote_author": 2,
-  "review_status": 8,
-  "source_chat_id": 6,
-  "source_quote": 2
+  "person_id": 38,
+  "quote_author": 3,
+  "review_status": 13,
+  "source_chat_id": 7,
+  "source_quote": 3
  },
  "scripts/budget_move.py": {
   "category": 1,
@@ -348,24 +403,23 @@
   "is_archived": 2
  },
  "scripts/fact_sources_move.py": {
-  "import_sources": 3,
-  "quote_author": 3,
-  "source_chat_id": 3,
-  "source_message_date": 3,
-  "source_platform": 3,
-  "source_quote": 3
+  "import_sources": 5,
+  "quote_author": 7,
+  "source_chat_id": 5,
+  "source_message_date": 5,
+  "source_platform": 5,
+  "source_quote": 5
  },
  "scripts/fact_text_fix.py": {
-  "category": 2,
-  "person_id": 2
+  "category": 3,
+  "person_id": 3
+ },
+ "scripts/import_claude_memory.py": {
+  "category": 1
  },
  "scripts/memory_inbox_move.py": {
   "is_archived": 1,
   "review_status": 1
- },
- "scripts/memory_legacy_columns.py": {
-  "category": 1,
-  "quote_author": 1
  },
  "scripts/memory_merge.py": {
   "person_id": 1
@@ -374,9 +428,10 @@
   "scope": 6
  },
  "scripts/memory_search_eval.py": {
+  "category": 1,
   "is_archived": 1,
   "is_current": 1,
-  "person_id": 2
+  "person_id": 3
  },
  "scripts/memory_status_move.py": {
   "is_archived": 1,
@@ -387,7 +442,9 @@
   "review_status": 1
  },
  "scripts/migrate_memory_embeddings.py": {
-  "category": 2
+  "category": 6,
+  "is_archived": 2,
+  "person_id": 1
  },
  "scripts/retype_person_facts.py": {
   "is_archived": 2,
@@ -401,50 +458,61 @@
  },
  "scripts/self_dedup_dryrun.py": {
   "is_archived": 5,
-  "mention_count": 2,
+  "mention_count": 4,
   "person_id": 5,
-  "quote_author": 1,
-  "review_status": 8,
-  "source_quote": 1
+  "quote_author": 2,
+  "review_status": 9,
+  "source_quote": 2
  },
  "scripts/settings_move.py": {
   "is_archived": 2
  },
  "scripts/sort_cat_blocks.py": {
   "cat_block": 5,
-  "cat_id": 6,
+  "cat_id": 8,
   "category": 3,
   "is_archived": 2,
   "is_current": 2,
-  "person_id": 1,
+  "person_id": 3,
   "review_status": 2
  },
  "scripts/strip_account_prefixes.py": {
-  "category": 1,
+  "category": 2,
   "is_archived": 2,
-  "person_id": 8,
-  "source_chat_id": 3
+  "person_id": 9,
+  "source_chat_id": 5
  },
  "tools/people_import/audit_aliases.py": {
   "person_id": 1
  },
  "tools/people_import/fix_people.py": {
-  "first_mention_date": 3,
+  "first_mention_date": 4,
   "is_archived": 3,
   "is_current": 2,
-  "last_mention_date": 4,
-  "mention_count": 2,
+  "last_mention_date": 5,
+  "mention_count": 3,
   "person_id": 9,
   "review_status": 6,
-  "source_message_date": 5
+  "source_message_date": 6
  },
  "tools/people_import/import_memory.py": {
-  "category": 1,
-  "is_archived": 1,
-  "person_id": 1
+  "category": 2,
+  "first_mention_date": 1,
+  "is_archived": 2,
+  "is_current": 1,
+  "last_mention_date": 1,
+  "mention_count": 1,
+  "person_id": 4,
+  "quote_author": 2,
+  "review_status": 3,
+  "scope": 1,
+  "source_chat_id": 2,
+  "source_message_date": 2,
+  "source_platform": 1,
+  "source_quote": 1
  },
  "tools/people_import/reembed_stripped.py": {
-  "category": 4,
-  "person_id": 6
+  "category": 6,
+  "person_id": 7
  }
 }

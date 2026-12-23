@@ -895,7 +895,9 @@ The old columns of `memories` stay until the last step, and the new ones (`statu
 are kept in step with them. Two tools watch this, read only, no model:
 
 - **The guard** (`tests/test_memory_legacy_columns_guard.py`, counter `scripts/memory_legacy_columns.py`): the number of places that touch an
-  old column, per file and per column, is pinned in `tests/memory_legacy_columns_baseline.json`. A new place fails the test and names what
+  old column, per file and per column, is pinned in `tests/memory_legacy_columns_baseline.json`: `memories.c.<col>`, `memories.<col>`, a column in an
+  SQL statement on `memories` (its `SELECT` list too), an attribute `.<col>`, a keyword or key (`is_archived=True`, `["category"]`). Not seen: a
+  column named by a variable, `SELECT *`, a statement built from pieces. A new place fails the test and names what
   to read instead (`status_id` / `current_sql`, `subject_id`, `section_id`, `fact_sources`, `memory_proposals`). `key_name` and `related_to`
   are not counted (what replaces them is not decided). The baseline only goes down: `python -m scripts.memory_legacy_columns --write`
   after a place went away.
