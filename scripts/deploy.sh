@@ -74,4 +74,10 @@ ls -1t "$BACKUP_DIR"/predeploy_nexus_arcana_*.dump | tail -n +$(( BACKUP_KEEP + 
 
 docker compose run --rm nexus alembic upgrade head
 docker compose up -d
+
+# Disk hygiene AFTER a successful `up -d` (the new containers already hold their images). Removes only the build cache older than 72 hours
+# and images without a name (dangling: the previous build of a tag). Named images and volumes are NOT touched: no `-a`, no `--volumes`.
+# A failure here never fails the deploy: `|| echo` keeps `set -e` quiet, `timeout` keeps a stuck prune from holding the deploy.
+timeout 300 docker builder prune --force --filter "until=72h" || echo "prune skipped: build cache"
+timeout 300 docker image prune --force || echo "prune skipped: images"
 echo "deploy done: $(date -u +%FT%TZ)"
