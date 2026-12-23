@@ -31,13 +31,15 @@ def _candidates(items) -> str:
     return "; ".join(f"{c['type']} #{c['id']} {c['name']}" + (" [отклонена]" if c["rejected"] else "") for c in items) or "нет"
 
 
-def report(facts, plan) -> str:
+def report(facts, plan, dropped=None) -> str:
+    from core import import_filters
     from core.memory_import import source_of
 
     write = plan.write
     kinds = Counter(x["subject"].kind for x in write)
     lines = [
-        f"фактов в файле: {len(facts)}",
+        f"фактов в файле: {len(facts) + sum((dropped or {}).values())}",
+        f"отброшено фильтром, нигде не записано: {import_filters.summary(plan.dropped + (dropped or Counter()))}",
         f"субъект найден и будет записано: {len(write)} (я: {kinds['self']}, люди: {kinds['person']}, коты: {kinds['cat']})",
         f"вопросы (не пишем): {len(plan.questions)}",
         f"точные дубли с Nexus (не пишем): {len(plan.exact)}",
@@ -105,7 +107,9 @@ def main(argv=None) -> int:
         print("ERROR: no user for this telegram id", file=sys.stderr)
         return 2
     facts = memory_import.load_facts(a.facts)
+    dropped = Counter()
     if a.collapse_to:
+        facts, dropped = memory_import.screen(facts)      # a refused fact must not land in the file written below
         before, facts = len(facts), memory_import.collapse(facts)
         fd = os.open(a.collapse_to, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         with os.fdopen(fd, "w", encoding="utf-8") as f:
@@ -114,7 +118,7 @@ def main(argv=None) -> int:
     from core import memory_repeats
 
     plan = memory_import.build_plan(user_id, facts, judge=memory_repeats.ask_model)
-    print(report(facts, plan))
+    print(report(facts, plan, dropped))
     if not a.apply:
         print("\nDRY RUN: ничего не записано.")
         return 0

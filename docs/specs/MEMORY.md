@@ -13,6 +13,7 @@
 > (+ #380: table `mcp_memory_writes` (journal of MCP writes, migration `f2b4c6d8e0a1`) and `source = 'mcp'`, ADR-0049.)
 > (+ #384: `source = 'mcp_observation'` and the route `POST /api/mcp/memory/propose`, ADR-0050.)
 > (+ #388: the `kai-mcp` token uses the trusted profile `TrustedScope`; the answer carries `owner` (city, zone, local time).)
+> (+ #489: `core/import_filters.py` is called by both chat-export imports.)
 > (+ #389: column `memories.import_sources` (migration `e5a7b9c1d3f4`), `source = 'import_claude'`, ADR-0053.)
 > (+ #392: table `memory_cleanup_groups` (migration `f6b8c0d2e4a6`), `source = 'memory_cleanup'`, ADR-0054.)
 > (+ #352: an appearance fact about the owner from the bot or the Mini App form goes to the atelier style profile
@@ -646,7 +647,11 @@ a ChatGPT export are one project group. See ADR-0053.
 `scripts/check_fact_subjects.py` (dry run by default) compares the quote of every pending imported fact with the card it
 stands on; `--apply` moves the clear cases, which stay pending.
 
-Facts extracted from chat exports pass `core/import_filters.py` before the import (what is never taken is defined there).
+Facts extracted from chat exports pass `core/import_filters.py` before the import (what is never taken is defined there; #489): `core.memory_import.build_plan`
+(`scripts/import_claude_memory.py`) and `tools/people_import/import_memory.py:finalize` call `import_filters.screen` before any lookup, embedding or
+write. A refused fact is not stored anywhere (no row, no question, no line of the `--collapse-to` file) and is reported only as a number by reason
+(`self_harm`, `sexual`, `identity`, `no_quote`). `python -m scripts.import_filter_report` counts, read only and by numbers, the facts already imported
+from chats that the filter would refuse.
 `--collapse-to PATH` first merges facts of one file that say the same about the same subject.
 
 Reserved categories and keys (`core/memory_reserved.py`: `RESERVED_CATEGORIES`, `RESERVED_KEY_PREFIXES`; the zone and the city, the budget
@@ -860,7 +865,7 @@ are kept in step with them. Two tools watch this, read only, no model:
   `miniapp/backend/routes/memory_repeats.py`, `miniapp/frontend/src/people/RepeatCards.jsx`,
   `tests/test_memory_repeats.py` — repeated statements (#393)
 - `core/obraz_memory.py`, `core/memory.py` (`parse_and_store`), `tests/test_obraz_memory_routing.py` — appearance of the owner goes to the atelier (#352)
-- `core/import_filters.py`, `tests/test_import_filters.py` — what is not taken from a chat export (#389)
+- `core/import_filters.py`, `scripts/import_filter_report.py`, `tests/test_import_filters.py`, `tests/test_import_filter_report.py` — what is not taken from a chat export (#389, #489)
 - `core/memory_cleanup.py`, `core/repos/pg_memory_cleanup_repo.py`,
   `miniapp/frontend/src/people/CleanupCards.jsx`, `tests/test_memory_cleanup.py` — cleanup proposals (#392)
 - `core/repos/pg_memory_consolidate_repo.py`, `tests/test_memory_consolidate_cards.py` — the cards of the consolidation of old facts (#424)
@@ -878,7 +883,7 @@ are kept in step with them. Two tools watch this, read only, no model:
   `miniapp/backend/routes/mcp_memory_write.py` (`/mcp/memory/propose`), `nexus/handlers/memory.py` (`cb_mcp_obs`) — observations (#384)
 - `tests/test_mcp_memory_propose.py` — observation rules, buttons, repeat, limit, logs (#384)
 - `core/memory_import.py`, `scripts/import_claude_memory.py`, `core/repos/pg_memory_import_repo.py`, `miniapp/backend/routes/memory_import.py`,
-  `alembic/versions/e5a7b9c1d3f4_memories_import_sources.py`, `tests/test_memory_import.py` — import and its review (#389)
+  `alembic/versions/e5a7b9c1d3f4_memories_import_sources.py`, `tools/people_import/import_memory.py`, `tests/test_memory_import.py`, `tests/test_people_import.py` — import and its review (#389, #489)
 - `alembic/versions/j0c1d2e3f4g5_core_memories_pg.py` — table migration
 - `alembic/versions/bc23de45f012_drop_memories_value_text.py` — `value_text` dropped (#146)
 - `alembic/versions/cd34ef56a1b2_drop_dead_notion_id_columns.py` — `notion_id` dropped (#149)

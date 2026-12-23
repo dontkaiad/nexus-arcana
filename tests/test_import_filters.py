@@ -39,3 +39,13 @@ def test_the_quote_is_checked_too_and_must_exist():
     assert drop_reason("хочет умереть", "") == "self_harm"
     assert drop_reason("любит чай", "люблю чай", quote_found=False) == "no_quote"
     assert drop_reason("любит чай", "  ") == "no_quote"
+
+
+def test_screen_keeps_what_passes_and_counts_the_rest_by_reason():
+    from core.import_filters import screen, summary
+
+    rows = [("любит чай", "люблю чай"), ("лечит молочницу", "лечу"), ("Маше 27 лет", "27"), ("любит кофе", ""), ("хочет умереть", "хочу умереть")]
+    kept, dropped = screen(rows, fact=lambda r: r[0], quote=lambda r: r[1])
+    assert kept == [rows[0]] and dict(dropped) == {"sexual": 1, "identity": 1, "no_quote": 1, "self_harm": 1}
+    assert summary(dropped) == "4 (self_harm: 1, sexual: 1, identity: 1, no_quote: 1)"
+    assert summary(screen([], fact=lambda r: r, quote=lambda r: r)[1]) == "0 (self_harm: 0, sexual: 0, identity: 0, no_quote: 0)"

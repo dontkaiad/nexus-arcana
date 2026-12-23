@@ -300,7 +300,7 @@ def test_an_import_waits_for_the_owner(monkeypatch):
     from core import memory_import as imp
     pid = person()
     old = fact(pid, "живёт у моря", "person.lives")
-    item = {"n": 1, "about": "Саша Пончик", "fact": "переехала с моря в горы", "category": "👥 Люди", "original": "",
+    item = {"n": 1, "about": "Саша Пончик", "fact": "переехала с моря в горы", "category": "👥 Люди", "original": "Саша Пончик переехала с моря в горы",
             "sources": ["claude:проект-один"], "stated_at": ""}
     model(monkeypatch, "changed")
     plan = imp.build_plan(MARK, [item], embed=lambda texts: [vec(t) for t in texts], judge=repeats.ask_model)

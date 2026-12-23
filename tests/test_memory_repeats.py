@@ -196,7 +196,7 @@ def test_the_import_skips_a_repeat_and_marks_a_close_one():
 
     pid = person()
     old = fact(pid, "любит зелёный чай")
-    item = {"n": 1, "about": "Саша Пончик", "fact": "обожает зелёный чай", "category": "👥 Люди", "original": "",
+    item = {"n": 1, "about": "Саша Пончик", "fact": "обожает зелёный чай", "category": "👥 Люди", "original": "Саша Пончик обожает зелёный чай",
             "sources": ["claude:проект"], "stated_at": ""}
     plan = imp.build_plan(MARK, [item], embed=embed, judge=judge("same"))
     assert (plan.write, [r["id"] for r in plan.repeats]) == ([], [old])
