@@ -23,7 +23,7 @@ from core.user_manager import get_user_id
 from miniapp.backend.auth import current_user_id
 from miniapp.backend._helpers import today_user_tz
 from miniapp.backend.routes._arcana_common import parse_supplies, split_lines
-from miniapp.backend.routes._owned import require_own
+from miniapp.backend.routes._owned import require_identity, require_own
 
 logger = logging.getLogger("miniapp.arcana.rituals")
 
@@ -83,6 +83,7 @@ async def list_rituals(
     result: Optional[str] = Query(None, description="unverified|verified (#153)"),
 ) -> dict[str, Any]:
     user_id = (await get_user_id(tg_id)) or ""
+    require_identity(user_id)
     _, tz_offset = await today_user_tz(tg_id)
 
     try:

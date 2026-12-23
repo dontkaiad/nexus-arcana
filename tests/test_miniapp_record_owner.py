@@ -12,6 +12,7 @@ from arcana.repos.rituals_tables import rituals
 from arcana.repos.sessions_tables import sessions
 from arcana.repos.works_tables import works
 from core.db import get_engine
+from nexus.repos.tasks_tables import task_status, tasks
 from miniapp.backend.app import app
 from miniapp.backend.auth import current_user_id
 
@@ -19,7 +20,7 @@ MINE, THEIRS = "owner-check-a", "owner-check-b"
 PNG = {"file": ("a.png", b"\x89PNG", "image/png")}
 MODULES = ("writes", "arcana_clients", "arcana_rituals", "arcana_sessions", "arcana_today", "arcana_inventory")
 
-# method, path, request; {client} {session} {ritual} {work} are ids of the other owner's records
+# method, path, request; {client} {session} {ritual} {work} {task} are ids of the other owner's records
 ROUTES = [
     ("post", "/arcana/works/{work}/done", {}),
     ("post", "/arcana/works/{work}/cancel", {}),
@@ -41,6 +42,8 @@ ROUTES = [
     ("post", "/arcana/clients/{client}/object_photo", {"files": PNG}),
     ("patch", "/arcana/clients/{client}/object_photo/0", {"json": {"note": "x"}}),
     ("delete", "/arcana/clients/{client}/object_photo/0", {}),
+    ("post", "/tasks/{task}/done", {}),
+    ("post", "/tasks/{task}/cancel", {}),
     ("post", "/arcana/accuracy/verify", {"json": {"type": "session", "id": "{session}", "verdict": "yes"}}),
     ("post", "/arcana/accuracy/verify", {"json": {"type": "ritual", "id": "{ritual}", "verdict": "yes"}}),
 ]
@@ -49,7 +52,7 @@ ROUTES = [
 def _snapshot(ids):
     with get_engine().connect() as conn:
         return [tuple(conn.execute(select(t).where(t.c.id == ids[k])).one())
-                for k, t in (("client", clients), ("session", sessions), ("ritual", rituals), ("work", works))]
+                for k, t in (("client", clients), ("session", sessions), ("ritual", rituals), ("work", works), ("task", tasks))]
 
 
 @pytest.fixture
@@ -60,10 +63,11 @@ def theirs():
         client = add(clients, name="Тучка", user_id=THEIRS)
         ids = {"client": client, "session": add(sessions, title="Рыжик", user_id=THEIRS, client_id=client),
                "ritual": add(rituals, title="Пончик", client_id=client),
-               "work": add(works, title="Рыжик", user_id=THEIRS, client_id=client)}
+               "work": add(works, title="Рыжик", user_id=THEIRS, client_id=client),
+               "task": add(tasks, title="Пончик", user_id=THEIRS, status_id=conn.execute(select(task_status.c.id)).scalars().first())}
     yield ids
     with get_engine().begin() as conn:
-        for t, k in ((works, "work"), (sessions, "session"), (rituals, "ritual"), (clients, "client")):
+        for t, k in ((works, "work"), (sessions, "session"), (rituals, "ritual"), (clients, "client"), (tasks, "task")):
             conn.execute(t.delete().where(t.c.id == ids[k]))
 
 
@@ -108,7 +112,7 @@ def test_the_owner_reaches_their_own(theirs, path):
 
 
 def test_a_record_that_does_not_exist_is_404():
-    ids = {k: 999_999_999 for k in ("client", "session", "ritual", "work")}
+    ids = {k: 999_999_999 for k in ("client", "session", "ritual", "work", "task")}
     for method, path, kwargs in ROUTES:
         assert _call(MINE, method, path, kwargs, ids).status_code == 404, path
 
@@ -118,3 +122,35 @@ def test_the_ritual_list_hides_the_other_owners(theirs):
         return [r["name"] for r in _call(owner, "get", "/arcana/rituals", {}, theirs).json()["rituals"]]
     assert "Пончик" not in names(MINE)
     assert "Пончик" in names(THEIRS)
+
+
+@pytest.mark.parametrize("method,path,kwargs", [
+    ("get", "/arcana/sessions/by-slug/Рыжик__self", {}),
+    ("get", "/arcana/sessions/by-slug/subj-1", {}),
+    ("post", "/arcana/sessions/by-slug/Рыжик__self/summarize", {}),
+    ("post", "/arcana/sessions/by-slug/Рыжик__self/photo", {"files": PNG}),
+    ("get", "/arcana/sessions", {}),
+    ("get", "/arcana/clients", {}),
+    ("get", "/arcana/rituals", {}),
+    ("post", "/tasks/{task}/cancel", {}),
+])
+def test_a_caller_without_an_identity_reaches_nothing(theirs, method, path, kwargs):
+    before = _snapshot(theirs)
+    assert _call("", method, path, kwargs, theirs).status_code == 404
+    assert _snapshot(theirs) == before
+
+
+def test_a_ritual_shows_only_the_callers_own_spreads(theirs):
+    """A ritual with no link passes for anyone, the spread tied to it has an owner."""
+    with get_engine().begin() as conn:
+        rid = conn.execute(rituals.insert().values(title="Тучка").returning(rituals.c.id)).scalar_one()
+        conn.execute(sessions.update().where(sessions.c.id == theirs["session"]).values(ritual_id=rid))
+    try:
+        def linked(owner):
+            return _call(owner, "get", f"/arcana/rituals/{rid}", {}, theirs).json()["linked_sessions"]
+        assert linked(MINE) == []
+        assert [x["id"] for x in linked(THEIRS)] == [str(theirs["session"])]
+    finally:
+        with get_engine().begin() as conn:
+            conn.execute(sessions.update().where(sessions.c.id == theirs["session"]).values(ritual_id=None))
+            conn.execute(rituals.delete().where(rituals.c.id == rid))

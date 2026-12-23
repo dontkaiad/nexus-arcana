@@ -21,6 +21,7 @@ from core.repos.pg_nexus_lists_repo import (
 from core.user_manager import get_user_id
 
 from miniapp.backend.auth import current_user_id
+from miniapp.backend.routes._owned import require_identity
 
 logger = logging.getLogger("miniapp.arcana.barter")
 
@@ -61,6 +62,7 @@ async def list_barter(
     tg_id: int = Depends(current_user_id),
 ) -> dict:
     user_id = (await get_user_id(tg_id)) or ""
+    require_identity(user_id)
     items = await _fetch(user_id, only_open=only_open)
     if group:
         items = [i for i in items if (i.get("group") or "") == group]

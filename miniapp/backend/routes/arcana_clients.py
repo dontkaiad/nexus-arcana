@@ -20,7 +20,7 @@ from core.repos import pg_client_links as client_links
 from core.user_manager import get_user_id
 
 from miniapp.backend.auth import current_user_id
-from miniapp.backend.routes._owned import require_own
+from miniapp.backend.routes._owned import require_identity, require_own
 
 logger = logging.getLogger("miniapp.arcana.clients")
 
@@ -46,6 +46,7 @@ def _type_icon(type_full: str) -> str:
 @router.get("/arcana/clients")
 async def list_clients(tg_id: int = Depends(current_user_id)) -> dict[str, Any]:
     user_id = (await get_user_id(tg_id)) or ""
+    require_identity(user_id)
 
     await asyncio.to_thread(client_links.ensure_self_link, user_id)   # self-клиент ↔ «Я», без вопросов
     clients_list = await _clients_repo.list_all(user_id)
@@ -244,6 +245,7 @@ def _client_int(client_id: str) -> int:
 async def client_person_candidates(client_id: str, tg_id: int = Depends(current_user_id)) -> dict[str, Any]:
     """Подсказка «похожие люди» для связи клиент ↔ человек. Сама ничего не связывает."""
     user_id = (await get_user_id(tg_id)) or ""
+    require_identity(user_id)
     res = await asyncio.to_thread(client_links.candidates, user_id, _client_int(client_id))
     if res is None:
         raise HTTPException(status_code=404, detail="client_not_found")
@@ -258,6 +260,7 @@ async def client_person_candidates(client_id: str, tg_id: int = Depends(current_
 @router.post("/arcana/clients/{client_id}/link")
 async def client_link_person(client_id: str, body: dict, tg_id: int = Depends(current_user_id)) -> dict[str, Any]:
     user_id = (await get_user_id(tg_id)) or ""
+    require_identity(user_id)
     try:
         pid = int(body.get("person_id"))
     except (TypeError, ValueError):
@@ -274,6 +277,7 @@ async def client_link_person(client_id: str, body: dict, tg_id: int = Depends(cu
 async def client_link_birthday(client_id: str, body: dict, tg_id: int = Depends(current_user_id)) -> dict[str, Any]:
     """Конфликт ДР при связи: владелец выбирает, какая дата верна ('client' | 'person')."""
     user_id = (await get_user_id(tg_id)) or ""
+    require_identity(user_id)
     use = body.get("use")
     if use not in ("client", "person"):
         raise HTTPException(status_code=422, detail="use must be client|person")
@@ -286,6 +290,7 @@ async def client_link_birthday(client_id: str, body: dict, tg_id: int = Depends(
 @router.delete("/arcana/clients/{client_id}/link")
 async def client_unlink_person(client_id: str, tg_id: int = Depends(current_user_id)) -> dict[str, Any]:
     user_id = (await get_user_id(tg_id)) or ""
+    require_identity(user_id)
     try:
         await asyncio.to_thread(client_links.unlink, user_id, _client_int(client_id))
     except client_links.LinkError as e:

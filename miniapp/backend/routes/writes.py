@@ -99,7 +99,7 @@ async def _load_owned_task(task_id: str, user_id: str) -> _PgTask:
         raise HTTPException(status_code=404, detail="not found")
     if not task:
         raise HTTPException(status_code=404, detail="not found")
-    if user_id and task.user_id and task.user_id != user_id:
+    if not user_id or (task.user_id and task.user_id != user_id):
         raise HTTPException(status_code=404, detail="not found")
     return task
 
@@ -932,6 +932,7 @@ async def upload_session_photo_by_slug(
 ) -> dict[str, Any]:
     """Фото на уровне сессии — пишет URL в photo_url каждого триплета сессии."""
     user_id = (await get_user_id(tg_id)) or ""
+    require_identity(user_id)
 
     content = await file.read()
     if len(content) > 5 * 1024 * 1024:
@@ -1095,7 +1096,7 @@ async def upload_ritual_photo(
 
 from fastapi import Form
 from arcana.repos.pg_ownership import owns
-from miniapp.backend.routes._owned import require_own
+from miniapp.backend.routes._owned import require_identity, require_own
 
 
 @router.post("/arcana/clients/{client_id}/object_photo")

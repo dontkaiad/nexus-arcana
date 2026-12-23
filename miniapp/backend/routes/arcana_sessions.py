@@ -50,7 +50,7 @@ from miniapp.backend.routes._arcana_common import (
 )
 from miniapp.backend.tarot import canonical_card, parse_cards_raw, resolve_deck_id
 from arcana.repos.pg_ownership import owns
-from miniapp.backend.routes._owned import require_own
+from miniapp.backend.routes._owned import require_identity, require_own
 
 logger = logging.getLogger("miniapp.arcana.sessions")
 
@@ -223,6 +223,7 @@ async def list_sessions(
     filters = _parse_filter(filter)
     today_date, tz_offset = await today_user_tz(tg_id)
     user_id = (await get_user_id(tg_id)) or ""
+    require_identity(user_id)
 
     outcome_filter: Optional[str] = None
     status_f = filters.get("status")
@@ -455,6 +456,7 @@ async def session_by_slug(
     tg_id: int = Depends(current_user_id),
 ) -> dict[str, Any]:
     user_id = (await get_user_id(tg_id)) or ""
+    require_identity(user_id)
     _, tz_offset = await today_user_tz(tg_id)
 
     clients_list = await _clients_repo.list_all(user_id)
@@ -580,6 +582,7 @@ async def session_summarize(
     from core.config import config as _cfg
 
     user_id = (await get_user_id(tg_id)) or ""
+    require_identity(user_id)
     prep = await _prepare_summarize(slug, user_id)
     if prep.existing:
         return {"summary": prep.existing, "cached": True}
@@ -625,6 +628,7 @@ async def session_summarize_stream(
     import json
 
     user_id = (await get_user_id(tg_id)) or ""
+    require_identity(user_id)
     # Резолвится ДО открытия потока — 404 должен быть обычным HTTP-статусом,
     # не SSE-событием (EventSource не умеет читать тело/статус ошибки).
     prep = await _prepare_summarize(slug, user_id)
