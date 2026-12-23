@@ -94,3 +94,26 @@ def test_arcana_day_and_notes_answer_on_an_empty_owner(owner, client):
     assert client.get("/api/sections?mode=arcana").json()["counts"]["cli"] == 0
     assert client.get("/api/search-index?mode=arcana").status_code == 200
     assert client.get("/api/notes").json() == {"notes": []}
+
+
+@pytest.mark.asyncio
+async def test_a_work_is_edited_by_its_owner_only(owner, client):
+    from arcana.repos.pg_works_repo import PgWorksRepo
+    from miniapp.backend.routes import writes
+
+    repo = PgWorksRepo()
+    work = await repo.create(title="Подготовить алтарь", priority="Можно потом", deadline=None, user_id=owner)
+    foreign = await repo.create(title="Чужая", priority="Можно потом", deadline=None, user_id=f"other-{owner}")
+
+    with patch.object(writes, "get_user_id", AsyncMock(return_value=owner)), \
+         patch.object(writes, "today_user_tz", AsyncMock(return_value=(datetime.fromisoformat(_day()).date(), 3))), \
+         patch.object(writes, "notify_user", AsyncMock()):
+        assert client.post(f"/api/arcana/works/{work}/edit", json={"date": _day(), "deadline_time": "19:30", "prio": "🔴"}).status_code == 200
+        assert client.post(f"/api/arcana/works/{work}/edit", json={"date": _day(1)}).status_code == 200
+        assert client.post(f"/api/arcana/works/{foreign}/edit", json={"prio": "🔴"}).status_code == 404
+        assert client.post(f"/api/arcana/works/{work}/edit", json={"prio": "❓"}).status_code == 400
+
+    saved = next(w for w in await repo.list_all(owner) if str(w.id) == str(work))
+    local = saved.deadline_dt.astimezone(timezone(timedelta(hours=3)))
+    assert local.strftime("%Y-%m-%d %H:%M") == f"{_day(1)} 19:30"      # a new day keeps the time
+    assert saved.priority == "Срочно"

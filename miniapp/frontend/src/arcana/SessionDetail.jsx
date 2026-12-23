@@ -8,6 +8,7 @@ import { T, fs } from "../theme.js";
 import { sanitizeHtml } from "../helpers.js";
 import { Empty, ErrorBox, Glass, SectionLabel } from "../ui/primitives.jsx";
 import { AreaChips, SESS_STATUS_GLYPH, StatusTag } from "./Sessions.jsx";
+import { notify } from "../data/notice.js";
 
 // ═══════════════════════════════════════════════════════════════
 // SESSION DETAIL SHEET
@@ -26,7 +27,7 @@ function SessionPhoto({ s, id, url, onUploaded, uploadPath }) {
     const f = e.target.files?.[0];
     if (!f) return;
     if (f.size > 5 * 1024 * 1024) {
-      alert("Файл > 5 МБ");
+      notify("Файл > 5 МБ");
       return;
     }
     setBusy(true);
@@ -40,14 +41,14 @@ function SessionPhoto({ s, id, url, onUploaded, uploadPath }) {
       });
       if (!r.ok) {
         const err = await r.json().catch(() => ({ detail: "error" }));
-        alert("Не получилось: " + (err.detail || r.status));
+        notify("Не получилось: " + (err.detail || r.status));
         return;
       }
       const d = await r.json();
       setLocalUrl(d.url);
       onUploaded && onUploaded();
     } catch (err) {
-      alert("Ошибка: " + err.message);
+      notify("Ошибка: " + err.message);
     } finally {
       setBusy(false);
     }
@@ -75,7 +76,7 @@ function SessionPhoto({ s, id, url, onUploaded, uploadPath }) {
       >
         <Camera size={fs(26)} color={s.tM} style={{ margin: "0 auto 6px", display: "block" }} />
         <div style={{ fontSize: fs(11), color: s.tS }}>
-          {busy ? "Загружаю..." : "Нажми чтобы загрузить фото расклада"}
+          {busy ? "Отправляю..." : "Нажми чтобы загрузить фото расклада"}
         </div>
       </Glass>
       <input ref={fileRef} type="file" accept="image/*" style={{ display: "none" }} onChange={onFile} />
@@ -95,7 +96,7 @@ function SessionSummary({ s, id, interp }) {
       const r = await apiPost(`/api/arcana/sessions/${id}/summarize`);
       setSummary(r.summary || "");
     } catch (e) {
-      alert("Не получилось: " + e.message);
+      notify("Не получилось: " + e.message);
     } finally {
       setBusy(false);
     }
@@ -206,7 +207,7 @@ function TripletSlide({ s, t, deckId, onVerdict }) {
       setCurrent(b.v);
       onVerdict && onVerdict(t.id, b.v);
     } catch (e) {
-      alert("Не получилось: " + e.message);
+      notify("Не получилось: " + e.message);
     } finally { setBusy(false); }
   };
 
@@ -495,7 +496,7 @@ export function SessionDetail({ s, id, slug }) {
       );
       if (done && typeof done.summary === "string") setLocalSummary(done.summary);
     } catch (e) {
-      alert("Не получилось: " + e.message);
+      notify("Не получилось: " + e.message);
       setLocalSummary(null);
     } finally { setSummarizing(false); }
   };
@@ -591,7 +592,7 @@ export function VerifyButtons({ s, id, path, action, options, onDone }) {
       await apiPost(`${path}/${id}/${action}`, { status });
       if (onDone) onDone();
     } catch (e) {
-      alert(`Не получилось: ${e.message}`);
+      notify(`Не получилось: ${e.message}`);
     } finally {
       setBusy(false);
     }

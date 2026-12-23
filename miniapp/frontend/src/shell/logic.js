@@ -58,3 +58,26 @@ export function levelOf({ tab, section, open }) {
   const screen = tab === 'brain' ? (section ? 2 : 1) : tab === 'add' || section ? 1 : 0
   return screen + (open ? 1 : 0)
 }
+
+// ── the tiles of a task ─────────────────────────────────────────────────────
+// «Выходные» is the coming Saturday; on a Saturday it is Sunday
+export function dayChoices(today) {
+  if (!today) return []
+  const weekday = new Date(`${today}T00:00:00Z`).getUTCDay()
+  const weekend = addDays(today, weekday === 6 ? 1 : (6 - weekday + 7) % 7 || 6)
+  const out = [[today, 'Сегодня'], [addDays(today, 1), 'Завтра']]
+  if (weekend !== out[1][0]) out.push([weekend, 'Выходные'])
+  return out
+}
+
+const USUAL = ['09:00', '12:00', '15:00', '18:00', '21:00']
+
+// the times already in the day come first, the usual ones fill up to five
+export function timeChoices(planTimes, current) {
+  const set = new Set([current, ...(planTimes || [])].filter(Boolean))
+  for (const t of USUAL) { if (set.size >= 5) break; set.add(t) }
+  return [...set].sort()
+}
+
+// a category's name without its emoji
+export const plain = (name) => String(name || '').replace(/^[^\p{L}\p{N}]+/u, '')

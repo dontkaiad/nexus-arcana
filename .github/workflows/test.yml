@@ -24,6 +24,9 @@ jobs:
       - run: npm run lint
       - run: npm test
       - run: npm run build
+      # the screens in a real browser at 1440 and 360 px (e2e/, the API is invented)
+      - run: npx playwright install --with-deps chromium
+      - run: npm run e2e
 
   pytest:
     runs-on: ubuntu-latest

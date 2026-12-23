@@ -111,6 +111,7 @@ def _task_item(task, today: date, tz: int, subtasks: List[dict], done: bool) -> 
         # what the task sheet needs to open without another request
         "cat": task.category or "", "prio": prio_from_notion(task.priority), "date": deadline.isoformat() if deadline else "",
         "repeat": task.repeat if task.repeat not in ("Нет", "", None) else "",
+        "remind": bool(task.reminder),
     }
 
 

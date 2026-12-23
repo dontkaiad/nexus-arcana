@@ -7,6 +7,7 @@ import { T, fs } from "../theme.js";
 import { normPrio } from "../helpers.js";
 import { ActionRow, Chk, Glass } from "../ui/primitives.jsx";
 import { Input } from "../ui/forms.jsx";
+import { notify } from "../data/notice.js";
 
 // ═══════════════════════════════════════════════════════════════
 // WORK SHEET — детали + действия (Done / Postpone / Cancel)
@@ -24,20 +25,15 @@ export function WorkSheet({ s, work, onClose }) {
   const run = async (label, fn) => {
     setBusy(label);
     try { await fn(); onClose(); }
-    catch (e) { alert(`Не получилось: ${e.message}`); }
+    catch (e) { notify(`Не получилось: ${e.message}`); }
     finally { setBusy(null); }
   };
 
   const toggleSub = async (subId, isDone) => {
     if (isDone) return;
     setSubOverrides((o) => ({ ...o, [subId]: true }));
-    try {
-      const initData = window.Telegram?.WebApp?.initData || import.meta.env.VITE_DEV_INIT_DATA || "";
-      await fetch(`/api/lists/${subId}/done`, {
-        method: "POST",
-        headers: { "X-Telegram-Init-Data": initData },
-      });
-    } catch (_) { /* оптимистично */ }
+    try { await apiPost(`/api/lists/${subId}/done`); }
+    catch (e) { if (!e.queued) { setSubOverrides((o) => ({ ...o, [subId]: false })); notify("Не получилось отметить"); } }
   };
 
   const subs = work.subtasks || [];

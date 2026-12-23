@@ -1,5 +1,6 @@
 // Nexus: memory tab.
 import { useState } from "react";
+import { useBackLayer } from "../shell/layers.js";
 import { createPortal } from "react-dom";
 import { useApi } from "../hooks/useApi";
 import { adaptMemory } from "../adapters";
@@ -14,6 +15,7 @@ import { ChevronRight, EyeOff, RotateCcw, Trash2 } from "lucide-react";
 import { B, fs } from "../theme.js";
 import { Empty, ErrorBox, Glass, Pill, SectionLabel, Sheet } from "../ui/primitives.jsx";
 import { SearchInput } from "../ui/lists.jsx";
+import { notify } from "../data/notice.js";
 
 // ═══════════════════════════════════════════════════════════════
 // NEXUS — MEMORY
@@ -37,6 +39,10 @@ export function NxMemory({ s, openAdhd, openClientFromPeople }) {
   const [importOpen, setImportOpen] = useState(false);   // проверка импортированных фактов пачками
   const imported = useApi("/api/memory/import/groups");
   const [repeatsOpen, setRepeatsOpen] = useState(false); // повторы по всей Памяти
+  useBackLayer(importOpen, () => setImportOpen(false));
+  useBackLayer(repeatsOpen, () => setRepeatsOpen(false));
+  useBackLayer(catsOpen, () => setCatsOpen(false));
+  useBackLayer(peopleOpen, () => setPeopleOpen(false));
   const repeats = useApi("/api/memory/repeats/count");
   const topics = useApi("/api/memory/topics");   // темы и разделы для выбора раздела факта
   // Разделы Памяти по субъекту: Я · Люди · Коты · Разное (счётчики из /api/memory/sections)
@@ -64,7 +70,7 @@ export function NxMemory({ s, openAdhd, openClientFromPeople }) {
       await apiDelete(`/api/memory/${m.id}`);
       refetch();
     } catch (e) {
-      alert("Не получилось удалить: " + e.message);
+      notify("Не получилось удалить: " + e.message);
     } finally {
       setDeletingId(null);
     }
@@ -76,7 +82,7 @@ export function NxMemory({ s, openAdhd, openClientFromPeople }) {
       await apiPatch(`/api/memory/${m.id}/section`, { code });
       refetch();
     } catch (e) {
-      alert("Не получилось: " + e.message);
+      notify("Не получилось: " + e.message);
     } finally {
       setPatchingId(null);
     }
@@ -89,7 +95,7 @@ export function NxMemory({ s, openAdhd, openClientFromPeople }) {
       await apiPatch(`/api/memory/${m.id}`, { is_current: !m.isCurrent });
       refetch();
     } catch (e) {
-      alert("Не получилось: " + e.message);
+      notify("Не получилось: " + e.message);
     } finally {
       setPatchingId(null);
     }

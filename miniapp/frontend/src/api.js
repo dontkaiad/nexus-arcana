@@ -71,7 +71,9 @@ async function _mutate(method, path, body, opts = {}) {
     throw new OfflineQueuedError(entry)
   }
   try {
-    return await _raw(method, path, { body, idempotencyKey: opts.idempotencyKey })
+    const answer = await _raw(method, path, { body, idempotencyKey: opts.idempotencyKey })
+    watchers.forEach((f) => f())
+    return answer
   } catch (e) {
     if (isNetworkError(e) && eligible) {
       const entry = enqueue({ method, path, body, label: opts.label })
@@ -80,6 +82,10 @@ async function _mutate(method, path, body, opts = {}) {
     throw e
   }
 }
+
+// who wants to know that the server has taken a change
+const watchers = new Set()
+export const onChanged = (f) => { watchers.add(f); return () => watchers.delete(f) }
 
 // ── Публичный API ───────────────────────────────────────────────────────────
 

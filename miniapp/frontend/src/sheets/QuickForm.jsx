@@ -4,6 +4,7 @@ import { fs } from "../theme.js";
 import { SubmitBtn } from "../ui/forms.jsx";
 import { ExpenseForm, ListAddForm, NoteForm, TaskForm } from "../nexus/forms.jsx";
 import { ClientForm, GrimoireForm, SessionPhotoUpload, WorkForm } from "../arcana/forms.jsx";
+import { notify } from "../data/notice.js";
 
 // ═══════════════════════════════════════════════════════════════
 // QUICK FORMS (FAB → выбранная категория → форма)
@@ -43,7 +44,7 @@ export function QuickForm({ s, kind, onDone, botType = "nexus" }) {
         idemKeyRef.current = crypto.randomUUID();
         onDone();
       } else {
-        alert(`Не получилось: ${e.message}`);
+        notify(`Не получилось: ${e.message}`);
       }
     } finally {
       setBusy(false);

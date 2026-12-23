@@ -1,7 +1,7 @@
 // The rules of the one line and of the «back» stack.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { findItems, isSlash, levelOf, parseLine, rankName } from '../src/shell/logic.js'
+import { dayChoices, findItems, isSlash, levelOf, parseLine, plain, rankName, timeChoices } from '../src/shell/logic.js'
 
 const TODAY = '2026-12-31'
 
@@ -40,4 +40,11 @@ test('back closes the window, then the section, then the mode screen', () => {
 
 test('streak ranks', () => {
   assert.deepEqual([1, 7, 30, 100].map((n) => rankName(n).name), ['Солярис', 'Гелиос', 'Феникс', 'Invictus'])
+})
+
+test('tiles: the coming Saturday, the day\'s own times first', () => {
+  assert.deepEqual(dayChoices('2026-12-23').map((x) => x[0]), ['2026-12-23', '2026-12-24', '2026-12-26'])
+  assert.deepEqual(dayChoices('2026-12-26').map((x) => x[1]), ['Сегодня', 'Завтра'].concat([]))
+  assert.deepEqual(timeChoices(['11:00', '', '15:00'], '18:30'), ['09:00', '11:00', '12:00', '15:00', '18:30'])
+  assert.equal(plain('🐾 Коты'), 'Коты')
 })

@@ -2,6 +2,7 @@
 import { useEffect, useRef } from 'react'
 import { createPortal } from 'react-dom'
 import { rankName } from './logic.js'
+import { useBackLayer } from './layers.js'
 import { plural } from '../helpers.js'
 
 function Rays() {
@@ -22,6 +23,7 @@ function Rays() {
 
 export function StreakCard({ streak, onClose }) {
   const ref = useRef(null)
+  useBackLayer(true, onClose)
   useEffect(() => {
     ref.current?.focus({ preventScroll: true })
     const key = (e) => { if (e.key === 'Escape') onClose() }

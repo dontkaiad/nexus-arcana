@@ -4,6 +4,7 @@ import { apiGet, apiPatch, apiPost } from "../api";
 import { B, fs } from "../theme.js";
 import { Pill, PillSelect } from "../ui/primitives.jsx";
 import { Input, PRIOS, SubmitBtn } from "../ui/forms.jsx";
+import { notify } from "../data/notice.js";
 
 const NEXUS_FINANCE_TYPES = [
   { k: "expense", label: "💸 Расход" },
@@ -96,7 +97,7 @@ export function ExpenseForm({ s, onSubmit, busy, botType = "nexus" }) {
         ? ((debtDir === "repaid" || debtDir === "received") ? "Записать платёж" : "Записать долг")
         : "Сохранить доход";
 
-  const comingSoon = () => alert("Coming soon 🌱");
+  const comingSoon = () => notify("Coming soon 🌱");
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
@@ -285,7 +286,7 @@ export function TaskForm({ s, onSubmit, busy }) {
   }, []);
 
   const valid = title.trim().length > 0;
-  const comingSoon = () => alert("Coming soon 🌱");
+  const comingSoon = () => notify("Coming soon 🌱");
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
@@ -491,7 +492,7 @@ function MemoryAsk({ s, ask, onDone }) {
     try {
       const r = await apiPost("/api/memory/route/finish", { ask, choice });
       if (keepOpen && r.person_id) setRel(r.person_id); else onDone();
-    } catch (e) { alert(`Не получилось: ${e.message}`); } finally { setBusy(false); }
+    } catch (e) { notify(`Не получилось: ${e.message}`); } finally { setBusy(false); }
   };
   const chip = (label, onClick) => (
     <div key={label} onClick={busy ? undefined : onClick} style={{ minHeight: 44, padding: "0 14px", display: "inline-flex", alignItems: "center", borderRadius: 14, border: `1px solid ${s.brd}`, color: s.text, fontSize: fs(13), fontWeight: 600, cursor: "pointer" }}>{label}</div>
@@ -542,7 +543,7 @@ export function NoteForm({ s, onSubmit, busy, onDone }) {
     return () => { cancelled = true; };
   }, []);
   const valid = text.trim().length > 0;
-  const comingSoon = () => alert("Coming soon 🌱");
+  const comingSoon = () => notify("Coming soon 🌱");
   if (ask) return <MemoryAsk s={s} ask={ask} onDone={onDone} />;
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>

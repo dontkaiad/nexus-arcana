@@ -1,6 +1,8 @@
 // Shared UI primitives: cards, pills, sheets, buttons.
 import { OutOfScroll } from "./OutOfScroll.jsx";
 import ErrorBoundary from "../components/ErrorBoundary.jsx";
+import { useBackLayer } from "../shell/layers.js";
+import { useSwipeDown } from "./swipe.js";
 import { Check, Plus, RefreshCw, X } from "lucide-react";
 import { T, fs } from "../theme.js";
 import { normPrio } from "../helpers.js";
@@ -77,6 +79,9 @@ export const SectionLabel = ({ s, children, meta, action }) => (
   </div>
 );
 
+// the shape of what is coming instead of the word «Загружаю»
+export const Skeleton = () => <section className="glass card skeleton" aria-busy="true"><i /><i /><i /></section>;
+
 export const Empty = ({ s, text, chill, emoji, title }) => {
   if (chill || emoji || title) {
     // Wave 5 «чилл»-оформление: plaque/card вместо серого текста
@@ -107,96 +112,7 @@ export const Empty = ({ s, text, chill, emoji, title }) => {
       </div>
     );
   }
-  const label = text || "Загружаю";
-  const cleanLabel = label.replace(/\.+$/, "");
-  const size = 56;
-  const orbitR = 22;
-  // wave8.78: для дневного фона (зелёное небо) спиннер должен быть тёплым/контрастным,
-  // иначе сейдж-акцент сливается с фоном. Определяем день по яркости текста.
-  const isDayMode = s.text && parseInt(s.text.slice(1, 3), 16) < 0x80;
-  const accent = isDayMode ? "#f4c66e" : s.acc;
-  const halo   = isDayMode ? "#b07a2e" : s.acc;
-  const coreInner = isDayMode ? "#fff2c8" : "#eef4ff";
-  return (
-    <div
-      className="glass"
-      style={{
-        display: "flex",
-        flexDirection: "column",
-        alignItems: "center",
-        justifyContent: "center",
-        gap: 14,
-        padding: "32px 12px",
-      }}
-    >
-      <div style={{ position: "relative", width: size, height: size, animation: "nx-glow 2.4s ease-in-out infinite" }}>
-        <div style={{
-          position: "absolute", inset: -8, borderRadius: "50%",
-          background: `radial-gradient(circle, ${isDayMode ? "#b07a2e30" : "#5a9a8a30"} 0%, transparent 65%)`,
-          animation: "nx-pulse 2.4s ease-in-out infinite",
-        }} />
-        {isDayMode ? (
-          <svg width={size} height={size} viewBox="0 0 56 56" xmlns="http://www.w3.org/2000/svg">
-            <defs>
-              <radialGradient id="spinGrad" cx="35%" cy="30%" r="70%">
-                <stop offset="0%" stopColor="#fff2c8" />
-                <stop offset="40%" stopColor="#f4c66e" />
-                <stop offset="100%" stopColor="#b07a2e" />
-              </radialGradient>
-            </defs>
-            <circle cx="28" cy="28" r="26" fill="#f4c66e" opacity="0.15" />
-            <circle cx="28" cy="28" r="20" fill="none" stroke="#f4c66e" strokeWidth="0.8" opacity="0.6" />
-            <circle cx="28" cy="28" r="14" fill="url(#spinGrad)" />
-            <circle cx="23" cy="24" r="2.2" fill="#8a5a28" opacity="0.5" />
-            <circle cx="33" cy="28" r="1.6" fill="#8a5a28" opacity="0.45" />
-            <circle cx="25" cy="33" r="1.2" fill="#8a5a28" opacity="0.4" />
-            <circle cx="31" cy="21" r="0.9" fill="#8a5a28" opacity="0.45" />
-          </svg>
-        ) : (
-          <svg width={size} height={size} viewBox="0 0 56 56" xmlns="http://www.w3.org/2000/svg">
-            <defs>
-              <radialGradient id="spinGradN" cx="35%" cy="30%" r="70%">
-                <stop offset="0%" stopColor="#ffffff" />
-                <stop offset="40%" stopColor="#d4dce8" />
-                <stop offset="100%" stopColor="#6b7590" />
-              </radialGradient>
-            </defs>
-            <circle cx="28" cy="28" r="26" fill="#d4dce8" opacity="0.12" />
-            <circle cx="28" cy="28" r="20" fill="none" stroke="#d4dce8" strokeWidth="0.8" opacity="0.5" />
-            <circle cx="28" cy="28" r="14" fill="url(#spinGradN)" />
-            <circle cx="23" cy="24" r="2.2" fill="#4a5470" opacity="0.5" />
-            <circle cx="33" cy="28" r="1.6" fill="#4a5470" opacity="0.45" />
-            <circle cx="25" cy="33" r="1.2" fill="#4a5470" opacity="0.4" />
-            <circle cx="31" cy="21" r="0.9" fill="#4a5470" opacity="0.45" />
-          </svg>
-        )}
-        {/* orbit ring + dots */}
-        <div style={{ position: "absolute", inset: 0, borderRadius: "50%", border: `1px dashed ${isDayMode ? "#8a5a28bb" : "#7ac0b0bb"}` }} />
-        <div style={{ position: "absolute", inset: 0, animation: "nx-orbit 1.6s linear infinite" }}>
-          {[0, 120, 240].map((deg, i) => (
-            <div key={i} style={{
-              position: "absolute", top: "50%", left: "50%",
-              width: 5, height: 5, borderRadius: "50%",
-              background: isDayMode ? "#8a5a28" : "#7ac0b0",
-              boxShadow: `0 0 6px ${isDayMode ? "#b07a2e" : "#5a9a8a"}`,
-              transform: `rotate(${deg}deg) translate(${orbitR}px) rotate(-${deg}deg) translate(-50%, -50%)`,
-            }} />
-          ))}
-        </div>
-      </div>
-      <div
-        style={{
-          display: "inline-flex", alignItems: "baseline", gap: 2,
-          color: s.text, fontSize: fs(13), fontStyle: "italic", letterSpacing: 0.3,
-        }}
-      >
-        <span>{cleanLabel}</span>
-        <span style={{ display: "inline-block", animation: "nx-dot 1.2s ease-in-out infinite", animationDelay: "0s" }}>.</span>
-        <span style={{ display: "inline-block", animation: "nx-dot 1.2s ease-in-out infinite", animationDelay: "0.15s" }}>.</span>
-        <span style={{ display: "inline-block", animation: "nx-dot 1.2s ease-in-out infinite", animationDelay: "0.3s" }}>.</span>
-      </div>
-    </div>
-  );
+  return <Skeleton />;
 };
 
 export const ErrorBox = ({ s, error, refetch }) => (
@@ -246,7 +162,10 @@ export const FAB = ({ s, onClick }) => (
   </div>
 );
 
-export const Sheet = ({ s, open, onClose, title, children }) => {
+export const Sheet = ({ s, open, onClose, title, children, managed }) => {
+  // «back» closes it; the shell's own sheet is closed by the shell's history
+  useBackLayer(!!open && !managed, onClose);
+  const swipe = useSwipeDown(onClose);
   if (!open) return null;
   const isDayMode = s.text && parseInt(s.text.slice(1, 3), 16) < 0x80;
   const sheetShadow = isDayMode ? "0 -8px 48px rgba(60,80,70,0.15)" : "0 -8px 48px rgba(0,0,0,0.6)";
@@ -264,7 +183,7 @@ export const Sheet = ({ s, open, onClose, title, children }) => {
         }}
         onClick={onClose}
       >
-        <div className="glass sheet" onClick={(e) => e.stopPropagation()} style={{ boxShadow: sheetShadow }}>
+        <div className="glass sheet" {...swipe} onClick={(e) => e.stopPropagation()} style={{ boxShadow: sheetShadow }}>
         <div className="sheet-body">
           <div
             style={{

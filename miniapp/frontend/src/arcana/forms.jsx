@@ -7,6 +7,7 @@ import { B, fs } from "../theme.js";
 import { Empty, Glass, Pill, PillSelect } from "../ui/primitives.jsx";
 import { Input, PRIOS, Select, SubmitBtn } from "../ui/forms.jsx";
 import { SearchInput } from "../ui/lists.jsx";
+import { notify } from "../data/notice.js";
 
 // #203: создание 🔮 Работы из Mini App (структурная форма, без Haiku).
 export function WorkForm({ s, onSubmit, busy }) {
@@ -207,7 +208,7 @@ export function SessionPhotoUpload({ s, onDone, mode = "session" }) {
     const f = e.target.files?.[0];
     if (!f) return;
     if (f.size > 5 * 1024 * 1024) {
-      alert("Файл > 5 МБ");
+      notify("Файл > 5 МБ");
       return;
     }
     setFile(f);
@@ -228,13 +229,13 @@ export function SessionPhotoUpload({ s, onDone, mode = "session" }) {
       });
       if (!r.ok) {
         const err = await r.json().catch(() => ({ detail: "error" }));
-        alert("Не получилось: " + (err.detail || r.status));
+        notify("Не получилось: " + (err.detail || r.status));
         return;
       }
       try { window.Telegram?.WebApp?.HapticFeedback?.notificationOccurred?.("success"); } catch (_) {}
       onDone?.();
     } catch (err) {
-      alert("Ошибка: " + err.message);
+      notify("Ошибка: " + err.message);
     } finally {
       setBusy(false);
     }
@@ -291,7 +292,7 @@ export function SessionPhotoUpload({ s, onDone, mode = "session" }) {
         <SubmitBtn
           s={s}
           disabled={!file || busy}
-          label={busy ? "Загружаю..." : (isRitual ? "Привязать к ритуалу" : "Привязать к раскладу")}
+          label={busy ? "Отправляю..." : (isRitual ? "Привязать к ритуалу" : "Привязать к раскладу")}
           onClick={upload}
         />
       </div>
@@ -418,7 +419,7 @@ export function ClientEditForm({ s, client, isSelf, onSaved }) {
       await apiPost(`/api/arcana/clients/${client.id}/edit`, payload);
       onSaved?.();
     } catch (e) {
-      alert(`Не получилось: ${e.message}`);
+      notify(`Не получилось: ${e.message}`);
     } finally { setBusy(false); }
   };
 

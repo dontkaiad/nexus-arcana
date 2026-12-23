@@ -1,3 +1,4 @@
+import { Skeleton } from '../ui/primitives.jsx'
 import React from 'react'
 import { Check } from 'lucide-react'
 import { fs, openLink, sourceLinks, redText, primaryColors } from './ui'
@@ -64,7 +65,7 @@ export const Label = ({ s, children }) => (
 )
 
 export const Note = ({ s, children, color }) => (
-  <div style={{ fontSize: fs(12), color: color || s.text, textAlign: 'center', padding: '24px 8px', lineHeight: 1.45 }}>{children}</div>
+  children === 'Загружаю…' ? <Skeleton /> : <div style={{ fontSize: fs(12), color: color || s.text, textAlign: 'center', padding: '24px 8px', lineHeight: 1.45 }}>{children}</div>
 )
 
 // «TG · @username» / «VK · id…» — тап открывает источник (чтобы понять, кто это)

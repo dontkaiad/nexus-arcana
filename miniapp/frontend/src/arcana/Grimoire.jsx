@@ -8,6 +8,7 @@ import { H, T, fs } from "../theme.js";
 import { Empty, ErrorBox, Glass, Pill, SectionLabel } from "../ui/primitives.jsx";
 import { SubmitBtn } from "../ui/forms.jsx";
 import { SearchInput } from "../ui/lists.jsx";
+import { notify } from "../data/notice.js";
 
 // ═══════════════════════════════════════════════════════════════
 // ARCANA — GRIMOIRE
@@ -188,7 +189,7 @@ function ObjectPhotoSheet({ s, clientId, index, photo, onClose, onChanged }) {
       if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.status);
       onChanged?.();
     } catch (e) {
-      alert("Не получилось: " + e.message);
+      notify("Не получилось: " + e.message);
     } finally { setBusy(null); }
   };
 
@@ -203,7 +204,7 @@ function ObjectPhotoSheet({ s, clientId, index, photo, onClose, onChanged }) {
       if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.status);
       onChanged?.();
     } catch (e) {
-      alert("Не получилось: " + e.message);
+      notify("Не получилось: " + e.message);
     } finally { setBusy(null); }
   };
 
