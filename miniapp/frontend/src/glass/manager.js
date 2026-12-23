@@ -64,7 +64,8 @@ export function createGlass(onChange) {
           c._data = c._ctx?.createImageData(w, h)
         }
         if (!c._data) continue
-        paintGlass(c._data.data, w, h, rect, frame, tint)
+        // a layer over text takes more of the card's tone
+        paintGlass(c._data.data, w, h, rect, frame, el.dataset.dense === undefined ? tint : { ...tint, ga: Math.max(tint.ga, .8), gb: Math.max(tint.gb, .74) })
         c._ctx.putImageData(c._data, 0, 0)
       }
     },

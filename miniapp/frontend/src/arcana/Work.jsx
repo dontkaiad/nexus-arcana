@@ -37,7 +37,7 @@ export function ArWork({ s, openWork }) {
 
   if (view === "checklists") {
     return (
-      <div style={{ display: "flex", flexDirection: "column", gap: 0 }}>
+      <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
         <div className="page-title" style={{ marginBottom: 10 }}>Работы</div>
         <div style={{ display: "flex", gap: 6, marginBottom: 10 }}>
           <Pill s={s} active={false} onClick={() => setView("works")}>🔮 Работы</Pill>
@@ -49,7 +49,7 @@ export function ArWork({ s, openWork }) {
   }
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 0 }}>
+    <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
       <div className="page-title" style={{ marginBottom: 10 }}>Работы</div>
       <div style={{ display: "flex", gap: 6, marginBottom: 10 }}>
         <Pill s={s} active onClick={() => setView("works")}>🔮 Работы</Pill>
