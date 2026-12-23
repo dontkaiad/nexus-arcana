@@ -3,7 +3,7 @@ import './shell/shell.css'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { apiPost } from "./api";
 import { act } from "./data/act.js";
-import { forgetUnused, load, patch, useData } from "./data/store.js";
+import { forgetUnused, load, patch, useData, useKeptFresh } from "./data/store.js";
 import ErrorBoundary from "./components/ErrorBoundary.jsx";
 import { B } from "./theme.js";
 import { Sky } from "./sky/Sky.jsx";
@@ -118,7 +118,9 @@ function AppShell() {
   const { data: numbers } = useData(sectionsPath);
   const [wantIndex, setWantIndex] = useState(false);
   const { data: index } = useData(wantIndex ? indexPath : null);
-  const { data: weather } = useData("/api/weather?tip=0");
+  // the city may be changed in the bot while the tab stays open; `tip=0`, so no model is asked
+  const { data: weather } = useData(WEATHER);
+  useKeptFresh(WEATHER, 10 * 60 * 1000);
   const counts = numbers?.counts || {};
   const reload = useCallback(() => { load(dayPath); load(sectionsPath); }, [dayPath, sectionsPath]);
   // what was changed inside a section shows on return
@@ -412,6 +414,8 @@ function AppShell() {
     </div>
   );
 }
+
+const WEATHER = "/api/weather?tip=0";
 
 // the section's own render runs inside its boundary
 const Draw = ({ render, ctx }) => render(ctx);

@@ -186,3 +186,26 @@ test('rain: one canvas over the sky, none in the cards, and it goes on while the
   }))
   expect(changed).toBe(true)
 })
+
+test('weather: the city is in the header and follows the server without a reload', async ({ page }) => {
+  let city = 'Saint Petersburg'
+  const asked = []
+  await page.clock.install({ time: new Date('2026-12-23T18:00:00+03:00') })
+  await mockApi(page, makeData())
+  await page.route(/\/api\/weather/, (route) => {
+    asked.push(new URL(route.request().url()).search)
+    return route.fulfill({ json: { kind: 'rain', temp: 4, description: 'Морось', city } })
+  })
+  await page.goto('/nexus')
+  const line = page.locator('.app-header .weather')
+  await expect(line).toHaveText('Санкт-Петербург, +4°, морось')
+  expect((await line.boundingBox()).height).toBeLessThan(30)   // one line, on the narrow phone too
+
+  city = 'Tbilisi'
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+  await expect(line).toContainText('Тбилиси')
+  city = 'Yerevan'
+  await page.clock.fastForward('10:01')
+  await expect(line).toContainText('Ереван')
+  expect(asked.every((q) => q === '?tip=0')).toBe(true)
+})

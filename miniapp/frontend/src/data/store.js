@@ -42,6 +42,16 @@ export function refreshShown() {
 }
 onChanged(refreshShown)
 
+// for what changes on the server by itself: asked again on return to the tab and every `ms` while it is visible
+export function useKeptFresh(path, ms) {
+  useEffect(() => {
+    const again = () => { if (!document.hidden) load(path) }
+    const timer = setInterval(again, ms)
+    document.addEventListener('visibilitychange', again)
+    return () => { clearInterval(timer); document.removeEventListener('visibilitychange', again) }
+  }, [path, ms])
+}
+
 export function useData(path, auto = true) {
   const subscribe = useCallback((f) => {
     if (!path) return () => {}
