@@ -22,6 +22,7 @@
 > (+ #420: table `subjects`, `memories.subject_id` / `related_subject_id` (migration `f1b3d5e7a9c2`), one subject resolver.)
 > (+ #467: reading by shelves for the MCP routes — `core/memory_shelf.py`, the topic lexicon in `core/query_parse.py`, `POST /api/mcp/memory/bootstrap`; MCP read contract v2; the section `about.who` and the column `memories.offer_unasked`.)
 > (+ #423: `memory_statuses`, `memories.status_id`, `memories.locked` (migration `c6e8a0b2d4f7`), `core/memory_current.py`, ADR-0058 §2, §4.)
+> (+ #477: the block «also found» next to a shelf, `memory_shelf.also_found`, `query_parse.subject_words`.)
 > (+ #422: tables `fact_sources` and the references of `memory_proposals` (migration `a4c6e8b0d2f5`), the inbox «На решении» (API only), ADR-0058 §5, §6.)
 > Update this spec in the same PR that changes the memory schema or search strategy.
 
@@ -261,6 +262,14 @@ vector, no model.
 - **Ceiling** — `CEILING` characters of fact text per block on top of the never-cut facts. What does not fit is named in `truncated`
   (`{topic, section, name, omitted}`). Never-cut facts ignore the ceiling.
 - **Nothing found on shelves** (no topic, facts without a section, an empty shelf) → the route table below, unchanged.
+- **«Also found»** (#477, owner's shelf only). A wide topic word sends the question to one shelf while the fact may lie on another
+  («переезд» reads «Быт», the plan to move for work lies in «Работа → планы»). After the shelf is read, `memory_shelf.also_found`
+  looks for the owner's facts **outside the shelf that was read** (the topics of the question; for a structured request with a
+  section, the rest of the topic) by the words of the question that are not topic words (`query_parse.subject_words`: topic words,
+  question words and the verbs of a question are dropped). Full-text search only (the vector is not computed on this path, no model);
+  at most `ALSO_LIMIT` (10) facts, best match first, no repeats of the shelf. A question made of topic words only («придумай ужин»,
+  «как со мной общаться») has no words left: no block, the answer is the same as before. A named person or cat is read as a whole
+  card, so it has no block. The same filters and `scope.sql` apply: a closed topic and a locked fact do not come out here either.
 - Every query carries the common read filters and `scope.sql`, so a closed topic does not come out by the question, the structure
   or the map.
 
@@ -575,7 +584,7 @@ An unknown topic, a topic that does not belong to the subject, or an unknown sec
 section without a topic is `422` for the owner. A name nobody has gives `200` with no blocks. `about` = the owner without `topic`
 falls back to `query`.
 
-Answer: `{note, owner, blocks}`: a fixed note, `owner` = `{city, utc_offset, timezone, local_time}` from `core.location.get_whereabouts`,
+Answer: `{note, owner, blocks, also_found?}` (`also_found` — a list of facts in the shape below, present only when it is not empty): a fixed note, `owner` = `{city, utc_offset, timezone, local_time}` from `core.location.get_whereabouts`,
 and blocks by subject: `{about, facts, truncated?}`; a fact is `{id, text, category, date, topic, section, section_name}` (the three
 last are null for a fact with no section). The hybrid answer has at most 10 facts; a shelf has no count limit, only the ceiling. No
 LLM call and no embedding on the shelf path; no query or fact text in logs.

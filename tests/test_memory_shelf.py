@@ -420,6 +420,111 @@ def test_pending_and_rejected_facts_are_not_read():
     assert ids(post({"query": "придумай ужин"})) == [a]
 
 
+# ── «ещё нашлось»: совпадения с другой полки (#477) ─────────────────────────────
+
+def also(r):
+    return [f["id"] for f in r.json().get("also_found", [])]
+
+
+def _move_plans():
+    """Полка «Быт» с одним фактом, а факт про переезд лежит в «Работа → планы»."""
+    k = me()
+    home = ins("снимает квартиру у метро", "home", "where", person_id=k)
+    plan = ins("Кай хочет переехать в Тучкоград ради работы", "work", "plans", person_id=k, category="💼 Работа")
+    return k, home, plan
+
+
+def test_a_wide_topic_word_brings_the_fact_from_another_shelf(env):
+    _k, home, plan = _move_plans()
+    for body in ({"query": "что говорили про переезд в Тучкоград"}, {"query": "переезд в Тучкоград", "topic": "home", "about": "я"}):
+        r = post(body)
+        assert r.status_code == 200, body
+        assert ids(r) == [home], body                        # полка как была: тот же состав и порядок
+        assert also(r) == [plan], body                       # а факт из «Работа → планы» пришёл отдельным блоком
+        got = r.json()["also_found"][0]
+        assert (got["topic"], got["section"]) == ("work", "plans") and got["text"].startswith("Кай хочет")
+    assert not env.model.called and not env.embeds           # ни модели, ни вектора
+
+
+def test_the_shelf_itself_is_the_same_with_and_without_the_block():
+    k, home, _plan = _move_plans()
+    extra = ins("ищет жильё поближе к центру", "home", "where", person_id=k)
+    with_block = post({"query": "что говорили про переезд в Тучкоград"})
+    assert ids(with_block) == [home, extra]
+    with get_engine().begin() as c:
+        c.execute(delete(memories).where(memories.c.fact_text.like("Кай хочет переехать%"), memories.c.user_id == MARK))
+    without = post({"query": "что говорили про переезд в Тучкоград"})
+    assert ids(without) == ids(with_block) and "also_found" not in without.json()
+
+
+@pytest.mark.parametrize("q", ["придумай мне ужин", "как со мной общаться", "что у меня с работой", "что я не ем"])
+def test_a_question_of_topic_words_only_has_no_block_and_the_same_answer(q):
+    k = me()
+    on = ins("аллергия на кедр", "food", "allergies", person_id=k)
+    ins("говорить коротко", "communication", "talk", person_id=k)
+    ins("фриланс на полставки", "work", "current", person_id=k, category="💼 Работа")
+    # факты чужих полок, в которых есть слова темы: по слову темы они совпадением не считаются
+    ins("ужин с коллегами не любит обсуждать работу", "work", "dislikes", person_id=k, category="💼 Работа")
+    ins("общаться с заказчиком лучше письмами", "work", "skills", person_id=k, category="💼 Работа")
+    ins("не ест перед сном, сон важнее", "health", "sleep", person_id=k, category="🏥 Здоровье")
+    r = post({"query": q})
+    assert r.status_code == 200 and "also_found" not in r.json(), q
+    assert set(r.json()) == {"note", "owner", "blocks"}
+    if q == "придумай мне ужин":
+        assert ids(r) == [on]
+
+
+def test_block_has_at_most_ten_facts_the_best_first():
+    k = me()
+    ins("снимает квартиру", "home", "where", person_id=k)
+    for i in range(12):
+        ins(f"план {i}: переехать в Тучкоград", "work", "plans", person_id=k, category="💼 Работа")
+    best = ins("Тучкоград Тучкоград Тучкоград", "work", "plans", person_id=k, category="💼 Работа")
+    got = also(post({"query": "переезд в Тучкоград"}))
+    assert len(got) == 10 and got[0] == best and len(set(got)) == 10
+
+
+def test_the_block_does_not_repeat_the_shelf_and_other_subjects_are_out():
+    k = me()
+    friend = person("Маша Тестова", relation="friend")
+    on_shelf = ins("мечтает переехать в Тучкоград", "home", "where", person_id=k)
+    ins("Маша Тестова живёт в Тучкограде", "person", "lives", person_id=friend)
+    r = post({"query": "переезд в Тучкоград"})
+    assert on_shelf in ids(r) and also(r) == []              # на полке уже есть; чужая карточка в блок не идёт
+    assert "also_found" not in r.json()
+
+
+def test_the_block_obeys_the_same_closing_as_the_shelf(monkeypatch):
+    monkeypatch.setattr(route, "TrustedScope", TopicScope)
+    k = me()
+    ins("снимает квартиру", "home", "where", person_id=k, category="🏠 Быт")
+    hidden = ins("хочет переехать в Тучкоград ради работы", "work", "plans", person_id=k, category="💼 Работа")
+    ok = ins("после переезда в Тучкоград хочет завести кота", "interests", "general", person_id=k, category="🛒 Предпочтения")
+    monkeypatch.setattr(config, "mcp_memory_read_topics", "Быт,Предпочтения")
+    r = post({"query": "переезд в Тучкоград"})
+    assert hidden not in also(r) and also(r) == [ok]
+    with get_engine().begin() as c:                          # замочек владелицы закрывает и этот блок
+        c.execute(text("UPDATE memories SET locked = true WHERE id = :i"), {"i": ok})
+    assert "also_found" not in post({"query": "переезд в Тучкоград"}).json()
+
+
+def test_structured_section_read_leaves_the_rest_of_the_topic_to_the_block():
+    k = me()
+    where = ins("снимает квартиру", "home", "where", person_id=k)
+    habit = ins("после переезда в Тучкоград заведёт кота", "home", "habits", person_id=k)
+    r = post({"about": "я", "topic": "home", "section": "where", "query": "переезд в Тучкоград"})
+    assert ids(r) == [where] and also(r) == [habit]
+
+
+def test_a_named_person_has_no_block():
+    k = me()
+    friend = person("Маша Тестова", relation="friend")
+    ins("живёт в Тучкограде", "person", "lives", person_id=friend)
+    ins("хочет переехать в Тучкоград", "work", "plans", person_id=k, category="💼 Работа")
+    r = post({"about": "Маша Тестова", "query": "переезд в Тучкоград"})
+    assert r.status_code == 200 and "also_found" not in r.json()
+
+
 # ── bootstrap ────────────────────────────────────────────────────────────────────
 
 def test_bootstrap_shape_and_content():
