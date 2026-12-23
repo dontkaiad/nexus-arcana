@@ -69,6 +69,30 @@ def extract_asked_date(text: str, today: date) -> Optional[date]:
     return None
 
 
+# #498: «а попозже?», «а на следующий день?», «и где» — дополнения к прошлому вопросу: день берётся из памяти разговора.
+_FOLLOW_UP_RE = re.compile(
+    r"^\W*(а|и|ну)\b|попозже|позже|пораньше|раньше|следующ\w*\s+(?:день|сутки)|предыдущ\w*\s+день|тот\s+же\s+день|тогда",
+    re.IGNORECASE)
+_NEXT_DAY_RE = re.compile(r"следующ\w*\s+(?:день|сутки)|(?:дн[её]м|на\s+день)\s+позже", re.IGNORECASE)
+_PREV_DAY_RE = re.compile(r"предыдущ\w*\s+день|(?:дн[её]м|на\s+день)\s+раньше", re.IGNORECASE)
+# спрашивают не про тот же день: про всё сразу или про дату, которую правила не разбирают, — память не подставляем
+_NOT_SAME_DAY_RE = re.compile(
+    r"\bвообще\b|\bвс[её]\b|\bдруг(?:ой|ие|ую|их)\b|недел|выходн|через\s+\w+|\b\d{1,2}[./]\d{1,2}\b|\b\d{1,2}-?(?:го|е|ое)\b|"
+    r"\b\d{1,2}\s+(?:январ|феврал|март|апрел|ма[йя]|июн|июл|август|сентябр|октябр|ноябр|декабр)", re.IGNORECASE)
+
+
+def follow_up_day(text: str, today: date, remembered: Optional[date]) -> Optional[date]:
+    """День для реплики-дополнения по дню прошлого вопроса; None — память тут ни при чём."""
+    t = text or ""
+    if remembered is None or not _FOLLOW_UP_RE.search(t) or _NOT_SAME_DAY_RE.search(t):
+        return None
+    if _NEXT_DAY_RE.search(t):
+        remembered += timedelta(days=1)
+    elif _PREV_DAY_RE.search(t):
+        remembered -= timedelta(days=1)
+    return remembered if remembered >= today else None
+
+
 def slot_label(start: datetime, *, hours: float = 1.0) -> str:
     s = start.astimezone(MSK)
     e = s + timedelta(hours=hours)

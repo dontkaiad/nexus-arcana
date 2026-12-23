@@ -32,10 +32,10 @@ from core.booking.repo import (
 )
 from core.booking.slots import free_slots
 from core.config import config
-from zarya import scheduler
+from zarya import history, scheduler
 from zarya.formatting import (
     MSK, day_phrase, epoch, extract_asked_date, from_epoch, group_slots_by_day,
-    agenda_range, format_agenda, parse_quick_booking, slot_label, wants_agenda, wants_slots,
+    agenda_range, date_from_bot_reply, follow_up_day, format_agenda, parse_quick_booking, slot_label, wants_agenda, wants_slots,
 )
 
 logger = logging.getLogger("zarya.handlers")
@@ -91,6 +91,27 @@ class RoleMiddleware(BaseMiddleware):
             logger.warning("role resolve failed for %s: %s", tg_id, e)
             data["role"] = "guest"
         return await handler(event, data)
+
+
+# ── память разговора (#498) ─────────────────────────────────────────────────
+
+def _ids(msg) -> "tuple[Any, Any]":
+    return (getattr(getattr(msg, "chat", None), "id", None), getattr(getattr(msg, "from_user", None), "id", None))
+
+
+def _heard(msg, role: str) -> None:
+    """Реплика, обращённая к Заре. Повторный вызов на то же сообщение ничего не пишет."""
+    history.add(*_ids(msg), role, "user", getattr(msg, "text", None) or "", message_id=getattr(msg, "message_id", None))
+
+
+def _did(msg, role: str, what: str, *, topic: str = "", day: Optional[date] = None) -> None:
+    """Что она сделала без модели — одной строкой. msg — сообщение пользователя."""
+    history.add(*_ids(msg), role, "zarya", what, topic=topic, day=day)
+
+
+def _did_on_button(call, role: str, what: str) -> None:
+    history.add(getattr(getattr(call.message, "chat", None), "id", None),
+                getattr(getattr(call, "from_user", None), "id", None), role, "zarya", what)
 
 
 def _ctx_for(role: str) -> str:
@@ -223,10 +244,11 @@ async def on_purpose_text(msg: Message, role: str = "guest") -> None:
         await set_pending(msg.from_user.id, pending)
         await msg.answer("Текстом, пожалуйста — на что бронируешь? Например: «шашлыки».")
         return
+    _heard(msg, pending["role"])
     await _do_book(
         pending["ctx"], pending["ep"], pending["hours"], pending["role"],
         from_user=msg.from_user, chat_type=msg.chat.type, reply=msg.answer,
-        bot=msg.bot, purpose=purpose,
+        bot=msg.bot, purpose=purpose, chat_id=getattr(msg.chat, "id", None),
     )
 
 
@@ -290,6 +312,8 @@ async def on_booking_reply(msg: Message, booking_id: int, role: str = "guest", t
     except Exception as e:  # noqa: BLE001 — сообщение могло устареть / текст не изменился
         logger.info("booking #%s reply edit failed: %s", booking_id, e)
     await msg.answer("Дописала 💅")
+    _heard(msg, role)
+    _did(msg, role, f"дописала цель к брони на {when}")
     if not is_owner:
         await _notify_owner(
             f"⭐ <b>{html.escape(b2.requester_name)}</b> уточнил(а) цель · {when}\n💬 {html.escape(note)}",
@@ -329,6 +353,7 @@ def _trip_kb(block_id: int, task_id) -> InlineKeyboardMarkup:
 async def on_trip(msg: Message, role: str = "guest") -> None:
     if not _bot_addressed(msg):
         return
+    _heard(msg, role)
     today = datetime.now(MSK).date()
     try:
         trip = trip_mod.parse_trip(msg.text or "", today)
@@ -347,6 +372,7 @@ async def on_trip(msg: Message, role: str = "guest") -> None:
         f"✅ {again}Отъезд {trip.start:%d.%m}–{trip.end:%d.%m} ({trip.days} дн.): занято в букинге, слоты закрыла.\n"
         f"Напомню выбрать ситтера для котов {res.reminder.astimezone(MSK):%d.%m в %H:%M} МСК.",
         reply_markup=_trip_kb(res.block_id, res.task_id))
+    _did(msg, role, f"записала отъезд {trip.start:%d.%m}–{trip.end:%d.%m}")
 
 
 @router.callback_query(F.data.startswith("z:trip_cx:"))
@@ -372,6 +398,7 @@ async def on_trip_cancel(call: CallbackQuery, role: str = "guest") -> None:
                                      else "Уже отменено 💅")
     except Exception:  # noqa: BLE001 — сообщение могло устареть
         pass
+    _did_on_button(call, role, "отменила отъезд")
     await call.answer("Отменено" if (block_gone or task_gone) else "Уже отменено")
 
 
@@ -395,6 +422,7 @@ async def on_quick_booking(msg: Message, role: str = "guest") -> None:
     q = parse_quick_booking(msg.text or "", datetime.now(MSK).date())
     if q is None:
         return
+    _heard(msg, role)
     start = q.start()
     hours = q.hours or _QUICK_DEFAULT_HOURS
     if start <= datetime.now(timezone.utc):
@@ -427,6 +455,7 @@ async def on_quick_booking(msg: Message, role: str = "guest") -> None:
         )
         await msg.answer(f"✅ {slot_label(start, hours=hours)}{note_line}{warn}",
                          reply_markup=_cancel_kb(b.id))
+        _did(msg, role, f"записала встречу на {slot_label(start, hours=hours)}")
         return
     ep = str(epoch(start))
     if not q.note:  # друг: не хватает только повода — спрашиваем ровно его
@@ -435,11 +464,12 @@ async def on_quick_booking(msg: Message, role: str = "guest") -> None:
             f"Записываю на {slot_label(start, hours=hours)}. На что бронируешь? "
             "Одним сообщением — станет названием встречи (например: «шашлыки»)."
         )
+        _did(msg, role, "спросила, на что бронировать")
         return
     await _do_book(
         "friends", ep, hours, role,
         from_user=msg.from_user, chat_type=msg.chat.type, reply=msg.answer,
-        bot=msg.bot, purpose=q.note,
+        bot=msg.bot, purpose=q.note, chat_id=getattr(msg.chat, "id", None),
     )
 
 
@@ -471,6 +501,8 @@ async def cmd_start(msg: Message, command: CommandObject = None, role: str = "gu
             reply_markup=_login_kb(token),
         )
         return
+    _heard(msg, role)
+    _did(msg, role, "поздоровалась и рассказала, что умею")
     if role == "admin":
         await msg.answer(
             "⭐ Привет, это я! У Кай под контролем 💅\n\n"
@@ -491,6 +523,8 @@ async def cmd_start(msg: Message, command: CommandObject = None, role: str = "gu
 
 @router.message(Command("help"))
 async def cmd_help(msg: Message, role: str = "guest") -> None:
+    _heard(msg, role)
+    _did(msg, role, "показала, что умею и как записаться")
     if role == "admin":
         await msg.answer(
             "⭐ Вот что я умею:\n\n"
@@ -526,7 +560,7 @@ async def cmd_help(msg: Message, role: str = "guest") -> None:
 
 # ── show slots ──────────────────────────────────────────────────────────────
 
-async def _show_slots(msg: Message, role: str) -> None:
+async def _show_slots(msg: Message, role: str, model_day: Optional[date] = None) -> None:
     uid = await _owner_user_id()
     if not uid:
         await msg.answer("Так, минутку — данные Кай сейчас недоступны. Загляни чуть позже 💅")
@@ -536,7 +570,11 @@ async def _show_slots(msg: Message, role: str) -> None:
     # #235: «есть слоты на вторник» раньше игнорировался — отдавала общий
     # список на _SLOT_DAYS дней вперёд, даже если вторник туда не попадал.
     # Явно назван день → отвечаем прямо про него (да/нет), без общего дампа.
-    asked = extract_asked_date(msg.text or "", today)
+    # #498: дополнение («а попозже?») берёт день из памяти, и только потом — из ответа модели.
+    asked = (extract_asked_date(msg.text or "", today)
+             or follow_up_day(msg.text or "", today, history.last_day(*_ids(msg), role, "slots"))
+             or model_day)
+    _heard(msg, role)
     if asked is not None:
         await _show_slots_for_day(msg, role, ctx, uid, asked)
         return
@@ -545,6 +583,7 @@ async def _show_slots(msg: Message, role: str) -> None:
     # писан под голые datetime — .astimezone() падал с AttributeError. Раньше
     # сюда просто никогда не доходило (identity_repo падал раньше, #228).
     slots = [s.start for s in await free_slots(uid, ctx, day_from=today, day_to=today + timedelta(days=_SLOT_DAYS))]
+    _did(msg, role, "показала список свободных окон" if slots else "ответила, что свободных окон нет", topic="slots")
     if not slots:
         # gib the opaque busy view as a fallback so the answer isn't empty
         now = datetime.now(timezone.utc)
@@ -576,6 +615,7 @@ async def _show_slots_for_day(msg: Message, role: str, ctx: str, uid: str, asked
     """#235: спросили про конкретный день — прямой да/нет, без общего дампа."""
     when = f"{day_phrase(asked)} ({asked:%d.%m})"
     slots = [s.start for s in await free_slots(uid, ctx, day_from=asked, day_to=asked)]
+    _did(msg, role, f"показала окна {when}" if slots else f"ответила, что {when} всё занято", topic="slots", day=asked)
     if not slots:
         await msg.answer(f"Не, {when} не выйдет — плотно занята 💅")
         return
@@ -601,7 +641,7 @@ def _is_agenda(message: Message, role: str = "guest") -> bool:
     return not text.lstrip().startswith("/") and wants_agenda(text)
 
 
-async def _show_agenda(msg: Message) -> None:
+async def _show_agenda(msg: Message, model_day: Optional[date] = None) -> None:
     from core.booking.agenda import day_agenda
     uid = await _owner_user_id()
     if not uid:
@@ -613,7 +653,17 @@ async def _show_agenda(msg: Message) -> None:
     reply_text = ""
     if reply and getattr(reply, "from_user", None) and reply.from_user.id == getattr(msg.bot, "id", None):
         reply_text = reply.text or ""
-    day_from, day_to = agenda_range(msg.text or "", today, reply_text)
+    text = msg.text or ""
+    day_from, day_to = agenda_range(text, today, reply_text)
+    if day_from == day_to and extract_asked_date(text, today) is None and date_from_bot_reply(reply_text, today) is None:
+        day = follow_up_day(text, today, history.last_day(*_ids(msg), "admin", "agenda")) or model_day
+        if day:
+            day_from = day_to = day
+    _heard(msg, "admin")
+    # в память идут только даты: названия дел там не хранятся
+    one_day = day_from == day_to
+    _did(msg, "admin", f"показала дела на {day_from:%d.%m}" if one_day else f"показала дела с {day_from:%d.%m} по {day_to:%d.%m}",
+         topic="agenda", day=day_from if one_day else None)
     items = await day_agenda(uid, day_from, day_to)
     await msg.answer(format_agenda(items, day_from, day_to, today))
 
@@ -650,11 +700,13 @@ async def on_slot(call: CallbackQuery, role: str = "guest") -> None:
             f"Отлично! На сколько часов тебя занять? ({slot_label(from_epoch(ep))})",
             reply_markup=InlineKeyboardMarkup(inline_keyboard=rows),
         )
+        _did_on_button(call, role, "спросила, на сколько часов записать")
     else:
         await _do_book(
             ctx, ep, 1.0, role,
             from_user=call.from_user, chat_type=call.message.chat.type,
             reply=call.message.edit_text, bot=call.bot,
+            chat_id=getattr(call.message.chat, "id", None),
         )
     await call.answer()
 
@@ -674,12 +726,13 @@ async def on_book(call: CallbackQuery, role: str = "guest") -> None:
             "На что бронируешь? Опиши коротко одним сообщением — станет "
             "названием встречи у Кай (например: «шашлыки», «созвон по проекту», «др у Ромы»)."
         )
+        _did_on_button(call, role, "спросила, на что бронировать")
         await call.answer()
         return
     await _do_book(
         ctx, ep, hours, role,
         from_user=call.from_user, chat_type=call.message.chat.type,
-        reply=call.message.edit_text, bot=call.bot,
+        reply=call.message.edit_text, bot=call.bot, chat_id=getattr(call.message.chat, "id", None),
     )
     await call.answer()
 
@@ -692,7 +745,7 @@ async def _ask_purpose(tg_id: int, ctx: str, ep: str, hours: float, role: str, c
 
 
 async def _do_book(ctx: str, ep: str, hours: float, role: str, *,
-                    from_user, chat_type: str, reply, bot, purpose: str = "") -> None:
+                    from_user, chat_type: str, reply, bot, purpose: str = "", chat_id=None) -> None:
     uid = await _owner_user_id()
     start = from_epoch(ep)
     end = start + timedelta(hours=hours)
@@ -702,6 +755,7 @@ async def _do_book(ctx: str, ep: str, hours: float, role: str, *,
     clash = await busy_intervals(uid, start, end)
     if any(iv.overlaps(start, end) for iv in clash):
         await reply("Слот только что увели из-под носа. Спроси окна ещё раз — /slots 💅")
+        history.add(chat_id, getattr(from_user, "id", None), role, "zarya", "ответила, что выбранный слот уже заняли")
         return
 
     status = "confirmed" if ctx == "friends" else "pending"
@@ -716,6 +770,8 @@ async def _do_book(ctx: str, ep: str, hours: float, role: str, *,
         source="tg_group" if chat_type in ("group", "supergroup") else "tg_dm",
     )
     when = slot_label(start, hours=hours)
+    history.add(chat_id, getattr(from_user, "id", None), role, "zarya",
+                f"записала встречу на {when}" if status == "confirmed" else f"отправила заявку на {when}")
     in_group = chat_type in ("group", "supergroup")
     purpose_line = f"\n💬 {purpose}" if purpose else ""
     if status == "confirmed":
@@ -755,6 +811,8 @@ async def cmd_requests(msg: Message, role: str = "guest") -> None:
         return
     uid = await _owner_user_id()
     pend = await list_bookings(uid or "", statuses=("pending",), upcoming_only=True)
+    _heard(msg, role)
+    _did(msg, role, "показала заявки на подтверждение")
     if not pend:
         await msg.answer("Заявок на подтверждение нет ✨")
         return
@@ -782,6 +840,7 @@ async def on_approve(call: CallbackQuery, role: str = "guest") -> None:
     when = slot_label(b.start_at, hours=b.hours or 1)
     await call.message.edit_text(f"✅ #{b.id} подтверждена — {b.requester_name} · {when}")
     await _confirm_flow(b, call.bot)
+    _did_on_button(call, role, f"подтвердила заявку на {when}")
     await _dm(
         call.bot, b.requester_tg_id or 0,
         f"✅ Кай подтвердила твою запись: {when} (МСК).\n"
@@ -800,6 +859,7 @@ async def on_reject(call: CallbackQuery, role: str = "guest") -> None:
     await call.message.edit_text(f"❌ #{b.id} отклонена — {b.requester_name}")
     if b:
         when = slot_label(b.start_at, hours=b.hours or 1)
+        _did_on_button(call, role, f"отклонила заявку на {when}")
         await _dm(
             call.bot, b.requester_tg_id or 0,
             f"К сожалению, {when} не выйдет 🙏\nПосмотри другие окна: /slots",
@@ -840,6 +900,7 @@ async def on_cancel(call: CallbackQuery, role: str = "guest", tg_id: int = 0) ->
         await _notify_owner(
             f"❌ <b>{b.requester_name}</b> отменил(а) бронь · {when}", bot=call.bot
         )
+    _did_on_button(call, role, f"отменила бронь на {when}")
     await call.answer("Отменено")
 
 
@@ -872,6 +933,8 @@ async def cmd_bookings(msg: Message, role: str = "guest") -> None:
         return
     uid = await _owner_user_id()
     up = await list_bookings(uid or "", statuses=("confirmed",), upcoming_only=True)
+    _heard(msg, role)
+    _did(msg, role, "показала подтверждённые встречи")
     if not up:
         await msg.answer("Подтверждённых встреч впереди нет ✨")
         return
@@ -922,20 +985,22 @@ async def on_unrecognized(msg: Message, role: str = "guest") -> None:
     if role == "admin" and not text.lstrip().startswith("/") and trip_mod.has_trip_verb(text):
         await msg.answer(_TRIP_HINT)
         return
+    past = history.recent(*_ids(msg), role)      # прошлые реплики — до того, как добавить текущую
+    _heard(msg, role)
     try:
         from zarya.classifier import classify_zarya
-        result = await classify_zarya(msg.text or "", role=role)
+        result = await classify_zarya(text, role=role, history=past)
     except Exception as e:
-        logger.warning("zarya classify failed: %s", e)
+        logger.warning("zarya classify failed (%s)", type(e).__name__)
         result = {"intent": "chat", "reply": ""}
 
     if result["intent"] == "agenda" and role == "admin":
-        await _show_agenda(msg)
+        await _show_agenda(msg, model_day=result.get("day"))
     elif result["intent"] == "slots":
-        await _show_slots(msg, role)
+        await _show_slots(msg, role, model_day=result.get("day"))
     elif result["intent"] == "help":
         await cmd_help(msg, role=role)
-    elif result["reply"]:
-        await msg.answer(result["reply"])
     else:
-        await msg.answer("Не поняла 💅 Спроси «когда у Кай окно» или напиши /help — покажу что умею.")
+        reply = result["reply"] or "Не уловила 💅 Тебе свободные окна показать или рассказать, что я умею (/help)?"
+        await msg.answer(reply)
+        _did(msg, role, reply)
