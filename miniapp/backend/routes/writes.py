@@ -1294,6 +1294,57 @@ async def arcana_work_postpone(
     return {"ok": True, "new_date": new_date.isoformat()}
 
 
+class WorkEditBody(BaseModel):
+    """The tiles of a work: what was pressed, nothing else."""
+    date: Optional[str] = None           # YYYY-MM-DD
+    deadline_time: Optional[str] = None  # HH:MM
+    cat: Optional[str] = None
+    prio: Optional[str] = None           # 🔴 🟡 ⚪
+
+
+@router.post("/arcana/works/{work_id}/edit")
+async def arcana_work_edit(
+    work_id: str,
+    body: WorkEditBody,
+    tg_id: int = Depends(current_user_id),
+) -> dict[str, Any]:
+    user_id = (await get_user_id(tg_id)) or ""
+    owned = await _works_pg_repo.list_all(user_id) if user_id else []
+    w = next((x for x in owned if str(x.id) == str(work_id)), None)
+    if not w:
+        raise HTTPException(status_code=404, detail="work not found")
+    _, tz_offset = await today_user_tz(tg_id)
+    tz = timezone(timedelta(hours=int(tz_offset)))
+
+    fields: dict = {}
+    if body.cat:
+        fields["category"] = body.cat
+    if body.prio:
+        if body.prio not in _WORK_PRIO_LABEL:
+            raise HTTPException(status_code=400, detail="invalid priority")
+        fields["priority"] = _WORK_PRIO_LABEL[body.prio]
+    moment: Optional[datetime] = None
+    if body.date or body.deadline_time:
+        current = w.deadline_dt.astimezone(tz) if w.deadline_dt else None
+        day = body.date or (current.strftime("%Y-%m-%d") if current else "")
+        time = body.deadline_time or (current.strftime("%H:%M") if current else "00:00")
+        try:
+            moment = datetime.strptime(f"{day} {time}", "%Y-%m-%d %H:%M").replace(tzinfo=tz)
+        except ValueError:
+            raise HTTPException(status_code=400, detail="invalid date or time")
+        fields["deadline"] = f"{day} {time}"
+    if not fields:
+        return {"ok": True, "noop": True}
+
+    if not await _works_pg_repo.set_props(work_id, tz_offset=int(tz_offset), **fields):
+        raise HTTPException(status_code=500, detail="failed to update work")
+    # a work with a reminder is reminded at its new moment; the jobs themselves are re-armed by the Arcana process
+    if moment and w.reminder_dt and body.deadline_time:
+        await _works_pg_repo.set_reminder(work_id, moment)
+    await notify_user(tg_id, f"✏️ Изменила: <b>{_esc(w.title)}</b>", bot="arcana")
+    return {"ok": True}
+
+
 class WorkDurationBody(BaseModel):
     duration_min: Optional[int] = Field(default=None, ge=1, le=1440)   # None — снять длительность
 

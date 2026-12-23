@@ -2,6 +2,7 @@ import './newdesign.css'
 import './shell/shell.css'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { apiPost } from "./api";
+import { act } from "./data/act.js";
 import { load, patch, useData } from "./data/store.js";
 import { B } from "./theme.js";
 import { Sky } from "./sky/Sky.jsx";
@@ -10,9 +11,9 @@ import { onOwnerOffset, ownerOffset, rememberOwnerOffset } from "./sky/ownerCloc
 import { applyTokens, palette, theme } from "./tokens.js";
 import { useOfflineQueue } from "./hooks/useOfflineQueue.js";
 import { Sheet } from "./ui/primitives.jsx";
-import { TaskSheet } from "./nexus/TaskSheet.jsx";
+import { TaskCard } from "./shell/TaskCard.jsx";
+import { Toast } from "./shell/Toast.jsx";
 import { GrimoireDetail } from "./arcana/GrimoireDetail.jsx";
-import { WorkSheet } from "./arcana/WorkSheet.jsx";
 import { SessionDetail } from "./arcana/SessionDetail.jsx";
 import { RitualDetail } from "./arcana/RitualDetail.jsx";
 import { ClientDetail } from "./arcana/ClientDetail.jsx";
@@ -21,7 +22,7 @@ import { AdhdSheet } from "./sheets/Profile.jsx";
 import { FAB_TITLE, QuickForm } from "./sheets/QuickForm.jsx";
 import { Header } from "./shell/Header.jsx";
 import { StreakCard } from "./shell/StreakCard.jsx";
-import { Plan, Subtasks } from "./shell/Plan.jsx";
+import { Plan } from "./shell/Plan.jsx";
 import { Strip, Waiting } from "./shell/Waiting.jsx";
 import { Line } from "./shell/Line.jsx";
 import { Brain, Rail } from "./shell/Brain.jsx";
@@ -148,11 +149,9 @@ function AppShell() {
   const today = day?.date;
   const snoozed = later.day === today ? later.keys : readSnoozed(today);
   const [gone, setGone] = useState([]);          // answered in this visit
-  const [failed, setFailed] = useState("");
   const cards = (day?.waiting || []).filter((c) => !gone.includes(c.key) && !snoozed.includes(c.key));
 
   const answer = async (card, action) => {
-    setFailed("");
     if (!action.path) {
       const keys = [...snoozed, card.key];
       try { localStorage.setItem(SNOOZE, JSON.stringify({ day: today, keys })); } catch { /* приватный режим */ }
@@ -160,15 +159,7 @@ function AppShell() {
       return;
     }
     setGone((g) => [...g, card.key]);
-    try {
-      await apiPost(action.path, action.body);
-    } catch (e) {
-      if (!e.queued) {
-        setGone((g) => g.filter((k) => k !== card.key));
-        setFailed("Ответ не сохранился, попробуй ещё раз");
-        return;
-      }
-    }
+    if (!await act(action.path, action.body)) { setGone((g) => g.filter((k) => k !== card.key)); return; }
     reload();
   };
 
@@ -179,17 +170,9 @@ function AppShell() {
   const closeStreak = useCallback(() => setStreakOpen(false), []);
 
   const send = async (path, change) => {
-    setFailed("");
-    patch(dayPath, change);
-    try {
-      await apiPost(path);
-    } catch (e) {
-      if (!e.queued) setFailed("Не сохранилось, попробуй ещё раз");
-      load(dayPath);
-      return false;
-    }
-    reload();
-    return true;
+    const saved = await act(path, undefined, [[dayPath, change]]);
+    if (saved) reload();
+    return !!saved;
   };
   const toggle = async (item) => {
     const done = !item.done;
@@ -291,15 +274,12 @@ function AppShell() {
   const detail = () => {
     const x = open?.payload;
     if (!x) return null;
-    if (open.type === "task") {
+    if (open.type === "task" || open.type === "work") {
       return (
-        <TaskSheet s={sky} key={x.id} onClose={back} onClosed={(id) => setTaskClosedSig({ id, ts: Date.now() })}
-          task={{ ...x, status: x.status || (x.done ? "done" : "not_started"), rpt: x.rpt || x.repeat }} />
+        <TaskCard s={sky} key={x.id || x.payload?.id} type={open.type} payload={x} item={plan.find((p) => p.id === x.id)}
+          today={today} planTimes={plan.map((p) => p.time)} dayPath={dayPath} onClose={back}
+          onClosed={(id) => setTaskClosedSig({ id, ts: Date.now() })} />
       );
-    }
-    if (open.type === "work") {
-      const work = x.payload || { id: x.id, title: x.title, category: x.cat, priority: x.prio, deadline: x.date, subtasks: (x.subtasks || []).map((y) => ({ id: y.id, name: y.title, done: y.done })) };
-      return <WorkSheet s={sky} key={work.id} work={work} onClose={back} />;
     }
     if (open.type === "session") return <SessionDetail s={sky} id={x.id} slug={x.slug || x.id} />;
     return null;
@@ -392,7 +372,6 @@ function AppShell() {
           </header>
 
           <main ref={contentRef} className="app-content">
-            {failed && <p className="line-error" role="alert">{failed}</p>}
             {screen}
           </main>
         </div>
@@ -408,7 +387,7 @@ function AppShell() {
         )}
       </div>
 
-      <Sheet s={sky} open={!!open && !inPanel} onClose={closeSheet} title={sheetTitle}>
+      <Sheet s={sky} managed open={!!open && !inPanel} onClose={closeSheet} title={sheetTitle}>
         {["task", "work", "session"].includes(open?.type) && detail()}
         {open?.type === "adhd" && <AdhdSheet s={sky} open />}
         {open?.type === "client" && open.payload?.id && (
@@ -422,6 +401,7 @@ function AppShell() {
         )}
       </Sheet>
 
+      <Toast />
       {streakOpen && day?.streak && <StreakCard streak={day.streak} onClose={closeStreak} />}
     </div>
   );

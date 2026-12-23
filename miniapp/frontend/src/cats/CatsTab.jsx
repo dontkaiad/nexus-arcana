@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react'
+import { useBackLayer } from '../shell/layers.js'
 import { Header } from '../people/PersonCard'
 import { Btn, Chip, Note } from '../people/parts'
 import { fs, plural, redText } from '../people/ui'
@@ -18,6 +19,7 @@ export default function CatsTab({ s, Sheet, onClose, onChanged, inline, initialI
   const [err, setErr] = useState('')
   const [tick, setTick] = useState(0)
   const [creating, setCreating] = useState(false)
+  useBackLayer(view.name !== 'list', () => back())
 
   useEffect(() => {
     if (view.name !== 'list') return undefined

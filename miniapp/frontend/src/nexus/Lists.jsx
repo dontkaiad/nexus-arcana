@@ -8,6 +8,7 @@ import { T, fs } from "../theme.js";
 import { groupByCat, groupByField } from "../helpers.js";
 import { Chk, Empty, ErrorBox, Glass, Pill, PrioDot, Sheet } from "../ui/primitives.jsx";
 import { BuyItemRow, ChecklistAddSheet, ListItemSheet, SearchInput } from "../ui/lists.jsx";
+import { notify } from "../data/notice.js";
 
 // ═══════════════════════════════════════════════════════════════
 // NEXUS — LISTS
@@ -122,7 +123,7 @@ export function NxLists({ s, initialTab = "buy" }) {
         return next;
       });
       const detail = e?.detail || e?.message || "";
-      alert(detail ? `Не удалось отметить: ${detail}` : "Не удалось отметить");
+      notify(detail ? `Не удалось отметить: ${detail}` : "Не удалось отметить");
     }
   };
 

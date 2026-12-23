@@ -9,6 +9,7 @@ import { T, fs } from "../theme.js";
 import { ActionRow, Empty, ErrorBox, Glass, Pill, Sheet } from "../ui/primitives.jsx";
 import { Input, SubmitBtn } from "../ui/forms.jsx";
 import { BuyItemRow, ListItemSheet, SearchInput } from "../ui/lists.jsx";
+import { notify } from "../data/notice.js";
 
 // ═══════════════════════════════════════════════════════════════
 // ARCANA — RITUALS
@@ -57,7 +58,7 @@ function ArArcanaPurchases({ s }) {
     try {
       await apiPost("/api/lists", { type: "buy", bot: "arcana", name: name.trim() });
       setName(""); setAddOpen(false); refetch();
-    } catch (e) { alert("Не получилось: " + e.message); }
+    } catch (e) { notify("Не получилось: " + e.message); }
     finally { setBusy(false); }
   };
 
@@ -294,11 +295,11 @@ function InventoryAddSheet({ s, onClose, onAdded }) {
       });
       if (!r.ok) {
         const err = await r.json().catch(() => ({}));
-        alert("Не получилось: " + (err.detail || r.status));
+        notify("Не получилось: " + (err.detail || r.status));
         return;
       }
       onAdded?.();
-    } catch (e) { alert("Ошибка: " + e.message); }
+    } catch (e) { notify("Ошибка: " + e.message); }
     finally { setBusy(false); }
   };
 
@@ -380,7 +381,7 @@ function InventoryItemSheet({ s, item, onClose, onChanged }) {
         expires: expires || "",
       });
       onChanged?.();
-    } catch (e) { alert("Не получилось: " + e.message); }
+    } catch (e) { notify("Не получилось: " + e.message); }
     finally { setBusy(null); }
   };
 
@@ -395,7 +396,7 @@ function InventoryItemSheet({ s, item, onClose, onChanged }) {
       );
       purchaseKeyRef.current = null;
       onChanged?.();
-    } catch (e) { alert("Не получилось: " + e.message); }
+    } catch (e) { notify("Не получилось: " + e.message); }
     finally { setBusy(null); }
   };
 
@@ -406,7 +407,7 @@ function InventoryItemSheet({ s, item, onClose, onChanged }) {
       const add = confirm("Добавить в Покупки?");
       await call(`/api/arcana/inventory/${item.id}/depleted`, "POST", { add_to_buy: add });
       onChanged?.();
-    } catch (e) { alert("Не получилось: " + e.message); }
+    } catch (e) { notify("Не получилось: " + e.message); }
     finally { setBusy(null); }
   };
 

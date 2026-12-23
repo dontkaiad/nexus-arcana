@@ -1,9 +1,10 @@
-// One cache for what the shell shows. A refresh runs behind the data already on screen: it never blanks it.
+// One cache for everything that is shown. A refresh runs behind the data already on screen: it never blanks it.
+// Any change sent to the server refreshes what is on screen, so a thing looks the same everywhere.
 import { useCallback, useEffect, useSyncExternalStore } from 'react'
-import { apiGet } from '../api'
+import { apiGet, onChanged } from '../api'
 
 const entries = new Map()
-const EMPTY = { data: null, error: null }
+const EMPTY = { data: null, error: null, pending: true }
 
 const entry = (path) => {
   let e = entries.get(path)
@@ -16,20 +17,27 @@ export function load(path) {
   const e = entry(path)
   const run = ++e.run
   return apiGet(path).then(
-    (data) => { if (run === e.run) set(e, { data, error: null }) },
-    (error) => { if (run === e.run) set(e, { data: e.snap.data, error }) },
+    (data) => { if (run === e.run) set(e, { data, error: null, pending: false }) },
+    (error) => { if (run === e.run) set(e, { data: e.snap.data, error, pending: false }) },
   )
 }
 
-// change what is shown before the server has answered; the next load brings the truth
+// change what is shown before the server has answered; returns the way back
 export function patch(path, change) {
   const e = entry(path)
-  if (!e.snap.data) return
+  if (!e.snap.data) return () => {}
+  const before = e.snap
   e.run++                     // an answer already on the way is older than this change
-  set(e, { ...e.snap, data: change(e.snap.data) })
+  set(e, { ...before, data: change(before.data) })
+  return () => { e.run++; set(e, before) }
 }
 
-export function useData(path) {
+export function refreshShown() {
+  for (const [path, e] of entries) if (e.listeners.size) load(path)
+}
+onChanged(refreshShown)
+
+export function useData(path, auto = true) {
   const subscribe = useCallback((f) => {
     if (!path) return () => {}
     const e = entry(path)
@@ -37,6 +45,6 @@ export function useData(path) {
     return () => e.listeners.delete(f)
   }, [path])
   const snap = useSyncExternalStore(subscribe, () => (path ? entry(path).snap : EMPTY))
-  useEffect(() => { if (path) load(path) }, [path])
+  useEffect(() => { if (auto && path) load(path) }, [path, auto])
   return { ...snap, refresh: useCallback(() => path && load(path), [path]) }
 }

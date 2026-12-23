@@ -4,6 +4,7 @@ import { useApi } from "../hooks/useApi";
 import { apiPost } from "../api";
 import { T, fs } from "../theme.js";
 import { Bar, Empty, ErrorBox, Glass, Pill, PrioDot } from "../ui/primitives.jsx";
+import { notify } from "../data/notice.js";
 
 // ═══════════════════════════════════════════════════════════════
 // ARCANA — WORK (работы)
@@ -30,14 +31,8 @@ export function ArWork({ s, openWork }) {
   const toggleExpand = (id) => setExpanded((e) => ({ ...e, [id]: !e[id] }));
   const toggleSub = async (subId) => {
     setSubOverrides((o) => ({ ...o, [subId]: !o[subId] }));
-    try {
-      const initData =
-        window.Telegram?.WebApp?.initData || import.meta.env.VITE_DEV_INIT_DATA || "";
-      await fetch(`/api/lists/${subId}/done`, {
-        method: "POST",
-        headers: { "X-Telegram-Init-Data": initData },
-      });
-    } catch (_) { /* оптимистично */ }
+    try { await apiPost(`/api/lists/${subId}/done`); }
+    catch (e) { if (!e.queued) { setSubOverrides((o) => ({ ...o, [subId]: !o[subId] })); notify("Не получилось отметить"); } }
   };
 
   if (view === "checklists") {

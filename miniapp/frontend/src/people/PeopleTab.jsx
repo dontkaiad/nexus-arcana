@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react'
+import { useBackLayer } from '../shell/layers.js'
 import { Search, X } from 'lucide-react'
 import PersonCard, { Header } from './PersonCard'
 import ReviewMode from './ReviewMode'
@@ -30,6 +31,7 @@ export default function PeopleTab({ s, Sheet, onClose, onChanged, inline, initia
   const [err, setErr] = useState('')
   const [tick, setTick] = useState(0)
   const [creating, setCreating] = useState(false)
+  useBackLayer(view.name !== 'list', () => { setView({ name: 'list' }); refresh() })
 
   useEffect(() => { const t = setTimeout(() => setDq(q.trim()), 250); return () => clearTimeout(t) }, [q])
 

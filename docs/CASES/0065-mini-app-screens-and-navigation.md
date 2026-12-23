@@ -3,7 +3,7 @@
 - **Status:** Accepted
 - **Date:** 2026-12-24
 - **Relates to:** epic #487, #497, ADR-0064
-- **Code:** `miniapp/frontend/src/shell/`, `miniapp/frontend/src/data/store.js`, `miniapp/backend/routes/shell.py`
+- **Code:** `miniapp/frontend/src/shell/`, `miniapp/frontend/src/data/`, `miniapp/frontend/e2e/`, `miniapp/backend/routes/shell.py`
 
 ## Context
 
@@ -22,6 +22,11 @@ already existed and work.
    Telegram's button are one `popstate`: the window closes first, then the section, then the screen.
 4. **The first screen asks for its own small answers** (`/api/day`, `/api/sections`, `/api/search-index`), all through the
    existing repos. No model call: the one line is parsed by two regular expressions (a time and a day).
+
+5. **One cache for what is shown** (`data/store.js`, `useApi` reads through it). Data on screen stays while it is asked
+   again; every accepted write re-asks what is on screen, so a task looks the same in the plan, the list and the card. A
+   change is shown at once, taken back on refusal and offered again (`data/act.js`).
+6. **The screens are tested in a real browser** at 1440 and 360 px (`e2e/`), with the API invented by `e2e/mock.mjs`.
 
 ## Rejected
 

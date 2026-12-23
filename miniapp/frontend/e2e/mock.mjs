@@ -100,7 +100,17 @@ export async function mockApi(page, data = makeData(), rules = {}) {
       return json({ ok: true, id: task.id })
     }
     if (path === '/api/arcana/sessions') return json({ sessions: [['Три карты на работу', 'Марина'], ['Расклад на месяц', 'Личный'], ['Да или нет', 'Олег']].map(([title, client], i) => ({ slug: `s${i}`, id: String(i), ru_title: title, client, first_date: '2026-12-21', status: 'wait' })) })
-    if (path === '/api/categories') return json({ categories: [] })
+    m = path.match(/^\/api\/(tasks|arcana\/works)\/([^/]+)\/edit$/)
+    if (m && method === 'POST') {
+      for (const x of [...data.nexus.plan, ...data.arcana.plan]) {
+        if (x.id !== m[2]) continue
+        if (body.deadline_time) x.time = body.deadline_time
+        if (body.prio) x.prio = body.prio
+        if (body.cat) x.cat = body.cat
+      }
+      return json({ ok: true })
+    }
+    if (path === '/api/categories') return json({ categories: url.searchParams.get('type') === 'work' ? ['🃏 Расклад', '✨ Ритуал'] : ['🏠 Быт', '🐾 Коты'] })
     return method === 'GET' ? route.fulfill({ status: 404, json: {} }) : json({ ok: true })
   })
   await page.route(/telegram\.org/, (r) => r.fulfill({ body: '', contentType: 'application/javascript' }))

@@ -1,5 +1,5 @@
 /* The screens of the living-sky reference (_design_refs/living-sky.html): header, cards, the phone's menu, the computer's layout. */
-.app-shell button, .streak-veil button { font: inherit; color: inherit; background: none; border: 0; padding: 0; text-align: left; cursor: pointer;
+.app-shell button, .streak-veil button, .task-card button { font: inherit; color: inherit; background: none; border: 0; padding: 0; text-align: left; cursor: pointer;
   -webkit-tap-highlight-color: transparent; }
 .app-shell :focus-visible { outline: 2px solid var(--acc); outline-offset: 3px; border-radius: 12px; }
 
@@ -55,12 +55,12 @@
 .dr time { display: block; width: 54px; flex: none; font-weight: 600; font-size: 17px; color: var(--acc); font-variant-numeric: tabular-nums; }
 .app-shell .when { align-self: stretch; display: flex; align-items: center; min-height: 44px; }
 .dr.done b { text-decoration: line-through; opacity: .62; }
-.app-shell .ck { width: 44px; height: 44px; margin: -4px -8px -4px 0; display: grid; place-items: center; flex: none; }
+.app-shell .ck, .task-card .ck { width: 44px; height: 44px; margin: -4px -8px -4px 0; display: grid; place-items: center; flex: none; }
 .ck i { width: 26px; height: 26px; border-radius: 9px; border: 2px solid var(--acc); display: grid; place-items: center; transition: .25s; }
 .ck[aria-pressed=true] i { background: var(--acc); transform: scale(1.06); }
 .ck i::after { content: ""; width: 11px; height: 6px; border: solid var(--on); border-width: 0 0 2.4px 2.4px; transform: rotate(-45deg) translate(1px,-1px); opacity: 0; }
 .ck[aria-pressed=true] i::after { opacity: 1; }
-.app-shell .ck:disabled { cursor: default; }
+.app-shell .ck:disabled, .task-card .ck:disabled { cursor: default; }
 .subs { padding: 0 0 8px 66px; display: grid; gap: 2px; }
 .subs .dr { min-height: 44px; padding: 0; }
 .subs .dr b { font-size: 17px; font-weight: 400; }
@@ -88,7 +88,7 @@
 .kinds > span { font-size: 14px; color: var(--soft); font-weight: 600; }
 .kinds.on-sky { padding: 0 4px; }
 .kinds.on-sky > span { color: #fff; text-shadow: 0 1px 10px rgba(0,20,30,.7); }
-.app-shell .chip { min-height: 44px; padding: 0 16px; border-radius: 22px; font-weight: 600; font-size: 15px; background: rgba(var(--g), .62); box-shadow: inset 0 0 0 1px var(--line); }
+.app-shell .chip, .task-card .chip { min-height: 44px; padding: 0 16px; border-radius: 22px; font-weight: 600; font-size: 15px; background: rgba(var(--g), .62); box-shadow: inset 0 0 0 1px var(--line); }
 
 /* ── the phone's menu ── */
 .app-shell .app-nav.glass { left: 50%; right: auto; transform: translateX(-50%); width: min(320px, calc(100% - 60px)); gap: 4px; padding: 5px;
@@ -112,6 +112,23 @@
 .skeleton i + i { margin-top: 14px; width: 74%; }
 .skeleton i + i + i { width: 52%; }
 @keyframes breathe { 50% { opacity: .35; } }
+
+/* ── the tiles of a task ── */
+.task-card { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+.task-card p { margin: 0; }
+.task-card small { font-size: 15px; color: var(--soft); }
+.pick > small { display: block; margin-bottom: 6px; }
+.pick > div:not(.subs) { display: flex; flex-wrap: wrap; gap: 8px; }
+.pick .subs { padding-left: 0; }
+.pick .subs .ck { order: 0; }
+.task-card .chip[aria-pressed=true] { background: var(--acc); color: var(--on); box-shadow: none; }
+.task-card .chip.more { justify-self: start; }
+
+/* ── what went wrong ── */
+.toast { position: fixed; z-index: 45; left: 50%; transform: translateX(-50%); bottom: calc(92px + env(safe-area-inset-bottom));
+  display: flex; align-items: center; gap: 12px; width: max-content; max-width: calc(100% - 28px); padding: 6px 8px 6px 16px; border-radius: 16px;
+  background: rgba(60,10,10,.92); color: #fff; font-weight: 600; font-size: 15px; }
+.app-shell-root .toast button { font: inherit; color: #fff; border: 0; cursor: pointer; min-width: 40px; min-height: 40px; padding: 0 10px; border-radius: 12px; background: rgba(255,255,255,.16); }
 
 /* ── the golden card ── */
 .streak-veil { position: fixed; inset: 0; z-index: 40; display: grid; place-items: center; padding: 24px; background: rgba(4,34,38,.78); }
@@ -165,6 +182,8 @@
   .drop .kinds { padding-top: 8px; border-top: 1px solid var(--line); }
   .drop .hint + .kinds { border-top: 0; }
   .app-shell .drop .chip { min-height: 36px; padding: 0 13px; }
+  .app-shell .panel .chip { min-height: 36px; padding: 0 13px; }
+  .toast { bottom: 24px; }
   .line .line-error { margin-top: 8px; }
 
   .app-shell .glass.strip { display: flex; align-items: center; gap: 12px; width: 100%; height: 50px; padding: 0 18px; border-radius: 18px; }

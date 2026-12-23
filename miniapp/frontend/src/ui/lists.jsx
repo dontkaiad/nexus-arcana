@@ -7,6 +7,7 @@ import { Search } from "lucide-react";
 import { B, fs } from "../theme.js";
 import { Chk, Glass, PillSelect } from "./primitives.jsx";
 import { Input, SubmitBtn } from "./forms.jsx";
+import { notify } from "../data/notice.js";
 
 // sitterMode: "show" (покупки/чеклист: 🐾 показывать) | "hide" (инвентарь Nexus: 🙈 скрыть) | undefined (экраны Arcana: переключателя нет,
 // у них другая таблица, id не совпадают с nexus_lists).
@@ -306,11 +307,11 @@ export function ChecklistAddSheet({ s, group, onClose, onAdded }) {
       });
       if (!r.ok) {
         const err = await r.json().catch(() => ({}));
-        alert("Не получилось: " + (err.detail || r.status));
+        notify("Не получилось: " + (err.detail || r.status));
         return;
       }
       onAdded?.();
-    } catch (e) { alert("Ошибка: " + e.message); }
+    } catch (e) { notify("Ошибка: " + e.message); }
     finally { setBusy(false); }
   };
 

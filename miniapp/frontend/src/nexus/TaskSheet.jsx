@@ -9,12 +9,13 @@ import { T, fs } from "../theme.js";
 import { ActionRow, Chk, Glass } from "../ui/primitives.jsx";
 import { DoneSection, TaskChecklistRow } from "./Lists.jsx";
 import { TaskEditForm } from "./forms.jsx";
+import { notify } from "../data/notice.js";
 
 // ═══════════════════════════════════════════════════════════════
 // TASK SHEET (с working write actions)
 // ═══════════════════════════════════════════════════════════════
 
-export function TaskSheet({ s, task, onClose, onClosed }) {
+export function TaskSheet({ s, task, onClose, onClosed, hideChecklist }) {
   const [busy, setBusy] = useState(null);
   const [editOpen, setEditOpen] = useState(false);
   const run = async (label, fn) => {
@@ -24,13 +25,13 @@ export function TaskSheet({ s, task, onClose, onClosed }) {
       if ((label === "done" || label === "cancel") && task.id) onClosed?.(task.id);
       onClose();
     } catch (e) {
-      alert(`Не получилось: ${e.message}`);
+      notify(`Не получилось: ${e.message}`);
     } finally {
       setBusy(null);
     }
   };
   // wave8.46: чеклист задачи — items из /api/lists?type=check&group=<title>
-  const checklistPath = task.title
+  const checklistPath = task.title && !hideChecklist
     ? `/api/lists?type=check&group=${encodeURIComponent(task.title)}`
     : null;
   const { data: clData, refetch: clRefetch } = useApi(checklistPath, [task.title]);
@@ -126,7 +127,7 @@ export function TaskSheet({ s, task, onClose, onClosed }) {
       setTimeout(clRefetch, 500);
     } catch (e) {
       setClOverrides((p) => { const n = { ...p }; delete n[item.id]; return n; });
-      alert("Не удалось отметить");
+      notify("Не удалось отметить");
     }
   };
   const metaCard = (label, value) => (

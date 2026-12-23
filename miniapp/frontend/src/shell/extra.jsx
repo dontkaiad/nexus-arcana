@@ -2,9 +2,9 @@
 import { useState } from 'react'
 import { apiPost } from '../api'
 import { load, useData } from '../data/store.js'
+import { Skeleton } from '../ui/primitives.jsx'
 import { CashSheet, StatsSheet } from '../arcana/CashStats.jsx'
 
-const Skeleton = () => <section className="glass card skeleton" aria-busy="true"><i /><i /><i /></section>
 const Failed = ({ path }) => (
   <section className="glass card">
     <p>Не получилось загрузить.</p>

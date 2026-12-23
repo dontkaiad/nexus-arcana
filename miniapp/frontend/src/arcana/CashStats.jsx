@@ -6,6 +6,7 @@ import { H, T, fs } from "../theme.js";
 import { plural } from "../helpers.js";
 import { Bar, Empty, Glass } from "../ui/primitives.jsx";
 import { Input, SubmitBtn } from "../ui/forms.jsx";
+import { notify } from "../data/notice.js";
 
 // ═══════════════════════════════════════════════════════════════
 // ARCANA — Accuracy bottom sheet
@@ -36,7 +37,7 @@ export function CashSheet({ s, pnl, onClose, onPaid }) {
         body: JSON.stringify({ amount: a, force }),
       });
       const data = await r.json().catch(() => ({}));
-      if (!r.ok) { alert("Не получилось: " + (data.detail || r.status)); return; }
+      if (!r.ok) { notify("Не получилось: " + (data.detail || r.status)); return; }
       if (data.ok === false && data.warning === "low_cash") {
         setWarn(data.message || "В кассе меньше суммы. Всё равно?");
         return;
@@ -44,7 +45,7 @@ export function CashSheet({ s, pnl, onClose, onPaid }) {
       idemKeyRef.current = null;
       try { window.Telegram?.WebApp?.HapticFeedback?.notificationOccurred?.("success"); } catch (_) {}
       onPaid?.();
-    } catch (e) { alert("Ошибка: " + e.message); }
+    } catch (e) { notify("Ошибка: " + e.message); }
     finally { setBusy(false); }
   };
 

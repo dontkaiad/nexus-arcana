@@ -261,3 +261,5 @@ import_data/
 
 # Separate repository checked out inside this one
 agentbus/
+miniapp/frontend/test-results/
+miniapp/frontend/playwright-report/
