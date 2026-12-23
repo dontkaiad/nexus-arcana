@@ -19,6 +19,13 @@ FAKE_TG_ID = 700000001
 FAKE_USER_ID = "user-notion-id-42"
 
 
+@pytest.fixture(autouse=True)
+def _record_is_own():
+    """The repos here are fakes: whose record it is is checked in tests/test_miniapp_record_owner.py."""
+    with patch("miniapp.backend.routes._owned.owns", AsyncMock(return_value=True)):
+        yield
+
+
 @pytest.fixture
 def client():
     app.dependency_overrides[current_user_id] = lambda: FAKE_TG_ID

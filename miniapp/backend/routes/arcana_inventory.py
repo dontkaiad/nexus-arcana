@@ -193,7 +193,7 @@ async def _ensure_owned(item_id: str, user_id: str) -> InventoryItem:
     if item.list_type != "инвентарь":
         raise HTTPException(status_code=404, detail="not an inventory item")
     # допускаем legacy items без owner
-    if user_id and item.user_id and item.user_id != user_id:
+    if not user_id or (item.user_id and item.user_id != user_id):
         raise HTTPException(status_code=404, detail="not found")
     return item
 

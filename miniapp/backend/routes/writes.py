@@ -900,6 +900,8 @@ async def upload_session_photo(
     file: UploadFile = FastAPIFile(...),
     tg_id: int = Depends(current_user_id),
 ) -> dict[str, Any]:
+    user_id = (await get_user_id(tg_id)) or ""
+    await require_own("session", session_id, user_id)
     t = await _sessions_pg_repo.find_by_id(session_id)
     if not t:
         raise HTTPException(status_code=404, detail="session not found")
@@ -940,7 +942,10 @@ async def upload_session_photo_by_slug(
     matching = await _sessions_pg_repo.list_by_slug(slug, user_id)
     if not matching:
         # Fallback: treat slug as direct PG session id
-        t = await _sessions_pg_repo.find_by_id(slug)
+        if await owns("session", slug, user_id):
+            t = await _sessions_pg_repo.find_by_id(slug)
+        else:
+            t = None
         if t:
             matching = [t]
     if not matching:
@@ -967,6 +972,8 @@ async def summarize_session(
     session_id: str,
     tg_id: int = Depends(current_user_id),
 ) -> dict[str, Any]:
+    user_id = (await get_user_id(tg_id)) or ""
+    await require_own("session", session_id, user_id)
     import re
     from core.claude_client import ask_claude
 
@@ -1027,6 +1034,8 @@ async def session_verify(
     body: VerifyBody,
     tg_id: int = Depends(current_user_id),
 ) -> dict[str, Any]:
+    user_id = (await get_user_id(tg_id)) or ""
+    await require_own("session", session_id, user_id)
     if body.status not in _SESSION_STATUSES:
         raise HTTPException(status_code=400, detail=f"status must be one of {sorted(_SESSION_STATUSES)}")
 
@@ -1062,6 +1071,8 @@ async def upload_ritual_photo(
     file: UploadFile = FastAPIFile(...),
     tg_id: int = Depends(current_user_id),
 ) -> dict[str, Any]:
+    user_id = (await get_user_id(tg_id)) or ""
+    await require_own("ritual", ritual_id, user_id)
     ritual = await _rituals_pg_repo.find_by_id(ritual_id)
     if not ritual:
         raise HTTPException(status_code=404, detail="not found")
@@ -1083,6 +1094,8 @@ async def upload_ritual_photo(
 
 
 from fastapi import Form
+from arcana.repos.pg_ownership import owns
+from miniapp.backend.routes._owned import require_own
 
 
 @router.post("/arcana/clients/{client_id}/object_photo")
@@ -1094,6 +1107,7 @@ async def upload_client_object_photo(
 ) -> dict[str, Any]:
     """Append «URL | note» в поле object_photos клиента (PG text)."""
     user_id = (await get_user_id(tg_id)) or ""
+    await require_own("client", client_id, user_id)
     c = await _clients_repo.find_by_id(client_id)
     if not c:
         raise HTTPException(status_code=404, detail="not found")
@@ -1130,6 +1144,7 @@ async def edit_client_object_photo_note(
     tg_id: int = Depends(current_user_id),
 ) -> dict[str, Any]:
     user_id = (await get_user_id(tg_id)) or ""
+    await require_own("client", client_id, user_id)
     c = await _clients_repo.find_by_id(client_id)
     if not c:
         raise HTTPException(status_code=404, detail="not found")
@@ -1150,6 +1165,7 @@ async def delete_client_object_photo(
     tg_id: int = Depends(current_user_id),
 ) -> dict[str, Any]:
     user_id = (await get_user_id(tg_id)) or ""
+    await require_own("client", client_id, user_id)
     c = await _clients_repo.find_by_id(client_id)
     if not c:
         raise HTTPException(status_code=404, detail="not found")
@@ -1168,6 +1184,8 @@ async def arcana_work_done(
     work_id: str,
     tg_id: int = Depends(current_user_id),
 ) -> dict[str, Any]:
+    user_id = (await get_user_id(tg_id)) or ""
+    await require_own("work", work_id, user_id)
     w = await _works_pg_repo.find_by_id(work_id)
     if not w:
         raise HTTPException(status_code=404, detail="work not found")
@@ -1193,6 +1211,8 @@ async def arcana_work_cancel(
     work_id: str,
     tg_id: int = Depends(current_user_id),
 ) -> dict[str, Any]:
+    user_id = (await get_user_id(tg_id)) or ""
+    await require_own("work", work_id, user_id)
     w = await _works_pg_repo.find_by_id(work_id)
     if not w:
         raise HTTPException(status_code=404, detail="work not found")
@@ -1208,6 +1228,8 @@ async def arcana_work_postpone(
     body: PostponeBody,
     tg_id: int = Depends(current_user_id),
 ) -> dict[str, Any]:
+    user_id = (await get_user_id(tg_id)) or ""
+    await require_own("work", work_id, user_id)
     w = await _works_pg_repo.find_by_id(work_id)
     if not w:
         raise HTTPException(status_code=404, detail="work not found")
@@ -1309,6 +1331,8 @@ async def arcana_work_duration(
 
     Пинг переставит periodic re-arm процесса Arcana (≤90 с, проход 4): Mini App живёт в процессе Nexus, где
     flow Arcana не инициализирован (см. arcana/reminder_adapter.py)."""
+    user_id = (await get_user_id(tg_id)) or ""
+    await require_own("work", work_id, user_id)
     w = await _works_pg_repo.find_by_id(work_id)
     if not w:
         raise HTTPException(status_code=404, detail="work not found")
@@ -1343,6 +1367,8 @@ async def arcana_work_create(
     последующем сохранении расклада/ритуала core/work_relation её закроет."""
     user_id = (await get_user_id(tg_id)) or ""
     _, tz_offset = await today_user_tz(tg_id)
+    if body.client_id:
+        await require_own("client", body.client_id, user_id)
 
     deadline_dt: Optional[datetime] = None
     if body.date:
@@ -1458,6 +1484,8 @@ async def ritual_result(
     body: VerifyBody,
     tg_id: int = Depends(current_user_id),
 ) -> dict[str, Any]:
+    user_id = (await get_user_id(tg_id)) or ""
+    await require_own("ritual", ritual_id, user_id)
     if body.status not in _RITUAL_STATUSES:
         raise HTTPException(status_code=400, detail=f"status must be one of {sorted(_RITUAL_STATUSES)}")
     ritual = await _rituals_pg_repo.find_by_id(ritual_id)
@@ -1526,6 +1554,7 @@ async def arcana_client_edit(
     tg_id: int = Depends(current_user_id),
 ) -> dict[str, Any]:
     user_id = (await get_user_id(tg_id)) or ""
+    await require_own("client", client_id, user_id)
     c = await _clients_repo.find_by_id(client_id)
     if not c:
         raise HTTPException(status_code=404, detail="not found")
@@ -1588,12 +1617,12 @@ async def _get_list_item_pg(item_id: str, user_id: str):
     """
     nx_item = await _nexus_lists_repo.get_by_id(item_id)
     if nx_item:
-        if user_id and nx_item.user_id and nx_item.user_id != user_id:
+        if not user_id or (nx_item.user_id and nx_item.user_id != user_id):
             raise HTTPException(status_code=404, detail="not found")
         return nx_item, False
     ai_item = await _arcana_inv_repo.get_by_id(item_id)
     if ai_item:
-        if user_id and ai_item.user_id and ai_item.user_id != user_id:
+        if not user_id or (ai_item.user_id and ai_item.user_id != user_id):
             raise HTTPException(status_code=404, detail="not found")
         return ai_item, True
     raise HTTPException(status_code=404, detail="not found")
@@ -1946,7 +1975,7 @@ async def memory_set_current(
     mem = await _memory_repo.get_by_id(memory_id)
     if not mem:
         raise HTTPException(status_code=404, detail="not found")
-    if user_id and mem.user_id and mem.user_id != user_id:
+    if not user_id or (mem.user_id and mem.user_id != user_id):
         raise HTTPException(status_code=404, detail="not found")
     n = await _memory_repo.set_current([memory_id], body.is_current)
     if not n:
@@ -1967,7 +1996,7 @@ async def memory_delete(
     mem = await _memory_repo.get_by_id(memory_id)
     if not mem:
         raise HTTPException(status_code=404, detail="not found")
-    if user_id and mem.user_id and mem.user_id != user_id:
+    if not user_id or (mem.user_id and mem.user_id != user_id):
         raise HTTPException(status_code=404, detail="not found")
     ok = await _memory_repo.delete(memory_id)
     if not ok:

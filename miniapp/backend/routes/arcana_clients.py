@@ -20,6 +20,7 @@ from core.repos import pg_client_links as client_links
 from core.user_manager import get_user_id
 
 from miniapp.backend.auth import current_user_id
+from miniapp.backend.routes._owned import require_own
 
 logger = logging.getLogger("miniapp.arcana.clients")
 
@@ -115,6 +116,7 @@ async def client_dossier(
     tg_id: int = Depends(current_user_id),
 ) -> dict[str, Any]:
     user_id = (await get_user_id(tg_id)) or ""
+    await require_own("client", client_id, user_id)
 
     await asyncio.to_thread(client_links.ensure_self_link, user_id)
     c = await _clients_repo.find_by_id(client_id)
