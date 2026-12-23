@@ -51,7 +51,7 @@ export function ArDay({ s, openClient, navigate, openMoonPhases }) {
 
   return (
     <>
-      <div className="hero glass glow">
+      <div className="hero glass">
         <div className="hero-h">
           <div>
             <div className="hero-title">Мой день</div>

@@ -113,6 +113,9 @@ function AppShell() {
   const skyRef = useRef(null);
   const contentRef = useRef(null);
   const headerRef = useRef(null);
+  // the page scrolls inside .app-scroll: focused once, so arrows and space work without a click
+  const scrollRef = useRef(null);
+  useEffect(() => { scrollRef.current?.focus({ preventScroll: true }); }, []);
   const offline = useOfflineQueue();
 
   // the sun and the moon switch by themselves (sky/engine.js); this is for screens that need the other side
@@ -222,6 +225,7 @@ function AppShell() {
       <Sky night={isN} scene={scene} engineRef={skyRef} contentRef={contentRef} headerRef={headerRef} onNight={onNight} />
 
       <div className="app-shell">
+      <div ref={scrollRef} className="app-scroll" tabIndex={-1}>
       {/* HEADER с аватаркой */}
       <header ref={headerRef} className="app-header">
         <div
@@ -256,6 +260,7 @@ function AppShell() {
       <main ref={contentRef} className="app-content">
         {Scr && <Scr {...shared} />}
       </main>
+      </div>
 
       {/* FAB — wave7.5.5: скрываем когда открыт любой модал */}
       {!fabOpen && !fabForm && !modal && (

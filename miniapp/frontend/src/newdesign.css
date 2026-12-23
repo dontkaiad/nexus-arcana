@@ -104,21 +104,6 @@ input::placeholder { color: var(--soft); opacity: 0.75 }
   border-radius: 0 3px 3px 0;
   background: var(--accent, currentColor);
 }
-.glass.glow::after {
-  content: "";
-  position: absolute;
-  top: 0;
-  left: 50%;
-  width: 160px;
-  height: 80px;
-  transform: translateX(-50%);
-  background: radial-gradient(ellipse, rgba(74, 122, 94, 0.14) 0%, transparent 70%);
-  pointer-events: none;
-}
-.night .glass.glow::after {
-  background: radial-gradient(ellipse, rgba(138, 168, 200, 0.16) 0%, transparent 70%);
-}
-
 .hero {
   border-radius: 22px;
   padding: 12px 16px 10px;
@@ -170,6 +155,9 @@ input::placeholder { color: var(--soft); opacity: 0.75 }
   border-top: 1px solid;
 }
 .hero-budget { border-color: var(--line); }
+
+.streak-card { container-type: inline-size; }
+@container (max-width: 139px) { .streak-serial { display: none; } }
 
 .metric {
   flex: 1;
@@ -942,13 +930,22 @@ input[type="number"] {
 
 /* ── shell under the living sky ───────────────────────────────────── */
 .app-shell-root { position: relative; width: 100%; min-height: 100vh; overflow-x: clip; }
+/* cards dissolve into the water above the bottom menu (the reference's mask). The mask would clip
+   `position: fixed` descendants too: overlays leave through ui/OutOfScroll.jsx */
+.app-scroll {
+  position: fixed; inset: 0; z-index: 2; overflow-y: auto; overflow-x: clip; overscroll-behavior: contain;
+  scrollbar-width: none; outline: none;
+  -webkit-mask-image: linear-gradient(#000 calc(100% - 128px - env(safe-area-inset-bottom)), transparent calc(100% - 80px - env(safe-area-inset-bottom)));
+  mask-image: linear-gradient(#000 calc(100% - 128px - env(safe-area-inset-bottom)), transparent calc(100% - 80px - env(safe-area-inset-bottom)));
+}
+.app-scroll::-webkit-scrollbar { display: none; }
 .app-header {
   position: relative; z-index: 2; height: calc(150px + env(safe-area-inset-top));
   padding: calc(14px + env(safe-area-inset-top)) 16px 0;
   max-width: var(--column); margin: 0 auto;
 }
 .app-header > div { filter: drop-shadow(0 1px 8px rgba(0,30,40,.6)); }
-.app-content { position: relative; z-index: 2; max-width: var(--column); margin: 0 auto; padding: 0 14px 130px; }
+.app-content { position: relative; z-index: 2; max-width: var(--column); margin: 0 auto; padding: 0 14px calc(130px + env(safe-area-inset-bottom)); }
 .app-nav.glass {
   position: fixed; z-index: 10; left: 4px; right: 4px; bottom: calc(10px + env(safe-area-inset-bottom));
   max-width: calc(var(--column) - 16px); margin: 0 auto; padding: 4px 3px; border-radius: 29px; display: flex;

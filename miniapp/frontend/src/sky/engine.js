@@ -31,7 +31,7 @@ export function createSky({ sky, fx, disc, orb }, { night, scene, content, heade
   const fxc = fx.getContext('2d')
 
   let width = 0, height = 0, quality = 1, slow = 0
-  let dirty = true, last = 0, scrolledAt = 0, easing = false, precipOn = false
+  let dirty = true, last = 0, scrolledAt = 0, easing = false, precipOn = false, wasCovered = false
   let anim = null, drag = null, discKey = '', frameId = 0, timer = 0, scrollFrame = 0, suppressClick = false
 
   // something changed: draw on the next frame, not when the rest timer fires
@@ -164,7 +164,11 @@ export function createSky({ sky, fx, disc, orb }, { night, scene, content, heade
     if (moving || easing) dirty = true
     easing = moving
     fall(t / 1000)
+    // a full-screen window has its own header: the sun and the moon wait above the frame
+    const covered = !!document.querySelector('.sky-window')
+    if (covered !== wasCovered) { wasCovered = covered; dirty = true }
     const o = orbit(p, width, height)
+    if (covered) { o.s = [o.s[0], o.s[1] + 3, o.s[2]]; o.m = [o.m[0], o.m[1] + 3, o.m[2]] }
     if ((p < .001 || p > .999) && !anim && !drag && !moving) restDisc(o)
     else disc.style.opacity = '0'
     if (busy || dirty) place(o)
@@ -223,17 +227,19 @@ export function createSky({ sky, fx, disc, orb }, { night, scene, content, heade
   }
 
   const scroll = (e) => {
-    const page = e.target === document
+    const page = !!e.target.classList?.contains('app-scroll')
     if (page) {
       scrolledAt = performance.now()
-      orb.style.pointerEvents = window.scrollY > 60 ? 'none' : ''
+      orb.style.pointerEvents = e.target.scrollTop > 60 ? 'none' : ''
     }
     if (!scrollFrame) scrollFrame = requestAnimationFrame(() => { scrollFrame = 0; lightCards() })
   }
 
+  // the button lies over the scroller: a wheel on it still scrolls the page
+  const wheel = (e) => document.querySelector('.app-scroll')?.scrollBy(0, e.deltaY)
   const resize = () => size()
   const visibility = () => { if (document.hidden) stop(); else touch() }
-  const pointer = [['pointerdown', down], ['pointermove', move], ['pointerup', up], ['pointercancel', up], ['click', click]]
+  const pointer = [['pointerdown', down], ['pointermove', move], ['pointerup', up], ['pointercancel', up], ['click', click], ['wheel', wheel]]
   pointer.forEach(([n, f]) => orb.addEventListener(n, f))
   // capture: sheets and windows scroll their own containers, and their cards need repainting too
   document.addEventListener('scroll', scroll, { capture: true, passive: true })

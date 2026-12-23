@@ -16,7 +16,7 @@ export function StreaksSheet({ s, open }) {
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-      <Glass s={s} accent={s.amber} glow>
+      <Glass s={s} accent={s.amber}>
         <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
           <div style={{ fontSize: fs(42) }}>🔥</div>
           <div style={{ flex: 1 }}>
@@ -157,7 +157,7 @@ export function MoonPhasesSheet({ s, open }) {
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-      <Glass s={s} accent={s.acc} glow>
+      <Glass s={s} accent={s.acc}>
         <div style={{ display: "flex", alignItems: "center", gap: 16 }}>
           <div style={{ fontSize: fs(64), filter: "drop-shadow(0 0 10px rgba(255,255,255,0.3))" }}>
             {current.glyph}

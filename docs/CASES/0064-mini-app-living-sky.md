@@ -22,6 +22,9 @@ The reference is `src/_design_refs/living-sky.html`.
 4. **Colours are two things.** CSS reads custom properties, screens read the same values as hex in `s`, because they append
    an alpha to them.
 5. **Full-screen windows hide the screen under them** and stand over the same sky, so their cards are computed like any other.
+   While one is open the sun and the moon wait above the frame.
+6. **The page scrolls in its own container** with a mask at the bottom, as in the reference: cards dissolve into the water
+   above the menu. A mask clips `position: fixed` descendants, so overlays rendered inside a screen leave through a portal.
 
 ## Rejected
 
@@ -34,3 +37,4 @@ The reference is `src/_design_refs/living-sky.html`.
 
 - `glass/compute.js` repeats in JavaScript what the shader draws; a change of the sky's colours has to reach both.
 - Glass knows the sky only: a card does not show another element lying under it.
+- The window no longer scrolls: a new fixed overlay inside a screen has to go through `ui/OutOfScroll.jsx`.

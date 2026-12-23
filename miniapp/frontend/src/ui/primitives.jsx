@@ -1,4 +1,5 @@
 // Shared UI primitives: cards, pills, sheets, buttons.
+import { OutOfScroll } from "./OutOfScroll.jsx";
 import ErrorBoundary from "../components/ErrorBoundary.jsx";
 import { Check, Plus, RefreshCw, X } from "lucide-react";
 import { T, fs } from "../theme.js";
@@ -8,9 +9,9 @@ import { normPrio } from "../helpers.js";
 // CORE COMPONENTS
 // ═══════════════════════════════════════════════════════════════
 
-export const Glass = ({ s, children, style, accent, glow, onClick }) => (
+export const Glass = ({ s, children, style, accent, onClick }) => (
   <div
-    className={`glass${glow ? " glow" : ""}${accent ? " accent-l" : ""}${onClick ? " tap" : ""}`}
+    className={`glass${accent ? " accent-l" : ""}${onClick ? " tap" : ""}`}
     onClick={onClick}
     style={accent ? { "--accent": accent, ...style } : style}
   >
@@ -250,50 +251,52 @@ export const Sheet = ({ s, open, onClose, title, children }) => {
   const isDayMode = s.text && parseInt(s.text.slice(1, 3), 16) < 0x80;
   const sheetShadow = isDayMode ? "0 -8px 48px rgba(60,80,70,0.15)" : "0 -8px 48px rgba(0,0,0,0.6)";
   return (
-    <div
-      style={{
-        position: "fixed",
-        inset: 0,
-        background: "transparent",
-        zIndex: 20,
-        display: "flex",
-        alignItems: "flex-end",
-      }}
-      onClick={onClose}
-    >
-      <div className="glass sheet" onClick={(e) => e.stopPropagation()} style={{ boxShadow: sheetShadow }}>
-      <div className="sheet-body">
-        <div
-          style={{
-            width: 36,
-            height: 4,
-            borderRadius: 2,
-            background: s.brd,
-            margin: "0 auto 14px",
-          }}
-        />
-        {title && (
+    <OutOfScroll>
+      <div
+        style={{
+          position: "fixed",
+          inset: 0,
+          background: "transparent",
+          zIndex: 20,
+          display: "flex",
+          alignItems: "flex-end",
+        }}
+        onClick={onClose}
+      >
+        <div className="glass sheet" onClick={(e) => e.stopPropagation()} style={{ boxShadow: sheetShadow }}>
+        <div className="sheet-body">
           <div
             style={{
-              display: "flex",
-              justifyContent: "space-between",
-              alignItems: "center",
-              marginBottom: 14,
+              width: 36,
+              height: 4,
+              borderRadius: 2,
+              background: s.brd,
+              margin: "0 auto 14px",
             }}
-          >
-            <span className="page-title">{title}</span>
-            <span
-              onClick={onClose}
-              style={{ color: s.tS, cursor: "pointer", display: "flex" }}
+          />
+          {title && (
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                marginBottom: 14,
+              }}
             >
-              <X size={fs(20)} />
-            </span>
-          </div>
-        )}
-        <ErrorBoundary label="sheet" inline onBack={onClose}>{children}</ErrorBoundary>
+              <span className="page-title">{title}</span>
+              <span
+                onClick={onClose}
+                style={{ color: s.tS, cursor: "pointer", display: "flex" }}
+              >
+                <X size={fs(20)} />
+              </span>
+            </div>
+          )}
+          <ErrorBoundary label="sheet" inline onBack={onClose}>{children}</ErrorBoundary>
+        </div>
+        </div>
       </div>
-      </div>
-    </div>
+    </OutOfScroll>
   );
 };
 
