@@ -15,7 +15,7 @@ from core.memory_cleanup import MARK_SQL
 from core.memory_import import Subject, build_key
 from core.people import owner_fact
 from core.rag import _vec_literal
-from core.repos import pg_fact_sources_repo
+from core.repos import pg_fact_sources_repo, pg_memory_proposals_repo
 from core.repos import pg_memory_consolidate_repo as consolidate
 
 RESULT_SOURCE = "memory_cleanup"
@@ -210,13 +210,14 @@ def accept(user_id: str, group_id: int, *, summary: Optional[str] = None,
             result = c.execute(text(
                 "INSERT INTO memories (fact_text, key_name, category, scope, source, related_to, is_current, is_archived, "
                 "user_id, person_id, cat_id, cat_block, review_status, source_quote, source_message_date, import_sources, "
-                "mention_count, subject_id) VALUES (:f, :k, :cat_name, 'global', :src, :n, true, false, :u, :p, :c, :block, "
-                "'confirmed', :q, :d, :proj, :mentions, :subj) RETURNING id"),
+                "mention_count, subject_id, locked) VALUES (:f, :k, :cat_name, 'global', :src, :n, true, false, :u, :p, :c, :block, "
+                "'confirmed', :q, :d, :proj, :mentions, :subj, :lk) RETURNING id"),
                 {"f": final, "k": build_key(subject, final), "cat_name": g.category, "src": RESULT_SOURCE, "n": name,
                  "u": user_id, "p": pid, "c": cat_id, "block": "unsorted" if cat_id else None, "q": newest.source_quote,
                  "d": max(days) if days else None, "proj": projects or None,
                  "mentions": sum(r.mention_count or 1 for r in rows),
-                 "subj": rows[0].subject_id}).scalar_one()      # a person or a cat on the row wins (trigger)
+                 "subj": rows[0].subject_id,
+                 "lk": any(r.locked for r in rows)}).scalar_one()      # the owner's lock on any source stays on the summary (#423)      # a person or a cat on the row wins (trigger)
             to_embed = owner_fact(final, name, pid)
             pg_fact_sources_repo.copy_in(c, user_id, ids, result)                  # the summary has every source of its facts (#422)
             c.execute(text("UPDATE memories SET is_archived = true, merged_into = :k, person_id = :p, cat_id = :c, "
@@ -227,6 +228,7 @@ def accept(user_id: str, group_id: int, *, summary: Optional[str] = None,
             "AND user_id = :u AND is_current RETURNING id"), {"i": replaced, "u": user_id}).scalars().all() if replaced else []
         if retired and result != ids[0]:
             c.execute(text("UPDATE memories SET replaces_id = :o WHERE id = :i"), {"o": retired[0], "i": result})
+            pg_memory_proposals_repo.inherit_lock(c, user_id, [result], fresh=True)         # replacing a locked fact: locked too (#423)
         _close(c, group_id, "accepted", result, rows, retired=retired)
     return int(result), to_embed
 

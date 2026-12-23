@@ -154,6 +154,15 @@ class TopicScope:
         return cls(frozenset(n for n in OPEN_ANY_NAMES if keep(n)),
                    frozenset(n for n in OPEN_SELF_ONLY_NAMES if keep(n)))
 
+    @classmethod
+    def foreign(cls, opened: str = "") -> "TopicScope":
+        """A foreign agent (not the owner's own, #423): by default it sees NOTHING; the owner opens topics on its token (`opened`, CSV of names),
+        and only names of the built-in list count. Unlike `from_setting`, an empty value here is «nothing open», not «the whole list»."""
+        want = {_plain(x) for x in (opened or "").split(",") if x.strip()}
+        if not want:
+            return cls(frozenset(), frozenset())
+        return cls.from_setting(opened)
+
     # ── категории ─────────────────────────────────────────────────────────────
     def full(self, names: Sequence[str]) -> list:
         return sorted(_full_by_plain()[_plain(n)] for n in names if _plain(n) in _full_by_plain())
@@ -187,7 +196,8 @@ class TopicScope:
 
     # ── SQL ───────────────────────────────────────────────────────────────────
     def sql(self, params: dict, user_id: str) -> str:
-        """Условие для запроса по `memories` (таблица без алиаса). Добавляет параметры mc_*; `uid` — владелец."""
+        """Условие для запроса по `memories` (таблица без алиаса). Добавляет параметры mc_*; `uid` — владелец.
+        Факт под замочком владелицы (`locked`, #423) чужому агенту не виден никогда, какая бы тема ни была открыта."""
         _others_health_params(params, user_id, self.self_categories)
         params["mc_open"] = self.open_categories
         params["mc_any"] = self.any_categories
@@ -212,6 +222,7 @@ class TopicScope:
                    AND ( memories.cat_id IS NOT NULL
                          OR ({txt} !~ :mc_sens AND {txt} !~ :mc_prac) ) ) )
         AND ( memories.category <> ALL(CAST(:mc_self AS text[])) OR {mine} )
+        AND NOT memories.locked
         """
 
 
@@ -306,6 +317,7 @@ class TrustedScope:
         return full
 
     def sql(self, params: dict, user_id: str) -> str:
+        """Своему агенту открыто всё о владелице, и замочек на него не действует (решение владелицы, #423)."""
         client_data_params(params, user_id)
         params["mc_keys"] = _TRUSTED_KEY_LIKES
         cond = f"""

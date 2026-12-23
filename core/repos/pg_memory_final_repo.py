@@ -26,7 +26,7 @@ from sqlalchemy import text
 from core.db import get_engine
 from core.memory_import import Subject, build_key
 from core.people import owner_fact
-from core.repos import pg_fact_sources_repo
+from core.repos import pg_fact_sources_repo, pg_memory_proposals_repo
 
 RESULT_SOURCE = "memory_cleanup"
 KIND = "final"
@@ -143,13 +143,14 @@ def _create(c, user_id: str, item: Dict[str, Any], sources: Sequence[Any]) -> Tu
     new = c.execute(text(
         "INSERT INTO memories (fact_text, key_name, category, scope, source, related_to, is_current, is_archived, user_id, "
         "person_id, review_status, source_quote, source_message_date, import_sources, mention_count, section_id, "
-        "related_person_id, valid_from) VALUES (:f, :k, :cat, 'global', :src, :n, :cur, false, :u, :p, 'confirmed', :q, :d, "
-        ":proj, :mentions, :sec, :rel, CAST(:vf AS date)) RETURNING id"),
+        "related_person_id, valid_from, locked) VALUES (:f, :k, :cat, 'global', :src, :n, :cur, false, :u, :p, 'confirmed', :q, :d, "
+        ":proj, :mentions, :sec, :rel, CAST(:vf AS date), :lk) RETURNING id"),
         {"f": item["text"], "k": build_key(Subject("person", person.id, name), item["text"]),
          "cat": item.get("category") or newest.category, "src": RESULT_SOURCE, "n": name, "cur": not history, "u": user_id,
          "p": person.id, "q": newest.source_quote, "d": max(days) if days else None, "proj": projects or None,
          "mentions": sum(r.mention_count or 1 for r in sources), "sec": item["section_id"],
-         "rel": item.get("related_person_id"), "vf": item.get("valid_from")}).scalar_one()
+         "rel": item.get("related_person_id"), "vf": item.get("valid_from"),
+         "lk": any(r.locked for r in sources)}).scalar_one()      # the owner's lock on any source stays on the new fact (#423)
     pg_fact_sources_repo.copy_in(c, user_id, [r.id for r in sources], new)          # (#422)
     return new, owner_fact(item["text"], name, person.id)
 
@@ -205,6 +206,7 @@ def apply(user_id: str, plan: Dict[str, Any], *, write: bool = False) -> Dict[st
                 older = next((f for f, h in made if h), None)
                 if older and any(n.get("chain") for n in g["new"]):
                     c.execute(text("UPDATE memories SET replaces_id = :o WHERE id = :i"), {"o": older, "i": first})
+                    pg_memory_proposals_repo.inherit_lock(c, user_id, [first], fresh=True)          # replacing a locked fact: locked too (#423)
         after_rows = _load(c, user_id, list(rows) + created)
         batch = c.execute(text("INSERT INTO memory_placement_batches (user_id, model, items) VALUES (:u, :m, CAST(:j AS jsonb)) "
                                "RETURNING id"),

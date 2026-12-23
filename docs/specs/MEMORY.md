@@ -21,6 +21,7 @@
 > (+ #419: topics and sections, domains, `memory_proposals` (migration `d2f4a6c8e0b1`), one write path, ADR-0058/0059.)
 > (+ #420: table `subjects`, `memories.subject_id` / `related_subject_id` (migration `f1b3d5e7a9c2`), one subject resolver.)
 > (+ #467: reading by shelves for the MCP routes — `core/memory_shelf.py`, the topic lexicon in `core/query_parse.py`, `POST /api/mcp/memory/bootstrap`; MCP read contract v2; the section `about.who` and the column `memories.offer_unasked`.)
+> (+ #423: `memory_statuses`, `memories.status_id`, `memories.locked` (migration `c6e8a0b2d4f7`), `core/memory_current.py`, ADR-0058 §2, §4.)
 > (+ #422: tables `fact_sources` and the references of `memory_proposals` (migration `a4c6e8b0d2f5`), the inbox «На решении» (API only), ADR-0058 §5, §6.)
 > Update this spec in the same PR that changes the memory schema or search strategy.
 
@@ -765,6 +766,50 @@ added or lost).
   one gets `mention_count` and `last_mention_date` (and is confirmed when the owner said it); close but not the same →
   written with `similar_to`. The same row (same key) is updated as before. Budget and dictionary rows are not checked.
 
+## Access, status and marks (ADR-0058 §2, §4; #423)
+
+### Who reads what, and the lock (`memories.locked`)
+
+The reader's key decides; a fact has only the owner's lock for exceptions (`locked`, boolean, default false; nothing to transfer).
+
+| Reader | Sees | The lock |
+|---|---|---|
+| the owner (Mini App) | everything of hers | no effect |
+| her own agent (trusted token of kai-mcp, `TrustedScope`) | everything about her; service keys and the data of other clients of the practice are closed | no effect |
+| the cat sitter (`cat_blocks.sitter_sql`, used by `pg_cats_repo` and `sitter_search`) | cat facts of the blocks profile, care, relations; health only «critical» | locked facts are not read |
+| a foreign agent (`TopicScope.foreign(opened)`) | nothing by default; the topics opened on its token, by the topic rules | locked facts are not read |
+
+- **The sitter's rule is live.** A cat fact whose block changes (health → care) is open to the sitter at once, and closed at once when it goes back; nothing is stored.
+- **No foreign agent exists today.** No token and no screen; the rule is in the code and under tests. `TopicScope.from_setting("")` still means the whole built-in list
+  (used by the tests of the topic filters); a foreign agent is built with `foreign`, where empty means nothing.
+- **Only the owner's hand sets the lock:** `GET` / `PATCH /api/memory/{id}/marks` `{locked?, offer_unasked?}` (only what is given changes; another owner's fact is a 404).
+  No write path, import, model or script sets it, and a test lists the files allowed to touch the column. The control on the fact card is not built.
+- **A merge keeps it.** When a result is made of several facts (an accepted «merge» proposal, a cleanup summary, a consolidation card, the final plan), the lock of any
+  source is on the result; undoing the merge returns it as it was, except a lock the owner changed by hand since.
+- **A replacement keeps it too.** A fact whose `replaces_id` points at a locked fact is locked as well (`pg_memory_proposals_repo.inherit_lock`), on every path that makes
+  the link: the write path (`settle`), an import, an acceptance in «На решении» (`retire_replaced`), a cleanup summary, a consolidation card, the final plan. It is locked
+  while it waits, too. `memories.locked_from` records whose lock it is (NULL: nothing recorded; the id of the replaced fact: inherited; 0: the owner's hand decided).
+  Taking the replacement back (a «replace» proposal undone or kept apart, an MCP write undone, a consolidation undone, a fact said again) releases the inherited lock
+  (`release_lock`); an undo that only returns a fact to «waiting» keeps the link and the lock. A lock the owner set or cleared by hand is never released and never
+  inherited over again.
+
+### Status (`memory_statuses`, `memories.status_id`) and the current-facts fragment
+
+`status_id` is `archived` when `is_archived`, else the `review_status` (`pending`, `confirmed`, `rejected`). A trigger keeps it in step on every insert and every change of
+those two columns; the move fills the old rows. `core/memory_current.current_sql` is the one definition of «current»: confirmed, not archived, `is_current`, not erased, `valid_to` empty or in the
+future, and no confirmed fact replaces it (ADR-0058 §2). It is a SQL fragment, not a view (a view over `memories` would block the `DROP COLUMN` of step 7).
+The readers keep their own filters until step 7; a test pins the fragment to the rule.
+
+### The mark «offered only to a direct question» at write (`core/memory_marks.py`)
+
+`memory_write.settle` sets `offer_unasked = false` on a new fact that carries a sum of money (a number with a currency word or sign, one regexp) or sits in an
+intimate section (`INTIMATE_TOPICS`, `INTIMATE_SECTIONS`). It only ever sets false: a mark set by hand is never turned back. No model is called.
+
+### The move (`scripts/memory_status_move.py`)
+
+Dry run by default (counts only), `--apply` (after the owner's «go apply» and a dump), `--undo` by manifest. It writes `status_id` only into rows that have none and, after
+`--apply`, compares the status of every fact with its flags («совпало / не совпало»). Old columns are not touched; the lock has no data to move.
+
 ## Sources of a fact and the inbox «На решении» (ADR-0058 §5, §6; #422)
 
 ### Sources (`fact_sources`)
@@ -837,6 +882,9 @@ from the `actions` of the card, not from the client.
 
 ## Verify against code
 
+- `alembic/versions/c6e8a0b2d4f7_memory_statuses_lock.py`, `core/memory_marks.py`, `core/memory_current.py`, `core/cat_blocks.py` (`sitter_sql`), `core/memory_mcp_scope.py`
+  (`TopicScope.foreign`), `core/repos/pg_memory_marks_repo.py`, `miniapp/backend/routes/memory_marks.py`, `scripts/memory_status_move.py`, `tests/test_memory_lock.py` — status,
+  the lock, marks (#423)
 - `alembic/versions/b5d7f9a1c3e6_proposal_kind_extracted.py` — the card kind `extracted` (#422)
 - `alembic/versions/a4c6e8b0d2f5_fact_sources_proposal_refs.py`, `core/repos/fact_sources_table.py`, `core/repos/pg_fact_sources_repo.py`,
   `scripts/fact_sources_move.py`, `tests/test_fact_sources.py` — sources of a fact (#422)

@@ -167,6 +167,16 @@ async def merge(user_id: str, plan: Plan, fact: str) -> Optional[int]:
     return proposal
 
 
+def _mark(user_id: str, memory_id: int, section_code: str) -> None:
+    """The mark of a freshly written fact (#423): «only to a direct question» for money and intimate sections. It cannot fail the write: it logs the
+    class of its error and goes on. The lock of a fact is never set here: only the owner's hand sets it."""
+    from core import memory_marks
+    try:
+        memory_marks.apply(user_id, memory_id, section_code)
+    except Exception as e:  # noqa: BLE001
+        logger.warning("memory marks failed (%s)", type(e).__name__)
+
+
 async def settle(user_id: str, memory_id: Any, plan: Plan, *, log: bool = True) -> Tuple[Optional[int], Optional[int]]:
     """After the caller wrote the row: section, links to older facts, the proposal. → (proposal id, similar_to).
     `log=False` — the caller keeps its own undo (MCP journal) and needs no proposal for a replacement."""
@@ -177,6 +187,7 @@ async def settle(user_id: str, memory_id: Any, plan: Plan, *, log: bool = True) 
         await asyncio.to_thread(proposals.settle, user_id, mid, section_id=plan.section_id,
                                 related_person_id=plan.related_person_id, similar_to=plan.similar_to,
                                 replaces=plan.replaces, retire=plan.outcome == "replace", own=plan.own)
+        await asyncio.to_thread(_mark, user_id, mid, plan.section.code if plan.section else "")
         proposal = None
         if plan.outcome == "replace" and plan.replaces != mid and log:
             proposal = await asyncio.to_thread(proposals.log_replace, user_id, plan.replaces, mid)

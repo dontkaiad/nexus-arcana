@@ -347,6 +347,9 @@ def apply_plan(user_id: str, plan: Plan) -> int:
                 source_message_date=_stated(row["stated_at"]), import_sources=list(row["sources"] or []),
                 similar_to=item.get("similar"), section_id=item.get("section_id"), replaces_id=item.get("replaces"), valid_from=date.today() if item.get("replaces") else None,
             ).returning(memories.c.id)).scalar_one()
+            if item.get("replaces"):
+                from core.repos.pg_memory_proposals_repo import inherit_lock
+                inherit_lock(c, user_id, [new_id], fresh=True)          # a wording that replaces a locked fact is locked (#423)
             if item["vector"] is not None:
                 c.execute(text("UPDATE memories SET embedding = CAST(:e AS vector) WHERE id = :i"),
                           {"e": _vec_literal(item["vector"]), "i": new_id})

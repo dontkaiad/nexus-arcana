@@ -26,10 +26,13 @@ def critical_key(key_name: Optional[str]) -> Optional[str]:
 
 
 def sitter_sql(alias: str = "") -> str:
-    """Условие SQL «факт открыт ситтеру» (то же правило, что `audience`): блок profile / care / relations или health с «критичным» ключом.
-    NULL и всё остальное в условие не попадают (NULL IN (...) не истина). Вставлять в WHERE каждого запроса, который отдаёт факты про котов ситтеру."""
+    """Условие SQL «факт открыт ситтеру» (то же правило, что `audience`): блок profile / care / relations или health с «критичным» ключом,
+    и факт не под замочком владелицы (`locked`, #423; замочек ставит и снимает только её рука). NULL и всё остальное в условие не попадают
+    (NULL IN (...) не истина). Правило живое: сменился блок факта (health → care) — ситтер видит или перестаёт видеть его в тот же миг, ничего не хранится.
+    Вставлять в WHERE каждого запроса, который отдаёт факты про котов ситтеру."""
     a = alias + "." if alias else ""
-    return ("(%scat_block IN ('profile', 'care', 'relations') OR (%scat_block = 'health' AND %skey_name ~ '%s'))" % (a, a, a, _CRITICAL_KEY_SQL))
+    return ("((%scat_block IN ('profile', 'care', 'relations') OR (%scat_block = 'health' AND %skey_name ~ '%s')) AND NOT %slocked)"
+            % (a, a, a, _CRITICAL_KEY_SQL, a))
 
 _CAT_WORDS = re.compile(r"\bкот|кошк|котик|котят|котён|котен|питомец|питомц|\bкиса\b|\bкису\b|\bкисе\b", re.I)
 

@@ -57,7 +57,7 @@
 Ситтер получает факт про кота (в `cat-care`, в `POST /api/sitter/ask` и в читающем токене приложения `GET /api/cats`, `/api/cats/{id}`) только если он открыт блоком:
 `profile`, `care`, `relations`, либо `health` с ключом `cat_<id>_important_<hash8>` («критично»). `owner`, `unsorted`, NULL, `health` без «критичного» ключа, факт карточки
 человека (`person_id`), архивные, отклонённые и чужие не отдаются нигде, в том числе в счётчиках (`facts_count`, `general_count`). Правило в одном месте: `core/cat_blocks.sitter_sql`
-(SQL) и `audience` (Python), тест сверяет их. Поле `block` в ответах читающего токена не отдаётся (контракт `cats_read_v1`).
+(SQL) и `audience` (Python), тест сверяет их. Факт под замочком владелицы (`memories.locked`, ADR-0058 §4) ситтеру не отдаётся: условие стоит в `sitter_sql`, замочек ставит и снимает только её рука. Поле `block` в ответах читающего токена не отдаётся (контракт `cats_read_v1`).
 
 ## Паспорта котов: `GET /api/sitter/cat-care`
 

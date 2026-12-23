@@ -2,7 +2,7 @@
 
 - **Status:** Accepted
 - **Supersedes:** ADR-0005 (its split was never built; this ADR replaces it)
-- **Amends:** ADR-0027 (fact type moves out of `key_name`), ADR-0037 (`cat_block` becomes an audience), ADR-0056 (cleanup
+- **Amends:** ADR-0027 (fact type moves out of `key_name`), ADR-0037 (the cat sitter's rule stays; a locked fact is closed to the sitter, see the amendment of 2026-12-23), ADR-0056 (cleanup
   by shelves replaces the cluster run; the write check stays)
 - **Keeps:** ADR-0001 (two layers: SQL is the record, vectors are an index), ADR-0020 (the embedding is a column of the
   fact), ADR-0021, ADR-0028, ADR-0029 (retrieval and grounded answers), ADR-0035 (attribution by the quote)
@@ -70,7 +70,7 @@ and no double writes:
 | `valid_from`, `valid_to` | when the fact is true (nullable: unknown) |
 | `replaces_id` | FK `facts` — the older fact this one supersedes |
 | `status` | lookup: `pending`, `confirmed`, `rejected`, `archived` |
-| `audience_id` | FK `memory_audiences` |
+| `locked` | boolean, default false — the owner's lock on one fact; only her hand sets it (see 4) |
 | `embedding` | `vector(1024)`, a column of the fact (ADR-0020: a separate table drifts) |
 | `fts` | the existing full-text column |
 | `created_at`, `updated_at` | |
@@ -103,11 +103,18 @@ sections; a flat list of fact types shared by every topic does not describe «fo
 - New topics and sections are rows (ADR-0008). The model may propose a new section during a write or a cleanup; it is a
   proposal, and until the owner accepts it the fact goes to the topic's «general» section.
 
-### 4. Audiences
+### 4. Access: the reader's key, and the owner's lock on a fact
 
-`memory_audiences` (non-exhaustive: `owner`, `agents`, `sitter`). An MCP token or a client is granted a set of audiences
-and topics. `scope` and `cat_block` are migrated into audience and topic and then dropped. A closed default: a fact with no
-audience is `owner`. The existing rule «health of another person is pending until the owner confirms» stays a write rule.
+Access is decided by **who reads**, not by a label on each fact:
+
+- the owner's own agent (the trusted token of kai-mcp) reads everything about her; the other clients' data of the practice stays closed to it;
+- the cat sitter reads the cats by the `cat_block` rule (profile, care, relations; health only «critical»);
+- a foreign agent sees nothing by default; topics are opened on its token.
+
+A fact carries one thing for the exceptions: `locked` (boolean, default false). A locked fact is not read by the sitter or by a foreign agent; the owner and
+her own agent read it. Only the owner's hand sets or clears the lock; nothing else does, no write path, import, model or script. `scope` and `cat_block` stay: `scope` routes
+facts between the bots, `cat_block` is the sitter's rule. The existing rule «health of another person is pending until the owner confirms» stays a write rule.
+The reasoning and the rejected alternatives are in the amendment of 2026-12-23.
 
 ### 5. Sources
 
@@ -172,7 +179,7 @@ Exact data (tasks, money, lists, wardrobe) is read by SQL from its own tables an
 
 - `bootstrap()` — the owner's card and the topic «communication rules» in full, without search; the first call of any
   agent.
-- `search(subject?, topic?, section?, query)` — current facts the caller's audiences allow.
+- `search(subject?, topic?, section?, query)` — current facts the caller's key allows (and, for a foreign caller, not the locked ones).
 - `write(fact)` — the one write path above.
 - `history(subject, topic?)` — superseded and archived facts.
 
@@ -206,9 +213,9 @@ Expand → migrate → contract, one step per issue, each useful on its own, `us
 3. Cleanup: consolidate and file (section 12). Until step 5 it uses the existing cleanup proposals (ADR-0054).
 4. Settings, limits and the codeword dictionary move out of memory.
 5. `fact_sources` and `memory_proposals`; review columns move out of the fact row; all proposals on one screen.
-6. Status lookup and audiences replace `is_current` / `is_archived` / `review_status`, `scope` and `cat_block`.
+6. The status lookup (kept by a trigger) and the owner's lock on a fact; the readers move off `is_current` / `is_archived` / `review_status` in step 7.
 7. The core API (`bootstrap`, `search`, `write`, `history`); the old columns (`category`, `key_name` as a type carrier,
-   `scope`, `cat_block`, review columns) are dropped and the table is renamed to `facts` only after every reader and
+   review columns) are dropped and the table is renamed to `facts` only after every reader and
    writer uses the new columns.
 
 Every data step: a dump before, a dry run first, `--apply` only after the owner's explicit «go apply». No paid model run
@@ -238,7 +245,7 @@ Every data step: a dump before, a dry run first, `--apply` only after the owner'
 - Routing by section and its kind works for every subject: more questions answered by SQL, fewer model calls.
 - A thing is stored once: a repeat adds a source, a detail extends the fact, a change replaces it.
 - Agents get a stable contract (`bootstrap`, `search`, `write`, `history`) independent of the storage.
-- A new subject kind, topic, section or audience is a row in a migration; a new agent is a token with audiences and topics.
+- A new subject kind, topic or section is a row in a migration; a new foreign agent is a token with its open topics.
 - The migration touches every memory reader; it is done in steps, and the old columns stay until the last step.
 
 ## Amendment 2026-12-22: read by sections goes first
@@ -254,3 +261,35 @@ Two rules are added to section 10:
 - **The topic is found by code**, from a lexicon next to the subject parser; no model is called for it.
 
 `bootstrap` leaves out intimate facts, traumas and details of health: they are returned only to a direct question.
+
+## Amendment 2026-12-23: access is decided by the reader's key; a fact has only the owner's lock (#423)
+
+Replaces section 4 as first written (a `memory_audiences` table, an audience on every fact, a set of audiences per token). A first version of this amendment
+made the audiences a ladder with a strict reading mode; the owner's decision below replaced it before anything reached production.
+
+**What decides.** The reader's key: the owner's own agent reads everything about her (the lock does not apply to it; other clients' data of the practice
+stays closed, as before); the sitter reads the cats by the `cat_block` rule minus locked facts; a foreign agent reads nothing by default
+(`TopicScope.foreign`: an empty list of open topics is nothing, unlike the old `from_setting`, where empty means the whole built-in list), is given topics on its
+token, and never reads a locked fact. There is no foreign agent today: no token and no screen are built, only the rule and its tests.
+
+**The lock.** `memories.locked`, boolean, default false, nothing to transfer. Set and cleared only by the owner (`PATCH /api/memory/{id}/marks`); a guard test lists the
+files allowed to touch the column. On a merge the lock of any source stays on the result and an undo returns it as it was (a lock changed by hand since is
+not overwritten). A fact that replaces a locked one is locked too, on every path that makes the replacement, including the acceptance in «На решении»; taking the
+replacement back takes the inherited lock back, a lock set or cleared by hand stays (`locked_from` records which is which). Money and intimate sections do not lock: they set `offer_unasked = false` at write by a rule in code, which only stops an unasked offer.
+
+**Why so, and not**
+- *Not an audience stored on every fact (a ladder owner < agents < sitter, a strict mode, lists of topics and words that close facts).* The reader's key already says who
+  reads, so a stored audience restates it and has to be kept in step with it. The sitter's rule is live: a cat fact moved from health to care is open to the
+  sitter at once, and back, closed at once; a stored audience would be wrong until the next sync. A closed default («no audience = the owner only») hides every old fact
+  from the agents until a data transfer has run, hence two reading modes and a window of two behaviours. A ladder cannot say «the sitter sees it, the agent does not».
+  Lists of topics and words that close facts are guesses at the meaning of a text with no model: a false «closed» loses a fact for the agent, a false «open» leaks it.
+  One fact the owner does not want to show is her decision, made by hand.
+- *Not a lock set by the system* (an intimate section locked on its own). A lock the system sets cannot be told from her choice, and she could not trust that a fact is
+  open because she left it open. The automatic part is the weaker `offer_unasked`.
+- *Not a lock that also binds her own agent.* The owner decided otherwise: her agent exists to know everything about her.
+- *Not a table of grants per reader.* With three readers and one exception a column is enough; a foreign agent's open topics are a setting of its token. A table is
+  added when there is a second foreign agent and something to put in it.
+
+**Status stays.** `status_id` is kept by a trigger from `review_status` + `is_archived`, so every existing writer is covered without a change; `scripts/memory_status_move.py`
+fills the old rows (dry run, `--apply`, `--undo` by manifest, a check). The one definition of «current» (section 2) is a SQL fragment, `core/memory_current.py`, not a
+view: a view over `memories` would block the `DROP COLUMN` of step 7. Readers move to it with step 7, when the flags go.

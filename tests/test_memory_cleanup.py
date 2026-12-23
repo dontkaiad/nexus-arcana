@@ -333,6 +333,38 @@ def test_accept_confirms_the_summary_hides_the_sources_and_undo_restores():
     assert [g["id"] for g in repo.live(MARK)] == [gid]
 
 
+def test_the_owners_lock_on_a_source_stays_on_the_summary_and_undo_leaves_the_sources_as_they_were():
+    pid = insert_person(MARK, "Маша")
+    a = fact("Маша любит чай", pid, day=date(2029, 1, 1))
+    b = fact("Маша пьёт зелёный чай", pid, day=date(2029, 5, 1))
+    with get_engine().begin() as c:
+        c.execute(text("UPDATE memories SET locked = true WHERE id = :i"), {"i": b})
+    gid = saved(a, b)
+    result, _ = repo.accept(MARK, gid)
+    assert row(result).locked is True and (row(a).locked, row(b).locked) == (False, True)      # the summary holds both texts: it is locked
+    repo.undo(MARK, gid)
+    assert row(result) is None and (row(a).locked, row(b).locked) == (False, True)
+    c_ = fact("Маша любит кофе", pid)
+    d = fact("Маша пьёт кофе с молоком", pid)
+    result2, _ = repo.accept(MARK, saved(c_, d))
+    assert row(result2).locked is False                                                          # no lock on any source: none on the summary
+
+
+def test_a_summary_that_replaces_a_locked_fact_is_locked_and_undo_removes_it():
+    pid = insert_person(MARK, "Маша")
+    old = fact("Маша любит чай", pid, status="confirmed", source="manual")
+    a = fact("Маша теперь любит кофе", pid, day=date(2029, 1, 1))
+    b = fact("Маша пьёт кофе с молоком", pid, day=date(2029, 5, 1))
+    with get_engine().begin() as c:
+        c.execute(text("UPDATE memories SET locked = true WHERE id = :i"), {"i": old})
+        c.execute(text("UPDATE memories SET replaces_id = :o WHERE id = :i"), {"o": old, "i": a})
+    gid = saved(a, b)
+    result, _ = repo.accept(MARK, gid)
+    assert row(result).locked is True and row(result).locked_from == old and row(old).locked is True
+    repo.undo(MARK, gid)
+    assert row(result) is None and row(old).locked is True and row(old).is_current is True
+
+
 def test_one_unchanged_fact_is_confirmed_in_place():
     pid = insert_person(MARK, "Маша")
     a = fact("Маша любит чай", pid)
