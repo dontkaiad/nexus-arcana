@@ -47,6 +47,9 @@ def test_a_new_file_and_a_new_column_in_an_old_file_both_fail_with_the_hint():
      {"review_status": 1, "person_id": 1}),
     ("def f(m: Memory):\n    return m.category, m.scope, row.cat_id\n", {"category": 1, "scope": 1, "cat_id": 1}),
     ("x = other.category   # an unrelated file\n", {}),
+    # a card reader that takes the flags from a repo list says nothing about memory, and is still a reader of the old flags
+    ('ok = [f for f in facts if f["review_status"] == "confirmed" and f["is_current"] is not False and f.get("category")]\n',
+     {"review_status": 1, "is_current": 1}),
     ("from core.repos import pg_memory_repo\nrows = pg_memory_repo.load()\nx = [r.category for r in rows if r.person_id]\n",
      {"category": 1, "person_id": 1}),                                          # a file that reads facts through a repo never says `memories`
     ("memories = 1\nx = key_name + related_to\n", {}),                       # undecided columns are not counted

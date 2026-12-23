@@ -7,8 +7,8 @@ Until the old columns are dropped, a trigger keeps the new ones in step with the
   • status: `status_id` against `is_archived` / `review_status` (the trigger rule); a fact without a status;
   • subject: `subject_id` against `person_id` / `cat_id` (their subject), `related_subject_id` against `related_person_id`;
   • sources: a fact with source columns but no `fact_sources` row; the first source row against the columns.
-Lines marked «инфо» are numbers to read, not failures: the new definition of a current fact (`core.memory_current.current_sql`) against
-the old flags can differ on purpose (a replaced fact, an expired `valid_to`). Exit code 1 when any check does not match.
+Lines marked «инфо» are numbers to read, not failures: a fact the old flags call current but the new definition (`core.memory_current.current_sql`) does not can differ on purpose (a replaced fact, an
+expired `valid_to`); the other direction is empty by construction and is not printed. Exit code 1 when any check does not match.
 """
 from __future__ import annotations
 
@@ -83,7 +83,6 @@ def source_checks(conn) -> Dict[str, int]:
 def info(conn) -> Dict[str, int]:
     old_current = "(review_status = 'confirmed' AND NOT is_archived AND is_current AND fact_text <> '')"
     return {
-        "current by the new definition, not by the old flags": _count(conn, f"{current_sql()} AND NOT {old_current}"),
         "current by the old flags, not by the new definition": _count(conn, f"{old_current} AND NOT {current_sql()}"),
         "facts in total": _count(conn, "TRUE"),
     }

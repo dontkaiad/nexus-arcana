@@ -8,7 +8,8 @@ A new place that reads or writes an old column fails the test with a hint about 
   python -m scripts.memory_legacy_columns --write    rewrite the baseline from the code as it is now. Do this only when a place
                                                      went away (the baseline goes down); a baseline that goes UP needs a reason in the PR.
 
-What counts, per file that mentions memory at all (the text `memor` anywhere: an import, a name; code only: not tests, not migrations):
+What counts, per file of the code (not tests, not migrations); the generic column names only in a file that mentions memory at all (the text
+`memor` anywhere: an import, a name), the names no other table has (`UNGATED`: the flags, `cat_block`, the marks, the mention columns) in every file:
   • `memories.c.<col>` and `memories.<col>`;
   • an SQL statement (`FROM|JOIN|UPDATE|INSERT INTO memories …`) that names the column, from its `SELECT` list to the end: one per statement and column;
   • an attribute `.<col>` (a row or a `Memory` object) not already counted above;
@@ -60,6 +61,11 @@ COLUMNS = tuple(INSTEAD)
 # a file that deals with memory at all: the word anywhere (an import of `core.memory`, `pg_memory_repo`, a path, a name); a file that reads
 # facts through a repo never says `memories`, yet it reads `r.category` or `row["person_id"]`
 _MEM = re.compile(r"memor", re.IGNORECASE)
+# columns that mean `memories` wherever they appear (no other table has them): counted in EVERY file, memory-word or not. A card reader that
+# takes `f["review_status"]` from a repo list never says `memor`. The generic words (`category`, `scope`, `person_id`, `cat_id`, `source_*`)
+# belong to other tables too and are counted only in files that mention memory.
+UNGATED = frozenset({"review_status", "is_current", "is_archived", "cat_block", "merged_into", "similar_to", "cleanup_mark",
+                     "import_sources", "mention_count", "first_mention_date", "last_mention_date"})
 _START = re.compile(r"(?:FROM|JOIN|UPDATE|INSERT\s+INTO)\s+memories\b")
 _ALT = "|".join(COLUMNS)
 _QUALIFIED = re.compile(rf"\bmemories\.(?:c\.)?({_ALT})\b")
@@ -81,7 +87,11 @@ def code_files() -> Iterator[str]:
 def count_text(text: str) -> Dict[str, int]:
     """{column: places} in one file's text."""
     if not _MEM.search(text):
-        return {}
+        return {c: n for c, n in _count(text).items() if c in UNGATED}
+    return _count(text)
+
+
+def _count(text: str) -> Dict[str, int]:
     out: Dict[str, int] = {}
     for m in _QUALIFIED.finditer(text):
         out[m.group(1)] = out.get(m.group(1), 0) + 1

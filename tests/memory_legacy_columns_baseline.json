@@ -15,6 +15,9 @@
   "cat_id": 3,
   "category": 3
  },
+ "core/cats.py": {
+  "is_current": 2
+ },
  "core/classifier.py": {
   "category": 59,
   "scope": 2
@@ -199,6 +202,10 @@
   "person_id": 13,
   "review_status": 9
  },
+ "core/repos/pg_client_links.py": {
+  "is_current": 2,
+  "review_status": 2
+ },
  "core/repos/pg_mcp_memory_repo.py": {
   "cat_block": 4,
   "cat_id": 3,
@@ -376,6 +383,9 @@
   "source_platform": 2,
   "source_quote": 2
  },
+ "core/sitter_cat_care.py": {
+  "is_current": 1
+ },
  "core/sitter_search.py": {
   "cat_id": 5,
   "category": 8,
@@ -480,6 +490,9 @@
   "is_current": 3,
   "person_id": 2
  },
+ "nexus/handlers/atelier_photo.py": {
+  "similar_to": 1
+ },
  "nexus/handlers/finance.py": {
   "category": 70
  },
@@ -495,6 +508,9 @@
  },
  "nexus/nexus_bot.py": {
   "category": 19
+ },
+ "nexus/repos/pg_notes_repo.py": {
+  "is_archived": 11
  },
  "nexus/repos/pg_tasks_repo.py": {
   "cat_id": 2,
