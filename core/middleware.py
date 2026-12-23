@@ -33,6 +33,11 @@ class WhitelistMiddleware(BaseMiddleware):
         if user is None:
             return
 
+        # Nexus и Arcana отвечают только в личке: в группе ответ увидят посторонние
+        chat = getattr(event, "chat", None) or getattr(getattr(event, "message", None), "chat", None)
+        if getattr(chat, "type", None) in ("group", "supergroup", "channel"):
+            return
+
         # Слой 1: быстрый gate по whitelist
         if user.id not in config.allowed_ids:
             logger.warning("Blocked TG ID: %s (@%s, %s %s)", user.id, user.username, user.first_name, user.last_name or "")

@@ -1,7 +1,7 @@
 # BOOKING — data-model contract (heylark Booking, #23 / ADR-0026)
 
 Code conforms to: 6d03370. (+ #26x: linked-task exclusion in `busy_intervals`
-to stop double-counting a booked meeting; + `works.duration_source`, ADR-0043; + Nexus tasks feed, #372, ADR-0047; + Zarya conversation memory, #498, ADR-0066.) This spec describes the booking
+to stop double-counting a booked meeting; + `works.duration_source`, ADR-0043; + Nexus tasks feed, #372, ADR-0047; + Zarya conversation memory, #498, ADR-0066; + Zarya in group chats, ADR-0067.) This spec describes the booking
 data model as of that commit; update it in the same PR that changes the model.
 
 > Contract, not snapshot. Describes the persistent model, the guarantees of
@@ -238,6 +238,18 @@ traffic at zero LLM cost; only genuinely unrecognized text reaches
 message before either the regex path or the model fallback responds — Zarya
 never reacts to un-addressed group chatter. Non-owner users cannot add Zarya
 to a group (`on_membership_changed` kicks her back out).
+
+### What a group chat may see (ADR-0067)
+
+A group answer is written as if a stranger reads it; `zarya/privacy.py` is the one point that decides.
+
+- Every router handler declares `flags={"audience": PUBLIC | PERSONAL}`; an undeclared one is treated as personal.
+  Guard: `tests/test_zarya_privacy.py`, which also needs a scenario for each handler.
+- A personal answer to the owner goes to her private chat and the group gets one short line; if the private chat
+  cannot be written to, the group gets only a line that says so. An edit of a group message replaces its text and buttons.
+- Free windows and booking work in a group for everyone; a booking's purpose and the busy list are not repeated there.
+- The model gets neither the owner context nor shared items for a group message.
+- Nexus and Arcana answer in private chats only (`core/middleware.py:WhitelistMiddleware`).
 
 ### Conversation memory (ADR-0066)
 
