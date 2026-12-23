@@ -11,7 +11,7 @@ A new place that reads or writes an old column fails the test with a hint about 
 What counts, per file of the code (not tests, not migrations); the generic column names only in a file that mentions memory at all (the text
 `memor` anywhere: an import, a name), the names no other table has (`UNGATED`: the flags, `cat_block`, the marks, the mention columns) in every file:
   • `memories.c.<col>` and `memories.<col>`;
-  • an SQL statement (`FROM|JOIN|UPDATE|INSERT INTO memories …`) that names the column, from its `SELECT` list to the end: one per statement and column;
+  • an SQL statement (one that starts with FROM, JOIN, UPDATE or an insert, on the table of facts) that names the column, from its `SELECT` list to the end: one per statement and column;
   • an attribute `.<col>` (a row or a `Memory` object) not already counted above;
   • a keyword `col=` (`.values(is_archived=True)`, `add(person_id=3)`) and the name as a quoted literal anywhere: `row["category"]`,
     `.get("scope")`, `getattr(m, "review_status", None)`, `{"cat_id": 1}`, a tuple of names, `_direct_rows("person_id", 3)`.
