@@ -6,7 +6,7 @@ numbers and «совпало / не совпало», never a text, an id or a v
 Until the old columns are dropped, a trigger keeps the new ones in step with them. This is the check that it still does:
   • status: `status_id` against `is_archived` / `review_status` (the trigger rule); a fact without a status;
   • subject: `subject_id` against `person_id` / `cat_id` (their subject), `related_subject_id` against `related_person_id`;
-  • sources: a fact with source columns but no `fact_sources` row; the first source row against the columns.
+  • sources: an erased fact (empty text) that still has a `fact_sources` row; a fact with source columns but no `fact_sources` row; the first source row against the columns.
 Lines marked «инфо» are numbers to read, not failures: a fact the old flags call current but the new definition (`core.memory_current.current_sql`) does not can differ on purpose (a replaced fact, an
 expired `valid_to`); the other direction is empty by construction and is not printed. Exit code 1 when any check does not match.
 """
@@ -77,6 +77,9 @@ def source_checks(conn) -> Dict[str, int]:
         if not (first_ok and batches_ok):
             diff += 1
     out["sources: the source rows differ from the columns"] = diff
+    # the other direction: an erased fact (empty text) must keep no source row (#481)
+    out["sources: an erased fact that still has a source row"] = _count(
+        conn, "fact_text = '' AND EXISTS (SELECT 1 FROM fact_sources s WHERE s.fact_id = memories.id)")
     return out
 
 

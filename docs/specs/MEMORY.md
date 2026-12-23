@@ -904,13 +904,14 @@ are kept in step with them. Two tools watch this, read only, no model:
   are not counted (what replaces them is not decided). The flags and marks no other table has (`review_status`, `is_current`, `is_archived`, `cat_block`, `merged_into`, `similar_to`, `cleanup_mark`, the mention and import columns) count in every file; the generic names (`category`, `scope`, `person_id`, `cat_id`, `source_*`) only in a file that mentions memory (the text `memor`: an import, a name). The baseline is lowered with
   `python -m scripts.memory_legacy_columns --write` when a place goes away; a rise needs a reason in the PR.
 - **The reconciliation** (`python -m scripts.memory_reconcile`, run in the bot container): status against the flags, subject against
-  `person_id` / `cat_id` / `related_person_id`, the first source row against the source columns; numbers and «совпало / не совпало», no
+  `person_id` / `cat_id` / `related_person_id`, the first source row against the source columns, and an erased fact (empty text) that still has a
+  source row (must be 0: the erase deletes the sources with the text, `scripts/erased_sources_clean.py` clears the older ones, #481); numbers and «совпало / не совпало», no
   text and no id; exit code 1 when a check does not match. Lines «инфо» (the new definition of a current fact against the old flags) are
   numbers to read, not failures.
 
 ## Verify against code
 
-- `scripts/memory_legacy_columns.py`, `scripts/memory_reconcile.py`, `tests/test_memory_legacy_columns_guard.py`, `tests/test_memory_reconcile.py`,
+- `scripts/memory_legacy_columns.py`, `scripts/memory_reconcile.py`, `scripts/erased_sources_clean.py`, `tests/test_erase_fact_sources.py`, `tests/test_memory_legacy_columns_guard.py`, `tests/test_memory_reconcile.py`,
   `tests/memory_legacy_columns_baseline.json` — the guard and the reconciliation of the old columns (#425)
 - `alembic/versions/c6e8a0b2d4f7_memory_statuses_lock.py`, `core/memory_marks.py`, `core/memory_current.py`, `core/cat_blocks.py` (`sitter_sql`), `core/memory_mcp_scope.py`
   (`TopicScope.foreign`), `core/repos/pg_memory_marks_repo.py`, `miniapp/backend/routes/memory_marks.py`, `scripts/memory_status_move.py`, `tests/test_memory_lock.py` — status,

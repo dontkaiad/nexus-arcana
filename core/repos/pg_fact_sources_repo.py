@@ -42,6 +42,11 @@ def add_in(c, user_id: str, fact_id: int, **src: Any) -> Optional[int]:
         {"f": fact_id, "u": user_id, **row}).scalar_one())
 
 
+def delete_in(c, fact_id: int) -> int:
+    """Every source row of one fact (the erase of a fact: the quote must go with its text). → rows deleted."""
+    return int(c.execute(text("DELETE FROM fact_sources WHERE fact_id = :f"), {"f": fact_id}).rowcount or 0)
+
+
 def add(user_id: str, fact_id: int, **src: Any) -> Optional[int]:
     with get_engine().begin() as c:
         return add_in(c, user_id, fact_id, **src)
