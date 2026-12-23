@@ -8,7 +8,7 @@ import asyncio
 import os
 import sys
 import time
-from datetime import datetime, timezone
+
 
 # .env из корня проекта
 _ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -24,7 +24,6 @@ CYAN = "\033[96m"
 RESET = "\033[0m"
 
 results = []
-cleanup_ids: list[tuple[str, str]] = []  # (label, page_id)
 
 
 def log_pass(name, detail=""):
@@ -56,62 +55,13 @@ async def main():
     # ═══════════════════════════════════════
     section("ENV ПЕРЕМЕННЫЕ")
 
-    required_env = [
-        "NOTION_TOKEN", "ANTHROPIC_API_KEY",
-        "NOTION_DB_TASKS", "NOTION_DB_FINANCE", "NOTION_DB_MEMORY",
-        "NOTION_DB_NOTES", "NOTION_DB_LISTS", "NOTION_DB_ERRORS",
-        "NOTION_DB_USERS", "NOTION_DB_CLIENTS", "NOTION_DB_SESSIONS",
-        "NOTION_DB_RITUALS", "NOTION_DB_WORKS", "NOTION_DB_GRIMOIRE",
-    ]
+    required_env = ["ANTHROPIC_API_KEY"]
     missing = [e for e in required_env if not os.environ.get(e)]
     if missing:
         log_fail("ENV check", f"Отсутствуют: {', '.join(missing)}")
         print(f"\n{RED}Критические переменные отсутствуют. Дальше бессмысленно.{RESET}")
         return False
     log_pass("ENV check", f"{len(required_env)} переменных ОК")
-
-    # ═══════════════════════════════════════
-    # БЛОК 1: NOTION ПОДКЛЮЧЕНИЕ
-    # ═══════════════════════════════════════
-    section("NOTION ПОДКЛЮЧЕНИЕ")
-
-    try:
-        from core.notion_client import get_notion
-        raw_notion = get_notion()  # AsyncClient
-        log_pass("Notion client init")
-    except Exception as e:
-        log_fail("Notion client init", str(e))
-        return False
-
-    db_names = {
-        "NOTION_DB_TASKS":    "✅ Задачи",
-        "NOTION_DB_FINANCE":  "💰 Финансы",
-        "NOTION_DB_MEMORY":   "🧠 Память",
-        "NOTION_DB_NOTES":    "💡 Заметки",
-        "NOTION_DB_LISTS":    "🗒️ Списки",
-        "NOTION_DB_ERRORS":   "⚠️ Ошибки",
-        "NOTION_DB_USERS":    "🪪 Пользователи",
-        "NOTION_DB_CLIENTS":  "👥 Клиенты",
-        "NOTION_DB_SESSIONS": "🃏 Расклады",
-        "NOTION_DB_RITUALS":  "🕯️ Ритуалы",
-        "NOTION_DB_WORKS":    "🔮 Работы",
-        "NOTION_DB_GRIMOIRE": "📖 Гримуар",
-    }
-
-    for env_key, display_name in db_names.items():
-        db_id = os.environ.get(env_key, "")
-        try:
-            result = await raw_notion.databases.query(database_id=db_id, page_size=1)
-            count = len(result.get("results", []))
-            log_pass(f"DB {display_name}", f"доступна, записей: {count}+")
-        except Exception as e:
-            msg = str(e)
-            if "Could not find database" in msg:
-                log_fail(f"DB {display_name}", f"База не найдена! ID: {db_id[:8]}...")
-            elif "unauthorized" in msg.lower():
-                log_fail(f"DB {display_name}", "Нет доступа (проверь Notion integration)")
-            else:
-                log_fail(f"DB {display_name}", msg[:100])
 
     # ═══════════════════════════════════════
     # БЛОК 2: CLAUDE API
@@ -205,100 +155,6 @@ async def main():
         log_fail("get_user_tz", str(e)[:120])
 
     # ═══════════════════════════════════════
-    # БЛОК 6: NOTION CRUD
-    # ═══════════════════════════════════════
-    section("NOTION CRUD (create → cleanup)")
-
-    # Задача (task_add → Optional[str])
-    try:
-        from core.notion_client import task_add
-        page_id = await task_add(
-            title="[SMOKE TEST] тестовая задача — удалить",
-            category="💳 Прочее",
-            priority="⚪ Можно потом",
-            user_id=user_id,
-        )
-        if page_id:
-            cleanup_ids.append(("task", page_id))
-            log_pass("task_add", f"создана: {page_id[:12]}...")
-        else:
-            log_fail("task_add", "вернул None")
-    except Exception as e:
-        log_fail("task_add", str(e)[:120])
-
-    # Финансы (finance_add)
-    try:
-        from core.repos.finance_repo import _repo as _fin_repo
-        page_id = await _fin_repo.add(
-            date=datetime.now(timezone.utc).strftime("%Y-%m-%d"),
-            amount=1.0,
-            category="💳 Прочее",
-            type_="💸 Расход",
-            source="💳 Карта",
-            bot_label="☀️ Nexus",
-            description="[SMOKE TEST] — удалить",
-            user_id=user_id,
-        )
-        if page_id:
-            cleanup_ids.append(("finance", page_id))
-            log_pass("finance_add", f"создана: {page_id[:12]}...")
-        else:
-            log_fail("finance_add", "вернул None")
-    except Exception as e:
-        log_fail("finance_add", str(e)[:120])
-
-    # Заметка (note_add)
-    try:
-        from core.notion_client import note_add
-        page_id = await note_add(
-            text="[SMOKE TEST] тестовая заметка — удалить",
-            tags=["тест"],
-            user_id=user_id,
-        )
-        if page_id:
-            cleanup_ids.append(("note", page_id))
-            log_pass("note_add", f"создана: {page_id[:12]}...")
-        else:
-            log_fail("note_add", "вернул None")
-    except Exception as e:
-        log_fail("note_add", str(e)[:120])
-
-    # Память (page_create напрямую — memory_set не возвращает id)
-    try:
-        from core.notion_client import page_create
-        db_memory = os.environ["NOTION_DB_MEMORY"]
-        props = {
-            "Текст":     {"title": [{"text": {"content": "[SMOKE TEST] тест памяти — удалить"}}]},
-            "Ключ":      {"rich_text": [{"text": {"content": "smoke_test_key"}}]},
-            "Актуально": {"checkbox": True},
-        }
-        # Пользователь как relation (реальная колонка: "🪪 Пользователи")
-        if user_id:
-            props["🪪 Пользователи"] = {"relation": [{"id": user_id}]}
-
-        page_id = await page_create(db_memory, props)
-        if page_id:
-            cleanup_ids.append(("memory", page_id))
-            log_pass("memory page_create", f"создана: {page_id[:12]}...")
-        else:
-            log_fail("memory page_create", "вернул None")
-    except Exception as e:
-        log_fail("memory page_create", str(e)[:120])
-
-    # client_find (должен вернуть None для несуществующего имени)
-    try:
-        from core.notion_client import client_find
-        found = await client_find("[SMOKE TEST] клиент_не_существует_xyz", user_id)
-        if found is None:
-            log_pass("client_find (not exists)", "вернул None — ОК")
-        else:
-            # нашёл что-то — тоже не ошибка, но странно
-            log_pass("client_find (not exists)",
-                     f"нашёл (возможно fuzzy match): {str(found)[:50]}")
-    except Exception as e:
-        log_fail("client_find", str(e)[:120])
-
-    # ═══════════════════════════════════════
     # БЛОК 7: ARCANA
     # ═══════════════════════════════════════
     section("ARCANA")
@@ -390,27 +246,6 @@ async def main():
         log_skip("EN→RU", "core.layout не найден")
     except Exception as e:
         log_fail("EN→RU", str(e)[:120])
-
-    # ═══════════════════════════════════════
-    # CLEANUP
-    # ═══════════════════════════════════════
-    section("CLEANUP")
-
-    deleted = 0
-    for label, page_id in cleanup_ids:
-        try:
-            await raw_notion.pages.update(page_id=page_id, archived=True)
-            deleted += 1
-        except Exception as e:
-            print(f"  {YELLOW}⚠️{RESET}  Не удалось удалить {label} {page_id[:12]}: {str(e)[:80]}")
-
-    if cleanup_ids:
-        if deleted == len(cleanup_ids):
-            log_pass("Cleanup", f"архивировано {deleted}/{len(cleanup_ids)} записей")
-        else:
-            log_fail("Cleanup", f"архивировано {deleted}/{len(cleanup_ids)} — часть не удалена!")
-    else:
-        log_pass("Cleanup", "нечего удалять")
 
     # ═══════════════════════════════════════
     # ОТЧЁТ

@@ -716,11 +716,7 @@ async def test_nexus_today_digest_complete_ending():
         "и ты справишься без проблем."
     )
 
-    async def fake_query_pages(*args, **kwargs):
-        return []
-
-    with patch("core.notion_client.query_pages", AsyncMock(side_effect=fake_query_pages)), \
-         patch("nexus.handlers.tasks.ask_claude", AsyncMock(return_value=fake_advice)), \
+    with patch("nexus.handlers.tasks.ask_claude", AsyncMock(return_value=fake_advice)), \
          patch("nexus.handlers.tasks._get_user_tz", AsyncMock(return_value=3)), \
          patch("nexus.handlers.streaks.get_streak",
                return_value={"streak": 5, "best": 10, "last_activity_date": None,

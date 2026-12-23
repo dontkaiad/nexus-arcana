@@ -1,8 +1,8 @@
 """core/repos/settings_table.py — the owner's settings of the core (#421, ADR-0058 section 7).
 
 `owner_settings` is the table: one row per owner (`user_id`), whatever number of Telegram accounts she writes from (#468).
-`user_settings` (one row per account, #421) is the old shape: it is only a read fallback until `scripts/settings_owner_move.py` has copied
-its rows, and it is not written any more.
+`user_settings` (one row per account, #421) is the old shape: it is only a read fallback for rows not copied to `owner_settings`,
+and it is not written any more.
 Read only through `core/location.py:get_user_tz` / `get_user_city`, written only through `set_user_location`.
 """
 from __future__ import annotations

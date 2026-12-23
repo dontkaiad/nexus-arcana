@@ -1,4 +1,4 @@
-"""Моки для Notion, Claude, OpenAI — все внешние зависимости."""
+"""Моки для Claude, OpenAI и бытовых функций — внешние зависимости интеграционных тестов."""
 from __future__ import annotations
 
 from unittest.mock import AsyncMock, patch
@@ -98,58 +98,9 @@ async def _fake_ask_claude(text_or_prompt, system=None, max_tokens=1024,
     return json.dumps([{"type": "unknown"}])
 
 
-async def _fake_query_pages(db_id, filters=None, page_size=20, sorts=None):
-    """Мок query_pages — пустой результат по умолчанию."""
-    return []
-
-
-async def _fake_page_create(db_id, props):
-    """Мок page_create — возвращает fake page id."""
-    return "fake-page-id-001"
-
-
-async def _fake_tasks_active(user_id="", include_in_progress=True):
-    """Мок tasks_active — пустой список задач."""
-    return []
-
-
-async def _fake_finance_month(month, user_id="", **kwargs):
-    """Мок finance_month — пустой список."""
-    return []
-
-
 async def _fake_get_user_tz(tg_id):
     """Мок get_user_tz — UTC+3."""
     return 3
-
-
-async def _fake_memory_get(key):
-    """Мок memory_get — ничего не найдено."""
-    return None
-
-
-async def _fake_memory_set(key, value, category="", user_id=""):
-    """Мок memory_set — ничего не делать."""
-    return None
-
-
-async def _fake_log_error(*args, **kwargs):
-    """Мок log_error — ничего не делать."""
-
-
-async def _fake_match_select(db_id, prop_name, value):
-    """Мок match_select — возвращает value с emoji prefix."""
-    return f"💳 {value}"
-
-
-async def _fake_note_add(*args, **kwargs):
-    """Мок note_add."""
-    return "fake-note-id"
-
-
-async def _fake_task_add(*args, **kwargs):
-    """Мок task_add."""
-    return "fake-task-id"
 
 
 async def _fake_finance_add(*args, **kwargs):
@@ -157,74 +108,9 @@ async def _fake_finance_add(*args, **kwargs):
     return "fake-finance-id"
 
 
-async def _fake_notes_search(query, user_id=""):
-    """Мок notes_search — пусто."""
-    return []
-
-
-async def _fake_client_find(name, user_id=""):
-    """Мок client_find — не найден."""
-    return None
-
-
-async def _fake_client_add(*args, **kwargs):
-    """Мок client_add."""
-    return "fake-client-id"
-
-
-async def _fake_grimoire_add(*args, **kwargs):
-    """Мок grimoire_add."""
-    return "fake-grimoire-id"
-
-
 async def _fake_work_add(*args, **kwargs):
     """Мок work_add."""
     return "fake-work-id"
-
-
-async def _fake_session_add(*args, **kwargs):
-    """Мок session_add."""
-    return "fake-session-id"
-
-
-async def _fake_works_list(user_id=""):
-    """Мок works_list — пусто."""
-    return []
-
-
-async def _fake_sessions_all(user_id="", sbylos_filter=None):
-    """Мок sessions_all — пусто."""
-    return []
-
-
-async def _fake_rituals_all(user_id="", result_filter=None):
-    """Мок rituals_all — пусто."""
-    return []
-
-
-async def _fake_arcana_all_debts(user_id=""):
-    """Мок arcana_all_debts — пусто."""
-    return []
-
-
-async def _fake_arcana_finance_summary(*args, **kwargs):
-    """Мок arcana_finance_summary — пустая сводка."""
-    return {"income": 0, "expense": 0, "profit": 0, "records": []}
-
-
-async def _fake_grimoire_list_by_category(*args, **kwargs):
-    """Мок grimoire_list_by_category — пусто."""
-    return []
-
-
-async def _fake_grimoire_search(*args, **kwargs):
-    """Мок grimoire_search — пусто."""
-    return []
-
-
-async def _fake_get_db_options(db_id, prop_name):
-    """Мок get_db_options — стандартные категории."""
-    return ["🍜 Продукты", "🚬 Привычки", "💳 Прочее"]
 
 
 def get_all_patches() -> list:
@@ -238,33 +124,8 @@ def get_all_patches() -> list:
         patch("core.claude_client.ask_claude_vision", new_callable=AsyncMock,
               return_value="Тестовый ответ vision"),
 
-        # Notion — высокоуровневые функции
-        patch("core.notion_client.page_create", side_effect=_fake_page_create),
-        patch("core.notion_client.query_pages", side_effect=_fake_query_pages),
-        patch("core.notion_client.update_page", new_callable=AsyncMock),
-        patch("core.notion_client.log_error", side_effect=_fake_log_error),
-        patch("core.notion_client.match_select", side_effect=_fake_match_select),
-        patch("core.notion_client.get_db_options", side_effect=_fake_get_db_options),
-        patch("core.notion_client.task_add", side_effect=_fake_task_add),
-        patch("core.notion_client.tasks_active", side_effect=_fake_tasks_active),
         patch("core.repos.finance_repo._repo.add", side_effect=_fake_finance_add),
-        patch("core.notion_client.finance_month", side_effect=_fake_finance_month),
-        patch("core.notion_client.note_add", side_effect=_fake_note_add),
-        patch("core.notion_client.notes_search", side_effect=_fake_notes_search),
-        patch("core.notion_client.memory_get", side_effect=_fake_memory_get),
-        patch("core.notion_client.memory_set", side_effect=_fake_memory_set),
-        patch("core.notion_client.client_find", side_effect=_fake_client_find),
-        patch("core.notion_client.client_add", side_effect=_fake_client_add),
-        patch("core.notion_client.session_add", side_effect=_fake_session_add),
         patch("arcana.handlers.work_preview._works_repo.create", side_effect=_fake_work_add),
-        patch("core.notion_client.works_list", side_effect=_fake_works_list),
-        patch("core.notion_client.sessions_all", side_effect=_fake_sessions_all),
-        patch("core.notion_client.rituals_all", side_effect=_fake_rituals_all),
-        patch("core.notion_client.arcana_all_debts", side_effect=_fake_arcana_all_debts),
-        patch("core.notion_client.arcana_finance_summary", side_effect=_fake_arcana_finance_summary),
-        patch("core.notion_client.grimoire_add", side_effect=_fake_grimoire_add),
-        patch("core.notion_client.grimoire_list_by_category", side_effect=_fake_grimoire_list_by_category),
-        patch("core.notion_client.grimoire_search", side_effect=_fake_grimoire_search),
 
         # Timezone
         patch("core.shared_handlers.get_user_tz", side_effect=_fake_get_user_tz),

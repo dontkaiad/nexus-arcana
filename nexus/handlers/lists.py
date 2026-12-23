@@ -106,9 +106,8 @@ def _category_from_hint(word: str) -> str:
     return ""
 
 
-# Парсер одной строки инвентаря вынесен в core/inv_line_parser.py,
-# чтобы scripts/fix_inv_quantities_*.py могли импортировать без подтягивания
-# цепочки core.claude_client → ANTHROPIC_API_KEY на импорте.
+# Парсер одной строки инвентаря вынесен в core/inv_line_parser.py
+# (без цепочки core.claude_client → ANTHROPIC_API_KEY на импорте).
 from core.inv_line_parser import (  # noqa: E402
     parse_inv_line as _parse_inv_line,
     extract_expiry,

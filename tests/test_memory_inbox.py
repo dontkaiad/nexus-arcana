@@ -12,7 +12,6 @@ from sqlalchemy import text
 from core import memory_inbox as svc
 from core.db import get_engine
 from core.repos import pg_memory_inbox_repo as inbox
-from scripts import memory_inbox_move as move
 
 MARK = "test-inbox"
 OTHER = "test-inbox-other"
@@ -20,7 +19,6 @@ OTHER = "test-inbox-other"
 
 @pytest.fixture(autouse=True)
 def clean(monkeypatch, tmp_path):
-    monkeypatch.setattr(move, "_manifest_dir", lambda: str(tmp_path))
     monkeypatch.setattr(svc, "_embed", lambda texts, input_type="document": [])
     monkeypatch.setattr("core.repos.pg_memory_repo._spawn_index", lambda *a, **k: None)
     monkeypatch.setattr("core.mcp_memory._reindex", AsyncMock())
@@ -303,33 +301,6 @@ def test_a_guess_of_an_agent_has_its_card_the_moment_it_is_written():
 
 # ── the transfer script ──────────────────────────────────────────────────────
 
-def test_dry_run_counts_and_writes_nothing():
-    world()
-    p = move.apply(False)
-    assert p["manifest"] is None and p["stats"]["cards to create"] >= 5
-    with get_engine().connect() as c:
-        assert c.execute(text("SELECT count(*) FROM memory_proposals WHERE user_id = :u AND ref IS NOT NULL"), {"u": MARK}).scalar() == 0
-
-
-def test_apply_makes_the_cards_the_numbers_match_and_undo_deletes_only_them():
-    w = world()
-    other = fact("чужой факт", user=OTHER, import_sources=["alpha"])
-    p = move.apply(True)
-    mine = [u for u in p["users"] if u in (MARK, OTHER)]
-    assert set(mine) == {MARK, OTHER}
-    assert all(move.verify(mine, {k: sum(inbox.expected_open(u)[k] for u in mine) for k in inbox.KINDS}).values())
-    assert card_of(f"fact:{w['imp']}").status == "pending" and card_of(f"fact:{other}", OTHER).status == "pending"
-    assert card_of(f"fact:{w['imp_done']}") is None                                 # nothing decided comes back
-    assert inbox.reconcile(MARK)["created"] == 0 and inbox.reconcile(OTHER)["created"] == 0   # twice: no new cards
-    with get_engine().begin() as c:                                                 # a card of the write path stays untouched by undo
-        keep = c.execute(text("INSERT INTO memory_proposals (user_id, kind_id, payload, status_id) VALUES (:u, "
-                              "(SELECT id FROM memory_proposal_kinds WHERE code = 'merge'), '{}', "
-                              "(SELECT id FROM memory_proposal_statuses WHERE code = 'pending')) RETURNING id"), {"u": MARK}).scalar_one()
-    move.undo()
-    assert card_of(f"fact:{w['imp']}") is None
-    with get_engine().connect() as c:
-        assert c.execute(text("SELECT count(*) FROM memory_proposals WHERE id = :i"), {"i": keep}).scalar() == 1
-
 
 # ── #422 follow-up: the merge cards, the bot's own facts, the stale clusters ──
 
@@ -396,14 +367,3 @@ def test_only_the_bots_own_pending_facts_are_extracted():
     assert card_of(f"fact:{gone}") is None or card_of(f"fact:{gone}").status != "pending"
 
 
-def test_a_stale_cluster_gets_no_card_and_the_dry_run_counts_it_apart():
-    w = world()
-    with get_engine().begin() as c:                                                 # its facts were merged away in #424
-        c.execute(text("UPDATE memories SET is_archived = true, merged_into = :k WHERE id = :i"), {"k": w["s1"], "i": w["s2"]})
-    stale = cluster([w["s2"], w["s1"]])
-    assert inbox.stale_clusters(MARK) >= 1
-    inbox.reconcile(MARK)
-    assert card_of(f"cluster:{stale}") is None
-    p = move.apply(False)
-    assert p["stats"]["stale open clusters of repeats (their facts are archived or merged): no card"] >= 1
-    assert inbox.open_cards(MARK)["repeat"] == inbox.expected_open(MARK)["repeat"]

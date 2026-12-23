@@ -1,7 +1,7 @@
 """core/props.py — чистые конструкторы Notion-формата props + ритуальные
 dict-маппинги. БЕЗ обращений к Notion API.
 
-Релокейт из notion_client (Notion-removal). Эти dict-конструкторы живут потому,
+Старый адаптер Notion удалён. Эти dict-конструкторы живут потому,
 что PG-пути принимают props в Notion-форме и сами парсят их в PG-колонки
 (PgTasksRepo.set_props, miniapp writes, lists_repo). Это чистые словари —
 не вызовы API.

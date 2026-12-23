@@ -788,16 +788,15 @@ prefix. A removed line stays as a row with `is_active = false`. `manual` replace
 - `core/budget_lines.py` is the only door: `lines()`, `save()`, `save_from_fact()`, `deactivate_missing()`, `windfall_*`.
   A writer that still speaks the old shape (`ключ` `лимит_кафе` + fact text) goes through `save_from_fact`;
   `core/memory.py:parse_and_store` diverts these keys the way it diverts `долг_` / `цель_`.
-- `scripts/budget_move.py` moved the rows that existed before the change (dry run by default, `--apply`). `lines()` reads only the table: Memory
+- The rows that existed before the change were moved once by a one-off script. `lines()` reads only the table: Memory
   holds no plan row, and the guard `memories_reserved_guard` (migration `e2a4c6b8d0f3`, list in `core/memory_reserved.py`) refuses a live row
-  with a plan key (`income_`, `постоянно_`, `разовый_`, `лимит_`, `impulse_windfall_`) or a plan category on any path. After this the script's
-  `--undo` has no working rollback without the code of the step before.
+  with a plan key (`income_`, `постоянно_`, `разовый_`, `лимит_`, `impulse_windfall_`) or a plan category on any path.
 - The payday (`budget_payday`, one Memory fact) is not part of this move.
 
 ## Verify against code
 
 - `core/budget_lines.py`, `core/repos/pg_budget_repo.py`, `core/repos/budget_tables.py`, migration `b8d0f2a4c6e1`,
-  `scripts/budget_move.py`, `core/memory_reserved.py`, `tests/test_budget_move.py`, `tests/test_core_budget.py`,
+  `core/memory_reserved.py`, `tests/test_budget_move.py`, `tests/test_core_budget.py`,
   `tests/test_memory_reserved_guard.py`
 
 - `core/budget.py` — `_period_days_remaining(payday, tz_offset)`, `BUDGET_KEY_TO_CATEGORY`, `LIMIT_DISPLAY`, regexes

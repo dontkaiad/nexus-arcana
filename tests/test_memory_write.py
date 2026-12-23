@@ -348,23 +348,6 @@ def test_the_button_answers_and_removes_its_keyboard(monkeypatch):
 
 # ── old facts and the screen ─────────────────────────────────────────────────
 
-def test_only_obvious_old_facts_are_filed_and_the_filing_is_undone(tmp_path):
-    from scripts import memory_file_obvious as script
-    pid = person()
-    likes = fact(pid, "любит настолки", key=f"person_{pid}_likes_0123abcd")
-    food = fact(pid, "не любит молоко", key=f"person_{pid}_likes_1123abcd")          # the text overrides the key
-    other = fact(pid, "играет на укулеле", key=f"person_{pid}_other_2123abcd")
-    found = script.plan(MARK)
-    assert found == {"person.likes": [likes], "person.dislikes": [food], "": [other]}
-    assert row(likes).section_id is None                                             # a plan changes nothing
-
-    rollback = tmp_path / "rollback.json"
-    assert script.apply(MARK, found, str(rollback)) == 2
-    assert row(food).section_id == section("person.dislikes") and row(other).section_id is None
-    with pytest.raises(FileExistsError):
-        script.apply(MARK, found, str(rollback))
-    assert taxonomy_repo.unfile(MARK, json.loads(rollback.read_text())) == 2 and row(likes).section_id is None
-
 
 def test_the_section_answers_the_type_where_the_key_does_not(monkeypatch):
     from core import memory_search

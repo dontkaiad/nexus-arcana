@@ -7,7 +7,7 @@ class TestNexusCommands:
     """Тесты всех / команд Nexus."""
 
     @pytest.mark.asyncio
-    async def test_start(self, mock_message, mock_notion):
+    async def test_start(self, mock_message):
         """Проверить /start."""
         msg = mock_message("/start")
 
@@ -25,7 +25,7 @@ class TestNexusCommands:
                    f"/start ответ не содержит ожидаемого: {text[:200]}"
 
     @pytest.mark.asyncio
-    async def test_help(self, mock_message, mock_notion):
+    async def test_help(self, mock_message):
         """Проверить /help."""
         msg = mock_message("/help")
 
@@ -128,8 +128,8 @@ class TestNexusEnRuConversion:
             pytest.skip("core.layout.maybe_convert не найден")
 
 
-class TestNotionHelpers:
-    """Тесты Notion helper функций."""
+class TestPropsHelpers:
+    """Тесты конструкторов props (core/props.py)."""
 
     def test_select_builder(self):
         """_select() строит правильный объект."""

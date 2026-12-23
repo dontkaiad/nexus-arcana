@@ -21,8 +21,7 @@ from core.message_pages import save_message_page
 logger = logging.getLogger("core.client_resolve")
 
 # ─── Client type labels + PG-backed client shims ──────────────────────────────
-# Релокейт из notion_client (Notion-removal). Эти функции читают/пишут PG
-# (PgClientsRepo) — чистые, не Notion. CLIENT_TYPE_* — display-метки типов.
+# Эти функции читают/пишут PG (PgClientsRepo). CLIENT_TYPE_* — display-метки типов.
 
 CLIENT_TYPE_SELF = "🌟 Self"
 CLIENT_TYPE_PAID = "🤝 Платный"

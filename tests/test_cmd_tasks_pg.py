@@ -56,16 +56,14 @@ async def test_cmd_tasks_reads_pg_and_categorizes(mock_message):
 
     with patch("nexus.repos.tasks_repo._repo.active",
                AsyncMock(return_value=_tasks())) as m_active, \
-         patch("core.notion_client.query_pages", AsyncMock()) as m_qp, \
          patch("nexus.handlers.tasks._get_user_tz",
                AsyncMock(return_value=_TEST_TZ_OFFSET)), \
          patch("nexus.handlers.streaks.get_streak",
                MagicMock(return_value={"streak": 2, "best": 4})):
         await cmd_tasks(msg, user_id="u-1")
 
-    # читали PG, не Notion
+    # читали PG
     m_active.assert_awaited_once_with(user_id="u-1")
-    m_qp.assert_not_called()
 
     # собираем весь вывод (может быть несколько answer-чанков)
     out = "\n".join(str(c.args[0]) for c in msg.answer.call_args_list)

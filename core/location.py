@@ -13,8 +13,8 @@
 
 Пояс и город живут в `owner_settings`, не в Памяти (#421, ADR-0058 раздел 7): одна строка на ВЛАДЕЛЬЦА (`user_id`), а не на
 аккаунт Telegram (#468) — смена с любого аккаунта видна всем аккаунтам владельца. Аккаунт без `user_id` работает как раньше
-(по своей строке `user_settings`, иначе значение по умолчанию). Пока `scripts/settings_owner_move.py` не перенёс строки
-`user_settings`, читатели берут их как запасной путь (только чтение, по полям); писатель пишет только в `owner_settings`.
+(по своей строке `user_settings`, иначе значение по умолчанию). Строки `user_settings`, не
+перенесённые в `owner_settings`, читатели берут как запасной путь (только чтение, по полям); писатель пишет только в `owner_settings`.
 
 Все ЯВНЫЕ пути ввода локации (текст боту, /tz, мини-апп set city) идут через
 них. Инцидентное упоминание города в заметке tz НЕ меняет — это остаётся
@@ -136,7 +136,7 @@ def resolve_offset(text: str) -> Tuple[Optional[int], Optional[str]]:
     return None, None
 
 
-# ── Кеш tz (общий для sync-читателей: tasks._now, time_manager) ───────────────
+# ── Кеш tz (общий для sync-читателей: tasks._now) ───────────────
 # TTL бьёт КРОСС-ПРОЦЕССНУЮ рассинхронизацию: мини-апп (uvicorn) пишет tz в PG в
 # другом процессе, поэтому бот перечитывает PG после _TZ_TTL секунд. В своём
 # процессе `set_user_location` обновляет кеш мгновенно.
@@ -173,7 +173,7 @@ async def _owner_of(tg_id: int, user_id: str = "") -> str:
 
 async def _stored(tg_id: int, user_id: str = "") -> Tuple[Optional[int], str]:
     """(offset, city) as stored for the owner of this account (#468). A field the owner row does not have yet is taken from the
-    account's old `user_settings` row (read only, until `scripts/settings_owner_move.py` has moved it)."""
+    account's old `user_settings` row (read only)."""
     uid = await _owner_of(tg_id, user_id)
     owner = await pg_settings_repo.get_owner(uid) if uid else None
     offset = owner.utc_offset if owner is not None else None

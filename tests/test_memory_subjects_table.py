@@ -1,6 +1,5 @@
 """Subjects of memory (ADR-0058 §1, #420): every fact gets one, the old rows by backfill. Fictional names only."""
 import asyncio
-import json
 from unittest.mock import AsyncMock
 
 import pytest
@@ -95,45 +94,6 @@ def test_merged_cards_keep_who_a_fact_is_about():
     fid = add_fact(person_id=me, related_person_id=twin)
     prepo.merge_people(USER, twin, friend)
     assert fact(fid).related_subject_id == subject_of("people", friend)
-
-
-def test_backfill_fills_old_rows_and_undo_takes_it_back(tmp_path, monkeypatch):
-    from scripts import memory_subjects_backfill as script
-    me, friend, cat = people_and_cat()
-    about_friend = add_fact("a", person_id=friend)
-    general = add_fact("про котов вообще", category="🐾 Коты")
-    nobody = add_fact("ничей")
-    with get_engine().begin() as c:                     # the state before #420
-        c.execute(text("UPDATE memories SET subject_id = NULL WHERE user_id = :u"), {"u": USER})
-        for table in ("people", "cats"):
-            c.execute(text(f"UPDATE {table} SET subject_id = NULL WHERE user_id = :u"), {"u": USER})
-        c.execute(text("DELETE FROM subjects WHERE user_id = :u"), {"u": USER})
-
-    assert pg_subjects_repo.missing(USER) == {"people": 2, "cats": 1, "facts": 1, "related": 0, "general_cats": 1}
-    assert [r.id for r in script.left_without_subject(USER)] == [nobody]
-
-    rollback = tmp_path / "rollback.json"
-    script.apply(USER, str(rollback))
-    assert fact(about_friend).subject_id == subject_of("people", friend)
-    assert fact(general).subject_id == subject_of("people", me)
-    assert run_sql("SELECT t.code FROM memories m JOIN memory_sections s ON s.id = m.section_id "
-                   "JOIN memory_topics t ON t.id = s.topic_id WHERE m.id = :i", i=general) == "cats_general"
-    assert fact(nobody).subject_id is None
-    assert set(pg_subjects_repo.missing(USER).values()) == {0}
-    with pytest.raises(FileExistsError):
-        script.apply(USER, str(rollback))
-
-    pg_subjects_repo.undo(USER, json.loads(rollback.read_text()))
-    assert (fact(about_friend).subject_id, fact(general).subject_id, fact(general).section_id) == (None, None, None)
-    assert rows("SELECT id FROM subjects WHERE user_id = :u") == []
-
-
-def test_report_lists_unlinked_clients_with_candidates():
-    from scripts import memory_subjects_backfill as script
-    people_and_cat()
-    run_sql("INSERT INTO clients (user_id, name, type_id) VALUES (:u, 'Пончик', "
-            "(SELECT id FROM client_type WHERE code = 'paid'))")
-    assert "Пончик: Пончик" in script.report(USER)
 
 
 def test_a_new_kind_of_subject_is_a_row():

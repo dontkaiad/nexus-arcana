@@ -1,4 +1,4 @@
-"""#421, part 3: the codeword dictionary lives in `arcana_codewords`; `scripts/codewords_move.py` moves the old memory rows.
+"""#421, part 3: the codeword dictionary lives in `arcana_codewords`; the old memory rows were moved once.
 Fictional owners (`test-cw-*`) and made-up words only."""
 from __future__ import annotations
 
@@ -8,7 +8,6 @@ from sqlalchemy import text
 from arcana.repos.pg_sessions_repo import get_engine
 from core import codewords
 from tests._legacy_rows import guard_off
-from scripts import codewords_move as move
 
 OWNER, OTHER = "test-cw-a", "test-cw-b"
 FACTS = [("корабль", "корабль = объект приворота клиентки Маши Тестовой, реальное имя Олег"),
@@ -18,7 +17,6 @@ FACTS = [("корабль", "корабль = объект приворота к
 
 @pytest.fixture(autouse=True)
 def clean(monkeypatch, tmp_path):
-    monkeypatch.setattr(move, "_manifest_dir", lambda: str(tmp_path))
 
     def wipe():
         with get_engine().begin() as c:
@@ -45,31 +43,6 @@ def count(sql, **p):
         return c.execute(text(sql), p).scalar()
 
 
-def test_dry_run_counts_and_writes_nothing():
-    seed()
-    mem("старое", "старое = забытое", current=False)
-    s = move.apply(False)["stats"]
-    assert s["live old rows"] == 3 and s["words to write"] == 3 and s["live rows to archive"] == 3
-    assert s["switched-off old rows to archive (not copied)"] == 1
-    assert count("SELECT count(*) FROM arcana_codewords WHERE user_id=:u", u=OWNER) == 0
-    assert count("SELECT count(*) FROM memories WHERE user_id=:u AND is_archived", u=OWNER) == 0
-
-
-def test_a_word_the_table_already_has_is_kept_and_apply_twice_is_empty():
-    seed()
-    codewords._save_sync(OWNER, "лодка", "новое значение", True)
-    s = move.apply(True)["stats"]
-    assert s["words already in the table (kept)"] == 1 and s["words to write"] == 2
-    assert count("SELECT meaning FROM arcana_codewords WHERE user_id=:u AND word='лодка'", u=OWNER) == "новое значение"
-    assert move.apply(True)["stats"]["live old rows"] == 0
-
-
-def test_a_row_that_does_not_read_as_a_word_is_left_alone():
-    mem("пусто", "   ")
-    s = move.apply(True)["stats"]
-    assert s["live rows left alone (do not read as «word = meaning»)"] == 1 and s["live rows to archive"] == 0
-
-
 @pytest.mark.asyncio
 async def test_the_memory_parser_writes_a_codeword_to_the_table_not_to_memory():
     from unittest.mock import AsyncMock, patch
@@ -89,19 +62,3 @@ def test_split_fact_reads_the_known_shapes():
     assert codewords.split_fact("просто текст") is None and codewords.split_fact("  ") is None
 
 
-@pytest.mark.asyncio
-async def test_apply_copies_the_words_and_archives_the_old_rows():
-    seed()
-    assert move.apply(True)["manifest"]
-    assert count("SELECT count(*) FROM memories WHERE user_id=:u AND is_current AND NOT is_archived", u=OWNER) == 0
-    assert sorted(await codewords.facts(OWNER)) == ["дом = квартира тёти (в раскладах)",
-                                                    "корабль = объект приворота клиентки Маши Тестовой, реальное имя Олег", "лодка = чайка"]
-
-
-def test_undo_is_refused_by_the_guard_after_step_4():
-    """Step 4 of #421: a live row of the dictionary category cannot come back, so `--undo` has no working rollback."""
-    seed()
-    move.apply(True)
-    with pytest.raises(Exception):
-        move.undo()
-    assert count("SELECT count(*) FROM arcana_codewords WHERE user_id=:u", u=OWNER) == 3

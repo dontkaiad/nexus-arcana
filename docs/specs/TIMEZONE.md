@@ -12,8 +12,8 @@ records, the way a zone is shown, or the paths that change a zone.
   of Memory. Read the zone only through `core.location.get_user_tz` (the city through `get_user_city`), write both only through
   `core.location.set_user_location`: a change from one account is seen by every account of the same `user_id` at once (the cache of each is
   set), another owner is not touched. An account with no `user_id` works as before: its own `user_settings` row, else the default (UTC+3).
-- `user_settings` is only a read fallback (per field) until `scripts/settings_owner_move.py` has copied its rows (dry run by default; where the
-  accounts of one owner disagree on a field nothing is written and the owner decides); it is not written any more and is dropped by a later migration.
+- `user_settings` is only a read fallback (per field) for rows that were not copied to `owner_settings` (the one-off copy wrote nothing where the
+  accounts of one owner disagreed on a field); it is not written any more and is dropped by a later migration.
 - Memory holds no zone and no city: there is no fallback read of an old `tz_` / `city_` / `location_` row, and the guard
   `memories_reserved_guard` (migration `e2a4c6b8d0f3`, list in `core/memory_reserved.py`) refuses a live row with such a key on any path. A parser
   that names such a key for an ordinary note gets the prefix cut off (`core/memory.py:parse_and_store`).
@@ -68,6 +68,6 @@ all-day date: nothing is added.
 `nexus/repos/pg_tasks_repo.py` (`_rebase_tz_sync`, stamping in `_create_sync` / `_set_props_sync`), `arcana/repos/pg_works_repo.py` (`_rebase_tz_sync`,
 `_origin_tz`), `miniapp/backend/routes/weather.py` (`set_weather_city`), `miniapp/backend/_helpers.py` (`time_origin`),
 `alembic/versions/d4f6a8c0e2b3_tz_offset_origin.py`, `core/repos/pg_settings_repo.py`, `core/repos/settings_table.py`, `alembic/versions/f3b5d7e9a1c4_owner_settings.py`,
-`scripts/settings_owner_move.py`, `tests/test_settings_per_owner.py`,
+`tests/test_settings_per_owner.py`,
 `alembic/versions/a7c9e1b3d5f2_user_settings.py`, `alembic/versions/e2a4c6b8d0f3_memories_reserved_guard.py`, `core/memory_reserved.py`,
-`scripts/settings_move.py`, `tests/test_tz_change.py`, `tests/test_settings_move.py`, `tests/test_memory_reserved_guard.py`.
+`tests/test_tz_change.py`, `tests/test_settings_move.py`, `tests/test_memory_reserved_guard.py`.

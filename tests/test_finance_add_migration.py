@@ -4,7 +4,6 @@
   1. classifier.py пишет с bot_label="☀️ Nexus" явно.
   2. Barter guard работает: source="🔄 Бартер" + Nexus → sanitised к "💳 Карта".
   3. _fin_repo.add с bot_label Arcana идёт в arcana_repo, не в nexus.
-  4. finance_add как публичная функция удалена из core.notion_client.
 """
 from __future__ import annotations
 
@@ -132,14 +131,3 @@ async def test_nexus_routing():
     fake_nexus_add.assert_awaited_once()
     fake_arcana_add.assert_not_awaited()
     assert result == "nexus-page-2"
-
-
-# ── 4. finance_add удалена из core.notion_client ─────────────────────────────
-
-def test_finance_add_removed():
-    """core.notion_client НЕ экспортирует finance_add после удаления шима."""
-    import core.notion_client as nc
-
-    assert not hasattr(nc, "finance_add"), (
-        "finance_add всё ещё присутствует в core.notion_client — шим не удалён"
-    )

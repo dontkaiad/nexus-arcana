@@ -192,7 +192,7 @@ def test_no_module_outside_the_allowed_ones_writes_the_lock():
     it is a new way to set a lock without the owner: this test makes the author stop and ask."""
     root = pathlib.Path(__file__).resolve().parent.parent
     allowed = {"core/repos/memories_table.py", "core/repos/pg_memory_marks_repo.py", "core/repos/pg_memory_proposals_repo.py",
-               "core/repos/pg_memory_cleanup_repo.py", "core/repos/pg_memory_consolidate_repo.py", "core/repos/pg_memory_final_repo.py",
+               "core/repos/pg_memory_cleanup_repo.py", "core/repos/pg_memory_consolidate_repo.py",
                "core/cat_blocks.py", "core/memory_mcp_scope.py", "core/memory_marks.py", "core/memory_write.py",
                "miniapp/backend/routes/memory_marks.py",
                "core/memory_import.py",             # an imported wording that replaces a locked fact (inherit_lock)

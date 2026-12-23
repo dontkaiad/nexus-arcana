@@ -1,10 +1,7 @@
 """core/repos/lists_repo.py — repository seam for 🗒️ Списки.
 
-Seals all Notion API calls for the Lists domain so handlers receive
-domain operations without raw notion_client props leaking out.
-Callers continue to receive plain dicts from list_manager functions;
-class methods add domain operations for writes that handlers were
-previously doing directly against notion_client.
+The seam of the Lists domain: handlers get domain operations and plain dicts
+from list_manager functions, and never touch the PG layer directly.
 """
 from __future__ import annotations
 
@@ -14,7 +11,7 @@ from core import list_manager as _lm
 from core import props as _props
 from core.repos.finance_repo import _repo as _fin_repo
 
-# ── Re-exports so handlers don't import list_manager or notion_client ─────────
+# ── Re-exports so handlers don't import list_manager ─────────
 
 WORK_REL_PROP: str = _lm.WORK_REL_PROP
 CATEGORY_TO_FINANCE: dict = _lm.CATEGORY_TO_FINANCE
