@@ -11,7 +11,7 @@ import { listCats } from './catsApi'
 
 // Раздел «Коты»: полноэкранный оверлей над Mini App (как «Люди»). Список строится от таблицы cats,
 // а не от категории Памяти. Отдельной строкой — «Общее про котов» (факты категории без кота).
-// `Sheet` и тема `s` приходят из App.jsx — циклического импорта нет.
+// `Sheet` и тема `s` приходят из App.jsx (props; сами компоненты — ui/primitives.jsx, theme.js) — циклического импорта нет.
 export default function CatsTab({ s, Sheet, onClose, onChanged, initialId }) {
   const [view, setView] = useState(initialId ? { name: 'card', id: initialId } : { name: 'list' })
   const [data, setData] = useState(null)

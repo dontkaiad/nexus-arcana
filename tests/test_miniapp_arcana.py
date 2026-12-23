@@ -413,7 +413,7 @@ def test_arcana_sessions_list_and_filter(client):
 
     # "areas" — уникальные area всех триплетов группы; контракт, на который
     # опирается фронтенд для динамических кнопок-фильтров (miniapp/frontend
-    # /src/App.jsx ArSessions areaOptions).
+    # /src/arcana/Sessions.jsx ArSessions areaOptions).
     by_id = {s["id"]: s for s in r_all.json()["sessions"] if s.get("id")}
     assert by_id["s1"]["areas"] == ["Отношения"]
     assert by_id["s2"]["areas"] == ["Финансы"]

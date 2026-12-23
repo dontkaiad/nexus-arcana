@@ -275,7 +275,7 @@ Repository: **public** GitHub `dontkaiad/nexus-arcana`. Never commit tokens, key
 │   └── payment.py, cash_register.py, work_relation.py, pending_kv.py
 ├── miniapp/
 │   ├── backend/            # FastAPI: routes/, booking_web/ (the booking site)
-│   └── frontend/src/       # App.jsx + people/, cats/, atelier/
+│   └── frontend/src/       # App.jsx (shell) + nexus/, arcana/, ui/, sheets/, people/, cats/, atelier/
 ├── alembic/                # migrations
 ├── evals/                  # python -m evals offline
 ├── scripts/                # test.sh, deploy.sh, one-off scripts

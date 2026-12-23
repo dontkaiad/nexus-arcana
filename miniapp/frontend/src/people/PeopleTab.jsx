@@ -16,7 +16,7 @@ const FILTERS = [
 
 // Раздел «Люди»: полноэкранный оверлей над Mini App (7-я вкладка в нижней панели на 375px
 // не помещается). Список → «Разобрать» (ReviewMode) или карточка человека.
-// `Sheet` и тема `s` приходят из App.jsx — циклического импорта нет.
+// `Sheet` и тема `s` приходят из App.jsx (props; сами компоненты — ui/primitives.jsx, theme.js) — циклического импорта нет.
 // initialReviewId — сразу «Разобрать по одному» для этой карточки (вход из раздела «Я» в Памяти); выход из разбора закрывает оверлей.
 export default function PeopleTab({ s, Sheet, onClose, onChanged, initialId, initialReviewId, onOpenClient }) {
   const [view, setView] = useState(initialReviewId ? { name: 'review', only: initialReviewId } : initialId ? { name: 'card', id: initialId } : { name: 'list' })

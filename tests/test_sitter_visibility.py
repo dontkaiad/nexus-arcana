@@ -240,24 +240,27 @@ def test_preview_route_does_not_shadow_other_list_routes():
 
 def _block(src: str, start: str) -> str:
     a = src.index(start)
-    b = src.find("\nfunction ", a + 10)
-    return src[a:b if b > 0 else len(src)]
+    ends = [i for i in (src.find("\nfunction ", a + 10), src.find("\nexport function ", a + 10)) if i > 0]
+    return src[a:min(ends) if ends else len(src)]
+
+
+def _front(*parts: str) -> str:
+    """A file of the Mini App frontend (App.jsx was split by section, #475)."""
+    return (REPO / "miniapp" / "frontend" / "src" / Path(*parts)).read_text(encoding="utf-8")
 
 
 def test_sitter_toggles_are_wired_only_to_nexus_lists_screen():
-    src = (REPO / "miniapp" / "frontend" / "src" / "App.jsx").read_text(encoding="utf-8")
-    arcana = _block(src, "function ArArcanaPurchases")
+    arcana = _block(_front("arcana", "Rituals.jsx"), "function ArArcanaPurchases")
     assert "<ListItemSheet" in arcana and "sitterMode" not in arcana                 # arcana_inventory: переключателей нет
-    nx = _block(src, "function NxLists")
+    nx = _block(_front("nexus", "Lists.jsx"), "function NxLists")
     assert 'sitterMode={tab === "inv" ? "hide" : "show"}' in nx and "SitterPreview" in nx
-    sheet = _block(src, "function ListItemSheet")
+    sheet = _block(_front("ui", "lists.jsx"), "function ListItemSheet")
     assert 'sitterMode === "show"' in sheet and 'sitterMode === "hide"' in sheet
     assert "/sitter-hidden" in sheet and "/sitter`" in sheet
 
 
 def test_location_field_only_for_nexus_inventory_sheet():
-    src = (REPO / "miniapp" / "frontend" / "src" / "App.jsx").read_text(encoding="utf-8")
-    sheet = _block(src, "function ListItemSheet")
+    sheet = _block(_front("ui", "lists.jsx"), "function ListItemSheet")
     assert 'if (sitterMode === "hide") body.location' in sheet           # в тело уходит только с экрана Nexus-инвентаря
     assert "Где лежит" in sheet and "setLocation" in sheet
     ad = (REPO / "miniapp" / "frontend" / "src" / "adapters.js").read_text(encoding="utf-8")
