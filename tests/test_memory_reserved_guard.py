@@ -32,7 +32,7 @@ def _clean():
     def wipe():
         with get_engine().begin() as c:
             c.execute(delete(memories).where(memories.c.user_id == MARK))
-            c.execute(text("DELETE FROM user_settings WHERE user_id = :u"), {"u": MARK})
+            c.execute(text("DELETE FROM owner_settings WHERE user_id = :u"), {"u": MARK})
             c.execute(text("DELETE FROM budget_lines WHERE user_id = :u"), {"u": MARK})
             c.execute(text("DELETE FROM arcana_codewords WHERE user_id = :u"), {"u": MARK})
     wipe()
@@ -218,16 +218,16 @@ async def test_phrase_i_am_in_a_city_goes_to_the_settings_table():
     msg.answer = AsyncMock()
     with patch.object(tasks_mod, "ask_claude", AsyncMock(side_effect=AssertionError("the city is in the directory"))), \
          patch.object(loc, "_invalidate_weather_cache"), \
+         patch("core.user_manager.get_user_id", AsyncMock(return_value=MARK)), \
          patch("core.user_manager.get_tg_ids_for_user", AsyncMock(return_value=[])):
         await tasks_mod._update_user_tz(msg, "я в Питере", user_id=MARK)
-    with get_engine().connect() as c:
-        row = c.execute(text("SELECT utc_offset, city FROM user_settings WHERE user_id = :u"), {"u": MARK}).one()
+        with get_engine().connect() as c:
+            row = c.execute(text("SELECT utc_offset, city FROM owner_settings WHERE user_id = :u"), {"u": MARK}).one()
     assert row.utc_offset == 3 and row.city
     assert _memories_count() == 0
     loc.invalidate_tz_cache(TG)
-    assert await loc.get_user_tz(TG) == 3 and await loc.get_user_city(TG, MARK) == row.city
-    with get_engine().begin() as c:
-        c.execute(text("DELETE FROM user_settings WHERE tg_id = :t"), {"t": TG})
+    with patch("core.user_manager.get_user_id", AsyncMock(return_value=MARK)):
+        assert await loc.get_user_tz(TG) == 3 and await loc.get_user_city(TG, MARK) == row.city
 
 
 @pytest.mark.asyncio
