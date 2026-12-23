@@ -13,7 +13,7 @@ from core.db import get_engine
 from core.memory_import import SOURCES, Subject, build_key
 from core.people import owner_fact
 from core.repos import pg_memory_cleanup_repo as cleanup
-from core.repos.pg_memory_proposals_repo import retire_replaced
+from core.repos.pg_memory_proposals_repo import retire_replaced, revive_replaced
 
 _MINE = "m.user_id = :u AND m.source = ANY(:s) AND NOT m.is_archived"
 _NO_PROJECT = "—"
@@ -110,11 +110,17 @@ def review(user_id: str, action: str, *, ids: Optional[Sequence[int]] = None, pr
     if ids is None:
         cond += f" AND NOT ({cleanup.ON_A_CARD})"      # a whole group never decides what is waiting on a card
     with get_engine().begin() as c:
+        was_confirmed: List[int] = []
+        if action == "reset":                       # taking an approval back: what it sent to history comes back (#422, 4a)
+            was_confirmed = [int(r.id) for r in c.execute(text(
+                f"SELECT m.id FROM memories m WHERE {_MINE}{cond} AND m.review_status = 'confirmed' FOR UPDATE"), params)]
         rows = c.execute(text(
             f"UPDATE memories m SET review_status = :st, updated_at = now() WHERE {_MINE}{cond} RETURNING m.id"),
             params).all()
         if status == "confirmed":
             retire_replaced(c, user_id, [int(r.id) for r in rows])
+        for fact_id in was_confirmed:
+            revive_replaced(c, user_id, fact_id)
     return sorted(int(r.id) for r in rows)
 
 

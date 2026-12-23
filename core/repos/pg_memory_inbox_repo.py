@@ -206,6 +206,8 @@ def decide_similar(user_id: str, fact_id: int, action: str) -> Optional[Dict[str
                 return None
             c.execute(text("UPDATE memories SET review_status = 'pending', similar_to = CAST(:s AS bigint), updated_at = now() "
                            "WHERE id = :i"), {"s": link, "i": fact_id})
+            from core.repos.pg_memory_proposals_repo import revive_replaced
+            revive_replaced(c, user_id, fact_id)        # the replacement is taken back: the old fact is current again (#422, 4a)
             return {"changed": [fact_id]}
         if row.review_status != "pending" or row.similar_to is None:
             return None

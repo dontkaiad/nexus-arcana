@@ -81,8 +81,10 @@ def retire_replaced(c, user_id: str, ids: Sequence[int]) -> None:
 def revive_replaced(c, user_id: str, new_id: int) -> None:
     """The replacement is taken back: the fact it sent to history is current again."""
     c.execute(text(
-        "UPDATE memories SET is_current = true, valid_to = NULL, updated_at = now() WHERE user_id = :u "
-        "AND id = (SELECT replaces_id FROM memories WHERE id = :n AND user_id = :u)"), {"n": new_id, "u": user_id})
+        "UPDATE memories o SET is_current = true, valid_to = NULL, updated_at = now() WHERE o.user_id = :u "
+        "AND o.id = (SELECT replaces_id FROM memories WHERE id = :n AND user_id = :u) "
+        "AND NOT EXISTS (SELECT 1 FROM memories n2 WHERE n2.replaces_id = o.id AND n2.id <> :n AND n2.user_id = :u "   # another accepted
+        "AND n2.review_status = 'confirmed' AND NOT n2.is_archived)"), {"n": new_id, "u": user_id})        # replacement still holds it in history
 
 
 def settle(user_id: str, memory_id: int, *, section_id: Optional[int], related_person_id: Optional[int],
