@@ -32,7 +32,9 @@ def world(monkeypatch, tmp_path):
     def wipe():
         with get_engine().begin() as c:
             c.execute(text("DELETE FROM owner_settings WHERE user_id LIKE 'test-owner-%'"))
-            c.execute(text("DELETE FROM user_settings WHERE tg_id = ANY(:t)"), {"t": [A1, A2, B1, LOOSE]})
+            # the move script counts the whole table, so this file owns all of it: a row left by a test of another file that ran
+            # earlier in the same process (a parallel run puts different files into one worker) would change the counts
+            c.execute(text("DELETE FROM user_settings"))
     wipe()
     loc.invalidate_tz_cache()
     yield

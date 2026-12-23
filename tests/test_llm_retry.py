@@ -167,6 +167,7 @@ def test_backoff_is_exponential_with_jitter():
     assert 4.0 <= delays[2] <= 5.0
 
 
+@pytest.mark.real_anthropic_client
 def test_sdk_builtin_retries_disabled():
     """max_retries=0 — иначе ретраи SDK множатся с нашими."""
     with patch.object(cc, "_client", None), \

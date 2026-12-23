@@ -119,6 +119,7 @@ def test_middleware_silent_when_llm_fine():
 
 # ── ключ tools/evals ─────────────────────────────────────────────────────────
 
+@pytest.mark.real_anthropic_client
 def test_tools_scope_refuses_without_tools_key(monkeypatch, tmp_path):
     monkeypatch.setenv("LLM_KEY_SCOPE", "tools")
     monkeypatch.delenv("ANTHROPIC_API_KEY_TOOLS", raising=False)

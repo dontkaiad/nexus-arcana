@@ -168,14 +168,13 @@ def test_recurring_expand(client, task_kwargs, expected_days, title_substr):
 
 # ── _fetch_tasks_in_month: PG-native ─────────────────────────────────────
 
-def test_fetch_tasks_in_month_pg_native_single_query():
+async def test_fetch_tasks_in_month_pg_native_single_query():
     """_fetch_tasks_in_month — PG-native: один вызов .active(), без деdup.
 
     Бывшая Notion-версия делала 3 параллельных запроса (deadline / reminder /
     recurring) и дедуплицировала по page id. В PG-версии один вызов .active()
     возвращает все задачи юзера; дедуп не нужен — PG не возвращает дублей.
     """
-    import asyncio
     tasks = [
         PgTask(id="a", title="A", user_id="u1"),
         PgTask(id="b", title="B", user_id="u1"),
@@ -183,7 +182,7 @@ def test_fetch_tasks_in_month_pg_native_single_query():
     ]
     with patch("miniapp.backend.routes.calendar._tasks_repo.active",
                AsyncMock(return_value=tasks)) as mock_active:
-        out = asyncio.get_event_loop().run_until_complete(_fetch_tasks_in_month("u1"))
+        out = await _fetch_tasks_in_month("u1")
 
     mock_active.assert_awaited_once_with("u1")
     assert [t.id for t in out] == ["a", "b", "c"]

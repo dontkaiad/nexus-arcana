@@ -67,7 +67,8 @@ jobs:
       - run: npm run build
         working-directory: miniapp/frontend
       - run: python -m alembic upgrade head
-      - run: python -m pytest tests -q -p no:cacheprovider
+      # Параллельно: у каждого процесса своя база (копия мигрированной) и своя папка data/, см. tests/conftest.py. loadfile: файл целиком в одном процессе.
+      - run: python -m pytest tests -q -p no:cacheprovider -n auto --dist loadfile --durations=25
       - name: Offline evals (synthetic; classifier / retrieval recall@5 / grounding)
         run: python -m evals offline
 
