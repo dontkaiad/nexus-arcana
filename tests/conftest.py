@@ -36,7 +36,43 @@ _NO_DB = "postgresql+psycopg2://test:test@127.0.0.1:1/no_database_test"      # �
 _db = os.environ.get("TEST_DATABASE_URL") or _NO_DB
 if urlsplit(_db).hostname not in ("127.0.0.1", "localhost") or not urlsplit(_db).path.endswith("_test"):
     raise RuntimeError("TEST_DATABASE_URL: только локальная база с именем *_test (dev и прод называются иначе)")
+
+# ── Параллельный прогон (pytest-xdist, #484) ─────────────────────────────────
+# Каждый воркер работает в СВОЕЙ базе и в СВОЕЙ папке data/: тесты стирают строки, пересоздают колонки и пишут sqlite-файлы, так что общее
+# состояние между процессами дало бы случайные падения. База воркера — копия подготовленной (миграции уже накатаны) базы *_test:
+# `CREATE DATABASE … TEMPLATE …`, её делает управляющий процесс до старта воркеров (pytest_configure ниже). В обычном прогоне (без -n)
+# воркера нет, база одна, как раньше.
+_WORKER = os.environ.get("PYTEST_XDIST_WORKER")          # "gw0", "gw1", … внутри воркера; None в управляющем процессе и без xdist
+
+
+def worker_db_url(url: str, worker: str) -> str:
+    parts = urlsplit(url)
+    stem = parts.path.lstrip("/")
+    stem = stem[: -len("_test")] if stem.endswith("_test") else stem
+    return parts._replace(path=f"/{stem}_{worker}_test").geturl()
+
+
+if _WORKER and _db != _NO_DB:
+    # conftest can be imported twice in one process (`conftest` and `tests.conftest`): the template name is kept in the env, so the worker
+    # suffix is added once.
+    os.environ.setdefault("TEST_DATABASE_URL_TEMPLATE", _db)
+    _db = worker_db_url(os.environ["TEST_DATABASE_URL_TEMPLATE"], _WORKER)
+    os.environ["TEST_DATABASE_URL"] = _db               # тесты, которые читают её напрямую (круг выгрузки), идут в базу воркера
 os.environ["DATABASE_URL"] = _db
+
+# Папка data/ (sqlite-файлы диалогов и кэшей): своя на процесс и временная, репозиторий не пачкается и воркеры не делят файлы.
+import atexit
+import shutil
+import tempfile
+
+# This module is executed twice in one process (as `conftest`, and as `tests.conftest` for the tests that import from it: `tests/` has no
+# __init__.py), so the folder is made once per process: the second run finds its own mark and keeps the same folder.
+_DATA_KEY = f"_TEST_DATA_DIR_OF_{os.getpid()}"
+if _DATA_KEY not in os.environ:
+    os.environ[_DATA_KEY] = tempfile.mkdtemp(prefix=f"pytest-data-{_WORKER or 'main'}-")
+    atexit.register(shutil.rmtree, os.environ[_DATA_KEY], ignore_errors=True)
+_DATA_DIR = os.environ[_DATA_KEY]
+os.environ["DATA_DIR"] = _DATA_DIR
 
 # Пустая строка, а не удаление: load_dotenv() в дочернем процессе не перезапишет уже заданную переменную.
 for _k in ("AUTH_DATABASE_URL", "ANTHROPIC_API_KEY_TOOLS", "CLOUDINARY_URL", "CLOUDINARY_CLOUD_NAME",
@@ -147,23 +183,102 @@ def clock_base():
     return datetime.fromisoformat(os.environ.get("TEST_NOW", DEFAULT_TEST_NOW)).replace(tzinfo=timezone.utc)
 
 
+def pytest_unconfigure(config):
+    urls = getattr(config, "_worker_dbs", None)
+    if not urls:
+        return
+    from sqlalchemy import text
+    admin = _admin_engine(urls[0])
+    with admin.connect() as c:
+        for u in urls:
+            c.execute(text(f'DROP DATABASE IF EXISTS "{urlsplit(u).path.lstrip("/")}" WITH (FORCE)'))
+    admin.dispose()
+
+
 def pytest_report_header(config):
     if os.environ["DATABASE_URL"] == _NO_DB:
         return "тестовая БД не задана: тесты с БД упадут. Прогон с БД: scripts/test.sh"
 
 
+def _admin_engine(url: str):
+    from sqlalchemy import create_engine
+    return create_engine(urlsplit(url)._replace(path="/postgres").geturl(), isolation_level="AUTOCOMMIT")
+
+
+def _worker_names(config) -> list:
+    n = getattr(config.option, "numprocesses", None)
+    return [f"gw{i}" for i in range(int(n))] if isinstance(n, int) and n > 0 else []
+
+
 def pytest_configure(config):
+    # The controller of an xdist run makes one copy of the migrated test database per worker before the workers start.
+    base = os.environ.get("TEST_DATABASE_URL")
+    names = _worker_names(config)
+    if names and base and not hasattr(config, "workerinput") and not _WORKER:
+        from sqlalchemy import text
+        template = urlsplit(base).path.lstrip("/")
+        admin = _admin_engine(base)
+        with admin.connect() as c:
+            c.execute(text("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = :d AND pid <> pg_backend_pid()"), {"d": template})
+            for w in names:
+                target = urlsplit(worker_db_url(base, w)).path.lstrip("/")
+                c.execute(text(f'DROP DATABASE IF EXISTS "{target}" WITH (FORCE)'))
+                c.execute(text(f'CREATE DATABASE "{target}" TEMPLATE "{template}"'))
+        admin.dispose()
+        config._worker_dbs = [worker_db_url(base, w) for w in names]
     config.addinivalue_line("markers", "real_clock: тест идёт на настоящих часах (без freezegun)")
+    config.addinivalue_line("markers", "real_anthropic_client: тест проверяет сам get_anthropic(), без подмены клиента на офлайн-клиент")
+
+
+# pytest measures a test with its own clock (`_pytest.timing`). A frozen clock must not reach it: under freezegun the reported duration of a
+# test was the distance between the real and the frozen time (billions of seconds), so `--durations` said nothing (#484).
+try:
+    import freezegun
+    freezegun.configure(extend_ignore_list=["_pytest.timing", "_pytest.runner", "_pytest.reports", "_pytest.terminal"])
+except Exception:  # pragma: no cover
+    pass
+
+
+# Entering `freeze_time` walks every loaded module (2000+ here), about 15 ms in and out; done for each of 7000 tests that was a fifth of the whole
+# run (#484). The clock is frozen ONCE per process instead and moved back to the default instant before each test (`move_to` is O(1)), so a test
+# still starts at the same instant on a clock that ticks. A test that freezes time itself nests inside it, as it did before.
+# The ignore list is NOT a place for speed: freezegun also looks at the call stack, and code called from an ignored package (starlette, fastapi,
+# pydantic …) reads the REAL time while the test reads the frozen one (a signed initData then looks 'from the future' and is refused with 401).
+# Only the xdist transport is left out: its threads must keep the real clock.
+_CLOCK = {"freezer": None, "factory": None}
+try:
+    freezegun.configure(extend_ignore_list=["execnet", "xdist"])
+except Exception:  # pragma: no cover
+    pass
+
+
+def _clock_start():
+    from freezegun import freeze_time
+    _CLOCK["freezer"] = _CLOCK["freezer"] or freeze_time(os.environ.get("TEST_NOW", DEFAULT_TEST_NOW), tick=True)
+    _CLOCK["factory"] = _CLOCK["freezer"].start()
+
+
+def _clock_stop():
+    if _CLOCK["factory"] is not None:
+        _CLOCK["freezer"].stop()
+        _CLOCK["factory"] = None
 
 
 @pytest.fixture(autouse=True)
 def _frozen_clock(request):
     if os.environ.get("TEST_REAL_CLOCK") == "1" or request.node.get_closest_marker("real_clock"):
+        _clock_stop()                                   # a real-clock test: the process-wide freeze is lifted for it and put back after
         yield None
         return
-    from freezegun import freeze_time
-    with freeze_time(os.environ.get("TEST_NOW", DEFAULT_TEST_NOW), tick=True) as frozen:
-        yield frozen
+    if _CLOCK["factory"] is None:
+        _clock_start()
+    else:
+        _CLOCK["factory"].move_to(os.environ.get("TEST_NOW", DEFAULT_TEST_NOW))
+    yield _CLOCK["factory"]
+
+
+def pytest_sessionfinish(session, exitstatus):
+    _clock_stop()
 
 
 @pytest.fixture(autouse=True)
@@ -186,6 +301,28 @@ def _clean_budget_tables():
                 conn.execute(text(f"DELETE FROM {t}"))
     except Exception:
         pass
+
+
+@pytest.fixture(scope="session")
+def _offline_anthropic():
+    """An Anthropic client whose transport answers 401 at once, with no network: what a fake key gets from the real API (graceful fallback
+    in the code under test), without the round trip. Over a dead network the same call used to be a connection error, which
+    `retry_transient` retries with a 1-2 s pause: about two seconds per test that reached the model by accident (#484)."""
+    import anthropic
+    import httpx
+    body = {"type": "error", "error": {"type": "authentication_error", "message": "no model in tests"}}
+    transport = httpx.MockTransport(lambda request: httpx.Response(401, json=body))
+    return anthropic.AsyncAnthropic(api_key="fake-key", max_retries=0, http_client=httpx.AsyncClient(transport=transport))
+
+
+@pytest.fixture(autouse=True)
+def _no_llm_network(request, monkeypatch, _offline_anthropic):
+    """No test asks the model: a call that was not mocked by the test is a 401 (see above). A test that patches `get_anthropic` itself wins;
+    a test of `get_anthropic` itself carries `@pytest.mark.real_anthropic_client`."""
+    if request.node.get_closest_marker("real_anthropic_client"):
+        return
+    import core.claude_client as cc
+    monkeypatch.setattr(cc, "get_anthropic", lambda: _offline_anthropic)
 
 
 @pytest.fixture(autouse=True)
