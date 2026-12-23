@@ -1,4 +1,5 @@
 // Nexus: lists tab.
+import { Icon } from "../shell/Brain.jsx";
 import { OutOfScroll } from "../ui/OutOfScroll.jsx";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useApi } from "../hooks/useApi";
@@ -145,14 +146,14 @@ export function NxLists({ s, initialTab = "buy" }) {
       {!selectedGroup && initialTab !== "inv" && (
         <div style={{ display: "flex", gap: 6 }}>
           {[
-            ["buy", "🛒 Покупки"],
-            ["check", "📋 Чеклист"],
-          ].map(([k, l]) => (
+            ["buy", "Покупки", "cart"],
+            ["check", "Чеклист", "chk"],
+          ].map(([k, l, icon]) => (
             <Pill key={k} s={s} active={tab === k} onClick={() => setTab(k)}>
-              {l}
+              <Icon name={icon} />{l}
             </Pill>
           ))}
-          <Pill s={s} active={false} onClick={() => setSitterPreview(true)}>👁 Ситтер</Pill>
+          <Pill s={s} active={false} onClick={() => setSitterPreview(true)}><Icon name="eye" />Ситтер</Pill>
         </div>
       )}
       <SearchInput s={s} value={q} onChange={setQ} placeholder="Поиск" />

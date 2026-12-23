@@ -1,3 +1,5 @@
+import { createPortal } from 'react-dom'
+import { Icon } from '../shell/Brain.jsx'
 import React, { useEffect, useState } from 'react'
 import { useBackLayer } from '../shell/layers.js'
 import { Search, X } from 'lucide-react'
@@ -11,7 +13,7 @@ import { fmtBirthday, fs, pendingOf, plural, primaryColors, redText } from './ui
 const FILTERS = [
   { k: 'all', l: 'Все', status: undefined },
   { k: 'pending', l: 'На проверке', status: 'pending' },
-  { k: 'confirmed', l: '✓', status: 'confirmed' },
+  { k: 'confirmed', l: <Icon name="chk" />, label: 'Подтверждённые', status: 'confirmed' },
   { k: 'rejected', l: 'Отклонённые', status: 'rejected' },
 ]
 
@@ -19,7 +21,7 @@ const FILTERS = [
 // не помещается). Список → «Разобрать» (ReviewMode) или карточка человека.
 // `Sheet` и тема `s` приходят из App.jsx (props; сами компоненты — ui/primitives.jsx, theme.js) — циклического импорта нет.
 // initialReviewId — сразу «Разобрать по одному» для этой карточки (вход из раздела «Я» в Памяти); выход из разбора закрывает оверлей.
-export default function PeopleTab({ s, Sheet, onClose, onChanged, inline, initialId, initialReviewId, onOpenClient }) {
+export default function PeopleTab({ s, Sheet, onClose, onChanged, inline, titleSlot, initialId, initialReviewId, onOpenClient }) {
   const [view, setView] = useState(initialReviewId ? { name: 'review', only: initialReviewId } : initialId ? { name: 'card', id: initialId } : { name: 'list' })
   const [filter, setFilter] = useState('all')
   const [q, setQ] = useState('')
@@ -56,6 +58,13 @@ export default function PeopleTab({ s, Sheet, onClose, onChanged, inline, initia
     setView({ name: 'list' }); refresh()
   }
 
+  const searchButton = (
+    <button type="button" className="title-act" aria-label="Поиск по людям" aria-pressed={searchOpen}
+      onClick={() => { setSearchOpen((v) => !v); if (searchOpen) setQ('') }}>
+      {searchOpen ? <X size={fs(19)} /> : <Search size={fs(19)} />}
+    </button>
+  )
+
   return (
     <div className={inline ? 'inline-tab' : undefined} style={inline ? undefined : {
       position: 'fixed', inset: 0, zIndex: 60, overflowY: 'auto', overflowX: 'hidden', WebkitOverflowScrolling: 'touch',
@@ -66,11 +75,9 @@ export default function PeopleTab({ s, Sheet, onClose, onChanged, inline, initia
         onStartReview={(id) => setView({ name: 'review', only: id })} />}
       {view.name === 'list' && (
         <div>
-          <Header s={s} onBack={inline ? undefined : onClose} title="Люди"
-            right={<div onClick={() => { setSearchOpen((v) => !v); if (searchOpen) setQ('') }}
-              style={{ width: 44, height: 44, display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}>
-              {searchOpen ? <X size={fs(19)} color={s.tS} /> : <Search size={fs(19)} color={s.tS} />}
-            </div>} />
+          {!inline && <Header s={s} onBack={onClose} title="Люди" right={searchButton} />}
+          {/* inside a section the title belongs to the shell: the button sits on its line */}
+          {inline && titleSlot && createPortal(searchButton, titleSlot)}
           {searchOpen && (
             <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Имя или другое имя"
               style={{ ...inputStyle(s), marginBottom: 8 }} />
@@ -95,7 +102,7 @@ export default function PeopleTab({ s, Sheet, onClose, onChanged, inline, initia
           )}
           <div style={{ display: 'flex', gap: 6, overflowX: 'auto', margin: '0 -14px 10px', padding: '0 14px', scrollbarWidth: 'none' }}>
             {FILTERS.map((f) => (
-              <div key={f.k} className={`pill${filter === f.k ? ' active' : ''}`} onClick={() => setFilter(f.k)}
+              <div key={f.k} className={`pill${filter === f.k ? ' active' : ''}`} onClick={() => setFilter(f.k)} aria-label={f.label}
                 style={{ flexShrink: 0, minHeight: 36, color: s.text, ...(filter === f.k ? { ...primaryColors(s), fontWeight: 600 } : {}) }}>{f.l}</div>
             ))}
           </div>

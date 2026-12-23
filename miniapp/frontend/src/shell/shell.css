@@ -237,3 +237,10 @@
 @media (prefers-reduced-motion: reduce) {
   .emblem .spin, .streak-veil *, .streak-veil *::after, .skeleton i { animation: none !important; }
 }
+
+/* ── what a section puts beside its title ── */
+.title-slot { display: flex; align-items: center; pointer-events: auto; margin-right: auto; }
+.title-slot:empty { display: none; }
+.app-shell button.title-act { width: 44px; height: 44px; display: grid; place-items: center; }
+.app-header .title-act { color: #fff; filter: drop-shadow(0 1px 8px rgba(0,30,40,.6)); }
+.app-shell .section-card > .top > .title-slot + .x { margin-left: auto; }

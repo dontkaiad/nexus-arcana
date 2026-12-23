@@ -117,6 +117,8 @@ function AppShell() {
   const { data: day, error: dayError } = useData(dayPath);
   const { data: numbers } = useData(sectionsPath);
   const [wantIndex, setWantIndex] = useState(false);
+  // the place beside a section's title, for what the section puts there
+  const [titleSlot, setTitleSlot] = useState(null);
   const { data: index } = useData(wantIndex ? indexPath : null);
   // the city may be changed in the bot while the tab stays open; `tip=0`, so no model is asked
   const { data: weather } = useData(WEATHER);
@@ -206,7 +208,7 @@ function AppShell() {
   const [sessChangedSig, setSessChangedSig] = useState(0);
   const [taskClosedSig, setTaskClosedSig] = useState(null);
   const [personId, setPersonId] = useState(null);
-  const ctx = {
+  const ctx = { titleSlot,
     s: sky, close: back, taskClosedSig, sessChangedSig, personId, openClientFromPeople,
     openAdhd: () => show("adhd"), openClient: (c) => show("client", c), openSession: (x) => show("session", x),
     openRitual: (r) => show("ritual", r), openGrimoire: (g) => show("grimoire", g), openWork: (w) => show("work", w),
@@ -321,6 +323,7 @@ function AppShell() {
             <section className="section-card" aria-label={current.label}>
               <div className="top">
                 <h2>{current.label}</h2>
+                <span ref={setTitleSlot} className="title-slot" />
                 <button type="button" className="x" aria-label="Закрыть" onClick={home}>×</button>
               </div>
               {sectionScreen}
@@ -370,6 +373,7 @@ function AppShell() {
             <Header night={isN} title={title} emblem={emblem}
               sub={emblem ? day?.label : phoneSub} weather={weather}
               streak={emblem && !isN ? day?.streak : null} onStreak={() => setStreakOpen(true)}>
+              {!wide && current && <span ref={setTitleSlot} className="title-slot" />}
               {(offline.queued > 0 || !offline.online) && (
                 <button type="button" className="chip-offline" onClick={() => offline.flushNow()}
                   title={offline.online ? "Отправить отложенные записи" : "Нет сети, записи в очереди"}>

@@ -974,3 +974,6 @@ input[type="number"] {
 /* three tiles on 360 px: no capitals, or the 13 px floor wraps the captions */
 .metric .l { text-transform: none; letter-spacing: 0; }
 .metric { padding-left: 4px; padding-right: 4px; }
+
+/* line icons of the menu inside a filter */
+.pill svg { width: 17px; height: 17px; flex: none; fill: none; stroke: currentColor; stroke-width: 2.3; stroke-linecap: round; stroke-linejoin: round; }

@@ -9,6 +9,7 @@ import PeopleTab from "../people/PeopleTab.jsx";
 import ImportReview from "../people/ImportReview.jsx";
 import RepeatCards from "../people/RepeatCards.jsx";
 import PersonCard from "../people/PersonCard.jsx";
+import { Icon } from "../shell/Brain.jsx";
 import CatsTab from "../cats/CatsTab.jsx";
 import { provenanceLine } from "../people/ui.js";
 import { ChevronRight, EyeOff, RotateCcw, Trash2 } from "lucide-react";
@@ -20,6 +21,8 @@ import { notify } from "../data/notice.js";
 // ═══════════════════════════════════════════════════════════════
 // NEXUS — MEMORY
 // ═══════════════════════════════════════════════════════════════
+
+const SECTION_ICON = { me: "user", people: "ppl", cats: "cat", misc: "pin" };
 
 export function NxMemory({ s, openAdhd, openClientFromPeople }) {
   const [cat, setCat] = useState("all");
@@ -129,12 +132,13 @@ export function NxMemory({ s, openAdhd, openClientFromPeople }) {
       <SearchInput s={s} value={q} onChange={setQ} placeholder="Поиск по памяти" />
       {!q && (
         <div style={{ display: "flex", gap: 6, overflowX: "auto", flexWrap: "nowrap", margin: "0 -16px", padding: "0 16px", scrollbarWidth: "none", WebkitOverflowScrolling: "touch" }}>
-          {[["me", "👤 Я", secs.data?.me?.total, secs.data?.me?.pending],
-            ["people", "👥 Люди", secs.data?.people?.total, secs.data?.people?.pending],
-            ["cats", "🐾 Коты", secs.data?.cats?.total, 0],
-            ["misc", "📌 Разное", secs.data?.misc?.total, 0]].map(([k, label, n, pend]) => (
+          {[["me", "Я", secs.data?.me?.total, secs.data?.me?.pending],
+            ["people", "Люди", secs.data?.people?.total, secs.data?.people?.pending],
+            ["cats", "Коты", secs.data?.cats?.total, 0],
+            ["misc", "Разное", secs.data?.misc?.total, 0]].map(([k, label, n, pend]) => (
             <div key={k} style={{ flexShrink: 0 }}>
               <Pill s={s} active={section === k} onClick={() => pickSection(k)}>
+                <Icon name={SECTION_ICON[k]} />
                 {label}{n != null ? ` · ${n}` : ""}{pend > 0 ? ` ●${pend}` : ""}
               </Pill>
             </div>
