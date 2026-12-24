@@ -45,6 +45,7 @@ _RITUAL_REPLY_SYSTEM = (
     '"structure": "последовательность/структура или null", '
     '"consumables": "расходники или null", '
     '"offerings": "подношения или null", '
+    '"place": "место проведения в именительном падеже (дом, лес, кладбище, перекрёсток, церковь, водоём, поле, другое) или null", '
     '"notes": "заметки или null", '
     '"duration_min": число или null}\n'
     "Если поле не упоминается — ставь null. Не додумывай."
@@ -232,6 +233,7 @@ _RITUAL_FIELDS = {
     "structure":    ("Структура",        "text"),
     "consumables":  ("Расходники",       "text"),
     "offerings":    ("Подношения/Откуп", "text"),
+    "place":        ("Место",            "text"),
     "notes":        ("Заметки",          "text"),
     "duration_min": ("Время (мин)",      "number"),
 }
@@ -707,7 +709,7 @@ async def _apply_session(
 
 async def _apply_ritual(page_id: str, updates: Dict[str, Any]) -> Dict[str, Any]:
     """🕯 Ритуалы → PgRitualsRepo.set_props."""
-    from arcana.repos.pg_rituals_repo import PgRitualsRepo
+    from arcana.repos.pg_rituals_repo import PgRitualsRepo, known_places, place_code
     fields: Dict[str, Any] = {}
     applied: Dict[str, Any] = {}
     for key, label in (
@@ -718,6 +720,12 @@ async def _apply_ritual(page_id: str, updates: Dict[str, Any]) -> Dict[str, Any]
         if updates.get(key):
             fields[key] = updates[key]
             applied[label] = updates[key]
+    if updates.get("place"):
+        if place_code(str(updates["place"])):
+            fields["place"] = updates["place"]
+            applied["Место"] = updates["place"]
+        else:
+            _reject(applied, "места", updates["place"], known_places())
     if updates.get("duration_min") is not None:
         fields["duration_min"] = updates["duration_min"]
         applied["Время (мин)"] = updates["duration_min"]

@@ -190,6 +190,16 @@ def _code_for(mapping: dict, raw: Optional[str]) -> Optional[str]:
     return mapping.get(raw.lower().strip()) or mapping.get(raw.strip())
 
 
+def place_code(raw: str) -> Optional[str]:
+    """Код места по слову пользователя или None."""
+    return _code_for(_PLACE_TO_CODE, raw)
+
+
+def known_places() -> list:
+    """По одному слову на каждое место — для подсказки."""
+    return ["дом", "лес", "кладбище", "перекрёсток", "церковь", "водоём", "поле", "другое"]
+
+
 # ── Row → Ritual ──────────────────────────────────────────────────────────────
 
 def _row_to_ritual(row) -> Ritual:
@@ -616,15 +626,18 @@ class PgRitualsRepo:
                 vals["duration_min"] = int(dm)
             except (ValueError, TypeError):
                 pass
-        if not vals:
+        code = place_code(str(fields.get("place") or ""))
+        if not vals and not code:
             return False
         with get_engine().begin() as conn:
+            if code:
+                vals["place_id"] = _resolve(conn, ritual_place, code)
             res = conn.execute(rituals.update().where(rituals.c.id == rid).values(**vals))
         return res.rowcount > 0
 
     async def set_props(self, ritual_id: str, **fields) -> bool:
         """Обновить поля ритуала (reply-правка #156; переиспользуемо #154).
 
-        Поля: forces/structure/consumables/offerings/notes (text), duration_min (int).
+        Поля: forces/structure/consumables/offerings/notes (text), duration_min (int), place (слово из _PLACE_TO_CODE).
         """
         return await asyncio.to_thread(self._set_props_sync, ritual_id, fields)
