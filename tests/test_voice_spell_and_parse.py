@@ -155,7 +155,7 @@ async def test_transcribe_logs_transcript_at_debug(caplog):
     with patch.object(voice, "config", MagicMock(openai_key="sk-test")), \
          patch.object(voice.aiohttp, "ClientSession", _FakeSession):
         with caplog.at_level(logging.DEBUG, logger="nexus.voice"):
-            out = await voice.transcribe(b"audio-bytes")
+            out = await voice.transcribe(b"audio-bytes", seconds=3)
     assert out == "королева мечей"
     debug_msgs = [r.getMessage() for r in caplog.records if r.levelno == logging.DEBUG]
     assert any("королева мечей" in m for m in debug_msgs), \

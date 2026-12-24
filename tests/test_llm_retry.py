@@ -248,7 +248,7 @@ async def test_whisper_429_then_success(monkeypatch):
         [_FakeResp(429), _FakeResp(200, json_data={"text": " привет "})],
         monkeypatch,
     )
-    result = await voice.transcribe(b"audio")
+    result = await voice.transcribe(b"audio", seconds=3)
     assert result == "привет"
     assert session.calls == 2
 
@@ -256,7 +256,7 @@ async def test_whisper_429_then_success(monkeypatch):
 @pytest.mark.asyncio
 async def test_whisper_5xx_exhaustion_returns_none(monkeypatch):
     session = _patch_voice([_FakeResp(503)] * voice.MAX_ATTEMPTS, monkeypatch)
-    result = await voice.transcribe(b"audio")
+    result = await voice.transcribe(b"audio", seconds=3)
     assert result is None
     assert session.calls == voice.MAX_ATTEMPTS
 
@@ -264,7 +264,7 @@ async def test_whisper_5xx_exhaustion_returns_none(monkeypatch):
 @pytest.mark.asyncio
 async def test_whisper_4xx_not_retried(monkeypatch):
     session = _patch_voice([_FakeResp(401)], monkeypatch)
-    result = await voice.transcribe(b"audio")
+    result = await voice.transcribe(b"audio", seconds=3)
     assert result is None
     assert session.calls == 1
 
@@ -277,7 +277,7 @@ async def test_whisper_respects_retry_after(monkeypatch):
     )
     sleep = AsyncMock()
     monkeypatch.setattr(voice.asyncio, "sleep", sleep)
-    result = await voice.transcribe(b"audio")
+    result = await voice.transcribe(b"audio", seconds=3)
     assert result == "ок"
     sleep.assert_awaited_once_with(5.0)
 
@@ -295,6 +295,6 @@ async def test_whisper_connection_error_exhaustion_returns_none(monkeypatch):
     monkeypatch.setattr(voice.aiohttp, "ClientSession", lambda **kw: session)
     monkeypatch.setattr(voice.config, "openai_key", "test-key")
     monkeypatch.setattr(voice.asyncio, "sleep", AsyncMock())
-    result = await voice.transcribe(b"audio")
+    result = await voice.transcribe(b"audio", seconds=3)
     assert result is None
     assert session.calls == voice.MAX_ATTEMPTS

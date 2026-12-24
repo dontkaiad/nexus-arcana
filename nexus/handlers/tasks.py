@@ -2145,7 +2145,7 @@ async def task_refine_yes(call: CallbackQuery) -> None:
 
 
 @router.callback_query(F.data == "task_refine_no")
-async def task_refine_no(call: CallbackQuery) -> None:
+async def task_refine_no(call: CallbackQuery, user_id: str = "") -> None:
     """Пользователь сказал что это новое сообщение — сбросить pending и обработать."""
     uid = call.from_user.id
     d = _pending_get(uid)
@@ -2155,7 +2155,8 @@ async def task_refine_no(call: CallbackQuery) -> None:
     await call.answer()
     if text:
         from nexus.nexus_bot import process_text
-        await process_text(call.message, text)
+        from core.utils import message_as_actor
+        await process_text(message_as_actor(call, text), text, user_id=user_id)
 
 
 @router.callback_query(F.data == "task_practice")

@@ -1068,7 +1068,7 @@ async def handle_voice(msg: Message, user_id: str = "") -> None:
 
         await react(msg, "👀")
 
-        text = await transcribe(content)
+        text = await transcribe(content, seconds=(msg.voice or msg.audio).duration or 0)
     finally:
         if held:                      # no words, whatever the reason: the place in the inbox is given back
             held.fill(text)
@@ -1560,6 +1560,8 @@ async def on_unknown_clarify(query: CallbackQuery, user_id: str = "") -> None:
     original_text = pending["text"]
     notion_id = pending.get("user_id") or user_id
 
+    from core.utils import message_as_actor
+
     # Parse action: unk_buy_123, unk_task_123, unk_note_123, unk_mem_123
     action = query.data.split("_")[1]  # buy, task, note, mem
 
@@ -1577,14 +1579,14 @@ async def on_unknown_clarify(query: CallbackQuery, user_id: str = "") -> None:
 
     elif action == "note":
         from nexus.handlers.notes import handle_note
-        await handle_note(query.message, original_text, config.nexus.db_notes,
+        await handle_note(message_as_actor(query), original_text, config.nexus.db_notes,
                           user_id=notion_id)
         await query.answer("📝 Создаю заметку")
 
     elif action == "mem":
         from nexus.handlers.memory import handle_memory_save
         fake_data = {"text": original_text}
-        await handle_memory_save(query.message, fake_data, user_id=notion_id)
+        await handle_memory_save(message_as_actor(query), fake_data, user_id=notion_id)
         await query.answer("🧠 Сохраняю в память")
 
 
