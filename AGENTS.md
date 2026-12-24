@@ -213,7 +213,7 @@ multi-provider strategy document in the repo.
 1. `git pull`, build images;
 2. a database dump before the migration (no dump → the deploy stops);
 3. `alembic upgrade head`, `docker compose up -d`.
-4. after a successful `up -d`: remove the build cache older than 72 hours and unnamed images (no `-a`, no `--volumes`; a failure here does not fail the deploy).
+4. after a successful `up -d`: remove the build cache unused for 24 hours, cap the rest at 5 GB, remove unnamed images (no `-a`, no `--volumes`; a failure here does not fail the deploy).
 
 - Success is the line `deploy done` in the output.
 - The script's source is `scripts/deploy.sh`, but the copy on the server is installed by hand: editing the script in the repo

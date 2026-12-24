@@ -1,4 +1,4 @@
-"""scripts/deploy.sh — the cleanup after `docker compose up -d`: only old build cache and unnamed images, a failure never fails the deploy.
+"""scripts/deploy.sh — the cleanup after `docker compose up -d`: build cache (age and size limit) and unnamed images, a failure never fails the deploy.
 
 The tail of the script is cut out and run in bash with a fake `docker` and `timeout`: nothing real is touched."""
 from __future__ import annotations
@@ -28,10 +28,11 @@ case "$*" in *prune*) {'exit 1' if prune_fails else 'exit 0'} ;; esac
     return r, log.read_text().splitlines()
 
 
-def test_the_cleanup_removes_only_old_cache_and_unnamed_images(tmp_path):
+def test_the_cleanup_limits_the_cache_by_age_and_size_and_removes_unnamed_images(tmp_path):
     r, calls = _run(tmp_path, prune_fails=False)
     assert r.returncode == 0 and "deploy done" in r.stdout
-    assert calls == ["compose up -d", "builder prune --force --filter until=72h", "image prune --force"]
+    assert calls == ["compose up -d", "builder prune --force --filter until=24h",
+                     "builder prune --force --max-used-space 5gb", "image prune --force"]
 
 
 def test_nothing_that_can_delete_named_images_or_data_is_used():
@@ -43,7 +44,7 @@ def test_nothing_that_can_delete_named_images_or_data_is_used():
 def test_a_failed_cleanup_does_not_fail_the_deploy(tmp_path):
     r, calls = _run(tmp_path, prune_fails=True)
     assert r.returncode == 0 and "deploy done" in r.stdout
-    assert "prune skipped: build cache" in r.stdout and "prune skipped: images" in r.stdout
+    assert "prune skipped: build cache\n" in r.stdout and "prune skipped: build cache size" in r.stdout and "prune skipped: images" in r.stdout
 
 
 def test_the_cleanup_comes_after_up_and_before_the_done_line():

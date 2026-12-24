@@ -1,7 +1,7 @@
 .git
 .gitignore
-__pycache__/
-*.pyc
+**/__pycache__
+**/*.pyc
 .pytest_cache/
 .venv/
 venv/
@@ -11,7 +11,7 @@ venv/
 pgdata/
 *.db
 *.sqlite
-.DS_Store
+**/.DS_Store
 miniapp/frontend/node_modules
 miniapp/frontend/dist
 
