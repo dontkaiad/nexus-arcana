@@ -26,7 +26,6 @@ from core.classifier import (
     _DEACTIVATE_RE,
     _NOTE_DELETE_RE,
     _MEMORY_DELETE_RE,
-    _BUY_TASK_RE,
     _CURRENCY_RE,
     _MEMORY_SEARCH_RE,
     _TZ_RE,
@@ -87,9 +86,6 @@ from core.classifier import (
     # _MEMORY_DELETE_RE — удаление из памяти
     pytest.param(_MEMORY_DELETE_RE, "match", "забудь про это", id="memory-delete-forget"),
     pytest.param(_MEMORY_DELETE_RE, "match", "удали из памяти факт", id="memory-delete-from-memory"),
-    # _BUY_TASK_RE — «купить/купи …»
-    pytest.param(_BUY_TASK_RE, "match", "купить молоко", id="buy-kupit"),
-    pytest.param(_BUY_TASK_RE, "match", "купи хлеб", id="buy-kupi"),
     # _CURRENCY_RE — упоминание суммы с валютой
     pytest.param(_CURRENCY_RE, "search", "500 руб", id="currency-rub"),
     pytest.param(_CURRENCY_RE, "search", "1000₽", id="currency-symbol"),
