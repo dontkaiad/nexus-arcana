@@ -191,7 +191,7 @@ def build_system(tz_offset: int = 3) -> str:
         "ВАЖНО: edit_record только если явно упомянуто изменение поля существующей записи!",
         "",
         'Вход: "погладить кота каждый день в 9" → {"type":"task","title":"погладить кота","category":"Коты","priority":"Можно потом","deadline":null,"repeat":"Ежедневно","repeat_time":"09:00","day_of_week":null,"confidence":"high"}',
-        'Вход: "йога каждую пятницу в 18" → {"type":"task","title":"йога","category":"Хобби/Учеба","priority":"Важно","deadline":null,"repeat":"Еженедельно","repeat_time":"18:00","day_of_week":"Пт","confidence":"high"}',
+        'Вход: "йога каждую пятницу в 18" → {"type":"task","title":"йога","category":"Хобби и учёба","priority":"Важно","deadline":null,"repeat":"Еженедельно","repeat_time":"18:00","day_of_week":"Пт","confidence":"high"}',
         'Вход: "купить корм коту" → {"type":"task","title":"купить корм коту","category":"Коты","priority":"Важно","deadline":null,"repeat":"Нет","repeat_time":null,"day_of_week":null,"confidence":"high"}',
         'Вход: "срочно позвонить врачу" → {"type":"task","title":"позвонить врачу","category":"Здоровье","priority":"Срочно","deadline":null,"repeat":"Нет","repeat_time":null,"day_of_week":null,"confidence":"high"}',
         "",
@@ -344,7 +344,7 @@ def build_system(tz_offset: int = 3) -> str:
         "- ДОХОД ОТ ПРАКТИКИ → arcana_redirect (НЕ income!): 'заработала на раскладе 3к', 'клиент оплатил сеанс 2000', 'получила за ритуал', 'провела расклад за деньги' — это доход Арканы, он учитывается в кассе Арканы, а не в Нексусе. Отдавай {\"type\":\"arcana_redirect\",\"text\":\"...\"}.",
         "- РАСХОДНИКИ → 🕯️ Расходники: материалы для практики/быта (соль розовая 150р/травы для бани 400р/благовония 300р/восковые свечи 250р) — МАТЕРИАЛЫ, НЕ услуги → category='🕯️ Расходники'",
         "- КОТЫ/ЖИВОТНЫЕ → 🐾 Коты: погладить кота/покормить кота/кошачий корм/ветеринар/лоток/шерсть/когти/котик/кошка → category='🐾 Коты'",
-        "- ЛЮДИ (только задачи) → Встречи и люди: написать [имя]/позвонить [имя]/встретиться с [имя] → category='Встречи и люди'",
+        "- ЛЮДИ (только задачи) → Люди: написать [имя]/позвонить [имя]/встретиться с [имя] → category='Люди'",
         "- source: нал/наличные/кэш/налик → '💵 Наличные'; бартер → '🔄 Бартер'; иначе '💳 Карта'",
         "- type task/expense/income/note: если в тексте есть явное слово ('заметка', 'расход', 'доход', 'задача') - это приоритет! Даже если есть ARCANA_KEYWORDS → определить точный тип БЕЗ redirection",
         "- type task/expense/income: если есть ключевое слово из ARCANA_KEYWORDS (ритуал, практика, расходники, клиент, сеанс...) И нет явного типа → НЕ task/expense/income, а arcana_redirect!",
@@ -425,29 +425,29 @@ def build_system(tz_offset: int = 3) -> str:
         "",
         "ПРИМЕР ОДНОРАЗОВЫЕ (БЕЗ 'каждый'):",
         "  Ввод: 'напомни в воскресенье в 19 часов зарядить наушники' (есть 'напомни'+время → REMINDER)",
-        '  Ответ: {"type":"task","title":"зарядить наушники","category":"Техника","priority":"Можно потом","deadline":null,"reminder":"' + _next_weekday_iso("Вс") + 'T19:00","repeat":"Нет","repeat_time":null,"day_of_week":null,"confidence":"high"}',
+        '  Ответ: {"type":"task","title":"зарядить наушники","category":"Дом","priority":"Можно потом","deadline":null,"reminder":"' + _next_weekday_iso("Вс") + 'T19:00","repeat":"Нет","repeat_time":null,"day_of_week":null,"confidence":"high"}',
         "  Ввод: 'напомни написать Диме завтра в 9 вечера' (есть 'напомни'+время → REMINDER; 'завтра' здесь = tomorrow_iso выше — СЕГОДНЯ если сейчас ночь до 05:00, иначе реальное завтра)",
-        '  Ответ: {"type":"task","title":"написать Диме","category":"Встречи и люди","priority":"Важно","deadline":null,"reminder":"' + tomorrow_iso + 'T21:00","repeat":"Нет","repeat_time":null,"day_of_week":null,"confidence":"high"}',
+        '  Ответ: {"type":"task","title":"написать Диме","category":"Люди","priority":"Важно","deadline":null,"reminder":"' + tomorrow_iso + 'T21:00","repeat":"Нет","repeat_time":null,"day_of_week":null,"confidence":"high"}',
         "  Ввод: 'напомни в субботу в 11 утра поискать кольцо' (есть 'напомни'+время → REMINDER)",
         '  Ответ: {"type":"task","title":"поискать кольцо","category":"Прочее","priority":"Можно потом","deadline":null,"reminder":"' + _next_weekday_iso("Сб") + 'T11:00","repeat":"Нет","repeat_time":null,"day_of_week":null,"confidence":"high"}',
         "  Ввод: 'напомни в пятницу позвонить врачу' (БЕЗ времени → дата как deadline, reminder=null)",
         '  Ответ: {"type":"task","title":"позвонить врачу","category":"Здоровье","priority":"Важно","deadline":"' + _next_weekday_iso("Пт") + '","reminder":null,"repeat":"Нет","repeat_time":null,"day_of_week":null,"confidence":"high"}',
         "  Ввод: 'позвонить маме в 18' (БЕЗ 'напомни', одно время → DEADLINE, reminder=null)",
-        '  Ответ: {"type":"task","title":"позвонить маме","category":"Встречи и люди","priority":"Важно","deadline":"' + today + 'T18:00","reminder":null,"repeat":"Нет","repeat_time":null,"day_of_week":null,"confidence":"high"}',
+        '  Ответ: {"type":"task","title":"позвонить маме","category":"Люди","priority":"Важно","deadline":"' + today + 'T18:00","reminder":null,"repeat":"Нет","repeat_time":null,"day_of_week":null,"confidence":"high"}',
         "  Ввод: 'встреча в 15 напомни в 13:40' (два времени → DEADLINE 15:00 + REMINDER 13:40)",
-        '  Ответ: {"type":"task","title":"встреча","category":"Встречи и люди","priority":"Важно","deadline":"' + today + 'T15:00","reminder":"' + today + 'T13:40","repeat":"Нет","repeat_time":null,"day_of_week":null,"confidence":"high"}',
+        '  Ответ: {"type":"task","title":"встреча","category":"Люди","priority":"Важно","deadline":"' + today + 'T15:00","reminder":"' + today + 'T13:40","repeat":"Нет","repeat_time":null,"day_of_week":null,"confidence":"high"}',
         "",
         "ПРИМЕР ЦИФРОВАЯ ДАТА В ЗАГОЛОВКЕ-СУЩЕСТВИТЕЛЬНОМ (дата НЕ уходит в title!):",
         "  Ввод: 'такси Стерлитамак — Бор 20.08 в 16:00' (title — не глагол, дата ДД.ММ приклеена в конце → всё равно DEADLINE, НЕ часть title)",
-        '  Ответ: {"type":"task","title":"такси Стерлитамак — Бор","category":"Транспорт","priority":"🟡 Важно","deadline":"' + _next_abs_date_iso(20, 8) + 'T16:00","reminder":null,"repeat":"Нет","repeat_time":null,"day_of_week":null,"confidence":"high"}',
+        '  Ответ: {"type":"task","title":"такси Стерлитамак — Бор","category":"Дорога и доставки","priority":"🟡 Важно","deadline":"' + _next_abs_date_iso(20, 8) + 'T16:00","reminder":null,"repeat":"Нет","repeat_time":null,"day_of_week":null,"confidence":"high"}',
         "  Ввод: 'поход к нотариусу 28.08 10:00 напомни 27.08 в 12' (две даты ДД.ММ, вторая с 'напомни' → DEADLINE 28.08 10:00 + REMINDER 27.08 12:00, обе даты вне title)",
-        '  Ответ: {"type":"task","title":"поход к нотариусу","category":"Документы","priority":"🟡 Важно","deadline":"' + _next_abs_date_iso(28, 8) + 'T10:00","reminder":"' + _next_abs_date_iso(27, 8) + 'T12:00","repeat":"Нет","repeat_time":null,"day_of_week":null,"confidence":"high"}',
+        '  Ответ: {"type":"task","title":"поход к нотариусу","category":"Документы и деньги","priority":"🟡 Важно","deadline":"' + _next_abs_date_iso(28, 8) + 'T10:00","reminder":"' + _next_abs_date_iso(27, 8) + 'T12:00","repeat":"Нет","repeat_time":null,"day_of_week":null,"confidence":"high"}',
         "",
         "ПРИМЕР ПОВТОРОВ (ЕСТЬ 'каждый/каждую/каждое'):",
         "  Ввод: 'погладить кота каждый день в 9'",
         '  Ответ: {"type":"task","title":"погладить кота","category":"Коты","priority":"Можно потом","deadline":null,"repeat":"Ежедневно","repeat_time":"09:00","day_of_week":null,"confidence":"high"}',
         "  Ввод: 'йога каждую пятницу в 18'",
-        '  Ответ: {"type":"task","title":"йога","category":"Хобби/Учеба","priority":"Важно","deadline":null,"repeat":"Еженедельно","repeat_time":"18:00","day_of_week":"Пт","confidence":"high"}',
+        '  Ответ: {"type":"task","title":"йога","category":"Хобби и учёба","priority":"Важно","deadline":null,"repeat":"Еженедельно","repeat_time":"18:00","day_of_week":"Пт","confidence":"high"}',
         "  Ввод: 'каждое утро пить воду'",
         '  Ответ: {"type":"task","title":"пить воду","category":"Здоровье","priority":"Важно","deadline":null,"repeat":"Ежедневно","repeat_time":"09:00","day_of_week":null,"confidence":"low"}',
         "  Ввод: 'платить за аренду раз в месяц'",
@@ -759,13 +759,13 @@ _CATEGORY_SYSTEM = (
     + "".join(f"  {c.name}: {c.hint}\n" for c in categories.of(categories.TASKS) if c.hint)
     + "Примеры:\n"
     "  'купить purina' → Коты\n"
-    "  'купить хлеб молоко' → Продукты\n"
-    "  'купить шампунь' → Бьюти\n"
-    "  'купить кроссовки' → Гардероб\n"
+    "  'купить хлеб молоко' → Дом\n"
+    "  'купить шампунь' → Ателье\n"
+    "  'записаться на маникюр' → Ателье\n"
     "  'пофиксить баг в своём боте' → Разработка\n"
     "  'доделать отчёт заказчику' → Работа\n"
-    "  'сходить за справкой' → Документы\n"
-    "  'перевести долг' → Дела с деньгами\n"
+    "  'записаться к дерматологу' → Здоровье\n"
+    "  'перевести долг' → Документы и деньги\n"
     "  'написать пост в X' → Личный бренд"
 )
 
@@ -784,8 +784,8 @@ async def _haiku_task_category(title: str) -> str:
         for cat in sorted(_TASK_CATS, key=len, reverse=True):
             if categories.fold(cat) in raw:
                 return cat
-        found = categories.find(raw)                    # модель ответила прежним названием
-        if found and categories.TASKS in found.domains:
+        found = categories.find(raw, categories.TASKS)  # модель ответила прежним названием
+        if found:
             return found.name
         categories.count_unknown("tasks")
     except Exception as e:

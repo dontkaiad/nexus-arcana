@@ -23,7 +23,7 @@ def test_home_is_found_under_every_spelling(raw):
 
 def test_former_names_still_resolve():
     assert categories.find("🤖 Боты").name == "Разработка"
-    assert categories.find("👥 Люди").name == "Встречи и люди"
+    assert categories.find("👥 Люди").name == "Люди"
     assert categories.label("🏠 Жильё") == "Дом" and categories.label("🍔 Чего-то") == "Чего-то"
 
 
@@ -48,10 +48,29 @@ def test_unknown_category_is_counted_not_silently_replaced(caplog):
 
 async def test_classifier_answers_only_with_a_task_category():
     from core import classifier
-    for answer, want in (("Жильё", "Дом"), ("боты", "Разработка"), ("Встречи и люди", "Встречи и люди"),
-                         ("Зарплата", "Прочее"), ("чепуха", "Прочее")):
+    for answer, want in (("Жильё", "Дом"), ("боты", "Разработка"), ("Бьюти", "Ателье"), ("Гардероб", "Ателье"),
+                         ("Продукты", "Дом"), ("Кафе/Доставка", "Дорога и доставки"), ("Привычки", "Прочее"),
+                         ("чепуха", "Прочее")):
         with patch("core.classifier.ask_claude", AsyncMock(return_value=answer)):
             assert await classifier._haiku_task_category("что-то") == want, answer
+
+
+def test_task_list_is_the_owners_twelve():
+    assert categories.task_names() == [
+        "Дом", "Коты", "Ателье", "Здоровье", "Работа", "Разработка", "Личный бренд", "Документы и деньги", "Люди",
+        "Дорога и доставки", "Хобби и учёба", "Прочее"]
+    assert set(categories.task_names()) == {c.name for c in categories.CATEGORIES if "tasks" in c.domains}
+
+
+@pytest.mark.parametrize("raw,task,elsewhere", [
+    ("💅 Бьюти", "Ателье", "Бьюти"), ("👗 Гардероб", "Ателье", "Гардероб"), ("🍜 Продукты", "Дом", "Продукты"),
+    ("💻 Подписки", "Документы и деньги", "Подписки"), ("🚕 Транспорт", "Дорога и доставки", "Транспорт"),
+    ("📚 Хобби/Учеба", "Хобби и учёба", "Хобби и учёба"),
+])
+def test_merged_for_tasks_stays_separate_in_lists_and_money(raw, task, elsewhere):
+    assert categories.find(raw, "tasks").name == task
+    assert categories.find(raw).name == elsewhere and categories.label(raw) == elsewhere
+    assert categories.find(raw, "finance").stored == raw.replace("💻 Подписки", "💻 Подписки")
 
 
 def test_task_prompt_and_picker_offer_no_money_only_categories():
@@ -59,7 +78,7 @@ def test_task_prompt_and_picker_offer_no_money_only_categories():
     line = next(l for l in classifier._CATEGORY_SYSTEM.splitlines() if l.startswith("Категории: "))
     offered = [x.strip() for x in line.removeprefix("Категории: ").split(",")]
     assert offered == categories.task_names()
-    assert not {"Зарплата", "Привычки", "Подписки", "Боты", "Люди"} & set(offered)
+    assert not {"Зарплата", "Привычки", "Подписки", "Боты", "Кафе/Доставка", "Бьюти", "Гардероб", "Продукты"} & set(offered)
     for answer in re.findall(r"→ ([^\n]+)", classifier._CATEGORY_SYSTEM):
         assert answer.strip() in offered, answer
 
@@ -157,13 +176,85 @@ def test_move_script_lists_and_applies_only_what_the_rules_name():
 
 
 @pytest.mark.parametrize("title,key", [
-    ("помыть плиту", "home"), ("получить справку", "documents"), ("оплатить квитанцию", "money"),
-    ("позвонить Ане", "people"), ("зарядить наушники", "tech"), ("купить корм коту", "cats"), ("подумать о вечном", None),
-    ("сходить на котельную экскурсию", None),
+    ("помыть плиту", "home"), ("получить справку", "documents"), ("оплатить квитанцию", "documents"),
+    ("позвонить Ане", "people"), ("купить корм коту", "cats"), ("подумать о вечном", None),
+    ("сходить на котельную экскурсию", None), ("записаться к дерматологу", "health"), ("гинеколог", "health"),
+    ("позвонить в клинику", "health"), ("пройти диагностику", "health"), ("справка от врача", "health"),
+    ("записаться на маникюр", "atelier"), ("сделать маску", "atelier"), ("покрасить волосы", "atelier"),
+    ("купить крем", "atelier"), ("отдать платье на пошив", "atelier"), ("зайти в банк", "documents"),
+    ("вернуть долг", "documents"), ("открыть банку", None), ("долго думать", None), ("забрать посылку", "road"),
 ])
 def test_move_rules_for_tasks(title, key):
     from scripts.categories_move import _guess
     assert _guess(title) == key
+
+
+def test_open_other_tasks_are_all_listed_and_the_owner_names_the_rest():
+    from core.db import get_engine
+    from scripts import categories_move as move
+    with get_engine().begin() as c:
+        status = c.execute(text("SELECT id FROM task_status WHERE code = 'Not started'")).scalar_one()
+        other = c.execute(text("SELECT id FROM task_category WHERE code = 'Прочее'")).scalar_one()
+        c.execute(text("DELETE FROM tasks WHERE user_id = 'u-cat'"))
+        ids = [c.execute(text("INSERT INTO tasks (title, status_id, category_id, user_id) VALUES (:t, :s, :c, 'u-cat') "
+                              "RETURNING id"), {"t": t, "s": status, "c": other}).scalar_one()
+               for t in ("подумать о вечном", "помыть плиту")]
+    try:
+        with get_engine().begin() as c:
+            found = {m.id: m.new for m in move.plan(c) if m.id in ids and m.table == "tasks"}
+        assert found == {ids[0]: None, ids[1]: "home"}
+        move.main(["--apply", "--set", f"tasks:{ids[0]}=hobby"])
+        with get_engine().connect() as c:
+            codes = dict(c.execute(text("SELECT t.id, k.code FROM tasks t JOIN task_category k ON k.id = t.category_id "
+                                        "WHERE t.user_id = 'u-cat'")).all())
+        assert codes == {ids[0]: "Хобби и учёба", ids[1]: "Дом"}
+    finally:
+        with get_engine().begin() as c:
+            c.execute(text("DELETE FROM tasks WHERE user_id = 'u-cat'"))
+
+
+def test_downgrade_gives_merged_tasks_their_former_category(monkeypatch):
+    """Миграцию гоняем в откатываемой транзакции: вниз, дела в прежних категориях, вверх, снова вниз."""
+    import importlib.util
+
+    from alembic.migration import MigrationContext
+    from alembic.operations import Operations
+
+    from core.db import get_engine
+    spec = importlib.util.spec_from_file_location(
+        "m0539", ROOT / "alembic/versions/b1d3f5a7c9e2_task_categories.py")
+    migration = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(migration)
+    merged = [old for old, _ in migration.MERGED] + ["🤖 Боты", "🚕 Транспорт"]
+
+    with get_engine().connect() as c:
+        outer = c.begin()
+        try:
+            monkeypatch.setattr(migration, "op", Operations(MigrationContext.configure(c)))
+            category = "SELECT id FROM task_category WHERE code = :c"
+
+            def codes():
+                return dict(c.execute(text("SELECT t.title, k.code FROM tasks t JOIN task_category k "
+                                           "ON k.id = t.category_id WHERE t.user_id = 'u-mig'")).all())
+
+            migration.downgrade()
+            status = c.execute(text("SELECT id FROM task_status WHERE code = 'Not started'")).scalar_one()
+            for code in merged:
+                c.execute(text("INSERT INTO tasks (title, status_id, category_id, user_id) VALUES "
+                               f"(:t, :s, ({category}), 'u-mig')"), {"t": code, "s": status, "c": code})
+            before = codes()
+            migration.upgrade()
+            after = codes()
+            assert after["💅 Бьюти"] == after["👗 Гардероб"] == "Ателье" and after["🍜 Продукты"] == "Дом"
+            assert after["🍱 Кафе/Доставка"] == after["🚕 Транспорт"] == "Дорога и доставки"
+            assert set(after.values()) <= set(categories.task_names())
+            # переложенное руками после миграции откат не трогает
+            c.execute(text(f"UPDATE tasks SET category_id = ({category}) WHERE user_id = 'u-mig' AND title = :t"),
+                      {"c": "Работа", "t": "💰 Зарплата"})
+            migration.downgrade()
+            assert codes() == {**before, "💰 Зарплата": "💳 Прочее"}
+        finally:
+            outer.rollback()
 
 
 def test_the_dictionary_after_migrations_is_the_source():

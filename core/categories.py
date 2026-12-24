@@ -25,6 +25,7 @@ class Category:
     domains: frozenset
     data_name: str = ""                # слово в хранимом значении, если оно не совпадает с названием
     aliases: tuple = ()                # прежние названия
+    task_aliases: tuple = ()           # категории, которые влились в эту только для задач
     hint: str = ""                     # подсказка классификатору задач
 
     @property
@@ -39,26 +40,32 @@ def _c(key, name, emoji, domains, **kw) -> Category:
 
 _ALL = (TASKS, LISTS, FINANCE)
 
-#: порядок важен: в нём категории видит модель и выбирает владелец
+#: порядок важен: в нём категории видит модель и выбирает владелец (для задач порядок свой, `TASK_ORDER`)
 CATEGORIES: tuple = (
     _c("cats", "Коты", "🐾", _ALL, hint="корм, наполнитель, лоток, ветеринар"),
-    _c("food", "Продукты", "🍜", _ALL, hint="еда и напитки домой"),
-    _c("home", "Дом", "🏠", _ALL, data_name="Жильё", hint="уборка, стирка, ремонт, аренда, ЖКУ, бытовое"),
-    _c("cafe", "Кафе/Доставка", "🍱", (TASKS, FINANCE)),
-    _c("transport", "Транспорт", "🚕", (TASKS, FINANCE)),
-    _c("health", "Здоровье", "🏥", _ALL, hint="врач, анализы, лекарства"),
-    _c("beauty", "Бьюти", "💅", _ALL, hint="косметика, салон"),
-    _c("clothes", "Гардероб", "👗", _ALL, hint="одежда, обувь, их уход"),
+    _c("food", "Продукты", "🍜", (LISTS, FINANCE)),
+    _c("home", "Дом", "🏠", _ALL, data_name="Жильё", task_aliases=("Продукты",),
+       hint="уборка, стирка, ремонт, аренда, ЖКУ, продукты и бытовое домой, зарядить или настроить технику"),
+    _c("cafe", "Кафе/Доставка", "🍱", (FINANCE,)),
+    _c("transport", "Транспорт", "🚕", (FINANCE,)),
+    _c("health", "Здоровье", "🏥", _ALL,
+       hint="любой врач (терапевт, стоматолог, дерматолог, гинеколог и другие), клиника, диагностика, анализы, лекарства"),
+    _c("beauty", "Бьюти", "💅", (LISTS, FINANCE)),
+    _c("clothes", "Гардероб", "👗", (LISTS, FINANCE)),
+    _c("atelier", "Ателье", "👗", (TASKS,), task_aliases=("Бьюти", "Гардероб"),
+       hint="маникюр, волосы, стрижка, маски, кремы, салон, одежда и обувь, пошив, химчистка"),
     _c("subscriptions", "Подписки", "💻", (LISTS, FINANCE)),
-    _c("tech", "Техника", "💻", (TASKS, LISTS), hint="устройства, настройка, зарядить, починить гаджет"),
-    _c("hobby", "Хобби/Учеба", "📚", _ALL),
+    _c("tech", "Техника", "💻", (LISTS,)),
+    _c("hobby", "Хобби и учёба", "📚", _ALL, data_name="Хобби/Учеба"),
     _c("habits", "Привычки", "🚬", (LISTS, FINANCE)),
     _c("work", "Работа", "💼", (TASKS,), hint="дела по найму и заказчикам, собеседования, резюме"),
     _c("dev", "Разработка", "🤖", (TASKS,), aliases=("Боты",), hint="свои проекты, код, баги, фичи"),
     _c("brand", "Личный бренд", "📣", (TASKS,), hint="посты, тгк, соцсети"),
-    _c("documents", "Документы", "📄", (TASKS,), hint="паспорт, справки, нотариус, госуслуги"),
-    _c("money", "Дела с деньгами", "🏦", (TASKS,), hint="платежи, долги, банк, налоги, отмена подписки"),
-    _c("people", "Встречи и люди", "👥", (TASKS,), aliases=("Люди",), hint="позвонить, написать, встретиться"),
+    _c("documents", "Документы и деньги", "📄", (TASKS,), task_aliases=("Подписки", "Зарплата"),
+       hint="паспорт, справки, нотариус, госуслуги, платежи, долги, банк, налоги, отмена подписки"),
+    _c("people", "Люди", "👥", (TASKS,), hint="позвонить, написать, встретиться"),
+    _c("road", "Дорога и доставки", "🚕", (TASKS,), task_aliases=("Транспорт", "Кафе/Доставка"),
+       hint="такси, билеты, поездки, посылки, доставка, забрать заказ"),
     _c("salary", "Зарплата", "💰", (FINANCE,)),
     _c("supplies", "Расходники", "🕯️", (LISTS, FINANCE)),
     _c("herbs", "Травы/Масла", "🌿", (LISTS,)),
@@ -66,6 +73,10 @@ CATEGORIES: tuple = (
     _c("barter", "Бартер", "🔄", (LISTS,)),
     _c("other", "Прочее", "💳", _ALL),
 )
+
+#: список категорий дел, в этом порядке (#539)
+TASK_ORDER: tuple = ("home", "cats", "atelier", "health", "work", "dev", "brand", "documents", "people", "road",
+                     "hobby", "other")
 
 _BY_KEY = {c.key: c for c in CATEGORIES}
 
@@ -77,14 +88,21 @@ def fold(raw: str) -> str:
 
 
 _BY_WORD = {fold(w): c for c in CATEGORIES for w in (c.name, c.data_name, *c.aliases) if w}
+#: то же для задач: влившиеся категории («Бьюти» → «Ателье») в списках и деньгах остаются сами собой
+_BY_TASK_WORD = {fold(w): c for c in CATEGORIES if TASKS in c.domains
+                 for w in (c.name, c.data_name, *c.aliases, *c.task_aliases) if w}
 
 
 def get(key: str) -> Category:
     return _BY_KEY[key]
 
 
-def find(raw: str) -> Optional[Category]:
-    return _BY_WORD.get(fold(raw))
+def find(raw: str, domain: Optional[str] = None) -> Optional[Category]:
+    """Категория по любому написанию. С `domain` — только та, что в этом домене предлагается."""
+    if domain == TASKS:
+        return _BY_TASK_WORD.get(fold(raw))
+    cat = _BY_WORD.get(fold(raw))
+    return cat if cat and (domain is None or domain in cat.domains) else None
 
 
 def label(raw: str) -> str:
@@ -94,6 +112,8 @@ def label(raw: str) -> str:
 
 
 def of(domain: str) -> list:
+    if domain == TASKS:
+        return [_BY_KEY[k] for k in TASK_ORDER]
     return [c for c in CATEGORIES if domain in c.domains]
 
 
@@ -106,15 +126,19 @@ def list_values() -> list:
 
 
 def match_code(codes: Iterable[str], raw: str) -> Optional[str]:
-    """Код справочника, означающий ту же категорию, что и `raw` (и со старым написанием, и с новым)."""
+    """Код справочника задач, означающий ту же категорию, что и `raw` (и со старым написанием, и с новым)."""
     codes = list(codes)
     if raw in codes:
         return raw
-    cat = find(raw)
     wanted = fold(raw)
     for code in codes:
-        if fold(code) == wanted or (cat and find(code) is cat):
+        if fold(code) == wanted:
             return code
+    cat = find(raw, TASKS)
+    if cat:
+        for code in codes:
+            if find(code, TASKS) is cat:
+                return code
     return None
 
 

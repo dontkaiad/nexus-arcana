@@ -2,7 +2,7 @@
 
 Rules only, no model: a word in the title says where the record belongs. Listed:
 
-* open tasks left in «Прочее» (or with no category) whose title names a chore, a paper, a payment, a person, a device;
+* every open task left in «Прочее» (or with no category), with the category its title names, or «?» if no rule fits;
 * open shopping and inventory items: a habit that lies elsewhere, a household thing left in «Прочее»;
 * past expenses made from the shopping list that are habits and are booked as something else.
 
@@ -12,7 +12,8 @@ A renamed category (Боты, Люди, Жильё) is not a move: the migration
     docker exec -i nexus-bot python - --titles < scripts/categories_move.py          # with names, for the owner's eyes only
     docker exec -i nexus-bot python - --apply < scripts/categories_move.py           # only after the owner's «go apply» and a dump
 
---apply prints every change with the old value, so it can be put back by hand. --skip table:id,… leaves rows alone.
+--apply prints every change with the old value, so it can be put back by hand. --skip table:id,… leaves rows alone,
+--set table:id=key names the category of a row (the «?» ones, or to overrule a rule).
 """
 from __future__ import annotations
 
@@ -28,11 +29,16 @@ from core.db import get_engine
 #: (ключ категории, слова названия); порядок важен: первое подошедшее правило и решает
 _TASK_RULES = (
     ("cats", r"кот[аиуеов]*\b|кошк|котик|лоток|наполнител|ветеринар"),
-    ("documents", r"паспорт|справк|нотариус|мфц|госуслуг|доверенност|загран|снилс|полис|заявлени"),
-    ("money", r"оплатить|заплатить|перевести (?:долг|деньги)|долг|налог|банк|кредит|квитанц|отменить подписк"),
+    ("health", r"врач|терапевт|стоматолог|дерматолог|гинеколог|окулист|офтальмолог|невролог|эндокринолог|кардиолог|"
+               r"психиатр|психотерапевт|хирург|уролог|гастроэнтеролог|ортодонт|трихолог|маммолог|лор(?![а-я])|клиник|"
+               r"поликлиник|больниц|диагност|узи(?![а-я])|мрт(?![а-я])|прививк|анализ|аптек|лекарств|таблетк"),
+    ("atelier", r"маникюр|педикюр|маск(?:а|у|и|ой)?(?![а-я])|волос|крем(?:а|у|ом|ы|ов)?(?![а-я])|пошив|пошить|сшить|"
+                r"подшить|ателье|стрижк|постричь|бров|ресниц|косметолог|химчистк"),
+    ("documents", r"паспорт|справк|нотариус|мфц|госуслуг|доверенност|загран|снилс|полис|заявлени|оплатить|заплатить|"
+                  r"перевести (?:долг|деньги)|долг(?:а|у|ом|е|и|ов|ам|ами|ах)?(?![а-я])|налог|"
+                  r"банк(?:ом|овск[а-я]*)?(?![а-я])|кредит|квитанц|отменить подписк"),
     ("home", r"убра|уборк|помыть|вымыть|постира|стирк|пропылесос|мусор|полить|посуд|бель[её]|плит[уы]|раковин|ремонт|жку|аренд"),
-    ("health", r"врач|анализ|аптек|лекарств|стоматолог|таблетк"),
-    ("tech", r"зарядить|настроить|телефон|ноутбук|наушник|роутер|бэкап"),
+    ("road", r"такси|билет|посылк|доставк|пвз(?![а-я])|проездн"),
     ("people", r"позвонить|написать|встретить|поздравить"),
 )
 _HOME_ITEMS = r"порошок|мыло|туалетн|бумажн\w* полотен|губк|мешк\w* для мусора|лампочк|чистящ|средство для|освежител|салфетк"
@@ -42,7 +48,7 @@ class Move(NamedTuple):
     table: str
     id: int
     old: str
-    new: str                         # ключ категории
+    new: Optional[str]               # ключ категории; None — правило не сработало, решает владелец (--set)
     title: str
 
 
@@ -63,9 +69,7 @@ def plan(conn) -> List[Move]:
             "WHERE s.code NOT IN ('Done', 'Complete', 'Archived') ORDER BY t.id")):
         if r.cat and categories.find(r.cat) is not other:
             continue
-        key = _guess(r.title)
-        if key:
-            moves.append(Move("tasks", r.id, r.cat, key, r.title))
+        moves.append(Move("tasks", r.id, r.cat, _guess(r.title), r.title))
     habits = categories.get("habits")
     for r in conn.execute(text(
             "SELECT id, name, category, list_type FROM nexus_lists "
@@ -87,6 +91,8 @@ def plan(conn) -> List[Move]:
 def apply(conn, moves: List[Move]) -> None:
     codes = {code: cid for cid, code in conn.execute(text("SELECT id, code FROM task_category"))}
     for m in moves:
+        if m.new is None:
+            continue
         if m.table == "tasks":
             code = categories.match_code(codes, categories.get(m.new).name)
             if not code:
@@ -103,18 +109,22 @@ def main(argv: Optional[list] = None) -> None:
     ap.add_argument("--apply", action="store_true")
     ap.add_argument("--titles", action="store_true", help="print names too (private: not for issues or PRs)")
     ap.add_argument("--skip", default="", help="table:id,table:id")
+    ap.add_argument("--set", default="", dest="chosen", help="table:id=category key, for rows the rules leave open")
     args = ap.parse_args(argv)
     skip = {s.strip() for s in args.skip.split(",") if s.strip()}
+    chosen = dict(pair.strip().split("=", 1) for pair in args.chosen.split(",") if pair.strip())
     with get_engine().begin() as conn:
         if not args.apply:
             conn.execute(text("SET TRANSACTION READ ONLY"))
-        moves = [m for m in plan(conn) if f"{m.table}:{m.id}" not in skip]
+        moves = [m._replace(new=chosen.get(f"{m.table}:{m.id}", m.new))
+                 for m in plan(conn) if f"{m.table}:{m.id}" not in skip]
         for m in moves:
-            row = f"{m.table}\t{m.id}\t{m.old or '—'}\t{categories.get(m.new).name}"
+            row = f"{m.table}\t{m.id}\t{m.old or '—'}\t{categories.get(m.new).name if m.new else '?'}"
             print(f"{row}\t{m.title}" if args.titles else row)
         if args.apply:
             apply(conn, moves)
-    print(f"{'moved' if args.apply else 'would move'}: {len(moves)}")
+    decided = sum(1 for m in moves if m.new)
+    print(f"{'moved' if args.apply else 'would move'}: {decided}, left to the owner: {len(moves) - decided}")
 
 
 if __name__ == "__main__":

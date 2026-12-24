@@ -83,5 +83,5 @@ export function timeChoices(planTimes, current) {
 export const plain = (name) => String(name || '').replace(/^[^\p{L}\p{N}]+/u, '')
 
 // former names still lie in the data; the screen says the current one (core/categories.py)
-const RENAMED = { 'Жильё': 'Дом', 'Жилье': 'Дом', 'Боты': 'Разработка', 'Люди': 'Встречи и люди' }
+const RENAMED = { 'Жильё': 'Дом', 'Жилье': 'Дом', 'Боты': 'Разработка', 'Хобби/Учеба': 'Хобби и учёба' }
 export const catName = (name) => RENAMED[plain(name)] || plain(name)

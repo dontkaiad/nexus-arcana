@@ -83,9 +83,9 @@ def test_normalize_inv_items(parsed, expected):
     pytest.param("аптечка", "🏥 Здоровье", id="health-aptechka"),
     pytest.param("продукты", "🍜 Продукты", id="food-produkty"),
     pytest.param("еду", "🍜 Продукты", id="food-edu"),
-    pytest.param("бытовая химия", "🧹 Дом", id="home-chemistry"),
-    pytest.param("косметика", "💄 Красота", id="beauty-kosmetika"),
-    pytest.param("инструменты", "🔧 Инструменты", id="tools-instrumenty"),
+    pytest.param("бытовая химия", "🏠 Жильё", id="home-chemistry"),
+    pytest.param("косметика", "💅 Бьюти", id="beauty-kosmetika"),
+    pytest.param("инструменты", "💻 Техника", id="tools-instrumenty"),
     pytest.param("xyz", "", id="unknown-word"),
     pytest.param("", "", id="empty-string"),
 ])

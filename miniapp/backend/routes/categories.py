@@ -30,8 +30,7 @@ def _task_categories_sync() -> list:
 
 def _for_tasks(code: str) -> bool:
     """Денежные и списочные категории задаче не предлагаются (уже стоящая всё равно показывается)."""
-    found = categories.find(code)
-    return found is None or categories.TASKS in found.domains
+    return categories.find(code) is None or categories.find(code, categories.TASKS) is not None
 
 
 def _offered_and_frequent(user_id: str) -> tuple[list, list]:

@@ -24,8 +24,8 @@ def resolve_task_category(raw: str) -> "tuple[Optional[str], list[str]]":
     names = categories.task_names()
 
     # 1) точное совпадение: нынешнее или прежнее название, с эмодзи или без, ё = е
-    found = categories.find(raw_clean)
-    if found and categories.TASKS in found.domains:
+    found = categories.find(raw_clean, categories.TASKS)
+    if found:
         return found.name, []
 
     # 2) подстрочное совпадение в любую сторону

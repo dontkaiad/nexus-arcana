@@ -219,7 +219,7 @@ class TestQuickCreateTasksPG:
             assert _extract_title(props["Задача"]) == "купить молоко"
             assert _extract_status(props["Статус"]) == "Not started"
             assert _extract_select(props["Приоритет"]) == "🟡 Важно"   # канонический код (#373: общий путь _do_save_task)
-            assert _extract_select(props["Категория"]) == "💳 Прочее"
+            assert _extract_select(props["Категория"]) == "Прочее"
             assert props["🪪 Пользователи"]["relation"][0]["id"] == "u-1"
 
             m_lr.assert_called_once_with(uid, "task", "pg-123")
@@ -264,7 +264,7 @@ class TestQuickCreateTasksPG:
             assert _extract_title(props["Задача"]) == "сделать отчёт"
             assert _extract_status(props["Статус"]) == "Not started"
             assert _extract_select(props["Приоритет"]) == "🟡 Важно"   # канонический код (#373: общий путь _do_save_task)
-            assert _extract_select(props["Категория"]) == "💳 Прочее"
+            assert _extract_select(props["Категория"]) == "Прочее"
             assert props["🪪 Пользователи"]["relation"][0]["id"] == "u-2"
 
             m_lr.assert_called_once_with(uid, "task", "pg-123")
