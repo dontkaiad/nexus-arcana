@@ -26,6 +26,7 @@ class Store(ReminderAdapter):
     name = "fake"
     ask_reminder = "Сделано?"
     ask_deadline = "Сделала?"
+    feminine = True
 
     def __init__(self):
         super().__init__()
@@ -350,3 +351,41 @@ async def test_done_on_an_old_message_still_closes_the_open_task(world):
     assert await world.press("done", "1", at(12, 12)) == "✅ Отметила"
     assert world.store.items["1"]["status"] == "done"
     assert await world.press("done", "1", at(12, 13)) == "Это уже закрыто"
+
+
+async def test_a_time_removed_in_the_app_is_not_brought_back(world):
+    world.store.add("1", "полить цветы", deadline=wall(at(19, 12)))
+    await world.ring("1", at(19, 12), deadline=True)
+    world.store.items["1"]["deadline"] = ""                       # убрали срок из приложения
+    await world.tick(at(19, 22))
+    assert world.store.items["1"]["deadline"] == "" and not world.chat.buttons()
+    assert "время убрано" in world.chat.texts()[0]
+
+
+async def test_undo_does_not_overwrite_a_later_edit(world):
+    world.store.add("1", "полить цветы", deadline=wall(at(19, 12)))
+    await world.ring("1", at(19, 12), deadline=True)
+    await world.tick(at(19, 22))                                  # переехало на завтра
+    for new in ("", wall(at(27, 9))):
+        world.store.items["1"]["deadline"] = new                  # потом поправили из приложения
+        assert await world.press("back", "1", at(19, 22, 5)) != "Вернула"
+        assert world.store.items["1"]["deadline"] == new and not world.chat.buttons()
+        if not new:
+            world.store.items["1"]["deadline"] = wall(at(20, 12))
+            await world.ring("1", at(20, 12), deadline=True)
+            await world.tick(at(20, 22))
+
+
+def test_each_bot_speaks_of_itself_in_its_own_gender():
+    from arcana.reminder_adapter import ArcanaReminderAdapter
+    from nexus.handlers.tasks import _NexusReminderAdapter
+    assert _NexusReminderAdapter().said("Убрал", "Убрала") == "Убрал"
+    assert ArcanaReminderAdapter().said("Убрал", "Убрала") == "Убрала"
+
+
+async def test_a_reminder_cleared_after_it_was_sent_stays_unanswered(world):
+    world.store.add("1", "полить цветы", reminder=wall(at(19, 12)))
+    await world.ring("1", at(19, 12))
+    world.store.items["1"]["reminder"] = ""                       # так делает движок после разовой отправки
+    await world.tick(at(19, 13))
+    assert world.chat.buttons() and "время убрано" not in world.chat.texts()[0]

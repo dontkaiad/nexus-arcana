@@ -40,6 +40,7 @@ def _repo():
 
 class ArcanaReminderAdapter(ReminderAdapter):
     name = "work"
+    feminine = True
     callback_prefix = "work"
     default_title = "Работа"
     ask_reminder = "Сделано?"

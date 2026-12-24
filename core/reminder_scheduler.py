@@ -285,6 +285,12 @@ class ReminderAdapter:
     def ask_time(self, tg_id: int, item_id: str, title: str) -> None:
         """«Другое время»: следующее сообщение пользователя — новое время."""
 
+    #: род, в котором бот говорит о себе: Nexus — мужской, Arcana — женский
+    feminine = False
+
+    def said(self, masculine: str, feminine: str) -> str:
+        return feminine if self.feminine else masculine
+
     async def keeps_its_time(self, raw: Any) -> bool:
         """Запись, которую нельзя переносить самой (на ней бронь человека)."""
         return False

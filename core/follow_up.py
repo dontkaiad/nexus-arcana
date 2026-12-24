@@ -337,7 +337,7 @@ async def _end_day(flow, thread: dict, item, at: datetime) -> None:
             await flow.schedule_reminder(thread["targets"][0], thread["title"], wall, thread["id"], thread["tz"],
                                          recipients=thread["targets"])
         thread.update(phase="moved", moved=thread["moved"] + 1, anchor=wall, before=before)
-        await _set_entry(flow, thread, "moved", f"➡️ {title} — перенесла на {rules.when_words(wall, at.date())}")
+        await _set_entry(flow, thread, "moved", f"➡️ {title} — {ad.said('перенёс', 'перенесла')} на {rules.when_words(wall, at.date())}")
         log(name, thread["id"], "moved")
     put_thread(name, thread)
     if thread["phase"] in ("asked", "question"):
@@ -367,7 +367,12 @@ async def tick(flow, now: Optional[datetime] = None) -> None:
                 continue
             item = ad.to_item(raw, t["tz"])
             current = item.deadline_wall if t["deadline"] else item.reminder_wall
-            if t["phase"] != "moved" and current and current != t["anchor"] and current[:16] > at.strftime("%Y-%m-%dT%H:%M"):
+            # Разовое напоминание движок сам обнуляет после отправки: пустая колонка значит «убрали» только у дедлайна
+            # и у ещё не прозвеневшего переноса
+            if not current and not t["recurring"] and (t["deadline"] or t["phase"] == "moved"):
+                await _close(flow, t, f"🚫 {shown} — время убрано, осталось в списке", "elsewhere")
+                continue
+            if current and not _same_wall(current, t["anchor"]) and current[:16] > at.strftime("%Y-%m-%dT%H:%M"):
                 # перенесли в другом месте — это и есть ответ
                 await _close(flow, t, f"⏰ {shown} — перенесено на {rules.when_words(current, at.date())}", "elsewhere")
                 continue
@@ -416,7 +421,7 @@ async def press(flow, *, act: str, item_id: str, tg_id: int, chat_id: int, tz_of
         item = ad.to_item(raw, tz_offset)
         await ad.complete(item_id, item.title, tg_id=tg_id, chat_id=chat_id, tz_offset=tz_offset)
         log(name, item_id, "done")
-        return "✅ Отметила"
+        return ad.said("✅ Отметил", "✅ Отметила")
     title = html.escape(thread["title"], quote=False)
     if act in ("no", "wip"):                             # «в процессе» — статус уже стоит, вопрос тот же: когда
         await _set_entry(flow, thread, "menu")
@@ -432,7 +437,7 @@ async def press(flow, *, act: str, item_id: str, tg_id: int, chat_id: int, tz_of
         flow.remove_jobs(item_id)
         await ad.archive(item_id)
         await _close(flow, thread, f"🗑 {title} — не буду делать", "dropped")
-        return "Убрала"
+        return ad.said("Убрал", "Убрала")
     if act == "other":
         ad.ask_time(tg_id, item_id, thread["title"])
         thread.update(phase="open", rings=rules.MAX_RINGS)       # больше не звоним, итог дня остаётся
@@ -444,6 +449,11 @@ async def press(flow, *, act: str, item_id: str, tg_id: int, chat_id: int, tz_of
         raw = await ad.get(item_id)
         if raw is None or not before:
             return "Вернуть уже нечего"
+        item = ad.to_item(raw, thread["tz"])
+        current = item.deadline_wall if thread["deadline"] else item.reminder_wall
+        if not _same_wall(current, thread["anchor"]):        # после переноса дело правили в другом месте: та правка новее
+            await _close(flow, thread, f"✏️ {title} — время уже поменяли, оставляю как есть", "elsewhere")
+            return "Время уже поменяли"
         flow.remove_jobs(item_id)
         await ad.move(ad.to_item(raw, tz_offset), before.get("reminder") or None, before.get("deadline") or None,
                       tz_offset)
@@ -455,9 +465,9 @@ async def press(flow, *, act: str, item_id: str, tg_id: int, chat_id: int, tz_of
                       before=None)
         thread["phase"] = "returned"                    # само больше не переносится и не звонит
         put_thread(name, thread)
-        await _set_entry(flow, thread, "open", "Вернула как было.")
+        await _set_entry(flow, thread, "open", ad.said("Вернул как было.", "Вернула как было."))
         log(name, item_id, "undone")
-        return "Вернула"
+        return ad.said("Вернул", "Вернула")
     if act.startswith("at_"):
         choice = act[3:]
         clock = thread["anchor"][11:16]
@@ -470,8 +480,14 @@ async def press(flow, *, act: str, item_id: str, tg_id: int, chat_id: int, tz_of
         extra = await ad.snooze(item_id, thread["title"], wall, tg_id=tg_id, chat_id=chat_id, tz_offset=tz_offset)
         line = f"⏰ {title} — напомню {rules.when_words(wall, at.date())}"
         await _close(flow, thread, f"{line}\n{extra}" if extra else line, "snoozed")
-        return "Перенесла"
+        return ad.said("Перенёс", "Перенесла")
     return ""
+
+
+def _same_wall(a: str, b: str) -> bool:
+    """Одно и то же настенное время; дата без часа сравнивается по дате."""
+    n = min(len(a), len(b), 16)
+    return bool(n) and a[:n] == b[:n]
 
 
 async def _close(flow, thread: dict, line: str, event: str) -> None:

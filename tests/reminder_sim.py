@@ -481,7 +481,7 @@ class Scenario:
         item = self.items.get(item_id)
         if item:
             item.touched = True
-            item.epochs.append(self.now)
+            item.epochs.append(self.now + timedelta(seconds=5))     # звонок того же прохода был ДО действия
 
     async def create(self) -> None:
         kind = self.rng.choice(("one", "one", "daily", "meeting", "both", "deadline"))
@@ -606,10 +606,13 @@ class Scenario:
         if self.closed(row) and not item.closed_at:
             item.closed_at = self.now
         if act == "done" and item.kind == "daily" and "✅" in got and before_rows[item_id].reminder:
-            step = (row.reminder or before_rows[item_id].reminder) - before_rows[item_id].reminder
-            if double and step > timedelta(days=2, hours=2) and before_rows[item_id].reminder > self.now - timedelta(days=1):
-                self.bad("series_skipped", f"«Сделала»{' дважды' if double else ''} увело серию на {step}")
-        if act == "back" and moved_from and "Вернула" in got:
+            # «Сделала» уводит просроченное или сегодняшнее на «после сегодня» (#375): дальше завтра — сдвинули дважды
+            local = timezone(timedelta(hours=self.tz))
+            old, new = before_rows[item_id].reminder, row.reminder or before_rows[item_id].reminder
+            limit = max(old.astimezone(local).date(), self.now.astimezone(local).date()) + timedelta(days=1)
+            if new.astimezone(local).date() > limit:
+                self.bad("series_skipped", f"«Сделала»{' дважды' if double else ''} увело серию с {old} на {new}")
+        if act == "back" and moved_from and any(a.startswith("Вернул") for a in got):
             from core.date_extract import dt_to_local_wall
             for name, col in (("reminder", row.reminder), ("deadline", row.deadline)):
                 want = moved_from.get(name) or ""
@@ -669,13 +672,14 @@ class Scenario:
             item.kind = "cleared"
         if self.bot_name == "nexus":                       # приложение живёт в процессе Nexus и снимает задания само
             self.flow.remove_jobs(item.id)
+        await self.advance(self.now + timedelta(seconds=91))   # периодический проход в проде идёт раз в 90 секунд
 
     async def change_tz(self) -> None:
         from core.location import set_user_location
         self.tz = self.rng.choice((-4, 0, 2, 3, 5, 7, 9))
         self.w.tg.tz = self.tz
         for item_id in self.items:               # «сегодня» сменилось: счёт звонков за день начинается заново
-            self.items[item_id].epochs.append(self.now)
+            self.items[item_id].epochs.append(self.now + timedelta(seconds=5))   # звонок того же прохода — ещё старый пояс
         self.log(f"пояс {self.tz:+d}")
         await set_user_location(OWNERS[0], offset=self.tz, user_id=OWNER_ID)
 
