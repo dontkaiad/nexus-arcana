@@ -117,6 +117,10 @@ def _entry_rows(entry: dict, many: bool) -> list:
                 [_btn("Не буду делать", "drop", i)]]
     if state == "moved":
         return [[_btn("↩️ Вернуть", "back", i)]]
+    if state == "confirm":                               # одно нажатие другому человеку ничего не пишет
+        return [[_btn("Отменить и сообщить", "tell", i)], [_btn("Оставить", "keep", i)]]
+    if state == "dropped":
+        return [[_btn(f"↩️ Вернуть: {_short(entry['title'])}" if many else "↩️ Вернуть", "back", i)]]
     return []
 
 
@@ -128,7 +132,7 @@ def render(card: dict) -> tuple:
     if not many:
         entry = entries[0]
         title = html.escape(entry["title"], quote=False)
-        if entry["state"] in ("done", "moved"):
+        if entry["state"] in ("done", "moved", "dropped"):
             text = entry["line"]
         else:
             text = f"{entry['head']} {title}"
@@ -136,17 +140,18 @@ def render(card: dict) -> tuple:
                 text += f" · {entry['note']}"
             if entry.get("line"):
                 text += f"\n{entry['line']}"
-            ask = {"asked": "Состоялось?", "question": "", "menu": "Когда напомнить?"}.get(entry["state"], entry["ask"])
+            ask = {"asked": "Состоялось?", "question": "", "menu": "Когда напомнить?",
+                   "confirm": "Отменить запись и сообщить?"}.get(entry["state"], entry["ask"])
             if ask:
                 text += f"\n\n{ask}"
     else:
         lines = ["🔔 <b>Ждут ответа:</b>"]
         for entry in entries:
-            if entry["state"] in ("done", "moved"):
+            if entry["state"] in ("done", "moved", "dropped"):
                 lines.append(entry["line"])
                 continue
             tail = f" — {entry['line']}" if entry.get("line") else ""
-            mark = " — состоялось?" if entry["state"] == "asked" else ""
+            mark = {"asked": " — состоялось?", "confirm": " — отменить запись и сообщить?"}.get(entry["state"], "")
             lines.append(f"• {html.escape(entry['title'], quote=False)}{mark}{tail}")
         text = "\n".join(lines)
     for entry in entries:
@@ -371,6 +376,10 @@ async def tick(flow, now: Optional[datetime] = None) -> None:
             at = _now(t["tz"], now)
             raw = await ad.get(t["id"])
             shown = html.escape(t["title"], quote=False)
+            if t["phase"] == "dropped":                  # «Вернуть» живёт до конца дня
+                if at.strftime("%Y-%m-%d") != t["dropped"] or raw is None or ad.status_of(raw).strip().lower() != "archived":
+                    await _close(flow, t, t["line"], "kept_dropped")
+                continue
             if raw is None or ad.status_of(raw).strip().lower() in CLOSED:
                 await _close(flow, t, f"✅ {shown} — уже закрыто", "elsewhere")
                 continue
@@ -441,6 +450,10 @@ async def press(flow, *, act: str, item_id: str, tg_id: int, chat_id: int, tz_of
         log(name, item_id, "done")
         return ad.said("✅ Отметил", "✅ Отметила")
     title = html.escape(thread["title"], quote=False)
+    if thread["phase"] == "dropped":
+        if act != "back":
+            return "Уже убрано"
+        return await _undrop(flow, thread, at)
     if act in ("no", "wip"):                             # «в процессе» — статус уже стоит, вопрос тот же: когда
         await _set_entry(flow, thread, "menu")
         return "Когда напомнить?"
@@ -452,11 +465,16 @@ async def press(flow, *, act: str, item_id: str, tg_id: int, chat_id: int, tz_of
         if thread["recurring"]:
             await _close(flow, thread, f"⏭ {title} — пропускаем этот раз", "skipped")
             return "Пропускаем"
-        flow.remove_jobs(item_id)
-        extra = await ad.archive(item_id)
-        line = f"🗑 {title} — не буду делать"
-        await _close(flow, thread, f"{line}\n{extra}" if extra else line, "dropped")
-        return ad.said("Убрал", "Убрала")
+        if await ad.booking_ahead(item_id):
+            await _set_entry(flow, thread, "confirm")
+            return "Сначала вопрос"
+        return await _drop(flow, thread, at)
+    if act == "tell":
+        return await _drop(flow, thread, at, tell=True)
+    if act == "keep":                                    # ничего не меняем: ни дело, ни запись
+        await _set_entry(flow, thread, thread["phase"] if thread["phase"] in ("asked", "question") else "open",
+                         "Запись оставлена.")
+        return ad.said("Оставил", "Оставила")
     if act == "other":
         ad.ask_time(tg_id, item_id, thread["title"])
         thread.update(phase="open", rings=rules.MAX_RINGS, first=at.isoformat(), last=at.isoformat(),
@@ -503,6 +521,70 @@ async def press(flow, *, act: str, item_id: str, tg_id: int, chat_id: int, tz_of
         await _close(flow, thread, f"{line}\n{extra}" if extra else line, "snoozed")
         return ad.said("Перенёс", "Перенесла")
     return ""
+
+
+async def _drop(flow, thread: dict, at: datetime, tell: bool = False) -> str:
+    """Убрать дело, оставив под тем же сообщением «Вернуть» до конца дня."""
+    name, ad = flow.adapter.name, flow.adapter
+    title = html.escape(thread["title"], quote=False)
+    flow.remove_jobs(thread["id"])
+    undo = await ad.archive(thread["id"])
+    note = await ad.cancel_booking(thread["id"]) if tell else ""
+    line = f"🗑 {title} — не буду делать" + (f"\n{note}" if note else "")
+    prev = {k: v for k, v in thread.items() if k not in ("prev", "undo", "line", "dropped", "told")}
+    thread.update(phase="dropped", prev=prev, undo=undo, line=line, dropped=at.strftime("%Y-%m-%d"), told=bool(note))
+    put_thread(name, thread)
+    await _set_entry(flow, thread, "dropped", line)
+    log(name, thread["id"], "dropped")
+    return ad.said("Убрал", "Убрала")
+
+
+async def _undrop(flow, thread: dict, at: datetime) -> str:
+    """Вернуть убранное: статус и сроки — как были, задания — заново."""
+    name, ad = flow.adapter.name, flow.adapter
+    item_id = thread["id"]
+    raw = await ad.get(item_id)
+    if at.strftime("%Y-%m-%d") != thread["dropped"] or raw is None or ad.status_of(raw).strip().lower() != "archived":
+        await _close(flow, thread, thread["line"], "kept_dropped")
+        return "Вернуть уже нечего"
+    await ad.unarchive(item_id, thread["undo"])
+    back = dict(thread["prev"])
+    item = ad.to_item(await ad.get(item_id), back["tz"])
+    first = datetime.fromisoformat(back["first"])
+    back.update(rings=rules.MAX_RINGS, day=at.strftime("%Y-%m-%d"), last=at.isoformat(),   # сегодня больше не звоним
+                first=at.isoformat() if at >= rules.day_end(first) else back["first"])
+    put_thread(name, back)
+    targets = back["targets"]
+    if "T" in item.reminder_wall:                        # прошедшее время движок сам не поставит
+        await flow.schedule_reminder(targets[0], back["title"], item.reminder_wall, item_id, back["tz"],
+                                     recipients=targets)
+    if item.deadline_wall:
+        await flow.schedule_deadline_check(targets[0], back["title"], item.deadline_wall, item_id, back["tz"],
+                                           recipients=targets, duration_min=item.duration_min)
+    state = back["phase"] if back["phase"] in ("asked", "question") else "open"
+    line = ad.said("Вернул как было.", "Вернула как было.")
+    if thread.get("told"):
+        line += " Запись остаётся отменённой: сообщение уже ушло."
+    await _set_entry(flow, back, state, line)
+    log(name, item_id, "undone")
+    return ad.said("Вернул", "Вернула")
+
+
+async def drop_old(flow, *, item_id: str, title: str, tg_id: int, chat_id: int, message_id: int, tz_offset: int,
+                   now: Optional[datetime] = None) -> str:
+    """«Не буду делать» под сообщением, отправленным до живых напоминаний: тот же путь с тем же вопросом и «Вернуть»."""
+    name, ad = flow.adapter.name, flow.adapter
+    if not get_thread(name, item_id):
+        at = _now(tz_offset, now)
+        card = {"card_id": uuid.uuid4().hex[:12], "chats": {str(chat_id): message_id}, "entries": [
+            {"id": str(item_id), "title": title, "state": "open", "head": "🔔 <b>Напоминание:</b>", "line": "",
+             "note": "", "ask": ad.ask_reminder, "recurring": False}]}
+        put_card(name, card)
+        put_thread(name, {"id": str(item_id), "title": title, "targets": [chat_id], "tz": tz_offset,
+                          "card_id": card["card_id"], "anchor": "", "deadline": False, "recurring": False,
+                          "meeting": rules.is_meeting(title), "phase": "open", "day": at.strftime("%Y-%m-%d"),
+                          "rings": rules.MAX_RINGS, "first": at.isoformat(), "last": at.isoformat(), "moved": 0})
+    return await press(flow, act="drop", item_id=item_id, tg_id=tg_id, chat_id=chat_id, tz_offset=tz_offset, now=now)
 
 
 def _ping_wall(item) -> str:

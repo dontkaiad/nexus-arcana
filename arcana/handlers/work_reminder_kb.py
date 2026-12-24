@@ -161,27 +161,23 @@ async def work_reschedule(call: CallbackQuery) -> None:
 
 @router.callback_query(F.data.startswith("work_delete_"))
 async def work_delete(call: CallbackQuery) -> None:
+    """Кнопка под сообщением старого вида: тот же путь, что «Не буду делать» под живым (вопрос про запись, «Вернуть»)."""
     work_id = call.data.split("_", 2)[2]
-    logger.info("work_delete: work_id=%s uid=%s", work_id, call.from_user.id)
-
-    try:
-        from arcana.repos.pg_works_repo import PgWorksRepo
-        repo = PgWorksRepo()
-        await repo.set_status(work_id, "archived")
-    except Exception as e:
-        logger.error("work_delete: set_status failed: %s", e)
-        await call.answer("⚠️ Ошибка обновления", show_alert=True)
-        return
+    logger.info("work_delete: work_id=%s", work_id)
 
     try:
         from arcana.bot import arcana_reminder_flow
-        arcana_reminder_flow.remove_jobs(work_id)
+        from core import follow_up
+        from core.shared_handlers import get_user_tz
+        answer = await follow_up.drop_old(
+            arcana_reminder_flow, item_id=work_id, title=_get_title(call.message.text or ""), tg_id=call.from_user.id,
+            chat_id=call.message.chat.id, message_id=call.message.message_id,
+            tz_offset=int(await get_user_tz(call.from_user.id)))
     except Exception as e:
-        logger.warning("work_delete: remove_jobs failed: %s", e)
-
-    await call.message.edit_reply_markup()
-    await call.answer("🗑 Архивировано")
-    await call.message.reply("🗂 Работа перенесена в архив.")
+        logger.error("work_delete: %s", type(e).__name__, exc_info=True)
+        await call.answer("⚠️ Ошибка обновления", show_alert=True)
+        return
+    await call.answer(answer)
 
 
 @router.callback_query(F.data.startswith("work_wip_"))

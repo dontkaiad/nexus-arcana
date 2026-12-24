@@ -235,13 +235,16 @@ class World:
     def close(self) -> None:
         from core import follow_up
         from core.config import config
+        from core.booking import owner_cancel
         follow_up.tick = self._tick
+        owner_cancel.notify_friend, self.tasks._notify_friend_via_zarya = self._notify
         config.allowed_ids[:] = self._allowed
         event.remove(self.engine, "connect", self._listener)
         self.engine.dispose()
         with self.engine.begin() as c:
             c.execute(text("DELETE FROM core_identity WHERE user_id=:u"), {"u": OWNER_ID})
             c.execute(text("DELETE FROM owner_settings WHERE user_id=:u"), {"u": OWNER_ID})
+            c.execute(text("DELETE FROM booking WHERE user_id=:u"), {"u": OWNER_ID})
             c.execute(text("DELETE FROM tasks WHERE user_id=:u"), {"u": OWNER_ID})
             c.execute(text("DELETE FROM works WHERE user_id=:u"), {"u": OWNER_ID})
             c.execute(text("DROP SCHEMA sim CASCADE"))
@@ -280,6 +283,16 @@ class World:
                 self.tg.origin = outer
 
         follow_up.tick = tick
+
+        from core.booking import owner_cancel
+        self.told: list = []                   # что ушло другу от имени Зари
+        self._notify = (owner_cancel.notify_friend, tasks._notify_friend_via_zarya)
+
+        async def notify(b, message, **kw):
+            self.told.append((b.id, message))
+            return True
+
+        owner_cancel.notify_friend = tasks._notify_friend_via_zarya = notify
 
     # ── часы ────────────────────────────────────────────────────────────────
     def set_time(self, moment: datetime) -> None:
@@ -554,6 +567,16 @@ class Scenario:
             if when:
                 await repo.set_reminder(item_id, when)
         self.items[item_id] = Item(item_id, title, kind, self.now)
+        if kind == "meeting" and self.rng.random() < 0.6:       # встреча с другом по записи
+            from core.booking import repo as bookings
+            start = when + timedelta(hours=self.rng.choice((0, 3, 26, 80)))
+            b = await bookings.create_booking(user_id=OWNER_ID, context="friends", start_at=start,
+                                              end_at=start + timedelta(hours=1), status="confirmed",
+                                              requester_tg_id=STRANGER)
+            key = "nexus_task_id" if self.bot_name == "nexus" else "arcana_work_id"
+            await bookings.set_booking_link(b.id, **{key: str(item_id)})
+            self.booked[str(item_id)] = (b.id, start)
+            self.stats["bookings"] = self.stats.get("bookings", 0) + 1
         self.log(f"создано {kind} {title} напоминание={when and self.wall(when)} срок={deadline and self.wall(deadline)}")
         await self.flow.arm(item_id, title, chat_id=OWNERS[0], tz_offset=self.tz,
                             reminder_wall=self.wall(when) if when else None,
@@ -619,6 +642,10 @@ class Scenario:
             thread = follow_up.get_thread(self.flow.adapter.name, item_id)
             moved_from = thread and thread.get("before")
         double = roll < 0.25
+        from core import follow_up
+        thread = follow_up.get_thread(self.flow.adapter.name, item_id)
+        told = len(self.w.told)
+        dropped_from = self.dropped.get(item_id)
         self.log(f"нажатие{' дважды' if double else ''} {act} {item.title}")
         self.touch(item_id)
         if double:
@@ -633,6 +660,25 @@ class Scenario:
         if row is None:
             self.bad("lost", f"после {act} дело пропало")
             return
+        if act != "tell" and len(self.w.told) != told:
+            self.bad("friend_told", f"«{act}» написало другу: {self.w.told[told:]}")
+        self.stats["told"] = self.stats.get("told", 0) + len(self.w.told) - told
+        if len(self.w.told) - told > 1:
+            self.bad("friend_told_twice", f"{item.title}: {len(self.w.told) - told} сообщения за нажатие")
+        booked = self.booked.get(item_id)
+        if act == "drop" and booked and booked[1] > self.now and not self.closed(before_rows[item_id]) \
+                and self.closed(row) and self.booking_status(booked[0]) == "confirmed":
+            self.bad("silent_drop", f"{item.title}: убрано одним нажатием, а запись впереди")
+        if act in ("drop", "tell") and not self.closed(before_rows[item_id]) and row.status.lower() == "archived":
+            old = before_rows[item_id]
+            self.dropped[item_id] = (old.status, old.reminder, old.deadline)
+            self.stats["drops"] = self.stats.get("drops", 0) + 1
+        if act == "back" and thread and thread["phase"] == "dropped" and row.status.lower() != "archived":
+            now_ = (row.status, row.reminder, row.deadline)
+            if dropped_from and now_ != dropped_from:
+                self.bad("undrop", f"{item.title}: было {dropped_from}, вернулось {now_}")
+            item.closed_at = None
+            self.stats["undrops"] = self.stats.get("undrops", 0) + 1
         if self.closed(row) and not item.closed_at:
             item.closed_at = self.now
         if act == "done" and item.kind == "daily" and "✅" in got and before_rows[item_id].reminder:
@@ -777,7 +823,14 @@ class Scenario:
                 if not future:
                     self.bad("series_stopped", f"{item.title}: следующего напоминания нет ({row.reminder})")
 
+    def booking_status(self, booking_id: int) -> str:
+        with self.w.engine.connect() as c:
+            return c.execute(text("SELECT status FROM booking WHERE id=:i"), {"i": booking_id}).scalar()
+
     async def reset(self) -> None:
+        self.booked: dict = {}
+        self.dropped: dict = {}
+        self.w.told.clear()
         from core import follow_up, location, user_manager
         from core.location import set_user_location
         self.w.tg.reset(random.Random(self.seed ^ 0x5EED))
@@ -788,6 +841,7 @@ class Scenario:
         location._tz_offsets.clear()
         location._tz_cached_at.clear()
         with self.w.engine.begin() as c:
+            c.execute(text("DELETE FROM booking WHERE user_id=:u"), {"u": OWNER_ID})
             c.execute(text("DELETE FROM tasks WHERE user_id=:u"), {"u": OWNER_ID})
             c.execute(text("DELETE FROM works WHERE user_id=:u"), {"u": OWNER_ID})
         self.w.set_time(self.now)

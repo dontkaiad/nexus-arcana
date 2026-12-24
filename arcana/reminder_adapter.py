@@ -90,8 +90,25 @@ class ArcanaReminderAdapter(ReminderAdapter):
             reminder=wall_to_aware(reminder_wall, int(tz_offset)) if reminder_wall else None,
         )
 
-    async def archive(self, item_id: str) -> None:
+    async def archive(self, item_id: str) -> dict:
+        """Убрать работу. Запись к ней не трогает (про неё спрашивают отдельно). → чем вернуть."""
+        before = await _repo().snapshot(item_id)
         await _repo().set_status(item_id, "archived")
+        after = await _repo().snapshot(item_id)
+        if not before or not after:
+            raise RuntimeError("work not found")
+        return {"row": {k: v for k, v in before.items() if after.get(k) != v}}
+
+    async def unarchive(self, item_id: str, undo: dict) -> None:
+        await _repo().restore(item_id, undo["row"])
+
+    async def booking_ahead(self, item_id: str) -> bool:
+        from core.booking.owner_cancel import booking_ahead
+        return bool(await booking_ahead(arcana_work_id=str(item_id)))
+
+    async def cancel_booking(self, item_id: str) -> str:
+        from core.booking.owner_cancel import cancel_linked
+        return (await cancel_linked(arcana_work_id=str(item_id))).strip()
 
     def ask_time(self, tg_id: int, item_id: str, title: str) -> None:
         from arcana.handlers.work_reminder_kb import _pending_set

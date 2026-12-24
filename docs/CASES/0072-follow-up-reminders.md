@@ -19,7 +19,11 @@ button set, a restart reported «Пропущено», and «Не сделал»
   booking are never moved: the bot asks whether it happened. A recurring record is one line and its series is moved by the
   engine as before.
   A record whose deadline is still ahead is not moved: the deadline rings by itself.
-  «Не буду делать» on a booked meeting cancels the booking and tells the friend only while the meeting is still ahead.
+  «Не буду делать» / «Отменилось» keep «↩️ Вернуть» on the same message until the end of the day: it puts back the
+  status, the dates and the jobs. With a booking still ahead, one press writes nothing to the other person: the bot asks
+  «Отменить запись и сообщить?» («Отменить и сообщить» / «Оставить»; the latter leaves both the record and the booking).
+  A booking already cancelled and announced stays cancelled when the record is taken back. Both bots, one code
+  (`core/booking/owner_cancel.py`); the old Arcana «delete» button goes the same way.
 - **Buttons without a model**: «Через час», «Вечером», «Завтра», «На неделе» (three days on, a weekend goes to Monday),
   «Другое время», «Не буду делать». A typed date or time is read by code when the whole phrase is a date or a time; anything
   else goes to the model.

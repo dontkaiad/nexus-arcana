@@ -330,18 +330,26 @@ class _NexusReminderAdapter(ReminderAdapter):
             props["Дедлайн"] = _date_with_tz(deadline_wall, tz_offset)
         await _repo.set_props(item.id, props)
 
-    async def archive(self, task_id: str) -> str:
+    async def archive(self, task_id: str) -> dict:
+        """Убрать дело. Запись к нему не трогает (про неё спрашивают отдельно). → чем вернуть."""
+        before = await _repo.snapshot(task_id)
         await delete_task_reminder(task_id)
         await _repo.set_archived(task_id)
-        from core.booking.repo import get_booking_by_link
-        try:
-            booking = await get_booking_by_link(nexus_task_id=str(task_id))
-        except Exception as e:
-            logger.warning("archive: booking lookup %s", type(e).__name__)
-            return ""
-        if booking and booking.start_at <= datetime.now(timezone.utc):
-            return ""                                  # встреча уже прошла: кнопка под напоминанием другу не пишет
-        return (await _cancel_linked_booking(task_id)).strip()      # как при отмене текстом: другу уходит сообщение
+        after = await _repo.snapshot(task_id)
+        if not before or not after:
+            raise RuntimeError("task not found")
+        return {"row": {k: v for k, v in before["row"].items() if after["row"].get(k) != v},
+                "journal": before["journal"]}
+
+    async def unarchive(self, task_id: str, undo: dict) -> None:
+        await _repo.restore(task_id, undo["row"], undo["journal"])
+
+    async def booking_ahead(self, task_id: str) -> bool:
+        from core.booking.owner_cancel import booking_ahead
+        return bool(await booking_ahead(nexus_task_id=str(task_id)))
+
+    async def cancel_booking(self, task_id: str) -> str:
+        return (await _cancel_linked_booking(task_id)).strip()
 
     def ask_time(self, tg_id: int, task_id: str, title: str) -> None:
         _pending_set(tg_id, {"task_id": task_id, "action": "reschedule", "title": title})
@@ -2187,35 +2195,9 @@ async def task_save(call: CallbackQuery) -> None:
     await call.answer()
 
 async def _notify_friend_via_zarya(b, text: str, *, cancel_kb: bool = False) -> Optional[bool]:
-    """DM другу от имени Зари о том, что Кай сдвинула/отменила его встречу.
-
-    None — уведомлять некого (нет requester_tg_id или это сама Кай);
-    True — отправлено; False — не вышло (нет токена / Telegram отказал).
-    Никогда не бросает: перенос/отмена от ошибки отправки не откатываются."""
-    from core.config import config
-    tg = getattr(b, "requester_tg_id", None)
-    if not tg or tg in config.allowed_ids:
-        return None
-    if not config.booking_bot_token:
-        logger.warning("notify friend: BOOKING_BOT_TOKEN not set (booking #%s)", b.id)
-        return False
-    kb = None
-    if cancel_kb:
-        kb = InlineKeyboardMarkup(inline_keyboard=[[
-            InlineKeyboardButton(text="❌ Отменить бронь", callback_data=f"z:cx:{b.id}"),
-        ]])
-    bot = Bot(token=config.booking_bot_token)
-    try:
-        await bot.send_message(tg, text, reply_markup=kb, disable_web_page_preview=True)
-        return True
-    except Exception as e:
-        logger.warning("notify friend via Zarya failed (booking #%s, tg %s): %s", b.id, tg, e)
-        return False
-    finally:
-        try:
-            await bot.session.close()
-        except Exception:
-            pass
+    """DM другу от имени Зари: общий код в core.booking.owner_cancel."""
+    from core.booking.owner_cancel import notify_friend
+    return await notify_friend(b, text, cancel_kb=cancel_kb, bot_cls=Bot)
 
 
 def _deadline_wall(task, tz_offset: int) -> str:
@@ -3185,22 +3167,8 @@ _CANCEL_STOP_WORDS = {
 async def _cancel_linked_booking(task_id: str) -> str:
     """Задача отменена → слинкованная бронь cancelled_by_owner + DM другу от
     Зари. Возвращает хвост для ответа Кай ('' если брони нет). Не бросает."""
-    try:
-        from core.booking.repo import get_booking_by_link, set_booking_status
-        from core.booking.tables import BLOCKING_BOOKING_STATUSES
-        from zarya.formatting import slot_label
-        b = await get_booking_by_link(nexus_task_id=task_id)
-        if not b or b.status not in BLOCKING_BOOKING_STATUSES:
-            return ""
-        await set_booking_status(b.id, "cancelled_by_owner")
-        when = slot_label(b.start_at, hours=b.hours or 1)
-        extra = "\n🗓 Бронь тоже отменена"
-        if await _notify_friend_via_zarya(b, f"❌ Кай отменила встречу {when} (МСК). Извини!") is False:
-            extra += f"\n⚠️ не смогла уведомить {b.requester_name or 'друга'}"
-        return extra
-    except Exception as e:
-        logger.warning("_cancel_linked_booking failed for task %s: %s", task_id, e)
-        return ""
+    from core.booking.owner_cancel import cancel_linked
+    return await cancel_linked(nexus_task_id=task_id, notify=_notify_friend_via_zarya)
 
 
 async def handle_task_cancel(message: Message, task_hint: str, user_id: str = "") -> None:

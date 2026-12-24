@@ -1,0 +1,77 @@
+"""core/booking/owner_cancel.py — Кай убирает своё дело, а к нему привязана запись (#492).
+
+Общее для Nexus (задача) и Arcana (работа): есть ли впереди запись, отменить её и сообщить другу от имени Зари.
+"""
+from __future__ import annotations
+
+import logging
+from datetime import datetime, timezone
+from typing import Optional
+
+from aiogram import Bot
+from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
+
+logger = logging.getLogger("core.booking.owner_cancel")
+
+
+async def notify_friend(b, text: str, *, cancel_kb: bool = False, bot_cls=None) -> Optional[bool]:
+    """DM другу от имени Зари о том, что Кай сдвинула/отменила его встречу.
+
+    None — уведомлять некого (нет requester_tg_id или это сама Кай);
+    True — отправлено; False — не вышло (нет токена / Telegram отказал).
+    Никогда не бросает: перенос/отмена от ошибки отправки не откатываются."""
+    from core.config import config
+    tg = getattr(b, "requester_tg_id", None)
+    if not tg or tg in config.allowed_ids:
+        return None
+    if not config.booking_bot_token:
+        logger.warning("notify friend: BOOKING_BOT_TOKEN not set (booking #%s)", b.id)
+        return False
+    kb = None
+    if cancel_kb:
+        kb = InlineKeyboardMarkup(inline_keyboard=[[
+            InlineKeyboardButton(text="❌ Отменить бронь", callback_data=f"z:cx:{b.id}"),
+        ]])
+    bot = (bot_cls or Bot)(token=config.booking_bot_token)
+    try:
+        await bot.send_message(tg, text, reply_markup=kb, disable_web_page_preview=True)
+        return True
+    except Exception as e:
+        logger.warning("notify friend via Zarya failed (booking #%s): %s", b.id, type(e).__name__)
+        return False
+    finally:
+        try:
+            await bot.session.close()
+        except Exception:
+            pass
+
+
+async def booking_ahead(**link):
+    """Действующая запись на будущее по ссылке (nexus_task_id / arcana_work_id) → бронь или None.
+    Ошибка чтения не глотается: молча убрать дело с записью нельзя."""
+    from core.booking.repo import get_booking_by_link
+    from core.booking.tables import BLOCKING_BOOKING_STATUSES
+    b = await get_booking_by_link(**link)
+    if not b or b.status not in BLOCKING_BOOKING_STATUSES or b.start_at <= datetime.now(timezone.utc):
+        return None
+    return b
+
+
+async def cancel_linked(*, notify=None, **link) -> str:
+    """Слинкованная бронь → cancelled_by_owner + DM другу. Хвост для ответа Кай ('' если брони нет). Не бросает."""
+    try:
+        from core.booking.repo import get_booking_by_link, set_booking_status
+        from core.booking.tables import BLOCKING_BOOKING_STATUSES
+        from zarya.formatting import slot_label
+        b = await get_booking_by_link(**link)
+        if not b or b.status not in BLOCKING_BOOKING_STATUSES:
+            return ""
+        await set_booking_status(b.id, "cancelled_by_owner")
+        when = slot_label(b.start_at, hours=b.hours or 1)
+        extra = "\n🗓 Бронь тоже отменена"
+        if await (notify or notify_friend)(b, f"❌ Кай отменила встречу {when} (МСК). Извини!") is False:
+            extra += f"\n⚠️ не смогла уведомить {b.requester_name or 'друга'}"
+        return extra
+    except Exception as e:
+        logger.warning("cancel_linked %s: %s", sorted(link), type(e).__name__)
+        return ""

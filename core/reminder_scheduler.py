@@ -313,6 +313,16 @@ class ReminderAdapter:
     async def fetch_future_deadline_no_reminder(self, user_id: str) -> List[Any]:
         return []
 
+    async def unarchive(self, item_id: str, undo: dict) -> None:
+        raise NotImplementedError
+
+    async def booking_ahead(self, item_id: str) -> bool:
+        """Привязана ли к делу будущая запись другого человека."""
+        return False
+
+    async def cancel_booking(self, item_id: str) -> str:
+        return ""
+
     def deadline_removed(self, raw) -> bool:
         """Дедлайн стёрли, а задание на него могло остаться (бот, которого приложение не перепланирует)."""
         return False
