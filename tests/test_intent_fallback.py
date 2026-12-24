@@ -76,13 +76,16 @@ async def test_intent_task_legacy_alias_redirects():
 
 
 @pytest.mark.asyncio
-async def test_ritual_done_without_past_tense_becomes_ambiguous():
-    """«сделать ритуал» в ritual_done → guard → ritual_ambiguous (переспрос).
-
-    До фикса B6: guard конвертировал в ritual_planned → Works (тихая запись).
-    После B6: ritual_ambiguous → ask_ritual_disambiguation.
-    """
+async def test_ritual_done_with_an_infinitive_is_planned():
+    """Инфинитив — это план (#541): в превью Работы, а не в записанные ритуалы."""
     res = await _route("ritual_done", "сделать нюше финансовый ритуал")
+    res["work"].assert_awaited_once()
+    res["ritual"].assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_ritual_without_a_verb_is_a_question():
+    res = await _route("ritual_done", "финансовый ритуал нюше")
     res["disambig"].assert_awaited_once()
     res["work"].assert_not_called()
     res["ritual"].assert_not_called()
