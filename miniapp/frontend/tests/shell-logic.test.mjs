@@ -1,4 +1,6 @@
 // The rules of the one line and of the «back» stack.
+import { palette } from '../src/tokens.js'
+import { DAY, NIGHT } from '../src/sky/palettes.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { dayChoices, findItems, isSlash, levelOf, parseLine, plain, rankName, timeChoices } from '../src/shell/logic.js'
@@ -48,3 +50,25 @@ test('tiles: the coming Saturday, the day\'s own times first', () => {
   assert.deepEqual(timeChoices(['11:00', '', '15:00'], '18:30'), ['09:00', '11:00', '12:00', '15:00', '18:30'])
   assert.equal(plain('🐾 Коты'), 'Коты')
 })
+
+test('text on a card reads at 4.5 in every palette, over any place of its sky', () => {
+  const lum = (c) => {
+    const [r, g, b] = c.map((v) => (v / 255 <= .03928 ? v / 255 / 12.92 : ((v / 255 + .055) / 1.055) ** 2.4))
+    return .2126 * r + .7152 * g + .0722 * b
+  }
+  const ratio = (a, b) => (Math.max(lum(a), lum(b)) + .05) / (Math.min(lum(a), lum(b)) + .05)
+  const hex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16))
+  for (const [night, rows] of [[false, DAY], [true, NIGHT]]) {
+    rows.forEach((row, phase) => {
+      const p = palette(night, phase, phase)
+      // four sky stops, far and near hills, water, clouds: the sun and the moon are a disc, not a background
+      for (let i = 0; i < 8; i++) {
+        const card = [0, 1, 2].map((k) => p.g[k] * p.gb + row[i * 3 + k] * 255 * (1 - p.gb))
+        for (const key of ['ink', 'soft', 'acc']) {
+          assert.ok(ratio(hex(p[key]), card) >= 4.5, `${night ? 'arcana' : 'nexus'} ${phase} ${key} over ${i}: ${ratio(hex(p[key]), card).toFixed(2)}`)
+        }
+      }
+    })
+  }
+})
+

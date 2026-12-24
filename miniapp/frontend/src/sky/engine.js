@@ -1,5 +1,6 @@
 // The state of the sky lives here, outside React: an animation frame never renders the app.
 // React is told only when the transition passes its middle (`onNight`).
+import { shoreAt } from './shore.js'
 import { palette } from '../tokens.js'
 import { paintDisc } from './disc.js'
 import { inOutCubic, orbit, smooth } from './orbit.js'
@@ -39,12 +40,21 @@ export function createSky({ sky, fx, disc, orb }, { night, scene, content, heade
   const screens = new MutationObserver(touch)
   screens.observe(document.body, { childList: true })
 
+  // measured on the canvas that draws the sea, not in `vh`: inside Telegram on Android the two differ
+  const shore = () => {
+    const box = sky.getBoundingClientRect()
+    const water = shoreAt(box.width, box.height) * box.height
+    document.documentElement.style.setProperty('--shore', `${Math.round(box.bottom - water)}px`)
+    document.documentElement.style.setProperty('--water', `${Math.round(water)}px`)
+  }
+
   const size = () => {
     width = window.innerWidth
     height = window.innerHeight
     const k = Math.min(window.devicePixelRatio || 1, 1.35, Math.sqrt(MAX_PIXELS / (width * height))) * quality
     sky.width = Math.max(1, width * k | 0)
     sky.height = Math.max(1, height * k | 0)
+    shore()
     touch()
   }
 
