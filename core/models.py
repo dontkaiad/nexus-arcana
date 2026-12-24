@@ -47,6 +47,8 @@ ROLES: Dict[str, Role] = {
                           default="claude-haiku-5-5"),      # уже на 5.5 (этап 4); откат: MODEL_MEMORY_ANSWER=<4.5>
     "categorize":    Role("haiku", "разнос фактов по категориям (разовые скрипты разметки памяти, пакетами)", "off",
                           default="claude-haiku-5-5"),      # одноразовая разметка; откат: MODEL_CATEGORIZE=<4.5>
+    "agent":         Role("haiku", "агент Nexus: читает мысль, смотрит и предлагает действия инструментами (ADR-0075)", "off", "5m",
+                          default="claude-haiku-5-5"),      # откат или сравнение: MODEL_AGENT
     # ── Sonnet ──
     "narrative":     Role("sonnet", "трактовки таро и правки трактовок (глубина + эмпатия)"),
     "analysis":      Role("sonnet", "бюджетный анализ и его пересказ"),

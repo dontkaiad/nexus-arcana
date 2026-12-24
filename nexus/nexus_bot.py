@@ -1664,6 +1664,18 @@ async def main() -> None:
             max_instances=1,
             coalesce=True,
         )
+        # Агент «только план» (#552): выключен без AGENT_PLAN, ничего не создаёт
+        from apscheduler.triggers.interval import IntervalTrigger
+
+        from nexus.agent import job as agent_job
+        nexus_scheduler.add_job(
+            agent_job.run_once,
+            trigger=IntervalTrigger(seconds=agent_job.EVERY_SECONDS),
+            id="agent_plan",
+            replace_existing=True,
+            max_instances=1,
+            coalesce=True,
+        )
         # 🗒️ Списки: клон повторяющихся покупок — ежедневно 00:00 UTC (03:00 МСК)
         from core.list_manager import clone_recurring
         nexus_scheduler.add_job(

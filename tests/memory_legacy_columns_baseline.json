@@ -105,6 +105,11 @@
   "category": 2,
   "person_id": 3
  },
+ "core/memory_look.py": {
+  "cat_id": 6,
+  "category": 6,
+  "person_id": 8
+ },
  "core/memory_mcp_scope.py": {
   "cat_id": 3,
   "category": 7,
@@ -427,9 +432,6 @@
   "is_current": 1
  },
  "miniapp/backend/routes/mcp_memory.py": {
-  "cat_id": 6,
-  "category": 6,
-  "person_id": 8,
   "scope": 2
  },
  "miniapp/backend/routes/mcp_memory_write.py": {
@@ -491,6 +493,12 @@
   "category": 17,
   "is_current": 3,
   "person_id": 2
+ },
+ "nexus/agent/look.py": {
+  "category": 4
+ },
+ "nexus/agent/tools.py": {
+  "category": 3
  },
  "nexus/handlers/finance.py": {
   "category": 69
