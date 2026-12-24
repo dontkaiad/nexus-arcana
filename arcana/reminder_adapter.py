@@ -17,10 +17,15 @@ Done/Archived перед отправкой) живёт в core/reminder_schedul
 """
 from __future__ import annotations
 
+import logging
+
 from typing import Optional
 
-from core.date_extract import dt_to_local_wall, wall_to_aware
+from core.date_extract import day_words, dt_to_local_wall, wall_to_aware
 from core.reminder_scheduler import ReminderAdapter, ReminderItem, ReminderScheduler
+
+
+_PRAISE = ("💅 Готово!", "✨ Красиво.", "🔥 Есть!")
 
 
 def work_deadline_wall(deadline_dt, tz_offset: int) -> str:
@@ -35,8 +40,12 @@ def _repo():
     return PgWorksRepo()
 
 
+logger = logging.getLogger("arcana.reminders")
+
+
 class ArcanaReminderAdapter(ReminderAdapter):
     name = "work"
+    feminine = True
     callback_prefix = "work"
     default_title = "Работа"
     ask_reminder = "Сделано?"
@@ -44,6 +53,71 @@ class ArcanaReminderAdapter(ReminderAdapter):
 
     def is_cleared(self, raw) -> bool:
         return not (raw.reminder_dt or raw.deadline_dt)
+
+    async def complete(self, item_id: str, title: str, *, tg_id: int, chat_id: int, tz_offset: int) -> str:
+        import html
+        import random
+        from datetime import date, datetime, timedelta, timezone
+
+        from arcana.work_cycle import complete_recurring_work
+        shown = html.escape(title, quote=False)
+        work = await _repo().find_by_id(item_id)
+        if work and work.repeat and work.repeat != "Нет":
+            _, nxt = await complete_recurring_work(item_id, work, title, tz_offset=tz_offset, chat_id=chat_id,
+                                                   tg_id=tg_id)
+            today = datetime.now(timezone(timedelta(hours=tz_offset))).date()
+            tail = f" Следующий раз: {day_words(date.fromisoformat(nxt[:10]), today)}." if nxt else ""
+            return f"✅ {shown} — сделано.{tail}"
+        await _repo().mark_done(item_id)
+        arcana_reminder_flow.remove_jobs(item_id)
+        return f"✅ {shown} — сделано. {random.choice(_PRAISE)}"
+
+    async def snooze(self, item_id: str, title: str, wall: str, *, tg_id: int, chat_id: int,
+                     tz_offset: int) -> str:
+        from core.user_manager import get_tg_ids_for_user, get_user_id
+        recipients = await get_tg_ids_for_user(await get_user_id(tg_id) or "")
+        await arcana_reminder_flow.schedule_reminder(chat_id=chat_id, title=title, reminder_dt=wall,
+                                                     page_id=item_id, tz_offset=tz_offset,
+                                                     recipients=recipients or None)
+        await _repo().reschedule_cycle(item_id, reminder=wall_to_aware(wall, int(tz_offset)))
+        return ""
+
+    async def move(self, item: ReminderItem, reminder_wall: Optional[str], deadline_wall: Optional[str],
+                   tz_offset: int) -> None:
+        await _repo().reschedule_cycle(
+            item.id,
+            deadline=wall_to_aware(deadline_wall, int(tz_offset)) if deadline_wall else None,
+            reminder=wall_to_aware(reminder_wall, int(tz_offset)) if reminder_wall else None,
+        )
+
+    async def archive(self, item_id: str) -> dict:
+        """Убрать работу. Запись к ней не трогает (про неё спрашивают отдельно). → чем вернуть."""
+        before = await _repo().snapshot(item_id)
+        await _repo().set_status(item_id, "archived")
+        after = await _repo().snapshot(item_id)
+        if not before or not after:
+            raise RuntimeError("work not found")
+        return {"row": {k: v for k, v in before.items() if after.get(k) != v}}
+
+    async def unarchive(self, item_id: str, undo: dict) -> None:
+        await _repo().restore(item_id, undo["row"])
+
+    async def booking_ahead(self, item_id: str) -> bool:
+        from core.booking.owner_cancel import booking_ahead
+        return bool(await booking_ahead(arcana_work_id=str(item_id)))
+
+    async def cancel_booking(self, item_id: str) -> Optional[str]:
+        from core.booking.owner_cancel import cancel_linked
+        note = await cancel_linked(arcana_work_id=str(item_id))
+        return None if note is None else note.strip()
+
+    def ask_time(self, tg_id: int, item_id: str, title: str) -> None:
+        from arcana.handlers.work_reminder_kb import _pending_set
+        _pending_set(tg_id, item_id, title)
+
+    async def current_tz(self, tg_id: int):
+        from core.shared_handlers import get_user_tz
+        return int(await get_user_tz(tg_id))
 
     async def get(self, item_id: str):
         return await _repo().find_by_id(item_id)
@@ -96,6 +170,19 @@ class ArcanaReminderAdapter(ReminderAdapter):
 
     async def fetch_future_deadline_no_reminder(self, user_id: str):
         return await _repo().active_with_future_deadline_no_reminder(user_id)
+
+    async def keeps_its_time(self, raw) -> bool:
+        from core.booking.repo import get_booking_by_link
+        from core.booking.tables import BLOCKING_BOOKING_STATUSES
+        try:
+            booking = await get_booking_by_link(arcana_work_id=str(raw.id))
+        except Exception as e:
+            logger.warning("keeps_its_time: %s", type(e).__name__)
+            return True                                  # не знаем — не переносим сами
+        return bool(booking) and booking.status in BLOCKING_BOOKING_STATUSES
+
+    def deadline_removed(self, w) -> bool:
+        return not w.deadline_dt
 
     def to_item(self, w, tz_offset: int) -> ReminderItem:
         return ReminderItem(

@@ -38,6 +38,12 @@ class TasksRepo:
     async def set_archived(self, page_id: str) -> None:
         await self._pg.set_archived(page_id)
 
+    async def snapshot(self, page_id: str) -> Optional[dict]:
+        return await self._pg.snapshot(page_id)
+
+    async def restore(self, page_id: str, values: dict, journal: int) -> None:
+        await self._pg.restore(page_id, values, journal)
+
     async def set_props(self, page_id: str, props: dict) -> None:
         await self._pg.set_props(page_id, props)
 

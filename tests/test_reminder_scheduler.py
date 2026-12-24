@@ -28,9 +28,7 @@ def test_default_callback_prefix_is_work():
 
 def test_callback_prefix_can_override():
     f = ReminderScheduler(callback_prefix="task")
-    kb = f._build_reminder_kb("page-1")
-    cbs = [b.callback_data for row in kb.inline_keyboard for b in row]
-    assert all(c.startswith("task_") for c in cbs)
+    assert f.callback_prefix == "task"
 
 
 def test_ready_false_before_init():

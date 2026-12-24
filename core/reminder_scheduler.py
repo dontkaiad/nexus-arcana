@@ -35,9 +35,9 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from aiogram import Bot
-from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
-from core.recurrence import interval_label, next_cycle_anchored, next_cycle_date, parse_repeat_time
+from core import follow_up
+from core.recurrence import next_cycle_anchored, next_cycle_date, parse_repeat_time
 from core.tz_display import origin_note
 
 logger = logging.getLogger("core.reminder_scheduler")
@@ -216,28 +216,6 @@ class ReminderAdapter:
         if callback_prefix:
             self.callback_prefix = callback_prefix
 
-    # ── клавиатуры ─────────────────────────────────────────────────────────
-    def reminder_kb(self, item_id: str) -> InlineKeyboardMarkup:
-        cp = self.callback_prefix
-        return InlineKeyboardMarkup(inline_keyboard=[
-            [
-                InlineKeyboardButton(text="✅ Сделала", callback_data=f"{cp}_complete_{item_id}"),
-                InlineKeyboardButton(text="⏭ Перенести", callback_data=f"{cp}_reschedule_{item_id}"),
-                InlineKeyboardButton(text="🗑 Удалить", callback_data=f"{cp}_delete_{item_id}"),
-            ],
-            [InlineKeyboardButton(text="⏳ В процессе", callback_data=f"{cp}_wip_{item_id}")],
-        ])
-
-    def deadline_kb(self, item_id: str) -> InlineKeyboardMarkup:
-        cp = self.callback_prefix
-        return InlineKeyboardMarkup(inline_keyboard=[[
-            InlineKeyboardButton(text="✅ Выполнено", callback_data=f"{cp}_complete_{item_id}"),
-            InlineKeyboardButton(text="⏳ Отложить", callback_data=f"{cp}_reschedule_{item_id}"),
-        ]])
-
-    def missed_kb(self, item_id: str) -> InlineKeyboardMarkup:
-        return self.reminder_kb(item_id)
-
     # ── время ──────────────────────────────────────────────────────────────
     def now(self) -> datetime:
         return datetime.now(timezone(timedelta(hours=3)))
@@ -265,6 +243,10 @@ class ReminderAdapter:
         """The record lost its dates after the job was set (by another process): nothing to send."""
         return False
 
+    async def current_tz(self, tg_id: int) -> Optional[int]:
+        """Пояс владельца сейчас; None — не знаем, нитка живёт в поясе постановки."""
+        return None
+
     async def on_fire(self, item_id: str) -> None:
         """Хук при срабатывании напоминания (Nexus: статус «In progress»)."""
 
@@ -280,6 +262,38 @@ class ReminderAdapter:
     async def shift_series(self, item: ReminderItem, new_reminder_wall: str,
                            new_deadline_wall: Optional[str], tz_offset: int) -> None:
         """Записать сдвинутую серию (проход 2). Даты — из ``shift_cycle``, с сохранённым временем."""
+
+    # ── ответы на напоминание (core/follow_up.py) ───────────────────────────
+    async def complete(self, item_id: str, title: str, *, tg_id: int, chat_id: int, tz_offset: int) -> str:
+        """«Сделала» → строка, которой закрывается сообщение."""
+        raise NotImplementedError
+
+    async def snooze(self, item_id: str, title: str, wall: str, *, tg_id: int, chat_id: int,
+                     tz_offset: int) -> str:
+        """Перенести напоминание на `wall` и поставить job. → что ещё сдвинулось (или '')."""
+        raise NotImplementedError
+
+    async def move(self, item: ReminderItem, reminder_wall: Optional[str], deadline_wall: Optional[str],
+                   tz_offset: int) -> None:
+        """Записать в PG новые даты (None — не менять). Jobs ставит вызывающий."""
+        raise NotImplementedError
+
+    async def archive(self, item_id: str) -> Optional[str]:
+        """«Не буду делать». → приписка для пользователя (отменённая бронь) или None."""
+        raise NotImplementedError
+
+    def ask_time(self, tg_id: int, item_id: str, title: str) -> None:
+        """«Другое время»: следующее сообщение пользователя — новое время."""
+
+    #: род, в котором бот говорит о себе: Nexus — мужской, Arcana — женский
+    feminine = False
+
+    def said(self, masculine: str, feminine: str) -> str:
+        return feminine if self.feminine else masculine
+
+    async def keeps_its_time(self, raw: Any) -> bool:
+        """Запись, которую нельзя переносить самой (на ней бронь человека)."""
+        return False
 
     # ── выборки для restore ────────────────────────────────────────────────
     async def owner_groups(self) -> Tuple[Dict[str, List[int]], Dict[int, int]]:
@@ -298,6 +312,21 @@ class ReminderAdapter:
 
     async def fetch_future_deadline_no_reminder(self, user_id: str) -> List[Any]:
         return []
+
+    async def unarchive(self, item_id: str, undo: dict) -> None:
+        raise NotImplementedError
+
+    async def booking_ahead(self, item_id: str) -> bool:
+        """Привязана ли к делу будущая запись другого человека."""
+        return False
+
+    async def cancel_booking(self, item_id: str) -> Optional[str]:
+        """Отменить запись и сообщить. → приписка для Кай; None — отменить не вышло."""
+        return ""
+
+    def deadline_removed(self, raw) -> bool:
+        """Дедлайн стёрли, а задание на него могло остаться (бот, которого приложение не перепланирует)."""
+        return False
 
     def to_item(self, raw: Any, tz_offset: int) -> ReminderItem:
         raise NotImplementedError
@@ -355,10 +384,6 @@ class ReminderScheduler:
             except Exception:
                 pass
 
-    def _build_reminder_kb(self, page_id: str) -> InlineKeyboardMarkup:
-        return self.adapter.reminder_kb(page_id)
-
-
     async def _is_closed(self, item_id: str, who: str) -> Tuple[bool, Any]:
         """Перечитать запись: колонки БД — источник истины, job может протухнуть
         (закрыли из Mini App уже после постановки). → (закрыта?, запись|None)."""
@@ -376,19 +401,6 @@ class ReminderScheduler:
             logger.info("%s: %s has no date any more, skipping", who, item_id)
             return True, cur
         return False, cur
-
-    async def _fan_out(self, targets: List[int], text: str, kb: InlineKeyboardMarkup, who: str):
-        """Рассылка во все чаты владельца. → первое успешно отправленное сообщение | None."""
-        bot = self.bot
-        first = None
-        for target in targets:
-            try:
-                msg = await bot.send_message(target, text, parse_mode="HTML", reply_markup=kb)
-                if first is None:
-                    first = msg
-            except Exception as e:
-                logger.warning("%s: send to %s failed: %s", who, target, e)
-        return first
 
     # ── reminder ────────────────────────────────────────────────────────────
 
@@ -431,10 +443,10 @@ class ReminderScheduler:
             # Пояс постановки отличается от текущего → рядом исходное время (docs/specs/TIMEZONE.md).
             note = origin_note(dt, tz_offset, ad.origin_tz_of(cur)) if cur is not None else ""
             when = f" · {dt.astimezone(timezone(timedelta(hours=tz_offset))):%H:%M} ({note})" if note else ""
-            first = await self._fan_out(
-                targets,
-                f"🔔 <b>Напоминание:</b> {title}{when}\n\n{ad.ask_reminder}",
-                ad.reminder_kb(page_id), "send_reminder",
+            first = await follow_up.ring(
+                self, item_id=page_id, title=title, anchor=_ensure_datetime(reminder_dt), deadline=False,
+                targets=targets, tz_offset=tz_offset, recurring=ad.repeat_of(cur) not in ("", "Нет"),
+                note=when.removeprefix(" · "),
             )
             if first is None:
                 logger.error("send_reminder: all targets failed for %s", page_id)
@@ -504,15 +516,18 @@ class ReminderScheduler:
             closed, cur = await self._is_closed(page_id, "check_deadline")
             if closed:
                 return
+            # дедлайн стёрли из приложения, а задание осталось (бот Арканы о правке не знает): не звоним
+            if cur is not None and ad.deadline_removed(cur):
+                return
             when = ""
             if "T" in deadline_dt and cur is not None:     # дедлайн «на весь день» — дата, исходного часа у него нет
                 shown = _wall_to_dt(deadline_dt, tz_offset)
                 note = origin_note(shown, tz_offset, ad.origin_tz_of(cur))
                 when = f" · {shown:%H:%M} ({note})" if note else ""
-            first = await self._fan_out(
-                targets,
-                f"⏰ <b>Дедлайн:</b> {title}{when}\n\n{ad.ask_deadline}",
-                ad.deadline_kb(page_id), "check_deadline",
+            first = await follow_up.ring(
+                self, item_id=page_id, title=title, anchor=deadline_dt, deadline=True, targets=targets,
+                tz_offset=tz_offset, recurring=cur is not None and ad.repeat_of(cur) not in ("", "Нет"),
+                note=when.removeprefix(" · "),
             )
             if first is None:
                 logger.error("check_deadline: all targets failed for %s", page_id)
@@ -589,6 +604,11 @@ class ReminderScheduler:
                     restored += await fn(user_id, tg_id, tgids, tz, periodic)
                 except Exception as e:
                     logger.error("restore %s: user %s failed: %s", name, user_id, e)
+        if periodic:                                     # повторы, общее сообщение, итог дня
+            try:
+                await follow_up.tick(self)
+            except Exception as e:
+                logger.error("follow_up tick failed: %s", type(e).__name__, exc_info=True)
         logger.info("restore[%s]: restored %d jobs", ad.name, restored)
         return restored
 
@@ -621,10 +641,6 @@ class ReminderScheduler:
                 item = ad.to_item(raw, tz)
                 if not item.reminder_wall:
                     continue
-                try:
-                    missed_time = _wall_to_dt(item.reminder_wall, tz).strftime("%d.%m в %H:%M")
-                except ValueError:
-                    missed_time = item.reminder_wall[:16]
                 repeat = item.repeat
 
                 if repeat in ("", "Нет"):
@@ -634,41 +650,39 @@ class ReminderScheduler:
                         await ad.on_fire(item.id)
                     except Exception as e:
                         logger.warning("restore pass2: on_fire failed for '%s': %s", item.title, e)
-                    first = await self._fan_out(
-                        tgids,
-                        f"⏰ <b>Пропущено ({missed_time}):</b> {item.title}\n\n{ad.ask_reminder}",
-                        ad.missed_kb(item.id), "restore pass2",
+                    first = await follow_up.ring(
+                        self, item_id=item.id, title=item.title, anchor=item.reminder_wall, deadline=False,
+                        targets=tgids, tz_offset=tz, recurring=False, missed=True,
                     )
                     if first is None:
                         logger.error("restore pass2: all targets failed for missed '%s'", item.title)
                         continue
                     await ad.after_sent(item.id, first, item.title)
                     await ad.clear_reminder(item.id)
-                    logger.info("restore pass2: sent missed '%s' (was at %s)", item.title, missed_time)
+                    logger.info("restore pass2: sent missed %s (was at %s)", item.id, item.reminder_wall)
                     n += 1
                     continue
 
                 # periodic: пока идёт цикл, живое «🔔» уже ушло и ответ ждём (молчим). Срок следующего
                 # цикла пришёл, а ответа нет — сдвигаем серию, иначе она стоит до рестарта.
                 # shift_cycle перешагивает ВСЕ пропущенные циклы за раз → одно сообщение, не по штуке за цикл.
-                if periodic and not next_cycle_due(repeat, item.repeat_time, item.reminder_wall, tz, now_utc):
+                # Живое сообщение уже висит (рестарт после деплоя) — это тот же цикл, а не пропуск.
+                live = follow_up.get_thread(ad.name, item.id) is not None
+                if (periodic or live) and not next_cycle_due(repeat, item.repeat_time, item.reminder_wall, tz, now_utc):
                     continue
 
                 # Повторяющаяся: СНАЧАЛА сдвинуть серию в PG, потом уведомить — если
                 # процесс перезапустят между send и записью, следующий restore увидит
                 # future-reminder (pass 1), а не продублирует «Пропущено» (#206).
-                _, ivl_days = parse_repeat_time(item.repeat_time)
-                repeat_display = interval_label(ivl_days) if ivl_days > 1 else repeat
                 new_reminder, new_deadline = shift_cycle(
                     repeat, item.repeat_time, item.reminder_wall, item.deadline_wall, tz, now_utc)
                 await ad.shift_series(item, new_reminder, new_deadline or None, tz)
                 await self.schedule_reminder(tg_id, item.title, new_reminder, item.id, tz,
                                              recipients=tgids)
-                first = await self._fan_out(
-                    tgids,
-                    f"⏰ <b>Пропущено ({missed_time}):</b> {item.title}\n"
-                    f"🔄 Повтор: {repeat_display} — переношу.\n\n{ad.ask_reminder}",
-                    ad.missed_kb(item.id), "restore pass2",
+                # Повторяющееся висит одной строкой, без «пропущено» (#492).
+                first = await follow_up.ring(
+                    self, item_id=item.id, title=item.title, anchor=new_reminder, deadline=False,
+                    targets=tgids, tz_offset=tz, recurring=True,
                 )
                 if first is not None:
                     await ad.after_sent(item.id, first, item.title)
