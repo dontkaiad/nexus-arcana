@@ -21,7 +21,7 @@ export default function FactGroups({ s, groups, expanded, onToggle, left, right,
               const open = expanded.has(f.id)
               return (
                 <div key={f.id} style={{ borderBottom: `0.5px solid ${s.brd}` }}>
-                  <div style={{ display: 'flex', alignItems: 'center', minHeight: 44 }}>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', minHeight: 44 }}>
                     {left && left(f, g.type)}
                     {(onChangeType || onChangeCategory) && (
                       <div role="button" aria-label={categories ? 'сменить категорию' : 'сменить тип'} onClick={() => setPickFor(pickFor === f.id ? null : f.id)}
@@ -29,13 +29,14 @@ export default function FactGroups({ s, groups, expanded, onToggle, left, right,
                         •
                       </div>
                     )}
-                    <div onClick={() => onToggle(f.id)} style={{ flex: 1, minWidth: 0, padding: '8px 4px', cursor: 'pointer' }}>
+                    <div onClick={() => onToggle(f.id)} style={{ flex: '1 1 200px', minWidth: 0, padding: '8px 4px', cursor: 'pointer' }}>
                       <div style={{ fontSize: fs(14), color: s.text, lineHeight: 1.35, wordBreak: 'break-word', ...(textStyle ? textStyle(f) : {}) }}>{f.text}</div>
                       {showMentions && (
                         <div style={{ fontSize: fs(10), color: s.text, marginTop: 2, fontWeight: 600 }}>{mentionLabel(f)}</div>
                       )}
                     </div>
-                    {right && right(f, g.type)}
+                    {/* no room beside the text: the buttons take a line of their own, the text is never squeezed */}
+                    {right && <div style={{ marginLeft: 'auto' }}>{right(f, g.type)}</div>}
                   </div>
                   {(onChangeType || onChangeCategory) && pickFor === f.id && categories && (
                     <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', margin: '0 4px 8px 36px' }}>
