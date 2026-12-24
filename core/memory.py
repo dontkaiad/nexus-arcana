@@ -6,6 +6,7 @@ from __future__ import annotations
 from core.owner import require_owner
 
 import asyncio
+import hashlib
 import json
 import logging
 import re
@@ -665,6 +666,31 @@ async def _health_today(owner_tg: int):
     return datetime.now(timezone.utc).astimezone(timezone(timedelta(hours=tz))).date()
 
 
+# An appearance fact whose outcome is unknown (the Atelier was sent it and did not answer). The same words sent again are
+# not parsed anew: the model could word the fact differently and the profile would get it twice.
+_TRY_TTL = 86400
+
+
+def _try_kind(user_id: str, text: str) -> str:
+    return "appearance:" + hashlib.sha256(f"{user_id}\n{' '.join(text.split()).casefold()}".encode()).hexdigest()[:24]
+
+
+async def _retry_appearance(text: str, user_id: str) -> Optional[dict]:
+    kind = _try_kind(user_id, text)
+    known = _pkv.get(0, kind, ttl=_TRY_TTL)
+    if not known:
+        return None
+    out = {"fact": known["fact"], "category": _appearance.APPEARANCE_CATEGORY, "key": "", "memory_id": None,
+           "was_updated": False, "debt_name": "", "link": ""}
+    try:
+        placed = await asyncio.to_thread(_atelier().add_appearance_fact, user_id, known["section"], known["fact"])
+    except Exception as e:  # noqa: BLE001 — the first attempt may be there: still no second home
+        logger.warning("appearance retry failed (%s)", type(e).__name__)
+        return {**out, "kind": "obraz_unknown"}
+    _pkv.delete(0, kind)
+    return {**out, "kind": "obraz", "obraz": placed}
+
+
 async def parse_and_store(text: str, user_id: str, bot_label: str, owner_tg: Optional[int] = None) -> dict:
     """Message-free ядро сохранения памяти: раскладка → Haiku-парс →
     диверсия долгов в `debts` → канонизация алиаса → запись.
@@ -673,6 +699,9 @@ async def parse_and_store(text: str, user_id: str, bot_label: str, owner_tg: Opt
     `kind` ∈ {"debt", "memory", "error"}. Используется Mini App FAB (#6);
     `save_memory` (бот) вызывает то же и добавляет реплаи/СДВГ-совет/плашку.
     """
+    repeated = await _retry_appearance(text, user_id)
+    if repeated:
+        return repeated
     text = maybe_convert(text.strip())
     cat_names = await asyncio.to_thread(_cat_names, user_id)
     # Здоровье кота (вес / визит / лекарство): тот же вызов Haiku, блок в промпт только если в тексте есть имя кота и слово про здоровье.
@@ -827,6 +856,7 @@ async def parse_and_store(text: str, user_id: str, bot_label: str, owner_tg: Opt
         except Exception as e:  # noqa: BLE001 — раздел полон, база недоступна: факт не теряется, уходит в Память
             logger.warning("appearance to the atelier failed (%s)", type(e).__name__)
             if getattr(e, "sent", False):         # может быть уже записано: второй дом не заводим, говорим как есть
+                _pkv.save(0, _try_kind(user_id, text), {"fact": fact, "section": _appearance.section_for(fact)})
                 return {"kind": "obraz_unknown", "fact": fact, "category": category, "key": ключ, "memory_id": None,
                         "was_updated": False, "debt_name": "", "link": связь}
 

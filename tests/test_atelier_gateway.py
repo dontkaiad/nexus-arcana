@@ -199,6 +199,25 @@ async def test_an_appearance_fact_with_an_unknown_outcome_is_not_copied_to_memor
         assert c.execute(select(func.count()).select_from(memories).where(memories.c.user_id == OWNER)).scalar_one() == 0
 
 
+async def test_the_same_words_again_are_not_parsed_anew_and_not_added_twice(api, fake, tmp_path, monkeypatch):
+    import json
+    from unittest.mock import AsyncMock
+    from core import memory, pending_kv
+
+    monkeypatch.setattr(pending_kv, "_DB_PATH", str(tmp_path / "pending.db"))
+    words = "у меня тестовый шрам на колене"
+    replies = [json.dumps({"fact": f, "category": "💡 Инсайт", "связь": "я", "ключ": "шрам_x"}, ensure_ascii=False)
+               for f in ("у меня тестовый шрам на колене", "Тестовый шрам: колено")]
+    model = AsyncMock(side_effect=replies)
+    with patch.object(memory, "ask_claude", model):
+        fake.down = "slow"
+        assert (await memory.parse_and_store(words, OWNER, bot_label="☀️ Nexus"))["kind"] == "obraz_unknown"
+        fake.down = None
+        assert (await memory.parse_and_store(words, OWNER, bot_label="☀️ Nexus"))["kind"] == "obraz"
+    assert model.await_count == 1
+    assert [f["text"] for f in api.search_appearance(OWNER, "шрам")] == ["у меня тестовый шрам на колене"]
+
+
 async def test_an_unknown_outcome_answers_424_so_the_offline_queue_goes_on(api, fake):
     from unittest.mock import AsyncMock
     from fastapi import HTTPException
