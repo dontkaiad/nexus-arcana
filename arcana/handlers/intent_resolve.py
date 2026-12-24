@@ -96,13 +96,13 @@ async def _resume_with_handler(
     except Exception:
         pass
 
-    message_as_actor(call)
+    message = message_as_actor(call)
     if handler_kind == "planned":
         from arcana.handlers.works import handle_add_work
-        await handle_add_work(call.message, text, user_id)
+        await handle_add_work(message, text, user_id)
     elif handler_kind == "done":
         from arcana.handlers.rituals import handle_add_ritual
-        await handle_add_ritual(call.message, text, user_id)
+        await handle_add_ritual(message, text, user_id)
 
 
 # ── Practice vs Nexus redirect ───────────────────────────────────────────────
@@ -285,8 +285,7 @@ async def cb_redirect_practice(call: CallbackQuery) -> None:
     if not pending:
         return
     await _drop_keyboard(call)
-    message_as_actor(call)
-    await _go_practice(call.message, pending["text"], pending.get("user_id") or "")
+    await _go_practice(message_as_actor(call), pending["text"], pending.get("user_id") or "")
 
 
 @router.callback_query(F.data.startswith("redir_nexus:"))
@@ -313,7 +312,7 @@ async def cb_intent_practice(call: CallbackQuery) -> None:
     await delete_pending(call.from_user.id)
     await _drop_keyboard(call)
     from arcana.handlers.works import handle_add_work
-    await handle_add_work(call.message, text, user_id)
+    await handle_add_work(message_as_actor(call), text, user_id)
 
 
 @router.callback_query(F.data.startswith("intent_nexus:"))
@@ -380,14 +379,12 @@ async def cb_clarify_keep(call: CallbackQuery) -> None:
     except Exception:
         pass
     # Эмулируем «уточнение» — подменяем text сообщения и зовём handler
-    call.message.text = text
-    call.message.from_user = call.from_user
     from arcana.handlers.work_preview import handle_work_clarification
-    await handle_work_clarification(call.message, confirmed=True)
+    await handle_work_clarification(message_as_actor(call, text), confirmed=True)
 
 
 @router.callback_query(F.data.startswith("clarify_new:"))
-async def cb_clarify_new(call: CallbackQuery) -> None:
+async def cb_clarify_new(call: CallbackQuery, user_id: str = "") -> None:
     """«🆕 Новое» — дропаем work-pending, шлём текст в обычный route."""
     await call.answer()
     slug = call.data.split(":", 1)[1]
@@ -403,10 +400,8 @@ async def cb_clarify_new(call: CallbackQuery) -> None:
         pass
     from arcana.handlers.work_preview import drop_pending
     drop_pending(call.from_user.id)
-    call.message.text = text
-    call.message.from_user = call.from_user
     from arcana.handlers.base import route_message
-    await route_message(call.message, user_id="")
+    await route_message(message_as_actor(call, text), user_id=user_id)
 
 
 # ── #154 стадия 4: ритуал — self или клиент ─────────────────────────────────
@@ -448,10 +443,9 @@ async def _ritual_sc_resume(call: CallbackQuery, slug: str, choice: str) -> None
         await call.message.edit_reply_markup(reply_markup=None)
     except Exception:
         pass
-    call.message.from_user = call.from_user
     from arcana.handlers.rituals import handle_add_ritual
     if choice == "self":
-        await handle_add_ritual(call.message, text, user_id, forced_self=True)
+        await handle_add_ritual(message_as_actor(call), text, user_id, forced_self=True)
     else:
         # Просим имя клиента следующим сообщением.
         await save_pending(call.from_user.id, {

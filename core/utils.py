@@ -1,6 +1,7 @@
 """core/utils.py — общие утилиты для обоих ботов."""
 from __future__ import annotations
 
+import copy
 import logging
 from typing import Optional, Union
 
@@ -43,15 +44,23 @@ def styled_button(
     return InlineKeyboardButton(text=text, callback_data=callback_data)
 
 
-def message_as_actor(call):
-    """``call.message`` с ``from_user`` = тот, кто нажал кнопку (#378).
+def message_as_actor(call, text: Optional[str] = None):
+    """Копия ``call.message``, где ``from_user`` = тот, кто нажал кнопку (#378), а ``text`` (если дан) = его слова.
 
     У сообщения, под которым висит inline-кнопка, ``from_user`` — сам бот. Код, который берёт владельца из
     ``message.from_user.id`` (pending, tz, получатели напоминаний), при передаче ``call.message`` работает от имени
-    бота: состояние пишется не туда, tz по умолчанию, получатели не находятся. Хендлеры, у которых есть явный
-    параметр с id, передают его; остальным callback отдаёт сообщение через эту функцию."""
-    msg = call.message
-    msg.from_user = call.from_user
+    бота: состояние пишется не туда, tz по умолчанию, получатели не находятся.
+
+    Объекты aiogram заморожены: присвоить поле нельзя (ValidationError), поэтому только копия. Дальше передаётся
+    ВОЗВРАЩЁННОЕ сообщение, ``call.message`` остаётся прежним."""
+    changes = {"from_user": call.from_user}
+    if text is not None:
+        changes["text"] = text
+    if isinstance(call.message, Message):
+        return call.message.model_copy(update=changes)
+    msg = copy.copy(call.message)            # подделка в тестах
+    for name, value in changes.items():
+        setattr(msg, name, value)
     return msg
 
 
