@@ -565,6 +565,14 @@
   "is_archived": 2,
   "person_id": 2
  },
+ "scripts/restore_quote_authors.py": {
+  "is_archived": 2,
+  "merged_into": 3,
+  "quote_author": 10,
+  "source_chat_id": 6,
+  "source_platform": 7,
+  "source_quote": 4
+ },
  "scripts/retype_person_facts.py": {
   "is_archived": 2,
   "person_id": 1,
