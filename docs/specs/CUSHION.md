@@ -1,7 +1,7 @@
 # CUSHION — data-model contract (финансовая подушка)
 
 Code conforms to: HEAD of the `budget: динамический взнос в подушку` change.  (+ #144: user_notion_id → user_id; + #123: `POST /finance/cushion/deposit`, debt-overpaid → cushion; + #208: `source` CHECK expanded to also allow `debt_overpaid` / `windfall_income` — migration `c3d4e5f6a7b8`; windfall income distribution credits `source='windfall_income'`.) (+ #259: `source` CHECK expanded again for `overflow` — migration `d1e2f3a4b5c6`; budget overflow now debits the cushion directly, `balance` is no longer strictly monotonic.)
-(+ #493: the automatic payday credit is removed; `payday_rollback`.)
+(+ #493: the automatic payday credit is removed; `payday_rollback`.) (+ #510: no write without the owner's action, ADR-0069; `overflow_rollback`.)
 Update this spec in the same PR that changes the model.
 
 > Contract, not snapshot. Describes the derived model and the guarantees of each
@@ -41,8 +41,9 @@ Update this spec in the same PR that changes the model.
 Сама по себе на переходе периода подушка **не пополняется** (#493): автоматическое ревью, начисление и «пора
 обновить бюджет» убраны. Взнос из принятого плана хранится как `planned_contribution`, но в баланс не идёт.
 
-Что пока меняет баланс без отдельной кнопки: списание перерасхода лимита (`overflow`) и распределение
-небольшого непредвиденного дохода (`windfall_income`), см. таблицу операций ниже.
+Баланс меняется только твоим действием (#510): команда в чат, кнопка или форма в Mini App. Перерасход лимита бот
+называет, но из подушки не списывает. Непредвиденный доход любого размера только записывается, а как его
+разложить — предлагается кнопками. Остаток после долгов или разбивки кладётся отдельной кнопкой с суммой.
 
 **Nexus не связан с банком: все суммы виртуальные, реальный перевод делает сама Кай.**
 
@@ -65,7 +66,7 @@ Update this spec in the same PR that changes the model.
 
 - баланс крупно + прогресс-бар до цели (если цель задана) + строка плана
   прошлого периода;
-- история пополнений: дата · сумма · «вручную» / «с зарплаты» · пометка;
+- история подушки: дата · сумма со знаком · откуда (`adapters.js:CUSHION_SOURCE_LABELS`, иначе «вручную») · пометка;
 - поле редактирования цели (сохраняется через `POST /api/finance/cushion/target`).
 
 Маленькой карточки подушки во вкладке «Цели» больше нет — она живёт только
@@ -88,7 +89,7 @@ See `core/repos/cushion_table.py`.
 | column | meaning |
 |---|---|
 | `user_id` | owner; unique (`uq_cushion_owner`) — one cushion per user |
-| `balance` | accumulated total; **incremented only**, never overwritten |
+| `balance` | accumulated total; changed by increments only, never overwritten |
 | `target` | aspirational figure for the progress %; nullable |
 | `planned_contribution` | `cushion_contribution` from the last accepted budget plan (20% of income in a comfortable month, 0 in a tight one); written by `_save_budget_plan`, shown in the plan; nothing credits it to `balance` (#493) |
 
@@ -98,12 +99,12 @@ Row is lazily created on first write (`_ensure_row_sync`).
 
 | column | meaning |
 |---|---|
-| `amount` | credited amount |
-| `source` | `'manual'` \| `'payday_auto'` \| `'debt_overpaid'` \| `'windfall_income'` \| `'overflow'` \| `'payday_rollback'` (`ck_cushion_tx_source`; expanded by `c3d4e5f6a7b8`, `d1e2f3a4b5c6` (#259), `e7a9c1d3f5b8` (#493)). `'payday_auto'` is history only: nothing writes it |
+| `amount` | signed amount |
+| `source` | `'manual'` \| `'payday_auto'` \| `'debt_overpaid'` \| `'windfall_income'` \| `'overflow'` \| `'payday_rollback'` \| `'overflow_rollback'` (`ck_cushion_tx_source`; expanded by `c3d4e5f6a7b8`, `d1e2f3a4b5c6` (#259), `e7a9c1d3f5b8` (#493), `f8b0d2e4a6c9` (#510)). `'payday_auto'` and `'overflow'` are history only: nothing writes them |
 | `note` | free-text detail (period tag, plan/underspend breakdown) |
 | `created_at` | index `ix_cushion_tx_owner_created` |
 
-Every `balance` increment writes exactly one log row **in the same DB
+Every `balance` change writes exactly one log row **in the same DB
 transaction** as the increment.
 
 ### `compute_limits()` return — `core/budget.py`
@@ -123,24 +124,23 @@ transaction** as the increment.
 | operation | code | effect |
 |---|---|---|
 | manual deposit | `handle_cushion_command` (deposit branch) / `POST /finance/cushion/deposit` → `add_to_balance(source='manual')` | `balance += amount`; log row |
-| debt-overpaid deposit | Mini App: `POST /finance/cushion/deposit` with `source='debt_overpaid'` after a repayment closed a debt with change (#123) — mirrors the bot's `overpaid_cushion` callback | `balance += overpaid`; log row |
-| windfall distribution | `nexus/handlers/finance.py:_apply_windfall_plan` / `on_windfall_*` / `handle_windfall_split_text` → `add_to_balance(source='windfall_income')` — remainder of an unplanned income after impulse-cap + burning-debt payoff (#208) | `balance += remainder`; log row |
+| debt-overpaid deposit | button `cushion_put:<token>` after a typed repayment (`_notify_overpaid`); Mini App: `POST /finance/cushion/deposit` with `source='debt_overpaid'` (#123) | `balance += overpaid`; log row |
+| windfall distribution | buttons `windfall_*:<token>` and the split text after «⚖️ Разделить» (`on_windfall_*`, `handle_windfall_split_text`) → `add_to_balance(source='windfall_income')`; a remainder the preview did not show waits for `cushion_put` | `balance +=` the shown or named share; log row |
 | set target | `handle_cushion_command` (target branch) / `POST /finance/cushion/target` → `set_target` | `target` set (or cleared on 0/null); **balance untouched, no log row** |
 | plan accepted | `_save_budget_plan` → `set_planned_contribution(plan["cushion_contribution"])` | `planned_contribution` overwritten; **balance untouched** |
-| rollback of an automatic credit (#493) | `scripts/cushion_payday_rollback.py` → `reverse_payday_credit` | a new row `payday_rollback` with the negative amount; old rows stay; one reversal per credit (unique index) |
-| overflow withdrawal (#259) | `nexus/handlers/finance.py:_check_budget_limit` → `add_to_balance(user_id, -over, source='overflow')` when 🏠 Бюджет на жизнь (aggregate, whole pay period) or 🚬 Привычки (weekly, calendar Mon–Sun) is exceeded on a logged expense | `balance -= over` (only debit path, can go negative); one log row; chat message with new balance |
+| rollback of an automatic credit (#493) | `scripts/cushion_payday_rollback.py` → `reverse_entry('payday_auto', id)` | a new row `payday_rollback` with the opposite amount; old rows stay; one reversal per row (unique index) |
+| rollback of an overspend debit (#510) | `scripts/cushion_overflow_rollback.py` → `reverse_entry('overflow', id)` | the same, as `overflow_rollback` |
 | read (bot) | `core/budget.py::load_budget_data` → `result["подушка"]` | `{balance, target, planned_contribution}`; absent key if no row |
 | read (Mini App) | `GET /api/finance?view=cushion` | `{balance, target, planned_contribution, page, has_more, transactions[]}` |
 
 ## Invariants
 
-- `balance` is monotonic non-decreasing **except** `source='overflow'` (#259):
-  a budget overflow (🏠 Бюджет на жизнь aggregate or 🚬 Привычки weekly limit
-  exceeded — `nexus/handlers/finance.py:_check_budget_limit`) debits the
-  exact overage via `add_to_balance(user_id, -over, source="overflow")`. This
-  is the **only** negative-amount write path; every other `source` is a
-  deposit. `balance` can go negative (no floor guard) — read as "borrowed
-  from future savings", not clamped to 0.
+- Cushion, goal and debt amounts change only by an explicit action of the owner: a button, a Mini App write, a
+  typed command. No message handler, job or startup hook writes them on its own
+  (`tests/test_money_explicit_only.py`, ADR-0069).
+- An offer button is used once: its pending record (`core.pending_kv`, token in `callback_data`) is taken before
+  the write. A button without a known token moves nothing.
+- An exceeded limit is only reported (`_check_budget_limit`).
 - `set_target` and `set_planned_contribution` never touch `balance` and never
   write a `cushion_transactions` row.
 - No automatic credit at a period rollover (#493, `tests/test_cushion_no_auto_credit.py`).
@@ -153,8 +153,8 @@ transaction** as the increment.
 
 - `nexus/handlers/finance.py` — `handle_cushion_command`, `_apply_computed_limits`,
   `_limits_fields`, `_format_plan`, `_save_budget_plan`,
-  `_budget_period_review` (cushion-aware advice), `_check_budget_limit` (#259:
-  overflow withdrawal, the one debit path)
+  `_budget_period_review` (cushion-aware advice), `_offer_to_cushion` /
+  `on_cushion_put`, `on_windfall_*`
 - `core/classifier.py` — `_CUSHION_CMD_RE`, `classify()` / `process_item()` routing
   (`cushion_command`, before goal/debt/memory)
 - `core/budget.py` — `compute_limits`, `load_budget_data`
@@ -175,7 +175,8 @@ transaction** as the increment.
 - `alembic/versions/b8c9d0e1f2a3_cushion.py`,
   `c9d0e1f2a3b4_cushion_transactions.py`,
   `d0e1f2a3b4c5_cushion_planned_contribution.py`,
-  `c3d4e5f6a7b8_cushion_tx_source_expand.py` (source CHECK +debt_overpaid +windfall_income, #208)
+  `c3d4e5f6a7b8_cushion_tx_source_expand.py` (source CHECK +debt_overpaid +windfall_income, #208),
+  `f8b0d2e4a6c9_cushion_tx_source_overflow_rollback.py`
 - `miniapp/backend/routes/finance.py` (`_view_cushion`),
   `miniapp/backend/routes/writes.py` (`finance_cushion_set_target`,
   `finance_cushion_deposit` — #123)

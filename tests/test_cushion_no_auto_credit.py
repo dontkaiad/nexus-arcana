@@ -142,7 +142,7 @@ async def test_apply_reverses_with_new_rows_and_only_once(engine):
 
 async def test_ids_narrow_the_rollback(engine):
     await _seed()
-    tx = (await cushion_repo.list_payday_credits())[0]
+    tx = (await cushion_repo.list_auto_entries("payday_auto"))[0]
     with patch.object(script._finance_repo, "query_records", _records):
         await script.run(1, apply=True, ids={tx.id})
     assert _snapshot(engine)[1] == 400
@@ -175,9 +175,9 @@ def test_empty_ids_is_refused(value):
 
 async def test_database_refuses_a_second_reversal(engine):
     await _seed()
-    tx = (await cushion_repo.list_payday_credits())[0]
-    assert await PgCushionRepo().reverse_payday_credit(tx.id) == 400
-    assert await PgCushionRepo().reverse_payday_credit(tx.id) is None
+    tx = (await cushion_repo.list_auto_entries("payday_auto"))[0]
+    assert await PgCushionRepo().reverse_entry("payday_auto", tx.id) == 400
+    assert await PgCushionRepo().reverse_entry("payday_auto", tx.id) is None
     with pytest.raises(sa.exc.IntegrityError), engine.begin() as conn:
         conn.execute(cushion_transactions.insert().values(
             user_id="u", amount=-1, source="payday_rollback", note=f"откат начисления #{tx.id}"))

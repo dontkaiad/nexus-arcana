@@ -1,9 +1,6 @@
 """tests/test_impulse_cushion_overflow.py — перерасход агрегатного лимита
-("🏠 Бюджет на жизнь" / "🚬 Привычки" — #259) списывается из подушки.
+("🏠 Бюджет на жизнь" / "🚬 Привычки" — #259): бот о нём сообщает и подушку не трогает (#510).
 
-История: #258 сначала съедал overflow остатком лимита 🎲 Импульсивные, потом
-из подушки. #259 убрал отдельный лимит Импульсивные вообще (слит в "Бюджет
-на жизнь") — механизм упростился до "перерасход агрегата → сразу подушка".
 """
 from __future__ import annotations
 
@@ -22,10 +19,9 @@ def _msg():
 
 
 @pytest.mark.asyncio
-async def test_life_budget_overflow_spills_into_cushion():
+async def test_life_budget_overflow_is_only_reported():
     """Трата "🍜 Продукты" толкает СУММУ всех Бюджет-на-жизнь категорий за
-    лимит — overflow целиком списывается из подушки (нет больше отдельного
-    импульсивного буфера, который бы его сначала поглощал)."""
+    лимит: в ответе сумма сверх лимита, списания нет."""
     msg = _msg()
     rec_products = MagicMock(amount=6000.0, category="🍜 Продукты")
     rec_cafe = MagicMock(amount=1200.0, category="🍱 Кафе/Доставка")
@@ -35,10 +31,7 @@ async def test_life_budget_overflow_spills_into_cushion():
          patch("core.repos.pg_cushion_repo._repo.add_to_balance", AsyncMock(return_value=11800.0)) as m_cushion:
         await finance._check_budget_limit("🍜 Продукты", msg, "u-1", amount=6000)
 
-    m_cushion.assert_awaited_once()
-    args, kwargs = m_cushion.await_args
-    assert args[0] == "u-1"
-    assert args[1] == -2200.0  # (6000+1200) - 5000 = 2200 перерасход
+    m_cushion.assert_not_awaited()
     out = " ".join(c.args[0] for c in msg.answer.await_args_list if c.args)
     assert "2,200₽" in out or "2200₽" in out
     assert "🏠 Бюджет на жизнь" in out
@@ -73,9 +66,8 @@ async def test_habits_overflow_uses_calendar_week_not_full_period():
     date_from = m_query.await_args.kwargs["date_from"]
     from core.budget import calendar_week_start_iso
     assert date_from == calendar_week_start_iso(3)
-    m_cushion.assert_awaited_once()
-    args, _ = m_cushion.await_args
-    assert args[1] == -500.0  # 1500 - 1000 перерасход
+    m_cushion.assert_not_awaited()
+    assert "+500₽ сверх лимита" in msg.answer.await_args.args[0]
 
 
 @pytest.mark.asyncio
@@ -94,6 +86,5 @@ async def test_manual_override_limit_on_single_life_category_still_specific():
         await finance._check_budget_limit("🍱 Кафе/Доставка", msg, "u-1", amount=6000)
 
     # 6000 (только кафе, НЕ 6000+100 продуктов) - 5000 = 1000 перерасход
-    m_cushion.assert_awaited_once()
-    args, _ = m_cushion.await_args
-    assert args[1] == -1000.0
+    m_cushion.assert_not_awaited()
+    assert "+1,000₽ сверх лимита" in msg.answer.await_args.args[0]

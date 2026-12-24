@@ -14,39 +14,27 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Optional
 
-from sqlalchemy import desc, select
+from sqlalchemy import desc, func, select
 
 from core.repos.cushion_table import cushion, cushion_transactions
 
 logger = logging.getLogger("core.pg_cushion_repo")
 
-ROLLBACK_SOURCE = "payday_rollback"
-# the migration downgrade renames reversals to 'manual': they must still count as done
-_REVERSAL_SOURCES = (ROLLBACK_SOURCE, "manual")
-
-
-def rollback_note(tx_id: int) -> str:
-    """Links a reversal to the credit it cancels; unique per owner in the database."""
-    return f"откат начисления #{tx_id}"
+# автоматическая запись → (source отмены, пометка отмены со ссылкой на запись; уникальна в базе)
+REVERSALS = {
+    "payday_auto": ("payday_rollback", "откат начисления #{}"),
+    "overflow": ("overflow_rollback", "откат списания #{}"),
+}
 
 
 @dataclass
-class PaydayCredit:
+class AutoEntry:
     id: int
     user_id: str
     amount: float
     note: str
     created_at: datetime
     reversed: bool
-
-
-def _get_engine():
-    from arcana.repos.pg_sessions_repo import get_engine
-    return get_engine()
-
-
-def _now():
-    return datetime.now(timezone.utc)
 
 
 @dataclass
@@ -64,6 +52,15 @@ class CushionTx:
     source: str = "manual"
     note: str = ""
     created_at: str = ""
+
+
+def _get_engine():
+    from arcana.repos.pg_sessions_repo import get_engine
+    return get_engine()
+
+
+def _now():
+    return datetime.now(timezone.utc)
 
 
 def _row_to_tx(row) -> CushionTx:
@@ -129,31 +126,40 @@ class PgCushionRepo:
             ))
             return new_balance
 
-    def _list_payday_credits_sync(self):
+    def _list_auto_sync(self, source: str):
+        rollback, template = REVERSALS[source]
         t = cushion_transactions
         with _get_engine().connect() as conn:
+            # the migration downgrade renames reversals to 'manual': they must still count as done
             done = {(r.user_id, r.note) for r in conn.execute(
-                select(t.c.user_id, t.c.note).where(t.c.source.in_(_REVERSAL_SOURCES)))}
-            rows = conn.execute(select(t).where(t.c.source == "payday_auto").order_by(t.c.id)).fetchall()
-        return [PaydayCredit(r.id, r.user_id, float(r.amount or 0), r.note or "", r.created_at,
-                             (r.user_id, rollback_note(r.id)) in done) for r in rows]
+                select(t.c.user_id, t.c.note).where(t.c.source.in_((rollback, "manual"))))}
+            rows = conn.execute(select(t).where(t.c.source == source).order_by(t.c.id)).fetchall()
+        return [AutoEntry(r.id, r.user_id, float(r.amount or 0), r.note or "", r.created_at,
+                          (r.user_id, template.format(r.id)) in done) for r in rows]
 
-    def _reverse_payday_credit_sync(self, tx_id: int) -> Optional[float]:
+    def _reverse_sync(self, source: str, tx_id: int) -> Optional[float]:
+        rollback, template = REVERSALS[source]
+        note = template.format(tx_id)
         t = cushion_transactions
         with _get_engine().begin() as conn:
-            tx = conn.execute(select(t).where(t.c.id == tx_id, t.c.source == "payday_auto")).fetchone()
+            tx = conn.execute(select(t).where(t.c.id == tx_id, t.c.source == source)).fetchone()
             if tx is None:
                 return None
             # the row lock serialises two runs; the unique index is the last guard
             row = conn.execute(select(cushion).where(cushion.c.user_id == tx.user_id).with_for_update()).fetchone()
             if row is None or conn.execute(select(t.c.id).where(
-                    t.c.user_id == tx.user_id, t.c.source.in_(_REVERSAL_SOURCES),
-                    t.c.note == rollback_note(tx_id))).first():
+                    t.c.user_id == tx.user_id, t.c.source.in_((rollback, "manual")), t.c.note == note)).first():
                 return None
             amount = -float(tx.amount or 0)
-            conn.execute(t.insert().values(user_id=tx.user_id, amount=amount, source=ROLLBACK_SOURCE,
-                                           note=rollback_note(tx_id), created_at=_now()))
+            conn.execute(t.insert().values(user_id=tx.user_id, amount=amount, source=rollback,
+                                           note=note, created_at=_now()))
             return self._increment_sync(conn, row.id, amount)
+
+    def _source_totals_sync(self, user_id: str) -> dict:
+        t = cushion_transactions
+        q = select(t.c.source, func.sum(t.c.amount)).where(t.c.user_id == user_id).group_by(t.c.source)
+        with _get_engine().connect() as conn:
+            return {r[0]: float(r[1] or 0) for r in conn.execute(q)}
 
     def _list_transactions_sync(self, user_id: str, limit: int, offset: int):
         with _get_engine().connect() as conn:
@@ -197,13 +203,17 @@ class PgCushionRepo:
             self._add_to_balance_sync, user_id, amount, source, note,
         )
 
-    async def list_payday_credits(self) -> list:
-        """Every automatic payday credit of every owner, oldest first, with «already reversed»."""
-        return await asyncio.to_thread(self._list_payday_credits_sync)
+    async def list_auto_entries(self, source: str) -> list:
+        """Every automatic row of this source (a key of REVERSALS), all owners, oldest first, with «already reversed»."""
+        return await asyncio.to_thread(self._list_auto_sync, source)
 
-    async def reverse_payday_credit(self, tx_id: int) -> Optional[float]:
-        """Cancel one automatic credit with a separate row. New balance, or None if there is nothing to cancel."""
-        return await asyncio.to_thread(self._reverse_payday_credit_sync, tx_id)
+    async def reverse_entry(self, source: str, tx_id: int) -> Optional[float]:
+        """Cancel one automatic row with a separate row. New balance, or None if there is nothing to cancel."""
+        return await asyncio.to_thread(self._reverse_sync, source, tx_id)
+
+    async def source_totals(self, user_id: str) -> dict:
+        """{source: sum of its rows} of one owner."""
+        return await asyncio.to_thread(self._source_totals_sync, user_id)
 
     async def list_transactions(self, user_id: str, limit: int = 20,
                                 offset: int = 0):

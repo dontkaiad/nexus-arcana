@@ -1,6 +1,6 @@
 # BUDGET — data-model contract (бюджет / day limit)
 
-Code conforms to: 5a57b8c (+ this change: _calc_free_remaining formula). (+ #144: user_notion_id → user_id; + #6: debt free-text path via `parse_and_store`; + #136: debt-name morphology match; + #44: goal create/edit/close from the Mini App; + #123: debt 4-direction form + close from the Mini App, `they_owe` list; + #205: goals move from `цель_*` Memory facts to the `goals` table, `saved` tracking + `goal/contribute`; + #208: `handle_finance_clarification` deleted; clarify / debt-overpaid / custom-limit / windfall-manual pending moved to `core.pending_kv`; windfall auto-distribution wired live via `core/classifier.py` → `finance.handle_windfall_income`.) (+ #259: 9 discretionary limits collapsed to 2 — 🏠 Бюджет на жизнь (aggregate) + 🚬 Привычки (weekly, the only one with real enforcement); overflow goes straight to cushion, no more separate 🎲 Импульсивные buffer.) This spec describes the budget data model as of
+Code conforms to: 5a57b8c (+ this change: _calc_free_remaining formula). (+ #144: user_notion_id → user_id; + #6: debt free-text path via `parse_and_store`; + #136: debt-name morphology match; + #44: goal create/edit/close from the Mini App; + #123: debt 4-direction form + close from the Mini App, `they_owe` list; + #205: goals move from `цель_*` Memory facts to the `goals` table, `saved` tracking + `goal/contribute`; + #208: `handle_finance_clarification` deleted; clarify / debt-overpaid / custom-limit / windfall pending moved to `core.pending_kv`; windfall flow wired live via `core/classifier.py` → `finance.handle_windfall_income`.) (+ #259: 9 discretionary limits collapsed to 2 — 🏠 Бюджет на жизнь (aggregate) + 🚬 Привычки (weekly, the only one with real enforcement); no more separate 🎲 Импульсивные buffer.) (+ #510: an overflow is only reported; an unplanned income is distributed by a button only.) This spec describes the budget data model as of
 that commit; update it in the same PR that changes the model.
 
 > Contract, not snapshot. Describes the derived model and the guarantees of
@@ -133,22 +133,17 @@ that commit; update it in the same PR that changes the model.
 пишет транзакцию `💰 Доход` в Финансы и зовёт
 `finance.handle_windfall_income`:
 
-- **Мелкий (< 50 000₽)** — распределяется **тихо**, приходит отчёт:
-  - **тяжёлый месяц** (`free_after_debts < BUDGET_TIGHT_THRESHOLD`) → сначала
-    докидывает 🎲 Импульсивные, с потолком `_IMPULSE_WINDFALL_CAP = 3000₽`
-    за платёжный период (счётчик `impulse_windfall_бонус_<период>` в Памяти,
-    скрыт из Mini App);
-  - остаток (или весь доход в обычный месяц) → первый **горящий долг**
-    (`monthly_payment > 0`), переплата сверх долга → 🛡️ подушка;
-    нет горящего долга → всё в подушку.
-- **Крупный (≥ 50 000₽)** — `_send_windfall_manual_prompt`: предпросмотр
-  авто-разбивки + 4 кнопки:
-  1. 🛡️ **Вся сумма в подушку**
-  2. 📋 **Закрыть долги полностью** — гасит долги по очереди, остаток → подушка
-  3. ⚖️ **Разделить** — пишешь текстом «60000 в подушку, 40000 на цель телефон»
-     (ловит `handle_windfall_split_text`; сумма меньше дохода → остаток в подушку;
-     цель не нашлась → её доля в подушку)
-  4. ✅ **Оставить как предложено** — применяет авто-разбивку из предпросмотра
+Доход записывается; с подушкой, долгами, целями и лимитом ничего не происходит, пока не нажата кнопка (#510).
+Порога по сумме нет. Предложенный план:
+
+- **тяжёлый месяц** (`free_after_debts < BUDGET_TIGHT_THRESHOLD`) → сначала 🎲 Импульсивные, с потолком
+  `_IMPULSE_WINDFALL_CAP` за платёжный период (счётчик `budget_windfall`);
+- остаток (или весь доход в обычный месяц) → первый **горящий долг** (`monthly_payment > 0`); нет такого → подушка.
+
+Кнопки: **Распределить так** · **Вся сумма в подушку** · **Закрыть долги** (если есть долги) · **Разделить**
+(текстом «60000 в подушку, 40000 на цель телефон») · **Не распределять**. Двигаются только показанные и названные
+суммы. Всё, что осталось сверх них (переплата по долгу, остаток разбивки, ненайденная цель), бот предлагает
+отдельной кнопкой «N₽ в подушку». Каждая кнопка срабатывает один раз.
 
 Всё это **не** трогает принятый план `/budget` (лимиты по категориям).
 Одноразовый подарок — это движение денег между подушкой / долгом /
@@ -280,12 +275,8 @@ pending крупной суммы между предпросмотром и к�
   `_check_budget_limit` находит именно этот факт (substring-матч, исключая
   сам агрегатный ключ) и проверяет Кафе отдельно, весь платёжный период —
   старое поведение сохранено для любой вручную заданной категории.
-- **Перерасход** (любого из трёх случаев — Привычки/агрегат/ручной лимит на
-  категорию) списывается **прямо из подушки** (`cushion.add_to_balance`,
-  отрицательным инкрементом, с уведомлением о новом балансе). Раньше (#258)
-  overflow сначала съедал остаток отдельного лимита 🎲 Импульсивные — этот
-  промежуточный шаг убран вместе с самой категорией (`_calc_impulse_status`
-  / `_handle_impulse_overflow` удалены, больше не существуют).
+- **Перерасход** (Привычки, агрегат или ручной лимит на категорию) бот только называет в чате. Из подушки ничего не
+  списывается (#510, ADR-0069).
 
 **Mini App display (`miniapp/backend/routes/finance.py`, #259):**
 - `_view_month()` — строка «Привычки» в разбивке по категориям месяца
@@ -314,7 +305,7 @@ pending крупной суммы между предпросмотром и к�
 живые для классификации. Windfall-распределение (`handle_windfall_income`,
 раздел «Незапланированный доход» выше) читало `лимит_импульсивные` для
 топ-апа в тяжёлый месяц (`_IMPULSE_WINDFALL_CAP`) — с #259 такого факта
-больше нет, `current_impulse` в `_distribute_windfall_income` всегда `0`,
+больше нет, `current_impulse` в `_compute_windfall_plan` всегда `0`,
 шаг "докинуть в импульсивный" тихо пропускается (деньги идут сразу в
 долг/подушку, как при отсутствующем импульсивном резерве раньше) — это
 осознанно принятое упрощение, не полноценно адаптированная логика.
@@ -486,7 +477,7 @@ Budget has **no table of its own** — there is no migration, no
    Overpaid (`repaid` payment > remaining): the Mini App then offers
    «🛡 В подушку» → `POST /api/finance/cushion/deposit`
    (`source='debt_overpaid'`) or «оставить» — the same choice the bot's
-   `overpaid_cushion` callback gives.
+   `cushion_put` button gives.
 3. **`goals`** (own table, `core/repos/pg_goals_repo.py` /
    `core/repos/goals_table.py`, migration `a1b2c3d4e5f6`, #205). Columns:
    `id`, `user_id`, `name`, `target`, `monthly`, `saved`, `status`
@@ -807,8 +798,8 @@ prefix. A removed line stays as a row with `is_active = false`. `manual` replace
   `LIFE_BUDGET_CATEGORIES`, `split_life_and_habits`, `calendar_week_start_iso`
 - `nexus/handlers/finance.py` — #259: `_limits_fields` (аггрегация +
   `_HABITS_WEEKLY_DIVISOR`), `_check_budget_limit` (роутинг Привычки/агрегат/
-  ручной лимит на категорию, окно недели vs периода, перерасход → подушка
-  напрямую); `_calc_impulse_status`/`_handle_impulse_overflow` удалены
+  ручной лимит на категорию, окно недели vs периода, перерасход только
+  сообщается); `_calc_impulse_status`/`_handle_impulse_overflow` удалены
 - `miniapp/backend/routes/finance.py` — #259: `_view_month` (Привычки без
   limit/pct), `_view_limits` (два запроса: платёжный период для агрегата
   `CAT_LIFE`, календарная неделя для Привычек)
@@ -852,11 +843,10 @@ prefix. A removed line stays as a row with `is_active = false`. `manual` replace
   `BUDGET_TIGHT_WARN` (alias of `core.budget.BUDGET_TIGHT_THRESHOLD`),
   `_bdb`/`_BUDGET_DB` (session store), `_budget_period_review` (calculation only, no caller, #493/#303),
   `handle_finance_pending` (custom-limit amount + windfall-split gate — kv, #208),
-  `_notify_overpaid` / `on_overpaid_*` (debt-overpaid dialog, kv),
+  `_notify_overpaid` / `_offer_to_cushion` / `on_cushion_*` (debt-overpaid and remainders, kv),
   `handle_windfall_income` (entry from classifier), `_is_windfall_income`,
-  `_distribute_windfall_income` / `_compute_windfall_plan` / `_apply_windfall_plan`
-  / `_send_windfall_manual_prompt` / `_windfall_manual_keyboard` /
-  `handle_windfall_split_text` / `on_windfall_*` callbacks, `WINDFALL_MANUAL_THRESHOLD`,
+  `_compute_windfall_plan` / `_apply_windfall_plan` / `_send_windfall_prompt` / `_windfall_keyboard` /
+  `handle_windfall_split_text` / `on_windfall_*` callbacks,
   `_IMPULSE_WINDFALL_CAP` (#208)
 - `nexus/nexus_bot.py` — `/budget` wiring,
   `on_finance_clarify` (`fin_type_*`, live доход/расход clarify — `core.pending_kv`)

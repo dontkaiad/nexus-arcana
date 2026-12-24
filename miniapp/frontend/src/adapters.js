@@ -417,6 +417,16 @@ export function adaptFinanceGoals(data) {
 
 // ── /api/finance?view=cushion → экран Подушки ────────────────────────────
 
+// коды core/repos/cushion_table.py; остальное — «вручную»
+const CUSHION_SOURCE_LABELS = {
+  payday_auto: 'с зарплаты',
+  payday_rollback: 'откат начисления',
+  overflow: 'перерасход лимита',
+  overflow_rollback: 'откат списания',
+  windfall_income: 'из дохода',
+  debt_overpaid: 'переплата по долгу',
+}
+
 export function adaptFinanceCushion(data) {
   if (!data) return { balance: 0, target: null, planned: 0, txs: [], hasMore: false, page: 0 }
   return {
@@ -428,8 +438,7 @@ export function adaptFinanceCushion(data) {
     page: data.page ?? 0,
     txs: (data.transactions || []).map((t) => ({
       amount: t.amount ?? 0,
-      // 'manual' → «вручную», 'payday_auto' → «с зарплаты»
-      sourceLabel: t.source === 'payday_auto' ? 'с зарплаты' : 'вручную',
+      sourceLabel: CUSHION_SOURCE_LABELS[t.source] || 'вручную',
       note: t.note || '',
       date: t.created_at || '',
     })),
