@@ -244,6 +244,38 @@ async def test_each_button_acts_once(money, action, handler, expected):
     assert _state(money) == expected
 
 
+async def test_two_open_offers_do_not_break_the_impulse_cap(money):
+    await _seed()
+    bonus = {"total": 0.0}
+
+    async def add(_user, _period, amount):
+        bonus["total"] += amount
+        return bonus["total"]
+
+    tight = {"доходы": [{"name": "зп", "amount": 100000}], "постоянные": [{"name": "жильё", "amount": 99000}],
+             "цели": [], "лимиты": [],
+             "долги": [{"name": "Тучка", "amount": 5000, "monthly_payment": 500, "deadline": ""}]}
+    with patch.object(finance, "_load_budget_data", AsyncMock(return_value=tight)), \
+         patch.object(finance, "_get_payday", AsyncMock(return_value=1)), \
+         patch.object(finance, "_get_user_tz", AsyncMock(return_value=3)), \
+         patch.object(finance, "_get_impulse_windfall_bonus", AsyncMock(side_effect=lambda *a: bonus["total"])), \
+         patch.object(finance, "_add_impulse_windfall_bonus", AsyncMock(side_effect=add)), \
+         patch.object(finance, "_get_limits", AsyncMock(return_value={})), \
+         patch.object(finance, "_save_memory_entry", AsyncMock()):
+        offers = []
+        for _ in range(2):
+            msg = _msg()
+            await finance.handle_windfall_income(msg, 3000, "🎁 Подарок", "подарок", USER)
+            offers.append(_button(msg.answer, "windfall_asis"))
+        await finance.on_windfall_asis(_call(offers[0]))
+        second = _call(offers[1])
+        await finance.on_windfall_asis(second)
+        assert (bonus["total"], _state(money)) == (3000.0, (1000.0, [0.0], [5000.0]))   # устаревший план не записан
+
+        await finance.on_windfall_asis(_call(_button(second.message.edit_text, "windfall_asis")))
+    assert (bonus["total"], _state(money)) == (3000.0, (1000.0, [0.0], [2000.0]))
+
+
 async def test_remainder_waits_for_its_own_button(money):
     await _seed()
     call = _call(_button((await _income(8000)).answer, "windfall_close_debts"))

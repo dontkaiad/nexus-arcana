@@ -1,6 +1,7 @@
 """nexus/handlers/finance.py"""
 from __future__ import annotations
 
+import asyncio
 import base64
 import json
 import logging
@@ -977,6 +978,8 @@ _OFFER_TTL = 86400
 # после кнопки «⚖️ Разделить» ждём текст: {"amount", "user_id", "mode": "split"}
 _PK_WINDFALL = "nexus_windfall_manual"
 _STALE_BUTTON = "Кнопка уже нажата или устарела."
+# «Распределить так»: проверка потолка импульсивных и запись идут одним куском, два предложения не проскочат вместе
+_windfall_apply_lock = asyncio.Lock()
 
 
 def _new_offer(uid: int, value: dict) -> str:
@@ -1175,6 +1178,12 @@ def _windfall_keyboard(token: str, has_debts: bool) -> InlineKeyboardMarkup:
 
 async def _send_windfall_prompt(message: Message, amount: float, uid: int, user_id: str) -> None:
     """Доход уже записан; распределение только предлагаем."""
+    text, keyboard = await _windfall_prompt(amount, uid, user_id)
+    await message.answer(text, reply_markup=keyboard, parse_mode="HTML")
+
+
+async def _windfall_prompt(amount: float, uid: int, user_id: str) -> Tuple[str, InlineKeyboardMarkup]:
+    """Текст и кнопки предложения по тому, что известно СЕЙЧАС."""
     tz_offset = await _get_user_tz(uid)
     plan = await _compute_windfall_plan(amount, user_id, tz_offset)
     token = _new_offer(uid, {"amount": amount, "plan": plan, "user_id": user_id})
@@ -1184,7 +1193,7 @@ async def _send_windfall_prompt(message: Message, amount: float, uid: int, user_
         "Пока не нажмёшь кнопку, ничего не распределяю."
     ).format(amount, preview)
     has_debts = any(float(d.get("amount", 0) or 0) > 0 for d in plan["debts"])
-    await message.answer(text, reply_markup=_windfall_keyboard(token, has_debts), parse_mode="HTML")
+    return text, _windfall_keyboard(token, has_debts)
 
 
 @router.callback_query(F.data.startswith("windfall_all_cushion:"))
@@ -1263,7 +1272,17 @@ async def on_windfall_asis(call: CallbackQuery, user_id: str = "") -> None:
         await call.answer(_STALE_BUTTON)
         return
     unid = pending.get("user_id") or user_id
-    msg_text, leftover = await _apply_windfall_plan(pending["amount"], unid, pending["plan"])
+    plan = pending["plan"]
+    async with _windfall_apply_lock:
+        # пока предложение висело, другое могло занять часть потолка: по устаревшему плану не пишем
+        if plan["to_impulse"] > 0 and (
+            await _get_impulse_windfall_bonus(unid, plan["period_start"]) + plan["to_impulse"] > _IMPULSE_WINDFALL_CAP
+        ):
+            text, keyboard = await _windfall_prompt(pending["amount"], call.from_user.id, unid)
+            await call.message.edit_text(text, reply_markup=keyboard, parse_mode="HTML")
+            await call.answer("План изменился, проверь и нажми ещё раз.", show_alert=True)
+            return
+        msg_text, leftover = await _apply_windfall_plan(pending["amount"], unid, plan)
     await call.message.edit_text(msg_text, parse_mode="HTML")
     if leftover >= 1:
         await _offer_to_cushion(call.message, leftover, call.from_user.id, unid,
