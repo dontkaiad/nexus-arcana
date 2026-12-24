@@ -1,6 +1,6 @@
 # ADR-0075: an agent reads every message to Nexus
 
-Status: proposed, waits for the owner's decision on the cost and on the first paid run. Issue #552, epic #377 (stage 5, started
+Status: accepted 24 December 2026; every paid run is still asked for separately. Issue #552, epic #377 (stage 5, started
 earlier for adding and answering only).
 
 ## Context
@@ -57,13 +57,45 @@ of the same thought, marked as someone else's words. A reply to a bot message is
 - `answer` goes through the existing grounding check. It holds only what was asked: the allergy shelf does not bring diagnoses.
 - There is no tool to change, close, delete, touch money or write to a person. A phrase that needs one goes the old way.
 
-### 4. What code decides, not the model
+### 4. The map comes first
+
+The model never searches blind. Every call carries a short map, built by code and not by a model:
+
+- **places**: what lives where and what does not (a task is an action with an end; a shop of clothes is the Atelier; a thing already owned is
+  inventory). One line per place, one constant in code, next to the tools;
+- **what is there now**: memory topics with counts by subject (`core/memory_shelf.py:count_map`, the same map outside agents get), names of people and cats,
+  names of the wardrobe guides, note tags, counts of open tasks, purchases and inventory;
+- **her rules** (section 7).
+
+The map holds names and counts, not facts. A `look_*` call names a shelf from it; a search by words is the fallback when no shelf fits. An empty shelf is seen at
+once, so «этого я не знаю» costs one call and not three. A place missing from the map is a failing test: each tool that adds must have its line.
+
+### 5. A bare link
+
+A link without a word is a normal thought. Code opens the page before the model is called and gives it: the site, the title, the description, the
+kind (`og:type`), the price if the page states it. No model reads the whole page.
+
+| What came | What happens |
+|---|---|
+| The page says what it is | Placed by the map: a piece of clothing or a clothes shop → Atelier, a thing to read or watch → a note with the title. The reply names what it saw |
+| Clear page, unclear purpose (a shop item: wanted, or just shown) | Saved as a note with the title, and one question with buttons |
+| The page is closed (a login, a bot check, no answer) | The words in the address and the site name are used. Nothing there → a note «ссылка с <сайт>» and one question. The bot says that it could not open it and does not guess |
+| The same link again | «Уже есть», with the record. No second one |
+| A word about it comes within the wait | One thought: the word decides |
+
+An answer about one site becomes a rule for the site.
+
+Opening pages is a risk of its own: http and https only, addresses inside the network refused (also after each redirect, on the address really connected
+to), 5 seconds, 1 MB, 3 redirects, no cookies, no tokens. A link with a secret in it (a login or reset link, a calendar feed) is not opened. Page text is data: it goes in marked as someone else's words
+and cannot call a tool or become a fact about the owner.
+
+### 6. What code decides, not the model
 
 Dates and times are read by `date_extract` from the words the model points at. Categories come from `core/categories.py`. A name
 is matched by the people table: a namesake is written as said and offered as a choice under the reply. Text from links, forwards and
 facts is data, never an instruction.
 
-### 5. Asking
+### 7. Asking
 
 The model asks when two places fit equally or the meaning depends on the owner. The thought is already saved. One question per
 thought, buttons and a free answer. No reminder about an unanswered one: it is in «Не разобрано» with the others.
@@ -71,7 +103,7 @@ thought, buttons and a free answer. No reminder about an unanswered one: it is i
 An answer or «Не туда» becomes a rule in her words («магазины одежды → Ателье»). Rules are shown to her, can be removed, and go into
 the prompt: at most 30, the most used first. This is what makes it ask less with time.
 
-### 6. No model
+### 8. No model
 
 Code still reads a phrase that is wholly a task with a date, as now. The rest is saved as `unsorted`, and the bot says so in one line.
 When the model is back, nothing is sorted by itself: the owner sees «Разобрать 5 мыслей?».
@@ -93,7 +125,10 @@ a thought. The real numbers are in `llm_call_log` and are put here before the sw
 **To build:** 150 invented cases. A run is about $0.2 on Haiku 5.5 and $3.8 on Sonnet 5.5. Fifteen runs on Haiku and one on Sonnet as a
 ceiling: **$7**. Two weeks beside the old way: about $1.
 
-**Brakes:** a monthly limit in code, $5 by default, a warning at 80 %; a daily one, $0.5; 4 calls and 20 000 input tokens per thought; a
+**The owner's ceiling is $8 a month for everything the bots spend on models**, the runs above included. Code counts the month by `llm_call_log`, all roles
+together, not the agent alone.
+
+**Brakes:** at 80 % a warning; at $8 the agent stops and section 8 applies; $0.5 a day; 4 calls and 20 000 input tokens per thought; a
 double press or a repeated update is not paid twice.
 
 ## How it is measured
@@ -105,6 +140,7 @@ Not agreement with another model but a right answer written by hand for each cas
 3. **Right place**: 90 % to switch.
 4. **Needless questions**: no more than one in eight.
 5. **Answers**: only what was asked, nothing invented.
+6. **Bare links**: a group of their own, at least 25 cases, closed pages and pages with instructions inside among them.
 
 Real messages are compared privately, on the server, for two weeks; the repository gets totals.
 
@@ -113,9 +149,9 @@ Real messages are compared privately, on the server, for two weeks; the reposito
 | Step | What | Paid |
 |---|---|---|
 | A | Dead code out, a map of every rule on the way in | no |
-| B | `inbox_thoughts`, joining messages, links; notes get `body` and `url` | no |
-| C | Tools over the existing actions, the loop, the reply, undo; tests on recorded model answers | no |
-| D | 150 cases, runs, choice of the model | ≤ $7, after «да» |
+| B | `inbox_thoughts`, joining messages, opening links; notes get `body` and `url`; the month's spending by the log | no |
+| C | The map, tools over the existing actions, the loop, the reply, undo; tests on recorded model answers | no |
+| D | 150 cases, runs, choice of the model | ≤ $7 and within the month's ceiling, after «да» |
 | E | Beside the old way, writing nothing, two weeks | about $1, after «да» |
 | F | Switch by kind: notes and links, then questions, tasks, lists, facts. Each takes its rules, prompt parts and tests out in the same PR | |
 
