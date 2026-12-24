@@ -150,7 +150,9 @@ async def plan(user_id: str, thought: Any, *, tz_offset: int = 3, rules: Sequenc
     if asked:
         said += "\n" + thought.text.rsplit("\n", 1)[-1].replace("<", "‹").replace(">", "›")
     offered = tools.all_tools()
-    if not has_own_words(thought.parts):
+    if asked and not has_own_words(thought.parts):              # her answer is her word on what to do with it
+        offered = [t for t in offered if t["name"] != "remember"]
+    elif not has_own_words(thought.parts):
         offered = [t for t in offered if t["name"] in tools.WITHOUT_OWN_WORDS]
     if asked:                                                  # one question per thought, and it has been asked
         offered = [t for t in offered if t["name"] != "ask"]

@@ -29,7 +29,10 @@ class FakeBot:
 
     async def __call__(self, method, request_timeout=None):
         self.sent.append(method)
-        return _message(self, getattr(method, "text", None) or "", message_id=next(_ids))
+        got = _message(self, getattr(method, "text", None) or "", message_id=next(_ids))
+        if getattr(method, "text", None):
+            self.last_id = got.message_id
+        return got
 
 
 def _message(bot, words, *, message_id=None, from_bot=True, reply_to=None) -> Message:
@@ -256,7 +259,7 @@ async def test_anothers_button_finds_nothing(world, monkeypatch):
     Model(monkeypatch, [use("add_note", text="моё", to="notes")])
     await world.say("моё")
     thought = _sql("SELECT id FROM inbox_thoughts WHERE user_id = :u", u=U)[0].id
-    assert await act.undo("someone-else", thought) == []
+    assert await act.undo("someone-else", thought) == ([], [])
     assert _sql("SELECT is_archived FROM notes WHERE user_id = :u", u=U) == [(False,)]
 
 
@@ -270,3 +273,79 @@ async def test_a_reply_lost_to_a_restart_is_told_once(world):
     sender = AsyncMock()
     assert await live.sweep(sender) == 1 and await live.sweep(sender) == 0
     assert "мысль" in sender.send_message.call_args.args[1]
+
+
+async def test_an_answer_that_leaves_to_the_old_way_writes_nothing_twice(world, monkeypatch):
+    Model(monkeypatch, [use("add_to_list", list="buy", items=[{"name": "свечи"}]),
+                        use("ask", "t2", question="Что с Рыжиком?", options=["Дело", "Деньги"])],
+          [use("leave_to_old")])
+    await world.say("купить свечи и решить с Рыжиком")
+    await world.press(world.buttons()["Деньги"])
+    assert world.old == [] and len(_sql("SELECT 1 FROM nexus_lists WHERE user_id = :u", u=U)) == 1
+    assert "Остальное не разобрал" in world.texts()[-1] and "Деньги" in world.texts()[-1]
+
+
+@pytest.mark.parametrize("off", ["ceiling", "kinds"])
+async def test_an_answer_costs_nothing_when_the_agent_stands(world, monkeypatch, off):
+    model = Model(monkeypatch, [use("ask", question="Что это?", options=["Дело", "Мысль"])])
+    await world.say("окно")
+    if off == "ceiling":
+        monkeypatch.setattr(llm_budget, "agent_may_run", lambda: False)
+    else:
+        monkeypatch.setenv("AGENT_KINDS", "")
+    await world.press(world.buttons()["Мысль"])
+    assert len(model.requests) == 1 and "окно" in world.texts()[-1] and pg_agent_repo.unsorted(U) == ["окно"]
+
+
+async def test_return_does_not_claim_what_she_changed(world, monkeypatch):
+    Model(monkeypatch, [use("add_to_list", list="buy", items=[{"name": "свечи"}])])
+    await world.say("купить свечи")
+    _sql("UPDATE nexus_lists SET status = 'done', updated_at = now() + interval '1 hour' WHERE user_id = :u", u=U)
+    await world.press(world.buttons()["↩️ Вернуть"])
+    assert "меняла" in world.texts()[-1]
+    assert _sql("SELECT count(*) FROM agent_writes WHERE user_id = :u AND undone_at IS NULL", u=U) == [(1,)]
+
+
+async def test_the_time_from_her_answer_counts(world, monkeypatch):
+    Model(monkeypatch, [use("ask", question="Когда?", options=["завтра в 14", "без срока"])],
+          [use("add_task", title="Забрать посылку", when_words="завтра в 14", remind_words="")])
+    await world.say("забрать посылку")
+    await world.press(world.buttons()["завтра в 14"])
+    assert "14:00" in world.texts()[-1]
+
+
+async def test_evening_is_evening_and_a_reply_finds_the_task(world, monkeypatch):
+    Model(monkeypatch, [use("add_task", title="Позвонить", when_words="завтра в 9 вечера", remind_words="")])
+    await world.say("позвонить завтра в 9 вечера")
+    assert "21:00" in world.texts()[0]
+    from core.message_pages import get_message_page
+    ref = _sql("SELECT ref FROM agent_writes WHERE user_id = :u", u=U)[0].ref
+    page = await get_message_page(TG, world.bot.last_id)
+    assert page and page["page_id"] == ref
+
+
+@pytest.mark.parametrize("words", ["каждый понедельник полить цветы", "завтра в 14 к врачу, напомни за час"])
+async def test_a_repeat_and_a_reminder_ahead_stay_with_the_old_way(world, monkeypatch, words):
+    Model(monkeypatch, [use("add_task", title="Дело", when_words="", remind_words="")])
+    await world.say(words)
+    assert world.old == [words] and not _sql("SELECT 1 FROM tasks WHERE user_id = :u", u=U)
+
+
+async def test_a_long_list_is_written_whole(world, monkeypatch):
+    Model(monkeypatch, [use("add_to_list", list="buy", items=[{"name": f"вещь {n}"} for n in range(40)])])
+    await world.say("купить много всего")
+    assert _sql("SELECT count(*) FROM nexus_lists WHERE user_id = :u", u=U) == [(40,)]
+
+
+async def test_a_thought_with_a_failed_write_stays_in_the_pile(world, monkeypatch):
+    monkeypatch.setattr(act.mcp_lists, "add_shopping", lambda *a: (_ for _ in ()).throw(RuntimeError("x")))
+    Model(monkeypatch, [use("add_to_list", list="buy", items=[{"name": "свечи"}])])
+    await world.say("купить свечи")
+    assert pg_agent_repo.unsorted(U) == ["купить свечи"]
+
+
+async def test_the_wrong_keyboard_layout_is_read_as_meant(world, monkeypatch):
+    model = Model(monkeypatch, [use("add_note", text="купить свечи", to="notes")])
+    await world.say("regbnm cdtxb")
+    assert "купить свечи" in str(model.requests[0]["messages"][0])
+    assert _sql("SELECT text FROM inbox_thought_parts WHERE user_id = :u", u=U) == [("regbnm cdtxb",)]

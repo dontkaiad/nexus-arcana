@@ -17,6 +17,7 @@ from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
 from core import llm_budget
 from core.date_extract import parse_when
+from core.layout import maybe_convert
 from core.link_preview import find_urls
 from core.location import get_user_tz
 from nexus.agent import act, brain
@@ -35,6 +36,11 @@ PLACES = {"n": ("Заметка", "notes"), "t": ("Дело", "tasks"), "b": ("�
 
 # the question about a page that did not open is answered by code: what each answer does with the note already made
 LINK_ANSWERS = {"Почитать": None, "Купить": "b", "Одежда и уход": "w"}
+
+# what `add_task` cannot say yet: a repeat and «напомни за час». The old way can, so such a thought is its.
+_OLD_ONLY_TASK = re.compile(
+    r"кажд|ежедн|еженед|ежемес|ежегод|раз в |\bпо (понедельникам|вторникам|средам|четвергам|пятницам|субботам|воскресеньям|"
+    r"будням|выходным|утрам|вечерам)|напомни\w*( мне)? за ", re.I)
 
 _old_path: Optional[Callable[..., Awaitable[None]]] = None
 _waiting: Dict[int, List[tuple]] = {}
@@ -152,6 +158,8 @@ async def run(chat: int, batch: List[tuple]) -> None:
             thought = await agent_repo.get(user_id, thought_id)
             ids = {m.message_id for m, _t, _u in held}
             thought.parts = [p for p in thought.parts if p.message_id in ids]
+            for p in thought.parts:                      # the wrong keyboard layout is read as meant; the row stays as it came
+                p.text = maybe_convert(p.text)
             thought.text = "\n".join(p.text for p in thought.parts if p.text)
             await work(msg, user_id, thought, held)
         except Exception as e:  # noqa: BLE001
@@ -213,7 +221,15 @@ async def _finish(msg, user_id: str, thought, ctx: act.Ctx, result: Dict[str, An
     actions = result.get("actions") or []
     needed = {"links" if _bare_link(thought) and a["tool"] == "add_note" else KIND_OF.get(a["tool"], "")
               for a in actions if a["tool"] not in ("ask", "leave_to_old")}
+    if any(a["tool"] == "add_task" for a in actions) and _OLD_ONLY_TASK.search(thought.text):
+        needed.add("old way only")
     if result["status"] != "planned" or not actions or any(a["tool"] == "leave_to_old" for a in actions) or needed - on:
+        if await agent_repo.written(user_id, thought.id):
+            # part of it is on record already: the old way would write it twice, so the rest is only told
+            await agent_repo.move(user_id, thought.id, "placed", frm=("unsorted",), result={**result, "status": "partly"})
+            said = "\n".join(filter(None, [thought.text, ctx.heard]))
+            await msg.answer(f"Остальное не разобрал, ничего больше не записал. Твои слова:\n{escape(said)}"[:REPLY_MAX])
+            return
         await agent_repo.move(user_id, thought.id, "placed", frm=("unsorted",), result={**result, "status": "old_path"})
         await _old(held)
         return
@@ -244,6 +260,7 @@ async def _send(msg, user_id: str, thought, lines: List[str], *, question=None, 
     """One reply, made of what was really written; the reaction comes after the write."""
     from nexus.handlers.utils import react
     wrote = bool(await agent_repo.written(user_id, thought.id))
+    failed = any(act.FAILED_MARK in line for line in lines)
     rows = []
     text = "\n".join(lines)[:REPLY_MAX]
     stored = dict(result or {"mode": "live"})
@@ -258,10 +275,27 @@ async def _send(msg, user_id: str, thought, lines: List[str], *, question=None, 
                             reply_markup=InlineKeyboardMarkup(inline_keyboard=rows) if rows else None)
     if question:
         stored["question_message"] = getattr(sent, "message_id", 0)
-    state = "asked" if question else "placed" if lines else "unsorted"
+    state = "asked" if question else "placed" if lines and not failed else "unsorted"
     await agent_repo.move(user_id, thought.id, state, frm=("unsorted",), result=stored)
+    await _link_reply(msg, user_id, thought.id, sent)
     if wrote or answered:
         await react(msg, "✍️" if wrote else "👌")
+
+
+async def _link_reply(msg, user_id: str, thought_id: int, sent) -> None:
+    """A reply to this message edits the task it made, as a reply to the old path's card does."""
+    try:
+        refs = await agent_repo.task_refs(user_id, thought_id)
+        if len(refs) != 1:
+            return
+        from core.message_pages import save_message_page
+        from nexus.handlers.tasks import _last_task_set, last_record_set
+        last_record_set(msg.from_user.id, "task", refs[0])
+        _last_task_set(msg.from_user.id, refs[0])
+        await save_message_page(chat_id=msg.chat.id, message_id=getattr(sent, "message_id", 0), page_id=refs[0],
+                                page_type="task", bot="nexus")
+    except Exception as e:  # noqa: BLE001 — the record is made; only the reply to it would not find it
+        logger.warning("agent reply link failed (%s)", type(e).__name__)
 
 
 async def answer(msg, user_id: str, thought_id: int, choice: str) -> None:
@@ -280,8 +314,15 @@ async def answer(msg, user_id: str, thought_id: int, choice: str) -> None:
             await agent_repo.move(user_id, thought_id, "placed", frm=("unsorted",), result={"mode": "live"})
             await msg.answer("Оставил заметкой.")
         return
+    if not enabled() or not await asyncio.to_thread(llm_budget.agent_may_run):
+        await msg.answer(f"Разобрать сейчас не могу: агент выключен или на потолке расхода. Лежит в «Не разобрано»:\n"
+                         f"{escape(thought.text)}\nответ: {escape(choice)}"[:REPLY_MAX])
+        return
     already = await agent_repo.written(user_id, thought_id)
+    for p in thought.parts:
+        p.text = maybe_convert(p.text)
     ctx = await _context(msg, user_id, thought)
+    ctx.heard = choice
     original = thought.text
     done = f"; уже записано, не повторяй: {', '.join(already)}" if already else ""
     thought.text = f"{original}\n(на вопрос «{asked}» ответ: {_short(choice, 200)}{done})"
@@ -294,8 +335,9 @@ async def answer(msg, user_id: str, thought_id: int, choice: str) -> None:
 async def place(msg, user_id: str, thought_id: int, code: str, *, rule: bool = True) -> None:
     """«Не туда»: what was written is taken back and the words go where she said, by code, without a model."""
     label = PLACES[code][0]
-    if await act.undo(user_id, thought_id) is None:
-        await msg.answer("🤡 Не всё получилось вернуть, ничего не переложил.")
+    _done, stayed = await act.undo(user_id, thought_id)
+    if stayed:
+        await msg.answer("Не всё вернулось, поэтому не перекладываю:\n" + escape("\n".join(stayed)))
         return
     thought = await agent_repo.get(user_id, thought_id)
     ctx = await _context(msg, user_id, thought)

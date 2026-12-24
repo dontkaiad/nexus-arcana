@@ -70,6 +70,11 @@ number of calls, tokens and the price. The state stays `new`; nothing else is wr
 | Rule | Where |
 |---|---|
 | the whole thought goes the old way, message by message, when the plan has a kind not switched on or `leave_to_old`, or the agent did not finish | `live._finish` |
+| a repeat («каждый …») or «напомни за …» is the old way's: `add_task` cannot say them | `live._OLD_ONLY_TASK` |
+| once something of a thought is on record, the thought never goes to the old way whole: the rest is told with her words | `live._finish` |
+| an answer to the question is paid only while the agent is on and under its ceiling | `live.answer` |
+| undo says what stayed (bought, changed by her, too old) and why | `act.undo` |
+| a reply to the agent's message edits the one task it made | `live._link_reply` |
 | writes go through the existing checks and actions; a task is created by `core/task_create.py`, which the MCP route uses too | `nexus/agent/act.py` |
 | every record keeps its thought: `agent_writes`; «↩️ Вернуть» takes them back once | `act.undo` |
 | the reply is one line per record really written; the «done» reaction follows the write | `live._send` |

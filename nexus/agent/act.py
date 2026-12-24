@@ -7,11 +7,11 @@ import logging
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from html import escape
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Tuple
 
 from core import mcp_lists, mcp_memory, mcp_tasks, task_create
 from core.classifier import _haiku_task_category
-from core.date_extract import parse_when
+from core.date_extract import apply_daypart, parse_when
 from core.memory_map import scope
 from core.option_helper import strip_emoji
 from core.repos import pg_nexus_lists_mcp_repo as lists_repo
@@ -24,6 +24,7 @@ logger = logging.getLogger("nexus.agent")
 TITLE_MAX = 200
 PRIORITY = "🟡 Важно"
 ALL_DAY_REMINDER = "09:00"
+FAILED_MARK = "🤡 Не записалось:"
 NOTE_TAGS = {"arcana": "аркана", "atelier": "ателье"}
 NOTE_LINES = {"notes": "✍️ Заметка: {}", "arcana": "🌚 Это для Арканы, сохранил заметкой: {}",
               "atelier": "👗 Заметка для Ателье: {}"}
@@ -38,6 +39,7 @@ class Ctx:
     text: str                      # her words as they came: read, never changed
     links: list
     tz_offset: int
+    heard: str = ""                # her answer to the question: her words too
 
 
 def _title(raw: str) -> str:
@@ -51,7 +53,7 @@ async def _wrote(ctx: Ctx, kind: str, ref: Any, label: str) -> None:
 def _said(ctx: Ctx, words: Any) -> str:
     """Words about time count only when she said them."""
     words = str(words or "").strip()
-    return words if words and words.casefold() in ctx.text.casefold() else ""
+    return words if words and words.casefold() in f"{ctx.text}\n{ctx.heard}".casefold() else ""
 
 
 async def add_note(ctx: Ctx, text: str, to: str = "notes", *, whole: bool = True) -> str:
@@ -76,13 +78,13 @@ async def add_task(ctx: Ctx, args: Dict[str, Any]) -> str:
     when = parse_when(when_words, ctx.tz_offset) if when_words else {"date": None, "time": None}
     remind = parse_when(remind_words, ctx.tz_offset) if remind_words else {"date": None, "time": None}
     d = datetime.fromisoformat(when["date"]).date() if when["date"] else None
-    hhmm = when["time"]
+    hhmm = apply_daypart(when_words, when["time"])
     if d is None and hhmm:                       # «в 18» alone: today, or tomorrow when that has passed
         d = now.date() + timedelta(days=int(hhmm <= now.strftime("%H:%M")))
     reminder = None
     if remind["date"] or remind["time"]:
         day = datetime.fromisoformat(remind["date"]).date() if remind["date"] else d or now.date()
-        at = remind["time"] or ALL_DAY_REMINDER
+        at = apply_daypart(remind_words, remind["time"]) or ALL_DAY_REMINDER
         reminder = datetime(day.year, day.month, day.day, int(at[:2]), int(at[3:]))
         d = d or day
     category = await _haiku_task_category(title)
@@ -102,13 +104,15 @@ async def add_task(ctx: Ctx, args: Dict[str, Any]) -> str:
         line += " · без срока, время не понял"
     if reminder:
         line += f" · напомню {reminder.strftime('%d.%m %H:%M')}"
+    elif args.get("remind_words"):
+        line += " · напоминание не понял"
     return line
 
 
 async def add_to_list(ctx: Ctx, args: Dict[str, Any]) -> str:
     have = args.get("list") == "have"
     items = []
-    for raw in (args.get("items") or [])[:mcp_lists.ITEMS_MAX]:
+    for raw in args.get("items") or []:
         item: Dict[str, Any] = {"name": _title(raw.get("name"))}
         if raw.get("quantity"):
             item["quantity"] = raw["quantity"]
@@ -116,14 +120,27 @@ async def add_to_list(ctx: Ctx, args: Dict[str, Any]) -> str:
         if known in mcp_lists.CATEGORIES:
             item["category"] = known
         items.append(item)
-    res = await asyncio.to_thread(mcp_lists.add_inventory if have else mcp_lists.add_shopping, ctx.user_id, items)
+    write = mcp_lists.add_inventory if have else mcp_lists.add_shopping
+    added, skipped, lost = [], [], []
+    for start in range(0, len(items), mcp_lists.ITEMS_MAX):          # a long list in portions: nothing is cut off
+        portion = items[start:start + mcp_lists.ITEMS_MAX]
+        try:
+            res = await asyncio.to_thread(write, ctx.user_id, portion)
+        except Exception as e:  # noqa: BLE001
+            logger.warning("agent list write failed (%s)", type(e).__name__)
+            lost += [i["name"] for i in portion]
+            continue
+        if res["undo_id"]:
+            await _wrote(ctx, "list", res["undo_id"], ", ".join(res["_names"]))
+            added += res["_names"]
+        skipped += res["skipped_existing"]
     parts = []
-    if res["undo_id"]:
-        names = ", ".join(res["_names"])
-        await _wrote(ctx, "list", res["undo_id"], names)
-        parts.append(("🌚 В инвентаре: " if have else "🫡 Купить: ") + escape(names))
-    if res["skipped_existing"]:
-        parts.append("уже есть: " + escape(", ".join(res["skipped_existing"])))
+    if added:
+        parts.append(("🌚 В инвентаре: " if have else "🫡 Купить: ") + escape(", ".join(added)))
+    if skipped:
+        parts.append("уже есть: " + escape(", ".join(skipped)))
+    if lost:
+        parts.append(f"{FAILED_MARK} " + escape(", ".join(lost)))
     return " · ".join(parts)
 
 
@@ -155,33 +172,52 @@ async def do(ctx: Ctx, name: str, args: Dict[str, Any]) -> str:
         logger.warning("agent write %s failed (%s)", name, type(e).__name__)
         what = args.get("title") or args.get("text") or args.get("fact") or ", ".join(
             str(i.get("name", "")) for i in args.get("items") or []) or ctx.text
-        return f"🤡 Не записалось: {escape(_title(what))}"
+        return f"{FAILED_MARK} {escape(_title(what))}"
 
 
-async def _take_back(user_id: str, kind: str, ref: str) -> None:
+class Stays(Exception):
+    """The record stays where it is, and why."""
+
+
+def _checked(outcome: str) -> None:
+    if outcome == "changed" or outcome == "changed_since":
+        raise Stays("ты уже меняла сама")
+    if outcome == "expired":
+        raise Stays("срок отмены вышел")
+    if outcome == "not_found":
+        raise Stays("не нашёл запись")
+
+
+async def _take_back(user_id: str, kind: str, ref: str) -> int:
+    """→ how many things of the record stayed because she changed them."""
     if kind == "task":
         from nexus.handlers.tasks import _remove_task_jobs
         if not await PgTasksRepo().set_status(ref, "Archived"):
-            raise RuntimeError("task not archived")
+            raise Stays("дело не убралось")
         _remove_task_jobs(ref)
     elif kind == "note":
         if not await PgNotesRepo().archive(ref):
-            raise RuntimeError("note not archived")
+            raise Stays("заметка не убралась")
     elif kind == "list":
-        await asyncio.to_thread(mcp_lists.undo, user_id, int(ref))
+        res = await asyncio.to_thread(mcp_lists.undo, user_id, int(ref))
+        _checked(res["outcome"])
+        return int(res.get("kept") or 0)
     elif kind == "fact":
-        await mcp_memory.undo_write(user_id, int(ref))
+        _checked((await mcp_memory.undo_write(user_id, int(ref)))["outcome"])
+    return 0
 
 
-async def undo(user_id: str, thought_id: int) -> Optional[List[str]]:
-    """Takes back everything written from the thought, once. → labels taken back; None when something could not be."""
-    done, failed = [], False
+async def undo(user_id: str, thought_id: int) -> Tuple[List[str], List[str]]:
+    """Takes back everything written from the thought, once. → (taken back, stayed with the reason)."""
+    done, stayed = [], []
     for w in await agent_repo.take_writes(user_id, thought_id):
         try:
-            await _take_back(user_id, w["kind"], w["ref"])
+            kept = await _take_back(user_id, w["kind"], w["ref"])
             done.append(w["label"])
+            if kept:
+                stayed.append(f"{w['label']}: часть пунктов ты уже меняла сама")
         except Exception as e:  # noqa: BLE001
             logger.warning("agent undo %s failed (%s)", w["kind"], type(e).__name__)
             await agent_repo.put_back(user_id, w["id"])
-            failed = True
-    return None if failed else done
+            stayed.append(f"{w['label']}: {e if isinstance(e, Stays) else 'не получилось'}")
+    return done, stayed
