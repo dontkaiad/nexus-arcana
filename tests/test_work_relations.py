@@ -97,15 +97,10 @@ async def test_work_relation_dispatch_and_close():
     work = Work(id="9", title="W", priority="Можно потом",
                 deadline_str="", category_str="", has_client=True)
 
-    with patch.object(PgWorksRepo, "find_active_for_client", AsyncMock(return_value=work)) as m_find, \
-         patch.object(PgSessionsRepo, "set_work_id", AsyncMock(return_value=True)) as m_s, \
+    with patch.object(PgSessionsRepo, "set_work_id", AsyncMock(return_value=True)) as m_s, \
          patch.object(PgRitualsRepo, "set_work_id", AsyncMock(return_value=True)) as m_r, \
          patch.object(PgWorksRepo, "find_by_id", AsyncMock(return_value=work)), \
          patch.object(PgWorksRepo, "set_status", AsyncMock(return_value=True)) as m_close:
-        wid = await wr.find_active_work_for_client("5", "🃏 Расклад", "u-1")
-        assert wid == "9"
-        m_find.assert_awaited_once_with("5", "🃏 Расклад", "u-1")
-
         assert await wr.set_event_work_id("session", "s1", "9") is True
         m_s.assert_awaited_once_with("s1", "9")
 
@@ -114,16 +109,6 @@ async def test_work_relation_dispatch_and_close():
 
         assert await wr.close_work_as_done("9") is True
         m_close.assert_awaited_once_with("9", "done")
-
-
-@pytest.mark.asyncio
-async def test_find_active_work_fail_closed_no_user():
-    from core import work_relation as wr
-    from arcana.repos.pg_works_repo import PgWorksRepo
-    with patch.object(PgWorksRepo, "find_active_for_client", AsyncMock()) as m_find:
-        assert await wr.find_active_work_for_client("5", "🃏 Расклад", "") is None
-        assert await wr.find_active_work_for_client("", "🃏 Расклад", "u") is None
-    m_find.assert_not_called()
 
 
 # ── #154 стадия 5: link_practice_record ──────────────────────────────────────

@@ -244,23 +244,6 @@ def _match_at(tokens: List[str], i: int) -> Tuple[Optional[str], int]:
     return None, 0
 
 
-def next_waite(tokens: List[str], cursor: int = 0) -> Tuple[Optional[str], int]:
-    """Скан СЫРЫХ токенов с позиции cursor → (canonical EN, индекс-после-карты).
-
-    Идёт вперёд по хвосту, пропуская не-карты (преамбулу, нарратив, вопросы):
-    они резолвятся в None. Первая группа 1-3 токенов, что даёт карту ∈ 78, —
-    результат. Не нашли до конца → (None, cursor) (курсор не двигаем).
-    """
-    n = len(tokens)
-    i = max(0, cursor)
-    while i < n:
-        en, length = _match_at(tokens, i)
-        if en:
-            return en, i + length
-        i += 1
-    return None, cursor
-
-
 # ── Узкий LLM-фоллбэк (Haiku) ─────────────────────────────────────────────────
 
 _LLM_LIST = ", ".join(WAITE_78_EN)

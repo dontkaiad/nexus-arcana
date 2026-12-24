@@ -35,17 +35,8 @@ def select_name(prop: dict) -> str:
     return sel.get("name") or ""
 
 
-def status_name(prop: dict) -> str:
-    st = prop.get("status") or {}
-    return st.get("name") or ""
-
-
 def number_value(prop: dict) -> Optional[float]:
     return prop.get("number")
-
-
-def checkbox_value(prop: dict) -> bool:
-    return bool(prop.get("checkbox"))
 
 
 def date_start(prop: dict) -> str:

@@ -28,11 +28,6 @@ def cat_key_type(key_name: str) -> Optional[str]:
     return m.group(2) if m else None
 
 
-def retype_cat_key(key_name: str, new_type: str) -> Optional[str]:
-    m = _KEY_RE.match(key_name or "")
-    return "%s%s%s" % (m.group(1), new_type, m.group(3)) if m and new_type in FACT_TYPES else None
-
-
 def fact_kind(key_name: str, fact: str) -> str:
     """Тип для показа: из ключа, иначе по тексту (старые факты без ключа cat_…)."""
     t = cat_key_type(key_name)

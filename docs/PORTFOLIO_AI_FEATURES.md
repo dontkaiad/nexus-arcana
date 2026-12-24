@@ -235,7 +235,7 @@ Few-shot is the primary technique for structured parsers. Examples:
 
 ### 5.4 Vector semantic recall (reading triplets)
 - **`core/rag.py`** — `index_triplet` / `index_triplets_batch` / `search_triplets` /
-  `delete_triplet` / `ensure_collection`. The same pgvector + Voyage machinery was
+  `delete_triplet`. The same pgvector + Voyage machinery was
   later extended to the memory store (`core/memory_rag.py`, §5.2) — ADR-0020.
 - Each reading → a triplet (cards · question · interpretation), embedded with
   **Voyage `voyage-4-lite` (dim 1024)** and stored in **pgvector**, in the same

@@ -57,11 +57,7 @@ def test_key_format_and_type_roundtrip():
     assert cats_core.cat_fact_key(7, "weird", "x").startswith("cat_7_other_")
 
 
-def test_retype_key_and_foreign_keys():
-    key = cats_core.cat_fact_key(3, "other", "любит окно")
-    assert cats_core.retype_cat_key(key, "likes").startswith("cat_3_likes_")
-    assert cats_core.retype_cat_key(key, "nope") is None
-    assert cats_core.retype_cat_key("person_3_other_deadbeef", "likes") is None       # ключ человека не подходит
+def test_a_foreign_key_is_not_a_cat_key():
     assert cats_core.cat_key_type("тучка_еда") is None
 
 

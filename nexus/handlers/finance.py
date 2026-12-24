@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import asyncio
-import base64
 import json
 import logging
 import os
@@ -17,9 +16,8 @@ from typing import Dict, List, Optional, Set, Tuple
 from aiogram.types import Message, CallbackQuery, InlineKeyboardMarkup, InlineKeyboardButton
 from aiogram import Router, F
 from core import categories
-from core.claude_client import ask_claude, ask_claude_vision
+from core.claude_client import ask_claude
 from nexus.handlers.utils import react
-from core.error_log import log_error
 from core.tg_send import send_long
 from core.props import _title, _number, _select, _text
 from core.repos.finance_repo import _repo
@@ -30,7 +28,6 @@ from core import pending_kv as _pkv  # persist-pending поверх SQLite (пе
 # Парсинг бюджета вынесен в core.budget — здесь re-export под старыми именами
 # для backward compat с существующими call-sites в модуле.
 from core.budget import (
-    BUDGET_KEY_TO_CATEGORY as _BUDGET_KEY_TO_CATEGORY,
     LIMIT_FACT_RE as _LIMIT_FACT_RE,
     cat_link as _cat_link,
     display_limit_name as _display_limit_name,
@@ -48,7 +45,6 @@ from core.budget import (
     CUSHION_COMFORTABLE_RATE as _CUSHION_RATE,
     BUDGET_TIGHT_THRESHOLD,
     is_parallel_limit as _is_parallel_limit_name,
-    _period_days_remaining as _budget_period_days_remaining,
     discretionary_free as _discretionary_free,
 )
 
@@ -509,53 +505,6 @@ async def _check_budget_limit(category: str, message: Message, user_id: str = ""
     await message.answer("\n".join(parts), parse_mode="HTML")
 
 
-async def get_finance_period(start_date: str, end_date: str, label: str,
-                             user_id: str = "", show_daily_avg: bool = False) -> str:
-    """Сводка за произвольный период. start_date/end_date = 'YYYY-MM-DD'."""
-    records = await _repo.query_records(
-        date_from=start_date, date_to=end_date, page_size=200,
-        user_id=user_id,
-    )
-
-    total_expense = 0.0
-    total_income = 0.0
-    by_cat: Dict[str, float] = {}
-
-    for r in records:
-        amount = float(r.amount or 0)
-        type_name = r.type_
-        cat = r.category
-        if "Доход" in type_name:
-            total_income += amount
-        elif "Расход" in type_name:
-            total_expense += amount
-            if cat:
-                by_cat[cat] = by_cat.get(cat, 0) + amount
-
-    if not by_cat and total_income == 0:
-        return f"💰 {label}\n\nРасходов нет 🎉"
-
-    lines = [f"💰 <b>{label}</b>\n"]
-    for cat in sorted(by_cat, key=lambda c: -by_cat[c]):
-        lines.append(f"  {cat} — {by_cat[cat]:,.0f}₽")
-
-    lines.append(f"\n💸 Итого расходы: <b>{total_expense:,.0f}₽</b>")
-    if total_income > 0:
-        lines.append(f"💰 Доходы: <b>{total_income:,.0f}₽</b>")
-
-    if show_daily_avg and total_expense > 0:
-        try:
-            d1 = datetime.strptime(start_date, "%Y-%m-%d").date()
-            d2 = datetime.strptime(end_date, "%Y-%m-%d").date()
-            days = max((d2 - d1).days + 1, 1)
-            avg = total_expense / days
-            lines.append(f"📊 В среднем {avg:,.0f}₽/день")
-        except Exception:
-            pass
-
-    return "\n".join(lines)
-
-
 async def get_finance_stats(month: str, user_id: str = "", compare_prev: bool = False,
                             tz_offset: int = 3) -> str:
     """Сводка за месяц с лимитами. month = 'YYYY-MM'. tz_offset — личный tz (для
@@ -898,17 +847,6 @@ def _month(tz_offset: int = 3) -> str:
     return datetime.now(_user_tz(tz_offset)).strftime("%Y-%m")
 
 
-def _format_record(data: dict) -> str:
-    icon = "💰" if "Доход" in data.get("type_", "") else "💸"
-    return (
-        f"✅ Записано\n"
-        f"{icon} <b>{data['amount']}₽</b>\n"
-        f"📝 {data.get('description', '—')}\n"
-        f"🏷 {data.get('category', '—')}\n"
-        f"💳 {data.get('source', '—')}"
-    )
-
-
 async def _save_finance(data: dict, db_id: str, bot_label: str = "☀️ Nexus",
                         user_id: str = "", uid: int = 0) -> str:
     """Создаёт запись в Notion. Возвращает page_id или None.
@@ -931,14 +869,6 @@ async def _save_finance(data: dict, db_id: str, bot_label: str = "☀️ Nexus",
         from nexus.handlers.tasks import last_record_set
         last_record_set(uid, "finance", page_id)
     return page_id
-
-
-async def _update_last_finance(uid: int, field: str, value: str) -> bool:
-    """Обновляет поле последней записанной страницы."""
-    page_id = _last_page_id.get(uid)
-    if not page_id:
-        return False
-    return await _repo.update_field(page_id, field, value)
 
 
 # ── Непредвиденный доход: авто-распределение ─────────────────────────────────
@@ -1489,50 +1419,6 @@ async def _save_limit_to_memory(cat_link: str, amount: int, user_id: str = "") -
         await _save_memory_entry(f"лимит_{cat_link}", f"лимит: {cat_link} — {amount}₽/мес", user_id)
     except Exception as e:
         logger.error("_save_limit_to_memory: %s", type(e).__name__)
-
-
-async def handle_bank_screenshot(message: Message, bot_label: str = "☀️ Nexus") -> None:
-    from core.config import config
-    photo = message.photo[-1]
-    file = await message.bot.get_file(photo.file_id)
-    bio = await message.bot.download_file(file.file_path)
-    image_b64 = base64.standard_b64encode(bio.read()).decode()
-
-    await message.answer("🔍 Читаю скрин...")
-
-    cats = ", ".join(CATEGORIES)
-    srcs = ", ".join(SOURCES)
-    system = (
-        "Ты анализируешь скрин банковского приложения. "
-        "Извлеки ВСЕ транзакции. Ответь ТОЛЬКО JSON без markdown:\n"
-        f'{{"transactions": [{{"amount": число, "type_": "💰 Доход|💸 Расход", '
-        f'"category": "одна из: {cats}", "source": "одна из: {srcs}", "description": "описание"}}]}}'
-    )
-    raw = await ask_claude_vision("Извлеки транзакции.", image_b64, system=system, temperature=0)
-    try:
-        raw = raw.strip().removeprefix("```json").removeprefix("```").removesuffix("```").strip()
-        data = json.loads(raw)
-    except Exception:
-        await log_error(message.caption or "bank_screenshot", "parse_error", raw)
-        await message.answer("⚠️ Не смог распознать транзакции.")
-        return
-
-    uid = message.from_user.id
-    saved = []
-    for t in data.get("transactions", []):
-        amount = float(t.get("amount") or 0)
-        if not amount:
-            continue
-        page_id = await _save_finance(t, config.nexus.db_finance, bot_label)
-        if page_id:
-            _last_page_id[uid] = page_id
-        icon = "💰" if "Доход" in t.get("type_", "") else "💸"
-        saved.append(f"{icon} {amount:,.0f}₽ — {t.get('description', '')}")
-
-    if not saved:
-        await message.answer("Транзакций не найдено.")
-        return
-    await message.answer(f"✅ Записано {len(saved)}:\n" + "\n".join(saved[:15]))
 
 
 _MONTH_MAP = {

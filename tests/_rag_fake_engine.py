@@ -46,7 +46,7 @@ class FakeEngine:
 
     begin()/connect() → контекст-менеджер с тем же conn (захват execute).
     rows  — что вернёт .mappings().all() (для search_triplets);
-    scalar — что вернёт .scalar() (для ensure_collection: True = таблица есть).
+    scalar — что вернёт .scalar().
     .calls — список (sql_str, params) всех execute (для ассертов).
     """
     def __init__(self, rows=None, scalar=True):

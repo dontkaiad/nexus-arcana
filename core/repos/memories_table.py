@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from sqlalchemy import (
-    ARRAY, BigInteger, Boolean, Column, Date, Index, Integer, MetaData, Table, Text,
+    ARRAY, BigInteger, Boolean, Column, Date, Integer, MetaData, Table, Text,
     TIMESTAMP, text,
 )
 

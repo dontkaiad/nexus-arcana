@@ -4,7 +4,7 @@ New rows get their subject from the triggers of migration f1b3d5e7a9c2; this mod
 stays without a subject."""
 from __future__ import annotations
 
-from typing import Any, Dict, List, Optional
+from typing import Dict, Optional
 
 from sqlalchemy import text
 
@@ -31,21 +31,6 @@ def missing(user_id: str) -> Dict[str, int]:
                              "AND m.related_person_id IS NOT NULL"),
             "general_cats": count(f"SELECT count(*) FROM memories m WHERE {_GENERAL_CATS}"),
         }
-
-
-def without_subject(user_id: str) -> List[Any]:
-    """Live facts that would still have no subject after an apply (the caller drops settings and budget rows)."""
-    with get_engine().connect() as c:
-        return c.execute(text(
-            "SELECT m.id, m.fact_text, m.category, m.key_name, m.review_status FROM memories m WHERE m.user_id = :u "
-            f"AND {_LIVE} AND m.subject_id IS NULL AND m.person_id IS NULL AND m.cat_id IS NULL "
-            "AND m.category <> :cats ORDER BY m.id"), {"u": user_id, "cats": _CATS}).all()
-
-
-def unlinked_clients(user_id: str) -> List[Any]:
-    with get_engine().connect() as c:
-        return c.execute(text("SELECT id, name, contact, birthday FROM clients WHERE user_id = :u AND person_id IS NULL "
-                              "ORDER BY id"), {"u": user_id}).all()
 
 
 def attach(user_id: str, memory_id: int, *, person_id: Optional[int] = None, cat_id: Optional[int] = None) -> bool:

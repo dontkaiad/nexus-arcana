@@ -20,7 +20,6 @@ from core.config import config as _cfg
 from core.layout import maybe_convert
 from core.memory_reserved import SETTINGS_KEYS, ordinary_category
 from core.people import owner_fact
-from core import memory_rag as _memory_rag
 from core import memory_answer as _memory_answer
 from core import memory_trace as _memory_trace
 from core import memory_search as _memory_search

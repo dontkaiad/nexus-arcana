@@ -19,7 +19,7 @@ from arcana.repos.pg_works_repo import PgWorksRepo
 from core.db import get_engine
 from core.props import _date, _select, _title
 from core.tz_change import TzChange, change_user_tz, tz_change_reply
-from core.tz_display import explicit_offset, origin_note, reinterpret, with_origin, zone_label
+from core.tz_display import explicit_offset, origin_note, reinterpret, zone_label, tz_of
 from nexus.repos.pg_tasks_repo import PgTasksRepo
 from tests._legacy_rows import guard_off
 
@@ -87,14 +87,17 @@ def work_row(wid):
         return c.execute(text("SELECT reminder, deadline, tz_offset FROM works WHERE id=:i"), {"i": int(wid)}).fetchone()
 
 
+def _shown(moment, current: int, origin) -> str:
+    """The clock in the current zone, plus the origin note when there is one."""
+    note = origin_note(moment, current, origin)
+    return moment.astimezone(tz_of(current)).strftime("%H:%M") + (f" ({note})" if note else "")
+
+
 # ── pure helpers ──────────────────────────────────────────────────────────────
 
 def test_zone_label_and_origin_note():
     assert zone_label(3) == "МСК" and zone_label(5) == "UTC+5" and zone_label(-5) == "UTC-5"
     moment = utc("2026-12-20T11:00:00+00:00")                       # 14:00 UTC+3 = 16:00 UTC+5
-    assert with_origin(moment, 5, 3) == "16:00 (14:00 МСК)"
-    assert with_origin(moment, 3, 3) == "14:00"                      # zones match → no brackets
-    assert with_origin(moment, 5, None) == "16:00"                   # unknown origin → no brackets
     # the original is on another date than the current local one → the date is shown
     late = utc("2026-12-20T20:30:00+00:00")                                    # 23:30 on 20.12 in UTC+3, 01:30 on 21.12 in UTC+5
     assert origin_note(late, 5, 3) == "20.12 23:30 МСК"
@@ -161,7 +164,7 @@ async def test_one_off_keeps_moment_and_shows_original_time():
     assert (res.old, res.new, res.recurring_moved) == (3, 5, 0)
     assert after.reminder == before.reminder == utc("2026-12-20T11:00:00+00:00")           # the same moment
     assert after.tz_offset == 3                                                           # set in UTC+3
-    assert with_origin(after.reminder, 5, after.tz_offset) == "16:00 (14:00 МСК)"
+    assert origin_note(after.reminder, 5, after.tz_offset) == "14:00 МСК"
     # the list line of the bot
     from nexus.handlers.tasks import _format_task_dates
     assert _format_task_dates("", "2026-12-20T16:00", tz_offset=5, origin_tz=3) == "🔔 20.12 16:00 (14:00 МСК)"
@@ -180,7 +183,7 @@ async def test_recurring_task_keeps_local_clock():
     assert row.reminder.astimezone(tz(5)).strftime("%Y-%m-%d %H:%M") == "2026-12-21 16:00"   # 16:00 stays 16:00 local
     assert row.reminder == utc("2026-12-21T11:00:00+00:00")                                  # = another moment
     assert row.tz_offset == 5                                                                # the series now lives in UTC+5
-    assert with_origin(row.reminder, 5, row.tz_offset) == "16:00"                            # no brackets
+    assert _shown(row.reminder, 5, row.tz_offset) == "16:00"                            # no brackets
 
 
 @pytest.mark.asyncio
@@ -200,7 +203,7 @@ async def test_recurring_work_keeps_local_clock_and_one_off_work_keeps_moment():
     assert s.tz_offset == 5
     assert (o.reminder, o.deadline) == (once_before.reminder, once_before.deadline)         # moments untouched
     assert o.tz_offset == 3
-    assert with_origin(o.reminder, 5, o.tz_offset) == "16:00 (14:00 МСК)"
+    assert _shown(o.reminder, 5, o.tz_offset) == "16:00 (14:00 МСК)"
 
 
 @pytest.mark.asyncio

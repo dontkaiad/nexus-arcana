@@ -13,7 +13,6 @@ from dataclasses import dataclass
 from typing import List, Optional, Tuple
 
 from aiogram import Router, F, Bot
-from aiogram.filters import BaseFilter
 from aiogram.types import Message, CallbackQuery, InlineKeyboardMarkup, InlineKeyboardButton
 from core import categories
 from core.task_categories import resolve_task_category  # noqa: F401  (бот и тесты берут отсюда)
@@ -41,7 +40,6 @@ from core.duration import parse_duration_minutes, format_duration
 from core.tz_change import change_user_tz, tz_change_reply
 from core.tz_display import wall_origin_note
 from core.location import (
-    CITY_TZ as _CITY_TZ,
     get_user_tz as _location_get_user_tz,
     resolve_offset as _resolve_offset,
     _tz_offsets as _user_tz_offset,
@@ -98,7 +96,6 @@ def _priority_display(priority: str) -> str:
 
 
 # ── SQLite persistent pending ──────────────────────────────────────────────────
-import os as _os
 from core.data_paths import data_db_path as _data_db_path  # volume /app/data, не корень (#191)
 _PENDING_DB = _data_db_path("pending_tasks.db")
 _PENDING_TTL = 1800  # 30 minutes
@@ -258,10 +255,6 @@ def _done_multi_kb(uid: int) -> InlineKeyboardMarkup:
         cancel_button("❌ Отмена", "done_multi_cancel"),
     ])
     return InlineKeyboardMarkup(inline_keyboard=buttons)
-
-class _HasPending(BaseFilter):
-    async def __call__(self, message: Message) -> bool:
-        return message.from_user is not None and _pending_has(message.from_user.id)
 
 # ── Scheduler ──────────────────────────────────────────────────────────────────
 def init_scheduler(bot: Bot) -> None:

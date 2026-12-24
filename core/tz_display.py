@@ -86,12 +86,3 @@ def wall_origin_note(wall: str, current_offset: int, origin_offset: Optional[int
     except ValueError:
         return ""
     return origin_note(instant, current_offset, origin_offset)
-
-
-def with_origin(instant: Optional[datetime], current_offset: int, origin_offset: Optional[int]) -> str:
-    """'16:00' or '16:00 (14:00 МСК)': the time in the current zone, the original next to it only when the zones differ."""
-    if instant is None:
-        return ""
-    base = instant.astimezone(tz_of(current_offset)).strftime("%H:%M")
-    note = origin_note(instant, current_offset, origin_offset)
-    return f"{base} ({note})" if note else base

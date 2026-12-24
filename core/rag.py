@@ -184,25 +184,6 @@ _INSERT_SQL = sa.text(f"""
 
 # ──────────────────────── store API (pgvector) ─────────────────────────────
 
-def ensure_collection(
-    name: str = TABLE_TRIPLETS, dim: int = VOYAGE_DIM, distance: Optional[object] = None
-) -> bool:
-    """Таблицу создаёт Alembic-миграция (не runtime). Здесь — проверка наличия.
-
-    True если таблица существует, False — если нет/БД недоступна (graceful, без
-    исключения). Сигнатура сохранена для совместимости вызовов."""
-    if not name:
-        return False
-    try:
-        with get_engine().connect() as conn:
-            return bool(conn.execute(
-                sa.text("SELECT to_regclass(:t) IS NOT NULL"), {"t": name}
-            ).scalar())
-    except Exception as e:
-        logger.warning("ensure_collection(%s) check failed: %s", name, e)
-        return False
-
-
 def index_triplet(
     triplet_id,
     cards: str,

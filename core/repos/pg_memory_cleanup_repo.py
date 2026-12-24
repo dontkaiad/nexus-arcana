@@ -33,13 +33,6 @@ class Outdated(ValueError):
     """The sources have changed since the proposal was made (or it is already decided)."""
 
 
-def covered_ids(user_id: str) -> List[int]:
-    """Facts that already have a live proposal: the next run leaves them alone."""
-    with get_engine().connect() as c:
-        return [r[0] for r in c.execute(text(f"SELECT unnest(g.fact_ids) FROM memory_cleanup_groups g WHERE {_LIVE}"),
-                                        {"u": user_id})]
-
-
 def count(user_id: str) -> int:
     with get_engine().connect() as c:
         return c.execute(text(f"SELECT count(DISTINCT COALESCE(g.card_id, -g.id)) FROM memory_cleanup_groups g WHERE {_LIVE}"),

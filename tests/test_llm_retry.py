@@ -151,15 +151,6 @@ async def test_vision_covered_by_retry():
     assert create.call_count == 2
 
 
-@pytest.mark.asyncio
-async def test_parser_fallback_empty_dict_on_exhaustion():
-    """Парсеры после исчерпания получают "" от ask_claude → {}."""
-    patcher, _ = _patch_client([_err_429()] * cc.MAX_ATTEMPTS)
-    with patcher, _patch_sleep():
-        result = await cc.parse_finance("любой текст")
-    assert result == {}
-
-
 def test_backoff_is_exponential_with_jitter():
     delays = [cc.backoff_delay(a) for a in range(3)]
     assert 1.0 <= delays[0] <= 2.0
