@@ -128,7 +128,7 @@ def test_finance_values_are_unchanged():
     assert {c.stored for c in categories.of("finance")} <= set(FINANCE_CATEGORIES)
 
 
-@pytest.mark.parametrize("name", ["кола", "Cola 1,5 л", "сигареты", "пачка сигарет", "энергетик", "2 банки adrenaline"])
+@pytest.mark.parametrize("name", ["кока-кола", "Coca-Cola 0,5", "пепси-кола", "ред-булл", "пачка табака", "кола", "Cola 1,5 л", "сигареты", "пачка сигарет", "энергетик", "2 банки adrenaline"])
 def test_a_habit_in_shopping_is_habits_and_is_paid_as_habits(name):
     from core.lists_parser import normalize_buy_item
     from core.list_manager import CATEGORY_TO_FINANCE
@@ -137,7 +137,7 @@ def test_a_habit_in_shopping_is_habits_and_is_paid_as_habits(name):
     assert CATEGORY_TO_FINANCE[item["category"]] == "🚬 Привычки"
 
 
-@pytest.mark.parametrize("name", ["колода карт", "кольцо", "виноград", "шоколад", "школьная тетрадь", "кол осиновый"])
+@pytest.mark.parametrize("name", ["крабовые стики", "стики для кота", "цыпленок табака", "цыплёнок табака", "руккола", "колода карт", "кольцо", "виноград", "шоколад", "школьная тетрадь", "кол осиновый"])
 def test_words_that_only_look_like_habits(name):
     assert not categories.is_habit(name)
 
@@ -183,6 +183,9 @@ def test_move_script_lists_and_applies_only_what_the_rules_name():
     ("записаться на маникюр", "atelier"), ("сделать маску", "atelier"), ("покрасить волосы", "atelier"),
     ("купить крем", "atelier"), ("отдать платье на пошив", "atelier"), ("зайти в банк", "documents"),
     ("вернуть долг", "documents"), ("открыть банку", None), ("долго думать", None), ("забрать посылку", "road"),
+    ("позвонить ортопеду", "health"), ("написать педиатру", "health"), ("позвонить флебологу", "health"),
+    ("записаться к аллергологу", "health"), ("сходить к физиотерапевту", "health"), ("к зубному", "health"),
+    ("сделать рентген", "health"), ("сдать кровь", "health"), ("купить зубную пасту", None),
 ])
 def test_move_rules_for_tasks(title, key):
     from scripts.categories_move import _guess
@@ -211,6 +214,34 @@ def test_open_other_tasks_are_all_listed_and_the_owner_names_the_rest():
     finally:
         with get_engine().begin() as c:
             c.execute(text("DELETE FROM tasks WHERE user_id = 'u-cat'"))
+
+
+def test_apply_touches_only_what_was_seen_checks_the_domain_and_can_be_undone(capsys):
+    from core.db import get_engine
+    from scripts import categories_move as move
+    with get_engine().begin() as c:
+        c.execute(text("DELETE FROM nexus_lists WHERE user_id = 'u-cat'"))
+        cola, soap = [c.execute(text("INSERT INTO nexus_lists (name, category, status, list_type, user_id) VALUES "
+                                     "(:n, :c, 'not_started', 'покупки', 'u-cat') RETURNING id"), {"n": n, "c": k}).scalar_one()
+                      for n, k in (("кола", "🍜 Продукты"), ("порошок", "💳 Прочее"))]
+
+    def now():
+        with get_engine().connect() as c:
+            return dict(c.execute(text("SELECT id, category FROM nexus_lists WHERE user_id = 'u-cat'")).all())
+
+    try:
+        with pytest.raises(SystemExit, match="is not a category of nexus_lists"):
+            move.main(["--apply", "--only", f"nexus_lists:{soap}", "--set", f"nexus_lists:{soap}=atelier"])
+        assert now() == {cola: "🍜 Продукты", soap: "💳 Прочее"}
+        capsys.readouterr()
+        move.main(["--apply", "--only", f"nexus_lists:{cola}"])
+        assert now() == {cola: "🚬 Привычки", soap: "💳 Прочее"}
+        undo = capsys.readouterr().out.split("--restore '")[1].split("'")[0]
+        move.main(["--restore", undo])
+        assert now() == {cola: "🍜 Продукты", soap: "💳 Прочее"}
+    finally:
+        with get_engine().begin() as c:
+            c.execute(text("DELETE FROM nexus_lists WHERE user_id = 'u-cat'"))
 
 
 def test_downgrade_gives_merged_tasks_their_former_category(monkeypatch):
@@ -248,6 +279,9 @@ def test_downgrade_gives_merged_tasks_their_former_category(monkeypatch):
             assert after["💅 Бьюти"] == after["👗 Гардероб"] == "Ателье" and after["🍜 Продукты"] == "Дом"
             assert after["🍱 Кафе/Доставка"] == after["🚕 Транспорт"] == "Дорога и доставки"
             assert set(after.values()) <= set(categories.task_names())
+            # дело с запомненной категорией по-прежнему удаляется
+            c.execute(text("DELETE FROM tasks WHERE user_id = 'u-mig' AND title = '🚬 Привычки'"))
+            del before["🚬 Привычки"]
             # переложенное руками после миграции откат не трогает
             c.execute(text(f"UPDATE tasks SET category_id = ({category}) WHERE user_id = 'u-mig' AND title = :t"),
                       {"c": "Работа", "t": "💰 Зарплата"})

@@ -6,6 +6,7 @@ import { B, fs } from "../theme.js";
 import { Pill, PillSelect } from "../ui/primitives.jsx";
 import { Input, PRIOS, SubmitBtn } from "../ui/forms.jsx";
 import { notify } from "../data/notice.js";
+import { catName } from "../shell/logic.js";
 
 const NEXUS_FINANCE_TYPES = [
   { k: "expense", label: "Расход" },
@@ -653,7 +654,7 @@ export function ListAddForm({ s, onSubmit, busy }) {
       )}
 
       <div style={{ fontSize: fs(11), color: s.tS }}>Категория</div>
-      <PillSelect s={s} value={cat} onChange={setCat} options={cats} />
+      <PillSelect s={s} value={cat} onChange={setCat} options={cats.map((c) => ({ value: c, label: catName(c) }))} />
       {type === "inv" && (
         <>
           <div style={{ display: "flex", gap: 6 }}>

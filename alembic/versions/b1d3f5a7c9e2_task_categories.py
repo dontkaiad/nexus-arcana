@@ -43,7 +43,8 @@ def upgrade() -> None:
         bind.execute(_rename, {"old": old, "new": new})
     for code in NEW:
         bind.execute(_add, {"c": code})
-    op.execute(f"CREATE TABLE {BACKUP} (task_id bigint PRIMARY KEY, old_code text NOT NULL, new_code text NOT NULL)")
+    op.execute(f"CREATE TABLE {BACKUP} (task_id bigint PRIMARY KEY REFERENCES tasks (id) ON DELETE CASCADE, "
+               "old_code text NOT NULL, new_code text NOT NULL)")
     for old, new in MERGED:
         bind.execute(sa.text(
             f"INSERT INTO {BACKUP} (task_id, old_code, new_code) "

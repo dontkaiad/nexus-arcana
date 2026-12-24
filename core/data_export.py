@@ -60,6 +60,7 @@ CHILDREN: Dict[str, List[Tuple[str, str]]] = {
     "task_completions": [("task_id", "tasks")],
     "task_overrides": [("task_id", "tasks")],
     "care_alerts": [("task_id", "tasks")],
+    "task_category_merged_0539": [("task_id", "tasks")],      # прежняя категория дела, для отката миграции (#539)
     "people_alias_ok": [("person_a", "people")],
 }
 
@@ -86,7 +87,7 @@ ENTITY_OF: Dict[str, str] = {
     "memory_statements": "memory", "memory_clusters": "memory", "memory_proposals": "memory", "fact_sources": "memory", "subjects": "memory",
     "people": "people", "person_accounts": "people", "people_alias_ok": "people",
     "cats": "cats", "cat_medications": "cats", "cat_vet_visits": "cats", "cat_weights": "cats",
-    "tasks": "tasks", "task_completions": "tasks", "task_overrides": "tasks", "care_alerts": "tasks", "care_periods": "tasks",
+    "tasks": "tasks", "task_completions": "tasks", "task_overrides": "tasks", "care_alerts": "tasks", "task_category_merged_0539": "tasks", "care_periods": "tasks",
     "works": "works",
     "notes": "notes", "note_tag_map": "notes", "note_tags": "notes", "mcp_note_writes": "notes",
     "nexus_lists": "lists", "arcana_inventory": "lists", "nexus_lists_mcp_writes": "lists",

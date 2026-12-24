@@ -1411,6 +1411,9 @@ async def handle_task_parsed(message: Message, data: dict, original_text: str = 
         await message.answer("⚠️ Не нашёл название задачи.")
         return
 
+    said = data.get("category") or ""          # на карточке та же категория, что ляжет в базу
+    if categories.find(said):                  # «Привычки» и другие не дельные категории у дела становятся «Прочее»
+        data["category"] = (categories.find(said, categories.TASKS) or categories.get("other")).name
     data.setdefault("for_practice", False)
 
     # #26x: длительность (raw text "2 часа" от classifier, поле "duration"
@@ -2906,7 +2909,7 @@ async def _do_save_task(message: Message, data: dict, chat_id: int = None, uid: 
         # Auto-suggest: только после 3+ повторений И только для Срочно/Важно
         _is_high_priority = ("Срочно" in priority or "Важно" in priority)
         _is_routine = bool(_re.match(r"^\s*(купить|купи|заказать|закажи|выкинуть|убрать|погладить|помыть|постирать|протереть|вынести|выбросить|поесть|съесть|приготовить|сварить|разогреть|покормить)\s+", title, _re.IGNORECASE))
-        _routine_cats = ("🍜 Продукты",)
+        _routine_cats = ("Дом",)              # сюда же относятся продукты домой
         _is_routine = _is_routine or data.get("category", "") in _routine_cats
         _uid = uid or message.from_user.id   # у callback-сообщения from_user — бот
         _norm_title = title.strip().lower()

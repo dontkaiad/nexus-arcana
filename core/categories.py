@@ -164,7 +164,8 @@ HABIT_WORDS: tuple = (
 
 
 #: там, где общее правило окончаний ошибается («кол» — не «кола»)
-_HABIT_FORMS = {"кола": r"кол(?:а|ы|у|ой)", "сигареты": r"сигарет(?:а|ы|у|ой|ами)?"}
+_HABIT_FORMS = {"кола": r"кол(?:а|ы|у|ой)", "сигареты": r"сигарет(?:а|ы|у|ой|ами)?", "ред булл": r"ред[ -]булл",
+                "red bull": r"red[ -]bull"}
 
 
 def _habit_pattern(word: str) -> str:
@@ -175,7 +176,11 @@ def _habit_pattern(word: str) -> str:
     return re.escape(word)
 
 
-_HABIT_RE = re.compile(r"(?<![\w-])(?:" + "|".join(_habit_pattern(w) for w in HABIT_WORDS) + r")(?![\w-])",
+#: выражения с теми же словами, которые привычками не являются
+_NOT_HABIT_RE = re.compile(r"(?:крабов|сырн|мясн|рыбн|хлебн)\w* стик\w*|стик\w* для (?:кот|кош|собак|животн)\w*|"
+                           r"цып(?:ленок|ленка|лята|лят) табака", re.IGNORECASE)
+#: дефис перед словом не мешает («кока-кола», «coca-cola»)
+_HABIT_RE = re.compile(r"(?<!\w)(?:" + "|".join(_habit_pattern(w) for w in HABIT_WORDS) + r")(?![\w-])",
                        re.IGNORECASE)
 
 
@@ -185,4 +190,4 @@ def habit_words_text() -> str:
 
 
 def is_habit(name: str) -> bool:
-    return bool(_HABIT_RE.search((name or "").replace("ё", "е")))
+    return bool(_HABIT_RE.search(_NOT_HABIT_RE.sub(" ", (name or "").replace("ё", "е"))))

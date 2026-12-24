@@ -13,7 +13,8 @@ A renamed category (Боты, Люди, Жильё) is not a move: the migration
     docker exec -i nexus-bot python - --apply < scripts/categories_move.py           # only after the owner's «go apply» and a dump
 
 --apply prints every change with the old value, so it can be put back by hand. --skip table:id,… leaves rows alone,
---set table:id=key names the category of a row (the «?» ones, or to overrule a rule).
+--set table:id=key names the category of a row (the «?» ones, or to overrule a rule). --only keeps --apply to the
+rows of the dry run the owner has seen. --apply ends with a --restore line that puts the old values back.
 """
 from __future__ import annotations
 
@@ -31,7 +32,10 @@ _TASK_RULES = (
     ("cats", r"кот(?:а|у|ы|е|ом|ов|ам|ами|ах)?(?![а-я])|кошк|котик|лоток|наполнител|ветеринар"),
     ("health", r"врач|терапевт|стоматолог|дерматолог|гинеколог|окулист|офтальмолог|невролог|эндокринолог|кардиолог|"
                r"психиатр|психотерапевт|хирург|уролог|гастроэнтеролог|ортодонт|трихолог|маммолог|лор(?![а-я])|клиник|"
-               r"поликлиник|больниц|диагност|узи(?![а-я])|мрт(?![а-я])|прививк|анализ|аптек|лекарств|таблетк"),
+               r"поликлиник|больниц|диагност|узи(?![а-я])|мрт(?![а-я])|прививк|анализ|аптек|лекарств|таблетк|"
+               r"ортопед|травматолог|педиатр|флеболог|аллерголог|иммунолог|ревматолог|физиотерапевт|нефролог|пульмонолог|"
+               r"проктолог|онколог|венеролог|гематолог|инфекционист|фтизиатр|сомнолог|диетолог|остеопат|психолог|"
+               r"зубн(?:ому|ого)(?![а-я])|рентген|флюорограф|сдать кровь"),
     ("atelier", r"маникюр|педикюр|маск(?:а|у|и|ой)?(?![а-я])|волос|крем(?:а|у|ом|ы|ов)?(?![а-я])|пошив|пошить|сшить|"
                 r"подшить|ателье|стрижк|постричь|бров|ресниц|косметолог|химчистк"),
     ("documents", r"паспорт|справк|нотариус|мфц|госуслуг|доверенност|загран|снилс|полис|заявлени|оплатить|заплатить|"
@@ -88,20 +92,63 @@ def plan(conn) -> List[Move]:
     return moves
 
 
-def apply(conn, moves: List[Move]) -> None:
-    codes = {code: cid for cid, code in conn.execute(text("SELECT id, code FROM task_category"))}
+_DOMAIN = {"tasks": categories.TASKS, "nexus_lists": categories.LISTS, "nexus_budget": categories.FINANCE}
+
+
+def _check(m: Move) -> None:
+    """Категория должна предлагаться там, куда её пишут: «Ателье» — только дела, «Бьюти» — списки и деньги."""
+    if _DOMAIN[m.table] not in categories.get(m.new).domains:
+        raise SystemExit(f"{m.table}:{m.id}: «{categories.get(m.new).name}» is not a category of {m.table}")
+
+
+def _read(conn, table: str, row_id: int) -> str:
+    sql = ("SELECT COALESCE(c.code, '') FROM tasks t LEFT JOIN task_category c ON c.id = t.category_id WHERE t.id = :i"
+           if table == "tasks" else f"SELECT COALESCE(category, '') FROM {table} WHERE id = :i")
+    return conn.execute(text(sql), {"i": row_id}).scalar_one()
+
+
+def _write(conn, table: str, row_id: int, value: str) -> None:
+    """`value` — то, что лежит в записи: код справочника у дел, «эмодзи слово» у списков и денег. Пусто — без категории."""
+    if table == "tasks":
+        code_id = None
+        if value:
+            code_id = conn.execute(text("SELECT id FROM task_category WHERE code = :c"), {"c": value}).scalar_one()
+        conn.execute(text("UPDATE tasks SET category_id = :c, updated_at = now() WHERE id = :i"), {"c": code_id, "i": row_id})
+    else:
+        conn.execute(text(f"UPDATE {table} SET category = :c WHERE id = :i"), {"c": value, "i": row_id})
+
+
+def apply(conn, moves: List[Move]) -> str:
+    """Пишет решённые строки, перечитывает их и возвращает строку для `--restore`."""
+    codes = [code for code, in conn.execute(text("SELECT code FROM task_category"))]
+    back = []
     for m in moves:
         if m.new is None:
             continue
-        if m.table == "tasks":
-            code = categories.match_code(codes, categories.get(m.new).name)
-            if not code:
-                raise SystemExit(f"no «{categories.get(m.new).name}» in task_category: run the migration first")
-            conn.execute(text("UPDATE tasks SET category_id = :c, updated_at = now() WHERE id = :i"),
-                         {"c": codes[code], "i": m.id})
-        else:
-            conn.execute(text(f"UPDATE {m.table} SET category = :c WHERE id = :i"),
-                         {"c": categories.get(m.new).stored, "i": m.id})
+        _check(m)
+        target = categories.get(m.new)
+        value = categories.match_code(codes, target.name) if m.table == "tasks" else target.stored
+        if not value:
+            raise SystemExit(f"no «{target.name}» in task_category: run the migration first")
+        back.append(f"{m.table}:{m.id}={_read(conn, m.table, m.id)}")
+        _write(conn, m.table, m.id, value)
+        if _read(conn, m.table, m.id) != value:
+            raise SystemExit(f"{m.table}:{m.id}: the row does not hold the new value, nothing is saved")
+    return ";".join(back)
+
+
+def restore(conn, spec: str) -> int:
+    rows = [part.split("=", 1) for part in spec.split(";") if part.strip()]
+    for key, value in rows:
+        table, row_id = key.strip().split(":")
+        if table not in _DOMAIN:
+            raise SystemExit(f"unknown table {table}")
+        _write(conn, table, int(row_id), value)
+    return len(rows)
+
+
+def _ids(raw: str) -> set:
+    return {s.strip() for s in raw.split(",") if s.strip()}
 
 
 def main(argv: Optional[list] = None) -> None:
@@ -109,22 +156,30 @@ def main(argv: Optional[list] = None) -> None:
     ap.add_argument("--apply", action="store_true")
     ap.add_argument("--titles", action="store_true", help="print names too (private: not for issues or PRs)")
     ap.add_argument("--skip", default="", help="table:id,table:id")
+    ap.add_argument("--only", default="", help="table:id,table:id: exactly the rows the owner has seen")
     ap.add_argument("--set", default="", dest="chosen", help="table:id=category key, for rows the rules leave open")
+    ap.add_argument("--restore", default="", help="the line a previous --apply printed: puts the old values back")
     args = ap.parse_args(argv)
-    skip = {s.strip() for s in args.skip.split(",") if s.strip()}
+    skip, only = _ids(args.skip), _ids(args.only)
     chosen = dict(pair.strip().split("=", 1) for pair in args.chosen.split(",") if pair.strip())
+    undo = ""
     with get_engine().begin() as conn:
+        if args.restore:
+            print(f"restored: {restore(conn, args.restore)}")
+            return
         if not args.apply:
             conn.execute(text("SET TRANSACTION READ ONLY"))
-        moves = [m._replace(new=chosen.get(f"{m.table}:{m.id}", m.new))
-                 for m in plan(conn) if f"{m.table}:{m.id}" not in skip]
+        moves = [m._replace(new=chosen.get(f"{m.table}:{m.id}", m.new)) for m in plan(conn)
+                 if f"{m.table}:{m.id}" not in skip and (not only or f"{m.table}:{m.id}" in only)]
         for m in moves:
             row = f"{m.table}\t{m.id}\t{m.old or '—'}\t{categories.get(m.new).name if m.new else '?'}"
             print(f"{row}\t{m.title}" if args.titles else row)
         if args.apply:
-            apply(conn, moves)
+            undo = apply(conn, moves)
     decided = sum(1 for m in moves if m.new)
     print(f"{'moved' if args.apply else 'would move'}: {decided}, left to the owner: {len(moves) - decided}")
+    if undo:
+        print(f"to undo: --restore '{undo}'")
 
 
 if __name__ == "__main__":
