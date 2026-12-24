@@ -1,3 +1,4 @@
+import { restMs } from '../src/sky/pace.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { dayPhase, nightPhase, ownerNow } from '../src/sky/timeOfDay.js'
@@ -74,3 +75,11 @@ test('type: nothing from fs() is under 13 px', () => {
   assert.equal(fs(11), 13)
   assert.equal(fs(15), 18)
 })
+
+test('the sea moves the same beside another window; the phone rests slower', () => {
+  assert.equal(restMs({ width: 1440, falling: false, calm: false }), 33)
+  assert.equal(restMs({ width: 360, falling: false, calm: false }), 66)
+  assert.equal(restMs({ width: 360, falling: true, calm: false }), 33)
+  assert.equal(restMs({ width: 1440, falling: true, calm: true }), 1000)
+})
+
