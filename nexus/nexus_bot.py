@@ -49,6 +49,7 @@ from nexus.handlers.memory import router as memory_router
 from nexus.handlers.notes import router as notes_router
 from nexus.handlers.lists import router as lists_router
 from nexus.handlers.atelier_photo import router as atelier_photo_router
+from nexus.handlers import inbox
 from core.subtasks_handler import make_subtasks_router
 dp.include_router(make_subtasks_router())  # task_subtask_* (общий с Arcana)
 from core.follow_up import make_follow_up_router
@@ -613,6 +614,8 @@ async def cmd_grant(msg: Message) -> None:
 
 @dp.message(F.text)
 async def handle_text(msg: Message, user_id: str = "") -> None:
+    inbox.take(msg, user_id, "text", msg.text or "")   # beside the old path, off by default (#552)
+
     from core.layout import maybe_convert
     from nexus.handlers.tasks import _pending_has, _pending_get, handle_task_clarification
 
@@ -1057,12 +1060,15 @@ async def handle_voice(msg: Message, user_id: str = "") -> None:
     else:
         file = await msg.bot.get_file(msg.audio.file_id)
 
+    held = inbox.take(msg, user_id, "voice")
     file_io = await msg.bot.download_file(file.file_path)
     content = file_io.read()
 
     await react(msg, "👀")
 
     text = await transcribe(content)
+    if held:
+        held.fill(text)
     if text is None:
         await msg.answer("🎤 Голосовые не настроены (OPENAI_API_KEY).")
         return
@@ -1271,6 +1277,7 @@ async def handle_photo(msg: Message, user_id: str = "") -> None:
     from core.list_manager import pending_set
     from nexus.handlers import atelier_photo
 
+    inbox.take(msg, user_id, "caption", msg.caption or "")
     photo = msg.photo[-1]
     if atelier_photo.wants_atelier(msg.caption):
         await react(msg, "👀")
@@ -1649,6 +1656,16 @@ async def main() -> None:
             misfire_grace_time=3600,      # старт бота дольше секунды не должен съесть первый запуск
             id="obraz_rates",
             replace_existing=True,
+        )
+        # Расход на модели за месяц: одно предупреждение, когда дошёл до порога (#552)
+        from core.llm_budget import check_and_warn
+        nexus_scheduler.add_job(
+            check_and_warn,
+            trigger=CronTrigger(minute=20),
+            id="llm_budget_warning",
+            replace_existing=True,
+            max_instances=1,
+            coalesce=True,
         )
         # 🗒️ Списки: клон повторяющихся покупок — ежедневно 00:00 UTC (03:00 МСК)
         from core.list_manager import clone_recurring

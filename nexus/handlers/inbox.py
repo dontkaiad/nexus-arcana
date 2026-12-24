@@ -1,0 +1,152 @@
+"""The one way into the inbox of thoughts (#552, step B): typed text, voice, a photo caption and a forward.
+
+It writes beside the old path and answers nothing. Off unless NEXUS_INBOX is set. The write runs in the background and a
+failure of it is only logged (the class of the error, never the words), so the bot replies as before and no later.
+
+Not a new thought: a command, a reply to a bot message, an answer to an open question of the bot (gates G1-G4, G7, G8 of
+docs/specs/NEXUS_ENTRY.md). The same test is used for typed and spoken words. Forwards and captions are marked as someone
+else's words.
+"""
+from __future__ import annotations
+
+import asyncio
+import logging
+import os
+from datetime import datetime, timezone
+from typing import Optional
+
+logger = logging.getLogger("nexus.inbox")
+
+MAX_LINKS = 5
+_tasks: set = set()
+
+
+def enabled() -> bool:
+    return os.environ.get("NEXUS_INBOX", "").strip().lower() in ("1", "true", "on", "yes")
+
+
+def _question_open(uid: int, words: str) -> bool:
+    """Reads the pending states of the gates and changes none of them."""
+    from core import pending_kv
+    from core.list_manager import pending_get
+    from nexus.handlers import finance, tasks
+
+    budget = finance._budget_get(uid)
+    if budget and (budget.get("plan") or budget.get("state") in ("collecting", "adjusting", "awaiting_debt_strategy")):
+        if not (budget.get("plan") and finance._is_other_domain_command(words)):
+            return True
+    windfall = pending_kv.get(uid, finance._PK_WINDFALL, ttl=1800)
+    if (windfall and windfall.get("mode") == "split") or pending_kv.get(uid, finance._PK_LIMIT, ttl=600):
+        return True
+    listed = pending_get(uid)
+    if listed and listed.get("action") not in ("list_select", "list_remain_select"):
+        return True
+    return bool(tasks._pending_has(uid))
+
+
+def _is_reply_to_bot(msg) -> bool:
+    replied = getattr(msg, "reply_to_message", None)
+    return bool(replied and replied.from_user and replied.from_user.is_bot)
+
+
+def _links_of(msg, words: str, source: str) -> list:
+    from core.link_preview import find_urls
+    urls = find_urls(words)
+    # a link hidden under a word (usual in forwards); a voice message has none
+    if source != "voice":
+        for e in (getattr(msg, "entities", None) or getattr(msg, "caption_entities", None) or []):
+            url = getattr(e, "url", None)
+            if getattr(e, "type", "") == "text_link" and url and url not in urls:
+                urls.append(url)
+    return urls[:MAX_LINKS]
+
+
+class _Part:
+    """One message on its way in. `fill` gives the words of a voice message once they are known."""
+
+    def __init__(self, msg, user_id: str, source: str):
+        self.msg, self.user_id = msg, user_id
+        self.source = source
+        self.foreign = bool(getattr(msg, "forward_origin", None)) or source == "caption"
+        if getattr(msg, "forward_origin", None):
+            self.source = "forward"
+        self._last: Optional[asyncio.Task] = None
+
+    def _spawn(self, coro_factory) -> None:
+        previous = self._last
+
+        async def run():
+            if previous is not None:
+                await previous
+            try:
+                await coro_factory()
+            except Exception as e:  # noqa: BLE001 — the inbox never breaks the reply
+                logger.warning("inbox write failed (%s)", type(e).__name__)
+
+        self._last = asyncio.get_running_loop().create_task(run())
+        _tasks.add(self._last)
+        self._last.add_done_callback(_tasks.discard)
+
+    async def _write(self, words: str, links: list) -> None:
+        from nexus.repos import inbox_repo
+        msg = self.msg
+        sent = msg.date if isinstance(msg.date, datetime) else datetime.now(timezone.utc)
+        await inbox_repo.put_part(self.user_id, msg.chat.id, msg.message_id, sent, self.source, self.foreign, words)
+        if links:
+            await self._open(links)
+
+    async def _open(self, urls: list) -> None:
+        from core import link_preview
+        from nexus.repos import inbox_repo
+        found = []
+        for url in urls:
+            key = link_preview.link_key(url)
+            seen = await inbox_repo.seen_link(self.user_id, key)
+            if seen is not None:
+                found.append({"url": url, "key": key, "repeat_of": seen})
+            else:
+                found.append((await link_preview.preview(url)).as_dict())
+        await inbox_repo.add_links(self.user_id, self.msg.chat.id, self.msg.message_id, found)
+
+    def accept(self, words: str) -> None:
+        if words.startswith("/") or _question_open(self.msg.from_user.id, words):
+            return
+        links = _links_of(self.msg, words, self.source)
+        self._spawn(lambda: self._write(words, links))
+
+    def hold(self) -> None:
+        """A voice message takes its place before the words are known, so a text sent after it cannot overtake it."""
+        if not _question_open(self.msg.from_user.id, ""):
+            self._spawn(lambda: self._write("", []))
+
+    def fill(self, words: Optional[str]) -> None:
+        try:
+            if words and not _question_open(self.msg.from_user.id, words):
+                self.accept(words)
+                return
+            from nexus.repos import inbox_repo
+            self._spawn(lambda: inbox_repo.drop_empty_part(self.user_id, self.msg.chat.id, self.msg.message_id))
+        except Exception as e:  # noqa: BLE001
+            logger.warning("inbox intake failed (%s)", type(e).__name__)
+
+
+def take(msg, user_id: str, source: str, words: Optional[str] = None) -> Optional[_Part]:
+    """`words` None means they are not known yet (voice). Returns None when the message is not for the inbox."""
+    try:
+        if not enabled() or not user_id or _is_reply_to_bot(msg):
+            return None
+        part = _Part(msg, user_id, source)
+        if words is None:
+            part.hold()
+        elif words.strip():
+            part.accept(words)
+        return part
+    except Exception as e:  # noqa: BLE001
+        logger.warning("inbox intake failed (%s)", type(e).__name__)
+        return None
+
+
+async def drain() -> None:
+    """Waits for the writes in flight (tests)."""
+    while _tasks:
+        await asyncio.gather(*list(_tasks))
