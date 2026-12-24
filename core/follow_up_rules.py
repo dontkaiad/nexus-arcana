@@ -37,13 +37,13 @@ def day_end(first_ring: datetime) -> datetime:
 
 
 def decide(*, phase: str, meeting: bool, rings: int, first_ring: datetime, last_ring: datetime,
-           now: datetime) -> str:
+           now: datetime, limit: int = MAX_RINGS) -> str:
     """→ 'wait' | 'ring' | 'ask_happened' | 'end_day' для дела без ответа."""
     if phase != "open":
         return "wait"
     if now >= day_end(first_ring):
         return "end_day"
-    if is_quiet(now) or rings >= MAX_RINGS or now - last_ring < REPEAT_AFTER:
+    if is_quiet(now) or rings >= limit or now - last_ring < REPEAT_AFTER:
         return "wait"
     if meeting:
         return "ask_happened" if rings == 1 else "wait"

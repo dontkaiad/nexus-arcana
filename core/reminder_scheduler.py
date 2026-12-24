@@ -243,6 +243,10 @@ class ReminderAdapter:
         """The record lost its dates after the job was set (by another process): nothing to send."""
         return False
 
+    async def current_tz(self, tg_id: int) -> Optional[int]:
+        """Пояс владельца сейчас; None — не знаем, нитка живёт в поясе постановки."""
+        return None
+
     async def on_fire(self, item_id: str) -> None:
         """Хук при срабатывании напоминания (Nexus: статус «In progress»)."""
 

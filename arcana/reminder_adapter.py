@@ -91,6 +91,10 @@ class ArcanaReminderAdapter(ReminderAdapter):
         from arcana.handlers.work_reminder_kb import _pending_set
         _pending_set(tg_id, item_id, title)
 
+    async def current_tz(self, tg_id: int):
+        from core.shared_handlers import get_user_tz
+        return int(await get_user_tz(tg_id))
+
     async def get(self, item_id: str):
         return await _repo().find_by_id(item_id)
 

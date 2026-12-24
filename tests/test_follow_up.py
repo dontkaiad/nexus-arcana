@@ -296,3 +296,57 @@ def test_each_bot_implements_every_answer():
     for cls in (ArcanaReminderAdapter, type(tasks._flow.adapter)):
         for name in ("complete", "snooze", "move", "archive", "ask_time"):
             assert getattr(cls, name) is not getattr(ReminderAdapter, name), (cls.__name__, name)
+
+
+# ── находки симулятора (tests/reminder_sim.py) ───────────────────────────────
+async def test_a_timezone_change_keeps_the_night_quiet(world):
+    world.store.add("1", "полить цветы", reminder=wall(at(19, 20)))
+    await world.ring("1", at(19, 20))
+
+    async def east(tg_id):
+        return 9
+
+    world.store.current_tz = east                    # в новом поясе уже 03:30 ночи
+    await world.tick(at(19, 21, 30))
+    assert world.chat.rings == 1
+    assert follow_up.get_thread("fake", "1")["tz"] == 9
+
+
+async def test_an_undeletable_old_message_loses_its_buttons(world):
+    world.store.add("1", "полить цветы", reminder=wall(at(19, 12)))
+    await world.ring("1", at(19, 12))
+
+    async def too_old(chat_id, message_id):
+        raise TimeoutError("message can't be deleted")
+
+    async def strip(chat_id, message_id, reply_markup=None):
+        world.chat.messages[message_id] = (world.chat.messages[message_id][0], reply_markup)
+
+    world.chat.delete_message, world.chat.edit_message_reply_markup = too_old, strip
+    await world.ring("1", at(22, 12))
+    assert [kb is not None for _, kb in world.chat.messages.values()] == [False, True]
+
+
+async def test_a_deadline_later_today_counts_into_the_three_rings(world):
+    world.store.add("1", "позвонить мастеру", reminder=wall(at(19, 12)), deadline=wall(at(19, 19, 30)))
+    await world.ring("1", at(19, 12))
+    for moment in (at(19, 13), at(19, 14, 30), at(19, 19, 1)):
+        await world.tick(moment)
+    await world.ring("1", at(19, 19, 30), deadline=True)
+    for moment in (at(19, 20, 31), at(19, 21, 50)):
+        await world.tick(moment)
+    assert world.chat.rings == 3
+
+
+async def test_a_forgotten_thread_leaves_no_live_buttons(world):
+    world.store.add("1", "разобрать полку", reminder=wall(at(1, 12)))
+    await world.ring("1", at(1, 12))
+    await world.tick(at(12, 12))
+    assert world.chat.buttons() == [] and "осталось в списке" in world.chat.texts()[0]
+
+
+async def test_done_on_an_old_message_still_closes_the_open_task(world):
+    world.store.add("1", "разобрать полку", reminder=wall(at(1, 12)))
+    assert await world.press("done", "1", at(12, 12)) == "✅ Отметила"
+    assert world.store.items["1"]["status"] == "done"
+    assert await world.press("done", "1", at(12, 13)) == "Это уже закрыто"

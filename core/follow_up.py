@@ -19,6 +19,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, List, Optional
 
 from aiogram import F, Router
+from aiogram.exceptions import TelegramBadRequest
 from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup
 
 from core import follow_up_rules as rules
@@ -29,6 +30,7 @@ logger = logging.getLogger("core.follow_up")
 DB_PATH = data_db_path("follow_up.db")
 CLOSED = frozenset({"done", "archived"})
 _STALE_DAYS = 7
+_CARD_DAYS = 45      # карточка живёт дольше нитки: по ней снимают кнопки с прежнего сообщения
 
 
 # ── хранилище ───────────────────────────────────────────────────────────────
@@ -37,6 +39,8 @@ def _db() -> sqlite3.Connection:
     con.execute("CREATE TABLE IF NOT EXISTS thread (bot TEXT, item_id TEXT, data TEXT, PRIMARY KEY (bot, item_id))")
     con.execute("CREATE TABLE IF NOT EXISTS card (card_id TEXT PRIMARY KEY, bot TEXT, data TEXT, ts REAL)")
     con.execute("CREATE TABLE IF NOT EXISTS journal (ts REAL, bot TEXT, item_id TEXT, event TEXT)")
+    con.execute("CREATE TABLE IF NOT EXISTS stale (bot TEXT, chat_id INTEGER, message_id INTEGER, ts REAL, "
+                "PRIMARY KEY (bot, chat_id, message_id))")
     return con
 
 
@@ -75,7 +79,7 @@ def get_card(card_id: str) -> Optional[dict]:
 def put_card(bot: str, card: dict) -> None:
     _query("INSERT OR REPLACE INTO card (card_id, bot, data, ts) VALUES (?,?,?,?)",
            (card["card_id"], bot, json.dumps(card, ensure_ascii=False), time.time()))
-    _query("DELETE FROM card WHERE ts < ?", (time.time() - _STALE_DAYS * 86400,))
+    _query("DELETE FROM card WHERE ts < ?", (time.time() - _CARD_DAYS * 86400,))
 
 
 def log(bot: str, item_id: str, event: str) -> None:
@@ -83,7 +87,7 @@ def log(bot: str, item_id: str, event: str) -> None:
 
 
 def reset() -> None:
-    for table in ("thread", "card", "journal"):
+    for table in ("thread", "card", "journal", "stale"):
         _query(f"DELETE FROM {table}")
 
 
@@ -195,7 +199,38 @@ async def _retire(flow, name: str, item_ids: set) -> None:
             try:
                 await flow.bot.delete_message(int(chat_id), message_id)
             except Exception as e:
+                # Не удалилось (старше 48 часов, сеть): хотя бы снимаем кнопки, чтобы живым было одно сообщение.
                 logger.info("delete %s/%s failed: %s", chat_id, message_id, type(e).__name__)
+                await _disarm(flow, name, int(chat_id), message_id)
+
+
+async def _disarm(flow, name: str, chat_id: int, message_id: int) -> None:
+    """Снять кнопки с прежнего сообщения. Не вышло из-за сети — повторит ``tick``."""
+    try:
+        await flow.bot.edit_message_reply_markup(chat_id=chat_id, message_id=message_id, reply_markup=None)
+    except TelegramBadRequest:                            # сообщения уже нет или кнопок на нём нет
+        pass
+    except Exception as e:
+        logger.info("disarm %s/%s failed: %s", chat_id, message_id, type(e).__name__)
+        _query("INSERT OR REPLACE INTO stale (bot, chat_id, message_id, ts) VALUES (?,?,?,?)",
+               (name, chat_id, message_id, time.time()))
+        return
+    _query("DELETE FROM stale WHERE bot=? AND chat_id=? AND message_id=?", (name, chat_id, message_id))
+
+
+def _rezone(thread: dict, tz_offset: int) -> None:
+    """Пояс сменился: настенное время нитки переводится в новый (момент тот же)."""
+    shift = tz_offset - thread["tz"]
+    if not shift:
+        return
+    if "T" in thread["anchor"]:
+        moved = datetime.fromisoformat(thread["anchor"][:16]) + timedelta(hours=shift)
+        thread["anchor"] = moved.strftime("%Y-%m-%dT%H:%M")
+    zone = timezone(timedelta(hours=tz_offset))
+    for key in ("first", "last"):
+        thread[key] = datetime.fromisoformat(thread[key]).astimezone(zone).isoformat()
+    thread["day"] = thread["first"][:10]
+    thread["tz"] = tz_offset
 
 
 def _now(tz_offset: int, now: Optional[datetime] = None) -> datetime:
@@ -314,10 +349,16 @@ async def tick(flow, now: Optional[datetime] = None) -> None:
     if not flow.ready:
         return
     name, ad = flow.adapter.name, flow.adapter
+    for chat_id, message_id in _query("SELECT chat_id, message_id FROM stale WHERE bot=?", (name,)):
+        await _disarm(flow, name, chat_id, message_id)
     due: dict = {}                                       # чаты владельца → [(нитка, действие)]
     idle: dict = {}
     for t in threads(name):
         try:
+            zone = await ad.current_tz(t["targets"][0])
+            if zone is not None and zone != t["tz"]:
+                _rezone(t, zone)
+                put_thread(name, t)
             at = _now(t["tz"], now)
             raw = await ad.get(t["id"])
             shown = html.escape(t["title"], quote=False)
@@ -331,11 +372,16 @@ async def tick(flow, now: Optional[datetime] = None) -> None:
                 await _close(flow, t, f"⏰ {shown} — перенесено на {rules.when_words(current, at.date())}", "elsewhere")
                 continue
             if at - datetime.fromisoformat(t["last"]) > timedelta(days=_STALE_DAYS):
-                drop_thread(name, t["id"])
+                # забываем — и кнопки снимаем, иначе они потом врут «уже закрыто»
+                await _close(flow, t, f"🕸 {shown} — без ответа неделю, осталось в списке", "stale")
                 continue
             if await ad.is_muted(raw, t["tz"]):
                 continue
-            action = rules.decide(phase=t["phase"], meeting=t["meeting"], rings=t["rings"],
+            # дедлайн сегодня ещё впереди — это тоже звонок, место под него оставляем (всего не больше трёх в день)
+            ahead = (not t["deadline"] and "T" in item.deadline_wall
+                     and at.strftime("%Y-%m-%dT%H:%M") < item.deadline_wall[:16] <= at.strftime("%Y-%m-%dT23:59"))
+            limit = rules.MAX_RINGS - 1 if ahead else rules.MAX_RINGS
+            action = rules.decide(limit=limit, phase=t["phase"], meeting=t["meeting"], rings=t["rings"],
                                   first_ring=datetime.fromisoformat(t["first"]),
                                   last_ring=datetime.fromisoformat(t["last"]), now=at)
             key = tuple(t["targets"])
@@ -343,7 +389,7 @@ async def tick(flow, now: Optional[datetime] = None) -> None:
                 await _end_day(flow, t, item, at)
             elif action in ("ring", "ask_happened"):
                 due.setdefault(key, []).append((t, action))
-            elif (t["phase"] == "open" and not t["meeting"] and t["rings"] < rules.MAX_RINGS
+            elif (t["phase"] == "open" and not t["meeting"] and t["rings"] < limit
                   and not rules.is_quiet(at) and at - datetime.fromisoformat(t["last"]) >= timedelta(minutes=30)):
                 idle.setdefault(key, []).append(t)
         except Exception as e:
@@ -361,8 +407,16 @@ async def press(flow, *, act: str, item_id: str, tg_id: int, chat_id: int, tz_of
     name, ad = flow.adapter.name, flow.adapter
     at = _now(tz_offset, now)
     thread = get_thread(name, item_id)
-    if not thread:
-        return "Это уже закрыто"
+    if not thread:                                       # нитки нет (старое сообщение): смотрим на само дело
+        raw = await ad.get(item_id)
+        if raw is None or ad.status_of(raw).strip().lower() in CLOSED:
+            return "Это уже закрыто"
+        if act != "done":
+            return "Это старое сообщение — напиши, что сделать с делом"
+        item = ad.to_item(raw, tz_offset)
+        await ad.complete(item_id, item.title, tg_id=tg_id, chat_id=chat_id, tz_offset=tz_offset)
+        log(name, item_id, "done")
+        return "✅ Отметила"
     title = html.escape(thread["title"], quote=False)
     if act in ("no", "wip"):                             # «в процессе» — статус уже стоит, вопрос тот же: когда
         await _set_entry(flow, thread, "menu")

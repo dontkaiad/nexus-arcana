@@ -353,6 +353,9 @@ class _NexusReminderAdapter(ReminderAdapter):
     async def get(self, task_id: str):
         return await _repo.retrieve_page(task_id)
 
+    async def current_tz(self, tg_id: int):
+        return await _get_user_tz(tg_id)
+
     async def is_muted(self, raw, tz_offset: int) -> bool:
         # Уход за котами: в период ухода напоминания задач ситтера владельцу молчат
         # (задачу ведёт ситтер; о просрочке предупредит core.care.send_overdue_alerts).
