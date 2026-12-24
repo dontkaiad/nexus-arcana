@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import subprocess
-from datetime import date, timedelta
+from datetime import date, datetime, time, timedelta
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
@@ -21,6 +21,12 @@ from core.repos import pg_obraz_care_repo as care
 from core.repos import pg_obraz_repo as repo
 from miniapp.backend.routes import today_modules as route
 from tests._atelier_fake import OWNER, READ, WRITE, FakeAtelier
+
+def _at(clock: str) -> datetime:
+    """This moment of her day, today."""
+    hour, minute = map(int, clock.split(":"))
+    return datetime.combine(date.today(), time(hour, minute))
+
 
 LOGIC = Path(__file__).resolve().parents[1] / "miniapp/frontend/src/atelier/logic.js"
 DAY = date(2026, 12, 6)                              # a first Sunday: weekly and monthly fall on it
@@ -122,7 +128,7 @@ async def test_the_route_opens_the_part_of_the_day_and_a_silent_module_is_424(fa
     atelier.set_gateway(ApiAtelier("http://atelier.test", READ, WRITE, OWNER, transport=fake.transport))
     with patch.object(route, "get_user_id", AsyncMock(return_value=OWNER)), \
          patch.object(route, "today_user_tz", AsyncMock(return_value=(date.today(), 3))), \
-         patch.object(route, "_now_hour", return_value=19):
+         patch.object(route.care_day, "local_now", return_value=_at("19:00")):
         shown = await route.today_modules(1)
         assert shown["part"] == "evening" and [m["title"] for m in shown["modules"]] == ["Уход"]
         body = route.ActBody(item_id=f"routine-{routine}", step_id="1", action="done", day=date.today(), key="test-key-0001")
@@ -139,3 +145,29 @@ async def test_no_care_today_means_no_card(tmp_path):
          patch.object(route, "today_user_tz", AsyncMock(return_value=(date.today(), 3))):
         assert (await route.today_modules(1))["modules"] == []
     atelier.set_gateway(None)
+
+
+@pytest.mark.parametrize("clock,back,part", [("23:59", 0, "evening"), ("00:30", 1, "evening"), ("03:59", 1, "evening"),
+                                             ("04:00", 0, "morning")])
+async def test_until_the_night_ends_the_care_is_of_the_evening_before(routine, clock, back, part):
+    atelier.set_gateway(LocalAtelier())
+    day = date.today() - timedelta(days=back)
+    with patch.object(route, "get_user_id", AsyncMock(return_value=OWNER)), \
+         patch.object(route, "today_user_tz", AsyncMock(return_value=(date.today(), 3))), \
+         patch.object(route.care_day, "local_now", return_value=_at(clock)):
+        shown = await route.today_modules(1)
+        assert (shown["day"], shown["part"]) == (day.isoformat(), part)
+        await route.today_module_act("atelier", route.ActBody(item_id=f"routine-{routine}", step_id="1", action="done",
+                                                              day=shown["day"], key="test-key-0001"), 1)
+    assert [m["done_on"] for m in care.list_marks(OWNER, day, day)] == [day.isoformat()]
+
+
+@pytest.mark.parametrize("clock,back", [("23:59", 0), ("00:30", 1), ("03:59", 1), ("04:00", 0)])
+async def test_the_atelier_screen_gets_the_same_care_day(clock, back):
+    from miniapp.backend.routes import obraz
+    with patch.object(obraz, "today_user_tz", AsyncMock(return_value=(date.today(), 3))), \
+         patch("miniapp.backend.routes.weather.weather_without_tip", AsyncMock(return_value=None)), \
+         patch.object(obraz.care_day, "local_now", return_value=_at(clock)):
+        got = await obraz.today_context(OWNER, 1)
+    assert got["today"] == date.today().isoformat()                # tasks, weather and the look keep the calendar day
+    assert got["care_day"] == (date.today() - timedelta(days=back)).isoformat()

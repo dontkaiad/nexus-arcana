@@ -352,7 +352,8 @@ export default function Today({ data, changed, onOpen }) {
           <div className="only-wide"><NextBuy summary={data.summary} /></div>
         </div>
         <div className="today-col">
-          <Care key={day} routines={data.routines} items={data.items} now={day} changed={changed} />
+          {ctx === undefined ? null                    /* a tick must not land on the wrong day while asking */
+            : <Care key={ctx?.care_day || day} routines={data.routines} items={data.items} now={ctx?.care_day || day} changed={changed} />}
           <div className="only-narrow"><NextBuy summary={data.summary} /></div>
         </div>
       </div>

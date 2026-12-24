@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from datetime import date, datetime, timedelta, timezone
+from datetime import date
 from typing import Any, Dict, Literal
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from core import atelier
+from core.atelier import care_day
 from core.user_manager import get_user_id
 from miniapp.backend._helpers import today_user_tz
 from miniapp.backend.auth import current_user_id
@@ -22,19 +23,12 @@ MODULES = {"atelier": {"title": "Уход", "link_title": "Ателье", "gatew
 _SILENT = 424                                  # the server is alive, the module is not: the tick waits in the queue
 
 
-def part_of(hour: int) -> str:
-    """The part of the day that is open now; the small hours still show the morning of the new day."""
-    return "morning" if hour < 11 else "day" if hour < 17 else "evening"
-
-
-def _now_hour(tz_offset: int) -> int:
-    return (datetime.now(timezone.utc) + timedelta(hours=tz_offset)).hour
-
-
 @router.get("/today/modules")
 async def today_modules(tg_id: int = Depends(current_user_id)) -> Dict[str, Any]:
     user_id = (await get_user_id(tg_id)) or ""
-    day, tz_offset = await today_user_tz(tg_id)
+    _, tz_offset = await today_user_tz(tg_id)
+    now = care_day.local_now(tz_offset)
+    day = care_day.care_date(now)               # before the night ends this is yesterday, its evening open
     modules = []
     for code, module in MODULES.items():
         try:
@@ -44,7 +38,7 @@ async def today_modules(tg_id: int = Depends(current_user_id)) -> Dict[str, Any]
             piece = {"available": False, "generated_at": None, "url": None, "items": []}
         if piece["items"] or not piece["available"]:
             modules.append({"module": code, "title": module["title"], "link_title": module["link_title"], **piece})
-    return {"day": day.isoformat(), "part": part_of(_now_hour(tz_offset)), "modules": modules}
+    return {"day": day.isoformat(), "part": care_day.part_of(now.hour), "modules": modules}
 
 
 class ActBody(BaseModel):
