@@ -19,8 +19,11 @@ from __future__ import annotations
 
 from typing import Optional
 
-from core.date_extract import dt_to_local_wall, wall_to_aware
+from core.date_extract import day_words, dt_to_local_wall, wall_to_aware
 from core.reminder_scheduler import ReminderAdapter, ReminderItem, ReminderScheduler
+
+
+_PRAISE = ("💅 Готово!", "✨ Красиво.", "🔥 Есть!")
 
 
 def work_deadline_wall(deadline_dt, tz_offset: int) -> str:
@@ -44,6 +47,49 @@ class ArcanaReminderAdapter(ReminderAdapter):
 
     def is_cleared(self, raw) -> bool:
         return not (raw.reminder_dt or raw.deadline_dt)
+
+    async def complete(self, item_id: str, title: str, *, tg_id: int, chat_id: int, tz_offset: int) -> str:
+        import html
+        import random
+        from datetime import date, datetime, timedelta, timezone
+
+        from arcana.work_cycle import complete_recurring_work
+        shown = html.escape(title, quote=False)
+        work = await _repo().find_by_id(item_id)
+        if work and work.repeat and work.repeat != "Нет":
+            _, nxt = await complete_recurring_work(item_id, work, title, tz_offset=tz_offset, chat_id=chat_id,
+                                                   tg_id=tg_id)
+            today = datetime.now(timezone(timedelta(hours=tz_offset))).date()
+            tail = f" Следующий раз: {day_words(date.fromisoformat(nxt[:10]), today)}." if nxt else ""
+            return f"✅ {shown} — сделано.{tail}"
+        await _repo().mark_done(item_id)
+        arcana_reminder_flow.remove_jobs(item_id)
+        return f"✅ {shown} — сделано. {random.choice(_PRAISE)}"
+
+    async def snooze(self, item_id: str, title: str, wall: str, *, tg_id: int, chat_id: int,
+                     tz_offset: int) -> str:
+        from core.user_manager import get_tg_ids_for_user, get_user_id
+        recipients = await get_tg_ids_for_user(await get_user_id(tg_id) or "")
+        await arcana_reminder_flow.schedule_reminder(chat_id=chat_id, title=title, reminder_dt=wall,
+                                                     page_id=item_id, tz_offset=tz_offset,
+                                                     recipients=recipients or None)
+        await _repo().reschedule_cycle(item_id, reminder=wall_to_aware(wall, int(tz_offset)))
+        return ""
+
+    async def move(self, item: ReminderItem, reminder_wall: Optional[str], deadline_wall: Optional[str],
+                   tz_offset: int) -> None:
+        await _repo().reschedule_cycle(
+            item.id,
+            deadline=wall_to_aware(deadline_wall, int(tz_offset)) if deadline_wall else None,
+            reminder=wall_to_aware(reminder_wall, int(tz_offset)) if reminder_wall else None,
+        )
+
+    async def archive(self, item_id: str) -> None:
+        await _repo().set_status(item_id, "archived")
+
+    def ask_time(self, tg_id: int, item_id: str, title: str) -> None:
+        from arcana.handlers.work_reminder_kb import _pending_set
+        _pending_set(tg_id, item_id, title)
 
     async def get(self, item_id: str):
         return await _repo().find_by_id(item_id)

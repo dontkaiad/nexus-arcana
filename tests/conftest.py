@@ -281,6 +281,16 @@ def pytest_sessionfinish(session, exitstatus):
 
 
 @pytest.fixture(autouse=True)
+def _clean_follow_up():
+    """Unanswered reminders live in SQLite (core/follow_up.py): a thread of one test must not ring in the next one."""
+    yield
+    import sys
+    module = sys.modules.get("core.follow_up")
+    if module:
+        module.reset()
+
+
+@pytest.fixture(autouse=True)
 def _clean_budget_tables():
     """The budget plan and the codeword dictionary live in tables (#421): a test that wrote a line must not leak it into the next test, which reads the plan
     of every owner when it asks with an empty user_id. Only when the test imported the repo (so the DB is in play)."""

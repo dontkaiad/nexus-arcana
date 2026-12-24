@@ -3,11 +3,12 @@ from __future__ import annotations
 
 import asyncio
 import json
+import random
 from html import escape as _html_escape
 import logging
 import sqlite3 as _sqlite3
 import time as _time
-from datetime import datetime, timezone, timedelta
+from datetime import date, datetime, timezone, timedelta
 from dataclasses import dataclass
 from typing import List, Optional, Tuple
 
@@ -15,6 +16,8 @@ from aiogram import Router, F, Bot
 from aiogram.filters import BaseFilter
 from aiogram.types import Message, CallbackQuery, InlineKeyboardMarkup, InlineKeyboardButton
 from core.task_categories import resolve_task_category  # noqa: F401  (бот и тесты берут отсюда)
+from core.date_extract import day_words
+from core.follow_up_rules import wall_from_reply, when_words
 from core.claude_client import ask_claude
 from core.props import _title, _select, _date, _status, _relation, _text, _number, _checkbox
 from core import care as _care
@@ -292,23 +295,57 @@ class _NexusReminderAdapter(ReminderAdapter):
     ask_reminder = "Сделано?"
     ask_deadline = "Сделал?"
 
-    def reminder_kb(self, task_id: str) -> InlineKeyboardMarkup:
-        return InlineKeyboardMarkup(inline_keyboard=[
-            [
-                InlineKeyboardButton(text="✅ Сделано!", callback_data=f"task_complete_{task_id}"),
-                cancel_button("❌ Не сделал", f"task_failed_{task_id}"),
-            ],
-            [InlineKeyboardButton(text="⏳ В процессе", callback_data=f"task_wip_{task_id}")],
-        ])
+    async def complete(self, task_id: str, title: str, *, tg_id: int, chat_id: int, tz_offset: int) -> str:
+        import html
+        shown = html.escape(title, quote=False)
+        task = await _repo.retrieve_page(task_id)
+        await delete_task_reminder(task_id)
+        if is_recurring_task(task):
+            res = await complete_recurring_task(task_id, task, task.repeat, title, uid=tg_id, chat_id=chat_id,
+                                                tz_offset=tz_offset, source="bot")
+            nxt = f" Следующий раз: {day_words(date.fromisoformat(res.next_date[:10]), _now(tg_id).date())}." if res.next_date else ""
+            return f"✅ {shown} — сделано.{nxt}"
+        if not await _repo.set_status(task_id, "Done"):
+            raise RuntimeError("status not saved")
+        _remove_task_jobs(task_id)
+        streak = await _update_streak_line(tg_id, task_id)
+        return f"✅ {shown} — сделано. {random.choice(_DONE_PHRASES)}{streak}"
 
-    def deadline_kb(self, task_id: str) -> InlineKeyboardMarkup:
-        return InlineKeyboardMarkup(inline_keyboard=[
-            [
-                InlineKeyboardButton(text="✅ Выполнено!", callback_data=f"task_complete_{task_id}"),
-                InlineKeyboardButton(text="⏳ Отложить", callback_data=f"task_reschedule_{task_id}"),
-            ],
-            [InlineKeyboardButton(text="🔧 В процессе", callback_data=f"task_wip_{task_id}")],
-        ])
+    async def snooze(self, task_id: str, title: str, wall: str, *, tg_id: int, chat_id: int,
+                     tz_offset: int) -> str:
+        await delete_task_reminder(task_id)
+        shifted = await _reschedule_reminder_with_deadline(chat_id, task_id, title, wall, tz_offset)
+        if shifted is None:
+            await _schedule_reminder(chat_id, title, wall, task_id, tz_offset)
+            await _update_notion_on_reschedule(task_id, wall, tz_offset)
+            return ""
+        return shifted
+
+    async def move(self, item: ReminderItem, reminder_wall: Optional[str], deadline_wall: Optional[str],
+                   tz_offset: int) -> None:
+        props: dict = {"Статус": _status("Not started")}
+        if reminder_wall:
+            props["Напоминание"] = _date_with_tz(reminder_wall, tz_offset)
+        if deadline_wall:
+            props["Дедлайн"] = _date_with_tz(deadline_wall, tz_offset)
+        await _repo.set_props(item.id, props)
+
+    async def archive(self, task_id: str) -> None:
+        await delete_task_reminder(task_id)
+        await _repo.set_archived(task_id)
+
+    def ask_time(self, tg_id: int, task_id: str, title: str) -> None:
+        _pending_set(tg_id, {"task_id": task_id, "action": "reschedule", "title": title})
+
+    async def keeps_its_time(self, raw) -> bool:
+        from core.booking.repo import get_booking_by_link
+        from core.booking.tables import BLOCKING_BOOKING_STATUSES
+        try:
+            booking = await asyncio.to_thread(get_booking_by_link, task_id=int(raw.id))
+        except Exception as e:
+            logger.warning("keeps_its_time: %s", type(e).__name__)
+            return True                                  # не знаем — не переносим сами
+        return bool(booking) and booking.status in BLOCKING_BOOKING_STATUSES
 
     def now(self) -> datetime:
         return _now()
@@ -436,6 +473,14 @@ def _ensure_datetime(iso: str, default_time: str = "09:00") -> str:
 
 
 from core.date_extract import to_local_wall as _to_local_wall  # noqa: E402  общий код Nexus/Arcana (#143, #267)
+
+
+def _say(value: str, uid: int = 0) -> str:
+    """Дата словами («завтра в 10:00», «19 декабря»); не дата — как есть."""
+    try:
+        return when_words(value, _now(uid).date())
+    except (ValueError, TypeError):
+        return value
 
 
 def _format_task_dates(
@@ -942,7 +987,7 @@ async def handle_last_task_clarify(
             else:
                 update_props["Напоминание"] = _date_with_tz(dt_str, tz_offset)
                 reschedule_reminder = (dt_str, page_id)
-                response_text = f"🔔 Напоминание: {run_dt.strftime('%d.%m в %H:%M')}"
+                response_text = f"🔔 Напоминание: {_say(dt_str)}"
 
     # ── Дедлайн ──────────────────────────────────────────────────────────────────
     elif _CLARIFY_DEADLINE_RE.search(text):
@@ -1501,7 +1546,7 @@ async def handle_task_parsed(message: Message, data: dict, original_text: str = 
             data["deadline"] = None  # сброс неверного дедлайна от Claude
             if has_remind:
                 # reminder уже известен — сразу спрашиваем только дедлайн
-                reminder_display = relative_time.replace("T", " ")
+                reminder_display = _say(relative_time)
                 msg = await message.answer(
                     f"📌 <b>{data.get('title')}</b>\n"
                     f"🏷 {data.get('category', '?')} · {_priority_display(data.get('priority'))}\n"
@@ -1559,7 +1604,7 @@ async def handle_task_parsed(message: Message, data: dict, original_text: str = 
             await _do_save_task(message, data, chat_id=message.chat.id, uid=uid)
             return
 
-        reminder_display = data["reminder_time"].replace("T", " ")
+        reminder_display = _say(data["reminder_time"])
         msg = await message.answer(
             f"📌 <b>{data.get('title')}</b>\n"
             f"🏷 {data.get('category', '?')} · {_priority_display(data.get('priority'))}\n"
@@ -1597,7 +1642,7 @@ async def handle_task_parsed(message: Message, data: dict, original_text: str = 
             data["_awaiting_reminder_time"] = True
             _pending_set(uid, data)
             return
-        reminder_display = data["reminder_time"].replace("T", " ")
+        reminder_display = _say(data["reminder_time"])
         msg = await message.answer(
             f"📌 <b>{data.get('title')}</b>\n"
             f"🏷 {data.get('category', '?')} · {_priority_display(data.get('priority'))}\n"
@@ -1653,8 +1698,8 @@ async def handle_task_parsed(message: Message, data: dict, original_text: str = 
 async def _show_task_confirm(message: Message, pending: dict, uid: int) -> None:
     """Показать карточку подтверждения задачи (редактируем старое сообщение)."""
     is_practice_cat = pending.get("category", "") in PRACTICE_CATEGORIES
-    deadline_display = (pending.get("deadline") or "не указана").replace("T", " ")
-    reminder_display = (pending.get("reminder_time") or "нет").replace("T", " ")
+    deadline_display = _say(pending.get("deadline") or "не указана")
+    reminder_display = _say(pending.get("reminder_time") or "нет")
     note_val = (pending.get("note") or "").strip()
     note_line = f"📝 Заметка: {note_val}\n" if note_val else ""
     duration_line = f"⏱ Длительность: {format_duration(pending['duration_min'])}\n" if pending.get("duration_min") else ""
@@ -2048,7 +2093,7 @@ async def task_deadline_choice(call: CallbackQuery) -> None:
 
     # Поток "без напомни": после дедлайна → спросить когда напомнить
     if then_ask_remind:
-        deadline_display = (d.get("deadline") or "без даты").replace("T", " ")
+        deadline_display = _say(d.get("deadline") or "без даты")
         msg = await call.message.answer(
             f"📌 <b>{d.get('title')}</b>\n"
             f"🏷 {d.get('category', '?')} · {_priority_display(d.get('priority'))}\n"
@@ -2539,10 +2584,9 @@ def _deadline_shift_for_reminder(page, tz_offset: int, new_reminder: str, old_re
         return None
 
 
-def _reminder_shift_line(mv: "_DeadlineMove") -> str:
+def _reminder_shift_line(mv: "_DeadlineMove", title: str) -> str:
     """«✅ Напоминание → … · 📌 Дедлайн → …» (+ « · 🗓 Бронь тоже перенесена»)."""
-    rem = (mv.new_rem or "").replace("T", " ")
-    line = f"✅ Напоминание → {rem} · 📌 Дедлайн → {mv.new_iso.replace('T', ' ')}"
+    line = f"✅ {_html_escape(title, quote=False)}: напомню {_say(mv.new_rem or '')}, дедлайн {_say(mv.new_iso)}"
     if mv.booking_moved:
         line += " · 🗓 Бронь тоже перенесена"
     if mv.notify_warn:
@@ -2574,7 +2618,7 @@ async def _reschedule_reminder_with_deadline(chat_id: int, task_id: str, title: 
         await delete_fired_reminder(task_id)                  # использована: следующая отложка считает от нового напоминания
     except Exception as e:
         logger.warning("delete_fired_reminder failed for %s: %s", task_id, e)
-    return _reminder_shift_line(mv)
+    return _reminder_shift_line(mv, title)
 
 
 def _is_future_dt(dt_str: str, tz_offset: int) -> bool:
@@ -2697,10 +2741,10 @@ async def handle_reschedule_reminder(message: Message, text: Optional[str] = Non
                 await _update_notion_on_reschedule(task_id, relative, tz_offset)
             _pending_del(uid)
             await react(message, "⚡")
-            await message.answer(shifted or f"✅ Напоминание перенесено на {relative.replace('T', ' ')}")
+            await message.answer(shifted or f"✅ {_html_escape(task_title, quote=False)}: напомню {_say(relative)}")
             return
 
-        reminder_time = await _haiku_parse_reminder_dt(text, tz_offset, tz_label)
+        reminder_time = wall_from_reply(text, tz_offset) or await _haiku_parse_reminder_dt(text, tz_offset, tz_label)
 
         if reminder_time:
             # Anti-loop: перенос в прошлое сработает мгновенно → петля. Переспросить,
@@ -2718,7 +2762,7 @@ async def handle_reschedule_reminder(message: Message, text: Optional[str] = Non
                 await _update_notion_on_reschedule(task_id, reminder_time, tz_offset)
             _pending_del(uid)
             await react(message, "⚡")
-            await message.answer(shifted or f"✅ Напоминание перенесено на {reminder_time.replace('T', ' ')}")
+            await message.answer(shifted or f"✅ {_html_escape(task_title, quote=False)}: напомню {_say(reminder_time)}")
         else:
             await message.answer("❌ Не смог парсить дату. Попробуй ещё раз")
     except Exception as e:
@@ -2793,8 +2837,8 @@ async def _do_save_task(message: Message, data: dict, chat_id: int = None, uid: 
         await _schedule_deadline_check(cid, data["title"], deadline, result, tz_offset,
                                         duration_min=data.get("duration_min"))
 
-    deadline_display = (data.get("deadline") or "без даты").replace("T", " ")
-    reminder_display = (data.get("reminder_time") or "").replace("T", " ")
+    deadline_display = _say(data.get("deadline") or "без даты")
+    reminder_display = _say(data.get("reminder_time") or "")
 
     repeat_line = ""
     _repeat = data.get("repeat") or "Нет"

@@ -11,6 +11,7 @@
 """
 from __future__ import annotations
 
+import html
 import json
 import logging
 import random
@@ -23,6 +24,7 @@ from aiogram.types import CallbackQuery, Message
 
 from arcana.work_cycle import complete_recurring_work  # noqa: F401  (реэкспорт: общий путь бота и Mini App)
 from core.claude_client import ask_claude
+from core.follow_up_rules import wall_from_reply, when_words
 from core.layout import maybe_convert
 
 logger = logging.getLogger("arcana.work_reminder_kb")
@@ -218,8 +220,8 @@ async def handle_work_reschedule_text(message: Message) -> bool:
     tz_offset = await _get_tz(uid)
     text = maybe_convert((message.text or "").strip())
 
-    # Быстрый парсер relative
-    relative = _parse_relative_time(text, tz_offset)
+    # Обычные даты и время разбирает код, модель — для остального
+    relative = _parse_relative_time(text, tz_offset) or wall_from_reply(text, tz_offset)
     if relative:
         return await _do_reschedule(message, uid, work_id, title, relative, tz_offset)
 
@@ -306,6 +308,6 @@ async def _do_reschedule(
         return True
 
     _pending.pop(uid, None)
-    disp = reminder_iso[:16].replace("T", " ")
-    await message.answer(f"✅ Напоминание перенесено на {disp}")
+    today = datetime.now(timezone(timedelta(hours=tz_offset))).date()
+    await message.answer(f"✅ {html.escape(title, quote=False)}: напомню {when_words(reminder_iso[:16], today)}")
     return True

@@ -1,0 +1,298 @@
+"""#492, пункты 3, 4 и 6: живое напоминание. Настоящий движок и правила, придуманные дела, без модели и без PG."""
+from __future__ import annotations
+
+from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
+
+import pytest
+
+from core import follow_up
+from core import follow_up_rules as rules
+from core.reminder_scheduler import ReminderAdapter, ReminderItem, ReminderScheduler
+
+TZ = timezone(timedelta(hours=3))
+CHAT = 111
+
+
+def at(day: int, hh: int, mm: int = 0) -> datetime:
+    return datetime(2026, 12, day, hh, mm, tzinfo=TZ)
+
+
+def wall(moment: datetime) -> str:
+    return moment.strftime("%Y-%m-%dT%H:%M")
+
+
+class Store(ReminderAdapter):
+    name = "fake"
+    ask_reminder = "Сделано?"
+    ask_deadline = "Сделала?"
+
+    def __init__(self):
+        super().__init__()
+        self.items: dict = {}
+        self.asked_time: list = []
+        self.booked: set = set()
+
+    def add(self, item_id, title, reminder="", deadline="", repeat="Нет"):
+        self.items[item_id] = dict(id=item_id, title=title, reminder=reminder, deadline=deadline, repeat=repeat,
+                                   status="open")
+
+    async def get(self, item_id):
+        row = self.items.get(item_id)
+        return SimpleNamespace(**row) if row else None
+
+    def to_item(self, raw, tz_offset):
+        return ReminderItem(id=raw.id, title=raw.title, repeat=raw.repeat, reminder_wall=raw.reminder,
+                            deadline_wall=raw.deadline, raw=raw)
+
+    async def complete(self, item_id, title, **kw):
+        self.items[item_id]["status"] = "done"
+        return f"✅ {title} — сделано. 💅"
+
+    async def snooze(self, item_id, title, when, **kw):
+        self.items[item_id]["reminder"] = when
+        return ""
+
+    async def move(self, item, reminder_wall, deadline_wall, tz_offset):
+        if reminder_wall:
+            self.items[item.id]["reminder"] = reminder_wall
+        if deadline_wall:
+            self.items[item.id]["deadline"] = deadline_wall
+
+    async def clear_reminder(self, item_id):
+        self.items[item_id]["reminder"] = ""
+
+    async def archive(self, item_id):
+        self.items[item_id]["status"] = "archived"
+
+    def ask_time(self, tg_id, item_id, title):
+        self.asked_time.append(item_id)
+
+    async def keeps_its_time(self, raw):
+        return raw.id in self.booked
+
+
+class Chat:
+    """Что видит пользователь: живые сообщения по порядку."""
+
+    def __init__(self):
+        self.messages: dict = {}
+        self.rings = 0
+
+    async def send_message(self, chat_id, text, parse_mode=None, reply_markup=None, **kw):
+        self.rings += 1
+        self.messages[self.rings] = (text, reply_markup)
+        return SimpleNamespace(message_id=self.rings)
+
+    async def delete_message(self, chat_id, message_id):
+        del self.messages[message_id]
+
+    async def edit_message_text(self, text, chat_id, message_id, parse_mode=None, reply_markup=None):
+        self.messages[message_id] = (text, reply_markup)
+
+    def texts(self):
+        return [t for t, _ in self.messages.values()]
+
+    def buttons(self):
+        return [[b.text for b in row] for _, kb in self.messages.values() if kb for row in kb.inline_keyboard]
+
+
+class Jobs:
+    def add_job(self, func, **kw):
+        pass
+
+    def remove_job(self, job_id):
+        raise KeyError(job_id)
+
+
+@pytest.fixture
+def world():
+    follow_up.reset()
+    store, chat = Store(), Chat()
+    flow = ReminderScheduler(adapter=store)
+    flow.init(chat, Jobs())
+
+    async def ring(item_id, when, deadline=False, **kw):
+        row = store.items[item_id]
+        return await follow_up.ring(flow, item_id=item_id, title=row["title"],
+                                    anchor=row["deadline"] if deadline else row["reminder"], deadline=deadline,
+                                    targets=[CHAT], tz_offset=3, recurring=row["repeat"] != "Нет", now=when, **kw)
+
+    async def tick(when):
+        await follow_up.tick(flow, now=when)
+
+    async def press(act, item_id, when):
+        return await follow_up.press(flow, act=act, item_id=item_id, tg_id=CHAT, chat_id=CHAT, tz_offset=3, now=when)
+
+    return SimpleNamespace(store=store, chat=chat, flow=flow, ring=ring, tick=tick, press=press)
+
+
+async def test_one_task_is_one_live_message_and_three_rings_a_day(world):
+    world.store.add("1", "полить цветы", reminder=wall(at(19, 12)))
+    await world.ring("1", at(19, 12))
+    await world.tick(at(19, 12, 59))
+    assert world.chat.rings == 1
+    for moment in (at(19, 13), at(19, 14, 30), at(19, 19), at(19, 20, 30), at(19, 21, 50)):
+        await world.tick(moment)
+    assert world.chat.rings == 3 and len(world.chat.messages) == 1
+
+
+async def test_deadline_replaces_the_reminder_message(world):
+    world.store.add("1", "отправить отчёт", reminder=wall(at(19, 12)), deadline=wall(at(19, 15)))
+    await world.ring("1", at(19, 12))
+    await world.ring("1", at(19, 15), deadline=True)
+    assert world.chat.texts() == ["⏰ <b>Дедлайн:</b> отправить отчёт\n\nСделала?"]
+
+
+async def test_several_unanswered_become_one_message_with_own_buttons(world):
+    world.store.add("1", "полить цветы", reminder=wall(at(19, 12)))
+    world.store.add("2", "оплатить интернет", reminder=wall(at(19, 12, 20)))
+    await world.ring("1", at(19, 12))
+    await world.ring("2", at(19, 12, 20))
+    await world.tick(at(19, 13, 30))
+    assert world.chat.texts() == ["🔔 <b>Ждут ответа:</b>\n• полить цветы\n• оплатить интернет"]
+    assert world.chat.buttons() == [["✅ полить цветы", "❌ Не сделала"], ["✅ оплатить интернет", "❌ Не сделала"]]
+    await world.press("done", "1", at(19, 13, 31))
+    assert "✅ полить цветы — сделано" in world.chat.texts()[0] and "• оплатить интернет" in world.chat.texts()[0]
+    assert world.chat.buttons() == [["✅ оплатить интернет", "❌ Не сделала"]]
+
+
+async def test_quiet_at_night(world):
+    world.store.add("1", "принять витамины", reminder=wall(at(19, 21, 30)))
+    await world.ring("1", at(19, 21, 30))
+    await world.tick(at(19, 22, 40))
+    assert world.chat.rings == 1
+
+
+async def test_a_day_without_answer_moves_to_tomorrow_and_can_be_undone(world):
+    world.store.add("1", "разобрать полку", reminder=wall(at(19, 14)), deadline=wall(at(19, 18)))
+    await world.ring("1", at(19, 14))
+    await world.tick(at(19, 22))
+    assert world.chat.rings == 1 and world.chat.texts() == ["➡️ разобрать полку — перенесла на завтра в 14:00"]
+    assert world.store.items["1"]["reminder"] == wall(at(20, 14))
+    assert world.chat.buttons() == [["↩️ Вернуть"]]
+    assert await world.press("back", "1", at(19, 22, 5)) == "Вернула"
+    assert world.store.items["1"]["reminder"] == wall(at(19, 14))
+    assert world.store.items["1"]["deadline"] == wall(at(19, 18))
+
+
+async def test_moved_three_times_asks_once(world):
+    world.store.add("1", "записаться к мастеру", reminder=wall(at(19, 14)))
+    for day in (19, 20, 21):
+        await world.ring("1", at(day, 14))
+        await world.tick(at(day, 22))
+    await world.ring("1", at(22, 14))
+    await world.tick(at(22, 22))
+    assert "Уже 3 раза переезжало. Ещё нужно?" in world.chat.texts()[0]
+    assert world.chat.buttons() == [["Завтра", "На выходных"], ["Не буду делать"]]
+    rings = world.chat.rings
+    await world.tick(at(23, 14))
+    assert world.chat.rings == rings and world.store.items["1"]["reminder"] == wall(at(22, 14))
+
+
+async def test_a_meeting_does_not_move_by_itself(world):
+    world.store.add("1", "созвон с подрядчиком", reminder=wall(at(19, 11)))
+    await world.ring("1", at(19, 11))
+    await world.tick(at(19, 12))
+    assert world.chat.buttons() == [["✅ Состоялось", "⏰ Перенести"], ["Отменилось"]]
+    await world.tick(at(19, 22))
+    assert world.store.items["1"]["reminder"] == wall(at(19, 11))
+
+
+async def test_a_record_with_a_booking_does_not_move_either(world):
+    world.store.add("1", "стрижка", reminder=wall(at(19, 11)))
+    world.store.booked.add("1")
+    await world.ring("1", at(19, 11))
+    await world.tick(at(19, 22))
+    assert world.store.items["1"]["reminder"] == wall(at(19, 11))
+
+
+async def test_recurring_is_one_line_without_missed_and_never_moved_by_us(world):
+    world.store.add("1", "покормить Тучку", reminder=wall(at(19, 9)), repeat="Ежедневно")
+    await world.ring("1", at(19, 9))
+    await world.ring("1", at(20, 9))
+    assert world.chat.texts() == ["🔔 <b>Напоминание:</b> покормить Тучку\n\nСделано?"]
+    await world.tick(at(20, 22))
+    assert world.store.items["1"]["reminder"] == wall(at(19, 9))
+    assert await world.press("done", "1", at(20, 23)) == "✅"      # вечером кнопки ещё работают
+
+
+async def test_not_done_offers_ready_buttons_in_the_same_message(world):
+    world.store.add("1", "полить цветы", reminder=wall(at(19, 12)))
+    await world.ring("1", at(19, 12))
+    assert world.chat.buttons() == [["✅ Сделала", "❌ Не сделала"], ["⏳ В процессе"]]
+    await world.press("no", "1", at(19, 12, 1))
+    assert world.chat.buttons() == [["Через час", "Вечером"], ["Завтра", "На неделе"], ["Другое время", "Не буду делать"]]
+    await world.press("at_tomorrow", "1", at(19, 12, 2))
+    assert world.chat.texts() == ["⏰ полить цветы — напомню завтра в 12:00"] and world.chat.rings == 1
+    assert world.store.items["1"]["reminder"] == wall(at(20, 12))
+
+
+async def test_other_time_stops_the_rings_and_waits(world):
+    world.store.add("1", "полить цветы", reminder=wall(at(19, 12)))
+    await world.ring("1", at(19, 12))
+    await world.press("other", "1", at(19, 12, 1))
+    await world.tick(at(19, 14))
+    assert world.store.asked_time == ["1"] and world.chat.rings == 1
+
+
+async def test_answer_elsewhere_silences_the_chat(world):
+    world.store.add("1", "полить цветы", reminder=wall(at(19, 12)))
+    world.store.add("2", "оплатить интернет", reminder=wall(at(19, 12)))
+    await world.ring("1", at(19, 12))
+    await world.ring("2", at(19, 12))
+    world.store.items["1"]["status"] = "done"                  # закрыли в приложении
+    world.store.items["2"]["reminder"] = wall(at(21, 10))      # перенесли через агента
+    for moment in (at(19, 13), at(19, 19), at(19, 22)):
+        await world.tick(moment)
+    assert world.chat.rings == 2 and follow_up.threads("fake") == []
+    assert world.chat.texts() == ["✅ полить цветы — уже закрыто",
+                                  "⏰ оплатить интернет — перенесено на 21 декабря в 10:00"]
+    assert await world.press("done", "1", at(19, 23)) == "Это уже закрыто"
+
+
+async def test_dropping_a_task_archives_it(world):
+    world.store.add("1", "полить цветы", reminder=wall(at(19, 12)))
+    await world.ring("1", at(19, 12))
+    await world.press("drop", "1", at(19, 12, 1))
+    assert world.store.items["1"]["status"] == "archived"
+    assert world.chat.texts() == ["🗑 полить цветы — не буду делать"]
+
+
+@pytest.mark.parametrize("title,meeting", [("Созвон по проекту", True), ("встреча с Пончиком", True),
+                                           ("позвонить в банк", False), ("полить цветы", False)])
+def test_what_counts_as_a_meeting(title, meeting):
+    assert rules.is_meeting(title) is meeting
+
+
+@pytest.mark.parametrize("text,want", [
+    ("завтра в 10", "2026-12-20T10:00"),
+    ("напомни через 2 часа", "2026-12-19T14:00"),
+    ("20 декабря в 18:30", "2026-12-20T18:30"),
+    ("в понедельник", "2026-12-21T12:00"),
+    ("давай в 19", "2026-12-19T19:00"),
+    ("завтра после работы", None),
+    ("когда-нибудь", None),
+])
+def test_ordinary_times_are_read_by_code(text, want):
+    assert rules.wall_from_reply(text, 3, "2026-12-19T12:00", now=at(19, 12)) == want
+
+
+@pytest.mark.parametrize("now,choice,want", [
+    (at(19, 12), "hour", "2026-12-19T13:00"),
+    (at(19, 12), "evening", "2026-12-19T19:00"),
+    (at(19, 20), "evening", "2026-12-19T22:00"),
+    (at(19, 12), "tomorrow", "2026-12-20T14:00"),
+    (at(16, 12), "week", "2026-12-21T14:00"),          # +3 дня — суббота → понедельник
+])
+def test_ready_buttons_are_counted_by_code(now, choice, want):
+    assert rules.quick_wall(choice, now, "14:00") == want
+
+
+def test_each_bot_implements_every_answer():
+    """Паритет: у Задачи и у Работы есть свой ответ на каждую кнопку."""
+    from arcana.reminder_adapter import ArcanaReminderAdapter
+    from nexus.handlers import tasks
+    for cls in (ArcanaReminderAdapter, type(tasks._flow.adapter)):
+        for name in ("complete", "snooze", "move", "archive", "ask_time"):
+            assert getattr(cls, name) is not getattr(ReminderAdapter, name), (cls.__name__, name)

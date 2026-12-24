@@ -1,0 +1,41 @@
+# ADR-0072: one live message per reminder, repeats and buttons without a model
+
+Status: proposed (the pull request is not merged until the owner says so). Issue #492, items 3, 4 and 6.
+
+## Context
+
+A reminder was a message sent once. An unanswered one stayed where it was, a deadline added a second message with another
+button set, a restart reported «Пропущено», and «Не сделал» asked for a new time in free text that went to the model.
+
+## Decision
+
+- **One record, one live message** (`core/follow_up.py`, both bots). A deadline ping or a repeat removes the previous message
+  and puts a new one at the bottom; an answer edits the message in place.
+- **Repeats**: after an hour, then once at 19:00; at most three rings a day per record; nothing on the bot's own initiative
+  between 22:00 and 09:00. Times the owner set herself ring whenever they are.
+- **Several unanswered** records share one message, each with its own buttons.
+- **A day without an answer** (22:00): the record moves to the same hour tomorrow, silently, with «Вернуть». After three such
+  moves the bot asks once whether it is still needed. A meeting or a call (by the words of the title) and a record with a
+  booking are never moved: the bot asks whether it happened. A recurring record is one line and its series is moved by the
+  engine as before.
+- **Buttons without a model**: «Через час», «Вечером», «Завтра», «На неделе» (three days on, a weekend goes to Monday),
+  «Другое время», «Не буду делать». A typed date or time is read by code when the whole phrase is a date or a time; anything
+  else goes to the model.
+- **Rules apart from the channel**: `core/follow_up_rules.py` is pure; the state is on the server in `data/follow_up.db`.
+  An answer given elsewhere changes the record in PostgreSQL, and the message closes on the next sweep (up to 90 s).
+- The `journal` table records sends, repeats, moves, undos and answers without titles. It is the source of the «after»
+  measurement that item 0 could not take.
+
+## Alternatives
+
+- **A job per repeat in APScheduler**: jobs live in memory and are lost on every deploy; a sweep over stored state is not.
+- **A PostgreSQL table**: a migration for state that is derived and lives at most a week. It becomes the right choice when a
+  second channel (web push, the app) reads it from another process.
+- **Keeping two button sets** for reminder and deadline: two messages for one record.
+
+## Trade-offs
+
+- A meeting is recognised by words; an unusual title is treated as an ordinary task and can be moved (with «Вернуть»).
+- A meeting without the word is not asked about.
+- A reply to a shared message is not tied to one record; the buttons are.
+- Messages sent before the change keep the old buttons; their handlers stay.

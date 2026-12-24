@@ -1,0 +1,446 @@
+"""core/follow_up.py — живое сообщение напоминания: повторы, общее сообщение, перенос на завтра, кнопки (#492).
+
+Один код на оба бота. Правила — `core/follow_up_rules.py`; всё про конкретное дело (сделано, перенести, в архив) —
+методы `ReminderAdapter`. Состояние лежит в SQLite на сервере (`data/follow_up.db`), а не в чате и не в памяти:
+ответ в любом канале меняет запись в PG, и нитка гаснет на ближайшем тике (`core/reminder_scheduler.py:restore`).
+
+Таблицы: `thread` — одно дело без ответа; `card` — одно сообщение (одно или несколько дел) и его копии в чатах;
+`journal` — что было отправлено, перенесено и отменено (без названий дел).
+"""
+from __future__ import annotations
+
+import html
+import json
+import logging
+import sqlite3
+import time
+import uuid
+from datetime import datetime, timedelta, timezone
+from typing import Any, List, Optional
+
+from aiogram import F, Router
+from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup
+
+from core import follow_up_rules as rules
+from core.data_paths import data_db_path
+
+logger = logging.getLogger("core.follow_up")
+
+DB_PATH = data_db_path("follow_up.db")
+CLOSED = frozenset({"done", "archived"})
+_STALE_DAYS = 7
+
+
+# ── хранилище ───────────────────────────────────────────────────────────────
+def _db() -> sqlite3.Connection:
+    con = sqlite3.connect(DB_PATH)
+    con.execute("CREATE TABLE IF NOT EXISTS thread (bot TEXT, item_id TEXT, data TEXT, PRIMARY KEY (bot, item_id))")
+    con.execute("CREATE TABLE IF NOT EXISTS card (card_id TEXT PRIMARY KEY, bot TEXT, data TEXT, ts REAL)")
+    con.execute("CREATE TABLE IF NOT EXISTS journal (ts REAL, bot TEXT, item_id TEXT, event TEXT)")
+    return con
+
+
+def _query(sql: str, args: tuple = ()) -> list:
+    con = _db()
+    try:
+        with con:
+            return con.execute(sql, args).fetchall()
+    finally:
+        con.close()
+
+
+def get_thread(bot: str, item_id: str) -> Optional[dict]:
+    rows = _query("SELECT data FROM thread WHERE bot=? AND item_id=?", (bot, str(item_id)))
+    return json.loads(rows[0][0]) if rows else None
+
+
+def threads(bot: str) -> List[dict]:
+    return [json.loads(r[0]) for r in _query("SELECT data FROM thread WHERE bot=? ORDER BY rowid", (bot,))]
+
+
+def put_thread(bot: str, thread: dict) -> None:
+    _query("INSERT OR REPLACE INTO thread (bot, item_id, data) VALUES (?,?,?)",
+           (bot, thread["id"], json.dumps(thread, ensure_ascii=False)))
+
+
+def drop_thread(bot: str, item_id: str) -> None:
+    _query("DELETE FROM thread WHERE bot=? AND item_id=?", (bot, str(item_id)))
+
+
+def get_card(card_id: str) -> Optional[dict]:
+    rows = _query("SELECT data FROM card WHERE card_id=?", (card_id,))
+    return json.loads(rows[0][0]) if rows else None
+
+
+def put_card(bot: str, card: dict) -> None:
+    _query("INSERT OR REPLACE INTO card (card_id, bot, data, ts) VALUES (?,?,?,?)",
+           (card["card_id"], bot, json.dumps(card, ensure_ascii=False), time.time()))
+    _query("DELETE FROM card WHERE ts < ?", (time.time() - _STALE_DAYS * 86400,))
+
+
+def log(bot: str, item_id: str, event: str) -> None:
+    _query("INSERT INTO journal (ts, bot, item_id, event) VALUES (?,?,?,?)", (time.time(), bot, str(item_id), event))
+
+
+def reset() -> None:
+    for table in ("thread", "card", "journal"):
+        _query(f"DELETE FROM {table}")
+
+
+# ── вид сообщения ───────────────────────────────────────────────────────────
+def _btn(text: str, act: str, item_id: str) -> InlineKeyboardButton:
+    return InlineKeyboardButton(text=text, callback_data=f"fu:{act}:{item_id}")
+
+
+def _short(title: str) -> str:
+    return title if len(title) <= 22 else title[:21] + "…"
+
+
+def _entry_rows(entry: dict, many: bool) -> list:
+    i, state = entry["id"], entry["state"]
+    if state == "open":
+        if many:
+            return [[_btn(f"✅ {_short(entry['title'])}", "done", i), _btn("❌ Не сделала", "no", i)]]
+        return [[_btn("✅ Сделала", "done", i), _btn("❌ Не сделала", "no", i)], [_btn("⏳ В процессе", "wip", i)]]
+    if state == "menu":
+        quick = [_btn(label, f"at_{code}", i) for code, label in rules.QUICK]
+        last = _btn("Пропустить раз" if entry.get("recurring") else "Не буду делать", "drop", i)
+        return [quick[:2], quick[2:], [_btn("Другое время", "other", i), last]]
+    if state == "asked":
+        return [[_btn("✅ Состоялось", "done", i), _btn("⏰ Перенести", "no", i)], [_btn("Отменилось", "drop", i)]]
+    if state == "question":
+        return [[_btn("Завтра", "at_tomorrow", i), _btn("На выходных", "at_weekend", i)],
+                [_btn("Не буду делать", "drop", i)]]
+    if state == "moved":
+        return [[_btn("↩️ Вернуть", "back", i)]]
+    return []
+
+
+def render(card: dict) -> tuple:
+    """Карточка → (HTML-текст, клавиатура или None)."""
+    entries = card["entries"]
+    many = len(entries) > 1
+    rows: list = []
+    if not many:
+        entry = entries[0]
+        title = html.escape(entry["title"], quote=False)
+        if entry["state"] in ("done", "moved"):
+            text = entry["line"]
+        else:
+            text = f"{entry['head']} {title}"
+            if entry.get("note"):                        # исходное время в поясе постановки
+                text += f" · {entry['note']}"
+            if entry.get("line"):
+                text += f"\n{entry['line']}"
+            ask = {"asked": "Состоялось?", "question": "", "menu": "Когда напомнить?"}.get(entry["state"], entry["ask"])
+            if ask:
+                text += f"\n\n{ask}"
+    else:
+        lines = ["🔔 <b>Ждут ответа:</b>"]
+        for entry in entries:
+            if entry["state"] in ("done", "moved"):
+                lines.append(entry["line"])
+                continue
+            tail = f" — {entry['line']}" if entry.get("line") else ""
+            mark = " — состоялось?" if entry["state"] == "asked" else ""
+            lines.append(f"• {html.escape(entry['title'], quote=False)}{mark}{tail}")
+        text = "\n".join(lines)
+    for entry in entries:
+        rows.extend(_entry_rows(entry, many))
+    return text, (InlineKeyboardMarkup(inline_keyboard=rows) if rows else None)
+
+
+# ── отправка и правка ───────────────────────────────────────────────────────
+async def _send(flow, targets: list, card: dict) -> Any:
+    text, kb = render(card)
+    card["chats"] = {}
+    first = None
+    for target in targets:
+        try:
+            msg = await flow.bot.send_message(target, text, parse_mode="HTML", reply_markup=kb)
+        except Exception as e:
+            logger.warning("send to %s failed: %s", target, type(e).__name__)
+            continue
+        message_id = getattr(msg, "message_id", 0)
+        card["chats"][str(target)] = message_id if isinstance(message_id, int) else 0
+        first = first or msg
+    return first
+
+
+async def _edit(flow, card: dict) -> None:
+    text, kb = render(card)
+    for chat_id, message_id in card.get("chats", {}).items():
+        try:
+            await flow.bot.edit_message_text(text=text, chat_id=int(chat_id), message_id=message_id,
+                                             parse_mode="HTML", reply_markup=kb)
+        except Exception as e:
+            logger.info("edit %s/%s failed: %s", chat_id, message_id, type(e).__name__)
+
+
+async def _retire(flow, name: str, item_ids: set) -> None:
+    """Убрать прежние сообщения этих дел: новое встанет внизу. Из общего сообщения уходят только эти строки."""
+    seen: set = set()
+    for item_id in item_ids:
+        thread = get_thread(name, item_id)
+        card = get_card(thread["card_id"]) if thread and thread.get("card_id") else None
+        if not card or card["card_id"] in seen:
+            continue
+        seen.add(card["card_id"])
+        card["entries"] = [e for e in card["entries"] if e["id"] not in item_ids]
+        if card["entries"]:
+            put_card(name, card)
+            await _edit(flow, card)
+            continue
+        for chat_id, message_id in card.get("chats", {}).items():
+            try:
+                await flow.bot.delete_message(int(chat_id), message_id)
+            except Exception as e:
+                logger.info("delete %s/%s failed: %s", chat_id, message_id, type(e).__name__)
+
+
+def _now(tz_offset: int, now: Optional[datetime] = None) -> datetime:
+    return (now or datetime.now(timezone.utc)).astimezone(timezone(timedelta(hours=tz_offset)))
+
+
+async def ring(flow, *, item_id: str, title: str, anchor: str, deadline: bool, targets: list, tz_offset: int,
+               recurring: bool, note: str = "", missed: bool = False, now: Optional[datetime] = None) -> Any:
+    """Звонок по расписанию пользователя (напоминание или дедлайн). → отправленное сообщение или None."""
+    name, ad = flow.adapter.name, flow.adapter
+    at = _now(tz_offset, now)
+    old = get_thread(name, item_id)
+    today = at.strftime("%Y-%m-%d")
+    same_day = bool(old) and old.get("day") == today
+    head = "⏰ <b>Дедлайн:</b>" if deadline else "🔔 <b>Напоминание:</b>"
+    line = f"Срок был: {rules.when_words(anchor, at.date())}" if missed else ""
+    entry = {"id": str(item_id), "title": title, "state": "open", "head": head, "line": line, "note": note,
+             "ask": ad.ask_deadline if deadline else ad.ask_reminder, "recurring": recurring}
+    await _retire(flow, name, {str(item_id)})
+    card = {"card_id": uuid.uuid4().hex[:12], "entries": [entry]}
+    first = await _send(flow, targets, card)
+    if first is None:
+        return None
+    put_card(name, card)
+    put_thread(name, {
+        "id": str(item_id), "title": title, "targets": list(targets), "tz": tz_offset, "card_id": card["card_id"],
+        "anchor": anchor, "deadline": deadline, "recurring": recurring, "meeting": rules.is_meeting(title),
+        "phase": "open", "day": today, "rings": (old["rings"] + 1) if same_day else 1,
+        "first": old["first"] if same_day else at.isoformat(), "last": at.isoformat(),
+        # счётчик «сколько раз переехало» живёт, пока срок тот, на который переехало само
+        "moved": old["moved"] if old and old.get("anchor") == anchor else 0,
+    })
+    log(name, item_id, "sent")
+    return first
+
+
+async def _again(flow, group: List[dict], at: datetime, asked: set) -> None:
+    """Повтор: несколько дел без ответа — одним сообщением со своими кнопками у каждого."""
+    name, ad = flow.adapter.name, flow.adapter
+    entries = []
+    for t in group:
+        old = get_card(t["card_id"]) or {"entries": []}
+        entry = next((e for e in old["entries"] if e["id"] == t["id"]), None)
+        entry = dict(entry) if entry else {"id": t["id"], "title": t["title"], "head": "🔔 <b>Напоминание:</b>",
+                                           "line": "", "ask": ad.ask_reminder, "recurring": t["recurring"]}
+        entry["state"] = "asked" if t["id"] in asked else "open"
+        if t["id"] in asked:
+            entry["head"], entry["ask"] = "📅", "Состоялось?"
+        entries.append(entry)
+    await _retire(flow, name, {t["id"] for t in group})
+    card = {"card_id": uuid.uuid4().hex[:12], "entries": entries}
+    first = await _send(flow, group[0]["targets"], card)
+    if first is None:
+        return
+    put_card(name, card)
+    for t in group:
+        t.update(card_id=card["card_id"], rings=t["rings"] + 1, last=at.isoformat(),
+                 phase="asked" if t["id"] in asked else "open")
+        put_thread(name, t)
+        log(name, t["id"], "repeated" if len(group) == 1 else "merged")
+    if len(group) == 1:
+        try:
+            await ad.after_sent(group[0]["id"], first, group[0]["title"])
+        except Exception as e:
+            logger.warning("after_sent failed: %s", type(e).__name__)
+
+
+async def _set_entry(flow, thread: dict, state: str, line: str = "") -> None:
+    card = get_card(thread.get("card_id", ""))
+    if not card:
+        return
+    for entry in card["entries"]:
+        if entry["id"] == thread["id"]:
+            entry["state"] = state
+            if line or state == "open":
+                entry["line"] = line or entry.get("line", "")
+    put_card(flow.adapter.name, card)
+    await _edit(flow, card)
+
+
+async def _end_day(flow, thread: dict, item, at: datetime) -> None:
+    """День прошёл без ответа. Без звонка: правится уже висящее сообщение."""
+    name, ad = flow.adapter.name, flow.adapter
+    title = html.escape(thread["title"], quote=False)
+    if thread["recurring"]:                              # серию двигает движок; строка и кнопки остаются
+        thread["phase"] = "rest"
+    elif thread["meeting"] or await ad.keeps_its_time(item.raw):
+        thread["phase"] = "asked"
+        await _set_entry(flow, thread, "asked")
+    elif thread["moved"] >= rules.MOVES_BEFORE_QUESTION:
+        thread["phase"] = "question"
+        await _set_entry(flow, thread, "question", f"Уже {thread['moved']} раза переезжало. Ещё нужно?")
+    else:
+        wall = rules.next_day_wall(thread["anchor"], at)
+        before = {"reminder": item.reminder_wall, "deadline": item.deadline_wall}
+        if thread["deadline"]:
+            await ad.move(item, None, wall, thread["tz"])
+            await flow.schedule_deadline_check(thread["targets"][0], thread["title"], wall, thread["id"],
+                                               thread["tz"], recipients=thread["targets"],
+                                               duration_min=item.duration_min)
+        else:
+            later = bool(item.deadline_wall) and wall[:10] > item.deadline_wall[:10]
+            await ad.move(item, wall, wall if later else None, thread["tz"])
+            await flow.schedule_reminder(thread["targets"][0], thread["title"], wall, thread["id"], thread["tz"],
+                                         recipients=thread["targets"])
+        thread.update(phase="moved", moved=thread["moved"] + 1, anchor=wall, before=before)
+        await _set_entry(flow, thread, "moved", f"➡️ {title} — перенесла на {rules.when_words(wall, at.date())}")
+        log(name, thread["id"], "moved")
+    put_thread(name, thread)
+    if thread["phase"] in ("asked", "question"):
+        log(name, thread["id"], thread["phase"])
+
+
+async def tick(flow, now: Optional[datetime] = None) -> None:
+    """Один проход по делам без ответа. Зовётся из periodic re-arm движка."""
+    if not flow.ready:
+        return
+    name, ad = flow.adapter.name, flow.adapter
+    due: dict = {}                                       # чаты владельца → [(нитка, действие)]
+    idle: dict = {}
+    for t in threads(name):
+        try:
+            at = _now(t["tz"], now)
+            raw = await ad.get(t["id"])
+            shown = html.escape(t["title"], quote=False)
+            if raw is None or ad.status_of(raw).strip().lower() in CLOSED:
+                await _close(flow, t, f"✅ {shown} — уже закрыто", "elsewhere")
+                continue
+            item = ad.to_item(raw, t["tz"])
+            current = item.deadline_wall if t["deadline"] else item.reminder_wall
+            if t["phase"] != "moved" and current and current != t["anchor"] and current[:16] > at.strftime("%Y-%m-%dT%H:%M"):
+                # перенесли в другом месте — это и есть ответ
+                await _close(flow, t, f"⏰ {shown} — перенесено на {rules.when_words(current, at.date())}", "elsewhere")
+                continue
+            if at - datetime.fromisoformat(t["last"]) > timedelta(days=_STALE_DAYS):
+                drop_thread(name, t["id"])
+                continue
+            if await ad.is_muted(raw, t["tz"]):
+                continue
+            action = rules.decide(phase=t["phase"], meeting=t["meeting"], rings=t["rings"],
+                                  first_ring=datetime.fromisoformat(t["first"]),
+                                  last_ring=datetime.fromisoformat(t["last"]), now=at)
+            key = tuple(t["targets"])
+            if action == "end_day":
+                await _end_day(flow, t, item, at)
+            elif action in ("ring", "ask_happened"):
+                due.setdefault(key, []).append((t, action))
+            elif (t["phase"] == "open" and not t["meeting"] and t["rings"] < rules.MAX_RINGS
+                  and not rules.is_quiet(at) and at - datetime.fromisoformat(t["last"]) >= timedelta(minutes=30)):
+                idle.setdefault(key, []).append(t)
+        except Exception as e:
+            logger.error("tick %s: %s", t.get("id"), type(e).__name__, exc_info=True)
+    for key, pairs in due.items():
+        group = [t for t, _ in pairs] + idle.get(key, [])
+        asked = {t["id"] for t, action in pairs if action == "ask_happened"}
+        await _again(flow, group, _now(group[0]["tz"], now), asked)
+
+
+# ── кнопки ──────────────────────────────────────────────────────────────────
+async def press(flow, *, act: str, item_id: str, tg_id: int, chat_id: int, tz_offset: int,
+                now: Optional[datetime] = None) -> str:
+    """Нажатие кнопки под напоминанием. → короткий ответ на callback. Модель не вызывается."""
+    name, ad = flow.adapter.name, flow.adapter
+    at = _now(tz_offset, now)
+    thread = get_thread(name, item_id)
+    if not thread:
+        return "Это уже закрыто"
+    title = html.escape(thread["title"], quote=False)
+    if act in ("no", "wip"):                             # «в процессе» — статус уже стоит, вопрос тот же: когда
+        await _set_entry(flow, thread, "menu")
+        return "Когда напомнить?"
+    if act == "done":
+        line = await ad.complete(item_id, thread["title"], tg_id=tg_id, chat_id=chat_id, tz_offset=tz_offset)
+        await _close(flow, thread, line, "done")
+        return "✅"
+    if act == "drop":
+        if thread["recurring"]:
+            await _close(flow, thread, f"⏭ {title} — пропускаем этот раз", "skipped")
+            return "Пропускаем"
+        flow.remove_jobs(item_id)
+        await ad.archive(item_id)
+        await _close(flow, thread, f"🗑 {title} — не буду делать", "dropped")
+        return "Убрала"
+    if act == "other":
+        ad.ask_time(tg_id, item_id, thread["title"])
+        thread.update(phase="open", rings=rules.MAX_RINGS)       # больше не звоним, итог дня остаётся
+        put_thread(name, thread)
+        await _set_entry(flow, thread, "open", "Напиши, когда напомнить: «в пятницу в 12», «через 3 часа».")
+        return "Жду время"
+    if act == "back":
+        before = thread.get("before") or {}
+        raw = await ad.get(item_id)
+        if raw is None or not before:
+            return "Вернуть уже нечего"
+        flow.remove_jobs(item_id)
+        await ad.move(ad.to_item(raw, tz_offset), before.get("reminder") or None, before.get("deadline") or None,
+                      tz_offset)
+        if not before.get("reminder"):
+            await ad.clear_reminder(item_id)
+        was = before.get("deadline") if thread["deadline"] else before.get("reminder")
+        thread.update(phase="open", anchor=was or thread["anchor"], moved=max(thread["moved"] - 1, 0),
+                      rings=rules.MAX_RINGS, day=at.strftime("%Y-%m-%d"), first=at.isoformat(), last=at.isoformat(),
+                      before=None)
+        thread["phase"] = "returned"                    # само больше не переносится и не звонит
+        put_thread(name, thread)
+        await _set_entry(flow, thread, "open", "Вернула как было.")
+        log(name, item_id, "undone")
+        return "Вернула"
+    if act.startswith("at_"):
+        choice = act[3:]
+        clock = thread["anchor"][11:16]
+        if choice == "weekend":
+            day = at.date() + timedelta(days=(5 - at.weekday()) % 7 or 7)
+            wall = f"{day.isoformat()}T{clock or '12:00'}"
+        else:
+            wall = rules.quick_wall(choice, at, clock)
+        flow.remove_jobs(item_id)
+        extra = await ad.snooze(item_id, thread["title"], wall, tg_id=tg_id, chat_id=chat_id, tz_offset=tz_offset)
+        line = f"⏰ {title} — напомню {rules.when_words(wall, at.date())}"
+        await _close(flow, thread, f"{line}\n{extra}" if extra else line, "snoozed")
+        return "Перенесла"
+    return ""
+
+
+async def _close(flow, thread: dict, line: str, event: str) -> None:
+    drop_thread(flow.adapter.name, thread["id"])
+    await _set_entry(flow, thread, "done", line)
+    log(flow.adapter.name, thread["id"], event)
+
+
+def make_follow_up_router(flow, tz_of) -> Router:
+    """Роутер кнопок `fu:` — фабрика, потому что один Router нельзя подключить двум ботам."""
+    router = Router()
+
+    @router.callback_query(F.data.startswith("fu:"))
+    async def on_press(call: CallbackQuery) -> None:
+        _, act, item_id = call.data.split(":", 2)
+        try:
+            tz = int(await tz_of(call.from_user.id))
+            answer = await press(flow, act=act, item_id=item_id, tg_id=call.from_user.id,
+                                 chat_id=call.message.chat.id, tz_offset=tz)
+        except Exception as e:
+            logger.error("press %s %s: %s", act, item_id, type(e).__name__, exc_info=True)
+            await call.answer("⚠️ Не получилось, попробуй ещё раз", show_alert=True)
+            return
+        await call.answer(answer)
+
+    return router
