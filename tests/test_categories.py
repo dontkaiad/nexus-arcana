@@ -137,7 +137,7 @@ def test_a_habit_in_shopping_is_habits_and_is_paid_as_habits(name):
     assert CATEGORY_TO_FINANCE[item["category"]] == "🚬 Привычки"
 
 
-@pytest.mark.parametrize("name", ["крабовые стики", "стики для кота", "цыпленок табака", "цыплёнок табака", "руккола", "колода карт", "кольцо", "виноград", "шоколад", "школьная тетрадь", "кол осиновый"])
+@pytest.mark.parametrize("name", ["кошачьи стики", "лакомство стики коту", "крабовые стики", "стики для кота", "цыпленок табака", "цыплёнок табака", "руккола", "колода карт", "кольцо", "виноград", "шоколад", "школьная тетрадь", "кол осиновый"])
 def test_words_that_only_look_like_habits(name):
     assert not categories.is_habit(name)
 
@@ -298,3 +298,82 @@ def test_the_dictionary_after_migrations_is_the_source():
         codes = {r[0] for r in c.execute(text("SELECT code FROM task_category"))}
     assert set(categories.task_names()) <= codes
     assert all(categories.find(code) and categories.label(code) == code for code in codes), codes
+
+
+@pytest.mark.parametrize("said,on_card", [("🕯️ Расходники", "🕯️ Расходники"), ("🚬 Привычки", "Прочее"), ("💅 Бьюти", "Ателье")])
+async def test_the_task_card_keeps_the_category_that_asks_about_practice(said, on_card):
+    """«Расходники» остаются до карточки: по ним бот спрашивает «для практики или для себя?»."""
+    from nexus.handlers import tasks
+    data = {"title": "купить благовония", "category": said, "priority": "Важно", "user_id": "u-cat"}
+    message = AsyncMock()
+    message.from_user.id = 990539
+    with patch.object(tasks, "_pending_set"):
+        await tasks.handle_task_parsed(message, data, original_text="купить благовония")
+    assert data["category"] == on_card
+
+
+@pytest.mark.parametrize("raw,domain,stored", [
+    ("💳 Прочое", "lists", "💳 Прочее"), ("Прочое", "finance", "💳 Прочее"), ("жилье", "lists", "🏠 Жильё"),
+    ("Дом", "finance", "🏠 Жильё"), ("Продукт", "lists", "🍜 Продукты"), ("📦 Разовые", "finance", "📦 Разовые"),
+    ("🔒 Фикс", "finance", "🔒 Фикс"), ("💼 Фриланс", "finance", "💼 Фриланс"), ("", "lists", ""),
+])
+def test_what_may_be_written(raw, domain, stored):
+    assert categories.checked(raw, domain) == stored
+
+
+@pytest.mark.parametrize("raw,domain", [("👥 Люди", "finance"), ("Ателье", "lists"), ("Транспорт", "lists"), ("чепуха", "finance")])
+def test_a_stranger_is_other_and_counted(raw, domain):
+    before = categories.unknown[domain]
+    assert categories.checked(raw, domain) == "💳 Прочее" and categories.unknown[domain] == before + 1
+
+
+@pytest.mark.parametrize("name,said,want", [
+    ("дырокол", "💳 Прочое", "📚 Хобби/Учеба"), ("блокнот", "", "📚 Хобби/Учеба"), ("нитки", "💳 Прочее", "📚 Хобби/Учеба"),
+    ("иглы для шприца", "🏥 Здоровье", "🏥 Здоровье"), ("дверная ручка", "🏠 Жильё", "🏠 Жильё"), ("лампочка", "💳 Прочое", "💳 Прочее"),
+])
+def test_stationery_and_craft_are_hobby_only_when_nothing_better_is_said(name, said, want):
+    from core.lists_parser import normalize_buy_item
+    assert normalize_buy_item({"name": name, "category": said})["category"] == want
+
+
+async def test_the_model_says_prochoe_and_prochee_is_written():
+    """Регрессия: так в базе появилась категория «Прочое»."""
+    from core import list_manager
+    from core.db import get_engine
+    with patch.object(list_manager, "_search_memory_for_prefs", AsyncMock(return_value="")):
+        await list_manager.add_items([{"name": "лампочка", "category": "💳 Прочое"}], "🛒 Покупки", "☀️ Nexus", "u-typo")
+    try:
+        with get_engine().connect() as c:
+            assert c.execute(text("SELECT category FROM nexus_lists WHERE user_id = 'u-typo'")).scalar_one() == "💳 Прочее"
+    finally:
+        with get_engine().begin() as c:
+            c.execute(text("DELETE FROM nexus_lists WHERE user_id = 'u-typo'"))
+
+
+async def test_money_takes_only_known_categories():
+    from core.db import get_engine
+    from core.repos.finance_repo import FinanceRepo
+    await FinanceRepo().add(date="2026-12-01", amount=1, category="💳 Прочое", type_="💸 Расход", source="💳 Карта",
+                            description="дырокол", user_id="u-typo")
+    try:
+        with get_engine().connect() as c:
+            assert c.execute(text("SELECT category FROM nexus_budget WHERE user_id = 'u-typo'")).scalar_one() == "💳 Прочее"
+    finally:
+        with get_engine().begin() as c:
+            c.execute(text("DELETE FROM nexus_budget WHERE user_id = 'u-typo'"))
+
+
+def test_the_move_list_has_every_row_with_a_stray_category():
+    from core.db import get_engine
+    from scripts import categories_move as move
+    with get_engine().begin() as c:
+        for name, cat in (("дырокол", "💳 Прочое"), ("гвоздь", "Жилье"), ("штука", "👥 Люди"), ("свеча", "🕯️ Расходники")):
+            c.execute(text("INSERT INTO nexus_lists (name, category, status, list_type, user_id) "
+                           "VALUES (:n, :c, 'done', 'покупки', 'u-typo')"), {"n": name, "c": cat})
+    try:
+        with get_engine().connect() as c:
+            found = {m.title: m.new for m in move.plan(c) if m.title in ("дырокол", "гвоздь", "штука", "свеча")}
+        assert found == {"дырокол": "hobby", "гвоздь": "home", "штука": None}
+    finally:
+        with get_engine().begin() as c:
+            c.execute(text("DELETE FROM nexus_lists WHERE user_id = 'u-typo'"))

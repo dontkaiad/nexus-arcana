@@ -1479,7 +1479,8 @@ async def handle_task_parsed(message: Message, data: dict, original_text: str = 
         return
 
     said = data.get("category") or ""          # на карточке та же категория, что ляжет в базу
-    if categories.find(said):                  # «Привычки» и другие не дельные категории у дела становятся «Прочее»
+    # «Расходники» не трогаем: по ним карточка спрашивает «для практики или для себя?», в базу всё равно ляжет «Прочее»
+    if said not in PRACTICE_CATEGORIES and categories.find(said):
         data["category"] = (categories.find(said, categories.TASKS) or categories.get("other")).name
     data.setdefault("for_practice", False)
 

@@ -114,6 +114,7 @@ def build_buy_system(
         "1. name — чистое название без цены, магазина, глаголов «купить/добавь».\n"
         "2. category — из списка выше, с эмодзи. Эвристика:\n"
         f"   - {categories.habit_words_text()} → 🚬 Привычки (это НЕ продукты)\n"
+        "   - канцелярия и рукоделие (дырокол, ручки, блокнот, иглы, нитки) → 📚 Хобби/Учеба\n"
         "   - корм/наполнитель/лоток → 🐾 Коты\n"
         "   - молоко/хлеб/яйца/мясо/еда → 🍜 Продукты\n"
         "   - туалетная бумага/мыло/порошок/лампочки → 🏠 Жильё\n"
@@ -235,6 +236,16 @@ def _truncate_note(note: Optional[str]) -> Optional[str]:
     return n
 
 
+def _item_category(name: str, said: str) -> Optional[str]:
+    """Категория позиции: ответ модели сверяется со справочником, привычки и канцелярия решаются по названию."""
+    if categories.is_habit(name):
+        return categories.get("habits").stored
+    found = categories.checked(said, categories.LISTS)
+    if categories.is_craft(name) and found in ("", categories.get("other").stored):
+        return categories.get("hobby").stored
+    return found or None
+
+
 def normalize_buy_item(raw: dict) -> dict:
     """Нормализовать один item из Haiku-ответа.
 
@@ -245,8 +256,7 @@ def normalize_buy_item(raw: dict) -> dict:
     return {
         "name": name,
         # привычка остаётся привычкой, что бы ни ответила модель: по этой статье свой лимит
-        "category": categories.get("habits").stored if categories.is_habit(name)
-                    else (raw.get("category") or "").strip() or None,
+        "category": _item_category(name, (raw.get("category") or "").strip()),
         "price_plan": _coerce_float(raw.get("price_plan")),
         "source": (raw.get("source") or "").strip() or None,
         "stage": _coerce_int(raw.get("stage")),

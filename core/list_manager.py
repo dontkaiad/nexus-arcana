@@ -264,7 +264,7 @@ async def add_items(
         if not name:
             continue
 
-        category = item.get("category", "💳 Прочее")
+        category = categories.checked(item.get("category", "💳 Прочее"), categories.LISTS)
         note = item.get("note", "")
 
         if is_nexus and category == BARTER_CATEGORY:
@@ -743,7 +743,7 @@ async def clone_recurring() -> int:
             new = await _nexus_repo.add_item(
                 name=it.name,
                 list_type=_notion_type(it.list_type),
-                category=it.category,
+                category=categories.checked(it.category, categories.LISTS),
                 priority=_notion_priority(it.priority),
                 group_name=it.group_name,
                 is_recurring=True,

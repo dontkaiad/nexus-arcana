@@ -111,9 +111,14 @@ async def parse_receipt(image_bytes: bytes, media_type: str = "image/jpeg") -> O
             # Валидация категории — только из разрешённых
             if item["type"] == "expense" and categories.is_habit(str(item.get("name") or "")):
                 item["category"] = categories.get("habits").stored
-            cat = item.get("category", "💳 Прочее")
             valid = _VALID_INCOME_CATS if item["type"] == "income" else _VALID_EXPENSE_CATS
+            cat = item.get("category") or "💳 Прочее"
+            cat = item["category"] = categories.resolve(cat, categories.FINANCE) or cat
+            other = cat == "💳 Прочее" or cat not in valid
+            if other and item["type"] == "expense" and categories.is_craft(str(item.get("name") or "")):
+                cat = item["category"] = categories.get("hobby").stored
             if cat not in valid:
+                categories.count_unknown(categories.FINANCE)
                 item["category"] = "💳 Прочее"
                 item["need_clarify"] = True
 

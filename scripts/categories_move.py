@@ -4,7 +4,8 @@ Rules only, no model: a word in the title says where the record belongs. Listed:
 
 * every open task left in «Прочее» (or with no category), with the category its title names, or «?» if no rule fits;
 * open shopping and inventory items: a habit that lies elsewhere, a household thing left in «Прочее»;
-* past expenses made from the shopping list that are habits and are booked as something else.
+* past expenses made from the shopping list that are habits and are booked as something else;
+* every list or money row, open or closed, whose category is not in the source (a typo, a stray value).
 
 A renamed category (Боты, Люди, Жильё) is not a move: the migration renames the dictionary row and tasks follow.
 
@@ -89,6 +90,19 @@ def plan(conn) -> List[Move]:
             "  AND lower(l.name) = lower(b.description)) ORDER BY b.id")):
         if categories.is_habit(r.description) and categories.find(r.category) is not habits:
             moves.append(Move("nexus_budget", r.id, r.category, "habits", r.description))
+    listed = {(m.table, m.id) for m in moves}
+    for table, name, domain in (("nexus_lists", "name", categories.LISTS),
+                                ("nexus_budget", "description", categories.FINANCE)):
+        for r in conn.execute(text(f"SELECT id, {name} AS title, category FROM {table} "
+                                   "WHERE COALESCE(category, '') <> '' ORDER BY id")):
+            value = categories.resolve(r.category, domain)
+            if value == r.category or (table, r.id) in listed:
+                continue
+            cat = categories.find(value) if value else None
+            new = cat.key if cat else None
+            if (new in (None, "other")) and categories.is_craft(r.title):
+                new = "hobby"
+            moves.append(Move(table, r.id, r.category, new, r.title))
     return moves
 
 

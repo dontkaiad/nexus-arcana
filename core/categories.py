@@ -142,6 +142,59 @@ def match_code(codes: Iterable[str], raw: str) -> Optional[str]:
     return None
 
 
+#: статьи денег, которые не категории: доходы, «Импульсивные», «Практика» и счётчики бюджета
+MONEY_ONLY: tuple = ("🎲 Импульсивные", "🔮 Практика", "💼 Фриланс", "🎁 Подарок", "💵 Возврат/кэшбэк", "💱 Продажа",
+                     "📦 Разовые", "🔒 Фикс")
+
+
+def _one_letter_apart(a: str, b: str) -> bool:
+    """Одна замена, вставка или пропуск."""
+    if a == b or abs(len(a) - len(b)) > 1:
+        return False
+    short, long = sorted((a, b), key=len)
+    i = next((n for n, ch in enumerate(short) if ch != long[n]), len(short))
+    return short[i + (len(short) == len(long)):] == long[i + 1:]
+
+
+def resolve(raw: str, domain: str) -> Optional[str]:
+    """Значение для записи в списки или деньги: точное, потом ё/е и прежние названия, потом опечатка в одну букву.
+    None — такой категории нет."""
+    values = {c.stored: c for c in of(domain)}
+    words = {fold(w): c.stored for c in values.values() for w in (c.name, c.data_name, *c.aliases) if w}
+    if domain == FINANCE:
+        values.update(dict.fromkeys(MONEY_ONLY))
+        words.update({fold(v): v for v in MONEY_ONLY})
+    if raw in values:
+        return raw
+    word = fold(raw)
+    if word in words:
+        return words[word]
+    close = {stored for known, stored in words.items() if min(len(word), len(known)) >= 4 and _one_letter_apart(word, known)}
+    return close.pop() if len(close) == 1 else None
+
+
+def checked(raw: str, domain: str) -> str:
+    """То, что можно записать: категория из справочника, иначе «Прочее» и счётчик. Пустое остаётся пустым."""
+    if not (raw or "").strip():
+        return ""
+    found = resolve(raw, domain)
+    if found:
+        return found
+    count_unknown(domain)
+    return get("other").stored
+
+
+# ── Канцелярия и рукоделие ────────────────────────────────────────────────────
+
+_CRAFT_RE = re.compile(r"(?<![а-я])(?:дырокол|степлер|ручк(?:а|и|у)|ручек|блокнот|тетрад|карандаш|фломастер|"
+                       r"игл(?:а|ы|у)|игол|нитк|нитки|ниток|пряж|спиц(?:а|ы))", re.IGNORECASE)
+
+
+def is_craft(name: str) -> bool:
+    """Канцелярия и рукоделие → «Хобби/Учеба». Только подсказка там, где категории нет или она «Прочее»."""
+    return bool(_CRAFT_RE.search((name or "").replace("ё", "е")))
+
+
 #: сколько раз в этом процессе пришла незнакомая категория, по доменам
 unknown: Counter = Counter()
 
@@ -177,7 +230,7 @@ def _habit_pattern(word: str) -> str:
 
 
 #: выражения с теми же словами, которые привычками не являются
-_NOT_HABIT_RE = re.compile(r"(?:крабов|сырн|мясн|рыбн|хлебн)\w* стик\w*|стик\w* для (?:кот|кош|собак|животн)\w*|"
+_NOT_HABIT_RE = re.compile(r"(?:крабов|сырн|мясн|рыбн|хлебн|кошач|собач)\w* стик\w*|стик\w* (?:для )?(?:кот|кош|собак|животн)\w*|"
                            r"цып(?:ленок|ленка|лята|лят) табака", re.IGNORECASE)
 #: дефис перед словом не мешает («кока-кола», «coca-cola»)
 _HABIT_RE = re.compile(r"(?<!\w)(?:" + "|".join(_habit_pattern(w) for w in HABIT_WORDS) + r")(?![\w-])",
