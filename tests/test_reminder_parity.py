@@ -83,6 +83,12 @@ class _FakeBot:
         self.sent.append((chat_id, text, reply_markup))
         return SimpleNamespace(chat=SimpleNamespace(id=chat_id), message_id=len(self.sent))
 
+    async def delete_message(self, chat_id, message_id):
+        return True
+
+    async def edit_message_text(self, **kw):
+        return True
+
 
 # ── харнессы: один интерфейс, два бота ──────────────────────────────────────
 
@@ -310,13 +316,13 @@ async def sc_reminder_past_not_scheduled(h):
 
 
 async def sc_past_after_restart(h):
-    """Прошло после рестарта → «⏰ Пропущено» (не молчаливая потеря) в оба чата, reminder обнулён."""
+    """Прошло после рестарта → напоминание «срок был …» (не молчаливая потеря) в оба чата, reminder обнулён."""
     h.specs[ITEM_ID] = Spec(reminder=_now() - timedelta(hours=3))
     await h.flow.restore()
 
 
 async def sc_past_after_restart_not_repeated(h):
-    """Второй рестарт/sweep «Пропущено» не дублирует: reminder уже обнулён."""
+    """Второй рестарт/sweep опоздавшее напоминание не дублирует: reminder уже обнулён."""
     h.specs[ITEM_ID] = Spec(reminder=_now() - timedelta(hours=3))
     await h.flow.restore()
     await h.flow.restore(periodic=True)
@@ -374,13 +380,13 @@ async def sc_closed_not_restored(h):
 
 
 async def sc_periodic_skips_missed_recurring(h):
-    """periodic re-arm не шлёт «Пропущено» по повторяющимся (иначе дубль живого «🔔»)."""
+    """periodic re-arm не трогает повторяющееся внутри цикла (иначе дубль живого «🔔»)."""
     h.specs[ITEM_ID] = Spec(reminder=_now() - timedelta(hours=3), repeat="Ежедневно", repeat_time="10:00")
     await h.flow.restore(periodic=True)
 
 
 async def sc_periodic_shifts_an_unanswered_series(h):
-    """Прошёл целый цикл без ответа: periodic сдвигает серию на будущую дату и пишет ОДНО «Пропущено»."""
+    """Прошёл целый цикл без ответа: periodic сдвигает серию на будущую дату и пишет ОДНО сообщение."""
     h.specs[ITEM_ID] = Spec(reminder=_now() - timedelta(days=1, minutes=10), repeat="Ежедневно")
     await h.flow.restore(periodic=True)
 
@@ -400,7 +406,7 @@ async def sc_periodic_shift_then_restart_and_sweeps_stay_quiet(h):
 
 
 async def sc_restart_shifts_missed_recurring(h):
-    """Рестарт: пропущенное повторяющееся сдвигается на будущую дату + «Пропущено … переношу»."""
+    """Рестарт: пропущенное повторяющееся сдвигается на будущую дату, в чате — одна строка без «пропущено»."""
     h.specs[ITEM_ID] = Spec(reminder=_now() - timedelta(days=2), repeat="Ежедневно", repeat_time="10:00")
     await h.flow.restore()
 
@@ -570,7 +576,7 @@ async def test_past_beyond_two_minutes_is_not_scheduled_by_schedule_reminder():
 async def test_past_after_restart_is_reported_as_missed_not_lost():
     r = await _both(sc_past_after_restart)
     assert [c for c, _ in r["sent"]] == TG_IDS
-    assert all(t.startswith("⏰ <b>Пропущено (") for _, t in r["sent"])
+    assert all(t.startswith("🔔 <b>Напоминание:</b>") and "Срок был:" in t for _, t in r["sent"])
     assert r["cleared"] == [ITEM_ID] and r["jobs"] == []
 
 
@@ -613,7 +619,7 @@ async def test_periodic_does_not_report_missed_recurring():
 async def test_periodic_moves_a_stuck_series_with_one_message(scenario):
     r = await _both(scenario)
     assert [c for c, _ in r["sent"]] == TG_IDS                 # одно сообщение, в оба чата (два аккаунта)
-    assert all(t.startswith("⏰ <b>Пропущено") for _, t in r["sent"])
+    assert all(t.startswith("🔔 <b>Напоминание:</b>") and "Пропущено" not in t for _, t in r["sent"])
     assert len(r["jobs"]) == 1 and r["jobs"][0][0] == "reminder"
     assert r["jobs"][0][1] > _wall(_now())                      # серия уехала в будущее, не стоит
 
@@ -680,14 +686,15 @@ async def test_an_auto_slot_duration_does_not_move_the_ping():
         assert r["jobs"] == [("deadline", want)], (sc.__name__, r)
 
 
-def test_callback_prefixes_differ_by_design():
-    """Единственное намеренное различие: кнопки. Nexus — task_*, Arcana — work_*."""
-    from arcana.reminder_adapter import arcana_reminder_flow
+def test_the_buttons_are_the_same_in_both_bots():
+    """Кнопки под напоминанием строит один код (core/follow_up.py), своих клавиатур у ботов нет."""
+    from core.follow_up import render
+    card = {"entries": [{"id": "1", "title": "x", "state": "open", "head": "🔔", "ask": "?"}]}
+    assert [b.callback_data for row in render(card)[1].inline_keyboard for b in row] == ["fu:done:1", "fu:no:1", "fu:wip:1"]
+    from arcana.reminder_adapter import ArcanaReminderAdapter
     from nexus.handlers import tasks
-    cbs = lambda kb: {b.callback_data for row in kb.inline_keyboard for b in row}   # noqa: E731
-    n = cbs(tasks._flow.adapter.reminder_kb("1")) | cbs(tasks._flow.adapter.deadline_kb("1"))
-    a = cbs(arcana_reminder_flow.adapter.reminder_kb("1")) | cbs(arcana_reminder_flow.adapter.deadline_kb("1"))
-    assert all(c.startswith("task_") for c in n) and all(c.startswith("work_") for c in a)
+    for cls in (ArcanaReminderAdapter, type(tasks._flow.adapter)):
+        assert not hasattr(cls, "reminder_kb") and not hasattr(cls, "deadline_kb")
 
 
 def test_there_is_one_implementation_not_two():
