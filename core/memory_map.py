@@ -34,8 +34,18 @@ async def _memory(user_id: str, shelf: str, about: str, query: str) -> Any:
     return await _search(user_id, about=about or None, query=query or None)
 
 
-def _texts(user_id: str, subject: memory_shelf.Subject, topics: tuple = ()) -> list:
-    return [f.text for f in memory_shelf.read(user_id, subject, scope(), topics=topics).facts]
+# «не ест» of a cat is a ban on food, though its kind is «dislikes»
+ALSO_BANS = {"cat_care.food_dislikes"}
+
+
+def _texts(user_id: str, subject: memory_shelf.Subject) -> list:
+    return [f.text for f in memory_shelf.read(user_id, subject, scope()).facts]
+
+
+def _bans(user_id: str, subject: memory_shelf.Subject) -> list:
+    """Only the allergies and bans of a person or a cat, all of them: no ceiling of a shelf applies."""
+    return [f.text for f in memory_shelf.fetch(user_id, subject, scope())
+            if f.kind in memory_shelf.HARD_KINDS or f"{f.topic}.{f.section}" in ALSO_BANS]
 
 
 async def _people(user_id: str, shelf: str, about: str, query: str) -> Any:
@@ -76,7 +86,7 @@ async def _limits(user_id: str, shelf: str, about: str, query: str) -> Any:
     cats = pg_cats_repo.resolve_cat(user_id, [about])
     subjects = [("person", p) for p in people or ([] if cats else offered)] + [("cat", c) for c in cats]
     return [{"card": who["id"], "name": who["name"],
-             "facts": _texts(user_id, memory_shelf.Subject(kind, who["id"]), ("food", "health"))}
+             "facts": _bans(user_id, memory_shelf.Subject(kind, who["id"]))}
             for kind, who in subjects] or "такого имени нет"
 
 
@@ -89,6 +99,6 @@ PLACES = [
     Place("memory", "core", "факты о ней (remember)", _memory),
     Place("people", "core", "люди и подарки; about — кто", _people),
     Place("cats", "cats", "коты: еда, здоровье; about — кто", _cats),
-    Place("limits", "core", "аллергии и запреты; открой до ответа о еде, подарке, здоровье", _limits),
-    Place("talk", "core", "как с ней говорить; открой перед answer", _talk),
+    Place("limits", "core", "аллергии и запреты; открой с talk перед answer", _limits),
+    Place("talk", "core", "как с ней говорить", _talk),
 ]

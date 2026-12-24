@@ -102,7 +102,7 @@ async def test_four_calls_at_most_and_the_last_one_cannot_look(monkeypatch):
 async def test_the_token_ceiling_stops_the_loop_before_the_next_call(monkeypatch):
     model = Model(monkeypatch, [use("look", place="tasks")], tokens=11_000)
     got = await brain.plan(U, thought("что там у меня"))
-    assert len(model.requests) == 1 and got["status"] == "limit"
+    assert len(model.requests) == 1 and got["status"] == "no_room"
     long = await brain.plan(U, thought("очень длинно " * 5000))
     assert long["status"] == "too_long" and long["calls"] == 0 and len(model.requests) == 1
 
@@ -259,15 +259,13 @@ async def test_an_answer_about_food_waits_for_the_bans(monkeypatch):
 
 def test_what_an_answer_requires():
     talk = {"tool": "look", "input": {"place": "talk"}}
-    assert brain.needed_before_answer("когда приехал Петя", "в пятницу", [talk]) == []
-    assert brain.needed_before_answer("что подарить Тане", "чай", [talk]) == [{"place": "limits"}]
-    about = {"tool": "look", "input": {"place": "people", "about": "Таня"}}
     hers = {"tool": "look", "input": {"place": "limits"}}
+    assert brain.needed_before_answer("когда приехал Петя", "в пятницу", [talk]) == [{"place": "limits"}]
+    assert brain.needed_before_answer("где зонт", "в сумке", []) == [{"place": "talk"}, {"place": "limits"}]
+    assert brain.needed_before_answer("где зонт", "в сумке", [talk, hers]) == []
+    about = {"tool": "look", "input": {"place": "people", "about": "Таня"}}
     assert brain.needed_before_answer("что подарить Тане", "чай", [talk, about, hers]) == [{"place": "limits", "about": "таня"}]
-    for words in ("что мне поесть", "какие таблетки", "куда сходить в кафе", "что подарить"):
-        assert brain.needed_before_answer(words, "", [talk]), words
-    for words in ("где зонт", "есть ли задачи на завтра", "что у меня есть дома"):
-        assert not brain.needed_before_answer(words, "", [talk]), words
+    assert brain.needed_before_answer("когда звонила Таня", "вчера", [talk, about, hers]) == []
 
 
 def _put(minutes_ago=2, mid=1, words="купить корм"):
@@ -369,9 +367,66 @@ def test_whoever_was_looked_up_by_any_route_needs_their_bans():
         got = brain.needed_before_answer("что подарить Тане", "чай", [talk, hers, looked])
         assert got == [{"place": "limits", "about": "таня"}], looked
     failed = dict(done(place="limits"), failed=True)
-    assert brain.needed_before_answer("что подарить", "чай", [talk, failed]) == [{"place": "limits"}]
-    assert brain.needed_before_answer("что купить на день рождения", "", [talk])
-    assert brain.needed_before_answer("чем накормить Тучку", "", [talk])
+    assert brain.needed_before_answer("где зонт", "там", [talk, failed]) == [{"place": "limits"}]
+    for words in ("что купить на день рождения", "чем накормить Тучку"):
+        assert brain.needed_before_answer(words, "", [talk, hers, done(place="cats", about="Тучка")]), words
+
+
+async def test_after_a_look_at_a_cat_her_own_bans_are_still_opened(monkeypatch):
+    Model(monkeypatch, [use("look", place="cats", about="Тучка")], [use("answer", text="суп", fact_ids=[])],
+          [use("answer", "t2", text="суп без орехов", fact_ids=[])])
+    got = await brain.plan(U, thought("что приготовить"))
+    assert {"tool": "look", "input": {"place": "limits"}} in got["looked"]
+    assert [a["input"]["text"] for a in got["actions"]] == ["суп без орехов"] and got["status"] == "planned"
+
+
+@pytest.fixture
+def allergic_person():
+    from sqlalchemy import insert
+
+    from core.repos import pg_people_repo
+    from core.repos.memories_table import memories
+    from tests._legacy_rows import guard_off
+    pid = pg_people_repo.create(U, "Придуманна", [], status="confirmed")
+    with get_engine().begin() as c, guard_off(c):
+        section = {code: i for code, i in c.execute(text(
+            "SELECT s.code, s.id FROM memory_sections s JOIN memory_topics t ON t.id = s.topic_id WHERE t.code = 'person'"))}
+        for fact, code in [(f"не переносит выдуманный орех номер {n} " + "и ещё " * 20, "food") for n in range(30)] + [
+                ("когда-то давно ездила на море", "history"), ("работает в выдуманном месте", "work")]:
+            c.execute(insert(memories).values(fact_text=fact, key_name="", category="👥 Люди", user_id=U, person_id=pid,
+                                              review_status="confirmed", scope="global", section_id=section[code]))
+    yield pid
+    with get_engine().begin() as c:
+        c.execute(text("DELETE FROM memories WHERE user_id = :u"), {"u": U})
+        c.execute(text("DELETE FROM people WHERE user_id = :u"), {"u": U})
+
+
+async def test_of_another_person_only_the_bans_are_opened_and_none_is_cut(allergic_person):
+    got = await look.run(U, "look", {"place": "limits", "about": "Придуманна"}, cap=300)
+    assert all(f"орех номер {n} " in got for n in range(30)) and len(got) > 3000
+    assert "море" not in got and "выдуманном месте" not in got and look.CUT not in got
+
+
+async def test_a_thought_that_no_longer_fits_stops_before_paying_and_says_so(monkeypatch):
+    async def huge(user_id, name, args, *, cap):
+        return "я" * 30_000
+
+    monkeypatch.setattr(look, "run", huge)
+    model = Model(monkeypatch, [use("answer", text="вот", fact_ids=[])])
+    got = await brain.plan(U, thought("что приготовить"))
+    assert len(model.requests) == 1 and got["status"] == "no_room" and got["actions"] == []
+
+
+async def test_the_arcana_mark_needs_a_client_side_that_came_back(monkeypatch):
+    for found in (look.NO_CLIENT, look.FAILED):
+        async def nothing(user_id, name, args, *, cap, _found=found):
+            return _found if name == "look_client" else "ничего"
+
+        monkeypatch.setattr(look, "run", nothing)
+        Model(monkeypatch, [use("look_client", name="Придуманна")], [use("answer", text="не знаю", fact_ids=[])],
+              [use("answer", "t2", text="не знаю", fact_ids=[])])
+        got = await brain.plan(U, thought("о чём спрашивала Придуманна"))
+        assert got["actions"][0]["input"]["text"] == "не знаю", found
 
 
 async def test_bans_are_never_cut_and_other_results_say_they_were(monkeypatch):
@@ -389,7 +444,7 @@ async def test_the_last_call_gets_what_an_answer_requires(monkeypatch):
     assert "перед ответом" in model.requests[3]["messages"][-1]["content"][-1]["content"]
 
 
-async def test_an_answer_from_the_client_side_is_marked_by_code(monkeypatch):
+async def test_an_answer_from_the_client_side_is_marked_by_code(monkeypatch, two_people):
     Model(monkeypatch, [use("look_client", name="Выдуманна"), use("look", "t2", place="talk")],
           [use("answer", text="про дом", fact_ids=[])])
     got = await brain.plan(U, thought("о чём спрашивала Выдуманна"))

@@ -20,7 +20,7 @@ def _client(user_id: str, name: str) -> Any:
     linked = pg_client_links.clients_by_person(user_id, [p["id"] for p in people])
     out = [{"from": "из Арканы", "card": p["id"], "person": p["name"], "relation": p.get("relation") or "",
             **client_side(user_id, linked[p["id"]])} for p in people if p["id"] in linked]
-    return out or "стороны клиента нет"
+    return out or NO_CLIENT
 
 
 async def _open(user_id: str, name: str, args: Dict[str, Any]) -> Any:
@@ -38,7 +38,13 @@ async def _open(user_id: str, name: str, args: Dict[str, Any]) -> Any:
 
 
 FAILED = "сейчас не могу посмотреть"
+NO_CLIENT = "стороны клиента нет"
 CUT = " …обрезано, это не всё"
+
+
+def has_client_side(result: str) -> bool:
+    """True when `look_client` really returned a client's card: «нет» and a failed look are not the client side."""
+    return result.startswith('[{"from"')
 
 
 async def run(user_id: str, name: str, args: Dict[str, Any], *, cap: int) -> str:

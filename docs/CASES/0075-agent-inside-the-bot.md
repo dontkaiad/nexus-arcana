@@ -72,10 +72,12 @@ Progressive disclosure: a call starts with pointers and the agent opens what it 
 - Level 0 holds nothing of the owner: no names, no counts, no facts of «Общение», allergies, tastes, tags or guides.
 - Every module gives its own places (`core/module_map.py` joins them); each has its line, and a test holds it. A place that does
   not answer says «cannot look now», never «nothing».
-- **An answer in words is not accepted** until «how to talk» was opened, and, when the question or the answer is about food, a
-  gift or health, the allergies and bans of everyone it looked at. Code opens them itself and asks for the answer again.
+- **An answer in words is not accepted** until «how to talk» and her own allergies and bans were opened, both at once, for every
+  answer. When the question or the answer is about food, a gift or health (a word list, not a proof), also the allergies and bans
+  of everyone it looked at: only those, never cut. Code opens them itself and asks for the answer again. A thought that no
+  longer fits the ceiling stops before the next paid call, with the status `no_room`.
 - **One person, two sides** (#561). A friend who is a client too is a person here. The client side is opened by `look_client`,
-  only when the question needs it, by the linked card (never by a name, so namesakes stay apart), marked «из Арканы», read and
+  only when the question needs it, by the linked card (never by a name, so namesakes stay apart), marked «из Арканы» by code when a client's card really came back, read and
   not copied, without money. It exists for the agent inside Nexus only: to outside agents the data of clients stays closed.
   The other direction comes with the move of Arcana.
 - **Her words are the source.** A part of a thought is never changed or summed up in place; what the agent creates keeps the id
@@ -171,7 +173,7 @@ money. Those are the second version, with a confirmation by risk.
 
 ## What step C1 changed (25 December 2026)
 
-- **The first call is 1 900 input tokens** (`count_tokens`; the same on Haiku 5.5 and Sonnet 5.5): tools 1 400, of which about
+- **The first call is under 2 000 input tokens (1 882 measured)** (`count_tokens`; the same on Haiku 5.5 and Sonnet 5.5): tools 1 400, of which about
   320 the API adds for any tool, the map 290, instructions 140, a short thought 65. Level 0 holds nothing of the owner, so real
   data does not change it. A thought placed in one call costs about $0.0003 on Haiku 5.5, a question of three calls about
   $0.001; at 40 thoughts a day with one in five a question that is about $0.6 a month. Estimates, the cache not counted. The
