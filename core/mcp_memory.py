@@ -15,6 +15,7 @@ import re
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional
 
+from core.bot_notify import BatchedNote
 from core.memory_reserved import ordinary_category
 from core.memory_mcp_scope import (PEOPLE_CATEGORY, SENSITIVE_RX_PY, TopicScope, TrustedScope, is_client_data,
                                     names_others_health)
@@ -363,7 +364,7 @@ def chat_text(fact: str, about: str, status: str, *, duplicate: bool = False, si
     if old_fact:
         tail += f"\nбыло: {html.escape(old_fact)}"
     verb = ("Claude повторил, это уже было" if duplicate else "Claude дописал" if merged else "Claude запомнил")
-    return f"🧠 {verb}: {html.escape(fact)} → {html.escape(about)}{tail}"
+    return BatchedNote(f"🧠 {verb}: {html.escape(fact)} → {html.escape(about)}{tail}")
 
 
 def undo_keyboard(write_id: int) -> dict:
@@ -371,7 +372,7 @@ def undo_keyboard(write_id: int) -> dict:
 
 
 def undo_chat_text(memory_id: int) -> str:
-    return f"↩️ Claude отменил запись в памяти #{int(memory_id)}"
+    return ""                                     # отмену агент видит в ответе маршрута (#492)
 
 
 def alert_written(memory_id: int, status: str) -> str:

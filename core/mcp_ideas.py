@@ -9,7 +9,6 @@
 """
 from __future__ import annotations
 
-import html
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
@@ -106,7 +105,8 @@ async def undo_idea(user_id: str, write_id: int) -> Dict[str, Any]:
 # ── тексты ───────────────────────────────────────────────────────────────────
 
 def chat_text(text: str) -> str:
-    return f"💡 Claude записал идею: {html.escape(text)}"
+    """Об отдельных записях бот не пишет (#492): пустой текст не отправляется. Журнал и отмена через MCP остаются."""
+    return ""
 
 
 def undo_keyboard(write_id: int) -> dict:
@@ -114,7 +114,7 @@ def undo_keyboard(write_id: int) -> dict:
 
 
 def undo_chat_text(note_id: int) -> str:
-    return f"↩️ Claude отменил идею #{int(note_id)}"
+    return ""
 
 
 def alert_written(note_id: int) -> str:

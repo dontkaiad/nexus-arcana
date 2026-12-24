@@ -9,6 +9,7 @@
 """
 from __future__ import annotations
 
+import asyncio
 import logging
 from datetime import datetime, timezone
 from html import escape as _esc
@@ -16,6 +17,7 @@ from typing import Optional
 
 import httpx
 
+from core import pending_kv
 from core.config import config
 
 logger = logging.getLogger("bot_notify")
@@ -33,17 +35,104 @@ def _token_for(bot: str) -> str:
     return config.nexus.tg_token or ""
 
 
+class BatchedNote(str):
+    """Строка пачки: сообщение без звука, а следующие изменения дописываются в него же, пока пачка открыта (#492)."""
+
+
+BATCH_WINDOW_SEC = 600      # изменения реже, чем раз в 10 минут, это уже новая пачка
+BATCH_MAX = 10
+_BATCH_CHARS = 3500         # у Telegram потолок 4096
+_UNDONE_MARK = " — ↩️ отменено"
+_batch_lock = asyncio.Lock()
+
+
+def _batch_kind(bot: str) -> str:
+    return f"notify_batch:{bot}"
+
+
+def _render_batch(entries: list) -> tuple:
+    """(текст, клавиатура): у каждой записи пачки своя кнопка отмены."""
+    single = len(entries) == 1
+    lines, buttons = [], []
+    for n, entry in enumerate(entries, 1):
+        line = entry["text"] if single else f"{n}. {entry['text']}"
+        if entry.get("done"):
+            line += _UNDONE_MARK
+        else:
+            buttons.append({"text": "↩️ Отменить" if single else f"↩️ {n}", "callback_data": entry["undo"]})
+        lines.append(line)
+    return "\n".join(lines), {"inline_keyboard": [buttons[i:i + 5] for i in range(0, len(buttons), 5)]}
+
+
+def batch_undone(tg_id: int, bot: str, undo: str) -> Optional[tuple]:
+    """Запись пачки отменили кнопкой → новые (текст, клавиатура) сообщения; None — такой открытой пачки нет."""
+    state = pending_kv.get(tg_id, _batch_kind(bot), ttl=BATCH_WINDOW_SEC)
+    if not state or not any(e["undo"] == undo for e in state["entries"]):
+        return None
+    for entry in state["entries"]:
+        if entry["undo"] == undo:
+            entry["done"] = True
+    pending_kv.save(tg_id, _batch_kind(bot), state)
+    return _render_batch(state["entries"])
+
+
+async def _post(url: str, payload: dict) -> Optional[dict]:
+    """Один вызов Bot API: `result` при 200, иначе None. В лог только статус или класс ошибки: в тексте ответа и в URL личное и токен."""
+    try:
+        async with httpx.AsyncClient(timeout=5) as client:
+            resp = await client.post(url, json=payload)
+        if resp.status_code != 200:
+            logger.warning("notify_user: batch call returned %s", resp.status_code)
+            return None
+        return resp.json().get("result") or {}
+    except Exception as e:  # noqa: BLE001
+        logger.warning("notify_user: batch call failed (%s)", type(e).__name__)
+        return None
+
+
+async def _notify_batched(tg_id: int, token: str, text: str, bot: str, undo: str) -> bool:
+    async with _batch_lock:
+        kind = _batch_kind(bot)
+        state = pending_kv.get(tg_id, kind, ttl=BATCH_WINDOW_SEC)
+        entry = {"text": text, "undo": undo}
+        base = {"chat_id": tg_id, "parse_mode": "HTML", "disable_web_page_preview": True}
+        if state and len(state["entries"]) < BATCH_MAX:
+            entries = state["entries"] + [entry]
+            body, markup = _render_batch(entries)
+            if len(body) <= _BATCH_CHARS and await _post(
+                    _EDIT_API.format(token=token),
+                    {**base, "message_id": state["message_id"], "text": body, "reply_markup": markup}) is not None:
+                pending_kv.save(tg_id, kind, {"message_id": state["message_id"], "entries": entries})
+                return True
+        body, markup = _render_batch([entry])
+        sent = await _post(_API.format(token=token),
+                           {**base, "text": body, "reply_markup": markup, "disable_notification": True})
+        if sent is None:
+            return False
+        if sent.get("message_id"):
+            pending_kv.save(tg_id, kind, {"message_id": sent["message_id"], "entries": [entry]})
+        return True
+
+
 async def notify_user(tg_id: int, text: str, bot: str = "nexus", reply_markup: Optional[dict] = None) -> bool:
     """Отправить text в чат tg_id от имени бота (nexus|arcana). `reply_markup` — необязательная inline-клавиатура
     (словарь Bot API `{"inline_keyboard": [[{"text", "callback_data"}]]}`), например кнопка «Отменить».
 
     Никогда не бросает: ошибка отправки не должна валить write-действие
     мини-аппы. Возвращает True если Telegram принял сообщение.
+
+    Пустой `text` — «сказать нечего»: ничего не шлётся. `BatchedNote` — тихая пачка (см. класс).
     """
+    if not text:
+        return True
     token = _token_for(bot)
     if not token:
         logger.warning("notify_user: no token for bot=%s", bot)
         return False
+    silent = isinstance(text, BatchedNote)
+    rows = (reply_markup or {}).get("inline_keyboard") or []
+    if silent and len(rows) == 1 and len(rows[0]) == 1:          # только отмена; вопрос с ней идёт отдельным сообщением
+        return await _notify_batched(tg_id, token, str(text), bot, rows[0][0]["callback_data"])
     try:
         payload = {
             "chat_id": tg_id,
@@ -53,6 +142,8 @@ async def notify_user(tg_id: int, text: str, bot: str = "nexus", reply_markup: O
         }
         if reply_markup:
             payload["reply_markup"] = reply_markup
+        if silent:
+            payload["disable_notification"] = True
         async with httpx.AsyncClient(timeout=5) as client:
             resp = await client.post(_API.format(token=token), json=payload)
         if resp.status_code != 200:

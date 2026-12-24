@@ -620,13 +620,13 @@ def test_log_group_gets_only_the_type_and_the_id(env):
         assert secret not in joined
 
 
-def test_undo_through_the_route_tells_the_owner_without_the_text(env):
+def test_undo_through_the_route_writes_nothing_to_the_chat(env):
     _me()
     r = rem(f"{W} секретный текст").json()
     env.tg.reset_mock()
     undo(r["undo_id"])
     msg = env.tg.await_args.args[1]
-    assert msg == rules.undo_chat_text(r["id"]) and "секретный" not in msg
+    assert msg == ""                                          # отмену агент видит в ответе, в чат не пишем (#492)
 
 
 # ── без LLM, без текстов в журнале ───────────────────────────────────────────────

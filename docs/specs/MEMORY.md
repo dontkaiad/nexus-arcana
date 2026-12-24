@@ -618,7 +618,8 @@ match, `cat_id`, block `unsorted`. The key is built by code (`person_<id>_<type>
 `source = 'mcp'`. Every write is one transaction with a row of the journal `mcp_memory_writes` (`op` created/updated, `fact_after`, `prev`
 snapshot of an update); `undo` takes its `undo_id` (not the memory id), works for the owner's own rows younger than seven days, archives a
 new fact or restores an updated one, refuses with `changed_since` if the text was edited since, and a second undo changes nothing. The
-chat message "🧠 Claude запомнил: …" carries the "Отменить" button, which calls the same `core.mcp_memory.undo_write`. The log group gets
+chat message "🧠 Claude запомнил: …" is silent; changes less than 10 minutes apart are appended to one message, each record with its own
+"Отменить" button, which calls the same `core.mcp_memory.undo_write` (ADR-0071). An undo over MCP sends nothing. The log group gets
 the type and the id only. A written fact never changes the budget (`core/budget.py` skips `person_` / `cat_` keys). Daily limits: 50 writes and 50 undos. See ADR-0049.
 
 ## MCP observations (ADR-0050)

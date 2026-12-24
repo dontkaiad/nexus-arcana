@@ -136,8 +136,7 @@ def test_things_are_added_existing_names_are_skipped_and_the_owner_is_told(env):
     blue, oil = by_name[f"Браслет голубой {W}"], by_name[f"Масло лаванды {W}"]
     assert (blue.category, blue.note, blue.list_type) == ("💳 Прочее", "говлит", "инвентарь")
     assert (oil.category, oil.expires_at, oil.remind_days) == ("🌿 Травы/Масла", date(2027, 6, 1), 90)
-    text_ = env.await_args.args[1]
-    assert "инвентарь Арканы (2)" in text_ and env.await_args.args[2] == "nexus"
+    assert env.await_args.args[1] == "" and env.await_args.args[2] == "nexus"   # об отдельных записях бот не пишет (#492)
     assert env.await_args.kwargs["reply_markup"]["inline_keyboard"][0][0]["callback_data"] == f"mcp_lists_undo:{body['undo_id']}"
 
 

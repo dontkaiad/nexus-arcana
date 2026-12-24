@@ -131,8 +131,7 @@ def test_a_wishlist_thing_is_added_with_its_link_named_similar_and_undone(env):
     item = repo.item_card(MARK, body["id"])
     assert (item["state"], item["trust"], item["priority"]) == ("wishlist", "ai_generated", 1)
     assert [(link["url"], float(link["price"])) for link in item["links"]] == [("https://shop.example/body", 4990.0)]
-    text = env.await_args.args[1]
-    assert "добавил в вишлист" in text and f"Боди {W}" in text and "shop.example" not in text
+    assert env.await_args.args[1] == ""                                  # об отдельных записях бот не пишет (#492)
     assert env.await_args.kwargs["reply_markup"]["inline_keyboard"][0][0]["callback_data"] == f"mcp_obraz_undo:{body['undo_id']}"
     undone = post("/undo", {"undo_id": body["undo_id"]})
     assert undone.json() == {"status": "undone", "id": body["id"]}
@@ -181,7 +180,7 @@ def test_a_counted_thing_is_taken_out_of_a_target_and_the_undo_counts_it_again(e
     r = post("/target/uncount", {"target_id": target["id"], "item_id": thin["id"]})
     assert r.status_code == 200, r.text
     assert have() == [1]
-    assert "снял с пункта плана" in env.await_args.args[1] and f"Майка тонкая {W}" in env.await_args.args[1]
+    assert env.await_args.args[1] == ""
     # not counted any more: refused, nothing written
     assert post("/target/uncount", {"target_id": target["id"], "item_id": thin["id"]}).status_code == 404
     post("/undo", {"undo_id": r.json()["undo_id"]})
@@ -293,7 +292,7 @@ def test_an_owned_thing_is_added_and_the_undo_removes_it_only_while_untouched(en
     item = repo.get_item(MARK, body["id"])
     assert (item["state"], item["condition"], item["trust"], item["material"]) == ("owned", "in_use", "ai_generated", "кожа")
     assert (float(item["purchase_price"]), str(item["purchased_on"])) == (3500.0, "2026-12-01")
-    assert "добавил вещь" in env.await_args.args[1]
+    assert env.await_args.args[1] == ""
     assert post("/undo", {"undo_id": body["undo_id"]}).json()["status"] == "undone"
     assert repo.get_item(MARK, body["id"]) is None
     again = post("/item", {"name": f"Ремень {W}", "type": "accessory"}).json()
@@ -424,7 +423,7 @@ def test_care_fields_and_availability_are_set_cleared_and_put_back(env):
     now = repo.get_item(MARK, shampoo["id"])
     assert (now["availability"], now["volume"], now["areas"], str(now["opened_on"]), now["role"]) == \
         ("in_stock", "250 мл", ["волосы"], "2026-12-20", "primary")
-    assert float(now["purchase_price"]) == 750.0 and "наличие" in env.await_args.args[1]
+    assert float(now["purchase_price"]) == 750.0 and env.await_args.args[1] == ""
     post("/undo", {"undo_id": r.json()["undo_id"]})
     back = repo.get_item(MARK, shampoo["id"])
     assert (back["availability"], back["volume"], back["areas"], back["opened_on"], back["role"]) == ("out", None, [], None, None)
@@ -450,7 +449,7 @@ def test_a_wanted_thing_is_rejected_and_brought_back_and_never_bought_by_a_state
     r = post("/item/state", {"item_id": wanted["id"], "state": "rejected"})
     assert r.status_code == 200, r.text
     assert repo.get_item(MARK, wanted["id"])["state"] == "rejected"
-    assert "отказалась" in env.await_args.args[1]
+    assert env.await_args.args[1] == ""
     post("/undo", {"undo_id": r.json()["undo_id"]})
     assert repo.get_item(MARK, wanted["id"])["state"] == "wishlist"
     assert post("/item/state", {"item_id": wanted["id"], "state": "owned"}).json()["detail"]["code"] == "use_bought"
@@ -497,7 +496,7 @@ def test_a_shop_link_is_added_changed_and_both_are_undone(env):
     assert r.status_code == 200, r.text
     link, = repo.links_of(MARK, [body["id"]])[body["id"]]
     assert (link["shop"], float(link["price"]), link["verdict"], link["trust"]) == ("Тучка-шоп", 4990.0, "fits", "ai_generated")
-    assert "shop.example" not in env.await_args.args[1]
+    assert env.await_args.args[1] == ""
     changed = post("/link/edit", {"link_id": link["id"], "price": 3990, "promo_until": "2026-12-31",
                                   "clear": ["shop"]})
     assert changed.status_code == 200, changed.text

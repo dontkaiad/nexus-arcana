@@ -210,18 +210,17 @@ def test_no_deadline_and_no_reminder_are_stored():
 
 # ── сообщение и лог-группа ─────────────────────────────────────────────────────
 
-def test_owner_gets_the_message_with_the_idea_and_an_undo_button(env):
+def test_the_bot_writes_nothing_about_an_idea(env):
     b = add(f"{W} подкаст про карты").json()
     args, kw = env.tg.await_args.args, env.tg.await_args.kwargs
-    assert args[0] == OWNER and args[1] == f"💡 Claude записал идею: {W} подкаст про карты"
+    assert args[0] == OWNER and args[1] == ""       # пустой текст не отправляется (#492)
     btn = kw["reply_markup"]["inline_keyboard"][0][0]
     assert btn == {"text": "↩️ Отменить", "callback_data": f"mcp_idea_undo:{b['undo_id']}"}
     assert len(btn["callback_data"].encode()) <= 64
 
 
-def test_the_message_is_escaped_and_the_log_group_gets_the_type_and_the_id_only(env):
+def test_the_log_group_gets_the_type_and_the_id_only(env):
     b = add(f"{W} чай & кофе").json()
-    assert "&amp;" in env.tg.await_args.args[1]
     sent = env.alerts.await_args.args[0]
     assert str(b["id"]) in sent and W not in sent and "кофе" not in sent
 
@@ -276,7 +275,7 @@ def test_undo_archives_the_idea_and_the_list_stops_showing_it(env):
     r = undo(b["undo_id"])
     assert r.status_code == 200 and r.json() == {"status": "undone", "id": b["id"]}
     assert note(b["id"])["is_archived"] is True and lst().json()["ideas"] == []
-    assert "отменил идею" in env.tg.await_args.args[1] and W not in env.tg.await_args.args[1]
+    assert env.tg.await_args.args[1] == ""
     assert str(b["id"]) in env.alerts.await_args.args[0] and W not in env.alerts.await_args.args[0]
 
 

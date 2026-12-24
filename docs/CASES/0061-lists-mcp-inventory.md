@@ -11,6 +11,7 @@
   `miniapp/backend/routes/mcp_lists.py`, `nexus/handlers/lists.py` (`on_mcp_lists_undo`), `miniapp/backend/auth.py` and every
   MCP gate (token separation), `core/config.py`, `.env.example`, `tests/test_mcp_lists.py`
 - Update this ADR in the same PR that changes what an agent may do with the lists or how an addition is undone.
+- **Changed by:** ADR-0071 (#492): what the owner is told about a write.
 
 ## Context
 
