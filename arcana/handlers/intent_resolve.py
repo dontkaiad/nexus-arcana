@@ -297,7 +297,7 @@ async def cb_clarify_keep(call: CallbackQuery) -> None:
     call.message.text = text
     call.message.from_user = call.from_user
     from arcana.handlers.work_preview import handle_work_clarification
-    await handle_work_clarification(call.message)
+    await handle_work_clarification(call.message, confirmed=True)
 
 
 @router.callback_query(F.data.startswith("clarify_new:"))
