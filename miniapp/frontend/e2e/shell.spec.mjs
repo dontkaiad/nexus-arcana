@@ -545,7 +545,10 @@ test('the title keeps the tails of its letters, and on the computer the groups s
   await page.getByRole('button', { name: 'Открыть: Молоко' }).click()
   await expect(page.locator('.split .panel')).toBeVisible()
   expect(await columns()).toBe('1')
-  // the opened thing ends above the water, its last line is reached by scrolling the card itself
+  // «Ещё» shows everything at once: the card is not cut in the middle of the page; what is under the water comes up with the page
+  await page.locator('.split > .panel .more').first().click()
+  await expect.poll(() => page.locator('.split > .panel').evaluate((el) => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(1)
+  await page.locator('.app-scroll').evaluate((el) => { el.scrollTop = el.scrollHeight })
   await expect.poll(() => page.locator('.split > .panel').evaluate((el) => el.getBoundingClientRect().bottom - parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--shore')))).toBeLessThanOrEqual(0)
 })
 
