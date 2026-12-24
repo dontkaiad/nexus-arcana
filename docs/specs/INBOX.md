@@ -1,11 +1,11 @@
 # Inbox of thoughts
 
-The first thing of the agent of ADR-0075 (step B, #552): a message to Nexus is kept as it came. Nothing reads the inbox to
-act on it yet, and no reply of the bot changes.
+The first thing of the agent of ADR-0075 (step B, #552): a message to Nexus is kept as it came. Nothing acts on the inbox yet
+(the agent only writes what it would do), and no reply of the bot changes.
 
 Code conforms to: 3d1153ba plus step B of #552. Update in the same PR that changes the model.
 
-**Verify against code:** `alembic/versions/c2e4a6b8d0f1_inbox_thoughts.py`, `nexus/repos/inbox_tables.py`,
+**Verify against code:** `nexus/agent/`, `core/module_map.py`, `core/memory_look.py`, `alembic/versions/c2e4a6b8d0f1_inbox_thoughts.py`, `nexus/repos/inbox_tables.py`,
 `nexus/repos/pg_inbox_repo.py`, `nexus/handlers/inbox.py`, `nexus/nexus_bot.py` (`handle_text`, `handle_voice`,
 `handle_photo`), `core/link_preview.py`, `core/llm_budget.py`, `core/llm_prices.py`, `core/data_export.py`.
 
@@ -44,10 +44,27 @@ a secret are not opened. The same link of the same owner again (tracking tails a
 The addresses are stored with the part before any page is opened; what a page says replaces the bare address.
 Page text is somebody else's words.
 
+## The agent, «plan only»
+
+`nexus/agent/job.py` runs every 30 seconds and does nothing unless env `AGENT_PLAN` is set. It claims thoughts that have been
+quiet for 30 seconds and are under an hour old (`pg_inbox_repo.claim_for_plan`, one statement, so no thought is paid for
+twice), runs `nexus/agent/brain.py` and stores in `result`: the status, the actions it would take, what it looked at, the
+number of calls, tokens and the price. The state stays `new`; nothing else is written.
+
+| Part | Where |
+|---|---|
+| the map of every call: a line per place, nothing of the owner in it | `core/module_map.py`; places come from `nexus/map_piece.py`, `core/memory_map.py`, `core/atelier_map.py`, `core/booking/map_piece.py`, `arcana/map_piece.py` |
+| the tools; how a place is opened | `nexus/agent/tools.py`; `nexus/agent/look.py` (memory by `core/memory_look.py`, the reader of the MCP search) |
+| the client side of a person, for this agent only | `arcana/map_piece.py:client_side`, by the linked card |
+| her words as they came | `pg_inbox_repo.search_words`; a part is never rewritten |
+| the loop: calls, token ceiling, what an answer requires, what is offered without her own words | `nexus/agent/brain.py` |
+| the call of the model with tools | `core/claude_client.py:ask_tools`, role `agent` of `core/models.py` |
+| the brake: $8 a month and $0.5 a day for everything spent on models | `core/llm_budget.py:agent_may_run` |
+
 ## Spending of the month
 
 `core/llm_budget.py` sums `llm_call_log` for the calendar month (UTC) by the prices of `core/models.py:PRICES` through
 `core/llm_prices.py`, which `scripts/llm_usage_stats.py` uses too. At `LLM_MONTH_WARN_SHARE` (0.8) of `LLM_MONTH_CAP_USD` (8) one alert goes to the ops
-group, once a month (`llm_budget_warnings`). It stops nothing. Speech to text (seconds of audio, priced by the minute) and
+group, once a month (`llm_budget_warnings`). It stops nothing itself; the agent asks it before each thought. Speech to text (seconds of audio, priced by the minute) and
 embeddings (tokens) are in the same log. A call made outside the server against another database (a script or an eval run
 from a laptop) is not counted.
