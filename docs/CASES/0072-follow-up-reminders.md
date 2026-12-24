@@ -21,6 +21,12 @@ button set, a restart reported «Пропущено», and «Не сделал»
 - **Buttons without a model**: «Через час», «Вечером», «Завтра», «На неделе» (three days on, a weekend goes to Monday),
   «Другое время», «Не буду делать». A typed date or time is read by code when the whole phrase is a date or a time; anything
   else goes to the model.
+- **An edit made elsewhere wins.** A record whose time was changed or removed in the app is not moved, asked about or
+  restored over: the message says so and loses its buttons.
+- **No dead buttons**: a message Telegram will not delete loses its keyboard; a thread dropped after a week says so;
+  «Сделала» on an older message still closes an open record.
+- **Zones and the daily cap**: a change of zone moves the thread with it; a deadline later the same day counts into the three.
+- Each bot speaks in its own gender (`ReminderAdapter.feminine`).
 - **Rules apart from the channel**: `core/follow_up_rules.py` is pure; the state is on the server in `data/follow_up.db`.
   An answer given elsewhere changes the record in PostgreSQL, and the message closes on the next sweep (up to 90 s).
 - The `journal` table records sends, repeats, moves, undos and answers without titles. It is the source of the «after»
@@ -33,9 +39,16 @@ button set, a restart reported «Пропущено», and «Не сделал»
   second channel (web push, the app) reads it from another process.
 - **Keeping two button sets** for reminder and deadline: two messages for one record.
 
+## Checked by
+
+`tests/test_reminder_sim.py`: a month of random scenarios on the real dispatchers of both bots with a fake Telegram that
+fails on purpose. CI runs a short version; `SIM_SCENARIOS=10000` runs the long one.
+
 ## Trade-offs
 
 - A meeting is recognised by words; an unusual title is treated as an ordinary task and can be moved (with «Вернуть»).
 - A meeting without the word is not asked about.
 - A reply to a shared message is not tied to one record; the buttons are.
 - Messages sent before the change keep the old buttons; their handlers stay.
+- A deadline that passed while the bot was down is still not pinged (as before this change): catching up would ring every
+  overdue record at once on the first deploy.
