@@ -20,7 +20,7 @@ from datetime import datetime, timedelta, timezone
 from itertools import count
 from typing import Any, Optional
 
-from aiogram import Bot
+from aiogram import Bot, Router
 from aiogram.client.session.base import BaseSession
 from aiogram.exceptions import TelegramBadRequest, TelegramNetworkError
 from aiogram.methods import AnswerCallbackQuery, DeleteMessage, EditMessageReplyMarkup, EditMessageText, SendMessage
@@ -254,6 +254,9 @@ class World:
         self.arcana_bot = arcana_bot
         self.jobs = {"nexus": Jobs(), "arcana": Jobs()}
         nexus = Bot("123456789:ABCdefGHIjklMNOpqrsTUVwxyz012345678", session=FakeSession(self.tg))
+        for router in vars(arcana_bot).values():   # модульный роутер подключается к одному диспетчеру: другой тест мог занять
+            if isinstance(router, Router):
+                router._parent_router = None
         dp_a, arcana = arcana_bot.create_dp_and_bot()
         arcana.session = FakeSession(self.tg)
         self.bots = {"nexus": nexus, "arcana": arcana}
