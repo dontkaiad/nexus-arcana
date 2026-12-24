@@ -253,15 +253,15 @@ def test_sitter_toggles_are_wired_only_to_nexus_lists_screen():
     arcana = _block(_front("arcana", "Rituals.jsx"), "function ArArcanaPurchases")
     assert "<ListItemSheet" in arcana and "sitterMode" not in arcana                 # arcana_inventory: переключателей нет
     nx = _block(_front("nexus", "Lists.jsx"), "function NxLists")
-    assert 'sitterMode={tab === "inv" ? "hide" : "show"}' in nx and "SitterPreview" in nx
-    sheet = _block(_front("ui", "lists.jsx"), "function ListItemSheet")
-    assert 'sitterMode === "show"' in sheet and 'sitterMode === "hide"' in sheet
-    assert "/sitter-hidden" in sheet and "/sitter`" in sheet
+    assert "<ThingCard" in nx and "kind={tab}" in nx and "SitterPreview" in nx
+    card = _block(_front("nexus", "ThingCard.jsx"), "function ThingCard")
+    assert "kind === 'buy' ? flag('Показывать ситтеру'" in card and "'sitter', 'for_sitter'" in card and "'sitter-hidden', 'hidden'" in card
 
 
-def test_location_field_only_for_nexus_inventory_sheet():
-    sheet = _block(_front("ui", "lists.jsx"), "function ListItemSheet")
-    assert 'if (sitterMode === "hide") body.location' in sheet           # в тело уходит только с экрана Nexus-инвентаря
-    assert "Где лежит" in sheet and "setLocation" in sheet
+def test_location_field_only_for_nexus_inventory_card():
+    card = _block(_front("nexus", "ThingCard.jsx"), "function ThingCard")
+    buy, inv = card.split('label="Цена, ₽"', 1)          # «место» стоит только в инвентарной ветке
+    assert "Где лежит" not in buy and "save({ location: v })" in inv
+    assert "Где лежит" not in _front("ui", "lists.jsx")                  # у Arcana места нет
     ad = (REPO / "miniapp" / "frontend" / "src" / "adapters.js").read_text(encoding="utf-8")
     assert "location: x.location" in ad

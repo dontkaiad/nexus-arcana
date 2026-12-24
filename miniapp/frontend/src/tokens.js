@@ -26,12 +26,17 @@ const ARCANA = [
   dark('#eff3ff', '#b4bfe0', '#8fe3d6', '#0b1a2c', [38, 38, 96], .64, .52, 'rgba(200,210,255,.15)', 'rgba(2,3,20,.55)'),
 ]
 
+// Frosted glass (the computer, shell.css): the sky under it is already blurred and lifted, so the tint is thin and the
+// card has the colours of the sky, not one flat colour. [tint, upper left, lower right]
+const FROST = [[[244, 248, 250], .58, .52], [[226, 255, 246], .54, .48], [[255, 236, 228], .67, .61]]
+const FROST_NIGHT = [[[66, 23, 36], .62, .54], [[38, 38, 96], .6, .52]]
+
 // the middle of the sky, the solid ground of what floats over text (a sheet, the search drop)
 const under = (row) => [3, 4, 5].map((i) => Math.round(row[i] * 255)).join(',')
 
 export function palette(night, dayPhase, nightPhase) {
-  if (night) return { ...ARCANA[nightPhase], under: under(NIGHT[nightPhase]) }
-  return { ...(NEXUS_TEXT === 'white' ? NEXUS_WHITE : NEXUS_SKY[dayPhase]), under: under(DAY[dayPhase]) }
+  if (night) return { ...ARCANA[nightPhase], frost: FROST_NIGHT[nightPhase], under: under(NIGHT[nightPhase]) }
+  return { ...(NEXUS_TEXT === 'white' ? NEXUS_WHITE : NEXUS_SKY[dayPhase]), frost: FROST[dayPhase], under: under(DAY[dayPhase]) }
 }
 
 // the object screens receive as `s`
@@ -62,6 +67,9 @@ export function applyTokens(night, p, root = document.documentElement) {
   // how much of the sky a card hides, from its upper left corner to the lower right one
   set('--ga', p.ga)
   set('--gb', p.gb)
+  set('--f', p.frost[0].join(','))
+  set('--fa', p.frost[1])
+  set('--fb', p.frost[2])
   set('--under', p.under)
   set('--line', p.line)
   set('--sh', p.sh)

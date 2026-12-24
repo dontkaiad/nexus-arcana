@@ -14,7 +14,7 @@ import { fmtBirthday, fs, pendingOf, plural, primaryColors, redText } from './ui
 const FILTERS = [
   { k: 'all', l: 'Все', status: undefined },
   { k: 'pending', l: 'На проверке', status: 'pending' },
-  { k: 'confirmed', l: <Icon name="chk" />, label: 'Подтверждённые', status: 'confirmed' },
+  { k: 'confirmed', l: 'Подтверждённые', label: 'Подтверждённые', status: 'confirmed' },
   { k: 'rejected', l: 'Отклонённые', status: 'rejected' },
 ]
 
@@ -88,9 +88,9 @@ export default function PeopleTab({ s, Sheet, onClose, onChanged, inline, titleS
           <Btn s={s} style={{ width: '100%', marginBottom: 8 }} onClick={() => setCreating(true)}>+ Человек</Btn>
           <PersonCreate s={s} Sheet={Sheet} open={creating} onClose={() => setCreating(false)}
             onCreated={(p) => { setCreating(false); refresh(); setView({ name: 'card', id: p.id }) }} />
-          <Btn s={s} kind="primary" disabled={!pendingTotal} onClick={() => setView({ name: 'review' })} style={{ width: '100%', marginBottom: 8 }}>
-            {pendingTotal ? `Разобрать: ${pendingTotal}` : pendingTotal === 0 ? 'Разбирать нечего' : 'Разобрать…'}
-          </Btn>
+          {pendingTotal > 0 && <Btn s={s} kind="primary" onClick={() => setView({ name: 'review' })} style={{ width: '100%', marginBottom: 8 }}>
+            Разобрать: {pendingTotal}
+          </Btn>}
           </div>
           {disp?.total > 0 && (
             <div role="button" onClick={() => setFilter(filter === 'disputed' ? 'all' : 'disputed')} style={{

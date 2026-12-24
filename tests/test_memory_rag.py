@@ -127,7 +127,7 @@ def test_search_memory_semantic_builds_scope_filter(monkeypatch):
     monkeypatch.setattr(memory_rag, "get_engine", lambda: eng)
     monkeypatch.setattr(memory_rag, "_embed", lambda t, input_type="query": [[0.2] * 1024])
 
-    out = memory_rag.search_memory_semantic("бор", scope="nexus", top_k=5)
+    out = memory_rag.search_memory_semantic("бор", scope="nexus", top_k=5, user_id="u1")
     assert len(out) == 1 and out[0].fact == "факт"
     sql, params = eng.calls[0]
     assert "scope = :scope OR scope = 'global'" in sql
@@ -140,7 +140,7 @@ def test_search_memory_semantic_no_scope_no_filter(monkeypatch):
     monkeypatch.setattr(memory_rag, "get_engine", lambda: eng)
     monkeypatch.setattr(memory_rag, "_embed", lambda t, input_type="query": [[0.2] * 1024])
 
-    out = memory_rag.search_memory_semantic("бор")
+    out = memory_rag.search_memory_semantic("бор", user_id="u1")
     assert out == []
     sql, params = eng.calls[0]
     assert "scope" not in params
@@ -158,7 +158,7 @@ def test_search_memory_semantic_db_down_graceful():
     import unittest.mock as mock
     with mock.patch.object(memory_rag, "_embed", lambda t, input_type="query": [[0.2] * 1024]), \
          mock.patch.object(memory_rag, "get_engine", boom_engine):
-        out = memory_rag.search_memory_semantic("бор")
+        out = memory_rag.search_memory_semantic("бор", user_id="u1")
     assert out == []
 
 
@@ -166,7 +166,7 @@ def test_search_memory_semantic_no_key_graceful(monkeypatch):
     eng = FakeEngine()
     monkeypatch.setattr(memory_rag, "get_engine", lambda: eng)
     monkeypatch.setattr(memory_rag, "_embed", lambda t, input_type="query": [])
-    out = memory_rag.search_memory_semantic("бор")
+    out = memory_rag.search_memory_semantic("бор", user_id="u1")
     assert out == []
     assert eng.calls == []
 
@@ -178,7 +178,7 @@ def test_search_memory_semantic_no_min_score_returns_all(monkeypatch):
     monkeypatch.setattr(memory_rag, "get_engine", lambda: eng)
     monkeypatch.setattr(memory_rag, "_embed", lambda t, input_type="query": [[0.2] * 1024])
 
-    out = memory_rag.search_memory_semantic("бор")
+    out = memory_rag.search_memory_semantic("бор", user_id="u1")
     assert len(out) == 2
 
 
@@ -187,5 +187,5 @@ def test_search_memory_semantic_min_score_filters_low_scores(monkeypatch):
     monkeypatch.setattr(memory_rag, "get_engine", lambda: eng)
     monkeypatch.setattr(memory_rag, "_embed", lambda t, input_type="query": [[0.2] * 1024])
 
-    out = memory_rag.search_memory_semantic("бор", min_score=0.5)
+    out = memory_rag.search_memory_semantic("бор", min_score=0.5, user_id="u1")
     assert len(out) == 1 and out[0].id == "1"

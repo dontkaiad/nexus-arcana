@@ -30,7 +30,7 @@ THROTTLE_SEC = 21     # пауза между чанками под 3 RPM
 async def backfill() -> int:
     """Индексирует все триплеты из PG пачками. Возвращает число проиндексированных."""
     repo = PgSessionsRepo()
-    triplets = await repo.list_all()
+    triplets = await repo.list_all_owners()
     items = [
         {
             "triplet_id": t.id,

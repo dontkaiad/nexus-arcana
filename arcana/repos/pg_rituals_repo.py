@@ -15,6 +15,7 @@ from typing import Optional, List
 from sqlalchemy import select
 from sqlalchemy.engine import Connection
 
+from core.owner import require_owner
 from arcana.repos.rituals_repo import Ritual
 from arcana.repos.rituals_tables import (
     engagement_type,
@@ -24,7 +25,6 @@ from arcana.repos.rituals_tables import (
     ritual_place,
     rituals,
 )
-from arcana.repos.pg_ownership import not_foreign_ritual
 from core.db import get_engine
 from sqlalchemy import text as _sql_text
 
@@ -345,6 +345,7 @@ class PgRitualsRepo:
                     title=name,
                     occurred_at=occurred_at,
                     client_id=client_id_int,
+                    user_id=require_owner(user_id),
                     type_id=type_id,
                     purpose_id=purpose_id,
                     place_id=place_id,
@@ -424,8 +425,7 @@ class PgRitualsRepo:
         result_filter: Optional[str],
     ) -> List[Ritual]:
         stmt = _select_rituals().where(rituals.c.archived == False)  # noqa: E712
-        if user_id:
-            stmt = stmt.where(not_foreign_ritual(user_id))
+        stmt = stmt.where(rituals.c.user_id == require_owner(user_id))
         if result_filter:
             code = _code_for(_RESULT_TO_CODE, result_filter) or result_filter
             oc = outcome_status.alias("oc")

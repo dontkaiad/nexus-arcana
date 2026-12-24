@@ -6,61 +6,23 @@ import { OutOfScroll } from "../ui/OutOfScroll.jsx";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useApi } from "../hooks/useApi";
 import { adaptLists, adaptListsSummary, adaptTasks, formatRub } from "../adapters";
-import { apiPost } from "../api";
+import { apiPatch, apiPost } from "../api";
 import { T, fs } from "../theme.js";
 import { groupByCat, groupByField } from "../helpers.js";
-import { Chk, Empty, ErrorBox, Glass, Pill, PrioDot, Sheet } from "../ui/primitives.jsx";
-import { BuyItemRow, ChecklistAddSheet, ListItemSheet, SearchInput } from "../ui/lists.jsx";
+import { Chk, Empty, ErrorBox, Glass, Pill, Sheet } from "../ui/primitives.jsx";
+import { ChecklistAddSheet, SearchInput } from "../ui/lists.jsx";
 import { notify } from "../data/notice.js";
+import { useBackLayer } from "../shell/layers.js";
+import { useWide } from "../shell/useWide.js";
+import { ItemList } from "./ItemList.jsx";
+import { ThingCard } from "./ThingCard.jsx";
 
 // ═══════════════════════════════════════════════════════════════
 // NEXUS — LISTS
 // ═══════════════════════════════════════════════════════════════
 
-// wave8.47: шапка секции Чеклиста — карточка родительской задачи без стекла.
-function ParentTaskHeader({ s, title, task }) {
-  const cat = task?.cat || "";
-  const prio = task?.prio || null;
-  const overdue = task?.status === "overdue";
-  return (
-    <div style={{ padding: "10px 4px 6px", marginTop: 6 }}>
-      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-        <span style={{
-          flex: 1, minWidth: 0,
-          ...T.h2, color: s.text,
-          wordBreak: "break-word",
-        }}>
-          {title}
-        </span>
-        {cat && (
-          <span style={{
-            display: "inline-flex", alignItems: "center",
-            padding: "3px 9px", borderRadius: 10,
-            fontSize: fs(13), background: `${s.acc}33`, color: s.text, fontWeight: 500,
-            flexShrink: 0, whiteSpace: "nowrap",
-          }}>
-            {String(cat).split(" ")[0]}
-          </span>
-        )}
-        {prio && <PrioDot s={s} prio={prio} />}
-      </div>
-      {/* #61: формат даты как в Задачах — 📅 + дата, 🔔 + время повтора. */}
-      {(task?.date || task?.time || task?.rpt) && (
-        <div style={{
-          fontSize: fs(13), color: overdue ? s.red : s.tS,
-          marginTop: 3, display: "flex", gap: 8, flexWrap: "wrap",
-        }}>
-          {task?.date && (
-            <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-              <Icon name="cal" /><span>{task.date}{task?.time ? ` ${task.time}` : ""}{task?.time && task?.timeOrigin ? ` (${task.timeOrigin})` : ""}</span>
-            </span>
-          )}
-          {task?.rpt && <span>{task.rpt}</span>}
-        </div>
-      )}
-    </div>
-  );
-}
+const PRIO_WORDS = { "🔴": "Срочно", "🟡": "Важно" };
+const Prio = ({ prio }) => (PRIO_WORDS[prio] ? <small style={{ flexShrink: 0 }}>{PRIO_WORDS[prio]}</small> : null);
 
 export function NxLists({ s, initialTab = "buy" }) {
   const [tab, setTab] = useState(initialTab);
@@ -94,11 +56,20 @@ export function NxLists({ s, initialTab = "buy" }) {
   const [showDone, setShowDone] = useState(false);
   const [editItem, setEditItem] = useState(null);  // #45: карточка → детали/правка
   const [sitterPreview, setSitterPreview] = useState(false);  // «что видит ситтер»
-  useEffect(() => { setOverrides({}); setSelectedChecklist(null); setShowDone(false); }, [tab]);
+  useEffect(() => { setOverrides({}); setSelectedChecklist(null); setShowDone(false); setEditItem(null); }, [tab]);
   useEffect(() => { setOverrides({}); }, [q]);
   useUndone(() => setOverrides({}));
 
   const items = apiItems.map((x) => (x.id in overrides ? { ...x, done: overrides[x.id] } : x));
+
+  // on the computer the opened thing stands beside the list, on the phone it is a sheet
+  const wide = useWide();
+  const beside = wide && !!editItem;
+  useBackLayer(beside, () => setEditItem(null));
+  const opened = editItem && (items.find((x) => x.id === editItem.id) || editItem);
+  const editor = opened && (
+    <ThingCard key={opened.id} item={opened} kind={tab} onSaved={refetch} onGone={() => setEditItem(null)} />
+  );
 
   const toggleDone = async (item) => {
     if (item.done) return; // повторного снятия нет в API — просто игнор
@@ -131,6 +102,17 @@ export function NxLists({ s, initialTab = "buy" }) {
     }
   };
 
+  const rename = async (item, name) => {
+    try {
+      await apiPatch(`/api/lists/${item.id}`, { name });
+      refetch();
+      return true;
+    } catch {
+      notify("Не сохранилось", () => rename(item, name));
+      return false;
+    }
+  };
+
   const emptyText = (
     tab === "buy" ? "Списков пока нет" :
     tab === "check" ? "Нет активных чеклистов" :
@@ -146,8 +128,10 @@ export function NxLists({ s, initialTab = "buy" }) {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
       <div className="page-title">Списки</div>
+      <div className={beside ? "split" : ""}>
+      <div style={{ display: "flex", flexDirection: "column", gap: 10, minWidth: 0 }}>
       {!selectedGroup && initialTab !== "inv" && (
-        <div style={{ display: "flex", gap: 6 }}>
+        <div className="tabrow" style={{ display: "flex", gap: 6 }}>
           {[
             ["buy", "Покупки", "cart"],
             ["check", "Чеклист", "chk"],
@@ -277,14 +261,14 @@ export function NxLists({ s, initialTab = "buy" }) {
                   {plain(task.cat)}
                 </span>
               )}
-              {task?.prio && <PrioDot s={s} prio={task.prio} />}
+              <Prio prio={task?.prio} />
             </div>
             {(task?.date || task?.time || task?.rpt) && (
               <div style={{
                 fontSize: fs(13), color: task?.status === "overdue" ? s.red : s.tS,
                 marginTop: 4, display: "flex", gap: 8, flexWrap: "wrap",
               }}>
-                {[task?.date, task?.time, task?.rpt].filter(Boolean).map((p, i) => <span key={i}>{p}</span>)}
+                {[task?.date, task?.time, plain(task?.rpt)].filter(Boolean).map((p, i) => <span key={i}>{p}</span>)}
               </div>
             )}
             <div style={{
@@ -324,43 +308,17 @@ export function NxLists({ s, initialTab = "buy" }) {
           </div>
         </Glass>
       )}
-      {/* #45: плоский список, как в Задачах — без serif-заголовков категорий.
-          Порядок сохраняем из groupByCat (вес категории → имя), карточка
-          сама несёт бейдж категории. */}
-      {!loading && !error && tab === "buy" &&
-        groupByCat(items.filter((x) => !x.done)).flatMap(([, g]) => g).map((x) => (
-          <BuyItemRow key={x.id} s={s} item={x} onToggle={toggleDone} onEdit={setEditItem} />
-        ))}
-      {!loading && !error && tab === "buy" && (() => {
-        const doneItems = items.filter((x) => x.done);
-        if (doneItems.length === 0) return null;
-        return (
-          <DoneSection s={s} label="Куплено" count={doneItems.length}
-            open={showDone} onToggle={() => setShowDone(!showDone)}>
-            {doneItems.map((x) => (
-              <BuyItemRow key={x.id} s={s} item={x} onToggle={toggleDone} onEdit={setEditItem} />
-            ))}
-          </DoneSection>
-        );
-      })()}
-
-      {/* ─── Инвентарь ────────────────────────────────────────────── */}
-      {!loading && !error && tab === "inv" &&
-        groupByCat(items.filter((x) => !x.done)).flatMap(([, g]) => g).map((x) => (
-          <InvItemRow key={x.id} s={s} item={x} onEdit={setEditItem} />
-        ))}
-      {!loading && !error && tab === "inv" && (() => {
-        const doneItems = items.filter((x) => x.done);
-        if (doneItems.length === 0) return null;
-        return (
-          <DoneSection s={s} label="Использовано" count={doneItems.length}
-            open={showDone} onToggle={() => setShowDone(!showDone)}>
-            {doneItems.map((x) => (
-              <InvItemRow key={x.id} s={s} item={x} onEdit={setEditItem} />
-            ))}
-          </DoneSection>
-        );
-      })()}
+      {!loading && !error && tab !== "check" && items.length > 0 && (
+        <ItemList key={tab} items={items} kind={tab} selected={editItem?.id} onToggle={toggleDone} onOpen={setEditItem} onRename={rename} />
+      )}
+      </div>
+      {beside && (
+        <section className="glass card panel" aria-label={opened.name}>
+          <div className="top"><h2>{opened.name}</h2><button type="button" className="x" aria-label="Закрыть" onClick={() => setEditItem(null)}>×</button></div>
+          {editor}
+        </section>
+      )}
+      </div>
 
       <Sheet s={s} open={sitterPreview} onClose={() => { setSitterPreview(false); refetch(); }} title="Что видит ситтер">
         {sitterPreview && <SitterPreview s={s} />}
@@ -368,19 +326,11 @@ export function NxLists({ s, initialTab = "buy" }) {
       {/* #45: детали позиции — магазин / заметка / категория / срок и т.д. */}
       <Sheet
         s={s}
-        open={!!editItem}
+        open={!wide && !!editItem}
         onClose={() => setEditItem(null)}
-        title={editItem ? editItem.name : ""}
+        title={opened ? opened.name : ""}
       >
-        {editItem && (
-          <ListItemSheet
-            s={s}
-            item={editItem}
-            isInv={tab === "inv"}
-            sitterMode={tab === "inv" ? "hide" : "show"}
-            onDone={() => { setEditItem(null); refetch(); }}
-          />
-        )}
+        {!wide && editor}
       </Sheet>
     </div>
   );
@@ -444,43 +394,6 @@ function SitterPreview({ s }) {
   );
 }
 
-function InvItemRow({ s, item: x, onEdit }) {
-  return (
-    <Glass
-      s={s}
-      style={{ padding: "10px 14px", marginBottom: 4, opacity: x.done ? 0.5 : 1, cursor: onEdit ? "pointer" : "default" }}
-      onClick={onEdit ? () => onEdit(x) : undefined}
-    >
-      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-        <span style={{
-          flex: 1, fontSize: fs(16), color: s.text, fontWeight: 500,
-          wordBreak: "break-word",
-          textDecoration: x.done ? "line-through" : "none",
-        }}>
-          {x.name}
-        </span>
-        {x.qty != null && (
-          <span style={{ fontSize: fs(13), color: s.acc, fontWeight: 500, flexShrink: 0 }}>
-            {x.qty} шт
-          </span>
-        )}
-        {x.cat && (
-          <span title={x.cat} style={{
-            flexShrink: 0, width: 28, height: 28, borderRadius: 8,
-            display: "flex", alignItems: "center", justifyContent: "center",
-            fontSize: fs(14), background: `${s.acc}22`,
-          }}>
-            {plain(x.cat)}
-          </span>
-        )}
-      </div>
-      {x.exp && (
-        <div style={{ fontSize: fs(13), color: s.tS, marginTop: 3 }}>до {x.exp}</div>
-      )}
-    </Glass>
-  );
-}
-
 function ChecklistHeader({ s, title, task, large, onBack, sitterOn, onSitterToggle }) {
   const cat = task?.cat || "";
   const prio = task?.prio || null;
@@ -511,10 +424,10 @@ function ChecklistHeader({ s, title, task, large, onBack, sitterOn, onSitterTogg
             fontSize: fs(13), background: `${s.acc}33`, color: s.text, fontWeight: 500,
             flexShrink: 0, whiteSpace: "nowrap",
           }}>
-            {String(cat).split(" ")[0]}
+            {plain(cat)}
           </span>
         )}
-        {prio && <PrioDot s={s} prio={prio} />}
+        <Prio prio={prio} />
         {onSitterToggle && (
           <span
             onClick={onSitterToggle}
@@ -542,7 +455,7 @@ function ChecklistHeader({ s, title, task, large, onBack, sitterOn, onSitterTogg
               <Icon name="cal" /><span>{task.date}{task?.time ? ` ${task.time}` : ""}{task?.time && task?.timeOrigin ? ` (${task.timeOrigin})` : ""}</span>
             </span>
           )}
-          {task?.rpt && <span>{task.rpt}</span>}
+          {task?.rpt && <span>{plain(task.rpt)}</span>}
         </div>
       )}
     </div>

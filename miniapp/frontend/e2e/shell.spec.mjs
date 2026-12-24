@@ -271,15 +271,39 @@ test('a card that is a button has its glass', async ({ page }) => {
   }
 })
 
-test('cards dissolve from the shore the sky draws, at any window height', async ({ page }) => {
+test('cards go under the sea at the shore the sky draws, at any window height', async ({ page }) => {
   await open(page)
   for (const height of phone() ? [740, 640] : [900, 700, 1080]) {
     const width = phone() ? 360 : height === 1080 ? 1920 : 1440
     await page.setViewportSize({ width, height })
     const share = width / height < .75 ? .21 : .15
     await expect.poll(() => page.evaluate(() => document.documentElement.style.getPropertyValue('--shore'))).toBe(`${Math.round(height - share * height)}px`)
-    expect(await page.locator('.app-scroll').evaluate((el) => getComputedStyle(el).maskImage)).toContain(`${Math.round(height - share * height)}px`)
+    // the sea lies over the page and lets a press through; the page itself is not masked, or the frosted glass would lose the sky
+    const sea = await page.locator('.sky-sea').evaluate((el) => ({ top: Math.round(el.getBoundingClientRect().top), over: +getComputedStyle(el).zIndex, press: getComputedStyle(el).pointerEvents }))
+    expect(Math.abs(sea.top - (height - share * height))).toBeLessThanOrEqual(1)
+    expect(sea.press).toBe('none')
+    const scroller = await page.locator('.app-scroll').evaluate((el) => ({ mask: getComputedStyle(el).maskImage, z: +getComputedStyle(el).zIndex }))
+    expect(scroller.mask).toBe('none')
+    expect(sea.over).toBeGreaterThan(scroller.z)
   }
+})
+
+test('a plain button and a filter in a section have a fill of their own', async ({ page }) => {
+  await open(page)
+  if (phone()) await page.locator('.app-nav').getByText('Мозг').click()
+  await page.locator(phone() ? '.tile' : '.rail button', { hasText: 'Люди' }).click()
+  for (const one of [page.getByText('+ Человек'), page.locator('.pill:not(.active)').first()]) {
+    await expect(one).toBeVisible()
+    const alpha = await one.evaluate((el) => +(getComputedStyle(el).backgroundColor.match(/[\d.]+/g)[3] ?? 1))
+    expect(alpha).toBeGreaterThan(.4)
+  }
+})
+
+test('glass is frosted on the computer and has no blur on the phone', async ({ page }) => {
+  await open(page)
+  const blur = await page.locator('.glass.card').first().evaluate((el) => getComputedStyle(el).backdropFilter)
+  if (phone()) expect(blur).toBe('none')
+  else expect(blur).toContain('blur')
 })
 
 const tab = (page) => page.evaluate(() => ({ title: document.title, icons: [...document.querySelectorAll('link[rel*=icon]')].map((l) => l.getAttribute('href')).sort() }))
@@ -428,3 +452,100 @@ test('a press on the chosen time takes it off, a double press on a thing selects
   await card(page).getByRole('button', { name: '19:00', exact: true }).click()
   await expect.poll(() => posted(api, '/api/tasks/3/edit').map((c) => c.body)).toEqual([{ no_time: true }])
 })
+
+const openSectionByName = async (page, label) => {
+  await page.clock.setFixedTime(new Date('2026-12-23T18:00:00+03:00'))
+  const api = await mockApi(page, makeData())
+  await page.goto('/nexus')
+  await expect(page.locator('.plan')).toBeVisible()
+  if (page.viewportSize().width >= 1100) await page.locator('.rail').getByRole('button', { name: label }).click()
+  else {
+    await page.getByRole('button', { name: 'Мозг', exact: true }).click()
+    await page.locator('.tile', { hasText: label }).click()
+  }
+  await expect(page.locator('.itemlist')).toBeVisible()
+  return api
+}
+const thingRow = (page, name) => page.locator('.itemlist .dr', { hasText: name })
+
+test('shopping: categories, the tick, and it can be taken back', async ({ page }) => {
+  const api = await openSectionByName(page, 'Покупки')
+  await page.locator('.itemlist .chips').getByRole('button', { name: 'Дом', exact: true }).click()
+  await expect(page.locator('.itemlist .dr')).toHaveCount(2)
+  await page.locator('.itemlist .chips').getByRole('button', { name: 'Всё', exact: true }).click()
+  await thingRow(page, 'Молоко').getByRole('button', { name: 'Молоко', exact: true }).click()
+  await expect.poll(() => posted(api, '/api/lists/72/checkout').length).toBe(1)
+  await expect(page.getByRole('button', { name: 'Куплено (1)' })).toBeVisible()
+  await undoButton(page).click()
+  await expect(page.getByRole('button', { name: 'Куплено (1)' })).toHaveCount(0)
+  await expect(thingRow(page, 'Молоко')).toBeVisible()
+})
+
+test('inventory: a press opens the thing, beside the list on the computer, and saving shows at once', async ({ page }) => {
+  const api = await openSectionByName(page, 'Инвентарь')
+  await expect(thingRow(page, 'Кабель USB-C, 3 шт')).toContainText('верхний ящик стола')
+  await thingRow(page, 'Паяльник').getByRole('button', { name: 'Открыть: Паяльник' }).click()
+  const card = page.locator('.thing')
+  await expect(card.getByRole('button', { name: /Где лежит/ })).toContainText('коробка на шкафу')
+  await expect(card.getByText('Срок годности')).toHaveCount(0)        // empty: under «Ещё»
+  if (page.viewportSize().width >= 1100) {
+    await expect(page.locator('.split .panel')).toBeVisible()
+    await expect(thingRow(page, 'Пластырь')).toBeVisible()
+  }
+  await card.getByRole('button', { name: /Название/ }).click()
+  await card.getByRole('textbox', { name: 'Название' }).fill('Паяльник с подставкой')
+  await card.getByRole('textbox', { name: 'Название' }).press('Enter')
+  await expect.poll(() => api.calls.filter((c) => c.method === 'PATCH').map((c) => c.body)).toEqual([{ name: 'Паяльник с подставкой' }])
+  await expect(card.getByRole('button', { name: /Название/ })).toContainText('с подставкой')
+  await undoButton(page).click()
+  await expect(card.getByRole('button', { name: /Название/ })).not.toContainText('с подставкой')
+  await expect(thingRow(page, 'Паяльник с подставкой')).toHaveCount(0)
+})
+
+test('phone: one title row with the arrow and the search, the list starts in the upper third', async ({ page }) => {
+  test.skip(page.viewportSize().width >= 1100, 'the computer has its own layout')
+  await openSectionByName(page, 'Покупки')
+  await expect(page.locator('.app-header .meta')).toHaveCount(0)
+  expect((await page.locator('.itemlist > .card').boundingBox()).y).toBeLessThan(page.viewportSize().height / 3)
+  await expect(page.getByPlaceholder('Поиск', { exact: true })).toHaveCount(0)
+  await page.locator('.app-header').getByRole('button', { name: 'Поиск' }).click()
+  await expect(page.getByPlaceholder('Поиск', { exact: true })).toBeFocused()
+  await page.getByRole('button', { name: 'Назад: Мозг' }).click()
+  await expect(page.locator('.tile', { hasText: 'Покупки' })).toBeVisible()
+  await expect(page.locator('.app-header')).toContainText('Всё, что ты помнишь и знаешь')
+
+})
+
+test('shopping: the icon of a category stands on its header, and a name is edited where it stands', async ({ page }) => {
+  const api = await openSectionByName(page, 'Покупки')
+  const home = page.getByRole('group', { name: 'Дом' }).filter({ has: page.locator('.cat-head') })
+  await expect(home.locator('.cat-head')).toContainText('2')
+  await expect(home.locator('.cat-head svg')).toHaveCount(1)
+  await expect(page.locator('.itemlist .dr svg')).toHaveCount(0)
+  await thingRow(page, 'Молоко').getByRole('button', { name: 'Переименовать: Молоко' }).click()
+  const field = page.locator('.itemlist').getByRole('textbox', { name: 'Название' })
+  await field.fill('Молоко 2 л')
+  await field.press('Enter')
+  await expect.poll(() => api.calls.filter((c) => c.method === 'PATCH').map((c) => c.body)).toEqual([{ name: 'Молоко 2 л' }])
+  await expect(thingRow(page, 'Молоко 2 л')).toBeVisible()
+  await expect(page.locator('.thing')).toHaveCount(0)
+  await undoButton(page).click()
+  await expect(thingRow(page, 'Молоко 2 л')).toHaveCount(0)
+})
+
+test('the title keeps the tails of its letters, and on the computer the groups stand in two columns until a thing is open', async ({ page }) => {
+  await openSectionByName(page, 'Покупки')
+  const columns = () => page.locator('.itemlist .groups').evaluate((el) => getComputedStyle(el).columnCount)
+  if (page.viewportSize().width < 1100) {
+    const [box, font] = await page.locator('.app-header h1 > span:not(.title-slot)').evaluate((el) => [el.getBoundingClientRect().height, parseFloat(getComputedStyle(el).fontSize)])
+    expect(box).toBeGreaterThanOrEqual(font * 1.25)
+    return
+  }
+  expect(await columns()).toBe('2')
+  await page.getByRole('button', { name: 'Открыть: Молоко' }).click()
+  await expect(page.locator('.split .panel')).toBeVisible()
+  expect(await columns()).toBe('1')
+  // the opened thing ends above the water, its last line is reached by scrolling the card itself
+  await expect.poll(() => page.locator('.split > .panel').evaluate((el) => el.getBoundingClientRect().bottom - parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--shore')))).toBeLessThanOrEqual(0)
+})
+

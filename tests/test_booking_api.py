@@ -269,7 +269,7 @@ def test_history_returns_any_status_sorted_desc():
     older = _mk_booking(bid=1, status="declined", start_at=_FUT - timedelta(days=5),
                         end_at=_FUT - timedelta(days=5) + timedelta(hours=1))
     newer = _mk_booking(bid=2, status="confirmed", start_at=_FUT)
-    with patch("miniapp.backend.routes.booking._owner_user_id", AsyncMock(return_value="uid-1")), \
+    with patch("miniapp.backend.routes.booking._caller_uid", AsyncMock(return_value="uid-1")), \
          patch("miniapp.backend.routes.booking.list_bookings",
                AsyncMock(return_value=[older, newer])):
         app.dependency_overrides[current_user_id] = lambda: 111
@@ -294,6 +294,7 @@ def test_reschedule_moves_booking_and_relinks():
     moved = _mk_booking(bid=7, status="confirmed", nexus_task_id="42",
                         start_at=new_start, end_at=new_start + timedelta(hours=1))
     with patch("miniapp.backend.routes.booking._owner_user_id", AsyncMock(return_value="uid-1")), \
+         patch("miniapp.backend.routes.booking._caller_uid", AsyncMock(return_value="uid-1")), \
          patch("miniapp.backend.routes.booking.get_booking", AsyncMock(return_value=existing)), \
          patch("miniapp.backend.routes.booking.busy_intervals", AsyncMock(return_value=[])), \
          patch("miniapp.backend.routes.booking.reschedule_booking",
@@ -322,6 +323,7 @@ def test_reschedule_conflict_409_excludes_self():
     other_iv = BusyInterval(new_start, new_start + timedelta(hours=1), "task", "x", "99")
     moved = _mk_booking(bid=7, status="confirmed", start_at=new_start, end_at=new_start + timedelta(hours=1))
     with patch("miniapp.backend.routes.booking._owner_user_id", AsyncMock(return_value="uid-1")), \
+         patch("miniapp.backend.routes.booking._caller_uid", AsyncMock(return_value="uid-1")), \
          patch("miniapp.backend.routes.booking.get_booking", AsyncMock(return_value=existing)), \
          patch("miniapp.backend.routes.booking.busy_intervals", AsyncMock(return_value=[self_iv])), \
          patch("miniapp.backend.routes.booking.reschedule_booking", AsyncMock(return_value=moved)), \
@@ -335,6 +337,7 @@ def test_reschedule_conflict_409_excludes_self():
     assert r.status_code == 200  # self-overlap ignored
 
     with patch("miniapp.backend.routes.booking._owner_user_id", AsyncMock(return_value="uid-1")), \
+         patch("miniapp.backend.routes.booking._caller_uid", AsyncMock(return_value="uid-1")), \
          patch("miniapp.backend.routes.booking.get_booking", AsyncMock(return_value=existing)), \
          patch("miniapp.backend.routes.booking.busy_intervals", AsyncMock(return_value=[other_iv])):
         app.dependency_overrides[current_user_id] = lambda: 111
@@ -349,6 +352,8 @@ def test_reschedule_conflict_409_excludes_self():
 def test_confirm_decline_owner_only():
     from miniapp.backend.auth import current_user_id
     with patch("miniapp.backend.routes.booking._owner_user_id", AsyncMock(return_value="uid-1")), \
+         patch("miniapp.backend.routes.booking._caller_uid", AsyncMock(return_value="uid-1")), \
+         patch("miniapp.backend.routes.booking._require_my_booking", AsyncMock()), \
          patch("miniapp.backend.routes.booking.set_booking_status",
                AsyncMock(return_value=_mk_booking(status="confirmed"))), \
          patch("core.bot_notify.notify_booking_log", AsyncMock(return_value=True)):

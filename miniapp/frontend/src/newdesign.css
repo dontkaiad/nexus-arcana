@@ -334,13 +334,13 @@ input::placeholder { color: var(--soft); opacity: 0.75 }
   user-select: none;
 }
 .day .pill {
-  background: rgba(var(--g), 0.32);
-  border: 1px solid rgba(255, 255, 254, 0.4);
+  background: rgba(var(--g), .55);
+  border: 1px solid var(--line);
   color: var(--nx-text-soft);
 }
 .night .pill {
-  background: rgba(28, 32, 50, 0.42);
-  border: 1px solid rgba(180, 188, 215, 0.14);
+  background: rgba(var(--g), .55);
+  border: 1px solid var(--line);
   color: var(--ar-text-soft);
 }
 .day .pill.active {
@@ -922,13 +922,11 @@ input[type="number"] {
 
 /* ── shell under the living sky ───────────────────────────────────── */
 .app-shell-root { position: relative; width: 100%; min-height: 100vh; overflow-x: clip; }
-/* cards dissolve into the water above the bottom menu (the reference's mask). The mask would clip
-   `position: fixed` descendants too: overlays leave through ui/OutOfScroll.jsx */
+/* cards go under the sea, which is drawn in front of them (sky/water.js). Overlays leave through ui/OutOfScroll.jsx,
+   or the sea would lie over them */
 .app-scroll {
   position: fixed; inset: 0; z-index: 2; overflow-y: auto; overflow-x: clip; overscroll-behavior: contain;
   scrollbar-width: none; outline: none;
-  -webkit-mask-image: linear-gradient(#000 var(--shore, 79%), transparent calc(100% - 66px - env(safe-area-inset-bottom)));
-  mask-image: linear-gradient(#000 var(--shore, 79%), transparent calc(100% - 66px - env(safe-area-inset-bottom)));
 }
 .app-scroll::-webkit-scrollbar { display: none; }
 .app-header {
