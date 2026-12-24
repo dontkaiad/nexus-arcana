@@ -9,12 +9,14 @@
 """
 from __future__ import annotations
 
+import asyncio
 import html
 import json
 import logging
 import sqlite3
 import time
 import uuid
+import weakref
 from datetime import datetime, timedelta, timezone
 from typing import Any, List, Optional
 
@@ -433,9 +435,20 @@ async def tick(flow, now: Optional[datetime] = None) -> None:
 
 
 # ── кнопки ──────────────────────────────────────────────────────────────────
+#: замок на дело: двойное нажатие идёт двумя задачами сразу. Живёт, пока его держат или ждут.
+_locks: "weakref.WeakValueDictionary[tuple, asyncio.Lock]" = weakref.WeakValueDictionary()
+
+
 async def press(flow, *, act: str, item_id: str, tg_id: int, chat_id: int, tz_offset: int,
                 now: Optional[datetime] = None) -> str:
     """Нажатие кнопки под напоминанием. → короткий ответ на callback. Модель не вызывается."""
+    lock = _locks.setdefault((flow.adapter.name, str(item_id)), asyncio.Lock())
+    async with lock:                                     # второе нажатие видит уже сделанное первым
+        return await _press(flow, act=act, item_id=item_id, tg_id=tg_id, chat_id=chat_id, tz_offset=tz_offset, now=now)
+
+
+async def _press(flow, *, act: str, item_id: str, tg_id: int, chat_id: int, tz_offset: int,
+                 now: Optional[datetime]) -> str:
     name, ad = flow.adapter.name, flow.adapter
     at = _now(tz_offset, now)
     thread = get_thread(name, item_id)

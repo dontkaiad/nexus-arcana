@@ -1,6 +1,8 @@
 """#492: «Не буду делать» и «Отменилось» — «Вернуть» под тем же сообщением и вопрос про запись. Оба бота, настоящая база."""
 from __future__ import annotations
 
+import asyncio
+
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
@@ -211,3 +213,13 @@ async def test_a_failed_cancel_keeps_the_record_and_the_buttons(bot):
     await bot.press("tell")                                                        # база вернулась: всё как обычно
     assert (await bot.record()).status == "archived" and await bot.booking(booking_id) == "cancelled_by_owner"
     bot.friend.assert_awaited_once()
+
+
+async def test_two_presses_at_once_write_once_and_the_way_back_survives(bot):
+    await bot.book()
+    before = await bot.record()
+    await bot.press("drop")
+    await asyncio.gather(bot.press("tell"), bot.press("tell"))
+    bot.friend.assert_awaited_once()
+    await bot.press("back")
+    assert (await bot.record()).status == before.status
