@@ -1,6 +1,7 @@
 /* The screens of the living-sky reference (_design_refs/living-sky.html): header, cards, the phone's menu, the computer's layout. */
 .app-shell button, .streak-veil button, .task-card button { font: inherit; color: inherit; background: none; border: 0; padding: 0; text-align: left; cursor: pointer;
   -webkit-tap-highlight-color: transparent; }
+.app-shell button.glass { background: linear-gradient(135deg, rgba(var(--g), var(--ga)), rgba(var(--g), var(--gb))); border: 1px solid var(--line); }
 .app-shell :focus-visible { outline: 2px solid var(--acc); outline-offset: 3px; border-radius: 12px; }
 
 /* ── header ── */
@@ -163,8 +164,8 @@
   .app-shell .app-header, .app-shell .app-content { max-width: 1428px; }
   .app-shell .app-header { height: 134px; padding: 0 40px 14px; }
   .app-header h1 { font-size: 50px; }
-  .app-shell .app-content { display: block; padding: 0 34px 70px; }
-  .app-scroll { -webkit-mask-image: linear-gradient(#000 calc(100% - 60px), transparent calc(100% - 8px)); mask-image: linear-gradient(#000 calc(100% - 60px), transparent calc(100% - 8px)); }
+  .app-shell .app-content { display: block; padding: 0 34px 17vh; }
+  .app-scroll { -webkit-mask-image: linear-gradient(#000 85vh, transparent 98vh); mask-image: linear-gradient(#000 85vh, transparent 98vh); }
   .app-shell .ask { font-size: 19px; }
   .app-shell .find { height: 54px; }
 
