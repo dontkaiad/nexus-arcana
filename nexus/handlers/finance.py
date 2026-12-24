@@ -1,12 +1,14 @@
 """nexus/handlers/finance.py"""
 from __future__ import annotations
 
+import asyncio
 import base64
 import json
 import logging
 import os
 import random
 import re
+import secrets
 import sqlite3 as _sqlite3
 import time as _time
 from datetime import datetime, timezone, timedelta, date as _date
@@ -18,7 +20,7 @@ from core.claude_client import ask_claude, ask_claude_vision
 from nexus.handlers.utils import react
 from core.error_log import log_error
 from core.tg_send import send_long
-from core.props import _title, _number, _select, _date, _text
+from core.props import _title, _number, _select, _text
 from core.repos.finance_repo import _repo
 from core.config import FINANCE_CATEGORIES as CATEGORIES
 from core.location import get_user_tz as _get_user_tz  # личный tz юзера (дефолт 3)
@@ -465,21 +467,8 @@ async def _check_budget_limit(category: str, message: Message, user_id: str = ""
 
     if pct >= 100:
         over = period_total - limit_amount
-        parts.append(f"🚨 {bucket_label}: <b>{period_total:,.0f} / {limit_amount:,.0f}₽</b> ({pct:.0f}%!) +{over:,.0f}₽ overflow")
-        # #258/#259: нет больше отдельного "импульсивного" буфера (слит в
-        # Бюджет на жизнь) — перерасход любого из двух лимитов списывается
-        # прямо из подушки.
-        try:
-            from core.repos.pg_cushion_repo import _repo as _cushion_repo
-            new_balance = await _cushion_repo.add_to_balance(
-                user_id, -over, source="overflow",
-                note=f"Перерасход {bucket_label}",
-            )
-            parts.append(
-                f"🛡️ Перерасход → списано {over:,.0f}₽ из подушки (баланс: {new_balance:,.0f}₽)"
-            )
-        except Exception as _ce:
-            logger.debug("cushion overflow withdraw: %s", _ce)
+        parts.append(f"🚨 {bucket_label}: <b>{period_total:,.0f} / {limit_amount:,.0f}₽</b> ({pct:.0f}%!) +{over:,.0f}₽ сверх лимита")
+        # об этом только сообщаем: подушка меняется лишь явным действием (#510)
     elif pct >= 85:
         parts.append(f"⚠️ {bucket_label}: {period_total:,.0f} / {limit_amount:,.0f}₽ ({pct:.0f}%) {indicator}")
     else:
@@ -982,14 +971,82 @@ async def _add_impulse_windfall_bonus(user_id: str, period_start: str, amount: f
     return await budget_lines.windfall_add(user_id, period_start, amount)
 
 
-# Порог, выше которого непредвиденный доход слишком крупный для автоматики —
-# показываем предпросмотр авто-разбивки + кнопки ручного выбора вместо
-# молчаливого распределения (#часть2, коммит после 206f118).
-WINDFALL_MANUAL_THRESHOLD = 50000.0
-
-# #208: pending между предпросмотром крупного дохода и нажатием кнопки —
-# на SQLite (core.pending_kv), не в память. {"amount", "plan", "user_id"}.
+# Предложения с кнопками: деньги двигаются только по нажатию. У каждого свой токен в callback_data: старая кнопка
+# не применит чужую сумму, а второе нажатие ничего не находит (pop — синхронный).
+_PK_OFFER = "nexus_money_offer"        # kind = "<_PK_OFFER>:<token>"
+_OFFER_TTL = 86400
+# после кнопки «⚖️ Разделить» ждём текст: {"amount", "user_id", "mode": "split"}
 _PK_WINDFALL = "nexus_windfall_manual"
+_STALE_BUTTON = "Кнопка уже нажата или устарела."
+# «Распределить так»: проверка потолка импульсивных и запись идут одним куском, два предложения не проскочат вместе
+_windfall_apply_lock = asyncio.Lock()
+
+
+def _new_offer(uid: int, value: dict) -> str:
+    token = secrets.token_hex(4)
+    _pkv.save(uid, f"{_PK_OFFER}:{token}", value, ttl=_OFFER_TTL)
+    return token
+
+
+def _take_offer(call: CallbackQuery) -> Tuple[Optional[dict], str]:
+    """(предложение, токен) по нажатой кнопке; второй раз — (None, token)."""
+    token = (call.data or "").partition(":")[2]
+    if not token:
+        return None, ""
+    return _pkv.pop(call.from_user.id, f"{_PK_OFFER}:{token}", ttl=_OFFER_TTL), token
+
+
+def _asker(message: Message) -> int:
+    """tg_id человека: у сообщения под кнопкой автор — сам бот, тогда это id лички."""
+    user = message.from_user
+    return message.chat.id if getattr(user, "is_bot", False) is True else user.id
+
+
+async def _offer_to_cushion(message: Message, amount: float, uid: int, user_id: str,
+                            source: str, note: str, lead: str) -> None:
+    """Остаток сам в подушку не уходит: кнопка с суммой."""
+    token = _new_offer(uid, {"amount": float(amount), "user_id": user_id, "source": source, "note": note})
+    await message.answer(
+        "{} {:,.0f}₽ сам никуда не кладу.".format(lead, amount),
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=[[
+            InlineKeyboardButton(text="🛡️ {:,.0f}₽ в подушку".format(amount), callback_data=f"cushion_put:{token}"),
+            InlineKeyboardButton(text="Оставить так", callback_data=f"cushion_keep:{token}"),
+        ]]),
+        parse_mode="HTML",
+    )
+
+
+@router.callback_query(F.data.startswith("cushion_put:"))
+async def on_cushion_put(call: CallbackQuery, user_id: str = "") -> None:
+    offer, token = _take_offer(call)
+    if not offer:
+        await call.answer(_STALE_BUTTON)
+        return
+    from core.repos.pg_cushion_repo import _repo as _cushion_repo
+    try:
+        new_balance = await _cushion_repo.add_to_balance(
+            offer.get("user_id") or user_id, offer["amount"], source=offer["source"], note=offer["note"],
+        )
+    except Exception as e:
+        logger.error("cushion put failed: %s", type(e).__name__)
+        _pkv.save(call.from_user.id, f"{_PK_OFFER}:{token}", offer, ttl=_OFFER_TTL)   # не записано — кнопка жива
+        await call.answer("Не записала, нажми ещё раз.", show_alert=True)
+        return
+    await call.message.edit_text(
+        "🛡️ {:,.0f}₽ в подушке. Баланс: {:,.0f}₽".format(offer["amount"], new_balance), parse_mode="HTML",
+    )
+    await call.answer()
+
+
+@router.callback_query(F.data.startswith("cushion_keep:"))
+async def on_cushion_keep(call: CallbackQuery) -> None:
+    offer, _token = _take_offer(call)
+    if not offer:
+        await call.answer(_STALE_BUTTON)
+        return
+    await call.message.edit_text("✅ Ок, оставляю как есть.", parse_mode="HTML")
+    await call.answer()
+
 
 # Доход этих категорий НЕ считается «непредвиденным»: зарплата (свой триггер),
 # практика (уходит в кассу Арканы), жильё/аренда (регулярный доход).
@@ -1036,10 +1093,11 @@ async def _compute_windfall_plan(amount: float, user_id: str, tz_offset: int) ->
     }
 
 
-async def _apply_windfall_plan(amount: float, user_id: str, plan: dict) -> str:
-    """Записывает план из _compute_windfall_plan в БД, возвращает готовое
-    сообщение для пользователя. reduce_amount теперь возвращает overpaid —
-    если долг закрылся с излишком, он не теряется, уходит в подушку."""
+async def _apply_windfall_plan(amount: float, user_id: str, plan: dict) -> Tuple[str, float]:
+    """Записывает показанный план (только по кнопке). Возвращает (сообщение, остаток).
+
+    Остаток — переплата по долгу или доля долга, которого не нашлось: в плане его подушке не обещали, поэтому он
+    не уходит туда сам, вызывающий предлагает кнопку."""
     to_impulse = plan["to_impulse"]
     remainder = plan["remainder"]
     period_start = plan["period_start"]
@@ -1063,40 +1121,31 @@ async def _apply_windfall_plan(amount: float, user_id: str, plan: dict) -> str:
             to_impulse, used_after, _IMPULSE_WINDFALL_CAP,
         ))
 
+    leftover = 0.0
     if remainder > 0:
-        from core.repos.pg_cushion_repo import _repo as _cushion_repo
-        new_debt_amount = None
-        overpaid = 0.0
         if debt_name:
             result = await _partial_debt_payment(debt_name, int(round(remainder)), user_id)
-            if result is not None:
-                new_debt_amount, overpaid = result
-        if new_debt_amount is not None:
-            parts.append("→ 📋 Долг {} +{:,.0f}₽ (осталось {:,}₽)".format(
-                debt_name, remainder, new_debt_amount,
-            ))
-            if overpaid > 0:
-                new_balance = await _cushion_repo.add_to_balance(
-                    user_id, overpaid, source="windfall_income",
-                    note="переплата по долгу из непредвиденного дохода",
-                )
-                parts.append("→ 🛡️ Переплата {:,.0f}₽ сверху ушла в подушку (баланс {:,.0f}₽)".format(
-                    overpaid, new_balance,
+            if result is None:
+                leftover = remainder
+                parts.append("→ 📋 Долг {} не нашла".format(debt_name))
+            else:
+                new_debt_amount, leftover = result
+                parts.append("→ 📋 Долг {} +{:,.0f}₽ (осталось {:,}₽)".format(
+                    debt_name, remainder - leftover, new_debt_amount,
                 ))
         else:
+            from core.repos.pg_cushion_repo import _repo as _cushion_repo
             new_balance = await _cushion_repo.add_to_balance(
                 user_id, remainder, source="windfall_income",
                 note="непредвиденный доход",
             )
             parts.append("→ 🛡️ Подушка +{:,.0f}₽ (баланс {:,.0f}₽)".format(remainder, new_balance))
 
-    return "\n".join(parts)
+    return "\n".join(parts), leftover
 
 
 def _format_windfall_preview(plan: dict) -> str:
-    """То же сообщение, что _apply_windfall_plan вернула бы, но БЕЗ записи —
-    для предпросмотра при amount >= WINDFALL_MANUAL_THRESHOLD. Сумма долга —
-    из уже загруженных budget_data (read-only), reduce_amount не вызываем."""
+    """Что сделает «Распределить так», БЕЗ записи. Сумма долга — из уже загруженных budget_data."""
     to_impulse = plan["to_impulse"]
     remainder = plan["remainder"]
     debt_name = plan["debt_name"]
@@ -1107,43 +1156,51 @@ def _format_windfall_preview(plan: dict) -> str:
         if debt_name:
             debt = next((d for d in plan["debts"] if d.get("name") == debt_name), None)
             debt_amt = float(debt.get("amount", 0) or 0) if debt else 0.0
-            new_amount = max(0.0, debt_amt - remainder)
-            parts.append("→ 📋 Долг {} +{:,.0f}₽ (осталось {:,.0f}₽)".format(debt_name, remainder, new_amount))
+            pay = min(remainder, debt_amt) if debt else remainder
+            parts.append("→ 📋 Долг {} +{:,.0f}₽ (осталось {:,.0f}₽)".format(debt_name, pay, max(0.0, debt_amt - pay)))
+            if remainder > pay:
+                parts.append("→ остаток {:,.0f}₽ спрошу отдельной кнопкой".format(remainder - pay))
         else:
             parts.append("→ 🛡️ Подушка +{:,.0f}₽".format(remainder))
     return "\n".join(parts)
 
 
-def _windfall_manual_keyboard() -> InlineKeyboardMarkup:
-    return InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text="🛡️ Вся сумма в подушку", callback_data="windfall_all_cushion")],
-        [InlineKeyboardButton(text="📋 Закрыть долги полностью", callback_data="windfall_close_debts")],
-        [InlineKeyboardButton(text="⚖️ Разделить между подушкой и целями", callback_data="windfall_split")],
-        [InlineKeyboardButton(text="✅ Оставить как предложено выше", callback_data="windfall_asis")],
-    ])
+def _windfall_keyboard(token: str, has_debts: bool) -> InlineKeyboardMarkup:
+    def row(text: str, action: str) -> list:
+        return [InlineKeyboardButton(text=text, callback_data=f"windfall_{action}:{token}")]
+
+    rows = [row("✅ Распределить так", "asis"), row("🛡️ Вся сумма в подушку", "all_cushion")]
+    if has_debts:
+        rows.append(row("📋 Закрыть долги", "close_debts"))
+    rows += [row("⚖️ Разделить между подушкой и целями", "split"), row("Не распределять", "skip")]
+    return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
-async def _send_windfall_manual_prompt(message: Message, amount: float, uid: int, user_id: str) -> None:
-    """amount >= WINDFALL_MANUAL_THRESHOLD — не распределяем молча, показываем
-    предпросмотр авто-разбивки + кнопки ручного выбора."""
+async def _send_windfall_prompt(message: Message, amount: float, uid: int, user_id: str) -> None:
+    """Доход уже записан; распределение только предлагаем."""
+    text, keyboard = await _windfall_prompt(amount, uid, user_id)
+    await message.answer(text, reply_markup=keyboard, parse_mode="HTML")
+
+
+async def _windfall_prompt(amount: float, uid: int, user_id: str) -> Tuple[str, InlineKeyboardMarkup]:
+    """Текст и кнопки предложения по тому, что известно СЕЙЧАС."""
     tz_offset = await _get_user_tz(uid)
     plan = await _compute_windfall_plan(amount, user_id, tz_offset)
-    _pkv.save(uid, _PK_WINDFALL, {"amount": amount, "plan": plan, "user_id": user_id}, ttl=1800)
+    token = _new_offer(uid, {"amount": amount, "plan": plan, "user_id": user_id})
     preview = _format_windfall_preview(plan)
     text = (
-        "💰 <b>Крупное поступление: {:,.0f}₽</b>\n\n"
-        "Автоматически получилось бы:\n{}\n\n"
-        "Это слишком большая сумма для автоматики — как распределить?"
-    ).format(amount, preview or "→ 🛡️ Подушка +{:,.0f}₽".format(amount))
-    await message.answer(text, reply_markup=_windfall_manual_keyboard(), parse_mode="HTML")
+        "💰 <b>Непредвиденный доход {:,.0f}₽</b>\n\nПредлагаю так:\n{}\n\n"
+        "Пока не нажмёшь кнопку, ничего не распределяю."
+    ).format(amount, preview)
+    has_debts = any(float(d.get("amount", 0) or 0) > 0 for d in plan["debts"])
+    return text, _windfall_keyboard(token, has_debts)
 
 
-@router.callback_query(F.data == "windfall_all_cushion")
+@router.callback_query(F.data.startswith("windfall_all_cushion:"))
 async def on_windfall_all_cushion(call: CallbackQuery, user_id: str = "") -> None:
-    uid = call.from_user.id
-    pending = _pkv.pop(uid, _PK_WINDFALL, ttl=1800)
+    pending, _token = _take_offer(call)
     if not pending:
-        await call.answer("Нет данных.")
+        await call.answer(_STALE_BUTTON)
         return
     amount = pending["amount"]
     unid = pending.get("user_id") or user_id
@@ -1158,20 +1215,16 @@ async def on_windfall_all_cushion(call: CallbackQuery, user_id: str = "") -> Non
     await call.answer()
 
 
-@router.callback_query(F.data == "windfall_close_debts")
+@router.callback_query(F.data.startswith("windfall_close_debts:"))
 async def on_windfall_close_debts(call: CallbackQuery, user_id: str = "") -> None:
-    uid = call.from_user.id
-    pending = _pkv.pop(uid, _PK_WINDFALL, ttl=1800)
+    pending, _token = _take_offer(call)
     if not pending:
-        await call.answer("Нет данных.")
+        await call.answer(_STALE_BUTTON)
         return
-    amount = pending["amount"]
     unid = pending.get("user_id") or user_id
-    debts = pending["plan"].get("debts", [])
-
-    remaining = amount
+    remaining = pending["amount"]
     closed_names = []
-    for d in debts:
+    for d in pending["plan"].get("debts", []):
         if remaining <= 0:
             break
         name = d.get("name", "?")
@@ -1182,30 +1235,26 @@ async def on_windfall_close_debts(call: CallbackQuery, user_id: str = "") -> Non
         result = await _partial_debt_payment(name, int(round(payment)), unid)
         if result is not None:
             closed_names.append(name)
-            remaining -= payment
+            remaining -= payment - result[1]      # долг мог уже стать меньше: переплата остаётся в остатке
 
-    parts = ["📋 Долги погашены: {}".format(", ".join(closed_names) if closed_names else "—")]
-    if remaining > 0:
-        from core.repos.pg_cushion_repo import _repo as _cushion_repo
-        new_balance = await _cushion_repo.add_to_balance(
-            unid, remaining, source="windfall_income", note="остаток после закрытия долгов",
-        )
-        parts.append("🛡️ Остаток {:,.0f}₽ ушёл в подушку (баланс {:,.0f}₽)".format(remaining, new_balance))
-    await call.message.edit_text("\n".join(parts), parse_mode="HTML")
+    await call.message.edit_text(
+        "📋 Долги погашены: {}".format(", ".join(closed_names) if closed_names else "—"), parse_mode="HTML")
+    if remaining >= 1:
+        await _offer_to_cushion(call.message, remaining, call.from_user.id, unid,
+                                "windfall_income", "остаток после закрытия долгов", "Остаток")
     await call.answer()
 
 
-@router.callback_query(F.data == "windfall_split")
+@router.callback_query(F.data.startswith("windfall_split:"))
 async def on_windfall_split(call: CallbackQuery) -> None:
     """Кай пишет разбивку свободным текстом; ответ ловит handle_finance_pending
     (gate в nexus_bot.handle_text) по флагу mode='split' в pending."""
-    uid = call.from_user.id
-    pending = _pkv.get(uid, _PK_WINDFALL, ttl=1800)
+    pending, _token = _take_offer(call)
     if not pending:
-        await call.answer("Нет данных.")
+        await call.answer(_STALE_BUTTON)
         return
     pending["mode"] = "split"
-    _pkv.save(uid, _PK_WINDFALL, pending, ttl=1800)
+    _pkv.save(call.from_user.id, _PK_WINDFALL, pending, ttl=1800)
     amount = pending["amount"]
     half = amount / 2
     await call.message.edit_text(
@@ -1213,6 +1262,41 @@ async def on_windfall_split(call: CallbackQuery) -> None:
         "«{:,.0f} в подушку, {:,.0f} на цель телефон»".format(amount, half, half),
         parse_mode="HTML",
     )
+    await call.answer()
+
+
+@router.callback_query(F.data.startswith("windfall_asis:"))
+async def on_windfall_asis(call: CallbackQuery, user_id: str = "") -> None:
+    pending, _token = _take_offer(call)
+    if not pending:
+        await call.answer(_STALE_BUTTON)
+        return
+    unid = pending.get("user_id") or user_id
+    plan = pending["plan"]
+    async with _windfall_apply_lock:
+        # пока предложение висело, другое могло занять часть потолка: по устаревшему плану не пишем
+        if plan["to_impulse"] > 0 and (
+            await _get_impulse_windfall_bonus(unid, plan["period_start"]) + plan["to_impulse"] > _IMPULSE_WINDFALL_CAP
+        ):
+            text, keyboard = await _windfall_prompt(pending["amount"], call.from_user.id, unid)
+            await call.message.edit_text(text, reply_markup=keyboard, parse_mode="HTML")
+            await call.answer("План изменился, проверь и нажми ещё раз.", show_alert=True)
+            return
+        msg_text, leftover = await _apply_windfall_plan(pending["amount"], unid, plan)
+    await call.message.edit_text(msg_text, parse_mode="HTML")
+    if leftover >= 1:
+        await _offer_to_cushion(call.message, leftover, call.from_user.id, unid,
+                                "windfall_income", "остаток непредвиденного дохода", "Остаток")
+    await call.answer()
+
+
+@router.callback_query(F.data.startswith("windfall_skip:"))
+async def on_windfall_skip(call: CallbackQuery) -> None:
+    pending, _token = _take_offer(call)
+    if not pending:
+        await call.answer(_STALE_BUTTON)
+        return
+    await call.message.edit_text("✅ Доход записан, не распределяю.", parse_mode="HTML")
     await call.answer()
 
 
@@ -1255,10 +1339,10 @@ async def handle_windfall_split_text(message: Message, user_id: str = "") -> boo
         )
         return True
 
-    # Остаток (если сумма разбивки < дохода) → в подушку.
-    used = to_cushion + to_goal
-    if used < total - 0.5:
-        to_cushion += total - used
+    # двигаем только названные доли; всё остальное — кнопкой. Ожидание снимаем ДО записей: второй такой же текст
+    # не должен записать их повторно.
+    _pkv.delete(uid, _PK_WINDFALL)
+    leftover = max(0.0, total - to_cushion - to_goal)
 
     from core.repos.pg_cushion_repo import _repo as _cushion_repo
     lines = []
@@ -1267,62 +1351,30 @@ async def handle_windfall_split_text(message: Message, user_id: str = "") -> boo
             unid, to_cushion, source="windfall_income", note="крупный доход — разбивка",
         )
         lines.append("→ 🛡️ Подушка +{:,.0f}₽ (баланс {:,.0f}₽)".format(to_cushion, bal))
-    if to_goal > 0 and goal_name:
+    if to_goal > 0:
         try:
             from core.repos.pg_goals_repo import _repo as _goals_repo
             saved = await _goals_repo.add_saved(unid, goal_name, to_goal)
             if saved is not None:
-                lines.append("→ 🎯 Цель «{}» +{:,.0f}₽ (накоплено {:,.0f}₽)".format(
-                    goal_name, to_goal, saved))
+                lines.append("→ 🎯 Цель «{}» +{:,.0f}₽ (накоплено {:,.0f}₽)".format(goal_name, to_goal, saved))
             else:
-                # Цель не нашли — деньги не теряем, доливаем в подушку.
-                bal = await _cushion_repo.add_to_balance(
-                    unid, to_goal, source="windfall_income",
-                    note="цель не найдена — в подушку",
-                )
-                lines.append("→ 🛡️ Цель «{}» не нашла, {:,.0f}₽ → подушка (баланс {:,.0f}₽)".format(
-                    goal_name, to_goal, bal))
+                leftover += to_goal
+                lines.append("→ 🎯 Цель «{}» не нашла".format(goal_name))
         except Exception as e:
-            logger.warning("windfall split goal deposit failed: %s", e)
+            logger.warning("windfall split goal deposit failed: %s", type(e).__name__)
+            leftover += to_goal
+            lines.append("→ 🎯 Цель «{}» не записала".format(goal_name))
 
-    _pkv.delete(uid, _PK_WINDFALL)
     await message.answer("💰 Крупный доход {:,.0f}₽:\n{}".format(total, "\n".join(lines)),
                          parse_mode="HTML")
+    if leftover >= 1:
+        await _offer_to_cushion(message, leftover, uid, unid,
+                                "windfall_income", "остаток после разбивки", "Остаток")
     return True
 
 
-@router.callback_query(F.data == "windfall_asis")
-async def on_windfall_asis(call: CallbackQuery, user_id: str = "") -> None:
-    uid = call.from_user.id
-    pending = _pkv.pop(uid, _PK_WINDFALL, ttl=1800)
-    if not pending:
-        await call.answer("Нет данных.")
-        return
-    amount = pending["amount"]
-    unid = pending.get("user_id") or user_id
-    msg_text = await _apply_windfall_plan(amount, unid, pending["plan"])
-    await call.message.edit_text(msg_text, parse_mode="HTML")
-    await call.answer()
-
-
-async def _distribute_windfall_income(amount: float, uid: int, user_id: str) -> str:
-    """Непредвиденный доход (не Зарплата/Практика) — авто-распределение.
-
-    amount >= WINDFALL_MANUAL_THRESHOLD — НЕ распределяет молча, возвращает ""
-    (caller обязан вызвать _send_windfall_manual_prompt вместо этого).
-    Возвращает готовое сообщение для пользователя ("" если amount <= 0).
-    """
-    amount = float(amount or 0)
-    if amount <= 0 or amount >= WINDFALL_MANUAL_THRESHOLD:
-        return ""
-
-    tz_offset = await _get_user_tz(uid)
-    plan = await _compute_windfall_plan(amount, user_id, tz_offset)
-    return await _apply_windfall_plan(amount, user_id, plan)
-
-
 def _is_windfall_income(category: str, title: str) -> bool:
-    """Доход считается «непредвиденным» (подлежит распределению), если это НЕ
+    """Доход считается «непредвиденным» (предлагаем распределить), если это НЕ
     зарплата / практика / жильё-аренда — ни по категории, ни по описанию."""
     cat = category or ""
     ttl = (title or "").lower()
@@ -1336,23 +1388,13 @@ def _is_windfall_income(category: str, title: str) -> bool:
 async def handle_windfall_income(
     message: Message, amount: float, category: str, title: str, user_id: str = "",
 ) -> bool:
-    """Единая точка входа для непредвиденного дохода (из core/classifier).
-
-    < WINDFALL_MANUAL_THRESHOLD → тихо распределяем (импульсивные в тяжёлый
-    месяц → горящий долг → подушка), шлём отчёт.
-    >= порога → предпросмотр + 4 кнопки ручного выбора.
-    Возвращает True если что-то показали/сделали (не зарплата/практика/жильё)."""
+    """Единая точка входа для непредвиденного дохода (из core/classifier): только предложение с кнопками.
+    Возвращает True, если предложение показано (не зарплата/практика/жильё)."""
     amount = float(amount or 0)
     if amount <= 0 or not _is_windfall_income(category, title):
         return False
-    uid = message.from_user.id
     try:
-        if amount >= WINDFALL_MANUAL_THRESHOLD:
-            await _send_windfall_manual_prompt(message, amount, uid, user_id)
-        else:
-            msg = await _distribute_windfall_income(amount, uid, user_id)
-            if msg:
-                await message.answer(msg, parse_mode="HTML")
+        await _send_windfall_prompt(message, amount, _asker(message), user_id)
     except Exception as e:
         logger.error("handle_windfall_income failed: %s", e, exc_info=True)
         return False
@@ -1980,52 +2022,18 @@ def _recalc_keyboard() -> InlineKeyboardMarkup:
 
 
 # ── Переплата при закрытии долга (reduce_amount overpaid) ────────────────────
-# uid → overpaid₽, между сообщением-предупреждением и нажатием кнопки.
-# #208: pending «долг закрыт с переплатой, что с ней делать?» — на SQLite,
-# не в память (частый auto-reload на деплое иначе роняет диалог).
-_PK_OVERPAID = "nexus_debt_overpaid"   # {"overpaid": float}
 
 
-def _overpaid_keyboard() -> InlineKeyboardMarkup:
-    return InlineKeyboardMarkup(inline_keyboard=[[
-        InlineKeyboardButton(text="🛡️ В подушку", callback_data="overpaid_cushion"),
-        InlineKeyboardButton(text="Оставить так", callback_data="overpaid_keep"),
-    ]])
+async def _notify_overpaid(message: Message, overpaid: float, user_id: str = "") -> None:
+    """Долг закрыт с излишком — не молчим, предлагаем кнопку."""
+    await _offer_to_cushion(message, overpaid, _asker(message), user_id,
+                            "debt_overpaid", "переплата по долгу", "Долг закрыт, переплату")
 
 
-async def _notify_overpaid(message: Message, overpaid: float) -> None:
-    """Долг закрыт с излишком — не молчим, спрашиваем что с ним делать."""
-    _pkv.save(message.from_user.id, _PK_OVERPAID, {"overpaid": float(overpaid)}, ttl=900)
-    await message.answer(
-        "Переплата {:,.0f}₽ — долг закрыт, остаток не потерян, что с ним делать?".format(overpaid),
-        reply_markup=_overpaid_keyboard(), parse_mode="HTML",
-    )
-
-
-@router.callback_query(F.data == "overpaid_cushion")
-async def on_overpaid_cushion(call: CallbackQuery, user_id: str = "") -> None:
-    uid = call.from_user.id
-    _p = _pkv.pop(uid, _PK_OVERPAID, ttl=900)
-    overpaid = _p["overpaid"] if _p else None
-    if not overpaid:
-        await call.answer("Нет данных.")
-        return
-    from core.repos.pg_cushion_repo import _repo as _cushion_repo
-    new_balance = await _cushion_repo.add_to_balance(
-        user_id, overpaid, source="debt_overpaid", note="переплата по долгу",
-    )
-    await call.message.edit_text(
-        "🛡️ Переплата {:,.0f}₽ ушла в подушку. Баланс: {:,.0f}₽".format(overpaid, new_balance),
-        parse_mode="HTML",
-    )
-    await call.answer()
-
-
-@router.callback_query(F.data == "overpaid_keep")
-async def on_overpaid_keep(call: CallbackQuery) -> None:
-    _pkv.delete(call.from_user.id, _PK_OVERPAID)
-    await call.message.edit_text("✅ Ок, оставляю как есть.", parse_mode="HTML")
-    await call.answer()
+@router.callback_query(F.data.startswith(("windfall_", "overpaid_", "cushion_")))
+async def on_stale_money_button(call: CallbackQuery) -> None:
+    """Кнопки сообщений до этой версии (без токена): ничего не двигаем."""
+    await call.answer(_STALE_BUTTON, show_alert=True)
 
 
 async def _deactivate_debt(name: str, user_id: str = "") -> bool:
@@ -2121,7 +2129,7 @@ async def handle_debt_command(message: Message, user_id: str = "") -> None:
                     reply_markup=_recalc_keyboard(), parse_mode="HTML",
                 )
                 if overpaid > 0:
-                    await _notify_overpaid(message, overpaid)
+                    await _notify_overpaid(message, overpaid, user_id)
             else:
                 await message.answer(
                     f"💰 Внесла {amount:,.0f}₽ за долг {name}\n📋 Осталось: <b>{remaining:,.0f}₽</b>",
@@ -2305,7 +2313,7 @@ async def handle_they_owe_command(message: Message, user_id: str = "") -> None:
                             parse_mode="HTML",
                         )
                         if overpaid > 0:
-                            await _notify_overpaid(message, overpaid)
+                            await _notify_overpaid(message, overpaid, user_id)
                     else:
                         await message.answer(
                             f"💰 {name} вернул(а) {payment:,.0f}₽\n📋 Остаток: <b>{remaining:,.0f}₽</b>",
@@ -4091,9 +4099,6 @@ async def _upsert_budget_checklist(
     from nexus.repos.pg_tasks_repo import PgTasksRepo as _PgTasksRepo
     from core.repos.lists_repo import _repo as _lists_repo
 
-    # NB: "_date" в этом модуле — core.props._date (билдер Notion date-проп),
-    # НЕ datetime.date (перекрыт более поздним импортом) — парсим через
-    # datetime.strptime, как остальной код файла (см. _period_bounds).
     deadline_dt = datetime.strptime(deadline_iso, "%Y-%m-%d")
     reminder_dt = deadline_dt - timedelta(days=3)
     today_local = datetime.now(_user_tz(tz_offset)).replace(hour=0, minute=0, second=0, microsecond=0)

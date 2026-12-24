@@ -30,7 +30,8 @@ cushion = Table(
 # по закрытому долгу) | 'windfall_income' (#208, распределение непредвиденного
 # дохода) | 'overflow' (#259, перерасход лимита) | 'payday_rollback' (#493, отмена
 # автоматического начисления 'payday_auto' отдельной записью). CHECK — миграции
-# c3d4e5f6a7b8, d1e2f3a4b5c6, e7a9c1d3f5b8. 'payday_auto' больше не пишется.
+# c3d4e5f6a7b8, d1e2f3a4b5c6, e7a9c1d3f5b8, f8b0d2e4a6c9. 'payday_auto' и 'overflow' больше не пишутся;
+# 'overflow_rollback' (#510) отменяет 'overflow'.
 cushion_transactions = Table(
     "cushion_transactions", metadata,
     Column("id",             BigInteger, primary_key=True, autoincrement=True),

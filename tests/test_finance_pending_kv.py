@@ -91,22 +91,15 @@ async def test_custom_limit_survives_restart():
 async def test_overpaid_notify_then_cushion():
     import nexus.handlers.finance as fin
 
-    await fin._notify_overpaid(_msg(), 1500.0)
+    msg = _msg("x")
+    await fin._notify_overpaid(msg, 1500.0, "u")
+    put = msg.answer.await_args.kwargs["reply_markup"].inline_keyboard[0][0].callback_data
     fake_cushion = MagicMock()
     fake_cushion.add_to_balance = AsyncMock(return_value=12000.0)
     with patch("core.repos.pg_cushion_repo._repo", fake_cushion):
-        await fin.on_overpaid_cushion(_call("overpaid_cushion"), user_id="u")
+        await fin.on_cushion_put(_call(put), user_id="u")      # состояние в SQLite, не в памяти
     fake_cushion.add_to_balance.assert_awaited_once()
     assert fake_cushion.add_to_balance.await_args.args[1] == 1500.0
-
-
-@pytest.mark.asyncio
-async def test_overpaid_keep_clears():
-    import nexus.handlers.finance as fin
-    import core.pending_kv as kv
-    await fin._notify_overpaid(_msg(), 500.0)
-    await fin.on_overpaid_keep(_call("overpaid_keep"))
-    assert kv.get(7, fin._PK_OVERPAID) is None
 
 
 # ── nexus_bot: fin_type_* clarify — kv-стор, переживает рестарт ──────────────

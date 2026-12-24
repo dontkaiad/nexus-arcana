@@ -578,8 +578,7 @@ async def finance_create(
         if not page_id:
             raise HTTPException(status_code=500, detail="failed to create finance entry")
         # #258: расход через Mini App раньше вообще не проверял лимит категории
-        # (только классификатор бота это делал) — перерасход/overflow-в-импульсивные/
-        # автосписание из подушки молча не срабатывали для трат, внесённых в вебе.
+        # (только классификатор бота это делал): о перерасходе просто сообщаем, деньги не двигаем (#510).
         if body.type == "expense" and bot_label == BOT_NEXUS:
             try:
                 from nexus.handlers.finance import _check_budget_limit

@@ -1,9 +1,8 @@
 """tests/test_windfall_income_distribution.py
 
-Непредвиденный доход (не Зарплата/Практика) — авто-распределение:
-тяжёлый месяц докидывает 🎲 Импульсивные (потолок 3000₽/период из
-windfall-источников, накопленный трекером impulse_windfall_бонус_{период}),
-остаток (или весь доход в обычный месяц) — активный долг либо подушка.
+Непредвиденный доход (не Зарплата/Практика): план разбивки (тяжёлый месяц докидывает 🎲 Импульсивные с потолком
+3000₽/период, остаток — активный долг либо подушка) только предлагается; записывает его кнопка «Распределить так»
+(tests/test_money_explicit_only.py).
 """
 from __future__ import annotations
 
@@ -36,8 +35,15 @@ _BUDGET_NORMAL_NO_DEBT = {
 }
 
 
+async def _pressed(amount, uid, user_id):
+    """Что пишет кнопка «Распределить так»: посчитать план и применить его."""
+    plan = await finance._compute_windfall_plan(amount, user_id, 3)
+    text, _leftover = await finance._apply_windfall_plan(amount, user_id, plan)
+    return text
+
+
 def _patches(budget_data, impulse_bonus=0.0, limits=None):
-    """Общий набор моков для _distribute_windfall_income."""
+    """Общий набор моков для плана разбивки."""
     return [
         patch.object(finance, "_get_user_tz", AsyncMock(return_value=3)),
         patch.object(finance, "_get_payday", AsyncMock(return_value=1)),
@@ -72,7 +78,7 @@ async def test_tight_month_full_headroom_all_to_impulse():
     with _apply(_patches(_BUDGET_TIGHT, impulse_bonus=0.0)), \
          patch("core.repos.pg_cushion_repo._repo.add_to_balance", AsyncMock()) as m_cushion, \
          patch.object(finance, "_partial_debt_payment", AsyncMock()) as m_debt:
-        msg = await finance._distribute_windfall_income(2000, uid=1, user_id="u-1")
+        msg = await _pressed(2000, uid=1, user_id="u-1")
 
     assert "🎲 Импульсивные +2,000₽" in msg
     assert "Долг" not in msg
@@ -89,7 +95,7 @@ async def test_tight_month_partial_headroom_splits_impulse_and_debt():
                   "deadline": "2026-12-01", "strategy": "", "monthly_payment": 1000}])
     with _apply(_patches(budget, impulse_bonus=0.0)), \
          patch.object(finance, "_partial_debt_payment", AsyncMock(return_value=(18000, 0.0))) as m_debt:
-        msg = await finance._distribute_windfall_income(5000, uid=1, user_id="u-1")
+        msg = await _pressed(5000, uid=1, user_id="u-1")
 
     assert "Импульсивные +3" in msg
     assert "Долг Фрося +2" in msg
@@ -104,7 +110,7 @@ async def test_tight_month_headroom_exhausted_all_to_debt():
                   "deadline": "2026-12-01", "strategy": "", "monthly_payment": 1000}])
     with _apply(_patches(budget, impulse_bonus=3000.0)), \
          patch.object(finance, "_partial_debt_payment", AsyncMock(return_value=(18000, 0.0))) as m_debt:
-        msg = await finance._distribute_windfall_income(2000, uid=1, user_id="u-1")
+        msg = await _pressed(2000, uid=1, user_id="u-1")
 
     assert "Импульсивные" not in msg
     assert "Долг Фрося +2" in msg
@@ -117,7 +123,7 @@ async def test_normal_month_with_active_debt_all_to_debt():
     with _apply(_patches(_BUDGET_NORMAL_WITH_DEBT)), \
          patch.object(finance, "_partial_debt_payment", AsyncMock(return_value=(12000, 0.0))) as m_debt, \
          patch("core.repos.pg_cushion_repo._repo.add_to_balance", AsyncMock()) as m_cushion:
-        msg = await finance._distribute_windfall_income(8000, uid=1, user_id="u-1")
+        msg = await _pressed(8000, uid=1, user_id="u-1")
 
     assert "Импульсивные" not in msg
     assert "Долг Фрося +8" in msg
@@ -132,7 +138,7 @@ async def test_normal_month_no_debt_all_to_cushion():
     with _apply(_patches(_BUDGET_NORMAL_NO_DEBT)), \
          patch("core.repos.pg_cushion_repo._repo.add_to_balance",
                AsyncMock(return_value=15000)) as m_cushion:
-        msg = await finance._distribute_windfall_income(3000, uid=1, user_id="u-1")
+        msg = await _pressed(3000, uid=1, user_id="u-1")
 
     assert "Импульсивные" not in msg
     assert "Долг" not in msg
@@ -142,13 +148,6 @@ async def test_normal_month_no_debt_all_to_cushion():
     assert call.args[0] == "u-1"
     assert call.args[1] == 3000
     assert call.kwargs.get("source") == "windfall_income"
-
-
-@pytest.mark.asyncio
-async def test_zero_or_negative_amount_returns_empty():
-    with _apply(_patches(_BUDGET_NORMAL_NO_DEBT)):
-        assert await finance._distribute_windfall_income(0, uid=1, user_id="u-1") == ""
-        assert await finance._distribute_windfall_income(-100, uid=1, user_id="u-1") == ""
 
 
 # ── handle_windfall_income: единая точка входа (из core/classifier) ──────────
@@ -172,36 +171,23 @@ def test_is_windfall_income(cat, title, expect):
     assert finance._is_windfall_income(cat, title) is expect
 
 
+@pytest.mark.parametrize("amount", [2000, 60000])
 @pytest.mark.asyncio
-async def test_handle_windfall_small_distributes_and_replies():
+async def test_handle_windfall_any_amount_only_offers(amount):
     msg = _msg()
-    with patch.object(finance, "_distribute_windfall_income",
-                      AsyncMock(return_value="💰 распределён: → 🛡️ Подушка +2,000₽")) as m_d:
-        ok = await finance.handle_windfall_income(msg, 2000, "🎁 Подарок", "подарок", "u-1")
+    with patch.object(finance, "_send_windfall_prompt", AsyncMock()) as m_p, \
+         patch.object(finance, "_apply_windfall_plan", AsyncMock()) as m_apply:
+        ok = await finance.handle_windfall_income(msg, amount, "🎁 Подарок", "подарок", "u-1")
     assert ok is True
-    m_d.assert_awaited_once_with(2000, 42, "u-1")
-    assert "Подушка" in msg.answer.await_args.args[0]
+    m_p.assert_awaited_once_with(msg, amount, 42, "u-1")
+    m_apply.assert_not_awaited()
 
 
+@pytest.mark.parametrize("amount,cat", [(0, "🎁 Подарок"), (-100, "🎁 Подарок"), (60000, "💰 Зарплата")])
 @pytest.mark.asyncio
-async def test_handle_windfall_large_shows_manual_prompt():
-    msg = _msg()
-    with patch.object(finance, "_send_windfall_manual_prompt", AsyncMock()) as m_p, \
-         patch.object(finance, "_distribute_windfall_income", AsyncMock()) as m_d:
-        ok = await finance.handle_windfall_income(msg, 60000, "🎁 Подарок", "наследство", "u-1")
-    assert ok is True
-    m_p.assert_awaited_once()
-    m_d.assert_not_awaited()
-
-
-@pytest.mark.asyncio
-async def test_handle_windfall_skips_salary():
-    msg = _msg()
-    with patch.object(finance, "_distribute_windfall_income", AsyncMock()) as m_d, \
-         patch.object(finance, "_send_windfall_manual_prompt", AsyncMock()) as m_p:
-        ok = await finance.handle_windfall_income(msg, 60000, "💰 Зарплата", "зарплата", "u-1")
-    assert ok is False
-    m_d.assert_not_awaited()
+async def test_handle_windfall_skips(amount, cat):
+    with patch.object(finance, "_send_windfall_prompt", AsyncMock()) as m_p:
+        assert await finance.handle_windfall_income(_msg(), amount, cat, "x", "u-1") is False
     m_p.assert_not_awaited()
 
 

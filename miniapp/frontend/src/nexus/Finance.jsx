@@ -864,13 +864,13 @@ function CushionScreen({ s, data, refetch }) {
         </Glass>
       )}
 
-      <SectionLabel s={s}>История пополнений</SectionLabel>
-      {txs.length === 0 && <Empty s={s} text="Пополнений пока нет" />}
+      <SectionLabel s={s}>История подушки</SectionLabel>
+      {txs.length === 0 && <Empty s={s} text="Записей пока нет" />}
       {txs.map((t, i) => (
         <Glass key={i} s={s} style={{ padding: "10px 14px", marginBottom: 4 }}>
           <div style={{ display: "flex", justifyContent: "space-between" }}>
             <span style={{ fontSize: fs(15), color: s.text, fontWeight: 500 }}>
-              +{Math.round(t.amount).toLocaleString()} ₽
+              {t.amount > 0 ? "+" : ""}{Math.round(t.amount).toLocaleString()} ₽
             </span>
             <span style={{ fontSize: fs(13), color: s.tS, fontFamily: H }}>{fmtDate(t.date)}</span>
           </div>

@@ -100,7 +100,7 @@ async def _group_budget_lines(user_id: str) -> list[dict]:
 # капотом (get_user_tz/_resolve_city_from_memory ходят напрямую по key,
 # этот фильтр их не касается).
 # impulse_windfall_бонус_{период} (nexus/handlers/finance.py:
-# _distribute_windfall_income) — тот же случай: внутренний счётчик потолка
+# _apply_windfall_plan) — тот же случай: внутренний счётчик потолка
 # бонуса в Импульсивные, не факт для показа Кай.
 # цель_{имя} — цели живут под категорией «💰 Лимит» (Haiku), но их экран —
 # Финансы → Цели (/api/finance?view=goals), не Память. Ключ не попадает ни в

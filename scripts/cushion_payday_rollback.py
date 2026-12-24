@@ -43,7 +43,7 @@ def period_of(note: str, created: date, payday: int) -> "tuple[date, date]":
 
 
 async def run(payday: int, apply: bool = False, ids: "set[int] | None" = None) -> "list[str]":
-    credits = await _cushion_repo.list_payday_credits()
+    credits = await _cushion_repo.list_auto_entries("payday_auto")
     if ids is not None:
         credits = [c for c in credits if c.id in ids]
     out = [f"автоматических начислений: {len(credits)}"]
@@ -70,7 +70,7 @@ async def run(payday: int, apply: bool = False, ids: "set[int] | None" = None) -
         return out
     done = 0
     for c in credits:
-        if not c.reversed and await _cushion_repo.reverse_payday_credit(c.id) is not None:
+        if not c.reversed and await _cushion_repo.reverse_entry("payday_auto", c.id) is not None:
             done += 1
     for n, (owner, (_, after)) in enumerate(balances.items(), 1):
         row = await _cushion_repo.get(owner)
