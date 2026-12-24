@@ -348,8 +348,10 @@ class _NexusReminderAdapter(ReminderAdapter):
         from core.booking.owner_cancel import booking_ahead
         return bool(await booking_ahead(nexus_task_id=str(task_id)))
 
-    async def cancel_booking(self, task_id: str) -> str:
-        return (await _cancel_linked_booking(task_id)).strip()
+    async def cancel_booking(self, task_id: str) -> Optional[str]:
+        from core.booking.owner_cancel import cancel_linked
+        note = await cancel_linked(nexus_task_id=str(task_id), notify=_notify_friend_via_zarya)
+        return None if note is None else note.strip()
 
     def ask_time(self, tg_id: int, task_id: str, title: str) -> None:
         _pending_set(tg_id, {"task_id": task_id, "action": "reschedule", "title": title})
@@ -3168,7 +3170,7 @@ async def _cancel_linked_booking(task_id: str) -> str:
     """Задача отменена → слинкованная бронь cancelled_by_owner + DM другу от
     Зари. Возвращает хвост для ответа Кай ('' если брони нет). Не бросает."""
     from core.booking.owner_cancel import cancel_linked
-    return await cancel_linked(nexus_task_id=task_id, notify=_notify_friend_via_zarya)
+    return await cancel_linked(nexus_task_id=task_id, notify=_notify_friend_via_zarya) or ""
 
 
 async def handle_task_cancel(message: Message, task_hint: str, user_id: str = "") -> None:

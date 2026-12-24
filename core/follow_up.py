@@ -527,9 +527,12 @@ async def _drop(flow, thread: dict, at: datetime, tell: bool = False) -> str:
     """Убрать дело, оставив под тем же сообщением «Вернуть» до конца дня."""
     name, ad = flow.adapter.name, flow.adapter
     title = html.escape(thread["title"], quote=False)
+    note = await ad.cancel_booking(thread["id"]) if tell else ""     # сначала запись: не вышло — дело остаётся
+    if note is None:
+        await _set_entry(flow, thread, "confirm", "Не получилось отменить запись.")
+        return "Не получилось отменить запись"
     flow.remove_jobs(thread["id"])
     undo = await ad.archive(thread["id"])
-    note = await ad.cancel_booking(thread["id"]) if tell else ""
     line = f"🗑 {title} — не буду делать" + (f"\n{note}" if note else "")
     prev = {k: v for k, v in thread.items() if k not in ("prev", "undo", "line", "dropped", "told")}
     thread.update(phase="dropped", prev=prev, undo=undo, line=line, dropped=at.strftime("%Y-%m-%d"), told=bool(note))

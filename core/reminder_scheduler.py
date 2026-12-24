@@ -320,7 +320,8 @@ class ReminderAdapter:
         """Привязана ли к делу будущая запись другого человека."""
         return False
 
-    async def cancel_booking(self, item_id: str) -> str:
+    async def cancel_booking(self, item_id: str) -> Optional[str]:
+        """Отменить запись и сообщить. → приписка для Кай; None — отменить не вышло."""
         return ""
 
     def deadline_removed(self, raw) -> bool:

@@ -106,9 +106,10 @@ class ArcanaReminderAdapter(ReminderAdapter):
         from core.booking.owner_cancel import booking_ahead
         return bool(await booking_ahead(arcana_work_id=str(item_id)))
 
-    async def cancel_booking(self, item_id: str) -> str:
+    async def cancel_booking(self, item_id: str) -> Optional[str]:
         from core.booking.owner_cancel import cancel_linked
-        return (await cancel_linked(arcana_work_id=str(item_id))).strip()
+        note = await cancel_linked(arcana_work_id=str(item_id))
+        return None if note is None else note.strip()
 
     def ask_time(self, tg_id: int, item_id: str, title: str) -> None:
         from arcana.handlers.work_reminder_kb import _pending_set

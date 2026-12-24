@@ -196,3 +196,18 @@ async def test_the_old_arcana_button_asks_too():
     assert chat.acts() == ["tell", "keep"]
     assert (await PgWorksRepo().find_by_id(item_id)).status != "archived"
     await bookings.set_booking_status(b.id, "declined")
+
+
+async def test_a_failed_cancel_keeps_the_record_and_the_buttons(bot):
+    booking_id = await bot.book()
+    before = await bot.record()
+    await bot.press("drop")
+    with patch("core.booking.repo.set_booking_status", AsyncMock(side_effect=RuntimeError("db is away"))):
+        answer = await bot.press("tell")
+    assert "Не получилось отменить запись" in answer and "Не получилось отменить запись" in bot.chat.last
+    assert bot.chat.acts() == ["tell", "keep"]
+    assert (await bot.record()).status == before.status and await bot.booking(booking_id) == "confirmed"
+    bot.friend.assert_not_awaited()
+    await bot.press("tell")                                                        # база вернулась: всё как обычно
+    assert (await bot.record()).status == "archived" and await bot.booking(booking_id) == "cancelled_by_owner"
+    bot.friend.assert_awaited_once()

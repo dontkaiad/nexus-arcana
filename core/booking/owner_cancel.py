@@ -57,8 +57,9 @@ async def booking_ahead(**link):
     return b
 
 
-async def cancel_linked(*, notify=None, **link) -> str:
-    """Слинкованная бронь → cancelled_by_owner + DM другу. Хвост для ответа Кай ('' если брони нет). Не бросает."""
+async def cancel_linked(*, notify=None, **link) -> Optional[str]:
+    """Слинкованная бронь → cancelled_by_owner + DM другу. Хвост для ответа Кай ('' если отменять нечего),
+    None — отменить не вышло (другу ничего не ушло). Не бросает."""
     try:
         from core.booking.repo import get_booking_by_link, set_booking_status
         from core.booking.tables import BLOCKING_BOOKING_STATUSES
@@ -66,12 +67,12 @@ async def cancel_linked(*, notify=None, **link) -> str:
         b = await get_booking_by_link(**link)
         if not b or b.status not in BLOCKING_BOOKING_STATUSES:
             return ""
+        when = slot_label(b.start_at, hours=b.hours or 1)     # до отмены: после неё падать уже нечему
         await set_booking_status(b.id, "cancelled_by_owner")
-        when = slot_label(b.start_at, hours=b.hours or 1)
         extra = "\n🗓 Бронь тоже отменена"
         if await (notify or notify_friend)(b, f"❌ Кай отменила встречу {when} (МСК). Извини!") is False:
             extra += f"\n⚠️ не смогла уведомить {b.requester_name or 'друга'}"
         return extra
     except Exception as e:
         logger.warning("cancel_linked %s: %s", sorted(link), type(e).__name__)
-        return ""
+        return None
