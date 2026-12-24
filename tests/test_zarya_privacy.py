@@ -220,7 +220,7 @@ def stand():
         patch("zarya.handlers.unlink_booking", AsyncMock()),
         patch("zarya.handlers.update_linked_title", AsyncMock()),
         patch("zarya.handlers.scheduler", SimpleNamespace(schedule=lambda b: None, cancel=lambda i: None)),
-        patch("zarya.handlers._spawn_booking_log", lambda t: None),
+        patch("core.bot_notify.notify_booking_log_background", lambda t: None),
         patch("zarya.handlers.login_tokens_mod.approve", AsyncMock(return_value=True)),
         patch("zarya.handlers.login_tokens_mod.deny", AsyncMock()),
         patch("zarya.classifier.ask_claude", s.llm),
