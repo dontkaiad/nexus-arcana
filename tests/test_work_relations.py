@@ -41,7 +41,7 @@ def works_engine(monkeypatch):
             for sid, code in [(1, "open"), (2, "done"), (3, "archived")]:
                 c.execute(work_status.insert().values(id=sid, code=code, label=code))
             c.execute(work_priority.insert().values(id=1, code="later", label="Можно потом"))
-            base = dict(priority_id=1, created_at=_NOW, updated_at=_NOW)
+            base = dict(priority_id=1, created_at=_NOW, updated_at=_NOW, user_id="u1")
             # open расклад клиента 5 — ЦЕЛЬ
             c.execute(works.insert().values(id=1, title="расклад Уле", category="🃏 Расклад",
                       client_id=5, status_id=1, **base))
@@ -66,9 +66,9 @@ def works_engine(monkeypatch):
 @pytest.mark.asyncio
 async def test_find_active_matches_open_same_category_client(works_engine):
     repo = pgw.PgWorksRepo()
-    w = await repo.find_active_for_client("5", "🃏 Расклад", "")
+    w = await repo.find_active_for_client("5", "🃏 Расклад", "u1")
     assert w is not None and w.id == "1"          # open расклад клиента 5
-    w2 = await repo.find_active_for_client("5", "✨ Ритуал", "")
+    w2 = await repo.find_active_for_client("5", "✨ Ритуал", "u1")
     assert w2 is not None and w2.id == "2"
 
 
@@ -76,12 +76,12 @@ async def test_find_active_matches_open_same_category_client(works_engine):
 async def test_find_active_excludes_done_archived_and_other_client(works_engine):
     repo = pgw.PgWorksRepo()
     # done(3)/archived(5) не возвращаются; чужой клиент 9 не цепляется к 5
-    w = await repo.find_active_for_client("5", "🃏 Расклад", "")
+    w = await repo.find_active_for_client("5", "🃏 Расклад", "u1")
     assert w.id not in ("3", "5", "4")
     # категория не совпала → не закрываем чужую → None
-    assert await repo.find_active_for_client("5", "🍕 Прочее", "") is None
+    assert await repo.find_active_for_client("5", "🍕 Прочее", "u1") is None
     # чужой клиент 9 — своя работа
-    other = await repo.find_active_for_client("9", "🃏 Расклад", "")
+    other = await repo.find_active_for_client("9", "🃏 Расклад", "u1")
     assert other is not None and other.id == "4"
 
 

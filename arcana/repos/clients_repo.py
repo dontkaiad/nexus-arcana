@@ -174,7 +174,7 @@ class ClientsRepo:
         pg_client_cache: dict = {}
 
         # Rituals
-        all_rituals = await _pg_rituals().list_all()
+        all_rituals = await _pg_rituals().list_all(user_id=user_id)
         for ritual in all_rituals:
             if ritual.price is None:
                 continue

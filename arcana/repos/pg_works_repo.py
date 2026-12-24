@@ -8,6 +8,7 @@ from typing import Optional, List
 
 from sqlalchemy import func, or_, select, text
 
+from core.owner import require_owner
 from arcana.repos.works_repo import Work
 from arcana.repos.works_tables import (
     works, work_priority, work_status, work_repeat, work_day_of_week,
@@ -189,8 +190,7 @@ class PgWorksRepo:
             .where(work_status.c.code.notin_(_TERMINAL_STATUS))
             .order_by(works.c.deadline.asc().nullslast())
         )
-        if user_id:
-            stmt = stmt.where(works.c.user_id == user_id)
+        stmt = stmt.where(works.c.user_id == require_owner(user_id))
         with get_engine().connect() as conn:
             rows = conn.execute(stmt).fetchall()
         return [_row_to_work(r) for r in rows]
@@ -201,8 +201,7 @@ class PgWorksRepo:
         stmt = _select_works().where(work_status.c.code.notin_(_TERMINAL_STATUS))
         if query:
             stmt = stmt.where(works.c.title.ilike(f"%{query}%"))
-        if user_id:
-            stmt = stmt.where(works.c.user_id == user_id)
+        stmt = stmt.where(works.c.user_id == require_owner(user_id))
         stmt = stmt.order_by(works.c.deadline.asc().nullslast()).limit(10)
         with get_engine().connect() as conn:
             rows = conn.execute(stmt).fetchall()
@@ -220,8 +219,7 @@ class PgWorksRepo:
             .where(works.c.client_id == cid)
             .order_by(works.c.deadline.desc().nullslast(), works.c.id.desc())
         )
-        if user_id:
-            stmt = stmt.where(works.c.user_id == user_id)
+        stmt = stmt.where(works.c.user_id == require_owner(user_id))
         with get_engine().connect() as conn:
             rows = conn.execute(stmt).fetchall()
         return [_row_to_work(r) for r in rows]
@@ -244,8 +242,7 @@ class PgWorksRepo:
             .order_by(works.c.deadline.asc().nullslast())
             .limit(1)
         )
-        if user_id:
-            stmt = stmt.where(works.c.user_id == user_id)
+        stmt = stmt.where(works.c.user_id == require_owner(user_id))
         with get_engine().connect() as conn:
             row = conn.execute(stmt).fetchone()
         return _row_to_work(row) if row else None
@@ -388,8 +385,7 @@ class PgWorksRepo:
 
     def _list_all_sync(self, user_id: str) -> List[Work]:
         stmt = _select_works().order_by(works.c.deadline.asc().nullslast())
-        if user_id:
-            stmt = stmt.where(works.c.user_id == user_id)
+        stmt = stmt.where(works.c.user_id == require_owner(user_id))
         with get_engine().connect() as conn:
             rows = conn.execute(stmt).fetchall()
         return [_row_to_work(r) for r in rows]
@@ -403,8 +399,7 @@ class PgWorksRepo:
             .where(works.c.reminder.isnot(None))
             .where(works.c.reminder > text("now()"))
         )
-        if user_id:
-            stmt = stmt.where(works.c.user_id == user_id)
+        stmt = stmt.where(works.c.user_id == require_owner(user_id))
         with get_engine().connect() as conn:
             rows = conn.execute(stmt).fetchall()
         return [_row_to_work(r) for r in rows]
@@ -412,8 +407,7 @@ class PgWorksRepo:
     def _open_stmt(self, user_id: str):
         """Не done/archived Работы (+ фильтр по владельцу) — основа выборок restore."""
         stmt = _select_works().where(work_status.c.code.notin_(_TERMINAL_STATUS))
-        if user_id:
-            stmt = stmt.where(works.c.user_id == user_id)
+        stmt = stmt.where(works.c.user_id == require_owner(user_id))
         return stmt
 
     def _fetch_sync(self, stmt) -> List[Work]:

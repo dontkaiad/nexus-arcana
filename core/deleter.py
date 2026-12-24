@@ -84,9 +84,6 @@ async def _fetch_all(domain: str, user_id: str) -> List[dict]:
         return [{"id": r.id, "title": (r.session_name or r.question or "—"),
                  "date": _date_str(r.date)} for r in rows]
     if domain == "rituals":
-        # NOTE: PgRitualsRepo.list_all is not user-filtered (Ritual has no user
-        # field); the entry guard requires a user, but rituals isolation is
-        # repo-wide. Acceptable for single-user; revisit if multi-user.
         from arcana.repos.pg_rituals_repo import PgRitualsRepo
         rows = await PgRitualsRepo().list_all(user_id=user_id)
         return [{"id": r.id, "title": r.name, "date": _date_str(r.date)} for r in rows]

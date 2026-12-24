@@ -472,6 +472,19 @@ def user_id():
 
 
 @pytest.fixture(autouse=True)
+def _known_account(request, monkeypatch):
+    """The app stops an account without a user record at the door. Tests sign in with made-up accounts, so by default every
+    one of them has a record; a test of the door itself takes the mark `real_accounts`."""
+    if request.node.get_closest_marker("real_accounts"):
+        return
+
+    async def known(tg_id):
+        return True
+
+    monkeypatch.setattr("miniapp.backend.auth.has_account", known)
+
+
+@pytest.fixture(autouse=True)
 def _no_tools_key_scope(monkeypatch):
     """evals/scripts при импорте ставят LLM_KEY_SCOPE=tools (ключ только ANTHROPIC_API_KEY_TOOLS). Остальным тестам это
     не нужно: тесты, проверяющие изоляцию ключа, выставляют переменную сами."""

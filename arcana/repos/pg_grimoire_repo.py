@@ -7,6 +7,7 @@ from typing import Optional, List
 
 from sqlalchemy import select, or_
 
+from core.owner import require_owner
 from arcana.repos.grimoire_repo import GrimoireEntry
 from arcana.repos.grimoire_tables import grimoire_entries, grimoire_category
 from core.db import get_engine
@@ -131,8 +132,7 @@ class PgGrimoireRepo:
             stmt = _select_grimoire().where(
                 grimoire_entries.c.category_id == cat_id
             )
-            if user_id:
-                stmt = stmt.where(grimoire_entries.c.user_id == user_id)
+            stmt = stmt.where(grimoire_entries.c.user_id == require_owner(user_id))
             rows = conn.execute(stmt).fetchall()
         return [_row_to_entry(r) for r in rows]
 
@@ -143,8 +143,7 @@ class PgGrimoireRepo:
         user_id: str,
     ) -> List[GrimoireEntry]:
         stmt = _select_grimoire()
-        if user_id:
-            stmt = stmt.where(grimoire_entries.c.user_id == user_id)
+        stmt = stmt.where(grimoire_entries.c.user_id == require_owner(user_id))
         if query:
             stmt = stmt.where(
                 or_(
@@ -193,8 +192,7 @@ class PgGrimoireRepo:
 
     def _list_all_sync(self, user_id: str) -> List[GrimoireEntry]:
         stmt = _select_grimoire()
-        if user_id:
-            stmt = stmt.where(grimoire_entries.c.user_id == user_id)
+        stmt = stmt.where(grimoire_entries.c.user_id == require_owner(user_id))
         with get_engine().connect() as conn:
             rows = conn.execute(stmt).fetchall()
         return [_row_to_entry(r) for r in rows]
@@ -205,8 +203,7 @@ class PgGrimoireRepo:
         except (ValueError, TypeError):
             return None
         stmt = _select_grimoire().where(grimoire_entries.c.id == eid)
-        if user_id:
-            stmt = stmt.where(grimoire_entries.c.user_id == user_id)
+        stmt = stmt.where(grimoire_entries.c.user_id == require_owner(user_id))
         with get_engine().connect() as conn:
             row = conn.execute(stmt).fetchone()
         return _row_to_entry(row) if row else None

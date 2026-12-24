@@ -72,6 +72,14 @@ class Principal:
     tg_id: Optional[int] = None
 
 
+async def _known(who: Principal) -> Principal:
+    """The owner's side of the calendar needs a user record, as every route of the app does (auth.current_user_id)."""
+    from miniapp.backend import auth
+    if who.role == "admin" and not await auth.has_account(who.tg_id):
+        raise HTTPException(status_code=403, detail="forbidden")
+    return who
+
+
 async def booking_principal(
     request: Request,
     x_telegram_init_data: Optional[str] = Header(None, alias="X-Telegram-Init-Data"),
@@ -90,7 +98,7 @@ async def booking_principal(
     if x_booking_service_token and svc and hmac.compare_digest(x_booking_service_token, svc):
         tg = x_booking_as_tg or 0
         role = await booking_role(tg) if tg else "guest"
-        return Principal(role=role, tg_id=(tg or None))
+        return await _known(Principal(role=role, tg_id=(tg or None)))
 
     tg_id: Optional[int] = None
     if x_telegram_init_data:
@@ -102,7 +110,7 @@ async def booking_principal(
         tg_id = tg_auth.read_session(hl_session, secret=config.session_secret)
     if tg_id is None:
         return Principal(role="guest")
-    return Principal(role=await booking_role(tg_id), tg_id=tg_id)
+    return await _known(Principal(role=await booking_role(tg_id), tg_id=tg_id))
 
 
 def feed_token(user_id: str) -> str:
@@ -449,8 +457,7 @@ async def booking_request_status(token: str) -> dict:
 @router.get("/booking/history")
 async def booking_history(tg_id: int = Depends(current_user_id)) -> dict:
     """#220 (B7): admin — история броней, любой статус, прошлые и будущие."""
-    uid = await _owner_user_id()
-    items = await list_bookings(uid or "", statuses=None, upcoming_only=False)
+    items = await list_bookings(await _caller_uid(tg_id), statuses=None, upcoming_only=False)
     items.sort(key=lambda b: b.start_at, reverse=True)
     return {"bookings": [_booking_view(b) for b in items[:50]]}
 
@@ -467,7 +474,7 @@ async def booking_reschedule(
     """#220 (B7): admin переносит бронь на другое время — обновляет саму бронь
     и (если уже связана) дедлайн Nexus-задачи / scheduled_at 🔮 Работы."""
     b = await get_booking(booking_id=booking_id)
-    if not b:
+    if not b or b.user_id not in (await _caller_uid(tg_id), ""):
         raise HTTPException(status_code=404, detail="not found")
     try:
         start = _parse_dt(body.start)
@@ -511,6 +518,21 @@ async def booking_requests(
     return {"requests": [_booking_view(b) for b in items]}
 
 
+async def _caller_uid(tg_id: int) -> str:
+    """The calendar of the signed-in account, never «whichever owner comes first»."""
+    from core.user_manager import get_user_id
+    uid = await get_user_id(tg_id)
+    if not uid:
+        raise HTTPException(status_code=404, detail="not found")
+    return uid
+
+
+async def _require_my_booking(booking_id: int, tg_id: int) -> None:
+    b = await get_booking(booking_id=booking_id)
+    if not b or b.user_id not in (await _caller_uid(tg_id), ""):   # "" — a booking from before owners, as in the list
+        raise HTTPException(status_code=404, detail="not found")
+
+
 async def _decide(booking_id: int, new_status: str) -> dict:
     b = await set_booking_status(booking_id, new_status)
     if not b:
@@ -551,11 +573,13 @@ async def _decide(booking_id: int, new_status: str) -> dict:
 
 @router.post("/booking/requests/{booking_id}/confirm")
 async def booking_confirm(booking_id: int, tg_id: int = Depends(current_user_id)) -> dict:
+    await _require_my_booking(booking_id, tg_id)
     return await _decide(booking_id, "confirmed")
 
 
 @router.post("/booking/requests/{booking_id}/decline")
 async def booking_decline(booking_id: int, tg_id: int = Depends(current_user_id)) -> dict:
+    await _require_my_booking(booking_id, tg_id)
     return await _decide(booking_id, "declined")
 
 
@@ -577,7 +601,7 @@ async def booking_cancel(token: str, tg_id: int = Depends(current_user_id)) -> d
     b = await get_booking(token=token)
     if not b or b.status not in ("pending", "confirmed"):
         raise HTTPException(status_code=404, detail="not found")
-    is_owner = tg_id in config.allowed_ids
+    is_owner = tg_id in config.allowed_ids and b.user_id in (await _caller_uid(tg_id), "")
     if not (is_owner or (tg_id and tg_id == b.requester_tg_id)):
         raise HTTPException(status_code=403, detail="not your booking")
     new_status = "cancelled_by_owner" if is_owner else "cancelled_by_requester"

@@ -25,6 +25,7 @@ is_current, не is_archived, review_status='confirmed', НЕ rejected-чело�
 Graceful: нет ключа Voyage → только FTS; сбой Haiku → порядок RRF; сбой БД → [].
 """
 from __future__ import annotations
+from core.owner import require_owner
 
 import asyncio
 import json
@@ -114,9 +115,8 @@ def _scope_sql(scope: str, params: dict, user_id: str) -> str:
     if scope and scope != "global":
         sql += " AND (scope = :scope OR scope = 'global')"
         params["scope"] = scope
-    if user_id:
-        sql += " AND user_id = :uid"
-        params["uid"] = user_id
+    sql += " AND user_id = :uid"
+    params["uid"] = require_owner(user_id)
     return sql
 
 

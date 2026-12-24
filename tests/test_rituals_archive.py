@@ -44,7 +44,7 @@ def repo(monkeypatch):
     metadata.create_all(engine, tables=_RITUAL_SLICE)
     with engine.begin() as conn:
         conn.execute(rituals.insert().values(
-            id=1, title="Очищение", client_id=7,
+            id=1, title="Очищение", client_id=7, user_id="u1",
             occurred_at=_NOW, created_at=_NOW, updated_at=_NOW,
         ))
     monkeypatch.setattr(pgr, "get_engine", lambda: engine)
@@ -66,10 +66,10 @@ async def test_archive_sets_flag(repo):
 
 @pytest.mark.asyncio
 async def test_archived_excluded_from_list_all(repo):
-    before = await repo.list_all()
+    before = await repo.list_all("u1")
     assert len(before) == 1
     await repo.archive("1")
-    after = await repo.list_all()
+    after = await repo.list_all("u1")
     assert after == [] or all(r.id != "1" for r in after)
 
 
