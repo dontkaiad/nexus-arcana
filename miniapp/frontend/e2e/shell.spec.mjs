@@ -417,3 +417,14 @@ test('«Отменить» in an open card goes one step back, not to how the ca
   expect(sent()[2]).toEqual({ date: '2026-12-24', deadline_time: '11:00' })
 })
 
+
+test('a press on the chosen time takes it off, a double press on a thing selects no text', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-12-23T18:00:00+03:00'))
+  const api = await mockApi(page, makeData())
+  await page.goto('/nexus')
+  await planRow(page, 'Созвон по проекту').dblclick()
+  expect(await page.evaluate(() => String(window.getSelection()))).toBe('')
+  if (!await card(page).isVisible()) await planRow(page, 'Созвон по проекту').click()
+  await card(page).getByRole('button', { name: '19:00', exact: true }).click()
+  await expect.poll(() => posted(api, '/api/tasks/3/edit').map((c) => c.body)).toEqual([{ no_time: true }])
+})

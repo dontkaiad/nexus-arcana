@@ -301,7 +301,7 @@ function AppShell() {
 
   const sheetTitle = {
     task: heading || "Задача", work: "Работа", session: "Расклад", ritual: "Ритуал", client: "Клиент", grimoire: "Гримуар",
-    adhd: "🦋 СДВГ-профиль", add: "Добавить", form: FAB_TITLE[open?.payload] || "",
+    adhd: "СДВГ-профиль", add: "Добавить", form: FAB_TITLE[open?.payload] || "",
   }[open?.type];
   const closeSheet = () => {
     if (open?.type === "session") setSessChangedSig((x) => x + 1);

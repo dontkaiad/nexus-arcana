@@ -1,4 +1,6 @@
 // Nexus: tasks tab.
+import { plain } from '../shell/logic.js'
+import { Icon } from '../shell/Brain.jsx'
 import { useEffect, useState } from "react";
 import { useApi } from "../hooks/useApi";
 import { adaptTasks } from "../adapters";
@@ -33,8 +35,8 @@ function AppleCalendarButton({ s }) {
   return (
     <div style={{ marginTop: 18, display: "flex", flexDirection: "column", gap: 8 }}>
       <div className="pills">
-        <Pill s={s} onClick={state === "busy" ? undefined : connect}>📅 Подключить Apple Календарь</Pill>
-        <Pill s={s} onClick={state === "busy" ? undefined : copy}>🔗 Скопировать ссылку</Pill>
+        <Pill s={s} onClick={state === "busy" ? undefined : connect}>Подключить Apple Календарь</Pill>
+        <Pill s={s} onClick={state === "busy" ? undefined : copy}>Скопировать ссылку</Pill>
       </div>
       {state === "copied" && <div style={{ fontSize: fs(12), opacity: 0.7 }}>Ссылка скопирована. Никому её не показывай.</div>}
       {state === "error" && <div style={{ fontSize: fs(12), color: s.red }}>Не получилось, попробуй ещё раз.</div>}
@@ -75,12 +77,12 @@ export function NxTasks({ s, openTask, taskClosedSig }) {
       {error && <ErrorBox s={s} error={error} refetch={refetch} />}
       {!loading && !error && list.length === 0 && (
         f === "overdue"
-          ? <Empty s={s} emoji="🌿" title="Чисто" text="Просроченных задач нет." />
+          ? <Empty s={s} title="Чисто" text="Просроченных задач нет." />
           : f === "done"
-          ? <Empty s={s} emoji="📭" title="Пусто" text="Закрытых задач нет." />
+          ? <Empty s={s} title="Пусто" text="Закрытых задач нет." />
           : f === "all"
-          ? <Empty s={s} emoji="✨" title="Пусто" text="Задач нет." />
-          : <Empty s={s} emoji="🌿" title="Чилл" text="Активных задач нет." />
+          ? <Empty s={s} title="Пусто" text="Задач нет." />
+          : <Empty s={s} title="Чилл" text="Активных задач нет." />
       )}
       {!loading && !error && list.map((t) => (
         <div key={t.id} className={`task glass${(t.status === "done" || t.status === "cancelled" || t.doneToday) ? " done" : ""}${removing[t.id] ? " removing" : ""}`} onClick={() => !removing[t.id] && openTask(t)} style={{ cursor: "pointer" }}>
@@ -89,7 +91,7 @@ export function NxTasks({ s, openTask, taskClosedSig }) {
             <div className="meta">
               {t.date && (
                 <span style={{ color: t.status === "overdue" ? s.red : undefined, display: "inline-flex", alignItems: "center", gap: 6 }}>
-                  <span>📅</span><span>{t.date}{t.deadlineTime ? ` ${t.deadlineTime}` : ""}</span>
+                  <Icon name="cal" /><span>{t.date}{t.deadlineTime ? ` ${t.deadlineTime}` : ""}</span>
                 </span>
               )}
               {(t.reminderTime || t.reminderDate) && (
@@ -105,7 +107,7 @@ export function NxTasks({ s, openTask, taskClosedSig }) {
               )}
             </div>
           </div>
-          {t.cat && <div className="cat-badge">{String(t.cat).split(" ")[0]}</div>}
+          {t.cat && <div className="cat-badge">{plain(t.cat)}</div>}
           <PrioDot s={s} prio={t.prio} />
         </div>
       ))}

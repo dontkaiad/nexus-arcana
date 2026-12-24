@@ -1,3 +1,4 @@
+import { plain } from '../shell/logic.js'
 import React, { useState } from 'react'
 import { TYPE_CHOICES, fs, mentionLabel, provenanceLine, redText, typeMeta } from './ui'
 
@@ -9,12 +10,12 @@ export default function FactGroups({ s, groups, expanded, onToggle, left, right,
   return (
     <div>
       {groups.map((g) => {
-        const m = categories ? { icon: '', label: g.type } : typeMeta(g.type)
+        const m = categories ? { label: plain(g.type) } : typeMeta(g.type)
         return (
           // подложка как у карточек Памяти (.glass): текст фактов не лежит прямо на градиенте
           <div key={g.type} className="glass" style={{ marginBottom: 10, padding: '4px 12px 2px' }}>
             <div style={{ fontSize: fs(11), fontWeight: 700, letterSpacing: '0.5px', color: g.type === 'important' ? redText(s) : s.text, margin: '8px 0 2px' }}>
-              {m.icon} {m.label}
+              {m.label}
             </div>
             {g.items.map((f) => {
               const open = expanded.has(f.id)
@@ -25,7 +26,7 @@ export default function FactGroups({ s, groups, expanded, onToggle, left, right,
                     {(onChangeType || onChangeCategory) && (
                       <div role="button" aria-label={categories ? 'сменить категорию' : 'сменить тип'} onClick={() => setPickFor(pickFor === f.id ? null : f.id)}
                         style={{ width: 32, height: 44, display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', flexShrink: 0, fontSize: fs(15) }}>
-                        {categories ? (g.type.split(' ')[0] || '•') : m.icon}
+                        •
                       </div>
                     )}
                     <div onClick={() => onToggle(f.id)} style={{ flex: 1, minWidth: 0, padding: '8px 4px', cursor: 'pointer' }}>
@@ -56,7 +57,7 @@ export default function FactGroups({ s, groups, expanded, onToggle, left, right,
                           <div key={t} role="button" onClick={() => { setPickFor(null); if (!cur) onChangeType(f, t) }}
                             style={{ minHeight: 36, padding: '0 10px', display: 'inline-flex', alignItems: 'center', gap: 4, borderRadius: 18, cursor: 'pointer',
                               fontSize: fs(12), fontWeight: 600, color: s.text, border: `1px solid ${cur ? s.acc : s.brd}`, opacity: cur ? 1 : 0.85 }}>
-                            {tm.icon} {tm.label.toLowerCase()}
+                            {tm.label.toLowerCase()}
                           </div>
                         )
                       })}

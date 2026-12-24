@@ -1,3 +1,4 @@
+import { Icon } from '../shell/Brain.jsx'
 import React, { useEffect, useState } from 'react'
 import { Search } from 'lucide-react'
 import { duplicates, listPeople, mergePerson, errText } from './peopleApi'
@@ -52,7 +53,7 @@ export default function MergePicker({ s, Sheet, person, open, onClose, onMerged 
       <div style={{ flex: 1, minWidth: 0 }}>
         <div style={{ fontSize: fs(14), color: s.text, fontWeight: 500, wordBreak: 'break-word' }}>{p.name}</div>
         <div style={{ fontSize: fs(11), color: s.tS }}>
-          🎂 {fmtBirthday(p.birthday)}{sourcesOf(p).length ? ' · ' + sourcesOf(p).join(' · ') : ''}
+          <Icon name="cake" /> {fmtBirthday(p.birthday)}{sourcesOf(p).length ? ' · ' + sourcesOf(p).join(' · ') : ''}
         </div>
       </div>
       {extra}

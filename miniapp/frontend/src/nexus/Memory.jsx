@@ -1,4 +1,5 @@
 // Nexus: memory tab.
+import { plain } from '../shell/logic.js'
 import { useState } from "react";
 import { useBackLayer } from "../shell/layers.js";
 import { createPortal } from "react-dom";
@@ -121,7 +122,7 @@ export function NxMemory({ s, openAdhd, openClientFromPeople }) {
           }}
         >
           <div>
-            <div style={{ fontSize: fs(11), color: s.acc, fontWeight: 500 }}>🦋 СДВГ-профиль</div>
+            <div style={{ fontSize: fs(11), color: s.acc, fontWeight: 500 }}>СДВГ-профиль</div>
             <div style={{ fontSize: fs(12), color: s.text, marginTop: 2 }}>
               Персональные паттерны и стратегии
             </div>
@@ -148,7 +149,7 @@ export function NxMemory({ s, openAdhd, openClientFromPeople }) {
       {!q && (imported.data?.pending > 0 || imported.data?.cards > 0) && (
         <Glass s={s} accent={s.acc} onClick={() => setImportOpen(true)} style={{ padding: "10px 14px" }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-            <div style={{ fontSize: fs(13), color: s.text, fontWeight: 600 }}>📥 Импорт на проверке: {imported.data.pending}{imported.data.cards > 0 ? ` · групп: ${imported.data.cards}` : ""}</div>
+            <div style={{ fontSize: fs(13), color: s.text, fontWeight: 600 }}>Импорт на проверке: {imported.data.pending}{imported.data.cards > 0 ? ` · групп: ${imported.data.cards}` : ""}</div>
             <ChevronRight size={fs(16)} color={s.tS} />
           </div>
         </Glass>
@@ -156,7 +157,7 @@ export function NxMemory({ s, openAdhd, openClientFromPeople }) {
       {!q && repeats.data?.clusters > 0 && (
         <Glass s={s} accent={s.acc} onClick={() => setRepeatsOpen(true)} style={{ padding: "10px 14px" }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-            <div style={{ fontSize: fs(13), color: s.text, fontWeight: 600 }}>🔁 Повторы: {repeats.data.clusters}</div>
+            <div style={{ fontSize: fs(13), color: s.text, fontWeight: 600 }}>Повторы: {repeats.data.clusters}</div>
             <ChevronRight size={fs(16)} color={s.tS} />
           </div>
         </Glass>
@@ -167,14 +168,14 @@ export function NxMemory({ s, openAdhd, openClientFromPeople }) {
           ? <PersonCard key={secs.data.me.id} embedded s={s} Sheet={Sheet} id={secs.data.me.id}
               onChanged={() => { secs.refetch(); peoplePending.refetch(); }}
               onStartReview={(id) => { setReviewId(id); setPeopleOpen(true); }} />
-          : <Empty s={s} emoji="👤" text={secs.loading ? "Загружаю..." : "Карточки «Я» ещё нет."} />
+          : <Empty s={s} chill text={secs.loading ? "Загружаю..." : "Карточки «Я» ещё нет."} />
       )}
       {!q && section === "people" && (
       <Glass s={s} accent={s.acc} onClick={() => setPeopleOpen(true)} style={{ padding: "10px 14px" }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
           <div>
             <div style={{ fontSize: fs(13), color: s.text, fontWeight: 500 }}>
-              👥 Люди{peopleAll.data ? ` · ${peopleAll.data.total}` : ""}
+              Люди{peopleAll.data ? ` · ${peopleAll.data.total}` : ""}
             </div>
             {peoplePending.data?.total > 0 && (
               <div style={{ fontSize: fs(12), color: s.text, marginTop: 2, fontWeight: 600 }}>
@@ -196,7 +197,7 @@ export function NxMemory({ s, openAdhd, openClientFromPeople }) {
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
           <div>
             <div style={{ fontSize: fs(13), color: s.text, fontWeight: 500 }}>
-              🐈 Коты{catsAll.data ? ` · ${catsAll.data.total}` : ""}
+              Коты{catsAll.data ? ` · ${catsAll.data.total}` : ""}
             </div>
             {catsAll.data?.general_count > 0 && (
               <div style={{ fontSize: fs(12), color: s.text, marginTop: 2, fontWeight: 600 }}>
@@ -258,7 +259,7 @@ export function NxMemory({ s, openAdhd, openClientFromPeople }) {
       {/* «💰 Лимит» — сгруппированный вид: секции Постоянные/Разовые/Лимиты/Доход */}
       {!loading && !error && view.groups && (
         (view.groups.length === 0)
-          ? <Empty s={s} emoji="💰" text="Бюджет ещё не настроен — открой /budget в боте." />
+          ? <Empty s={s} chill text="Бюджет ещё не настроен — открой /budget в боте." />
           : view.groups.map((g) => (
             <div key={g.title} style={{ marginBottom: 6 }}>
               <SectionLabel s={s} meta={g.meta}>
@@ -282,16 +283,16 @@ export function NxMemory({ s, openAdhd, openClientFromPeople }) {
 
       {!loading && !error && !view.groups && view.items.length === 0 && (
         cat === "all"
-          ? <Empty s={s} emoji="🧠" title="Память пуста" text="Тут будут твои заметки и паттерны." />
-          : <Empty s={s} emoji="🌿" text="Нет записей в этой категории." />
+          ? <Empty s={s} title="Память пуста" text="Тут будут твои заметки и паттерны." />
+          : <Empty s={s} chill text="Нет записей в этой категории." />
       )}
       {!loading && !error && !view.groups && view.items.map((m) => {
         // #49(a): иконка категории справа (как в задачах/списках), без текстовой
         // подписи внизу карточки.
-        const catEmojiOnly = m.cat ? String(m.cat).split(" ")[0] : "";
+        const catEmojiOnly = plain(m.cat);
         const busy = deletingId === m.id || patchingId === m.id;
         const dim = m.isCurrent === false;
-        const sub = [m.section?.label, m.key && !m.personId && `🔑 ${m.key}`, m.related && !m.personId && `👤 ${m.related}`]
+        const sub = [m.section?.label, m.key && !m.personId && `ключ: ${m.key}`, m.related && !m.personId && `про: ${m.related}`]
           .filter(Boolean).join("  ·  ");
         const expanded = expandedId === m.id;
         return (
@@ -312,7 +313,7 @@ export function NxMemory({ s, openAdhd, openClientFromPeople }) {
                 {/* #6 (2): дата — в детализации по тапу */}
                 {expanded && m.date && (
                   <span style={{ display: "block", marginTop: 3, fontSize: fs(11), color: s.tS }}>
-                    📅 {m.date}
+                    <Icon name="cal" /> {m.date}
                   </span>
                 )}
                 {/* провенанс (факты о людях): цитата-основание, платформа, дата сообщения */}
@@ -342,7 +343,7 @@ export function NxMemory({ s, openAdhd, openClientFromPeople }) {
                   role="button" aria-label="Открыть карточку человека" title="Открыть карточку человека"
                   onClick={() => { setPeopleId(m.personId); setPeopleOpen(true); }}
                   style={{ flexShrink: 0, cursor: "pointer", fontSize: fs(15), lineHeight: 1 }}
-                >👥</span>
+                ><Icon name="ppl" /></span>
               )}
               {/* #6 (3): обратимая «неактуально» */}
               {m.isCurrent === false ? (

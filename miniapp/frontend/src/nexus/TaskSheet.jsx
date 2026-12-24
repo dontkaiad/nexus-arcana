@@ -1,4 +1,5 @@
 // Nexus: the task card sheet.
+import { Icon } from '../shell/Brain.jsx'
 import { useState } from "react";
 import { useApi } from "../hooks/useApi";
 import { adaptLists, formatShortDate } from "../adapters";
@@ -74,7 +75,7 @@ export function TaskSheet({ s, task, onClose, onClosed, hideChecklist }) {
         )}
         {task.note && (
           <div style={{ fontSize: fs(12), color: s.tM, marginBottom: 12, display: "flex", alignItems: "flex-start", gap: 6 }}>
-            <span>📝</span>
+            <Icon name="note" />
             <span style={{ wordBreak: "break-word" }}>{task.note}</span>
           </div>
         )}
@@ -165,7 +166,7 @@ export function TaskSheet({ s, task, onClose, onClosed, hideChecklist }) {
       )}
       {task.note && (
         <div style={{ fontSize: fs(12), color: s.tM, marginBottom: 12, display: "flex", alignItems: "flex-start", gap: 6 }}>
-          <span>📝</span>
+          <Icon name="note" />
           <span style={{ wordBreak: "break-word" }}>{task.note}</span>
         </div>
       )}

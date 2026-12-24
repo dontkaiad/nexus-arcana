@@ -123,7 +123,7 @@ async def undo(token: str, tg_id: int) -> None:
         if "task_streak" in entry:
             from core.task_streaks import restore_task_streak
             restore_task_streak(tg_id, record_id, entry["task_streak"])
-        await _rearm_task(record_id, tg_id)
+        await rearm_task(record_id, tg_id)
     elif kind == "work":
         await writes._works_pg_repo.restore(record_id, entry["row"])
     else:
@@ -137,7 +137,7 @@ async def undo(token: str, tg_id: int) -> None:
     pending_kv.save(tg_id, _KIND, {"token": token, "done": True}, ttl=TTL_SEC)
 
 
-async def _rearm_task(task_id: str, tg_id: int) -> None:
+async def rearm_task(task_id: str, tg_id: int) -> None:
     """The jobs as they would be set for the restored record. Never raises: restore on start-up rebuilds them."""
     try:
         from core.date_extract import dt_to_local_wall

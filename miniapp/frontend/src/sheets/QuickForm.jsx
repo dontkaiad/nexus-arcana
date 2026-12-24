@@ -64,7 +64,7 @@ export function QuickForm({ s, kind, onDone, botType = "nexus" }) {
   return (
     <div style={{ padding: "12px 4px" }}>
       <div style={{ fontSize: fs(13), color: s.text, marginBottom: 8 }}>
-        Coming soon 🌱 — добавление через бота.
+        Coming soon: добавление через бота.
       </div>
       <SubmitBtn s={s} onClick={onDone} label="Закрыть" />
     </div>

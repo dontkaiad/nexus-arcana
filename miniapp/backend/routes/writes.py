@@ -60,11 +60,12 @@ _memory_repo = _PgMemoryRepoClass()
 _fin_repo = FinanceRepo()
 
 from miniapp.backend.auth import current_user_id
-from miniapp.backend.undo import undo, undoable
+from miniapp.backend.undo import rearm_task, undo, undoable
 from core.repos.idempotency_repo import idempotent
 from miniapp.backend._helpers import (
     BOT_NEXUS,
     extract_time,
+    to_local_date,
     today_user_tz,
 )
 
@@ -328,6 +329,7 @@ class TaskEditBody(BaseModel):
     prio: Optional[str] = None
     date: Optional[str] = None           # YYYY-MM-DD — дедлайн
     no_date: bool = False                # «Без даты»: снять срок и напоминание (#512)
+    no_time: bool = False                # the day stays, the time and its reminder go
     deadline_time: Optional[str] = None  # HH:MM — время дедлайна (см. task_edit)
     time: Optional[str] = None           # HH:MM — время напоминания
     reminder_date: Optional[str] = None  # YYYY-MM-DD — дата напоминания (независимо от дедлайна)
@@ -386,6 +388,15 @@ async def task_edit(
         props["Категория"] = _select(body.cat)
     if body.prio:
         props["Приоритет"] = _select(body.prio)
+    if body.no_time:
+        if (task.repeat_time or "").strip() or task.repeat not in ("Нет", "", None):
+            raise HTTPException(status_code=400, detail="a repeating task keeps its time")
+        if not task.deadline or body.date or body.deadline_time or body.time:
+            raise HTTPException(status_code=400, detail="no_time takes the time off the day a task already has")
+        day = to_local_date(task.deadline, tz_offset)
+        props["Дедлайн"] = _date(day.isoformat())
+        props["Напоминание"] = {"date": None}
+
     if body.date:
         try:
             new_date = datetime.strptime(body.date, "%Y-%m-%d").date()
@@ -404,10 +415,9 @@ async def task_edit(
         # если юзер поменял только дату; all-day остаётся all-day) → 09:00 по умолчанию — и всегда
         # с явным offset'ом, чтобы _parse_iso не гадал.
         deadline_hhmm = body.deadline_time
-        keep_all_day = (
-            not deadline_hhmm
-            and bool(task.deadline)
-            and bool(getattr(task, "deadline_all_day", False))
+        # a day without a time stays one: putting a thing on a day does not invent an hour for it
+        keep_all_day = not deadline_hhmm and (
+            not task.deadline or bool(getattr(task, "deadline_all_day", False))
         )
         if keep_all_day:
             # Дедлайн «на весь день» и время не указано явно → остаётся
@@ -417,7 +427,6 @@ async def task_edit(
         else:
             if not deadline_hhmm and task.deadline:
                 deadline_hhmm = extract_time(task.deadline, tz_offset, False)
-            deadline_hhmm = deadline_hhmm or "09:00"
             try:
                 dl_h, dl_m = deadline_hhmm.split(":")
                 dl_tz = timezone(timedelta(hours=tz_offset))
@@ -460,6 +469,8 @@ async def task_edit(
     new_title = (body.title or "").strip() or task.title
     if body.no_date:
         _cancel_task_jobs(task_id)
+    if body.no_time:
+        await rearm_task(task_id, tg_id)
     # Перепланировать живой APScheduler-job: Nexus-бот и miniapp backend живут
     # в одном процессе, поэтому напоминание срабатывает сразу, без рестарта
     # (restore_reminders_on_startup нужен только для холодного старта).
@@ -1299,6 +1310,7 @@ class WorkEditBody(BaseModel):
     date: Optional[str] = None           # YYYY-MM-DD
     deadline_time: Optional[str] = None  # HH:MM
     no_date: bool = False
+    no_time: bool = False
     cat: Optional[str] = None
     prio: Optional[str] = None           # 🔴 🟡 ⚪
 
@@ -1333,6 +1345,10 @@ async def arcana_work_edit(
             raise HTTPException(status_code=400, detail="invalid priority")
         fields["priority"] = _WORK_PRIO_LABEL[body.prio]
     moment: Optional[datetime] = None
+    if body.no_time:
+        if (w.repeat or "Нет") != "Нет" or not w.deadline_dt or body.date or body.deadline_time:
+            raise HTTPException(status_code=400, detail="no_time takes the time off the day a work already has")
+        fields["deadline"] = f"{w.deadline_dt.astimezone(tz):%Y-%m-%d} 00:00"
     if body.date or body.deadline_time:
         current = w.deadline_dt.astimezone(tz) if w.deadline_dt else None
         day = body.date or (current.strftime("%Y-%m-%d") if current else "")
@@ -1347,6 +1363,8 @@ async def arcana_work_edit(
 
     if not await _works_pg_repo.set_props(work_id, tz_offset=int(tz_offset), **fields):
         raise HTTPException(status_code=500, detail="failed to update work")
+    if body.no_time and w.reminder_dt:
+        await _works_pg_repo.clear_reminder(work_id)
     # a work with a reminder is reminded at its new moment; the jobs themselves are re-armed by the Arcana process
     if moment and w.reminder_dt and body.deadline_time:
         await _works_pg_repo.set_reminder(work_id, moment)

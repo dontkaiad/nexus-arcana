@@ -1,3 +1,4 @@
+import { Icon } from '../shell/Brain.jsx'
 import { ErrorBox } from '../ui/primitives.jsx'
 import React, { useEffect, useState } from 'react'
 import { useBackLayer } from '../shell/layers.js'
@@ -77,7 +78,7 @@ export default function CatsTab({ s, Sheet, onClose, onChanged, inline, initialI
           {data?.general_count > 0 && (
             <div role="button" className="glass tap" onClick={() => setView({ name: 'general' })}
               style={{ padding: '10px 14px', marginTop: 10, minHeight: 56, display: 'flex', alignItems: 'center', gap: 12 }}>
-              <div style={{ width: 48, height: 48, borderRadius: 14, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: fs(22), background: `${s.acc}22` }}>🐾</div>
+              <div style={{ width: 48, height: 48, borderRadius: 14, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: fs(22), background: `${s.acc}22` }}><Icon name="cat" /></div>
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={{ fontSize: fs(15), fontWeight: 500, color: s.text }}>Общее про котов</div>
                 <div style={{ fontSize: fs(11), color: s.text, marginTop: 2 }}>

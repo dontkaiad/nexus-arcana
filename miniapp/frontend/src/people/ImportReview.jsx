@@ -9,7 +9,7 @@ import { errText } from './peopleApi'
 import { fs, haptic, redText } from './ui'
 
 const projectLabel = (p) => p.replace(/^claude:(project:)?/, '')
-const subjectLabel = (x) => (x.is_self ? 'Я' : x.cat_id ? `🐾 ${x.name}` : x.name)
+const subjectLabel = (x) => (x.is_self ? 'Я' : x.cat_id ? `кот ${x.name}` : x.name)
 
 // Группы для вкладки: название, счётчик и селектор для API (project | person_id | cat_id).
 export const groupRows = (data, by) => by === 'project'
@@ -99,7 +99,7 @@ export default function ImportReview({ s, onClose }) {
             </span>} />
           {undoButton}
           {err && <Note s={s} color={redText(s)}>{err}</Note>}
-          {!fact && <Note s={s}>Группа разобрана 🎉</Note>}
+          {!fact && <Note s={s}>Группа разобрана</Note>}
           {!fact && <Btn s={s} kind="primary" onClick={leave}>К группам</Btn>}
           {fact && (
             <>

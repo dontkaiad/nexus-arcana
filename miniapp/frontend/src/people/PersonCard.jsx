@@ -1,3 +1,4 @@
+import { Icon } from '../shell/Brain.jsx'
 import { ErrorBox } from '../ui/primitives.jsx'
 import React, { useCallback, useEffect, useState } from 'react'
 import { ArrowLeft, Pencil } from 'lucide-react'
@@ -91,11 +92,11 @@ export default function PersonCard({ s, Sheet, id, onBack, onChanged, onStartRev
           ? <Chip s={s} color={s.acc}>Я</Chip>
           : <Chip s={s} color={statusColor(s, p.status)}>{STATUS_LABEL[p.status] || p.status}</Chip>}
         <span style={{ fontSize: fs(12), color: s.text, fontWeight: 500 }}>
-          🎂 {fmtBirthday(p.birthday)}{age}
+          <Icon name="cake" /> {fmtBirthday(p.birthday)}{age}
         </span>
         {p.client_id && (
           <span role="button" onClick={() => onOpenClient?.(p.client_id)} style={{ cursor: 'pointer', minHeight: 32, display: 'inline-flex', alignItems: 'center' }}>
-            <Chip s={s} color={s.acc}>🌒 Клиент Арканы ›</Chip>
+            <Chip s={s} color={s.acc}><Icon name="moon" /> Клиент Арканы ›</Chip>
           </span>
         )}
       </div>
@@ -190,7 +191,7 @@ export default function PersonCard({ s, Sheet, id, onBack, onChanged, onStartRev
               <div key={t} onClick={() => setType(t)} style={{
                 padding: '8px 12px', minHeight: 36, borderRadius: 999, fontSize: fs(12), cursor: 'pointer',
                 border: `1px solid ${type === t ? primaryColors(s).background : s.tS}`, background: type === t ? primaryColors(s).background : 'transparent', color: type === t ? primaryColors(s).color : s.text,
-              }}>{typeMeta(t).icon} {typeMeta(t).label.toLowerCase()}</div>
+              }}>{typeMeta(t).label.toLowerCase()}</div>
             ))}
           </div>
           <div style={{ display: 'flex', gap: 8 }}>
@@ -212,7 +213,7 @@ export default function PersonCard({ s, Sheet, id, onBack, onChanged, onStartRev
           <Btn s={s} kind="primary" disabled={busy} style={{ minWidth: 104 }} onClick={() => reviewSel('approve')}>✓ Принять</Btn>
           <Btn s={s} kind="danger" disabled={busy} style={{ minWidth: 104 }} onClick={() => reviewSel('reject')}>✕ Отклонить</Btn>
           {catMode && <Btn s={s} disabled={busy} style={{ minWidth: 104 }} onClick={() => setMoveOpen(!moveOpen)}>Перенести…</Btn>}
-          {p.is_self && <Btn s={s} disabled={busy} style={{ minWidth: 104 }} onClick={() => setGiveIds([...sel])}>👤 Отдать…</Btn>}
+          {p.is_self && <Btn s={s} disabled={busy} style={{ minWidth: 104 }} onClick={() => setGiveIds([...sel])}><Icon name="user" /> Отдать…</Btn>}
           {!p.is_self && p.self_id && <Btn s={s} disabled={busy} style={{ minWidth: 104 }} onClick={() => act(async () => { await giveFacts(p.id, [...sel], p.self_id); setSelected(new Set()) })}>↩︎ В «Я»</Btn>}
         </div>
       )}

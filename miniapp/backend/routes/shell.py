@@ -217,6 +217,8 @@ async def _arcana_plan(user_id: str, today: date, tz: int) -> Dict[str, Any]:
         time = extract_time(w.reminder_dt.isoformat(), tz) if reminder == today else None
         if not time and deadline == today:
             time = extract_time(w.deadline_dt.isoformat(), tz)
+            if time == "00:00":
+                time = ""
         plan.append({"id": w.id, "source": "work", "title": w.title, "time": time or "", "section": w.category or "Работа",
                      "done": closed, "subtasks": [], "prio": w.priority, "cat": w.category or "", "date": today.isoformat(),
                      "repeat": w.repeat if w.repeat != "Нет" else ""})
