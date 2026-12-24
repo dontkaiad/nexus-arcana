@@ -15,6 +15,8 @@ from arcana.repos.works_tables import (
 from core.db import get_engine
 from core.tz_display import dt_offset, reinterpret
 
+from core.repos import row_snapshot
+
 logger = logging.getLogger("arcana.pg_works")
 
 # Терминальные статусы работы — не показываются в «открытых» выборках (#95).
@@ -703,6 +705,20 @@ class PgWorksRepo:
 
     async def list_open(self, user_id: str = "") -> List[Work]:
         return await asyncio.to_thread(self._list_open_sync, user_id)
+
+    async def snapshot(self, work_id: str) -> Optional[dict]:
+        return await asyncio.to_thread(row_snapshot.take, get_engine(), works, work_id)
+
+    async def restore(self, work_id: str, values: dict) -> None:
+        await asyncio.to_thread(row_snapshot.put, get_engine(), works, work_id, values)
+
+    async def clear_dates(self, work_id: str) -> bool:
+        """Без срока и без напоминания. Job процесса Arcana проверит это перед отправкой."""
+        def _clear():
+            with get_engine().begin() as conn:
+                return conn.execute(works.update().where(works.c.id == int(work_id))
+                                    .values(deadline=None, reminder=None, updated_at=func.now())).rowcount > 0
+        return await asyncio.to_thread(_clear)
 
     async def find_by_id(self, work_id: str) -> Optional[Work]:
         return await asyncio.to_thread(self._find_by_id_sync, work_id)

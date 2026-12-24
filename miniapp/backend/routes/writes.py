@@ -60,6 +60,7 @@ _memory_repo = _PgMemoryRepoClass()
 _fin_repo = FinanceRepo()
 
 from miniapp.backend.auth import current_user_id
+from miniapp.backend.undo import undo, undoable
 from core.repos.idempotency_repo import idempotent
 from miniapp.backend._helpers import (
     BOT_NEXUS,
@@ -147,6 +148,7 @@ def _cancel_task_jobs(task_id: str) -> None:
 # ═══════════════════════════════════════════════════════════════
 
 @router.post("/tasks/{task_id}/done")
+@undoable("task")
 async def task_done(
     task_id: str,
     tg_id: int = Depends(current_user_id),
@@ -221,6 +223,16 @@ async def task_reopen(
     return {"ok": True}
 
 
+class UndoBody(BaseModel):
+    token: str = Field(min_length=8, max_length=64)
+
+
+@router.post("/undo")
+async def undo_last(body: UndoBody, tg_id: int = Depends(current_user_id)) -> dict[str, Any]:
+    await undo(body.token, tg_id)
+    return {"ok": True}
+
+
 class PostponeBody(BaseModel):
     days: Optional[int] = Field(default=None, ge=1, le=365)
     date: Optional[str] = None  # YYYY-MM-DD, абсолютная новая дата дедлайна
@@ -228,6 +240,7 @@ class PostponeBody(BaseModel):
 
 
 @router.post("/tasks/{task_id}/postpone")
+@undoable("task")
 async def task_postpone(
     task_id: str,
     body: PostponeBody,
@@ -282,6 +295,7 @@ async def task_postpone(
 
 
 @router.post("/tasks/{task_id}/cancel")
+@undoable("task")
 async def task_cancel(
     task_id: str,
     tg_id: int = Depends(current_user_id),
@@ -313,6 +327,7 @@ class TaskEditBody(BaseModel):
     cat: Optional[str] = None
     prio: Optional[str] = None
     date: Optional[str] = None           # YYYY-MM-DD — дедлайн
+    no_date: bool = False                # «Без даты»: снять срок и напоминание (#512)
     deadline_time: Optional[str] = None  # HH:MM — время дедлайна (см. task_edit)
     time: Optional[str] = None           # HH:MM — время напоминания
     reminder_date: Optional[str] = None  # YYYY-MM-DD — дата напоминания (независимо от дедлайна)
@@ -347,6 +362,7 @@ async def task_set_cat(
 
 
 @router.post("/tasks/{task_id}/edit")
+@undoable("task")
 async def task_edit(
     task_id: str,
     body: TaskEditBody,
@@ -357,6 +373,13 @@ async def task_edit(
     _today_date, tz_offset = await today_user_tz(tg_id)
 
     props: dict = {}
+    if body.no_date:
+        if (task.repeat_time or "").strip() or task.repeat not in ("Нет", "", None):
+            raise HTTPException(status_code=400, detail="a repeating task keeps its date")
+        if body.date or body.deadline_time or body.time or body.reminder_date:
+            raise HTTPException(status_code=400, detail="no_date excludes a date and a time")
+        props["Дедлайн"] = {"date": None}
+        props["Напоминание"] = {"date": None}
     if body.title is not None and body.title.strip():
         props["Задача"] = _title(body.title.strip())
     if body.cat:
@@ -435,6 +458,8 @@ async def task_edit(
         logger.error("task_edit set_props failed: %s", e)
         raise HTTPException(status_code=500, detail="failed to update task")
     new_title = (body.title or "").strip() or task.title
+    if body.no_date:
+        _cancel_task_jobs(task_id)
     # Перепланировать живой APScheduler-job: Nexus-бот и miniapp backend живут
     # в одном процессе, поэтому напоминание срабатывает сразу, без рестарта
     # (restore_reminders_on_startup нужен только для холодного старта).
@@ -1180,6 +1205,7 @@ async def delete_client_object_photo(
 
 
 @router.post("/arcana/works/{work_id}/done")
+@undoable("work")
 async def arcana_work_done(
     work_id: str,
     tg_id: int = Depends(current_user_id),
@@ -1207,6 +1233,7 @@ async def arcana_work_done(
 
 
 @router.post("/arcana/works/{work_id}/cancel")
+@undoable("work")
 async def arcana_work_cancel(
     work_id: str,
     tg_id: int = Depends(current_user_id),
@@ -1223,6 +1250,7 @@ async def arcana_work_cancel(
 
 
 @router.post("/arcana/works/{work_id}/postpone")
+@undoable("work")
 async def arcana_work_postpone(
     work_id: str,
     body: PostponeBody,
@@ -1270,11 +1298,13 @@ class WorkEditBody(BaseModel):
     """The tiles of a work: what was pressed, nothing else."""
     date: Optional[str] = None           # YYYY-MM-DD
     deadline_time: Optional[str] = None  # HH:MM
+    no_date: bool = False
     cat: Optional[str] = None
     prio: Optional[str] = None           # 🔴 🟡 ⚪
 
 
 @router.post("/arcana/works/{work_id}/edit")
+@undoable("work")
 async def arcana_work_edit(
     work_id: str,
     body: WorkEditBody,
@@ -1289,6 +1319,13 @@ async def arcana_work_edit(
     tz = timezone(timedelta(hours=int(tz_offset)))
 
     fields: dict = {}
+    if body.no_date:
+        if (w.repeat or "Нет") != "Нет":
+            raise HTTPException(status_code=400, detail="a repeating work keeps its date")
+        if body.date or body.deadline_time:
+            raise HTTPException(status_code=400, detail="no_date excludes a date and a time")
+        if not await _works_pg_repo.clear_dates(work_id):
+            raise HTTPException(status_code=500, detail="failed to update work")
     if body.cat:
         fields["category"] = body.cat
     if body.prio:
@@ -1306,7 +1343,7 @@ async def arcana_work_edit(
             raise HTTPException(status_code=400, detail="invalid date or time")
         fields["deadline"] = f"{day} {time}"
     if not fields:
-        return {"ok": True, "noop": True}
+        return {"ok": True} if body.no_date else {"ok": True, "noop": True}
 
     if not await _works_pg_repo.set_props(work_id, tz_offset=int(tz_offset), **fields):
         raise HTTPException(status_code=500, detail="failed to update work")
@@ -1694,6 +1731,7 @@ async def _list_create(body: "ListCreateBody", tg_id: int) -> dict[str, Any]:
 
 
 @router.post("/lists/{item_id}/done")
+@undoable("list")
 async def list_done(
     item_id: str,
     tg_id: int = Depends(current_user_id),
@@ -1720,6 +1758,7 @@ class ListCheckoutBody(BaseModel):
 
 
 @router.post("/lists/{item_id}/checkout")
+@undoable("list")
 async def list_checkout(
     item_id: str,
     body: ListCheckoutBody,

@@ -245,15 +245,6 @@ test('Memory: a failed load is an error with «Повторить», not an empt
 const emptyDay = (undated, plan = []) => ({ date: '2026-12-23', tz_offset: 3, label: 'Среда, 23 дек', plan, waiting: [], undated, streak: { current: 0, today: false } })
 const undatedTask = { id: '41', source: 'task', title: 'Разобрать полку', section: 'Дела', time: '', date: '', done: false, subtasks: [] }
 
-test('an empty day offers things without a date, one press takes one', async ({ page }) => {
-  const api = await open(page)
-  await page.route(/\/api\/day\?/, (route) => route.fulfill({ json: emptyDay([undatedTask]) }))
-  await page.reload()
-  await expect(page.getByText('На сегодня дел нет')).toBeVisible()
-  await page.getByRole('button', { name: 'На сегодня: Разобрать полку' }).click()
-  await expect.poll(() => posted(api, '/api/tasks/41/edit').map((c) => c.body)).toEqual([{ date: '2026-12-23' }])
-  if (!phone()) await expect(page.getByRole('region', { name: 'Можно взять' })).toBeVisible()
-})
 
 test('nothing to decide and nothing to take: on the computer the plan takes the width', async ({ page }) => {
   test.skip(phone(), 'the phone has one column anyway')
@@ -312,5 +303,117 @@ test('the tab wears the mode on screen, its own from the first moment', async ({
     const got = await page.request.get(href)
     expect([href, got.status(), got.headers()['content-type']]).toEqual([href, 200, href.endsWith('.svg') ? 'image/svg+xml' : 'image/png'])
   }
+})
+
+const openEmpty = async (page, mode = 'nexus') => {
+  await page.clock.setFixedTime(new Date('2026-12-23T18:00:00+03:00'))
+  const data = makeData()
+  data[mode] = { ...data[mode], date: '2026-12-23', plan: [], waiting: [], undated: [undatedTask, { ...undatedTask, id: '42', title: 'Подписать коробки' }] }
+  const api = await mockApi(page, data)
+  await page.goto(`/${mode}`)
+  await expect(page.locator('.plan').first()).toBeVisible()
+  return api
+}
+const plus = (page, title) => page.getByRole('button', { name: `На сегодня: ${title}` })
+const planRow = (page, title) => page.locator('.plan .dr', { hasText: title })
+const undoButton = (page) => page.locator('.toast').getByRole('button', { name: 'Отменить' })
+
+test('put on today and take it back', async ({ page }) => {
+  const api = await openEmpty(page)
+  await plus(page, 'Разобрать полку').click()
+  await expect.poll(() => posted(api, '/api/tasks/41/edit').map((c) => c.body)).toEqual([{ date: '2026-12-23' }])
+  await expect(planRow(page, 'Разобрать полку')).toBeVisible()
+  await undoButton(page).click()
+  await expect(plus(page, 'Разобрать полку')).toBeVisible()
+  await expect(planRow(page, 'Разобрать полку')).toHaveCount(0)
+  await expect(page.locator('.toast')).toHaveCount(0)
+})
+
+test('the name opens a thing and does not move it', async ({ page }) => {
+  const api = await openEmpty(page)
+  const box = await plus(page, 'Подписать коробки').boundingBox()
+  expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44)
+  await page.getByRole('button', { name: /^Разобрать полку/ }).click()
+  await expect(card(page).getByRole('button', { name: 'Без даты' })).toHaveAttribute('aria-pressed', 'true')
+  expect(posted(api, '/api/tasks/41/edit')).toHaveLength(0)
+})
+
+test('«Без даты» sends an explicit field', async ({ page }) => {
+  const api = await open(page)
+  await openTask(page, 'Созвон по проекту')
+  await card(page).getByRole('button', { name: 'Без даты' }).click()
+  await expect.poll(() => posted(api, '/api/tasks/3/edit').map((c) => c.body)).toEqual([{ no_date: true }])
+})
+
+test('an undo the server refused says so and can be tried again', async ({ page }) => {
+  const api = await openEmpty(page)
+  let down = true
+  await page.route(/\/api\/undo$/, (route) => (down ? route.fulfill({ status: 500, json: {} }) : route.fallback()))
+  await plus(page, 'Разобрать полку').click()
+  await undoButton(page).click()
+  await expect(page.locator('.toast')).toContainText('Не получилось отменить')
+  down = false
+  await page.locator('.toast').getByRole('button', { name: 'Повторить' }).click()
+  await expect(plus(page, 'Разобрать полку')).toBeVisible()
+  expect(posted(api, '/api/undo')).toHaveLength(1)
+})
+
+test('a second action replaces the plaque, the first one stays done', async ({ page }) => {
+  await openEmpty(page)
+  await plus(page, 'Разобрать полку').click()
+  await planRow(page, 'Разобрать полку').locator('.ck').click()
+  await expect(planRow(page, 'Разобрать полку')).toHaveClass(/done/)
+  await expect(page.locator('.toast')).toHaveCount(1)
+  await undoButton(page).click()
+  await expect(planRow(page, 'Разобрать полку')).not.toHaveClass(/done/)
+  await expect(plus(page, 'Разобрать полку')).toHaveCount(0)
+})
+
+for (const mode of ['nexus', 'arcana']) {
+  test(`the plaque leaves the menu and the line free (${mode})`, async ({ page }) => {
+    await openEmpty(page, mode)
+    await plus(page, 'Разобрать полку').click()
+    const toast = await page.locator('.toast').boundingBox()
+    for (const part of await page.locator('.app-nav, .line').all()) {
+      if (!await part.isVisible()) continue
+      const box = await part.boundingBox()
+      const apart = toast.y + toast.height <= box.y || box.y + box.height <= toast.y || toast.x + toast.width <= box.x || box.x + box.width <= toast.x
+      expect(apart).toBe(true)
+    }
+  })
+}
+
+test('a finger that scrolls from the plus takes nothing', async ({ browser }) => {
+  test.skip(!phone(), 'touch')
+  const context = await browser.newContext({ baseURL: 'http://localhost:4798', viewport: { width: 360, height: 420 }, hasTouch: true, isMobile: true })
+  const page = await context.newPage()
+  const api = await openEmpty(page)
+  const box = await plus(page, 'Разобрать полку').boundingBox()
+  const touch = await context.newCDPSession(page)
+  const at = (y) => [{ x: box.x + box.width / 2, y }]
+  const start = box.y + box.height / 2
+  await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: at(start) })
+  for (let i = 1; i <= 6; i++) await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: at(start - i * 25) })
+  await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+  await page.waitForTimeout(300)
+  expect(posted(api, '/api/tasks/41/edit')).toHaveLength(0)
+  await context.close()
+})
+
+test('«Отменить» in an open card goes one step back, not to how the card was opened', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-12-23T18:00:00+03:00'))
+  const api = await mockApi(page, makeData())
+  await page.goto('/nexus')
+  await planRow(page, 'Созвон по проекту').click()
+  const press = (name) => card(page).getByRole('button', { name, exact: true }).click()
+  const sent = () => posted(api, '/api/tasks/3/edit').map((c) => c.body)
+  await press('Завтра')
+  await press('21:30')
+  await expect.poll(() => sent().length).toBe(2)
+  await undoButton(page).click()
+  await expect(page.locator('.toast')).toHaveCount(0)
+  await press('11:00')
+  await expect.poll(() => sent().length).toBe(3)
+  expect(sent()[2]).toEqual({ date: '2026-12-24', deadline_time: '11:00' })
 })
 

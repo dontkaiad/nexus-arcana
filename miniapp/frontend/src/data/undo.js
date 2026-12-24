@@ -1,0 +1,31 @@
+// «Отменить» for the last one-press action (#512). The server keeps what was before and answers a write with a token;
+// every write goes through apiPost, so no button has code of its own for this.
+import { useEffect, useRef } from 'react'
+import { apiPost, onUndoable } from '../api'
+import { notify } from './notice.js'
+
+const listeners = new Set()
+
+async function takeBack(token) {
+  try {
+    await apiPost('/api/undo', { token })
+    listeners.forEach((f) => f(token))
+  } catch (e) {
+    if (e.status === 409) notify('Отменить уже нельзя')
+    else notify('Не получилось отменить', () => takeBack(token))
+  }
+}
+
+onUndoable((token) => notify('Сделано', () => takeBack(token), { label: 'Отменить', ms: 6000 }))
+
+// what a screen keeps on its own on top of the server's data is forgotten when an action is taken back;
+// `reset` gets the token of that action
+export function useUndone(reset) {
+  const last = useRef(reset)
+  useEffect(() => { last.current = reset })
+  useEffect(() => {
+    const f = (token) => last.current(token)
+    listeners.add(f)
+    return () => listeners.delete(f)
+  }, [])
+}

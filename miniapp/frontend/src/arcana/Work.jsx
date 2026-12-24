@@ -1,4 +1,5 @@
 // Arcana: works tab and checklists.
+import { useUndone } from "../data/undo.js";
 import { useState } from "react";
 import { useApi } from "../hooks/useApi";
 import { apiPost } from "../api";
@@ -23,6 +24,7 @@ export function ArWork({ s, openWork }) {
   );
   const [expanded, setExpanded] = useState({});
   const [subOverrides, setSubOverrides] = useState({});
+  useUndone(() => setSubOverrides({}));
 
   const works = data?.works || [];
   const counts = data?.counts || {};
@@ -159,6 +161,7 @@ function ArChecklists({ s }) {
   const { data, loading, error, refetch } = useApi("/api/arcana/checklists");
   const [open, setOpen] = useState({});
   const [over, setOver] = useState({});
+  useUndone(() => setOver({}));
 
   const toggle = async (id) => {
     setOver((o) => ({ ...o, [id]: true }));

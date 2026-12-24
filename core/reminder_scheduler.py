@@ -261,6 +261,10 @@ class ReminderAdapter:
     async def is_muted(self, raw: Any, tz_offset: int) -> bool:
         return False
 
+    def is_cleared(self, raw: Any) -> bool:
+        """The record lost its dates after the job was set (by another process): nothing to send."""
+        return False
+
     async def on_fire(self, item_id: str) -> None:
         """Хук при срабатывании напоминания (Nexus: статус «In progress»)."""
 
@@ -367,6 +371,9 @@ class ReminderScheduler:
             return False, None
         if cur is not None and self.adapter.status_of(cur).strip().lower() in CLOSED_STATUSES:
             logger.info("%s: %s already %s, skipping", who, item_id, self.adapter.status_of(cur))
+            return True, cur
+        if cur is not None and self.adapter.is_cleared(cur):
+            logger.info("%s: %s has no date any more, skipping", who, item_id)
             return True, cur
         return False, cur
 

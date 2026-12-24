@@ -1,5 +1,6 @@
 // A thing of the day, edited by tiles: day, time, section, priority. A press is saved at once; the rest lives under «Ещё».
-import { useState } from 'react'
+import { useUndone } from '../data/undo.js'
+import { useState, useRef } from 'react'
 import { useApi } from '../hooks/useApi'
 import { adaptLists } from '../adapters'
 import { act } from '../data/act.js'
@@ -43,6 +44,15 @@ export function TaskCard({ s, type, payload, item, today, planTimes, dayPath, on
   const [changed, setChanged] = useState({})
   const [more, setMore] = useState(false)
   const [ticked, setTicked] = useState([])
+  // what the card showed before each action made in it: «Отменить» goes one step back, not to how it was opened.
+  // An action made elsewhere leaves the card's starting point unknown, so the card closes.
+  const before = useRef({})
+  useUndone((token) => {
+    const step = before.current[token]
+    if (!step) return onClose()
+    if (step.changed) setChanged(step.changed)
+    if (step.ticked) setTicked((t) => t.filter((id) => id !== step.ticked))
+  })
   const task = { ...base, ...changed }
   const isWork = type === 'work'
   const closed = task.status === 'done' || task.status === 'cancelled'
@@ -55,11 +65,14 @@ export function TaskCard({ s, type, payload, item, today, planTimes, dayPath, on
 
   const save = async (fields) => {
     const next = { ...task, ...fields }
+    const earlier = changed
     setChanged((c) => ({ ...c, ...fields }))
     const body = {}
     if ('cat' in fields) body.cat = fields.cat
     if ('prio' in fields) body.prio = fields.prio
-    if ('date' in fields || 'time' in fields) {
+    if (fields.date === '') {
+      body.no_date = true
+    } else if ('date' in fields || 'time' in fields) {
       body.date = next.date || today
       if (next.time) body.deadline_time = next.time
       // a task with a reminder is reminded at its new moment
@@ -72,6 +85,7 @@ export function TaskCard({ s, type, payload, item, today, planTimes, dayPath, on
         .filter((x) => x.id !== task.id || !('date' in fields) || fields.date === today)
         .sort((a, b) => (a.time || '99').localeCompare(b.time || '99')),
     })]])
+    if (saved?.undo) before.current[saved.undo] = { changed: earlier }
     if (!saved) setChanged((c) => Object.fromEntries(Object.entries(c).filter(([k]) => !(k in fields))))
   }
 
@@ -83,7 +97,8 @@ export function TaskCard({ s, type, payload, item, today, planTimes, dayPath, on
   const categories = (cats?.categories || []).map((c) => [c, plain(c)])
   return (
     <div className="task-card">
-      <Row label="День" options={dayChoices(today)} value={task.date} onPick={(date) => save({ date })} />
+      <Row label="День" options={task.repeat ? dayChoices(today) : [...dayChoices(today), ['', 'Без даты']]} value={task.date}
+        onPick={(date) => save(date ? { date } : { date: '', time: '' })} />
       {task.repeat
         ? <p><small>Повторяется, время меняется в «Ещё»</small></p>
         : <Row label="Время" options={timeChoices(planTimes, task.time).map((t) => [t, t])} value={task.time} onPick={(time) => save({ time })} />}
@@ -94,7 +109,9 @@ export function TaskCard({ s, type, payload, item, today, planTimes, dayPath, on
           <small>Подзадачи</small>
           <Subtasks items={subtasks} onToggle={async (sub) => {
             setTicked((t) => [...t, sub.id])
-            if (!await act(`/api/lists/${sub.id}/done`)) setTicked((t) => t.filter((id) => id !== sub.id))
+            const saved = await act(`/api/lists/${sub.id}/done`)
+            if (saved?.undo) before.current[saved.undo] = { ticked: sub.id }
+            if (!saved) setTicked((t) => t.filter((id) => id !== sub.id))
           }} />
         </div>
       )}

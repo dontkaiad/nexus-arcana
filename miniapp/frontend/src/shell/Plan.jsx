@@ -22,13 +22,13 @@ export function Subtasks({ items, onToggle }) {
   )
 }
 
-// things without a date: one press puts a thing on today
-export function Undated({ items, onTake }) {
+// things without a date: the name opens a thing, the «plus» beside it puts it on today
+export function Undated({ items, onTake, onOpen }) {
   return items.map((x) => (
-    <button key={x.id} type="button" className="take" onClick={() => onTake(x)} aria-label={`На сегодня: ${x.title}`}>
-      <span className="grow"><b>{x.title}</b><small>{x.section}</small></span>
-      <i aria-hidden="true">+</i>
-    </button>
+    <div key={x.id} className="take">
+      <button type="button" className="grow" onClick={() => onOpen(x)}><b>{x.title}</b><small>{x.section}</small></button>
+      <button type="button" className="plus" onClick={() => onTake(x)} aria-label={`На сегодня: ${x.title}`}><i aria-hidden="true">+</i></button>
+    </div>
   ))
 }
 
@@ -39,7 +39,7 @@ export function Plan({ title, items, undated = [], wide, selected, onToggle, onS
     <section className="glass card plan" aria-label={title}>
       <div className="top"><h2>{title}</h2>{items.length > 0 && <small>{done} из {items.length}</small>}</div>
       {!items.length && <p className="empty">На сегодня дел нет</p>}
-      {!items.length && <Undated items={undated} onTake={onTake} />}
+      {!items.length && <Undated items={undated} onTake={onTake} onOpen={onOpen} />}
       {items.map((x) => {
         const subs = x.subtasks || []
         const fold = !wide && subs.length > 0

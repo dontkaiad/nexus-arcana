@@ -337,3 +337,27 @@ def _rest_days_in_window(user_id: int) -> int:
 def is_rest_day_available(user_id: int) -> bool:
     """True если пользователь может взять день отдыха (лимит: 1 раз в 5 дней)."""
     return _rest_days_in_window(user_id) == 0
+
+
+def snapshot_streak(user_id: int) -> dict:
+    """The whole row of the daily streak, {} when there is none: what an undo goes back to."""
+    import sqlite3
+    con = sqlite3.connect(_DB_PATH)
+    try:
+        cur = con.execute("SELECT * FROM streaks WHERE user_id = ?", (user_id,))
+        row = cur.fetchone()
+        return dict(zip([c[0] for c in cur.description], row)) if row else {}
+    finally:
+        con.close()
+
+
+def restore_streak(user_id: int, row: dict) -> None:
+    import sqlite3
+    con = sqlite3.connect(_DB_PATH)
+    try:
+        con.execute("DELETE FROM streaks WHERE user_id = ?", (user_id,))
+        if row:
+            con.execute(f"INSERT INTO streaks ({', '.join(row)}) VALUES ({', '.join('?' * len(row))})", list(row.values()))
+        con.commit()
+    finally:
+        con.close()

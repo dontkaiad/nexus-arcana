@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Dict, List, Optional
 
-from sqlalchemy import or_, select, text
+from sqlalchemy import func, or_, select, text
 from sqlalchemy.engine import Engine
 
 from core.tz_display import explicit_offset, reinterpret
@@ -15,6 +15,8 @@ from nexus.repos.tasks_tables import (
     tasks, task_status, task_repeat, task_day_of_week,
     task_priority, task_category, task_completions,
 )
+
+from core.repos import row_snapshot
 
 logger = logging.getLogger("nexus.pg_tasks_repo")
 
@@ -666,6 +668,26 @@ class PgTasksRepo:
             from core.booking.linkage import complete_linked_booking
             await complete_linked_booking(nexus_task_id=page_id)
         return ok
+
+    async def snapshot(self, page_id: str) -> Optional[dict]:
+        """The row as it is and the newest line of its journal: what an undo goes back to."""
+        def _take():
+            row = row_snapshot.take(get_engine(), tasks, page_id)
+            if row is None:
+                return None
+            with get_engine().connect() as conn:
+                last = conn.execute(select(func.max(task_completions.c.id))
+                                    .where(task_completions.c.task_id == int(page_id))).scalar()
+            return {"row": row, "journal": last or 0}
+        return await asyncio.to_thread(_take)
+
+    async def restore(self, page_id: str, values: dict, journal: int) -> None:
+        def _put():
+            row_snapshot.put(get_engine(), tasks, page_id, values)
+            with get_engine().begin() as conn:
+                conn.execute(task_completions.delete().where(
+                    task_completions.c.task_id == int(page_id), task_completions.c.id > journal))
+        await asyncio.to_thread(_put)
 
     async def record_completion(self, page_id: str, done_by: str = "", source: str = "app") -> bool:
         """Записать выполнение в журнал. Для повторяющихся задач статус не становится Done,

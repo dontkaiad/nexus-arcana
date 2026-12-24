@@ -11,6 +11,8 @@ from aiogram.types import Message
 from core.message_pages import get_message_page
 from core.reply_update import (
     apply_updates,
+    asks_to_clear_date,
+    clear_dates,
     format_applied,
     get_db_id_for_type,
     parse_reply,
@@ -108,6 +110,19 @@ async def handle_reply_update(message: Message, user_id: str = "") -> bool:
         return False
 
     try:
+        if page_type == "task" and asks_to_clear_date(reply_text):
+            outcome = await clear_dates("task", page_id)
+            if outcome == "cleared":
+                from nexus.handlers.tasks import _remove_task_jobs
+                _remove_task_jobs(page_id)
+                await message.answer("✏️ Убрал дату и напоминание.")
+                await react(message, "✍️")
+            else:
+                await message.answer("✏️ Дело повторяется, дата у него остаётся." if outcome == "repeating"
+                                     else "✏️ Не нашёл это дело.")
+                await react(message, "🤔")
+            return True
+
         tz_offset = 3
         if page_type == "task":
             from nexus.handlers.tasks import _get_user_tz
