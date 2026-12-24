@@ -56,7 +56,7 @@ async def test_task_reply_calls_pg_tasks_set_props():
     with patch.object(PgTasksRepo, "set_props", AsyncMock()) as m:
         applied = await ru.apply_updates(
             "42", "task", None,
-            {"deadline": "2026-07-01 18:00", "priority": "срочно", "category": "Дом"},
+            {"deadline": "2026-07-01 18:00", "priority": "срочно", "category": "Жильё"},
             tz_offset=3,
         )
     m.assert_awaited_once()
@@ -68,7 +68,7 @@ async def test_task_reply_calls_pg_tasks_set_props():
     # сдвигом, видно было по расхождению бот vs Mini App).
     assert props["Дедлайн"] == {"date": {"start": "2026-07-01T18:00+03:00"}}
     assert props["Приоритет"] == {"select": {"name": "Срочно"}}
-    assert props["Категория"] == {"select": {"name": "Дом"}}
+    assert props["Категория"] == {"select": {"name": "🏠 Жильё"}}
     assert applied["Приоритет"] == "Срочно"
     # applied — то что показываем юзеру в чате, offset туда не подмешиваем.
     assert applied["Дедлайн"] == "2026-07-01T18:00"

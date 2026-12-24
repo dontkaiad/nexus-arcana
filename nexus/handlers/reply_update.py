@@ -14,6 +14,7 @@ from core.reply_update import (
     asks_to_clear_date,
     clear_dates,
     format_applied,
+    reply_head,
     get_db_id_for_type,
     parse_reply,
 )
@@ -184,7 +185,7 @@ async def handle_reply_update(message: Message, user_id: str = "") -> bool:
             except Exception as e:
                 logger.warning("reply_update: live reschedule failed for %s: %s", page_id, e)
 
-        await message.answer(f"✏️ Дополнено:\n{summary}")
+        await message.answer(reply_head(applied) + summary)
         await react(message, "✍️")
         return True
 

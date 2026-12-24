@@ -10,9 +10,11 @@ from __future__ import annotations
 import json
 import logging
 import re
+from html import escape
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, Optional
 
+from core.task_categories import resolve_task_category
 from core.claude_client import ask_claude
 
 logger = logging.getLogger("core.reply_update")
@@ -484,12 +486,20 @@ async def _apply_task(page_id: str, updates: Dict[str, Any], tz_offset: int = 3)
             props["Напоминание"] = _p_date(_with_tz_suffix(iso, tz_offset))
             applied["Напоминание"] = iso
     if updates.get("category"):
-        props["Категория"] = _p_select(updates["category"])
-        applied["Категория"] = updates["category"]
+        from core.classifier import _TASK_CATS
+        matched, similar = resolve_task_category(str(updates["category"]))
+        if matched:
+            props["Категория"] = _p_select(matched)
+            applied["Категория"] = matched
+        else:
+            _reject(applied, "категории", updates["category"], similar or list(_TASK_CATS))
     if updates.get("priority"):
-        pr = _PRIORITY_MAP.get(str(updates["priority"]).lower(), updates["priority"])
-        props["Приоритет"] = _p_select(pr)
-        applied["Приоритет"] = pr
+        if not _known_priority(updates["priority"]):
+            _reject(applied, "приоритета", updates["priority"], list(_PRIORITY_MAP.values()))
+        else:
+            pr = _PRIORITY_MAP.get(str(updates["priority"]).lower(), updates["priority"])
+            props["Приоритет"] = _p_select(pr)
+            applied["Приоритет"] = pr
     if updates.get("note"):
         new_note = str(updates["note"]).strip()
         if new_note:
@@ -726,10 +736,12 @@ async def _apply_work(page_id: str, updates: Dict[str, Any], tz_offset: int = 3)
         fields["category"] = cat
         applied["Категория"] = cat
     if updates.get("priority"):
-        fields["priority"] = updates["priority"]
-        applied["Приоритет"] = _PRIORITY_MAP.get(
-            str(updates["priority"]).lower(), updates["priority"],
-        )
+        word = str(updates["priority"]).strip().lower()
+        if word in _PRIORITY_MAP:
+            fields["priority"] = updates["priority"]
+            applied["Приоритет"] = _PRIORITY_MAP[word]
+        else:
+            _reject(applied, "приоритета", updates["priority"], list(_PRIORITY_MAP.values()))
     if updates.get("deadline"):
         fields["deadline"] = _coerce_date(str(updates["deadline"]))
         applied["Дедлайн"] = fields["deadline"]
@@ -738,12 +750,35 @@ async def _apply_work(page_id: str, updates: Dict[str, Any], tz_offset: int = 3)
     return applied
 
 
+_REJECTED = "_rejected"
+
+
+def _known_priority(raw: Any) -> bool:
+    word = str(raw).strip().lower()
+    return any(word in name or name in word for name in _PRIORITY_MAP)
+
+
+def _reject(applied: Dict[str, Any], what: str, raw: Any, known: list) -> None:
+    """Значение, которого нет в справочнике: не пишем и говорим об этом (#366)."""
+    applied.setdefault(_REJECTED, []).append(
+        f"⚠️ Не сохранено: {what} «{escape(str(raw), quote=False)}» нет. Есть: {', '.join(known)}")
+
+
+def reply_head(applied: Dict[str, Any]) -> str:
+    """«Дополнено» пишем только когда что-то действительно записано."""
+    only_rejected = _REJECTED in applied and len(applied) == 1
+    return "" if only_rejected else "✏️ Дополнено:\n"
+
+
 async def format_applied(applied: Dict[str, Any]) -> str:
     """Сформировать человекочитаемую сводку обновлений."""
     if not applied:
         return "ничего не распознала"
     lines = []
     for field, value in applied.items():
+        if field == _REJECTED:
+            lines.extend(value)
+            continue
         val_str = str(value)
         if len(val_str) > 60:
             val_str = val_str[:60] + "…"

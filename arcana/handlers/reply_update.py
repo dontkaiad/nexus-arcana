@@ -12,6 +12,7 @@ from core.reply_update import (
     clear_dates,
     apply_updates,
     format_applied,
+    reply_head,
     get_db_id_for_type,
     parse_reply,
 )
@@ -155,7 +156,7 @@ async def handle_reply_update(message: Message, user_id: str = "") -> bool:
             except Exception as e:
                 logger.warning("auto-reminder on reply failed: %s", e)
 
-        await message.answer(f"✏️ Дополнено:\n{summary}")
+        await message.answer(reply_head(applied) + summary)
         await react(message, "✍️")
         return True
 
