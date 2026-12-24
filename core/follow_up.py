@@ -245,6 +245,8 @@ async def ring(flow, *, item_id: str, title: str, anchor: str, deadline: bool, t
     old = get_thread(name, item_id)
     today = at.strftime("%Y-%m-%d")
     same_day = bool(old) and old.get("day") == today
+    # после конца дня (22:00) новый звонок начинает день дела заново, иначе проход сразу подведёт итог
+    fresh = not same_day or at >= rules.day_end(datetime.fromisoformat(old["first"]))
     head = "⏰ <b>Дедлайн:</b>" if deadline else "🔔 <b>Напоминание:</b>"
     line = f"Срок был: {rules.when_words(anchor, at.date())}" if missed else ""
     entry = {"id": str(item_id), "title": title, "state": "open", "head": head, "line": line, "note": note,
@@ -259,7 +261,7 @@ async def ring(flow, *, item_id: str, title: str, anchor: str, deadline: bool, t
         "id": str(item_id), "title": title, "targets": list(targets), "tz": tz_offset, "card_id": card["card_id"],
         "anchor": anchor, "deadline": deadline, "recurring": recurring, "meeting": rules.is_meeting(title),
         "phase": "open", "day": today, "rings": (old["rings"] + 1) if same_day else 1,
-        "first": old["first"] if same_day else at.isoformat(), "last": at.isoformat(),
+        "first": at.isoformat() if fresh else old["first"], "last": at.isoformat(),
         # счётчик «сколько раз переехало» живёт, пока срок тот, на который переехало само
         "moved": old["moved"] if old and old.get("anchor") == anchor else 0,
     })
@@ -318,7 +320,7 @@ async def _end_day(flow, thread: dict, item, at: datetime) -> None:
     name, ad = flow.adapter.name, flow.adapter
     title = html.escape(thread["title"], quote=False)
     # серию двигает движок, а дело с дедлайном впереди позвонит в срок само: строка и кнопки остаются
-    ahead = not thread["deadline"] and item.deadline_wall[:16] > at.strftime("%Y-%m-%dT%H:%M")
+    ahead = not thread["deadline"] and _ping_wall(item) > at.strftime("%Y-%m-%dT%H:%M")
     if thread["recurring"] or (ahead and not thread["meeting"]):
         thread["phase"] = "rest"
     elif thread["meeting"] or await ad.keeps_its_time(item.raw):
@@ -391,7 +393,7 @@ async def tick(flow, now: Optional[datetime] = None) -> None:
                 continue
             # звонок по расписанию сегодня ещё впереди (дедлайн или следующий раз серии) — под него место оставляем
             now_wall, end_wall = at.strftime("%Y-%m-%dT%H:%M"), at.strftime("%Y-%m-%dT23:59")
-            ahead = any("T" in w and now_wall < w[:16] <= end_wall for w in (item.reminder_wall, item.deadline_wall))
+            ahead = any("T" in w and now_wall < w[:16] <= end_wall for w in (item.reminder_wall, _ping_wall(item)))
             if t["recurring"] and not ahead and "T" in item.reminder_wall:
                 # следующий раз серии в базе появится только когда придёт: считаем, выпадает ли он на сегодня
                 from core.reminder_scheduler import next_cycle_due
@@ -457,7 +459,8 @@ async def press(flow, *, act: str, item_id: str, tg_id: int, chat_id: int, tz_of
         return ad.said("Убрал", "Убрала")
     if act == "other":
         ad.ask_time(tg_id, item_id, thread["title"])
-        thread.update(phase="open", rings=rules.MAX_RINGS)       # больше не звоним, итог дня остаётся
+        thread.update(phase="open", rings=rules.MAX_RINGS, first=at.isoformat(), last=at.isoformat(),
+                      day=at.strftime("%Y-%m-%d"))               # больше не звоним, итог дня остаётся
         put_thread(name, thread)
         await _set_entry(flow, thread, "open", "Напиши, когда напомнить: «в пятницу в 12», «через 3 часа».")
         return "Жду время"
@@ -500,6 +503,15 @@ async def press(flow, *, act: str, item_id: str, tg_id: int, chat_id: int, tz_of
         await _close(flow, thread, f"{line}\n{extra}" if extra else line, "snoozed")
         return ad.said("Перенёс", "Перенесла")
     return ""
+
+
+def _ping_wall(item) -> str:
+    """Когда позвонит дедлайн: с заданной длительностью — в конце дела (как ставит движок)."""
+    wall = item.deadline_wall
+    if "T" not in wall or not item.duration_min:
+        return wall[:16]
+    end = datetime.fromisoformat(wall[:16]) + timedelta(minutes=item.duration_min)
+    return end.strftime("%Y-%m-%dT%H:%M")
 
 
 def _same_wall(a: str, b: str) -> bool:

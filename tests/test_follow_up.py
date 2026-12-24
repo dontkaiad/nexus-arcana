@@ -1,6 +1,7 @@
 """#492, пункты 3, 4 и 6: живое напоминание. Настоящий движок и правила, придуманные дела, без модели и без PG."""
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
@@ -477,3 +478,25 @@ async def test_a_series_due_later_today_keeps_its_place_in_the_cap(world):
     for moment in (at(20, 9, 1), at(20, 10, 5), at(20, 19, 1), at(20, 21)):
         await world.tick(moment)
     assert world.chat.rings - before == 2
+
+
+async def test_a_deadline_ping_after_the_end_of_day_keeps_its_buttons(world):
+    world.store.add("1", "полить цветы", reminder=wall(at(19, 10)), deadline=wall(at(19, 23)))
+    await world.ring("1", at(19, 10))
+    await world.tick(at(19, 22, 1))
+    await world.ring("1", at(19, 23), deadline=True)
+    await world.tick(at(19, 23, 2))
+    assert world.store.items["1"]["deadline"] == wall(at(19, 23))
+    assert world.chat.buttons() and "перен" not in "".join(world.chat.texts())
+
+
+@pytest.mark.parametrize("deadline,moment", [((19, 18, 30), (19, 19, 1)), ((19, 21, 30), (19, 22, 1))])
+async def test_a_task_with_a_duration_pings_at_its_end(world, deadline, moment):
+    """Дедлайн с длительностью звонит в конце дела: место под этот звонок держим, и переносить рано."""
+    world.store.add("1", "полить цветы", reminder=wall(at(19, 10)), deadline=wall(at(*deadline)))
+    plain = world.store.to_item
+    world.store.to_item = lambda raw, tz: replace(plain(raw, tz), duration_min=60)
+    await world.ring("1", at(19, 10))
+    await world.tick(at(19, 11, 5))
+    await world.tick(at(*moment))
+    assert world.chat.rings == 2 and world.store.items["1"]["deadline"] == wall(at(*deadline))

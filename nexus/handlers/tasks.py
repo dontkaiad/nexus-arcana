@@ -333,6 +333,14 @@ class _NexusReminderAdapter(ReminderAdapter):
     async def archive(self, task_id: str) -> str:
         await delete_task_reminder(task_id)
         await _repo.set_archived(task_id)
+        from core.booking.repo import get_booking_by_link
+        try:
+            booking = await get_booking_by_link(nexus_task_id=str(task_id))
+        except Exception as e:
+            logger.warning("archive: booking lookup %s", type(e).__name__)
+            return ""
+        if booking and booking.start_at <= datetime.now(timezone.utc):
+            return ""                                  # встреча уже прошла: кнопка под напоминанием другу не пишет
         return (await _cancel_linked_booking(task_id)).strip()      # как при отмене текстом: другу уходит сообщение
 
     def ask_time(self, tg_id: int, task_id: str, title: str) -> None:
