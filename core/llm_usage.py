@@ -11,6 +11,7 @@ import asyncio
 import logging
 import os
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Dict, Optional, Set
 
 import sqlalchemy as sa
@@ -54,6 +55,27 @@ def _write(row: Dict[str, Any]) -> None:
                 row)
     except Exception as e:
         logger.warning("llm_call_log write failed: %s", e)
+
+
+# for calls made from a plain thread, where there is no loop to hang the write on; joined at exit, so a script loses nothing
+_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="llm-usage")
+
+
+def record_units(label: str, model: str, units: int, latency_ms: int) -> None:
+    """A paid call that is not a Claude one: input tokens (embeddings) or seconds of audio (speech to text). Numbers only;
+    never raises and never makes the caller wait for the database."""
+    try:
+        if not enabled():
+            return
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError:
+            _pool.submit(_write, {"label": label, "model": model, "i": int(units), "cw": 0, "cr": 0, "o": 0,
+                                  "l": int(latency_ms), "ok": True, "ttl": None, "th": None})
+            return
+        record(label, model, {"input_tokens": int(units)}, latency_ms, True)
+    except Exception as e:  # noqa: BLE001 — the count never breaks the reply
+        logger.warning("llm usage not recorded (%s)", type(e).__name__)
 
 
 def record(label: str, model: str, usage: Dict[str, int], latency_ms: int, ok: bool,

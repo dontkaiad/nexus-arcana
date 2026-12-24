@@ -48,5 +48,6 @@ Page text is somebody else's words.
 
 `core/llm_budget.py` sums `llm_call_log` for the calendar month (UTC) by the prices of `core/models.py:PRICES` through
 `core/llm_prices.py`, which `scripts/llm_usage_stats.py` uses too. At `LLM_MONTH_WARN_SHARE` (0.8) of `LLM_MONTH_CAP_USD` (8) one alert goes to the ops
-group, once a month (`llm_budget_warnings`). It stops nothing. Speech to text and embeddings are not in the log and so are
-not counted.
+group, once a month (`llm_budget_warnings`). It stops nothing. Speech to text (seconds of audio, priced by the minute) and
+embeddings (tokens) are in the same log. A call made outside the server against another database (a script or an eval run
+from a laptop) is not counted.

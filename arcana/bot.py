@@ -125,7 +125,7 @@ def create_dp_and_bot():
         except Exception:
             pass
 
-        text = await transcribe(content)
+        text = await transcribe(content, seconds=(msg.voice or msg.audio).duration or 0)
         if text is None:
             await msg.answer("🎤 Голосовые не настроены (OPENAI_API_KEY).")
             return
