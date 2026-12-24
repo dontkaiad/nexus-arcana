@@ -113,25 +113,6 @@ def choose(kind: Optional[str], fact: str, known: Iterable[str], *, category: st
     return out if out in known else ""
 
 
-def obvious(text: str, *, key: str, category: str, is_self: bool, person_id: Optional[int], cat_id: Optional[int],
-            cat_block: Optional[str]) -> str:
-    """The section of an OLD fact that needs no judgement: a person's likes / dislikes / important from its key, a cat
-    fact from its block. Empty — leave it to the cleanup (ADR-0058 §12)."""
-    if category == "🐾 Коты" and not cat_id and not person_id:
-        return _CATS_GENERAL
-    if cat_id or category == "🐾 Коты":
-        topic = _CAT_TOPIC.get(cat_block or "")
-        if not topic:
-            return ""
-        found = _CAT_KEY.match(key or "")
-        said = fact_type_from_text(text) or (found.group(1) if found else "")
-        return f"cat_profile.{said}" if topic == "cat_profile" and said in (LIKES, DISLIKES) else f"{topic}.general"
-    found = _PERSON_KEY.match(key or "")
-    if not person_id or is_self or not found or found.group(1) not in (LIKES, DISLIKES, IMPORTANT):
-        return ""
-    return f"person.{fact_type_from_text(text) or found.group(1)}"
-
-
 # ── the parser prompt ────────────────────────────────────────────────────────
 
 _WHO = ((SELF, "Про саму Кай"), (PERSON, "Про другого человека"), (CAT, "Про кота"))

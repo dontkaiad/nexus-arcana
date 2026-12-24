@@ -8,7 +8,6 @@
   • состав 78 == реестр deck_cards.json (страж единого источника);
   • resolve_waite: старшие/младшие/фонетические мисхёрды/EN-вход/мусор→None;
   • членство: любой выход ∈ 78, мусор → None;
-  • next_waite: скан сырого транскрипта, пропуск преамбулы, дно ≠ карта;
   • normalize_waite_cards_in_data: позиционное 1:1 (починка спелл-подмены),
     дно по маркеру, multi-триплеты, послотный фоллбэк + Haiku, мусор остаётся;
   • развилка в sessions.py: Уэйт → новый путь.
@@ -25,7 +24,6 @@ from core import waite_cards as wc
 from core.waite_cards import (
     WAITE_78_EN,
     classify_waite_card_llm,
-    next_waite,
     normalize_waite_cards_in_data,
     resolve_waite,
 )
@@ -113,35 +111,6 @@ def test_every_resolution_is_member_of_78():
     for s in samples:
         out = resolve_waite(s)
         assert out is None or out in set(WAITE_78_EN)
-
-
-# ──────────────────────────── next_waite скан ──────────────────────────────
-
-def test_next_waite_skips_preamble_and_advances():
-    toks = ("расклад на работу колода уэйта что чувствует "
-            "крыльева мячей шут жрица").split()
-    en1, c1 = next_waite(toks, 0)
-    assert en1 == "Queen of Swords"           # преамбула/вопрос пропущены
-    en2, c2 = next_waite(toks, c1)
-    assert en2 == "The Fool"
-    en3, c3 = next_waite(toks, c2)
-    assert en3 == "The High Priestess"
-    en4, _ = next_waite(toks, c3)
-    assert en4 is None                          # карты кончились
-
-
-def test_next_waite_bottom_marker_is_not_a_card():
-    toks = "король кубков дно семь пентаклей".split()
-    en1, c1 = next_waite(toks, 0)
-    assert en1 == "King of Cups"
-    en2, _ = next_waite(toks, c1)
-    assert en2 == "Seven of Pentacles"          # «дно» пропущено, не карта
-
-
-def test_next_waite_prefers_longer_major():
-    toks = "колесо фортуны".split()
-    en, c = next_waite(toks, 0)
-    assert en == "Wheel of Fortune" and c == 2
 
 
 # ───────────────── normalize_waite_cards_in_data: позиционное 1:1 ───────────

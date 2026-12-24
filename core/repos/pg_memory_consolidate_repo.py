@@ -64,13 +64,6 @@ def on_open_cards(user_id: str) -> List[int]:
                               {"u": user_id, "k": KIND}).scalars())
 
 
-def close_old(user_id: str) -> int:
-    """The open cards of the earlier cleanup are closed without touching a fact (they can be reopened by undo)."""
-    with get_engine().begin() as c:
-        return c.execute(text("UPDATE memory_cleanup_groups SET status = 'rejected', decided_at = now() "
-                              "WHERE user_id = :u AND status = 'open' AND kind = 'summary'"), {"u": user_id}).rowcount
-
-
 def _json(value):
     return value.isoformat() if isinstance(value, date) else value
 

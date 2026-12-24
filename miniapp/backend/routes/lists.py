@@ -19,15 +19,8 @@ from miniapp.backend.auth import current_user_id
 from miniapp.backend._helpers import (
     BOT_NEXUS,
     cat_from_notion,
-    checkbox_value,
-    date_start,
     extract_time,
-    number_value,
     prio_from_notion,
-    rich_text,
-    select_name,
-    status_name,
-    title_text,
     to_local_date,
     today_user_tz,
 )
@@ -52,29 +45,6 @@ _TYPE_KEYWORDS = {
     "check": ("чеклист", "чек-лист", "чеклисты"),
     "inv": ("инвентар",),
 }
-
-
-def _serialize(page: dict) -> dict:
-    props = page.get("properties", {})
-    status = status_name(props.get("Статус", {}))
-    return {
-        "id": page.get("id", ""),
-        "name": title_text(props.get("Название", {})),
-        "cat": cat_from_notion(select_name(props.get("Категория", {}))),
-        "done": status == "Done",
-        "status": status,
-        "qty": number_value(props.get("Количество", {})),
-        "price": number_value(props.get("Цена", {})),
-        # v1.2 — план / магазин / этап
-        "price_plan": number_value(props.get("Цена план", {})),
-        "source": rich_text(props.get("Магазин", {})) or None,
-        "stage": number_value(props.get("Этап", {})),
-        "note": rich_text(props.get("Заметка", {})) or None,
-        "priority": select_name(props.get("Приоритет", {})) or None,
-        "expires": date_start(props.get("Срок годности", {})) or None,
-        "group": rich_text(props.get("Группа", {})) or None,
-        "recurring": checkbox_value(props.get("Повторяющийся", {})),
-    }
 
 
 def _serialize_pg(item) -> dict:

@@ -2,8 +2,7 @@
 
 Без реальных сетевых/БД вызовов:
 - core.rag импортируется без voyageai (ленивый импорт);
-- абстракция на месте (index/search/delete/batch + ensure_collection);
-- ensure_collection: True если таблица есть, False если нет/БД недоступна (graceful);
+- абстракция на месте (index/search/delete/batch);
 - index+search smoke на фейковом engine (построение SQL + контракт);
 - _embed без VOYAGE_API_KEY → [] (graceful);
 - БД недоступна → index False / search [] / delete False, без исключения.
@@ -16,33 +15,12 @@ from tests._rag_fake_engine import FakeEngine, boom_engine
 
 def test_import_and_constants():
     # абстракция (имена, на которые завязаны хендлеры/backfill)
-    for name in ("ensure_collection", "index_triplet", "index_triplets_batch",
+    for name in ("index_triplet", "index_triplets_batch",
                  "search_triplets", "delete_triplet", "_embed", "get_voyage_client"):
         assert hasattr(rag, name), name
     # Отличие от klgpff (voyage-3-lite/512) зафиксировано: voyage-4-lite/1024.
     assert rag.VOYAGE_MODEL == "voyage-4-lite"
     assert rag.VOYAGE_DIM == 1024
-
-
-def test_ensure_collection_true_when_table_exists(monkeypatch):
-    monkeypatch.setattr(rag, "get_engine", lambda: FakeEngine(scalar=True))
-    assert rag.ensure_collection("arcana_triplets") is True
-
-
-def test_ensure_collection_false_when_table_missing(monkeypatch):
-    monkeypatch.setattr(rag, "get_engine", lambda: FakeEngine(scalar=False))
-    assert rag.ensure_collection("arcana_triplets") is False
-
-
-def test_ensure_collection_empty_name_noop(monkeypatch):
-    # пустое имя → False ДО касания БД
-    monkeypatch.setattr(rag, "get_engine", boom_engine)
-    assert rag.ensure_collection("") is False
-
-
-def test_ensure_collection_graceful_when_db_down(monkeypatch):
-    monkeypatch.setattr(rag, "get_engine", boom_engine)
-    assert rag.ensure_collection("arcana_triplets") is False  # без исключения
 
 
 def test_index_and_search_smoke(monkeypatch):

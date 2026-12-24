@@ -21,7 +21,6 @@ from arcana.repos.sessions_tables import (
     payment_source as t_payment_source,
     engagement_type,
 )
-from arcana.repos.clients_tables import clients as t_clients
 from sqlalchemy import text as _sql_text
 
 from core.db import get_engine

@@ -65,12 +65,6 @@ def _items(c, user_id: str) -> List[Dict[str, Any]]:
     return out
 
 
-def stale_clusters(user_id: str) -> int:
-    """Open clusters of repeats that cannot be applied any more (their facts are archived or merged, #424): no card for them."""
-    with get_engine().connect() as c:
-        return len(repeats.stale_ids(c, user_id))
-
-
 def expected_open(user_id: str) -> Dict[str, int]:
     """Open items per kind, counted from the older state (no card is read)."""
     with get_engine().connect() as c:

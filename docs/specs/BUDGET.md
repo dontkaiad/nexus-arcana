@@ -625,7 +625,7 @@ cushion is its own table (CUSHION.md); the migration backfills the other
   omitted. `_check_budget_limit` shipped without this for an unknown
   period (found+fixed: category progress `X/Y` always read `0` spent for
   any category, for every user); `_calc_free_remaining`,
-  `build_budget_message`, `get_finance_period`, `_calc_impulse_status` and
+  `build_budget_message`, `_calc_impulse_status` and
   `_budget_period_review` had the same gap and were fixed alongside it.
   `_period_spending` doesn't have `user_id` in its signature at
   all — a separate, pre-existing gap, not covered by this fix.

@@ -158,20 +158,6 @@ class TestPendingTarot:
         after = await get_pending(99995)
         assert after is None
 
-    @pytest.mark.asyncio
-    async def test_update_pending(self):
-        from arcana.pending_tarot import (
-            save_pending, get_pending, update_pending, delete_pending,
-        )
-        await save_pending(99994, {"cards": ["A"]})
-        await update_pending(99994, {"awaiting_edit": True})
-        data = await get_pending(99994)
-        assert data is not None
-        assert data.get("awaiting_edit") is True
-        assert data.get("cards") == ["A"]  # старое осталось
-        await delete_pending(99994)
-
-
 class TestTarotLoader:
     """arcana/tarot_loader.py — публичное API."""
 

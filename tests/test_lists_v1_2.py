@@ -5,7 +5,7 @@
 - core/list_classifier.py — _LIST_SUM_RE.
 - core/list_manager.py — _extract_page_data + add_items + get_list_summary.
 - nexus/handlers/lists.py — handle_list_buy + handle_list_sum.
-- miniapp/backend/routes/lists.py — _serialize + _summary.
+- miniapp/backend/routes/lists.py — _summary.
 - miniapp/backend/routes/writes.py — POST /lists, /checkout.
 
 Все вызовы Haiku и Notion замоканы — реальные API не дёргаются.
@@ -434,28 +434,8 @@ async def test_handle_list_sum_empty():
 
 
 # ════════════════════════════════════════════════════════════════════════════
-# miniapp/backend — _serialize + _summary + checkout
+# miniapp/backend — _summary + checkout
 # ════════════════════════════════════════════════════════════════════════════
-
-
-def test_miniapp_serialize_includes_v12_fields():
-    from miniapp.backend.routes.lists import _serialize
-    page = _fake_page({
-        "Название": {"title": [{"plain_text": "iPhone", "text": {"content": "x"}}]},
-        "Категория": {"select": {"name": "💳 Прочее"}},
-        "Статус": {"status": {"name": "Not started"}},
-        "Цена план": {"number": 108600},
-        "Магазин": {"rich_text": [{"plain_text": "iPiter", "text": {"content": "iPiter"}}]},
-        "Этап": {"number": 2},
-        "Заметка": {"rich_text": [{"plain_text": "Deep Blue", "text": {"content": "x"}}]},
-        "Приоритет": {"select": {"name": "🟡 Важно"}},
-    })
-    out = _serialize(page)
-    assert out["price_plan"] == 108600
-    assert out["source"] == "iPiter"
-    assert out["stage"] == 2
-    assert out["note"] == "Deep Blue"
-    assert out["priority"] == "🟡 Важно"
 
 
 def test_miniapp_summary_aggregates_items():

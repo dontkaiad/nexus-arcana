@@ -249,7 +249,6 @@ def _common_handler_patches(fake_ask, rag_safe=None, rag_batch=None):
         patch("core.client_resolve.resolve_self_client", AsyncMock(return_value="client-1")),
         patch("core.client_resolve.client_get_type", AsyncMock(return_value=None)),
         patch("core.client_resolve.should_skip_payment", MagicMock(return_value=True)),
-        patch("core.work_relation.find_active_work_for_client", AsyncMock(return_value=None)),
     ]
 
 

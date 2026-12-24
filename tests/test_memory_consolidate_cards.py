@@ -74,16 +74,6 @@ def accept(group_id, **kwargs):
     return cleanup.accept(USER, group_id, **kwargs)
 
 
-def test_old_cards_are_closed_without_touching_facts(cards):
-    _, friend = cards
-    fid = add("любит кофе", friend, status="pending")
-    run_sql("INSERT INTO memory_cleanup_groups (user_id, fact_ids, summary, category) VALUES (:u, ARRAY[:i], 'x', 'y')",
-            i=fid)
-    assert cleanup.count(USER) == 1
-    assert repo.close_old(USER) == 1
-    assert cleanup.count(USER) == 0 and row(fid).review_status == "pending"
-
-
 @pytest.mark.parametrize("merged", [False, True])
 def test_an_accepted_replacement_on_a_summary_card_retires_the_old_fact(cards, merged):
     _, friend = cards

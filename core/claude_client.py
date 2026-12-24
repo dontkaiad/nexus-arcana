@@ -110,17 +110,6 @@ async def _create_message(**kwargs):
     return await get_anthropic().messages.create(**kwargs)
 
 
-@retry_transient
-async def count_input_tokens(system: str, prompt: str, model: str) -> int:
-    """Сколько входных токенов займёт запрос (/v1/messages/count_tokens: бесплатно, модель не вызывается).
-    Для подсчёта цены разовых прогонов до их запуска. SDK 0.40 знает этот метод только как beta."""
-    kwargs: Dict = {"model": model, "messages": [{"role": "user", "content": prompt}]}
-    if system:
-        kwargs["system"] = system
-    result = await get_anthropic().beta.messages.count_tokens(**kwargs)
-    return int(result.input_tokens)
-
-
 # ── Модели 5.x: единая обработка параметров ──────────────────────────────────
 # Haiku 5.5 / Sonnet 5.5 / Opus 5.x / Fable: `temperature` → 400 («deprecated for this model»; проверено на
 # проде), мышление включено по умолчанию (адаптивное: ~3 с на короткий JSON против ~0.7 с с выключенным).
@@ -348,59 +337,3 @@ async def ask_claude_vision(
         llm_health.on_error(e)
         llm_usage.record(log_label, kwargs["model"], {}, int((time.monotonic() - t0) * 1000), False)
         return ""
-
-
-async def parse_finance(text: str) -> Dict:
-    """
-    Парсит произвольный текст расхода/дохода.
-    Возвращает dict: {amount, type_, category, source}
-    """
-    system = (
-        "Ты — парсер финансовых записей. "
-        "Отвечай ТОЛЬКО валидным JSON без пояснений.\n"
-        "Поля:\n"
-        "  amount: float\n"
-        f"  type_: '💰 Доход' | '💸 Расход'\n"
-        f"  category: одна из {config.finance_categories}\n"
-        f"  source: одна из {config.finance_sources}\n"
-        "Если поле неизвестно — используй значение по умолчанию: "
-        "type_='💸 Расход', category='💳 Прочее', source='💳 Карта'."
-    )
-    import json
-    raw = await ask_claude(prompt=text, system=system, max_tokens=256, role="parse")
-    try:
-        raw = raw.strip().removeprefix("```json").removeprefix("```").removesuffix("```").strip()
-        return json.loads(raw)
-    except (json.JSONDecodeError, ValueError):
-        logger.warning("parse_finance: bad JSON: %s", raw)
-        return {}
-
-
-async def parse_task(text: str) -> Dict:
-    """
-    Парсит текст задачи.
-    Возвращает dict: {title, category, priority, deadline, reminder}
-    """
-    system = (
-        "Ты — парсер задач. Отвечай ТОЛЬКО валидным JSON без пояснений.\n"
-        "Поля:\n"
-        "  title: string\n"
-        "  category: Покупки | Бьюти | Встречи | Дом | Здоровье | Финансы | Работа | Другое\n"
-        "  priority: Срочно | Важно | Можно потом\n"
-        "  deadline: ISO date string или null\n"
-        "  reminder: string (например 'за 1 час') или ''"
-    )
-    import json
-    raw = await ask_claude(prompt=text, system=system, max_tokens=256, role="parse")
-    try:
-        raw = raw.strip().removeprefix("```json").removeprefix("```").removesuffix("```").strip()
-        return json.loads(raw)
-    except (json.JSONDecodeError, ValueError):
-        logger.warning("parse_task: bad JSON: %s", raw)
-        return {}
-
-async def analyze_image(prompt: str, image_bytes: bytes, media_type: str = "image/jpeg") -> str:
-    """Алиас ask_claude_vision для бинарных данных (bytes)."""
-    import base64
-    image_b64 = base64.standard_b64encode(image_bytes).decode()
-    return await ask_claude_vision(prompt, image_b64, media_type=media_type)

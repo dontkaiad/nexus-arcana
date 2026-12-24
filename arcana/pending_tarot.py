@@ -64,10 +64,3 @@ async def delete_pending(user_id: int) -> None:
             "DELETE FROM pending_sessions WHERE user_id = ?", (user_id,)
         )
         await db.commit()
-
-
-async def update_pending(user_id: int, updates: Dict[str, Any]) -> None:
-    state = await get_pending(user_id)
-    if state is not None:
-        state.update(updates)
-        await save_pending(user_id, state)

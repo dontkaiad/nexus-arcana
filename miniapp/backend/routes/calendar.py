@@ -21,7 +21,6 @@ from miniapp.backend._helpers import (
     prio_from_notion,
     rich_text,
     select_name,
-    status_name,
     title_text,
     to_local_date,
     today_user_tz,
