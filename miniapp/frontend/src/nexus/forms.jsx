@@ -1,4 +1,5 @@
 // Nexus: quick-add forms (expense, task, note, memory, list).
+import { Icon } from '../shell/Brain.jsx'
 import { useEffect, useState } from "react";
 import { apiGet, apiPatch, apiPost } from "../api";
 import { B, fs } from "../theme.js";
@@ -7,14 +8,14 @@ import { Input, PRIOS, SubmitBtn } from "../ui/forms.jsx";
 import { notify } from "../data/notice.js";
 
 const NEXUS_FINANCE_TYPES = [
-  { k: "expense", label: "💸 Расход" },
-  { k: "income", label: "💰 Доход" },
-  { k: "debt", label: "📋 Долг" },
+  { k: "expense", label: "Расход" },
+  { k: "income", label: "Доход" },
+  { k: "debt", label: "Долг" },
 ];
 
 const ARCANA_FINANCE_TYPES = [
-  { k: "expense", label: "💸 Расход" },
-  { k: "practice_income", label: "🔮 Доход от практики" },
+  { k: "expense", label: "Расход" },
+  { k: "practice_income", label: "Доход от практики" },
 ];
 
 export function ExpenseForm({ s, onSubmit, busy, botType = "nexus" }) {
@@ -97,7 +98,7 @@ export function ExpenseForm({ s, onSubmit, busy, botType = "nexus" }) {
         ? ((debtDir === "repaid" || debtDir === "received") ? "Записать платёж" : "Записать долг")
         : "Сохранить доход";
 
-  const comingSoon = () => notify("Coming soon 🌱");
+  const comingSoon = () => notify("Coming soon");
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
@@ -160,7 +161,7 @@ export function ExpenseForm({ s, onSubmit, busy, botType = "nexus" }) {
             <div onClick={comingSoon} style={{
               position: "absolute", right: 10, top: "50%", transform: "translateY(-50%)",
               cursor: "pointer", opacity: 0.5, fontSize: fs(16),
-            }}>🎤</div>
+            }}><Icon name="mic" /></div>
           </div>
           {type !== "practice_income" && (
             <>
@@ -184,7 +185,7 @@ export function ExpenseForm({ s, onSubmit, busy, botType = "nexus" }) {
                   padding: "0 4px",
                 }}>+</div>
               )}
-              <div onClick={comingSoon} style={{ cursor: "pointer", opacity: 0.5, fontSize: fs(16) }}>📸</div>
+              <div onClick={comingSoon} style={{ cursor: "pointer", opacity: 0.5, fontSize: fs(16) }}><Icon name="photo" /></div>
             </div>
           </div>
 
@@ -286,7 +287,7 @@ export function TaskForm({ s, onSubmit, busy }) {
   }, []);
 
   const valid = title.trim().length > 0;
-  const comingSoon = () => notify("Coming soon 🌱");
+  const comingSoon = () => notify("Coming soon");
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
@@ -295,13 +296,13 @@ export function TaskForm({ s, onSubmit, busy }) {
         <div onClick={comingSoon} style={{
           position: "absolute", right: 10, top: "50%", transform: "translateY(-50%)",
           cursor: "pointer", opacity: 0.5, fontSize: fs(16),
-        }}>🎤</div>
+        }}><Icon name="mic" /></div>
       </div>
       <div style={{ fontSize: fs(11), color: s.tS }}>Категория</div>
       {cats.length > 0 ? (
         <PillSelect s={s} value={cat} onChange={setCat} options={cats} />
       ) : (
-        <Input s={s} value={cat} onChange={setCat} placeholder="🏠 Дом" />
+        <Input s={s} value={cat} onChange={setCat} placeholder="Дом" />
       )}
       <div style={{ fontSize: fs(11), color: s.tS }}>Приоритет</div>
       <PillSelect s={s} value={prio} onChange={setPrio} options={PRIOS} />
@@ -315,7 +316,7 @@ export function TaskForm({ s, onSubmit, busy }) {
       </div>
       <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: fs(12), color: s.text, cursor: "pointer" }}>
         <input type="checkbox" checked={wantsReminder} onChange={(e) => setWantsReminder(e.target.checked)} />
-        🔔 Напоминание
+        Напоминание
       </label>
       {wantsReminder && (
         <>
@@ -422,11 +423,11 @@ export function TaskEditForm({ s, task, busy, onSave }) {
       {cats.length > 0 ? (
         <PillSelect s={s} value={cat} onChange={setCat} options={cats} />
       ) : (
-        <Input s={s} value={cat} onChange={setCat} placeholder="🏠 Дом" />
+        <Input s={s} value={cat} onChange={setCat} placeholder="Дом" />
       )}
       <div style={{ fontSize: fs(11), color: s.tS }}>Приоритет</div>
       <PillSelect s={s} value={prio} onChange={setPrio} options={PRIOS} />
-      <div style={{ fontSize: fs(11), color: s.tS }}>📅 Дедлайн</div>
+      <div style={{ fontSize: fs(11), color: s.tS }}>Дедлайн</div>
       <div style={{ display: "flex", gap: 8 }}>
         <div style={{ flex: 1 }}>
           <Input s={s} value={date} onChange={setDate} placeholder="Дата" type="date" />
@@ -435,7 +436,7 @@ export function TaskEditForm({ s, task, busy, onSave }) {
           <Input s={s} value={dlTime} onChange={setDlTime} placeholder="чч:мм" type="time" />
         </div>
       </div>
-      <div style={{ fontSize: fs(11), color: s.tS }}>🔔 Напоминание</div>
+      <div style={{ fontSize: fs(11), color: s.tS }}>Напоминание</div>
       <div style={{ display: "flex", gap: 8 }}>
         <div style={{ flex: 1 }}>
           <Input s={s} value={remDate} onChange={setRemDate} placeholder="Дата" type="date" />
@@ -447,7 +448,7 @@ export function TaskEditForm({ s, task, busy, onSave }) {
       {task?.id != null && (
         <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: fs(12), color: s.text, cursor: "pointer" }}>
           <input type="checkbox" checked={forSitter} onChange={(e) => toggleSitter(e.target.checked)} />
-          🐾 В расписании ситтера
+          В расписании ситтера
         </label>
       )}
       {sitterErr && <div style={{ fontSize: fs(12), color: s.red }}>{sitterErr}</div>}
@@ -513,7 +514,7 @@ function MemoryAsk({ s, ask, onDone }) {
       <div style={{ color: s.text, fontSize: fs(13), lineHeight: 1.4 }}>
         {ask.kind === "ask_subject" ? "Это про тебя?"
           : ask.kind === "choose_person" ? `Какой из них — «${ask.link}»?` : `Не знаю «${ask.name}». Создать карточку?`}
-        <div style={{ opacity: 0.8, marginTop: 4 }}>🧠 {ask.fact}</div>
+        <div style={{ opacity: 0.8, marginTop: 4 }}>{ask.fact}</div>
       </div>
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
         {ask.kind === "choose_person"
@@ -543,7 +544,7 @@ export function NoteForm({ s, onSubmit, busy, onDone }) {
     return () => { cancelled = true; };
   }, []);
   const valid = text.trim().length > 0;
-  const comingSoon = () => notify("Coming soon 🌱");
+  const comingSoon = () => notify("Coming soon");
   if (ask) return <MemoryAsk s={s} ask={ask} onDone={onDone} />;
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
@@ -569,7 +570,7 @@ export function NoteForm({ s, onSubmit, busy, onDone }) {
         <div onClick={comingSoon} style={{
           position: "absolute", right: 10, top: 10,
           cursor: "pointer", opacity: 0.5, fontSize: fs(16),
-        }}>🎤</div>
+        }}><Icon name="mic" /></div>
       </div>
       <div style={{ fontSize: fs(11), color: s.tS }}>Категория</div>
       <PillSelect s={s} value={cat} onChange={setCat} options={cats} />
@@ -628,8 +629,8 @@ export function ListAddForm({ s, onSubmit, busy }) {
     <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
       <div style={{ fontSize: fs(11), color: s.tS }}>Тип</div>
       <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-        <Pill s={s} active={type === "buy"} onClick={() => setType("buy")}>🛒 Покупки</Pill>
-        <Pill s={s} active={type === "inv"} onClick={() => setType("inv")}>📦 Инвентарь</Pill>
+        <Pill s={s} active={type === "buy"} onClick={() => setType("buy")}>Покупки</Pill>
+        <Pill s={s} active={type === "inv"} onClick={() => setType("inv")}>Инвентарь</Pill>
       </div>
 
       {names.map((nm, i) => (

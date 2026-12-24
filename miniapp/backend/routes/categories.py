@@ -5,10 +5,11 @@ import logging
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from core.config import EXPENSE_CATEGORIES, INCOME_CATEGORIES
 from core.list_manager import LIST_CATEGORIES
+from core.user_manager import get_user_id
 from miniapp.backend.auth import current_user_id
 
 logger = logging.getLogger("miniapp.categories")
@@ -26,6 +27,25 @@ def _task_categories_sync() -> list:
     return [r[0] for r in rows]
 
 
+# categories that exist for money only: a task is not offered them (one already set is still shown)
+_MONEY_ONLY = ("Зарплата", "Подписки")
+
+
+def _offered_and_frequent(user_id: str) -> tuple[list, list]:
+    """Task categories without the money-only ones, and up to four of them the owner's tasks use most."""
+    from nexus.repos.pg_tasks_repo import get_engine
+    from nexus.repos.tasks_tables import task_category, tasks
+    offered = [c for c in _task_categories_sync() if not c.endswith(_MONEY_ONLY)]
+    if not user_id:
+        return offered, []
+    query = (select(task_category.c.code).join(tasks, tasks.c.category_id == task_category.c.id)
+             .where(tasks.c.user_id == user_id).group_by(task_category.c.code)
+             .order_by(func.count().desc(), task_category.c.code))
+    with get_engine().connect() as conn:
+        used = [r[0] for r in conn.execute(query).fetchall()]
+    return offered, [c for c in used if c in offered][:4]
+
+
 @router.get("/categories")
 async def get_categories(
     tg_id: int = Depends(current_user_id),
@@ -37,7 +57,9 @@ async def get_categories(
 
     if type == "task":
         import asyncio
-        cats = await asyncio.to_thread(_task_categories_sync)
+        user_id = (await get_user_id(tg_id)) or ""
+        cats, frequent = await asyncio.to_thread(_offered_and_frequent, user_id)
+        return {"type": type, "categories": cats, "frequent": frequent}
     elif type == "expense":
         cats = list(EXPENSE_CATEGORIES)
     elif type == "income":

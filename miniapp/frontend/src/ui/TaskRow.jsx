@@ -1,4 +1,6 @@
 // A task row shared by Nexus and Arcana screens.
+import { plain } from '../shell/logic.js'
+import { Icon } from '../shell/Brain.jsx'
 import { Bell } from "lucide-react";
 import { fs } from "../theme.js";
 import { Chk, Glass, PrioDot } from "./primitives.jsx";
@@ -59,7 +61,7 @@ const TaskRow = ({ s, t, done, onToggle, onOpen, withTime }) => (
             fontSize: fs(13), background: `${s.acc}33`, color: s.text, fontWeight: 500,
             flexShrink: 0, whiteSpace: "nowrap",
           }}>
-            {String(t.cat).split(" ")[0]}
+            {plain(t.cat)}
           </span>
         )}
       </div>
@@ -78,7 +80,7 @@ const TaskRow = ({ s, t, done, onToggle, onOpen, withTime }) => (
             видимый отступ, иначе 📅 слипается с цифрой даты. */}
         {t.deadlineTime && (
           <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-            <span>📅</span><span>{t.deadlineTime}</span>
+            <Icon name="cal" /><span>{t.deadlineTime}</span>
           </span>
         )}
         {(t.reminderTime || t.reminderDate) && (
@@ -93,7 +95,7 @@ const TaskRow = ({ s, t, done, onToggle, onOpen, withTime }) => (
         )}
         {t.rpt && <span>{t.rpt}</span>}
         {t.date && !t.deadlineTime && <span>{t.date}</span>}
-        {t.streak > 0 && <span>🔥 {t.streak}</span>}
+        {t.streak > 0 && <span><Icon name="fire" /> {t.streak}</span>}
       </div>
     </div>
     <PrioDot s={s} prio={t.prio} />

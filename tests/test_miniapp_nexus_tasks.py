@@ -491,9 +491,8 @@ def test_task_edit_deadline_uses_explicit_deadline_time(client):
     assert props["Дедлайн"]["date"]["start"] == "2026-08-23T11:00:00+03:00"
 
 
-def test_task_edit_deadline_defaults_0900_when_no_existing_time(client):
-    """Задача без дедлайна вообще, юзер ставит только дату → 09:00 локально
-    (существующий дефолт бота), НЕ полночь UTC."""
+def test_task_edit_a_day_without_a_time_stays_one(client):
+    """Задача без дедлайна, юзер ставит только дату → день без времени: час не выдумываем."""
     tz = 5  # Гай / Оренбургская обл.
     task = _pg_task("t-edit-3", "Test", deadline="", user_id=FAKE_USER_ID)
     with patch("miniapp.backend.routes.writes._tasks_pg_repo.retrieve_page",
@@ -507,7 +506,7 @@ def test_task_edit_deadline_defaults_0900_when_no_existing_time(client):
         r = client.post("/api/tasks/t-edit-3/edit", json={"date": "2026-08-23"})
     assert r.status_code == 200
     props = upd.await_args.args[1]
-    assert props["Дедлайн"]["date"]["start"] == "2026-08-23T09:00:00+05:00"
+    assert props["Дедлайн"]["date"]["start"] == "2026-08-23"
 
 
 def _edit_deadline(client, task, body, tz=3):

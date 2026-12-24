@@ -12,13 +12,14 @@ import { dayChoices, plain, timeChoices } from './logic.js'
 
 const PRIOS = [['🔴', 'Срочно'], ['🟡', 'Важно'], ['⚪', 'Потом']]
 
-function Row({ label, options, value, onPick }) {
+// `onClear` — a press on the chosen tile takes the choice back
+function Row({ label, options, value, onPick, onClear }) {
   return (
     <div className="pick" role="group" aria-label={label}>
       <small>{label}</small>
       <div>
         {options.map(([v, text]) => (
-          <button key={v} type="button" className="chip" aria-pressed={v === value} onClick={() => v !== value && onPick(v)}>{text}</button>
+          <button key={v} type="button" className="chip" aria-pressed={v === value} onClick={() => (v !== value ? onPick(v) : onClear?.())}>{text}</button>
         ))}
       </div>
     </div>
@@ -72,6 +73,8 @@ export function TaskCard({ s, type, payload, item, today, planTimes, dayPath, on
     if ('prio' in fields) body.prio = fields.prio
     if (fields.date === '') {
       body.no_date = true
+    } else if (fields.time === '') {
+      body.no_time = true
     } else if ('date' in fields || 'time' in fields) {
       body.date = next.date || today
       if (next.time) body.deadline_time = next.time
@@ -94,14 +97,18 @@ export function TaskCard({ s, type, payload, item, today, planTimes, dayPath, on
     : <TaskSheet s={s} hideChecklist onClose={onClose} onClosed={onClosed} task={{ ...task, rpt: task.repeat }} />
   if (closed) return sheet
 
-  const categories = (cats?.categories || []).map((c) => [c, plain(c)])
+  const offered = cats?.categories || []
+  // the chosen one and up to four of the most used stand in the row, the rest under «Ещё»
+  const front = [...new Set([task.cat, ...(cats?.frequent || offered).slice(0, 4)].filter(Boolean))]
+  const categories = front.map((c) => [c, plain(c)])
+  const others = offered.filter((c) => !front.includes(c)).map((c) => [c, plain(c)])
   return (
     <div className="task-card">
       <Row label="День" options={task.repeat ? dayChoices(today) : [...dayChoices(today), ['', 'Без даты']]} value={task.date}
         onPick={(date) => save(date ? { date } : { date: '', time: '' })} />
       {task.repeat
         ? <p><small>Повторяется, время меняется в «Ещё»</small></p>
-        : <Row label="Время" options={timeChoices(planTimes, task.time).map((t) => [t, t])} value={task.time} onPick={(time) => save({ time })} />}
+        : <Row label="Время" options={timeChoices(planTimes, task.time).map((t) => [t, t])} value={task.time} onPick={(time) => save({ time })} onClear={() => task.date && save({ time: '' })} />}
       {categories.length > 0 && <Row label="Раздел" options={categories} value={task.cat} onPick={(cat) => save({ cat })} />}
       <Row label="Приоритет" options={PRIOS} value={task.prio} onPick={(prio) => save({ prio })} />
       {subtasks.length > 0 && (
@@ -116,6 +123,7 @@ export function TaskCard({ s, type, payload, item, today, planTimes, dayPath, on
         </div>
       )}
       <button type="button" className="chip more" aria-expanded={more} onClick={() => setMore(!more)}>Ещё</button>
+      {more && others.length > 0 && <Row label="Другие разделы" options={others} value={task.cat} onPick={(cat) => save({ cat })} />}
       {more && sheet}
     </div>
   )

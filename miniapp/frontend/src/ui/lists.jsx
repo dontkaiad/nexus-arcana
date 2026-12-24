@@ -103,11 +103,11 @@ export function ListItemSheet({ s, item, isInv, onDone, sitterMode }) {
       <div style={{ fontSize: fs(11), color: s.tS }}>Категория</div>
       {cats.length > 0
         ? <PillSelect s={s} value={cat} onChange={setCat} options={cats} />
-        : <Input s={s} value={cat} onChange={setCat} placeholder="🍜 Продукты" />}
+        : <Input s={s} value={cat} onChange={setCat} placeholder="Продукты" />}
 
       {!isInv && (
         <>
-          <div style={{ fontSize: fs(11), color: s.tS }}>🏬 Магазин</div>
+          <div style={{ fontSize: fs(11), color: s.tS }}>Магазин</div>
           <Input s={s} value={store} onChange={setStore} placeholder="напр. Пятёрочка" />
           <div style={{ display: "flex", gap: 8 }}>
             <div style={{ flex: 1 }}>
@@ -135,12 +135,12 @@ export function ListItemSheet({ s, item, isInv, onDone, sitterMode }) {
 
       {sitterMode === "hide" && (
         <>
-          <div style={{ fontSize: fs(11), color: s.tS }}>📍 Где лежит (увидит ситтер)</div>
+          <div style={{ fontSize: fs(11), color: s.tS }}>Где лежит (увидит ситтер)</div>
           <Input s={s} value={location} onChange={setLocation} placeholder="напр. верхний ящик комода" />
         </>
       )}
 
-      <div style={{ fontSize: fs(11), color: s.tS }}>📝 Заметка</div>
+      <div style={{ fontSize: fs(11), color: s.tS }}>Заметка</div>
       <textarea
         value={note}
         onChange={(e) => setNote(e.target.value)}
@@ -155,19 +155,19 @@ export function ListItemSheet({ s, item, isInv, onDone, sitterMode }) {
 
       <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: fs(12), color: s.text, cursor: "pointer" }}>
         <input type="checkbox" checked={recurring} onChange={(e) => setRecurring(e.target.checked)} />
-        🔁 Повторяющаяся
+        Повторяющаяся
       </label>
 
       {sitterMode === "show" && (
         <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: fs(12), color: s.text, cursor: "pointer" }}>
           <input type="checkbox" checked={forSitter} onChange={(e) => toggleSitter(e.target.checked)} />
-          🐾 Показывать ситтеру
+          Показывать ситтеру
         </label>
       )}
       {sitterMode === "hide" && (
         <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: fs(12), color: s.text, cursor: "pointer" }}>
           <input type="checkbox" checked={sitterHidden} onChange={(e) => toggleHidden(e.target.checked)} />
-          🙈 Скрыть от ситтера
+          Скрыть от ситтера
         </label>
       )}
 
@@ -321,7 +321,7 @@ export function ChecklistAddSheet({ s, group, onClose, onAdded }) {
       <div className="acc-sheet" onClick={(e) => e.stopPropagation()}>
         <div className="acc-grip" />
         <div className="card-h">
-          <span className="card-title" style={{ fontSize: 20 }}>📋 Новый пункт</span>
+          <span className="card-title" style={{ fontSize: 20 }}>Новый пункт</span>
         </div>
         <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
           <div style={{ fontSize: fs(11), color: s.tS }}>Чеклист</div>

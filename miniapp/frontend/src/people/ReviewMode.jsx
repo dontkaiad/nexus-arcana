@@ -1,3 +1,4 @@
+import { Icon } from '../shell/Brain.jsx'
 import { ErrorBox } from '../ui/primitives.jsx'
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { Pencil, Undo2 } from 'lucide-react'
@@ -127,7 +128,7 @@ export default function ReviewMode({ s, Sheet, onExit, only }) {
     return (
       <div>
         <Header s={s} onBack={onExit} title="Разбор" />
-        <Note s={s}>{total ? 'Всё разобрано 🎉' : 'Разбирать нечего — очередь пуста'}</Note>
+        <Note s={s}>{total ? 'Всё разобрано' : 'Разбирать нечего — очередь пуста'}</Note>
         {last && <Btn s={s} onClick={undo} disabled={busy}><Undo2 size={fs(15)} /> Отменить последнее</Btn>}
         {err && <Note s={s} color={redText(s)}>{err}</Note>}
         <Btn s={s} kind="primary" style={{ marginTop: 10 }} onClick={onExit}>К списку</Btn>
@@ -142,7 +143,7 @@ export default function ReviewMode({ s, Sheet, onExit, only }) {
   return (
     <div style={{ paddingBottom: 230 }}>
       <Header s={s} onBack={onExit} title={cur.name}
-        sub={<div style={{ fontSize: fs(11), color: s.text, fontWeight: 500 }}>{cur.is_self ? 'Я' : <>🎂 {fmtBirthday(cur.birthday)}  <SourceLinks s={s} p={cur} /></>}</div>}
+        sub={<div style={{ fontSize: fs(11), color: s.text, fontWeight: 500 }}>{cur.is_self ? 'Я' : <><Icon name="cake" /> {fmtBirthday(cur.birthday)}  <SourceLinks s={s} p={cur} /></>}</div>}
         right={<>
           {!only && <span style={{ fontSize: fs(13), color: s.text, fontWeight: 700, whiteSpace: 'nowrap', margin: '0 2px' }}>{position} / {total}</span>}
           <div onClick={() => setEdit(true)} style={{ width: 44, height: 44, display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}><Pencil size={fs(17)} color={s.tS} /></div>

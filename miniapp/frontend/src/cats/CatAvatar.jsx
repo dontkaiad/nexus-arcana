@@ -1,3 +1,4 @@
+import { Icon } from '../shell/Brain.jsx'
 import React, { useState } from 'react'
 import { fs } from '../people/ui'
 
@@ -12,6 +13,6 @@ export default function CatAvatar({ s, cat, size = 48, radius = 14, style }) {
   return (
     <div role="img" aria-label={`${cat?.name || 'Кот'}: фото нет`} data-placeholder="1"
       style={{ ...box, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: fs(Math.round(size * 0.5)),
-        background: `${s.acc}22`, border: `1px dashed ${s.brd}` }}>🐈</div>
+        background: `${s.acc}22`, border: `1px dashed ${s.brd}` }}><Icon name="cat" /></div>
   )
 }

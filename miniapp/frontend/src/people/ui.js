@@ -3,14 +3,14 @@ export { fs } from '../theme.js'
 
 // Порядок и подписи групп фактов: important первым (как отдаёт API).
 export const TYPE_META = {
-  important: { icon: '⚠️', label: 'ВАЖНО' },
-  likes: { icon: '❤️', label: 'ЛЮБИТ' },
-  dislikes: { icon: '💔', label: 'НЕ ЛЮБИТ' },
-  other: { icon: '📝', label: 'ДРУГОЕ' },
+  important: { label: 'ВАЖНО' },
+  likes: { label: 'ЛЮБИТ' },
+  dislikes: { label: 'НЕ ЛЮБИТ' },
+  other: { label: 'ДРУГОЕ' },
 }
 export const TYPE_CHOICES = ['important', 'likes', 'dislikes', 'other']
 
-export const typeMeta = (t) => TYPE_META[t] || { icon: '📝', label: String(t || 'другое').toUpperCase() }
+export const typeMeta = (t) => TYPE_META[t] || { label: String(t || 'другое').toUpperCase() }
 
 // API: 'YYYY-MM-DD' | '--MM-DD' (год неизвестен) | null  →  '14.03' / '14.03.1990' / '--.--'
 export function fmtBirthday(iso) {

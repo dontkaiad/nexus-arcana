@@ -28,7 +28,7 @@ export default function SimilarFacts({ s, personId, onChanged }) {
   return (
     <div className="glass" style={{ marginBottom: 10, padding: '4px 12px' }}>
       <div role="button" onClick={() => setOpen(!open)} style={{ minHeight: 44, display: 'flex', alignItems: 'center', justifyContent: 'space-between', cursor: 'pointer', fontWeight: 700, fontSize: fs(13), color: s.text }}>
-        <span>🔁 Похожие ({data.count} {data.count === 1 ? 'группа' : 'групп'})</span>
+        <span>Похожие ({data.count} {data.count === 1 ? 'группа' : 'групп'})</span>
         <span>{open ? '▾' : '▸'}</span>
       </div>
       {err && <Note s={s} color={redText(s)}>{err}</Note>}

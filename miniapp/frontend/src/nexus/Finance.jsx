@@ -1,4 +1,5 @@
 // Nexus: finance tab and its drill-down sheets.
+import { Icon } from '../shell/Brain.jsx'
 import { useState } from "react";
 import { useApi } from "../hooks/useApi";
 import { adaptFinanceCushion, adaptFinanceGoals, adaptFinanceLimits, adaptFinanceMonth, adaptFinanceToday, formatDate, formatMonth, formatShortDate } from "../adapters";
@@ -149,7 +150,7 @@ export function NxFinance({ s }) {
                     {total.toLocaleString()} <span style={{ fontSize: fs(18), fontWeight: 400 }}>₽</span>
                   </div>
                 </div>
-                <span style={{ fontSize: fs(36) }}>💰</span>
+                <span style={{ fontSize: fs(36) }}><Icon name="coin" /></span>
               </div>
             </Glass>
             {budget && (
@@ -171,7 +172,6 @@ export function NxFinance({ s }) {
               </div>
               {items.length === 0 ? (
                 <div style={{ textAlign: "center", padding: "12px 4px 4px" }}>
-                  <div style={{ fontSize: fs(36), marginBottom: 6 }}>💚</div>
                   <div style={{ ...T.h2, color: s.text }}>Пока не тратила</div>
                   <div style={{ fontSize: fs(13), color: s.tM, marginTop: 4 }}>{isToday ? "Сегодня без трат — приятно." : "В этот день без трат — приятно."}</div>
                 </div>
@@ -304,7 +304,7 @@ export function NxFinance({ s }) {
         return (
           <>
             <SectionLabel s={s}>Долги</SectionLabel>
-            {debts.length === 0 && <Empty s={s} text="Долгов нет 🌿" />}
+            {debts.length === 0 && <Empty s={s} text="Долгов нет" />}
             {debts.map((d, i) => (
               <Glass
                 key={i} s={s} accent={s.amber}
@@ -386,7 +386,7 @@ export function NxFinance({ s }) {
                 {closedDebts.map((d, i) => (
                   <Glass key={`cd${i}`} s={s} style={{ padding: "10px 14px", marginBottom: 4, opacity: 0.75 }}>
                     <div style={{ display: "flex", justifyContent: "space-between" }}>
-                      <span style={{ fontSize: fs(15), color: s.text, fontWeight: 500 }}>📋 {d.n}</span>
+                      <span style={{ fontSize: fs(15), color: s.text, fontWeight: 500 }}>{d.n}</span>
                       <span style={{ fontSize: fs(14), color: s.tS, fontFamily: H }}>{d.total.toLocaleString()} ₽</span>
                     </div>
                     <div style={{ fontSize: fs(12), color: s.tS, marginTop: 3 }}>
@@ -398,7 +398,7 @@ export function NxFinance({ s }) {
                   <Glass key={`cg${i}`} s={s} style={{ padding: "10px 14px", marginBottom: 4, opacity: 0.75 }}>
                     <div style={{ display: "flex", justifyContent: "space-between" }}>
                       <span style={{ fontSize: fs(15), color: s.text, fontWeight: 500 }}>
-                        {g.status === "achieved" ? "🎉" : "🎯"} {g.n}
+                        {g.n}
                       </span>
                       <span style={{ fontSize: fs(14), color: s.tS, fontFamily: H }}>{g.t.toLocaleString()} ₽</span>
                     </div>
@@ -586,7 +586,7 @@ function GoalDrillSheet({ s, goal, onDone }) {
               background: `${s.acc}1f`, border: `1px solid ${s.acc}55`, color: s.acc,
               cursor: busy ? "not-allowed" : "pointer", fontSize: fs(13), fontWeight: 500,
             }}
-          >{busy === "ach" ? "…" : "🎉 Достигнута"}</div>
+          >{busy === "ach" ? "…" : "Достигнута"}</div>
           <div
             onClick={() => !busy && close(false)}
             style={{
@@ -726,7 +726,7 @@ function DebtDrillSheet({ s, debt, onDone }) {
                 background: `${s.acc}1f`, border: `1px solid ${s.acc}55`, color: s.acc,
                 cursor: busy ? "not-allowed" : "pointer",
               }}
-            >{busy === "over" ? "…" : "🛡 В подушку"}</div>
+            >{busy === "over" ? "…" : "В подушку"}</div>
             <div
               onClick={() => !busy && routeOverpaid(false)}
               style={{
@@ -930,7 +930,7 @@ function CategoryDrillSheet({ s, cat, month }) {
           Всего: <span style={{ color: s.text, fontWeight: 500 }}>{(data?.total || 0).toLocaleString()} ₽</span> · {data?.count || 0} шт.
         </div>
       )}
-      {items.length === 0 && <Empty s={s} emoji="🌿" title="Пусто" text="Тут трат нет." />}
+      {items.length === 0 && <Empty s={s} title="Пусто" text="Тут трат нет." />}
       {items.map((it) => (
         <Glass key={it.id} s={s} style={{ padding: "10px 14px" }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>

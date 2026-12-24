@@ -64,7 +64,7 @@ export default function BulkReview({ s, facts, flt, setFlt, busy, onApprove, onR
         В текущем фильтре ({STATUS_RU[flt.status] || 'все'}{filtered ? ', с фильтрами' : ''}): <b>{n}</b>
       </div>
       {row('status', STATUSES, 'Статус', facetCounts(facts, flt, 'status', STATUSES), (o) => STATUS_RU[o])}
-      {row('type', TYPES, 'Тип', facetCounts(facts, flt, 'type', TYPES), (o) => typeMeta(o).icon)}
+      {row('type', TYPES, 'Тип', facetCounts(facts, flt, 'type', TYPES), (o) => typeMeta(o).label.toLowerCase())}
       {row('mentions', MENTION_BUCKETS, 'Упомин.', facetCounts(facts, flt, 'mentions', MENTION_BUCKETS), (o) => `×${o}`)}
       {row('year', years, 'Год', facetCounts(facts, flt, 'year', years), (o) => o)}
 

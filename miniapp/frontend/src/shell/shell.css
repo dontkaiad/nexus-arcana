@@ -11,6 +11,10 @@
 .app-header h1 { display: flex; align-items: center; gap: .24em; margin: 0; font-family: var(--f-display); font-weight: 600; letter-spacing: -.02em;
   font-size: calc(clamp(38px, 10.4vw, 60px) * 1.1); line-height: 1; }
 .app-header h1 > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* `overflow: hidden` cuts a blurred text shadow along the box and draws a dark rectangle. The shadow of a clipped line is
+   drawn by its parent from the letters, after the clipping. */
+.app-header h1 > span, .app-header .meta .when p { text-shadow: none; }
+.app-header h1, .app-header .meta .when { filter: drop-shadow(0 1px 2px rgba(0,36,44,.55)) drop-shadow(0 1px 10px rgba(0,36,44,.6)); }
 .emblem { flex: none; width: 1.06em; height: 1.06em; display: block; filter: drop-shadow(0 2px 9px rgba(0,30,36,.45)); }
 .emblem svg { width: 100%; height: 100%; display: block; overflow: visible; }
 .emblem .spin { transform-origin: 32px 32px; animation: turn 120s linear infinite; }
@@ -258,3 +262,9 @@
 .take small { font-size: 14px; color: var(--soft); }
 .app-shell .take .plus { width: 48px; height: 48px; flex: none; display: grid; place-items: center; }
 .take i { width: 30px; height: 30px; display: grid; place-items: center; border-radius: 15px; border: 2px solid var(--acc); color: var(--acc); font-style: normal; font-size: 19px; }
+
+/* a double press on a thing opens it and selects nothing */
+.plan .dr, .app-shell .take { -webkit-user-select: none; user-select: none; }
+
+/* a line icon standing in text, where a decorative emoji used to be */
+.app-shell svg.ico, .sky-window svg.ico, .sheet svg.ico { width: 1.05em; height: 1.05em; vertical-align: -.16em; }

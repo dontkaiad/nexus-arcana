@@ -174,7 +174,7 @@ export function adaptToday(data) {
         time: rawTime,
         timeOrigin: x.time_origin || null,
         rem: formatReminder(x.reminder_min),
-        rpt: repeat ? `🔄 ${formatRepeat(repeat)}` : undefined,
+        rpt: repeat ? formatRepeat(repeat) : undefined,
         streak: x.streak || 0,
       }
     }),
@@ -190,7 +190,7 @@ export function adaptToday(data) {
         reminderTime: x.reminder_time || null,
         deadlineTimeOrigin: x.deadline_time_origin || null,
         reminderTimeOrigin: x.reminder_time_origin || null,
-        rpt: ivl ? `🔄 ${ivl}` : undefined,
+        rpt: ivl ? ivl : undefined,
       }
     }),
     noDate: (data.no_date || []).map((x) => {
@@ -201,7 +201,7 @@ export function adaptToday(data) {
         cat: x.cat || '',
         prio: x.prio || '⚪',
         daysSinceCreated: x.days_since_created ?? null,
-        rpt: ivl ? `🔄 ${ivl}` : undefined,
+        rpt: ivl ? ivl : undefined,
       }
     }),
     // Счётчик «Мой день» 0/N — только дедлайн/напоминание на сегодня
@@ -310,7 +310,7 @@ export function adaptTasks(data) {
       deadlineDateRaw: t.deadline || null,
       reminderDateRaw: t.reminder || null,
       reminderTimeRaw: t.reminder_time || null,
-      rpt: ivl ? `🔄 ${ivl}` : undefined,
+      rpt: ivl ? ivl : undefined,
       streak: t.streak || 0,
       closedAt: t.closed_at || null,
       // #374: повтор отмечен сегодня (по поясу пользователя) → «✓ сегодня, следующий раз …»
@@ -494,7 +494,7 @@ export function adaptLists(data) {
         prio: x.parent.prio || '⚪',
         date: x.parent.deadline ? formatDate(x.parent.deadline, 'full') : null,
         time,
-        rpt: repeat ? `🔄 ${formatRepeat(repeat)}` : undefined,
+        rpt: repeat ? formatRepeat(repeat) : undefined,
         reminderMin: x.parent.reminder_min ?? null,
       }
     }
@@ -587,7 +587,7 @@ export function adaptCalendar(data) {
       cat: t.cat || '',
       prio: t.prio || '⚪',
       time: t.time || null,
-      rpt: t.repeat ? `🔄 ${formatRepeat(t.repeat)}` : undefined,
+      rpt: t.repeat ? formatRepeat(t.repeat) : undefined,
     }))
   }
   const holidayDays = Array.isArray(data.holiday_days) ? data.holiday_days : []

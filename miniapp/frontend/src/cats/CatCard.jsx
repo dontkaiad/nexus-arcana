@@ -87,7 +87,7 @@ export default function CatCard({ s, Sheet, id, onBack, onChanged }) {
                 padding: '8px 12px', minHeight: 36, borderRadius: 999, fontSize: fs(12), cursor: 'pointer',
                 border: `1px solid ${type === t ? primaryColors(s).background : s.tS}`,
                 background: type === t ? primaryColors(s).background : 'transparent', color: type === t ? primaryColors(s).color : s.text,
-              }}>{typeMeta(t).icon} {typeMeta(t).label.toLowerCase()}</div>
+              }}>{typeMeta(t).label.toLowerCase()}</div>
             ))}
           </div>
           <div style={{ display: 'flex', gap: 8 }}>

@@ -120,12 +120,12 @@ export default function PeopleTab({ s, Sheet, onClose, onChanged, inline, titleS
                   {p.is_self && <Chip s={s} color={s.acc}>Я</Chip>}
                   <div style={{ flex: 1, minWidth: 0, fontSize: fs(15), fontWeight: 500, color: s.text, wordBreak: 'break-word' }}>{p.name}</div>
                   {n > 0 && <Chip s={s} color={s.amber}>●{n}</Chip>}
-                  {p.client_id && <Chip s={s} color={s.acc}>🌒 Клиент</Chip>}
+                  {p.client_id && <Chip s={s} color={s.acc}><Icon name="moon" /> Клиент</Chip>}
                   {p.status === 'rejected' && <Chip s={s} color={s.red}>отклонён</Chip>}
                 </div>
                 {p.label && p.label !== p.name && <div style={{ fontSize: fs(12), color: s.text, marginTop: 1 }}>{p.label.slice(p.name.length + 3)}</div>}
                 <div style={{ fontSize: fs(11), color: s.text, marginTop: 2, display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-                  {!p.is_self && <span>🎂 {fmtBirthday(p.birthday)}</span>}
+                  {!p.is_self && <span><Icon name="cake" /> {fmtBirthday(p.birthday)}</span>}
                   <SourceLinks s={s} p={p} />
                   {p.counts?.confirmed > 0 && <span>✓ {p.counts.confirmed} {plural(p.counts.confirmed, 'факт', 'факта', 'фактов')}</span>}
                 </div>

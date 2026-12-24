@@ -1,3 +1,4 @@
+import { Icon } from '../shell/Brain.jsx'
 import React, { useEffect, useState } from 'react'
 import { Search } from 'lucide-react'
 import { Btn, Chip, Note, inputStyle } from './parts'
@@ -26,7 +27,7 @@ export function LinkBar({ s, Sheet, client, onChanged, onOpenPerson }) {
     <div style={{ marginBottom: 12 }}>
       {person ? (
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-          <Chip s={s} color={s.acc}>👥 {person.is_self ? 'Я в Людях' : 'Человек'}</Chip>
+          <Chip s={s} color={s.acc}><Icon name="ppl" /> {person.is_self ? 'Я в Людях' : 'Человек'}</Chip>
           <span style={{ fontSize: fs(13), color: s.text, fontWeight: 500, wordBreak: 'break-word' }}>{person.name}</span>
           <Btn s={s} onClick={() => onOpenPerson?.(person.id)} style={{ marginLeft: 'auto' }}>Открыть в Людях</Btn>
           {!client.self && (confirmUnlink
@@ -34,7 +35,7 @@ export function LinkBar({ s, Sheet, client, onChanged, onOpenPerson }) {
             : <Btn s={s} onClick={() => setConfirmUnlink(true)}>Отвязать</Btn>)}
         </div>
       ) : !client.self && (
-        <Btn s={s} onClick={() => setPick(true)} style={{ width: '100%' }}>👥 Связать с человеком</Btn>
+        <Btn s={s} onClick={() => setPick(true)} style={{ width: '100%' }}><Icon name="ppl" /> Связать с человеком</Btn>
       )}
       {err && <Note s={s} color={redText(s)}>{err}</Note>}
       {pick && <LinkPicker s={s} Sheet={Sheet} client={client} onClose={() => setPick(false)}
@@ -88,7 +89,7 @@ function LinkPicker({ s, Sheet, client, onClose, onLinked }) {
     }}>
       <div style={{ flex: 1, minWidth: 0 }}>
         <div style={{ fontSize: fs(14), color: s.text, fontWeight: 500, wordBreak: 'break-word' }}>{p.name}</div>
-        <div style={{ fontSize: fs(11), color: s.tS }}>🎂 {fmtBirthday(p.birthday)}</div>
+        <div style={{ fontSize: fs(11), color: s.tS }}><Icon name="cake" /> {fmtBirthday(p.birthday)}</div>
       </div>
       {extra}
     </div>
@@ -153,8 +154,8 @@ export function FromPeopleBlock({ s, person }) {
   }
   return (
     <div className="glass" style={{ padding: '12px 14px', marginBottom: 14 }}>
-      <div style={{ fontSize: fs(10), color: s.tS, marginBottom: 6 }}>👥 Из Людей</div>
-      {person.birthday && <div style={{ fontSize: fs(13), color: s.text, marginBottom: 4 }}>🎂 {fmtBirthday(person.birthday)}</div>}
+      <div style={{ fontSize: fs(10), color: s.tS, marginBottom: 6 }}><Icon name="ppl" /> Из Людей</div>
+      {person.birthday && <div style={{ fontSize: fs(13), color: s.text, marginBottom: 4 }}><Icon name="cake" /> {fmtBirthday(person.birthday)}</div>}
       {person.accounts?.length > 0 && (
         <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', fontSize: fs(12), marginBottom: 6 }}>
           {person.accounts.map((a, i) => {
@@ -170,7 +171,7 @@ export function FromPeopleBlock({ s, person }) {
         const m = typeMeta(g.type)
         return (
           <div key={g.type} style={{ marginTop: 6 }}>
-            <div style={{ fontSize: fs(10), fontWeight: 600, letterSpacing: '0.4px', color: s.tM }}>{m.icon} {m.label}</div>
+            <div style={{ fontSize: fs(10), fontWeight: 600, letterSpacing: '0.4px', color: s.tM }}>{m.label}</div>
             {g.items.map((f) => (
               <div key={f.id} style={{ fontSize: fs(13), color: s.text, lineHeight: 1.45, padding: '2px 0', wordBreak: 'break-word' }}>{f.text}</div>
             ))}

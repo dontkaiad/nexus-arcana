@@ -1,4 +1,5 @@
 // Nexus: lists tab.
+import { plain } from '../shell/logic.js'
 import { useUndone } from "../data/undo.js";
 import { Icon } from "../shell/Brain.jsx";
 import { OutOfScroll } from "../ui/OutOfScroll.jsx";
@@ -51,7 +52,7 @@ function ParentTaskHeader({ s, title, task }) {
         }}>
           {task?.date && (
             <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-              <span>📅</span><span>{task.date}{task?.time ? ` ${task.time}` : ""}{task?.time && task?.timeOrigin ? ` (${task.timeOrigin})` : ""}</span>
+              <Icon name="cal" /><span>{task.date}{task?.time ? ` ${task.time}` : ""}{task?.time && task?.timeOrigin ? ` (${task.timeOrigin})` : ""}</span>
             </span>
           )}
           {task?.rpt && <span>{task.rpt}</span>}
@@ -131,9 +132,9 @@ export function NxLists({ s, initialTab = "buy" }) {
   };
 
   const emptyText = (
-    tab === "buy" ? "Списков пока нет 📝" :
-    tab === "check" ? "Нет активных чеклистов 📋" :
-    "Инвентарь пуст 📦"
+    tab === "buy" ? "Списков пока нет" :
+    tab === "check" ? "Нет активных чеклистов" :
+    "Инвентарь пуст"
   );
 
   // ── Чеклист, уровень 2: один выбранный список
@@ -187,7 +188,7 @@ export function NxLists({ s, initialTab = "buy" }) {
               }} />
             {allDone ? (
               <Glass s={s} style={{ padding: "24px 14px", textAlign: "center" }}>
-                <div style={{ fontSize: fs(14), color: s.text }}>всё закрыто ✨</div>
+                <div style={{ fontSize: fs(14), color: s.text }}>всё закрыто</div>
               </Glass>
             ) : activeItems.map((x) => (
               <ChecklistItemRow key={x.id} s={s} item={x} onToggle={toggleDone} />
@@ -273,7 +274,7 @@ export function NxLists({ s, initialTab = "buy" }) {
                   fontSize: fs(13), background: `${s.acc}33`, color: s.text, fontWeight: 500,
                   flexShrink: 0, whiteSpace: "nowrap",
                 }}>
-                  {String(task.cat).split(" ")[0]}
+                  {plain(task.cat)}
                 </span>
               )}
               {task?.prio && <PrioDot s={s} prio={task.prio} />}
@@ -312,12 +313,12 @@ export function NxLists({ s, initialTab = "buy" }) {
           <div style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
             {summary.planTotal > 0 && (
               <span style={{ fontSize: fs(13), color: s.text }}>
-                💰 План: <b>{formatRub(summary.planTotal)}₽</b>
+                План: <b>{formatRub(summary.planTotal)}₽</b>
               </span>
             )}
             {summary.actualTotal > 0 && (
               <span style={{ fontSize: fs(13), color: s.tS }}>
-                ✅ Куплено: {formatRub(summary.actualTotal)}₽ ({summary.countDone}/{summary.countTotal})
+                Куплено: {formatRub(summary.actualTotal)}₽ ({summary.countDone}/{summary.countTotal})
               </span>
             )}
           </div>
@@ -361,7 +362,7 @@ export function NxLists({ s, initialTab = "buy" }) {
         );
       })()}
 
-      <Sheet s={s} open={sitterPreview} onClose={() => { setSitterPreview(false); refetch(); }} title="👁 Что видит ситтер">
+      <Sheet s={s} open={sitterPreview} onClose={() => { setSitterPreview(false); refetch(); }} title="Что видит ситтер">
         {sitterPreview && <SitterPreview s={s} />}
       </Sheet>
       {/* #45: детали позиции — магазин / заметка / категория / срок и т.д. */}
@@ -404,7 +405,7 @@ function SitterPreview({ s }) {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
       <div style={{ fontSize: fs(12), color: s.tS }}>
-        Покупки и чеклисты — по 🐾, инвентарь виден по умолчанию (скрыть: 🙈).
+        Покупки и чеклисты — по значку кота, инвентарь виден по умолчанию (скрыть: перечёркнутый глаз).
         Всего: списки {data?.count ?? 0}, инвентарь {data?.inventory_count ?? 0}.
       </div>
       {err && <div style={{ fontSize: fs(12), color: s.red }}>{err}</div>}
@@ -422,7 +423,7 @@ function SitterPreview({ s }) {
       ))}
       {inv.map((c, i) => (
         <div key={`c${i}`}>
-          <div className="list-group-h">📦 {c.category || "Без категории"}</div>
+          <div className="list-group-h">{plain(c.category) || "Без категории"}</div>
           {c.items.map((x) => (
             <div key={x.id} style={{ display: "flex", alignItems: "center", gap: 8, fontSize: fs(13), padding: "3px 0" }}>
               <span style={{ flex: 1, minWidth: 0, wordBreak: "break-word" }}>
@@ -434,7 +435,7 @@ function SitterPreview({ s }) {
                 role="button"
                 aria-label="Скрыть от ситтера"
                 style={{ cursor: busyId ? "not-allowed" : "pointer", opacity: busyId === x.id ? 0.4 : 1, padding: "2px 6px" }}
-              >🙈</span>
+              ><Icon name="eyeoff" /></span>
             </div>
           ))}
         </div>
@@ -469,7 +470,7 @@ function InvItemRow({ s, item: x, onEdit }) {
             display: "flex", alignItems: "center", justifyContent: "center",
             fontSize: fs(14), background: `${s.acc}22`,
           }}>
-            {String(x.cat).split(" ")[0]}
+            {plain(x.cat)}
           </span>
         )}
       </div>
@@ -526,7 +527,7 @@ function ChecklistHeader({ s, title, task, large, onBack, sitterOn, onSitterTogg
               background: sitterOn ? `${s.acc}55` : "transparent", border: `1px solid ${sitterOn ? s.acc : s.brd}`,
               opacity: sitterOn ? 1 : 0.6,
             }}
-          >🐾</span>
+          ><Icon name="cat" /></span>
         )}
       </div>
       {/* #61: формат даты как в Задачах. */}
@@ -538,7 +539,7 @@ function ChecklistHeader({ s, title, task, large, onBack, sitterOn, onSitterTogg
         }}>
           {task?.date && (
             <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-              <span>📅</span><span>{task.date}{task?.time ? ` ${task.time}` : ""}{task?.time && task?.timeOrigin ? ` (${task.timeOrigin})` : ""}</span>
+              <Icon name="cal" /><span>{task.date}{task?.time ? ` ${task.time}` : ""}{task?.time && task?.timeOrigin ? ` (${task.timeOrigin})` : ""}</span>
             </span>
           )}
           {task?.rpt && <span>{task.rpt}</span>}
@@ -564,7 +565,7 @@ export function DoneSection({ s, label, count, open, onToggle, children }) {
           fontSize: fs(13), fontWeight: 500,
         }}
       >
-        <span>✅ {label} ({count})</span>
+        <span><Icon name="chk" /> {label} ({count})</span>
         <span>{open ? "▾" : "▸"}</span>
       </div>
       {open && children}
@@ -627,7 +628,7 @@ function ChecklistItemRow({ s, item, onToggle }) {
             fontSize: fs(13), background: `${s.acc}33`, color: s.text, fontWeight: 500,
             flexShrink: 0, whiteSpace: "nowrap",
           }}>
-            {item.cat}
+            {plain(item.cat)}
           </span>
         )}
       </div>

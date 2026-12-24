@@ -26,8 +26,7 @@ export function MoonPhasesSheet({ s, open }) {
       <Glass s={s} accent={s.acc}>
         <div style={{ display: "flex", alignItems: "center", gap: 16 }}>
           <div style={{ fontSize: fs(64), filter: "drop-shadow(0 0 10px rgba(255,255,255,0.3))" }}>
-            {current.glyph}
-          </div>
+            </div>
           <div style={{ flex: 1 }}>
             <div style={{ ...T.h1 }}>
               {current.name}
@@ -47,7 +46,7 @@ export function MoonPhasesSheet({ s, open }) {
         return (
           <Glass key={i} s={s} style={{ padding: "10px 14px", marginBottom: 4 }}>
             <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-              <div style={{ fontSize: fs(32) }}>{p.glyph}</div>
+              <div style={{ fontSize: fs(32) }}></div>
               <div style={{ flex: 1 }}>
                 <div style={{ ...T.h2, color: s.text }}>{p.name}</div>
                 <div style={{ fontSize: fs(12), color: s.text, opacity: 0.75 }}>
@@ -69,10 +68,10 @@ export function AdhdSheet({ s, open }) {
   if (error) return <ErrorBox s={s} error={error} refetch={refetch} />;
   const view = adaptAdhd(data);
   const sections = [
-    { key: "patterns",   title: "Паттерны",    glyph: "🔄", items: view.groups.patterns },
-    { key: "strategies", title: "Стратегии",   glyph: "💡", items: view.groups.strategies },
-    { key: "triggers",   title: "Триггеры",    glyph: "⚡", items: view.groups.triggers },
-    { key: "specifics",  title: "Особенности", glyph: "📌", items: view.groups.specifics },
+    { key: "patterns",   title: "Паттерны",    items: view.groups.patterns },
+    { key: "strategies", title: "Стратегии",   items: view.groups.strategies },
+    { key: "triggers",   title: "Триггеры",    items: view.groups.triggers },
+    { key: "specifics",  title: "Особенности", items: view.groups.specifics },
   ].filter((sec) => sec.items.length > 0);
   return (
     <>
@@ -87,7 +86,7 @@ export function AdhdSheet({ s, open }) {
       {sections.map((sec) => (
         <Glass key={sec.key} s={s} style={{ padding: "12px 14px", marginBottom: 10 }}>
           <div style={{ ...T.sub, color: s.text, marginBottom: 8 }}>
-            {sec.glyph} {sec.title} ({sec.items.length})
+            {sec.title} ({sec.items.length})
           </div>
           {sec.items.map((it, i) => (
             <div
