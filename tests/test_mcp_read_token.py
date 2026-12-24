@@ -612,7 +612,8 @@ ALL_METHODS = ("GET", "POST", "PUT", "PATCH", "DELETE")
 OPEN_WITH_TOKEN = {("GET", "/api/tasks"), ("GET", "/api/arcana/reminders")}      # ровно два маршрута (ADR-0038)
 
 
-def test_valid_bearer_opens_nothing_but_the_two_gated_gets_across_all_routes():
+def test_valid_bearer_opens_nothing_but_the_two_gated_gets_across_all_routes(monkeypatch):
+    monkeypatch.setattr("miniapp.backend.app.page_built", lambda: True)   # /healthz не зависит от сборки фронта
     """ГЛАВНЫЙ тест: обходим все маршруты приложения (app.routes) всеми методами с верным Bearer."""
     paths: dict[str, set[str]] = {}
     for r in app.routes:

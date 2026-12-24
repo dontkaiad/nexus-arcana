@@ -250,7 +250,8 @@ def test_the_gate_is_attached_to_exactly_one_route():
     assert gated == [("POST", URL)]
 
 
-def test_the_wardrobe_token_opens_exactly_one_post_across_all_routes():
+def test_the_wardrobe_token_opens_exactly_one_post_across_all_routes(monkeypatch):
+    monkeypatch.setattr("miniapp.backend.app.page_built", lambda: True)   # /healthz не зависит от сборки фронта
     """ГЛАВНЫЙ тест: все маршруты приложения всеми методами с токеном гардероба."""
     walk = _walk(H)
     assert len(walk) > 500

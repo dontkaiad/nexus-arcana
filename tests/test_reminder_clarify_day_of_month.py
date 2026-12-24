@@ -167,7 +167,7 @@ async def test_haiku_parse_reminder_dt_used_by_reschedule():
     from nexus.handlers import tasks
 
     uid = 771_104
-    msg, _sent = _msg(uid, "20 числа в 18 часов")
+    msg, _sent = _msg(uid, "20 числа после обеда")     # целиком код такое не разбирает → модель
     # Дата должна быть в будущем — _is_future_dt отсекает прошлое (anti-loop),
     # иначе _schedule_reminder не вызывается. Не хардкодим август.
     from datetime import datetime, timedelta, timezone

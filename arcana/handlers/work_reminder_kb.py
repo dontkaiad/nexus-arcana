@@ -11,6 +11,7 @@
 """
 from __future__ import annotations
 
+import html
 import json
 import logging
 import random
@@ -23,6 +24,7 @@ from aiogram.types import CallbackQuery, Message
 
 from arcana.work_cycle import complete_recurring_work  # noqa: F401  (реэкспорт: общий путь бота и Mini App)
 from core.claude_client import ask_claude
+from core.follow_up_rules import wall_from_reply, when_words
 from core.layout import maybe_convert
 
 logger = logging.getLogger("arcana.work_reminder_kb")
@@ -159,27 +161,23 @@ async def work_reschedule(call: CallbackQuery) -> None:
 
 @router.callback_query(F.data.startswith("work_delete_"))
 async def work_delete(call: CallbackQuery) -> None:
+    """Кнопка под сообщением старого вида: тот же путь, что «Не буду делать» под живым (вопрос про запись, «Вернуть»)."""
     work_id = call.data.split("_", 2)[2]
-    logger.info("work_delete: work_id=%s uid=%s", work_id, call.from_user.id)
-
-    try:
-        from arcana.repos.pg_works_repo import PgWorksRepo
-        repo = PgWorksRepo()
-        await repo.set_status(work_id, "archived")
-    except Exception as e:
-        logger.error("work_delete: set_status failed: %s", e)
-        await call.answer("⚠️ Ошибка обновления", show_alert=True)
-        return
+    logger.info("work_delete: work_id=%s", work_id)
 
     try:
         from arcana.bot import arcana_reminder_flow
-        arcana_reminder_flow.remove_jobs(work_id)
+        from core import follow_up
+        from core.shared_handlers import get_user_tz
+        answer = await follow_up.drop_old(
+            arcana_reminder_flow, item_id=work_id, title=_get_title(call.message.text or ""), tg_id=call.from_user.id,
+            chat_id=call.message.chat.id, message_id=call.message.message_id,
+            tz_offset=int(await get_user_tz(call.from_user.id)))
     except Exception as e:
-        logger.warning("work_delete: remove_jobs failed: %s", e)
-
-    await call.message.edit_reply_markup()
-    await call.answer("🗑 Архивировано")
-    await call.message.reply("🗂 Работа перенесена в архив.")
+        logger.error("work_delete: %s", type(e).__name__, exc_info=True)
+        await call.answer("⚠️ Ошибка обновления", show_alert=True)
+        return
+    await call.answer(answer)
 
 
 @router.callback_query(F.data.startswith("work_wip_"))
@@ -218,8 +216,8 @@ async def handle_work_reschedule_text(message: Message) -> bool:
     tz_offset = await _get_tz(uid)
     text = maybe_convert((message.text or "").strip())
 
-    # Быстрый парсер relative
-    relative = _parse_relative_time(text, tz_offset)
+    # Обычные даты и время разбирает код, модель — для остального
+    relative = _parse_relative_time(text, tz_offset) or wall_from_reply(text, tz_offset)
     if relative:
         return await _do_reschedule(message, uid, work_id, title, relative, tz_offset)
 
@@ -306,6 +304,6 @@ async def _do_reschedule(
         return True
 
     _pending.pop(uid, None)
-    disp = reminder_iso[:16].replace("T", " ")
-    await message.answer(f"✅ Напоминание перенесено на {disp}")
+    today = datetime.now(timezone(timedelta(hours=tz_offset))).date()
+    await message.answer(f"✅ {html.escape(title, quote=False)}: напомню {when_words(reminder_iso[:16], today)}")
     return True
