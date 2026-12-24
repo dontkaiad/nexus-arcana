@@ -28,7 +28,7 @@ _limiter = FailureLimiter()
 def _enabled() -> bool:
     tok = config.mcp_obraz_write_token or ""
     return (len(tok) >= MIN_TOKEN_LEN
-            and tok not in {                                     # токены служебных шлюзов не взаимозаменяемы
+            and tok not in {config.nexus_atelier_token or "",                                      # токены служебных шлюзов не взаимозаменяемы
                 config.cats_read_token or "", config.sitter_lists_token or "", config.care_write_token or "",
                 config.care_period_token or "", config.cats_write_token or "", config.booking_service_token or "",
                 config.mcp_read_token or "", config.mcp_write_token or "", config.mcp_practice_token or "",
