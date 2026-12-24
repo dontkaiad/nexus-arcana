@@ -1,0 +1,333 @@
+"""The agent at work (step C2): off unless AGENT_KINDS names at least one kind.
+
+A message waits a few seconds for the next one, the agent plans the whole thought, and either code writes what was planned or
+the thought goes the old way as it came. It goes the old way whole when anything in the plan is of a kind not switched on, is
+`leave_to_old`, or the agent did not finish: so nothing is written twice and nothing is lost.
+"""
+from __future__ import annotations
+
+import asyncio
+import logging
+import os
+import re
+from html import escape
+from typing import Any, Awaitable, Callable, Dict, List, Optional
+
+from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
+
+from core import llm_budget
+from core.date_extract import parse_when
+from core.link_preview import find_urls
+from core.location import get_user_tz
+from nexus.agent import act, brain
+from nexus.handlers import inbox
+from nexus.repos import agent_repo
+
+logger = logging.getLogger("nexus.agent")
+
+WAIT = 7.0                                   # the window of the inbox is 6 seconds
+KINDS = ("notes", "links", "tasks", "lists", "facts", "questions")
+KIND_OF = {"add_task": "tasks", "add_note": "notes", "add_to_list": "lists", "remember": "facts", "answer": "questions"}
+CB = "ag"
+REPLY_MAX = 3900
+PLACES = {"n": ("Заметка", "notes"), "t": ("Дело", "tasks"), "b": ("Купить", "lists"), "a": ("Для Арканы", "notes"),
+          "w": ("Ателье", "notes")}
+
+# the question about a page that did not open is answered by code: what each answer does with the note already made
+LINK_ANSWERS = {"Почитать": None, "Купить": "b", "Одежда и уход": "w"}
+
+_old_path: Optional[Callable[..., Awaitable[None]]] = None
+_waiting: Dict[int, List[tuple]] = {}
+_timers: Dict[int, asyncio.Task] = {}
+_holding: set = set()
+_running: set = set()
+
+
+def setup(old_path: Callable[..., Awaitable[None]]) -> None:
+    """The bot gives its own path of a message: `old_path(msg, text, user_id)`."""
+    global _old_path
+    _old_path = old_path
+
+
+def kinds() -> set:
+    asked = {k.strip().lower() for k in os.environ.get("AGENT_KINDS", "").split(",")}
+    return asked & set(KINDS)
+
+
+def enabled() -> bool:
+    return bool(kinds()) and inbox.enabled()
+
+
+def _short(text: str, limit: int = 60) -> str:
+    return " ".join(text.split())[:limit]
+
+
+async def take(msg, text: str, user_id: str) -> bool:
+    """True when the message is now the agent's: the caller does nothing more with it."""
+    try:
+        if not enabled() or not user_id or text.startswith("/"):
+            return False
+        replied = getattr(msg, "reply_to_message", None)
+        if replied and replied.from_user and replied.from_user.is_bot:
+            thought = await agent_repo.asked_by_message(user_id, msg.chat.id, replied.message_id)
+            if thought is None:
+                return False
+            _spawn(answer(msg, user_id, thought, text), msg, text)
+            return True
+        if not await asyncio.to_thread(llm_budget.agent_may_run):     # at the ceiling the agent stops, the bot does not
+            return False
+    except Exception as e:  # noqa: BLE001
+        logger.warning("agent intake failed (%s)", type(e).__name__)
+        return False
+    chat = msg.chat.id
+    _waiting.setdefault(chat, []).append((msg, text, user_id))
+    hold = asyncio.get_running_loop().create_task(_hold(user_id, chat, msg.message_id))
+    _holding.add(hold)
+    hold.add_done_callback(_holding.discard)
+    old = _timers.pop(chat, None)
+    if old:
+        old.cancel()
+    _timers[chat] = asyncio.get_running_loop().create_task(_later(chat))
+    return True
+
+
+async def _hold(user_id: str, chat_id: int, message_id: int) -> None:
+    try:
+        await inbox.drain()
+        await agent_repo.hold(user_id, chat_id, message_id)
+    except Exception as e:  # noqa: BLE001
+        logger.warning("agent hold failed (%s)", type(e).__name__)
+
+
+async def _later(chat: int) -> None:
+    await asyncio.sleep(WAIT)
+    _timers.pop(chat, None)                  # a message sent from here on starts a new wait
+    batch = _waiting.pop(chat, [])
+    if batch:
+        _spawn(run(chat, batch), batch[-1][0], "\n".join(t for _m, t, _u in batch))
+
+
+def _spawn(coro, msg, words: str) -> None:
+    """A failure is never silent: she is told and gets her words back (#566)."""
+    async def guarded():
+        try:
+            await coro
+        except Exception as e:  # noqa: BLE001
+            logger.warning("agent failed (%s)", type(e).__name__)
+            await _failed(msg, words)
+
+    task = asyncio.get_running_loop().create_task(guarded())
+    _running.add(task)
+    task.add_done_callback(_running.discard)
+
+
+async def _failed(msg, words: str) -> None:
+    try:
+        await msg.answer(f"🤡 Не получилось. Твои слова:\n{escape(words)[:REPLY_MAX]}")
+    except Exception as e:  # noqa: BLE001
+        logger.warning("agent could not say it failed (%s)", type(e).__name__)
+
+
+async def drain() -> None:
+    """Waits for the timers and the work in flight (tests)."""
+    while _holding or _timers or _running:
+        await asyncio.gather(*list(_holding), *list(_timers.values()), *list(_running), return_exceptions=True)
+
+
+async def run(chat: int, batch: List[tuple]) -> None:
+    """The messages of one wait, grouped by the thought the inbox made of them."""
+    while _holding:
+        await asyncio.gather(*list(_holding))
+    groups: Dict[Optional[int], List[tuple]] = {}
+    for msg, text, user_id in batch:
+        groups.setdefault(await _thought_of(user_id, chat, msg.message_id), []).append((msg, text, user_id))
+    for thought_id, held in groups.items():
+        msg, user_id = held[-1][0], held[-1][2]
+        words = "\n".join(t for _m, t, _u in held)
+        try:
+            # «unsorted» until something is written: no later message joins it, and a crash leaves it in the pile
+            if thought_id is None or not await agent_repo.move(user_id, thought_id, "unsorted", frm=("new",)):
+                await _old(held)
+                continue
+            thought = await agent_repo.get(user_id, thought_id)
+            ids = {m.message_id for m, _t, _u in held}
+            thought.parts = [p for p in thought.parts if p.message_id in ids]
+            thought.text = "\n".join(p.text for p in thought.parts if p.text)
+            await work(msg, user_id, thought, held)
+        except Exception as e:  # noqa: BLE001
+            logger.warning("agent thought failed (%s)", type(e).__name__)
+            await _failed(msg, words)
+
+
+async def _thought_of(user_id: str, chat: int, message_id: int) -> Optional[int]:
+    from nexus.repos import inbox_repo
+    try:
+        return await inbox_repo.thought_of(user_id, chat, message_id)
+    except Exception as e:  # noqa: BLE001
+        logger.warning("agent lookup failed (%s)", type(e).__name__)
+        return None
+
+
+async def _old(held: List[tuple]) -> None:
+    """The old way, message by message, as before the agent."""
+    for msg, text, user_id in held:
+        try:
+            await _old_path(msg, text, user_id)
+        except Exception as e:  # noqa: BLE001
+            logger.warning("old path failed (%s)", type(e).__name__)
+            await _failed(msg, text)
+
+
+async def _context(msg, user_id: str, thought) -> act.Ctx:
+    return act.Ctx(user_id, thought.chat_id, msg.from_user.id, thought.id, thought.text, thought.links or [],
+                   await get_user_tz(thought.chat_id))
+
+
+def _bare_link(thought) -> bool:
+    rest = thought.text
+    for url in find_urls(rest):
+        rest = rest.replace(url, "")
+    return bool(thought.links) and not rest.strip()
+
+
+async def work(msg, user_id: str, thought, held: List[tuple]) -> None:
+    ctx = await _context(msg, user_id, thought)
+    if _bare_link(thought) and "links" in kinds():
+        if all(link.get("repeat_of") for link in thought.links):
+            await agent_repo.move(user_id, thought.id, "placed", frm=("unsorted",), result={"status": "repeat"})
+            await msg.answer("Уже есть: эту ссылку ты присылала.")
+            return
+        if not any(link.get("opened") for link in thought.links):      # closed: no guess and no model
+            site = thought.links[0].get("site") or "сайта"
+            line = await act.add_note(ctx, f"ссылка с {site}", whole=False)
+            await _send(msg, user_id, thought, [line + "\nСтраницу открыть не смог."],
+                        question=("Что это?", list(LINK_ANSWERS)), result={"mode": "live", "closed_link": True})
+            return
+    rules = [r["text"] for r in await agent_repo.list_rules(user_id)]
+    result = await brain.plan(user_id, thought, tz_offset=ctx.tz_offset, rules=rules)
+    await _finish(msg, user_id, thought, ctx, result, held)
+
+
+async def _finish(msg, user_id: str, thought, ctx: act.Ctx, result: Dict[str, Any], held: List[tuple]) -> None:
+    on = kinds()
+    actions = result.get("actions") or []
+    needed = {"links" if _bare_link(thought) and a["tool"] == "add_note" else KIND_OF.get(a["tool"], "")
+              for a in actions if a["tool"] not in ("ask", "leave_to_old")}
+    if result["status"] != "planned" or not actions or any(a["tool"] == "leave_to_old" for a in actions) or needed - on:
+        await agent_repo.move(user_id, thought.id, "placed", frm=("unsorted",), result={**result, "status": "old_path"})
+        await _old(held)
+        return
+    lines, question, answered = [], None, False
+    for a in actions:
+        args = a.get("input") or {}
+        if a["tool"] == "ask":
+            question = (str(args.get("question") or "Куда это?"), [str(o) for o in args.get("options") or []][:4])
+        elif a["tool"] == "answer":
+            answered = True
+            lines.append(escape(str(args.get("text") or "")))
+        else:
+            lines.append(await act.do(ctx, a["tool"], args))
+    await _send(msg, user_id, thought, [line for line in lines if line], question=question, result=result,
+                answered=answered)
+
+
+def _button(label: str, *data: Any) -> InlineKeyboardButton:
+    return InlineKeyboardButton(text=label[:40], callback_data=":".join([CB, *map(str, data)]))
+
+
+def _record_row(thought_id: int) -> list:
+    return [_button("↩️ Вернуть", "u", thought_id), _button("Не туда", "w", thought_id)]
+
+
+async def _send(msg, user_id: str, thought, lines: List[str], *, question=None, result: Optional[dict] = None,
+                answered: bool = False) -> None:
+    """One reply, made of what was really written; the reaction comes after the write."""
+    from nexus.handlers.utils import react
+    wrote = bool(await agent_repo.written(user_id, thought.id))
+    rows = []
+    text = "\n".join(lines)[:REPLY_MAX]
+    stored = dict(result or {"mode": "live"})
+    if question:
+        ask, options = question
+        text = f"{text}\n\n{escape(ask)}\nМожно кнопкой или ответом на это сообщение.".strip()
+        rows = [[_button(o, "a", thought.id, i)] for i, o in enumerate(options)]
+        stored.update(question=ask, options=options)
+    if wrote:
+        rows.append(_record_row(thought.id))
+    sent = await msg.answer(text or "Не понял, куда это. Слова сохранил, лежат в «Не разобрано».",
+                            reply_markup=InlineKeyboardMarkup(inline_keyboard=rows) if rows else None)
+    if question:
+        stored["question_message"] = getattr(sent, "message_id", 0)
+    state = "asked" if question else "placed" if lines else "unsorted"
+    await agent_repo.move(user_id, thought.id, state, frm=("unsorted",), result=stored)
+    if wrote or answered:
+        await react(msg, "✍️" if wrote else "👌")
+
+
+async def answer(msg, user_id: str, thought_id: int, choice: str) -> None:
+    """Her answer to the one question, by a button or in words. A second press finds the question closed."""
+    if not await agent_repo.move(user_id, thought_id, "unsorted", frm=("asked",)):
+        return
+    thought = await agent_repo.get(user_id, thought_id)
+    asked = (thought.result or {}).get("question", "")
+    site = thought.links[0].get("site") if _bare_link(thought) else None
+    what = f"ссылки с {site}" if site else f"«{_short(thought.text)}»"
+    await agent_repo.add_rule(user_id, f"{what} → {_short(choice, 40)}")
+    if (thought.result or {}).get("closed_link") and choice in LINK_ANSWERS:
+        if LINK_ANSWERS[choice]:
+            await place(msg, user_id, thought_id, LINK_ANSWERS[choice], rule=False)
+        else:
+            await agent_repo.move(user_id, thought_id, "placed", frm=("unsorted",), result={"mode": "live"})
+            await msg.answer("Оставил заметкой.")
+        return
+    already = await agent_repo.written(user_id, thought_id)
+    ctx = await _context(msg, user_id, thought)
+    original = thought.text
+    done = f"; уже записано, не повторяй: {', '.join(already)}" if already else ""
+    thought.text = f"{original}\n(на вопрос «{asked}» ответ: {_short(choice, 200)}{done})"
+    rules = [r["text"] for r in await agent_repo.list_rules(user_id)]
+    result = await brain.plan(user_id, thought, tz_offset=ctx.tz_offset, rules=rules, asked=True)
+    thought.text = original
+    await _finish(msg, user_id, thought, ctx, result, [(msg, original, user_id)])
+
+
+async def place(msg, user_id: str, thought_id: int, code: str, *, rule: bool = True) -> None:
+    """«Не туда»: what was written is taken back and the words go where she said, by code, without a model."""
+    label = PLACES[code][0]
+    if await act.undo(user_id, thought_id) is None:
+        await msg.answer("🤡 Не всё получилось вернуть, ничего не переложил.")
+        return
+    thought = await agent_repo.get(user_id, thought_id)
+    ctx = await _context(msg, user_id, thought)
+    await agent_repo.move(user_id, thought_id, "unsorted", frm=("new", "placed", "asked", "undone", "unsorted"))
+    if code == "t":
+        when = parse_when(thought.text, ctx.tz_offset)
+        line = await act.do(ctx, "add_task", {"title": thought.text,
+                                             "when_words": thought.text if when["date"] or when["time"] else ""})
+    elif code == "b":
+        said = thought.text
+        if _bare_link(thought):
+            said = f"по ссылке с {thought.links[0].get('site') or 'сайта'}"
+        items = [{"name": x} for x in re.split(r"[\n,]+", said) if x.strip()]
+        line = await act.do(ctx, "add_to_list", {"list": "buy", "items": items})
+    else:
+        line = await act.do(ctx, "add_note", {"text": thought.text,
+                                             "to": {"a": "arcana", "w": "atelier"}.get(code, "notes")})
+    if rule:
+        await agent_repo.add_rule(user_id, f"«{_short(thought.text)}» → {label}")
+    await _send(msg, user_id, thought, [line] if line else [])
+
+
+async def sweep(bot) -> int:
+    """Thoughts whose reply was lost to a restart: she is told, with her words. Never raises."""
+    try:
+        if not enabled():
+            return 0
+        forgotten = await agent_repo.forgotten()
+        for t in forgotten:
+            await bot.send_message(t.chat_id, "Не успел разобрать перед перезапуском, лежит в «Не разобрано»:\n"
+                                   + escape(t.text)[:REPLY_MAX])
+        return len(forgotten)
+    except Exception as e:  # noqa: BLE001
+        logger.warning("agent sweep failed (%s)", type(e).__name__)
+        return 0

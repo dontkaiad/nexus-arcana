@@ -224,3 +224,11 @@ def undo(user_id: str, write_id: int, now: Optional[datetime] = None,
             outcome = "undone"
         c.execute(update(writes_t).where(writes_t.c.id == write_id).values(undone_at=now, updated_at=func.now()))
         return {"outcome": outcome, "removed": len(untouched), "kept": kept, **out}
+
+
+def last_category(user_id: str, name: str) -> Optional[str]:
+    """The category this thing had the last time it was on a list: code chooses a category without asking a model."""
+    with get_engine().connect() as c:
+        return c.execute(select(t.c.category).where(
+            t.c.user_id == user_id, func.lower(t.c.name) == _key(name), t.c.category != "")
+            .order_by(t.c.id.desc()).limit(1)).scalar_one_or_none()

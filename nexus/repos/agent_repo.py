@@ -1,0 +1,21 @@
+"""The agent's state for handlers: the PG calls off the event loop."""
+from __future__ import annotations
+
+import asyncio
+
+from nexus.repos import pg_agent_repo as pg
+from nexus.repos import pg_inbox_repo
+
+
+def _off(fn):
+    async def call(*args, **kwargs):
+        return await asyncio.to_thread(fn, *args, **kwargs)
+    return call
+
+
+hold, move, forgotten, unsorted = _off(pg.hold), _off(pg.move), _off(pg.forgotten), _off(pg.unsorted)
+asked_by_message = _off(pg.asked_by_message)
+add_write, take_writes, put_back = _off(pg.add_write), _off(pg.take_writes), _off(pg.put_back)
+written = _off(pg.written)
+add_rule, list_rules, delete_rule = _off(pg.add_rule), _off(pg.list_rules), _off(pg.delete_rule)
+get, set_result = _off(pg_inbox_repo.get), _off(pg_inbox_repo.set_result)

@@ -24,9 +24,10 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from core.classifier import _haiku_task_category
 from core import mcp_tasks as rules
+from core import task_create
 from core.bot_notify import notify_log_group
 from core.config import config
-from core.props import _date, _relation, _select, _status, _title
+from core.props import _date
 from core.user_manager import get_user_id
 from miniapp.backend._helpers import today_user_tz
 from miniapp.backend.auth import current_user_id
@@ -38,6 +39,7 @@ logger = logging.getLogger("miniapp.mcp_tasks")
 
 router = APIRouter()
 _repo = PgTasksRepo()
+_schedule = task_create.schedule          # the same scheduling as the agent's
 _create_limiter = rules.DailyLimiter(rules.CREATE_LIMIT_PER_DAY)
 _reschedule_limiter = rules.DailyLimiter(rules.RESCHEDULE_LIMIT_PER_DAY)
 
@@ -91,21 +93,6 @@ def _local_naive(iso: str, tz_offset: int) -> Optional[datetime]:
     if dt.tzinfo is None:
         dt = dt.replace(tzinfo=timezone.utc)
     return dt.astimezone(timezone(timedelta(hours=tz_offset))).replace(tzinfo=None, second=0, microsecond=0)
-
-
-async def _schedule(tg_id: int, title: str, task_id: str, tz_offset: int, *, reminder_local: Optional[str],
-                    deadline_local: Optional[str], duration_min: Optional[int] = None) -> None:
-    """Как бот: снять старые jobs, затем напоминание, а если его нет, дедлайн-пинг. Сбой планирования не валит запись:
-    колонки в БД первичны, restore_reminders_on_startup пересоберёт jobs. Никогда не бросает."""
-    try:
-        from nexus.handlers.tasks import _remove_task_jobs, _schedule_deadline_check, _schedule_reminder
-        _remove_task_jobs(task_id)
-        if reminder_local:
-            await _schedule_reminder(tg_id, title, reminder_local, task_id, tz_offset)
-        elif deadline_local:
-            await _schedule_deadline_check(tg_id, title, deadline_local, task_id, tz_offset, duration_min=duration_min)
-    except Exception as e:  # noqa: BLE001
-        logger.warning("mcp tasks: scheduling failed for %s: %s", (task_id or "?")[:8], e)
 
 
 async def _find_conflicts(user_id: str, tz_offset: int, d, hhmm: Optional[str], duration_min: Optional[int]):
@@ -175,21 +162,10 @@ async def mcp_create_task(body: CreateBody, tg_id: int = Depends(current_user_id
     except rules.McpTaskError as e:
         raise _http(e)
 
-    deadline_iso = _aware(datetime(d.year, d.month, d.day, int(hhmm[:2]), int(hhmm[3:])), tz_offset) if hhmm else d.isoformat()
-    props: dict = {
-        "Задача": _title(title),
-        "Статус": _status("Not started"),
-        "Приоритет": _select(priority),
-        "Категория": _select(category),
-        "Дедлайн": _date(deadline_iso),
-        "🪪 Пользователи": _relation(user_id),
-    }
-    if rem is not None:
-        props["Напоминание"] = _date(_aware(rem, tz_offset))
-
     _limited(_create_limiter, "created tasks")
     try:
-        task_id = await _repo.create("", props)
+        task_id = await task_create.create(_repo, user_id, title=title, priority=priority, category=category, d=d,
+                                           hhmm=hhmm, reminder=rem, tz_offset=tz_offset)
     except Exception:
         _create_limiter.release()
         raise

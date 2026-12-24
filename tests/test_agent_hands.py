@@ -1,0 +1,272 @@
+"""The agent at work (#552, step C2): what it writes, says and takes back. Messages and buttons are real aiogram objects,
+the database is real, the model answers are recorded: no network. Every word here is invented."""
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from itertools import count
+from unittest.mock import AsyncMock
+
+import pytest
+from aiogram.types import CallbackQuery, Chat, Message, User
+from sqlalchemy import text
+
+from core import llm_budget, task_create
+from core.db import get_engine
+from nexus.agent import act, brain, live
+from nexus.handlers import agent_ui, inbox
+from nexus.repos import agent_repo, pg_agent_repo
+from tests.test_agent_brain import Model, use
+
+U, TG, BOT = "agent-hands-owner", 5531, 999
+_ids = count(1000)
+
+
+class FakeBot:
+    id = BOT
+
+    def __init__(self):
+        self.sent = []
+
+    async def __call__(self, method, request_timeout=None):
+        self.sent.append(method)
+        return _message(self, getattr(method, "text", None) or "", message_id=next(_ids))
+
+
+def _message(bot, words, *, message_id=None, from_bot=True, reply_to=None) -> Message:
+    return Message(message_id=message_id or next(_ids), date=datetime.now(timezone.utc), chat=Chat(id=TG, type="private"),
+                   from_user=User(id=BOT if from_bot else TG, is_bot=from_bot, first_name="x"), text=words,
+                   reply_to_message=reply_to).as_(bot)
+
+
+def _sql(query, **params):
+    with get_engine().begin() as c:
+        got = c.execute(text(query), params)
+        return got.all() if got.returns_rows else []
+
+
+def _clean():
+    for table in ("agent_writes", "agent_rules", "inbox_thought_parts", "inbox_thoughts", "notes", "tasks", "nexus_lists",
+                  "nexus_lists_mcp_writes"):
+        _sql(f"DELETE FROM {table} WHERE user_id = :u", u=U)
+
+
+class World:
+    def __init__(self):
+        self.bot, self.old, self.reactions = FakeBot(), [], []
+
+    def texts(self):
+        return [m.text for m in self.bot.sent if getattr(m, "text", None)]
+
+    def buttons(self):
+        markup = next(m.reply_markup for m in reversed(self.bot.sent) if getattr(m, "reply_markup", None))
+        return {b.text: b.callback_data for row in markup.inline_keyboard for b in row}
+
+    async def say(self, words, *, reply_to=None) -> bool:
+        msg = _message(self.bot, words, from_bot=False, reply_to=reply_to)
+        inbox.take(msg, U, "text", words)
+        taken = await live.take(msg, words, U)
+        await inbox.drain()
+        await live.drain()
+        return taken
+
+    async def press(self, data):
+        call = CallbackQuery(id="1", from_user=User(id=TG, is_bot=False, first_name="x"), chat_instance="c",
+                             message=_message(self.bot, "под кнопкой"), data=data).as_(self.bot)
+        await agent_ui.on_button(call, user_id=U)
+
+
+@pytest.fixture
+def world(monkeypatch):
+    _clean()
+    w = World()
+    monkeypatch.setenv("NEXUS_INBOX", "1")
+    monkeypatch.setenv("AGENT_KINDS", ",".join(live.KINDS))
+    monkeypatch.setattr(live, "WAIT", 0.05)
+    monkeypatch.setattr(llm_budget, "agent_may_run", lambda: True)
+    monkeypatch.setattr(act, "_haiku_task_category", AsyncMock(return_value="💳 Прочее"))
+    monkeypatch.setattr(task_create, "schedule", AsyncMock())
+
+    async def old(msg, words, user_id):
+        w.old.append(words)
+
+    async def react(msg, emoji):
+        w.reactions.append((emoji, len(_sql("SELECT 1 FROM agent_writes WHERE user_id = :u", u=U))))
+
+    monkeypatch.setattr(live, "_old_path", old)
+    monkeypatch.setattr("nexus.handlers.utils.react", react)
+    yield w
+    _clean()
+
+
+async def test_without_kinds_the_agent_takes_nothing(world, monkeypatch):
+    monkeypatch.setenv("AGENT_KINDS", "")
+    assert await world.say("купить свечи") is False and not world.bot.sent
+
+
+async def test_at_the_money_ceiling_the_agent_stands_and_the_words_stay(world, monkeypatch):
+    monkeypatch.setattr(llm_budget, "agent_may_run", lambda: False)
+    assert await world.say("купить свечи") is False
+    assert _sql("SELECT text FROM inbox_thoughts WHERE user_id = :u", u=U) == [("купить свечи",)]
+
+
+async def test_a_task_is_written_then_said_then_taken_back(world, monkeypatch):
+    model = Model(monkeypatch, [use("add_task", title="Забрать посылку", when_words="завтра в 14", remind_words="")])
+    assert await world.say("завтра в 14 забрать посылку")
+    assert len(model.requests) == 1 and world.old == []
+    title, status, deadline = _sql("SELECT t.title, s.code, t.deadline FROM tasks t JOIN task_status s ON s.id = t.status_id "
+                                   "WHERE t.user_id = :u", u=U)[0]
+    assert (title, status) == ("Забрать посылку", "Not started") and deadline is not None
+    assert world.texts()[0].startswith("⚡ Дело: Забрать посылку · ") and "14:00" in world.texts()[0]
+    assert world.reactions[-1] == ("✍️", 1)                       # the reaction of «done» comes after the record
+    thought = _sql("SELECT id FROM inbox_thoughts WHERE user_id = :u", u=U)[0].id
+    assert _sql("SELECT thought_id, kind FROM agent_writes WHERE user_id = :u", u=U) == [(thought, "task")]
+
+    await world.press(world.buttons()["↩️ Вернуть"])
+    assert _sql("SELECT s.code FROM tasks t JOIN task_status s ON s.id = t.status_id WHERE t.user_id = :u", u=U) == [("Archived",)]
+    await world.press(f"ag:u:{thought}")                          # a second press takes back nothing more
+    assert _sql("SELECT count(*) FROM agent_writes WHERE user_id = :u AND undone_at IS NOT NULL", u=U) == [(1,)]
+
+
+async def test_a_list_and_a_note_in_one_thought_keep_the_words_as_sent(world, monkeypatch):
+    words = "купить свечи и спички, а ещё мысль про окно у Тучки"
+    Model(monkeypatch, [use("add_to_list", list="buy", items=[{"name": "свечи"}, {"name": "спички"}]),
+                        use("add_note", "t2", text="Окно у Тучки", to="notes")])
+    await world.say(words)
+    assert {r.name for r in _sql("SELECT name FROM nexus_lists WHERE user_id = :u", u=U)} == {"свечи", "спички"}
+    assert _sql("SELECT title, body FROM notes WHERE user_id = :u", u=U) == [("Окно у Тучки", words)]
+    assert _sql("SELECT text FROM inbox_thought_parts WHERE user_id = :u", u=U) == [(words,)]
+    assert len(world.texts()) == 1 and world.texts()[0].count("\n") == 1          # a line per record, one reply
+
+
+@pytest.mark.parametrize("on,plan", [
+    ("notes", [use("add_task", title="Позвонить", when_words="", remind_words="")]),
+    ("notes,tasks", [use("add_note", text="мысль", to="notes"), use("leave_to_old", "t2")]),
+])
+async def test_what_is_not_switched_on_goes_the_old_way_whole(world, monkeypatch, on, plan):
+    monkeypatch.setenv("AGENT_KINDS", on)
+    Model(monkeypatch, plan)
+    await world.say("позвонить и потратила на такси")
+    assert world.old == ["позвонить и потратила на такси"] and not world.bot.sent
+    assert not _sql("SELECT 1 FROM tasks WHERE user_id = :u", u=U) and not _sql("SELECT 1 FROM notes WHERE user_id = :u", u=U)
+
+
+async def test_one_question_answered_by_a_button_makes_a_rule(world, monkeypatch):
+    model = Model(monkeypatch, [use("ask", question="Это дело или мысль?", options=["Дело", "Мысль"])],
+                  [use("add_note", text="Окно", to="notes")])
+    await world.say("окно у Тучки")
+    assert _sql("SELECT 1 FROM notes WHERE user_id = :u", u=U) == []
+    data = world.buttons()["Мысль"]
+    await world.press(data)
+    assert _sql("SELECT title FROM notes WHERE user_id = :u", u=U) == [("Окно",)]
+    assert [r["text"] for r in pg_agent_repo.list_rules(U)] == ["«окно у Тучки» → Мысль"]
+    assert "ask" not in {t["name"] for t in model.requests[1]["tools"]}
+    await world.press(data)                                       # a second press is not paid and writes nothing
+    assert len(model.requests) == 2 and len(_sql("SELECT 1 FROM notes WHERE user_id = :u", u=U)) == 1
+
+
+async def test_the_question_is_answered_in_words_too(world, monkeypatch):
+    Model(monkeypatch, [use("ask", question="Что это?", options=["Дело", "Мысль"])], [use("add_note", text="Окно", to="notes")])
+    await world.say("окно")
+    asked = int(_sql("SELECT result->>'question_message' AS m FROM inbox_thoughts WHERE user_id = :u", u=U)[0].m)
+    assert await world.say("просто запиши", reply_to=_message(world.bot, "вопрос", message_id=asked))
+    assert _sql("SELECT title FROM notes WHERE user_id = :u", u=U) == [("Окно",)]
+
+
+async def test_not_there_moves_the_words_without_a_model(world, monkeypatch):
+    model = Model(monkeypatch, [use("add_note", text="свечи", to="notes")])
+    await world.say("свечи")
+    await world.press(world.buttons()["Не туда"])
+    await world.press(world.buttons()["Купить"])
+    assert len(model.requests) == 1
+    assert _sql("SELECT is_archived FROM notes WHERE user_id = :u", u=U) == [(True,)]
+    assert _sql("SELECT name FROM nexus_lists WHERE user_id = :u", u=U) == [("свечи",)]
+    assert pg_agent_repo.list_rules(U)[0]["text"] == "«свечи» → Купить"
+
+
+async def test_practice_is_kept_as_a_note_for_arcana(world, monkeypatch):
+    Model(monkeypatch, [use("add_note", text="Ритуал на новолуние", to="arcana")])
+    await world.say("ритуал на новолуние")
+    assert "для Арканы" in world.texts()[0] and not _sql("SELECT 1 FROM tasks WHERE user_id = :u", u=U)
+
+
+async def test_a_failure_is_said_with_her_words(world, monkeypatch):
+    monkeypatch.setattr(brain, "plan", AsyncMock(side_effect=RuntimeError("boom")))
+    await world.say("купить свечи")
+    assert "купить свечи" in world.texts()[0] and "boom" not in world.texts()[0]
+    assert agent_repo and pg_agent_repo.unsorted(U) == ["купить свечи"]
+
+
+async def test_a_write_that_failed_is_named(world, monkeypatch):
+    monkeypatch.setattr(act.mcp_lists, "add_shopping", lambda *a: (_ for _ in ()).throw(RuntimeError("x")))
+    Model(monkeypatch, [use("add_to_list", list="buy", items=[{"name": "свечи"}])])
+    await world.say("купить свечи")
+    assert world.texts() == ["🤡 Не записалось: свечи"]
+
+
+async def test_a_link_sent_again_and_a_closed_page_cost_nothing(world, monkeypatch):
+    async def closed(url):
+        from core.link_preview import Preview, link_key
+        return Preview(url=url, key=link_key(url), site="shop.example", reason="closed")
+
+    monkeypatch.setattr("core.link_preview.preview", closed)
+    model = Model(monkeypatch)
+    await world.say("https://shop.example/thing")
+    assert _sql("SELECT title FROM notes WHERE user_id = :u", u=U) == [("ссылка с shop.example",)]
+    assert "открыть не смог" in world.texts()[0] and "Купить" in world.buttons()
+    await world.say("https://shop.example/thing")
+    assert world.texts()[-1].startswith("Уже есть") and model.requests == []
+
+
+async def test_the_answer_about_a_closed_page_moves_the_note_without_a_model(world, monkeypatch):
+    async def closed(url):
+        from core.link_preview import Preview, link_key
+        return Preview(url=url, key=link_key(url), site="shop.example", reason="closed")
+
+    monkeypatch.setattr("core.link_preview.preview", closed)
+    model = Model(monkeypatch)
+    await world.say("https://shop.example/other")
+    await world.press(world.buttons()["Купить"])
+    assert model.requests == []
+    assert _sql("SELECT is_archived FROM notes WHERE user_id = :u", u=U) == [(True,)]
+    assert _sql("SELECT name FROM nexus_lists WHERE user_id = :u", u=U) == [("по ссылке с shop.example",)]
+    assert [r["text"] for r in pg_agent_repo.list_rules(U)] == ["ссылки с shop.example → Купить"]
+
+
+async def test_nothing_written_means_no_buttons_and_no_done(world, monkeypatch):
+    _sql("INSERT INTO nexus_lists (user_id, list_type, status, name, category) VALUES (:u, 'покупки', 'not_started', 'свечи', '')", u=U)
+    Model(monkeypatch, [use("add_to_list", list="buy", items=[{"name": "свечи"}])])
+    await world.say("купить свечи")
+    assert world.texts() == ["уже есть: свечи"] and world.bot.sent[-1].reply_markup is None
+    assert world.reactions == [("👀", 0)] or all(e != "✍️" for e, _n in world.reactions)
+
+
+async def test_rules_are_hers_to_remove_and_keep_the_first_request_small(world):
+    for n in range(40):
+        pg_agent_repo.add_rule(U, f"«выдуманная вещь номер {n}» → Заметка")
+    assert len(pg_agent_repo.list_rules(U)) == 30
+    block = brain.rules_block([r["text"] for r in pg_agent_repo.list_rules(U)] + ["магазины одежды → Ателье"], "одежды")
+    assert "Ателье" in block and len(block) <= brain.RULES_CHARS + 120
+    mine = pg_agent_repo.list_rules(U)[0]["id"]
+    assert pg_agent_repo.delete_rule("someone-else", mine) is False
+    await world.press(f"ag:r:{mine}")
+    assert mine not in {r["id"] for r in pg_agent_repo.list_rules(U)}
+
+
+async def test_anothers_button_finds_nothing(world, monkeypatch):
+    Model(monkeypatch, [use("add_note", text="моё", to="notes")])
+    await world.say("моё")
+    thought = _sql("SELECT id FROM inbox_thoughts WHERE user_id = :u", u=U)[0].id
+    assert await act.undo("someone-else", thought) == []
+    assert _sql("SELECT is_archived FROM notes WHERE user_id = :u", u=U) == [(False,)]
+
+
+async def test_a_reply_lost_to_a_restart_is_told_once(world):
+    msg = _message(world.bot, "мысль", from_bot=False)
+    inbox.take(msg, U, "text", "мысль")
+    await inbox.drain()
+    held = pg_agent_repo.hold(U, TG, msg.message_id)
+    assert pg_agent_repo.move(U, held, "unsorted", frm=("new",))       # the restart came in the middle of the work
+    _sql("UPDATE inbox_thoughts SET last_part_at = now() - interval '10 years' WHERE user_id = :u", u=U)
+    sender = AsyncMock()
+    assert await live.sweep(sender) == 1 and await live.sweep(sender) == 0
+    assert "мысль" in sender.send_message.call_args.args[1]

@@ -201,10 +201,15 @@ def test_the_migration_goes_down_and_up():
     from alembic.operations import Operations
     from sqlalchemy import inspect
 
-    path = Path(__file__).resolve().parent.parent / "alembic/versions/c2e4a6b8d0f1_inbox_thoughts.py"
-    spec = importlib.util.spec_from_file_location("m_inbox", path)
-    migration = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(migration)
+    def load(name):
+        path = Path(__file__).resolve().parent.parent / "alembic/versions" / f"{name}.py"
+        spec = importlib.util.spec_from_file_location(name, path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+
+    migration = load("c2e4a6b8d0f1_inbox_thoughts")
+    later = load("d4f6a8c0e2b1_agent_writes_rules")          # its tables stand on the inbox: down first, up last
     new_tables = {"inbox_thoughts", "inbox_thought_parts", "inbox_thought_states", "llm_budget_warnings"}
 
     with get_engine().connect() as c:
@@ -215,12 +220,15 @@ def test_the_migration_goes_down_and_up():
                 return set(schema.get_table_names()) & new_tables, {x["name"] for x in schema.get_columns("notes")}
 
             with Operations.context(MigrationContext.configure(c)):
+                later.downgrade()
                 migration.downgrade()
                 tables, columns = state()
                 assert tables == set() and not columns & {"body", "url"}
                 migration.upgrade()
                 tables, columns = state()
                 assert tables == new_tables and columns >= {"body", "url"}
+                later.upgrade()
+                assert {"agent_writes", "agent_rules"} <= set(inspect(c).get_table_names())
         finally:
             outer.rollback()
 

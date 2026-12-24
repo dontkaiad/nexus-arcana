@@ -188,6 +188,20 @@ money. Those are the second version, with a confirmation by risk.
   what is meant for them.
 - **The day's ceiling** counts everything spent on models, as the month's does, and stops the agent only.
 
+## What step C2 changed (25 December 2026)
+
+- **Off by `AGENT_KINDS`, which is empty.** With a kind named, the agent reads the message first: the kind is known only from
+  its plan, so the old way cannot run beside it without writing twice. A thought with anything not switched on goes the old
+  way whole.
+- **A record keeps its thought in `agent_writes`,** not in a column of tasks or notes: one place for the source and the undo.
+- **A free answer is a reply to the question.** A message that is not a reply is a new thought: telling them apart would take a
+  model call and could swallow a thought.
+- **Rules and the 2 000 tokens do not both fit in full.** The first request has about 120 tokens to spare, so of at most 30
+  rules it carries what fits 200 characters, those about the words of the thought first. Raising either number is the owner's call.
+- The category of a task is chosen by the same Haiku call as on the old way (one more call per task); of a purchase, by what
+  the thing had last time, else «Прочее».
+- Without a model the thought goes the old way; section 8's «Разобрать 5 мыслей?» is not built.
+
 ## Considered
 
 - **More rules and examples in the classifier.** Each new way to say a thing needs a new rule, and they already argue. This is how it got here.

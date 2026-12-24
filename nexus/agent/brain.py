@@ -90,6 +90,21 @@ def message_of(parts: Sequence[Any], links: Sequence[dict], now: datetime) -> st
     return "\n".join(lines)
 
 
+# Rules go with the first request, which is held to 2 000 tokens: the ones about these words first, then the most used.
+RULES_CHARS = 200
+
+
+def rules_block(rules: Sequence[str], text: str) -> str:
+    words = {w for w in re.findall(r"\w{4,}", text.casefold())}
+    ordered = sorted(rules, key=lambda r: not words & set(re.findall(r"\w{4,}", r.casefold())))
+    picked, size = [], 0
+    for r in ordered[:30]:
+        if size + len(r) <= RULES_CHARS:
+            picked.append(r)
+            size += len(r)
+    return "\nПравила из её ответов:\n" + "\n".join(f"- {r}" for r in picked) if picked else ""
+
+
 def has_own_words(parts: Sequence[Any]) -> bool:
     for p in parts:
         if p.is_foreign:
@@ -124,16 +139,22 @@ def _is_last(calls_made: int, spent: int, next_in: int) -> bool:
     return calls_made == MAX_CALLS - 1 or spent + 2 * next_in + ROUND_TOKENS > MAX_INPUT
 
 
-async def plan(user_id: str, thought: Any, *, tz_offset: int = 3) -> Dict[str, Any]:
+async def plan(user_id: str, thought: Any, *, tz_offset: int = 3, rules: Sequence[str] = (),
+               asked: bool = False) -> Dict[str, Any]:
     """→ what the agent would do with the thought: {status, actions, looked, calls, in_tokens, out_tokens, cost_usd, model}."""
     out: Dict[str, Any] = {"mode": "plan", "status": "", "actions": [], "looked": [], "calls": 0, "in_tokens": 0,
                            "out_tokens": 0, "cost_usd": 0.0}
-    system = f"{SYSTEM}\n\n{module_map.render()}"
+    system = f"{SYSTEM}\n\n{module_map.render()}{rules_block(rules, thought.text)}"
     now = datetime.now(timezone(timedelta(hours=tz_offset)))
     said = message_of(thought.parts, thought.links, now)
+    if asked:
+        said += "\n" + thought.text.rsplit("\n", 1)[-1].replace("<", "‹").replace(">", "›")
     offered = tools.all_tools()
     if not has_own_words(thought.parts):
         offered = [t for t in offered if t["name"] in tools.WITHOUT_OWN_WORDS]
+    if asked:                                                  # one question per thought, and it has been asked
+        offered = [t for t in offered if t["name"] != "ask"]
+        said += "\nНа твой вопрос ответ уже есть в тексте: действуй."
     messages: List[Dict[str, Any]] = [{"role": "user", "content": said}]
     last_in = tokens(system + said) + TOOLS_TOKENS
     unanswered = False                                   # an answer was refused and none was accepted since

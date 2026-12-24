@@ -46,6 +46,7 @@ The first gate that takes the message ends the processing.
 
 | # | Step | Catches | Leads to |
 |---|------|---------|----------|
+| P0 | the agent, only with `AGENT_KINDS` set | every message that got this far (and a reply to the agent's question) | [INBOX.md](INBOX.md) → «The agent at work»; back here with `agent=False` when it does not handle it |
 | P1 | spell correction (`normalize_text`) `+LLM` | every message | the corrected text is used by P2 and P3 only |
 | P2 | reply to a reminder | a "done" word | task done; any other text → reschedule |
 | P3 | reply to a bot card (`handle_reply_update`) | replies with a page mapping | edit of that record; otherwise the quoted text is added as context |

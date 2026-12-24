@@ -60,6 +60,8 @@ dp.include_router(finance_router)
 dp.include_router(memory_router)
 dp.include_router(notes_router)
 dp.include_router(lists_router)
+from nexus.handlers.agent_ui import router as agent_router
+dp.include_router(agent_router)  # кнопки агента (#552)
 dp.include_router(atelier_photo_router)  # фото вещи → ателье (#349)
 
 MOSCOW_TZ = timezone(timedelta(hours=3))  # серверный fallback, не граница дня юзера
@@ -583,6 +585,18 @@ async def cmd_list(msg: Message, user_id: str = "") -> None:
     await handle_list_command(msg, user_id=user_id)
 
 
+@dp.message(Command("rules"))
+async def cmd_rules(msg: Message, user_id: str = "") -> None:
+    from nexus.handlers.agent_ui import show_rules
+    await show_rules(msg, user_id)
+
+
+@dp.message(Command("unsorted"))
+async def cmd_unsorted(msg: Message, user_id: str = "") -> None:
+    from nexus.handlers.agent_ui import show_unsorted
+    await show_unsorted(msg, user_id)
+
+
 @dp.message(Command("grant"))
 async def cmd_grant(msg: Message) -> None:
     """Owner-only. /grant <tg_id> friend booking — выдать доступ к календарю.
@@ -807,7 +821,7 @@ async def _is_reply_to_task_card(msg: Message) -> bool:
         return False
 
 
-async def process_text(msg: Message, text: str, user_id: str = "") -> None:
+async def process_text(msg: Message, text: str, user_id: str = "", *, agent: bool = True) -> None:
     """Ядро обработки текста: spell correction → classify → process_item → ответ.
 
     Вызывается из handle_text, handle_voice, handle_photo (caption).
@@ -815,6 +829,13 @@ async def process_text(msg: Message, text: str, user_id: str = "") -> None:
     from core.layout import maybe_convert
     from nexus.handlers.tasks import _get_user_tz
     from nexus.handlers.utils import react
+
+    # Агент (#552, шаг C2): выключен без AGENT_KINDS. Взял сообщение — старый путь его не трогает;
+    # не справился или вид не включён — сам вернёт сюда с agent=False.
+    from nexus.agent import live as agent_live
+    if agent and await agent_live.take(msg, text, user_id):
+        await react(msg, "👀")
+        return
 
     original_text = text  # ВАЖНО: сохранить до spell correction
 
@@ -1598,6 +1619,14 @@ async def handle_unauthorized(msg: Message) -> None:
     )
 
 
+async def _agent_old_path(msg: Message, text: str, user_id: str) -> None:
+    await process_text(msg, text, user_id, agent=False)
+
+
+from nexus.agent import live as _agent_live  # noqa: E402
+_agent_live.setup(_agent_old_path)
+
+
 async def main() -> None:
     logger.info("Nexus bot starting...")
     # message_pages.db и pending_tasks.db раньше лежали в корне (вне volume) и
@@ -1672,6 +1701,17 @@ async def main() -> None:
             agent_job.run_once,
             trigger=IntervalTrigger(seconds=agent_job.EVERY_SECONDS),
             id="agent_plan",
+            replace_existing=True,
+            max_instances=1,
+            coalesce=True,
+        )
+        # Живой агент (#552): сказать о мыслях, ответ по которым потерялся при перезапуске
+        from nexus.agent import live as agent_live
+        nexus_scheduler.add_job(
+            agent_live.sweep,
+            args=[bot],
+            trigger=IntervalTrigger(seconds=90),
+            id="agent_sweep",
             replace_existing=True,
             max_instances=1,
             coalesce=True,

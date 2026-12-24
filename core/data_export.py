@@ -93,7 +93,7 @@ ENTITY_OF: Dict[str, str] = {
     "cats": "cats", "cat_medications": "cats", "cat_vet_visits": "cats", "cat_weights": "cats",
     "tasks": "tasks", "task_completions": "tasks", "task_overrides": "tasks", "care_alerts": "tasks", "task_category_merged_0539": "tasks", "care_periods": "tasks",
     "works": "works",
-    "inbox_thoughts": "inbox", "inbox_thought_parts": "inbox",
+    "inbox_thoughts": "inbox", "inbox_thought_parts": "inbox", "agent_writes": "inbox", "agent_rules": "inbox",
     "notes": "notes", "note_tag_map": "notes", "note_tags": "notes", "mcp_note_writes": "notes",
     "nexus_lists": "lists", "arcana_inventory": "lists", "nexus_lists_mcp_writes": "lists",
     "nexus_budget": "finance", "arcana_pnl": "finance", "cushion": "finance", "cushion_transactions": "finance",
