@@ -4,19 +4,13 @@ import { shoreAt } from './shore.js'
 import { palette } from '../tokens.js'
 import { paintDisc } from './disc.js'
 import { inOutCubic, orbit, smooth } from './orbit.js'
+import { MAX_PIXELS, restMs } from './pace.js'
 import { DAY, NIGHT } from './palettes.js'
 import { drawPrecip, fitCanvas, makeFlakes } from './precip.js'
 import { createRenderer } from './renderer.js'
 import { weatherVector } from './weather.js'
 
 const TRANSITION = 1900
-// a big retina window must not make the laptop draw millions of pixels for a soft sky
-const MAX_PIXELS = 1.3e6
-// at rest: a frame each REST ms (FALLING while something falls), BLURRED when the window is not the active one
-const REST = 66
-const FALLING = 33
-const BLURRED = 250
-const CALM = 1000
 
 export function createSky({ sky, fx, disc, orb }, { night, scene, content, header, onNight }) {
   const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -29,7 +23,7 @@ export function createSky({ sky, fx, disc, orb }, { night, scene, content, heade
   const flakes = makeFlakes()
   const fxc = fx.getContext('2d')
 
-  let width = 0, height = 0, quality = 1, slow = 0
+  let width = 0, height = 0, quality = 1, slow = 0, fast = 0
   let dirty = true, last = 0, scrolledAt = 0, easing = false, precipOn = false, wasCovered = false
   let anim = null, drag = null, discKey = '', frameId = 0, timer = 0, suppressClick = false
 
@@ -146,8 +140,8 @@ export function createSky({ sky, fx, disc, orb }, { night, scene, content, heade
   const next = () => {
     if (document.hidden) return
     if (anim || drag || easing || dirty) { wake(); return }
-    const wait = calm ? CALM : !document.hasFocus() ? BLURRED : precipOn ? FALLING : REST
-    timer = setTimeout(wake, wait)
+    // the frame is drawn on the screen's tick after the timer: asking a little early keeps the tick that was meant
+    timer = setTimeout(wake, restMs({ width, falling: precipOn, calm }) - 8)
   }
 
   const frame = (t) => {
@@ -166,7 +160,12 @@ export function createSky({ sky, fx, disc, orb }, { night, scene, content, heade
     if (anim) {
       const k = Math.min(1, Math.max(0, t - anim.start) / anim.duration)
       p = anim.from + (anim.to - anim.from) * inOutCubic(k)
-      if (k >= 1) { anim = null; dirty = true }
+      if (k >= 1) {
+        anim = null
+        dirty = true
+        // coarsened during the transition and fast again by its end: the sky gets its sharpness back
+        if (quality < 1 && fast >= 20) { quality = 1; size() }
+      }
     }
     const moving = ease()
     if (moving || easing) dirty = true
@@ -188,8 +187,12 @@ export function createSky({ sky, fx, disc, orb }, { night, scene, content, heade
     // the sky coarsens itself when frames are slow
     if (busy && dt > 0 && dt < 400) {
       if (dt > 21) {
+        fast = 0
         if (++slow > 5 && quality > .55) { quality = Math.max(.52, quality * .78); slow = 0; size() }
-      } else if (slow) slow -= .5
+      } else {
+        fast++
+        if (slow) slow -= .5
+      }
     }
     next()
   }
