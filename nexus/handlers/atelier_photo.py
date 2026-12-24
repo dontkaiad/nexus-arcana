@@ -3,7 +3,7 @@
 Preview flow as in Nexus tasks: photo → vision → preview → [✅ В гардероб] / [🔖 В вишлист] / [Нет] → write.
 Nothing is written before the button. A photo reaches this flow when its caption names the Atelier, or from the
 «👗 В ателье» button that Nexus offers when a captionless photo turned out not to be a receipt.
-The item and its photo are stored through core.obraz_photo, the same way in as the dashboard uses.
+The Atelier is reached through core.atelier.gateway(); recognition stays here.
 """
 from __future__ import annotations
 
@@ -16,10 +16,10 @@ from typing import Any, Dict, List, Optional
 from aiogram import F, Router
 from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
 
-from core import obraz_photo
 from core import pending_kv as _pkv
+from core.atelier import AtelierRejected, AtelierUnavailable, gateway, recognize
+from core.atelier.vocab import ITEM_TYPES, UNDO_WORDS
 from core.error_log import log_error
-from core.repos.obraz_tables import ITEM_TYPES
 from core.utils import cancel_button, react
 
 logger = logging.getLogger("nexus.atelier_photo")
@@ -83,7 +83,7 @@ async def start(msg: Message, user_id: str, file_id: str, caption: str = "", *, 
     uid = uid or msg.from_user.id
     try:
         content = await _download(msg.bot, file_id)
-        item = await obraz_photo.describe(content, hint=caption)
+        item = await recognize.describe(content, hint=caption)
     except Exception as e:
         logger.error("atelier photo describe: %s", e)
         await log_error("atelier_photo", "atelier_photo_describe", traceback=type(e).__name__)
@@ -92,8 +92,15 @@ async def start(msg: Message, user_id: str, file_id: str, caption: str = "", *, 
         await msg.answer("📸 Не разглядел вещь на фото. Пришли другое фото или добавь её в ателье руками.")
         return
     _pkv.save(uid, _PK_PREVIEW, {"file_id": file_id, "item": item, "user_id": user_id}, ttl=_TTL)
-    similar = await obraz_photo.similar_to(user_id, item)
-    await msg.answer(preview_text(item, similar), parse_mode="HTML", reply_markup=_preview_kb())
+    note = ""
+    try:
+        similar = await asyncio.to_thread(gateway().similar, user_id, item)
+    except Exception as e:  # noqa: BLE001 — a warning only: the preview goes on without it
+        logger.warning("similar items lookup failed: %s", type(e).__name__)
+        similar = []
+        if isinstance(e, AtelierUnavailable):
+            note = "\n\nНе смог посмотреть, есть ли уже похожее."
+    await msg.answer(preview_text(item, similar) + note, parse_mode="HTML", reply_markup=_preview_kb())
 
 
 @router.callback_query(F.data == "atelier_photo_offer")
@@ -108,6 +115,16 @@ async def on_offer(cb: CallbackQuery, user_id: str = "") -> None:
     await start(cb.message, state.get("user_id") or user_id, state["file_id"], uid=cb.from_user.id)
 
 
+def _save_failed(e: Exception) -> str:
+    if isinstance(e, AtelierUnavailable) and e.sent:          # it may have been written: a blind retry makes a copy
+        return "⚠️ Ателье не ответило, не знаю, записалось ли. Проверь там, прежде чем нажимать ещё раз."
+    if isinstance(e, AtelierUnavailable):
+        return "⚠️ Ателье сейчас не отвечает, не записал. Нажми кнопку чуть позже."
+    if isinstance(e, AtelierRejected):
+        return "⚠️ Ателье не приняло эту вещь, не записал."
+    return "⚠️ Не получилось записать. Нажми кнопку ещё раз."
+
+
 @router.callback_query(F.data.in_({"atelier_photo_owned", "atelier_photo_wishlist"}))
 async def on_save(cb: CallbackQuery, user_id: str = "") -> None:
     state = _pkv.pop(cb.from_user.id, _PK_PREVIEW, ttl=_TTL)
@@ -120,12 +137,12 @@ async def on_save(cb: CallbackQuery, user_id: str = "") -> None:
     values = {**state["item"], "state": "wishlist" if wishlist else "owned"}
     try:
         content = await _download(cb.bot, state["file_id"])
-        created, photo_stored = await obraz_photo.create_with_photo(owner, values, content)
+        created, photo_stored = await gateway().create_from_photo(owner, values, content)
     except Exception as e:
         logger.error("atelier photo save: %s", e)
         await log_error("atelier_photo", "atelier_photo_save", traceback=type(e).__name__)
         _pkv.save(cb.from_user.id, _PK_PREVIEW, state, ttl=_TTL)          # the buttons still work for a retry
-        await cb.message.answer("⚠️ Не получилось записать. Нажми кнопку ещё раз.")
+        await cb.message.answer(_save_failed(e))
         return
     where = "в вишлист" if wishlist else "в гардероб"
     text = f"✅ Добавил {where}: <b>{html.escape(created['name'])}</b>"
@@ -146,8 +163,7 @@ async def on_cancel(cb: CallbackQuery) -> None:
 
 @router.callback_query(F.data.startswith("mcp_obraz_undo:"))
 async def on_mcp_undo(cb: CallbackQuery) -> None:
-    """The same function as `POST /api/mcp/obraz/write/undo`: `core.obraz_write.undo`. The owner is who pressed it."""
-    from core import obraz_write
+    """The same undo as `POST /api/mcp/obraz/write/undo`. The owner is who pressed it."""
     from core.user_manager import get_user_id
     try:
         write_id = int(cb.data.split(":", 1)[1])
@@ -159,15 +175,16 @@ async def on_mcp_undo(cb: CallbackQuery) -> None:
         await cb.answer("Не нашёл владельца", show_alert=True)
         return
     try:
-        res = await asyncio.to_thread(obraz_write.undo, user_id, write_id)
+        res = await asyncio.to_thread(gateway().undo_write, user_id, write_id)
     except Exception as e:  # noqa: BLE001 — only the type: a database error carries the values
         logger.warning("mcp obraz undo button failed: %s", type(e).__name__)
-        await cb.answer("Не вышло отменить, попробуй позже", show_alert=True)
+        await cb.answer("Ателье не отвечает, нажми позже" if isinstance(e, AtelierUnavailable)
+                        else "Не вышло отменить, попробуй позже", show_alert=True)
         return
-    word = obraz_write.UNDO_WORDS[res["outcome"]]
+    word = UNDO_WORDS[res["outcome"]]
     await cb.answer(word)
     if res["outcome"] == "undone":
-        await obraz_write.send_alert(obraz_write.alert_undone(res["action"], res["ref_id"]))
+        await gateway().after_undo(res)
     if res["outcome"] != "not_found":
         try:
             await cb.message.edit_text((cb.message.html_text or "") + f"\n\n{word}", parse_mode="HTML", reply_markup=None)

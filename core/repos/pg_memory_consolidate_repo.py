@@ -10,6 +10,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from sqlalchemy import text
 
+from core import atelier
 from core.db import get_engine
 from core.memory_cleanup import RELATIONS
 from core.memory_import import Subject, build_key
@@ -254,22 +255,10 @@ def accept(c, user_id: str, g, rows, *, summary: Optional[str] = None,
 
 
 def _to_atelier(c, user_id: str, action: str, final: str, data: dict) -> dict:
-    from core import obraz_memory
-    from core.repos import pg_obraz_repo as obraz
-    if action == "appearance":
-        section = obraz_memory.section_for(final)
-        before = c.execute(text("SELECT entries, trust FROM obraz_profile WHERE user_id = :u AND section = :s"),
-                           {"u": user_id, "s": section}).first()
-        obraz.extend_profile_section(user_id, section, entries=[final], trust="stated", conn=c)
-        # what the undo needs to put back: the entry (only if it was not there), the row (only if the card made it), the trust
-        return {"profile": [section, final], "had": bool(before and final in (before.entries or [])),
-                "row": before is not None, "trust": before.trust if before else None}
-    if action == "item":
-        made = obraz.create_item(user_id, {"name": data["name"][:200], "type": "care", "care_notes": final[:2000]}, conn=c)
-        return {"item": made["id"]}
-    made = obraz.create_routine(user_id, {"name": data["name"][:200], "steps": data["steps"], "notes": final[:4000]},
-                                conn=c)
-    return {"routine": made["id"]}
+    try:
+        return atelier.gateway().handover(c, user_id, action, final, data)
+    except atelier.AtelierError as e:          # the card stays open: nothing of the transaction is kept
+        raise ValueError("atelier_unavailable" if isinstance(e, atelier.AtelierUnavailable) else "atelier_refused") from e
 
 
 def undo(c, user_id: str, g) -> None:
@@ -289,20 +278,9 @@ def undo(c, user_id: str, g) -> None:
     if state["created"]:
         c.execute(text("DELETE FROM memories WHERE id = ANY(:i) AND user_id = :u AND source = :s"),
                   {"i": state["created"], "u": user_id, "s": RESULT_SOURCE})
-    if "item" in made:
-        c.execute(text("DELETE FROM obraz_items WHERE id = :i AND user_id = :u"), {"i": made["item"], "u": user_id})
-    if "routine" in made:
-        c.execute(text("DELETE FROM obraz_routines WHERE id = :i AND user_id = :u"), {"i": made["routine"], "u": user_id})
-    if "profile" in made:
-        section, entry = made["profile"]
-        if not made.get("had"):                    # an entry that was already there before the card stays
-            c.execute(text("UPDATE obraz_profile SET entries = array_remove(entries, :e) WHERE user_id = :u AND section = :s"),
-                      {"e": entry, "u": user_id, "s": section})
-        if made.get("row") is False:               # the card made the whole section: it goes if nothing else is in it
-            c.execute(text("DELETE FROM obraz_profile WHERE user_id = :u AND section = :s AND content = '' "
-                           "AND cardinality(entries) = 0"), {"u": user_id, "s": section})
-        elif made.get("trust"):
-            c.execute(text("UPDATE obraz_profile SET trust = :t WHERE user_id = :u AND section = :s"),
-                      {"t": made["trust"], "u": user_id, "s": section})
+    try:                                        # last: when the Atelier cannot take it back, the whole undo rolls back
+        atelier.gateway().revert_handover(c, user_id, made)
+    except atelier.AtelierError as e:
+        raise ValueError("atelier_unavailable") from e
     c.execute(text("UPDATE memory_cleanup_groups SET status = 'open', result_id = NULL, undo_state = NULL, "
                    "decided_at = NULL WHERE id = :g"), {"g": g.id})

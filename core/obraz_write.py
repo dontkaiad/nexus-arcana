@@ -10,7 +10,7 @@ from __future__ import annotations
 from datetime import date
 from typing import Any, Dict, List, Optional
 
-from core.mcp_memory import _CTRL, McpMemoryError, send_alert  # noqa: F401 — send_alert: the same line format in the log group
+from core.mcp_memory import _CTRL, McpMemoryError, one_line as line, send_alert  # noqa: F401 — send_alert: the same line format in the log group
 from core.repos import pg_obraz_mcp_repo as writes
 from core.repos import pg_obraz_repo as repo
 from core.repos.obraz_tables import PROFILE_LABELS
@@ -57,18 +57,6 @@ _FIELD_WORDS = {
 _STATE_WORDS = {"owned": "в «есть»", "wishlist": "в вишлист", "archived": "в архив", "rejected": "в «отказалась»"}
 _AVAILABILITY_WORDS = {"in_stock": "есть", "running_low": "заканчивается", "out": "закончилось"}
 _CONDITION_WORDS = {"in_use": "носится", "repair": "в починке", "discard": "на выброс", "keepsake": "память", "selling": "продаю"}
-
-
-def line(raw: Optional[str], field: str) -> Optional[str]:
-    """One line without control characters and without < >; None for nothing."""
-    if raw is None:
-        return None
-    text = raw.strip()
-    if not text:
-        return None
-    if _CTRL.search(text) or "<" in text or ">" in text:
-        raise McpMemoryError(422, f"bad_{field}", f"{field} must be one line without control characters and without < >")
-    return text
 
 
 def _repo_error(e: Exception) -> McpMemoryError:

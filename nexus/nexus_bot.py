@@ -1650,16 +1650,8 @@ async def main() -> None:
     from apscheduler.triggers.cron import CronTrigger
     from nexus.handlers.tasks import _scheduler as nexus_scheduler
     if nexus_scheduler:
-        # Ателье: курс ЦБ раз в сутки 05:00 UTC (08:00 МСК) и сразу при старте
-        from core.obraz_rates import daily_job as obraz_rates_job
-        nexus_scheduler.add_job(
-            obraz_rates_job,
-            trigger=CronTrigger(hour=5, minute=0),
-            next_run_time=datetime.now(timezone.utc),
-            misfire_grace_time=3600,      # старт бота дольше секунды не должен съесть первый запуск
-            id="obraz_rates",
-            replace_existing=True,
-        )
+        from core.atelier import gateway as atelier_gateway
+        atelier_gateway().schedule_jobs(nexus_scheduler)
         # Расход на модели за месяц: одно предупреждение, когда дошёл до порога (#552)
         from core.llm_budget import check_and_warn
         nexus_scheduler.add_job(

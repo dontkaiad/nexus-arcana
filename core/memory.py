@@ -208,7 +208,7 @@ def _single_fact(parsed) -> dict:
 
 
 from core import memory_routing as _routing  # noqa: E402
-from core import obraz_memory as _obraz_memory  # noqa: E402
+from core.atelier import appearance as _appearance, gateway as _atelier  # noqa: E402
 from core import memory_taxonomy as _taxonomy  # noqa: E402
 from core import memory_write as _write  # noqa: E402
 
@@ -613,9 +613,9 @@ async def finish_route(user_id: str, ask: dict, choice: dict) -> dict:
                 return {**base, "kind": "error", "memory_id": None}
             category = _routing.self_category(category, fact, await asyncio.to_thread(_cat_names, user_id))
             base["category"] = category
-            if _obraz_memory.is_appearance(fact, category):
+            if _appearance.is_appearance(fact, category):
                 try:
-                    placed = await asyncio.to_thread(_obraz_memory.store_appearance, user_id, fact)
+                    placed = await asyncio.to_thread(_atelier().add_appearance_fact, user_id, _appearance.section_for(fact), fact)
                     return {**base, "kind": "obraz", "memory_id": None, "obraz": placed}
                 except Exception as e:  # noqa: BLE001
                     logger.warning("appearance to the atelier failed (%s), saving to memory", type(e).__name__)
@@ -816,10 +816,10 @@ async def parse_and_store(text: str, user_id: str, bot_label: str, owner_tg: Opt
     # «🪞 Внешность» о Кай живёт в ателье (#352, ADR-0055): строка в профиль стиля, в Память не пишется. Не вышло — как раньше.
     # Только когда видно, что факт о ней: первое лицо или «я» в связи. Без лица и имени («рыжие волосы») — как раньше, в Память:
     # в Arcana такой факт часто о клиентке.
-    if _obraz_memory.is_appearance(fact, category) and (
+    if _appearance.is_appearance(fact, category) and (
             route["to"] == "self" or (route["to"] == "keep" and связь.lower() in _routing._SELF_WORDS)):
         try:
-            placed = await asyncio.to_thread(_obraz_memory.store_appearance, user_id, fact)
+            placed = await asyncio.to_thread(_atelier().add_appearance_fact, user_id, _appearance.section_for(fact), fact)
             return {"kind": "obraz", "fact": fact, "category": category, "key": ключ, "memory_id": None,
                     "was_updated": False, "debt_name": "", "link": связь, "obraz": placed}
         except Exception as e:  # noqa: BLE001 — раздел полон, база недоступна: факт не теряется, уходит в Память

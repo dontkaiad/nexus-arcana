@@ -17,7 +17,7 @@ from arcana.repos.pg_grimoire_repo import PgGrimoireRepo
 from arcana.repos.pg_rituals_repo import PgRitualsRepo
 from arcana.repos.pg_sessions_repo import PgSessionsRepo
 from arcana.repos.pg_works_repo import PgWorksRepo
-from core import memory_inbox
+from core import atelier, memory_inbox
 from core.memory_mcp_scope import EXCLUDED_KEY_PREFIXES
 from core.booking.repo import list_bookings
 from core.repos import pg_cats_repo, pg_people_repo
@@ -408,3 +408,14 @@ async def get_search_index(mode: str = Query("nexus", pattern="^(nexus|arcana)$"
 async def get_notes(tg_id: int = Depends(current_user_id)) -> Dict[str, Any]:
     rows = await _notes.list_recent(user_id=await _owner(tg_id), limit=200)
     return {"notes": [{"id": n.id, "title": n.title, "tags": n.tags, "date": n.date} for n in rows]}
+
+
+@router.get("/shell/atelier")
+async def shell_atelier(tg_id: int = Depends(current_user_id)) -> Dict[str, Any]:
+    """The Atelier section of the Mini App: a count and the way there."""
+    user_id = await _owner(tg_id)
+    try:
+        card = await asyncio.to_thread(atelier.gateway().card, user_id)
+    except atelier.AtelierError:
+        return {"available": False, "message": atelier.CANNOT_LOOK}
+    return {"available": True, **card}

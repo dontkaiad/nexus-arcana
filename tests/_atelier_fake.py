@@ -1,0 +1,86 @@
+"""A fake of the Atelier's module API (heylark-atelier docs/API.md) for tests: it checks the token and the body shape the
+real one checks, and keeps its data through the same code the local executor uses."""
+from __future__ import annotations
+
+import json
+
+import httpx
+
+from core import obraz_write
+from core.atelier.local import LocalAtelier
+from core.repos import pg_obraz_repo as repo
+
+OWNER = "test-atelier-owner"
+READ, WRITE = "r" * 32, "w" * 32
+BODIES = {                                       # route → the keys it accepts (the real one refuses any other: 422)
+    "/things": set(), "/similar": {"name", "type", "color"}, "/appearance/search": {"query", "limit"},
+    "/appearance/fact": {"section", "fact", "trust"}, "/wardrobe/write/profile": {"section", "text", "add", "remove"},
+    "/wardrobe/write/item": {"name", "type", "care_notes"}, "/wardrobe/write/routine": {"name", "steps", "notes"},
+    "/wardrobe/write/undo": {"undo_id"},
+}
+READS = {"/things", "/similar", "/appearance/search", "/summary", "/map", "/export"}
+
+
+class FakeAtelier:
+    def __init__(self):
+        self.calls, self.down = [], None
+        self.local = LocalAtelier()
+        self.transport = httpx.MockTransport(self.handle)
+
+    def handle(self, request: httpx.Request) -> httpx.Response:
+        path = request.url.path.removeprefix("/api/module/v1")
+        self.calls.append(path)
+        if self.down == "refused":
+            raise httpx.ConnectError("refused", request=request)
+        if self.down == "slow":
+            raise httpx.ReadTimeout("slow", request=request)
+        if self.down:
+            return httpx.Response(int(self.down), json={"detail": {"code": "unavailable"}})
+        if request.headers.get("authorization") != f"Bearer {READ if path in READS else WRITE}":
+            return httpx.Response(401, json={"detail": {"code": "unauthorized"}})
+        if path == "/items/photo":
+            return self.photo(request)
+        body = json.loads(request.content or b"{}")
+        if path in BODIES and set(body) - BODIES[path]:
+            return httpx.Response(422, json={"detail": {"code": "extra_fields"}})
+        return self.route(path, body)
+
+    def route(self, path: str, body: dict) -> httpx.Response:
+        ok = lambda value: httpx.Response(200, content=json.dumps(value, default=str))        # noqa: E731
+        if path == "/things":
+            return ok({"items": self.local.find_things(OWNER)})
+        if path == "/similar":
+            return ok({"similar": [{k: s[k] for k in ("id", "name", "state")} for s in self.local.similar(OWNER, body)]})
+        if path == "/summary":
+            data = self.local.summary(OWNER)
+            card = self.local.card(OWNER)
+            data["counts"].update(total=card["total"], archived=card["archived"])
+            return ok(data)
+        if path == "/appearance/search":
+            return ok({"facts": self.local.search_appearance(OWNER, body.get("query"), body["limit"])})
+        if path == "/map":
+            return ok(self.local.map(OWNER))
+        if path == "/export":
+            return ok({"module": "atelier", "tables": {"obraz_items": repo.list_items(OWNER)}})
+        if path == "/appearance/fact":
+            return ok(self.local.add_appearance_fact(OWNER, body["section"], body["fact"]))
+        if path == "/wardrobe/write/undo":
+            res = obraz_write.undo(OWNER, body["undo_id"])
+            status = {"not_found": 404, "expired": 410, "changed": 409}.get(res["outcome"])
+            if status:
+                return httpx.Response(status, json={"detail": {"code": res["outcome"]}})
+            return ok({"status": res["outcome"], "id": res.get("ref_id")})
+        if path == "/wardrobe/write/profile":
+            return ok(obraz_write.change_profile(OWNER, body["section"], add=body["add"]))
+        if path == "/wardrobe/write/item":
+            return ok(obraz_write.add_item(OWNER, **body))
+        if path == "/wardrobe/write/routine":
+            return ok(obraz_write.add_routine(OWNER, **body))
+        return httpx.Response(404, json={"detail": {"code": "not_found"}})
+
+    def photo(self, request: httpx.Request) -> httpx.Response:
+        raw = request.read()
+        start = raw.index(b"\r\n\r\n", raw.index(b'name="fields"')) + 4
+        values = json.loads(raw[start:raw.index(b"\r\n--", start)])
+        item = repo.create_item(OWNER, {**values, "trust": "ai_generated"})
+        return httpx.Response(201, json={"item": {"id": item["id"], "name": item["name"]}, "photo_stored": True, "similar": []})

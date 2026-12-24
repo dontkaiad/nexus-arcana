@@ -1,0 +1,181 @@
+"""The executor over the module API of the standalone Atelier (/api/module/v1, ATELIER_BACKEND=api).
+
+Its tokens act for one owner on the Atelier side, so it serves one `user_id` (ATELIER_API_OWNER_USER_ID): for anyone else
+the Atelier is empty and closed for writes. Short timeouts, no retries: a repeated write could make a second record.
+Nothing of a request or an answer is logged, only the path, the status and the exception type.
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+from datetime import datetime, timezone
+from typing import Any, Dict, List, Optional, Tuple
+
+import httpx
+
+from core.atelier import map_piece
+from core.atelier.appearance import section_for
+from core.atelier.port import AtelierGateway, AtelierRejected, AtelierUnavailable
+from core.data_paths import data_db_path
+
+logger = logging.getLogger("atelier.api")
+
+PREFIX = "/api/module/v1"
+READ_TIMEOUT, WRITE_TIMEOUT, FILE_TIMEOUT, EXPORT_TIMEOUT = 3.0, 8.0, 30.0, 60.0
+
+
+class ApiAtelier(AtelierGateway):
+    def __init__(self, url: str, read_token: str, write_token: str, owner_user_id: str,
+                 transport: Optional[httpx.BaseTransport] = None):
+        self.url = (url or "").rstrip("/")
+        self.read_token, self.write_token = read_token, write_token
+        self.owner = owner_user_id
+        self.transport = transport
+        self._maps: Dict[str, Dict[str, Any]] = {}
+
+    # ── the wire ────────────────────────────────────────────────────────────
+    def _request(self, method: str, path: str, *, write: bool = False, timeout: Optional[float] = None, **kwargs) -> Any:
+        token = self.write_token if write else self.read_token
+        if not (self.url and token and self.owner):
+            raise AtelierUnavailable("the Atelier API is not configured")
+        try:
+            with httpx.Client(base_url=self.url, transport=self.transport,
+                              timeout=timeout or (WRITE_TIMEOUT if write else READ_TIMEOUT)) as client:
+                response = client.request(method, PREFIX + path, headers={"Authorization": f"Bearer {token}"}, **kwargs)
+        except (httpx.ConnectError, httpx.ConnectTimeout) as e:
+            logger.warning("atelier %s: %s", path, type(e).__name__)
+            raise AtelierUnavailable() from None
+        except httpx.HTTPError as e:
+            logger.warning("atelier %s: %s", path, type(e).__name__)
+            raise AtelierUnavailable(sent=write) from None
+        code = response.status_code
+        if code < 300:
+            try:
+                return response.json()
+            except ValueError:
+                raise AtelierUnavailable(sent=write) from None
+        logger.warning("atelier %s: HTTP %s", path, code)
+        if code >= 500:
+            raise AtelierUnavailable(sent=write)
+        if code in (401, 403, 429):
+            raise AtelierUnavailable()
+        try:
+            detail = response.json()["detail"]["code"]
+        except (ValueError, KeyError, TypeError):
+            detail = str(code)
+        raise AtelierRejected(detail)
+
+    def _mine(self, user_id: str) -> bool:
+        return bool(user_id) and user_id == self.owner
+
+    def _must_be_mine(self, user_id: str) -> None:
+        if not self._mine(user_id):
+            raise AtelierRejected("not_the_owner")
+
+    # ── read ────────────────────────────────────────────────────────────────
+    def find_things(self, user_id: str) -> List[Dict[str, Any]]:
+        return self._request("POST", "/things", json={})["items"] if self._mine(user_id) else []
+
+    def similar(self, user_id: str, item: Dict[str, Any]) -> List[Dict[str, Any]]:
+        if not self._mine(user_id):
+            return []
+        body = {k: item.get(k) for k in ("name", "type", "color")}
+        return self._request("POST", "/similar", json=body)["similar"]
+
+    def card(self, user_id: str) -> Dict[str, Any]:
+        if not self._mine(user_id):
+            return {"total": 0, "archived": 0, "url": self.url + "/"}
+        counts = self._request("GET", "/summary")["counts"]
+        return {"total": counts["total"], "archived": counts["archived"], "url": self.url + "/"}
+
+    def summary(self, user_id: str) -> Dict[str, Any]:
+        self._must_be_mine(user_id)
+        return self._request("GET", "/summary")
+
+    def search_appearance(self, user_id: str, query: Optional[str], limit: int = 50) -> List[Dict[str, Any]]:
+        if not self._mine(user_id):
+            return []
+        return self._request("POST", "/appearance/search", json={"query": query, "limit": max(1, min(limit, 50))})["facts"]
+
+    def map(self, user_id: str) -> Dict[str, Any]:
+        empty = {"module": "atelier", "version": "1", "available": False, "generated_at": None,
+                 "lives": map_piece.LIVES, "not_here": map_piece.NOT_HERE, "shelves": [], "look": [], "add": []}
+        if not self._mine(user_id):
+            return empty
+        try:
+            piece = {**self._request("GET", "/map"), "available": True}
+        except (AtelierUnavailable, AtelierRejected):
+            return {**(self._maps.get(user_id) or self._stored_map() or empty), "available": False}
+        self._maps[user_id] = piece
+        self._store_map(piece)
+        return piece
+
+    # the last piece survives a restart: names and counts only, no facts
+    def _store_map(self, piece: Dict[str, Any]) -> None:
+        try:
+            with open(data_db_path("atelier_map.json"), "w", encoding="utf-8") as fh:
+                json.dump(piece, fh, ensure_ascii=False)
+        except OSError as e:
+            logger.warning("atelier map not stored: %s", type(e).__name__)
+
+    def _stored_map(self) -> Optional[Dict[str, Any]]:
+        try:
+            with open(data_db_path("atelier_map.json"), encoding="utf-8") as fh:
+                return json.load(fh)
+        except (OSError, ValueError):
+            return None
+
+    def export_extra(self, user_id: str) -> Optional[Dict[str, Any]]:
+        if not self._mine(user_id):
+            return None
+        return self._request("GET", "/export", timeout=EXPORT_TIMEOUT)
+
+    # ── write ───────────────────────────────────────────────────────────────
+    def add_appearance_fact(self, user_id: str, section: str, fact: str) -> Dict[str, str]:
+        self._must_be_mine(user_id)
+        res = self._request("POST", "/appearance/fact", write=True,
+                            json={"section": section, "fact": " ".join(fact.split()), "trust": "stated"})
+        return {"section": res["section"], "label": res["label"]}
+
+    async def create_from_photo(self, user_id: str, values: Dict[str, Any], content: bytes) -> Tuple[Dict[str, Any], bool]:
+        self._must_be_mine(user_id)
+        fields = {k: values[k] for k in ("type", "name", "brand", "color", "material", "seasons", "state")
+                  if values.get(k) is not None}
+        res = await asyncio.to_thread(
+            self._request, "POST", "/items/photo", write=True, timeout=FILE_TIMEOUT,
+            data={"fields": json.dumps(fields, ensure_ascii=False)}, files={"file": ("item.jpg", content, "image/jpeg")})
+        return res["item"], res["photo_stored"]
+
+    def undo_write(self, user_id: str, write_id: int) -> Dict[str, Any]:
+        if not self._mine(user_id):
+            return {"outcome": "not_found"}
+        try:
+            res = self._request("POST", "/wardrobe/write/undo", write=True, json={"undo_id": write_id})
+        except AtelierRejected as e:
+            if e.code in ("changed", "expired", "not_found"):
+                return {"outcome": e.code}
+            raise
+        return {"outcome": res["status"], "ref_id": res.get("id")}
+
+    def handover(self, conn, user_id: str, kind: str, final: str, data: Dict[str, Any]) -> Dict[str, Any]:
+        """Through the wardrobe write routes: they return the `undo_id` the card's «Отменить» needs."""
+        self._must_be_mine(user_id)
+        one_line = " ".join(final.split())
+        if kind == "appearance":
+            path, body = "/wardrobe/write/profile", {"section": section_for(final), "add": [one_line]}
+        elif kind == "item":
+            path, body = "/wardrobe/write/item", {"name": data["name"][:200], "type": "care", "care_notes": one_line[:2000]}
+        else:
+            path, body = "/wardrobe/write/routine", {"name": data["name"][:200], "steps": data["steps"],
+                                                     "notes": one_line[:4000]}
+        return {"remote": self._request("POST", path, write=True, json=body)["undo_id"]}
+
+    def revert_handover(self, conn, user_id: str, state: Dict[str, Any]) -> None:
+        """A card accepted before the move has no `remote`: its records live in the Atelier now and the old tables are
+        never written again, so that undo is closed."""
+        if "remote" not in state:
+            raise ValueError("moved_to_atelier")
+        outcome = self.undo_write(user_id, state["remote"])["outcome"]
+        if outcome not in ("undone", "already_undone", "gone"):
+            raise ValueError(f"atelier_{outcome}")

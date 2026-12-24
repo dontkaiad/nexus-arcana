@@ -22,10 +22,13 @@ from typing import Any, Dict, List, Optional, Tuple
 from sqlalchemy import text
 from sqlalchemy.engine import Connection, Engine
 
+from core import atelier
+
 FORMAT_VERSION = 1
 MANIFEST = "manifest.json"
 MEMORY_MD = "memory_by_person.md"
 ENTITY_DIR = "json/"
+ATELIER_MODULE = "modules/atelier.json"
 
 # ── классификация таблиц ──────────────────────────────────────────────────────
 
@@ -383,6 +386,9 @@ def export_archive(engine: Engine, user_id: str, fileobj) -> Dict[str, Any]:
         parts = ",\n".join(f"{json.dumps(n)}: {data[n][1]}" for n in sorted(names))
         files[f"{ENTITY_DIR}{ent}.json"] = (f'{{"entity": {json.dumps(ent)}, "tables": {{\n{parts}\n}}}}\n').encode("utf-8")
     files[MEMORY_MD] = md.encode("utf-8")
+    module = atelier.gateway().export_extra(user_id)     # the standalone Atelier's own tables; not imported back here
+    if module is not None:                               # an Atelier that does not answer fails the export
+        files[ATELIER_MODULE] = (json.dumps(module, ensure_ascii=False, indent=1) + "\n").encode("utf-8")
     manifest = {
         "format": FORMAT_VERSION,
         "alembic_revision": revision,
