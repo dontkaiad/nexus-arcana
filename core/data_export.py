@@ -61,7 +61,6 @@ CHILDREN: Dict[str, List[Tuple[str, str]]] = {
     "task_overrides": [("task_id", "tasks")],
     "care_alerts": [("task_id", "tasks")],
     "people_alias_ok": [("person_a", "people")],
-    "rituals": [("client_id", "clients"), ("work_id", "works")],
 }
 
 # Справочники без владельца: выгружаются только строки, на которые ссылаются строки владельца; при импорте существующая строка

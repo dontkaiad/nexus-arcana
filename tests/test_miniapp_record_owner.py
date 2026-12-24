@@ -62,7 +62,7 @@ def theirs():
         add = lambda t, **v: conn.execute(t.insert().values(**v).returning(t.c.id)).scalar_one()  # noqa: E731
         client = add(clients, name="Тучка", user_id=THEIRS)
         ids = {"client": client, "session": add(sessions, title="Рыжик", user_id=THEIRS, client_id=client),
-               "ritual": add(rituals, title="Пончик", client_id=client),
+               "ritual": add(rituals, title="Пончик", client_id=client, user_id=THEIRS),
                "work": add(works, title="Рыжик", user_id=THEIRS, client_id=client),
                "task": add(tasks, title="Пончик", user_id=THEIRS, status_id=conn.execute(select(task_status.c.id)).scalars().first())}
     yield ids
@@ -141,15 +141,15 @@ def test_a_caller_without_an_identity_reaches_nothing(theirs, method, path, kwar
 
 
 def test_a_ritual_shows_only_the_callers_own_spreads(theirs):
-    """A ritual with no link passes for anyone, the spread tied to it has an owner."""
+    """A spread tied to a ritual is shown only to its owner; a ritual with no owner is shown to nobody."""
     with get_engine().begin() as conn:
-        rid = conn.execute(rituals.insert().values(title="Тучка").returning(rituals.c.id)).scalar_one()
+        rid = conn.execute(rituals.insert().values(title="Тучка", user_id=MINE).returning(rituals.c.id)).scalar_one()
         conn.execute(sessions.update().where(sessions.c.id == theirs["session"]).values(ritual_id=rid))
     try:
         def linked(owner):
             return _call(owner, "get", f"/arcana/rituals/{rid}", {}, theirs).json()["linked_sessions"]
         assert linked(MINE) == []
-        assert [x["id"] for x in linked(THEIRS)] == [str(theirs["session"])]
+        assert _call(THEIRS, "get", f"/arcana/rituals/{rid}", {}, theirs).status_code == 404
     finally:
         with get_engine().begin() as conn:
             conn.execute(sessions.update().where(sessions.c.id == theirs["session"]).values(ritual_id=None))

@@ -60,11 +60,11 @@ def works_engine(monkeypatch):
             c.execute(work_priority.insert().values(id=1, code="later", label="Можно потом"))
             fut = datetime(2026, 6, 20, 17, 0)
             past = datetime(2026, 6, 18, 9, 0)
-            c.execute(works.insert().values(id=10, title="future-open",   status_id=1, priority_id=1, reminder=fut))
-            c.execute(works.insert().values(id=11, title="future-done",   status_id=2, priority_id=1, reminder=fut))
-            c.execute(works.insert().values(id=12, title="future-arch",   status_id=3, priority_id=1, reminder=fut))
-            c.execute(works.insert().values(id=13, title="past-open",     status_id=1, priority_id=1, reminder=past))
-            c.execute(works.insert().values(id=14, title="null-open",     status_id=1, priority_id=1, reminder=None))
+            c.execute(works.insert().values(id=10, title="future-open",   status_id=1, priority_id=1, user_id="u-1", reminder=fut))
+            c.execute(works.insert().values(id=11, title="future-done",   status_id=2, priority_id=1, user_id="u-1", reminder=fut))
+            c.execute(works.insert().values(id=12, title="future-arch",   status_id=3, priority_id=1, user_id="u-1", reminder=fut))
+            c.execute(works.insert().values(id=13, title="past-open",     status_id=1, priority_id=1, user_id="u-1", reminder=past))
+            c.execute(works.insert().values(id=14, title="null-open",     status_id=1, priority_id=1, user_id="u-1", reminder=None))
         monkeypatch.setattr(pgw, "get_engine", lambda: engine)
         yield engine
     finally:
@@ -73,7 +73,7 @@ def works_engine(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_active_with_future_reminder_filters(works_engine):
-    res = await pgw.PgWorksRepo().active_with_future_reminder("")
+    res = await pgw.PgWorksRepo().active_with_future_reminder("u-1")
     ids = sorted(int(w.id) for w in res)
     # только открытая работа с будущим reminder
     assert ids == [10]

@@ -117,7 +117,7 @@ async def test_reply_reschedule_future_schedules_and_clears_pending():
 
         sched.assert_awaited_once()
         notion.assert_awaited_once()
-        assert "перенесено" in msg.answer.call_args[0][0].lower()
+        assert "напомню" in msg.answer.call_args[0][0].lower()
         # pending очищен после успешного переноса
         assert tasks._pending_get(uid) is None
     finally:

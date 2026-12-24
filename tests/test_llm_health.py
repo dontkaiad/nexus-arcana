@@ -91,7 +91,8 @@ def test_middleware_answers_instead_of_silence():
         return "res"
     out = asyncio.run(LlmNoticeMiddleware()(handler, event, {}))
     assert out == "res"
-    event.answer.assert_awaited_once_with("🧠 ИИ временно недоступен, работают кнопки и Mini App")
+    event.answer.assert_awaited_once_with(lh.USER_NOTICE)
+    assert "Работает:" in lh.USER_NOTICE and "Не работает:" in lh.USER_NOTICE
 
 
 def test_middleware_callback_answers_in_its_message():

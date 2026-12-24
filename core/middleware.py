@@ -53,7 +53,7 @@ class WhitelistMiddleware(BaseMiddleware):
             logger.error("middleware: get_user error: %s", e)
             user_data = None
 
-        if user_data is None:
+        if user_data is None or not user_data.get("user_id"):
             logger.warning("User not in DB: %s", user.id)
             # Игнорируем без ответа
             return

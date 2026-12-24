@@ -13,6 +13,7 @@ from urllib.parse import parse_qsl
 from fastapi import Cookie, Header, HTTPException, Request
 
 from core.config import config
+from core.user_manager import get_user_id
 from miniapp.backend import tg_auth
 
 logger = logging.getLogger("miniapp.auth")
@@ -81,6 +82,19 @@ def verify_init_data(init_data: str, extra_tokens: Optional[List[str]] = None) -
     return tg_id
 
 
+async def has_account(tg_id: int) -> bool:
+    """Does this telegram account have a user record."""
+    return bool(await get_user_id(tg_id))
+
+
+async def _require_account(tg_id: int) -> int:
+    """An allowed telegram account with no user record owns nothing: it is stopped here, before any route."""
+    if not await has_account(tg_id):
+        logger.warning("no user record for tg_id=%s", tg_id)
+        raise HTTPException(status_code=403, detail="forbidden")
+    return tg_id
+
+
 async def current_user_id(
     x_telegram_init_data: Optional[str] = Header(None, alias="X-Telegram-Init-Data"),
     hl_session: Optional[str] = Cookie(None),
@@ -103,7 +117,7 @@ async def current_user_id(
                  or getattr(request.state, "mcp_obraz_write_owner", None)
                  or getattr(request.state, "mcp_lists_owner", None))
         if owner:
-            return int(owner)
+            return await _require_account(int(owner))
     if x_telegram_init_data:
         try:
             tg_id = verify_init_data(x_telegram_init_data)
@@ -113,7 +127,7 @@ async def current_user_id(
         if tg_id not in config.allowed_ids:
             logger.warning("owner check failed: tg_id=%s not in allowed_ids", tg_id)
             raise HTTPException(status_code=403, detail="forbidden")
-        return tg_id
+        return await _require_account(tg_id)
 
     if hl_session and config.session_secret:
         tg_id = tg_auth.read_session(hl_session, secret=config.session_secret)
@@ -121,7 +135,7 @@ async def current_user_id(
             if tg_id not in config.allowed_ids:
                 logger.warning("cookie auth: tg_id=%s not in allowed_ids", tg_id)
                 raise HTTPException(status_code=403, detail="forbidden")
-            return tg_id
+            return await _require_account(tg_id)
         logger.warning("invalid or expired hl_session cookie")
 
     raise HTTPException(status_code=401, detail="missing or invalid auth")

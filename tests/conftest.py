@@ -141,7 +141,14 @@ try:  # noqa: SIM105
             pass
 
     try:
-        from fastapi._compat import get_cached_model_fields as _gcmf
+        # кеш FastAPI на 128 моделей: тест, обходящий все маршруты, вытесняет прогретые, и они пересобираются под freezegun.
+        # Делаем его безразмерным (имя связано в двух модулях).
+        from functools import lru_cache as _lru
+
+        import fastapi._compat as _compat
+        import fastapi.dependencies.utils as _deps
+        _gcmf = _lru(maxsize=None)(_compat.get_cached_model_fields.__wrapped__)
+        _compat.get_cached_model_fields = _deps.get_cached_model_fields = _gcmf
     except Exception:  # pragma: no cover
         _gcmf = None
 
@@ -278,6 +285,16 @@ def _frozen_clock(request):
 
 def pytest_sessionfinish(session, exitstatus):
     _clock_stop()
+
+
+@pytest.fixture(autouse=True)
+def _clean_follow_up():
+    """Unanswered reminders live in SQLite (core/follow_up.py): a thread of one test must not ring in the next one."""
+    yield
+    import sys
+    module = sys.modules.get("core.follow_up")
+    if module:
+        module.reset()
 
 
 @pytest.fixture(autouse=True)
@@ -469,6 +486,19 @@ def mock_claude():
 def user_id():
     """Фейковый user_id владельца."""
     return "fake-user-id"
+
+
+@pytest.fixture(autouse=True)
+def _known_account(request, monkeypatch):
+    """The app stops an account without a user record at the door. Tests sign in with made-up accounts, so by default every
+    one of them has a record; a test of the door itself takes the mark `real_accounts`."""
+    if request.node.get_closest_marker("real_accounts"):
+        return
+
+    async def known(tg_id):
+        return True
+
+    monkeypatch.setattr("miniapp.backend.auth.has_account", known)
 
 
 @pytest.fixture(autouse=True)

@@ -51,6 +51,9 @@ from nexus.handlers.lists import router as lists_router
 from nexus.handlers.atelier_photo import router as atelier_photo_router
 from core.subtasks_handler import make_subtasks_router
 dp.include_router(make_subtasks_router())  # task_subtask_* (общий с Arcana)
+from core.follow_up import make_follow_up_router
+from nexus.handlers.tasks import _flow as _task_flow, _get_user_tz as _task_tz
+dp.include_router(make_follow_up_router(_task_flow, _task_tz))  # кнопки под напоминаниями (#492)
 dp.include_router(tasks_router)
 dp.include_router(finance_router)
 dp.include_router(memory_router)

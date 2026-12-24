@@ -155,7 +155,7 @@ async def handle_verify(
                 if client:
                     ritual_list = await _rituals_repo.list_by_client(client.id)
             if not ritual_list:
-                ritual_list = await _rituals_repo.list_all()
+                ritual_list = await _rituals_repo.list_all(user_id=user_id)
 
             if target_date:
                 candidates_r = _rituals_near_date(ritual_list, target_date)

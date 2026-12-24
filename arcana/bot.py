@@ -64,6 +64,10 @@ def create_dp_and_bot():
     dp.include_router(work_preview_router)    # work_save / work_cancel callbacks
     dp.include_router(work_report_router)     # wrep_*/wrep callbacks (#301)
     dp.include_router(work_reminder_kb_router)  # work_complete/reschedule/delete/wip callbacks
+    from arcana.reminder_adapter import arcana_reminder_flow
+    from core.follow_up import make_follow_up_router
+    from core.shared_handlers import get_user_tz
+    dp.include_router(make_follow_up_router(arcana_reminder_flow, get_user_tz))  # кнопки под напоминаниями (#492)
     dp.include_router(make_subtasks_router())  # task_subtask_* (общий с Nexus)
     dp.include_router(grimoire_router)   # callbacks grim_* — до base router
     dp.include_router(delete_router)     # callbacks del_confirm/del_cancel

@@ -74,6 +74,7 @@ def test_calendar_friend_gets_kind_no_title(_env):
 
 def test_calendar_admin_gets_title(_env):
     with patch("core.config.config.allowed_ids", [111]), \
+         patch("core.user_manager.get_user_id", AsyncMock(return_value="uid-1")), \
          patch("core.config.config.booking_service_token", "s"):
         r = _env.get("/api/booking/calendar",
                      headers={"X-Booking-Service-Token": "s", "X-Booking-As-Tg": "111"})

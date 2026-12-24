@@ -23,6 +23,7 @@ embedding живёт КАК КОЛОНКА в самой таблице `memorie
 исключений — боты не падают, память работает без векторов, на одном FTS).
 """
 from __future__ import annotations
+from core.owner import require_owner
 
 import logging
 from typing import List, Optional
@@ -147,9 +148,8 @@ def search_memory_semantic(
         if scope:
             where_extra += " AND (scope = :scope OR scope = 'global')"
             params["scope"] = scope
-        if user_id:
-            where_extra += " AND user_id = :uid"
-            params["uid"] = user_id
+        where_extra += " AND user_id = :uid"
+        params["uid"] = require_owner(user_id)
         sql = sa.text(f"""
             SELECT id, fact_text, key_name, category, scope, source,
                    related_to, is_current, is_archived, user_id,
