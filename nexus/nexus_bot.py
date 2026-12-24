@@ -1068,7 +1068,7 @@ async def handle_voice(msg: Message, user_id: str = "") -> None:
 
         await react(msg, "👀")
 
-        text = await transcribe(content)
+        text = await transcribe(content, seconds=(msg.voice or msg.audio).duration or 0)
     finally:
         if held:                      # no words, whatever the reason: the place in the inbox is given back
             held.fill(text)

@@ -3,10 +3,12 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from typing import Optional
 
 import aiohttp
 
+from core import llm_usage
 from core.claude_client import MAX_ATTEMPTS, backoff_delay
 from core.config import config
 
@@ -14,13 +16,14 @@ logger = logging.getLogger("nexus.voice")
 
 WHISPER_URL = "https://api.openai.com/v1/audio/transcriptions"
 REQUEST_TIMEOUT = aiohttp.ClientTimeout(total=60)
+MODEL = "whisper-1"
 
 
 def _form_data(file_bytes: bytes, filename: str) -> aiohttp.FormData:
     # FormData одноразовая — пересобираем на каждую попытку ретрая
     data = aiohttp.FormData()
     data.add_field("file", file_bytes, filename=filename, content_type="audio/ogg")
-    data.add_field("model", "whisper-1")
+    data.add_field("model", MODEL)
     data.add_field("language", "ru")
     return data
 
@@ -35,12 +38,15 @@ def _whisper_retry_delay(headers, attempt: int) -> float:
     return backoff_delay(attempt)
 
 
-async def transcribe(file_bytes: bytes, filename: str = "voice.ogg") -> Optional[str]:
+async def transcribe(file_bytes: bytes, filename: str = "voice.ogg", *, seconds: int) -> Optional[str]:
     """Отправить аудио в OpenAI Whisper, получить текст.
 
     Транзиентные ошибки (429 / 5xx / таймаут / обрыв соединения) ретраятся
     до MAX_ATTEMPTS с экспоненциальным backoff + jitter, для 429 уважается
     Retry-After. Возвращает None если OPENAI_API_KEY не задан или ошибка API.
+
+    `seconds` — длительность записи, как её назвал Telegram: по ней считается расход (Whisper берёт деньги за минуты).
+    Без значения по умолчанию, чтобы новый вызывающий не забыл про счёт.
     """
     api_key = config.openai_key
     if not api_key:
@@ -48,6 +54,7 @@ async def transcribe(file_bytes: bytes, filename: str = "voice.ogg") -> Optional
         return None
 
     headers = {"Authorization": f"Bearer {api_key}"}
+    started = time.monotonic()
 
     try:
         async with aiohttp.ClientSession(timeout=REQUEST_TIMEOUT) as session:
@@ -59,6 +66,8 @@ async def transcribe(file_bytes: bytes, filename: str = "voice.ogg") -> Optional
                         data=_form_data(file_bytes, filename),
                     ) as resp:
                         if resp.status == 200:
+                            llm_usage.record_units("speech:core.voice.transcribe", MODEL, seconds,
+                                                   int((time.monotonic() - started) * 1000))
                             result = await resp.json()
                             text = result.get("text", "").strip()
                             logger.info("transcribe: OK, %d chars", len(text))

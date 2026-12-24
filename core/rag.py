@@ -25,10 +25,12 @@ from __future__ import annotations
 
 import logging
 import os
+import time
 from typing import List, Optional, Union
 
 import sqlalchemy as sa
 
+from core import llm_usage
 from core.db import get_engine
 
 logger = logging.getLogger("core.rag")
@@ -83,7 +85,10 @@ def _embed(
     try:
         # client.embed принимает СПИСОК → один запрос на весь батч; embeddings
         # возвращаются в порядке входных текстов.
+        started = time.monotonic()
         resp = client.embed(texts, model=VOYAGE_MODEL, input_type=input_type)
+        llm_usage.record_units(f"embed:{llm_usage.caller_label()}", VOYAGE_MODEL,
+                               getattr(resp, "total_tokens", 0) or 0, int((time.monotonic() - started) * 1000))
         return list(resp.embeddings or [])
     except Exception as e:
         if _is_rate_limit(e):

@@ -95,12 +95,21 @@ def describe() -> Dict[str, Dict[str, object]]:
             for n, r in ROLES.items()}
 
 
-# USD per 1M tokens (input, output), by model prefix. Read by core/llm_prices.py.
+# Prices of paid model calls, read by core/llm_prices.py. Checked on the official pages on 24 December 2026:
+# platform.claude.com/docs/en/about-claude/pricing, developers.openai.com/api/docs/pricing, docs.voyageai.com/docs/pricing.
+# USD per 1M tokens (input, output), by model prefix. Claude Haiku 5.5 is five times dearer for a prompt over 100 000
+# tokens; no call here is that long, and the log sums by model, so it is not told apart.
 PRICES = [
     ("claude-haiku-5", (0.10, 0.50)),
     ("claude-haiku-4", (1.00, 5.00)),
     ("claude-sonnet-5", (2.00, 10.00)),
     ("claude-sonnet-4", (3.00, 15.00)),
     ("claude-opus-5-5", (4.00, 20.00)),
+    ("claude-opus-5-6", (4.00, 20.00)),
     ("claude-opus", (5.00, 25.00)),
+    ("voyage-4-lite", (0.02, 0.0)),       # the first 200M tokens of an account are free; counted at the list price
 ]
+# A cache read costs 0.1x of the input, except on these.
+CACHE_READ_SHARE = {"claude-opus-5-5": 0.05, "claude-opus-5-6": 0.05, "claude-sonnet-5-5": 0.05, "claude-sonnet-5-6": 0.05}
+# Speech to text is billed by the minute. In llm_call_log its `in_tokens` holds SECONDS of audio.
+PRICE_PER_MINUTE = {"whisper-1": 0.006}

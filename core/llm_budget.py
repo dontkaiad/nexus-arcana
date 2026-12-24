@@ -2,7 +2,7 @@
 
 It only counts and warns, it stops nothing yet. The ceiling is env LLM_MONTH_CAP_USD (default 8), the warning comes at
 LLM_MONTH_WARN_SHARE of it (default 0.8), once a month: the month is marked in llm_budget_warnings. The month is a calendar
-month in UTC. Calls outside llm_call_log are not counted (speech to text, embeddings).
+month in UTC. Speech to text and embeddings are in the same log (core/llm_usage.record_units).
 """
 from __future__ import annotations
 
