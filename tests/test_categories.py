@@ -164,3 +164,12 @@ def test_move_script_lists_and_applies_only_what_the_rules_name():
 def test_move_rules_for_tasks(title, key):
     from scripts.categories_move import _guess
     assert _guess(title) == key
+
+
+def test_the_dictionary_after_migrations_is_the_source():
+    """Каждая строка справочника задач — известная категория, и каждая категория задач в нём есть."""
+    from core.db import get_engine
+    with get_engine().connect() as c:
+        codes = {r[0] for r in c.execute(text("SELECT code FROM task_category"))}
+    assert set(categories.task_names()) <= codes
+    assert all(categories.find(code) and categories.label(code) == code for code in codes), codes
