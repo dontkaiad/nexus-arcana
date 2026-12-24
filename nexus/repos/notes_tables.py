@@ -18,6 +18,8 @@ notes = Table(
     "notes", metadata,
     Column("id", BigInteger, primary_key=True, autoincrement=True),
     Column("title", Text, nullable=False),
+    Column("body", Text),
+    Column("url", Text),
     Column("date", Date),
     Column("user_id", Text, nullable=False, server_default=text("''")),
     Column("is_archived", Boolean, nullable=False, server_default=text("false")),

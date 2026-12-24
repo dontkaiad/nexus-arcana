@@ -3,35 +3,14 @@
     docker exec -i nexus-bot python - [--days 7] [--by label|model] < scripts/llm_usage_stats.py
 
 По метке вызова (модуль.функция) и модели: вызовов, токены вход / запись в кеш / чтение из кеша / выход, доля кеша
-(чтение ÷ весь вход), $ за период и прогноз на 30 дней, латентность p50 / p95. Цены — таблица PRICES ниже
-(за 1M токенов; запись в кеш 1.25× входа для 5m и 2× для 1h, чтение 0.1×); сверять с прайсом Anthropic.
+(чтение ÷ весь вход), $ за период и прогноз на 30 дней, латентность p50 / p95. Цены — core/llm_prices.py (общие с
+подсчётом расхода за месяц).
 """
 from __future__ import annotations
 
 import argparse
 
-# (вход, выход) $/1M токенов по префиксу модели
-PRICES = [
-    ("claude-haiku-5", (0.10, 0.50)),
-    ("claude-haiku-4", (1.00, 5.00)),
-    ("claude-sonnet-5", (2.00, 10.00)),
-    ("claude-sonnet-4", (3.00, 15.00)),
-    ("claude-opus-5-5", (4.00, 20.00)),
-    ("claude-opus", (5.00, 25.00)),
-]
-
-
-def price(model: str):
-    for pref, p in PRICES:
-        if (model or "").startswith(pref):
-            return p
-    return (0.0, 0.0)
-
-
-def cost(model: str, i: int, cw: int, cr: int, o: int, ttl_1h_share: float = 0.0) -> float:
-    pin, pout = price(model)
-    write_mult = 1.25 * (1 - ttl_1h_share) + 2.0 * ttl_1h_share
-    return (i * pin + cw * pin * write_mult + cr * pin * 0.10 + o * pout) / 1_000_000
+from core.llm_prices import cost
 
 
 def main() -> int:

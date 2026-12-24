@@ -20,6 +20,9 @@ Code conforms to: cbde2def plus the dead-code cleanup of #552. Update in the sam
 `dp`'s own handlers run before any included router, so `F.text`, `F.voice | F.audio` and `F.photo` in `nexus_bot.py` take
 every such message; routers only get what is left (their callbacks). Commands (`/…`) registered on `dp` come first.
 
+When `NEXUS_INBOX` is on, `handle_text`, `handle_voice` and `handle_photo` also hand the message to the inbox of thoughts
+([INBOX](INBOX.md)) before their own steps. It writes beside them and changes nothing below.
+
 ## 2. Gates of a typed message (`handle_text`), in order
 
 The first gate that takes the message ends the processing.

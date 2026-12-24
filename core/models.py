@@ -93,3 +93,14 @@ def describe() -> Dict[str, Dict[str, object]]:
     """Текущая раскладка ролей (для логов и скриптов): роль → модель / мышление / кеш."""
     return {n: {"model": model_for(n), "thinking": thinking_for(n), "cache": cache_ttl_for(n), "tier": r.tier}
             for n, r in ROLES.items()}
+
+
+# USD per 1M tokens (input, output), by model prefix. Read by core/llm_prices.py.
+PRICES = [
+    ("claude-haiku-5", (0.10, 0.50)),
+    ("claude-haiku-4", (1.00, 5.00)),
+    ("claude-sonnet-5", (2.00, 10.00)),
+    ("claude-sonnet-4", (3.00, 15.00)),
+    ("claude-opus-5-5", (4.00, 20.00)),
+    ("claude-opus", (5.00, 25.00)),
+]

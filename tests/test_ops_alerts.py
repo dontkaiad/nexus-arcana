@@ -343,3 +343,48 @@ def test_ops_test_cases_cover_every_template_and_use_the_real_builders():
     heads = [t.split("\n")[0] for _, t in cases]
     assert heads[0].startswith("🔴 <b>☀️ nexus</b>") and heads[2].startswith("🔴 <b>⭐ zarya</b>")
     assert all("<b>" in h for h in heads)
+
+
+# --- расход на модели за месяц (#552) -----------------------------------------
+
+async def test_the_spending_warning_goes_once_a_month_and_holds_no_user_data(sent, monkeypatch):
+    from datetime import datetime, timezone
+
+    from sqlalchemy import text as sql
+
+    from core import llm_budget
+    from core.db import get_engine
+
+    now = datetime(2026, 12, 24, 12, 0, tzinfo=timezone.utc)
+    spent = {"usd": 6.39}
+    monkeypatch.setattr(llm_budget, "month_spend", lambda _now=None: spent["usd"])
+    monkeypatch.delenv("LLM_MONTH_CAP_USD", raising=False)
+    monkeypatch.delenv("LLM_MONTH_WARN_SHARE", raising=False)
+    with get_engine().begin() as c:
+        c.execute(sql("DELETE FROM llm_budget_warnings"))
+
+    assert not await llm_budget.check_and_warn(now) and sent == []          # under 80% of $8
+    spent["usd"] = 6.41
+    assert await llm_budget.check_and_warn(now)
+    ops_alert._last_sent.clear()
+    assert not await llm_budget.check_and_warn(now)                          # the month is marked, also after a restart
+    assert len(sent) == 1 and sent[0]["thread"] == "9"
+    assert "$6.41 из $8.00" in sent[0]["text"] and "Ничего не остановлено" in sent[0]["text"]
+    assert await llm_budget.check_and_warn(now.replace(year=2027, month=1))
+
+
+async def test_an_undelivered_spending_warning_is_tried_again(monkeypatch):
+    from datetime import datetime, timezone
+
+    from sqlalchemy import text as sql
+
+    from core import llm_budget
+    from core.db import get_engine
+
+    now = datetime(2026, 11, 5, tzinfo=timezone.utc)
+    monkeypatch.setattr(llm_budget, "month_spend", lambda _now=None: 100.0)
+    monkeypatch.setattr(ops_alert, "send_alert", AsyncMock(side_effect=[None, 1]))
+    with get_engine().begin() as c:
+        c.execute(sql("DELETE FROM llm_budget_warnings"))
+    assert not await llm_budget.check_and_warn(now)
+    assert await llm_budget.check_and_warn(now)
