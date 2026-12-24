@@ -680,21 +680,21 @@ async def on_arcana_unknown(query: CallbackQuery, user_id: str = "") -> None:
 
     # Parse action: aunk_session_123, aunk_ritual_123, etc.
     action = query.data.split("_")[1]  # session, ritual, client, tarot
-    message_as_actor(query)
+    message = message_as_actor(query)
 
     from arcana.handlers.clients import handle_add_client
     from arcana.handlers.sessions import handle_add_session, handle_tarot_interpret
     from arcana.handlers.rituals import handle_add_ritual
 
     if action == "session":
-        await handle_add_session(query.message, original_text, notion_id)
+        await handle_add_session(message, original_text, notion_id)
         await query.answer("🔮 Записываю сеанс")
     elif action == "ritual":
-        await handle_add_ritual(query.message, original_text, notion_id)
+        await handle_add_ritual(message, original_text, notion_id)
         await query.answer("✨ Записываю ритуал")
     elif action == "client":
-        await handle_add_client(query.message, original_text, notion_id)
+        await handle_add_client(message, original_text, notion_id)
         await query.answer("👤 Добавляю клиента")
     elif action == "tarot":
-        await handle_tarot_interpret(query.message, original_text)
+        await handle_tarot_interpret(message, original_text)
         await query.answer("🃏 Трактую расклад")
