@@ -24,7 +24,7 @@ Code conforms to: 3d1153ba plus step B of #552. Update in the same PR that chang
 `nexus/handlers/inbox.py:take` is the only one. Env `NEXUS_INBOX` turns it on; off by default. It runs beside the old path:
 the writes are background tasks, a failure is logged by the class of the error only.
 
-Not a thought: a command, a reply to a bot message, an answer to an open question (gates G1-G4, G7, G8 of
+Not a thought: a command, a reply to a bot message, an answer to an open question that takes typed words (a state that waits for a button does not count; gates G1-G4, G7, G8 of
 [NEXUS_ENTRY](NEXUS_ENTRY.md); the states are read, never changed), a voice message that gave no words, a photo without a
 caption. Typed and spoken words pass the same test.
 
@@ -41,6 +41,7 @@ before it is transcribed. A part that fills the gap between two thoughts joins t
 and keeps the words of the address. No model. Limits and refusals are the constants and checks of that module: http and https,
 ports 80 and 443, public addresses only (checked on the address connected to, after every redirect), no cookies, links with
 a secret are not opened. The same link of the same owner again (tracking tails aside) is stored as `repeat_of` the thought.
+The addresses are stored with the part before any page is opened; what a page says replaces the bare address.
 Page text is somebody else's words.
 
 ## Spending of the month

@@ -12,6 +12,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import re
 from datetime import datetime, timezone
 from typing import Optional
 
@@ -38,8 +39,11 @@ def _question_open(uid: int, words: str) -> bool:
     windfall = pending_kv.get(uid, finance._PK_WINDFALL, ttl=1800)
     if (windfall and windfall.get("mode") == "split") or pending_kv.get(uid, finance._PK_LIMIT, ttl=600):
         return True
-    listed = pending_get(uid)
-    if listed and listed.get("action") not in ("list_select", "list_remain_select"):
+    # only the states that take typed words (G3, G4): the ones that wait for a button leave a message to the classifier
+    action = (pending_get(uid) or {}).get("action")
+    if action in ("checklist_items", "subtask_items", "inv_expiry", "receipt_clarify"):
+        return True
+    if action in ("list_checkout", "list_checkout_split") and re.search(r"\d", words or "0"):
         return True
     return bool(tasks._pending_has(uid))
 
@@ -91,22 +95,31 @@ class _Part:
         from nexus.repos import inbox_repo
         msg = self.msg
         sent = msg.date if isinstance(msg.date, datetime) else datetime.now(timezone.utc)
-        await inbox_repo.put_part(self.user_id, msg.chat.id, msg.message_id, sent, self.source, self.foreign, words)
-        if links:
-            await self._open(links)
+        thought = await inbox_repo.put_part(
+            self.user_id, msg.chat.id, msg.message_id, sent, self.source, self.foreign, words)
+        if links and thought is not None:
+            await self._open(thought, links)
 
-    async def _open(self, urls: list) -> None:
+    async def _open(self, thought: int, urls: list) -> None:
+        """The addresses are stored first, so a restart while a page is loading loses none; then what the pages say."""
         from core import link_preview
         from nexus.repos import inbox_repo
-        found = []
+        where = (self.user_id, self.msg.chat.id, self.msg.message_id)
+        entries, to_open = [], []
         for url in urls:
             key = link_preview.link_key(url)
             seen = await inbox_repo.seen_link(self.user_id, key)
+            if seen == thought or key in {e["key"] for e in entries}:
+                continue
             if seen is not None:
-                found.append({"url": url, "key": key, "repeat_of": seen})
+                entries.append({"url": url, "key": key, "repeat_of": seen})
             else:
-                found.append((await link_preview.preview(url)).as_dict())
-        await inbox_repo.add_links(self.user_id, self.msg.chat.id, self.msg.message_id, found)
+                entries.append({"url": url, "key": key})
+                to_open.append(url)
+        if entries:
+            await inbox_repo.add_links(*where, entries)
+        for url in to_open:
+            await inbox_repo.add_links(*where, [(await link_preview.preview(url)).as_dict()])
 
     def accept(self, words: str) -> None:
         if words.startswith("/") or _question_open(self.msg.from_user.id, words):

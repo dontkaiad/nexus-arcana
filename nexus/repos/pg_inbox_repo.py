@@ -119,8 +119,12 @@ def _add_links(conn, user_id: str, thought_id: int, links: list) -> None:
                         .with_for_update()).scalar_one_or_none()
     if have is None:
         return
-    keys = {link.get("key") for link in have}
-    have = list(have) + [link for link in links if link.get("key") not in keys]
+    merged = {link.get("key"): link for link in have}
+    for link in links:
+        # what a page said replaces the bare address; a bare address never replaces what is known
+        if link.get("key") not in merged or "opened" in link:
+            merged[link.get("key")] = link
+    have = list(merged.values())
     conn.execute(update(thoughts).where(and_(thoughts.c.id == thought_id, thoughts.c.user_id == user_id))
                  .values(links=have, updated_at=func.now()))
 

@@ -1061,14 +1061,17 @@ async def handle_voice(msg: Message, user_id: str = "") -> None:
         file = await msg.bot.get_file(msg.audio.file_id)
 
     held = inbox.take(msg, user_id, "voice")
-    file_io = await msg.bot.download_file(file.file_path)
-    content = file_io.read()
+    text = None
+    try:
+        file_io = await msg.bot.download_file(file.file_path)
+        content = file_io.read()
 
-    await react(msg, "👀")
+        await react(msg, "👀")
 
-    text = await transcribe(content)
-    if held:
-        held.fill(text)
+        text = await transcribe(content)
+    finally:
+        if held:                      # no words, whatever the reason: the place in the inbox is given back
+            held.fill(text)
     if text is None:
         await msg.answer("🎤 Голосовые не настроены (OPENAI_API_KEY).")
         return

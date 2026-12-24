@@ -21,6 +21,8 @@ from urllib.parse import parse_qsl, unquote, urlencode, urljoin, urlsplit, urlun
 
 import aiohttp
 from aiohttp.abc import AbstractResolver
+from aiohttp.helpers import is_ip_address
+from yarl import URL
 
 logger = logging.getLogger("core.link_preview")
 
@@ -149,6 +151,22 @@ class _GuardedResolver(AbstractResolver):
         return None
 
 
+class _GuardedConnector(aiohttp.TCPConnector):
+    """The address really connected to is checked before a byte of the request leaves. No peer name is a refusal too."""
+
+    def __init__(self, allowed, **kwargs):
+        super().__init__(**kwargs)
+        self._allowed = allowed
+
+    async def _wrap_create_connection(self, *args, **kwargs):
+        transport, protocol = await super()._wrap_create_connection(*args, **kwargs)
+        peer = transport.get_extra_info("peername")
+        if not peer or not self._allowed(peer[0], peer[1]):
+            transport.close()
+            raise Refused("address")
+        return transport, protocol
+
+
 class _Page(HTMLParser):
     def __init__(self):
         super().__init__(convert_charrefs=True)
@@ -234,33 +252,37 @@ class Opener:
                  allowed: Callable[[str, int], bool] = is_public, timeout: float = TIMEOUT):
         self.resolve, self.allowed, self.timeout = resolve, allowed, timeout
 
-    def _check(self, url: str) -> None:
+    def _check(self, url: str) -> URL:
+        """The address as aiohttp will see it: `127.1`, `2130706433` and full-width digits are numbers to it too."""
         p = urlsplit(url)
         if p.scheme.lower() not in ("http", "https") or not p.hostname:
             raise Refused("scheme")
         if has_secret(url):
             raise Refused("secret")
         try:
-            ipaddress.ip_address(p.hostname)
-        except ValueError:
-            return
-        # an address written as a number never reaches the resolver
-        if not self.allowed(p.hostname, p.port or (443 if p.scheme.lower() == "https" else 80)):
-            raise Refused("address")
+            target = URL(url)
+            host, port = target.raw_host or "", target.port
+        except (ValueError, UnicodeError):
+            raise Refused("scheme") from None
+        last = host.rstrip(".").rsplit(".", 1)[-1]
+        if is_ip_address(host) or ":" in host or last.isdigit() or last.lower().startswith("0x"):
+            # a number never reaches the resolver; only the usual spelling of an allowed address passes
+            try:
+                ipaddress.ip_address(host)
+            except ValueError:
+                raise Refused("address") from None
+            if not self.allowed(host, port):
+                raise Refused("address")
+        return target
 
     async def _fetch(self, url: str) -> str:
-        connector = aiohttp.TCPConnector(resolver=_GuardedResolver(self.resolve, self.allowed), use_dns_cache=False,
-                                         force_close=True)
+        connector = _GuardedConnector(self.allowed, resolver=_GuardedResolver(self.resolve, self.allowed),
+                                      use_dns_cache=False, force_close=True)
         async with aiohttp.ClientSession(connector=connector, cookie_jar=aiohttp.DummyCookieJar(), trust_env=False,
                                          headers={"User-Agent": "Mozilla/5.0 (compatible; link-preview)",
                                                   "Accept": "text/html,application/xhtml+xml"}) as session:
             for _ in range(MAX_REDIRECTS + 1):
-                self._check(url)
-                async with session.get(url, allow_redirects=False) as resp:
-                    transport = resp.connection.transport if resp.connection else None
-                    peer = transport.get_extra_info("peername") if transport else None
-                    if peer and not self.allowed(peer[0], peer[1]):
-                        raise Refused("address")
+                async with session.get(self._check(url), allow_redirects=False) as resp:
                     if resp.status in (301, 302, 303, 307, 308) and resp.headers.get("Location"):
                         url = urljoin(url, resp.headers["Location"])
                         continue
@@ -287,7 +309,7 @@ class Opener:
             if not secret:
                 result.words = address_words(url)
             html = await asyncio.wait_for(self._fetch(url), self.timeout)
-            read_page(html, result)
+            await asyncio.to_thread(read_page, html, result)
             if _BOT_CHECK.search(result.title):
                 result.title = result.description = ""
                 result.reason = "bot check"

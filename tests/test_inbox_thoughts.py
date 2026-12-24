@@ -217,3 +217,32 @@ def test_the_migration_goes_down_and_up():
                 assert tables == new_tables and columns >= {"body", "url"}
         finally:
             outer.rollback()
+
+
+@pytest.mark.parametrize("action,words,taken", [
+    ("photo_receipt", "позвонить ветеринару Тучки", True), ("list_remind_meta", "полить кактус", True),
+    ("list_checkout", "полить кактус", True), ("list_checkout", "990", False), ("receipt_clarify", "коты", False),
+])
+async def test_a_question_that_waits_for_a_button_does_not_eat_a_message(action, words, taken):
+    with patch("core.list_manager.pending_get", return_value={"action": action}):
+        await say(1, words)
+    assert bool(rows()) == taken
+
+
+async def test_a_restart_while_a_page_loads_keeps_the_address():
+    from core import link_preview
+    with patch.object(link_preview, "preview", AsyncMock(side_effect=RuntimeError("process gone"))):
+        hidden = [SimpleNamespace(type="text_link", url="https://shop.test/bed")]
+        await say(1, "смотри вот тут", entities=hidden)
+    assert rows()[0].links == [{"url": "https://shop.test/bed", "key": "https://shop.test/bed"}]
+
+
+async def test_a_failed_voice_download_leaves_no_empty_thought():
+    import nexus.nexus_bot as nb
+    bot = SimpleNamespace(get_file=AsyncMock(return_value=SimpleNamespace(file_path="x")),
+                          download_file=AsyncMock(side_effect=TimeoutError))
+    msg = message(1, voice=SimpleNamespace(file_id="f"), audio=None, bot=bot)
+    with pytest.raises(TimeoutError):
+        await nb.handle_voice(msg, user_id=OWNER)
+    await inbox.drain()
+    assert rows() == []

@@ -150,3 +150,49 @@ def test_tracking_tails_do_not_make_a_new_link():
 
 def test_links_are_found_without_the_punctuation_around():
     assert lp.find_urls("вот (https://shop.test/a), и https://shop.test/a.") == ["https://shop.test/a"]
+
+
+@pytest.mark.parametrize("host", ["127.1", "2130706433", "127.0.0.1.", "１２７.0.0.1", "0x7f.0.0.1", "[::ffff:127.0.0.1]"])
+async def test_an_inner_address_in_an_unusual_spelling_is_never_connected_to(host):
+    hits = []
+
+    async def handle(reader, writer):
+        hits.append(1)
+        writer.close()
+
+    server = await asyncio.start_server(handle, "127.0.0.1", 0)
+    port = server.sockets[0].getsockname()[1]
+    try:
+        for url in (f"http://{host}:{port}/x", f"http://{host}/x"):
+            got = await lp.Opener().preview(url)
+            assert (got.opened, got.reason) == (False, "address"), url
+    finally:
+        server.close()
+    assert hits == []
+
+
+async def test_the_connected_address_is_checked_before_the_request_leaves():
+    """A name whose address passed the resolver and whose peer does not: nothing of the request is written."""
+    got_bytes = []
+
+    async def handle(reader, writer):
+        got_bytes.append(await reader.read(100))
+        writer.close()
+
+    server = await asyncio.start_server(handle, "127.0.0.1", 0)
+    port = server.sockets[0].getsockname()[1]
+    calls = []
+
+    async def resolve(host):
+        return ["127.0.0.1"]
+
+    def allowed(ip, p):
+        calls.append(ip)
+        return len(calls) == 1                    # the resolver is let through, the peer is not
+
+    try:
+        got = await lp.Opener(resolve=resolve, allowed=allowed).preview(f"http://shop.test:{port}/x")
+        await asyncio.sleep(0.1)
+    finally:
+        server.close()
+    assert got.reason == "address" and not any(got_bytes)
