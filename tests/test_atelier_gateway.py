@@ -82,7 +82,8 @@ async def test_a_thing_from_a_photo(gate):
 
 
 @pytest.mark.parametrize("kind,data", [("appearance", {}), ("item", {"name": "тестовый шампунь"}),
-                                       ("routine", {"name": "тестовый уход", "steps": [{"order": 1, "text": "умыться"}]})])
+                                       ("routine", {"name": "тестовый уход", "steps": ["умыться", "крем"]}),
+                                       ("routine", {"name": "тестовый уход", "steps": []})])
 def test_a_cleanup_card_goes_to_the_atelier_and_comes_back(gate, kind, data):
     with get_engine().begin() as c:
         state = gate.handover(c, OWNER, kind, "тестовая строка про волосы", data)
@@ -151,6 +152,48 @@ def test_another_user_sees_and_writes_nothing(api, fake):
     assert fake.calls == []
 
 
+@pytest.mark.parametrize("down", ["404", "409", "302"])
+async def test_a_refused_read_is_not_an_empty_wardrobe(api, fake, down):
+    fake.down = down
+    with pytest.raises(AtelierUnavailable):
+        await answer.find_for(OWNER, "какая у меня футболка?")
+
+
+async def test_a_forgotten_owner_setting_is_not_an_empty_wardrobe(fake):
+    atelier.set_gateway(ApiAtelier("http://atelier.test", READ, WRITE, "", transport=fake.transport))
+    with pytest.raises(AtelierUnavailable):
+        await answer.find_for(OWNER, "какая у меня футболка?")
+
+
+def test_a_card_that_never_went_to_the_atelier_is_undone(gate):
+    gate.revert_handover(None, OWNER, {})
+
+
+@pytest.mark.parametrize("down,words", [("slow", "не знаю"), ("refused", "осталась как была")])
+def test_a_card_says_what_happened_to_it(api, fake, down, words):
+    from core.repos.pg_memory_consolidate_repo import _to_atelier
+    fake.down = down
+    with pytest.raises(atelier.CardError, match=words):
+        _to_atelier(None, OWNER, "item", "тестовая строка", {"name": "тестовый шампунь"})
+
+
 def test_a_card_accepted_before_the_move_is_not_written_back(api):
-    with pytest.raises(ValueError, match="moved_to_atelier"):
+    with pytest.raises(ValueError, match="переехала"):
         api.revert_handover(None, OWNER, {"item": 1})
+
+
+async def test_an_appearance_fact_with_an_unknown_outcome_is_not_copied_to_memory(api, fake):
+    import json
+    from unittest.mock import AsyncMock
+    from core import memory
+    from core.repos.memories_table import memories
+    from sqlalchemy import func, select
+
+    fake.down = "slow"
+    reply = json.dumps({"fact": "у меня тестовая тату на руке", "category": "💡 Инсайт", "связь": "я", "ключ": "тату_x"},
+                       ensure_ascii=False)
+    with patch.object(memory, "ask_claude", AsyncMock(return_value=reply)):
+        result = await memory.parse_and_store("у меня тестовая тату на руке", OWNER, bot_label="☀️ Nexus")
+    assert result["kind"] == "obraz_unknown"
+    with get_engine().connect() as c:
+        assert c.execute(select(func.count()).select_from(memories).where(memories.c.user_id == OWNER)).scalar_one() == 0

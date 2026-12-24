@@ -12,7 +12,7 @@ from sqlalchemy import text
 from core import obraz_photo, obraz_write
 from core.atelier import map_piece
 from core.atelier.appearance import section_for
-from core.atelier.port import AtelierGateway
+from core.atelier.port import CARD_MOVED, AtelierGateway, CardError
 from core.atelier.vocab import PROFILE_LABELS
 from core.repos import pg_obraz_repo as repo
 
@@ -103,7 +103,7 @@ class LocalAtelier(AtelierGateway):
 
     def revert_handover(self, conn, user_id: str, state: Dict[str, Any]) -> None:
         if "remote" in state:
-            raise ValueError("moved_to_atelier")
+            raise CardError(CARD_MOVED)
         if "item" in state:
             conn.execute(text("DELETE FROM obraz_items WHERE id = :i AND user_id = :u"), {"i": state["item"], "u": user_id})
         if "routine" in state:

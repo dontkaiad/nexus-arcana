@@ -75,6 +75,10 @@ class FakeAtelier:
         if path == "/wardrobe/write/item":
             return ok(obraz_write.add_item(OWNER, **body))
         if path == "/wardrobe/write/routine":
+            steps = body.get("steps") or []
+            if not 1 <= len(steps) <= 40 or any(not isinstance(s, dict) or set(s) - {"text", "item_id"} or not s.get("text")
+                                                for s in steps):
+                return httpx.Response(422, json={"detail": {"code": "bad_steps"}})
             return ok(obraz_write.add_routine(OWNER, **body))
         return httpx.Response(404, json={"detail": {"code": "not_found"}})
 

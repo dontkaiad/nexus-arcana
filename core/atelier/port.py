@@ -25,6 +25,17 @@ class AtelierRejected(AtelierError):
         self.code = code
 
 
+class CardError(ValueError):
+    """Why a memory-cleanup card could not go to the Atelier or come back: the words the screen shows."""
+
+
+CARD_UNKNOWN = "Ателье не ответило, и я не знаю, записалось ли. Проверь там, прежде чем принимать ещё раз."
+CARD_UNAVAILABLE = "Ателье сейчас не отвечает, карточка осталась как была. Попробуй позже."
+CARD_REFUSED = "Ателье не приняло эту запись, карточка осталась как была."
+CARD_MOVED = "Эта запись уже переехала в Ателье: отменить отсюда нельзя, поправь там."
+CARD_CHANGED = "Запись в Ателье уже изменена или срок отмены вышел: карточку не трогаю."
+
+
 class AtelierGateway:
     # ── read ────────────────────────────────────────────────────────────────
     def find_things(self, user_id: str) -> List[Dict[str, Any]]:

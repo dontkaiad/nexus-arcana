@@ -618,7 +618,9 @@ async def finish_route(user_id: str, ask: dict, choice: dict) -> dict:
                     placed = await asyncio.to_thread(_atelier().add_appearance_fact, user_id, _appearance.section_for(fact), fact)
                     return {**base, "kind": "obraz", "memory_id": None, "obraz": placed}
                 except Exception as e:  # noqa: BLE001
-                    logger.warning("appearance to the atelier failed (%s), saving to memory", type(e).__name__)
+                    logger.warning("appearance to the atelier failed (%s)", type(e).__name__)
+                    if getattr(e, "sent", False):
+                        return {**base, "kind": "obraz_unknown", "memory_id": None}
             pid = me["id"]
         elif choice.get("create"):
             name = (ask.get("name") or "").strip()
@@ -823,7 +825,10 @@ async def parse_and_store(text: str, user_id: str, bot_label: str, owner_tg: Opt
             return {"kind": "obraz", "fact": fact, "category": category, "key": ключ, "memory_id": None,
                     "was_updated": False, "debt_name": "", "link": связь, "obraz": placed}
         except Exception as e:  # noqa: BLE001 — раздел полон, база недоступна: факт не теряется, уходит в Память
-            logger.warning("appearance to the atelier failed (%s), saving to memory", type(e).__name__)
+            logger.warning("appearance to the atelier failed (%s)", type(e).__name__)
+            if getattr(e, "sent", False):         # может быть уже записано: второй дом не заводим, говорим как есть
+                return {"kind": "obraz_unknown", "fact": fact, "category": category, "key": ключ, "memory_id": None,
+                        "was_updated": False, "debt_name": "", "link": связь}
 
     # Коты: ровно один кот по имени/кличке ⇒ cat_id. Ноль или несколько — факт сохраняется без cat_id (без
     # догадок). Имя, которого нет в карточках (и это не «кот»/«коты»), уходит в ответ подсказкой завести карточку.
@@ -954,6 +959,9 @@ async def save_memory(
         return
     if r["kind"] == "cat_health":
         await message.answer(r["health"]["summary_html"])
+        return
+    if r["kind"] == "obraz_unknown":
+        await message.answer(_appearance.UNKNOWN_OUTCOME)
         return
     if r["kind"] == "obraz":
         verb = "Записала" if scope == "arcana" else "Записал"

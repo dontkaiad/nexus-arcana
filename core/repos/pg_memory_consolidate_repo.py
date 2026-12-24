@@ -258,7 +258,9 @@ def _to_atelier(c, user_id: str, action: str, final: str, data: dict) -> dict:
     try:
         return atelier.gateway().handover(c, user_id, action, final, data)
     except atelier.AtelierError as e:          # the card stays open: nothing of the transaction is kept
-        raise ValueError("atelier_unavailable" if isinstance(e, atelier.AtelierUnavailable) else "atelier_refused") from e
+        if not isinstance(e, atelier.AtelierUnavailable):
+            raise atelier.CardError(atelier.port.CARD_REFUSED) from e
+        raise atelier.CardError(atelier.port.CARD_UNKNOWN if e.sent else atelier.port.CARD_UNAVAILABLE) from e
 
 
 def undo(c, user_id: str, g) -> None:
@@ -281,6 +283,6 @@ def undo(c, user_id: str, g) -> None:
     try:                                        # last: when the Atelier cannot take it back, the whole undo rolls back
         atelier.gateway().revert_handover(c, user_id, made)
     except atelier.AtelierError as e:
-        raise ValueError("atelier_unavailable") from e
+        raise atelier.CardError(atelier.port.CARD_UNAVAILABLE) from e
     c.execute(text("UPDATE memory_cleanup_groups SET status = 'open', result_id = NULL, undo_state = NULL, "
                    "decided_at = NULL WHERE id = :g"), {"g": g.id})

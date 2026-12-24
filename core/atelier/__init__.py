@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from typing import Optional
 
-from core.atelier.port import CANNOT_LOOK, AtelierError, AtelierGateway, AtelierRejected, AtelierUnavailable
+from core.atelier.port import CANNOT_LOOK, AtelierError, AtelierGateway, AtelierRejected, AtelierUnavailable, CardError
 
 __all__ = ["gateway", "set_gateway", "AtelierError", "AtelierGateway", "AtelierRejected", "AtelierUnavailable"]
 

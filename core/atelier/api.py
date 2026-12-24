@@ -16,13 +16,24 @@ import httpx
 
 from core.atelier import map_piece
 from core.atelier.appearance import section_for
-from core.atelier.port import AtelierGateway, AtelierRejected, AtelierUnavailable
+from core.atelier.port import CARD_CHANGED, CARD_MOVED, AtelierGateway, AtelierRejected, AtelierUnavailable, CardError
 from core.data_paths import data_db_path
 
 logger = logging.getLogger("atelier.api")
 
 PREFIX = "/api/module/v1"
 READ_TIMEOUT, WRITE_TIMEOUT, FILE_TIMEOUT, EXPORT_TIMEOUT = 3.0, 8.0, 30.0, 60.0
+
+
+def _steps(steps: Any, name: str) -> List[Dict[str, Any]]:
+    """A card keeps steps as strings; the write route takes {text, item_id?}, 1–40 of them, each up to 300 characters."""
+    out: List[Dict[str, Any]] = []
+    for step in steps or []:
+        raw = step if isinstance(step, dict) else {"text": step}
+        words = " ".join(str(raw.get("text") or "").split())[:300]
+        if words:
+            out.append({"text": words, **({"item_id": raw["item_id"]} if raw.get("item_id") else {})})
+    return out[:40] or [{"text": name[:300]}]          # it refuses a routine without steps: the name is the one step
 
 
 class ApiAtelier(AtelierGateway):
@@ -56,6 +67,8 @@ class ApiAtelier(AtelierGateway):
             except ValueError:
                 raise AtelierUnavailable(sent=write) from None
         logger.warning("atelier %s: HTTP %s", path, code)
+        if not write:                     # a read that was refused (wrong address, no owner, a redirect) saw nothing either
+            raise AtelierUnavailable()
         if code >= 500:
             raise AtelierUnavailable(sent=write)
         if code in (401, 403, 429):
@@ -67,6 +80,9 @@ class ApiAtelier(AtelierGateway):
         raise AtelierRejected(detail)
 
     def _mine(self, user_id: str) -> bool:
+        if not self.owner:                # a forgotten setting must not look like an empty wardrobe
+            logger.warning("atelier: ATELIER_API_OWNER_USER_ID is not set")
+            raise AtelierUnavailable("the Atelier API is not configured")
         return bool(user_id) and user_id == self.owner
 
     def _must_be_mine(self, user_id: str) -> None:
@@ -101,11 +117,11 @@ class ApiAtelier(AtelierGateway):
     def map(self, user_id: str) -> Dict[str, Any]:
         empty = {"module": "atelier", "version": "1", "available": False, "generated_at": None,
                  "lives": map_piece.LIVES, "not_here": map_piece.NOT_HERE, "shelves": [], "look": [], "add": []}
-        if not self._mine(user_id):
-            return empty
         try:
+            if not self._mine(user_id):
+                return empty
             piece = {**self._request("GET", "/map"), "available": True}
-        except (AtelierUnavailable, AtelierRejected):
+        except AtelierUnavailable:
             return {**(self._maps.get(user_id) or self._stored_map() or empty), "available": False}
         self._maps[user_id] = piece
         self._store_map(piece)
@@ -167,15 +183,17 @@ class ApiAtelier(AtelierGateway):
         elif kind == "item":
             path, body = "/wardrobe/write/item", {"name": data["name"][:200], "type": "care", "care_notes": one_line[:2000]}
         else:
-            path, body = "/wardrobe/write/routine", {"name": data["name"][:200], "steps": data["steps"],
-                                                     "notes": one_line[:4000]}
+            path, body = "/wardrobe/write/routine", {"name": data["name"][:200], "notes": one_line[:4000],
+                                                     "steps": _steps(data.get("steps"), data["name"])}
         return {"remote": self._request("POST", path, write=True, json=body)["undo_id"]}
 
     def revert_handover(self, conn, user_id: str, state: Dict[str, Any]) -> None:
         """A card accepted before the move has no `remote`: its records live in the Atelier now and the old tables are
         never written again, so that undo is closed."""
+        if not state:                     # the card never went to the Atelier (merge, split, drop, …)
+            return
         if "remote" not in state:
-            raise ValueError("moved_to_atelier")
+            raise CardError(CARD_MOVED)
         outcome = self.undo_write(user_id, state["remote"])["outcome"]
         if outcome not in ("undone", "already_undone", "gone"):
-            raise ValueError(f"atelier_{outcome}")
+            raise CardError(CARD_CHANGED)
