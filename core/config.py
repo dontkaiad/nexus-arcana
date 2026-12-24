@@ -206,6 +206,10 @@ class AppConfig:
     # POST /api/mcp/obraz/write/… routes. Equals no other service token.
     mcp_obraz_write_token: str = ""
     mcp_obraz_write_owner_tg_id: int = 0
+    # The standalone Atelier calling Nexus (POST /api/modules/atelier/…, #415). Off until both are set; the token equals no
+    # other service token and is the Atelier's NEXUS_TOKEN.
+    nexus_atelier_token: str = ""
+    nexus_atelier_owner_tg_id: int = 0
     # Inventory in Nexus Lists from MCP (ADR-0061): a SEPARATE token, only the POST /api/mcp/lists/… routes (read the
     # inventory, add to it, undo an addition). Equals no other service token.
     mcp_lists_token: str = ""
@@ -265,6 +269,8 @@ def load_config() -> AppConfig:
         mcp_obraz_read_topics = _optional("MCP_OBRAZ_READ_TOPICS").strip(),
         mcp_obraz_write_token = _optional("MCP_OBRAZ_WRITE_TOKEN").strip(),
         mcp_obraz_write_owner_tg_id = _int_or_zero(_optional("MCP_OBRAZ_WRITE_OWNER_TG_ID")),
+        nexus_atelier_token  = _optional("NEXUS_ATELIER_TOKEN").strip(),
+        nexus_atelier_owner_tg_id = _int_or_zero(_optional("NEXUS_ATELIER_OWNER_TG_ID")),
         mcp_lists_token      = _optional("MCP_LISTS_TOKEN").strip(),
         mcp_lists_owner_tg_id = _int_or_zero(_optional("MCP_LISTS_OWNER_TG_ID")),
         log_thread_kaimcp    = _optional("TG_LOG_THREAD_KAIMCP"),

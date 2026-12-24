@@ -24,6 +24,7 @@ _limiter = FailureLimiter()
 def _enabled() -> bool:
     tok = config.cats_write_token or ""
     return (len(tok) >= MIN_TOKEN_LEN
+            and tok != (config.nexus_atelier_token or "")
             and tok != (config.cats_read_token or "")
             and tok != (config.sitter_lists_token or "")
             and tok != (config.care_period_token or "")
