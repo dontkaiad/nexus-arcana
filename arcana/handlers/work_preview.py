@@ -170,6 +170,16 @@ def looks_like_deadline_clarification(text: str) -> bool:
     return bool(_DEADLINE_PATTERNS.search(text or ""))
 
 
+_QUESTION_RE = _re.compile(
+    r"^\s*(что|чего|какие|какой|какая|какое|сколько|когда|покажи|показать|выведи|есть\s+ли)\b|\?\s*$",
+    _re.IGNORECASE,
+)
+
+
+def looks_like_question(text: str) -> bool:
+    return bool(_QUESTION_RE.search(text or ""))
+
+
 def looks_like_new_intent(text: str) -> bool:
     """Текст начинается как новое сообщение (новая задача/команда)."""
     return bool(_NEW_INTENT_PATTERNS.match(text or ""))
@@ -545,9 +555,9 @@ async def handle_add_work_preview(
         await message.answer("❌ что-то сломалось · пусть Кай правит код")
 
 
-async def handle_work_clarification(message: Message) -> bool:
+async def handle_work_clarification(message: Message, confirmed: bool = False) -> bool:
     """Если у юзера активен pending — парсим уточнение, обновляем превью.
-    Возвращает True если обработано."""
+    Возвращает True если обработано. ``confirmed`` — пользователь уже нажала «это уточнение»."""
     uid = message.from_user.id
     pending = _pending_get(uid)
     if not pending:
@@ -566,8 +576,12 @@ async def handle_work_clarification(message: Message) -> bool:
         )
         return True
 
-    is_deadline = looks_like_deadline_clarification(text)
-    is_new = looks_like_new_intent(text)
+    # Вопрос («что у меня сегодня») — не уточнение, хоть в нём и есть дата: превью остаётся, отвечает роутер (#361).
+    if not confirmed and looks_like_question(text):
+        return False
+
+    is_deadline = confirmed or looks_like_deadline_clarification(text)
+    is_new = not confirmed and looks_like_new_intent(text)
 
     # Однозначно новое сообщение → дропаем pending, отдаём классификатору
     if is_new and not is_deadline:
@@ -575,8 +589,8 @@ async def handle_work_clarification(message: Message) -> bool:
         drop_pending(uid)
         return False
 
-    # Ни то, ни другое → переспросить
-    if not is_deadline and not is_new:
+    # Ни то, ни другое — или сразу оба («сделать расклад клиенту завтра») → переспросить
+    if is_deadline == is_new:
         from arcana.handlers.intent_resolve import ask_clarify_or_new
         await ask_clarify_or_new(
             message, text, pending.get("title") or "Работа",
