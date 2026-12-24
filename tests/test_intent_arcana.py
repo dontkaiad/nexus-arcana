@@ -78,16 +78,18 @@ def test_looks_like_practice(text, expected):
 # ── Сообщение редиректа ──────────────────────────────────────────────────────
 
 @pytest.mark.asyncio
-async def test_send_nexus_redirect_format():
+async def test_send_nexus_redirect_keeps_the_text_under_two_buttons():
+    from core import pending_kv
     msg = MagicMock()
+    msg.from_user.id = 5410
     msg.answer = AsyncMock()
     with patch("core.utils.react", AsyncMock()):
-        await send_nexus_redirect(msg, "сделать миниапп про котов")
+        await send_nexus_redirect(msg, "сделать миниапп про котов", "u")
     msg.answer.assert_awaited_once()
-    sent = msg.answer.await_args.args[0]
-    assert "@nexus_kailark_bot" in sent
-    assert "сделать миниапп про котов" in sent
-    assert "практик" in sent.lower()
+    buttons = msg.answer.await_args.kwargs["reply_markup"].inline_keyboard[0]
+    assert [b.text for b in buttons] == ["✨ Это практика", "☀️ В Nexus"]
+    slug = buttons[0].callback_data.split(":", 1)[1]
+    assert pending_kv.get(5410, f"nexus_redirect:{slug}")["text"] == "сделать миниапп про котов"
 
 
 # ── Guard в base.py: dispatch не вызывает handle_add_work ────────────────────

@@ -31,3 +31,6 @@ pydantic==2.9.2
 APScheduler==3.11.2
 python-dotenv==1.0.1
 tzlocal==5.3.1
+# the tense of a verb for practice messages (#541)
+pymorphy3==2.0.6
+pymorphy3-dicts-ru==2.4.417150.4580142

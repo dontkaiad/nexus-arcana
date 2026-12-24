@@ -6,8 +6,9 @@ from aiogram.types import Message, CallbackQuery, InlineKeyboardMarkup, InlineKe
 from aiogram import Router, F
 from core.deleter import (
     parse_delete_intent, select_records, archive_records, format_record,
-    GATED_DOMAINS,
+    GATED_DOMAINS, restore_rituals,
 )
+from core import pending_kv
 
 router = Router()
 logger = logging.getLogger("arcana.delete")
@@ -27,6 +28,9 @@ unknown  — непонятно"""
 
 # uid → (domain, [ids], scope) — domain хранится ВМЕСТЕ с ids (проверка на confirm)
 _pending: dict[int, tuple] = {}
+
+_UNDO = "ritual_delete_undo"
+_UNDO_TTL = 86400
 
 
 async def handle_delete(message: Message, text: str, user_id: str = "") -> None:
@@ -102,7 +106,24 @@ async def confirm_delete(call: CallbackQuery) -> None:
         return
 
     deleted = await archive_records(domain, ids)
-    await call.message.edit_text(f"✅ Удалено (в архив): {deleted}")
+    back = None
+    if domain == "rituals" and deleted:
+        pending_kv.save(uid, _UNDO, {"ids": ids}, ttl=_UNDO_TTL)
+        back = InlineKeyboardMarkup(inline_keyboard=[[
+            InlineKeyboardButton(text="↩️ Вернуть", callback_data="del_restore_arcana"),
+        ]])
+    await call.message.edit_text(f"✅ Удалено (в архив): {deleted}", reply_markup=back)
+    await call.answer()
+
+
+@router.callback_query(F.data == "del_restore_arcana")
+async def restore_deleted(call: CallbackQuery) -> None:
+    undo = pending_kv.pop(call.from_user.id, _UNDO, ttl=_UNDO_TTL)
+    if not undo:
+        await call.answer("Возвращать уже нечего.")
+        return
+    restored = await restore_rituals(undo["ids"])
+    await call.message.edit_text(f"↩️ Вернула: {restored}")
     await call.answer()
 
 

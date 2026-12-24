@@ -20,8 +20,14 @@ from aiogram.types import (
     Message,
 )
 
+from core import pending_kv
 from core.utils import message_as_actor
+from core.verb_tense import DONE, PLANNED, has_past_form, tense_of
+from nexus.repos.pg_tasks_repo import PgTasksRepo
 logger = logging.getLogger("arcana.intent_resolve")
+
+_tasks_repo = PgTasksRepo()
+_REDIRECT_TTL = 86400
 
 router = Router()
 
@@ -124,35 +130,26 @@ _NOT_CREATE_RE = _re.compile(
     r"(удали\w*|убери|покажи\w*|найди|поищи|статистик\w*|сколько|что\s+(было|падало|выпадало)|\?)",
     _re.IGNORECASE,
 )
-# Строго глагольное прошедшее: base._PAST_TENSE_RE содержит ещё «вечером/утром/был»,
-# из-за чего «ритуал завтра вечером» читался как прошедшее.
-_PAST_VERB_RE = _re.compile(
-    r"\b(провел\w*|провёл\w*|сделал\w*|отработал\w*|законч\w+|разложил\w*|выпал\w*|делала)\b",
-    _re.IGNORECASE,
-)
-
-
 def deterministic_intent(text: str):
     """Intent без LLM для сообщений, начинающихся с «ритуал / расклад / сеанс».
 
-    Возвращает intent роутера или None (тогда решает LLM):
-      - прошедшее время           → ritual_done / session_done
-      - дата/время (завтра, в 19:00, в пятницу…) → ritual_planned / session_planned
-      - «ритуал …» без времени и глагола → ritual_ambiguous (переспрос planned/done)
-      - «расклад/сеанс …» без признаков → None (может быть ввод карт — решает LLM)
-    Дата/время распознаётся общим regex'ом preview-flow (looks_like_deadline_clarification).
+    Возвращает intent роутера или None (тогда решает LLM). Время берётся из формы глагола и даты
+    (core/verb_tense.py, #541):
+      - сделано                   → ritual_done / session_done
+      - запланировано             → ritual_planned / session_planned
+      - «ритуал …» без того и другого → ritual_ambiguous (переспрос)
+      - «расклад/сеанс …»: инфинитив тут может быть вопросом расклада, поэтому «запланировано» только по дате,
+        иначе None (может быть ввод карт — решает LLM)
     """
     m = _COMMAND_START_RE.match(text or "")
     if not m or _NOT_CREATE_RE.search(text):
         return None
-    word = m.group(1).lower()
-    is_ritual = word == "ритуал"
-    if _PAST_VERB_RE.search(text):
-        return "ritual_done" if is_ritual else "session_done"
+    if m.group(1).lower() == "ритуал":
+        return {DONE: "ritual_done", PLANNED: "ritual_planned"}.get(tense_of(text), "ritual_ambiguous")
+    if has_past_form(text):
+        return "session_done"
     from arcana.handlers.work_preview import looks_like_deadline_clarification
-    if looks_like_deadline_clarification(text):
-        return "ritual_planned" if is_ritual else "session_planned"
-    return "ritual_ambiguous" if is_ritual else None
+    return "session_planned" if looks_like_deadline_clarification(text) else None
 
 
 def looks_like_practice(text: str) -> bool:
@@ -198,16 +195,109 @@ async def ask_practice_or_nexus(
     )
 
 
-async def send_nexus_redirect(message: Message, original_text: str) -> None:
-    """Отправить сообщение-редирект в Nexus и НИЧЕГО не сохранять."""
+def _redirect_kind(slug: str) -> str:
+    return f"nexus_redirect:{slug}"
+
+
+async def send_nexus_redirect(message: Message, original_text: str, user_id: str = "") -> None:
+    """«Это бытовая задача»: ничего не записываем, но текст держим под двумя кнопками (#541)."""
     from core.utils import react
+    slug = _slug(original_text)
+    pending_kv.save(message.from_user.id, _redirect_kind(slug),
+                    {"text": original_text, "user_id": user_id}, ttl=_REDIRECT_TTL)
     await message.answer(
-        "☀️ Это похоже на бытовую задачу — её лучше записать в Nexus.\n\n"
-        "Открой @nexus_kailark_bot и напиши там:\n"
-        f"«{original_text}»\n\n"
-        "Аркана работает только с практикой: расклады, ритуалы, клиенты."
+        "☀️ Это похоже на бытовую задачу. Куда записать?",
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=[[
+            InlineKeyboardButton(text="✨ Это практика", callback_data=f"redir_practice:{slug}"),
+            InlineKeyboardButton(text="☀️ В Nexus", callback_data=f"redir_nexus:{slug}"),
+        ]]),
     )
     await react(message, "😈")
+
+
+async def _go_practice(message: Message, text: str, user_id: str) -> None:
+    """Тот же текст дальше по пути практики: сделано → запись, в планах → работа, непонятно → вопрос."""
+    low = text.lower()
+    cards = "расклад" in low or "карт" in low
+    tense = tense_of(text)
+    if tense == DONE:
+        if cards:
+            from arcana.handlers.sessions import handle_add_session
+            await handle_add_session(message, text, user_id)
+        else:
+            from arcana.handlers.rituals import handle_add_ritual
+            await handle_add_ritual(message, text, user_id)
+    elif tense == PLANNED:
+        from arcana.handlers.works import handle_add_work
+        await handle_add_work(message, text, user_id)
+    else:
+        await ask_ritual_disambiguation(message, text, user_id)
+
+
+async def _create_nexus_task(text: str, user_id: str) -> bool:
+    """Задача в Nexus из того же текста, без перепечатывания и без модели."""
+    if not user_id:
+        return False  # дело без владельца не пишем
+    from core.props import _relation, _select, _status, _title
+    try:
+        task_id = await _tasks_repo.create("", {
+            "Задача": _title(text[:200]),
+            "Статус": _status("Not started"),
+            "Приоритет": _select("🟡 Важно"),
+            "Категория": _select("💳 Прочее"),
+            "Заметка": {"rich_text": [{"text": {"content": text}}]},
+            "🪪 Пользователи": _relation(user_id),
+        })
+    except Exception as e:
+        logger.error("nexus task from arcana failed: %s", type(e).__name__)
+        return False
+    return bool(task_id)
+
+
+async def _save_to_nexus(call: CallbackQuery, text: str, user_id: str) -> bool:
+    if not await _create_nexus_task(text, user_id):
+        await call.message.answer("⚠️ Не получилось записать в Nexus. Нажми ещё раз.")
+        return False
+    await call.message.answer(f"☀️ Записала в задачи Nexus: «{text}»", parse_mode=None)
+    return True
+
+
+async def _take_redirect(call: CallbackQuery) -> tuple[str, dict | None]:
+    await call.answer()
+    kind = _redirect_kind(call.data.split(":", 1)[1])
+    # pop before the await of the write: a second press must not make a second record
+    pending = pending_kv.pop(call.from_user.id, kind, ttl=_REDIRECT_TTL)
+    if not pending:
+        await call.message.answer("⏰ Эта кнопка уже сработала или устарела. Напиши ещё раз.")
+    return kind, pending
+
+
+async def _drop_keyboard(call: CallbackQuery) -> None:
+    try:
+        await call.message.edit_reply_markup(reply_markup=None)
+    except Exception:
+        pass
+
+
+@router.callback_query(F.data.startswith("redir_practice:"))
+async def cb_redirect_practice(call: CallbackQuery) -> None:
+    _, pending = await _take_redirect(call)
+    if not pending:
+        return
+    await _drop_keyboard(call)
+    message_as_actor(call)
+    await _go_practice(call.message, pending["text"], pending.get("user_id") or "")
+
+
+@router.callback_query(F.data.startswith("redir_nexus:"))
+async def cb_redirect_nexus(call: CallbackQuery) -> None:
+    kind, pending = await _take_redirect(call)
+    if not pending:
+        return
+    if await _save_to_nexus(call, pending["text"], pending.get("user_id") or ""):
+        await _drop_keyboard(call)
+    else:
+        pending_kv.save(call.from_user.id, kind, pending, ttl=_REDIRECT_TTL)
 
 
 @router.callback_query(F.data.startswith("intent_practice:"))
@@ -221,10 +311,7 @@ async def cb_intent_practice(call: CallbackQuery) -> None:
     text = pending.get("text") or ""
     user_id = pending.get("user_id") or ""
     await delete_pending(call.from_user.id)
-    try:
-        await call.message.edit_reply_markup(reply_markup=None)
-    except Exception:
-        pass
+    await _drop_keyboard(call)
     from arcana.handlers.works import handle_add_work
     await handle_add_work(call.message, text, user_id)
 
@@ -237,13 +324,12 @@ async def cb_intent_nexus(call: CallbackQuery) -> None:
     pending = await get_pending(call.from_user.id) or {}
     if pending.get("slug") != slug or pending.get("type") != "practice_or_nexus_pending":
         return
-    text = pending.get("text") or ""
     await delete_pending(call.from_user.id)
-    try:
-        await call.message.edit_reply_markup(reply_markup=None)
-    except Exception:
-        pass
-    await send_nexus_redirect(call.message, text)
+    if await _save_to_nexus(call, pending.get("text") or "", pending.get("user_id") or ""):
+        await _drop_keyboard(call)
+    else:
+        from arcana.pending_tarot import save_pending
+        await save_pending(call.from_user.id, pending)
 
 
 # ── Pending: уточнение к старой работе vs новое сообщение ───────────────────
