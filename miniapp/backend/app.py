@@ -45,6 +45,7 @@ from miniapp.backend.routes import obraz as obraz_routes
 from miniapp.backend.routes import login as login_routes
 from miniapp.backend.routes import (
     arcana_today,
+    today_modules,
     arcana_sessions,
     arcana_clients,
     arcana_rituals,
@@ -104,7 +105,7 @@ app.include_router(booking_routes.feed_router)  # /feed/<token>.ics — no /api 
 
 for _r in (
     today, tasks, finance, lists, memory, cal, categories, streaks, weather,
-    arcana_today, arcana_sessions, arcana_clients,
+    today_modules, arcana_today, arcana_sessions, arcana_clients,
     arcana_rituals, arcana_grimoire,
     arcana_inventory, arcana_finance, arcana_barter, arcana_debts,
     writes, booking_routes, people_routes, cats_routes, sitter_routes, care_routes, care_write_routes, care_period_auto_routes, cat_health_routes, mcp_tasks_routes, mcp_practice_routes, mcp_memory_routes, mcp_memory_write_routes, mcp_notes_routes, mcp_obraz_routes, mcp_obraz_write_routes, mcp_lists_routes, modules_atelier_routes, mcp_arcana_inventory_routes, memory_import_routes, memory_repeats_routes, memory_inbox_routes, memory_marks_routes, obraz_routes, shell_routes,

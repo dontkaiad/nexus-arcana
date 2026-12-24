@@ -3,10 +3,12 @@ real one checks, and keeps its data through the same code the local executor use
 from __future__ import annotations
 
 import json
+from datetime import date
 
 import httpx
 
 from core import obraz_write
+from core.atelier import AtelierRejected
 from core.atelier.local import LocalAtelier
 from core.repos import pg_obraz_repo as repo
 
@@ -16,9 +18,9 @@ BODIES = {                                       # route → the keys it accepts
     "/things": set(), "/similar": {"name", "type", "color"}, "/appearance/search": {"query", "limit"},
     "/appearance/fact": {"section", "fact", "trust"}, "/wardrobe/write/profile": {"section", "text", "add", "remove"},
     "/wardrobe/write/item": {"name", "type", "care_notes"}, "/wardrobe/write/routine": {"name", "steps", "notes"},
-    "/wardrobe/write/undo": {"undo_id"},
+    "/wardrobe/write/undo": {"undo_id"}, "/today": {"day"}, "/today/act": {"item_id", "step_id", "action", "day", "key"},
 }
-READS = {"/things", "/similar", "/appearance/search", "/summary", "/map", "/export"}
+READS = {"/things", "/similar", "/appearance/search", "/summary", "/map", "/export", "/today"}
 
 
 class FakeAtelier:
@@ -47,6 +49,14 @@ class FakeAtelier:
 
     def route(self, path: str, body: dict) -> httpx.Response:
         ok = lambda value: httpx.Response(200, content=json.dumps(value, default=str))        # noqa: E731
+        if path == "/today":
+            return ok(self.local.today(OWNER, date.fromisoformat(body["day"])))
+        if path == "/today/act":
+            try:
+                return ok(self.local.today_act(OWNER, item_id=body["item_id"], step_id=body["step_id"], action=body["action"],
+                                               day=date.fromisoformat(body["day"]), key=body["key"], today=date.today()))
+            except AtelierRejected as e:
+                return httpx.Response(404 if e.code == "not_found" else 422, json={"detail": {"code": e.code}})
         if path == "/things":
             return ok({"items": self.local.find_things(OWNER)})
         if path == "/similar":

@@ -4,7 +4,7 @@
 - **Date:** 2026-12-22
 - **Relates to:** ADR-0057 (clients leave the monorepo), ADR-0059 (one home per domain), ADR-0025 (offline write queue),
   ADR-0043 (reminder engine), epic #377 (harness), epic #415
-- **Code:** none yet
+- **Code:** first module, the care steps: `miniapp/backend/routes/today_modules.py`, `miniapp/frontend/src/shell/ModuleSteps.jsx`, `core/atelier/care_day.py`; the offline queue holds a tick on 424
 
 ## Context
 

@@ -26,6 +26,7 @@ const OFFLINE_PATHS = [
   '/api/lists/',                // done/checkout/delete/patch
   '/api/memory',                // create
   '/api/memory/',               // patch/delete
+  '/api/today/modules/',        // a tick of a module's step
 ]
 
 export function isOfflineEligible(path) {
@@ -91,7 +92,7 @@ export function removeFromOutbox(id) {
 }
 
 // entries of one lane keep their order: a later «undo» of a step must not overtake the tick still waiting. Others have none.
-const laneOf = (e) => (e.body?.item_id ? `${e.path}|${e.body.item_id}|${e.body.step_id || ''}` : e.id)
+export const laneOf = (e) => (e.body?.item_id ? `${e.path}|${e.body.item_id}|${e.body.step_id || ''}` : e.id)
 
 let _flushing = false
 

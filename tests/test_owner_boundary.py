@@ -9,6 +9,7 @@ named in OPEN with the reason; a new path parameter has to be given a record of 
 from __future__ import annotations
 
 import re
+from datetime import date
 from unittest.mock import patch
 
 import pytest
@@ -58,7 +59,7 @@ PARAMS: dict = {
     "client_id": ["c1"], "session_id": ["session"], "slug": ["session"], "ritual_id": ["r1"], "work_id": ["w1"],
     "task_id": ["t1"], "entry_id": ["grimoire"], "item_id": ["inv", "list", "it"], "weight_id": ["weight"],
     "booking_id": ["booking"], "token": ["booking_token"], "row_id": ["window", "block", "mt"], "look_id": ["look"], "source_id": ["src"],
-    "measurement_id": [], "index": [], "group_id": [], "cluster_id": [], "proposal_id": [], "link_id": ["link"],
+    "measurement_id": [], "index": [], "module": [], "group_id": [], "cluster_id": [], "proposal_id": [], "link_id": ["link"],
     "analog_id": [], "wear_id": [], "routine_id": ["routine"], "section": [], "target_id": ["target"], "fragment_id": [], "visit_id": [], "med_id": [],
 }
 
@@ -93,6 +94,8 @@ def _urls(path: str, ids: dict) -> list:
         def fill(match):
             if match[1] == "section":
                 return PROFILE_SECTIONS[0]
+            if match[1] == "module":
+                return "atelier"
             keys = PARAMS[match[1]]
             return str(ids[keys[min(turn, len(keys) - 1)]]) if keys else "1"
         out.append(re.sub(r"\{(\w+)(?::\w+)?\}", fill, path))
@@ -165,6 +168,9 @@ BODIES = {
 
 
 def _request_body(method: str, path: str, ids: dict) -> dict:
+    if path == "/api/today/modules/{module}/act":           # the id of their routine, as the item of a module names it
+        return {"json": {"item_id": f"routine-{ids['routine']}", "step_id": "1", "action": "done", "day": date.today().isoformat(),
+                         "key": "test-key-0001"}}
     if (method, path) in BODIES:
         return {"json": {k: ids[v[1:-1]] if isinstance(v, str) and v.startswith("[") else v for k, v in BODIES[(method, path)].items()}}
     spec = app.openapi()
