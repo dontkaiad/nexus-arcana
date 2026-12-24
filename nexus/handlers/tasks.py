@@ -15,6 +15,7 @@ from typing import List, Optional, Tuple
 from aiogram import Router, F, Bot
 from aiogram.filters import BaseFilter
 from aiogram.types import Message, CallbackQuery, InlineKeyboardMarkup, InlineKeyboardButton
+from core import categories
 from core.task_categories import resolve_task_category  # noqa: F401  (бот и тесты берут отсюда)
 from core.date_extract import day_words
 from core.follow_up_rules import wall_from_reply, when_words
@@ -76,12 +77,7 @@ def _date_with_tz(iso: str, tz_offset: int) -> dict:
 
 router = Router()
 
-CATEGORIES = [
-    "🐾 Коты", "🏠 Жильё", "🚬 Привычки", "🍜 Продукты",
-    "🍱 Кафе/Доставка", "🚕 Транспорт", "💅 Бьюти", "👗 Гардероб",
-    "💻 Подписки", "🏥 Здоровье", "📚 Хобби/Учеба",
-    "💰 Зарплата", "💳 Прочее", "👥 Люди", "📣 Личный бренд",
-]
+CATEGORIES = categories.task_names()
 PRACTICE_CATEGORIES = {"🕯️ Расходники", "🔮 Практика"}
 
 _PRIORITY_ICONS = {"Срочно": "🔴", "Важно": "🟡", "Можно потом": "⚪"}
@@ -1482,6 +1478,10 @@ async def handle_task_parsed(message: Message, data: dict, original_text: str = 
         await message.answer("⚠️ Не нашёл название задачи.")
         return
 
+    said = data.get("category") or ""          # на карточке та же категория, что ляжет в базу
+    # «Расходники» не трогаем: по ним карточка спрашивает «для практики или для себя?», в базу всё равно ляжет «Прочее»
+    if said not in PRACTICE_CATEGORIES and categories.find(said):
+        data["category"] = (categories.find(said, categories.TASKS) or categories.get("other")).name
     data.setdefault("for_practice", False)
 
     # #26x: длительность (raw text "2 часа" от classifier, поле "duration"
@@ -2950,7 +2950,7 @@ async def _do_save_task(message: Message, data: dict, chat_id: int = None, uid: 
         # Auto-suggest: только после 3+ повторений И только для Срочно/Важно
         _is_high_priority = ("Срочно" in priority or "Важно" in priority)
         _is_routine = bool(_re.match(r"^\s*(купить|купи|заказать|закажи|выкинуть|убрать|погладить|помыть|постирать|протереть|вынести|выбросить|поесть|съесть|приготовить|сварить|разогреть|покормить)\s+", title, _re.IGNORECASE))
-        _routine_cats = ("🍜 Продукты",)
+        _routine_cats = ("Дом",)              # сюда же относятся продукты домой
         _is_routine = _is_routine or data.get("category", "") in _routine_cats
         _uid = uid or message.from_user.id   # у callback-сообщения from_user — бот
         _norm_title = title.strip().lower()

@@ -127,7 +127,7 @@ def lookup_id(table, code):
 
 def make_task(*, title="Позвонить маме", status="Not started", deadline=None, all_day=False, reminder=None, repeat=None,
               for_sitter=False, cat_id=None, owner=MARK, note="заметка владельца", duration_min=45, prio="🟡 Важно",
-              category="💳 Прочее") -> str:
+              category="Прочее") -> str:
     pg_tasks_repo._ensure_lookups()
     with get_engine().begin() as c:
         row = c.execute(insert(tasks_table).values(
@@ -153,6 +153,12 @@ MOVABLE = {"deadline", "deadline_all_day", "reminder", "updated_at", "tz_offset"
 
 
 # ══ шлюз ═════════════════════════════════════════════════════════════════════
+
+@pytest.fixture(autouse=True)
+def _no_model(monkeypatch):
+    """Задача без категории идёт к классификатору; в тестах модели нет."""
+    monkeypatch.setattr(route, "_haiku_task_category", AsyncMock(return_value="Прочее"))
+
 
 def test_valid_bearer_creates_a_task_as_the_configured_owner(env):
     r = create()
@@ -259,15 +265,18 @@ def test_create_writes_exactly_what_was_asked_and_nothing_else(env):
     assert row.shared is False and row.duration_min is None and row.care_label is None
     assert row.status_id == lookup_id(task_status, "Not started")
     assert row.priority_id == lookup_id(task_priority, "🔴 Срочно")
-    assert row.category_id == lookup_id(task_category, "🏥 Здоровье")
+    assert row.category_id == lookup_id(task_category, "Здоровье")
 
 
-def test_create_defaults_category_to_other_prio_to_important_and_all_day_deadline():
+def test_create_without_category_asks_the_classifier_and_defaults_the_rest(monkeypatch):
+    chosen = AsyncMock(return_value="Дом")
+    monkeypatch.setattr(route, "_haiku_task_category", chosen)
     r = create({"title": "Просто дело"})
     [row] = rows()
+    chosen.assert_awaited_once_with("Просто дело")
     assert row.deadline_all_day is True and row.reminder is None
-    assert row.category_id == lookup_id(task_category, "💳 Прочее") and row.priority_id == lookup_id(task_priority, "🟡 Важно")
-    assert r.json()["category"] == "💳 Прочее" and r.json()["prio"] == "🟡" and r.json()["deadline_time"] is None
+    assert row.category_id == lookup_id(task_category, "Дом") and row.priority_id == lookup_id(task_priority, "🟡 Важно")
+    assert r.json()["category"] == "Дом" and r.json()["prio"] == "🟡" and r.json()["deadline_time"] is None
 
 
 @pytest.mark.parametrize("prio,code", [("🔴", "🔴 Срочно"), ("🟡", "🟡 Важно"), ("⚪", "⚪️ Можно потом"), ("⚪️", "⚪️ Можно потом")])

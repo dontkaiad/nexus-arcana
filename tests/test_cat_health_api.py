@@ -236,7 +236,7 @@ def test_planned_visit_creates_a_reminder_task(client, cat):
     v = r.json()["visit"]
     assert r.status_code == 200 and v["task_linked"] is True and v["status"] == "planned" and v["sitter_visible"] is False and "user_id" not in v
     t = task(v["task_id"])
-    assert t.title == "💉 Тучка: Осмотр" and t.cat_id == cat and t.user_id == MARK and t.category == "🐾 Коты" and t.status == "Not started"
+    assert t.title == "💉 Тучка: Осмотр" and t.cat_id == cat and t.user_id == MARK and t.category == "Коты" and t.status == "Not started"
     assert t.reminder == datetime(D(9).year, D(9).month, D(9).day, 9, 0, tzinfo=timezone(timedelta(hours=TZ)))        # the day before, 09:00 local
     assert t.deadline.astimezone(timezone(timedelta(hours=TZ))).date() == D(10) and t.deadline_all_day is True
     _env.resched.assert_awaited_once()
@@ -318,7 +318,7 @@ def test_med_creates_a_daily_reminder_task(client, cat):
     m = r.json()["med"]
     assert r.status_code == 200 and m["starts_on"] == local_today().isoformat() and m["ends_on"] == D(9).isoformat() and m["task_linked"] is True
     t = task(m["task_id"])
-    assert t.title == "💊 Тучка: капли — по 2 капли (2 р/день)" and t.repeat == "Ежедневно" and t.repeat_time == "09:00" and t.cat_id == cat and t.category == "🐾 Коты"
+    assert t.title == "💊 Тучка: капли — по 2 капли (2 р/день)" and t.repeat == "Ежедневно" and t.repeat_time == "09:00" and t.cat_id == cat and t.category == "Коты"
     assert t.reminder.astimezone(timezone(timedelta(hours=TZ))).hour == 9 and t.reminder > datetime.now(timezone.utc) and t.note == f"курс до {D(9):%d.%m}"
     _env.resched.assert_awaited_once()
 

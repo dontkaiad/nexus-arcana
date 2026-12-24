@@ -68,10 +68,32 @@ async def test_task_reply_calls_pg_tasks_set_props():
     # сдвигом, видно было по расхождению бот vs Mini App).
     assert props["Дедлайн"] == {"date": {"start": "2026-07-01T18:00+03:00"}}
     assert props["Приоритет"] == {"select": {"name": "Срочно"}}
-    assert props["Категория"] == {"select": {"name": "🏠 Жильё"}}
+    assert props["Категория"] == {"select": {"name": "Дом"}}
     assert applied["Приоритет"] == "Срочно"
     # applied — то что показываем юзеру в чате, offset туда не подмешиваем.
     assert applied["Дедлайн"] == "2026-07-01T18:00"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("said,stored", [("Жильё", "Дом"), ("бьюти", "Ателье"), ("Кафе/Доставка", "Дорога и доставки")])
+async def test_task_reply_stores_the_category_of_the_dictionary(said, stored):
+    """Без подмены репозитория: что после ответа лежит в базе (#539)."""
+    from sqlalchemy import text
+
+    from core.db import get_engine
+    with get_engine().begin() as c:
+        task_id = c.execute(text(
+            "INSERT INTO tasks (title, status_id, user_id) "
+            "SELECT 'дело про категорию', id, 'u-reply-cat' FROM task_status WHERE code = 'Not started' RETURNING id")).scalar_one()
+    try:
+        await ru.apply_updates(str(task_id), "task", None, {"category": said}, tz_offset=3)
+        with get_engine().connect() as c:
+            code = c.execute(text("SELECT k.code FROM tasks t JOIN task_category k ON k.id = t.category_id "
+                                  "WHERE t.id = :i"), {"i": task_id}).scalar_one()
+        assert code == stored
+    finally:
+        with get_engine().begin() as c:
+            c.execute(text("DELETE FROM tasks WHERE user_id = 'u-reply-cat'"))
 
 
 @pytest.mark.asyncio

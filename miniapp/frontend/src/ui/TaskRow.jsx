@@ -1,5 +1,5 @@
 // A task row shared by Nexus and Arcana screens.
-import { plain } from '../shell/logic.js'
+import { catName } from '../shell/logic.js'
 import { Icon } from '../shell/Brain.jsx'
 import { Bell } from "lucide-react";
 import { fs } from "../theme.js";
@@ -61,7 +61,7 @@ const TaskRow = ({ s, t, done, onToggle, onOpen, withTime }) => (
             fontSize: fs(13), background: `${s.acc}33`, color: s.text, fontWeight: 500,
             flexShrink: 0, whiteSpace: "nowrap",
           }}>
-            {plain(t.cat)}
+            {catName(t.cat)}
           </span>
         )}
       </div>

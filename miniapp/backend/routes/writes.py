@@ -16,6 +16,7 @@ from typing import Any, Optional
 from fastapi import APIRouter, Depends, Header, HTTPException
 from pydantic import BaseModel, Field
 
+from core import categories
 from core.props import _title, _text, _select, _status, _number, _date, _relation
 from core.repos.finance_repo import FinanceRepo
 from core.user_manager import get_user_id
@@ -1720,7 +1721,7 @@ async def _list_create(body: "ListCreateBody", tg_id: int) -> dict[str, Any]:
             item = await _arcana_inv_repo.add_item(
                 name=body.name,
                 list_type=notion_type,
-                category=body.cat or "",
+                category=categories.checked(body.cat or "", categories.LISTS),
                 quantity=body.qty,
                 note=body.note or "",
                 group_name=body.group or "",
@@ -1730,7 +1731,7 @@ async def _list_create(body: "ListCreateBody", tg_id: int) -> dict[str, Any]:
             item = await _nexus_lists_repo.add_item(
                 name=body.name,
                 list_type=notion_type,
-                category=body.cat or "",
+                category=categories.checked(body.cat or "", categories.LISTS),
                 quantity=body.qty,
                 note=body.note or "",
                 price_actual=body.price,

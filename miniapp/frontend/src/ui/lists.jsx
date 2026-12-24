@@ -9,6 +9,8 @@ import { Chk, Glass, PillSelect } from "./primitives.jsx";
 import { Input, SubmitBtn } from "./forms.jsx";
 import { notify } from "../data/notice.js";
 import { TitleSlot } from "../shell/titleSlot.js";
+import { catName } from '../shell/logic.js'
+import { categoryIcon } from '../nexus/categoryIcons.js'
 
 // The edit form of the Arcana screens (arcana_inventory). Nexus things open in nexus/ThingCard.jsx.
 export function ListItemSheet({ s, item, isInv, onDone }) {
@@ -78,7 +80,7 @@ export function ListItemSheet({ s, item, isInv, onDone }) {
 
       <div style={{ fontSize: fs(11), color: s.tS }}>Категория</div>
       {cats.length > 0
-        ? <PillSelect s={s} value={cat} onChange={setCat} options={cats} />
+        ? <PillSelect s={s} value={cat} onChange={setCat} options={cats.map((c) => ({ value: c, label: catName(c) }))} />
         : <Input s={s} value={cat} onChange={setCat} placeholder="Продукты" />}
 
       {!isInv && (
@@ -173,12 +175,12 @@ export function BuyItemRow({ s, item: x, onToggle, onEdit }) {
           }} />
         )}
         {x.cat && (
-          <span title={x.cat} style={{
+          <span title={catName(x.cat)} style={{
             flexShrink: 0, width: 28, height: 28, borderRadius: 8,
             display: "flex", alignItems: "center", justifyContent: "center",
             fontSize: fs(14), background: `${s.acc}22`,
           }}>
-            {String(x.cat).split(" ")[0]}
+            {(() => { const Mark = categoryIcon(catName(x.cat)); return <Mark weight="duotone" aria-label={catName(x.cat)} /> })()}
           </span>
         )}
       </div>

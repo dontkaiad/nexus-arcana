@@ -7,10 +7,11 @@ import re
 from datetime import datetime, timezone, timedelta
 from typing import Any, Dict
 
+from core import categories
 from core.claude_client import ask_claude
 from core.error_log import log_error
 from core.repos.finance_repo import _repo as _fin_repo
-from core.config import ARCANA_KEYWORDS
+from core.config import ARCANA_KEYWORDS, EXPENSE_CATEGORIES
 from core.list_classifier import (
     _LIST_BUY_RE, _LIST_CHECK_RE, _SUBTASK_RE, _LIST_INV_ADD_RE,
     _LIST_INV_SEARCH_RE, _LIST_DONE_RE, _LIST_INV_UPDATE_RE, _LIST_SUM_RE,
@@ -154,13 +155,9 @@ def build_system(tz_offset: int = 3) -> str:
     # NOTION_DATABASES_v4 sync: добавлены 🎲 Импульсивные / 🔮 Практика /
     # 🕯️ Расходники — реально существуют в БД 💰 Финансы.Категория, до этого
     # Haiku не знал и сваливал расходы в 💳 Прочее.
-    # 🤖 Боты — категория ✅ Задач, в 💰 Финансы.Категория её нет; оставлять
-    # в finance-промпте нельзя — Notion silent-create молча создаст опцию.
-    cats = ", ".join(["🐾 Коты", "🏠 Жильё", "🚬 Привычки", "🍜 Продукты",
-                      "🍱 Кафе/Доставка", "🚕 Транспорт", "💅 Бьюти", "👗 Гардероб",
-                      "💻 Подписки", "🏥 Здоровье", "📚 Хобби/Учеба",
-                      "🎲 Импульсивные", "🔮 Практика", "🕯️ Расходники",
-                      "💰 Зарплата", "💳 Прочее", "👥 Люди"])
+    # деньгам и задачам — разные списки из одного источника: задачная категория в расходе не нужна
+    cats = ", ".join(EXPENSE_CATEGORIES + ["🎲 Импульсивные", "🔮 Практика", "🕯️ Расходники", "💰 Зарплата"])
+    task_cats = ", ".join(categories.task_names())
     srcs = ", ".join(["💳 Карта", "💵 Наличные", "🔄 Бартер"])
 
     return "\n".join([
@@ -193,10 +190,10 @@ def build_system(tz_offset: int = 3) -> str:
         "         'добавь к задаче сдать биометрию заметку: адрес такой-то' → edit_record field=note new_value='адрес такой-то' (new_value — весь текст заметки как есть, не сокращай)",
         "ВАЖНО: edit_record только если явно упомянуто изменение поля существующей записи!",
         "",
-        'Вход: "погладить кота каждый день в 9" → {"type":"task","title":"погладить кота","category":"🐾 Коты","priority":"Можно потом","deadline":null,"repeat":"Ежедневно","repeat_time":"09:00","day_of_week":null,"confidence":"high"}',
-        'Вход: "йога каждую пятницу в 18" → {"type":"task","title":"йога","category":"📚 Хобби/Учеба","priority":"Важно","deadline":null,"repeat":"Еженедельно","repeat_time":"18:00","day_of_week":"Пт","confidence":"high"}',
-        'Вход: "купить корм коту" → {"type":"task","title":"купить корм коту","category":"🐾 Коты","priority":"Важно","deadline":null,"repeat":"Нет","repeat_time":null,"day_of_week":null,"confidence":"high"}',
-        'Вход: "срочно позвонить врачу" → {"type":"task","title":"позвонить врачу","category":"🏥 Здоровье","priority":"Срочно","deadline":null,"repeat":"Нет","repeat_time":null,"day_of_week":null,"confidence":"high"}',
+        'Вход: "погладить кота каждый день в 9" → {"type":"task","title":"погладить кота","category":"Коты","priority":"Можно потом","deadline":null,"repeat":"Ежедневно","repeat_time":"09:00","day_of_week":null,"confidence":"high"}',
+        'Вход: "йога каждую пятницу в 18" → {"type":"task","title":"йога","category":"Хобби и учёба","priority":"Важно","deadline":null,"repeat":"Еженедельно","repeat_time":"18:00","day_of_week":"Пт","confidence":"high"}',
+        'Вход: "купить корм коту" → {"type":"task","title":"купить корм коту","category":"Коты","priority":"Важно","deadline":null,"repeat":"Нет","repeat_time":null,"day_of_week":null,"confidence":"high"}',
+        'Вход: "срочно позвонить врачу" → {"type":"task","title":"позвонить врачу","category":"Здоровье","priority":"Срочно","deadline":null,"repeat":"Нет","repeat_time":null,"day_of_week":null,"confidence":"high"}',
         "",
         "task_done — пользователь сообщает что уже выполнил какое-то дело:",
         '{"type":"task_done","task_hint":"ключевые слова названия задачи"}',
@@ -220,7 +217,7 @@ def build_system(tz_offset: int = 3) -> str:
         "ВАЖНО: 'отменил/отменила/отменили/сними/убери X' = task_cancel (задачу убирают, она НЕ выполнена), НЕ task_done!",
         "",
         "task — задача на Нексус (БЕЗ слов из Арканы!):",
-        '{"type":"task","title":"что сделать","category":"<из кат>","priority":"Срочно|Важно|Можно потом","deadline":"YYYY-MM-DDTHH:MM или null","reminder":"YYYY-MM-DDTHH:MM или null","repeat":"Нет|Ежедневно|Еженедельно|Ежемесячно","repeat_time":"HH:MM или null","day_of_week":"Пн|Вт|Ср|Чт|Пт|Сб|Вс или null","duration":"сырое упоминание длительности как в тексте (напр. «2 часа», «30 минут») или null","note":"сырые денежные/прочие детали задачи (напр. «оплата 1250 рублей») или null","confidence":"high если есть дата или repeat, low иначе"}',
+        '{"type":"task","title":"что сделать","category":"<из ' + task_cats + '>","priority":"Срочно|Важно|Можно потом","deadline":"YYYY-MM-DDTHH:MM или null","reminder":"YYYY-MM-DDTHH:MM или null","repeat":"Нет|Ежедневно|Еженедельно|Ежемесячно","repeat_time":"HH:MM или null","day_of_week":"Пн|Вт|Ср|Чт|Пт|Сб|Вс или null","duration":"сырое упоминание длительности как в тексте (напр. «2 часа», «30 минут») или null","note":"сырые денежные/прочие детали задачи (напр. «оплата 1250 рублей») или null","confidence":"high если есть дата или repeat, low иначе"}',
         "КРИТИЧНО про duration: если явно указана длительность встречи/дела («на 2 часа», «длительность 2 часа», «на полчаса») — положи СЫРОЙ текст длительности в поле duration (не считай минуты сама, это сделает отдельный парсер). Без явного упоминания длительности — duration=null.",
         "  'встреча с Х завтра в 17:30 длительность 2 часа' → duration=\"2 часа\"",
         "  'созвон в 15:00 на полчаса' → duration=\"полчаса\"",
@@ -248,7 +245,7 @@ def build_system(tz_offset: int = 3) -> str:
         "  🔴 Срочно: слова 'срочно/немедленно/сейчас/asap', дедлайн сегодня, деньги (оплата, долг, счёт, квартплата), документы (налоговая, паспорт, справка, заявление)",
         "  🟡 Важно: здоровье (врач, лекарства, анализы), работа, дедлайн скоро (не сегодня), продукты, обычные покупки, рутинные дела",
         "  ⚪ Можно потом: бытовые мелочи (выкинуть, убрать, погладить кота), развлечения (сериал, кино, игра), 'когда-нибудь', 'как-нибудь'",
-        "  🤖 Боты: разработка ботов, фичи, код, баги, IT. 'сделать списки покупок'→🤖 Боты (фича бота), 'пофиксить баг'→🤖 Боты, 'прикрутить голосовые'→🤖 Боты, 'добавить команду'→🤖 Боты",
+        "  Разработка: свои проекты, код, баги, фичи, IT. 'сделать списки покупок'→Разработка (фича бота), 'пофиксить баг'→Разработка.\n"
         "  📣 Личный бренд: посты в X и тгк, статьи, контент-план, закрепы, пиар. 'написать пост в X'→📣 Личный бренд, 'день очереди постов'→📣 Личный бренд",
         "Примеры: 'оплатить квартиру'→Срочно, 'сдать документы в налоговую'→Срочно, 'срочно позвонить маме'→Срочно, 'записаться к врачу'→Важно, 'купить сметану'→Важно, 'купить корм коту'→Важно, 'выкинуть салфетки'→Можно потом, 'погладить кота'→Можно потом, 'посмотреть сериал'→Можно потом",
         "",
@@ -341,13 +338,13 @@ def build_system(tz_offset: int = 3) -> str:
         "ПРАВИЛА:",
         "- ИСПРАВЛЯЙ ОПЕЧАТКИ во всех полях, включая title: 'олкгу'→'олегу', 'молко'→'молоко'",
         "- СЛЕНГ: энергосы/энерги/сигетки/сиги/бабки/бабосы/нал — это сленг, НЕ опечатки! Оставлять как есть в title, не исправлять.",
-        "- ЭНЕРГЕТИКИ/КОЛА → 🚬 Привычки: энергосы/энерги/адреналин/adrenaline/ред булл/редбулл/redbull/burn/кола/cola/pepsi/пепси/кент/kent/сигареты/сиги → category='🚬 Привычки'",
+        f"- ПРИВЫЧКИ → 🚬 Привычки: {categories.habit_words_text()} → category='🚬 Привычки' (только расходы и покупки; у задач этой категории нет)",
         "- ИМПУЛЬСИВНЫЕ → 🎲 Импульсивные: маркер 'импульсивно/спонтанно/сорвалась/сорвался/незапланированно' (тортик 800р импульсивно / купила платье 5к спонтанно) → category='🎲 Импульсивные'",
         "- ПРАКТИКА (Arcana) — только РАСХОД: услуги для СВОЕГО обучения (наставник 3к/курс таро 8к/расклад у мастера/обучение раскладам) → type='expense', category='🔮 Практика'.",
         "- ДОХОД ОТ ПРАКТИКИ → arcana_redirect (НЕ income!): 'заработала на раскладе 3к', 'клиент оплатил сеанс 2000', 'получила за ритуал', 'провела расклад за деньги' — это доход Арканы, он учитывается в кассе Арканы, а не в Нексусе. Отдавай {\"type\":\"arcana_redirect\",\"text\":\"...\"}.",
         "- РАСХОДНИКИ → 🕯️ Расходники: материалы для практики/быта (соль розовая 150р/травы для бани 400р/благовония 300р/восковые свечи 250р) — МАТЕРИАЛЫ, НЕ услуги → category='🕯️ Расходники'",
         "- КОТЫ/ЖИВОТНЫЕ → 🐾 Коты: погладить кота/покормить кота/кошачий корм/ветеринар/лоток/шерсть/когти/котик/кошка → category='🐾 Коты'",
-        "- ЛЮДИ → 👥 Люди: написать [имя]/позвонить [имя]/встретиться с [имя]/написать нюше/позвонить руслану/встретиться с аней → category='👥 Люди'",
+        "- ЛЮДИ (только задачи) → Люди: написать [имя]/позвонить [имя]/встретиться с [имя] → category='Люди'",
         "- source: нал/наличные/кэш/налик → '💵 Наличные'; бартер → '🔄 Бартер'; иначе '💳 Карта'",
         "- type task/expense/income/note: если в тексте есть явное слово ('заметка', 'расход', 'доход', 'задача') - это приоритет! Даже если есть ARCANA_KEYWORDS → определить точный тип БЕЗ redirection",
         "- type task/expense/income: если есть ключевое слово из ARCANA_KEYWORDS (ритуал, практика, расходники, клиент, сеанс...) И нет явного типа → НЕ task/expense/income, а arcana_redirect!",
@@ -428,41 +425,41 @@ def build_system(tz_offset: int = 3) -> str:
         "",
         "ПРИМЕР ОДНОРАЗОВЫЕ (БЕЗ 'каждый'):",
         "  Ввод: 'напомни в воскресенье в 19 часов зарядить наушники' (есть 'напомни'+время → REMINDER)",
-        '  Ответ: {"type":"task","title":"зарядить наушники","category":"🏠 Жильё","priority":"Можно потом","deadline":null,"reminder":"' + _next_weekday_iso("Вс") + 'T19:00","repeat":"Нет","repeat_time":null,"day_of_week":null,"confidence":"high"}',
+        '  Ответ: {"type":"task","title":"зарядить наушники","category":"Дом","priority":"Можно потом","deadline":null,"reminder":"' + _next_weekday_iso("Вс") + 'T19:00","repeat":"Нет","repeat_time":null,"day_of_week":null,"confidence":"high"}',
         "  Ввод: 'напомни написать Диме завтра в 9 вечера' (есть 'напомни'+время → REMINDER; 'завтра' здесь = tomorrow_iso выше — СЕГОДНЯ если сейчас ночь до 05:00, иначе реальное завтра)",
-        '  Ответ: {"type":"task","title":"написать Диме","category":"💳 Прочее","priority":"Важно","deadline":null,"reminder":"' + tomorrow_iso + 'T21:00","repeat":"Нет","repeat_time":null,"day_of_week":null,"confidence":"high"}',
+        '  Ответ: {"type":"task","title":"написать Диме","category":"Люди","priority":"Важно","deadline":null,"reminder":"' + tomorrow_iso + 'T21:00","repeat":"Нет","repeat_time":null,"day_of_week":null,"confidence":"high"}',
         "  Ввод: 'напомни в субботу в 11 утра поискать кольцо' (есть 'напомни'+время → REMINDER)",
-        '  Ответ: {"type":"task","title":"поискать кольцо","category":"💳 Прочее","priority":"Можно потом","deadline":null,"reminder":"' + _next_weekday_iso("Сб") + 'T11:00","repeat":"Нет","repeat_time":null,"day_of_week":null,"confidence":"high"}',
+        '  Ответ: {"type":"task","title":"поискать кольцо","category":"Прочее","priority":"Можно потом","deadline":null,"reminder":"' + _next_weekday_iso("Сб") + 'T11:00","repeat":"Нет","repeat_time":null,"day_of_week":null,"confidence":"high"}',
         "  Ввод: 'напомни в пятницу позвонить врачу' (БЕЗ времени → дата как deadline, reminder=null)",
-        '  Ответ: {"type":"task","title":"позвонить врачу","category":"🏥 Здоровье","priority":"Важно","deadline":"' + _next_weekday_iso("Пт") + '","reminder":null,"repeat":"Нет","repeat_time":null,"day_of_week":null,"confidence":"high"}',
+        '  Ответ: {"type":"task","title":"позвонить врачу","category":"Здоровье","priority":"Важно","deadline":"' + _next_weekday_iso("Пт") + '","reminder":null,"repeat":"Нет","repeat_time":null,"day_of_week":null,"confidence":"high"}',
         "  Ввод: 'позвонить маме в 18' (БЕЗ 'напомни', одно время → DEADLINE, reminder=null)",
-        '  Ответ: {"type":"task","title":"позвонить маме","category":"💳 Прочее","priority":"Важно","deadline":"' + today + 'T18:00","reminder":null,"repeat":"Нет","repeat_time":null,"day_of_week":null,"confidence":"high"}',
+        '  Ответ: {"type":"task","title":"позвонить маме","category":"Люди","priority":"Важно","deadline":"' + today + 'T18:00","reminder":null,"repeat":"Нет","repeat_time":null,"day_of_week":null,"confidence":"high"}',
         "  Ввод: 'встреча в 15 напомни в 13:40' (два времени → DEADLINE 15:00 + REMINDER 13:40)",
-        '  Ответ: {"type":"task","title":"встреча","category":"💳 Прочее","priority":"Важно","deadline":"' + today + 'T15:00","reminder":"' + today + 'T13:40","repeat":"Нет","repeat_time":null,"day_of_week":null,"confidence":"high"}',
+        '  Ответ: {"type":"task","title":"встреча","category":"Люди","priority":"Важно","deadline":"' + today + 'T15:00","reminder":"' + today + 'T13:40","repeat":"Нет","repeat_time":null,"day_of_week":null,"confidence":"high"}',
         "",
         "ПРИМЕР ЦИФРОВАЯ ДАТА В ЗАГОЛОВКЕ-СУЩЕСТВИТЕЛЬНОМ (дата НЕ уходит в title!):",
         "  Ввод: 'такси Стерлитамак — Бор 20.08 в 16:00' (title — не глагол, дата ДД.ММ приклеена в конце → всё равно DEADLINE, НЕ часть title)",
-        '  Ответ: {"type":"task","title":"такси Стерлитамак — Бор","category":"🚕 Транспорт","priority":"🟡 Важно","deadline":"' + _next_abs_date_iso(20, 8) + 'T16:00","reminder":null,"repeat":"Нет","repeat_time":null,"day_of_week":null,"confidence":"high"}',
+        '  Ответ: {"type":"task","title":"такси Стерлитамак — Бор","category":"Дорога и доставки","priority":"🟡 Важно","deadline":"' + _next_abs_date_iso(20, 8) + 'T16:00","reminder":null,"repeat":"Нет","repeat_time":null,"day_of_week":null,"confidence":"high"}',
         "  Ввод: 'поход к нотариусу 28.08 10:00 напомни 27.08 в 12' (две даты ДД.ММ, вторая с 'напомни' → DEADLINE 28.08 10:00 + REMINDER 27.08 12:00, обе даты вне title)",
-        '  Ответ: {"type":"task","title":"поход к нотариусу","category":"💳 Прочее","priority":"🟡 Важно","deadline":"' + _next_abs_date_iso(28, 8) + 'T10:00","reminder":"' + _next_abs_date_iso(27, 8) + 'T12:00","repeat":"Нет","repeat_time":null,"day_of_week":null,"confidence":"high"}',
+        '  Ответ: {"type":"task","title":"поход к нотариусу","category":"Документы и деньги","priority":"🟡 Важно","deadline":"' + _next_abs_date_iso(28, 8) + 'T10:00","reminder":"' + _next_abs_date_iso(27, 8) + 'T12:00","repeat":"Нет","repeat_time":null,"day_of_week":null,"confidence":"high"}',
         "",
         "ПРИМЕР ПОВТОРОВ (ЕСТЬ 'каждый/каждую/каждое'):",
         "  Ввод: 'погладить кота каждый день в 9'",
-        '  Ответ: {"type":"task","title":"погладить кота","category":"🐾 Коты","priority":"Можно потом","deadline":null,"repeat":"Ежедневно","repeat_time":"09:00","day_of_week":null,"confidence":"high"}',
+        '  Ответ: {"type":"task","title":"погладить кота","category":"Коты","priority":"Можно потом","deadline":null,"repeat":"Ежедневно","repeat_time":"09:00","day_of_week":null,"confidence":"high"}',
         "  Ввод: 'йога каждую пятницу в 18'",
-        '  Ответ: {"type":"task","title":"йога","category":"📚 Хобби/Учеба","priority":"Важно","deadline":null,"repeat":"Еженедельно","repeat_time":"18:00","day_of_week":"Пт","confidence":"high"}',
+        '  Ответ: {"type":"task","title":"йога","category":"Хобби и учёба","priority":"Важно","deadline":null,"repeat":"Еженедельно","repeat_time":"18:00","day_of_week":"Пт","confidence":"high"}',
         "  Ввод: 'каждое утро пить воду'",
-        '  Ответ: {"type":"task","title":"пить воду","category":"🏥 Здоровье","priority":"Важно","deadline":null,"repeat":"Ежедневно","repeat_time":"09:00","day_of_week":null,"confidence":"low"}',
+        '  Ответ: {"type":"task","title":"пить воду","category":"Здоровье","priority":"Важно","deadline":null,"repeat":"Ежедневно","repeat_time":"09:00","day_of_week":null,"confidence":"low"}',
         "  Ввод: 'платить за аренду раз в месяц'",
-        '  Ответ: {"type":"task","title":"платить за аренду","category":"🏠 Жильё","priority":"Срочно","deadline":null,"repeat":"Ежемесячно","repeat_time":null,"day_of_week":null,"confidence":"low"}',
+        '  Ответ: {"type":"task","title":"платить за аренду","category":"Дом","priority":"Срочно","deadline":null,"repeat":"Ежемесячно","repeat_time":null,"day_of_week":null,"confidence":"low"}',
         "",
         "ПРИМЕР КАЖДЫЕ N ДНЕЙ:",
         "  Ввод: 'менять воду коту каждые два дня в 17'",
-        '  Ответ: {"type":"task","title":"менять воду коту","category":"🐾 Коты","priority":"Можно потом","deadline":null,"repeat":"Ежедневно","repeat_time":"17:00|every_2d","day_of_week":null,"confidence":"high"}',
+        '  Ответ: {"type":"task","title":"менять воду коту","category":"Коты","priority":"Можно потом","deadline":null,"repeat":"Ежедневно","repeat_time":"17:00|every_2d","day_of_week":null,"confidence":"high"}',
         "  Ввод: 'каждые 3 дня чистить лоток'",
-        '  Ответ: {"type":"task","title":"чистить лоток","category":"🐾 Коты","priority":"Можно потом","deadline":null,"repeat":"Ежедневно","repeat_time":"09:00|every_3d","day_of_week":null,"confidence":"high"}',
+        '  Ответ: {"type":"task","title":"чистить лоток","category":"Коты","priority":"Можно потом","deadline":null,"repeat":"Ежедневно","repeat_time":"09:00|every_3d","day_of_week":null,"confidence":"high"}',
         "  Ввод: 'раз в 5 дней напомни полить цветы в 10'",
-        '  Ответ: {"type":"task","title":"полить цветы","category":"🏠 Жильё","priority":"Можно потом","deadline":null,"repeat":"Ежедневно","repeat_time":"10:00|every_5d","day_of_week":null,"confidence":"high"}',
+        '  Ответ: {"type":"task","title":"полить цветы","category":"Дом","priority":"Можно потом","deadline":null,"repeat":"Ежедневно","repeat_time":"10:00|every_5d","day_of_week":null,"confidence":"high"}',
         "",
         "ПРИМЕР ARCANA_REDIRECT:",
         "  Ввод: 'провести ритуал защиты'",
@@ -752,26 +749,24 @@ _MEMORY_SEARCH_RE = re.compile(
     re.IGNORECASE,
 )
 
-_TASK_CATS = ["🐾 Коты", "🏠 Жильё", "🚬 Привычки", "🍜 Продукты",
-              "🍱 Кафе/Доставка", "🚕 Транспорт", "💅 Бьюти", "👗 Гардероб",
-              "💻 Подписки", "🏥 Здоровье", "📚 Хобби/Учеба", "🤖 Боты", "📣 Личный бренд", "💳 Прочее"]
+_TASK_CATS = categories.task_names()
 
 _CATEGORY_SYSTEM = (
     "Определи категорию задачи из списка ниже. "
     "Отвечай ТОЛЬКО одним значением из списка, без пояснений.\n"
     "Категории: " + ", ".join(_TASK_CATS) + "\n"
-    "Примеры:\n"
-    "  'купить purina' → 🐾 Коты\n"
-    "  'купить хлеб молоко' → 🍜 Продукты\n"
-    "  'купить шампунь' → 💅 Бьюти\n"
-    "  'купить корм коту' → 🐾 Коты\n"
-    "  'купить кофе' → 🍜 Продукты\n"
-    "  'купить кроссовки' → 👗 Гардероб\n"
-    "  'сделать списки покупок' → 🤖 Боты\n"
-    "  'пофиксить баг с категориями' → 🤖 Боты\n"
-    "  'прикрутить голосовые' → 🤖 Боты\n"
-    "  'написать пост в X' → 📣 Личный бренд\n"
-    "  'закреп в тгк' → 📣 Личный бренд"
+    "Что куда:\n"
+    + "".join(f"  {c.name}: {c.hint}\n" for c in categories.of(categories.TASKS) if c.hint)
+    + "Примеры:\n"
+    "  'купить purina' → Коты\n"
+    "  'купить хлеб молоко' → Дом\n"
+    "  'купить шампунь' → Ателье\n"
+    "  'записаться на маникюр' → Ателье\n"
+    "  'пофиксить баг в своём боте' → Разработка\n"
+    "  'доделать отчёт заказчику' → Работа\n"
+    "  'записаться к дерматологу' → Здоровье\n"
+    "  'перевести долг' → Документы и деньги\n"
+    "  'написать пост в X' → Личный бренд"
 )
 
 
@@ -785,13 +780,17 @@ async def _haiku_task_category(title: str) -> str:
             role="parse",
             temperature=0,
         )
-        raw = raw.strip()
-        for cat in _TASK_CATS:
-            if cat in raw or cat.split(" ", 1)[-1].lower() in raw.lower():
+        raw = categories.fold(raw)
+        for cat in sorted(_TASK_CATS, key=len, reverse=True):
+            if categories.fold(cat) in raw:
                 return cat
+        found = categories.find(raw, categories.TASKS)  # модель ответила прежним названием
+        if found:
+            return found.name
+        categories.count_unknown("tasks")
     except Exception as e:
         logger.error("_haiku_task_category: %s", e)
-    return "💳 Прочее"
+    return categories.get("other").name
 
 _TZ_RE = re.compile(
     r"(utc\s*[+-]\d+"

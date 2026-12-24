@@ -18,13 +18,13 @@ async def test_unknown_task_category_is_not_reported_as_saved():
     assert "Категория" not in applied
     saved.assert_not_awaited()
     message = ru.reply_head(applied) + await ru.format_applied(applied)
-    assert "Дополнено" not in message and "абракадабра" in message and "💳 Прочее" in message
+    assert "Дополнено" not in message and "абракадабра" in message and "Прочее" in message
 
 
 async def test_a_known_category_is_saved_under_its_full_name():
     applied, saved = await _apply("task", {"category": "коты"})
-    assert applied["Категория"] == "🐾 Коты"
-    assert saved.await_args.args[1]["Категория"] == {"select": {"name": "🐾 Коты"}}
+    assert applied["Категория"] == "Коты"
+    assert saved.await_args.args[1]["Категория"] == {"select": {"name": "Коты"}}
     assert (ru.reply_head(applied) + await ru.format_applied(applied)).startswith("✏️ Дополнено:")
 
 

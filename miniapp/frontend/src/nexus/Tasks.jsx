@@ -1,5 +1,5 @@
 // Nexus: tasks tab.
-import { plain } from '../shell/logic.js'
+import { catName } from '../shell/logic.js'
 import { Icon } from '../shell/Brain.jsx'
 import { categoryIcon } from "./categoryIcons.js";
 import { useEffect, useState } from "react";
@@ -107,7 +107,7 @@ export function NxTasks({ s, openTask, taskClosedSig }) {
                 </span>
               )}
               {t.rpt && <span>{t.rpt}</span>}
-              {t.cat && <CategoryMark name={plain(t.cat)} />}
+              {t.cat && <CategoryMark name={catName(t.cat)} />}
               {t.status === "done" && <span>✓ сделано</span>}
               {t.status === "cancelled" && <span>✕ отменено</span>}
               {t.doneToday && t.status !== "done" && (

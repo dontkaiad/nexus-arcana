@@ -7,6 +7,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import func, select
 
+from core import categories
 from core.config import EXPENSE_CATEGORIES, INCOME_CATEGORIES
 from core.list_manager import LIST_CATEGORIES
 from core.user_manager import get_user_id
@@ -27,15 +28,16 @@ def _task_categories_sync() -> list:
     return [r[0] for r in rows]
 
 
-# categories that exist for money only: a task is not offered them (one already set is still shown)
-_MONEY_ONLY = ("Зарплата", "Подписки")
+def _for_tasks(code: str) -> bool:
+    """Денежные и списочные категории задаче не предлагаются (уже стоящая всё равно показывается)."""
+    return categories.find(code) is None or categories.find(code, categories.TASKS) is not None
 
 
 def _offered_and_frequent(user_id: str) -> tuple[list, list]:
-    """Task categories without the money-only ones, and up to four of them the owner's tasks use most."""
+    """Task categories, and up to four of them the owner's tasks use most."""
     from nexus.repos.pg_tasks_repo import get_engine
     from nexus.repos.tasks_tables import task_category, tasks
-    offered = [c for c in _task_categories_sync() if not c.endswith(_MONEY_ONLY)]
+    offered = [c for c in _task_categories_sync() if _for_tasks(c)]
     if not user_id:
         return offered, []
     query = (select(task_category.c.code).join(tasks, tasks.c.category_id == task_category.c.id)

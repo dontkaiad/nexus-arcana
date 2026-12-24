@@ -6,7 +6,7 @@ import { useApi } from '../hooks/useApi'
 import { useUndone } from '../data/undo.js'
 import { notify } from '../data/notice.js'
 import { formatRub } from '../adapters'
-import { plain } from '../shell/logic.js'
+import { catName } from '../shell/logic.js'
 
 const PRIOS = [['🔴', 'Срочно'], ['🟡', 'Важно'], ['⚪', 'Потом']]
 
@@ -94,7 +94,7 @@ export function ThingCard({ item, kind, onSaved, onGone }) {
   const offered = cats?.categories || []
   const front = [...new Set([now.category, ...(cats?.frequent || offered).slice(0, 4)].filter(Boolean))]
   const others = offered.filter((c) => !front.includes(c))
-  const tile = (c) => [c, plain(c)]
+  const tile = (c) => [c, catName(c)]
 
   // [filled, line]: a filled line stands in the card, an empty one under «Ещё»
   const lines = [

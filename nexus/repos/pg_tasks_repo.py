@@ -10,6 +10,7 @@ from typing import Dict, List, Optional
 from sqlalchemy import func, or_, select, text
 from sqlalchemy.engine import Engine
 
+from core import categories
 from core.tz_display import explicit_offset, reinterpret
 from nexus.repos.tasks_tables import (
     tasks, task_status, task_repeat, task_day_of_week,
@@ -98,34 +99,36 @@ def _ensure_lookups() -> None:
         _load_lookups_sync()
 
 
-def _match(cache: Dict[str, int], raw: Optional[str], default: Optional[str] = None) -> Optional[int]:
-    """Fuzzy match raw string to a lookup id. Checks exact then substring."""
-    if not raw:
-        if default:
-            return cache.get(default)
-        return None
-    if raw in cache:
-        return cache[raw]
-    raw_low = raw.lower()
-    for code, cid in cache.items():
-        if raw_low in code.lower() or code.lower() in raw_low:
-            return cid
-    if default:
-        return cache.get(default)
-    return None
-
-
 def _match_code(cache: Dict[str, int], raw: Optional[str], default: Optional[str] = None) -> Optional[str]:
-    """Return the canonical code string matched from raw."""
+    """Return the canonical code string matched from raw.
+
+    Категории сравниваются по смыслу (`core.categories`): эмодзи, ё/е и прежнее название не мешают, а незнакомая
+    уходит в `default` не молча — со счётчиком в журнале.
+    """
+    is_category = cache is _category_id
+    if default is not None and is_category:
+        default = categories.match_code(cache, default)
     if not raw:
         return default
     if raw in cache:
         return raw
+    if is_category:
+        found = categories.match_code(cache, raw)
+        if found:
+            return found
     raw_low = raw.lower()
     for code in cache:
         if raw_low in code.lower() or code.lower() in raw_low:
             return code
+    if is_category:
+        categories.count_unknown(categories.TASKS)
     return default
+
+
+def _match(cache: Dict[str, int], raw: Optional[str], default: Optional[str] = None) -> Optional[int]:
+    """Fuzzy match raw string to a lookup id."""
+    code = _match_code(cache, raw, default)
+    return cache.get(code) if code else None
 
 
 # ── Notion-format prop extractors (used by write side: set_props / create) ────

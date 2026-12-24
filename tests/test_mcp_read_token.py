@@ -261,7 +261,7 @@ def db_tasks(monkeypatch):
         sid = c.execute(select(task_status.c.id).where(task_status.c.code == "Not started")).scalar()
         cats = {code: cid for cid, code in c.execute(select(task_category.c.id, task_category.c.code))}
         for title, cat in (("Закупка свечей СКРЫТО", "🕯️ Расходники"), ("Подготовить ритуал СКРЫТО", "🔮 Практика"),
-                           ("Запись к врачу", "🏥 Здоровье"), ("Прочее дело", "💳 Прочее")):
+                           ("Запись к врачу", "Здоровье"), ("Прочее дело", "Прочее")):
             c.execute(insert(tasks_table).values(title=title, status_id=sid, category_id=cats[cat], user_id=mark))
     monkeypatch.setattr(tasks_route, "_tasks_repo", PgTasksRepo())
     monkeypatch.setattr(tasks_route, "get_user_id", AsyncMock(return_value=mark))

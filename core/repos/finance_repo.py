@@ -17,6 +17,7 @@ import logging
 from dataclasses import dataclass
 from typing import List, Optional
 
+from core import categories
 from core.repos.pg_finance_repo import (
     BudgetEntry,
     BARTER_SOURCE,
@@ -97,7 +98,7 @@ class FinanceRepo:
             )
         return await _nexus_repo.add_entry(
             description=description, amount=float(amount),
-            category=category, type_=type_, source=source,
+            category=categories.checked(category, categories.FINANCE), type_=type_, source=source,
             date_iso=date, user_id=user_id,
         )
 
@@ -165,6 +166,8 @@ class FinanceRepo:
         else:
             return False
 
+        if "category" in kw:                   # деньги Арканы (arcana_pnl) пишутся в ту же ветку ниже
+            kw["category"] = categories.checked(kw["category"], categories.FINANCE)
         try:
             ok = await _nexus_repo.update(page_id, **kw)
             if not ok:

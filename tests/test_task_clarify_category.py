@@ -65,7 +65,7 @@ async def test_screenshot_bug_matches_prochee_not_whole_sentence():
         assert handled is True
         assert calls, "set_props должен быть вызван — категория распозналась"
         _, props = calls[-1]
-        assert props["Категория"]["select"]["name"] == "💳 Прочее"
+        assert props["Категория"]["select"]["name"] == "Прочее"
         # ни в коем случае не всё предложение
         assert "доставка посылки" not in props["Категория"]["select"]["name"]
     finally:
@@ -90,7 +90,7 @@ async def test_clean_category_value_matches():
 
         assert handled is True
         _, props = calls[-1]
-        assert props["Категория"]["select"]["name"] == "🐾 Коты"
+        assert props["Категория"]["select"]["name"] == "Коты"
     finally:
         tasks._last_task_del(uid)
 
