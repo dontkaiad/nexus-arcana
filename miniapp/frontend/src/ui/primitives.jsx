@@ -116,8 +116,8 @@ export const Empty = ({ s, text, chill, emoji, title }) => {
 };
 
 export const ErrorBox = ({ s, error, refetch }) => (
-  <div className="glass accent-l" style={{ "--accent": "var(--nx-red)", padding: "14px 16px" }}>
-    <div style={{ fontFamily: "var(--f-display)", fontStyle: "italic", fontSize: 18, fontWeight: 500, color: "var(--nx-red)", marginBottom: 6 }}>
+  <div className="glass accent-l" style={{ "--accent": s.red, padding: "14px 16px" }}>
+    <div style={{ fontFamily: "var(--f-display)", fontStyle: "italic", fontSize: 18, fontWeight: 500, color: s.red, marginBottom: 6 }}>
       Ошибка загрузки
     </div>
     <div style={{ fontSize: 13, opacity: 0.7, marginBottom: 12, wordBreak: "break-word" }}>

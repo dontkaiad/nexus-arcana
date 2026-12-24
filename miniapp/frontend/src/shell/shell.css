@@ -278,3 +278,49 @@
 
 /* a line icon standing in text, where a decorative emoji used to be */
 .app-shell svg.ico, .sky-window svg.ico, .sheet svg.ico { width: 1.05em; height: 1.05em; vertical-align: -.16em; }
+
+/* lists (#491): chips, one card of rows, the opened thing beside it on the computer */
+.itemlist { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; align-content: start; }
+.itemlist .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.app-shell .itemlist .chip[aria-pressed=true] { background: var(--acc); color: var(--on); box-shadow: none; }
+.app-shell .itemlist .chip.more { margin-top: 6px; }
+.itemlist .ck { margin: 0 2px 0 -8px; }
+.itemlist .empty { margin: 0; }
+.split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+.desk .itemlist > .card { padding: 4px 16px 10px; }
+
+/* the opened thing: lines that edit on press */
+.app-shell .thing .line, .task-card.thing .line { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; width: 100%; min-height: 44px; padding: 6px 0; border-radius: 0; box-shadow: 0 1px 0 var(--line); text-align: left; }
+.thing .line span { overflow-wrap: anywhere; font-size: 17.5px; font-weight: 500; min-height: 22px; }
+.thing .line input, .thing .line textarea { font: inherit; font-size: 17px; color: var(--ink); width: 100%; box-sizing: border-box; padding: 8px 10px; border: 0; border-radius: 12px; background: rgba(var(--g), .7); box-shadow: inset 0 0 0 1px var(--line); resize: vertical; }
+.thing .line.date { position: relative; }
+.thing .line.date input { position: absolute; inset: 0; opacity: 0; }
+.thing .line.date .chip { position: relative; justify-self: start; }
+
+/* phone: one title row, tabs and categories each in one scrolling row (#491) */
+.app-shell .app-header .back-arrow { pointer-events: auto; flex: none; width: 44px; height: 44px; margin-left: -12px; text-align: center; font-size: 30px; line-height: 1; color: #fff; }
+@media (max-width: 1099px) {
+  .app-shell .app-header.short { height: calc(72px + env(safe-area-inset-top)); }
+  .app-header.short h1 { font-size: 32px; }
+  .app-header.short h1 > span { line-height: 1.3; }          /* the box cuts long names, not the tails of the letters */
+  .app-shell .tabrow { flex-wrap: nowrap !important; overflow-x: auto; scrollbar-width: none; flex: none; }
+  .app-shell .tabrow::-webkit-scrollbar { display: none; }
+  .app-shell .tabrow > * { flex: none; }
+}
+/* computer: the opened thing stands above the water and scrolls by itself */
+.app-shell .desk .split > .glass.card.panel { position: sticky; top: 0; max-height: calc(100vh - var(--water, 135px) - 335px); min-height: 280px; overflow-y: auto; display: block; }
+.desk .split .task-card { gap: 8px; }
+.itemlist .dr .grow { display: grid; justify-items: start; }
+.app-shell .itemlist .name, .app-shell .itemlist .sub { width: 100%; text-align: left; }
+.app-shell .itemlist .name { min-height: 30px; }
+.app-shell .itemlist .rename { width: 100%; box-sizing: border-box; font: 500 18px var(--f-body); color: var(--ink); padding: 6px 10px; border: 0; border-radius: 12px; background: rgba(var(--g), .7); box-shadow: inset 0 0 0 1px var(--line); }
+.app-shell .itemlist .open { width: 44px; height: 44px; flex: none; margin-right: -8px; text-align: center; font-size: 24px; line-height: 1; color: var(--soft); }
+.app-shell .cat-head { display: flex; align-items: center; gap: 10px; margin: 0; padding: 14px 0 6px; font: 600 15px var(--f-body); color: var(--soft); border-bottom: 1px solid var(--line); }
+.cat-head svg { width: 24px; height: 24px; flex: none; color: var(--acc); }
+/* computer: the groups stand in two columns; with a thing open beside them, in one */
+.desk .itemlist .groups { columns: 2; column-gap: 32px; }
+.desk .itemlist .groups > * { break-inside: avoid; }
+.desk .split .itemlist .groups { columns: 1; }
+/* the name is the card's first line, a heading would say it twice: only the cross stays, in the corner */
+.desk .split > .panel > .top { position: absolute; top: 10px; right: 12px; margin: 0; z-index: 1; }
+.desk .split > .panel > .top h2 { display: none; }

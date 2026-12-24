@@ -1890,6 +1890,7 @@ class ListItemPatchBody(BaseModel):
 
 
 @router.patch("/lists/{item_id}")
+@undoable("list")
 async def list_patch(
     item_id: str,
     body: ListItemPatchBody,

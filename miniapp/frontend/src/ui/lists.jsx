@@ -1,29 +1,26 @@
 // List parts used by the Nexus lists and the Arcana inventory.
-import { useEffect, useState } from "react";
+import { useContext, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { formatRub } from "../adapters";
 import { apiGet, apiPatch, apiPost } from "../api";
-import { Search } from "lucide-react";
+import { Search, X } from "lucide-react";
 import { B, fs } from "../theme.js";
 import { Chk, Glass, PillSelect } from "./primitives.jsx";
 import { Input, SubmitBtn } from "./forms.jsx";
 import { notify } from "../data/notice.js";
+import { TitleSlot } from "../shell/titleSlot.js";
 
-// sitterMode: "show" (покупки/чеклист: 🐾 показывать) | "hide" (инвентарь Nexus: 🙈 скрыть) | undefined (экраны Arcana: переключателя нет,
-// у них другая таблица, id не совпадают с nexus_lists).
-export function ListItemSheet({ s, item, isInv, onDone, sitterMode }) {
+// The edit form of the Arcana screens (arcana_inventory). Nexus things open in nexus/ThingCard.jsx.
+export function ListItemSheet({ s, item, isInv, onDone }) {
   const [name, setName] = useState(item.name || "");
   const [cat, setCat] = useState(item.catFull || "");
   const [note, setNote] = useState(item.note || "");
-  const [location, setLocation] = useState(item.location || "");
   const [store, setStore] = useState(item.source || "");
   const [pricePlan, setPricePlan] = useState(item.pricePlan ? String(Math.round(item.pricePlan)) : "");
   const [prio, setPrio] = useState((item.priority || "").split(" ")[0] || "—");
   const [qty, setQty] = useState(item.qty != null ? String(item.qty) : "");
   const [expires, setExpires] = useState((item.expires || "").slice(0, 10));
   const [recurring, setRecurring] = useState(!!item.recurring);
-  const [forSitter, setForSitter] = useState(!!item.forSitter);
-  const [sitterHidden, setSitterHidden] = useState(!!item.sitterHidden);
   const [cats, setCats] = useState([]);
   const [busy, setBusy] = useState(null);
   const [err, setErr] = useState("");
@@ -52,7 +49,6 @@ export function ListItemSheet({ s, item, isInv, onDone, sitterMode }) {
       expires: expires || "",
       recurring,
     };
-    if (sitterMode === "hide") body.location = location.trim();
     if (!isInv) {
       body.store = store;
       body.price_plan = pricePlan ? parseInt(pricePlan.replace(/\s/g, ""), 10) : 0;
@@ -64,26 +60,6 @@ export function ListItemSheet({ s, item, isInv, onDone, sitterMode }) {
     } catch (e) {
       setErr(e.message || "не получилось");
     } finally { setBusy(null); }
-  };
-
-  // «Для ситтера»: пометка ставится сразу (не ждёт «Сохранить»), при ошибке возвращаем прежнее значение.
-  const toggleSitter = async (next) => {
-    if (busy) return;
-    setForSitter(next); setErr("");
-    try {
-      await apiPost(`/api/lists/${item.id}/sitter`, { for_sitter: next });
-    } catch (e) {
-      setForSitter(!next); setErr(e.message || "не получилось");
-    }
-  };
-  const toggleHidden = async (next) => {
-    if (busy) return;
-    setSitterHidden(next); setErr("");
-    try {
-      await apiPost(`/api/lists/${item.id}/sitter-hidden`, { hidden: next });
-    } catch (e) {
-      setSitterHidden(!next); setErr(e.message || "не получилось");
-    }
   };
 
   const remove = async () => {
@@ -133,13 +109,6 @@ export function ListItemSheet({ s, item, isInv, onDone, sitterMode }) {
         </div>
       </div>
 
-      {sitterMode === "hide" && (
-        <>
-          <div style={{ fontSize: fs(11), color: s.tS }}>Где лежит (увидит ситтер)</div>
-          <Input s={s} value={location} onChange={setLocation} placeholder="напр. верхний ящик комода" />
-        </>
-      )}
-
       <div style={{ fontSize: fs(11), color: s.tS }}>Заметка</div>
       <textarea
         value={note}
@@ -157,19 +126,6 @@ export function ListItemSheet({ s, item, isInv, onDone, sitterMode }) {
         <input type="checkbox" checked={recurring} onChange={(e) => setRecurring(e.target.checked)} />
         Повторяющаяся
       </label>
-
-      {sitterMode === "show" && (
-        <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: fs(12), color: s.text, cursor: "pointer" }}>
-          <input type="checkbox" checked={forSitter} onChange={(e) => toggleSitter(e.target.checked)} />
-          Показывать ситтеру
-        </label>
-      )}
-      {sitterMode === "hide" && (
-        <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: fs(12), color: s.text, cursor: "pointer" }}>
-          <input type="checkbox" checked={sitterHidden} onChange={(e) => toggleHidden(e.target.checked)} />
-          Скрыть от ситтера
-        </label>
-      )}
 
       {err && <div style={{ fontSize: fs(12), color: s.red }}>{err}</div>}
 
@@ -253,7 +209,17 @@ export function BuyItemRow({ s, item: x, onToggle, onEdit }) {
 }
 
 export function SearchInput({ s, value, onChange, placeholder }) {
-  return (
+  const slot = useContext(TitleSlot);
+  const [open, setOpen] = useState(false);
+  const shown = !slot || open || !!value;
+  const button = slot && createPortal(
+    <button type="button" className="title-act" aria-label={placeholder} aria-pressed={shown}
+      onClick={() => { setOpen(!shown); if (shown) onChange(""); }}>
+      {shown ? <X size={fs(19)} /> : <Search size={fs(19)} />}
+    </button>, slot);
+  if (!shown) return button;
+  return (<>
+    {button}
     <div
       style={{
         display: "flex",
@@ -267,6 +233,7 @@ export function SearchInput({ s, value, onChange, placeholder }) {
     >
       <Search size={fs(14)} color={s.tS} />
       <input
+        autoFocus={!!slot}
         value={value}
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder}
@@ -281,7 +248,7 @@ export function SearchInput({ s, value, onChange, placeholder }) {
         }}
       />
     </div>
-  );
+  </>);
 }
 
 export function ChecklistAddSheet({ s, group, onClose, onAdded }) {

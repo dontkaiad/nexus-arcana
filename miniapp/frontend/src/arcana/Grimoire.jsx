@@ -293,7 +293,7 @@ export function ArGrimoire({ s, openGrimoire }) {
     <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
       <div className="page-title">Гримуар</div>
       <SearchInput s={s} value={q} onChange={setQ} placeholder="Поиск в гримуаре" />
-      <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+      <div className="tabrow" style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
         {cats.map((c) => (
           <Pill key={c.name} s={s} active={cat === c.name} onClick={() => setCat(c.name)}>
             {c.name === "all" ? "Все" : c.name} · {c.count}

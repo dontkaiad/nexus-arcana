@@ -13,16 +13,17 @@ export function StreakIcon({ filled }) {
   )
 }
 
-export function Header({ night, title, sub, emblem, weather, streak, onStreak, children }) {
+export function Header({ night, title, sub, emblem, weather, streak, onStreak, onBack, backLabel, children }) {
   const w = emblem && weather && !weather.error ? weather : null
   return (
     <>
       <h1>
+        {onBack && <button type="button" className="back-arrow" onClick={onBack} aria-label={backLabel}>‹</button>}
         {emblem && <i className="emblem" aria-hidden="true" dangerouslySetInnerHTML={{ __html: night ? EMBLEM_NIGHT : EMBLEM_DAY }} />}
         <span>{title}</span>
         {children}
       </h1>
-      <div className="meta">
+      {(sub || w || streak) && <div className="meta">
         <div className="when">
           <p>{sub}</p>
           {w && <p className="weather">{[cityName(w.city), degrees(w.temp), String(w.description || '').toLowerCase()].filter(Boolean).join(', ')}</p>}
@@ -32,7 +33,7 @@ export function Header({ night, title, sub, emblem, weather, streak, onStreak, c
             <StreakIcon filled={streak.today} />{streak.current}
           </button>
         )}
-      </div>
+      </div>}
     </>
   )
 }

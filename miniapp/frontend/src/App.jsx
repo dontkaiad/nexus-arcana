@@ -32,6 +32,7 @@ import { LABELS, SECTIONS } from "./shell/registry.jsx";
 import { parseLine } from "./shell/logic.js";
 import { useNav } from "./shell/nav.js";
 import { useWide } from "./shell/useWide.js";
+import { TitleSlot } from "./shell/titleSlot.js";
 
 // Единый вход на всю инфраструктуру: core.heylark.dev должен требовать
 // логин так же, как остальные *.heylark.dev. Внутри настоящего Telegram
@@ -311,7 +312,7 @@ function AppShell() {
   // a section that breaks takes down only itself
   const sectionScreen = current && (
     <ErrorBoundary section label={current.key} key={`${mode}-${current.key}`} onRetry={forgetUnused}>
-      <div className="section-body"><Draw render={current.render} ctx={ctx} /></div>
+      <TitleSlot.Provider value={wide ? null : titleSlot}><div className="section-body"><Draw render={current.render} ctx={ctx} /></div></TitleSlot.Provider>
     </ErrorBoundary>
   );
 
@@ -360,7 +361,6 @@ function AppShell() {
   } else if (current) {
     screen = (
       <>
-        <button type="button" className="back" onClick={back}>← {isN ? "Практика" : "Мозг"}</button>
         {sectionScreen}
       </>
     );
@@ -382,9 +382,10 @@ function AppShell() {
 
       <div className="app-shell">
         <div ref={scrollRef} className="app-scroll" tabIndex={-1}>
-          <header ref={headerRef} className="app-header">
+          <header ref={headerRef} className={`app-header${!wide && current ? " short" : ""}`}>
             <Header night={isN} title={title} emblem={emblem}
-              sub={emblem ? day?.label : phoneSub} weather={weather}
+              sub={emblem ? day?.label : current ? null : phoneSub} weather={weather}
+              onBack={!wide && current ? back : null} backLabel={`Назад: ${isN ? "Практика" : "Мозг"}`}
               streak={emblem && !isN ? day?.streak : null} onStreak={() => setStreakOpen(true)}>
               {!wide && current && <span ref={setTitleSlot} className="title-slot" />}
               {(offline.queued > 0 || !offline.online) && (
