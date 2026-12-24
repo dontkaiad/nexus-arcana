@@ -19,7 +19,7 @@
   "is_current": 2
  },
  "core/classifier.py": {
-  "category": 60,
+  "category": 58,
   "scope": 2
  },
  "core/data_export.py": {
@@ -52,7 +52,7 @@
  "core/memory.py": {
   "cat_block": 4,
   "cat_id": 16,
-  "category": 89,
+  "category": 90,
   "is_archived": 1,
   "is_current": 8,
   "person_id": 22,
