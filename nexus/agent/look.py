@@ -18,7 +18,7 @@ def _client(user_id: str, name: str) -> Any:
     from core.repos import pg_client_links, pg_people_repo
     people, _offered = pg_people_repo.resolve_mention(user_id, name)
     linked = pg_client_links.clients_by_person(user_id, [p["id"] for p in people])
-    out = [{"from": "из Арканы", "person": p["name"], "relation": p.get("relation") or "",
+    out = [{"from": "из Арканы", "card": p["id"], "person": p["name"], "relation": p.get("relation") or "",
             **client_side(user_id, linked[p["id"]])} for p in people if p["id"] in linked]
     return out or "стороны клиента нет"
 
@@ -37,6 +37,10 @@ async def _open(user_id: str, name: str, args: Dict[str, Any]) -> Any:
     return await asyncio.to_thread(place.open, user_id, *words)
 
 
+FAILED = "сейчас не могу посмотреть"
+CUT = " …обрезано, это не всё"
+
+
 async def run(user_id: str, name: str, args: Dict[str, Any], *, cap: int) -> str:
     """The result of a look as text for the model. A failure says «cannot look», never «there is nothing»."""
     try:
@@ -45,8 +49,10 @@ async def run(user_id: str, name: str, args: Dict[str, Any], *, cap: int) -> str
         out = e.detail
     except Exception as e:  # noqa: BLE001 — only the class: the text of an error may carry her words
         logger.warning("look %s failed (%s)", name, type(e).__name__)
-        out = "сейчас не могу посмотреть"
+        out = FAILED
     if out == []:
         out = "ничего не нашлось"
     text = out if isinstance(out, str) else json.dumps(out, ensure_ascii=False, default=str)
-    return text[:cap]
+    if args.get("place") == "limits" or len(text) <= cap:      # an allergy is never lost to a ceiling
+        return text
+    return text[:max(0, cap - len(CUT))] + CUT

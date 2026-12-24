@@ -34,19 +34,28 @@ async def _memory(user_id: str, shelf: str, about: str, query: str) -> Any:
     return await _search(user_id, about=about or None, query=query or None)
 
 
+def _texts(user_id: str, subject: memory_shelf.Subject, topics: tuple = ()) -> list:
+    return [f.text for f in memory_shelf.read(user_id, subject, scope(), topics=topics).facts]
+
+
 async def _people(user_id: str, shelf: str, about: str, query: str) -> Any:
+    """One block per card, each with its number: namesakes stay apart, and the client side is told by the same number."""
     name = about or query
     if not name:
         return [f"{p['name']} ({p['role']})" if p["role"] else p["name"]
                 for p in memory_shelf.count_map(user_id, scope())["people"]] or "никого не записано"
-    got = await _search(user_id, about=name, topic=shelf or None)
     from core.repos import pg_client_links, pg_people_repo
-    people, _offered = pg_people_repo.resolve_mention(user_id, name)
+    people, offered = pg_people_repo.resolve_mention(user_id, name)
+    people = people or offered
     linked = pg_client_links.clients_by_person(user_id, [p["id"] for p in people])
-    if linked:                                   # a mark only: what is there is opened by look_client
-        marked = [p["name"] for p in people if p["id"] in linked]
-        got = {"found": got, "есть сторона клиента (look_client)": marked}
-    return got
+    out = []
+    for p in people:
+        block = {"card": p["id"], "person": p["name"], "relation": p.get("relation") or "",
+                 "facts": _texts(user_id, memory_shelf.Subject("person", p["id"]))}
+        if p["id"] in linked:                    # a mark only: what is there is opened by look_client
+            block["есть сторона клиента"] = "look_client"
+        out.append(block)
+    return out or "такого человека не записано"
 
 
 async def _cats(user_id: str, shelf: str, about: str, query: str) -> Any:
@@ -58,17 +67,17 @@ async def _cats(user_id: str, shelf: str, about: str, query: str) -> Any:
 
 
 async def _limits(user_id: str, shelf: str, about: str, query: str) -> Any:
-    """Allergies and bans: hers, or of the person or cat named."""
+    """Allergies and bans: hers, or of every person or cat of that name. Texts only, so that they are never cut."""
     if about.lower() in SELF:
         data = memory_bootstrap.build(user_id, scope())
         return [f["text"] for b in data["restrictions"] for f in b["facts"]] or "запретов не записано"
-    out = {}
-    for topic in ("food", "health"):
-        try:
-            out[topic] = await _search(user_id, about=about, topic=topic)
-        except memory_look.SearchRefused:
-            out[topic] = "такой полки нет"
-    return out
+    from core.repos import pg_cats_repo, pg_people_repo
+    people, offered = pg_people_repo.resolve_mention(user_id, about)
+    cats = pg_cats_repo.resolve_cat(user_id, [about])
+    subjects = [("person", p) for p in people or ([] if cats else offered)] + [("cat", c) for c in cats]
+    return [{"card": who["id"], "name": who["name"],
+             "facts": _texts(user_id, memory_shelf.Subject(kind, who["id"]), ("food", "health"))}
+            for kind, who in subjects] or "такого имени нет"
 
 
 async def _talk(user_id: str, shelf: str, about: str, query: str) -> Any:

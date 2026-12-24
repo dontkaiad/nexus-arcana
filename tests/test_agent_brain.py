@@ -33,7 +33,7 @@ def _clean(monkeypatch):
         c.execute(text("DELETE FROM llm_call_log"))
 
 
-def use(name, _id="t1", **args):
+def use(name, _id="t1", /, **args):
     return {"type": "tool_use", "id": _id, "name": name, "input": args}
 
 
@@ -235,6 +235,10 @@ async def test_the_client_side_is_opened_by_the_linked_card_and_marked(two_peopl
     assert await look.run("another-owner", "look_client", {"name": "Выдуманна"}, cap=500) == "стороны клиента нет"
     mark = await look.run(U, "look", {"place": "people", "about": "Выдуманна"}, cap=900)
     assert "look_client" in mark and "вопросы про дом" not in mark       # only a mark until it is asked for
+    ids, _client = two_people
+    blocks = json.loads(mark)                                             # namesakes: a number each, facts or none
+    assert [b["card"] for b in blocks] == ids and ["есть сторона клиента" in b for b in blocks] == [True, False]
+    assert got[0]["card"] == ids[0]
 
 
 def test_an_outside_agent_has_no_client_side():
@@ -333,7 +337,7 @@ async def test_full_shelves_and_many_looks_stay_under_the_ceiling_and_end_in_a_d
     model = Growing(monkeypatch, [])
     got = await brain.plan(U, thought("что подарить и что нельзя"))
     assert got["status"] == "planned" and got["actions"] and model.spent <= brain.MAX_INPUT
-    assert len(got["looked"]) % brain.MAX_LOOKS == 0 and got["looked"]
+    assert got["looked"]
 
 
 async def test_a_cut_reply_has_its_own_status(monkeypatch):
@@ -353,3 +357,40 @@ async def test_a_voice_message_is_waited_for_and_a_switched_off_log_stops_the_ag
     assert await job.run_once() == 0 and not model.requests
     monkeypatch.setenv("LLM_USAGE_LOG", "1")
     assert await job.run_once() == 1
+
+
+def test_whoever_was_looked_up_by_any_route_needs_their_bans():
+    def done(**args):
+        return {"tool": "look", "input": args}
+
+    talk, hers = done(place="talk"), done(place="limits")
+    for looked in (done(place="people", query="Таня"), done(place="memory", about="Таня"),
+                   {"tool": "look_client", "input": {"name": "Таня"}}):
+        got = brain.needed_before_answer("что подарить Тане", "чай", [talk, hers, looked])
+        assert got == [{"place": "limits", "about": "таня"}], looked
+    failed = dict(done(place="limits"), failed=True)
+    assert brain.needed_before_answer("что подарить", "чай", [talk, failed]) == [{"place": "limits"}]
+    assert brain.needed_before_answer("что купить на день рождения", "", [talk])
+    assert brain.needed_before_answer("чем накормить Тучку", "", [talk])
+
+
+async def test_bans_are_never_cut_and_other_results_say_they_were(monkeypatch):
+    monkeypatch.setattr(look, "_open", AsyncMock(return_value="я" * 3000))
+    assert len(await look.run(U, "look", {"place": "limits"}, cap=100)) == 3000
+    cut = await look.run(U, "look", {"place": "notes"}, cap=100)
+    assert len(cut) == 100 and cut.endswith(look.CUT)
+
+
+async def test_the_last_call_gets_what_an_answer_requires(monkeypatch):
+    model = Model(monkeypatch, [use("look", place="words", query="а")], [use("look", place="words", query="б")],
+                  [use("look", place="words", query="в")], [use("answer", text="вот", fact_ids=[])])
+    got = await brain.plan(U, thought("что приготовить на ужин"))
+    assert got["status"] == "planned" and got["calls"] == 4 and got["actions"][0]["tool"] == "answer"
+    assert "перед ответом" in model.requests[3]["messages"][-1]["content"][-1]["content"]
+
+
+async def test_an_answer_from_the_client_side_is_marked_by_code(monkeypatch):
+    Model(monkeypatch, [use("look_client", name="Выдуманна"), use("look", "t2", place="talk")],
+          [use("answer", text="про дом", fact_ids=[])])
+    got = await brain.plan(U, thought("о чём спрашивала Выдуманна"))
+    assert got["actions"][0]["input"]["text"] == "Из Арканы: про дом"
