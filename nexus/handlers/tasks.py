@@ -330,9 +330,10 @@ class _NexusReminderAdapter(ReminderAdapter):
             props["Дедлайн"] = _date_with_tz(deadline_wall, tz_offset)
         await _repo.set_props(item.id, props)
 
-    async def archive(self, task_id: str) -> None:
+    async def archive(self, task_id: str) -> str:
         await delete_task_reminder(task_id)
         await _repo.set_archived(task_id)
+        return (await _cancel_linked_booking(task_id)).strip()      # как при отмене текстом: другу уходит сообщение
 
     def ask_time(self, tg_id: int, task_id: str, title: str) -> None:
         _pending_set(tg_id, {"task_id": task_id, "action": "reschedule", "title": title})
@@ -341,7 +342,7 @@ class _NexusReminderAdapter(ReminderAdapter):
         from core.booking.repo import get_booking_by_link
         from core.booking.tables import BLOCKING_BOOKING_STATUSES
         try:
-            booking = await asyncio.to_thread(get_booking_by_link, task_id=int(raw.id))
+            booking = await get_booking_by_link(nexus_task_id=str(raw.id))
         except Exception as e:
             logger.warning("keeps_its_time: %s", type(e).__name__)
             return True                                  # не знаем — не переносим сами

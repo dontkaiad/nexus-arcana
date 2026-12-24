@@ -223,13 +223,13 @@ def _rezone(thread: dict, tz_offset: int) -> None:
     shift = tz_offset - thread["tz"]
     if not shift:
         return
-    if "T" in thread["anchor"]:
+    if "T" in thread["anchor"] and not thread["recurring"]:  # серия живёт по местным часам: её стена не двигается
         moved = datetime.fromisoformat(thread["anchor"][:16]) + timedelta(hours=shift)
         thread["anchor"] = moved.strftime("%Y-%m-%dT%H:%M")
     zone = timezone(timedelta(hours=tz_offset))
     for key in ("first", "last"):
         thread[key] = datetime.fromisoformat(thread[key]).astimezone(zone).isoformat()
-    thread["day"] = thread["first"][:10]
+    thread["day"] = thread["last"][:10]                  # счёт звонков — по календарному дню последнего
     thread["tz"] = tz_offset
 
 
@@ -287,7 +287,9 @@ async def _again(flow, group: List[dict], at: datetime, asked: set) -> None:
         return
     put_card(name, card)
     for t in group:
-        t.update(card_id=card["card_id"], rings=t["rings"] + 1, last=at.isoformat(),
+        today = at.strftime("%Y-%m-%d")                     # не больше трёх в КАЛЕНДАРНЫЙ день
+        t.update(card_id=card["card_id"], rings=t["rings"] + 1 if t["day"] == today else 1, day=today,
+                 last=at.isoformat(),
                  phase="asked" if t["id"] in asked else "open")
         put_thread(name, t)
         log(name, t["id"], "repeated" if len(group) == 1 else "merged")
@@ -315,7 +317,9 @@ async def _end_day(flow, thread: dict, item, at: datetime) -> None:
     """День прошёл без ответа. Без звонка: правится уже висящее сообщение."""
     name, ad = flow.adapter.name, flow.adapter
     title = html.escape(thread["title"], quote=False)
-    if thread["recurring"]:                              # серию двигает движок; строка и кнопки остаются
+    # серию двигает движок, а дело с дедлайном впереди позвонит в срок само: строка и кнопки остаются
+    ahead = not thread["deadline"] and item.deadline_wall[:16] > at.strftime("%Y-%m-%dT%H:%M")
+    if thread["recurring"] or (ahead and not thread["meeting"]):
         thread["phase"] = "rest"
     elif thread["meeting"] or await ad.keeps_its_time(item.raw):
         thread["phase"] = "asked"
@@ -326,6 +330,7 @@ async def _end_day(flow, thread: dict, item, at: datetime) -> None:
     else:
         wall = rules.next_day_wall(thread["anchor"], at)
         before = {"reminder": item.reminder_wall, "deadline": item.deadline_wall}
+        wrote = {"deadline": wall} if thread["deadline"] else {"reminder": wall}
         if thread["deadline"]:
             await ad.move(item, None, wall, thread["tz"])
             await flow.schedule_deadline_check(thread["targets"][0], thread["title"], wall, thread["id"],
@@ -333,10 +338,12 @@ async def _end_day(flow, thread: dict, item, at: datetime) -> None:
                                                duration_min=item.duration_min)
         else:
             later = bool(item.deadline_wall) and wall[:10] > item.deadline_wall[:10]
+            if later:
+                wrote["deadline"] = wall
             await ad.move(item, wall, wall if later else None, thread["tz"])
             await flow.schedule_reminder(thread["targets"][0], thread["title"], wall, thread["id"], thread["tz"],
                                          recipients=thread["targets"])
-        thread.update(phase="moved", moved=thread["moved"] + 1, anchor=wall, before=before)
+        thread.update(phase="moved", moved=thread["moved"] + 1, anchor=wall, before=before, wrote=wrote)
         await _set_entry(flow, thread, "moved", f"➡️ {title} — {ad.said('перенёс', 'перенесла')} на {rules.when_words(wall, at.date())}")
         log(name, thread["id"], "moved")
     put_thread(name, thread)
@@ -382,19 +389,28 @@ async def tick(flow, now: Optional[datetime] = None) -> None:
                 continue
             if await ad.is_muted(raw, t["tz"]):
                 continue
-            # дедлайн сегодня ещё впереди — это тоже звонок, место под него оставляем (всего не больше трёх в день)
-            ahead = (not t["deadline"] and "T" in item.deadline_wall
-                     and at.strftime("%Y-%m-%dT%H:%M") < item.deadline_wall[:16] <= at.strftime("%Y-%m-%dT23:59"))
+            # звонок по расписанию сегодня ещё впереди (дедлайн или следующий раз серии) — под него место оставляем
+            now_wall, end_wall = at.strftime("%Y-%m-%dT%H:%M"), at.strftime("%Y-%m-%dT23:59")
+            ahead = any("T" in w and now_wall < w[:16] <= end_wall for w in (item.reminder_wall, item.deadline_wall))
+            if t["recurring"] and not ahead and "T" in item.reminder_wall:
+                # следующий раз серии в базе появится только когда придёт: считаем, выпадает ли он на сегодня
+                from core.reminder_scheduler import next_cycle_due
+                ahead = next_cycle_due(item.repeat, item.repeat_time, item.reminder_wall, t["tz"],
+                                       datetime.fromisoformat(f"{end_wall}:00{at.isoformat()[-6:]}"))
             limit = rules.MAX_RINGS - 1 if ahead else rules.MAX_RINGS
-            action = rules.decide(limit=limit, phase=t["phase"], meeting=t["meeting"], rings=t["rings"],
+            rung = t["rings"] if t["day"] == at.strftime("%Y-%m-%d") else min(t["rings"], 1)   # вчерашние не в счёт
+            action = rules.decide(limit=limit, phase=t["phase"], meeting=t["meeting"], rings=rung,
                                   first_ring=datetime.fromisoformat(t["first"]),
                                   last_ring=datetime.fromisoformat(t["last"]), now=at)
+            # встреча с временем впереди ещё не состоялась: ни «Состоялось?», ни итога дня
+            if t["meeting"] and not t["deadline"] and item.deadline_wall[:16] > at.strftime("%Y-%m-%dT%H:%M"):
+                action = "wait" if action in ("ask_happened", "end_day") else action
             key = tuple(t["targets"])
             if action == "end_day":
                 await _end_day(flow, t, item, at)
             elif action in ("ring", "ask_happened"):
                 due.setdefault(key, []).append((t, action))
-            elif (t["phase"] == "open" and not t["meeting"] and t["rings"] < limit
+            elif (t["phase"] == "open" and not t["meeting"] and rung < limit
                   and not rules.is_quiet(at) and at - datetime.fromisoformat(t["last"]) >= timedelta(minutes=30)):
                 idle.setdefault(key, []).append(t)
         except Exception as e:
@@ -435,8 +451,9 @@ async def press(flow, *, act: str, item_id: str, tg_id: int, chat_id: int, tz_of
             await _close(flow, thread, f"⏭ {title} — пропускаем этот раз", "skipped")
             return "Пропускаем"
         flow.remove_jobs(item_id)
-        await ad.archive(item_id)
-        await _close(flow, thread, f"🗑 {title} — не буду делать", "dropped")
+        extra = await ad.archive(item_id)
+        line = f"🗑 {title} — не буду делать"
+        await _close(flow, thread, f"{line}\n{extra}" if extra else line, "dropped")
         return ad.said("Убрал", "Убрала")
     if act == "other":
         ad.ask_time(tg_id, item_id, thread["title"])
@@ -450,14 +467,15 @@ async def press(flow, *, act: str, item_id: str, tg_id: int, chat_id: int, tz_of
         if raw is None or not before:
             return "Вернуть уже нечего"
         item = ad.to_item(raw, thread["tz"])
-        current = item.deadline_wall if thread["deadline"] else item.reminder_wall
-        if not _same_wall(current, thread["anchor"]):        # после переноса дело правили в другом месте: та правка новее
+        wrote = thread.get("wrote") or {}
+        now_walls = {"reminder": item.reminder_wall, "deadline": item.deadline_wall}
+        if any(not _same_wall(now_walls[k], v) for k, v in wrote.items()):  # после переноса дело правили: та правка новее
             await _close(flow, thread, f"✏️ {title} — время уже поменяли, оставляю как есть", "elsewhere")
             return "Время уже поменяли"
         flow.remove_jobs(item_id)
-        await ad.move(ad.to_item(raw, tz_offset), before.get("reminder") or None, before.get("deadline") or None,
-                      tz_offset)
-        if not before.get("reminder"):
+        await ad.move(ad.to_item(raw, tz_offset), (before.get("reminder") or None) if "reminder" in wrote else None,
+                      (before.get("deadline") or None) if "deadline" in wrote else None, tz_offset)
+        if "reminder" in wrote and not before.get("reminder"):
             await ad.clear_reminder(item_id)
         was = before.get("deadline") if thread["deadline"] else before.get("reminder")
         thread.update(phase="open", anchor=was or thread["anchor"], moved=max(thread["moved"] - 1, 0),

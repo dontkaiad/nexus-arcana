@@ -389,3 +389,91 @@ async def test_a_reminder_cleared_after_it_was_sent_stays_unanswered(world):
     world.store.items["1"]["reminder"] = ""                       # так делает движок после разовой отправки
     await world.tick(at(19, 13))
     assert world.chat.buttons() and "время убрано" not in world.chat.texts()[0]
+
+
+async def test_an_unanswered_series_keeps_its_buttons_after_the_sweep(world):
+    """Проход сам сдвигает серию и звонит: свой сдвиг — не чужая правка."""
+    from unittest.mock import patch
+
+    store = world.store
+    yesterday = datetime.now(TZ).replace(second=0, microsecond=0) - timedelta(days=1, minutes=5)
+    store.add("1", "выпить витамины", reminder=wall(yesterday), repeat="Ежедневно")
+
+    async def owner_groups():
+        return {"u": [CHAT]}, {CHAT: 3}
+
+    async def past(user_id):
+        return [await store.get("1")]
+
+    async def shift_series(item, reminder, deadline, tz_offset):
+        store.items[item.id]["reminder"] = reminder
+
+    store.owner_groups, store.fetch_past_reminder, store.shift_series = owner_groups, past, shift_series
+    await world.flow.restore(periodic=True)
+    assert world.chat.rings == 1 and store.items["1"]["reminder"] > wall(yesterday)      # серия сдвинута, позвонили
+    assert world.chat.buttons() and "перенесено" not in world.chat.texts()[0]
+
+
+async def test_undo_does_not_overwrite_the_deadline_edited_after_the_move(world):
+    world.store.add("1", "полить цветы", reminder=wall(at(19, 12)), deadline=wall(at(19, 13)))
+    await world.ring("1", at(19, 12))
+    await world.tick(at(19, 22))                                   # оба срока прошли: переехали
+    world.store.items["1"]["deadline"] = wall(at(30, 12))          # дедлайн поправили из приложения
+    assert await world.press("back", "1", at(19, 22, 5)) != "Вернула"
+    assert world.store.items["1"]["deadline"] == wall(at(30, 12))
+
+
+async def test_a_meeting_is_not_asked_about_before_it_happens(world):
+    world.store.add("1", "созвон с подрядчиком", reminder=wall(at(19, 10)), deadline=wall(at(19, 15)))
+    await world.ring("1", at(19, 10))
+    for moment in (at(19, 11, 5), at(19, 14)):
+        await world.tick(moment)
+        assert "Состоялось?" not in "".join(world.chat.texts())
+    await world.ring("1", at(19, 15), deadline=True)
+    await world.tick(at(19, 22, 1))                               # срок прошёл — в итоге дня спрашиваем
+    assert "Состоялось?" in "".join(world.chat.texts())
+
+
+async def test_a_record_with_its_deadline_ahead_is_not_moved(world):
+    """Дедлайн впереди позвонит сам: перенос напоминания давал лишний звонок и оставлял старое задание дедлайна."""
+    world.store.add("1", "полить цветы", reminder=wall(at(19, 21)), deadline=wall(at(20, 21)))
+    await world.ring("1", at(19, 21))
+    await world.tick(at(19, 22, 1))
+    assert world.store.items["1"]["deadline"] == wall(at(20, 21))
+    assert world.store.items["1"]["reminder"] == wall(at(19, 21))
+    assert world.chat.buttons() and "перен" not in world.chat.texts()[0]
+
+
+async def test_the_cap_counts_a_calendar_day_and_leaves_room_for_the_scheduled_ring(world):
+    """Первый звонок ночью, повторы назавтра и ежедневный звонок того же дня — всё равно не больше трёх за день."""
+    # так звонит проход: серию сдвинул на следующий раз (сегодня вечером) и напомнил про пропущенный
+    world.store.add("1", "выпить витамины", reminder=wall(at(20, 22, 30)), repeat="Ежедневно")
+    await world.ring("1", at(19, 22, 30))
+    before = world.chat.rings
+    for moment in (at(20, 9, 1), at(20, 10, 5), at(20, 12), at(20, 19, 1), at(20, 21)):
+        await world.tick(moment)
+    assert world.chat.rings - before == 2                           # третье место — звонку в 22:30
+    await world.ring("1", at(20, 22, 30))
+    await world.tick(at(20, 23, 40))
+    assert world.chat.rings - before == 3
+
+
+async def test_a_zone_change_does_not_read_a_series_as_edited(world):
+    world.store.add("1", "выпить витамины", reminder=wall(at(20, 10)), repeat="Ежедневно")
+    await world.ring("1", at(19, 10))
+
+    async def current_tz(tg_id):
+        return 5
+
+    world.store.current_tz = current_tz                             # серия живёт по местным часам: стена та же
+    await world.tick(at(19, 10, 30))
+    assert world.chat.buttons() and "перенесено" not in world.chat.texts()[0]
+
+
+async def test_a_series_due_later_today_keeps_its_place_in_the_cap(world):
+    world.store.add("1", "выпить витамины", reminder=wall(at(19, 22, 50)), repeat="Ежедневно")
+    await world.ring("1", at(19, 22, 50))                           # в базе следующий раз ещё не проставлен
+    before = world.chat.rings
+    for moment in (at(20, 9, 1), at(20, 10, 5), at(20, 19, 1), at(20, 21)):
+        await world.tick(moment)
+    assert world.chat.rings - before == 2

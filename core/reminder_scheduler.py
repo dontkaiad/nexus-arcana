@@ -278,8 +278,8 @@ class ReminderAdapter:
         """Записать в PG новые даты (None — не менять). Jobs ставит вызывающий."""
         raise NotImplementedError
 
-    async def archive(self, item_id: str) -> None:
-        """«Не буду делать»."""
+    async def archive(self, item_id: str) -> Optional[str]:
+        """«Не буду делать». → приписка для пользователя (отменённая бронь) или None."""
         raise NotImplementedError
 
     def ask_time(self, tg_id: int, item_id: str, title: str) -> None:
@@ -663,7 +663,7 @@ class ReminderScheduler:
                                              recipients=tgids)
                 # Повторяющееся висит одной строкой, без «пропущено» (#492).
                 first = await follow_up.ring(
-                    self, item_id=item.id, title=item.title, anchor=item.reminder_wall, deadline=False,
+                    self, item_id=item.id, title=item.title, anchor=new_reminder, deadline=False,
                     targets=tgids, tz_offset=tz, recurring=True,
                 )
                 if first is not None:

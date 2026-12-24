@@ -18,6 +18,7 @@ button set, a restart reported «Пропущено», and «Не сделал»
   moves the bot asks once whether it is still needed. A meeting or a call (by the words of the title) and a record with a
   booking are never moved: the bot asks whether it happened. A recurring record is one line and its series is moved by the
   engine as before.
+  A record whose deadline is still ahead is not moved: the deadline rings by itself.
 - **Buttons without a model**: «Через час», «Вечером», «Завтра», «На неделе» (three days on, a weekend goes to Monday),
   «Другое время», «Не буду делать». A typed date or time is read by code when the whole phrase is a date or a time; anything
   else goes to the model.

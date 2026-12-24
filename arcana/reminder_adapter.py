@@ -17,6 +17,8 @@ Done/Archived перед отправкой) живёт в core/reminder_schedul
 """
 from __future__ import annotations
 
+import logging
+
 from typing import Optional
 
 from core.date_extract import day_words, dt_to_local_wall, wall_to_aware
@@ -36,6 +38,9 @@ def work_deadline_wall(deadline_dt, tz_offset: int) -> str:
 def _repo():
     from arcana.repos.pg_works_repo import PgWorksRepo
     return PgWorksRepo()
+
+
+logger = logging.getLogger("arcana.reminders")
 
 
 class ArcanaReminderAdapter(ReminderAdapter):
@@ -147,6 +152,16 @@ class ArcanaReminderAdapter(ReminderAdapter):
 
     async def fetch_future_deadline_no_reminder(self, user_id: str):
         return await _repo().active_with_future_deadline_no_reminder(user_id)
+
+    async def keeps_its_time(self, raw) -> bool:
+        from core.booking.repo import get_booking_by_link
+        from core.booking.tables import BLOCKING_BOOKING_STATUSES
+        try:
+            booking = await get_booking_by_link(arcana_work_id=str(raw.id))
+        except Exception as e:
+            logger.warning("keeps_its_time: %s", type(e).__name__)
+            return True                                  # не знаем — не переносим сами
+        return bool(booking) and booking.status in BLOCKING_BOOKING_STATUSES
 
     def to_item(self, w, tz_offset: int) -> ReminderItem:
         return ReminderItem(

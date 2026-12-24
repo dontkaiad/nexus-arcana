@@ -441,6 +441,7 @@ class Scenario:
                         self.bad("meeting_moved", f"{item.title}: {name} {a} → {b}")
         self.check_one_live()
         self.check_ring_cap()
+        self.check_followed_up(sends)
 
     def check_one_live(self) -> None:
         tg = self.w.tg
@@ -457,6 +458,24 @@ class Scenario:
                 continue
             self.bad("two_live", f"{self.items[item_id].title}: {len(msgs)} живых сообщения в чате {chat}: "
                                  + " / ".join(m.text[:40].replace(chr(10), ' ') for m in msgs))
+
+    def check_followed_up(self, sends: list) -> None:
+        """Без брони обычное дело не уходит в «Состоялось?», а только что пришедший звонок не теряет кнопки."""
+        from core import follow_up
+        threads = follow_up.threads(self.flow.adapter.name)
+        for t in (threads.values() if isinstance(threads, dict) else threads):
+            if t["phase"] == "asked" and not t["meeting"]:
+                self.bad("not_moved", f"{t['title']}: вместо переноса спросили «Состоялось?»")
+        if len(self.w.tg.fault_log) != getattr(self, "_faults_seen", 0):
+            self._faults_seen = len(self.w.tg.fault_log)
+            return
+        for s_ in sends:
+            if not s_.ring:
+                continue
+            for item in self.items.values():
+                if item.title in s_.text and not item.closed_at and not self.closed(self.rows()[item.id]) \
+                        and not any(item.title in m.text for m, _ in self.buttons()):
+                    self.bad("mute_ring", f"{item.title}: звонок пришёл и сразу остался без кнопок")
 
     def check_ring_cap(self) -> None:
         local_tz = timezone(timedelta(hours=self.tz))
