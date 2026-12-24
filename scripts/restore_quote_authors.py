@@ -6,9 +6,9 @@
     python -m scripts.restore_quote_authors --apply          WRITES: only after the owner's «go apply» and a dump of `memories` + `fact_sources`
     python -m scripts.restore_quote_authors --undo           puts back ONLY what the last run wrote
 
-Which facts: made by the cleanup, not archived, with a quote and with no author anywhere. Where the author comes from: the facts it was
-made of (`merged_into` and the accepted cleanup cards, all the way down), and only those whose quote is the same quote and that name one
-author. A quote that merely reads the same on an unrelated fact is not used.
+Which facts: made by the cleanup, not archived, with a quote and an empty `quote_author` on the fact (the column the readers use). Where
+the author comes from: the fact's own source rows and the facts it was made of (`merged_into` and the accepted cleanup cards, all the way
+down), and only those whose quote is the same quote and that name one author. A quote that merely reads the same on an unrelated fact is not used.
 What is written: `quote_author`, `source_platform`, `source_chat_id` on the fact and on its source rows with that quote, empty fields only.
 No text, date or `updated_at` changes. A platform or a chat is written only when the originals agree on one.
 """
@@ -84,12 +84,10 @@ def plan(conn) -> dict:
     changes, counts = [], Counter()
     for r in sorted(facts.values(), key=lambda r: r.id):
         quote = _norm(r.source_quote)
-        if r.source != RESULT_SOURCE or r.is_archived or not r.fact_text or not quote:
-            continue
-        if any(author for _, author, _, _ in said(r.id)):
+        if r.source != RESULT_SOURCE or r.is_archived or not r.fact_text or not quote or r.quote_author:
             continue
         counts["without_author"] += 1
-        same = [x for i in originals(r.id) if facts[i].user_id == r.user_id for x in said(i) if x[0] == quote and x[1]]
+        same = [x for i in {r.id} | originals(r.id) if facts[i].user_id == r.user_id for x in said(i) if x[0] == quote and x[1]]
         authors = {x[1] for x in same}
         if len(authors) != 1:
             counts["ambiguous" if authors else "not_restorable"] += 1
@@ -146,6 +144,21 @@ def apply() -> dict:
     return p
 
 
+def verify(changes: List[dict]) -> tuple:
+    """Every planned fact read back: (matched, not matched). A fact matches when its columns and its source rows hold what was planned."""
+    same = diff = 0
+    with _engine().connect() as conn:
+        for change in changes:
+            fact = conn.execute(text("SELECT quote_author, source_platform, source_chat_id FROM memories WHERE id = :i"),
+                                {"i": change["id"]}).first()
+            ok = fact is not None and all(getattr(fact, c) == v for c, v in change["values"].items())
+            for row in change["rows"]:
+                got = conn.execute(text("SELECT quote_author, platform, chat_id FROM fact_sources WHERE id = :i"), {"i": row["id"]}).first()
+                ok = ok and got is not None and all(getattr(got, FIELDS[c]) == change["values"][c] for c in row["set"])
+            same, diff = same + ok, diff + (not ok)
+    return same, diff
+
+
 def undo() -> int:
     files = sorted(glob.glob(os.path.join(_manifest_dir(), "restore_quote_authors_*.json")))
     if not files:
@@ -183,6 +196,9 @@ def main(argv: Optional[list] = None) -> int:
     print(" ".join(f"{k}={v}" for k, v in sorted(p["counts"].items())))
     if a.apply:
         print(f"манифест для отката: {os.path.basename(p['manifest'] or '') or 'не нужен'}")
+        same, diff = verify(p["changes"])
+        print(f"сверка после записи: совпало {same}, не совпало {diff}")
+        return 1 if diff else 0
     else:
         print("пробный прогон: ничего не записано")
         step = max(1, len(p["changes"]) // max(1, a.examples))

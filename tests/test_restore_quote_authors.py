@@ -91,3 +91,21 @@ def test_a_fact_that_already_has_an_author_is_left_alone():
     new = result(quote_author="kai")
     original(new)
     assert script.apply()["counts"] == {} and columns(new) == ("kai", None, None)
+
+
+def test_an_author_that_only_the_source_row_has_still_reaches_the_fact():
+    new = result()
+    run("UPDATE fact_sources SET quote_author = 'partner', platform = 'tg', chat_id = 5 WHERE fact_id = :f", f=new)
+    assert script.apply()["counts"]["restored"] == 1
+    assert columns(new) == source_row(new) == ("partner", "tg", 5)
+    script.undo()
+    assert columns(new) == (None, None, None) and source_row(new) == ("partner", "tg", 5)
+
+
+def test_the_read_back_tells_a_fact_that_did_not_take_the_values():
+    new = result()
+    original(new)
+    changes = script.apply()["changes"]
+    assert script.verify(changes) == (1, 0)
+    run("UPDATE memories SET quote_author = 'kai' WHERE id = :i", i=new)
+    assert script.verify(changes) == (0, 1)
