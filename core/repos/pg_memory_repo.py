@@ -10,6 +10,7 @@ from typing import Dict, List, Optional, Tuple
 from sqlalchemy import select, text, or_, and_, exists, func
 from sqlalchemy.engine import Engine
 
+from core.owner import require_owner
 from core.repos import pg_fact_sources_repo, pg_memory_proposals_repo
 from core.memory_current import current_sql
 from core.repos.memories_table import memories
@@ -415,8 +416,7 @@ def _search_sync(
         q = _base_active_q(confirmed_only).where(or_(*conditions))
     if scope and scope != "global":
         q = q.where(or_(memories.c.scope == scope, memories.c.scope == "global"))
-    if user_id:
-        q = q.where(memories.c.user_id == user_id)
+    q = q.where(memories.c.user_id == require_owner(user_id))
     q = q.order_by(memories.c.created_at.desc()).limit(page_size)
     with get_engine().connect() as conn:
         rows = conn.execute(q).fetchall()
@@ -442,8 +442,7 @@ def _find_by_category_sync(
         q = q.where(memories.c.category == category)
     if scope and scope != "global":
         q = q.where(or_(memories.c.scope == scope, memories.c.scope == "global"))
-    if user_id:
-        q = q.where(memories.c.user_id == user_id)
+    q = q.where(memories.c.user_id == require_owner(user_id))
     q = q.order_by(memories.c.created_at.desc()).limit(page_size)
     with get_engine().connect() as conn:
         rows = conn.execute(q).fetchall()
@@ -462,8 +461,7 @@ def _find_by_key_prefixes_sync(
         _base_active_q()
         .where(or_(*conditions))
     )
-    if user_id:
-        q = q.where(memories.c.user_id == user_id)
+    q = q.where(memories.c.user_id == require_owner(user_id))
     q = q.order_by(memories.c.created_at.desc()).limit(500)
     with get_engine().connect() as conn:
         rows = conn.execute(q).fetchall()
@@ -480,8 +478,7 @@ def _find_by_exact_key_sync(
         _base_active_q()
         .where(memories.c.key_name == key)
     )
-    if user_id:
-        q = q.where(memories.c.user_id == user_id)
+    q = q.where(memories.c.user_id == require_owner(user_id))
     q = q.order_by(memories.c.updated_at.desc()).limit(page_size)
     with get_engine().connect() as conn:
         rows = conn.execute(q).fetchall()
@@ -502,8 +499,7 @@ def _find_recent_sync(
         q = q.where(memories.c.is_current == is_current)
     if scope and scope != "global":
         q = q.where(or_(memories.c.scope == scope, memories.c.scope == "global"))
-    if user_id:
-        q = q.where(memories.c.user_id == user_id)
+    q = q.where(memories.c.user_id == require_owner(user_id))
     q = q.order_by(memories.c.created_at.desc()).limit(page_size)
     with get_engine().connect() as conn:
         rows = conn.execute(q).fetchall()

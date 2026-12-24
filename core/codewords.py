@@ -4,6 +4,7 @@ The dictionary lives in `arcana_codewords`, not in Memory. The session parser as
 into its prompt; writers go through `save()`. Meanings name real people: nothing here logs a word or a meaning.
 """
 from __future__ import annotations
+from core.owner import require_owner
 
 import logging
 import re
@@ -58,9 +59,7 @@ def _engine():
 
 
 def _list_sync(user_id: str) -> List[Entry]:
-    q = select(T)
-    if user_id:
-        q = q.where(T.c.user_id == user_id)
+    q = select(T).where(T.c.user_id == require_owner(user_id))
     with _engine().connect() as conn:
         return [Entry(r.word, r.meaning, bool(r.is_active), r.user_id or "", int(r.id))
                 for r in conn.execute(q.order_by(T.c.id)).fetchall()]

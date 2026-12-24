@@ -8,6 +8,7 @@ from datetime import date, datetime, timezone
 from unittest.mock import MagicMock, patch
 
 import pytest
+from core.owner import NoOwner
 import sqlalchemy as sa
 from sqlalchemy.pool import StaticPool
 
@@ -167,14 +168,14 @@ async def test_list_all_filters_by_user(engine):
 
 
 @pytest.mark.asyncio
-async def test_list_all_empty_user_returns_all(engine):
+async def test_list_all_refuses_an_empty_owner(engine):
     from arcana.repos.pg_works_repo import PgWorksRepo
     _insert_work(engine, title="А", user="u1")
     _insert_work(engine, title="Б", user="u2")
     repo = PgWorksRepo()
     with patch("arcana.repos.pg_works_repo.get_engine", return_value=engine):
-        result = await repo.list_all("")
-    assert len(result) == 2
+        with pytest.raises(NoOwner):
+            await repo.list_all("")
 
 
 # ── find_by_title (#152) ───────────────────────────────────────────────────
