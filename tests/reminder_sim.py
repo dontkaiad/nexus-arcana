@@ -640,7 +640,7 @@ class Scenario:
         if act == "back":
             from core import follow_up
             thread = follow_up.get_thread(self.flow.adapter.name, item_id)
-            moved_from = thread and thread.get("before")
+            moved_from = thread and thread["phase"] != "dropped" and thread.get("before")   # у убранного «Вернуть» — про удаление
         double = roll < 0.25
         from core import follow_up
         thread = follow_up.get_thread(self.flow.adapter.name, item_id)
