@@ -8,6 +8,7 @@ import { B, fs } from "../theme.js";
 import { Chk, Glass, PillSelect } from "./primitives.jsx";
 import { Input, SubmitBtn } from "./forms.jsx";
 import { notify } from "../data/notice.js";
+import { plain } from "../shell/logic.js";
 
 // sitterMode: "show" (покупки/чеклист: 🐾 показывать) | "hide" (инвентарь Nexus: 🙈 скрыть) | undefined (экраны Arcana: переключателя нет,
 // у них другая таблица, id не совпадают с nexus_lists).
@@ -102,7 +103,7 @@ export function ListItemSheet({ s, item, isInv, onDone, sitterMode }) {
 
       <div style={{ fontSize: fs(11), color: s.tS }}>Категория</div>
       {cats.length > 0
-        ? <PillSelect s={s} value={cat} onChange={setCat} options={cats} />
+        ? <PillSelect s={s} value={cat} onChange={setCat} options={sitterMode ? cats.map((c) => ({ value: c, label: plain(c) || c })) : cats} />
         : <Input s={s} value={cat} onChange={setCat} placeholder="Продукты" />}
 
       {!isInv && (

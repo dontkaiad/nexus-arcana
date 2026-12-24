@@ -428,3 +428,48 @@ test('a press on the chosen time takes it off, a double press on a thing selects
   await card(page).getByRole('button', { name: '19:00', exact: true }).click()
   await expect.poll(() => posted(api, '/api/tasks/3/edit').map((c) => c.body)).toEqual([{ no_time: true }])
 })
+
+const openSectionByName = async (page, label) => {
+  await page.clock.setFixedTime(new Date('2026-12-23T18:00:00+03:00'))
+  const api = await mockApi(page, makeData())
+  await page.goto('/nexus')
+  await expect(page.locator('.plan')).toBeVisible()
+  if (page.viewportSize().width >= 1100) await page.locator('.rail').getByRole('button', { name: label }).click()
+  else {
+    await page.getByRole('button', { name: 'Мозг', exact: true }).click()
+    await page.locator('.tile', { hasText: label }).click()
+  }
+  await expect(page.locator('.itemlist')).toBeVisible()
+  return api
+}
+const thingRow = (page, name) => page.locator('.itemlist .dr', { hasText: name })
+
+test('shopping: categories, the tick, and it can be taken back', async ({ page }) => {
+  const api = await openSectionByName(page, 'Покупки')
+  await page.locator('.itemlist .chips').getByRole('button', { name: 'Дом', exact: true }).click()
+  await expect(page.locator('.itemlist .dr')).toHaveCount(2)
+  await page.locator('.itemlist .chips').getByRole('button', { name: 'Всё', exact: true }).click()
+  await thingRow(page, 'Молоко').getByRole('button', { name: 'Молоко', exact: true }).click()
+  await expect.poll(() => posted(api, '/api/lists/72/checkout').length).toBe(1)
+  await expect(page.getByRole('button', { name: 'Куплено (1)' })).toBeVisible()
+  await undoButton(page).click()
+  await expect(page.getByRole('button', { name: 'Куплено (1)' })).toHaveCount(0)
+  await expect(thingRow(page, 'Молоко')).toBeVisible()
+})
+
+test('inventory: a press opens the thing, beside the list on the computer, and saving shows at once', async ({ page }) => {
+  const api = await openSectionByName(page, 'Инвентарь')
+  await expect(thingRow(page, 'Кабель USB-C, 3 шт')).toContainText('верхний ящик стола')
+  await thingRow(page, 'Паяльник').locator('.grow').click()
+  const name = page.getByPlaceholder('Что', { exact: true })
+  await expect(name).toHaveValue('Паяльник')
+  if (page.viewportSize().width >= 1100) {
+    await expect(page.locator('.split .panel')).toBeVisible()
+    await expect(thingRow(page, 'Пластырь')).toBeVisible()
+  }
+  await name.fill('Паяльник с подставкой')
+  await page.getByText('Сохранить', { exact: true }).click()
+  await expect.poll(() => api.calls.filter((c) => c.method === 'PATCH').map((c) => c.body.name)).toEqual(['Паяльник с подставкой'])
+  await expect(thingRow(page, 'Паяльник с подставкой')).toBeVisible()
+})
+

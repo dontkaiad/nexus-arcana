@@ -49,6 +49,16 @@ export function makeData() {
 const people = [['Маша', 'любит пионы'], ['Тимур', 'не ест рыбу'], ['Тётя Лена', 'звонить по воскресеньям']]
 
 // Answers every /api/** request of a page. `rules` lets a scenario make a path slow or broken.
+// invented things: what is to buy and what is at home
+const thing = (id, name, cat, extra = {}) => ({ id, name, cat, done: false, status: 'Not started', ...extra })
+const lists = {
+  buy: [thing('71', 'Корм котам', '🐾 Коты', { price_plan: 900, priority: '🔴', note: 'осталось на 5 дней' }), thing('72', 'Молоко', '🍜 Продукты'),
+    thing('73', 'Лампочка E14', '🏠 Дом', { source: 'хозяйственный' }), thing('74', 'Скотч', '🏠 Дом')],
+  check: [],
+  inv: [thing('81', 'Кабель USB-C', '💻 Техника', { qty: 3, location: 'верхний ящик стола' }), thing('82', 'Паяльник', '💻 Техника', { location: 'коробка на шкафу' }),
+    thing('83', 'Пластырь', '🏥 Здоровье', { location: 'пенал у дивана' }), thing('84', 'Вакуумные пакеты', '🏠 Дом', { location: 'под кроватью' })],
+}
+
 export async function mockApi(page, data = makeData(), rules = {}) {
   const calls = []
   let id = 100
@@ -84,7 +94,21 @@ export async function mockApi(page, data = makeData(), rules = {}) {
     if (path === '/api/finance' && method === 'GET') return json({ total: 300, budget: { day: 1000, spent: 300, left: 700, pct: 30 }, items: [{ id: '1', desc: 'Проезд', cat: '🚇 Транспорт', amt: 100 }, { id: '2', desc: 'Обед', cat: '🍜 Кафе', amt: 200 }] })
     if (path === '/api/memory/sections') return json({ me: { total: 12, pending: 0 }, people: { total: 3, pending: 0 }, cats: { total: 2 }, misc: { total: 5 } })
     if (path === '/api/memory' && method === 'GET') return json({ items: [], categories: [] })
-    if (path === '/api/lists') return json({ type: url.searchParams.get('type'), items: ['Корм котам', 'Молоко', 'Лампочка E14', 'Скотч'].map((name, i) => ({ id: String(i), name, cat: {}, done: false, status: 'Not started' })), summary: {} })
+    if (path === '/api/lists') {
+      const type = url.searchParams.get('type')
+      return json({ type, items: (data.lists?.[type] || lists[type] || lists.buy).map((x) => ({ ...x })), summary: {} })
+    }
+    const item = path.match(/^\/api\/lists\/([^/]+)(\/checkout)?$/)
+    if (item && (method === 'PATCH' || item[2])) {
+      data.lists ||= structuredClone(lists)
+      const before = item[2] ? keep({ ok: true }) : { ok: true }
+      for (const x of Object.values(data.lists).flat()) {
+        if (x.id !== item[1]) continue
+        if (item[2]) x.done = true
+        else Object.assign(x, { name: body.name, note: body.note })
+      }
+      return json(before)
+    }
 
     if (path === '/api/undo') {
       if (!undo || body.token !== undo.token) return route.fulfill({ status: 409, json: {} })

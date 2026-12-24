@@ -10,8 +10,11 @@ import { apiPost } from "../api";
 import { T, fs } from "../theme.js";
 import { groupByCat, groupByField } from "../helpers.js";
 import { Chk, Empty, ErrorBox, Glass, Pill, PrioDot, Sheet } from "../ui/primitives.jsx";
-import { BuyItemRow, ChecklistAddSheet, ListItemSheet, SearchInput } from "../ui/lists.jsx";
+import { ChecklistAddSheet, ListItemSheet, SearchInput } from "../ui/lists.jsx";
 import { notify } from "../data/notice.js";
+import { useBackLayer } from "../shell/layers.js";
+import { useWide } from "../shell/useWide.js";
+import { ItemList } from "./ItemList.jsx";
 
 // ═══════════════════════════════════════════════════════════════
 // NEXUS — LISTS
@@ -94,11 +97,26 @@ export function NxLists({ s, initialTab = "buy" }) {
   const [showDone, setShowDone] = useState(false);
   const [editItem, setEditItem] = useState(null);  // #45: карточка → детали/правка
   const [sitterPreview, setSitterPreview] = useState(false);  // «что видит ситтер»
-  useEffect(() => { setOverrides({}); setSelectedChecklist(null); setShowDone(false); }, [tab]);
+  useEffect(() => { setOverrides({}); setSelectedChecklist(null); setShowDone(false); setEditItem(null); }, [tab]);
   useEffect(() => { setOverrides({}); }, [q]);
   useUndone(() => setOverrides({}));
 
   const items = apiItems.map((x) => (x.id in overrides ? { ...x, done: overrides[x.id] } : x));
+
+  // on the computer the opened thing stands beside the list, on the phone it is a sheet
+  const wide = useWide();
+  const beside = wide && !!editItem;
+  useBackLayer(beside, () => setEditItem(null));
+  const editor = editItem && (
+    <ListItemSheet
+      key={editItem.id}
+      s={s}
+      item={editItem}
+      isInv={tab === "inv"}
+      sitterMode={tab === "inv" ? "hide" : "show"}
+      onDone={() => { setEditItem(null); refetch(); }}
+    />
+  );
 
   const toggleDone = async (item) => {
     if (item.done) return; // повторного снятия нет в API — просто игнор
@@ -324,43 +342,17 @@ export function NxLists({ s, initialTab = "buy" }) {
           </div>
         </Glass>
       )}
-      {/* #45: плоский список, как в Задачах — без serif-заголовков категорий.
-          Порядок сохраняем из groupByCat (вес категории → имя), карточка
-          сама несёт бейдж категории. */}
-      {!loading && !error && tab === "buy" &&
-        groupByCat(items.filter((x) => !x.done)).flatMap(([, g]) => g).map((x) => (
-          <BuyItemRow key={x.id} s={s} item={x} onToggle={toggleDone} onEdit={setEditItem} />
-        ))}
-      {!loading && !error && tab === "buy" && (() => {
-        const doneItems = items.filter((x) => x.done);
-        if (doneItems.length === 0) return null;
-        return (
-          <DoneSection s={s} label="Куплено" count={doneItems.length}
-            open={showDone} onToggle={() => setShowDone(!showDone)}>
-            {doneItems.map((x) => (
-              <BuyItemRow key={x.id} s={s} item={x} onToggle={toggleDone} onEdit={setEditItem} />
-            ))}
-          </DoneSection>
-        );
-      })()}
-
-      {/* ─── Инвентарь ────────────────────────────────────────────── */}
-      {!loading && !error && tab === "inv" &&
-        groupByCat(items.filter((x) => !x.done)).flatMap(([, g]) => g).map((x) => (
-          <InvItemRow key={x.id} s={s} item={x} onEdit={setEditItem} />
-        ))}
-      {!loading && !error && tab === "inv" && (() => {
-        const doneItems = items.filter((x) => x.done);
-        if (doneItems.length === 0) return null;
-        return (
-          <DoneSection s={s} label="Использовано" count={doneItems.length}
-            open={showDone} onToggle={() => setShowDone(!showDone)}>
-            {doneItems.map((x) => (
-              <InvItemRow key={x.id} s={s} item={x} onEdit={setEditItem} />
-            ))}
-          </DoneSection>
-        );
-      })()}
+      {!loading && !error && tab !== "check" && items.length > 0 && (
+        <div className={beside ? "split" : ""}>
+          <ItemList key={tab} items={items} kind={tab} selected={editItem?.id} onToggle={toggleDone} onOpen={setEditItem} />
+          {beside && (
+            <section className="glass card panel" aria-label={editItem.name}>
+              <div className="top"><h2>{editItem.name}</h2><button type="button" className="x" aria-label="Закрыть" onClick={() => setEditItem(null)}>×</button></div>
+              {editor}
+            </section>
+          )}
+        </div>
+      )}
 
       <Sheet s={s} open={sitterPreview} onClose={() => { setSitterPreview(false); refetch(); }} title="Что видит ситтер">
         {sitterPreview && <SitterPreview s={s} />}
@@ -368,19 +360,11 @@ export function NxLists({ s, initialTab = "buy" }) {
       {/* #45: детали позиции — магазин / заметка / категория / срок и т.д. */}
       <Sheet
         s={s}
-        open={!!editItem}
+        open={!wide && !!editItem}
         onClose={() => setEditItem(null)}
         title={editItem ? editItem.name : ""}
       >
-        {editItem && (
-          <ListItemSheet
-            s={s}
-            item={editItem}
-            isInv={tab === "inv"}
-            sitterMode={tab === "inv" ? "hide" : "show"}
-            onDone={() => { setEditItem(null); refetch(); }}
-          />
-        )}
+        {!wide && editor}
       </Sheet>
     </div>
   );
@@ -441,43 +425,6 @@ function SitterPreview({ s }) {
         </div>
       ))}
     </div>
-  );
-}
-
-function InvItemRow({ s, item: x, onEdit }) {
-  return (
-    <Glass
-      s={s}
-      style={{ padding: "10px 14px", marginBottom: 4, opacity: x.done ? 0.5 : 1, cursor: onEdit ? "pointer" : "default" }}
-      onClick={onEdit ? () => onEdit(x) : undefined}
-    >
-      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-        <span style={{
-          flex: 1, fontSize: fs(16), color: s.text, fontWeight: 500,
-          wordBreak: "break-word",
-          textDecoration: x.done ? "line-through" : "none",
-        }}>
-          {x.name}
-        </span>
-        {x.qty != null && (
-          <span style={{ fontSize: fs(13), color: s.acc, fontWeight: 500, flexShrink: 0 }}>
-            {x.qty} шт
-          </span>
-        )}
-        {x.cat && (
-          <span title={x.cat} style={{
-            flexShrink: 0, width: 28, height: 28, borderRadius: 8,
-            display: "flex", alignItems: "center", justifyContent: "center",
-            fontSize: fs(14), background: `${s.acc}22`,
-          }}>
-            {plain(x.cat)}
-          </span>
-        )}
-      </div>
-      {x.exp && (
-        <div style={{ fontSize: fs(13), color: s.tS, marginTop: 3 }}>до {x.exp}</div>
-      )}
-    </Glass>
   );
 }
 

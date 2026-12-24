@@ -268,3 +268,13 @@
 
 /* a line icon standing in text, where a decorative emoji used to be */
 .app-shell svg.ico, .sky-window svg.ico, .sheet svg.ico { width: 1.05em; height: 1.05em; vertical-align: -.16em; }
+
+/* lists (#491): chips, one card of rows, the opened thing beside it on the computer */
+.itemlist { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; align-content: start; }
+.itemlist .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.app-shell .itemlist .chip[aria-pressed=true] { background: var(--acc); color: var(--on); box-shadow: none; }
+.app-shell .itemlist .chip.more { margin-top: 6px; }
+.itemlist .ck { margin: 0 2px 0 -8px; }
+.itemlist .empty { margin: 0; }
+.split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+.desk .itemlist > .card { padding: 4px 16px 10px; }
