@@ -9,11 +9,12 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 import sqlalchemy as sa
 
+from core import llm_usage
 from core.llm_prices import cost
 
 logger = logging.getLogger("core.llm_budget")
@@ -47,13 +48,37 @@ def month_bounds(now: datetime):
 
 
 def month_spend(now: Optional[datetime] = None) -> float:
-    start, end = month_bounds(now or datetime.now(timezone.utc))
+    return _spent(*month_bounds(now or datetime.now(timezone.utc)))
+
+
+def _spent(start: datetime, end: datetime) -> float:
     with _engine().connect() as c:
         rows = c.execute(sa.text(
             "SELECT model, sum(in_tokens) AS i, sum(cache_write_tokens) AS cw, sum(cache_read_tokens) AS cr, "
             "sum(out_tokens) AS o, avg((cache_ttl = '1h')::int) AS ttl1h FROM llm_call_log "
             "WHERE ts >= :a AND ts < :b GROUP BY model"), {"a": start, "b": end}).all()
     return sum(cost(r.model, r.i or 0, r.cw or 0, r.cr or 0, r.o or 0, float(r.ttl1h or 0)) for r in rows)
+
+
+def day_cap_usd() -> float:
+    return _env_float("LLM_DAY_CAP_USD", 0.5)
+
+
+def day_spend(now: Optional[datetime] = None) -> float:
+    start = (now or datetime.now(timezone.utc)).astimezone(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
+    return _spent(start, start + timedelta(days=1))
+
+
+def agent_may_run(now: Optional[datetime] = None) -> bool:
+    """The brake of the agent (ADR-0075): the month's ceiling and the day's, both for everything spent on models. It stops
+    the agent, not the bot. A count that cannot be read, or a log that is switched off, stops it too."""
+    try:
+        if not llm_usage.enabled():
+            return False
+        return month_spend(now) < cap_usd() and day_spend(now) < day_cap_usd()
+    except Exception as e:  # noqa: BLE001
+        logger.warning("llm budget not read (%s)", type(e).__name__)
+        return False
 
 
 def _claim(month: str) -> bool:

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import functools
+from dataclasses import dataclass
 import logging
 import random
 import time
@@ -244,6 +245,55 @@ async def ask_claude(
             raise LLMUnavailable(llm_health.classify_error(e) or "api",
                                  getattr(e, "status_code", None), type(e).__name__) from None
         return ""
+
+
+# A call with tool_choice "any" or "tool" is refused with 400 by these (docs, «Define tools»).
+_NO_FORCED_TOOL = ("claude-fable-5-1", "claude-fable-5-2", "claude-mythos-5-1", "claude-mythos-5-2", "claude-opus-5-5",
+                   "claude-opus-5-6", "claude-sonnet-5-5", "claude-sonnet-5-6")
+
+
+def forces_tool_choice(model: str) -> bool:
+    return not (model or "").startswith(_NO_FORCED_TOOL)
+
+
+@dataclass
+class ToolReply:
+    blocks: List[Dict]                 # the content as dicts, fit to be sent back as the assistant's turn
+    stop_reason: str
+    usage: Dict
+    model: str
+
+    def calls(self) -> List[Dict]:
+        """The tool calls, only of a reply that stopped to make them: a cut or refused reply runs nothing."""
+        return [b for b in self.blocks if b.get("type") == "tool_use"] if self.stop_reason == "tool_use" else []
+
+
+async def ask_tools(messages: List[Dict], system: str, tools: List[Dict], *, role: str, max_tokens: int = 1024,
+                    label: str = "") -> ToolReply:
+    """One turn of a conversation with tools. A tool is forced where the model allows it; where it does not, the caller's
+    instructions ask for one and the caller checks that it came. Raises LLMUnavailable."""
+    model = models.model_for(role)
+    thinking, cache_ttl = models.thinking_for(role), models.cache_ttl_for(role)
+    kwargs: Dict = {"model": model, "max_tokens": max_tokens, "messages": messages, "tools": tools,
+                    "system": cacheable_system(system, cache_ttl),
+                    "tool_choice": {"type": "any" if forces_tool_choice(model) else "auto"}}
+    apply_model_params(kwargs, model, None, thinking)
+    log_label = f"{role}:{label or llm_usage.caller_label()}"
+    t0 = time.monotonic()
+    try:
+        resp = await _create_message(**kwargs)
+    except anthropic.APIError as e:
+        logger.error("Claude API error: status=%s type=%s kind=%s",
+                     getattr(e, "status_code", None), type(e).__name__, llm_health.classify_error(e) or "api")
+        llm_health.on_error(e)
+        llm_usage.record(log_label, model, {}, int((time.monotonic() - t0) * 1000), False, cache_ttl, thinking)
+        raise LLMUnavailable(llm_health.classify_error(e) or "api",
+                             getattr(e, "status_code", None), type(e).__name__) from None
+    nums = llm_usage.usage_numbers(resp)
+    llm_usage.record(log_label, model, nums, int((time.monotonic() - t0) * 1000), True, cache_ttl, thinking)
+    llm_health.on_ok()
+    blocks = [b.model_dump(exclude_none=True, warnings=False) for b in (resp.content or [])]
+    return ToolReply(blocks, resp.stop_reason or "", nums, model)
 
 
 async def ask_claude_stream(
