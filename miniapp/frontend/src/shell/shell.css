@@ -298,3 +298,10 @@
 }
 /* computer: the opened thing stands above the water and scrolls by itself */
 .desk .split > .panel { position: sticky; top: 0; max-height: calc(100vh - var(--water, 135px) - 345px); min-height: 280px; overflow-y: auto; }
+.itemlist .dr .grow { display: grid; justify-items: start; }
+.app-shell .itemlist .name, .app-shell .itemlist .sub { width: 100%; text-align: left; }
+.app-shell .itemlist .name { min-height: 30px; }
+.app-shell .itemlist .rename { width: 100%; box-sizing: border-box; font: 500 18px var(--f-body); color: var(--ink); padding: 6px 10px; border: 0; border-radius: 12px; background: rgba(var(--g), .7); box-shadow: inset 0 0 0 1px var(--line); }
+.app-shell .itemlist .open { width: 44px; height: 44px; flex: none; margin-right: -8px; text-align: center; font-size: 24px; line-height: 1; color: var(--soft); }
+.app-shell .cat-head { display: flex; align-items: center; gap: 10px; margin: 0; padding: 14px 0 6px; font: 600 15px var(--f-body); color: var(--soft); border-bottom: 1px solid var(--line); }
+.cat-head svg { width: 24px; height: 24px; flex: none; color: var(--acc); }

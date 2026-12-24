@@ -6,10 +6,10 @@ import { OutOfScroll } from "../ui/OutOfScroll.jsx";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useApi } from "../hooks/useApi";
 import { adaptLists, adaptListsSummary, adaptTasks, formatRub } from "../adapters";
-import { apiPost } from "../api";
+import { apiPatch, apiPost } from "../api";
 import { T, fs } from "../theme.js";
 import { groupByCat, groupByField } from "../helpers.js";
-import { Chk, Empty, ErrorBox, Glass, Pill, PrioDot, Sheet } from "../ui/primitives.jsx";
+import { Chk, Empty, ErrorBox, Glass, Pill, Sheet } from "../ui/primitives.jsx";
 import { ChecklistAddSheet, SearchInput } from "../ui/lists.jsx";
 import { notify } from "../data/notice.js";
 import { useBackLayer } from "../shell/layers.js";
@@ -21,50 +21,8 @@ import { ThingCard } from "./ThingCard.jsx";
 // NEXUS — LISTS
 // ═══════════════════════════════════════════════════════════════
 
-// wave8.47: шапка секции Чеклиста — карточка родительской задачи без стекла.
-function ParentTaskHeader({ s, title, task }) {
-  const cat = task?.cat || "";
-  const prio = task?.prio || null;
-  const overdue = task?.status === "overdue";
-  return (
-    <div style={{ padding: "10px 4px 6px", marginTop: 6 }}>
-      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-        <span style={{
-          flex: 1, minWidth: 0,
-          ...T.h2, color: s.text,
-          wordBreak: "break-word",
-        }}>
-          {title}
-        </span>
-        {cat && (
-          <span style={{
-            display: "inline-flex", alignItems: "center",
-            padding: "3px 9px", borderRadius: 10,
-            fontSize: fs(13), background: `${s.acc}33`, color: s.text, fontWeight: 500,
-            flexShrink: 0, whiteSpace: "nowrap",
-          }}>
-            {String(cat).split(" ")[0]}
-          </span>
-        )}
-        {prio && <PrioDot s={s} prio={prio} />}
-      </div>
-      {/* #61: формат даты как в Задачах — 📅 + дата, 🔔 + время повтора. */}
-      {(task?.date || task?.time || task?.rpt) && (
-        <div style={{
-          fontSize: fs(13), color: overdue ? s.red : s.tS,
-          marginTop: 3, display: "flex", gap: 8, flexWrap: "wrap",
-        }}>
-          {task?.date && (
-            <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-              <Icon name="cal" /><span>{task.date}{task?.time ? ` ${task.time}` : ""}{task?.time && task?.timeOrigin ? ` (${task.timeOrigin})` : ""}</span>
-            </span>
-          )}
-          {task?.rpt && <span>{task.rpt}</span>}
-        </div>
-      )}
-    </div>
-  );
-}
+const PRIO_WORDS = { "🔴": "Срочно", "🟡": "Важно" };
+const Prio = ({ prio }) => (PRIO_WORDS[prio] ? <small style={{ flexShrink: 0 }}>{PRIO_WORDS[prio]}</small> : null);
 
 export function NxLists({ s, initialTab = "buy" }) {
   const [tab, setTab] = useState(initialTab);
@@ -141,6 +99,17 @@ export function NxLists({ s, initialTab = "buy" }) {
       });
       const detail = e?.detail || e?.message || "";
       notify(detail ? `Не удалось отметить: ${detail}` : "Не удалось отметить");
+    }
+  };
+
+  const rename = async (item, name) => {
+    try {
+      await apiPatch(`/api/lists/${item.id}`, { name });
+      refetch();
+      return true;
+    } catch {
+      notify("Не сохранилось", () => rename(item, name));
+      return false;
     }
   };
 
@@ -292,14 +261,14 @@ export function NxLists({ s, initialTab = "buy" }) {
                   {plain(task.cat)}
                 </span>
               )}
-              {task?.prio && <PrioDot s={s} prio={task.prio} />}
+              <Prio prio={task?.prio} />
             </div>
             {(task?.date || task?.time || task?.rpt) && (
               <div style={{
                 fontSize: fs(13), color: task?.status === "overdue" ? s.red : s.tS,
                 marginTop: 4, display: "flex", gap: 8, flexWrap: "wrap",
               }}>
-                {[task?.date, task?.time, task?.rpt].filter(Boolean).map((p, i) => <span key={i}>{p}</span>)}
+                {[task?.date, task?.time, plain(task?.rpt)].filter(Boolean).map((p, i) => <span key={i}>{p}</span>)}
               </div>
             )}
             <div style={{
@@ -340,7 +309,7 @@ export function NxLists({ s, initialTab = "buy" }) {
         </Glass>
       )}
       {!loading && !error && tab !== "check" && items.length > 0 && (
-        <ItemList key={tab} items={items} kind={tab} selected={editItem?.id} onToggle={toggleDone} onOpen={setEditItem} />
+        <ItemList key={tab} items={items} kind={tab} selected={editItem?.id} onToggle={toggleDone} onOpen={setEditItem} onRename={rename} />
       )}
       </div>
       {beside && (
@@ -455,10 +424,10 @@ function ChecklistHeader({ s, title, task, large, onBack, sitterOn, onSitterTogg
             fontSize: fs(13), background: `${s.acc}33`, color: s.text, fontWeight: 500,
             flexShrink: 0, whiteSpace: "nowrap",
           }}>
-            {String(cat).split(" ")[0]}
+            {plain(cat)}
           </span>
         )}
-        {prio && <PrioDot s={s} prio={prio} />}
+        <Prio prio={prio} />
         {onSitterToggle && (
           <span
             onClick={onSitterToggle}
@@ -486,7 +455,7 @@ function ChecklistHeader({ s, title, task, large, onBack, sitterOn, onSitterTogg
               <Icon name="cal" /><span>{task.date}{task?.time ? ` ${task.time}` : ""}{task?.time && task?.timeOrigin ? ` (${task.timeOrigin})` : ""}</span>
             </span>
           )}
-          {task?.rpt && <span>{task.rpt}</span>}
+          {task?.rpt && <span>{plain(task.rpt)}</span>}
         </div>
       )}
     </div>

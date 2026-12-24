@@ -460,7 +460,7 @@ test('shopping: categories, the tick, and it can be taken back', async ({ page }
 test('inventory: a press opens the thing, beside the list on the computer, and saving shows at once', async ({ page }) => {
   const api = await openSectionByName(page, 'Инвентарь')
   await expect(thingRow(page, 'Кабель USB-C, 3 шт')).toContainText('верхний ящик стола')
-  await thingRow(page, 'Паяльник').locator('.grow').click()
+  await thingRow(page, 'Паяльник').getByRole('button', { name: 'Открыть: Паяльник' }).click()
   const card = page.locator('.thing')
   await expect(card.getByRole('button', { name: /Где лежит/ })).toContainText('коробка на шкафу')
   await expect(card.getByText('Срок годности')).toHaveCount(0)        // empty: under «Ещё»
@@ -490,5 +490,22 @@ test('phone: one title row with the arrow and the search, the list starts in the
   await expect(page.locator('.tile', { hasText: 'Покупки' })).toBeVisible()
   await expect(page.locator('.app-header')).toContainText('Всё, что ты помнишь и знаешь')
 
+})
+
+test('shopping: the icon of a category stands on its header, and a name is edited where it stands', async ({ page }) => {
+  const api = await openSectionByName(page, 'Покупки')
+  const home = page.getByRole('group', { name: 'Дом' }).filter({ has: page.locator('.cat-head') })
+  await expect(home.locator('.cat-head')).toContainText('2')
+  await expect(home.locator('.cat-head svg')).toHaveCount(1)
+  await expect(page.locator('.itemlist .dr svg')).toHaveCount(0)
+  await thingRow(page, 'Молоко').getByRole('button', { name: 'Переименовать: Молоко' }).click()
+  const field = page.locator('.itemlist').getByRole('textbox', { name: 'Название' })
+  await field.fill('Молоко 2 л')
+  await field.press('Enter')
+  await expect.poll(() => api.calls.filter((c) => c.method === 'PATCH').map((c) => c.body)).toEqual([{ name: 'Молоко 2 л' }])
+  await expect(thingRow(page, 'Молоко 2 л')).toBeVisible()
+  await expect(page.locator('.thing')).toHaveCount(0)
+  await undoButton(page).click()
+  await expect(thingRow(page, 'Молоко 2 л')).toHaveCount(0)
 })
 
