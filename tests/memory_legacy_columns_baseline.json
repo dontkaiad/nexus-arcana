@@ -52,7 +52,7 @@
  "core/memory.py": {
   "cat_block": 4,
   "cat_id": 16,
-  "category": 90,
+  "category": 91,
   "is_archived": 1,
   "is_current": 8,
   "person_id": 22,
@@ -355,12 +355,12 @@
   "source_quote": 3
  },
  "core/repos/pg_subjects_repo.py": {
-  "cat_id": 8,
-  "category": 4,
+  "cat_id": 6,
+  "category": 1,
   "is_archived": 2,
-  "person_id": 9,
+  "person_id": 7,
   "related_person_id": 4,
-  "review_status": 3
+  "review_status": 1
  },
  "core/self_dedup.py": {
   "category": 1,
@@ -492,11 +492,8 @@
   "is_current": 3,
   "person_id": 2
  },
- "nexus/handlers/atelier_photo.py": {
-  "similar_to": 1
- },
  "nexus/handlers/finance.py": {
-  "category": 72
+  "category": 69
  },
  "nexus/handlers/lists.py": {
   "category": 70

@@ -10,7 +10,9 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from sqlalchemy import delete
 
-from core import classifier, obraz_answer
+from core import classifier
+from core.atelier import answer as obraz_answer
+from core.atelier.local import repo as atelier_repo
 from core.db import get_engine
 from core.repos import pg_obraz_repo as repo
 from core.repos.obraz_tables import metadata
@@ -105,5 +107,5 @@ def test_the_handler_answers_from_the_atelier_or_falls_back_to_memory():
 
 
 def test_an_atelier_failure_never_breaks_the_message():
-    with patch.object(obraz_answer.repo, "list_items", side_effect=RuntimeError("db down")):
+    with patch.object(atelier_repo, "list_items", side_effect=RuntimeError("db down")):
         assert asyncio.run(obraz_answer.find_for(MARK, "какой у меня шампунь")) == []

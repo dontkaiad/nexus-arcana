@@ -18,8 +18,7 @@ from typing import Any, Dict, Iterable, List, Optional
 
 from core import mcp_practice                     # the client-name rule of practice titles (ADR-0040)
 from core.list_manager import LIST_CATEGORIES, REMIND_DEFAULTS
-from core.mcp_memory import McpMemoryError, send_alert  # noqa: F401 — send_alert: the same line format in the log group
-from core.obraz_write import line
+from core.mcp_memory import McpMemoryError, one_line as line, send_alert  # noqa: F401 — send_alert: the same line format in the log group
 from core.repos import pg_nexus_lists_mcp_repo as repo
 
 WRITE_LIMIT_PER_DAY = 50

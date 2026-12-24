@@ -62,6 +62,8 @@ ADHD-friendly UX as a design principle; architecture, technologies, patterns; ge
 - Every domain is on PostgreSQL (SQLAlchemy Core + Alembic). The owner key is `user_id` in every table; several telegram
   accounts of the same owner map to one `user_id`.
 - Production is a VPS; deploy is automatic after a green CI (see "Deploy").
+- Nexus reaches the Atelier only through `core.atelier.gateway()` (`local` or `api`, `ATELIER_BACKEND`;
+  [ADR-0076](docs/CASES/0076-atelier-gateway.md)). Importing its tables or repos elsewhere fails a test.
 - Three bots (Nexus, Arcana, Zarya), the Mini App, the booking site, the Atelier (wardrobe and care,
   [ADR-0045](docs/CASES/0045-obraz-wardrobe-domain.md)).
 - Booking: free slots in both contexts (`friends`, `arcana`) are built from explicit windows; the contract is

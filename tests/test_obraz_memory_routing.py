@@ -12,7 +12,7 @@ import pytest
 from sqlalchemy import delete, text
 
 from core import memory as mem
-from core import obraz_memory as om
+from core.atelier import appearance as om
 from core.db import get_engine
 from core.repos import pg_obraz_repo as repo
 from core.repos.memories_table import memories
@@ -141,7 +141,7 @@ async def test_other_categories_are_untouched():
 
 @pytest.mark.asyncio
 async def test_a_failed_atelier_write_falls_back_to_memory():
-    with patch.object(om.repo, "extend_profile_section", side_effect=ValueError("too many list entries")):
+    with patch("core.repos.pg_obraz_repo.extend_profile_section", side_effect=ValueError("too many list entries")):
         r = await _store("у меня рост 181 см", _reply("рост 181 см"))
     assert r["kind"] == "memory" and r["memory_id"] and _memories() == 1
 

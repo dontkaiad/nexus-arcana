@@ -15,6 +15,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import delete
 
 from core import cloudinary_client, obraz_photo
+from core.atelier import recognize
 from core.db import get_engine
 from core.repos import pg_obraz_repo as repo
 from core.repos.obraz_tables import metadata
@@ -186,19 +187,19 @@ def test_without_storage_the_answer_says_so(api, monkeypatch):
 def test_description_is_checked_by_code():
     raw = '```json\n{"is_item": true, "type": "shoes", "name": " Ботинки  на шнуровке ", "brand": "", ' \
           '"color": "чёрный", "material": null, "seasons": ["winter", "monsoon", "autumn"]}\n```'
-    assert obraz_photo.parse_description(raw) == {
+    assert recognize.parse_description(raw) == {
         "type": "shoes", "name": "Ботинки на шнуровке", "brand": None, "color": "чёрный", "material": None,
         "seasons": ["winter", "autumn"], "trust": "ai_generated"}
-    assert obraz_photo.parse_description('{"is_item": true, "type": "spaceship", "name": ""}')["name"] == "Одежда"
-    assert obraz_photo.parse_description('{"is_item": false}') is None
-    assert obraz_photo.parse_description("не json") is None
+    assert recognize.parse_description('{"is_item": true, "type": "spaceship", "name": ""}')["name"] == "Одежда"
+    assert recognize.parse_description('{"is_item": false}') is None
+    assert recognize.parse_description("не json") is None
 
 
 def test_describe_sends_the_caption_as_a_hint():
     answer = '{"is_item": true, "type": "clothing", "name": "Косуха", "seasons": []}'
     with patch("core.claude_client.ask_claude_vision", AsyncMock(return_value=answer)) as vision:
         import asyncio
-        item = asyncio.run(obraz_photo.describe(b"img", hint="в ателье, косуха"))
+        item = asyncio.run(recognize.describe(b"img", hint="в ателье, косуха"))
     assert item["name"] == "Косуха"
     kw = vision.await_args.kwargs
     assert "Подпись Кай к фото: в ателье, косуха" in kw["prompt"] and kw["temperature"] == 0

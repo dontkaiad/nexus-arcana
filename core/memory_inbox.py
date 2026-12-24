@@ -11,6 +11,7 @@ import asyncio
 import logging
 from typing import Any, Dict, List, Optional, Tuple
 
+from core.atelier import CardError
 from core import memory_write
 from core.people import owner_fact
 from core.rag import _embed
@@ -178,6 +179,8 @@ async def decide(user_id: str, proposal_id: int, action: str, *, text: Optional[
         raise Refused("outdated")
     except LookupError as e:
         raise Refused(str(e) if str(e) in ("no_such_person",) else "not_found")
+    except CardError as e:                                   # its words are for the screen
+        raise Refused(str(e))
     except ValueError as e:
         raise Refused(str(e) if str(e) == "empty_text" else "bad_action")
     counts = await asyncio.to_thread(inbox.count, user_id)                 # the cards follow the items
