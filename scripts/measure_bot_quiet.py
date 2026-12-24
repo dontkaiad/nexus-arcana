@@ -89,6 +89,8 @@ def collect(days: int = 30) -> List[Tuple[str, object]]:
         delays: List[float] = []
         answered = 0
         for task_id, fired_at in fired or []:
+            if not str(task_id).isdigit():      # a row that is not a task of this database
+                continue
             done = _rows(conn, "SELECT extract(epoch FROM min(done_at)) FROM task_completions "
                                "WHERE task_id = :t AND done_at >= to_timestamp(:f)",
                          t=int(task_id), f=float(fired_at))[0][0]

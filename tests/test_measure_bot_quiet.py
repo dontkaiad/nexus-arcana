@@ -1,8 +1,12 @@
 """The #492 measurement script runs on the real schema and prints numbers, never a title."""
 from __future__ import annotations
 
+import sqlite3
+import time
+
 from sqlalchemy import text
 
+from core import task_reminder_msg
 from core.db import get_engine
 from scripts.measure_bot_quiet import collect, report
 
@@ -16,6 +20,9 @@ def _add_task(title: str) -> int:
 
 
 def test_counts_only():
+    with sqlite3.connect(task_reminder_msg.DB_PATH) as db:            # a row left by something else
+        db.execute("CREATE TABLE IF NOT EXISTS task_fired_reminder (task_id TEXT PRIMARY KEY, reminder_iso TEXT, fired_at REAL)")
+        db.execute("INSERT OR REPLACE INTO task_fired_reminder VALUES ('t-1', '2026-01-01T09:00', ?)", (time.time(),))
     task_id = _add_task("купить корм для Пончика")
     try:
         before = dict(collect(30))
