@@ -308,7 +308,8 @@
   .app-shell .tabrow > * { flex: none; }
 }
 /* computer: the opened thing stands above the water and scrolls by itself */
-.desk .split > .panel { position: sticky; top: 0; max-height: calc(100vh - var(--water, 135px) - 345px); min-height: 280px; overflow-y: auto; }
+.app-shell .desk .split > .glass.card.panel { position: sticky; top: 0; max-height: calc(100vh - var(--water, 135px) - 335px); min-height: 280px; overflow-y: auto; display: block; }
+.desk .split .task-card { gap: 8px; }
 .itemlist .dr .grow { display: grid; justify-items: start; }
 .app-shell .itemlist .name, .app-shell .itemlist .sub { width: 100%; text-align: left; }
 .app-shell .itemlist .name { min-height: 30px; }
@@ -320,3 +321,6 @@
 .desk .itemlist .groups { columns: 2; column-gap: 32px; }
 .desk .itemlist .groups > * { break-inside: avoid; }
 .desk .split .itemlist .groups { columns: 1; }
+/* the name is the card's first line, a heading would say it twice: only the cross stays, in the corner */
+.desk .split > .panel > .top { position: absolute; top: 10px; right: 12px; margin: 0; z-index: 1; }
+.desk .split > .panel > .top h2 { display: none; }
