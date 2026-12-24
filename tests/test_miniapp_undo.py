@@ -13,6 +13,8 @@ from miniapp.backend.app import app
 from miniapp.backend.auth import current_user_id
 from miniapp.backend.routes import writes
 from miniapp.backend import undo as undo_module
+from sqlalchemy import text
+from core.db import get_engine
 from nexus.handlers import streaks, tasks as bot_tasks
 from nexus.repos.pg_tasks_repo import PgTasksRepo
 
@@ -212,3 +214,18 @@ async def test_someone_elses_record_gives_no_token(owner, jobs, client):
     foreign = await _task(f"other-{owner}")
     answer = client.post(f"/api/tasks/{foreign}/done", json={})
     assert answer.status_code == 404 and "undo" not in answer.json()
+
+
+@pytest.mark.asyncio
+async def test_an_edit_of_a_thing_is_taken_back_with_its_date(owner, client):
+    repo = writes._nexus_lists_repo
+    await repo.add_item(name="Корм", list_type="🛒 Покупки", user_id=owner)
+    with get_engine().connect() as conn:
+        item_id = str(conn.execute(text("SELECT id FROM nexus_lists WHERE user_id = :u"), {"u": owner}).scalar_one())
+    before = await repo.snapshot(item_id)
+
+    answer = client.patch(f"/api/lists/{item_id}", json={"name": "Корм котам", "expires": "2031-03-01", "price_plan": 7})
+    assert await repo.snapshot(item_id) != before
+    assert _undo(client, answer).status_code == 200
+
+    assert await repo.snapshot(item_id) == before

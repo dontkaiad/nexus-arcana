@@ -3,8 +3,10 @@ import { useMemo, useState } from 'react'
 import { ICONS } from './art.js'
 import { findItems } from './logic.js'
 
+// drawn as a line of the text around it wherever it stands; the menu and the tiles restyle it in shell.css
 export const Icon = ({ name }) => (
-  <svg viewBox="0 0 32 32" aria-hidden="true"><path d={ICONS[name]} /></svg>
+  <svg viewBox="0 0 32 32" width="1.2em" height="1.2em" fill="none" stroke="currentColor" strokeWidth="2.2"
+    strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={ICONS[name]} /></svg>
 )
 
 export function Brain({ failed, night, sections, counts, items, labels, onFocus, onOpen }) {
