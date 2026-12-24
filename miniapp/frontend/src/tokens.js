@@ -6,11 +6,11 @@ import { DAY, NIGHT } from './sky/palettes.js'
 // The one switch of the Nexus set: 'sky' — dark text in the sky's colour, 'white' — white text on dark glass.
 export const NEXUS_TEXT = 'sky'
 
-const ON_LIGHT = { red: '#9c2f22', amber: '#80530c', good: '#2a6444' }
-const ON_DARK = { red: '#ffa592', amber: '#f0c070', good: '#8fd6a8' }
+const ON_LIGHT = { red: '#85281d', amber: '#644109', good: '#225137' }
+const ON_DARK = { red: '#ffb09f', amber: '#f0c070', good: '#8fd6a8' }
 
 // `gb` is the least a card hides and is not lowered by eye: below it text, muted text and accent drop under 4.5
-// against the darkest place of that sky (tests/shell-logic.test.mjs). Status colours are not held to it.
+// against the darkest place of that sky; the status colours are picked to read there too (tests/shell-logic.test.mjs).
 const light = (ink, soft, acc, on, line, sh, g, ga, gb) => ({ ink, soft, acc, on, line, sh, g, ga, gb, ...ON_LIGHT })
 const dark = (ink, soft, acc, on, g, ga, gb, line, sh) => ({ ink, soft, acc, on, g, ga, gb, line, sh, ...ON_DARK })
 

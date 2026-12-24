@@ -64,7 +64,7 @@ test('text on a card reads at 4.5 in every palette, over any place of its sky', 
       // four sky stops, far and near hills, water, clouds: the sun and the moon are a disc, not a background
       for (let i = 0; i < 8; i++) {
         const card = [0, 1, 2].map((k) => p.g[k] * p.gb + row[i * 3 + k] * 255 * (1 - p.gb))
-        for (const key of ['ink', 'soft', 'acc']) {
+        for (const key of ['ink', 'soft', 'acc', 'red', 'amber', 'good']) {
           assert.ok(ratio(hex(p[key]), card) >= 4.5, `${night ? 'arcana' : 'nexus'} ${phase} ${key} over ${i}: ${ratio(hex(p[key]), card).toFixed(2)}`)
         }
       }

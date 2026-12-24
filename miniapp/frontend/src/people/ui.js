@@ -43,7 +43,7 @@ const _lum = (hex) => {
   return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]
 }
 export const isDay = (s) => _lum(s.text) < 0.35
-export const redText = (s) => (isDay(s) ? '#8a2a1e' : '#ffa592')
+export const redText = (s) => (isDay(s) ? '#8a2a1e' : '#ffb09f')
 
 // Главная кнопка: белый текст на s.acc даёт ~3.4:1 — днём берём тёмный акцент, ночью тёмный текст на светлом акценте.
 // the main button and the chosen filter wear the accent of the sky on screen
