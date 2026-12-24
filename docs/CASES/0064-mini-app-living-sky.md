@@ -21,6 +21,12 @@ The reference is `src/_design_refs/living-sky.html`.
    nothing beyond compositing. Rain and snow are one full-screen canvas behind the cards and are seen through them; it
    keeps running while the page scrolls. What lies over text (a sheet, the search drop, a window's head) is solid: the
    card's tint over the middle colour of the sky.
+   A card is tinted with its sky's own colour, not white: white glass turned every time of day into the same milk. How
+   much it hides is set by text contrast: 4.5 for text, muted text and accent over the darkest or lightest place of that
+   sky, hills included.
+   Cards dissolve from the shore. The shore is one value (`sky/shore.js`): the shader draws the sea up to it, the engine
+   measures the sky's canvas and hands the same line to the page's mask in pixels, not in `vh`, which inside Telegram
+   on Android is not the drawn height.
 4. **Colours are two things.** CSS reads custom properties, screens read the same values as hex in `s`, because they append
    an alpha to them.
 5. **Full-screen windows hide the screen under them** and stand over the same sky, so their cards are see-through like any other.

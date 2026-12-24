@@ -1,5 +1,7 @@
 // Shaders of the living sky, taken from src/_design_refs/living-sky.html; fog (`fg`) is the only addition.
 /* eslint-disable */
+import { SHORE } from './shore.js'
+
 export const VERTEX = 'attribute vec2 v;void main(){gl_Position=vec4(v,0.,1.);}'
 
 // the moon is drawn once into a texture
@@ -20,7 +22,7 @@ float h(vec2 v){v=fract(v*vec2(.12334,.45621));v+=dot(v,v+45.32);return fract(v.
 float ns(vec2 v){vec2 i=floor(v),f=fract(v);f=f*f*(3.-2.*f);return texture2D(Nz,(i+f+.5)/256.).r;}
 float fb(vec2 v){float s=0.,a=.5;for(int i=0;i<4;i++){s+=a*ns(v);v=v*2.03+vec2(7.1,3.7);a*=.5;}return s+.03;}
 vec3 ramp(float t,vec3 a,vec3 b,vec3 c,vec3 d){return t<.22?mix(a,b,t/.22):t<.58?mix(b,c,(t-.22)/.36):mix(c,d,(t-.58)/.42);}
-void main(){vec2 u=gl_FragCoord.xy/R;float a=R.x/R.y,H=.15;vec2 P=vec2(u.x*a,u.y);vec2 P0=P;bool wt=P.y<H;float dep=0.;
+void main(){vec2 u=gl_FragCoord.xy/R;float a=R.x/R.y,H=a<${SHORE.tallBelow}?${SHORE.tall}:${SHORE.wide};vec2 P=vec2(u.x*a,u.y);vec2 P0=P;bool wt=P.y<H;float dep=0.;
 if(wt){dep=(H-P.y)/H;P.y=H+(H-P.y)*2.1;float w=ns(vec2(P.x*9.,u.y*150.-T*.9))-.5;P.x+=w*.05*(.4+dep*2.);P.y+=w*.05*dep;}
 float t=clamp((P.y-H)/(1.-H),0.,1.);
 float day=1.-smoothstep(.04,.46,p),nt=smoothstep(.5,.95,p),dk=clamp(1.-day-nt,0.,1.);

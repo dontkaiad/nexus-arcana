@@ -9,19 +9,21 @@ export const NEXUS_TEXT = 'sky'
 const ON_LIGHT = { red: '#9c2f22', amber: '#80530c', good: '#2a6444' }
 const ON_DARK = { red: '#ffa592', amber: '#f0c070', good: '#8fd6a8' }
 
-const light = (ink, soft, acc, on, line, sh) => ({ ink, soft, acc, on, line, sh, g: [255, 255, 255], ga: .56, gb: .46, ...ON_LIGHT })
+// `gb` is the least a card hides and is not lowered by eye: below it text, muted text and accent drop under 4.5
+// against the darkest place of that sky (tests/shell-logic.test.mjs). Status colours are not held to it.
+const light = (ink, soft, acc, on, line, sh, g, ga, gb) => ({ ink, soft, acc, on, line, sh, g, ga, gb, ...ON_LIGHT })
 const dark = (ink, soft, acc, on, g, ga, gb, line, sh) => ({ ink, soft, acc, on, g, ga, gb, line, sh, ...ON_DARK })
 
 const NEXUS_SKY = [
-  light('#24475a', '#3a586a', '#2a5b6a', '#f3fffb', 'rgba(36,71,90,.18)', 'rgba(6,40,44,.26)'),
-  light('#07494b', '#215c58', '#0a615d', '#f3fffb', 'rgba(7,73,75,.18)', 'rgba(6,40,44,.26)'),
-  light('#5a1f36', '#70344a', '#7d2b48', '#fff4ef', 'rgba(90,31,54,.18)', 'rgba(90,30,40,.28)'),
+  light('#24475a', '#3a586a', '#2a5b6a', '#f3fffb', 'rgba(36,71,90,.18)', 'rgba(6,40,44,.26)', [226, 236, 236], .82, .76),
+  light('#07494b', '#215c58', '#0a615d', '#f3fffb', 'rgba(7,73,75,.18)', 'rgba(6,40,44,.26)', [184, 240, 224], .89, .84),
+  light('#5a1f36', '#70344a', '#7d2b48', '#fff4ef', 'rgba(90,31,54,.18)', 'rgba(90,30,40,.28)', [252, 208, 198], .85, .79),
 ]
 // white text over the day sky: the sky under the glass is dimmed too, as in the reference
 const NEXUS_WHITE = { ...dark('#f6fffb', '#c9e8df', '#ffe0a1', '#123f42', [6, 66, 73], .6, .5, 'rgba(225,255,245,.17)', 'rgba(4,40,46,.42)'), dim: .74 }
 const ARCANA = [
-  dark('#fbefe9', '#d9bdb8', '#e9bda4', '#35131c', [66, 23, 36], .58, .48, 'rgba(255,205,185,.16)', 'rgba(20,2,8,.55)'),
-  dark('#eff3ff', '#b4bfe0', '#8fe3d6', '#0b1a2c', [38, 38, 96], .46, .38, 'rgba(200,210,255,.15)', 'rgba(2,3,20,.55)'),
+  dark('#fbefe9', '#d9bdb8', '#e9bda4', '#35131c', [66, 23, 36], .77, .67, 'rgba(255,205,185,.16)', 'rgba(20,2,8,.55)'),
+  dark('#eff3ff', '#b4bfe0', '#8fe3d6', '#0b1a2c', [38, 38, 96], .64, .52, 'rgba(200,210,255,.15)', 'rgba(2,3,20,.55)'),
 ]
 
 // the middle of the sky, the solid ground of what floats over text (a sheet, the search drop)

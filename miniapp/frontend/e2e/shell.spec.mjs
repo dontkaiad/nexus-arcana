@@ -262,3 +262,30 @@ test('nothing to decide and nothing to take: on the computer the plan takes the 
   const [plan, mid] = [await page.locator('.plan').boundingBox(), await page.locator('.mid').boundingBox()]
   expect(plan.width).toBeGreaterThan(mid.width - 2)
 })
+
+const filled = (locator) => locator.evaluateAll((els) => els.map((el) => getComputedStyle(el).backgroundImage.includes('linear-gradient')))
+
+test('a card that is a button has its glass', async ({ page }) => {
+  await open(page)
+  for (const mode of ['nexus', 'arcana']) {
+    await page.goto(`/${mode}`)
+    await expect(page.locator('.plan')).toBeVisible()
+    if (phone()) await page.locator('.app-nav').getByText(mode === 'nexus' ? 'Мозг' : 'Практика').click()
+    else await page.locator('.rail button', { hasText: mode === 'nexus' ? 'Память' : 'Клиенты' }).click()
+    const buttons = page.locator('button.glass:visible')
+    await expect(buttons.first()).toBeVisible()
+    expect(await filled(buttons)).not.toContain(false)
+  }
+})
+
+test('cards dissolve from the shore the sky draws, at any window height', async ({ page }) => {
+  await open(page)
+  for (const height of phone() ? [740, 640] : [900, 700, 1080]) {
+    const width = phone() ? 360 : height === 1080 ? 1920 : 1440
+    await page.setViewportSize({ width, height })
+    const share = width / height < .75 ? .21 : .15
+    await expect.poll(() => page.evaluate(() => document.documentElement.style.getPropertyValue('--shore'))).toBe(`${Math.round(height - share * height)}px`)
+    expect(await page.locator('.app-scroll').evaluate((el) => getComputedStyle(el).maskImage)).toContain(`${Math.round(height - share * height)}px`)
+  }
+})
+
