@@ -7,6 +7,7 @@ import pytest
 from sqlalchemy import text
 
 from core.db import get_engine
+from core.memory_cleanup import MARK_SQL
 from core.repos import pg_memory_cleanup_repo as cleanup
 from core.repos import pg_memory_consolidate_repo as repo
 from core.repos import pg_people_repo
@@ -134,3 +135,17 @@ def test_the_model_call_tells_when_it_was_cut_off(monkeypatch, stop_reason, flag
     assert usage.get("truncated") == flag.get("truncated")
 
 
+
+
+def test_a_consolidated_fact_keeps_the_author_of_the_quote_it_takes(cards):
+    _, friend = cards
+    a = add("любит чай", friend, day=date(2029, 1, 1), source_quote="чай люблю", quote_author="kai")
+    b = add("пьёт зелёный чай", friend, day=date(2029, 5, 1), source_quote="пью зелёный", quote_author="partner",
+            source_platform="tg", source_chat_id=2)
+    marks = {str(i): run_sql(f"SELECT {MARK_SQL} AS mark FROM memories m WHERE m.id = :i", i=i)[0].mark for i in (a, b)}
+    repo.save(USER, [{"ids": [a, b], "was": [], "text": "любит зелёный чай", "category": "👥 Люди", "section_id": None,
+                      "subject": "tea", "action": "keep", "marks": marks, "related": None, "person": None,
+                      "to_self": False, "new_section": "", "name": "", "steps": []}], "test-model")
+    result, _ = accept(run_sql("SELECT id FROM memory_cleanup_groups WHERE user_id = :u")[0].id)
+    new = row(result)
+    assert (new.source_quote, new.quote_author, new.source_platform, new.source_chat_id) == ("пью зелёный", "partner", "tg", 2)

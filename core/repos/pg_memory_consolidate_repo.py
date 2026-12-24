@@ -111,15 +111,16 @@ def _materialize(c, user_id: str, value: str, sources, g, target: Dict[str, Any]
     new = c.execute(text(
         "INSERT INTO memories (fact_text, key_name, category, scope, source, related_to, is_current, is_archived, user_id, "
         "person_id, cat_id, cat_block, review_status, source_quote, source_message_date, import_sources, mention_count, "
-        "subject_id, section_id, related_person_id, locked) VALUES (:f, :k, :cat_name, 'global', :src, :n, true, false, :u, :p, :c, "
-        ":block, 'confirmed', :q, :d, :proj, :mentions, :subj, :sec, :rel, :lk) RETURNING id"),
+        "subject_id, section_id, related_person_id, locked, quote_author, source_platform, source_chat_id) VALUES (:f, :k, :cat_name, 'global', :src, :n, true, false, :u, :p, :c, "
+        ":block, 'confirmed', :q, :d, :proj, :mentions, :subj, :sec, :rel, :lk, :author, :platform, :chat) RETURNING id"),
         {"f": value, "k": build_key(subject, value), "cat_name": target["category"] or newest.category,
          "src": RESULT_SOURCE, "n": name, "u": user_id, "p": pid, "c": cat_id, "block": newest.cat_block if cat_id else None,
          "q": newest.source_quote, "d": max(days) if days else None, "proj": projects or None,
          "mentions": sum(r.mention_count or 1 for r in sources), "subj": newest.subject_id, "sec": g.section_id,
          # «о ком» of the sources stays: a merged fact is still about the same person
          "rel": related or next((r.related_person_id for r in sources if r.related_person_id), None),
-         "lk": any(r.locked for r in sources)}).scalar_one()      # the owner's lock on any source stays on the result (#423)
+         "lk": any(r.locked for r in sources),
+         "author": newest.quote_author, "platform": newest.source_platform, "chat": newest.source_chat_id}).scalar_one()      # the owner's lock on any source stays on the result (#423)
     pg_fact_sources_repo.copy_in(c, user_id, [r.id for r in sources], new)          # the summary has every source of its facts (#422)
     _archive(c, [r.id for r in sources], new)
     return new, owner_fact(value, name, pid), True

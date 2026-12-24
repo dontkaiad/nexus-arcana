@@ -398,3 +398,14 @@ def test_routes_list_accept_and_undo(client):
     assert client.post(url, json={"action": "undo"}).json() == {"ids": [a, b]}
     assert client.post(url, json={"action": "reject_facts"}).json() == {"ids": [a, b]} and row(a).review_status == "rejected"
     assert client.post("/api/memory/import/cleanup/0", json={"action": "reject"}).status_code == 404
+
+
+def test_a_summary_keeps_the_author_of_the_quote_it_takes():
+    pid = insert_person(MARK, "Маша")
+    a = fact("Маша любит чай", pid, day=date(2029, 1, 1), source_quote="чай люблю", quote_author="kai",
+             source_platform="vk", source_chat_id=1)
+    b = fact("Маша пьёт зелёный чай", pid, day=date(2029, 5, 1), source_quote="пью зелёный", quote_author="partner",
+             source_platform="tg", source_chat_id=2)
+    result, _ = repo.accept(MARK, saved(a, b))
+    new = row(result)
+    assert (new.source_quote, new.quote_author, new.source_platform, new.source_chat_id) == ("пью зелёный", "partner", "tg", 2)
