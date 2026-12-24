@@ -238,9 +238,12 @@
   "mention_count": 2,
   "merged_into": 2,
   "person_id": 16,
+  "quote_author": 2,
   "review_status": 8,
   "scope": 1,
+  "source_chat_id": 2,
   "source_message_date": 8,
+  "source_platform": 2,
   "source_quote": 5
  },
  "core/repos/pg_memory_consolidate_repo.py": {
@@ -253,10 +256,13 @@
   "mention_count": 2,
   "merged_into": 2,
   "person_id": 13,
+  "quote_author": 2,
   "related_person_id": 5,
   "review_status": 4,
   "scope": 1,
+  "source_chat_id": 2,
   "source_message_date": 7,
+  "source_platform": 2,
   "source_quote": 2
  },
  "core/repos/pg_memory_import_repo.py": {
@@ -558,6 +564,14 @@
   "category": 6,
   "is_archived": 2,
   "person_id": 2
+ },
+ "scripts/restore_quote_authors.py": {
+  "is_archived": 2,
+  "merged_into": 3,
+  "quote_author": 10,
+  "source_chat_id": 6,
+  "source_platform": 7,
+  "source_quote": 4
  },
  "scripts/retype_person_facts.py": {
   "is_archived": 2,
