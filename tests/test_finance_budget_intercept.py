@@ -23,7 +23,7 @@ import pytest
 
 def test_budget_db_lives_in_data_dir():
     """#191: pending_budget.db должна лежать в /app/data (volume), не в корне /app —
-    иначе payday_sent/pending теряются при каждом пересоздании контейнера."""
+    иначе pending теряется при каждом пересоздании контейнера."""
     import os
     from nexus.handlers import finance
     parts = os.path.normpath(finance._BUDGET_DB).split(os.sep)

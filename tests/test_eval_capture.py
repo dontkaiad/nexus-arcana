@@ -149,7 +149,6 @@ def test_capture_on_the_bot_text_path_with_billing_error(monkeypatch):
     no = AsyncMock(return_value=False)
     with patch.object(cc, "_create_message", AsyncMock(side_effect=_billing_error())), \
             patch.object(llm_health, "_send_alert", AsyncMock()), \
-            patch("nexus.handlers.finance.maybe_payday_reminder", AsyncMock()), \
             patch("nexus.handlers.finance.handle_budget_setup_text", no), \
             patch("nexus.handlers.finance.handle_finance_pending", no), \
             patch("nexus.handlers.lists.handle_list_pending", no), \
