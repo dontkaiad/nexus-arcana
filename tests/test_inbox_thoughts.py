@@ -96,12 +96,18 @@ async def test_a_voice_without_words_leaves_nothing():
     assert rows() == []
 
 
-async def test_forwards_and_captions_are_marked_as_somebody_elses_words():
+async def test_only_a_forward_is_marked_as_somebody_elses_words():
     await say(1, "смотри какая лежанка", 0)
     await say(2, "Лежанка для кота, скидка", 1, forward_origin=object())
     await say(3, "подпись под фото", 2, source="caption")
     (thought,) = rows()
-    assert [(p.source, p.is_foreign) for p in thought.parts] == [("text", False), ("forward", True), ("caption", True)]
+    assert [(p.source, p.is_foreign) for p in thought.parts] == [("text", False), ("forward", True), ("caption", False)]
+
+
+async def test_a_forwarded_photo_with_a_caption_is_somebody_elses_words():
+    await say(1, "лежанка, скидка до пятницы", source="caption", forward_origin=object())
+    (thought,) = rows()
+    assert [(p.source, p.is_foreign) for p in thought.parts] == [("forward", True)]
 
 
 async def test_a_restart_in_the_middle_of_waiting_loses_nothing():

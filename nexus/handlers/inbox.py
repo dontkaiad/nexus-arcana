@@ -4,8 +4,8 @@ It writes beside the old path and answers nothing. Off unless NEXUS_INBOX is set
 failure of it is only logged (the class of the error, never the words), so the bot replies as before and no later.
 
 Not a new thought: a command, a reply to a bot message, an answer to an open question of the bot (gates G1-G4, G7, G8 of
-docs/specs/NEXUS_ENTRY.md). The same test is used for typed and spoken words. Forwards and captions are marked as someone
-else's words.
+docs/specs/NEXUS_ENTRY.md). The same test is used for typed and spoken words. Only a forward (with its caption) is marked as someone
+else's words; her own caption is her words.
 """
 from __future__ import annotations
 
@@ -71,7 +71,7 @@ class _Part:
     def __init__(self, msg, user_id: str, source: str):
         self.msg, self.user_id = msg, user_id
         self.source = source
-        self.foreign = bool(getattr(msg, "forward_origin", None)) or source == "caption"
+        self.foreign = bool(getattr(msg, "forward_origin", None))
         if getattr(msg, "forward_origin", None):
             self.source = "forward"
         self._last: Optional[asyncio.Task] = None

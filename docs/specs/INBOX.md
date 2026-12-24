@@ -14,7 +14,7 @@ Code conforms to: 3d1153ba plus step B of #552. Update in the same PR that chang
 | Table | What it holds |
 |---|---|
 | `inbox_thoughts` | the owner (`user_id`), the chat, the state, `text` (the words of the parts in message order), `links`, `result` (empty until step C), the time of the first and last part |
-| `inbox_thought_parts` | one Telegram message: its source (`text`, `voice`, `caption`, `forward`), `is_foreign` (somebody else's words), its words, the time it was sent. `(chat_id, message_id)` is unique |
+| `inbox_thought_parts` | one Telegram message: its source (`text`, `voice`, `caption`, `forward`), `is_foreign` (somebody else's words: forwarded messages only, a forwarded caption included; her own caption is her words), its words, the time it was sent. `(chat_id, message_id)` is unique |
 | `inbox_thought_states` | the states, a lookup table; the codes are `STATES` of the migration |
 
 `notes.body` and `notes.url` are nullable columns for step C; nothing writes them.

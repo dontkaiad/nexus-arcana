@@ -35,7 +35,7 @@ balance or an unanswered question loses nothing. States: `new`, `placed`, `asked
 ### 2. One thought
 
 Messages wait 6 seconds after the last one, 20 at most, and are read together (#340). A forwarded message and a caption are parts
-of the same thought, marked as someone else's words. A reply to a bot message is not part of a new thought: it belongs to that record.
+of the same thought. A caption is the owner's words; only what is forwarded (with its caption) is marked as someone else's. A reply to a bot message is not part of a new thought: it belongs to that record.
 
 ### 3. Tools
 
