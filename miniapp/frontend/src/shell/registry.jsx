@@ -24,7 +24,7 @@ export const SECTIONS = {
     { key: 'mem', label: 'Память', icon: 'brain', hint: counted('факт', 'факта', 'фактов', 'что ты рассказала'),
       render: (c) => <NxMemory s={c.s} openAdhd={c.openAdhd} openClientFromPeople={c.openClientFromPeople} /> },
     { key: 'ppl', label: 'Люди', icon: 'ppl', hint: counted('карточка', 'карточки', 'карточек', 'твои люди'),
-      render: (c) => <PeopleTab s={c.s} Sheet={Sheet} inline onClose={c.close} onOpenClient={c.openClientFromPeople} initialId={c.personId} /> },
+      render: (c) => <PeopleTab s={c.s} Sheet={Sheet} inline titleSlot={c.titleSlot} onClose={c.close} onOpenClient={c.openClientFromPeople} initialId={c.personId} /> },
     { key: 'inv', label: 'Инвентарь', icon: 'box', hint: text('где что лежит'), render: (c) => <NxLists s={c.s} initialTab="inv" /> },
     { key: 'shop', label: 'Покупки', icon: 'cart', hint: counted('позиция', 'позиции', 'позиций', 'список пуст'),
       render: (c) => <NxLists s={c.s} initialTab="buy" /> },

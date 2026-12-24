@@ -15,7 +15,11 @@
 .emblem .spin { transform-origin: 32px 32px; animation: turn 120s linear infinite; }
 @keyframes turn { to { transform: rotate(1turn); } }
 .app-header .meta { display: flex; align-items: center; gap: 14px; min-height: 44px; margin-top: 2px; }
-.app-header .meta p { margin: 0; font-size: 15.5px; font-weight: 600; }
+.app-header .meta p { margin: 0; font-size: 15.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* the phone: the date over the weather, so that a long city keeps its own line; the computer has room for one row */
+.app-header .meta .when { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; max-width: 100%; }
+.app-header .meta .when p { max-width: 100%; text-align: left; }
+@media (min-width: 1100px) { .app-header .meta .when { flex-direction: row; gap: 14px; } }
 .app-shell .chip-streak { pointer-events: auto; position: relative; margin-left: auto; display: flex; align-items: center; gap: 7px; height: 36px;
   padding: 0 13px 0 9px; border-radius: 18px; background: rgba(3,48,52,.62); color: #fff; font-weight: 600; font-size: 15.5px; text-shadow: none; }
 .chip-streak::after { content: ''; position: absolute; inset: -6px; }
@@ -176,7 +180,7 @@
   .app-shell .rail p { font-size: 14px; font-weight: 600; color: var(--soft); padding: 12px 11px 5px; border-top: 1px solid var(--line); margin-top: 8px; }
 
   kbd { font: 600 14px var(--f-body); padding: 3px 9px; border-radius: 8px; background: rgba(var(--g), .5); color: var(--soft); }
-  .app-shell .line .glass.drop { position: absolute; left: 0; right: 0; top: 62px; border-radius: 20px; padding: 8px 18px 12px; background: rgba(var(--g), .96); box-shadow: 0 24px 50px -16px rgba(0,30,36,.6); }
+  .app-shell .line .glass.drop { position: absolute; left: 0; right: 0; top: 62px; border-radius: 20px; padding: 8px 18px 12px; box-shadow: 0 24px 50px -16px rgba(0,30,36,.6); }
   .drop .hint { padding: 9px 0; color: var(--soft); }
   .drop .kinds { padding-top: 8px; border-top: 1px solid var(--line); }
   .drop .hint + .kinds { border-top: 0; }
@@ -225,7 +229,27 @@
   .sheet-wrap { align-items: center !important; background: rgba(4,34,38,.45) !important; }
   .sheet-wrap .glass.sheet { border-radius: 24px; max-height: 82%; }
   .sheet-wrap .sheet-body { padding-bottom: 20px; }
+  .sheet-wrap .sheet-head .grab { display: none; }
+  /* the card beside the day: its title and cross stand, the rest scrolls inside it */
+  .app-shell .glass.card.panel { max-height: calc(100vh - 170px); display: flex; flex-direction: column; }
+  .app-shell .panel > .top { flex: none; }
+  .app-shell .panel > .panel-body { min-height: 0; overflow-y: auto; }
 }
 @media (prefers-reduced-motion: reduce) {
   .emblem .spin, .streak-veil *, .streak-veil *::after, .skeleton i { animation: none !important; }
 }
+
+/* ── what a section puts beside its title ── */
+.title-slot { display: flex; align-items: center; pointer-events: auto; margin-right: auto; }
+.title-slot:empty { display: none; }
+.app-shell button.title-act { width: 44px; height: 44px; display: grid; place-items: center; }
+.app-header .title-act { color: #fff; filter: drop-shadow(0 1px 8px rgba(0,30,40,.6)); }
+.app-shell .section-card > .top > .title-slot + .x { margin-left: auto; }
+
+/* ── the empty day ── */
+.app-shell .plan .empty { padding: 6px 0 10px; color: var(--soft); }
+.app-shell button.take { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 52px; padding: 8px 0; border-top: 1px solid var(--line); }
+.take .grow { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.take b { font-weight: 600; }
+.take small { font-size: 14px; color: var(--soft); }
+.take i { width: 30px; height: 30px; flex: none; display: grid; place-items: center; border-radius: 15px; border: 2px solid var(--acc); color: var(--acc); font-style: normal; font-size: 19px; }

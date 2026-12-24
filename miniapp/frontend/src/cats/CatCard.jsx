@@ -1,3 +1,4 @@
+import { ErrorBox } from '../ui/primitives.jsx'
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { Pencil } from 'lucide-react'
 import { Header } from '../people/PersonCard'
@@ -41,7 +42,7 @@ export default function CatCard({ s, Sheet, id, onBack, onChanged }) {
     return (
       <div>
         <Header s={s} onBack={onBack} title="" />
-        <Note s={s} color={err ? redText(s) : undefined}>{err || 'Загружаю…'}</Note>
+        {err ? <ErrorBox s={s} error={{ message: err }} refetch={load} /> : <Note s={s}>Загружаю…</Note>}
       </div>
     )
   }

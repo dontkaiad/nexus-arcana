@@ -161,3 +161,104 @@ test('a section that breaks takes down only itself', async ({ page }) => {
   await expect(page.getByText('Молоко')).toBeVisible()
   await expect(page.getByRole('alert')).toHaveCount(0)
 })
+
+test('rain: one canvas over the sky, none in the cards, and it goes on while the page scrolls', async ({ page }) => {
+  const api = await open(page)
+  await page.route(/\/api\/weather/, (route) => route.fulfill({ json: { kind: 'rain', temp: 3, description: 'Дождь', city: 'Город' } }))
+  // with reduced motion the rain stands on purpose
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  await page.reload()
+  await expect(page.locator('.glass').first()).toBeVisible()
+  await expect(page.locator('.glass canvas')).toHaveCount(0)
+  // the picture of the rain canvas changes between two frames of a scroll that never stops
+  const changed = await page.evaluate(() => new Promise((done) => {
+    const scroller = document.querySelector('.app-scroll')
+    const fx = document.querySelector('.sky-fx')
+    const shots = []
+    let n = 0
+    const tick = () => {
+      scroller.scrollTop = n % 2 ? 0 : 40
+      if (n === 30 || n === 40) shots.push(fx.toDataURL())
+      if (++n <= 40) requestAnimationFrame(tick)
+      else done(shots[0] !== shots[1])
+    }
+    requestAnimationFrame(tick)
+  }))
+  expect(changed).toBe(true)
+})
+
+test('weather: the city is in the header and follows the server without a reload', async ({ page }) => {
+  let city = 'Saint Petersburg'
+  const asked = []
+  await page.clock.install({ time: new Date('2026-12-23T18:00:00+03:00') })
+  await mockApi(page, makeData())
+  await page.route(/\/api\/weather/, (route) => {
+    asked.push(new URL(route.request().url()).search)
+    return route.fulfill({ json: { kind: 'rain', temp: 4, description: 'Морось', city } })
+  })
+  await page.goto('/nexus')
+  const line = page.locator('.app-header .weather')
+  await expect(line).toHaveText('Санкт-Петербург, +4°, морось')
+  expect((await line.boundingBox()).height).toBeLessThan(30)   // one line, on the narrow phone too
+
+  city = 'Tbilisi'
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+  await expect(line).toContainText('Тбилиси')
+  city = 'Yerevan'
+  await page.clock.fastForward('10:01')
+  await expect(line).toContainText('Ереван')
+  expect(asked.every((q) => q === '?tip=0')).toBe(true)
+})
+
+test('a sheet keeps its title and cross while the body scrolls', async ({ page }) => {
+  await open(page)
+  test.skip(!phone(), 'on the computer a task opens beside the day')
+  await page.setViewportSize({ width: 360, height: 420 })
+  await openTask(page, 'Созвон по проекту')
+  const cross = page.locator('.sheet-head').getByRole('button', { name: 'Закрыть' })
+  const before = await cross.boundingBox()
+  const moved = await page.locator('.sheet-body').evaluate((el) => { el.scrollTop = el.scrollHeight; return el.scrollTop })
+  expect(moved).toBeGreaterThan(0)
+  expect(await cross.boundingBox()).toEqual(before)
+  await cross.click()
+  await expect(page.locator('.sheet')).toHaveCount(0)
+})
+
+test('Memory: a failed load is an error with «Повторить», not an empty section', async ({ page }) => {
+  let down = true
+  await open(page)
+  await page.route(/\/api\/memory\/sections/, (route) => (down
+    ? route.fulfill({ status: 500, json: { detail: 'boom' } })
+    : route.fulfill({ json: { me: { total: 12, pending: 0 }, people: { total: 3, pending: 0 }, cats: { total: 2 }, misc: { total: 5 } } })))
+  if (phone()) await page.locator('.app-nav').getByText('Мозг').click()
+  await page.locator(phone() ? '.tile' : '.rail button', { hasText: 'Память' }).click()
+  await expect(page.getByText('Ошибка загрузки')).toBeVisible()
+  await expect(page.getByText('Карточки «Я» ещё нет.')).toHaveCount(0)
+  down = false
+  await page.getByText('Повторить').click()
+  await expect(page.getByText('Ошибка загрузки')).toHaveCount(0)
+  await expect(page.getByText('Я · 12')).toBeVisible()
+})
+
+const emptyDay = (undated, plan = []) => ({ date: '2026-12-23', tz_offset: 3, label: 'Среда, 23 дек', plan, waiting: [], undated, streak: { current: 0, today: false } })
+const undatedTask = { id: '41', source: 'task', title: 'Разобрать полку', section: 'Дела', time: '', date: '', done: false, subtasks: [] }
+
+test('an empty day offers things without a date, one press takes one', async ({ page }) => {
+  const api = await open(page)
+  await page.route(/\/api\/day\?/, (route) => route.fulfill({ json: emptyDay([undatedTask]) }))
+  await page.reload()
+  await expect(page.getByText('На сегодня дел нет')).toBeVisible()
+  await page.getByRole('button', { name: 'На сегодня: Разобрать полку' }).click()
+  await expect.poll(() => posted(api, '/api/tasks/41/edit').map((c) => c.body)).toEqual([{ date: '2026-12-23' }])
+  if (!phone()) await expect(page.getByRole('region', { name: 'Можно взять' })).toBeVisible()
+})
+
+test('nothing to decide and nothing to take: on the computer the plan takes the width', async ({ page }) => {
+  test.skip(phone(), 'the phone has one column anyway')
+  await open(page)
+  await page.route(/\/api\/day\?/, (route) => route.fulfill({ json: emptyDay([], [{ ...undatedTask, time: '11:00', date: '2026-12-23' }]) }))
+  await page.reload()
+  await expect(page.locator('.plan')).toBeVisible()
+  const [plan, mid] = [await page.locator('.plan').boundingBox(), await page.locator('.mid').boundingBox()]
+  expect(plan.width).toBeGreaterThan(mid.width - 2)
+})

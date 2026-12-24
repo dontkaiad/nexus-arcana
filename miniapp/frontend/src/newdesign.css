@@ -60,7 +60,7 @@ input::placeholder { color: var(--soft); opacity: 0.75 }
 :root {
   --column: 640px;
   /* overwritten by tokens.js for the current sky; the values here are the first frame */
-  --ink: #07494b; --soft: #215c58; --acc: #0a615d; --on: #f3fffb; --g: 255,255,255;
+  --ink: #07494b; --soft: #215c58; --acc: #0a615d; --on: #f3fffb; --g: 255,255,255; --ga: .56; --gb: .46; --under: 98,237,204;
   --line: rgba(7,73,75,.18); --sh: rgba(6,40,44,.26);
   --nx-text: #07494b; --nx-text-soft: #215c58; --nx-text-mute: #215c58; --nx-acc: #0a615d; --nx-on: #f3fffb;
   --nx-card: rgba(255,255,255,.5); --nx-brd: rgba(7,73,75,.18); --nx-red: #9c2f22; --nx-amber: #80530c; --nx-good: #2a6444;
@@ -71,7 +71,8 @@ input::placeholder { color: var(--soft); opacity: 0.75 }
 .day { color: var(--nx-text); }
 .night { color: var(--ar-text); }
 
-/* the sky under a card is painted into .glass-bg (glass/manager.js); no live blur */
+/* a card is see-through: the sky and what falls from it are the real ones behind it, one canvas for all; no blur,
+   nothing to recompute when the page scrolls */
 .glass {
   position: relative;
   border-radius: 24px;
@@ -80,18 +81,9 @@ input::placeholder { color: var(--soft); opacity: 0.75 }
   padding: 14px 16px;
   margin-bottom: 18px;
   transition: transform 0.15s ease;
-  background: rgba(var(--g), .78);
+  background: linear-gradient(135deg, rgba(var(--g), var(--ga)), rgba(var(--g), var(--gb)));
   border: 1px solid var(--line);
   box-shadow: 0 18px 44px -20px var(--sh), inset 0 1px 0 rgba(255,255,255,.34), inset 0 -14px 26px -20px rgba(255,255,255,.4);
-}
-.glass-bg, .glass-fx {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  border-radius: inherit;
-  pointer-events: none;
-  z-index: -1;
 }
 .glass.tap { cursor: pointer; }
 .glass.tap:active { transform: scale(0.98); }
@@ -955,12 +947,22 @@ input[type="number"] {
 .section-h, .page-title, .list-group-h { color: #fff; text-shadow: 0 1px 14px rgba(0,30,40,.6); }
 .glass .section-h, .glass .page-title, .glass .list-group-h { color: var(--ink); text-shadow: none; }
 
-/* the bottom sheet: the shell holds the glass, the body scrolls */
+/* what lies over text is solid: the card's tint over the colour of the sky */
+.glass.solid, .glass.sheet { background: linear-gradient(rgba(var(--g), .74), rgba(var(--g), .68)), rgb(var(--under)); }
+
+/* the bottom sheet: the head (handle, title, cross) stands, only the body scrolls */
 .glass.sheet {
   width: 100%; max-width: var(--column); max-height: 86%; margin: 0 auto; padding: 0; display: flex; flex-direction: column;
   border-radius: 24px 24px 0 0; transition: none;
 }
-.sheet-body { overflow-y: auto; padding: 14px 16px 96px; min-height: 0; }
+.sheet-head { flex: none; padding: 10px 16px 8px; }
+.sheet-head .grab { width: 36px; height: 4px; border-radius: 2px; margin: 0 auto 6px; background: var(--line); }
+.sheet-head .line-h { display: flex; justify-content: space-between; align-items: center; gap: 10px; min-height: 44px; }
+.sheet-head button { width: 44px; height: 44px; margin: 0 -12px 0 auto; flex: none; display: grid; place-items: center; background: none; border: 0; padding: 0; color: var(--soft); cursor: pointer; }
+.sheet-body { overflow-y: auto; padding: 4px 16px 96px; min-height: 0; }
+/* the same in a full-screen window: its title and «back» stay while it scrolls */
+.sky-window .win-head { position: sticky; top: -10px; z-index: 4; margin: -10px -8px 4px; padding: 10px 8px 4px; border-radius: 0 0 18px 18px;
+  background: linear-gradient(rgba(var(--g), .74), rgba(var(--g), .68)), rgb(var(--under)); }
 
 /* a wide screen keeps the phone layout as a centred column */
 .acc-sheet { max-width: var(--column); margin: 0 auto; }
@@ -972,3 +974,6 @@ input[type="number"] {
 /* three tiles on 360 px: no capitals, or the 13 px floor wraps the captions */
 .metric .l { text-transform: none; letter-spacing: 0; }
 .metric { padding-left: 4px; padding-right: 4px; }
+
+/* line icons of the menu inside a filter */
+.pill svg { width: 17px; height: 17px; flex: none; fill: none; stroke: currentColor; stroke-width: 2.3; stroke-linecap: round; stroke-linejoin: round; }

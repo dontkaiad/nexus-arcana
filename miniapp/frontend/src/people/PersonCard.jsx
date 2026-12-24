@@ -1,3 +1,4 @@
+import { ErrorBox } from '../ui/primitives.jsx'
 import React, { useCallback, useEffect, useState } from 'react'
 import { ArrowLeft, Pencil } from 'lucide-react'
 import FactGroups from './FactGroups'
@@ -50,7 +51,7 @@ export default function PersonCard({ s, Sheet, id, onBack, onChanged, onStartRev
     return (
       <div>
         <Header s={s} onBack={onBack} title="" />
-        <Note s={s} color={err ? redText(s) : undefined}>{err || 'Загружаю…'}</Note>
+        {err ? <ErrorBox s={s} error={{ message: err }} refetch={load} /> : <Note s={s}>Загружаю…</Note>}
       </div>
     )
   }
@@ -316,7 +317,7 @@ const iconBtn = (c) => ({
 
 export function Header({ s, onBack, title, right, sub }) {
   return (
-    <div style={{ display: 'flex', alignItems: 'center', gap: 4, minHeight: 48 }}>
+    <div className="win-head" style={{ display: 'flex', alignItems: 'center', gap: 4, minHeight: 48 }}>
       {onBack && <div onClick={onBack} style={{ width: 44, height: 44, marginLeft: -10, display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}>
         <ArrowLeft size={fs(20)} color={s.text} />
       </div>}

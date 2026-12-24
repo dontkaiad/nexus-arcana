@@ -89,6 +89,7 @@ async def test_search_index_and_counts_read_the_owner_only(owner, client):
 
 
 def test_arcana_day_and_notes_answer_on_an_empty_owner(owner, client):
+    assert client.get("/api/day?mode=arcana").json()["undated"] == []
     day = client.get("/api/day?mode=arcana").json()
     assert day["plan"] == [] and day["waiting"] == [] and day["label"]
     assert client.get("/api/sections?mode=arcana").json()["counts"]["cli"] == 0
@@ -117,3 +118,16 @@ async def test_a_work_is_edited_by_its_owner_only(owner, client):
     local = saved.deadline_dt.astimezone(timezone(timedelta(hours=3)))
     assert local.strftime("%Y-%m-%d %H:%M") == f"{_day(1)} 19:30"      # a new day keeps the time
     assert saved.priority == "Срочно"
+
+
+@pytest.mark.asyncio
+async def test_things_without_a_date_are_offered_up_to_three(owner, client):
+    for title in ("Б", "А", "Г", "В"):
+        await _task(owner, title)
+    await _task(owner, "Со сроком", _day(3))
+    await _task(f"other-{owner}", "Чужое")
+
+    data = client.get("/api/day?mode=nexus").json()
+
+    assert data["plan"] == []
+    assert [x["title"] for x in data["undated"]] == ["А", "Б", "В"]

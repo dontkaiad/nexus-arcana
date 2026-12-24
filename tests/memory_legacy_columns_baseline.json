@@ -468,7 +468,7 @@
  },
  "miniapp/backend/routes/shell.py": {
   "cat_id": 1,
-  "category": 7
+  "category": 8
  },
  "miniapp/backend/routes/today.py": {
   "category": 2,

@@ -63,6 +63,8 @@ export function ArClients({ s, openClient }) {
       </Glass>
       {loading && <Empty s={s} text="Загружаю..." />}
       {error && <ErrorBox s={s} error={error} refetch={refetch} />}
+      {[barterApi, pnlApi, debtsApi].filter((x) => x.error).slice(0, 1).map((x) => <ErrorBox key="side" s={s} error={x.error}
+        refetch={() => { barterApi.refetch(); pnlApi.refetch(); debtsApi.refetch(); }} />)}
       {!loading && !error && view.clients.length === 0 && (
         <Empty s={s} emoji="👥" title="Пока без клиентов" text="Когда придёт первый — появится здесь." />
       )}

@@ -1,7 +1,5 @@
 // The state of the sky lives here, outside React: an animation frame never renders the app.
 // React is told only when the transition passes its middle (`onNight`).
-import { createGlass } from '../glass/manager.js'
-import { prepare } from '../glass/compute.js'
 import { palette } from '../tokens.js'
 import { paintDisc } from './disc.js'
 import { inOutCubic, orbit, smooth } from './orbit.js'
@@ -32,12 +30,14 @@ export function createSky({ sky, fx, disc, orb }, { night, scene, content, heade
 
   let width = 0, height = 0, quality = 1, slow = 0
   let dirty = true, last = 0, scrolledAt = 0, easing = false, precipOn = false, wasCovered = false
-  let anim = null, drag = null, discKey = '', frameId = 0, timer = 0, scrollFrame = 0, suppressClick = false
+  let anim = null, drag = null, discKey = '', frameId = 0, timer = 0, suppressClick = false
 
   // something changed: draw on the next frame, not when the rest timer fires
   const touch = () => { dirty = true; wake() }
   const renderer = createRenderer(sky, () => { discKey = ''; fallbackKey = ''; touch() })
-  const glass = createGlass(touch)
+  // a window over the sky appears or goes: the sun and the moon move out of its way on the next frame
+  const screens = new MutationObserver(touch)
+  screens.observe(document.body, { childList: true })
 
   const size = () => {
     width = window.innerWidth
@@ -84,11 +84,6 @@ export function createSky({ sky, fx, disc, orb }, { night, scene, content, heade
     if (header.current) header.current.style.opacity = k ? String(1 - k) : ''
   }
 
-  const lightCards = () => {
-    const tint = palette(p >= .5, current.dayPhase, current.nightPhase)
-    glass.paint(prepare({ p, day: cD, night: cN, weather: cW, width, height }), tint)
-  }
-
   const place = (o) => {
     sink()
     const [x, y, r] = p < .5 ? o.s : o.m
@@ -98,7 +93,6 @@ export function createSky({ sky, fx, disc, orb }, { night, scene, content, heade
       orb.style.top = `${(1 - y) * height}px`
       orb.style.width = orb.style.height = `${d}px`
     }
-    lightCards()
   }
 
   const restDisc = (o) => {
@@ -119,7 +113,6 @@ export function createSky({ sky, fx, disc, orb }, { night, scene, content, heade
       fitCanvas(fxc, width, height)
       drawPrecip(fxc, flakes, state, 0, 0, width, height, 1)
     }
-    glass.precip(flakes, state, p >= .5 ? .3 : .75)
   }
 
   const announce = () => {
@@ -151,8 +144,13 @@ export function createSky({ sky, fx, disc, orb }, { night, scene, content, heade
     frameId = 0
     if (document.hidden) return
     const busy = !!(anim || drag)
-    // while the page scrolls the sky stands still
-    if (!busy && !dirty && t - scrolledAt < 160) { timer = setTimeout(wake, 160); return }
+    // while the page scrolls the sky stands still, what falls from it does not
+    if (!busy && !dirty && t - scrolledAt < 160) {
+      fall(t / 1000)
+      if (precipOn) frameId = requestAnimationFrame(frame)
+      else timer = setTimeout(wake, 160)
+      return
+    }
     const dt = t - last
     last = t
     if (anim) {
@@ -232,7 +230,8 @@ export function createSky({ sky, fx, disc, orb }, { night, scene, content, heade
       scrolledAt = performance.now()
       orb.style.pointerEvents = e.target.scrollTop > 60 ? 'none' : ''
     }
-    if (!scrollFrame) scrollFrame = requestAnimationFrame(() => { scrollFrame = 0; lightCards() })
+    // the sleeping loop wakes, so that the rain does not freeze under a moving page
+    if (precipOn && !frameId) wake()
   }
 
   // the button lies over the scroller: a wheel on it still scrolls the page
@@ -241,7 +240,6 @@ export function createSky({ sky, fx, disc, orb }, { night, scene, content, heade
   const visibility = () => { if (document.hidden) stop(); else touch() }
   const pointer = [['pointerdown', down], ['pointermove', move], ['pointerup', up], ['pointercancel', up], ['click', click], ['wheel', wheel]]
   pointer.forEach(([n, f]) => orb.addEventListener(n, f))
-  // capture: sheets and windows scroll their own containers, and their cards need repainting too
   document.addEventListener('scroll', scroll, { capture: true, passive: true })
   window.addEventListener('resize', resize)
   window.addEventListener('focus', wake)
@@ -256,13 +254,12 @@ export function createSky({ sky, fx, disc, orb }, { night, scene, content, heade
     rise({ from, to, duration, delay }) { animate(to, { from, duration, delay }) },
     destroy() {
       stop()
-      cancelAnimationFrame(scrollFrame)
       window.removeEventListener('focus', wake)
       document.removeEventListener('visibilitychange', visibility)
       pointer.forEach(([n, f]) => orb.removeEventListener(n, f))
       document.removeEventListener('scroll', scroll, { capture: true })
       window.removeEventListener('resize', resize)
-      glass.destroy()
+      screens.disconnect()
       renderer.destroy()
     },
   }

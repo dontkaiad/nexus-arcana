@@ -2,8 +2,8 @@
 
 - **Status:** Accepted
 - **Date:** 2026-12-24
-- **Relates to:** epic #487, #488
-- **Code:** `miniapp/frontend/src/sky/`, `miniapp/frontend/src/glass/`, `miniapp/frontend/src/tokens.js`
+- **Relates to:** epic #487, #488, #503 (glass and precipitation revised)
+- **Code:** `miniapp/frontend/src/sky/`, `miniapp/frontend/src/tokens.js`
 
 ## Context
 
@@ -17,11 +17,13 @@ The reference is `src/_design_refs/living-sky.html`.
    once, when the transition passes its middle and the screens have to change.
 2. **The sky is one WebGL fragment shader.** It lowers its own resolution when frames are slow, is capped by pixel count,
    runs on a timer at rest and stops in a background tab. Without WebGL or with a lost context a CSS gradient stands in.
-3. **Glass is computed, not blurred** (`glass/`). The sky is a formula, so the colour under a card is computed in
-   JavaScript into a canvas of a few pixels and stretched. Only cards on screen have a canvas.
+3. **Glass is see-through, not blurred.** A card is a translucent fill over the real sky, so scrolling costs the page
+   nothing beyond compositing. Rain and snow are one full-screen canvas behind the cards and are seen through them; it
+   keeps running while the page scrolls. What lies over text (a sheet, the search drop, a window's head) is solid: the
+   card's tint over the middle colour of the sky.
 4. **Colours are two things.** CSS reads custom properties, screens read the same values as hex in `s`, because they append
    an alpha to them.
-5. **Full-screen windows hide the screen under them** and stand over the same sky, so their cards are computed like any other.
+5. **Full-screen windows hide the screen under them** and stand over the same sky, so their cards are see-through like any other.
    While one is open the sun and the moon wait above the frame.
 6. **The page scrolls in its own container** with a mask at the bottom, as in the reference: cards dissolve into the water
    above the menu. A mask clips `position: fixed` descendants, so overlays rendered inside a screen leave through a portal.
@@ -29,12 +31,13 @@ The reference is `src/_design_refs/living-sky.html`.
 ## Rejected
 
 - **`backdrop-filter`**: a live blur over an animated background stutters on average Android hardware.
-- **One canvas for all cards**: it lags behind the page while scrolling.
+- **Glass computed in JavaScript into a canvas per card** (the first version): the colour followed a scroll one frame
+  late and changed in jumps on a phone, and every card carried a second canvas for precipitation. Measured at 360 px,
+  CPU x6, rain: the 95th percentile frame went from 21 ms to 17 ms and the worst from 28 ms to 19 ms without them.
 - **A gradient and CSS particles**, as before: no sunset, no weather inside the sky.
 - **A rendering library**: one full-screen triangle does not need it.
 
 ## Trade-offs
 
-- `glass/compute.js` repeats in JavaScript what the shader draws; a change of the sky's colours has to reach both.
-- Glass knows the sky only: a card does not show another element lying under it.
+- The sky under a card is not blurred: the sun, the hills and the stars are seen sharp through it.
 - The window no longer scrolls: a new fixed overlay inside a screen has to go through `ui/OutOfScroll.jsx`.

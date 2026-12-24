@@ -7,7 +7,7 @@ export const Icon = ({ name }) => (
   <svg viewBox="0 0 32 32" aria-hidden="true"><path d={ICONS[name]} /></svg>
 )
 
-export function Brain({ night, sections, counts, items, labels, onFocus, onOpen }) {
+export function Brain({ failed, night, sections, counts, items, labels, onFocus, onOpen }) {
   const [q, setQ] = useState('')
   const hits = useMemo(() => findItems(items, q), [items, q])
   const tile = (x) => (
@@ -30,7 +30,8 @@ export function Brain({ night, sections, counts, items, labels, onFocus, onOpen 
               <b>{h.title}</b><small>{labels[h.section]}{h.sub ? `, ${h.sub}` : ''}</small>
             </button>
           ))}
-          {!hits.length && <p>{items ? 'Ничего не нашлось' : 'Секунду, собираю'}</p>}
+          {failed ? <p role="alert">Поиск не загрузился. <button type="button" className="btn" onClick={failed}>Повторить</button></p>
+            : !hits.length && <p>{items ? 'Ничего не нашлось' : 'Секунду, собираю'}</p>}
         </section>
       ) : (
         <>

@@ -40,7 +40,7 @@ export function Line({ night, items, labels, kinds, onFocus, onHit, onWrite, onK
       </label>
       {error && <p className="line-error" role="alert">{error}</p>}
       {focus && text.trim().length >= 2 && (
-        <div className="glass drop" data-dense>
+        <div className="glass solid drop">
           <p className="hint">{busy ? 'Записываю' : `Enter: записать ${night ? 'работой' : 'делом'}`}</p>
           {hits.map((h, i) => (
             <button key={`${h.section}-${i}`} type="button" className="hit" onClick={() => { setText(''); input.current?.blur(); onHit(h) }}>

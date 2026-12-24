@@ -1,3 +1,4 @@
+import { ErrorBox } from '../ui/primitives.jsx'
 import React, { useCallback, useEffect, useState } from 'react'
 import { Header } from '../people/PersonCard'
 import FactGroups from '../people/FactGroups'
@@ -36,7 +37,7 @@ export default function GeneralFacts({ s, onBack, onChanged }) {
     <div>
       <Header s={s} onBack={onBack} title="Общее про котов" />
       <Note s={s}>Факты без привязки к коту. Привяжи к нужному, и они переедут в его карточку.</Note>
-      {err && <Note s={s} color={redText(s)}>{err}</Note>}
+      {err && (data ? <Note s={s} color={redText(s)}>{err}</Note> : <ErrorBox s={s} error={{ message: err }} refetch={load} />)}
       {!data && !err && <Note s={s}>Загружаю…</Note>}
       {data && data.total === 0 && <Note s={s}>Здесь пусто: все факты привязаны</Note>}
       {data && data.total > 0 && (

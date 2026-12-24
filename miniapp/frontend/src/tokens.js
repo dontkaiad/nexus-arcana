@@ -1,6 +1,8 @@
 // UI colour tokens per sky. `--nx-*` is Nexus, `--ar-*` is Arcana; `s` (the JS mirror) stays hex
 // because screens append an alpha to it (`${s.acc}22`).
 
+import { DAY, NIGHT } from './sky/palettes.js'
+
 // The one switch of the Nexus set: 'sky' — dark text in the sky's colour, 'white' — white text on dark glass.
 export const NEXUS_TEXT = 'sky'
 
@@ -22,9 +24,12 @@ const ARCANA = [
   dark('#eff3ff', '#b4bfe0', '#8fe3d6', '#0b1a2c', [38, 38, 96], .46, .38, 'rgba(200,210,255,.15)', 'rgba(2,3,20,.55)'),
 ]
 
+// the middle of the sky, the solid ground of what floats over text (a sheet, the search drop)
+const under = (row) => [3, 4, 5].map((i) => Math.round(row[i] * 255)).join(',')
+
 export function palette(night, dayPhase, nightPhase) {
-  if (night) return ARCANA[nightPhase]
-  return NEXUS_TEXT === 'white' ? NEXUS_WHITE : NEXUS_SKY[dayPhase]
+  if (night) return { ...ARCANA[nightPhase], under: under(NIGHT[nightPhase]) }
+  return { ...(NEXUS_TEXT === 'white' ? NEXUS_WHITE : NEXUS_SKY[dayPhase]), under: under(DAY[dayPhase]) }
 }
 
 // the object screens receive as `s`
@@ -52,6 +57,10 @@ export function applyTokens(night, p, root = document.documentElement) {
   set('--acc', p.acc)
   set('--on', p.on)
   set('--g', p.g.join(','))
+  // how much of the sky a card hides, from its upper left corner to the lower right one
+  set('--ga', p.ga)
+  set('--gb', p.gb)
+  set('--under', p.under)
   set('--line', p.line)
   set('--sh', p.sh)
 }

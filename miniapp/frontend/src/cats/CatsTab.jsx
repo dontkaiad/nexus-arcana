@@ -1,3 +1,4 @@
+import { ErrorBox } from '../ui/primitives.jsx'
 import React, { useEffect, useState } from 'react'
 import { useBackLayer } from '../shell/layers.js'
 import { Header } from '../people/PersonCard'
@@ -25,7 +26,7 @@ export default function CatsTab({ s, Sheet, onClose, onChanged, inline, initialI
     if (view.name !== 'list') return undefined
     let dead = false
     setErr('')
-    listCats().then((d) => !dead && setData(d)).catch((e) => !dead && (setErr(String(e.message || e)), setData({ cats: [], total: 0, general_count: 0 })))
+    listCats().then((d) => !dead && setData(d)).catch((e) => !dead && setErr(String(e.message || e)))
     return () => { dead = true }
   }, [tick, view.name])
 
@@ -46,8 +47,8 @@ export default function CatsTab({ s, Sheet, onClose, onChanged, inline, initialI
           <CatForm s={s} Sheet={Sheet} open={creating} onClose={() => setCreating(false)}
             onSaved={(c) => { setCreating(false); refresh(); setView({ name: 'card', id: c.id }) }} />
 
-          {data === null && <Note s={s}>Загружаю…</Note>}
-          {err && <Note s={s} color={redText(s)}>{err}</Note>}
+          {data === null && !err && <Note s={s}>Загружаю…</Note>}
+          {err && <ErrorBox s={s} error={{ message: err }} refetch={() => { setErr(''); setTick((t) => t + 1) }} />}
           {careLines(data?.care).length > 0 && (
             <div className="glass" aria-label="последний раз" style={{ padding: '8px 14px', marginBottom: 8 }}>
               <div style={{ fontSize: fs(11), color: s.text, opacity: 0.7, marginBottom: 2 }}>Последний раз</div>

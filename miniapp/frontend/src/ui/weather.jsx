@@ -17,13 +17,12 @@ export const WEATHER_ICON = {
   fog: CloudFog,
 };
 
-// wave8.24: длинные англ. имена города ломают шапку «Мой день»; рисуем
-// короткие RU-формы, неизвестные просто обрезаем по первому слову.
-const CITY_SHORT = {
-  "Saint Petersburg": "СПб",
+// The server names the city as it asks the forecast for it, mostly in English: the header writes it in Russian.
+const CITY_RU = {
+  "Saint Petersburg": "Санкт-Петербург",
   "Moscow": "Москва",
-  "New York": "NYC",
-  "Los Angeles": "LA",
+  "New York": "Нью-Йорк",
+  "Los Angeles": "Лос-Анджелес",
   "Istanbul": "Стамбул",
   "Tbilisi": "Тбилиси",
   "Yerevan": "Ереван",
@@ -39,4 +38,4 @@ const CITY_SHORT = {
   "Shanghai": "Шанхай",
 };
 
-export const shortCity = (c) => CITY_SHORT[c] || (c ? c.split(/[ ,]/)[0] : "");
+export const cityName = (c) => CITY_RU[c] || (c && c !== "—" ? c : "");

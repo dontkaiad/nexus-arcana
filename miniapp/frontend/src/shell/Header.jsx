@@ -1,6 +1,6 @@
 // The title on the sky: emblem and name, the date, the weather, the streak.
 import { EMBLEM_DAY, EMBLEM_NIGHT } from './art.js'
-import { shortCity } from '../ui/weather.jsx'
+import { cityName } from '../ui/weather.jsx'
 
 const degrees = (t) => `${t > 0 ? '+' : t < 0 ? '−' : ''}${Math.abs(t)}°`
 
@@ -23,8 +23,10 @@ export function Header({ night, title, sub, emblem, weather, streak, onStreak, c
         {children}
       </h1>
       <div className="meta">
-        <p>{sub}</p>
-        {w && <p title={shortCity(w.city)}>{degrees(w.temp)}, {String(w.description || '').toLowerCase()}</p>}
+        <div className="when">
+          <p>{sub}</p>
+          {w && <p className="weather">{[cityName(w.city), degrees(w.temp), String(w.description || '').toLowerCase()].filter(Boolean).join(', ')}</p>}
+        </div>
         {streak && (
           <button type="button" className="chip-streak" onClick={onStreak} aria-label={`Стрик: ${streak.current}`}>
             <StreakIcon filled={streak.today} />{streak.current}

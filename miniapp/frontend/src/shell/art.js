@@ -1,5 +1,8 @@
 // Taken from the design reference (_design_refs/living-sky.html) as they are.
 export const ICONS = {
+  "user": "M16 15a6 6 0 1 0 0-12 6 6 0 0 0 0 12ZM5 29c0-7 5-11 11-11s11 4 11 11",
+  "pin": "M16 29V19M9 4h14l-2 3v7l4 5H7l4-5V7z",
+  "eye": "M2 16s5-9 14-9 14 9 14 9-5 9-14 9S2 16 2 16ZM16 20a4 4 0 1 0 0-8 4 4 0 0 0 0 8Z",
   "brain": "M12 5a5 5 0 0 0-5 4 5 5 0 0 0 0 9 5 5 0 0 0 5 9m0-22v22m0-22a5 5 0 0 1 5 4 5 5 0 0 1 0 9 5 5 0 0 1-5 9M8 13h4m0 6h5",
   "ppl": "M12 15a5 5 0 1 0 0-10 5 5 0 0 0 0 10ZM3 28c0-6 4-9 9-9s9 3 9 9M22 6a5 5 0 0 1 0 9m2 4c4 1 6 4 6 9",
   "box": "M4 10 16 4l12 6v12l-12 6-12-6V10Zm0 0 12 6 12-6M16 16v12",

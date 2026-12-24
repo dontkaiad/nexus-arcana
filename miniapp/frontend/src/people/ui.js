@@ -46,7 +46,8 @@ export const isDay = (s) => _lum(s.text) < 0.35
 export const redText = (s) => (isDay(s) ? '#8a2a1e' : '#ffa592')
 
 // Главная кнопка: белый текст на s.acc даёт ~3.4:1 — днём берём тёмный акцент, ночью тёмный текст на светлом акценте.
-export const primaryColors = (s) => (isDay(s) ? { background: '#3d6a55', color: '#fff' } : { background: s.acc, color: '#08110e' })
+// the main button and the chosen filter wear the accent of the sky on screen
+export const primaryColors = (s) => ({ background: s.acc, color: s.on })
 
 // Статус → цвет по токенам темы s.
 export const statusColor = (s, status) =>
