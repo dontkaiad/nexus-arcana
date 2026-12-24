@@ -46,12 +46,10 @@ All four tables are defined in `nexus/repos/notes_tables.py`.
   `tags`).
 - The Mini App has no notes route: notes and ideas are not shown there.
 
-## The weekly digest
+## No digest
 
-`nexus/handlers/notes.py:send_notes_digest_all`, scheduled in `nexus/nexus_bot.py` (cron, Sunday 09:00 UTC), counts the owner's
-non-archived notes with a date older than seven days (`PgNotesRepo.find_older_than_days`) and, if there are any, sends one message with the
-count. Notes that carry the idea tag are not counted (issue #385): ideas are not meant to be sorted, so a digest with only ideas sends nothing.
-Nothing else reminds the owner of a note.
+The bot sends nothing about notes on its own (#492). `PgNotesRepo.find_older_than_days` still answers which notes are old;
+ideas are not counted among them (issue #385).
 
 ## MCP access
 
@@ -62,6 +60,6 @@ rules, the limits and the messages are in [ADR-0050](../CASES/0050-mcp-observati
 
 - `nexus/repos/notes_tables.py`, `alembic/versions/i9d0e1f2g3h4_nexus_notes_pg.py`, `alembic/versions/a7c9e1f3b5d2_mcp_note_writes.py` — schema
 - `nexus/repos/pg_notes_repo.py` (`_idea_add_sync`, `_ideas_list_sync`, `_idea_undo_sync`, `_find_older_than_days_sync`), `nexus/repos/notes_repo.py` — repository
-- `nexus/handlers/notes.py` (`handle_note`, `send_notes_digest_all`, `cb_mcp_idea_undo`), `nexus/nexus_bot.py` (`notes_reminder_weekly`) — bot paths
+- `nexus/handlers/notes.py` (`handle_note`, `cb_mcp_idea_undo`) — bot paths
 - `core/mcp_ideas.py`, `miniapp/backend/routes/mcp_notes.py`, `miniapp/backend/mcp_notes_auth.py` — MCP ideas
 - `tests/test_mcp_ideas.py` — idea rules, undo, tokens, digest behaviour
