@@ -128,7 +128,7 @@ def test_finance_values_are_unchanged():
     assert {c.stored for c in categories.of("finance")} <= set(FINANCE_CATEGORIES)
 
 
-@pytest.mark.parametrize("name", ["кока-кола", "Coca-Cola 0,5", "пепси-кола", "ред-булл", "пачка табака", "кола", "Cola 1,5 л", "сигареты", "пачка сигарет", "энергетик", "2 банки adrenaline"])
+@pytest.mark.parametrize("name", ["чапман дьюти фри", "Chapman Brown", "Lost Mary 5000", "lostmary", "электронка", "две электронки", "одноразка", "кока-кола", "Coca-Cola 0,5", "пепси-кола", "ред-булл", "пачка табака", "кола", "Cola 1,5 л", "сигареты", "пачка сигарет", "энергетик", "2 банки adrenaline"])
 def test_a_habit_in_shopping_is_habits_and_is_paid_as_habits(name):
     from core.lists_parser import normalize_buy_item
     from core.list_manager import CATEGORY_TO_FINANCE
@@ -137,7 +137,7 @@ def test_a_habit_in_shopping_is_habits_and_is_paid_as_habits(name):
     assert CATEGORY_TO_FINANCE[item["category"]] == "🚬 Привычки"
 
 
-@pytest.mark.parametrize("name", ["кошачьи стики", "лакомство стики коту", "крабовые стики", "стики для кота", "цыпленок табака", "цыплёнок табака", "руккола", "колода карт", "кольцо", "виноград", "шоколад", "школьная тетрадь", "кол осиновый"])
+@pytest.mark.parametrize("name", ["одноразовые перчатки", "одноразовая посуда", "электронные весы", "электронная книга", "кошачьи стики", "лакомство стики коту", "крабовые стики", "стики для кота", "цыпленок табака", "цыплёнок табака", "руккола", "колода карт", "кольцо", "виноград", "шоколад", "школьная тетрадь", "кол осиновый"])
 def test_words_that_only_look_like_habits(name):
     assert not categories.is_habit(name)
 
