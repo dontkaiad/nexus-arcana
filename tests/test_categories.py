@@ -1,0 +1,166 @@
+"""#539: один источник категорий. Без вызовов модели."""
+from __future__ import annotations
+
+import re
+from pathlib import Path
+from unittest.mock import AsyncMock, patch
+
+import pytest
+from sqlalchemy import text
+
+from core import categories
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+@pytest.mark.parametrize("raw", ["Жильё", "Жилье", "🏠 Жильё", "🏠 Жилье", "Дом", "жильё"])
+def test_home_is_found_under_every_spelling(raw):
+    assert categories.find(raw) is categories.get("home")
+    # и в старом справочнике («Жилье» без ё), и в новом
+    for codes in (["💳 Прочее", "🏠 Жилье"], ["Прочее", "Дом"]):
+        assert categories.match_code(codes, raw) == codes[1]
+
+
+def test_former_names_still_resolve():
+    assert categories.find("🤖 Боты").name == "Разработка"
+    assert categories.find("👥 Люди").name == "Встречи и люди"
+    assert categories.label("🏠 Жильё") == "Дом" and categories.label("🍔 Чего-то") == "Чего-то"
+
+
+async def test_home_chore_gets_the_home_category_in_the_old_dictionary():
+    """Регрессия: справочник держит «Жилье», модель отвечает «Жильё» → раньше уходило в «Прочее»."""
+    from nexus.repos import pg_tasks_repo as repo
+    old = {"💳 Прочее": 1, "🏠 Жилье": 2}
+    with patch.object(repo, "_category_id", old):
+        for said in ("🏠 Жильё", "Дом"):
+            assert repo._match(old, said, "💳 Прочее") == 2 and repo._match_code(old, said) == "🏠 Жилье"
+
+
+def test_unknown_category_is_counted_not_silently_replaced(caplog):
+    from nexus.repos import pg_tasks_repo as repo
+    codes = {"💳 Прочее": 1}
+    before = categories.unknown["tasks"]
+    with patch.object(repo, "_category_id", codes):
+        assert repo._match(codes, "Такой нет", "💳 Прочее") == 1
+    assert categories.unknown["tasks"] == before + 1
+    assert "unknown category" in caplog.text and "Такой нет" not in caplog.text
+
+
+async def test_classifier_answers_only_with_a_task_category():
+    from core import classifier
+    for answer, want in (("Жильё", "Дом"), ("боты", "Разработка"), ("Встречи и люди", "Встречи и люди"),
+                         ("Зарплата", "Прочее"), ("чепуха", "Прочее")):
+        with patch("core.classifier.ask_claude", AsyncMock(return_value=answer)):
+            assert await classifier._haiku_task_category("что-то") == want, answer
+
+
+def test_task_prompt_and_picker_offer_no_money_only_categories():
+    from core import classifier
+    line = next(l for l in classifier._CATEGORY_SYSTEM.splitlines() if l.startswith("Категории: "))
+    offered = [x.strip() for x in line.removeprefix("Категории: ").split(",")]
+    assert offered == categories.task_names()
+    assert not {"Зарплата", "Привычки", "Подписки", "Боты", "Люди"} & set(offered)
+    for answer in re.findall(r"→ ([^\n]+)", classifier._CATEGORY_SYSTEM):
+        assert answer.strip() in offered, answer
+
+
+def _sources():
+    for part in ("core", "nexus", "arcana", "zarya", "miniapp/backend"):
+        yield from (ROOT / part).rglob("*.py")
+    yield from (ROOT / "miniapp/frontend/src").rglob("*.js*")
+
+
+#: «category»: "…" в промптах и коде и ответ примера «→ 🏠 Жильё»
+_NAMED = (re.compile(r'''["']?category["']?\s*[:=]\s*["']([^"'{}<>|]+)["']'''),
+          re.compile("→ ((?:" + "|".join(sorted({c.emoji for c in categories.CATEGORIES} | {"🧹", "💄", "🔧", "🤖", "👥"}))
+                     + ")\ufe0f? [А-ЯЁ][а-яё]+(?:/[А-ЯЁ][а-яё]+)?)"))
+#: значения «category», которые не из этого словаря: статьи доходов и практики, разделы памяти, служебные слова
+_OTHER = {"расход", "доход", "практика", "импульсивные", "фриланс", "подарок", "возврат/кэшбэк", "продажа", "остальное",
+          "лимит", "покупки", "инвентарь", "бюджет", "бюджет на жизнь", "работы", "быт", "разовые", "фикс"}
+
+
+def test_no_prompt_or_screen_names_a_category_absent_from_the_source():
+    bad = set()
+    for path in _sources():
+        if "memory" in path.name or "people" in path.name or "grimoire" in path.name.lower() or "works" in path.name:
+            continue                                   # свои словари: память (#491), гримуар, работы Арканы
+        src = path.read_text()
+        for pattern in _NAMED:
+            for value in pattern.findall(src):
+                found = categories.find(value)
+                former = found and categories.fold(value) in {categories.fold(a) for a in found.aliases}
+                if former or (not found and re.match(r"[\U0001F300-\U0001FAFF]", value)
+                              and categories.fold(value) not in _OTHER):
+                    bad.add(f"{path.relative_to(ROOT)}: {value}")
+    assert not bad, sorted(bad)
+
+
+def test_every_task_and_list_category_has_an_icon():
+    js = (ROOT / "miniapp/frontend/src/nexus/categoryIcons.js").read_text()
+    keys = set(re.findall(r"'([^']+)':", js))
+    missing = [c.name for c in categories.CATEGORIES if c.domains & {"tasks", "lists"} and c.name not in keys]
+    assert not missing
+
+
+def test_finance_values_are_unchanged():
+    from core.config import FINANCE_CATEGORIES
+    from core.list_manager import CATEGORY_TO_FINANCE
+    assert set(CATEGORY_TO_FINANCE.values()) <= set(FINANCE_CATEGORIES)
+    assert {c.stored for c in categories.of("finance")} <= set(FINANCE_CATEGORIES)
+
+
+@pytest.mark.parametrize("name", ["кола", "Cola 1,5 л", "сигареты", "пачка сигарет", "энергетик", "2 банки adrenaline"])
+def test_a_habit_in_shopping_is_habits_and_is_paid_as_habits(name):
+    from core.lists_parser import normalize_buy_item
+    from core.list_manager import CATEGORY_TO_FINANCE
+    item = normalize_buy_item({"name": name, "category": "🍜 Продукты"})
+    assert item["category"] == "🚬 Привычки"
+    assert CATEGORY_TO_FINANCE[item["category"]] == "🚬 Привычки"
+
+
+@pytest.mark.parametrize("name", ["колода карт", "кольцо", "виноград", "шоколад", "школьная тетрадь", "кол осиновый"])
+def test_words_that_only_look_like_habits(name):
+    assert not categories.is_habit(name)
+
+
+def test_inventory_hints_name_real_list_categories():
+    from nexus.handlers.lists import _CATEGORY_HINTS
+    assert set(_CATEGORY_HINTS.values()) <= set(categories.list_values())
+
+
+def test_move_script_lists_and_applies_only_what_the_rules_name():
+    from core.db import get_engine
+    from scripts import categories_move as move
+    with get_engine().begin() as c:
+        c.execute(text("DELETE FROM nexus_lists WHERE user_id = 'u-cat'"))
+        c.execute(text("DELETE FROM nexus_budget WHERE user_id = 'u-cat'"))
+        for name, cat, status in (("кола", "🍜 Продукты", "not_started"), ("порошок", "💳 Прочее", "not_started"),
+                                  ("хлеб", "🍜 Продукты", "not_started"), ("энергетик", "🍜 Продукты", "done")):
+            c.execute(text("INSERT INTO nexus_lists (name, category, status, list_type, user_id) "
+                           "VALUES (:n, :c, :s, 'покупки', 'u-cat')"), {"n": name, "c": cat, "s": status})
+        for desc in ("энергетик", "молоко"):
+            c.execute(text("INSERT INTO nexus_budget (description, amount, category, type_, user_id) "
+                           "VALUES (:d, 1, '🍜 Продукты', '💸 Расход', 'u-cat')"), {"d": desc})
+    try:
+        with get_engine().begin() as c:
+            found = {(m.table, m.title, m.new) for m in move.plan(c)}
+            assert {("nexus_lists", "кола", "habits"), ("nexus_lists", "порошок", "home"),
+                    ("nexus_budget", "энергетик", "habits")} <= found
+            assert not {t for _, t, _ in found} & {"хлеб", "молоко"}
+            move.apply(c, [m for m in move.plan(c) if m.title == "энергетик"])
+            paid = c.execute(text("SELECT category FROM nexus_budget WHERE user_id='u-cat' AND description='энергетик'"))
+            assert paid.scalar_one() == "🚬 Привычки"
+    finally:
+        with get_engine().begin() as c:
+            c.execute(text("DELETE FROM nexus_lists WHERE user_id = 'u-cat'"))
+            c.execute(text("DELETE FROM nexus_budget WHERE user_id = 'u-cat'"))
+
+
+@pytest.mark.parametrize("title,key", [
+    ("помыть плиту", "home"), ("получить справку", "documents"), ("оплатить квитанцию", "money"),
+    ("позвонить Ане", "people"), ("зарядить наушники", "tech"), ("купить корм коту", "cats"), ("подумать о вечном", None),
+    ("сходить на котельную экскурсию", None),
+])
+def test_move_rules_for_tasks(title, key):
+    from scripts.categories_move import _guess
+    assert _guess(title) == key

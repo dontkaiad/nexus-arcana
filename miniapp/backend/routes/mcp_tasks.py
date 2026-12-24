@@ -22,6 +22,7 @@ from typing import Any, Optional
 from fastapi import APIRouter, Depends, HTTPException, Path
 from pydantic import BaseModel, ConfigDict, Field
 
+from core.classifier import _haiku_task_category
 from core import mcp_tasks as rules
 from core.bot_notify import notify_log_group
 from core.config import config
@@ -50,7 +51,7 @@ class CreateBody(BaseModel):
     deadline_time: Optional[str] = None
     reminder: Optional[str] = None
     prio: str = rules.DEFAULT_PRIO
-    category: str = rules.DEFAULT_CATEGORY
+    category: Optional[str] = None      # не передана — выбирает классификатор, как в боте
 
 
 class RescheduleBody(BaseModel):
@@ -168,7 +169,8 @@ async def mcp_create_task(body: CreateBody, tg_id: int = Depends(current_user_id
         if rem is not None:
             rules.check_reminder(rem, d, hhmm, now_local, must_be_future=True)
         await asyncio.to_thread(pg_tasks_repo._ensure_lookups)
-        category = rules.pick_category(body.category, list(pg_tasks_repo._category_id))
+        wanted = body.category if body.category is not None else await _haiku_task_category(title)
+        category = rules.pick_category(wanted, list(pg_tasks_repo._category_id))
         priority = rules.pick_priority(body.prio, list(pg_tasks_repo._priority_id))
     except rules.McpTaskError as e:
         raise _http(e)

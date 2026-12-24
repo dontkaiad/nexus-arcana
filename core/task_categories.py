@@ -3,10 +3,12 @@ from __future__ import annotations
 
 from typing import Optional
 
+from core import categories
+
 
 def resolve_task_category(raw: str) -> "tuple[Optional[str], list[str]]":
     """Матчит сырой ввод пользователя ("работа", "коты" ...) на канонический
-    список категорий задач (`core.classifier._TASK_CATS`).
+    список категорий задач (`core.categories`).
 
     Возвращает (matched_category, similar_suggestions).
     matched_category is None когда точного/подстрочного совпадения нет —
@@ -15,27 +17,25 @@ def resolve_task_category(raw: str) -> "tuple[Optional[str], list[str]]":
     совпадения"), а должен показать похожие варианты и переспросить.
     """
     import difflib
-    from core.classifier import _TASK_CATS
 
     raw_clean = (raw or "").strip()
     if not raw_clean:
         return None, []
+    names = categories.task_names()
 
-    raw_low = raw_clean.lower()
-
-    # 1) точное совпадение (с эмодзи или без)
-    for tc in _TASK_CATS:
-        if raw_low == tc.lower() or raw_low == tc.split(" ", 1)[-1].lower():
-            return tc, []
+    # 1) точное совпадение: нынешнее или прежнее название, с эмодзи или без, ё = е
+    found = categories.find(raw_clean)
+    if found and categories.TASKS in found.domains:
+        return found.name, []
 
     # 2) подстрочное совпадение в любую сторону
-    for tc in _TASK_CATS:
-        tc_word = tc.split(" ", 1)[-1].lower()
-        if raw_low in tc_word or tc_word in raw_low:
-            return tc, []
+    low = categories.fold(raw_clean)
+    for name in names:
+        word = categories.fold(name)
+        if low and (low in word or word in low):
+            return name, []
 
     # 3) не нашли — предлагаем похожие через fuzzy-матчинг
-    words = {tc.split(" ", 1)[-1].lower(): tc for tc in _TASK_CATS}
-    close = difflib.get_close_matches(raw_low, words.keys(), n=3, cutoff=0.5)
-    suggestions = [words[w] for w in close]
-    return None, suggestions
+    words = {categories.fold(n): n for n in names}
+    close = difflib.get_close_matches(low, words.keys(), n=3, cutoff=0.5)
+    return None, [words[w] for w in close]

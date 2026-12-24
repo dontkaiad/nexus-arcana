@@ -15,6 +15,7 @@ import time
 from datetime import datetime, timezone, timedelta
 from typing import Optional
 
+from core import categories
 from core.date_extract import day_words
 from core.config import config
 from core.repos.finance_repo import _repo as _fin_repo
@@ -33,21 +34,9 @@ logger = logging.getLogger("nexus.list_manager")
 # Kept for backward-compat import from lists_repo.py and handlers.
 WORK_REL_PROP = "🔮 Работы "
 
-CATEGORY_TO_FINANCE = {
-    "🐾 Коты": "🐾 Коты",
-    "🍜 Продукты": "🍜 Продукты",
-    "🏠 Жильё": "🏠 Жильё",
-    "🏥 Здоровье": "🏥 Здоровье",
-    "💅 Бьюти": "💅 Бьюти",
-    "👗 Гардероб": "👗 Гардероб",
-    "💻 Подписки": "💻 Подписки",
-    "📚 Хобби/Учеба": "📚 Хобби/Учеба",
-    "🚬 Привычки": "🚬 Привычки",
-    "🕯️ Расходники": "🕯️ Расходники",
-    "🌿 Травы/Масла": "🕯️ Расходники",
-    "🃏 Карты/Колоды": "🕯️ Расходники",
-    "💳 Прочее": "💳 Прочее",
-}
+#: в какую статью расхода уходит покупка этой категории; чего здесь нет — «💳 Прочее»
+CATEGORY_TO_FINANCE = {c.stored: c.stored for c in categories.of(categories.LISTS) if categories.FINANCE in c.domains}
+CATEGORY_TO_FINANCE.update({categories.get(k).stored: categories.get("supplies").stored for k in ("herbs", "cards")})
 
 REMIND_DEFAULTS = {
     "🐾 Коты": 7,
@@ -56,12 +45,7 @@ REMIND_DEFAULTS = {
     "🌿 Травы/Масла": 90,
 }
 
-LIST_CATEGORIES = [
-    "🐾 Коты", "🍜 Продукты", "🏠 Жильё", "🏥 Здоровье", "💅 Бьюти",
-    "👗 Гардероб", "💻 Подписки", "💻 Техника", "📚 Хобби/Учеба", "🚬 Привычки",
-    "💳 Прочее", "🕯️ Расходники", "🌿 Травы/Масла", "🃏 Карты/Колоды",
-    "🔄 Бартер",
-]
+LIST_CATEGORIES = categories.list_values()
 
 LIST_TYPES = ["🛒 Покупки", "📋 Чеклист", "📦 Инвентарь"]
 

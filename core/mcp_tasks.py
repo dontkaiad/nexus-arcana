@@ -15,6 +15,8 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from typing import Callable, Deque, Iterable, List, Optional, Sequence
 
+from core import categories
+
 CREATE_LIMIT_PER_DAY = 20
 RESCHEDULE_LIMIT_PER_DAY = 30
 DAY_SECONDS = 86400.0
@@ -22,7 +24,6 @@ DAY_SECONDS = 86400.0
 TITLE_MAX = 200
 PRIO_EMOJI = ("🔴", "🟡", "⚪")
 DEFAULT_PRIO = "🟡"
-DEFAULT_CATEGORY = "Прочее"
 # Имена (без эмодзи) категорий практики: не для задач, создаваемых из MCP.
 FORBIDDEN_CATEGORY_NAMES = {"практика", "расходники"}
 
@@ -126,12 +127,13 @@ def _name_of(code: str) -> str:
 
 def pick_category(raw: str, codes: Iterable[str]) -> str:
     """Имя или полный код из справочника задач; «Практика» и «Расходники» нельзя; незнакомое — 422."""
-    wanted = _name_of(raw or "")                      # умолчание («Прочее») задаёт тело запроса; пустая строка не угадывается
+    wanted = _name_of(raw or "")                      # пустая строка не угадывается: «без категории» — это не передать поле
     if wanted in FORBIDDEN_CATEGORY_NAMES:
         raise McpTaskError(422, "forbidden_category", "categories Практика and Расходники are not allowed")
-    for code in codes:
-        if _name_of(code) == wanted and wanted not in FORBIDDEN_CATEGORY_NAMES:
-            return code
+    code = categories.match_code(codes, raw) if wanted else None    # прежние названия и ё/е тоже подходят
+    if code and _name_of(code) not in FORBIDDEN_CATEGORY_NAMES:
+        return code
+    categories.count_unknown(categories.TASKS)
     raise McpTaskError(422, "bad_category", "unknown category")
 
 

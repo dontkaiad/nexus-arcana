@@ -14,6 +14,7 @@ from typing import List, Optional, Tuple
 from aiogram import Router, F, Bot
 from aiogram.filters import BaseFilter
 from aiogram.types import Message, CallbackQuery, InlineKeyboardMarkup, InlineKeyboardButton
+from core import categories
 from core.task_categories import resolve_task_category  # noqa: F401  (бот и тесты берут отсюда)
 from core.claude_client import ask_claude
 from core.props import _title, _select, _date, _status, _relation, _text, _number, _checkbox
@@ -73,12 +74,7 @@ def _date_with_tz(iso: str, tz_offset: int) -> dict:
 
 router = Router()
 
-CATEGORIES = [
-    "🐾 Коты", "🏠 Жильё", "🚬 Привычки", "🍜 Продукты",
-    "🍱 Кафе/Доставка", "🚕 Транспорт", "💅 Бьюти", "👗 Гардероб",
-    "💻 Подписки", "🏥 Здоровье", "📚 Хобби/Учеба",
-    "💰 Зарплата", "💳 Прочее", "👥 Люди", "📣 Личный бренд",
-]
+CATEGORIES = categories.task_names()
 PRACTICE_CATEGORIES = {"🕯️ Расходники", "🔮 Практика"}
 
 _PRIORITY_ICONS = {"Срочно": "🔴", "Важно": "🟡", "Можно потом": "⚪"}

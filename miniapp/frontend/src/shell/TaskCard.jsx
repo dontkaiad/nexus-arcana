@@ -8,7 +8,7 @@ import { TaskSheet } from '../nexus/TaskSheet.jsx'
 import { WorkSheet } from '../arcana/WorkSheet.jsx'
 import { Subtasks } from './Plan.jsx'
 import { normPrio } from '../helpers.js'
-import { dayChoices, plain, timeChoices } from './logic.js'
+import { catName, dayChoices, timeChoices } from './logic.js'
 
 const PRIOS = [['🔴', 'Срочно'], ['🟡', 'Важно'], ['⚪', 'Потом']]
 
@@ -81,7 +81,7 @@ export function TaskCard({ s, type, payload, item, today, planTimes, dayPath, on
       // a task with a reminder is reminded at its new moment
       if (!isWork && next.remind && next.time) Object.assign(body, { time: next.time, reminder_date: next.date || today })
     }
-    const row = { ...('cat' in fields ? { cat: fields.cat, section: plain(fields.cat) } : {}), ...fields }
+    const row = { ...('cat' in fields ? { cat: fields.cat, section: catName(fields.cat) } : {}), ...fields }
     const saved = await act(`${isWork ? '/api/arcana/works' : '/api/tasks'}/${task.id}/edit`, body, [[dayPath, (d) => ({
       ...d,
       plan: d.plan.map((x) => (x.id === task.id ? { ...x, ...row, date: x.date } : x))
@@ -100,8 +100,8 @@ export function TaskCard({ s, type, payload, item, today, planTimes, dayPath, on
   const offered = cats?.categories || []
   // the chosen one and up to four of the most used stand in the row, the rest under «Ещё»
   const front = [...new Set([task.cat, ...(cats?.frequent || offered).slice(0, 4)].filter(Boolean))]
-  const categories = front.map((c) => [c, plain(c)])
-  const others = offered.filter((c) => !front.includes(c)).map((c) => [c, plain(c)])
+  const categories = front.map((c) => [c, catName(c)])
+  const others = offered.filter((c) => !front.includes(c)).map((c) => [c, catName(c)])
   return (
     <div className="task-card">
       <Row label="День" options={task.repeat ? dayChoices(today) : [...dayChoices(today), ['', 'Без даты']]} value={task.date}

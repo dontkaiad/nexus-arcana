@@ -23,6 +23,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 from core.claude_client import ask_claude
+from core import categories
 from core.list_manager import LIST_CATEGORIES
 
 logger = logging.getLogger("nexus.lists_parser")
@@ -112,8 +113,7 @@ def build_buy_system(
         "ПОЛЯ:\n"
         "1. name — чистое название без цены, магазина, глаголов «купить/добавь».\n"
         "2. category — из списка выше, с эмодзи. Эвристика:\n"
-        "   - энергетики (adrenaline/red bull/burn) → 🚬 Привычки\n"
-        "   - сигареты/снюс/вейп → 🚬 Привычки\n"
+        f"   - {categories.habit_words_text()} → 🚬 Привычки (это НЕ продукты)\n"
         "   - корм/наполнитель/лоток → 🐾 Коты\n"
         "   - молоко/хлеб/яйца/мясо/еда → 🍜 Продукты\n"
         "   - туалетная бумага/мыло/порошок/лампочки → 🏠 Жильё\n"
@@ -244,7 +244,9 @@ def normalize_buy_item(raw: dict) -> dict:
     name = (raw.get("name") or "").strip()
     return {
         "name": name,
-        "category": (raw.get("category") or "").strip() or None,
+        # привычка остаётся привычкой, что бы ни ответила модель: по этой статье свой лимит
+        "category": categories.get("habits").stored if categories.is_habit(name)
+                    else (raw.get("category") or "").strip() or None,
         "price_plan": _coerce_float(raw.get("price_plan")),
         "source": (raw.get("source") or "").strip() or None,
         "stage": _coerce_int(raw.get("stage")),

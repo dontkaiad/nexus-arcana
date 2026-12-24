@@ -3,14 +3,14 @@
 import { useState } from 'react'
 import { formatRub } from '../adapters'
 import { groupByCat } from '../helpers.js'
-import { plain } from '../shell/logic.js'
+import { catName } from '../shell/logic.js'
 import { useUndone } from '../data/undo.js'
 import { categoryIcon } from './categoryIcons.js'
 import { Check } from '../shell/Plan.jsx'
 
 const ALL = 'Всё'
 const NONE = 'Без категории'
-const section = (x) => plain(x.catFull) || ''
+const section = (x) => catName(x.catFull) || ''
 const URGENT = { '🔴': 'срочно', '🟡': 'важно' }
 
 // what stands under the name: where it lies or what it costs, then the rest

@@ -1,5 +1,5 @@
 // Nexus: lists tab.
-import { plain } from '../shell/logic.js'
+import { catName, plain } from '../shell/logic.js'
 import { useUndone } from "../data/undo.js";
 import { Icon } from "../shell/Brain.jsx";
 import { OutOfScroll } from "../ui/OutOfScroll.jsx";
@@ -258,7 +258,7 @@ export function NxLists({ s, initialTab = "buy" }) {
                   fontSize: fs(13), background: `${s.acc}33`, color: s.text, fontWeight: 500,
                   flexShrink: 0, whiteSpace: "nowrap",
                 }}>
-                  {plain(task.cat)}
+                  {catName(task.cat)}
                 </span>
               )}
               <Prio prio={task?.prio} />
@@ -373,7 +373,7 @@ function SitterPreview({ s }) {
       ))}
       {inv.map((c, i) => (
         <div key={`c${i}`}>
-          <div className="list-group-h">{plain(c.category) || "Без категории"}</div>
+          <div className="list-group-h">{catName(c.category) || "Без категории"}</div>
           {c.items.map((x) => (
             <div key={x.id} style={{ display: "flex", alignItems: "center", gap: 8, fontSize: fs(13), padding: "3px 0" }}>
               <span style={{ flex: 1, minWidth: 0, wordBreak: "break-word" }}>
@@ -424,7 +424,7 @@ function ChecklistHeader({ s, title, task, large, onBack, sitterOn, onSitterTogg
             fontSize: fs(13), background: `${s.acc}33`, color: s.text, fontWeight: 500,
             flexShrink: 0, whiteSpace: "nowrap",
           }}>
-            {plain(cat)}
+            {catName(cat)}
           </span>
         )}
         <Prio prio={prio} />
@@ -541,7 +541,7 @@ function ChecklistItemRow({ s, item, onToggle }) {
             fontSize: fs(13), background: `${s.acc}33`, color: s.text, fontWeight: 500,
             flexShrink: 0, whiteSpace: "nowrap",
           }}>
-            {plain(item.cat)}
+            {catName(item.cat)}
           </span>
         )}
       </div>

@@ -16,6 +16,7 @@ from typing import Dict, List, Optional, Set, Tuple
 
 from aiogram.types import Message, CallbackQuery, InlineKeyboardMarkup, InlineKeyboardButton
 from aiogram import Router, F
+from core import categories
 from core.claude_client import ask_claude, ask_claude_vision
 from nexus.handlers.utils import react
 from core.error_log import log_error
@@ -850,7 +851,7 @@ PARSE_SYSTEM = f"""Извлеки финансовую запись. Испра�
 Категории (выбирай ближайшую, НЕ используй "💳 Прочее" если хоть что-то подходит):
 - 🐾 Коты: корм, лоток, ветеринар, игрушки для кота/кошки
 - 🏠 Жильё: аренда, ЖКХ, ремонт, мебель, квартира, дом
-- 🚬 Привычки: сигареты, табак, алкоголь, энергетик, Adrenaline, Red Bull, Burn, пиво, вино, кола, cola, pepsi, пепси, кент, kent
+- 🚬 Привычки: {categories.habit_words_text()}
 - 🍜 Продукты: еда, продукты, супермаркет, магазин, снеки, чипсы, орехи, сок, вода, молоко, хлеб
 - 🍱 Кафе/Доставка: кафе, ресторан, кофейня, доставка, Самокат, Яндекс.Еда, бургер, пицца, роллы, суши
 - 🚕 Транспорт: такси, Яндекс.Такси, метро, автобус, бензин, каршеринг

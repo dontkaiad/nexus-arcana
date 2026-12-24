@@ -7,6 +7,7 @@ import logging
 import math
 from typing import Optional
 
+from core import categories
 from core.claude_client import ask_claude_vision
 
 logger = logging.getLogger("nexus.vision")
@@ -44,7 +45,7 @@ _RECEIPT_SYSTEM = """Ты парсишь изображение финансов
 🍜 Продукты: супермаркет, Лента, Пятёрочка, Магнит
 🍱 Кафе/Доставка: ресторан, кафе, Яндекс Еда, Delivery Club
 🚕 Транспорт: такси, Яндекс Go, метро, автобус
-🚬 Привычки: табак, сигареты, энергетики
+🚬 Привычки: {habit_words}
 💅 Бьюти: салон, маникюр, парикмахерская
 🏥 Здоровье: аптека, клиника, врач
 💻 Подписки: подписка, Netflix, Spotify, YouTube
@@ -65,7 +66,7 @@ _RECEIPT_SYSTEM = """Ты парсишь изображение финансов
 Ответь ТОЛЬКО JSON без markdown:
 {"source": "bank_app", "items": [{"name": "...", "amount": число, "type": "expense", "category": "🍜 Продукты", "need_clarify": false}]}
 Если не удалось распознать → {"source": "unknown", "items": []}
-"""
+""".replace("{habit_words}", categories.habit_words_text())
 
 
 async def parse_receipt(image_bytes: bytes, media_type: str = "image/jpeg") -> Optional[dict]:
@@ -108,6 +109,8 @@ async def parse_receipt(image_bytes: bytes, media_type: str = "image/jpeg") -> O
                 item["type"] = "expense"
 
             # Валидация категории — только из разрешённых
+            if item["type"] == "expense" and categories.is_habit(str(item.get("name") or "")):
+                item["category"] = categories.get("habits").stored
             cat = item.get("category", "💳 Прочее")
             valid = _VALID_INCOME_CATS if item["type"] == "income" else _VALID_EXPENSE_CATS
             if cat not in valid:
