@@ -1,5 +1,8 @@
 """Every route of the app, with two owners and an allowed account that has no user record.
 
+Limit: a path id with an empty list in PARAMS has no seeded record of the other owner, so for those routes the check
+proves only that the call shows and changes nothing, not that a foreign id is refused.
+
 A new route falls under these checks by itself. A route that does not sign the caller in with `current_user_id` has to be
 named in OPEN with the reason; a new path parameter has to be given a record of the other owner in PARAMS.
 """
@@ -14,7 +17,11 @@ from fastapi.testclient import TestClient
 from sqlalchemy import text
 
 from core.config import config
+from core.cat_blocks import BLOCKS
 from core.db import get_engine
+from core.repos import pg_obraz_repo as obraz
+from core.repos.pg_obraz_repo import ITEM_TYPES, MEASURE_UNITS, PROFILE_SECTIONS
+from core.people import FACT_TYPES
 from core.user_manager import invalidate_cache
 from miniapp.backend.app import app
 from miniapp.backend.auth import current_user_id
@@ -50,8 +57,8 @@ PARAMS: dict = {
     "client_id": ["c1"], "session_id": ["session"], "slug": ["session"], "ritual_id": ["r1"], "work_id": ["w1"],
     "task_id": ["t1"], "entry_id": ["grimoire"], "item_id": ["inv", "list", "it"], "weight_id": ["weight"],
     "booking_id": ["booking"], "token": ["booking_token"], "row_id": ["window", "block", "mt"], "look_id": ["look"], "source_id": ["src"],
-    "measurement_id": [], "index": [], "group_id": [], "cluster_id": [], "proposal_id": [], "link_id": [],
-    "analog_id": [], "wear_id": [], "routine_id": [], "section": [], "target_id": [], "fragment_id": [], "visit_id": [], "med_id": [],
+    "measurement_id": [], "index": [], "group_id": [], "cluster_id": [], "proposal_id": [], "link_id": ["link"],
+    "analog_id": [], "wear_id": [], "routine_id": ["routine"], "section": [], "target_id": ["target"], "fragment_id": [], "visit_id": [], "med_id": [],
 }
 
 
@@ -83,10 +90,89 @@ def _urls(path: str, ids: dict) -> list:
     out = []
     for turn in range(turns):
         def fill(match):
+            if match[1] == "section":
+                return PROFILE_SECTIONS[0]
             keys = PARAMS[match[1]]
             return str(ids[keys[min(turn, len(keys) - 1)]]) if keys else "1"
         out.append(re.sub(r"\{(\w+)(?::\w+)?\}", fill, path))
     return out
+
+
+# write routes that still answer 422: (method, path) → why the owner check cannot be reached
+UNFILLED: dict = {}
+
+
+def _value(schema: dict, defs: dict, name: str, ids: dict):
+    """A valid value for one field; an id field gets the other owner's record."""
+    if "$ref" in schema:
+        return _value(defs[schema["$ref"].rsplit("/", 1)[1]], defs, name, ids)
+    for key in ("anyOf", "oneOf", "allOf"):
+        if key in schema:
+            return _value(next(s for s in schema[key] if s.get("type") != "null"), defs, name, ids)
+    if "enum" in schema or "const" in schema:
+        return schema.get("const", (schema.get("enum") or [None])[0])
+    stem = name[:-4] if name.endswith("_ids") else name[:-3] if name.endswith("_id") else None
+    kind = schema.get("type")
+    if stem is not None and kind in ("string", "integer"):
+        keys = PARAMS.get(f"{stem}_id") or []
+        if keys:
+            return ids[keys[0]]
+    if kind == "object":
+        return {k: _value(v, defs, k, ids) for k, v in schema.get("properties", {}).items() if k in schema.get("required", [])}
+    if kind == "array":
+        return [_value(schema.get("items", {}), defs, name, ids)] * max(1, schema.get("minItems", 0))
+    if kind in ("integer", "number"):
+        return max(1, schema.get("minimum", schema.get("exclusiveMinimum", 0) + 1))
+    if kind == "boolean":
+        return True
+    fmt = schema.get("format")
+    if fmt == "date-time" or name in ("start", "end", "starts_at", "ends_at"):
+        return "2026-11-20T12:00:00+03:00"
+    if fmt == "date" or name.endswith("date") or name in ("day", "from", "to"):
+        return "2026-11-20"
+    if "time" in name:
+        return "12:00"
+    return "1".ljust(schema.get("minLength", 1), "1")
+
+
+# what the generator cannot guess: handlers accept only these values. A key of `seed` in brackets is the other owner's record
+BODIES = {
+    ("PATCH", "/api/cats/facts/{memory_id}/block"): {"block": BLOCKS[0]},
+    ("PATCH", "/api/memory/{fact_id}/marks"): {"locked": True},
+    ("POST", "/api/arcana/clients/{client_id}/link"): {"person_id": "[masha]"},
+    ("POST", "/api/arcana/clients/{client_id}/link/birthday"): {"use": "client"},
+    ("POST", "/api/booking/availability"): {"weekday": 1, "start_time": "12:00", "end_time": "13:00"},
+    ("POST", "/api/finance"): {"type": "expense", "amount": 1, "cat": "1", "desc": "1"},
+    ("POST", "/api/memory/import/review"): {"person_id": "[masha]", "action": "approve"},
+    ("POST", "/api/obraz/import/status"): {"ids": [1], "status": "approved"},
+    ("POST", "/api/obraz/items"): {"type": next(iter(ITEM_TYPES)), "name": "1"},
+    ("PATCH", "/api/obraz/items/{item_id}"): {"name": "1"},
+    ("POST", "/api/obraz/items/{item_id}/links"): {"url": "https://example.invalid/a"},
+    ("POST", "/api/obraz/items/{item_id}/photo/url"): {"url": "https://example.invalid/a.jpg"},
+    ("PATCH", "/api/obraz/links/{link_id}"): {"url": "https://example.invalid/a"},
+    ("PATCH", "/api/obraz/looks/{look_id}"): {"title": "1"},
+    ("POST", "/api/obraz/looks"): {"title": "1"},
+    ("POST", "/api/obraz/measure-types"): {"name": "1", "unit": next(iter(MEASURE_UNITS))},
+    ("POST", "/api/obraz/routines"): {"name": "1"},
+    ("PATCH", "/api/obraz/routines/{routine_id}"): {"name": "1"},
+    ("POST", "/api/obraz/targets"): {"category": "1", "target_qty": 1},
+    ("PATCH", "/api/obraz/targets/{target_id}"): {"category": "1"},
+    ("POST", "/api/people/{person_id}/accounts"): {"platform": "tg", "external_id": 1},
+    ("PUT", "/api/obraz/care-marks"): {"routine_id": "[routine]", "step_order": 1},
+    ("POST", "/api/people/{person_id}/facts/{fact_id}/type"): {"type": FACT_TYPES[0]},
+}
+
+
+def _request_body(method: str, path: str, ids: dict) -> dict:
+    if (method, path) in BODIES:
+        return {"json": {k: ids[v[1:-1]] if isinstance(v, str) and v.startswith("[") else v for k, v in BODIES[(method, path)].items()}}
+    spec = app.openapi()
+    content = spec["paths"][re.sub(r":\w+\}", "}", path)][method.lower()].get("requestBody", {}).get("content", {})
+    defs = spec.get("components", {}).get("schemas", {})
+    if "multipart/form-data" in content:
+        return {"files": {"file": ("a.jpg", b"\xff\xd8\xff\xd9", "image/jpeg")}}
+    schema = content.get("application/json", {}).get("schema")
+    return {"json": _value(schema, defs, "body", ids) if schema else {}}
 
 
 def _theirs_rows() -> dict:
@@ -104,6 +190,9 @@ def ids():
         seed(conn, MINE, "M")
         theirs = seed(conn, THEIRS, MARK)
         theirs["booking_token"] = f"SECRET-BOOKING-TOKEN-{MARK}"
+    theirs["routine"] = obraz.create_routine(THEIRS, {"name": MARK, "steps": [MARK]})["id"]
+    theirs["target"] = obraz.create_target(THEIRS, {"category": MARK, "target_qty": 1})["id"]
+    theirs["link"] = obraz.add_link(THEIRS, theirs["it"], {"url": f"https://example.invalid/{MARK}"})["id"]
     invalidate_cache()
     # the other owner comes first among the allowed accounts: a route that takes «the first owner» instead of the caller shows it
     with patch.object(config, "allowed_ids", [770000000 + ord(MARK), MINE_TG]), \
@@ -154,6 +243,8 @@ def test_a_read_shows_nothing_of_the_other_owner(ids, mine, method, path):
 def test_a_write_does_not_reach_the_other_owner(ids, mine, method, path):
     before = _theirs_rows()
     for url in _urls(path, ids):
-        got = mine.request(method, url, json={})
+        got = mine.request(method, url, **_request_body(method, path, ids))
         assert MARK not in got.text, url
+        # 422 means the handler never ran, so its owner check was not tried
+        assert got.status_code != 422 or (method, path) in UNFILLED, f"{url}: {got.text[:300]}"
         assert _theirs_rows() == before, url

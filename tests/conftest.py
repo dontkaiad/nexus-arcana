@@ -141,7 +141,14 @@ try:  # noqa: SIM105
             pass
 
     try:
-        from fastapi._compat import get_cached_model_fields as _gcmf
+        # кеш FastAPI на 128 моделей: тест, обходящий все маршруты, вытесняет прогретые, и они пересобираются под freezegun.
+        # Делаем его безразмерным (имя связано в двух модулях).
+        from functools import lru_cache as _lru
+
+        import fastapi._compat as _compat
+        import fastapi.dependencies.utils as _deps
+        _gcmf = _lru(maxsize=None)(_compat.get_cached_model_fields.__wrapped__)
+        _compat.get_cached_model_fields = _deps.get_cached_model_fields = _gcmf
     except Exception:  # pragma: no cover
         _gcmf = None
 
