@@ -271,15 +271,39 @@ test('a card that is a button has its glass', async ({ page }) => {
   }
 })
 
-test('cards dissolve from the shore the sky draws, at any window height', async ({ page }) => {
+test('cards go under the sea at the shore the sky draws, at any window height', async ({ page }) => {
   await open(page)
   for (const height of phone() ? [740, 640] : [900, 700, 1080]) {
     const width = phone() ? 360 : height === 1080 ? 1920 : 1440
     await page.setViewportSize({ width, height })
     const share = width / height < .75 ? .21 : .15
     await expect.poll(() => page.evaluate(() => document.documentElement.style.getPropertyValue('--shore'))).toBe(`${Math.round(height - share * height)}px`)
-    expect(await page.locator('.app-scroll').evaluate((el) => getComputedStyle(el).maskImage)).toContain(`${Math.round(height - share * height)}px`)
+    // the sea lies over the page and lets a press through; the page itself is not masked, or the frosted glass would lose the sky
+    const sea = await page.locator('.sky-sea').evaluate((el) => ({ top: Math.round(el.getBoundingClientRect().top), over: +getComputedStyle(el).zIndex, press: getComputedStyle(el).pointerEvents }))
+    expect(Math.abs(sea.top - (height - share * height))).toBeLessThanOrEqual(1)
+    expect(sea.press).toBe('none')
+    const scroller = await page.locator('.app-scroll').evaluate((el) => ({ mask: getComputedStyle(el).maskImage, z: +getComputedStyle(el).zIndex }))
+    expect(scroller.mask).toBe('none')
+    expect(sea.over).toBeGreaterThan(scroller.z)
   }
+})
+
+test('a plain button and a filter in a section have a fill of their own', async ({ page }) => {
+  await open(page)
+  if (phone()) await page.locator('.app-nav').getByText('Мозг').click()
+  await page.locator(phone() ? '.tile' : '.rail button', { hasText: 'Люди' }).click()
+  for (const one of [page.getByText('+ Человек'), page.locator('.pill:not(.active)').first()]) {
+    await expect(one).toBeVisible()
+    const alpha = await one.evaluate((el) => +(getComputedStyle(el).backgroundColor.match(/[\d.]+/g)[3] ?? 1))
+    expect(alpha).toBeGreaterThan(.4)
+  }
+})
+
+test('glass is frosted on the computer and has no blur on the phone', async ({ page }) => {
+  await open(page)
+  const blur = await page.locator('.glass.card').first().evaluate((el) => getComputedStyle(el).backdropFilter)
+  if (phone()) expect(blur).toBe('none')
+  else expect(blur).toContain('blur')
 })
 
 const tab = (page) => page.evaluate(() => ({ title: document.title, icons: [...document.querySelectorAll('link[rel*=icon]')].map((l) => l.getAttribute('href')).sort() }))

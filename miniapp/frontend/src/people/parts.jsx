@@ -10,7 +10,7 @@ export function Btn({ s, kind = 'ghost', onClick, disabled, children, style }) {
     cursor: disabled ? 'default' : 'pointer', opacity: disabled ? 0.5 : 1,
     display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6,
     textAlign: 'center', userSelect: 'none', WebkitTapHighlightColor: 'transparent',
-    border: `1px solid ${s.brd}`, background: 'transparent', color: s.text,
+    border: `1px solid ${s.brd}`, background: 'rgba(var(--g), .55)', color: s.text,
   }
   const kinds = {
     primary: { ...primaryColors(s), border: `1px solid ${primaryColors(s).background}` },

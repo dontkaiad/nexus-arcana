@@ -1,6 +1,8 @@
 .sky-canvas, .sky-fx { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
 .sky-canvas { z-index: 0; }
 .sky-fx { z-index: 1; pointer-events: none; }
+/* the sea in front of the cards (water.js): over the page, under the menu and the windows */
+.sky-sea { position: fixed; z-index: 4; left: 0; bottom: 0; width: 100%; height: var(--water, 0); display: block; pointer-events: none; }
 .sky-disc { position: fixed; z-index: 1; pointer-events: none; opacity: 0; transform: translate(-50%, -50%); }
 .sky-orb {
   position: fixed; z-index: 3; width: 90px; height: 90px; border: 0; padding: 0; background: none;

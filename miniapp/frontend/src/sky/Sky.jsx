@@ -22,6 +22,7 @@ function rise(engine, night) {
 export function Sky({ night, scene, engineRef, contentRef, headerRef, onNight }) {
   const sky = useRef(null);
   const fx = useRef(null);
+  const sea = useRef(null);
   const disc = useRef(null);
   const orb = useRef(null);
   const notify = useRef(onNight);
@@ -29,7 +30,7 @@ export function Sky({ night, scene, engineRef, contentRef, headerRef, onNight })
 
   useEffect(() => {
     const engine = createSky(
-      { sky: sky.current, fx: fx.current, disc: disc.current, orb: orb.current },
+      { sky: sky.current, fx: fx.current, sea: sea.current, disc: disc.current, orb: orb.current },
       { night, scene, content: contentRef, header: headerRef, onNight: (n) => notify.current(n) },
     );
     engineRef.current = engine;
@@ -45,6 +46,7 @@ export function Sky({ night, scene, engineRef, contentRef, headerRef, onNight })
     <>
       <canvas ref={sky} className="sky-canvas" aria-hidden="true" />
       <canvas ref={fx} className="sky-fx" aria-hidden="true" />
+      <canvas ref={sea} className="sky-sea" aria-hidden="true" />
       <canvas ref={disc} className="sky-disc" width="384" height="384" aria-hidden="true" />
       <button ref={orb} type="button" className="sky-orb"
         aria-label={night ? "Луна: перейти в Nexus, к дню" : "Солнце: перейти в Arcana, к ночи"} />
