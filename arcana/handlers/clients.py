@@ -9,6 +9,7 @@ from typing import Any, Dict, List
 from aiogram import Router, F
 from aiogram.types import Message, CallbackQuery, InlineKeyboardMarkup, InlineKeyboardButton
 
+from core.client_resolve import is_valid_client_name
 from core.claude_client import ask_claude, ask_claude_vision
 from arcana.repos.clients_repo import ClientsRepo, CLIENT_TYPE_PAID, CLIENT_TYPE_FREE
 
@@ -127,6 +128,9 @@ async def _update_notion(page_id: str, pending: dict) -> None:
 
 # ── Main handlers ─────────────────────────────────────────────────────────────
 
+_NO_NAME = "⚠️ Не поняла имя клиента. Напиши так: «клиент Имя»."
+
+
 async def handle_client_info(message: Message, text: str, user_id: str = "") -> None:
     """«клиент Уля» / «что у Ули» → поиск. Найден: полное досье. Нет: предложить создать."""
     from arcana.pending_clients import save_pending_client
@@ -138,6 +142,10 @@ async def handle_client_info(message: Message, text: str, user_id: str = "") -> 
         role="parse",
         temperature=0,
     )).strip()
+
+    if not is_valid_client_name(name):                    # модель ответила отказом, а не именем (#359)
+        await message.answer(_NO_NAME)
+        return
 
     client = await _repo.find(name, user_id=user_id)
     if not client:
@@ -223,8 +231,8 @@ async def handle_add_client(message: Message, text: str, user_id: str = "") -> N
                            role="parse", temperature=0)
     data = _parse_json_safe(raw)
     name = data.get("name") or ""
-    if not name:
-        await message.answer("⚠️ Не нашла имя клиента.")
+    if not is_valid_client_name(name):
+        await message.answer(_NO_NAME)
         return
 
     uid = message.from_user.id
@@ -464,6 +472,9 @@ async def cb_create_from_search(callback: CallbackQuery, user_id: str = "") -> N
         return
 
     name = pending.get("name") or ""
+    if not is_valid_client_name(name):
+        await callback.message.edit_text(_NO_NAME)
+        return
     user_nid = pending.get("user_id") or user_id
     today = await _today_for(uid)
 
@@ -519,6 +530,9 @@ async def cb_create_new(callback: CallbackQuery, user_id: str = "") -> None:
         return
 
     name = pending.get("name") or ""
+    if not is_valid_client_name(name):
+        await callback.message.edit_text(_NO_NAME)
+        return
     user_nid = pending.get("user_id") or user_id
     today = await _today_for(uid)
 
