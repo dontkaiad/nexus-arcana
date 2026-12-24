@@ -1560,6 +1560,8 @@ async def on_unknown_clarify(query: CallbackQuery, user_id: str = "") -> None:
     original_text = pending["text"]
     notion_id = pending.get("user_id") or user_id
 
+    from core.utils import message_as_actor
+
     # Parse action: unk_buy_123, unk_task_123, unk_note_123, unk_mem_123
     action = query.data.split("_")[1]  # buy, task, note, mem
 
@@ -1577,14 +1579,14 @@ async def on_unknown_clarify(query: CallbackQuery, user_id: str = "") -> None:
 
     elif action == "note":
         from nexus.handlers.notes import handle_note
-        await handle_note(query.message, original_text, config.nexus.db_notes,
+        await handle_note(message_as_actor(query), original_text, config.nexus.db_notes,
                           user_id=notion_id)
         await query.answer("📝 Создаю заметку")
 
     elif action == "mem":
         from nexus.handlers.memory import handle_memory_save
         fake_data = {"text": original_text}
-        await handle_memory_save(query.message, fake_data, user_id=notion_id)
+        await handle_memory_save(message_as_actor(query), fake_data, user_id=notion_id)
         await query.answer("🧠 Сохраняю в память")
 
 
@@ -1650,16 +1652,8 @@ async def main() -> None:
     from apscheduler.triggers.cron import CronTrigger
     from nexus.handlers.tasks import _scheduler as nexus_scheduler
     if nexus_scheduler:
-        # Ателье: курс ЦБ раз в сутки 05:00 UTC (08:00 МСК) и сразу при старте
-        from core.obraz_rates import daily_job as obraz_rates_job
-        nexus_scheduler.add_job(
-            obraz_rates_job,
-            trigger=CronTrigger(hour=5, minute=0),
-            next_run_time=datetime.now(timezone.utc),
-            misfire_grace_time=3600,      # старт бота дольше секунды не должен съесть первый запуск
-            id="obraz_rates",
-            replace_existing=True,
-        )
+        from core.atelier import gateway as atelier_gateway
+        atelier_gateway().schedule_jobs(nexus_scheduler)
         # Расход на модели за месяц: одно предупреждение, когда дошёл до порога (#552)
         from core.llm_budget import check_and_warn
         nexus_scheduler.add_job(

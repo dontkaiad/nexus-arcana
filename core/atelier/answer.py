@@ -1,8 +1,6 @@
-"""core/obraz_answer.py — a question about one's own things from the bot («какой у меня шампунь», «что у меня из обуви»).
-
-The Atelier is the home of clothes and care products (ADR-0045). A question of that form is answered from it by code:
-no LLM, deterministic matching over the owner's items. When nothing in the Atelier fits, the question is not
-the Atelier's and goes on as before (memory search). Only reads; the bot never writes Atelier tables.
+"""A question about one's own things from the bot («какой у меня шампунь», «что у меня из обуви»), answered by code from
+the Atelier (#348). No LLM. When nothing there fits, the question is not the Atelier's and goes on to memory search; when
+the Atelier does not answer, the bot says so instead of «нет такого».
 """
 from __future__ import annotations
 
@@ -12,11 +10,10 @@ import re
 from html import escape
 from typing import Any, Dict, List, Optional
 
-from core.repos import pg_obraz_repo as repo
-from core.repos.obraz_tables import ITEM_AVAILABILITY, ITEM_TYPES
-from core.repos.pg_obraz_wear_repo import stem
+from core.atelier import AtelierUnavailable, gateway
+from core.atelier.vocab import ITEM_TYPES
 
-logger = logging.getLogger("obraz.answer")
+logger = logging.getLogger("atelier.answer")
 
 SHOWN = 5
 
@@ -34,10 +31,20 @@ _NOT_ATELIER = re.compile(
     r"номер|код|пароль|снилс|инн|паспорт|почт|адрес|телефон|карт[аыу]\b|счет|счёт|кот|кошк)",
     re.IGNORECASE,
 )
+_ENDING = re.compile(r"(ами|ями|ого|его|ому|ему|ыми|ими|ов|ев|ей|ой|ий|ый|ая|яя|ое|ее|ые|ие|ам|ям|ах|ях|ом|ем|ую|юю|"
+                     r"ы|и|а|я|у|ю|е|о|ь|й)$")
 
 _STATE_NOTE = {"wishlist": "в вишлисте", "archived": "в архиве"}
 _STOCK_NOTE = {"in_stock": "есть", "running_low": "заканчивается", "out": "закончилось"}
-assert set(_STOCK_NOTE) == set(ITEM_AVAILABILITY)
+
+
+def stem(word: str) -> str:
+    """A crude Russian stem, enough for «лес» / «лесу» / «лесной» to meet: a short word is kept whole."""
+    word = str(word or "").casefold().replace("ё", "е")
+    if len(word) < 4:
+        return word
+    cut = _ENDING.sub("", word)
+    return cut if len(cut) >= 3 else word
 
 
 def question_words(text: str) -> Optional[List[str]]:
@@ -70,19 +77,20 @@ def find(user_id: str, wanted: List[str]) -> List[Dict[str, Any]]:
     """The owner's things that match every asked word; decided-against candidates are left out."""
     if not user_id or not wanted:
         return []
-    items = repo.list_items(user_id) + repo.list_items(user_id, state="archived")
-    return sorted((i for i in items if _found(i, wanted)), key=_order)
+    return sorted((i for i in gateway().find_things(user_id) if _found(i, wanted)), key=_order)
 
 
 async def find_for(user_id: str, text: str) -> List[Dict[str, Any]]:
-    """`find` for a bot message; an error in the Atelier never breaks the message, it falls back to memory."""
+    """`find` for a bot message. AtelierUnavailable goes up; any other error falls back to memory."""
     wanted = question_words(text)
     if not wanted:
         return []
     try:
         return await asyncio.to_thread(find, user_id, wanted)
+    except AtelierUnavailable:
+        raise
     except Exception as e:  # noqa: BLE001 — the message goes on to memory search
-        logger.warning("obraz answer lookup failed: %s", type(e).__name__)
+        logger.warning("atelier answer lookup failed: %s", type(e).__name__)
         return []
 
 

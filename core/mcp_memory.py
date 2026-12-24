@@ -431,3 +431,15 @@ async def send_alert(text: str) -> None:
         await notify_log_group(format_event("kai-mcp", "🤖", "claude", text), config.log_thread_kaimcp or config.log_thread_nexus)
     except Exception as e:  # noqa: BLE001
         logging.getLogger("core.mcp_memory").warning("mcp memory alert failed (%s)", type(e).__name__)
+
+
+def one_line(raw: Optional[str], field: str) -> Optional[str]:
+    """One line without control characters and without < >; None for nothing."""
+    if raw is None:
+        return None
+    text = raw.strip()
+    if not text:
+        return None
+    if _CTRL.search(text) or "<" in text or ">" in text:
+        raise McpMemoryError(422, f"bad_{field}", f"{field} must be one line without control characters and without < >")
+    return text

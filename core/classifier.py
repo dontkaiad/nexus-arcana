@@ -1087,10 +1087,15 @@ async def classify(text: str, tz_offset: int = 3, user_id: str = "") -> list[dic
     # «какой у меня шампунь» / «что у меня из обуви» — ответ из Ателье кодом, только если там нашлась такая вещь (#348).
     # Не нашлась — фраза идёт дальше как раньше (память, Haiku).
     if user_id:
-        from core import obraz_answer
-        if obraz_answer.question_words(text) and await obraz_answer.find_for(user_id, text):
-            logger.info("classify: obraz_question matched")
-            return [{"type": "obraz_question", "text": text}]
+        from core.atelier import AtelierUnavailable, answer as atelier_answer
+        if atelier_answer.question_words(text):
+            try:
+                found = bool(await atelier_answer.find_for(user_id, text))
+            except AtelierUnavailable:        # it cannot look: the handler says so, never «нет такого»
+                found = True
+            if found:
+                logger.info("classify: obraz_question matched")
+                return [{"type": "obraz_question", "text": text}]
 
     # Быстрый pre-фильтр: поиск по долгосрочной памяти (до Claude, чтобы не попал в note_search)
     if _MEMORY_SEARCH_RE.search(text):

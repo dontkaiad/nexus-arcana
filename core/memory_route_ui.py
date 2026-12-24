@@ -11,6 +11,7 @@ from typing import Optional
 from aiogram import F
 from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
 
+from core.atelier import appearance
 from core import memory as mem
 from core import memory_proposal_ui
 from core import pending_kv
@@ -58,6 +59,8 @@ async def ask_in_chat(message: Message, result: dict, user_id: str) -> None:
 
 
 def _done_text(res: dict, verb: str) -> str:
+    if res["kind"] == "obraz_unknown":
+        return appearance.UNKNOWN_OUTCOME
     if res["kind"] == "obraz":
         return f"🪞 {verb}а в ателье: {res['fact']}" if verb.endswith("ла") else f"🪞 {verb} в ателье: {res['fact']}"
     if res["kind"] != "memory":

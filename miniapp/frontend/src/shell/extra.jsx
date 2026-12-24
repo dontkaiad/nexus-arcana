@@ -37,16 +37,16 @@ export function Notes() {
 export function Atelier() {
   return (
     <>
-      <Loaded path="/api/obraz/summary">{(d) => (
+      <Loaded path="/api/shell/atelier">{(d) => (<>
         <section className="glass card">
-          <p>Вещей: {d.total}</p>
+          {d.available ? <p>Вещей: {d.total}</p> : <p>{d.message}</p>}
           {d.archived > 0 && <small>В архиве: {d.archived}</small>}
         </section>
-      )}</Loaded>
-      <section className="glass card">
-        <p>Уход, образы и гардероб живут в самом Ателье.</p>
-        <a className="btn go" href="/atelier.html">Открыть Ателье</a>
-      </section>
+        <section className="glass card">
+          <p>Уход, образы и гардероб живут в самом Ателье.</p>
+          <a className="btn go" href={d.url || '/atelier.html'}>Открыть Ателье</a>
+        </section>
+      </>)}</Loaded>
     </>
   )
 }

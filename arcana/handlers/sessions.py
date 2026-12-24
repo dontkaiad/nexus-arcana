@@ -2084,8 +2084,9 @@ async def _resume_multi_after_resolve(
     except Exception:
         pass
     from core.memory import get_figurant_facts
+    from core.utils import message_as_actor
     await _handle_multi_session(
-        call.message, data, items, tz, tz_offset, user_id,
+        message_as_actor(call), data, items, tz, tz_offset, user_id,
         forced_client_id=forced_client_id,
         forced_client_name=forced_client_name,
         forced_is_personal=forced_is_personal,

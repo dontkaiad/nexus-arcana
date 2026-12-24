@@ -169,7 +169,7 @@ effects (replies, СДВГ tip, `message_pages` plaque). The Mini App FAB calls
      `memories`**: `_parse_goal_from_fact` parses name/target/monthly and
      `pg_goals_repo.upsert` (#205). `save_memory` returns
      `kind: "goal"`.
-   - an appearance fact about the owner (`core/obraz_memory.py:is_appearance`: category `🪞 Внешность`, or `💡 Инсайт` /
+   - an appearance fact about the owner (`core/atelier/appearance.py:is_appearance`: category `🪞 Внешность`, or `💡 Инсайт` /
      `🛒 Предпочтения` / `🗂 Прочее` with body or clothing words) whose route is `self` or whose `связь` is a self word →
      **not written to `memories`**: one entry in a section of `obraz_profile` (`store_appearance`, section chosen by words,
      trust `stated`); `kind: "obraz"`. A failed atelier write falls through to the memory write below (#352, ADR-0055).
@@ -865,7 +865,7 @@ are kept in step with them. Two tools watch this, read only, no model:
 - `core/memory_repeats.py`, `core/memory_dedup.py`, `core/repos/pg_memory_repeats_repo.py`, `scripts/memory_dedup.py`,
   `miniapp/backend/routes/memory_repeats.py`, `miniapp/frontend/src/people/RepeatCards.jsx`,
   `tests/test_memory_repeats.py` — repeated statements (#393)
-- `core/obraz_memory.py`, `core/memory.py` (`parse_and_store`), `tests/test_obraz_memory_routing.py` — appearance of the owner goes to the atelier (#352)
+- `core/atelier/appearance.py`, `core/memory.py` (`parse_and_store`), `tests/test_obraz_memory_routing.py` — appearance of the owner goes to the atelier (#352)
 - `core/import_filters.py`, `scripts/import_filter_report.py`, `tests/test_import_filters.py`, `tests/test_import_filter_report.py` — what is not taken from a chat export (#389, #489)
 - `core/memory_cleanup.py`, `core/repos/pg_memory_cleanup_repo.py`,
   `miniapp/frontend/src/people/CleanupCards.jsx`, `tests/test_memory_cleanup.py` — cleanup proposals (#392)

@@ -42,7 +42,7 @@ def sure_self(text: str, link: str = "") -> bool:
 
 def only_mine(text: str, category: str, link: str = "", section: str = "") -> bool:
     """A nameless fact written on the owner without asking: nobody is hinted at and its topic is only ever about her."""
-    from core.obraz_memory import is_appearance
+    from core.atelier.appearance import is_appearance
     if category == PEOPLE_CATEGORY or _THIRD.search(text or "") or is_appearance(text or "", category):
         return False                                   # a nameless look («рыжие волосы») may be about a client
     if any(first_names(w) for w in words(f"{text} {link}") if w.lower() not in _SELF_WORDS):
