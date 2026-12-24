@@ -21,6 +21,8 @@ from core.repos.cushion_table import cushion, cushion_transactions
 logger = logging.getLogger("core.pg_cushion_repo")
 
 ROLLBACK_SOURCE = "payday_rollback"
+# the migration downgrade renames reversals to 'manual': they must still count as done
+_REVERSAL_SOURCES = (ROLLBACK_SOURCE, "manual")
 
 
 def rollback_note(tx_id: int) -> str:
@@ -107,15 +109,16 @@ class PgCushionRepo:
             row = self._get_row_sync(conn, user_id)
         return row
 
+    def _increment_sync(self, conn, row_id: int, amount: float) -> float:
+        conn.execute(cushion.update().where(cushion.c.id == row_id)
+                     .values(balance=cushion.c.balance + amount, updated_at=_now()))
+        return float(conn.execute(select(cushion.c.balance).where(cushion.c.id == row_id)).scalar_one())
+
     def _add_to_balance_sync(self, user_id: str, amount: float,
                              source: str, note: str) -> float:
         with _get_engine().begin() as conn:
             row = self._ensure_row_sync(conn, user_id)
-            new_balance = float(row.balance or 0) + float(amount or 0)
-            conn.execute(
-                cushion.update().where(cushion.c.id == row.id)
-                .values(balance=new_balance, updated_at=_now())
-            )
+            new_balance = self._increment_sync(conn, row.id, float(amount or 0))
             # Лог операции — в той же транзакции, что и инкремент баланса.
             conn.execute(cushion_transactions.insert().values(
                 user_id=user_id,
@@ -130,7 +133,7 @@ class PgCushionRepo:
         t = cushion_transactions
         with _get_engine().connect() as conn:
             done = {(r.user_id, r.note) for r in conn.execute(
-                select(t.c.user_id, t.c.note).where(t.c.source == ROLLBACK_SOURCE))}
+                select(t.c.user_id, t.c.note).where(t.c.source.in_(_REVERSAL_SOURCES)))}
             rows = conn.execute(select(t).where(t.c.source == "payday_auto").order_by(t.c.id)).fetchall()
         return [PaydayCredit(r.id, r.user_id, float(r.amount or 0), r.note or "", r.created_at,
                              (r.user_id, rollback_note(r.id)) in done) for r in rows]
@@ -144,15 +147,13 @@ class PgCushionRepo:
             # the row lock serialises two runs; the unique index is the last guard
             row = conn.execute(select(cushion).where(cushion.c.user_id == tx.user_id).with_for_update()).fetchone()
             if row is None or conn.execute(select(t.c.id).where(
-                    t.c.user_id == tx.user_id, t.c.source == ROLLBACK_SOURCE,
+                    t.c.user_id == tx.user_id, t.c.source.in_(_REVERSAL_SOURCES),
                     t.c.note == rollback_note(tx_id))).first():
                 return None
             amount = -float(tx.amount or 0)
             conn.execute(t.insert().values(user_id=tx.user_id, amount=amount, source=ROLLBACK_SOURCE,
                                            note=rollback_note(tx_id), created_at=_now()))
-            new_balance = float(row.balance or 0) + amount
-            conn.execute(cushion.update().where(cushion.c.id == row.id).values(balance=new_balance, updated_at=_now()))
-            return new_balance
+            return self._increment_sync(conn, row.id, amount)
 
     def _list_transactions_sync(self, user_id: str, limit: int, offset: int):
         with _get_engine().connect() as conn:

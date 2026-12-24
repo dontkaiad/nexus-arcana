@@ -72,6 +72,10 @@ async def run(payday: int, apply: bool = False, ids: "set[int] | None" = None) -
     for c in credits:
         if not c.reversed and await _cushion_repo.reverse_payday_credit(c.id) is not None:
             done += 1
+    for n, (owner, (_, after)) in enumerate(balances.items(), 1):
+        row = await _cushion_repo.get(owner)
+        real = row.balance if row else 0.0
+        out.append(f"подушка {n}: после записи {real:,.0f}₽, " + ("совпало" if round(real - after, 2) == 0 else "НЕ СОВПАЛО"))
     out.append(f"откачено записей: {done}")
     return out
 
@@ -87,7 +91,11 @@ def main() -> None:
     ap.add_argument("--apply", action="store_true", help="write the reversals")
     ap.add_argument("--ids", help="comma-separated transaction ids")
     args = ap.parse_args()
-    ids = {int(x) for x in args.ids.split(",")} if args.ids else None
+    ids = None
+    if args.ids is not None:
+        ids = {int(x) for x in args.ids.split(",") if x.strip()}
+        if not ids:
+            ap.error("--ids is empty")
     asyncio.run(_main(args.apply, ids))
 
 

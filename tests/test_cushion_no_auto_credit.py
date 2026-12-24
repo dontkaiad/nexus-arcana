@@ -133,6 +133,7 @@ async def test_apply_reverses_with_new_rows_and_only_once(engine):
         after = _snapshot(engine)
         second = await script.run(1, apply=True)
     assert first[-1] == "откачено записей: 2" and second[-1] == "откачено записей: 0"
+    assert first[-2].endswith("после записи 100₽, совпало")
     assert _snapshot(engine) == after
     rows, balance = after
     assert rows[:3] == old_rows and balance == 100
@@ -145,6 +146,31 @@ async def test_ids_narrow_the_rollback(engine):
     with patch.object(script._finance_repo, "query_records", _records):
         await script.run(1, apply=True, ids={tx.id})
     assert _snapshot(engine)[1] == 400
+
+
+async def test_a_reversal_renamed_by_a_downgrade_is_not_repeated(engine):
+    await _seed()
+    with patch.object(script._finance_repo, "query_records", _records):
+        await script.run(1, apply=True)
+        with engine.begin() as conn:
+            conn.execute(cushion_transactions.update().where(cushion_transactions.c.source == "payday_rollback")
+                         .values(source="manual"))
+        again = await script.run(1, apply=True)
+    assert again[-1] == "откачено записей: 0" and _snapshot(engine)[1] == 100
+
+
+async def test_concurrent_deposits_are_all_kept(engine):
+    await cushion_repo.add_to_balance("u", 1)
+    await asyncio.gather(*[cushion_repo.add_to_balance("u", 10) for _ in range(8)])
+    assert _snapshot(engine)[1] == 81
+
+
+@pytest.mark.parametrize("value", ["", " , "])
+def test_empty_ids_is_refused(value):
+    with patch("sys.argv", ["x", "--ids", value, "--apply"]), patch.object(script, "_main", AsyncMock()) as run, \
+         pytest.raises(SystemExit):
+        script.main()
+    run.assert_not_called()
 
 
 async def test_database_refuses_a_second_reversal(engine):
