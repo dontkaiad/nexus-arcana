@@ -2553,7 +2553,6 @@ _BUDGET_DB = os.path.join(
 )
 _BUDGET_TTL = 3600           # 60 min — для setup-стадии (collecting/adjusting)
 _BUDGET_HAS_PLAN_TTL = 900   # 15 min — для has_plan (Кай должна явно закрыть кнопкой)
-_PAYDAY_TTL = 90000          # 25 часов — для маркера "ревью уже отправлено сегодня"
 
 
 def _bdb() -> _sqlite3.Connection:
@@ -2563,71 +2562,8 @@ def _bdb() -> _sqlite3.Connection:
         "CREATE TABLE IF NOT EXISTS budget_pending "
         "(uid INTEGER PRIMARY KEY, data TEXT, ts REAL)"
     )
-    con.execute(
-        "CREATE TABLE IF NOT EXISTS payday_sent "
-        "(uid INTEGER PRIMARY KEY, date TEXT, ts REAL)"
-    )
-    # #302: гейт на РЕВЬЮ-сообщение ключуется по tg_id (uid) — так и задумано,
-    # сообщения фан-аутятся на оба tg_id одного user_id. Но начисление в
-    # подушку — это движение денег, а не уведомление: Кай торс аккаунта с
-    # одним user_id и двумя tg_id (#202) получала его ДВАЖДЫ, потому что
-    # proactive_budget_review дедупит только по tg_id, а не по user_id.
-    # Отдельная таблица — ключ user_id (TEXT), не uid.
-    con.execute(
-        "CREATE TABLE IF NOT EXISTS payday_cushion_credited "
-        "(user_id TEXT PRIMARY KEY, date TEXT, ts REAL)"
-    )
     con.commit()
     return con
-
-
-def _payday_mark(uid: int, date_str: str) -> None:
-    """Записать что ревью за date_str уже отправлено uid."""
-    with _bdb() as con:
-        con.execute(
-            "INSERT OR REPLACE INTO payday_sent (uid, date, ts) VALUES (?,?,?)",
-            (uid, date_str, _time.time()),
-        )
-
-
-def _payday_already_sent(uid: int, date_str: str) -> bool:
-    """Проверить, отправляли ли ревью uid за date_str."""
-    with _bdb() as con:
-        row = con.execute(
-            "SELECT ts FROM payday_sent WHERE uid=? AND date=?", (uid, date_str)
-        ).fetchone()
-    if not row:
-        return False
-    if _time.time() - row[0] > _PAYDAY_TTL:
-        return False
-    return True
-
-
-def _payday_cushion_mark(user_id: str, date_str: str) -> None:
-    """#302: записать что подушка за date_str уже кредитована этому user_id."""
-    with _bdb() as con:
-        con.execute(
-            "INSERT OR REPLACE INTO payday_cushion_credited (user_id, date, ts) VALUES (?,?,?)",
-            (user_id, date_str, _time.time()),
-        )
-
-
-def _payday_cushion_already_credited(user_id: str, date_str: str) -> bool:
-    """#302: защита от двойного начисления, когда один user_id фан-аутится
-    на несколько tg_id (#202) — каждый вызов _send_payday_review иначе кредитовал
-    подушку отдельно."""
-    if not user_id:
-        return False
-    with _bdb() as con:
-        row = con.execute(
-            "SELECT ts FROM payday_cushion_credited WHERE user_id=? AND date=?",
-            (user_id, date_str),
-        ).fetchone()
-    if not row:
-        return False
-    if _time.time() - row[0] > _PAYDAY_TTL:
-        return False
-    return True
 
 
 def _budget_set(uid: int, data: dict) -> None:
@@ -4348,10 +4284,8 @@ async def _save_budget_plan(message: Message, uid: int) -> None:
         )
 
     # Подушка — отдельный трекер (не цель_-факт). Здесь только запоминаем взнос
-    # этого плана (20% дохода в комфортный месяц / 0 в тяжёлый); сам баланс
-    # кредитуется один раз на payday-переходе (_send_payday_review) этой суммой
-    # ПЛЮС реальной экономией периода — чтобы повторное Принятие того же плана
-    # не задваивало накопление.
+    # этого плана (20% дохода в комфортный месяц / 0 в тяжёлый): он показывается
+    # в плане, но в баланс сам не начисляется (#493).
     try:
         from core.repos.pg_cushion_repo import _repo as _cushion_repo
         await _cushion_repo.set_planned_contribution(
@@ -4501,7 +4435,7 @@ async def _save_memory_entry(key: str, fact: str, user_id: str = "") -> None:
         logger.error("_save_memory_entry FAILED: %s for key=%s", type(e).__name__, key)
 
 
-# ── Payday Review + Reminder ─────────────────────────────────────────────────
+# ── Period review (calculation) ─────────────────────────────────────────────────
 
 
 async def _budget_period_review(user_id: str = "", tz_offset: int = 3) -> Tuple[str, float]:
@@ -4517,6 +4451,18 @@ async def _budget_period_review(user_id: str = "", tz_offset: int = 3) -> Tuple[
         user_id=user_id,
     )
 
+    # Format review
+    start_date = datetime.strptime(period_start_str, "%Y-%m-%d")
+    month_name = _RU_MONTHS.get(start_date.month, str(start_date.month))
+    title = "📊 <b>Ревью за {} ({} → {})</b>".format(
+        month_name,
+        start_date.strftime("%d.%m"),
+        datetime.strptime(period_end_str, "%Y-%m-%d").strftime("%d.%m"),
+    )
+    if not records:
+        # нет записей это «неизвестно», а не «сэкономила весь план» (#493)
+        return title + "\n\nДанных нет: за этот период не записано ни одной траты.", 0.0
+
     spending_by_cat: Dict[str, float] = {}
     for r in records:
         amt = float(r.amount or 0)
@@ -4530,14 +4476,7 @@ async def _budget_period_review(user_id: str = "", tz_offset: int = 3) -> Tuple[
     budget_data = await _load_budget_data(user_id)
     debts = budget_data.get("долги", [])
 
-    # Format review
-    start_date = datetime.strptime(period_start_str, "%Y-%m-%d")
-    month_name = _RU_MONTHS.get(start_date.month, str(start_date.month))
-    lines = ["📊 <b>Ревью за {} ({} → {})</b>".format(
-        month_name,
-        start_date.strftime("%d.%m"),
-        datetime.strptime(period_end_str, "%Y-%m-%d").strftime("%d.%m"),
-    )]
+    lines = [title]
 
     total_saved = 0.0
     cat_lines = []
@@ -4606,127 +4545,5 @@ async def _budget_period_review(user_id: str = "", tz_offset: int = 3) -> Tuple[
     return "\n".join(lines), total_saved
 
 
-async def maybe_payday_reminder(message: Message, user_id: str = "") -> None:
-    """Send period review + payday reminder once per period start."""
-    payday = await _get_payday()
-    uid = message.from_user.id
-    tz_offset = await _get_user_tz(uid)
-    now = datetime.now(_user_tz(tz_offset))
-    if now.day != payday:
-        return
-    await _send_payday_review(uid, user_id, tz_offset=tz_offset)
-
-
-async def _send_payday_review(uid: int, user_id: str = "", bot=None,
-                              tz_offset: Optional[int] = None) -> None:
-    """Core payday review logic — works both reactively and from cron.
-
-    tz_offset — личный tz пользователя; None → резолвим по uid (путь из крона)."""
-    if tz_offset is None:
-        tz_offset = await _get_user_tz(uid)
-    today_str = datetime.now(_user_tz(tz_offset)).strftime("%Y-%m-%d")
-    if _payday_already_sent(uid, today_str):
-        return
-    # Сразу помечаем — чтобы параллельные вызовы (cron + message) не задвоили
-    _payday_mark(uid, today_str)
-
-    state = _budget_get(uid) or {}
-    state["notion_uid"] = state.get("notion_uid", user_id)
-
-    if bot is None:
-        from aiogram import Bot
-        from core.config import config
-        bot = Bot(token=config.nexus.tg_token)
-
-    # Generate period review first
-    savings_total = 0.0
-    try:
-        review_text, savings_total = await _budget_period_review(user_id, tz_offset)
-        state["savings_from_last_period"] = savings_total
-        _budget_set(uid, state)
-        await bot.send_message(uid, review_text, parse_mode="HTML")
-    except Exception as e:
-        logger.error("payday review error: %s", e, exc_info=True)
-        _budget_set(uid, state)
-
-    # Кредитуем подушку на payday-переходе ОДИН раз за период — ПО user_id,
-    # не по uid/tg_id (#302: _payday_already_sent выше гейтит только отправку
-    # сообщения ЭТОМУ tg_id; один user_id с несколькими tg_id (#202) иначе
-    # кредитовался на каждый tg_id отдельно — задвоенное начисление). Повторное
-    # Принятие плана в течение месяца баланс не двигает — только этот переход.
-    # Сумма = взнос принятого плана прошлого периода (20% дохода в комфортный
-    # месяц) ПЛЮС реальная экономия периода (total_saved из ревью, если > 0 —
-    # работает в обоих типах месяца).
-    try:
-        if _payday_cushion_already_credited(user_id, today_str):
-            logger.info(
-                "payday cushion credit skipped (already credited): user_id=%s date=%s",
-                user_id, today_str,
-            )
-        else:
-            from core.repos.pg_cushion_repo import _repo as _cushion_repo
-            c = await _cushion_repo.get(user_id)
-            planned = float(c.planned_contribution) if c else 0.0
-            saved = float(savings_total) if savings_total and savings_total > 0 else 0.0
-            total = int(round(planned + saved))
-            _payday_cushion_mark(user_id, today_str)
-            if total > 0:
-                _prev_start, _prev_end = _period_bounds(await _get_payday(), previous=True, tz_offset=tz_offset)
-                new_balance = await _cushion_repo.add_to_balance(
-                    user_id, total, source="payday_auto",
-                    note="план {:.0f} + экономия {:.0f} · период {}".format(
-                        planned, saved, _prev_start[:7]),
-                )
-                await bot.send_message(
-                    uid,
-                    "🛡️ Расчёт подушки: +<b>{:,}₽</b> (план: {:,.0f}₽ + экономия: {:,.0f}₽). "
-                    "В трекере теперь: <b>{:,.0f}₽</b>.\n"
-                    "💳 Не забудь перевести {:,}₽ на реальный счёт подушки вручную — "
-                    "трекер сам деньги не двигает, только считает.".format(
-                        total, planned, saved, new_balance, total),
-                    parse_mode="HTML",
-                )
-    except Exception as e:
-        logger.error("payday cushion credit error: %s", e)
-
-    # Then the reminder
-    await bot.send_message(
-        uid,
-        "📊 <b>Пора обновить бюджет на следующий период!</b>",
-        reply_markup=InlineKeyboardMarkup(inline_keyboard=[[
-            InlineKeyboardButton(text="📊 Обновить данные", callback_data="budget_payday_setup"),
-            InlineKeyboardButton(text="🔄 Пересчитать", callback_data="budget_recalc_full"),
-            InlineKeyboardButton(text="✅ Без изменений", callback_data="msg_hide"),
-        ]]),
-        parse_mode="HTML",
-    )
-
-
-async def proactive_budget_review(bot) -> None:
-    """Cron job: check if today is payday and send budget review to users with finance permission."""
-    payday = await _get_payday()
-    # Серверный якорь запуска sweep'а (категория B) — оставлен намеренно. Дата/
-    # границы периода для КОНКРЕТНОГО юзера дальше считаются по его личному tz
-    # внутри _send_payday_review (резолв по tg_id). Точность per-user payday-гейта
-    # в кроне — отдельная задача (см. аудит tz-рефакторинга).
-    now = datetime.now(MOSCOW_TZ)
-    if now.day != payday:
-        return
-    from core.config import config
-    from core.user_manager import get_user
-    seen: set[int] = set()
-    for tg_id in config.allowed_ids:
-        if tg_id in seen:
-            continue
-        seen.add(tg_id)
-        try:
-            user_data = await get_user(tg_id)
-            if not user_data:
-                continue
-            if not user_data.get("permissions", {}).get("finance", False):
-                logger.info("proactive_budget_review: skip uid=%s (no finance permission)", tg_id)
-                continue
-            user_id = user_data.get("user_id", "")
-            await _send_payday_review(tg_id, user_id, bot)
-        except Exception as e:
-            logger.error("proactive_budget_review: uid=%s error: %s", tg_id, e)
+# Автоматическое ревью периода, начисление в подушку и «пора обновить бюджет» убраны (#493): баланс подушки
+# меняется только явным действием. _budget_period_review остаётся расчётом до нового модуля денег (#303).

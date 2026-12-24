@@ -20,6 +20,23 @@ from core.repos.cushion_table import cushion, cushion_transactions
 
 logger = logging.getLogger("core.pg_cushion_repo")
 
+ROLLBACK_SOURCE = "payday_rollback"
+
+
+def rollback_note(tx_id: int) -> str:
+    """Links a reversal to the credit it cancels; unique per owner in the database."""
+    return f"откат начисления #{tx_id}"
+
+
+@dataclass
+class PaydayCredit:
+    id: int
+    user_id: str
+    amount: float
+    note: str
+    created_at: datetime
+    reversed: bool
+
 
 def _get_engine():
     from arcana.repos.pg_sessions_repo import get_engine
@@ -109,6 +126,34 @@ class PgCushionRepo:
             ))
             return new_balance
 
+    def _list_payday_credits_sync(self):
+        t = cushion_transactions
+        with _get_engine().connect() as conn:
+            done = {(r.user_id, r.note) for r in conn.execute(
+                select(t.c.user_id, t.c.note).where(t.c.source == ROLLBACK_SOURCE))}
+            rows = conn.execute(select(t).where(t.c.source == "payday_auto").order_by(t.c.id)).fetchall()
+        return [PaydayCredit(r.id, r.user_id, float(r.amount or 0), r.note or "", r.created_at,
+                             (r.user_id, rollback_note(r.id)) in done) for r in rows]
+
+    def _reverse_payday_credit_sync(self, tx_id: int) -> Optional[float]:
+        t = cushion_transactions
+        with _get_engine().begin() as conn:
+            tx = conn.execute(select(t).where(t.c.id == tx_id, t.c.source == "payday_auto")).fetchone()
+            if tx is None:
+                return None
+            # the row lock serialises two runs; the unique index is the last guard
+            row = conn.execute(select(cushion).where(cushion.c.user_id == tx.user_id).with_for_update()).fetchone()
+            if row is None or conn.execute(select(t.c.id).where(
+                    t.c.user_id == tx.user_id, t.c.source == ROLLBACK_SOURCE,
+                    t.c.note == rollback_note(tx_id))).first():
+                return None
+            amount = -float(tx.amount or 0)
+            conn.execute(t.insert().values(user_id=tx.user_id, amount=amount, source=ROLLBACK_SOURCE,
+                                           note=rollback_note(tx_id), created_at=_now()))
+            new_balance = float(row.balance or 0) + amount
+            conn.execute(cushion.update().where(cushion.c.id == row.id).values(balance=new_balance, updated_at=_now()))
+            return new_balance
+
     def _list_transactions_sync(self, user_id: str, limit: int, offset: int):
         with _get_engine().connect() as conn:
             q = (
@@ -150,6 +195,14 @@ class PgCushionRepo:
         return await asyncio.to_thread(
             self._add_to_balance_sync, user_id, amount, source, note,
         )
+
+    async def list_payday_credits(self) -> list:
+        """Every automatic payday credit of every owner, oldest first, with «already reversed»."""
+        return await asyncio.to_thread(self._list_payday_credits_sync)
+
+    async def reverse_payday_credit(self, tx_id: int) -> Optional[float]:
+        """Cancel one automatic credit with a separate row. New balance, or None if there is nothing to cancel."""
+        return await asyncio.to_thread(self._reverse_payday_credit_sync, tx_id)
 
     async def list_transactions(self, user_id: str, limit: int = 20,
                                 offset: int = 0):

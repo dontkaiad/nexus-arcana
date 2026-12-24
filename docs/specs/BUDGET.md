@@ -189,8 +189,8 @@ pending крупной суммы между предпросмотром и к�
    факты), доход (`income_` факт), цели (в таблицу `goals`, #205), долги
    (в таблицу `debts` со стратегией/платежом). Подушка — своя таблица
    (`cushion`, см. `CUSHION.md`). Взнос плана в подушку (`cushion_contribution`)
-   записывается в `cushion.planned_contribution` и кредитуется в баланс
-   один раз на переходе периода.
+   записывается в `cushion.planned_contribution`; в баланс сам не
+   начисляется (#493).
    Позиции из `plan["one_time"]` — в Финансы **не** пишутся (принцип выше),
    но сохраняются в Память индивидуально (`разовый_<имя>`, факт
    `разовое: <имя> — N₽`) для сопоставления будущих трат; старые `разовый_*`,
@@ -657,8 +657,7 @@ separate SQLite store (`nexus/handlers/finance.py:_bdb()`,
 either `_save_budget_plan` (facts written) or session closed/expired.
 TTLs: `_BUDGET_TTL` (60 min, collecting/adjusting), `_BUDGET_HAS_PLAN_TTL`
 (15 min, has_plan — a shown-but-unaccepted plan expires and must be
-recomputed), `_PAYDAY_TTL` (~25h, the "already sent today's payday review"
-marker).
+recomputed). There is no automatic payday review: nothing is sent or credited on a period rollover (#493).
 
 The Nexus `/budget` command with no active session and existing data
 renders the saved plan and does **not** call Sonnet — see Model routing.
@@ -759,8 +758,7 @@ matches again (no per-position "already paid" tracking).
 Both prompts get `already_spent` (sum of `spending_by_category` — all
 `nexus_budget` transactions this period, one-time expenses included, **plus
 `one_time_total`** from the current dump) and `savings_from_last_period`
-(carried in the `pending_budget.db` session state, set by
-`_send_payday_review`) — the `spending_by_category`/finance part from the
+(read from the `pending_budget.db` session state; nothing sets it since #493) — the `spending_by_category`/finance part from the
 **same** helper,
 `_period_spending()` — extracted specifically so the two prompts can't
 drift apart on this (they did once, see the `18500`/`15500` note above).
@@ -852,7 +850,7 @@ prefix. A removed line stays as a row with `is_active = false`. `manual` replace
   `_BUDGET_VARIABLE_CATS` (the 8 limit categories fed to both prompts),
   `_apply_computed_limits`/`_limits_fields` (deterministic limit math),
   `BUDGET_TIGHT_WARN` (alias of `core.budget.BUDGET_TIGHT_THRESHOLD`),
-  `_bdb`/`_BUDGET_DB` (session store), `_send_payday_review`,
+  `_bdb`/`_BUDGET_DB` (session store), `_budget_period_review` (calculation only, no caller, #493/#303),
   `handle_finance_pending` (custom-limit amount + windfall-split gate — kv, #208),
   `_notify_overpaid` / `on_overpaid_*` (debt-overpaid dialog, kv),
   `handle_windfall_income` (entry from classifier), `_is_windfall_income`,
@@ -860,7 +858,7 @@ prefix. A removed line stays as a row with `is_active = false`. `manual` replace
   / `_send_windfall_manual_prompt` / `_windfall_manual_keyboard` /
   `handle_windfall_split_text` / `on_windfall_*` callbacks, `WINDFALL_MANUAL_THRESHOLD`,
   `_IMPULSE_WINDFALL_CAP` (#208)
-- `nexus/nexus_bot.py` — `/budget` wiring, startup `proactive_budget_review`,
+- `nexus/nexus_bot.py` — `/budget` wiring,
   `on_finance_clarify` (`fin_type_*`, live доход/расход clarify — `core.pending_kv`)
 - `core/pending_kv.py` — SQLite-backed pending store for the clarify / windfall dialogs (#208)
 - `core/classifier.py:process_item` — income branch → `finance.handle_windfall_income` (#208)

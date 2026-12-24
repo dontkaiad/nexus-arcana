@@ -190,7 +190,6 @@ def test_trace_row_is_written_on_the_real_bot_path_handle_text():
                 patch.object(memory_search, "ask_claude", AsyncMock(side_effect=rerank_all)), \
                 patch.object(memory_answer, "ask_claude", AsyncMock(side_effect=RuntimeError("api down"))), \
                 patch("core.memory._search_finance", AsyncMock(return_value=[])), \
-                patch("nexus.handlers.finance.maybe_payday_reminder", AsyncMock()), \
                 patch("nexus.handlers.finance.handle_budget_setup_text", no), \
                 patch("nexus.handlers.finance.handle_finance_pending", no), \
                 patch("nexus.handlers.lists.handle_list_pending", no), \

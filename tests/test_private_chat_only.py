@@ -5,6 +5,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 import pytest
+from aiogram import Dispatcher
 
 from core.middleware import WhitelistMiddleware
 
@@ -38,7 +39,9 @@ def test_both_bots_use_the_gate():
     from arcana.bot import create_dp_and_bot
     from nexus.nexus_bot import dp as nexus_dp
 
-    with patch("arcana.bot.config.arcana.tg_token", "123456:TESTTOKENNOTREAL_abcdefghijklmnopqrstuv"):
+    # the module routers attach to one dispatcher per process and another file may have done it already
+    with patch("arcana.bot.config.arcana.tg_token", "123456:TESTTOKENNOTREAL_abcdefghijklmnopqrstuv"), \
+         patch.object(Dispatcher, "include_router"):
         arcana_dp, _ = create_dp_and_bot()
     for dp in (arcana_dp, nexus_dp):
         for observer in (dp.message, dp.callback_query):

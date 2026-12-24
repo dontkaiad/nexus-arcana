@@ -1,6 +1,7 @@
 # CUSHION — data-model contract (финансовая подушка)
 
 Code conforms to: HEAD of the `budget: динамический взнос в подушку` change.  (+ #144: user_notion_id → user_id; + #123: `POST /finance/cushion/deposit`, debt-overpaid → cushion; + #208: `source` CHECK expanded to also allow `debt_overpaid` / `windfall_income` — migration `c3d4e5f6a7b8`; windfall income distribution credits `source='windfall_income'`.) (+ #259: `source` CHECK expanded again for `overflow` — migration `d1e2f3a4b5c6`; budget overflow now debits the cushion directly, `balance` is no longer strictly monotonic.)
+(+ #493: the automatic payday credit is removed; `payday_rollback`.)
 Update this spec in the same PR that changes the model.
 
 > Contract, not snapshot. Describes the derived model and the guarantees of each
@@ -35,39 +36,15 @@ Update this spec in the same PR that changes the model.
 Если он у тебя остался от прошлых планов, он просто не показывается. Заводить
 подушку заново — новым форматом (ниже).
 
-### Как подушка пополняется — две ветки
+### Как подушка меняется
 
-Подушка растёт **на переходе периода** (в день пэйдея, вместе с ревью). Сумма
-пополнения = **план + факт**:
+Сама по себе на переходе периода подушка **не пополняется** (#493): автоматическое ревью, начисление и «пора
+обновить бюджет» убраны. Взнос из принятого плана хранится как `planned_contribution`, но в баланс не идёт.
 
-1. **План** — взнос из последнего принятого бюджет-плана прошлого периода:
-   - **Комфортный месяц** (после железных минимумов в пуле остаётся ≥ 23 000₽ —
-     хватает на продукты-цель + потолок привычек): в подушку резервируется
-     **20% дохода** (`CUSHION_COMFORTABLE_RATE`) — *до* расчёта лимитов, то есть
-     лимиты по категориям считаются уже от уменьшенного пула. В плане это видно
-     строкой «🛡️ Подушка: +X₽ (20% дохода, комфортный месяц)».
-   - **Тяжёлый месяц** (пула не хватает): заранее **ничего не резервируется** —
-     весь остаток идёт на жизнь. В плане: «🛡️ Подушка: 0₽ в этом периоде —
-     тяжёлый месяц, остаток пойдёт по факту».
+Что пока меняет баланс без отдельной кнопки: списание перерасхода лимита (`overflow`) и распределение
+небольшого непредвиденного дохода (`windfall_income`), см. таблицу операций ниже.
 
-2. **Факт** — реальная экономия периода: если по итогам месяца потратила меньше
-   лимитов (`total_saved > 0` в ревью), эта разница тоже уходит в подушку.
-   Работает **в обоих типах месяца** — даже в тяжёлый, если удалось сэкономить.
-
-Обе суммы складываются в **одно** пополнение и одно сообщение:
-«🛡️ Расчёт подушки: +{X}₽ (план: {A}₽ + экономия: {B}₽). В трекере теперь:
-{баланс}₽. 💳 Не забудь перевести {X}₽ на реальный счёт подушки вручную —
-трекер сам деньги не двигает, только считает.»
-
-3. **Nexus не связан с банком — все суммы виртуальные, реальный перевод делает
-   сама Кай.** Трекер только считает и показывает, «баланс» в нём — это
-   «сколько *должно* лежать на счёте подушки, если переводить дисциплинированно»,
-   а не остаток реального счёта. Пополнение вручную (команда «положила в
-   подушку X») — это то же самое: запись в трекер, деньги переводишь отдельно.
-
-Пополнение на переходе периода происходит **один раз за период** (под тем же
-guard'ом, что и ревью) — повторно принять тот же план в течение месяца и
-задвоить накопление нельзя.
+**Nexus не связан с банком: все суммы виртуальные, реальный перевод делает сама Кай.**
 
 ### Команды ввода (в чат боту)
 
@@ -113,7 +90,7 @@ See `core/repos/cushion_table.py`.
 | `user_id` | owner; unique (`uq_cushion_owner`) — one cushion per user |
 | `balance` | accumulated total; **incremented only**, never overwritten |
 | `target` | aspirational figure for the progress %; nullable |
-| `planned_contribution` | `cushion_contribution` from the last accepted budget plan (20% of income in a comfortable month, 0 in a tight one); written by `_save_budget_plan`, read by `_send_payday_review` |
+| `planned_contribution` | `cushion_contribution` from the last accepted budget plan (20% of income in a comfortable month, 0 in a tight one); written by `_save_budget_plan`, shown in the plan; nothing credits it to `balance` (#493) |
 
 Row is lazily created on first write (`_ensure_row_sync`).
 
@@ -122,7 +99,7 @@ Row is lazily created on first write (`_ensure_row_sync`).
 | column | meaning |
 |---|---|
 | `amount` | credited amount |
-| `source` | `'manual'` \| `'payday_auto'` \| `'debt_overpaid'` \| `'windfall_income'` \| `'overflow'` (`ck_cushion_tx_source`; expanded by `c3d4e5f6a7b8` then `d1e2f3a4b5c6` (#259) — the code wrote the new value before the CHECK had it each time) |
+| `source` | `'manual'` \| `'payday_auto'` \| `'debt_overpaid'` \| `'windfall_income'` \| `'overflow'` \| `'payday_rollback'` (`ck_cushion_tx_source`; expanded by `c3d4e5f6a7b8`, `d1e2f3a4b5c6` (#259), `e7a9c1d3f5b8` (#493)). `'payday_auto'` is history only: nothing writes it |
 | `note` | free-text detail (period tag, plan/underspend breakdown) |
 | `created_at` | index `ix_cushion_tx_owner_created` |
 
@@ -150,7 +127,7 @@ transaction** as the increment.
 | windfall distribution | `nexus/handlers/finance.py:_apply_windfall_plan` / `on_windfall_*` / `handle_windfall_split_text` → `add_to_balance(source='windfall_income')` — remainder of an unplanned income after impulse-cap + burning-debt payoff (#208) | `balance += remainder`; log row |
 | set target | `handle_cushion_command` (target branch) / `POST /finance/cushion/target` → `set_target` | `target` set (or cleared on 0/null); **balance untouched, no log row** |
 | plan accepted | `_save_budget_plan` → `set_planned_contribution(plan["cushion_contribution"])` | `planned_contribution` overwritten; **balance untouched** |
-| period rollover | `_send_payday_review` → `add_to_balance(planned + total_saved, source='payday_auto')` | one credit = accepted plan's contribution + positive real underspend; one log row; one message |
+| rollback of an automatic credit (#493) | `scripts/cushion_payday_rollback.py` → `reverse_payday_credit` | a new row `payday_rollback` with the negative amount; old rows stay; one reversal per credit (unique index) |
 | overflow withdrawal (#259) | `nexus/handlers/finance.py:_check_budget_limit` → `add_to_balance(user_id, -over, source='overflow')` when 🏠 Бюджет на жизнь (aggregate, whole pay period) or 🚬 Привычки (weekly, calendar Mon–Sun) is exceeded on a logged expense | `balance -= over` (only debit path, can go negative); one log row; chat message with new balance |
 | read (bot) | `core/budget.py::load_budget_data` → `result["подушка"]` | `{balance, target, planned_contribution}`; absent key if no row |
 | read (Mini App) | `GET /api/finance?view=cushion` | `{balance, target, planned_contribution, page, has_more, transactions[]}` |
@@ -166,9 +143,7 @@ transaction** as the increment.
   from future savings", not clamped to 0.
 - `set_target` and `set_planned_contribution` never touch `balance` and never
   write a `cushion_transactions` row.
-- Payday credit fires **at most once per budget period** — `_send_payday_review`
-  is under the `_payday_already_sent` / `_payday_mark` guard; re-accepting the
-  same plan mid-period does not re-credit.
+- No automatic credit at a period rollover (#493, `tests/test_cushion_no_auto_credit.py`).
 - `цель_подушка` Memory facts are excluded from the goals list everywhere
   (`load_budget_data`, `_load_closed_budget`) — the cushion is not a goal.
 - Comfortable-month cushion reservation happens **before** limit distribution:
@@ -177,7 +152,7 @@ transaction** as the increment.
 ## Callers
 
 - `nexus/handlers/finance.py` — `handle_cushion_command`, `_apply_computed_limits`,
-  `_limits_fields`, `_format_plan`, `_save_budget_plan`, `_send_payday_review`,
+  `_limits_fields`, `_format_plan`, `_save_budget_plan`,
   `_budget_period_review` (cushion-aware advice), `_check_budget_limit` (#259:
   overflow withdrawal, the one debit path)
 - `core/classifier.py` — `_CUSHION_CMD_RE`, `classify()` / `process_item()` routing

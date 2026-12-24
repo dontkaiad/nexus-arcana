@@ -49,26 +49,9 @@ class TestNexusCronCallables:
         except ImportError:
             pytest.skip("check_expiry не найден")
 
-    def test_proactive_budget_review_exists(self):
-        """finance.proactive_budget_review для cron."""
-        try:
-            from nexus.handlers.finance import proactive_budget_review
-            assert callable(proactive_budget_review)
-        except ImportError:
-            pytest.skip("proactive_budget_review не найден")
-
     def test_restore_reminders_on_startup_exists(self):
         from nexus.handlers.tasks import restore_reminders_on_startup
         assert callable(restore_reminders_on_startup)
-
-    def test_on_startup_calls_proactive_budget_review_once(self):
-        """_on_startup (внутри nexus_bot.main) дёргает proactive_budget_review
-        ровно один раз — cron 07:30 UTC теряется молча при дневном рестарте
-        контейнера (APScheduler сдвигает next_run_time на завтра)."""
-        import pathlib
-        src = pathlib.Path(__file__).resolve().parents[1].joinpath(
-            "nexus", "nexus_bot.py").read_text(encoding="utf-8")
-        assert src.count("await proactive_budget_review(bot)") == 1
 
     def test_init_scheduler_exists(self):
         from nexus.handlers.tasks import init_scheduler

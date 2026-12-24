@@ -613,13 +613,6 @@ async def handle_text(msg: Message, user_id: str = "") -> None:
     from core.layout import maybe_convert
     from nexus.handlers.tasks import _pending_has, _pending_get, handle_task_clarification
 
-    # Budget v2: payday reminder (once per period start)
-    try:
-        from nexus.handlers.finance import maybe_payday_reminder
-        await maybe_payday_reminder(msg, user_id)
-    except Exception:
-        pass
-
     from nexus.handlers.utils import react
 
     # Budget setup — перехватывает текст пока идёт настройка
@@ -1689,15 +1682,6 @@ async def main() -> None:
             id="list_expiry_monthly",
             replace_existing=True,
         )
-        # 💰 Бюджет: ревью в день зарплаты — ежедневно 07:30 UTC (10:30 МСК), внутри проверяет payday
-        from nexus.handlers.finance import proactive_budget_review
-        nexus_scheduler.add_job(
-            proactive_budget_review,
-            args=[bot],
-            trigger=CronTrigger(hour=7, minute=30),
-            id="budget_payday_review",
-            replace_existing=True,
-        )
         # 🎂 Дни рождения: задача «Поздравить» + пуш день в день — 07:00 UTC (10:00 МСК), только на BIRTHDAY_PUSH_TG_ID
         from core.birthdays import send_birthday_pushes
         nexus_scheduler.add_job(
@@ -1756,15 +1740,6 @@ async def main() -> None:
 
     async def _on_startup(**kwargs) -> None:
         await restore_reminders_on_startup()
-        # Ревью бюджета разово на старте — cron 07:30 UTC пропадает молча, если
-        # контейнер рестартнул после 07:30 (дневной деплой): APScheduler сдвигает
-        # next_run_time на завтра. proactive_budget_review идемпотентна
-        # (_payday_already_sent/_payday_mark), лишний вызов задвоения не даёт.
-        try:
-            from nexus.handlers.finance import proactive_budget_review
-            await proactive_budget_review(bot)
-        except Exception as e:
-            logger.error("proactive_budget_review on startup failed: %s", e)
         # Пинга «поднялся» в лог-группу больше нет: деплой сообщает CI (ops-notify), падение или
         # крэш-цикл контейнера сообщает host-монитор. В лог пишем только версию.
         log_version("nexus")
