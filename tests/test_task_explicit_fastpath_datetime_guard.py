@@ -6,9 +6,9 @@ title = вся фраза целиком (дата и «напомни завт�
 не распарсены), Дедлайн: не указан, Напоминание: нет, и неверной
 категорией.
 
-Root cause: `_TASK_EXPLICIT_RE` / `_BUY_TASK_RE` — детерминированные
-no-LLM fast-path'ы для «добавь/поставь/создай задачу X» и «купи X» — не
-парсят deadline/reminder вообще: жёстко ставят `deadline=None`, ключа
+Root cause: `_TASK_EXPLICIT_RE` — детерминированный
+no-LLM fast-path для «добавь/поставь/создай задачу X» — не
+парсил deadline/reminder вообще: жёстко ставят `deadline=None`, ключа
 `reminder` в возвращаемом dict нет вовсе, а весь текст (включая дату)
 уходит в title как есть. Обычный classify() через Claude умеет извлекать
 и deadline, и reminder («напомни»+время → reminder, см. build_system()) —
@@ -74,23 +74,3 @@ async def test_task_explicit_without_datetime_still_uses_fastpath_no_llm_classif
     assert data["deadline"] is None
     category_mock.assert_awaited_once()
     ask_claude_mock.assert_not_awaited()
-
-
-@pytest.mark.asyncio
-async def test_buy_task_re_datetime_guard_unit():
-    """_BUY_TASK_RE fast-path тоже не парсит deadline/reminder — тот же
-    guard применён и там (defense in depth). В обычном classify() «купи X»
-    почти всегда сначала ловит более ранний _LIST_BUY_RE (список покупок,
-    отдельная маршрутизация product vs task, вне рамок этого бага) — поэтому
-    здесь проверяем guard напрямую на уровне regex, а не через classify()."""
-    from core.classifier import _BUY_TASK_RE, _HAS_DATETIME_SIGNAL_RE
-
-    with_reminder = "купи корм завтра напомни в 18"
-    without = "купи корм коту"
-
-    assert _BUY_TASK_RE.match(with_reminder)
-    assert _HAS_DATETIME_SIGNAL_RE.search(with_reminder), (
-        "guard должен сработать и не дать fast-path'у проглотить дату"
-    )
-    assert _BUY_TASK_RE.match(without)
-    assert not _HAS_DATETIME_SIGNAL_RE.search(without)

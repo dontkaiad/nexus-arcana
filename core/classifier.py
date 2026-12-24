@@ -14,7 +14,7 @@ from core.config import ARCANA_KEYWORDS
 from core.list_classifier import (
     _LIST_BUY_RE, _LIST_CHECK_RE, _SUBTASK_RE, _LIST_INV_ADD_RE,
     _LIST_INV_SEARCH_RE, _LIST_DONE_RE, _LIST_INV_UPDATE_RE, _LIST_SUM_RE,
-    _LIST_BUY_CONTINUE_RE, _LIST_BUY_CONTINUE_BLOCK_RE,
+    _LIST_BUY_CONTINUE_RE, _LIST_BUY_CONTINUE_BLOCK_RE, has_when, is_buy_task, buy_task_title,
     _looks_like_med_inventory,
     LIST_HAIKU_TYPES,
 )
@@ -699,8 +699,6 @@ _MEMORY_DELETE_RE = re.compile(
     re.IGNORECASE,
 )
 
-# "купить/купи X" без явной суммы → задача, не финансы
-_BUY_TASK_RE = re.compile(r"^\s*(купить|купи)\b", re.IGNORECASE)
 _CURRENCY_RE = re.compile(r"\d+\s*(₽|руб\.?|р\b)", re.IGNORECASE)
 
 # явное добавление задачи: «добавь/поставь/создай задачу X» или «задача: X»
@@ -726,7 +724,7 @@ _TASK_EXPLICIT_RE = re.compile(
 )
 
 # Признак даты/времени в тексте задачи — если он есть, no-LLM fast-path'ы
-# (_BUY_TASK_RE, _TASK_EXPLICIT_RE) НЕ подходят: они не парсят deadline/reminder
+# (_TASK_EXPLICIT_RE) НЕ подходят: он не парсит deadline/reminder
 # вообще (см. ниже) и записали бы дату прямо в title как есть. С этим сигналом
 # отдаём текст в полный classify() через Claude — только он умеет вытащить
 # deadline/reminder по правилам build_system() (баг: «создай задачу написать
@@ -881,6 +879,15 @@ def _capture_for_eval(text: str) -> None:
         pass
 
 
+async def _as_buy_task(item: dict, text: str) -> dict:
+    """Страховка: модель всё равно назвала покупкой то, у чего есть срок → дело. Дату из фразы достаёт handle_task_parsed."""
+    if item.get("type") != "list_buy":
+        return item
+    title = buy_task_title(text)
+    return {"type": "task", "title": title, "category": await _haiku_task_category(title), "priority": "Важно",
+            "deadline": None, "repeat": "Нет", "repeat_time": None, "day_of_week": None, "confidence": "low"}
+
+
 async def classify(text: str, tz_offset: int = 3, user_id: str = "") -> list[dict]:
     """Классифицировать текст через Claude."""
     logger.info("classify: input text=%r tz_offset=%d", text[:100], tz_offset)
@@ -926,6 +933,9 @@ async def classify(text: str, tz_offset: int = 3, user_id: str = "") -> list[dic
     # текст сюда в принципе не должен попадать.
     _is_bulk_text = text.count("\n") >= 3
 
+    # «купить … завтра» / «напомни купить …» — дело, а не покупка и не команда про деньги (#492).
+    buy_task = is_buy_task(text)
+
     # they_owe: «мне должны» / «дала Нюше 5к» / «Нюша вернула 2к» — ПЕРЕД i_owe
     if not _is_bulk_text and _THEY_OWE_CMD_RE.search(text):
         logger.info("classify: they_owe_command matched")
@@ -933,7 +943,7 @@ async def classify(text: str, tz_offset: int = 3, user_id: str = "") -> list[dic
 
     # Budget v2: подушка (ПЕРЕД целями/долгами/memory_save — иначе "подушка 300к"
     # уедет в цель_подушка через LLM-classify)
-    if not _is_bulk_text and _CUSHION_CMD_RE.search(text) and re.search(r"\d", text):
+    if not _is_bulk_text and not buy_task and _CUSHION_CMD_RE.search(text) and re.search(r"\d", text):
         logger.info("classify: cushion_command matched")
         return [{"type": "cushion_command", "text": text}]
 
@@ -1041,12 +1051,12 @@ async def classify(text: str, tz_offset: int = 3, user_id: str = "") -> list[dic
     # форма «добавь в [группа]: X цена, Y цена» ШТАТНО содержит ₽/руб.
     # Защита от «купила X 89р» уже обеспечена _LIST_DONE_RE ВЫШЕ — он
     # ловит прошедшее время с ценой и возвращает list_done до этой строки.
-    if _LIST_BUY_RE.search(text):
+    if not buy_task and _LIST_BUY_RE.search(text):
         logger.info("classify: list_buy pattern matched")
         return [{"type": "list_buy", "text": text}]
 
     # "кофе ещё" / "ещё кофе" — продолжение списка покупок без глагола (#80)
-    if _LIST_BUY_CONTINUE_RE.search(text) and not _LIST_BUY_CONTINUE_BLOCK_RE.search(text):
+    if not buy_task and _LIST_BUY_CONTINUE_RE.search(text) and not _LIST_BUY_CONTINUE_BLOCK_RE.search(text):
         logger.info("classify: list_buy_continue pattern matched")
         return [{"type": "list_buy", "text": text}]
 
@@ -1095,25 +1105,13 @@ async def classify(text: str, tz_offset: int = 3, user_id: str = "") -> list[dic
         logger.info("classify: memory_search matched, hint=%r", hint)
         return [{"type": "memory_search", "query": hint, "text": text}]
 
-    # Быстрый pre-фильтр: "купить/купи X" без явной суммы → задача, не финансы
-    # (но не если в тексте есть дата/время/напомни — fast-path их не парсит,
-    # отдаём полному classify() ниже)
-    if (_BUY_TASK_RE.match(text) and not _CURRENCY_RE.search(text)
-            and not _HAS_DATETIME_SIGNAL_RE.search(text)):
-        logger.info("classify: buy_task matched (no currency)")
-        category = await _haiku_task_category(text)
-        logger.info("classify: buy_task category=%r", category)
-        return [{"type": "task", "title": text.strip(), "category": category,
-                 "priority": "Важно", "deadline": None, "repeat": "Нет",
-                 "repeat_time": None, "day_of_week": None, "confidence": "low"}]
-
     # Детерминированный fast-path: «добавь задачу X» / «задача: X» — явный add без LLM.
     # Пропускаем, если в X есть дата/время/напомни — этот путь не умеет парсить
     # deadline/reminder (баг: "создай задачу написать X завтра в 10 напомни в
     # 9:30" → вся фраза с датой внутри уходила в title, дедлайн и напоминание
     # терялись); такие фразы идут в полный classify() через Claude ниже.
     m = _TASK_EXPLICIT_RE.match(text)
-    if m and not _HAS_DATETIME_SIGNAL_RE.search(m.group(1)):
+    if m and not _HAS_DATETIME_SIGNAL_RE.search(m.group(1)) and not has_when(m.group(1)):
         title = m.group(1).strip()
         logger.info("classify: task_explicit matched, title=%r", title)
         category = await _haiku_task_category(title)
@@ -1165,6 +1163,8 @@ async def classify(text: str, tz_offset: int = 3, user_id: str = "") -> list[dic
         items = json.loads(stripped)
         if not isinstance(items, list):
             items = [items]
+        if buy_task:
+            items = [await _as_buy_task(i, text) for i in items]
         logger.info("classify: parsed %d items: %s", len(items), [i.get("type") for i in items])
         return items
     except (json.JSONDecodeError, ValueError) as e:
