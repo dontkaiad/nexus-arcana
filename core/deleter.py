@@ -179,3 +179,15 @@ async def archive_records(domain: str, ids: List[str]) -> int:
         except Exception as e:
             logger.error("archive_records(%s, %s): %s", domain, rec_id, e)
     return deleted
+
+
+async def restore_rituals(ids: List[str]) -> int:
+    """The way back after /delete of rituals (#541). Returns count restored."""
+    from arcana.repos.pg_rituals_repo import PgRitualsRepo
+    repo, restored = PgRitualsRepo(), 0
+    for rec_id in ids:
+        try:
+            restored += bool(await repo.restore(rec_id))
+        except Exception as e:
+            logger.error("restore_rituals(%s): %s", rec_id, type(e).__name__)
+    return restored

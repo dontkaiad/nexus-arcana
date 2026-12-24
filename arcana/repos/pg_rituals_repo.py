@@ -456,6 +456,13 @@ class PgRitualsRepo:
             )
         return res.rowcount > 0
 
+    def _restore_sync(self, ritual_id: str) -> bool:
+        with get_engine().begin() as conn:
+            res = conn.execute(
+                rituals.update().where(rituals.c.id == int(ritual_id)).values(archived=False)
+            )
+        return res.rowcount > 0
+
     def _set_result_sync(self, ritual_id: str, result_code: str) -> bool:
         code = _code_for(_RESULT_TO_CODE, result_code) or result_code
         with get_engine().begin() as conn:
@@ -536,6 +543,10 @@ class PgRitualsRepo:
         """Soft-delete: помечает archived=True (запись остаётся в БД,
         пропадает из list_all/list_by_client, но находится find_by_id)."""
         return await asyncio.to_thread(self._archive_sync, ritual_id)
+
+    async def restore(self, ritual_id: str) -> bool:
+        """Вернуть из архива (ids берутся из только что удалённого этим же человеком)."""
+        return await asyncio.to_thread(self._restore_sync, ritual_id)
 
     async def set_result(self, ritual_id: str, result_code: str) -> bool:
         return await asyncio.to_thread(self._set_result_sync, ritual_id, result_code)

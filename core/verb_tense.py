@@ -1,0 +1,100 @@
+"""core/verb_tense.py — was it done or is it planned: told by the form of the verb (#541).
+
+No list of verbs for the tense and no model call: a morphology dictionary says whether a word is a past form, an
+infinitive or a future form. The time of day says nothing about the tense. No verb and no future date → None, and the
+caller asks.
+"""
+from __future__ import annotations
+
+import re
+from functools import lru_cache
+from typing import Optional
+
+import pymorphy3
+
+DONE, PLANNED = "done", "planned"
+
+_WORD_RE = re.compile(r"[а-яё]+")
+# «хотела сходить», «забыла сделать»: a past form of these with an infinitive is an intention, not a deed
+_INTENT_LEMMAS = frozenset({
+    "хотеть", "захотеть", "собираться", "собраться", "планировать", "запланировать", "решить", "решиться",
+    "думать", "подумать", "забыть", "обещать", "пообещать", "мочь", "смочь",
+})
+_MUST_WORDS = frozenset({"надо", "нужно", "должна", "должен", "пора", "планирую", "хочу"})
+# A past verb form ends like one. Without this the noun «род» reads as «родился» in the dictionary.
+_PAST_ENDING_RE = re.compile(r"(л[аои]?|[её][сгк]|[её]кл)(сь|ся)?$")
+_PAST_WORDS_RE = re.compile(r"\b(вчера|позавчера)\b|\bна\s+(той|прошлой)\s+неделе\b|\bназад\b")
+_FUTURE_WORDS_RE = re.compile(
+    r"\b(завтра|послезавтра)\b|\bна\s+(этой|следующей|неделе|выходных)\b|"
+    r"\bчерез\s+(\d+\s+)?(полчаса|час|минут|день|дн|дня|недел|месяц)\w*|"
+    r"\bво?\s+(понедельник|вторник|среду|четверг|пятницу|субботу|воскресенье)\b|"
+    r"\b[вк]\s+\d{1,2}([:.]\d{2})?\b"
+)
+
+
+@lru_cache(maxsize=1)
+def _morph() -> pymorphy3.MorphAnalyzer:
+    return pymorphy3.MorphAnalyzer()
+
+
+@lru_cache(maxsize=4096)
+def _forms(word: str) -> tuple:
+    """(part of speech, tense, lemma) of the most likely readings; equally likely ones are all kept."""
+    parses = _morph().parse(word)
+    top = parses[0].score
+    return tuple((p.tag.POS, p.tag.tense, p.normal_form) for p in parses if p.score >= top)
+
+
+def has_past_form(text: str) -> bool:
+    """A past verb that is neither negated nor only an intention."""
+    words = _WORD_RE.findall((text or "").lower())
+    infinitive = any(pos == "INFN" for w in words for pos, _, _ in _forms(w))
+    for i, word in enumerate(words):
+        if i and words[i - 1] in ("не", "чтобы"):
+            continue
+        for pos, tense, lemma in _forms(word):
+            if pos not in ("VERB", "PRTS") or tense != "past":
+                continue
+            if pos == "VERB" and not _PAST_ENDING_RE.search(word):
+                continue
+            if infinitive and (lemma in _INTENT_LEMMAS or lemma == "быть"):
+                continue
+            return True
+    return False
+
+
+def _has_future_form(text: str) -> bool:
+    words = _WORD_RE.findall(text)
+    goal = False  # «ритуал, чтобы вернуть…»: an infinitive of a purpose plans nothing
+    for i, word in enumerate(words):
+        if word in _MUST_WORDS:
+            return True
+        if word == "чтобы":
+            goal = True
+        for pos, tense, _ in _forms(word):
+            if pos == "INFN" and not goal and not (i and words[i - 1] == "не"):
+                return True
+            if pos == "VERB" and tense == "futr":
+                return True
+    return False
+
+
+def tense_of(text: str) -> Optional[str]:
+    """DONE, PLANNED or None (cannot tell: ask)."""
+    t = (text or "").lower()
+    if has_past_form(t):
+        return DONE
+    words = _WORD_RE.findall(t)
+    negated = any(
+        w == "не" and i + 1 < len(words) and any(pos == "VERB" and tense == "past" for pos, tense, _ in _forms(words[i + 1]))
+        for i, w in enumerate(words)
+    )
+    if negated:
+        return None
+    if _has_future_form(t):
+        return PLANNED
+    if _PAST_WORDS_RE.search(t):
+        return DONE
+    if _FUTURE_WORDS_RE.search(t):
+        return PLANNED
+    return None

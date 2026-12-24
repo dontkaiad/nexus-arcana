@@ -9,6 +9,7 @@ from aiogram.filters import CommandStart, Command
 from aiogram.types import Message, CallbackQuery
 from arcana.handlers.reactions import reaction_for
 from core import llm_health
+from core.verb_tense import DONE, PLANNED, tense_of
 from core.claude_client import LLMUnavailable, ask_claude
 from core.config import config as _cfg
 from core.error_log import log_error
@@ -94,21 +95,6 @@ unknown      — остальное
 Выход: memory_deactivate
 Вход: «удали из памяти Lenormand»
 Выход: memory_delete"""
-
-# Прошедшее время русских глаголов (для guard ritual_done vs ritual_planned).
-import re as _re_mod
-_PAST_TENSE_RE = _re_mod.compile(
-    r"\b(провел\w*|сделал\w*|отработал\w*|законч\w+|разложил\w*|"
-    r"выпал\w*|делала|сделала|был\w*|были|вчера|"
-    r"сегодня\s+(делала|провела|сделала|разложила)|"
-    r"утром|днём|вечером|ночью)\b",
-    _re_mod.IGNORECASE,
-)
-
-
-def _has_past_tense(text: str) -> bool:
-    return bool(_PAST_TENSE_RE.search(text or ""))
-
 
 @router.message(Command("tz"))
 async def cmd_tz(message: Message, user_id: str = "") -> None:
@@ -545,7 +531,7 @@ async def route_message(
         from core.ritual_places import mentions_ritual_place
         if intent in ("nexus_redirect", "work", "task", "unknown", "") \
                 and mentions_ritual_place(text):
-            intent = "ritual_done" if _has_past_tense(text) else "ritual_planned"
+            intent = "ritual_done" if tense_of(text) == DONE else "ritual_planned"
             logger.info("ritual-place signal → intent=%s | %s", intent, text[:60])
 
         # Legacy/неоднозначные алиасы → нормализуем в актуальные intent'ы.
@@ -559,11 +545,10 @@ async def route_message(
             else:
                 intent = "nexus_redirect"
 
-        # Guard: ritual_done без прошедшего времени → неоднозначно (planned vs done).
-        # Было: ritual_planned (→ Works). Исправлено: ritual_ambiguous (→ переспрос).
-        if intent in ("ritual", "ritual_done") and not _has_past_tense(text):
-            logger.info("ritual_done→ritual_ambiguous (no past tense in text)")
-            intent = "ritual_ambiguous"
+        # Сделано или запланировано решает форма глагола, а не ответ модели (#541).
+        # Нет ни глагола, ни будущей даты → спрашиваем.
+        if intent in ("ritual", "ritual_done", "ritual_planned"):
+            intent = {DONE: "ritual_done", PLANNED: "ritual_planned"}.get(tense_of(text), "ritual_ambiguous")
 
         dispatch = {
             "new_client":   lambda: handle_add_client(message, text, user_id),
@@ -594,7 +579,7 @@ async def route_message(
             "memory_delete":     lambda: handle_memory_delete(message, {"hint": text}, user_id),
             "verify":          lambda: handle_verify(message, text, user_id),
             "stats":        lambda: handle_stats(message, user_id),
-            "nexus_redirect": lambda: send_nexus_redirect(message, text),
+            "nexus_redirect": lambda: send_nexus_redirect(message, text, user_id),
         }
 
         # Ambiguous: «ритуал на нюше» без глагола времени и без структуры —
@@ -629,7 +614,7 @@ async def route_message(
                 logger.warning("maybe_auto_suggest hook: %s", e)
         elif intent == "nexus":
             # Legacy alias на nexus_redirect — отдаём полное сообщение редиректа.
-            await send_nexus_redirect(message, text)
+            await send_nexus_redirect(message, text, user_id)
             _final_emoji = reaction_for("nexus")
         elif intent in ("unknown", "") or not intent:
             # Первый раз не поняла — показать кнопки
