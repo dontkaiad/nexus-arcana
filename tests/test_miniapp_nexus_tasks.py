@@ -840,3 +840,37 @@ def test_writes_reject_without_init_data():
     for path, body in paths:
         r = c.post(path, json=body)
         assert r.status_code == 401, f"{path} → {r.status_code}"
+
+
+def _edit_raw(client, task, body):
+    with patch("miniapp.backend.routes.writes._tasks_pg_repo.retrieve_page", AsyncMock(return_value=task)), \
+         patch("miniapp.backend.routes.writes._tasks_pg_repo.set_props", AsyncMock(return_value=None)) as upd, \
+         patch("miniapp.backend.routes.writes.today_user_tz", AsyncMock(return_value=(_today_date(3), 3))), \
+         patch("miniapp.backend.routes.writes.get_user_id", AsyncMock(return_value=FAKE_USER_ID)):
+        r = client.post(f"/api/tasks/{task.id}/edit", json=body)
+    return r, (upd.await_args.args[1] if upd.await_args else None)
+
+
+def test_task_edit_no_time_leaves_the_day_without_an_hour(client):
+    task = _pg_task("t-nt", "Test", deadline="2026-08-23T11:00:00+03:00", user_id=FAKE_USER_ID)
+    with patch("miniapp.backend.routes.writes.rearm_task", AsyncMock()) as rearm:
+        r, props = _edit_raw(client, task, {"no_time": True})
+    assert r.status_code == 200
+    assert props["Дедлайн"]["date"]["start"] == "2026-08-23"
+    assert props["Напоминание"] == {"date": None}
+    rearm.assert_awaited_once()
+
+
+def test_task_edit_no_time_needs_a_day(client):
+    task = _pg_task("t-nt2", "Test", deadline="", user_id=FAKE_USER_ID)
+    r, _ = _edit_raw(client, task, {"no_time": True})
+    assert r.status_code == 400
+
+
+def test_task_categories_offer_no_money_ones_and_name_the_frequent(client):
+    with patch("miniapp.backend.routes.categories.get_user_id", AsyncMock(return_value=FAKE_USER_ID)):
+        r = client.get("/api/categories?type=task")
+    assert r.status_code == 200
+    body = r.json()
+    assert not [c for c in body["categories"] if "Зарплата" in c or "Подписки" in c]
+    assert len(body["frequent"]) <= 4 and set(body["frequent"]) <= set(body["categories"])
