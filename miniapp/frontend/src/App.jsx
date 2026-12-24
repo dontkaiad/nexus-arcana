@@ -75,6 +75,7 @@ const readSnoozed = (day) => {
 function AppShell() {
   // Начальный вид без анимации: /arcana → Night, всё остальное → Day.
   const [isN, setIsN] = useState(() => window.location.pathname === "/arcana");
+  useEffect(() => { window.setTab?.(isN); }, [isN]);
   const { nav, go, back } = useNav();
   const wide = useWide();
   const { tab, section, open } = nav;
