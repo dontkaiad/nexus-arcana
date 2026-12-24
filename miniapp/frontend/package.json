@@ -9,7 +9,7 @@
     "build": "vite build",
     "preview": "vite preview",
     "lint": "eslint src",
-    "test": "node --test tests/atelier-logic.test.mjs tests/sky-logic.test.mjs tests/shell-logic.test.mjs tests/outbox.test.mjs",
+    "test": "node --test tests/atelier-logic.test.mjs tests/sky-logic.test.mjs tests/shell-logic.test.mjs tests/outbox.test.mjs tests/module-steps.test.mjs",
     "e2e": "playwright test"
   },
   "dependencies": {

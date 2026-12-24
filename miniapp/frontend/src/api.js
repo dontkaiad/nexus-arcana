@@ -1,4 +1,4 @@
-import { enqueue, flushOutbox, isOfflineEligible, outboxCount } from './outbox'
+import { enqueue, flushOutbox, isOfflineEligible, laneOf, outboxCount, outboxList } from './outbox'
 
 const BASE = import.meta.env.VITE_API_BASE || ''
 
@@ -68,7 +68,9 @@ async function _mutate(method, path, body, opts = {}) {
     typeof navigator !== 'undefined' && navigator.onLine === false
   const eligible = isOfflineEligible(path)
 
-  if (offline && eligible) {
+  // a tick of a step that already waits joins its queue, it does not overtake it
+  const behind = eligible && body?.item_id && outboxList().some((e) => laneOf(e) === laneOf({ path, body }))
+  if ((offline || behind) && eligible) {
     const entry = enqueue({ method, path, body, label: opts.label })
     throw new OfflineQueuedError(entry)
   }
@@ -78,7 +80,8 @@ async function _mutate(method, path, body, opts = {}) {
     if (answer?.undo) undoables.forEach((f) => f(answer.undo))
     return answer
   } catch (e) {
-    if (isNetworkError(e) && eligible) {
+    // a silent module (424): a tick of its step waits in the queue
+    if ((isNetworkError(e) || (e.held && body?.item_id)) && eligible) {
       const entry = enqueue({ method, path, body, label: opts.label })
       throw new OfflineQueuedError(entry)
     }

@@ -84,6 +84,13 @@ export async function mockApi(page, data = makeData(), rules = {}) {
     const json = (x) => route.fulfill({ json: x })
     if (path === '/api/day') return json(data[mode])
     if (path === '/api/sections') return json({ counts: data.counts[mode] })
+    if (path === '/api/today/modules') return json(data.modules || { day: data.nexus.date, part: 'evening', modules: [] })
+    const act = path.match(/^\/api\/today\/modules\/([^/]+)\/act$/)
+    if (act) {
+      const step = data.modules.modules.find((x) => x.module === act[1]).items.find((i) => i.id === body.item_id).steps.find((x) => x.id === body.step_id)
+      step.done = body.action === 'done'
+      return json({ ...body, done: step.done })
+    }
     if (path === '/api/search-index') return json({ items: data.index[mode] })
     if (path === '/api/weather') return json({ kind: 'clear', temp: -3, description: 'Ясно', city: 'Город' })
     if (path === '/api/people') return json({ total: 3, people: people.map(([name, about], i) => ({ id: i + 1, name, label: `${name} — ${about}`, aliases: [], accounts: [], status: 'confirmed', counts: { confirmed: 2 } })) })
