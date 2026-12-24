@@ -3,8 +3,25 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <title>Nexus × Arcana</title>
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <title>Nexus</title>
+    <script>
+      // the tab wears the mode that is on screen: set before anything loads, then by the app in the middle of a transition
+      window.setTab = function (night) {
+        var name = night ? 'arcana' : 'nexus'
+        document.title = night ? 'Arcana' : 'Nexus'
+        var links = [['icon', 'image/png', name + '-32.png'], ['icon', 'image/svg+xml', name + '.svg'], ['apple-touch-icon', '', name + '-apple-180.png']]
+        document.querySelectorAll('link[data-tab]').forEach(function (l) { l.remove() })
+        links.forEach(function (x) {
+          var l = document.createElement('link')
+          l.rel = x[0]
+          if (x[1]) l.type = x[1]
+          l.href = '/icons/' + x[2]
+          l.setAttribute('data-tab', '')
+          document.head.appendChild(l)
+        })
+      }
+      window.setTab(location.pathname === '/arcana')
+    </script>
     <script src="https://telegram.org/js/telegram-web-app.js"></script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />

@@ -291,3 +291,26 @@ test('cards dissolve from the shore the sky draws, at any window height', async 
   }
 })
 
+const tab = (page) => page.evaluate(() => ({ title: document.title, icons: [...document.querySelectorAll('link[rel*=icon]')].map((l) => l.getAttribute('href')).sort() }))
+const iconsOf = (name) => [`/icons/${name}-32.png`, `/icons/${name}-apple-180.png`, `/icons/${name}.svg`].sort()
+
+test('the tab wears the mode on screen, its own from the first moment', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-12-23T18:00:00+03:00'))
+  await mockApi(page, makeData())
+  for (const [name, title] of [['arcana', 'Arcana'], ['nexus', 'Nexus']]) {
+    // what the tab wears before the app has started: the scripts of the app never arrive
+    await page.route(/\/assets\/.*\.js$/, (route) => route.abort())
+    await page.goto(`/${name}`)
+    expect(await tab(page)).toEqual({ title, icons: iconsOf(name) })
+    await page.unroute(/\/assets\/.*\.js$/)
+  }
+  await page.goto('/nexus')
+  await expect(page.locator('.plan')).toBeVisible()
+  await page.locator('.sky-orb').click()
+  await expect.poll(() => tab(page)).toEqual({ title: 'Arcana', icons: iconsOf('arcana') })
+  for (const href of [...iconsOf('nexus'), ...iconsOf('arcana'), ...iconsOf('zarya')]) {
+    const got = await page.request.get(href)
+    expect([href, got.status(), got.headers()['content-type']]).toEqual([href, 200, href.endsWith('.svg') ? 'image/svg+xml' : 'image/png'])
+  }
+})
+
