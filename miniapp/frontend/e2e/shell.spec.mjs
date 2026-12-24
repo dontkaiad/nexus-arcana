@@ -163,6 +163,8 @@ test('a section that breaks takes down only itself', async ({ page }) => {
 })
 
 test('rain: one canvas over the sky, none in the cards, and it goes on while the page scrolls', async ({ page }) => {
+  // without a graphics card (CI) every frame of the sky is computed by the processor: few frames, a long leash
+  test.slow()
   const api = await open(page)
   await page.route(/\/api\/weather/, (route) => route.fulfill({ json: { kind: 'rain', temp: 3, description: 'Дождь', city: 'Город' } }))
   // with reduced motion the rain stands on purpose
@@ -178,8 +180,8 @@ test('rain: one canvas over the sky, none in the cards, and it goes on while the
     let n = 0
     const tick = () => {
       scroller.scrollTop = n % 2 ? 0 : 40
-      if (n === 30 || n === 40) shots.push(fx.toDataURL())
-      if (++n <= 40) requestAnimationFrame(tick)
+      if (n === 6 || n === 12) shots.push(fx.toDataURL())
+      if (++n <= 12) requestAnimationFrame(tick)
       else done(shots[0] !== shots[1])
     }
     requestAnimationFrame(tick)
