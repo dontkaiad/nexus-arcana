@@ -92,7 +92,7 @@ suite; "pattern" = the expression is also asserted directly; "evals" = `evals_of
 | 26 | `_LIST_INV_UPDATE_RE` | "осталось N", "закончился" | `list_inventory_update` → lists | **none** |
 | 27 | `_LIST_INV_SEARCH_RE` | "есть X?", "что есть от…" | `list_inventory_search` → lists | inventory_search_phrases, evals |
 | 28 | `_LIST_INV_ADD_RE` | "дома есть:", "… в инвентарь" | `list_inventory_add` → lists | evals; pattern: list_classifier_v1_2_1, inv_add_batch |
-| 29 | wardrobe question (only with a user, and only if the Atelier finds the thing) | "какой у меня X" | `obraz_question` → Atelier | obraz_answer |
+| 29 | wardrobe question (only with a user, and only if the Atelier finds the thing) | "какой у меня X" | `obraz_question` → Atelier | core.atelier.answer |
 | 30 | `_MEMORY_SEARCH_RE` | "что ты помнишь…", "расскажи про…", "какой у меня … номер / код / почта" | `memory_search` → memory | memory_e2e_message, evals; pattern: regex_filters |
 | 31 | `_TASK_EXPLICIT_RE` without a date or time `+LLM` (category) | "добавь задачу X", "задача: X" | `task` → tasks | task_create_vs_done_negation, task_explicit_fastpath_datetime_guard; pattern: regex_filters |
 | 32 | leaked-answer guard | text that starts like a model refusal | `unknown` | **none** |
