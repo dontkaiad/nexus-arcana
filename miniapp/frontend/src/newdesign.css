@@ -63,9 +63,9 @@ input::placeholder { color: var(--soft); opacity: 0.75 }
   --ink: #07494b; --soft: #215c58; --acc: #0a615d; --on: #f3fffb; --g: 255,255,255; --ga: .56; --gb: .46; --under: 98,237,204;
   --line: rgba(7,73,75,.18); --sh: rgba(6,40,44,.26);
   --nx-text: #07494b; --nx-text-soft: #215c58; --nx-text-mute: #215c58; --nx-acc: #0a615d; --nx-on: #f3fffb;
-  --nx-card: rgba(255,255,255,.5); --nx-brd: rgba(7,73,75,.18); --nx-red: #9c2f22; --nx-amber: #80530c; --nx-good: #2a6444;
+  --nx-card: rgba(255,255,255,.5); --nx-brd: rgba(7,73,75,.18); --nx-red: #85281d; --nx-amber: #644109; --nx-good: #225137;
   --ar-text: #eff3ff; --ar-text-soft: #b4bfe0; --ar-text-mute: #b4bfe0; --ar-acc: #8fe3d6; --ar-on: #0b1a2c;
-  --ar-card: rgba(38,38,96,.5); --ar-brd: rgba(200,210,255,.15); --ar-red: #ffa592; --ar-amber: #f0c070; --ar-good: #8fd6a8;
+  --ar-card: rgba(38,38,96,.5); --ar-brd: rgba(200,210,255,.15); --ar-red: #ffb09f; --ar-amber: #f0c070; --ar-good: #8fd6a8;
 }
 
 .day { color: var(--nx-text); }
