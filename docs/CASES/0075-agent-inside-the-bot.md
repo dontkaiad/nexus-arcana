@@ -39,36 +39,47 @@ of the same thought. A caption is the owner's words; only what is forwarded (wit
 
 ### 3. Tools
 
-| Tool | What is under it |
+| Tool | What it does |
 |---|---|
-| `look_memory(about, topic, query)` | memory by shelves, as for an outside agent |
-| `look_records(kind, query)` | open tasks, purchases, inventory, recent notes, wardrobe guides |
-| `add_task(title, date, time, reminder, category, person)` | `core/mcp_tasks.py` |
-| `add_note(text, url, tag)` | notes; a page title is fetched by code |
-| `add_purchase(items)`, `add_inventory(items)` | `core/mcp_lists.py` |
+| `look(place, shelf, about, query)` | opens a place of the map |
+| `look_client(name)` | the client side of a person, in Arcana (section 4) |
+| `add_task(title, when_words, remind_words)` | `core/mcp_tasks.py` |
+| `add_note(text, to)` | notes; `to` = notes, arcana (practice and magic) or atelier |
+| `add_to_list(list, items)` | purchases or inventory, `core/mcp_lists.py` |
 | `remember(about, fact)` | `core/mcp_memory.py`, only what she said herself |
-| `add_to_atelier(guide, text)` | adds lines to a wardrobe guide or starts one |
 | `ask(question, options)` | one question, 2 to 4 answers |
 | `answer(text, fact_ids)` | text plus the facts it rests on |
+| `leave_to_old()` | money, changing or deleting, writing to a person, chatter: the old way |
 
-- Every call has a strict schema and at least one tool must be called: there is no free text to parse and no way to say «не понял».
-- Several additions come in one reply of the model. The reply to the owner is built by code from what was really written, so the
-  bot cannot claim a record that does not exist, and a second model call is not needed.
-- `answer` goes through the existing grounding check. It holds only what was asked: the allergy shelf does not bring diagnoses.
-- There is no tool to change, close, delete, touch money or write to a person. A phrase that needs one goes the old way.
+- Strict schemas; where the model allows it a tool call is forced, so there is no free text to parse. Descriptions are short: the
+  tools are the largest part of a call.
+- No tool carries a list of categories: code chooses the category of what is added. Dates are not computed by the model:
+  `when_words` are her words, code reads them. A link is taken from the thought by code.
+- Several additions come in one reply of the model. The reply to the owner is built by code from what was really written.
+- There is no tool to change, close, delete, touch money or write to a person.
 
-### 4. The map comes first
+### 4. The map says where to look
 
-The model never searches blind. Every call carries a short map, built by code and not by a model:
+Progressive disclosure: a call starts with pointers and the agent opens what it needs.
 
-- **places**: what lives where and what does not (a task is an action with an end; a shop of clothes is the Atelier; a thing already owned is
-  inventory). One line per place, one constant in code, next to the tools;
-- **what is there now**: memory topics with counts by subject (`core/memory_shelf.py:count_map`, the same map outside agents get), names of people and cats,
-  names of the wardrobe guides, note tags, counts of open tasks, purchases and inventory;
-- **her rules** (section 7).
+| Level | What | When |
+|---|---|---|
+| 0, always | who the agent is, the goal, a line per place: what lives there. The lines are the rules of «куда что относится» | every call |
+| 1 | the contents of a place: shelves, people, cats | `look(place)` |
+| 2 | the records of a shelf or a person | `look(place, shelf / about / query)` |
+| 3 | her own words as they came (`inbox_thoughts`) | `look(place="words")`, when a fact is missing or doubtful |
 
-The map holds names and counts, not facts. A `look_*` call names a shelf from it; a search by words is the fallback when no shelf fits. An empty shelf is seen at
-once, so «этого я не знаю» costs one call and not three. A place missing from the map is a failing test: each tool that adds must have its line.
+- Level 0 holds nothing of the owner: no names, no counts, no facts of «Общение», allergies, tastes, tags or guides.
+- Every module gives its own places (`core/module_map.py` joins them); each has its line, and a test holds it. A place that does
+  not answer says «cannot look now», never «nothing».
+- **An answer in words is not accepted** until «how to talk» was opened, and, when the question or the answer is about food, a
+  gift or health, the allergies and bans of everyone it looked at. Code opens them itself and asks for the answer again.
+- **One person, two sides** (#561). A friend who is a client too is a person here. The client side is opened by `look_client`,
+  only when the question needs it, by the linked card (never by a name, so namesakes stay apart), marked «из Арканы», read and
+  not copied, without money. It exists for the agent inside Nexus only: to outside agents the data of clients stays closed.
+  The other direction comes with the move of Arcana.
+- **Her words are the source.** A part of a thought is never changed or summed up in place; what the agent creates keeps the id
+  of its thought (step C2).
 
 ### 5. A bare link
 
@@ -158,6 +169,23 @@ Real messages are compared privately, on the server, for two weeks; the reposito
 The way back at every step is `AGENT_KINDS` in `.env`. After F the classifier keeps only what the agent may not do yet: changes, deletion,
 money. Those are the second version, with a confirmation by risk.
 
+## What step C1 changed (25 December 2026)
+
+- **The first call is 1 900 input tokens** (`count_tokens`; the same on Haiku 5.5 and Sonnet 5.5): tools 1 400, of which about
+  320 the API adds for any tool, the map 290, instructions 140, a short thought 65. Level 0 holds nothing of the owner, so real
+  data does not change it. A thought placed in one call costs about $0.0003 on Haiku 5.5, a question of three calls about
+  $0.001; at 40 thoughts a day with one in five a question that is about $0.6 a month. Estimates, the cache not counted. The
+  table of «Cost» above was made before the measurement.
+- A turn runs at most three looks with 4 000 characters between them; the last call that still fits 20 000 tokens is offered
+  no look tools.
+- **A forced tool call is not everywhere.** Haiku 5.5 takes `tool_choice: any`; Sonnet 5.5, Opus 5.5 and later answer 400. With
+  those the request says `auto` and a reply without a tool leaves the thought unsorted. SDK 0.40.0 passes `strict` and
+  `tool_choice` as they are.
+- **A thought without her own words** (a forward, a bare link) is offered only `look`, `add_note`, `ask`, `leave_to_old`.
+- Wardrobe guides can be neither listed nor written through the gateway of ADR-0076 yet: `add_note` with `to=atelier` keeps
+  what is meant for them.
+- **The day's ceiling** counts everything spent on models, as the month's does, and stops the agent only.
+
 ## Considered
 
 - **More rules and examples in the classifier.** Each new way to say a thing needs a new rule, and they already argue. This is how it got here.
@@ -172,4 +200,4 @@ money. Those are the second version, with a confirmation by risk.
 - The bot and the outside agents place things the same way, and a mistake is fixed once.
 - There are two ways in until F is finished. The step is not done while an old rule lives for a kind that moved.
 - The bot answers up to 6 seconds later. The reaction appears at once, so it is seen that the message arrived.
-- `anthropic` 0.40.0 does not know strict tools; the field goes through `extra_body` as thinking does, or the SDK is updated first. Checked in C.
+- `anthropic` 0.40.0 passes strict tools and `tool_choice` through unchanged (checked in C1).

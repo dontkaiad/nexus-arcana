@@ -1,0 +1,52 @@
+"""What the agent may open: the places of the map (core/module_map) and, inside Nexus only, the client side of a person."""
+from __future__ import annotations
+
+import asyncio
+import inspect
+import json
+import logging
+from typing import Any, Dict
+
+from core import memory_look, module_map
+
+logger = logging.getLogger("nexus.agent")
+
+
+def _client(user_id: str, name: str) -> Any:
+    """By the linked card only, never by the name of a client: namesakes stay apart, each with its own card."""
+    from arcana.map_piece import client_side
+    from core.repos import pg_client_links, pg_people_repo
+    people, _offered = pg_people_repo.resolve_mention(user_id, name)
+    linked = pg_client_links.clients_by_person(user_id, [p["id"] for p in people])
+    out = [{"from": "из Арканы", "person": p["name"], "relation": p.get("relation") or "",
+            **client_side(user_id, linked[p["id"]])} for p in people if p["id"] in linked]
+    return out or "стороны клиента нет"
+
+
+async def _open(user_id: str, name: str, args: Dict[str, Any]) -> Any:
+    if not user_id:
+        raise ValueError("no owner")
+    if name == "look_client":
+        return await asyncio.to_thread(_client, user_id, str(args.get("name") or ""))
+    place = next((p for p in module_map.places() if p.code == args.get("place") and p.open), None)
+    if place is None:
+        return "такого места нет"
+    words = (str(args.get(k) or "").strip() for k in ("shelf", "about", "query"))
+    if inspect.iscoroutinefunction(place.open):
+        return await place.open(user_id, *words)
+    return await asyncio.to_thread(place.open, user_id, *words)
+
+
+async def run(user_id: str, name: str, args: Dict[str, Any], *, cap: int) -> str:
+    """The result of a look as text for the model. A failure says «cannot look», never «there is nothing»."""
+    try:
+        out = await _open(user_id, name, args)
+    except memory_look.SearchRefused as e:
+        out = e.detail
+    except Exception as e:  # noqa: BLE001 — only the class: the text of an error may carry her words
+        logger.warning("look %s failed (%s)", name, type(e).__name__)
+        out = "сейчас не могу посмотреть"
+    if out == []:
+        out = "ничего не нашлось"
+    text = out if isinstance(out, str) else json.dumps(out, ensure_ascii=False, default=str)
+    return text[:cap]

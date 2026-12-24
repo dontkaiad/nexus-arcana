@@ -325,7 +325,7 @@ def test_query_and_fact_texts_never_reach_the_logs(caplog, monkeypatch):
     # сбой БД в ноге FTS: текст исключения не должен нести слова запроса
     def broken(*a, **k):
         raise RuntimeError(f"boom {secret_q}")
-    monkeypatch.setattr(route.memory_search, "answer", AsyncMock(side_effect=broken))
+    monkeypatch.setattr(route.memory_look.memory_search, "answer", AsyncMock(side_effect=broken))
     assert post(secret_q).status_code == 503
     assert secret_q not in caplog.text and secret_fact not in caplog.text
 

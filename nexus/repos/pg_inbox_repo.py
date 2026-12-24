@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import List, Optional
 
-from sqlalchemy import and_, delete, func, insert, select, text, update
+from sqlalchemy import and_, delete, func, insert, null, select, text, update
 
 from nexus.repos.inbox_tables import parts, states, thoughts
 
@@ -165,6 +165,47 @@ def get(user_id: str, thought_id: int) -> Optional[Thought]:
     with _engine().connect() as c:
         got = _read(c, c.execute(_select().where(and_(thoughts.c.user_id == user_id, thoughts.c.id == thought_id))))
     return got[0] if got else None
+
+
+# A thought is planned once, well after it is complete: a voice message is transcribed within this time.
+PLAN_AFTER = timedelta(seconds=30)
+PLAN_NOT_OLDER = timedelta(hours=1)          # switching the agent on does not read the whole backlog
+PLAN_VOICE_WAIT = timedelta(minutes=5)
+
+
+def claim_for_plan(now: Optional[datetime] = None, limit: int = 5) -> List[Thought]:
+    """Takes thoughts nobody has planned: marks them in one statement, so a second pass or a second process gets none of
+    them and no thought is paid for twice."""
+    now = now or datetime.now(timezone.utc)
+    with _engine().begin() as c:
+        ids = c.execute(text(
+            "UPDATE inbox_thoughts SET result = '{\"status\": \"planning\"}'::jsonb, updated_at = now() WHERE id IN ("
+            "SELECT t.id FROM inbox_thoughts t JOIN inbox_thought_states s ON s.id = t.state_id "
+            "WHERE s.code = 'new' AND t.result IS NULL AND t.text <> '' AND t.last_part_at <= :quiet "
+            "AND t.last_part_at >= :since "
+            # a voice message still being transcribed holds an empty part: wait for its words, a few minutes at most
+            "AND NOT EXISTS (SELECT 1 FROM inbox_thought_parts p WHERE p.thought_id = t.id AND p.text = '' "
+            "AND p.sent_at > :voice) ORDER BY t.id LIMIT :n FOR UPDATE OF t SKIP LOCKED) RETURNING id"),
+            {"quiet": now - PLAN_AFTER, "since": now - PLAN_NOT_OLDER, "n": limit,
+             "voice": now - PLAN_VOICE_WAIT}).scalars().all()
+        rows = c.execute(_select().where(thoughts.c.id.in_(ids)).order_by(thoughts.c.id)).all()
+        return _read(c, rows)
+
+
+def set_result(user_id: str, thought_id: int, result: Optional[dict]) -> None:
+    with _engine().begin() as c:
+        c.execute(update(thoughts).where(and_(thoughts.c.id == thought_id, thoughts.c.user_id == user_id))
+                  .values(result=null() if result is None else result, updated_at=func.now()))
+
+
+def search_words(user_id: str, words: List[str], limit: int = 10) -> List[str]:
+    """Her own past messages that hold every word, newest first, with the day. Forwarded ones are somebody else's."""
+    q = select(parts.c.text, parts.c.sent_at).where(and_(parts.c.user_id == user_id, parts.c.is_foreign.is_(False)))
+    for word in words:
+        q = q.where(parts.c.text.icontains(word, autoescape=True))
+    with _engine().connect() as c:
+        rows = c.execute(q.order_by(parts.c.sent_at.desc()).limit(limit)).all()
+    return [f"{r.sent_at:%Y-%m-%d}: {r.text[:500]}" for r in rows]
 
 
 def ready(user_id: str, now: Optional[datetime] = None) -> List[Thought]:
