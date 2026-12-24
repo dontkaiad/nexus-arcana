@@ -461,15 +461,34 @@ test('inventory: a press opens the thing, beside the list on the computer, and s
   const api = await openSectionByName(page, 'Инвентарь')
   await expect(thingRow(page, 'Кабель USB-C, 3 шт')).toContainText('верхний ящик стола')
   await thingRow(page, 'Паяльник').locator('.grow').click()
-  const name = page.getByPlaceholder('Что', { exact: true })
-  await expect(name).toHaveValue('Паяльник')
+  const card = page.locator('.thing')
+  await expect(card.getByRole('button', { name: /Где лежит/ })).toContainText('коробка на шкафу')
+  await expect(card.getByText('Срок годности')).toHaveCount(0)        // empty: under «Ещё»
   if (page.viewportSize().width >= 1100) {
     await expect(page.locator('.split .panel')).toBeVisible()
     await expect(thingRow(page, 'Пластырь')).toBeVisible()
   }
-  await name.fill('Паяльник с подставкой')
-  await page.getByText('Сохранить', { exact: true }).click()
-  await expect.poll(() => api.calls.filter((c) => c.method === 'PATCH').map((c) => c.body.name)).toEqual(['Паяльник с подставкой'])
-  await expect(thingRow(page, 'Паяльник с подставкой')).toBeVisible()
+  await card.getByRole('button', { name: /Название/ }).click()
+  await card.getByRole('textbox', { name: 'Название' }).fill('Паяльник с подставкой')
+  await card.getByRole('textbox', { name: 'Название' }).press('Enter')
+  await expect.poll(() => api.calls.filter((c) => c.method === 'PATCH').map((c) => c.body)).toEqual([{ name: 'Паяльник с подставкой' }])
+  await expect(card.getByRole('button', { name: /Название/ })).toContainText('с подставкой')
+  await undoButton(page).click()
+  await expect(card.getByRole('button', { name: /Название/ })).not.toContainText('с подставкой')
+  await expect(thingRow(page, 'Паяльник с подставкой')).toHaveCount(0)
+})
+
+test('phone: one title row with the arrow and the search, the list starts in the upper third', async ({ page }) => {
+  test.skip(page.viewportSize().width >= 1100, 'the computer has its own layout')
+  await openSectionByName(page, 'Покупки')
+  await expect(page.locator('.app-header .meta')).toHaveCount(0)
+  expect((await page.locator('.itemlist > .card').boundingBox()).y).toBeLessThan(page.viewportSize().height / 3)
+  await expect(page.getByPlaceholder('Поиск', { exact: true })).toHaveCount(0)
+  await page.locator('.app-header').getByRole('button', { name: 'Поиск' }).click()
+  await expect(page.getByPlaceholder('Поиск', { exact: true })).toBeFocused()
+  await page.getByRole('button', { name: 'Назад: Мозг' }).click()
+  await expect(page.locator('.tile', { hasText: 'Покупки' })).toBeVisible()
+  await expect(page.locator('.app-header')).toContainText('Всё, что ты помнишь и знаешь')
+
 })
 

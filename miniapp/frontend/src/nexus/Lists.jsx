@@ -10,11 +10,12 @@ import { apiPost } from "../api";
 import { T, fs } from "../theme.js";
 import { groupByCat, groupByField } from "../helpers.js";
 import { Chk, Empty, ErrorBox, Glass, Pill, PrioDot, Sheet } from "../ui/primitives.jsx";
-import { ChecklistAddSheet, ListItemSheet, SearchInput } from "../ui/lists.jsx";
+import { ChecklistAddSheet, SearchInput } from "../ui/lists.jsx";
 import { notify } from "../data/notice.js";
 import { useBackLayer } from "../shell/layers.js";
 import { useWide } from "../shell/useWide.js";
 import { ItemList } from "./ItemList.jsx";
+import { ThingCard } from "./ThingCard.jsx";
 
 // ═══════════════════════════════════════════════════════════════
 // NEXUS — LISTS
@@ -107,15 +108,9 @@ export function NxLists({ s, initialTab = "buy" }) {
   const wide = useWide();
   const beside = wide && !!editItem;
   useBackLayer(beside, () => setEditItem(null));
-  const editor = editItem && (
-    <ListItemSheet
-      key={editItem.id}
-      s={s}
-      item={editItem}
-      isInv={tab === "inv"}
-      sitterMode={tab === "inv" ? "hide" : "show"}
-      onDone={() => { setEditItem(null); refetch(); }}
-    />
+  const opened = editItem && (items.find((x) => x.id === editItem.id) || editItem);
+  const editor = opened && (
+    <ThingCard key={opened.id} item={opened} kind={tab} onSaved={refetch} onGone={() => setEditItem(null)} />
   );
 
   const toggleDone = async (item) => {
@@ -164,8 +159,10 @@ export function NxLists({ s, initialTab = "buy" }) {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
       <div className="page-title">Списки</div>
+      <div className={beside ? "split" : ""}>
+      <div style={{ display: "flex", flexDirection: "column", gap: 10, minWidth: 0 }}>
       {!selectedGroup && initialTab !== "inv" && (
-        <div style={{ display: "flex", gap: 6 }}>
+        <div className="tabrow" style={{ display: "flex", gap: 6 }}>
           {[
             ["buy", "Покупки", "cart"],
             ["check", "Чеклист", "chk"],
@@ -343,16 +340,16 @@ export function NxLists({ s, initialTab = "buy" }) {
         </Glass>
       )}
       {!loading && !error && tab !== "check" && items.length > 0 && (
-        <div className={beside ? "split" : ""}>
-          <ItemList key={tab} items={items} kind={tab} selected={editItem?.id} onToggle={toggleDone} onOpen={setEditItem} />
-          {beside && (
-            <section className="glass card panel" aria-label={editItem.name}>
-              <div className="top"><h2>{editItem.name}</h2><button type="button" className="x" aria-label="Закрыть" onClick={() => setEditItem(null)}>×</button></div>
-              {editor}
-            </section>
-          )}
-        </div>
+        <ItemList key={tab} items={items} kind={tab} selected={editItem?.id} onToggle={toggleDone} onOpen={setEditItem} />
       )}
+      </div>
+      {beside && (
+        <section className="glass card panel" aria-label={opened.name}>
+          <div className="top"><h2>{opened.name}</h2><button type="button" className="x" aria-label="Закрыть" onClick={() => setEditItem(null)}>×</button></div>
+          {editor}
+        </section>
+      )}
+      </div>
 
       <Sheet s={s} open={sitterPreview} onClose={() => { setSitterPreview(false); refetch(); }} title="Что видит ситтер">
         {sitterPreview && <SitterPreview s={s} />}
@@ -362,7 +359,7 @@ export function NxLists({ s, initialTab = "buy" }) {
         s={s}
         open={!wide && !!editItem}
         onClose={() => setEditItem(null)}
-        title={editItem ? editItem.name : ""}
+        title={opened ? opened.name : ""}
       >
         {!wide && editor}
       </Sheet>

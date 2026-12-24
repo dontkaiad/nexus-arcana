@@ -21,7 +21,7 @@ export function ArRituals({ s, openRitual }) {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
       <div className="page-title">Ритуалы</div>
-      <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+      <div className="tabrow" style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
         <Pill s={s} active={seg === "rituals"} onClick={() => setSeg("rituals")}>🕯️ Ритуалы</Pill>
         <Pill s={s} active={seg === "buy"} onClick={() => setSeg("buy")}>🛒 Покупки</Pill>
         <Pill s={s} active={seg === "inv"} onClick={() => setSeg("inv")}>📦 Инвентарь</Pill>
@@ -127,7 +127,7 @@ function ArRitualsList({ s, openRitual }) {
           НЕ финансовые цели (те в Финансах). Показываем ряд, только если
           у ритуалов реально несколько разных целей. */}
       {goals.length > 2 && (
-        <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+        <div className="tabrow" style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
           {goals.map((g) => (
             <Pill key={g} s={s} active={goal === g} onClick={() => setGoal(g)}>
               {g === "all" ? "🎯 Любая цель" : g}
@@ -185,7 +185,7 @@ export function ArInventory({ s }) {
   return (
     <>
       <SearchInput s={s} value={q} onChange={setQ} placeholder="Поиск в инвентаре" />
-      <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+      <div className="tabrow" style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
         {allCats.map((c) => (
           <Pill key={c.name} s={s} active={cat === c.name} onClick={() => setCat(c.name)}>
             {c.name === "all" ? "Все" : c.name} · {c.count}

@@ -48,7 +48,7 @@ export function ItemList({ items, kind, selected, onToggle, onOpen }) {
   return (
     <div className="itemlist">
       {names.length > 0 && (
-        <div className="chips" role="group" aria-label="Категории">
+        <div className="chips tabrow" role="group" aria-label="Категории">
           {[ALL, ...names].map((n) => <button key={n} type="button" className="chip" aria-pressed={n === chip} onClick={() => setPicked(n)}>{n}</button>)}
         </div>
       )}

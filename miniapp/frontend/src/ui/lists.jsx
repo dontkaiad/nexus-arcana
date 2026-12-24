@@ -1,14 +1,14 @@
 // List parts used by the Nexus lists and the Arcana inventory.
-import { useEffect, useState } from "react";
+import { useContext, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { formatRub } from "../adapters";
 import { apiGet, apiPatch, apiPost } from "../api";
-import { Search } from "lucide-react";
+import { Search, X } from "lucide-react";
 import { B, fs } from "../theme.js";
 import { Chk, Glass, PillSelect } from "./primitives.jsx";
 import { Input, SubmitBtn } from "./forms.jsx";
 import { notify } from "../data/notice.js";
-import { plain } from "../shell/logic.js";
+import { TitleSlot } from "../shell/titleSlot.js";
 
 // sitterMode: "show" (покупки/чеклист: 🐾 показывать) | "hide" (инвентарь Nexus: 🙈 скрыть) | undefined (экраны Arcana: переключателя нет,
 // у них другая таблица, id не совпадают с nexus_lists).
@@ -103,7 +103,7 @@ export function ListItemSheet({ s, item, isInv, onDone, sitterMode }) {
 
       <div style={{ fontSize: fs(11), color: s.tS }}>Категория</div>
       {cats.length > 0
-        ? <PillSelect s={s} value={cat} onChange={setCat} options={sitterMode ? cats.map((c) => ({ value: c, label: plain(c) || c })) : cats} />
+        ? <PillSelect s={s} value={cat} onChange={setCat} options={cats} />
         : <Input s={s} value={cat} onChange={setCat} placeholder="Продукты" />}
 
       {!isInv && (
@@ -254,7 +254,17 @@ export function BuyItemRow({ s, item: x, onToggle, onEdit }) {
 }
 
 export function SearchInput({ s, value, onChange, placeholder }) {
-  return (
+  const slot = useContext(TitleSlot);
+  const [open, setOpen] = useState(false);
+  const shown = !slot || open || !!value;
+  const button = slot && createPortal(
+    <button type="button" className="title-act" aria-label={placeholder} aria-pressed={shown}
+      onClick={() => { setOpen(!shown); if (shown) onChange(""); }}>
+      {shown ? <X size={fs(19)} /> : <Search size={fs(19)} />}
+    </button>, slot);
+  if (!shown) return button;
+  return (<>
+    {button}
     <div
       style={{
         display: "flex",
@@ -268,6 +278,7 @@ export function SearchInput({ s, value, onChange, placeholder }) {
     >
       <Search size={fs(14)} color={s.tS} />
       <input
+        autoFocus={!!slot}
         value={value}
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder}
@@ -282,7 +293,7 @@ export function SearchInput({ s, value, onChange, placeholder }) {
         }}
       />
     </div>
-  );
+  </>);
 }
 
 export function ChecklistAddSheet({ s, group, onClose, onAdded }) {

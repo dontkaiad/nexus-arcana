@@ -34,7 +34,7 @@ function AppleCalendarButton({ s }) {
   };
   return (
     <div style={{ marginTop: 18, display: "flex", flexDirection: "column", gap: 8 }}>
-      <div className="pills">
+      <div className="pills tabrow">
         <Pill s={s} onClick={state === "busy" ? undefined : connect}>Подключить Apple Календарь</Pill>
         <Pill s={s} onClick={state === "busy" ? undefined : copy}>Скопировать ссылку</Pill>
       </div>
@@ -68,7 +68,7 @@ export function NxTasks({ s, openTask, taskClosedSig }) {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
       <div className="page-title" style={{ marginBottom: 10 }}>Задачи</div>
-      <div className="pills" style={{ marginBottom: 10 }}>
+      <div className="pills tabrow" style={{ marginBottom: 10 }}>
         {[["all","Все"],["active","Активные"],["overdue","Просрочено"],["done","Закрытые"]].map(([k,l]) => (
           <Pill key={k} s={s} active={f === k} onClick={() => setF(k)}>{l}</Pill>
         ))}

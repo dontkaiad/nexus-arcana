@@ -101,11 +101,11 @@ export async function mockApi(page, data = makeData(), rules = {}) {
     const item = path.match(/^\/api\/lists\/([^/]+)(\/checkout)?$/)
     if (item && (method === 'PATCH' || item[2])) {
       data.lists ||= structuredClone(lists)
-      const before = item[2] ? keep({ ok: true }) : { ok: true }
+      const before = keep({ ok: true })
       for (const x of Object.values(data.lists).flat()) {
         if (x.id !== item[1]) continue
         if (item[2]) x.done = true
-        else Object.assign(x, { name: body.name, note: body.note })
+        else Object.assign(x, body)
       }
       return json(before)
     }

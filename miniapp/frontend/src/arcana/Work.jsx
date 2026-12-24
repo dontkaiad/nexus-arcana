@@ -41,7 +41,7 @@ export function ArWork({ s, openWork }) {
     return (
       <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
         <div className="page-title" style={{ marginBottom: 10 }}>Работы</div>
-        <div style={{ display: "flex", gap: 6, marginBottom: 10 }}>
+        <div className="tabrow" style={{ display: "flex", gap: 6, marginBottom: 10 }}>
           <Pill s={s} active={false} onClick={() => setView("works")}>🔮 Работы</Pill>
           <Pill s={s} active onClick={() => setView("checklists")}>📋 Чеклисты</Pill>
         </div>
@@ -53,11 +53,11 @@ export function ArWork({ s, openWork }) {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
       <div className="page-title" style={{ marginBottom: 10 }}>Работы</div>
-      <div style={{ display: "flex", gap: 6, marginBottom: 10 }}>
+      <div className="tabrow" style={{ display: "flex", gap: 6, marginBottom: 10 }}>
         <Pill s={s} active onClick={() => setView("works")}>🔮 Работы</Pill>
         <Pill s={s} active={false} onClick={() => setView("checklists")}>📋 Чеклисты</Pill>
       </div>
-      <div className="pills" style={{ marginBottom: 10 }}>
+      <div className="pills tabrow" style={{ marginBottom: 10 }}>
         {AR_WORK_TABS.map(([k, l]) => (
           <Pill key={k} s={s} active={f === k} onClick={() => setF(k)}>
             {l}{k === "overdue" && counts.overdue > 0 ? ` ${counts.overdue}` : ""}
