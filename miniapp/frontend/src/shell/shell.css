@@ -307,8 +307,9 @@
   .app-shell .tabrow::-webkit-scrollbar { display: none; }
   .app-shell .tabrow > * { flex: none; }
 }
-/* computer: the opened thing stands above the water and scrolls by itself */
-.app-shell .desk .split > .glass.card.panel { position: sticky; top: 0; max-height: calc(100vh - var(--water, 135px) - 335px); min-height: 280px; overflow-y: auto; display: block; }
+/* computer: the opened thing is as long as it needs and stays in view while the list scrolls; it scrolls by itself only
+   when it is longer than the page above the water */
+.app-shell .desk .split > .glass.card.panel { position: sticky; top: 0; max-height: calc(100vh - var(--water, 135px) - 24px); overflow-y: auto; display: block; }
 .desk .split .task-card { gap: 8px; }
 .itemlist .dr .grow { display: grid; justify-items: start; }
 .app-shell .itemlist .name, .app-shell .itemlist .sub { width: 100%; text-align: left; }
