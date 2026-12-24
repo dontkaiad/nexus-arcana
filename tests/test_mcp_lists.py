@@ -151,8 +151,7 @@ def test_things_are_added_existing_names_are_skipped_and_the_owner_is_told(env):
     row = [x for x in rows() if x.id == body["added"][0]["id"]][0]
     assert (row.list_type, row.status, row.category, float(row.quantity), row.location) == (
         "инвентарь", "not_started", "💻 Техника", 2.0, "коробка")
-    text = env.await_args.args[1]
-    assert "добавил в инвентарь (1)" in text and f"Кабель HDMI {W}" in text
+    assert env.await_args.args[1] == ""                                  # об отдельных записях бот не пишет (#492)
     assert env.await_args.kwargs["reply_markup"]["inline_keyboard"][0][0]["callback_data"] == f"mcp_lists_undo:{body['undo_id']}"
 
 
@@ -227,13 +226,6 @@ def test_names_never_reach_the_logs_or_alerts(caplog, monkeypatch):
     assert alerts and all(W not in a for a in alerts)
 
 
-def test_the_message_names_at_most_fifteen_things():
-    text = mcp_lists.chat_text([f"Пункт {i}" for i in range(20)])
-    assert "(20)" in text and "Пункт 14" in text and "Пункт 15" not in text and "и ещё 5" in text
-    assert "&lt;" in mcp_lists.chat_text(["a<b"])
-
-
-
 # ── Shopping (#461) ──────────────────────────────────────────────────────────
 
 def test_shopping_reads_only_her_open_list():
@@ -263,8 +255,7 @@ def test_shopping_adds_skips_open_names_and_tells_the_owner(env):
     new = {x.id: x for x in rows() if x.id in {a["id"] for a in body["added"]}}
     sw = new[body["added"][0]["id"]]
     assert (sw.list_type, sw.status, sw.category, sw.priority) == ("покупки", "not_started", "💻 Техника", "важно")
-    text = env.await_args.args[1]
-    assert text.startswith("🛒 Claude добавил в покупки (2)") and f"Свич {W}" in text
+    assert env.await_args.args[1] == ""                                  # об отдельных записях бот не пишет (#492)
     assert env.await_args.kwargs["reply_markup"]["inline_keyboard"][0][0]["callback_data"] == f"mcp_lists_undo:{body['undo_id']}"
 
 
@@ -273,7 +264,7 @@ def test_shopping_undo_uses_the_same_route_and_says_purchases(env):
     r = post("/undo", {"undo_id": body["undo_id"]})
     assert r.json() == {"status": "undone", "id": body["undo_id"], "removed": 1, "kept": 0}
     assert [x.name for x in rows()] == []
-    assert "из покупок" in env.await_args.args[1]
+    assert env.await_args.args[1] == ""
 
 
 def test_shopping_bodies_are_strict():

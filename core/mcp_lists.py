@@ -13,7 +13,6 @@ a name or note that matches a client name is refused, as a practice title is (AD
 """
 from __future__ import annotations
 
-import html
 from datetime import date
 from typing import Any, Dict, Iterable, List, Optional
 
@@ -29,7 +28,6 @@ ITEMS_MAX = 30
 READ_LIMIT_MAX = 300
 UNDO_CALLBACK = "mcp_lists_undo:"
 DEFAULT_CATEGORY = "💳 Прочее"
-_NAMES_IN_MESSAGE = 15
 
 # Nexus categories only: practice supplies live in Arcana, barter is never in nexus_lists.
 CATEGORIES = tuple(c for c in LIST_CATEGORIES if c not in ("🕯️ Расходники", "🌿 Травы/Масла", "🃏 Карты/Колоды", "🔄 Бартер"))
@@ -171,13 +169,8 @@ def public(result: Dict[str, Any]) -> Dict[str, Any]:
 # ── texts ────────────────────────────────────────────────────────────────────
 
 def chat_text(names: List[str], *, arcana: bool = False, shopping: bool = False) -> str:
-    shown = ", ".join(html.escape(n) for n in names[:_NAMES_IN_MESSAGE])
-    rest = len(names) - _NAMES_IN_MESSAGE
-    tail = f" и ещё {rest}" if rest > 0 else ""
-    if shopping:
-        return f"🛒 Claude добавил в покупки ({len(names)}): {shown}{tail}"
-    where = "инвентарь Арканы" if arcana else "инвентарь"
-    return f"📦 Claude добавил в {where} ({len(names)}): {shown}{tail}"
+    """Об отдельных записях бот не пишет (#492): пустой текст не отправляется. Журнал и отмена через MCP остаются."""
+    return ""
 
 
 def undo_keyboard(write_id: int) -> dict:
@@ -185,9 +178,8 @@ def undo_keyboard(write_id: int) -> dict:
 
 
 def undo_chat_text(removed: int, kept: int, action: str = repo.NEXUS_ADD) -> str:
-    tail = f", {kept} оставил: ты их уже меняла" if kept else ""
-    where = "покупок" if action == repo.SHOPPING_ADD else "инвентаря"
-    return f"↩️ Claude убрал из {where} {removed}{tail}"
+    """Отмену агент видит в ответе маршрута; в чат не пишем (#492)."""
+    return ""
 
 
 def undo_words(res: Dict[str, Any]) -> str:

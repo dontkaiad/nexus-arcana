@@ -11,6 +11,7 @@
   `nexus/handlers/atelier_photo.py` (`on_mcp_undo`), `miniapp/backend/auth.py` and every MCP gate (token separation), `core/config.py`,
   `.env.example`, `tests/test_obraz_mcp_write.py`
 - Update this ADR in the same PR that changes what an agent may change in the wardrobe or how a change is undone.
+- **Changed by:** ADR-0071 (#492): what the owner is told about a write.
 
 ## Context
 

@@ -11,6 +11,7 @@
   `miniapp/backend/auth.py`, `mcp_read_auth.py`, `mcp_write_auth.py`, `mcp_practice_auth.py`, `mcp_memory_auth.py`, `mcp_memory_write_auth.py` (token separation),
   `core/config.py`, `.env.example`, `tests/test_mcp_memory_propose.py`, `tests/test_mcp_ideas.py` (issue #384)
 - Update this ADR in the same PR that changes what MCP may propose, how an observation is decided, or what MCP may do with notes.
+- **Changed by:** ADR-0071 (#492): what the owner is told about a write.
 
 ## Context
 

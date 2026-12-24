@@ -7,7 +7,6 @@ known currency. Texts of things never go to logs or alerts: alerts carry the act
 """
 from __future__ import annotations
 
-import html
 from datetime import date
 from typing import Any, Dict, List, Optional
 
@@ -571,7 +570,8 @@ def _target_name(target: Dict[str, Any]) -> str:
 # ── texts ────────────────────────────────────────────────────────────────────
 
 def chat_text(action: str, text: str) -> str:
-    return f"🪞 Claude {_ACTION_WORDS[action]}: {html.escape(text)}"
+    """Об отдельных записях бот не пишет (#492): пустой текст не отправляется. Журнал и отмена через MCP остаются."""
+    return ""
 
 
 def undo_keyboard(write_id: int) -> dict:
@@ -579,7 +579,7 @@ def undo_keyboard(write_id: int) -> dict:
 
 
 def undo_chat_text(action: str) -> str:
-    return f"↩️ Claude отменил: {_ACTION_WORDS.get(action, 'изменение')}"
+    return ""
 
 
 def alert_written(action: str, ref_id: int) -> str:

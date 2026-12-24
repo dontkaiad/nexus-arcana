@@ -517,9 +517,27 @@ async def cb_mcp_mem_undo(call: CallbackQuery) -> None:
         await mcp_memory.send_alert(mcp_memory.alert_undone(res["memory_id"]))
     if res["outcome"] in ("undone", "already_undone"):
         try:
-            await call.message.edit_text((call.message.html_text or "") + f"\n\n{word}", parse_mode="HTML", reply_markup=None)
+            text, markup = _after_undo(call, word)
+            await call.message.edit_text(text, parse_mode="HTML", reply_markup=markup)
         except Exception as e:  # noqa: BLE001 — сообщение могло устареть; отмена уже сделана
             logger.debug("mcp memory undo button: edit failed (%s)", type(e).__name__)
+
+
+def _after_undo(call: CallbackQuery, word: str):
+    """Сообщение после отмены: у пачки гаснет только нажатая кнопка, остальные записи остаются отменяемыми."""
+    from core.bot_notify import batch_undone
+    batch = batch_undone(call.from_user.id, "nexus", call.data)
+    if batch:
+        text, markup = batch
+        return text, (InlineKeyboardMarkup.model_validate(markup) if markup["inline_keyboard"] else None)
+    rows = getattr(getattr(call.message, "reply_markup", None), "inline_keyboard", None)
+    rows = rows if isinstance(rows, list) else []
+    pressed = [b for row in rows for b in row if b.callback_data == call.data]
+    rest = [[b for b in row if b.callback_data != call.data] for row in rows]
+    rest = [row for row in rest if row]
+    number = pressed[0].text.replace("↩️", "").strip() if pressed else ""
+    line = f"{number}: {word}" if number.isdigit() else word
+    return (call.message.html_text or "") + f"\n\n{line}", (InlineKeyboardMarkup(inline_keyboard=rest) if rest else None)
 
 
 # ── «✅ Да» / «❌ Нет» под сообщением «🔎 Claude заметил» (ADR-0050) ─────────────────────────────────────────────────
