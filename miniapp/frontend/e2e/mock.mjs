@@ -133,6 +133,7 @@ export async function mockApi(page, data = makeData(), rules = {}) {
         if (body.prio) x.prio = body.prio
         if (body.cat) x.cat = body.cat
       }
+      if (body.date && body.date !== data.nexus.date) data.nexus.plan = data.nexus.plan.filter((x) => x.id !== m[2])
       return json(answer)
     }
     if (path === '/api/categories') return json({ categories: url.searchParams.get('type') === 'work' ? ['🃏 Расклад', '✨ Ритуал'] : ['🏠 Быт', '🐾 Коты'] })

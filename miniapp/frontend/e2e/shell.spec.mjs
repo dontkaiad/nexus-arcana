@@ -399,3 +399,21 @@ test('a finger that scrolls from the plus takes nothing', async ({ browser }) =>
   expect(posted(api, '/api/tasks/41/edit')).toHaveLength(0)
   await context.close()
 })
+
+test('«Отменить» in an open card goes one step back, not to how the card was opened', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-12-23T18:00:00+03:00'))
+  const api = await mockApi(page, makeData())
+  await page.goto('/nexus')
+  await planRow(page, 'Созвон по проекту').click()
+  const press = (name) => card(page).getByRole('button', { name, exact: true }).click()
+  const sent = () => posted(api, '/api/tasks/3/edit').map((c) => c.body)
+  await press('Завтра')
+  await press('21:30')
+  await expect.poll(() => sent().length).toBe(2)
+  await undoButton(page).click()
+  await expect(page.locator('.toast')).toHaveCount(0)
+  await press('11:00')
+  await expect.poll(() => sent().length).toBe(3)
+  expect(sent()[2]).toEqual({ date: '2026-12-24', deadline_time: '11:00' })
+})
+

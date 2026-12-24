@@ -9,7 +9,7 @@ const listeners = new Set()
 async function takeBack(token) {
   try {
     await apiPost('/api/undo', { token })
-    listeners.forEach((f) => f())
+    listeners.forEach((f) => f(token))
   } catch (e) {
     if (e.status === 409) notify('Отменить уже нельзя')
     else notify('Не получилось отменить', () => takeBack(token))
@@ -18,12 +18,13 @@ async function takeBack(token) {
 
 onUndoable((token) => notify('Сделано', () => takeBack(token), { label: 'Отменить', ms: 6000 }))
 
-// what a screen keeps on its own on top of the server's data is forgotten when an action is taken back
+// what a screen keeps on its own on top of the server's data is forgotten when an action is taken back;
+// `reset` gets the token of that action
 export function useUndone(reset) {
   const last = useRef(reset)
   useEffect(() => { last.current = reset })
   useEffect(() => {
-    const f = () => last.current()
+    const f = (token) => last.current(token)
     listeners.add(f)
     return () => listeners.delete(f)
   }, [])

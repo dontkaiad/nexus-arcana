@@ -1,6 +1,6 @@
 // A thing of the day, edited by tiles: day, time, section, priority. A press is saved at once; the rest lives under «Ещё».
 import { useUndone } from '../data/undo.js'
-import { useState } from 'react'
+import { useState, useRef } from 'react'
 import { useApi } from '../hooks/useApi'
 import { adaptLists } from '../adapters'
 import { act } from '../data/act.js'
@@ -44,7 +44,15 @@ export function TaskCard({ s, type, payload, item, today, planTimes, dayPath, on
   const [changed, setChanged] = useState({})
   const [more, setMore] = useState(false)
   const [ticked, setTicked] = useState([])
-  useUndone(() => { setChanged({}); setTicked([]) })
+  // what the card showed before each action made in it: «Отменить» goes one step back, not to how it was opened.
+  // An action made elsewhere leaves the card's starting point unknown, so the card closes.
+  const before = useRef({})
+  useUndone((token) => {
+    const step = before.current[token]
+    if (!step) return onClose()
+    if (step.changed) setChanged(step.changed)
+    if (step.ticked) setTicked((t) => t.filter((id) => id !== step.ticked))
+  })
   const task = { ...base, ...changed }
   const isWork = type === 'work'
   const closed = task.status === 'done' || task.status === 'cancelled'
@@ -57,6 +65,7 @@ export function TaskCard({ s, type, payload, item, today, planTimes, dayPath, on
 
   const save = async (fields) => {
     const next = { ...task, ...fields }
+    const earlier = changed
     setChanged((c) => ({ ...c, ...fields }))
     const body = {}
     if ('cat' in fields) body.cat = fields.cat
@@ -76,6 +85,7 @@ export function TaskCard({ s, type, payload, item, today, planTimes, dayPath, on
         .filter((x) => x.id !== task.id || !('date' in fields) || fields.date === today)
         .sort((a, b) => (a.time || '99').localeCompare(b.time || '99')),
     })]])
+    if (saved?.undo) before.current[saved.undo] = { changed: earlier }
     if (!saved) setChanged((c) => Object.fromEntries(Object.entries(c).filter(([k]) => !(k in fields))))
   }
 
@@ -99,7 +109,9 @@ export function TaskCard({ s, type, payload, item, today, planTimes, dayPath, on
           <small>Подзадачи</small>
           <Subtasks items={subtasks} onToggle={async (sub) => {
             setTicked((t) => [...t, sub.id])
-            if (!await act(`/api/lists/${sub.id}/done`)) setTicked((t) => t.filter((id) => id !== sub.id))
+            const saved = await act(`/api/lists/${sub.id}/done`)
+            if (saved?.undo) before.current[saved.undo] = { ticked: sub.id }
+            if (!saved) setTicked((t) => t.filter((id) => id !== sub.id))
           }} />
         </div>
       )}
