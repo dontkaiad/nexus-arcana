@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import logging
 import random
+import re
 from datetime import datetime, timezone, timedelta
 from typing import Dict, List
 
@@ -37,7 +38,15 @@ TAGS_SYSTEM = """Выбери теги для заметки из предлож
 Ответь ТОЛЬКО JSON без markdown:
 {"selected": ["тег1"], "new": ["новый_тег"], "needs_confirm": true/false}
 - needs_confirm=true только если предлагаешь новые теги, которых нет в списке
-- new: [] если все нужные теги есть в existing"""
+- new: [] если все нужные теги есть в existing
+- Новый тег — только по теме, прямо названной в тексте. Бессодержательный текст — selected: [], new: []"""
+
+_WORD_RE = re.compile(r"(?<![\w])[^\W\d_]{3,}(?![\w])")
+
+
+def _has_content(text: str) -> bool:
+    """Есть ли о чём судить: хотя бы два слова из букв. Иначе новый тег был бы выдумкой (#365)."""
+    return len(_WORD_RE.findall(text or "")) >= 2
 
 
 async def handle_note(
@@ -113,7 +122,7 @@ async def handle_note(
         data = {"selected": ["мысль"], "new": [], "needs_confirm": False}
 
     selected: List[str] = data.get("selected", [])
-    new_tags: List[str] = data.get("new", [])
+    new_tags: List[str] = data.get("new", []) if _has_content(text) else []
     needs_confirm: bool = data.get("needs_confirm", False) and bool(new_tags)
 
     if not needs_confirm:
