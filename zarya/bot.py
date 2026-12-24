@@ -76,7 +76,8 @@ async def main() -> None:
     dp = build_dispatcher()
     dp.startup.register(_on_startup)
     logger.info("⭐ Zarya starting")
-    await dp.start_polling(bot, allowed_updates=["message", "callback_query"])
+    # Список берётся из хендлеров (#508): вручную перечисленный забыл my_chat_member, и защита от чужих групп молчала.
+    await dp.start_polling(bot, allowed_updates=dp.resolve_used_update_types())
 
 
 if __name__ == "__main__":
