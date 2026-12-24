@@ -197,3 +197,15 @@ async def test_an_appearance_fact_with_an_unknown_outcome_is_not_copied_to_memor
     assert result["kind"] == "obraz_unknown"
     with get_engine().connect() as c:
         assert c.execute(select(func.count()).select_from(memories).where(memories.c.user_id == OWNER)).scalar_one() == 0
+
+
+async def test_an_unknown_outcome_answers_424_so_the_offline_queue_goes_on(api, fake):
+    from unittest.mock import AsyncMock
+    from fastapi import HTTPException
+    from miniapp.backend.routes import writes
+
+    with patch.object(writes, "get_user_id", AsyncMock(return_value=OWNER)), \
+         patch("core.memory.parse_and_store", AsyncMock(return_value={"kind": "obraz_unknown"})):
+        with pytest.raises(HTTPException) as refused:
+            await writes._memory_create(writes.NoteBody(text="тестовый факт"), 1)
+    assert refused.value.status_code == 424

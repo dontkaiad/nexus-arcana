@@ -26,7 +26,9 @@ class HttpError extends Error {
     super(`${status} ${statusText}${bodyText ? ` — ${bodyText.slice(0, 120)}` : ''}`)
     this.name = 'HttpError'
     this.status = status
-    this.permanent = status >= 400 && status < 500 && status !== 429
+    // 424: the server is alive, the module behind it (the Atelier) did not answer: the entry waits, the queue goes on
+    this.held = status === 424
+    this.permanent = status >= 400 && status < 500 && status !== 429 && !this.held
   }
 }
 
