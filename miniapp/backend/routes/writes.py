@@ -1985,7 +1985,7 @@ async def _memory_create(body: "NoteBody", tg_id: int) -> dict[str, Any]:
     if r["kind"] == "cat_health":                             # вес / визит / лекарство кота: записано в таблицы здоровья (+ задача-напоминание)
         return {"ok": True, "id": None, "kind": "cat_health", "health": {k: v for k, v in r["health"].items() if k != "summary_html"}}
     if r["kind"] == "obraz_unknown":
-        raise HTTPException(status_code=502, detail=appearance.UNKNOWN_OUTCOME)
+        raise HTTPException(status_code=424, detail=appearance.UNKNOWN_OUTCOME)
     if r["kind"] == "obraz":                                  # внешность Кай: строка в профиль стиля ателье, не в Память (#352)
         return {"ok": True, "id": None, "kind": "obraz", "section": r["obraz"]["section"]}
     if r["kind"] == "debt":
@@ -2011,7 +2011,7 @@ async def memory_route_finish(body: RouteFinishBody, tg_id: int = Depends(curren
     from core.memory import finish_route
     r = await finish_route(user_id, body.ask, body.choice)
     if r["kind"] == "obraz_unknown":
-        raise HTTPException(status_code=502, detail=appearance.UNKNOWN_OUTCOME)
+        raise HTTPException(status_code=424, detail=appearance.UNKNOWN_OUTCOME)
     if r["kind"] == "obraz":                                  # «это про меня» + внешность → профиль стиля
         return {"ok": True, "id": None, "kind": "obraz"}
     if r["kind"] != "memory":
