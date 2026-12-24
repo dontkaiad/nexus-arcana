@@ -22,6 +22,8 @@ export default defineConfig({
   build: {
     outDir: 'dist',
     sourcemap: false,
+    // the Docker image gets public/ as its own layer (see Dockerfile), so the image build skips the copy
+    copyPublicDir: !process.env.SKIP_PUBLIC_COPY,
     rollupOptions: {
       // two pages from one build: the Telegram Mini App and the Atelier dashboard (atelier.heylark.dev)
       input: { main: 'index.html', atelier: 'atelier.html' },
