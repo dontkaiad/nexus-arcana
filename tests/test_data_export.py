@@ -56,10 +56,10 @@ def seed(conn, uid: str, tag: str) -> dict:
     ids["me"] = ins(conn, "people", user_id=uid, name=f"Кай {tag}", is_self=True, aliases=["Кай"], aliases_norm=["кай"])
     ids["masha"] = ins(conn, "people", user_id=uid, name=f"Маша {tag}", relation="friend", about="любит чай «с мятой»",
                        birthday=date(1990, 5, 17), aliases=["Маша"], aliases_norm=["маша"])
-    ins(conn, "person_accounts", user_id=uid, person_id=ids["masha"], platform="tg", external_id=900000 + len(tag), ret=None)
+    ids["account"] = ins(conn, "person_accounts", user_id=uid, person_id=ids["masha"], platform="tg", external_id=900000 + len(tag))
     ins(conn, "people_alias_ok", person_a=min(ids["masha"], ids["me"]), person_b=max(ids["masha"], ids["me"]), alias_key=f"k-{tag}", ret=None)
     ids["tucha"] = ins(conn, "cats", user_id=uid, name=f"Тучка {tag}", aliases=["Туча"], aliases_norm=["туча"])
-    ins(conn, "cat_weights", user_id=uid, cat_id=ids["tucha"], weighed_on=date(2026, 11, 1), grams=4200)
+    ids["weight"] = ins(conn, "cat_weights", user_id=uid, cat_id=ids["tucha"], weighed_on=date(2026, 11, 1), grams=4200)
     ids["m1"] = ins(conn, "memories", user_id=uid, fact_text=f"Любит чай с мятой {tag}\nвторая строка «ёлка» \"кавычки\"", category="🛒 Предпочтения",
                     source="manual", person_id=ids["masha"], review_status="confirmed", key_name=f"person_x_{tag}")
     ids["m2"] = ins(conn, "memories", user_id=uid, fact_text=f"Тучка спит на подоконнике {tag}", source="mcp_observation", cat_id=ids["tucha"],
@@ -85,13 +85,13 @@ def seed(conn, uid: str, tag: str) -> dict:
     ins(conn, "mcp_note_writes", user_id=uid, note_id=ids["n1"])
     ids["c1"] = ins(conn, "clients", user_id=uid, name=f"Игорь {tag}", person_id=ids["masha"])
     ids["w1"] = ins(conn, "works", user_id=uid, title=f"Работа {tag}", client_id=ids["c1"], status_id=1)
-    ids["r1"] = ins(conn, "rituals", title=f"Ритуал {tag}", client_id=ids["c1"], price=Decimal("1500.50"), paid=Decimal("500"))
-    ids["r2"] = ins(conn, "rituals", title=f"Ритуал без клиента {tag}", work_id=ids["w1"])
-    ins(conn, "sessions", user_id=uid, title=f"Расклад {tag}", client_id=ids["c1"], ritual_id=ids["r1"], subject_id=ids["m1"],
+    ids["r1"] = ins(conn, "rituals", user_id=uid, title=f"Ритуал {tag}", client_id=ids["c1"], price=Decimal("1500.50"), paid=Decimal("500"))
+    ids["r2"] = ins(conn, "rituals", user_id=uid, title=f"Ритуал без клиента {tag}", work_id=ids["w1"])
+    ids["session"] = ins(conn, "sessions", user_id=uid, title=f"Расклад {tag}", client_id=ids["c1"], ritual_id=ids["r1"], subject_id=ids["m1"],
         occurred_at=date(2026, 11, 6), amount=Decimal("2000.00"), cards="Шут, Маг")
-    ins(conn, "grimoire_entries", user_id=uid, title=f"Запись {tag}", text="текст")
-    ins(conn, "nexus_lists", user_id=uid, name=f"Молоко {tag}", list_type="🛒 Покупки", quantity=Decimal("2.5"))
-    ins(conn, "arcana_inventory", user_id=uid, name=f"Свеча {tag}", list_type="🕯️ Расходники", quantity=Decimal("3"))
+    ids["grimoire"] = ins(conn, "grimoire_entries", user_id=uid, title=f"Запись {tag}", text="текст")
+    ids["list"] = ins(conn, "nexus_lists", user_id=uid, name=f"Молоко {tag}", list_type="🛒 Покупки", quantity=Decimal("2.5"))
+    ids["inv"] = ins(conn, "arcana_inventory", user_id=uid, name=f"Свеча {tag}", list_type="🕯️ Расходники", quantity=Decimal("3"))
     ins(conn, "nexus_budget", user_id=uid, description=f"Корм {tag}", amount=Decimal("1234.50"), category="🐾 Коты", type_="expense", date=date(2026, 11, 7))
     ins(conn, "arcana_pnl", user_id=uid, description=f"Расклад {tag}", amount=Decimal("100.10"), category="x", type_="income", date=date(2026, 11, 7))
     ins(conn, "debts", user_id=uid, name=f"Долг {tag}", amount=Decimal("10.00"), kind="i_owe")
@@ -99,10 +99,10 @@ def seed(conn, uid: str, tag: str) -> dict:
     ins(conn, "cushion", user_id=uid, balance=Decimal("5.25"))
     ins(conn, "cushion_transactions", user_id=uid, amount=Decimal("-3.75"), source="manual")
     ids["mt"] = ins(conn, "booking_meeting_type", user_id=uid, context="friends", slug=f"coffee-{tag}", title="Кофе")
-    ins(conn, "booking", user_id=uid, context="friends", meeting_type_id=ids["mt"], start_at=datetime(2026, 12, 1, 10, tzinfo=UTC),
+    ids["booking"] = ins(conn, "booking", user_id=uid, context="friends", meeting_type_id=ids["mt"], start_at=datetime(2026, 12, 1, 10, tzinfo=UTC),
         end_at=datetime(2026, 12, 1, 11, tzinfo=UTC), token=f"SECRET-BOOKING-TOKEN-{tag}", requester_name="Гость", status="confirmed", source="web")
-    ins(conn, "booking_availability", user_id=uid, context="friends", weekday=2, start_time=time(9, 0), end_time=time(17, 30))
-    ins(conn, "booking_block", user_id=uid, start_at=datetime(2026, 12, 2, tzinfo=UTC), end_at=datetime(2026, 12, 3, tzinfo=UTC))
+    ids["window"] = ins(conn, "booking_availability", user_id=uid, context="friends", weekday=2, start_time=time(9, 0), end_time=time(17, 30))
+    ids["block"] = ins(conn, "booking_block", user_id=uid, start_at=datetime(2026, 12, 2, tzinfo=UTC), end_at=datetime(2026, 12, 3, tzinfo=UTC))
     ids["src"] = ins(conn, "obraz_sources", user_id=uid, origin="file", title="src", raw_text="raw", content_hash=f"h-{tag}", priority=1)
     ids["it"] = ins(conn, "obraz_items", user_id=uid, type="clothing", name=f"Свитер {tag}", seasons=["winter", "autumn"],
                     purchase_price=Decimal("199.90"), source_id=ids["src"])

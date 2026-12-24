@@ -3,6 +3,7 @@
 Storage: PG via core/repos/memory_repo.py (ADR-0005).
 """
 from __future__ import annotations
+from core.owner import require_owner
 
 import asyncio
 import json
@@ -1496,8 +1497,8 @@ async def find_memories_by_subject_name(
     except Exception as e:
         logger.warning("find_memories_by_subject_name: lookup failed for %r: %s", name, e)
         return []
-    if user_id:
-        mems = [m for m in mems if not m.user_id or m.user_id == user_id]
+    owner = require_owner(user_id)
+    mems = [m for m in mems if not m.user_id or m.user_id == owner]
     mems = [m for m in mems if m.is_current and not m.is_archived]
     name_lower = name.strip().lower()
     exact = [m for m in mems if (m.related_to or "").strip().lower() == name_lower]

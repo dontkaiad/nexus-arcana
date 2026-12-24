@@ -63,9 +63,9 @@ async def handle_memory_list(
 
     try:
         if matched_cat:
-            mems = await _mem_repo.find_by_category(matched_cat, is_current=True, page_size=200)
+            mems = await _mem_repo.find_by_category(matched_cat, is_current=True, page_size=200, user_id=user_id)
         else:
-            mems = await _mem_repo.find_recent(is_current=True, page_size=200)
+            mems = await _mem_repo.find_recent(is_current=True, page_size=200, user_id=user_id)
             if exclude_adhd:
                 mems = [m for m in mems if m.category != "🦋 СДВГ"]
             if exclude_budget:
@@ -130,7 +130,7 @@ _ADHD_SUMMARY_SYSTEM = """Пишешь о человеке по имени Ка�
 async def handle_adhd_command(message: Message, user_id: str = "") -> None:
     """/adhd — личный СДВГ-профиль с группировкой и саммари от Sonnet."""
     try:
-        mems = await _mem_repo.find_by_category("🦋 СДВГ", is_current=True, page_size=100)
+        mems = await _mem_repo.find_by_category("🦋 СДВГ", is_current=True, page_size=100, user_id=user_id)
     except Exception as e:
         logger.error("handle_adhd_command: %s", e)
         await message.answer("⚠️ Ошибка загрузки")

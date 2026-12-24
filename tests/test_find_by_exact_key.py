@@ -40,13 +40,13 @@ def _make_engine():
         conn.execute(sa.text("CREATE TABLE cats (id INTEGER PRIMARY KEY, status TEXT NOT NULL DEFAULT 'confirmed')"))
         # Ложное совпадение: key_name != "tz_123", но fact_text содержит "tz_123"
         conn.execute(sa.text(
-            "INSERT INTO memories (key_name, fact_text, is_current) "
-            "VALUES ('note_x', 'contact tz_123 info', 1)"
+            "INSERT INTO memories (key_name, fact_text, is_current, user_id) "
+            "VALUES ('note_x', 'contact tz_123 info', 1, 'u1')"
         ))
         # Правильная запись
         conn.execute(sa.text(
-            "INSERT INTO memories (key_name, fact_text, is_current) "
-            "VALUES ('tz_123', '3', 1)"
+            "INSERT INTO memories (key_name, fact_text, is_current, user_id) "
+            "VALUES ('tz_123', '3', 1, 'u1')"
         ))
     return eng
 
@@ -60,7 +60,7 @@ async def test_find_by_exact_key_no_fact_text_leak():
     eng = _make_engine()
     with patch.object(pgmod, "get_engine", return_value=eng):
         repo = PgMemoryRepo()
-        results = await repo.find_by_exact_key("tz_123")
+        results = await repo.find_by_exact_key("tz_123", user_id="u1")
 
     assert len(results) == 1, "должна вернуться ровно одна запись"
     assert results[0].key == "tz_123"
@@ -76,6 +76,6 @@ async def test_find_by_exact_key_nonexistent_returns_empty():
     eng = _make_engine()
     with patch.object(pgmod, "get_engine", return_value=eng):
         repo = PgMemoryRepo()
-        results = await repo.find_by_exact_key("tz_999")
+        results = await repo.find_by_exact_key("tz_999", user_id="u1")
 
     assert results == []

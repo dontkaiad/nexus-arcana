@@ -10,6 +10,7 @@ from typing import List, Optional
 
 from sqlalchemy import select
 
+from core.owner import require_owner
 from arcana.repos.clients_repo import Client
 from arcana.repos.clients_tables import client_type, client_status, clients
 from core.db import get_engine
@@ -131,8 +132,7 @@ class PgClientsRepo:
 
     def _list_all_sync(self, user_id: str) -> List[Client]:
         stmt = _select_clients_full()
-        if user_id:
-            stmt = stmt.where(clients.c.user_id == user_id)
+        stmt = stmt.where(clients.c.user_id == require_owner(user_id))
         with get_engine().connect() as conn:
             rows = conn.execute(stmt).fetchall()
         return [_row_to_client_full(r) for r in rows]
@@ -144,8 +144,7 @@ class PgClientsRepo:
             if self_id is None:
                 return None
             stmt = select(clients).where(clients.c.type_id == self_id)
-            if user_id:
-                stmt = stmt.where(clients.c.user_id == user_id)
+            stmt = stmt.where(clients.c.user_id == require_owner(user_id))
             row = conn.execute(stmt.limit(1)).fetchone()
         return _row_to_client(row) if row else None
 

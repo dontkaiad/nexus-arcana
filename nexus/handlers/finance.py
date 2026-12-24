@@ -143,7 +143,7 @@ async def build_budget_message(user_id: str = "", tz_offset: int = 3) -> Optiona
         return None
 
     now = datetime.now(_user_tz(tz_offset))
-    payday = await _get_payday()
+    payday = await _get_payday(user_id)
     period_start, period_end = _period_bounds(payday, tz_offset=tz_offset)
     today_str = now.strftime("%Y-%m-%d")
     try:
@@ -431,12 +431,12 @@ async def _check_budget_limit(category: str, message: Message, user_id: str = ""
         bucket_label = "🚬 Привычки (неделя)"
         sum_categories = {_CAT_HABITS}
     elif is_life_aggregate:
-        payday = await _get_payday()
+        payday = await _get_payday(user_id)
         window_start, _period_end = _period_bounds(payday, tz_offset=tz_offset)
         bucket_label = _CAT_LIFE
         sum_categories = set(_LIFE_BUDGET_CATEGORIES)
     else:
-        payday = await _get_payday()
+        payday = await _get_payday(user_id)
         window_start, _period_end = _period_bounds(payday, tz_offset=tz_offset)
         bucket_label = category
         sum_categories = {category}
@@ -1064,7 +1064,7 @@ async def _compute_windfall_plan(amount: float, user_id: str, tz_offset: int) ->
     _IMPULSE_WINDFALL_CAP за период; остаток — как в обычном месяце: активный
     долг с monthly_payment > 0, иначе подушка.
     """
-    payday = await _get_payday()
+    payday = await _get_payday(user_id)
     period_start, _period_end = _period_bounds(payday, tz_offset=tz_offset)
     budget_data = await _load_budget_data(user_id)
 
@@ -1957,11 +1957,11 @@ async def _stats_publish(title: str, lines: List[str]) -> str:
 # ── Budget: Period Helpers ────────────────────────────────────────────────────
 
 
-async def _get_payday() -> int:
+async def _get_payday(user_id: str) -> int:
     """Get payday day from Memory (PG). Default 1."""
     try:
         from core.repos.pg_memory_repo import PgMemoryRepo
-        mems = await PgMemoryRepo().find_by_exact_key("budget_payday")
+        mems = await PgMemoryRepo().find_by_exact_key("budget_payday", user_id=user_id)
         stored = mems[0].fact if mems else None
         if stored:
             m = re.search(r"(\d+)", stored)
@@ -2732,14 +2732,14 @@ BUDGET_SONNET_SYSTEM = (
 )
 
 
-async def _period_spending(tz_offset: int = 3) -> Tuple[Dict[str, float], float]:
+async def _period_spending(tz_offset: int = 3, user_id: str = "") -> Tuple[Dict[str, float], float]:
     """(spending_by_category, income_this_period) за текущий бюджетный период.
 
     Общая для _build_sonnet_input (полный контекст) и legacy-промпта
     (первый /budget с нуля) — единственное место, где считается already_spent,
     чтобы не разъезжаться как было с порогом 18500/15500 (#191-класс дрейфа
     промптов друг от друга). tz_offset — личный tz пользователя."""
-    payday = await _get_payday()
+    payday = await _get_payday(user_id)
     period_start, period_end = _period_bounds(payday, tz_offset=tz_offset)
     now = datetime.now(_user_tz(tz_offset))
 
@@ -2769,10 +2769,10 @@ async def _build_sonnet_input(uid: int, user_id: str) -> str:
     """Build full context JSON for Sonnet analysis."""
     tz_offset = await _get_user_tz(uid)
     budget = await _load_budget_data(user_id)
-    payday = await _get_payday()
+    payday = await _get_payday(user_id)
     period_start, period_end = _period_bounds(payday, tz_offset=tz_offset)
     now = datetime.now(_user_tz(tz_offset))
-    spending_by_cat, income_total = await _period_spending(tz_offset)
+    spending_by_cat, income_total = await _period_spending(tz_offset, user_id)
 
     state = _budget_get(uid) or {}
     user_messages = "\n".join(state.get("buf", []))
@@ -3676,7 +3676,7 @@ async def _run_budget_analysis(message: Message, uid: int) -> None:
             budget_cats_str = ", ".join(_BUDGET_VARIABLE_CATS)
             current_date = datetime.now(_user_tz(tz_offset)).strftime("%d.%m.%Y")
             try:
-                spending_by_cat_legacy, _ = await _period_spending(tz_offset)
+                spending_by_cat_legacy, _ = await _period_spending(tz_offset, notion_uid)
                 already_spent_legacy = sum(spending_by_cat_legacy.values())
             except Exception as e:
                 logger.warning("legacy budget prompt: already_spent lookup failed: %s", e)
@@ -4338,7 +4338,7 @@ async def _save_budget_plan(message: Message, uid: int) -> None:
     # Чеклист-задачи «Оплатить Фикс / Разовые» — дедлайн = конец периода
     # (день перед следующим payday).
     try:
-        payday = await _get_payday()
+        payday = await _get_payday(notion_uid)
         period_start, period_end = _period_bounds(payday, tz_offset=tz_offset)
         period_start_dt = datetime.strptime(period_start, "%Y-%m-%d")
         month_label = "{} {}".format(
@@ -4448,7 +4448,7 @@ async def _budget_period_review(user_id: str = "", tz_offset: int = 3) -> Tuple[
     """Review spending vs limits for the PREVIOUS period. Returns (formatted_text, savings_total).
 
     tz_offset — личный tz пользователя (границы прошлого периода по его дню)."""
-    payday = await _get_payday()
+    payday = await _get_payday(user_id)
     period_start_str, period_end_str = _period_bounds(payday, previous=True, tz_offset=tz_offset)
 
     # Get spending for that period

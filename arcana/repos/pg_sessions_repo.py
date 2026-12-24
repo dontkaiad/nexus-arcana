@@ -12,6 +12,7 @@ from typing import Optional, List
 
 from sqlalchemy import select, or_, func
 
+from core.owner import require_owner
 from arcana.repos.sessions_repo import (
     TripletEntry, PrevSessionSnippet, SessionSearchResult,
 )
@@ -315,14 +316,22 @@ class PgSessionsRepo:
         outcome_filter: Optional[str],
     ) -> List[TripletEntry]:
         stmt = _select_sessions()
-        if user_id:
-            stmt = stmt.where(sessions.c.user_id == user_id)
+        stmt = stmt.where(sessions.c.user_id == require_owner(user_id))
         if outcome_filter:
             code = _code_for(_OUTCOME_TO_CODE, outcome_filter) or outcome_filter
             stmt = stmt.where(session_outcome.c.code == code)
         with get_engine().connect() as conn:
             rows = conn.execute(stmt).fetchall()
         return [_row_to_triplet(r) for r in rows]
+
+    def _list_all_owners_sync(self) -> List[TripletEntry]:
+        with get_engine().connect() as conn:
+            rows = conn.execute(_select_sessions()).fetchall()
+        return [_row_to_triplet(r) for r in rows]
+
+    async def list_all_owners(self) -> List[TripletEntry]:
+        """Every owner's spreads: for a maintenance job that rebuilds an index, never for a reply to somebody."""
+        return await asyncio.to_thread(self._list_all_owners_sync)
 
     def _search_sync(
         self,
@@ -333,8 +342,7 @@ class PgSessionsRepo:
         if not keywords:
             return []
         stmt = _select_sessions()
-        if user_id:
-            stmt = stmt.where(sessions.c.user_id == user_id)
+        stmt = stmt.where(sessions.c.user_id == require_owner(user_id))
         filters = [
             or_(
                 sessions.c.title.ilike(f"%{kw}%"),
@@ -500,8 +508,7 @@ class PgSessionsRepo:
         if not session_name:
             return False
         cond = self._theme_group_cond(session_name, client_id)
-        if user_id:
-            cond = cond & (sessions.c.user_id == user_id)
+        cond = cond & (sessions.c.user_id == require_owner(user_id))
         stmt = select(sessions.c.id).where(cond).limit(1)
         with get_engine().connect() as conn:
             return conn.execute(stmt).first() is not None
@@ -536,8 +543,7 @@ class PgSessionsRepo:
         except (ValueError, TypeError):
             return []
         stmt = _select_sessions().where(sessions.c.ritual_id == rid)
-        if user_id:
-            stmt = stmt.where(sessions.c.user_id == user_id)
+        stmt = stmt.where(sessions.c.user_id == require_owner(user_id))
         with get_engine().connect() as conn:
             rows = conn.execute(stmt).fetchall()
         return [_row_to_triplet(r) for r in rows]
@@ -569,8 +575,7 @@ class PgSessionsRepo:
             stmt = stmt.where(sessions.c.client_id == cid_int)
         else:
             stmt = stmt.where(sessions.c.client_id.is_(None))
-        if user_id:
-            stmt = stmt.where(sessions.c.user_id == user_id)
+        stmt = stmt.where(sessions.c.user_id == require_owner(user_id))
         stmt = stmt.order_by(sessions.c.occurred_at.asc().nullsfirst()).limit(1)
         with get_engine().connect() as conn:
             row = conn.execute(stmt).fetchone()
@@ -801,8 +806,7 @@ class PgSessionsRepo:
         if not session_name:
             return None
         cond = self._theme_group_cond(session_name, client_id) & sessions.c.subject_id.isnot(None)
-        if user_id:
-            cond = cond & (sessions.c.user_id == user_id)
+        cond = cond & (sessions.c.user_id == require_owner(user_id))
         stmt = select(sessions.c.subject_id).where(cond).limit(1)
         with get_engine().connect() as conn:
             row = conn.execute(stmt).first()

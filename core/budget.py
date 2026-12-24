@@ -473,11 +473,11 @@ def pick_debt_payment(debts: List[dict]) -> float:
 _MOSCOW_TZ = _tz(timedelta(hours=3))
 
 
-async def _budget_payday() -> int:
+async def _budget_payday(user_id: str) -> int:
     """День пэйдея из Памяти (PG). Default 1."""
     try:
         from core.repos.pg_memory_repo import PgMemoryRepo
-        mems = await PgMemoryRepo().find_by_exact_key("budget_payday")
+        mems = await PgMemoryRepo().find_by_exact_key("budget_payday", user_id=user_id)
         stored = mems[0].fact if mems else None
         if stored:
             m = re.search(r"(\d+)", stored)
@@ -568,7 +568,7 @@ async def discretionary_free(user_id: str, tz_offset: int = 3):
     if disc_total <= 0:
         return None
 
-    payday = await _budget_payday()
+    payday = await _budget_payday(user_id)
     days_remaining = _period_days_remaining(payday, tz_offset)
     period_start = _period_start_iso(payday, tz_offset)
     today_iso = datetime.now(_tz(timedelta(hours=tz_offset))).strftime("%Y-%m-%d")
@@ -637,7 +637,7 @@ async def budget_day_limit_from_plan(user_id: str, tz_offset: int = 3) -> int:
 
         remainder = income - fixed - one_time - debts_monthly - cushion_contribution - goals_saving
 
-        payday = await _budget_payday()
+        payday = await _budget_payday(user_id)
         days = _period_days_remaining(payday, tz_offset)
         return max(0, int(remainder / days))
     except Exception:
