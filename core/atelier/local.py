@@ -4,20 +4,22 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
 from sqlalchemy import text
 
 from core import obraz_photo, obraz_write
-from core.atelier import map_piece
+from core.atelier import care_day, map_piece
 from core.atelier.appearance import section_for
-from core.atelier.port import CARD_MOVED, AtelierGateway, CardError
+from core.atelier.port import CARD_MOVED, AtelierGateway, AtelierRejected, CardError
 from core.atelier.vocab import PROFILE_LABELS
+from core.repos import pg_obraz_care_repo as care
 from core.repos import pg_obraz_repo as repo
 
 logger = logging.getLogger("atelier.local")
 
+PAGE = "/atelier.html"
 _THING = ("id", "name", "brand", "type", "color", "material", "areas", "state", "availability")
 
 
@@ -31,7 +33,7 @@ class LocalAtelier(AtelierGateway):
 
     def card(self, user_id: str) -> Dict[str, Any]:
         data = repo.summary(user_id)
-        return {"total": data["total"], "archived": data["archived"], "url": "/atelier.html"}
+        return {"total": data["total"], "archived": data["archived"], "url": PAGE}
 
     def summary(self, user_id: str) -> Dict[str, Any]:
         items = repo.list_items(user_id)
@@ -60,6 +62,24 @@ class LocalAtelier(AtelierGateway):
             found += [{"section": row["section"], "label": PROFILE_LABELS[row["section"]], "kind": kind, "text": piece,
                        "trust": row["trust"]} for kind, piece in pieces if all(w in fold(piece) for w in words)]
         return found[:max(1, min(limit, 50))]
+
+    def today(self, user_id: str, day: date) -> Dict[str, Any]:
+        marked = {(m["routine_id"], m["step_order"]) for m in care.list_marks(user_id, day, day)}
+        return {"available": True, "generated_at": datetime.now(timezone.utc).isoformat(), "url": PAGE,
+                "items": care_day.day_items(repo.list_routines(user_id), day, marked, PAGE + "#/")}
+
+    def today_act(self, user_id: str, *, item_id: str, step_id: str, action: str, day: date, key: str,
+                  today: date) -> Dict[str, Any]:
+        routine_id = care_day.parse_item_id(item_id)
+        if routine_id is None or not step_id.isdigit() or not 1 <= int(step_id) <= 999 or action not in ("done", "undo"):
+            raise AtelierRejected("bad_value")
+        try:                                  # the mark is the row the Atelier screen ticks; setting it twice is one mark
+            done = care.set_mark(user_id, routine_id, int(step_id), day, action == "done", today)["done"]
+        except repo.NotFound:
+            raise AtelierRejected("not_found") from None
+        except ValueError:
+            raise AtelierRejected("bad_value") from None
+        return {"item_id": item_id, "step_id": step_id, "day": day.isoformat(), "done": done}
 
     def map(self, user_id: str) -> Dict[str, Any]:
         counts = dict(self.summary(user_id)["counts"])

@@ -9,7 +9,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
 import httpx
@@ -114,6 +114,27 @@ class ApiAtelier(AtelierGateway):
             return []
         return self._request("POST", "/appearance/search", json={"query": query, "limit": max(1, min(limit, 50))})["facts"]
 
+    def today(self, user_id: str, day: date) -> Dict[str, Any]:
+        url = self.url + "/"
+        try:
+            if not self._mine(user_id):
+                return {"available": True, "generated_at": None, "url": url, "items": []}
+            res = self._request("POST", "/today", json={"day": day.isoformat()})
+        except AtelierUnavailable:
+            last = self._stored("atelier_today.json") or {}
+            same = last.get("day") == day.isoformat() and last.get("user_id") == user_id
+            return {"available": False, "url": url, "items": last["items"] if same else [],
+                    "generated_at": last["generated_at"] if same else None}
+        kept = {"user_id": user_id, "day": day.isoformat(), "items": res["items"], "generated_at": res["generated_at"]}
+        self._store("atelier_today.json", kept)
+        return {"available": True, "generated_at": res["generated_at"], "url": url, "items": res["items"]}
+
+    def today_act(self, user_id: str, *, item_id: str, step_id: str, action: str, day: date, key: str,
+                  today: date) -> Dict[str, Any]:
+        self._must_be_mine(user_id)
+        return self._request("POST", "/today/act", write=True, json={
+            "item_id": item_id, "step_id": step_id, "action": action, "day": day.isoformat(), "key": key})
+
     def map(self, user_id: str) -> Dict[str, Any]:
         empty = {"module": "atelier", "version": "1", "available": False, "generated_at": None,
                  "lives": map_piece.LIVES, "not_here": map_piece.NOT_HERE, "shelves": [], "look": [], "add": []}
@@ -122,22 +143,22 @@ class ApiAtelier(AtelierGateway):
                 return empty
             piece = {**self._request("GET", "/map"), "available": True}
         except AtelierUnavailable:
-            return {**(self._maps.get(user_id) or self._stored_map() or empty), "available": False}
+            return {**(self._maps.get(user_id) or self._stored("atelier_map.json") or empty), "available": False}
         self._maps[user_id] = piece
-        self._store_map(piece)
+        self._store("atelier_map.json", piece)
         return piece
 
-    # the last piece survives a restart: names and counts only, no facts
-    def _store_map(self, piece: Dict[str, Any]) -> None:
+    # the last answers survive a restart: the map (names and counts) and the care of one day, in the data volume
+    def _store(self, name: str, value: Dict[str, Any]) -> None:
         try:
-            with open(data_db_path("atelier_map.json"), "w", encoding="utf-8") as fh:
-                json.dump(piece, fh, ensure_ascii=False)
+            with open(data_db_path(name), "w", encoding="utf-8") as fh:
+                json.dump(value, fh, ensure_ascii=False)
         except OSError as e:
-            logger.warning("atelier map not stored: %s", type(e).__name__)
+            logger.warning("atelier answer not stored: %s", type(e).__name__)
 
-    def _stored_map(self) -> Optional[Dict[str, Any]]:
+    def _stored(self, name: str) -> Optional[Dict[str, Any]]:
         try:
-            with open(data_db_path("atelier_map.json"), encoding="utf-8") as fh:
+            with open(data_db_path(name), encoding="utf-8") as fh:
                 return json.load(fh)
         except (OSError, ValueError):
             return None

@@ -216,3 +216,15 @@ async def test_the_same_words_again_are_not_parsed_anew_and_not_added_twice(api,
         assert (await memory.parse_and_store(words, OWNER, bot_label="☀️ Nexus"))["kind"] == "obraz"
     assert model.await_count == 1
     assert [f["text"] for f in api.search_appearance(OWNER, "шрам")] == ["у меня тестовый шрам на колене"]
+
+
+async def test_an_unknown_outcome_answers_424_so_the_offline_queue_goes_on(api, fake):
+    from unittest.mock import AsyncMock
+    from fastapi import HTTPException
+    from miniapp.backend.routes import writes
+
+    with patch.object(writes, "get_user_id", AsyncMock(return_value=OWNER)), \
+         patch("core.memory.parse_and_store", AsyncMock(return_value={"kind": "obraz_unknown"})):
+        with pytest.raises(HTTPException) as refused:
+            await writes._memory_create(writes.NoteBody(text="тестовый факт"), 1)
+    assert refused.value.status_code == 424
