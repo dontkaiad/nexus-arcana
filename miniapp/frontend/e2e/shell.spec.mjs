@@ -239,3 +239,26 @@ test('Memory: a failed load is an error with «Повторить», not an empt
   await expect(page.getByText('Ошибка загрузки')).toHaveCount(0)
   await expect(page.getByText('Я · 12')).toBeVisible()
 })
+
+const emptyDay = (undated, plan = []) => ({ date: '2026-12-23', tz_offset: 3, label: 'Среда, 23 дек', plan, waiting: [], undated, streak: { current: 0, today: false } })
+const undatedTask = { id: '41', source: 'task', title: 'Разобрать полку', section: 'Дела', time: '', date: '', done: false, subtasks: [] }
+
+test('an empty day offers things without a date, one press takes one', async ({ page }) => {
+  const api = await open(page)
+  await page.route(/\/api\/day\?/, (route) => route.fulfill({ json: emptyDay([undatedTask]) }))
+  await page.reload()
+  await expect(page.getByText('На сегодня дел нет')).toBeVisible()
+  await page.getByRole('button', { name: 'На сегодня: Разобрать полку' }).click()
+  await expect.poll(() => posted(api, '/api/tasks/41/edit').map((c) => c.body)).toEqual([{ date: '2026-12-23' }])
+  if (!phone()) await expect(page.getByRole('region', { name: 'Можно взять' })).toBeVisible()
+})
+
+test('nothing to decide and nothing to take: on the computer the plan takes the width', async ({ page }) => {
+  test.skip(phone(), 'the phone has one column anyway')
+  await open(page)
+  await page.route(/\/api\/day\?/, (route) => route.fulfill({ json: emptyDay([], [{ ...undatedTask, time: '11:00', date: '2026-12-23' }]) }))
+  await page.reload()
+  await expect(page.locator('.plan')).toBeVisible()
+  const [plan, mid] = [await page.locator('.plan').boundingBox(), await page.locator('.mid').boundingBox()]
+  expect(plan.width).toBeGreaterThan(mid.width - 2)
+})

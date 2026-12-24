@@ -115,6 +115,12 @@ def _task_item(task, today: date, tz: int, subtasks: List[dict], done: bool) -> 
     }
 
 
+def _to_take(items: List[dict]) -> List[dict]:
+    """Up to three things without a date, offered when the day is empty: the urgent first."""
+    order = {"urgent": 0, "important": 1}
+    return sorted(items, key=lambda x: (order.get(x["prio"], 2), x["title"]))[:3]
+
+
 async def _nexus_plan(user_id: str, today: date, tz: int) -> Dict[str, Any]:
     tasks, checks = await asyncio.gather(
         _safe(_tasks.list_all(user_id), []),
@@ -131,6 +137,7 @@ async def _nexus_plan(user_id: str, today: date, tz: int) -> Dict[str, Any]:
 
     plan: List[dict] = []
     overdue: List[dict] = []
+    undated: List[dict] = []
     for t in tasks:
         if t.archived or t.status == "Archived":
             continue
@@ -152,9 +159,11 @@ async def _nexus_plan(user_id: str, today: date, tz: int) -> Dict[str, Any]:
             continue
         if occurs_on(t, today, tz):
             plan.append(_task_item(t, today, tz, subtasks, False))
+        elif not (deadline or t.reminder or repeating):
+            undated.append(_task_item(t, today, tz, subtasks, False))
     plan.sort(key=lambda x: (x["time"] or "99:99", x["title"]))
     overdue.sort(key=lambda x: -x["days"])
-    return {"plan": plan, "overdue": overdue}
+    return {"plan": plan, "overdue": overdue, "undated": _to_take(undated) if user_id else []}
 
 
 async def _guesses(user_id: str) -> List[dict]:
@@ -189,6 +198,7 @@ async def _arcana_plan(user_id: str, today: date, tz: int) -> Dict[str, Any]:
     works = await _safe(_works.list_all(user_id), [])
     plan: List[dict] = []
     overdue: List[dict] = []
+    undated: List[dict] = []
     for w in works:
         deadline = to_local_date(w.deadline_dt.isoformat(), tz) if w.deadline_dt else None
         reminder = to_local_date(w.reminder_dt.isoformat(), tz) if w.reminder_dt else None
@@ -201,6 +211,8 @@ async def _arcana_plan(user_id: str, today: date, tz: int) -> Dict[str, Any]:
             overdue.append(w)
             continue
         elif today not in (deadline, reminder):
+            if not (deadline or reminder):
+                undated.append({"id": w.id, "source": "work", "title": w.title, "section": w.category or "Работа", "prio": w.priority})
             continue
         time = extract_time(w.reminder_dt.isoformat(), tz) if reminder == today else None
         if not time and deadline == today:
@@ -215,7 +227,7 @@ async def _arcana_plan(user_id: str, today: date, tz: int) -> Dict[str, Any]:
                 if p["id"] == it.works_id:
                     p["subtasks"].append({"id": it.id, "title": it.name, "done": it.status == "done"})
     plan.sort(key=lambda x: (x["time"] or "99:99", x["title"]))
-    return {"plan": plan, "overdue": overdue}
+    return {"plan": plan, "overdue": overdue, "undated": _to_take(undated) if user_id else []}
 
 
 async def _unverified_spreads(user_id: str, today: date, tz: int) -> List[dict]:
@@ -268,14 +280,14 @@ async def get_day(mode: str = Query("nexus", pattern="^(nexus|arcana)$"), tg_id:
     out: Dict[str, Any] = {"date": today.isoformat(), "tz_offset": tz}
     if mode == "arcana":
         day, spreads = await asyncio.gather(_arcana_plan(user_id, today, tz), _unverified_spreads(user_id, today, tz))
-        out.update(label=_moon_line(today), plan=day["plan"], waiting=_work_cards(day["overdue"], today, tz) + spreads)
+        out.update(label=_moon_line(today), plan=day["plan"], undated=day["undated"], waiting=_work_cards(day["overdue"], today, tz) + spreads)
         return out
     from nexus.handlers.streaks import get_streak
 
     day, guesses = await asyncio.gather(_nexus_plan(user_id, today, tz), _guesses(user_id))
     streak = get_streak(tg_id)
     out.update(
-        label=_day_label(today), plan=day["plan"], waiting=_overdue_cards(day["overdue"], today + timedelta(days=1)) + guesses,
+        label=_day_label(today), plan=day["plan"], undated=day["undated"], waiting=_overdue_cards(day["overdue"], today + timedelta(days=1)) + guesses,
         streak={"current": streak.get("streak", 0), "today": streak.get("last_activity_date") == today.isoformat()},
     )
     return out

@@ -23,7 +23,7 @@ import { AdhdSheet } from "./sheets/Profile.jsx";
 import { FAB_TITLE, QuickForm } from "./sheets/QuickForm.jsx";
 import { Header } from "./shell/Header.jsx";
 import { StreakCard } from "./shell/StreakCard.jsx";
-import { Plan } from "./shell/Plan.jsx";
+import { Plan, Undated } from "./shell/Plan.jsx";
 import { Strip, Waiting } from "./shell/Waiting.jsx";
 import { Line } from "./shell/Line.jsx";
 import { Brain, Rail } from "./shell/Brain.jsx";
@@ -171,11 +171,12 @@ function AppShell() {
   // ── «План» ─────────────────────────────────────────────────────────────
   const plan = day?.plan || [];
   const next = plan.find((x) => !x.done);
+  const undated = day?.undated || [];
   const [streakOpen, setStreakOpen] = useState(false);
   const closeStreak = useCallback(() => setStreakOpen(false), []);
 
-  const send = async (path, change) => {
-    const saved = await act(path, undefined, [[dayPath, change]]);
+  const send = async (path, change, body) => {
+    const saved = await act(path, body, [[dayPath, change]]);
     if (saved) reload();
     return !!saved;
   };
@@ -187,6 +188,8 @@ function AppShell() {
       (d) => ({ ...d, plan: d.plan.map((x) => (x.id === item.id ? { ...x, done } : x)) }));
     if (ok && first) { await load(dayPath); setStreakOpen(true); }
   };
+  const take = (item) => send(`${item.source === "work" ? "/api/arcana/works" : "/api/tasks"}/${item.id}/edit`,
+    (d) => ({ ...d, undated: d.undated.filter((x) => x.id !== item.id) }), { date: today });
   const toggleSub = (sub) => send(`/api/lists/${sub.id}/done`,
     (d) => ({ ...d, plan: d.plan.map((x) => ({ ...x, subtasks: x.subtasks.map((y) => (y.id === sub.id ? { ...y, done: true } : y)) })) }));
 
@@ -261,8 +264,10 @@ function AppShell() {
   const emblem = wide || tab === "day";
 
   const dayCard = isN ? "Эта ночь" : "План";
+  // the computer with nothing to decide: the things without a date stand on the left; with none, the plan takes the width
+  const toTake = wide && day && !cards.length && undated.length > 0;
   const planBlock = (
-    <Plan title={dayCard} items={plan} wide={wide} selected={open?.payload?.id} onToggle={toggle} onSubtask={toggleSub} onOpen={openPlanItem} />
+    <Plan title={dayCard} items={plan} undated={toTake ? [] : undated} onTake={take} wide={wide} selected={open?.payload?.id} onToggle={toggle} onSubtask={toggleSub} onOpen={openPlanItem} />
   );
   const waiting = <Waiting cards={cards} answered={gone.length + snoozed.length} onAnswer={answer} onOpen={openCard} />;
   const skeleton = <section className="glass card skeleton" aria-busy="true"><i /><i /><i /></section>;
@@ -330,15 +335,20 @@ function AppShell() {
             </section>
           </div>
         ) : (
-          <div className="mid two">
-            <div className="col">
+          <div className={`mid ${inPanel || !day || cards.length || undated.length ? "two" : ""}`}>
+            {(inPanel || !day || cards.length > 0 || undated.length > 0) && <div className="col">
               {inPanel ? (
                 <section className="glass card panel">
                   <div className="top"><h2>{heading || "Расклад"}</h2><button type="button" className="x" aria-label="Закрыть" onClick={back}>×</button></div>
                   <div className="panel-body">{detail()}</div>
                 </section>
+              ) : toTake ? (
+                <section className="glass card plan" aria-label="Можно взять">
+                  <div className="top"><h2>Можно взять</h2></div>
+                  <Undated items={undated} onTake={take} />
+                </section>
               ) : waiting}
-            </div>
+            </div>}
             <div className="col">{dayBody}</div>
           </div>
         )}

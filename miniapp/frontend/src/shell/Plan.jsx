@@ -22,12 +22,24 @@ export function Subtasks({ items, onToggle }) {
   )
 }
 
-export function Plan({ title, items, wide, selected, onToggle, onSubtask, onOpen }) {
+// things without a date: one press puts a thing on today
+export function Undated({ items, onTake }) {
+  return items.map((x) => (
+    <button key={x.id} type="button" className="take" onClick={() => onTake(x)} aria-label={`На сегодня: ${x.title}`}>
+      <span className="grow"><b>{x.title}</b><small>{x.section}</small></span>
+      <i aria-hidden="true">+</i>
+    </button>
+  ))
+}
+
+export function Plan({ title, items, undated = [], wide, selected, onToggle, onSubtask, onOpen, onTake }) {
   const [unfolded, setUnfolded] = useState({})
   const done = items.filter((x) => x.done).length
   return (
     <section className="glass card plan" aria-label={title}>
-      <div className="top"><h2>{title}</h2><small>{done} из {items.length}</small></div>
+      <div className="top"><h2>{title}</h2>{items.length > 0 && <small>{done} из {items.length}</small>}</div>
+      {!items.length && <p className="empty">На сегодня дел нет</p>}
+      {!items.length && <Undated items={undated} onTake={onTake} />}
       {items.map((x) => {
         const subs = x.subtasks || []
         const fold = !wide && subs.length > 0
