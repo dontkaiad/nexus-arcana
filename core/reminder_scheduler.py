@@ -313,6 +313,10 @@ class ReminderAdapter:
     async def fetch_future_deadline_no_reminder(self, user_id: str) -> List[Any]:
         return []
 
+    def deadline_removed(self, raw) -> bool:
+        """Дедлайн стёрли, а задание на него могло остаться (бот, которого приложение не перепланирует)."""
+        return False
+
     def to_item(self, raw: Any, tz_offset: int) -> ReminderItem:
         raise NotImplementedError
 
@@ -500,6 +504,9 @@ class ReminderScheduler:
         async def check_deadline() -> None:
             closed, cur = await self._is_closed(page_id, "check_deadline")
             if closed:
+                return
+            # дедлайн стёрли из приложения, а задание осталось (бот Арканы о правке не знает): не звоним
+            if cur is not None and ad.deadline_removed(cur):
                 return
             when = ""
             if "T" in deadline_dt and cur is not None:     # дедлайн «на весь день» — дата, исходного часа у него нет

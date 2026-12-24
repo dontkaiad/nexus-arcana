@@ -163,6 +163,9 @@ class ArcanaReminderAdapter(ReminderAdapter):
             return True                                  # не знаем — не переносим сами
         return bool(booking) and booking.status in BLOCKING_BOOKING_STATUSES
 
+    def deadline_removed(self, w) -> bool:
+        return not w.deadline_dt
+
     def to_item(self, w, tz_offset: int) -> ReminderItem:
         return ReminderItem(
             id=str(w.id),

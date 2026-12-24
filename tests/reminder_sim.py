@@ -74,6 +74,7 @@ class Send:
     origin: str          # 'job' | 'restore' | 'tick' | 'reply'
     ring: bool           # новое сообщение с кнопками напоминания
     local: datetime = None   # настенное время пользователя в момент отправки
+    acked: bool = True       # бот узнал, что дошло (False: ответ потерялся или процесс умер)
 
 
 class Telegram:
@@ -138,9 +139,13 @@ class FakeSession(BaseSession):
                                  m.at.astimezone(timezone(timedelta(hours=tg.tz)))))
             if tg.fault("lost"):
                 tg.note("lost_response", ids)
+                tg.sends[-1].acked = False
                 raise TelegramNetworkError(method=method, message="response lost")
             if tg.fault("crash") and tg.origin != "reply" and tg.rng.random() < 0.5:
                 tg.note("crash", ids)
+                for sent in tg.sends:                       # ни один чат этой отправки бот не записал
+                    if m.at - sent.at < timedelta(seconds=2) and sent.text == m.text:
+                        sent.acked = False
                 raise SimCrash()
             return self._message(bot, m)
         if isinstance(method, (EditMessageText, EditMessageReplyMarkup)):
@@ -492,6 +497,9 @@ class Scenario:
                     per.setdefault((item.id, item.epoch_at(s.at), s.chat, day), []).append(s)
         for (item_id, _, chat, day), sends in per.items():
             if len(sends) <= 3:
+                continue
+            if sum(x.acked for x in sends) <= 3:          # лишние бот не мог сосчитать: ответа он не получил
+                self.stats["extra_after_lost_reply"] = self.stats.get("extra_after_lost_reply", 0) + 1
                 continue
             if any(item_id in ids and at.astimezone(local_tz).date() == day for _, at, ids in self.w.tg.fault_log):
                 continue

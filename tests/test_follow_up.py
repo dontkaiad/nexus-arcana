@@ -43,6 +43,9 @@ class Store(ReminderAdapter):
         row = self.items.get(item_id)
         return SimpleNamespace(**row) if row else None
 
+    def deadline_removed(self, raw):
+        return not raw.deadline
+
     def to_item(self, raw, tz_offset):
         return ReminderItem(id=raw.id, title=raw.title, repeat=raw.repeat, reminder_wall=raw.reminder,
                             deadline_wall=raw.deadline, raw=raw)
@@ -500,3 +503,16 @@ async def test_a_task_with_a_duration_pings_at_its_end(world, deadline, moment):
     await world.tick(at(19, 11, 5))
     await world.tick(at(*moment))
     assert world.chat.rings == 2 and world.store.items["1"]["deadline"] == wall(at(*deadline))
+
+
+@pytest.mark.parametrize("left,rings", [("", 0), (wall(at(19, 23)), 1)], ids=["cleared", "kept"])
+async def test_a_deadline_removed_in_the_app_does_not_ping(world, left, rings):
+    """Приложение Арканы не снимает задание у живого бота: стёртый дедлайн не должен звонить по старому заданию."""
+    world.store.add("1", "полить цветы", deadline=wall(at(19, 23)))
+    jobs = {}
+    world.flow.init(world.chat, SimpleNamespace(add_job=lambda func, **kw: jobs.update({kw["id"]: func})))
+    world.store.now = lambda: at(19, 10)
+    await world.flow.schedule_deadline_check(CHAT, "полить цветы", wall(at(19, 23)), "1", 3)
+    world.store.items["1"]["deadline"] = left
+    await jobs["deadline_1"]()
+    assert world.chat.rings == rings

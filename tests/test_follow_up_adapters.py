@@ -46,3 +46,9 @@ async def test_a_past_meeting_is_dropped_without_a_message_to_the_friend(hours, 
          patch.object(nexus_tasks, "_cancel_linked_booking", AsyncMock(return_value="")) as cancel:
         await nexus_tasks._NexusReminderAdapter().archive("5")
     assert cancel.await_count == int(cancels)
+
+
+def test_arcana_knows_a_deadline_removed_in_the_app():
+    ad = ArcanaReminderAdapter()
+    assert ad.deadline_removed(SimpleNamespace(deadline_dt=None))
+    assert not ad.deadline_removed(SimpleNamespace(deadline_dt=datetime.now(timezone.utc)))
