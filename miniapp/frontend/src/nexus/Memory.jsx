@@ -375,7 +375,7 @@ export function NxMemory({ s, openAdhd, openClientFromPeople }) {
                 disabled={busy}
                 onChange={(e) => fileFact(m, e.target.value)}
                 style={{ marginTop: 6, width: "100%", padding: "6px 8px", borderRadius: 10, fontSize: fs(12),
-                  background: "transparent", color: s.text, border: `1px solid ${s.tS}55` }}
+                  background: "rgba(var(--g), .55)", color: s.text, border: `1px solid ${s.tS}55` }}
               >
                 <option value="" disabled>Раздел не выбран</option>
                 {topics.data.topics.filter((t) => t.subject === (m.subject || "self")).map((t) => (

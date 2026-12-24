@@ -8,11 +8,12 @@ import { MAX_PIXELS, restMs } from './pace.js'
 import { DAY, NIGHT } from './palettes.js'
 import { drawPrecip, fitCanvas, makeFlakes } from './precip.js'
 import { createRenderer } from './renderer.js'
+import { drawWater } from './water.js'
 import { weatherVector } from './weather.js'
 
 const TRANSITION = 1900
 
-export function createSky({ sky, fx, disc, orb }, { night, scene, content, header, onNight }) {
+export function createSky({ sky, fx, sea, disc, orb }, { night, scene, content, header, onNight }) {
   const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches
   let current = scene
   let isNight = night
@@ -22,6 +23,8 @@ export function createSky({ sky, fx, disc, orb }, { night, scene, content, heade
   const cW = weatherVector(current.weather)
   const flakes = makeFlakes()
   const fxc = fx.getContext('2d')
+  const seac = sea.getContext('2d')
+  const water = { full: 1, strip: 1 }
 
   let width = 0, height = 0, quality = 1, slow = 0, fast = 0
   let dirty = true, last = 0, scrolledAt = 0, easing = false, precipOn = false, wasCovered = false
@@ -37,9 +40,10 @@ export function createSky({ sky, fx, disc, orb }, { night, scene, content, heade
   // measured on the canvas that draws the sea, not in `vh`: inside Telegram on Android the two differ
   const shore = () => {
     const box = sky.getBoundingClientRect()
-    const water = shoreAt(box.width, box.height) * box.height
-    document.documentElement.style.setProperty('--shore', `${Math.round(box.bottom - water)}px`)
-    document.documentElement.style.setProperty('--water', `${Math.round(water)}px`)
+    water.full = box.height
+    water.strip = shoreAt(box.width, box.height) * box.height
+    document.documentElement.style.setProperty('--shore', `${Math.round(box.bottom - water.strip)}px`)
+    document.documentElement.style.setProperty('--water', `${Math.round(water.strip)}px`)
   }
 
   const size = () => {
@@ -77,7 +81,7 @@ export function createSky({ sky, fx, disc, orb }, { night, scene, content, heade
     const key = [0, 1, 2, 3].map(rgb).join()
     if (key === fallbackKey) return
     fallbackKey = key
-    sky.style.visibility = 'hidden'
+    sky.style.visibility = sea.style.visibility = 'hidden'
     document.body.style.background = `linear-gradient(to top, ${rgb(0)} 0%, ${rgb(1)} 22%, ${rgb(2)} 58%, ${rgb(3)} 100%) fixed`
   }
 
@@ -182,8 +186,11 @@ export function createSky({ sky, fx, disc, orb }, { night, scene, content, heade
     dirty = false
     announce()
     if (!renderer.ready) { fallback(); next(); return }
-    if (fallbackKey) { fallbackKey = ''; sky.style.visibility = ''; document.body.style.background = '' }
-    renderer.draw({ time: calm ? 20 : (t / 1000) % 4000, p, orbit: o, weather: cW, day: cD, night: cN })
+    if (fallbackKey) { fallbackKey = ''; sky.style.visibility = sea.style.visibility = ''; document.body.style.background = '' }
+    const time = calm ? 20 : (t / 1000) % 4000
+    renderer.draw({ time, p, orbit: o, weather: cW, day: cD, night: cN })
+    // in the same task as the draw: the WebGL buffer is readable only until the frame is shown
+    if (seac) drawWater(seac, sky, { width, water, time })
     // the sky coarsens itself when frames are slow
     if (busy && dt > 0 && dt < 400) {
       if (dt > 21) {

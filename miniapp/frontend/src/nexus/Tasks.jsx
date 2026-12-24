@@ -1,6 +1,7 @@
 // Nexus: tasks tab.
 import { plain } from '../shell/logic.js'
 import { Icon } from '../shell/Brain.jsx'
+import { categoryIcon } from "./categoryIcons.js";
 import { useEffect, useState } from "react";
 import { useApi } from "../hooks/useApi";
 import { adaptTasks } from "../adapters";
@@ -15,6 +16,12 @@ import { Empty, ErrorBox, Pill, PrioDot } from "../ui/primitives.jsx";
 
 // Apple Календарь: отдельный фид только с задачами Nexus (уведомления на телефоне, ADR-0047).
 // Ссылка секретная: не показываем, не пишем в консоль и никуда не сохраняем — берём по тапу и сразу отдаём системе.
+// the category as a word with its icon, in the line under the name
+function CategoryMark({ name }) {
+  const I = categoryIcon(name);
+  return <span style={{ display: "inline-flex", alignItems: "center", gap: 5 }}><I size={fs(13)} weight="duotone" aria-hidden="true" />{name}</span>;
+}
+
 function AppleCalendarButton({ s }) {
   const [state, setState] = useState("idle"); // idle | busy | copied | error
   const fetchUrl = async () => (await apiGet("/api/booking/nexus-feed-url")).url;
@@ -100,6 +107,7 @@ export function NxTasks({ s, openTask, taskClosedSig }) {
                 </span>
               )}
               {t.rpt && <span>{t.rpt}</span>}
+              {t.cat && <CategoryMark name={plain(t.cat)} />}
               {t.status === "done" && <span>✓ сделано</span>}
               {t.status === "cancelled" && <span>✕ отменено</span>}
               {t.doneToday && t.status !== "done" && (
@@ -107,7 +115,6 @@ export function NxTasks({ s, openTask, taskClosedSig }) {
               )}
             </div>
           </div>
-          {t.cat && <div className="cat-badge">{plain(t.cat)}</div>}
           <PrioDot s={s} prio={t.prio} />
         </div>
       ))}
