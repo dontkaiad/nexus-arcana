@@ -509,3 +509,17 @@ test('shopping: the icon of a category stands on its header, and a name is edite
   await expect(thingRow(page, 'Молоко 2 л')).toHaveCount(0)
 })
 
+test('the title keeps the tails of its letters, and on the computer the groups stand in two columns until a thing is open', async ({ page }) => {
+  await openSectionByName(page, 'Покупки')
+  const columns = () => page.locator('.itemlist .groups').evaluate((el) => getComputedStyle(el).columnCount)
+  if (page.viewportSize().width < 1100) {
+    const [box, font] = await page.locator('.app-header h1 > span:not(.title-slot)').evaluate((el) => [el.getBoundingClientRect().height, parseFloat(getComputedStyle(el).fontSize)])
+    expect(box).toBeGreaterThanOrEqual(font * 1.25)
+    return
+  }
+  expect(await columns()).toBe('2')
+  await page.getByRole('button', { name: 'Открыть: Молоко' }).click()
+  await expect(page.locator('.split .panel')).toBeVisible()
+  expect(await columns()).toBe('1')
+})
+

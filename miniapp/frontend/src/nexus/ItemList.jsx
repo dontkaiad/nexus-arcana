@@ -86,7 +86,7 @@ export function ItemList({ items, kind, selected, onToggle, onOpen, onRename }) 
         </div>
       )}
       <section className="glass card">
-        {groups.map(([n, things]) => <Group key={n} name={n} things={things} row={row} />)}
+        {open.length > 0 && <div className="groups">{groups.map(([n, things]) => <Group key={n} name={n} things={things} row={row} />)}</div>}
         {!open.length && <p className="empty">{kind === 'buy' ? 'Всё куплено' : 'Здесь пусто'}</p>}
         {done.length > 0 && (
           <>
