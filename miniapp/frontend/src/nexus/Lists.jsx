@@ -1,4 +1,5 @@
 // Nexus: lists tab.
+import { useUndone } from "../data/undo.js";
 import { Icon } from "../shell/Brain.jsx";
 import { OutOfScroll } from "../ui/OutOfScroll.jsx";
 import React, { useEffect, useMemo, useRef, useState } from "react";
@@ -94,6 +95,7 @@ export function NxLists({ s, initialTab = "buy" }) {
   const [sitterPreview, setSitterPreview] = useState(false);  // «что видит ситтер»
   useEffect(() => { setOverrides({}); setSelectedChecklist(null); setShowDone(false); }, [tab]);
   useEffect(() => { setOverrides({}); }, [q]);
+  useUndone(() => setOverrides({}));
 
   const items = apiItems.map((x) => (x.id in overrides ? { ...x, done: overrides[x.id] } : x));
 

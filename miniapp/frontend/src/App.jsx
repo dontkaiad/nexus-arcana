@@ -1,3 +1,4 @@
+import { useUndone } from "./data/undo.js";
 import './newdesign.css'
 import './shell/shell.css'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -155,6 +156,7 @@ function AppShell() {
   const today = day?.date;
   const snoozed = later.day === today ? later.keys : readSnoozed(today);
   const [gone, setGone] = useState([]);          // answered in this visit
+  useUndone(() => setGone([]));
   const cards = (day?.waiting || []).filter((c) => !gone.includes(c.key) && !snoozed.includes(c.key));
 
   const answer = async (card, action) => {
@@ -346,7 +348,7 @@ function AppShell() {
               ) : toTake ? (
                 <section className="glass card plan" aria-label="Можно взять">
                   <div className="top"><h2>Можно взять</h2></div>
-                  <Undated items={undated} onTake={take} />
+                  <Undated items={undated} onTake={take} onOpen={openPlanItem} />
                 </section>
               ) : waiting}
             </div>}

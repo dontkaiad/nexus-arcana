@@ -218,3 +218,25 @@ def get_user_task_streaks(user_id: int) -> list[dict]:
         }
         for r in rows
     ]
+
+
+def snapshot_task_streak(user_id: int, task_id: str) -> dict:
+    """The row of one task's streak, {} when there is none."""
+    con = sqlite3.connect(_DB_PATH)
+    try:
+        cur = con.execute("SELECT * FROM task_streaks WHERE user_id = ? AND task_id = ?", (user_id, task_id))
+        row = cur.fetchone()
+        return dict(zip([c[0] for c in cur.description], row)) if row else {}
+    finally:
+        con.close()
+
+
+def restore_task_streak(user_id: int, task_id: str, row: dict) -> None:
+    con = sqlite3.connect(_DB_PATH)
+    try:
+        con.execute("DELETE FROM task_streaks WHERE user_id = ? AND task_id = ?", (user_id, task_id))
+        if row:
+            con.execute(f"INSERT INTO task_streaks ({', '.join(row)}) VALUES ({', '.join('?' * len(row))})", list(row.values()))
+        con.commit()
+    finally:
+        con.close()

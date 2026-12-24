@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, Optional
 
@@ -320,6 +321,36 @@ async def parse_reply(page_type: str, reply_text: str, tz_offset: int = 3) -> Di
     data = _parse_json_safe(raw) or {}
     # Убрать null/пустые
     return {k: v for k, v in data.items() if v not in (None, "", [])}
+
+
+_CLEAR_DATE = re.compile(r"^\s*(убери\s+(?:дату|срок)|сними\s+(?:дату|срок)|без\s+(?:даты|срока))\s*[.!]*\s*$", re.I)
+
+
+def asks_to_clear_date(text: str) -> bool:
+    """«убери дату» / «без даты» — a rule, no model call (#512). The whole reply, not a phrase inside a longer one."""
+    return bool(_CLEAR_DATE.match(text or ""))
+
+
+async def clear_dates(page_type: str, page_id: str) -> str:
+    """Drop the deadline and the reminder of a task or a work. → 'cleared' | 'repeating' | 'missing'."""
+    if page_type == "task":
+        from nexus.repos.pg_tasks_repo import PgTasksRepo
+        repo = PgTasksRepo()
+        item = await repo.retrieve_page(page_id)
+        if not item:
+            return "missing"
+        if (item.repeat_time or "").strip() or item.repeat not in ("Нет", "", None):
+            return "repeating"
+        await repo.set_props(page_id, {"Дедлайн": {"date": None}, "Напоминание": {"date": None}})
+        return "cleared"
+    from arcana.repos.pg_works_repo import PgWorksRepo
+    repo = PgWorksRepo()
+    item = await repo.find_by_id(page_id)
+    if not item:
+        return "missing"
+    if (item.repeat or "Нет") != "Нет":
+        return "repeating"
+    return "cleared" if await repo.clear_dates(page_id) else "missing"
 
 
 async def merge_task_when_updates(

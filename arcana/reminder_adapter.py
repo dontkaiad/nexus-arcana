@@ -42,6 +42,9 @@ class ArcanaReminderAdapter(ReminderAdapter):
     ask_reminder = "Сделано?"
     ask_deadline = "Сделала?"
 
+    def is_cleared(self, raw) -> bool:
+        return not (raw.reminder_dt or raw.deadline_dt)
+
     async def get(self, item_id: str):
         return await _repo().find_by_id(item_id)
 

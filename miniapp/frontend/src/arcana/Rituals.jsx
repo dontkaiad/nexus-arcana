@@ -1,4 +1,5 @@
 // Arcana: rituals tab, inventory and purchases.
+import { useUndone } from "../data/undo.js";
 import { OutOfScroll } from "../ui/OutOfScroll.jsx";
 import { useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -42,6 +43,7 @@ function ArArcanaPurchases({ s }) {
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
   const [over, setOver] = useState({});
+  useUndone(() => setOver({}));
 
   const items = (data?.items || []).map((x) => (x.id in over ? { ...x, done: over[x.id] } : x));
   const active = items.filter((x) => !x.done);

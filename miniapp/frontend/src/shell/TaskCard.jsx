@@ -1,4 +1,5 @@
 // A thing of the day, edited by tiles: day, time, section, priority. A press is saved at once; the rest lives under «Ещё».
+import { useUndone } from '../data/undo.js'
 import { useState } from 'react'
 import { useApi } from '../hooks/useApi'
 import { adaptLists } from '../adapters'
@@ -43,6 +44,7 @@ export function TaskCard({ s, type, payload, item, today, planTimes, dayPath, on
   const [changed, setChanged] = useState({})
   const [more, setMore] = useState(false)
   const [ticked, setTicked] = useState([])
+  useUndone(() => { setChanged({}); setTicked([]) })
   const task = { ...base, ...changed }
   const isWork = type === 'work'
   const closed = task.status === 'done' || task.status === 'cancelled'
@@ -59,7 +61,9 @@ export function TaskCard({ s, type, payload, item, today, planTimes, dayPath, on
     const body = {}
     if ('cat' in fields) body.cat = fields.cat
     if ('prio' in fields) body.prio = fields.prio
-    if ('date' in fields || 'time' in fields) {
+    if (fields.date === '') {
+      body.no_date = true
+    } else if ('date' in fields || 'time' in fields) {
       body.date = next.date || today
       if (next.time) body.deadline_time = next.time
       // a task with a reminder is reminded at its new moment
@@ -83,7 +87,8 @@ export function TaskCard({ s, type, payload, item, today, planTimes, dayPath, on
   const categories = (cats?.categories || []).map((c) => [c, plain(c)])
   return (
     <div className="task-card">
-      <Row label="День" options={dayChoices(today)} value={task.date} onPick={(date) => save({ date })} />
+      <Row label="День" options={task.repeat ? dayChoices(today) : [...dayChoices(today), ['', 'Без даты']]} value={task.date}
+        onPick={(date) => save(date ? { date } : { date: '', time: '' })} />
       {task.repeat
         ? <p><small>Повторяется, время меняется в «Ещё»</small></p>
         : <Row label="Время" options={timeChoices(planTimes, task.time).map((t) => [t, t])} value={task.time} onPick={(time) => save({ time })} />}

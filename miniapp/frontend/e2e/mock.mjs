@@ -52,6 +52,13 @@ const people = [['Маша', 'любит пионы'], ['Тимур', 'не ес
 export async function mockApi(page, data = makeData(), rules = {}) {
   const calls = []
   let id = 100
+  // the server's one slot for «Отменить»: the newest action replaces the older
+  let undo = null
+  const keep = (answer) => {
+    const before = structuredClone(data)
+    undo = { token: `undo-token-${++id}`, back: () => Object.assign(data, before) }
+    return { ...answer, undo: undo.token }
+  }
   await page.route('**/api/**', async (route) => {
     const req = route.request()
     const url = new URL(req.url())
@@ -79,14 +86,21 @@ export async function mockApi(page, data = makeData(), rules = {}) {
     if (path === '/api/memory' && method === 'GET') return json({ items: [], categories: [] })
     if (path === '/api/lists') return json({ type: url.searchParams.get('type'), items: ['Корм котам', 'Молоко', 'Лампочка E14', 'Скотч'].map((name, i) => ({ id: String(i), name, cat: {}, done: false, status: 'Not started' })), summary: {} })
 
+    if (path === '/api/undo') {
+      if (!undo || body.token !== undo.token) return route.fulfill({ status: 409, json: {} })
+      undo.back()
+      return json({ ok: true })
+    }
+
     let m = path.match(/^\/api\/(tasks|arcana\/works)\/([^/]+)\/(done|reopen)$/)
     if (m && method === 'POST') {
+      const answer = keep({ ok: true })
       for (const mode2 of ['nexus', 'arcana']) {
         const item = data[mode2].plan.find((x) => x.id === m[2])
         if (item) item.done = m[3] === 'done'
       }
       if (m[3] === 'done') data.nexus.streak = { current: 18, today: true }
-      return json({ ok: true })
+      return json(answer)
     }
     m = path.match(/^\/api\/lists\/([^/]+)\/done$/)
     if (m) {
@@ -107,13 +121,19 @@ export async function mockApi(page, data = makeData(), rules = {}) {
     if (path === '/api/arcana/sessions') return json({ sessions: [['Три карты на работу', 'Марина'], ['Расклад на месяц', 'Личный'], ['Да или нет', 'Олег']].map(([title, client], i) => ({ slug: `s${i}`, id: String(i), ru_title: title, client, first_date: '2026-12-21', status: 'wait' })) })
     m = path.match(/^\/api\/(tasks|arcana\/works)\/([^/]+)\/edit$/)
     if (m && method === 'POST') {
+      const answer = keep({ ok: true })
+      const taken = body.date === data.nexus.date && (data.nexus.undated || []).find((x) => x.id === m[2])
+      if (taken) {
+        data.nexus.undated = data.nexus.undated.filter((x) => x.id !== m[2])
+        data.nexus.plan = [...data.nexus.plan, { ...taken, date: body.date, time: '', done: false, subtasks: [] }]
+      }
       for (const x of [...data.nexus.plan, ...data.arcana.plan]) {
         if (x.id !== m[2]) continue
         if (body.deadline_time) x.time = body.deadline_time
         if (body.prio) x.prio = body.prio
         if (body.cat) x.cat = body.cat
       }
-      return json({ ok: true })
+      return json(answer)
     }
     if (path === '/api/categories') return json({ categories: url.searchParams.get('type') === 'work' ? ['🃏 Расклад', '✨ Ритуал'] : ['🏠 Быт', '🐾 Коты'] })
     return method === 'GET' ? route.fulfill({ status: 404, json: {} }) : json({ ok: true })

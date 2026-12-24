@@ -135,6 +135,9 @@
   background: rgba(60,10,10,.92); color: #fff; font-weight: 600; font-size: 15px; }
 .app-shell-root .toast button { font: inherit; color: #fff; border: 0; cursor: pointer; min-width: 40px; min-height: 40px; padding: 0 10px; border-radius: 12px; background: rgba(255,255,255,.16); }
 
+.toast.calm { background: rgba(14,40,42,.94); }
+.app-shell-root .toast.calm button:not([aria-label]) { background: #fff; color: #0e282a; }
+
 /* ── the golden card ── */
 .streak-veil { position: fixed; inset: 0; z-index: 40; display: grid; place-items: center; padding: 24px; background: rgba(4,34,38,.78); }
 .streak-veil .streak-gold { position: relative; overflow: hidden; isolation: isolate; display: flex; flex-direction: column; justify-content: flex-end;
@@ -249,8 +252,9 @@
 
 /* ── the empty day ── */
 .app-shell .plan .empty { padding: 6px 0 10px; color: var(--soft); }
-.app-shell button.take { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 52px; padding: 8px 0; border-top: 1px solid var(--line); }
-.take .grow { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.app-shell .take { display: flex; align-items: center; gap: 14px; border-top: 1px solid var(--line); }
+.app-shell .take .grow { flex: 1; min-width: 0; min-height: 52px; padding: 8px 0; display: flex; flex-direction: column; justify-content: center; text-align: left; }
 .take b { font-weight: 600; }
 .take small { font-size: 14px; color: var(--soft); }
-.take i { width: 30px; height: 30px; flex: none; display: grid; place-items: center; border-radius: 15px; border: 2px solid var(--acc); color: var(--acc); font-style: normal; font-size: 19px; }
+.app-shell .take .plus { width: 48px; height: 48px; flex: none; display: grid; place-items: center; }
+.take i { width: 30px; height: 30px; display: grid; place-items: center; border-radius: 15px; border: 2px solid var(--acc); color: var(--acc); font-style: normal; font-size: 19px; }

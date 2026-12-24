@@ -17,6 +17,8 @@ from sqlalchemy import and_, select, text
 
 from core.repos.lists_table import arcana_inventory, nexus_lists
 
+from core.repos import row_snapshot
+
 logger = logging.getLogger("core.pg_nexus_lists_repo")
 
 # ── Notion ↔ PG value mappings ────────────────────────────────────────────────
@@ -658,6 +660,12 @@ class PgNexusListsRepo:
     async def update(self, item_id: str, **fields) -> bool:
         return await asyncio.to_thread(_nl_update_sync, item_id, **fields)
 
+    async def snapshot(self, item_id: str) -> Optional[dict]:
+        return await asyncio.to_thread(row_snapshot.take, _get_engine(), nexus_lists, item_id)
+
+    async def restore(self, item_id: str, values: dict) -> None:
+        await asyncio.to_thread(row_snapshot.put, _get_engine(), nexus_lists, item_id, values)
+
     async def update_status(self, item_id: str, status: str) -> bool:
         return await self.update(item_id, status=_pg_status(status))
 
@@ -749,6 +757,12 @@ class PgArcanaInventoryRepo:
 
     async def update(self, item_id: str, **fields) -> bool:
         return await asyncio.to_thread(_ai_update_sync, item_id, **fields)
+
+    async def snapshot(self, item_id: str) -> Optional[dict]:
+        return await asyncio.to_thread(row_snapshot.take, _get_engine(), arcana_inventory, item_id)
+
+    async def restore(self, item_id: str, values: dict) -> None:
+        await asyncio.to_thread(row_snapshot.put, _get_engine(), arcana_inventory, item_id, values)
 
     async def update_status(self, item_id: str, status: str) -> bool:
         return await self.update(item_id, status=_pg_status(status))

@@ -73,6 +73,7 @@ async function _mutate(method, path, body, opts = {}) {
   try {
     const answer = await _raw(method, path, { body, idempotencyKey: opts.idempotencyKey })
     watchers.forEach((f) => f())
+    if (answer?.undo) undoables.forEach((f) => f(answer.undo))
     return answer
   } catch (e) {
     if (isNetworkError(e) && eligible) {
@@ -86,6 +87,8 @@ async function _mutate(method, path, body, opts = {}) {
 // who wants to know that the server has taken a change
 const watchers = new Set()
 export const onChanged = (f) => { watchers.add(f); return () => watchers.delete(f) }
+const undoables = new Set()
+export const onUndoable = (f) => { undoables.add(f); return () => undoables.delete(f) }
 
 // ── Публичный API ───────────────────────────────────────────────────────────
 
