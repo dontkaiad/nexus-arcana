@@ -263,3 +263,4 @@ import_data/
 agentbus/
 miniapp/frontend/test-results/
 miniapp/frontend/playwright-report/
+data/agent_eval_spend.json

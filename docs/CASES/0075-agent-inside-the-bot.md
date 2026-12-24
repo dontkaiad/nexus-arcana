@@ -202,6 +202,16 @@ money. Those are the second version, with a confirmation by risk.
   the thing had last time, else «Прочее».
 - Without a model the thought goes the old way; section 8's «Разобрать 5 мыслей?» is not built.
 
+## What step C3 prepared (25 December 2026)
+
+`evals/agent_eval.py` over 151 invented cases (`evals/agent_cases.py`, 27 bare links), each with the outcome written by hand.
+The agent reads an invented world instead of the database; instructions, map, tools and loop are the real ones. No run has
+been made. The first request of a case is 1 857–1 934 tokens (`count_tokens`); with 3 calls assumed for a question and 150
+output tokens a call, one run is about **$0.05 on Haiku 5.5 and $1.09 on Sonnet 5.5**. A run needs `--run`, `--ceiling` and
+`--month-spent`, stops before its ceiling, and refuses to pass the month's $8.
+
+Measured by code: lost, harm, right place, needless questions; an answer only by words that must or must not be in it.
+
 ## Considered
 
 - **More rules and examples in the classifier.** Each new way to say a thing needs a new rule, and they already argue. This is how it got here.
