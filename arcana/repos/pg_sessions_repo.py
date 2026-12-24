@@ -324,6 +324,15 @@ class PgSessionsRepo:
             rows = conn.execute(stmt).fetchall()
         return [_row_to_triplet(r) for r in rows]
 
+    def _list_all_owners_sync(self) -> List[TripletEntry]:
+        with get_engine().connect() as conn:
+            rows = conn.execute(_select_sessions()).fetchall()
+        return [_row_to_triplet(r) for r in rows]
+
+    async def list_all_owners(self) -> List[TripletEntry]:
+        """Every owner's spreads: for a maintenance job that rebuilds an index, never for a reply to somebody."""
+        return await asyncio.to_thread(self._list_all_owners_sync)
+
     def _search_sync(
         self,
         keywords: List[str],

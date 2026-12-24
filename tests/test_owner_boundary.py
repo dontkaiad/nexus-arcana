@@ -105,7 +105,10 @@ def ids():
         theirs = seed(conn, THEIRS, MARK)
         theirs["booking_token"] = f"SECRET-BOOKING-TOKEN-{MARK}"
     invalidate_cache()
-    yield theirs
+    # the other owner comes first among the allowed accounts: a route that takes «the first owner» instead of the caller shows it
+    with patch.object(config, "allowed_ids", [770000000 + ord(MARK), MINE_TG]), \
+         patch("miniapp.backend.routes.booking._owner_uid_cache", None):
+        yield theirs
     with get_engine().begin() as conn:
         _wipe(conn, (MINE, THEIRS))
     invalidate_cache()
@@ -116,6 +119,13 @@ def mine():
     app.dependency_overrides[current_user_id] = lambda: MINE_TG
     yield TestClient(app, raise_server_exceptions=False)
     app.dependency_overrides.pop(current_user_id, None)
+
+
+@pytest.mark.parametrize("path", ["/api/booking/calendar", "/api/booking/requests?status=all", "/api/booking/history"])
+def test_the_owner_side_of_booking_is_the_callers_not_the_first_owners(ids, mine, path):
+    with patch("miniapp.backend.routes.booking.verify_init_data", return_value=MINE_TG):
+        got = mine.get(path, headers={"X-Telegram-Init-Data": "x"})
+    assert got.status_code == 200 and MARK not in got.text
 
 
 def test_every_route_signs_the_caller_in_or_says_why_not():

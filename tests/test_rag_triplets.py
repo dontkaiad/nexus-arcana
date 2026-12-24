@@ -239,7 +239,7 @@ async def test_backfill_uses_batch(monkeypatch):
         )
         for i in (1, 2, 3)
     ]
-    monkeypatch.setattr(bf.PgSessionsRepo, "list_all", AsyncMock(return_value=rows))
+    monkeypatch.setattr(bf.PgSessionsRepo, "list_all_owners", AsyncMock(return_value=rows))
     seen = {}
     monkeypatch.setattr(
         bf, "index_triplets_batch",

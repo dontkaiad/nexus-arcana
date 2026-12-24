@@ -229,7 +229,8 @@ async def booking_calendar(
 ) -> dict:
     """Role-aware events for the month grid.
     guest → {start,end} only · friend → +kind (nexus/arcana/…) · admin → +title."""
-    uid = await _owner_user_id()
+    # the site shows its owner's busy time to everyone; an admin sees their own calendar, with the titles
+    uid = await _caller_uid(p.tg_id) if p.role == "admin" else await _owner_user_id()
     if not uid:
         return {"role": p.role, "events": []}
     now = datetime.now(_UTC)
@@ -511,10 +512,10 @@ async def booking_requests(
     status: str = Query("open"),
     tg_id: int = Depends(current_user_id),
 ) -> dict:
-    uid = await _owner_user_id()
+    uid = await _caller_uid(tg_id)
     statuses = {"open": ("pending", "confirmed"), "pending": ("pending",),
                "all": None}.get(status, ("pending", "confirmed"))
-    items = await list_bookings(uid or "", statuses=statuses, upcoming_only=True)
+    items = await list_bookings(uid, statuses=statuses, upcoming_only=True)
     return {"requests": [_booking_view(b) for b in items]}
 
 

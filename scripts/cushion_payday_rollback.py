@@ -42,14 +42,18 @@ def period_of(note: str, created: date, payday: int) -> "tuple[date, date]":
     return day(year, month), following - timedelta(days=1)
 
 
-async def run(payday: int, apply: bool = False, ids: "set[int] | None" = None) -> "list[str]":
+async def run(payday: "int | None", apply: bool = False, ids: "set[int] | None" = None) -> "list[str]":
     credits = await _cushion_repo.list_auto_entries("payday_auto")
     if ids is not None:
         credits = [c for c in credits if c.id in ids]
     out = [f"автоматических начислений: {len(credits)}"]
     balances: "dict[str, list[float]]" = {}                # owner → [now, after the rollback]
     for c in credits:
-        start, end = period_of(c.note, c.created_at.date(), payday)
+        own = payday
+        if own is None:                                    # the payday is a setting of the owner of the credit
+            from nexus.handlers.finance import _get_payday
+            own = await _get_payday(c.user_id)
+        start, end = period_of(c.note, c.created_at.date(), own)
         records = await _finance_repo.query_records(
             type_="💸 Расход", date_from=start.isoformat(), date_to=end.isoformat(), page_size=500,
             user_id=c.user_id)
@@ -81,8 +85,7 @@ async def run(payday: int, apply: bool = False, ids: "set[int] | None" = None) -
 
 
 async def _main(apply: bool, ids: "set[int] | None") -> None:
-    from nexus.handlers.finance import _get_payday
-    for line in await run(await _get_payday(), apply, ids):
+    for line in await run(None, apply, ids):
         print(line)
 
 
