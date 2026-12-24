@@ -216,6 +216,28 @@ async def notify_booking_log(text: str, *, timeout: Optional[float] = None) -> b
     return await notify_log_group(format_event("zarya", "📅", "booking", text), config.log_thread_booking, **extra)
 
 
+# Строка аудита букинга уходит в фоне (#383): sendMessage в топик часто висит до ReadTimeout, и пока его ждали,
+# ждал и ответ API. Таймаут длиннее обычного, повторов нет (после ReadTimeout сообщение могло уже уйти). Ссылка на
+# задачу живёт в множестве: event loop держит задачи слабо.
+_BOOKING_LOG_TIMEOUT = 20.0
+_LOG_TASKS: "set[asyncio.Task]" = set()
+
+
+async def _send_booking_log(text: str) -> None:
+    """Фоновая отправка строки аудита; ничего не бросает, в лог только класс ошибки."""
+    try:
+        await notify_booking_log(text, timeout=_BOOKING_LOG_TIMEOUT)
+    except Exception as e:  # noqa: BLE001
+        logger.warning("owner log-topic notify failed (%s)", type(e).__name__)
+
+
+def notify_booking_log_background(text: str) -> None:
+    """Поставить строку аудита в отправку и сразу вернуться. Нужен работающий event loop."""
+    task = asyncio.create_task(_send_booking_log(text))
+    _LOG_TASKS.add(task)
+    task.add_done_callback(_LOG_TASKS.discard)
+
+
 async def notify_atelier_log(text: str, *, silent: bool = False) -> bool:
     """Route «atelier» → the Atelier topic (`TG_LOG_THREAD_ATELIER`). Without a topic number the message is
     dropped with a warning: sending it anyway would land in General. Never raises."""

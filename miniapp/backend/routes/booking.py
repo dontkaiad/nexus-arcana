@@ -412,7 +412,7 @@ async def booking_book(body: BookBody, p: Principal = Depends(booking_principal)
         )
 
     try:
-        from core.bot_notify import notify_booking_log, notify_user
+        from core.bot_notify import notify_booking_log_background, notify_user
         from core.config import config
         when = start.astimezone(timezone(timedelta(hours=3))).strftime("%d.%m %H:%M")
         if status == "confirmed":
@@ -426,7 +426,7 @@ async def booking_book(body: BookBody, p: Principal = Depends(booking_principal)
                 f"Подтверди: <code>POST /api/booking/requests/{b.id}/confirm</code>"
                 + (f"\n💬 {body.note}" if body.note else "")
             )
-        await notify_booking_log(owner_text)
+        notify_booking_log_background(owner_text)
         # #238: раньше веб-бронь шла ТОЛЬКО в лог-топик — Кай видела запись
         # только в логах, ни разу лично. Теперь дублируем личкой каждому
         # owner tg_id, как это уже делает бот-флоу Зари (_notify_owner).
@@ -541,9 +541,9 @@ async def _decide(booking_id: int, new_status: str) -> dict:
     except Exception as e:  # noqa: BLE001
         logger.warning("decide link/unlink failed: %s", e)
     try:
-        from core.bot_notify import notify_booking_log
+        from core.bot_notify import notify_booking_log_background
         verb = {"confirmed": "подтверждена", "declined": "отклонена"}.get(new_status, "отменена")
-        await notify_booking_log(f"🃏 Заявка #{b.id} ({b.requester_name}) — {verb}")
+        notify_booking_log_background(f"🃏 Заявка #{b.id} ({b.requester_name}) — {verb}")
     except Exception as e:
         logger.warning("decide notify failed: %s", e)
     return _booking_view(b, zarya_dm_sent=zarya_dm_sent)
