@@ -83,14 +83,14 @@ measurement; caching is **not** counted. Assumed: instructions and tools 5 500 t
 
 | | Haiku 5.5 | Haiku 4.5 | Sonnet 5.5 |
 |---|---|---|---|
-| Place a thought, 1 call | $0.0009 | $0.0085 | $0.017 |
+| Place a thought, 1 call | $0.0008 | $0.0085 | $0.017 |
 | Answer, 3 calls | $0.0030 | $0.030 | $0.060 |
-| Month, 40 thoughts a day, one in five a question | **$1.6** | $15 | $31 |
+| Month, 40 thoughts a day, one in five a question | **$1.5** | $15 | $31 |
 
 Today one phrase that reaches the classifier (Haiku 4.5, 14 000 tokens, cache usually cold) costs about $0.018, twenty times more than placing
 a thought. The real numbers are in `llm_call_log` and are put here before the switch.
 
-**To build:** 150 invented cases. A run is about $0.2 on Haiku 5.5 and $3.9 on Sonnet 5.5. Fifteen runs on Haiku and one on Sonnet as a
+**To build:** 150 invented cases. A run is about $0.2 on Haiku 5.5 and $3.8 on Sonnet 5.5. Fifteen runs on Haiku and one on Sonnet as a
 ceiling: **$7**. Two weeks beside the old way: about $1.
 
 **Brakes:** a monthly limit in code, $5 by default, a warning at 80 %; a daily one, $0.5; 4 calls and 20 000 input tokens per thought; a
