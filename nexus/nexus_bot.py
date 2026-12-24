@@ -1634,18 +1634,9 @@ async def main() -> None:
         logger.error("Failed to start miniapp FastAPI: %s", e)
 
     from nexus.handlers.tasks import restore_reminders_on_startup
-    from nexus.handlers.notes import send_notes_digest_all
     from apscheduler.triggers.cron import CronTrigger
     from nexus.handlers.tasks import _scheduler as nexus_scheduler
-    # Дайджест заметок за неделю: каждое воскресенье в 09:00 UTC (12:00 МСК)
     if nexus_scheduler:
-        nexus_scheduler.add_job(
-            send_notes_digest_all,
-            args=[bot],
-            trigger=CronTrigger(day_of_week="sun", hour=9, minute=0),
-            id="notes_reminder_weekly",
-            replace_existing=True,
-        )
         # Ателье: курс ЦБ раз в сутки 05:00 UTC (08:00 МСК) и сразу при старте
         from core.obraz_rates import daily_job as obraz_rates_job
         nexus_scheduler.add_job(
@@ -1657,29 +1648,11 @@ async def main() -> None:
             replace_existing=True,
         )
         # 🗒️ Списки: клон повторяющихся покупок — ежедневно 00:00 UTC (03:00 МСК)
-        from core.list_manager import clone_recurring, check_expiry
+        from core.list_manager import clone_recurring
         nexus_scheduler.add_job(
             clone_recurring,
             trigger=CronTrigger(hour=0, minute=0),
             id="list_recurring",
-            replace_existing=True,
-        )
-        # 🗒️ Списки: проверка сроков годности — ежедневно 07:05 UTC (10:05 МСК)
-        nexus_scheduler.add_job(
-            check_expiry,
-            args=[bot, 3],
-            trigger=CronTrigger(hour=7, minute=5),
-            id="list_expiry",
-            replace_existing=True,
-        )
-        # 🗓 Инвентарь: раз в месяц (1-го, 07:20 UTC = 10:20 МСК) — что выкинуть
-        # (просрочено) и что скоро испортится; нечего сказать — молчим.
-        from core.list_manager import monthly_expiry_digest
-        nexus_scheduler.add_job(
-            monthly_expiry_digest,
-            args=[bot, 3],
-            trigger=CronTrigger(day=1, hour=7, minute=20),
-            id="list_expiry_monthly",
             replace_existing=True,
         )
         # 🎂 Дни рождения: задача «Поздравить» + пуш день в день — 07:00 UTC (10:00 МСК), только на BIRTHDAY_PUSH_TG_ID

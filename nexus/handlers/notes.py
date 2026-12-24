@@ -277,48 +277,6 @@ _ADHD_TIPS = [
 ]
 
 
-async def send_notes_digest(bot, user_tg_id: int, user_id: str) -> None:
-    """Напоминание о неразобранных заметках (>7 дней)."""
-    notes_list = await _repo.find_older_than_days(user_id=user_id, days=7)
-    if not notes_list:
-        return
-
-    n = len(notes_list)
-    tip = random.choice(_ADHD_TIPS)
-    text = (
-        f"📝 Дайджест заметок за неделю\n\n"
-        f"У тебя {n} не разобранных заметок\n\n{tip}\n\n"
-        f"Если хочешь разобрать сейчас — /notes"
-    )
-    try:
-        await bot.send_message(user_tg_id, text)
-    except Exception as e:
-        logger.error("send_notes_digest: send error tg_id=%s: %s", user_tg_id, e)
-
-
-async def send_notes_digest_all(bot) -> None:
-    """Отправить дайджест заметок пользователям с permissions.nexus."""
-    from core.config import config
-    from core.user_manager import get_user
-
-    seen: set = set()
-    for tg_id in config.allowed_ids:
-        if tg_id in seen:
-            continue
-        seen.add(tg_id)
-        try:
-            user_data = await get_user(tg_id)
-            if not user_data:
-                continue
-            if not user_data.get("permissions", {}).get("nexus", False):
-                logger.info("send_notes_digest_all: skip tg_id=%s (no nexus permission)", tg_id)
-                continue
-            user_id = user_data.get("user_id", "")
-            await send_notes_digest(bot, tg_id, user_id)
-        except Exception as e:
-            logger.error("send_notes_digest_all: tg_id=%s error: %s", tg_id, e)
-
-
 async def handle_note_search(
     message: Message,
     data,  # dict с "query" или строка (legacy)

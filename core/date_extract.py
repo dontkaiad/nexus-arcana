@@ -102,6 +102,15 @@ MONTHS = {
 _MONTH_ALT = "|".join(MONTHS)
 
 _WHEN_REL_RE = REL_TIME_RE
+
+
+def day_words(day, today) -> str:
+    """Дата словами: «сегодня», «завтра», «вчера», «19 декабря»; другой год называется."""
+    near = {0: "сегодня", 1: "завтра", -1: "вчера"}.get((day - today).days)
+    if near:
+        return near
+    month = next(name for name, number in MONTHS.items() if number == day.month)
+    return f"{day.day} {month}" + ("" if day.year == today.year else f" {day.year}")
 _WHEN_MONTH_DATE_RE = _re.compile(rf"\b(\d{{1,2}})\s+({_MONTH_ALT})\b", _re.IGNORECASE)
 _WHEN_DAY_NUM_RE = _re.compile(r"\b(\d{1,2})(?:\s*-?\s*(?:го|е|ое))?\s+числ\w*", _re.IGNORECASE)
 _WHEN_HHMM_RE = _re.compile(r"(?<![\d:])(?:в\s+)?([01]?\d|2[0-3]):([0-5]\d)(?![\d:])", _re.IGNORECASE)

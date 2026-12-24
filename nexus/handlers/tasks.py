@@ -4007,6 +4007,15 @@ async def _build_today_digest(uid: int, user_id: str = "", greeting: str = "") -
             for it in today_tasks:
                 lines.append(_fmt(it))
 
+    try:
+        from core.list_manager import expiry_lines
+        expiring = await expiry_lines(datetime.now(user_tz).date())
+        if expiring:
+            lines.append("\n<b>📦 СРОКИ ГОДНОСТИ</b>")
+            lines.extend(expiring)
+    except Exception as e:
+        logger.warning("_build_today_digest expiry error: %s", type(e).__name__)
+
     if streak_line:
         lines.append(f"\n{streak_line}")
     if budget_line:

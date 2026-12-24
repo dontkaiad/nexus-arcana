@@ -15,6 +15,7 @@ import time
 from datetime import datetime, timezone, timedelta
 from typing import Optional
 
+from core.date_extract import day_words
 from core.config import config
 from core.repos.finance_repo import _repo as _fin_repo
 
@@ -832,104 +833,34 @@ async def get_list_summary(
     }
 
 
-def build_expiry_digest(items, today, horizon_days: int = 30) -> str:
-    """Текст ежемесячного итога по срокам годности или "" если сказать нечего.
+_EXPIRY_SHOWN = 10
 
-    items — ListItem'ы инвентаря с expires_at. Просроченные → «выкинуть»,
-    истекающие в ближайшие horizon_days → «использовать». Остальное молчим."""
+
+def build_expiry_lines(items, today) -> list:
+    """Строки для «Мой день»: что в инвентаре просрочено и что пора использовать (за remind_days, по умолчанию 7)."""
     import html
     from datetime import date as date_type
 
-    expired, soon = [], []
+    due = []
     for it in items:
         try:
-            d = date_type.fromisoformat((it.expires_at or "")[:10])
+            day = date_type.fromisoformat((it.expires_at or "")[:10])
         except ValueError:
             continue
-        if d < today:
-            expired.append((d, it))
-        elif (d - today).days <= horizon_days:
-            soon.append((d, it))
-    if not expired and not soon:
-        return ""
-
-    def _qty(it) -> str:
-        return f" × {int(it.quantity)}" if it.quantity and it.quantity != 1 else ""
-
-    lines = ["🗓 <b>Сроки годности — ежемесячная проверка</b>"]
-    if expired:
-        lines.append("\n🗑 <b>Пора выкинуть (просрочено):</b>")
-        for d, it in sorted(expired, key=lambda x: x[0]):
-            lines.append(f"  • {html.escape(it.name)}{_qty(it)} — с {d.isoformat()}")
-    if soon:
-        lines.append(f"\n⏳ <b>Скоро испортится (до {horizon_days} дн.):</b>")
-        for d, it in sorted(soon, key=lambda x: x[0]):
-            lines.append(
-                f"  • {html.escape(it.name)}{_qty(it)} — до {d.isoformat()} (через {(d - today).days} дн.)"
-            )
-    return "\n".join(lines)
+        if (day - today).days <= (int(it.remind_days or 0) or 7):
+            due.append((day, it))
+    due.sort(key=lambda pair: pair[0])
+    lines = []
+    for day, it in due[:_EXPIRY_SHOWN]:
+        when = f"просрочено, срок был {day_words(day, today)}" if day < today else f"годен до: {day_words(day, today)}"
+        lines.append(f"  • {html.escape(it.name)}: {when}")
+    if len(due) > _EXPIRY_SHOWN:
+        lines.append(f"  и ещё {len(due) - _EXPIRY_SHOWN}")
+    return lines
 
 
-async def monthly_expiry_digest(bot, user_tz_offset: int = 3) -> int:
-    """Cron раз в месяц: пройтись по ВСЕМУ инвентарю Nexus со сроком годности и
-    написать, что выкинуть и что скоро испортится. Ничего такого нет → молчим.
-    Возвращает число отправленных сообщений."""
-    today = datetime.now(timezone(timedelta(hours=user_tz_offset))).date()
-    items = await _nexus_repo.get_expiry_due(today)
-    text = build_expiry_digest(items, today)
-    if not text:
-        return 0
-    sent = 0
-    for tg_id in config.allowed_ids:
-        try:
-            await bot.send_message(tg_id, text, parse_mode="HTML")
-            sent += 1
-        except Exception as e:
-            logger.error("monthly_expiry_digest: send error to %s: %s", tg_id, e)
-    return sent
+async def expiry_lines(today) -> list:
+    """Сроки годности обоих инвентарей. Отдельных сообщений о сроках бот не шлёт (#492)."""
+    items = list(await _nexus_repo.get_expiry_due(today)) + list(await _arcana_repo.get_expiry_due(today))
+    return build_expiry_lines(items, today)
 
-
-async def check_expiry(bot, user_tz_offset: int = 3) -> int:
-    """Cron: найти инвентарь где срок годности подходит → уведомить."""
-    from datetime import date as date_type
-
-    today = datetime.now(timezone(timedelta(hours=user_tz_offset))).date()
-    sent = 0
-
-    async def _notify_items(items_raw, to_dict_fn):
-        nonlocal sent
-        for it in items_raw:
-            expiry_str = it.expires_at or ""
-            if not expiry_str:
-                continue
-            try:
-                expiry_date = date_type.fromisoformat(expiry_str[:10])
-            except ValueError:
-                continue
-
-            remind_days = int(it.remind_days or 0) or 7
-            remind_date = expiry_date - timedelta(days=remind_days)
-
-            if remind_date <= today <= expiry_date:
-                days_left = (expiry_date - today).days
-                for tg_id in config.allowed_ids:
-                    try:
-                        emoji = "⚠️" if days_left <= 3 else "📦"
-                        await bot.send_message(
-                            tg_id,
-                            "%s <b>Срок годности:</b> %s\nОсталось %d дн. (до %s)\nКоличество: %s" % (
-                                emoji, it.name, days_left, expiry_str[:10], it.quantity or "?"
-                            ),
-                            parse_mode="HTML",
-                        )
-                        sent += 1
-                    except Exception as e:
-                        logger.error("check_expiry: send error '%s': %s", it.name, e)
-
-    nl_items = await _nexus_repo.get_expiry_due(today)
-    await _notify_items(nl_items, _item_to_dict)
-
-    ai_items = await _arcana_repo.get_expiry_due(today)
-    await _notify_items(ai_items, _inv_to_dict)
-
-    return sent

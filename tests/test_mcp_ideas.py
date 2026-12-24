@@ -546,22 +546,6 @@ async def test_the_digest_counts_plain_notes_and_skips_an_idea_with_other_tags()
 
 
 @pytest.mark.asyncio
-async def test_the_digest_message_is_not_sent_when_only_ideas_are_old():
-    from unittest.mock import AsyncMock
-    from nexus.handlers.notes import send_notes_digest
-    b = add().json()
-    _old(b["id"])
-    bot = AsyncMock()
-    await send_notes_digest(bot, 1, MARK)
-    bot.send_message.assert_not_called()
-    plain = _plain_note(f"{MARK} обычная")
-    await send_notes_digest(bot, 1, MARK)
-    bot.send_message.assert_awaited_once()
-    assert "У тебя 1 не разобранных заметок" in bot.send_message.await_args.args[1]
-    assert plain
-
-
-@pytest.mark.asyncio
 async def test_ideas_still_show_in_the_list_and_the_search():
     from nexus.repos.pg_notes_repo import PgNotesRepo
     b = add().json()

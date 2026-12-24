@@ -23,16 +23,6 @@ class TestNexusCronCallables:
             except Exception:
                 pass
 
-    def test_send_notes_digest_all_exists(self):
-        """send_notes_digest_all импортируется."""
-        from nexus.handlers.notes import send_notes_digest_all
-        assert callable(send_notes_digest_all)
-
-    def test_send_notes_digest_exists(self):
-        """send_notes_digest (per user) импортируется."""
-        from nexus.handlers.notes import send_notes_digest
-        assert callable(send_notes_digest)
-
     def test_clone_recurring_exists(self):
         """list_manager.clone_recurring для cron."""
         try:
@@ -41,14 +31,6 @@ class TestNexusCronCallables:
         except ImportError:
             pytest.skip("clone_recurring не найден")
 
-    def test_check_expiry_exists(self):
-        """list_manager.check_expiry для cron."""
-        try:
-            from core.list_manager import check_expiry
-            assert callable(check_expiry)
-        except ImportError:
-            pytest.skip("check_expiry не найден")
-
     def test_restore_reminders_on_startup_exists(self):
         from nexus.handlers.tasks import restore_reminders_on_startup
         assert callable(restore_reminders_on_startup)
@@ -56,19 +38,6 @@ class TestNexusCronCallables:
     def test_init_scheduler_exists(self):
         from nexus.handlers.tasks import init_scheduler
         assert callable(init_scheduler)
-
-    @pytest.mark.asyncio
-    async def test_send_notes_digest_all_no_crash(self):
-        """send_notes_digest_all не крашится."""
-        from nexus.handlers.notes import send_notes_digest_all
-        fake_bot = MagicMock()
-        fake_bot.send_message = AsyncMock()
-        try:
-            await send_notes_digest_all(fake_bot)
-        except Exception as e:
-            if "NoneType" in str(e):
-                pytest.skip(f"Требует setup: {e}")
-            raise
 
 
 class TestArcanaCronCallables:
