@@ -23,7 +23,7 @@ UID = 880_001
 FIRED_ISO = "2030-01-01T16:00:00+03:00"
 OLD_REM = "2030-01-01T16:00"
 NEW_REM = "2030-01-01T17:00"                       # +1 час
-LINE = "✅ Напоминание → 2030-01-01 17:00 · 📌 Дедлайн → 2030-01-01 18:00"
+LINE = "✅ созвон: напомню 1 января 2030 в 17:00, дедлайн 1 января 2030 в 18:00"
 
 
 @pytest.fixture(autouse=True)
@@ -106,7 +106,7 @@ async def test_all_day_deadline_is_not_shifted():
     assert m["sr"].await_args.args[2] == NEW_REM
     upd.assert_awaited_once()                                       # остаётся только правило «позже даты дедлайна»
     rb.assert_not_awaited()
-    assert msg.answer.await_args.args[0] == "✅ Напоминание перенесено на 2030-01-01 17:00"
+    assert msg.answer.await_args.args[0] == "✅ созвон: напомню 1 января 2030 в 17:00"
 
 
 @pytest.mark.asyncio
@@ -115,7 +115,7 @@ async def test_no_old_reminder_leaves_deadline_alone():
     assert not any("Дедлайн" in c.args[1] for c in repo.set_props.await_args_list)
     m["sr"].assert_awaited_once()
     upd.assert_awaited_once()
-    assert msg.answer.await_args.args[0] == "✅ Напоминание перенесено на 2030-01-01 17:00"
+    assert msg.answer.await_args.args[0] == "✅ созвон: напомню 1 января 2030 в 17:00"
 
 
 @pytest.mark.asyncio
@@ -230,7 +230,7 @@ async def test_fired_reminder_postpone_is_measured_from_the_fired_time_not_from_
     await _fire(task)
     msg, repo, _, _, _, _ = await _postpone(_after_fire(task), new_rem="2030-01-01T18:30")   # 16:00 → 18:30 = +2ч30
     assert "2030-01-01T19:30" in str(repo.set_props.await_args_list[0].args[1]["Дедлайн"])   # 17:00 + 2ч30
-    assert msg.answer.await_args.args[0] == "✅ Напоминание → 2030-01-01 18:30 · 📌 Дедлайн → 2030-01-01 19:30"
+    assert msg.answer.await_args.args[0] == "✅ созвон: напомню 1 января 2030 в 18:30, дедлайн 1 января 2030 в 19:30"
 
 
 @pytest.mark.asyncio
@@ -240,7 +240,7 @@ async def test_fired_all_day_deadline_is_still_not_shifted():
     msg, repo, upd, _, _, m = await _postpone(_after_fire(task))
     assert not any("Дедлайн" in c.args[1] for c in repo.set_props.await_args_list)
     upd.assert_awaited_once()
-    assert msg.answer.await_args.args[0] == "✅ Напоминание перенесено на 2030-01-01 17:00"
+    assert msg.answer.await_args.args[0] == "✅ созвон: напомню 1 января 2030 в 17:00"
 
 
 @pytest.mark.asyncio

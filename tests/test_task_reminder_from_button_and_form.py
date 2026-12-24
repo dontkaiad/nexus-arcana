@@ -127,7 +127,7 @@ async def test_remind_on_tuesday_at_10_without_llm():
     env.llm.assert_not_awaited()
     assert env.scheduled and env.scheduled[0][2] == "2026-12-22T10:00"   # job поставлен сразу
     shown = env.message.bot.edit_message_text.await_args.kwargs["text"]
-    assert "Напоминание: 2026-12-22 10:00" in shown          # в ответе видно, на когда
+    assert "Напоминание: 22 декабря в 10:00" in shown          # в ответе видно, на когда
 
 
 @pytest.mark.asyncio

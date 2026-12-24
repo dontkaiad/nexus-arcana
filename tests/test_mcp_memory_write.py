@@ -770,7 +770,8 @@ def test_the_write_gate_is_attached_to_exactly_the_three_routes():
         assert c.post(url + "?fact=x&about=y", headers=H).status_code == 422        # из адреса ничего не читается
 
 
-def test_the_write_token_opens_exactly_the_three_posts_across_all_routes():
+def test_the_write_token_opens_exactly_the_three_posts_across_all_routes(monkeypatch):
+    monkeypatch.setattr("miniapp.backend.app.page_built", lambda: True)   # /healthz не зависит от сборки фронта
     """ГЛАВНЫЙ тест: все маршруты приложения (app.routes) всеми методами с токеном записи в Память."""
     walk = _walk(H)
     assert len(walk) > 500

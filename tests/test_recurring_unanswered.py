@@ -35,8 +35,7 @@ async def _tick_until(h, clock, end: datetime, step_min: int = 5) -> None:
 
 
 def _kinds(sent, chat: int) -> list:
-    return ["🔔" if t.startswith("🔔") else "⏰ Пропущено" if t.startswith("⏰ <b>Пропущено") else t
-            for c, t in sent if c == chat]
+    return ["🔔" if t.startswith("🔔") else t for c, t in sent if c == chat]
 
 
 async def sc_three_days_without_an_answer(h):
@@ -58,9 +57,9 @@ async def test_an_unanswered_series_keeps_moving_for_three_days_one_message_per_
 
     r = await _run(system, scenario)
     for chat in TG_IDS:                                   # оба аккаунта владельца получают одно и то же
-        # 17.12 «🔔» (живое) → 18.12 серия сдвинута одним «Пропущено» → 19.12 «🔔» → 20.12 «Пропущено».
-        # Никогда не два сообщения за цикл и никогда тишина на несколько циклов.
-        assert _kinds(r["sent"], chat) == ["🔔", "⏰ Пропущено", "🔔", "⏰ Пропущено"], r["sent"]
+        # Каждый день звонит хотя бы раз и не больше трёх (#492); «пропущено» не пишется.
+        kinds = _kinds(r["sent"], chat)
+        assert 4 <= len(kinds) <= 12 and set(kinds) == {"🔔"}, r["sent"]
     # серия жива: впереди стоит job на будущее время, а не «застряла в прошлом»
     assert captured["alive_until"] and captured["alive_until"] > captured["now"]
 
@@ -73,7 +72,7 @@ async def test_both_bots_walk_the_same_three_days():
 
 @pytest.mark.parametrize("system", ["nexus", "arcana"])
 async def test_nothing_is_sent_on_top_of_a_live_reminder_inside_the_cycle(system):
-    """Живое «🔔» ушло, цикл ещё идёт: sweep'ы весь остаток суток молчат (без «Пропущено» поверх)."""
+    """Живое «🔔» ушло, цикл ещё идёт: за сутки не больше трёх звонков — сразу, через час и вечером."""
     async def scenario(h):
         with freeze_time(T0) as clock:
             h.specs[ITEM_ID] = Spec(reminder=T0 + timedelta(hours=1), repeat="Ежедневно")
@@ -82,7 +81,7 @@ async def test_nothing_is_sent_on_top_of_a_live_reminder_inside_the_cycle(system
 
     r = await _run(system, scenario)
     for chat in TG_IDS:
-        assert _kinds(r["sent"], chat) == ["🔔"]
+        assert _kinds(r["sent"], chat) == ["🔔", "🔔", "🔔"]
 
 
 @pytest.mark.parametrize("system", ["nexus", "arcana"])

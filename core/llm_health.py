@@ -18,7 +18,9 @@ from typing import Optional
 
 logger = logging.getLogger("core.llm_health")
 
-USER_NOTICE = "🧠 ИИ временно недоступен, работают кнопки и Mini App"
+USER_NOTICE = ("🧠 ИИ временно недоступен.\n"
+               "Работает: напоминания и кнопки под ними, время вроде «завтра в 10» или «через час», Mini App.\n"
+               "Не работает: разбор свободного текста и новые записи из него.")
 # Явный ответ там, где вызывающий сам поймал LLMUnavailable (Arcana route, парсеры работ/гримуара)
 UNAVAILABLE_REPLY = "⚠️ LLM сейчас недоступен (проверь баланс Anthropic или повтори позже)"
 ALERT_EVERY_SEC = 6 * 3600

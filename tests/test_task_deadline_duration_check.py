@@ -73,7 +73,7 @@ async def test_deadline_check_without_duration_fires_at_deadline_as_before():
 
 
 @pytest.mark.asyncio
-async def test_deadline_check_message_has_three_buttons_including_wip():
+async def test_deadline_check_message_has_done_not_done_and_wip():
     sched = MagicMock()
     fired = {}
 
@@ -104,12 +104,8 @@ async def test_deadline_check_message_has_three_buttons_including_wip():
         await fired["fn"]()
 
     kb = fired["kb"]
-    all_buttons = [b for row in kb.inline_keyboard for b in row]
-    callbacks = [b.callback_data for b in all_buttons]
-    assert len(all_buttons) == 3
-    assert "task_complete_t-3" in callbacks
-    assert "task_reschedule_t-3" in callbacks
-    assert "task_wip_t-3" in callbacks
+    callbacks = [b.callback_data for row in kb.inline_keyboard for b in row]
+    assert callbacks == ["fu:done:t-3", "fu:no:t-3", "fu:wip:t-3"]
 
 
 async def _async_none(*args, **kwargs):

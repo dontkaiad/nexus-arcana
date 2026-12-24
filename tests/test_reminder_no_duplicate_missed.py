@@ -42,7 +42,7 @@ async def test_restore_pass2_oneoff_clears_reminder_after_send():
         await tasks.restore_reminders_on_startup()
 
     m_bot.send_message.assert_awaited_once()
-    assert "Пропущено" in m_bot.send_message.await_args.args[1]
+    assert "Срок был:" in m_bot.send_message.await_args.args[1]
     clear.assert_awaited_once_with("t-9")
 
 
@@ -117,7 +117,7 @@ async def test_restore_pass2_recurring_advances_reminder_before_send():
     kinds = [c[0] for c in calls]
     assert kinds == ["set_props", "send_message"], kinds
     assert "Напоминание" in calls[0][1]
-    assert "Пропущено" in calls[1][1] and "переношу" in calls[1][1]
+    assert "Напоминание" in calls[1][1] and "Пропущено" not in calls[1][1]
 
 
 @pytest.mark.asyncio
