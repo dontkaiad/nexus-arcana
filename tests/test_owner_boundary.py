@@ -49,7 +49,8 @@ OPEN = {
     **{p: "the sitter's service token" for p in ("/api/sitter/lists", "/api/sitter/cat-care", "/api/sitter/ask", "/api/care/schedule")},
     **{p: "its own service token" for p in ("/api/care/tasks/{task_id}/done", "/api/care/tasks/{task_id}/postpone", "/api/care/period/auto")},
 }
-OPEN_PREFIXES = {"/api/cat-health/": "the cats app's service token"}
+OPEN_PREFIXES = {"/api/cat-health/": "the cats app's service token",
+                 "/api/modules/atelier/": "the standalone Atelier's service token (tests/test_modules_atelier.py)"}
 
 # path parameter → the records of the other owner that go there (keys of `seed`); empty: nothing is seeded for it, "1" goes
 PARAMS: dict = {
