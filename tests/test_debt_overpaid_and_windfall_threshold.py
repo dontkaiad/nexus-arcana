@@ -14,6 +14,7 @@ import pytest
 
 from nexus.handlers import finance
 import core.pending_kv as _kv
+from nexus.handlers import finance_windfall
 
 
 @pytest.fixture(autouse=True)
@@ -44,13 +45,13 @@ def _buttons(answer_call) -> list:
 
 
 def _offer(uid: int, **value) -> str:
-    return finance._new_offer(uid, value)
+    return finance_windfall._new_offer(uid, value)
 
 
 def _offered(msg) -> dict:
     """The cushion button under the last message: what it would deposit."""
     token = _buttons(msg.answer.call_args_list[-1])[0].split(":")[1]
-    return _kv.get(msg.from_user.id, f"{finance._PK_OFFER}:{token}")
+    return _kv.get(msg.from_user.id, f"{finance_windfall._PK_OFFER}:{token}")
 
 
 # ── Часть 1: overpaid не теряется ────────────────────────────────────────────
@@ -141,8 +142,8 @@ async def test_overpaid_cushion_button_adds_once():
     token = _offer(42, amount=2000.0, user_id="u-1", source="debt_overpaid", note="переплата по долгу")
     call = _call(42, f"cushion_put:{token}")
     with patch("core.repos.pg_cushion_repo._repo.add_to_balance", AsyncMock(return_value=9000.0)) as m_cushion:
-        await finance.on_cushion_put(call, user_id="u-1")
-        await finance.on_cushion_put(call, user_id="u-1")
+        await finance_windfall.on_cushion_put(call, user_id="u-1")
+        await finance_windfall.on_cushion_put(call, user_id="u-1")
 
     m_cushion.assert_awaited_once()
     assert m_cushion.call_args.args == ("u-1", 2000.0)
@@ -153,8 +154,8 @@ async def test_overpaid_cushion_button_adds_once():
 async def test_overpaid_keep_button_does_nothing_extra():
     token = _offer(42, amount=2000.0, user_id="u-1", source="debt_overpaid", note="x")
     with patch("core.repos.pg_cushion_repo._repo.add_to_balance", AsyncMock()) as m_cushion:
-        await finance.on_cushion_keep(_call(42, f"cushion_keep:{token}"))
-        await finance.on_cushion_put(_call(42, f"cushion_put:{token}"), user_id="u-1")
+        await finance_windfall.on_cushion_keep(_call(42, f"cushion_keep:{token}"))
+        await finance_windfall.on_cushion_put(_call(42, f"cushion_put:{token}"), user_id="u-1")
     m_cushion.assert_not_called()
 
 
@@ -180,10 +181,10 @@ _BUDGET_NORMAL_WITH_DEBTS = {
 
 def _threshold_patches(budget_data):
     return [
-        patch.object(finance, "_get_user_tz", AsyncMock(return_value=3)),
+        patch.object(finance_windfall, "_get_user_tz", AsyncMock(return_value=3)), patch.object(finance, "_get_user_tz", AsyncMock(return_value=3)),
         patch.object(finance, "_get_payday", AsyncMock(return_value=1)),
-        patch.object(finance, "_load_budget_data", AsyncMock(return_value=budget_data)),
-        patch.object(finance, "_get_impulse_windfall_bonus", AsyncMock(return_value=0.0)),
+        patch.object(finance_windfall, "_load_budget_data", AsyncMock(return_value=budget_data)), patch.object(finance, "_load_budget_data", AsyncMock(return_value=budget_data)),
+        patch.object(finance_windfall, "_get_impulse_windfall_bonus", AsyncMock(return_value=0.0)),
     ]
 
 
@@ -206,7 +207,7 @@ class _apply:
 async def test_manual_prompt_shows_preview_and_buttons():
     msg = _msg()
     with _apply(_threshold_patches(_BUDGET_NORMAL_WITH_DEBTS)):
-        await finance._send_windfall_prompt(msg, 2_500_000, uid=1, user_id="u-1")
+        await finance_windfall._send_windfall_prompt(msg, 2_500_000, uid=1, user_id="u-1")
 
     text, kwargs = msg.answer.call_args.args[0], msg.answer.call_args.kwargs
     assert "2,500,000₽" in text
@@ -219,24 +220,24 @@ async def test_manual_prompt_shows_preview_and_buttons():
     assert any("Распределить так" in t for t in button_texts)
     assert any("Не распределять" in t for t in button_texts)
     token = _buttons(msg.answer.call_args)[0].split(":")[1]
-    assert _kv.get(1, f"{finance._PK_OFFER}:{token}")["amount"] == 2_500_000
+    assert _kv.get(1, f"{finance_windfall._PK_OFFER}:{token}")["amount"] == 2_500_000
 
 
 @pytest.mark.asyncio
 async def test_windfall_all_cushion_button_moves_whole_amount():
-    token = finance._new_offer(42, {
+    token = finance_windfall._new_offer(42, {
         "amount": 2_500_000, "plan": {"debts": []}, "user_id": "u-1",
     })
     call = _call(42, f"windfall_all_cushion:{token}")
     with patch("core.repos.pg_cushion_repo._repo.add_to_balance",
                AsyncMock(return_value=2_600_000)) as m_cushion:
-        await finance.on_windfall_all_cushion(call)
+        await finance_windfall.on_windfall_all_cushion(call)
 
     m_cushion.assert_awaited_once()
     assert m_cushion.call_args.args[0] == "u-1"
     assert m_cushion.call_args.args[1] == 2_500_000
     assert m_cushion.call_args.kwargs.get("source") == "windfall_income"
-    assert _kv.get(42, finance._PK_WINDFALL) is None
+    assert _kv.get(42, finance_windfall._PK_WINDFALL) is None
     assert "2,500,000₽" in call.message.edit_text.call_args.args[0]
 
 
@@ -248,7 +249,7 @@ async def test_windfall_close_debts_button_offers_the_remainder():
         {"name": "Фрося", "amount": 20000},
         {"name": "Банк", "amount": 30000},
     ]
-    token = finance._new_offer(42, {
+    token = finance_windfall._new_offer(42, {
         "amount": 2_500_000, "plan": {"debts": debts}, "user_id": "u-1",
     })
     call = _call(42, f"windfall_close_debts:{token}")
@@ -263,7 +264,7 @@ async def test_windfall_close_debts_button_offers_the_remainder():
          patch("core.repos.pg_cushion_repo._repo.add_to_balance",
                AsyncMock(return_value=2_450_000)) as m_cushion:
         call.message.answer = AsyncMock()
-        await finance.on_windfall_close_debts(call)
+        await finance_windfall.on_windfall_close_debts(call)
 
     assert debt_calls == [("Фрося", 20000, "u-1"), ("Банк", 30000, "u-1")]
     m_cushion.assert_not_awaited()
@@ -271,30 +272,30 @@ async def test_windfall_close_debts_button_offers_the_remainder():
     assert "Фрося" in text and "Банк" in text
     offer = call.message.answer.call_args
     assert "2,450,000₽" in offer.args[0] and _buttons(offer)[0].startswith("cushion_put:")
-    assert _kv.get(42, finance._PK_WINDFALL) is None
+    assert _kv.get(42, finance_windfall._PK_WINDFALL) is None
 
 
 @pytest.mark.asyncio
 async def test_windfall_split_button_asks_clarifying_question_keeps_pending():
-    token = finance._new_offer(42, {
+    token = finance_windfall._new_offer(42, {
         "amount": 2_500_000, "plan": {"debts": []}, "user_id": "u-1",
     })
     call = _call(42, f"windfall_split:{token}")
-    await finance.on_windfall_split(call)
+    await finance_windfall.on_windfall_split(call)
 
     text = call.message.edit_text.call_args.args[0]
     assert "1,250,000" in text
     # split не завершает флоу — pending остаётся + помечается mode=split
-    p = _kv.get(42, finance._PK_WINDFALL)
+    p = _kv.get(42, finance_windfall._PK_WINDFALL)
     assert p is not None and p.get("mode") == "split"
-    _kv.delete(42, finance._PK_WINDFALL)
+    _kv.delete(42, finance_windfall._PK_WINDFALL)
 
 
 @pytest.mark.asyncio
 async def test_windfall_split_text_parses_cushion_and_goal():
     """После «⚖️ Разделить» Кай пишет «X в подушку, Y на цель Z» —
     handle_windfall_split_text раскладывает."""
-    _kv.save(42, finance._PK_WINDFALL, {
+    _kv.save(42, finance_windfall._PK_WINDFALL, {
         "amount": 100000, "plan": {}, "user_id": "u-1", "mode": "split",
     }, ttl=1800)
     msg = _msg()
@@ -304,18 +305,18 @@ async def test_windfall_split_text_parses_cushion_and_goal():
     with patch("core.repos.pg_cushion_repo._repo.add_to_balance",
                AsyncMock(return_value=160000.0)) as m_cushion, \
          patch("core.repos.pg_goals_repo._repo", fake_goals):
-        handled = await finance.handle_windfall_split_text(msg, user_id="u-1")
+        handled = await finance_windfall.handle_windfall_split_text(msg, user_id="u-1")
 
     assert handled is True
     assert m_cushion.await_args.args[1] == 60000.0
     fake_goals.add_saved.assert_awaited_once_with("u-1", "телефон", 40000.0)
-    assert _kv.get(42, finance._PK_WINDFALL) is None
+    assert _kv.get(42, finance_windfall._PK_WINDFALL) is None
 
 
 @pytest.mark.asyncio
 async def test_windfall_split_text_remainder_is_a_button():
     """Разбивка меньше суммы → остаток сам не уходит, только кнопкой."""
-    _kv.save(42, finance._PK_WINDFALL, {
+    _kv.save(42, finance_windfall._PK_WINDFALL, {
         "amount": 100000, "plan": {}, "user_id": "u-1", "mode": "split",
     }, ttl=1800)
     msg = _msg()
@@ -325,7 +326,7 @@ async def test_windfall_split_text_remainder_is_a_button():
     with patch("core.repos.pg_cushion_repo._repo.add_to_balance",
                AsyncMock(return_value=170000.0)) as m_cushion, \
          patch("core.repos.pg_goals_repo._repo", fake_goals):
-        await finance.handle_windfall_split_text(msg, user_id="u-1")
+        await finance_windfall.handle_windfall_split_text(msg, user_id="u-1")
 
     m_cushion.assert_not_awaited()
     assert _offered(msg)["amount"] == 70000.0
@@ -335,12 +336,12 @@ async def test_windfall_split_text_remainder_is_a_button():
 async def test_windfall_split_text_noop_without_pending():
     msg = _msg()
     msg.text = "50000 в подушку"
-    assert await finance.handle_windfall_split_text(msg, user_id="u-1") is False
+    assert await finance_windfall.handle_windfall_split_text(msg, user_id="u-1") is False
 
 
 @pytest.mark.asyncio
 async def test_windfall_asis_button_applies_computed_plan():
-    token = finance._new_offer(42, {
+    token = finance_windfall._new_offer(42, {
         "amount": 60000,
         "plan": {"period_start": "2026-09-01", "is_tight": False,
                  "to_impulse": 0.0, "remainder": 60000, "debt_name": "", "debts": []},
@@ -349,9 +350,9 @@ async def test_windfall_asis_button_applies_computed_plan():
     call = _call(42, f"windfall_asis:{token}")
     with patch("core.repos.pg_cushion_repo._repo.add_to_balance",
                AsyncMock(return_value=60000)) as m_cushion:
-        await finance.on_windfall_asis(call)
+        await finance_windfall.on_windfall_asis(call)
 
     m_cushion.assert_awaited_once()
     assert m_cushion.call_args.args[1] == 60000
-    assert _kv.get(42, finance._PK_WINDFALL) is None
+    assert _kv.get(42, finance_windfall._PK_WINDFALL) is None
     assert "распределён" in call.message.edit_text.call_args.args[0]

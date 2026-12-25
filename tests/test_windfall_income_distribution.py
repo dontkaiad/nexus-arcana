@@ -12,6 +12,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from nexus.handlers import finance
+from nexus.handlers import finance_windfall
 
 
 _BUDGET_TIGHT = {
@@ -37,21 +38,21 @@ _BUDGET_NORMAL_NO_DEBT = {
 
 async def _pressed(amount, uid, user_id):
     """Что пишет кнопка «Распределить так»: посчитать план и применить его."""
-    plan = await finance._compute_windfall_plan(amount, user_id, 3)
-    text, _leftover = await finance._apply_windfall_plan(amount, user_id, plan)
+    plan = await finance_windfall._compute_windfall_plan(amount, user_id, 3)
+    text, _leftover = await finance_windfall._apply_windfall_plan(amount, user_id, plan)
     return text
 
 
 def _patches(budget_data, impulse_bonus=0.0, limits=None):
     """Общий набор моков для плана разбивки."""
     return [
-        patch.object(finance, "_get_user_tz", AsyncMock(return_value=3)),
+        patch.object(finance_windfall, "_get_user_tz", AsyncMock(return_value=3)), patch.object(finance, "_get_user_tz", AsyncMock(return_value=3)),
         patch.object(finance, "_get_payday", AsyncMock(return_value=1)),
-        patch.object(finance, "_load_budget_data", AsyncMock(return_value=budget_data)),
-        patch.object(finance, "_get_impulse_windfall_bonus", AsyncMock(return_value=impulse_bonus)),
-        patch.object(finance, "_add_impulse_windfall_bonus",
+        patch.object(finance_windfall, "_load_budget_data", AsyncMock(return_value=budget_data)), patch.object(finance, "_load_budget_data", AsyncMock(return_value=budget_data)),
+        patch.object(finance_windfall, "_get_impulse_windfall_bonus", AsyncMock(return_value=impulse_bonus)),
+        patch.object(finance_windfall, "_add_impulse_windfall_bonus",
                      AsyncMock(side_effect=lambda uid, ps, amt: impulse_bonus + amt)),
-        patch.object(finance, "_get_limits", AsyncMock(return_value=limits or {})),
+        patch.object(finance_windfall, "_get_limits", AsyncMock(return_value=limits or {})), patch.object(finance, "_get_limits", AsyncMock(return_value=limits or {})),
         patch.object(finance, "_save_memory_entry", AsyncMock()),
     ]
 
@@ -168,16 +169,16 @@ def _msg():
     ("💳 Прочее", "зарплата аванс", False),   # по описанию
 ])
 def test_is_windfall_income(cat, title, expect):
-    assert finance._is_windfall_income(cat, title) is expect
+    assert finance_windfall._is_windfall_income(cat, title) is expect
 
 
 @pytest.mark.parametrize("amount", [2000, 60000])
 @pytest.mark.asyncio
 async def test_handle_windfall_any_amount_only_offers(amount):
     msg = _msg()
-    with patch.object(finance, "_send_windfall_prompt", AsyncMock()) as m_p, \
-         patch.object(finance, "_apply_windfall_plan", AsyncMock()) as m_apply:
-        ok = await finance.handle_windfall_income(msg, amount, "🎁 Подарок", "подарок", "u-1")
+    with patch.object(finance_windfall, "_send_windfall_prompt", AsyncMock()) as m_p, \
+         patch.object(finance_windfall, "_apply_windfall_plan", AsyncMock()) as m_apply:
+        ok = await finance_windfall.handle_windfall_income(msg, amount, "🎁 Подарок", "подарок", "u-1")
     assert ok is True
     m_p.assert_awaited_once_with(msg, amount, 42, "u-1")
     m_apply.assert_not_awaited()
@@ -186,8 +187,8 @@ async def test_handle_windfall_any_amount_only_offers(amount):
 @pytest.mark.parametrize("amount,cat", [(0, "🎁 Подарок"), (-100, "🎁 Подарок"), (60000, "💰 Зарплата")])
 @pytest.mark.asyncio
 async def test_handle_windfall_skips(amount, cat):
-    with patch.object(finance, "_send_windfall_prompt", AsyncMock()) as m_p:
-        assert await finance.handle_windfall_income(_msg(), amount, cat, "x", "u-1") is False
+    with patch.object(finance_windfall, "_send_windfall_prompt", AsyncMock()) as m_p:
+        assert await finance_windfall.handle_windfall_income(_msg(), amount, cat, "x", "u-1") is False
     m_p.assert_not_awaited()
 
 

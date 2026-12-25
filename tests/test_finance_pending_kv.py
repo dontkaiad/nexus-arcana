@@ -4,6 +4,7 @@ core.pending_kv (переживают рестарт), плюс починка �
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from nexus.handlers import finance_windfall
 
 
 @pytest.fixture(autouse=True)
@@ -97,7 +98,7 @@ async def test_overpaid_notify_then_cushion():
     fake_cushion = MagicMock()
     fake_cushion.add_to_balance = AsyncMock(return_value=12000.0)
     with patch("core.repos.pg_cushion_repo._repo", fake_cushion):
-        await fin.on_cushion_put(_call(put), user_id="u")      # состояние в SQLite, не в памяти
+        await finance_windfall.on_cushion_put(_call(put), user_id="u")      # состояние в SQLite, не в памяти
     fake_cushion.add_to_balance.assert_awaited_once()
     assert fake_cushion.add_to_balance.await_args.args[1] == 1500.0
 
