@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 
 const store = new Map()
 globalThis.localStorage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v) }
-const { clearOutbox, enqueue, flushOutbox, outboxList } = await import('../src/outbox.js')
+const { clearOutbox, enqueue, flushOutbox, laneOf, onSettled, outboxList } = await import('../src/outbox.js')
 
 const silent = () => Object.assign(new Error('424'), { held: true })
 const paths = () => outboxList().map((e) => e.body.n)
@@ -38,4 +38,29 @@ test('a lost network still stops the pass', async () => {
   await flushOutbox(async () => { calls += 1; throw new TypeError('Failed to fetch') })
   assert.equal(calls, 1)
   assert.deepEqual(paths(), [1, 2])
+})
+
+test('a queued press keeps its key: a lost answer makes no second expense', () => {
+  clearOutbox()
+  assert.equal(enqueue({ path: '/api/lists/71/checkout', body: { price: 1 }, idempotencyKey: 'press-1' }).idempotencyKey, 'press-1')
+})
+
+test('every write of one thing of a list is in one lane, another thing in its own', () => {
+  const lane = (path) => laneOf({ path, body: {}, id: 'x' })
+  assert.equal(lane('/api/lists/71'), lane('/api/lists/71/checkout'))
+  assert.notEqual(lane('/api/lists/71'), lane('/api/lists/72'))
+})
+
+test('the queue says what became of each entry, and nothing about one still waiting', async () => {
+  clearOutbox()
+  for (const n of [1, 2, 3, 4]) enqueue({ path: '/api/memory', body: { n } })
+  const told = []
+  const off = onSettled((e, outcome) => told.push([e.body.n, outcome]))
+  await flushOutbox(async (e) => {
+    if (e.body.n === 2) throw Object.assign(new Error('422'), { permanent: true })
+    if (e.body.n === 3) throw new Error('500')
+  })
+  off()
+  assert.deepEqual(told, [[1, 'sent'], [2, 'refused']])
+  assert.deepEqual(paths(), [3, 4])
 })

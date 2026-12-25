@@ -331,3 +331,8 @@
 /* the name is the card's first line, a heading would say it twice: only the cross stays, in the corner */
 .desk .split > .panel > .top { position: absolute; top: 10px; right: 12px; margin: 0; z-index: 1; }
 .desk .split > .panel > .top h2 { display: none; }
+
+/* the word beside a thing while it is saved (#491) */
+.app-shell .savemark, .sheet .savemark, .savemark { display: flex; flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: flex-start; column-gap: 8px; min-height: 22px; font-size: 14px; color: var(--ink); opacity: .7; }
+.savemark.failed { opacity: 1; font-weight: 600; }
+.app-shell .savemark button, .sheet .savemark button { width: auto; min-height: 44px; margin: -11px 0; padding: 0 4px; border: 0; background: none; color: inherit; font: inherit; text-decoration: underline; cursor: pointer; }

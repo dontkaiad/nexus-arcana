@@ -16,10 +16,17 @@ const set = (e, snap) => { e.snap = snap; e.listeners.forEach((f) => f()) }
 export function load(path) {
   const e = entry(path)
   const run = ++e.run
-  return apiGet(path).then(
-    (data) => { if (run === e.run) set(e, { data, error: null, pending: false }) },
-    (error) => { if (run === e.run) set(e, { data: e.snap.data, error, pending: false }) },
+  // overtaken by a later request: whoever waits for this one waits for that one, so «loaded» means the newest answer is shown
+  const settle = (snap) => {
+    if (run === e.run) set(e, snap())
+    else if (e.asked > run) return e.answer
+  }
+  e.asked = run
+  e.answer = apiGet(path).then(
+    (data) => settle(() => ({ data, error: null, pending: false })),
+    (error) => settle(() => ({ data: e.snap.data, error, pending: false })),
   )
+  return e.answer
 }
 
 // change what is shown before the server has answered; returns the way back

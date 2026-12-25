@@ -111,6 +111,8 @@ export async function mockApi(page, data = makeData(), rules = {}) {
       const before = keep({ ok: true })
       for (const x of Object.values(data.lists).flat()) {
         if (x.id !== item[1]) continue
+        // as the server does: an expense only for a thing not yet bought
+        if (item[2] && !x.done && body.price) (data.spent ||= []).push({ id: x.id, amount: body.price })
         if (item[2]) x.done = true
         else Object.assign(x, body)
       }

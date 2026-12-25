@@ -11,11 +11,12 @@ import { T, fs } from "../theme.js";
 import { groupByCat, groupByField } from "../helpers.js";
 import { Chk, Empty, ErrorBox, Glass, Pill, Sheet } from "../ui/primitives.jsx";
 import { ChecklistAddSheet, SearchInput } from "../ui/lists.jsx";
-import { notify } from "../data/notice.js";
 import { useBackLayer } from "../shell/layers.js";
 import { useWide } from "../shell/useWide.js";
 import { ItemList } from "./ItemList.jsx";
 import { ThingCard } from "./ThingCard.jsx";
+import { forget, overlay, usePending, write } from "../data/pending.js";
+import { Skeleton } from "../ui/primitives.jsx";
 
 // ═══════════════════════════════════════════════════════════════
 // NEXUS — LISTS
@@ -32,9 +33,14 @@ export function NxLists({ s, initialTab = "buy" }) {
   const checkoutKeysRef = useRef({});
   const qEnc = encodeURIComponent(q || "");
   const path = q ? `/api/lists?type=${tab}&q=${qEnc}` : `/api/lists?type=${tab}`;
-  const { data, loading, error, refetch } = useApi(path, [tab, q]);
-  const apiItems = loading || error ? [] : adaptLists(data);
-  const summary = loading || error ? null : adaptListsSummary(data);
+  const { data: fresh, loading: first, error, refetch } = useApi(path, [tab, q]);
+  // what was shown stays while another search of the same tab is on its way: rows are never replaced by «loading»
+  const last = useRef(null);
+  if (fresh) last.current = { tab, data: fresh };
+  const data = fresh || (!error && last.current?.tab === tab ? last.current.data : null);
+  const loading = first && !data;
+  const apiItems = data ? adaptLists(data) : [];
+  const summary = data ? adaptListsSummary(data) : null;
 
   // wave8.47: для Чеклиста подтягиваем задачи, чтобы отрисовать шапку секции
   // как карточку родительской задачи (cat справа + prio + дата снизу).
@@ -49,18 +55,16 @@ export function NxLists({ s, initialTab = "buy" }) {
     return map;
   }, [tasksData]);
 
-  // локальные оптимистик-апдейты, сбрасываем при смене tab/q
-  const [overrides, setOverrides] = useState({});
+  const pending = usePending();   // pressed here and not yet read back: shown over the server's rows
   // Выполненные пункты (Покупки/Чеклист) скрыты из основного вида — доступны
   // в свёрнутой секции "Куплено/Выполнено (N)" внизу списка.
   const [showDone, setShowDone] = useState(false);
   const [editItem, setEditItem] = useState(null);  // #45: карточка → детали/правка
   const [sitterPreview, setSitterPreview] = useState(false);  // «что видит ситтер»
-  useEffect(() => { setOverrides({}); setSelectedChecklist(null); setShowDone(false); setEditItem(null); }, [tab]);
-  useEffect(() => { setOverrides({}); }, [q]);
-  useUndone(() => setOverrides({}));
+  useEffect(() => { setSelectedChecklist(null); setShowDone(false); setEditItem(null); }, [tab]);
+  useUndone(forget);
 
-  const items = apiItems.map((x) => (x.id in overrides ? { ...x, done: overrides[x.id] } : x));
+  const items = apiItems.map((x) => overlay(x, pending));
 
   // on the computer the opened thing stands beside the list, on the phone it is a sheet
   const wide = useWide();
@@ -68,50 +72,25 @@ export function NxLists({ s, initialTab = "buy" }) {
   useBackLayer(beside, () => setEditItem(null));
   const opened = editItem && (items.find((x) => x.id === editItem.id) || editItem);
   const editor = opened && (
-    <ThingCard key={opened.id} item={opened} kind={tab} onSaved={refetch} onGone={() => setEditItem(null)} />
+    <ThingCard key={opened.id} item={opened} kind={tab} onSaved={refetch} row={pending.get(opened.id)} onGone={() => setEditItem(null)} />
   );
 
-  const toggleDone = async (item) => {
-    if (item.done) return; // повторного снятия нет в API — просто игнор
-    setOverrides((prev) => ({ ...prev, [item.id]: true }));
+  const toggleDone = (item) => {
+    if (item.done) return; // повторного снятия нет в API, и второе нажатие ничего не шлёт
     // Stable key per item for the duration of one checkout attempt; reset on success only
     if (!checkoutKeysRef.current[item.id]) {
       checkoutKeysRef.current[item.id] = crypto.randomUUID();
     }
-    const idemKey = checkoutKeysRef.current[item.id];
-    try {
-      // v1.2: для покупок зовём /checkout — он создаёт расход в Финансах
-      // если есть pricePlan. Для чеклиста и инвентаря — старый /done без денег.
-      if (tab === "buy") {
-        const body = {};
-        if (item.pricePlan) body.price = item.pricePlan;
-        await apiPost(`/api/lists/${item.id}/checkout`, body, { idempotencyKey: idemKey });
-      } else {
-        await apiPost(`/api/lists/${item.id}/done`);
-      }
+    const idempotencyKey = checkoutKeysRef.current[item.id];
+    write(item.id, { done: true }, async () => {
+      // покупку закрывает /checkout — он создаёт расход, если есть pricePlan; остальное /done без денег
+      if (tab === "buy") await apiPost(`/api/lists/${item.id}/checkout`, item.pricePlan ? { price: item.pricePlan } : {}, { idempotencyKey });
+      else await apiPost(`/api/lists/${item.id}/done`);
       delete checkoutKeysRef.current[item.id];
-      setTimeout(refetch, 500);
-    } catch (e) {
-      setOverrides((prev) => {
-        const next = { ...prev };
-        delete next[item.id];
-        return next;
-      });
-      const detail = e?.detail || e?.message || "";
-      notify(detail ? `Не удалось отметить: ${detail}` : "Не удалось отметить");
-    }
+    }, refetch);
   };
 
-  const rename = async (item, name) => {
-    try {
-      await apiPatch(`/api/lists/${item.id}`, { name });
-      refetch();
-      return true;
-    } catch {
-      notify("Не сохранилось", () => rename(item, name));
-      return false;
-    }
-  };
+  const rename = (item, name) => write(item.id, { name }, () => apiPatch(`/api/lists/${item.id}`, { name }), refetch);
 
   const emptyText = (
     tab === "buy" ? "Списков пока нет" :
@@ -144,16 +123,16 @@ export function NxLists({ s, initialTab = "buy" }) {
         </div>
       )}
       <SearchInput s={s} value={q} onChange={setQ} placeholder="Поиск" />
-      {loading && <Empty s={s} text="Загружаю..." />}
-      {error && <ErrorBox s={s} error={error} refetch={refetch} />}
-      {!loading && !error && items.length === 0 && (
+      {loading && <Skeleton />}
+      {!data && error && <ErrorBox s={s} error={error} refetch={refetch} />}
+      {data && items.length === 0 && (
         <Glass s={s} style={{ padding: "24px 14px", textAlign: "center" }}>
           <div style={{ fontSize: fs(14), color: s.text }}>{emptyText}</div>
         </Glass>
       )}
 
       {/* ─── Чеклист, уровень 2: выбранный чеклист ─────────────────── */}
-      {!loading && !error && tab === "check" && selectedGroup && (() => {
+      {data && tab === "check" && selectedGroup && (() => {
         const [title, group] = selectedGroup;
         const task = parentByTitle[title];
         const total = group.length;
@@ -213,7 +192,7 @@ export function NxLists({ s, initialTab = "buy" }) {
       })()}
 
       {/* ─── Чеклист, уровень 1: список чеклистов ─────────────────── */}
-      {!loading && !error && tab === "check" && !selectedGroup && checklistGroups.map(([title, group]) => {
+      {data && tab === "check" && !selectedGroup && checklistGroups.map(([title, group]) => {
         if (!title) {
           // items без группы — рендерим как обычные строки без заголовка
           const activeItems = group.filter((x) => !x.done);
@@ -292,7 +271,7 @@ export function NxLists({ s, initialTab = "buy" }) {
       })}
 
       {/* ─── Покупки ──────────────────────────────────────────────── */}
-      {!loading && !error && tab === "buy" && summary && (summary.planTotal > 0 || summary.actualTotal > 0) && (
+      {data && tab === "buy" && summary && (summary.planTotal > 0 || summary.actualTotal > 0) && (
         <Glass s={s} style={{ padding: "10px 14px", marginBottom: 6 }}>
           <div style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
             {summary.planTotal > 0 && (
@@ -308,8 +287,8 @@ export function NxLists({ s, initialTab = "buy" }) {
           </div>
         </Glass>
       )}
-      {!loading && !error && tab !== "check" && items.length > 0 && (
-        <ItemList key={tab} items={items} kind={tab} selected={editItem?.id} onToggle={toggleDone} onOpen={setEditItem} onRename={rename} />
+      {data && tab !== "check" && items.length > 0 && (
+        <ItemList key={tab} items={items} kind={tab} pending={pending} selected={editItem?.id} onToggle={toggleDone} onOpen={setEditItem} onRename={rename} />
       )}
       </div>
       {beside && (

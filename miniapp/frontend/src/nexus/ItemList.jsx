@@ -1,10 +1,10 @@
 // «Покупки» and «Инвентарь»: categories as chips on top, one card of rows grouped under a category header, the tick on the left.
 // A press on a name edits it in place; the arrow opens the thing (on the computer beside the list, on the phone as a sheet).
 import { useState } from 'react'
+import { SaveMark } from '../shell/SaveMark.jsx'
 import { formatRub } from '../adapters'
 import { groupByCat } from '../helpers.js'
 import { catName } from '../shell/logic.js'
-import { useUndone } from '../data/undo.js'
 import { categoryIcon } from './categoryIcons.js'
 import { Check } from '../shell/Plan.jsx'
 
@@ -23,19 +23,15 @@ function about(x, kind) {
 }
 
 // a press on the name edits it where it stands; the rest of the thing opens by the arrow or the line under the name
-function Row({ x, kind, selected, onToggle, onOpen, onRename }) {
+function Row({ x, kind, mark, selected, onToggle, onOpen, onRename }) {
   const [draft, setDraft] = useState(null)
-  const [renamed, setRenamed] = useState(null)
-  useUndone(() => setRenamed(null))
-  const name = renamed ?? x.name
+  const name = x.name
   const amount = x.qty != null && (kind === 'inv' || x.qty !== 1) ? `, ${x.qty} шт` : ''
   const sub = about(x, kind)
-  const done = async () => {
+  const done = () => {
     const next = draft.trim()
     setDraft(null)
-    if (!next || next === name) return
-    setRenamed(next)
-    if (!(await onRename(x, next))) setRenamed(null)
+    if (next && next !== name) onRename(x, next)
   }
   return (
     <div className="item">
@@ -50,6 +46,7 @@ function Row({ x, kind, selected, onToggle, onOpen, onRename }) {
                   if (e.key === 'Escape') { e.stopPropagation(); setDraft(null) }
                 }} />}
           {sub && <button type="button" className="sub" onClick={() => onOpen(x)}><small>{sub}</small></button>}
+          <SaveMark row={mark} />
         </div>
         <button type="button" className="open" aria-label={`Открыть: ${name}`} onClick={() => onOpen(x)}>›</button>
       </div>
@@ -68,7 +65,7 @@ function Group({ name, things, row }) {
   )
 }
 
-export function ItemList({ items, kind, selected, onToggle, onOpen, onRename }) {
+export function ItemList({ items, kind, pending, selected, onToggle, onOpen, onRename }) {
   const [picked, setPicked] = useState(ALL)
   const [showDone, setShowDone] = useState(false)
   const names = [...new Set(groupByCat(items).flatMap(([, g]) => g).map(section).filter(Boolean))]
@@ -76,7 +73,8 @@ export function ItemList({ items, kind, selected, onToggle, onOpen, onRename }) 
   const shown = groupByCat(items.filter((x) => chip === ALL || section(x) === chip)).flatMap(([, g]) => g)
   const open = shown.filter((x) => !x.done)
   const done = shown.filter((x) => x.done)
-  const row = (x) => <Row key={x.id} x={x} kind={kind} selected={selected} onToggle={onToggle} onOpen={onOpen} onRename={onRename} />
+  // a thing just ticked off leaves for the folded section: its mark waits there, a failed one is back among the open
+  const row = (x) => <Row key={x.id} x={x} kind={kind} mark={pending?.get(x.id)} selected={selected} onToggle={onToggle} onOpen={onOpen} onRename={onRename} />
   const groups = [...new Set(open.map(section))].map((n) => [n, open.filter((x) => section(x) === n)])
   return (
     <div className="itemlist">
