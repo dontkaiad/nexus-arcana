@@ -10,6 +10,7 @@ from typing import Dict, List, Optional, Tuple
 from sqlalchemy import select, text, or_, and_, exists, func
 from sqlalchemy.engine import Engine
 
+from core import memory_secrets
 from core.owner import require_owner
 from core.repos import pg_fact_sources_repo, pg_memory_proposals_repo
 from core.memory_current import current_sql
@@ -114,6 +115,7 @@ def _add_sync(
     cat_id: Optional[int] = None,
     cat_block: Optional[str] = None,
 ) -> str:
+    memory_secrets.refuse(fact, source_quote)
     with get_engine().begin() as conn:
         result = conn.execute(
             memories.insert().values(
@@ -171,6 +173,7 @@ def _upsert_sync(
     без него совпадение key_name у двух РАЗНЫХ юзеров (напр. одинаковый
     сгенерированный ключ бюджетного лимита) перезаписало бы чужую запись.
     """
+    memory_secrets.refuse(fact, source_quote)
     if key and category:
         with get_engine().connect() as conn:
             row = conn.execute(
@@ -242,6 +245,7 @@ def _update_fields_sync(
     Только переданные (не-None) поля меняются. Возвращает (fact, related_to,
     category, person_id) АКТУАЛЬНЫЕ после апдейта (для переиндексации) — None, если id
     не найден или нечего менять."""
+    memory_secrets.refuse(fact)
     try:
         mid = int(memory_id)
     except (ValueError, TypeError):

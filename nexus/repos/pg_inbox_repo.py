@@ -12,10 +12,13 @@ from typing import List, Optional
 
 from sqlalchemy import and_, delete, func, insert, null, select, text, update
 
+from core import memory_secrets
 from nexus.repos.inbox_tables import parts, states, thoughts
 
 WINDOW = timedelta(seconds=6)
 MAX_PARTS = 20
+# stands where a message with a secret was (#554): the words are not kept, and the agent does not read such a thought
+SECRET_MARK = "[в сообщении секрет, текст не сохранён]"
 
 
 @dataclass
@@ -69,6 +72,8 @@ def put_part(user_id: str, chat_id: int, message_id: int, sent_at: datetime, sou
     """Writes one message. The same message twice is written once; words that came later (a transcript) fill an empty part.
     Returns the thought id, None when nothing was written."""
     body = body.replace("\x00", "")
+    if memory_secrets.find(body):
+        body = SECRET_MARK
     with _engine().begin() as c:
         c.execute(text("SELECT pg_advisory_xact_lock(hashtext(:k))"), {"k": f"inbox:{chat_id}"})
         known = c.execute(select(parts.c.id, parts.c.thought_id, parts.c.text, parts.c.user_id).where(
@@ -188,12 +193,13 @@ def claim_for_plan(now: Optional[datetime] = None, limit: int = 5) -> List[Thoug
             "UPDATE inbox_thoughts SET result = '{\"status\": \"planning\"}'::jsonb, updated_at = now() WHERE id IN ("
             "SELECT t.id FROM inbox_thoughts t JOIN inbox_thought_states s ON s.id = t.state_id "
             "WHERE s.code = 'new' AND t.result IS NULL AND t.text <> '' AND t.last_part_at <= :quiet "
+            "AND position(:secret IN t.text) = 0 "
             "AND t.last_part_at >= :since "
             # a voice message still being transcribed holds an empty part: wait for its words, a few minutes at most
             "AND NOT EXISTS (SELECT 1 FROM inbox_thought_parts p WHERE p.thought_id = t.id AND p.text = '' "
             "AND p.sent_at > :voice) ORDER BY t.id LIMIT :n FOR UPDATE OF t SKIP LOCKED) RETURNING id"),
             {"quiet": now - PLAN_AFTER, "since": now - PLAN_NOT_OLDER, "n": limit,
-             "voice": now - PLAN_VOICE_WAIT}).scalars().all()
+             "voice": now - PLAN_VOICE_WAIT, "secret": SECRET_MARK}).scalars().all()
         rows = c.execute(_select().where(thoughts.c.id.in_(ids)).order_by(thoughts.c.id)).all()
         return _read(c, rows)
 

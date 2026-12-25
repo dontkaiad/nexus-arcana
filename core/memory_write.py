@@ -14,6 +14,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple
 
+from core import memory_secrets
 from core import memory_repeats as repeats
 from core import memory_taxonomy as taxonomy
 from core.repos import pg_memory_proposals_repo as proposals
@@ -202,6 +203,7 @@ async def settle(user_id: str, memory_id: Any, plan: Plan, *, log: bool = True) 
 async def store(user_id: str, fact: str, writer: Callable[[], Awaitable[Tuple[Any, bool]]], **about) -> Stored:
     """One whole write. `writer` inserts (or updates by key) the row and returns (id, was_updated); `about` — see `decide`.
     Errors of the writer go up to the caller."""
+    memory_secrets.refuse(fact)                   # before the model and the embeddings see it (#554)
     plan = await decide(user_id, fact, **about)
     if plan.outcome == "same":
         await confirm_same(user_id, plan)

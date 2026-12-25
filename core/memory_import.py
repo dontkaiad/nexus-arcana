@@ -22,6 +22,7 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from sqlalchemy import text
 
+from core import memory_secrets
 from core.cats import cat_fact_key
 from core.db import get_engine
 from core.memory_routing import _SELF_WORDS
@@ -348,6 +349,8 @@ def apply_plan(user_id: str, plan: Plan) -> int:
     with get_engine().begin() as c:
         for item in plan.write:
             row, subject = item["row"], item["subject"]
+            if memory_secrets.find(row["fact"]) or memory_secrets.find(row["original"]):
+                continue                      # a secret of an old chat stays in the chat (#554)
             new_id = c.execute(memories.insert().values(
                 fact_text=row["fact"].strip(), key_name=item["key"], category=row["category"], scope="global",
                 source=source_of(row["sources"]), related_to=subject.name, is_current=True, is_archived=False, user_id=user_id,

@@ -260,3 +260,21 @@ async def test_a_failed_voice_download_leaves_no_empty_thought():
         await nb.handle_voice(msg, user_id=OWNER)
     await inbox.drain()
     assert rows() == []
+
+
+async def test_a_message_with_a_secret_leaves_a_mark_and_the_agent_does_not_get_it():
+    secret = "пароль Aa12345"
+    with patch("core.link_preview.preview", AsyncMock()) as opened:
+        await say(1, f"{secret} https://example.org/вход", 0)
+    await say(2, "купить корм", 100)
+    held = inbox.take(message(3, 200), OWNER, "voice")
+    await inbox.drain()
+    held.fill(secret)
+    await inbox.drain()
+    typed, plain, spoken = rows()
+    assert typed.text == spoken.text == repo.SECRET_MARK and typed.links == [] and not opened.await_count
+    assert plain.text == "купить корм"
+    with get_engine().connect() as c:
+        stored = c.execute(sql("SELECT text FROM inbox_thoughts UNION ALL SELECT text FROM inbox_thought_parts")).scalars()
+        assert not any("Aa12345" in row for row in stored)
+    assert [t.text for t in repo.claim_for_plan(now=at(600))] == ["купить корм"]

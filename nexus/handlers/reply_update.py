@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 
 from aiogram.types import Message
 
+from core import memory_secrets
 from core.message_pages import get_message_page
 from core.reply_update import (
     apply_updates,
@@ -128,6 +129,10 @@ async def handle_reply_update(message: Message, user_id: str = "") -> bool:
         if page_type == "task":
             from nexus.handlers.tasks import _get_user_tz
             tz_offset = await _get_user_tz(message.from_user.id)
+        secret = memory_secrets.find(reply_text) if page_type == "memory" else None
+        if secret:                                   # said before the model reads it (#554)
+            await message.answer(memory_secrets.reply(secret))
+            return True
         updates = await parse_reply(page_type, reply_text, tz_offset=tz_offset)
         if page_type == "task":
             from core.reply_update import merge_task_when_updates

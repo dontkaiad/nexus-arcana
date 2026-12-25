@@ -7,7 +7,7 @@ Facts about her: tastes, health, allergies, how to talk to her. Not here: time z
 
 ## Shelves
 
-Topics and sections of a subject (the owner, a person, a cat). «Restrictions» and «communication» are what every answer needs.
+Topics and sections of a subject (the owner, a person, a cat). «Restrictions» and «communication» are what every answer needs. «tools» (setup, where things live): her own agents only.
 
 ## Where it is
 
@@ -33,7 +33,7 @@ ORDER BY id DESC LIMIT 20
 
 - An old fact stays in the table: take only current ones (`core/memory_current.py:current_sql`).
 - Old columns of `memories` (`category`, `person_id`, `scope`) are on the way out: a test counts new uses.
-- Data of clients is closed to outside agents.
+- Data of clients is closed to outside agents. No secrets: `core/memory_secrets.py` refuses them on every write.
 
 ## Full spec (only to change the model)
 

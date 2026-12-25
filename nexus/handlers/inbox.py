@@ -124,7 +124,9 @@ class _Part:
     def accept(self, words: str) -> None:
         if words.startswith("/") or _question_open(self.msg.from_user.id, words):
             return
-        links = _links_of(self.msg, words, self.source)
+        from core import memory_secrets
+        # a message with a secret leaves no address behind either, and none of its pages is opened
+        links = [] if memory_secrets.find(words) else _links_of(self.msg, words, self.source)
         self._spawn(lambda: self._write(words, links))
 
     def hold(self) -> None:

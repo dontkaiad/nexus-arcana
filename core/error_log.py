@@ -11,6 +11,7 @@ import logging
 
 from core import ops_alert
 from core.config import config
+from core import memory_secrets
 
 _err_log = logging.getLogger("bot.errors")
 
@@ -46,6 +47,8 @@ async def log_error(
     error_code: str = "–",
     context: str = "",
 ) -> bool:
+    # one place for every caller: the text goes to the log and to the group of logs (#554)
+    message, claude_response, traceback, context = map(memory_secrets.hide, (message, claude_response, traceback, context))
     _err_log.error(
         'bot=%s type=%s code=%s context=%s message=%s claude=%s trace=%s',
         bot_label, error_type or "error", error_code or "–", context or "–",

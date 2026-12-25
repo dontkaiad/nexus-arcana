@@ -12,6 +12,7 @@ from typing import Any, Dict, Optional
 
 from sqlalchemy import func, text
 
+from core import memory_secrets
 from core.db import get_engine
 from core.repos import pg_memory_proposals_repo, pg_memory_repeats_repo
 from core.repos.memories_table import memories
@@ -29,6 +30,7 @@ def write_fact(*, user_id: str, fact: str, key: str, category: str, related_to: 
     """Новый факт или обновление строки с тем же ключом (не архивной) + строка журнала, одной транзакцией.
     Статус уже подтверждённой строки не понижается (владелица подтвердила этот факт раньше).
     → {memory_id, write_id, updated, status}."""
+    memory_secrets.refuse(fact)
     with get_engine().begin() as c:
         row = c.execute(text(
             "SELECT id, fact_text, category, scope, source, related_to, is_current, review_status, person_id, cat_id, cat_block, key_name "
@@ -82,6 +84,7 @@ def touch_write(user_id: str, memory_id: int, *, confirm: bool) -> Dict[str, Any
 
 def merge_write(user_id: str, memory_id: int, old_text: str, merged: str) -> Optional[Dict[str, Any]]:
     """One more detail into the fact (ADR-0058 §9) with a journal record. None — the fact changed since it was read."""
+    memory_secrets.refuse(merged)
     with get_engine().begin() as c:
         row = c.execute(text(
             f"SELECT id, mention_count, last_mention_date, is_archived, {', '.join(_PREV_COLS)} FROM memories "
@@ -153,6 +156,7 @@ def propose_fact(*, user_id: str, fact: str, key: str, category: str, related_to
     pending → already_pending, confirmed → already_known. Проверка и вставка под одной advisory-блокировкой (владелица, ключ):
     два параллельных предложения не пройдут оба. Журнала и undo нет: решает ответ владелицы.
     → {outcome: created | already_rejected | already_pending | already_known, memory_id}."""
+    memory_secrets.refuse(fact)
     with get_engine().begin() as c:
         c.execute(text("SELECT pg_advisory_xact_lock(hashtext(:k))"), {"k": f"mcp_obs:{user_id}:{key}"})
         row = c.execute(text(

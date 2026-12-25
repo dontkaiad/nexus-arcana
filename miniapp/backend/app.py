@@ -10,6 +10,7 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from core.memory_secrets import SecretRefused, reply
 from miniapp.backend.atelier_ops import AtelierErrorAlerts
 from miniapp.backend.atelier_page import (
     ATELIER_ICONS, ATELIER_PAGE_NAME, atelier_root, is_atelier_host, page_built,
@@ -57,6 +58,13 @@ from miniapp.backend.routes import (
 )
 
 app = FastAPI(title="Nexus × Arcana API")
+
+
+@app.exception_handler(SecretRefused)
+async def secret_refused(request: Request, error: SecretRefused) -> JSONResponse:
+    """A secret on any screen of Memory (a person's card, a cat's) is told, not a failure of the server (#554)."""
+    return JSONResponse(status_code=422, content={"detail": reply(error.kind)})
+
 app.add_middleware(AtelierErrorAlerts)          # 5xx under /api/obraz → log-group topic «atelier»
 
 # CORS: дефолт = telegram WebApp + локальный vite dev. Доп. домены — через
