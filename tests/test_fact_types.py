@@ -222,3 +222,17 @@ def test_strip_script_without_unique_account_skips(capsys):
     assert "однозначно не определён" in capsys.readouterr().out
     with get_engine().connect() as c:
         assert c.execute(text("SELECT count(*) FROM memories WHERE person_id=:p AND fact_text LIKE 'Инна:%'"), {"p": p}).scalar() == 2
+
+
+def test_card_puts_a_replaced_fact_after_the_current_ones():
+    """A replaced fact stays in the card as history: marked not current and below what is true now, on any card."""
+    from miniapp.backend.routes.people import _group_facts
+
+    def fact(i, text, current):
+        return {"id": i, "text": text, "type": "other", "review_status": "confirmed", "is_current": current, "source": "auto"}
+
+    rows = [fact(1, "раньше любила кофе", False), fact(2, "теперь любит какао", True), fact(3, "любит чай", True)]
+    for is_self in (False, True):
+        items = _group_facts(rows, is_self)[0]["items"]
+        assert [i["id"] for i in items] == [2, 3, 1]
+        assert [i["is_current"] for i in items] == [True, True, False]
