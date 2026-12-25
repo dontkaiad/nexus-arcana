@@ -79,8 +79,10 @@ number of calls, tokens and the price. The state stays `new`; nothing else is wr
 | every record keeps its thought: `agent_writes`; «↩️ Вернуть» takes them back once | `act.undo` |
 | the reply is one line per record really written; the «done» reaction follows the write | `live._send` |
 | one question per thought, by button or by a reply to it; no reminders | `live.answer` |
-| «Не туда» moves the words by code, without a model | `live.place` |
-| rules from her answers: `agent_rules`, `/rules`; at most 30, and of them what fits 200 characters of the first request | `brain.rules_block` |
+| «Не туда» moves the words by code, without the agent's model; after a partial undo it says what went and what stayed, and the thought is unsorted | `live.place` |
+| rules from her answers: `agent_rules`, `/rules`; at most 30; a thought carries those about its things, up to 300 tokens | `brain.rules_block` |
+| new purchases of a thought get a category by one call of the old way's parser; it fails → «Прочее» | `act.new_categories` |
+| the wrong keyboard layout is read as meant, around the addresses | `live._as_meant` |
 | `/unsorted` shows the pile | `nexus/handlers/agent_ui.py` |
 | a repeated link and a closed bare link are handled by code | `live.work` |
 | a failure is said with her words; a reply lost to a restart is told by a sweep every 90 seconds | `live._spawn`, `live.sweep` |

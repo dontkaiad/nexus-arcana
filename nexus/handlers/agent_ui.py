@@ -64,7 +64,7 @@ async def _press(call: CallbackQuery, user_id: str) -> None:
         done, stayed = await act.undo(user_id, ref)
         if stayed:
             await call.answer("Не всё вернулось")
-            await call.message.answer("Не всё вернулось:\n" + escape("\n".join(stayed)))
+            await call.message.answer(live.not_all_back(done, stayed))
             return
         await agent_repo.move(user_id, ref, "undone", frm=("new", "placed", "asked", "unsorted"))
         await call.message.edit_reply_markup(reply_markup=None)

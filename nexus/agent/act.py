@@ -4,14 +4,15 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from html import escape
 from typing import Any, Dict, List, Tuple
 
-from core import mcp_lists, mcp_memory, mcp_tasks, task_create
+from core import list_manager, llm_budget, mcp_lists, mcp_memory, mcp_tasks, task_create
 from core.classifier import _haiku_task_category
 from core.date_extract import apply_daypart, parse_when
+from core.lists_parser import parse_buy_text
 from core.memory_map import scope
 from core.option_helper import strip_emoji
 from core.repos import pg_nexus_lists_mcp_repo as lists_repo
@@ -40,6 +41,7 @@ class Ctx:
     links: list
     tz_offset: int
     heard: str = ""                # her answer to the question: her words too
+    categories: Dict[str, str] = field(default_factory=dict)      # of the purchases that have no history
 
 
 def _title(raw: str) -> str:
@@ -109,6 +111,39 @@ async def add_task(ctx: Ctx, args: Dict[str, Any]) -> str:
     return line
 
 
+async def _history(user_id: str, name: str) -> str:
+    known = await asyncio.to_thread(lists_repo.last_category, user_id, name)
+    return known if known in mcp_lists.CATEGORIES else ""
+
+
+async def new_categories(ctx: Ctx, actions: list) -> None:
+    """The purchases of a thought that were never on a list get a category in one small call, the way the old path does it
+    (hints from Memory, then the parser of purchases). Whatever fails leaves «Прочее»: nothing is lost to it."""
+    try:
+        names = {}
+        for a in actions:
+            args = a.get("input") or {}
+            if a.get("tool") != "add_to_list" or args.get("list") == "have":
+                continue
+            for raw in args.get("items") or []:
+                name = _title(raw.get("name"))
+                if name and not await _history(ctx.user_id, name):
+                    names.setdefault(name.casefold(), name)
+        if not names or not await asyncio.to_thread(llm_budget.agent_may_run):
+            return
+        asked = list(names.values())
+        hints = await list_manager.search_memory_categories(asked, ctx.user_id)
+        got = await parse_buy_text("\n".join(asked), bot_hint="☀️ Nexus", memory_cats=hints)
+        by_name = {i["name"].casefold(): i.get("category") for i in got}
+        in_order = [i.get("category") for i in got] if len(got) == len(asked) else [None] * len(asked)
+        for key, placed in zip(names, in_order):
+            category = by_name.get(key) or placed
+            if category in mcp_lists.CATEGORIES:
+                ctx.categories[key] = category
+    except Exception as e:  # noqa: BLE001
+        logger.warning("agent categories failed (%s)", type(e).__name__)
+
+
 async def add_to_list(ctx: Ctx, args: Dict[str, Any]) -> str:
     have = args.get("list") == "have"
     items = []
@@ -116,9 +151,9 @@ async def add_to_list(ctx: Ctx, args: Dict[str, Any]) -> str:
         item: Dict[str, Any] = {"name": _title(raw.get("name"))}
         if raw.get("quantity"):
             item["quantity"] = raw["quantity"]
-        known = await asyncio.to_thread(lists_repo.last_category, ctx.user_id, item["name"])
-        if known in mcp_lists.CATEGORIES:
-            item["category"] = known
+        category = await _history(ctx.user_id, item["name"]) or ("" if have else ctx.categories.get(item["name"].casefold(), ""))
+        if category:
+            item["category"] = category
         items.append(item)
     write = mcp_lists.add_inventory if have else mcp_lists.add_shopping
     added, skipped, lost = [], [], []

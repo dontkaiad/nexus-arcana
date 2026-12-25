@@ -42,6 +42,22 @@ _OLD_ONLY_TASK = re.compile(
     r"кажд|ежедн|еженед|ежемес|ежегод|раз в |\bпо (понедельникам|вторникам|средам|четвергам|пятницам|субботам|воскресеньям|"
     r"будням|выходным|утрам|вечерам)|напомни\w*( мне)? за ", re.I)
 
+# addresses are never «read in the other layout»: with a scheme, or a host followed by a path
+_ADDRESS = re.compile(r"(https?://\S+|\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}/\S*)", re.I)
+
+
+def _as_meant(text: str) -> str:
+    """The wrong keyboard layout read as meant, around the addresses."""
+    return "".join(piece if n % 2 else maybe_convert(piece) for n, piece in enumerate(_ADDRESS.split(text or "")))
+
+
+def _read_as_meant(thought) -> None:
+    """The thought as the agent reads it; the rows stay as the words came."""
+    for p in thought.parts:
+        p.text = _as_meant(p.text)
+    thought.text = "\n".join(p.text for p in thought.parts if p.text)
+
+
 _old_path: Optional[Callable[..., Awaitable[None]]] = None
 _waiting: Dict[int, List[tuple]] = {}
 _timers: Dict[int, asyncio.Task] = {}
@@ -158,9 +174,7 @@ async def run(chat: int, batch: List[tuple]) -> None:
             thought = await agent_repo.get(user_id, thought_id)
             ids = {m.message_id for m, _t, _u in held}
             thought.parts = [p for p in thought.parts if p.message_id in ids]
-            for p in thought.parts:                      # the wrong keyboard layout is read as meant; the row stays as it came
-                p.text = maybe_convert(p.text)
-            thought.text = "\n".join(p.text for p in thought.parts if p.text)
+            _read_as_meant(thought)
             await work(msg, user_id, thought, held)
         except Exception as e:  # noqa: BLE001
             logger.warning("agent thought failed (%s)", type(e).__name__)
@@ -221,18 +235,20 @@ async def _finish(msg, user_id: str, thought, ctx: act.Ctx, result: Dict[str, An
     actions = result.get("actions") or []
     needed = {"links" if _bare_link(thought) and a["tool"] == "add_note" else KIND_OF.get(a["tool"], "")
               for a in actions if a["tool"] not in ("ask", "leave_to_old")}
-    if any(a["tool"] == "add_task" for a in actions) and _OLD_ONLY_TASK.search(thought.text):
+    if any(a["tool"] == "add_task" for a in actions) and _OLD_ONLY_TASK.search(f"{thought.text}\n{ctx.heard}"):
         needed.add("old way only")
     if result["status"] != "planned" or not actions or any(a["tool"] == "leave_to_old" for a in actions) or needed - on:
         if await agent_repo.written(user_id, thought.id):
             # part of it is on record already: the old way would write it twice, so the rest is only told
             await agent_repo.move(user_id, thought.id, "placed", frm=("unsorted",), result={**result, "status": "partly"})
             said = "\n".join(filter(None, [thought.text, ctx.heard]))
-            await msg.answer(f"Остальное не разобрал, ничего больше не записал. Твои слова:\n{escape(said)}"[:REPLY_MAX])
+            await msg.answer(f"Остальное не разобрал, ничего больше не записал. Твои слова:\n{escape(said)}"[:REPLY_MAX],
+                             reply_markup=await _record_keyboard(user_id, thought.id))
             return
         await agent_repo.move(user_id, thought.id, "placed", frm=("unsorted",), result={**result, "status": "old_path"})
         await _old(held)
         return
+    await act.new_categories(ctx, actions)
     lines, question, answered = [], None, False
     for a in actions:
         args = a.get("input") or {}
@@ -253,6 +269,13 @@ def _button(label: str, *data: Any) -> InlineKeyboardButton:
 
 def _record_row(thought_id: int) -> list:
     return [_button("↩️ Вернуть", "u", thought_id), _button("Не туда", "w", thought_id)]
+
+
+async def _record_keyboard(user_id: str, thought_id: int) -> Optional[InlineKeyboardMarkup]:
+    """«Вернуть» and «Не туда» while something written from the thought still stands."""
+    if not await agent_repo.written(user_id, thought_id):
+        return None
+    return InlineKeyboardMarkup(inline_keyboard=[_record_row(thought_id)])
 
 
 async def _send(msg, user_id: str, thought, lines: List[str], *, question=None, result: Optional[dict] = None,
@@ -312,15 +335,15 @@ async def answer(msg, user_id: str, thought_id: int, choice: str) -> None:
             await place(msg, user_id, thought_id, LINK_ANSWERS[choice], rule=False)
         else:
             await agent_repo.move(user_id, thought_id, "placed", frm=("unsorted",), result={"mode": "live"})
-            await msg.answer("Оставил заметкой.")
+            await msg.answer("Оставил заметкой.", reply_markup=await _record_keyboard(user_id, thought_id))
         return
     if not enabled() or not await asyncio.to_thread(llm_budget.agent_may_run):
         await msg.answer(f"Разобрать сейчас не могу: агент выключен или на потолке расхода. Лежит в «Не разобрано»:\n"
-                         f"{escape(thought.text)}\nответ: {escape(choice)}"[:REPLY_MAX])
+                         f"{escape(thought.text)}\nответ: {escape(choice)}"[:REPLY_MAX],
+                         reply_markup=await _record_keyboard(user_id, thought_id))
         return
     already = await agent_repo.written(user_id, thought_id)
-    for p in thought.parts:
-        p.text = maybe_convert(p.text)
+    _read_as_meant(thought)
     ctx = await _context(msg, user_id, thought)
     ctx.heard = choice
     original = thought.text
@@ -329,19 +352,34 @@ async def answer(msg, user_id: str, thought_id: int, choice: str) -> None:
     rules = [r["text"] for r in await agent_repo.list_rules(user_id)]
     result = await brain.plan(user_id, thought, tz_offset=ctx.tz_offset, rules=rules, asked=True)
     thought.text = original
-    await _finish(msg, user_id, thought, ctx, result, [(msg, original, user_id)])
+    # a repeat or «напомни за» said in the answer goes to the old way together with the words
+    again = f"{original} {choice}" if _OLD_ONLY_TASK.search(choice) else original
+    await _finish(msg, user_id, thought, ctx, result, [(msg, again, user_id)])
+
+
+def not_all_back(done: List[str], stayed: List[str]) -> str:
+    """What an undo took back and what it could not: both are said."""
+    gone = [d for d in done if not any(s.startswith(f"{d}:") for s in stayed)]
+    head = f"Убрал: {', '.join(gone)}\n" if gone else ""
+    return escape(f"{head}Не всё вернулось:\n" + "\n".join(stayed))
 
 
 async def place(msg, user_id: str, thought_id: int, code: str, *, rule: bool = True) -> None:
     """«Не туда»: what was written is taken back and the words go where she said, by code, without a model."""
     label = PLACES[code][0]
-    _done, stayed = await act.undo(user_id, thought_id)
+    done, stayed = await act.undo(user_id, thought_id)
+    await agent_repo.move(user_id, thought_id, "unsorted", frm=("new", "placed", "asked", "undone", "unsorted"))
     if stayed:
-        await msg.answer("Не всё вернулось, поэтому не перекладываю:\n" + escape("\n".join(stayed)))
+        await msg.answer(f"{not_all_back(done, stayed)}\nПоэтому не перекладываю, мысль в «Не разобрано».",
+                         reply_markup=await _record_keyboard(user_id, thought_id))
         return
     thought = await agent_repo.get(user_id, thought_id)
+    _read_as_meant(thought)
     ctx = await _context(msg, user_id, thought)
-    await agent_repo.move(user_id, thought_id, "unsorted", frm=("new", "placed", "asked", "undone", "unsorted"))
+    if code == "t" and _OLD_ONLY_TASK.search(thought.text):
+        await agent_repo.move(user_id, thought_id, "placed", frm=("unsorted",), result={"status": "old_path"})
+        await _old([(msg, thought.text, user_id)])
+        return
     if code == "t":
         when = parse_when(thought.text, ctx.tz_offset)
         line = await act.do(ctx, "add_task", {"title": thought.text,
@@ -351,6 +389,8 @@ async def place(msg, user_id: str, thought_id: int, code: str, *, rule: bool = T
         if _bare_link(thought):
             said = f"по ссылке с {thought.links[0].get('site') or 'сайта'}"
         items = [{"name": x} for x in re.split(r"[\n,]+", said) if x.strip()]
+        if not _bare_link(thought):
+            await act.new_categories(ctx, [{"tool": "add_to_list", "input": {"list": "buy", "items": items}}])
         line = await act.do(ctx, "add_to_list", {"list": "buy", "items": items})
     else:
         line = await act.do(ctx, "add_note", {"text": thought.text,

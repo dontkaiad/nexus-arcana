@@ -53,6 +53,15 @@ def _clean():
         _sql(f"DELETE FROM {table} WHERE user_id = :u", u=U)
 
 
+def _replies(planned, parsed):
+    """The answers of the model below the wrapper: the plan of the agent, then the parser of purchases."""
+    from anthropic.types import Message as Reply
+    base = {"id": "m", "type": "message", "role": "assistant", "model": "claude-haiku-5-5",
+            "usage": {"input_tokens": 10, "output_tokens": 5}}
+    return [Reply.model_validate({**base, "content": planned, "stop_reason": "tool_use"}),
+            Reply.model_validate({**base, "content": [{"type": "text", "text": parsed}], "stop_reason": "end_turn"})]
+
+
 class World:
     def __init__(self):
         self.bot, self.old, self.reactions = FakeBot(), [], []
@@ -88,6 +97,9 @@ def world(monkeypatch):
     monkeypatch.setattr(llm_budget, "agent_may_run", lambda: True)
     monkeypatch.setattr(act, "_haiku_task_category", AsyncMock(return_value="💳 Прочее"))
     monkeypatch.setattr(task_create, "schedule", AsyncMock())
+    monkeypatch.setattr("core.list_manager.search_memory_categories", AsyncMock(return_value={}))
+    w.categories = AsyncMock(return_value=[])                     # the small call for the category of new purchases
+    monkeypatch.setattr(act, "parse_buy_text", w.categories, raising=False)
 
     async def old(msg, words, user_id):
         w.old.append(words)
@@ -180,7 +192,7 @@ async def test_not_there_moves_the_words_without_a_model(world, monkeypatch):
     await world.say("свечи")
     await world.press(world.buttons()["Не туда"])
     await world.press(world.buttons()["Купить"])
-    assert len(model.requests) == 1
+    assert len(model.requests) == 1 and world.categories.await_count == 1
     assert _sql("SELECT is_archived FROM notes WHERE user_id = :u", u=U) == [(True,)]
     assert _sql("SELECT name FROM nexus_lists WHERE user_id = :u", u=U) == [("свечи",)]
     assert pg_agent_repo.list_rules(U)[0]["text"] == "«свечи» → Купить"
@@ -248,7 +260,7 @@ async def test_rules_are_hers_to_remove_and_keep_the_first_request_small(world):
         pg_agent_repo.add_rule(U, f"«выдуманная вещь номер {n}» → Заметка")
     assert len(pg_agent_repo.list_rules(U)) == 30
     block = brain.rules_block([r["text"] for r in pg_agent_repo.list_rules(U)] + ["магазины одежды → Ателье"], "одежды")
-    assert "Ателье" in block and len(block) <= brain.RULES_CHARS + 120
+    assert "Ателье" in block and "выдуманная" not in block          # only the rules about these words
     mine = pg_agent_repo.list_rules(U)[0]["id"]
     assert pg_agent_repo.delete_rule("someone-else", mine) is False
     await world.press(f"ag:r:{mine}")
@@ -349,3 +361,96 @@ async def test_the_wrong_keyboard_layout_is_read_as_meant(world, monkeypatch):
     await world.say("regbnm cdtxb")
     assert "купить свечи" in str(model.requests[0]["messages"][0])
     assert _sql("SELECT text FROM inbox_thought_parts WHERE user_id = :u", u=U) == [("regbnm cdtxb",)]
+
+
+def test_a_rule_goes_only_with_a_thought_about_it():
+    rules = ["«молоко» → Купить", "«позвонить маме» → Дело"]
+    assert "молоко" in brain.rules_block(rules, "купи молока")
+    assert "маме" not in brain.rules_block(rules, "купи молока")      # «купить» of the label matches nothing
+    assert brain.rules_block(rules, "позвонить врачу") == ""
+
+
+def test_rules_that_do_not_fit_are_counted_in_the_log_without_words(caplog):
+    rules = [f"«молоко из лавки номер {n}, что у самого дальнего угла» → Купить" for n in range(30)]
+    with caplog.at_level("INFO", logger="nexus.agent"):
+        block = brain.rules_block(rules, "молоко")
+    assert block and brain.tokens(block) <= brain.RULES_TOKENS
+    said = [r.getMessage() for r in caplog.records if "did not fit" in r.getMessage()]
+    assert said == [f"agent rules that did not fit: {30 - block.count('«')}"]
+
+
+@pytest.mark.parametrize("address", ["https://youtu.be/dQw4w9WgXcQ", "https://clck.ru/3Fkqz", "t.me/some/15"])
+def test_a_short_address_is_not_read_in_the_other_layout(address):
+    assert live._as_meant(address) == address
+    assert live._as_meant(f"regbnm cdtxb {address}") == f"купить свечи {address}"
+
+
+async def test_a_repeat_said_in_the_answer_goes_to_the_old_way_with_the_words(world, monkeypatch):
+    Model(monkeypatch, [use("ask", question="Когда?", options=["каждый понедельник", "без срока"])],
+          [use("add_task", title="Полить цветы", when_words="", remind_words="")])
+    await world.say("полить цветы")
+    await world.press(world.buttons()["каждый понедельник"])
+    assert world.old == ["полить цветы каждый понедельник"]
+    assert not _sql("SELECT 1 FROM tasks WHERE user_id = :u", u=U)
+
+
+async def test_not_there_after_a_partial_undo_says_what_went_and_keeps_the_thought_in_the_pile(world, monkeypatch):
+    Model(monkeypatch, [use("add_note", text="окно", to="notes"), use("add_to_list", "t2", list="buy", items=[{"name": "свечи"}])])
+    await world.say("окно и купить свечи")
+    _sql("UPDATE nexus_lists SET status = 'done', updated_at = now() + interval '1 hour' WHERE user_id = :u", u=U)
+    await world.press(world.buttons()["Не туда"])
+    await world.press(world.buttons()["Дело"])
+    assert "Убрал: окно" in world.texts()[-1] and "меняла" in world.texts()[-1]
+    assert "↩️ Вернуть" in world.buttons()
+    assert pg_agent_repo.unsorted(U) == ["окно и купить свечи"]
+
+
+async def test_not_there_reads_the_wrong_layout_as_meant(world, monkeypatch):
+    Model(monkeypatch, [use("add_note", text="купить свечи", to="notes")])
+    await world.say("regbnm cdtxb")
+    await world.press(world.buttons()["Не туда"])
+    await world.press(world.buttons()["Купить"])
+    assert _sql("SELECT name FROM nexus_lists WHERE user_id = :u", u=U) == [("купить свечи",)]
+
+
+@pytest.mark.parametrize("branch", ["rest not read", "agent stands"])
+async def test_the_buttons_of_what_is_written_come_back_after_an_answer(world, monkeypatch, branch):
+    Model(monkeypatch, [use("add_to_list", list="buy", items=[{"name": "свечи"}]),
+                        use("ask", "t2", question="Что с Рыжиком?", options=["Дело", "Деньги"])],
+          [use("leave_to_old")])
+    await world.say("купить свечи и решить с Рыжиком")
+    if branch == "agent stands":
+        monkeypatch.setattr(llm_budget, "agent_may_run", lambda: False)
+    await world.press(world.buttons()["Деньги"])
+    last = [m for m in world.bot.sent if getattr(m, "text", None)][-1]
+    assert [b.text for row in last.reply_markup.inline_keyboard for b in row] == ["↩️ Вернуть", "Не туда"]
+
+
+async def test_new_purchases_of_a_thought_get_a_category_in_one_call(world, monkeypatch):
+    _sql("INSERT INTO nexus_lists (user_id, list_type, status, name, category) VALUES (:u, 'покупки', 'done', 'корм', '🐾 Коты')", u=U)
+    world.categories.return_value = [{"name": "молоко", "category": "🍜 Продукты"}, {"name": "мыло", "category": "🏠 Жильё"}]
+    Model(monkeypatch, [use("add_to_list", list="buy", items=[{"name": "молоко"}, {"name": "корм"}]),
+                        use("add_to_list", "t2", list="buy", items=[{"name": "мыло"}])])
+    await world.say("купить молоко, корм и мыло")
+    assert world.categories.await_count == 1 and world.categories.await_args.args[0] == "молоко\nмыло"
+    got = dict(_sql("SELECT name, category FROM nexus_lists WHERE user_id = :u AND status != 'done'", u=U))
+    assert got == {"молоко": "🍜 Продукты", "корм": "🐾 Коты", "мыло": "🏠 Жильё"}
+
+
+async def test_a_category_call_that_fails_loses_nothing(world, monkeypatch):
+    world.categories.side_effect = RuntimeError("x")
+    Model(monkeypatch, [use("add_to_list", list="buy", items=[{"name": "молоко"}])])
+    await world.say("купить молоко")
+    assert _sql("SELECT name, category FROM nexus_lists WHERE user_id = :u", u=U) == [("молоко", "💳 Прочее")]
+
+
+async def test_the_category_call_is_in_the_spend_log(world, monkeypatch):
+    from core import claude_client, lists_parser, llm_usage
+    logged = []
+    monkeypatch.setattr(llm_usage, "record", lambda label, *a, **k: logged.append(label))
+    monkeypatch.setattr(act, "parse_buy_text", lists_parser.parse_buy_text)
+    monkeypatch.setattr(claude_client, "_create_message", AsyncMock(side_effect=_replies(
+        [use("add_to_list", list="buy", items=[{"name": "молоко"}])], '{"items":[{"name":"молоко","category":"🍜 Продукты"}]}')))
+    await world.say("купить молоко")
+    assert any(label.startswith("parse:") for label in logged)
+    assert _sql("SELECT category FROM nexus_lists WHERE user_id = :u", u=U) == [("🍜 Продукты",)]
