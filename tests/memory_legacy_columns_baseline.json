@@ -52,7 +52,7 @@
  "core/memory.py": {
   "cat_block": 4,
   "cat_id": 16,
-  "category": 91,
+  "category": 92,
   "is_archived": 1,
   "is_current": 8,
   "person_id": 22,
@@ -495,7 +495,7 @@
   "person_id": 2
  },
  "nexus/agent/act.py": {
-  "category": 3,
+  "category": 7,
   "scope": 1
  },
  "nexus/handlers/finance.py": {

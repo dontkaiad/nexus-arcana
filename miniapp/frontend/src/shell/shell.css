@@ -43,6 +43,7 @@
 .app-shell .top { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-bottom: 8px; }
 @media (min-width: 860px) and (max-width: 1099px) {
   .app-shell .app-content:has(> .waiting + .plan) { grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); align-items: start; }
+  .app-shell .app-content > .waiting + .plan ~ .module-steps { grid-column: 2; }
 }
 
 /* «Ждёт тебя» */
@@ -74,6 +75,11 @@
 .subs .dr { min-height: 44px; padding: 0; }
 .subs .dr b { font-size: 17px; font-weight: 400; }
 .subs .ck { order: 2; }
+/* the steps of a module: the box on the left, as in the module itself */
+.app-shell .module-steps .top a { color: var(--acc); font-weight: 600; text-decoration: none; }
+.module-steps .subs { padding-left: 0; }
+.module-steps .subs .ck { order: 0; }
+.module-steps .subs .dr { min-height: 52px; }
 
 /* ── search, tiles, the add screen ── */
 .app-shell .find, .app-shell .field { display: flex; align-items: center; gap: 10px; height: 58px; padding: 0 18px; border-radius: 22px; }

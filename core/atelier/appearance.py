@@ -12,7 +12,7 @@ import re
 from core.memory_subjects import keyword_category
 
 APPEARANCE_CATEGORY = "🪞 Внешность"
-UNKNOWN_OUTCOME = "⚠️ Ателье не ответило, не знаю, записалось ли. Пришли это ещё раз чуть позже: повтор не задвоится."
+UNKNOWN_OUTCOME = "⚠️ Ателье не ответило, не знаю, записалось ли. Пришли то же самое ещё раз чуть позже: повтор не задвоится."
 # categories of the bot parser that say little about a fact: appearance words decide there
 _SOFT = ("💡 Инсайт", "🛒 Предпочтения", "🗂 Прочее")
 

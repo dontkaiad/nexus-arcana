@@ -10,6 +10,7 @@ from typing import Any, Dict, List, Sequence
 from core import claude_client, module_map
 from core.link_preview import find_urls
 from core.llm_prices import cost
+from core.verb_tense import things
 from nexus.agent import look, tools
 
 logger = logging.getLogger("nexus.agent")
@@ -90,19 +91,22 @@ def message_of(parts: Sequence[Any], links: Sequence[dict], now: datetime) -> st
     return "\n".join(lines)
 
 
-# Rules go with the first request, which is held to 2 000 tokens: the ones about these words first, then the most used.
-RULES_CHARS = 200
+# Only the rules about these words go with a thought, on top of the first request held to 2 000 tokens.
+RULES_TOKENS = 300
 
 
 def rules_block(rules: Sequence[str], text: str) -> str:
-    words = {w for w in re.findall(r"\w{4,}", text.casefold())}
-    ordered = sorted(rules, key=lambda r: not words & set(re.findall(r"\w{4,}", r.casefold())))
-    picked, size = [], 0
-    for r in ordered[:30]:
-        if size + len(r) <= RULES_CHARS:
-            picked.append(r)
-            size += len(r)
-    return "\nПравила из её ответов:\n" + "\n".join(f"- {r}" for r in picked) if picked else ""
+    """A rule is about the thought when what stands before its «→» names a thing the thought names."""
+    said = things(text)
+    scored = [(len(said & things(r.rsplit("→", 1)[0])), r) for r in rules]
+    about = [r for score, r in sorted(scored, key=lambda x: -x[0]) if score]
+    head, picked = "\nПравила из её ответов:", []
+    for r in about:
+        if tokens("\n".join([head, *picked, f"- {r}"])) <= RULES_TOKENS:
+            picked.append(f"- {r}")
+    if len(picked) < len(about):
+        logger.info("agent rules that did not fit: %d", len(about) - len(picked))
+    return "\n".join([head, *picked]) if picked else ""
 
 
 def has_own_words(parts: Sequence[Any]) -> bool:
