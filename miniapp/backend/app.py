@@ -144,7 +144,9 @@ async def booking_assets(request: Request, call_next):
     if path.startswith("/assets/") and is_booking_host(request):
         file = _BOOKING_DIR / "assets" / path.removeprefix("/assets/")
         if file.parent == _BOOKING_DIR / "assets" and file.is_file():
-            return FileResponse(str(file), headers={"Cache-Control": "public, max-age=2592000, immutable"})
+            # named here: the slim image's mimetypes does not know .webp and would say text/plain
+            return FileResponse(str(file), media_type="image/webp" if file.suffix == ".webp" else None,
+                                headers={"Cache-Control": "public, max-age=2592000, immutable"})
         return JSONResponse({"detail": "not found"}, status_code=404)
     return await call_next(request)
 

@@ -13,7 +13,7 @@ Availability windows, meeting types, bookings, blocks.
 - `booking`: `context`, `start_at`, `end_at`, `status`, `requester_name`, `user_id`
 - `booking_availability`: `weekday`, `specific_date`, `start_time`, `end_time`
 - `booking_meeting_type`, `booking_block`
-- Service: `zarya` (the booking bot); the booking site is served by `nexus`. Reads: `core/booking/repo.py`, `core/booking/slots.py`, `core/booking/busy.py`. Writes: `core/booking/repo.py`, `zarya/handlers.py`, `miniapp/backend/routes/booking.py`.
+- Service: `zarya` (the booking bot); the booking site is served by `nexus`. Reads: `core/booking/repo.py`, `core/booking/slots.py`, `core/booking/busy.py`. Writes: `core/booking/repo.py`, `zarya/handlers.py`, `miniapp/backend/routes/booking.py`, `miniapp/backend/routes/booking_requester.py`; the kinds of practice are in `core/booking/kinds.py`.
 - Hosts, server paths and how to log in are in the private file of the owner's machine, not here.
 
 ## How to look
