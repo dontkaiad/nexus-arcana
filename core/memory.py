@@ -756,8 +756,9 @@ async def parse_and_store(text: str, user_id: str, bot_label: str, owner_tg: Opt
                     "memory_id": None, "was_updated": False, "debt_name": "", "link": g_name}
 
     # Кодовое слово («корабль = …») → таблица arcana_codewords (#421), не строка Памяти (аналог долг_ / цель_ выше).
-    if category == FIGURANT_CATEGORY:
-        from core import codewords
+    # Без «X значит Y» в её словах это обычный факт о том, кто назван, а не словарь.
+    from core import codewords
+    if category == FIGURANT_CATEGORY and codewords.says_meaning(text):
         try:
             updated = await codewords.save_from_fact(user_id, fact, ключ or связь)
         except Exception as e:
