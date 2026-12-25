@@ -17,6 +17,7 @@ from sqlalchemy import and_, select, text
 
 from core.repos.lists_table import arcana_inventory, nexus_lists
 
+from core.owner import require_owner
 from core.repos import row_snapshot
 
 logger = logging.getLogger("core.pg_nexus_lists_repo")
@@ -254,8 +255,7 @@ def _nl_get_list_sync(
     q = select(nexus_lists).where(nexus_lists.c.status == _pg_status(status))
     if list_type:
         q = q.where(nexus_lists.c.list_type == _pg_type(list_type))
-    if user_id:
-        q = q.where(nexus_lists.c.user_id == user_id)
+    q = q.where(nexus_lists.c.user_id == require_owner(user_id))
     q = q.order_by(nexus_lists.c.created_at.desc()).limit(page_size)
     with _get_engine().connect() as conn:
         rows = conn.execute(q).fetchall()
@@ -278,8 +278,7 @@ def _nl_search_sync(
         q = q.where(nexus_lists.c.status == _pg_status(status))
     else:
         q = q.where(nexus_lists.c.status != "archived")
-    if user_id:
-        q = q.where(nexus_lists.c.user_id == user_id)
+    q = q.where(nexus_lists.c.user_id == require_owner(user_id))
     q = q.order_by(nexus_lists.c.created_at.desc()).limit(page_size)
     with _get_engine().connect() as conn:
         rows = conn.execute(q).fetchall()
@@ -313,7 +312,7 @@ def _nl_update_sync(item_id: str, **fields) -> bool:
     return result.rowcount > 0
 
 
-def _nl_get_recurring_sync() -> List[ListItem]:
+def _nl_get_recurring_all_owners_sync() -> List[ListItem]:
     q = (
         select(nexus_lists)
         .where(nexus_lists.c.status == "done")
@@ -325,9 +324,10 @@ def _nl_get_recurring_sync() -> List[ListItem]:
     return [_row_to_list_item(r) for r in rows]
 
 
-def _nl_get_expiry_due_sync(today: date) -> List[ListItem]:
+def _nl_get_expiry_due_sync(today: date, user_id: str) -> List[ListItem]:
     q = (
         select(nexus_lists)
+        .where(nexus_lists.c.user_id.in_([require_owner(user_id), ""]))
         .where(nexus_lists.c.list_type == "инвентарь")
         .where(nexus_lists.c.status != "archived")
         .where(nexus_lists.c.expires_at.isnot(None))
@@ -349,8 +349,7 @@ def _nl_get_summary_sync(
         q = q.where(nexus_lists.c.list_type == _pg_type(list_type))
     if category:
         q = q.where(nexus_lists.c.category == category)
-    if user_id:
-        q = q.where(nexus_lists.c.user_id == user_id)
+    q = q.where(nexus_lists.c.user_id == require_owner(user_id))
     q = q.order_by(nexus_lists.c.created_at.desc()).limit(500)
     with _get_engine().connect() as conn:
         rows = conn.execute(q).fetchall()
@@ -361,9 +360,10 @@ def _nl_get_summary_sync(
     return items
 
 
-def _nl_get_group_remaining_sync(group_name: str, list_type: str) -> int:
+def _nl_get_group_remaining_sync(group_name: str, list_type: str, user_id: str) -> int:
     q = (
         select(nexus_lists.c.id)
+        .where(nexus_lists.c.user_id.in_([require_owner(user_id), ""]))
         .where(nexus_lists.c.group_name == group_name)
         .where(nexus_lists.c.list_type == _pg_type(list_type))
         .where(nexus_lists.c.status.notin_(["done", "archived"]))
@@ -430,8 +430,7 @@ def _ai_search_sync(
         q = q.where(arcana_inventory.c.status == _pg_status(status))
     else:
         q = q.where(arcana_inventory.c.status != "archived")
-    if user_id:
-        q = q.where(arcana_inventory.c.user_id == user_id)
+    q = q.where(arcana_inventory.c.user_id == require_owner(user_id))
     q = q.order_by(arcana_inventory.c.created_at.desc()).limit(page_size)
     with _get_engine().connect() as conn:
         rows = conn.execute(q).fetchall()
@@ -463,8 +462,7 @@ def _ai_get_list_sync(
         q = q.where(arcana_inventory.c.status == _pg_status(status))
     else:
         q = q.where(arcana_inventory.c.status != "archived")
-    if user_id:
-        q = q.where(arcana_inventory.c.user_id == user_id)
+    q = q.where(arcana_inventory.c.user_id == require_owner(user_id))
     q = q.order_by(arcana_inventory.c.created_at.desc()).limit(page_size)
     with _get_engine().connect() as conn:
         rows = conn.execute(q).fetchall()
@@ -486,7 +484,7 @@ def _ai_update_sync(item_id: str, **fields) -> bool:
     return result.rowcount > 0
 
 
-def _ai_get_recurring_sync() -> List[InventoryItem]:
+def _ai_get_recurring_all_owners_sync() -> List[InventoryItem]:
     q = (
         select(arcana_inventory)
         .where(arcana_inventory.c.status == "done")
@@ -498,9 +496,10 @@ def _ai_get_recurring_sync() -> List[InventoryItem]:
     return [_row_to_inventory_item(r) for r in rows]
 
 
-def _ai_get_expiry_due_sync(today: date) -> List[InventoryItem]:
+def _ai_get_expiry_due_sync(today: date, user_id: str) -> List[InventoryItem]:
     q = (
         select(arcana_inventory)
+        .where(arcana_inventory.c.user_id.in_([require_owner(user_id), ""]))
         .where(arcana_inventory.c.list_type == "инвентарь")
         .where(arcana_inventory.c.status != "archived")
         .where(arcana_inventory.c.expires_at.isnot(None))
@@ -511,9 +510,10 @@ def _ai_get_expiry_due_sync(today: date) -> List[InventoryItem]:
     return [_row_to_inventory_item(r) for r in rows]
 
 
-def _ai_get_group_remaining_sync(group_name: str, list_type: str) -> int:
+def _ai_get_group_remaining_sync(group_name: str, list_type: str, user_id: str) -> int:
     q = (
         select(arcana_inventory.c.id)
+        .where(arcana_inventory.c.user_id.in_([require_owner(user_id), ""]))
         .where(arcana_inventory.c.group_name == group_name)
         .where(arcana_inventory.c.list_type == _pg_type(list_type))
         .where(arcana_inventory.c.status.notin_(["done", "archived"]))
@@ -532,11 +532,7 @@ def _nl_get_items_for_works_sync(works_ids: List[str], user_id: str) -> List[Lis
         .where(nexus_lists.c.works_id.in_(list(works_ids)))
         .where(nexus_lists.c.status != "archived")
     )
-    if user_id:
-        q = q.where(
-            (nexus_lists.c.user_id == user_id)
-            | (nexus_lists.c.user_id == "")
-        )
+    q = q.where(nexus_lists.c.user_id.in_([require_owner(user_id), ""]))      # "" — rows from before owners
     q = q.order_by(nexus_lists.c.created_at.asc())
     with _get_engine().connect() as conn:
         rows = conn.execute(q).fetchall()
@@ -549,11 +545,7 @@ def _nl_get_items_for_task_sync(task_id: str, user_id: str) -> List[ListItem]:
         .where(nexus_lists.c.task_id == task_id)
         .where(nexus_lists.c.status != "archived")
     )
-    if user_id:
-        q = q.where(
-            (nexus_lists.c.user_id == user_id)
-            | (nexus_lists.c.user_id == "")
-        )
+    q = q.where(nexus_lists.c.user_id.in_([require_owner(user_id), ""]))      # "" — rows from before owners
     q = q.order_by(nexus_lists.c.created_at.asc())
     with _get_engine().connect() as conn:
         rows = conn.execute(q).fetchall()
@@ -568,11 +560,7 @@ def _ai_get_items_for_works_sync(works_ids: List[str], user_id: str) -> List[Inv
         .where(arcana_inventory.c.works_id.in_(list(works_ids)))
         .where(arcana_inventory.c.status != "archived")
     )
-    if user_id:
-        q = q.where(
-            (arcana_inventory.c.user_id == user_id)
-            | (arcana_inventory.c.user_id == "")
-        )
+    q = q.where(arcana_inventory.c.user_id.in_([require_owner(user_id), ""]))      # "" — rows from before owners
     q = q.order_by(arcana_inventory.c.created_at.asc())
     with _get_engine().connect() as conn:
         rows = conn.execute(q).fetchall()
@@ -585,11 +573,7 @@ def _ai_get_open_barter_sync(user_id: str) -> List[InventoryItem]:
         .where(arcana_inventory.c.category == BARTER_CATEGORY)
         .where(arcana_inventory.c.status.notin_(["done", "archived"]))
     )
-    if user_id:
-        q = q.where(
-            (arcana_inventory.c.user_id == user_id)
-            | (arcana_inventory.c.user_id == "")
-        )
+    q = q.where(arcana_inventory.c.user_id.in_([require_owner(user_id), ""]))      # "" — rows from before owners
     q = q.order_by(arcana_inventory.c.created_at.asc())
     with _get_engine().connect() as conn:
         rows = conn.execute(q).fetchall()
@@ -669,11 +653,11 @@ class PgNexusListsRepo:
     async def update_status(self, item_id: str, status: str) -> bool:
         return await self.update(item_id, status=_pg_status(status))
 
-    async def get_recurring(self) -> List[ListItem]:
-        return await asyncio.to_thread(_nl_get_recurring_sync)
+    async def get_recurring_all_owners(self) -> List[ListItem]:
+        return await asyncio.to_thread(_nl_get_recurring_all_owners_sync)
 
-    async def get_expiry_due(self, today: date) -> List[ListItem]:
-        return await asyncio.to_thread(_nl_get_expiry_due_sync, today)
+    async def get_expiry_due(self, today: date, user_id: str) -> List[ListItem]:
+        return await asyncio.to_thread(_nl_get_expiry_due_sync, today, user_id)
 
     async def get_summary_items(
         self,
@@ -686,8 +670,8 @@ class PgNexusListsRepo:
             _nl_get_summary_sync, user_id, list_type, group, category
         )
 
-    async def get_group_remaining(self, group_name: str, list_type: str) -> int:
-        return await asyncio.to_thread(_nl_get_group_remaining_sync, group_name, list_type)
+    async def get_group_remaining(self, group_name: str, list_type: str, user_id: str) -> int:
+        return await asyncio.to_thread(_nl_get_group_remaining_sync, group_name, list_type, user_id)
 
     async def get_items_for_works(
         self, works_ids: List[str], user_id: str = ""
@@ -767,14 +751,14 @@ class PgArcanaInventoryRepo:
     async def update_status(self, item_id: str, status: str) -> bool:
         return await self.update(item_id, status=_pg_status(status))
 
-    async def get_recurring(self) -> List[InventoryItem]:
-        return await asyncio.to_thread(_ai_get_recurring_sync)
+    async def get_recurring_all_owners(self) -> List[InventoryItem]:
+        return await asyncio.to_thread(_ai_get_recurring_all_owners_sync)
 
-    async def get_expiry_due(self, today: date) -> List[InventoryItem]:
-        return await asyncio.to_thread(_ai_get_expiry_due_sync, today)
+    async def get_expiry_due(self, today: date, user_id: str) -> List[InventoryItem]:
+        return await asyncio.to_thread(_ai_get_expiry_due_sync, today, user_id)
 
-    async def get_group_remaining(self, group_name: str, list_type: str) -> int:
-        return await asyncio.to_thread(_ai_get_group_remaining_sync, group_name, list_type)
+    async def get_group_remaining(self, group_name: str, list_type: str, user_id: str) -> int:
+        return await asyncio.to_thread(_ai_get_group_remaining_sync, group_name, list_type, user_id)
 
     async def get_items_for_works(
         self, works_ids: List[str], user_id: str = ""

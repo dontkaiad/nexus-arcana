@@ -8,6 +8,8 @@ from __future__ import annotations
 
 from unittest.mock import patch
 
+from datetime import date
+
 import pytest
 import sqlalchemy as sa
 from sqlalchemy.pool import StaticPool
@@ -122,7 +124,7 @@ async def test_nexus_get_items_for_works_excludes_archived(tmp_path):
     _ins_nexus(eng, name="Активный", works_id="5", status="not_started")
     repo = PgNexusListsRepo()
     with patch("core.repos.pg_nexus_lists_repo._get_engine", return_value=eng):
-        items = await repo.get_items_for_works(["5"], "")
+        items = await repo.get_items_for_works(["5"], "u1")
     assert len(items) == 1
     assert items[0].name == "Активный"
 
@@ -136,7 +138,7 @@ async def test_nexus_get_items_for_task_returns_matching(tmp_path):
     _ins_nexus(eng, name="Другой", task_id="task-xyz")
     repo = PgNexusListsRepo()
     with patch("core.repos.pg_nexus_lists_repo._get_engine", return_value=eng):
-        items = await repo.get_items_for_task("task-abc", "")
+        items = await repo.get_items_for_task("task-abc", "u1")
     assert len(items) == 1
     assert items[0].id == iid
 
@@ -148,7 +150,7 @@ async def test_nexus_get_items_for_task_empty_task_id_returns_empty(tmp_path):
     _ins_nexus(eng, task_id="t1")
     repo = PgNexusListsRepo()
     with patch("core.repos.pg_nexus_lists_repo._get_engine", return_value=eng):
-        items = await repo.get_items_for_task("unknown-task", "")
+        items = await repo.get_items_for_task("unknown-task", "u1")
     assert items == []
 
 
@@ -161,7 +163,7 @@ async def test_arcana_get_items_for_works_returns_matching(tmp_path):
     _ins_arcana(eng, name="Другое", works_id="99")
     repo = PgArcanaInventoryRepo()
     with patch("core.repos.pg_nexus_lists_repo._get_engine", return_value=eng):
-        items = await repo.get_items_for_works(["42"], "")
+        items = await repo.get_items_for_works(["42"], "u1")
     assert len(items) == 1
     assert items[0].id == iid
     assert isinstance(items[0], InventoryItem)
@@ -175,7 +177,7 @@ async def test_arcana_get_items_for_works_multi_ids(tmp_path):
     _ins_arcana(eng, name="C", works_id="3")
     repo = PgArcanaInventoryRepo()
     with patch("core.repos.pg_nexus_lists_repo._get_engine", return_value=eng):
-        items = await repo.get_items_for_works(["1", "3"], "")
+        items = await repo.get_items_for_works(["1", "3"], "u1")
     assert len(items) == 2
     names = {i.name for i in items}
     assert names == {"A", "C"}
@@ -188,7 +190,7 @@ async def test_arcana_get_items_for_works_excludes_archived(tmp_path):
     _ins_arcana(eng, name="OK", works_id="10", status="not_started")
     repo = PgArcanaInventoryRepo()
     with patch("core.repos.pg_nexus_lists_repo._get_engine", return_value=eng):
-        items = await repo.get_items_for_works(["10"], "")
+        items = await repo.get_items_for_works(["10"], "u1")
     assert len(items) == 1
     assert items[0].name == "OK"
 
@@ -202,7 +204,7 @@ async def test_arcana_get_open_barter_returns_barter_items(tmp_path):
     _ins_arcana(eng, name="Свеча", category="🕯️ Расходники")
     repo = PgArcanaInventoryRepo()
     with patch("core.repos.pg_nexus_lists_repo._get_engine", return_value=eng):
-        items = await repo.get_open_barter("")
+        items = await repo.get_open_barter("u1")
     assert len(items) == 1
     assert items[0].id == iid
     assert items[0].category == BARTER_CATEGORY
@@ -216,7 +218,7 @@ async def test_arcana_get_open_barter_excludes_done_and_archived(tmp_path):
     iid = _ins_arcana(eng, name="Открытый", category=BARTER_CATEGORY, status="not_started")
     repo = PgArcanaInventoryRepo()
     with patch("core.repos.pg_nexus_lists_repo._get_engine", return_value=eng):
-        items = await repo.get_open_barter("")
+        items = await repo.get_open_barter("u1")
     assert len(items) == 1
     assert items[0].id == iid
 
@@ -245,3 +247,21 @@ async def test_arcana_get_open_barter_includes_empty_owner(tmp_path):
     ids = {i.id for i in items}
     assert iid in ids
     assert my_iid in ids
+
+
+@pytest.mark.asyncio
+async def test_reads_of_lists_without_an_owner_are_refused():
+    """#535: an empty owner is a refusal, never «every row»."""
+    from core.owner import NoOwner
+    from core.repos.pg_nexus_lists_repo import PgArcanaInventoryRepo, PgNexusListsRepo
+
+    nexus, arcana = PgNexusListsRepo(), PgArcanaInventoryRepo()
+    for read in (lambda: nexus.get_list(None, "Not started", ""), lambda: nexus.search("x", user_id=""),
+                 lambda: nexus.get_summary_items(""), lambda: nexus.get_items_for_works(["1"], ""),
+                 lambda: nexus.get_items_for_task("1", ""), lambda: nexus.get_group_remaining("g", "📋 Чеклист", ""),
+                 lambda: nexus.get_expiry_due(date(2030, 1, 1), ""), lambda: arcana.get_list(user_id=""),
+                 lambda: arcana.search("x", user_id=""), lambda: arcana.get_items_for_works(["1"], ""),
+                 lambda: arcana.get_open_barter(""), lambda: arcana.get_group_remaining("g", "📋 Чеклист", ""),
+                 lambda: arcana.get_expiry_due(date(2030, 1, 1), "")):
+        with pytest.raises(NoOwner):
+            await read()
