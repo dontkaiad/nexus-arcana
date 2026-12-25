@@ -7,6 +7,7 @@ Part of [AGENTS.md](../../AGENTS.md): the rules that hold for every change are t
 `push` to `main` → workflow **Tests** (lint, frontend tests and build, migrations, pytest, offline evals) → if green, workflow
 **Deploy** over SSH → `deploy.sh` on the server ([ADR-0014](../CASES/0014-deploy-forced-command-marker.md)):
 
+0. take the lock `~/.deploy.lock`, shared with the Atelier's deploy (15 minutes, then the deploy stops);
 1. `git pull`, build images;
 2. a database dump before the migration (no dump → the deploy stops);
 3. `alembic upgrade head`, `docker compose up -d`.

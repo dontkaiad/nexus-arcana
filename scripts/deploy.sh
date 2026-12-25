@@ -1,5 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
+# One lock with the deploy of the Atelier (#415): two image builds at once do not fit in the memory of the server.
+exec 9>"${DEPLOY_LOCK:-$HOME/.deploy.lock}"
+if ! flock -w 900 9; then echo "deploy aborted: another deploy holds the lock for 15 minutes" >&2; exit 1; fi
 cd /home/kai/nexus-arcana
 git pull origin main
 GIT_SHA=$(git rev-parse --short HEAD)
