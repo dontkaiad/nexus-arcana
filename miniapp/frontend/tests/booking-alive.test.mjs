@@ -21,12 +21,12 @@ test('without a pointer she comes back to the visitor', () => {
 
 test('a spring swings and then settles', () => {
   const s = spring()
-  for (let i = 0; i < 600; i++) s.to(1, 1 / 60, 46, 2.6)
+  for (let i = 0; i < 600; i++) s.to(1, 1 / 60, 30, 3)
   assert.ok(Math.abs(s.value - 1) < .01)
 })
 
 test('the keys spin fast at first and never stop or turn back', () => {
   let was = -1
-  for (let t = 0; t < 30; t += .1) { const k = keysOnRing(t); assert.ok(k.at > was && k.speed > 1); was = k.at }
+  for (let t = 0; t < 30; t += .1) { const k = keysOnRing(t); assert.ok(k.at > was && k.speed > .5); was = k.at }
   assert.ok(keysOnRing(0).speed > 3 * keysOnRing(4).speed)
 })

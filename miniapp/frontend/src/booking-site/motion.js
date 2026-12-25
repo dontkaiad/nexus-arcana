@@ -15,7 +15,7 @@ export function lookAt(point, box) {
 // nobody moves the pointer (a phone): she glances aside now and then and comes back to the one who looks at her
 const GLANCES = [[0, 0], [.55, .12], [0, 0], [-.5, .05], [0, .1], [.35, .5], [0, 0], [-.3, -.25]]
 export function idleLook(time) {
-  const [x, y] = GLANCES[Math.floor(time / 2.6) % GLANCES.length]
+  const [x, y] = GLANCES[Math.floor(time / 4.5) % GLANCES.length]
   return { x, y }
 }
 
@@ -34,7 +34,7 @@ export function spring(value = 0) {
 }
 
 // a strong spin that dies down to a lazy one; `at` is the angle of the first key, `speed` in radians a second
-const FAST = 11, LAZY = 1.1, DIES = 1.3
+const FAST = 7, LAZY = .8, DIES = 1.4
 export function keysOnRing(time) {
   const t = Math.max(0, time)
   return { at: LAZY * t + (FAST - LAZY) * DIES * (1 - Math.exp(-t / DIES)), speed: LAZY + (FAST - LAZY) * Math.exp(-t / DIES) }

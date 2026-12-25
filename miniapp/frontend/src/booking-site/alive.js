@@ -9,34 +9,41 @@ in vec2 at;out vec2 v;void main(){v=vec2(at.x*.5+.5,.5-at.y*.5);gl_Position=vec4
 
 const FRAG = `#version 300 es
 precision highp float;in vec2 v;out vec4 o;
-uniform sampler2D A,B;uniform float k,T,tilt,ear,sway,glow;uniform vec2 look,end;
+uniform sampler2D A,B,Ha,Hb;uniform float k,T,tilt,ear,sway,glow;uniform vec2 look,end;
 const vec2 S=vec2(1024.,1536.);
+// 1 inside the oval, so what lies there moves whole and keeps its shape; the bend is all in the rim around it
+float whole(vec2 p,vec2 c,vec2 r,float rim){return 1.-smoothstep(1.,rim,length((p-c)/r));}
 float g(vec2 p,vec2 c,vec2 r){vec2 d=(p-c)/r;return exp(-dot(d,d));}
 vec2 turn(vec2 d,float a){float s=sin(a),c=cos(a);return vec2(c*d.x+s*d.y,-s*d.x+c*d.y)-d;}
-vec2 bend(vec2 p,float tip){
-  float head=(1.-smoothstep(440.,590.,p.y))*(1.-smoothstep(238.,310.,abs(p.x-515.)));
+vec2 nod(vec2 p){
+  float head=(1.-smoothstep(440.,560.,p.y))*(1.-smoothstep(238.,310.,abs(p.x-515.)));
   vec2 d=turn(p-vec2(515.,530.),tilt)*head;
-  d-=look*vec2(5.,3.)*head;
-  d-=look*vec2(6.5,4.5)*g(p,vec2(515.,345.),vec2(105.,120.));
-  d+=look*vec2(3.5,1.5)*(1.-smoothstep(90.,230.,p.y))*head;
-  vec2 q=p+d;
-  q-=look*vec2(3.2,1.5)*(g(q,vec2(467.,330.),vec2(9.5,8.))+g(q,vec2(567.,325.),vec2(9.5,8.)));
+  d-=look*vec2(4.,2.)*head;
+  d-=look*vec2(4.5,3.)*whole(p,vec2(518.,360.),vec2(122.,132.),1.75)*head;
+  return d;}
+vec2 bend(vec2 p){
+  vec2 q=p+nod(p);
+  q-=look*vec2(2.4,.6)*(whole(q,vec2(467.,330.),vec2(9.,8.),2.1)+whole(q,vec2(567.,325.),vec2(9.,8.),2.1));
   vec2 e=vec2(412.,394.);float m=smoothstep(1.,.74,length((q-vec2(411.,427.))/vec2(25.,38.)));q+=turn(q-e,ear)*m;
   e=vec2(628.,388.);m=smoothstep(1.,.74,length((q-vec2(629.,417.))/vec2(23.,41.)));q+=turn(q-e,ear*.85)*m;
-  float s=clamp((q.y-520.)/420.,0.,1.);
-  m=smoothstep(560.,625.,q.x)*(1.-smoothstep(722.,790.,q.x))*(1.-smoothstep(tip-20.,tip+50.,q.y));
-  q.x-=sway*s*sqrt(s)*m+sin(T*1.25-q.y*.007)*4.5*s*m;
-  float w=smoothstep(405.,300.,q.x)*smoothstep(285.,380.,q.y)*(1.-smoothstep(540.,570.,q.y))
+  float w=smoothstep(405.,300.,q.x)*smoothstep(285.,380.,q.y)*(1.-smoothstep(520.,548.,q.y))
          +smoothstep(668.,728.,q.x)*smoothstep(290.,350.,q.y)*(1.-smoothstep(470.,540.,q.y));
-  q+=vec2(sin(T*1.5+q.y*.021)*5.+sway*.35,sin(T*1.1+q.x*.03)*2.5)*w;
-  float chest=g(p,vec2(505.,690.),vec2(150.,110.));q-=vec2((p.x-505.)*.011,-2.2)*chest*(.5+.5*sin(T*.9));
+  q+=vec2(sin(T*.95+q.y*.018)*3.6+sway*.3,sin(T*.7+q.x*.025)*1.6)*w;
+  float chest=g(p,vec2(505.,690.),vec2(150.,110.));q-=vec2((p.x-505.)*.011,-2.2)*chest*(.5+.5*sin(T*1.1));
   return q;}
+// the braid is a layer of its own: the jacket behind it is painted in and stays where it is
+vec2 braid(vec2 p,float tip){vec2 q=p+nod(p);float s=clamp((q.y-545.)/395.,0.,1.);
+  q.x-=(sway*s*sqrt(s)-sin(T*.9-q.y*.007)*3.5*s)*(1.-smoothstep(tip-90.,tip+30.,q.y));return q;}
 vec4 pick(sampler2D t,vec2 q){vec2 u=q/S;return u.x<0.||u.x>1.||u.y<0.||u.y>1.?vec4(0.):texture(t,u,-.35);}
-void main(){vec2 p=v*S;vec4 c=pick(A,bend(p,end.x));if(k>0.)c=mix(c,pick(B,bend(p,end.y)),k);
+vec4 lay(sampler2D body,sampler2D hair,vec2 p,float tip){vec4 c=pick(body,bend(p));vec2 u=(braid(p,tip)-vec2(560.,530.))/vec2(200.,430.);
+  if(u.x>0.&&u.x<1.&&u.y>0.&&u.y<1.){vec4 h=texture(hair,u,-.35);c=h+c*(1.-h.a);}return c;}
+void main(){vec2 p=v*S;vec4 c=lay(A,Ha,p,end.x);if(k>0.)c=mix(c,lay(B,Hb,p,end.y),k);
   c.rgb*=1.+glow*g(p,vec2(512.,175.),vec2(190.,120.));o=vec4(min(c.rgb,vec3(c.a)),c.a);}`
 
-const TIP = { hush: 830 }                     // where the braid goes behind her hand; elsewhere it hangs free
-const FADE = 240
+const TIP = { hush: 790 }                     // where the braid goes behind her hand; elsewhere it hangs free
+const BRAID = { x: 560, y: 530, w: 200, h: 430 }   // where both lie on the drawing
+const sheet = (w, h) => Object.assign(document.createElement('canvas'), { width: w, height: h })
+const FADE = 320
 
 function program(gl) {
   const p = gl.createProgram()
@@ -76,10 +83,12 @@ export function wake(root) {
   if (!gl) { for (const c of [front, canvas, behind]) c.remove(); return }
 
   const lids = body.querySelectorAll('.half, .blink')
+  for (const e of lids) e.style.transformOrigin = `${515 / SIZE.w * 100}% ${530 / SIZE.h * 100}%`
   const poses = [...body.querySelectorAll('[data-pose]')]
   const imageOf = (el) => (el.tagName === 'IMG' ? el : el.querySelector('img'))
   let at = null
   let textures = {}
+  const hair = {}                               // per pose: the jacket without the braid and the braid itself, side by side
   let now = null, next = null, since = 0
   let parts = null                              // the finger without the ring, the key: only for the wink
   let W = 0, H = 0, frame = 0, last = 0, winkAt = 0
@@ -97,9 +106,11 @@ export function wake(root) {
     const a = gl.getAttribLocation(p, 'at')
     gl.enableVertexAttribArray(a)
     gl.vertexAttribPointer(a, 2, gl.FLOAT, false, 0, 0)
-    at = Object.fromEntries(['A', 'B', 'k', 'T', 'tilt', 'ear', 'sway', 'glow', 'look', 'end'].map((n) => [n, gl.getUniformLocation(p, n)]))
+    at = Object.fromEntries(['A', 'B', 'Ha', 'Hb', 'k', 'T', 'tilt', 'ear', 'sway', 'glow', 'look', 'end'].map((n) => [n, gl.getUniformLocation(p, n)]))
     gl.uniform1i(at.A, 0)
     gl.uniform1i(at.B, 1)
+    gl.uniform1i(at.Ha, 2)
+    gl.uniform1i(at.Hb, 3)
     return true
   }
 
@@ -107,18 +118,30 @@ export function wake(root) {
     if (textures[name]) return textures[name]
     const img = imageOf(poses.find((el) => el.dataset.pose === name))
     if (!img?.complete || !img.naturalWidth || (name === 'wink' && !parts)) return null
-    let source = img
+    if (!(name in hair)) {
+      hair[name] = null
+      picture(`/assets/braid-${name === 'base' ? 'keys' : name}.webp?v=1`).then((i) => { hair[name] = i }, () => { hair[name] = false })
+    }
+    if (hair[name] === null) return null
+    const body = sheet(SIZE.w, SIZE.h)
+    const c = body.getContext('2d')
+    c.drawImage(img, 0, 0)
     if (name === 'wink') {
-      source = document.createElement('canvas')
-      source.width = SIZE.w
-      source.height = SIZE.h
-      const c = source.getContext('2d')
-      c.drawImage(img, 0, 0)
       c.clearRect(10, 350, 300, 160)
       c.drawImage(parts.finger, 10, 350)
     }
+    const braid = sheet(BRAID.w, BRAID.h)
+    if (hair[name]) {
+      c.clearRect(BRAID.x, BRAID.y, BRAID.w, BRAID.h)
+      c.drawImage(hair[name], 0, 0, BRAID.w, BRAID.h, BRAID.x, BRAID.y, BRAID.w, BRAID.h)
+      braid.getContext('2d').drawImage(hair[name], -BRAID.w, 0)
+    }
+    return (textures[name] = [upload(body), upload(braid)])
+  }
+
+  function upload(source) {
     const t = gl.createTexture()
-    gl.activeTexture(gl.TEXTURE2)
+    gl.activeTexture(gl.TEXTURE4)
     gl.bindTexture(gl.TEXTURE_2D, t)
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true)
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source)
@@ -126,7 +149,7 @@ export function wake(root) {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
     gl.generateMipmap(gl.TEXTURE_2D)
-    return (textures[name] = t)
+    return t
   }
 
   const wanted = () => poses.find((el) => !el.classList.contains('off'))?.dataset.pose || 'base'
@@ -198,7 +221,7 @@ export function wake(root) {
     if (!next && name !== now && texture(name)) {
       if (now) { next = name; since = t } else now = name
       if (name === 'wink') winkAt = t
-      if (now && next) nod.push(1.4)
+      if (now && next) nod.push(.7)
     }
     let k = next ? Math.min(1, (t - since) / FADE) : 0
     if (k >= 1) { now = next; next = null; k = 0 }
@@ -207,31 +230,29 @@ export function wake(root) {
     if (alive && box.bottom > 0) {
       const aim = pointer && t - pointerAt < 4000 ? lookAt(pointer, box) : idleLook(t / 1000)
       const was = look.x.value
-      look.x.to(aim.x, dt, 38, 9)
-      look.y.to(aim.y, dt, 38, 9)
-      nod.to(0, dt, 60, 7)
+      look.x.to(aim.x, dt, 16, 8)
+      look.y.to(aim.y, dt, 16, 8)
+      nod.to(0, dt, 24, 7)
       const pull = (look.x.value - was) / dt
-      ear.to(Math.sin(t / 900) * .05 - pull * .11, dt, 46, 2.6)
-      sway.to(Math.sin(t / 1300) * 3 - pull * 5, dt, 22, 3)
+      ear.to(Math.sin(t / 1100) * .035 - pull * .06, dt, 30, 3)
+      sway.to(Math.sin(t / 1700) * 2.5 - pull * 3, dt, 14, 3.4)
       const l = [look.x.value, look.y.value + nod.value]
       gl.viewport(0, 0, W, H)
-      gl.activeTexture(gl.TEXTURE0)
-      gl.bindTexture(gl.TEXTURE_2D, textures[now])
-      gl.activeTexture(gl.TEXTURE1)
-      gl.bindTexture(gl.TEXTURE_2D, textures[next || now])
+      const [a, b] = [textures[now], textures[next || now]]
+      ;[a[0], b[0], a[1], b[1]].forEach((t, i) => { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, t) })
       gl.uniform1f(at.k, k * k * (3 - 2 * k))
       gl.uniform1f(at.T, (t / 1000) % 6283)
-      const tilt = look.x.value * .014 + Math.sin(t / 2100) * .006
+      const tilt = look.x.value * .011 + Math.sin(t / 2600) * .004
       gl.uniform1f(at.tilt, tilt)
       gl.uniform1f(at.ear, .11 * Math.tanh(ear.value / .11))
       gl.uniform1f(at.sway, sway.value)
       gl.uniform1f(at.glow, .12 + .1 * Math.sin(t / 800))
       gl.uniform2f(at.look, l[0], l[1])
-      gl.uniform2f(at.end, TIP[now] || 940, TIP[next || now] || 940)
+      gl.uniform2f(at.end, TIP[now] || 1200, TIP[next || now] || 1200)
       gl.drawArrays(gl.TRIANGLES, 0, 3)
       // the lids are drawn by the page over the eyes: they go where the eyes went
-      const dx = (l[0] * 11.5 + tilt * 200) / SIZE.w * 100, dy = l[1] * 7.5 / SIZE.h * 100
-      for (const e of lids) e.style.transform = `translate(${dx.toFixed(3)}%,${dy.toFixed(3)}%)`
+      const dx = l[0] * 8.5 / SIZE.w * 100, dy = l[1] * 5 / SIZE.h * 100
+      for (const e of lids) e.style.transform = `translate(${dx.toFixed(3)}%,${dy.toFixed(3)}%) rotate(${tilt.toFixed(5)}rad)`
       const winks = next === 'wink' ? k : now === 'wink' ? 1 - k : 0
       if (parts) ring(t, winks > .5 ? 1 : 0)
     }
@@ -253,6 +274,6 @@ export function wake(root) {
   canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); at = null; root.classList.remove('alive') })
   canvas.addEventListener('webglcontextrestored', () => { now = next = null; setup() })
   const words = document.getElementById('says')
-  if (words) new MutationObserver(() => nod.push(1.1)).observe(words, { childList: true, characterData: true, subtree: true })
+  if (words) new MutationObserver(() => nod.push(.6)).observe(words, { childList: true, characterData: true, subtree: true })
   if (setup()) start()
 }
