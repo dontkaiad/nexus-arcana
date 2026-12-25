@@ -22,6 +22,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from nexus.handlers import finance_money
 from nexus.handlers import finance_budget_setup
+from nexus.handlers import finance_budget_run
 
 
 def test_budget_db_lives_in_data_dir():
@@ -328,9 +329,9 @@ async def test_run_budget_analysis_warns_below_tight_warn(tmp_budget_db):
         "income_total": 20000, "fixed_total": 0, "debts_monthly": [], "goals": [],
     }, ensure_ascii=False)
 
-    with patch.object(finance_budget_setup, "_load_budget_data", AsyncMock(return_value=empty_budget)), patch.object(finance, "_load_budget_data", AsyncMock(return_value=empty_budget)), \
-         patch.object(finance_budget_setup, "_period_spending", AsyncMock(return_value=({}, 0.0))), patch.object(finance, "_period_spending", AsyncMock(return_value=({}, 0.0))), \
-         patch.object(finance_money, "ask_claude", AsyncMock(return_value=plan_json)), patch.object(finance_budget_setup, "ask_claude", AsyncMock(return_value=plan_json)), patch.object(finance, "ask_claude", AsyncMock(return_value=plan_json)):
+    with patch.object(finance_budget_setup, "_load_budget_data", AsyncMock(return_value=empty_budget)), patch.object(finance_budget_run, "_load_budget_data", AsyncMock(return_value=empty_budget)), patch.object(finance, "_load_budget_data", AsyncMock(return_value=empty_budget)), \
+         patch.object(finance_budget_setup, "_period_spending", AsyncMock(return_value=({}, 0.0))), patch.object(finance_budget_run, "_period_spending", AsyncMock(return_value=({}, 0.0))), patch.object(finance, "_period_spending", AsyncMock(return_value=({}, 0.0))), \
+         patch.object(finance_money, "ask_claude", AsyncMock(return_value=plan_json)), patch.object(finance_budget_setup, "ask_claude", AsyncMock(return_value=plan_json)), patch.object(finance_budget_run, "ask_claude", AsyncMock(return_value=plan_json)):
         await finance._run_budget_analysis(msg, uid)
 
     text = loading.edit_text.call_args.args[0]
@@ -357,9 +358,9 @@ async def test_run_budget_analysis_no_warning_above_tight_warn(tmp_budget_db):
         "income_total": 60000, "fixed_total": 0, "debts_monthly": [], "goals": [],
     }, ensure_ascii=False)
 
-    with patch.object(finance_budget_setup, "_load_budget_data", AsyncMock(return_value=empty_budget)), patch.object(finance, "_load_budget_data", AsyncMock(return_value=empty_budget)), \
-         patch.object(finance_budget_setup, "_period_spending", AsyncMock(return_value=({}, 0.0))), patch.object(finance, "_period_spending", AsyncMock(return_value=({}, 0.0))), \
-         patch.object(finance_money, "ask_claude", AsyncMock(return_value=plan_json)), patch.object(finance_budget_setup, "ask_claude", AsyncMock(return_value=plan_json)), patch.object(finance, "ask_claude", AsyncMock(return_value=plan_json)):
+    with patch.object(finance_budget_setup, "_load_budget_data", AsyncMock(return_value=empty_budget)), patch.object(finance_budget_run, "_load_budget_data", AsyncMock(return_value=empty_budget)), patch.object(finance, "_load_budget_data", AsyncMock(return_value=empty_budget)), \
+         patch.object(finance_budget_setup, "_period_spending", AsyncMock(return_value=({}, 0.0))), patch.object(finance_budget_run, "_period_spending", AsyncMock(return_value=({}, 0.0))), patch.object(finance, "_period_spending", AsyncMock(return_value=({}, 0.0))), \
+         patch.object(finance_money, "ask_claude", AsyncMock(return_value=plan_json)), patch.object(finance_budget_setup, "ask_claude", AsyncMock(return_value=plan_json)), patch.object(finance_budget_run, "ask_claude", AsyncMock(return_value=plan_json)):
         await finance._run_budget_analysis(msg, uid)
 
     text = loading.edit_text.call_args.args[0]
@@ -368,7 +369,7 @@ async def test_run_budget_analysis_no_warning_above_tight_warn(tmp_budget_db):
 
 def test_format_plan_variant_a_tight_label_just_below_threshold():
     """remaining=25499 (< BUDGET_TIGHT_WARN 25500) → лейбл «⚠️ жёстко» на варианте А."""
-    from nexus.handlers.finance import _format_plan
+    from nexus.handlers.finance_budget_run import _format_plan
 
     plan = {
         "is_tight_month": True,
@@ -381,7 +382,7 @@ def test_format_plan_variant_a_tight_label_just_below_threshold():
 
 def test_format_plan_variant_a_no_tight_label_at_tight_warn():
     """remaining=25500 (граница BUDGET_TIGHT_WARN, НЕ <) → БЕЗ лейбла «жёстко»."""
-    from nexus.handlers.finance import _format_plan
+    from nexus.handlers.finance_budget_run import _format_plan
 
     plan = {
         "is_tight_month": True,
@@ -395,13 +396,13 @@ def test_format_plan_variant_a_no_tight_label_at_tight_warn():
 # ── Единый порог тяжёлого месяца: ОДНА константа, не три числа ──────────────
 
 def test_tight_threshold_is_single_source_of_truth():
-    """finance.BUDGET_TIGHT_WARN — это core.budget.BUDGET_TIGHT_THRESHOLD,
+    """finance_budget_run.BUDGET_TIGHT_WARN — это core.budget.BUDGET_TIGHT_THRESHOLD,
     а он выведен из _PRIORITY_FLOOR + IRON_TOTAL. Нигде не захардкожено 30000/25500."""
     import inspect
     from nexus.handlers import finance
     from core import budget
 
-    assert finance.BUDGET_TIGHT_WARN == budget.BUDGET_TIGHT_THRESHOLD
+    assert finance_budget_run.BUDGET_TIGHT_WARN == budget.BUDGET_TIGHT_THRESHOLD
     assert budget.BUDGET_TIGHT_THRESHOLD == budget._PRIORITY_FLOOR + budget.IRON_TOTAL
 
     src = inspect.getsource(finance._apply_computed_limits)
@@ -413,7 +414,7 @@ def test_tight_threshold_is_single_source_of_truth():
 async def test_apply_computed_limits_tight_split_uses_threshold():
     """free_after между 25500 и старым 30000 + есть платёж по долгу →
     больше НЕ тяжёлый месяц (раньше при пороге 30000 показывалась развилка А/Б)."""
-    from nexus.handlers.finance import _apply_computed_limits
+    from nexus.handlers.finance_budget_run import _apply_computed_limits
 
     # income 60000, fixed 0 → distributable 60000; долг 33000/мес → free_after 27000
     plan = {
@@ -501,11 +502,12 @@ async def test_run_budget_analysis_legacy_branch_passes_already_spent(tmp_budget
             "already_spent": 4500, "savings_from_last_period": 3000,
         }, ensure_ascii=False)
 
-    with patch.object(finance_budget_setup, "_load_budget_data", AsyncMock(return_value=empty_budget)), patch.object(finance, "_load_budget_data", AsyncMock(return_value=empty_budget)), \
+    with patch.object(finance_budget_setup, "_load_budget_data", AsyncMock(return_value=empty_budget)), patch.object(finance_budget_run, "_load_budget_data", AsyncMock(return_value=empty_budget)), patch.object(finance, "_load_budget_data", AsyncMock(return_value=empty_budget)), \
          patch.object(finance_budget_setup, "_period_spending",
+                      AsyncMock(return_value=({"🍜 Продукты": 4500.0}, 0.0))), patch.object(finance_budget_run, "_period_spending",
                       AsyncMock(return_value=({"🍜 Продукты": 4500.0}, 0.0))), patch.object(finance, "_period_spending",
                       AsyncMock(return_value=({"🍜 Продукты": 4500.0}, 0.0))), \
-         patch.object(finance_money, "ask_claude", fake_ask), patch.object(finance_budget_setup, "ask_claude", fake_ask), patch.object(finance, "ask_claude", fake_ask):
+         patch.object(finance_money, "ask_claude", fake_ask), patch.object(finance_budget_setup, "ask_claude", fake_ask), patch.object(finance_budget_run, "ask_claude", fake_ask):
         await finance._run_budget_analysis(msg, uid)
 
     prompt = prompts[0]  # Фаза 1 — разбор
@@ -543,9 +545,9 @@ async def test_run_budget_analysis_legacy_branch_defaults_to_zero(tmp_budget_db)
             "already_spent": 0, "savings_from_last_period": 0,
         }, ensure_ascii=False)
 
-    with patch.object(finance_budget_setup, "_load_budget_data", AsyncMock(return_value=empty_budget)), patch.object(finance, "_load_budget_data", AsyncMock(return_value=empty_budget)), \
-         patch.object(finance_budget_setup, "_period_spending", AsyncMock(return_value=({}, 0.0))), patch.object(finance, "_period_spending", AsyncMock(return_value=({}, 0.0))), \
-         patch.object(finance_money, "ask_claude", fake_ask), patch.object(finance_budget_setup, "ask_claude", fake_ask), patch.object(finance, "ask_claude", fake_ask):
+    with patch.object(finance_budget_setup, "_load_budget_data", AsyncMock(return_value=empty_budget)), patch.object(finance_budget_run, "_load_budget_data", AsyncMock(return_value=empty_budget)), patch.object(finance, "_load_budget_data", AsyncMock(return_value=empty_budget)), \
+         patch.object(finance_budget_setup, "_period_spending", AsyncMock(return_value=({}, 0.0))), patch.object(finance_budget_run, "_period_spending", AsyncMock(return_value=({}, 0.0))), patch.object(finance, "_period_spending", AsyncMock(return_value=({}, 0.0))), \
+         patch.object(finance_money, "ask_claude", fake_ask), patch.object(finance_budget_setup, "ask_claude", fake_ask), patch.object(finance_budget_run, "ask_claude", fake_ask):
         await finance._run_budget_analysis(msg, uid)
 
     prompt = prompts[0]  # Фаза 1 — разбор
@@ -581,9 +583,9 @@ async def test_tight_month_no_debt_payment_renders_single_plan(tmp_budget_db):
         "already_spent": 0, "savings_from_last_period": 0,
     }, ensure_ascii=False)
 
-    with patch.object(finance_budget_setup, "_load_budget_data", AsyncMock(return_value=empty_budget)), patch.object(finance, "_load_budget_data", AsyncMock(return_value=empty_budget)), \
-         patch.object(finance_budget_setup, "_period_spending", AsyncMock(return_value=({}, 0.0))), patch.object(finance, "_period_spending", AsyncMock(return_value=({}, 0.0))), \
-         patch.object(finance_money, "ask_claude", AsyncMock(return_value=plan_json)), patch.object(finance_budget_setup, "ask_claude", AsyncMock(return_value=plan_json)), patch.object(finance, "ask_claude", AsyncMock(return_value=plan_json)):
+    with patch.object(finance_budget_setup, "_load_budget_data", AsyncMock(return_value=empty_budget)), patch.object(finance_budget_run, "_load_budget_data", AsyncMock(return_value=empty_budget)), patch.object(finance, "_load_budget_data", AsyncMock(return_value=empty_budget)), \
+         patch.object(finance_budget_setup, "_period_spending", AsyncMock(return_value=({}, 0.0))), patch.object(finance_budget_run, "_period_spending", AsyncMock(return_value=({}, 0.0))), patch.object(finance, "_period_spending", AsyncMock(return_value=({}, 0.0))), \
+         patch.object(finance_money, "ask_claude", AsyncMock(return_value=plan_json)), patch.object(finance_budget_setup, "ask_claude", AsyncMock(return_value=plan_json)), patch.object(finance_budget_run, "ask_claude", AsyncMock(return_value=plan_json)):
         await finance._run_budget_analysis(msg, uid)
 
     _, kwargs = loading.edit_text.call_args
@@ -750,7 +752,7 @@ async def test_save_budget_plan_no_finance_tx_with_income_and_one_time(tmp_budge
 def test_format_plan_fixed_total_excludes_one_time_regression():
     """Регресс кейса из бага: 3 «фикс:» + 3 «разовый:» вперемешку →
     fixed_total = 54 650₽ (без разовых), НЕ 83 150₽."""
-    from nexus.handlers.finance import _format_plan
+    from nexus.handlers.finance_budget_run import _format_plan
 
     plan = {
         "income_total": 200000,
@@ -781,7 +783,7 @@ def test_limits_fields_splits_into_life_and_habits():
     всех кроме Привычек) + 🚬 Привычки (в НЕДЕЛЮ — /4 от месячной суммы,
     _HABITS_WEEKLY_DIVISOR). compute_limits() сама не меняется — сверяем
     агрегацию поверх её же результата, не хардкодим числа вручную."""
-    from nexus.handlers.finance import _limits_fields
+    from nexus.handlers.finance_budget_run import _limits_fields
     from core.budget import compute_limits as _cl, CAT_LIFE, CAT_HABITS
 
     fields = _limits_fields(15350, 0)
@@ -799,7 +801,7 @@ def test_limits_fields_splits_into_life_and_habits():
 
 
 def test_limits_fields_all_zero_when_no_money():
-    from nexus.handlers.finance import _limits_fields
+    from nexus.handlers.finance_budget_run import _limits_fields
     fields = _limits_fields(0, 0)
     assert len(fields["limits"]) == 2  # #259: Бюджет на жизнь + Привычки
     assert all(i["amount"] == 0 for i in fields["limits"])
@@ -811,7 +813,7 @@ def test_limits_fields_all_zero_when_no_money():
 def test_format_plan_dedups_debt_in_both_arrays():
     """Sonnet положил один долг и в debts_monthly, и в queued_debts →
     рендер показывает его ОДИН раз (версию с платежом)."""
-    from nexus.handlers.finance import _format_plan
+    from nexus.handlers.finance_budget_run import _format_plan
 
     plan = {
         "income_total": 80000, "fixed_total": 0,
@@ -825,7 +827,7 @@ def test_format_plan_dedups_debt_in_both_arrays():
 
 
 def test_apply_computed_limits_dedups_queued():
-    from nexus.handlers.finance import _apply_computed_limits
+    from nexus.handlers.finance_budget_run import _apply_computed_limits
 
     plan = {
         "income_total": 80000, "fixed_total": 0,
@@ -843,7 +845,7 @@ def test_apply_computed_limits_dedups_queued():
 # ── Позиции разовых расходов видны в плане, не только итоговая сумма ────────
 
 def test_format_plan_lists_one_time_line_items():
-    from nexus.handlers.finance import _format_plan
+    from nexus.handlers.finance_budget_run import _format_plan
 
     plan = {
         "income_total": 100000, "fixed_total": 0,
@@ -859,7 +861,7 @@ def test_format_plan_lists_one_time_line_items():
 
 
 def test_format_plan_lists_one_time_items_when_also_real_spent():
-    from nexus.handlers.finance import _format_plan
+    from nexus.handlers.finance_budget_run import _format_plan
 
     plan = {
         "income_total": 100000, "fixed_total": 0,

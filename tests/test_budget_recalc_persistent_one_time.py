@@ -18,6 +18,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from nexus.handlers import finance_budget_setup
+from nexus.handlers import finance_budget_run
 
 
 def _seed_state(uid: int, data: dict, ts=None) -> None:
@@ -62,10 +63,10 @@ async def test_build_sonnet_input_uses_persistent_one_time_when_buf_empty():
         "доходы": [], "постоянные": [], "цели": [], "долги": [], "лимиты": [],
         "разовые": [{"name": "виза", "amount": 3500}, {"name": "билет", "amount": 15000}],
     }
-    with patch.object(finance_budget_setup, "_load_budget_data", AsyncMock(return_value=budget)), patch.object(finance, "_load_budget_data", AsyncMock(return_value=budget)), \
+    with patch.object(finance_budget_setup, "_load_budget_data", AsyncMock(return_value=budget)), patch.object(finance_budget_run, "_load_budget_data", AsyncMock(return_value=budget)), patch.object(finance, "_load_budget_data", AsyncMock(return_value=budget)), \
          patch.object(finance, "_get_payday", AsyncMock(return_value=1)), \
          patch.object(finance._repo, "query_records", AsyncMock(return_value=[])), \
-         patch.object(finance_budget_setup, "_budget_get", lambda uid: {"buf": []}), patch.object(finance, "_budget_get", lambda uid: {"buf": []}):
+         patch.object(finance_budget_setup, "_budget_get", lambda uid: {"buf": []}), patch.object(finance_budget_run, "_budget_get", lambda uid: {"buf": []}), patch.object(finance, "_budget_get", lambda uid: {"buf": []}):
         raw = await finance._build_sonnet_input(uid=1, user_id="u")
 
     ctx = json.loads(raw)
@@ -83,10 +84,10 @@ async def test_build_sonnet_input_buf_marker_takes_priority_no_duplication():
         "доходы": [], "постоянные": [], "цели": [], "долги": [], "лимиты": [],
         "разовые": [{"name": "старая виза", "amount": 999}],
     }
-    with patch.object(finance_budget_setup, "_load_budget_data", AsyncMock(return_value=budget)), patch.object(finance, "_load_budget_data", AsyncMock(return_value=budget)), \
+    with patch.object(finance_budget_setup, "_load_budget_data", AsyncMock(return_value=budget)), patch.object(finance_budget_run, "_load_budget_data", AsyncMock(return_value=budget)), patch.object(finance, "_load_budget_data", AsyncMock(return_value=budget)), \
          patch.object(finance, "_get_payday", AsyncMock(return_value=1)), \
          patch.object(finance._repo, "query_records", AsyncMock(return_value=[])), \
-         patch.object(finance_budget_setup, "_budget_get", lambda uid: {"buf": ["разовый: новая виза 5000"]}), patch.object(finance, "_budget_get", lambda uid: {"buf": ["разовый: новая виза 5000"]}):
+         patch.object(finance_budget_setup, "_budget_get", lambda uid: {"buf": ["разовый: новая виза 5000"]}), patch.object(finance_budget_run, "_budget_get", lambda uid: {"buf": ["разовый: новая виза 5000"]}), patch.object(finance, "_budget_get", lambda uid: {"buf": ["разовый: новая виза 5000"]}):
         raw = await finance._build_sonnet_input(uid=1, user_id="u")
 
     ctx = json.loads(raw)
@@ -101,10 +102,10 @@ async def test_build_sonnet_input_no_one_time_anywhere_regression():
     from nexus.handlers import finance
 
     budget = {"доходы": [], "постоянные": [], "цели": [], "долги": [], "лимиты": [], "разовые": []}
-    with patch.object(finance_budget_setup, "_load_budget_data", AsyncMock(return_value=budget)), patch.object(finance, "_load_budget_data", AsyncMock(return_value=budget)), \
+    with patch.object(finance_budget_setup, "_load_budget_data", AsyncMock(return_value=budget)), patch.object(finance_budget_run, "_load_budget_data", AsyncMock(return_value=budget)), patch.object(finance, "_load_budget_data", AsyncMock(return_value=budget)), \
          patch.object(finance, "_get_payday", AsyncMock(return_value=1)), \
          patch.object(finance._repo, "query_records", AsyncMock(return_value=[])), \
-         patch.object(finance_budget_setup, "_budget_get", lambda uid: {"buf": ["зп 100к, аренда 30к"]}), patch.object(finance, "_budget_get", lambda uid: {"buf": ["зп 100к, аренда 30к"]}):
+         patch.object(finance_budget_setup, "_budget_get", lambda uid: {"buf": ["зп 100к, аренда 30к"]}), patch.object(finance_budget_run, "_budget_get", lambda uid: {"buf": ["зп 100к, аренда 30к"]}), patch.object(finance, "_budget_get", lambda uid: {"buf": ["зп 100к, аренда 30к"]}):
         raw = await finance._build_sonnet_input(uid=1, user_id="u")
 
     ctx = json.loads(raw)
@@ -159,11 +160,11 @@ async def test_recalc_accepted_plan_keeps_one_time_tightens_pool(tmp_budget_db):
             }, ensure_ascii=False)
         return "{}"  # Фаза 2 нарезка — не важна для этого теста
 
-    with patch.object(finance_budget_setup, "_load_budget_data", AsyncMock(return_value=budget_data)), patch.object(finance, "_load_budget_data", AsyncMock(return_value=budget_data)), \
-         patch.object(finance_budget_setup, "_period_spending", AsyncMock(return_value=({}, 0.0))), patch.object(finance, "_period_spending", AsyncMock(return_value=({}, 0.0))), \
+    with patch.object(finance_budget_setup, "_load_budget_data", AsyncMock(return_value=budget_data)), patch.object(finance_budget_run, "_load_budget_data", AsyncMock(return_value=budget_data)), patch.object(finance, "_load_budget_data", AsyncMock(return_value=budget_data)), \
+         patch.object(finance_budget_setup, "_period_spending", AsyncMock(return_value=({}, 0.0))), patch.object(finance_budget_run, "_period_spending", AsyncMock(return_value=({}, 0.0))), patch.object(finance, "_period_spending", AsyncMock(return_value=({}, 0.0))), \
          patch.object(finance._repo, "query_records", AsyncMock(return_value=[])), \
          patch.object(finance, "_get_payday", AsyncMock(return_value=1)), \
-         patch.object(finance_budget_setup, "ask_claude", fake_ask_claude), patch.object(finance, "ask_claude", fake_ask_claude):
+         patch.object(finance_budget_setup, "ask_claude", fake_ask_claude), patch.object(finance_budget_run, "ask_claude", fake_ask_claude):
         await finance._run_budget_analysis(msg, uid)
 
     # Контекст, реально отправленный Sonnet (Фаза 1), содержит персистентную разовую.
