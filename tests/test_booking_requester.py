@@ -191,6 +191,12 @@ def test_a_meeting_type_of_another_context_is_refused(env):
     assert book(as_(FRIEND_TG, "friend"), meeting_type_id=kinds()["practice-spread"]).status_code == 400
 
 
+def test_the_pictures_are_named_pictures_where_the_system_does_not_know_webp():
+    with patch("starlette.responses.guess_type", return_value=(None, None)):
+        got = TestClient(app).get("/assets/zarya-keys.webp", headers={"host": "booking.heylark.dev"})
+    assert got.headers["content-type"] == "image/webp"
+
+
 def test_assets_of_the_booking_host_are_cached_long_and_only_there():
     client = TestClient(app)
     got = client.get("/assets/key-1.webp", headers={"host": "booking.heylark.dev"})
