@@ -307,7 +307,7 @@ async def _check_budget_limit(category: str, message: Message, user_id: str = ""
     """
     logger.info("_check_budget_limit called: category=%s amount=%.0f", category, amount)
     link = _cat_link(category)
-    limits = await _get_limits("")
+    limits = await _get_limits(user_id)
     logger.info("_check_budget_limit: limits=%s link=%r", limits, link)
     # #259: Привычки — свой факт (недельный, см. ниже). «Жизнь»-категории по
     # умолчанию идут на общий агрегат — НО если Кай позже вручную поставит

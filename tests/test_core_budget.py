@@ -111,7 +111,7 @@ async def test_load_budget_data_routes_keys_into_buckets():
 
     with patch.object(drmod._repo, "list_active", AsyncMock(return_value=fake_debts)), \
          patch.object(grmod._repo, "list_active", AsyncMock(return_value=fake_goals)):
-        data = await load_budget_data()
+        data = await load_budget_data("u-1")
 
     assert len(data["доходы"]) == 1 and data["доходы"][0]["amount"] == 100000
     assert len(data["постоянные"]) == 1 and data["постоянные"][0]["name"] == "аренда (🏠 Жильё)"
@@ -134,7 +134,7 @@ async def test_load_budget_data_skips_inactive():
     await pg_budget_repo.upsert("u-1", "fixed", "y", "Y", 500, active=False)
 
     with patch.object(grmod._repo, "list_active", AsyncMock(return_value=[])):
-        data = await load_budget_data()
+        data = await load_budget_data("u-1")
 
     assert data["цели"] == [] and data["постоянные"] == []
 

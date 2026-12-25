@@ -485,7 +485,7 @@ async def _build_today_digest(uid: int, user_id: str = "", greeting: str = "") -
             daily_budget = free_left / max(days_rem, 1)
             budget_line = f"💰 Свободных: <b>{free_left:,.0f}₽</b> · {daily_budget:,.0f}₽/день"
 
-            limits = await _get_limits("")
+            limits = await _get_limits(user_id)
             if limits:
                 today_str_b = today_str  # уже посчитан по личному tz пользователя
                 month_start = today_str_b[:7] + "-01"
