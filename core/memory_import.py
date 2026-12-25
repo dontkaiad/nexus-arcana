@@ -28,7 +28,7 @@ from core.memory_routing import _SELF_WORDS
 from core.memory_reserved import ordinary_category
 from core.people import fact_hash, guess_fact_type, norm_forms, owner_fact, strip_name_prefix
 from core.rag import _embed, _vec_literal
-from core.repos import pg_cats_repo, pg_people_repo
+from core.repos import pg_people_repo
 from core.repos.memories_table import memories
 from core import import_filters, memory_repeats, memory_taxonomy, memory_write
 from core.repos import pg_fact_sources_repo, pg_memory_repeats_repo

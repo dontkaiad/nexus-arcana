@@ -356,8 +356,8 @@ async def task_set_cat(
     user_id = (await get_user_id(tg_id)) or ""
     await _load_owned_task(task_id, user_id)
     if body.cat_id is not None:
-        from core.repos import pg_cats_repo
-        cat = await asyncio.to_thread(pg_cats_repo.get_cat, user_id, body.cat_id)
+        from core import cats_gate
+        cat = await asyncio.to_thread(cats_gate.gateway().get_cat, user_id, body.cat_id)
         if not cat or cat.get("status") == "rejected":
             raise HTTPException(status_code=404, detail="cat not found")
     if not await _tasks_pg_repo.set_cat(task_id, body.cat_id):

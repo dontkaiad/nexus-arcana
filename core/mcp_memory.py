@@ -108,7 +108,8 @@ def resolve_target(user_id: str, about: str, person_id: Optional[int], cat_id: O
                    category: Optional[str], fact: str = "") -> Target:
     """Один человек или один кот владельца. Ничего не создаёт и не угадывает: тёзки → 409 с кандидатами, неизвестное → 404."""
     from core.memory_routing import _SELF_WORDS
-    from core.repos import pg_cats_repo, pg_people_repo as prepo
+    from core import cats_gate
+    from core.repos import pg_people_repo as prepo
     if person_id is not None and cat_id is not None:
         raise McpMemoryError(422, "bad_target", "give person_id or cat_id, not both")
     if about.lower() in _SELF_WORDS:
@@ -124,7 +125,7 @@ def resolve_target(user_id: str, about: str, person_id: Optional[int], cat_id: O
     if person_id is not None and not only_cat:          # the owner already chose: the quote does not narrow the choice away
         by_name, by_word = prepo.resolve_mention(user_id, about)
         people = list({int(p["id"]): p for p in people + by_name + by_word}.values())
-    cats = [] if only_person else pg_cats_repo.resolve_cat(user_id, [about])
+    cats = [] if only_person else cats_gate.gateway().resolve_cat(user_id, [about])
     if person_id is not None:
         people, cats = [p for p in people if int(p["id"]) == person_id], []
         if not people:
@@ -136,7 +137,7 @@ def resolve_target(user_id: str, about: str, person_id: Optional[int], cat_id: O
     found = len(people) + len(cats)
     if found == 0 and category and person_id is None and cat_id is None:
         # имя есть, но у другого вида: «Рыжик» с категорией Люди или «Маша» с категорией Коты — это не «неизвестное имя»
-        other = pg_cats_repo.resolve_cat(user_id, [about]) if only_person else prepo.resolve_mention(user_id, about, fact)[0]
+        other = cats_gate.gateway().resolve_cat(user_id, [about]) if only_person else prepo.resolve_mention(user_id, about, fact)[0]
         if other:
             raise McpMemoryError(422, "bad_category", "the Cats category goes with a cat only, and a cat takes only that category")
     if found == 0 and offered:

@@ -1,0 +1,134 @@
+{
+ "ask": {
+  "found": true,
+  "hits": [
+   {
+    "label": "про кота Тучка",
+    "source": "fact",
+    "text": "Тучка пьёт только из фонтанчика"
+   }
+  ],
+  "more": 0
+ },
+ "cat-care": {
+  "blocks": {
+   "care": [
+    "Лоток убирать утром и вечером"
+   ],
+   "profile": [],
+   "relations": []
+  },
+  "cats": [
+   {
+    "facts": {
+     "dislikes": [],
+     "important": [
+      "Тучка пьёт только из фонтанчика"
+     ],
+     "likes": [
+      "Тучка любит коробки"
+     ],
+     "other": []
+    },
+    "id": "Тучка",
+    "name": "Тучка",
+    "photo_url": null
+   },
+   {
+    "facts": {
+     "dislikes": [
+      "Пончик не ест курицу"
+     ],
+     "important": [],
+     "likes": [],
+     "other": []
+    },
+    "id": "Пончик",
+    "name": "Пончик",
+    "photo_url": null
+   }
+  ],
+  "general": [
+   "Лоток убирать утром и вечером"
+  ],
+  "meds": [
+   {
+    "cat_id": "Тучка",
+    "days_left": 7,
+    "dose": "по 2 капли",
+    "ends_on": "D+7",
+    "name": "Капли в уши",
+    "times_per_day": 2
+   }
+  ],
+  "today": "D+0",
+  "visits": [
+   {
+    "cat_id": "Пончик",
+    "days_until": 12,
+    "kind": "vaccine",
+    "status": "planned",
+    "title": "Прививка",
+    "visit_on": "D+12"
+   }
+  ],
+  "weights": [
+   {
+    "cat_id": "Тучка",
+    "grams": 4100,
+    "weighed_on": "D-3"
+   }
+  ]
+ },
+ "lists": {
+  "count": 1,
+  "inventory": [
+   {
+    "category": "",
+    "items": [
+     {
+      "location": "",
+      "name": "Переноска",
+      "note": "",
+      "quantity": null
+     }
+    ]
+   }
+  ],
+  "inventory_count": 1,
+  "lists": [
+   {
+    "items": [
+     {
+      "done": false,
+      "kind": "покупки",
+      "name": "Наполнитель",
+      "note": "",
+      "quantity": null
+     }
+    ],
+    "name": ""
+   }
+  ]
+ },
+ "schedule": {
+  "active": true,
+  "now": "<now>",
+  "period": {
+   "ends_on": "D+30",
+   "starts_on": "D-1"
+  },
+  "tasks": [
+   {
+    "cadence": "каждые 2 дня",
+    "cycle_due": "D+1T09:00:00Z",
+    "due_at": "D+1T09:00:00Z",
+    "id": "task",
+    "label": "Поменять воду котам",
+    "last_done_at": null,
+    "overdue": false,
+    "postponed": false
+   }
+  ]
+ }
+}

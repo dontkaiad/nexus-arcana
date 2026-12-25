@@ -58,13 +58,14 @@ def _choose(found) -> Dict[str, Any]:
 def _named(link: str, text: str, user_id: str) -> Dict[str, Any]:
     """A name outside the «Люди» category: one person → them, namesakes → ask, one cat → it, else nobody."""
     try:
-        from core.repos import pg_cats_repo, pg_people_repo as prepo
+        from core import cats_gate
+        from core.repos import pg_people_repo as prepo
         found, _ = prepo.resolve_mention(user_id, link, text)
         if len(found) == 1:
             return {"to": "person", "person_id": found[0]["id"]}
         if found:
             return _choose(found)
-        cats = pg_cats_repo.resolve_cat(user_id, [link])
+        cats = cats_gate.gateway().resolve_cat(user_id, [link])
     except Exception:  # noqa: BLE001 — no lookup, no guess
         return {}
     return {"to": "cat", "cat_id": cats[0]["id"]} if len(cats) == 1 else {}
