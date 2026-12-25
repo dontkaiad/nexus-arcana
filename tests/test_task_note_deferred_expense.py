@@ -16,6 +16,7 @@ finance-транзакцией только при выполнении зада
 """
 from __future__ import annotations
 
+import nexus.handlers.finance  # noqa: F401 — first: it imports its parts
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -24,6 +25,7 @@ import core.classifier as clf
 import nexus.handlers.tasks as tasks_mod
 import nexus.repos.pg_tasks_repo as pg_tasks_repo
 from nexus.repos.pg_tasks_repo import Task
+from nexus.handlers import finance_money
 
 
 # ── 1. Промпт ────────────────────────────────────────────────────────────────
@@ -140,7 +142,7 @@ async def test_task_done_with_money_note_creates_expense(mock_message):
          patch.object(tasks_mod, "_remove_task_jobs", MagicMock()), \
          patch.object(tasks_mod, "_update_streak_line", AsyncMock(return_value="")), \
          patch("nexus.handlers.finance.ask_claude", AsyncMock(return_value='{"items":[]}')), \
-         patch("nexus.handlers.finance._write_one_time_expense", writer):
+         patch("nexus.handlers.finance_money._write_one_time_expense", writer):
         await tasks_mod.handle_task_done(msg, "нотариус", user_id="u-1")
 
     writer.assert_awaited_once()
@@ -160,7 +162,7 @@ async def test_task_done_note_without_amount_no_expense(mock_message):
          patch.object(tasks_mod._repo, "set_status", AsyncMock(return_value=True)) as m_status, \
          patch.object(tasks_mod, "_remove_task_jobs", MagicMock()), \
          patch.object(tasks_mod, "_update_streak_line", AsyncMock(return_value="")), \
-         patch("nexus.handlers.finance._write_one_time_expense", AsyncMock()) as writer:
+         patch("nexus.handlers.finance_money._write_one_time_expense", AsyncMock()) as writer:
         await tasks_mod.handle_task_done(msg, "риэлтор", user_id="u-1")
 
     m_status.assert_awaited_once()
@@ -178,7 +180,7 @@ async def test_task_done_no_note_regression(mock_message):
          patch.object(tasks_mod._repo, "set_status", AsyncMock(return_value=True)), \
          patch.object(tasks_mod, "_remove_task_jobs", MagicMock()), \
          patch.object(tasks_mod, "_update_streak_line", AsyncMock(return_value="")), \
-         patch("nexus.handlers.finance._write_one_time_expense", AsyncMock()) as writer:
+         patch("nexus.handlers.finance_money._write_one_time_expense", AsyncMock()) as writer:
         await tasks_mod.handle_task_done(msg, "кот", user_id="u-1")
 
     writer.assert_not_awaited()
@@ -192,8 +194,8 @@ async def test_expense_from_task_note_uses_haiku_category():
     import nexus.handlers.finance as fin
     writer = AsyncMock(return_value="fin-9")
     haiku = AsyncMock(return_value='{"items":[{"description":"билет","amount":15000,"category":"🚕 Транспорт"}]}')
-    with patch.object(fin, "ask_claude", haiku), \
-         patch.object(fin, "_write_one_time_expense", writer):
+    with patch.object(finance_money, "ask_claude", haiku), patch.object(fin, "ask_claude", haiku), \
+         patch.object(finance_money, "_write_one_time_expense", writer):
         res = await fin.expense_from_task_note("билет в казань 15000", user_id="u-1")
     assert res == ("билет в казань 15000", 15000.0, "🚕 Транспорт")
     assert writer.await_args.args[2] == "🚕 Транспорт"
@@ -202,7 +204,7 @@ async def test_expense_from_task_note_uses_haiku_category():
 @pytest.mark.asyncio
 async def test_expense_from_task_note_none_without_amount():
     import nexus.handlers.finance as fin
-    with patch.object(fin, "_write_one_time_expense", AsyncMock()) as writer:
+    with patch.object(finance_money, "_write_one_time_expense", AsyncMock()) as writer:
         res = await fin.expense_from_task_note("позвонить риэлтору")
     assert res is None
     writer.assert_not_awaited()

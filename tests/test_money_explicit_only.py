@@ -5,6 +5,7 @@ write or a command the owner typed. A new scheduler job, startup hook or message
 fails here."""
 from __future__ import annotations
 
+import nexus.handlers.finance  # noqa: F401 — first: it imports its parts
 import ast
 import pathlib
 from collections import defaultdict
@@ -23,6 +24,7 @@ from core.repos.pg_goals_repo import _repo as goals_repo
 from nexus.handlers import finance
 from scripts import cushion_overflow_rollback as overflow_script
 from nexus.handlers import finance_windfall
+from nexus.handlers import finance_money
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 FOLDERS = ("nexus", "core", "arcana", "miniapp/backend")
@@ -313,7 +315,7 @@ async def test_an_old_button_without_a_token_moves_nothing(money):
     before = _state(money)
     for data in ("windfall_asis", "windfall_all_cushion", "overpaid_cushion"):
         call = _call(data)
-        await finance.on_stale_money_button(call)
+        await finance_money.on_stale_money_button(call)
         call.answer.assert_awaited_once()
     assert _state(money) == before
 

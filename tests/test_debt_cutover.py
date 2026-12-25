@@ -48,7 +48,7 @@ def _make_engine():
 @pytest.mark.asyncio
 async def test_save_debt_calls_upsert_i_owe():
     import core.repos.pg_debts_repo as drmod
-    from nexus.handlers.finance import _save_debt
+    from nexus.handlers.finance_money import _save_debt
 
     with patch.object(drmod._repo, "upsert", new_callable=AsyncMock) as mock_upsert:
         await _save_debt("Аня", 5000, "июнь 2026", user_id="uid1")
@@ -67,7 +67,7 @@ async def test_save_debt_calls_upsert_i_owe():
 @pytest.mark.asyncio
 async def test_partial_debt_payment_returns_int_new_amount():
     import core.repos.pg_debts_repo as drmod
-    from nexus.handlers.finance import _partial_debt_payment
+    from nexus.handlers.finance_money import _partial_debt_payment
 
     with patch.object(drmod._repo, "reduce_amount",
                       new_callable=AsyncMock, return_value=(7000.0, False, 0.0)):
@@ -79,7 +79,7 @@ async def test_partial_debt_payment_returns_int_new_amount():
 @pytest.mark.asyncio
 async def test_partial_debt_payment_zero_when_closed():
     import core.repos.pg_debts_repo as drmod
-    from nexus.handlers.finance import _partial_debt_payment
+    from nexus.handlers.finance_money import _partial_debt_payment
 
     with patch.object(drmod._repo, "reduce_amount",
                       new_callable=AsyncMock, return_value=(0.0, True, 0.0)):
@@ -92,7 +92,7 @@ async def test_partial_debt_payment_zero_when_closed():
 async def test_partial_debt_payment_propagates_overpaid():
     """payment > amount → overpaid проброшен, не потерян."""
     import core.repos.pg_debts_repo as drmod
-    from nexus.handlers.finance import _partial_debt_payment
+    from nexus.handlers.finance_money import _partial_debt_payment
 
     with patch.object(drmod._repo, "reduce_amount",
                       new_callable=AsyncMock, return_value=(0.0, True, 2000.0)):
@@ -104,7 +104,7 @@ async def test_partial_debt_payment_propagates_overpaid():
 @pytest.mark.asyncio
 async def test_partial_debt_payment_none_if_not_found():
     import core.repos.pg_debts_repo as drmod
-    from nexus.handlers.finance import _partial_debt_payment
+    from nexus.handlers.finance_money import _partial_debt_payment
 
     with patch.object(drmod._repo, "reduce_amount",
                       new_callable=AsyncMock, return_value=None):
@@ -118,7 +118,7 @@ async def test_partial_debt_payment_none_if_not_found():
 @pytest.mark.asyncio
 async def test_deactivate_debt_propagates_bool():
     import core.repos.pg_debts_repo as drmod
-    from nexus.handlers.finance import _deactivate_debt
+    from nexus.handlers.finance_money import _deactivate_debt
 
     with patch.object(drmod._repo, "deactivate",
                       new_callable=AsyncMock, return_value=True) as mock_deact:
@@ -166,7 +166,7 @@ async def test_save_debt_visible_in_load_budget_data():
     """End-to-end: _save_debt persists → load_budget_data retrieves via same SQLite engine."""
     import core.repos.pg_debts_repo as drmod
     import core.repos.memory_repo as mrmod
-    from nexus.handlers.finance import _save_debt
+    from nexus.handlers.finance_money import _save_debt
     from core.budget import load_budget_data
 
     eng = _make_engine()
@@ -190,7 +190,7 @@ async def test_deactivated_debt_visible_in_load_closed_budget():
     """End-to-end: create → deactivate → _load_closed_budget sees closed debt."""
     import core.repos.pg_debts_repo as drmod
     import miniapp.backend.routes.finance as fin_mod
-    from nexus.handlers.finance import _save_debt, _deactivate_debt
+    from nexus.handlers.finance_money import _save_debt, _deactivate_debt
     from miniapp.backend.routes.finance import _load_closed_budget
 
     eng = _make_engine()

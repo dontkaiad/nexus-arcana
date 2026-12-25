@@ -6,6 +6,7 @@
 """
 from __future__ import annotations
 
+import nexus.handlers.finance  # noqa: F401 — first: it imports its parts
 import json
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -13,6 +14,7 @@ import pytest
 
 from nexus.handlers import finance
 from nexus.handlers import finance_windfall
+from nexus.handlers import finance_money
 
 
 _BUDGET_TIGHT = {
@@ -78,7 +80,7 @@ async def test_tight_month_full_headroom_all_to_impulse():
     ничего в долг/подушку."""
     with _apply(_patches(_BUDGET_TIGHT, impulse_bonus=0.0)), \
          patch("core.repos.pg_cushion_repo._repo.add_to_balance", AsyncMock()) as m_cushion, \
-         patch.object(finance, "_partial_debt_payment", AsyncMock()) as m_debt:
+         patch.object(finance_money, "_partial_debt_payment", AsyncMock()), patch.object(finance, "_partial_debt_payment", AsyncMock()) as m_debt:
         msg = await _pressed(2000, uid=1, user_id="u-1")
 
     assert "🎲 Импульсивные +2,000₽" in msg
@@ -95,7 +97,7 @@ async def test_tight_month_partial_headroom_splits_impulse_and_debt():
     budget = dict(_BUDGET_TIGHT, долги=[{"name": "Фрося", "amount": 20000,
                   "deadline": "2026-12-01", "strategy": "", "monthly_payment": 1000}])
     with _apply(_patches(budget, impulse_bonus=0.0)), \
-         patch.object(finance, "_partial_debt_payment", AsyncMock(return_value=(18000, 0.0))) as m_debt:
+         patch.object(finance_money, "_partial_debt_payment", AsyncMock(return_value=(18000, 0.0))), patch.object(finance, "_partial_debt_payment", AsyncMock(return_value=(18000, 0.0))) as m_debt:
         msg = await _pressed(5000, uid=1, user_id="u-1")
 
     assert "Импульсивные +3" in msg
@@ -110,7 +112,7 @@ async def test_tight_month_headroom_exhausted_all_to_debt():
     budget = dict(_BUDGET_TIGHT, долги=[{"name": "Фрося", "amount": 20000,
                   "deadline": "2026-12-01", "strategy": "", "monthly_payment": 1000}])
     with _apply(_patches(budget, impulse_bonus=3000.0)), \
-         patch.object(finance, "_partial_debt_payment", AsyncMock(return_value=(18000, 0.0))) as m_debt:
+         patch.object(finance_money, "_partial_debt_payment", AsyncMock(return_value=(18000, 0.0))), patch.object(finance, "_partial_debt_payment", AsyncMock(return_value=(18000, 0.0))) as m_debt:
         msg = await _pressed(2000, uid=1, user_id="u-1")
 
     assert "Импульсивные" not in msg
@@ -122,7 +124,7 @@ async def test_tight_month_headroom_exhausted_all_to_debt():
 async def test_normal_month_with_active_debt_all_to_debt():
     """Обычный месяц, есть активный долг → весь доход в долг."""
     with _apply(_patches(_BUDGET_NORMAL_WITH_DEBT)), \
-         patch.object(finance, "_partial_debt_payment", AsyncMock(return_value=(12000, 0.0))) as m_debt, \
+         patch.object(finance_money, "_partial_debt_payment", AsyncMock(return_value=(12000, 0.0))), patch.object(finance, "_partial_debt_payment", AsyncMock(return_value=(12000, 0.0))) as m_debt, \
          patch("core.repos.pg_cushion_repo._repo.add_to_balance", AsyncMock()) as m_cushion:
         msg = await _pressed(8000, uid=1, user_id="u-1")
 

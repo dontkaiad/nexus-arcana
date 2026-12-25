@@ -53,7 +53,7 @@ async def test_save_memory_entry_fail_closed_no_user():
 @pytest.mark.asyncio
 async def test_deactivate_goal_via_goals_repo():
     """#205: _deactivate_goal → pg_goals_repo.set_status (не Память)."""
-    from nexus.handlers.finance import _deactivate_goal
+    from nexus.handlers.finance_money import _deactivate_goal
 
     with patch("core.repos.pg_goals_repo._repo.set_status",
                AsyncMock(return_value=True)) as m_ss:
@@ -69,7 +69,7 @@ async def test_deactivate_goal_via_goals_repo():
 
 @pytest.mark.asyncio
 async def test_deactivate_goal_no_user():
-    from nexus.handlers.finance import _deactivate_goal
+    from nexus.handlers.finance_money import _deactivate_goal
     with patch("core.repos.pg_goals_repo._repo.set_status", AsyncMock()) as m_ss:
         ok = await _deactivate_goal("телефон", "")
     assert ok is False
