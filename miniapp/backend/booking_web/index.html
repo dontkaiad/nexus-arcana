@@ -36,9 +36,9 @@ button{font:inherit;cursor:pointer}input::placeholder{color:var(--mute);opacity:
 .name{margin:0;font-family:'Playfair Display',Georgia,serif;font-weight:600;font-size:92px;line-height:1;letter-spacing:-.02em;color:#fff;display:flex;align-items:center;gap:.2em;text-shadow:0 2px 20px rgba(10,30,50,.45)}
 .name svg{width:.86em;height:.86em;flex:none;overflow:visible;filter:drop-shadow(0 0 14px rgba(255,214,190,.9))}
 .motto{margin:0;font-weight:600;font-size:21px;color:#fff;text-shadow:0 1px 12px rgba(10,30,50,.6)}
-/* --w: as large as fits with her hips (.82 of the picture) above the lower edge; the cut of the picture never shows */
-.fig{position:relative;flex:1;align-self:stretch;min-width:0;min-height:0;margin-top:4px;container-type:size}
-.fig>*{--w:min(100cqw,100cqh / 1.23)}
+/* --w: as large as fits with nearly the whole picture above the lower edge, on a phone down to her hips; the cut of the picture never shows */
+.fig{position:relative;flex:1;align-self:stretch;min-width:0;min-height:0;margin:-18px 0 0 5%;container-type:size}
+.fig>*{--w:min(100cqw,100cqh / 1.46)}
 .body{position:absolute;left:calc(50% - var(--w) / 2);top:max(0px,100cqh - var(--w) * 1.47);width:var(--w);aspect-ratio:2/3}
 .body>*,.pose>img:first-child{position:absolute;inset:0;width:100%;height:100%}
 .say{position:absolute;z-index:3;left:min(50% + var(--w) * .16,100% - 236px);top:0;width:236px;box-sizing:border-box;padding:22px 24px;color:#1a1a2b;font-size:18px;line-height:1.32;font-weight:600;text-align:center;text-wrap:balance;transform-origin:20% 100%}
@@ -90,7 +90,7 @@ button:disabled.go,button:disabled.ghost{opacity:.6;cursor:default}
 .note{margin:0;color:var(--mute);font-size:15px}
 p{margin:0}
 @media(max-height:780px) and (min-width:901px){.top{padding-top:24px}.name{font-size:68px}.motto{font-size:18px}}
-@media(max-width:900px){.am{--ga:.84;--gb:.76}.pm{--ga:.82;--gb:.74}.sky{background-position:50% 0}.s1{background-image:url(/assets/sky-light-phone.webp?v=1)}.seen .s2{background-image:url(/assets/sky-dark-phone.webp?v=1)}.stage{height:min(620px,74vh);height:min(620px,74svh);flex-basis:100%}.side{min-height:0}.panel{padding:20px 14px;margin:-14px 10px 24px}.fig>*{--w:min(100cqw,100cqh / 1.27)}.top{padding:26px 18px 0}.name{font-size:58px}.fig{margin-top:2px}.say{left:36%;top:auto;bottom:54px;width:228px;font-size:16px;padding:16px 20px;transform-origin:20% 0}.say svg{top:-30px;height:calc(100% + 30px);transform:scaleY(-1)}}
+@media(max-width:900px){.am{--ga:.84;--gb:.76}.pm{--ga:.82;--gb:.74}.sky{background-position:50% 0}.s1{background-image:url(/assets/sky-light-phone.webp?v=1)}.seen .s2{background-image:url(/assets/sky-dark-phone.webp?v=1)}.stage{height:min(620px,74vh);height:min(620px,74svh);flex-basis:100%}.side{min-height:0}.panel{padding:20px 14px;margin:-14px 10px 24px}.fig>*{--w:min(100cqw,100cqh / 1.27)}.top{padding:26px 18px 0}.name{font-size:58px}.fig{margin:2px 0 0}.say{left:36%;top:auto;bottom:54px;width:228px;font-size:16px;padding:16px 20px;transform-origin:20% 0}.say svg{top:-30px;height:calc(100% + 30px);transform:scaleY(-1)}}
 @media(prefers-reduced-motion:reduce){.spark,.half,.blink,.breathe,.keys,.jingle,.crown,.tw,.drop,.b0,.b1{animation:none}.sky{transition:none}}
 </style>
 <script src="https://heylark.dev/analytics.js?v=4" defer></script>
@@ -118,6 +118,7 @@ p{margin:0}
 </div>
 <img class="pose off" data-pose="none" data-src="/assets/zarya-none.webp?v=2" alt="">
 <img class="pose off" data-pose="hush" data-src="/assets/zarya-hush.webp?v=2" alt="">
+<img class="pose off" data-pose="wink" data-src="/assets/zarya-wink.webp?v=1" alt="">
 <svg class="half" aria-hidden="true" viewBox="0 0 1024 1536" style="position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0"><defs><linearGradient id="lg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#d48465"/><stop offset=".35" stop-color="#e2937a"/><stop offset=".75" stop-color="#eda184"/><stop offset="1" stop-color="#d98a70"/></linearGradient><filter id="sf" x="-20%" y="-40%" width="140%" height="180%"><feGaussianBlur stdDeviation="4"/></filter></defs><g transform="translate(400 270) scale(.25)"><path fill="url(#lg)" filter="url(#sf)" d="M138 222C168 190 225 183 277 198C328 211 362 238 378 264C330 243 240 236 160 238Z"/><path fill="url(#lg)" filter="url(#sf)" d="M572 260C598 226 640 194 690 184C740 176 792 182 818 199C800 214 780 224 755 229C690 233 620 241 572 260Z"/><g fill="#271819"><path d="M102 203C130 226 165 228 200 226C262 226 330 238 382 267C330 251 262 245 196 246C156 246 122 232 102 203Z"/><path d="M852 163C828 190 795 206 758 214C694 219 622 232 569 262C624 247 694 239 764 234C808 226 838 200 852 163Z"/></g></g></svg>
 <svg class="blink" aria-hidden="true" viewBox="0 0 1024 1536" style="position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0"><g transform="translate(400 270) scale(.25)"><g fill="url(#lg)" filter="url(#sf)"><path d="M146 226C168 184 225 176 279 191C332 205 366 238 380 262C330 278 240 280 184 258C164 249 152 240 146 226Z"/><path d="M572 258C598 220 640 187 690 177C740 169 788 174 810 196C796 220 774 236 745 245C690 262 620 268 572 258Z"/></g><g fill="none" stroke="#a4604e" stroke-width="3" stroke-linecap="round" opacity=".8"><path d="M176 212C222 192 286 199 334 230"/><path d="M618 222C666 190 730 183 776 199"/></g><g fill="#271819"><path d="M102 203C126 229 160 245 196 255C252 270 326 272 383 264C328 283 248 289 188 270C150 257 120 238 102 203Z"/><path d="M852 163C830 191 800 213 764 229C712 250 640 262 568 258C640 276 726 271 776 246C814 229 842 204 852 163Z"/><path d="M158 254C146 265 136 270 122 273C138 277 155 272 168 261ZM188 266C178 278 168 286 156 291C172 292 187 284 198 271ZM220 274C213 286 206 294 196 301C211 299 223 290 231 277ZM254 279C250 291 245 298 237 305C250 301 259 292 264 280ZM290 280C289 290 286 297 280 303C291 299 297 291 299 280Z"/><path d="M794 238C806 248 816 252 830 254C815 259 798 255 784 245ZM764 251C774 263 784 270 797 274C781 277 765 270 754 257ZM732 261C739 274 747 281 758 288C743 287 729 279 721 266ZM699 268C703 280 709 288 718 295C704 292 694 282 689 270ZM664 271C665 282 668 289 674 295C663 291 656 283 655 272Z"/></g></g></svg>
 </div>
@@ -140,7 +141,7 @@ const WD_SHORT = ['вс','пн','вт','ср','чт','пт','сб'];
 const KEYS = "zarya_keys";                       // tokens of bookings made in this browser
 const BOW = {
   friends: 'M85 5L97.250 39.440L130.200 23.800L113.560 56.750L149 70L113.560 81.250L130.200 114.200L97.250 98.560L85 133L72.750 98.560L39.800 114.200L56.440 81.250L21 69L56.440 56.750L39.800 23.800L72.750 39.440ZM85 49A20 20 0 1 0 85 89A20 20 0 1 0 85 49Z',
-  arcana: 'M112 12A60 60 0 1 0 140 92A50 50 0 0 1 112 12ZM118 44L123 58L137 63L142 66L142 72L123 76L118 92L112 76L98 69L112 62Z',
+  arcana: 'M45.3 32.8A56 56 0 1 1 45.3 105.2A45 45 0 1 0 45.3 32.8ZM68 45Q70 67 92 69Q70 71 68 93Q66 71 44 69Q66 67 68 45Z',
 };
 
 const st = {
@@ -238,6 +239,7 @@ function says() {
 }
 function pose() {
   if (st.shown) return st.shown.status === "confirmed" ? "give" : "hush";
+  if (st.back) return "wink";
   return !st.loading && !st.offline && !needsGrant() && st.day && !slotsOf(st.day).length ? "none" : "base";
 }
 let posesAsked = false;
@@ -378,6 +380,7 @@ function render() {
   const stand = pose();
   if (stand !== "base") loadPoses();
   for (const el of document.querySelectorAll("[data-pose]")) el.classList.toggle("off", el.dataset.pose !== stand);
+  for (const el of document.querySelectorAll(".half, .blink")) el.style.visibility = stand === "wink" ? "hidden" : ""; // one eye is already closed
   for (const el of document.querySelectorAll(".keys, .jingle")) el.classList.replace(st.jingle ? "keys" : "jingle", st.jingle ? "jingle" : "keys");
 
   const panel = $("panel");
