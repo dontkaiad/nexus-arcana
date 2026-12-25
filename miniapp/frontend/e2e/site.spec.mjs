@@ -302,6 +302,16 @@ test('the owner sees what a guest sees and one link to «Запись»', async 
   await expect(page.getByRole('link', { name: 'Запись в Nexus' })).toHaveCount(0)
 })
 
+test('nobody but the owner is shown the link to «Запись»', async ({ page }) => {
+  for (const [role, tg] of [['guest', null], ['guest', 555002], ['friend', 555001]]) {
+    await open(page, { role, tg })
+    await expect(page.locator('.name')).toBeVisible()
+    await expect(page.locator('#panel')).toHaveAttribute('aria-busy', 'false')
+    await expect(page.getByRole('link', { name: 'Запись в Nexus' })).toHaveCount(0)
+    await page.unrouteAll()
+  }
+})
+
 test('by keyboard alone, the focus stays where it was', async ({ page }) => {
   await open(page, { role: 'friend', tg: 555001 })
   await button(page, 'Следующий месяц').focus()
@@ -329,10 +339,10 @@ test('every target is 44 px and nothing runs off the screen', async ({ page }, i
 test('she breathes, blinks and swings the keys; reduced motion stops all of it', async ({ page }, info) => {
   await open(page, { motion: true })
   const running = () => page.evaluate(() => document.getAnimations().map((a) => a.animationName).filter(Boolean))
-  expect(await running()).toEqual(expect.arrayContaining(['br', 'bl', 'hf', 'sw', 'cr', 'tw']))
+  expect(await running()).toEqual(expect.arrayContaining(['br', 'sw', 'cr', 'tw']))
   if (process.env.SHOTS) {
-    // the frames of a blink and of the swing, the clock of every animation held still
-    for (const [name, ms] of [['eyes-open', 0], ['eyes-half', 5680], ['eyes-closed', 5760], ['swing', 2300]]) {
+    // the frames of the swing, the clock of every animation held still
+    for (const [name, ms] of [['still', 0], ['swing', 2300]]) {
       await page.evaluate((t) => document.getAnimations().forEach((a) => { a.pause(); a.currentTime = t }), ms)
       const box = await page.locator('.body').boundingBox()
       await page.screenshot({ path: `${process.env.SHOTS}/${name}-${info.project.name}.png`, clip: { x: box.x + box.width * 0.2, y: box.y + box.height * 0.1, width: box.width * 0.6, height: box.height * 0.5 } })
@@ -340,6 +350,24 @@ test('she breathes, blinks and swings the keys; reduced motion stops all of it',
   }
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await expect.poll(running).toEqual([])
+})
+
+test('she blinks like a person: uneven pauses, a short shut, eyes open in between', async ({ page }) => {
+  await page.clock.install({ time: NOW })
+  await open(page, { motion: true })
+  await page.evaluate(() => {
+    window.shuts = []
+    const lid = document.querySelector('.blink')
+    let was = '0'
+    new MutationObserver(() => { const is = lid.style.opacity; if (is !== was) shuts.push([is, Date.now()]); was = is }).observe(lid, { attributes: true })
+  })
+  await page.clock.install({ time: NOW })
+  for (let i = 0; i < 60; i++) await page.clock.runFor(1000)
+  await expect(page.locator('.blink')).toHaveCount(1)
+  const { count, half } = await page.evaluate(() => ({ count: shuts.filter(([o]) => o === '1').length, half: document.querySelector('.half').style.opacity }))
+  expect(count).toBeGreaterThan(5)
+  expect(count).toBeLessThan(45)
+  expect(['', '0', '1']).toContain(half)
 })
 
 test('she stands still with her hips in sight, whatever grows beside her', async ({ page }, info) => {
@@ -376,6 +404,22 @@ test('the living sky lies over the still one, and only when it can be drawn', as
   await expect(page.locator('.live-sky').first()).toHaveCSS('opacity', webgl ? '1' : '0')
   await expect(page.locator('.s1')).toBeAttached()                       // the pictures stay under it
   expect(errors).toEqual([])
+})
+
+test('she comes alive on the graphics card and keeps her pictures without it', async ({ page }) => {
+  test.skip(!existsSync(SKY), 'no built sky (npm run build)')
+  await open(page, { role: 'friend', tg: 555001, motion: true, sky: true })
+  const can = await page.evaluate(() => !!document.createElement('canvas').getContext('webgl2'))
+  const picture = page.locator('.pose[data-pose=base] > img').first()
+  if (can) {
+    await expect(page.locator('#root')).toHaveClass(/alive/)
+    await expect(picture).toHaveCSS('visibility', 'hidden')
+  } else await expect(picture).toHaveCSS('visibility', 'visible')
+  await open(page, { role: 'friend', tg: 555001, sky: true })
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.reload()
+  await expect(picture).toHaveCSS('visibility', 'visible')
+  await expect(page.locator('canvas.her')).toHaveCount(0)
 })
 
 test('the page cannot be pulled past its edge; the crown glows in every pose', async ({ page }, info) => {

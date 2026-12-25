@@ -5,6 +5,7 @@ import { DAY } from '../sky/palettes.js'
 import { MAX_PIXELS, restMs } from '../sky/pace.js'
 import { createRenderer } from '../sky/renderer.js'
 import { inOutCubic } from '../sky/orbit.js'
+import { wake as wakeZarya } from './alive.js'
 import { DAWN_DARK, drawSparks, makeSparks, sunBehind } from './scene.js'
 
 const CHANGE = 1600
@@ -94,4 +95,7 @@ function start(root) {
 }
 
 const root = document.getElementById('root')
-if (root) start(root)
+if (root) {
+  start(root)
+  wakeZarya(root)
+}
