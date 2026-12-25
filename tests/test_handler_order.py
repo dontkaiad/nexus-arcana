@@ -2,6 +2,14 @@
 them. Names only, not modules: a moved handler keeps its name and its place."""
 from __future__ import annotations
 
+import ast
+import builtins
+import importlib
+import pathlib
+import symtable
+
+HANDLERS = pathlib.Path(__file__).resolve().parents[1] / "nexus" / "handlers"
+
 
 def _order(router):
     """(router depth, event, handler name) in the order aiogram asks them."""
@@ -20,6 +28,44 @@ def _order(router):
 def test_the_order_of_nexus_handlers_is_pinned():
     from nexus import nexus_bot
     assert "\n".join(_order(nexus_bot.dp)) == EXPECTED.strip()
+
+
+def test_every_name_taken_from_a_sister_module_of_handlers_exists():
+    """A split module reaches what stayed as `finance.name` at run time only: a wrong name there fails in production, not
+    at import."""
+    missing = []
+    for path in sorted(HANDLERS.glob("*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        sisters = {a.asname or a.name: a.name for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)
+                   and n.module == "nexus.handlers" for a in n.names}
+        for n in ast.walk(tree):
+            if isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name) and n.value.id in sisters:
+                if not hasattr(importlib.import_module(f"nexus.handlers.{sisters[n.value.id]}"), n.attr):
+                    missing.append(f"{path.name}:{n.lineno} {n.value.id}.{n.attr}")
+    assert missing == []
+
+
+def test_every_global_name_a_handler_module_reads_is_there():
+    """A block moved to its own module without an import it needs fails only when the function runs."""
+    def scopes(table):
+        yield table
+        for child in table.get_children():
+            yield from scopes(child)
+
+    missing = []
+    for path in sorted(HANDLERS.glob("*.py")):
+        name = "nexus.handlers" if path.stem == "__init__" else f"nexus.handlers.{path.stem}"
+        module = importlib.import_module(name)
+        source = path.read_text(encoding="utf-8")
+        tree = ast.parse(source)
+        bound = {n.id for n in ast.walk(tree) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)} \
+            | {n.arg for n in ast.walk(tree) if isinstance(n, ast.arg)}        # a closure's name reads as global here
+        for scope in scopes(symtable.symtable(source, str(path), "exec")):
+            for s in scope.get_symbols():
+                if s.is_referenced() and s.is_global() and not hasattr(module, s.get_name()) \
+                        and not hasattr(builtins, s.get_name()) and s.get_name() not in bound:
+                    missing.append(f"{path.name}: {s.get_name()}")
+    assert sorted(set(missing)) == []
 
 
 EXPECTED = """
