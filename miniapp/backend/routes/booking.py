@@ -29,7 +29,7 @@ from core.booking.busy import BusyInterval, busy_intervals, merge_intervals
 from core.booking.ics import IcsEvent, build_ics
 from core.booking import repo as bkrepo
 from core.booking.repo import (
-    Booking, create_booking, get_booking, list_bookings, reschedule_booking,
+    Booking, create_booking, get_booking, list_bookings, list_bookings_all_owners, reschedule_booking,
     set_booking_status,
 )
 from core.booking.slots import covers, free_slots
@@ -72,7 +72,8 @@ async def meeting_kind(meeting_type_id: Optional[int]) -> str:
     """The title of the chosen meeting type, "" if there is none."""
     if not meeting_type_id:
         return ""
-    rows = await bkrepo.list_meeting_types(await _owner_user_id() or "")
+    uid = await _owner_user_id()
+    rows = await bkrepo.list_meeting_types(uid) if uid else []
     return next((m.get("title") or "" for m in rows if m.get("id") == meeting_type_id), "")
 
 
@@ -642,7 +643,7 @@ async def booking_mine(p: Principal = Depends(booking_principal)) -> dict:
     have no user record, and what they see is only what was booked from their own telegram account."""
     if not p.tg_id:
         raise HTTPException(status_code=401, detail="missing or invalid auth")
-    rows = await list_bookings(statuses=("pending", "confirmed"), upcoming_only=True)
+    rows = await list_bookings_all_owners(statuses=("pending", "confirmed"), upcoming_only=True)
     return {"bookings": [await requester_view(b) for b in rows if b.requester_tg_id == p.tg_id]}
 
 
@@ -757,7 +758,7 @@ async def mt_list(context: str = Query(""), p: Principal = Depends(booking_princ
     uid = await _owner_user_id()
     if context == "arcana" and uid:
         await bkrepo.ensure_practice_kinds(uid)
-    items = await bkrepo.list_meeting_types(uid or "")
+    items = await bkrepo.list_meeting_types(uid) if uid else []
     if context:
         items = [m for m in items if m.get("context") == context]
     if p.role not in ("admin",):
