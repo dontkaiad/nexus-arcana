@@ -667,8 +667,14 @@ class ReminderScheduler:
                 # цикла пришёл, а ответа нет — сдвигаем серию, иначе она стоит до рестарта.
                 # shift_cycle перешагивает ВСЕ пропущенные циклы за раз → одно сообщение, не по штуке за цикл.
                 # Живое сообщение уже висит (рестарт после деплоя) — это тот же цикл, а не пропуск.
-                live = follow_up.get_thread(ad.name, item.id) is not None
-                if (periodic or live) and not next_cycle_due(repeat, item.repeat_time, item.reminder_wall, tz, now_utc):
+                thread = follow_up.get_thread(ad.name, item.id)
+                live = thread is not None
+                # Цикл, по которому уже звонили, помнит нитка: после смены пояса тот же момент из базы читается другой
+                # настенной датой, и шаг от неё дал бы этот же цикл ещё раз (#547).
+                rung = item.reminder_wall
+                if live and not thread["deadline"]:
+                    rung = max(rung[:16], thread["anchor"][:16])
+                if (periodic or live) and not next_cycle_due(repeat, item.repeat_time, rung, tz, now_utc):
                     continue
 
                 # Повторяющаяся: СНАЧАЛА сдвинуть серию в PG, потом уведомить — если
