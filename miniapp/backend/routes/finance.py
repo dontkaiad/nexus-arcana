@@ -174,7 +174,7 @@ async def _view_month(tg_id: int, month: str) -> dict:
             if entry.category:
                 by_cat[entry.category] = by_cat.get(entry.category, 0) + entry.amount
 
-    limits_map = await get_limits()  # {cat_link: amount}
+    limits_map = await get_limits(user_id)  # {cat_link: amount}
 
     by_category: List[dict] = []
     for cat_full, spent in sorted(by_cat.items(), key=lambda kv: -kv[1]):
@@ -237,7 +237,7 @@ async def _view_limits(tg_id: int, month: str) -> dict:
         e.amount for e in week_records if e.category == CAT_HABITS
     )
 
-    limits_map = await get_limits()
+    limits_map = await get_limits(user_id)
 
     categories: List[dict] = []
     for link, limit in limits_map.items():

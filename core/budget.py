@@ -116,9 +116,9 @@ def is_parallel_limit(name: str) -> bool:
 
 # ── Public API ───────────────────────────────────────────────────────────────
 
-async def get_limits(user_id: str = "") -> Dict[str, float]:
+async def get_limits(user_id: str) -> Dict[str, float]:
     """Все лимиты по категориям (таблица budget_lines, #421). Возвращает {cat_link: amount}.
-    Пустой user_id — без фильтра по владельцу (как раньше: вызывающие передавали "")."""
+    Без владельца лимитов нет: репозиторий отказывает (#535)."""
     from core import budget_lines
     try:
         found = await budget_lines.lines(user_id, "limit")
@@ -133,7 +133,7 @@ async def get_limits(user_id: str = "") -> Dict[str, float]:
     return limits
 
 
-async def load_budget_data(user_id: str = "") -> Dict[str, list]:
+async def load_budget_data(user_id: str) -> Dict[str, list]:
     """Весь бюджетный план (таблица budget_lines, #421) + долги, цели, подушка из своих таблиц.
 
     Возвращает {"доходы": [...], "постоянные": [...], "цели": [...],
@@ -560,7 +560,7 @@ async def discretionary_free(user_id: str, tz_offset: int = 3):
     from core.repos.pg_finance_repo import PgNexusBudgetRepo
     budget_repo = PgNexusBudgetRepo()
 
-    limits = await get_limits()
+    limits = await get_limits(user_id)
     disc_total = sum(
         amt for link, amt in limits.items()
         if not is_parallel_limit(link) and link != cat_link(CAT_HABITS)

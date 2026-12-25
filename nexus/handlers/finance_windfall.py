@@ -189,7 +189,7 @@ async def _apply_windfall_plan(amount: float, user_id: str, plan: dict) -> Tuple
     used_after = 0.0
     if to_impulse > 0:
         used_after = await _add_impulse_windfall_bonus(user_id, period_start, to_impulse)
-        limits = await _get_limits("")
+        limits = await _get_limits(user_id)
         current_impulse = limits.get(_cat_link(_CAT_IMPULSE), 0)
         new_impulse = current_impulse + to_impulse
         await finance._save_memory_entry(

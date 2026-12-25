@@ -13,6 +13,7 @@ from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.sql import func
 
+from core.owner import require_owner
 from core.repos.budget_tables import budget_line_kinds, budget_lines, budget_windfall
 
 
@@ -48,8 +49,7 @@ def _list_sync(user_id: str, kind: str, active_only: bool) -> List[Line]:
         ids = _kind_ids(conn)
         codes = {v: k for k, v in ids.items()}
         q = select(budget_lines).where(budget_lines.c.kind_id == ids[kind])
-        if user_id:
-            q = q.where(budget_lines.c.user_id == user_id)
+        q = q.where(budget_lines.c.user_id == require_owner(user_id))
         if active_only:
             q = q.where(budget_lines.c.is_active.is_(True))
         return [_row(r, codes) for r in conn.execute(q.order_by(budget_lines.c.id)).fetchall()]

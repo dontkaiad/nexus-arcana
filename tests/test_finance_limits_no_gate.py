@@ -19,7 +19,7 @@ async def test_get_limits_reads_pg_ignoring_env(monkeypatch):
 
     from core import budget_lines
     await budget_lines.save("u-1", "limit", "🛒 продукты", 15000, category="🛒 Продукты")
-    limits = await budget.get_limits("")   # env не задан — всё равно читает PG
+    limits = await budget.get_limits("u-1")   # env не задан — всё равно читает PG
     assert any(v == 15000.0 for v in limits.values())
 
 

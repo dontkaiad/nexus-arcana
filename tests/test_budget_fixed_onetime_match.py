@@ -126,7 +126,7 @@ async def test_get_limits_reads_fixed_and_one_time_categories():
     from core import budget_lines
     for name, amount in (("🔒 Фикс", 35000), ("📦 Разовые", 18500), ("🍜 Продукты", 10000)):
         await budget_lines.save("u-1", "limit", name, amount, category=name)
-    limits = await get_limits()
+    limits = await get_limits("u-1")
 
     assert limits["фикс"] == 35000
     assert limits["разовые"] == 18500

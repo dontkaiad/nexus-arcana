@@ -133,7 +133,7 @@ async def get_finance_stats(month: str, user_id: str = "", compare_prev: bool = 
             logger.error("compare_prev: %s", e, exc_info=True)
             # fallback — продолжить обычный вывод
 
-    limits = await _get_limits("")
+    limits = await _get_limits(user_id)
     logger.info("get_finance_stats: limits=%s by_cat=%s", limits, by_cat)
 
     y, m = int(month[:4]), int(month[5:7])
@@ -474,7 +474,7 @@ async def _handle_multimonth_stats(
     # Лимит если есть категория расходов
     if category_filter and type_filter != "income":
         try:
-            limits = await _get_limits("")
+            limits = await _get_limits(user_id)
             if limits:
                 link = _cat_link(category_filter)
                 limit_val: Optional[float] = None
@@ -645,7 +645,7 @@ async def handle_finance_summary(query: str = "", user_id: str = "", uid: int = 
         if category_filter and type_filter != "income":
             try:
                 from core.praise import get_praise
-                limits = await _get_limits("")
+                limits = await _get_limits(user_id)
                 if limits:
                     link = _cat_link(category_filter)
                     limit_val: Optional[float] = None
