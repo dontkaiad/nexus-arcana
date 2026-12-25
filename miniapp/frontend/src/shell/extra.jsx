@@ -1,6 +1,5 @@
-// Sections that had no screen of their own: notes, the Atelier and Zarya summaries, the cash desk.
+// Sections that had no screen of their own: notes, the Atelier summary, the cash desk.
 import { useState } from 'react'
-import { apiPost } from '../api'
 import { load, useData } from '../data/store.js'
 import { Skeleton } from '../ui/primitives.jsx'
 import { CashSheet, StatsSheet } from '../arcana/CashStats.jsx'
@@ -47,41 +46,6 @@ export function Atelier() {
           <a className="btn go" href={d.url || '/atelier.html'}>Открыть Ателье</a>
         </section>
       </>)}</Loaded>
-    </>
-  )
-}
-
-const when = (iso) => new Date(iso).toLocaleString('ru-RU', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })
-
-export function Zarya() {
-  const path = '/api/booking/requests'
-  const [error, setError] = useState('')
-  const decide = async (id, what) => {
-    setError('')
-    try { await apiPost(`/api/booking/requests/${id}/${what}`) } catch { setError('Не получилось, попробуй ещё раз') }
-    load(path)
-  }
-  return (
-    <>
-      <Loaded path={path}>{({ requests }) => (
-        <section className="glass card list">
-          {requests.length === 0 && <p>Записей впереди нет</p>}
-          {requests.map((r) => (
-            <div key={r.id} className="note">
-              <b>{r.requester_name}</b>
-              <small>{when(r.start)}{r.status === 'pending' ? ', ждёт ответа' : ''}</small>
-              {r.status === 'pending' && (
-                <div className="btns">
-                  <button type="button" className="btn go" onClick={() => decide(r.id, 'confirm')}>Подтвердить</button>
-                  <button type="button" className="btn" onClick={() => decide(r.id, 'decline')}>Отклонить</button>
-                </div>
-              )}
-            </div>
-          ))}
-        </section>
-      )}</Loaded>
-      {error && <p className="line-error" role="alert">{error}</p>}
-      <section className="glass card"><a className="btn" href="https://booking.heylark.dev">Открыть Зарю</a></section>
     </>
   )
 }

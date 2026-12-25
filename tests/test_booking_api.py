@@ -365,3 +365,20 @@ def test_confirm_decline_owner_only():
             assert r.status_code == 200 and r.json()["status"] == "confirmed"
         finally:
             app.dependency_overrides.clear()
+
+
+def test_contact_and_meeting_type_are_in_the_owner_lists_only():
+    from miniapp.backend.auth import current_user_id
+    b = _mk_booking(status="pending", requester_contact="@tuchka_example", meeting_type_id=31)
+    with patch("miniapp.backend.routes.booking._caller_uid", AsyncMock(return_value="uid-1")), \
+         patch("miniapp.backend.routes.booking.list_bookings", AsyncMock(return_value=[b])), \
+         patch("miniapp.backend.routes.booking.get_booking", AsyncMock(return_value=b)):
+        app.dependency_overrides[current_user_id] = lambda: 111
+        try:
+            c = TestClient(app)
+            owner = c.get("/api/booking/requests").json()["requests"][0]
+            by_token = c.get("/api/booking/request/tok-abc").json()
+        finally:
+            app.dependency_overrides.clear()
+    assert (owner["contact"], owner["meeting_type_id"]) == ("@tuchka_example", 31)
+    assert "contact" not in by_token and "meeting_type_id" not in by_token

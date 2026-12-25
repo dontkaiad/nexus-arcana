@@ -14,7 +14,8 @@ import { ArWork } from '../arcana/Work.jsx'
 import { MoonPhasesSheet } from '../sheets/Profile.jsx'
 import { Sheet } from '../ui/primitives.jsx'
 import { plural } from '../helpers.js'
-import { Atelier, Cash, Notes, Zarya } from './extra.jsx'
+import { Atelier, Cash, Notes } from './extra.jsx'
+import Booking from '../booking/Booking.jsx'
 
 const counted = (one, few, many, empty) => (n) => (n ? `${n} ${plural(n, one, few, many)}` : empty)
 const text = (s) => () => s
@@ -35,8 +36,8 @@ export const SECTIONS = {
     { key: 'cats', app: true, label: 'Коты', icon: 'cat', hint: counted('дело сегодня', 'дела сегодня', 'дел сегодня', 'уход и здоровье'),
       render: (c) => <CatsTab s={c.s} Sheet={Sheet} inline onClose={c.close} /> },
     { key: 'at', app: true, label: 'Ателье', icon: 'hang', hint: text('уход и вещи'), render: () => <Atelier /> },
-    { key: 'za', app: true, label: 'Заря', icon: 'star', hint: counted('запрос ждёт', 'запроса ждут', 'запросов ждут', 'записи'),
-      render: () => <Zarya /> },
+    { key: 'za', app: true, label: 'Запись', icon: 'star', hint: counted('запрос ждёт', 'запроса ждут', 'запросов ждут', 'записи'),
+      render: () => <Booking /> },
   ],
   arcana: [
     { key: 'cli', label: 'Клиенты', icon: 'ppl', hint: counted('активный', 'активных', 'активных', 'карточки'),
