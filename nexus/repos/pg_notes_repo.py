@@ -10,6 +10,7 @@ from typing import Dict, List, Optional, Tuple
 from sqlalchemy import select, text, delete
 from sqlalchemy.engine import Engine
 
+from core.owner import require_owner
 from nexus.repos.notes_tables import notes, note_tags, note_tag_map, mcp_note_writes
 
 logger = logging.getLogger("nexus.pg_notes_repo")
@@ -194,8 +195,7 @@ def _find_or_prepare_tag_sync(raw: str) -> Tuple[str, bool]:
 
 def _list_active_sync(user_id: str) -> List:
     q = select(notes).where(notes.c.is_archived == False)  # noqa: E712
-    if user_id:
-        q = q.where(notes.c.user_id == user_id)
+    q = q.where(notes.c.user_id == require_owner(user_id))
     q = q.order_by(notes.c.date.desc().nulls_last(), notes.c.created_at.desc())
     with get_engine().connect() as conn:
         return conn.execute(q).fetchall()
@@ -212,8 +212,7 @@ def _find_older_than_days_sync(user_id: str, days: int) -> List[Note]:
         .where(notes.c.date <= cutoff)
         .where(notes.c.date.isnot(None))
     )
-    if user_id:
-        q = q.where(notes.c.user_id == user_id)
+    q = q.where(notes.c.user_id == require_owner(user_id))
     q = q.order_by(notes.c.date.asc())
     with get_engine().connect() as conn:
         idea_ids = [r.id for r in conn.execute(select(note_tags.c.id, note_tags.c.code)) if _tag_key(r.code) == IDEA_TAG]
@@ -241,8 +240,7 @@ def _search_by_tag_sync(tag: str, user_id: str) -> List[Note]:
         .where(note_tag_map.c.tag_id.in_(matching_ids))
         .where(notes.c.is_archived == False)  # noqa: E712
     )
-    if user_id:
-        q = q.where(notes.c.user_id == user_id)
+    q = q.where(notes.c.user_id == require_owner(user_id))
     q = q.order_by(notes.c.date.desc().nulls_last())
     with get_engine().connect() as conn:
         rows = conn.execute(q).fetchall()
@@ -255,8 +253,7 @@ def _search_by_title_sync(hint: str, user_id: str) -> List[Note]:
         .where(notes.c.is_archived == False)  # noqa: E712
         .where(notes.c.title.ilike(f"%{hint}%"))
     )
-    if user_id:
-        q = q.where(notes.c.user_id == user_id)
+    q = q.where(notes.c.user_id == require_owner(user_id))
     q = q.order_by(notes.c.date.desc().nulls_last())
     with get_engine().connect() as conn:
         rows = conn.execute(q).fetchall()
@@ -279,8 +276,7 @@ def _find_for_edit_sync(hint: str, user_id: str) -> Optional[Note]:
             .order_by(notes.c.created_at.desc())
             .limit(1)
         )
-    if user_id:
-        q = q.where(notes.c.user_id == user_id)
+    q = q.where(notes.c.user_id == require_owner(user_id))
     with get_engine().connect() as conn:
         row = conn.execute(q).fetchone()
     if not row:
