@@ -495,7 +495,7 @@
   "person_id": 2
  },
  "nexus/agent/act.py": {
-  "category": 3,
+  "category": 7,
   "scope": 1
  },
  "nexus/handlers/finance.py": {
