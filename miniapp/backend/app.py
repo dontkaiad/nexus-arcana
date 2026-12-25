@@ -155,6 +155,10 @@ async def booking_assets(request: Request, call_next):
             # named here: the slim image's mimetypes does not know .webp and would say text/plain
             return FileResponse(str(file), media_type="image/webp" if file.suffix == ".webp" else None,
                                 headers={"Cache-Control": "public, max-age=2592000, immutable"})
+        if path == "/assets/booking-sky.js" and (_DIST / "booking-sky.js").is_file():
+            # the living sky is built with the Mini App (vite.booking.config.js) and has no hash in its name: cached for an hour
+            return FileResponse(str(_DIST / "booking-sky.js"), media_type="text/javascript",
+                                headers={"Cache-Control": "public, max-age=3600"})
         return JSONResponse({"detail": "not found"}, status_code=404)
     return await call_next(request)
 

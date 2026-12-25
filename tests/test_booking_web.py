@@ -121,3 +121,22 @@ def test_booking_page_loads_analytics_and_announces_a_booking(_env):
     assert '<script src="https://heylark.dev/analytics.js?v=4" defer></script>' in page
     # only the context travels with the event: no name, time or note
     assert 'new CustomEvent("hl:booked",{detail:ctx})' in page
+
+
+def test_the_living_sky_comes_from_the_build_and_its_absence_is_no_error(_env, tmp_path):
+    """The page keeps its still pictures when the file is not there; the page names exactly the path the build is served at."""
+    host = {"host": "booking.heylark.dev"}
+    assert 'src="/assets/booking-sky.js"' in _env.get("/", headers=host).text
+    with patch("miniapp.backend.app._DIST", tmp_path):
+        assert _env.get("/assets/booking-sky.js", headers=host).status_code == 404
+        (tmp_path / "booking-sky.js").write_text("export {}", encoding="utf-8")
+        r = _env.get("/assets/booking-sky.js", headers=host)
+    assert r.status_code == 200 and r.headers["content-type"].startswith("text/javascript")
+    assert "max-age=3600" in r.headers["cache-control"]
+
+
+def test_the_image_builds_the_living_sky():
+    from pathlib import Path
+    root = Path(__file__).resolve().parent.parent
+    assert "miniapp/frontend/vite.booking.config.js" in (root / "Dockerfile").read_text(encoding="utf-8")
+    assert "--config vite.booking.config.js" in (root / "miniapp/frontend/package.json").read_text(encoding="utf-8")
