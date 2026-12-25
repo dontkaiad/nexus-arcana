@@ -524,7 +524,7 @@
   "is_current": 5
  },
  "nexus/handlers/tasks.py": {
-  "category": 18
+  "category": 15
  },
  "nexus/handlers/tasks_done.py": {
   "category": 5
