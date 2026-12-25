@@ -7,8 +7,7 @@ Facts about her: tastes, health, allergies, how to talk to her. Not here: time z
 
 ## Shelves
 
-Topics and sections of a subject (the owner, a person, a cat). «Restrictions» and «communication» are what every answer needs. The topic «tools» (how things are set up, where they live)
-is seen by her own agents only.
+Topics and sections of a subject (the owner, a person, a cat). «Restrictions» and «communication» are what every answer needs. «tools» (setup, where things live): her own agents only.
 
 ## Where it is
 
@@ -17,7 +16,6 @@ is seen by her own agents only.
 - Service: `nexus` (Mini App in the same process), `arcana`. Reads: `core/memory_look.py`, `core/memory_bootstrap.py`, `core/memory_shelf.py`. Writes: `core/memory_write.py`, `core/memory.py`, `core/mcp_memory.py`.
 - Her looks live in the Atelier, not in `memories` (`core/memory_domains.py`; its undo list: `data/memory_atelier_writes.db`).
 - Hosts, server paths and how to log in are in the private file of the owner's machine, not here.
-- No secrets: tokens, passwords, keys, recovery codes and private links are refused by `core/memory_secrets.py` on every write.
 
 ## How to look
 
@@ -35,7 +33,7 @@ ORDER BY id DESC LIMIT 20
 
 - An old fact stays in the table: take only current ones (`core/memory_current.py:current_sql`).
 - Old columns of `memories` (`category`, `person_id`, `scope`) are on the way out: a test counts new uses.
-- Data of clients is closed to outside agents.
+- Data of clients is closed to outside agents. No secrets: `core/memory_secrets.py` refuses them on every write.
 
 ## Full spec (only to change the model)
 

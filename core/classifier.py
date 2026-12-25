@@ -7,6 +7,7 @@ import re
 from datetime import datetime, timezone, timedelta
 from typing import Any, Dict
 
+from core import memory_secrets
 from core import categories
 from core.claude_client import ask_claude
 from core.error_log import log_error
@@ -875,7 +876,8 @@ def _capture_for_eval(text: str) -> None:
     лимит сообщений и срок хранения заданы там. Только текст, без user_id; в git не попадает. Сбой не мешает обработке."""
     try:
         from evals.capture import maybe_capture
-        maybe_capture(text)
+        if not memory_secrets.find(text):
+            maybe_capture(text)
     except Exception:
         pass
 
@@ -933,7 +935,7 @@ def old_intent(text: str) -> "str | None":
 
 async def classify(text: str, tz_offset: int = 3, user_id: str = "") -> list[dict]:
     """Классифицировать текст через Claude."""
-    logger.info("classify: input text=%r tz_offset=%d", text[:100], tz_offset)
+    logger.info("classify: input text=%r tz_offset=%d", memory_secrets.hide(text)[:100], tz_offset)
     _capture_for_eval(text)
 
     # ПЕРВЫЙ pre-фильтр: деактивация записи памяти ("неактуально", "неактуально 1")
@@ -1026,7 +1028,7 @@ async def classify(text: str, tz_offset: int = 3, user_id: str = "") -> list[dic
         return [{"type": "budget", "text": text}]
 
     # Быстрый pre-фильтр: память ("запомни ...")
-    logger.info("classify: checking memory_save pre-filter for: '%s'", text[:50])
+    logger.info("classify: checking memory_save pre-filter for: '%s'", memory_secrets.hide(text)[:50])
     logger.info("classify: memory_save match result: %s", bool(_MEMORY_SAVE_RE.match(text)))
     if _MEMORY_SAVE_RE.match(text):
         logger.info("classify: memory_save pattern matched")
@@ -1175,7 +1177,7 @@ async def classify(text: str, tz_offset: int = 3, user_id: str = "") -> list[dic
         "как ии", "i don't have access", "i cannot",
     )
     if any(text.lower().startswith(p) for p in _LEAKED_PREFIXES):
-        logger.warning("classify: detected leaked Claude response as input, returning unknown. text=%r", text[:80])
+        logger.warning("classify: detected leaked Claude response as input, returning unknown. text=%r", memory_secrets.hide(text)[:80])
         return [{"type": "unknown"}]
 
     system = build_system(tz_offset)
@@ -1231,14 +1233,14 @@ async def classify(text: str, tz_offset: int = 3, user_id: str = "") -> list[dic
             except json.JSONDecodeError:
                 pass
         if recovered:
-            logger.warning("classify: recovered %d items from multi-block response for %r", len(recovered), text)
+            logger.warning("classify: recovered %d items from multi-block response for %r", len(recovered), memory_secrets.hide(text))
             return recovered
         if "{" not in stripped and "[" not in stripped:
             # Модель ответила обычным текстом («Пожалуйста!», «Понял, хорошего дня!») на реплику без команды —
             # это не сломанный JSON, а «команды нет»: unknown, без записи в журнал ошибок.
-            logger.warning("classify: conversational reply instead of JSON for %r → unknown", text)
+            logger.warning("classify: conversational reply instead of JSON for %r → unknown", memory_secrets.hide(text))
             return [{"type": "unknown"}]
-        logger.warning("classify: bad JSON for %r → %r", text, stripped)
+        logger.warning("classify: bad JSON for %r → %r", memory_secrets.hide(text), memory_secrets.hide(stripped))
         await log_error(text, "parse_error", stripped, str(e), error_code="–")
         return [{"type": "parse_error"}]
 
@@ -1319,7 +1321,7 @@ async def finance_post_save(kind: str, category: str, title: str, amount: float,
 async def process_item(data: Dict[str, Any], original_text: str, msg, clarify: dict, user_id: str = "") -> str:
     """Обработка классифицированного элемента."""
     kind = data.get("type", "unknown")
-    logger.info("process_item: type=%r data=%s", kind, data)
+    logger.info("process_item: type=%r data=%s", kind, memory_secrets.hide(data))
 
     # EDIT RECORD
     if kind == "edit_record":
@@ -1707,7 +1709,7 @@ async def process_item(data: Dict[str, Any], original_text: str, msg, clarify: d
                         )
                         data[field] = fixed
 
-        logger.info("classifier: calling handle_task_parsed with full data=%s", data)
+        logger.info("classifier: calling handle_task_parsed with full data=%s", memory_secrets.hide(data))
         data["user_id"] = user_id
         # original_text — авторитетный текст юзера (для голосовых = транскрипт
         # Whisper, msg.text там пуст). Без него гвард #33 срезает легитимный
@@ -1721,7 +1723,7 @@ async def process_item(data: Dict[str, Any], original_text: str, msg, clarify: d
         from nexus.handlers.notes import handle_note
         from core.config import config
 
-        logger.info("process_item: note - text=%r tags=%r", data.get("text", "")[:50], data.get("tags", ""))
+        logger.info("process_item: note - text=%r tags=%r", memory_secrets.hide(data.get("text", ""))[:50], data.get("tags", ""))
         
         # Получить теги из classifier
         raw_tags = data.get("tags", "")
@@ -1755,7 +1757,7 @@ async def process_item(data: Dict[str, Any], original_text: str, msg, clarify: d
 
     if kind == "note_search":
         from nexus.handlers.notes import handle_note_search
-        logger.info("process_item: note_search query=%r", data.get("query", ""))
+        logger.info("process_item: note_search query=%r", memory_secrets.hide(data.get("query", "")))
         await handle_note_search(msg, data, user_id=user_id)
         return ""
 

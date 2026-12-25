@@ -11,6 +11,7 @@ from typing import Any, Dict, List, Optional, Sequence
 
 from sqlalchemy import text
 
+from core import memory_secrets
 from core.db import get_engine
 from core.people import fact_hash
 
@@ -52,6 +53,7 @@ def rekey(c, row, merged: str) -> str:
 
 def rewrite(c, row, merged: str) -> dict:
     """One more detail in the fact: new text, new key, one more mention. → the row as it was."""
+    memory_secrets.refuse(merged)
     before = {"fact_text": row.fact_text, "key_name": row.key_name, "review_status": row.review_status,
               "mention_count": row.mention_count,
               "last_mention_date": row.last_mention_date.isoformat() if row.last_mention_date else None}

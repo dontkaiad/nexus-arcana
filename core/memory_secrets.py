@@ -6,27 +6,42 @@ from __future__ import annotations
 import re
 from typing import Optional
 
-from core.link_preview import has_secret
-
 TOKEN, PASSWORD, KEY, CODE, LINK = "токен", "пароль или пин", "закрытый ключ", "код восстановления", "закрытую ссылку"
 
 _PEM = re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----")
 # the shapes services give their tokens
 _KNOWN = re.compile(
     r"(?<![A-Za-z0-9])(?:sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_\w{20,}|xox[abprs]-[\w-]{10,}|AKIA[0-9A-Z]{16}|"
-    r"AIza[\w-]{30,}|hf_[A-Za-z0-9]{30,}|eyJ[\w-]{8,}\.[\w-]{8,}\.[\w-]{8,})|(?<!\d)\d{8,10}:[A-Za-z0-9_-]{30,}")
+    r"AIza[\w-]{30,}|hf_[A-Za-z0-9]{30,}|eyJ[\w-]{8,}\.[\w-]{8,}\.[\w-]{8,})|(?<!\d)\d{8,10}:[A-Za-z0-9_-]{30,}|"
+    r"(?<![A-Za-z])Bearer\s+[A-Za-z0-9._~+/-]{20,}")
 # a long mix of both cases and digits with nothing around it to explain it; a commit hash (one case) is not that
 _RANDOM = re.compile(r"(?<![\w/.+=-])(?=[\w+=-]*[A-Z])(?=[\w+=-]*[a-z])(?=[\w+=-]*\d)[A-Za-z0-9_+=-]{32,}(?![\w/+=-])")
-_WORD = r"(?:парол[ья]\w*|password|passwd|pwd|токен\w*|token|api[ _-]?key|apikey|секрет\w*|secret|ключ\w* (?:api|доступа))"
-# «пароль: …», «token = …»: the value has a digit or a sign, so «пароль: в менеджере паролей» is a fact, not a password
-_ASSIGNED = re.compile(_WORD + r"[^:=\n]{0,30}[:=]\s*(?=\S*[\d!@#$%^&*+?~])\S{4,}", re.I)
-# «пароль от почты Qwerty2024»: letters and digits together, eight or more
-_NAMED = re.compile(_WORD + r"[^\n]{0,30}?(?<![\w.-])(?=[^\s,;]*\d)(?=[^\s,;]*[A-Za-z])[A-Za-z0-9!@#$%^&*+?~_-]{8,}", re.I)
-_PIN = re.compile(r"(?<!\w)(?:пин(?:[- ]?код)?\w{0,3}|pin|cvv|cvc)(?!\w)[^\d\n]{0,20}\d{3,8}(?!\d)", re.I)
+
+# A word that names a secret, and what may stand between it and the value: «от почты», «для X», one more Russian word,
+# «теперь», a sign, a line break. Anything longer is a sentence about the secret («лежит в …»), not the secret.
+_PASS = r"(?<![а-яёa-z])(?:парол(?:ь|я|ю|ем|и)|пасс|password|passwd|pwd|pass(?=\s*[:=]))(?![а-яёa-z])"
+_OTHER = r"(?<![а-яёa-z])(?:токен(?:а|ом)?|token|api[ _-]?key|apikey|секрет(?:а|ом)?|secret|ключ (?:api|доступа))(?![а-яёa-z])"
+_GAP = r"(?:[ \t]+(?:от|для|к)[ \t]+[\w-]+)?(?:[ \t]+[а-яё]+)?(?:[ \t]+(?:теперь|новый|такой))?[ \t]*"
+_SIGN = r"[:=—–-]"
+# letters and digits together, eight or more; not the NAME_OF_A_VARIABLE
+_MIXED = r"(?![A-Z0-9_]+(?![\w-]))(?=[^\s,;]*\d)(?=[^\s,;]*[A-Za-z])[A-Za-z0-9!@#$%^&*+?~_-]{8,}"
+_NAMED = re.compile(rf"(?i:{_PASS}|{_OTHER}){_GAP}(?i:{_SIGN})?\s*{_MIXED}")
+# «пароль: qwerty», «secret = s3cr3t»: a Latin value or one with digits right after the sign
+_ASSIGNED = re.compile(rf"(?:{_PASS}){_GAP}[:=—–]\s*(?=[A-Za-z0-9!@#$%^&*])\S{{4,}}|(?:{_OTHER}){_GAP}[:=]\s*(?=[^\s]*\d)(?=[^\s]*[A-Za-z])\S{{4,}}", re.I)
+_DIGITS = re.compile(rf"(?:{_PASS}){_GAP}(?:{_SIGN})?\s*\d{{6,}}(?!\d)", re.I)
+_PIN = re.compile(
+    rf"(?<![а-яёa-z])(?:пин[- ]?код(?:а|ом)?|пин|pin|cvv|cvc)(?![а-яёa-z])(?:[ \t]+(?:от|для)[ \t]+[\w-]+)?(?:[ \t]+[а-яё]+)?[ \t]*(?:{_SIGN})?[ \t]*\d{{3,8}}(?!\d)", re.I)
 _RECOVERY = re.compile(
-    r"(?:recovery|backup|резервн\w+|восстановлени\w+)[^\n]{0,20}?(?:code|код\w*)|код\w*[^\n]{0,10}?восстановлени\w+", re.I)
-_CODE_VALUE = re.compile(r"(?<![\w-])(?=[A-Za-z0-9-]*\d)[A-Za-z0-9]{4,}(?:-[A-Za-z0-9]{4,})*(?![\w-])")
-_URL = re.compile(r"(?:https?://|(?<![\w.])(?:t\.me|telegram\.me)/)\S+", re.I)
+    r"(?:(?:recovery|backup)[ -]codes?|резервн\w+[ \t]+код(?:ы|а)?(?![а-яё])|код(?:ы|а)?[ \t]+восстановления)", re.I)
+_CODE_VALUE = re.compile(r"(?<![\w-])(?:(?=[A-Za-z0-9]*\d)[A-Za-z0-9]{4,}(?:-[A-Za-z0-9]{4,})+|(?=[A-Za-z]*\d)(?=\d*[A-Za-z])[A-Za-z0-9]{6,}|\d{6,})(?![\w-])")
+
+# Links. Not `link_preview.has_secret`: that one decides whether to open a page and is wary of much more than a secret.
+_LOGIN_IN_URL = re.compile(r"[a-z][a-z0-9+.-]*://[^/\s:@]+:[^/\s@]+@", re.I)
+_PRIVATE_URL = re.compile(
+    r"(?:t|telegram)\.me/(?:\+|joinchat/)[\w-]{6,}|hooks\.slack\.com/services/\S+|discord(?:app)?\.com/api/webhooks/\S+|"
+    r"https?://\S*[?&#](?:access_?token|token|secret|pwd|passw(?:or)?d|api_?key|key|auth|signature|sig|session|jwt|invite|otp|code)="
+    r"[^&\s]{6,}|https?://\S*/(?:reset|magic|invite|verify)/(?=[\w-]*\d)[\w-]{20,}", re.I)
+_URL = re.compile(r"(?:[a-z][a-z0-9+.-]*://|(?<![\w.])(?:t|telegram)\.me/)\S+", re.I)
 
 
 class SecretRefused(ValueError):
@@ -42,20 +57,23 @@ def find(text: Optional[str]) -> Optional[str]:
         return KEY
     if _KNOWN.search(text):
         return TOKEN
-    for match in _URL.finditer(text):
-        url = match.group(0).rstrip(".,;)»\"'")
-        url = url if url.lower().startswith("http") else f"https://{url}"
-        if has_secret(url) or re.search(r"//(?:t|telegram)\.me/(?:\+|joinchat/)", url, re.I):
-            return LINK
+    if _LOGIN_IN_URL.search(text) or _PRIVATE_URL.search(text):
+        return LINK
     rest = _URL.sub(" ", text)
     if _RANDOM.search(rest):
         return TOKEN
     hit = _RECOVERY.search(rest)
     if hit and _CODE_VALUE.search(rest, hit.end()):
         return CODE
-    if _PIN.search(rest) or _ASSIGNED.search(rest) or _NAMED.search(rest):
+    if _PIN.search(rest) or _ASSIGNED.search(rest) or _NAMED.search(rest) or _DIGITS.search(rest):
         return PASSWORD
     return None
+
+
+def hide(value: object) -> str:
+    """For a log line or a captured message: the text, unless it carries a secret."""
+    text = str(value)
+    return "<a secret, not shown>" if find(text) else text
 
 
 def refuse(*texts: Optional[str]) -> None:

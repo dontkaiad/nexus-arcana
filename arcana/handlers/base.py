@@ -7,6 +7,7 @@ import traceback as tb
 from aiogram import Router
 from aiogram.filters import CommandStart, Command
 from aiogram.types import Message, CallbackQuery
+from core import memory_secrets
 from arcana.handlers.reactions import reaction_for
 from core import llm_health
 from core.verb_tense import DONE, PLANNED, tense_of
@@ -490,7 +491,7 @@ async def route_message(
         from arcana.handlers.intent_resolve import deterministic_intent
         intent = deterministic_intent(text)
         if intent:
-            logger.info("deterministic intent=%s | %s", intent, text[:60])
+            logger.info("deterministic intent=%s | %s", intent, memory_secrets.hide(text)[:60])
         else:
             try:
                 intent = (await ask_claude(
@@ -505,7 +506,7 @@ async def route_message(
                 llm_health.mark_notified()
                 return
 
-        logger.info("intent=%s | %s", intent, text[:60])
+        logger.info("intent=%s | %s", intent, memory_secrets.hide(text)[:60])
 
         from arcana.handlers.clients import handle_add_client, handle_client_info, handle_debts
         from arcana.handlers.sessions import handle_add_session, handle_session_search, handle_tarot_interpret
@@ -532,7 +533,7 @@ async def route_message(
         if intent in ("nexus_redirect", "work", "task", "unknown", "") \
                 and mentions_ritual_place(text):
             intent = "ritual_done" if tense_of(text) == DONE else "ritual_planned"
-            logger.info("ritual-place signal → intent=%s | %s", intent, text[:60])
+            logger.info("ritual-place signal → intent=%s | %s", intent, memory_secrets.hide(text)[:60])
 
         # Legacy/неоднозначные алиасы → нормализуем в актуальные intent'ы.
         if intent in ("work", "task"):

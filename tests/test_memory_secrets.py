@@ -21,6 +21,17 @@ FAKE = "ghp_" + "a1B2" * 8          # built at run time: the shape of a token, n
     ("коды восстановления: a1b2-c3d4 e5f6-g7h8", s.CODE),
     ("созвон https://zoom.example/j/1?pwd=abcDEF123", s.LINK),
     ("чат t.me/+AbCdEf123456", s.LINK),
+    ("postgres://admin:Tuchka2030@db.example/app", s.LINK),
+    ("https://hooks.slack.com/services/T000/B000/" + "a1" * 12, s.LINK),
+    ("пароль 12345678", s.PASSWORD),
+    ("пароль от вайфая 87654321", s.PASSWORD),
+    ("pass: Qwerty123", s.PASSWORD),
+    ("пасс Tuchka2030", s.PASSWORD),
+    ("пароль —\nTuchka2030", s.PASSWORD),
+    ("пароль: qwerty", s.PASSWORD),
+    ("Authorization: Bearer " + "ab12" * 6, s.TOKEN),
+    ("Тучка: чип в сервисе учёта, пароль Tuchka2030", s.PASSWORD),
+    ("токен теперь " + "gho_" + "a1B2" * 8, s.TOKEN),
 ])
 def test_a_secret_is_named_and_not_repeated(text, kind):
     assert s.find(text) == kind
@@ -40,6 +51,19 @@ def test_a_secret_is_named_and_not_repeated(text, kind):
     "код домофона 1234",
     "спинка кресла 45 см",
     "Тучка не ест курицу",
+    "токен бота лежит в переменной TELEGRAM_BOT_TOKEN_V2",
+    "пароль от почты лежит в Bitwarden2FA",
+    "у модели max tokens: 8000",
+    "token limit: 8000 в день",
+    "пина колада в баре по 450",
+    "pin на карте мира из 2024",
+    "секретный ингредиент борща: свекла+уксус",
+    "восстановление после операции: кодовый замок 2024",
+    "https://github.com/example/repo/blob/main/docs/auth.md",
+    "https://example.org/login",
+    "https://habr.example/ru/post/reset-password-flow-guide/",
+    "https://shop.example/item/550e8400-e29b-41d4-a716-446655440000",
+    "https://youtu.be/x?list=PLrAXtmErZgOeiKm4sgNOknGvNjby9efdf",
 ])
 def test_an_ordinary_fact_passes(text):
     assert s.find(text) is None
@@ -87,3 +111,54 @@ async def test_an_outside_agent_is_refused_without_the_value():
         with pytest.raises(mcp_memory.McpMemoryError) as refused:
             await call
         assert refused.value.status == 422 and refused.value.code == "secret" and FAKE not in str(refused.value.message)
+
+
+def test_a_question_about_the_mood_is_not_about_settings():
+    from core.query_parse import detect_topic
+    assert "tools" not in detect_topic("какое у меня настроение зимой", ["какое", "настроение", "зимой"]).topics
+    assert "tools" in detect_topic("как настроен репозиторий", ["настроен", "репозиторий"]).topics
+
+
+@pytest.mark.asyncio
+async def test_no_log_line_of_the_way_to_memory_carries_the_secret(caplog, monkeypatch):
+    from core import classifier
+    monkeypatch.setattr(classifier, "ask_claude", AsyncMock(side_effect=AssertionError("no model for «запомни»")))
+    with caplog.at_level("DEBUG"):
+        items = await classifier.classify(f"запомни токен {FAKE}")
+        assert items[0]["type"] == "memory_save"
+        message = MagicMock()
+        message.answer = AsyncMock()
+        monkeypatch.setattr("nexus.handlers.memory.handle_memory_save", AsyncMock())
+        await classifier.process_item(items[0], f"запомни токен {FAKE}", message, {}, user_id="u")
+    assert FAKE not in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_a_card_write_is_refused_before_the_model(monkeypatch):
+    from core import memory_write
+    monkeypatch.setattr(memory_write, "decide", AsyncMock(side_effect=AssertionError("sent to the model")))
+    with pytest.raises(s.SecretRefused):
+        await memory_write.store("u", "Тучка: чип в сервисе, пароль Tuchka2030", AsyncMock(), kind="cat")
+
+
+def test_a_detail_cannot_carry_a_secret_into_an_old_fact():
+    from core.repos import pg_memory_proposals_repo as proposals
+    with pytest.raises(s.SecretRefused):
+        proposals.rewrite(MagicMock(), MagicMock(), "чип в сервисе, пароль Tuchka2030")
+
+
+def test_the_app_tells_a_refusal_instead_of_failing():
+    from fastapi.testclient import TestClient
+
+    from miniapp.backend.app import app
+
+    async def refused():
+        s.refuse(f"токен {FAKE}")
+
+    app.add_api_route("/api/test-secret-refused", refused)
+    app.router.routes.insert(0, app.router.routes.pop())      # before the catch-all of the pages
+    try:
+        answer = TestClient(app, raise_server_exceptions=False).get("/api/test-secret-refused")
+    finally:
+        app.router.routes = [r for r in app.router.routes if getattr(r, "path", "") != "/api/test-secret-refused"]
+    assert answer.status_code == 422 and FAKE not in answer.text and s.TOKEN in answer.json()["detail"]

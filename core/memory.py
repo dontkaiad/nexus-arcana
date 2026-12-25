@@ -1741,7 +1741,7 @@ async def auto_suggest_memory(
     no_prefix: str  = "mem_auto_no",
 ) -> None:
     """Предложить сохранить факт в память (inline да/нет)."""
-    if not text or not text.strip() or text.strip() in ("()", "(  )"):
+    if not text or not text.strip() or text.strip() in ("()", "(  )") or memory_secrets.find(text):
         return
     uid = message.from_user.id
     pending_store[uid] = {"text": text, "user_id": user_id}

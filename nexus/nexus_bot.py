@@ -11,6 +11,7 @@ from aiogram.enums import ParseMode
 from aiogram.filters import Command
 from aiogram.types import Message, CallbackQuery, InlineKeyboardMarkup, InlineKeyboardButton
 
+from core import memory_secrets
 from core.config import config
 from core import failures
 from core.middleware import LlmNoticeMiddleware, WhitelistMiddleware
@@ -926,7 +927,7 @@ async def process_text(msg: Message, text: str, user_id: str = "", *, agent: boo
         for data in items:
             logger.info("handle_text: processing item type=%s", data.get("type"))
             line = await process_item(data, original_text, msg, {}, user_id=user_id)
-            logger.info("handle_text: process_item returned: %s", line[:50] if line else "None/empty")
+            logger.info("handle_text: process_item returned: %s", memory_secrets.hide(line)[:50] if line else "None/empty")
 
             if line and line.startswith("finance_clarify:"):
                 # Распарсить: finance_clarify:kind:amount:category:source:title
