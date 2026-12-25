@@ -43,9 +43,10 @@ def test_arcana_domain_boundary():
 
 
 def test_finance_handler_categories_is_config_finance_categories():
-    """Bug 3 fix: finance.py CATEGORIES — это тот же объект что и config.FINANCE_CATEGORIES."""
+    """Bug 3 fix: CATEGORIES модуля денег — это тот же объект что и config.FINANCE_CATEGORIES."""
     from core.config import FINANCE_CATEGORIES
-    import nexus.handlers.finance as fin_mod
+    import nexus.handlers.finance  # noqa: F401 — first: it imports its parts
+    from nexus.handlers import finance_money as fin_mod
 
     assert fin_mod.CATEGORIES is FINANCE_CATEGORIES, \
-        "CATEGORIES в finance.py должна быть алиасом FINANCE_CATEGORIES из config, не копией"
+        "CATEGORIES в finance_money.py должна быть алиасом FINANCE_CATEGORIES из config, не копией"

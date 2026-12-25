@@ -17,7 +17,7 @@ from core.repos.pg_memory_repo import Memory
 async def test_save_memory_entry_writes_a_budget_line_not_a_memory():
     """Строка плана идёт в budget_lines (#421), а не в Память: ни upsert, ни save_parsed памяти не зовутся."""
     from core import budget_lines
-    from nexus.handlers.finance import _save_memory_entry
+    from nexus.handlers.finance_budget_save import _save_memory_entry
 
     with patch("core.repos.memory_repo._repo.upsert", AsyncMock()) as m_upsert, \
          patch("core.repos.memory_repo._repo.save_parsed", AsyncMock()) as m_save:
@@ -32,7 +32,7 @@ async def test_save_memory_entry_writes_a_budget_line_not_a_memory():
 @pytest.mark.asyncio
 async def test_save_memory_entry_updates_the_same_line():
     from core import budget_lines
-    from nexus.handlers.finance import _save_memory_entry
+    from nexus.handlers.finance_budget_save import _save_memory_entry
 
     await _save_memory_entry("лимит_кафе", "лимит: 🍱 Кафе — 3000₽/мес", "u-1")
     await _save_memory_entry("лимит_кафе", "лимит: 🍱 Кафе — 4000₽/мес", "u-1")
@@ -42,7 +42,7 @@ async def test_save_memory_entry_updates_the_same_line():
 
 @pytest.mark.asyncio
 async def test_save_memory_entry_fail_closed_no_user():
-    from nexus.handlers.finance import _save_memory_entry
+    from nexus.handlers.finance_budget_save import _save_memory_entry
 
     from core import budget_lines
     await _save_memory_entry("лимит_кафе", "лимит: Кафе — 5000₽/мес", "")

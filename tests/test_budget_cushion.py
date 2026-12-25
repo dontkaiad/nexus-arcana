@@ -10,6 +10,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from nexus.handlers import finance_budget_run
+from nexus.handlers import finance_budget_save
 
 
 # ── classifier: "подушка ..." роутится в cushion_command ────────────────────
@@ -169,9 +170,9 @@ async def _run_review(*, debts, cushion, goals, spending, limits):
               for cat, amt in spending.items()]
     with patch.object(finance, "_get_payday", AsyncMock(return_value=1)), \
          patch.object(finance._repo, "query_records", AsyncMock(return_value=records)), \
-         patch.object(finance, "_get_limits", AsyncMock(return_value=limits)), \
-         patch.object(finance_budget_run, "_load_budget_data", AsyncMock(return_value=budget_data)), patch.object(finance, "_load_budget_data", AsyncMock(return_value=budget_data)):
-        text, saved = await finance._budget_period_review("u")
+         patch.object(finance_budget_save, "_get_limits", AsyncMock(return_value=limits)), patch.object(finance, "_get_limits", AsyncMock(return_value=limits)), \
+         patch.object(finance_budget_run, "_load_budget_data", AsyncMock(return_value=budget_data)), patch.object(finance_budget_save, "_load_budget_data", AsyncMock(return_value=budget_data)), patch.object(finance, "_load_budget_data", AsyncMock(return_value=budget_data)):
+        text, saved = await finance_budget_save._budget_period_review("u")
     return text, saved
 
 

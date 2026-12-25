@@ -502,9 +502,12 @@
   "scope": 1
  },
  "nexus/handlers/finance.py": {
-  "category": 11
+  "category": 6
  },
  "nexus/handlers/finance_budget_run.py": {
+  "category": 5
+ },
+ "nexus/handlers/finance_budget_save.py": {
   "category": 5
  },
  "nexus/handlers/finance_budget_setup.py": {

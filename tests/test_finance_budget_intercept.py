@@ -23,6 +23,7 @@ import pytest
 from nexus.handlers import finance_money
 from nexus.handlers import finance_budget_setup
 from nexus.handlers import finance_budget_run
+from nexus.handlers import finance_budget_save
 
 
 def test_budget_db_lives_in_data_dir():
@@ -329,7 +330,7 @@ async def test_run_budget_analysis_warns_below_tight_warn(tmp_budget_db):
         "income_total": 20000, "fixed_total": 0, "debts_monthly": [], "goals": [],
     }, ensure_ascii=False)
 
-    with patch.object(finance_budget_setup, "_load_budget_data", AsyncMock(return_value=empty_budget)), patch.object(finance_budget_run, "_load_budget_data", AsyncMock(return_value=empty_budget)), patch.object(finance, "_load_budget_data", AsyncMock(return_value=empty_budget)), \
+    with patch.object(finance_budget_setup, "_load_budget_data", AsyncMock(return_value=empty_budget)), patch.object(finance_budget_run, "_load_budget_data", AsyncMock(return_value=empty_budget)), patch.object(finance_budget_save, "_load_budget_data", AsyncMock(return_value=empty_budget)), patch.object(finance, "_load_budget_data", AsyncMock(return_value=empty_budget)), \
          patch.object(finance_budget_setup, "_period_spending", AsyncMock(return_value=({}, 0.0))), patch.object(finance_budget_run, "_period_spending", AsyncMock(return_value=({}, 0.0))), patch.object(finance, "_period_spending", AsyncMock(return_value=({}, 0.0))), \
          patch.object(finance_money, "ask_claude", AsyncMock(return_value=plan_json)), patch.object(finance_budget_setup, "ask_claude", AsyncMock(return_value=plan_json)), patch.object(finance_budget_run, "ask_claude", AsyncMock(return_value=plan_json)):
         await finance._run_budget_analysis(msg, uid)
@@ -358,7 +359,7 @@ async def test_run_budget_analysis_no_warning_above_tight_warn(tmp_budget_db):
         "income_total": 60000, "fixed_total": 0, "debts_monthly": [], "goals": [],
     }, ensure_ascii=False)
 
-    with patch.object(finance_budget_setup, "_load_budget_data", AsyncMock(return_value=empty_budget)), patch.object(finance_budget_run, "_load_budget_data", AsyncMock(return_value=empty_budget)), patch.object(finance, "_load_budget_data", AsyncMock(return_value=empty_budget)), \
+    with patch.object(finance_budget_setup, "_load_budget_data", AsyncMock(return_value=empty_budget)), patch.object(finance_budget_run, "_load_budget_data", AsyncMock(return_value=empty_budget)), patch.object(finance_budget_save, "_load_budget_data", AsyncMock(return_value=empty_budget)), patch.object(finance, "_load_budget_data", AsyncMock(return_value=empty_budget)), \
          patch.object(finance_budget_setup, "_period_spending", AsyncMock(return_value=({}, 0.0))), patch.object(finance_budget_run, "_period_spending", AsyncMock(return_value=({}, 0.0))), patch.object(finance, "_period_spending", AsyncMock(return_value=({}, 0.0))), \
          patch.object(finance_money, "ask_claude", AsyncMock(return_value=plan_json)), patch.object(finance_budget_setup, "ask_claude", AsyncMock(return_value=plan_json)), patch.object(finance_budget_run, "ask_claude", AsyncMock(return_value=plan_json)):
         await finance._run_budget_analysis(msg, uid)
@@ -502,7 +503,7 @@ async def test_run_budget_analysis_legacy_branch_passes_already_spent(tmp_budget
             "already_spent": 4500, "savings_from_last_period": 3000,
         }, ensure_ascii=False)
 
-    with patch.object(finance_budget_setup, "_load_budget_data", AsyncMock(return_value=empty_budget)), patch.object(finance_budget_run, "_load_budget_data", AsyncMock(return_value=empty_budget)), patch.object(finance, "_load_budget_data", AsyncMock(return_value=empty_budget)), \
+    with patch.object(finance_budget_setup, "_load_budget_data", AsyncMock(return_value=empty_budget)), patch.object(finance_budget_run, "_load_budget_data", AsyncMock(return_value=empty_budget)), patch.object(finance_budget_save, "_load_budget_data", AsyncMock(return_value=empty_budget)), patch.object(finance, "_load_budget_data", AsyncMock(return_value=empty_budget)), \
          patch.object(finance_budget_setup, "_period_spending",
                       AsyncMock(return_value=({"🍜 Продукты": 4500.0}, 0.0))), patch.object(finance_budget_run, "_period_spending",
                       AsyncMock(return_value=({"🍜 Продукты": 4500.0}, 0.0))), patch.object(finance, "_period_spending",
@@ -545,7 +546,7 @@ async def test_run_budget_analysis_legacy_branch_defaults_to_zero(tmp_budget_db)
             "already_spent": 0, "savings_from_last_period": 0,
         }, ensure_ascii=False)
 
-    with patch.object(finance_budget_setup, "_load_budget_data", AsyncMock(return_value=empty_budget)), patch.object(finance_budget_run, "_load_budget_data", AsyncMock(return_value=empty_budget)), patch.object(finance, "_load_budget_data", AsyncMock(return_value=empty_budget)), \
+    with patch.object(finance_budget_setup, "_load_budget_data", AsyncMock(return_value=empty_budget)), patch.object(finance_budget_run, "_load_budget_data", AsyncMock(return_value=empty_budget)), patch.object(finance_budget_save, "_load_budget_data", AsyncMock(return_value=empty_budget)), patch.object(finance, "_load_budget_data", AsyncMock(return_value=empty_budget)), \
          patch.object(finance_budget_setup, "_period_spending", AsyncMock(return_value=({}, 0.0))), patch.object(finance_budget_run, "_period_spending", AsyncMock(return_value=({}, 0.0))), patch.object(finance, "_period_spending", AsyncMock(return_value=({}, 0.0))), \
          patch.object(finance_money, "ask_claude", fake_ask), patch.object(finance_budget_setup, "ask_claude", fake_ask), patch.object(finance_budget_run, "ask_claude", fake_ask):
         await finance._run_budget_analysis(msg, uid)
@@ -583,7 +584,7 @@ async def test_tight_month_no_debt_payment_renders_single_plan(tmp_budget_db):
         "already_spent": 0, "savings_from_last_period": 0,
     }, ensure_ascii=False)
 
-    with patch.object(finance_budget_setup, "_load_budget_data", AsyncMock(return_value=empty_budget)), patch.object(finance_budget_run, "_load_budget_data", AsyncMock(return_value=empty_budget)), patch.object(finance, "_load_budget_data", AsyncMock(return_value=empty_budget)), \
+    with patch.object(finance_budget_setup, "_load_budget_data", AsyncMock(return_value=empty_budget)), patch.object(finance_budget_run, "_load_budget_data", AsyncMock(return_value=empty_budget)), patch.object(finance_budget_save, "_load_budget_data", AsyncMock(return_value=empty_budget)), patch.object(finance, "_load_budget_data", AsyncMock(return_value=empty_budget)), \
          patch.object(finance_budget_setup, "_period_spending", AsyncMock(return_value=({}, 0.0))), patch.object(finance_budget_run, "_period_spending", AsyncMock(return_value=({}, 0.0))), patch.object(finance, "_period_spending", AsyncMock(return_value=({}, 0.0))), \
          patch.object(finance_money, "ask_claude", AsyncMock(return_value=plan_json)), patch.object(finance_budget_setup, "ask_claude", AsyncMock(return_value=plan_json)), patch.object(finance_budget_run, "ask_claude", AsyncMock(return_value=plan_json)):
         await finance._run_budget_analysis(msg, uid)
@@ -641,10 +642,10 @@ async def test_save_budget_plan_one_time_not_written_to_finance(tmp_budget_db):
         ot_writes.append((desc, amount, category))
         return "pg-tx"
 
-    with patch.object(finance, "_save_memory_entry", AsyncMock(side_effect=cap_mem)), \
+    with patch.object(finance_budget_save, "_save_memory_entry", AsyncMock(side_effect=cap_mem)), patch.object(finance, "_save_memory_entry", AsyncMock(side_effect=cap_mem)), \
          patch.object(finance_money, "_write_one_time_expense", AsyncMock(side_effect=cap_ot)), \
          patch.object(finance, "_save_finance", AsyncMock()) as m_fin, \
-         patch.object(finance, "_get_limits", AsyncMock(return_value={})), \
+         patch.object(finance_budget_save, "_get_limits", AsyncMock(return_value={})), patch.object(finance, "_get_limits", AsyncMock(return_value={})), \
          patch.object(finance, "build_budget_message", AsyncMock(return_value="ok")), \
          patch.object(mrmod._repo, "find_by_key_prefixes", AsyncMock(return_value=[])), \
          patch.object(mrmod._repo, "set_active", AsyncMock()):
@@ -693,7 +694,7 @@ async def test_save_budget_plan_deactivates_stale_one_time(tmp_budget_db):
     msg.answer = AsyncMock(return_value=loading)
 
     with patch.object(finance_money, "_write_one_time_expense", AsyncMock()), \
-         patch.object(finance, "_get_limits", AsyncMock(return_value={})), \
+         patch.object(finance_budget_save, "_get_limits", AsyncMock(return_value={})), patch.object(finance, "_get_limits", AsyncMock(return_value={})), \
          patch.object(finance, "build_budget_message", AsyncMock(return_value="ok")):
         await finance._save_budget_plan(msg, uid)
 
@@ -734,10 +735,10 @@ async def test_save_budget_plan_no_finance_tx_with_income_and_one_time(tmp_budge
     async def cap_mem(key, fact, notion_uid=""):
         mem_keys.append(key)
 
-    with patch.object(finance, "_save_memory_entry", AsyncMock(side_effect=cap_mem)), \
+    with patch.object(finance_budget_save, "_save_memory_entry", AsyncMock(side_effect=cap_mem)), patch.object(finance, "_save_memory_entry", AsyncMock(side_effect=cap_mem)), \
          patch.object(finance_money, "_write_one_time_expense", AsyncMock()) as m_ot, \
          patch.object(finance, "_save_finance", AsyncMock()) as m_fin, \
-         patch.object(finance, "_get_limits", AsyncMock(return_value={})), \
+         patch.object(finance_budget_save, "_get_limits", AsyncMock(return_value={})), patch.object(finance, "_get_limits", AsyncMock(return_value={})), \
          patch.object(finance, "build_budget_message", AsyncMock(return_value="ok")), \
          patch.object(mrmod._repo, "find_by_key_prefixes", AsyncMock(return_value=[])), \
          patch.object(mrmod._repo, "set_active", AsyncMock()):
@@ -897,9 +898,9 @@ async def test_accept_closes_session_next_message_not_intercepted(tmp_budget_db)
     call.message.bot = AsyncMock()
     call.message.answer = AsyncMock(return_value=loading)
 
-    with patch.object(finance, "_save_memory_entry", AsyncMock()), \
+    with patch.object(finance_budget_save, "_save_memory_entry", AsyncMock()), patch.object(finance, "_save_memory_entry", AsyncMock()), \
          patch.object(finance_money, "_write_one_time_expense", AsyncMock(return_value="tx")), \
-         patch.object(finance, "_get_limits", AsyncMock(return_value={})), \
+         patch.object(finance_budget_save, "_get_limits", AsyncMock(return_value={})), patch.object(finance, "_get_limits", AsyncMock(return_value={})), \
          patch.object(finance, "build_budget_message", AsyncMock(return_value="ok")), \
          patch("core.repos.memory_repo._repo.find_by_key_prefixes", AsyncMock(return_value=[])), \
          patch("core.repos.memory_repo._repo.set_active", AsyncMock()), \
@@ -932,7 +933,7 @@ async def test_accept_failure_keeps_session_for_retry(tmp_budget_db):
     call.answer = AsyncMock()
     call.message = MagicMock()
 
-    with patch.object(finance, "_save_budget_plan", AsyncMock(side_effect=RuntimeError("boom"))):
+    with patch.object(finance_budget_save, "_save_budget_plan", AsyncMock(side_effect=RuntimeError("boom"))), patch.object(finance, "_save_budget_plan", AsyncMock(side_effect=RuntimeError("boom"))):
         with pytest.raises(RuntimeError):
             await finance_budget_setup.on_budget_accept(call)
 
