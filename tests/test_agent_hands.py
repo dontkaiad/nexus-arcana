@@ -452,5 +452,44 @@ async def test_the_category_call_is_in_the_spend_log(world, monkeypatch):
     monkeypatch.setattr(claude_client, "_create_message", AsyncMock(side_effect=_replies(
         [use("add_to_list", list="buy", items=[{"name": "молоко"}])], '{"items":[{"name":"молоко","category":"🍜 Продукты"}]}')))
     await world.say("купить молоко")
-    assert any(label.startswith("parse:") for label in logged)
+    assert "agent:category" in logged
     assert _sql("SELECT category FROM nexus_lists WHERE user_id = :u", u=U) == [("🍜 Продукты",)]
+
+
+async def test_the_agents_category_call_is_on_its_own_model_and_the_old_way_is_not(monkeypatch):
+    from core import claude_client, lists_parser
+    sent = []
+
+    async def answer(**kwargs):
+        sent.append(kwargs["model"])
+        return _replies([], '{"items":[]}')[1]
+
+    monkeypatch.setattr(claude_client, "_create_message", answer)
+    monkeypatch.setattr("core.list_manager.search_memory_categories", AsyncMock(return_value={}))
+    monkeypatch.setattr(llm_budget, "agent_may_run", lambda: True)
+    ctx = act.Ctx(U, TG, TG, 0, "x", [], 3)
+    await act.new_categories(ctx, [{"tool": "add_to_list", "input": {"list": "buy", "items": [{"name": "мыло"}]}}])
+    await lists_parser.parse_buy_text("мыло")
+    assert sent == ["claude-haiku-5-5", "claude-haiku-4-5-20251001"]
+
+
+async def test_how_to_talk_is_never_cut(monkeypatch):
+    from nexus.agent import look
+    long = ["говорить коротко и по делу"] * 300
+    monkeypatch.setattr(look, "_open", AsyncMock(return_value=long))
+    got = await look.run(U, "look", {"place": "talk"}, cap=500)
+    assert look.CUT not in got and got.count("коротко") == 300
+
+
+@pytest.mark.parametrize("words", ["пришла зарплата", "купила молоко, вычеркни", "напиши Придуманне что опоздаю",
+                                   "отдала долг Вымыславу", "отметь что посылку забрала"])
+async def test_money_changes_and_messages_go_the_old_way_without_a_model(world, monkeypatch, words):
+    model = Model(monkeypatch, [use("add_note", text="x", to="notes")])
+    await world.say(words)
+    assert world.old == [words] and model.requests == []
+
+
+@pytest.mark.parametrize("words", ["купить свечи", "долгий разговор с Тучкой", "надо отправить анкету", "написать письмо",
+                                   "полка над батареей"])
+def test_the_rule_of_the_old_way_leaves_ordinary_words_to_the_agent(words):
+    assert not live.old_by_code(words)

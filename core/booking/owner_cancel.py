@@ -4,6 +4,7 @@
 """
 from __future__ import annotations
 
+import html
 import logging
 from datetime import datetime, timezone
 from typing import Optional
@@ -71,7 +72,7 @@ async def cancel_linked(*, notify=None, **link) -> Optional[str]:
         await set_booking_status(b.id, "cancelled_by_owner")
         extra = "\n🗓 Бронь тоже отменена"
         if await (notify or notify_friend)(b, f"❌ Кай отменила встречу {when} (МСК). Извини!") is False:
-            extra += f"\n⚠️ не смогла уведомить {b.requester_name or 'друга'}"
+            extra += f"\n⚠️ не смогла уведомить {html.escape(b.requester_name or 'друга')}"
         return extra
     except Exception as e:
         logger.warning("cancel_linked %s: %s", sorted(link), type(e).__name__)

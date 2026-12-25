@@ -1,7 +1,7 @@
 """tests/test_booking_api.py — /api/booking/{public,slots} + principal (#23 / ADR-0026)."""
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, time, timedelta, timezone
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -93,6 +93,9 @@ def _mk_booking(status="confirmed", bid=7, **kw):
     return _Bk(**d)
 
 
+_OPEN = [Slot(_FUT + timedelta(hours=h), _FUT + timedelta(hours=h + 1)) for h in range(4)]   # an open window
+
+
 @pytest.fixture
 def _book_env():
     # Регрессия: раньше здесь мокался только notify_booking_log — notify_user
@@ -102,6 +105,7 @@ def _book_env():
     # тестовых фикстур ("Гоша Тестов", "шашлыки", "созвон", заявки на эзо).
     with patch("miniapp.backend.routes.booking._owner_user_id", AsyncMock(return_value="uid-1")), \
          patch("miniapp.backend.routes.booking.busy_intervals", AsyncMock(return_value=[])), \
+         patch("miniapp.backend.routes.booking.free_slots", AsyncMock(return_value=_OPEN)), \
          patch("miniapp.backend.routes.booking.create_booking", AsyncMock(return_value=_mk_booking())), \
          patch("core.bot_notify.notify_booking_log", AsyncMock(return_value=True)), \
          patch("core.bot_notify.notify_user", AsyncMock(return_value=True)), \
@@ -365,3 +369,60 @@ def test_confirm_decline_owner_only():
             assert r.status_code == 200 and r.json()["status"] == "confirmed"
         finally:
             app.dependency_overrides.clear()
+
+
+def test_contact_and_meeting_type_are_in_the_owner_lists_only():
+    from miniapp.backend.auth import current_user_id
+    b = _mk_booking(status="pending", requester_contact="@tuchka_example", meeting_type_id=31)
+    with patch("miniapp.backend.routes.booking._caller_uid", AsyncMock(return_value="uid-1")), \
+         patch("miniapp.backend.routes.booking.list_bookings", AsyncMock(return_value=[b])), \
+         patch("miniapp.backend.routes.booking.get_booking", AsyncMock(return_value=b)):
+        app.dependency_overrides[current_user_id] = lambda: 111
+        try:
+            c = TestClient(app)
+            owner = c.get("/api/booking/requests").json()["requests"][0]
+            by_token = c.get("/api/booking/request/tok-abc").json()
+        finally:
+            app.dependency_overrides.clear()
+    assert (owner["contact"], owner["meeting_type_id"]) == ("@tuchka_example", 31)
+    assert "contact" not in by_token and "meeting_type_id" not in by_token
+
+
+# ── a direct request cannot take a time that was never opened ─────────────────
+
+@pytest.mark.parametrize("who, shift, hours, status", [
+    ("friend", 0, 1, 200),          # inside the window 15:00–18:00 MSK
+    ("friend", 0, 3, 200),          # the whole window
+    ("friend", 2, 2, 409),          # runs past its end
+    ("friend", -1, 1, 409),         # before it
+    ("friend", 0.5, 1, 409),        # not on a slot
+    ("guest", 6, 1, 409),           # a practice at a time nobody opened
+    ("guest", 1, 1, 200),
+    ("admin", 6, 1, 200),           # the owner books any time
+])
+def test_book_only_inside_an_open_window(who, shift, hours, status):
+    msk = timezone(timedelta(hours=3))
+    day = (clock_base() + timedelta(days=3)).astimezone(msk).date()
+    opens = datetime(day.year, day.month, day.day, 15, tzinfo=msk)
+    window = {"weekday": None, "specific_date": day, "start_time": time(15), "end_time": time(18), "tz": "Europe/Moscow",
+              "slot_minutes": 60, "min_notice_hours": 0, "max_advance_days": 60, "buffer_before_min": 0, "buffer_after_min": 0}
+    context = "arcana" if who == "guest" else "friends"
+    headers = {} if who == "guest" else {"X-Booking-Service-Token": "svc-secret", "X-Booking-As-Tg": "555001"}
+    with patch("miniapp.backend.routes.booking._owner_user_id", AsyncMock(return_value="uid-1")), \
+         patch("miniapp.backend.routes.booking.busy_intervals", AsyncMock(return_value=[])), \
+         patch("core.booking.slots.busy_intervals", AsyncMock(return_value=[])), \
+         patch("core.booking.slots._rows_sync", lambda *a: [window]), \
+         patch("miniapp.backend.routes.booking.booking_role", AsyncMock(return_value=who)), \
+         patch("miniapp.backend.routes.booking.create_booking",
+               AsyncMock(return_value=_mk_booking(status="pending", context=context))) as created, \
+         patch("core.booking.linkage.link_booking", AsyncMock(side_effect=lambda b: b)), \
+         patch("core.bot_notify.notify_booking_log", AsyncMock(return_value=True)), \
+         patch("core.bot_notify.notify_user", AsyncMock(return_value=True)), \
+         patch("core.config.config.allowed_ids", []), \
+         patch("core.config.config.booking_service_token", "svc-secret"):
+        r = TestClient(app).post("/api/booking/book", headers=headers, json={
+            "context": context, "start": (opens + timedelta(hours=shift)).isoformat(), "hours": hours,
+            "note": "созвон", "requester_name": "Тучка", "requester_contact": "@tuchka_example"})
+    assert r.status_code == status, r.text
+    assert created.await_count == (1 if status == 200 else 0)
+

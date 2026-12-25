@@ -48,7 +48,7 @@ of the same thought. A caption is the owner's words; only what is forwarded (wit
 | `add_to_list(list, items)` | purchases or inventory, `core/mcp_lists.py` |
 | `remember(about, fact)` | `core/mcp_memory.py`, only what she said herself |
 | `ask(question, options)` | one question, 2 to 4 answers |
-| `answer(text, fact_ids)` | text plus the facts it rests on |
+| `answer(text)` | the answer from what was looked up |
 | `leave_to_old()` | money, changing or deleting, writing to a person, chatter: the old way |
 
 - Strict schemas; where the model allows it a tool call is forced, so there is no free text to parse. Descriptions are short: the
@@ -213,6 +213,34 @@ output tokens a call, one run is about **$0.05 on Haiku 5.5 and $1.09 on Sonnet 
 `--month-spent`, stops before its ceiling, and refuses to pass the month's $8.
 
 Measured by code: lost, harm, right place, needless questions; an answer only by words that must or must not be in it.
+
+## What the runs on Haiku 5.5 changed (25 December 2026)
+
+Cases: 158 invented thoughts (`evals/agent_cases.py`). Model: Haiku 5.5, about $0.017 a full run.
+
+| | first run (151 cases) | last run (158 cases) |
+|---|---|---|
+| lost / harm | 0 / 16 | 1 / 13 |
+| right place | 80.8 % | 87.3 % |
+| needless questions, bad answers | 1.3 %, 3 | 0.6 %, 0 |
+| notes, links, tasks, lists | 22/31, 36/36, 17/18, 14/17 | 31/32, 34/36, 18/18, 17/17 |
+| facts, questions, the old way | 5/7, 15/17, 6/15 | 3/7, 15/17, 12/21 |
+
+The one «lost» is a question the agent did not finish; in the bot such a thought goes the old way.
+
+- «что пришла зарплата → leave_to_old», «вычеркни → leave_to_old», «напиши Придуманне → leave_to_old» are decided by code
+  (`live.old_by_code`), and a question is never stored (`brain.is_question`). The code rule is a list of words: of six old-way
+  wordings added after it was written the model and the rule placed **none** right. It is a net, not a proof.
+- Haiku follows the descriptions of the tools more than the instructions: shortening them cost ten points on questions and facts.
+- Facts stay the weak kind: a fact with a verb in it is often written as a note.
+- What each set of switches would take, by the last run: tasks, lists and links — 61 thoughts, 59 right, 2 harmful; with notes
+  added — 120, 106, 12 (greetings and facts become notes). Turn on tasks, lists and links first.
+- Three cases had a wrong outcome written by hand and were corrected: a thing of the Atelier may be a note there (perfume, a
+  style board, socks), a list followed by its shop may be the purchases plus a note of the shop, and an answer may name an
+  allergy or a ban as a warning (`offers`).
+- The harness now does what the bot does without a model: a closed bare link and the code rule.
+
+The first request is at most 1 899 tokens on the longest case, 1 822 on the shortest, without rules.
 
 ## Considered
 

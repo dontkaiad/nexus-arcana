@@ -2403,8 +2403,8 @@ async def handle_reminder_reply_done(msg: Message, task_id: str, title: str = ""
         logger.warning("handle_reminder_reply_done: retrieve_page failed: %s", e)
     if is_recurring_task(task):
         await delete_task_reminder(task_id)
-        await react(msg, "🔥")
         await _handle_recurring_deadline_done(msg, task_id, task, task.repeat, title or task.title, uid)
+        await react(msg, "🔥")
         return
     result = await _repo.set_status(task_id, "Done")
     if not result:
