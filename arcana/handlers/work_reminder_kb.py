@@ -22,6 +22,7 @@ from typing import Optional
 from aiogram import Router, F
 from aiogram.types import CallbackQuery, Message
 
+from core import pending_kv
 from arcana.work_cycle import complete_recurring_work  # noqa: F401  (реэкспорт: общий путь бота и Mini App)
 from core.claude_client import ask_claude
 from core.follow_up_rules import wall_from_reply, when_words
@@ -30,31 +31,22 @@ from core.layout import maybe_convert
 logger = logging.getLogger("arcana.work_reminder_kb")
 router = Router()
 
-# ── in-memory pending reschedule ───────────────────────────────────────────────
-# uid → {"work_id": str, "title": str, "ts": float}
-_pending: dict = {}
+# ── pending reschedule: переживает деплой (#369) ───────────────────────────────
+# uid → {"work_id": str, "title": str}
+_KIND = "work_reschedule"
 _PENDING_TTL = 300  # 5 минут
 
 
 def _pending_set(uid: int, work_id: str, title: str) -> None:
-    _pending[uid] = {"work_id": work_id, "title": title, "ts": time.time()}
+    pending_kv.save(uid, _KIND, {"work_id": work_id, "title": title}, ttl=_PENDING_TTL)
 
 
 def _pending_pop(uid: int) -> Optional[dict]:
-    entry = _pending.pop(uid, None)
-    if entry and time.time() - entry["ts"] > _PENDING_TTL:
-        return None
-    return entry
+    return pending_kv.pop(uid, _KIND, ttl=_PENDING_TTL)
 
 
 def has_pending_reschedule(uid: int) -> bool:
-    entry = _pending.get(uid)
-    if not entry:
-        return False
-    if time.time() - entry["ts"] > _PENDING_TTL:
-        _pending.pop(uid, None)
-        return False
-    return True
+    return pending_kv.get(uid, _KIND, ttl=_PENDING_TTL) is not None
 
 
 # ── helpers ────────────────────────────────────────────────────────────────────
@@ -206,9 +198,8 @@ async def handle_work_reschedule_text(message: Message) -> bool:
     Возвращает True если pending был установлен и обработан (caller должен return).
     """
     uid = message.from_user.id
-    entry = _pending.get(uid)
-    if not entry or time.time() - entry["ts"] > _PENDING_TTL:
-        _pending.pop(uid, None)
+    entry = pending_kv.get(uid, _KIND, ttl=_PENDING_TTL)
+    if not entry:
         return False
 
     work_id = entry["work_id"]
@@ -283,7 +274,7 @@ async def _do_reschedule(
         )
         if not ok:
             await message.answer("⚠️ Не удалось запланировать напоминание — дата в прошлом?")
-            _pending.pop(uid, None)
+            pending_kv.delete(uid, _KIND)
             return True
 
         def _save_reminder():
@@ -300,10 +291,10 @@ async def _do_reschedule(
     except Exception as e:
         logger.error("_do_reschedule failed: %s", e)
         await message.answer("⚠️ Ошибка переноса напоминания.")
-        _pending.pop(uid, None)
+        pending_kv.delete(uid, _KIND)
         return True
 
-    _pending.pop(uid, None)
+    pending_kv.delete(uid, _KIND)
     today = datetime.now(timezone(timedelta(hours=tz_offset))).date()
     await message.answer(f"✅ {html.escape(title, quote=False)}: напомню {when_words(reminder_iso[:16], today)}")
     return True

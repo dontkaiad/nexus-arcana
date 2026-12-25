@@ -9,6 +9,7 @@ from typing import Dict, List
 
 from aiogram import Router, F
 from aiogram.types import Message, CallbackQuery, InlineKeyboardMarkup, InlineKeyboardButton
+from core import pending_kv
 from nexus.handlers.utils import react
 
 from core.claude_client import ask_claude
@@ -28,7 +29,8 @@ def _user_now(tz_offset: int):
     return datetime.now(timezone(timedelta(hours=tz_offset)))
 
 # Pending: user_id → {text, selected, new, existing, date, user_id, chosen}
-_pending: Dict[int, dict] = {}
+_KIND = "note_tags"          # вопрос про новый тег переживает деплой (#369)
+_TTL = 86400
 
 # Последний дайджест: user_id → [{"page_id": ..., "title": ..., "tags": [...]}]
 _last_digest_results: Dict[int, List[dict]] = {}
@@ -88,14 +90,14 @@ async def handle_note(
             if pending_new:
                 uid = message.chat.id
                 logger.info("handle_note: storing pending for uid=%s (chat.id), new_tags=%s", uid, pending_new)
-                _pending[uid] = {
+                pending_kv.save(uid, _KIND, {
                     "text": text,
                     "selected": confirmed,
                     "new": pending_new,
                     "existing": existing,
                     "date": date,
                     "user_id": user_id,
-                }
+                }, ttl=_TTL)
                 new_str = " · ".join(f"#{t}" for t in pending_new)
                 existing_str = ", ".join(existing) if existing else "нет"
                 kb = confirm_keyboard(uid, pending_new, existing)
@@ -133,14 +135,14 @@ async def handle_note(
     # Нужно подтверждение новых тегов
     uid = message.chat.id
     logger.info("handle_note: storing pending for uid=%s (chat.id), new_tags=%s", uid, new_tags)
-    _pending[uid] = {
+    pending_kv.save(uid, _KIND, {
         "text": text,
         "selected": selected,
         "new": new_tags,
         "existing": existing,
         "date": date,
         "user_id": user_id,
-    }
+    }, ttl=_TTL)
 
     existing_str = ", ".join(existing) if existing else "нет"
     kb = confirm_keyboard(uid, new_tags, existing)
@@ -157,7 +159,7 @@ async def handle_note_callback(query: CallbackQuery) -> None:
     await query.answer()
     data = query.data or ""
     uid = query.from_user.id
-    logger.info("handle_note_callback: uid=%s data=%s pending_keys=%s", uid, data, list(_pending.keys()))
+    logger.info("handle_note_callback: uid=%s data=%s", uid, data)
 
     # ── note_replace:{uid}:{old_tag}:{new_value} ─────────────────────────────
     if data.startswith("note_replace:"):
@@ -178,7 +180,7 @@ async def handle_note_callback(query: CallbackQuery) -> None:
         await query.message.edit_text(f"✏️ Тег <b>{old_tag}</b> → <b>{new_tag}</b>")
         return
 
-    pending = _pending.get(uid)
+    pending = pending_kv.get(uid, _KIND, ttl=_TTL)
 
     if not pending:
         await query.message.edit_text("⏱ Сессия истекла, напиши заметку ещё раз.")
@@ -193,32 +195,32 @@ async def handle_note_callback(query: CallbackQuery) -> None:
 
     if data.startswith("opt_add:"):
         tags = selected + new_tags
-        del _pending[uid]
+        pending_kv.delete(uid, _KIND)
         await _save_note(query.message, text, tags, date, edit=True, user_id=user_id)
 
     elif data.startswith("opt_pick:"):
         if not existing:
-            del _pending[uid]
+            pending_kv.delete(uid, _KIND)
             await _save_note(query.message, text, selected or ["🧠 Мысль"], date, edit=True, user_id=user_id)
             return
-        _pending[uid]["chosen"] = list(selected)
+        pending_kv.save(uid, _KIND, {**pending, "chosen": list(selected)}, ttl=_TTL)
         await query.message.edit_text("Выбери теги (можно несколько):", reply_markup=pick_keyboard(uid, existing))
 
     elif data.startswith("opt_sel:"):
         parts = data.split(":", 2)
         tag = parts[2] if len(parts) == 3 else ""
-        chosen = _pending[uid].setdefault("chosen", [])
+        chosen = pending.get("chosen") or []
         if tag and tag not in chosen:
-            chosen.append(tag)
+            pending_kv.save(uid, _KIND, {**pending, "chosen": chosen + [tag]}, ttl=_TTL)
         await query.answer(f"✓ {tag}")
 
     elif data.startswith("opt_done:"):
-        chosen = _pending.get(uid, {}).get("chosen", selected or ["🧠 Мысль"])
-        del _pending[uid]
+        chosen = pending.get("chosen", selected or ["🧠 Мысль"])
+        pending_kv.delete(uid, _KIND)
         await _save_note(query.message, text, chosen, date, edit=True, user_id=user_id)
 
     elif data.startswith("opt_skip:"):
-        del _pending[uid]
+        pending_kv.delete(uid, _KIND)
         await _save_note(query.message, text, selected or [], date, edit=True, user_id=user_id)
 
 
