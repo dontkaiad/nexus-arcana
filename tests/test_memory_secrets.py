@@ -1,6 +1,7 @@
 """Memory never holds a secret, whatever the way in (#554). Every value here is invented."""
 from unittest.mock import AsyncMock, MagicMock
 
+import time
 import pytest
 
 from core import memory_secrets as s
@@ -21,6 +22,9 @@ FAKE = "ghp_" + "a1B2" * 8          # built at run time: the shape of a token, n
     ("коды восстановления: a1b2-c3d4 e5f6-g7h8", s.CODE),
     ("созвон https://zoom.example/j/1?pwd=abcDEF123", s.LINK),
     ("чат t.me/+AbCdEf123456", s.LINK),
+    ("код от карты 4821", s.PASSWORD),
+    ("код карты 4821", s.PASSWORD),
+    ("логин kai пароль Aa12345", s.PASSWORD),
     ("пароль от wifi на даче: Tuchka2030", s.PASSWORD),
     ("пароль роутера TP-Link: Tuchka2030", s.PASSWORD),
     ("пароль (роутер): Tuchka2030", s.PASSWORD),
@@ -64,6 +68,9 @@ def test_a_secret_is_named_and_not_repeated(text, kind):
     "код домофона 1234",
     "спинка кресла 45 см",
     "Тучка не ест курицу",
+    "код домофона 45К1234",
+    "поменять пароль на iPhone15 и MacBook2023",
+    "номер заказа 12345678",
     "https://shop.example/search?key=suncream&page=2",
     "https://example.org/p?code=SUMMER2025",
     "https://example.org/a?session=morning",
@@ -192,3 +199,40 @@ async def test_the_error_log_and_the_group_of_logs_never_get_a_secret(caplog, mo
     with caplog.at_level("DEBUG"):
         await error_log.log_error(f"токен гитхаба {FAKE}", "parse", claude_response=f"мусор {FAKE}", context=FAKE)
     assert FAKE not in caplog.text and FAKE not in str(group.await_args)
+
+
+# Speed: a long message must not hold the process. Every word a pattern starts from, with what may stand between, 20 000 long.
+_WORDS = ["aB", "a", "1", "SECRET", "TOKEN", "API_KEY", "пароль", "пасс", "password", "pwd", "pass", "pin", "пин", "cvv",
+          "токен", "secret", "ключ api", "код карты", "код от", "резервн", "секретн", "recovery code", "Bearer", "eyJ", "sk-",
+          "http://", "https://a?key=", "x://", "t.me/", "-----BEGIN ", "12345678:"]
+_BETWEEN = ["", " ", "!", "=", ":", "-", ".", "_", "(", '"', "\n", "?"]
+
+
+def _seconds(text: str) -> float:
+    best = 9.0
+    for _ in range(3):                       # the best of three, in processor time: other tests on the machine are not our slowness
+        started = time.process_time()
+        s.find(text)
+        best = min(best, time.process_time() - started)
+        if best < 0.05:
+            break
+    return best
+
+
+@pytest.mark.parametrize("text", ["aB" * 10000, "пароль" + " " * 20000, "SECRET" * 3000 + " " * 2000])
+def test_the_three_long_texts_are_read_at_once(text):
+    assert _seconds(text) < 0.05
+
+
+def test_no_long_text_is_slow():
+    slow = []
+    for word in _WORDS:
+        for between in _BETWEEN:
+            for unit, text in ((word + between, (word + between) * 20000), (word + between + "…", word + between * 20000)):
+                if _seconds(text[:20000]) >= 0.05:
+                    slow.append(unit)
+    assert slow == []
+
+
+def test_a_long_text_is_read_to_its_end():
+    assert s.find("слово " * 4000 + "пароль Aa12345") == s.PASSWORD

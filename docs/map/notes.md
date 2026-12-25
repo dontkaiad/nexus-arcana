@@ -13,7 +13,7 @@ Notes by tags; the inbox by the state of a thought («unsorted» is the pile).
 
 - `notes`: `title`, `body`, `url`, `date`, `is_archived`, `user_id`
 - `note_tags`, `note_tag_map`: tags
-- `inbox_thoughts`: `text`, `state_id`, `links`, `result`, `user_id`; `inbox_thought_parts`: words as they came
+- `inbox_thoughts`: `text`, `state_id`, `links`, `result`, `user_id`; `inbox_thought_parts`: words as they came A message with a secret is kept as a mark only, and the agent does not read it (`core/memory_secrets.py`).
 - `agent_writes`, `agent_rules`: what the agent wrote from a thought, rules from her answers
 - Service: `nexus`. Reads: `nexus/repos/pg_notes_repo.py`, `nexus/repos/pg_inbox_repo.py`. Writes: `nexus/repos/pg_notes_repo.py`, `nexus/handlers/inbox.py`, `nexus/agent/act.py`.
 - Hosts, server paths and how to log in are in the private file of the owner's machine, not here.
