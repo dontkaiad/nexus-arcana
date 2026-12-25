@@ -1,6 +1,7 @@
 # ADR-0057: Arcana, Zarya and the Atelier leave the monorepo as clients of the Nexus core
 
-- **Status:** Accepted, amended 2026-12-22 (cats, order of the moves, Arcana without the core; see «Amendment»)
+- **Status:** Accepted, amended 2026-12-22 (cats, order of the moves, Arcana without the core; see «Amendment») and
+  2026-12-25 (the care schedule stays in Nexus)
 - **Amends:** ADR-0002 (modular monolith with a shared kernel), ADR-0045 («a separate service» rejected), epic #377
   (principle 8: a new domain plugs in as a module)
 - **Epic:** #415
@@ -77,3 +78,13 @@ Where this section and the text above disagree, this section is right.
    connected. Nothing of a SaaS (sign-up, billing, plans) is built in this epic; it only must not be made impossible.
 4. **The switch between Nexus and Arcana stays:** one tap, a shared login, the same day/night transition. Separate code and
    database are not visible to the owner.
+
+## Amendment 2026-12-25
+
+**The care schedule stays in Nexus.** It replaces «the care schedule» in point 1 of the amendment of 2026-12-22.
+
+- Care deeds of cats (`tasks.for_sitter`), their cycles, due times, reminders and care periods are counted by Nexus and
+  served to the cat app over the API: time and reminders belong to the core (point 1 of the decision).
+- Cards, health and facts about cats still move to the cat app. After the move a care deed points at a cat by an id of
+  the cat app, not by a foreign key (`tasks.cat_id`).
+- The sitter must not notice the move, as before: the cat app shows the sitter its own data with the schedule from Nexus.
