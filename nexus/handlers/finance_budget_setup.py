@@ -815,22 +815,22 @@ async def on_budget_adjust(call: CallbackQuery) -> None:
 
 
 @router.callback_query(F.data == "budget_payday_setup")
-async def on_budget_payday_setup(call: CallbackQuery) -> None:
+async def on_budget_payday_setup(call: CallbackQuery, user_id: str = "") -> None:
     """Payday: open free-text budget setup flow."""
     await call.message.edit_reply_markup()
     await call.answer()
     uid = call.from_user.id
     state = _budget_get(uid) or {}
-    notion_uid = state.get("notion_uid", "")
+    notion_uid = state.get("notion_uid") or user_id
     await start_budget_setup(message_as_actor(call), notion_uid)
 
 
 @router.callback_query(F.data == "budget_recalc_full")
-async def on_budget_recalc_full(call: CallbackQuery) -> None:
+async def on_budget_recalc_full(call: CallbackQuery, user_id: str = "") -> None:
     """Full budget recalculation via Sonnet."""
     uid = call.from_user.id
     state = _budget_get(uid) or {}
-    notion_uid = state.get("notion_uid", "")
+    notion_uid = state.get("notion_uid") or user_id     # без открытой настройки в состоянии владельца нет
     await call.answer("📊 Пересчитываю...")
     # Force Sonnet recalculation (not just show saved)
     state["buf"] = state.get("buf", [])
