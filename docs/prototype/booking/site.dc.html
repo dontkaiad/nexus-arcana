@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Букинг Зари</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@600&family=Literata:opsz,wght@7..72,400;7..72,500;7..72,600&display=swap">
+<style>
+body{margin:0}a{color:var(--gold)}a:hover{color:var(--ink)}
+.am{--g:255,255,255;--ga:.66;--gb:.5;--ink:#0d3f49;--mute:#2f5c64;--line:rgba(13,63,73,.2);--pick:#0f5b66;--onpick:#fff;--soft:rgba(255,255,255,.62);--gold:#8f5208;--water:#8fa3a3}
+.pm{--g:26,16,62;--ga:.66;--gb:.52;--ink:#fff3ec;--mute:#dccbe2;--line:rgba(255,226,214,.24);--pick:#ffc48f;--onpick:#2a1448;--soft:rgba(255,226,214,.13);--gold:#ffd08a;--water:#6d4a72}
+.sky{position:absolute;inset:0;background-size:cover;background-position:25% 100%;transition:opacity 1.2s ease}
+.s1{background-image:url(../../../miniapp/backend/booking_web/assets/sky-light.webp)}.s2{background-image:url(../../../miniapp/backend/booking_web/assets/sky-dark.webp)}
+.glass{background:linear-gradient(160deg,rgba(var(--g),var(--ga)),rgba(var(--g),var(--gb)));border:1px solid var(--line);box-shadow:0 24px 60px -24px rgba(8,20,40,.5),inset 0 1px 0 rgba(255,255,255,.35);-webkit-backdrop-filter:blur(28px) saturate(1.4);backdrop-filter:blur(28px) saturate(1.4)}
+.lit{transition:filter 1.2s ease}.pm .lit{filter:brightness(.86) saturate(.92)}
+.b0{animation:p0 .42s cubic-bezier(.2,1.5,.4,1)}.b1{animation:p1 .42s cubic-bezier(.2,1.5,.4,1)}@keyframes p0{from{transform:scale(.7) rotate(-3deg);opacity:0}}@keyframes p1{from{transform:scale(.7) rotate(3deg);opacity:0}}
+.breathe{animation:br 7s ease-in-out infinite;transform-origin:50% 100%}@keyframes br{50%{transform:scale(1.008,1.012)}}
+.keys{animation:sw 4.6s ease-in-out infinite}@keyframes sw{0%,100%{transform:rotate(-5deg)}50%{transform:rotate(6deg)}}
+.jingle{animation:jg 1.5s ease-out 1,sw 4.6s ease-in-out 1.5s infinite}@keyframes jg{0%{transform:rotate(-5deg)}12%{transform:rotate(26deg)}30%{transform:rotate(-20deg)}48%{transform:rotate(15deg)}66%{transform:rotate(-10deg)}100%{transform:rotate(-5deg)}}
+.crown{animation:cr 5s ease-in-out infinite;-webkit-mask-image:radial-gradient(26% 13% at 50% 12%,#000 40%,transparent 100%);mask-image:radial-gradient(26% 13% at 50% 12%,#000 40%,transparent 100%)}@keyframes cr{0%,100%{opacity:.1}50%{opacity:.75}}
+.tw{animation:tw 3.4s ease-in-out infinite}@keyframes tw{50%{transform:scale(.9) rotate(8deg);opacity:.85}}
+.late{animation-delay:-.7s,1.1s}.keys.late{animation-delay:-1.1s}.jingle.late{animation-delay:.07s,1.57s}.blink{animation:bl 6s steps(1) infinite}.half{animation:hf 6s steps(1) infinite}@keyframes bl{0%{opacity:0}95.200%{opacity:1}97%{opacity:0}}@keyframes hf{0%{opacity:0}94.200%{opacity:1}95.200%{opacity:0}97%{opacity:1}98.600%{opacity:0}}
+.pose{transition:opacity .22s ease}.off{opacity:0;transition-delay:.16s}.spark{transform-origin:50% 50%;animation:sk 3.2s ease-in-out infinite}@keyframes sk{0%,62%,100%{transform:scale(0) rotate(-30deg);opacity:0}76%{transform:scale(1) rotate(0);opacity:1}88%{transform:scale(.3) rotate(25deg);opacity:0}}
+.drop{animation:dr .7s cubic-bezier(.2,1.3,.4,1)}@keyframes dr{from{transform:translateY(-36px) rotate(-7deg);opacity:0}}
+button{font:inherit;cursor:pointer}input::placeholder{color:var(--mute);opacity:1}button:focus-visible,input:focus-visible,a:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+@media(max-width:900px){.sky{bottom:auto;height:700px;background-position:50% 0}.s1{background-image:url(../../../miniapp/backend/booking_web/assets/sky-light-phone.webp)}.s2{background-image:url(../../../miniapp/backend/booking_web/assets/sky-dark-phone.webp)}.root{min-height:0!important}.stage{min-height:0!important;height:620px;flex-basis:100%!important;overflow:hidden}.fig{width:min(400px,100%)!important;margin-top:-6px!important}.panel{padding:20px 14px!important;margin:-64px 10px 24px!important}.top{padding:26px 18px 0!important}.name{font-size:58px!important}.say{left:36%!important;top:auto!important;bottom:78px!important;width:228px!important;font-size:16px!important;padding:16px 20px!important;transform-origin:20% 0!important}.say svg{top:-30px!important;height:calc(100% + 30px)!important;transform:scaleY(-1)}.fig{margin-top:2px!important}}
+@media(prefers-reduced-motion:reduce){.spark,.half,.blink,.breathe,.keys,.jingle,.crown,.tw,.drop,.b0,.b1{animation:none}.sky{transition:none}}
+</style>
+</helmet>
+<div class="root {{theme}}" style="position: relative; min-height: 100vh; overflow: hidden; background: var(--water); color: var(--ink); font-family: Literata, Georgia, serif; font-size: 16px; line-height: 1.4; display: flex; flex-wrap: wrap">
+<div class="sky s1" aria-hidden="true"></div>
+<div class="sky s2" aria-hidden="true" style="opacity: {{night}}"></div>
+
+<section class="stage" style="position: relative; flex: 1 1 380px; min-width: 0; min-height: 100vh; display: flex; flex-direction: column">
+<div class="top" style="position: relative; z-index: 2; padding: 44px 0 0 64px; display: flex; flex-direction: column; gap: 4px">
+<h1 class="name" style="margin: 0; font-family: 'Playfair Display', Georgia, serif; font-weight: 600; font-size: 92px; line-height: 1; letter-spacing: -0.02em; color: #ffffff; display: flex; align-items: center; gap: 0.2em; text-shadow: 0 2px 20px rgba(10,30,50,.45)"><svg class="tw" aria-hidden="true" viewBox="0 0 64 64" style="width: 0.86em; height: 0.86em; flex: none; overflow: visible; filter: drop-shadow(0 0 14px rgba(255,214,190,.9))"><path fill="#ffd9c9" stroke="#ffd9c9" stroke-width=".25" d="M32 32L44.73 44.73L40.50 35.52Z"/><path fill="#e88f9b" stroke="#e88f9b" stroke-width=".25" d="M32 32L44.73 44.73L35.52 40.50Z"/><path fill="#ffd9c9" stroke="#ffd9c9" stroke-width=".25" d="M32 32L19.27 44.73L28.48 40.50Z"/><path fill="#e88f9b" stroke="#e88f9b" stroke-width=".25" d="M32 32L19.27 44.73L23.50 35.52Z"/><path fill="#ffd9c9" stroke="#ffd9c9" stroke-width=".25" d="M32 32L19.27 19.27L23.50 28.48Z"/><path fill="#e88f9b" stroke="#e88f9b" stroke-width=".25" d="M32 32L19.27 19.27L28.48 23.50Z"/><path fill="#ffd9c9" stroke="#ffd9c9" stroke-width=".25" d="M32 32L44.73 19.27L35.52 23.50Z"/><path fill="#e88f9b" stroke="#e88f9b" stroke-width=".25" d="M32 32L44.73 19.27L40.50 28.48Z"/><path fill="#fff7ea" stroke="#fff7ea" stroke-width=".25" d="M32 32L62.00 32.00L39.02 29.09Z"/><path fill="#f3a892" stroke="#f3a892" stroke-width=".25" d="M32 32L62.00 32.00L39.02 34.91Z"/><path fill="#fff7ea" stroke="#fff7ea" stroke-width=".25" d="M32 32L32.00 62.00L34.91 39.02Z"/><path fill="#f3a892" stroke="#f3a892" stroke-width=".25" d="M32 32L32.00 62.00L29.09 39.02Z"/><path fill="#fff7ea" stroke="#fff7ea" stroke-width=".25" d="M32 32L2.00 32.00L24.98 34.91Z"/><path fill="#f3a892" stroke="#f3a892" stroke-width=".25" d="M32 32L2.00 32.00L24.98 29.09Z"/><path fill="#fff7ea" stroke="#fff7ea" stroke-width=".25" d="M32 32L32.00 2.00L29.09 24.98Z"/><path fill="#f3a892" stroke="#f3a892" stroke-width=".25" d="M32 32L32.00 2.00L34.91 24.98Z"/><circle cx="32" cy="32" r="2.6" fill="#fff"/><path fill="#fff" d="M52 8Q52 13 57 13Q52 13 52 18Q52 13 47 13Q52 13 52 8Z"/><path fill="#fff" d="M11 46.4Q11 50 14.6 50Q11 50 11 53.6Q11 50 7.4 50Q11 50 11 46.4Z"/><path fill="#fff" d="M55 44.6Q55 47 57.4 47Q55 47 55 49.4Q55 47 52.6 47Q55 47 55 44.6Z"/></svg>Заря</h1>
+<p style="margin: 0; font-weight: 600; font-size: 21px; color: #ffffff; text-shadow: 0 1px 12px rgba(10,30,50,.6)">К Кай только через меня</p>
+</div>
+<div class="fig" style="position: relative; flex: 1; align-self: center; width: min(640px, 76vh, 100%); min-width: 0; margin-top: 4px">
+<div class="breathe lit" style="position: absolute; left: 0; top: 0; width: 100%; aspect-ratio: 2 / 3">
+<div class="pose {{poseBase}}" style="position: absolute; inset: 0">
+<img src="../../../miniapp/backend/booking_web/assets/zarya-keys.webp" alt="Заря в розовом костюме и короне из лучей держит кольцо с золотыми ключами" style="display: block; width: 100%; height: 100%">
+<img class="crown" src="../../../miniapp/backend/booking_web/assets/zarya-keys.webp" alt="" style="position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0.4; filter: brightness(1.45) saturate(1.15)">
+<img class="{{keysClass}} " src="../../../miniapp/backend/booking_web/assets/key-1.webp" alt="" style="position: absolute; left: 27.832%; top: 46.094%; width: 5.566%; height: 9.635%; transform-origin: 56.140% 6.081%">
+<img class="{{keysClass}} late" src="../../../miniapp/backend/booking_web/assets/key-2.webp" alt="" style="position: absolute; left: 32.812%; top: 46.354%; width: 5.664%; height: 9.375%; transform-origin: 37.931% 5.556%">
+</div>
+<div class="pose {{poseGive}}" style="position: absolute; inset: 0">
+<img src="../../../miniapp/backend/booking_web/assets/zarya-give.webp" alt="" style="display: block; width: 100%; height: 100%">
+<svg class="spark" aria-hidden="true" viewBox="0 0 64 64" style="position: absolute; left: 16.5%; top: 47.5%; width: 9%"><path fill="#fffaf0" d="M32 2Q33.500 30.500 62 32Q33.500 33.500 32 62Q30.500 33.500 2 32Q30.500 30.500 32 2Z"></path></svg>
+</div>
+<img class="pose {{poseNone}}" src="../../../miniapp/backend/booking_web/assets/zarya-none.webp" alt="" style="position: absolute; inset: 0; width: 100%; height: 100%">
+<img class="pose {{poseHush}}" src="../../../miniapp/backend/booking_web/assets/zarya-hush.webp" alt="" style="position: absolute; inset: 0; width: 100%; height: 100%">
+<svg class="half" aria-hidden="true" viewBox="0 0 1024 1536" style="position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0"><defs><linearGradient id="lg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#d48465"/><stop offset=".35" stop-color="#e2937a"/><stop offset=".75" stop-color="#eda184"/><stop offset="1" stop-color="#d98a70"/></linearGradient><filter id="sf" x="-20%" y="-40%" width="140%" height="180%"><feGaussianBlur stdDeviation="4"/></filter></defs><g transform="translate(400 270) scale(.25)"><path fill="url(#lg)" filter="url(#sf)" d="M138 222C168 190 225 183 277 198C328 211 362 238 378 264C330 243 240 236 160 238Z"/><path fill="url(#lg)" filter="url(#sf)" d="M572 260C598 226 640 194 690 184C740 176 792 182 818 199C800 214 780 224 755 229C690 233 620 241 572 260Z"/><g fill="#271819"><path d="M102 203C130 226 165 228 200 226C262 226 330 238 382 267C330 251 262 245 196 246C156 246 122 232 102 203Z"/><path d="M852 163C828 190 795 206 758 214C694 219 622 232 569 262C624 247 694 239 764 234C808 226 838 200 852 163Z"/></g></g></svg>
+<svg class="blink" aria-hidden="true" viewBox="0 0 1024 1536" style="position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0"><g transform="translate(400 270) scale(.25)"><g fill="url(#lg)" filter="url(#sf)"><path d="M146 226C168 184 225 176 279 191C332 205 366 238 380 262C330 278 240 280 184 258C164 249 152 240 146 226Z"/><path d="M572 258C598 220 640 187 690 177C740 169 788 174 810 196C796 220 774 236 745 245C690 262 620 268 572 258Z"/></g><g fill="none" stroke="#a4604e" stroke-width="3" stroke-linecap="round" opacity=".8"><path d="M176 212C222 192 286 199 334 230"/><path d="M618 222C666 190 730 183 776 199"/></g><g fill="#271819"><path d="M102 203C126 229 160 245 196 255C252 270 326 272 383 264C328 283 248 289 188 270C150 257 120 238 102 203Z"/><path d="M852 163C830 191 800 213 764 229C712 250 640 262 568 258C640 276 726 271 776 246C814 229 842 204 852 163Z"/><path d="M158 254C146 265 136 270 122 273C138 277 155 272 168 261ZM188 266C178 278 168 286 156 291C172 292 187 284 198 271ZM220 274C213 286 206 294 196 301C211 299 223 290 231 277ZM254 279C250 291 245 298 237 305C250 301 259 292 264 280ZM290 280C289 290 286 297 280 303C291 299 297 291 299 280Z"/><path d="M794 238C806 248 816 252 830 254C815 259 798 255 784 245ZM764 251C774 263 784 270 797 274C781 277 765 270 754 257ZM732 261C739 274 747 281 758 288C743 287 729 279 721 266ZM699 268C703 280 709 288 718 295C704 292 694 282 689 270ZM664 271C665 282 668 289 674 295C663 291 656 283 655 272Z"/></g></g></svg>
+</div>
+<div class="say {{pop}}" role="status" style="position: absolute; z-index: 3; left: 66%; top: 0; width: 236px; box-sizing: border-box; padding: 22px 24px; color: #1a1a2b; font-size: 18px; line-height: 1.32; font-weight: 600; text-align: center; text-wrap: balance; transform-origin: 20% 100%">
+<svg aria-hidden="true" viewBox="0 0 240 170" preserveAspectRatio="none" style="position: absolute; z-index: -1; left: 0; top: 0; width: 100%; height: calc(100% + 34px); overflow: visible"><path d="M120 4C190 2 236 26 236 68C236 110 194 134 124 135C108 135 92 134 78 131C66 146 48 160 22 167C36 153 43 139 44 121C18 111 4 92 4 68C4 28 52 5 120 4Z" fill="#fff" stroke="#1a1a2b" stroke-width="3" stroke-linejoin="round" vector-effect="non-scaling-stroke"></path></svg>{{says}}</div>
+</div>
+</section>
+
+<section style="position: relative; z-index: 2; flex: 1 1 380px; min-width: 0; display: flex; align-items: center; justify-content: center">
+<div class="panel glass" style="flex: 1; max-width: 600px; min-width: 0; margin: 40px 56px 40px 24px; border-radius: 28px; padding: 28px 30px; display: flex; flex-direction: column; gap: 18px">
+
+<sc-if value="{{ picking }}" hint-placeholder-val="{{ true }}">
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px">
+<div style="flex: 1 1 220px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; background: var(--soft); border-radius: 14px; padding: 4px">
+<sc-for list="{{ kinds }}" as="k" hint-placeholder-count="2">
+<button type="button" onClick="{{ k.pick }}" aria-pressed="{{ k.on }}" style="min-height: 44px; border: 0; border-radius: 11px; background: {{ k.bg }}; color: {{ k.fg }}; font-weight: 600">{{ k.name }}</button>
+</sc-for>
+</div>
+</div>
+
+<div style="display: flex; align-items: center; gap: 8px">
+<h2 style="margin: 0; flex: 1; font-family: 'Playfair Display', Georgia, serif; font-weight: 600; font-size: 30px; line-height: 1.1">{{ month }}</h2>
+<button type="button" onClick="{{ prev }}" aria-label="Прошлый месяц" style="width: 44px; height: 44px; border: 1px solid var(--line); border-radius: 50%; background: transparent; color: var(--ink); display: grid; place-items: center"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"></path></svg></button>
+<button type="button" onClick="{{ next }}" aria-label="Следующий месяц" style="width: 44px; height: 44px; border: 1px solid var(--line); border-radius: 50%; background: transparent; color: var(--ink); display: grid; place-items: center"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"></path></svg></button>
+</div>
+
+<div>
+<div style="display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; margin-bottom: 6px; text-align: center; font-size: 14px; color: var(--mute)"><span>пн</span><span>вт</span><span>ср</span><span>чт</span><span>пт</span><span>сб</span><span>вс</span></div>
+<div style="display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px">
+<sc-for list="{{ days }}" as="d" hint-placeholder-count="35">
+<button type="button" onClick="{{ d.pick }}" disabled="{{ d.off }}" aria-pressed="{{ d.on }}" aria-label="{{ d.label }}" style="position: relative; height: 54px; padding: 0; border: 0; border-radius: 14px; background: {{ d.bg }}; color: {{ d.fg }}; font-size: 17px; font-weight: {{ d.w }}; visibility: {{ d.vis }}; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px">
+<span>{{ d.n }}</span>
+<sc-if value="{{ d.free }}" hint-placeholder-val="{{ false }}"><svg aria-hidden="true" width="24" height="11" viewBox="0 0 24 11" fill="none" stroke="{{ d.key }}" stroke-width="1.8" stroke-linecap="round"><circle cx="5" cy="5" r="3.6"></circle><path d="M9 5H22M22 5V9.500M18 5V8.500"></path></svg></sc-if>
+</button>
+</sc-for>
+</div>
+</div>
+
+<sc-if value="{{ hasSlots }}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; flex-direction: column; gap: 14px; border-top: 1px solid var(--line); padding-top: 16px">
+<div style="display: flex; flex-wrap: wrap; gap: 8px">
+<sc-for list="{{ slots }}" as="s" hint-placeholder-count="5">
+<button type="button" onClick="{{ s.pick }}" aria-pressed="{{ s.on }}" style="min-height: 44px; padding: 0 16px; border: 1px solid {{ s.bd }}; border-radius: 12px; background: {{ s.bg }}; color: {{ s.fg }}; font-weight: 600; font-variant-numeric: tabular-nums">{{ s.t }}</button>
+</sc-for>
+</div>
+<sc-if value="{{ askPractice }}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; flex-wrap: wrap; gap: 8px">
+<sc-for list="{{ practices }}" as="p" hint-placeholder-count="4">
+<button type="button" onClick="{{ p.pick }}" aria-pressed="{{ p.on }}" style="min-height: 44px; padding: 0 16px; border: 1px solid {{ p.bd }}; border-radius: 22px; background: {{ p.bg }}; color: {{ p.fg }}; font-weight: 600">{{ p.name }}</button>
+</sc-for>
+</div>
+</sc-if>
+<sc-if value="{{ hasTime }}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; flex-wrap: wrap; gap: 10px">
+<label style="flex: 1 1 200px; min-width: 0; display: flex"><span style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%)">{{ ask }}</span><input type="text" value="{{ topic }}" onChange="{{ setTopic }}" placeholder="{{ ask }}" style="flex: 1; min-width: 0; min-height: 48px; box-sizing: border-box; border: 1px solid var(--mute); border-radius: 12px; background: transparent; color: var(--ink); padding: 0 14px; font: inherit"></label>
+<button type="button" onClick="{{ take }}" style="flex: 1 0 150px; min-height: 48px; border: 0; border-radius: 12px; background: var(--pick); color: var(--onpick); font-weight: 600; font-size: 17px; padding: 0 22px">{{ go }}</button>
+</div>
+</sc-if>
+</div>
+</sc-if>
+</sc-if>
+
+<sc-if value="{{ taken }}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; flex-direction: column; gap: 22px">
+<div style="background: var(--soft); border-radius: 20px; padding: 26px 20px">
+<svg class="drop" role="img" opacity="{{ keyOp }}" aria-label="Твой ключ, зубцы сложены из даты и времени" viewBox="0 0 480 170" style="display: block; width: 100%">
+<g fill="#e2a03f"><path fill-rule="evenodd" d="{{ bow }}"></path><rect x="140" y="58" width="16" height="22" rx="4"></rect><rect x="160" y="55" width="10" height="28" rx="4"></rect><rect x="150" y="62" width="306" height="14" rx="7"></rect>
+<sc-for list="{{ teeth }}" as="t" hint-placeholder-count="8"><rect x="{{ t.x }}" y="70" width="21.500" height="{{ t.h }}" rx="3"></rect></sc-for></g>
+<rect x="172" y="64" width="276" height="3" rx="1.500" fill="#fbdc9a"></rect>
+</svg>
+</div>
+<div style="display: flex; flex-direction: column; gap: 6px">
+<h2 style="margin: 0; font-family: 'Playfair Display', Georgia, serif; font-weight: 600; font-size: 38px; line-height: 1.1">{{ when }}</h2>
+<p style="margin: 0; font-size: 19px">{{ kindName }}, {{ time }} по Москве{{ wait }}</p>
+</div>
+<label style="display: flex; flex-direction: column; gap: 6px; font-size: 15px; color: var(--mute)">{{ askEdit }}
+<input type="text" value="{{ topic }}" onChange="{{ setTopic }}" placeholder="Пока без темы" style="min-height: 48px; box-sizing: border-box; border: 1px solid var(--mute); border-radius: 12px; background: transparent; color: var(--ink); padding: 0 14px; font: inherit; font-size: 17px"></label>
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px">
+<sc-if value="{{ sure }}" hint-placeholder-val="{{ true }}"><button type="button" style="min-height: 48px; border: 0; border-radius: 12px; background: var(--pick); color: var(--onpick); font-weight: 600">В календарь</button></sc-if>
+<button type="button" onClick="{{ move }}" style="min-height: 48px; border: 1px solid var(--mute); border-radius: 12px; background: transparent; color: var(--ink); font-weight: 600">Перенести</button>
+<button type="button" onClick="{{ giveBack }}" style="min-height: 48px; border: 1px solid var(--mute); border-radius: 12px; background: transparent; color: var(--ink); font-weight: 600">Вернуть ключ</button>
+</div>
+</div>
+</sc-if>
+</div>
+</section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"start":{"editor":null,"default":""},"$preview":{"width":1360,"height":880}}'>
+const MON = ['Январь','Февраль','Март','Апрель','Май','Июнь','Июль','Август','Сентябрь','Октябрь','Ноябрь','Декабрь'];
+const MOF = ['января','февраля','марта','апреля','мая','июня','июля','августа','сентября','октября','ноября','декабря'];
+const WD = ['Воскресенье','Понедельник','Вторник','Среда','Четверг','Пятница','Суббота'];
+const NOW = Date.UTC(2026, 11, 25);
+class Component extends DCLogic {
+  constructor(p) { super(p); this.state = { y: 2027, m: 0, d: null, t: null, kind: 'meet', prac: 'Расклад', topic: '', taken: false, back: false, ...({ time: { d: 9, t: '15:00' }, key: { d: 9, t: '15:00', topic: 'Кофе и планы на год', taken: true }, none: { d: 6 }, prac: { kind: 'cards', d: 8, t: '21:00', prac: 'Чистка' }, wait: { kind: 'cards', d: 8, t: '21:00', prac: 'Чистка', taken: true } }[p.start] || {}) }; }
+  open(y, m, d) {
+    const at = Date.UTC(y, m, d), w = new Date(at).getUTCDay();
+    if (at <= NOW) return [];
+    const list = this.state.kind === 'meet' ? { 2: ['19:00','20:00','21:00'], 4: ['19:00','20:30'], 6: ['13:00','14:00','15:00','17:00','18:30'], 0: ['14:00','16:00'] } : { 1: ['20:00','21:30'], 3: ['20:00','21:00','22:00'], 5: ['21:00','22:00'] };
+    return (d * 7 + m) % 5 === 0 ? [] : (list[w] || []);
+  }
+  go(n) { const x = new Date(Date.UTC(this.state.y, this.state.m + n, 1)); if (x.getTime() < Date.UTC(2026, 11, 1)) return; this.setState({ y: x.getUTCFullYear(), m: x.getUTCMonth(), d: null, t: null, back: false }); }
+  renderVals() {
+    const s = this.state, meet = s.kind === 'meet', eve = !meet;
+    const lead = (new Date(Date.UTC(s.y, s.m, 1)).getUTCDay() + 6) % 7, len = new Date(Date.UTC(s.y, s.m + 1, 0)).getUTCDate();
+    const days = [];
+    for (let i = 0; i < lead; i++) days.push({ n: '', off: true, on: false, vis: 'hidden', label: 'пусто', free: false, bg: 'transparent', fg: 'inherit', w: 400, key: 'none' });
+    for (let d = 1; d <= len; d++) {
+      const past = Date.UTC(s.y, s.m, d) < NOW, free = this.open(s.y, s.m, d).length > 0, on = s.d === d;
+      days.push({ n: d, off: past, on, vis: 'visible', free, label: d + ' ' + MOF[s.m] + (free ? ', есть окна' : ', окон нет'), w: free ? 600 : 400,
+        bg: on ? 'var(--pick)' : free ? 'var(--soft)' : 'transparent', fg: on ? 'var(--onpick)' : free ? 'var(--ink)' : 'var(--mute)', key: on ? 'var(--onpick)' : 'var(--gold)',
+        pick: () => this.setState({ d, t: null, back: false }) });
+    }
+    const times = s.d ? this.open(s.y, s.m, s.d) : [];
+    const wd = s.d ? WD[new Date(Date.UTC(s.y, s.m, s.d)).getUTCDay()] : '';
+    const when = s.d ? wd + ', ' + s.d + ' ' + MOF[s.m] : '';
+    let says = meet ? 'Где висит ключ, там Кай свободна. Выбирай день!' : 'А, ты по делу… Выбирай вечер, я спрошу Кай.';
+    if (s.back) says = 'Ключ снова на связке. Передумаешь, приходи!';
+    if (s.d && !times.length) says = 'Ключи обронила, месяц видел, солнце скрало… Тут окон нет.';
+    if (s.d && times.length) says = when + '. Во сколько?';
+    if (s.t) says = meet ? 'В ' + s.t + ', хорошо! О чём будете говорить?' : 'В ' + s.t + '. С чем идёшь? Говори как есть.';
+    if (s.taken) says = meet ? 'Держи ключ! За день напомню, не теряй.' : 'Ключ отложила. Кай скажет «да», и он твой.';
+    const pose = s.taken ? (meet ? 'give' : 'hush') : s.d && !times.length ? 'none' : 'base';
+    const code = s.d ? [s.d / 10 | 0, s.d % 10, (s.m + 1) / 10 | 0, (s.m + 1) % 10, ...(s.t || '0000').replace(':', '')].map(Number) : [];
+    const kinds = [['meet', 'Встреча'], ['cards', 'Практика']].map(([id, name]) => ({ name, on: s.kind === id, bg: s.kind === id ? 'var(--pick)' : 'transparent', fg: s.kind === id ? 'var(--onpick)' : 'var(--ink)', pick: () => this.setState({ kind: id, d: null, t: null, back: false }) }));
+    return {
+      theme: eve ? 'pm' : 'am', night: eve ? 1 : 0, pop: 'b' + [...says].reduce((a, c) => a + c.charCodeAt(0), 0) % 2,
+      sure: meet, askPractice: !meet && !!s.t, askEdit: (meet ? 'О чём встреча' : 'С чем идёшь') + ', можно поменять в любой момент', ask: meet ? 'О чём встреча' : 'С чем идёшь', go: meet ? 'Взять ключ' : 'Попросить ключ', keyOp: meet ? 1 : 0.5, wait: meet ? '' : ', ждём ответа Кай',
+      bow: meet ? 'M85 5L97.250 39.440L130.200 23.800L113.560 56.750L149 70L113.560 81.250L130.200 114.200L97.250 98.560L85 133L72.750 98.560L39.800 114.200L56.440 81.250L21 69L56.440 56.750L39.800 23.800L72.750 39.440ZM85 49A20 20 0 1 0 85 89A20 20 0 1 0 85 49Z' : 'M112 12A60 60 0 1 0 140 92A50 50 0 0 1 112 12ZM118 44L123 58L137 63L142 66L142 72L123 76L118 92L112 76L98 69L112 62Z',
+      practices: ['Расклад', 'Ритуал', 'Чистка', 'Другое'].map((name) => { const on = s.prac === name; return { name, on, bg: on ? 'var(--pick)' : 'transparent', fg: on ? 'var(--onpick)' : 'var(--ink)', bd: on ? 'var(--pick)' : 'var(--mute)', pick: () => this.setState({ prac: name }) }; }),
+      month: MON[s.m] + ' ' + s.y, prev: () => this.go(-1), next: () => this.go(1), days, kinds, says, when, poseBase: pose === 'base' ? '' : 'off', poseGive: pose === 'give' ? '' : 'off', poseNone: pose === 'none' ? '' : 'off', poseHush: pose === 'hush' ? '' : 'off', time: s.t || '',
+      hasSlots: times.length > 0, hasTime: !!s.t, picking: !s.taken, taken: s.taken, topic: s.topic, kindName: meet ? 'Встреча' : s.prac === 'Другое' ? 'Практика' : s.prac,
+      slots: times.map((t) => ({ t, on: s.t === t, bg: s.t === t ? 'var(--pick)' : 'transparent', fg: s.t === t ? 'var(--onpick)' : 'var(--ink)', bd: s.t === t ? 'var(--pick)' : 'var(--mute)', pick: () => this.setState({ t }) })),
+      setTopic: (e) => this.setState({ topic: e.target.value }), take: () => this.setState({ taken: true }),
+      move: () => this.setState({ taken: false, t: null }), giveBack: () => this.setState({ taken: false, d: null, t: null, topic: '', back: true }),
+      teeth: code.map((n, i) => ({ x: 280 + i * 21, h: 16 + n * 5 })), keysClass: s.taken || s.back ? 'jingle' : 'keys'
+    };
+  }
+}
+</script>
+</body>
+</html>

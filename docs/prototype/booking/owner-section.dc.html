@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Запись внутри Nexus</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@600&family=Literata:opsz,wght@7..72,400;7..72,500;7..72,600&display=swap">
+<style>
+body{margin:0}
+.glass{background:linear-gradient(160deg,rgba(255,255,255,.62),rgba(255,255,255,.46));border:1px solid rgba(7,73,75,.18);border-radius:26px;box-shadow:0 18px 44px -20px rgba(6,40,44,.4),inset 0 1px 0 rgba(255,255,255,.4);-webkit-backdrop-filter:blur(28px) saturate(1.4);backdrop-filter:blur(28px) saturate(1.4)}
+button{font:inherit;cursor:pointer;color:inherit}button:focus-visible{outline:2px solid #0a615d;outline-offset:3px}
+h2{margin:0;font-family:"Playfair Display",Georgia,serif;font-weight:600;font-size:27px;line-height:1.15}
+</style>
+</helmet>
+<div style="min-height: 880px; box-sizing: border-box; padding: 40px 56px 48px; background: #1f9088 url(the-sky-of-nexus) 50% 100% / cover; color: #07494b; font-family: Literata, Georgia, serif; font-size: 17px; line-height: 1.35; display: flex; flex-direction: column; gap: 26px">
+<header style="display: flex; align-items: flex-end; justify-content: space-between; gap: 20px; color: #ffffff; text-shadow: 0 2px 14px rgba(0,50,56,.6)">
+<h1 style="margin: 0; font-family: 'Playfair Display', Georgia, serif; font-weight: 600; font-size: 56px; line-height: 1">Запись</h1>
+<p style="margin: 0; font-size: 19px; font-weight: 600">Раздел Зари внутри Nexus</p>
+</header>
+<div style="display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2.1fr); gap: 20px; align-items: start">
+<div style="display: flex; flex-direction: column; gap: 20px">
+<section class="glass" style="padding: 22px; display: flex; flex-direction: column; gap: 16px">
+<h2>Просят ключ</h2>
+<sc-if value="{{ asks }}" hint-placeholder-val="{{ true }}">
+<div style="display: flex; flex-direction: column; gap: 12px">
+<div style="display: flex; flex-direction: column; gap: 2px"><b style="font-weight: 600; font-size: 19px">Тучка, чистка</b><span>пт, 8 января, 21:00</span><span style="color: #215c58">«Полгода всё валится из рук»</span></div>
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px">
+<button type="button" onClick="{{ yes }}" style="min-height: 46px; border: 0; border-radius: 14px; background: #0a615d; color: #f3fffb; font-weight: 600">Дать ключ</button>
+<button type="button" onClick="{{ no }}" style="min-height: 46px; border: 1px solid #215c58; border-radius: 14px; background: transparent; font-weight: 600">Отказать</button>
+</div>
+</div>
+</sc-if>
+<sc-if value="{{ done }}" hint-placeholder-val="{{ false }}"><p role="status" style="margin: 0">{{ said }}</p></sc-if>
+</section>
+<section class="glass" style="padding: 22px; display: flex; flex-direction: column; gap: 14px">
+<h2>Уже с ключом</h2>
+<div style="display: grid; grid-template-columns: 84px minmax(0, 1fr); row-gap: 12px; column-gap: 12px"><span style="font-weight: 600; color: #0a615d">сб, 15:00</span><span>Пончик, кофе и планы на год</span><span style="font-weight: 600; color: #0a615d">вт, 20:00</span><span>Рыжик, созвон</span></div>
+</section>
+</div>
+<section class="glass" style="padding: 24px; display: flex; flex-direction: column; gap: 18px">
+<div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px">
+<h2>Когда ключи висят</h2>
+<div role="group" aria-label="Чем красишь" style="display: flex; gap: 6px">
+<sc-for list="{{ brushes }}" as="b" hint-placeholder-count="2"><button type="button" onClick="{{ b.pick }}" aria-pressed="{{ b.on }}" style="min-height: 44px; padding: 0 18px; border: 2px solid {{ b.bd }}; border-radius: 22px; background: {{ b.bg }}; color: {{ b.fg }}; font-weight: 600">{{ b.name }}</button></sc-for>
+</div>
+</div>
+<div style="display: grid; grid-template-columns: 56px repeat(7, minmax(0, 1fr)); gap: 5px; align-items: center; text-align: center">
+<span></span>
+<sc-for list="{{ heads }}" as="h" hint-placeholder-count="7"><span style="font-weight: 600; padding-bottom: 4px">{{ h }}</span></sc-for>
+<sc-for list="{{ cells }}" as="c" hint-placeholder-count="80">
+<sc-if value="{{ c.hour }}" hint-placeholder-val="{{ false }}"><span style="font-size: 15px; font-variant-numeric: tabular-nums; text-align: left">{{ c.hour }}</span></sc-if>
+<sc-if value="{{ c.cell }}" hint-placeholder-val="{{ true }}"><button type="button" onClick="{{ c.tap }}" aria-label="{{ c.label }}" aria-pressed="{{ c.on }}" style="height: 44px; border: 0; border-radius: 10px; background: {{ c.bg }}; padding: 0"></button></sc-if>
+</sc-for>
+</div>
+<div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px">
+<p style="margin: 0; color: #215c58">Повторяется каждую неделю. Занятое время Заря убирает сама.</p>
+<button type="button" style="min-height: 46px; padding: 0 20px; border: 1px solid #215c58; border-radius: 14px; background: transparent; font-weight: 600">Меня не будет</button>
+</div>
+</section>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1360,"height":880}}'>
+const DAYS = ['пн', 'вт', 'ср', 'чт', 'пт', 'сб', 'вс'];
+const HOURS = [13, 14, 15, 16, 17, 18, 19, 20, 21, 22];
+const COLOR = { meet: '#f2b445', cards: '#443a86' };
+class Component extends DCLogic {
+  constructor(p) {
+    super(p);
+    const g = {}, put = (d, a, b, k) => { for (let h = a; h < b; h++) g[d + '-' + h] = k; };
+    put(1, 19, 22, 'meet'); put(3, 19, 21, 'meet'); put(5, 13, 19, 'meet'); put(6, 14, 17, 'meet');
+    put(0, 20, 22, 'cards'); put(2, 20, 23, 'cards'); put(4, 21, 23, 'cards');
+    this.state = { g, brush: 'meet', said: '' };
+  }
+  renderVals() {
+    const { g, brush, said } = this.state, cells = [];
+    for (const h of HOURS) {
+      cells.push({ hour: h + ':00', cell: false });
+      DAYS.forEach((d, i) => {
+        const id = i + '-' + h, k = g[id];
+        cells.push({ hour: '', cell: true, on: !!k, bg: k ? COLOR[k] : 'rgba(255,255,255,.42)', label: d + ' ' + h + ':00, ' + (k === 'meet' ? 'встреча' : k ? 'практика' : 'закрыто'),
+          tap: () => this.setState({ g: { ...g, [id]: k === brush ? null : brush } }) });
+      });
+    }
+    return {
+      heads: DAYS, cells, asks: !said, done: !!said, said,
+      yes: () => this.setState({ said: 'Ключ у Тучки. Заря ей уже написала, работа стоит на пятницу.' }), no: () => this.setState({ said: 'Заря извинится за тебя и предложит другие дни.' }),
+      brushes: [['meet', 'Встреча'], ['cards', 'Практика']].map(([k, name]) => ({ name, on: brush === k, bg: brush === k ? COLOR[k] : 'transparent', bd: COLOR[k], fg: brush === k && k === 'cards' ? '#fff' : '#07494b', pick: () => this.setState({ brush: k }) }))
+    };
+  }
+}
+</script>
+</body>
+</html>
