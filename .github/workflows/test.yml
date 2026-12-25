@@ -72,6 +72,10 @@ jobs:
       - run: python -m alembic upgrade head
       # Параллельно: у каждого процесса своя база (копия мигрированной) и своя папка data/, см. tests/conftest.py. loadfile: файл целиком в одном процессе.
       - run: python -m pytest tests -q -p no:cacheprovider -n auto --dist loadfile --durations=25
+      # the consumers of the Atelier once more, on the API executor (#562)
+      - run: |
+          python -m pytest -p tests.atelier_api_plugin -q -p no:cacheprovider -n auto --dist loadfile \
+            $(grep -rlE "core\.atelier|atelier_photo|handle_obraz|consolidat|data_export|shell/atelier|atelier_map|memory_routing|parse_and_store" tests/test_*.py)
       - name: Offline evals (synthetic; classifier / retrieval recall@5 / grounding)
         run: python -m evals offline
 

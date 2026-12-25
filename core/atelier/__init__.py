@@ -20,7 +20,8 @@ def gateway() -> AtelierGateway:
         if config.atelier_backend == "api":
             from core.atelier.api import ApiAtelier
             _gateway = ApiAtelier(config.atelier_api_url, config.atelier_module_read_token,
-                                  config.atelier_module_write_token, config.atelier_api_owner_user_id)
+                                  config.atelier_module_write_token, config.atelier_api_owner_user_id,
+                                  public_url=config.atelier_public_url)
         elif config.atelier_backend == "local":
             from core.atelier.local import LocalAtelier
             _gateway = LocalAtelier()

@@ -2,6 +2,7 @@
 real one checks, and keeps its data through the same code the local executor uses."""
 from __future__ import annotations
 
+import asyncio
 import json
 from datetime import date
 
@@ -93,8 +94,14 @@ class FakeAtelier:
         return httpx.Response(404, json={"detail": {"code": "not_found"}})
 
     def photo(self, request: httpx.Request) -> httpx.Response:
+        """The real one stores the picture itself: so does the fake, through the local executor's code."""
         raw = request.read()
-        start = raw.index(b"\r\n\r\n", raw.index(b'name="fields"')) + 4
-        values = json.loads(raw[start:raw.index(b"\r\n--", start)])
-        item = repo.create_item(OWNER, {**values, "trust": "ai_generated"})
-        return httpx.Response(201, json={"item": {"id": item["id"], "name": item["name"]}, "photo_stored": True, "similar": []})
+
+        def part(name: bytes) -> bytes:
+            start = raw.index(b"\r\n\r\n", raw.index(b'name="' + name + b'"')) + 4
+            return raw[start:raw.index(b"\r\n--", start)]
+
+        values = {**json.loads(part(b"fields")), "trust": "ai_generated"}
+        # the request comes from a worker thread (ApiAtelier uses asyncio.to_thread): there is no running loop here
+        item, stored = asyncio.run(self.local.create_from_photo(OWNER, values, part(b"file")))
+        return httpx.Response(201, json={"item": {"id": item["id"], "name": item["name"]}, "photo_stored": stored, "similar": []})

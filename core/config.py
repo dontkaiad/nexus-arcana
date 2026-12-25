@@ -139,6 +139,7 @@ class AppConfig:
     # Where the Atelier is (core/atelier): `local` — the code in this repository, `api` — the standalone module API.
     atelier_backend: str = "local"
     atelier_api_url: str = ""
+    atelier_public_url: str = ""       # the link to its page shown to the owner; empty: atelier_api_url
     atelier_module_read_token: str = ""
     atelier_module_write_token: str = ""
     atelier_api_owner_user_id: str = ""  # the one owner the module tokens act for
@@ -244,6 +245,7 @@ def load_config() -> AppConfig:
         log_thread_atelier = _optional("TG_LOG_THREAD_ATELIER"),
         atelier_backend      = _optional("ATELIER_BACKEND", "local").strip().lower() or "local",
         atelier_api_url      = _optional("ATELIER_API_URL").strip(),
+        atelier_public_url   = _optional("ATELIER_PUBLIC_URL").strip(),
         atelier_module_read_token = _optional("ATELIER_MODULE_READ_TOKEN").strip(),
         atelier_module_write_token = _optional("ATELIER_MODULE_WRITE_TOKEN").strip(),
         atelier_api_owner_user_id = _optional("ATELIER_API_OWNER_USER_ID").strip(),
