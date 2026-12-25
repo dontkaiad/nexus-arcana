@@ -22,6 +22,7 @@ from core.repos.pg_debts_repo import _repo as debt_repo
 from core.repos.pg_goals_repo import _repo as goals_repo
 from nexus.handlers import finance
 from scripts import cushion_overflow_rollback as overflow_script
+from nexus.handlers import finance_windfall
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 FOLDERS = ("nexus", "core", "arcana", "miniapp/backend")
@@ -195,16 +196,16 @@ def _button(answer, action: str) -> str:
 def _income_patches(debt_left=5000):
     data = {"доходы": [{"name": "зп", "amount": 100000}], "постоянные": [], "цели": [], "лимиты": [],
             "долги": [{"name": "Тучка", "amount": debt_left, "monthly_payment": 500, "deadline": ""}]}
-    return (patch.object(finance, "_load_budget_data", AsyncMock(return_value=data)),
+    return (patch.object(finance_windfall, "_load_budget_data", AsyncMock(return_value=data)), patch.object(finance, "_load_budget_data", AsyncMock(return_value=data)),
             patch.object(finance, "_get_payday", AsyncMock(return_value=1)),
-            patch.object(finance, "_get_user_tz", AsyncMock(return_value=3)))
+            patch.object(finance_windfall, "_get_user_tz", AsyncMock(return_value=3)), patch.object(finance, "_get_user_tz", AsyncMock(return_value=3)))
 
 
 async def _income(amount, message=None):
     msg = message or _msg()
-    a, b, c = _income_patches()
-    with a, b, c:
-        assert await finance.handle_windfall_income(msg, amount, "🎁 Подарок", "подарок", USER)
+    a, b, c, d, e = _income_patches()
+    with a, b, c, d, e:
+        assert await finance_windfall.handle_windfall_income(msg, amount, "🎁 Подарок", "подарок", USER)
     return msg
 
 
@@ -222,7 +223,7 @@ async def test_overspend_alone_changes_nothing(money):
     before = _state(money)
     msg = _msg()
     record = MagicMock(amount=800.0, category="🚬 Привычки")
-    with patch.object(finance, "_get_limits", AsyncMock(return_value={"привычки": 100.0})), \
+    with patch.object(finance_windfall, "_get_limits", AsyncMock(return_value={"привычки": 100.0})), patch.object(finance, "_get_limits", AsyncMock(return_value={"привычки": 100.0})), \
          patch.object(finance._repo, "query_records", AsyncMock(return_value=[record])):
         await finance._check_budget_limit("🚬 Привычки", msg, USER, amount=800)
         await finance._check_budget_limit("🚬 Привычки", msg, USER, amount=800)
@@ -240,7 +241,7 @@ async def test_each_button_acts_once(money, action, handler, expected):
     await _seed()
     data = _button((await _income(3000)).answer, action)
     for _ in range(2):
-        await getattr(finance, handler)(_call(data))
+        await getattr(finance_windfall, handler)(_call(data))
     assert _state(money) == expected
 
 
@@ -255,44 +256,44 @@ async def test_two_open_offers_do_not_break_the_impulse_cap(money):
     tight = {"доходы": [{"name": "зп", "amount": 100000}], "постоянные": [{"name": "жильё", "amount": 99000}],
              "цели": [], "лимиты": [],
              "долги": [{"name": "Тучка", "amount": 5000, "monthly_payment": 500, "deadline": ""}]}
-    with patch.object(finance, "_load_budget_data", AsyncMock(return_value=tight)), \
+    with patch.object(finance_windfall, "_load_budget_data", AsyncMock(return_value=tight)), patch.object(finance, "_load_budget_data", AsyncMock(return_value=tight)), \
          patch.object(finance, "_get_payday", AsyncMock(return_value=1)), \
-         patch.object(finance, "_get_user_tz", AsyncMock(return_value=3)), \
-         patch.object(finance, "_get_impulse_windfall_bonus", AsyncMock(side_effect=lambda *a: bonus["total"])), \
-         patch.object(finance, "_add_impulse_windfall_bonus", AsyncMock(side_effect=add)), \
-         patch.object(finance, "_get_limits", AsyncMock(return_value={})), \
+         patch.object(finance_windfall, "_get_user_tz", AsyncMock(return_value=3)), patch.object(finance, "_get_user_tz", AsyncMock(return_value=3)), \
+         patch.object(finance_windfall, "_get_impulse_windfall_bonus", AsyncMock(side_effect=lambda *a: bonus["total"])), \
+         patch.object(finance_windfall, "_add_impulse_windfall_bonus", AsyncMock(side_effect=add)), \
+         patch.object(finance_windfall, "_get_limits", AsyncMock(return_value={})), patch.object(finance, "_get_limits", AsyncMock(return_value={})), \
          patch.object(finance, "_save_memory_entry", AsyncMock()):
         offers = []
         for _ in range(2):
             msg = _msg()
-            await finance.handle_windfall_income(msg, 3000, "🎁 Подарок", "подарок", USER)
+            await finance_windfall.handle_windfall_income(msg, 3000, "🎁 Подарок", "подарок", USER)
             offers.append(_button(msg.answer, "windfall_asis"))
-        await finance.on_windfall_asis(_call(offers[0]))
+        await finance_windfall.on_windfall_asis(_call(offers[0]))
         second = _call(offers[1])
-        await finance.on_windfall_asis(second)
+        await finance_windfall.on_windfall_asis(second)
         assert (bonus["total"], _state(money)) == (3000.0, (1000.0, [0.0], [5000.0]))   # устаревший план не записан
 
-        await finance.on_windfall_asis(_call(_button(second.message.edit_text, "windfall_asis")))
+        await finance_windfall.on_windfall_asis(_call(_button(second.message.edit_text, "windfall_asis")))
     assert (bonus["total"], _state(money)) == (3000.0, (1000.0, [0.0], [2000.0]))
 
 
 async def test_remainder_waits_for_its_own_button(money):
     await _seed()
     call = _call(_button((await _income(8000)).answer, "windfall_close_debts"))
-    await finance.on_windfall_close_debts(call)
+    await finance_windfall.on_windfall_close_debts(call)
     assert _state(money) == (1000.0, [0.0], [0.0])          # долг закрыт, 3000 остатка никуда не ушли
     put = _button(call.message.answer, "cushion_put")
     for _ in range(2):
-        await finance.on_cushion_put(_call(put), user_id=USER)
+        await finance_windfall.on_cushion_put(_call(put), user_id=USER)
     assert _state(money)[0] == 4000.0
 
 
 async def test_split_text_moves_only_the_named_share_once(money):
     await _seed()
-    await finance.on_windfall_split(_call(_button((await _income(3000)).answer, "windfall_split")))
+    await finance_windfall.on_windfall_split(_call(_button((await _income(3000)).answer, "windfall_split")))
     msg = _msg("1000 на цель телефон")
-    assert await finance.handle_windfall_split_text(msg, user_id=USER)
-    assert not await finance.handle_windfall_split_text(_msg("1000 на цель телефон"), user_id=USER)
+    assert await finance_windfall.handle_windfall_split_text(msg, user_id=USER)
+    assert not await finance_windfall.handle_windfall_split_text(_msg("1000 на цель телефон"), user_id=USER)
     assert _state(money) == (1000.0, [1000.0], [5000.0])
     assert _button(msg.answer, "cushion_put")
 
@@ -303,7 +304,7 @@ async def test_income_confirmed_by_a_button_keeps_the_offer_for_the_person(money
     message = _msg()
     message.from_user.id, message.from_user.is_bot, message.chat.id = 999999, True, TG
     data = _button((await _income(3000, message)).answer, "windfall_all_cushion")
-    await finance.on_windfall_all_cushion(_call(data))
+    await finance_windfall.on_windfall_all_cushion(_call(data))
     assert _state(money)[0] == 4000.0
 
 
