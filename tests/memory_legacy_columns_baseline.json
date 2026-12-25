@@ -43,7 +43,7 @@
  "core/mcp_memory.py": {
   "cat_block": 3,
   "cat_id": 2,
-  "category": 9,
+  "category": 10,
   "person_id": 8,
   "review_status": 1,
   "scope": 2,
@@ -85,6 +85,9 @@
   "cat_id": 4,
   "person_id": 4,
   "review_status": 2
+ },
+ "core/memory_domains.py": {
+  "category": 1
  },
  "core/memory_import.py": {
   "cat_block": 1,

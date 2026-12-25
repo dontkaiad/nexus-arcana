@@ -294,13 +294,21 @@ def test_no_city_is_an_empty_string():
 @pytest.mark.parametrize("raw,stored", [
     ("Практика", "🔮 Практика"), ("Долги", "🗂 Прочее"), ("Лимит", "🗂 Прочее"), ("Отношения", "💞 Отношения"),
     ("Цели", "🗂 Прочее"), ("Доход", "🗂 Прочее"), ("Постоянные", "🏠 Быт"), ("Фигуранты", "👥 Люди"),
-    ("Внешность", "🪞 Внешность"), ("Хобби", "🎮 Хобби"), ("Прочее", "🗂 Прочее")])
+    ("Хобби", "🎮 Хобби"), ("Прочее", "🗂 Прочее")])
 def test_every_topic_is_writable(raw, stored):
     me()
     r = rem(f"{W} факт", category=raw)
     assert r.status_code == 200, r.text
     assert (r.json()["category"], r.json()["status"]) == (stored, "saved")
     assert found() == {r.json()["id"]}
+
+
+def test_her_looks_are_writable_and_live_in_the_atelier():
+    me()
+    r = rem(f"{W} факт", category="Внешность")
+    assert r.status_code == 200, r.text
+    assert (r.json()["category"], r.json()["status"], r.json()["domain"]) == ("🪞 Внешность", "saved", "atelier")
+    assert found() == set()
 
 
 @pytest.mark.parametrize("category", ["Нет такой темы", "Проверить автора"])

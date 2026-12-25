@@ -99,6 +99,8 @@ async def mcp_memory_remember(body: RememberBody, tg_id: int = Depends(current_u
         _remember_limiter.release()
         logger.warning("mcp memory remember failed: %s", type(e).__name__)
         raise HTTPException(status_code=503, detail={"code": "write_failed", "message": "memory is unavailable"})
+    if res["status"] == "unknown":                                    # nothing to take back and nothing to announce as saved
+        return rules.public(res)
     markup = rules.undo_keyboard(res["undo_id"])
     if res.get("proposal_id"):
         markup["inline_keyboard"] += memory_proposal_ui.rows(res["proposal_id"], ask=True)

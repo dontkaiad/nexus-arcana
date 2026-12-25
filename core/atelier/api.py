@@ -17,6 +17,7 @@ import httpx
 from core.atelier import map_piece
 from core.atelier.appearance import section_for
 from core.atelier.port import CARD_CHANGED, CARD_MOVED, AtelierGateway, AtelierRejected, AtelierUnavailable, CardError
+from core.atelier.vocab import PROFILE_LABELS
 from core.data_paths import data_db_path
 
 logger = logging.getLogger("atelier.api")
@@ -175,6 +176,12 @@ class ApiAtelier(AtelierGateway):
         res = self._request("POST", "/appearance/fact", write=True,
                             json={"section": section, "fact": " ".join(fact.split()), "trust": "stated"})
         return {"section": res["section"], "label": res["label"]}
+
+    def note_appearance(self, user_id: str, section: str, fact: str) -> Dict[str, Any]:
+        self._must_be_mine(user_id)
+        res = self._request("POST", "/wardrobe/write/profile", write=True,
+                            json={"section": section, "add": [" ".join(fact.split())]})
+        return {"undo_id": res["undo_id"], "label": PROFILE_LABELS[section]}
 
     async def create_from_photo(self, user_id: str, values: Dict[str, Any], content: bytes) -> Tuple[Dict[str, Any], bool]:
         self._must_be_mine(user_id)

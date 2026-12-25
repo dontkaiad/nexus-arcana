@@ -25,7 +25,7 @@ from typing import Any, Dict, Optional
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from core import memory_bootstrap, memory_look
+from core import memory_bootstrap, memory_domains, memory_look
 from core.config import config
 from core.mcp_tasks import DailyLimiter
 from core.location import get_whereabouts
@@ -92,7 +92,14 @@ async def mcp_memory_search(body: SearchBody, tg_id: int = Depends(current_user_
     except Exception as e:  # noqa: BLE001 — в журнал только тип: текст ошибки может нести слова запроса
         logger.warning("mcp memory search failed: %s", type(e).__name__)
         raise HTTPException(status_code=503, detail={"code": "search_failed", "message": "search is unavailable"})
-    out: Dict[str, Any] = {"note": NOTE, "owner": owner, "blocks": blocks}
+    there, skipped = await memory_domains.facts(user_id, scope, query=body.query, about=body.about, topic=body.topic)
+    if there:
+        mine = next((b for b in blocks if b["about"] == "я"), None)
+        if mine:
+            mine["facts"] += there
+        else:
+            blocks.append({"about": "я", "facts": there})
+    out: Dict[str, Any] = {"note": NOTE, "owner": owner, "blocks": blocks, **({"skipped": skipped} if skipped else {})}
     if also:
         out["also_found"] = also
     return out
@@ -116,4 +123,5 @@ async def mcp_memory_bootstrap(tg_id: int = Depends(current_user_id)) -> Dict[st
     except Exception as e:  # noqa: BLE001
         logger.warning("mcp memory bootstrap failed: %s", type(e).__name__)
         raise HTTPException(status_code=503, detail={"code": "search_failed", "message": "memory is unavailable"})
-    return {"note": NOTE, "owner": owner, **data}
+    domains, skipped = await memory_domains.summary(user_id, scope)
+    return {"note": NOTE, "owner": owner, **data, "domains": domains, **({"skipped": skipped} if skipped else {})}

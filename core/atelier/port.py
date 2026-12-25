@@ -76,6 +76,10 @@ class AtelierGateway:
         return None
 
     # ── write ───────────────────────────────────────────────────────────────
+    def note_appearance(self, user_id: str, section: str, fact: str) -> Dict[str, Any]:
+        """A profile line that can be taken back with undo_write: → {"undo_id", "label"}."""
+        raise NotImplementedError
+
     def add_appearance_fact(self, user_id: str, section: str, fact: str) -> Dict[str, str]:
         """One stated entry of a profile section → {section, label}."""
         raise NotImplementedError
