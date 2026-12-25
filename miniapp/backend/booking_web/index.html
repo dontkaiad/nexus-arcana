@@ -12,7 +12,8 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@600&family=Literata:opsz,wght@7..72,400;7..72,500;7..72,600&display=swap">
 <!-- design: docs/prototype/booking/site.dc.html; the palettes and the motion below are its own -->
 <style>
-body{margin:0}a{color:var(--gold)}a:hover{color:var(--ink)}
+/* the page never slides past its own edge (no rubber band, no pull to refresh) */
+html{overscroll-behavior:none;background:var(--water)}body{margin:0;overscroll-behavior:none}a{color:var(--gold)}a:hover{color:var(--ink)}
 .am{--g:255,255,255;--ga:.66;--gb:.5;--ink:#0d3f49;--mute:#2f5c64;--line:rgba(13,63,73,.2);--pick:#0f5b66;--onpick:#fff;--soft:rgba(255,255,255,.62);--gold:#8f5208;--water:#8fa3a3}
 .pm{--g:26,16,62;--ga:.66;--gb:.52;--ink:#fff3ec;--mute:#dccbe2;--line:rgba(255,226,214,.24);--pick:#ffc48f;--onpick:#2a1448;--soft:rgba(255,226,214,.13);--gold:#ffd08a;--water:#6d4a72}
 .sky,.live-sky{position:fixed;left:0;top:0;width:100%;height:100vh;height:100lvh}.live-sky{opacity:0;transition:opacity .9s ease;pointer-events:none}
@@ -23,7 +24,7 @@ body{margin:0}a{color:var(--gold)}a:hover{color:var(--ink)}
 .breathe{animation:br 7s ease-in-out infinite;transform-origin:50% 100%}@keyframes br{50%{transform:scale(1.008,1.012)}}
 .keys{animation:sw 4.6s ease-in-out infinite}@keyframes sw{0%,100%{transform:rotate(-5deg)}50%{transform:rotate(6deg)}}
 .jingle{animation:jg 1.5s ease-out 1,sw 4.6s ease-in-out 1.5s infinite}@keyframes jg{0%{transform:rotate(-5deg)}12%{transform:rotate(26deg)}30%{transform:rotate(-20deg)}48%{transform:rotate(15deg)}66%{transform:rotate(-10deg)}100%{transform:rotate(-5deg)}}
-.crown{animation:cr 5s ease-in-out infinite;-webkit-mask-image:radial-gradient(26% 13% at 50% 12%,#000 40%,transparent 100%);mask-image:radial-gradient(26% 13% at 50% 12%,#000 40%,transparent 100%)}@keyframes cr{0%,100%{opacity:.1}50%{opacity:.75}}
+.crown{animation:cr 5s ease-in-out infinite;-webkit-mask-image:radial-gradient(26% 10% at 50% 11%,#000 40%,transparent 100%);mask-image:radial-gradient(26% 10% at 50% 11%,#000 40%,transparent 100%)}@keyframes cr{0%,100%{opacity:.1}50%{opacity:.75}}
 .tw{animation:tw 3.4s ease-in-out infinite}@keyframes tw{50%{transform:scale(.9) rotate(8deg);opacity:.85}}
 .late{animation-delay:-.7s,1.1s}.keys.late{animation-delay:-1.1s}.jingle.late{animation-delay:.07s,1.57s}.blink{animation:bl 6s steps(1) infinite}.half{animation:hf 6s steps(1) infinite}@keyframes bl{0%{opacity:0}95.200%{opacity:1}97%{opacity:0}}@keyframes hf{0%{opacity:0}94.200%{opacity:1}95.200%{opacity:0}97%{opacity:1}98.600%{opacity:0}}
 .pose{transition:opacity .22s ease}.off{opacity:0;transition-delay:.16s}.spark{transform-origin:50% 50%;animation:sk 3.2s ease-in-out infinite}@keyframes sk{0%,62%,100%{transform:scale(0) rotate(-30deg);opacity:0}76%{transform:scale(1) rotate(0);opacity:1}88%{transform:scale(.3) rotate(25deg);opacity:0}}
@@ -382,6 +383,10 @@ function render() {
   const stand = pose();
   if (stand !== "base") loadPoses();
   for (const el of document.querySelectorAll("[data-pose]")) el.classList.toggle("off", el.dataset.pose !== stand);
+  // the glow of the crown is the same drawing, brighter: it follows the pose
+  const her = document.querySelector(`[data-pose="${stand}"]`), art = her.tagName === "IMG" ? her : her.querySelector("img"), crown = document.querySelector(".crown");
+  const lit = art.dataset.src || art.getAttribute("src");
+  if (crown.getAttribute("src") !== lit) crown.src = lit;
   for (const el of document.querySelectorAll(".half, .blink")) el.style.visibility = stand === "wink" ? "hidden" : ""; // one eye is already closed
   for (const el of document.querySelectorAll(".keys, .jingle")) el.classList.replace(st.jingle ? "keys" : "jingle", st.jingle ? "jingle" : "keys");
 
