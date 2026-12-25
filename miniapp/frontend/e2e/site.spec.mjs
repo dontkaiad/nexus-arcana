@@ -339,10 +339,10 @@ test('every target is 44 px and nothing runs off the screen', async ({ page }, i
 test('she breathes, blinks and swings the keys; reduced motion stops all of it', async ({ page }, info) => {
   await open(page, { motion: true })
   const running = () => page.evaluate(() => document.getAnimations().map((a) => a.animationName).filter(Boolean))
-  expect(await running()).toEqual(expect.arrayContaining(['br', 'bl', 'hf', 'sw', 'cr', 'tw']))
+  expect(await running()).toEqual(expect.arrayContaining(['br', 'sw', 'cr', 'tw']))
   if (process.env.SHOTS) {
-    // the frames of a blink and of the swing, the clock of every animation held still
-    for (const [name, ms] of [['eyes-open', 0], ['eyes-half', 5680], ['eyes-closed', 5760], ['swing', 2300]]) {
+    // the frames of the swing, the clock of every animation held still
+    for (const [name, ms] of [['still', 0], ['swing', 2300]]) {
       await page.evaluate((t) => document.getAnimations().forEach((a) => { a.pause(); a.currentTime = t }), ms)
       const box = await page.locator('.body').boundingBox()
       await page.screenshot({ path: `${process.env.SHOTS}/${name}-${info.project.name}.png`, clip: { x: box.x + box.width * 0.2, y: box.y + box.height * 0.1, width: box.width * 0.6, height: box.height * 0.5 } })
@@ -350,6 +350,24 @@ test('she breathes, blinks and swings the keys; reduced motion stops all of it',
   }
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await expect.poll(running).toEqual([])
+})
+
+test('she blinks like a person: uneven pauses, a short shut, eyes open in between', async ({ page }) => {
+  await page.clock.install({ time: NOW })
+  await open(page, { motion: true })
+  await page.evaluate(() => {
+    window.shuts = []
+    const lid = document.querySelector('.blink')
+    let was = '0'
+    new MutationObserver(() => { const is = lid.style.opacity; if (is !== was) shuts.push([is, Date.now()]); was = is }).observe(lid, { attributes: true })
+  })
+  await page.clock.install({ time: NOW })
+  for (let i = 0; i < 60; i++) await page.clock.runFor(1000)
+  await expect(page.locator('.blink')).toHaveCount(1)
+  const { count, half } = await page.evaluate(() => ({ count: shuts.filter(([o]) => o === '1').length, half: document.querySelector('.half').style.opacity }))
+  expect(count).toBeGreaterThan(5)
+  expect(count).toBeLessThan(45)
+  expect(['', '0', '1']).toContain(half)
 })
 
 test('she stands still with her hips in sight, whatever grows beside her', async ({ page }, info) => {

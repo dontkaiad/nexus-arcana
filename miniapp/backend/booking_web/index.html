@@ -26,7 +26,7 @@ html{overscroll-behavior:none;background:var(--water)}body{margin:0;overscroll-b
 .jingle{animation:jg 1.5s ease-out 1,sw 4.6s ease-in-out 1.5s infinite}@keyframes jg{0%{transform:rotate(-5deg)}12%{transform:rotate(26deg)}30%{transform:rotate(-20deg)}48%{transform:rotate(15deg)}66%{transform:rotate(-10deg)}100%{transform:rotate(-5deg)}}
 .crown{animation:cr 5s ease-in-out infinite;-webkit-mask-image:radial-gradient(26% 10% at 50% 11%,#000 40%,transparent 100%);mask-image:radial-gradient(26% 10% at 50% 11%,#000 40%,transparent 100%)}@keyframes cr{0%,100%{opacity:.1}50%{opacity:.75}}
 .tw{animation:tw 3.4s ease-in-out infinite}@keyframes tw{50%{transform:scale(.9) rotate(8deg);opacity:.85}}
-.late{animation-delay:-.7s,1.1s}.keys.late{animation-delay:-1.1s}.jingle.late{animation-delay:.07s,1.57s}.blink{animation:bl 6s steps(1) infinite}.half{animation:hf 6s steps(1) infinite}@keyframes bl{0%{opacity:0}95.200%{opacity:1}97%{opacity:0}}@keyframes hf{0%{opacity:0}94.200%{opacity:1}95.200%{opacity:0}97%{opacity:1}98.600%{opacity:0}}
+.late{animation-delay:-.7s,1.1s}.keys.late{animation-delay:-1.1s}.jingle.late{animation-delay:.07s,1.57s}
 .pose{transition:opacity .22s ease}.off{opacity:0;transition-delay:.16s}.spark{transform-origin:50% 50%;animation:sk 3.2s ease-in-out infinite}@keyframes sk{0%,62%,100%{transform:scale(0) rotate(-30deg);opacity:0}76%{transform:scale(1) rotate(0);opacity:1}88%{transform:scale(.3) rotate(25deg);opacity:0}}
 .drop{animation:dr .7s cubic-bezier(.2,1.3,.4,1)}@keyframes dr{from{transform:translateY(-36px) rotate(-7deg);opacity:0}}
 button{font:inherit;cursor:pointer}input::placeholder{color:var(--mute);opacity:1}button:focus-visible,input:focus-visible,a:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
@@ -94,7 +94,7 @@ button:disabled.go,button:disabled.ghost{opacity:.6;cursor:default}
 p{margin:0}
 @media(max-height:780px) and (min-width:901px){.top{padding-top:24px}.name{font-size:68px}.motto{font-size:18px}}
 @media(max-width:900px){.am{--ga:.84;--gb:.76}.pm{--ga:.82;--gb:.74}.sky{background-position:50% 0}.s1{background-image:url(/assets/sky-light-phone.webp?v=1)}.seen .s2{background-image:url(/assets/sky-dark-phone.webp?v=1)}.stage{height:min(620px,74vh);height:min(620px,74svh);flex-basis:100%}.side{min-height:0}.panel{padding:20px 14px;margin:-14px 10px 24px}.fig>*{--w:min(100cqw,100cqh / 1.27)}.top{padding:26px 18px 0}.name{font-size:58px}.fig{margin:2px 0 0}.say{left:36%;top:auto;bottom:54px;width:228px;font-size:16px;padding:16px 20px;transform-origin:20% 0}.say svg{top:-30px;height:calc(100% + 30px);transform:scaleY(-1)}}
-@media(prefers-reduced-motion:reduce){.spark,.half,.blink,.breathe,.keys,.jingle,.crown,.tw,.drop,.b0,.b1{animation:none}.sky{transition:none}}
+@media(prefers-reduced-motion:reduce){.spark,.breathe,.keys,.jingle,.crown,.tw,.drop,.b0,.b1{animation:none}.sky{transition:none}}
 </style>
 <script src="https://heylark.dev/analytics.js?v=4" defer></script>
 </head>
@@ -402,6 +402,16 @@ function render() {
 // ── what a press does ─────────────────────────────────────────────────────
 const fresh = () => Object.assign(st, { words: "", back: false, sure: false, jingle: false });
 const show = (booking) => { fresh(); st.shown = booking; st.nudge = false; };
+// She blinks the way people do: a quick shut, a slower open, uneven pauses of 1.5 to 8 seconds, now and then twice in a row.
+function blinking() {
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const [half, shut] = [".half", ".blink"].map((s) => document.querySelector(s));
+  const lids = (h, s, ms, then) => { half.style.opacity = h; shut.style.opacity = s; setTimeout(then, ms); };
+  const blink = (again) => lids(1, 0, 45, () => lids(0, 1, 85, () => lids(1, 0, 95, () => lids(0, 0, 0, () => (again ? setTimeout(blink, 140) : rest())))));
+  const rest = () => setTimeout(() => blink(Math.random() < .13), Math.min(8000, 1500 - Math.log(1 - Math.random()) * 2700));
+  rest();
+}
+blinking();
 const up = () => window.scrollTo({ top: 0, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
 
 async function signedOut(e) {

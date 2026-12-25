@@ -1,38 +1,31 @@
-// Zarya comes alive: the same drawings, bent a little by the graphics card. Her head turns to the pointer, the eyes go first,
-// the hair, the braid and the earrings follow; the ring spins on her finger when a key comes back. All numbers are pixels of
-// her drawings (1024 × 1536, the head stands on the same place in every pose). Without WebGL 2 or with reduced motion nothing
-// starts and the page keeps its pictures.
-import { idleLook, keysOnRing, lookAt, spring, SIZE } from './motion.js'
+// Zarya comes alive: the same drawings, bent a little by the graphics card. Her face, head and jacket stay still; the locks,
+// the braid and the earrings move in the wind, and when a key comes back the ring runs round her finger and hangs. All numbers
+// are pixels of her drawings (1024 × 1536, the head stands on the same place in every pose). Without WebGL 2 or with reduced
+// motion nothing starts and the page keeps its pictures. She blinks by the page itself (index.html).
+import { flick, turnRing, SIZE } from './motion.js'
 
 const VERT = `#version 300 es
 in vec2 at;out vec2 v;void main(){v=vec2(at.x*.5+.5,.5-at.y*.5);gl_Position=vec4(at,0.,1.);}`
 
 const FRAG = `#version 300 es
 precision highp float;in vec2 v;out vec4 o;
-uniform sampler2D A,B,Ha,Hb;uniform float k,T,tilt,ear,sway,glow;uniform vec2 look,end;
+uniform sampler2D A,B,Ha,Hb;uniform float k,T,ear,sway,glow;uniform vec2 end;
 const vec2 S=vec2(1024.,1536.);
-// 1 inside the oval, so what lies there moves whole and keeps its shape; the bend is all in the rim around it
-float whole(vec2 p,vec2 c,vec2 r,float rim){return 1.-smoothstep(1.,rim,length((p-c)/r));}
 float g(vec2 p,vec2 c,vec2 r){vec2 d=(p-c)/r;return exp(-dot(d,d));}
 vec2 turn(vec2 d,float a){float s=sin(a),c=cos(a);return vec2(c*d.x+s*d.y,-s*d.x+c*d.y)-d;}
-vec2 nod(vec2 p){
-  float head=(1.-smoothstep(440.,560.,p.y))*(1.-smoothstep(238.,310.,abs(p.x-515.)));
-  vec2 d=turn(p-vec2(515.,530.),tilt)*head;
-  d-=look*vec2(4.,2.)*head;
-  d-=look*vec2(4.5,3.)*whole(p,vec2(518.,360.),vec2(122.,132.),1.75)*head;
-  return d;}
 vec2 bend(vec2 p){
-  vec2 q=p+nod(p);
-  q-=look*vec2(2.4,.6)*(whole(q,vec2(467.,330.),vec2(9.,8.),2.1)+whole(q,vec2(567.,325.),vec2(9.,8.),2.1));
+  vec2 q=p;
   vec2 e=vec2(412.,394.);float m=smoothstep(1.,.74,length((q-vec2(411.,427.))/vec2(25.,38.)));q+=turn(q-e,ear)*m;
   e=vec2(628.,388.);m=smoothstep(1.,.74,length((q-vec2(629.,417.))/vec2(23.,41.)));q+=turn(q-e,ear*.85)*m;
-  float w=smoothstep(405.,300.,q.x)*smoothstep(285.,380.,q.y)*(1.-smoothstep(520.,548.,q.y))
-         +smoothstep(668.,728.,q.x)*smoothstep(290.,350.,q.y)*(1.-smoothstep(470.,540.,q.y));
-  q+=vec2(sin(T*.95+q.y*.018)*3.6+sway*.3,sin(T*.7+q.x*.025)*1.6)*w;
+  // the loose locks: nothing at the root, most at the tip, a wave that runs down them, now stronger, now weaker
+  float w=smoothstep(405.,285.,q.x)*smoothstep(222.,256.,q.x)*smoothstep(285.,400.,q.y)*(1.-smoothstep(536.,556.,q.y))
+         +smoothstep(655.,735.,q.x)*(1.-smoothstep(790.,820.,q.x))*smoothstep(285.,360.,q.y)*(1.-smoothstep(450.,510.,q.y));
+  float gust=.7+.3*sin(T*.41);
+  q+=vec2((sin(T*1.35-q.y*.02+q.x*.012)*8.+sin(T*2.2-q.y*.034)*3.)*gust+sway*.4,sin(T*1.1+q.x*.03)*3.*gust)*w;
   float chest=g(p,vec2(505.,690.),vec2(150.,110.));q-=vec2((p.x-505.)*.011,-2.2)*chest*(.5+.5*sin(T*1.1));
   return q;}
 // the braid is a layer of its own: the jacket behind it is painted in and stays where it is
-vec2 braid(vec2 p,float tip){vec2 q=p+nod(p);float s=clamp((q.y-545.)/395.,0.,1.);
+vec2 braid(vec2 p,float tip){vec2 q=p;float s=clamp((q.y-545.)/395.,0.,1.);
   q.x-=(sway*s*sqrt(s)-sin(T*.9-q.y*.007)*3.5*s)*(1.-smoothstep(tip-90.,tip+30.,q.y));return q;}
 vec4 pick(sampler2D t,vec2 q){vec2 u=q/S;return u.x<0.||u.x>1.||u.y<0.||u.y>1.?vec4(0.):texture(t,u,-.35);}
 vec4 lay(sampler2D body,sampler2D hair,vec2 p,float tip){vec4 c=pick(body,bend(p));vec2 u=(braid(p,tip)-vec2(560.,530.))/vec2(200.,430.);
@@ -82,8 +75,6 @@ export function wake(root) {
   const gl = canvas.getContext('webgl2', { alpha: true, premultipliedAlpha: true, antialias: false })
   if (!gl) { for (const c of [front, canvas, behind]) c.remove(); return }
 
-  const lids = body.querySelectorAll('.half, .blink')
-  for (const e of lids) e.style.transformOrigin = `${515 / SIZE.w * 100}% ${530 / SIZE.h * 100}%`
   const poses = [...body.querySelectorAll('[data-pose]')]
   const imageOf = (el) => (el.tagName === 'IMG' ? el : el.querySelector('img'))
   let at = null
@@ -91,10 +82,8 @@ export function wake(root) {
   const hair = {}                               // per pose: the jacket without the braid and the braid itself, side by side
   let now = null, next = null, since = 0
   let parts = null                              // the finger without the ring, the key: only for the wink
-  let W = 0, H = 0, frame = 0, last = 0, winkAt = 0
-  let pointer = null, pointerAt = -1e9
-  const look = { x: spring(), y: spring() }
-  const ear = spring(), sway = spring(), nod = spring()
+  let W = 0, H = 0, frame = 0, last = 0
+  let spin = flick()
 
   function setup() {
     textures = {}
@@ -106,7 +95,7 @@ export function wake(root) {
     const a = gl.getAttribLocation(p, 'at')
     gl.enableVertexAttribArray(a)
     gl.vertexAttribPointer(a, 2, gl.FLOAT, false, 0, 0)
-    at = Object.fromEntries(['A', 'B', 'Ha', 'Hb', 'k', 'T', 'tilt', 'ear', 'sway', 'glow', 'look', 'end'].map((n) => [n, gl.getUniformLocation(p, n)]))
+    at = Object.fromEntries(['A', 'B', 'Ha', 'Hb', 'k', 'T', 'ear', 'sway', 'glow', 'end'].map((n) => [n, gl.getUniformLocation(p, n)]))
     gl.uniform1i(at.A, 0)
     gl.uniform1i(at.B, 1)
     gl.uniform1i(at.Ha, 2)
@@ -154,8 +143,14 @@ export function wake(root) {
 
   const wanted = () => poses.find((el) => !el.classList.contains('off'))?.dataset.pose || 'base'
 
-  function ring(t, shown) {
-    const angle = keysOnRing((t - winkAt) / 1000)
+  function ring(dt, t, shown) {
+    if (shown) turnRing(spin, dt)
+    const { at: a, speed, lift } = spin
+    const rest = 1 - lift
+    const flat = .28 + .24 * rest                     // the ring leans towards us as it sinks
+    const low = Math.sqrt(1 - lift * lift)
+    // the finger touches the ring from inside, on the side away from the keys
+    const cx = 166 + 33 * Math.cos(a), cy = 440 + 34 * rest + 33 * flat * Math.sin(a)
     for (const [canvasOf, isFront] of [[behind, false], [front, true]]) {
       canvasOf.style.opacity = shown
       if (!shown) continue
@@ -163,43 +158,35 @@ export function wake(root) {
       const k = canvasOf.width / SIZE.w
       c.setTransform(1, 0, 0, 1, 0, 0)
       c.clearRect(0, 0, canvasOf.width, canvasOf.height)
-      c.setTransform(k, 0, 0, k, 166 * k, (446 + Math.sin(t / 410) * 1.6) * k)
-      c.rotate(Math.sin(t / 530) * .05)
+      c.setTransform(k, 0, 0, k, cx * k, cy * k)
       c.imageSmoothingQuality = 'high'
-      const keys = [angle.at, angle.at + Math.PI].filter((a) => (Math.sin(a) >= 0) === isFront)
       const hoop = () => {
-        c.lineCap = 'butt'
         for (const [width, colour] of [[9.5, '#43201c'], [6.2, '#e0a243'], [2, '#f8d88c']]) {
           c.beginPath()
-          c.ellipse(0, 0, 55, 15, 0, isFront ? 0 : Math.PI, isFront ? Math.PI : 2 * Math.PI)
+          c.ellipse(0, 0, 55, 55 * flat, 0, isFront ? 0 : Math.PI, isFront ? Math.PI : 2 * Math.PI)
           c.lineWidth = width
           c.strokeStyle = colour
           c.stroke()
         }
       }
-      if (isFront) hoop()
-      for (const a of keys) {
-        const x = Math.cos(a), y = Math.sin(a) * .27
-        c.save()
-        c.translate(x * 55, y * 55)
-        c.rotate(Math.atan2(y + .1, x))
-        c.scale(Math.max(.3, Math.hypot(x, y)), x < 0 ? -1 : 1)
-        c.drawImage(parts.key, -9, -26)
-        c.restore()
-      }
-      if (!isFront) hoop()
-      if (angle.speed > 3) {
-        c.globalAlpha = Math.min(1, (angle.speed - 3) / 4) * .8
-        c.strokeStyle = '#43201c'
-        c.lineWidth = 2.4
-        c.lineCap = 'round'
-        for (const [r, from] of [[128, isFront ? .35 : Math.PI + .35], [116, isFront ? .5 : Math.PI + .5]]) {
-          c.beginPath()
-          c.ellipse(0, 0, r, r * .3, 0, from, from + .5)
-          c.stroke()
+      const keys = () => {
+        if ((Math.sin(a) >= 0) !== isFront) return
+        // a blurred trail while it is fast, then the two keys themselves
+        const trail = Math.min(3, Math.floor(Math.abs(speed) / 4))
+        for (let n = trail; n >= 0; n--) for (const side of [-1, 1]) {
+          const b = a + side * .2 - Math.sign(speed) * n * .17
+          const swing = side * (.1 + .06 * rest) + Math.sin(t / 700 + side) * .035 * rest - speed * .03 * rest
+          const x = Math.cos(b) * lift + Math.sin(swing) * low, y = Math.sin(b) * flat * lift + Math.cos(swing) * low
+          c.save()
+          c.globalAlpha = n ? .3 / n : 1
+          c.translate(Math.cos(b) * 55, Math.sin(b) * 55 * flat)
+          c.rotate(Math.atan2(y, x))
+          c.scale(Math.max(.34, Math.min(1, Math.hypot(x, y))), 1)
+          c.drawImage(parts.key, -9, -26)
+          c.restore()
         }
-        c.globalAlpha = 1
       }
+      if (isFront) { hoop(); keys() } else { keys(); hoop() }
     }
   }
 
@@ -220,41 +207,25 @@ export function wake(root) {
     if (name === 'wink' && !parts) loadParts()
     if (!next && name !== now && texture(name)) {
       if (now) { next = name; since = t } else now = name
-      if (name === 'wink') winkAt = t
-      if (now && next) nod.push(.7)
+      if (name === 'wink') spin = flick()
     }
     let k = next ? Math.min(1, (t - since) / FADE) : 0
     if (k >= 1) { now = next; next = null; k = 0 }
     const alive = !!now && !!at && !gl.isContextLost()
     root.classList.toggle('alive', alive)
     if (alive && box.bottom > 0) {
-      const aim = pointer && t - pointerAt < 4000 ? lookAt(pointer, box) : idleLook(t / 1000)
-      const was = look.x.value
-      look.x.to(aim.x, dt, 16, 8)
-      look.y.to(aim.y, dt, 16, 8)
-      nod.to(0, dt, 24, 7)
-      const pull = (look.x.value - was) / dt
-      ear.to(Math.sin(t / 1100) * .035 - pull * .06, dt, 30, 3)
-      sway.to(Math.sin(t / 1700) * 2.5 - pull * 3, dt, 14, 3.4)
-      const l = [look.x.value, look.y.value + nod.value]
       gl.viewport(0, 0, W, H)
       const [a, b] = [textures[now], textures[next || now]]
       ;[a[0], b[0], a[1], b[1]].forEach((t, i) => { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, t) })
       gl.uniform1f(at.k, k * k * (3 - 2 * k))
       gl.uniform1f(at.T, (t / 1000) % 6283)
-      const tilt = look.x.value * .011 + Math.sin(t / 2600) * .004
-      gl.uniform1f(at.tilt, tilt)
-      gl.uniform1f(at.ear, .11 * Math.tanh(ear.value / .11))
-      gl.uniform1f(at.sway, sway.value)
+      gl.uniform1f(at.ear, Math.sin(t / 1150) * .05 + Math.sin(t / 730) * .02)
+      gl.uniform1f(at.sway, Math.sin(t / 1700) * 4 + Math.sin(t / 2700) * 2)
       gl.uniform1f(at.glow, .12 + .1 * Math.sin(t / 800))
-      gl.uniform2f(at.look, l[0], l[1])
       gl.uniform2f(at.end, TIP[now] || 1200, TIP[next || now] || 1200)
       gl.drawArrays(gl.TRIANGLES, 0, 3)
-      // the lids are drawn by the page over the eyes: they go where the eyes went
-      const dx = l[0] * 8.5 / SIZE.w * 100, dy = l[1] * 5 / SIZE.h * 100
-      for (const e of lids) e.style.transform = `translate(${dx.toFixed(3)}%,${dy.toFixed(3)}%) rotate(${tilt.toFixed(5)}rad)`
       const winks = next === 'wink' ? k : now === 'wink' ? 1 - k : 0
-      if (parts) ring(t, winks > .5 ? 1 : 0)
+      if (parts) ring(dt, t, winks > .5 ? 1 : 0)
     }
     frame = requestAnimationFrame(draw)
   }
@@ -268,12 +239,8 @@ export function wake(root) {
   }
 
   const start = () => { if (!frame && !document.hidden) { last = performance.now(); frame = requestAnimationFrame(draw) } }
-  window.addEventListener('pointermove', (e) => { pointer = { x: e.clientX, y: e.clientY }; pointerAt = performance.now() }, { passive: true })
-  window.addEventListener('pointerdown', (e) => { pointer = { x: e.clientX, y: e.clientY }; pointerAt = performance.now() }, { passive: true })
   document.addEventListener('visibilitychange', () => { if (document.hidden) { cancelAnimationFrame(frame); frame = 0 } else start() })
   canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); at = null; root.classList.remove('alive') })
   canvas.addEventListener('webglcontextrestored', () => { now = next = null; setup() })
-  const words = document.getElementById('says')
-  if (words) new MutationObserver(() => nod.push(.6)).observe(words, { childList: true, characterData: true, subtree: true })
   if (setup()) start()
 }
