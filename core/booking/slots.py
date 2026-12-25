@@ -24,6 +24,7 @@ from typing import List, Optional
 
 import sqlalchemy as sa
 
+from core.owner import require_owner
 from core.booking.busy import busy_intervals
 from core.booking.tables import booking_availability
 
@@ -87,8 +88,7 @@ def _rows_sync(engine, user_id: str, context: str):
         .where(booking_availability.c.context == context)
         .where(booking_availability.c.active == True)  # noqa: E712 (SQLAlchemy)
     )
-    if user_id:
-        q = q.where(booking_availability.c.user_id.in_([user_id, ""]))
+    q = q.where(booking_availability.c.user_id.in_([require_owner(user_id), ""]))
     with engine.connect() as conn:
         return [dict(r._mapping) for r in conn.execute(q)]
 

@@ -17,6 +17,7 @@ from typing import List, Optional
 import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
+from core.owner import require_owner
 from core.booking.kinds import KINDS
 from core.booking.tables import (
     BLOCKING_BOOKING_STATUSES, booking, booking_availability, booking_block,
@@ -88,10 +89,11 @@ def _get_sync(engine, *, booking_id: Optional[int] = None, token: str = "") -> O
     return _row_to_booking(row) if row else None
 
 
-def _list_sync(engine, user_id: str, statuses: Optional[tuple], upcoming_only: bool) -> List[Booking]:
+def _list_sync(engine, user_id: Optional[str], statuses: Optional[tuple], upcoming_only: bool) -> List[Booking]:
+    """`user_id` None — every owner: only `list_bookings_all_owners` asks for that."""
     q = sa.select(booking)
-    if user_id:
-        q = q.where(booking.c.user_id.in_([user_id, ""]))
+    if user_id is not None:
+        q = q.where(booking.c.user_id.in_([require_owner(user_id), ""]))
     if statuses:
         q = q.where(booking.c.status.in_(statuses))
     if upcoming_only:
@@ -204,14 +206,19 @@ async def get_booking(*, booking_id: Optional[int] = None, token: str = "", engi
 
 
 async def list_bookings(
-    user_id: str = "",
+    user_id: str,
     *,
     statuses: Optional[tuple] = None,
     upcoming_only: bool = True,
     engine=None,
 ) -> List[Booking]:
     eng = engine or _engine()
-    return await asyncio.to_thread(_list_sync, eng, user_id, statuses, upcoming_only)
+    return await asyncio.to_thread(_list_sync, eng, require_owner(user_id), statuses, upcoming_only)
+
+
+async def list_bookings_all_owners(*, statuses: Optional[tuple] = None, upcoming_only: bool = True, engine=None) -> List[Booking]:
+    """Bookings of every owner: the reminder jobs and the requester's own list, which is narrowed by their tg account."""
+    return await asyncio.to_thread(_list_sync, engine or _engine(), None, statuses, upcoming_only)
 
 
 async def set_booking_status(booking_id: int, status: str, *, engine=None) -> Optional[Booking]:
@@ -272,8 +279,8 @@ _MT_FIELDS = {
 
 def _rows(engine, table, user_id: str) -> List[dict]:
     q = sa.select(table)
-    if user_id and "user_id" in table.c:
-        q = q.where(table.c.user_id.in_([user_id, ""]))
+    if "user_id" in table.c:
+        q = q.where(table.c.user_id.in_([require_owner(user_id), ""]))
     with engine.connect() as conn:
         return [dict(r._mapping) for r in conn.execute(q.order_by(table.c.id))]
 
@@ -293,8 +300,8 @@ def _update(engine, table, row_id: int, user_id: str, vals: dict, allowed: set) 
     if "updated_at" in table.c:
         clean["updated_at"] = datetime.now(_UTC)
     q = table.update().where(table.c.id == row_id)
-    if user_id and "user_id" in table.c:
-        q = q.where(table.c.user_id.in_([user_id, ""]))
+    if "user_id" in table.c:
+        q = q.where(table.c.user_id.in_([require_owner(user_id), ""]))
     with engine.begin() as conn:
         row = conn.execute(q.values(**clean).returning(table)).first()
     return dict(row._mapping) if row else None
@@ -302,8 +309,8 @@ def _update(engine, table, row_id: int, user_id: str, vals: dict, allowed: set) 
 
 def _delete(engine, table, row_id: int, user_id: str) -> bool:
     q = table.delete().where(table.c.id == row_id)
-    if user_id and "user_id" in table.c:
-        q = q.where(table.c.user_id.in_([user_id, ""]))
+    if "user_id" in table.c:
+        q = q.where(table.c.user_id.in_([require_owner(user_id), ""]))
     with engine.begin() as conn:
         return conn.execute(q).rowcount > 0
 

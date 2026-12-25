@@ -113,7 +113,7 @@ async def test_sweep_rearms_moved_booking_to_new_time(monkeypatch):
     sch.schedule(b)
     old = {k: _run_at(v) for k, v in sch._scheduler.jobs.items()}
     moved = _bk(start_at=b.start_at + timedelta(days=1))     # передвинули в БД
-    monkeypatch.setattr(sch, "list_bookings", AsyncMock(return_value=[moved]))
+    monkeypatch.setattr(sch, "list_bookings_all_owners", AsyncMock(return_value=[moved]))
     await sch._sweep()
     assert _run_at(sch._scheduler.jobs["bk:7:24"]) == moved.start_at - timedelta(hours=24)
     assert _run_at(sch._scheduler.jobs["bk:7:2"]) == moved.start_at - timedelta(hours=2)
@@ -125,7 +125,7 @@ async def test_sweep_leaves_correct_jobs_alone(monkeypatch):
     b = _bk()
     sch.schedule(b)
     before = dict(sch._scheduler.jobs)
-    monkeypatch.setattr(sch, "list_bookings", AsyncMock(return_value=[b]))
+    monkeypatch.setattr(sch, "list_bookings_all_owners", AsyncMock(return_value=[b]))
     await sch._sweep()
     assert all(sch._scheduler.jobs[k] is before[k] for k in before)   # не пересоздавались
 
@@ -136,7 +136,7 @@ async def test_sweep_tolerates_sub_minute_drift(monkeypatch):
     sch.schedule(b)
     before = dict(sch._scheduler.jobs)
     drifted = _bk(start_at=b.start_at + timedelta(seconds=30))
-    monkeypatch.setattr(sch, "list_bookings", AsyncMock(return_value=[drifted]))
+    monkeypatch.setattr(sch, "list_bookings_all_owners", AsyncMock(return_value=[drifted]))
     await sch._sweep()
     assert all(sch._scheduler.jobs[k] is before[k] for k in before)
 
@@ -147,7 +147,7 @@ async def test_sweep_drops_job_whose_lead_moved_into_the_past(monkeypatch):
     sch.schedule(b)
     # встречу придвинули к «через 1 час»: оба lead'а в прошлом, jobs должны уйти
     moved = _bk(start_at=datetime.now(UTC) + timedelta(hours=1))
-    monkeypatch.setattr(sch, "list_bookings", AsyncMock(return_value=[moved]))
+    monkeypatch.setattr(sch, "list_bookings_all_owners", AsyncMock(return_value=[moved]))
     await sch._sweep()
     assert sch._scheduler.jobs == {}
 
