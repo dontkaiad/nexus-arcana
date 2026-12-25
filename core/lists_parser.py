@@ -308,11 +308,14 @@ async def parse_buy_text(
     *,
     bot_hint: str = "",
     memory_cats: Optional[dict[str, str]] = None,
+    model: str = "",
+    label: str = "",
 ) -> list[dict]:
     """Полный pipeline: regex hint + Haiku + normalize.
 
     Возвращает список items с 10 полями. Пустой список = парсинг провалился.
     """
+    # model / label: агент зовёт этот же разбор своей моделью; старый путь их не передаёт
     price_hint = extract_price_inline(text)
     system = build_buy_system(
         bot_hint=bot_hint, memory_cats=memory_cats, price_hint=price_hint,
@@ -324,6 +327,8 @@ async def parse_buy_text(
         raw = await ask_claude(
             text, system=system, max_tokens=2000,
             role="parse",
+            model=model,
+            label=label,
             temperature=0,
         )
     except Exception as e:

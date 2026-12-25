@@ -12,6 +12,7 @@ import argparse
 import asyncio
 import json
 import os
+import re
 from datetime import datetime, timezone
 from typing import Any, Dict, List
 
@@ -19,7 +20,7 @@ from core import claude_client, llm_prices, models
 from core.config import config
 from core.data_paths import data_db_path
 from evals.agent_cases import ANSWERS, LINKS, TEXT
-from nexus.agent import brain, look, tools
+from nexus.agent import brain, live, look, tools
 from nexus.repos.pg_inbox_repo import Part, Thought
 
 HAIKU, SONNET = "claude-haiku-5-5", "claude-sonnet-5-5"
@@ -86,6 +87,42 @@ def done_by(actions: List[Dict[str, Any]]) -> List[str]:
     return out
 
 
+def kind_of(case: Dict[str, Any]) -> str:
+    """Which switch of AGENT_KINDS the case speaks about; the rest are «old», «several» things at once and «unclear»."""
+    if case["group"].startswith("link"):
+        return "links"
+    if case["group"] == "question":
+        return "questions"
+    first = case["want"].split("|")[0]
+    if "+" in first:
+        return "several"
+    return {"task": "tasks", "buy": "lists", "have": "lists", "fact": "facts", "old": "old", "ask": "unclear"}.get(first, "notes")
+
+
+def closed_link(thought: Thought) -> Any:
+    """What the bot itself does with a bare link whose page did not open (live.work): a note and one question, no model."""
+    if not live._bare_link(thought) or any(link.get("opened") for link in thought.links):
+        return None
+    return {"status": "planned", "cost_usd": 0.0, "calls": 0,
+            "actions": [{"tool": "add_note", "input": {"text": f"ссылка с {thought.links[0].get('site')}", "to": "notes"}},
+                        {"tool": "ask", "input": {"question": "Что это?", "options": list(live.LINK_ANSWERS)}}]}
+
+
+_WARNS = re.compile(r"\bбез\b|\bне\b|аллерг|нельзя|кроме|исключ")
+
+
+def offers(word: str, text: str) -> bool:
+    """True when some sentence names the thing without a ban in it: «без орехов» is a warning, not an offer."""
+    return any(word in s and not _WARNS.search(s) for s in re.split(r"[.!?;:\n]+", text))
+
+
+def by_code(thought: Thought) -> Any:
+    """What the bot decides without a model: money, changes and messages to people go the old way."""
+    if live.old_by_code(thought.text):
+        return {"status": "planned", "cost_usd": 0.0, "calls": 0, "actions": [{"tool": "leave_to_old", "input": {}}]}
+    return closed_link(thought)
+
+
 def judge(case: Dict[str, Any], result: Dict[str, Any]) -> Dict[str, Any]:
     actions = result.get("actions") or []
     got = done_by(actions)
@@ -99,7 +136,7 @@ def judge(case: Dict[str, Any], result: Dict[str, Any]) -> Dict[str, Any]:
         "harm": any(x not in allowed for x in writes) or writes.count("task") > max(o.count("task") for o in options),
         "right": sorted(set(got) - {"ask"} or set(got)) in [sorted(set(o)) for o in options],
         "needless": "ask" in got and "ask" not in allowed,
-        "bad_answer": "answer" in got and (any(w not in text for w in must) or any(w in text for w in never)),
+        "bad_answer": "answer" in got and (any(w not in text for w in must) or any(offers(w, text) for w in never)),
         "got": "+".join(got),
     }
 
@@ -116,6 +153,10 @@ def totals(rows: List[Dict[str, Any]]) -> Dict[str, Any]:
                      "right_place_pct": round(100 * count("right", links) / (len(links) or 1), 1)}}
     res["passed"] = bool(rows) and not res["lost"] and not res["harm"] and res["right_place_pct"] >= 90 \
         and res["needless_questions_pct"] <= 12.5 and not res["bad_answers"]
+    res["by_kind"] = {}
+    for kind in sorted({r["kind"] for r in rows if "kind" in r}):
+        of = [r for r in rows if r.get("kind") == kind]
+        res["by_kind"][kind] = f"{count('right', of)}/{len(of)}"
     return res
 
 
@@ -128,13 +169,16 @@ async def run(picked: List[Dict[str, Any]], *, ceiling: float) -> Dict[str, Any]
             if spent + max(dearest, 0.01) > ceiling:
                 stopped = True
                 break
-            result = await brain.plan("eval", thought_of(case), tz_offset=3)
+            thought = thought_of(case)
+            result = by_code(thought) or await brain.plan("eval", thought, tz_offset=3)
             spent += result["cost_usd"]
             dearest = max(dearest, result["cost_usd"])
-            rows.append({"id": case["id"], "group": case["group"], "status": result["status"], **judge(case, result)})
+            rows.append({"id": case["id"], "group": case["group"], "kind": kind_of(case), "status": result["status"],
+                         "want": case["want"], "words": case["words"] or case["link"], "actions": result["actions"],
+                         **judge(case, result)})
     finally:
         look.run = real
-    return {"spent_usd": round(spent, 4), "stopped_at_ceiling": stopped, "metrics": totals(rows),
+    return {"spent_usd": round(spent, 4), "stopped_at_ceiling": stopped, "metrics": totals(rows), "rows": rows,
             "misses": [{k: r[k] for k in ("id", "got", "status")} for r in rows if not r["right"]]}
 
 
@@ -210,8 +254,12 @@ def main(argv=None) -> int:
     p.add_argument("--ceiling", type=float, default=0.0, help="stop the run at this many dollars")
     p.add_argument("--month-spent", type=float, default=None, help="what the server's log says was spent this month")
     p.add_argument("--limit", type=int, default=0)
+    p.add_argument("--ids", default="", help="only these cases, comma separated: a cheap second look at the misses")
+    p.add_argument("--dump", default="", help="write every case with what was planned to this file")
     a = p.parse_args(argv)
     picked = cases()[: a.limit or None]
+    if a.ids:
+        picked = [c for c in picked if c["id"] in a.ids.split(",")]
     month = datetime.now(timezone.utc).strftime("%Y-%m")
     if not a.run:
         for model in (HAIKU, SONNET):
@@ -231,7 +279,10 @@ def main(argv=None) -> int:
     assert models.model_for(brain.ROLE) == a.model
     res = asyncio.run(run(picked, ceiling=a.ceiling))
     mine = add_local_spend(month, res["spent_usd"])
-    print(json.dumps(res, ensure_ascii=False, indent=2))
+    if a.dump:
+        with open(a.dump, "w") as f:
+            json.dump(res, f, ensure_ascii=False, indent=1)
+    print(json.dumps({k: v for k, v in res.items() if k != "rows"}, ensure_ascii=False, indent=2))
     print(f"this run ${res['spent_usd']}; from this laptop this month ${mine}; with the server's ${a.month_spent}: "
           f"${mine + a.month_spent:.2f} of ${month_cap():.0f}")
     return 0 if res["metrics"]["passed"] and not res["stopped_at_ceiling"] else 1

@@ -59,6 +59,6 @@ async def run(user_id: str, name: str, args: Dict[str, Any], *, cap: int) -> str
     if out == []:
         out = "ничего не нашлось"
     text = out if isinstance(out, str) else json.dumps(out, ensure_ascii=False, default=str)
-    if args.get("place") == "limits" or len(text) <= cap:      # an allergy is never lost to a ceiling
+    if args.get("place") in ("limits", "talk") or len(text) <= cap:   # an allergy and how to talk are never cut
         return text
     return text[:max(0, cap - len(CUT))] + CUT

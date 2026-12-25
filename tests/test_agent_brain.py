@@ -449,3 +449,22 @@ async def test_an_answer_from_the_client_side_is_marked_by_code(monkeypatch, two
           [use("answer", text="про дом", fact_ids=[])])
     got = await brain.plan(U, thought("о чём спрашивала Выдуманна"))
     assert got["actions"][0]["input"]["text"] == "Из Арканы: про дом"
+
+
+async def test_an_empty_list_is_not_a_write(monkeypatch):
+    Model(monkeypatch, [use("add_to_list", list="have", items=[]), use("add_note", "t2", text="мысль", to="notes")])
+    got = await brain.plan(U, thought("мысль про окно"))
+    assert [a["tool"] for a in got["actions"]] == ["add_note"]
+
+
+async def test_a_question_is_not_stored_it_is_asked_for_an_answer(monkeypatch):
+    model = Model(monkeypatch, [use("add_note", text="что приготовить", to="notes")], [use("look", place="cats", about="Тучка")],
+                  [use("answer", text="суп")], [use("answer", "t2", text="суп")])
+    got = await brain.plan(U, thought("что приготовить на ужин"))
+    assert "add_note" not in [a["tool"] for a in got["actions"]]
+    assert "это вопрос" in str(model.requests[1]["messages"][-1])
+
+
+@pytest.mark.parametrize("words", ["что-то надо решить с балконом", "полка над батареей", "когда-нибудь выучить шпагат"])
+def test_a_thought_is_not_taken_for_a_question(words):
+    assert not brain.is_question(words)
