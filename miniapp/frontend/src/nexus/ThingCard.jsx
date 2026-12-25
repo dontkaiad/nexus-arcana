@@ -3,8 +3,9 @@
 import { useState } from 'react'
 import { apiPatch, apiPost } from '../api'
 import { useApi } from '../hooks/useApi'
-import { useUndone } from '../data/undo.js'
+import { write } from '../data/pending.js'
 import { notify } from '../data/notice.js'
+import { SaveMark } from '../shell/SaveMark.jsx'
 import { formatRub } from '../adapters'
 import { catName } from '../shell/logic.js'
 
@@ -66,28 +67,19 @@ function Tiles({ label, options, value, onPick }) {
   )
 }
 
-export function ThingCard({ item, kind, onSaved, onGone }) {
-  const [changed, setChanged] = useState({})
+export function ThingCard({ item, kind, row, onSaved, onGone }) {
   const [more, setMore] = useState(false)
+  const [removing, setRemoving] = useState(null)   // null → 'ask' → 'going'
   const { data: cats } = useApi('/api/categories?type=list')
-  useUndone(() => { setChanged({}); onSaved() })
 
   const now = {
     name: item.name, category: item.catFull || '', priority: (item.priority || '').split(' ')[0], price_plan: item.pricePlan || '',
     location: item.location || '', note: item.note || '', store: item.source || '', qty: item.qty ?? '', expires: (item.expires || '').slice(0, 10),
-    recurring: !!item.recurring, forSitter: !!item.forSitter, sitterHidden: !!item.sitterHidden, ...changed,
+    recurring: !!item.recurring, forSitter: !!item.forSitter, sitterHidden: !!item.sitterHidden, ...row?.fields,
   }
 
-  const send = async (fields, call) => {
-    setChanged((c) => ({ ...c, ...fields }))
-    try {
-      await call()
-      onSaved()
-    } catch (e) {
-      setChanged((c) => Object.fromEntries(Object.entries(c).filter(([k]) => !(k in fields))))
-      notify('Не сохранилось', () => send(fields, call))
-    }
-  }
+  // the list's row carries the same names as the card for what both show
+  const send = (fields, call) => write(item.id, fields, call, onSaved)
   const save = (fields, body = fields) => send(fields, () => apiPatch(`/api/lists/${item.id}`, body))
   const number = (key, v) => { const n = parseFloat(String(v).replace(/[\s₽]/g, '').replace(',', '.')) || 0; save({ [key]: n || '' }, { [key]: n }) }
 
@@ -111,13 +103,20 @@ export function ThingCard({ item, kind, onSaved, onGone }) {
     <button type="button" className="chip" aria-pressed={now[key]}
       onClick={() => send({ [key]: !now[key] }, () => apiPost(`/api/lists/${item.id}/${path}`, { [field]: !now[key] }))}>{label}</button>
   )
+  // the second press on the same place deletes; while it goes, more presses send nothing
   const remove = async () => {
-    if (!window.confirm('Удалить позицию?')) return
-    try { await apiPost(`/api/lists/${item.id}/delete`, {}); onSaved(); onGone() } catch { notify('Не получилось удалить', remove) }
+    if (removing === 'going') return
+    if (removing !== 'ask') return setRemoving('ask')
+    setRemoving('going')
+    try { await apiPost(`/api/lists/${item.id}/delete`, {}); onSaved(); onGone() } catch { setRemoving(null); notify('Не получилось удалить', again) }
+  }
+  const again = async () => {
+    try { await apiPost(`/api/lists/${item.id}/delete`, {}); onSaved(); onGone() } catch { notify('Не получилось удалить', again) }
   }
 
   return (
     <div className="task-card thing">
+      <SaveMark row={row} />
       <Line label="Название" value={now.name} onSave={(v) => v && save({ name: v })} />
       {front.length > 0 && <Tiles label="Категория" options={front.map(tile)} value={now.category} onPick={(category) => save({ category })} />}
       {kind === 'buy' && <Tiles label="Приоритет" options={PRIOS} value={now.priority} onPick={(p) => { const priority = p === now.priority ? '' : p; save({ priority }) }} />}
@@ -130,7 +129,7 @@ export function ThingCard({ item, kind, onSaved, onGone }) {
           <div className="pick"><div>
             <button type="button" className="chip" aria-pressed={now.recurring} onClick={() => save({ recurring: !now.recurring })}>Повторяющаяся</button>
             {kind === 'buy' ? flag('Показывать ситтеру', 'forSitter', 'sitter', 'for_sitter') : flag('Скрыть от ситтера', 'sitterHidden', 'sitter-hidden', 'hidden')}
-            <button type="button" className="chip" onClick={remove}>Удалить</button>
+            <button type="button" className="chip" disabled={removing === 'going'} onClick={remove}>{removing ? 'Точно удалить?' : 'Удалить'}</button>
           </div></div>
         </>
       )}
