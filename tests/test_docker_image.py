@@ -1,8 +1,11 @@
 """Dockerfile of the bots copies an explicit list: nothing the code needs may be left out, pictures go in once (#556)."""
 from __future__ import annotations
 
+import re
 import subprocess
 from pathlib import Path
+
+import pytest
 
 from core import preprocess
 from miniapp.backend import tarot
@@ -36,3 +39,12 @@ def test_the_whole_tree_is_not_copied_and_pictures_come_first():
     assert public < RUNTIME.index("pip install") < RUNTIME.index("COPY --from=frontend") < RUNTIME.index("COPY core ")
     assert "RUN SKIP_PUBLIC_COPY=1 npm run build" in (REPO / "Dockerfile").read_text(encoding="utf-8")
     assert "copyPublicDir: !process.env.SKIP_PUBLIC_COPY" in (REPO / "miniapp/frontend/vite.config.js").read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("name", ["Dockerfile", "zarya/Dockerfile"])
+def test_the_packages_of_this_repo_are_there_before_pip(name):
+    """requirements.txt installs ./packages/…: an image that installs it has to copy them first, or the deploy fails."""
+    body = (REPO / name).read_text(encoding="utf-8")
+    assert "\n./packages/" in (REPO / "requirements.txt").read_text(encoding="utf-8")
+    assert re.search(r"^COPY packages/? ./packages/?$", body, re.M)
+    assert body.index("COPY packages") < body.index("pip install")

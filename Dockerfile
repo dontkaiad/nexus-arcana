@@ -23,6 +23,7 @@ WORKDIR /app
 COPY miniapp/frontend/public ./miniapp/frontend/dist
 
 COPY requirements.txt .
+COPY packages ./packages
 RUN pip install --no-cache-dir -r requirements.txt
 
 # Собранный фронт из стейджа frontend (без node/node_modules в финальном образе). До Python-кода: правка

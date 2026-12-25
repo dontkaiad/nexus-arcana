@@ -18,9 +18,11 @@ from core import models
 
 REPO = Path(__file__).resolve().parent.parent
 # evals/ — не продуктовый код: A/B-сравнение моделей по определению называет модели явно
-SKIP_DIRS = ("tests", "venv", "node_modules", "alembic", "scripts", "tools", "evals", ".git", "miniapp/frontend")
+SKIP_DIRS = ("tests", "venv", "node_modules", "alembic", "scripts", "tools", "evals", ".git", "miniapp/frontend",
+             "packages/heylark-kit/tests", "packages/heylark-kit/build")   # build/ is what pip leaves in the tree
 CALLS = {"ask_claude", "ask_claude_stream", "ask_claude_vision"}
-LITERAL_OK = {"core/models.py", "core/config.py"}
+# the shared llm.py knows model FAMILIES by prefix (which parameters a generation takes), it picks none (ADR-0077)
+LITERAL_OK = {"core/models.py", "core/config.py", "packages/heylark-kit/src/heylark_kit/llm.py"}
 
 
 def _py_files():
