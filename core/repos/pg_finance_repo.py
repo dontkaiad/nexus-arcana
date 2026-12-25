@@ -17,6 +17,7 @@ from typing import List, Optional
 
 from sqlalchemy import and_, desc, select, text
 
+from core.owner import require_owner
 from core.repos.finance_table import arcana_pnl, nexus_budget
 
 logger = logging.getLogger("core.pg_finance_repo")
@@ -142,8 +143,7 @@ def _nb_query_sync(date_from: str, date_to: str, type_: Optional[str],
         conds.append(nexus_budget.c.type_ == type_)
     if category:
         conds.append(nexus_budget.c.category == category)
-    if user_id:
-        conds.append(nexus_budget.c.user_id == user_id)
+    conds.append(nexus_budget.c.user_id == user_id)
     q = (
         select(nexus_budget)
         .where(and_(*conds))
@@ -161,8 +161,7 @@ def _nb_search_desc_sync(text: str, page_size: int,
     if not user_id:
         return []
     conds = [nexus_budget.c.description.ilike(f"%{text}%")]
-    if user_id:
-        conds.append(nexus_budget.c.user_id == user_id)
+    conds.append(nexus_budget.c.user_id == user_id)
     q = (
         select(nexus_budget)
         .where(and_(*conds))
@@ -190,8 +189,7 @@ def _nb_query_month_sync(month: str, description_filter: str,
         conds.append(tc)
     if description_filter:
         conds.append(nexus_budget.c.description.ilike(f"%{description_filter}%"))
-    if user_id:
-        conds.append(nexus_budget.c.user_id == user_id)
+    conds.append(nexus_budget.c.user_id == user_id)
     q = (
         select(nexus_budget)
         .where(and_(*conds))
@@ -216,12 +214,13 @@ def _nb_update_sync(row_id: str, **fields) -> bool:
     return bool(result.rowcount)
 
 
-def _nb_latest_by_type_sync(target_type: str) -> Optional[str]:
+def _nb_latest_by_type_sync(target_type: str, user_id: str) -> Optional[str]:
     """Return id of most recent row with type_ matching target_type."""
     type_str = "💸 Расход" if target_type == "expense" else "💰 Доход"
     q = (
         select(nexus_budget.c.id)
         .where(nexus_budget.c.type_ == type_str)
+        .where(nexus_budget.c.user_id == require_owner(user_id))
         .order_by(desc(nexus_budget.c.date), desc(nexus_budget.c.id))
         .limit(1)
     )
@@ -265,8 +264,8 @@ class PgNexusBudgetRepo:
     async def update(self, row_id: str, **fields) -> bool:
         return await asyncio.to_thread(_nb_update_sync, row_id, **fields)
 
-    async def latest_id_by_type(self, target_type: str) -> Optional[str]:
-        return await asyncio.to_thread(_nb_latest_by_type_sync, target_type)
+    async def latest_id_by_type(self, target_type: str, user_id: str) -> Optional[str]:
+        return await asyncio.to_thread(_nb_latest_by_type_sync, target_type, user_id)
 
 
 # ── PgArcanaPnlRepo ───────────────────────────────────────────────────────────
@@ -301,8 +300,7 @@ def _ap_query_sync(date_from: str, date_to: str, type_: Optional[str],
         conds.append(arcana_pnl.c.type_ == type_)
     if category:
         conds.append(arcana_pnl.c.category == category)
-    if user_id:
-        conds.append(arcana_pnl.c.user_id == user_id)
+    conds.append(arcana_pnl.c.user_id == user_id)
     q = (
         select(arcana_pnl)
         .where(and_(*conds))
@@ -330,8 +328,7 @@ def _ap_query_month_sync(month: str, description_filter: str,
         conds.append(tc)
     if description_filter:
         conds.append(arcana_pnl.c.description.ilike(f"%{description_filter}%"))
-    if user_id:
-        conds.append(arcana_pnl.c.user_id == user_id)
+    conds.append(arcana_pnl.c.user_id == user_id)
     q = (
         select(arcana_pnl)
         .where(and_(*conds))
@@ -356,11 +353,12 @@ def _ap_update_sync(row_id: str, **fields) -> bool:
     return bool(result.rowcount)
 
 
-def _ap_latest_by_type_sync(target_type: str) -> Optional[str]:
+def _ap_latest_by_type_sync(target_type: str, user_id: str) -> Optional[str]:
     type_str = "💸 Расход" if target_type == "expense" else "💰 Доход"
     q = (
         select(arcana_pnl.c.id)
         .where(arcana_pnl.c.type_ == type_str)
+        .where(arcana_pnl.c.user_id == require_owner(user_id))
         .order_by(desc(arcana_pnl.c.date), desc(arcana_pnl.c.id))
         .limit(1)
     )
@@ -398,5 +396,5 @@ class PgArcanaPnlRepo:
     async def update(self, row_id: str, **fields) -> bool:
         return await asyncio.to_thread(_ap_update_sync, row_id, **fields)
 
-    async def latest_id_by_type(self, target_type: str) -> Optional[str]:
-        return await asyncio.to_thread(_ap_latest_by_type_sync, target_type)
+    async def latest_id_by_type(self, target_type: str, user_id: str) -> Optional[str]:
+        return await asyncio.to_thread(_ap_latest_by_type_sync, target_type, user_id)

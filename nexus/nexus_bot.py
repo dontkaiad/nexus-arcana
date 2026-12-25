@@ -769,10 +769,11 @@ async def handle_text(msg: Message, user_id: str = "") -> None:
             target_type="expense" if type_word == "доход" else "income",
             field="type_",
             new_value=new_type,
+            user_id=user_id,
         )
         if not ok:
             # Попробовать и тот же тип (вдруг уже правильный, но нужна другая правка)
-            ok = await finance_update(target_type=type_word, field="type_", new_value=new_type)
+            ok = await finance_update(target_type=type_word, field="type_", new_value=new_type, user_id=user_id)
         if ok:
             await msg.answer(f"✏️ Тип исправлен → <b>{new_type}</b>", parse_mode="HTML")
         else:
@@ -792,9 +793,9 @@ async def handle_text(msg: Message, user_id: str = "") -> None:
         if _time_now.time() - last_fin < 120:  # 2 минуты
             new_cat = _fin_edit_m.group(3).strip()
             from core.repos.finance_repo import finance_update
-            ok = await finance_update(target_type="expense", field="category", new_value=new_cat)
+            ok = await finance_update(target_type="expense", field="category", new_value=new_cat, user_id=user_id)
             if not ok:
-                ok = await finance_update(target_type="income", field="category", new_value=new_cat)
+                ok = await finance_update(target_type="income", field="category", new_value=new_cat, user_id=user_id)
             if ok:
                 await msg.answer(f"✏️ Категория → <b>{new_cat}</b>", parse_mode="HTML")
             else:

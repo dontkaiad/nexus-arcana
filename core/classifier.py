@@ -1601,7 +1601,7 @@ async def process_item(data: Dict[str, Any], original_text: str, msg, clarify: d
         field = data.get("field", "source")  # source, category, amount
         new_value = data.get("new_value", "")
         
-        result = await finance_update(target_type=target, field=field, new_value=new_value)
+        result = await finance_update(target_type=target, field=field, new_value=new_value, user_id=user_id)
         if result:
             field_name = {"source": "Источник", "category": "Категория", "amount": "Сумма"}.get(field, field)
             return f"✏️ Обновлено: {field_name} → {new_value}"
