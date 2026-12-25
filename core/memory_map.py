@@ -71,8 +71,8 @@ async def _people(user_id: str, shelf: str, about: str, query: str) -> Any:
 async def _cats(user_id: str, shelf: str, about: str, query: str) -> Any:
     name = about or query
     if not name:
-        from core.repos import pg_cats_repo
-        return [c["name"] for c in pg_cats_repo.list_cats(user_id)] or "котов не записано"
+        from core import cats_gate
+        return [c["name"] for c in cats_gate.gateway().list_cats(user_id)] or "котов не записано"
     return await _search(user_id, about=name, topic=shelf or None)
 
 
@@ -81,9 +81,10 @@ async def _limits(user_id: str, shelf: str, about: str, query: str) -> Any:
     if about.lower() in SELF:
         data = memory_bootstrap.build(user_id, scope())
         return [f["text"] for b in data["restrictions"] for f in b["facts"]] or "запретов не записано"
-    from core.repos import pg_cats_repo, pg_people_repo
+    from core import cats_gate
+    from core.repos import pg_people_repo
     people, offered = pg_people_repo.resolve_mention(user_id, about)
-    cats = pg_cats_repo.resolve_cat(user_id, [about])
+    cats = cats_gate.gateway().resolve_cat(user_id, [about])
     subjects = [("person", p) for p in people or ([] if cats else offered)] + [("cat", c) for c in cats]
     return [{"card": who["id"], "name": who["name"],
              "facts": _bans(user_id, memory_shelf.Subject(kind, who["id"]))}

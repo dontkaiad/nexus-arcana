@@ -21,7 +21,7 @@ Food and dislikes, health (weights, visits, medicines), care for a sitter.
 ## How to look
 
 - The agent of the bot: `look` place=cats (about).
-- Code: `core/repos/pg_cats_repo.py:list_cats`, `core/repos/pg_cats_repo.py:resolve_cat`.
+- Code: `core/cats_gate/__init__.py:gateway`, `core/repos/pg_cats_repo.py:resolve_cat`.
 
 ```sql
 SELECT c.name, w.weighed_on, w.grams FROM cats c JOIN cat_weights w ON w.cat_id = c.id
@@ -33,6 +33,7 @@ WHERE c.user_id = :owner ORDER BY w.weighed_on DESC LIMIT 20
 - «Does not eat» is a ban on food although its kind is a dislike (`core/memory_map.py`).
 - A sitter sees only rows marked visible: `sitter_visible`, `sitter_hidden`.
 - Examples in the repo use only the invented names Тучка, Пончик, Рыжик.
+- The rest of Nexus reaches the cats only through `core/cats_gate` (a test fails otherwise): they are going to move out.
 
 ## Full spec (only to change the model)
 

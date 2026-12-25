@@ -255,8 +255,8 @@ async def _parse_fact(text: str, cat_names: Optional[List[str]] = None, health=N
     try:
         extra = ""
         if health:
-            from core import cat_health_chat
-            extra = cat_health_chat.prompt_block(health)
+            from core import cats_gate
+            extra = cats_gate.gateway().health_prompt(health)
         if block:
             from core import cat_blocks
             extra += cat_blocks.prompt_block()
@@ -544,8 +544,8 @@ def _self_person(user_id: str) -> Optional[dict]:
 def _cat_names(user_id: str) -> List[str]:
     """Имена и клички котов владельца для промпта parse. Любой сбой (нет таблицы, БД) — пусто, парс идёт как раньше."""
     try:
-        from core.repos import pg_cats_repo
-        return pg_cats_repo.cat_names(user_id)
+        from core import cats_gate
+        return cats_gate.gateway().cat_names(user_id)
     except Exception:
         logger.warning("cat names for parse prompt failed, parsing without them", exc_info=True)
         return []
@@ -553,8 +553,8 @@ def _cat_names(user_id: str) -> List[str]:
 
 def _resolve_cats(user_id: str, mention: str) -> List[dict]:
     try:
-        from core.repos import pg_cats_repo
-        return pg_cats_repo.resolve_cat(user_id, [mention])
+        from core import cats_gate
+        return cats_gate.gateway().resolve_cat(user_id, [mention])
     except Exception:
         logger.warning("cat resolve for memory save failed, saving as plain fact", exc_info=True)
         return []
@@ -708,8 +708,8 @@ async def parse_and_store(text: str, user_id: str, bot_label: str, owner_tg: Opt
     want_health = False
     today = None
     if owner_tg is not None and cat_names:
-        from core import cat_health_chat
-        want_health = cat_health_chat.wants_health(text, cat_names)
+        from core import cats_gate
+        want_health = cats_gate.gateway().wants_health(text, cat_names)
         if want_health:
             today = await _health_today(owner_tg)
     from core import cat_blocks
@@ -935,14 +935,14 @@ async def parse_and_store(text: str, user_id: str, bot_label: str, owner_tg: Opt
 async def _store_cat_health(text: str, user_id: str, owner_tg: int, raw: dict, today, fact: str, category: str, связь: str, ключ: str) -> Optional[dict]:
     """Ключ «здоровье» → таблицы здоровья + задача-напоминание. None — не вышло или не уверены: сообщение пойдёт обычным фактом, как раньше."""
     try:
-        from core import cat_health_chat
-        item = cat_health_chat.validate(raw, today, text)
+        from core import cats_gate
+        item = cats_gate.gateway().validate_health(raw, today, text)
         if item is None:
             return None
         found = await asyncio.to_thread(_resolve_cats, user_id, item.cat_name)
         if len(found) != 1:
             return None                                      # нет такого кота или тёзки: без догадок
-        res = await cat_health_chat.store(owner_tg, user_id, found[0], item, today)
+        res = await cats_gate.gateway().store_health(owner_tg, user_id, found[0], item, today)
         return {"kind": "cat_health", "fact": fact, "category": category, "key": ключ, "memory_id": None, "was_updated": False,
                 "debt_name": "", "link": связь, "cat_id": found[0]["id"], "cat_unknown": None, "health": res}
     except Exception:
