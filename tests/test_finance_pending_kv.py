@@ -1,10 +1,12 @@
 """tests/test_finance_pending_kv.py — #208: финансовые pending-диалоги на
 core.pending_kv (переживают рестарт), плюс починка кастомного лимита.
 """
+import nexus.handlers.finance  # noqa: F401 — first: it imports its parts
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from nexus.handlers import finance_windfall
+from nexus.handlers import finance_money
 
 
 @pytest.fixture(autouse=True)
@@ -93,7 +95,7 @@ async def test_overpaid_notify_then_cushion():
     import nexus.handlers.finance as fin
 
     msg = _msg("x")
-    await fin._notify_overpaid(msg, 1500.0, "u")
+    await finance_money._notify_overpaid(msg, 1500.0, "u")
     put = msg.answer.await_args.kwargs["reply_markup"].inline_keyboard[0][0].callback_data
     fake_cushion = MagicMock()
     fake_cushion.add_to_balance = AsyncMock(return_value=12000.0)

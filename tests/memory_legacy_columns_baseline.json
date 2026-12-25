@@ -502,7 +502,10 @@
   "scope": 1
  },
  "nexus/handlers/finance.py": {
-  "category": 69
+  "category": 25
+ },
+ "nexus/handlers/finance_money.py": {
+  "category": 7
  },
  "nexus/handlers/lists.py": {
   "category": 70

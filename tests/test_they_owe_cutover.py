@@ -60,7 +60,7 @@ def _make_msg(text: str):
 @pytest.mark.asyncio
 async def test_save_they_owe_calls_upsert():
     import core.repos.pg_debts_repo as drmod
-    from nexus.handlers.finance import handle_they_owe_command
+    from nexus.handlers.finance_money import handle_they_owe_command
 
     msg = _make_msg("дала Нюше 5к до июня")
     with patch.object(drmod._repo, "upsert", new_callable=AsyncMock) as mock_upsert:
@@ -81,7 +81,7 @@ async def test_save_they_owe_calls_upsert():
 @pytest.mark.asyncio
 async def test_return_partial_calls_reduce_amount():
     import core.repos.pg_debts_repo as drmod
-    from nexus.handlers.finance import handle_they_owe_command
+    from nexus.handlers.finance_money import handle_they_owe_command
 
     msg = _make_msg("Нюша вернула 2к")
     with patch.object(drmod._repo, "reduce_amount",
@@ -103,7 +103,7 @@ async def test_return_partial_calls_reduce_amount():
 @pytest.mark.asyncio
 async def test_return_full_calls_deactivate():
     import core.repos.pg_debts_repo as drmod
-    from nexus.handlers.finance import handle_they_owe_command
+    from nexus.handlers.finance_money import handle_they_owe_command
 
     msg = _make_msg("Нюша вернула долг")
     with patch.object(drmod._repo, "deactivate",
@@ -121,7 +121,7 @@ async def test_return_full_calls_deactivate():
 async def test_view_they_owe_list():
     import core.repos.pg_debts_repo as drmod
     from core.repos.pg_debts_repo import Debt
-    from nexus.handlers.finance import handle_they_owe_command
+    from nexus.handlers.finance_money import handle_they_owe_command
 
     fake = [
         Debt(id="1", user_id="uid1", name="Нюша", kind="they_owe",
@@ -207,7 +207,7 @@ def test_guard_single_char_pronoun_not_matched_by_classifier():
 async def test_guard_pronoun_name_no_db_write():
     """'мне вернули 2к' → классификатор матчит мне\\s+вернул, но хендлер не пишет в БД."""
     import core.repos.pg_debts_repo as drmod
-    from nexus.handlers.finance import handle_they_owe_command
+    from nexus.handlers.finance_money import handle_they_owe_command
 
     msg = _make_msg("мне вернули 2к")
     with patch.object(drmod._repo, "reduce_amount", new_callable=AsyncMock) as mock_reduce:
@@ -228,7 +228,7 @@ async def test_save_they_owe_visible_in_list_active_invisible_in_budget():
     """дала → list_active(they_owe) видит; load_budget_data НЕ видит (kind='i_owe' хардкод)."""
     import core.repos.pg_debts_repo as drmod
     import core.repos.memory_repo as mrmod
-    from nexus.handlers.finance import _save_they_owe
+    from nexus.handlers.finance_money import _save_they_owe
     from core.repos.pg_debts_repo import PgDebtsRepo
     from core.budget import load_budget_data
 
@@ -255,7 +255,7 @@ async def test_save_they_owe_visible_in_list_active_invisible_in_budget():
 async def test_deactivated_they_owe_visible_in_list_closed():
     """дала → вернула → list_closed(they_owe) видит; list_active пуста."""
     import core.repos.pg_debts_repo as drmod
-    from nexus.handlers.finance import _save_they_owe, _deactivate_they_owe
+    from nexus.handlers.finance_money import _save_they_owe, _deactivate_they_owe
     from core.repos.pg_debts_repo import PgDebtsRepo
 
     eng = _make_engine()

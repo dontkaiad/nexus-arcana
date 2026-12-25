@@ -8,6 +8,7 @@
 """
 from __future__ import annotations
 
+import nexus.handlers.finance  # noqa: F401 — first: it imports its parts
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -15,6 +16,7 @@ import pytest
 from nexus.handlers import finance
 import core.pending_kv as _kv
 from nexus.handlers import finance_windfall
+from nexus.handlers import finance_money
 
 
 @pytest.fixture(autouse=True)
@@ -260,7 +262,7 @@ async def test_windfall_close_debts_button_offers_the_remainder():
         debt_calls.append((name, payment, user_id))
         return (0, 0.0)
 
-    with patch.object(finance, "_partial_debt_payment", AsyncMock(side_effect=fake_partial)), \
+    with patch.object(finance_money, "_partial_debt_payment", AsyncMock(side_effect=fake_partial)), patch.object(finance, "_partial_debt_payment", AsyncMock(side_effect=fake_partial)), \
          patch("core.repos.pg_cushion_repo._repo.add_to_balance",
                AsyncMock(return_value=2_450_000)) as m_cushion:
         call.message.answer = AsyncMock()
