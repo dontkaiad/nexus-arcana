@@ -45,6 +45,11 @@ OPEN = {
     "/feed/nexus/{token}.ics": "calendar feed by a secret token of the owner",
     "/api/booking/request/{token}": "a guest's own request by its secret token",
     "/api/booking/tip": "a text of the booking site, no records",
+    **{p: "what the one who booked does with their own booking: booking_principal + booking.is_requester "
+          "(tests/test_booking_requester.py)"
+       for p in ("/api/booking/mine", "/api/booking/{token}/cancel", "/api/booking/request/{token}/move",
+                 "/api/booking/request/{token}/note", "/api/booking/request/{token}/event.ics")},
+    "/admin": "the old admin page of the booking host: booking_principal, anyone but the owner is sent to /",
     **{f"/api/booking/{p}": "guest booking: booking_principal; its owner side asks for a user record too"
        for p in ("me", "calendar", "public", "slots", "book", "meeting-types")},
     **{p: "the sitter's service token" for p in ("/api/sitter/lists", "/api/sitter/cat-care", "/api/sitter/ask", "/api/care/schedule")},

@@ -21,6 +21,8 @@ from typing import Optional
 
 import sqlalchemy as sa
 
+from core.booking.kinds import DEFAULT_CATEGORY, WORK_CATEGORY
+from core.booking.tables import booking_meeting_type
 from core.booking.repo import (
     Booking, BLOCKING_BOOKING_STATUSES, _set_link_sync, get_booking_by_link, set_booking_status,
 )
@@ -71,6 +73,10 @@ def _link_sync(eng, b: Booking):
     from arcana.repos.works_tables import work_status, works
 
     with eng.begin() as conn:
+        kind = None
+        if b.meeting_type_id:
+            kind = conn.execute(sa.select(booking_meeting_type.c.slug, booking_meeting_type.c.title)
+                                .where(booking_meeting_type.c.id == b.meeting_type_id)).first()
         sid = conn.execute(
             sa.select(work_status.c.id).where(work_status.c.code == "scheduled")
         ).scalar()
@@ -80,10 +86,10 @@ def _link_sync(eng, b: Booking):
             ).scalar()
         row = conn.execute(
             works.insert().values(
-                title=f"🔮 {b.requester_name}",
+                title=f"🔮 {b.requester_name}" + (f": {kind.title.lower()}" if kind and kind.title else ""),
                 status_id=sid,
                 scheduled_at=b.start_at,
-                category="🃏 Расклад",
+                category=WORK_CATEGORY.get(kind.slug if kind else "", DEFAULT_CATEGORY),
                 user_id=uid,
             ).returning(works.c.id)
         ).first()

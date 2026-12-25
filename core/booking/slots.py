@@ -125,6 +125,7 @@ async def free_slots(
     day_to: date,
     now: Optional[datetime] = None,
     engine=None,
+    ignore: tuple = (),
 ) -> List[Slot]:
     if engine is None:
         from core.db import get_engine
@@ -165,6 +166,8 @@ async def free_slots(
     span_start = min(s.start for s, _, _ in candidates) - timedelta(hours=6)
     span_end = max(s.end for s, _, _ in candidates) + timedelta(hours=6)
     busy = await busy_intervals(user_id, span_start, span_end, engine=engine)
+    # a booking being moved does not stand in its own way: `ignore` is (source, ref_id) pairs
+    busy = [iv for iv in busy if (iv.source, iv.ref_id) not in ignore]
 
     free: List[Slot] = []
     seen = set()
@@ -178,3 +181,14 @@ async def free_slots(
             continue
         free.append(s)
     return free
+
+
+def covers(slots: List[Slot], start: datetime, end: datetime) -> bool:
+    """Is [start, end) a free slot, or a chain of free slots one right after another."""
+    reach = {s.start: s.end for s in slots}
+    at = start
+    while at < end:
+        if at not in reach:
+            return False
+        at = reach[at]
+    return True

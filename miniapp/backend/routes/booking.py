@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import html
 import json
 import logging
 from dataclasses import dataclass
@@ -33,8 +34,10 @@ from core.booking.repo import (
 )
 from core.booking.slots import free_slots
 from core.config import config
+from core.mcp_tasks import DailyLimiter
 from miniapp.backend import tg_auth
 from miniapp.backend.auth import current_user_id, verify_init_data
+from miniapp.backend.cats_read_auth import client_ip
 
 logger = logging.getLogger("miniapp.booking")
 
@@ -47,6 +50,34 @@ _CONTEXTS = ("friends", "arcana")
 _UTC = timezone.utc
 
 _owner_uid_cache: Optional[str] = None
+
+ANON_PER_DAY = 5                            # requests and moves without signing in, per address
+_anon: dict = {}
+
+
+def reserve_anon(request: Request) -> DailyLimiter:
+    """A place in the day's limit of this address, or 429. `release()` gives it back if nothing was written."""
+    ip = client_ip(request.client.host if request.client else None, request.headers.get("x-forwarded-for"))
+    if len(_anon) > 1000:
+        for key in [k for k, v in _anon.items() if not v.used()]:
+            del _anon[key]
+    limiter = _anon.setdefault(ip, DailyLimiter(ANON_PER_DAY))
+    wait = limiter.reserve()
+    if wait:
+        raise HTTPException(status_code=429, detail="too many requests today", headers={"Retry-After": str(wait)})
+    return limiter
+
+
+async def meeting_kind(meeting_type_id: Optional[int]) -> str:
+    """The title of the chosen meeting type, "" if there is none."""
+    if not meeting_type_id:
+        return ""
+    rows = await bkrepo.list_meeting_types(await _owner_user_id() or "")
+    return next((m.get("title") or "" for m in rows if m.get("id") == meeting_type_id), "")
+
+
+async def requester_view(b: Booking) -> dict:
+    return {**_booking_view(b), "kind": await meeting_kind(b.meeting_type_id)}
 
 
 async def _owner_user_id() -> Optional[str]:
@@ -308,9 +339,9 @@ class BookBody(BaseModel):
     start: str  # ISO datetime (a slot start)
     hours: float = Field(1.0, gt=0, le=12)
     meeting_type_id: Optional[int] = None
-    requester_name: str = ""
-    requester_contact: str = ""
-    note: str = ""
+    requester_name: str = Field("", max_length=80)
+    requester_contact: str = Field("", max_length=120)
+    note: str = Field("", max_length=500)
 
     @model_validator(mode="after")
     def _friends_need_a_purpose(self) -> "BookBody":
@@ -358,7 +389,7 @@ async def _zarya_dm(tg_id: Optional[int], text: str) -> Optional[bool]:
 
 
 @router.post("/booking/book")
-async def booking_book(body: BookBody, p: Principal = Depends(booking_principal)) -> dict:
+async def booking_book(body: BookBody, request: Request, p: Principal = Depends(booking_principal)) -> dict:
     if body.context not in _CONTEXTS:
         raise HTTPException(status_code=400, detail="bad context")
     if body.context == "friends" and p.role not in ("friend", "admin"):
@@ -376,6 +407,14 @@ async def booking_book(body: BookBody, p: Principal = Depends(booking_principal)
     uid = await _owner_user_id()
     if not uid:
         raise HTTPException(status_code=503, detail="owner not resolved")
+
+    if body.meeting_type_id is not None:
+        types = await bkrepo.list_meeting_types(uid)
+        if not any(m["id"] == body.meeting_type_id and m["context"] == body.context and m.get("active") for m in types):
+            raise HTTPException(status_code=400, detail="bad meeting type")
+    # without signing in there is no chat to answer in: a name and where to answer are asked
+    if not p.tg_id and not (body.requester_name.strip() and body.requester_contact.strip()):
+        raise HTTPException(status_code=422, detail="name and contact are required")
 
     # conflict check — a holding booking is itself counted, so a repeat POST
     # for the same slot will 409 on the second call.
@@ -396,13 +435,19 @@ async def booking_book(body: BookBody, p: Principal = Depends(booking_principal)
     name = override_name or (body.requester_name or "").strip()
     if not name and p.tg_id:
         name = f"tg:{p.tg_id}"
-    b = await create_booking(
-        user_id=uid, context=body.context, start_at=start, end_at=end,
-        status=status, hours=body.hours, meeting_type_id=body.meeting_type_id,
-        requester_tg_id=p.tg_id, requester_name=name or "гость",
-        requester_contact=body.requester_contact.strip(), note=body.note.strip(),
-        source="web",
-    )
+    limiter = None if p.tg_id else reserve_anon(request)
+    try:
+        b = await create_booking(
+            user_id=uid, context=body.context, start_at=start, end_at=end,
+            status=status, hours=body.hours, meeting_type_id=body.meeting_type_id,
+            requester_tg_id=p.tg_id, requester_name=name or "гость",
+            requester_contact=body.requester_contact.strip(), note=body.note.strip(),
+            source="web",
+        )
+    except Exception:
+        if limiter:
+            limiter.release()
+        raise
 
     zarya_dm_sent = None
     if status == "confirmed":
@@ -424,17 +469,11 @@ async def booking_book(body: BookBody, p: Principal = Depends(booking_principal)
         from core.bot_notify import notify_booking_log_background, notify_user
         from core.config import config
         when = start.astimezone(timezone(timedelta(hours=3))).strftime("%d.%m %H:%M")
+        note = f"\n💬 {html.escape(body.note)}" if body.note else ""
         if status == "confirmed":
-            owner_text = (
-                f"⭐ <b>{name}</b> записался · {when} ({body.hours:g}ч)"
-                + (f"\n💬 {body.note}" if body.note else "")
-            )
+            owner_text = f"⭐ <b>{html.escape(name)}</b> записался · {when} ({body.hours:g}ч)" + note
         else:
-            owner_text = (
-                f"🃏 <b>Заявка</b> на эзо-запись · {name} · {when}\n"
-                f"Подтверди: <code>POST /api/booking/requests/{b.id}/confirm</code>"
-                + (f"\n💬 {body.note}" if body.note else "")
-            )
+            owner_text = f"🃏 <b>Заявка</b> на эзо-запись · {html.escape(name or 'гость')} · {when}" + note
         notify_booking_log_background(owner_text)
         # #238: раньше веб-бронь шла ТОЛЬКО в лог-топик — Кай видела запись
         # только в логах, ни разу лично. Теперь дублируем личкой каждому
@@ -452,7 +491,7 @@ async def booking_request_status(token: str) -> dict:
     b = await get_booking(token=token)
     if not b:
         raise HTTPException(status_code=404, detail="not found")
-    return _booking_view(b)
+    return await requester_view(b)
 
 
 @router.get("/booking/history")
@@ -560,7 +599,7 @@ async def _decide(booking_id: int, new_status: str) -> dict:
             elif new_status == "cancelled_by_requester":
                 when_msk = b.start_at.astimezone(timezone(timedelta(hours=3))).strftime("%d.%m %H:%M")
                 for owner in config.allowed_ids:
-                    await _zarya_dm(owner, f"❌ <b>{b.requester_name}</b> отменил(а) бронь · {when_msk} (МСК)")
+                    await _zarya_dm(owner, f"❌ <b>{html.escape(b.requester_name)}</b> отменил(а) бронь · {when_msk} (МСК)")
     except Exception as e:  # noqa: BLE001
         logger.warning("decide link/unlink failed: %s", e)
     try:
@@ -585,26 +624,30 @@ async def booking_decline(booking_id: int, tg_id: int = Depends(current_user_id)
 
 
 @router.get("/booking/mine")
-async def booking_mine(tg_id: int = Depends(current_user_id)) -> dict:
-    """The caller's own upcoming bookings (pending + confirmed), so the web can
-    show a «мои брони» list with a cancel button across sessions."""
-    if not tg_id:
-        return {"bookings": []}
+async def booking_mine(p: Principal = Depends(booking_principal)) -> dict:
+    """The caller's own upcoming bookings (pending + confirmed). Any signed-in account: a friend and a guest
+    have no user record, and what they see is only what was booked from their own telegram account."""
+    if not p.tg_id:
+        raise HTTPException(status_code=401, detail="missing or invalid auth")
     rows = await list_bookings(statuses=("pending", "confirmed"), upcoming_only=True)
-    mine = [b for b in rows if b.requester_tg_id == tg_id]
-    return {"bookings": [_booking_view(b) for b in mine]}
+    return {"bookings": [await requester_view(b) for b in rows if b.requester_tg_id == p.tg_id]}
+
+
+def is_requester(b: Booking, p: Principal) -> bool:
+    """A booking made while signed in is changed by that account; one made without — by whoever holds its token."""
+    return p.tg_id == b.requester_tg_id if b.requester_tg_id else True
 
 
 @router.post("/booking/{token}/cancel")
-async def booking_cancel(token: str, tg_id: int = Depends(current_user_id)) -> dict:
-    """Cancel a booking by its token. The requester (matching tg_id) or the
-    owner may cancel; Zarya's reminder guard no-ops the armed jobs afterwards."""
+async def booking_cancel(token: str, p: Principal = Depends(booking_principal)) -> dict:
+    """Cancel a booking by its token: the requester (`is_requester`) or the owner of the calendar; Zarya's
+    reminder guard no-ops the armed jobs afterwards."""
     b = await get_booking(token=token)
     if not b or b.status not in ("pending", "confirmed"):
         raise HTTPException(status_code=404, detail="not found")
-    is_owner = tg_id in config.allowed_ids and b.user_id in (await _caller_uid(tg_id), "")
-    if not (is_owner or (tg_id and tg_id == b.requester_tg_id)):
-        raise HTTPException(status_code=403, detail="not your booking")
+    is_owner = bool(p.tg_id) and p.tg_id in config.allowed_ids and b.user_id in (await _caller_uid(p.tg_id), "")
+    if not (is_owner or is_requester(b, p)):
+        raise HTTPException(status_code=403 if p.tg_id else 401, detail="not your booking")
     new_status = "cancelled_by_owner" if is_owner else "cancelled_by_requester"
     return await _decide(b.id, new_status)
 

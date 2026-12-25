@@ -130,6 +130,16 @@ def _set_note_sync(engine, booking_id: int, note: str) -> Optional[Booking]:
     return _row_to_booking(row) if row else None
 
 
+def _clear_work_sync(engine, booking_id: int) -> None:
+    with engine.begin() as conn:
+        conn.execute(booking.update().where(booking.c.id == booking_id).values(arcana_work_id=None))
+
+
+async def clear_booking_work(booking_id: int, *, engine=None) -> None:
+    """The practice is asked for anew: its next confirmation makes a new work."""
+    await asyncio.to_thread(_clear_work_sync, engine or _engine(), booking_id)
+
+
 def _get_by_link_sync(
     engine, *, nexus_task_id: Optional[str] = None, arcana_work_id: Optional[str] = None,
 ) -> Optional[Booking]:
