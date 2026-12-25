@@ -198,7 +198,10 @@ file for the full route table):
   required); `POST /booking/request/{token}/move` (a free slot of the same context,
   the length is kept, a practice goes back to `pending` and its work is unlinked);
   `POST /booking/request/{token}/note`; `GET /booking/request/{token}/event.ics`
-  (confirmed only); `POST /booking/{token}/cancel` (requester or owner).
+  (confirmed only); `POST /booking/{token}/cancel` (requester or owner). Moving a
+  `friends` booking also needs the role that books one. `GET /booking/request/{token}`
+  says `can_change` for this visitor. How to answer a requester (`contact`) is in the
+  owner's lists and private messages only.
 - **History/reschedule** (#220/B7): `GET /booking/history` (any status, last
   50, newest first); `POST /booking/{booking_id}/reschedule` (conflict-checked
   against `busy_intervals` excluding the booking's own id, then

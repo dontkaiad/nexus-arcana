@@ -69,7 +69,8 @@ h2{margin:0;font-family:'Playfair Display',Georgia,serif;font-weight:600;line-he
 input[type=text]{flex:1;min-width:0;width:100%;min-height:48px;box-sizing:border-box;border:1px solid var(--mute);border-radius:12px;background:transparent;color:var(--ink);padding:0 14px;font:inherit}
 .go{flex:1 0 150px;min-height:48px;border:0;border-radius:12px;background:var(--pick);color:var(--onpick);font-weight:600;font-size:17px;padding:0 22px;display:flex;align-items:center;justify-content:center;text-decoration:none}
 a.go{color:var(--onpick)}a.go:hover{color:var(--onpick)}
-#panel>.go,#form>.go{flex:none}
+#panel>.go,#form>.go,.taken>.go{flex:none}
+.acts[hidden]{display:none}
 .acts .go{font-size:16px;padding:0 8px}
 .ghost{min-height:48px;border:1px solid var(--mute);border-radius:12px;background:transparent;color:var(--ink);font-weight:600}
 button:disabled.go,button:disabled.ghost{opacity:.6;cursor:default}
@@ -132,7 +133,6 @@ const MON = ['Январь','Февраль','Март','Апрель','Май',
 const MOF = ['января','февраля','марта','апреля','мая','июня','июля','августа','сентября','октября','ноября','декабря'];
 const WD = ['Воскресенье','Понедельник','Вторник','Среда','Четверг','Пятница','Суббота'];
 const WD_SHORT = ['вс','пн','вт','ср','чт','пт','сб'];
-const PRACTICES = ['Расклад','Ритуал','Чистка','Другое'];
 const KEYS = "zarya_keys";                       // tokens of bookings made in this browser
 const BOW = {
   friends: 'M85 5L97.250 39.440L130.200 23.800L113.560 56.750L149 70L113.560 81.250L130.200 114.200L97.250 98.560L85 133L72.750 98.560L39.800 114.200L56.440 81.250L21 69L56.440 56.750L39.800 23.800L72.750 39.440ZM85 49A20 20 0 1 0 85 89A20 20 0 1 0 85 49Z',
@@ -208,7 +208,10 @@ async function refresh() {
   st.loading = true; st.offline = false; render();
   try {
     await loadSlots();
-    if (st.ctx === "arcana" && !st.types.length) st.types = (await api("/meeting-types?context=arcana")).types;
+    if (st.ctx === "arcana") {
+      st.types = (await api("/meeting-types?context=arcana")).types;
+      if (!st.types.some((t) => t.title === st.practice)) st.practice = st.types[0]?.title || "";
+    }
   } catch { st.offline = true; }
   st.loading = false; render();
 }
@@ -244,6 +247,7 @@ function loadPoses() {
 const chip = (key, label, on, extra = "") => `<button type="button" class="chip ${extra}" data-do="${key}" aria-pressed="${on}">${esc(label)}</button>`;
 const arrow = (d) => `<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="${d}"/></svg>`;
 const keyIcon = '<svg aria-hidden="true" width="24" height="11" viewBox="0 0 24 11" fill="none" stroke-width="1.8" stroke-linecap="round"><circle cx="5" cy="5" r="3.6"/><path d="M9 5H22M22 5V9.500M18 5V8.500"/></svg>';
+const signIn = () => `<a class="go" href="https://login.heylark.dev/?next=${encodeURIComponent(location.href)}">Войти через Telegram</a>`;
 const field = (id, label, value, extra = "", hint = label) => `<label><span class="sr">${esc(label)}</span><input type="text" id="${id}" data-k="${id}" value="${esc(value)}" placeholder="${esc(hint)}" ${extra}></label>`;
 
 function calendar() {
@@ -270,7 +274,7 @@ function choosing() {
     : `<div class="tabs" role="group" aria-label="Зачем идёшь">${[["friends", "Встреча"], ["arcana", "Практика"]].map(([id, name]) =>
       `<button type="button" data-do="kind:${id}" aria-pressed="${st.ctx === id}">${name}</button>`).join("")}</div>`;
   if (needsGrant()) {
-    if (!st.me.tg_id) out += `<a class="go" href="https://login.heylark.dev/?next=${encodeURIComponent(location.href)}">Войти через Telegram</a>`;
+    if (!st.me.tg_id) out += signIn();
     return out + calendar();
   }
   out += calendar();
@@ -282,7 +286,7 @@ function choosing() {
       const fits = [1, 2, 3, 4].filter((h) => h === 1 || covers(st.slot, h));
       out += `<div class="row" role="group" aria-label="На сколько часов">${fits.map((h) => chip("hours:" + h, h + " ч", st.hours === h)).join("")}</div>`;
     }
-    if (st.slot && !meet && !st.moving) out += `<div class="row" role="group" aria-label="Что за практика">${PRACTICES.map((p) => chip("practice:" + p, p, st.practice === p, "round")).join("")}</div>`;
+    if (st.slot && !meet && !st.moving) out += `<div class="row" role="group" aria-label="Что за практика">${st.types.map((t) => chip("practice:" + t.title, t.title, st.practice === t.title, "round")).join("")}</div>`;
     if (st.slot && st.moving) out += `<div class="ask"><button type="submit" class="go" data-k="go" ${st.busy ? "disabled" : ""}>Перенести</button></div>`;
     else if (st.slot) {
       const ask = meet ? "О чём встреча" : "С чем идёшь";
@@ -305,13 +309,15 @@ function theKey() {
   const kind = meet ? "Встреча" : !b.kind || b.kind === "Другое" ? "Практика" : b.kind;
   const ask = (meet ? "О чём встреча" : "С чем идёшь") + ", можно поменять в любой момент";
   const others = st.mine.filter((x) => x.token !== b.token);
+  const mine = b.can_change !== false;
   return `<div class="taken"><div class="keybox"><svg class="drop" role="img" opacity="${sure ? 1 : 0.5}" aria-label="Твой ключ, зубцы сложены из даты и времени" viewBox="0 0 480 170">
     <g fill="#e2a03f"><path fill-rule="evenodd" d="${BOW[b.context]}"/><rect x="140" y="58" width="16" height="22" rx="4"/><rect x="160" y="55" width="10" height="28" rx="4"/><rect x="150" y="62" width="306" height="14" rx="7"/>${teeth}</g>
     <rect x="172" y="64" width="276" height="3" rx="1.500" fill="#fbdc9a"/></svg></div>
     <div style="display:flex;flex-direction:column;gap:6px"><h2 class="when">${esc(dayName(d))}</h2>
     <p style="font-size:19px">${esc(kind)}, ${clock(b.start)} по Москве${b.hours > 1 ? ", " + b.hours + " ч" : ""}${sure ? "" : ", ждём ответа Кай"}</p></div>
-    <label class="edit">${ask}<input type="text" id="topic" data-k="topic" value="${esc(b.note)}" placeholder="Пока без темы" maxlength="500"></label>
-    <div class="acts">${sure ? `<a class="go" href="${API}/request/${encodeURIComponent(b.token)}/event.ics">В календарь</a>` : ""}
+    <label class="edit">${ask}<input type="text" id="topic" data-k="topic" value="${esc(b.note)}" placeholder="Пока без темы" maxlength="500" ${mine ? "" : "readonly"}></label>
+    ${mine ? "" : `<p class="note">Вход закончился. Войди ещё раз, чтобы перенести или вернуть ключ.</p>${signIn()}`}
+    <div class="acts" ${mine ? "" : "hidden"}>${sure ? `<a class="go" href="${API}/request/${encodeURIComponent(b.token)}/event.ics">В календарь</a>` : ""}
     <button type="button" class="ghost" data-do="move">Перенести</button>
     <button type="button" class="ghost" data-do="give-back">${st.sure ? "Точно вернуть?" : "Вернуть ключ"}</button></div>
     ${st.nudge ? `<p class="note">Не смогла написать тебе в Telegram: открой <a href="https://t.me/heylark_booking_bot">@heylark_booking_bot</a> и нажми /start.</p>` : ""}
@@ -356,7 +362,8 @@ async function failed(e) {
     st.slot = null;
     try { await loadSlots(); } catch {}
     st.words = "Этот час только что заняли. Выбери другой.";
-  } else if (e.status === 429) st.words = "На сегодня хватит заявок. Загляни завтра.";
+  } else if (e.status === 401) st.words = "Вход закончился. Войди ещё раз.";
+  else if (e.status === 429) st.words = "На сегодня хватит заявок. Загляни завтра.";
   else st.words = "Не достучалась. Проверь сеть и попробуй ещё раз.";
 }
 

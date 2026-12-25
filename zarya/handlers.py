@@ -852,8 +852,9 @@ async def cmd_requests(msg: Message, role: str = "guest") -> None:
             InlineKeyboardButton(text="❌ Отклонить", callback_data=f"z:no:{b.id}"),
         ]])
         await msg.answer(
-            f"🃏 #{b.id} · <b>{b.requester_name}</b> · {slot_label(b.start_at, hours=b.hours or 1)}"
-            + (f"\n💬 {b.note}" if b.note else ""),
+            f"🃏 #{b.id} · <b>{html.escape(b.requester_name or '')}</b> · {slot_label(b.start_at, hours=b.hours or 1)}"
+            + (f"\n💬 {html.escape(b.note)}" if b.note else "")
+            + (f"\n✉️ {html.escape(b.requester_contact)}" if b.requester_contact else ""),
             reply_markup=kb,
         )
 

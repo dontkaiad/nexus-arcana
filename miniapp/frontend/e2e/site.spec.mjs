@@ -26,7 +26,7 @@ function slots(ctx) {
 const booked = (token, context, start, note, status = 'confirmed', more = {}) => ({ id: 1, token, status, context, note, hours: 1, kind: '',
   start: new Date(start).toISOString(), end: new Date(new Date(start).getTime() + 3600e3).toISOString(), requester_name: 'Тучка', ...more })
 
-async function open(page, { role = 'guest', tg = null, mine = [], rules = {}, keys = [], motion = false } = {}) {
+async function open(page, { role = 'guest', tg = null, mine = [], rules = {}, keys = [], motion = false, types = ['Расклад', 'Ритуал', 'Чистка', 'Другое'] } = {}) {
   await page.clock.setFixedTime(NOW)
   if (motion) await page.emulateMedia({ reducedMotion: 'no-preference' })
   const db = { mine: structuredClone(mine) }
@@ -53,7 +53,7 @@ async function open(page, { role = 'guest', tg = null, mine = [], rules = {}, ke
     if (rule) return route.fulfill({ status: rule, json: {} })
     if (api === '/me') return json({ role, tg_id: tg })
     if (api === '/slots') return json({ slots: slots(url.searchParams.get('context')) })
-    if (api === '/meeting-types') return json({ types: ['Расклад', 'Ритуал', 'Чистка', 'Другое'].map((title, i) => ({ id: 31 + i, title, context: 'arcana' })) })
+    if (api === '/meeting-types') return json({ types: types.map((title, i) => ({ id: 31 + i, title, context: 'arcana' })) })
     if (api === '/mine') return json({ bookings: db.mine })
     if (api === '/book') {
       const made = booked(`tok-${db.mine.length + 1}`, body.context, body.start, body.note, body.context === 'friends' ? 'confirmed' : 'pending', { hours: body.hours })
@@ -224,6 +224,21 @@ test('a slot just taken and a lost network are said, the words stay', async ({ p
   await expect(say(page)).toContainText('Не достучалась')
   await expect(button(page, 'Попробовать ещё раз')).toBeVisible()
   await shot(page, info, 'offline')
+})
+
+test('the kinds offered are the ones switched on', async ({ page }) => {
+  await open(page, { types: ['Расклад', 'Другое'] })
+  await january(page)
+  await dayOf(page, 8).click()
+  await button(page, '21:00').click()
+  await expect(page.getByRole('group', { name: 'Что за практика' }).getByRole('button')).toHaveText(['Расклад', 'Другое'])
+})
+
+test('a sign-in that ran out: the key is shown, its actions ask to sign in', async ({ page }) => {
+  await open(page, { keys: ['a'], mine: [booked('a', 'friends', '2027-01-09T15:00:00+03:00', 'Кофе', 'confirmed', { can_change: false })] })
+  await expect(page.getByRole('link', { name: 'Войти через Telegram' })).toBeVisible()
+  await expect(button(page, 'Вернуть ключ')).toBeHidden()
+  await expect(page.getByLabel(/можно поменять/)).toHaveAttribute('readonly', '')
 })
 
 test('the owner sees what a guest sees and one link to «Запись»', async ({ page }) => {

@@ -377,6 +377,11 @@ def _booking_view(b: Booking, *, zarya_dm_sent: Optional[bool] = None) -> dict:
     return v
 
 
+def _owner_view(b: Booking) -> dict:
+    """The owner's lists also say how to answer and which meeting type was chosen; a guest's answers do not."""
+    return {**_booking_view(b), "contact": b.requester_contact, "meeting_type_id": b.meeting_type_id}
+
+
 async def _zarya_dm(tg_id: Optional[int], text: str) -> Optional[bool]:
     if not tg_id:
         return None
@@ -478,8 +483,10 @@ async def booking_book(body: BookBody, request: Request, p: Principal = Depends(
         # #238: раньше веб-бронь шла ТОЛЬКО в лог-топик — Кай видела запись
         # только в логах, ни разу лично. Теперь дублируем личкой каждому
         # owner tg_id, как это уже делает бот-флоу Зари (_notify_owner).
+        contact = (body.requester_contact or "").strip()
+        dm = owner_text + (f"\n✉️ {html.escape(contact)}" if contact else "")   # the log topic gets no contact
         for owner in config.allowed_ids:
-            await notify_user(owner, owner_text, bot="zarya")
+            await notify_user(owner, dm, bot="zarya")
     except Exception as e:
         logger.warning("booking notify failed: %s", e)
 
@@ -487,11 +494,11 @@ async def booking_book(body: BookBody, request: Request, p: Principal = Depends(
 
 
 @router.get("/booking/request/{token}")
-async def booking_request_status(token: str) -> dict:
+async def booking_request_status(token: str, p: Principal = Depends(booking_principal)) -> dict:
     b = await get_booking(token=token)
     if not b:
         raise HTTPException(status_code=404, detail="not found")
-    return await requester_view(b)
+    return {**await requester_view(b), "can_change": is_requester(b, p)}
 
 
 @router.get("/booking/history")
@@ -499,7 +506,7 @@ async def booking_history(tg_id: int = Depends(current_user_id)) -> dict:
     """#220 (B7): admin — история броней, любой статус, прошлые и будущие."""
     items = await list_bookings(await _caller_uid(tg_id), statuses=None, upcoming_only=False)
     items.sort(key=lambda b: b.start_at, reverse=True)
-    return {"bookings": [_booking_view(b) for b in items[:50]]}
+    return {"bookings": [_owner_view(b) for b in items[:50]]}
 
 
 class RescheduleBody(BaseModel):
@@ -555,7 +562,7 @@ async def booking_requests(
     statuses = {"open": ("pending", "confirmed"), "pending": ("pending",),
                "all": None}.get(status, ("pending", "confirmed"))
     items = await list_bookings(uid, statuses=statuses, upcoming_only=True)
-    return {"requests": [_booking_view(b) for b in items]}
+    return {"requests": [_owner_view(b) for b in items]}
 
 
 async def _caller_uid(tg_id: int) -> str:
@@ -748,7 +755,7 @@ async def mt_list(context: str = Query(""), p: Principal = Depends(booking_princ
     if context:
         items = [m for m in items if m.get("context") == context]
     if p.role not in ("admin",):
-        items = [m for m in items if m.get("active")]
+        items = [{k: v for k, v in m.items() if k != "user_id"} for m in items if m.get("active")]
     return {"types": items}
 
 

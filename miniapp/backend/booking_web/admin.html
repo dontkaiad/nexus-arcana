@@ -720,6 +720,7 @@ async function reqBox(){try{
   el.innerHTML = p.length ? p.map(r=>`<div class="item">
     <div class="top"><b>${r.requester_name}</b><span class="muted">${mskDateTime(r.start)}</span></div>
     ${r.note?`<div class="muted">${r.note}</div>`:""}
+    ${r.contact?`<div class="muted">✉️ ${r.contact}</div>`:""}
     <div class="top" style="margin-top:.4rem"><button class="primary mini" data-ok="${r.id}">✅ да</button>
       <button class="mini" data-no="${r.id}">❌ нет</button></div></div>`).join("")
     : `<div class="empty">Заявок нет</div>`;
@@ -849,6 +850,7 @@ async function histBox(){const el=$("#histBox");try{
   el.innerHTML = d.bookings.length ? d.bookings.map(b=>`<div class="item">
     <div class="top"><b>${b.requester_name}</b><span class="muted">${mskDateTime(b.start)} · ${STATUS_RU[b.status]||b.status}</span></div>
     ${b.note?`<div class="muted">${b.note}</div>`:""}
+    ${b.contact?`<div class="muted">✉️ ${b.contact}</div>`:""}
     <div class="top" style="margin-top:.4rem">
       <button class="mini" data-resched="${b.id}">🔄 перенести</button>
     </div>

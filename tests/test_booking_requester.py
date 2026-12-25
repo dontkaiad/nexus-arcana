@@ -210,3 +210,31 @@ def test_the_old_admin_is_for_the_owner_only():
     finally:
         app.dependency_overrides.pop(bk.booking_principal, None)
     assert page.status_code == 200 and "safe(await r.json())" in page.text
+
+
+def test_the_owner_learns_how_to_answer_a_guest_and_the_log_does_not(env):
+    logged = []
+    as_, said = env
+    with patch("core.bot_notify.notify_booking_log_background", logged.append):
+        made = book(as_(), "arcana", requester_contact="@tuchka_example <i>")
+    assert made.status_code == 200
+    assert any("@tuchka_example &lt;i&gt;" in c.args[1] for c in said.await_args_list)
+    assert logged and not any("tuchka_example" in text for text in logged)
+    assert "contact" not in as_().get(f"/api/booking/request/{made.json()['token']}").json()
+
+
+def test_a_friend_without_access_no_longer_moves_a_meeting(env):
+    as_, _ = env
+    token = book(as_(FRIEND_TG, "friend")).json()["token"]
+    assert as_(FRIEND_TG, "guest").post(f"/api/booking/request/{token}/move", json={"start": at(17)}).status_code == 403
+    assert as_(FRIEND_TG, "guest").post(f"/api/booking/{token}/cancel").status_code == 200
+
+
+def test_the_status_says_who_may_change_it_and_a_guest_sees_no_owner_id(env):
+    as_, _ = env
+    token = book(as_(FRIEND_TG, "friend")).json()["token"]
+    assert as_().get(f"/api/booking/request/{token}").json()["can_change"] is False
+    assert as_(FRIEND_TG, "friend").get(f"/api/booking/request/{token}").json()["can_change"] is True
+    kinds()
+    types = as_().get("/api/booking/meeting-types?context=arcana").json()["types"]
+    assert types and not any("user_id" in t for t in types)

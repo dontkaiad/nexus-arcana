@@ -52,6 +52,8 @@ async def booking_move(token: str, body: MoveBody, request: Request,
                        p: bk.Principal = Depends(bk.booking_principal)) -> dict:
     """To a free slot of the same context, the length kept. A practice waits for the owner's yes again."""
     b = await _mine(token, p)
+    if b.context == "friends" and p.role not in ("admin", "friend"):
+        raise HTTPException(status_code=403, detail="friends only")
     try:
         start = bk._parse_dt(body.start)
     except ValueError:
