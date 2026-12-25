@@ -21,6 +21,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from nexus.handlers import finance_money
+from nexus.handlers import finance_budget_setup
 
 
 def test_budget_db_lives_in_data_dir():
@@ -28,7 +29,7 @@ def test_budget_db_lives_in_data_dir():
     иначе pending теряется при каждом пересоздании контейнера."""
     import os
     from nexus.handlers import finance
-    parts = os.path.normpath(finance._BUDGET_DB).split(os.sep)
+    parts = os.path.normpath(finance_budget_setup._BUDGET_DB).split(os.sep)
     assert parts[-2] == "data"
     assert parts[-1] == "pending_budget.db"
 
@@ -38,7 +39,7 @@ def tmp_budget_db(tmp_path, monkeypatch):
     """Изолированная SQLite для пакета тестов — без касания продовой ../pending_budget.db."""
     from nexus.handlers import finance
     db_path = tmp_path / "test_pending_budget.db"
-    monkeypatch.setattr(finance, "_BUDGET_DB", str(db_path))
+    monkeypatch.setattr(finance_budget_setup, "_BUDGET_DB", str(db_path))
     yield db_path
 
 
@@ -47,7 +48,7 @@ def _seed_state(uid: int, data: dict, ts: float | None = None) -> None:
     from nexus.handlers import finance
     if ts is None:
         ts = time.time()
-    con = sqlite3.connect(finance._BUDGET_DB)
+    con = sqlite3.connect(finance_budget_setup._BUDGET_DB)
     con.execute(
         "CREATE TABLE IF NOT EXISTS budget_pending "
         "(uid INTEGER PRIMARY KEY, data TEXT, ts REAL)"
@@ -73,33 +74,33 @@ def _make_message(uid: int, text: str) -> MagicMock:
 
 
 def test_other_domain_lists_buy_with_group():
-    from nexus.handlers.finance import _is_other_domain_command
+    from nexus.handlers.finance_budget_setup import _is_other_domain_command
     assert _is_other_domain_command("добавь в косметичка: тушь 800р, крем 1.5к")
 
 
 def test_other_domain_simple_kupi():
-    from nexus.handlers.finance import _is_other_domain_command
+    from nexus.handlers.finance_budget_setup import _is_other_domain_command
     assert _is_other_domain_command("купи молоко")
 
 
 def test_other_domain_memory_save():
-    from nexus.handlers.finance import _is_other_domain_command
+    from nexus.handlers.finance_budget_setup import _is_other_domain_command
     assert _is_other_domain_command("запомни что Нюша любит чай")
 
 
 def test_other_domain_list_done():
-    from nexus.handlers.finance import _is_other_domain_command
+    from nexus.handlers.finance_budget_setup import _is_other_domain_command
     assert _is_other_domain_command("купила молоко 89р")
 
 
 def test_other_domain_list_sum():
-    from nexus.handlers.finance import _is_other_domain_command
+    from nexus.handlers.finance_budget_setup import _is_other_domain_command
     assert _is_other_domain_command("сумма косметичка")
 
 
 def test_other_domain_task_word_prefix():
     """issue #90: «задача …» — явная команда задач, не корректировка бюджета."""
-    from nexus.handlers.finance import _is_other_domain_command
+    from nexus.handlers.finance_budget_setup import _is_other_domain_command
     assert _is_other_domain_command("задача проверить интернет напоминание на 3 июля 13 часов")
     assert _is_other_domain_command("задачу поставь на завтра")
     assert _is_other_domain_command("задачи на сегодня")
@@ -107,7 +108,7 @@ def test_other_domain_task_word_prefix():
 
 def test_other_domain_remind_forms():
     """issue #90: формы «напомни/напоминалку/напоминание» в начале текста."""
-    from nexus.handlers.finance import _is_other_domain_command
+    from nexus.handlers.finance_budget_setup import _is_other_domain_command
     assert _is_other_domain_command("напомни в 15 позвонить")
     assert _is_other_domain_command("напомнить завтра про коммуналку")
     assert _is_other_domain_command("напоминалку на пятницу")
@@ -116,7 +117,7 @@ def test_other_domain_remind_forms():
 
 def test_not_other_domain_real_correction():
     """«добавь 5к на еду» — это корректировка плана, не команда другого домена."""
-    from nexus.handlers.finance import _is_other_domain_command
+    from nexus.handlers.finance_budget_setup import _is_other_domain_command
     # «добавь N на X» без «в покупки/в [группа]:» — это про деньги
     assert not _is_other_domain_command("добавь 5к на еду")
     assert not _is_other_domain_command("обновить лимит привычки")
@@ -130,7 +131,7 @@ def test_not_other_domain_real_correction():
 @pytest.mark.asyncio
 async def test_intercept_bypass_on_list_buy_with_group(tmp_budget_db):
     """has_plan + «добавь в [группа]: …» → handle_budget_setup_text возвращает False."""
-    from nexus.handlers.finance import handle_budget_setup_text
+    from nexus.handlers.finance_budget_setup import handle_budget_setup_text
 
     uid = 999_001
     _seed_state(uid, {
@@ -152,7 +153,7 @@ async def test_intercept_bypass_on_list_buy_with_group(tmp_budget_db):
 
 @pytest.mark.asyncio
 async def test_intercept_bypass_on_kupi(tmp_budget_db):
-    from nexus.handlers.finance import handle_budget_setup_text
+    from nexus.handlers.finance_budget_setup import handle_budget_setup_text
 
     uid = 999_002
     _seed_state(uid, {
@@ -173,7 +174,7 @@ async def test_intercept_bypass_on_kupi(tmp_budget_db):
 
 @pytest.mark.asyncio
 async def test_intercept_bypass_on_memory(tmp_budget_db):
-    from nexus.handlers.finance import handle_budget_setup_text
+    from nexus.handlers.finance_budget_setup import handle_budget_setup_text
 
     uid = 999_003
     _seed_state(uid, {
@@ -196,7 +197,7 @@ async def test_intercept_bypass_on_memory(tmp_budget_db):
 async def test_intercept_bypass_on_task_with_reminder(tmp_budget_db):
     """issue #90: has_plan + «задача … напоминание …» → НЕ корректировка,
     Sonnet не пересчитывает план."""
-    from nexus.handlers.finance import handle_budget_setup_text
+    from nexus.handlers.finance_budget_setup import handle_budget_setup_text
 
     uid = 999_004
     _seed_state(uid, {
@@ -218,7 +219,7 @@ async def test_intercept_bypass_on_task_with_reminder(tmp_budget_db):
 @pytest.mark.asyncio
 async def test_intercept_keeps_real_correction(tmp_budget_db):
     """has_plan + «добавь 5к на еду» (реальная корректировка) → перехватывает."""
-    from nexus.handlers.finance import handle_budget_setup_text
+    from nexus.handlers.finance_budget_setup import handle_budget_setup_text
 
     uid = 999_004
     _seed_state(uid, {
@@ -256,7 +257,7 @@ def test_ttl_has_plan_expires_at_16min(tmp_budget_db):
     assert result is None, "has_plan должен протухнуть после 15 мин"
 
     # Убедимся что state физически удалён из БД
-    con = sqlite3.connect(finance._BUDGET_DB)
+    con = sqlite3.connect(finance_budget_setup._BUDGET_DB)
     row = con.execute(
         "SELECT 1 FROM budget_pending WHERE uid=?", (uid,)
     ).fetchone()
@@ -327,9 +328,9 @@ async def test_run_budget_analysis_warns_below_tight_warn(tmp_budget_db):
         "income_total": 20000, "fixed_total": 0, "debts_monthly": [], "goals": [],
     }, ensure_ascii=False)
 
-    with patch.object(finance, "_load_budget_data", AsyncMock(return_value=empty_budget)), \
-         patch.object(finance, "_period_spending", AsyncMock(return_value=({}, 0.0))), \
-         patch.object(finance_money, "ask_claude", AsyncMock(return_value=plan_json)), patch.object(finance, "ask_claude", AsyncMock(return_value=plan_json)):
+    with patch.object(finance_budget_setup, "_load_budget_data", AsyncMock(return_value=empty_budget)), patch.object(finance, "_load_budget_data", AsyncMock(return_value=empty_budget)), \
+         patch.object(finance_budget_setup, "_period_spending", AsyncMock(return_value=({}, 0.0))), patch.object(finance, "_period_spending", AsyncMock(return_value=({}, 0.0))), \
+         patch.object(finance_money, "ask_claude", AsyncMock(return_value=plan_json)), patch.object(finance_budget_setup, "ask_claude", AsyncMock(return_value=plan_json)), patch.object(finance, "ask_claude", AsyncMock(return_value=plan_json)):
         await finance._run_budget_analysis(msg, uid)
 
     text = loading.edit_text.call_args.args[0]
@@ -356,9 +357,9 @@ async def test_run_budget_analysis_no_warning_above_tight_warn(tmp_budget_db):
         "income_total": 60000, "fixed_total": 0, "debts_monthly": [], "goals": [],
     }, ensure_ascii=False)
 
-    with patch.object(finance, "_load_budget_data", AsyncMock(return_value=empty_budget)), \
-         patch.object(finance, "_period_spending", AsyncMock(return_value=({}, 0.0))), \
-         patch.object(finance_money, "ask_claude", AsyncMock(return_value=plan_json)), patch.object(finance, "ask_claude", AsyncMock(return_value=plan_json)):
+    with patch.object(finance_budget_setup, "_load_budget_data", AsyncMock(return_value=empty_budget)), patch.object(finance, "_load_budget_data", AsyncMock(return_value=empty_budget)), \
+         patch.object(finance_budget_setup, "_period_spending", AsyncMock(return_value=({}, 0.0))), patch.object(finance, "_period_spending", AsyncMock(return_value=({}, 0.0))), \
+         patch.object(finance_money, "ask_claude", AsyncMock(return_value=plan_json)), patch.object(finance_budget_setup, "ask_claude", AsyncMock(return_value=plan_json)), patch.object(finance, "ask_claude", AsyncMock(return_value=plan_json)):
         await finance._run_budget_analysis(msg, uid)
 
     text = loading.edit_text.call_args.args[0]
@@ -460,7 +461,7 @@ async def test_period_spending_splits_income_and_expense():
 def test_legacy_prompt_template_has_already_spent_placeholders():
     """Регресс: раньше already_spent/savings_from_last_period были только
     в BUDGET_SONNET_SYSTEM, в legacy-промпте про них не было ни слова."""
-    from nexus.handlers.finance import _BUDGET_PARSE_PROMPT_LEGACY
+    from nexus.handlers.finance_budget_setup import _BUDGET_PARSE_PROMPT_LEGACY
 
     assert "{already_spent}" in _BUDGET_PARSE_PROMPT_LEGACY
     assert "{savings_from_last_period}" in _BUDGET_PARSE_PROMPT_LEGACY
@@ -500,10 +501,11 @@ async def test_run_budget_analysis_legacy_branch_passes_already_spent(tmp_budget
             "already_spent": 4500, "savings_from_last_period": 3000,
         }, ensure_ascii=False)
 
-    with patch.object(finance, "_load_budget_data", AsyncMock(return_value=empty_budget)), \
-         patch.object(finance, "_period_spending",
+    with patch.object(finance_budget_setup, "_load_budget_data", AsyncMock(return_value=empty_budget)), patch.object(finance, "_load_budget_data", AsyncMock(return_value=empty_budget)), \
+         patch.object(finance_budget_setup, "_period_spending",
+                      AsyncMock(return_value=({"🍜 Продукты": 4500.0}, 0.0))), patch.object(finance, "_period_spending",
                       AsyncMock(return_value=({"🍜 Продукты": 4500.0}, 0.0))), \
-         patch.object(finance_money, "ask_claude", fake_ask), patch.object(finance, "ask_claude", fake_ask):
+         patch.object(finance_money, "ask_claude", fake_ask), patch.object(finance_budget_setup, "ask_claude", fake_ask), patch.object(finance, "ask_claude", fake_ask):
         await finance._run_budget_analysis(msg, uid)
 
     prompt = prompts[0]  # Фаза 1 — разбор
@@ -541,9 +543,9 @@ async def test_run_budget_analysis_legacy_branch_defaults_to_zero(tmp_budget_db)
             "already_spent": 0, "savings_from_last_period": 0,
         }, ensure_ascii=False)
 
-    with patch.object(finance, "_load_budget_data", AsyncMock(return_value=empty_budget)), \
-         patch.object(finance, "_period_spending", AsyncMock(return_value=({}, 0.0))), \
-         patch.object(finance_money, "ask_claude", fake_ask), patch.object(finance, "ask_claude", fake_ask):
+    with patch.object(finance_budget_setup, "_load_budget_data", AsyncMock(return_value=empty_budget)), patch.object(finance, "_load_budget_data", AsyncMock(return_value=empty_budget)), \
+         patch.object(finance_budget_setup, "_period_spending", AsyncMock(return_value=({}, 0.0))), patch.object(finance, "_period_spending", AsyncMock(return_value=({}, 0.0))), \
+         patch.object(finance_money, "ask_claude", fake_ask), patch.object(finance_budget_setup, "ask_claude", fake_ask), patch.object(finance, "ask_claude", fake_ask):
         await finance._run_budget_analysis(msg, uid)
 
     prompt = prompts[0]  # Фаза 1 — разбор
@@ -579,9 +581,9 @@ async def test_tight_month_no_debt_payment_renders_single_plan(tmp_budget_db):
         "already_spent": 0, "savings_from_last_period": 0,
     }, ensure_ascii=False)
 
-    with patch.object(finance, "_load_budget_data", AsyncMock(return_value=empty_budget)), \
-         patch.object(finance, "_period_spending", AsyncMock(return_value=({}, 0.0))), \
-         patch.object(finance_money, "ask_claude", AsyncMock(return_value=plan_json)), patch.object(finance, "ask_claude", AsyncMock(return_value=plan_json)):
+    with patch.object(finance_budget_setup, "_load_budget_data", AsyncMock(return_value=empty_budget)), patch.object(finance, "_load_budget_data", AsyncMock(return_value=empty_budget)), \
+         patch.object(finance_budget_setup, "_period_spending", AsyncMock(return_value=({}, 0.0))), patch.object(finance, "_period_spending", AsyncMock(return_value=({}, 0.0))), \
+         patch.object(finance_money, "ask_claude", AsyncMock(return_value=plan_json)), patch.object(finance_budget_setup, "ask_claude", AsyncMock(return_value=plan_json)), patch.object(finance, "ask_claude", AsyncMock(return_value=plan_json)):
         await finance._run_budget_analysis(msg, uid)
 
     _, kwargs = loading.edit_text.call_args
@@ -900,7 +902,7 @@ async def test_accept_closes_session_next_message_not_intercepted(tmp_budget_db)
          patch("core.repos.memory_repo._repo.find_by_key_prefixes", AsyncMock(return_value=[])), \
          patch("core.repos.memory_repo._repo.set_active", AsyncMock()), \
          patch("core.repos.pg_debts_repo._repo.upsert", AsyncMock()):
-        await finance.on_budget_accept(call)
+        await finance_budget_setup.on_budget_accept(call)
 
     assert finance._budget_get(uid) is None, "сессия должна закрыться после Принять"
 
@@ -930,6 +932,6 @@ async def test_accept_failure_keeps_session_for_retry(tmp_budget_db):
 
     with patch.object(finance, "_save_budget_plan", AsyncMock(side_effect=RuntimeError("boom"))):
         with pytest.raises(RuntimeError):
-            await finance.on_budget_accept(call)
+            await finance_budget_setup.on_budget_accept(call)
 
     assert finance._budget_get(uid) is not None, "неудачное сохранение не должно терять данные"

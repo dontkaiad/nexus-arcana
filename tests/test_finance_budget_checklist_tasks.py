@@ -17,13 +17,14 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from nexus.handlers import finance_money
+from nexus.handlers import finance_budget_setup
 
 
 def _seed_state(uid: int, data: dict, ts=None) -> None:
     from nexus.handlers import finance
     if ts is None:
         ts = time.time()
-    con = sqlite3.connect(finance._BUDGET_DB)
+    con = sqlite3.connect(finance_budget_setup._BUDGET_DB)
     con.execute(
         "CREATE TABLE IF NOT EXISTS budget_pending "
         "(uid INTEGER PRIMARY KEY, data TEXT, ts REAL)"
@@ -40,7 +41,7 @@ def _seed_state(uid: int, data: dict, ts=None) -> None:
 def tmp_budget_db(tmp_path, monkeypatch):
     from nexus.handlers import finance
     db_path = tmp_path / "test_pending_budget.db"
-    monkeypatch.setattr(finance, "_BUDGET_DB", str(db_path))
+    monkeypatch.setattr(finance_budget_setup, "_BUDGET_DB", str(db_path))
     yield db_path
 
 
