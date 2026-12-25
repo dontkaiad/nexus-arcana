@@ -9,15 +9,12 @@ import Accounts from './Accounts'
 import BulkReview from './BulkReview'
 import SimilarFacts from './SimilarFacts'
 import GiveSheet from './GiveSheet'
-import { EMPTY_FILTER, applyFilter, clampSelection, flatten, idsOf, regroup, regroupByCategory, toggleId } from './bulkFilter'
+import { EMPTY_FILTER, applyFilter, clampSelection, flatten, idsOf, isPast, pastLast, regroup, regroupByCategory, toggleId } from './bulkFilter'
 import { Btn, Chip, Note, Tick, inputStyle, Label } from './parts'
 import {
   addFact, approveAll, approveFact, eraseFact, errText, getPerson, rejectAll, rejectFact, removeAlias, resetAliases, restoreFact, aliasOk, setFactType, reviewPerson, unmergeSimilar, setFactsCategory, giveFacts,
 } from './peopleApi'
 import { STATUS_LABEL, TYPE_CHOICES, fmtBirthday, fs, haptic, plural, primaryColors, redText, statusColor, typeMeta } from './ui'
-
-// Факт, который заменён более новым: он остаётся в карточке как история.
-const isPast = (f) => f.review_status === 'confirmed' && f.is_current === false
 
 // Карточка человека вне режима разбора: правка, ручной факт, склейка, ревью по одному факту.
 // embedded — «Я» внутри раздела Памяти: без шапки/аккаунтов, факты по категориям (смена тапом, «Перенести в категорию…»).
@@ -67,7 +64,7 @@ export default function PersonCard({ s, Sheet, id, onBack, onChanged, onStartRev
   const catChoices = p.category_choices || []
   const byCat = (arr) => (catMode && catFlt !== 'all' ? arr.filter((f) => f.category === catFlt) : arr)
   const filteredFacts = bulkOn ? byCat(applyFilter(allFacts, flt)) : []
-  const shownGroups = bulkOn ? (catMode ? regroupByCategory(filteredFacts.slice(0, SHOW_MAX), catChoices) : regroup(filteredFacts.slice(0, SHOW_MAX))) : p.facts
+  const shownGroups = pastLast(bulkOn ? (catMode ? regroupByCategory(filteredFacts.slice(0, SHOW_MAX), catChoices) : regroup(filteredFacts.slice(0, SHOW_MAX))) : p.facts)
   const visibleIds = idsOf(shownGroups)
   const sel = clampSelection(selected, visibleIds)     // выбор работает внутри текущего фильтра и видимого набора
   const changeFlt = (f) => { setSelected(new Set()); setFlt(f) }

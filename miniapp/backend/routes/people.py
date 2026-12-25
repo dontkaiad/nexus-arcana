@@ -131,8 +131,6 @@ def _group_facts(facts: List[Dict[str, Any]], is_self: bool = False, name: str =
     if is_self:
         for items in by.values():
             items.sort(key=lambda i: (i["last_mention"] or i["message_date"] or ""), reverse=True)
-    for items in by.values():                      # a replaced fact is history: after what is true now
-        items.sort(key=lambda i: i["is_current"] is False)
     order = [t for t in repo.FACT_TYPE_ORDER if t in by] + sorted(t for t in by if t not in repo.FACT_TYPE_ORDER)
     return [{"type": t, "items": by[t]} for t in order]
 
