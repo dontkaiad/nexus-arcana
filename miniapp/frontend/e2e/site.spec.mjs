@@ -57,7 +57,7 @@ async function open(page, { role = 'guest', tg = null, mine = [], rules = {}, ke
     if (api === '/me') return json({ role: db.role, tg_id: tg })
     if (api === '/slots') return json({ slots: slots(url.searchParams.get('context')) })
     if (api === '/meeting-types') return json({ types: types.map((title, i) => ({ id: 31 + i, title, context: 'arcana' })) })
-    if (api === '/mine') return json({ bookings: db.mine })
+    if (api === '/mine') return json({ bookings: db.mine.filter((b) => ['pending', 'confirmed'].includes(b.status)) })
     if (api === '/book') {
       const made = booked(`tok-${db.mine.length + 1}`, body.context, body.start, body.note, body.context === 'friends' ? 'confirmed' : 'pending', { hours: body.hours })
       db.mine.push(made)
@@ -435,4 +435,47 @@ test('the page cannot be pulled past its edge; the crown glows in every pose', a
   await expect(page.locator('[data-pose=give]')).not.toHaveClass(/off/)
   await expect(page.locator('.crown')).toHaveAttribute('src', /zarya-give/)
   expect(await page.locator('.crown').evaluate((el) => !el.closest('[data-pose]'))).toBe(true)
+})
+
+// the page is looked at again: what happens when a tab comes back to the front
+const lookAgain = (page) => page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+
+test('what Kai decides shows up on the open page, without a reload', async ({ page }) => {
+  const { db } = await open(page, { role: 'friend', tg: 555001, mine: [booked('a', 'arcana', '2027-01-09T15:00:00+03:00', '', 'pending', { kind: 'Расклад' })] })
+  await expect(posed(page)).toHaveAttribute('data-pose', 'hush')
+  db.mine[0].status = 'confirmed'
+  await lookAgain(page)
+  await expect(say(page)).toContainText('Держи ключ')
+  await expect(posed(page)).toHaveAttribute('data-pose', 'give')
+  // a page being typed in is left alone
+  const topic = page.locator('#topic')
+  await topic.fill('новые слова')
+  db.mine[0].status = 'cancelled_by_owner'
+  await lookAgain(page)
+  await page.waitForTimeout(300)
+  await expect(topic).toHaveValue('новые слова')
+  await topic.blur()
+  await expect(say(page)).toHaveText('Записала.')
+  await lookAgain(page)
+  await expect(say(page)).toContainText('Кай не сможет в этот раз')
+  await expect(posed(page)).toHaveAttribute('data-pose', 'none')
+  await expect(page.locator('#topic')).toHaveCount(0)
+})
+
+test('by itself too: the page asks every 20 seconds while it holds a key', async ({ page }) => {
+  test.setTimeout(45_000)
+  const { db } = await open(page, { role: 'friend', tg: 555001, mine: [booked('a', 'friends', '2027-01-09T15:00:00+03:00', 'Кофе')] })
+  db.mine[0].status = 'cancelled_by_owner'
+  await expect(say(page)).toContainText('Кай не сможет в этот раз', { timeout: 25_000 })
+})
+
+test('a guest who comes back later is told that Kai called it off; a lost sign-in takes no key away', async ({ page }) => {
+  await open(page, { keys: ['old'], mine: [booked('old', 'arcana', '2027-01-08T21:00:00+03:00', '', 'cancelled_by_owner')] })
+  await expect(say(page)).toContainText('Кай не сможет в этот раз')
+  await page.unrouteAll({ behavior: 'ignoreErrors' })
+  const { db } = await open(page, { role: 'friend', tg: 555001, mine: [booked('a', 'friends', '2027-01-09T15:00:00+03:00', 'Кофе')] })
+  db.out = true
+  await lookAgain(page)
+  await page.waitForTimeout(300)
+  await expect(page.locator('#topic')).toHaveValue('Кофе')
 })

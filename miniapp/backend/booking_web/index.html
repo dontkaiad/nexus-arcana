@@ -154,7 +154,7 @@ const st = {
   mine: [], shown: null,                         // the key on the screen (a booking), or null: choosing
   moving: null,                                  // the booking being moved
   loading: true, offline: false, words: "",      // words: what Zarya says out of the ordinary, until the next choice
-  busy: false, back: false, sure: false, nudge: false,
+  busy: false, back: false, gone: false, sure: false, nudge: false,
 };
 const $ = (id) => document.getElementById(id);
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => "&#" + c.charCodeAt(0) + ";");
@@ -178,22 +178,65 @@ const stored = () => { try { return JSON.parse(localStorage.getItem(KEYS) || "[]
 const store = (tokens) => { try { localStorage.setItem(KEYS, JSON.stringify(tokens.slice(-20))); } catch {} };
 const lives = (b) => (b.status === "pending" || b.status === "confirmed") && Date.parse(b.end) > Date.now();
 
+// a key that is no more: what became of it. "gone" is Kai's own doing, she says it out loud
+const lost = (b) => Date.parse(b.end) <= Date.now() ? "" : b.status === "declined" ? "refused" : b.status === "cancelled_by_owner" ? "gone" : "";
+const FAREWELL = {
+  refused: "В этот раз ключ не дала. Выбери другой день.",
+  gone: "Кай не сможет в этот раз, ключ пришлось забрать. Выбери другой день?",
+};
+
 async function loadMine() {
   const found = new Map();
   if (st.me.tg_id) for (const b of (await api("/mine")).bookings) found.set(b.token, b);
   const kept = [];
-  let refused = false;
+  let news = "";
   for (const token of stored()) {
     try {
       const b = await api("/request/" + encodeURIComponent(token));
       if (lives(b)) { found.set(b.token, b); kept.push(token); }
-      else if (b.status === "declined" && Date.parse(b.end) > Date.now()) refused = true;   // said once, then forgotten
+      else news = lost(b) || news;                       // said once, then forgotten
     } catch (e) { if (e.status !== 404) kept.push(token); }
   }
   store(kept);
   st.mine = [...found.values()].filter(lives).sort((a, b) => a.start.localeCompare(b.start));
-  return refused;
+  return news;
 }
+
+// What Kai decides shows up by itself, without a reload: the open page asks about its keys every 20 seconds and as soon as
+// it is looked at again. Nothing changed: nothing is drawn. A page being typed in, or busy, is left alone until the next time.
+const LOOK_EVERY = 20e3;
+let looking = false;
+async function look() {
+  const typing = document.activeElement?.matches?.("input[type=text]");
+  if (looking || document.hidden || st.busy || st.loading || st.moving || st.sure || typing) return;
+  looking = true;
+  try {
+    const before = JSON.stringify(st.mine), shown = st.shown?.token, was = st.shown?.status;
+    const had = st.mine.map((b) => b.token);
+    if (st.me.tg_id) {
+      const me = await api("/me");
+      if (!me.tg_id) return;                                 // the sign-in ran out: said when she presses something
+      st.me = me;
+    }
+    let news = await loadMine();
+    // a key taken in another browser is not among the tokens kept here: ask what became of it
+    for (const token of had) if (!st.mine.some((b) => b.token === token)) {
+      try { news = lost(await api("/request/" + encodeURIComponent(token))) || news; } catch {}
+    }
+    if (JSON.stringify(st.mine) === before && !news) return;
+    if (st.busy || st.moving || st.sure || document.activeElement?.matches?.("input[type=text]")) return;
+    const same = st.mine.find((b) => b.token === shown);
+    if (same) { st.shown = same; if (was !== same.status) { st.words = ""; st.jingle = same.status === "confirmed"; } }
+    else if (shown) { fresh(); st.shown = st.mine[0] || null; st.day = st.slot = null; }
+    else if (!st.day && !news && st.mine.length) st.shown = st.mine[0];
+    if (news) { st.words = FAREWELL[news]; st.gone = news === "gone"; }
+    render();
+    loadSlots().then(render, () => {});
+  } catch {} finally { looking = false; }
+}
+setInterval(() => { if (st.mine.length) look(); }, LOOK_EVERY);
+document.addEventListener("visibilitychange", look);
+addEventListener("online", look);
 
 const needsGrant = () => st.ctx === "friends" && !["friend", "admin"].includes(st.me.role);
 
@@ -241,6 +284,7 @@ function says() {
   return eve ? "А, ты по делу… Выбирай вечер, я спрошу Кай." : "Где висит ключ, там Кай свободна. Выбирай день!";
 }
 function pose() {
+  if (st.gone) return "none";                             // Kai called it off: the empty palm, until she has a drawing of her own
   if (st.shown) return st.shown.status === "confirmed" ? "give" : "hush";
   if (st.back) return "wink";
   return !st.loading && !st.offline && !needsGrant() && st.day && !slotsOf(st.day).length ? "none" : "base";
@@ -400,7 +444,7 @@ function render() {
 }
 
 // ── what a press does ─────────────────────────────────────────────────────
-const fresh = () => Object.assign(st, { words: "", back: false, sure: false, jingle: false });
+const fresh = () => Object.assign(st, { words: "", back: false, gone: false, sure: false, jingle: false });
 const show = (booking) => { fresh(); st.shown = booking; st.nudge = false; };
 // She blinks the way people do: a quick shut, a slower open, uneven pauses of 1.5 to 8 seconds, now and then twice in a row.
 function blinking() {
@@ -518,15 +562,16 @@ document.addEventListener("keydown", loadPoses, { once: true });
   const now = today();
   st.y = now.getUTCFullYear(); st.m = now.getUTCMonth();
   render();
-  let refused = false;
+  let news = "";
   try {
     st.me = await api("/me");
     if (!["friend", "admin"].includes(st.me.role)) st.ctx = "arcana";   // a guest begins with what is open to all
-    refused = await loadMine();
+    news = await loadMine();
   } catch { st.offline = true; }
-  if (st.mine.length) { st.shown = st.mine[0]; loadSlots().catch(() => {}); st.loading = false; render(); return; }
+  const tell = () => { if (news) { st.words = FAREWELL[news]; st.gone = news === "gone"; render(); } };
+  if (st.mine.length) { st.shown = st.mine[0]; loadSlots().catch(() => {}); st.loading = false; render(); tell(); return; }
   await refresh();
-  if (refused) { st.words = "В этот раз ключ не дала. Выбери другой день."; render(); }
+  tell();
 })();
 </script>
 <script type="module" src="/assets/booking-sky.js"></script>
