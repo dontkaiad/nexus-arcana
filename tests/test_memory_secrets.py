@@ -228,7 +228,10 @@ def test_no_long_text_is_slow():
     slow = []
     for word in _WORDS:
         for between in _BETWEEN:
-            for unit, text in ((word + between, (word + between) * 20000), (word + between + "…", word + between * 20000)):
+            for unit, text in ((word + between, (word + between) * 20000), (word + between + "…", word + between * 20000),
+                               # with a digit or a whole value nearby, so no shortcut of the rules hides their cost
+                               (word + between + "1", (word + between + "1 ") * 20000),
+                               (word + between + "value", (word + between + "Aa123456 хранит ") * 20000)):
                 if _seconds(text[:20000]) >= 0.05:
                     slow.append(unit)
     assert slow == []

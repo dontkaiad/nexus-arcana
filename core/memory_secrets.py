@@ -7,6 +7,7 @@ end, and two runs of spaces never follow each other without `*+`."""
 from __future__ import annotations
 
 import re
+from bisect import bisect_left
 from typing import Optional
 
 TOKEN, PASSWORD, KEY, CODE, LINK = "токен", "пароль или пин", "закрытый ключ", "код восстановления", "закрытую ссылку"
@@ -34,7 +35,8 @@ _CHARS = r"A-Za-z0-9!@#$%^&*+?~_\-"
 _VALUE = rf"(?<![{_CHARS}.])(?![A-Z0-9_]+(?![\w-]))(?=[{_CHARS}]*\d)(?=[{_CHARS}]*[A-Za-z])[{_CHARS}]"
 _MIXED = _VALUE + "{8,}"
 # «пароль у роутера Qwerty2024», «пароль «Qwerty2024»»
-_NAMED_PASS = re.compile(rf"(?i:{_PASS})(?P<gap>[^\n]{{0,40}}?){_MIXED}")
+_PASS_WORD = re.compile(_PASS, re.I)
+_PASS_VALUE = re.compile(_MIXED)
 _ON_DEVICE = re.compile(r"(?<![а-яё])на\s+$", re.I)       # «пароль на iPhone15» names the device, not the password
 # «пароль Aa12345»: right after the word six are enough
 _DIRECT_PASS = re.compile(rf"(?i:{_PASS})[ \t]++{_VALUE}{{6,}}")
@@ -85,6 +87,21 @@ class SecretRefused(ValueError):
         self.kind = kind
 
 
+def _named_password(text: str) -> bool:
+    """The first value within forty characters after a password word, on its line. Two passes and a binary search: a lazy
+    gap in one pattern cost more than all the rest on a long text."""
+    values = [m.start() for m in _PASS_VALUE.finditer(text)]
+    if not values:
+        return False
+    for word in _PASS_WORD.finditer(text):
+        i = bisect_left(values, word.end())
+        if i < len(values) and values[i] - word.end() <= 40:
+            gap = text[word.end():values[i]]
+            if "\n" not in gap and not (_STORED.search(gap) or _ON_DEVICE.search(gap)):
+                return True
+    return False
+
+
 def find(text: Optional[str]) -> Optional[str]:
     """→ the kind of the secret in the text, or None."""
     text = text or ""
@@ -102,7 +119,7 @@ def find(text: Optional[str]) -> Optional[str]:
         return CODE
     if any(_SECRET_NAME.search(m.group("name")) for m in _VARIABLE.finditer(rest)) or _HEX_KEY.search(rest):
         return TOKEN
-    if any(not (_STORED.search(m.group("gap")) or _ON_DEVICE.search(m.group("gap"))) for m in _NAMED_PASS.finditer(rest)):
+    if _named_password(rest):
         return PASSWORD
     if any(rx.search(rest) for rx in (_PIN, _DIRECT_PASS, _ASSIGNED_PASS, _ASSIGNED_OTHER, _NAMED_OTHER, _DIGITS)):
         return PASSWORD
