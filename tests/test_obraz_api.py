@@ -407,6 +407,7 @@ def test_today_gives_the_date_in_her_time_zone_and_the_weather_without_a_model_c
     with patch("miniapp.backend.routes.obraz.today_user_tz", AsyncMock(return_value=(date(2026, 12, 21), 5))), \
          patch("miniapp.backend.routes.weather.weather_without_tip", AsyncMock(return_value=weather)):
         body = api.get("/api/obraz/today").json()
+    assert body.pop("care_day")                    # tests/test_today_module.py checks its night boundary
     assert body == {"today": "2026-12-21", "tz_offset": 5, "weather": weather}
     with patch("miniapp.backend.routes.obraz.today_user_tz", AsyncMock(return_value=(date(2026, 12, 21), 3))), \
          patch("miniapp.backend.routes.weather.weather_without_tip", AsyncMock(side_effect=RuntimeError("down"))):

@@ -7,10 +7,11 @@ of the ADR-0063 contract, kind `steps`.
 from __future__ import annotations
 
 import re
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Set, Tuple
 
 EPOCH_MONDAY = date(2026, 1, 5)
+NIGHT_ENDS_HOUR = 4                                # until then the care is still of the evening before
 CARE_WEEKDAY = 6                                   # weekly falls on Sunday, monthly on the first Sunday
 PARTS = ("утро", "день", "вечер", "по графику")
 PART_CODES = {"утро": "morning", "день": "day", "вечер": "evening", "по графику": "any"}
@@ -21,6 +22,22 @@ _PART_OF = {"утро": "утро", "утром": "утро", "день": "де�
             "вечером": "вечер", "на ночь": "вечер", "ночь": "вечер"}
 _SITUATIONAL = re.compile(r"(^|[^а-я])(если|когда|выходишь|по ситуации|при необходимости|в обильные|по желанию)([^а-я]|$)")
 _ITEM_ID = re.compile(r"^routine-(\d{1,18})(?:-(morning|day|evening|any))?$")
+
+
+def local_now(tz_offset: int) -> datetime:
+    return datetime.now(timezone.utc) + timedelta(hours=tz_offset)
+
+
+def care_date(local: datetime) -> date:
+    """The day whose care is open at this moment of her clock."""
+    return (local - timedelta(hours=NIGHT_ENDS_HOUR)).date()
+
+
+def part_of(hour: int) -> str:
+    """The part of the day that is open: the small hours are the evening before."""
+    if hour < NIGHT_ENDS_HOUR:
+        return "evening"
+    return "morning" if hour < 11 else "day" if hour < 17 else "evening"
 
 
 def fold(value: Any) -> str:
