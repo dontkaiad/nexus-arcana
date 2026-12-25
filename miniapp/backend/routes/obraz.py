@@ -20,6 +20,7 @@ from core.repos import pg_obraz_import_repo as imports
 from core.repos import pg_obraz_repo as repo
 from core.repos import pg_obraz_wear_repo as wears
 from core.user_manager import get_user_id
+from core.atelier import care_day
 from miniapp.backend._helpers import today_user_tz
 from miniapp.backend.auth import current_user_id
 
@@ -377,7 +378,8 @@ async def today_context(user_id: str = Depends(_owner), tg_id: int = Depends(cur
         weather = await asyncio.wait_for(weather_without_tip(tg_id), timeout=8)
     except Exception:                                    # the weather is a hint: the screen works without it
         weather = None
-    return {"today": today.isoformat(), "tz_offset": offset, "weather": weather}
+    return {"today": today.isoformat(), "care_day": care_day.care_date(care_day.local_now(offset)).isoformat(),
+            "tz_offset": offset, "weather": weather}
 
 
 @router.get("/obraz/look-cost")

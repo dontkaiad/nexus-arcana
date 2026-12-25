@@ -26,6 +26,7 @@ const OFFLINE_PATHS = [
   '/api/lists/',                // done/checkout/delete/patch
   '/api/memory',                // create
   '/api/memory/',               // patch/delete
+  '/api/today/modules/',        // a tick of a module's step
 ]
 
 export function isOfflineEligible(path) {
@@ -90,11 +91,15 @@ export function removeFromOutbox(id) {
   _write(_read().filter((e) => e.id !== id))
 }
 
+// entries of one lane keep their order: a later «undo» of a step must not overtake the tick still waiting. Others have none.
+export const laneOf = (e) => (e.body?.item_id ? `${e.path}|${e.body.item_id}|${e.body.step_id || ''}` : e.id)
+
 let _flushing = false
 
 // Прогнать очередь. sendRaw(entry) должен вернуть Promise:
 //   - resolve  → элемент отправлен, убираем
 //   - reject с err.permanent === true → 4xx, дропаем + лог
+//   - reject с err.held === true → молчит модуль (424): запись и всё в её дорожке ждут, остальные идут дальше
 //   - reject иначе → сеть/5xx, оставляем в очереди, прерываем проход
 // Возвращает {sent, failed, remaining}.
 export async function flushOutbox(sendRaw) {
@@ -102,9 +107,11 @@ export async function flushOutbox(sendRaw) {
   _flushing = true
   let sent = 0
   let failed = 0
+  const held = new Set()
   try {
     // порядок сохранения — FIFO
     for (const entry of _read()) {
+      if (held.has(laneOf(entry))) continue
       try {
         await sendRaw(entry)
         removeFromOutbox(entry.id)
@@ -122,6 +129,7 @@ export async function flushOutbox(sendRaw) {
         const list = _read()
         const it = list.find((e) => e.id === entry.id)
         if (it) { it.tries = (it.tries || 0) + 1; _write(list) }
+        if (err && err.held) { held.add(laneOf(entry)); continue }
         break
       }
     }

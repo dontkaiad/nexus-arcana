@@ -4,6 +4,7 @@ AtelierRejected — it answered and refused. A write is never retried: after a t
 """
 from __future__ import annotations
 
+from datetime import date
 from typing import Any, Dict, List, Optional, Tuple
 
 CANNOT_LOOK = "Сейчас не могу посмотреть в ателье. Спроси чуть позже."
@@ -64,6 +65,12 @@ class AtelierGateway:
         When the module does not answer: the last piece with `available: False` (empty shelves if there is none)."""
         raise NotImplementedError
 
+    def today(self, user_id: str, day: date) -> Dict[str, Any]:
+        """ADR-0063 read: {available, generated_at, url, items}; an item of kind `steps` is {id, kind, title, part, time,
+        steps: [{id, title, done, situational}], actions, link}. A silent module: the last items of this day with
+        `available: False` (none if nothing was ever read)."""
+        raise NotImplementedError
+
     def export_extra(self, user_id: str) -> Optional[Dict[str, Any]]:
         """What the data export must add on top of this database; None when the tables are here."""
         return None
@@ -90,6 +97,11 @@ class AtelierGateway:
         raise NotImplementedError
 
     def revert_handover(self, conn, user_id: str, state: Dict[str, Any]) -> None:
+        raise NotImplementedError
+
+    def today_act(self, user_id: str, *, item_id: str, step_id: str, action: str, day: date, key: str,
+                  today: date) -> Dict[str, Any]:
+        """ADR-0063 act: `done` | `undo` of one step of a day. Saying the same twice changes nothing."""
         raise NotImplementedError
 
     # ── lifecycle ───────────────────────────────────────────────────────────

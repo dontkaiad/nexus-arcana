@@ -14,6 +14,7 @@ import { applyTokens, palette, theme } from "./tokens.js";
 import { useOfflineQueue } from "./hooks/useOfflineQueue.js";
 import { Sheet } from "./ui/primitives.jsx";
 import { TaskCard } from "./shell/TaskCard.jsx";
+import ModuleSteps from "./shell/ModuleSteps.jsx";
 import { Toast } from "./shell/Toast.jsx";
 import { GrimoireDetail } from "./arcana/GrimoireDetail.jsx";
 import { SessionDetail } from "./arcana/SessionDetail.jsx";
@@ -281,7 +282,7 @@ function AppShell() {
       <button type="button" className="btn" onClick={reload}>Повторить</button>
     </section>
   );
-  const dayBody = day ? planBlock : dayError ? loadFailed : skeleton;
+  const dayBody = day ? <>{planBlock}{!isN && <ModuleSteps queued={offline.queued} />}</> : dayError ? loadFailed : skeleton;
 
   // on the computer a thing of the day opens on the left, in place of «Ждёт тебя»; the plan does not move
   const inPanel = wide && !section && ["task", "work", "session"].includes(open?.type);
