@@ -32,7 +32,7 @@ from core.booking.repo import (
     Booking, create_booking, get_booking, list_bookings, reschedule_booking,
     set_booking_status,
 )
-from core.booking.slots import free_slots
+from core.booking.slots import covers, free_slots
 from core.config import config
 from core.mcp_tasks import DailyLimiter
 from miniapp.backend import tg_auth
@@ -426,6 +426,12 @@ async def booking_book(body: BookBody, request: Request, p: Principal = Depends(
     ivs = await busy_intervals(uid, start, end)
     if any(iv.overlaps(start, end) for iv in ivs):
         raise HTTPException(status_code=409, detail="slot taken")
+    # only inside an open window, the whole length of it; the owner books any time
+    if p.role != "admin":
+        day = start.astimezone(timezone(timedelta(hours=3))).date()
+        slots = await free_slots(uid, body.context, day_from=day - timedelta(days=1), day_to=day + timedelta(days=1))
+        if not covers(slots, start, end):
+            raise HTTPException(status_code=409, detail="outside the open hours")
 
     status = "confirmed" if body.context == "friends" else "pending"
     # #238: имя, вписанное Кай в people (тот же грант, что даёт доступ) —

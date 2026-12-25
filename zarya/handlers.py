@@ -437,9 +437,9 @@ async def on_quick_booking(msg: Message, role: str = "guest") -> None:
         )
         await _confirm_flow(b, msg.bot)
         privacy.set_stub("Записала 💅")
-        note_line = f"\n💬 {q.note}" if q.note else ""
+        note_line = f"\n💬 {html.escape(q.note)}" if q.note else ""
         warn = "".join(
-            f"\n⚠️ пересекается с: {iv.label or 'занято'} "
+            f"\n⚠️ пересекается с: {html.escape(iv.label or 'занято')} "
             f"{iv.start.astimezone(MSK):%H:%M}–{iv.end.astimezone(MSK):%H:%M}"
             for iv in clash[:3]
         )
@@ -802,7 +802,7 @@ async def _do_book(ctx: str, ep: str, hours: float, role: str, *,
     history.add(chat_id, getattr(from_user, "id", None), role, "zarya",
                 f"записала встречу на {when}" if status == "confirmed" else f"отправила заявку на {when}")
     in_group = chat_type in ("group", "supergroup")
-    purpose_line = f"\n💬 {purpose}" if purpose else ""
+    purpose_line = f"\n💬 {html.escape(purpose)}" if purpose else ""
     shown_purpose = "" if in_group else purpose_line      # в группе цель встречи не повторяем
     if status == "confirmed":
         await reply(
@@ -813,7 +813,7 @@ async def _do_book(ctx: str, ep: str, hours: float, role: str, *,
         await _confirm_flow(b, bot)
         # Кай, бронирующая сама, не получает уведомление о собственной брони.
         if from_user.id not in config.allowed_ids:
-            await _notify_owner(f"⭐ Новая бронь: <b>{name}</b> · {when}{purpose_line}", bot=bot)
+            await _notify_owner(f"⭐ Новая бронь: <b>{html.escape(name)}</b> · {when}{purpose_line}", bot=bot)
         if in_group:  # requester booked in a group chat → confirm in DM too
             await _dm(
                 bot, from_user.id,
@@ -826,7 +826,7 @@ async def _do_book(ctx: str, ep: str, hours: float, role: str, *,
         )
         if from_user.id not in config.allowed_ids:
             await _notify_owner(
-                f"🃏 <b>Заявка</b>: {name} · {when}{purpose_line}\n"
+                f"🃏 <b>Заявка</b>: {html.escape(name)} · {when}{purpose_line}\n"
                 f"/requests чтобы подтвердить (#{b.id})",
                 bot=bot,
             )
@@ -859,6 +859,14 @@ async def cmd_requests(msg: Message, role: str = "guest") -> None:
         )
 
 
+async def _mark(call: CallbackQuery, text: str) -> None:
+    """Write the outcome on the owner's message. Only the look: everything that matters is already done."""
+    try:
+        await call.message.edit_text(text)
+    except Exception as e:  # noqa: BLE001
+        logger.warning("booking message edit failed (%s)", type(e).__name__)
+
+
 @router.callback_query(F.data.startswith("z:ok:"), flags=_PERSONAL)
 async def on_approve(call: CallbackQuery, role: str = "guest") -> None:
     if role != "admin":
@@ -869,7 +877,6 @@ async def on_approve(call: CallbackQuery, role: str = "guest") -> None:
         await call.answer("Не нашла заявку", show_alert=True)
         return
     when = slot_label(b.start_at, hours=b.hours or 1)
-    await call.message.edit_text(f"✅ #{b.id} подтверждена — {b.requester_name} · {when}")
     await _confirm_flow(b, call.bot)
     _did_on_button(call, role, f"подтвердила заявку на {when}")
     await _dm(
@@ -878,6 +885,7 @@ async def on_approve(call: CallbackQuery, role: str = "guest") -> None:
         f"Напомню за сутки и за 2 часа 💫",
         _cancel_kb(b.id),
     )
+    await _mark(call, f"✅ #{b.id} подтверждена — {html.escape(b.requester_name or '')} · {when}")
     await call.answer()
 
 
@@ -887,7 +895,6 @@ async def on_reject(call: CallbackQuery, role: str = "guest") -> None:
         await call.answer("Это не тебе 🙂", show_alert=True)
         return
     b = await set_booking_status(int(call.data.split(":")[2]), "declined")
-    await call.message.edit_text(f"❌ #{b.id} отклонена — {b.requester_name}")
     if b:
         when = slot_label(b.start_at, hours=b.hours or 1)
         _did_on_button(call, role, f"отклонила заявку на {when}")
@@ -895,6 +902,7 @@ async def on_reject(call: CallbackQuery, role: str = "guest") -> None:
             call.bot, b.requester_tg_id or 0,
             f"К сожалению, {when} не выйдет 🙏\nПосмотри другие окна: /slots",
         )
+        await _mark(call, f"❌ #{b.id} отклонена — {html.escape(b.requester_name or '')}")
     await call.answer()
 
 
@@ -929,7 +937,7 @@ async def on_cancel(call: CallbackQuery, role: str = "guest", tg_id: int = 0) ->
         )
     else:
         await _notify_owner(
-            f"❌ <b>{b.requester_name}</b> отменил(а) бронь · {when}", bot=call.bot
+            f"❌ <b>{html.escape(b.requester_name or '')}</b> отменил(а) бронь · {when}", bot=call.bot
         )
     _did_on_button(call, role, f"отменила бронь на {when}")
     await call.answer("Отменено")
@@ -972,8 +980,8 @@ async def cmd_bookings(msg: Message, role: str = "guest") -> None:
     for b in up:
         when = slot_label(b.start_at, hours=b.hours or 1)
         await msg.answer(
-            f"✅ #{b.id} · <b>{b.requester_name}</b> · {when}"
-            + (f"\n💬 {b.note}" if b.note else ""),
+            f"✅ #{b.id} · <b>{html.escape(b.requester_name or '')}</b> · {when}"
+            + (f"\n💬 {html.escape(b.note)}" if b.note else ""),
             reply_markup=_cancel_kb(b.id),
         )
 

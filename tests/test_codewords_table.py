@@ -62,3 +62,24 @@ def test_split_fact_reads_the_known_shapes():
     assert codewords.split_fact("просто текст") is None and codewords.split_fact("  ") is None
 
 
+
+
+@pytest.mark.asyncio
+async def test_a_fact_about_a_short_unknown_name_is_not_a_codeword():
+    """The parser took a nickname for a codeword; her words say nothing about what it stands for."""
+    from unittest.mock import AsyncMock, patch
+    from core import memory
+    reply = '{"fact":"бублик хочет переплыть море","category":"🎭 Фигуранты","связь":"бублик","ключ":"бублик"}'
+    with patch("core.memory.ask_claude", AsyncMock(return_value=reply)):
+        r = await memory.parse_and_store("запомни что бублик хочет переплыть море", OWNER, "nexus")
+    assert r["kind"] != "codeword" and r["category"] == "👥 Люди"
+    assert await codewords.facts(OWNER) == []
+
+
+@pytest.mark.parametrize("words,means", [
+    ("корабль это объект приворота", True), ("корабль = сосед", True), ("корабль — сосед", True), ("под домом имею в виду дачу", True),
+    ("кодовое слово: лодка, сосед снизу", True), ("лодка значит сосед", True),
+    ("бублик хочет переплыть море", False), ("запомни что тучка не ест рыбу", False), ("бублик живёт где-то на севере", False),
+])
+def test_only_a_word_with_its_meaning_is_an_entry(words, means):
+    assert codewords.says_meaning(words) is means

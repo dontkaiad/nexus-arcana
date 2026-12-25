@@ -212,6 +212,10 @@ file for the full route table):
 - **Nexus tasks feed** (#372, below): `GET /feed/nexus/{token}.ics` (token, no login);
   `GET /api/booking/nexus-feed-url` (Mini App initData) → `{"url": "webcal://…"}`.
 
+`POST /booking/book` takes a time only inside an open window, its whole length
+(`core/booking/slots.py:covers`); the owner (`admin`) books any time (#584). Zarya escapes the requester's name,
+purpose and contact in every message (`tests/test_zarya_escaping.py`).
+
 `AvailBody` requires exactly one of `weekday`/`specific_date` (XOR,
 model_validator mirrors the DB CHECK). `BookBody` requires non-empty `note`
 when `context="friends"`.

@@ -1299,7 +1299,7 @@ async def process_item(data: Dict[str, Any], original_text: str, msg, clarify: d
 
     # TASK DONE
     if kind == "task_done":
-        await react(msg, "🔥")
+        await react(msg, "👀")
         from nexus.handlers.tasks import handle_task_done
         await handle_task_done(msg, data.get("task_hint", original_text), user_id=user_id)
         return ""

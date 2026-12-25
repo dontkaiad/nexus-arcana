@@ -14,6 +14,7 @@ Cancelling a booking (`cancel(id)`) drops both jobs.
 """
 from __future__ import annotations
 
+import html
 import logging
 from datetime import datetime, timedelta, timezone
 
@@ -78,8 +79,8 @@ async def _fire(booking_id: int, phrase: str, hours: int, planned_fire_at: str) 
     for owner in config.allowed_ids:
         await _send(
             owner,
-            f"⏰ <b>{b.requester_name}</b> {phrase} — {when} (МСК)"
-            + (f"\n💬 {b.note}" if b.note else ""),
+            f"⏰ <b>{html.escape(b.requester_name or '')}</b> {phrase} — {when} (МСК)"
+            + (f"\n💬 {html.escape(b.note)}" if b.note else ""),
         )
 
 

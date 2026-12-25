@@ -7,6 +7,7 @@ import logging
 from aiogram import Bot, Dispatcher
 from aiogram.client.default import DefaultBotProperties
 
+from core import failures
 from core.config import config
 from zarya.handlers import RoleMiddleware, router
 
@@ -60,6 +61,7 @@ def build_dispatcher() -> Dispatcher:
     """Диспетчер Зари с её роутером. Роль выставляется ВНЕШНИМ middleware: обычный (`.middleware`) в aiogram 3 выполняется ПОСЛЕ фильтров,
     и фильтры с параметром `role` (_is_trip, _is_quick_booking, _is_agenda) всегда видели бы значение по умолчанию «guest» и не срабатывали."""
     dp = Dispatcher()
+    failures.install(dp, "zarya", guests=True)      # a failed handler is never silent (#566)
     dp.message.outer_middleware(RoleMiddleware())
     dp.callback_query.outer_middleware(RoleMiddleware())
     dp.include_router(router)
