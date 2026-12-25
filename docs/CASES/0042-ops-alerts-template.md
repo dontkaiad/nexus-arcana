@@ -29,3 +29,15 @@
 
 `git revert` the two commits (code, workflow) and push: the old texts and the old `curl` steps come back. Nothing in the database or the volumes changes.
 The GitHub secrets `TG_LOG_THREAD_NEXUS` and `TG_LOG_THREAD_ARCANA` are no longer read by the workflows (can be deleted).
+
+## Addendum: a failed handler is never silent (#566, 25 December 2026)
+
+`core/failures.py` registers one aiogram errors handler in each of the three bots. An exception that a handler did not catch
+now ends in one line to the person, with the words of the message back when they were known (never in a group), the full text
+in the container log and this same alert with the class and the place. A transient Telegram error is passed on to aiogram, so
+it is counted as before. Zarya's guests get the line without technical marks; Nexus and Arcana answer only allowed accounts.
+
+The words cannot be given back for a voice message: they are known only inside the handler that failed. Handlers that catch
+their own exceptions keep their own replies.
+
+With it, the handlers that put a «done» reaction before the work now put «seen» (👀); the final reaction follows the work.

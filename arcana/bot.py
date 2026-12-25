@@ -3,6 +3,7 @@ from aiogram import Bot, Dispatcher, F
 from aiogram.types import Message, CallbackQuery
 from aiogram.client.default import DefaultBotProperties
 from core.config import config
+from core import failures
 from core.middleware import LlmNoticeMiddleware, WhitelistMiddleware
 from core.bot_notify import log_version
 from core.heartbeat import start_heartbeat
@@ -54,6 +55,7 @@ def create_dp_and_bot():
     """Создать dp + bot без запуска polling. Для тестов и main()."""
     bot = Bot(token=config.arcana.tg_token, default=DefaultBotProperties(parse_mode="HTML"))
     dp = Dispatcher()
+    failures.install(dp, "arcana")      # a failed handler is never silent (#566)
     dp.message.middleware(WhitelistMiddleware(require_feature="arcana"))
     dp.callback_query.middleware(WhitelistMiddleware(require_feature="arcana"))
     dp.message.middleware(LlmNoticeMiddleware())

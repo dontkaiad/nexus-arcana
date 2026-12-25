@@ -810,7 +810,7 @@ def _format_buy_line(item: dict) -> str:
 
 
 async def handle_list_buy(msg: Message, data: dict, user_id: str = "") -> None:
-    await react(msg, "🫡")
+    await react(msg, "👀")
     text = data.get("text", msg.text or "")
 
     # Hint Памяти: извлечём потенциальные имена из текста чтобы Haiku
@@ -970,7 +970,7 @@ async def handle_list_sum(msg: Message, data: dict, user_id: str = "") -> None:
 # ── list_done handler (text "купила X 89р") ───────────────────────────────────
 
 async def handle_list_done(msg: Message, data: dict, user_id: str = "") -> None:
-    await react(msg, "🏆")
+    await react(msg, "👀")
     text = data.get("text", msg.text or "")
     try:
         parsed = await _haiku_parse(text, _PARSE_DONE_SYSTEM)
@@ -1022,7 +1022,7 @@ async def handle_list_done(msg: Message, data: dict, user_id: str = "") -> None:
 # ── list_check handler ────────────────────────────────────────────────────────
 
 async def handle_list_check(msg: Message, data: dict, user_id: str = "") -> None:
-    await react(msg, "🫡")
+    await react(msg, "👀")
     text = data.get("text", msg.text or "")
     try:
         parsed = await _haiku_parse(text, _PARSE_CHECK_SYSTEM)
@@ -1067,7 +1067,7 @@ _PARSE_SUBTASK_SYSTEM = (
 
 async def handle_list_subtask(msg: Message, data: dict, user_id: str = "") -> None:
     """Разбить задачу на подзадачи (чеклист с Relation к задаче)."""
-    await react(msg, "🫡")
+    await react(msg, "👀")
     text = data.get("text", msg.text or "")
 
     # Извлечь название задачи
@@ -1279,7 +1279,7 @@ def _normalize_inv_items(parsed) -> list[dict]:
 
 
 async def handle_list_inv_add(msg: Message, data: dict, user_id: str = "") -> None:
-    await react(msg, "🫡")
+    await react(msg, "👀")
     text = data.get("text", msg.text or "")
     parsed = None
     try:
@@ -1368,7 +1368,7 @@ async def handle_list_inv_search(msg: Message, data: dict, user_id: str = "") ->
 
 
 async def handle_list_inv_update(msg: Message, data: dict, user_id: str = "") -> None:
-    await react(msg, "🫡")
+    await react(msg, "👀")
     text = data.get("text", msg.text or "")
     try:
         parsed = await _haiku_parse(text, _PARSE_INV_UPDATE_SYSTEM)
@@ -1406,7 +1406,7 @@ async def handle_list_pending(msg: Message, user_id: str = "") -> bool:
         return False
 
     if action == "checklist_items":
-        await react(msg, "🫡")
+        await react(msg, "👀")
         pending_del(uid)
         raw_items = []
         lines = text.split("\n")

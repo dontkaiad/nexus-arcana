@@ -12,6 +12,7 @@ from aiogram.filters import Command
 from aiogram.types import Message, CallbackQuery, InlineKeyboardMarkup, InlineKeyboardButton
 
 from core.config import config
+from core import failures
 from core.middleware import LlmNoticeMiddleware, WhitelistMiddleware
 from core.error_log import log_error
 from core.bot_notify import log_version
@@ -39,6 +40,7 @@ bot = Bot(
     default=DefaultBotProperties(parse_mode=ParseMode.HTML),
 )
 dp = Dispatcher()
+failures.install(dp, "nexus")      # a failed handler is never silent (#566)
 dp.message.middleware(WhitelistMiddleware())
 dp.callback_query.middleware(WhitelistMiddleware())
 dp.message.middleware(LlmNoticeMiddleware())
