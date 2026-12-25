@@ -38,8 +38,9 @@ def _steps(steps: Any, name: str) -> List[Dict[str, Any]]:
 
 class ApiAtelier(AtelierGateway):
     def __init__(self, url: str, read_token: str, write_token: str, owner_user_id: str,
-                 transport: Optional[httpx.BaseTransport] = None):
+                 transport: Optional[httpx.BaseTransport] = None, public_url: str = ""):
         self.url = (url or "").rstrip("/")
+        self.page = (public_url or self.url).rstrip("/") + "/"      # the link a person opens; `url` may be inside docker
         self.read_token, self.write_token = read_token, write_token
         self.owner = owner_user_id
         self.transport = transport
@@ -101,9 +102,9 @@ class ApiAtelier(AtelierGateway):
 
     def card(self, user_id: str) -> Dict[str, Any]:
         if not self._mine(user_id):
-            return {"total": 0, "archived": 0, "url": self.url + "/"}
+            return {"total": 0, "archived": 0, "url": self.page}
         counts = self._request("GET", "/summary")["counts"]
-        return {"total": counts["total"], "archived": counts["archived"], "url": self.url + "/"}
+        return {"total": counts["total"], "archived": counts["archived"], "url": self.page}
 
     def summary(self, user_id: str) -> Dict[str, Any]:
         self._must_be_mine(user_id)
@@ -115,7 +116,7 @@ class ApiAtelier(AtelierGateway):
         return self._request("POST", "/appearance/search", json={"query": query, "limit": max(1, min(limit, 50))})["facts"]
 
     def today(self, user_id: str, day: date) -> Dict[str, Any]:
-        url = self.url + "/"
+        url = self.page
         try:
             if not self._mine(user_id):
                 return {"available": True, "generated_at": None, "url": url, "items": []}

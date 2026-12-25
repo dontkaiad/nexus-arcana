@@ -2,6 +2,7 @@
 only; no storage, no model."""
 from __future__ import annotations
 
+from datetime import date
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -150,6 +151,14 @@ def test_another_user_sees_and_writes_nothing(api, fake):
         with pytest.raises(AtelierRejected):
             call()
     assert fake.calls == []
+
+
+def test_the_link_to_the_page_is_the_public_one(fake):
+    inside = ApiAtelier("http://atelier:8000", READ, WRITE, OWNER, transport=fake.transport,
+                        public_url="https://atelier.example")
+    assert inside.card(OWNER)["url"] == inside.today(OWNER, date(2026, 1, 5))["url"] == "https://atelier.example/"
+    plain = ApiAtelier("http://atelier:8000", READ, WRITE, OWNER, transport=fake.transport)
+    assert plain.card(OWNER)["url"] == "http://atelier:8000/"
 
 
 @pytest.mark.parametrize("down", ["404", "409", "302"])

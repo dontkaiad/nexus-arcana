@@ -29,6 +29,7 @@ SELECT name, type, state FROM obraz_items ORDER BY name LIMIT 20
 
 - Nexus reaches the Atelier only through `core/atelier/__init__.py:gateway` (`ATELIER_BACKEND`): a test fails otherwise.
 - A silent Atelier is «cannot look now», never «there is nothing».
+- With `api`, `ATELIER_API_URL` is the address inside docker; `ATELIER_PUBLIC_URL` is the link a person opens.
 
 ## Full spec (only to change the model)
 
