@@ -51,3 +51,12 @@ async def test_random_reminder_scenarios(chunk, _frozen_clock):
         first.setdefault(v.rule, v)
     assert not violations, f"{dict(Counter(v.rule for v in violations))}\n" + "\n".join(
         f"[{v.rule}] seed={v.seed} {v.detail}" for v in first.values())
+
+
+async def test_a_zone_change_does_not_ring_the_same_cycle_again(_frozen_clock):
+    """#547, seed 8272: a daily reminder at 00:00, the zone moves an hour west in the evening. The stored moment then reads
+    as the day before, and the step from it gave the cycle that had already rung: a fourth ring."""
+    if not _WORLD:
+        _WORLD.append(World(_frozen_clock))
+    scenario = await run_scenario(_WORLD[0], 8272)
+    assert not scenario.violations, scenario.violations[0].detail
