@@ -20,7 +20,8 @@ from arcana.repos.pg_works_repo import PgWorksRepo
 from core import atelier, memory_inbox
 from core.memory_mcp_scope import EXCLUDED_KEY_PREFIXES
 from core.booking.repo import list_bookings
-from core.repos import pg_cats_repo, pg_people_repo
+from core import cats_gate
+from core.repos import pg_people_repo
 from core.repos.pg_memory_repo import PgMemoryRepo
 from core.repos.pg_nexus_lists_repo import PgArcanaInventoryRepo, PgNexusListsRepo
 from core.user_manager import get_user_id
@@ -383,7 +384,7 @@ async def get_search_index(mode: str = Query("nexus", pattern="^(nexus|arcana)$"
         _safe(_lists.get_summary_items(user_id), []),
         _safe(_notes.list_recent(user_id=user_id, limit=500), []),
         _safe(_tasks.active(user_id), []),
-        _safe(asyncio.to_thread(pg_cats_repo.list_cats, user_id), []),
+        _safe(asyncio.to_thread(cats_gate.gateway().list_cats, user_id), []),
     )
     for m in facts:
         add("mem", m.fact, "", m.related_to)

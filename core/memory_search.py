@@ -452,8 +452,8 @@ def _word_in_facts(user_id: str, word: str, topics=None) -> bool:
 def _resolve_cats(user_id: str, mentions: List[str], quiet: bool = False) -> List[Dict]:
     """Коты владельца по упоминанию (имя, клички, падежи). Любой сбой (нет таблицы, БД) — пусто: поиск идёт как раньше."""
     try:
-        from core.repos import pg_cats_repo
-        return pg_cats_repo.resolve_cat(user_id, mentions)
+        from core import cats_gate
+        return cats_gate.gateway().resolve_cat(user_id, mentions)
     except Exception:
         logger.warning("cat resolve for memory search failed, searching without cats", exc_info=not quiet)
         return []

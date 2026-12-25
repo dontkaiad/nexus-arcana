@@ -36,8 +36,8 @@ def _cat_names_re(names: Tuple[str, ...]):
 def load_cat_names(user_id: str) -> List[str]:
     """Имена и клички котов владельца из таблицы cats. Нет БД, нет таблицы, нет котов — пустой список, без падения."""
     try:
-        from core.repos import pg_cats_repo
-        return pg_cats_repo.cat_names(user_id)
+        from core import cats_gate
+        return cats_gate.gateway().cat_names(user_id)
     except Exception:
         return []
 

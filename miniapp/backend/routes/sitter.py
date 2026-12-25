@@ -19,7 +19,7 @@ from typing import Any, Dict
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
-from core import sitter_cat_care, sitter_search
+from core import cats_gate, sitter_search
 from core.repos import pg_sitter_lists_repo as repo
 from core.user_manager import get_user_id
 from miniapp.backend.auth import current_user_id
@@ -42,7 +42,7 @@ async def sitter_cat_care_route(owner_tg_id: int = Depends(sitter_lists_gate)) -
     user_id = (await get_user_id(owner_tg_id)) or ""
     if not user_id:
         raise HTTPException(status_code=404, detail="not found")
-    return await sitter_cat_care.build(user_id, owner_tg_id)
+    return await cats_gate.gateway().sitter_passports(user_id, owner_tg_id)
 
 
 def _payload(user_id: str, with_ids: bool) -> Dict[str, Any]:
