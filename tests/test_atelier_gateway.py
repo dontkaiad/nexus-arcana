@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import date
 from unittest.mock import AsyncMock, patch
 
+import httpx
 import pytest
 from sqlalchemy import text
 
@@ -131,6 +132,23 @@ def test_a_write_that_may_have_arrived_says_so_and_is_not_repeated(api, fake):
     assert not e.value.sent
 
 
+@pytest.mark.parametrize("kind,data", [("appearance", {}), ("item", {"name": "тестовый шампунь"}),
+                                       ("routine", {"name": "тестовый уход", "steps": ["умыться"]})])
+def test_a_card_accepted_again_after_a_lost_answer_is_one_record(api, fake, kind, data):
+    card = lambda: api.handover(None, OWNER, kind, "тестовая строка про волосы", {**data, "card": 7})   # noqa: E731
+    count = lambda: (len(repo.list_items(OWNER)) + len(repo.list_routines(OWNER))                       # noqa: E731
+                     + sum(len(r["entries"]) for r in repo.list_profile(OWNER)))
+    fake.down = "lost"
+    with pytest.raises(AtelierUnavailable) as e:
+        card()
+    assert e.value.sent and count() == 1
+    fake.down = None
+    state = card()
+    assert count() == 1
+    api.revert_handover(None, OWNER, state)
+    assert count() == 0
+
+
 def test_the_last_piece_of_the_map_outlives_the_module(api, fake):
     _thing()
     api.map(OWNER)
@@ -237,3 +255,10 @@ async def test_an_unknown_outcome_answers_424_so_the_offline_queue_goes_on(api, 
         with pytest.raises(HTTPException) as refused:
             await writes._memory_create(writes.NoteBody(text="тестовый факт"), 1)
     assert refused.value.status_code == 424
+
+
+def test_a_card_whose_record_she_changed_says_so(api, fake):
+    from core.repos.pg_memory_consolidate_repo import _to_atelier
+    fake.route = lambda path, body: httpx.Response(409, json={"detail": {"code": "written_already"}})
+    with pytest.raises(atelier.CardError, match="уже записана"):
+        _to_atelier(None, OWNER, "item", "тестовая строка", {"name": "тестовый шампунь", "card": 1})

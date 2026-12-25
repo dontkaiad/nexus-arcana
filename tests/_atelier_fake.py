@@ -17,8 +17,8 @@ OWNER = "test-atelier-owner"
 READ, WRITE = "r" * 32, "w" * 32
 BODIES = {                                       # route → the keys it accepts (the real one refuses any other: 422)
     "/things": set(), "/similar": {"name", "type", "color"}, "/appearance/search": {"query", "limit"},
-    "/appearance/fact": {"section", "fact", "trust"}, "/wardrobe/write/profile": {"section", "text", "add", "remove"},
-    "/wardrobe/write/item": {"name", "type", "care_notes"}, "/wardrobe/write/routine": {"name", "steps", "notes"},
+    "/appearance/fact": {"section", "fact", "trust"}, "/wardrobe/write/profile": {"section", "text", "add", "remove", "once"},
+    "/wardrobe/write/item": {"name", "type", "care_notes", "once"}, "/wardrobe/write/routine": {"name", "steps", "notes", "once"},
     "/wardrobe/write/undo": {"undo_id"}, "/today": {"day"}, "/today/act": {"item_id", "step_id", "action", "day", "key"},
 }
 READS = {"/things", "/similar", "/appearance/search", "/summary", "/map", "/export", "/today"}
@@ -27,6 +27,7 @@ READS = {"/things", "/similar", "/appearance/search", "/summary", "/map", "/expo
 class FakeAtelier:
     def __init__(self):
         self.calls, self.down = [], None
+        self.once = {}                          # key → the answer of the write made under it
         self.local = LocalAtelier()
         self.transport = httpx.MockTransport(self.handle)
 
@@ -37,7 +38,7 @@ class FakeAtelier:
             raise httpx.ConnectError("refused", request=request)
         if self.down == "slow":
             raise httpx.ReadTimeout("slow", request=request)
-        if self.down:
+        if self.down and self.down != "lost":
             return httpx.Response(int(self.down), json={"detail": {"code": "unavailable"}})
         if request.headers.get("authorization") != f"Bearer {READ if path in READS else WRITE}":
             return httpx.Response(401, json={"detail": {"code": "unauthorized"}})
@@ -46,7 +47,13 @@ class FakeAtelier:
         body = json.loads(request.content or b"{}")
         if path in BODIES and set(body) - BODIES[path]:
             return httpx.Response(422, json={"detail": {"code": "extra_fields"}})
-        return self.route(path, body)
+        key = body.pop("once", None)
+        answer = self.once[key] if key in self.once else self.route(path, body)
+        if key:
+            self.once[key] = answer
+        if self.down == "lost":                 # the write is made, its answer never arrives
+            raise httpx.ReadTimeout("lost", request=request)
+        return answer
 
     def route(self, path: str, body: dict) -> httpx.Response:
         ok = lambda value: httpx.Response(200, content=json.dumps(value, default=str))        # noqa: E731
