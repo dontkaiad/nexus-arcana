@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import html
 import json
 import logging
 from dataclasses import dataclass
@@ -31,7 +32,7 @@ from core.booking.repo import (
     Booking, create_booking, get_booking, list_bookings, reschedule_booking,
     set_booking_status,
 )
-from core.booking.slots import free_slots
+from core.booking.slots import covers, free_slots
 from core.config import config
 from miniapp.backend import tg_auth
 from miniapp.backend.auth import current_user_id, verify_init_data
@@ -387,6 +388,12 @@ async def booking_book(body: BookBody, p: Principal = Depends(booking_principal)
     ivs = await busy_intervals(uid, start, end)
     if any(iv.overlaps(start, end) for iv in ivs):
         raise HTTPException(status_code=409, detail="slot taken")
+    # only inside an open window, the whole length of it; the owner books any time
+    if p.role != "admin":
+        day = start.astimezone(timezone(timedelta(hours=3))).date()
+        slots = await free_slots(uid, body.context, day_from=day - timedelta(days=1), day_to=day + timedelta(days=1))
+        if not covers(slots, start, end):
+            raise HTTPException(status_code=409, detail="outside the open hours")
 
     status = "confirmed" if body.context == "friends" else "pending"
     # #238: имя, вписанное Кай в people (тот же грант, что даёт доступ) —
@@ -429,17 +436,11 @@ async def booking_book(body: BookBody, p: Principal = Depends(booking_principal)
         from core.bot_notify import notify_booking_log_background, notify_user
         from core.config import config
         when = start.astimezone(timezone(timedelta(hours=3))).strftime("%d.%m %H:%M")
+        note = f"\n💬 {html.escape(body.note)}" if body.note else ""
         if status == "confirmed":
-            owner_text = (
-                f"⭐ <b>{name}</b> записался · {when} ({body.hours:g}ч)"
-                + (f"\n💬 {body.note}" if body.note else "")
-            )
+            owner_text = f"⭐ <b>{html.escape(name)}</b> записался · {when} ({body.hours:g}ч)" + note
         else:
-            owner_text = (
-                f"🃏 <b>Заявка</b> на эзо-запись · {name} · {when}\n"
-                f"Подтверди: <code>POST /api/booking/requests/{b.id}/confirm</code>"
-                + (f"\n💬 {body.note}" if body.note else "")
-            )
+            owner_text = f"🃏 <b>Заявка</b> на эзо-запись · {html.escape(name or 'гость')} · {when}" + note
         notify_booking_log_background(owner_text)
         # #238: раньше веб-бронь шла ТОЛЬКО в лог-топик — Кай видела запись
         # только в логах, ни разу лично. Теперь дублируем личкой каждому
@@ -565,7 +566,7 @@ async def _decide(booking_id: int, new_status: str) -> dict:
             elif new_status == "cancelled_by_requester":
                 when_msk = b.start_at.astimezone(timezone(timedelta(hours=3))).strftime("%d.%m %H:%M")
                 for owner in config.allowed_ids:
-                    await _zarya_dm(owner, f"❌ <b>{b.requester_name}</b> отменил(а) бронь · {when_msk} (МСК)")
+                    await _zarya_dm(owner, f"❌ <b>{html.escape(b.requester_name)}</b> отменил(а) бронь · {when_msk} (МСК)")
     except Exception as e:  # noqa: BLE001
         logger.warning("decide link/unlink failed: %s", e)
     try:
