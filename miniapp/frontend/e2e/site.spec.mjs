@@ -29,7 +29,7 @@ const booked = (token, context, start, note, status = 'confirmed', more = {}) =>
 async function open(page, { role = 'guest', tg = null, mine = [], rules = {}, keys = [], motion = false, types = ['Расклад', 'Ритуал', 'Чистка', 'Другое'] } = {}) {
   await page.clock.setFixedTime(NOW)
   if (motion) await page.emulateMedia({ reducedMotion: 'no-preference' })
-  const db = { mine: structuredClone(mine) }
+  const db = { mine: structuredClone(mine), role, out: false }
   const sent = []
   const fetched = []
   await page.route(/fonts\.(googleapis|gstatic)\.com/, (r) => (process.env.SHOTS ? r.continue() : r.abort()))
@@ -50,8 +50,9 @@ async function open(page, { role = 'guest', tg = null, mine = [], rules = {}, ke
     const json = (x) => route.fulfill({ json: x })
     if (req.method() !== 'GET') sent.push({ path: api, body })
     const rule = rules[`${req.method()} ${api}`]
+    if (db.out && api === '/me') return json({ role: 'guest', tg_id: null })
     if (rule) return route.fulfill({ status: rule, json: {} })
-    if (api === '/me') return json({ role, tg_id: tg })
+    if (api === '/me') return json({ role: db.role, tg_id: tg })
     if (api === '/slots') return json({ slots: slots(url.searchParams.get('context')) })
     if (api === '/meeting-types') return json({ types: types.map((title, i) => ({ id: 31 + i, title, context: 'arcana' })) })
     if (api === '/mine') return json({ bookings: db.mine })
@@ -239,6 +240,54 @@ test('a sign-in that ran out: the key is shown, its actions ask to sign in', asy
   await expect(page.getByRole('link', { name: 'Войти через Telegram' })).toBeVisible()
   await expect(button(page, 'Вернуть ключ')).toBeHidden()
   await expect(page.getByLabel(/можно поменять/)).toHaveAttribute('readonly', '')
+})
+
+test('a sign-in that runs out on an open page: the link to sign in appears at once', async ({ page }) => {
+  const { db } = await open(page, { role: 'friend', tg: 555001, mine: [booked('a', 'friends', '2027-01-09T15:00:00+03:00', 'Кофе')], rules: { 'POST /a/cancel': 401 } })
+  db.out = true
+  await button(page, 'Вернуть ключ').click()
+  await button(page, 'Точно вернуть?').click()
+  await expect(say(page)).toHaveText('Вход закончился. Войди ещё раз.')
+  await expect(page.getByRole('link', { name: 'Войти через Telegram' })).toBeVisible()
+  await expect(button(page, 'Вернуть ключ')).toBeHidden()
+})
+
+test('a move without a friend’s access can be left', async ({ page }) => {
+  await open(page, { role: 'guest', tg: 555001, mine: [booked('a', 'friends', '2027-01-09T15:00:00+03:00', 'Кофе')] })
+  await button(page, 'Перенести').click()
+  await expect(say(page)).toContainText('Встречи для своих')
+  await button(page, 'Оставить как было').click()
+  await expect(page.getByRole('heading', { name: 'Суббота, 9 января' })).toBeVisible()
+})
+
+const LONGEST = ['Ключи обронила, месяц видел, солнце скрало… Тут окон нет.', 'Встречи для своих. Для этого нужен доступ друга, напиши Кай.',
+  'Не достучалась. Проверь сеть и попробуй ещё раз.', 'Ключ снова на связке. Передумаешь, приходи!', 'Где висит ключ, там Кай свободна. Выбирай день!',
+  'В этот раз ключ не дала. Выбери другой день.', 'На сегодня хватит заявок. Загляни завтра.', 'В 18:30, хорошо! О чём будете говорить?',
+  'Встречи для своих. Войди, и я тебя узнаю', 'Ключ отложила. Кай скажет «да», и он твой.', 'Воскресенье, 27 сентября. Во сколько?']
+
+test('the bubble grows under its words: no line crosses the oval or leaves the screen', async ({ page }, info) => {
+  await open(page, { role: 'friend', tg: 555001 })
+  await page.evaluate(() => document.fonts.ready)
+  const widths = info.project.name === 'phone' ? [360, 390] : [1360, 901]
+  for (const width of widths) {
+    await page.setViewportSize({ width, height: 800 })
+    for (const phrase of LONGEST) {
+      const bad = await page.evaluate((text) => {
+        document.getElementById('says').textContent = text
+        window.fitSay()
+        const path = document.querySelector('#say path')
+        const toPath = path.getScreenCTM().inverse()
+        const range = document.createRange()
+        range.selectNodeContents(document.getElementById('says'))
+        const lines = [...range.getClientRects()]
+        const crossing = lines.filter((r) => [[r.left, r.top + 4], [r.right, r.top + 4], [r.left, r.bottom - 4], [r.right, r.bottom - 4]]
+          .some(([x, y]) => !path.isPointInFill(new DOMPoint(x, y).matrixTransform(toPath)))).length
+        const box = document.getElementById('say').getBoundingClientRect()
+        return { crossing, off: box.left < 0 || box.right > innerWidth }
+      }, phrase)
+      expect(bad, `${width}: ${phrase}`).toEqual({ crossing: 0, off: false })
+    }
+  }
 })
 
 test('the owner sees what a guest sees and one link to «Запись»', async ({ page }) => {

@@ -275,7 +275,7 @@ function choosing() {
       `<button type="button" data-do="kind:${id}" aria-pressed="${st.ctx === id}">${name}</button>`).join("")}</div>`;
   if (needsGrant()) {
     if (!st.me.tg_id) out += signIn();
-    return out + calendar();
+    return out + calendar() + wayBack();
   }
   out += calendar();
   if (st.offline) return out + `<button type="button" class="go" data-do="retry">Попробовать ещё раз</button>`;
@@ -297,10 +297,10 @@ function choosing() {
     }
     out += `</div>`;
   }
-  if (st.moving) out += `<button type="button" class="quiet" data-do="stay">Оставить как было</button>`;
-  else if (st.mine.length) out += `<button type="button" class="quiet" data-do="keys">Мои ключи</button>`;
-  return out;
+  return out + wayBack();
 }
+const wayBack = () => st.moving ? `<button type="button" class="quiet" data-do="stay">Оставить как было</button>`
+  : st.mine.length ? `<button type="button" class="quiet" data-do="keys">Мои ключи</button>` : "";
 
 function theKey() {
   const b = st.shown, d = msk(b.start), meet = b.context === "friends", sure = b.status === "confirmed";
@@ -325,6 +325,38 @@ function theKey() {
     <button type="button" class="quiet" data-do="another">Взять ещё один ключ</button></div>`;
 }
 
+// The bubble grows under its words: the oval is drawn over the box, so the corners of long lines would cross it.
+// The design's padding is tried first; then more of it, until every line lies inside the oval.
+function fitSay() {
+  const box = $("say"), art = box.querySelector("svg"), path = art.querySelector("path"), words = $("says");
+  const pad = (x, y) => { box.style.setProperty("padding", y + "px " + x + "px", "important"); };
+  box.style.removeProperty("padding");
+  const base = getComputedStyle(box);
+  const x0 = parseFloat(base.paddingLeft), y0 = parseFloat(base.paddingTop);
+  const inside = () => {
+    const toPath = path.getScreenCTM()?.inverse();
+    if (!toPath) return true;
+    const range = document.createRange();
+    range.selectNodeContents(words);
+    return [...range.getClientRects()].every((r) => [[r.left - 4, r.top + 3], [r.right + 4, r.top + 3], [r.left - 4, r.bottom - 3], [r.right + 4, r.bottom - 3]]
+      .every(([x, y]) => path.isPointInFill(new DOMPoint(x, y).matrixTransform(toPath))));
+  };
+  const layoutHeight = () => box.offsetHeight;
+  let best = null;
+  for (let x = x0; x <= x0 + 20; x += 4) {
+    for (let y = y0; y <= y0 + 60; y += 2) {
+      pad(x, y);
+      if (!inside()) continue;
+      if (!best || layoutHeight() < best.h) best = { x, y, h: layoutHeight() };
+      break;
+    }
+    if (best && best.y === y0) break;
+  }
+  if (best) pad(best.x, best.y);
+}
+window.addEventListener("resize", fitSay);
+document.fonts?.ready.then(fitSay);
+
 let said = "";
 function render() {
   const eve = (st.shown ? st.shown.context : st.ctx) === "arcana";
@@ -337,6 +369,7 @@ function render() {
     said = words;
     $("says").textContent = words;
     $("say").className = "say b" + [...words].reduce((a, c) => a + c.charCodeAt(0), 0) % 2;
+    fitSay();
   }
   const stand = pose();
   if (stand !== "base") loadPoses();
@@ -357,12 +390,22 @@ const fresh = () => Object.assign(st, { words: "", back: false, sure: false, jin
 const show = (booking) => { fresh(); st.shown = booking; st.nudge = false; };
 const up = () => window.scrollTo({ top: 0, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
 
+async function signedOut(e) {
+  if ((e.status !== 401 && e.status !== 403) || !st.me.tg_id) return false;
+  try { return !(await api("/me")).tg_id; } catch { return false; }
+}
+
 async function failed(e) {
   if (e.status === 409) {
     st.slot = null;
     try { await loadSlots(); } catch {}
     st.words = "Этот час только что заняли. Выбери другой.";
-  } else if (e.status === 401) st.words = "Вход закончился. Войди ещё раз.";
+  } else if (await signedOut(e)) {
+    st.me = { role: "guest", tg_id: null };
+    const booking = st.moving || st.shown;
+    if (booking) { booking.can_change = false; st.shown = booking; st.moving = null; st.day = st.slot = null; }
+    st.words = "Вход закончился. Войди ещё раз.";
+  }
   else if (e.status === 429) st.words = "На сегодня хватит заявок. Загляни завтра.";
   else st.words = "Не достучалась. Проверь сеть и попробуй ещё раз.";
 }

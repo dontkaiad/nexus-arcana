@@ -179,7 +179,8 @@ def test_the_calendar_file_is_for_a_confirmed_booking_of_the_caller(env):
 
 def test_requests_without_signing_in_are_counted_per_address(env):
     as_, _ = env
-    with patch.object(bk, "busy_intervals", AsyncMock(return_value=[])):
+    with patch.object(bk, "busy_intervals", AsyncMock(return_value=[])), \
+         patch("core.booking.slots.busy_intervals", AsyncMock(return_value=[])):          # the same hour every time
         codes = [book(as_(), "arcana").status_code for _ in range(bk.ANON_PER_DAY + 1)]
         assert codes == [200] * bk.ANON_PER_DAY + [429]
         assert book(as_(FRIEND_TG, "friend"), "arcana").status_code == 200       # a signed-in one is not counted
