@@ -63,6 +63,16 @@ def things(text: str) -> set:
     return out
 
 
+def verb_forms(word: str) -> tuple:
+    """(part of speech, tense, lemma) of a lower-case word."""
+    return _forms(word)
+
+
+def has_must_word(text: str) -> bool:
+    """«Надо», «хочу», «пора»: what follows is planned, whatever past form stands beside it."""
+    return any(w in _MUST_WORDS for w in _WORD_RE.findall((text or "").lower()))
+
+
 def has_past_form(text: str) -> bool:
     """A past verb that is neither negated nor only an intention."""
     words = _WORD_RE.findall((text or "").lower())

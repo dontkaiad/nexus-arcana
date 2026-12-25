@@ -10,6 +10,8 @@ from typing import Any, Dict
 from core import categories
 from core.claude_client import ask_claude
 from core.error_log import log_error
+from core.lists_parser import extract_price_inline
+from core.verb_tense import has_must_word, has_past_form, verb_forms
 from core.repos.finance_repo import _repo as _fin_repo
 from core.config import ARCANA_KEYWORDS, EXPENSE_CATEGORIES
 from core.list_classifier import (
@@ -885,6 +887,48 @@ async def _as_buy_task(item: dict, text: str) -> dict:
     title = buy_task_title(text)
     return {"type": "task", "title": title, "category": await _haiku_task_category(title), "priority": "Важно",
             "deadline": None, "repeat": "Нет", "repeat_time": None, "day_of_week": None, "confidence": "low"}
+
+
+# ── Что старый вход берёт сам (общее с агентом, #552) ────────────────────────
+# Глаголы тех же проверок выше (_EDIT_RE, _CANCEL_RE, _NOTE_DELETE_RE, _MEMORY_DELETE_RE, _DONE_RE «отметь»): здесь в любой
+# форме («убрать», «перенесите»), формы даёт словарь морфологии, а не список.
+_CHANGE_VERBS = frozenset({
+    "удалить", "убрать", "отменить", "перенести", "сдвинуть", "передвинуть", "отметить", "переименовать", "изменить",
+    "поменять", "сменить", "заменить", "обновить", "исправить",
+})
+_POLITE = frozenset({"а", "и", "ещё", "еще", "пожалуйста"})
+_MONEY_CMDS = (_THEY_OWE_CMD_RE, _DEBT_CMD_RE, _GOAL_CMD_RE, _LIMIT_OVERRIDE_RE, _ONE_TIME_EXPENSE_RE, _BUDGET_RE,
+               _CURRENCY_RE, _LIST_DONE_RE, _LIST_SUM_RE)
+_CHANGE_CMDS = (_EDIT_RE, _RENAME_RE, _SHARE_RE, _EDIT_NOTE_RE, _CANCEL_RE, _NOTE_DELETE_RE, _MEMORY_DELETE_RE,
+                _DEACTIVATE_RE)
+_WOULD_RE = re.compile(r"\bбы\b", re.IGNORECASE)            # «смотрелись бы»: форма прошедшая, дела не было
+_URL_OR_CLOCK_RE = re.compile(r"https?://\S+|\b\d{1,2}[:.]\d{2}\b")
+
+
+def _starts_with_change(text: str) -> bool:
+    """«Убрать встречу», «сдвинь врача»: фраза начинается с повеления или инфинитива глагола изменения."""
+    words = [w for w in re.findall(r"[а-яё]+", text.lower()) if w not in _POLITE]
+    return bool(words) and any(pos in ("INFN", "VERB") and tense is None and lemma.replace("ё", "е") in _CHANGE_VERBS
+                               for pos, tense, lemma in verb_forms(words[0]))
+
+
+def old_intent(text: str) -> "str | None":
+    """Чьё это дело по коду, без модели: «money», «change», «done» или None (ничья проверка не сработала).
+
+    Для агента: всё, что не None, идёт старым путём. Регулярки те же объекты, что и в `classify`; порядок `classify`
+    эта функция не задаёт и не меняет."""
+    t = text or ""
+    if any(r.search(t) for r in _MONEY_CMDS) or (_CUSHION_CMD_RE.search(t) and re.search(r"\d", t)):
+        return "money"
+    if any(r.search(t) for r in _CHANGE_CMDS) or _starts_with_change(t):
+        return "change"
+    if _LIST_INV_UPDATE_RE.search(t) or _done_signal(t) or (
+            not _INFINITIVE_START_RE.match(t) and not has_must_word(t) and not _WOULD_RE.search(t)
+            and has_past_form(t)):
+        return "done"
+    if extract_price_inline(_URL_OR_CLOCK_RE.sub(" ", t)) is not None:     # «такси 450»: сумма без валюты
+        return "money"
+    return None
 
 
 async def classify(text: str, tz_offset: int = 3, user_id: str = "") -> list[dict]:

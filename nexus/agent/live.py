@@ -16,6 +16,7 @@ from typing import Any, Awaitable, Callable, Dict, List, Optional
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
 from core import llm_budget
+from core.classifier import old_intent
 from core.date_extract import parse_when
 from core.layout import maybe_convert
 from core.link_preview import find_urls
@@ -58,17 +59,15 @@ def _read_as_meant(thought) -> None:
     thought.text = "\n".join(p.text for p in thought.parts if p.text)
 
 
-# Money, changing or deleting what is on record and writing to people: the agent has no tool for them, and code does not ask
-# the model whether it has one. Such a thought goes the old way as before. It is not a full list: what it misses, the model
-# still may leave to the old way itself; a false hit costs nothing but today's behaviour.
-_OLD_BY_CODE = re.compile(
-    r"\b(потрати\w*|заплати\w*|зарплат\w*|долг(а|у|и|ов)?|отложи|подушк\w*|бюджет\w*|руб\w*)\b|₽|"
-    r"\b(вычеркни|удали|отмени|отметь|перенеси|поменяй|измени|исправь)\b|"
-    r"\b(напиши|отправь|перешли)\b", re.I)
+# Money, a thing done, changing or deleting what is on record: the old way has its own checks for these, and the agent asks
+# the same ones (core/classifier.old_intent), with no model call. Beside them, what only the agent has no tool for: writing
+# to people and a few money words. A false hit costs nothing but today's behaviour.
+_AGENT_ONLY = re.compile(
+    r"\b(потрати\w*|заплати\w*|зарплат\w*|долг(а|у|и|ов)?|отложи|бюджет\w*|руб\w*)\b|₽|\b(вычеркни|напиши|отправь|перешли)\b", re.I)
 
 
 def old_by_code(text: str) -> bool:
-    return bool(_OLD_BY_CODE.search(text or ""))
+    return bool(_AGENT_ONLY.search(text or "")) or old_intent(text) is not None
 
 
 _old_path: Optional[Callable[..., Awaitable[None]]] = None
