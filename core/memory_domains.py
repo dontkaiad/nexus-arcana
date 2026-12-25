@@ -7,6 +7,7 @@ A token narrowed away from the topic does not reach the domain at all.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import logging
 import os
 import sqlite3
@@ -68,49 +69,94 @@ async def facts(user_id: str, scope, *, query: Optional[str], about: Optional[st
 
 
 # ── remember and its undo ────────────────────────────────────────────────────
+# Memory keeps its own list of the lines it added: an undo takes back that one line and nothing else of the section,
+# and its token reaches no other write of the wardrobe. The same list remembers «unknown outcome» for a day.
 
-def _issued():
-    """The undo ids memory has given out: its token takes back only its own Atelier writes, not every wardrobe write."""
-    con = sqlite3.connect(data_db_path("memory_atelier_writes.db"))
-    con.execute("CREATE TABLE IF NOT EXISTS writes (user_id TEXT NOT NULL, write_id INTEGER NOT NULL, ts REAL NOT NULL, "
-                "PRIMARY KEY (user_id, write_id))")
+_DB = "memory_atelier_writes.db"
+
+
+def _db():
+    con = sqlite3.connect(data_db_path(_DB))
+    con.execute("CREATE TABLE IF NOT EXISTS added (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id TEXT NOT NULL, "
+                "section TEXT NOT NULL, line TEXT NOT NULL, ts REAL NOT NULL, undone INTEGER NOT NULL DEFAULT 0)")
+    con.execute("CREATE TABLE IF NOT EXISTS unknown (user_id TEXT NOT NULL, hash TEXT NOT NULL, ts REAL NOT NULL, "
+                "PRIMARY KEY (user_id, hash))")
     return con
 
 
-def _keep(user_id: str, write_id: int) -> None:
-    with _issued() as con:
-        con.execute("DELETE FROM writes WHERE ts < ?", (time.time() - 2 * UNDO_DAYS * 86400,))
-        con.execute("INSERT OR REPLACE INTO writes VALUES (?, ?, ?)", (user_id, int(write_id), time.time()))
+def _hash(line: str) -> str:
+    return hashlib.sha256(line.casefold().encode()).hexdigest()
 
 
-def _was_issued(user_id: str, write_id: int) -> bool:
-    if not os.path.exists(data_db_path("memory_atelier_writes.db")):
-        return False
-    with _issued() as con:
-        return con.execute("SELECT 1 FROM writes WHERE user_id = ? AND write_id = ?", (user_id, int(write_id))).fetchone() is not None
+def _doubt(user_id: str, line: str, value: Optional[bool] = None) -> bool:
+    """Is there an unanswered write of this line (value=True sets the mark, False drops it)."""
+    with _db() as con:
+        con.execute("DELETE FROM unknown WHERE ts < ?", (time.time() - 86400,))
+        if value:
+            con.execute("INSERT OR REPLACE INTO unknown VALUES (?, ?, ?)", (user_id, _hash(line), time.time()))
+        elif value is False:
+            con.execute("DELETE FROM unknown WHERE user_id = ? AND hash = ?", (user_id, _hash(line)))
+        return con.execute("SELECT 1 FROM unknown WHERE user_id = ? AND hash = ?", (user_id, _hash(line))).fetchone() is not None
+
+
+def _keep(user_id: str, section: str, line: str) -> int:
+    with _db() as con:
+        con.execute("DELETE FROM added WHERE ts < ?", (time.time() - 2 * UNDO_DAYS * 86400,))
+        return con.execute("INSERT INTO added (user_id, section, line, ts) VALUES (?, ?, ?, ?)",
+                           (user_id, section, line, time.time())).lastrowid
+
+
+def _issued(user_id: str, row_id: int):
+    if not os.path.exists(data_db_path(_DB)):
+        return None
+    with _db() as con:
+        return con.execute("SELECT section, line, ts, undone FROM added WHERE user_id = ? AND id = ?",
+                           (user_id, row_id)).fetchone()
+
+
+def _has_line(user_id: str, section: str, line: str) -> bool:
+    found = atelier.gateway().search_appearance(user_id, line[:200], 50)
+    return any(f["section"] == section and f["kind"] == "entry" and f["text"] == line for f in found)
 
 
 async def remember(user_id: str, fact: str) -> Tuple[Optional[Dict[str, Any]], bool]:
-    """Send an appearance fact to the Atelier. → (what was written, or None when memory has to keep it; skipped).
+    """Send an appearance fact to the Atelier. → (what happened, or None when memory has to keep it; skipped).
     `{"unknown": True}` when the Atelier may or may not have it: then nothing is written a second time anywhere."""
-    section = appearance.section_for(fact)
+    section, line = appearance.section_for(fact), " ".join(fact.split())
     try:
-        done = await asyncio.to_thread(atelier.gateway().note_appearance, user_id, section, fact)
+        if await asyncio.to_thread(_has_line, user_id, section, line):
+            await asyncio.to_thread(_doubt, user_id, line, False)
+            return {"duplicate": True, "undo_id": None}, False
+        await asyncio.to_thread(atelier.gateway().write_profile, user_id, section, add=[line])
     except atelier.AtelierUnavailable as e:
         logger.warning("atelier remember: %s", type(e).__name__)
-        return ({"unknown": True} if e.sent else None), True
+        if e.sent or await asyncio.to_thread(_doubt, user_id, line):
+            await asyncio.to_thread(_doubt, user_id, line, True)
+            return {"unknown": True}, True
+        return None, True
     except Exception as e:  # noqa: BLE001 — a full section and the like: the fact stays in memory, as from the chat
         logger.warning("atelier remember: %s", type(e).__name__)
         return None, True
-    await asyncio.to_thread(_keep, user_id, done["undo_id"])
-    return {"undo_id": ID_BASE + done["undo_id"], "label": done["label"]}, False
+    await asyncio.to_thread(_doubt, user_id, line, False)
+    return {"undo_id": ID_BASE + await asyncio.to_thread(_keep, user_id, section, line)}, False
 
 
-async def undo(user_id: str, undo_id: int) -> Dict[str, Any]:
-    """→ {"outcome"} in memory's words. Raises when the Atelier cannot answer."""
-    write_id = undo_id - ID_BASE
-    if not await asyncio.to_thread(_was_issued, user_id, write_id):
+async def undo(user_id: str, undo_id: int, token=None) -> Dict[str, Any]:
+    """→ {"outcome"} in memory's words. Raises when the Atelier cannot answer. `token` is its topic scope, None for the
+    owner's own button."""
+    row = None if token is not None and not is_open(token) else await asyncio.to_thread(_issued, user_id, undo_id - ID_BASE)
+    if row is None:
         return {"outcome": "not_found", "memory_id": undo_id}
-    res = await asyncio.to_thread(atelier.gateway().undo_write, user_id, write_id)
-    outcome = {"changed": "changed_since", "gone": "not_found"}.get(res["outcome"], res["outcome"])
+    section, line, written, undone = row
+    if undone:
+        outcome = "already_undone"
+    elif time.time() - written > UNDO_DAYS * 86400:
+        outcome = "expired"
+    elif not await asyncio.to_thread(_has_line, user_id, section, line):
+        outcome = "changed_since"
+    else:
+        await asyncio.to_thread(atelier.gateway().write_profile, user_id, section, remove=[line])
+        with _db() as con:
+            con.execute("UPDATE added SET undone = 1 WHERE user_id = ? AND id = ?", (user_id, undo_id - ID_BASE))
+        outcome = "undone"
     return {"outcome": outcome, "memory_id": undo_id}

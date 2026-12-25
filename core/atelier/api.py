@@ -177,11 +177,11 @@ class ApiAtelier(AtelierGateway):
                             json={"section": section, "fact": " ".join(fact.split()), "trust": "stated"})
         return {"section": res["section"], "label": res["label"]}
 
-    def note_appearance(self, user_id: str, section: str, fact: str) -> Dict[str, Any]:
+    def write_profile(self, user_id: str, section: str, *, add: Optional[List[str]] = None,
+                      remove: Optional[List[str]] = None) -> None:
         self._must_be_mine(user_id)
-        res = self._request("POST", "/wardrobe/write/profile", write=True,
-                            json={"section": section, "add": [" ".join(fact.split())]})
-        return {"undo_id": res["undo_id"], "label": PROFILE_LABELS[section]}
+        body = {"section": section, **({"add": add} if add else {}), **({"remove": remove} if remove else {})}
+        self._request("POST", "/wardrobe/write/profile", write=True, json=body)
 
     async def create_from_photo(self, user_id: str, values: Dict[str, Any], content: bytes) -> Tuple[Dict[str, Any], bool]:
         self._must_be_mine(user_id)

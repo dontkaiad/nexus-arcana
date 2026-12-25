@@ -632,7 +632,9 @@ the type and the id only. A written fact never changes the budget (`core/budget.
   looks: `{id: "atelier:<section>:<n>", text, category, date: "", topic: "appearance", section, section_name}`. The id is
   in the domain's space: it cannot be edited or undone through memory.
 - `remember`: a fact about the owner's looks goes to the style profile; the answer has `domain: "atelier"` and an `undo_id`
-  of 10¹² + the Atelier's write id. `undo` takes back only the writes memory itself made (a small list in the data volume).
+  from 10¹² up (memory's own list of added lines). `undo` removes that one line: `changed_since` if it is no longer there,
+  so later edits stay. A line already there gives `duplicate` with no `undo_id`. A fact that must wait for a review
+  (another person's health) stays in Memory as `pending`. A token narrowed away from the topic cannot undo either.
 - The Atelier did not answer: the answer carries `skipped: ["atelier"]`, never an error. Not reached → `remember` keeps
   the fact in Memory as before. Reached with an unknown outcome → `status: "unknown"`, `id` and `undo_id` null, nothing
   is written a second time.

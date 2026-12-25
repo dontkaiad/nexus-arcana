@@ -187,7 +187,10 @@ async def remember(ctx: Ctx, args: Dict[str, Any]) -> str:
     except mcp_memory.McpMemoryError:
         # a namesake, the data of a client, a fact Memory does not take: the words are not lost
         return "В память не записал. " + await add_note(ctx, fact)
-    await _wrote(ctx, "fact", res["undo_id"], res["fact"])
+    if res["status"] == "unknown":
+        return f"{FAILED_MARK} Ателье не ответило, не знаю, записалось ли: {escape(res['fact'])}"
+    if res["undo_id"] is not None:                                  # None: the Atelier already had this line
+        await _wrote(ctx, "fact", res["undo_id"], res["fact"])
     tail = " (жду подтверждения)" if res["status"] == "pending" else ""
     return f"💅 Запомнил · {escape(res['about'])}: {escape(res['fact'])}{tail}"
 

@@ -99,11 +99,70 @@ async def test_remember_sends_her_looks_to_the_atelier_and_takes_them_back(gate,
     assert not [e for r in repo.list_profile(OWNER) for e in r["entries"]]
 
 
-async def test_memory_takes_back_only_its_own_atelier_writes(gate):
-    from core import obraz_write
-    other = obraz_write.change_profile(OWNER, "figure", add=["чужая запись гардероба"])
-    res = await mcp_memory.undo_write(OWNER, memory_domains.ID_BASE + other["undo_id"])
-    assert res["outcome"] == "not_found" and repo.list_profile(OWNER)[0]["entries"] == ["чужая запись гардероба"]
+def _lines():
+    return [e for r in repo.list_profile(OWNER) for e in r["entries"]]
+
+
+async def _say(fact):
+    return await mcp_memory.remember(OWNER, fact=fact, about="я", category="Внешность")
+
+
+async def test_an_undo_takes_one_line_and_leaves_what_came_later(gate, self_card):
+    first = await _say("у меня тестовая тату на руке")
+    await _say("у меня тестовый шрам на колене")
+    repo.extend_profile_section(OWNER, "figure", entries=["дописано на экране"], trust="stated")
+    assert (await mcp_memory.undo_write(OWNER, first["undo_id"]))["outcome"] == "undone"
+    assert _lines() == ["у меня тестовый шрам на колене", "дописано на экране"]
+    assert (await mcp_memory.undo_write(OWNER, first["undo_id"]))["outcome"] == "already_undone"
+
+
+async def test_a_line_changed_since_is_not_touched_and_a_repeat_is_not_taken_back(gate, self_card):
+    first = await _say("у меня тестовая тату на руке")
+    again = await _say("у меня тестовая тату на руке")
+    assert again["duplicate"] and again["undo_id"] is None and _lines() == ["у меня тестовая тату на руке"]
+    repo.put_profile_section(OWNER, "figure", "", ["тату переписана на экране"])
+    assert (await mcp_memory.undo_write(OWNER, first["undo_id"]))["outcome"] == "changed_since"
+    assert _lines() == ["тату переписана на экране"]
+
+
+async def test_an_unknown_id_and_a_narrowed_token_take_nothing_back(gate, self_card):
+    first = await _say("у меня тестовая тату на руке")
+    for res in (await mcp_memory.undo_write(OWNER, memory_domains.ID_BASE + 999),
+                await mcp_memory.undo_write(OWNER, first["undo_id"], CLOSED),
+                await mcp_memory.undo_write("someone-else", first["undo_id"])):
+        assert res["outcome"] == "not_found"
+    assert _lines() == ["у меня тестовая тату на руке"]
+
+
+async def test_another_persons_health_waits_for_review_in_memory(fake, self_card, monkeypatch):
+    _api(fake)
+    monkeypatch.setattr(mcp_memory, "choose_status", lambda *a: "pending")
+    with patch("core.memory_write.decide", AsyncMock(side_effect=RuntimeError("reached memory"))):
+        with pytest.raises(RuntimeError, match="reached memory"):
+            await _say("у мамы после болезни выпали волосы")
+    assert fake.calls == []
+
+
+async def test_a_retry_after_an_unknown_outcome_does_not_make_a_second_home(fake, self_card, monkeypatch):
+    _api(fake)
+    real = memory_domains._has_line
+    with patch("core.memory_write.decide", AsyncMock()) as to_memory:
+        monkeypatch.setattr(memory_domains, "_has_line", lambda *a: False)    # the read answers, the write does not
+        fake.down = "503"
+        assert (await _say("у меня тестовая тату на руке"))["status"] == "unknown"
+        monkeypatch.setattr(memory_domains, "_has_line", real)
+        fake.down = "refused"
+        assert (await _say("у меня тестовая тату на руке"))["status"] == "unknown"
+    to_memory.assert_not_awaited()
+
+
+async def test_the_bot_agent_does_not_say_saved_when_it_does_not_know():
+    from nexus.agent import act
+    res = {"status": "unknown", "undo_id": None, "fact": "тестовая тату", "about": "я"}
+    with patch.object(act.mcp_memory, "remember", AsyncMock(return_value=res)), patch.object(act, "_wrote", AsyncMock()) as wrote:
+        line = await act.remember(type("Ctx", (), {"user_id": OWNER})(), {"fact": "тестовая тату"})
+    assert "не знаю" in line and "Запомнил" not in line
+    wrote.assert_not_awaited()
 
 
 @pytest.fixture
@@ -113,8 +172,9 @@ def self_card(monkeypatch):
     monkeypatch.setattr(mcp_memory, "_refuse_client_data", AsyncMock())
 
 
-async def test_an_unknown_outcome_writes_nothing_twice(fake, self_card):
+async def test_an_unknown_outcome_writes_nothing_twice(fake, self_card, monkeypatch):
     _api(fake)
+    monkeypatch.setattr(memory_domains, "_has_line", lambda *a: False)        # the read answers, the write does not
     fake.down = "slow"
     with patch("core.memory_write.decide", AsyncMock()) as to_memory:
         res = await mcp_memory.remember(OWNER, fact="у меня тестовая тату на руке", about="я", category="Внешность")

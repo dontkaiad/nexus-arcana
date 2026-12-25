@@ -244,19 +244,21 @@ async def remember(user_id: str, *, fact: str, about: str, person_id: Optional[i
     cat = choose_category(category, target, fact, scope)
     await _refuse_client_data(user_id, fact, cat, target)            # by the named category: the dictionary is practice
     cat = ordinary_category(cat)
+    status = await asyncio.to_thread(choose_status, user_id, target, fact, cat)
     skipped: List[str] = []
     from core.atelier import appearance
-    if target.kind == "self" and appearance.is_appearance(fact, cat) and memory_domains.is_open(scope):     # her looks live in the Atelier
+    # her own looks live in the Atelier; a fact that waits for a review (another person's health) stays in memory
+    if target.kind == "self" and status != "pending" and appearance.is_appearance(fact, cat) and memory_domains.is_open(scope):
         there, silent = await memory_domains.remember(user_id, fact)
         if there:
             unknown = there.get("unknown", False)
-            return {"id": None if unknown else there["undo_id"], "undo_id": None if unknown else there["undo_id"],
-                    "status": "unknown" if unknown else "saved", "about": target.label, "category": appearance.APPEARANCE_CATEGORY,
-                    "updated": False, "domain": memory_domains.ATELIER, "fact": fact,
+            return {"id": there.get("undo_id"), "undo_id": there.get("undo_id"), "status": "unknown" if unknown else "saved",
+                    "about": target.label, "category": appearance.APPEARANCE_CATEGORY, "updated": False,
+                    "domain": memory_domains.ATELIER, "fact": fact,
+                    **({"duplicate": True} if there.get("duplicate") else {}),
                     **({"skipped": [memory_domains.ATELIER]} if unknown else {})}
         if silent:
             skipped = [memory_domains.ATELIER]
-    status = await asyncio.to_thread(choose_status, user_id, target, fact, cat)
     key = build_key(target, fact)
     related = target.name if target.kind == "cat" else related_to_str(target.name, target.aliases)
     from core import cat_blocks, memory_repeats, memory_write
@@ -302,11 +304,11 @@ def public(result: Dict[str, Any]) -> Dict[str, Any]:
     return {k: v for k, v in result.items() if k not in ("fact", "old_fact", "proposal_id")}
 
 
-async def undo_write(user_id: str, write_id: int) -> Dict[str, Any]:
+async def undo_write(user_id: str, write_id: int, scope: Optional[TopicScope] = None) -> Dict[str, Any]:
     """Одна функция отмены: и для маршрута, и для кнопки. → {outcome, memory_id?, op?}."""
     from core.repos import pg_mcp_memory_repo as repo
     if int(write_id) >= memory_domains.ID_BASE:                      # written to the Atelier, not to memory
-        return await memory_domains.undo(user_id, int(write_id))
+        return await memory_domains.undo(user_id, int(write_id), scope)
     res = await asyncio.to_thread(repo.undo_write, user_id, int(write_id))
     restored = res.pop("restored", None)
     if res["outcome"] == "undone" and restored:

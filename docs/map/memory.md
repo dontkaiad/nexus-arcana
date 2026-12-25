@@ -14,6 +14,7 @@ Topics and sections of a subject (the owner, a person, a cat). «Restrictions» 
 - `memories`: `fact_text`, `subject_id`, `section_id`, `status_id`, `review_status`, `is_current`, `is_archived`, `valid_to`, `replaces_id`, `user_id`
 - `fact_sources`, `memory_proposals`: where a fact came from; guesses waiting for a yes
 - Service: `nexus` (Mini App in the same process), `arcana`. Reads: `core/memory_look.py`, `core/memory_bootstrap.py`, `core/memory_shelf.py`. Writes: `core/memory_write.py`, `core/memory.py`, `core/mcp_memory.py`.
+- Her looks live in the Atelier, not in `memories` (`core/memory_domains.py`; its undo list: `data/memory_atelier_writes.db`).
 - Hosts, server paths and how to log in are in the private file of the owner's machine, not here.
 
 ## How to look
