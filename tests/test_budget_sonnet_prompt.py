@@ -6,7 +6,7 @@
 from __future__ import annotations
 
 import nexus.handlers.finance  # noqa: F401 — first: it imports its parts
-from nexus.handlers.finance import _format_plan
+from nexus.handlers.finance_budget_run import _format_plan
 from nexus.handlers.finance_budget_setup import BUDGET_SONNET_SYSTEM, _BUDGET_PARSE_PROMPT_LEGACY, _BUDGET_VARIABLE_CATS
 
 _BOTH_PROMPTS = {
@@ -107,7 +107,7 @@ def test_format_plan_distributable_adds_last_savings():
 
 def test_format_plan_income_block_comes_first():
     """Порядок чтения: заголовок → 📥 Доход → 📤 траты/разовые → 🔒 Фикс."""
-    from nexus.handlers.finance import _format_plan
+    from nexus.handlers.finance_budget_run import _format_plan
     plan = {
         "income_total": 100000,
         "income": [{"source": "ЗП", "amount": 100000}],
@@ -128,7 +128,7 @@ def test_format_plan_income_block_comes_first():
 # ── _format_limits_block: суффикс изменения ──────────────────────────────────
 
 def test_format_limits_block_new_change_hidden():
-    from nexus.handlers.finance import _format_limits_block
+    from nexus.handlers.finance_budget_run import _format_limits_block
     out = "\n".join(_format_limits_block(
         [{"category": "🍜 Продукты", "amount": 15000, "change": "new"}], 15000))
     assert "(new)" not in out
@@ -137,7 +137,7 @@ def test_format_limits_block_new_change_hidden():
 
 
 def test_format_limits_block_change_russian_suffix():
-    from nexus.handlers.finance import _format_limits_block
+    from nexus.handlers.finance_budget_run import _format_limits_block
     out = "\n".join(_format_limits_block([
         {"category": "🍜 Продукты", "amount": 18000, "change": "increased"},
         {"category": "🚕 Транспорт", "amount": 3000, "change": "decreased"},
@@ -199,7 +199,7 @@ def test_run_budget_analysis_calls_compute_limits():
     from nexus.handlers import finance
     src = inspect.getsource(finance._run_budget_analysis)
     assert "_apply_computed_limits(plan)" in src
-    assert "_compute_limits" in inspect.getsource(finance._limits_fields)
+    assert "_compute_limits" in inspect.getsource(finance_budget_run._limits_fields)
 
 
 @pytest.mark.parametrize("name,prompt", _BOTH_PROMPTS.items())
@@ -214,6 +214,7 @@ def test_budget_prompts_do_not_name_arcana_categories(name, prompt):
 
 from core.config import FINANCE_CATEGORIES
 from nexus.handlers import finance_budget_setup
+from nexus.handlers import finance_budget_run
 
 _NON_BUDGET_CATS = [c for c in FINANCE_CATEGORIES if c not in _BUDGET_VARIABLE_CATS]
 
@@ -255,10 +256,10 @@ async def test_sonnet_context_limit_categories_only_8_no_leak():
     from nexus.handlers import finance
 
     empty = {"доходы": [], "постоянные": [], "цели": [], "долги": [], "лимиты": []}
-    with patch.object(finance_budget_setup, "_load_budget_data", AsyncMock(return_value=empty)), patch.object(finance, "_load_budget_data", AsyncMock(return_value=empty)), \
+    with patch.object(finance_budget_setup, "_load_budget_data", AsyncMock(return_value=empty)), patch.object(finance_budget_run, "_load_budget_data", AsyncMock(return_value=empty)), patch.object(finance, "_load_budget_data", AsyncMock(return_value=empty)), \
          patch.object(finance, "_get_payday", AsyncMock(return_value=1)), \
          patch.object(finance._repo, "query_records", AsyncMock(return_value=[])), \
-         patch.object(finance_budget_setup, "_budget_get", lambda uid: {}), patch.object(finance, "_budget_get", lambda uid: {}):
+         patch.object(finance_budget_setup, "_budget_get", lambda uid: {}), patch.object(finance_budget_run, "_budget_get", lambda uid: {}), patch.object(finance, "_budget_get", lambda uid: {}):
         raw = await finance._build_sonnet_input(uid=1, user_id="u")
 
     ctx = _json.loads(raw)

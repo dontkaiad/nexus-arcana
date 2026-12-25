@@ -6,11 +6,13 @@
 """
 from __future__ import annotations
 
+import nexus.handlers.finance  # noqa: F401 — first: it imports its parts
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
 from core import classifier as clf
+from nexus.handlers import finance_budget_run
 
 
 def _as_text(system):
@@ -171,7 +173,7 @@ async def _check_limit_out(debts: list) -> str:
     with patch.object(finance, "_get_limits", AsyncMock(return_value={"продукты": 10000.0})), \
          patch.object(finance._repo, "query_records", AsyncMock(return_value=[rec])), \
          patch.object(finance, "_get_payday", AsyncMock(return_value=1)), \
-         patch.object(finance, "_load_budget_data", AsyncMock(return_value=budget_data)):
+         patch.object(finance_budget_run, "_load_budget_data", AsyncMock(return_value=budget_data)), patch.object(finance, "_load_budget_data", AsyncMock(return_value=budget_data)):
         await finance._check_budget_limit("🍜 Продукты", msg, "u-1", amount=1000)
     return " ".join(c.args[0] for c in msg.answer.await_args_list if c.args)
 

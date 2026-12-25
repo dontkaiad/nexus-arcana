@@ -5,9 +5,11 @@
 """
 from __future__ import annotations
 
+import nexus.handlers.finance  # noqa: F401 — first: it imports its parts
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from nexus.handlers import finance_budget_run
 
 
 # ── classifier: "подушка ..." роутится в cushion_command ────────────────────
@@ -93,14 +95,14 @@ async def test_load_budget_data_reads_cushion_separately():
 # ── _format_plan: секция подушки (с целью / без цели / нет подушки) ─────────
 
 def test_format_plan_cushion_with_target():
-    from nexus.handlers.finance import _format_plan
+    from nexus.handlers.finance_budget_run import _format_plan
     out = _format_plan({"income_total": 100000, "fixed_total": 0,
                         "cushion": {"balance": 60000, "target": 300000}})
     assert "🛡️ Подушка: 60,000₽ / 300,000₽ (20%)" in out
 
 
 def test_format_plan_cushion_without_target():
-    from nexus.handlers.finance import _format_plan
+    from nexus.handlers.finance_budget_run import _format_plan
     out = _format_plan({"income_total": 100000, "fixed_total": 0,
                         "cushion": {"balance": 15000, "target": None}})
     assert "🛡️ Подушка: 15,000₽</b>" in out
@@ -108,7 +110,7 @@ def test_format_plan_cushion_without_target():
 
 
 def test_format_plan_no_cushion_section_when_empty():
-    from nexus.handlers.finance import _format_plan
+    from nexus.handlers.finance_budget_run import _format_plan
     assert "Подушка" not in _format_plan({"income_total": 100000, "fixed_total": 0})
     assert "Подушка" not in _format_plan({"income_total": 100000, "fixed_total": 0,
                                           "cushion": {"balance": 0, "target": None}})
@@ -168,7 +170,7 @@ async def _run_review(*, debts, cushion, goals, spending, limits):
     with patch.object(finance, "_get_payday", AsyncMock(return_value=1)), \
          patch.object(finance._repo, "query_records", AsyncMock(return_value=records)), \
          patch.object(finance, "_get_limits", AsyncMock(return_value=limits)), \
-         patch.object(finance, "_load_budget_data", AsyncMock(return_value=budget_data)):
+         patch.object(finance_budget_run, "_load_budget_data", AsyncMock(return_value=budget_data)), patch.object(finance, "_load_budget_data", AsyncMock(return_value=budget_data)):
         text, saved = await finance._budget_period_review("u")
     return text, saved
 

@@ -15,6 +15,7 @@ import pytest
 from nexus.handlers import finance
 from nexus.handlers import finance_windfall
 from nexus.handlers import finance_money
+from nexus.handlers import finance_budget_run
 
 
 _BUDGET_TIGHT = {
@@ -48,9 +49,9 @@ async def _pressed(amount, uid, user_id):
 def _patches(budget_data, impulse_bonus=0.0, limits=None):
     """Общий набор моков для плана разбивки."""
     return [
-        patch.object(finance_windfall, "_get_user_tz", AsyncMock(return_value=3)), patch.object(finance, "_get_user_tz", AsyncMock(return_value=3)),
+        patch.object(finance_windfall, "_get_user_tz", AsyncMock(return_value=3)), patch.object(finance_budget_run, "_get_user_tz", AsyncMock(return_value=3)), patch.object(finance, "_get_user_tz", AsyncMock(return_value=3)),
         patch.object(finance, "_get_payday", AsyncMock(return_value=1)),
-        patch.object(finance_windfall, "_load_budget_data", AsyncMock(return_value=budget_data)), patch.object(finance, "_load_budget_data", AsyncMock(return_value=budget_data)),
+        patch.object(finance_windfall, "_load_budget_data", AsyncMock(return_value=budget_data)), patch.object(finance_budget_run, "_load_budget_data", AsyncMock(return_value=budget_data)), patch.object(finance, "_load_budget_data", AsyncMock(return_value=budget_data)),
         patch.object(finance_windfall, "_get_impulse_windfall_bonus", AsyncMock(return_value=impulse_bonus)),
         patch.object(finance_windfall, "_add_impulse_windfall_bonus",
                      AsyncMock(side_effect=lambda uid, ps, amt: impulse_bonus + amt)),

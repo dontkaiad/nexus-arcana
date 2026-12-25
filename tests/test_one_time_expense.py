@@ -16,6 +16,7 @@ import pytest
 
 from core.classifier import classify
 from nexus.handlers import finance_money
+from nexus.handlers import finance_budget_run
 
 
 def _msg(text: str) -> MagicMock:
@@ -62,7 +63,7 @@ async def test_handle_one_time_expense_writes_finance_not_memory():
         '{"items": [{"description": "билет в казань", "amount": 15000, '
         '"category": "🚕 Транспорт"}]}'
     ))
-    with patch.object(finance_money, "ask_claude", fake_haiku), patch.object(finance, "ask_claude", fake_haiku), \
+    with patch.object(finance_money, "ask_claude", fake_haiku), patch.object(finance_budget_run, "ask_claude", fake_haiku), \
          patch.object(finance, "_save_finance", AsyncMock(return_value="pg-1")) as m_fin, \
          patch("core.repos.memory_repo._repo.add", AsyncMock()) as m_mem_add, \
          patch("core.repos.memory_repo._repo.upsert", AsyncMock()) as m_mem_up:
@@ -91,7 +92,7 @@ async def test_handle_one_time_expense_compound_writes_n_transactions():
         '{"items": [{"description": "доверенность", "amount": 3500, "category": "💳 Прочее"}, '
         '{"description": "налоги", "amount": 8500, "category": "💳 Прочее"}]}'
     ))
-    with patch.object(finance_money, "ask_claude", fake_haiku), patch.object(finance, "ask_claude", fake_haiku), \
+    with patch.object(finance_money, "ask_claude", fake_haiku), patch.object(finance_budget_run, "ask_claude", fake_haiku), \
          patch.object(finance, "_save_finance", AsyncMock(return_value="pg-x")) as m_fin:
         msg = _msg("разовые: доверенность 3500, налоги 8500")
         await finance.handle_one_time_expense(msg, msg.text, user_id="u-1")
@@ -105,7 +106,7 @@ async def test_handle_one_time_expense_compound_writes_n_transactions():
 async def test_handle_one_time_expense_no_amount_asks_again():
     from nexus.handlers import finance
 
-    with patch.object(finance_money, "ask_claude", AsyncMock(return_value='{"items": []}')), patch.object(finance, "ask_claude", AsyncMock(return_value='{"items": []}')), \
+    with patch.object(finance_money, "ask_claude", AsyncMock(return_value='{"items": []}')), patch.object(finance_budget_run, "ask_claude", AsyncMock(return_value='{"items": []}')), \
          patch.object(finance, "_save_finance", AsyncMock()) as m_fin:
         msg = _msg("разовый расход хрень")
         await finance.handle_one_time_expense(msg, msg.text, user_id="u-1")
