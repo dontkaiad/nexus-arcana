@@ -50,6 +50,7 @@ class Entries:
     def __init__(self, env: Env):
         self.env = env
         self.tm = __import__("nexus.handlers.tasks", fromlist=["x"])
+        self.done = __import__("nexus.handlers.tasks_done", fromlist=["x"])     # after tasks, which imports it
         self.env.repo.active = AsyncMock(return_value=[env.repo.task])
 
     async def miniapp(self):
@@ -62,19 +63,19 @@ class Entries:
         await self.tm.handle_reminder_reply_done(_msg(), self.env.repo.task.id, self.env.repo.task.title)
 
     async def text(self):
-        await self.tm.handle_task_done(_msg(), "полить фикус", USER)
+        await self.done.handle_task_done(_msg(), "полить фикус", USER)
 
     async def select(self):
-        await self.tm.task_done_select(_call(f"task_done_select_{self.env.repo.task.id}"))
+        await self.done.task_done_select(_call(f"task_done_select_{self.env.repo.task.id}"))
 
     async def multi(self):
         t = self.env.repo.task
         self.tm._done_multi_tasks[TG] = [(1, t.title, t.id, t)]
         self.tm._done_multi_selected[TG] = {t.id}
-        await self.tm.cb_done_multi_confirm(_call("done_multi_confirm"))
+        await self.done.cb_done_multi_confirm(_call("done_multi_confirm"))
 
     async def cross(self):
-        await self.tm.on_task_cross(_call(f"task_cross_{self.env.repo.task.id}"))
+        await self.done.on_task_cross(_call(f"task_cross_{self.env.repo.task.id}"))
 
     async def checklist(self):
         from nexus.handlers import lists
