@@ -24,3 +24,5 @@ tools/people_import/data/
 # Atelier import: private documents, never in the repository or the image
 import_data/
 **/import_data
+**/build
+**/*.egg-info
