@@ -1,0 +1,162 @@
+"""core/memory_domains.py — a memory topic that lives in a domain app (ADR-0059, #480). Today: the Atelier (appearance).
+
+The agent does not need to know who owns a topic: bootstrap adds the domain's summary, search its facts, remember sends a
+fact there. All through core.atelier.gateway(). A domain that does not answer is named in `skipped`, never an error.
+A token narrowed away from the topic does not reach the domain at all.
+"""
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import logging
+import os
+import sqlite3
+import time
+from typing import Any, Dict, List, Optional, Tuple
+
+from core import atelier
+from core.atelier import appearance
+from core.data_paths import data_db_path
+
+logger = logging.getLogger("core.memory_domains")
+
+ATELIER = "atelier"
+TOPIC = "appearance"
+# an id of the Atelier inside the ids of memory: undo ids of the two journals never meet
+ID_BASE = 10 ** 12
+UNDO_DAYS = 7
+
+
+def is_open(scope) -> bool:
+    return scope.category_open(appearance.APPEARANCE_CATEGORY)
+
+
+async def summary(user_id: str, scope) -> Tuple[List[Dict[str, Any]], List[str]]:
+    """→ (domains for bootstrap, skipped codes)."""
+    if not is_open(scope):
+        return [], []
+    try:
+        data = await asyncio.to_thread(atelier.gateway().summary, user_id)
+        return [{"code": ATELIER, "name": "Ателье", "lines": [str(x)[:300] for x in data["lines"]][:20]}], []
+    except Exception as e:  # noqa: BLE001 — a silent domain never breaks the answer
+        logger.warning("atelier summary skipped: %s", type(e).__name__)
+        return [], [ATELIER]
+
+
+def wanted(query: Optional[str], about: Optional[str], topic: Optional[str]) -> bool:
+    """Is this search about the appearance of the owner herself."""
+    from core.memory_routing import _SELF_WORDS
+    if about and about.lower() not in _SELF_WORDS:
+        return False
+    if topic:
+        return topic == TOPIC
+    return appearance.asked_about(query or "")
+
+
+async def facts(user_id: str, scope, *, query: Optional[str], about: Optional[str],
+                topic: Optional[str]) -> Tuple[List[Dict[str, Any]], List[str]]:
+    """The facts of the Atelier's profile, in the shape of memory facts. → (facts, skipped codes)."""
+    if not is_open(scope) or not wanted(query, about, topic):
+        return [], []
+    try:
+        # no words are passed on: the Atelier keeps only lines that hold every word, and a question holds none of them
+        found = await asyncio.to_thread(atelier.gateway().search_appearance, user_id, None, 50)
+    except Exception as e:  # noqa: BLE001
+        logger.warning("atelier search skipped: %s", type(e).__name__)
+        return [], [ATELIER]
+    return [{"id": f"{ATELIER}:{f['section']}:{n}", "text": f["text"], "category": appearance.APPEARANCE_CATEGORY, "date": "",
+             "topic": TOPIC, "section": f["section"], "section_name": f["label"]} for n, f in enumerate(found, 1)], []
+
+
+# ── remember and its undo ────────────────────────────────────────────────────
+# Memory keeps its own list of the lines it added: an undo takes back that one line and nothing else of the section,
+# and its token reaches no other write of the wardrobe. The same list remembers «unknown outcome» for a day.
+
+_DB = "memory_atelier_writes.db"
+
+
+def _db():
+    con = sqlite3.connect(data_db_path(_DB))
+    con.execute("CREATE TABLE IF NOT EXISTS added (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id TEXT NOT NULL, "
+                "section TEXT NOT NULL, line TEXT NOT NULL, ts REAL NOT NULL, undone INTEGER NOT NULL DEFAULT 0)")
+    con.execute("CREATE TABLE IF NOT EXISTS unknown (user_id TEXT NOT NULL, hash TEXT NOT NULL, ts REAL NOT NULL, "
+                "PRIMARY KEY (user_id, hash))")
+    return con
+
+
+def _hash(line: str) -> str:
+    return hashlib.sha256(line.casefold().encode()).hexdigest()
+
+
+def _doubt(user_id: str, line: str, value: Optional[bool] = None) -> bool:
+    """Is there an unanswered write of this line (value=True sets the mark, False drops it)."""
+    with _db() as con:
+        con.execute("DELETE FROM unknown WHERE ts < ?", (time.time() - 86400,))
+        if value:
+            con.execute("INSERT OR REPLACE INTO unknown VALUES (?, ?, ?)", (user_id, _hash(line), time.time()))
+        elif value is False:
+            con.execute("DELETE FROM unknown WHERE user_id = ? AND hash = ?", (user_id, _hash(line)))
+        return con.execute("SELECT 1 FROM unknown WHERE user_id = ? AND hash = ?", (user_id, _hash(line))).fetchone() is not None
+
+
+def _keep(user_id: str, section: str, line: str) -> int:
+    with _db() as con:
+        con.execute("DELETE FROM added WHERE ts < ?", (time.time() - 2 * UNDO_DAYS * 86400,))
+        return con.execute("INSERT INTO added (user_id, section, line, ts) VALUES (?, ?, ?, ?)",
+                           (user_id, section, line, time.time())).lastrowid
+
+
+def _issued(user_id: str, row_id: int):
+    if not os.path.exists(data_db_path(_DB)):
+        return None
+    with _db() as con:
+        return con.execute("SELECT section, line, ts, undone FROM added WHERE user_id = ? AND id = ?",
+                           (user_id, row_id)).fetchone()
+
+
+def _has_line(user_id: str, section: str, line: str) -> bool:
+    found = atelier.gateway().search_appearance(user_id, line[:200], 50)
+    return any(f["section"] == section and f["kind"] == "entry" and f["text"] == line for f in found)
+
+
+async def remember(user_id: str, fact: str) -> Tuple[Optional[Dict[str, Any]], bool]:
+    """Send an appearance fact to the Atelier. → (what happened, or None when memory has to keep it; skipped).
+    `{"unknown": True}` when the Atelier may or may not have it: then nothing is written a second time anywhere."""
+    section, line = appearance.section_for(fact), " ".join(fact.split())
+    try:
+        if await asyncio.to_thread(_has_line, user_id, section, line):
+            await asyncio.to_thread(_doubt, user_id, line, False)
+            return {"duplicate": True, "undo_id": None}, False
+        await asyncio.to_thread(atelier.gateway().write_profile, user_id, section, add=[line])
+    except atelier.AtelierUnavailable as e:
+        logger.warning("atelier remember: %s", type(e).__name__)
+        if e.sent or await asyncio.to_thread(_doubt, user_id, line):
+            await asyncio.to_thread(_doubt, user_id, line, True)
+            return {"unknown": True}, True
+        return None, True
+    except Exception as e:  # noqa: BLE001 — a full section and the like: the fact stays in memory, as from the chat
+        logger.warning("atelier remember: %s", type(e).__name__)
+        return None, True
+    await asyncio.to_thread(_doubt, user_id, line, False)
+    return {"undo_id": ID_BASE + await asyncio.to_thread(_keep, user_id, section, line)}, False
+
+
+async def undo(user_id: str, undo_id: int, token=None) -> Dict[str, Any]:
+    """→ {"outcome"} in memory's words. Raises when the Atelier cannot answer. `token` is its topic scope, None for the
+    owner's own button."""
+    row = None if token is not None and not is_open(token) else await asyncio.to_thread(_issued, user_id, undo_id - ID_BASE)
+    if row is None:
+        return {"outcome": "not_found", "memory_id": undo_id}
+    section, line, written, undone = row
+    if undone:
+        outcome = "already_undone"
+    elif time.time() - written > UNDO_DAYS * 86400:
+        outcome = "expired"
+    elif not await asyncio.to_thread(_has_line, user_id, section, line):
+        outcome = "changed_since"
+    else:
+        await asyncio.to_thread(atelier.gateway().write_profile, user_id, section, remove=[line])
+        with _db() as con:
+            con.execute("UPDATE added SET undone = 1 WHERE user_id = ? AND id = ?", (user_id, undo_id - ID_BASE))
+        outcome = "undone"
+    return {"outcome": outcome, "memory_id": undo_id}

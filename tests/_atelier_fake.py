@@ -82,7 +82,7 @@ class FakeAtelier:
                 return httpx.Response(status, json={"detail": {"code": res["outcome"]}})
             return ok({"status": res["outcome"], "id": res.get("ref_id")})
         if path == "/wardrobe/write/profile":
-            return ok(obraz_write.change_profile(OWNER, body["section"], add=body["add"]))
+            return ok(obraz_write.change_profile(OWNER, body["section"], add=body.get("add"), remove=body.get("remove")))
         if path == "/wardrobe/write/item":
             return ok(obraz_write.add_item(OWNER, **body))
         if path == "/wardrobe/write/routine":

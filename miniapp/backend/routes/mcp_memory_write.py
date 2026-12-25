@@ -99,6 +99,8 @@ async def mcp_memory_remember(body: RememberBody, tg_id: int = Depends(current_u
         _remember_limiter.release()
         logger.warning("mcp memory remember failed: %s", type(e).__name__)
         raise HTTPException(status_code=503, detail={"code": "write_failed", "message": "memory is unavailable"})
+    if res["undo_id"] is None:                                        # unknown outcome, or the Atelier had it already
+        return rules.public(res)
     markup = rules.undo_keyboard(res["undo_id"])
     if res.get("proposal_id"):
         markup["inline_keyboard"] += memory_proposal_ui.rows(res["proposal_id"], ask=True)
@@ -114,7 +116,7 @@ async def mcp_memory_undo(body: UndoBody, tg_id: int = Depends(current_user_id))
     user_id = await _owner(tg_id)
     _daily(_undo_limiter)
     try:
-        res = await rules.undo_write(user_id, body.undo_id)
+        res = await rules.undo_write(user_id, body.undo_id, TrustedScope.from_setting(config.mcp_memory_write_topics))
     except Exception as e:  # noqa: BLE001
         _undo_limiter.release()
         logger.warning("mcp memory undo failed: %s", type(e).__name__)

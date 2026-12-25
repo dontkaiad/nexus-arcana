@@ -34,6 +34,13 @@ def is_appearance(fact: str, category: str) -> bool:
     return keyword_category(fact or "") == APPEARANCE_CATEGORY or bool(_WEAR.search(fact or ""))
 
 
+def asked_about(question: str) -> bool:
+    """Does a question ask about the owner's appearance (her body, hair, clothes, colours)."""
+    q = question or ""
+    return (keyword_category(q) == APPEARANCE_CATEGORY or "внешност" in q.lower()
+            or any(rx.search(q) for rx in (_COLOR_TYPE, _BODY, _WEAR, _COLOR)))
+
+
 def section_for(fact: str) -> str:
     t = fact or ""
     if _COLOR_TYPE.search(t):

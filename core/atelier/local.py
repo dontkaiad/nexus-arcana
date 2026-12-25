@@ -92,6 +92,10 @@ class LocalAtelier(AtelierGateway):
                 "look": [{"code": c, "title": t} for c, t in map_piece.LOOK],
                 "add": [{"code": c, "title": t} for c, t in map_piece.ADD]}
 
+    def write_profile(self, user_id: str, section: str, *, add: Optional[List[str]] = None,
+                      remove: Optional[List[str]] = None) -> None:
+        obraz_write.change_profile(user_id, section, add=add, remove=remove)
+
     def add_appearance_fact(self, user_id: str, section: str, fact: str) -> Dict[str, str]:
         repo.extend_profile_section(user_id, section, entries=[fact], trust="stated")
         return {"section": section, "label": PROFILE_LABELS[section]}

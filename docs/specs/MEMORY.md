@@ -622,6 +622,23 @@ chat message "🧠 Claude запомнил: …" is silent; changes less than 10
 "Отменить" button, which calls the same `core.mcp_memory.undo_write` (ADR-0071). An undo over MCP sends nothing. The log group gets
 the type and the id only. A written fact never changes the budget (`core/budget.py` skips `person_` / `cat_` keys). Daily limits: 50 writes and 50 undos. See ADR-0049.
 
+## A topic that lives in a domain app (ADR-0059, #480): the Atelier
+
+**Contract, version 3.** `core/memory_domains.py`, through `core.atelier.gateway()` (both executors). One topic today:
+`appearance`. A token narrowed away from «🪞 Внешность» does not reach the domain.
+
+- `bootstrap` adds `domains`: `[{code: "atelier", name, lines}]`, the Atelier's own summary.
+- `search` adds the facts of the style profile to the block «я» when the topic is `appearance` or the question is about
+  looks: `{id: "atelier:<section>:<n>", text, category, date: "", topic: "appearance", section, section_name}`. The id is
+  in the domain's space: it cannot be edited or undone through memory.
+- `remember`: a fact about the owner's looks goes to the style profile; the answer has `domain: "atelier"` and an `undo_id`
+  from 10¹² up (memory's own list of added lines). `undo` removes that one line: `changed_since` if it is no longer there,
+  so later edits stay. A line already there gives `duplicate` with no `undo_id`. A fact that must wait for a review
+  (another person's health) stays in Memory as `pending`. A token narrowed away from the topic cannot undo either.
+- The Atelier did not answer: the answer carries `skipped: ["atelier"]`, never an error. Not reached → `remember` keeps
+  the fact in Memory as before. Reached with an unknown outcome → `status: "unknown"`, `id` and `undo_id` null, nothing
+  is written a second time.
+
 ## MCP observations (ADR-0050)
 
 `POST /api/mcp/memory/propose` (the same token and gate as `remember`) takes `fact`, optional `about` (only the owner's own words are
