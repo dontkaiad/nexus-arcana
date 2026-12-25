@@ -4,6 +4,7 @@
 """
 from __future__ import annotations
 
+import nexus.handlers.finance  # noqa: F401 — first: it imports its parts
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -11,6 +12,7 @@ import pytest
 from freezegun import freeze_time
 
 from test_arcana_work_done_entries import FakeWorks, MSK, NOW, TG, _call, _work, Env, miniapp
+from nexus.handlers import finance_budget_setup
 
 BOT_ID = 7770001
 
@@ -207,7 +209,7 @@ async def test_budget_payday_setup_state_belongs_to_the_presser():
     call.message.from_user = SimpleNamespace(id=BOT_ID)
     call.message.answer = AsyncMock(return_value=MagicMock(chat=MagicMock(id=TG), message_id=1))
     stored = {}
-    with patch.object(fin, "_budget_get", lambda uid: None), \
-         patch.object(fin, "_budget_set", lambda uid, st: stored.setdefault(uid, st)):
-        await fin.on_budget_payday_setup(call)
+    with patch.object(finance_budget_setup, "_budget_get", lambda uid: None), patch.object(fin, "_budget_get", lambda uid: None), \
+         patch.object(finance_budget_setup, "_budget_set", lambda uid, st: stored.setdefault(uid, st)), patch.object(fin, "_budget_set", lambda uid, st: stored.setdefault(uid, st)):
+        await finance_budget_setup.on_budget_payday_setup(call)
     assert list(stored) == [TG]

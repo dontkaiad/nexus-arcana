@@ -5,12 +5,9 @@
 """
 from __future__ import annotations
 
-from nexus.handlers.finance import (
-    BUDGET_SONNET_SYSTEM,
-    _BUDGET_PARSE_PROMPT_LEGACY,
-    _BUDGET_VARIABLE_CATS,
-    _format_plan,
-)
+import nexus.handlers.finance  # noqa: F401 — first: it imports its parts
+from nexus.handlers.finance import _format_plan
+from nexus.handlers.finance_budget_setup import BUDGET_SONNET_SYSTEM, _BUDGET_PARSE_PROMPT_LEGACY, _BUDGET_VARIABLE_CATS
 
 _BOTH_PROMPTS = {
     "BUDGET_SONNET_SYSTEM": BUDGET_SONNET_SYSTEM,
@@ -216,6 +213,7 @@ def test_budget_prompts_do_not_name_arcana_categories(name, prompt):
 # ── Sonnet видит ТОЛЬКО 8 бюджетных категорий, не все 19 общих Финансов ─────
 
 from core.config import FINANCE_CATEGORIES
+from nexus.handlers import finance_budget_setup
 
 _NON_BUDGET_CATS = [c for c in FINANCE_CATEGORIES if c not in _BUDGET_VARIABLE_CATS]
 
@@ -257,10 +255,10 @@ async def test_sonnet_context_limit_categories_only_8_no_leak():
     from nexus.handlers import finance
 
     empty = {"доходы": [], "постоянные": [], "цели": [], "долги": [], "лимиты": []}
-    with patch.object(finance, "_load_budget_data", AsyncMock(return_value=empty)), \
+    with patch.object(finance_budget_setup, "_load_budget_data", AsyncMock(return_value=empty)), patch.object(finance, "_load_budget_data", AsyncMock(return_value=empty)), \
          patch.object(finance, "_get_payday", AsyncMock(return_value=1)), \
          patch.object(finance._repo, "query_records", AsyncMock(return_value=[])), \
-         patch.object(finance, "_budget_get", lambda uid: {}):
+         patch.object(finance_budget_setup, "_budget_get", lambda uid: {}), patch.object(finance, "_budget_get", lambda uid: {}):
         raw = await finance._build_sonnet_input(uid=1, user_id="u")
 
     ctx = _json.loads(raw)
@@ -301,13 +299,13 @@ def test_prompt_splits_fixed_and_one_time(name, prompt):
 
 def test_legacy_prompt_one_time_feeds_already_spent():
     """already_spent legacy = finance-траты + one_time_total (буфер composite-дампа)."""
-    from nexus.handlers.finance import _BUDGET_PARSE_PROMPT_LEGACY as P
+    from nexus.handlers.finance_budget_setup import _BUDGET_PARSE_PROMPT_LEGACY as P
     assert "already_spent = {already_spent} (реальные finance-траты периода) + one_time_total" in P
     assert "one_time НЕ входит в fixed_total" in P
 
 
 def test_sonnet_prompt_one_time_feeds_already_spent():
-    from nexus.handlers.finance import BUDGET_SONNET_SYSTEM as S
+    from nexus.handlers.finance_budget_setup import BUDGET_SONNET_SYSTEM as S
     assert "one_time_total" in S
     # в разделе Шаг 1.5
     step = S.split("Шаг 1.5:")[1].split("Шаг 1.6:")[0]
