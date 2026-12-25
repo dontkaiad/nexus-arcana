@@ -242,6 +242,26 @@ The one «lost» is a question the agent did not finish; in the bot such a thoug
 
 The first request is at most 1 899 tokens on the longest case, 1 822 on the shortest, without rules.
 
+## The old way is decided by its own checks
+
+A list of words in the agent missed everyday phrases: «купила молоко», «помыла лоток», «убрать встречу», «такси 450». The
+list is replaced by `core/classifier.old_intent`: the same regexps `classify` uses (the order of `classify` is untouched),
+a past form of a verb (`core/verb_tense`), the verbs of the existing change checks in any form, and the existing amount
+reader. A false hit costs today's behaviour only.
+
+Invented before the rule was changed: 40 everyday phrases to tune on and 20 held out (`evals/agent_everyday.py`), written
+by the same hand, so only half blind. One run of 218 cases on Haiku 5.5:
+
+| | before | after |
+|---|---|---|
+| everyday phrases placed right | not measured | 37/40 |
+| held out placed right | not measured | 19/20 |
+| «done / bought / cancel / move / money» written as a new record | happened | 0 |
+| right place, all cases | 87.3% of 158 | 89.0% of 218 |
+
+Examples: «купила молоко» → old way; «надо сделать уборку» → the agent; «закончился корм, надо взять» → old way, though
+the case expects a purchase (the old inventory check claims it).
+
 ## Considered
 
 - **More rules and examples in the classifier.** Each new way to say a thing needs a new rule, and they already argue. This is how it got here.

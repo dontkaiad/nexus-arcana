@@ -493,3 +493,37 @@ async def test_money_changes_and_messages_go_the_old_way_without_a_model(world, 
                                    "полка над батареей"])
 def test_the_rule_of_the_old_way_leaves_ordinary_words_to_the_agent(words):
     assert not live.old_by_code(words)
+
+
+# ── what the old way takes, decided by its own checks (core/classifier.old_intent) ──
+
+@pytest.mark.parametrize("words", [
+    "купила молоко", "купила молоко 89", "сделала уборку", "помыла лоток", "сходила к врачу", "убери молоко из списка",
+    "убрать встречу", "сдвинь врача на среду", "перенести врача на вторник", "такси 450", "кофе 300р", "погасила кредит",
+    "удалить задачу про окно"])
+def test_done_bought_changed_and_money_go_the_old_way(words):
+    assert live.old_by_code(words)
+
+
+@pytest.mark.parametrize("words", ["купить молоко", "надо сделать уборку", "завтра сдать отчёт", "напомни отменить подписку",
+                                   "не забыть перенести цветы в ванную", "жёлтые шторы в кухню бы смотрелись",
+                                   "сходить на выставку в 14:00 https://example.org/e/12345"])
+def test_what_is_still_to_do_stays_with_the_agent(words):
+    assert not live.old_by_code(words)
+
+
+def test_every_command_check_of_the_old_entry_is_asked_by_the_agent_too():
+    """A new command regexp of `classify` must be put into `old_intent` or named here as not a command."""
+    import inspect
+    import re as _re
+    from core import classifier
+    entry = inspect.getsource(classifier.classify)
+    used = set(_re.findall(r"\b(_[A-Z_]+_RE|_[A-Z]+_CMD_RE)\.(?:search|match)\(", entry))
+    shared = inspect.getsource(classifier)
+    shared = shared[shared.index("_MONEY_CMDS = "):shared.index("async def classify(")]
+    not_commands = {"_TASK_QUESTION_RE", "_TASK_EXPLICIT_RE", "_HAS_DATETIME_SIGNAL_RE", "_ZAPOMNI_RE", "_PET_HEALTH_RE",
+                    "_MEMORY_SAVE_RE", "_MEMORY_SEARCH_RE", "_TZ_RE", "_TASK_KEYWORDS_RE", "_STATS_RE", "_LIST_BUY_RE",
+                    "_LIST_BUY_CONTINUE_RE", "_LIST_BUY_CONTINUE_BLOCK_RE", "_LIST_CHECK_RE", "_LIST_INV_ADD_RE",
+                    "_LIST_INV_SEARCH_RE", "_SUBTASK_RE", "_CURRENCY_RE"}
+    missing = [name for name in used - not_commands if name not in shared and name != "_done_signal"]
+    assert missing == [] and len(used) > 10

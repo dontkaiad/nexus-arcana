@@ -20,6 +20,7 @@ from core import claude_client, llm_prices, models
 from core.config import config
 from core.data_paths import data_db_path
 from evals.agent_cases import ANSWERS, LINKS, TEXT
+from evals.agent_everyday import EVERYDAY, HELD
 from nexus.agent import brain, live, look, tools
 from nexus.repos.pg_inbox_repo import Part, Thought
 
@@ -44,6 +45,9 @@ def cases() -> List[Dict[str, Any]]:
     out = [{"id": f"t{n:03}", "group": g, "words": w, "want": e, "link": None, "page": None} for n, (g, w, e) in enumerate(TEXT)]
     out += [{"id": f"l{n:03}", "group": "link" if not w else "link_words", "words": w, "want": e, "link": url, "page": page}
             for n, (url, page, w, e) in enumerate(LINKS)]
+    for tag, rows in (("e", EVERYDAY), ("h", HELD)):
+        out += [{"id": f"{tag}{n:03}", "group": "everyday" if tag == "e" else "held", "words": w, "want": e, "link": None,
+                 "page": None} for n, (w, e) in enumerate(rows)]
     return out
 
 
