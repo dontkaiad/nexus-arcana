@@ -71,3 +71,7 @@ export function regroupByCategory(facts, order) {
     items: by[c].slice().sort((a, b) => (b.last_mention || b.message_date || '').localeCompare(a.last_mention || a.message_date || '')),
   }))
 }
+
+// Факт, который заменён более новым: остаётся в карточке как история, после действующих.
+export const isPast = (f) => f.review_status === 'confirmed' && f.is_current === false
+export const pastLast = (groups) => (groups || []).map((g) => ({ ...g, items: [...g.items.filter((f) => !isPast(f)), ...g.items.filter(isPast)] }))

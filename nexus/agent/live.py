@@ -58,6 +58,19 @@ def _read_as_meant(thought) -> None:
     thought.text = "\n".join(p.text for p in thought.parts if p.text)
 
 
+# Money, changing or deleting what is on record and writing to people: the agent has no tool for them, and code does not ask
+# the model whether it has one. Such a thought goes the old way as before. It is not a full list: what it misses, the model
+# still may leave to the old way itself; a false hit costs nothing but today's behaviour.
+_OLD_BY_CODE = re.compile(
+    r"\b(потрати\w*|заплати\w*|зарплат\w*|долг(а|у|и|ов)?|отложи|подушк\w*|бюджет\w*|руб\w*)\b|₽|"
+    r"\b(вычеркни|удали|отмени|отметь|перенеси|поменяй|измени|исправь)\b|"
+    r"\b(напиши|отправь|перешли)\b", re.I)
+
+
+def old_by_code(text: str) -> bool:
+    return bool(_OLD_BY_CODE.search(text or ""))
+
+
 _old_path: Optional[Callable[..., Awaitable[None]]] = None
 _waiting: Dict[int, List[tuple]] = {}
 _timers: Dict[int, asyncio.Task] = {}
@@ -214,6 +227,10 @@ def _bare_link(thought) -> bool:
 
 async def work(msg, user_id: str, thought, held: List[tuple]) -> None:
     ctx = await _context(msg, user_id, thought)
+    if old_by_code(thought.text) and not await agent_repo.written(user_id, thought.id):
+        await agent_repo.move(user_id, thought.id, "placed", frm=("unsorted",), result={"status": "old_path"})
+        await _old(held)
+        return
     if _bare_link(thought) and "links" in kinds():
         if all(link.get("repeat_of") for link in thought.links):
             await agent_repo.move(user_id, thought.id, "placed", frm=("unsorted",), result={"status": "repeat"})

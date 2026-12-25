@@ -81,6 +81,8 @@ number of calls, tokens and the price. The state stays `new`; nothing else is wr
 | one question per thought, by button or by a reply to it; no reminders | `live.answer` |
 | «Не туда» moves the words by code, without the agent's model; after a partial undo it says what went and what stayed, and the thought is unsorted | `live.place` |
 | rules from her answers: `agent_rules`, `/rules`; at most 30; a thought carries those about its things, up to 300 tokens | `brain.rules_block` |
+| money, changing and deleting, writing to people go the old way without a model (a list of words, not a proof) | `live.old_by_code` |
+| a question is never stored: the agent is asked to look and answer | `brain.is_question` |
 | new purchases of a thought get a category by one call of the old way's parser; it fails → «Прочее» | `act.new_categories` |
 | the wrong keyboard layout is read as meant, around the addresses | `live._as_meant` |
 | `/unsorted` shows the pile | `nexus/handlers/agent_ui.py` |

@@ -9,7 +9,7 @@ import Accounts from './Accounts'
 import BulkReview from './BulkReview'
 import SimilarFacts from './SimilarFacts'
 import GiveSheet from './GiveSheet'
-import { EMPTY_FILTER, applyFilter, clampSelection, flatten, idsOf, regroup, regroupByCategory, toggleId } from './bulkFilter'
+import { EMPTY_FILTER, applyFilter, clampSelection, flatten, idsOf, isPast, pastLast, regroup, regroupByCategory, toggleId } from './bulkFilter'
 import { Btn, Chip, Note, Tick, inputStyle, Label } from './parts'
 import {
   addFact, approveAll, approveFact, eraseFact, errText, getPerson, rejectAll, rejectFact, removeAlias, resetAliases, restoreFact, aliasOk, setFactType, reviewPerson, unmergeSimilar, setFactsCategory, giveFacts,
@@ -64,7 +64,7 @@ export default function PersonCard({ s, Sheet, id, onBack, onChanged, onStartRev
   const catChoices = p.category_choices || []
   const byCat = (arr) => (catMode && catFlt !== 'all' ? arr.filter((f) => f.category === catFlt) : arr)
   const filteredFacts = bulkOn ? byCat(applyFilter(allFacts, flt)) : []
-  const shownGroups = bulkOn ? (catMode ? regroupByCategory(filteredFacts.slice(0, SHOW_MAX), catChoices) : regroup(filteredFacts.slice(0, SHOW_MAX))) : p.facts
+  const shownGroups = pastLast(bulkOn ? (catMode ? regroupByCategory(filteredFacts.slice(0, SHOW_MAX), catChoices) : regroup(filteredFacts.slice(0, SHOW_MAX))) : p.facts)
   const visibleIds = idsOf(shownGroups)
   const sel = clampSelection(selected, visibleIds)     // выбор работает внутри текущего фильтра и видимого набора
   const changeFlt = (f) => { setSelected(new Set()); setFlt(f) }
@@ -143,11 +143,11 @@ export default function PersonCard({ s, Sheet, id, onBack, onChanged, onStartRev
         categories={catMode ? catChoices : undefined}
         onChangeCategory={catMode ? (f, c) => act(() => setFactsCategory(p.id, [f.id], c)) : undefined}
         onUnmerge={(f, m) => act(() => unmergeSimilar(p.id, f.id, m.id))}
-        textStyle={(f) => (f.review_status === 'rejected' ? { textDecoration: 'line-through', color: s.tS } : {})}
+        textStyle={(f) => (f.review_status === 'rejected' ? { textDecoration: 'line-through', color: s.tS } : isPast(f) ? { opacity: 0.6 } : {})}
         left={(f, t) => (
           <>
             <Tick s={s} on={sel.has(f.id)} onClick={() => setSelected(toggleId(sel, f.id))} color={t === 'important' ? s.red : undefined} />
-            <div title={f.review_status} style={{ width: 8, height: 8, borderRadius: 4, margin: '0 6px 0 0', flexShrink: 0, background: statusColor(s, f.review_status) }} />
+            <div title={f.review_status} style={{ width: 8, height: 8, borderRadius: 4, margin: '0 6px 0 0', flexShrink: 0, background: isPast(f) ? s.tS : statusColor(s, f.review_status) }} />
           </>
         )}
         right={(f) => (
@@ -170,7 +170,7 @@ export default function PersonCard({ s, Sheet, id, onBack, onChanged, onStartRev
         caption={(f) => (
           <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', margin: '-4px 0 6px 26px' }}>
             <span style={{ fontSize: fs(10), fontWeight: 700, letterSpacing: '0.3px', color: s.text }}>
-              {f.review_status === 'pending' ? 'на проверке' : f.review_status === 'confirmed' ? 'принят' : 'отклонён'}
+              {f.review_status === 'pending' ? 'на проверке' : isPast(f) ? 'было раньше' : f.review_status === 'confirmed' ? 'принят' : 'отклонён'}
             </span>
             {f.review_status === 'rejected' && (<>
               <div role="button" onClick={() => act(() => restoreFact(p.id, f.id))} style={pillBtn(s, s.text)}>вернуть</div>
