@@ -3,6 +3,7 @@
 Amounts are invented."""
 from __future__ import annotations
 
+import nexus.handlers.finance  # noqa: F401 — first: it imports its parts
 import ast
 import asyncio
 import pathlib
@@ -16,6 +17,7 @@ from core.repos.cushion_table import cushion, cushion_transactions
 from core.repos.pg_cushion_repo import PgCushionRepo, _repo as cushion_repo
 from nexus.handlers import finance
 from scripts import cushion_payday_rollback as script
+from nexus.handlers import finance_budget_save
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 
@@ -25,9 +27,9 @@ async def test_period_without_records_is_unknown_not_saved():
             "лимиты": [], "подушка": {"balance": 1, "target": 999}}
     with patch.object(finance, "_get_payday", AsyncMock(return_value=1)), \
          patch.object(finance._repo, "query_records", AsyncMock(return_value=[])), \
-         patch.object(finance, "_get_limits", AsyncMock(return_value={"привычки": 700})), \
-         patch.object(finance, "_load_budget_data", AsyncMock(return_value=data)):
-        text, saved = await finance._budget_period_review("u")
+         patch.object(finance_budget_save, "_get_limits", AsyncMock(return_value={"привычки": 700})), patch.object(finance, "_get_limits", AsyncMock(return_value={"привычки": 700})), \
+         patch.object(finance_budget_save, "_load_budget_data", AsyncMock(return_value=data)), patch.object(finance, "_load_budget_data", AsyncMock(return_value=data)):
+        text, saved = await finance_budget_save._budget_period_review("u")
     assert saved == 0.0
     assert "Данных нет" in text
     assert "сэкономила" not in text.lower() and "💡" not in text

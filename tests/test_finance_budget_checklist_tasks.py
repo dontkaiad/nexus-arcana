@@ -18,6 +18,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from nexus.handlers import finance_money
 from nexus.handlers import finance_budget_setup
+from nexus.handlers import finance_budget_save
 
 
 def _seed_state(uid: int, data: dict, ts=None) -> None:
@@ -71,10 +72,10 @@ def _base_mocks():
     from core.repos import memory_repo as mrmod
     from nexus.handlers import finance
     return [
-        patch.object(finance, "_save_memory_entry", AsyncMock()),
+        patch.object(finance_budget_save, "_save_memory_entry", AsyncMock()), patch.object(finance, "_save_memory_entry", AsyncMock()),
         patch.object(finance_money, "_write_one_time_expense", AsyncMock()),
         patch.object(finance, "_save_finance", AsyncMock()),
-        patch.object(finance, "_get_limits", AsyncMock(return_value={})),
+        patch.object(finance_budget_save, "_get_limits", AsyncMock(return_value={})), patch.object(finance, "_get_limits", AsyncMock(return_value={})),
         patch.object(finance, "build_budget_message", AsyncMock(return_value="ok")),
         patch.object(mrmod._repo, "find_by_key_prefixes", AsyncMock(return_value=[])),
         patch.object(mrmod._repo, "set_active", AsyncMock()),

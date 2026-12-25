@@ -8,6 +8,7 @@ from __future__ import annotations
 import nexus.handlers.finance  # noqa: F401 — first: it imports its parts
 import ast
 import pathlib
+from contextlib import ExitStack
 from collections import defaultdict
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -25,6 +26,7 @@ from nexus.handlers import finance
 from scripts import cushion_overflow_rollback as overflow_script
 from nexus.handlers import finance_windfall
 from nexus.handlers import finance_money
+from nexus.handlers import finance_budget_save
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 FOLDERS = ("nexus", "core", "arcana", "miniapp/backend")
@@ -198,15 +200,16 @@ def _button(answer, action: str) -> str:
 def _income_patches(debt_left=5000):
     data = {"доходы": [{"name": "зп", "amount": 100000}], "постоянные": [], "цели": [], "лимиты": [],
             "долги": [{"name": "Тучка", "amount": debt_left, "monthly_payment": 500, "deadline": ""}]}
-    return (patch.object(finance_windfall, "_load_budget_data", AsyncMock(return_value=data)), patch.object(finance, "_load_budget_data", AsyncMock(return_value=data)),
+    return (patch.object(finance_windfall, "_load_budget_data", AsyncMock(return_value=data)), patch.object(finance_budget_save, "_load_budget_data", AsyncMock(return_value=data)), patch.object(finance, "_load_budget_data", AsyncMock(return_value=data)),
             patch.object(finance, "_get_payday", AsyncMock(return_value=1)),
-            patch.object(finance_windfall, "_get_user_tz", AsyncMock(return_value=3)), patch.object(finance, "_get_user_tz", AsyncMock(return_value=3)))
+            patch.object(finance_windfall, "_get_user_tz", AsyncMock(return_value=3)), patch.object(finance_budget_save, "_get_user_tz", AsyncMock(return_value=3)), patch.object(finance, "_get_user_tz", AsyncMock(return_value=3)))
 
 
 async def _income(amount, message=None):
     msg = message or _msg()
-    a, b, c, d, e = _income_patches()
-    with a, b, c, d, e:
+    with ExitStack() as stack:
+        for p in _income_patches():
+            stack.enter_context(p)
         assert await finance_windfall.handle_windfall_income(msg, amount, "🎁 Подарок", "подарок", USER)
     return msg
 
@@ -225,7 +228,7 @@ async def test_overspend_alone_changes_nothing(money):
     before = _state(money)
     msg = _msg()
     record = MagicMock(amount=800.0, category="🚬 Привычки")
-    with patch.object(finance_windfall, "_get_limits", AsyncMock(return_value={"привычки": 100.0})), patch.object(finance, "_get_limits", AsyncMock(return_value={"привычки": 100.0})), \
+    with patch.object(finance_windfall, "_get_limits", AsyncMock(return_value={"привычки": 100.0})), patch.object(finance_budget_save, "_get_limits", AsyncMock(return_value={"привычки": 100.0})), patch.object(finance, "_get_limits", AsyncMock(return_value={"привычки": 100.0})), \
          patch.object(finance._repo, "query_records", AsyncMock(return_value=[record])):
         await finance._check_budget_limit("🚬 Привычки", msg, USER, amount=800)
         await finance._check_budget_limit("🚬 Привычки", msg, USER, amount=800)
@@ -258,13 +261,13 @@ async def test_two_open_offers_do_not_break_the_impulse_cap(money):
     tight = {"доходы": [{"name": "зп", "amount": 100000}], "постоянные": [{"name": "жильё", "amount": 99000}],
              "цели": [], "лимиты": [],
              "долги": [{"name": "Тучка", "amount": 5000, "monthly_payment": 500, "deadline": ""}]}
-    with patch.object(finance_windfall, "_load_budget_data", AsyncMock(return_value=tight)), patch.object(finance, "_load_budget_data", AsyncMock(return_value=tight)), \
+    with patch.object(finance_windfall, "_load_budget_data", AsyncMock(return_value=tight)), patch.object(finance_budget_save, "_load_budget_data", AsyncMock(return_value=tight)), patch.object(finance, "_load_budget_data", AsyncMock(return_value=tight)), \
          patch.object(finance, "_get_payday", AsyncMock(return_value=1)), \
-         patch.object(finance_windfall, "_get_user_tz", AsyncMock(return_value=3)), patch.object(finance, "_get_user_tz", AsyncMock(return_value=3)), \
+         patch.object(finance_windfall, "_get_user_tz", AsyncMock(return_value=3)), patch.object(finance_budget_save, "_get_user_tz", AsyncMock(return_value=3)), patch.object(finance, "_get_user_tz", AsyncMock(return_value=3)), \
          patch.object(finance_windfall, "_get_impulse_windfall_bonus", AsyncMock(side_effect=lambda *a: bonus["total"])), \
          patch.object(finance_windfall, "_add_impulse_windfall_bonus", AsyncMock(side_effect=add)), \
-         patch.object(finance_windfall, "_get_limits", AsyncMock(return_value={})), patch.object(finance, "_get_limits", AsyncMock(return_value={})), \
-         patch.object(finance, "_save_memory_entry", AsyncMock()):
+         patch.object(finance_windfall, "_get_limits", AsyncMock(return_value={})), patch.object(finance_budget_save, "_get_limits", AsyncMock(return_value={})), patch.object(finance, "_get_limits", AsyncMock(return_value={})), \
+         patch.object(finance_budget_save, "_save_memory_entry", AsyncMock()), patch.object(finance, "_save_memory_entry", AsyncMock()):
         offers = []
         for _ in range(2):
             msg = _msg()
