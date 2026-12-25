@@ -4,6 +4,7 @@ from __future__ import annotations
 import logging
 from aiogram.types import Message, CallbackQuery, InlineKeyboardMarkup, InlineKeyboardButton
 from aiogram import Router, F
+from core import pending_kv
 from core.deleter import (
     parse_delete_intent, select_records, archive_records, format_record,
     GATED_DOMAINS, restore_rituals,
@@ -27,7 +28,8 @@ clients  — клиенты
 unknown  — непонятно"""
 
 # uid → (domain, [ids], scope) — domain хранится ВМЕСТЕ с ids (проверка на confirm)
-_pending: dict[int, tuple] = {}
+_KIND = "delete_arcana"      # переживает деплой между вопросом и нажатием (#369)
+_TTL = 3600
 
 _UNDO = "ritual_delete_undo"
 _UNDO_TTL = 86400
@@ -73,7 +75,7 @@ async def handle_delete(message: Message, text: str, user_id: str = "") -> None:
         preview_text += f"\n... и ещё {len(records) - 10}"
 
     uid = message.from_user.id
-    _pending[uid] = (target, [r["id"] for r in records], scope)
+    pending_kv.save(uid, _KIND, {"domain": target, "ids": [r["id"] for r in records]}, ttl=_TTL)
 
     from core.utils import cancel_button
     confirm_cb = f"del_confirm_arcana:{target}"
@@ -93,12 +95,12 @@ async def handle_delete(message: Message, text: str, user_id: str = "") -> None:
 @router.callback_query(F.data.startswith("del_confirm_arcana"))
 async def confirm_delete(call: CallbackQuery) -> None:
     uid = call.from_user.id
-    pending = _pending.pop(uid, None)
+    pending = pending_kv.pop(uid, _KIND, ttl=_TTL)
     if not pending:
         await call.answer("Ничего не найдено.")
         return
-    domain, ids, _scope = pending
-    # guard: домен в кнопке должен совпасть с тем, что в _pending
+    domain, ids = pending["domain"], pending["ids"]
+    # guard: домен в кнопке должен совпасть с тем, что сохранено
     cb_domain = call.data.split(":", 1)[1] if ":" in call.data else ""
     if cb_domain != domain:
         await call.message.edit_text("⚠️ Сессия устарела — повтори /delete.")
@@ -129,6 +131,6 @@ async def restore_deleted(call: CallbackQuery) -> None:
 
 @router.callback_query(F.data == "del_cancel_arcana")
 async def cancel_delete(call: CallbackQuery) -> None:
-    _pending.pop(call.from_user.id, None)
+    pending_kv.delete(call.from_user.id, _KIND)
     await call.message.edit_text("❌ Отмена. Ничего не удалено.")
     await call.answer()

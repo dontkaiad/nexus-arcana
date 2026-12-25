@@ -103,7 +103,6 @@ class TestSQLitePending:
             "_pending_auto",      # авто-предложение запомнить (потеря = нет предложения)
             "_last_finance_ts",   # rate-limit timestamp
             "_photo_pending",     # ожидание фото (короткое окно)
-            "_pending",           # work_reminder_kb / delete — TTL-swept, окно секунды
         }
 
         roots = ("nexus/handlers", "arcana/handlers")

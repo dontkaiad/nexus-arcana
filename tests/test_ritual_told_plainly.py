@@ -8,6 +8,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from sqlalchemy import select
 
+from core import pending_kv
 from arcana.handlers import base, delete, intent_resolve
 from arcana.repos.pg_rituals_repo import PgRitualsRepo
 from core.db import get_engine
@@ -64,7 +65,7 @@ async def test_told_listed_archived_and_brought_back():
     assert ritual.date and "🕯️ Ритуал записан!" in message.answer.await_args_list[0].args[0]
     assert await repo.list_all("someone-else") == []
 
-    delete._pending[TG] = ("rituals", [ritual.id], "last")
+    pending_kv.save(TG, delete._KIND, {"domain": "rituals", "ids": [ritual.id]})
     confirm = _press("del_confirm_arcana:rituals")
     await delete.confirm_delete(confirm)
     assert await repo.list_all(OWNER) == []

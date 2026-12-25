@@ -3,7 +3,7 @@
 Покрытие:
 - archive_records: правильный soft-метод на домен; rituals → archive (НЕ delete).
 - finance/clients target → «недоступно», ничего не выбрано/удалено.
-- scope=all → усиленный confirm-текст; _pending хранит (domain, ids, scope).
+- scope=all → усиленный confirm-текст; в хранилище лежат domain и ids.
 - confirm с несовпадающим target отклоняется (archive не вызывается).
 - _apply_scope: today/last/date/month/all.
 """
@@ -12,6 +12,8 @@ from __future__ import annotations
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+
+from core import pending_kv
 
 
 # ── DELETION dispatch: правильный soft-метод на домен ────────────────────────
@@ -140,7 +142,6 @@ async def test_select_records_gated_returns_empty():
 @pytest.mark.asyncio
 async def test_nexus_finance_gated(mock_message):
     import nexus.handlers.delete as d
-    d._pending.clear()
     msg = mock_message("удали все финансы")
     with patch("core.claude_client.ask_claude", AsyncMock(return_value="finance")), \
          patch.object(d, "select_records", AsyncMock()) as sel, \
@@ -150,13 +151,12 @@ async def test_nexus_finance_gated(mock_message):
     assert "недоступно" in txt.lower()
     sel.assert_not_called()
     arch.assert_not_called()
-    assert msg.from_user.id not in d._pending
+    assert pending_kv.get(msg.from_user.id, d._KIND) is None
 
 
 @pytest.mark.asyncio
 async def test_arcana_clients_gated(mock_message):
     import arcana.handlers.delete as d
-    d._pending.clear()
     msg = mock_message("удали клиента")
     with patch("core.claude_client.ask_claude", AsyncMock(return_value="clients")), \
          patch.object(d, "select_records", AsyncMock()) as sel:
@@ -181,7 +181,6 @@ async def test_nexus_no_user_fail_closed(mock_message):
 @pytest.mark.asyncio
 async def test_nexus_scope_all_strong_confirm(mock_message):
     import nexus.handlers.delete as d
-    d._pending.clear()
     msg = mock_message("удали все задачи")
     recs = [{"id": "1", "title": "t1", "date": "2026-06-01"},
             {"id": "2", "title": "t2", "date": "2026-06-02"}]
@@ -191,7 +190,7 @@ async def test_nexus_scope_all_strong_confirm(mock_message):
         await d.handle_delete(msg, "удали все задачи", user_id="u")
     prompt = msg.answer.call_args.args[0]
     assert "ВСЕ" in prompt and "⚠️" in prompt
-    assert d._pending[msg.from_user.id] == ("tasks", ["1", "2"], "all")
+    assert pending_kv.get(msg.from_user.id, d._KIND) == {"domain": "tasks", "ids": ["1", "2"]}
 
 
 # ── HANDLER: confirm domain-mismatch отклоняется ─────────────────────────────
@@ -200,7 +199,7 @@ async def test_nexus_scope_all_strong_confirm(mock_message):
 async def test_confirm_domain_mismatch_rejected(mock_callback):
     import nexus.handlers.delete as d
     uid = 555
-    d._pending[uid] = ("notes", ["1"], "last")   # pending для notes
+    pending_kv.save(uid, d._KIND, {"domain": "notes", "ids": ["1"]})   # pending для notes
     cb = mock_callback(data="del_confirm_nexus:tasks", from_id=uid)  # кнопка для tasks
     with patch.object(d, "archive_records", AsyncMock()) as arch:
         await d.confirm_delete(cb)
@@ -212,7 +211,7 @@ async def test_confirm_domain_mismatch_rejected(mock_callback):
 async def test_confirm_happy_path_tasks(mock_callback):
     import nexus.handlers.delete as d
     uid = 556
-    d._pending[uid] = ("tasks", ["1", "2"], "last")
+    pending_kv.save(uid, d._KIND, {"domain": "tasks", "ids": ["1", "2"]})
     cb = mock_callback(data="del_confirm_nexus:tasks", from_id=uid)
     with patch.object(d, "archive_records", AsyncMock(return_value=2)) as arch, \
          patch("nexus.handlers.tasks._remove_task_jobs", MagicMock()) as rj:
