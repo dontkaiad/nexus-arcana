@@ -17,6 +17,9 @@ def _api_everywhere(monkeypatch, tmp_path):
 
     import core.config
     monkeypatch.setattr(core.config.config, "atelier_backend", "api", raising=False)
+    # this run is about the consumers; the old routes stay open for their own tests (closing them: test_atelier_moved.py)
+    from miniapp.backend import atelier_page
+    monkeypatch.setattr(atelier_page, "moved", lambda: False)
     atelier.set_gateway(AnyOwner("http://atelier.test", F.READ, F.WRITE, "any", transport=fake.transport))
     yield
     atelier.set_gateway(None)

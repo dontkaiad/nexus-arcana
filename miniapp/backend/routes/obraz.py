@@ -22,9 +22,10 @@ from core.repos import pg_obraz_wear_repo as wears
 from core.user_manager import get_user_id
 from core.atelier import care_day
 from miniapp.backend._helpers import today_user_tz
+from miniapp.backend.atelier_page import closed_when_moved
 from miniapp.backend.auth import current_user_id
 
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(closed_when_moved)])
 
 
 async def _owner(tg_id: int = Depends(current_user_id)) -> str:

@@ -45,12 +45,13 @@ from core.repos.obraz_tables import (COLOR_CATEGORIES, CURRENCIES, ITEM_AVAILABI
                                     MEASURE_UNITS, PLACES, PROFILE_SECTIONS, SCHEDULE_KINDS, SEASONS, SERVICE_KINDS,
                                     SERVICE_STATUSES, VERDICTS)
 from core.user_manager import get_user_id
+from miniapp.backend.atelier_page import closed_when_moved
 from miniapp.backend.auth import current_user_id
 from miniapp.backend.mcp_obraz_write_auth import mcp_obraz_write_gate
 
 logger = logging.getLogger("miniapp.mcp_obraz_write")
 
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(closed_when_moved)])
 
 _write_limiter = DailyLimiter(ow.WRITE_LIMIT_PER_DAY)
 _undo_limiter = DailyLimiter(ow.UNDO_LIMIT_PER_DAY)

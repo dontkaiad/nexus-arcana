@@ -29,6 +29,8 @@ SELECT name, type, state FROM obraz_items ORDER BY name LIMIT 20
 
 - Nexus reaches the Atelier only through `core/atelier/__init__.py:gateway` (`ATELIER_BACKEND`): a test fails otherwise.
 - A silent Atelier is «cannot look now», never «there is nothing».
+- With `api` the tables and routes listed above are frozen: the data lives in `dontkaiad/heylark-atelier`, `/api/obraz` and
+  `/api/mcp/obraz/write` here answer 410, `/atelier.html` redirects (`miniapp/backend/atelier_page.py`).
 - With `api`, `ATELIER_API_URL` is the address inside docker; `ATELIER_PUBLIC_URL` is the link a person opens.
 
 ## Full spec (only to change the model)
