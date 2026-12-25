@@ -12,6 +12,7 @@ from sqlalchemy.engine import Engine
 
 from core import categories
 from core.tz_display import explicit_offset, reinterpret
+from core.owner import require_owner
 from nexus.repos.tasks_tables import (
     tasks, task_status, task_repeat, task_day_of_week,
     task_priority, task_category, task_completions,
@@ -250,8 +251,7 @@ def _find_by_title_sync(query: str, user_id: str) -> List[Task]:
     )
     if query:
         q = q.where(tasks.c.title.ilike(f"%{query}%"))
-    if user_id:
-        q = q.where(tasks.c.user_id == user_id)
+    q = q.where(tasks.c.user_id == require_owner(user_id))
     q = q.order_by(tasks.c.priority_id.asc().nulls_last()).limit(10)
 
     with get_engine().connect() as conn:
@@ -274,8 +274,7 @@ def _list_active_sync(user_id: str, include_in_progress: bool) -> List[Task]:
                 task_status.c.code == "In progress"
             ).scalar_subquery()
         )
-    if user_id:
-        q = q.where(tasks.c.user_id == user_id)
+    q = q.where(tasks.c.user_id == require_owner(user_id))
     q = q.order_by(tasks.c.priority_id.asc().nulls_last())
 
     with get_engine().connect() as conn:
@@ -302,8 +301,7 @@ def _list_all_sync(user_id: str) -> List[Task]:
     """Return ALL tasks (including Done/Archived) for stats."""
     _ensure_lookups()
     q = select(tasks).order_by(tasks.c.updated_at.desc())
-    if user_id:
-        q = q.where(tasks.c.user_id == user_id)
+    q = q.where(tasks.c.user_id == require_owner(user_id))
     with get_engine().connect() as conn:
         rows = conn.execute(q).fetchall()
     return [_to_task(r) for r in rows]
@@ -492,8 +490,7 @@ def _active_with_future_reminder_sync(user_id: str) -> List[Task]:
         .where(tasks.c.status_id.notin_(done_ids))
         .where(tasks.c.reminder > text("now()"))
     )
-    if user_id:
-        q = q.where(tasks.c.user_id == user_id)
+    q = q.where(tasks.c.user_id == require_owner(user_id))
     with get_engine().connect() as conn:
         rows = conn.execute(q).fetchall()
     return [_to_task(r) for r in rows]
@@ -510,8 +507,7 @@ def _active_with_past_reminder_sync(user_id: str) -> List[Task]:
         .where(tasks.c.reminder < text("now()"))
         .where(tasks.c.reminder.isnot(None))
     )
-    if user_id:
-        q = q.where(tasks.c.user_id == user_id)
+    q = q.where(tasks.c.user_id == require_owner(user_id))
     with get_engine().connect() as conn:
         rows = conn.execute(q).fetchall()
     return [_to_task(r) for r in rows]
@@ -534,8 +530,7 @@ def _active_with_future_deadline_no_reminder_sync(user_id: str) -> List[Task]:
         .where(tasks.c.deadline > text("now()"))
         .where(tasks.c.reminder.is_(None))
     )
-    if user_id:
-        q = q.where(tasks.c.user_id == user_id)
+    q = q.where(tasks.c.user_id == require_owner(user_id))
     with get_engine().connect() as conn:
         rows = conn.execute(q).fetchall()
     return [_to_task(r) for r in rows]
@@ -567,8 +562,7 @@ def _active_recurring_without_reminder_sync(user_id: str) -> List[Task]:
         .where(tasks.c.repeat_time != "")
         .where(tasks.c.reminder.is_(None))
     )
-    if user_id:
-        q = q.where(tasks.c.user_id == user_id)
+    q = q.where(tasks.c.user_id == require_owner(user_id))
     with get_engine().connect() as conn:
         rows = conn.execute(q).fetchall()
     return [_to_task(r) for r in rows]
