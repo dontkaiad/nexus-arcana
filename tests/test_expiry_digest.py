@@ -1,6 +1,7 @@
 """#492: сроки годности идут строками в «Мой день», отдельных сообщений о них бот не шлёт."""
 from __future__ import annotations
 
+import nexus.handlers.tasks  # noqa: F401 — first: it imports its parts
 import inspect
 from datetime import date
 from unittest.mock import AsyncMock, patch
@@ -8,6 +9,7 @@ from unittest.mock import AsyncMock, patch
 from core import list_manager
 from core.date_extract import day_words
 from core.repos.pg_nexus_lists_repo import ListItem
+from nexus.handlers import tasks_edit
 
 TODAY = date(2026, 11, 1)
 
@@ -45,11 +47,11 @@ async def test_the_day_view_shows_expiry_lines():
     from nexus.handlers import tasks
     with patch.object(tasks._repo, "active", AsyncMock(return_value=[])), \
          patch.object(tasks, "_get_user_tz", AsyncMock(return_value=3)), \
-         patch.object(tasks, "ask_claude", AsyncMock(return_value="")), \
+         patch.object(tasks_edit, "ask_claude", AsyncMock(return_value="")), patch.object(tasks, "ask_claude", AsyncMock(return_value="")), \
          patch("nexus.handlers.finance._calc_free_remaining", AsyncMock(return_value=None)), \
          patch.object(list_manager._nexus_repo, "get_expiry_due", AsyncMock(return_value=[_it("Сироп", "2000-01-01")])), \
          patch.object(list_manager._arcana_repo, "get_expiry_due", AsyncMock(return_value=[])):
-        text = await tasks._build_today_digest(1, "expiry-test")
+        text = await tasks_edit._build_today_digest(1, "expiry-test")
     assert "СРОКИ ГОДНОСТИ" in text and "Сироп: просрочено" in text
 
 

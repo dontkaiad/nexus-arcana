@@ -9,6 +9,7 @@ GET /api/tasks (active/today/overdue/done, closed tasks), POST /api/tasks*
 """
 from __future__ import annotations
 
+import nexus.handlers.tasks  # noqa: F401 — first: it imports its parts
 import json as _json
 from datetime import datetime, timedelta, timezone
 from unittest.mock import AsyncMock, patch
@@ -707,7 +708,7 @@ def test_today_task_fetch_does_not_include_bot(client):
 @pytest.mark.asyncio
 async def test_nexus_today_digest_complete_ending():
     """Дайджест /today не должен обрываться на многоточие / полслова."""
-    from nexus.handlers.tasks import _build_today_digest
+    from nexus.handlers.tasks_edit import _build_today_digest
 
     # Полноценный совет, не обрезанный.
     fake_advice = (
@@ -715,7 +716,7 @@ async def test_nexus_today_digest_complete_ending():
         "и ты справишься без проблем."
     )
 
-    with patch("nexus.handlers.tasks.ask_claude", AsyncMock(return_value=fake_advice)), \
+    with patch("nexus.handlers.tasks_edit.ask_claude", AsyncMock(return_value=fake_advice)), patch("nexus.handlers.tasks.ask_claude", AsyncMock(return_value=fake_advice)), \
          patch("nexus.handlers.tasks._get_user_tz", AsyncMock(return_value=3)), \
          patch("nexus.handlers.streaks.get_streak",
                return_value={"streak": 5, "best": 10, "last_activity_date": None,

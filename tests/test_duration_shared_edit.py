@@ -9,12 +9,14 @@ the persistence side).
 """
 from __future__ import annotations
 
+import nexus.handlers.tasks  # noqa: F401 — first: it imports its parts
 import json
 from unittest.mock import AsyncMock, patch
 
 import pytest
 
 import core.classifier as clf
+from nexus.handlers import tasks_edit
 
 
 @pytest.mark.parametrize("text", [
@@ -113,7 +115,7 @@ async def test_apply_edit_reminder_writes_with_tz_suffix_not_bare_utc():
          patch.object(tasks, "_human_date_to_iso", AsyncMock(return_value="2026-09-21T20:00")), \
          patch.object(tasks, "_get_user_tz", AsyncMock(return_value=3)), \
          patch.object(pg_tasks_repo, "_ensure_lookups", MagicMock()):
-        await tasks._apply_edit(msg, "task", "102", "забрать загран", "reminder", "21 сентября в 20:00")
+        await tasks_edit._apply_edit(msg, "task", "102", "забрать загран", "reminder", "21 сентября в 20:00")
 
     assert len(calls) == 1
     pid, props = calls[0]
@@ -143,7 +145,7 @@ async def test_apply_edit_appends_note_instead_of_unknown_field_error():
     with patch.object(tasks._repo, "retrieve_page", AsyncMock(return_value=existing_task)), \
          patch.object(tasks._repo, "set_props", AsyncMock(side_effect=capture)), \
          patch.object(pg_tasks_repo, "_ensure_lookups", MagicMock()):
-        await tasks._apply_edit(msg, "task", "t1", "сдать биометрию", "note", "новый адрес")
+        await tasks_edit._apply_edit(msg, "task", "t1", "сдать биометрию", "note", "новый адрес")
 
     assert len(calls) == 1
     pid, props = calls[0]
