@@ -9,7 +9,7 @@ from datetime import datetime, timedelta, timezone
 from html import escape
 from typing import Any, Dict, List, Tuple
 
-from core import list_manager, llm_budget, mcp_lists, mcp_memory, mcp_tasks, task_create
+from core import list_manager, llm_budget, mcp_lists, mcp_memory, mcp_tasks, models, task_create
 from core.classifier import _haiku_task_category
 from core.date_extract import apply_daypart, parse_when
 from core.lists_parser import parse_buy_text
@@ -133,7 +133,8 @@ async def new_categories(ctx: Ctx, actions: list) -> None:
             return
         asked = list(names.values())
         hints = await list_manager.search_memory_categories(asked, ctx.user_id)
-        got = await parse_buy_text("\n".join(asked), bot_hint="☀️ Nexus", memory_cats=hints)
+        got = await parse_buy_text("\n".join(asked), bot_hint="☀️ Nexus", memory_cats=hints,
+                                   model=models.model_for("agent"), label="agent:category")
         by_name = {i["name"].casefold(): i.get("category") for i in got}
         in_order = [i.get("category") for i in got] if len(got) == len(asked) else [None] * len(asked)
         for key, placed in zip(names, in_order):

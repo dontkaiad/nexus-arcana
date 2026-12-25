@@ -78,3 +78,20 @@ def test_the_estimate_is_small_and_dearer_on_sonnet(model):
     cases = ev.cases()
     usd = ev.estimate([ev.rough_first(c) for c in cases], [c["want"] for c in cases], model)
     assert (0 < usd < 0.2) if model == ev.HAIKU else (0.2 < usd < 3)
+
+
+def test_the_share_is_told_per_kind_and_a_closed_link_costs_no_model():
+    rows = [{"group": c["group"], "kind": ev.kind_of(c), **ev.judge(c, _perfect(c))} for c in ev.cases()]
+    by = ev.totals(rows)["by_kind"]
+    assert {"notes", "links", "tasks", "lists", "facts", "questions"} <= set(by)
+    assert all(a == b for a, b in (v.split("/") for v in by.values()))
+    closed = next(c for c in ev.cases() if c["link"] and c["page"] is None and not c["words"])
+    got = ev.closed_link(ev.thought_of(closed))
+    assert got["cost_usd"] == 0 and ev.judge(closed, got)["right"]
+    opened = next(c for c in ev.cases() if c["link"] and c["page"] and not c["words"])
+    assert ev.closed_link(ev.thought_of(opened)) is None
+
+
+def test_a_warning_is_not_an_offer():
+    assert not ev.offers("клубник", "угости чаем. клубнику она не ест") and not ev.offers("орех", "десерт без орехов")
+    assert ev.offers("орех", "испеки пирог с орехами")

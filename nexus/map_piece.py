@@ -60,5 +60,5 @@ PLACES = [
     Place("purchases", "core", "что купить (add_to_list buy)", _list("purchases")),
     Place("inventory", "core", "что есть дома: техника, расходники (add_to_list have)", _list("inventory")),
     Place("notes", "core", "идеи, ссылки, неясное (add_note)", _notes),
-    Place("words", "core", "её прежние слова, если факт неясен; нужен query", _words),
+    Place("words", "core", "её прежние слова; нужен query", _words),
 ]
