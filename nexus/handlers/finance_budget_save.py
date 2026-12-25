@@ -213,7 +213,7 @@ async def _save_budget_plan(message: Message, uid: int) -> None:
     await _save_memory_entry("лимит_разовые", "лимит: 📦 Разовые — {}₽/мес".format(one_time_total), notion_uid)
 
     # Лимиты — НЕ перезаписывать [ручной]
-    existing_limits = await _get_limits("")
+    existing_limits = await _get_limits(notion_uid)
     for l in plan.get("limits", []):
         cat = l.get("category", "📌 Прочее")
         amt = l.get("amount", 0)
@@ -435,7 +435,7 @@ async def _budget_period_review(user_id: str = "", tz_offset: int = 3) -> Tuple[
         spending_by_cat[cat] = spending_by_cat.get(cat, 0) + amt
 
     # Get limits from Memory (PG)
-    limits = await _get_limits("")
+    limits = await _get_limits(user_id)
 
     # Get debt payments
     budget_data = await _load_budget_data(user_id)

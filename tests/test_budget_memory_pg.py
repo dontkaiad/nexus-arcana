@@ -47,7 +47,11 @@ async def test_save_memory_entry_fail_closed_no_user():
     from core import budget_lines
     await _save_memory_entry("лимит_кафе", "лимит: Кафе — 5000₽/мес", "")
 
-    assert await budget_lines.lines("", "limit") == []
+    from sqlalchemy import select
+
+    from core.repos import pg_budget_repo
+    with pg_budget_repo._get_engine().connect() as conn:            # не по владельцу: строк не должно быть вообще
+        assert conn.execute(select(pg_budget_repo.budget_lines.c.id)).fetchall() == []
 
 
 @pytest.mark.asyncio

@@ -448,7 +448,7 @@ async def cmd_finance(msg: Message, user_id: str = "") -> None:
         free_left, days_rem, daily_budget = 0, 0, 0
 
     # Лимиты (PG)
-    limits: dict[str, float] = await _get_limits("")
+    limits: dict[str, float] = await _get_limits(user_id)
 
     lines: list[str] = [f"💰 <b>{month_label}</b>\n"]
 
