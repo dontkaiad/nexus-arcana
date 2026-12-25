@@ -125,6 +125,7 @@ async def test_a_web_booking_tells_the_owner_escaped():
          patch.object(bk, "create_booking", AsyncMock(return_value=made)), patch("core.config.config.allowed_ids", [OWNER]), \
          patch("core.bot_notify.notify_user", told), patch("core.bot_notify.notify_booking_log_background"):
         r = TestClient(app).post("/api/booking/book", json={"context": "arcana", "start": made.start_at.isoformat(),
-                                                            "requester_name": "<3 Тучка", "note": "чай <тихо>"})
+                                                            "requester_name": "<3 Тучка", "note": "чай <тихо>",
+                                                            "requester_contact": "<tuchka>"})
     assert r.status_code == 200, r.text
     assert _clean(told.await_args.args[1]) and "&lt;3 Тучка" in told.await_args.args[1]

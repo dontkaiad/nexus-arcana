@@ -4,9 +4,9 @@ from __future__ import annotations
 import os
 import pathlib
 
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
@@ -101,6 +101,7 @@ app.add_middleware(
 app.include_router(login_routes.router)  # /login, /logout — no /api prefix
 
 from miniapp.backend.routes import booking as booking_routes  # noqa: E402
+from miniapp.backend.routes import booking_requester  # noqa: E402
 app.include_router(booking_routes.feed_router)  # /feed/<token>.ics — no /api prefix (#23)
 
 for _r in (
@@ -108,7 +109,7 @@ for _r in (
     today_modules, arcana_today, arcana_sessions, arcana_clients,
     arcana_rituals, arcana_grimoire,
     arcana_inventory, arcana_finance, arcana_barter, arcana_debts,
-    writes, booking_routes, people_routes, cats_routes, sitter_routes, care_routes, care_write_routes, care_period_auto_routes, cat_health_routes, mcp_tasks_routes, mcp_practice_routes, mcp_memory_routes, mcp_memory_write_routes, mcp_notes_routes, mcp_obraz_routes, mcp_obraz_write_routes, mcp_lists_routes, modules_atelier_routes, mcp_arcana_inventory_routes, memory_import_routes, memory_repeats_routes, memory_inbox_routes, memory_marks_routes, obraz_routes, shell_routes,
+    writes, booking_routes, booking_requester, people_routes, cats_routes, sitter_routes, care_routes, care_write_routes, care_period_auto_routes, cat_health_routes, mcp_tasks_routes, mcp_practice_routes, mcp_memory_routes, mcp_memory_write_routes, mcp_notes_routes, mcp_obraz_routes, mcp_obraz_write_routes, mcp_lists_routes, modules_atelier_routes, mcp_arcana_inventory_routes, memory_import_routes, memory_repeats_routes, memory_inbox_routes, memory_marks_routes, obraz_routes, shell_routes,
 ):
     app.include_router(_r.router, prefix="/api")
 
@@ -125,9 +126,44 @@ async def healthz() -> JSONResponse:
     return JSONResponse({"ok": ok}, status_code=200 if ok else 503)
 
 
-# booking.heylark.dev → отдельное мини-приложение Zarya (single-file, без
-# сборки; API на том же origin, cookie hl_session работает). #23 B5.
-_BOOKING_WEB = pathlib.Path(__file__).parent / "booking_web" / "index.html"
+# booking.heylark.dev → сайт Зари (одна страница без сборки; API на том же origin, cookie hl_session работает).
+# Его картинки живут рядом, в booking_web/assets; старая админка остаётся по /admin только владелице (#578).
+_BOOKING_DIR = pathlib.Path(__file__).parent / "booking_web"
+_BOOKING_WEB = _BOOKING_DIR / "index.html"
+
+
+def is_booking_host(request: Request) -> bool:
+    return (request.headers.get("host", "") or "").split(":")[0].startswith("booking.")
+
+
+@app.middleware("http")
+async def booking_assets(request: Request, call_next):
+    """`/assets/*` of the booking host are Zarya's pictures, cached for long; the page names them with `?v=`.
+    On every other host the path belongs to the Mini App's build."""
+    path = request.url.path
+    if path.startswith("/assets/") and is_booking_host(request):
+        file = _BOOKING_DIR / "assets" / path.removeprefix("/assets/")
+        if file.parent == _BOOKING_DIR / "assets" and file.is_file():
+            return FileResponse(str(file), headers={"Cache-Control": "public, max-age=2592000, immutable"})
+        return JSONResponse({"detail": "not found"}, status_code=404)
+    return await call_next(request)
+
+
+@app.get("/admin", include_in_schema=False)
+async def booking_admin(request: Request, p: booking_routes.Principal = Depends(booking_routes.booking_principal)):
+    if not is_booking_host(request):
+        return await spa_index()
+    if p.role != "admin":
+        return RedirectResponse("/", status_code=303)
+    return FileResponse(str(_BOOKING_DIR / "admin.html"), headers={"Cache-Control": "no-store"})
+
+
+async def spa_index():
+    """What the mounted Mini App answers to an unknown path."""
+    index = _DIST / "index.html"
+    if index.is_file():
+        return FileResponse(str(index), headers={"Cache-Control": "no-cache, must-revalidate"})
+    return JSONResponse({"detail": "not found"}, status_code=404)
 
 
 @app.get("/", include_in_schema=False)
@@ -135,7 +171,7 @@ async def root(request: Request):
     """`/` host-aware: booking.* → приложение Zarya; atelier.* → дашборд за логином; остальное → оболочка Mini App."""
     if is_atelier_host(request):
         return atelier_root(request)
-    if (request.headers.get("host", "") or "").split(":")[0].startswith("booking."):
+    if is_booking_host(request):
         if _BOOKING_WEB.is_file():
             return FileResponse(str(_BOOKING_WEB), headers={"Cache-Control": "no-cache, must-revalidate"})
         return JSONResponse({"ok": True, "app": "zarya"})

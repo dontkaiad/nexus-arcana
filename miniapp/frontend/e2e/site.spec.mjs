@@ -1,0 +1,339 @@
+// Zarya's site (#578): the page from the repository in a real browser, the API invented here, no server.
+import { expect, test } from '@playwright/test'
+import { existsSync, readFileSync, statSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+
+const WEB = fileURLToPath(new URL('../../backend/booking_web/', import.meta.url))
+const ICONS = fileURLToPath(new URL('../public/icons/', import.meta.url))
+const ORIGIN = 'http://booking.test'
+const NOW = new Date('2026-12-25T12:00:00+03:00')
+
+// the hours of the design's prototype: what a weekday offers, a few days left empty
+const WEEK = { friends: { 2: ['19:00', '20:00', '21:00'], 4: ['19:00', '20:30'], 6: ['13:00', '14:00', '15:00', '17:00', '18:30'], 0: ['14:00', '16:00'] },
+  arcana: { 1: ['20:00', '21:30'], 3: ['20:00', '21:00', '22:00'], 5: ['21:00', '22:00'] } }
+function slots(ctx) {
+  const out = []
+  for (let i = 1; i <= 90; i++) {
+    const d = new Date(Date.UTC(2026, 11, 25 + i))
+    if ((d.getUTCDate() * 7 + d.getUTCMonth()) % 5 === 0) continue
+    for (const t of WEEK[ctx][d.getUTCDay()] || []) {
+      const start = new Date(`${d.toISOString().slice(0, 10)}T${t}:00+03:00`)
+      out.push({ start: start.toISOString(), end: new Date(start.getTime() + 3600e3).toISOString() })
+    }
+  }
+  return out
+}
+const booked = (token, context, start, note, status = 'confirmed', more = {}) => ({ id: 1, token, status, context, note, hours: 1, kind: '',
+  start: new Date(start).toISOString(), end: new Date(new Date(start).getTime() + 3600e3).toISOString(), requester_name: 'Тучка', ...more })
+
+async function open(page, { role = 'guest', tg = null, mine = [], rules = {}, keys = [], motion = false, types = ['Расклад', 'Ритуал', 'Чистка', 'Другое'] } = {}) {
+  await page.clock.setFixedTime(NOW)
+  if (motion) await page.emulateMedia({ reducedMotion: 'no-preference' })
+  const db = { mine: structuredClone(mine), role, out: false }
+  const sent = []
+  const fetched = []
+  await page.route(/fonts\.(googleapis|gstatic)\.com/, (r) => (process.env.SHOTS ? r.continue() : r.abort()))
+  await page.route('https://heylark.dev/analytics.js*', (r) => r.fulfill({ contentType: 'application/javascript', body: '' }))
+  await page.route(`${ORIGIN}/**`, async (route) => {
+    const req = route.request()
+    const url = new URL(req.url())
+    const path = url.pathname
+    const file = path === '/' ? `${WEB}index.html` : path.startsWith('/assets/') ? `${WEB}${path.slice(1)}` : path.startsWith('/icons/') ? `${ICONS}${path.slice(7)}` : null
+    if (file) {
+      if (!existsSync(file)) return route.fulfill({ status: 404 })
+      fetched.push({ path, bytes: statSync(file).size })
+      const type = { html: 'text/html; charset=utf-8', webp: 'image/webp', png: 'image/png', svg: 'image/svg+xml' }[file.split('.').pop()]
+      return route.fulfill({ contentType: type, body: readFileSync(file) })
+    }
+    const api = path.replace('/api/booking', '')
+    const body = req.method() === 'GET' ? null : JSON.parse(req.postData() || 'null')
+    const json = (x) => route.fulfill({ json: x })
+    if (req.method() !== 'GET') sent.push({ path: api, body })
+    const rule = rules[`${req.method()} ${api}`]
+    if (db.out && api === '/me') return json({ role: 'guest', tg_id: null })
+    if (rule) return route.fulfill({ status: rule, json: {} })
+    if (api === '/me') return json({ role: db.role, tg_id: tg })
+    if (api === '/slots') return json({ slots: slots(url.searchParams.get('context')) })
+    if (api === '/meeting-types') return json({ types: types.map((title, i) => ({ id: 31 + i, title, context: 'arcana' })) })
+    if (api === '/mine') return json({ bookings: db.mine })
+    if (api === '/book') {
+      const made = booked(`tok-${db.mine.length + 1}`, body.context, body.start, body.note, body.context === 'friends' ? 'confirmed' : 'pending', { hours: body.hours })
+      db.mine.push(made)
+      return json(made)
+    }
+    const one = api.match(/^\/(?:request\/)?([^/]+)(?:\/(move|note|cancel))?$/)
+    const found = one && db.mine.find((b) => b.token === one[1])
+    if (!found) return route.fulfill({ status: 404, json: {} })
+    if (one[2] === 'cancel') { found.status = 'cancelled_by_requester'; return json(found) }
+    if (one[2] === 'note') found.note = body.note
+    if (one[2] === 'move') Object.assign(found, { start: body.start, end: new Date(Date.parse(body.start) + found.hours * 3600e3).toISOString() })
+    return json(found)
+  })
+  await page.addInitScript((tokens) => {
+    if (tokens.length && !sessionStorage.getItem('seeded')) { sessionStorage.setItem('seeded', '1'); localStorage.setItem('zarya_keys', JSON.stringify(tokens)) }
+    window.booked = []
+    document.addEventListener('hl:booked', (e) => window.booked.push(e.detail))
+  }, keys)
+  await page.goto(`${ORIGIN}/`)
+  await expect(page.locator('#panel')).toHaveAttribute('aria-busy', 'false')
+  return { db, sent, fetched }
+}
+
+const say = (page) => page.locator('#says')
+const posed = (page) => page.locator('[data-pose]:not(.off)')
+const button = (page, name) => page.locator('#panel').getByRole('button', { name, exact: true })
+const january = (page) => button(page, 'Следующий месяц').click()
+const dayOf = (page, d, free = true) => button(page, `${d} января, ${free ? 'есть окна' : 'окон нет'}`)
+
+// every state is pictured at the widths asked for: the phone at 360 and 390, the computer as the design was drawn
+async function shot(page, info, name) {
+  if (!process.env.SHOTS) return
+  await page.evaluate(async () => { window.scrollTo(0, 0); await document.fonts.ready; await Promise.all([...document.images].filter((i) => i.src).map((i) => i.decode().catch(() => {}))) })
+  await page.waitForTimeout(1400)                     // the sky and the pose change over
+  const size = page.viewportSize()
+  const phone = info.project.name === 'phone'
+  for (const width of phone ? [360, 390] : [1360]) {
+    await page.setViewportSize({ width, height: phone ? 800 : 880 })
+    await page.waitForTimeout(500)
+    await page.screenshot({ path: `${process.env.SHOTS}/${name}-${phone ? width : 'mac'}.png`, fullPage: phone })
+  }
+  await page.setViewportSize(size)
+}
+test.beforeEach(async ({ page }, info) => { if (info.project.name === 'computer') await page.setViewportSize({ width: 1360, height: 880 }) })
+
+test('a guest asks for a practice: a name and where to answer, then the key waits', async ({ page }, info) => {
+  const { sent, fetched } = await open(page)
+  await expect(button(page, 'Практика')).toHaveAttribute('aria-pressed', 'true')
+  await expect(say(page)).toHaveText('А, ты по делу… Выбирай вечер, я спрошу Кай.')
+  const bytes = fetched.reduce((sum, f) => sum + f.bytes, 0)
+  expect(bytes).toBeLessThan(600_000)                 // the fonts take under 100 KB more
+  expect(fetched.map((f) => f.path).join()).not.toMatch(/zarya-(give|none|hush)/)
+  await january(page)
+  await shot(page, info, 'practice-month')
+  await dayOf(page, 8).click()
+  await expect(say(page)).toHaveText('Пятница, 8 января. Во сколько?')
+  await button(page, '21:00').click()
+  await button(page, 'Чистка').click()
+  await expect(say(page)).toHaveText('В 21:00. С чем идёшь? Говори как есть.')
+  await shot(page, info, 'practice')
+  await button(page, 'Попросить ключ').click()
+  expect(sent).toHaveLength(0)                        // the name is asked first
+  await page.getByLabel('Как тебя зовут').fill('Тучка')
+  await page.getByLabel('Куда ответить: Telegram, телефон или почта').fill('@tuchka_example')
+  await button(page, 'Попросить ключ').click()
+  await expect(say(page)).toHaveText('Ключ отложила. Кай скажет «да», и он твой.')
+  await expect(posed(page)).toHaveAttribute('data-pose', 'hush')
+  await expect(page.locator('#panel')).toContainText('Чистка, 21:00 по Москве, ждём ответа Кай')
+  await expect(button(page, 'Вернуть ключ')).toBeVisible()
+  await expect(page.getByRole('link', { name: 'В календарь' })).toHaveCount(0)
+  expect(sent[0].body).toMatchObject({ context: 'arcana', meeting_type_id: 33, requester_name: 'Тучка', requester_contact: '@tuchka_example' })
+  expect(await page.evaluate(() => window.booked)).toEqual(['arcana'])
+  await shot(page, info, 'wait')
+  await page.reload()
+  await expect(say(page)).toHaveText('Ключ отложила. Кай скажет «да», и он твой.')
+})
+
+test('a friend takes a key, changes the words, moves it and gives it back', async ({ page }, info) => {
+  const { sent, db } = await open(page, { role: 'friend', tg: 555001 })
+  await expect(button(page, 'Встреча')).toHaveAttribute('aria-pressed', 'true')
+  await expect(say(page)).toHaveText('Где висит ключ, там Кай свободна. Выбирай день!')
+  await january(page)
+  await shot(page, info, 'main')
+  await dayOf(page, 9).click()
+  await button(page, '13:00').click()
+  await expect(page.getByRole('group', { name: 'На сколько часов' }).getByRole('button')).toHaveCount(3)
+  await button(page, '15:00').click()
+  await expect(page.getByRole('group', { name: 'На сколько часов' }).getByRole('button')).toHaveCount(1)
+  await expect(say(page)).toHaveText('В 15:00, хорошо! О чём будете говорить?')
+  await shot(page, info, 'time')
+  await button(page, 'Взять ключ').click()
+  expect(sent).toHaveLength(0)                        // a meeting says what it is for
+  await page.getByLabel('О чём встреча').fill('Кофе и планы на год')
+  await button(page, 'Взять ключ').click()
+  await expect(say(page)).toHaveText('Держи ключ! За день напомню, не теряй.')
+  await expect(posed(page)).toHaveAttribute('data-pose', 'give')
+  await expect(page.locator('.jingle')).toHaveCount(2)
+  await expect(page.getByRole('heading', { name: 'Суббота, 9 января' })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'В календарь' })).toHaveAttribute('href', '/api/booking/request/tok-1/event.ics')
+  await shot(page, info, 'key')
+  await page.getByLabel(/можно поменять/).fill('Чай')
+  await page.getByLabel(/можно поменять/).press('Enter')
+  await expect.poll(() => db.mine[0].note).toBe('Чай')
+  await button(page, 'Перенести').click()
+  await expect(page.locator('#panel')).toContainText('Переносим ключ')
+  await dayOf(page, 16).click()
+  await button(page, '17:00').click()
+  await shot(page, info, 'move')
+  await button(page, 'Перенести').click()
+  await expect(page.getByRole('heading', { name: 'Суббота, 16 января' })).toBeVisible()
+  await button(page, 'Вернуть ключ').click()
+  expect(sent.filter((s) => s.path.endsWith('/cancel'))).toHaveLength(0)
+  await button(page, 'Точно вернуть?').click()
+  await expect(say(page)).toHaveText('Ключ снова на связке. Передумаешь, приходи!')
+})
+
+test('several keys: the nearest large, the others in a list', async ({ page }, info) => {
+  await open(page, { role: 'friend', tg: 555001, mine: [booked('a', 'friends', '2027-01-09T15:00:00+03:00', 'Кофе'), booked('b', 'arcana', '2027-01-15T21:00:00+03:00', '', 'pending', { kind: 'Расклад' })] })
+  await expect(page.getByRole('heading', { name: 'Суббота, 9 января' })).toBeVisible()
+  await shot(page, info, 'several')
+  await button(page, 'пт, 15 января, 21:00 · Практика').click()
+  await expect(page.getByRole('heading', { name: 'Пятница, 15 января' })).toBeVisible()
+  await button(page, 'Взять ещё один ключ').click()
+  await button(page, 'Мои ключи').click()
+  await expect(page.getByRole('heading', { name: 'Суббота, 9 января' })).toBeVisible()
+})
+
+test('a meeting is for friends: a guest is asked to sign in, a stranger how to ask', async ({ page }, info) => {
+  await open(page)
+  await button(page, 'Встреча').click()
+  await expect(say(page)).toHaveText('Встречи для своих. Войди, и я тебя узнаю')
+  await expect(page.getByRole('link', { name: 'Войти через Telegram' })).toHaveAttribute('href', /login\.heylark\.dev/)
+  await shot(page, info, 'guest-meeting')
+  await page.unrouteAll({ behavior: 'ignoreErrors' })
+  await open(page, { tg: 777 })
+  await button(page, 'Встреча').click()
+  await expect(say(page)).toHaveText('Встречи для своих. Для этого нужен доступ друга, напиши Кай.')
+  await expect(page.getByRole('link', { name: 'Войти через Telegram' })).toHaveCount(0)
+  await shot(page, info, 'no-grant')
+})
+
+test('a day without hours: an empty palm; a declined request is said once', async ({ page }, info) => {
+  await open(page, { role: 'friend', tg: 555001 })
+  await january(page)
+  await dayOf(page, 6, false).click()
+  await expect(say(page)).toContainText('Тут окон нет')
+  await expect(posed(page)).toHaveAttribute('data-pose', 'none')
+  await shot(page, info, 'none')
+  await page.unrouteAll({ behavior: 'ignoreErrors' })
+  await open(page, { keys: ['old'], mine: [booked('old', 'arcana', '2027-01-08T21:00:00+03:00', '', 'declined')] })
+  await expect(say(page)).toHaveText('В этот раз ключ не дала. Выбери другой день.')
+})
+
+test('a slot just taken and a lost network are said, the words stay', async ({ page }, info) => {
+  await open(page, { role: 'friend', tg: 555001, rules: { 'POST /book': 409 } })
+  await january(page)
+  await dayOf(page, 9).click()
+  await button(page, '15:00').click()
+  await page.getByLabel('О чём встреча').fill('Прогулка')
+  await button(page, 'Взять ключ').click()
+  await expect(say(page)).toHaveText('Этот час только что заняли. Выбери другой.')
+  await shot(page, info, 'taken-409')
+  await button(page, '17:00').click()
+  await expect(page.getByLabel('О чём встреча')).toHaveValue('Прогулка')
+  await page.unrouteAll({ behavior: 'ignoreErrors' })
+  await open(page, { role: 'friend', tg: 555001, rules: { 'GET /slots': 500 } })
+  await expect(say(page)).toContainText('Не достучалась')
+  await expect(button(page, 'Попробовать ещё раз')).toBeVisible()
+  await shot(page, info, 'offline')
+})
+
+test('the kinds offered are the ones switched on', async ({ page }) => {
+  await open(page, { types: ['Расклад', 'Другое'] })
+  await january(page)
+  await dayOf(page, 8).click()
+  await button(page, '21:00').click()
+  await expect(page.getByRole('group', { name: 'Что за практика' }).getByRole('button')).toHaveText(['Расклад', 'Другое'])
+})
+
+test('a sign-in that ran out: the key is shown, its actions ask to sign in', async ({ page }) => {
+  await open(page, { keys: ['a'], mine: [booked('a', 'friends', '2027-01-09T15:00:00+03:00', 'Кофе', 'confirmed', { can_change: false })] })
+  await expect(page.getByRole('link', { name: 'Войти через Telegram' })).toBeVisible()
+  await expect(button(page, 'Вернуть ключ')).toBeHidden()
+  await expect(page.getByLabel(/можно поменять/)).toHaveAttribute('readonly', '')
+})
+
+test('a sign-in that runs out on an open page: the link to sign in appears at once', async ({ page }) => {
+  const { db } = await open(page, { role: 'friend', tg: 555001, mine: [booked('a', 'friends', '2027-01-09T15:00:00+03:00', 'Кофе')], rules: { 'POST /a/cancel': 401 } })
+  db.out = true
+  await button(page, 'Вернуть ключ').click()
+  await button(page, 'Точно вернуть?').click()
+  await expect(say(page)).toHaveText('Вход закончился. Войди ещё раз.')
+  await expect(page.getByRole('link', { name: 'Войти через Telegram' })).toBeVisible()
+  await expect(button(page, 'Вернуть ключ')).toBeHidden()
+})
+
+test('a move without a friend’s access can be left', async ({ page }) => {
+  await open(page, { role: 'guest', tg: 555001, mine: [booked('a', 'friends', '2027-01-09T15:00:00+03:00', 'Кофе')] })
+  await button(page, 'Перенести').click()
+  await expect(say(page)).toContainText('Встречи для своих')
+  await button(page, 'Оставить как было').click()
+  await expect(page.getByRole('heading', { name: 'Суббота, 9 января' })).toBeVisible()
+})
+
+const LONGEST = ['Ключи обронила, месяц видел, солнце скрало… Тут окон нет.', 'Встречи для своих. Для этого нужен доступ друга, напиши Кай.',
+  'Не достучалась. Проверь сеть и попробуй ещё раз.', 'Ключ снова на связке. Передумаешь, приходи!', 'Где висит ключ, там Кай свободна. Выбирай день!',
+  'В этот раз ключ не дала. Выбери другой день.', 'На сегодня хватит заявок. Загляни завтра.', 'В 18:30, хорошо! О чём будете говорить?',
+  'Встречи для своих. Войди, и я тебя узнаю', 'Ключ отложила. Кай скажет «да», и он твой.', 'Воскресенье, 27 сентября. Во сколько?']
+
+test('the bubble grows under its words: no line crosses the oval or leaves the screen', async ({ page }, info) => {
+  await open(page, { role: 'friend', tg: 555001 })
+  await page.evaluate(() => document.fonts.ready)
+  const widths = info.project.name === 'phone' ? [360, 390] : [1360, 901]
+  for (const width of widths) {
+    await page.setViewportSize({ width, height: 800 })
+    for (const phrase of LONGEST) {
+      const bad = await page.evaluate((text) => {
+        document.getElementById('says').textContent = text
+        window.fitSay()
+        const path = document.querySelector('#say path')
+        const toPath = path.getScreenCTM().inverse()
+        const range = document.createRange()
+        range.selectNodeContents(document.getElementById('says'))
+        const lines = [...range.getClientRects()]
+        const crossing = lines.filter((r) => [[r.left, r.top + 4], [r.right, r.top + 4], [r.left, r.bottom - 4], [r.right, r.bottom - 4]]
+          .some(([x, y]) => !path.isPointInFill(new DOMPoint(x, y).matrixTransform(toPath)))).length
+        const box = document.getElementById('say').getBoundingClientRect()
+        return { crossing, off: box.left < 0 || box.right > innerWidth }
+      }, phrase)
+      expect(bad, `${width}: ${phrase}`).toEqual({ crossing: 0, off: false })
+    }
+  }
+})
+
+test('the owner sees what a guest sees and one link to «Запись»', async ({ page }) => {
+  await open(page, { role: 'admin', tg: 111 })
+  await expect(page.getByRole('link', { name: 'Запись в Nexus' })).toHaveAttribute('href', 'https://core.heylark.dev/nexus')
+  await page.unrouteAll({ behavior: 'ignoreErrors' })
+  await open(page)
+  await expect(page.getByRole('link', { name: 'Запись в Nexus' })).toHaveCount(0)
+})
+
+test('by keyboard alone, the focus stays where it was', async ({ page }) => {
+  await open(page, { role: 'friend', tg: 555001 })
+  await button(page, 'Следующий месяц').focus()
+  await page.keyboard.press('Enter')
+  await dayOf(page, 9).focus()
+  await page.keyboard.press('Enter')
+  await expect(dayOf(page, 9)).toBeFocused()
+  await button(page, '15:00').focus()
+  await page.keyboard.press('Space')
+  await expect(button(page, '15:00')).toBeFocused()
+})
+
+test('every target is 44 px and nothing runs off the screen', async ({ page }, info) => {
+  await open(page, { role: 'friend', tg: 555001 })
+  await january(page)
+  await dayOf(page, 9).click()
+  await button(page, '15:00').click()
+  const bad = await page.evaluate(() => [...document.querySelectorAll('#panel button, #panel a, #panel input')]
+    .map((e) => [e.textContent || e.id, e.getBoundingClientRect()])
+    .filter(([, r]) => r.width && (r.height < 43.5 || r.width < 38 || r.right > innerWidth + 0.5 || r.left < -0.5)).map(([n, r]) => `${n} ${r.width}x${r.height}`))
+  expect(bad).toEqual([])
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+})
+
+test('she breathes, blinks and swings the keys; reduced motion stops all of it', async ({ page }, info) => {
+  await open(page, { motion: true })
+  const running = () => page.evaluate(() => document.getAnimations().map((a) => a.animationName).filter(Boolean))
+  expect(await running()).toEqual(expect.arrayContaining(['br', 'bl', 'hf', 'sw', 'cr', 'tw']))
+  if (process.env.SHOTS) {
+    // the frames of a blink and of the swing, the clock of every animation held still
+    for (const [name, ms] of [['eyes-open', 0], ['eyes-half', 5680], ['eyes-closed', 5760], ['swing', 2300]]) {
+      await page.evaluate((t) => document.getAnimations().forEach((a) => { a.pause(); a.currentTime = t }), ms)
+      const box = await page.locator('.body').boundingBox()
+      await page.screenshot({ path: `${process.env.SHOTS}/${name}-${info.project.name}.png`, clip: { x: box.x + box.width * 0.2, y: box.y + box.height * 0.1, width: box.width * 0.6, height: box.height * 0.5 } })
+    }
+  }
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await expect.poll(running).toEqual([])
+})
