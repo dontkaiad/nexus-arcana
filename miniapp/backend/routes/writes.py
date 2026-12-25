@@ -16,6 +16,7 @@ from typing import Any, Optional
 from fastapi import APIRouter, Depends, Header, HTTPException
 from pydantic import BaseModel, Field
 
+from core import memory_secrets
 from core.atelier import appearance
 from core import categories
 from core.props import _title, _text, _select, _status, _number, _date, _relation
@@ -1980,6 +1981,8 @@ async def _memory_create(body: "NoteBody", tg_id: int) -> dict[str, Any]:
     user_id = (await get_user_id(tg_id)) or ""
     from core.memory import parse_and_store
     r = await parse_and_store(body.text, user_id, bot_label="☀️ Nexus", owner_tg=tg_id)
+    if r["kind"] == "secret":
+        raise HTTPException(status_code=422, detail=memory_secrets.reply(r["secret"]))
     if r["kind"] == "error":
         raise HTTPException(status_code=500, detail="failed to create memory")
     if r["kind"] == "cat_health":                             # вес / визит / лекарство кота: записано в таблицы здоровья (+ задача-напоминание)

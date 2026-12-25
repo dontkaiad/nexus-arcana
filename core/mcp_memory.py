@@ -15,6 +15,7 @@ import re
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional
 
+from core import memory_secrets
 from core import memory_domains
 from core.bot_notify import BatchedNote
 from core.memory_reserved import ordinary_category
@@ -56,6 +57,9 @@ class McpMemoryError(Exception):
 def clean_fact(raw: str) -> str:
     """1..300 символов, одна строка, без управляющих символов и без < >: текст уходит в Telegram с parse_mode=HTML."""
     fact = (raw or "").strip()
+    kind = memory_secrets.find(fact)
+    if kind:
+        raise McpMemoryError(422, "secret", f"memory holds no secrets ({kind}); nothing was written. Write where it is kept instead")
     if not 1 <= len(fact) <= FACT_MAX:
         raise McpMemoryError(422, "bad_fact", f"fact must be 1..{FACT_MAX} characters")
     if _CTRL.search(fact):

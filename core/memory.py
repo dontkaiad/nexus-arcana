@@ -3,6 +3,7 @@
 Storage: PG via core/repos/memory_repo.py (ADR-0005).
 """
 from __future__ import annotations
+from core import memory_secrets
 from core.owner import require_owner
 
 import asyncio
@@ -699,6 +700,9 @@ async def parse_and_store(text: str, user_id: str, bot_label: str, owner_tg: Opt
     `kind` ∈ {"debt", "memory", "error"}. Используется Mini App FAB (#6);
     `save_memory` (бот) вызывает то же и добавляет реплаи/СДВГ-совет/плашку.
     """
+    secret = memory_secrets.find(text)
+    if secret:                                        # refused before the model reads it (#554)
+        return {"kind": "secret", "secret": secret, "fact": "", "key": "", "memory_id": None, "was_updated": False}
     repeated = await _retry_appearance(text, user_id)
     if repeated:
         return repeated
@@ -957,6 +961,10 @@ async def save_memory(
     bot_label: str,
 ) -> None:
     """Распарсить текст через Haiku и сохранить факт в PG (бот-путь)."""
+    secret = memory_secrets.find(text)
+    if secret:                                        # before the log line: it carries the start of the text
+        await message.answer(memory_secrets.reply(secret))
+        return
     logger.info("memory save: text=%r bot=%s", text[:60], bot_label)
     r = await parse_and_store(text, user_id, bot_label, owner_tg=getattr(getattr(message, "from_user", None), "id", None))
     fact, category, ключ = r["fact"], r["category"], r["key"]
@@ -1679,6 +1687,9 @@ async def get_figurant_dictionary(user_id: str, max_results: int = 40) -> str:
 async def store_suggested(text: str, user_id: str, save, verb: str) -> Tuple[Optional[str], Optional[InlineKeyboardMarkup]]:
     """«🧠 Да, запомнить» in both bots: the same write path (ADR-0058 §9). `save` is the caller's insert
     (fact, category, link, key) → id. → (message, keyboard); (None, None) — the write failed."""
+    secret = memory_secrets.find(text)
+    if secret:
+        return memory_secrets.reply(secret), None
     from core import memory_proposal_ui
     sections = await asyncio.to_thread(_write.load_sections)
     kw = {"sections": _taxonomy.prompt_block(sections)} if sections else {}

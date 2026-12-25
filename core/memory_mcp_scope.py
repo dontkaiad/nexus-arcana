@@ -139,6 +139,11 @@ def names_others_health(user_id: str, *, fact: str, category: str) -> bool:
         return bool(conn.execute(sa.text(query), params).scalar())
 
 
+# How things are set up for the owner (#554): for her own agents only, whatever category the fact was filed under.
+OWN_AGENTS_ONLY_SQL = ("SELECT 1 FROM memory_sections ts JOIN memory_topics tt ON tt.id = ts.topic_id "
+                       "WHERE ts.id = memories.section_id AND tt.code = 'tools'")
+
+
 @dataclass(frozen=True)
 class TopicScope:
     any_names: FrozenSet[str]          # темы, открытые для любого факта
@@ -223,6 +228,7 @@ class TopicScope:
                          OR ({txt} !~ :mc_sens AND {txt} !~ :mc_prac) ) ) )
         AND ( memories.category <> ALL(CAST(:mc_self AS text[])) OR {mine} )
         AND NOT memories.locked
+        AND NOT EXISTS ({OWN_AGENTS_ONLY_SQL})
         """
 
 
