@@ -19,6 +19,7 @@ from typing import List, Optional
 
 import sqlalchemy as sa
 
+from core.owner import require_owner
 from core.repos.lists_table import nexus_lists
 from nexus.repos.tasks_tables import tasks, task_status
 
@@ -61,8 +62,7 @@ def _shared_tasks_sync(engine, user_id: str) -> List[dict]:
         .order_by(tasks.c.deadline.asc().nullslast())
         .limit(5)
     )
-    if user_id:
-        q = q.where(tasks.c.user_id.in_([user_id, ""]))
+    q = q.where(tasks.c.user_id.in_([require_owner(user_id), ""]))
     with engine.connect() as conn:
         rows = []
         for r in conn.execute(q):
@@ -83,8 +83,7 @@ def _shared_list_items_sync(engine, user_id: str) -> List[dict]:
         .order_by(nexus_lists.c.expires_at.asc().nullslast())
         .limit(5)
     )
-    if user_id:
-        q = q.where(nexus_lists.c.user_id.in_([user_id, ""]))
+    q = q.where(nexus_lists.c.user_id.in_([require_owner(user_id), ""]))
     with engine.connect() as conn:
         return [{"title": r.name, "date": r.expires_at} for r in conn.execute(q)]
 
