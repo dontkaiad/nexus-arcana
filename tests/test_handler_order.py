@@ -2,6 +2,12 @@
 them. Names only, not modules: a moved handler keeps its name and its place."""
 from __future__ import annotations
 
+import ast
+import importlib
+import pathlib
+
+HANDLERS = pathlib.Path(__file__).resolve().parents[1] / "nexus" / "handlers"
+
 
 def _order(router):
     """(router depth, event, handler name) in the order aiogram asks them."""
@@ -20,6 +26,21 @@ def _order(router):
 def test_the_order_of_nexus_handlers_is_pinned():
     from nexus import nexus_bot
     assert "\n".join(_order(nexus_bot.dp)) == EXPECTED.strip()
+
+
+def test_every_name_taken_from_a_sister_module_of_handlers_exists():
+    """A split module reaches what stayed as `finance.name` at run time only: a wrong name there fails in production, not
+    at import."""
+    missing = []
+    for path in sorted(HANDLERS.glob("*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        sisters = {a.asname or a.name: a.name for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)
+                   and n.module == "nexus.handlers" for a in n.names}
+        for n in ast.walk(tree):
+            if isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name) and n.value.id in sisters:
+                if not hasattr(importlib.import_module(f"nexus.handlers.{sisters[n.value.id]}"), n.attr):
+                    missing.append(f"{path.name}:{n.lineno} {n.value.id}.{n.attr}")
+    assert missing == []
 
 
 EXPECTED = """
