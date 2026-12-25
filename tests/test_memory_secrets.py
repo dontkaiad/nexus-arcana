@@ -21,6 +21,19 @@ FAKE = "ghp_" + "a1B2" * 8          # built at run time: the shape of a token, n
     ("коды восстановления: a1b2-c3d4 e5f6-g7h8", s.CODE),
     ("созвон https://zoom.example/j/1?pwd=abcDEF123", s.LINK),
     ("чат t.me/+AbCdEf123456", s.LINK),
+    ("пароль от wifi на даче: Tuchka2030", s.PASSWORD),
+    ("пароль роутера TP-Link: Tuchka2030", s.PASSWORD),
+    ("пароль (роутер): Tuchka2030", s.PASSWORD),
+    ("пароль от почты Яндекс Tuchka2030", s.PASSWORD),
+    ("пароль для входа в банк Tuchka2030", s.PASSWORD),
+    ("пароль у роутера Tuchka2030", s.PASSWORD),
+    ('password: "Tuchka2030"', s.PASSWORD),
+    ("пароль: `Tuchka2030`", s.PASSWORD),
+    ("пароль «Tuchka2030»", s.PASSWORD),
+    ("password is Tuchka2030", s.PASSWORD),
+    ("SECRET_KEY=abc123def456", s.TOKEN),
+    ("резервные коды гугла: 1234 5678", s.CODE),
+    ("секретный ключ " + "0a1b2c3d" * 4, s.TOKEN),
     ("postgres://admin:Tuchka2030@db.example/app", s.LINK),
     ("https://hooks.slack.com/services/T000/B000/" + "a1" * 12, s.LINK),
     ("пароль 12345678", s.PASSWORD),
@@ -51,6 +64,13 @@ def test_a_secret_is_named_and_not_repeated(text, kind):
     "код домофона 1234",
     "спинка кресла 45 см",
     "Тучка не ест курицу",
+    "https://shop.example/search?key=suncream&page=2",
+    "https://example.org/p?code=SUMMER2025",
+    "https://example.org/a?session=morning",
+    "пароли: Bitwarden, синхронизация",
+    "пароль храню: Bitwarden",
+    "пароли меняю раз в месяц, сайт: example.org",
+    "переменная TELEGRAM_BOT_TOKEN лежит в .env",
     "токен бота лежит в переменной TELEGRAM_BOT_TOKEN_V2",
     "пароль от почты лежит в Bitwarden2FA",
     "у модели max tokens: 8000",
@@ -162,3 +182,13 @@ def test_the_app_tells_a_refusal_instead_of_failing():
     finally:
         app.router.routes = [r for r in app.router.routes if getattr(r, "path", "") != "/api/test-secret-refused"]
     assert answer.status_code == 422 and FAKE not in answer.text and s.TOKEN in answer.json()["detail"]
+
+
+@pytest.mark.asyncio
+async def test_the_error_log_and_the_group_of_logs_never_get_a_secret(caplog, monkeypatch):
+    from core import bot_notify, error_log
+    group = AsyncMock()
+    monkeypatch.setattr(bot_notify, "notify_log_group", group)
+    with caplog.at_level("DEBUG"):
+        await error_log.log_error(f"токен гитхаба {FAKE}", "parse", claude_response=f"мусор {FAKE}", context=FAKE)
+    assert FAKE not in caplog.text and FAKE not in str(group.await_args)

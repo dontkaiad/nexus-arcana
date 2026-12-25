@@ -17,30 +17,42 @@ _KNOWN = re.compile(
 # a long mix of both cases and digits with nothing around it to explain it; a commit hash (one case) is not that
 _RANDOM = re.compile(r"(?<![\w/.+=-])(?=[\w+=-]*[A-Z])(?=[\w+=-]*[a-z])(?=[\w+=-]*\d)[A-Za-z0-9_+=-]{32,}(?![\w/+=-])")
 
-# A word that names a secret, and what may stand between it and the value: «от почты», «для X», one more Russian word,
-# «теперь», a sign, a line break. Anything longer is a sentence about the secret («лежит в …»), not the secret.
+# A word that names a password: a value after it on the same line is the password, unless the words between say where it
+# is kept. For a token or a secret the words between are stricter: «max tokens: 8000» is not one.
 _PASS = r"(?<![а-яёa-z])(?:парол(?:ь|я|ю|ем|и)|пасс|password|passwd|pwd|pass(?=\s*[:=]))(?![а-яёa-z])"
 _OTHER = r"(?<![а-яёa-z])(?:токен(?:а|ом)?|token|api[ _-]?key|apikey|секрет(?:а|ом)?|secret|ключ (?:api|доступа))(?![а-яёa-z])"
-_GAP = r"(?:[ \t]+(?:от|для|к)[ \t]+[\w-]+)?(?:[ \t]+[а-яё]+)?(?:[ \t]+(?:теперь|новый|такой))?[ \t]*"
+_GAP = r"(?:[ \t]+(?:от|для|к)[ \t]+[\w-]+)?(?:[ \t]+[а-яё]+)?(?:[ \t]+(?:теперь|новый|такой|is))?[ \t]*"
 _SIGN = r"[:=—–-]"
+_OPEN = r"""["'`«(\[]*"""                                              # quotes and brackets before a value
+_STORED = re.compile(r"лежит|лежат|хран|переменн|менеджер|записан|сверя", re.I)
+_MANAGER = r"(?!(?:bitwarden|1password|keepass\w*|lastpass|dashlane|enpass|proton\w*)(?![\w!@#$%^&*]))"
 # letters and digits together, eight or more; not the NAME_OF_A_VARIABLE
-_MIXED = r"(?![A-Z0-9_]+(?![\w-]))(?=[^\s,;]*\d)(?=[^\s,;]*[A-Za-z])[A-Za-z0-9!@#$%^&*+?~_-]{8,}"
-_NAMED = re.compile(rf"(?i:{_PASS}|{_OTHER}){_GAP}(?i:{_SIGN})?\s*{_MIXED}")
-# «пароль: qwerty», «secret = s3cr3t»: a Latin value or one with digits right after the sign
-_ASSIGNED = re.compile(rf"(?:{_PASS}){_GAP}[:=—–]\s*(?=[A-Za-z0-9!@#$%^&*])\S{{4,}}|(?:{_OTHER}){_GAP}[:=]\s*(?=[^\s]*\d)(?=[^\s]*[A-Za-z])\S{{4,}}", re.I)
-_DIGITS = re.compile(rf"(?:{_PASS}){_GAP}(?:{_SIGN})?\s*\d{{6,}}(?!\d)", re.I)
+_MIXED = r"(?![A-Z0-9_]+(?![\w-]))(?=[^\s,;\"'`»)]*\d)(?=[^\s,;\"'`»)]*[A-Za-z])[A-Za-z0-9!@#$%^&*+?~_-]{8,}"
+# «пароль у роутера Qwerty2024», «пароль «Qwerty2024»»
+_NAMED_PASS = re.compile(rf"(?i:{_PASS})(?P<gap>[^\n]{{0,40}}?)(?<![\w.-]){_MIXED}")
+_NAMED_OTHER = re.compile(rf"(?i:{_OTHER}){_GAP}(?i:{_SIGN})?\s*{_OPEN}{_MIXED}")
+# «пароль (роутер): qwerty»: any Latin value right after the sign, within one clause
+_ASSIGNED_PASS = re.compile(
+    rf"(?:{_PASS})[^\n:=—–,.;]{{0,40}}[:=—–]\s*{_OPEN}{_MANAGER}(?=[A-Za-z0-9!@#$%^&*])[^\s\"'`»)]{{4,}}", re.I)
+_ASSIGNED_OTHER = re.compile(rf"(?:{_OTHER}){_GAP}[:=]\s*{_OPEN}(?=[^\s]*\d)(?=[^\s]*[A-Za-z])\S{{4,}}", re.I)
+# a line of a settings file, and a «secret key» written in hex
+_VARIABLE = re.compile(r"(?<![A-Za-z0-9_])[A-Z0-9_]*(?:SECRET|TOKEN|PASSWORD|API_?KEY)[A-Z0-9_]*[ \t]*[=:][ \t]*[\"'`]?"
+                       r"(?![A-Z0-9_]+(?![\w-]))(?=[^\s\"'`]*\d)(?=[^\s\"'`]*[A-Za-z])[^\s\"'`]{8,}")
+_HEX_KEY = re.compile(r"секретн\w+[ \t]+ключ\w*[^\n]{0,20}?(?<![0-9a-f])[0-9a-f]{16,}", re.I)
+_DIGITS = re.compile(rf"(?:{_PASS}){_GAP}(?:{_SIGN})?\s*{_OPEN}\d{{6,}}(?!\d)", re.I)
 _PIN = re.compile(
     rf"(?<![а-яёa-z])(?:пин[- ]?код(?:а|ом)?|пин|pin|cvv|cvc)(?![а-яёa-z])(?:[ \t]+(?:от|для)[ \t]+[\w-]+)?(?:[ \t]+[а-яё]+)?[ \t]*(?:{_SIGN})?[ \t]*\d{{3,8}}(?!\d)", re.I)
 _RECOVERY = re.compile(
     r"(?:(?:recovery|backup)[ -]codes?|резервн\w+[ \t]+код(?:ы|а)?(?![а-яё])|код(?:ы|а)?[ \t]+восстановления)", re.I)
-_CODE_VALUE = re.compile(r"(?<![\w-])(?:(?=[A-Za-z0-9]*\d)[A-Za-z0-9]{4,}(?:-[A-Za-z0-9]{4,})+|(?=[A-Za-z]*\d)(?=\d*[A-Za-z])[A-Za-z0-9]{6,}|\d{6,})(?![\w-])")
+_CODE_VALUE = re.compile(r"(?<![\w-])(?:(?=[A-Za-z0-9]*\d)[A-Za-z0-9]{4,}(?:-[A-Za-z0-9]{4,})+|(?=[A-Za-z]*\d)(?=\d*[A-Za-z])[A-Za-z0-9]{6,}|\d{4}[ -]\d{4}|\d{6,})(?![\w-])")
 
 # Links. Not `link_preview.has_secret`: that one decides whether to open a page and is wary of much more than a secret.
 _LOGIN_IN_URL = re.compile(r"[a-z][a-z0-9+.-]*://[^/\s:@]+:[^/\s@]+@", re.I)
 _PRIVATE_URL = re.compile(
     r"(?:t|telegram)\.me/(?:\+|joinchat/)[\w-]{6,}|hooks\.slack\.com/services/\S+|discord(?:app)?\.com/api/webhooks/\S+|"
-    r"https?://\S*[?&#](?:access_?token|token|secret|pwd|passw(?:or)?d|api_?key|key|auth|signature|sig|session|jwt|invite|otp|code)="
-    r"[^&\s]{6,}|https?://\S*/(?:reset|magic|invite|verify)/(?=[\w-]*\d)[\w-]{20,}", re.I)
+    r"https?://\S*[?&#](?:pwd|passw(?:or)?d)=[^&\s]{6,}|"
+    r"https?://\S*[?&#](?:access_?token|token|secret|api_?key|key|auth|signature|sig|session|jwt|invite|otp|code)="
+    r"(?=[^&\s]*\d)(?=[^&\s]*[A-Za-z])[^&\s]{12,}|https?://\S*/(?:reset|magic|invite|verify)/(?=[\w-]*\d)[\w-]{20,}", re.I)
 _URL = re.compile(r"(?:[a-z][a-z0-9+.-]*://|(?<![\w.])(?:t|telegram)\.me/)\S+", re.I)
 
 
@@ -65,7 +77,11 @@ def find(text: Optional[str]) -> Optional[str]:
     hit = _RECOVERY.search(rest)
     if hit and _CODE_VALUE.search(rest, hit.end()):
         return CODE
-    if _PIN.search(rest) or _ASSIGNED.search(rest) or _NAMED.search(rest) or _DIGITS.search(rest):
+    if _VARIABLE.search(rest) or _HEX_KEY.search(rest):
+        return TOKEN
+    if any(not _STORED.search(m.group("gap")) for m in _NAMED_PASS.finditer(rest)):
+        return PASSWORD
+    if any(rx.search(rest) for rx in (_PIN, _ASSIGNED_PASS, _ASSIGNED_OTHER, _NAMED_OTHER, _DIGITS)):
         return PASSWORD
     return None
 
