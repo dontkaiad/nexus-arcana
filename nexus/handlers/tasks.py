@@ -2156,7 +2156,7 @@ async def task_refine_no(call: CallbackQuery, user_id: str = "") -> None:
     if text:
         from nexus.nexus_bot import process_text
         from core.utils import message_as_actor
-        await process_text(message_as_actor(call, text), text, user_id=user_id)
+        await process_text(message_as_actor(call, text), text, user_id=user_id, agent=False)
 
 
 @router.callback_query(F.data == "task_practice")

@@ -61,6 +61,33 @@ number of calls, tokens and the price. The state stays `new`; nothing else is wr
 | the call of the model with tools | `core/claude_client.py:ask_tools`, role `agent` of `core/models.py` |
 | the brake: $8 a month and $0.5 a day for everything spent on models | `core/llm_budget.py:agent_may_run` |
 
+## The agent at work
+
+`nexus/agent/live.py`, off unless env `AGENT_KINDS` names a kind (`notes, links, tasks, lists, facts, questions`) and
+`NEXUS_INBOX` is on. `process_text` gives it the message; after 7 quiet seconds it takes the thoughts the inbox made (state
+`unsorted` from then on, so nothing later joins them) and runs the same brain.
+
+| Rule | Where |
+|---|---|
+| the whole thought goes the old way, message by message, when the plan has a kind not switched on or `leave_to_old`, or the agent did not finish | `live._finish` |
+| a repeat («каждый …») or «напомни за …» is the old way's: `add_task` cannot say them | `live._OLD_ONLY_TASK` |
+| once something of a thought is on record, the thought never goes to the old way whole: the rest is told with her words | `live._finish` |
+| an answer to the question is paid only while the agent is on and under its ceiling | `live.answer` |
+| undo says what stayed (bought, changed by her, too old) and why | `act.undo` |
+| a reply to the agent's message edits the one task it made | `live._link_reply` |
+| writes go through the existing checks and actions; a task is created by `core/task_create.py`, which the MCP route uses too | `nexus/agent/act.py` |
+| every record keeps its thought: `agent_writes`; «↩️ Вернуть» takes them back once | `act.undo` |
+| the reply is one line per record really written; the «done» reaction follows the write | `live._send` |
+| one question per thought, by button or by a reply to it; no reminders | `live.answer` |
+| «Не туда» moves the words by code, without the agent's model; after a partial undo it says what went and what stayed, and the thought is unsorted | `live.place` |
+| rules from her answers: `agent_rules`, `/rules`; at most 30; a thought carries those about its things, up to 300 tokens | `brain.rules_block` |
+| new purchases of a thought get a category by one call of the old way's parser; it fails → «Прочее» | `act.new_categories` |
+| the wrong keyboard layout is read as meant, around the addresses | `live._as_meant` |
+| `/unsorted` shows the pile | `nexus/handlers/agent_ui.py` |
+| a repeated link and a closed bare link are handled by code | `live.work` |
+| a failure is said with her words; a reply lost to a restart is told by a sweep every 90 seconds | `live._spawn`, `live.sweep` |
+| at the spending ceiling the agent stands aside and the old way works | `live.take` |
+
 ## Spending of the month
 
 `core/llm_budget.py` sums `llm_call_log` for the calendar month (UTC) by the prices of `core/models.py:PRICES` through

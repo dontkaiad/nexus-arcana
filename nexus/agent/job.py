@@ -23,7 +23,8 @@ async def run_once() -> int:
     """Plans the thoughts that are due. Never raises: it runs as a scheduled job."""
     done = 0
     try:
-        if not enabled() or not await asyncio.to_thread(llm_budget.agent_may_run):
+        from nexus.agent import live
+        if not enabled() or live.enabled() or not await asyncio.to_thread(llm_budget.agent_may_run):
             return 0
         from nexus.agent import brain
         for thought in await asyncio.to_thread(inbox.claim_for_plan):

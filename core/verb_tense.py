@@ -45,6 +45,24 @@ def _forms(word: str) -> tuple:
     return tuple((p.tag.POS, p.tag.tense, p.normal_form) for p in parses if p.score >= top)
 
 
+_WHAT_POS = frozenset({"NOUN", "ADJF", "ADJS"})
+_LATIN_NOISE = frozenset({"http", "https", "www", "com"})
+
+
+def things(text: str) -> set:
+    """What the text is about, in dictionary forms, so that case endings do not matter: nouns and adjectives (no verbs, no
+    little words) and latin words as they are."""
+    out = set()
+    for word in re.findall(r"[a-z]{3,}|[а-яё]{3,}", (text or "").lower()):
+        if word.isascii():
+            out.update({word} - _LATIN_NOISE)
+            continue
+        first = _morph().parse(word)[0]
+        if first.tag.POS in _WHAT_POS:
+            out.add(first.normal_form.replace("ё", "е"))
+    return out
+
+
 def has_past_form(text: str) -> bool:
     """A past verb that is neither negated nor only an intention."""
     words = _WORD_RE.findall((text or "").lower())

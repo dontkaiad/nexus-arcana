@@ -39,3 +39,25 @@ parts = Table(
     Column("text", Text, nullable=False, server_default=text("''")),
     Column("sent_at", TIMESTAMP(timezone=True), nullable=False),
 )
+
+# What the agent wrote from a thought (to undo it and to know where it came from) and the rules of her answers (step C2).
+agent_writes = Table(
+    "agent_writes", metadata,
+    Column("id", BigInteger, primary_key=True, autoincrement=True),
+    Column("thought_id", BigInteger, ForeignKey("inbox_thoughts.id", ondelete="CASCADE"), nullable=False),
+    Column("user_id", Text, nullable=False),
+    Column("kind", Text, nullable=False),
+    Column("ref", Text, nullable=False),
+    Column("label", Text, nullable=False, server_default=text("''")),
+    Column("created_at", TIMESTAMP(timezone=True), nullable=False, server_default=text("now()")),
+    Column("undone_at", TIMESTAMP(timezone=True)),
+)
+
+agent_rules = Table(
+    "agent_rules", metadata,
+    Column("id", BigInteger, primary_key=True, autoincrement=True),
+    Column("user_id", Text, nullable=False),
+    Column("text", Text, nullable=False),
+    Column("used_count", BigInteger, nullable=False, server_default=text("1")),
+    Column("created_at", TIMESTAMP(timezone=True), nullable=False, server_default=text("now()")),
+)

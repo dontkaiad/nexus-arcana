@@ -20,3 +20,7 @@ async def add_links(*args):
 
 async def seen_link(*args):
     return await asyncio.to_thread(pg.seen_link, *args)
+
+
+async def thought_of(*args):
+    return await asyncio.to_thread(pg.thought_of, *args)

@@ -144,6 +144,8 @@ def _add_sync(
     tags: List[str],
     date: Optional[str],
     user_id: str,
+    body: Optional[str] = None,
+    url: Optional[str] = None,
 ) -> str:
     _ensure_lookups()
     parsed_date = None
@@ -159,6 +161,7 @@ def _add_sync(
                 title=title,
                 date=parsed_date,
                 user_id=user_id or "",
+                **{k: v for k, v in (("body", body), ("url", url)) if v},
             ).returning(notes.c.id)
         )
         note_id = result.fetchone()[0]
@@ -412,9 +415,11 @@ class PgNotesRepo:
         tags: Optional[List[str]] = None,
         date: Optional[str] = None,
         user_id: str = "",
+        body: Optional[str] = None,
+        url: Optional[str] = None,
     ) -> Optional[str]:
         return await asyncio.to_thread(
-            _add_sync, text, tags or [], date, user_id
+            _add_sync, text, tags or [], date, user_id, body, url
         )
 
     async def get_all_tags(self) -> List[str]:

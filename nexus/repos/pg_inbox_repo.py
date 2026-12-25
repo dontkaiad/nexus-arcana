@@ -139,6 +139,12 @@ def add_links(user_id: str, chat_id: int, message_id: int, links: list) -> None:
             _add_links(c, user_id, tid, links)
 
 
+def thought_of(user_id: str, chat_id: int, message_id: int) -> Optional[int]:
+    with _engine().connect() as c:
+        return c.execute(select(parts.c.thought_id).where(and_(
+            parts.c.user_id == user_id, parts.c.chat_id == chat_id, parts.c.message_id == message_id))).scalar_one_or_none()
+
+
 def seen_link(user_id: str, key: str) -> Optional[int]:
     """The earliest thought of this owner that already has the link."""
     with _engine().connect() as c:

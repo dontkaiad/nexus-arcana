@@ -494,11 +494,9 @@
   "is_current": 3,
   "person_id": 2
  },
- "nexus/agent/look.py": {
-  "category": 4
- },
- "nexus/agent/tools.py": {
-  "category": 3
+ "nexus/agent/act.py": {
+  "category": 7,
+  "scope": 1
  },
  "nexus/handlers/finance.py": {
   "category": 69

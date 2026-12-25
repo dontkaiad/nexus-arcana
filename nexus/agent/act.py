@@ -1,0 +1,258 @@
+"""The hands of the agent: each planned addition goes through the checks and the write that already exist, and the line of
+the reply is made from what was really written. Nothing is changed or deleted except by the undo of what this wrote."""
+from __future__ import annotations
+
+import asyncio
+import logging
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta, timezone
+from html import escape
+from typing import Any, Dict, List, Tuple
+
+from core import list_manager, llm_budget, mcp_lists, mcp_memory, mcp_tasks, task_create
+from core.classifier import _haiku_task_category
+from core.date_extract import apply_daypart, parse_when
+from core.lists_parser import parse_buy_text
+from core.memory_map import scope
+from core.option_helper import strip_emoji
+from core.repos import pg_nexus_lists_mcp_repo as lists_repo
+from nexus.repos import agent_repo
+from nexus.repos.pg_notes_repo import PgNotesRepo
+from nexus.repos.pg_tasks_repo import PgTasksRepo
+
+logger = logging.getLogger("nexus.agent")
+
+TITLE_MAX = 200
+PRIORITY = "🟡 Важно"
+ALL_DAY_REMINDER = "09:00"
+FAILED_MARK = "🤡 Не записалось:"
+NOTE_TAGS = {"arcana": "аркана", "atelier": "ателье"}
+NOTE_LINES = {"notes": "✍️ Заметка: {}", "arcana": "🌚 Это для Арканы, сохранил заметкой: {}",
+              "atelier": "👗 Заметка для Ателье: {}"}
+
+
+@dataclass
+class Ctx:
+    user_id: str
+    chat_id: int
+    tg_id: int
+    thought_id: int
+    text: str                      # her words as they came: read, never changed
+    links: list
+    tz_offset: int
+    heard: str = ""                # her answer to the question: her words too
+    categories: Dict[str, str] = field(default_factory=dict)      # of the purchases that have no history
+
+
+def _title(raw: str) -> str:
+    return " ".join(str(raw or "").split())[:TITLE_MAX]
+
+
+async def _wrote(ctx: Ctx, kind: str, ref: Any, label: str) -> None:
+    await agent_repo.add_write(ctx.user_id, ctx.thought_id, kind, str(ref), label[:TITLE_MAX])
+
+
+def _said(ctx: Ctx, words: Any) -> str:
+    """Words about time count only when she said them."""
+    words = str(words or "").strip()
+    return words if words and words.casefold() in f"{ctx.text}\n{ctx.heard}".casefold() else ""
+
+
+async def add_note(ctx: Ctx, text: str, to: str = "notes", *, whole: bool = True) -> str:
+    title = _title(text) or _title(ctx.text)
+    repo = PgNotesRepo()
+    tags = []
+    if to in NOTE_TAGS:
+        tags = [t for t in await repo.get_all_tags() if strip_emoji(t).strip().casefold() == NOTE_TAGS[to]][:1]
+    # her own words stay with the note, so a short title loses nothing
+    body = ctx.text if whole and ctx.text.strip() != title else None
+    url = next((link.get("url") for link in ctx.links if link.get("url")), None)
+    today = datetime.now(timezone(timedelta(hours=ctx.tz_offset))).date().isoformat()
+    note_id = await repo.add(title, tags, today, ctx.user_id, body=body, url=url)
+    await _wrote(ctx, "note", note_id, title)
+    return NOTE_LINES[to if to in NOTE_LINES else "notes"].format(escape(title))
+
+
+async def add_task(ctx: Ctx, args: Dict[str, Any]) -> str:
+    title = mcp_tasks.clean_title(_title(args.get("title")) or _title(ctx.text))
+    when_words, remind_words = _said(ctx, args.get("when_words")), _said(ctx, args.get("remind_words"))
+    now = datetime.now(timezone(timedelta(hours=ctx.tz_offset))).replace(tzinfo=None)
+    when = parse_when(when_words, ctx.tz_offset) if when_words else {"date": None, "time": None}
+    remind = parse_when(remind_words, ctx.tz_offset) if remind_words else {"date": None, "time": None}
+    d = datetime.fromisoformat(when["date"]).date() if when["date"] else None
+    hhmm = apply_daypart(when_words, when["time"])
+    if d is None and hhmm:                       # «в 18» alone: today, or tomorrow when that has passed
+        d = now.date() + timedelta(days=int(hhmm <= now.strftime("%H:%M")))
+    reminder = None
+    if remind["date"] or remind["time"]:
+        day = datetime.fromisoformat(remind["date"]).date() if remind["date"] else d or now.date()
+        at = apply_daypart(remind_words, remind["time"]) or ALL_DAY_REMINDER
+        reminder = datetime(day.year, day.month, day.day, int(at[:2]), int(at[3:]))
+        d = d or day
+    category = await _haiku_task_category(title)
+    task_id = await task_create.create(PgTasksRepo(), ctx.user_id, title=title, priority=PRIORITY, category=category,
+                                       d=d, hhmm=hhmm, reminder=reminder, tz_offset=ctx.tz_offset)
+    if not task_id:
+        raise RuntimeError("task not created")
+    await _wrote(ctx, "task", task_id, title)
+    at = f"{d.isoformat()}T{hhmm or ALL_DAY_REMINDER}" if d else None
+    await task_create.schedule(ctx.tg_id, title, task_id, ctx.tz_offset,
+                               reminder_local=reminder.strftime("%Y-%m-%dT%H:%M") if reminder else None,
+                               deadline_local=at)
+    line = f"⚡ Дело: {escape(title)}"
+    if d:
+        line += f" · {d.strftime('%d.%m')}" + (f" {hhmm}" if hhmm else "")
+    elif args.get("when_words") or args.get("remind_words"):
+        line += " · без срока, время не понял"
+    if reminder:
+        line += f" · напомню {reminder.strftime('%d.%m %H:%M')}"
+    elif args.get("remind_words"):
+        line += " · напоминание не понял"
+    return line
+
+
+async def _history(user_id: str, name: str) -> str:
+    known = await asyncio.to_thread(lists_repo.last_category, user_id, name)
+    return known if known in mcp_lists.CATEGORIES else ""
+
+
+async def new_categories(ctx: Ctx, actions: list) -> None:
+    """The purchases of a thought that were never on a list get a category in one small call, the way the old path does it
+    (hints from Memory, then the parser of purchases). Whatever fails leaves «Прочее»: nothing is lost to it."""
+    try:
+        names = {}
+        for a in actions:
+            args = a.get("input") or {}
+            if a.get("tool") != "add_to_list" or args.get("list") == "have":
+                continue
+            for raw in args.get("items") or []:
+                name = _title(raw.get("name"))
+                if name and not await _history(ctx.user_id, name):
+                    names.setdefault(name.casefold(), name)
+        if not names or not await asyncio.to_thread(llm_budget.agent_may_run):
+            return
+        asked = list(names.values())
+        hints = await list_manager.search_memory_categories(asked, ctx.user_id)
+        got = await parse_buy_text("\n".join(asked), bot_hint="☀️ Nexus", memory_cats=hints)
+        by_name = {i["name"].casefold(): i.get("category") for i in got}
+        in_order = [i.get("category") for i in got] if len(got) == len(asked) else [None] * len(asked)
+        for key, placed in zip(names, in_order):
+            category = by_name.get(key) or placed
+            if category in mcp_lists.CATEGORIES:
+                ctx.categories[key] = category
+    except Exception as e:  # noqa: BLE001
+        logger.warning("agent categories failed (%s)", type(e).__name__)
+
+
+async def add_to_list(ctx: Ctx, args: Dict[str, Any]) -> str:
+    have = args.get("list") == "have"
+    items = []
+    for raw in args.get("items") or []:
+        item: Dict[str, Any] = {"name": _title(raw.get("name"))}
+        if raw.get("quantity"):
+            item["quantity"] = raw["quantity"]
+        category = await _history(ctx.user_id, item["name"]) or ("" if have else ctx.categories.get(item["name"].casefold(), ""))
+        if category:
+            item["category"] = category
+        items.append(item)
+    write = mcp_lists.add_inventory if have else mcp_lists.add_shopping
+    added, skipped, lost = [], [], []
+    for start in range(0, len(items), mcp_lists.ITEMS_MAX):          # a long list in portions: nothing is cut off
+        portion = items[start:start + mcp_lists.ITEMS_MAX]
+        try:
+            res = await asyncio.to_thread(write, ctx.user_id, portion)
+        except Exception as e:  # noqa: BLE001
+            logger.warning("agent list write failed (%s)", type(e).__name__)
+            lost += [i["name"] for i in portion]
+            continue
+        if res["undo_id"]:
+            await _wrote(ctx, "list", res["undo_id"], ", ".join(res["_names"]))
+            added += res["_names"]
+        skipped += res["skipped_existing"]
+    parts = []
+    if added:
+        parts.append(("🌚 В инвентаре: " if have else "🫡 Купить: ") + escape(", ".join(added)))
+    if skipped:
+        parts.append("уже есть: " + escape(", ".join(skipped)))
+    if lost:
+        parts.append(f"{FAILED_MARK} " + escape(", ".join(lost)))
+    return " · ".join(parts)
+
+
+async def remember(ctx: Ctx, args: Dict[str, Any]) -> str:
+    fact = _title(args.get("fact"))
+    try:
+        res = await mcp_memory.remember(ctx.user_id, fact=fact, about=str(args.get("about") or "я"), scope=scope())
+    except mcp_memory.McpMemoryError:
+        # a namesake, the data of a client, a fact Memory does not take: the words are not lost
+        return "В память не записал. " + await add_note(ctx, fact)
+    await _wrote(ctx, "fact", res["undo_id"], res["fact"])
+    tail = " (жду подтверждения)" if res["status"] == "pending" else ""
+    return f"💅 Запомнил · {escape(res['about'])}: {escape(res['fact'])}{tail}"
+
+
+async def do(ctx: Ctx, name: str, args: Dict[str, Any]) -> str:
+    """One planned addition → one line of the reply. A failure is said, with what was not written."""
+    try:
+        if name == "add_task":
+            return await add_task(ctx, args)
+        if name == "add_note":
+            return await add_note(ctx, args.get("text", ""), args.get("to") or "notes")
+        if name == "add_to_list":
+            return await add_to_list(ctx, args)
+        if name == "remember":
+            return await remember(ctx, args)
+        raise KeyError(name)
+    except Exception as e:  # noqa: BLE001 — only the class: the text of an error may carry her words
+        logger.warning("agent write %s failed (%s)", name, type(e).__name__)
+        what = args.get("title") or args.get("text") or args.get("fact") or ", ".join(
+            str(i.get("name", "")) for i in args.get("items") or []) or ctx.text
+        return f"{FAILED_MARK} {escape(_title(what))}"
+
+
+class Stays(Exception):
+    """The record stays where it is, and why."""
+
+
+def _checked(outcome: str) -> None:
+    if outcome == "changed" or outcome == "changed_since":
+        raise Stays("ты уже меняла сама")
+    if outcome == "expired":
+        raise Stays("срок отмены вышел")
+    if outcome == "not_found":
+        raise Stays("не нашёл запись")
+
+
+async def _take_back(user_id: str, kind: str, ref: str) -> int:
+    """→ how many things of the record stayed because she changed them."""
+    if kind == "task":
+        from nexus.handlers.tasks import _remove_task_jobs
+        if not await PgTasksRepo().set_status(ref, "Archived"):
+            raise Stays("дело не убралось")
+        _remove_task_jobs(ref)
+    elif kind == "note":
+        if not await PgNotesRepo().archive(ref):
+            raise Stays("заметка не убралась")
+    elif kind == "list":
+        res = await asyncio.to_thread(mcp_lists.undo, user_id, int(ref))
+        _checked(res["outcome"])
+        return int(res.get("kept") or 0)
+    elif kind == "fact":
+        _checked((await mcp_memory.undo_write(user_id, int(ref)))["outcome"])
+    return 0
+
+
+async def undo(user_id: str, thought_id: int) -> Tuple[List[str], List[str]]:
+    """Takes back everything written from the thought, once. → (taken back, stayed with the reason)."""
+    done, stayed = [], []
+    for w in await agent_repo.take_writes(user_id, thought_id):
+        try:
+            kept = await _take_back(user_id, w["kind"], w["ref"])
+            done.append(w["label"])
+            if kept:
+                stayed.append(f"{w['label']}: часть пунктов ты уже меняла сама")
+        except Exception as e:  # noqa: BLE001
+            logger.warning("agent undo %s failed (%s)", w["kind"], type(e).__name__)
+            await agent_repo.put_back(user_id, w["id"])
+            stayed.append(f"{w['label']}: {e if isinstance(e, Stays) else 'не получилось'}")
+    return done, stayed

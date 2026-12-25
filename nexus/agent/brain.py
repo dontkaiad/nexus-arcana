@@ -10,6 +10,7 @@ from typing import Any, Dict, List, Sequence
 from core import claude_client, module_map
 from core.link_preview import find_urls
 from core.llm_prices import cost
+from core.verb_tense import things
 from nexus.agent import look, tools
 
 logger = logging.getLogger("nexus.agent")
@@ -90,6 +91,24 @@ def message_of(parts: Sequence[Any], links: Sequence[dict], now: datetime) -> st
     return "\n".join(lines)
 
 
+# Only the rules about these words go with a thought, on top of the first request held to 2 000 tokens.
+RULES_TOKENS = 300
+
+
+def rules_block(rules: Sequence[str], text: str) -> str:
+    """A rule is about the thought when what stands before its «→» names a thing the thought names."""
+    said = things(text)
+    scored = [(len(said & things(r.rsplit("→", 1)[0])), r) for r in rules]
+    about = [r for score, r in sorted(scored, key=lambda x: -x[0]) if score]
+    head, picked = "\nПравила из её ответов:", []
+    for r in about:
+        if tokens("\n".join([head, *picked, f"- {r}"])) <= RULES_TOKENS:
+            picked.append(f"- {r}")
+    if len(picked) < len(about):
+        logger.info("agent rules that did not fit: %d", len(about) - len(picked))
+    return "\n".join([head, *picked]) if picked else ""
+
+
 def has_own_words(parts: Sequence[Any]) -> bool:
     for p in parts:
         if p.is_foreign:
@@ -124,16 +143,24 @@ def _is_last(calls_made: int, spent: int, next_in: int) -> bool:
     return calls_made == MAX_CALLS - 1 or spent + 2 * next_in + ROUND_TOKENS > MAX_INPUT
 
 
-async def plan(user_id: str, thought: Any, *, tz_offset: int = 3) -> Dict[str, Any]:
+async def plan(user_id: str, thought: Any, *, tz_offset: int = 3, rules: Sequence[str] = (),
+               asked: bool = False) -> Dict[str, Any]:
     """→ what the agent would do with the thought: {status, actions, looked, calls, in_tokens, out_tokens, cost_usd, model}."""
     out: Dict[str, Any] = {"mode": "plan", "status": "", "actions": [], "looked": [], "calls": 0, "in_tokens": 0,
                            "out_tokens": 0, "cost_usd": 0.0}
-    system = f"{SYSTEM}\n\n{module_map.render()}"
+    system = f"{SYSTEM}\n\n{module_map.render()}{rules_block(rules, thought.text)}"
     now = datetime.now(timezone(timedelta(hours=tz_offset)))
     said = message_of(thought.parts, thought.links, now)
+    if asked:
+        said += "\n" + thought.text.rsplit("\n", 1)[-1].replace("<", "‹").replace(">", "›")
     offered = tools.all_tools()
-    if not has_own_words(thought.parts):
+    if asked and not has_own_words(thought.parts):              # her answer is her word on what to do with it
+        offered = [t for t in offered if t["name"] != "remember"]
+    elif not has_own_words(thought.parts):
         offered = [t for t in offered if t["name"] in tools.WITHOUT_OWN_WORDS]
+    if asked:                                                  # one question per thought, and it has been asked
+        offered = [t for t in offered if t["name"] != "ask"]
+        said += "\nНа твой вопрос ответ уже есть в тексте: действуй."
     messages: List[Dict[str, Any]] = [{"role": "user", "content": said}]
     last_in = tokens(system + said) + TOOLS_TOKENS
     unanswered = False                                   # an answer was refused and none was accepted since
