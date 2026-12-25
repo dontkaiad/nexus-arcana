@@ -9,6 +9,7 @@
 """
 from __future__ import annotations
 
+import nexus.handlers.tasks  # noqa: F401 — first: it imports its parts
 from datetime import date, datetime, timedelta, timezone
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -17,6 +18,7 @@ import pytest
 import nexus.handlers.tasks as tasks_mod
 from nexus.handlers.tasks import _format_task_dates
 from nexus.repos.pg_tasks_repo import Task
+from nexus.handlers import tasks_edit
 
 
 # ── Формат самого хелпера ─────────────────────────────────────────────────────
@@ -103,11 +105,11 @@ async def test_daily_ping_uses_shared_formatter(monkeypatch):
                 reminder=f"{today_msk}T16:00:00+00:00")
     with patch.object(tasks_mod, "_get_user_tz", AsyncMock(return_value=3)), \
          patch.object(tasks_mod._repo, "active", AsyncMock(return_value=[task])), \
-         patch.object(tasks_mod, "ask_claude", AsyncMock(return_value="")), \
+         patch.object(tasks_edit, "ask_claude", AsyncMock(return_value="")), patch.object(tasks_mod, "ask_claude", AsyncMock(return_value="")), \
          patch("nexus.handlers.streaks.get_streak", return_value=None), \
          patch("nexus.handlers.finance._calc_free_remaining",
                AsyncMock(return_value=None)):
-        text = await tasks_mod._build_today_digest(999_002, user_id="u-1")
+        text = await tasks_edit._build_today_digest(999_002, user_id="u-1")
 
     assert calls, "дейли-пинг не вызвал общий _format_task_dates"
     assert "FMT" in text

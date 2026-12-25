@@ -10,6 +10,7 @@ Privacy: синтетические названия и id.
 """
 from __future__ import annotations
 
+import nexus.handlers.tasks  # noqa: F401 — first: it imports its parts
 from datetime import datetime, timedelta, timezone
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -17,6 +18,7 @@ import pytest
 
 from nexus.handlers import tasks as T
 from nexus.repos.pg_tasks_repo import Task
+from nexus.handlers import tasks_edit
 
 TZ = 3
 UID = 880_001
@@ -65,7 +67,7 @@ async def _postpone(task, *, booking=None, new_rem=NEW_REM, fake_jobs=False):
     T._pending_set(UID, {"task_id": task.id, "action": "reschedule", "title": task.title})
     rb, notify = AsyncMock(), AsyncMock(return_value=True)
     mocks = {}
-    with patch.object(T, "_repo", repo), patch.object(T, "_get_user_tz", AsyncMock(return_value=TZ)), \
+    with patch.object(tasks_edit, "_repo", repo), patch.object(T, "_repo", repo), patch.object(T, "_get_user_tz", AsyncMock(return_value=TZ)), \
          patch.object(T, "_parse_relative_time", return_value=new_rem), \
          patch.object(T, "react", AsyncMock()), \
          patch.object(T, "_update_notion_on_reschedule", AsyncMock()) as upd, \
@@ -156,7 +158,7 @@ async def test_last_task_clarify_shifts_deadline_too():
     msg = _msg("напомни в 17:00")
     task = _task()
     repo = MagicMock(retrieve_page=AsyncMock(return_value=task), set_props=AsyncMock(), clear_reminder=AsyncMock())
-    with patch.object(T, "_repo", repo), patch.object(T, "_get_user_tz", AsyncMock(return_value=TZ)), \
+    with patch.object(tasks_edit, "_repo", repo), patch.object(T, "_repo", repo), patch.object(T, "_get_user_tz", AsyncMock(return_value=TZ)), \
          patch.object(T, "_get_effective_tz", AsyncMock(return_value=(TZ, "UTC+3"))), \
          patch.object(T, "_last_task_get", return_value="9"), patch.object(T, "_last_task_touch"), \
          patch.object(T, "_is_clarification_not_new_task", return_value=True), \
@@ -179,7 +181,7 @@ async def test_last_task_clarify_shifts_deadline_too():
 async def _fire(task):
     """Срабатывание напоминания как в движке: on_fire (запоминает время) → отправка → clear_reminder."""
     repo = MagicMock(retrieve_page=AsyncMock(return_value=task), set_in_progress=AsyncMock())
-    with patch.object(T, "_repo", repo):
+    with patch.object(tasks_edit, "_repo", repo), patch.object(T, "_repo", repo):
         await T._NexusReminderAdapter().on_fire(task.id)
 
 
@@ -289,7 +291,7 @@ async def test_last_task_clarify_after_fire_shifts_deadline_too():
     msg = _msg("напомни в 17:00")
     after = _after_fire(task)
     repo = MagicMock(retrieve_page=AsyncMock(return_value=after), set_props=AsyncMock(), clear_reminder=AsyncMock())
-    with patch.object(T, "_repo", repo), patch.object(T, "_get_user_tz", AsyncMock(return_value=TZ)), \
+    with patch.object(tasks_edit, "_repo", repo), patch.object(T, "_repo", repo), patch.object(T, "_get_user_tz", AsyncMock(return_value=TZ)), \
          patch.object(T, "_get_effective_tz", AsyncMock(return_value=(TZ, "UTC+3"))), \
          patch.object(T, "_last_task_get", return_value="9"), patch.object(T, "_last_task_touch"), \
          patch.object(T, "_is_clarification_not_new_task", return_value=True), \

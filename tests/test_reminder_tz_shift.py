@@ -15,10 +15,12 @@ Privacy: generic названия задач.
 """
 from __future__ import annotations
 
+import nexus.handlers.tasks  # noqa: F401 — first: it imports its parts
 from datetime import datetime, timedelta, timezone
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from nexus.handlers import tasks_edit
 
 
 # ── _to_local_wall: корректно для +00:00 / +03:00 / наивных / date-only ───────
@@ -144,11 +146,11 @@ async def test_today_digest_shows_local_time_not_utc():
 
     with patch.object(tasks, "_get_user_tz", AsyncMock(return_value=3)), \
          patch.object(tasks._repo, "active", AsyncMock(return_value=[task])), \
-         patch.object(tasks, "ask_claude", AsyncMock(return_value="")), \
+         patch.object(tasks_edit, "ask_claude", AsyncMock(return_value="")), patch.object(tasks, "ask_claude", AsyncMock(return_value="")), \
          patch("nexus.handlers.streaks.get_streak", return_value=None), \
          patch("nexus.handlers.finance._calc_free_remaining",
                AsyncMock(return_value=None)):
-        text = await tasks._build_today_digest(999_001, user_id="u-1")
+        text = await tasks_edit._build_today_digest(999_001, user_id="u-1")
 
     assert "🔔" in text, f"ожидался блок напоминания 🔔 в дайджесте:\n{text}"
     assert "16:00" in text, f"ожидалось локальное 16:00 в дайджесте:\n{text}"

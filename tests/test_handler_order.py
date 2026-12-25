@@ -68,6 +68,22 @@ def test_every_global_name_a_handler_module_reads_is_there():
     assert sorted(set(missing)) == []
 
 
+def test_no_function_hides_the_module_it_reads_from():
+    """`tasks = await ...` in a function that also reads `tasks.helper` fails only when that line runs."""
+    hidden = []
+    for path in sorted(HANDLERS.glob("*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        sisters = {a.asname or a.name for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)
+                   and n.module == "nexus.handlers" for a in n.names}
+        for fn in ast.walk(tree):
+            if isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
+                local = {n.id for n in ast.walk(fn) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)} \
+                    | {n.arg for n in ast.walk(fn) if isinstance(n, ast.arg)}
+                read = {n.value.id for n in ast.walk(fn) if isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name)}
+                hidden += [f"{path.name}:{fn.lineno} {x}" for x in sisters & local & read]
+    assert hidden == []
+
+
 EXPECTED = """
 0 message cmd_start
 0 message cmd_help

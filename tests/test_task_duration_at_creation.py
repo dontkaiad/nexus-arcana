@@ -9,11 +9,13 @@ Privacy: синтетические title/uid.
 """
 from __future__ import annotations
 
+import nexus.handlers.tasks  # noqa: F401 — first: it imports its parts
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
 from nexus.handlers import tasks as T
+from nexus.handlers import tasks_edit
 
 
 @pytest.mark.asyncio
@@ -93,7 +95,7 @@ async def test_do_save_task_writes_duration_min_prop_and_shows_it():
     with patch.object(T, "_get_user_tz", AsyncMock(return_value=3)), \
          patch("nexus.repos.pg_tasks_repo._ensure_lookups", lambda: None), \
          patch("nexus.repos.pg_tasks_repo._match_code", lambda *a, **k: a[1]), \
-         patch.object(T, "_repo", repo), \
+         patch.object(tasks_edit, "_repo", repo), patch.object(T, "_repo", repo), \
          patch.object(T, "_schedule_deadline_check", AsyncMock()), \
          patch.object(T, "last_record_set", lambda *a, **k: None), \
          patch.object(T, "_last_task_set", lambda *a, **k: None):
