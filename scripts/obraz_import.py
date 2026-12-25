@@ -145,6 +145,10 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--user-id", help="owner of the data (default: the owner of the allowed accounts)")
     parser.add_argument("--target-links", type=Path, metavar="FILE", help="load which things count towards targets")
     args = parser.parse_args(argv)
+    from core.config import config
+    if not args.check and config.atelier_backend == "api":
+        print("the Atelier has moved (ATELIER_BACKEND=api): these tables are frozen, nothing was loaded")
+        return 1
     if args.target_links:
         user_id = args.user_id or (None if args.check else asyncio.run(_owner_user_id()))
         return run_target_links(args.target_links, user_id, check_only=args.check)

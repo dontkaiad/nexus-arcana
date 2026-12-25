@@ -41,6 +41,7 @@ OPEN = {
     "/health": "liveness, no data",
     "/healthz": "liveness, no data",
     "/": "the static shell of the app",
+    "/atelier.html": "the old address of the Atelier: a redirect or the static shell, no data",
     "/feed/{token}.ics": "calendar feed by a secret token of the owner",
     "/feed/nexus/{token}.ics": "calendar feed by a secret token of the owner",
     "/api/booking/request/{token}": "a guest's own request by its secret token",

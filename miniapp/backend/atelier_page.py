@@ -9,7 +9,7 @@ from __future__ import annotations
 import pathlib
 from urllib.parse import quote
 
-from fastapi import Request
+from fastapi import HTTPException, Request
 from fastapi.responses import FileResponse, PlainTextResponse, RedirectResponse, Response
 
 from core.config import config
@@ -30,6 +30,23 @@ def _host(request: Request) -> str:
 
 def is_atelier_host(request: Request) -> bool:
     return _host(request).startswith("atelier.")
+
+
+def moved() -> bool:
+    """The wardrobe lives in the standalone Atelier (`ATELIER_BACKEND=api`): the tables here are frozen."""
+    return config.atelier_backend == "api"
+
+
+def new_url() -> str:
+    return (config.atelier_public_url.rstrip("/") or _HOME.rstrip("/")) + "/"
+
+
+def closed_when_moved() -> None:
+    """A router dependency of the old data API: once moved, a request is refused with words and nothing is touched.
+    Reads are closed too: they would show the frozen copy, and some of them write (purchase rates)."""
+    if moved():
+        raise HTTPException(status_code=410, detail={
+            "code": "atelier_moved", "message": f"Гардероб переехал: {new_url()} Здесь ничего не записано."})
 
 
 def page_built() -> bool:

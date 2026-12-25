@@ -13,7 +13,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from core.memory_secrets import SecretRefused, reply
 from miniapp.backend.atelier_ops import AtelierErrorAlerts
 from miniapp.backend.atelier_page import (
-    ATELIER_ICONS, ATELIER_PAGE_NAME, atelier_root, is_atelier_host, page_built,
+    ATELIER_ICONS, ATELIER_PAGE_NAME, atelier_root, is_atelier_host, moved, new_url, page_built,
 )
 from miniapp.backend.routes import today, tasks, finance, lists, memory, writes
 from miniapp.backend.routes import calendar as cal
@@ -170,6 +170,15 @@ async def booking_admin(request: Request, p: booking_routes.Principal = Depends(
     if p.role != "admin":
         return RedirectResponse("/", status_code=303)
     return FileResponse(str(_BOOKING_DIR / "admin.html"), headers={"Cache-Control": "no-store"})
+
+
+@app.get("/" + ATELIER_PAGE_NAME, include_in_schema=False)
+async def old_atelier_page():
+    """The old address of the Atelier: to the new one once it has moved (307, so that a rollback is not cached away);
+    before that the Mini App shell, as for any unknown path."""
+    if moved():
+        return RedirectResponse(new_url(), status_code=307, headers={"Cache-Control": "no-store"})
+    return await spa_index()
 
 
 async def spa_index():
