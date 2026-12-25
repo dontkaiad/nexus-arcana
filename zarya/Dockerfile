@@ -12,6 +12,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 WORKDIR /app
 
 COPY requirements.txt .
+COPY packages/ ./packages/
 RUN pip install --no-cache-dir -r requirements.txt
 
 COPY core/ ./core/

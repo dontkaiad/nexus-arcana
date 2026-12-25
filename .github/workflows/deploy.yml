@@ -52,7 +52,7 @@ jobs:
           fi
           if [ -n "$all" ]; then
             nexus=true; arcana=true; zarya=true; note="$all"
-          elif grep -qE '^(core/|alembic/|alembic\.ini|docker/|Dockerfile|docker-compose\.yml|requirements|scripts/deploy\.sh|zarya/build-inputs\.txt)' <<<"$files"; then
+          elif grep -qE '^(core/|alembic/|alembic\.ini|docker/|Dockerfile|docker-compose\.yml|requirements|packages/|scripts/deploy\.sh|zarya/build-inputs\.txt)' <<<"$files"; then
             nexus=true; arcana=true; zarya=true; note="shared code: all bots"
           else
             grep -qE '^(nexus/|miniapp/)' <<<"$files" && nexus=true
