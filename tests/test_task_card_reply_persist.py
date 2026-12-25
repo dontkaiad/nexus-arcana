@@ -12,6 +12,7 @@
 """
 from __future__ import annotations
 
+import nexus.handlers.tasks  # noqa: F401 — first: it imports its parts
 import os
 import subprocess
 import sys
@@ -22,6 +23,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from core import data_paths
+from nexus.handlers import tasks_done
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TZ = 3
@@ -219,9 +221,9 @@ async def test_handle_task_parsed_uses_override():
         "type": "task", "title": "доделать отчёт", "category": "💳 Прочее", "priority": "Важно",
         "deadline": None, "reminder": "2026-12-20T15:00", "repeat": "Нет",
     }
-    with patch.object(tasks, "datetime", _FrozenDT), \
+    with patch.object(tasks_done, "datetime", _FrozenDT), patch.object(tasks, "datetime", _FrozenDT), \
          patch.object(tasks, "_get_effective_tz", AsyncMock(return_value=(TZ, "UTC+3"))), \
-         patch.object(tasks, "_do_save_task", AsyncMock()) as m_save:
+         patch.object(tasks_done, "_do_save_task", AsyncMock()), patch.object(tasks, "_do_save_task", AsyncMock()) as m_save:
         await tasks.handle_task_parsed(msg, data, msg.text)
 
     m_save.assert_awaited_once()

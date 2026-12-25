@@ -16,6 +16,7 @@ finance-транзакцией только при выполнении зада
 """
 from __future__ import annotations
 
+import nexus.handlers.tasks  # noqa: F401 — first: it imports its parts
 import nexus.handlers.finance  # noqa: F401 — first: it imports its parts
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -27,6 +28,7 @@ import nexus.repos.pg_tasks_repo as pg_tasks_repo
 from nexus.repos.pg_tasks_repo import Task
 from nexus.handlers import finance_money
 from nexus.handlers import finance_budget_run
+from nexus.handlers import tasks_done
 
 
 # ── 1. Промпт ────────────────────────────────────────────────────────────────
@@ -84,7 +86,7 @@ async def test_do_save_task_writes_note_prop(mock_message):
          patch.object(tasks_mod, "_schedule_reminder", AsyncMock()), \
          patch.object(tasks_mod, "_schedule_deadline_check", AsyncMock()), \
          patch("core.message_pages.save_message_page", AsyncMock()), \
-         patch.object(tasks_mod, "react", AsyncMock()):
+         patch.object(tasks_done, "react", AsyncMock()), patch.object(tasks_mod, "react", AsyncMock()):
         await tasks_mod._do_save_task(
             msg,
             {"title": "прийти к нотариусу", "category": "💳 Прочее",
@@ -113,7 +115,7 @@ async def test_do_save_task_no_note_no_prop(mock_message):
          patch.object(tasks_mod, "_schedule_reminder", AsyncMock()), \
          patch.object(tasks_mod, "_schedule_deadline_check", AsyncMock()), \
          patch("core.message_pages.save_message_page", AsyncMock()), \
-         patch.object(tasks_mod, "react", AsyncMock()):
+         patch.object(tasks_done, "react", AsyncMock()), patch.object(tasks_mod, "react", AsyncMock()):
         await tasks_mod._do_save_task(
             msg, {"title": "купить корм", "category": "🐾 Коты", "priority": "Важно"},
             chat_id=msg.chat.id, uid=msg.from_user.id,

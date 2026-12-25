@@ -12,9 +12,11 @@ reschedule-состояния).
 """
 from __future__ import annotations
 
+import nexus.handlers.tasks  # noqa: F401 — first: it imports its parts
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from nexus.handlers import tasks_done
 
 
 def _msg(uid: int, text: str):
@@ -40,7 +42,7 @@ async def test_cancel_intent_archives_task_without_trying_to_parse_date():
         with patch.object(tasks, "_get_user_tz", AsyncMock(return_value=3)), \
              patch.object(tasks._repo, "set_archived", AsyncMock()) as archived, \
              patch.object(tasks, "ask_claude", AsyncMock()) as haiku, \
-             patch.object(tasks, "react", AsyncMock()) as react_mock:
+             patch.object(tasks_done, "react", AsyncMock()), patch.object(tasks, "react", AsyncMock()) as react_mock:
             await tasks.handle_reschedule_reminder(msg)
 
         archived.assert_awaited_once_with("t-cancel-1")
@@ -66,7 +68,7 @@ async def test_cancel_intent_recognized_via_maybe_handle_pending_entrypoint():
         with patch.object(tasks, "_get_user_tz", AsyncMock(return_value=3)), \
              patch.object(tasks._repo, "set_archived", AsyncMock()) as archived, \
              patch.object(tasks, "ask_claude", AsyncMock()) as haiku, \
-             patch.object(tasks, "react", AsyncMock()):
+             patch.object(tasks_done, "react", AsyncMock()), patch.object(tasks, "react", AsyncMock()):
             handled = await tasks.maybe_handle_reschedule_pending(msg)
 
         assert handled is True

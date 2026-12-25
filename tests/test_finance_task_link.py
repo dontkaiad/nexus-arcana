@@ -6,13 +6,14 @@
 """
 from __future__ import annotations
 
+import nexus.handlers.tasks  # noqa: F401 — first: it imports its parts
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
 from core import classifier as clf
 from nexus.repos.pg_tasks_repo import Task as PgTask
-from nexus.handlers.tasks import find_task_matches_for_finance, on_task_cross, on_task_cross_no
+from nexus.handlers.tasks_done import find_task_matches_for_finance, on_task_cross, on_task_cross_no
 
 
 def _task(id_="t1", title="продать телевизор большой"):
@@ -70,7 +71,7 @@ async def test_income_offers_task_close(fake_msg):
     matches = [("t1", "продать телевизор большой")]
     with patch.object(clf._fin_repo, "add", AsyncMock(return_value="p")), \
          patch("nexus.handlers.finance.handle_windfall_income", AsyncMock()), \
-         patch("nexus.handlers.tasks.find_task_matches_for_finance", AsyncMock(return_value=matches)):
+         patch("nexus.handlers.tasks_done.find_task_matches_for_finance", AsyncMock(return_value=matches)), patch("nexus.handlers.tasks.find_task_matches_for_finance", AsyncMock(return_value=matches)):
         await clf.process_item(data, "продала телевизор 4000", fake_msg, {}, "uid")
     fake_msg.answer.assert_awaited()
     prompt_call = fake_msg.answer.call_args_list[-1]
@@ -88,7 +89,7 @@ async def test_expense_offers_task_close_too(fake_msg):
     with patch.object(clf._fin_repo, "add", AsyncMock(return_value="p")), \
          patch("nexus.handlers.finance._check_budget_limit", AsyncMock()), \
          patch("core.list_manager.find_matching_items", AsyncMock(return_value=[])), \
-         patch("nexus.handlers.tasks.find_task_matches_for_finance", AsyncMock(return_value=matches)):
+         patch("nexus.handlers.tasks_done.find_task_matches_for_finance", AsyncMock(return_value=matches)), patch("nexus.handlers.tasks.find_task_matches_for_finance", AsyncMock(return_value=matches)):
         await clf.process_item(data, "купила продукты 500", fake_msg, {}, "uid")
     texts = [c[0][0] for c in fake_msg.answer.call_args_list]
     assert any("купить продукты на неделю" in t for t in texts)
@@ -101,7 +102,7 @@ async def test_no_match_no_extra_message(fake_msg):
     with patch.object(clf._fin_repo, "add", AsyncMock(return_value="p")), \
          patch("nexus.handlers.finance._check_budget_limit", AsyncMock()), \
          patch("core.list_manager.find_matching_items", AsyncMock(return_value=[])), \
-         patch("nexus.handlers.tasks.find_task_matches_for_finance", AsyncMock(return_value=[])):
+         patch("nexus.handlers.tasks_done.find_task_matches_for_finance", AsyncMock(return_value=[])), patch("nexus.handlers.tasks.find_task_matches_for_finance", AsyncMock(return_value=[])):
         await clf.process_item(data, "купила продукты 500", fake_msg, {}, "uid")
     fake_msg.answer.assert_not_awaited()  # только return-строка боту, доп. сообщений нет
 
@@ -113,7 +114,8 @@ async def test_task_matching_failure_is_swallowed(fake_msg):
             "source": "💳 Карта", "title": "продала телевизор", "confidence": "high"}
     with patch.object(clf._fin_repo, "add", AsyncMock(return_value="p")), \
          patch("nexus.handlers.finance.handle_windfall_income", AsyncMock()), \
-         patch("nexus.handlers.tasks.find_task_matches_for_finance",
+         patch("nexus.handlers.tasks_done.find_task_matches_for_finance",
+               AsyncMock(side_effect=RuntimeError("db down"))), patch("nexus.handlers.tasks.find_task_matches_for_finance",
                AsyncMock(side_effect=RuntimeError("db down"))):
         result = await clf.process_item(data, "продала телевизор 4000", fake_msg, {}, "uid")
     assert "4,000" in result or "4 000" in result or "4000" in result
@@ -139,7 +141,7 @@ async def test_on_task_cross_closes_task_without_double_expense():
          patch("nexus.handlers.tasks._repo.set_status", AsyncMock(return_value=True)) as set_status, \
          patch("nexus.handlers.tasks._remove_task_jobs"), \
          patch("nexus.handlers.tasks._update_streak_line", AsyncMock(return_value="")), \
-         patch("nexus.handlers.tasks._expense_from_note_on_done", AsyncMock()) as expense_hook:
+         patch("nexus.handlers.tasks_done._expense_from_note_on_done", AsyncMock()) as expense_hook:
         await on_task_cross(c)
     set_status.assert_awaited_once_with("t1", "Done")
     expense_hook.assert_not_awaited()  # деньги уже записаны классификатором — не задваиваем

@@ -15,6 +15,7 @@ import core.classifier as clf
 from nexus.handlers import tasks as T
 from nexus.repos.pg_tasks_repo import Task
 from nexus.handlers import tasks_edit
+from nexus.handlers import tasks_done
 
 TZ = 3
 _NOW = lambda: datetime.now(timezone(timedelta(hours=TZ)))  # noqa: E731
@@ -36,7 +37,7 @@ def _msg():
 async def _parsed(data, text, *, remind_word=False):
     msg = _msg()
     with patch.object(T, "_get_user_tz", AsyncMock(return_value=TZ)), \
-         patch.object(T, "_do_save_task", AsyncMock()) as save, \
+         patch.object(tasks_done, "_do_save_task", AsyncMock()), patch.object(T, "_do_save_task", AsyncMock()) as save, \
          patch.object(T, "_show_task_confirm", AsyncMock()) as confirm, \
          patch.object(T, "_pending_set") as pset, \
          patch.object(T, "_has_remind_word", lambda *a, **k: remind_word):
@@ -116,7 +117,7 @@ async def test_noremind_clears_reminder_and_keeps_deadline_ping():
     task = Task(id="9", title="созвон", deadline="2030-01-01T17:00:00+03:00")
     c = _call("task_noremind_9")
     repo = MagicMock(clear_reminder=AsyncMock(), retrieve_page=AsyncMock(return_value=task))
-    with patch.object(tasks_edit, "_repo", repo), patch.object(T, "_repo", repo), patch.object(T, "_get_user_tz", AsyncMock(return_value=TZ)), \
+    with patch.object(tasks_edit, "_repo", repo), patch.object(tasks_done, "_repo", repo), patch.object(T, "_repo", repo), patch.object(T, "_get_user_tz", AsyncMock(return_value=TZ)), \
          patch.object(T, "_remove_task_jobs") as rm, \
          patch.object(T, "_schedule_deadline_check", AsyncMock()) as dl:
         await T.task_noremind(c)
@@ -130,7 +131,7 @@ async def test_noremind_clears_reminder_and_keeps_deadline_ping():
 async def test_undo_archives_and_removes_jobs():
     c = _call("task_undo_9")
     repo = MagicMock(set_archived=AsyncMock())
-    with patch.object(tasks_edit, "_repo", repo), patch.object(T, "_repo", repo), patch.object(T, "_remove_task_jobs") as rm:
+    with patch.object(tasks_edit, "_repo", repo), patch.object(tasks_done, "_repo", repo), patch.object(T, "_repo", repo), patch.object(T, "_remove_task_jobs") as rm:
         await T.task_undo(c)
     repo.set_archived.assert_awaited_once_with("9")
     rm.assert_called_once_with("9")
@@ -143,7 +144,7 @@ async def test_edit_reopens_old_confirm_mode():
                 reminder="2030-01-01T16:00:00+03:00")
     c = _call("task_edit_9")
     repo = MagicMock(retrieve_page=AsyncMock(return_value=task), set_archived=AsyncMock())
-    with patch.object(tasks_edit, "_repo", repo), patch.object(T, "_repo", repo), patch.object(T, "_get_user_tz", AsyncMock(return_value=TZ)), \
+    with patch.object(tasks_edit, "_repo", repo), patch.object(tasks_done, "_repo", repo), patch.object(T, "_repo", repo), patch.object(T, "_get_user_tz", AsyncMock(return_value=TZ)), \
          patch.object(T, "_remove_task_jobs") as rm, patch.object(T, "_pending_set") as pset, \
          patch.object(T, "_show_task_confirm", AsyncMock()) as confirm:
         await T.task_edit(c)
@@ -161,7 +162,7 @@ async def _edit(task, new_value, *, human=None, booking=None):
     repo = MagicMock(retrieve_page=AsyncMock(return_value=task), set_props=AsyncMock(),
                      clear_reminder=AsyncMock())
     rb = AsyncMock()
-    with patch.object(tasks_edit, "_repo", repo), patch.object(T, "_repo", repo), patch.object(T, "_get_user_tz", AsyncMock(return_value=TZ)), \
+    with patch.object(tasks_edit, "_repo", repo), patch.object(tasks_done, "_repo", repo), patch.object(T, "_repo", repo), patch.object(T, "_get_user_tz", AsyncMock(return_value=TZ)), \
          patch.object(T, "_human_date_to_iso", AsyncMock(return_value=human)), \
          patch.object(T, "_remove_task_jobs") as rm, \
          patch.object(T, "_schedule_reminder", AsyncMock()) as sr, \
@@ -328,7 +329,7 @@ async def test_cancel_task_cancels_booking_and_notifies_friend():
          patch.object(T, "Bot", MagicMock(return_value=bot)), \
          patch("core.booking.repo.get_booking_by_link", AsyncMock(return_value=_booking())), \
          patch("core.booking.repo.set_booking_status", sbs):
-        extra = await T._cancel_linked_booking("9")
+        extra = await tasks_done._cancel_linked_booking("9")
     sbs.assert_awaited_once_with(5, "cancelled_by_owner")
     assert bot.send_message.await_args.args[0] == 4242
     assert bot.send_message.await_args.args[1].startswith("❌ Кай отменила встречу вт 01.01 17:00–19:00")
@@ -344,7 +345,7 @@ async def test_cancel_task_dm_failure_warns_but_booking_cancelled():
          patch.object(T, "Bot", MagicMock(return_value=bot)), \
          patch("core.booking.repo.get_booking_by_link", AsyncMock(return_value=_booking())), \
          patch("core.booking.repo.set_booking_status", sbs):
-        extra = await T._cancel_linked_booking("9")
+        extra = await tasks_done._cancel_linked_booking("9")
     sbs.assert_awaited_once()
     assert "⚠️ не смогла уведомить Рома" in extra
 
@@ -352,4 +353,4 @@ async def test_cancel_task_dm_failure_warns_but_booking_cancelled():
 @pytest.mark.asyncio
 async def test_cancel_task_without_booking_is_silent():
     with patch("core.booking.repo.get_booking_by_link", AsyncMock(return_value=None)):
-        assert await T._cancel_linked_booking("9") == ""
+        assert await tasks_done._cancel_linked_booking("9") == ""

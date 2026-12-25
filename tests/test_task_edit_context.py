@@ -13,6 +13,7 @@ D. «стоит ли у меня задача X?» → интент question →
 """
 from __future__ import annotations
 
+import nexus.handlers.tasks  # noqa: F401 — first: it imports its parts
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -20,6 +21,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from core.date_extract import merge_when, parse_when, strip_when_tokens
+from nexus.handlers import tasks_done
 
 TZ = 3
 NOW = datetime(2026, 11, 13, 12, 0, tzinfo=timezone(timedelta(hours=TZ)))
@@ -50,7 +52,7 @@ def tasks_mod(tmp_path):
     from nexus.handlers import tasks
 
     with patch.object(tasks, "_PENDING_DB", str(tmp_path / "pending_tasks.db")), \
-         patch.object(tasks, "datetime", _FrozenDT), \
+         patch.object(tasks_done, "datetime", _FrozenDT), patch.object(tasks, "datetime", _FrozenDT), \
          patch.object(tasks, "_get_effective_tz", AsyncMock(return_value=(TZ, "UTC+3"))), \
          patch.object(tasks, "_get_user_tz", AsyncMock(return_value=TZ)), \
          patch.object(tasks, "_scheduler", None), \

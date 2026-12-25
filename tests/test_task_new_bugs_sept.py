@@ -14,12 +14,14 @@ Privacy: синтетические id, generic тексты.
 """
 from __future__ import annotations
 
+import nexus.handlers.tasks  # noqa: F401 — first: it imports its parts
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
 import core.reply_update as ru
 from nexus.handlers import tasks as T
+from nexus.handlers import tasks_done
 
 
 # ── Баг 1 ────────────────────────────────────────────────────────────────────
@@ -113,7 +115,7 @@ async def test_deadline_in_text_skips_when_to_do_question():
     # «сейчас» до 13 сентября: иначе детерминированный разбор верно уйдёт на 2027
     with freeze_time("2026-09-01 09:00:00", tick=True), \
          patch.object(T, "_get_user_tz", AsyncMock(return_value=3)), \
-         patch.object(T, "_do_save_task", AsyncMock()) as save, \
+         patch.object(tasks_done, "_do_save_task", AsyncMock()), patch.object(T, "_do_save_task", AsyncMock()) as save, \
          patch.object(T, "_pending_set", lambda *a, **k: None), \
          patch.object(T, "_has_remind_word", lambda *a, **k: False):
         await T.handle_task_parsed(msg, data,

@@ -11,9 +11,11 @@ recorded the wrong "last completed" task.
 """
 from __future__ import annotations
 
+import nexus.handlers.tasks  # noqa: F401 — first: it imports its parts
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from nexus.handlers import tasks_done
 
 
 @pytest.mark.asyncio
@@ -40,7 +42,7 @@ async def test_streak_uses_actually_completed_task_not_last_candidate():
     with patch.object(tasks_mod._repo, "set_status", AsyncMock(return_value=True)) as m_status, \
          patch.object(tasks_mod, "_remove_task_jobs", MagicMock()), \
          patch.object(tasks_mod, "_update_streak_line", AsyncMock(return_value="")) as m_streak:
-        await tasks_mod.cb_done_multi_confirm(call)
+        await tasks_done.cb_done_multi_confirm(call)
         # Only task B was selected/completed — streak must be recorded
         # against B, not C (which was merely last in the candidate list).
         m_streak.assert_awaited_once_with(uid, "b")
