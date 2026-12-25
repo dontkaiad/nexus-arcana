@@ -25,6 +25,16 @@ CATEGORY = "🎭 Фигуранты"          # the old home of the dictionary i
 _SPLIT = re.compile(r"\s*(?:=|—|–)\s*", re.U)
 
 
+# How she says that a word stands for somebody. Without one of these a sentence is a fact about its subject, not an entry.
+_MEANS = re.compile(r"кодов\w+\s+слов|\w\s*(?:=|\s[—–-]\s)\s*\w|(?<!\w)(?:это|значит|означает|обозначает|имею\s+в\s+виду|подразумеваю|"
+                    r"называю|зову)(?!\w)", re.I | re.U)
+
+
+def says_meaning(text: str) -> bool:
+    """Her own words name a word and what it stands for (the parser sees a codeword in any unknown short name)."""
+    return bool(_MEANS.search(text or ""))
+
+
 @dataclass
 class Entry:
     word: str
