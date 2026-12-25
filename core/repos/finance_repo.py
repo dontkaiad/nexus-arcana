@@ -122,17 +122,17 @@ class FinanceRepo:
             user_id=user_id,
         )
 
-    async def update_last(self, target_type: str, field: str, new_value: str) -> bool:
-        """Update the most-recent record of a given type (expense or income).
+    async def update_last(self, target_type: str, field: str, new_value: str, user_id: str) -> bool:
+        """Update the owner's most-recent record of a given type (expense or income).
 
         Searches nexus_budget first (latest), then arcana_pnl if no row found.
         """
-        row_id = await _nexus_repo.latest_id_by_type(target_type)
+        row_id = await _nexus_repo.latest_id_by_type(target_type, user_id)
         if row_id:
-            return await self.update_field(row_id, field, new_value)
-        row_id = await _arcana_repo.latest_id_by_type(target_type)
+            return await self.update_field(row_id, field, new_value, (_nexus_repo,))
+        row_id = await _arcana_repo.latest_id_by_type(target_type, user_id)
         if row_id:
-            return await self.update_field(row_id, field, new_value)
+            return await self.update_field(row_id, field, new_value, (_arcana_repo,))
         return False
 
     async def delete(self, entry_id: str, bot_label: str = "☀️ Nexus") -> None:
@@ -144,10 +144,11 @@ class FinanceRepo:
 
     # ── field updates ─────────────────────────────────────────────────────────
 
-    async def update_field(self, page_id: str, field: str, value: str) -> bool:
+    async def update_field(self, page_id: str, field: str, value: str, repos: tuple = ()) -> bool:
         """Update one field on a finance row (by PG id). Returns True on success.
 
-        Tries nexus_budget first, then arcana_pnl.
+        Tries nexus_budget first, then arcana_pnl. The two tables number their rows on their own: a caller that knows
+        the table of the row names it in `repos`, otherwise the same number in the other table could be written.
         Field names match FinanceEntry attributes: source, category, description, amount, type_.
         """
         field_map = {
@@ -169,10 +170,10 @@ class FinanceRepo:
         if "category" in kw:                   # деньги Арканы (arcana_pnl) пишутся в ту же ветку ниже
             kw["category"] = categories.checked(kw["category"], categories.FINANCE)
         try:
-            ok = await _nexus_repo.update(page_id, **kw)
-            if not ok:
-                ok = await _arcana_repo.update(page_id, **kw)
-            return ok
+            for repo in repos or (_nexus_repo, _arcana_repo):
+                if await repo.update(page_id, **kw):
+                    return True
+            return False
         except Exception as e:
             logger.error("update_field error: %s", e)
             return False
@@ -240,9 +241,9 @@ async def _query_both(
 _repo = FinanceRepo()
 
 
-async def finance_update(target_type: str, field: str, new_value: str) -> bool:
+async def finance_update(target_type: str, field: str, new_value: str, user_id: str) -> bool:
     """Update most-recent finance record of a type (expense/income). Routes to PG.
 
     Тонкая функция: просто делегирует в FinanceRepo.update_last. Сохранён как функция ради совместимости вызывателей.
     """
-    return await _repo.update_last(target_type, field, new_value)
+    return await _repo.update_last(target_type, field, new_value, user_id)
