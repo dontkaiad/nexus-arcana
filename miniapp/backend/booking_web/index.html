@@ -15,10 +15,10 @@
 body{margin:0}a{color:var(--gold)}a:hover{color:var(--ink)}
 .am{--g:255,255,255;--ga:.66;--gb:.5;--ink:#0d3f49;--mute:#2f5c64;--line:rgba(13,63,73,.2);--pick:#0f5b66;--onpick:#fff;--soft:rgba(255,255,255,.62);--gold:#8f5208;--water:#8fa3a3}
 .pm{--g:26,16,62;--ga:.66;--gb:.52;--ink:#fff3ec;--mute:#dccbe2;--line:rgba(255,226,214,.24);--pick:#ffc48f;--onpick:#2a1448;--soft:rgba(255,226,214,.13);--gold:#ffd08a;--water:#6d4a72}
-.sky{position:absolute;inset:0;background-size:cover;background-position:25% 100%;transition:opacity 1.2s ease}
+.sky,.live-sky{position:fixed;left:0;top:0;width:100%;height:100vh;height:100lvh}.live-sky{opacity:0;transition:opacity .9s ease;pointer-events:none}
+.sky{background-size:cover;background-position:25% 100%;transition:opacity 1.2s ease}
 .s1{background-image:url(/assets/sky-light.webp?v=1)}.seen .s2{background-image:url(/assets/sky-dark.webp?v=1)}
 .glass{background:linear-gradient(160deg,rgba(var(--g),var(--ga)),rgba(var(--g),var(--gb)));border:1px solid var(--line);box-shadow:0 24px 60px -24px rgba(8,20,40,.5),inset 0 1px 0 rgba(255,255,255,.35);-webkit-backdrop-filter:blur(28px) saturate(1.4);backdrop-filter:blur(28px) saturate(1.4)}
-.lit{transition:filter 1.2s ease}.pm .lit{filter:brightness(.86) saturate(.92)}
 .b0{animation:p0 .42s cubic-bezier(.2,1.5,.4,1)}.b1{animation:p1 .42s cubic-bezier(.2,1.5,.4,1)}@keyframes p0{from{transform:scale(.7) rotate(-3deg);opacity:0}}@keyframes p1{from{transform:scale(.7) rotate(3deg);opacity:0}}
 .breathe{animation:br 7s ease-in-out infinite;transform-origin:50% 100%}@keyframes br{50%{transform:scale(1.008,1.012)}}
 .keys{animation:sw 4.6s ease-in-out infinite}@keyframes sw{0%,100%{transform:rotate(-5deg)}50%{transform:rotate(6deg)}}
@@ -29,19 +29,22 @@ body{margin:0}a{color:var(--gold)}a:hover{color:var(--ink)}
 .pose{transition:opacity .22s ease}.off{opacity:0;transition-delay:.16s}.spark{transform-origin:50% 50%;animation:sk 3.2s ease-in-out infinite}@keyframes sk{0%,62%,100%{transform:scale(0) rotate(-30deg);opacity:0}76%{transform:scale(1) rotate(0);opacity:1}88%{transform:scale(.3) rotate(25deg);opacity:0}}
 .drop{animation:dr .7s cubic-bezier(.2,1.3,.4,1)}@keyframes dr{from{transform:translateY(-36px) rotate(-7deg);opacity:0}}
 button{font:inherit;cursor:pointer}input::placeholder{color:var(--mute);opacity:1}button:focus-visible,input:focus-visible,a:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
-.root{position:relative;min-height:100vh;overflow:hidden;background:var(--water);color:var(--ink);font-family:Literata,Georgia,serif;font-size:16px;line-height:1.4;display:flex;flex-wrap:wrap}
-.stage{position:relative;flex:1 1 380px;min-width:0;min-height:100vh;display:flex;flex-direction:column}
+.root{position:relative;min-height:100vh;min-height:100svh;overflow:hidden;overflow:clip;background:var(--water);color:var(--ink);font-family:Literata,Georgia,serif;font-size:16px;line-height:1.4;display:flex;flex-wrap:wrap}
+/* she and the sky stand still: only the glass beside (on a phone, over) her grows and moves */
+.stage{position:sticky;top:0;align-self:flex-start;flex:1 1 380px;min-width:0;height:100vh;height:100svh;display:flex;flex-direction:column}
 .top{position:relative;z-index:2;padding:44px 0 0 64px;display:flex;flex-direction:column;gap:4px}
 .name{margin:0;font-family:'Playfair Display',Georgia,serif;font-weight:600;font-size:92px;line-height:1;letter-spacing:-.02em;color:#fff;display:flex;align-items:center;gap:.2em;text-shadow:0 2px 20px rgba(10,30,50,.45)}
 .name svg{width:.86em;height:.86em;flex:none;overflow:visible;filter:drop-shadow(0 0 14px rgba(255,214,190,.9))}
 .motto{margin:0;font-weight:600;font-size:21px;color:#fff;text-shadow:0 1px 12px rgba(10,30,50,.6)}
-.fig{position:relative;flex:1;align-self:center;width:min(640px,76vh,100%);min-width:0;margin-top:4px}
-.body{position:absolute;left:0;top:0;width:100%;aspect-ratio:2/3}
+/* --w: as large as fits with her hips (.82 of the picture) above the lower edge; the cut of the picture never shows */
+.fig{position:relative;flex:1;align-self:stretch;min-width:0;min-height:0;margin-top:4px;container-type:size}
+.fig>*{--w:min(100cqw,100cqh / 1.23)}
+.body{position:absolute;left:calc(50% - var(--w) / 2);top:max(0px,100cqh - var(--w) * 1.47);width:var(--w);aspect-ratio:2/3}
 .body>*,.pose>img:first-child{position:absolute;inset:0;width:100%;height:100%}
-.say{position:absolute;z-index:3;left:66%;top:0;width:236px;box-sizing:border-box;padding:22px 24px;color:#1a1a2b;font-size:18px;line-height:1.32;font-weight:600;text-align:center;text-wrap:balance;transform-origin:20% 100%}
+.say{position:absolute;z-index:3;left:min(50% + var(--w) * .16,100% - 236px);top:0;width:236px;box-sizing:border-box;padding:22px 24px;color:#1a1a2b;font-size:18px;line-height:1.32;font-weight:600;text-align:center;text-wrap:balance;transform-origin:20% 100%}
 .say svg{position:absolute;z-index:-1;left:0;top:0;width:100%;height:calc(100% + 34px);overflow:visible}
-.side{position:relative;z-index:2;flex:1 1 380px;min-width:0;display:flex;align-items:center;justify-content:center}
-.panel{flex:1;max-width:600px;min-width:0;margin:40px 56px 40px 24px;border-radius:28px;padding:28px 30px;display:flex;flex-direction:column;gap:18px}
+.side{position:relative;z-index:2;flex:1 1 380px;min-width:0;display:flex;align-items:flex-start;justify-content:center}
+.panel{flex:1;max-width:600px;min-width:0;margin:max(40px,50vh - 380px) 56px 40px 24px;border-radius:28px;padding:28px 30px;display:flex;flex-direction:column;gap:18px}
 h2{margin:0;font-family:'Playfair Display',Georgia,serif;font-weight:600;line-height:1.1}
 .tabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;background:var(--soft);border-radius:14px;padding:4px}
 .tabs button{min-height:44px;border:0;border-radius:11px;background:transparent;color:var(--ink);font-weight:600}
@@ -86,7 +89,8 @@ button:disabled.go,button:disabled.ghost{opacity:.6;cursor:default}
 .quiet{align-self:flex-start;min-height:44px;display:inline-flex;align-items:center;border:0;background:transparent;padding:0;color:var(--gold);font-weight:600}
 .note{margin:0;color:var(--mute);font-size:15px}
 p{margin:0}
-@media(max-width:900px){.sky{bottom:auto;height:700px;background-position:50% 0}.s1{background-image:url(/assets/sky-light-phone.webp?v=1)}.seen .s2{background-image:url(/assets/sky-dark-phone.webp?v=1)}.root{min-height:0!important}.stage{min-height:0!important;height:620px;flex-basis:100%!important;overflow:hidden}.fig{width:min(400px,100%)!important;margin-top:-6px!important}.panel{padding:20px 14px!important;margin:-64px 10px 24px!important}.top{padding:26px 18px 0!important}.name{font-size:58px!important}.say{left:36%!important;top:auto!important;bottom:78px!important;width:228px!important;font-size:16px!important;padding:16px 20px!important;transform-origin:20% 0!important}.say svg{top:-30px!important;height:calc(100% + 30px)!important;transform:scaleY(-1)}.fig{margin-top:2px!important}}
+@media(max-height:780px) and (min-width:901px){.top{padding-top:24px}.name{font-size:68px}.motto{font-size:18px}}
+@media(max-width:900px){.am{--ga:.84;--gb:.76}.pm{--ga:.82;--gb:.74}.sky{background-position:50% 0}.s1{background-image:url(/assets/sky-light-phone.webp?v=1)}.seen .s2{background-image:url(/assets/sky-dark-phone.webp?v=1)}.stage{height:min(620px,74vh);height:min(620px,74svh);flex-basis:100%}.side{min-height:0}.panel{padding:20px 14px;margin:-14px 10px 24px}.fig>*{--w:min(100cqw,100cqh / 1.27)}.top{padding:26px 18px 0}.name{font-size:58px}.fig{margin-top:2px}.say{left:36%;top:auto;bottom:54px;width:228px;font-size:16px;padding:16px 20px;transform-origin:20% 0}.say svg{top:-30px;height:calc(100% + 30px);transform:scaleY(-1)}}
 @media(prefers-reduced-motion:reduce){.spark,.half,.blink,.breathe,.keys,.jingle,.crown,.tw,.drop,.b0,.b1{animation:none}.sky{transition:none}}
 </style>
 <script src="https://heylark.dev/analytics.js?v=4" defer></script>
@@ -101,7 +105,7 @@ p{margin:0}
 <p class="motto">К Кай только через меня</p>
 </div>
 <div class="fig">
-<div class="body breathe lit">
+<div class="body breathe">
 <div class="pose" data-pose="base">
 <img src="/assets/zarya-keys.webp?v=1" alt="Заря в розовом костюме и короне из лучей держит кольцо с золотыми ключами">
 <img class="crown" src="/assets/zarya-keys.webp?v=1" alt="" style="position:absolute;inset:0;width:100%;height:100%;opacity:.4;filter:brightness(1.45) saturate(1.15)">
@@ -109,11 +113,11 @@ p{margin:0}
 <img class="keys late" src="/assets/key-2.webp?v=1" alt="" style="position:absolute;left:32.812%;top:46.354%;width:5.664%;height:9.375%;transform-origin:37.931% 5.556%">
 </div>
 <div class="pose off" data-pose="give">
-<img data-src="/assets/zarya-give.webp?v=1" alt="" style="display:block;width:100%;height:100%">
+<img data-src="/assets/zarya-give.webp?v=2" alt="" style="display:block;width:100%;height:100%">
 <svg class="spark" aria-hidden="true" viewBox="0 0 64 64" style="position: absolute; left: 16.5%; top: 47.5%; width: 9%"><path fill="#fffaf0" d="M32 2Q33.500 30.500 62 32Q33.500 33.500 32 62Q30.500 33.500 2 32Q30.500 30.500 32 2Z"></path></svg>
 </div>
-<img class="pose off" data-pose="none" data-src="/assets/zarya-none.webp?v=1" alt="">
-<img class="pose off" data-pose="hush" data-src="/assets/zarya-hush.webp?v=1" alt="">
+<img class="pose off" data-pose="none" data-src="/assets/zarya-none.webp?v=2" alt="">
+<img class="pose off" data-pose="hush" data-src="/assets/zarya-hush.webp?v=2" alt="">
 <svg class="half" aria-hidden="true" viewBox="0 0 1024 1536" style="position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0"><defs><linearGradient id="lg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#d48465"/><stop offset=".35" stop-color="#e2937a"/><stop offset=".75" stop-color="#eda184"/><stop offset="1" stop-color="#d98a70"/></linearGradient><filter id="sf" x="-20%" y="-40%" width="140%" height="180%"><feGaussianBlur stdDeviation="4"/></filter></defs><g transform="translate(400 270) scale(.25)"><path fill="url(#lg)" filter="url(#sf)" d="M138 222C168 190 225 183 277 198C328 211 362 238 378 264C330 243 240 236 160 238Z"/><path fill="url(#lg)" filter="url(#sf)" d="M572 260C598 226 640 194 690 184C740 176 792 182 818 199C800 214 780 224 755 229C690 233 620 241 572 260Z"/><g fill="#271819"><path d="M102 203C130 226 165 228 200 226C262 226 330 238 382 267C330 251 262 245 196 246C156 246 122 232 102 203Z"/><path d="M852 163C828 190 795 206 758 214C694 219 622 232 569 262C624 247 694 239 764 234C808 226 838 200 852 163Z"/></g></g></svg>
 <svg class="blink" aria-hidden="true" viewBox="0 0 1024 1536" style="position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0"><g transform="translate(400 270) scale(.25)"><g fill="url(#lg)" filter="url(#sf)"><path d="M146 226C168 184 225 176 279 191C332 205 366 238 380 262C330 278 240 280 184 258C164 249 152 240 146 226Z"/><path d="M572 258C598 220 640 187 690 177C740 169 788 174 810 196C796 220 774 236 745 245C690 262 620 268 572 258Z"/></g><g fill="none" stroke="#a4604e" stroke-width="3" stroke-linecap="round" opacity=".8"><path d="M176 212C222 192 286 199 334 230"/><path d="M618 222C666 190 730 183 776 199"/></g><g fill="#271819"><path d="M102 203C126 229 160 245 196 255C252 270 326 272 383 264C328 283 248 289 188 270C150 257 120 238 102 203Z"/><path d="M852 163C830 191 800 213 764 229C712 250 640 262 568 258C640 276 726 271 776 246C814 229 842 204 852 163Z"/><path d="M158 254C146 265 136 270 122 273C138 277 155 272 168 261ZM188 266C178 278 168 286 156 291C172 292 187 284 198 271ZM220 274C213 286 206 294 196 301C211 299 223 290 231 277ZM254 279C250 291 245 298 237 305C250 301 259 292 264 280ZM290 280C289 290 286 297 280 303C291 299 297 291 299 280Z"/><path d="M794 238C806 248 816 252 830 254C815 259 798 255 784 245ZM764 251C774 263 784 270 797 274C781 277 765 270 754 257ZM732 261C739 274 747 281 758 288C743 287 729 279 721 266ZM699 268C703 280 709 288 718 295C704 292 694 282 689 270ZM664 271C665 282 668 289 674 295C663 291 656 283 655 272Z"/></g></g></svg>
 </div>
@@ -505,5 +509,6 @@ document.addEventListener("keydown", loadPoses, { once: true });
   if (refused) { st.words = "В этот раз ключ не дала. Выбери другой день."; render(); }
 })();
 </script>
+<script type="module" src="/assets/booking-sky.js"></script>
 </body>
 </html>

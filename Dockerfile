@@ -6,7 +6,7 @@ RUN npm ci
 # public/ отдельным слоем: правка src не копирует картинки заново. Vite в dist его не кладёт (SKIP_PUBLIC_COPY):
 # картинки попадают в образ один раз, слоем во второй стадии.
 COPY miniapp/frontend/public ./public
-COPY miniapp/frontend/index.html miniapp/frontend/atelier.html miniapp/frontend/vite.config.js ./
+COPY miniapp/frontend/index.html miniapp/frontend/atelier.html miniapp/frontend/vite.config.js miniapp/frontend/vite.booking.config.js ./
 COPY miniapp/frontend/src ./src
 RUN SKIP_PUBLIC_COPY=1 npm run build
 

@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url'
 
 const WEB = fileURLToPath(new URL('../../backend/booking_web/', import.meta.url))
 const ICONS = fileURLToPath(new URL('../public/icons/', import.meta.url))
+const SKY = fileURLToPath(new URL('../dist/booking-sky.js', import.meta.url))
 const ORIGIN = 'http://booking.test'
 const NOW = new Date('2026-12-25T12:00:00+03:00')
 
@@ -26,7 +27,7 @@ function slots(ctx) {
 const booked = (token, context, start, note, status = 'confirmed', more = {}) => ({ id: 1, token, status, context, note, hours: 1, kind: '',
   start: new Date(start).toISOString(), end: new Date(new Date(start).getTime() + 3600e3).toISOString(), requester_name: 'Тучка', ...more })
 
-async function open(page, { role = 'guest', tg = null, mine = [], rules = {}, keys = [], motion = false, types = ['Расклад', 'Ритуал', 'Чистка', 'Другое'] } = {}) {
+async function open(page, { role = 'guest', tg = null, mine = [], rules = {}, keys = [], motion = false, sky = false, types = ['Расклад', 'Ритуал', 'Чистка', 'Другое'] } = {}) {
   await page.clock.setFixedTime(NOW)
   if (motion) await page.emulateMedia({ reducedMotion: 'no-preference' })
   const db = { mine: structuredClone(mine), role, out: false }
@@ -38,6 +39,7 @@ async function open(page, { role = 'guest', tg = null, mine = [], rules = {}, ke
     const req = route.request()
     const url = new URL(req.url())
     const path = url.pathname
+    if (path === '/assets/booking-sky.js') return sky ? route.fulfill({ contentType: 'text/javascript', body: readFileSync(SKY) }) : route.fulfill({ status: 404 })
     const file = path === '/' ? `${WEB}index.html` : path.startsWith('/assets/') ? `${WEB}${path.slice(1)}` : path.startsWith('/icons/') ? `${ICONS}${path.slice(7)}` : null
     if (file) {
       if (!existsSync(file)) return route.fulfill({ status: 404 })
@@ -336,4 +338,40 @@ test('she breathes, blinks and swings the keys; reduced motion stops all of it',
   }
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await expect.poll(running).toEqual([])
+})
+
+test('she stands still with her hips in sight, whatever grows beside her', async ({ page }, info) => {
+  const phone = info.project.name === 'phone'
+  await open(page, { role: 'friend', tg: 555001 })
+  const at = () => page.evaluate(() => {
+    const b = document.querySelector('.body').getBoundingClientRect()
+    return { top: Math.round(b.top), left: Math.round(b.left), hips: b.top + b.height * .8, feet: b.bottom, scrolled: window.scrollY }
+  })
+  for (const [width, height] of phone ? [[360, 640], [390, 844]] : [[1280, 640], [1440, 900], [2200, 1300]]) {
+    await page.setViewportSize({ width, height })
+    await page.reload()
+    await expect(page.locator('#panel')).toHaveAttribute('aria-busy', 'false')
+    const before = await at()
+    const edge = phone ? await page.locator('.panel').evaluate((e) => e.getBoundingClientRect().top + window.scrollY) : height
+    expect(before.hips).toBeLessThanOrEqual(edge + 2)                    // nothing covers her down to the hips
+    expect(before.feet).toBeGreaterThanOrEqual(phone ? edge : height)    // and where the picture ends is never seen
+    await january(page)
+    await dayOf(page, 9).click()
+    await button(page, '13:00').click()
+    await page.evaluate(() => window.scrollTo(0, 99999))
+    const after = await at()
+    if (phone || height < 700) expect(after.scrolled).toBeGreaterThan(0)
+    expect([after.top, after.left]).toEqual([before.top, before.left])
+  }
+})
+
+test('the living sky lies over the still one, and only when it can be drawn', async ({ page }) => {
+  const errors = []
+  page.on('pageerror', (e) => errors.push(e.message))
+  await open(page, { sky: true })
+  await expect(page.locator('.live-sky')).toHaveCount(2)
+  const webgl = await page.evaluate(() => !!document.createElement('canvas').getContext('webgl'))
+  await expect(page.locator('.live-sky').first()).toHaveCSS('opacity', webgl ? '1' : '0')
+  await expect(page.locator('.s1')).toBeAttached()                       // the pictures stay under it
+  expect(errors).toEqual([])
 })
