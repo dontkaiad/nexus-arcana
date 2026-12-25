@@ -214,6 +214,8 @@ class ApiAtelier(AtelierGateway):
         else:
             path, body = "/wardrobe/write/routine", {"name": data["name"][:200], "notes": one_line[:4000],
                                                      "steps": _steps(data.get("steps"), data["name"])}
+        if data.get("card"):          # accepted again after a lost answer: the Atelier writes it once
+            body["once"] = f"card:{data['card']}"
         return {"remote": self._request("POST", path, write=True, json=body)["undo_id"]}
 
     def revert_handover(self, conn, user_id: str, state: Dict[str, Any]) -> None:

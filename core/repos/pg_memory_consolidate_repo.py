@@ -216,7 +216,7 @@ def accept(c, user_id: str, g, rows, *, summary: Optional[str] = None,
         reject_facts(c, user_id, g, rows, status="accepted")
         return None, []
     if action in ("appearance", "item", "routine"):
-        made = _to_atelier(c, user_id, action, final, data)
+        made = _to_atelier(c, user_id, action, final, {**data, "card": g.id})
         _archive(c, [r.id for r in rows])
         _close(c, g.id, "accepted", None, _state(rows, atelier=made))
         return None, []
@@ -259,7 +259,8 @@ def _to_atelier(c, user_id: str, action: str, final: str, data: dict) -> dict:
         return atelier.gateway().handover(c, user_id, action, final, data)
     except atelier.AtelierError as e:          # the card stays open: nothing of the transaction is kept
         if not isinstance(e, atelier.AtelierUnavailable):
-            raise atelier.CardError(atelier.port.CARD_REFUSED) from e
+            words = atelier.port.CARD_WRITTEN if getattr(e, "code", "") == "written_already" else atelier.port.CARD_REFUSED
+            raise atelier.CardError(words) from e
         raise atelier.CardError(atelier.port.CARD_UNKNOWN if e.sent else atelier.port.CARD_UNAVAILABLE) from e
 
 
