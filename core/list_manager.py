@@ -515,7 +515,7 @@ async def checklist_toggle(
         group = it.group_name
         group_complete = False
         if group:
-            remaining = await _nexus_repo.get_group_remaining(group, "📋 Чеклист")
+            remaining = await _nexus_repo.get_group_remaining(group, "📋 Чеклист", user_page_id)
             group_complete = remaining == 0
         return {"checked": it.name, "group": group, "group_complete": group_complete}
     else:
@@ -529,7 +529,7 @@ async def checklist_toggle(
         group = it.group_name
         group_complete = False
         if group:
-            remaining = await _arcana_repo.get_group_remaining(group, "📋 Чеклист")
+            remaining = await _arcana_repo.get_group_remaining(group, "📋 Чеклист", user_page_id)
             group_complete = remaining == 0
         return {"checked": it.name, "group": group, "group_complete": group_complete}
 
@@ -543,8 +543,8 @@ async def checklist_toggle_by_id(page_id: str, bot_name: str) -> dict:
         await _nexus_repo.update_status(page_id, "Done")
         group = it.group_name
         group_complete = False
-        if group:
-            remaining = await _nexus_repo.get_group_remaining(group, "📋 Чеклист")
+        if group and it.user_id:                  # a row from before owners has no group to count
+            remaining = await _nexus_repo.get_group_remaining(group, "📋 Чеклист", it.user_id)
             group_complete = remaining == 0
         return {"name": it.name, "group": group, "group_complete": group_complete}
     else:
@@ -554,8 +554,8 @@ async def checklist_toggle_by_id(page_id: str, bot_name: str) -> dict:
         await _arcana_repo.update_status(page_id, "Done")
         group = it.group_name
         group_complete = False
-        if group:
-            remaining = await _arcana_repo.get_group_remaining(group, "📋 Чеклист")
+        if group and it.user_id:                  # a row from before owners has no group to count
+            remaining = await _arcana_repo.get_group_remaining(group, "📋 Чеклист", it.user_id)
             group_complete = remaining == 0
         return {"name": it.name, "group": group, "group_complete": group_complete}
 
@@ -737,7 +737,7 @@ async def clone_recurring() -> int:
     """Cron: найти Done + is_recurring → клонировать со статусом Not started."""
     cloned = 0
 
-    nl_items = await _nexus_repo.get_recurring()
+    nl_items = await _nexus_repo.get_recurring_all_owners()
     for it in nl_items:
         try:
             new = await _nexus_repo.add_item(
@@ -756,7 +756,7 @@ async def clone_recurring() -> int:
         except Exception as e:
             logger.error("clone_recurring(nexus): %s", e)
 
-    ai_items = await _arcana_repo.get_recurring()
+    ai_items = await _arcana_repo.get_recurring_all_owners()
     for it in ai_items:
         try:
             new = await _arcana_repo.add_item(
@@ -843,8 +843,8 @@ def build_expiry_lines(items, today) -> list:
     return lines
 
 
-async def expiry_lines(today) -> list:
+async def expiry_lines(today, user_id: str) -> list:
     """Сроки годности обоих инвентарей. Отдельных сообщений о сроках бот не шлёт (#492)."""
-    items = list(await _nexus_repo.get_expiry_due(today)) + list(await _arcana_repo.get_expiry_due(today))
+    items = list(await _nexus_repo.get_expiry_due(today, user_id)) + list(await _arcana_repo.get_expiry_due(today, user_id))
     return build_expiry_lines(items, today)
 

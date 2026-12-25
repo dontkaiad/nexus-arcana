@@ -44,7 +44,7 @@ async def test_apply_checklist_adds_multiple_items_to_same_group():
     with patch("core.list_manager._nexus_repo.get_items_for_task", AsyncMock(return_value=existing)), \
          patch("core.repos.lists_repo.ListsRepo.add", AsyncMock(
              return_value=[{"id": "1", "name": "пункт Б"}, {"id": "2", "name": "пункт В"}])) as add:
-        applied = await _apply_checklist("task:93", {"add_items": ["пункт Б", "пункт В"]})
+        applied = await _apply_checklist("task:93", {"add_items": ["пункт Б", "пункт В"]}, "u1")
 
     assert applied == {"пункт 1": "пункт Б", "пункт 2": "пункт В"}
     add.assert_awaited_once_with(
@@ -57,7 +57,7 @@ async def test_apply_checklist_adds_multiple_items_to_same_group():
 @pytest.mark.asyncio
 async def test_apply_checklist_no_add_items_is_noop():
     with patch("core.list_manager._nexus_repo.get_items_for_task", AsyncMock()) as get_items:
-        applied = await _apply_checklist("task:93", {})
+        applied = await _apply_checklist("task:93", {}, "u1")
     assert applied == {}
     get_items.assert_not_awaited()
 
@@ -66,7 +66,7 @@ async def test_apply_checklist_no_add_items_is_noop():
 async def test_apply_checklist_unknown_task_returns_empty():
     with patch("core.list_manager._nexus_repo.get_items_for_task", AsyncMock(return_value=[])), \
          patch("core.repos.lists_repo.ListsRepo.add", AsyncMock()) as add:
-        applied = await _apply_checklist("task:999", {"add_items": ["X"]})
+        applied = await _apply_checklist("task:999", {"add_items": ["X"]}, "u1")
     assert applied == {}
     add.assert_not_awaited()
 
@@ -76,7 +76,7 @@ async def test_apply_checklist_work_rel_type_not_supported_yet():
     """rel_type='work' намеренно не реализован (см. docstring _apply_checklist) —
     Arcana add_items() уводит bot_name='🌒 Arcana' в другой путь, не проверено."""
     with patch("core.list_manager._nexus_repo.get_items_for_task", AsyncMock()) as get_items:
-        applied = await _apply_checklist("work:12", {"add_items": ["X"]})
+        applied = await _apply_checklist("work:12", {"add_items": ["X"]}, "u1")
     assert applied == {}
     get_items.assert_not_awaited()
 
@@ -86,7 +86,7 @@ async def test_apply_checklist_add_failure_returns_empty():
     existing = [SimpleNamespace(group_name="Группа", user_id="u1")]
     with patch("core.list_manager._nexus_repo.get_items_for_task", AsyncMock(return_value=existing)), \
          patch("core.repos.lists_repo.ListsRepo.add", AsyncMock(return_value=[])):
-        applied = await _apply_checklist("task:93", {"add_items": ["X"]})
+        applied = await _apply_checklist("task:93", {"add_items": ["X"]}, "u1")
     assert applied == {}
 
 

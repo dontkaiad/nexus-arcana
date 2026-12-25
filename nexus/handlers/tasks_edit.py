@@ -551,7 +551,7 @@ async def _build_today_digest(uid: int, user_id: str = "", greeting: str = "") -
 
     try:
         from core.list_manager import expiry_lines
-        expiring = await expiry_lines(datetime.now(user_tz).date())
+        expiring = await expiry_lines(datetime.now(user_tz).date(), user_id)
         if expiring:
             lines.append("\n<b>📦 СРОКИ ГОДНОСТИ</b>")
             lines.extend(expiring)
