@@ -72,6 +72,7 @@ jobs:
       - run: python -m alembic upgrade head
       # Параллельно: у каждого процесса своя база (копия мигрированной) и своя папка data/, см. tests/conftest.py. loadfile: файл целиком в одном процессе.
       - run: python -m pytest tests -q -p no:cacheprovider -n auto --dist loadfile --durations=25
+      - run: python -m pytest packages/heylark-kit/tests -q -p no:cacheprovider
       # the consumers of the Atelier once more, on the API executor (#562)
       - run: |
           python -m pytest -p tests.atelier_api_plugin -q -p no:cacheprovider -n auto --dist loadfile \

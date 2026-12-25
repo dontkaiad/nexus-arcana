@@ -1,3 +1,6 @@
+# Общий код ядра и модулей (ADR-0077): пакет этого репозитория
+./packages/heylark-kit[llm,client]
+
 # Telegram + async
 aiogram==3.13.1
 aiohttp==3.10.11
