@@ -302,6 +302,16 @@ test('the owner sees what a guest sees and one link to «Запись»', async 
   await expect(page.getByRole('link', { name: 'Запись в Nexus' })).toHaveCount(0)
 })
 
+test('nobody but the owner is shown the link to «Запись»', async ({ page }) => {
+  for (const [role, tg] of [['guest', null], ['guest', 555002], ['friend', 555001]]) {
+    await open(page, { role, tg })
+    await expect(page.locator('.name')).toBeVisible()
+    await expect(page.locator('#panel')).toHaveAttribute('aria-busy', 'false')
+    await expect(page.getByRole('link', { name: 'Запись в Nexus' })).toHaveCount(0)
+    await page.unrouteAll()
+  }
+})
+
 test('by keyboard alone, the focus stays where it was', async ({ page }) => {
   await open(page, { role: 'friend', tg: 555001 })
   await button(page, 'Следующий месяц').focus()
@@ -376,4 +386,20 @@ test('the living sky lies over the still one, and only when it can be drawn', as
   await expect(page.locator('.live-sky').first()).toHaveCSS('opacity', webgl ? '1' : '0')
   await expect(page.locator('.s1')).toBeAttached()                       // the pictures stay under it
   expect(errors).toEqual([])
+})
+
+test('she comes alive on the graphics card and keeps her pictures without it', async ({ page }) => {
+  test.skip(!existsSync(SKY), 'no built sky (npm run build)')
+  await open(page, { role: 'friend', tg: 555001, motion: true, sky: true })
+  const can = await page.evaluate(() => !!document.createElement('canvas').getContext('webgl2'))
+  const picture = page.locator('.pose[data-pose=base] > img').first()
+  if (can) {
+    await expect(page.locator('#root')).toHaveClass(/alive/)
+    await expect(picture).toHaveCSS('visibility', 'hidden')
+  } else await expect(picture).toHaveCSS('visibility', 'visible')
+  await open(page, { role: 'friend', tg: 555001, sky: true })
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.reload()
+  await expect(picture).toHaveCSS('visibility', 'visible')
+  await expect(page.locator('canvas.her')).toHaveCount(0)
 })
