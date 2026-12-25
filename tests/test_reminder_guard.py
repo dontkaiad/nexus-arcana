@@ -5,7 +5,9 @@ Issue #89: «напоминание на 3 июля 13 часов» — форм
 Если в исходном тексте задачи нет слова «напомни/напоминалку/...» —
 reminder/reminder_time от Haiku должны быть отброшены.
 """
+import nexus.handlers.tasks  # noqa: F401 — first: it imports its parts
 import pytest
+from nexus.handlers import tasks_done
 
 
 class TestHasRemindWord:
@@ -119,7 +121,7 @@ class TestVoiceTranscriptReachesGuard:
             "reminder": "2026-07-27T14:00",  # отдельное напоминание от Haiku
             "repeat": "Нет",
         }
-        with patch.object(tasks, "_do_save_task", AsyncMock()) as save:
+        with patch.object(tasks_done, "_do_save_task", AsyncMock()), patch.object(tasks, "_do_save_task", AsyncMock()) as save:
             await tasks.handle_task_parsed(
                 msg, data,
                 original_text=(
@@ -148,7 +150,7 @@ class TestVoiceTranscriptReachesGuard:
         from freezegun import freeze_time
         # «сейчас» = 27.07, чтобы детерминированное «завтра» совпало с датой фикстуры Haiku
         with freeze_time("2026-07-27 09:00:00", tick=True), \
-             patch.object(tasks, "_do_save_task", AsyncMock()) as save, \
+             patch.object(tasks_done, "_do_save_task", AsyncMock()), patch.object(tasks, "_do_save_task", AsyncMock()) as save, \
              patch.object(tasks, "_get_user_tz", AsyncMock(return_value=3)), \
              patch.object(tasks, "_pending_set", lambda *a, **k: None):
             await tasks.handle_task_parsed(

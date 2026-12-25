@@ -9,6 +9,7 @@
 """
 from __future__ import annotations
 
+import nexus.handlers.tasks  # noqa: F401 — first: it imports its parts
 from datetime import date
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -20,6 +21,7 @@ from freezegun import freeze_time
 from core.date_extract import apply_daypart, strip_when_text
 from miniapp.backend.app import app
 from miniapp.backend.auth import current_user_id
+from nexus.handlers import tasks_done
 
 TG = 700000373        # человек, нажавший кнопку
 BOT_ID = 999000111    # у query.message.from_user это бот
@@ -86,7 +88,7 @@ class Env:
             patch.object(tm, "_get_user_tz", AsyncMock(return_value=self.tz)),
             patch.object(tm, "_pending_set", MagicMock(side_effect=lambda uid, d: self.pending.append((uid, dict(d))))),
             patch.object(tm, "ask_claude", self.llm),
-            patch.object(tm, "react", AsyncMock()),
+            patch.object(tasks_done, "react", AsyncMock()), patch.object(tm, "react", AsyncMock()),
             patch.object(tm, "_check_procrastination_nudge", AsyncMock(return_value="")),
             patch.object(tm, "last_record_set", MagicMock()),
             patch.object(tm, "_last_task_set", MagicMock()),
@@ -101,7 +103,7 @@ class Env:
             p.stop()
 
     async def press(self, text: str):
-        from nexus.handlers.tasks import create_task_from_text
+        from nexus.handlers.tasks_done import create_task_from_text
         await create_task_from_text(self.message, text, uid=TG, user_id=USER)
 
     # что записали
@@ -226,7 +228,7 @@ async def test_unk_task_button_uses_the_shared_path_and_the_clickers_uid():
     import nexus.nexus_bot as nb
     q = _query("unk_task_1")
     with patch.object(nb._pkv, "pop", return_value={"text": "напомни про зарядку завтра в 9", "user_id": USER}), \
-         patch("nexus.handlers.tasks.create_task_from_text", AsyncMock()) as create:
+         patch("nexus.handlers.tasks_done.create_task_from_text", AsyncMock()), patch("nexus.handlers.tasks.create_task_from_text", AsyncMock()) as create:
         await nb.on_unknown_clarify(q, user_id=USER)
     create.assert_awaited_once()
     assert create.await_args.args[1] == "напомни про зарядку завтра в 9"
@@ -238,7 +240,7 @@ async def test_arcana_choice_no_button_uses_the_shared_path_and_the_clickers_uid
     import nexus.nexus_bot as nb
     q = _query("arcana_choice_no")
     with patch.object(nb._pkv, "pop", return_value={"text": "позвонить завтра маме"}), \
-         patch("nexus.handlers.tasks.create_task_from_text", AsyncMock()) as create:
+         patch("nexus.handlers.tasks_done.create_task_from_text", AsyncMock()), patch("nexus.handlers.tasks.create_task_from_text", AsyncMock()) as create:
         await nb.on_arcana_choice(q, user_id=USER)
     assert create.await_args.kwargs == {"uid": TG, "user_id": USER}
 

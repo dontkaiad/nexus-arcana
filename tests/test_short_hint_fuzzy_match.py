@@ -15,6 +15,7 @@ false "not found" even on an exact match.
 """
 from __future__ import annotations
 
+import nexus.handlers.tasks  # noqa: F401 — first: it imports its parts
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -23,13 +24,13 @@ import pytest
 # ── nexus/handlers/tasks.py: _hint_words (shared helper) ──────────────────────
 
 def test_hint_words_keeps_two_letter_content_words():
-    from nexus.handlers.tasks import _hint_words
+    from nexus.handlers.tasks_done import _hint_words
     assert _hint_words("лу") == {"лу"}
     assert _hint_words("1С") == {"1с"}
 
 
 def test_hint_words_still_drops_stop_words_and_single_letters():
-    from nexus.handlers.tasks import _hint_words
+    from nexus.handlers.tasks_done import _hint_words
     # "я"/"в"/"на"/"к" остаются в стоп-листе — >=2 не открывает им дорогу
     assert _hint_words("я в") == set()
     assert _hint_words("уже сделала") == set()

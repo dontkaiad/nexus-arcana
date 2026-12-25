@@ -5,12 +5,14 @@
 """
 from __future__ import annotations
 
+import nexus.handlers.tasks  # noqa: F401 — first: it imports its parts
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
 from nexus.handlers import tasks
 from nexus.repos.pg_tasks_repo import Task as PgTask
+from nexus.handlers import tasks_done
 
 
 def _task(task_id: str, title: str) -> PgTask:
@@ -25,8 +27,8 @@ async def _cancel(task_list, hint: str):
     with patch.object(tasks._repo, "active", AsyncMock(return_value=task_list)), \
          patch.object(tasks._repo, "set_archived", set_archived), \
          patch.object(tasks, "_scheduler", None), \
-         patch.object(tasks, "delete_task_reminder", drop_reminder), \
-         patch.object(tasks, "_cancel_linked_booking", AsyncMock(return_value="")):
+         patch.object(tasks_done, "delete_task_reminder", drop_reminder), patch.object(tasks, "delete_task_reminder", drop_reminder), \
+         patch.object(tasks_done, "_cancel_linked_booking", AsyncMock(return_value="")):
         await tasks.handle_task_cancel(msg, hint, user_id="u-1")
     return msg.answer.call_args[0][0], set_archived, drop_reminder
 

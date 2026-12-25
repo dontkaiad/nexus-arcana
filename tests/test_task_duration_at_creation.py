@@ -16,6 +16,7 @@ import pytest
 
 from nexus.handlers import tasks as T
 from nexus.handlers import tasks_edit
+from nexus.handlers import tasks_done
 
 
 @pytest.mark.asyncio
@@ -32,7 +33,7 @@ async def test_handle_task_parsed_converts_duration_text_to_minutes():
     }
 
     with patch.object(T, "_get_user_tz", AsyncMock(return_value=3)), \
-         patch.object(T, "_do_save_task", AsyncMock()) as save, \
+         patch.object(tasks_done, "_do_save_task", AsyncMock()), patch.object(T, "_do_save_task", AsyncMock()) as save, \
          patch.object(T, "_has_remind_word", lambda *a, **k: False):
         await T.handle_task_parsed(
             msg, data, original_text="встреча с Енотом завтра в 17:30 длительность 2 часа",
@@ -53,7 +54,7 @@ async def test_handle_task_parsed_no_duration_mentioned_stays_unset():
             "deadline": "2026-09-15", "repeat": "Нет"}
 
     with patch.object(T, "_get_user_tz", AsyncMock(return_value=3)), \
-         patch.object(T, "_do_save_task", AsyncMock()) as save, \
+         patch.object(tasks_done, "_do_save_task", AsyncMock()), patch.object(T, "_do_save_task", AsyncMock()) as save, \
          patch.object(T, "_has_remind_word", lambda *a, **k: False):
         await T.handle_task_parsed(msg, data, original_text="купить корм завтра")
 
@@ -95,7 +96,7 @@ async def test_do_save_task_writes_duration_min_prop_and_shows_it():
     with patch.object(T, "_get_user_tz", AsyncMock(return_value=3)), \
          patch("nexus.repos.pg_tasks_repo._ensure_lookups", lambda: None), \
          patch("nexus.repos.pg_tasks_repo._match_code", lambda *a, **k: a[1]), \
-         patch.object(tasks_edit, "_repo", repo), patch.object(T, "_repo", repo), \
+         patch.object(tasks_edit, "_repo", repo), patch.object(tasks_done, "_repo", repo), patch.object(T, "_repo", repo), \
          patch.object(T, "_schedule_deadline_check", AsyncMock()), \
          patch.object(T, "last_record_set", lambda *a, **k: None), \
          patch.object(T, "_last_task_set", lambda *a, **k: None):

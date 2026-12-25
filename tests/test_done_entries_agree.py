@@ -7,6 +7,7 @@
 """
 from __future__ import annotations
 
+import nexus.handlers.tasks  # noqa: F401 — first: it imports its parts
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -14,6 +15,7 @@ import pytest
 from freezegun import freeze_time
 
 from test_recurring_done_shift import Env, TG, USER, _msk, _task
+from nexus.handlers import tasks_done
 
 NOW = "2026-12-17 09:00:00"      # 12:00 МСК
 
@@ -99,7 +101,7 @@ ENTRIES = ["miniapp", "button", "reply", "text", "select", "multi", "cross", "ch
 def _quiet():
     from nexus.handlers import tasks as tm
     with patch("nexus.handlers.utils.react", AsyncMock()), \
-         patch.object(tm, "delete_task_reminder", AsyncMock()), \
+         patch.object(tasks_done, "delete_task_reminder", AsyncMock()), patch.object(tm, "delete_task_reminder", AsyncMock()), \
          patch("core.task_reminder_msg.delete_task_reminder", AsyncMock()), \
          patch.object(tm, "_update_streak_line", AsyncMock(return_value="")), \
          patch.object(tm, "_remove_task_jobs", MagicMock()):
@@ -153,7 +155,7 @@ async def test_repeat_time_only_task_is_a_series_too(entry):
 @pytest.mark.parametrize("entry", ["button", "reply", "text", "select", "multi", "cross", "checklist"])
 async def test_one_shot_task_is_still_closed(entry):
     from nexus.handlers import tasks as tm
-    with freeze_time(NOW), patch.object(tm, "_expense_from_note_on_done", AsyncMock()):
+    with freeze_time(NOW), patch.object(tasks_done, "_expense_from_note_on_done", AsyncMock()):
         with Env(_task(repeat="Нет", repeat_time="", status="Not started")) as env:
             await getattr(Entries(env), entry)()
     assert "Done" in env.repo.statuses and not env.repo.task.completed_at.startswith("2026-12-1")

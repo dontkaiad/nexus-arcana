@@ -9,11 +9,13 @@ Privacy: синтетический uid/title, generic текст.
 """
 from __future__ import annotations
 
+import nexus.handlers.tasks  # noqa: F401 — first: it imports its parts
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
 from nexus.handlers import tasks as T
+from nexus.handlers import tasks_done
 
 
 @pytest.mark.asyncio
@@ -94,7 +96,7 @@ async def test_do_save_task_uses_pending_tz_override_not_stored():
     with patch.object(T, "_get_user_tz", AsyncMock(return_value=5)) as stored_tz, \
          patch("nexus.repos.pg_tasks_repo._ensure_lookups", lambda: None), \
          patch("nexus.repos.pg_tasks_repo._match_code", lambda *a, **k: a[1]), \
-         patch.object(T, "_repo", repo), \
+         patch.object(tasks_done, "_repo", repo), patch.object(T, "_repo", repo), \
          patch.object(T, "_schedule_reminder", AsyncMock()), \
          patch.object(T, "_schedule_deadline_check", AsyncMock()), \
          patch.object(T, "last_record_set", lambda *a, **k: None), \
