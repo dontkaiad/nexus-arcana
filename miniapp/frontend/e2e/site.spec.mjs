@@ -377,3 +377,18 @@ test('the living sky lies over the still one, and only when it can be drawn', as
   await expect(page.locator('.s1')).toBeAttached()                       // the pictures stay under it
   expect(errors).toEqual([])
 })
+
+test('the page cannot be pulled past its edge; the crown glows in every pose', async ({ page }, info) => {
+  await open(page, { role: 'friend', tg: 555001, motion: true })
+  for (const el of ['html', 'body']) await expect(page.locator(el)).toHaveCSS('overscroll-behavior-y', 'none')
+  await page.mouse.move(200, 300)
+  await page.mouse.wheel(0, -900)
+  expect(await page.evaluate(() => scrollY)).toBe(0)
+  const spare = await page.evaluate(() => document.documentElement.scrollHeight - innerHeight)
+  if (info.project.name === 'computer') expect(spare).toBeLessThanOrEqual(0)
+  await expect(page.locator('.crown')).toHaveAttribute('src', /zarya-keys/)
+  await open(page, { role: 'friend', tg: 555001, motion: true, mine: [booked('a', 'friends', '2027-01-09T15:00:00+03:00', 'Кофе')] })
+  await expect(page.locator('[data-pose=give]')).not.toHaveClass(/off/)
+  await expect(page.locator('.crown')).toHaveAttribute('src', /zarya-give/)
+  expect(await page.locator('.crown').evaluate((el) => !el.closest('[data-pose]'))).toBe(true)
+})
