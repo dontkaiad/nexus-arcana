@@ -607,6 +607,7 @@ PUBLIC_ROUTES = {
     ("GET", "/docs"), ("GET", "/docs/oauth2-redirect"), ("GET", "/redoc"), ("GET", "/openapi.json"),
     ("GET", "/api/booking/calendar"), ("GET", "/api/booking/me"), ("GET", "/api/booking/meeting-types"),
     ("GET", "/api/booking/public"), ("GET", "/api/booking/tip"),
+    ("GET", "/admin"),   # the old booking page: on the booking host it asks for the owner, elsewhere it is the SPA shell (#578)
 }
 ALL_METHODS = ("GET", "POST", "PUT", "PATCH", "DELETE")
 OPEN_WITH_TOKEN = {("GET", "/api/tasks"), ("GET", "/api/arcana/reminders")}      # ровно два маршрута (ADR-0038)

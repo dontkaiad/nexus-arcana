@@ -65,6 +65,8 @@ def book(client, context="friends", start=15, **more):
 
 
 def kinds() -> dict:
+    """What the site does before a practice is asked for, then the rows themselves."""
+    TestClient(app).get("/api/booking/meeting-types?context=arcana")
     with get_engine().connect() as conn:
         rows = conn.execute(sa.select(booking_meeting_type.c.slug, booking_meeting_type.c.id)
                             .where(booking_meeting_type.c.context == "arcana")).all()
@@ -80,8 +82,20 @@ def work_of(booking_id: int):
         return conn.execute(sa.select(works.c.title, works.c.category).where(works.c.id == int(work_id))).first()
 
 
-def test_the_migration_has_the_four_kinds():
-    assert {"practice-spread", "practice-ritual", "practice-cleanse", "practice-other"} <= set(kinds())
+def test_the_four_kinds_appear_once_and_a_switched_off_one_stays_off(env):
+    four = {"practice-spread", "practice-ritual", "practice-cleanse", "practice-other"}
+    first = kinds()
+    assert four <= set(first)
+    mine = booking_meeting_type.c.id == first["practice-other"]
+    try:
+        with get_engine().begin() as conn:
+            conn.execute(booking_meeting_type.update().where(mine).values(active=False))
+        assert kinds() == first
+        with get_engine().connect() as conn:
+            assert conn.execute(sa.select(booking_meeting_type.c.active).where(mine)).scalar() is False
+    finally:
+        with get_engine().begin() as conn:
+            conn.execute(booking_meeting_type.update().where(mine).values(active=True))
 
 
 def test_a_chain_of_slots_covers_and_a_gap_does_not():

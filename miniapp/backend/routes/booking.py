@@ -742,6 +742,8 @@ async def avail_del(row_id: int, tg_id: int = Depends(current_user_id)) -> dict:
 @router.get("/booking/meeting-types")
 async def mt_list(context: str = Query(""), p: Principal = Depends(booking_principal)) -> dict:
     uid = await _owner_user_id()
+    if context == "arcana" and uid:
+        await bkrepo.ensure_practice_kinds(uid)
     items = await bkrepo.list_meeting_types(uid or "")
     if context:
         items = [m for m in items if m.get("context") == context]

@@ -375,7 +375,8 @@ async function take() {
       });
       booking.kind = st.ctx === "arcana" ? st.practice : "";
       store([...stored(), booking.token]);
-      document.dispatchEvent(new CustomEvent("hl:booked",{detail:st.ctx})); // for analytics: the context only
+      const ctx = st.ctx;
+      document.dispatchEvent(new CustomEvent("hl:booked",{detail:ctx})); // for analytics: the context only
     }
     const nudge = booking.zarya_dm_sent === false;
     st.mine = [...st.mine.filter((x) => x.token !== booking.token), booking].sort((a, b) => a.start.localeCompare(b.start));

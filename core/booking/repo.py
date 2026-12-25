@@ -15,7 +15,9 @@ from datetime import date, datetime, time, timezone
 from typing import List, Optional
 
 import sqlalchemy as sa
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 
+from core.booking.kinds import KINDS
 from core.booking.tables import (
     BLOCKING_BOOKING_STATUSES, booking, booking_availability, booking_block,
     booking_meeting_type,
@@ -344,6 +346,19 @@ async def list_meeting_types(user_id: str, *, engine=None) -> List[dict]:
     return await asyncio.to_thread(_rows, engine or _engine(), booking_meeting_type, user_id)
 
 
+def _ensure_practice_kinds(engine, user_id: str) -> None:
+    rows = [{"user_id": user_id, "context": "arcana", "slug": slug, "title": title, "requires_approval": True}
+            for slug, title in KINDS]
+    with engine.begin() as conn:
+        conn.execute(pg_insert(booking_meeting_type).values(rows)
+                     .on_conflict_do_nothing(index_elements=["user_id", "context", "slug"]))
+
+
+async def ensure_practice_kinds(user_id: str, *, engine=None) -> None:
+    """The kinds of practice exist for this owner; rows already there are left as they are."""
+    await asyncio.to_thread(_ensure_practice_kinds, engine or _engine(), user_id)
+
+
 async def add_meeting_type(user_id: str, vals: dict, *, engine=None) -> dict:
     return await asyncio.to_thread(_insert, engine or _engine(), booking_meeting_type, user_id, vals, _MT_FIELDS)
 
@@ -426,6 +441,6 @@ __all__ = [
     "create_booking", "get_booking", "get_booking_by_link", "list_bookings", "set_booking_status",
     "reschedule_booking", "set_booking_note",
     "list_availability", "add_availability", "edit_availability", "del_availability",
-    "list_meeting_types", "add_meeting_type", "edit_meeting_type", "del_meeting_type",
+    "list_meeting_types", "ensure_practice_kinds", "add_meeting_type", "edit_meeting_type", "del_meeting_type",
     "list_blocks", "add_block", "del_block", "set_booking_link",
 ]
