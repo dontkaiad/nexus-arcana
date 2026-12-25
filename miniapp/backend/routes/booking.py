@@ -346,6 +346,11 @@ def _booking_view(b: Booking, *, zarya_dm_sent: Optional[bool] = None) -> dict:
     return v
 
 
+def _owner_view(b: Booking) -> dict:
+    """The owner's lists also say how to answer and which meeting type was chosen; a guest's answers do not."""
+    return {**_booking_view(b), "contact": b.requester_contact, "meeting_type_id": b.meeting_type_id}
+
+
 async def _zarya_dm(tg_id: Optional[int], text: str) -> Optional[bool]:
     if not tg_id:
         return None
@@ -460,7 +465,7 @@ async def booking_history(tg_id: int = Depends(current_user_id)) -> dict:
     """#220 (B7): admin — история броней, любой статус, прошлые и будущие."""
     items = await list_bookings(await _caller_uid(tg_id), statuses=None, upcoming_only=False)
     items.sort(key=lambda b: b.start_at, reverse=True)
-    return {"bookings": [_booking_view(b) for b in items[:50]]}
+    return {"bookings": [_owner_view(b) for b in items[:50]]}
 
 
 class RescheduleBody(BaseModel):
@@ -516,7 +521,7 @@ async def booking_requests(
     statuses = {"open": ("pending", "confirmed"), "pending": ("pending",),
                "all": None}.get(status, ("pending", "confirmed"))
     items = await list_bookings(uid, statuses=statuses, upcoming_only=True)
-    return {"requests": [_booking_view(b) for b in items]}
+    return {"requests": [_owner_view(b) for b in items]}
 
 
 async def _caller_uid(tg_id: int) -> str:
