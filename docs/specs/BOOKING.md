@@ -1,7 +1,7 @@
 # BOOKING — data-model contract (heylark Booking, #23 / ADR-0026)
 
 Code conforms to: 6d03370. (+ #26x: linked-task exclusion in `busy_intervals`
-to stop double-counting a booked meeting; + `works.duration_source`, ADR-0043; + Nexus tasks feed, #372, ADR-0047; + Zarya conversation memory, #498, ADR-0066; + Zarya in group chats, ADR-0067.) This spec describes the booking
+to stop double-counting a booked meeting; + `works.duration_source`, ADR-0043; + Nexus tasks feed, #372, ADR-0047; + Zarya conversation memory, #498, ADR-0066; + Zarya in group chats, ADR-0067; + the new site and the requester's own actions, #578, 679afa67.) This spec describes the booking
 data model as of that commit; update it in the same PR that changes the model.
 
 > Contract, not snapshot. Describes the persistent model, the guarantees of
@@ -15,8 +15,7 @@ data model as of that commit; update it in the same PR that changes the model.
 ## Purpose
 
 Friends book Kai's time; Arcana guests request a tarot/ritual session.
-`booking.heylark.dev` is the web front (three faces by role — guest, friend,
-admin), `@heylark_booking_bot` (Zarya) is the chat concierge. Both talk
+`booking.heylark.dev` is the web front (one site for every role, see «Web front»), `@heylark_booking_bot` (Zarya) is the chat concierge. Both talk
 directly to the same `core/booking/` domain (PG) — no HTTP between them.
 Free/busy is computed from Kai's own internal events (Nexus tasks, Arcana
 works, other bookings, manual blocks), not an external calendar.
@@ -96,7 +95,9 @@ gains `scheduled`), `a8b9c0d1e2f3` (`booking_availability.specific_date`,
 
 Optional labeled meeting kinds a guest/friend can pick (`slug`, `title`,
 `duration_min` default 60, `location_kind`/`location_value`,
-`requires_approval`, `color`, `active`). Not required for a booking to exist.
+`requires_approval`, `color`, `active`). Not required for a booking to exist. The kinds of
+practice (`core/booking/kinds.py:KINDS`) are the owner's rows of `arcana`, written on the first
+request of that list (#578); no migration seeds them.
 
 ### `booking`
 
@@ -151,7 +152,8 @@ image ships the table defs but not the full repos):
   `note` field on the task = `"с {requester_name} · бронь #{id} · {hours} ч
   · {source}"`; `deadline` = booking start; no `reminder` (Zarya owns
   booking reminders, not the task).
-- `context="arcana"` → a `works` row: `category = "🃏 Расклад"`,
+- `context="arcana"` → a `works` row: title and `category` follow the kind of
+  practice (`core/booking/kinds.py:WORK_CATEGORY`, `DEFAULT_CATEGORY` without one),
   `status = 'scheduled'` (🗓 Запланировано, seeded by `f7c8b9a0d1e2`),
   `scheduled_at` = booking start.
 - `link_booking(b)` is idempotent (repeat calls with an already-linked
@@ -186,7 +188,17 @@ file for the full route table):
   `/booking/tip`, `/booking/me`, `/booking/request/{token}`, `/feed/{token}.ics`.
 - **Booking**: `POST /booking/book` (owner gets a Zarya DM in addition to the
   log-topic post — `notify_user(..., bot="zarya")` to every `config.allowed_ids`
-  entry, #238); `GET /booking/mine`; `POST /booking/{token}/cancel`.
+  entry, #238). Field lengths are capped in `BookBody`; `meeting_type_id` must be an
+  active kind of the same context; without a session a name and a way to answer are
+  required, and requests plus moves are limited per address per day (`ANON_PER_DAY`,
+  in memory).
+- **The requester's own booking** (#578, `routes/booking_requester.py`; who counts is
+  `is_requester`): a booking made while signed in belongs to that account, one made
+  without signing in to whoever holds its token. `GET /booking/mine` (session
+  required); `POST /booking/request/{token}/move` (a free slot of the same context,
+  the length is kept, a practice goes back to `pending` and its work is unlinked);
+  `POST /booking/request/{token}/note`; `GET /booking/request/{token}/event.ics`
+  (confirmed only); `POST /booking/{token}/cancel` (requester or owner).
 - **History/reschedule** (#220/B7): `GET /booking/history` (any status, last
   50, newest first); `POST /booking/{booking_id}/reschedule` (conflict-checked
   against `busy_intervals` excluding the booking's own id, then
@@ -200,6 +212,18 @@ file for the full route table):
 `AvailBody` requires exactly one of `weekday`/`specific_date` (XOR,
 model_validator mirrors the DB CHECK). `BookBody` requires non-empty `note`
 when `context="friends"`.
+
+## Web front (#578)
+
+`miniapp/backend/booking_web/index.html`, one static file; the design is
+`docs/prototype/booking/`. Times are shown in Moscow time.
+
+- A guest starts on practice; meetings need a `friend` or `admin` role, a guest is offered to sign in.
+- Tokens of one's bookings are kept in the browser (`localStorage`), the status is read from `/booking/request/{token}`.
+- The owner sees the same site plus one link to «Запись» in Nexus.
+- `GET /admin` on the booking host serves the previous page (`admin.html`) to role `admin` only, anyone else is sent to `/`.
+- `/assets/*` of the booking host are long-cached and versioned by the `?v=` of the link (`miniapp/backend/app.py`).
+- Browser scenarios: `miniapp/frontend/e2e/site.spec.mjs` (the API is invented there).
 
 ## Shared items (#242 — Zarya → friends)
 
@@ -285,7 +309,8 @@ A group answer is written as if a stranger reads it; `zarya/privacy.py` is the o
 - `core/shared_items.py` — `shared_items_summary`
 - `core/duration.py` — `parse_duration_minutes`/`format_duration`
 - `miniapp/backend/routes/booking.py` — full route table + `AvailBody`/`BookBody` validators
-- `miniapp/backend/booking_web/index.html` — web front (guest/friend/admin faces)
+- `miniapp/backend/booking_web/index.html` — web front; `admin.html` — the previous page, owner only
+- `miniapp/backend/routes/booking_requester.py`, `core/booking/kinds.py`; `tests/test_booking_requester.py`, `miniapp/frontend/e2e/site.spec.mjs`
 - `zarya/` — bot; `zarya/classifier.py` — model fallback + shared-items prompt injection; `zarya/history.py` — conversation memory; `tests/test_zarya_context.py`
 - `nexus/handlers/tasks.py:_apply_edit` — `duration`/`shared` field branches
 - `core/classifier.py` — `_EDIT_RE`/`_SHARE_RE`/`_EDIT_PARSE_SYSTEM`
