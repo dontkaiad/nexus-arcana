@@ -178,3 +178,14 @@ async def free_slots(
             continue
         free.append(s)
     return free
+
+
+def covers(slots: List[Slot], start: datetime, end: datetime) -> bool:
+    """Is [start, end) a free slot, or a chain of free slots one right after another."""
+    reach = {s.start: s.end for s in slots}
+    at = start
+    while at < end:
+        if at not in reach:
+            return False
+        at = reach[at]
+    return True

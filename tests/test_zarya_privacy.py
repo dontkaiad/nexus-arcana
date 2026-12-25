@@ -72,7 +72,7 @@ class Wire(BaseSession):
 def _booking(status="confirmed", **over):
     start = datetime.now(timezone.utc) + timedelta(days=3)
     data = dict(id=7, status=status, start_at=start, hours=2, requester_tg_id=FRIEND,
-                requester_name="МеткаИмя", note="меткацель")
+                requester_name="МеткаИмя", note="меткацель", requester_contact="меткаконтакт")
     data.update(over)
     return SimpleNamespace(**data)
 
@@ -110,7 +110,7 @@ CASES = [
     Case("on_unrecognized", text="ну как там", model=_says("slots"), role="friend", free=False, secret=("занято ",),
          label="slots"),
     # 2. requests and bookings
-    Case("cmd_requests", text="/requests", moved=True, booking="pending", secret=("меткаимя", "меткацель", "подтвердить")),
+    Case("cmd_requests", text="/requests", moved=True, booking="pending", secret=("меткаимя", "меткацель", "меткаконтакт", "подтвердить")),
     Case("cmd_bookings", text="/bookings", moved=True, secret=("меткаимя", "меткацель", "отменить бронь")),
     Case("on_approve", data="z:ok:7", moved=True, secret=("меткаимя",)),
     Case("on_reject", data="z:no:7", moved=True, secret=("меткаимя",)),
