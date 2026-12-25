@@ -22,7 +22,7 @@ from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.date import DateTrigger
 from apscheduler.triggers.interval import IntervalTrigger
 
-from core.booking.repo import list_bookings
+from core.booking.repo import list_bookings_all_owners
 from core.config import config
 from zarya.formatting import MSK
 
@@ -135,7 +135,7 @@ async def restore_on_startup() -> None:
     if not _scheduler:
         return
     try:
-        rows = await list_bookings(statuses=("confirmed",), upcoming_only=True)
+        rows = await list_bookings_all_owners(statuses=("confirmed",), upcoming_only=True)
         for b in rows:
             schedule(b)
         logger.info("restored booking reminders for %d confirmed bookings", len(rows))
@@ -158,7 +158,7 @@ async def _sweep() -> None:
     if not _scheduler:
         return
     try:
-        rows = await list_bookings(statuses=("confirmed",), upcoming_only=True)
+        rows = await list_bookings_all_owners(statuses=("confirmed",), upcoming_only=True)
     except Exception as e:  # noqa: BLE001
         logger.warning("sweep list failed: %s", e)
         return

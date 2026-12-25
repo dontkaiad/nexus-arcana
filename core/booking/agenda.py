@@ -14,6 +14,7 @@ from typing import List, Optional
 
 import sqlalchemy as sa
 
+from core.owner import require_owner
 from arcana.repos.works_tables import work_status, works
 from core.booking.busy import _as_utc, done_status_ids
 from core.booking.tables import BLOCKING_BOOKING_STATUSES, booking
@@ -45,7 +46,8 @@ def _agenda_sync(engine, user_id: str, day_from: date, day_to: date) -> List[Age
     live = booking.c.status.in_(BLOCKING_BOOKING_STATUSES)
     linked_tasks = sa.select(booking.c.nexus_task_id).where(live).where(booking.c.nexus_task_id.isnot(None))
     linked_works = sa.select(booking.c.arcana_work_id).where(live).where(booking.c.arcana_work_id.isnot(None))
-    owner = lambda col: col.in_([user_id, ""])  # noqa: E731
+    who = require_owner(user_id)
+    owner = lambda col: col.in_([who, ""])  # noqa: E731
 
     with engine.connect() as conn:
         done = done_status_ids(task_status)
@@ -55,8 +57,7 @@ def _agenda_sync(engine, user_id: str, day_from: date, day_to: date) -> List[Age
             .where(tasks.c.deadline >= start).where(tasks.c.deadline < end)
             .where(sa.cast(tasks.c.id, sa.Text).notin_(linked_tasks))
         )
-        if user_id:
-            tq = tq.where(owner(tasks.c.user_id))
+        tq = tq.where(owner(tasks.c.user_id))
         for r in conn.execute(tq):
             d = _as_utc(r.deadline)
             if d is None:
@@ -72,8 +73,7 @@ def _agenda_sync(engine, user_id: str, day_from: date, day_to: date) -> List[Age
             .where(works.c.status_id.notin_(wdone))
             .where(sa.cast(works.c.id, sa.Text).notin_(linked_works))
         )
-        if user_id:
-            wq = wq.where(owner(works.c.user_id))
+        wq = wq.where(owner(works.c.user_id))
         for r in conn.execute(wq):
             s = _as_utc(r.scheduled_at)
             if s is None:
@@ -86,8 +86,7 @@ def _agenda_sync(engine, user_id: str, day_from: date, day_to: date) -> List[Age
             .where(live)
             .where(booking.c.start_at >= start).where(booking.c.start_at < end)
         )
-        if user_id:
-            bq = bq.where(owner(booking.c.user_id))
+        bq = bq.where(owner(booking.c.user_id))
         for r in conn.execute(bq):
             s, e = _as_utc(r.start_at), _as_utc(r.end_at)
             if s is None:

@@ -840,7 +840,7 @@ async def cmd_requests(msg: Message, role: str = "guest") -> None:
         await msg.answer("Это только для Кай 🙂")
         return
     uid = await _owner_user_id()
-    pend = await list_bookings(uid or "", statuses=("pending",), upcoming_only=True)
+    pend = await list_bookings(uid, statuses=("pending",), upcoming_only=True) if uid else []
     _heard(msg, role)
     _did(msg, role, "показала заявки на подтверждение")
     if not pend:
@@ -971,7 +971,7 @@ async def cmd_bookings(msg: Message, role: str = "guest") -> None:
         await msg.answer("Это только для Кай 🙂")
         return
     uid = await _owner_user_id()
-    up = await list_bookings(uid or "", statuses=("confirmed",), upcoming_only=True)
+    up = await list_bookings(uid, statuses=("confirmed",), upcoming_only=True) if uid else []
     _heard(msg, role)
     _did(msg, role, "показала подтверждённые встречи")
     if not up:
