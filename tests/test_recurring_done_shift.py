@@ -79,9 +79,12 @@ class Env:
         self.notify = AsyncMock()
 
     def __enter__(self):
+        import nexus.handlers.tasks  # noqa: F401 — first: it imports its parts
+        from nexus.handlers import tasks_edit
         from nexus.handlers import tasks as tm
         from miniapp.backend.routes import writes as w
         self._ps = [
+            patch.object(tasks_edit, "_repo", self.repo),
             patch.object(tm, "_repo", self.repo),
             patch.object(tm, "_scheduler", self.sched),
             patch.object(tm, "_schedule_reminder", self.schedule_reminder),

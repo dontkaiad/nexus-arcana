@@ -88,7 +88,8 @@ class Entries:
 
     async def edit(self):
         t = self.env.repo.task
-        await self.tm._apply_edit(_msg(), "task", t.id, t.title, "status", "готово", USER)
+        from nexus.handlers import tasks_edit          # nexus.handlers.tasks is imported above and owns it
+        await tasks_edit._apply_edit(_msg(), "task", t.id, t.title, "status", "готово", USER)
 
 
 ENTRIES = ["miniapp", "button", "reply", "text", "select", "multi", "cross", "checklist", "edit"]
