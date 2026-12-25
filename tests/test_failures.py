@@ -113,6 +113,29 @@ def test_each_of_the_three_bots_has_the_handler(path, needle):
     assert needle in (REPO / path).read_text(encoding="utf-8")
 
 
+def _installed_by(path):
+    """The arguments of the `failures.install` call as the bot file has them."""
+    call = next(n for n in ast.walk(ast.parse((REPO / path).read_text(encoding="utf-8")))
+                if isinstance(n, ast.Call) and getattr(n.func, "attr", "") == "install"
+                and getattr(n.func.value, "id", "") == "failures")
+    return ast.literal_eval(call.args[1]), {k.arg: ast.literal_eval(k.value) for k in call.keywords}
+
+
+@pytest.mark.parametrize("path,line", [("nexus/nexus_bot.py", "🤡 Не получилось."), ("arcana/bot.py", "🤡 Не получилось."),
+                                       ("zarya/bot.py", failures.FAILED_GUEST)])
+async def test_a_failed_handler_answers_with_a_line_in_each_of_the_three_bots(alerts, path, line):
+    bot_key, kwargs = _installed_by(path)
+    dp, bot = Dispatcher(), FakeBot()
+    failures.install(dp, bot_key, **kwargs)
+
+    @dp.message(F.text)
+    async def broken(msg):
+        raise RuntimeError("x")
+
+    await dp.feed_update(bot, Update(update_id=1, message=_message("хочу свечи")))
+    assert len(bot.texts()) == 1 and bot.texts()[0].startswith(line) and alerts[0][0] == bot_key
+
+
 SEEN_FIRST = {"nexus/handlers/lists.py": ["handle_list_buy", "handle_list_done", "handle_list_check", "handle_list_subtask",
                                           "handle_list_inv_add", "handle_list_inv_update"]}
 
