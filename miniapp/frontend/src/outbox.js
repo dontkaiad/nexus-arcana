@@ -70,14 +70,14 @@ export function outboxList() {
 }
 
 // Положить запись в очередь. Возвращает элемент с id + idempotencyKey.
-export function enqueue({ method, path, body, label }) {
+export function enqueue({ method, path, body, label, idempotencyKey }) {
   const list = _read()
   const entry = {
     id: _uuid(),
     method: (method || 'POST').toUpperCase(),
     path,
     body: body ?? null,
-    idempotencyKey: _uuid(),
+    idempotencyKey: idempotencyKey || _uuid(),     // the key of the press, if it had one: a lost answer makes no second record
     label: label || path,
     ts: Date.now(),
     tries: 0,
@@ -91,8 +91,18 @@ export function removeFromOutbox(id) {
   _write(_read().filter((e) => e.id !== id))
 }
 
-// entries of one lane keep their order: a later «undo» of a step must not overtake the tick still waiting. Others have none.
-export const laneOf = (e) => (e.body?.item_id ? `${e.path}|${e.body.item_id}|${e.body.step_id || ''}` : e.id)
+// entries of one lane keep their order: a later «undo» of a step must not overtake the tick still waiting, nor a later
+// edit of a thing of a list an earlier one. Others have none.
+export const laneOf = (e) => {
+  if (e.body?.item_id) return `${e.path}|${e.body.item_id}|${e.body.step_id || ''}`
+  const thing = /^\/api\/lists\/(\d+)(\/|$)/.exec(e.path || '')
+  return thing ? `list:${thing[1]}` : e.id
+}
+
+// who wants to know what became of an entry: 'sent' or 'refused' (4xx, dropped). One still waiting says nothing.
+const settled = new Set()
+export const onSettled = (f) => { settled.add(f); return () => settled.delete(f) }
+const tell = (entry, outcome) => settled.forEach((f) => f(entry, outcome))
 
 let _flushing = false
 
@@ -116,12 +126,14 @@ export async function flushOutbox(sendRaw) {
         await sendRaw(entry)
         removeFromOutbox(entry.id)
         sent += 1
+        tell(entry, 'sent')
       } catch (err) {
         if (err && err.permanent) {
           // eslint-disable-next-line no-console
           console.warn('[outbox] permanent failure, dropping', entry.label, err.message)
           removeFromOutbox(entry.id)
           failed += 1
+          tell(entry, 'refused')
           continue
         }
         // транзиентная ошибка — увеличиваем счётчик попыток, прерываемся:

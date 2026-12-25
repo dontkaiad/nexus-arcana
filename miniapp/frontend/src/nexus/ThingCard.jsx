@@ -108,7 +108,10 @@ export function ThingCard({ item, kind, row, onSaved, onGone }) {
     if (removing === 'going') return
     if (removing !== 'ask') return setRemoving('ask')
     setRemoving('going')
-    try { await apiPost(`/api/lists/${item.id}/delete`, {}); onSaved(); onGone() } catch { setRemoving(null); notify('Не получилось удалить', again) }
+    try { await apiPost(`/api/lists/${item.id}/delete`, {}); onSaved(); onGone() } catch (e) {
+      if (e.queued) return onGone()        // it waits for the network and will go: nothing has failed
+      setRemoving(null); notify('Не получилось удалить', again)
+    }
   }
   const again = async () => {
     try { await apiPost(`/api/lists/${item.id}/delete`, {}); onSaved(); onGone() } catch { notify('Не получилось удалить', again) }

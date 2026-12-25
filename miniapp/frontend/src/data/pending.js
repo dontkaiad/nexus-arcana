@@ -2,11 +2,19 @@
 // so it shows at once, on every tab; the writes of one thing go one after another, and a failed one takes back only what
 // nobody has changed since.
 import { useSyncExternalStore } from 'react'
+import { onSettled } from '../outbox.js'
 
 let rows = new Map()          // id → { fields, state: 'saving' | 'saved' | 'queued' | 'failed', retry }
-const lines = new Map()       // id → { tail, waiting, version: { field: n } }
+const lines = new Map()       // id → { tail, flying, queued, failed: [], version: { field: n } }
+const queued = new Map()      // id of an entry of the offline queue → what to do with its outcome
 const listeners = new Set()
 const SAVED_MS = 2000
+
+onSettled((entry, outcome) => {
+  const then = queued.get(entry.id)
+  queued.delete(entry.id)
+  then?.(outcome)
+})
 
 function put(id, row) {
   rows = new Map(rows)
@@ -14,39 +22,57 @@ function put(id, row) {
   else rows.delete(id)
   listeners.forEach((f) => f())
 }
-const at = (id) => rows.get(id) || { fields: {} }
+const shown = (id) => rows.get(id)?.fields || {}
 const without = (fields, keys) => Object.fromEntries(Object.entries(fields).filter(([k]) => !keys.includes(k)))
+
+// one word for a thing with several writes: a refusal outweighs a request on its way, that one outweighs a waiting entry
+function say(id, fields) {
+  const line = lines.get(id)
+  line.failed = line.failed.filter((f) => f.live().length)       // a newer press has replaced what was refused
+  const state = line.failed.length ? 'failed' : line.flying ? 'saving' : line.queued ? 'queued' : 'saved'
+  const retry = state === 'failed' ? () => line.failed.splice(0).forEach((f) => f.again()) : undefined
+  put(id, { fields, state, retry })
+  if (state === 'saved') setTimeout(() => { if (rows.get(id)?.state === 'saved') put(id, null) }, SAVED_MS)
+}
 
 // fields: what to show at once; call: the request; after: reads the list again. → true unless the server refused it
 export function write(id, fields, call, after) {
-  const line = lines.get(id) || { tail: Promise.resolve(), waiting: 0, version: {} }
+  const line = lines.get(id) || { tail: Promise.resolve(), flying: 0, queued: 0, failed: [], version: {} }
   lines.set(id, line)
   const keys = Object.keys(fields)
   const mine = keys.map((k) => (line.version[k] = (line.version[k] || 0) + 1))
   const untouched = () => keys.filter((k, i) => line.version[k] === mine[i])
-  line.waiting++
-  put(id, { fields: { ...at(id).fields, ...fields }, state: 'saving' })
+  const refused = () => {
+    const back = untouched()
+    line.failed.push({ live: untouched, again: () => write(id, fields, call, after) })
+    say(id, without(shown(id), back))
+  }
+  // the row of the server first, only then our words come off it
+  const taken = async (done) => {
+    await after?.()
+    done()
+    say(id, without(shown(id), untouched()))
+  }
+  line.flying++
+  say(id, { ...shown(id), ...fields })
 
   const run = line.tail.then(async () => {
     try {
       await call()
     } catch (e) {
-      line.waiting--
-      if (e.queued) { put(id, { ...at(id), state: 'queued' }); return true }
-      const back = untouched()
-      put(id, { fields: without(at(id).fields, back), state: 'failed', retry: () => write(id, fields, call, after) })
-      return false
+      line.flying--
+      if (!e.queued) { refused(); return false }
+      line.queued++
+      queued.set(e.entry.id, async (outcome) => {
+        if (outcome === 'sent') return taken(() => line.queued--)
+        line.queued--
+        refused()
+        await after?.()
+      })
+      say(id, shown(id))
+      return true
     }
-    await after?.()                       // the row of the server first, only then our words come off it
-    line.waiting--
-    const failed = at(id).state === 'failed' ? at(id) : null
-    const left = without(at(id).fields, untouched())
-    if (failed) put(id, { ...failed, fields: left })
-    else if (line.waiting) put(id, { fields: left, state: 'saving' })
-    else {
-      put(id, { fields: left, state: 'saved' })
-      setTimeout(() => { if (at(id).state === 'saved') put(id, null) }, SAVED_MS)
-    }
+    await taken(() => line.flying--)
     return true
   })
   line.tail = run
@@ -56,6 +82,7 @@ export function write(id, fields, call, after) {
 // «Отменить» was pressed: what the server says is the truth again
 export function forget() {
   rows = new Map()
+  lines.forEach((line) => { line.failed = [] })
   listeners.forEach((f) => f())
 }
 

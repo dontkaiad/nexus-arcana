@@ -68,11 +68,13 @@ async function _mutate(method, path, body, opts = {}) {
     typeof navigator !== 'undefined' && navigator.onLine === false
   const eligible = isOfflineEligible(path)
 
-  // a tick of a step that already waits joins its queue, it does not overtake it
-  const behind = eligible && body?.item_id && outboxList().some((e) => laneOf(e) === laneOf({ path, body }))
+  const queue = () => new OfflineQueuedError(enqueue({ method, path, body, label: opts.label, idempotencyKey: opts.idempotencyKey }))
+  // a write of a thing that already waits joins its queue, it does not overtake it
+  const behind = eligible && outboxList().some((e) => laneOf(e) === laneOf({ path, body }))
   if ((offline || behind) && eligible) {
-    const entry = enqueue({ method, path, body, label: opts.label })
-    throw new OfflineQueuedError(entry)
+    const error = queue()
+    if (!offline) setTimeout(flushOfflineQueue)     // the network is here: no reason to wait for the next round
+    throw error
   }
   try {
     const answer = await _raw(method, path, { body, idempotencyKey: opts.idempotencyKey })
@@ -82,8 +84,7 @@ async function _mutate(method, path, body, opts = {}) {
   } catch (e) {
     // a silent module (424): a tick of its step waits in the queue
     if ((isNetworkError(e) || (e.held && body?.item_id)) && eligible) {
-      const entry = enqueue({ method, path, body, label: opts.label })
-      throw new OfflineQueuedError(entry)
+      throw queue()
     }
     throw e
   }
