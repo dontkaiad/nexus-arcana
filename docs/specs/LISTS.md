@@ -120,9 +120,9 @@ multi-step flows; handlers call the facade, not the repos directly.
   `works_id` (used to render subtasks under a task/work). The
   "📋 Подзадачи" flow (`core/subtasks_handler.py`) writes child items here
   with the parent relation set.
-- **recurring / expiry** — `get_recurring()` returns `done` +
+- **recurring / expiry** — `get_recurring_all_owners()` returns `done` +
   `is_recurring` items (re-cloned by `list_manager.clone_recurring`);
-  `get_expiry_due(today)` returns inventory rows with `expires_at` set.
+  `get_expiry_due(today, user_id)` returns inventory rows with `expires_at` set.
 - **barter (Arcana)** — `get_open_barter(user_id)` returns
   `arcana_inventory` rows with `category = '🔄 Бартер'` not yet done/archived.
 

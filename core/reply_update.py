@@ -447,7 +447,7 @@ async def apply_updates(
     if page_type == "list":
         return await _apply_list(page_id, updates)
     if page_type == "checklist":
-        return await _apply_checklist(page_id, updates)
+        return await _apply_checklist(page_id, updates, user_id)
     return {}
 
 
@@ -623,7 +623,7 @@ async def _apply_list(page_id: str, updates: Dict[str, Any]) -> Dict[str, Any]:
     return {"Добавлено": str(add_item_text)}
 
 
-async def _apply_checklist(page_id: str, updates: Dict[str, Any]) -> Dict[str, Any]:
+async def _apply_checklist(page_id: str, updates: Dict[str, Any], user_id: str) -> Dict[str, Any]:
     """checklist page_type → добавить НЕСКОЛЬКО новых пунктов в тот же
     чеклист-группу (#256). page_id = "task:<id>" (rel_type:task_id, записано
     save_message_page при отправке подтверждения — см.
@@ -644,11 +644,11 @@ async def _apply_checklist(page_id: str, updates: Dict[str, Any]) -> Dict[str, A
     from core import list_manager as _lm
     from core.repos.lists_repo import _repo as lists_repo
 
-    existing = await _lm._nexus_repo.get_items_for_task(ref_id)
+    existing = await _lm._nexus_repo.get_items_for_task(ref_id, user_id)
     if not existing:
         return {}
     group = existing[0].group_name or "Подзадачи"
-    user_id = existing[0].user_id or ""
+    user_id = existing[0].user_id or user_id
 
     items = [{"name": str(it), "group": group, "task_rel": ref_id} for it in add_items]
     created = await lists_repo.add(items, "📋 Чеклист", "☀️ Nexus", user_id)
