@@ -109,7 +109,7 @@ test('a guest asks for a practice: a name and where to answer, then the key wait
   await expect(say(page)).toHaveText('А, ты по делу… Выбирай вечер, я спрошу Кай.')
   const bytes = fetched.reduce((sum, f) => sum + f.bytes, 0)
   expect(bytes).toBeLessThan(600_000)                 // the fonts take under 100 KB more
-  expect(fetched.map((f) => f.path).join()).not.toMatch(/zarya-(give|none|hush)/)
+  expect(fetched.map((f) => f.path).join()).not.toMatch(/zarya-(give|none|hush|wink)/)
   await january(page)
   await shot(page, info, 'practice-month')
   await dayOf(page, 8).click()
@@ -172,6 +172,8 @@ test('a friend takes a key, changes the words, moves it and gives it back', asyn
   expect(sent.filter((s) => s.path.endsWith('/cancel'))).toHaveLength(0)
   await button(page, 'Точно вернуть?').click()
   await expect(say(page)).toHaveText('Ключ снова на связке. Передумаешь, приходи!')
+  await expect(posed(page)).toHaveAttribute('data-pose', 'wink')
+  await expect(page.locator('.blink')).toBeHidden()
 })
 
 test('several keys: the nearest large, the others in a list', async ({ page }, info) => {
