@@ -31,7 +31,7 @@ export function NxMemory({ s, openAdhd, openClientFromPeople }) {
   const [cat, setCat] = useState("all");
   const [q, setQ] = useState("");
   const [deletingId, setDeletingId] = useState(null);
-  const [missed, setMissed] = useState(null);       // the trace of a search marked «не то»
+  const [missed, setMissed] = useState(null);       // the question marked «не то»
   const pending = usePending();
   const [expandedId, setExpandedId] = useState(null);
   const [showInactive, setShowInactive] = useState(false);
@@ -84,17 +84,21 @@ export function NxMemory({ s, openAdhd, openClientFromPeople }) {
   };
 
   // the value is shown at once; «сохраняется», «сохранено» or «не сохранилось · повторить» stands under the fact
-  const fileFact = (m, code) => write(`mem:${m.id}`, { section: { ...m.section, code } },
+  const sectionName = (code) => (topics.data?.topics || [])
+    .flatMap((t) => t.sections.map((x) => ({ code: x.code, label: `${t.name} · ${x.name}` })))
+    .find((x) => x.code === code);
+  const fileFact = (m, code) => write(`mem:${m.id}`, { section: sectionName(code) || { code } },
     () => apiPatch(`/api/memory/${m.id}/section`, { code }), refetch);
 
   // #6: обратимая «неактуально» — toggle is_current, запись остаётся в БД
   const toggleActual = (m) => write(`mem:${m.id}`, { isCurrent: m.isCurrent === false },
     () => apiPatch(`/api/memory/${m.id}`, { is_current: m.isCurrent === false }), refetch);
 
+  // quiet: a reload would search again, at the price of a model call, and the mark would be gone
   const miss = async (trace) => {
-    setMissed(trace);
+    setMissed(q);
     try {
-      await apiPost("/api/memory/miss", { trace });
+      await apiPost("/api/memory/miss", { trace }, { quiet: true });
     } catch (e) {
       setMissed(null);
       notify("Не получилось: " + e.message);
@@ -389,8 +393,8 @@ export function NxMemory({ s, openAdhd, openClientFromPeople }) {
       })}
       {q && !loading && !error && data?.trace && (
         <div style={{ alignSelf: "flex-start" }}>
-          <Pill s={s} active={missed === data.trace} onClick={() => missed !== data.trace && miss(data.trace)}>
-            {missed === data.trace ? "Записал: не то" : "не то"}
+          <Pill s={s} active={missed === q} onClick={() => missed !== q && miss(data.trace)}>
+            {missed === q ? "Записал: не то" : "не то"}
           </Pill>
         </div>
       )}

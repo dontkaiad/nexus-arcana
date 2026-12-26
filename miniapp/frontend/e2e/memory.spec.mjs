@@ -38,5 +38,9 @@ test('«не то» under a search sends the question once', async ({ page }) =>
   await expect(page.getByText('Записал: не то')).toBeVisible()
   await page.getByText('Записал: не то').click()
   expect(sent(api, '/api/memory/miss')).toHaveLength(1)
+  const searches = sent(api, '/api/memory').length
+  await page.waitForTimeout(1500)
+  expect(sent(api, '/api/memory')).toHaveLength(searches)       // no second search
+  await expect(page.getByText('Записал: не то')).toBeVisible()
   expect(api.errors).toEqual([])
 })

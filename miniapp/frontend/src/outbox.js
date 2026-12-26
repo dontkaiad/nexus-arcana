@@ -31,6 +31,7 @@ const OFFLINE_PATHS = [
 
 export function isOfflineEligible(path) {
   const p = (path || '').split('?')[0]
+  if (p === '/api/memory/miss') return false       // about the answer on the screen: of no use later
   return OFFLINE_PATHS.some((t) =>
     t.endsWith('/') ? p.startsWith(t) : p === t,
   )
@@ -95,8 +96,8 @@ export function removeFromOutbox(id) {
 // edit of a thing of a list an earlier one. Others have none.
 export const laneOf = (e) => {
   if (e.body?.item_id) return `${e.path}|${e.body.item_id}|${e.body.step_id || ''}`
-  const thing = /^\/api\/lists\/(\d+)(\/|$)/.exec(e.path || '')
-  return thing ? `list:${thing[1]}` : e.id
+  const thing = /^\/api\/(lists|memory)\/(\d+)(\/|$)/.exec(e.path || '')
+  return thing ? `${thing[1] === 'lists' ? 'list' : 'mem'}:${thing[2]}` : e.id
 }
 
 // who wants to know what became of an entry: 'sent' or 'refused' (4xx, dropped). One still waiting says nothing.
