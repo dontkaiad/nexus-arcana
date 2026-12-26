@@ -18,6 +18,7 @@ Part of [AGENTS.md](../../AGENTS.md): the rules that hold for every change are t
   does not reach production by itself.
 - Compose services: `db` (Postgres 16 + pgvector), `nexus` (the Mini App backend runs in the same process), `arcana`, `zarya`.
 - A manual redeploy is the `workflow_dispatch` of Deploy (no tests, deliberately).
+- Switching the backup model provider off and on: [models](models.md#multi-provider).
 - Whatever must survive a deploy on disk lives in `data/` (a volume): take the path from `core/data_paths.py:data_db_path`.
 
 Compliance on the VPS:

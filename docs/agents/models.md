@@ -41,3 +41,18 @@ Claude (Haiku and Sonnet) is the main provider; the Nexus agent has a backup, Op
 ([ADR-0078](../CASES/0078-backup-model-provider.md)). A call leaves Claude only inside `llm_fallback.allowed()`: never open
 that area in Arcana, or where a client's data is in the call. A new use case must not violate the usage policy of the
 provider it reaches.
+
+`LLM_PROVIDER` in `.env`; **production runs `auto`** since 26 December 2026.
+
+| Value | What the Nexus agent uses |
+|---|---|
+| `claude` (also when unset) | Claude only |
+| `auto` | Claude; OpenAI while Claude is not available, then Claude again by itself |
+| `openai` | OpenAI for every call of the agent's area |
+
+**To switch the backup off:** set `LLM_PROVIDER=claude` in `.env` on the server and recreate the `nexus` service:
+`docker compose up -d --no-build --no-deps nexus`. A restart alone does not read `.env` again. To switch it on, the same with
+`auto`; that needs the owner's «да».
+
+**To see that the mode changed** (prints `claude`, `auto` or `openai`):
+`docker compose exec -T nexus python -c "from core import llm_fallback; print(llm_fallback.mode())"`
