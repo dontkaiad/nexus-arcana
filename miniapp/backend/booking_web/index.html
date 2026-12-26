@@ -42,13 +42,17 @@ button{font:inherit;cursor:pointer}input::placeholder{color:var(--mute);opacity:
 .fig>*{--w:min(100cqw,100cqh / 1.46)}
 .body{position:absolute;left:calc(50% - var(--w) / 2);top:max(0px,100cqh - var(--w) * 1.47);width:var(--w);aspect-ratio:2/3}
 /* alive (booking-sky.js draws her): the pictures under the canvas are kept, not shown */
-/* for a friend she tosses the keys: they lie flat in the hollow of the palm, behind its near edge and finger (.palm), fly up turning over once with the keys spread, fall back and settle */
-.palm{position:absolute;left:.781%;top:33.854%;width:22.656%}.bunch{position:absolute;left:5.45%;top:31.85%;width:14.5%;aspect-ratio:1;animation:toss 4.6s infinite}
+/* for a friend she tosses the keys with her fingers alone: they give under the weight, flick, open and wait, give again as the keys land.
+   .hand is the whole hand, .palm its near side over the keys: four frames side by side (at rest, giving, flicking, waiting) */
+.hand,.palm{position:absolute;left:0;top:32.292%;width:23.438%;height:9.375%;background:url(/assets/hand.webp?v=1) 0 0/400% 100%;animation:fingers 4.6s step-end infinite}
+.palm{background-image:url(/assets/palm.webp?v=3)}
+@keyframes fingers{0%{background-position:0 0}35%{background-position:33.333% 0}40.5%{background-position:66.667% 0}47%{background-position:100% 0}62.5%{background-position:33.333% 0}70%,100%{background-position:0 0}}
+.bunch{position:absolute;left:5.45%;top:31.85%;width:14.5%;aspect-ratio:1;animation:toss 4.6s infinite}
 .bunch i{position:absolute;inset:0;background:url(/assets/bunch.webp?v=2) 0 0/200% 100%;filter:drop-shadow(0 1px 1px rgba(90,30,20,.55));animation:lie 4.6s step-end infinite}
 .bunch i+i{background-position:100% 0;opacity:0;animation:fly 4.6s linear infinite}
-@keyframes toss{0%,38%{translate:0 0;animation-timing-function:cubic-bezier(.33,0,.67,1)}41%{translate:0 5%;animation-timing-function:cubic-bezier(.22,.61,.36,1)}53%{translate:0 -170%;animation-timing-function:cubic-bezier(.64,0,.78,.39)}65%{translate:0 4%;animation-timing-function:ease-out}68%{translate:0 -5%;animation-timing-function:ease-in}71%,100%{translate:0 0}}
-@keyframes lie{0%{opacity:1}42.5%{opacity:0}64%,100%{opacity:1}}
-@keyframes fly{0%,42.4%{opacity:0;rotate:-90deg}42.5%{opacity:1;rotate:-100deg}63.9%{opacity:1;rotate:-440deg}64%,100%{opacity:0;rotate:-450deg}}
+@keyframes toss{0%,34%{translate:0 0;animation-timing-function:ease-in-out}40%{translate:0 4%;animation-timing-function:cubic-bezier(.22,.61,.36,1)}52%{translate:0 -170%;animation-timing-function:cubic-bezier(.64,0,.78,.39)}64%{translate:0 5%;animation-timing-function:ease-out}72%,100%{translate:0 0}}
+@keyframes lie{0%{opacity:1}42.5%{opacity:0}62.6%,100%{opacity:1}}
+@keyframes fly{0%,42.4%{opacity:0;rotate:-90deg}42.5%{opacity:1;rotate:-100deg}62.5%{opacity:1;rotate:-440deg}62.6%,100%{opacity:0;rotate:-450deg}}
 /* her own eyelids, half down and shut */
 .body>.lids{inset:auto;left:40.039%;top:19.271%;width:21.484%;height:4.167%;background:url(/assets/lids.webp?v=1) 0 0/100% 200%;opacity:0}.body>.blink{background-position:0 100%}
 .her,.ring{pointer-events:none}.ring{opacity:0}.alive img.pose,.alive .pose>img:first-child,.alive .crown{visibility:hidden}
@@ -107,7 +111,7 @@ p{margin:0}
 @media(min-width:901px){.lack{display:none}}
 @media(max-height:780px) and (min-width:901px){.top{padding-top:24px}.name{font-size:68px}.motto{font-size:18px}}
 @media(max-width:900px){.am{--ga:.84;--gb:.76}.pm{--ga:.82;--gb:.74}.sky{background-position:50% 0}.s1{background-image:url(/assets/sky-light-phone.webp?v=1)}.seen .s2{background-image:url(/assets/sky-dark-phone.webp?v=1)}.stage{height:min(620px,74vh);height:min(620px,74svh);flex-basis:100%}.side{min-height:0}.panel{padding:20px 14px;margin:-14px 10px 24px}.fig>*{--w:min(100cqw,100cqh / 1.27)}.top{padding:26px 18px 0}.name{font-size:58px}.fig{margin:2px 0 0}.say{left:36%;top:auto;bottom:54px;width:228px;font-size:16px;padding:16px 20px;transform-origin:20% 0}.say svg{top:-30px;height:calc(100% + 30px);transform:scaleY(-1)}}
-@media(prefers-reduced-motion:reduce){.spark,.bunch,.bunch i,.bunch i+i,.breathe,.keys,.jingle,.crown,.tw,.drop,.b0,.b1{animation:none}.sky{transition:none}}
+@media(prefers-reduced-motion:reduce){.spark,.hand,.palm,.bunch,.bunch i,.bunch i+i,.breathe,.keys,.jingle,.crown,.tw,.drop,.b0,.b1{animation:none}.sky{transition:none}}
 </style>
 <script src="https://heylark.dev/analytics.js?v=4" defer></script>
 </head>
@@ -137,9 +141,10 @@ p{margin:0}
 <img class="pose off" data-pose="sorry" data-src="/assets/zarya-sorry.webp?v=5" alt="">
 <img class="pose off" data-pose="night" data-src="/assets/zarya-night.webp?v=5" alt="">
 <div class="pose off" data-pose="friend">
-<img data-src="/assets/zarya-friend.webp?v=5" alt="" style="display:block;width:100%;height:100%">
+<img data-src="/assets/zarya-friend.webp?v=6" alt="" style="display:block;width:100%;height:100%">
+<i class="hand" aria-hidden="true"></i>
 <div class="bunch" aria-hidden="true"><i></i><i></i></div>
-<img class="palm" data-src="/assets/palm.webp?v=2" alt="">
+<i class="palm" aria-hidden="true"></i>
 </div>
 <img class="crown" src="/assets/zarya-keys.webp?v=5" alt="" style="position:absolute;inset:0;width:100%;height:100%;opacity:.4;filter:brightness(1.45) saturate(1.15)">
 <i class="lids half" aria-hidden="true"></i><i class="lids blink" aria-hidden="true"></i>
