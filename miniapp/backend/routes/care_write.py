@@ -28,7 +28,7 @@ from core.repos.pg_tasks_repo import PgTasksRepo, Task
 logger = logging.getLogger("miniapp.care_write")
 
 router = APIRouter()
-_repo = PgTasksRepo()
+_repo = deeds._repo
 TOLERANCE = timedelta(seconds=1)
 
 

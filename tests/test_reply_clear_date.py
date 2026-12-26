@@ -24,8 +24,9 @@ def test_a_longer_or_other_reply_goes_on_to_the_parser(text):
 async def test_a_reply_clears_the_date_without_a_model():
     from nexus.handlers import reply_update
     task = await PgTasksRepo().create("", {"Задача": {"title": [{"text": {"content": "Полить цветы"}}]},
-                                           "Дедлайн": {"date": {"start": "2026-12-30T12:00:00+03:00"}},
-                                           "Напоминание": {"date": {"start": "2026-12-30T12:00:00+03:00"}}})
+                                           "Дедлайн": {"date": {"start": "2030-12-30T12:00:00+03:00"}},
+                                           "Напоминание": {"date": {"start": "2030-12-30T12:00:00+03:00"}},
+                                           "🪪 Пользователи": {"relation": [{"id": "u"}]}})
     message = SimpleNamespace(reply_to_message=SimpleNamespace(message_id=2), chat=SimpleNamespace(id=1), text="убери дату",
                               caption=None, from_user=SimpleNamespace(id=1), answer=AsyncMock(), react=AsyncMock())
     mapping = {"bot": "nexus", "page_type": "task", "page_id": task}

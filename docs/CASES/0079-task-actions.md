@@ -56,6 +56,10 @@ work have in common.
 
 - A move keeps the time of day unless a time is given; the jobs are set again after every change of a date or a title.
 - A new reminder in the past is refused in every entry.
+- Postponing a reminder («⏳ Отложить», the answer to «когда напомнить?», «напомни …») takes the deadline along; editing
+  the reminder field (the form, a field edit in words) does not.
+- A booking moved by the friend or the admin moves its task the same way, the reminder included.
+- A move that moved the meeting offers no «Отменить»: the friend is told already.
 - A moved deadline takes the reminder with it by the same delta, unless the request gives a reminder of its own. A
   reminder that would land in the past is not set, and the answer says so.
 - A dated task gets a reminder by itself only where the date was said in words (the bot, the agent). The app's form and

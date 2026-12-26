@@ -23,6 +23,10 @@ from __future__ import annotations
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from core.repos.pg_tasks_repo import Task
+from deeds_stub import actions_over_bot_repo  # noqa: F401
+
+pytestmark = pytest.mark.usefixtures("actions_over_bot_repo")
 
 
 def _msg(uid: int, text: str):
@@ -73,12 +77,12 @@ async def test_day_of_month_reminder_does_not_swap_day_and_hour():
     async def capture(pid, props):
         update_calls.append((pid, props))
 
-    correct_dt = "2026-08-20T18:00"
+    correct_dt = "2030-08-20T18:00"
 
     try:
         with patch.object(tasks, "_get_user_tz", AsyncMock(return_value=3)), \
              patch.object(tasks._repo, "set_props", AsyncMock(side_effect=capture)), \
-             patch.object(tasks._repo, "retrieve_page", AsyncMock(return_value=None)), \
+             patch.object(tasks._repo, "retrieve_page", AsyncMock(return_value=Task(id=page_id, title="почта"))), \
              patch.object(tasks, "_scheduler", None), \
              patch.object(tasks, "save_task_reminder", AsyncMock()) as save_mock, \
              patch.object(tasks, "ask_claude",
@@ -120,7 +124,7 @@ async def test_simple_hour_reminder_skips_haiku():
     try:
         with patch.object(tasks, "_get_user_tz", AsyncMock(return_value=3)), \
              patch.object(tasks._repo, "set_props", AsyncMock(side_effect=capture)), \
-             patch.object(tasks._repo, "retrieve_page", AsyncMock(return_value=None)), \
+             patch.object(tasks._repo, "retrieve_page", AsyncMock(return_value=Task(id=page_id, title="почта"))), \
              patch.object(tasks, "_scheduler", None), \
              patch.object(tasks, "save_task_reminder", AsyncMock()), \
              patch.object(tasks, "ask_claude", AsyncMock()) as ask_mock:
@@ -179,11 +183,12 @@ async def test_haiku_parse_reminder_dt_used_by_reschedule():
              patch.object(tasks, "ask_claude",
                           AsyncMock(return_value='{"reminder_time": "%s"}' % future_dt)), \
              patch.object(tasks, "_schedule_reminder", AsyncMock()) as sched, \
-             patch.object(tasks, "_update_notion_on_reschedule", AsyncMock()) as notion, \
-             patch.object(tasks, "react", AsyncMock()):
+             patch.object(tasks, "react", AsyncMock()), \
+             patch.object(tasks._repo, "retrieve_page", AsyncMock(return_value=Task(id="t-dom", title="почта"))), \
+             patch.object(tasks._repo, "set_props", AsyncMock()) as write:
             await tasks.handle_reschedule_reminder(msg)
 
         sched.assert_awaited_once()
-        notion.assert_awaited_once_with("t-dom", future_dt, 3)
+        assert future_dt in str(write.await_args_list)
     finally:
         tasks._pending_del(uid)

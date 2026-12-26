@@ -16,6 +16,9 @@ from nexus.handlers import tasks as T
 from core.repos.pg_tasks_repo import Task
 from nexus.handlers import tasks_edit
 from nexus.handlers import tasks_done
+from deeds_stub import actions_over_bot_repo  # noqa: F401
+
+pytestmark = pytest.mark.usefixtures("actions_over_bot_repo")
 
 TZ = 3
 _NOW = lambda: datetime.now(timezone(timedelta(hours=TZ)))  # noqa: E731
@@ -114,14 +117,14 @@ def _call(data):
 
 @pytest.mark.asyncio
 async def test_noremind_clears_reminder_and_keeps_deadline_ping():
-    task = Task(id="9", title="созвон", deadline="2030-01-01T17:00:00+03:00")
+    task = Task(id="9", title="созвон", deadline="2030-01-01T17:00:00+03:00", reminder="2030-01-01T16:00:00+03:00")
     c = _call("task_noremind_9")
-    repo = MagicMock(clear_reminder=AsyncMock(), retrieve_page=AsyncMock(return_value=task))
+    repo = MagicMock(set_props=AsyncMock(), retrieve_page=AsyncMock(return_value=task))
     with patch.object(tasks_edit, "_repo", repo), patch.object(tasks_done, "_repo", repo), patch.object(T, "_repo", repo), patch.object(T, "_get_user_tz", AsyncMock(return_value=TZ)), \
          patch.object(T, "_remove_task_jobs") as rm, \
          patch.object(T, "_schedule_deadline_check", AsyncMock()) as dl:
         await T.task_noremind(c)
-    repo.clear_reminder.assert_awaited_once_with("9")
+    repo.set_props.assert_awaited_once_with("9", {"Напоминание": {"date": None}})
     rm.assert_called_once_with("9")
     dl.assert_awaited_once()
     assert "Без напоминания" in c.message.edit_text.await_args.args[0]
@@ -187,7 +190,7 @@ async def test_reschedule_to_weekday_keeps_time_and_shifts_reminder_and_jobs():
     props = [c.args[1] for c in repo.set_props.await_args_list]
     assert any("Дедлайн" in p for p in props) and any("Напоминание" in p for p in props)
     assert "2030-01-09T17:00" in str(props[0]["Дедлайн"])          # время старое
-    assert "2030-01-09T16:00" in str(props[1]["Напоминание"])      # та же дельта
+    assert "2030-01-09T16:00" in str(props[0]["Напоминание"])      # та же дельта
     rm.assert_called_once_with("9")
     sr.assert_awaited_once()
     assert sr.await_args.args[2] == "2030-01-09T16:00"

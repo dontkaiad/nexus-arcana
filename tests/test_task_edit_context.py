@@ -19,9 +19,13 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from core.repos.pg_tasks_repo import Task
 
 from core.date_extract import merge_when, parse_when, strip_when_tokens
 from nexus.handlers import tasks_done
+from deeds_stub import actions_over_bot_repo  # noqa: F401
+
+pytestmark = pytest.mark.usefixtures("actions_over_bot_repo")
 
 TZ = 3
 NOW = datetime(2026, 11, 13, 12, 0, tzinfo=timezone(timedelta(hours=TZ)))
@@ -62,11 +66,9 @@ def tasks_mod(tmp_path):
         yield tasks
 
 
-def _page(reminder: str = "", deadline: str = "", all_day: bool = False, title: str = "купить корм"):
-    return SimpleNamespace(
-        title=title, reminder=reminder, deadline=deadline,
-        deadline_all_day=all_day, duration_min=None,
-    )
+def _page(reminder: str = "", deadline: str = "", all_day: bool = False, title: str = "купить корм",
+          task_id: str = "t1"):
+    return Task(id=task_id, title=title, reminder=reminder, deadline=deadline, deadline_all_day=all_day)
 
 
 # ── A: даты без времени, месяцы только точные ────────────────────────────────
@@ -172,7 +174,7 @@ async def test_C_second_edit_still_hits_same_task_and_month_is_current(tasks_mod
     uid = 900_003
     tasks_mod._last_task_set(uid, "t3")
     captured = []
-    with patch.object(tasks_mod._repo, "retrieve_page", AsyncMock(return_value=_page())), \
+    with patch.object(tasks_mod._repo, "retrieve_page", AsyncMock(return_value=_page(task_id="t3"))), \
          patch.object(tasks_mod._repo, "set_props", AsyncMock(side_effect=lambda p, pr: captured.append((p, pr)))):
         assert await tasks_mod.handle_last_task_clarify(_msg(uid, "дедлайн 27 ноября"), "дедлайн 27 ноября", uid)
         # раньше после первой правки last_task удалялся → вторая правка создавала новую задачу

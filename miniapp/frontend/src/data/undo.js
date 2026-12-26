@@ -17,9 +17,11 @@ async function takeBack(token) {
 }
 
 // a «done» that wrote the expense of the task's note says how much, next to the way back
-const said = (answer) => (answer?.expense
-  ? `Сделано · расход ${Math.round(answer.expense.amount).toLocaleString('ru-RU')} ₽`
-  : 'Сделано')
+// and a move that could not keep the reminder says so
+const said = (answer) => {
+  if (answer?.expense) return `Сделано · расход ${Math.round(answer.expense.amount).toLocaleString('ru-RU')} ₽`
+  return answer?.reminder_dropped ? 'Сделано · напоминание сняла: уже в прошлом' : 'Сделано'
+}
 
 onUndoable((token, answer) => notify(said(answer), () => takeBack(token), { label: 'Отменить', ms: 6000 }))
 

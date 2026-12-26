@@ -29,6 +29,11 @@ class HttpError extends Error {
     // 424: the server is alive, the module behind it (the Atelier) did not answer: the entry waits, the queue goes on
     this.held = status === 424
     this.permanent = status >= 400 && status < 500 && status !== 429 && !this.held
+    try {                          // a refusal with words of its own: {"detail": {"code", "message"}}
+      const { detail } = JSON.parse(bodyText)
+      this.code = detail?.code
+      this.said = detail?.message
+    } catch { /* not such a body */ }
   }
 }
 
@@ -82,6 +87,12 @@ async function _mutate(method, path, body, opts = {}) {
     if (answer?.undo) undoables.forEach((f) => f(answer.undo, answer))
     return answer
   } catch (e) {
+    // moving a task with a meeting: one question first; «no» changes nothing, neither the task nor the meeting
+    if (e.code === 'meeting' && !body?.meeting) {
+      if (window.confirm(e.said)) return _mutate(method, path, { ...body, meeting: true }, opts)
+      e.declined = true
+      throw e
+    }
     // a silent module (424): a tick of its step waits in the queue
     if ((isNetworkError(e) || (e.held && body?.item_id)) && eligible) {
       throw queue()

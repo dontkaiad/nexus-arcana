@@ -19,6 +19,9 @@ import pytest
 from nexus.handlers import tasks as T
 from core.repos.pg_tasks_repo import Task
 from nexus.handlers import tasks_edit
+from deeds_stub import actions_over_bot_repo  # noqa: F401
+
+pytestmark = pytest.mark.usefixtures("actions_over_bot_repo")
 
 TZ = 3
 UID = 880_001
@@ -70,7 +73,6 @@ async def _postpone(task, *, booking=None, new_rem=NEW_REM, fake_jobs=False):
     with patch.object(tasks_edit, "_repo", repo), patch.object(T, "_repo", repo), patch.object(T, "_get_user_tz", AsyncMock(return_value=TZ)), \
          patch.object(T, "_parse_relative_time", return_value=new_rem), \
          patch.object(T, "react", AsyncMock()), \
-         patch.object(T, "_update_notion_on_reschedule", AsyncMock()) as upd, \
          patch("core.booking.repo.get_booking_by_link", AsyncMock(return_value=booking)), \
          patch("core.booking.repo.reschedule_booking", rb), \
          patch.object(T, "_notify_friend_via_zarya", notify):
@@ -82,47 +84,44 @@ async def _postpone(task, *, booking=None, new_rem=NEW_REM, fake_jobs=False):
                  patch.object(T, "_schedule_deadline_check", AsyncMock()) as sd:
                 mocks.update(rm=rm, sr=sr, sd=sd)
                 await T.handle_reschedule_reminder(msg)
-    return msg, repo, upd, rb, notify, mocks
+    return msg, repo, rb, notify, mocks
 
 
 @pytest.mark.asyncio
 async def test_plus_one_hour_shifts_deadline_by_one_hour_once():
-    msg, repo, upd, rb, _, m = await _postpone(_task())
+    msg, repo, rb, _, m = await _postpone(_task())
     props = [c.args[1] for c in repo.set_props.await_args_list]
+    assert len(props) == 1                                          # одна запись на оба поля
     assert "2030-01-01T18:00" in str(props[0]["Дедлайн"])           # 17:00 + 1ч
-    assert "2030-01-01T17:00" in str(props[1]["Напоминание"])
-    assert len(props) == 2                                          # напоминание записано один раз
+    assert "2030-01-01T17:00" in str(props[0]["Напоминание"])
     m["sr"].assert_awaited_once()                                   # и не запланировано дважды
     assert m["sr"].await_args.args[2] == NEW_REM
     m["rm"].assert_called_once_with("9")
-    upd.assert_not_awaited()                                        # _update_notion_on_reschedule не конфликтует
     rb.assert_not_awaited()                                         # брони нет
     assert msg.answer.await_args.args[0] == LINE
 
 
 @pytest.mark.asyncio
 async def test_all_day_deadline_is_not_shifted():
-    msg, repo, upd, rb, _, m = await _postpone(_task(deadline="2030-01-01T00:00:00+03:00", deadline_all_day=True))
+    msg, repo, rb, _, m = await _postpone(_task(deadline="2030-01-01T00:00:00+03:00", deadline_all_day=True))
     assert not any("Дедлайн" in c.args[1] for c in repo.set_props.await_args_list)
     m["sr"].assert_awaited_once()
     assert m["sr"].await_args.args[2] == NEW_REM
-    upd.assert_awaited_once()                                       # остаётся только правило «позже даты дедлайна»
     rb.assert_not_awaited()
     assert msg.answer.await_args.args[0] == "✅ созвон: напомню 1 января 2030 в 17:00"
 
 
 @pytest.mark.asyncio
 async def test_no_old_reminder_leaves_deadline_alone():
-    msg, repo, upd, _, _, m = await _postpone(_task(reminder=""))
+    msg, repo, _, _, m = await _postpone(_task(reminder=""))
     assert not any("Дедлайн" in c.args[1] for c in repo.set_props.await_args_list)
     m["sr"].assert_awaited_once()
-    upd.assert_awaited_once()
     assert msg.answer.await_args.args[0] == "✅ созвон: напомню 1 января 2030 в 17:00"
 
 
 @pytest.mark.asyncio
 async def test_linked_booking_moves_with_deadline_and_friend_is_notified():
-    msg, _, upd, rb, notify, _ = await _postpone(_task(), booking=_booking())
+    msg, _, rb, notify, _ = await _postpone(_task(), booking=_booking())
     rb.assert_awaited_once()
     bid, start, end = rb.await_args.args
     assert bid == 5
@@ -133,7 +132,6 @@ async def test_linked_booking_moves_with_deadline_and_friend_is_notified():
     assert notify.await_args.kwargs == {"cancel_kb": True}
     out = msg.answer.await_args.args[0]
     assert out == LINE + " · 🗓 Бронь тоже перенесена" and "\n" not in out
-    upd.assert_not_awaited()
 
 
 @pytest.mark.asyncio
@@ -169,7 +167,7 @@ async def test_last_task_clarify_shifts_deadline_too():
         ok = await T.handle_last_task_clarify(msg, "напомни в 17:00", UID)
     assert ok is True
     props = [c.args[1] for c in repo.set_props.await_args_list]
-    assert "2030-01-01T18:00" in str(props[0]["Дедлайн"]) and "2030-01-01T17:00" in str(props[1]["Напоминание"])
+    assert "2030-01-01T18:00" in str(props[0]["Дедлайн"]) and "2030-01-01T17:00" in str(props[0]["Напоминание"])
     sr.assert_awaited_once()
     rm.assert_called_once_with("9")
     assert msg.answer.await_args.args[0] == LINE
@@ -201,15 +199,14 @@ async def test_fired_reminder_postpone_one_hour_shifts_deadline_and_stale_ping_i
     old = datetime(2029, 12, 31, tzinfo=timezone.utc)
     sched.add_job(lambda: None, "date", run_date=old, id="deadline_9")          # пинг по старому дедлайну (17:00)
     with patch.object(T, "_scheduler", sched), patch.object(T, "_bot", MagicMock()):
-        msg, repo, upd, rb, _, _ = await _postpone(_after_fire(task), fake_jobs=True)
+        msg, repo, rb, _, _ = await _postpone(_after_fire(task), fake_jobs=True)
     props = [c.args[1] for c in repo.set_props.await_args_list]
     assert "2030-01-01T18:00" in str(props[0]["Дедлайн"])                         # 17:00 + 1ч
-    assert "2030-01-01T17:00" in str(props[1]["Напоминание"])
+    assert "2030-01-01T17:00" in str(props[0]["Напоминание"])
     assert msg.answer.await_args.args[0] == LINE
     assert sched.get_job("deadline_9") is None
     job = sched.get_job("reminder_9")
     assert job is not None and job.trigger.run_date == datetime(2030, 1, 1, 14, tzinfo=timezone.utc)
-    upd.assert_not_awaited()
     from core.task_reminder_msg import get_fired_reminder
     assert await get_fired_reminder("9") is None                                  # использована
 
@@ -218,7 +215,7 @@ async def test_fired_reminder_postpone_one_hour_shifts_deadline_and_stale_ping_i
 async def test_fired_reminder_postpone_moves_linked_booking_and_notifies_friend():
     task = _task()
     await _fire(task)
-    msg, _, _, rb, notify, _ = await _postpone(_after_fire(task), booking=_booking())
+    msg, _, rb, notify, _ = await _postpone(_after_fire(task), booking=_booking())
     rb.assert_awaited_once()
     assert rb.await_args.args[1] == datetime(2030, 1, 1, 15, tzinfo=timezone.utc)   # 18:00 МСК
     notify.assert_awaited_once()
@@ -230,7 +227,7 @@ async def test_fired_reminder_postpone_is_measured_from_the_fired_time_not_from_
     """Отложила не сразу: дельта — от времени сработавшего напоминания (зазор напоминание→дедлайн сохраняется)."""
     task = _task()
     await _fire(task)
-    msg, repo, _, _, _, _ = await _postpone(_after_fire(task), new_rem="2030-01-01T18:30")   # 16:00 → 18:30 = +2ч30
+    msg, repo, _, _, _ = await _postpone(_after_fire(task), new_rem="2030-01-01T18:30")   # 16:00 → 18:30 = +2ч30
     assert "2030-01-01T19:30" in str(repo.set_props.await_args_list[0].args[1]["Дедлайн"])   # 17:00 + 2ч30
     assert msg.answer.await_args.args[0] == "✅ созвон: напомню 1 января 2030 в 18:30, дедлайн 1 января 2030 в 19:30"
 
@@ -239,9 +236,8 @@ async def test_fired_reminder_postpone_is_measured_from_the_fired_time_not_from_
 async def test_fired_all_day_deadline_is_still_not_shifted():
     task = _task(deadline="2030-01-01T00:00:00+03:00", deadline_all_day=True)
     await _fire(task)
-    msg, repo, upd, _, _, m = await _postpone(_after_fire(task))
+    msg, repo, _, _, m = await _postpone(_after_fire(task))
     assert not any("Дедлайн" in c.args[1] for c in repo.set_props.await_args_list)
-    upd.assert_awaited_once()
     assert msg.answer.await_args.args[0] == "✅ созвон: напомню 1 января 2030 в 17:00"
 
 
@@ -249,7 +245,7 @@ async def test_fired_all_day_deadline_is_still_not_shifted():
 async def test_live_reminder_in_pg_beats_the_fired_record():
     """Напоминание поставили заново после срабатывания — дельта от живого, а не от старого сработавшего."""
     await _fire(_task(reminder="2030-01-01T10:00:00+03:00"))                      # сработало в 10:00
-    _, repo, _, _, _, _ = await _postpone(_task())                                # в PG живое 16:00
+    _, repo, _, _, _ = await _postpone(_task())                                # в PG живое 16:00
     assert "2030-01-01T18:00" in str(repo.set_props.await_args_list[0].args[1]["Дедлайн"])   # +1ч от 16:00
 
 
@@ -269,7 +265,7 @@ async def test_deadline_ping_drops_the_fired_record():
     assert await get_fired_reminder("9") == FIRED_ISO                             # плашка напоминания запись не трогает
     await ad.after_sent("9", deadline_plaque, "созвон")
     assert await get_fired_reminder("9") is None
-    _, repo, upd, _, _, _ = await _postpone(_after_fire(task))                    # без записи — дедлайн не двигаем
+    _, repo, _, _, _ = await _postpone(_after_fire(task))                    # без записи — дедлайн не двигаем
     assert not any("Дедлайн" in c.args[1] for c in repo.set_props.await_args_list)
 
 

@@ -26,7 +26,7 @@ export function TaskSheet({ s, task, onClose, onClosed, hideChecklist }) {
       if ((label === "done" || label === "cancel") && task.id) onClosed?.(task.id);
       onClose();
     } catch (e) {
-      notify(`Не получилось: ${e.message}`);
+      if (!e.declined) notify(e.said || `Не получилось: ${e.message}`);
     } finally {
       setBusy(null);
     }
