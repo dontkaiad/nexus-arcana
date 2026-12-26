@@ -7,10 +7,12 @@ The wardrobe and care live in a service of their own (dontkaiad/heylark-atelier)
 over the module API and reads none of these tables. The data was copied there before the switch.
 
 There is no downgrade in code: the rows cannot be rebuilt. To go back, restore the dump of exactly these tables that was
-taken before the drop and stamp the previous revision:
+taken before the drop:
 
     pg_restore -d <database> --no-owner --single-transaction <dump>
-    alembic stamp e5a7c9d1f3b4
+
+That alone brings the data back. Only if this revision is also reverted from the code, tell alembic where it is
+(`--purge`, because it no longer knows the revision it finds): `alembic stamp --purge e5a7c9d1f3b4`.
 """
 from typing import Sequence, Union
 
