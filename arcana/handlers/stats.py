@@ -151,9 +151,9 @@ async def handle_verify(
 
             ritual_list = []
             if client_name:
-                client = await _clients_repo.find(client_name)
+                client = await _clients_repo.find(client_name, user_id)
                 if client:
-                    ritual_list = await _rituals_repo.list_by_client(client.id)
+                    ritual_list = await _rituals_repo.list_by_client(client.id, user_id)
             if not ritual_list:
                 ritual_list = await _rituals_repo.list_all(user_id=user_id)
 
@@ -198,7 +198,7 @@ async def handle_verify(
 
         session_list = []
         if client_name:
-            client = await _clients_repo.find(client_name)
+            client = await _clients_repo.find(client_name, user_id)
             if client:
                 session_list = await _sessions_repo.list_all(user_id=user_id)
                 session_list = [s for s in session_list if s.client_id == client.id]

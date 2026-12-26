@@ -389,6 +389,7 @@ class PgRitualsRepo:
         stmt = (
             _select_rituals()
             .where(rituals.c.client_id == cid_int)
+            .where(rituals.c.user_id == require_owner(user_id))
             .where(rituals.c.archived == False)  # noqa: E712
         )
         with get_engine().connect() as conn:
@@ -511,7 +512,7 @@ class PgRitualsRepo:
     async def list_by_client(
         self,
         client_id: str,
-        user_id: str = "",
+        user_id: str,
     ) -> List[Ritual]:
         return await asyncio.to_thread(
             self._list_by_client_sync, client_id, user_id

@@ -74,7 +74,7 @@ class TestArcanaFindOrCreate:
         try:
             from core.client_resolve import client_find
 
-            await client_find("Анна")
+            await client_find("Анна", user_id="u-test")
         except ImportError:
             pytest.skip("client_find не найден")
 

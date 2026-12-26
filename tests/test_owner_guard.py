@@ -62,13 +62,11 @@ def unscoped() -> set[str]:
 
 
 KNOWN_UNSCOPED: set[str] = {
-    "arcana/repos/pg_clients_repo.py:_find_sync",
     "arcana/repos/pg_clients_repo.py:_get_object_photos_sync",
     "arcana/repos/pg_clients_repo.py:_select_clients_full",
     "arcana/repos/pg_grimoire_repo.py:_select_grimoire",
     "arcana/repos/pg_rituals_repo.py:_select_rituals",
     "arcana/repos/pg_sessions_repo.py:_get_mode_category_for_client_sync",
-    "arcana/repos/pg_sessions_repo.py:_recent_areas_for_subject_sync",
     "arcana/repos/pg_sessions_repo.py:_set_props_sync",
     "arcana/repos/pg_works_repo.py:_release_auto_slot",
     "arcana/repos/pg_works_repo.py:_select_works",

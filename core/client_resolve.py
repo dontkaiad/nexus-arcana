@@ -58,7 +58,7 @@ async def find_or_create_client(
     type_code = _type_map.get(default_type or CLIENT_TYPE_PAID, "paid")
     try:
         repo = _PGC()
-        existing = await repo.find(name)
+        existing = await repo.find(name, user_id)
         if existing:
             return existing.id, False
         pg_id = await repo.create(
@@ -83,7 +83,7 @@ async def client_find(name: str, user_id: str = "") -> Optional[dict]:
     """PG-backed поиск клиента по имени. Возвращает {'id': str, 'name': str} или None."""
     try:
         from arcana.repos.pg_clients_repo import PgClientsRepo
-        client = await PgClientsRepo().find(name)
+        client = await PgClientsRepo().find(name, user_id)
         if client is None:
             return None
         return {"id": client.id, "name": client.name}

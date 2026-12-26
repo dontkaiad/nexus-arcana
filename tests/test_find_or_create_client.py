@@ -16,11 +16,11 @@ async def test_find_existing_returns_id_not_created():
     from arcana.repos.clients_repo import Client
 
     fake = Client(id="c-1", name="Нюша", contact="", request="", notes="", since="")
-    with patch("arcana.repos.pg_clients_repo.PgClientsRepo.find",
-               AsyncMock(return_value=fake)):
+    with patch("arcana.repos.pg_clients_repo.PgClientsRepo.find", autospec=True, return_value=fake) as find_mock:
         cid, created = await nc.find_or_create_client(
             "Нюша", user_id="u",
         )
+    assert find_mock.await_args.args[1:] == ("Нюша", "u")
     assert cid == "c-1"
     assert created is False
 
@@ -29,8 +29,7 @@ async def test_find_existing_returns_id_not_created():
 async def test_find_missing_creates_with_default_paid():
     from core import client_resolve as nc
 
-    with patch("arcana.repos.pg_clients_repo.PgClientsRepo.find",
-               AsyncMock(return_value=None)), \
+    with patch("arcana.repos.pg_clients_repo.PgClientsRepo.find", autospec=True, return_value=None), \
          patch("arcana.repos.pg_clients_repo.PgClientsRepo.create",
                AsyncMock(return_value=99)) as create_mock:
         cid, created = await nc.find_or_create_client(
@@ -46,8 +45,7 @@ async def test_find_missing_creates_with_default_paid():
 async def test_create_failure_returns_none_gracefully():
     from core import client_resolve as nc
 
-    with patch("arcana.repos.pg_clients_repo.PgClientsRepo.find",
-               AsyncMock(return_value=None)), \
+    with patch("arcana.repos.pg_clients_repo.PgClientsRepo.find", autospec=True, return_value=None), \
          patch("arcana.repos.pg_clients_repo.PgClientsRepo.create",
                AsyncMock(side_effect=Exception("pg error"))):
         cid, created = await nc.find_or_create_client(

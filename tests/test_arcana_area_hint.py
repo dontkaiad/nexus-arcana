@@ -20,7 +20,7 @@ from __future__ import annotations
 import json
 from contextlib import ExitStack
 from datetime import timezone, timedelta
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import ANY, AsyncMock, MagicMock, patch
 
 import pytest
 
@@ -45,7 +45,7 @@ async def test_no_history_returns_default_without_llm_call():
     repo.recent_areas_for_subject = AsyncMock(return_value=[])
     with patch.object(sessions, "_repo", repo), \
          patch.object(sessions, "ask_claude", ask):
-        area = await _reclassify_area_with_subject_hint("диагностика", 42)
+        area = await _reclassify_area_with_subject_hint("диагностика", 42, "u")
 
     assert area == AREA_DEFAULT
     ask.assert_not_awaited()
@@ -58,7 +58,7 @@ async def test_history_present_passes_hint_and_uses_result():
     ask = AsyncMock(return_value=json.dumps({"area": "Отношения"}))
     with patch.object(sessions, "_repo", repo), \
          patch.object(sessions, "ask_claude", ask):
-        area = await _reclassify_area_with_subject_hint("диагностика ситуации", 42)
+        area = await _reclassify_area_with_subject_hint("диагностика ситуации", 42, "u")
 
     assert area == "Отношения"
     ask.assert_awaited_once()
@@ -76,7 +76,7 @@ async def test_llm_failure_falls_back_to_default():
     ask = AsyncMock(side_effect=RuntimeError("boom"))
     with patch.object(sessions, "_repo", repo), \
          patch.object(sessions, "ask_claude", ask):
-        area = await _reclassify_area_with_subject_hint("диагностика", 42)
+        area = await _reclassify_area_with_subject_hint("диагностика", 42, "u")
 
     assert area == AREA_DEFAULT
 
@@ -88,7 +88,7 @@ async def test_llm_returns_null_falls_back_to_default():
     ask = AsyncMock(return_value=json.dumps({"area": None}))
     with patch.object(sessions, "_repo", repo), \
          patch.object(sessions, "ask_claude", ask):
-        area = await _reclassify_area_with_subject_hint("что-то неясное", 42)
+        area = await _reclassify_area_with_subject_hint("что-то неясное", 42, "u")
 
     assert area == AREA_DEFAULT
 
@@ -165,7 +165,7 @@ async def test_null_area_with_known_subject_uses_hint():
             forced_client_id=None, forced_is_personal=True,
         )
 
-    repo.recent_areas_for_subject.assert_awaited_once_with(42, limit=3)
+    repo.recent_areas_for_subject.assert_awaited_once_with(42, ANY, limit=3)
     _, kwargs = repo.add.await_args
     assert kwargs["area"] == "Отношения"
 
