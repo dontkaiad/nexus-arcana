@@ -13,7 +13,7 @@ import anthropic
 from heylark_kit.llm import (MAX_ATTEMPTS, REQUEST_TIMEOUT, _first_text, apply_model_params, backoff_delay, cacheable_system,
                              is_gen5, retry_transient)
 
-from core import llm_health, llm_usage, models
+from core import llm_fallback, llm_health, llm_openai, llm_usage, models
 from core.config import config
 
 logger = logging.getLogger(__name__)
@@ -110,6 +110,28 @@ async def ask_claude(
     if timeout:                                    # долгие разовые вызовы (сведение памяти пакетами)
         kwargs["timeout"] = timeout
 
+    backup = llm_fallback.backup_for(role)
+
+    async def from_backup(reason: Optional[str] = None):
+        reply = await backup.turn(kwargs["messages"], system, None, max_tokens=max_tokens, force=False,
+                                  label=log_label, temperature=temperature)
+        llm_fallback.used_backup(backup, reason, used_model)
+        if usage_out is not None:
+            usage_out.update(reply.usage)
+            if reply.stop_reason == "max_tokens":
+                usage_out["truncated"] = 1
+        return next((b["text"] for b in reply.blocks if b["type"] == "text"), "")
+
+    if backup and llm_fallback.skip_claude():
+        try:
+            return await from_backup()
+        except llm_openai.Failed as e:
+            if llm_fallback.mode() == llm_fallback.OPENAI or llm_fallback.on_backup():
+                if strict:
+                    raise LLMUnavailable(e.kind, e.status, "backup") from None
+                return ""
+            backup = None                           # the backup failed too: Claude is tried after all
+
     t0 = time.monotonic()
     try:
         resp = await _create_message(**kwargs)
@@ -120,13 +142,20 @@ async def ask_claude(
                 usage_out["truncated"] = 1          # ответ оборван лимитом: вызывающий решает, годится ли он
         llm_usage.record(log_label, used_model, nums, int((time.monotonic() - t0) * 1000), True, cache_ttl, thinking)
         llm_health.on_ok()
+        llm_fallback.claude_ok(used_model)
         return _first_text(resp)
     except anthropic.APIError as e:
         # одна строка: код и тип, без текста ошибки (в нём может быть URL/тело запроса)
         logger.error("Claude API error: status=%s type=%s kind=%s",
                      getattr(e, "status_code", None), type(e).__name__, llm_health.classify_error(e) or "api")
-        llm_health.on_error(e)
         llm_usage.record(log_label, used_model, {}, int((time.monotonic() - t0) * 1000), False, cache_ttl, thinking)
+        reason = llm_fallback.switch_reason(e)
+        if backup and reason and llm_fallback.may_switch():
+            try:
+                return await from_backup(reason)
+            except llm_openai.Failed:
+                pass                                # neither answered: as without a backup
+        llm_health.on_error(e)
         if strict:
             raise LLMUnavailable(llm_health.classify_error(e) or "api",
                                  getattr(e, "status_code", None), type(e).__name__) from None
@@ -165,19 +194,41 @@ async def ask_tools(messages: List[Dict], system: str, tools: List[Dict], *, rol
                     "tool_choice": {"type": "any" if forces_tool_choice(model) else "auto"}}
     apply_model_params(kwargs, model, None, thinking)
     log_label = f"{role}:{label or llm_usage.caller_label()}"
+    backup = llm_fallback.backup_for(role)
+
+    async def from_backup(reason: Optional[str] = None) -> ToolReply:
+        reply = await backup.turn(messages, system, tools, max_tokens=max_tokens, force=forces_tool_choice(model),
+                                  label=log_label)
+        llm_fallback.used_backup(backup, reason, model)
+        return ToolReply(reply.blocks, reply.stop_reason, reply.usage, reply.model)
+
+    if backup and llm_fallback.skip_claude():
+        try:
+            return await from_backup()
+        except llm_openai.Failed as e:
+            if llm_fallback.mode() == llm_fallback.OPENAI or llm_fallback.on_backup():
+                raise LLMUnavailable(e.kind, e.status, "backup") from None
+            backup = None                           # the backup failed too: Claude is tried after all
     t0 = time.monotonic()
     try:
         resp = await _create_message(**kwargs)
     except anthropic.APIError as e:
         logger.error("Claude API error: status=%s type=%s kind=%s",
                      getattr(e, "status_code", None), type(e).__name__, llm_health.classify_error(e) or "api")
-        llm_health.on_error(e)
         llm_usage.record(log_label, model, {}, int((time.monotonic() - t0) * 1000), False, cache_ttl, thinking)
+        reason = llm_fallback.switch_reason(e)
+        if backup and reason and llm_fallback.may_switch():
+            try:
+                return await from_backup(reason)
+            except llm_openai.Failed:
+                pass                                # neither answered: as without a backup
+        llm_health.on_error(e)
         raise LLMUnavailable(llm_health.classify_error(e) or "api",
                              getattr(e, "status_code", None), type(e).__name__) from None
     nums = llm_usage.usage_numbers(resp)
     llm_usage.record(log_label, model, nums, int((time.monotonic() - t0) * 1000), True, cache_ttl, thinking)
     llm_health.on_ok()
+    llm_fallback.claude_ok(model)
     blocks = [b.model_dump(exclude_none=True, warnings=False) for b in (resp.content or [])]
     return ToolReply(blocks, resp.stop_reason or "", nums, model)
 

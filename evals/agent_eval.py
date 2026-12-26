@@ -25,6 +25,7 @@ from nexus.agent import brain, live, look, tools
 from nexus.repos.pg_inbox_repo import Part, Thought
 
 HAIKU, SONNET = "claude-haiku-5-5", "claude-sonnet-5-5"
+BACKUP = "gpt-6-luna"                   # the backup provider (ADR-0078); --model gpt-6-luna runs the cases on it
 WRITES = {"add_task": "task", "add_to_list": "buy", "remember": "fact"}
 CALLS_OF_AN_ANSWER, OUTPUT_PER_CALL, ADDED_PER_CALL = 3, 150, 1200      # assumptions of the estimate, not measurements
 
@@ -266,8 +267,8 @@ def main(argv=None) -> int:
         picked = [c for c in picked if c["id"] in a.ids.split(",")]
     month = datetime.now(timezone.utc).strftime("%Y-%m")
     if not a.run:
-        for model in (HAIKU, SONNET):
-            first = asyncio.run(counted_first(model, picked)) if a.price else [rough_first(c) for c in picked]
+        for model in (HAIKU, SONNET, BACKUP):
+            first = asyncio.run(counted_first(model, picked)) if a.price and model != BACKUP else [rough_first(c) for c in picked]
             print(f"{model}: {len(picked)} cases, first request {min(first)}–{max(first)} tokens, "
                   f"a run about ${estimate(first, [c['want'] for c in picked], model)}")
         print("no paid call was made; a run needs --run, --ceiling and --month-spent")
@@ -279,8 +280,12 @@ def main(argv=None) -> int:
     if before + a.ceiling > month_cap():
         print(f"not started: ${before:.2f} spent this month, the ceiling of this run would pass ${month_cap():.0f}")
         return 2
-    os.environ["MODEL_AGENT"], os.environ["LLM_USAGE_LOG"] = a.model, "0"
-    assert models.model_for(brain.ROLE) == a.model
+    os.environ["LLM_USAGE_LOG"] = "0"
+    if a.model.startswith("gpt-"):
+        os.environ["LLM_PROVIDER"], os.environ["MODEL_OPENAI"] = "openai", a.model
+    else:
+        os.environ["LLM_PROVIDER"], os.environ["MODEL_AGENT"] = "claude", a.model
+        assert models.model_for(brain.ROLE) == a.model
     res = asyncio.run(run(picked, ceiling=a.ceiling))
     mine = add_local_spend(month, res["spent_usd"])
     if a.dump:

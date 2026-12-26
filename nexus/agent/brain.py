@@ -7,7 +7,7 @@ import re
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Sequence
 
-from core import claude_client, module_map
+from core import claude_client, llm_fallback, module_map
 from core.link_preview import find_urls
 from core.llm_prices import cost
 from core.verb_tense import things
@@ -153,7 +153,18 @@ def _is_last(calls_made: int, spent: int, next_in: int) -> bool:
 
 async def plan(user_id: str, thought: Any, *, tz_offset: int = 3, rules: Sequence[str] = (),
                asked: bool = False, said_at: Optional[datetime] = None) -> Dict[str, Any]:
-    """→ what the agent would do with the thought: {status, actions, looked, calls, in_tokens, out_tokens, cost_usd, model}."""
+    """→ what the agent would do with the thought: {status, actions, looked, calls, in_tokens, out_tokens, cost_usd, model}.
+    Nothing is written here, so the provider may change between two calls (ADR-0078)."""
+    with llm_fallback.allowed() as area:
+        if any(part.is_foreign for part in thought.parts):
+            llm_fallback.keep_home()                      # a forwarded message may be a client's
+        out = await _plan(user_id, thought, tz_offset=tz_offset, rules=rules, asked=asked, said_at=said_at)
+        out.update({key: True for key, on in (("claude_only", area.home_only), ("backup", area.on_backup)) if on})
+    return out
+
+
+async def _plan(user_id: str, thought: Any, *, tz_offset: int, rules: Sequence[str], asked: bool,
+                said_at: Optional[datetime]) -> Dict[str, Any]:
     out: Dict[str, Any] = {"mode": "plan", "status": "", "actions": [], "looked": [], "calls": 0, "in_tokens": 0,
                            "out_tokens": 0, "cost_usd": 0.0}
     system = f"{SYSTEM}\n\n{module_map.render()}{rules_block(rules, thought.text)}"

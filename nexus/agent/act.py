@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from html import escape
 from typing import Any, Dict, List, Optional, Tuple
 
-from core import list_manager, llm_budget, mcp_lists, mcp_memory, mcp_tasks, models, task_create
+from core import list_manager, llm_budget, llm_fallback, mcp_lists, mcp_memory, mcp_tasks, models, task_create
 from core.classifier import _haiku_task_category
 from core.date_extract import apply_daypart, parse_when
 from core.lists_parser import parse_buy_text
@@ -43,6 +44,18 @@ class Ctx:
     heard: str = ""                # her answer to the question: her words too
     said_at: Optional[datetime] = None   # when a thought kept for later was said: «завтра» is counted from then
     categories: Dict[str, str] = field(default_factory=dict)      # of the purchases that have no history
+    claude_only: bool = False      # the thought saw a client's data or holds a forwarded message (ADR-0078)
+    backup: bool = False           # it was planned on the backup provider
+    written: bool = False
+
+
+@contextmanager
+def _small_call(ctx: Ctx):
+    """The area of one category call, the only calls of the writing that may go to the backup: whatever else a write asks a
+    model (the repeats of Memory read old facts) stays on Claude."""
+    with llm_fallback.allowed(home_only=ctx.claude_only, on_backup=ctx.backup) as area:
+        area.written = ctx.written
+        yield
 
 
 def _title(raw: str) -> str:
@@ -50,6 +63,7 @@ def _title(raw: str) -> str:
 
 
 async def _wrote(ctx: Ctx, kind: str, ref: Any, label: str) -> None:
+    ctx.written = True                  # from here on the thought does not change its provider
     await agent_repo.add_write(ctx.user_id, ctx.thought_id, kind, str(ref), label[:TITLE_MAX])
 
 
@@ -92,7 +106,8 @@ async def add_task(ctx: Ctx, args: Dict[str, Any]) -> str:
         at = apply_daypart(remind_words, remind["time"]) or ALL_DAY_REMINDER
         reminder = datetime(day.year, day.month, day.day, int(at[:2]), int(at[3:]))
         d = d or day
-    category = await _haiku_task_category(title)
+    with _small_call(ctx):
+        category = await _haiku_task_category(title)
     task_id = await task_create.create(PgTasksRepo(), ctx.user_id, title=title, priority=PRIORITY, category=category,
                                        d=d, hhmm=hhmm, reminder=reminder, tz_offset=ctx.tz_offset)
     if not task_id:
@@ -136,8 +151,9 @@ async def new_categories(ctx: Ctx, actions: list) -> None:
             return
         asked = list(names.values())
         hints = await list_manager.search_memory_categories(asked, ctx.user_id)
-        got = await parse_buy_text("\n".join(asked), bot_hint="☀️ Nexus", memory_cats=hints,
-                                   model=models.model_for("agent"), label="agent:category")
+        with _small_call(ctx):
+            got = await parse_buy_text("\n".join(asked), bot_hint="☀️ Nexus", memory_cats=hints,
+                                       model=models.model_for("agent"), label="agent:category")
         by_name = {i["name"].casefold(): i.get("category") for i in got}
         in_order = [i.get("category") for i in got] if len(got) == len(asked) else [None] * len(asked)
         for key, placed in zip(names, in_order):
