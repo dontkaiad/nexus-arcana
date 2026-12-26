@@ -247,7 +247,8 @@ async def work(msg, user_id: str, thought, held: List[tuple]) -> None:
                         question=("Что это?", list(LINK_ANSWERS)), result={"mode": "live", "closed_link": True})
             return
     rules = [r["text"] for r in await agent_repo.list_rules(user_id)]
-    result = await brain.plan(user_id, thought, tz_offset=ctx.tz_offset, rules=rules)
+    ctx.said_at = thought.parts[0].sent_at          # «завтра» of a voice message read later is counted from when it was said
+    result = await brain.plan(user_id, thought, tz_offset=ctx.tz_offset, rules=rules, said_at=ctx.said_at)
     await _finish(msg, user_id, thought, ctx, result, held)
 
 

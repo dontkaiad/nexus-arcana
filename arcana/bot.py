@@ -112,6 +112,7 @@ def create_dp_and_bot():
     @dp.message(F.voice | F.audio)
     async def handle_voice(msg: Message, user_id: str = "") -> None:
         """Голосовое → Whisper → текст → base router."""
+        from core import voice, voice_kept
         from core.voice import transcribe
 
         if msg.voice:
@@ -127,14 +128,31 @@ def create_dp_and_bot():
         except Exception:
             pass
 
-        text = await transcribe(content, seconds=(msg.voice or msg.audio).duration or 0)
+        seconds = (msg.voice or msg.audio).duration or 0
+        try:
+            text = await transcribe(content, seconds=seconds)
+        except voice.Failed:
+            kept = voice_kept.keep(msg, content, user_id=user_id, seconds=seconds)
+            await msg.answer("🎤 Не распознала, голосовое сохранила. Разберу сама, повторять не нужно." if kept
+                             else "🎤 Не распознала и сохранить не смогла. Пришли ещё раз позже.")
+            return
         if text is None:
             await msg.answer("🎤 Голосовые не настроены (OPENAI_API_KEY).")
             return
         if not text:
             await msg.answer("🎤 Не удалось распознать голосовое.")
             return
+        await _voice_words(msg, text, user_id)
 
+    async def _kept_voice(msg: Message, text: str, user_id: str) -> None:
+        """A recording read later (core/voice_kept)."""
+        await msg.reply("🎤 Распознала это голосовое:")
+        await _voice_words(msg, text, user_id, late=True)
+
+    dp["kept_voice"] = _kept_voice
+
+    async def _voice_words(msg: Message, text: str, user_id: str, *, late: bool = False) -> None:
+        """What is done with the words. `late`: the questions that are waiting now are not answered with an old message."""
         # Длинное голосовое → длинная расшифровка: режем на чанки <4096,
         # иначе TelegramBadRequest «message is too long» (uncaught). Эхо —
         # plain text: единый <i>…</i> не пережил бы разбиение (битый тег в
@@ -189,6 +207,11 @@ def create_dp_and_bot():
             )
         except Exception as e:
             logger.warning("voice normalize_text failed (use raw): %s", e)
+
+        if late:
+            from arcana.handlers.base import route_message
+            await route_message(msg, user_id=user_id, _text=text, _raw=_raw_transcript)
+            return
 
         # Lists pending
         from arcana.handlers.lists import handle_list_pending
@@ -423,6 +446,20 @@ async def main():
             CronTrigger(day=1, hour=12, minute=0),
             id="arcana_monthly_reminder",
             replace_existing=True,
+        )
+        # Голосовые, что не распознались сразу (#644)
+        from apscheduler.triggers.interval import IntervalTrigger
+        from core import voice_kept
+        scheduler.add_job(
+            voice_kept.retry,
+            args=[bot, dp["kept_voice"]],
+            kwargs={"expired": "🎤 Это голосовое так и не распознала за двое суток, запись удалила.",
+                    "unheard": "🎤 В этом голосовом ничего не расслышала."},
+            trigger=IntervalTrigger(seconds=voice_kept.EVERY_SEC),
+            id="voice_retry",
+            replace_existing=True,
+            max_instances=1,
+            coalesce=True,
         )
         scheduler.start()
         logger.info("APScheduler started — arcana monthly reminder active")

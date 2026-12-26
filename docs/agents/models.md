@@ -30,6 +30,8 @@ Any **new** LLM call (any provider) goes through this wrapper or repeats its pat
 `core/claude_client.py` is a bug. Guard: `tests/test_llm_retry.py`.
 
 Voice messages are enabled in both bots: OpenAI Whisper through `core/voice.py` (needs `OPENAI_API_KEY`).
+`transcribe` returns `None` only when the key is missing and raises `Failed` when the words cannot be had now: the bot
+then keeps the recording in `data/voice_kept/` for at most 48 hours and reads it later (`core/voice_kept.py`).
 
 - ❌ Sonnet where Haiku does it; a model name in code instead of a role.
 

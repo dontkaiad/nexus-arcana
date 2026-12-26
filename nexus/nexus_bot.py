@@ -1078,6 +1078,7 @@ async def process_text(msg: Message, text: str, user_id: str = "", *, agent: boo
 async def handle_voice(msg: Message, user_id: str = "") -> None:
     """Голосовое → Whisper → текст → pipeline."""
     from nexus.handlers.utils import react
+    from core import voice, voice_kept
     from core.voice import transcribe
 
     if msg.voice:
@@ -1086,17 +1087,26 @@ async def handle_voice(msg: Message, user_id: str = "") -> None:
         file = await msg.bot.get_file(msg.audio.file_id)
 
     held = inbox.take(msg, user_id, "voice")
-    text = None
+    text, failed, seconds = None, False, 0
     try:
         file_io = await msg.bot.download_file(file.file_path)
         content = file_io.read()
 
         await react(msg, "👀")
 
-        text = await transcribe(content, seconds=(msg.voice or msg.audio).duration or 0)
+        seconds = (msg.voice or msg.audio).duration or 0
+        try:
+            text = await transcribe(content, seconds=seconds)
+        except voice.Failed:
+            failed = True
     finally:
         if held:                      # no words, whatever the reason: the place in the inbox is given back
             held.fill(text)
+    if failed:
+        kept = voice_kept.keep(msg, content, user_id=user_id, seconds=seconds)
+        await msg.answer("🎤 Не распознал, голосовое сохранил. Разберу сам, повторять не нужно." if kept
+                         else "🎤 Не распознал и сохранить не смог. Пришли ещё раз позже.")
+        return
     if text is None:
         await msg.answer("🎤 Голосовые не настроены (OPENAI_API_KEY).")
         return
@@ -1623,6 +1633,24 @@ async def handle_unauthorized(msg: Message) -> None:
     )
 
 
+async def _kept_voice(msg: Message, words: str, user_id: str) -> None:
+    """A recording read later (core/voice_kept). The questions that were waiting then are not answered with it now."""
+    from core.tg_send import send_long
+    held = inbox.take(msg, user_id, "voice")
+    if held:
+        held.fill(words)
+    await msg.reply("🎤 Распознал это голосовое:")
+    await send_long(msg, f"«{words}»")
+    await process_text(msg, words, user_id)
+
+
+async def retry_kept_voice(bot_: Bot) -> None:
+    from core import voice_kept
+    await voice_kept.retry(bot_, _kept_voice,
+                           expired="🎤 Это голосовое так и не распознал за двое суток, запись удалил.",
+                           unheard="🎤 В этом голосовом ничего не расслышал.")
+
+
 async def _agent_old_path(msg: Message, text: str, user_id: str) -> None:
     await process_text(msg, text, user_id, agent=False)
 
@@ -1687,6 +1715,18 @@ async def main() -> None:
     if nexus_scheduler:
         # Расход на модели за месяц: одно предупреждение, когда дошёл до порога (#552)
         from core.llm_budget import check_and_warn
+        # Голосовые, что не распознались сразу (#644)
+        from apscheduler.triggers.interval import IntervalTrigger
+        from core import voice_kept
+        nexus_scheduler.add_job(
+            retry_kept_voice,
+            args=[bot],
+            trigger=IntervalTrigger(seconds=voice_kept.EVERY_SEC),
+            id="voice_retry",
+            replace_existing=True,
+            max_instances=1,
+            coalesce=True,
+        )
         nexus_scheduler.add_job(
             check_and_warn,
             trigger=CronTrigger(minute=20),

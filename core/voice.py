@@ -19,6 +19,14 @@ REQUEST_TIMEOUT = aiohttp.ClientTimeout(total=60)
 MODEL = "whisper-1"
 
 
+class Failed(Exception):
+    """The words could not be had now (outage, limit, key or money): the recording is worth keeping."""
+
+
+# the recording itself is at fault: another try would end the same way
+_BAD_RECORDING = (400, 413, 415)
+
+
 def _form_data(file_bytes: bytes, filename: str) -> aiohttp.FormData:
     # FormData одноразовая — пересобираем на каждую попытку ретрая
     data = aiohttp.FormData()
@@ -43,7 +51,8 @@ async def transcribe(file_bytes: bytes, filename: str = "voice.ogg", *, seconds:
 
     Транзиентные ошибки (429 / 5xx / таймаут / обрыв соединения) ретраятся
     до MAX_ATTEMPTS с экспоненциальным backoff + jitter, для 429 уважается
-    Retry-After. Возвращает None если OPENAI_API_KEY не задан или ошибка API.
+    Retry-After. None — только когда OPENAI_API_KEY не задан; "" — в записи нечего
+    распознать или она сама негодна; Failed — сейчас не получилось, запись стоит сохранить.
 
     `seconds` — длительность записи, как её назвал Telegram: по ней считается расход (Whisper берёт деньги за минуты).
     Без значения по умолчанию, чтобы новый вызывающий не забыл про счёт.
@@ -81,7 +90,9 @@ async def transcribe(file_bytes: bytes, filename: str = "voice.ogg", *, seconds:
                         if not transient or attempt >= MAX_ATTEMPTS - 1:
                             error = await resp.text()
                             logger.error("transcribe: Whisper error %d: %s", resp.status, error[:200])
-                            return None
+                            if resp.status in _BAD_RECORDING:
+                                return ""
+                            raise Failed(resp.status)
                         delay = _whisper_retry_delay(resp.headers, attempt)
                         logger.warning(
                             "transcribe: Whisper %d, retry %d/%d in %.1fs",
@@ -97,7 +108,9 @@ async def transcribe(file_bytes: bytes, filename: str = "voice.ogg", *, seconds:
                         type(e).__name__, attempt + 1, MAX_ATTEMPTS - 1, delay,
                     )
                     await asyncio.sleep(delay)
+    except Failed:
+        raise
     except Exception as e:
-        logger.error("transcribe: %s", e)
-        return None
-    return None
+        logger.error("transcribe: %s", type(e).__name__)
+        raise Failed(type(e).__name__) from None
+    raise Failed("no answer")
