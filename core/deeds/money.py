@@ -1,32 +1,29 @@
-"""core/deeds/money.py — is there money in a task note.
+"""core/deeds/money.py — the sum of a task note.
 
-A note holds anything: a booking number, a flat number, the last day of a course. Only a number with a currency or a
-payment word is a sum (ADR-0079).
+A note holds anything: an order or contract number, a flat, a year, a booking. Only a number with a currency is a sum,
+and the sum is read by the code alone (ADR-0079).
 """
 from __future__ import annotations
 
 import re
 
-_NUM = r"\d(?:[\d \u00a0]*\d)?(?:[.,]\d+)?"
-# «к» is thousands only when stuck to the number: «в 9 к врачу», «дом 3 к 2». «2 р в день» is a count of times.
-_UNIT = r"(?:\s*(?:₽|руб\w*|тыс\w*)|\s*р(?![\w\d])(?!\s+в\s)|к(?![\w\d]))"
-# without a currency a sum has three digits or more: «2 фото, оплата на месте», «залог, этаж 3»; and a number after
-# «до» or before «числа» is a date: «оплатить до 15 числа»
-_BIG = r"(?:\d{1,3}(?:[ \u00a0]\d{3})+|\d{3,})(?:[.,]\d+)?"
-_SUM = rf"(?<![\d.:/#№])(?<!до )(?P<sum>{_BIG})(?![.:/]?\d)(?!\s*числ)"
-_WORD = (r"(?<!\w)(?:пред|за|до|о)?(?:оплат\w*|плата|платы|плату|плат[её]ж\w*|платить|платила?)(?!\w)"
-         r"|(?<!\w)(?:стоимост\w*|стоит|цена|цену|сумм[аыу]\w*|взнос\w*|штраф\w*|аванс\w*|залог\w*)")
+_NUM = r"(?<![\d.,])(?P<num>(?:\d{1,3}(?:[ \u00a0]\d{3})+|\d+)(?:[.,]\d+)?)"
+# «к» is thousands only when stuck to the number («20к», not «в 9 к врачу»); «2 р в день» is a count of times
+_UNIT = (r"(?:\s*(?P<thousands>тыс(?:яч[аиу]?)?(?!\w))"
+         r"|\s*(?:₽|руб(?:л(?:ь|я|ей|ю|и|ем|ям|ями|ях))?(?!\w))"
+         r"|\s*р(?![\w-])(?!\s+в\s)"
+         r"|(?P<k>к)(?!\w))")
 _PATTERNS = (
-    re.compile(rf"(?P<sum>{_NUM}{_UNIT})", re.IGNORECASE),
-    re.compile(rf"(?:{_WORD})[^\d#№]{{0,20}}{_SUM}", re.IGNORECASE),
-    re.compile(rf"{_SUM}[^\d]{{0,20}}?(?:{_WORD})", re.IGNORECASE),
+    re.compile(rf"{_NUM}{_UNIT}", re.IGNORECASE),
+    re.compile(rf"₽\s*{_NUM}"),
 )
 
 
-def money_in_note(note: str) -> str:
-    """The piece of the note that names the sum, empty when the note has no money."""
-    for pattern in _PATTERNS:
-        found = pattern.search(note or "")
-        if found:
-            return found.group("sum")
-    return ""
+def note_amount(note: str) -> float:
+    """The sum the note names, 0 when it names no money."""
+    found = next((m for m in (p.search(note or "") for p in _PATTERNS) if m), None)
+    if not found:
+        return 0.0
+    number = float(re.sub(r"[ \u00a0]", "", found.group("num")).replace(",", "."))
+    named = found.groupdict()
+    return number * 1000 if named.get("thousands") or named.get("k") else number

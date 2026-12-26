@@ -70,7 +70,7 @@ work have in common.
 
 A task may carry an amount in its note, to be spent when it is done.
 
-- A sum is a number with a currency or a payment word; a number alone (a booking number, a date, a flat) is not.
+- A sum is a number with a currency (₽, руб, тыс, «500 р», «20к»), read by the code; the model only picks the category.
 - Every «done» of the owner writes the expense and says so; the app shows the sum next to «Отменить».
 - Once per cycle, not once per task: a repeating task writes it each cycle, a second press writes nothing.
 - «Отменить» and `reopen` remove that expense.

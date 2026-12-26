@@ -13,7 +13,7 @@ from typing import Optional
 
 from core.date_extract import to_local_wall
 from core.deeds import expenses, ports
-from core.deeds.money import money_in_note
+from core.deeds.money import note_amount
 from core.recurrence import next_cycle_anchored, parse_repeat_time
 from core.reminder_scheduler import plan_done_shift
 from core.repos.pg_tasks_repo import PgTasksRepo
@@ -151,7 +151,7 @@ async def _spend(task, *, tg_id: int, cycle: str, made_on: str, write: bool) -> 
     """The expense of the note, once per cycle. ``write=False``: the money is written already, the cycle is only
     taken, so that a later «done» of it does not write it again."""
     note = (task.note or "").strip()
-    if not money_in_note(note) or not expenses.claim(task.id, cycle, made_on):
+    if not note_amount(note) or not expenses.claim(task.id, cycle, made_on):
         return None
     if not write:
         return None

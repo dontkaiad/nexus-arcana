@@ -20,7 +20,7 @@ import nexus.handlers.tasks as tm  # first: it imports its parts
 from core import cat_health, deeds
 from core.db import get_engine
 from core.deeds import ports
-from core.deeds.money import money_in_note
+from core.deeds.money import note_amount
 from core.repos.tasks_tables import task_completions, tasks
 from miniapp.backend.app import app
 from miniapp.backend.auth import current_user_id
@@ -182,11 +182,11 @@ def _utc(*a) -> datetime:
 
 SCENARIOS = {
     "one-off": dict(),
-    "one-off with a note about money": dict(note="оплата 100"),
+    "one-off with a note about money": dict(note="оплата 100 ₽"),
     "overdue one-off": dict(reminder=_utc(2026, 12, 9, 7), deadline=_utc(2026, 12, 9, 15)),
     "a series with a time": dict(repeat="Ежедневно", repeat_time="10:00", reminder=_utc(2026, 12, 9, 7)),
     "a series without a time, with a deadline": dict(repeat="Еженедельно", reminder=_utc(2026, 12, 9, 7),
-                                                     deadline=_utc(2026, 12, 9, 15), note="оплата 100"),
+                                                     deadline=_utc(2026, 12, 9, 15), note="оплата 100 ₽"),
     "a series with only a repeat time": dict(repeat_time="every_3d", reminder=_utc(2026, 12, 9, 7)),
 }
 
@@ -225,7 +225,7 @@ async def test_a_second_press_changes_nothing(world, entry):
 
 async def test_a_one_off_is_closed_with_every_effect(world):
     with freeze_time(NOW):
-        tid = make(note="оплата 100", reminder=_utc(2026, 12, 17, 15))
+        tid = make(note="оплата 100 ₽", reminder=_utc(2026, 12, 17, 15))
         res = await deeds.done(tid, user_id=MARK, tg_id=TG, source="test", tz_offset=3)
     st = state(tid, world)
     assert res.outcome == deeds.DONE and st["status"] == _code("task_status", "Done") and st["completed"]
@@ -233,7 +233,7 @@ async def test_a_one_off_is_closed_with_every_effect(world):
 
 
 async def test_two_presses_at_once_claim_one(world):
-    tid = make(note="оплата 100")
+    tid = make(note="оплата 100 ₽")
     both = await asyncio.gather(*[deeds.done(tid, user_id=MARK, tg_id=TG, source="test", tz_offset=3)
                                   for _ in range(2)])
     assert sorted(r.outcome for r in both) == [deeds.ALREADY, deeds.DONE]
@@ -258,17 +258,17 @@ async def test_the_day_is_the_owners(world):
 
 
 async def test_undo_takes_the_expense_back_and_the_next_done_writes_it_again(world):
-    tid = make(note="оплата 100")
+    tid = make(note="оплата 100 ₽")
     client = TestClient(app)
     answer = client.post(f"/api/tasks/{tid}/done").json()
-    assert answer["expense"] == {"amount": 100.0, "description": "оплата 100"} and answer["undo"]
+    assert answer["expense"] == {"amount": 100.0, "description": "оплата 100 ₽"} and answer["undo"]
     assert client.post("/api/undo", json={"token": answer["undo"]}).status_code == 200
     assert world.deleted == ["fin-1"] and state(tid, world)["journal"] == 0
     assert client.post(f"/api/tasks/{tid}/done").json()["finance_id"] == "fin-2"
 
 
 async def test_reopen_clears_the_completion_sets_the_jobs_and_removes_the_expense(world):
-    tid = make(note="оплата 100", reminder=_utc(2026, 12, 20, 7))
+    tid = make(note="оплата 100 ₽", reminder=_utc(2026, 12, 20, 7))
     with freeze_time(NOW):
         client = TestClient(app)
         client.post(f"/api/tasks/{tid}/done")
@@ -281,7 +281,7 @@ async def test_reopen_clears_the_completion_sets_the_jobs_and_removes_the_expens
 @pytest.mark.parametrize("owner", [OTHER, ""])
 @pytest.mark.parametrize("entry", ["miniapp", "button", "reply", "select", "cross", "grouped"])
 async def test_a_task_of_nobody_or_of_another_owner_is_not_touched(world, owner, entry):
-    tid = make(user=owner, note="оплата 100")
+    tid = make(user=owner, note="оплата 100 ₽")
     before = state(tid, world)
     if entry == "miniapp":
         assert TestClient(app).post(f"/api/tasks/{tid}/done").status_code == 404
@@ -298,7 +298,7 @@ async def test_a_cancelled_task_is_not_revived(world):
 
 
 async def test_a_failed_effect_keeps_the_record_and_the_others(world):
-    tid = make(note="оплата 100")
+    tid = make(note="оплата 100 ₽")
     with patch.object(ports, "spend", AsyncMock(side_effect=RuntimeError)), \
          patch.object(world.jobs, "remove", MagicMock(side_effect=RuntimeError)):
         res = await deeds.done(tid, user_id=MARK, tg_id=TG, source="test", tz_offset=3)
@@ -318,21 +318,24 @@ async def test_the_cats_close_a_whole_course_and_it_is_not_the_owners_done(world
     "с Ваня · бронь #87 · 2 ч · web", "букинг-блок #5 · 01.07 – 03.07", "отъезд 01.07.2026 – 05.07.2026 · бронь #5",
     "курс до 31.07", "вход 2, этаж 3", "позвонить в 10:30", "квартира 128", "платье 44 размера", "100 раз повторить",
     "дом 3 к 2", "в 9 к врачу", "вход 2 к лифту", "пить 2 р в день", "оплатить до 15 числа",
-    "заплатить за свет до 10", "паспорт, 2 фото, оплата на месте", "залог, этаж 3"])
-def test_a_number_alone_is_not_money(note):
-    assert money_in_note(note) == ""
+    "заплатить за свет до 10", "паспорт, 2 фото, оплата на месте", "залог, этаж 3",
+    "оплата 500", "оплата 100", "взнос: 300", "оплатить заказ 45123", "оплата по договору 5544332",
+    "оплатить счёт 40817810", "оплатить в 2027 году", "оплатить квартиру 128",
+    "купить 2 рубашки", "серьги, 3 рубина", "5 р-н, администрация"])
+def test_a_number_without_a_currency_is_not_money(note):
+    assert note_amount(note) == 0
 
 
 @pytest.mark.parametrize("note,amount", [
-    ("оплата 100", "100"), ("прийти в среду, оплата 1 250 рублей", "1 250 рублей"), ("взнос: 300", "300"),
-    ("вход 2, оплата 500", "500"), ("500р", "500р"), ("500 р", "500 р"), ("корм 20к", "20к"), ("12 к 5, оплата 500 р", "500 р"), ("700 ₽ курьеру", "700 ₽"),
-    ("бронь #87, предоплата 900", "900"), ("1500 за доставку, заплатить на месте", "1500")])
-def test_money_is_a_number_with_a_currency_or_a_payment_word(note, amount):
-    assert money_in_note(note) == amount
+    ("оплата 100 ₽", 100), ("прийти в среду, оплата 1 250 рублей", 1250), ("вход 2, оплата 500 руб.", 500),
+    ("500р", 500), ("500 р", 500), ("корм 20к", 20000), ("1,5к курьеру", 1500), ("20 тыс за ремонт", 20000),
+    ("₽ 700 курьеру", 700), ("12 к 5, оплата 500 р", 500), ("заказ 45123, 900 ₽", 900)])
+def test_money_is_a_number_with_a_currency(note, amount):
+    assert note_amount(note) == amount
 
 
 async def test_a_series_done_ahead_and_on_the_day_pays_once(world):
-    tid = make(repeat="Еженедельно", note="оплата 100", reminder=_utc(2026, 12, 20, 7))
+    tid = make(repeat="Еженедельно", note="оплата 100 ₽", reminder=_utc(2026, 12, 20, 7))
     for day in ("2026-12-19 09:00:00", "2026-12-20 09:00:00"):
         with freeze_time(day):
             await deeds.done(tid, user_id=MARK, tg_id=TG, source="test", tz_offset=3)
@@ -340,7 +343,7 @@ async def test_a_series_done_ahead_and_on_the_day_pays_once(world):
 
 
 async def test_a_task_closed_by_its_expense_does_not_pay_again_after_reopen(world):
-    tid = make(note="оплата 100")
+    tid = make(note="оплата 100 ₽")
     await deeds.done(tid, user_id=MARK, tg_id=TG, source="test", tz_offset=3, spend=False)
     await deeds.reopen(tid, user_id=MARK, tg_id=TG, tz_offset=3)      # releases the taken cycle, nothing to delete
     assert world.deleted == [] and world.spent == []
@@ -359,7 +362,7 @@ async def test_a_failed_shift_leaves_the_series_for_the_next_press(world):
 
 
 async def test_an_old_done_of_a_series_keeps_its_expense_on_reopen(world):
-    tid = make(repeat="Ежедневно", note="оплата 100", reminder=_utc(2026, 12, 9, 7))
+    tid = make(repeat="Ежедневно", note="оплата 100 ₽", reminder=_utc(2026, 12, 9, 7))
     with freeze_time("2026-12-10 09:00:00"):
         await deeds.done(tid, user_id=MARK, tg_id=TG, source="test", tz_offset=3)
     with freeze_time("2026-12-12 09:00:00"):

@@ -209,3 +209,15 @@ async def test_expense_from_task_note_none_without_amount():
         res = await fin.expense_from_task_note("позвонить риэлтору")
     assert res is None
     writer.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_the_sum_is_the_code_s_not_the_model_s():
+    import nexus.handlers.finance as fin
+    writer = AsyncMock(return_value="fin-10")
+    haiku = AsyncMock(return_value='{"items":[{"amount":45123,"category":"🚕 Транспорт"}]}')
+    with patch.object(finance_money, "ask_claude", haiku), \
+         patch.object(finance_money, "_write_one_time_expense", writer):
+        res = await fin.expense_from_task_note("заказ 45123, доставка 900 ₽", user_id="u-1")
+    assert res[1] == 900.0 and res[2] == "🚕 Транспорт"
+    assert writer.await_args.args[1] == 900.0

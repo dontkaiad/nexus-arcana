@@ -7,7 +7,7 @@ import json
 import re
 from aiogram import F
 from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
-from core.deeds.money import money_in_note
+from core.deeds.money import note_amount
 from core.budget import cat_link as _cat_link, parse_deadline as _parse_deadline
 from core.claude_client import ask_claude
 from core.config import FINANCE_CATEGORIES as CATEGORIES
@@ -520,21 +520,17 @@ async def expense_from_task_note(note: str, user_id: str = "", uid: int = 0,
     должна порождать расход в момент создания — упоминание денег кладётся в
     tasks.note, а списывается реально только когда задача закрыта.
 
-    Сумму берём существующим парсером (_parse_user_amount). Категорию —
-    Haiku-парсером разовых расходов (тот же _ONE_TIME_PARSE_SYSTEM). Если суммы
-    в заметке нет — возвращаем None, вызывающий закрывает задачу как обычно.
+    Сумму определяет только код (core/deeds/money.py: число с валютой). Модель
+    (тот же _ONE_TIME_PARSE_SYSTEM) выбирает лишь категорию, её число не берётся.
+    Если денег в заметке нет — None, вызывающий закрывает задачу как обычно.
     Возвращает (описание, сумма, категория, id записи) записанной траты или None.
     """
     from core.config import config as _cfg
     note = (note or "").strip()
-    fragment = money_in_note(note)          # a number alone is not money: a booking number, a date, a flat
-    if not fragment:
-        return None
-    amount = finance._parse_user_amount(fragment)
-    if not amount or amount <= 0:
+    amount = note_amount(note)          # a number without a currency is not money: an order, a flat, a year
+    if amount <= 0:
         return None
 
-    amount = float(amount)
     cat = "💳 Прочее"
     try:
         raw = await ask_claude(note, system=_ONE_TIME_PARSE_SYSTEM, role="parse",
@@ -545,12 +541,6 @@ async def expense_from_task_note(note: str, user_id: str = "", uid: int = 0,
             c = items[0].get("category")
             if c in CATEGORIES:
                 cat = c
-            try:
-                a = float(items[0].get("amount") or 0)
-                if a > 0:
-                    amount = a
-            except (TypeError, ValueError):
-                pass
     except Exception as e:
         logger.error("expense_from_task_note category parse: %s", e)
 

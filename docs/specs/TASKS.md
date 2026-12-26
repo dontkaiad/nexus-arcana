@@ -294,8 +294,8 @@ the grouped reminder message.
 - **Both** — a journal row, the daily streak (and the task's own for a series),
   the live reminder message closed. Each effect runs on its own: a failure is
   logged and the record stays.
-- **Expense from the note** — a sum in `note` (a number with a currency or a
-  payment word, `core/deeds/money.py`; a number alone is not money) is written as
+- **Expense from the note** — a sum in `note` (a number with a currency,
+  read by `core/deeds/money.py`; the model only picks the category) is written as
   an expense once per cycle of the series and told («Записал расход»; in the app next to «Отменить»). Not by
   «this expense closes the task», the sitter or `finish`. Which expense a cycle
   wrote is kept in `data/task_expenses.db`; «Отменить» and `reopen` remove it.
