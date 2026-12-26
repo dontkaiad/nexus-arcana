@@ -299,3 +299,18 @@ async def test_the_nexus_button_undoes_the_same_addition(monkeypatch):
     cb.answer.assert_awaited_with("↩️ Отменено")
     assert rows() == []
     assert cb.message.edit_text.await_args.kwargs["reply_markup"] is None
+
+
+def test_the_journal_keeps_the_names_it_added():
+    body = post("/inventory/add", {"items": [{"name": f"Шнур {W}"}]}).json()
+    with get_engine().begin() as c:
+        row = c.execute(nexus_lists_mcp_writes.select().where(nexus_lists_mcp_writes.c.id == body["undo_id"])).one()
+    assert row.item_names == [f"Шнур {W}"]
+
+
+def test_a_row_she_edited_through_the_app_survives_the_undo():
+    body = post("/inventory/add", {"items": [{"name": f"Мышь {W}"}]}).json()
+    from core.repos import pg_nexus_lists_repo
+    pg_nexus_lists_repo._nl_update_sync(str(body["added"][0]["id"]), location="ящик")
+    assert post("/undo", {"undo_id": body["undo_id"]}).status_code == 409
+    assert len(rows()) == 1

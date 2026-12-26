@@ -37,7 +37,8 @@ All four tables are defined in `nexus/repos/notes_tables.py`.
   optional other tags (existing only, matched by name exactly, without the emoji) and the journal row in one transaction. A missing idea
   tag or an unknown tag writes nothing.
 - **Undo of an idea** archives the note, only through a journal row of the same owner, not undone, younger than seven days. A second undo
-  changes nothing. The route and the bot button call `core.mcp_ideas.undo_idea`.
+  changes nothing. A note changed after the write (`updated_at` later than the journal row; a change of tags counts) stays:
+  the outcome is `changed`, 409 on the route. The route and the bot button call `core.mcp_ideas.undo_idea`.
 
 ## How notes are read
 

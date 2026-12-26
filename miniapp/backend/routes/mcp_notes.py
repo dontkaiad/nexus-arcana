@@ -32,7 +32,7 @@ _add_limiter = DailyLimiter(ideas.IDEA_LIMIT_PER_DAY)
 _undo_limiter = DailyLimiter(ideas.IDEA_UNDO_LIMIT_PER_DAY)
 _list_limiter = DailyLimiter(ideas.IDEA_LIST_LIMIT_PER_DAY)
 
-_UNDO_STATUS = {"not_found": 404, "expired": 410}
+_UNDO_STATUS = {"not_found": 404, "expired": 410, "changed": 409}
 
 
 class IdeaBody(BaseModel):

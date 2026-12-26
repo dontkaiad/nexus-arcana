@@ -16,6 +16,7 @@ from sqlalchemy import text
 from core import mcp_ideas as ideas
 from core.config import config
 from core.db import get_engine
+from nexus.repos import pg_notes_repo
 from miniapp.backend import (care_period_auth, care_write_auth, cats_read_auth, cats_write_auth, mcp_memory_auth,
                              mcp_memory_write_auth, mcp_notes_auth as gate, mcp_practice_auth, mcp_read_auth, mcp_write_auth,
                              sitter_lists_auth)
@@ -32,6 +33,11 @@ HM = {"Authorization": f"Bearer {TOKEN_MEMORY}"}
 IDEA, IDEAS, UNDO = "/api/mcp/notes/idea", "/api/mcp/notes/ideas", "/api/mcp/notes/idea/undo"
 W = "зюзябрикс"
 THREE = [("POST", IDEA), ("POST", IDEAS), ("POST", UNDO)]
+
+
+def _sql(query, **params):
+    with get_engine().begin() as c:
+        c.execute(text(query), params)
 
 
 def _clean():
@@ -551,3 +557,23 @@ async def test_ideas_still_show_in_the_list_and_the_search():
     _old(b["id"])
     assert [i["id"] for i in await PgNotesRepo().list_ideas(MARK, 20)] == [b["id"]]
     assert str(b["id"]) in {n.id for n in await PgNotesRepo().list_recent(user_id=MARK, limit=50)}
+
+
+@pytest.mark.parametrize("touch", [
+    lambda i: pg_notes_repo._update_tags_sync(str(i), ["💡 Идея", "работа"], MARK),
+    lambda i: _sql("UPDATE notes SET title = title || ' правка', updated_at = now() WHERE id = :i", i=i),
+])
+def test_an_idea_she_changed_since_is_not_archived(touch):
+    b = add().json()
+    touch(b["id"])
+    r = undo(b["undo_id"])
+    assert r.status_code == 409 and r.json()["detail"]["code"] == "changed"
+    assert note(b["id"])["is_archived"] is False
+
+
+def test_another_owner_changes_neither_the_tags_nor_the_time():
+    b = add().json()
+    before = dict(note(b["id"]))
+    pg_notes_repo._update_tags_sync(str(b["id"]), ["работа"], OTHER_MARK)
+    assert dict(note(b["id"])) == before
+    assert undo(b["undo_id"]).json()["status"] == "undone"

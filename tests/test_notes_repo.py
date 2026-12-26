@@ -86,9 +86,9 @@ async def test_notes_repo_update_tags():
 
     repo = NotesRepo()
     with patch.object(repo._pg, "update_tags", AsyncMock()) as m:
-        await repo.update_tags("42", ["тег1", "тег2"])
+        await repo.update_tags("42", ["тег1", "тег2"], "u")
 
-    m.assert_awaited_once_with("42", ["тег1", "тег2"])
+    m.assert_awaited_once_with("42", ["тег1", "тег2"], "u")
 
 
 @pytest.mark.asyncio
