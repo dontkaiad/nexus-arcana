@@ -79,7 +79,7 @@ h2{margin:0;font-family:'Playfair Display',Georgia,serif;font-weight:600;line-he
 input[type=text]{flex:1;min-width:0;width:100%;min-height:48px;box-sizing:border-box;border:1px solid var(--mute);border-radius:12px;background:transparent;color:var(--ink);padding:0 14px;font:inherit}
 .go{flex:1 0 150px;min-height:48px;border:0;border-radius:12px;background:var(--pick);color:var(--onpick);font-weight:600;font-size:17px;padding:0 22px;display:flex;align-items:center;justify-content:center;text-decoration:none}
 a.go{color:var(--onpick)}a.go:hover{color:var(--onpick)}
-#panel>.go,#form>.go,.taken>.go{flex:none}
+#panel>.go,#form>.go,.taken>.go,.choose>.go{flex:none}
 .acts[hidden]{display:none}
 .acts .go{font-size:16px;padding:0 8px}
 .ghost{min-height:48px;border:1px solid var(--mute);border-radius:12px;background:transparent;color:var(--ink);font-weight:600}
@@ -276,7 +276,7 @@ async function refresh() {
   try {
     await loadSlots();
     if (st.ctx === "arcana") {
-      st.types = (await api("/meeting-types?context=arcana")).types;
+      st.types = (await api("/meeting-types?context=arcana")).types.filter((t) => t.active !== false);   // the owner is given the switched off ones too
       if (!st.types.some((t) => t.title === st.practice)) st.practice = st.types[0]?.title || "";
     }
   } catch { st.offline = true; }
@@ -342,7 +342,8 @@ function says() {
   if (needsGrant()) return st.me.tg_id ? "Встречи для своих. Для этого нужен доступ друга, напиши Кай." : "Встречи для своих. Войди, и я тебя узнаю";
   const times = st.day ? slotsOf(st.day) : [];
   if (st.slot && st.moving) return "В " + clock(st.slot) + ". Переносим?";
-  if (st.slot) return eve ? "В " + clock(st.slot) + ". С чем идёшь? Говори как есть." : "В " + clock(st.slot) + ", хорошо! О чём будете говорить?";
+  if (st.slot && eve && !st.me.tg_id && !st.byhand) return "В " + clock(st.slot) + ". Войди через Telegram, и я сразу пойму, кто ты.";
+  if (st.slot) return eve ? "В " + clock(st.slot) + ". Сначала консультация: без диагностики Кай ни за что не берётся. С чем идёшь?" : "В " + clock(st.slot) + ", хорошо! О чём будете говорить?";
   if (st.day && !times.length) return "Ключи обронила, месяц видел, солнце скрало… Тут окон нет.";
   if (st.day) return dayName(new Date(st.day + "T00:00:00Z")) + ". Во сколько?";
   if (st.back) return own() ? "Ключ снова на связке, и я не обиделась, ни капельки. Передумаешь, приходи!" : "Ключ снова на связке, объяснять ничего не нужно. Передумаешь, приходи!";
@@ -369,7 +370,7 @@ function loadPoses() {
 const chip = (key, label, on, extra = "") => `<button type="button" class="chip ${extra}" data-do="${key}" aria-pressed="${on}">${esc(label)}</button>`;
 const arrow = (d) => `<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="${d}"/></svg>`;
 const keyIcon = '<svg aria-hidden="true" width="24" height="11" viewBox="0 0 24 11" fill="none" stroke-width="1.8" stroke-linecap="round"><circle cx="5" cy="5" r="3.6"/><path d="M9 5H22M22 5V9.500M18 5V8.500"/></svg>';
-const signIn = () => `<a class="go" href="https://login.heylark.dev/?next=${encodeURIComponent(location.href)}">Войти через Telegram</a>`;
+const signIn = () => `<a class="go" data-login href="https://login.heylark.dev/?next=${encodeURIComponent(location.href)}">Войти через Telegram</a>`;
 const field = (id, label, value, extra = "", hint = label) => `<label><span class="sr">${esc(label)}</span><input type="text" id="${id}" data-k="${id}" value="${esc(value)}" placeholder="${esc(hint)}" ${extra} ${st.lack === id ? 'aria-invalid="true" aria-describedby="lack"' : ""}></label>${st.lack === id ? `<p id="lack" class="lack">${esc(st.words)}</p>` : ""}`;
 
 function calendar() {
@@ -408,13 +409,15 @@ function choosing() {
       const fits = [1, 2, 3, 4].filter((h) => h === 1 || covers(st.slot, h));
       out += `<div class="row" role="group" aria-label="На сколько часов">${fits.map((h) => chip("hours:" + h, h + " ч", st.hours === h)).join("")}</div>`;
     }
-    if (st.slot && !meet && !st.moving) out += `<p class="note">Начинаем всегда с консультации: без диагностики Кай не берётся ни за какую работу.</p>`;
     if (st.slot && !meet && !st.moving && st.types.length > 1) out += `<div class="row" role="group" aria-label="Что за практика">${st.types.map((t) => chip("practice:" + t.title, t.title, st.practice === t.title, "round")).join("")}</div>`;
     if (st.slot && st.moving) out += `<div class="ask"><button type="submit" class="go" data-k="go" ${st.busy ? "disabled" : ""}>Перенести</button></div>`;
     else if (st.slot) {
       const ask = meet ? "О чём встреча" : "С чем идёшь";
-      if (!meet && !st.me.tg_id) out += `<div class="ask">${field("name", "Как тебя зовут", st.name, 'required maxlength="80" autocomplete="name"')}</div>
-        <div class="ask">${field("contact", "Куда ответить: Telegram, телефон или почта", st.contact, 'required maxlength="120"', "Telegram, телефон или почта")}</div>`;
+      const unknown = !meet && !st.me.tg_id;
+      // signed in through Zarya, a guest is known to her: nothing to type. By hand is for those without Telegram
+      if (unknown && !st.byhand) return out + signIn() + `<button type="button" class="quiet" data-do="byhand">У меня нет Telegram</button></div>` + wayBack();
+      if (unknown) out += `<div class="ask">${field("name", "Как тебя зовут", st.name, 'required maxlength="80" autocomplete="name"')}</div>
+        <div class="ask">${field("contact", "Куда ответить: телефон или почта", st.contact, 'required maxlength="120"', "Телефон или почта")}</div>`;
       out += `<div class="ask">${field("topic", ask, st.topic, 'maxlength="500"' + (meet ? " required" : ""))}
         <button type="submit" class="go" data-k="go" ${st.busy ? "disabled" : ""}>${meet ? "Взять ключ" : "Попросить ключ"}</button></div>`;
     }
@@ -556,7 +559,7 @@ function missing() {
   if (st.moving) return null;
   const meet = st.ctx === "friends";
   if (!meet && !st.me.tg_id && !st.name.trim()) return ["name", "А как тебя представить? Без имени ключ не отложу."];
-  if (!meet && !st.me.tg_id && !st.contact.trim()) return ["contact", "И куда Кай тебе ответит? Оставь телеграм, телефон или почту."];
+  if (!meet && !st.me.tg_id && !st.contact.trim()) return ["contact", "И куда Кай тебе ответит? Оставь телефон или почту."];
   if (meet && !st.topic.trim()) return ["topic", "А о чём встреча-то? Напиши хоть пару слов, мне же Кай докладывать."];
   return null;
 }
@@ -620,6 +623,7 @@ const ACTS = {
   slot: (start) => { fresh(); st.slot = start; st.hours = 1; },
   hours: (h) => { st.hours = Number(h); },
   practice: (p) => { st.practice = p; },
+  byhand: () => { fresh(); st.byhand = true; },
   retry: () => { fresh(); refresh(); },
   show: (token) => { show(st.mine.find((x) => x.token === token)); up(); },
   another: () => { fresh(); st.shown = null; st.day = st.slot = null; refresh(); },
@@ -629,7 +633,17 @@ const ACTS = {
   "give-back": giveBack,
 };
 
+// what was chosen waits in this tab while the guest is away signing in
+const WAIT = "zarya_wait";
+function comeBack() {
+  let w = null;
+  try { w = JSON.parse(sessionStorage.getItem(WAIT)); sessionStorage.removeItem(WAIT); } catch {}
+  if (!w || !st.me.tg_id || new Date(w.slot) < new Date()) return null;
+  Object.assign(st, { ctx: w.ctx, y: w.y, m: w.m, awake: true });
+  return w;
+}
 $("panel").addEventListener("click", (e) => {
+  if (e.target.closest("a[data-login]") && st.slot && !st.moving) try { sessionStorage.setItem(WAIT, JSON.stringify({ ctx: st.ctx, y: st.y, m: st.m, day: st.day, slot: st.slot })); } catch {}
   const el = e.target.closest("button[data-do]");
   if (!el || el.disabled) return;
   loadPoses();
@@ -666,6 +680,14 @@ document.addEventListener("keydown", loadPoses, { once: true });
     news = await loadMine();
   } catch { st.offline = true; }
   const tell = () => { if (news) { st.words = farewell(news); st.gone = true; render(); } };
+  const chosen = st.offline ? null : comeBack();
+  if (chosen) {
+    await refresh();
+    st.day = chosen.day;
+    if (slotsOf(st.day).some((s) => s.start === chosen.slot)) st.slot = chosen.slot;
+    else st.words = "Пока мы знакомились, этот час заняли. Выбери другой.";
+    render(); return;
+  }
   if (st.mine.length) { st.shown = st.mine[0]; loadSlots().catch(() => {}); st.loading = false; render(); tell(); return; }
   await refresh();
   tell();

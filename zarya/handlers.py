@@ -797,6 +797,7 @@ async def _do_book(ctx: str, ep: str, hours: float, role: str, *,
     b = await create_booking(
         user_id=uid, context=ctx, start_at=start, end_at=end, status=status,
         hours=hours, requester_tg_id=from_user.id, requester_name=name, note=purpose,
+        requester_contact=f"@{from_user.username}" if getattr(from_user, "username", None) else "",
         source="tg_group" if chat_type in ("group", "supergroup") else "tg_dm",
     )
     when = slot_label(start, hours=hours)

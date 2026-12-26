@@ -447,7 +447,14 @@ async def booking_book(body: BookBody, request: Request, p: Principal = Depends(
             override_name = await get_display_name(p.tg_id)
         except Exception as e:  # noqa: BLE001
             logger.warning("display name lookup failed: %s", e)
-    name = override_name or (body.requester_name or "").strip()
+    # one who has signed in did it through Zarya: she has a chat with them and asks Telegram, not the guest
+    contact = body.requester_contact.strip()
+    name = override_name or ""
+    if p.tg_id and p.role != "admin":
+        from core.bot_notify import telegram_person
+        tg_name, nick = await telegram_person(p.tg_id)
+        name, contact = name or tg_name, contact or nick
+    name = name or (body.requester_name or "").strip()
     if not name and p.tg_id:
         name = f"tg:{p.tg_id}"
     limiter = None if p.tg_id else reserve_anon(request)
@@ -456,7 +463,7 @@ async def booking_book(body: BookBody, request: Request, p: Principal = Depends(
             user_id=uid, context=body.context, start_at=start, end_at=end,
             status=status, hours=body.hours, meeting_type_id=body.meeting_type_id,
             requester_tg_id=p.tg_id, requester_name=name or "гость",
-            requester_contact=body.requester_contact.strip(), note=body.note.strip(),
+            requester_contact=contact, note=body.note.strip(),
             source="web",
         )
     except Exception:
@@ -493,7 +500,6 @@ async def booking_book(body: BookBody, request: Request, p: Principal = Depends(
         # #238: раньше веб-бронь шла ТОЛЬКО в лог-топик — Кай видела запись
         # только в логах, ни разу лично. Теперь дублируем личкой каждому
         # owner tg_id, как это уже делает бот-флоу Зари (_notify_owner).
-        contact = (body.requester_contact or "").strip()
         dm = owner_text + (f"\n✉️ {html.escape(contact)}" if contact else "")   # the log topic gets no contact
         for owner in await owner_chats(config.allowed_ids):
             await notify_user(owner, dm, bot="zarya")

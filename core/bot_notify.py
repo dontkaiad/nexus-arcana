@@ -91,6 +91,16 @@ async def _post(url: str, payload: dict) -> Optional[dict]:
         return None
 
 
+async def telegram_person(tg_id: int, bot: str = "zarya") -> tuple:
+    """(name, "@nick") of someone who has a chat with the bot, as Telegram knows them now; empty strings when it does not say."""
+    token = _token_for(bot)
+    if not token or not tg_id:
+        return "", ""
+    chat = await _post(f"https://api.telegram.org/bot{token}/getChat", {"chat_id": tg_id}) or {}
+    name = " ".join(x for x in (chat.get("first_name"), chat.get("last_name")) if x).strip()
+    return name[:80], f"@{chat['username']}" if chat.get("username") else ""
+
+
 async def _notify_batched(tg_id: int, token: str, text: str, bot: str, undo: str) -> bool:
     async with _batch_lock:
         kind = _batch_kind(bot)

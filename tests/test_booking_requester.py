@@ -46,6 +46,7 @@ def env():
     said = AsyncMock(return_value=True)
     with patch.object(bk, "_owner_user_id", AsyncMock(return_value=UID)), \
          patch("core.bot_notify.notify_user", said), \
+         patch("core.bot_notify.telegram_person", AsyncMock(return_value=("", ""))), \
          patch("core.bot_notify.notify_booking_log_background"), \
          patch("core.config.config.allowed_ids", [OWNER_TG]):
         client = TestClient(app)
@@ -260,3 +261,22 @@ def test_the_status_says_who_may_change_it_and_a_guest_sees_no_owner_id(env):
     kinds()
     types = as_().get("/api/booking/meeting-types?context=arcana").json()["types"]
     assert types and not any("user_id" in t for t in types)
+
+
+def test_a_signed_in_guest_is_named_by_telegram_not_by_the_form(env):
+    as_, said = env
+    with patch("core.bot_notify.telegram_person", AsyncMock(return_value=("Рыжик", "@ryzhik_example"))):
+        made = book(as_(OTHER_TG), "arcana", requester_name="", requester_contact="").json()
+    assert made["requester_name"] == "Рыжик"
+    assert "@ryzhik_example" in said.await_args.args[1]
+    with get_engine().connect() as conn:
+        assert conn.execute(sa.select(booking.c.requester_contact).where(booking.c.id == made["id"])).scalar() == "@ryzhik_example"
+
+
+async def test_telegram_person_reads_the_chat_and_is_quiet_when_there_is_none():
+    from core import bot_notify
+    with patch.object(bot_notify, "_token_for", return_value="t"), \
+         patch.object(bot_notify, "_post", AsyncMock(return_value={"first_name": "Рыжик", "last_name": "Тестовый", "username": "ryzhik_example"})):
+        assert await bot_notify.telegram_person(1) == ("Рыжик Тестовый", "@ryzhik_example")
+    with patch.object(bot_notify, "_token_for", return_value="t"), patch.object(bot_notify, "_post", AsyncMock(return_value=None)):
+        assert await bot_notify.telegram_person(1) == ("", "")
