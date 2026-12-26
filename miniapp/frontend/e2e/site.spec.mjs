@@ -534,7 +534,7 @@ test('the third look at one day is noticed; one key back and another taken too',
 test('a friend is met with a toss of the keys until the first choice; a stranger is not', async ({ page }) => {
   await open(page, { role: 'friend', tg: 555001, motion: true })
   await expect(posed(page)).toHaveAttribute('data-pose', 'friend')
-  expect(await page.locator('.bunch').evaluate((el) => el.getAnimations().map((a) => a.animationName).sort())).toEqual(['toss', 'turn'])
+  expect(await page.locator('.bunch').evaluate((el) => el.getAnimations({ subtree: true }).map((a) => a.animationName).sort())).toEqual(['fly', 'lie', 'toss'])
   await button(page, 'Консультация').click()
   await expect(posed(page)).toHaveAttribute('data-pose', 'base')
   await button(page, 'Встреча').click()
