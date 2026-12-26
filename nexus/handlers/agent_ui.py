@@ -37,7 +37,8 @@ async def show_unsorted(msg: Message, user_id: str) -> None:
         await msg.answer("«Не разобрано» пусто.")
         return
     lines = "\n".join(f"· {escape(' '.join(t.split())[:150])}" for t in texts)
-    await msg.answer(f"Не разобрано:\n{lines}"[:live.REPLY_MAX])
+    n = await agent_repo.waiting(user_id) if live.enabled() else 0
+    await msg.answer(f"Не разобрано:\n{lines}"[:live.REPLY_MAX], reply_markup=live.sort_keyboard(n) if n else None)
 
 
 async def _press(call: CallbackQuery, user_id: str) -> None:
@@ -48,6 +49,12 @@ async def _press(call: CallbackQuery, user_id: str) -> None:
         rules = await agent_repo.list_rules(user_id)
         await call.message.edit_reply_markup(reply_markup=_rules_keyboard(rules) if rules else None)
         await call.answer("Убрал")
+        return
+    if verb in ("s", "n"):
+        await call.answer()
+        await call.message.edit_reply_markup(reply_markup=None)
+        if verb == "s":
+            await live.sort_waiting(message_as_actor(call, ""), user_id)
         return
     if verb == "w":
         await call.message.edit_reply_markup(reply_markup=InlineKeyboardMarkup(inline_keyboard=[

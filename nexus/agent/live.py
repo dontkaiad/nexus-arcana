@@ -16,7 +16,7 @@ from typing import Any, Awaitable, Callable, Dict, List, Optional
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
 from core import llm_budget
-from core.classifier import old_intent
+from core.classifier import old_intent, reads_task_by_code
 from core.date_extract import parse_when
 from core.layout import maybe_convert
 from core.link_preview import find_urls
@@ -246,7 +246,17 @@ async def work(msg, user_id: str, thought, held: List[tuple]) -> None:
     await _finish(msg, user_id, thought, ctx, result, held)
 
 
+def _no_model(result: Dict[str, Any]) -> bool:
+    return str(result.get("status", "")).startswith("unavailable")
+
+
 async def _finish(msg, user_id: str, thought, ctx: act.Ctx, result: Dict[str, Any], held: List[tuple]) -> None:
+    """`held` empty: a thought kept from before is being sorted, and nothing goes the old way for it."""
+    if _no_model(result) and not await agent_repo.written(user_id, thought.id) and not reads_task_by_code(thought.text):
+        # the old way needs the same model: the words wait and she is asked later (ADR-0075, section 8)
+        await agent_repo.move(user_id, thought.id, "unsorted", frm=("unsorted",), result={"status": "no_model"})
+        await msg.answer("Модель недоступна, сохранил в «Не разобрано».")
+        return
     on = kinds()
     actions = result.get("actions") or []
     needed = {"links" if _bare_link(thought) and a["tool"] == "add_note" else KIND_OF.get(a["tool"], "")
@@ -260,6 +270,10 @@ async def _finish(msg, user_id: str, thought, ctx: act.Ctx, result: Dict[str, An
             said = "\n".join(filter(None, [thought.text, ctx.heard]))
             await msg.answer(f"Остальное не разобрал, ничего больше не записал. Твои слова:\n{escape(said)}"[:REPLY_MAX],
                              reply_markup=await _record_keyboard(user_id, thought.id))
+            return
+        if not held:
+            await agent_repo.move(user_id, thought.id, "unsorted", frm=("unsorted",), result={**result, "status": "left"})
+            await msg.answer(f"Это сам разобрать не могу, лежит в «Не разобрано»:\n{escape(thought.text)}"[:REPLY_MAX])
             return
         await agent_repo.move(user_id, thought.id, "placed", frm=("unsorted",), result={**result, "status": "old_path"})
         await _old(held)
@@ -277,6 +291,56 @@ async def _finish(msg, user_id: str, thought, ctx: act.Ctx, result: Dict[str, An
             lines.append(await act.do(ctx, a["tool"], args))
     await _send(msg, user_id, thought, [line for line in lines if line], question=question, result=result,
                 answered=answered)
+    if held:
+        await _offer(msg, user_id)
+
+
+def _thoughts(n: int) -> str:
+    if n % 10 == 1 and n % 100 != 11:
+        return f"{n} мысль"
+    return f"{n} мысли" if n % 10 in (2, 3, 4) and n % 100 not in (12, 13, 14) else f"{n} мыслей"
+
+
+def sort_keyboard(n: int, *, later: bool = False) -> InlineKeyboardMarkup:
+    row = [_button(f"Разобрать {_thoughts(n)}", "s", 0)]
+    return InlineKeyboardMarkup(inline_keyboard=[row + ([_button("Не сейчас", "n", 0)] if later else [])])
+
+
+async def _offer(msg, user_id: str) -> None:
+    """The model answers again: what was kept without it is offered, once."""
+    n = await agent_repo.offer_waiting(user_id)
+    if n:
+        await msg.answer(f"Модель снова работает. Разобрать {_thoughts(n)}, что ждали?",
+                         reply_markup=sort_keyboard(n, later=True))
+
+
+async def sort_waiting(msg, user_id: str) -> None:
+    """Her «Разобрать»: the kept thoughts one by one, each read from the time it was said."""
+    if not enabled() or not await asyncio.to_thread(llm_budget.agent_may_run):
+        await msg.answer("Разобрать сейчас не могу: агент выключен или на потолке расхода.")
+        return
+    taken = await agent_repo.take_waiting(user_id)
+    for number, thought_id in enumerate(taken):
+        try:
+            thought = await agent_repo.get(user_id, thought_id)
+            _read_as_meant(thought)
+            ctx = await _context(msg, user_id, thought)
+            ctx.said_at = thought.parts[0].sent_at
+            if old_by_code(thought.text):
+                await agent_repo.move(user_id, thought_id, "unsorted", frm=("unsorted",), result={"status": "left"})
+                await msg.answer(f"Это сам разобрать не могу, лежит в «Не разобрано»:\n{escape(thought.text)}"[:REPLY_MAX])
+                continue
+            rules = [r["text"] for r in await agent_repo.list_rules(user_id)]
+            result = await brain.plan(user_id, thought, tz_offset=ctx.tz_offset, rules=rules, said_at=ctx.said_at)
+            if _no_model(result):
+                for rest in taken[number:]:
+                    await agent_repo.move(user_id, rest, "unsorted", frm=("unsorted",), result={"status": "no_model"})
+                await msg.answer("Модель снова недоступна, остальное ждёт в «Не разобрано».")
+                return
+            await _finish(msg, user_id, thought, ctx, result, [])
+        except Exception as e:  # noqa: BLE001 — one thought must not stop the others
+            logger.warning("agent sort failed (%s)", type(e).__name__)
+            await _failed(msg, f"мысль №{thought_id} из «Не разобрано»")
 
 
 def _button(label: str, *data: Any) -> InlineKeyboardButton:

@@ -527,3 +527,65 @@ def test_every_command_check_of_the_old_entry_is_asked_by_the_agent_too():
                     "_LIST_INV_SEARCH_RE", "_SUBTASK_RE", "_CURRENCY_RE"}
     missing = [name for name in used - not_commands if name not in shared and name != "_done_signal"]
     assert missing == [] and len(used) > 10
+
+
+# ── without a model (ADR-0075, section 8) ────────────────────────────────────
+
+class Down:
+    """The model is not there: every call raises."""
+
+    def __init__(self, monkeypatch):
+        from core import claude_client
+
+        self.monkeypatch, self.real = monkeypatch, claude_client.ask_tools
+
+        async def fail(*a, **k):
+            raise claude_client.LLMUnavailable("billing")
+        monkeypatch.setattr(claude_client, "ask_tools", fail)
+
+    def up(self):
+        from core import claude_client
+        self.monkeypatch.setattr(claude_client, "ask_tools", self.real)
+
+
+def _state():
+    return _sql("SELECT s.code, t.result->>'status' AS status FROM inbox_thoughts t JOIN inbox_thought_states s ON s.id = t.state_id "
+                "WHERE t.user_id = :u ORDER BY t.id", u=U)
+
+
+async def test_without_a_model_the_thought_waits_and_is_offered_once(world, monkeypatch):
+    down = Down(monkeypatch)
+    await world.say("окно у Тучки")
+    assert world.texts() == ["Модель недоступна, сохранил в «Не разобрано»."] and world.old == []
+    assert _state() == [("unsorted", "no_model")]
+
+    down.up()
+    Model(monkeypatch, [use("add_note", text="Лампа", to="notes")], [use("add_note", text="Окно", to="notes")])
+    await world.say("лампа для Пончика")
+    assert world.texts()[-1] == "Модель снова работает. Разобрать 1 мысль, что ждали?"
+    data = world.buttons()["Разобрать 1 мысль"]
+    await world.press(data)
+    assert {r.title for r in _sql("SELECT title FROM notes WHERE user_id = :u", u=U)} == {"Лампа", "Окно"}
+    assert [s.code for s in _state()] == ["placed", "placed"]
+    said = len(world.texts())
+    await world.press(data)                                       # a second press pays for nothing and says nothing
+    assert len(world.texts()) == said
+
+
+async def test_a_kept_thought_counts_tomorrow_from_when_it_was_said(world, monkeypatch):
+    down = Down(monkeypatch)
+    await world.say("завтра в 14 забрать посылку")
+    _sql("UPDATE inbox_thought_parts SET sent_at = '2026-03-10 09:00+00' WHERE user_id = :u", u=U)
+    down.up()
+    model = Model(monkeypatch, [use("add_task", title="Забрать посылку", when_words="завтра в 14", remind_words="")])
+    await world.press("ag:s:0")
+    assert "2026-03-10" in str(model.requests[0]["messages"])
+    assert world.texts()[-1] == "⚡ Дело: Забрать посылку · 11.03 14:00"
+
+
+async def test_the_model_gone_again_leaves_the_rest_waiting(world, monkeypatch):
+    Down(monkeypatch)
+    await world.say("окно у Тучки")
+    await world.press("ag:s:0")
+    assert world.texts()[-1] == "Модель снова недоступна, остальное ждёт в «Не разобрано»."
+    assert _state() == [("unsorted", "no_model")]
