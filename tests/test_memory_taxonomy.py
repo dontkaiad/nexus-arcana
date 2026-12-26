@@ -58,6 +58,13 @@ def test_the_section_of_a_fact(sections, kind, fact, kw, code):
     ("опечатки чини сама", "communication.work_with"),
     ("отвечай коротко и по делу", "communication.work_with"),
     ("агенты должны писать по-русски", "communication.work_with"),
+    ("не надо меня торопить", "communication.never"),
+    ("не называй меня полным именем", "communication.never"),
+    ("никогда не говори мне «успокойся»", "communication.never"),
+    ("не пиши длинными простынями", "communication.never"),
+    ("не хвали меня за каждую мелочь", "communication.never"),
+    ("отвечать мне коротко", "communication.work_with"),
+    ("найденные баги чинить самой, не спрашивая", "communication.work_with"),
 ])
 def test_a_rule_about_how_to_treat_her_goes_to_talking(sections, fact, code):
     assert taxonomy.choose("self", fact, taxonomy.open_to(sections, "self"), category="💼 Работа",
@@ -68,6 +75,8 @@ def test_a_rule_about_how_to_treat_her_goes_to_talking(sections, fact, code):
     "умею писать запросы к базе", "мне нравится писать код по ночам", "на работе отвечает за выкатки",
     "мама говорит, что пора отдыхать", "не работаю по выходным", "коллеги зовут меня на обед",
     "писать стихи люблю", "Тучка не любит, когда её перебивают",
+    "мама не умеет разговаривать со мной спокойно", "страховой агент должен приехать в среду",
+    "бывший просил меня: отвечай сразу или не пиши вовсе", "сосед просил не беспокоить меня", "перебивать людей моя привычка",
 ])
 def test_an_ordinary_fact_is_not_a_rule(fact):
     assert taxonomy.behaviour_rule(fact) == ""

@@ -196,8 +196,9 @@ def test_the_refile_of_old_rules_is_dry_until_apply():
     moves = refile.plan(user)
     assert [(m[0], m[2], m[3]) for m in moves] == [(b["id"], "work.skills", "communication.never")]
     assert repo.section_of(user, b["id"])[0] == "work.skills"
-    refile.apply(user, moves)
+    assert refile.apply(user, moves) == 1
     assert repo.section_of(user, b["id"])[0] == "communication.never" and refile.plan(user) == []
+    assert refile.undo() == (1, 1) and repo.section_of(user, b["id"])[0] == "work.skills"
 
 
 def test_answer_never_carries_the_fact_text():
