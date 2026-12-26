@@ -22,6 +22,26 @@ _FOOD = re.compile(
 _FEARS = re.compile(r"\bбо(?:ится|юсь|ятся)\b", re.I)
 _HEALTH = re.compile("|".join([dict(_RULES)["🏥 Здоровье"], _PSYCH.pattern]), re.I)
 
+# A rule for whoever talks or works with the owner (#638): an agent reads the «Общение» topic before answering and never
+# looks into «Работа». Only unmistakable forms: an order to the listener, «со мной», «не … меня».
+_WITH_ME = re.compile(r"\b(?:общаться|говорить|разговаривать|работать|переписываться|обращаться)\s+(?:со мной|ко мне)\b|"
+                      r"\bсо мной в работе\b", re.I)
+_ORDER = re.compile(r"\b(?:отвечай|отвлекай|спрашивай|зови|обращайся|перебивай|торопи|беспокой|д[её]ргай|чини|сливай|"
+                    r"(?:пиши|предлагай|присылай|объясняй) мне)(?:те)?\b", re.I)
+_INFINITIVE = r"(?:отвлекать|спрашивать|обращаться|звать|беспокоить|д[её]ргать|перебивать|торопить|писать|присылать|предлагать|объяснять)"
+_LEAVE_ME = re.compile(rf"^\W*(?:(?:никогда\s+)?не\s+)?(?:отвлекать|обращаться|беспокоить|д[её]ргать|перебивать|торопить)\b|"
+                       rf"\bне\s+{_INFINITIVE}\s+(?:меня|мне)\b|\bменя\s+не\s+{_INFINITIVE}\b", re.I)
+_FOR_AGENTS = re.compile(r"\bагент\w*\b[^.!?]{0,60}\bдолж|\bдля агентов\b", re.I)
+_PROHIBITION = re.compile(r"^\W*(?:(?:меня|мне)\s+)?(?:никогда\s+)?не\s", re.I)
+
+
+def behaviour_rule(fact: str) -> str:
+    """The section of «Общение» for a rule about how to treat the owner; empty — it is not one."""
+    if not any(p.search(fact) for p in (_WITH_ME, _ORDER, _LEAVE_ME, _FOR_AGENTS)):
+        return ""
+    return "communication.never" if _PROHIBITION.search(fact) else "communication.work_with"
+
+
 _CATS_GENERAL = "cats_general.general"
 _PERSON_KEY = re.compile(r"^person_\d+_([a-z]+)_[0-9a-f]{8}$")
 _CAT_KEY = re.compile(r"^cat_\d+_([a-z]+)_[0-9a-f]{8}$")
@@ -41,6 +61,8 @@ def _by_code(kind: str, fact: str) -> str:
     if kind == SELF:
         if allergy:
             return "food.allergies" if food else "health.allergies"
+        if behaviour_rule(fact):
+            return behaviour_rule(fact)
         if refuses:
             return "food.dislikes"
         if food and said in (LIKES, DISLIKES):

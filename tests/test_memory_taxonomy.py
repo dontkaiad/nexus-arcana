@@ -51,6 +51,28 @@ def test_the_section_of_a_fact(sections, kind, fact, kw, code):
     assert taxonomy.choose(kind, fact, taxonomy.open_to(sections, kind), **kw) == code
 
 
+@pytest.mark.parametrize("fact,code", [
+    ("как разговаривать со мной в работе: сначала вывод, потом подробности", "communication.work_with"),
+    ("не отвлекать меня по мелочам", "communication.never"),
+    ("не перебивай меня на середине фразы", "communication.never"),
+    ("опечатки чини сама", "communication.work_with"),
+    ("отвечай коротко и по делу", "communication.work_with"),
+    ("агенты должны писать по-русски", "communication.work_with"),
+])
+def test_a_rule_about_how_to_treat_her_goes_to_talking(sections, fact, code):
+    assert taxonomy.choose("self", fact, taxonomy.open_to(sections, "self"), category="💼 Работа",
+                           proposed="work.skills") == code
+
+
+@pytest.mark.parametrize("fact", [
+    "умею писать запросы к базе", "мне нравится писать код по ночам", "на работе отвечает за выкатки",
+    "мама говорит, что пора отдыхать", "не работаю по выходным", "коллеги зовут меня на обед",
+    "писать стихи люблю", "Тучка не любит, когда её перебивают",
+])
+def test_an_ordinary_fact_is_not_a_rule(fact):
+    assert taxonomy.behaviour_rule(fact) == ""
+
+
 def test_the_prompt_lists_every_section_the_model_may_name(sections):
     block = taxonomy.prompt_block(sections)
     assert all(code in block for code in sections if not code.endswith(".general"))

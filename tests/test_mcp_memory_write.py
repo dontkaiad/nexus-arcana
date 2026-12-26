@@ -151,7 +151,7 @@ def test_own_fact_is_saved_and_found_by_memory_search():
     r = rem(f"{W} люблю чай с мятой")
     assert r.status_code == 200, r.text
     b = r.json()
-    assert set(b) == {"id", "undo_id", "status", "about", "category", "updated"}
+    assert set(b) == {"id", "undo_id", "status", "about", "category", "updated", "section", "section_name"}
     assert (b["status"], b["about"], b["updated"]) == ("saved", "я", False)
     m = row(b["id"])
     assert (m["source"], m["review_status"], m["is_archived"], m["is_current"]) == ("mcp", "confirmed", False, True)
@@ -178,6 +178,26 @@ def test_default_category_of_own_fact():
     _me()
     assert rem(f"{W} аллергия на орехи").json()["category"] == "🏥 Здоровье"          # по словам, как у фактов из чата
     assert rem(f"{W} что-то совсем нейтральное").json()["category"] == "🛒 Предпочтения"
+
+
+def test_a_rule_for_agents_lands_in_talking_and_the_answer_says_so():
+    _me()
+    b = rem(f"как общаться со мной в работе: не отвлекать из-за {W}", category="Работа").json()
+    assert (b["section"], b["section_name"].split(" · ")[1]) == ("communication.work_with", "как со мной работать")
+
+
+def test_the_refile_of_old_rules_is_dry_until_apply():
+    from core.repos import pg_memory_taxonomy_repo as repo
+    from scripts import memory_rules_refile as refile
+    _me()
+    b = rem(f"не отвлекать меня из-за {W}").json()
+    user = row(b["id"])["user_id"]
+    repo.set_section(user, b["id"], repo.sections()["work.skills"].id)          # as it lay before #638
+    moves = refile.plan(user)
+    assert [(m[0], m[2], m[3]) for m in moves] == [(b["id"], "work.skills", "communication.never")]
+    assert repo.section_of(user, b["id"])[0] == "work.skills"
+    refile.apply(user, moves)
+    assert repo.section_of(user, b["id"])[0] == "communication.never" and refile.plan(user) == []
 
 
 def test_answer_never_carries_the_fact_text():

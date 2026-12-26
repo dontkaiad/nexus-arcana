@@ -43,6 +43,15 @@ def fact(user_id: str, fact_id: int):
                               "WHERE id = :i AND user_id = :u"), {"i": fact_id, "u": user_id}).first()
 
 
+def section_of(user_id: str, fact_id: int):
+    """(«тема.раздел», «Тема · раздел») where the fact lies now; None — it has no section."""
+    with get_engine().connect() as c:
+        r = c.execute(text("SELECT t.code || '.' || s.code AS code, t.name || ' · ' || s.name AS label FROM memories m "
+                           "JOIN memory_sections s ON s.id = m.section_id JOIN memory_topics t ON t.id = s.topic_id "
+                           "WHERE m.id = :i AND m.user_id = :u"), {"i": fact_id, "u": user_id}).first()
+    return (r.code, r.label) if r else None
+
+
 def set_section(user_id: str, fact_id: int, section_id: int) -> None:
     with get_engine().begin() as c:
         c.execute(text("UPDATE memories SET section_id = :s, updated_at = now() WHERE id = :i AND user_id = :u"),
