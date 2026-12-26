@@ -189,15 +189,29 @@ class NexusHarness(_Harness):
             (trepo.TasksRepo, "set_props", AsyncMock(side_effect=set_props)),
         ]:
             stack.enter_context(patch.object(target, attr, val))
+        self._write_props = set_props
 
     async def complete_recurring(self, spec: Spec) -> None:
-        """«Сделано» по повторяющейся Задаче — родной обработчик Nexus."""
-        from nexus.handlers import tasks
-        msg = MagicMock()
-        msg.answer = AsyncMock()
-        msg.chat.id = TG_IDS[0]
-        await tasks._handle_recurring_task_reset(
-            msg, spec.id, self._task(spec), spec.repeat, spec.title, TG_IDS[0])
+        """«Сделано» по повторяющейся Задаче — действие core/deeds (ADR-0079)."""
+        from core import deeds
+        task = self._task(spec)
+        task.user_id = "parity"
+
+        async def write(task_id, props, user_id=None):
+            await self._write_props(task_id, props)
+
+        async def claim(task_id, user_id, *, done_at, day_start, props=None):
+            await self._write_props(task_id, props or {})
+            return True
+
+        repo = MagicMock(retrieve_page=AsyncMock(return_value=task), claim_cycle=claim,
+                         record_completion=AsyncMock(), set_props=write)
+        with patch.object(deeds, "_repo", repo), \
+             patch("core.day_streak.update_streak", AsyncMock(return_value=None)), \
+             patch("core.task_streaks.update_task_streak"), \
+             patch("core.bot_notify.clear_task_reminder", AsyncMock(return_value=False)):
+            res = await deeds.done(spec.id, user_id="parity", tg_id=TG_IDS[0], source="test", tz_offset=TZ)
+        assert res.ok, res.outcome
 
 
 class ArcanaHarness(_Harness):

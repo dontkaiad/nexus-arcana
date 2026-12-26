@@ -56,7 +56,5 @@
 и владелец; больше никто) отдаёт верхнеуровневый ключ `care`: `[{label, last_done_at, last_done_by}]` по задачам владельца с `for_sitter` и непустой
 меткой (не в архиве), по порядку создания. `last_done_at` — `max(task_completions.done_at)` в UTC (`...Z`); `last_done_by` — `"sitter"`, если последнее
 выполнение пришло от ситтера (`source='sitter'`), иначе `"owner"`; нет выполнений — оба `null`. Без id, названий, заметок и `user_id`.
-Выполнение пишется в `task_completions` на всех путях: «Сделал» в боте котов (через `POST /api/care/tasks/{id}/done`, source `sitter`),
-✅ в Nexus-боте (source `bot`; у задач без дедлайна идёт путь `_handle_recurring_deadline_done`), «done» в Mini App (source `miniapp`), `set_status(Done)` (source `status`).
-Известный пробел: ✅ на НАПОМИНАНИИ повторяющейся задачи, у которой есть дедлайн, ставит «в процессе» и выполнение не пишет (для задач без дедлайна, как у лотков и воды, этого пути нет).
+Выполнение пишется в `task_completions` на всех путях: «Сделал» в боте котов (через `POST /api/care/tasks/{id}/done`, source `sitter`) и любое «Сделано» владельца (`core/deeds`, ADR-0079; source `bot` или `miniapp`).
 Mini App: блок «Последний раз» над списком котов (`cats/careBlock.js`, время по Москве: «лотки · сегодня 16:13», нет выполнений — «ещё не отмечено»).

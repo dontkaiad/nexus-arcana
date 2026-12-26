@@ -7,42 +7,9 @@ Columns: **status** of the row, **log** (`task_completions`), **streak** (global
 **jobs** (APScheduler reminder and deadline), **plate** (the live reminder message in the chat), **booking** (the linked
 meeting), **twice** (the same press again), **owner** (is the task checked to be the owner's).
 
-## Done, one-off task
+## Done and reopen
 
-| Entry (code) | status | log | streak | jobs | plate | booking | expense from note | twice | owner |
-|---|---|---|---|---|---|---|---|---|---|
-| ✅ button (`tasks_buttons.task_complete`) | Done | yes | yes | removed | row dropped | completed | no | second log row | no |
-| reply «сделано» (`tasks_buttons.handle_reminder_reply_done`) | Done | yes | yes | removed | row dropped | completed | no | second log row | no |
-| several reminders in one message (`tasks_reminders` `complete`) | Done | yes | yes | removed | row dropped | completed | no | second log row | no |
-| text «сделала …» (`tasks_done.handle_task_done`) | Done | yes | yes | removed | left alive | completed | **yes** | finds nothing | by search |
-| pick and multi-pick (`task_done_select`, `cb_done_multi_confirm`) | Done | yes | yes | removed | left alive | completed | **yes** | second log row (pick) | no |
-| «this expense closes the task» (`on_task_cross`) | Done | yes | yes | removed | left alive | completed | no, money is written already | second log row | no |
-| checklist finished (`lists.on_complete_task`) | Done | yes | **no** | **left** | left alive | completed | no | second log row | prefix search, then the raw prefix |
-| edit «статус = готово» (`tasks_edit._apply_edit`) | Done | **no** | **no** | **left** | left alive | **stays** | no | — | by search |
-| Mini App `/done` | Done, `completed_at` | yes | yes | removed | edited | completed | no | second log row | yes, but a row with no owner passes |
-| sitter (`care_write.care_done`) | Done | cycle row | no (not the owner) | removed | left alive | **stays** | no | once, by cycle | yes |
-| cat visit or course closed (`cat_health._close_task`) | Done | yes | no | removed | left alive | completed | no | second log row | by its own record |
-
-Only the Mini App writes `completed_at` for a one-off task. A button on an already cancelled task turns it into Done.
-
-## Done, repeating task
-
-All entries go through `nexus/handlers/tasks.py:complete_recurring_task` (log, both streaks, shift by
-`plan_done_shift`, same-day guard, jobs) except:
-
-| Entry | what differs |
-|---|---|
-| ✅ button on a **reminder** of a task that has a deadline (`_handle_recurring_reminder_done`) | only «In progress» and the global streak: no log, no shift. A reply «сделано» to the same message closes the cycle |
-| sitter (`care_write._advance`) | shifts from the cycle's own time, not from today; no same-day guard, guarded by `cycle_due`; owner's global streak untouched |
-| Mini App, checklist, buttons | plate handling differs as in the one-off table |
-
-## Undo done
-
-| Entry | what it does |
-|---|---|
-| Mini App «Отменить» (`undo.py`) | the row, the log, both streaks, the booking status and the jobs go back |
-| Mini App «Восстановить» (`/reopen`) | status «Not started» only: `completed_at` stays, jobs are not set again |
-| bot | none |
+One implementation: `core/deeds` (`done`, `reopen`, `sitter_advance`, `finish`); described in [TASKS.md](TASKS.md).
 
 ## Move the deadline or the reminder
 

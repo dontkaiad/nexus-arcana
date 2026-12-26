@@ -48,13 +48,15 @@ def _env(monkeypatch):
         monkeypatch.setattr(m, "_limiter", m.FailureLimiter())
     monkeypatch.setattr(cats_gate, "_limiter", cats_gate.FailureLimiter())
     app.dependency_overrides.pop(current_user_id, None)
-    resched = AsyncMock()
+    jobs = MagicMock()
+    jobs.arm = resched = AsyncMock()
     streak = MagicMock()
     with patch("miniapp.backend.routes.care_write.get_user_id", AsyncMock(return_value=MARK)), \
          patch("miniapp.backend.routes.care_write.get_user_tz", AsyncMock(return_value=3)), \
          patch("miniapp.backend.routes.care.get_user_id", AsyncMock(return_value=MARK)), \
          patch("miniapp.backend.routes.care.get_user_tz", AsyncMock(return_value=3)), \
-         patch("miniapp.backend.routes.writes._reschedule_task_reminder", resched), \
+         patch("miniapp.backend.routes.writes._register_deed_ports"), \
+         patch("core.deeds.ports.jobs", jobs), \
          patch("core.task_streaks.update_task_streak", streak):
         _env.resched, _env.streak = resched, streak
         yield
@@ -314,7 +316,7 @@ def test_retry_after_failed_advance_finishes_the_series_without_a_second_complet
     period()
     cycle = datetime.now(UTC) - timedelta(hours=1)
     tid = mk(due=cycle); cyc = cycle_of(tid)
-    with patch("miniapp.backend.routes.care_write._repo.set_props", AsyncMock(side_effect=RuntimeError("db hiccup"))):
+    with patch("core.deeds._repo.set_props", AsyncMock(side_effect=RuntimeError("db hiccup"))):
         r = TestClient(app, raise_server_exceptions=False).post(f"/api/care/tasks/{tid}/done", json={"cycle_due": cyc}, headers=W)
     assert r.status_code == 500 and len(completions(tid)) == 1 and abs(reminder_of(tid) - cycle) < timedelta(seconds=1)   # цикл записан, серия не сдвинута
     retry = done(tid, cyc)

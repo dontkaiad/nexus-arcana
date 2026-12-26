@@ -240,20 +240,6 @@ async def task_ok_cb(call: CallbackQuery) -> None:
 # и Arcana. Регистрируется через include_router в обоих ботах.
 
 
-async def _update_streak_line(uid: int, task_id: Optional[str] = None) -> str:
-    """Update SQLite streak and return a formatted line (or empty string on error)."""
-    try:
-        from core.day_streak import update_streak, format_streak_msg
-        tz = await tasks._get_user_tz(uid)
-        streak_data = await update_streak(uid, tz, source="bot_task_done", task_id=task_id)
-        if streak_data:
-            return "\n" + format_streak_msg(
-                streak_data["streak"], streak_data["best"], streak_data.get("is_new_best", False))
-    except Exception as e:
-        logger.debug("streak update error: %s", e)
-    return ""
-
-
 _DONE_PHRASES = [
     "🎉 Кай, ты просто огонь!",
     "✨ Ты просто магия!",
@@ -290,89 +276,37 @@ _SUPPORT_WIP = [
 @router.callback_query(F.data.startswith("task_complete_"))
 async def task_complete(call: CallbackQuery) -> None:
     logger.info("task_complete callback: data=%s uid=%s", call.data, call.from_user.id)
-    import random
     task_id = call.data.split("_", 2)[2]
-    uid = call.from_user.id
-    logger.info("task_complete: task_id=%s", task_id)
-
-    # Проверяем повторяющаяся ли задача
-    try:
-        pg_task = await tasks._repo.retrieve_page(task_id)
-        repeat = pg_task.repeat if pg_task else "Нет"
-        task_title = pg_task.title if pg_task else ""
-    except Exception as e:
-        logger.error("task_complete: failed to fetch task props: %s", e)
-        repeat = "Нет"
-        pg_task = None
-        task_title = ""
-
-    # Fallback: название из текста сообщения
-    if not task_title:
-        msg_text = call.message.text or ""
-        if "Напоминание:" in msg_text:
-            task_title = msg_text.split("Напоминание:")[1].strip().split("\n")[0].strip()
-        elif "Дедлайн:" in msg_text:
-            task_title = msg_text.split("Дедлайн:")[1].strip().split(".")[0].strip()
-
+    # Нажатая плашка остаётся как есть: снимаем кнопки и забываем её до того, как действие «погасит» остальные.
     await call.message.edit_reply_markup()
     await tasks.delete_task_reminder(task_id)
-
-    if tasks.is_recurring_task(pg_task) or (repeat and repeat != "Нет"):
-        # Повторяющаяся задача: различаем напоминание и дедлайн
-        msg_text = call.message.text or ""
-        is_deadline = "Дедлайн:" in msg_text
-        has_deadline = bool(pg_task.deadline) if pg_task else False
-        if is_deadline or not has_deadline:
-            # Дедлайн-сообщение ИЛИ задача без дедлайна (напр. interval every_Nd) → Done + reschedule
-            await tasks._handle_recurring_deadline_done(call.message, task_id, pg_task, repeat, task_title, uid)
-            await call.answer("✅ Выполнено!")
-        else:
-            await tasks._handle_recurring_reminder_done(call.message, task_id, task_title, uid)
-            await call.answer("👍 В процессе")
+    res = await tasks.mark_done(task_id, call.from_user.id, chat_id=call.message.chat.id)
+    if not res.ok and res.outcome != tasks.deeds.ALREADY:
+        await call.answer(tasks.done_text(res), show_alert=True)
+        return
+    if res.recurring:
+        await call.message.answer(tasks.done_text(res))
     else:
-        result = await tasks._repo.set_status(task_id, "Done")
-        if result:
-            tasks._remove_task_jobs(task_id)
-            phrase = random.choice(tasks._DONE_PHRASES)
-            title_line = f"\n✅ {task_title} — выполнено" if task_title else "\n✅ Выполнено"
-            await call.answer("✅ Записано!")
-            await tasks.react(call, "🔥")
-            streak_line = await tasks._update_streak_line(uid, task_id)
-            await call.message.reply(f"{phrase}{title_line}{streak_line}")
-        else:
-            await call.answer("⚠️ Ошибка обновления", show_alert=True)
+        await tasks.react(call, "🔥")
+        await call.message.reply(tasks.done_text(res))
+    await tasks.say_expense(call.message, res)
+    await tasks.toast(call, "✅ Выполнено!" if res.recurring else "✅ Записано!")
+
 
 async def handle_reminder_reply_done(msg: Message, task_id: str, title: str = "") -> None:
-    """Reply «сделано/готово/да/✅» на плашку напоминания = отметить задачу выполненной.
-
-    Повторяющаяся задача (#376) идёт тем же путём, что кнопка и Mini App
-    (``_handle_recurring_deadline_done`` → ``complete_recurring_task``): серия сдвигается, статус «In progress»,
-    повторный ответ в тот же день ничего не пишет. Одноразовая закрывается как раньше (Done)."""
-    import random
+    """Reply «сделано/готово/да/✅» на плашку напоминания = то же «Сделано», что и кнопка."""
     from nexus.handlers.utils import react
-    from core.task_reminder_msg import delete_task_reminder
-    uid = msg.from_user.id
-    task = None
-    try:
-        task = await tasks._repo.retrieve_page(task_id)
-    except Exception as e:
-        logger.warning("handle_reminder_reply_done: retrieve_page failed: %s", e)
-    if tasks.is_recurring_task(task):
-        await tasks.delete_task_reminder(task_id)
-        await tasks._handle_recurring_deadline_done(msg, task_id, task, task.repeat, title or task.title, uid)
-        await tasks.react(msg, "🔥")
-        return
-    result = await tasks._repo.set_status(task_id, "Done")
-    if not result:
-        await msg.reply("⚠️ Ошибка обновления задачи.")
-        return
-    tasks._remove_task_jobs(task_id)
     await tasks.delete_task_reminder(task_id)
-    phrase = random.choice(tasks._DONE_PHRASES)
-    title_line = f"\n✅ {title} — выполнено" if title else "\n✅ Выполнено"
-    streak_line = await tasks._update_streak_line(uid, task_id)
-    await tasks.react(msg, "🔥")
-    await msg.reply(f"{phrase}{title_line}{streak_line}")
+    res = await tasks.mark_done(task_id, msg.from_user.id, chat_id=msg.chat.id)
+    if not res.ok and res.outcome != tasks.deeds.ALREADY:
+        await msg.reply(tasks.done_text(res))
+        return
+    await react(msg, "🔥")
+    if res.recurring:
+        await msg.answer(tasks.done_text(res))
+    else:
+        await msg.reply(tasks.done_text(res, title))
+    await tasks.say_expense(msg, res)
 
 
 @router.callback_query(F.data.startswith("task_failed_"))

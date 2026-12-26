@@ -6,6 +6,7 @@ from __future__ import annotations
 import re as _re
 import asyncio
 from aiogram.types import Message
+from core import deeds
 from core.claude_client import ask_claude
 from core.date_extract import to_local_wall as _to_local_wall
 from core.duration import format_duration, parse_duration_minutes
@@ -330,13 +331,21 @@ async def _apply_edit(
                 "архив": "Archived", "archived": "Archived", "отменено": "Archived",
             }
             real_status = _status_map.get(new_value.lower(), new_value)
-            if real_status == "Done" and _tasks.is_recurring_task(page):
-                # «статус = готово» на повторе — это «Сделано» за сегодня, а не конец серии (#376).
-                _uid_e = message.from_user.id if message.from_user else 0
-                await _tasks._handle_recurring_deadline_done(
-                    message, page_id, page, page.repeat, page.title or label, _uid_e)
+            _uid_e = message.from_user.id if message.from_user else 0
+            if real_status == "Done":
+                # «статус = готово» — это «Сделано», со всем, что за ним идёт.
+                res = await _tasks.mark_done(page_id, _uid_e, chat_id=message.chat.id)
+                await message.answer(_tasks.done_text(res, page.title or label))
+                await _tasks.say_expense(message, res)
                 return
-            await _repo.set_props(page_id, {"Статус": _status(real_status)})
+            if real_status == "Not started" and page.status == "Done":
+                res = await deeds.reopen(page_id, user_id=await _tasks.get_user_id(_uid_e) or "", tg_id=_uid_e,
+                                         chat_id=message.chat.id, tz_offset=await _tasks._get_user_tz(_uid_e))
+                if not res.ok:
+                    await message.answer(_tasks.done_text(res))
+                    return
+            else:
+                await _repo.set_props(page_id, {"Статус": _status(real_status)})
             await message.answer(f"✏️ Статус{ctx_label}:\n📌 {label}\n📊 → {real_status}")
         elif field == "deadline":
             await _edit_deadline(message, page, page_id, label, new_value, ctx_label)

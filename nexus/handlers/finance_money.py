@@ -7,6 +7,7 @@ import json
 import re
 from aiogram import F
 from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
+from core.deeds.money import note_amount
 from core.budget import cat_link as _cat_link, parse_deadline as _parse_deadline
 from core.claude_client import ask_claude
 from core.config import FINANCE_CATEGORIES as CATEGORIES
@@ -512,27 +513,24 @@ async def handle_one_time_expense(message: Message, text: str, bot_label: str = 
 
 
 async def expense_from_task_note(note: str, user_id: str = "", uid: int = 0,
-                                 bot_label: str = "☀️ Nexus") -> "Optional[Tuple[str, float, str]]":
+                                 bot_label: str = "☀️ Nexus") -> "Optional[Tuple[str, float, str, str]]":
     """Заметка к задаче с денежной деталью → finance-транзакция при выполнении.
 
     Задача с будущим дедлайном («прийти к нотариусу в среду, оплата 1250») не
     должна порождать расход в момент создания — упоминание денег кладётся в
     tasks.note, а списывается реально только когда задача закрыта.
 
-    Сумму берём существующим парсером (_parse_user_amount). Категорию —
-    Haiku-парсером разовых расходов (тот же _ONE_TIME_PARSE_SYSTEM). Если суммы
-    в заметке нет — возвращаем None, вызывающий закрывает задачу как обычно.
-    Возвращает (описание, сумма, категория) записанной траты или None.
+    Сумму определяет только код (core/deeds/money.py: число с валютой). Модель
+    (тот же _ONE_TIME_PARSE_SYSTEM) выбирает лишь категорию, её число не берётся.
+    Если денег в заметке нет — None, вызывающий закрывает задачу как обычно.
+    Возвращает (описание, сумма, категория, id записи) записанной траты или None.
     """
     from core.config import config as _cfg
     note = (note or "").strip()
-    if not note:
-        return None
-    amount = finance._parse_user_amount(note)
-    if not amount or amount <= 0:
+    amount = note_amount(note)          # a number without a currency is not money: an order, a flat, a year
+    if amount <= 0:
         return None
 
-    amount = float(amount)
     cat = "💳 Прочее"
     try:
         raw = await ask_claude(note, system=_ONE_TIME_PARSE_SYSTEM, role="parse",
@@ -543,16 +541,10 @@ async def expense_from_task_note(note: str, user_id: str = "", uid: int = 0,
             c = items[0].get("category")
             if c in CATEGORIES:
                 cat = c
-            try:
-                a = float(items[0].get("amount") or 0)
-                if a > 0:
-                    amount = a
-            except (TypeError, ValueError):
-                pass
     except Exception as e:
         logger.error("expense_from_task_note category parse: %s", e)
 
     page_id = await _write_one_time_expense(note, amount, cat, user_id, bot_label, uid)
     if not page_id:
         return None
-    return (note, amount, cat)
+    return (note, amount, cat, str(page_id))

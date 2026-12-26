@@ -123,12 +123,8 @@ extracts/normalizes them — a leftover of the Notion-era interface.
   columns; no-op if nothing but `updated_at` resolves.
 - **repeat fields** — `set_repeat_fields(id, repeat, day_of_week,
   repeat_time)` sets `repeat_id`/`day_of_week_id`/`repeat_time`.
-- **complete** — non-recurring: status → `Done`, reminder/deadline jobs
-  removed. Recurring (see Invariants): status is held at `In progress`,
-  `completed_at` ("Время завершения") stamped = now as the "done today"
-  marker, and `deadline`/`reminder` advanced to the next cycle. Bot and
-  Mini App share one path, `complete_recurring_task` (#374); see "Recurring
-  completion" below.
+- **done / reopen** — actions of `core/deeds` (ADR-0079), never a status write.
+  Every entry calls them; see "Done and reopen" below.
 - **reschedule** — reminders are APScheduler jobs keyed `reminder_{id}` /
   `deadline_{id}`, rebuilt (not stored) from the `reminder`/`deadline`
   columns. A timezone change keeps the moment of one-off tasks and re-reads
@@ -189,14 +185,10 @@ once and use the same local variable throughout.
   and the reminder-restore queries). `active(include_in_progress=False)`
   additionally drops `In progress`. Active list is ordered by `priority_id`
   ascending, nulls last.
-- **A recurring task never reaches `Done` via its reminder.** Reminder-done
-  on a recurring task → `In progress` (`_handle_recurring_reminder_done`);
-  only the deadline path (or a recurring task with no deadline) advances the
-  cycle. Between cycles a recurring task stays `In progress` with
-  `completed_at` marking the last completion. The reminder-done click still
-  counts toward the **global daily streak** (`source="bot_recurring_reminder_done"`)
-  even though the status stays `In progress` — «I did it today» is a streak
-  day regardless of which ping was answered.
+- **A recurring task never reaches `Done` by «done».** Every «done» closes a
+  cycle, the ✅ on a reminder of a task with a deadline included; the task stays
+  `In progress` with `completed_at` marking the last completion. Only `finish`
+  closes a series (a cat's course ended).
 - **Recurring-without-reminder is revived on startup.** `restore_reminders_
   on_startup` pass 3: a non-terminal task with `repeat_time` set but
   `reminder IS NULL` gets its first future run computed from `repeat_time`,
@@ -271,57 +263,56 @@ once and use the same local variable throughout.
     last extends `current` (`best = max`); otherwise `current` resets to 1.
     Daily streaks are lazily reset when a day is missed
     (`reset_broken_streaks`); weekly/monthly are not auto-reset. Written
-    only from the Mini App completion path.
-  - global daily streak — `core/day_streak.py`, incremented on ANY
-    task completion from the bot: non-recurring `Done`
-    (`_update_streak_line`, `source="bot_task_done"`), recurring deadline-done
-    (`_handle_recurring_deadline_done`, `source="bot_recurring_done"`), and
-    recurring reminder-done (`_handle_recurring_reminder_done`,
-    `source="bot_recurring_reminder_done"`); plus the Mini App
-    (`source="miniapp_task_done"`). Same-day repeat calls are no-ops
-    (idempotent on `last_activity_date`). It has **no lazy decay** — the
-    counter only drops inside `update_streak` when the last activity is
+    by `done` and by the sitter's cycle.
+  - global daily streak — `core/day_streak.py`, incremented by the owner's own
+    `done` from any entry (`source` = `bot_task_done`, `bot_recurring_done`,
+    `miniapp_…`); not by the sitter and not by `finish`. Same-day repeat calls
+    are no-ops (idempotent on `last_activity_date`). It has **no lazy decay** —
+    the counter only drops inside `update_streak` when the last activity is
     older than yesterday (no `reset_broken_streaks` for the global table).
 - **`reminder`/`deadline` are projections.** APScheduler jobs are derived
   from these columns and rebuilt on startup; the columns are the source of
   truth, the jobs are disposable.
 
-## Recurring completion (#374)
+## Done and reopen (`core/deeds`, ADR-0079)
 
-A task is recurring when it has a `repeat` code **or** a `repeat_time`;
-either is enough, and such a task is never set to `Done`.
-`complete_recurring_task` (bot callback and `POST /api/tasks/{id}/done`):
+`done(task_id, user_id, tg_id, …)` — the entries: the Mini App `/done`, the ✅
+button, a reply «сделано» to the reminder, the text «сделала …», pick and
+multi-pick, «this expense closes the task», the checklist, the status edit and
+the grouped reminder message.
 
-- **Same-day guard** — `completed_at` already falls on today's date in the
-  user's timezone → `already_done`: no second shift, no journal row, no
-  streak update.
-- **Rule** — the anchor is the reminder, else the deadline. Anchor on a past
-  day or today → both dates move to the first cycle strictly after today
-  (`shift_cycle`; a series with no reminder gets one from `repeat_time`,
-  never earlier than tomorrow). Anchor on a later day → `marked`: dates stay,
-  only status, `completed_at`, journal and streaks are written.
-- **Jobs** — a shift re-arms the reminder/deadline jobs immediately; `marked`
-  leaves them alone.
-- **Entries** (#376) — every way to say "done" goes through it, recognised by
-  `is_recurring_task` (a `repeat` code or a `repeat_time`): the Mini App
-  endpoint, the ✅ button, a reply "сделано" to the reminder plate
-  (`handle_reminder_reply_done`), the text "сделала …", the pick-from-list and
-  multi-select buttons, closing a task from the finance cross-link, finishing
-  the parent task of a checklist, and a status edit to Done. One-shot tasks
-  still become `Done`. Direct `set_status(..., "Done")` calls are for one-shot
-  tasks only (`core/cat_health.py` closes its own visit tasks on purpose).
-- **Rule** — the shift-or-mark decision is `core.reminder_scheduler.plan_done_shift`,
-  shared with Arcana works (#375).
+- **Owner** — an empty `user_id`, a foreign task and a task with no owner are
+  «not found». A cancelled task answers «closed» and is not revived.
+- **Twice is once** — the claim is one conditional update: a one-off not yet
+  closed, or a series whose `completed_at` is before today in the owner's zone.
+- **One-off** — `Done`, `completed_at`, jobs removed, linked booking completed.
+- **Series** (a `repeat` code or a `repeat_time`) — the anchor is the reminder,
+  else the deadline. A past day or today → both dates move to the first cycle
+  strictly after today and the jobs are set again (`shifted`); a later day →
+  `marked`, dates stay. The rule is `plan_done_shift`, shared with Arcana works.
+  A series with only a repeat time steps as a daily one with that interval.
+- **Both** — a journal row, the daily streak (and the task's own for a series),
+  the live reminder message closed. Each effect runs on its own: a failure is
+  logged and the record stays.
+- **Expense from the note** — a sum in `note` (a number with a currency,
+  read by `core/deeds/money.py`; the model only picks the category) is written as
+  an expense once per cycle of the series and told («Записал расход»; in the app next to «Отменить»). Not by
+  «this expense closes the task», the sitter or `finish`. Which expense a cycle
+  wrote is kept in `data/task_expenses.db`; «Отменить» and `reopen` remove it.
+- **reopen** — `Not started`, `completed_at` cleared, jobs set again, that
+  expense removed.
+- **The sitter** (`sitter_advance`) — steps the series from the cycle they name;
+  the cycle row is the journal; no daily streak, no expense.
+- **finish** — closed for good, a series too: a cat's course or visit ended.
 - **Listing** — `GET /api/tasks` returns `done_today` (recurring and
-  `completed_at` is today in the user's timezone) and `next_date`; the list
-  renders "✓ сегодня, следующий раз <date>", so the state survives a reload.
+  `completed_at` is today in the user's timezone) and `next_date`.
 
 ## Lifecycle / status model
 
 ```
-create → Not started ──set_status──▶ In progress ──▶ Done
+create → Not started ──────────────▶ In progress ──done──▶ Done  (reopen → Not started)
                                    └────────────────▶ Archived (set_archived)
-recurring complete: stays In progress, completed_at=now, deadline/reminder advanced
+recurring done:     stays In progress, completed_at=now, deadline/reminder advanced
 ```
 
 `completed_at` is set for both terminal `Done` (one-shot) and per-cycle
@@ -330,8 +321,10 @@ Mini App uses to hide the task until the next run.
 
 ## Callers
 
-- Bot — `nexus/handlers/tasks.py`: parse/create, completion callbacks,
-  recurring reset, reminder restore, timezone reschedule;
+- Actions — `core/deeds` (done, reopen; the scheduler and the expense of a note
+  are ports registered by `nexus/handlers/tasks.py`).
+- Bot — `nexus/handlers/tasks.py`: parse/create, the words of «done»,
+  reminder restore, timezone reschedule;
   `core/day_streak.py` (global daily streak).
 - Shared — `core/subtasks_handler.py` ("📋 Подзадачи" → 🗒️ Списки relation).
 - Repos — `nexus/repos/tasks_repo.py` (seam) → `core/repos/pg_tasks_repo.py`
@@ -365,13 +358,12 @@ category resolution on completion also runs on Haiku
   `active_with_future_deadline_no_reminder` (#212); `create`/`_create_sync`
   accept `duration_min` from `props["Длительность"]` (#26x)
 - `nexus/repos/tasks_repo.py` — repository seam (`clear_reminder`)
-- `nexus/handlers/tasks.py` — create/complete/recurring reset
-  (`complete_recurring_task`, `shift_recurring_task`,
-  `_handle_recurring_task_reset`, `_handle_recurring_reminder_done`),
+- `core/deeds/__init__.py`, `core/deeds/expenses.py`, `core/deeds/ports.py` — done and reopen
+- `nexus/handlers/tasks.py` — create, `mark_done`/`done_text`, the ports,
   `restore_reminders_on_startup` (`periodic` param — #210; pass 4 deadline
   re-arm — #212), `_schedule_reminder`/`_schedule_deadline_check` (`recipients`
   fan-out — #211), `_parse_repeat_time`, `_update_user_tz` (zone change, #387),
-  `_update_streak_line`, Haiku `ask_claude` calls; `_apply_edit` — NL field
+  Haiku `ask_claude` calls; `_apply_edit` — NL field
   edits, incl. `duration` (#241) and `shared` (#242); `_get_effective_tz`,
   `_haiku_parse_reminder_dt` (#26x — per-message tz override);
   `handle_task_parsed` converts `data["duration"]` → `data["duration_min"]`
@@ -388,8 +380,8 @@ category resolution on completion also runs on Haiku
 - `tests/test_recurring_unanswered.py` — three-day walk on both bots
 - `core/date_extract.py` — `strip_when_text`, `apply_daypart` (#373)
 - `tests/test_task_reminder_from_button_and_form.py` — button and form creation (#373)
-- `tests/test_done_entries_agree.py` — all entries end in the same state (#376)
-- `tests/test_recurring_done_shift.py` — shared completion path, bot vs Mini App (#374)
+- `tests/test_done_entries_agree.py` — every entry of «done» ends in the same state (ADR-0079)
+- `tests/test_recurring_done_shift.py` — the shift of a series, bot vs Mini App (#374)
 - `core/classifier.py` — `build_system` future-task-money → `note` rule;
   `type=task` schema `duration` field (#26x)
 - `nexus/handlers/finance.py` — `expense_from_task_note`, `_write_one_time_expense`
@@ -397,6 +389,5 @@ category resolution on completion also runs on Haiku
 - `core/day_streak.py` — global daily streak
 - `core/subtasks_handler.py` — "📋 Подзадачи" factory router → 🗒️ Списки
 - `miniapp/backend/routes/tasks.py` — `GET /api/tasks`
-- `miniapp/backend/routes/writes.py` — completion write; recurring goes through
-  `complete_recurring_task` (#374)
+- `miniapp/backend/routes/writes.py` — `/done` and `/reopen` call `core/deeds`
 - `miniapp/backend/routes/streaks.py` — per-task streak read/reset

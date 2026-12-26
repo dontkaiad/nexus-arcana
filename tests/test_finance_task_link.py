@@ -13,6 +13,7 @@ import pytest
 
 from core import classifier as clf
 from core.repos.pg_tasks_repo import Task as PgTask
+from deeds_stub import stubbed
 from nexus.handlers.tasks_done import find_task_matches_for_finance, on_task_cross, on_task_cross_no
 
 
@@ -137,21 +138,19 @@ def _call(data):
 async def test_on_task_cross_closes_task_without_double_expense():
     task = _task("t1", "продать телевизор большой")
     c = _call("task_cross_t1")
-    with patch("nexus.handlers.tasks._repo.retrieve_page", AsyncMock(return_value=task)), \
-         patch("nexus.handlers.tasks._repo.set_status", AsyncMock(return_value=True)) as set_status, \
-         patch("nexus.handlers.tasks._remove_task_jobs"), \
-         patch("nexus.handlers.tasks._update_streak_line", AsyncMock(return_value="")), \
-         patch("nexus.handlers.tasks_done._expense_from_note_on_done", AsyncMock()) as expense_hook:
+    with stubbed(task) as stub:
         await on_task_cross(c)
-    set_status.assert_awaited_once_with("t1", "Done")
-    expense_hook.assert_not_awaited()  # деньги уже записаны классификатором — не задваиваем
+    stub.claim_done.assert_awaited_once()
+    stub.spend.assert_not_awaited()  # деньги уже записаны классификатором — не задваиваем
     assert "закрыта" in c.message.edit_text.call_args[0][0]
 
 
 @pytest.mark.asyncio
 async def test_on_task_cross_unknown_task():
     c = _call("task_cross_gone")
-    with patch("nexus.handlers.tasks._repo.retrieve_page", AsyncMock(return_value=None)):
+    with patch("core.deeds._repo.retrieve_page", AsyncMock(return_value=None)), \
+         patch("nexus.handlers.tasks.get_user_id", AsyncMock(return_value="u1")), \
+         patch("nexus.handlers.tasks._get_user_tz", AsyncMock(return_value=3)):
         await on_task_cross(c)
     c.answer.assert_awaited_once()
     assert "не найден" in c.answer.call_args[0][0] or "❓" in c.answer.call_args[0][0]

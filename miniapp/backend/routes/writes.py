@@ -19,6 +19,7 @@ from pydantic import BaseModel, Field
 from core import memory_secrets
 from core.atelier import appearance
 from core import categories
+from core import deeds
 from core.props import _title, _text, _select, _status, _number, _date, _relation
 from core.repos.finance_repo import FinanceRepo
 from core.user_manager import get_user_id
@@ -104,7 +105,7 @@ async def _load_owned_task(task_id: str, user_id: str) -> _PgTask:
         raise HTTPException(status_code=404, detail="not found")
     if not task:
         raise HTTPException(status_code=404, detail="not found")
-    if not user_id or (task.user_id and task.user_id != user_id):
+    if not user_id or task.user_id != user_id:          # a task with no owner is nobody's (ADR-0079)
         raise HTTPException(status_code=404, detail="not found")
     return task
 
@@ -151,67 +152,39 @@ def _cancel_task_jobs(task_id: str) -> None:
 # TASKS
 # ═══════════════════════════════════════════════════════════════
 
+def _register_deed_ports() -> None:
+    """The scheduler and the expense of a note live in the bot's handlers; importing them registers both."""
+    try:
+        import nexus.handlers.tasks  # noqa: F401
+    except Exception as e:  # noqa: BLE001
+        logger.warning("deed ports are not registered: %s", type(e).__name__)
+
+
 @router.post("/tasks/{task_id}/done")
 @undoable("task")
 async def task_done(
     task_id: str,
     tg_id: int = Depends(current_user_id),
 ) -> dict[str, Any]:
-    user_id = (await get_user_id(tg_id)) or ""
-    task = await _load_owned_task(task_id, user_id)
-    # Повторяющаяся — есть «Повтор» ИЛИ «Время повтора». Такая задача никогда не Done:
-    # серия идёт дальше (#374: без «Времени повтора» она раньше получала Done и умирала).
-    repeat_time = (task.repeat_time or "").strip()
-    repeat_kind = task.repeat if task.repeat not in ("Нет", None) else ""
-    is_repeating = bool(repeat_time or repeat_kind)
-
-    if is_repeating:
-        # ОДИН путь с ботом: журнал + стрики + сдвиг серии + перепланирование job.
-        from nexus.handlers.tasks import complete_recurring_task
-        _, tz_offset = await today_user_tz(tg_id)
-        try:
-            res = await complete_recurring_task(
-                task_id, task, repeat_kind or "Ежедневно", task.title,
-                uid=tg_id, chat_id=tg_id, tz_offset=int(tz_offset), source="miniapp",
-            )
-        except Exception as e:
-            logger.warning("complete_recurring_task failed for %s: %s", task_id[:8], e)
-            raise HTTPException(status_code=500, detail="failed to update status")
-        if res.outcome != "already_done":
-            # #73: погасить живую плашку-напоминание этой задачи в чате (если висит).
-            await clear_task_reminder(task_id, bot="nexus")
-        return {
-            "ok": True, "status": "In progress", "outcome": res.outcome,
-            "done_today": True, "next": res.next_date or None,
-        }
-
-    ok = await _tasks_pg_repo.set_status(task_id, "Done")
-    if not ok:
-        raise HTTPException(status_code=500, detail="failed to update status")
-    # Done уже записан журналом внутри set_status
-    now_utc = datetime.now(timezone.utc)
-    try:
-        await _tasks_pg_repo.set_props(task_id, {"Время завершения": _date(now_utc.isoformat(timespec="seconds"))})
-    except Exception as e:
-        logger.warning("could not set completion time: %s", e)
+    _register_deed_ports()
     _, tz_offset = await today_user_tz(tg_id)
-    # #38 fix per TASKS_SPEC: глобальный дневной стрик инкрементируется
-    # от ЛЮБОЙ Done-задачи (повторяющейся или нет).
-    try:
-        from core.day_streak import update_streak
-        await update_streak(
-            tg_id, tz_offset,
-            source="miniapp_task_done",
-            task_id=task_id,
-        )
-    except Exception as e:
-        logger.warning("update_streak failed: %s", e)
-    # #73: погасить живую плашку-напоминание этой задачи в чате (если висит).
-    await clear_task_reminder(task_id, bot="nexus")
-    # Одноразовая задача реально завершена (Done) — снимаем ещё не сработавшие
-    # reminder_/deadline_ jobs, иначе они всё равно пингуют позже.
-    _cancel_task_jobs(task_id)
-    return {"ok": True, "status": "Done"}
+    res = await deeds.done(task_id, user_id=(await get_user_id(tg_id)) or "", tg_id=tg_id, source="miniapp",
+                           tz_offset=int(tz_offset))
+    if res.outcome == deeds.NOT_FOUND:
+        raise HTTPException(status_code=404, detail="not found")
+    if res.outcome == deeds.CLOSED:
+        raise HTTPException(status_code=409, detail="task is cancelled")
+    if res.outcome == deeds.FAILED:
+        raise HTTPException(status_code=500, detail="failed to update status")
+    if res.recurring:
+        answer: dict[str, Any] = {"ok": True, "status": "In progress", "outcome": res.outcome,
+                                  "done_today": True, "next": res.next_date or None}
+    else:
+        answer = {"ok": True, "status": "Done"}
+    if res.expense:
+        answer["expense"] = {"amount": res.expense.amount, "description": res.expense.description}
+        answer["finance_id"] = res.expense.finance_id
+    return answer
 
 
 @router.post("/tasks/{task_id}/reopen")
@@ -219,11 +192,11 @@ async def task_reopen(
     task_id: str,
     tg_id: int = Depends(current_user_id),
 ) -> dict[str, Any]:
-    user_id = (await get_user_id(tg_id)) or ""
-    await _load_owned_task(task_id, user_id)
-    ok = await _tasks_pg_repo.set_status(task_id, "Not started")
-    if not ok:
-        raise HTTPException(status_code=500, detail="failed to update status")
+    _register_deed_ports()
+    _, tz_offset = await today_user_tz(tg_id)
+    res = await deeds.reopen(task_id, user_id=(await get_user_id(tg_id)) or "", tg_id=tg_id, tz_offset=int(tz_offset))
+    if not res.ok:
+        raise HTTPException(status_code=404, detail="not found")
     return {"ok": True}
 
 

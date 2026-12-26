@@ -292,7 +292,7 @@ def log_version(bot: str) -> None:
     logger.info("startup: bot=%s GIT_SHA=%s", bot, git_sha())
 
 
-async def clear_task_reminder(task_id: str, bot: str = "nexus") -> bool:
+async def clear_task_reminder(task_id: str, bot: str = "nexus", said: str = "отмечено в приложении") -> bool:
     """Погасить живую плашку-напоминание задачи в чате.
 
     Меняет текст на «✅ <задача> — отмечено в приложении» и убирает кнопки
@@ -311,7 +311,7 @@ async def clear_task_reminder(task_id: str, bot: str = "nexus") -> bool:
         await delete_task_reminder(task_id)
         return False
     title = (row.get("title") or "").strip()
-    text = f"✅ <b>{_esc(title)}</b> — отмечено в приложении" if title else "✅ Отмечено в приложении"
+    text = f"✅ <b>{_esc(title)}</b> — {said}" if title else f"✅ {said.capitalize()}"
     edited = False
     try:
         async with httpx.AsyncClient(timeout=5) as client:

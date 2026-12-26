@@ -15,6 +15,8 @@ import logging
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Dict, Optional
 
+from core import deeds
+from core.deeds import ports as deed_ports
 from core.props import _date, _relation, _select, _status, _text, _title
 from core.repos import pg_cat_health_repo as repo
 from core.repos import pg_cats_repo
@@ -93,17 +95,17 @@ async def _make_task(owner_tg: int, user_id: str, title: str, cat_id: int, tz: i
         return None
 
 
-async def _close_task(task_id: Optional[int], *, done: bool) -> None:
-    """Закрыть связанную задачу: выполненную (с записью в журнал) или архивную. Снимает запланированные напоминания. Не бросает."""
+async def _close_task(task_id: Optional[int], *, done: bool, user_id: str) -> None:
+    """Закрыть связанную задачу насовсем (серию курса тоже): выполненную или архивную. Не бросает."""
     if not task_id:
         return
     try:
-        from miniapp.backend.routes.writes import _cancel_task_jobs
         if done:
-            await _tasks.set_status(str(task_id), "Done")
+            await deeds.finish(str(task_id), user_id=user_id, source="cat_health")
         else:
             await _tasks.set_archived(str(task_id))
-        _cancel_task_jobs(str(task_id))
+            if deed_ports.jobs:
+                deed_ports.jobs.remove(str(task_id))
     except Exception:
         logger.warning("cat health: task close failed", exc_info=True)
 
@@ -139,7 +141,7 @@ def _visit_title(v: Dict[str, Any], name: str) -> str:
 async def _sync_visit(owner_tg: int, user_id: str, v: Dict[str, Any]) -> Dict[str, Any]:
     """Привести задачу визита в соответствие со строкой: закрыть старую, создать новую на ближайший срок."""
     today, tz = await _today_tz(owner_tg)
-    await _close_task(v.get("task_id"), done=False)
+    await _close_task(v.get("task_id"), done=False, user_id=user_id)
     task_id: Optional[int] = None
     target = _visit_target(v)
     if target is not None:
@@ -166,7 +168,7 @@ async def update_visit(owner_tg: int, visit_id: int, values: Dict[str, Any]) -> 
         return None
     if any(before[k] != v[k] for k in _TASK_KEYS) or (v["task_id"] is None and _visit_target(v) is not None):
         if before["status"] == "planned" and v["status"] == "done":
-            await _close_task(v.get("task_id"), done=True)              # состоявшийся визит: его задача выполнена, новая — на следующий срок
+            await _close_task(v.get("task_id"), done=True, user_id=user_id)              # состоявшийся визит: его задача выполнена, новая — на следующий срок
             v = {**v, "task_id": None}
         return await _sync_visit(owner_tg, user_id, v)
     return {**v, "task_linked": v["task_id"] is not None}
@@ -177,7 +179,7 @@ async def delete_visit(owner_tg: int, visit_id: int) -> bool:
     gone = await asyncio.to_thread(repo.delete_visit, user_id, visit_id)
     if gone is None:
         return False
-    await _close_task(gone.get("task_id"), done=False)
+    await _close_task(gone.get("task_id"), done=False, user_id=user_id)
     return True
 
 
@@ -194,7 +196,7 @@ def _med_title(m: Dict[str, Any], name: str) -> str:
 
 async def _sync_med(owner_tg: int, user_id: str, m: Dict[str, Any]) -> Dict[str, Any]:
     today, tz = await _today_tz(owner_tg)
-    await _close_task(m.get("task_id"), done=(m["status"] == "done"))
+    await _close_task(m.get("task_id"), done=(m["status"] == "done"), user_id=user_id)
     task_id: Optional[int] = None
     if m["status"] == "active" and (m["ends_on"] is None or m["ends_on"] >= today):
         rem = med_reminder(max(m["starts_on"], today), tz, datetime.now(timezone.utc))
@@ -231,7 +233,7 @@ async def delete_med(owner_tg: int, med_id: int) -> bool:
     gone = await asyncio.to_thread(repo.delete_med, user_id, med_id)
     if gone is None:
         return False
-    await _close_task(gone.get("task_id"), done=False)
+    await _close_task(gone.get("task_id"), done=False, user_id=user_id)
     return True
 
 
@@ -241,6 +243,6 @@ async def finish_expired(owner_tg: int) -> int:
     today, _ = await _today_tz(owner_tg)
     rows = await asyncio.to_thread(repo.expire_courses, user_id, today)
     for m in rows:
-        await _close_task(m.get("task_id"), done=True)
+        await _close_task(m.get("task_id"), done=True, user_id=user_id)
         await asyncio.to_thread(repo.set_med_task, user_id, m["id"], None)
     return len(rows)

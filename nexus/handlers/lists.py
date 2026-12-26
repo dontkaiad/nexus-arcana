@@ -1199,33 +1199,22 @@ async def on_complete_task(query: CallbackQuery, user_id: str = "") -> None:
     if not full_id:
         # fallback: use prefix as-is (may work for short UUIDs)
         full_id = id_prefix
-    # Повторяющаяся задача: чеклист закрыт = «Сделано» за сегодня, серия идёт дальше (#376).
-    from nexus.handlers.tasks import is_recurring_task, _handle_recurring_deadline_done
-    from nexus.repos.tasks_repo import _repo as _tasks_repo
-    _task = None
-    try:
-        _task = await _tasks_repo.retrieve_page(full_id)
-    except Exception:
-        _task = None
-    if is_recurring_task(_task):
-        try:
-            await query.message.edit_reply_markup()
-        except Exception:
-            pass
-        await query.answer("✅ Отмечено!")
-        await _handle_recurring_deadline_done(
-            query.message, full_id, _task, _task.repeat, _task.title, query.from_user.id)
-        return
-    result = await _repo.mark_task_done(full_id)
-    if result:
-        try:
-            await query.message.edit_reply_markup()
-        except Exception:
-            pass
-        await query.answer("✅ Задача завершена!")
-        await query.message.reply("✅ Задача отмечена как выполненная!")
-    else:
+    # Чеклист закрыт = то же «Сделано», что и везде (на повторе — за сегодня, серия идёт дальше).
+    from nexus.handlers import tasks as _tm
+    res = await _tm.mark_done(full_id, query.from_user.id, chat_id=query.message.chat.id)
+    if not res.ok and res.outcome != _tm.deeds.ALREADY:
         await query.answer("⚠️ Не удалось обновить.", show_alert=True)
+        return
+    try:
+        await query.message.edit_reply_markup()
+    except Exception:
+        pass
+    if res.recurring:
+        await query.message.answer(_tm.done_text(res))
+    else:
+        await query.message.reply("✅ Задача отмечена как выполненная!" + _tm.streak_line(res))
+    await _tm.say_expense(query.message, res)
+    await _tm.toast(query, "✅ Отмечено!" if res.recurring else "✅ Задача завершена!")
 
 
 @router.callback_query(lambda c: c.data == "list_keep_task")

@@ -11,6 +11,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from fastapi.testclient import TestClient
 
+from deeds_stub import stubbed
 from miniapp.backend.app import app
 from miniapp.backend.auth import current_user_id
 from core.repos.pg_tasks_repo import Task as PgTask
@@ -117,16 +118,9 @@ def test_token_for_booking_uses_zarya_bot_token(bot):
 def test_task_done_is_silent(client):
     task = PgTask(id="task-1", title="разобрать гардероб", user_id=FAKE_USER_ID)
     notify = AsyncMock(return_value=True)
-    with patch("miniapp.backend.routes.writes.notify_user", notify), \
-         patch("miniapp.backend.routes.writes._tasks_pg_repo.retrieve_page",
-               AsyncMock(return_value=task)), \
-         patch("miniapp.backend.routes.writes._tasks_pg_repo.set_status",
-               AsyncMock(return_value=True)), \
-         patch("miniapp.backend.routes.writes._tasks_pg_repo.set_props",
-               AsyncMock(return_value=None)), \
-         patch("miniapp.backend.routes.writes.get_user_id",
-               AsyncMock(return_value=FAKE_USER_ID)), \
-         patch("core.day_streak.update_streak", AsyncMock(return_value=None)):
+    with stubbed(task), \
+         patch("miniapp.backend.routes.writes.notify_user", notify), \
+         patch("miniapp.backend.routes.writes.get_user_id", AsyncMock(return_value=FAKE_USER_ID)):
         r = client.post("/api/tasks/task-1/done")
     assert r.status_code == 200
     notify.assert_not_awaited()

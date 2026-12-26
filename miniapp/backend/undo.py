@@ -117,6 +117,9 @@ async def undo(token: str, tg_id: int) -> None:
         raise HTTPException(status_code=404, detail="not found")
     if kind == "task":
         await writes._tasks_pg_repo.restore(record_id, entry["row"], entry["journal"])
+        if entry.get("finance_id"):
+            from core.deeds import forget_expense
+            await forget_expense(record_id, entry["finance_id"])
         if "streak" in entry:
             from core.day_streak import restore_streak
             restore_streak(tg_id, entry["streak"])
@@ -144,7 +147,8 @@ async def rearm_task(task_id: str, tg_id: int) -> None:
         from datetime import datetime
         from miniapp.backend._helpers import today_user_tz
         from miniapp.backend.routes import writes
-        from nexus.handlers.tasks import _deadline_wall, _flow
+        from core.deeds import deadline_wall as _deadline_wall
+        from nexus.handlers.tasks import _flow
 
         task = await writes._tasks_pg_repo.retrieve_page(task_id)
         if not task or task.status in ("Done", "Archived"):

@@ -47,7 +47,23 @@ class FakeRepo:
         self.journal.append((done_by, source))
         return True
 
-    async def set_props(self, _id, props):
+    async def claim_cycle(self, _id, user_id, *, done_at, day_start, props=None):
+        was = self.task.completed_at
+        if user_id != self.task.user_id or (was and datetime.fromisoformat(was) >= day_start):
+            return False
+        self.task.status, self.task.completed_at = "In progress", done_at.isoformat()
+        self.statuses.append("In progress")
+        await self.set_props(_id, props or {})
+        return True
+
+    async def claim_done(self, _id, user_id, *, done_at):
+        if user_id != self.task.user_id or self.task.status == "Done":
+            return False
+        self.task.status, self.task.completed_at = "Done", done_at.isoformat()
+        self.statuses.append("Done")
+        return True
+
+    async def set_props(self, _id, props, user_id=None):
         if "Статус" in props:
             self.task.status = props["Статус"]["status"]["name"]
         if "Время завершения" in props:
@@ -74,12 +90,13 @@ class Env:
         self.sched = MagicMock()
         self.schedule_reminder = AsyncMock()
         self.schedule_deadline = AsyncMock()
-        self.global_streak = AsyncMock()
+        self.global_streak = AsyncMock(return_value=None)
         self.task_streak = MagicMock()
         self.notify = AsyncMock()
 
     def __enter__(self):
         import nexus.handlers.tasks  # noqa: F401 — first: it imports its parts
+        from core import deeds
         from nexus.handlers import tasks_done, tasks_edit
         from nexus.handlers import tasks as tm
         from miniapp.backend.routes import writes as w
@@ -87,6 +104,10 @@ class Env:
             patch.object(tasks_edit, "_repo", self.repo),
             patch.object(tasks_done, "_repo", self.repo),
             patch.object(tm, "_repo", self.repo),
+            patch.object(deeds, "_repo", self.repo),
+            patch.object(tm, "get_user_id", AsyncMock(return_value=USER)),
+            patch("core.bot_notify.clear_task_reminder", AsyncMock(return_value=False)),
+            patch("core.booking.linkage.complete_linked_booking", AsyncMock()),
             patch.object(tm, "_scheduler", self.sched),
             patch.object(tm, "_schedule_reminder", self.schedule_reminder),
             patch.object(tm, "_schedule_deadline_check", self.schedule_deadline),
@@ -115,8 +136,7 @@ class Env:
         msg = MagicMock()
         msg.chat.id = TG
         msg.answer = AsyncMock()
-        t = self.repo.task
-        await tm._handle_recurring_deadline_done(msg, t.id, t, t.repeat, t.title, TG)
+        await msg.answer(tm.done_text(await tm.mark_done(self.repo.task.id, TG, chat_id=TG)))
         return msg
 
     def miniapp_done(self):

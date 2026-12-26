@@ -18,7 +18,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 
-# ── Fix A: _handle_recurring_task_reset ──────────────────────────────────────
+# ── «Сделано» на серии (core/deeds, ADR-0079) ───────────────────────────────
 
 
 def _make_task(*, repeat="Ежедневно", repeat_time="16:00|every_2d",
@@ -32,224 +32,65 @@ def _make_task(*, repeat="Ежедневно", repeat_time="16:00|every_2d",
         repeat_time=repeat_time or "",
         deadline=deadline or "",
         reminder=reminder or "",
+        user_id="user-137",
     )
 
 
-def _make_message():
-    msg = MagicMock()
-    msg.chat = MagicMock()
-    msg.chat.id = 999_001
-    msg.answer = AsyncMock()
-    return msg
+async def _done(task, tz=3) -> dict:
+    """«Сделано» поверх подставного хранилища: что записано в даты и когда отмечено."""
+    from core import deeds
+
+    written: dict = {}
+    repo = MagicMock()
+    repo.retrieve_page = AsyncMock(return_value=task)
+    repo.record_completion = AsyncMock()
+
+    async def claim_cycle(_id, _user, *, done_at, day_start, props=None):
+        written["completed"] = done_at
+        written.update(props or {})
+        return True
+
+    async def set_props(_id, props, user_id=None):
+        written.update(props)
+
+    repo.claim_cycle, repo.set_props = claim_cycle, set_props
+    with patch.object(deeds, "_repo", repo), \
+         patch("core.day_streak.update_streak", AsyncMock(return_value=None)), \
+         patch("core.task_streaks.update_task_streak"), \
+         patch("core.bot_notify.clear_task_reminder", AsyncMock()):
+        res = await deeds.done(task.id, user_id="user-137", tg_id=999_001, source="test", tz_offset=tz)
+    assert res.ok
+    return written
 
 
 @pytest.mark.asyncio
-async def test_reset_recurring_no_deadline_sets_in_progress_and_completion():
-    """Recurring без дедлайна → Status=In progress + Время завершения=now."""
-    from nexus.handlers import tasks
-
-    msg = _make_message()
-    task = _make_task(deadline="", reminder="2026-05-08T16:00:00+03:00")
-
-    update_calls: list = []
-
-    async def capture_update(task_id, props_dict):
-        update_calls.append((task_id, props_dict))
-
-    with patch.object(tasks._repo, "set_props", AsyncMock(side_effect=capture_update)), \
-         patch.object(tasks, "_scheduler", None), \
-         patch.object(tasks, "_get_user_tz", AsyncMock(return_value=3)):
-        await tasks._handle_recurring_task_reset(
-            msg, "task-id-1", task, "Ежедневно", "тестовая задача", uid=999_001,
-        )
-
-    assert update_calls, "set_props должен быть вызван"
-    _, update_props = update_calls[-1]
-
-    # Status → In progress
-    assert update_props["Статус"]["status"]["name"] == "In progress"
-    # Время завершения должно быть в props (date dict)
-    assert "Время завершения" in update_props
-    completion_iso = update_props["Время завершения"]["date"]["start"]
-    # Проверяем что это сегодня (в Europe/Moscow)
-    today_moscow = datetime.now(timezone(timedelta(hours=3))).strftime("%Y-%m-%d")
-    assert completion_iso.startswith(today_moscow)
+async def test_done_on_a_series_with_a_deadline_shifts_both():
+    written = await _done(_make_task(deadline="2026-06-01", reminder="2026-06-01T09:00:00+03:00"))
+    assert "completed" in written and "Дедлайн" in written and "Напоминание" in written
 
 
 @pytest.mark.asyncio
-async def test_recurring_deadline_done_updates_both_streaks():
-    """Bug: per-task стрик (core/task_streaks.py) раньше писался ТОЛЬКО из Mini
-    App — бот на завершении повторяющейся задачи звал только глобальный
-    update_streak. Из-за этого per-task стрик задачи, которую отмечают через
-    бота, никогда не продлевался и обнулялся при следующем reset_broken_streaks.
-    _handle_recurring_deadline_done должен звать оба апдейта."""
-    from nexus.handlers import tasks
-
-    msg = _make_message()
-    task = _make_task()
-
-    with patch.object(tasks._repo, "set_in_progress", AsyncMock()), \
-         patch.object(tasks, "_handle_recurring_task_reset", AsyncMock()), \
-         patch.object(tasks, "_get_user_tz", AsyncMock(return_value=3)), \
-         patch("core.day_streak.update_streak", AsyncMock(return_value=None)) as m_global, \
-         patch("core.task_streaks.update_task_streak", MagicMock(return_value=None)) as m_per_task:
-        await tasks._handle_recurring_deadline_done(
-            msg, "task-id-1", task, "Ежедневно", "тестовая задача", uid=999_001,
-        )
-
-    m_global.assert_awaited_once()
-    assert m_global.await_args.kwargs.get("task_id") == "task-id-1"
-
-    m_per_task.assert_called_once()
-    kwargs = m_per_task.call_args.kwargs
-    assert kwargs["user_id"] == 999_001
-    assert kwargs["task_id"] == "task-id-1"
-    assert kwargs["repeat_kind"] == "Ежедневно"
+async def test_done_restores_the_canonical_time_after_a_snooze():
+    """issue #67: после снуза возвращается HH:MM из «Времени повтора», а не снузенное время."""
+    written = await _done(_make_task(reminder="2026-05-10T20:29:00+03:00"))
+    reminder = written["Напоминание"]["date"]["start"]
+    assert "T16:00" in reminder and "T20:29" not in reminder
 
 
 @pytest.mark.asyncio
-async def test_reset_recurring_with_deadline_keeps_in_progress():
-    """Recurring с дедлайном → тоже In progress + completion."""
-    from nexus.handlers import tasks
-
-    msg = _make_message()
-    task = _make_task(
-        deadline="2026-06-01",
-        reminder="2026-06-01T09:00:00+03:00",
-    )
-
-    captured: dict = {}
-
-    async def capture_update(task_id, props_dict):
-        captured["props"] = props_dict
-
-    with patch.object(tasks._repo, "set_props", AsyncMock(side_effect=capture_update)), \
-         patch.object(tasks, "_scheduler", None), \
-         patch.object(tasks, "_get_user_tz", AsyncMock(return_value=3)):
-        await tasks._handle_recurring_task_reset(
-            msg, "task-id-2", task, "Ежедневно", "test task", uid=999_001,
-        )
-
-    assert captured["props"]["Статус"]["status"]["name"] == "In progress"
-    assert "Время завершения" in captured["props"]
-    # Дедлайн сдвинут (был 2026-06-01, должен стать позже)
-    assert "Дедлайн" in captured["props"]
+@pytest.mark.parametrize("tz", [3, 5])
+async def test_completion_timestamp_uses_user_tz(tz):
+    """«Выполнено сегодня» считается по личному поясу."""
+    written = await _done(_make_task(), tz=tz)
+    assert written["completed"].utcoffset() == timedelta(hours=tz)
 
 
 @pytest.mark.asyncio
-async def test_reset_recurring_uses_canonical_time_after_snooze():
-    """issue #67: после снуза напоминания reset должен вернуть HH:MM из
-    «Время повтора» (16:00), а не использовать снузенное время (20:29)."""
-    from nexus.handlers import tasks
-
-    msg = _make_message()
-    # repeat_time = «16:00|every_2d», но текущее напоминание снузено на 20:29
-    task = _make_task(
-        repeat_time="16:00|every_2d",
-        deadline="",
-        reminder="2026-05-10T20:29:00+03:00",
-    )
-
-    captured: dict = {}
-
-    async def capture_update(task_id, props_dict):
-        captured["props"] = props_dict
-
-    with patch.object(tasks._repo, "set_props", AsyncMock(side_effect=capture_update)), \
-         patch.object(tasks, "_scheduler", None), \
-         patch.object(tasks, "_get_user_tz", AsyncMock(return_value=3)):
-        await tasks._handle_recurring_task_reset(
-            msg, "task-id-snooze", task, "Ежедневно", "менять лоток", uid=999_001,
-        )
-
-    new_reminder = captured["props"]["Напоминание"]["date"]["start"]
-    # Каноническое время 16:00 восстановлено, снузенное 20:29 не утечёт в цикл
-    assert "T16:00" in new_reminder, f"Ожидался HH:MM=16:00, got {new_reminder}"
-    assert "T20:29" not in new_reminder
-
-
-@pytest.mark.asyncio
-async def test_recurring_reminder_done_already_in_progress():
-    """_handle_recurring_reminder_done должен ставить In progress (legacy путь)."""
-    from nexus.handlers import tasks
-
-    msg = _make_message()
-
-    with patch.object(tasks._repo, "set_in_progress", AsyncMock()) as mock_ip:
-        await tasks._handle_recurring_reminder_done(msg, "task-id-3", "test task")
-
-    mock_ip.assert_called_once_with("task-id-3")
-
-
-@pytest.mark.asyncio
-async def test_recurring_reminder_done_counts_global_streak():
-    """Клик ✅ на НАПОМИНАНИИ повторяющейся задачи (не дедлайн-пинге) должен
-    засчитываться в глобальный дневной стрик. Прод-баг: streak_calls пуст за
-    день, стрик 3→1, т.к. этот путь не звал update_streak.
-
-    Отдельный source-тег 'bot_recurring_reminder_done' — чтобы в логе
-    streak_calls был виден путь. core/task_streaks.py здесь НЕ трогаем."""
-    from nexus.handlers import tasks
-
-    msg = _make_message()
-
-    with patch.object(tasks._repo, "set_in_progress", AsyncMock()), \
-         patch.object(tasks, "_get_user_tz", AsyncMock(return_value=3)), \
-         patch("core.day_streak.update_streak",
-               AsyncMock(return_value=None)) as m_streak, \
-         patch("core.task_streaks.update_task_streak") as m_per_task:
-        await tasks._handle_recurring_reminder_done(
-            msg, "task-id-7", "тестовая задача", uid=999_001,
-        )
-
-    m_streak.assert_awaited_once()
-    kwargs = m_streak.await_args.kwargs
-    assert kwargs["source"] == "bot_recurring_reminder_done"
-    assert kwargs["task_id"] == "task-id-7"
-    assert m_streak.await_args.args[0] == 999_001
-    # per-task стрик (дедлайн-цикл) этим путём НЕ трогается
-    m_per_task.assert_not_called()
-
-
-@pytest.mark.asyncio
-async def test_recurring_reminder_done_no_uid_skips_streak():
-    """uid=0 (legacy-вызовы без uid) → update_streak не зовётся, не падает."""
-    from nexus.handlers import tasks
-
-    msg = _make_message()
-    with patch.object(tasks._repo, "set_in_progress", AsyncMock()), \
-         patch("core.day_streak.update_streak", AsyncMock()) as m_streak:
-        await tasks._handle_recurring_reminder_done(msg, "task-id-8", "x")
-
-    m_streak.assert_not_called()
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("tz,expected_off", [(3, 3), (5, 5)])
-async def test_completion_timestamp_uses_user_tz(tz, expected_off):
-    """Время завершения (маркер «выполнено сегодня» в Mini App) — в личном tz
-    пользователя. tz=3 → +03:00 (регресс), tz=5 → +05:00."""
-    from nexus.handlers import tasks
-
-    msg = _make_message()
-    task = _make_task(deadline="", reminder="")
-
-    captured: dict = {}
-
-    async def capture_update(task_id, props_dict):
-        captured["props"] = props_dict
-
-    with patch.object(tasks._repo, "set_props", AsyncMock(side_effect=capture_update)), \
-         patch.object(tasks, "_scheduler", None), \
-         patch.object(tasks, "_get_user_tz", AsyncMock(return_value=tz)):
-        await tasks._handle_recurring_task_reset(
-            msg, "task-id-4", task, "Ежедневно", "x", uid=999_001,
-        )
-
-    iso = captured["props"]["Время завершения"]["date"]["start"]
-    parsed = datetime.fromisoformat(iso)
-    assert parsed.utcoffset() == timedelta(hours=expected_off), \
-        f"expected +{expected_off:02d}:00, got {parsed.utcoffset()}"
+async def test_done_without_a_reminder_computes_the_first_run():
+    """#137: напоминание пусто + «Время повтора» → новое напоминание в будущем, в каноническое время."""
+    written = await _done(_make_task())
+    reminder = datetime.fromisoformat(written["Напоминание"]["date"]["start"])
+    assert (reminder.hour, reminder.minute) == (16, 0) and reminder > datetime.now(timezone.utc)
 
 
 # ── Fix B: today.py фильтр completed_today ──────────────────────────────────
@@ -429,45 +270,6 @@ def test_non_recurring_completion_field_does_not_break_today(client):
 
 
 # ── Fix C: #137 — recurring с repeat_time, reminder IS NULL ─────────────────
-
-
-@pytest.mark.asyncio
-async def test_reset_recurring_null_reminder_computes_first_run():
-    """_handle_recurring_task_reset: reminder пуст + repeat_time задан →
-    new_reminder вычисляется из repeat_time, PG и scheduler обновляются.
-
-    Это фикс #137: раньше new_reminder оставался '', PG не писался, scheduler
-    не ставился, задача молчала вечно.
-    """
-    from nexus.handlers import tasks
-
-    msg = _make_message()
-    # reminder = "" (NULL-задача), repeat_time = "16:00|every_2d"
-    task = _make_task(repeat_time="16:00|every_2d", deadline="", reminder="")
-
-    captured: dict = {}
-
-    async def capture_update(task_id, props_dict):
-        captured["props"] = props_dict
-
-    with patch.object(tasks._repo, "set_props", AsyncMock(side_effect=capture_update)), \
-         patch.object(tasks, "_scheduler", None), \
-         patch.object(tasks, "_get_user_tz", AsyncMock(return_value=3)):
-        await tasks._handle_recurring_task_reset(
-            msg, "task-null-rem", task, "Ежедневно", "напоминай каждые 2 дня", uid=999_001,
-        )
-
-    assert captured, "set_props должен быть вызван"
-    assert "Напоминание" in captured["props"], "Напоминание должно быть записано в PG"
-    reminder_iso = captured["props"]["Напоминание"]["date"]["start"]
-    # Должно содержать 16:00 (canonical time из repeat_time)
-    assert "T16:00" in reminder_iso, f"Ожидался T16:00 в reminder, got {reminder_iso}"
-    # Должно быть в будущем: дата >= сегодня
-    from datetime import timezone as _tz
-    now_local = datetime.now(_tz(timedelta(hours=3)))
-    reminder_dt = datetime.fromisoformat(reminder_iso.replace("+03:00", ""))
-    assert reminder_dt > now_local.replace(tzinfo=None), \
-        f"reminder должен быть в будущем, got {reminder_iso}"
 
 
 @pytest.mark.asyncio

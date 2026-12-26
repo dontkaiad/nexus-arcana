@@ -1,30 +1,24 @@
-"""tests/test_task_done_booking_bridge.py — PgTasksRepo.set_status("Done") →
-core.booking.linkage.complete_linked_booking (#23 B6 task→booking bridge).
-
-Regression: Кай отметила "встреча с Mihail Roman" сделанной в Nexus, но
-букинг продолжал показывать её занятой — set_status никогда не трогал
-booking.status. This is the single chokepoint all 6 "mark Done" call sites
-(bot handlers + Mini App) go through, so hooking here covers all of them.
-
-Unit-level: mocks the sync DB write and the linkage call, just verifies the
-wiring (call happens exactly when status == "Done" and the write succeeded).
-"""
+"""tests/test_task_done_booking_bridge.py — «done» completes the linked booking (#23 B6); a bare status write does not."""
 from __future__ import annotations
 
 from unittest.mock import AsyncMock, patch
 
 import pytest
 
-from core.repos.pg_tasks_repo import PgTasksRepo
+from core import deeds
+from core.repos.pg_tasks_repo import PgTasksRepo, Task
 
 
 @pytest.mark.asyncio
-async def test_set_status_done_triggers_booking_completion():
-    repo = PgTasksRepo()
-    with patch("core.repos.pg_tasks_repo._set_status_sync", return_value=True), \
+async def test_done_completes_the_linked_booking():
+    task = Task(id="87", title="встреча", user_id="u-87")
+    with patch.object(deeds._repo, "retrieve_page", AsyncMock(return_value=task)), \
+         patch.object(deeds._repo, "claim_done", AsyncMock(return_value=True)), \
+         patch.object(deeds._repo, "record_completion", AsyncMock()), \
+         patch("core.day_streak.update_streak", AsyncMock(return_value=None)), \
+         patch("core.bot_notify.clear_task_reminder", AsyncMock()), \
          patch("core.booking.linkage.complete_linked_booking", AsyncMock()) as complete:
-        ok = await repo.set_status("87", "Done")
-    assert ok is True
+        assert (await deeds.done("87", user_id="u-87", tg_id=1, source="test", tz_offset=3)).ok
     complete.assert_awaited_once_with(nexus_task_id="87")
 
 
@@ -34,15 +28,4 @@ async def test_set_status_non_done_does_not_touch_booking():
     with patch("core.repos.pg_tasks_repo._set_status_sync", return_value=True), \
          patch("core.booking.linkage.complete_linked_booking", AsyncMock()) as complete:
         await repo.set_status("87", "In progress")
-    complete.assert_not_awaited()
-
-
-@pytest.mark.asyncio
-async def test_set_status_failed_write_does_not_touch_booking():
-    """DB-write не удался — не пытаемся синкать бронь на несуществующий результат."""
-    repo = PgTasksRepo()
-    with patch("core.repos.pg_tasks_repo._set_status_sync", return_value=False), \
-         patch("core.booking.linkage.complete_linked_booking", AsyncMock()) as complete:
-        ok = await repo.set_status("87", "Done")
-    assert ok is False
     complete.assert_not_awaited()

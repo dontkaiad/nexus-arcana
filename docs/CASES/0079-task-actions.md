@@ -47,6 +47,8 @@ work have in common.
 - A repeating one (a repeat code **or** a repeat time, for the sitter too): the cycle closes by `plan_done_shift`, once per
   local day. The sitter keeps their own contract: they name the cycle (`cycle_due`), the series steps from that cycle,
   and the cycle row is the guard. The owner's daily streak counts only the owner's own «done».
+- A cat's course or visit that ended closes its task for good, a series too (`finish`): not the owner's «done», so no
+  streak and no expense.
 - `reopen` returns «Not started», clears `completed_at` and sets the jobs again. «Отменить» right after an action returns
   the whole previous state, the log, streaks and meeting status included, as now. The bot gets no new undo.
 
@@ -68,6 +70,7 @@ work have in common.
 
 A task may carry an amount in its note, to be spent when it is done.
 
+- A sum is a number with a currency (₽, руб, тыс, «500 р», «20к»), read by the code; the model only picks the category.
 - Every «done» of the owner writes the expense and says so; the app shows the sum next to «Отменить».
 - Once per cycle, not once per task: a repeating task writes it each cycle, a second press writes nothing.
 - «Отменить» and `reopen` remove that expense.
