@@ -1,0 +1,27 @@
+.at, .at-side { display: grid; gap: 16px; min-width: 0; align-content: start; }
+.at-two { display: grid; gap: 16px; min-width: 0; }
+@media (min-width: 1100px) { .at-two { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); align-items: start; } }
+.at-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.app-shell .at .chip { min-height: 40px; padding: 0 14px; text-align: center; }
+.app-shell .at .chip[aria-pressed=true] { background: var(--acc); color: var(--on); box-shadow: none; }
+.at-pic { display: block; width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 16px; }
+.at-pic.drawn { padding: 13%; box-sizing: border-box; overflow: visible; background: radial-gradient(circle at 50% 38%, rgba(255,255,255,.62), rgba(255,255,255,.26)); }
+.night .at-pic.drawn { background: radial-gradient(circle at 50% 38%, rgba(255,255,255,.22), rgba(255,255,255,.08)); }
+.at-pic.drawn path { fill: var(--c); stroke: color-mix(in srgb, var(--c) 62%, #2a1720); stroke-width: 1.6; stroke-linejoin: round; filter: drop-shadow(0 3px 4px rgba(60,20,30,.22)); }
+.at-pic.drawn .line { fill: none; stroke-width: 1.8; filter: none; }
+.at-cell { min-width: 0; }
+.app-shell .at .at-cell { display: grid; gap: 7px; align-content: start; }
+.at-cell b { font-weight: 500; font-size: 15.5px; line-height: 1.25; overflow-wrap: anywhere; }
+.app-shell .at-cell small { font-size: 13.5px; margin-top: -4px; }
+.at-cell .at-pic { transition: transform .2s; }
+.at-cell:hover .at-pic { transform: translateY(-3px); }
+.at-board { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 14px; }
+.at-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 16px 12px; margin-top: 16px; }
+@media (min-width: 1100px) { .at-grid { grid-template-columns: repeat(auto-fill, minmax(124px, 1fr)); } }
+.at-need .dr .at-pic { width: 52px; height: 52px; flex: none; border-radius: 13px; }
+.at-need .dr .drawn { padding: 7px; }
+.at-need .dr + .dr { border-top: 1px solid var(--line); }
+.at-tools { display: flex; flex-wrap: wrap; gap: 10px; justify-content: space-between; }
+.app-shell .at-tools input { flex: 1 1 180px; max-width: 280px; height: 40px; padding: 0 16px; border: 0; border-radius: 20px; background: rgba(var(--g), .5); box-shadow: inset 0 0 0 1px var(--line); font: 500 16px var(--f-body); color: inherit; }
+.app-shell .at-full { display: inline-block; margin-top: 18px; color: var(--acc); font-weight: 600; }
+@media (max-width: 700px) { .app-shell .at-tools input { max-width: none; } }
