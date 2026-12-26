@@ -19,8 +19,8 @@ router = APIRouter()
 
 
 def _task_categories_sync() -> list:
-    from nexus.repos.pg_tasks_repo import get_engine
-    from nexus.repos.tasks_tables import task_category
+    from core.repos.pg_tasks_repo import get_engine
+    from core.repos.tasks_tables import task_category
     with get_engine().connect() as conn:
         rows = conn.execute(
             select(task_category.c.code).order_by(task_category.c.id)
@@ -35,8 +35,8 @@ def _for_tasks(code: str) -> bool:
 
 def _offered_and_frequent(user_id: str) -> tuple[list, list]:
     """Task categories, and up to four of them the owner's tasks use most."""
-    from nexus.repos.pg_tasks_repo import get_engine
-    from nexus.repos.tasks_tables import task_category, tasks
+    from core.repos.pg_tasks_repo import get_engine
+    from core.repos.tasks_tables import task_category, tasks
     offered = [c for c in _task_categories_sync() if _for_tasks(c)]
     if not user_id:
         return offered, []

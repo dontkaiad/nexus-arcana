@@ -71,7 +71,7 @@ async def change_user_tz(
         return res
 
     from arcana.repos.pg_works_repo import PgWorksRepo
-    from nexus.repos.pg_tasks_repo import PgTasksRepo
+    from core.repos.pg_tasks_repo import PgTasksRepo
 
     res.recurring_moved = await PgTasksRepo().rebase_tz(user_id, old, offset)
     res.recurring_moved += await PgWorksRepo().rebase_tz(user_id, old, offset)

@@ -17,7 +17,7 @@ from freezegun import freeze_time
 from miniapp.backend.app import app
 from miniapp.backend.auth import current_user_id
 from miniapp.backend.routes.tasks import _serialize_pg_task
-from nexus.repos.pg_tasks_repo import Task
+from core.repos.pg_tasks_repo import Task
 
 TG = 700000374
 USER = "user-374"
@@ -91,7 +91,7 @@ class Env:
             patch.object(tm, "_schedule_reminder", self.schedule_reminder),
             patch.object(tm, "_schedule_deadline_check", self.schedule_deadline),
             patch.object(tm, "_get_user_tz", AsyncMock(return_value=self.tz)),
-            patch("nexus.handlers.streaks.update_streak", self.global_streak),
+            patch("core.day_streak.update_streak", self.global_streak),
             patch("core.task_streaks.update_task_streak", self.task_streak),
             patch.object(w, "_tasks_pg_repo", self.repo),
             patch.object(w, "get_user_id", AsyncMock(return_value=USER)),
@@ -301,3 +301,10 @@ def test_done_today_follows_the_users_timezone():
 def test_one_shot_task_is_never_done_today():
     t = _task(repeat="Нет", repeat_time="", completed_at="2026-12-17T09:00:00+00:00")
     assert _serialize_pg_task(t, date(2026, 12, 17), 0)["done_today"] is False
+
+
+@freeze_time("2026-12-17 22:30:00")          # already the 18th in UTC+3, still the 17th in UTC
+async def test_utc_zero_is_a_zone_and_not_the_default_one():
+    with Env(_task(reminder="2026-12-17T09:00:00+00:00"), tz=0) as env:
+        await env.bot_done()
+        assert env.state()["completed_day"] == "2026-12-17"

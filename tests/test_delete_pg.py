@@ -21,7 +21,7 @@ from core import pending_kv
 @pytest.mark.asyncio
 async def test_archive_records_tasks_calls_set_archived():
     from core import deleter
-    from nexus.repos.pg_tasks_repo import PgTasksRepo
+    from core.repos.pg_tasks_repo import PgTasksRepo
     with patch.object(PgTasksRepo, "set_archived", AsyncMock(return_value=None)) as m:
         n = await deleter.archive_records("tasks", ["1", "2"])
     assert n == 2

@@ -20,7 +20,7 @@ import pytest
 @pytest.mark.asyncio
 async def test_do_save_task_registers_confirm_message_for_reply(mock_message):
     import nexus.handlers.tasks as tasks_mod
-    import nexus.repos.pg_tasks_repo as pg_tasks_repo
+    import core.repos.pg_tasks_repo as pg_tasks_repo
 
     msg = mock_message(text="дождаться ответа по 3 этапу")
     data = {

@@ -94,8 +94,8 @@ async def test_do_save_task_writes_duration_min_prop_and_shows_it():
     repo.create = AsyncMock(return_value="page1")
 
     with patch.object(T, "_get_user_tz", AsyncMock(return_value=3)), \
-         patch("nexus.repos.pg_tasks_repo._ensure_lookups", lambda: None), \
-         patch("nexus.repos.pg_tasks_repo._match_code", lambda *a, **k: a[1]), \
+         patch("core.repos.pg_tasks_repo._ensure_lookups", lambda: None), \
+         patch("core.repos.pg_tasks_repo._match_code", lambda *a, **k: a[1]), \
          patch.object(tasks_edit, "_repo", repo), patch.object(tasks_done, "_repo", repo), patch.object(T, "_repo", repo), \
          patch.object(T, "_schedule_deadline_check", AsyncMock()), \
          patch.object(T, "last_record_set", lambda *a, **k: None), \

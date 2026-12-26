@@ -19,7 +19,7 @@ from miniapp.backend.routes.calendar import (
     _fetch_tasks_in_month,
     _resolve_interval,
 )
-from nexus.repos.pg_tasks_repo import Task as PgTask
+from core.repos.pg_tasks_repo import Task as PgTask
 
 
 FAKE_TG = 700000001

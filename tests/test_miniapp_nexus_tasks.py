@@ -20,7 +20,7 @@ from fastapi.testclient import TestClient
 from miniapp.backend import cache
 from miniapp.backend.app import app
 from miniapp.backend.auth import current_user_id
-from nexus.repos.pg_tasks_repo import Task as PgTask
+from core.repos.pg_tasks_repo import Task as PgTask
 
 
 FAKE_TG_ID = 700000001
@@ -349,7 +349,7 @@ def test_done_filter_includes_done_and_archived_sorted_by_closed_at_desc(client)
 
 def test_task_done_updates_status(client):
     # CRITICAL: мокать update_streak. Иначе тест дёргает реальный
-    # nexus.handlers.streaks.update_streak, который пишет в prod-файл
+    # core.day_streak.update_streak, который пишет в prod-файл
     # data/nexus_streaks.db под FAKE_TG_ID=700000001 (= реальный tg Кай).
     # См. issue #65 — это и есть «стрик без Done» из обследования.
     task = _pg_task("task-1", "Test", user_id=FAKE_USER_ID)
@@ -361,7 +361,7 @@ def test_task_done_updates_status(client):
                AsyncMock(return_value=None)), \
          patch("miniapp.backend.routes.writes.get_user_id",
                AsyncMock(return_value=FAKE_USER_ID)), \
-         patch("nexus.handlers.streaks.update_streak", AsyncMock(return_value=None)):
+         patch("core.day_streak.update_streak", AsyncMock(return_value=None)):
         r = client.post("/api/tasks/task-1/done")
     assert r.status_code == 200
     assert r.json() == {"ok": True, "status": "Done"}
@@ -691,11 +691,11 @@ def test_today_task_fetch_does_not_include_bot(client):
                AsyncMock(return_value=(_today_date(), 3))), \
          patch("miniapp.backend.routes.today.get_user_id",
                AsyncMock(return_value=FAKE_USER_ID)), \
-         patch("nexus.handlers.streaks.get_streak",
+         patch("core.day_streak.get_streak",
                return_value={"streak": 0, "best": 0, "last_activity_date": None,
                              "rest_day_date": None, "rest_days_used": 0,
                              "streak_start_date": None}), \
-         patch("nexus.handlers.streaks.is_rest_day_available", return_value=False):
+         patch("core.day_streak.is_rest_day_available", return_value=False):
         r = client.get("/api/today")
 
     assert r.status_code == 200
@@ -718,7 +718,7 @@ async def test_nexus_today_digest_complete_ending():
 
     with patch("nexus.handlers.tasks_edit.ask_claude", AsyncMock(return_value=fake_advice)), patch("nexus.handlers.tasks.ask_claude", AsyncMock(return_value=fake_advice)), \
          patch("nexus.handlers.tasks._get_user_tz", AsyncMock(return_value=3)), \
-         patch("nexus.handlers.streaks.get_streak",
+         patch("core.day_streak.get_streak",
                return_value={"streak": 5, "best": 10, "last_activity_date": None,
                              "rest_day_date": None, "rest_days_used": 0,
                              "streak_start_date": None}), \
@@ -743,11 +743,11 @@ def test_streaks_endpoint_returns_current_and_best(client):
     # #65 regression: reset_broken_streaks/get_user_task_streaks (core.task_streaks)
     # были незамоканы и писали/читали PROD data/nexus_streaks.db под
     # FAKE_TG_ID=700000001 (= реальный tg Кай) на каждый прогон этого теста.
-    with patch("nexus.handlers.streaks.get_streak",
+    with patch("core.day_streak.get_streak",
                return_value={"streak": 12, "best": 30, "last_activity_date": "2026-04-21",
                              "rest_day_date": None, "rest_days_used": 0,
                              "streak_start_date": "2026-04-10"}), \
-         patch("nexus.handlers.streaks.is_rest_day_available", return_value=True), \
+         patch("core.day_streak.is_rest_day_available", return_value=True), \
          patch("core.task_streaks.reset_broken_streaks", return_value=0), \
          patch("core.task_streaks.get_user_task_streaks", return_value=[]):
         r = client.get("/api/streaks")

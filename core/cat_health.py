@@ -19,7 +19,7 @@ from core.props import _date, _relation, _select, _status, _text, _title
 from core.repos import pg_cat_health_repo as repo
 from core.repos import pg_cats_repo
 from core.user_manager import get_user_id
-from nexus.repos.pg_tasks_repo import PgTasksRepo
+from core.repos.pg_tasks_repo import PgTasksRepo
 
 logger = logging.getLogger("cat_health")
 

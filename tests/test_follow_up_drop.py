@@ -15,7 +15,7 @@ from core import follow_up
 from core.booking import repo as bookings
 from core.reminder_scheduler import ReminderScheduler
 from nexus.handlers import tasks as nexus_tasks
-from nexus.repos.pg_tasks_repo import PgTasksRepo
+from core.repos.pg_tasks_repo import PgTasksRepo
 from reminder_sim import OWNER_ID
 
 CHAT = 111

@@ -7,7 +7,7 @@ from typing import Any, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query
 
 from core.user_manager import get_user_id
-from nexus.repos.pg_tasks_repo import PgTasksRepo as _PgTasksRepoClass
+from core.repos.pg_tasks_repo import PgTasksRepo as _PgTasksRepoClass
 _tasks_repo = _PgTasksRepoClass()
 from core.repos.pg_nexus_lists_repo import (
     PgNexusListsRepo,

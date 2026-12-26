@@ -202,7 +202,7 @@ class TestQuickCreateTasksPG:
     @pytest.mark.asyncio
     async def test_arcana_choice_no_creates_task_in_pg(self, mock_callback):
         from nexus.nexus_bot import on_arcana_choice, _pkv, _PK_ARCANA
-        from nexus.repos.pg_tasks_repo import (
+        from core.repos.pg_tasks_repo import (
             _extract_title, _extract_status, _extract_select,
         )
 
@@ -247,7 +247,7 @@ class TestQuickCreateTasksPG:
     @pytest.mark.asyncio
     async def test_unknown_clarify_task_creates_task_in_pg(self, mock_callback):
         from nexus.nexus_bot import on_unknown_clarify, _pkv, _PK_UNKNOWN
-        from nexus.repos.pg_tasks_repo import (
+        from core.repos.pg_tasks_repo import (
             _extract_title, _extract_status, _extract_select,
         )
 

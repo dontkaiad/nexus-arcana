@@ -7,7 +7,7 @@ from core import reply_update as ru
 
 
 async def _apply(page_type, updates):
-    with patch("nexus.repos.pg_tasks_repo.PgTasksRepo.set_props", AsyncMock()) as task_set, \
+    with patch("core.repos.pg_tasks_repo.PgTasksRepo.set_props", AsyncMock()) as task_set, \
          patch("arcana.repos.pg_works_repo.PgWorksRepo.set_props", AsyncMock()) as work_set:
         applied = await ru.apply_updates("7", page_type, None, updates, tz_offset=3)
     return applied, (task_set if page_type == "task" else work_set)

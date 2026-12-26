@@ -24,7 +24,7 @@ def test_task_reply_system_has_reminder_field_and_word_rule():
 
 @pytest.mark.asyncio
 async def test_task_reply_calls_pg_tasks_set_props_with_reminder():
-    from nexus.repos.pg_tasks_repo import PgTasksRepo
+    from core.repos.pg_tasks_repo import PgTasksRepo
     with patch.object(PgTasksRepo, "set_props", AsyncMock()) as m:
         applied = await ru.apply_updates(
             "42", "task", None, {"reminder": "2026-08-19 11:00"}, tz_offset=3,
@@ -46,7 +46,7 @@ async def test_task_reply_reminder_stamped_with_users_own_tz_offset():
     UTC and the Mini App (which does correctly convert stored-UTC → local)
     displayed it shifted by the user's tz_offset (11:00 -> 16:00 for a
     UTC+5 user). Fix must stamp the same tz_offset used everywhere else."""
-    from nexus.repos.pg_tasks_repo import PgTasksRepo
+    from core.repos.pg_tasks_repo import PgTasksRepo
     with patch.object(PgTasksRepo, "set_props", AsyncMock()) as m:
         await ru.apply_updates(
             "42", "task", None, {"reminder": "2026-08-19 11:00"}, tz_offset=5,

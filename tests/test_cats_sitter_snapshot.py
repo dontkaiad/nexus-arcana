@@ -28,7 +28,7 @@ from core.repos.memories_table import memories
 from miniapp.backend import sitter_lists_auth as gate
 from miniapp.backend.app import app
 from miniapp.backend.auth import current_user_id
-from nexus.repos.tasks_tables import care_periods, tasks
+from core.repos.tasks_tables import care_periods, tasks
 
 GOLDEN = Path(__file__).parent / "snapshots" / "cats_sitter.json"
 MARK = "test-cats-snapshot"

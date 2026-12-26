@@ -24,7 +24,7 @@ from fastapi.testclient import TestClient
 def _make_task(*, repeat="Ежедневно", repeat_time="16:00|every_2d",
                deadline="", reminder=""):
     """Task domain object для повторяющейся задачи."""
-    from nexus.repos.pg_tasks_repo import Task
+    from core.repos.pg_tasks_repo import Task
     return Task(
         id="test-task-id",
         title="тестовая задача",
@@ -91,7 +91,7 @@ async def test_recurring_deadline_done_updates_both_streaks():
     with patch.object(tasks._repo, "set_in_progress", AsyncMock()), \
          patch.object(tasks, "_handle_recurring_task_reset", AsyncMock()), \
          patch.object(tasks, "_get_user_tz", AsyncMock(return_value=3)), \
-         patch("nexus.handlers.streaks.update_streak", AsyncMock(return_value=None)) as m_global, \
+         patch("core.day_streak.update_streak", AsyncMock(return_value=None)) as m_global, \
          patch("core.task_streaks.update_task_streak", MagicMock(return_value=None)) as m_per_task:
         await tasks._handle_recurring_deadline_done(
             msg, "task-id-1", task, "Ежедневно", "тестовая задача", uid=999_001,
@@ -195,7 +195,7 @@ async def test_recurring_reminder_done_counts_global_streak():
 
     with patch.object(tasks._repo, "set_in_progress", AsyncMock()), \
          patch.object(tasks, "_get_user_tz", AsyncMock(return_value=3)), \
-         patch("nexus.handlers.streaks.update_streak",
+         patch("core.day_streak.update_streak",
                AsyncMock(return_value=None)) as m_streak, \
          patch("core.task_streaks.update_task_streak") as m_per_task:
         await tasks._handle_recurring_reminder_done(
@@ -218,7 +218,7 @@ async def test_recurring_reminder_done_no_uid_skips_streak():
 
     msg = _make_message()
     with patch.object(tasks._repo, "set_in_progress", AsyncMock()), \
-         patch("nexus.handlers.streaks.update_streak", AsyncMock()) as m_streak:
+         patch("core.day_streak.update_streak", AsyncMock()) as m_streak:
         await tasks._handle_recurring_reminder_done(msg, "task-id-8", "x")
 
     m_streak.assert_not_called()
@@ -286,7 +286,7 @@ def _today_local_date(tz_offset: int = 3):
 def _make_task_page(task_id, title, *, status="Not started", prio="🔴 Срочно",
                     cat="🏠 Жильё", deadline="", reminder="",
                     repeat_time="", repeat=None, completed=""):
-    from nexus.repos.pg_tasks_repo import Task as PgTask
+    from core.repos.pg_tasks_repo import Task as PgTask
     return PgTask(
         id=task_id,
         title=title,
@@ -313,12 +313,12 @@ def _today_get_response(client, tasks):
                AsyncMock(return_value=(today_date, 3))), \
          patch("miniapp.backend.routes.today.get_user_id",
                AsyncMock(return_value=FAKE_USER_ID)), \
-         patch("nexus.handlers.streaks.get_streak", return_value={
+         patch("core.day_streak.get_streak", return_value={
              "streak": 0, "best": 0, "last_activity_date": str(today_date),
              "rest_day_date": None, "rest_days_used": 0,
              "streak_start_date": str(today_date),
          }), \
-         patch("nexus.handlers.streaks.is_rest_day_available", return_value=True):
+         patch("core.day_streak.is_rest_day_available", return_value=True):
         return client.get("/api/today")
 
 
@@ -476,7 +476,7 @@ async def test_restore_pass3_revives_recurring_without_reminder():
     получает reminder в PG и APScheduler job (#137).
     """
     from nexus.handlers import tasks
-    from nexus.repos.pg_tasks_repo import Task as PgTask
+    from core.repos.pg_tasks_repo import Task as PgTask
 
     orphan = PgTask(
         id="orphan-1",
@@ -511,7 +511,7 @@ async def test_restore_pass3_revives_recurring_without_reminder():
          patch.object(tasks._repo, "set_props", AsyncMock(side_effect=fake_set_props)), \
          patch.object(tasks._flow, "schedule_reminder", fake_schedule), \
          patch.object(tasks, "_get_user_tz", AsyncMock(return_value=3)), \
-         patch("nexus.repos.pg_tasks_repo.PgTasksRepo", return_value=fake_pg), \
+         patch("core.repos.pg_tasks_repo.PgTasksRepo", return_value=fake_pg), \
          patch("core.user_manager.get_user",
                AsyncMock(return_value={"user_id": "notion-user-x"})), \
          patch("core.config.config") as mock_cfg:

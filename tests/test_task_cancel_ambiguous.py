@@ -11,7 +11,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from nexus.handlers import tasks
-from nexus.repos.pg_tasks_repo import Task as PgTask
+from core.repos.pg_tasks_repo import Task as PgTask
 from nexus.handlers import tasks_done
 
 

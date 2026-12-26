@@ -12,7 +12,7 @@ from arcana.repos.rituals_tables import rituals
 from arcana.repos.sessions_tables import sessions
 from arcana.repos.works_tables import works
 from core.db import get_engine
-from nexus.repos.tasks_tables import task_status, tasks
+from core.repos.tasks_tables import task_status, tasks
 from miniapp.backend.app import app
 from miniapp.backend.auth import current_user_id
 

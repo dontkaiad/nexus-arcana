@@ -22,7 +22,7 @@ from core.props import _date
 from core.recurrence import next_cycle_anchored, parse_repeat_time
 from core.user_manager import get_user_id
 from miniapp.backend.care_write_auth import care_write_gate
-from nexus.repos.pg_tasks_repo import PgTasksRepo, Task, _set_status_sync
+from core.repos.pg_tasks_repo import PgTasksRepo, Task, _set_status_sync
 
 logger = logging.getLogger("miniapp.care_write")
 
@@ -40,7 +40,8 @@ def _iso(dt: Optional[datetime]) -> Optional[str]:
 
 
 def _is_repeating(task: Task) -> bool:
-    return (task.repeat or "Нет") not in ("Нет", "")
+    """A repeat code or a repeat time, as for the owner's own «done»: such a task is never closed."""
+    return (task.repeat or "Нет") not in ("Нет", "") or bool((task.repeat_time or "").strip())
 
 
 async def _load(task_id: int, owner_tg: int) -> Tuple[str, int, Task, datetime]:

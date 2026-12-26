@@ -9,7 +9,7 @@ from __future__ import annotations
 from datetime import date
 
 from miniapp.backend.routes.tasks import _serialize_pg_task
-from nexus.repos.pg_tasks_repo import Task as PgTask
+from core.repos.pg_tasks_repo import Task as PgTask
 
 
 def _task(**kw):

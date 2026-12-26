@@ -1,6 +1,6 @@
 """core/task_streaks.py — стрики per repeating task.
 
-В отличие от user-level стрика (`nexus.handlers.streaks`), здесь мы трекаем
+В отличие от user-level стрика (`core.day_streak`), здесь мы трекаем
 каждую повторяющуюся задачу отдельно: «Зарядка», «Пить воду», и т.п.
 
 Логика продления (`update_task_streak`):

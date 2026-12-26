@@ -94,8 +94,8 @@ async def test_do_save_task_uses_pending_tz_override_not_stored():
     repo.set_repeat_fields = AsyncMock()
 
     with patch.object(T, "_get_user_tz", AsyncMock(return_value=5)) as stored_tz, \
-         patch("nexus.repos.pg_tasks_repo._ensure_lookups", lambda: None), \
-         patch("nexus.repos.pg_tasks_repo._match_code", lambda *a, **k: a[1]), \
+         patch("core.repos.pg_tasks_repo._ensure_lookups", lambda: None), \
+         patch("core.repos.pg_tasks_repo._match_code", lambda *a, **k: a[1]), \
          patch.object(tasks_done, "_repo", repo), patch.object(T, "_repo", repo), \
          patch.object(T, "_schedule_reminder", AsyncMock()), \
          patch.object(T, "_schedule_deadline_check", AsyncMock()), \

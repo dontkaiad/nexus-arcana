@@ -34,7 +34,7 @@ def _msg(uid: int, text: str):
 
 
 def _patches(tasks, capture):
-    from nexus.repos import pg_tasks_repo
+    from core.repos import pg_tasks_repo
     return [
         patch.object(tasks, "_get_user_tz", AsyncMock(return_value=3)),
         patch.object(tasks._repo, "set_props", AsyncMock(side_effect=capture)),

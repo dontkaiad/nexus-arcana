@@ -35,7 +35,7 @@ async def _resolve_last_task_title(task_id: str) -> str:
 @router.get("/streaks")
 async def get_streaks(tg_id: int = Depends(current_user_id)) -> dict[str, Any]:
     """Общий стрик пользователя + список per-task стриков повторяющихся задач."""
-    from nexus.handlers.streaks import get_streak, is_rest_day_available
+    from core.day_streak import get_streak, is_rest_day_available
     from core.task_streaks import get_user_task_streaks, reset_broken_streaks
 
     today_date, _tz = await today_user_tz(tg_id)
@@ -80,7 +80,7 @@ def _has_activity_on(user_id: int, day: date) -> bool:
     Для wave6 — считаем активными все дни между streak_start_date и
     last_activity_date включительно. Это неточная, но разумная эвристика.
     """
-    from nexus.handlers.streaks import _DB_PATH
+    from core.day_streak import _DB_PATH
     try:
         con = sqlite3.connect(_DB_PATH)
         try:

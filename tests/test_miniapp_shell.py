@@ -13,7 +13,7 @@ from core.repos.pg_nexus_lists_repo import PgNexusListsRepo
 from miniapp.backend.app import app
 from miniapp.backend.auth import current_user_id
 from miniapp.backend.routes import shell
-from nexus.repos.pg_tasks_repo import PgTasksRepo
+from core.repos.pg_tasks_repo import PgTasksRepo
 
 TG = 700000001
 

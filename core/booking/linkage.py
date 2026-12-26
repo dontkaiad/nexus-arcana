@@ -1,7 +1,7 @@
 """core/booking/linkage.py — confirmed booking → Nexus task / 🔮 Work (#23 B6, ADR-0026 §3).
 
 Direct SQLAlchemy-Core writes against the `tasks` / `works` tables. Zarya's
-narrow image ships those table defs (`nexus/repos/tasks_tables`,
+narrow image ships those table defs (`core/repos/tasks_tables`,
 `arcana/repos/works_tables`) but NOT the full repos, so we insert here rather
 than call `pg_tasks_repo` / `pg_works_repo`.
 
@@ -46,7 +46,7 @@ def _friends_title(b: Booking) -> str:
 def _link_sync(eng, b: Booking):
     uid = b.user_id or None
     if b.context == "friends":
-        from nexus.repos.tasks_tables import task_status, tasks
+        from core.repos.tasks_tables import task_status, tasks
 
         title = _friends_title(b)
         task_note = f"с {b.requester_name} · бронь #{b.id} · {b.hours or 1:g} ч · {b.source}"
@@ -115,7 +115,7 @@ async def link_booking(b: Booking, *, engine=None) -> Booking:
 def _unlink_sync(eng, b: Booking) -> None:
     with eng.begin() as conn:
         if b.nexus_task_id:
-            from nexus.repos.tasks_tables import task_status, tasks
+            from core.repos.tasks_tables import task_status, tasks
 
             aid = conn.execute(
                 sa.select(task_status.c.id).where(task_status.c.code == "Archived")
@@ -152,7 +152,7 @@ def _retime_sync(eng, b: Booking) -> None:
     duration_min = int(round(b.hours * 60)) if b.hours else None
     with eng.begin() as conn:
         if b.nexus_task_id:
-            from nexus.repos.tasks_tables import tasks
+            from core.repos.tasks_tables import tasks
             conn.execute(
                 tasks.update().where(tasks.c.id == int(b.nexus_task_id))
                 .values(deadline=b.start_at, duration_min=duration_min)
@@ -202,7 +202,7 @@ async def update_linked_time(b: Booking, *, engine=None) -> None:
 
 
 def _retitle_sync(eng, b: Booking) -> None:
-    from nexus.repos.tasks_tables import tasks
+    from core.repos.tasks_tables import tasks
     with eng.begin() as conn:
         conn.execute(
             tasks.update().where(tasks.c.id == int(b.nexus_task_id)).values(title=_friends_title(b))
@@ -234,7 +234,7 @@ _MAX_TASK_DURATION_MIN = 24 * 60  # #249: дольше суток — прост
 
 
 def _link_block_sync(eng, block: dict) -> Optional[str]:
-    from nexus.repos.tasks_tables import task_status, tasks
+    from core.repos.tasks_tables import task_status, tasks
 
     start_at, end_at = block["start_at"], block["end_at"]
     reason = (block.get("reason") or "").strip()
@@ -290,7 +290,7 @@ async def link_block(block: dict, *, engine=None) -> dict:
 
 
 def _unlink_block_sync(eng, task_id: str) -> None:
-    from nexus.repos.tasks_tables import task_status, tasks
+    from core.repos.tasks_tables import task_status, tasks
     with eng.begin() as conn:
         aid = conn.execute(
             sa.select(task_status.c.id).where(task_status.c.code == "Archived")

@@ -14,8 +14,8 @@ from sqlalchemy import delete, insert, inspect, select, text
 from sqlalchemy.exc import IntegrityError
 
 from core.db import get_engine
-from nexus.repos.pg_tasks_repo import PgTasksRepo
-from nexus.repos.tasks_tables import task_completions, tasks
+from core.repos.pg_tasks_repo import PgTasksRepo
+from core.repos.tasks_tables import task_completions, tasks
 
 REPO = Path(__file__).resolve().parent.parent
 MARK = "test-task-completions"
@@ -106,7 +106,7 @@ async def test_bot_recurring_done_records_with_author():
     with patch.object(tm._repo, "set_in_progress", AsyncMock()), \
          patch.object(tm._repo, "record_completion", AsyncMock(return_value=True)) as rec, \
          patch.object(tm, "_get_user_tz", AsyncMock(return_value=3)), \
-         patch("nexus.handlers.streaks.update_streak", AsyncMock()), \
+         patch("core.day_streak.update_streak", AsyncMock()), \
          patch("core.task_streaks.update_task_streak", MagicMock()), \
          patch.object(tm, "_handle_recurring_task_reset", AsyncMock()):
         await tm._handle_recurring_deadline_done(msg, "5", task, "Ежедневно", "Покормить рыбок", 7000001)
@@ -143,7 +143,7 @@ async def test_set_status_done_records_once_other_statuses_do_not():
 @pytest.mark.asyncio
 async def test_failed_status_update_does_not_record():
     tid = _mk_task()
-    with patch("nexus.repos.pg_tasks_repo._set_status_sync", return_value=False):
+    with patch("core.repos.pg_tasks_repo._set_status_sync", return_value=False):
         await PgTasksRepo().set_status(str(tid), "Done")
     assert _rows(tid) == []
 
@@ -180,7 +180,7 @@ async def _call_task_done(repeat_time: str, tid: int):
          patch.object(w, "notify_user", AsyncMock()), patch.object(w, "clear_task_reminder", AsyncMock()), \
          patch.object(w, "_cancel_task_jobs", MagicMock()), \
          patch("core.task_streaks.update_task_streak", MagicMock()), \
-         patch("nexus.handlers.streaks.update_streak", AsyncMock()), \
+         patch("core.day_streak.update_streak", AsyncMock()), \
          patch("core.booking.linkage.complete_linked_booking", AsyncMock()):
         return await w.task_done(str(tid), tg_id=7000001)
 

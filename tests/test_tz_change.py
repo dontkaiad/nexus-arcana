@@ -20,7 +20,7 @@ from core.db import get_engine
 from core.props import _date, _select, _title
 from core.tz_change import TzChange, change_user_tz, tz_change_reply
 from core.tz_display import explicit_offset, origin_note, reinterpret, zone_label, tz_of
-from nexus.repos.pg_tasks_repo import PgTasksRepo
+from core.repos.pg_tasks_repo import PgTasksRepo
 from tests._legacy_rows import guard_off
 
 REPO = Path(__file__).resolve().parent.parent
@@ -367,7 +367,7 @@ async def test_mini_app_unknown_city_changes_neither_zone_nor_data():
 
 def test_mini_app_serialises_original_time_next_to_the_time():
     from miniapp.backend.routes.tasks import _serialize_pg_task
-    from nexus.repos.pg_tasks_repo import Task
+    from core.repos.pg_tasks_repo import Task
 
     t = Task(id="1", title="написать челу", reminder="2026-12-20T11:00:00+00:00", deadline="2026-12-20T12:00:00+00:00",
              tz_offset=3)

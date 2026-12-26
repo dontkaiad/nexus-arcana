@@ -32,8 +32,8 @@ from core.user_manager import get_user_id
 from miniapp.backend._helpers import today_user_tz
 from miniapp.backend.auth import current_user_id
 from miniapp.backend.mcp_write_auth import mcp_write_gate
-from nexus.repos import pg_tasks_repo
-from nexus.repos.pg_tasks_repo import PgTasksRepo
+from core.repos import pg_tasks_repo
+from core.repos.pg_tasks_repo import PgTasksRepo
 
 logger = logging.getLogger("miniapp.mcp_tasks")
 

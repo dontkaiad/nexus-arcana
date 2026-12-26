@@ -14,7 +14,7 @@ import sqlalchemy as sa
 from core.booking import trip as T
 from core.booking.tables import booking_block
 from core.db import get_engine
-from nexus.repos.tasks_tables import task_status, tasks
+from core.repos.tasks_tables import task_status, tasks
 
 MARK = "test-zarya-trip"
 OTHER = "test-zarya-trip-other"

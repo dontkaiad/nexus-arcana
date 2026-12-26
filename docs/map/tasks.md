@@ -14,13 +14,13 @@ Active and done; repeating; care of cats (`cat_id`, `for_sitter`).
 - `tasks`: `title`, `status_id`, `priority_id`, `category_id`, `deadline`, `reminder`, `repeat_id`, `parent_task_id`, `user_id`
 - `task_completions`: `done_at`, `cycle_due`
 - `task_status`, `task_priority`, `task_category`: `code`
-- Service: `nexus`. Reads: `nexus/repos/pg_tasks_repo.py`. Writes: `core/task_create.py`, `nexus/handlers/tasks.py`, `miniapp/backend/routes/mcp_tasks.py`.
+- Service: `nexus`. Reads: `core/repos/pg_tasks_repo.py`. Writes: `core/task_create.py`, `nexus/handlers/tasks.py`, `miniapp/backend/routes/mcp_tasks.py`.
 - Hosts, server paths and how to log in are in the private file of the owner's machine, not here.
 
 ## How to look
 
 - The agent of the bot: `look` place=tasks (query); writes with `add_task`.
-- Code: `nexus/repos/pg_tasks_repo.py:_list_active_sync`, `core/task_create.py:create`.
+- Code: `core/repos/pg_tasks_repo.py:_list_active_sync`, `core/task_create.py:create`.
 
 ```sql
 SELECT t.title, t.deadline, s.code FROM tasks t JOIN task_status s ON s.id = t.status_id

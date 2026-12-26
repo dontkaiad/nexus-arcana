@@ -27,7 +27,7 @@ def at(hour: int) -> str:
 
 def _clean():
     from arcana.repos.works_tables import works
-    from nexus.repos.tasks_tables import tasks
+    from core.repos.tasks_tables import tasks
     with get_engine().begin() as conn:
         for table in (booking, booking_availability, works, tasks):
             conn.execute(table.delete().where(table.c.user_id == UID))

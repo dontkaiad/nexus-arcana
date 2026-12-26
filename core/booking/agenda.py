@@ -18,7 +18,7 @@ from core.owner import require_owner
 from arcana.repos.works_tables import work_status, works
 from core.booking.busy import _as_utc, done_status_ids
 from core.booking.tables import BLOCKING_BOOKING_STATUSES, booking
-from nexus.repos.tasks_tables import task_status, tasks
+from core.repos.tasks_tables import task_status, tasks
 
 MSK = timezone(timedelta(hours=3))
 

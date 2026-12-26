@@ -17,8 +17,6 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 COPY core/ ./core/
 COPY zarya/ ./zarya/
-COPY nexus/__init__.py ./nexus/__init__.py
-COPY nexus/repos/__init__.py nexus/repos/tasks_tables.py ./nexus/repos/
 COPY arcana/__init__.py ./arcana/__init__.py
 COPY arcana/repos/__init__.py arcana/repos/rituals_tables.py arcana/repos/works_tables.py ./arcana/repos/
 

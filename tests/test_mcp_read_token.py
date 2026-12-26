@@ -31,12 +31,12 @@ from miniapp.backend.auth import current_user_id
 from miniapp.backend.routes import arcana_today as arcana_route
 from miniapp.backend.routes import tasks as tasks_route
 from miniapp.backend.tg_auth import issue_session
-from nexus.repos import pg_tasks_repo
-from nexus.repos.pg_tasks_repo import PgTasksRepo, Task
+from core.repos import pg_tasks_repo
+from core.repos.pg_tasks_repo import PgTasksRepo, Task
 from arcana.repos.clients_tables import clients as clients_table
 from arcana.repos.works_repo import Work
 from arcana.repos.works_tables import work_priority, work_status, works as works_table
-from nexus.repos.tasks_tables import task_category, task_status, tasks as tasks_table
+from core.repos.tasks_tables import task_category, task_status, tasks as tasks_table
 
 TOKEN = "test-only-mcp-token-" + "b2" * 10                      # вымышленный, 40 символов
 OWNER = 700000123                                               # вымышленный tg_id владельца токена

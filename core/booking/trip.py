@@ -174,7 +174,7 @@ def _engine():
 
 
 def _find_task(conn, user_id: str, title: str) -> Optional[int]:
-    from nexus.repos.tasks_tables import task_status, tasks
+    from core.repos.tasks_tables import task_status, tasks
     return conn.execute(
         sa.select(tasks.c.id).select_from(tasks.join(task_status, task_status.c.id == tasks.c.status_id))
         .where(tasks.c.user_id == user_id, tasks.c.title == title, task_status.c.code.notin_(["Done", "Archived"]))
@@ -182,7 +182,7 @@ def _find_task(conn, user_id: str, title: str) -> Optional[int]:
 
 
 def _create_task_sync(user_id: str, trip: Trip, block_id: int, remind: datetime) -> Tuple[Optional[int], bool]:
-    from nexus.repos.tasks_tables import task_status, tasks
+    from core.repos.tasks_tables import task_status, tasks
     title = task_title(trip)
     with _engine().begin() as conn:
         found = _find_task(conn, user_id, title)
@@ -212,7 +212,7 @@ async def create_trip(user_id: str, trip: Trip, today: date) -> TripResult:
 
 
 def _archive_task_sync(user_id: str, task_id: int) -> bool:
-    from nexus.repos.tasks_tables import task_status, tasks
+    from core.repos.tasks_tables import task_status, tasks
     with _engine().begin() as conn:
         row = conn.execute(
             sa.select(tasks.c.title, task_status.c.code).select_from(tasks.join(task_status, task_status.c.id == tasks.c.status_id))

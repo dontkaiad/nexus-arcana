@@ -17,7 +17,7 @@ import pytest
 
 import nexus.handlers.tasks as tasks_mod
 from nexus.handlers.tasks import _format_task_dates
-from nexus.repos.pg_tasks_repo import Task
+from core.repos.pg_tasks_repo import Task
 from nexus.handlers import tasks_edit
 
 
@@ -79,7 +79,7 @@ async def test_cmd_tasks_uses_shared_formatter(mock_message, monkeypatch):
     with patch("nexus.repos.tasks_repo._repo.active",
                AsyncMock(return_value=tasks)), \
          patch.object(tasks_mod, "_get_user_tz", AsyncMock(return_value=3)), \
-         patch("nexus.handlers.streaks.get_streak",
+         patch("core.day_streak.get_streak",
                MagicMock(return_value=None)):
         await cmd_tasks(msg, user_id="u-1")
 
@@ -106,7 +106,7 @@ async def test_daily_ping_uses_shared_formatter(monkeypatch):
     with patch.object(tasks_mod, "_get_user_tz", AsyncMock(return_value=3)), \
          patch.object(tasks_mod._repo, "active", AsyncMock(return_value=[task])), \
          patch.object(tasks_edit, "ask_claude", AsyncMock(return_value="")), patch.object(tasks_mod, "ask_claude", AsyncMock(return_value="")), \
-         patch("nexus.handlers.streaks.get_streak", return_value=None), \
+         patch("core.day_streak.get_streak", return_value=None), \
          patch("nexus.handlers.finance._calc_free_remaining",
                AsyncMock(return_value=None)):
         text = await tasks_edit._build_today_digest(999_002, user_id="u-1")

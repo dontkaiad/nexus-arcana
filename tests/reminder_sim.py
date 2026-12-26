@@ -546,7 +546,7 @@ class Scenario:
         repeat = "Ежедневно" if kind == "daily" else "Нет"
         rtime = when.astimezone(local_tz).strftime("%H:%M") if kind == "daily" else None
         if self.bot_name == "nexus":
-            from nexus.repos.pg_tasks_repo import PgTasksRepo
+            from core.repos.pg_tasks_repo import PgTasksRepo
             props: dict = {"Задача": {"title": [{"text": {"content": title}}]},
                            "Статус": {"status": {"name": "Not started"}},
                            "🪪 Пользователи": {"relation": [{"id": OWNER_ID}]}}
@@ -720,7 +720,7 @@ class Scenario:
         self.touch(item.id)
         new = (self.now + timedelta(hours=self.rng.choice((2, 26, 80)))).replace(second=0, microsecond=0)
         if self.bot_name == "nexus":
-            from nexus.repos.pg_tasks_repo import PgTasksRepo
+            from core.repos.pg_tasks_repo import PgTasksRepo
             repo = PgTasksRepo()
             if op == "done":
                 await repo.set_status(item.id, "Done")

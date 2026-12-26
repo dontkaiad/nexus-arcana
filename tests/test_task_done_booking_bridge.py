@@ -15,13 +15,13 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
-from nexus.repos.pg_tasks_repo import PgTasksRepo
+from core.repos.pg_tasks_repo import PgTasksRepo
 
 
 @pytest.mark.asyncio
 async def test_set_status_done_triggers_booking_completion():
     repo = PgTasksRepo()
-    with patch("nexus.repos.pg_tasks_repo._set_status_sync", return_value=True), \
+    with patch("core.repos.pg_tasks_repo._set_status_sync", return_value=True), \
          patch("core.booking.linkage.complete_linked_booking", AsyncMock()) as complete:
         ok = await repo.set_status("87", "Done")
     assert ok is True
@@ -31,7 +31,7 @@ async def test_set_status_done_triggers_booking_completion():
 @pytest.mark.asyncio
 async def test_set_status_non_done_does_not_touch_booking():
     repo = PgTasksRepo()
-    with patch("nexus.repos.pg_tasks_repo._set_status_sync", return_value=True), \
+    with patch("core.repos.pg_tasks_repo._set_status_sync", return_value=True), \
          patch("core.booking.linkage.complete_linked_booking", AsyncMock()) as complete:
         await repo.set_status("87", "In progress")
     complete.assert_not_awaited()
@@ -41,7 +41,7 @@ async def test_set_status_non_done_does_not_touch_booking():
 async def test_set_status_failed_write_does_not_touch_booking():
     """DB-write не удался — не пытаемся синкать бронь на несуществующий результат."""
     repo = PgTasksRepo()
-    with patch("nexus.repos.pg_tasks_repo._set_status_sync", return_value=False), \
+    with patch("core.repos.pg_tasks_repo._set_status_sync", return_value=False), \
          patch("core.booking.linkage.complete_linked_booking", AsyncMock()) as complete:
         ok = await repo.set_status("87", "Done")
     assert ok is False

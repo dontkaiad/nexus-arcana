@@ -1,4 +1,4 @@
-"""nexus/handlers/streaks.py — Streak tracking for daily task completion."""
+"""core/day_streak.py — Streak tracking for daily task completion."""
 from __future__ import annotations
 
 import logging
@@ -15,7 +15,7 @@ REST_DAY_RE = re.compile(
     r"(?:день\s+отдыха|передышка|отдыхаю\s+сегодня)", re.IGNORECASE
 )
 
-_DB_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "data")
+_DB_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "data")
 _DB_PATH = os.path.join(_DB_DIR, "nexus_streaks.db")
 
 _CREATE_SQL = """\

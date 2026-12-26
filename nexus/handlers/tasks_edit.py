@@ -293,7 +293,7 @@ async def _apply_edit(
             return
 
         # Задача (PG)
-        from nexus.repos.pg_tasks_repo import (
+        from core.repos.pg_tasks_repo import (
             _match_code, _priority_id, _category_id, _ensure_lookups,
         )
         await asyncio.to_thread(_ensure_lookups)
@@ -466,7 +466,7 @@ async def _build_today_digest(uid: int, user_id: str = "", greeting: str = "") -
     # Стрик
     streak_line = "🔥 Стрик: 0 — начни сегодня!"
     try:
-        from nexus.handlers.streaks import get_streak
+        from core.day_streak import get_streak
         streak_data = get_streak(uid)
         s = streak_data.get("streak", 0) if streak_data else 0
         if s > 0:
@@ -662,7 +662,7 @@ async def handle_task_stats(message: Message, user_id: str = "") -> None:
             active += 1
 
     # Стрик — единственный источник правды: SQLite streaks
-    from nexus.handlers.streaks import get_streak
+    from core.day_streak import get_streak
     _streak_data = get_streak(uid)
     streak = _streak_data.get("streak", 0)
     best_streak = _streak_data.get("best", 0)

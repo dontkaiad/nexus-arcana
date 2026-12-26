@@ -15,8 +15,8 @@ from sqlalchemy import delete, insert, inspect, select, text
 
 from core.db import get_engine
 from core.repos.cats_tables import cats
-from nexus.repos.pg_tasks_repo import PgTasksRepo
-from nexus.repos.tasks_tables import tasks
+from core.repos.pg_tasks_repo import PgTasksRepo
+from core.repos.tasks_tables import tasks
 
 REPO = Path(__file__).resolve().parent.parent
 MARK, MARK2 = "test-task-cat", "test-task-cat-other"
@@ -121,7 +121,7 @@ def test_deleting_cat_sets_task_cat_null_not_deleting_task():
 
 def test_task_payload_exposes_cat_id():
     from miniapp.backend.routes.tasks import _serialize_pg_task
-    from nexus.repos.pg_tasks_repo import Task
+    from core.repos.pg_tasks_repo import Task
     out = _serialize_pg_task(Task(id="1", title="Менять лотки", cat_id=5), date(2026, 11, 5), 3)
     assert out["cat_id"] == 5
     assert _serialize_pg_task(Task(id="1", title="x"), date(2026, 11, 5), 3)["cat_id"] is None

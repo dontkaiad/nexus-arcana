@@ -1,4 +1,4 @@
-"""nexus/repos/pg_tasks_repo.py — PG implementation for nexus ✅ Задачи."""
+"""core/repos/pg_tasks_repo.py — PG adapter of the tasks table (Nexus ✅ Задачи)."""
 from __future__ import annotations
 
 import asyncio
@@ -13,14 +13,14 @@ from sqlalchemy.engine import Engine
 from core import categories
 from core.tz_display import explicit_offset, reinterpret
 from core.owner import require_owner
-from nexus.repos.tasks_tables import (
+from core.repos.tasks_tables import (
     tasks, task_status, task_repeat, task_day_of_week,
     task_priority, task_category, task_completions,
 )
 
 from core.repos import row_snapshot
 
-logger = logging.getLogger("nexus.pg_tasks_repo")
+logger = logging.getLogger("core.pg_tasks_repo")
 
 _engine: Optional[Engine] = None
 
@@ -28,8 +28,8 @@ _engine: Optional[Engine] = None
 def get_engine() -> Engine:
     global _engine
     if _engine is None:
-        from arcana.repos.pg_sessions_repo import get_engine as _arc_engine
-        _engine = _arc_engine()
+        from core.db import get_engine as _core_engine
+        _engine = _core_engine()
     return _engine
 
 

@@ -34,7 +34,7 @@ import sqlalchemy as sa
 from core.owner import require_owner
 from arcana.repos.works_tables import works, work_status
 from core.booking.tables import BLOCKING_BOOKING_STATUSES, booking, booking_block
-from nexus.repos.tasks_tables import tasks, task_status
+from core.repos.tasks_tables import tasks, task_status
 
 # A Nexus task / Arcana work is a point in time; treat it as this long by
 # default (#241: overridable per-row via tasks.duration_min / works.duration_min).
