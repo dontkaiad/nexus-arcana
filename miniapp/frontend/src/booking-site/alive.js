@@ -109,7 +109,7 @@ export function wake(root) {
     if (!img?.complete || !img.naturalWidth || (name === 'wink' && !parts)) return null
     if (!(name in hair)) {
       hair[name] = null
-      picture(`/assets/braid-${{ base: 'keys', friend: 'none' }[name] || name}.webp?v=4`).then((i) => { hair[name] = i }, () => { hair[name] = false })
+      picture(`/assets/braid-${{ base: 'keys', friend: 'none' }[name] || name}.webp?v=5`).then((i) => { hair[name] = i }, () => { hair[name] = false })
     }
     if (hair[name] === null) return null
     const body = sheet(SIZE.w, SIZE.h)
@@ -163,7 +163,7 @@ export function wake(root) {
       const hoop = () => {
         for (const [width, colour] of [[9.5, '#43201c'], [6.2, '#e0a243'], [2, '#f8d88c']]) {
           c.beginPath()
-          c.ellipse(0, 0, 55, 55 * flat, 0, isFront ? 0 : Math.PI, isFront ? Math.PI : 2 * Math.PI)
+          c.ellipse(0, 0, 55, 55 * flat, 0, isFront ? 0 : Math.PI - .06, isFront ? Math.PI : 2 * Math.PI + .06)   // no gap between the halves
           c.lineWidth = width
           c.strokeStyle = colour
           c.stroke()
@@ -182,7 +182,7 @@ export function wake(root) {
           c.translate(Math.cos(b) * 55, Math.sin(b) * 55 * flat)
           c.rotate(Math.atan2(y, x))
           c.scale(Math.max(.34, Math.min(1, Math.hypot(x, y))), 1)
-          c.drawImage(parts.key, -9, -26)
+          c.drawImage(parts.key, 0, side < 0 ? 0 : 31, 90, 31, -10, -15, 90, 31)
           c.restore()
         }
       }
@@ -234,7 +234,7 @@ export function wake(root) {
   function loadParts() {
     if (asked) return
     asked = true
-    Promise.all([picture('/assets/wink-finger.webp?v=1'), picture('/assets/wink-key.webp?v=1')])
+    Promise.all([picture('/assets/wink-finger.webp?v=2'), picture('/assets/wink-key.webp?v=2')])
       .then(([finger, key]) => { parts = { finger, key } }, () => {})
   }
 

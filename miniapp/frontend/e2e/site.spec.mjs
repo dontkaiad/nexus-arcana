@@ -177,7 +177,7 @@ test('a friend takes a key, changes the words, moves it and gives it back', asyn
   await button(page, 'Точно вернуть?').click()
   await expect(say(page)).toHaveText('Ключ снова на связке, и я не обиделась, ни капельки. Передумаешь, приходи!')
   await expect(posed(page)).toHaveAttribute('data-pose', 'wink')
-  await expect(page.locator('.blink')).toBeHidden()
+  await expect(page.locator('.blink')).toHaveCSS('clip-path', 'inset(0px 0px 0px 50%)')      // the open eye still blinks
 })
 
 test('several keys: the nearest large, the others in a list', async ({ page }, info) => {

@@ -123,25 +123,25 @@ p{margin:0}
 <div class="fig">
 <div class="body breathe">
 <div class="pose" data-pose="base">
-<img src="/assets/zarya-keys.webp?v=3" alt="Заря в розовом костюме и короне из лучей держит кольцо с золотыми ключами">
-<img class="keys" src="/assets/key-1.webp?v=1" alt="" style="position:absolute;left:27.832%;top:46.094%;width:5.566%;height:9.635%;transform-origin:56.140% 6.081%">
-<img class="keys late" src="/assets/key-2.webp?v=1" alt="" style="position:absolute;left:32.812%;top:46.354%;width:5.664%;height:9.375%;transform-origin:37.931% 5.556%">
+<img src="/assets/zarya-keys.webp?v=5" alt="Заря в розовом костюме и короне из лучей держит кольцо с золотыми ключами">
+<img class="keys" src="/assets/key-1.webp?v=2" alt="" style="position:absolute;left:28.516%;top:44.466%;width:4.883%;height:9.440%;transform-origin:64% 9%">
+<img class="keys late" src="/assets/key-2.webp?v=2" alt="" style="position:absolute;left:33.301%;top:44.466%;width:4.883%;height:9.440%;transform-origin:40% 9%">
 </div>
 <div class="pose off" data-pose="give">
-<img data-src="/assets/zarya-give.webp?v=3" alt="" style="display:block;width:100%;height:100%">
+<img data-src="/assets/zarya-give.webp?v=5" alt="" style="display:block;width:100%;height:100%">
 <svg class="spark" aria-hidden="true" viewBox="0 0 64 64" style="position: absolute; left: 16.5%; top: 47.5%; width: 9%"><path fill="#fffaf0" d="M32 2Q33.500 30.500 62 32Q33.500 33.500 32 62Q30.500 33.500 2 32Q30.500 30.500 32 2Z"></path></svg>
 </div>
-<img class="pose off" data-pose="none" data-src="/assets/zarya-none.webp?v=2" alt="">
-<img class="pose off" data-pose="hush" data-src="/assets/zarya-hush.webp?v=4" alt="">
-<img class="pose off" data-pose="wink" data-src="/assets/zarya-wink.webp?v=3" alt="">
-<img class="pose off" data-pose="sorry" data-src="/assets/zarya-sorry.webp?v=3" alt="">
-<img class="pose off" data-pose="night" data-src="/assets/zarya-night.webp?v=4" alt="">
+<img class="pose off" data-pose="none" data-src="/assets/zarya-none.webp?v=5" alt="">
+<img class="pose off" data-pose="hush" data-src="/assets/zarya-hush.webp?v=5" alt="">
+<img class="pose off" data-pose="wink" data-src="/assets/zarya-wink.webp?v=5" alt="">
+<img class="pose off" data-pose="sorry" data-src="/assets/zarya-sorry.webp?v=5" alt="">
+<img class="pose off" data-pose="night" data-src="/assets/zarya-night.webp?v=5" alt="">
 <div class="pose off" data-pose="friend">
-<img data-src="/assets/zarya-friend.webp?v=2" alt="" style="display:block;width:100%;height:100%">
+<img data-src="/assets/zarya-friend.webp?v=5" alt="" style="display:block;width:100%;height:100%">
 <div class="bunch" aria-hidden="true"><i></i><i></i></div>
-<img class="palm" data-src="/assets/palm.webp?v=1" alt="">
+<img class="palm" data-src="/assets/palm.webp?v=2" alt="">
 </div>
-<img class="crown" src="/assets/zarya-keys.webp?v=3" alt="" style="position:absolute;inset:0;width:100%;height:100%;opacity:.4;filter:brightness(1.45) saturate(1.15)">
+<img class="crown" src="/assets/zarya-keys.webp?v=5" alt="" style="position:absolute;inset:0;width:100%;height:100%;opacity:.4;filter:brightness(1.45) saturate(1.15)">
 <i class="lids half" aria-hidden="true"></i><i class="lids blink" aria-hidden="true"></i>
 </div>
 <div class="say b0" id="say" role="status">
@@ -512,7 +512,7 @@ function render() {
   const lit = art.dataset.src || art.getAttribute("src");
   if (crown.getAttribute("src") !== lit) crown.src = lit;
   for (const el of document.querySelectorAll(".half, .blink")) {
-    el.style.visibility = stand === "wink" ? "hidden" : "";        // one eye is already closed
+    el.style.clipPath = stand === "wink" ? "inset(0 0 0 50%)" : "";   // one eye is already closed: the other one blinks
     el.style.transform = stand === "night" ? "translate(-2.7%, 21.9%)" : "";   // asleep, her eyes are lower
   }
   for (const el of document.querySelectorAll(".keys, .jingle")) el.classList.replace(st.jingle ? "keys" : "jingle", st.jingle ? "jingle" : "keys");
