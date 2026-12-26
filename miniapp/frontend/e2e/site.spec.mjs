@@ -211,6 +211,7 @@ test('a day without hours: an empty palm; a declined request is said once', asyn
   await page.unrouteAll({ behavior: 'ignoreErrors' })
   await open(page, { keys: ['old'], mine: [booked('old', 'arcana', '2027-01-08T21:00:00+03:00', '', 'declined')] })
   await expect(say(page)).toHaveText('В этот раз ключ не дала. Выбери другой день.')
+  await expect(posed(page)).toHaveAttribute('data-pose', 'sorry')
 })
 
 test('a slot just taken and a lost network are said, the words stay', async ({ page }, info) => {
@@ -458,7 +459,7 @@ test('what Kai decides shows up on the open page, without a reload', async ({ pa
   await expect(say(page)).toHaveText('Записала.')
   await lookAgain(page)
   await expect(say(page)).toContainText('Кай не сможет в этот раз')
-  await expect(posed(page)).toHaveAttribute('data-pose', 'none')
+  await expect(posed(page)).toHaveAttribute('data-pose', 'sorry')
   await expect(page.locator('#topic')).toHaveCount(0)
 })
 
