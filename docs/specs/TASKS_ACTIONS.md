@@ -33,8 +33,7 @@ All entries go through `nexus/handlers/tasks.py:complete_recurring_task` (log, b
 | Entry | what differs |
 |---|---|
 | ✅ button on a **reminder** of a task that has a deadline (`_handle_recurring_reminder_done`) | only «In progress» and the global streak: no log, no shift. A reply «сделано» to the same message closes the cycle |
-| sitter (`care_write._advance`) | shifts from the cycle's own time, not from today; no same-day guard, guarded by `cycle_due`; a series with «Время повтора» and no «Повтор» becomes Done and dies; owner's global streak untouched |
-| all bot entries | `_get_user_tz(uid) or 3`: an owner in UTC+0 is counted in UTC+3 |
+| sitter (`care_write._advance`) | shifts from the cycle's own time, not from today; no same-day guard, guarded by `cycle_due`; owner's global streak untouched |
 | Mini App, checklist, buttons | plate handling differs as in the one-off table |
 
 ## Undo done
