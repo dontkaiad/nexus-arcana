@@ -60,6 +60,8 @@ nexus_lists_mcp_writes = Table(
     Column("user_id",    Text,       nullable=False),
     Column("action",     Text,       nullable=False),
     Column("item_ids",   ARRAY(BigInteger), nullable=False),
+    # the names added, as written (#495, migration a7c9e1f3b5d8): the rows may be gone later. NULL in older rows and Arcana's
+    Column("item_names", ARRAY(Text)),
     Column("undone_at",  TIMESTAMP(timezone=True)),
     Column("created_at", TIMESTAMP(timezone=True), nullable=False, server_default=text("now()")),
     Column("updated_at", TIMESTAMP(timezone=True), nullable=False, server_default=text("now()")),

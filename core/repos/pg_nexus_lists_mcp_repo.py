@@ -138,7 +138,7 @@ def add_inventory(user_id: str, items: List[Dict[str, Any]]) -> Dict[str, Any]:
         write_id = None
         if added:
             write_id = c.execute(insert(writes_t).values(
-                user_id=user_id, action="inventory_add", item_ids=[a["id"] for a in added],
+                user_id=user_id, action=NEXUS_ADD, item_ids=[a["id"] for a in added], item_names=[a["name"] for a in added],
             ).returning(writes_t.c.id)).scalar_one()
         return {"added": added, "skipped_existing": skipped, "write_id": write_id}
 
@@ -186,7 +186,7 @@ def add_shopping(user_id: str, items: List[Dict[str, Any]]) -> Dict[str, Any]:
         write_id = None
         if added:
             write_id = c.execute(insert(writes_t).values(
-                user_id=user_id, action=SHOPPING_ADD, item_ids=[a["id"] for a in added],
+                user_id=user_id, action=SHOPPING_ADD, item_ids=[a["id"] for a in added], item_names=[a["name"] for a in added],
             ).returning(writes_t.c.id)).scalar_one()
         return {"added": added, "skipped_existing": skipped, "write_id": write_id}
 

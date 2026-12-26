@@ -176,7 +176,8 @@ async def handle_note_callback(query: CallbackQuery) -> None:
             await query.message.edit_text("⏱ Сессия истекла, попробуй ещё раз.")
             return
         updated = [new_tag if t == old_tag else t for t in current_tags]
-        await _repo.update_tags(page_id, updated)
+        from core.user_manager import get_user_id
+        await _repo.update_tags(page_id, updated, await get_user_id(uid) or "")
         await query.message.edit_text(f"✏️ Тег <b>{old_tag}</b> → <b>{new_tag}</b>")
         return
 
@@ -273,7 +274,7 @@ async def handle_edit_note(message: Message, data: dict, user_id: str) -> None:
         )
         return
 
-    await _repo.update_tags(note.id, [tag_name])
+    await _repo.update_tags(note.id, [tag_name], user_id)
     await message.answer(f"✏️ Тег обновлён: {tag_name}")
 
 
