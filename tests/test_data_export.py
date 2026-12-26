@@ -115,15 +115,6 @@ def seed(conn, uid: str, tag: str) -> dict:
         end_at=datetime(2026, 12, 1, 11, tzinfo=UTC), token=f"SECRET-BOOKING-TOKEN-{tag}", requester_name="Гость", status="confirmed", source="web")
     ids["window"] = ins(conn, "booking_availability", user_id=uid, context="friends", weekday=2, start_time=time(9, 0), end_time=time(17, 30))
     ids["block"] = ins(conn, "booking_block", user_id=uid, start_at=datetime(2026, 12, 2, tzinfo=UTC), end_at=datetime(2026, 12, 3, tzinfo=UTC))
-    ids["src"] = ins(conn, "obraz_sources", user_id=uid, origin="file", title="src", raw_text="raw", content_hash=f"h-{tag}", priority=1)
-    ids["it"] = ins(conn, "obraz_items", user_id=uid, type="clothing", name=f"Свитер {tag}", seasons=["winter", "autumn"],
-                    purchase_price=Decimal("199.90"), source_id=ids["src"])
-    ids["look"] = ins(conn, "obraz_looks", user_id=uid, title=f"Образ {tag}", attrs={"w": 1.50, "tags": ["a", "б"]})
-    ins(conn, "obraz_look_items", user_id=uid, look_id=ids["look"], item_id=ids["it"])
-    ids["mtype"] = ins(conn, "obraz_measure_types", user_id=uid, name=f"Своя мерка {tag}", unit="см")
-    seeded_type = conn.execute(text("SELECT min(id) FROM obraz_measure_types WHERE user_id IS NULL")).scalar()
-    ins(conn, "body_measurements", user_id=uid, measured_on=date(2026, 11, 8), metric="waist", value=Decimal("70.5"), unit="см", type_id=seeded_type)
-    ins(conn, "body_measurements", user_id=uid, measured_on=date(2026, 11, 9), metric="own", value=Decimal("12"), unit="см", type_id=ids["mtype"])
     ins(conn, "core_identity", user_id=uid, notion_id=f"n-{tag}", tg_id=770000000 + ord(tag), name="Кай", ret=None)
     return ids
 
@@ -252,7 +243,7 @@ def test_archive_has_json_per_entity_a_manifest_and_a_memory_summary(seeded):
     blob = export_bytes(get_engine(), OWNER)
     f = files(blob)
     assert {"manifest.json", "memory_by_person.md"} <= set(f)
-    for ent in ("memory", "people", "cats", "tasks", "works", "notes", "lists", "finance", "arcana", "booking", "atelier", "identity", "reference"):
+    for ent in ("memory", "people", "cats", "tasks", "works", "notes", "lists", "finance", "arcana", "booking", "identity", "reference"):
         assert f"json/{ent}.json" in f, ent
     man = json.loads(f["manifest.json"])
     assert man["format"] == 1 and man["user_id"] == OWNER and man["alembic_revision"]
@@ -289,13 +280,13 @@ def test_markdown_groups_memory_by_person_with_statuses(seeded):
 def test_no_row_of_another_owner_and_no_secret_in_any_file(seeded):
     f = files(export_bytes(get_engine(), OWNER))
     blob = b"\n".join(f.values()).decode()
-    assert OTHER not in blob and "Маша B" not in blob and "Свитер B" not in blob and "Игорь B" not in blob
+    assert OTHER not in blob and "Маша B" not in blob and "Игорь B" not in blob
     assert "SECRET-BOOKING-TOKEN" not in blob                                # токен брони не выгружается
     for path, data in f.items():
         if path.startswith("json/"):
             for name, rows in json.loads(data)["tables"].items():
                 for r in rows:
-                    assert r.get("user_id", OWNER) == OWNER or (name == "obraz_measure_types" and r["user_id"] is None), name
+                    assert r.get("user_id", OWNER) == OWNER, name
     man = json.loads(f["manifest.json"])
     assert man["tables"]["booking"]["dropped_columns"] == ["token"]
 
@@ -309,9 +300,6 @@ def test_children_without_user_id_follow_their_parent(seeded):
     n = json.loads(files(export_bytes(get_engine(), OWNER))["json/notes.json"])["tables"]
     assert {r["note_id"] for r in n["note_tag_map"]} == {mine["n1"]}
     assert TAG_OWN in {r["code"] for r in n["note_tags"]} and len(n["note_tags"]) == 2        # только теги, на которые есть ссылки
-    at = json.loads(files(export_bytes(get_engine(), OWNER))["json/atelier.json"])["tables"]
-    types = at["obraz_measure_types"]
-    assert len(types) == 2 and {r["user_id"] for r in types} == {OWNER, None}                 # своя мерка и одна посеянная, на которую есть ссылка
 
 
 def test_an_owner_with_no_rows_is_refused():

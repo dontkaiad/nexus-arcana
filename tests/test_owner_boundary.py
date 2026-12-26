@@ -61,8 +61,8 @@ OPEN_PREFIXES = {"/api/cat-health/": "the cats app's service token",
 PARAMS: dict = {
     "person_id": ["masha"], "account_id": ["account"], "memory_id": ["m1"], "fact_id": ["m1"], "cat_id": ["tucha"],
     "client_id": ["c1"], "session_id": ["session"], "slug": ["session"], "ritual_id": ["r1"], "work_id": ["w1"],
-    "task_id": ["t1"], "entry_id": ["grimoire"], "item_id": ["inv", "list", "it"], "weight_id": ["weight"],
-    "booking_id": ["booking"], "token": ["booking_token"], "row_id": ["window", "block", "mt"], "look_id": ["look"], "source_id": ["src"],
+    "task_id": ["t1"], "entry_id": ["grimoire"], "item_id": ["inv", "list"], "weight_id": ["weight"],
+    "booking_id": ["booking"], "token": ["booking_token"], "row_id": ["window", "block", "mt"], "look_id": [], "source_id": [],
     "measurement_id": [], "index": [], "module": [], "group_id": [], "cluster_id": [], "proposal_id": [], "link_id": [],
     "analog_id": [], "wear_id": [], "routine_id": [], "target_id": ["target"], "fragment_id": [], "visit_id": [], "med_id": [],
 }

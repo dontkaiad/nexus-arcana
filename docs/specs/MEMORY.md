@@ -17,7 +17,7 @@
 > (+ #389: column `memories.import_sources` (migration `e5a7b9c1d3f4`), `source = 'import_claude'`, ADR-0053.)
 > (+ #392: table `memory_cleanup_groups` (migration `f6b8c0d2e4a6`), `source = 'memory_cleanup'`, ADR-0054.)
 > (+ #352: an appearance fact about the owner from the bot or the Mini App form goes to the atelier style profile
-> (`obraz_profile`), not to `memories`; `parse_and_store` returns `kind: "obraz"`, ADR-0055.)
+> (the Atelier's style profile), not to `memories`; `parse_and_store` returns `kind: "obraz"`, ADR-0055.)
 > (+ #393: tables `memory_statements`, `memory_clusters`, column `memories.similar_to` (migration `c1e3a5b7d9f2`), ADR-0056.)
 > (+ #419: topics and sections, domains, `memory_proposals` (migration `d2f4a6c8e0b1`), one write path, ADR-0058/0059.)
 > (+ #420: table `subjects`, `memories.subject_id` / `related_subject_id` (migration `f1b3d5e7a9c2`), one subject resolver.)
@@ -171,7 +171,7 @@ effects (replies, СДВГ tip, `message_pages` plaque). The Mini App FAB calls
      `kind: "goal"`.
    - an appearance fact about the owner (`core/atelier/appearance.py:is_appearance`: category `🪞 Внешность`, or `💡 Инсайт` /
      `🛒 Предпочтения` / `🗂 Прочее` with body or clothing words) whose route is `self` or whose `связь` is a self word →
-     **not written to `memories`**: one entry in a section of `obraz_profile` (`store_appearance`, section chosen by words,
+     **not written to `memories`**: one entry in a section of the Atelier's style profile (`store_appearance`, section chosen by words,
      trust `stated`); `kind: "obraz"`. A failed atelier write falls through to the memory write below (#352, ADR-0055).
    - `category == "💰 Лимит"` and `ключ` present → `_repo.upsert` (find by
      `key_name` + owner among non-archived, update; else create — key match
@@ -882,7 +882,7 @@ are kept in step with them. Two tools watch this, read only, no model:
 - `core/memory_repeats.py`, `core/memory_dedup.py`, `core/repos/pg_memory_repeats_repo.py`, `scripts/memory_dedup.py`,
   `miniapp/backend/routes/memory_repeats.py`, `miniapp/frontend/src/people/RepeatCards.jsx`,
   `tests/test_memory_repeats.py` — repeated statements (#393)
-- `core/atelier/appearance.py`, `core/memory.py` (`parse_and_store`), `tests/test_obraz_memory_routing.py` — appearance of the owner goes to the atelier (#352)
+- `core/atelier/appearance.py`, `core/memory.py` (`parse_and_store`), `tests/test_atelier_memory_routing.py` — appearance of the owner goes to the atelier (#352)
 - `core/import_filters.py`, `scripts/import_filter_report.py`, `tests/test_import_filters.py`, `tests/test_import_filter_report.py` — what is not taken from a chat export (#389, #489)
 - `core/memory_cleanup.py`, `core/repos/pg_memory_cleanup_repo.py`,
   `miniapp/frontend/src/people/CleanupCards.jsx`, `tests/test_memory_cleanup.py` — cleanup proposals (#392)
