@@ -1,6 +1,6 @@
 # ADR-0079: one implementation of every action on a task
 
-Status: proposed, 26 December 2026. Issue #648, epic #377 (stage 3), #368. What the entries do today:
+Status: accepted, 26 December 2026. Issue #648, epic #377 (stage 3), #368. What the entries do today:
 [TASKS_ACTIONS.md](../specs/TASKS_ACTIONS.md).
 
 ## Context
@@ -42,6 +42,7 @@ work have in common.
 
 ### Done
 
+- Every «done» closes a cycle, the ✅ on a reminder of a repeating task with a deadline included.
 - A one-off task: «Done», `completed_at` set, jobs removed.
 - A repeating one (a repeat code **or** a repeat time, for the sitter too): the cycle closes by `plan_done_shift`, once per
   local day. The sitter keeps their own contract: they name the cycle (`cycle_due`), the series steps from that cycle,
@@ -53,33 +54,54 @@ work have in common.
 
 - A move keeps the time of day unless a time is given; the jobs are set again after every change of a date or a title.
 - A new reminder in the past is refused in every entry.
+- A moved deadline takes the reminder with it by the same delta, unless the request gives a reminder of its own. A
+  reminder that would land in the past is not set, and the answer says so.
+- A dated task gets a reminder by itself only where the date was said in words (the bot, the agent). The app's form and
+  MCP write only what was chosen.
 - A status edit is not an edit: «Done», «Archived» and «Not started» call `done`, `cancel`, `reopen`.
 - An unknown category or priority is refused and said, never replaced or half matched.
 - A retried relative move (`days`) counts once: the route takes the idempotency key the create route already uses.
 - A task is not created without an owner, the booking's tasks included. A dated task with no reminder gets its deadline
   ping from any entry.
 
-### Open, waiting for the owner
+### Money written from a note
 
-| # | Question | Recommended |
-|---|---|---|
-| 1 | ✅ on a reminder of a repeating task that has a deadline: close the cycle, or «in progress» until the deadline? | close the cycle: a reply, the app and the grouped message already do |
-| 2 | An amount in the task's note: written as an expense on every «done» of the owner, or only on «done» said in words? | every «done» of the owner, said in the chat; never twice for one task |
-| 3 | The deadline moves: does the reminder move with it? | yes, by the same delta, unless a reminder is given in the same request |
-| 4 | The task of a meeting is moved in the app: move the meeting and tell the friend (as the bot does), or refuse? | move and tell, and show it in the answer |
-| 5 | Such a task is cancelled: cancel the meeting at once, or ask «отменить и встречу?» | ask, where there are buttons (bot and app); `/delete` and the agent's undo leave the meeting |
-| 6 | A dated task gets a reminder by itself: where? | where it was said in words (bot, agent); the app's form and MCP save only what was chosen |
+A task may carry an amount in its note, to be spent when it is done.
 
-Until answered, today's behaviour of these six stays.
+- Every «done» of the owner writes the expense and says so; the app shows the sum next to «Отменить».
+- Once per cycle, not once per task: a repeating task writes it each cycle, a second press writes nothing.
+- «Отменить» and `reopen` remove that expense.
+- A task closed by the expense itself («this expense closes the task») writes no second one.
+- The sitter's «done» writes none.
+
+### The linked meeting
+
+- Moved in the bot by words: as before, the meeting moves and the friend is told.
+- Moved in the app: one question first, «Перенести и встречу? Друг получит сообщение». «Нет» changes nothing, neither the
+  task nor the meeting. A new time that is taken is refused, with the reason.
+- MCP refuses to move such a task.
+- Cancelled: where there are buttons, ask. Where there are none (`/delete`, the agent's undo), the meeting stays and the
+  answer says so.
+
+### Tasks without an owner
+
+Booking, blocks and trips could write a task with an empty owner; rule 1 would make such a task impossible to close. So the
+rule is switched on only after: the writers set the owner; the old rows are counted (numbers by kind only) and filled by a
+script with a dry run, a dump and `--apply` on the owner's «go apply».
 
 ## Order
 
-One action per PR, the old path removed in the same PR: **1** done and reopen (with the move of the repo and the streak to
-`core/`), **2** move, **3** cancel and restore, **4** edit, **5** create (`core/task_create.py` is the base). Then the
-guard test: the tasks table is imported for writing only by the adapter, and the adapter's writing methods only by the
-service; each exception has its reason. One table of scenarios runs through every entry and compares the rows, the log and
-the jobs: one-off, repeating with and without a time, overdue, a cat's task, one with a meeting, a double press, another
-time zone, after midnight.
+| PR | What |
+|---|---|
+| 1a | the adapter, its table and the daily streak move to `core/`; two fixes (the sitter's series with only a repeat time, UTC+0) with a test each; no other change of behaviour |
+| 1b | the owner in booking, blocks and trips; the script for the old rows |
+| 1c | the service, `done` and `reopen`; the old paths removed |
+| 2–5 | move; cancel and restore; edit; create (`core/task_create.py` is the base) |
+| last | the guard test: the tasks table is imported for writing only by the adapter, and the adapter's writing methods only by the service; each exception has its reason |
+
+One table of scenarios runs through every entry and compares the rows, the log, the jobs and the expense: one-off,
+repeating with and without a time, overdue, a cat's task, one with a meeting, one with an amount in its note, a double
+press, undo, another time zone, after midnight.
 
 ## Considered
 

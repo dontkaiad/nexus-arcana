@@ -1,6 +1,6 @@
 # Task actions: what each entry does today
 
-The state before [ADR-0079](../CASES/0079-task-actions.md) (#648), read from the code. A row leaves this file in the PR
+The state before [ADR-0079](../CASES/0079-task-actions.md) (#648, accepted), read from the code. A row leaves this file in the PR
 that moves its action into the service; the file is deleted when the guard test is in place.
 
 Columns: **status** of the row, **log** (`task_completions`), **streak** (global daily; a repeating task has its own too),
@@ -104,6 +104,11 @@ A new title stays old in the scheduled job until the 90 s re-arm.
 | cat health (`cat_health._make_task`) | 09:00 | reminder only | yes | — |
 | from Arcana (`intent_resolve`) | no | no | yes | pending is popped |
 | booking confirmed, block, trip (`linkage.py`, `trip.py`, raw inserts) | trip only | no | **no** (empty owner is written) | finds by link |
+
+## Tasks with no owner
+
+The booking writers put an empty owner when they have none, and the Mini App lets such a task through. Before «no owner
+is not found» is switched on: the writers set the owner and the old rows are filled (ADR-0079).
 
 ## Writers that stay outside the actions
 
