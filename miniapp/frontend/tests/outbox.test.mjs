@@ -45,6 +45,14 @@ test('a queued press keeps its key: a lost answer makes no second expense', () =
   assert.equal(enqueue({ path: '/api/lists/71/checkout', body: { price: 1 }, idempotencyKey: 'press-1' }).idempotencyKey, 'press-1')
 })
 
+test('a fact keeps the order of its writes, and «не то» never waits', async () => {
+  const lane = (path) => laneOf({ path, body: {}, id: 'x' })
+  assert.equal(lane('/api/memory/9'), lane('/api/memory/9/section'))
+  assert.notEqual(lane('/api/memory/9'), lane('/api/memory/10'))
+  const { isOfflineEligible } = await import('../src/outbox.js')
+  assert.equal(isOfflineEligible('/api/memory/miss'), false)
+})
+
 test('every write of one thing of a list is in one lane, another thing in its own', () => {
   const lane = (path) => laneOf({ path, body: {}, id: 'x' })
   assert.equal(lane('/api/lists/71'), lane('/api/lists/71/checkout'))

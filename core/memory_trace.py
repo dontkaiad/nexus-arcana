@@ -79,22 +79,34 @@ class Tracer:
             "error": type(error).__name__ if error else None,
         }
 
-    def finish(self, error: Optional[BaseException] = None) -> None:
+    def finish(self, error: Optional[BaseException] = None) -> Optional[int]:
+        """Writes the row and gives its id; None when it could not be written."""
         try:
             r = self.row(error)
             import sqlalchemy as sa
             from core.db import get_engine
             j = lambda v: None if v is None else json.dumps(v, ensure_ascii=False)       # noqa: E731
             with get_engine().begin() as c:
-                c.execute(sa.text(
+                return c.execute(sa.text(
                     "INSERT INTO memory_trace (bot, user_id, question, subject, types, intent, route, kind, parse, fts, vec, "
                     "rrf_ids, rerank, final_ids, gen, latency, total_ms, error) VALUES (:bot, :user_id, :question, :subject, "
                     ":types, :intent, :route, :kind, CAST(:parse AS jsonb), CAST(:fts AS jsonb), CAST(:vec AS jsonb), :rrf_ids, "
-                    "CAST(:rerank AS jsonb), :final_ids, CAST(:gen AS jsonb), CAST(:latency AS jsonb), :total_ms, :error)"),
+                    "CAST(:rerank AS jsonb), :final_ids, CAST(:gen AS jsonb), CAST(:latency AS jsonb), :total_ms, :error) RETURNING id"),
                     {**r, "parse": j(r["parse"]), "fts": j(r["fts"]), "vec": j(r["vec"]), "rerank": j(r["rerank"]),
-                     "gen": j(r["gen"]), "latency": j(r["latency"])})
+                     "gen": j(r["gen"]), "latency": j(r["latency"])}).scalar_one()
         except Exception:
             logger.warning("memory_trace: запись не удалась", exc_info=True)
+            return None
+
+
+def mark_missed(trace_id: int, user_id: str) -> bool:
+    """«Не то» under an answer: the question stays in the owner's base past the usual term."""
+    import sqlalchemy as sa
+    from core.db import get_engine
+    from core.owner import require_owner
+    with get_engine().begin() as c:
+        return c.execute(sa.text("UPDATE memory_trace SET missed = true WHERE id = :i AND user_id = :u"),
+                         {"i": int(trace_id), "u": require_owner(user_id)}).rowcount > 0
 
 
 RETENTION_DAYS = 30
@@ -105,7 +117,7 @@ def purge_old(days: int = RETENTION_DAYS) -> int:
     import sqlalchemy as sa
     from core.db import get_engine
     with get_engine().begin() as c:
-        return c.execute(sa.text("DELETE FROM memory_trace WHERE ts < now() - make_interval(days => :d)"), {"d": days}).rowcount
+        return c.execute(sa.text("DELETE FROM memory_trace WHERE ts < now() - make_interval(days => :d) AND NOT missed"), {"d": days}).rowcount
 
 
 async def purge_old_traces() -> None:

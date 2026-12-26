@@ -218,3 +218,16 @@ def test_trace_row_is_written_on_the_real_bot_path_handle_text():
         with get_engine().begin() as c:
             c.execute(delete(memories).where(memories.c.user_id == MARK))
             c.execute(delete(people).where(people.c.user_id == MARK))
+
+
+def test_a_missed_question_outlives_the_term_and_is_bound_to_its_owner():
+    from core import memory_trace
+    kept, gone = Tracer("miniapp", MARK, "что любит Тучка").finish(), Tracer("miniapp", MARK, "где корм").finish()
+    assert memory_trace.mark_missed(kept, "someone-else") is False
+    assert memory_trace.mark_missed(kept, MARK) is True
+    with get_engine().begin() as c:
+        c.execute(text("UPDATE memory_trace SET ts = now() - interval '90 days' WHERE user_id = :u"), {"u": MARK})
+    memory_trace.purge_old()
+    with get_engine().connect() as c:
+        assert [r[0] for r in c.execute(text("SELECT id FROM memory_trace WHERE user_id = :u"), {"u": MARK})] == [kept]
+    assert gone != kept
