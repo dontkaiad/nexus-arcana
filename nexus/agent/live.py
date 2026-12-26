@@ -15,7 +15,7 @@ from typing import Any, Awaitable, Callable, Dict, List, Optional
 
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
-from core import llm_budget
+from core import llm_budget, llm_fallback
 from core.classifier import old_intent, reads_task_by_code
 from core.date_extract import parse_when
 from core.layout import maybe_convert
@@ -278,17 +278,19 @@ async def _finish(msg, user_id: str, thought, ctx: act.Ctx, result: Dict[str, An
         await agent_repo.move(user_id, thought.id, "placed", frm=("unsorted",), result={**result, "status": "old_path"})
         await _old(held)
         return
-    await act.new_categories(ctx, actions)
     lines, question, answered = [], None, False
-    for a in actions:
-        args = a.get("input") or {}
-        if a["tool"] == "ask":
-            question = (str(args.get("question") or "Куда это?"), [str(o) for o in args.get("options") or []][:4])
-        elif a["tool"] == "answer":
-            answered = True
-            lines.append(escape(str(args.get("text") or "")))
-        else:
-            lines.append(await act.do(ctx, a["tool"], args))
+    # the small calls of the writing (categories) may go to the backup too, unless the plan saw a client's data
+    with llm_fallback.allowed(home_only=bool(result.get("claude_only")), on_backup=bool(result.get("backup"))):
+        await act.new_categories(ctx, actions)
+        for a in actions:
+            args = a.get("input") or {}
+            if a["tool"] == "ask":
+                question = (str(args.get("question") or "Куда это?"), [str(o) for o in args.get("options") or []][:4])
+            elif a["tool"] == "answer":
+                answered = True
+                lines.append(escape(str(args.get("text") or "")))
+            else:
+                lines.append(await act.do(ctx, a["tool"], args))
     await _send(msg, user_id, thought, [line for line in lines if line], question=question, result=result,
                 answered=answered)
     if held:

@@ -35,7 +35,7 @@ Voice messages are enabled in both bots: OpenAI Whisper through `core/voice.py` 
 
 ## Multi-provider
 
-This repository uses Anthropic Claude (Haiku and Sonnet) by design: Nexus and Arcana contain only use cases that are
-clean for that provider. Other projects of the owner may use other providers for other tasks, depending on each provider's
-compliance. When adding a feature, check that the use case does not violate the Anthropic Usage Policy. There is no
-multi-provider strategy document in the repo.
+Claude (Haiku and Sonnet) is the main provider; the Nexus agent has a backup, OpenAI, behind `LLM_PROVIDER`
+([ADR-0078](../CASES/0078-backup-model-provider.md)). A call leaves Claude only inside `llm_fallback.allowed()`: never open
+that area in Arcana, or where a client's data is in the call. A new use case must not violate the usage policy of the
+provider it reaches.

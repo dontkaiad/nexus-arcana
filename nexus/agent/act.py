@@ -9,7 +9,7 @@ from datetime import datetime, timedelta, timezone
 from html import escape
 from typing import Any, Dict, List, Optional, Tuple
 
-from core import list_manager, llm_budget, mcp_lists, mcp_memory, mcp_tasks, models, task_create
+from core import list_manager, llm_budget, llm_fallback, mcp_lists, mcp_memory, mcp_tasks, models, task_create
 from core.classifier import _haiku_task_category
 from core.date_extract import apply_daypart, parse_when
 from core.lists_parser import parse_buy_text
@@ -50,6 +50,7 @@ def _title(raw: str) -> str:
 
 
 async def _wrote(ctx: Ctx, kind: str, ref: Any, label: str) -> None:
+    llm_fallback.wrote()                # from here on the thought does not change its provider
     await agent_repo.add_write(ctx.user_id, ctx.thought_id, kind, str(ref), label[:TITLE_MAX])
 
 

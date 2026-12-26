@@ -7,7 +7,7 @@ import json
 import logging
 from typing import Any, Dict
 
-from core import memory_look, module_map
+from core import llm_fallback, memory_look, module_map
 
 logger = logging.getLogger("nexus.agent")
 
@@ -40,6 +40,10 @@ async def _open(user_id: str, name: str, args: Dict[str, Any]) -> Any:
 FAILED = "сейчас не могу посмотреть"
 NO_CLIENT = "стороны клиента нет"
 CUT = " …обрезано, это не всё"
+# Where a client's data lives. It never goes to a backup provider (ADR-0078).
+CLIENT_PLACES = ("arcana", "booking")
+CLIENT_MARK = "есть сторона клиента"
+NOT_ON_BACKUP = "в запасном режиме это не открывается"
 
 
 def has_client_side(result: str) -> bool:
@@ -49,6 +53,10 @@ def has_client_side(result: str) -> bool:
 
 async def run(user_id: str, name: str, args: Dict[str, Any], *, cap: int) -> str:
     """The result of a look as text for the model. A failure says «cannot look», never «there is nothing»."""
+    if name == "look_client" or args.get("place") in CLIENT_PLACES:
+        if llm_fallback.on_backup():
+            return NOT_ON_BACKUP
+        llm_fallback.keep_home()
     try:
         out = await _open(user_id, name, args)
     except memory_look.SearchRefused as e:
@@ -56,6 +64,11 @@ async def run(user_id: str, name: str, args: Dict[str, Any], *, cap: int) -> str
     except Exception as e:  # noqa: BLE001 — only the class: the text of an error may carry her words
         logger.warning("look %s failed (%s)", name, type(e).__name__)
         out = FAILED
+    if isinstance(out, list) and any(isinstance(x, dict) and CLIENT_MARK in x for x in out):
+        if llm_fallback.on_backup():
+            out = [{k: v for k, v in x.items() if k != CLIENT_MARK} for x in out]
+        else:
+            llm_fallback.keep_home()
     if out == []:
         out = "ничего не нашлось"
     text = out if isinstance(out, str) else json.dumps(out, ensure_ascii=False, default=str)

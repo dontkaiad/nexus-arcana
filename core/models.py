@@ -73,6 +73,14 @@ def model_for(role: str) -> str:
             or (HAIKU_DEFAULT if r.tier == "haiku" else SONNET_DEFAULT))
 
 
+# The model of a backup provider (ADR-0078), one for every role that may go there; env MODEL_<PROVIDER> replaces it.
+BACKUP_MODELS = {"openai": "gpt-6-luna"}
+
+
+def backup_model(provider: str) -> str:
+    return _env(f"MODEL_{provider.upper()}") or BACKUP_MODELS[provider]
+
+
 def thinking_for(role: str) -> Optional[str]:
     v = _env(f"THINKING_{role.upper()}").lower()
     if v in ("off", "low"):
@@ -109,6 +117,7 @@ PRICES = [
     ("claude-opus-5-5", (4.00, 20.00)),
     ("claude-opus-5-6", (4.00, 20.00)),
     ("claude-opus", (5.00, 25.00)),
+    ("gpt-6-luna", (0.10, 0.50)),         # developers.openai.com, 26.12.2026; cache write 1.25x, read 0.1x
     ("voyage-4-lite", (0.02, 0.0)),       # the first 200M tokens of an account are free; counted at the list price
 ]
 # A cache read costs 0.1x of the input, except on these.
