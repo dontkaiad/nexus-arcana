@@ -667,9 +667,13 @@ async def _meeting_moved(booking, old_start, new_start) -> str:
     text = f"⭐ Кай перенесла встречу: {slot_label(old_start, hours=hours)} → {slot_label(new_start, hours=hours)}"
     if (booking.note or "").strip():
         text += f"\n💬 {booking.note.strip()}"
-    if await _notify_friend_via_zarya(booking, text, cancel_kb=True) is False:
-        return f"⚠️ не смогла уведомить {booking.requester_name or 'друга'}"
-    return ""
+    sent = await _notify_friend_via_zarya(booking, text, cancel_kb=True)
+    if sent:
+        return ""
+    who = booking.requester_name or "друга"
+    if sent is None:                                      # no telegram of theirs: there is nowhere to write
+        return f"⚠️ сообщение не отправляла, написать некуда: предупреди {who}"
+    return f"⚠️ не смогла уведомить {who}"
 
 
 async def move_task(task_id: str, uid: int, *, chat_id: int, tz_offset: int, **what) -> deeds.moving.Moved:

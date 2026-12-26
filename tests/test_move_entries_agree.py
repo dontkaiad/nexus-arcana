@@ -216,3 +216,11 @@ async def test_a_refused_postpone_may_be_sent_again_with_its_key(world, meeting)
                                headers=head).status_code == 200
     assert _dates(tid)[0] == _utc(22, 12)
     meeting.told.assert_awaited_once()
+
+
+@pytest.mark.parametrize("sent,warning", [(True, ""), (False, "не смогла уведомить"), (None, "написать некуда")])
+async def test_the_answer_says_whether_the_friend_was_told(sent, warning):
+    booking = SimpleNamespace(requester_name="Ника", note="", hours=1.0, start_at=_utc(20, 12), end_at=_utc(20, 13))
+    with patch.object(tm, "_notify_friend_via_zarya", AsyncMock(return_value=sent)):
+        said = await tm._meeting_moved(booking, _utc(20, 12), _utc(25, 12))
+    assert warning in said and bool(said) is bool(warning)
