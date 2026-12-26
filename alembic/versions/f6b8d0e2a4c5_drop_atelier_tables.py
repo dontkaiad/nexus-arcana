@@ -11,7 +11,8 @@ taken before the drop:
 
     pg_restore -d <database> --no-owner --single-transaction <dump>
 
-That alone brings the data back. Only if this revision is also reverted from the code, tell alembic where it is
+That alone brings the data back. While the restored tables stand next to this code, the data export refuses them as not
+classified: restore into a separate database to read them, or drop them after use. Only if this revision is also reverted from the code, tell alembic where it is
 (`--purge`, because it no longer knows the revision it finds): `alembic stamp --purge e5a7c9d1f3b4`.
 """
 from typing import Sequence, Union

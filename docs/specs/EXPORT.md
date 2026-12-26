@@ -26,7 +26,7 @@ A `tar.gz` with:
 | File | Content |
 |---|---|
 | `manifest.json` | format version, migration revision, `user_id`, export time, per table: rows, class, entity, dropped columns; excluded tables with the reason; insertion order; SHA-256 of every other file |
-| `json/<entity>.json` | `{"entity": …, "tables": {table: [row, …]}}`; one file per entity (memory, people, cats, tasks, works, notes, lists, finance, arcana, booking, atelier, identity, reference, other) |
+| `json/<entity>.json` | `{"entity": …, "tables": {table: [row, …]}}`; one file per entity (memory, people, cats, tasks, works, notes, lists, finance, arcana, booking, identity, reference, other) |
 | `memory_by_person.md` | memory grouped by person, cat, or "no binding", then by review status, for reading |
 
 A row is the `to_jsonb` of the table row, built by Postgres, so numbers keep their scale, and dates, arrays and jsonb round-trip as they are.
