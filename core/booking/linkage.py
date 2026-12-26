@@ -102,8 +102,8 @@ async def link_booking(b: Booking, *, engine=None) -> Booking:
     linked. Never raises — a failed link must not break confirmation."""
     if b.nexus_task_id or b.arcana_work_id:
         return b
-    if b.context == "friends" and not b.user_id:
-        logger.warning("link_booking #%s: no owner, the task is not created", b.id)
+    if not b.user_id:
+        logger.warning("link_booking #%s: no owner, neither a task nor a work is created", b.id)
         return b
     eng = engine or _engine()
     try:

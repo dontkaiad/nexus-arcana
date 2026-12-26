@@ -292,6 +292,8 @@ async def test_a_booking_or_a_block_with_no_owner_creates_no_task():
         user_id="", context="friends", start_at=START, end_at=START + timedelta(hours=2), status="confirmed",
         requester_name="Марина", engine=eng)
     assert (await link_booking(b, engine=eng)).nexus_task_id is None
+    session = dataclasses.replace(b, context="arcana")
+    assert (await link_booking(session, engine=eng)).arcana_work_id is None
     block = {"id": 1, "user_id": "", "start_at": START, "end_at": START + timedelta(hours=2), "reason": "дача"}
     assert not (await link_block(block, engine=eng)).get("nexus_task_id")
     assert _rows(eng) == []
