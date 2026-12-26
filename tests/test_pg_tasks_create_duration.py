@@ -14,7 +14,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-import nexus.repos.pg_tasks_repo as R
+import core.repos.pg_tasks_repo as R
 from core.props import _number, _title, _select, _date
 
 

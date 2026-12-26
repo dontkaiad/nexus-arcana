@@ -72,7 +72,7 @@ async def _take(kind: str, record_id: str, tg_id: int) -> Optional[dict]:
             return None
         row = snap["row"]
         from core.task_streaks import snapshot_task_streak
-        from nexus.handlers.streaks import snapshot_streak
+        from core.day_streak import snapshot_streak
         before = {**snap, "streak": snapshot_streak(tg_id), "task_streak": snapshot_task_streak(tg_id, record_id)}
     if row is None:
         return None
@@ -118,7 +118,7 @@ async def undo(token: str, tg_id: int) -> None:
     if kind == "task":
         await writes._tasks_pg_repo.restore(record_id, entry["row"], entry["journal"])
         if "streak" in entry:
-            from nexus.handlers.streaks import restore_streak
+            from core.day_streak import restore_streak
             restore_streak(tg_id, entry["streak"])
         if "task_streak" in entry:
             from core.task_streaks import restore_task_streak

@@ -7,7 +7,7 @@ from unittest.mock import AsyncMock, patch
 import pytest
 
 from core.reply_update import asks_to_clear_date
-from nexus.repos.pg_tasks_repo import PgTasksRepo
+from core.repos.pg_tasks_repo import PgTasksRepo
 
 
 @pytest.mark.parametrize("text", ["убери дату", "Без даты", "сними срок.", "без срока!"])

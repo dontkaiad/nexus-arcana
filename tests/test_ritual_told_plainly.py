@@ -12,7 +12,7 @@ from core import pending_kv
 from arcana.handlers import base, delete, intent_resolve
 from arcana.repos.pg_rituals_repo import PgRitualsRepo
 from core.db import get_engine
-from nexus.repos.pg_tasks_repo import tasks
+from core.repos.pg_tasks_repo import tasks
 from tests.test_verb_tense import CASES
 
 TG, OWNER = 5411, "owner-541"

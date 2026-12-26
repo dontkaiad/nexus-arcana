@@ -71,7 +71,7 @@ def _date_str(val) -> str:
 async def _fetch_all(domain: str, user_id: str) -> List[dict]:
     """Fetch all candidate records for a domain as [{id, title, date}]."""
     if domain == "tasks":
-        from nexus.repos.pg_tasks_repo import PgTasksRepo
+        from core.repos.pg_tasks_repo import PgTasksRepo
         rows = await PgTasksRepo().list_all(user_id)
         return [{"id": r.id, "title": r.title, "date": _date_str(r.deadline)} for r in rows]
     if domain == "notes":
@@ -149,7 +149,7 @@ def format_record(rec: dict) -> str:
 
 async def _archive_one(domain: str, rec_id: str) -> bool:
     if domain == "tasks":
-        from nexus.repos.pg_tasks_repo import PgTasksRepo
+        from core.repos.pg_tasks_repo import PgTasksRepo
         await PgTasksRepo().set_archived(rec_id)  # returns None; status→archived
         return True
     if domain == "notes":

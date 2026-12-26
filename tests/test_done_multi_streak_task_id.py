@@ -21,7 +21,7 @@ from nexus.handlers import tasks_done
 @pytest.mark.asyncio
 async def test_streak_uses_actually_completed_task_not_last_candidate():
     import nexus.handlers.tasks as tasks_mod
-    from nexus.repos.pg_tasks_repo import Task
+    from core.repos.pg_tasks_repo import Task
 
     uid = 700000001
     task_a = Task(id="a", title="задача A", repeat="Нет")

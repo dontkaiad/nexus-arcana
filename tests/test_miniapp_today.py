@@ -12,7 +12,7 @@ from miniapp.backend.app import app
 from miniapp.backend.auth import current_user_id
 from miniapp.backend.routes.today import first_emoji
 from core.repos.pg_finance_repo import BudgetEntry
-from nexus.repos.pg_tasks_repo import Task as PgTask
+from core.repos.pg_tasks_repo import Task as PgTask
 
 
 FAKE_TG_ID = 700000001
@@ -126,11 +126,11 @@ def test_today_returns_all_keys_and_classifies_tasks(client):
          patch("miniapp.backend.routes.today.today_user_tz", AsyncMock(return_value=(_today_local_date(tz), tz))), \
          patch("miniapp.backend.routes.today.get_user_id",
                AsyncMock(return_value=FAKE_USER_ID)), \
-         patch("nexus.handlers.streaks.get_streak",
+         patch("core.day_streak.get_streak",
                return_value={"streak": 8, "best": 12, "last_activity_date": today,
                              "rest_day_date": None, "rest_days_used": 0,
                              "streak_start_date": today}), \
-         patch("nexus.handlers.streaks.is_rest_day_available", return_value=True):
+         patch("core.day_streak.is_rest_day_available", return_value=True):
         resp = client.get("/api/today")
 
     assert resp.status_code == 200, resp.text
@@ -237,10 +237,10 @@ def test_today_progress_total_excludes_no_date_tasks(client):
          patch("miniapp.backend.routes.today.today_user_tz",
                AsyncMock(return_value=(_today_local_date(tz), tz))), \
          patch("miniapp.backend.routes.today.get_user_id", AsyncMock(return_value=FAKE_USER_ID)), \
-         patch("nexus.handlers.streaks.get_streak",
+         patch("core.day_streak.get_streak",
                return_value={"streak": 0, "best": 0, "last_activity_date": None,
                              "rest_day_date": None, "rest_days_used": 0, "streak_start_date": None}), \
-         patch("nexus.handlers.streaks.is_rest_day_available", return_value=False):
+         patch("core.day_streak.is_rest_day_available", return_value=False):
         data = client.get("/api/today").json()
 
     assert len(data["no_date"]) == 3           # бэклог отдан в ответе (не удалён)
@@ -260,11 +260,11 @@ def test_today_caches_adhd_tip_across_calls(client):
          patch("miniapp.backend.routes.today.today_user_tz", AsyncMock(return_value=(_today_local_date(tz), tz))), \
          patch("miniapp.backend.routes.today.get_user_id",
                AsyncMock(return_value=FAKE_USER_ID)), \
-         patch("nexus.handlers.streaks.get_streak",
+         patch("core.day_streak.get_streak",
                return_value={"streak": 0, "best": 0, "last_activity_date": None,
                              "rest_day_date": None, "rest_days_used": 0,
                              "streak_start_date": None}), \
-         patch("nexus.handlers.streaks.is_rest_day_available", return_value=False):
+         patch("core.day_streak.is_rest_day_available", return_value=False):
         r1 = client.get("/api/today")
         r2 = client.get("/api/today")
 
@@ -294,11 +294,11 @@ def test_today_plan_based_budget_day_limit(client):
                AsyncMock(return_value=(_today_local_date(tz), tz))), \
          patch("miniapp.backend.routes.today.get_user_id",
                AsyncMock(return_value=FAKE_USER_ID)), \
-         patch("nexus.handlers.streaks.get_streak",
+         patch("core.day_streak.get_streak",
                return_value={"streak": 0, "best": 0, "last_activity_date": None,
                              "rest_day_date": None, "rest_days_used": 0,
                              "streak_start_date": None}), \
-         patch("nexus.handlers.streaks.is_rest_day_available", return_value=False):
+         patch("core.day_streak.is_rest_day_available", return_value=False):
         resp = client.get("/api/today")
 
     assert resp.status_code == 200
@@ -325,10 +325,10 @@ def _today_ctx(tz=3, expenses_by_from=None, limits=None, day_limit=5000, payday=
         patch("miniapp.backend.routes.today.today_user_tz",
               AsyncMock(return_value=(_today_local_date(tz), tz))),
         patch("miniapp.backend.routes.today.get_user_id", AsyncMock(return_value=FAKE_USER_ID)),
-        patch("nexus.handlers.streaks.get_streak",
+        patch("core.day_streak.get_streak",
               return_value={"streak": 0, "best": 0, "last_activity_date": None,
                             "rest_day_date": None, "rest_days_used": 0, "streak_start_date": None}),
-        patch("nexus.handlers.streaks.is_rest_day_available", return_value=False),
+        patch("core.day_streak.is_rest_day_available", return_value=False),
     ]
 
 
@@ -441,11 +441,11 @@ def test_spent_today_query_uses_today_as_date_to(client):
                AsyncMock(return_value=(_today_local_date(tz), tz))), \
          patch("miniapp.backend.routes.today.get_user_id",
                AsyncMock(return_value=FAKE_USER_ID)), \
-         patch("nexus.handlers.streaks.get_streak",
+         patch("core.day_streak.get_streak",
                return_value={"streak": 0, "best": 0, "last_activity_date": None,
                              "rest_day_date": None, "rest_days_used": 0,
                              "streak_start_date": None}), \
-         patch("nexus.handlers.streaks.is_rest_day_available", return_value=False):
+         patch("core.day_streak.is_rest_day_available", return_value=False):
         r = client.get("/api/today")
 
     assert r.status_code == 200

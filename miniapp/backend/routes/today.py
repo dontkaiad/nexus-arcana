@@ -16,7 +16,7 @@ from core.budget import (
 )
 from core.recurrence import series_falls_on
 from core.repos.pg_finance_repo import PgNexusBudgetRepo
-from nexus.repos.pg_tasks_repo import PgTasksRepo, Task as PgTask
+from core.repos.pg_tasks_repo import PgTasksRepo, Task as PgTask
 
 from miniapp.backend import cache
 from miniapp.backend.auth import current_user_id
@@ -288,7 +288,7 @@ async def refresh_tip(tg_id: int = Depends(current_user_id)) -> dict[str, Any]:
 
 @router.get("/today")
 async def get_today(tg_id: int = Depends(current_user_id)) -> dict[str, Any]:
-    from nexus.handlers.streaks import get_streak, is_rest_day_available
+    from core.day_streak import get_streak, is_rest_day_available
 
     today_date, tz_offset = await today_user_tz(tg_id)
     today_str = today_date.isoformat()

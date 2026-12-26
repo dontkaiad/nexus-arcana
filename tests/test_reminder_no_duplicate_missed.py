@@ -14,8 +14,8 @@ import pytest
 @pytest.mark.asyncio
 async def test_restore_pass2_oneoff_clears_reminder_after_send():
     from nexus.handlers import tasks
-    from nexus.repos.pg_tasks_repo import Task
-    import nexus.repos.pg_tasks_repo as pgt
+    from core.repos.pg_tasks_repo import Task
+    import core.repos.pg_tasks_repo as pgt
 
     past = (datetime.now(timezone.utc) - timedelta(hours=2)).strftime("%Y-%m-%dT%H:%M:%S+00:00")
     task = Task(id="t-9", title="позвонить в банк", repeat="Нет", reminder=past)
@@ -51,7 +51,7 @@ async def test_live_reminder_fire_clears_oneoff_reminder():
     """send_reminder (живое срабатывание) обнуляет reminder одноразовой
     задачи — иначе следующий рестарт пришлёт её как «⏰ Пропущено»."""
     from nexus.handlers import tasks
-    from nexus.repos.pg_tasks_repo import Task
+    from core.repos.pg_tasks_repo import Task
     import nexus.repos.tasks_repo as trepo
 
     cur = Task(id="t-5", title="забрать посылку", status="Not started", repeat="Нет")
@@ -80,8 +80,8 @@ async def test_restore_pass2_recurring_advances_reminder_before_send():
     set_props → следующий рестарт снова видит reminder в прошлом и шлёт дубль
     (#206 для одноразовых, теперь и для повторяющихся)."""
     from nexus.handlers import tasks
-    from nexus.repos.pg_tasks_repo import Task
-    import nexus.repos.pg_tasks_repo as pgt
+    from core.repos.pg_tasks_repo import Task
+    import core.repos.pg_tasks_repo as pgt
     import nexus.repos.tasks_repo as trepo
 
     past = (datetime.now(timezone.utc) - timedelta(hours=5)).strftime("%Y-%m-%dT%H:%M:%S+00:00")
@@ -126,8 +126,8 @@ async def test_restore_fans_out_to_all_tgids_of_one_user():
     задачу ОДИН раз, но fire-time рассылка идёт во все чаты — раньше второй
     проход по tg_id перетирал job (один job_id) и увед уходил лишь в один."""
     from nexus.handlers import tasks
-    from nexus.repos.pg_tasks_repo import Task
-    import nexus.repos.pg_tasks_repo as pgt
+    from core.repos.pg_tasks_repo import Task
+    import core.repos.pg_tasks_repo as pgt
     import nexus.repos.tasks_repo as trepo
 
     fut = (datetime.now(timezone.utc) + timedelta(hours=2)).strftime("%Y-%m-%dT%H:%M:%S+00:00")
@@ -175,8 +175,8 @@ async def test_restore_pass4_rearms_deadline_ping(monkeypatch):
     """#212: задача с будущим deadline и без reminder — дедлайн-пинг
     пересобирается при рестарте (раньше нигде не восстанавливался)."""
     from nexus.handlers import tasks
-    from nexus.repos.pg_tasks_repo import Task
-    import nexus.repos.pg_tasks_repo as pgt
+    from core.repos.pg_tasks_repo import Task
+    import core.repos.pg_tasks_repo as pgt
 
     fut = (datetime.now(timezone.utc) + timedelta(hours=6)).strftime("%Y-%m-%dT%H:%M:%S+00:00")
     task = Task(id="t-dl", title="сдать отчёт", deadline=fut, reminder="")
@@ -207,8 +207,8 @@ async def test_periodic_resync_skips_missed_recurring():
     напоминание НЕ шлётся как «⏰ Пропущено» — иначе sweep дублировал бы
     живой пинг. Одноразовые — обрабатываются как обычно."""
     from nexus.handlers import tasks
-    from nexus.repos.pg_tasks_repo import Task
-    import nexus.repos.pg_tasks_repo as pgt
+    from core.repos.pg_tasks_repo import Task
+    import core.repos.pg_tasks_repo as pgt
     import nexus.repos.tasks_repo as trepo
 
     past = (datetime.now(timezone.utc) - timedelta(hours=3)).strftime("%Y-%m-%dT%H:%M:%S+00:00")
@@ -241,7 +241,7 @@ async def test_live_reminder_fire_keeps_recurring_reminder():
     """Повторяющуюся задачу send_reminder НЕ трогает — её reminder двигает
     cb-обработчик после ответа пользователя."""
     from nexus.handlers import tasks
-    from nexus.repos.pg_tasks_repo import Task
+    from core.repos.pg_tasks_repo import Task
     import nexus.repos.tasks_repo as trepo
 
     cur = Task(id="t-6", title="полить цветы", status="Not started", repeat="Ежедневно")

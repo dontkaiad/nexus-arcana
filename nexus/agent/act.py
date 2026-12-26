@@ -19,7 +19,7 @@ from core.option_helper import strip_emoji
 from core.repos import pg_nexus_lists_mcp_repo as lists_repo
 from nexus.repos import agent_repo
 from nexus.repos.pg_notes_repo import PgNotesRepo
-from nexus.repos.pg_tasks_repo import PgTasksRepo
+from core.repos.pg_tasks_repo import PgTasksRepo
 
 logger = logging.getLogger("nexus.agent")
 

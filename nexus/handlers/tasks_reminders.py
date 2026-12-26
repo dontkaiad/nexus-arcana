@@ -169,19 +169,19 @@ class _NexusReminderAdapter(tasks.ReminderAdapter):
         return groups, tz_by_tg
 
     async def fetch_future_reminder(self, user_id: str):
-        from nexus.repos.pg_tasks_repo import PgTasksRepo
+        from core.repos.pg_tasks_repo import PgTasksRepo
         return await PgTasksRepo().active_with_future_reminder(user_id)
 
     async def fetch_past_reminder(self, user_id: str):
-        from nexus.repos.pg_tasks_repo import PgTasksRepo
+        from core.repos.pg_tasks_repo import PgTasksRepo
         return await PgTasksRepo().active_with_past_reminder(user_id)
 
     async def fetch_recurring_no_reminder(self, user_id: str):
-        from nexus.repos.pg_tasks_repo import PgTasksRepo
+        from core.repos.pg_tasks_repo import PgTasksRepo
         return await PgTasksRepo().active_recurring_without_reminder(user_id)
 
     async def fetch_future_deadline_no_reminder(self, user_id: str):
-        from nexus.repos.pg_tasks_repo import PgTasksRepo
+        from core.repos.pg_tasks_repo import PgTasksRepo
         return await PgTasksRepo().active_with_future_deadline_no_reminder(user_id)
 
     def to_item(self, task, tz_offset: int) -> tasks.ReminderItem:

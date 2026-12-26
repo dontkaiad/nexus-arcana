@@ -25,8 +25,8 @@ from miniapp.backend.auth import current_user_id
 from miniapp.backend.routes import mcp_tasks as route
 from miniapp.backend.routes import tasks as tasks_route
 from miniapp.backend.tg_auth import issue_session
-from nexus.repos import pg_tasks_repo
-from nexus.repos.tasks_tables import task_category, task_priority, task_repeat, task_status, tasks as tasks_table
+from core.repos import pg_tasks_repo
+from core.repos.tasks_tables import task_category, task_priority, task_repeat, task_status, tasks as tasks_table
 
 TOKEN_W = "test-only-mcp-write-" + "d4" * 10                      # вымышленный, 40 символов
 TOKEN_R = "test-only-mcp-read-" + "e5" * 10

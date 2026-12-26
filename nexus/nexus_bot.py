@@ -286,7 +286,7 @@ async def cmd_tasks(msg: Message, user_id: str = "") -> None:
     # Стрик
     streak_line = "🔥 Стрик: 0 — начни сегодня!"
     try:
-        from nexus.handlers.streaks import get_streak
+        from core.day_streak import get_streak
         streak_data = get_streak(uid)
         s = streak_data.get("streak", 0) if streak_data else 0
         if s > 0:
@@ -675,7 +675,7 @@ async def handle_text(msg: Message, user_id: str = "") -> None:
     # День отдыха (стрик)
     if _quick_re.search(r"день\s+отдыха|передышка|отдыхаю\s+сегодня", _tl):
         try:
-            from nexus.handlers.streaks import request_rest_day
+            from core.day_streak import request_rest_day
             from nexus.handlers.tasks import _get_user_tz
             tz = await _get_user_tz(msg.from_user.id) or 3
             result = await request_rest_day(msg.from_user.id, tz)

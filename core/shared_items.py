@@ -21,7 +21,7 @@ import sqlalchemy as sa
 
 from core.owner import require_owner
 from core.repos.lists_table import nexus_lists
-from nexus.repos.tasks_tables import tasks, task_status
+from core.repos.tasks_tables import tasks, task_status
 
 _DONE_TASK_CODES = ("Done", "Archived")
 _DONE_LIST_STATUSES = ("done", "archived")

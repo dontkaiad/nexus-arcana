@@ -42,7 +42,7 @@ async def test_handle_task_done_finds_exact_two_letter_hint(mock_message):
     matches a task title used to score 0 for every candidate → false
     'не нашёл', identical symptom to works.py's handle_work_done."""
     import nexus.handlers.tasks as tasks_mod
-    from nexus.repos.pg_tasks_repo import Task
+    from core.repos.pg_tasks_repo import Task
 
     msg = mock_message(text="лу готово")
     task = Task(id="t1", title="написать лу", repeat="Нет")
@@ -62,7 +62,7 @@ async def test_handle_task_done_finds_exact_two_letter_hint(mock_message):
 @pytest.mark.asyncio
 async def test_handle_task_cancel_finds_exact_two_letter_hint(mock_message):
     import nexus.handlers.tasks as tasks_mod
-    from nexus.repos.pg_tasks_repo import Task
+    from core.repos.pg_tasks_repo import Task
 
     msg = mock_message(text="отмени лу")
     task = Task(id="t1", title="написать лу", repeat="Нет")

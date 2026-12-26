@@ -133,7 +133,7 @@ KNOWN_UNSCOPED: set[str] = {
     "core/repos/pg_people_repo.py:refresh_related",
     "nexus/repos/pg_inbox_repo.py:_refresh",
     "nexus/repos/pg_inbox_repo.py:_select",
-    "nexus/repos/pg_tasks_repo.py:_get_sync",
+    "core/repos/pg_tasks_repo.py:_get_sync",
 }
 
 
@@ -231,11 +231,11 @@ KNOWN_UNSCOPED_WRITES: set[str] = {
     "nexus/repos/pg_inbox_repo.py:_refresh",
     "nexus/repos/pg_inbox_repo.py:claim_for_plan",
     "nexus/repos/pg_notes_repo.py:_archive_sync",
-    "nexus/repos/pg_tasks_repo.py:_clear_reminder_sync",
-    "nexus/repos/pg_tasks_repo.py:_set_cat_sync",
-    "nexus/repos/pg_tasks_repo.py:_set_props_sync",
-    "nexus/repos/pg_tasks_repo.py:_set_repeat_fields_sync",
-    "nexus/repos/pg_tasks_repo.py:_set_status_sync",
+    "core/repos/pg_tasks_repo.py:_clear_reminder_sync",
+    "core/repos/pg_tasks_repo.py:_set_cat_sync",
+    "core/repos/pg_tasks_repo.py:_set_props_sync",
+    "core/repos/pg_tasks_repo.py:_set_repeat_fields_sync",
+    "core/repos/pg_tasks_repo.py:_set_status_sync",
 }
 
 

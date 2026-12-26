@@ -525,7 +525,7 @@ async def handle_last_task_clarify(
         # handle_edit_record ("измени категорию на X") — примитивный
         # substring-цикл писал в Notion/PG целое предложение как категорию
         # и отвечал успехом на непонятое значение.
-        from nexus.repos.pg_tasks_repo import _match_code, _category_id, _ensure_lookups
+        from core.repos.pg_tasks_repo import _match_code, _category_id, _ensure_lookups
         await asyncio.to_thread(_ensure_lookups)
         real_cat = _match_code(_category_id, cat_raw, default=None)
         suggestions: list = []
@@ -741,7 +741,7 @@ async def complete_recurring_task(
     # #38 per TASKS_SPEC: дневной стрик — от ЛЮБОЙ «Сделано», включая повторяющиеся.
     if uid:
         try:
-            from nexus.handlers.streaks import update_streak
+            from core.day_streak import update_streak
             await update_streak(uid, tz_offset, source=f"{source}_recurring_done", task_id=task_id)
         except Exception as e:
             logger.debug("recurring streak update error: %s", e)
@@ -815,7 +815,7 @@ async def _handle_recurring_reminder_done(
     if uid:
         tz = await _get_user_tz(uid) or 3
         try:
-            from nexus.handlers.streaks import update_streak
+            from core.day_streak import update_streak
             await update_streak(
                 uid, tz, source="bot_recurring_reminder_done", task_id=task_id,
             )

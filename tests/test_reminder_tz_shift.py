@@ -72,8 +72,8 @@ async def test_restore_pass1_utc_reminder_no_shift():
     """Проход 1: будущий reminder `...+00:00` планируется на локальное настенное
     время (13:40), а НЕ на UTC-часы, переклеенные как локальные (10:40)."""
     from nexus.handlers import tasks
-    from nexus.repos.pg_tasks_repo import Task
-    import nexus.repos.pg_tasks_repo as pgt
+    from core.repos.pg_tasks_repo import Task
+    import core.repos.pg_tasks_repo as pgt
 
     # Далёкое будущее, чтобы попасть в проход 1 при любой дате прогона теста.
     utc_reminder = "2099-12-31T10:40:00+00:00"   # == 13:40 МСК
@@ -136,7 +136,7 @@ async def test_today_digest_shows_local_time_not_utc():
     времени, поэтому проверяем tz-конверсию на разовом напоминании «сегодня»
     (попадает в секцию СЕГОДНЯ → рендерит 🔔 с локальным временем)."""
     from nexus.handlers import tasks
-    from nexus.repos.pg_tasks_repo import Task
+    from core.repos.pg_tasks_repo import Task
 
     # reminder сегодня по МСК: 13:00 UTC == 16:00 МСК.
     today_msk = datetime.now(timezone(timedelta(hours=3))).strftime("%Y-%m-%d")
@@ -147,7 +147,7 @@ async def test_today_digest_shows_local_time_not_utc():
     with patch.object(tasks, "_get_user_tz", AsyncMock(return_value=3)), \
          patch.object(tasks._repo, "active", AsyncMock(return_value=[task])), \
          patch.object(tasks_edit, "ask_claude", AsyncMock(return_value="")), patch.object(tasks, "ask_claude", AsyncMock(return_value="")), \
-         patch("nexus.handlers.streaks.get_streak", return_value=None), \
+         patch("core.day_streak.get_streak", return_value=None), \
          patch("nexus.handlers.finance._calc_free_remaining",
                AsyncMock(return_value=None)):
         text = await tasks_edit._build_today_digest(999_001, user_id="u-1")

@@ -6,7 +6,7 @@ from typing import List, Optional
 
 logger = logging.getLogger("nexus.tasks_repo")
 
-from nexus.repos.pg_tasks_repo import PgTasksRepo as _PgTasksRepo, Task  # noqa: F401 — re-export Task
+from core.repos.pg_tasks_repo import PgTasksRepo as _PgTasksRepo, Task  # noqa: F401 — re-export Task
 
 
 class TasksRepo:

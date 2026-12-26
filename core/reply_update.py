@@ -338,7 +338,7 @@ def asks_to_clear_date(text: str) -> bool:
 async def clear_dates(page_type: str, page_id: str) -> str:
     """Drop the deadline and the reminder of a task or a work. → 'cleared' | 'repeating' | 'missing'."""
     if page_type == "task":
-        from nexus.repos.pg_tasks_repo import PgTasksRepo
+        from core.repos.pg_tasks_repo import PgTasksRepo
         repo = PgTasksRepo()
         item = await repo.retrieve_page(page_id)
         if not item:
@@ -517,7 +517,7 @@ async def _apply_task(page_id: str, updates: Dict[str, Any], tz_offset: int = 3)
             props["Заметка"] = _text(merged)
             applied["Заметка"] = f"+ {new_note}"
     if props:
-        from nexus.repos.pg_tasks_repo import PgTasksRepo
+        from core.repos.pg_tasks_repo import PgTasksRepo
         await PgTasksRepo().set_props(page_id, props)
     return applied
 

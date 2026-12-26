@@ -29,7 +29,7 @@ def test_former_names_still_resolve():
 
 async def test_home_chore_gets_the_home_category_in_the_old_dictionary():
     """Регрессия: справочник держит «Жилье», модель отвечает «Жильё» → раньше уходило в «Прочее»."""
-    from nexus.repos import pg_tasks_repo as repo
+    from core.repos import pg_tasks_repo as repo
     old = {"💳 Прочее": 1, "🏠 Жилье": 2}
     with patch.object(repo, "_category_id", old):
         for said in ("🏠 Жильё", "Дом"):
@@ -37,7 +37,7 @@ async def test_home_chore_gets_the_home_category_in_the_old_dictionary():
 
 
 def test_unknown_category_is_counted_not_silently_replaced(caplog):
-    from nexus.repos import pg_tasks_repo as repo
+    from core.repos import pg_tasks_repo as repo
     codes = {"💳 Прочее": 1}
     before = categories.unknown["tasks"]
     with patch.object(repo, "_category_id", codes):

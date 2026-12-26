@@ -87,7 +87,7 @@ def _base_mocks():
 async def test_accept_creates_two_checklist_tasks_with_subtasks(tmp_budget_db, monkeypatch):
     from nexus.handlers import finance
     from nexus.handlers import tasks as tasks_mod
-    from nexus.repos import pg_tasks_repo as pgt_mod
+    from core.repos import pg_tasks_repo as pgt_mod
     from nexus.repos import tasks_repo as tr_mod
     from core.repos import lists_repo as lr_mod
 
@@ -160,7 +160,7 @@ async def test_reaccept_same_period_updates_not_duplicates(tmp_budget_db):
     добавляются), новая задача НЕ создаётся."""
     from nexus.handlers import finance
     from nexus.handlers import tasks as tasks_mod
-    from nexus.repos import pg_tasks_repo as pgt_mod
+    from core.repos import pg_tasks_repo as pgt_mod
     from nexus.repos import tasks_repo as tr_mod
     from core.repos import lists_repo as lr_mod
 
@@ -241,7 +241,7 @@ async def test_empty_fixed_or_one_time_skips_that_task(tmp_budget_db):
     one_time непустой → «Оплатить Разовые» создаётся."""
     from nexus.handlers import finance
     from nexus.handlers import tasks as tasks_mod
-    from nexus.repos import pg_tasks_repo as pgt_mod
+    from core.repos import pg_tasks_repo as pgt_mod
     from nexus.repos import tasks_repo as tr_mod
     from core.repos import lists_repo as lr_mod
 

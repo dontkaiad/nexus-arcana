@@ -26,7 +26,7 @@ logger = _tasks.logger
 
 async def _do_save_task(message: Message, data: dict, chat_id: int = None, uid: int = 0) -> None:
     from core.config import config
-    from nexus.repos.pg_tasks_repo import (
+    from core.repos.pg_tasks_repo import (
         _match_code, _priority_id, _category_id, _ensure_lookups,
     )
     # #26x: если дедлайн/напоминание парсились по tz-override из текста

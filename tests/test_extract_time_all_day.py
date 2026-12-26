@@ -14,7 +14,7 @@ from datetime import date
 import pytest
 
 from miniapp.backend._helpers import extract_time
-from nexus.repos.pg_tasks_repo import Task
+from core.repos.pg_tasks_repo import Task
 
 ALL_DAY_ISO = "2026-11-27T00:00:00+00:00"   # так repo отдаёт дедлайн без времени
 TIMED_ISO = "2026-11-27T12:00:00+00:00"     # 15:00 МСК

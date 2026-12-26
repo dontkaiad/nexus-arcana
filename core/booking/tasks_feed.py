@@ -31,7 +31,7 @@ from core import care as _care
 from core.booking.busy import DEFAULT_BUSY_MINUTES, _as_utc as _utc, done_status_ids
 from core.booking.ics import IcsEvent
 from core.booking.tables import booking
-from nexus.repos.tasks_tables import task_category, task_status, tasks
+from core.repos.tasks_tables import task_category, task_status, tasks
 
 FEED_WINDOW_FWD = timedelta(days=120)
 REMINDER_ONLY_MINUTES = 15          # задача только с напоминанием: событие-«тычок», не встреча

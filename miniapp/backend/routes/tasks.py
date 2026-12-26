@@ -18,7 +18,7 @@ from miniapp.backend._helpers import (
     to_local_date,
     today_user_tz,
 )
-from nexus.repos.pg_tasks_repo import PgTasksRepo, Task as PgTask
+from core.repos.pg_tasks_repo import PgTasksRepo, Task as PgTask
 
 logger = logging.getLogger("miniapp.tasks")
 

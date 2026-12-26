@@ -529,7 +529,7 @@
  "nexus/repos/pg_notes_repo.py": {
   "is_archived": 11
  },
- "nexus/repos/pg_tasks_repo.py": {
+ "core/repos/pg_tasks_repo.py": {
   "cat_id": 3,
   "category": 2
  },

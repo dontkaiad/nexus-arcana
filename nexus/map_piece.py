@@ -24,7 +24,7 @@ def _owner(user_id: str) -> str:
 
 
 def _tasks(user_id: str, shelf: str, about: str, query: str) -> Any:
-    from nexus.repos.pg_tasks_repo import _list_active_sync
+    from core.repos.pg_tasks_repo import _list_active_sync
     return _match([{"title": t.title, "deadline": t.deadline[:16], "category": t.category}
                    for t in _list_active_sync(_owner(user_id), True)], query)
 

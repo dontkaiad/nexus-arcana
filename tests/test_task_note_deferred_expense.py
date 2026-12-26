@@ -24,8 +24,8 @@ import pytest
 
 import core.classifier as clf
 import nexus.handlers.tasks as tasks_mod
-import nexus.repos.pg_tasks_repo as pg_tasks_repo
-from nexus.repos.pg_tasks_repo import Task
+import core.repos.pg_tasks_repo as pg_tasks_repo
+from core.repos.pg_tasks_repo import Task
 from nexus.handlers import finance_money
 from nexus.handlers import finance_budget_run
 from nexus.handlers import tasks_done

@@ -19,7 +19,7 @@ from miniapp.backend import cats_read_auth as cats_gate
 from miniapp.backend import sitter_lists_auth as gate
 from miniapp.backend.app import app
 from miniapp.backend.auth import current_user_id
-from nexus.repos.tasks_tables import care_alerts, care_periods, task_completions, tasks
+from core.repos.tasks_tables import care_alerts, care_periods, task_completions, tasks
 
 REPO = Path(__file__).resolve().parent.parent
 MARK, MARK2 = "test-care-schedule", "test-care-schedule-other"
@@ -189,7 +189,7 @@ def test_task_flag_rejects_sitter_token():
 
 def test_tasks_api_exposes_for_sitter():
     from miniapp.backend.routes.tasks import _serialize_pg_task
-    from nexus.repos.pg_tasks_repo import Task
+    from core.repos.pg_tasks_repo import Task
     assert _serialize_pg_task(Task(id="1", title="x", for_sitter=True), date(2026, 11, 5), 3)["for_sitter"] is True
 
 
@@ -321,7 +321,7 @@ async def _fire_reminder(task):
 
 
 async def test_reminder_is_silent_in_period_and_does_not_touch_status():
-    from nexus.repos.pg_tasks_repo import Task
+    from core.repos.pg_tasks_repo import Task
     period()
     bot, wip = await _fire_reminder(Task(id="5", title="Вода", user_id=MARK, for_sitter=True, repeat="Ежедневно"))
     bot.send_message.assert_not_called()
@@ -329,7 +329,7 @@ async def test_reminder_is_silent_in_period_and_does_not_touch_status():
 
 
 async def test_reminder_still_goes_out_without_period_or_for_other_tasks():
-    from nexus.repos.pg_tasks_repo import Task
+    from core.repos.pg_tasks_repo import Task
     bot, wip = await _fire_reminder(Task(id="5", title="Вода", user_id=MARK, for_sitter=True, repeat="Ежедневно"))
     assert bot.send_message.await_count == 1 and wip.await_count == 1             # периода нет
     period()
@@ -339,7 +339,7 @@ async def test_reminder_still_goes_out_without_period_or_for_other_tasks():
 
 async def test_restore_skips_muted_tasks_in_both_passes():
     import nexus.handlers.tasks as tm
-    from nexus.repos.pg_tasks_repo import Task
+    from core.repos.pg_tasks_repo import Task
     period()
     muted = Task(id="7", title="Вода", user_id=MARK, for_sitter=True, repeat="Ежедневно",
                  reminder=(datetime.now(UTC) - timedelta(hours=2)).isoformat())
@@ -353,7 +353,7 @@ async def test_restore_skips_muted_tasks_in_both_passes():
         async def active_with_future_deadline_no_reminder(self, uid): return []
 
     with patch.object(tm, "_scheduler", MagicMock()), patch.object(tm, "_bot", AsyncMock()), \
-         patch("nexus.repos.pg_tasks_repo.PgTasksRepo", FakePg), patch("core.user_manager.get_user", AsyncMock(return_value={"user_id": MARK})), \
+         patch("core.repos.pg_tasks_repo.PgTasksRepo", FakePg), patch("core.user_manager.get_user", AsyncMock(return_value={"user_id": MARK})), \
          patch.object(tm, "_get_user_tz", AsyncMock(return_value=3)), patch.object(tm, "_schedule_reminder", AsyncMock()) as sr, \
          patch.object(tm._repo, "set_props", AsyncMock()) as sp, patch.object(tm._repo, "set_in_progress", AsyncMock()) as wip:
         await tm.restore_reminders_on_startup()

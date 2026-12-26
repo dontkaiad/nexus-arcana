@@ -12,7 +12,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from core import classifier as clf
-from nexus.repos.pg_tasks_repo import Task as PgTask
+from core.repos.pg_tasks_repo import Task as PgTask
 from nexus.handlers.tasks_done import find_task_matches_for_finance, on_task_cross, on_task_cross_no
 
 

@@ -55,7 +55,7 @@ _CLIENT_TYPE_TO_CODE = {
     "🎁 Бесплатный": "free",
 }
 
-from nexus.repos.pg_tasks_repo import PgTasksRepo as _PgTasksRepoClass, Task as _PgTask
+from core.repos.pg_tasks_repo import PgTasksRepo as _PgTasksRepoClass, Task as _PgTask
 _tasks_pg_repo = _PgTasksRepoClass()
 
 from core.repos.pg_memory_repo import PgMemoryRepo as _PgMemoryRepoClass
@@ -198,7 +198,7 @@ async def task_done(
     # #38 fix per TASKS_SPEC: глобальный дневной стрик инкрементируется
     # от ЛЮБОЙ Done-задачи (повторяющейся или нет).
     try:
-        from nexus.handlers.streaks import update_streak
+        from core.day_streak import update_streak
         await update_streak(
             tg_id, tz_offset,
             source="miniapp_task_done",

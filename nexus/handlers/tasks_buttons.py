@@ -243,7 +243,7 @@ async def task_ok_cb(call: CallbackQuery) -> None:
 async def _update_streak_line(uid: int, task_id: Optional[str] = None) -> str:
     """Update SQLite streak and return a formatted line (or empty string on error)."""
     try:
-        from nexus.handlers.streaks import update_streak, format_streak_msg
+        from core.day_streak import update_streak, format_streak_msg
         tz = await tasks._get_user_tz(uid) or 3
         streak_data = await update_streak(uid, tz, source="bot_task_done", task_id=task_id)
         if streak_data:

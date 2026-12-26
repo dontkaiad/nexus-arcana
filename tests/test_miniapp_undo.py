@@ -15,8 +15,9 @@ from miniapp.backend.routes import writes
 from miniapp.backend import undo as undo_module
 from sqlalchemy import text
 from core.db import get_engine
-from nexus.handlers import streaks, tasks as bot_tasks
-from nexus.repos.pg_tasks_repo import PgTasksRepo
+from core import day_streak as streaks
+from nexus.handlers import tasks as bot_tasks
+from core.repos.pg_tasks_repo import PgTasksRepo
 
 TG = 515151
 _TZ = timezone(timedelta(hours=3))

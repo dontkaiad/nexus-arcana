@@ -10,7 +10,7 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
-from nexus.repos.pg_tasks_repo import _extract_title, _extract_status, _extract_select
+from core.repos.pg_tasks_repo import _extract_title, _extract_status, _extract_select
 
 
 @pytest.mark.asyncio

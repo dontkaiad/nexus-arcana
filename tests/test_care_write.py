@@ -22,7 +22,7 @@ from miniapp.backend import cats_read_auth as cats_gate
 from miniapp.backend import sitter_lists_auth as rgate
 from miniapp.backend.app import app
 from miniapp.backend.auth import current_user_id
-from nexus.repos.tasks_tables import care_periods, task_completions, task_overrides, tasks
+from core.repos.tasks_tables import care_periods, task_completions, task_overrides, tasks
 
 REPO = Path(__file__).resolve().parent.parent
 MARK, MARK2 = "test-care-write", "test-care-write-other"

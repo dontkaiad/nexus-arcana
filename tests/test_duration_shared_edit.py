@@ -99,7 +99,7 @@ async def test_apply_edit_reminder_writes_with_tz_suffix_not_bare_utc():
     "уже в прошлом" → тихо пропускалось 90-секундным sweep'ом)."""
     from unittest.mock import AsyncMock, MagicMock
     from nexus.handlers import tasks
-    from nexus.repos import pg_tasks_repo
+    from core.repos import pg_tasks_repo
 
     calls = []
 
@@ -129,7 +129,7 @@ async def test_apply_edit_appends_note_instead_of_unknown_field_error():
     без обработки). Теперь пишет в PG и дописывает к существующей заметке."""
     from unittest.mock import AsyncMock, MagicMock
     from nexus.handlers import tasks
-    from nexus.repos.pg_tasks_repo import Task
+    from core.repos.pg_tasks_repo import Task
 
     existing_task = Task(id="t1", title="сдать биометрию", note="старая заметка")
     calls = []
@@ -141,7 +141,7 @@ async def test_apply_edit_appends_note_instead_of_unknown_field_error():
     msg.answer = AsyncMock()
     msg.from_user = MagicMock(id=1)
 
-    from nexus.repos import pg_tasks_repo
+    from core.repos import pg_tasks_repo
     with patch.object(tasks._repo, "retrieve_page", AsyncMock(return_value=existing_task)), \
          patch.object(tasks._repo, "set_props", AsyncMock(side_effect=capture)), \
          patch.object(pg_tasks_repo, "_ensure_lookups", MagicMock()):

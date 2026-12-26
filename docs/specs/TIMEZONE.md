@@ -65,7 +65,7 @@ all-day date: nothing is added.
 ## Verify against code
 
 `core/tz_display.py`, `core/tz_change.py`, `core/location.py`, `nexus/handlers/tasks.py` (`_update_user_tz`, `_format_task_dates`),
-`nexus/repos/pg_tasks_repo.py` (`_rebase_tz_sync`, stamping in `_create_sync` / `_set_props_sync`), `arcana/repos/pg_works_repo.py` (`_rebase_tz_sync`,
+`core/repos/pg_tasks_repo.py` (`_rebase_tz_sync`, stamping in `_create_sync` / `_set_props_sync`), `arcana/repos/pg_works_repo.py` (`_rebase_tz_sync`,
 `_origin_tz`), `miniapp/backend/routes/weather.py` (`set_weather_city`), `miniapp/backend/_helpers.py` (`time_origin`),
 `alembic/versions/d4f6a8c0e2b3_tz_offset_origin.py`, `core/repos/pg_settings_repo.py`, `core/repos/settings_table.py`, `alembic/versions/f3b5d7e9a1c4_owner_settings.py`,
 `tests/test_settings_per_owner.py`,

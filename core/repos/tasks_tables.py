@@ -1,4 +1,4 @@
-"""nexus/repos/tasks_tables.py — SQLAlchemy Core table definitions for nexus tasks."""
+"""core/repos/tasks_tables.py — SQLAlchemy Core table definitions for nexus tasks."""
 from __future__ import annotations
 
 from sqlalchemy import (

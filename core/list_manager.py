@@ -236,7 +236,7 @@ async def find_task_by_name(
             from arcana.repos.pg_works_repo import PgWorksRepo
             items = await PgWorksRepo().find_by_title(query, user_id=user_page_id)
         else:
-            from nexus.repos.pg_tasks_repo import PgTasksRepo
+            from core.repos.pg_tasks_repo import PgTasksRepo
             items = await PgTasksRepo().find_by_title(query, user_id=user_page_id)
         return [{"id": it.id, "name": it.title} for it in items]
     except Exception as e:

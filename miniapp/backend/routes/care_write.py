@@ -22,7 +22,7 @@ from core.props import _date
 from core.recurrence import next_cycle_anchored, parse_repeat_time
 from core.user_manager import get_user_id
 from miniapp.backend.care_write_auth import care_write_gate
-from nexus.repos.pg_tasks_repo import PgTasksRepo, Task, _set_status_sync
+from core.repos.pg_tasks_repo import PgTasksRepo, Task, _set_status_sync
 
 logger = logging.getLogger("miniapp.care_write")
 

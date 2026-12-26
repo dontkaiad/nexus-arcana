@@ -12,7 +12,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-from nexus.repos.pg_tasks_repo import Task
+from core.repos.pg_tasks_repo import Task
 
 # issue #168: тест раньше строил дедлайны от date.today() (машинное/UTC время),
 # но cmd_tasks считает "сегодня" через _get_user_tz(uid) — раньше НЕ замоканный,
@@ -58,7 +58,7 @@ async def test_cmd_tasks_reads_pg_and_categorizes(mock_message):
                AsyncMock(return_value=_tasks())) as m_active, \
          patch("nexus.handlers.tasks._get_user_tz",
                AsyncMock(return_value=_TEST_TZ_OFFSET)), \
-         patch("nexus.handlers.streaks.get_streak",
+         patch("core.day_streak.get_streak",
                MagicMock(return_value={"streak": 2, "best": 4})):
         await cmd_tasks(msg, user_id="u-1")
 

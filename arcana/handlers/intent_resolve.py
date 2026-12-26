@@ -23,7 +23,7 @@ from aiogram.types import (
 from core import pending_kv
 from core.utils import message_as_actor
 from core.verb_tense import DONE, PLANNED, has_past_form, tense_of
-from nexus.repos.pg_tasks_repo import PgTasksRepo
+from core.repos.pg_tasks_repo import PgTasksRepo
 logger = logging.getLogger("arcana.intent_resolve")
 
 _tasks_repo = PgTasksRepo()

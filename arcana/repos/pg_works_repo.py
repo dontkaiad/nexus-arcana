@@ -632,7 +632,7 @@ class PgWorksRepo:
 
     def _rebase_tz_sync(self, user_id: str, old_offset: int, new_offset: int) -> int:
         """The owner moved from `old_offset` to `new_offset`. Open works of `user_id` only (same rule as tasks,
-        nexus/repos/pg_tasks_repo.py:_rebase_tz_sync):
+        core/repos/pg_tasks_repo.py:_rebase_tz_sync):
 
         * a RECURRING work is re-read by the local clock (16:00 stays 16:00) and takes the new zone of setting → counted;
         * a one-off whose deadline is local midnight in the old zone («without time») keeps its CALENDAR DAY;

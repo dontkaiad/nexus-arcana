@@ -23,7 +23,7 @@ in a separate SQLite store. Tasks belong to a user via `user_id`.
 One owning table `tasks` plus five seeded lookup tables. Migration:
 `alembic/versions/h8c9d0e1f2a3_nexus_tasks_pg.py` (revision `h8c9d0e1f2a3`,
 down_revision `g7b8c9d0e1f2`). SQLAlchemy Core mirror:
-`nexus/repos/tasks_tables.py` (column-for-column).
+`core/repos/tasks_tables.py` (column-for-column).
 
 ### `tasks`
 
@@ -65,7 +65,7 @@ Examples below are non-exhaustive; see the migration for the full seeded set:
 
 ### Domain object
 
-`nexus/repos/pg_tasks_repo.py:Task` (`@dataclass`) exposes lookup **codes**,
+`core/repos/pg_tasks_repo.py:Task` (`@dataclass`) exposes lookup **codes**,
 not ids: `status`, `priority`, `category`, `repeat`, `day_of_week` are mapped
 from `*_id` via the cache (`_to_task`). Datetime columns are surfaced as ISO
 strings (`deadline`, `reminder`, `completed_at`, `created_at`,
@@ -263,7 +263,7 @@ once and use the same local variable throughout.
 - **Streaks are not in `tasks`.** They live in two SQLite tables in
   `data/nexus_streaks.db` (per-task + global daily); verified no other streak
   writer in the codebase as of e938907 (only `core/task_streaks.py` writes
-  `task_streaks`, and `nexus/handlers/streaks.py` writes `streaks` plus a
+  `task_streaks`, and `core/day_streak.py` writes `streaks` plus a
   `streak_calls` log; arcana has none, the Mini App only delegates to these):
   - per-task streak — `core/task_streaks.py` (table `task_streaks`,
     PK `(user_id, task_id)`); extended only for repeating tasks. Rule:
@@ -272,7 +272,7 @@ once and use the same local variable throughout.
     Daily streaks are lazily reset when a day is missed
     (`reset_broken_streaks`); weekly/monthly are not auto-reset. Written
     only from the Mini App completion path.
-  - global daily streak — `nexus/handlers/streaks.py`, incremented on ANY
+  - global daily streak — `core/day_streak.py`, incremented on ANY
     task completion from the bot: non-recurring `Done`
     (`_update_streak_line`, `source="bot_task_done"`), recurring deadline-done
     (`_handle_recurring_deadline_done`, `source="bot_recurring_done"`), and
@@ -332,10 +332,10 @@ Mini App uses to hide the task until the next run.
 
 - Bot — `nexus/handlers/tasks.py`: parse/create, completion callbacks,
   recurring reset, reminder restore, timezone reschedule;
-  `nexus/handlers/streaks.py` (global daily streak).
+  `core/day_streak.py` (global daily streak).
 - Shared — `core/subtasks_handler.py` ("📋 Подзадачи" → 🗒️ Списки relation).
-- Repos — `nexus/repos/tasks_repo.py` (seam) → `nexus/repos/pg_tasks_repo.py`
-  → `nexus/repos/tasks_tables.py`.
+- Repos — `nexus/repos/tasks_repo.py` (seam) → `core/repos/pg_tasks_repo.py`
+  → `core/repos/tasks_tables.py`.
 - Mini App — `miniapp/backend/routes/tasks.py` (`GET /api/tasks`,
   serialize), `miniapp/backend/routes/writes.py` (status write +
   per-task/global streak update; `POST /api/tasks` create is
@@ -359,8 +359,8 @@ category resolution on completion also runs on Haiku
 - `alembic/versions/df56a1b2c3d4_rename_user_notion_id_to_user_id.py` — user_notion_id → user_id (#144)
 - `alembic/versions/a7b8c9d0e1f2_tasks_note.py` — `note` column
 - `alembic/versions/b1c2d3e4f5a6_task_duration_and_shared.py` — `duration_min`, `shared` (#241/#242)
-- `nexus/repos/tasks_tables.py` — SQLAlchemy Core definitions
-- `nexus/repos/pg_tasks_repo.py` — `Task` dataclass, lookup cache, `_match`,
+- `core/repos/tasks_tables.py` — SQLAlchemy Core definitions
+- `core/repos/pg_tasks_repo.py` — `Task` dataclass, lookup cache, `_match`,
   create/status/props/repeat, reminder-restore queries, `clear_reminder` (#206),
   `active_with_future_deadline_no_reminder` (#212); `create`/`_create_sync`
   accept `duration_min` from `props["Длительность"]` (#26x)
@@ -394,7 +394,7 @@ category resolution on completion also runs on Haiku
   `type=task` schema `duration` field (#26x)
 - `nexus/handlers/finance.py` — `expense_from_task_note`, `_write_one_time_expense`
 - `core/task_streaks.py` — per-task streak store + rules
-- `nexus/handlers/streaks.py` — global daily streak
+- `core/day_streak.py` — global daily streak
 - `core/subtasks_handler.py` — "📋 Подзадачи" factory router → 🗒️ Списки
 - `miniapp/backend/routes/tasks.py` — `GET /api/tasks`
 - `miniapp/backend/routes/writes.py` — completion write; recurring goes through

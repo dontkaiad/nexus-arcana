@@ -13,7 +13,7 @@ import pytest
 
 import core.classifier as clf
 from nexus.handlers import tasks as T
-from nexus.repos.pg_tasks_repo import Task
+from core.repos.pg_tasks_repo import Task
 from nexus.handlers import tasks_edit
 from nexus.handlers import tasks_done
 
@@ -167,7 +167,7 @@ async def _edit(task, new_value, *, human=None, booking=None):
          patch.object(T, "_remove_task_jobs") as rm, \
          patch.object(T, "_schedule_reminder", AsyncMock()) as sr, \
          patch.object(T, "_schedule_deadline_check", AsyncMock()) as sd, \
-         patch("nexus.repos.pg_tasks_repo._ensure_lookups"), \
+         patch("core.repos.pg_tasks_repo._ensure_lookups"), \
          patch("core.booking.repo.get_booking_by_link", AsyncMock(return_value=booking)), \
          patch("core.booking.repo.reschedule_booking", rb):
         await tasks_edit._apply_edit(msg, "task", task.id, task.title, "deadline", new_value)

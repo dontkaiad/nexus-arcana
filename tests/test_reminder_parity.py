@@ -145,7 +145,7 @@ class NexusHarness(_Harness):
         return tasks._flow
 
     def _task(self, s: Spec):
-        from nexus.repos.pg_tasks_repo import Task
+        from core.repos.pg_tasks_repo import Task
         iso = lambda d: d.strftime("%Y-%m-%dT%H:%M:%S+00:00") if d else ""   # noqa: E731
         return Task(
             id=s.id, title=s.title, status="Done" if s.status == "done" else "Not started",
@@ -157,7 +157,7 @@ class NexusHarness(_Harness):
 
     def patches(self, stack: ExitStack) -> None:
         from nexus.handlers import tasks
-        import nexus.repos.pg_tasks_repo as pgt
+        import core.repos.pg_tasks_repo as pgt
         import nexus.repos.tasks_repo as trepo
         wrap = lambda f: AsyncMock(side_effect=lambda uid="": [self._task(s) for s in f()])   # noqa: E731
 

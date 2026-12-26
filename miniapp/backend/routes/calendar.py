@@ -12,7 +12,7 @@ from core.ru_calendar import get_month_info as _get_ru_month_info
 from fastapi import APIRouter, Depends, Query
 
 from core.user_manager import get_user_id
-from nexus.repos.pg_tasks_repo import PgTasksRepo, Task as PgTask
+from core.repos.pg_tasks_repo import PgTasksRepo, Task as PgTask
 
 from miniapp.backend.auth import current_user_id
 from miniapp.backend._helpers import (

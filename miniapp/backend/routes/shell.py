@@ -34,7 +34,7 @@ from miniapp.backend.routes._arcana_common import (
 )
 from miniapp.backend.routes.today import occurs_on
 from nexus.repos.pg_notes_repo import PgNotesRepo
-from nexus.repos.pg_tasks_repo import PgTasksRepo
+from core.repos.pg_tasks_repo import PgTasksRepo
 
 logger = logging.getLogger("miniapp.shell")
 router = APIRouter()
@@ -286,7 +286,7 @@ async def get_day(mode: str = Query("nexus", pattern="^(nexus|arcana)$"), tg_id:
         day, spreads = await asyncio.gather(_arcana_plan(user_id, today, tz), _unverified_spreads(user_id, today, tz))
         out.update(label=_moon_line(today), plan=day["plan"], undated=day["undated"], waiting=_work_cards(day["overdue"], today, tz) + spreads)
         return out
-    from nexus.handlers.streaks import get_streak
+    from core.day_streak import get_streak
 
     day, guesses = await asyncio.gather(_nexus_plan(user_id, today, tz), _guesses(user_id))
     streak = get_streak(tg_id)

@@ -14,7 +14,7 @@ from sqlalchemy import and_, func, select, text
 
 from core.db import get_engine
 from core.recurrence import interval_label, parse_repeat_time
-from nexus.repos.tasks_tables import (
+from core.repos.tasks_tables import (
     care_alerts, care_periods, task_completions, task_overrides, task_repeat, task_status, tasks,
 )
 

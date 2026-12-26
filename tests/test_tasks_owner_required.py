@@ -2,7 +2,7 @@
 import pytest
 
 from core.owner import NoOwner
-from nexus.repos import pg_tasks_repo as repo
+from core.repos import pg_tasks_repo as repo
 
 READS = [
     (repo._find_by_title_sync, ("x", "")),

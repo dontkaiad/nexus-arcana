@@ -56,7 +56,7 @@ async def _upsert_budget_checklist(
     from nexus.handlers.tasks import (
         _date_with_tz, _schedule_reminder, _schedule_deadline_check,
     )
-    from nexus.repos.pg_tasks_repo import PgTasksRepo as _PgTasksRepo
+    from core.repos.pg_tasks_repo import PgTasksRepo as _PgTasksRepo
     from core.repos.lists_repo import _repo as _lists_repo
 
     deadline_dt = datetime.strptime(deadline_iso, "%Y-%m-%d")

@@ -52,7 +52,7 @@ async def test_parse_reply_task_passes_date_context_to_claude():
 
 @pytest.mark.asyncio
 async def test_task_reply_calls_pg_tasks_set_props():
-    from nexus.repos.pg_tasks_repo import PgTasksRepo
+    from core.repos.pg_tasks_repo import PgTasksRepo
     with patch.object(PgTasksRepo, "set_props", AsyncMock()) as m:
         applied = await ru.apply_updates(
             "42", "task", None,
@@ -101,7 +101,7 @@ async def test_task_reply_deadline_offset_follows_tz_offset():
     """Non-default tz_offset (e.g. +5) must produce a matching suffix, not a
     hardcoded +03:00 — otherwise the bug just reappears for any user whose
     timezone isn't Moscow."""
-    from nexus.repos.pg_tasks_repo import PgTasksRepo
+    from core.repos.pg_tasks_repo import PgTasksRepo
     with patch.object(PgTasksRepo, "set_props", AsyncMock()) as m:
         await ru.apply_updates(
             "42", "task", None, {"deadline": "2026-08-19 11:00"}, tz_offset=5,

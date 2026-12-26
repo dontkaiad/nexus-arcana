@@ -37,7 +37,7 @@ def test_task_reply_schema_has_note_field():
 async def test_task_reply_note_written_to_zametka_prop():
     repo = MagicMock()
     repo.retrieve_page = AsyncMock(return_value=MagicMock(note=""))
-    with patch("nexus.repos.pg_tasks_repo.PgTasksRepo") as PgCls, \
+    with patch("core.repos.pg_tasks_repo.PgTasksRepo") as PgCls, \
          patch("nexus.repos.tasks_repo._repo", repo):
         PgCls.return_value.set_props = AsyncMock()
         applied = await ru.apply_updates(
@@ -52,7 +52,7 @@ async def test_task_reply_note_written_to_zametka_prop():
 async def test_task_reply_note_appends_to_existing():
     repo = MagicMock()
     repo.retrieve_page = AsyncMock(return_value=MagicMock(note="старая"))
-    with patch("nexus.repos.pg_tasks_repo.PgTasksRepo") as PgCls, \
+    with patch("core.repos.pg_tasks_repo.PgTasksRepo") as PgCls, \
          patch("nexus.repos.tasks_repo._repo", repo):
         PgCls.return_value.set_props = AsyncMock()
         await ru.apply_updates("7", "task", None, {"note": "новая"}, tz_offset=3)
