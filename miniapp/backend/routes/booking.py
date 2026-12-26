@@ -35,6 +35,7 @@ from core.booking.repo import (
 from core.booking.slots import covers, free_slots
 from core.config import config
 from core.mcp_tasks import DailyLimiter
+from core.owner_chat import owner_chats
 from miniapp.backend import tg_auth
 from miniapp.backend.auth import current_user_id, verify_init_data
 from miniapp.backend.cats_read_auth import client_ip
@@ -277,6 +278,8 @@ async def booking_calendar(
             e["kind"] = _KIND.get(iv.source, "busy")
         if p.role == "admin":
             e["title"] = iv.label
+            # which side of her life it is: the other side's screen shows it as «занято», without a name
+            e["side"] = iv.context or {"work": "arcana", "task": "friends"}.get(iv.source, "")
         out.append(e)
     return {"role": p.role, "events": out}
 
@@ -444,7 +447,14 @@ async def booking_book(body: BookBody, request: Request, p: Principal = Depends(
             override_name = await get_display_name(p.tg_id)
         except Exception as e:  # noqa: BLE001
             logger.warning("display name lookup failed: %s", e)
-    name = override_name or (body.requester_name or "").strip()
+    # one who has signed in did it through Zarya: she has a chat with them and asks Telegram, not the guest
+    contact = body.requester_contact.strip()
+    name = override_name or ""
+    if p.tg_id and p.role != "admin":
+        from core.bot_notify import telegram_person
+        tg_name, nick = await telegram_person(p.tg_id)
+        name, contact = name or tg_name, contact or nick
+    name = name or (body.requester_name or "").strip()
     if not name and p.tg_id:
         name = f"tg:{p.tg_id}"
     limiter = None if p.tg_id else reserve_anon(request)
@@ -453,7 +463,7 @@ async def booking_book(body: BookBody, request: Request, p: Principal = Depends(
             user_id=uid, context=body.context, start_at=start, end_at=end,
             status=status, hours=body.hours, meeting_type_id=body.meeting_type_id,
             requester_tg_id=p.tg_id, requester_name=name or "гость",
-            requester_contact=body.requester_contact.strip(), note=body.note.strip(),
+            requester_contact=contact, note=body.note.strip(),
             source="web",
         )
     except Exception:
@@ -485,14 +495,13 @@ async def booking_book(body: BookBody, request: Request, p: Principal = Depends(
         if status == "confirmed":
             owner_text = f"⭐ <b>{html.escape(name)}</b> записался · {when} ({body.hours:g}ч)" + note
         else:
-            owner_text = f"🃏 <b>Заявка</b> на эзо-запись · {html.escape(name or 'гость')} · {when}" + note
+            owner_text = f"🃏 <b>Заявка</b> на консультацию · {html.escape(name or 'гость')} · {when}" + note
         notify_booking_log_background(owner_text)
         # #238: раньше веб-бронь шла ТОЛЬКО в лог-топик — Кай видела запись
         # только в логах, ни разу лично. Теперь дублируем личкой каждому
         # owner tg_id, как это уже делает бот-флоу Зари (_notify_owner).
-        contact = (body.requester_contact or "").strip()
         dm = owner_text + (f"\n✉️ {html.escape(contact)}" if contact else "")   # the log topic gets no contact
-        for owner in config.allowed_ids:
+        for owner in await owner_chats(config.allowed_ids):
             await notify_user(owner, dm, bot="zarya")
     except Exception as e:
         logger.warning("booking notify failed: %s", e)
@@ -612,7 +621,7 @@ async def _decide(booking_id: int, new_status: str) -> dict:
                 await _zarya_dm(b.requester_tg_id, f"❌ Кай отменила встречу {when_msk} (МСК). Извини!")
             elif new_status == "cancelled_by_requester":
                 when_msk = b.start_at.astimezone(timezone(timedelta(hours=3))).strftime("%d.%m %H:%M")
-                for owner in config.allowed_ids:
+                for owner in await owner_chats(config.allowed_ids):
                     await _zarya_dm(owner, f"❌ <b>{html.escape(b.requester_name)}</b> отменил(а) бронь · {when_msk} (МСК)")
     except Exception as e:  # noqa: BLE001
         logger.warning("decide link/unlink failed: %s", e)

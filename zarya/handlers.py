@@ -31,6 +31,7 @@ from core.booking.repo import (
 )
 from core.booking.slots import free_slots
 from core.config import config
+from core.owner_chat import owner_chats
 from zarya import history, privacy, scheduler
 from zarya.privacy import PERSONAL, PUBLIC
 from zarya.formatting import (
@@ -180,7 +181,7 @@ async def _dm(bot, tg_id: int, text: str, kb=None) -> bool:
 async def _notify_owner(text: str, bot=None) -> None:
     """Booking event → DM to every owner tg_id + an audit line in topic 1182 (in the background)."""
     if bot:
-        for owner in config.allowed_ids:
+        for owner in await owner_chats(config.allowed_ids):
             await _dm(bot, owner, text)
     try:
         from core.bot_notify import notify_booking_log_background
@@ -796,6 +797,7 @@ async def _do_book(ctx: str, ep: str, hours: float, role: str, *,
     b = await create_booking(
         user_id=uid, context=ctx, start_at=start, end_at=end, status=status,
         hours=hours, requester_tg_id=from_user.id, requester_name=name, note=purpose,
+        requester_contact=f"@{from_user.username}" if getattr(from_user, "username", None) else "",
         source="tg_group" if chat_type in ("group", "supergroup") else "tg_dm",
     )
     when = slot_label(start, hours=hours)

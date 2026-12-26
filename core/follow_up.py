@@ -26,6 +26,7 @@ from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMar
 
 from core import follow_up_rules as rules
 from core.data_paths import data_db_path
+from core.owner_chat import owner_chats
 
 logger = logging.getLogger("core.follow_up")
 
@@ -166,7 +167,7 @@ async def _send(flow, targets: list, card: dict) -> Any:
     text, kb = render(card)
     card["chats"] = {}
     first = None
-    for target in targets:
+    for target in await owner_chats(targets):
         try:
             msg = await flow.bot.send_message(target, text, parse_mode="HTML", reply_markup=kb)
         except Exception as e:

@@ -46,6 +46,7 @@ def env():
     said = AsyncMock(return_value=True)
     with patch.object(bk, "_owner_user_id", AsyncMock(return_value=UID)), \
          patch("core.bot_notify.notify_user", said), \
+         patch("core.bot_notify.telegram_person", AsyncMock(return_value=("", ""))), \
          patch("core.bot_notify.notify_booking_log_background"), \
          patch("core.config.config.allowed_ids", [OWNER_TG]):
         client = TestClient(app)
@@ -82,11 +83,26 @@ def work_of(booking_id: int):
         return conn.execute(sa.select(works.c.title, works.c.category).where(works.c.id == int(work_id))).first()
 
 
-def test_the_four_kinds_appear_once_and_a_switched_off_one_stays_off(env):
-    four = {"practice-spread", "practice-ritual", "practice-cleanse", "practice-other"}
+def test_only_a_consultation_is_offered_and_the_old_kinds_are_switched_off_once(env):
+    as_, _ = env
+    row = booking_meeting_type
+    old = dict(user_id=UID, context="arcana", slug="practice-ritual", title="Ритуал")
+    mine = sa.and_(row.c.user_id == UID, row.c.context == "arcana")
+    offered = lambda: [t["title"] for t in as_().get("/api/booking/meeting-types?context=arcana").json()["types"]]   # noqa: E731
+    with get_engine().begin() as conn:
+        conn.execute(row.delete().where(mine))
+        conn.execute(row.insert().values(**old))
+    assert offered() == ["Консультация"]
+    with get_engine().begin() as conn:               # switched on by the owner again: it stays on
+        conn.execute(row.update().where(mine, row.c.slug == "practice-ritual").values(active=True))
+    assert set(offered()) == {"Консультация", "Ритуал"}
+    with get_engine().begin() as conn:
+        conn.execute(row.delete().where(mine, row.c.slug == "practice-ritual"))
+
+
+def test_a_switched_off_kind_stays_off(env):
     first = kinds()
-    assert four <= set(first)
-    mine = booking_meeting_type.c.id == first["practice-other"]
+    mine = booking_meeting_type.c.id == first["practice-consult"]
     try:
         with get_engine().begin() as conn:
             conn.execute(booking_meeting_type.update().where(mine).values(active=False))
@@ -143,18 +159,18 @@ def test_without_signing_in_a_name_and_a_contact_are_asked_and_the_token_is_the_
     nobody = as_()
     assert book(nobody, "arcana", requester_contact=" ").status_code == 422
     assert book(nobody, "arcana", requester_name="").status_code == 422
-    made = book(nobody, "arcana", meeting_type_id=kinds()["practice-cleanse"], note="<b>x</b>")
+    made = book(nobody, "arcana", meeting_type_id=kinds()["practice-consult"], note="<b>x</b>")
     assert made.status_code == 200 and made.json()["status"] == "pending"
     token = made.json()["token"]
     text = said.await_args.args[1]
     assert "/api/" not in text and "<b>x</b>" not in text and "&lt;b&gt;x" in text
-    assert nobody.get(f"/api/booking/request/{token}").json()["kind"] == "Чистка"
+    assert nobody.get(f"/api/booking/request/{token}").json()["kind"] == "Консультация"
     assert nobody.post(f"/api/booking/{token}/cancel").json()["status"] == "cancelled_by_requester"
 
 
 def test_a_moved_practice_waits_again_and_its_kind_reaches_the_work(env):
     as_, _ = env
-    made = book(as_(), "arcana", meeting_type_id=kinds()["practice-ritual"]).json()
+    made = book(as_(), "arcana", meeting_type_id=kinds()["practice-consult"]).json()
     with patch("miniapp.backend.routes.booking._caller_uid", AsyncMock(return_value=UID)):
         from miniapp.backend.auth import current_user_id
         app.dependency_overrides[current_user_id] = lambda: OWNER_TG
@@ -162,7 +178,7 @@ def test_a_moved_practice_waits_again_and_its_kind_reaches_the_work(env):
             assert as_().post(f"/api/booking/requests/{made['id']}/confirm").status_code == 200
         finally:
             app.dependency_overrides.pop(current_user_id, None)
-    assert tuple(work_of(made["id"])) == ("🔮 Тучка: ритуал", "✨ Ритуал")
+    assert tuple(work_of(made["id"])) == ("🔮 Тучка: консультация", "🃏 Расклад")
     moved = as_().post(f"/api/booking/request/{made['token']}/move", json={"start": at(17)}).json()
     assert moved["status"] == "pending" and work_of(made["id"]) is None
 
@@ -188,7 +204,7 @@ def test_requests_without_signing_in_are_counted_per_address(env):
 
 def test_a_meeting_type_of_another_context_is_refused(env):
     as_, _ = env
-    assert book(as_(FRIEND_TG, "friend"), meeting_type_id=kinds()["practice-spread"]).status_code == 400
+    assert book(as_(FRIEND_TG, "friend"), meeting_type_id=kinds()["practice-consult"]).status_code == 400
 
 
 def test_the_pictures_are_named_pictures_where_the_system_does_not_know_webp():
@@ -245,3 +261,22 @@ def test_the_status_says_who_may_change_it_and_a_guest_sees_no_owner_id(env):
     kinds()
     types = as_().get("/api/booking/meeting-types?context=arcana").json()["types"]
     assert types and not any("user_id" in t for t in types)
+
+
+def test_a_signed_in_guest_is_named_by_telegram_not_by_the_form(env):
+    as_, said = env
+    with patch("core.bot_notify.telegram_person", AsyncMock(return_value=("Рыжик", "@ryzhik_example"))):
+        made = book(as_(OTHER_TG), "arcana", requester_name="", requester_contact="").json()
+    assert made["requester_name"] == "Рыжик"
+    assert "@ryzhik_example" in said.await_args.args[1]
+    with get_engine().connect() as conn:
+        assert conn.execute(sa.select(booking.c.requester_contact).where(booking.c.id == made["id"])).scalar() == "@ryzhik_example"
+
+
+async def test_telegram_person_reads_the_chat_and_is_quiet_when_there_is_none():
+    from core import bot_notify
+    with patch.object(bot_notify, "_token_for", return_value="t"), \
+         patch.object(bot_notify, "_post", AsyncMock(return_value={"first_name": "Рыжик", "last_name": "Тестовый", "username": "ryzhik_example"})):
+        assert await bot_notify.telegram_person(1) == ("Рыжик Тестовый", "@ryzhik_example")
+    with patch.object(bot_notify, "_token_for", return_value="t"), patch.object(bot_notify, "_post", AsyncMock(return_value=None)):
+        assert await bot_notify.telegram_person(1) == ("", "")

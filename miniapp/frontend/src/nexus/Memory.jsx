@@ -5,7 +5,9 @@ import { useBackLayer } from "../shell/layers.js";
 import { createPortal } from "react-dom";
 import { useApi } from "../hooks/useApi";
 import { adaptMemory } from "../adapters";
-import { apiDelete, apiPatch } from "../api";
+import { apiDelete, apiPatch, apiPost } from "../api";
+import { usePending, write } from "../data/pending.js";
+import { SaveMark } from "../shell/SaveMark.jsx";
 import PeopleTab from "../people/PeopleTab.jsx";
 import ImportReview from "../people/ImportReview.jsx";
 import RepeatCards from "../people/RepeatCards.jsx";
@@ -29,7 +31,8 @@ export function NxMemory({ s, openAdhd, openClientFromPeople }) {
   const [cat, setCat] = useState("all");
   const [q, setQ] = useState("");
   const [deletingId, setDeletingId] = useState(null);
-  const [patchingId, setPatchingId] = useState(null);
+  const [missed, setMissed] = useState(null);       // the question marked «не то»
+  const pending = usePending();
   const [expandedId, setExpandedId] = useState(null);
   const [showInactive, setShowInactive] = useState(false);
   const [peopleOpen, setPeopleOpen] = useState(false);
@@ -80,28 +83,25 @@ export function NxMemory({ s, openAdhd, openClientFromPeople }) {
     }
   };
 
-  const fileFact = async (m, code) => {
-    setPatchingId(m.id);
-    try {
-      await apiPatch(`/api/memory/${m.id}/section`, { code });
-      refetch();
-    } catch (e) {
-      notify("Не получилось: " + e.message);
-    } finally {
-      setPatchingId(null);
-    }
-  };
+  // the value is shown at once; «сохраняется», «сохранено» or «не сохранилось · повторить» stands under the fact
+  const sectionName = (code) => (topics.data?.topics || [])
+    .flatMap((t) => t.sections.map((x) => ({ code: x.code, label: `${t.name} · ${x.name}` })))
+    .find((x) => x.code === code);
+  const fileFact = (m, code) => write(`mem:${m.id}`, { section: sectionName(code) || { code } },
+    () => apiPatch(`/api/memory/${m.id}/section`, { code }), refetch);
 
   // #6: обратимая «неактуально» — toggle is_current, запись остаётся в БД
-  const toggleActual = async (m) => {
-    setPatchingId(m.id);
+  const toggleActual = (m) => write(`mem:${m.id}`, { isCurrent: m.isCurrent === false },
+    () => apiPatch(`/api/memory/${m.id}`, { is_current: m.isCurrent === false }), refetch);
+
+  // quiet: a reload would search again, at the price of a model call, and the mark would be gone
+  const miss = async (trace) => {
+    setMissed(q);
     try {
-      await apiPatch(`/api/memory/${m.id}`, { is_current: !m.isCurrent });
-      refetch();
+      await apiPost("/api/memory/miss", { trace }, { quiet: true });
     } catch (e) {
+      setMissed(null);
       notify("Не получилось: " + e.message);
-    } finally {
-      setPatchingId(null);
     }
   };
 
@@ -286,11 +286,13 @@ export function NxMemory({ s, openAdhd, openClientFromPeople }) {
           ? <Empty s={s} title="Память пуста" text="Тут будут твои заметки и паттерны." />
           : <Empty s={s} chill text="Нет записей в этой категории." />
       )}
-      {!loading && !error && !view.groups && view.items.map((m) => {
+      {!loading && !error && !view.groups && view.items.map((item) => {
+        const row = pending.get(`mem:${item.id}`);
+        const m = row ? { ...item, ...row.fields } : item;
         // #49(a): иконка категории справа (как в задачах/списках), без текстовой
         // подписи внизу карточки.
         const catEmojiOnly = plain(m.cat);
-        const busy = deletingId === m.id || patchingId === m.id;
+        const busy = deletingId === m.id || row?.state === "saving";
         const dim = m.isCurrent === false;
         const sub = [m.section?.label, m.key && !m.personId && `ключ: ${m.key}`, m.related && !m.personId && `про: ${m.related}`]
           .filter(Boolean).join("  ·  ");
@@ -368,6 +370,7 @@ export function NxMemory({ s, openAdhd, openClientFromPeople }) {
                 onClick={() => !busy && removeMemory(m)}
               />
             </div>
+            <SaveMark row={row} />
             {expanded && (topics.data?.topics || []).length > 0 && (
               <select
                 aria-label="Раздел факта"
@@ -388,6 +391,13 @@ export function NxMemory({ s, openAdhd, openClientFromPeople }) {
           </Glass>
         );
       })}
+      {q && !loading && !error && data?.trace && (
+        <div style={{ alignSelf: "flex-start" }}>
+          <Pill s={s} active={missed === q} onClick={() => missed !== q && miss(data.trace)}>
+            {missed === q ? "Записал: не то" : "не то"}
+          </Pill>
+        </div>
+      )}
       </>)}
     </div>
   );

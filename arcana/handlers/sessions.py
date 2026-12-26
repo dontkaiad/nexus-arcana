@@ -518,7 +518,7 @@ async def _resolve_category(
     return (None, "")
 
 
-async def _reclassify_area_with_subject_hint(question: str, subject_id: int) -> str:
+async def _reclassify_area_with_subject_hint(question: str, subject_id: int, user_id: str) -> str:
     """area-классификатор при null от основного парсера (#190): контекстная
     подсказка из истории ТЕМЫ (subject_id), НЕ анкер — в отличие от
     _resolve_category (client anchor, ADR-0018/#174) сюда идём ТОЛЬКО когда
@@ -530,7 +530,7 @@ async def _reclassify_area_with_subject_hint(question: str, subject_id: int) -> 
     вернётся из _normalize_area("") у вызывающего кода) — деньги Кай не жжём
     на LLM-вызов, которому нечем подсказать.
     """
-    recent = await _repo.recent_areas_for_subject(subject_id, limit=3)
+    recent = await _repo.recent_areas_for_subject(subject_id, user_id, limit=3)
     if not recent:
         return AREA_DEFAULT
     hint = ", ".join(recent)
@@ -1576,7 +1576,7 @@ async def _handle_multi_session(
                 # этого вопроса) — подсказка из истории темы, не жёсткое
                 # наследование (#190). Дефолт "Общая ситуация" остаётся
                 # доступен: если у темы тоже нет истории area, вернётся он.
-                area = await _reclassify_area_with_subject_hint(question, known_subject_id)
+                area = await _reclassify_area_with_subject_hint(question, known_subject_id, user_id)
             else:
                 area = _normalize_area(raw_area or "")
             spread_type = (it.get("spread_type") or data.get("spread_type") or "Триплет")

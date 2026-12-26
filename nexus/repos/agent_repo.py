@@ -15,6 +15,7 @@ def _off(fn):
 
 hold, move, forgotten, unsorted = _off(pg.hold), _off(pg.move), _off(pg.forgotten), _off(pg.unsorted)
 asked_by_message = _off(pg.asked_by_message)
+waiting, offer_waiting, take_waiting = _off(pg.waiting), _off(pg.offer_waiting), _off(pg.take_waiting)
 add_write, take_writes, put_back = _off(pg.add_write), _off(pg.take_writes), _off(pg.put_back)
 written, task_refs = _off(pg.written), _off(pg.task_refs)
 add_rule, list_rules, delete_rule = _off(pg.add_rule), _off(pg.list_rules), _off(pg.delete_rule)

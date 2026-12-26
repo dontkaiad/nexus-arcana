@@ -317,6 +317,12 @@ async def get_sections(mode: str = Query("nexus", pattern="^(nexus|arcana)$"), t
         except Exception as e:  # noqa: BLE001
             logger.warning("section count %s failed: %s", key, type(e).__name__)
 
+    # who waits for an answer is always about a consultation: a friend's meeting needs none
+    asked = list_bookings(user_id, statuses=("pending",), upcoming_only=True)
+
+    def asking(rows):
+        return sum(1 for b in rows if b.context == "arcana")
+
     if mode == "arcana":
         def future(rows):
             return sum(1 for r in rows if (to_local_date(select_date(ritual_to_stub(r)), tz) or date.min) >= today)
@@ -325,6 +331,7 @@ async def get_sections(mode: str = Query("nexus", pattern="^(nexus|arcana)$"), t
             return ((stub.get("properties", {}).get("Дата", {}).get("date") or {}).get("start")) or ""
 
         await asyncio.gather(
+            put("za", asked, asking),
             put("cli", _clients.list_all(user_id), lambda rows: sum(1 for c in rows if c.status_code == "active" and c.type_code != "self")),
             put("spr", _unverified_spreads(user_id, today, tz), len),
             put("rit", _rituals.list_all(user_id=user_id), future),
@@ -340,7 +347,7 @@ async def get_sections(mode: str = Query("nexus", pattern="^(nexus|arcana)$"), t
         put("shop", _lists.get_summary_items(user_id, list_type="🛒 Покупки"),
             lambda rows: sum(1 for i in rows if i.status not in ("done", "archived"))),
         put("cats", _nexus_plan(user_id, today, tz), lambda d: sum(1 for p in d["plan"] if p["section"] == "Коты" and not p["done"])),
-        put("za", list_bookings(user_id, statuses=("pending",), upcoming_only=True), len),
+        put("za", asked, asking),
     )
     return {"counts": counts}
 

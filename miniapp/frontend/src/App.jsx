@@ -96,11 +96,13 @@ function AppShell() {
   const offline = useOfflineQueue();
 
   // the transition passed its middle: the screens change under the sunk cards
+  const landing = useRef(null);        // where the other mode opens, when a screen sends there
   const onNight = useCallback((toN) => {
     const path = toN ? "/arcana" : "/nexus";
     if (window.location.pathname !== path) window.history.pushState({ depth: 0 }, "", path);
     setIsN(toN);
-    go({}, path);
+    go(landing.current || {}, path);
+    landing.current = null;
   }, [go]);
 
   // «Назад» through a change of mode: no animation, as the browser does it
@@ -207,6 +209,10 @@ function AppShell() {
     if (!isN) skyRef.current?.goTo(true);
     show("client", { id: String(cid) });
   };
+  const openPracticeKeys = () => {
+    landing.current = wide ? { section: "za" } : { tab: "brain", section: "za" };
+    skyRef.current?.goTo(true);
+  };
   const openCard = (card) => {
     const to = card.open || {};
     if (to.task) show("task", to.task);
@@ -217,7 +223,7 @@ function AppShell() {
   const [taskClosedSig, setTaskClosedSig] = useState(null);
   const [personId, setPersonId] = useState(null);
   const ctx = { titleSlot,
-    s: sky, close: back, taskClosedSig, sessChangedSig, personId, openClientFromPeople,
+    s: sky, close: back, taskClosedSig, sessChangedSig, personId, openClientFromPeople, openPracticeKeys,
     openAdhd: () => show("adhd"), openClient: (c) => show("client", c), openSession: (x) => show("session", x),
     openRitual: (r) => show("ritual", r), openGrimoire: (g) => show("grimoire", g), openWork: (w) => show("work", w),
     openTask: (t) => show("task", t),
@@ -341,6 +347,8 @@ function AppShell() {
           </div>
         ) : (
           <div className={`mid ${inPanel || !day || cards.length || undated.length ? "two" : ""}`}>
+            {/* what is to be done stands by the menu; what can be taken, waits or is open, beside it */}
+            <div className="col">{dayBody}</div>
             {(inPanel || !day || cards.length > 0 || undated.length > 0) && <div className="col">
               {inPanel ? (
                 <section className="glass card panel">
@@ -354,7 +362,6 @@ function AppShell() {
                 </section>
               ) : waiting}
             </div>}
-            <div className="col">{dayBody}</div>
           </div>
         )}
       </div>

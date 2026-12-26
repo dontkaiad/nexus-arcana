@@ -7,7 +7,7 @@ const win = (id, context, weekday, start, end, more = {}) => ({ id, context, wee
   tz: 'Europe/Moscow', slot_minutes: 60, min_notice_hours: 12, max_advance_days: 60, buffer_before_min: 0, buffer_after_min: 0, active: true, ...more })
 const booking = (id, name, status, start, note, context = 'friends', more = {}) => ({ id, token: `tok-${id}`, status, context, start, end: start, requester_name: name, note, hours: 1, contact: '', meeting_type_id: null, ...more })
 
-async function open(page, rules, more = []) {
+async function open(page, rules, more = [], side = 'nexus') {
   await page.clock.setFixedTime(NOW)
   const api = await mockApi(page, undefined, rules)
   const db = {
@@ -17,7 +17,7 @@ async function open(page, rules, more = []) {
       booking(12, 'Пончик', 'confirmed', '2026-12-26T12:00:00+00:00', 'Кофе и планы на год'),
       booking(13, 'Рыжик', 'confirmed', '2026-12-29T17:00:00+00:00', 'Созвон')],
     blocks: [{ id: 21, start_at: '2027-01-02T00:00:00+03:00', end_at: '2027-01-05T23:59:00+03:00', reason: 'в отъезде' }],
-    types: [{ id: 31, context: 'arcana', slug: 'clean', title: 'Чистка', duration_min: 60, active: true }],
+    types: [{ id: 31, context: 'arcana', slug: 'practice-consult', title: 'Консультация', duration_min: 60, active: true }],
   }
   const sent = []
   let id = 100
@@ -52,16 +52,17 @@ async function open(page, rules, more = []) {
       return json({ ...r, zarya_dm_sent: true })
     }
     if (path === '/history') return json({ bookings: [...db.requests, booking(9, 'Пончик', 'cancelled_by_requester', '2026-12-12T12:00:00+00:00', 'Прогулка')] })
-    if (path === '/calendar') return json({ events: [{ start: '2026-12-26T12:00:00+00:00', end: '2026-12-26T13:00:00+00:00', title: 'Кофе с Пончиком', kind: 'booking' }] })
+    if (path === '/calendar') return json({ events: [{ start: '2026-12-26T12:00:00+00:00', end: '2026-12-26T13:00:00+00:00', title: 'Кофе с Пончиком', kind: 'booking', side: 'friends' },
+      { start: '2027-01-08T18:00:00+00:00', end: '2027-01-08T19:00:00+00:00', title: 'Тучка', kind: 'booking', side: 'arcana' }] })
     if (/\/cancel$/.test(path)) { db.requests = db.requests.filter((x) => `/${x.token}/cancel` !== path); return json({}) }
     if (/^\/\d+\/reschedule$/.test(path)) { db.requests.find((x) => `/${x.id}/reschedule` === path).start = body.start; return json({}) }
     return route.fulfill({ status: 404, json: {} })
   })
-  await page.goto('/nexus')
-  if (page.viewportSize().width >= 1100) await page.locator('.rail').getByRole('button', { name: 'Запись' }).click()
+  await page.goto(`/${side}`)
+  if (page.viewportSize().width >= 1100) await page.locator('.rail').getByRole('button', { name: 'Заря' }).click()
   else {
     await page.locator('.app-nav button').nth(1).click()
-    await page.getByRole('button', { name: /Запись/ }).click()
+    await page.getByRole('button', { name: /Заря/ }).click()
   }
   await expect(page.getByRole('region', { name: 'Когда ключи висят' })).toBeVisible()
   return { api, db, sent }
@@ -84,7 +85,7 @@ const day = async (page, d) => { if (page.viewportSize().width < 1100) await wee
 const times = (db) => db.windows.filter((w) => w.weekday !== null).map((w) => `${w.context[0]}${w.weekday} ${w.start_time}-${w.end_time}`).sort()
 
 test('a request is answered with a key', async ({ page }, info) => {
-  const { sent } = await open(page)
+  const { sent } = await open(page, undefined, [], 'arcana')
   const asking = page.getByRole('region', { name: 'Просят ключ' })
   await expect(asking).toContainText('Тучка')
   await expect(asking).toContainText('@tuchka_example')
@@ -127,9 +128,9 @@ test('a tap paints an hour beside a window, one tap takes it back', async ({ pag
 test('a drag over the hours is one window; the same colour clears the middle', async ({ page }, info) => {
   const { db, sent } = await open(page)
   await day(page, 'пн')
-  await week(page).getByRole('button', { name: 'Практика', exact: true }).click()
+  await week(page).getByRole('button', { name: 'Консультация', exact: true }).click()
   const from = cell(page, 'пн 15:00, закрыто')
-  await from.scrollIntoViewIfNeeded()
+  await from.evaluate((el) => el.scrollIntoView({ block: 'center' }))      // clear of the phone's bar
   const a = await from.boundingBox()
   const b = await cell(page, 'пн 17:00, закрыто').boundingBox()
   if (info.project.name === 'phone') {
@@ -147,7 +148,7 @@ test('a drag over the hours is one window; the same colour clears the middle', a
   }
   await expect.poll(() => times(db)).toContain('a0 15:00-18:00')
   expect(sent.filter((s) => s.startsWith('POST /availability'))).toHaveLength(1)
-  await cell(page, 'пн 16:00, практика').click()
+  await cell(page, 'пн 16:00, консультация').click()
   await expect.poll(() => times(db)).toEqual(expect.arrayContaining(['a0 15:00-16:00', 'a0 17:00-18:00']))
 })
 
@@ -181,7 +182,7 @@ test('types, history and what is busy open from the bottom', async ({ page }, in
   await page.getByRole('button', { name: 'Типы встреч' }).click()
   await page.getByRole('form', { name: 'Тип встречи' }).getByLabel('Название').fill('Кофе')
   await page.getByRole('form', { name: 'Тип встречи' }).getByRole('button', { name: 'Добавить' }).click()
-  await expect(page.getByText('Кофе, 60 мин, встреча')).toBeVisible()
+  await expect(page.getByText('Кофе, 60 мин')).toBeVisible()
   await page.getByRole('button', { name: 'История' }).click()
   await expect(page.getByText('отменил гость')).toBeVisible()
   await page.getByRole('button', { name: 'Что занято' }).click()
@@ -203,4 +204,22 @@ test('nothing runs off a narrow screen', async ({ page }, info) => {
   await open(page)
   const over = await page.evaluate(() => [...document.querySelectorAll('.bk *')].filter((e) => e.getBoundingClientRect().right > window.innerWidth + 1).length)
   expect(over).toBe(0)
+})
+
+test('Nexus says only that a request waits, and leads to it in Arcana', async ({ page }, info) => {
+  await open(page)
+  await expect(page.getByRole('region', { name: 'Просят ключ' })).toHaveCount(0)
+  await expect(page.locator('.bk')).not.toContainText('Тучка')
+  await page.getByRole('button', { name: 'Что занято' }).click()
+  await expect(page.locator('.bk')).toContainText('занято')
+  await expect(page.locator('.bk')).not.toContainText('Тучка')
+  await shot(page, info, 'nexus')
+  await page.getByRole('button', { name: 'В Аркане ждёт заявка' }).click()
+  await expect(page.getByRole('region', { name: 'Просят ключ' })).toContainText('Тучка')
+  await expect(page).toHaveURL(/\/arcana$/)
+  await expect(page.getByRole('region', { name: 'Уже с ключом' })).not.toContainText('Пончик')
+  await expect(week(page).getByRole('button', { name: 'Консультация', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await page.getByRole('button', { name: 'Что занято' }).click()
+  await expect(page.locator('.bk')).not.toContainText('Кофе с Пончиком')
+  await shot(page, info, 'arcana')
 })

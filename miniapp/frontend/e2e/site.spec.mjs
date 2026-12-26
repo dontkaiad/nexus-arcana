@@ -27,8 +27,8 @@ function slots(ctx) {
 const booked = (token, context, start, note, status = 'confirmed', more = {}) => ({ id: 1, token, status, context, note, hours: 1, kind: '',
   start: new Date(start).toISOString(), end: new Date(new Date(start).getTime() + 3600e3).toISOString(), requester_name: 'Тучка', ...more })
 
-async function open(page, { role = 'guest', tg = null, mine = [], rules = {}, keys = [], motion = false, sky = false, types = ['Расклад', 'Ритуал', 'Чистка', 'Другое'] } = {}) {
-  await page.clock.setFixedTime(NOW)
+async function open(page, { role = 'guest', tg = null, mine = [], rules = {}, keys = [], now = NOW, motion = false, sky = false, types = ['Консультация'] } = {}) {
+  await page.clock.setFixedTime(now)
   if (motion) await page.emulateMedia({ reducedMotion: 'no-preference' })
   const db = { mine: structuredClone(mine), role, out: false }
   const sent = []
@@ -56,7 +56,7 @@ async function open(page, { role = 'guest', tg = null, mine = [], rules = {}, ke
     if (rule) return route.fulfill({ status: rule, json: {} })
     if (api === '/me') return json({ role: db.role, tg_id: tg })
     if (api === '/slots') return json({ slots: slots(url.searchParams.get('context')) })
-    if (api === '/meeting-types') return json({ types: types.map((title, i) => ({ id: 31 + i, title, context: 'arcana' })) })
+    if (api === '/meeting-types') return json({ types: types.map((title, i) => ({ id: 31 + i, title, context: 'arcana', active: !title.startsWith('-') })) })
     if (api === '/mine') return json({ bookings: db.mine.filter((b) => ['pending', 'confirmed'].includes(b.status)) })
     if (api === '/book') {
       const made = booked(`tok-${db.mine.length + 1}`, body.context, body.start, body.note, body.context === 'friends' ? 'confirmed' : 'pending', { hours: body.hours })
@@ -105,7 +105,7 @@ test.beforeEach(async ({ page }, info) => { if (info.project.name === 'computer'
 
 test('a guest asks for a practice: a name and where to answer, then the key waits', async ({ page }, info) => {
   const { sent, fetched } = await open(page)
-  await expect(button(page, 'Практика')).toHaveAttribute('aria-pressed', 'true')
+  await expect(button(page, 'Консультация')).toHaveAttribute('aria-pressed', 'true')
   await expect(say(page)).toHaveText('А, ты по делу… Выбирай вечер, я спрошу Кай.')
   const bytes = fetched.reduce((sum, f) => sum + f.bytes, 0)
   expect(bytes).toBeLessThan(600_000)                 // the fonts take under 100 KB more
@@ -115,20 +115,24 @@ test('a guest asks for a practice: a name and where to answer, then the key wait
   await dayOf(page, 8).click()
   await expect(say(page)).toHaveText('Пятница, 8 января. Во сколько?')
   await button(page, '21:00').click()
-  await button(page, 'Чистка').click()
-  await expect(say(page)).toHaveText('В 21:00. С чем идёшь? Говори как есть.')
+  await expect(say(page)).toHaveText('В 21:00. Войди через Telegram, и я сразу пойму, кто ты.')
+  await expect(page.getByLabel('Как тебя зовут')).toHaveCount(0)
+  await shot(page, info, 'who')
+  await button(page, 'У меня нет Telegram').click()
+  await expect(page.getByRole('group', { name: 'Что за практика' })).toHaveCount(0)      // one kind is no choice
+  await expect(say(page)).toHaveText('В 21:00. Сначала консультация: без диагностики Кай ни за что не берётся. С чем идёшь?')
   await shot(page, info, 'practice')
   await button(page, 'Попросить ключ').click()
   expect(sent).toHaveLength(0)                        // the name is asked first
   await page.getByLabel('Как тебя зовут').fill('Тучка')
-  await page.getByLabel('Куда ответить: Telegram, телефон или почта').fill('@tuchka_example')
+  await page.getByLabel('Куда ответить: телефон или почта').fill('@tuchka_example')
   await button(page, 'Попросить ключ').click()
   await expect(say(page)).toHaveText('Ключ отложила. Кай скажет «да», и он твой.')
   await expect(posed(page)).toHaveAttribute('data-pose', 'hush')
-  await expect(page.locator('#panel')).toContainText('Чистка, 21:00 по Москве, ждём ответа Кай')
+  await expect(page.locator('#panel')).toContainText('Консультация, 21:00 по Москве, ждём ответа Кай')
   await expect(button(page, 'Вернуть ключ')).toBeVisible()
   await expect(page.getByRole('link', { name: 'В календарь' })).toHaveCount(0)
-  expect(sent[0].body).toMatchObject({ context: 'arcana', meeting_type_id: 33, requester_name: 'Тучка', requester_contact: '@tuchka_example' })
+  expect(sent[0].body).toMatchObject({ context: 'arcana', meeting_type_id: 31, requester_name: 'Тучка', requester_contact: '@tuchka_example' })
   expect(await page.evaluate(() => window.booked)).toEqual(['arcana'])
   await shot(page, info, 'wait')
   await page.reload()
@@ -152,7 +156,7 @@ test('a friend takes a key, changes the words, moves it and gives it back', asyn
   expect(sent).toHaveLength(0)                        // a meeting says what it is for
   await page.getByLabel('О чём встреча').fill('Кофе и планы на год')
   await button(page, 'Взять ключ').click()
-  await expect(say(page)).toHaveText('Держи ключ! За день напомню, не теряй.')
+  await expect(say(page)).toHaveText('Держи ключ! За день напомню, а потеряешь, так это уже не мой департамент.')
   await expect(posed(page)).toHaveAttribute('data-pose', 'give')
   await expect(page.locator('.jingle')).toHaveCount(2)
   await expect(page.getByRole('heading', { name: 'Суббота, 9 января' })).toBeVisible()
@@ -171,7 +175,7 @@ test('a friend takes a key, changes the words, moves it and gives it back', asyn
   await button(page, 'Вернуть ключ').click()
   expect(sent.filter((s) => s.path.endsWith('/cancel'))).toHaveLength(0)
   await button(page, 'Точно вернуть?').click()
-  await expect(say(page)).toHaveText('Ключ снова на связке. Передумаешь, приходи!')
+  await expect(say(page)).toHaveText('Ключ снова на связке, и я не обиделась, ни капельки. Передумаешь, приходи!')
   await expect(posed(page)).toHaveAttribute('data-pose', 'wink')
   await expect(page.locator('.blink')).toBeHidden()
 })
@@ -180,7 +184,7 @@ test('several keys: the nearest large, the others in a list', async ({ page }, i
   await open(page, { role: 'friend', tg: 555001, mine: [booked('a', 'friends', '2027-01-09T15:00:00+03:00', 'Кофе'), booked('b', 'arcana', '2027-01-15T21:00:00+03:00', '', 'pending', { kind: 'Расклад' })] })
   await expect(page.getByRole('heading', { name: 'Суббота, 9 января' })).toBeVisible()
   await shot(page, info, 'several')
-  await button(page, 'пт, 15 января, 21:00 · Практика').click()
+  await button(page, 'пт, 15 января, 21:00 · Консультация').click()
   await expect(page.getByRole('heading', { name: 'Пятница, 15 января' })).toBeVisible()
   await button(page, 'Взять ещё один ключ').click()
   await button(page, 'Мои ключи').click()
@@ -221,7 +225,7 @@ test('a slot just taken and a lost network are said, the words stay', async ({ p
   await button(page, '15:00').click()
   await page.getByLabel('О чём встреча').fill('Прогулка')
   await button(page, 'Взять ключ').click()
-  await expect(say(page)).toHaveText('Этот час только что заняли. Выбери другой.')
+  await expect(say(page)).toHaveText('Этот час увели прямо из-под носа! Выбери другой.')
   await shot(page, info, 'taken-409')
   await button(page, '17:00').click()
   await expect(page.getByLabel('О чём встреча')).toHaveValue('Прогулка')
@@ -233,11 +237,11 @@ test('a slot just taken and a lost network are said, the words stay', async ({ p
 })
 
 test('the kinds offered are the ones switched on', async ({ page }) => {
-  await open(page, { types: ['Расклад', 'Другое'] })
+  await open(page, { types: ['Консультация', '-Чистка', 'Созвон'] })
   await january(page)
   await dayOf(page, 8).click()
   await button(page, '21:00').click()
-  await expect(page.getByRole('group', { name: 'Что за практика' }).getByRole('button')).toHaveText(['Расклад', 'Другое'])
+  await expect(page.getByRole('group', { name: 'Что за практика' }).getByRole('button')).toHaveText(['Консультация', 'Созвон'])
 })
 
 test('a sign-in that ran out: the key is shown, its actions ask to sign in', async ({ page }) => {
@@ -295,20 +299,20 @@ test('the bubble grows under its words: no line crosses the oval or leaves the s
   }
 })
 
-test('the owner sees what a guest sees and one link to «Запись»', async ({ page }) => {
+test('the owner sees what a guest sees and one link to her module', async ({ page }) => {
   await open(page, { role: 'admin', tg: 111 })
-  await expect(page.getByRole('link', { name: 'Запись в Nexus' })).toHaveAttribute('href', 'https://core.heylark.dev/nexus')
+  await expect(page.getByRole('link', { name: 'Заря в Nexus' })).toHaveAttribute('href', 'https://core.heylark.dev/nexus')
   await page.unrouteAll({ behavior: 'ignoreErrors' })
   await open(page)
-  await expect(page.getByRole('link', { name: 'Запись в Nexus' })).toHaveCount(0)
+  await expect(page.getByRole('link', { name: 'Заря в Nexus' })).toHaveCount(0)
 })
 
-test('nobody but the owner is shown the link to «Запись»', async ({ page }) => {
+test('nobody but the owner is shown the link to her module', async ({ page }) => {
   for (const [role, tg] of [['guest', null], ['guest', 555002], ['friend', 555001]]) {
     await open(page, { role, tg })
     await expect(page.locator('.name')).toBeVisible()
     await expect(page.locator('#panel')).toHaveAttribute('aria-busy', 'false')
-    await expect(page.getByRole('link', { name: 'Запись в Nexus' })).toHaveCount(0)
+    await expect(page.getByRole('link', { name: 'Заря в Nexus' })).toHaveCount(0)
     await page.unrouteAll()
   }
 })
@@ -431,7 +435,7 @@ test('the page cannot be pulled past its edge; the crown glows in every pose', a
   expect(await page.evaluate(() => scrollY)).toBe(0)
   const spare = await page.evaluate(() => document.documentElement.scrollHeight - innerHeight)
   if (info.project.name === 'computer') expect(spare).toBeLessThanOrEqual(0)
-  await expect(page.locator('.crown')).toHaveAttribute('src', /zarya-keys/)
+  await expect(page.locator('.crown')).toHaveAttribute('src', /zarya-friend/)
   await open(page, { role: 'friend', tg: 555001, motion: true, mine: [booked('a', 'friends', '2027-01-09T15:00:00+03:00', 'Кофе')] })
   await expect(page.locator('[data-pose=give]')).not.toHaveClass(/off/)
   await expect(page.locator('.crown')).toHaveAttribute('src', /zarya-give/)
@@ -458,7 +462,7 @@ test('what Kai decides shows up on the open page, without a reload', async ({ pa
   await topic.blur()
   await expect(say(page)).toHaveText('Записала.')
   await lookAgain(page)
-  await expect(say(page)).toContainText('Кай не сможет в этот раз')
+  await expect(say(page)).toContainText('Кай не сможет')
   await expect(posed(page)).toHaveAttribute('data-pose', 'sorry')
   await expect(page.locator('#topic')).toHaveCount(0)
 })
@@ -467,7 +471,7 @@ test('by itself too: the page asks every 20 seconds while it holds a key', async
   test.setTimeout(45_000)
   const { db } = await open(page, { role: 'friend', tg: 555001, mine: [booked('a', 'friends', '2027-01-09T15:00:00+03:00', 'Кофе')] })
   db.mine[0].status = 'cancelled_by_owner'
-  await expect(say(page)).toContainText('Кай не сможет в этот раз', { timeout: 25_000 })
+  await expect(say(page)).toContainText('Кай не сможет', { timeout: 25_000 })
 })
 
 test('a guest who comes back later is told that Kai called it off; a lost sign-in takes no key away', async ({ page }) => {
@@ -479,4 +483,111 @@ test('a guest who comes back later is told that Kai called it off; a lost sign-i
   await lookAgain(page)
   await page.waitForTimeout(300)
   await expect(page.locator('#topic')).toHaveValue('Кофе')
+})
+
+test('deep in the night she is nearly asleep under a dark sky; the first choice wakes her and brings the day', async ({ page }) => {
+  // her clock is the visitor's: the hour is counted in the browser's own time zone
+  const zone = await page.evaluate(() => new Date('2026-12-25T00:00:00Z').getTimezoneOffset())
+  const at = (hour) => new Date(Date.UTC(2026, 11, 25, hour, 30) + zone * 60e3)
+  await open(page, { role: 'friend', tg: 555001, now: at(3) })
+  await expect(posed(page)).toHaveAttribute('data-pose', 'night')
+  await expect(say(page)).toContainText('Ночь на дворе')
+  await expect(page.locator('#root')).toHaveClass(/pm/)
+  await january(page)
+  await expect(posed(page)).toHaveAttribute('data-pose', 'base')
+  await expect(page.locator('#root')).toHaveClass(/am/)
+  await page.unrouteAll({ behavior: 'ignoreErrors' })
+  await open(page, { role: 'friend', tg: 555001, now: at(3), mine: [booked('a', 'friends', '2027-01-09T15:00:00+03:00', 'Кофе')] })
+  await expect(posed(page)).toHaveAttribute('data-pose', 'give')
+  await page.unrouteAll({ behavior: 'ignoreErrors' })
+  await open(page, { role: 'friend', tg: 555001, now: at(7) })
+  await expect(posed(page)).toHaveAttribute('data-pose', 'friend')
+})
+
+test('banter is for a friend who comes for a meeting; in «Консультация» and with a stranger she is calm', async ({ page }) => {
+  const later = (days, hour = 15) => new Date(Date.parse('2026-12-25T00:00:00+03:00') + days * 864e5 + hour * 3600e3)
+  const back = async (now) => { await page.clock.setFixedTime(now); await page.reload(); await expect(page.locator('#panel')).toHaveAttribute('aria-busy', 'false') }
+  await open(page, { role: 'friend', tg: 555001 })
+  await expect(say(page)).toHaveText('Где висит ключ, там Кай свободна. Выбирай день!')
+  await back(later(2))
+  await expect(say(page)).toContainText('Опять ты?')
+  await button(page, 'Консультация').click()
+  await expect(say(page)).toHaveText('А, ты по делу… Выбирай вечер, я спрошу Кай.')
+  await back(later(40))
+  await expect(say(page)).toContainText('Кай про тебя не спрашивала')
+  for (const [day, words] of [[41, 'Ночь на дворе'], [42, 'Ночь на дворе'], [43, 'Третью ночь подряд']]) {
+    await back(later(day, 3))
+    await expect(say(page)).toContainText(words)
+  }
+  await page.unrouteAll({ behavior: 'ignoreErrors' })
+  await open(page, { now: later(44) })
+  await expect(say(page)).toHaveText('А, ты по делу… Выбирай вечер, я спрошу Кай.')
+})
+
+test('the third look at one day is noticed; one key back and another taken too', async ({ page }) => {
+  await open(page, { role: 'friend', tg: 555001 })
+  await january(page)
+  for (const d of [9, 14, 9, 14, 9]) await dayOf(page, d).click()
+  await expect(say(page)).toContainText('Третий раз смотришь')
+})
+
+test('a friend is met with a toss of the keys until the first choice; a stranger is not', async ({ page }) => {
+  await open(page, { role: 'friend', tg: 555001, motion: true })
+  await expect(posed(page)).toHaveAttribute('data-pose', 'friend')
+  expect(await page.locator('.bunch').evaluate((el) => el.getAnimations().map((a) => a.animationName).sort())).toEqual(['toss', 'turn'])
+  await button(page, 'Консультация').click()
+  await expect(posed(page)).toHaveAttribute('data-pose', 'base')
+  await button(page, 'Встреча').click()
+  await expect(posed(page)).toHaveAttribute('data-pose', 'friend')
+  await january(page)
+  await expect(posed(page)).toHaveAttribute('data-pose', 'base')
+  await page.unrouteAll({ behavior: 'ignoreErrors' })
+  await open(page)
+  await expect(posed(page)).toHaveAttribute('data-pose', 'base')
+})
+
+test('an empty field is asked for by Zarya, not by the browser', async ({ page }, info) => {
+  const { sent } = await open(page, { role: 'friend', tg: 555001 })
+  await january(page)
+  await dayOf(page, 9).click()
+  await page.getByRole('group', { name: 'Время' }).getByRole('button').first().click()
+  await button(page, 'Взять ключ').click()
+  await expect(say(page)).toHaveText('А о чём встреча-то? Напиши хоть пару слов, мне же Кай докладывать.')
+  const topic = page.getByLabel('О чём встреча')
+  await expect(topic).toBeFocused()
+  await expect(topic).toHaveAttribute('aria-invalid', 'true')
+  await shot(page, info, 'asked')
+  await topic.fill('Кофе')
+  await expect(topic).not.toHaveAttribute('aria-invalid', 'true')
+  expect(sent).toHaveLength(0)
+  await button(page, 'Взять ключ').click()
+  await expect.poll(() => sent.length).toBe(1)
+  await page.unrouteAll({ behavior: 'ignoreErrors' })
+  await page.evaluate(() => localStorage.clear())
+  await open(page)
+  await january(page)
+  await dayOf(page, 8).click()
+  await button(page, '21:00').click()
+  await button(page, 'У меня нет Telegram').click()
+  await button(page, 'Попросить ключ').click()
+  await expect(say(page)).toHaveText('А как тебя представить? Без имени ключ не отложу.')
+  await page.getByLabel('Как тебя зовут').fill('Тучка')
+  await button(page, 'Попросить ключ').click()
+  await expect(say(page)).toHaveText('И куда Кай тебе ответит? Оставь телефон или почту.')
+})
+
+test('a guest who signs in types nothing and finds the hour they chose', async ({ page }) => {
+  await open(page)
+  await page.route('https://login.heylark.dev/**', (r) => r.fulfill({ contentType: 'text/html', body: 'вход' }))
+  await january(page)
+  await dayOf(page, 8).click()
+  await button(page, '21:00').click()
+  await page.getByRole('link', { name: 'Войти через Telegram' }).click()
+  await expect(page).toHaveURL(/login\.heylark\.dev/)
+  const { sent } = await open(page, { tg: 555003 })
+  await expect(say(page)).toHaveText('В 21:00. Сначала консультация: без диагностики Кай ни за что не берётся. С чем идёшь?')
+  await expect(page.getByLabel('Как тебя зовут')).toHaveCount(0)
+  await button(page, 'Попросить ключ').click()
+  await expect.poll(() => sent.length).toBe(1)
+  expect(sent[0].body.start).toBe(new Date('2027-01-08T21:00:00+03:00').toISOString())
 })

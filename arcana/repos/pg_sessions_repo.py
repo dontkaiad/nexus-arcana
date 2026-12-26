@@ -300,11 +300,11 @@ class PgSessionsRepo:
         _attach_work_titles([entry])
         return entry
 
-    def _list_by_client_sync(self, client_id: str) -> List[PrevSessionSnippet]:
+    def _list_by_client_sync(self, client_id: str, user_id: str) -> List[PrevSessionSnippet]:
         cid_int = _resolve_client_id(None, client_id)
         if cid_int is None:
             return []
-        stmt = _select_sessions().where(sessions.c.client_id == cid_int)
+        stmt = _select_sessions().where(sessions.c.client_id == cid_int, sessions.c.user_id == require_owner(user_id))
         with get_engine().connect() as conn:
             rows = conn.execute(stmt).fetchall()
         return [_row_to_snippet(r) for r in rows]
@@ -615,8 +615,8 @@ class PgSessionsRepo:
     async def find_by_id(self, session_id: str) -> Optional[TripletEntry]:
         return await asyncio.to_thread(self._find_by_id_sync, session_id)
 
-    async def list_by_client(self, client_id: str) -> List[PrevSessionSnippet]:
-        return await asyncio.to_thread(self._list_by_client_sync, client_id)
+    async def list_by_client(self, client_id: str, user_id: str) -> List[PrevSessionSnippet]:
+        return await asyncio.to_thread(self._list_by_client_sync, client_id, user_id)
 
     async def list_all(
         self,
@@ -818,7 +818,7 @@ class PgSessionsRepo:
             self._group_subject_id_sync, session_name, client_id, user_id
         )
 
-    def _recent_areas_for_subject_sync(self, subject_id: int, limit: int) -> List[str]:
+    def _recent_areas_for_subject_sync(self, subject_id: int, user_id: str, limit: int) -> List[str]:
         """Последние (по occurred_at desc) непустые area темы, без повторов
         подряд — контекстная подсказка для area-классификатора (#190). НЕ
         анкер: используется только как best-guess при отсутствии явного
@@ -826,6 +826,7 @@ class PgSessionsRepo:
         stmt = (
             select(sessions.c.area)
             .where(sessions.c.subject_id == subject_id)
+            .where(sessions.c.user_id == require_owner(user_id))
             .where(sessions.c.area.isnot(None))
             .where(sessions.c.area != "")
             .order_by(sessions.c.occurred_at.desc().nullslast(), sessions.c.id.desc())
@@ -841,8 +842,8 @@ class PgSessionsRepo:
                 break
         return out
 
-    async def recent_areas_for_subject(self, subject_id: int, limit: int = 3) -> List[str]:
-        return await asyncio.to_thread(self._recent_areas_for_subject_sync, subject_id, limit)
+    async def recent_areas_for_subject(self, subject_id: int, user_id: str, limit: int = 3) -> List[str]:
+        return await asyncio.to_thread(self._recent_areas_for_subject_sync, subject_id, user_id, limit)
 
     def _set_props_sync(self, session_id: str, fields: dict) -> bool:
         try:

@@ -75,10 +75,10 @@ async def test_archived_excluded_from_list_all(repo):
 
 @pytest.mark.asyncio
 async def test_archived_excluded_from_list_by_client(repo):
-    before = await repo.list_by_client("7")
+    before = await repo.list_by_client("7", "u1")
     assert len(before) == 1
     await repo.archive("1")
-    after = await repo.list_by_client("7")
+    after = await repo.list_by_client("7", "u1")
     assert all(r.id != "1" for r in after)
 
 

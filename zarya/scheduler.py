@@ -24,6 +24,7 @@ from apscheduler.triggers.interval import IntervalTrigger
 
 from core.booking.repo import list_bookings_all_owners
 from core.config import config
+from core.owner_chat import owner_chats
 from zarya.formatting import MSK
 
 logger = logging.getLogger("zarya.scheduler")
@@ -76,7 +77,7 @@ async def _fire(booking_id: int, phrase: str, hours: int, planned_fire_at: str) 
         f"⏰ Напоминание: встреча с Кай <b>{phrase}</b> — {when} (МСК).\n"
         f"Если не сможешь — отмени 👇",
     )
-    for owner in config.allowed_ids:
+    for owner in await owner_chats(config.allowed_ids):
         await _send(
             owner,
             f"⏰ <b>{html.escape(b.requester_name or '')}</b> {phrase} — {when} (МСК)"

@@ -235,7 +235,9 @@ once and use the same local variable throughout.
   delivers the ping to all of the owner's chats at fire time (a per-target
   `send_message`, failures logged and skipped). The live create path still
   schedules to the single creating chat; the 90 s sweep upgrades it to the
-  fan-out job on its next pass.
+  fan-out job on its next pass. With `OWNER_NOTIFY_TG_ID` set, the accounts of
+  the owner are replaced by that one at send time (`core.owner_chat`, #633),
+  so jobs and open threads made before the setting follow it too.
 - **A one-off reminder is nulled once it has fired** (`clear_reminder`, #206).
   Both when it fires live (`_schedule_reminder.send_reminder`) and when
   pass 2 delivers it late as «⏰ Пропущено», `reminder` is set to `NULL`

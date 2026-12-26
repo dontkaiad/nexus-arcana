@@ -7,7 +7,7 @@ import logging
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from html import escape
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 from core import list_manager, llm_budget, mcp_lists, mcp_memory, mcp_tasks, models, task_create
 from core.classifier import _haiku_task_category
@@ -41,6 +41,7 @@ class Ctx:
     links: list
     tz_offset: int
     heard: str = ""                # her answer to the question: her words too
+    said_at: Optional[datetime] = None   # when a thought kept for later was said: «завтра» is counted from then
     categories: Dict[str, str] = field(default_factory=dict)      # of the purchases that have no history
 
 
@@ -76,9 +77,11 @@ async def add_note(ctx: Ctx, text: str, to: str = "notes", *, whole: bool = True
 async def add_task(ctx: Ctx, args: Dict[str, Any]) -> str:
     title = mcp_tasks.clean_title(_title(args.get("title")) or _title(ctx.text))
     when_words, remind_words = _said(ctx, args.get("when_words")), _said(ctx, args.get("remind_words"))
-    now = datetime.now(timezone(timedelta(hours=ctx.tz_offset))).replace(tzinfo=None)
-    when = parse_when(when_words, ctx.tz_offset) if when_words else {"date": None, "time": None}
-    remind = parse_when(remind_words, ctx.tz_offset) if remind_words else {"date": None, "time": None}
+    tz = timezone(timedelta(hours=ctx.tz_offset))
+    base = ctx.said_at.astimezone(tz) if ctx.said_at else datetime.now(tz)
+    now = base.replace(tzinfo=None)
+    when = parse_when(when_words, ctx.tz_offset, base) if when_words else {"date": None, "time": None}
+    remind = parse_when(remind_words, ctx.tz_offset, base) if remind_words else {"date": None, "time": None}
     d = datetime.fromisoformat(when["date"]).date() if when["date"] else None
     hhmm = apply_daypart(when_words, when["time"])
     if d is None and hhmm:                       # «в 18» alone: today, or tomorrow when that has passed

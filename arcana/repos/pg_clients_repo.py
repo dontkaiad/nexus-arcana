@@ -115,10 +115,10 @@ class PgClientsRepo:
 
     # ── Sync implementations ──────────────────────────────────────────────────
 
-    def _find_sync(self, name: str) -> Optional[Client]:
+    def _find_sync(self, name: str, user_id: str) -> Optional[Client]:
         with get_engine().connect() as conn:
             row = conn.execute(
-                select(clients).where(clients.c.name.ilike(f"%{name}%"))
+                select(clients).where(clients.c.name.ilike(f"%{name}%"), clients.c.user_id == require_owner(user_id))
                 .order_by(clients.c.id)
                 .limit(1)
             ).fetchone()
@@ -232,8 +232,8 @@ class PgClientsRepo:
 
     # ── Public async interface ────────────────────────────────────────────────
 
-    async def find(self, name: str) -> Optional[Client]:
-        return await asyncio.to_thread(self._find_sync, name)
+    async def find(self, name: str, user_id: str) -> Optional[Client]:
+        return await asyncio.to_thread(self._find_sync, name, user_id)
 
     async def find_by_id(self, pg_id: int) -> Optional[Client]:
         return await asyncio.to_thread(self._find_by_id_sync, pg_id)
