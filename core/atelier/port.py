@@ -73,8 +73,8 @@ class AtelierGateway:
         raise NotImplementedError
 
     def export_extra(self, user_id: str) -> Optional[Dict[str, Any]]:
-        """What the data export must add on top of this database; None when the tables are here."""
-        return None
+        """The Atelier's own data for the export (its tables are not in this database)."""
+        raise NotImplementedError
 
     # ── write ───────────────────────────────────────────────────────────────
     def write_profile(self, user_id: str, section: str, *, add: Optional[List[str]] = None,
@@ -94,9 +94,6 @@ class AtelierGateway:
         """The «Отменить» button → {outcome, action?, ref_id?}; outcome is a key of vocab.UNDO_WORDS."""
         raise NotImplementedError
 
-    async def after_undo(self, result: Dict[str, Any]) -> None:
-        """The log-group line about an undo; a module of its own writes it itself."""
-
     def handover(self, conn, user_id: str, kind: str, final: str, data: Dict[str, Any]) -> Dict[str, Any]:
         """A memory-cleanup card sent to the Atelier (`appearance` | `item` | `routine`) → the state its undo needs.
         `conn` is the card's own transaction."""
@@ -109,7 +106,3 @@ class AtelierGateway:
                   today: date) -> Dict[str, Any]:
         """ADR-0063 act: `done` | `undo` of one step of a day. Saying the same twice changes nothing."""
         raise NotImplementedError
-
-    # ── lifecycle ───────────────────────────────────────────────────────────
-    def schedule_jobs(self, scheduler) -> None:
-        """Daily jobs Nexus runs for the Atelier; none when it runs them itself."""

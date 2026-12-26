@@ -25,8 +25,7 @@ export default defineConfig({
     // the Docker image gets public/ as its own layer (see Dockerfile), so the image build skips the copy
     copyPublicDir: !process.env.SKIP_PUBLIC_COPY,
     rollupOptions: {
-      // two pages from one build: the Telegram Mini App and the Atelier dashboard (atelier.heylark.dev)
-      input: { main: 'index.html', atelier: 'atelier.html' },
+      input: { main: 'index.html' },
       output: {
         manualChunks: {
           'react-vendor': ['react', 'react-dom'],

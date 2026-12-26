@@ -10,28 +10,23 @@ Things and wishlist, style profile, routines and their history, looks.
 
 ## Where it is
 
-- `obraz_items`: `name`, `type`, `brand`, `state`, `condition`
-- `obraz_routines`, `obraz_care_marks`, `obraz_wears`: routines and what was done
-- `obraz_looks`, `obraz_look_items`, `obraz_profile`, `body_measurements`
-- Service: `nexus` (Mini App in the same process). Reads: `core/repos/pg_obraz_repo.py`, `core/atelier/local.py`. Writes: `core/repos/pg_obraz_repo.py`, `miniapp/backend/routes/obraz.py`.
+- Not in this repository and not in its database: the data and the screens are the service `dontkaiad/heylark-atelier`.
+- Nexus asks its module API: `core/atelier/__init__.py:gateway`, `core/atelier/api.py`. The Atelier asks Nexus:
+  `miniapp/backend/routes/modules_atelier.py`.
+- Stays in Nexus: the appearance word rules (`core/atelier/appearance.py`), «какой у меня X» (`core/atelier/answer.py`),
+  photo recognition (`core/atelier/recognize.py`).
 - Hosts, server paths and how to log in are in the private file of the owner's machine, not here.
 
 ## How to look
 
 - The agent of the bot: `look` place=atelier (shelf=things or profile); it writes nothing, a thought for it is `add_note` to=atelier.
-- Code: `core/atelier/__init__.py:gateway`.
-
-```sql
-SELECT name, type, state FROM obraz_items ORDER BY name LIMIT 20
-```
+- No SQL from here: the data is read through the gateway.
 
 ## Traps
 
-- Nexus reaches the Atelier only through `core/atelier/__init__.py:gateway` (`ATELIER_BACKEND`): a test fails otherwise.
 - A silent Atelier is «cannot look now», never «there is nothing».
-- With `api` the tables and routes listed above are frozen: the data lives in `dontkaiad/heylark-atelier`, `/api/obraz` and
-  `/api/mcp/obraz/write` here answer 410, `/atelier.html` redirects (`miniapp/backend/atelier_page.py`).
-- With `api`, `ATELIER_API_URL` is the address inside docker; `ATELIER_PUBLIC_URL` is the link a person opens.
+- `ATELIER_API_URL` is the address inside docker; `ATELIER_PUBLIC_URL` is the link a person opens.
+- `/atelier.html` here is only a redirect to the Atelier.
 
 ## Full spec (only to change the model)
 

@@ -303,9 +303,17 @@ def test_every_topic_is_writable(raw, stored):
     assert found() == {r.json()["id"]}
 
 
-def test_her_looks_are_writable_and_live_in_the_atelier():
+def test_her_looks_are_writable_and_live_in_the_atelier(tmp_path, monkeypatch):
+    from core import atelier
+    from core.atelier.api import ApiAtelier
+    from tests._atelier_fake import READ, WRITE, FakeAtelier
     me()
-    r = rem(f"{W} факт", category="Внешность")
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    atelier.set_gateway(ApiAtelier("http://atelier.test", READ, WRITE, MARK, transport=FakeAtelier().transport))
+    try:
+        r = rem(f"{W} факт", category="Внешность")
+    finally:
+        atelier.set_gateway(None)
     assert r.status_code == 200, r.text
     assert (r.json()["category"], r.json()["status"], r.json()["domain"]) == ("🪞 Внешность", "saved", "atelier")
     assert found() == set()

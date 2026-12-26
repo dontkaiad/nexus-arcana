@@ -1,17 +1,13 @@
 """A fake of the Atelier's module API (heylark-atelier docs/API.md) for tests: it checks the token and the body shape the
-real one checks, and keeps its data through the same code the local executor uses."""
+real one checks, and keeps a small wardrobe in memory. It does not repeat the Atelier's own rules: those are tested there."""
 from __future__ import annotations
 
-import asyncio
 import json
 from datetime import date
 
 import httpx
 
-from core import obraz_write
-from core.atelier import AtelierRejected
-from core.atelier.local import LocalAtelier
-from core.repos import pg_obraz_repo as repo
+from core.atelier import map_piece
 
 OWNER = "test-atelier-owner"
 READ, WRITE = "r" * 32, "w" * 32
@@ -22,15 +18,47 @@ BODIES = {                                       # route → the keys it accepts
     "/wardrobe/write/undo": {"undo_id"}, "/today": {"day"}, "/today/act": {"item_id", "step_id", "action", "day", "key"},
 }
 READS = {"/things", "/similar", "/appearance/search", "/summary", "/map", "/export", "/today"}
+LABELS = {"color_type": "Цветотип", "figure": "Фигура", "wear_rules": "Правила ношения", "palette": "Палитра"}
+
+
+def _ok(value, status: int = 200) -> httpx.Response:
+    return httpx.Response(status, content=json.dumps(value, default=str))
+
+
+def _no(status: int, code: str) -> httpx.Response:
+    return httpx.Response(status, json={"detail": {"code": code}})
 
 
 class FakeAtelier:
     def __init__(self):
         self.calls, self.down = [], None
         self.once = {}                          # key → the answer of the write made under it
-        self.local = LocalAtelier()
+        self.items, self.routines, self.profile = [], [], {}
+        self.writes = {}                        # undo id → how to take the write back
+        self.marks = set()                      # (day, item id, step id)
+        self.keeps_photos = True
         self.transport = httpx.MockTransport(self.handle)
 
+    # ── what a test puts in and looks at ────────────────────────────────────
+    def add_thing(self, name: str, **over) -> dict:
+        row = {"id": len(self.items) + 1, "name": name, "brand": None, "type": "clothing", "color": None, "material": None,
+               "areas": [], "state": "owned", "availability": None, **over}
+        self.items.append(row)
+        return row
+
+    def add_routine(self, name: str, steps, part: str = "morning") -> int:
+        self.routines.append({"id": len(self.routines) + 1, "name": name, "part": part, "steps": list(steps)})
+        return self.routines[-1]["id"]
+
+    def lines(self, section: str = "figure") -> list:
+        return list(self.profile.get(section, []))
+
+    def _record(self, undo) -> int:
+        number = len(self.writes) + 1
+        self.writes[number] = undo
+        return number
+
+    # ── the wire ────────────────────────────────────────────────────────────
     def handle(self, request: httpx.Request) -> httpx.Response:
         path = request.url.path.removeprefix("/api/module/v1")
         self.calls.append(path)
@@ -39,14 +67,14 @@ class FakeAtelier:
         if self.down == "slow":
             raise httpx.ReadTimeout("slow", request=request)
         if self.down and self.down != "lost":
-            return httpx.Response(int(self.down), json={"detail": {"code": "unavailable"}})
+            return _no(int(self.down), "unavailable")
         if request.headers.get("authorization") != f"Bearer {READ if path in READS else WRITE}":
-            return httpx.Response(401, json={"detail": {"code": "unauthorized"}})
+            return _no(401, "unauthorized")
         if path == "/items/photo":
             return self.photo(request)
         body = json.loads(request.content or b"{}")
         if path in BODIES and set(body) - BODIES[path]:
-            return httpx.Response(422, json={"detail": {"code": "extra_fields"}})
+            return _no(422, "extra_fields")
         key = body.pop("once", None)
         answer = self.once[key] if key in self.once else self.route(path, body)
         if key:
@@ -56,59 +84,92 @@ class FakeAtelier:
         return answer
 
     def route(self, path: str, body: dict) -> httpx.Response:
-        ok = lambda value: httpx.Response(200, content=json.dumps(value, default=str))        # noqa: E731
-        if path == "/today":
-            return ok(self.local.today(OWNER, date.fromisoformat(body["day"])))
-        if path == "/today/act":
-            try:
-                return ok(self.local.today_act(OWNER, item_id=body["item_id"], step_id=body["step_id"], action=body["action"],
-                                               day=date.fromisoformat(body["day"]), key=body["key"], today=date.today()))
-            except AtelierRejected as e:
-                return httpx.Response(404 if e.code == "not_found" else 422, json={"detail": {"code": e.code}})
         if path == "/things":
-            return ok({"items": self.local.find_things(OWNER)})
+            return _ok({"items": self.items})
         if path == "/similar":
-            return ok({"similar": [{k: s[k] for k in ("id", "name", "state")} for s in self.local.similar(OWNER, body)]})
+            words = str(body.get("name") or "").lower()
+            return _ok({"similar": [{k: i[k] for k in ("id", "name", "state")} for i in self.items if i["name"].lower() == words]})
         if path == "/summary":
-            data = self.local.summary(OWNER)
-            card = self.local.card(OWNER)
-            data["counts"].update(total=card["total"], archived=card["archived"])
-            return ok(data)
+            return _ok({"domain": "atelier", "version": "1", "counts": {"total": len(self.items), "archived": 0},
+                        "lines": [f"Вещей: {len(self.items)}."] + [f"{LABELS[s]}: {'; '.join(v)}" for s, v in self.profile.items() if v]})
         if path == "/appearance/search":
-            return ok({"facts": self.local.search_appearance(OWNER, body.get("query"), body["limit"])})
+            facts = [{"section": s, "label": LABELS[s], "kind": "entry", "text": t, "trust": "stated"}
+                     for s, v in self.profile.items() for t in v]
+            return _ok({"facts": facts[:body["limit"]]})
         if path == "/map":
-            return ok(self.local.map(OWNER))
+            return _ok({"module": "atelier", "version": "1", "available": True, "generated_at": "2026-01-01T00:00:00+00:00",
+                        "lives": map_piece.LIVES, "not_here": map_piece.NOT_HERE,
+                        "look": [{"code": c, "title": t} for c, t in map_piece.LOOK],
+                        "add": [{"code": c, "title": t} for c, t in map_piece.ADD],
+                        "shelves": [{"code": "owned", "title": "вещи", "count": len(self.items)}]})
         if path == "/export":
-            return ok({"module": "atelier", "tables": {"obraz_items": repo.list_items(OWNER)}})
+            return _ok({"module": "atelier", "tables": {"obraz_items": self.items}})
+        if path == "/today":
+            return _ok(self.today(body["day"]))
+        if path == "/today/act":
+            return self.act(body)
         if path == "/appearance/fact":
-            return ok(self.local.add_appearance_fact(OWNER, body["section"], body["fact"]))
-        if path == "/wardrobe/write/undo":
-            res = obraz_write.undo(OWNER, body["undo_id"])
-            status = {"not_found": 404, "expired": 410, "changed": 409}.get(res["outcome"])
-            if status:
-                return httpx.Response(status, json={"detail": {"code": res["outcome"]}})
-            return ok({"status": res["outcome"], "id": res.get("ref_id")})
+            self._add_lines(body["section"], [body["fact"]])
+            return _ok({"section": body["section"], "label": LABELS[body["section"]]})
         if path == "/wardrobe/write/profile":
-            return ok(obraz_write.change_profile(OWNER, body["section"], add=body.get("add"), remove=body.get("remove")))
+            added = self._add_lines(body["section"], body.get("add") or [])
+            for line in body.get("remove") or []:
+                self.profile.get(body["section"], []).remove(line)
+            return _ok({"undo_id": self._record(lambda: self._drop_lines(body["section"], added))})
         if path == "/wardrobe/write/item":
-            return ok(obraz_write.add_item(OWNER, **body))
+            row = self.add_thing(body["name"], type=body.get("type") or "care")
+            return _ok({"id": row["id"], "undo_id": self._record(lambda: self.items.remove(row))})
         if path == "/wardrobe/write/routine":
             steps = body.get("steps") or []
-            if not 1 <= len(steps) <= 40 or any(not isinstance(s, dict) or set(s) - {"text", "item_id"} or not s.get("text")
-                                                for s in steps):
-                return httpx.Response(422, json={"detail": {"code": "bad_steps"}})
-            return ok(obraz_write.add_routine(OWNER, **body))
-        return httpx.Response(404, json={"detail": {"code": "not_found"}})
+            if not steps or any(not s.get("text") for s in steps):
+                return _no(422, "bad_steps")
+            number = self.add_routine(body["name"], [s["text"] for s in steps])
+            row = self.routines[-1]
+            return _ok({"id": number, "undo_id": self._record(lambda: self.routines.remove(row))})
+        if path == "/wardrobe/write/undo":
+            number = body["undo_id"]
+            if number not in self.writes:
+                return _no(404, "not_found")
+            take_back, self.writes[number] = self.writes[number], None
+            if take_back is None:
+                return _ok({"status": "already_undone", "id": None})
+            take_back()
+            return _ok({"status": "undone", "id": None})
+        return _no(404, "not_found")
+
+    def _add_lines(self, section: str, lines: list) -> list:
+        kept = self.profile.setdefault(section, [])
+        added = [line for line in lines if line not in kept]
+        kept.extend(added)
+        return added
+
+    def _drop_lines(self, section: str, lines: list) -> None:
+        for line in lines:
+            if line in self.profile.get(section, []):
+                self.profile[section].remove(line)
+
+    def today(self, day: str) -> dict:
+        items = []
+        for r in self.routines:
+            ident = f"routine-{r['id']}"
+            items.append({"id": ident, "kind": "steps", "title": r["name"], "part": r["part"], "time": None,
+                          "steps": [{"id": str(n), "title": t, "done": (day, ident, str(n)) in self.marks, "situational": False}
+                                    for n, t in enumerate(r["steps"], 1)], "actions": ["done", "undo"], "link": "/"})
+        return {"available": True, "generated_at": "2026-01-01T00:00:00+00:00", "url": "/", "items": items}
+
+    def act(self, body: dict) -> httpx.Response:
+        if body["day"] > date.today().isoformat():
+            return _no(422, "bad_day")
+        found = next((i for i in self.today(body["day"])["items"] if i["id"] == body["item_id"]), None)
+        if not found or body["step_id"] not in [s["id"] for s in found["steps"]]:
+            return _no(404, "not_found")
+        mark = (body["day"], body["item_id"], body["step_id"])
+        (self.marks.add if body["action"] == "done" else self.marks.discard)(mark)
+        return _ok({"item": next(i for i in self.today(body["day"])["items"] if i["id"] == body["item_id"])})
 
     def photo(self, request: httpx.Request) -> httpx.Response:
-        """The real one stores the picture itself: so does the fake, through the local executor's code."""
         raw = request.read()
-
-        def part(name: bytes) -> bytes:
-            start = raw.index(b"\r\n\r\n", raw.index(b'name="' + name + b'"')) + 4
-            return raw[start:raw.index(b"\r\n--", start)]
-
-        values = {**json.loads(part(b"fields")), "trust": "ai_generated"}
-        # the request comes from a worker thread (ApiAtelier uses asyncio.to_thread): there is no running loop here
-        item, stored = asyncio.run(self.local.create_from_photo(OWNER, values, part(b"file")))
-        return httpx.Response(201, json={"item": {"id": item["id"], "name": item["name"]}, "photo_stored": stored, "similar": []})
+        start = raw.index(b"\r\n\r\n", raw.index(b'name="fields"')) + 4
+        values = json.loads(raw[start:raw.index(b"\r\n--", start)])
+        row = self.add_thing(values["name"], type=values.get("type"), color=values.get("color"))
+        return _ok({"item": {"id": row["id"], "name": row["name"]}, "photo_stored": self.keeps_photos, "similar": []}, 201)

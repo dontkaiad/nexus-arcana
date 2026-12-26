@@ -17,7 +17,7 @@ from core.db import get_engine
 from core.repos import pg_nexus_lists_mcp_repo as repo
 from core.repos.lists_table import nexus_lists, nexus_lists_mcp_writes
 from miniapp.backend import (cats_read_auth, mcp_lists_auth as gate, mcp_memory_auth, mcp_memory_write_auth, mcp_notes_auth,
-                             mcp_obraz_auth, mcp_obraz_write_auth, mcp_practice_auth, mcp_read_auth, mcp_write_auth)
+                             mcp_practice_auth, mcp_read_auth, mcp_write_auth)
 from miniapp.backend.app import app
 from miniapp.backend.routes import mcp_lists as route
 
@@ -41,7 +41,7 @@ def env(monkeypatch):
     monkeypatch.setattr(config, "mcp_lists_token", TOKEN)
     monkeypatch.setattr(config, "mcp_lists_owner_tg_id", OWNER)
     monkeypatch.setattr(config, "allowed_ids", [OWNER])
-    for mod in (gate, mcp_obraz_auth, mcp_obraz_write_auth, mcp_memory_auth, mcp_memory_write_auth, mcp_notes_auth,
+    for mod in (gate, mcp_memory_auth, mcp_memory_write_auth, mcp_notes_auth,
                 mcp_read_auth, mcp_write_auth, mcp_practice_auth):
         monkeypatch.setattr(mod, "_limiter", cats_read_auth.FailureLimiter())
     monkeypatch.setattr(route, "_write_limiter", route.DailyLimiter(mcp_lists.WRITE_LIMIT_PER_DAY))
@@ -81,7 +81,7 @@ def test_wrong_or_missing_token_is_401(headers):
     assert post("/inventory", {}, headers=headers).status_code == 401
 
 
-@pytest.mark.parametrize("other", ["mcp_obraz_read_token", "mcp_obraz_write_token", "mcp_memory_read_token",
+@pytest.mark.parametrize("other", ["mcp_memory_read_token",
                                    "mcp_memory_write_token", "mcp_notes_token", "mcp_write_token", "mcp_read_token",
                                    "mcp_practice_token", "cats_read_token", "sitter_lists_token"])
 def test_the_gate_is_off_when_the_token_equals_another_service_token(monkeypatch, other):
@@ -97,8 +97,6 @@ def test_the_gate_is_off_without_a_long_token_or_an_allowed_owner(monkeypatch, a
 
 
 @pytest.mark.parametrize("gate_mod,tok_attr,owner_attr", [
-    (mcp_obraz_auth, "mcp_obraz_read_token", "mcp_obraz_read_owner_tg_id"),
-    (mcp_obraz_write_auth, "mcp_obraz_write_token", "mcp_obraz_write_owner_tg_id"),
     (mcp_read_auth, "mcp_read_token", "mcp_read_owner_tg_id"), (mcp_write_auth, "mcp_write_token", "mcp_write_owner_tg_id"),
     (mcp_practice_auth, "mcp_practice_token", "mcp_practice_owner_tg_id"),
     (mcp_memory_auth, "mcp_memory_read_token", "mcp_memory_read_owner_tg_id"),
@@ -120,7 +118,6 @@ def test_the_gate_guards_exactly_the_lists_routes_and_opens_nothing_else():
 
     gated = sorted(r.path for r in app.routes if isinstance(r, APIRoute) and has_gate(r.dependant))
     assert gated == sorted(f"{BASE}{p}" for p in ("/inventory", "/inventory/add", "/shopping", "/shopping/add", "/undo"))
-    assert TestClient(app).post("/api/mcp/obraz/wardrobe", json={}, headers=H).status_code == 401
     assert TestClient(app).get("/api/lists", headers=H).status_code in (401, 403, 404, 422)
 
 

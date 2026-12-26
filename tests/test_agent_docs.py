@@ -16,6 +16,7 @@ REPO = pathlib.Path(__file__).resolve().parents[1]
 CARDS = sorted((REPO / "docs/map").glob("*.md"))
 DOCS = [REPO / "AGENTS.md", REPO / "CLAUDE.md", REPO / "arcana/AGENTS.md", REPO / "miniapp/frontend/AGENTS.md",
         *sorted((REPO / "docs/agents").glob("*.md")), *CARDS]
+EXTERNAL = {"atelier"}            # the data is another service's: its card names no table and has no query
 PLACES = ("memory", "tasks", "lists", "notes", "people", "atelier", "cats", "booking", "arcana", "finance")
 
 
@@ -54,6 +55,9 @@ def test_a_card_names_what_exists(card):
             assert func in {n.name for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))}, func
     for code in re.findall(r"place=(\w+)", body):
         assert code in {p.code for p in module_map.places()}, code
+    if card.stem in EXTERNAL:
+        assert "```sql" not in body
+        return
     schema = _schema()
     where = body.split("## Where it is")[1].split("- Service:")[0]
     for line in where.strip().splitlines():
@@ -67,7 +71,7 @@ def test_a_card_names_what_exists(card):
                 assert any(column in schema[t] for t in owners), f"{owners}.{column}"
 
 
-@pytest.mark.parametrize("card", CARDS, ids=lambda c: c.stem)
+@pytest.mark.parametrize("card", [c for c in CARDS if c.stem not in EXTERNAL], ids=lambda c: c.stem)
 def test_the_ready_query_of_a_card_runs_and_only_reads(card):
     query = re.search(r"```sql\n(.*?)\n```", card.read_text(encoding="utf-8"), re.S).group(1)
     assert query.lstrip().upper().startswith("SELECT")

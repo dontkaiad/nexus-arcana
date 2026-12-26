@@ -50,6 +50,18 @@ def ins(conn, table, ret="id", **vals):
     return None
 
 
+@pytest.fixture(autouse=True)
+def _atelier(tmp_path, monkeypatch):
+    """The export asks the Atelier for its own data: a fake one here."""
+    from core import atelier
+    from core.atelier.api import ApiAtelier
+    from tests._atelier_fake import READ, WRITE, FakeAtelier
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    atelier.set_gateway(ApiAtelier("http://atelier.test", READ, WRITE, OWNER, transport=FakeAtelier().transport))
+    yield
+    atelier.set_gateway(None)
+
+
 def seed(conn, uid: str, tag: str) -> dict:
     """Строки во многих таблицах: ссылки, самоссылки, массивы, jsonb, числа с хвостом, время, юникод, свой тег."""
     ids = {}

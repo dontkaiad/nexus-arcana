@@ -1,6 +1,6 @@
-"""tests/test_obraz_memory_routing.py — «🪞 Внешность» о Кай уходит в профиль стиля ателье, а не в Память (#352, ADR-0055).
+"""tests/test_atelier_memory_routing.py — «🪞 Внешность» о Кай уходит в профиль стиля ателье, а не в Память (#352, ADR-0055).
 
-LLM замокан на границе ask_claude, база настоящая (memories, people, obraz_profile). Имена и факты вымышленные.
+LLM замокан на границе ask_claude, база настоящая (memories, people), Ателье поддельное. Имена и факты вымышленные.
 """
 from __future__ import annotations
 
@@ -11,26 +11,31 @@ from unittest.mock import AsyncMock, patch
 import pytest
 from sqlalchemy import delete, text
 
+from core import atelier
 from core import memory as mem
 from core.atelier import appearance as om
+from core.atelier.api import ApiAtelier
 from core.db import get_engine
-from core.repos import pg_obraz_repo as repo
 from core.repos.memories_table import memories
-from core.repos.obraz_tables import obraz_profile
 from core.repos.people_tables import people
+from tests._atelier_fake import OWNER, READ, WRITE, FakeAtelier
 from tests._people_helpers import insert_person
 
-MARK = "test-obraz-memory-routing"
+MARK = OWNER
 APP = "🪞 Внешность"
+FAKE = {}
 
 
 @pytest.fixture(autouse=True)
-def _cleanup():
+def _cleanup(tmp_path, monkeypatch):
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    FAKE["it"] = FakeAtelier()
+    atelier.set_gateway(ApiAtelier("http://atelier.test", READ, WRITE, OWNER, transport=FAKE["it"].transport))
     yield
+    atelier.set_gateway(None)
     with get_engine().begin() as c:
         c.execute(delete(memories).where(memories.c.user_id == MARK))
         c.execute(delete(people).where(people.c.user_id == MARK))
-        c.execute(delete(obraz_profile).where(obraz_profile.c.user_id == MARK))
 
 
 def _reply(fact, category="💡 Инсайт", link="", key="внешность_x"):
@@ -51,7 +56,7 @@ def _memories():
 
 
 def _profile():
-    return {p["section"]: p for p in repo.list_profile(MARK)}
+    return {k: v for k, v in FAKE["it"].profile.items() if v}
 
 
 # ── раздел по словам ─────────────────────────────────────────────────────────
@@ -92,15 +97,14 @@ async def test_first_person_appearance_goes_to_the_profile_not_to_memory():
     assert r["kind"] == "obraz" and r["memory_id"] is None
     assert r["obraz"] == {"section": "wear_rules", "label": "Правила ношения"}
     assert _memories() == 0
-    row = _profile()["wear_rules"]
-    assert row["entries"] == ["не носит шляпы"] and row["trust"] == "stated"
+    assert _profile()["wear_rules"] == ["не носит шляпы"]
 
 
 @pytest.mark.asyncio
 async def test_a_repeat_is_not_duplicated_and_a_self_link_counts():
     await _store("у меня рост 181 см", _reply("рост 181 см"))
     await _store("запомни: рост 181 см", _reply("рост 181 см", link="я"))
-    assert _profile()["figure"]["entries"] == ["рост 181 см"]
+    assert _profile()["figure"] == ["рост 181 см"]
     assert _memories() == 0
 
 
@@ -112,10 +116,9 @@ async def test_appearance_without_a_subject_stays_in_memory():
 
 @pytest.mark.asyncio
 async def test_existing_section_text_and_entries_are_kept():
-    repo.put_profile_section(MARK, "figure", "прямой силуэт", ["узкие запястья"])
+    FAKE["it"].profile["figure"] = ["узкие запястья"]
     await _store("сделала тату на лодыжке", _reply("сделала тату на лодыжке"))
-    row = _profile()["figure"]
-    assert row["content"] == "прямой силуэт" and row["entries"] == ["узкие запястья", "сделала тату на лодыжке"]
+    assert _profile()["figure"] == ["узкие запястья", "сделала тату на лодыжке"]
 
 
 @pytest.mark.asyncio
@@ -141,8 +144,8 @@ async def test_other_categories_are_untouched():
 
 @pytest.mark.asyncio
 async def test_a_failed_atelier_write_falls_back_to_memory():
-    with patch("core.repos.pg_obraz_repo.extend_profile_section", side_effect=ValueError("too many list entries")):
-        r = await _store("у меня рост 181 см", _reply("рост 181 см"))
+    FAKE["it"].down = "refused"
+    r = await _store("у меня рост 181 см", _reply("рост 181 см"))
     assert r["kind"] == "memory" and r["memory_id"] and _memories() == 1
 
 

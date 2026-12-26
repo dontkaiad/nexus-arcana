@@ -6,6 +6,11 @@
 проект следует semver-подобной нумерации волн (Nexus vN.x, Arcana vN.x,
 Lists vN.x, Memory vN.x).
 
+## Ателье — отдельный сервис
+
+- 🪞 Старое Ателье убрано из этого репозитория: экраны, `/api/obraz`, `/api/mcp/obraz`, импорт и локальный
+  исполнитель. Nexus ходит в сервис `heylark-atelier` по API; старый адрес страницы перенаправляет ([#415]).
+
 ## [Unreleased]
 
 ### Added
@@ -362,3 +367,4 @@ Lists vN.x, Memory vN.x).
 [#390]: https://github.com/dontkaiad/nexus-arcana/issues/390
 [#351]: https://github.com/dontkaiad/nexus-arcana/issues/351
 [#352]: https://github.com/dontkaiad/nexus-arcana/issues/352
+[#415]: https://github.com/dontkaiad/nexus-arcana/issues/415

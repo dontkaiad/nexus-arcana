@@ -615,7 +615,6 @@ OPEN_WITH_TOKEN = {("GET", "/api/tasks"), ("GET", "/api/arcana/reminders")}     
 
 
 def test_valid_bearer_opens_nothing_but_the_two_gated_gets_across_all_routes(monkeypatch):
-    monkeypatch.setattr("miniapp.backend.app.page_built", lambda: True)   # /healthz не зависит от сборки фронта
     """ГЛАВНЫЙ тест: обходим все маршруты приложения (app.routes) всеми методами с верным Bearer."""
     paths: dict[str, set[str]] = {}
     for r in app.routes:

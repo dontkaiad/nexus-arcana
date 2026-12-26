@@ -11,8 +11,6 @@ Part of [AGENTS.md](../../AGENTS.md): the rules that hold for every change are t
   the per-process database): those change what every test stands on.
 - **After the reviewer's remarks** run locally only the tests of what was touched by the fix; CI repeats the rest.
 - **CI on `main` after a merge stays**: the Deploy workflow starts from its green run.
-- A change only in the Atelier (`miniapp/frontend/src/atelier/`, `core/obraz*`, `core/repos/*obraz*`, `miniapp/backend/routes/obraz.py`, their tests): locally
-  `scripts/test.sh tests/test_obraz_*.py tests/test_atelier_*.py -q` and `cd miniapp/frontend && npm run lint && npm test && npm run build`.
 - A change to the frontend: [miniapp/frontend/AGENTS.md](../../miniapp/frontend/AGENTS.md).
 - If a test that you ran fails and it failed before your change, say so explicitly.
 

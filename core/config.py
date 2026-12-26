@@ -135,9 +135,7 @@ class AppConfig:
     log_thread_nexus: str = ""
     log_thread_arcana: str = ""
     log_thread_booking: str = ""  # топик Zarya/Booking в лог-группе (#23)
-    log_thread_atelier: str = ""  # топик дашборда Atelier (/api/obraz): 5xx и старт-пинг; пусто → не слать
-    # Where the Atelier is (core/atelier): `local` — the code in this repository, `api` — the standalone module API.
-    atelier_backend: str = "local"
+    # The standalone Atelier's module API (core/atelier).
     atelier_api_url: str = ""
     atelier_public_url: str = ""       # the link to its page shown to the owner; empty: atelier_api_url
     atelier_module_read_token: str = ""
@@ -204,15 +202,6 @@ class AppConfig:
     mcp_notes_token: str = ""
     mcp_notes_owner_tg_id: int = 0
     # Чтение гардероба ателье из MCP (ADR-0055): ОТДЕЛЬНЫЙ токен (гардероб и Память — разные права), только
-    # POST /api/mcp/obraz/wardrobe. Не равен ни одному другому служебному токену. MCP_OBRAZ_READ_TOPICS (CSV) может только
-    # СУЗИТЬ встроенный список тем (core.obraz_read.TOPICS).
-    mcp_obraz_read_token: str = ""
-    mcp_obraz_read_owner_tg_id: int = 0
-    mcp_obraz_read_topics: str = ""
-    # Wardrobe changes from MCP (#414): a SEPARATE token (reading and writing the wardrobe are different rights), only the
-    # POST /api/mcp/obraz/write/… routes. Equals no other service token.
-    mcp_obraz_write_token: str = ""
-    mcp_obraz_write_owner_tg_id: int = 0
     # The standalone Atelier calling Nexus (POST /api/modules/atelier/…, #415). Off until both are set; the token equals no
     # other service token and is the Atelier's NEXUS_TOKEN.
     nexus_atelier_token: str = ""
@@ -242,8 +231,6 @@ def load_config() -> AppConfig:
         log_thread_nexus = _optional("TG_LOG_THREAD_NEXUS"),
         log_thread_arcana = _optional("TG_LOG_THREAD_ARCANA"),
         log_thread_booking = _optional("TG_LOG_THREAD_BOOKING"),
-        log_thread_atelier = _optional("TG_LOG_THREAD_ATELIER"),
-        atelier_backend      = _optional("ATELIER_BACKEND", "local").strip().lower() or "local",
         atelier_api_url      = _optional("ATELIER_API_URL").strip(),
         atelier_public_url   = _optional("ATELIER_PUBLIC_URL").strip(),
         atelier_module_read_token = _optional("ATELIER_MODULE_READ_TOKEN").strip(),
@@ -277,11 +264,6 @@ def load_config() -> AppConfig:
         mcp_memory_write_topics = _optional("MCP_MEMORY_WRITE_TOPICS").strip(),
         mcp_notes_token      = _optional("MCP_NOTES_TOKEN").strip(),
         mcp_notes_owner_tg_id = _int_or_zero(_optional("MCP_NOTES_OWNER_TG_ID")),
-        mcp_obraz_read_token = _optional("MCP_OBRAZ_READ_TOKEN").strip(),
-        mcp_obraz_read_owner_tg_id = _int_or_zero(_optional("MCP_OBRAZ_READ_OWNER_TG_ID")),
-        mcp_obraz_read_topics = _optional("MCP_OBRAZ_READ_TOPICS").strip(),
-        mcp_obraz_write_token = _optional("MCP_OBRAZ_WRITE_TOKEN").strip(),
-        mcp_obraz_write_owner_tg_id = _int_or_zero(_optional("MCP_OBRAZ_WRITE_OWNER_TG_ID")),
         nexus_atelier_token  = _optional("NEXUS_ATELIER_TOKEN").strip(),
         nexus_atelier_owner_tg_id = _int_or_zero(_optional("NEXUS_ATELIER_OWNER_TG_ID")),
         mcp_lists_token      = _optional("MCP_LISTS_TOKEN").strip(),

@@ -59,9 +59,7 @@ async def atelier_notify(body: NotifyBody) -> Dict[str, Any]:
     if wait:
         raise HTTPException(status_code=429, detail="daily limit", headers={"Retry-After": str(wait)})
     markup = None
-    # the button undoes a write of whoever Nexus treats as the Atelier: while that is the code here, an id from the
-    # standalone journal would undo some other record, so there is no button
-    if body.undo_id is not None and getattr(config, "atelier_backend", "local") == "api":
+    if body.undo_id is not None:
         markup = {"inline_keyboard": [[{"text": "↩️ Отменить", "callback_data": f"mcp_obraz_undo:{body.undo_id}"}]]}
     try:
         sent = await notify_user(body.tg_id, body.text, "nexus", reply_markup=markup)

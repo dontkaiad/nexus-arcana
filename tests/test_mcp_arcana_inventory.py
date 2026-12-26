@@ -19,7 +19,7 @@ from core.db import get_engine
 from core.repos import pg_nexus_lists_mcp_repo as repo
 from core.repos.lists_table import arcana_inventory, nexus_lists, nexus_lists_mcp_writes
 from miniapp.backend import (cats_read_auth, mcp_lists_auth, mcp_memory_auth, mcp_memory_write_auth, mcp_notes_auth,
-                             mcp_obraz_auth, mcp_obraz_write_auth, mcp_practice_auth as gate, mcp_read_auth, mcp_write_auth)
+                             mcp_practice_auth as gate, mcp_read_auth, mcp_write_auth)
 from miniapp.backend.app import app
 from miniapp.backend.routes import mcp_arcana_inventory as route
 from miniapp.backend.routes import mcp_lists as lists_route
@@ -60,7 +60,7 @@ def env(monkeypatch):
     monkeypatch.setattr(config, "mcp_lists_token", TOKEN_LISTS)
     monkeypatch.setattr(config, "mcp_lists_owner_tg_id", OWNER)
     monkeypatch.setattr(config, "allowed_ids", [OWNER])
-    for mod in (gate, mcp_lists_auth, mcp_obraz_auth, mcp_obraz_write_auth, mcp_memory_auth, mcp_memory_write_auth,
+    for mod in (gate, mcp_lists_auth, mcp_memory_auth, mcp_memory_write_auth,
                 mcp_notes_auth, mcp_read_auth, mcp_write_auth):
         monkeypatch.setattr(mod, "_limiter", cats_read_auth.FailureLimiter())
     monkeypatch.setattr(route, "_write_limiter", route.DailyLimiter(mcp_lists.WRITE_LIMIT_PER_DAY))

@@ -20,8 +20,6 @@ from sqlalchemy import text
 from core.config import config
 from core.cat_blocks import BLOCKS
 from core.db import get_engine
-from core.repos import pg_obraz_repo as obraz
-from core.repos.pg_obraz_repo import ITEM_TYPES, MEASURE_UNITS, PROFILE_SECTIONS
 from core.people import FACT_TYPES
 from core.user_manager import invalidate_cache
 from miniapp.backend.app import app
@@ -65,8 +63,8 @@ PARAMS: dict = {
     "client_id": ["c1"], "session_id": ["session"], "slug": ["session"], "ritual_id": ["r1"], "work_id": ["w1"],
     "task_id": ["t1"], "entry_id": ["grimoire"], "item_id": ["inv", "list", "it"], "weight_id": ["weight"],
     "booking_id": ["booking"], "token": ["booking_token"], "row_id": ["window", "block", "mt"], "look_id": ["look"], "source_id": ["src"],
-    "measurement_id": [], "index": [], "module": [], "group_id": [], "cluster_id": [], "proposal_id": [], "link_id": ["link"],
-    "analog_id": [], "wear_id": [], "routine_id": ["routine"], "section": [], "target_id": ["target"], "fragment_id": [], "visit_id": [], "med_id": [],
+    "measurement_id": [], "index": [], "module": [], "group_id": [], "cluster_id": [], "proposal_id": [], "link_id": [],
+    "analog_id": [], "wear_id": [], "routine_id": [], "target_id": ["target"], "fragment_id": [], "visit_id": [], "med_id": [],
 }
 
 
@@ -98,8 +96,6 @@ def _urls(path: str, ids: dict) -> list:
     out = []
     for turn in range(turns):
         def fill(match):
-            if match[1] == "section":
-                return PROFILE_SECTIONS[0]
             if match[1] == "module":
                 return "atelier"
             keys = PARAMS[match[1]]
@@ -154,28 +150,14 @@ BODIES = {
     ("POST", "/api/booking/availability"): {"weekday": 1, "start_time": "12:00", "end_time": "13:00"},
     ("POST", "/api/finance"): {"type": "expense", "amount": 1, "cat": "1", "desc": "1"},
     ("POST", "/api/memory/import/review"): {"person_id": "[masha]", "action": "approve"},
-    ("POST", "/api/obraz/import/status"): {"ids": [1], "status": "approved"},
-    ("POST", "/api/obraz/items"): {"type": next(iter(ITEM_TYPES)), "name": "1"},
-    ("PATCH", "/api/obraz/items/{item_id}"): {"name": "1"},
-    ("POST", "/api/obraz/items/{item_id}/links"): {"url": "https://example.invalid/a"},
-    ("POST", "/api/obraz/items/{item_id}/photo/url"): {"url": "https://example.invalid/a.jpg"},
-    ("PATCH", "/api/obraz/links/{link_id}"): {"url": "https://example.invalid/a"},
-    ("PATCH", "/api/obraz/looks/{look_id}"): {"title": "1"},
-    ("POST", "/api/obraz/looks"): {"title": "1"},
-    ("POST", "/api/obraz/measure-types"): {"name": "1", "unit": next(iter(MEASURE_UNITS))},
-    ("POST", "/api/obraz/routines"): {"name": "1"},
-    ("PATCH", "/api/obraz/routines/{routine_id}"): {"name": "1"},
-    ("POST", "/api/obraz/targets"): {"category": "1", "target_qty": 1},
-    ("PATCH", "/api/obraz/targets/{target_id}"): {"category": "1"},
     ("POST", "/api/people/{person_id}/accounts"): {"platform": "tg", "external_id": 1},
-    ("PUT", "/api/obraz/care-marks"): {"routine_id": "[routine]", "step_order": 1},
     ("POST", "/api/people/{person_id}/facts/{fact_id}/type"): {"type": FACT_TYPES[0]},
 }
 
 
 def _request_body(method: str, path: str, ids: dict) -> dict:
     if path == "/api/today/modules/{module}/act":           # the id of their routine, as the item of a module names it
-        return {"json": {"item_id": f"routine-{ids['routine']}", "step_id": "1", "action": "done", "day": date.today().isoformat(),
+        return {"json": {"item_id": f"routine-1", "step_id": "1", "action": "done", "day": date.today().isoformat(),
                          "key": "test-key-0001"}}
     if (method, path) in BODIES:
         return {"json": {k: ids[v[1:-1]] if isinstance(v, str) and v.startswith("[") else v for k, v in BODIES[(method, path)].items()}}
@@ -203,9 +185,6 @@ def ids():
         seed(conn, MINE, "M")
         theirs = seed(conn, THEIRS, MARK)
         theirs["booking_token"] = f"SECRET-BOOKING-TOKEN-{MARK}"
-    theirs["routine"] = obraz.create_routine(THEIRS, {"name": MARK, "steps": [MARK]})["id"]
-    theirs["target"] = obraz.create_target(THEIRS, {"category": MARK, "target_qty": 1})["id"]
-    theirs["link"] = obraz.add_link(THEIRS, theirs["it"], {"url": f"https://example.invalid/{MARK}"})["id"]
     invalidate_cache()
     # the other owner comes first among the allowed accounts: a route that takes «the first owner» instead of the caller shows it
     with patch.object(config, "allowed_ids", [770000000 + ord(MARK), MINE_TG]), \
