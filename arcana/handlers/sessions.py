@@ -487,6 +487,7 @@ CATEGORY_CODE_MAP = {
 async def _resolve_category(
     client_id: Optional[str],
     haiku_hint: Optional[str],
+    user_id: str,
 ):
     """Client anchor → Haiku hint → (None, "").
 
@@ -496,7 +497,7 @@ async def _resolve_category(
     """
     # 1. Client anchor — mode category_id + code from client's session history
     if client_id:
-        anchor_id, anchor_code = await _repo.get_mode_category_for_client(client_id)
+        anchor_id, anchor_code = await _repo.get_mode_category_for_client(client_id, user_id)
         if anchor_id is not None:
             label = CATEGORY_CODE_DISPLAY.get(anchor_code or "", "")
             return (anchor_id, label)
@@ -1343,6 +1344,7 @@ async def handle_add_session(
         category_id, category_label = await _resolve_category(
             client_id,
             data.get("spread_type") or data.get("session_category"),
+            user_id,
         )
         page_id = await _save_and_post_triplet(
             message,
@@ -1517,7 +1519,7 @@ async def _handle_multi_session(
                 client_id = sc.id
     is_personal = forced_is_personal or not client_name
     # Resolve category once for all triplets in the session (#174).
-    session_cat_id, session_cat_label = await _resolve_category(client_id, session_cat_hint)
+    session_cat_id, session_cat_label = await _resolve_category(client_id, session_cat_hint, user_id)
 
     # Существовала ли ТЕМА (session_name+client) ДО этой отправки? Если да —
     # после сохранения обнулим её theme_summary (кросс-дневная сводка устарела),
@@ -2417,7 +2419,7 @@ async def handle_tarot_photo(message: Message, user_id: str = "") -> None:
 
         tz = timezone(timedelta(hours=tz_offset))
         # Vision: no Haiku category hint — anchor on self-client history or NULL (#174)
-        vision_cat_id, vision_cat_label = await _resolve_category(self_client_id, None)
+        vision_cat_id, vision_cat_label = await _resolve_category(self_client_id, None, user_id)
         await _save_and_post_triplet(
             message,
             tz=tz,
