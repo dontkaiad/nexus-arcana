@@ -130,7 +130,7 @@ def test_a_second_export_reads_only_what_changed(wardrobe, storage, tmp_path):
     second, _ = export(tmp_path)
     assert storage.seen == [] and wardrobe.fake.calls.count("/export/photo") == 1      # only the one that was missing
     assert manifest(second)["media"]["files"] == manifest(first)["media"]["files"]
-    cache = tmp_path / "cache"
+    cache, = (tmp_path / "cache").iterdir()
     cat = cache / hashlib.sha256(f"cats\n{url('cats/mine')}".encode()).hexdigest()
     cat.write_bytes(b"damaged")
     export(tmp_path)
@@ -178,6 +178,7 @@ def test_a_restore_into_an_empty_database_brings_the_files_back(wardrobe, storag
         session = c.execute(text("SELECT photo_url FROM sessions WHERE id = :i"), {"i": wardrobe.mine["session"]}).scalar()
     assert row.photo_url == session == "https://new.example.invalid/arcana-clients/mine.jpg"
     assert row.object_photos == "https://new.example.invalid/arcana-client-objects/mine.jpg | кольцо"
+    assert export_media.upload_back(empty_db, manifest(blob), str(tmp_path / "out"), upload) == (0, 0)   # nothing twice
 
 
 def test_a_damaged_photo_in_the_archive_is_noticed(wardrobe, storage, tmp_path):
@@ -207,7 +208,7 @@ def test_the_script_tells_of_missing_photos_with_a_number_only(wardrobe, storage
     code = export_all.main(["--user-id", OWNER, "--out", str(archive), "--media", "--media-cache", str(tmp_path / "c"),
                             "--database-url", get_engine().url.render_as_string(hide_password=False)])
     assert code == export_all.MISSING_EXIT and archive.exists()
-    assert len(sent) == 1 and "Не прочитано фото: 3." in sent[0]           # two rows of the client's photo and one thing
+    assert len(sent) == 1 and "Не прочитано фото: 2." in sent[0]           # files, not rows: the client's photo is on two of them
     said = capsys.readouterr()
     ours = "\n".join(r.getMessage() for r in caplog.records if not r.name.startswith("sqlalchemy"))
     for private in ("res.cloudinary", "arcana-clients", "obraz/lost", "Игорь"):
@@ -249,3 +250,22 @@ def test_bytes_that_do_not_match_the_hash_are_not_taken(wardrobe, tmp_path):
         gateway.export_photo(OWNER, "obraz/coat", io.BytesIO())
     with pytest.raises(atelier.AtelierRejected, match="not_the_owner"):
         gateway.export_photo(OTHER, "obraz/coat", io.BytesIO())
+
+
+def test_a_failed_upload_can_be_repeated_without_a_new_import(wardrobe, storage, scratch_url, empty_db, tmp_path,  # noqa: F811
+                                                              monkeypatch, capsys):
+    blob, _ = export(tmp_path)
+    archive = tmp_path / "a.tar.gz"
+    archive.write_bytes(blob)
+    args = [str(archive), "--database-url", scratch_url, "--media-dir", str(tmp_path / "out")]
+    monkeypatch.setenv("CLOUDINARY_URL", "")
+    for name in ("CLOUDINARY_CLOUD_NAME", "CLOUDINARY_API_KEY", "CLOUDINARY_API_SECRET"):
+        monkeypatch.delenv(name, raising=False)
+    assert import_all.main([*args, "--media-upload"]) == 2            # before anything is imported
+    monkeypatch.setenv("CLOUDINARY_URL", "cloudinary://key-a:secret-a@cloud-a")
+    monkeypatch.setattr(import_all, "_upload", lambda content, filename, folder: None)
+    assert import_all.main([*args, "--media-upload"]) == 1
+    monkeypatch.setattr(import_all, "_upload", lambda content, filename, folder: f"https://new.example.invalid/{filename}")
+    capsys.readouterr()
+    assert import_all.main([*args, "--upload-only"]) == 0
+    assert "photos uploaded: 4" in capsys.readouterr().err

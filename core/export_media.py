@@ -231,20 +231,27 @@ def summary(media: Media) -> Dict[str, Any]:
         d = domains.setdefault(f["domain"], {"files": 0, "bytes": 0})
         d["files"] += 1
         d["bytes"] += f["size"]
-    return {"domains": domains, "missing": len(media.missing)}
+    return {"domains": domains, "missing": len({(m["domain"], m["id"]) for m in media.missing})}      # photos, not rows
 
 
 # ── restore ───────────────────────────────────────────────────────────────────
 
 def upload_back(engine, manifest: Dict[str, Any], directory: str, upload: Callable[[bytes, str, str], Optional[str]]) -> Tuple[int, int]:
     """After a restore: the extracted files into the file storage, the rows of this database pointed at the new addresses
-    → (files uploaded, files not uploaded; their rows keep the old address). The Atelier's files are not uploaded here:
-    its rows live in its own database."""
+    → (files uploaded, files not uploaded; their rows keep the old address). A file no row asks for by its old address
+    any more is passed over, so a run that broke off can be repeated. The Atelier's files are not uploaded here: its rows
+    live in its own database."""
     done = failed = 0
     for entry in (manifest.get("media") or {}).get("files", []):
         columns = [(table, column) for table, column in PHOTO_COLUMNS
                    if any(r["table"] == table for r in entry["rows"])]
         if not columns:
+            continue
+        with engine.connect() as conn:
+            waiting = any(conn.execute(text(f'SELECT 1 FROM "{table}" WHERE id = :id AND strpos("{column}", :old) > 0'),
+                                       {"id": row["row"], "old": entry["id"]}).first()
+                          for row in entry["rows"] for table, column in columns if table == row["table"])
+        if not waiting:
             continue
         folder = os.path.dirname(entry["path"].split("/", 2)[2]) or entry["domain"]
         with open(os.path.join(directory, entry["path"]), "rb") as f:

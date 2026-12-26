@@ -21,7 +21,8 @@ command restores that copy into an empty database. The archive is private data: 
 
 `--media` (export) adds the original photo files; `--media-cache DIR` says where they are kept between runs (else
 `EXPORT_MEDIA_CACHE`, else `/app/media_cache`, else a temporary folder). Exit code 3: the archive is written and some photos
-are missing from it. `--media-dir DIR [--media-upload]` (import) extracts them and can upload them to a storage.
+are missing from it. `--media-dir DIR [--media-upload]` (import) extracts them and can upload them to a storage; `--upload-only` repeats a
+failed upload.
 
 ## Archive
 

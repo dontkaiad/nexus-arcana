@@ -447,6 +447,7 @@ def _media(user_id: str, module: Optional[Dict[str, Any]], refs: List[export_med
         except atelier.AtelierUnavailable:
             raise export_media.cloudinary_client.Unreadable("atelier_unavailable") from None
 
+    cache = os.path.join(cache, hashlib.sha256(user_id.encode()).hexdigest()[:16])   # one owner never prunes another's
     try:
         media = export_media.gather(refs, cache, {"arcana": export_media.fetch_stored, "cats": export_media.fetch_stored,
                                                   "atelier": from_atelier})
@@ -500,8 +501,14 @@ def read_archive(source) -> Tuple[Dict[str, Any], Dict[str, str], str]:
 def extract_media(source: str, directory: str) -> int:
     """Фото архива в папку (mode 600), со сверкой сумм. Строки базы не меняются. → сколько файлов."""
     manifest = read_archive(source)[0]                     # суммы уже сверены
-    wanted = {f["path"] for f in (manifest.get("media") or {}).get("files", [])}
+    entries = (manifest.get("media") or {}).get("files", [])
+    wanted = {f["path"] for f in entries}
     root = os.path.realpath(directory)
+    os.makedirs(root, mode=0o700, exist_ok=True)
+    try:
+        export_media.need_space(root, sum(f["size"] for f in entries))
+    except export_media.NoSpace as e:
+        raise ArchiveImportError(str(e)) from None
     n = 0
     with tarfile.open(source, "r:gz") as tar:
         for m in tar:
