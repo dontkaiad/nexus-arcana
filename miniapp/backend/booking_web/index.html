@@ -42,11 +42,11 @@ button{font:inherit;cursor:pointer}input::placeholder{color:var(--mute);opacity:
 .fig>*{--w:min(100cqw,100cqh / 1.46)}
 .body{position:absolute;left:calc(50% - var(--w) / 2);top:max(0px,100cqh - var(--w) * 1.47);width:var(--w);aspect-ratio:2/3}
 /* alive (booking-sky.js draws her): the pictures under the canvas are kept, not shown */
-/* for a friend she tosses the keys: they lie flat in the palm, fly up turning over once with the keys spread, fall back and settle */
-.bunch{position:absolute;left:3.2%;top:31.5%;width:16.4%;aspect-ratio:1;animation:toss 4.6s infinite}
-.bunch i{position:absolute;inset:0;background:url(/assets/bunch.webp?v=2) 0 0/200% 100%;rotate:5deg;animation:lie 4.6s step-end infinite}
+/* for a friend she tosses the keys: they lie flat in the hollow of the palm, behind its near edge and finger (.palm), fly up turning over once with the keys spread, fall back and settle */
+.palm{position:absolute;left:.781%;top:33.854%;width:22.656%}.bunch{position:absolute;left:5.45%;top:31.85%;width:14.5%;aspect-ratio:1;animation:toss 4.6s infinite}
+.bunch i{position:absolute;inset:0;background:url(/assets/bunch.webp?v=2) 0 0/200% 100%;filter:drop-shadow(0 1px 1px rgba(90,30,20,.55));animation:lie 4.6s step-end infinite}
 .bunch i+i{background-position:100% 0;opacity:0;animation:fly 4.6s linear infinite}
-@keyframes toss{0%,38%{translate:0 0;animation-timing-function:cubic-bezier(.33,0,.67,1)}41%{translate:0 5%;animation-timing-function:cubic-bezier(.22,.61,.36,1)}53%{translate:0 -150%;animation-timing-function:cubic-bezier(.64,0,.78,.39)}65%{translate:0 4%;animation-timing-function:ease-out}68%{translate:0 -5%;animation-timing-function:ease-in}71%,100%{translate:0 0}}
+@keyframes toss{0%,38%{translate:0 0;animation-timing-function:cubic-bezier(.33,0,.67,1)}41%{translate:0 5%;animation-timing-function:cubic-bezier(.22,.61,.36,1)}53%{translate:0 -170%;animation-timing-function:cubic-bezier(.64,0,.78,.39)}65%{translate:0 4%;animation-timing-function:ease-out}68%{translate:0 -5%;animation-timing-function:ease-in}71%,100%{translate:0 0}}
 @keyframes lie{0%{opacity:1}42.5%{opacity:0}64%,100%{opacity:1}}
 @keyframes fly{0%,42.4%{opacity:0;rotate:-90deg}42.5%{opacity:1;rotate:-100deg}63.9%{opacity:1;rotate:-440deg}64%,100%{opacity:0;rotate:-450deg}}
 /* her own eyelids, half down and shut */
@@ -132,13 +132,14 @@ p{margin:0}
 <svg class="spark" aria-hidden="true" viewBox="0 0 64 64" style="position: absolute; left: 16.5%; top: 47.5%; width: 9%"><path fill="#fffaf0" d="M32 2Q33.500 30.500 62 32Q33.500 33.500 32 62Q30.500 33.500 2 32Q30.500 30.500 32 2Z"></path></svg>
 </div>
 <img class="pose off" data-pose="none" data-src="/assets/zarya-none.webp?v=2" alt="">
-<img class="pose off" data-pose="hush" data-src="/assets/zarya-hush.webp?v=3" alt="">
+<img class="pose off" data-pose="hush" data-src="/assets/zarya-hush.webp?v=4" alt="">
 <img class="pose off" data-pose="wink" data-src="/assets/zarya-wink.webp?v=3" alt="">
-<img class="pose off" data-pose="sorry" data-src="/assets/zarya-sorry.webp?v=2" alt="">
-<img class="pose off" data-pose="night" data-src="/assets/zarya-night.webp?v=3" alt="">
+<img class="pose off" data-pose="sorry" data-src="/assets/zarya-sorry.webp?v=3" alt="">
+<img class="pose off" data-pose="night" data-src="/assets/zarya-night.webp?v=4" alt="">
 <div class="pose off" data-pose="friend">
 <img data-src="/assets/zarya-friend.webp?v=2" alt="" style="display:block;width:100%;height:100%">
 <div class="bunch" aria-hidden="true"><i></i><i></i></div>
+<img class="palm" data-src="/assets/palm.webp?v=1" alt="">
 </div>
 <img class="crown" src="/assets/zarya-keys.webp?v=3" alt="" style="position:absolute;inset:0;width:100%;height:100%;opacity:.4;filter:brightness(1.45) saturate(1.15)">
 <i class="lids half" aria-hidden="true"></i><i class="lids blink" aria-hidden="true"></i>
