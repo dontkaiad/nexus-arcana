@@ -522,7 +522,7 @@ class PgRitualsRepo:
     async def find_recent_for_client(
         self,
         client_id: str,
-        user_id: str = "",
+        user_id: str,
         within_days: int = 120,
     ) -> Optional[Ritual]:
         return await asyncio.to_thread(
