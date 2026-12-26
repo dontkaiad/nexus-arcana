@@ -341,6 +341,8 @@ function AppShell() {
           </div>
         ) : (
           <div className={`mid ${inPanel || !day || cards.length || undated.length ? "two" : ""}`}>
+            {/* what is to be done stands by the menu; what can be taken, waits or is open, beside it */}
+            <div className="col">{dayBody}</div>
             {(inPanel || !day || cards.length > 0 || undated.length > 0) && <div className="col">
               {inPanel ? (
                 <section className="glass card panel">
@@ -354,7 +356,6 @@ function AppShell() {
                 </section>
               ) : waiting}
             </div>}
-            <div className="col">{dayBody}</div>
           </div>
         )}
       </div>
