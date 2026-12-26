@@ -14,7 +14,8 @@ import { ArWork } from '../arcana/Work.jsx'
 import { MoonPhasesSheet } from '../sheets/Profile.jsx'
 import { Sheet } from '../ui/primitives.jsx'
 import { plural } from '../helpers.js'
-import { Atelier, Cash, Notes } from './extra.jsx'
+import { Cash, Notes } from './extra.jsx'
+import Atelier from '../atelier/Atelier.jsx'
 import Booking from '../booking/Booking.jsx'
 
 const counted = (one, few, many, empty) => (n) => (n ? `${n} ${plural(n, one, few, many)}` : empty)

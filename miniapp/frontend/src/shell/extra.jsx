@@ -1,4 +1,4 @@
-// Sections that had no screen of their own: notes, the Atelier summary, the cash desk.
+// Sections that had no screen of their own: notes, the cash desk.
 import { useState } from 'react'
 import { load, useData } from '../data/store.js'
 import { Skeleton } from '../ui/primitives.jsx'
@@ -30,23 +30,6 @@ export function Notes() {
         ))}
       </section>
     )}</Loaded>
-  )
-}
-
-export function Atelier() {
-  return (
-    <>
-      <Loaded path="/api/shell/atelier">{(d) => (<>
-        <section className="glass card">
-          {d.available ? <p>Вещей: {d.total}</p> : <p>{d.message}</p>}
-          {d.archived > 0 && <small>В архиве: {d.archived}</small>}
-        </section>
-        <section className="glass card">
-          <p>Уход, образы и гардероб живут в самом Ателье.</p>
-          <a className="btn go" href={d.url || '/atelier.html'}>Открыть Ателье</a>
-        </section>
-      </>)}</Loaded>
-    </>
   )
 }
 

@@ -34,12 +34,12 @@ async def test_a_question_about_a_thing_is_answered(api, fake):
     assert await answer.find_for(OWNER, "какой у меня зонт?") == []
 
 
-def test_appearance_fact_search_summary_card_and_map(api, fake):
+def test_appearance_fact_search_summary_board_and_map(api, fake):
     assert api.add_appearance_fact(OWNER, "figure", "тестовая строка о росте") == {"section": "figure", "label": "Фигура"}
     fake.add_thing("Чёрная футболка")
     assert [f["text"] for f in api.search_appearance(OWNER, "росте")] == ["тестовая строка о росте"]
     assert api.summary(OWNER)["counts"]["total"] == 1
-    assert api.card(OWNER)["total"] == 1
+    assert api.board(OWNER)["total"] == 1
     piece = api.map(OWNER)
     assert piece["available"] and {s["code"]: s["count"] for s in piece["shelves"]}["owned"] == 1
     assert piece["look"] and piece["add"] and "Чёрная" not in str(piece)          # names of shelves and counts, no facts
@@ -124,10 +124,10 @@ def test_the_last_piece_of_the_map_outlives_the_module(api, fake):
 def test_another_user_sees_and_writes_nothing(api, fake):
     fake.add_thing("Чёрная футболка")
     assert api.find_things("someone-else") == [] and api.similar("someone-else", {"name": "футболка"}) == []
-    assert api.card("someone-else")["total"] == 0 and api.search_appearance("someone-else", None) == []
+    assert api.board("someone-else")["items"] == [] and api.search_appearance("someone-else", None) == []
     assert api.map("someone-else")["shelves"] == [] and api.export_extra("someone-else") is None
     assert api.undo_write("someone-else", 1) == {"outcome": "not_found"}
-    for call in (lambda: api.summary("someone-else"), lambda: api.add_appearance_fact("someone-else", "figure", "х"),
+    for call in (lambda: api.summary("someone-else"), lambda: api.board_act("someone-else", {"action": "other"}), lambda: api.add_appearance_fact("someone-else", "figure", "х"),
                  lambda: api.handover(None, "someone-else", "appearance", "х", {})):
         with pytest.raises(AtelierRejected):
             call()
@@ -137,9 +137,9 @@ def test_another_user_sees_and_writes_nothing(api, fake):
 def test_the_link_to_the_page_is_the_public_one(fake):
     inside = ApiAtelier("http://atelier:8000", READ, WRITE, OWNER, transport=fake.transport,
                         public_url="https://atelier.example")
-    assert inside.card(OWNER)["url"] == inside.today(OWNER, date(2026, 1, 5))["url"] == "https://atelier.example/"
+    assert inside.board(OWNER)["url"] == inside.today(OWNER, date(2026, 1, 5))["url"] == "https://atelier.example/"
     plain = ApiAtelier("http://atelier:8000", READ, WRITE, OWNER, transport=fake.transport)
-    assert plain.card(OWNER)["url"] == "http://atelier:8000/"
+    assert plain.board(OWNER)["url"] == "http://atelier:8000/"
 
 
 @pytest.mark.parametrize("down", ["404", "409", "302"])
@@ -225,3 +225,43 @@ def test_a_card_whose_record_she_changed_says_so(api, fake):
     fake.route = lambda path, body: httpx.Response(409, json={"detail": {"code": "written_already"}})
     with pytest.raises(atelier.CardError, match="уже записана"):
         _to_atelier(None, OWNER, "item", "тестовая строка", {"name": "тестовый шампунь", "card": 1})
+
+
+# ── the section of the Mini App ──────────────────────────────────────────────
+
+@pytest.fixture
+def section(api, fake, monkeypatch):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from miniapp.backend.auth import current_user_id
+    from miniapp.backend.routes import shell
+
+    async def owner(tg_id):
+        return OWNER
+    monkeypatch.setattr(shell, "_owner", owner)
+    app = FastAPI()
+    app.include_router(shell.router, prefix="/api")
+    app.dependency_overrides[current_user_id] = lambda: 1
+    return TestClient(app)
+
+
+def test_the_section_shows_the_board_and_a_tap_changes_it_in_the_atelier(section, fake):
+    shampoo = fake.add_thing("тестовый шампунь", type="care", availability="running_low")
+    seen = section.get("/api/shell/atelier").json()
+    assert seen["available"] and seen["attention"][0]["id"] == shampoo["id"] and seen["url"]
+    after = section.post("/api/shell/atelier/act", json={"action": "bought", "item_id": shampoo["id"]})
+    assert after.status_code == 200 and after.json()["attention"] == [] and shampoo["availability"] == "in_stock"
+
+
+def test_a_look_changed_on_the_other_screen_and_a_bad_tap(section, fake):
+    assert section.post("/api/shell/atelier/act", json={"action": "wear", "look_id": 2, "shown": [1]}).status_code == 409
+    assert section.post("/api/shell/atelier/act", json={"action": "burn"}).status_code == 422
+
+
+@pytest.mark.parametrize("down", ["refused", "slow", "503"])
+def test_a_silent_atelier_is_not_an_empty_wardrobe(section, fake, down):
+    fake.down = down
+    seen = section.get("/api/shell/atelier").json()
+    assert seen["available"] is False and "items" not in seen
+    assert section.post("/api/shell/atelier/act", json={"action": "other"}).status_code == 503
+    assert fake.calls.count("/board/act") == 1                       # a tap is never repeated by itself

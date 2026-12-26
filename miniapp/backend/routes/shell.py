@@ -8,9 +8,10 @@ import asyncio
 import logging
 import re
 from datetime import date, datetime, timedelta, timezone
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Literal, Optional
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, Field
 
 from arcana.repos.pg_clients_repo import PgClientsRepo
 from arcana.repos.pg_grimoire_repo import PgGrimoireRepo
@@ -420,10 +421,32 @@ async def get_notes(tg_id: int = Depends(current_user_id)) -> Dict[str, Any]:
 
 @router.get("/shell/atelier")
 async def shell_atelier(tg_id: int = Depends(current_user_id)) -> Dict[str, Any]:
-    """The Atelier section of the Mini App: a count and the way there."""
+    """The Atelier section of the Mini App: the look of the day, what asks for attention, the wardrobe. Nothing is kept here."""
     user_id = await _owner(tg_id)
     try:
-        card = await asyncio.to_thread(atelier.gateway().card, user_id)
+        board = await asyncio.to_thread(atelier.gateway().board, user_id)
     except atelier.AtelierError:
         return {"available": False, "message": atelier.CANNOT_LOOK}
-    return {"available": True, **card}
+    return {"available": True, **board}
+
+
+class AtelierTap(BaseModel):
+    action: Literal["other", "occasion", "swap", "wear", "bought", "back"]
+    item_id: Optional[int] = Field(default=None, ge=1)
+    scenario: Optional[str] = Field(default=None, max_length=60)
+    key: Optional[str] = Field(default=None, max_length=20)
+    look_id: Optional[int] = Field(default=None, ge=1)
+    shown: Optional[List[int]] = Field(default=None, max_length=60)
+
+
+@router.post("/shell/atelier/act")
+async def shell_atelier_act(body: AtelierTap, tg_id: int = Depends(current_user_id)) -> Dict[str, Any]:
+    """One tap → the section as it is now. 409: the look was changed on the other screen; 503: the Atelier is silent."""
+    user_id = await _owner(tg_id)
+    try:
+        board = await asyncio.to_thread(atelier.gateway().board_act, user_id, body.model_dump(exclude_none=True))
+    except atelier.AtelierUnavailable:
+        raise HTTPException(status_code=503, detail=atelier.CANNOT_LOOK)
+    except atelier.AtelierRejected as e:
+        raise HTTPException(status_code=409 if e.code == "changed" else 422, detail=e.code)
+    return {"available": True, **board}

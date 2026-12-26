@@ -16,8 +16,9 @@ BODIES = {                                       # route → the keys it accepts
     "/appearance/fact": {"section", "fact", "trust"}, "/wardrobe/write/profile": {"section", "text", "add", "remove", "once"},
     "/wardrobe/write/item": {"name", "type", "care_notes", "once"}, "/wardrobe/write/routine": {"name", "steps", "notes", "once"},
     "/wardrobe/write/undo": {"undo_id"}, "/today": {"day"}, "/today/act": {"item_id", "step_id", "action", "day", "key"},
+    "/board/act": {"action", "item_id", "scenario", "key", "look_id", "shown"},
 }
-READS = {"/things", "/similar", "/appearance/search", "/summary", "/map", "/export", "/today"}
+READS = {"/things", "/similar", "/appearance/search", "/summary", "/map", "/export", "/today", "/board"}
 LABELS = {"color_type": "Цветотип", "figure": "Фигура", "wear_rules": "Правила ношения", "palette": "Палитра"}
 
 
@@ -102,6 +103,14 @@ class FakeAtelier:
                         "look": [{"code": c, "title": t} for c, t in map_piece.LOOK],
                         "add": [{"code": c, "title": t} for c, t in map_piece.ADD],
                         "shelves": [{"code": "owned", "title": "вещи", "count": len(self.items)}]})
+        if path == "/board":
+            return _ok(self.board())
+        if path == "/board/act":
+            if body["action"] == "wear" and body.get("look_id") != 1:
+                return _no(409, "changed")
+            if body["action"] == "bought":
+                next(i for i in self.items if i["id"] == body["item_id"])["availability"] = "in_stock"
+            return _ok(self.board())
         if path == "/export":
             return _ok({"module": "atelier", "tables": {"obraz_items": self.items}})
         if path == "/today":
@@ -136,6 +145,12 @@ class FakeAtelier:
             take_back()
             return _ok({"status": "undone", "id": None})
         return _no(404, "not_found")
+
+    def board(self) -> dict:
+        low = [i for i in self.items if i["availability"] == "running_low"]
+        return {"version": "1", "look": {"look": {"id": 1, "title": "Город"}, "lines": []}, "total": len(self.items),
+                "attention": [{"id": i["id"], "name": i["name"], "act": "bought"} for i in low],
+                "items": [{"id": i["id"], "name": i["name"]} for i in self.items]}
 
     def _add_lines(self, section: str, lines: list) -> list:
         kept = self.profile.setdefault(section, [])

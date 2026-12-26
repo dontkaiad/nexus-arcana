@@ -48,8 +48,9 @@ class AtelierGateway:
         """Things that look like `item` ({name, type, color}): {id, name, state}."""
         raise NotImplementedError
 
-    def card(self, user_id: str) -> Dict[str, Any]:
-        """The Atelier section of the Mini App: {total, archived, url}."""
+    def board(self, user_id: str) -> Dict[str, Any]:
+        """The Atelier section of the Mini App (heylark-atelier ADR-0066): {url, look, attention, total, items}, every part as
+        the Atelier gives it; for anyone but its owner an empty one."""
         raise NotImplementedError
 
     def summary(self, user_id: str) -> Dict[str, Any]:
@@ -100,6 +101,10 @@ class AtelierGateway:
         raise NotImplementedError
 
     def revert_handover(self, conn, user_id: str, state: Dict[str, Any]) -> None:
+        raise NotImplementedError
+
+    def board_act(self, user_id: str, body: Dict[str, Any]) -> Dict[str, Any]:
+        """One tap on the board (other | occasion | swap | wear | bought | back) → the board as it is now."""
         raise NotImplementedError
 
     def today_act(self, user_id: str, *, item_id: str, step_id: str, action: str, day: date, key: str,

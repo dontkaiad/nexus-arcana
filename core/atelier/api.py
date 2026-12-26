@@ -24,6 +24,7 @@ logger = logging.getLogger("atelier.api")
 
 PREFIX = "/api/module/v1"
 READ_TIMEOUT, WRITE_TIMEOUT, FILE_TIMEOUT, EXPORT_TIMEOUT = 3.0, 8.0, 30.0, 60.0
+BOARD_TIMEOUT = 8.0                    # it asks for the weather on the way
 
 
 def _steps(steps: Any, name: str) -> List[Dict[str, Any]]:
@@ -101,11 +102,14 @@ class ApiAtelier(AtelierGateway):
         body = {k: item.get(k) for k in ("name", "type", "color")}
         return self._request("POST", "/similar", json=body)["similar"]
 
-    def card(self, user_id: str) -> Dict[str, Any]:
+    def board(self, user_id: str) -> Dict[str, Any]:
         if not self._mine(user_id):
-            return {"total": 0, "archived": 0, "url": self.page}
-        counts = self._request("GET", "/summary")["counts"]
-        return {"total": counts["total"], "archived": counts["archived"], "url": self.page}
+            return {"url": self.page, "look": None, "attention": [], "total": 0, "items": []}
+        return {**self._request("GET", "/board", timeout=BOARD_TIMEOUT), "url": self.page}
+
+    def board_act(self, user_id: str, body: Dict[str, Any]) -> Dict[str, Any]:
+        self._must_be_mine(user_id)
+        return {**self._request("POST", "/board/act", write=True, json=body), "url": self.page}
 
     def summary(self, user_id: str) -> Dict[str, Any]:
         self._must_be_mine(user_id)

@@ -13,6 +13,9 @@ Things and wishlist, style profile, routines and their history, looks.
 - Not in this repository and not in its database: the data and the screens are the service `dontkaiad/heylark-atelier`.
 - Nexus asks its module API: `core/atelier/__init__.py:gateway`, `core/atelier/api.py`. The Atelier asks Nexus:
   `miniapp/backend/routes/modules_atelier.py`.
+- The section «Ателье» of the Mini App (`miniapp/frontend/src/atelier/`, `miniapp/backend/routes/shell.py:shell_atelier`) shows
+  the look of the day, the care, what asks for attention and the wardrobe. It keeps nothing: every tap goes to the Atelier.
+  Daily use is here; adding and sorting things, looks, measurements, the plan and guides are on the Atelier's own page.
 - Stays in Nexus: the appearance word rules (`core/atelier/appearance.py`), «какой у меня X» (`core/atelier/answer.py`),
   photo recognition (`core/atelier/recognize.py`).
 - Hosts, server paths and how to log in are in the private file of the owner's machine, not here.
@@ -26,6 +29,7 @@ Things and wishlist, style profile, routines and their history, looks.
 
 - A silent Atelier is «cannot look now», never «there is nothing».
 - `ATELIER_API_URL` is the address inside docker; `ATELIER_PUBLIC_URL` is the link a person opens.
+- The look of the day is chosen by the Atelier and is the same on both screens: no rules about clothes in Nexus.
 - `/atelier.html` here is only a redirect to the Atelier.
 
 ## Full spec (only to change the model)
