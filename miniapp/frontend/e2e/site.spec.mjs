@@ -27,8 +27,8 @@ function slots(ctx) {
 const booked = (token, context, start, note, status = 'confirmed', more = {}) => ({ id: 1, token, status, context, note, hours: 1, kind: '',
   start: new Date(start).toISOString(), end: new Date(new Date(start).getTime() + 3600e3).toISOString(), requester_name: 'Тучка', ...more })
 
-async function open(page, { role = 'guest', tg = null, mine = [], rules = {}, keys = [], motion = false, sky = false, types = ['Расклад', 'Ритуал', 'Чистка', 'Другое'] } = {}) {
-  await page.clock.setFixedTime(NOW)
+async function open(page, { role = 'guest', tg = null, mine = [], rules = {}, keys = [], now = NOW, motion = false, sky = false, types = ['Расклад', 'Ритуал', 'Чистка', 'Другое'] } = {}) {
+  await page.clock.setFixedTime(now)
   if (motion) await page.emulateMedia({ reducedMotion: 'no-preference' })
   const db = { mine: structuredClone(mine), role, out: false }
   const sent = []
@@ -479,4 +479,23 @@ test('a guest who comes back later is told that Kai called it off; a lost sign-i
   await lookAgain(page)
   await page.waitForTimeout(300)
   await expect(page.locator('#topic')).toHaveValue('Кофе')
+})
+
+test('deep in the night she is nearly asleep under a dark sky; the first choice wakes her and brings the day', async ({ page }) => {
+  // her clock is the visitor's: the hour is counted in the browser's own time zone
+  const zone = await page.evaluate(() => new Date('2026-12-25T00:00:00Z').getTimezoneOffset())
+  const at = (hour) => new Date(Date.UTC(2026, 11, 25, hour, 30) + zone * 60e3)
+  await open(page, { role: 'friend', tg: 555001, now: at(3) })
+  await expect(posed(page)).toHaveAttribute('data-pose', 'night')
+  await expect(say(page)).toContainText('Ночь на дворе')
+  await expect(page.locator('#root')).toHaveClass(/pm/)
+  await january(page)
+  await expect(posed(page)).toHaveAttribute('data-pose', 'base')
+  await expect(page.locator('#root')).toHaveClass(/am/)
+  await page.unrouteAll({ behavior: 'ignoreErrors' })
+  await open(page, { role: 'friend', tg: 555001, now: at(3), mine: [booked('a', 'friends', '2027-01-09T15:00:00+03:00', 'Кофе')] })
+  await expect(posed(page)).toHaveAttribute('data-pose', 'give')
+  await page.unrouteAll({ behavior: 'ignoreErrors' })
+  await open(page, { role: 'friend', tg: 555001, now: at(7) })
+  await expect(posed(page)).toHaveAttribute('data-pose', 'base')
 })
