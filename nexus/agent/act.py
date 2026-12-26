@@ -268,7 +268,7 @@ async def _take_back(user_id: str, kind: str, ref: str) -> int:
 async def undo(user_id: str, thought_id: int) -> Tuple[List[str], List[str]]:
     """Takes back everything written from the thought, once. → (taken back, stayed with the reason)."""
     done, stayed = [], []
-    for w in await agent_repo.take_writes(user_id, thought_id):
+    for w in reversed(await agent_repo.take_writes(user_id, thought_id)):      # newest first: a later write rests on an earlier
         try:
             kept = await _take_back(user_id, w["kind"], w["ref"])
             done.append(w["label"])
@@ -278,4 +278,4 @@ async def undo(user_id: str, thought_id: int) -> Tuple[List[str], List[str]]:
             logger.warning("agent undo %s failed (%s)", w["kind"], type(e).__name__)
             await agent_repo.put_back(user_id, w["id"])
             stayed.append(f"{w['label']}: {e if isinstance(e, Stays) else 'не получилось'}")
-    return done, stayed
+    return done[::-1], stayed[::-1]                                             # in the order they were written

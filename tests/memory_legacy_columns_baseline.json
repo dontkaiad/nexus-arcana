@@ -232,7 +232,7 @@
   "last_mention_date": 1,
   "mention_count": 1,
   "person_id": 11,
-  "review_status": 21,
+  "review_status": 18,
   "scope": 5
  },
  "core/repos/pg_memory_cleanup_repo.py": {
