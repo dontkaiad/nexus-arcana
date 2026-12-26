@@ -50,12 +50,8 @@ class _NexusReminderAdapter(tasks.ReminderAdapter):
     async def snooze(self, task_id: str, title: str, wall: str, *, tg_id: int, chat_id: int,
                      tz_offset: int) -> str:
         await tasks.delete_task_reminder(task_id)
-        shifted = await tasks._reschedule_reminder_with_deadline(chat_id, task_id, title, wall, tz_offset)
-        if shifted is None:
-            await tasks._schedule_reminder(chat_id, title, wall, task_id, tz_offset)
-            await tasks._update_notion_on_reschedule(task_id, wall, tz_offset)
-            return ""
-        return shifted
+        res, shifted = await tasks._postpone_reminder(chat_id, task_id, title, wall, tg_id, tz_offset)
+        return shifted if res.ok else tasks.move_refusal(res)
 
     async def move(self, item: tasks.ReminderItem, reminder_wall: Optional[str], deadline_wall: Optional[str],
                    tz_offset: int) -> None:

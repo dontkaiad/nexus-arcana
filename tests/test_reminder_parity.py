@@ -184,9 +184,9 @@ class NexusHarness(_Harness):
             (pgt.PgTasksRepo, "active_with_future_deadline_no_reminder",
              wrap(self._future_deadline_no_reminder)),
             (pgt.PgTasksRepo, "clear_reminder", AsyncMock(side_effect=lambda tid: self._clear(tid))),
-            (trepo.TasksRepo, "retrieve_page", AsyncMock(side_effect=retrieve)),
-            (trepo.TasksRepo, "set_in_progress", AsyncMock()),
-            (trepo.TasksRepo, "set_props", AsyncMock(side_effect=set_props)),
+            (pgt.PgTasksRepo, "retrieve_page", AsyncMock(side_effect=retrieve)),
+            (pgt.PgTasksRepo, "set_in_progress", AsyncMock()),
+            (pgt.PgTasksRepo, "set_props", AsyncMock(side_effect=set_props)),
         ]:
             stack.enter_context(patch.object(target, attr, val))
         self._write_props = set_props

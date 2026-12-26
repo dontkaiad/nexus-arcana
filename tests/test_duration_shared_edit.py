@@ -14,9 +14,13 @@ import json
 from unittest.mock import AsyncMock, patch
 
 import pytest
+from core.repos.pg_tasks_repo import Task
 
 import core.classifier as clf
 from nexus.handlers import tasks_edit
+from deeds_stub import actions_over_bot_repo  # noqa: F401
+
+pytestmark = pytest.mark.usefixtures("actions_over_bot_repo")
 
 
 @pytest.mark.parametrize("text", [
@@ -110,16 +114,16 @@ async def test_apply_edit_reminder_writes_with_tz_suffix_not_bare_utc():
     msg.answer = AsyncMock()
     msg.from_user = MagicMock(id=1)
 
-    with patch.object(tasks._repo, "retrieve_page", AsyncMock(return_value=None)), \
+    with patch.object(tasks._repo, "retrieve_page", AsyncMock(return_value=Task(id="102", title="забрать загран"))), \
          patch.object(tasks._repo, "set_props", AsyncMock(side_effect=capture)), \
-         patch.object(tasks, "_human_date_to_iso", AsyncMock(return_value="2026-09-21T20:00")), \
+         patch.object(tasks, "_human_date_to_iso", AsyncMock(return_value="2030-09-21T20:00")), \
          patch.object(tasks, "_get_user_tz", AsyncMock(return_value=3)), \
          patch.object(pg_tasks_repo, "_ensure_lookups", MagicMock()):
         await tasks_edit._apply_edit(msg, "task", "102", "забрать загран", "reminder", "21 сентября в 20:00")
 
     assert len(calls) == 1
     pid, props = calls[0]
-    assert props["Напоминание"]["date"]["start"] == "2026-09-21T20:00+03:00"
+    assert props["Напоминание"]["date"]["start"] == "2030-09-21T20:00+03:00"
 
 
 @pytest.mark.asyncio

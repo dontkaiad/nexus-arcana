@@ -24,10 +24,9 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from core.classifier import _haiku_task_category
 from core import mcp_tasks as rules
-from core import task_create
+from core import deeds, task_create
 from core.bot_notify import notify_log_group
 from core.config import config
-from core.props import _date
 from core.user_manager import get_user_id
 from miniapp.backend._helpers import today_user_tz
 from miniapp.backend.auth import current_user_id
@@ -38,7 +37,7 @@ from core.repos.pg_tasks_repo import PgTasksRepo
 logger = logging.getLogger("miniapp.mcp_tasks")
 
 router = APIRouter()
-_repo = PgTasksRepo()
+_repo = deeds._repo
 _schedule = task_create.schedule          # the same scheduling as the agent's
 _create_limiter = rules.DailyLimiter(rules.CREATE_LIMIT_PER_DAY)
 _reschedule_limiter = rules.DailyLimiter(rules.RESCHEDULE_LIMIT_PER_DAY)
@@ -236,33 +235,26 @@ async def mcp_reschedule_task(
         rem_new = rules.parse_reminder(body.reminder)
         if rem_new is not None:
             rules.check_reminder(rem_new, d, hhmm, now_local, must_be_future=True)
-            rem_final = rem_new
-        else:
-            rem_final = _local_naive(task.reminder, tz_offset)
-            if rem_final is not None:                              # прежнее напоминание не должно оказаться позже нового срока
-                rules.check_reminder(rem_final, d, hhmm, now_local, must_be_future=False)
     except rules.McpTaskError as e:
         raise _http(e)
 
-    deadline_iso = _aware(datetime(d.year, d.month, d.day, int(hhmm[:2]), int(hhmm[3:])), tz_offset) if hhmm else d.isoformat()
-    props: dict = {"Дедлайн": _date(deadline_iso)}
-    if rem_new is not None:
-        props["Напоминание"] = _date(_aware(rem_new, tz_offset))
-
     _limited(_reschedule_limiter, "reschedules")
     try:
-        await _repo.set_props(task_id, props)
+        from core.deeds import move, moving
+        from miniapp.backend.routes.writes import _register_deed_ports
+        _register_deed_ports()
+        res = await move(task_id, user_id=user_id, tg_id=tg_id, tz_offset=tz_offset, meeting=moving.MEETING_KEEP,
+                         deadline=f"{d.isoformat()}T{hhmm}" if hhmm else d.isoformat(),
+                         reminder=rem_new.strftime("%Y-%m-%dT%H:%M") if rem_new is not None else None)
+        if not res.ok:
+            raise RuntimeError(res.outcome)
     except Exception:
         _reschedule_limiter.release()
         raise HTTPException(status_code=500, detail={"code": "update_failed", "message": "failed to update the task"})
 
-    future_rem = rem_final if (rem_final is not None and rem_final > now_local) else None
-    deadline_local = f"{d.isoformat()}T{hhmm}" if hhmm else f"{d.isoformat()}T09:00"
-    await _schedule(tg_id, task.title, task_id, tz_offset,
-                    reminder_local=future_rem.strftime("%Y-%m-%dT%H:%M") if future_rem else None,
-                    deadline_local=deadline_local, duration_min=task.duration_min)
-    new = {"deadline": d.isoformat(), "deadline_time": hhmm,
-           "reminder": rem_final.strftime("%Y-%m-%dT%H:%M") if rem_final else None}
+    new = {"deadline": d.isoformat(), "deadline_time": hhmm, "reminder": res.reminder or None}
+    if res.reminder_dropped:
+        new["reminder_dropped"] = True      # it would have landed in the past
     await _alert(rules.alert_rescheduled(task_id, task.title,
                                           (old["deadline"], old["deadline_time"]), (new["deadline"], new["deadline_time"])))
     conflicts = await _find_conflicts(user_id, tz_offset, d, hhmm, task.duration_min)

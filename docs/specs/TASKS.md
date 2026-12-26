@@ -130,6 +130,23 @@ extracts/normalizes them — a leftover of the Notion-era interface.
   columns. A timezone change keeps the moment of one-off tasks and re-reads
   recurring ones by the local clock (`core/tz_change.py`, see
   [TIMEZONE.md](TIMEZONE.md)); "⏳ Отложить" reschedules a single task.
+- **move** — `core/deeds.move` (ADR-0079), the one way a user changes a date:
+  the words and the reply in the bot, «⏳ Отложить», the Mini App postpone and
+  edit, MCP, a booking moved by the friend or the admin. A date with no time
+  keeps the task's time of day. A moved deadline takes the reminder by the same
+  delta unless one is given; if that lands in the past it is not set, and said.
+  A given reminder in the past is refused. Postponing a reminder (snooze, the
+  answer to «когда напомнить?», a reply to the reminder, «напомни …») takes the
+  deadline along; editing the reminder field does not. A task with a standing
+  meeting (or one that could not be looked up) is the exception: only the
+  reminder moves, the deadline and the meeting stay, nothing goes to the friend,
+  and the answer names the meeting's time and says if the reminder is after it.
+  The meeting moves only when the task itself is moved: a deadline in the bot, a
+  date in the app. A linked meeting: the bot moves it and tells the
+  friend; the app asks first (409 `meeting`, resent with `meeting: true`) and
+  refuses a taken slot; MCP refuses such a task. Jobs are set again: the
+  reminder, else the deadline ping. The scheduler's own moves (quiet hours, an
+  unanswered cycle, a time-zone change) are not this action.
 - **recurring** — `repeat_time` (free text, parsed by
   `tasks._parse_repeat_time`) drives the next-run time and interval; the
   `repeat` code drives the period. Reminders advance per cycle rather than

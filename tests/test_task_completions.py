@@ -190,18 +190,3 @@ async def test_miniapp_done_oneoff_records_exactly_one_row():
     res = await _call_task_done(tid)
     assert res["status"] == "Done"
     assert _rows(tid) == [("7000001", "miniapp")]                          # не два: журнал пишет set_status, явный вызов пропущен
-
-
-def test_facade_exposes_record_completion_like_pg_repo():
-    """Бот ходит через фасад TasksRepo, Mini App — через PgTasksRepo: метод должен быть у обоих (иначе вызов тихо падает в except)."""
-    import inspect
-    from nexus.repos.tasks_repo import TasksRepo
-    assert inspect.signature(TasksRepo.record_completion) == inspect.signature(PgTasksRepo.record_completion)
-
-
-@pytest.mark.asyncio
-async def test_facade_writes_through_to_journal():
-    from nexus.repos.tasks_repo import TasksRepo
-    tid = _mk_task()
-    assert await TasksRepo().record_completion(str(tid), done_by="7000001", source="bot") is True
-    assert _rows(tid) == [("7000001", "bot")]

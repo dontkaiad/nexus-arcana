@@ -19,10 +19,23 @@ class Jobs(Protocol):
 # (note, user_id, tg_id) → (description, amount, category, finance_id) or None when the note has no money
 Spend = Callable[[str, str, int], Awaitable[Optional[Tuple[str, float, str, Any]]]]
 
+# (booking, old start, new start): tell the friend; returns a warning line when it could not
+MeetingMoved = Callable[[Any, Any, Any], Awaitable[Optional[str]]]
+
+# tg_id → the owner's time zone offset
+Zone = Callable[[int], Awaitable[int]]
+
+# finance_id → the expense of a taken back «done» is removed
+Unspend = Callable[[str], Awaitable[None]]
+
 jobs: Optional[Jobs] = None
+unspend: Optional[Unspend] = None
+tz: Optional[Zone] = None
 spend: Optional[Spend] = None
+meeting_moved: Optional[MeetingMoved] = None
 
 
-def register(*, jobs_port: Jobs, spend_port: Spend) -> None:
-    global jobs, spend
-    jobs, spend = jobs_port, spend_port
+def register(*, jobs_port: Jobs, spend_port: Spend, meeting_port: Optional[MeetingMoved] = None,
+             tz_port: Optional[Zone] = None, unspend_port: Optional[Unspend] = None) -> None:
+    global jobs, spend, meeting_moved, tz, unspend
+    jobs, spend, meeting_moved, tz, unspend = jobs_port, spend_port, meeting_port, tz_port, unspend_port
