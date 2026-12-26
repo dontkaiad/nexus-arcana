@@ -431,7 +431,7 @@ test('the page cannot be pulled past its edge; the crown glows in every pose', a
   expect(await page.evaluate(() => scrollY)).toBe(0)
   const spare = await page.evaluate(() => document.documentElement.scrollHeight - innerHeight)
   if (info.project.name === 'computer') expect(spare).toBeLessThanOrEqual(0)
-  await expect(page.locator('.crown')).toHaveAttribute('src', /zarya-keys/)
+  await expect(page.locator('.crown')).toHaveAttribute('src', /zarya-friend/)
   await open(page, { role: 'friend', tg: 555001, motion: true, mine: [booked('a', 'friends', '2027-01-09T15:00:00+03:00', 'Кофе')] })
   await expect(page.locator('[data-pose=give]')).not.toHaveClass(/off/)
   await expect(page.locator('.crown')).toHaveAttribute('src', /zarya-give/)
@@ -497,7 +497,7 @@ test('deep in the night she is nearly asleep under a dark sky; the first choice 
   await expect(posed(page)).toHaveAttribute('data-pose', 'give')
   await page.unrouteAll({ behavior: 'ignoreErrors' })
   await open(page, { role: 'friend', tg: 555001, now: at(7) })
-  await expect(posed(page)).toHaveAttribute('data-pose', 'base')
+  await expect(posed(page)).toHaveAttribute('data-pose', 'friend')
 })
 
 test('banter is for a friend who comes for a meeting; in «Практика» and with a stranger she is calm', async ({ page }) => {
@@ -525,4 +525,19 @@ test('the third look at one day is noticed; one key back and another taken too',
   await january(page)
   for (const d of [9, 14, 9, 14, 9]) await dayOf(page, d).click()
   await expect(say(page)).toContainText('Третий раз смотришь')
+})
+
+test('a friend is met with a toss of the keys until the first choice; a stranger is not', async ({ page }) => {
+  await open(page, { role: 'friend', tg: 555001, motion: true })
+  await expect(posed(page)).toHaveAttribute('data-pose', 'friend')
+  expect(await page.locator('.bunch').evaluate((el) => el.getAnimations().map((a) => a.animationName).sort())).toEqual(['toss', 'turn'])
+  await button(page, 'Практика').click()
+  await expect(posed(page)).toHaveAttribute('data-pose', 'base')
+  await button(page, 'Встреча').click()
+  await expect(posed(page)).toHaveAttribute('data-pose', 'friend')
+  await january(page)
+  await expect(posed(page)).toHaveAttribute('data-pose', 'base')
+  await page.unrouteAll({ behavior: 'ignoreErrors' })
+  await open(page)
+  await expect(posed(page)).toHaveAttribute('data-pose', 'base')
 })
