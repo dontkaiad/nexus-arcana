@@ -319,6 +319,8 @@ def sort_keyboard(n: int, *, later: bool = False) -> InlineKeyboardMarkup:
 
 async def _offer(msg, user_id: str) -> None:
     """The model answers again: what was kept without it is offered, once."""
+    if llm_fallback.claude_down():          # written by the backup: some of what waits still needs Claude
+        return
     n = await agent_repo.offer_waiting(user_id)
     if n:
         await msg.answer(f"Модель снова работает. Разобрать {_thoughts(n)}, что ждали?",

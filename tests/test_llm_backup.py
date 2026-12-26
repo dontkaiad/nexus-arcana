@@ -374,3 +374,14 @@ async def test_another_model_working_does_not_end_the_backup(two):
         await ask()
     await cc.ask_claude("слова", role="classify")
     assert llm_fallback.claude_down() and len(two.alerts) == 1
+
+
+async def test_nothing_is_offered_as_back_while_claude_is_down(two, world):  # noqa: F811
+    two.claude.side_effect = NO_MONEY
+    two.openai.side_effect = [openai_says(calls=[("leave_to_old", {})]),
+                              openai_says(calls=[("add_task", {"title": "Полить фикус", "when_words": None,
+                                                              "remind_words": None})]),
+                              openai_says(content="🏠 Жильё", finish="stop")]
+    await world.say("мысль про балкон")
+    await world.say("полить фикус")
+    assert not any("снова работает" in t for t in world.texts())
