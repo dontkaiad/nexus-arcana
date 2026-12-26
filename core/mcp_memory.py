@@ -300,8 +300,22 @@ async def remember(user_id: str, *, fact: str, about: str, person_id: Optional[i
         if plan.ask and proposal:
             extra.update(proposal_id=proposal, old_fact=plan.old_text)
     saved = "pending" if res["status"] == "pending" else "saved"        # review_status confirmed → saved
+    where = await asyncio.to_thread(_where, user_id, res["memory_id"])  # the agent sees where it went (#638)
+    if where:
+        extra.update(section=where[0], section_name=where[1])
     return {"id": res["memory_id"], "undo_id": res["write_id"], "status": saved, "about": target.label,
             "category": cat, "updated": res["updated"], "fact": fact, **extra, **({"skipped": skipped} if skipped else {})}
+
+
+def _where(user_id: str, memory_id: int):
+    """The section of the written row; a failed read never fails a write."""
+    try:
+        from core.repos import pg_memory_taxonomy_repo
+        return pg_memory_taxonomy_repo.section_of(user_id, int(memory_id))
+    except Exception as e:  # noqa: BLE001
+        import logging
+        logging.getLogger("core.mcp_memory").warning("mcp memory section not read (%s)", type(e).__name__)
+        return None
 
 
 def public(result: Dict[str, Any]) -> Dict[str, Any]:

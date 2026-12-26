@@ -22,6 +22,39 @@ _FOOD = re.compile(
 _FEARS = re.compile(r"\bбо(?:ится|юсь|ятся)\b", re.I)
 _HEALTH = re.compile("|".join([dict(_RULES)["🏥 Здоровье"], _PSYCH.pattern]), re.I)
 
+# A rule for whoever talks or works with the owner (#638): an agent reads the «Общение» topic before answering and never
+# looks into «Работа». That topic goes to every agent unasked, so a fact counts only when it OPENS as an instruction to the
+# listener: a story about another person, a quote or a habit of hers must stay where it was.
+_OPEN = r"^\W*(?:пожалуйста,?\s+)?"
+_NEG = r"(?:(?:никогда\s+)?не\s+(?:(?:надо|нужно)\s+)?|никогда\s+)"
+_ORDERS = (r"(?:отвечай|отвлекай|спрашивай|зови|обращайся|перебивай|торопи|беспокой|д[её]ргай|чини|сливай|называй|хвали|"
+           r"пиши|говори|предлагай|присылай|объясняй)(?:те)?")
+_QUIET = r"(?:отвлекать|беспокоить|д[её]ргать|перебивать|торопить)"           # negated, they need no «меня»
+_SAYING = r"(?:спрашивать|обращаться|звать|писать|присылать|предлагать|объяснять|отвечать|называть|хвалить|говорить)"
+_RULE = (
+    re.compile(_OPEN + r"(?:как\s+(?:(?:надо|нужно)\s+)?)?(?:общаться|говорить|разговаривать|работать|переписываться|"
+                       r"обращаться)\s+(?:со мной|ко мне)\b", re.I),
+    re.compile(_OPEN + r"(?:как\s+)?со мной в работе\b", re.I),
+    re.compile(_OPEN + rf"(?:{_NEG})?{_ORDERS}(?!\w)", re.I),
+    re.compile(_OPEN + rf"{_NEG}(?:меня\s+)?{_QUIET}\b", re.I),
+    re.compile(_OPEN + rf"(?:{_NEG})?(?:{_SAYING}|{_QUIET})\s+(?:меня|мне)\b", re.I),
+    re.compile(_OPEN + rf"{_NEG}(?:меня|мне)\s+(?:{_SAYING}|{_QUIET})\b", re.I),
+    re.compile(_OPEN + r"(?:агент(?:ы|ам)?\s+(?:не\s+)?(?:должн\w*|нужно|надо)|для агентов)\b", re.I),
+    re.compile(r"\b(?:чини|сливай)(?:те)?\b[^.!?]{0,20}\bсам(?:а|и|остоятельно)?\b", re.I),
+    re.compile(_OPEN + r"(?:найденн\w+\s+)?(?:баг|ошибк)\w*\b[^.!?]{0,60}\bчинить\b[^.!?]{0,30}\bсам", re.I),
+)
+_PROHIBITION = re.compile(_OPEN + r"(?:(?:меня|мне)\s+)?(?:никогда\s+)?не\s", re.I)
+# somebody else's words are not her rule
+_REPORTED = re.compile(r"\b(?:просил|сказал|говорил|велел|пишет|написал)(?:а|и)?\b[^.!?:]{0,30}:", re.I)
+
+
+def behaviour_rule(fact: str) -> str:
+    """The section of «Общение» for a rule about how to treat the owner; empty — it is not one."""
+    if _REPORTED.search(fact) or not any(p.search(fact) for p in _RULE):
+        return ""
+    return "communication.never" if _PROHIBITION.search(fact) else "communication.work_with"
+
+
 _CATS_GENERAL = "cats_general.general"
 _PERSON_KEY = re.compile(r"^person_\d+_([a-z]+)_[0-9a-f]{8}$")
 _CAT_KEY = re.compile(r"^cat_\d+_([a-z]+)_[0-9a-f]{8}$")
@@ -41,6 +74,8 @@ def _by_code(kind: str, fact: str) -> str:
     if kind == SELF:
         if allergy:
             return "food.allergies" if food else "health.allergies"
+        if behaviour_rule(fact):
+            return behaviour_rule(fact)
         if refuses:
             return "food.dislikes"
         if food and said in (LIKES, DISLIKES):
