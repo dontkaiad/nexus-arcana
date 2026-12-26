@@ -1,5 +1,5 @@
 """miniapp/backend/mcp_lists_auth.py — the inventory in Nexus Lists for kai-mcp (ADR-0061, by the pattern of
-mcp_obraz_write_auth).
+mcp_memory_write_auth).
 
 kai-mcp calls the `POST /api/mcp/lists/…` routes with `Authorization: Bearer <MCP_LISTS_TOKEN>`. The gate
 `mcp_lists_gate` is attached ONLY to those routes. Bearer is REQUIRED: initData or a cookie never opens them.
@@ -32,9 +32,7 @@ def _enabled() -> bool:
                 config.cats_read_token or "", config.sitter_lists_token or "", config.care_write_token or "",
                 config.care_period_token or "", config.cats_write_token or "", config.booking_service_token or "",
                 config.mcp_read_token or "", config.mcp_write_token or "", config.mcp_practice_token or "",
-                config.mcp_memory_read_token or "", config.mcp_memory_write_token or "", config.mcp_obraz_read_token or "",
-                config.mcp_notes_token or "", config.mcp_obraz_write_token or "",
-            }
+                config.mcp_memory_read_token or "", config.mcp_memory_write_token or "",                 config.mcp_notes_token or "",             }
             and bool(config.mcp_lists_owner_tg_id)
             and config.mcp_lists_owner_tg_id in config.allowed_ids)
 

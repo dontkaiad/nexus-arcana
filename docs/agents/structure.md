@@ -7,10 +7,9 @@ Part of [AGENTS.md](../../AGENTS.md): the rules that hold for every change are t
 - Every domain is on PostgreSQL (SQLAlchemy Core + Alembic). The owner key is `user_id` in every table; several telegram
   accounts of the same owner map to one `user_id`.
 - Production is a VPS; deploy is automatic after a green CI (see [deploy](deploy.md)).
-- Nexus reaches the Atelier only through `core.atelier.gateway()` (`local` or `api`, `ATELIER_BACKEND`;
-  [ADR-0076](../CASES/0076-atelier-gateway.md)). Importing its tables or repos elsewhere fails a test.
-- Three bots (Nexus, Arcana, Zarya), the Mini App, the booking site, the Atelier (wardrobe and care,
-  [ADR-0045](../CASES/0045-obraz-wardrobe-domain.md)).
+- The Atelier (wardrobe and care) is a service of its own, `dontkaiad/heylark-atelier`; Nexus reaches it only through
+  `core.atelier.gateway()`, the module API ([ADR-0076](../CASES/0076-atelier-gateway.md)).
+- Three bots (Nexus, Arcana, Zarya), the Mini App, the booking site.
 - Booking: free slots in both contexts (`friends`, `arcana`) are built from explicit windows; the contract is
   [docs/specs/BOOKING.md](../specs/BOOKING.md).
 - RAG: spread triplets and memory facts live in pgvector (Voyage `voyage-4-lite`), reranked on top
@@ -26,7 +25,7 @@ Part of [AGENTS.md](../../AGENTS.md): the rules that hold for every change are t
 - PostgreSQL 16 + pgvector, SQLAlchemy Core, Alembic
 - SQLite only for dialog state and caches
 - Claude API (roles, above), Voyage (embeddings), OpenAI Whisper, Cloudinary
-- FastAPI + React/Vite (Mini App, booking web, Atelier)
+- FastAPI + React/Vite (Mini App, booking web)
 - pytest; locally `scripts/test.sh` (a throwaway Postgres, as in CI)
 
 ### Structure
@@ -49,7 +48,7 @@ Part of [AGENTS.md](../../AGENTS.md): the rules that hold for every change are t
 │   ├── models.py, claude_client.py   # LLM roles and the call wrapper
 │   ├── classifier.py                 # Nexus message classifier
 │   ├── repos/                        # finance, lists, memory, identity,
-│   │                                 # people, cats, obraz, …
+│   │                                 # people, cats, …
 │   ├── memory*.py, rag.py            # memory and retrieval
 │   ├── booking/                      # free/busy and slots
 │   ├── reminder_scheduler.py, message_pages.py, reply_update.py
@@ -58,7 +57,7 @@ Part of [AGENTS.md](../../AGENTS.md): the rules that hold for every change are t
 │   └── payment.py, cash_register.py, work_relation.py, pending_kv.py
 ├── miniapp/
 │   ├── backend/            # FastAPI: routes/, booking_web/ (the booking site)
-│   └── frontend/src/       # App.jsx (shell) + nexus/, arcana/, ui/, sheets/, people/, cats/, atelier/
+│   └── frontend/src/       # App.jsx (shell) + nexus/, arcana/, ui/, sheets/, people/, cats/
 ├── alembic/                # migrations
 ├── evals/                  # python -m evals offline
 ├── scripts/                # test.sh, deploy.sh, one-off scripts

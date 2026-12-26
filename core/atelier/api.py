@@ -1,4 +1,4 @@
-"""The executor over the module API of the standalone Atelier (/api/module/v1, ATELIER_BACKEND=api).
+"""The executor over the module API of the standalone Atelier (/api/module/v1).
 
 Its tokens act for one owner on the Atelier side, so it serves one `user_id` (ATELIER_API_OWNER_USER_ID): for anyone else
 the Atelier is empty and closed for writes. Short timeouts, no retries: a repeated write could make a second record.

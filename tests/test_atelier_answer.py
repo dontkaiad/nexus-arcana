@@ -1,6 +1,6 @@
-"""tests/test_obraz_answer.py — «какой у меня шампунь» from the bot is answered from the Atelier by code (#348).
+"""tests/test_atelier_answer.py — «какой у меня шампунь» from the bot is answered from the Atelier by code (#348).
 
-Real test database for items; the model is mocked to fail if it is called. All data is invented.
+A fake Atelier keeps the things; the model is mocked to fail if it is called. All data is invented.
 """
 from __future__ import annotations
 
@@ -8,29 +8,28 @@ import asyncio
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-from sqlalchemy import delete
 
-from core import classifier
+from core import atelier, classifier
 from core.atelier import answer as obraz_answer
-from core.atelier.local import repo as atelier_repo
-from core.db import get_engine
-from core.repos import pg_obraz_repo as repo
-from core.repos.obraz_tables import metadata
+from core.atelier.api import ApiAtelier
+from tests._atelier_fake import OWNER, READ, WRITE, FakeAtelier
 
-MARK = "test-obraz-answer"
+MARK = OWNER
+FAKE = {}
 
 
 @pytest.fixture(autouse=True)
-def _cleanup():
+def _wardrobe():
+    FAKE["it"] = FakeAtelier()
+    atelier.set_gateway(ApiAtelier("http://atelier.test", READ, WRITE, OWNER, transport=FAKE["it"].transport))
     yield
-    with get_engine().begin() as conn:
-        for table in reversed(metadata.sorted_tables):
-            conn.execute(delete(table).where(table.c.user_id == MARK))
+    atelier.set_gateway(None)
 
 
 def make(**values):
     values.setdefault("type", "care")
-    return repo.create_item(MARK, values)
+    name = values.pop("name")
+    return FAKE["it"].add_thing(name, **values)
 
 
 @pytest.mark.parametrize("text,words", [
@@ -57,7 +56,6 @@ def test_find_matches_name_brand_type_and_areas_and_orders_what_is_at_hand_first
     wanted = make(name="Шампунь Пончик", state="wishlist")
     low = make(name="Шампунь Рыжик", availability="running_low")
     fine = make(name="Шампунь ромашка", brand="Бренд-А", areas=["волосы"])
-    make(name="Шампунь отказ", state="rejected")
     make(name="Бальзам", areas=["волосы"])
     found = obraz_answer.find(MARK, ["шампун"])
     assert [i["id"] for i in found] == [fine["id"], low["id"], wanted["id"], old["id"]]
@@ -70,7 +68,7 @@ def test_find_matches_name_brand_type_and_areas_and_orders_what_is_at_hand_first
 
 def test_render_marks_state_and_stock_and_counts_the_rest():
     items = [make(name=f"Крем {n}") for n in range(7)]
-    items[0] = repo.update_item(MARK, items[0]["id"], {"availability": "out"})
+    items[0]["availability"] = "out"
     text = obraz_answer.render(sorted(items, key=lambda i: i["id"]))
     assert text.startswith("🪞 В ателье:") and "закончилось" in text and "…и ещё 2" in text
     assert obraz_answer.render([make(name="<b>x</b>", state="wishlist")]).endswith("&lt;b&gt;x&lt;/b&gt;</b> — в вишлисте")
@@ -106,6 +104,7 @@ def test_the_handler_answers_from_the_atelier_or_falls_back_to_memory():
     assert memory.await_args.args[1] == {"text": "какой у меня крем"}
 
 
-def test_an_atelier_failure_never_breaks_the_message():
-    with patch.object(atelier_repo, "list_items", side_effect=RuntimeError("db down")):
-        assert asyncio.run(obraz_answer.find_for(MARK, "какой у меня шампунь")) == []
+def test_an_atelier_that_does_not_answer_is_said_not_read_as_nothing():
+    FAKE["it"].down = "refused"
+    with pytest.raises(atelier.AtelierUnavailable):
+        asyncio.run(obraz_answer.find_for(MARK, "какой у меня шампунь"))

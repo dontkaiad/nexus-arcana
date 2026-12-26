@@ -183,8 +183,6 @@ async def on_mcp_undo(cb: CallbackQuery) -> None:
         return
     word = UNDO_WORDS[res["outcome"]]
     await cb.answer(word)
-    if res["outcome"] == "undone":
-        await gateway().after_undo(res)
     if res["outcome"] != "not_found":
         try:
             await cb.message.edit_text((cb.message.html_text or "") + f"\n\n{word}", parse_mode="HTML", reply_markup=None)

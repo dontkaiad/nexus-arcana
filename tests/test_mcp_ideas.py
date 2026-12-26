@@ -449,7 +449,6 @@ def test_the_notes_gate_is_attached_to_exactly_the_three_routes():
 
 
 def test_the_notes_token_opens_exactly_the_three_posts_across_all_routes(monkeypatch):
-    monkeypatch.setattr("miniapp.backend.app.page_built", lambda: True)   # /healthz не зависит от сборки фронта
     """ГЛАВНЫЙ тест: все маршруты приложения (app.routes) всеми методами с токеном заметок."""
     walk = _walk(H)
     assert len(walk) > 500

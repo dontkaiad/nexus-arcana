@@ -190,7 +190,7 @@ writes through one path. Time zone and city are not facts: they live in `owner_s
 flowchart TD
     TG([Telegram]) --> H[aiogram handlers<br/>Nexus · Arcana]
     TG --> Z[Zarya<br/>booking concierge]
-    WA([Web · React/Vite<br/>Mini App · Atelier · booking]) --> API[FastAPI<br/>inside the Nexus process]
+    WA([Web · React/Vite<br/>Mini App · booking]) --> API[FastAPI<br/>inside the Nexus process]
 
     H --> CORE[core/ shared logic]
     API --> CORE
@@ -213,6 +213,10 @@ in Nexus and Arcana, Cloudinary (signed upload) for photos. Exact pins are in
 [`requirements.txt`](../requirements.txt) and
 [`miniapp/frontend/package.json`](../miniapp/frontend/package.json).
 
+**Wardrobe and care** live in a service of their own, the Atelier (`dontkaiad/heylark-atelier`,
+[ADR-0045](CASES/0045-obraz-wardrobe-domain.md)); Nexus asks it over its module API
+([ADR-0076](CASES/0076-atelier-gateway.md)).
+
 **Modules.**
 
 | Path | What lives there |
@@ -221,10 +225,10 @@ in Nexus and Arcana, Cloudinary (signed upload) for photos. Exact pins are in
 | `arcana/` | Arcana bot (`bot.py`), its handlers; client, session, ritual, work, grimoire repos |
 | `zarya/` | booking concierge bot, its own image and compose service |
 | `core/` | everything shared: LLM client and roles, classifier, memory and retrieval, reminders, reply-editing, client resolution, payments, ops alerts |
-| `core/repos/` | finance, lists, memory, identity, people, cats, wardrobe, idempotency |
+| `core/repos/` | finance, lists, memory, identity, people, cats, idempotency |
 | `core/booking/` | free/busy and slot engine, `.ics` feed |
 | `miniapp/backend/` | FastAPI app: `routes/` per domain, booking web front, MCP endpoints |
-| `miniapp/frontend/` | Mini App (`src/App.jsx` shell, `nexus/`, `arcana/`, `ui/`, `sheets/`, `people/`, `cats/`) and Atelier (`atelier/`) |
+| `miniapp/frontend/` | Mini App (`src/App.jsx` shell, `nexus/`, `arcana/`, `ui/`, `sheets/`, `people/`, `cats/`) |
 | `alembic/` | migrations |
 | `evals/` | offline evals on synthetic data ([EVALS.md](EVALS.md)) |
 | `scripts/`, `tools/` | tests, deploy, one-off data jobs |
@@ -232,12 +236,10 @@ in Nexus and Arcana, Cloudinary (signed upload) for photos. Exact pins are in
 Domains beyond tasks, money and the practice: **people** with facts about them
 ([ADR-0027](CASES/0027-people-domain.md)), **cats** and care instructions for a sitter
 ([ADR-0032](CASES/0032-cats-subject.md), [ADR-0034](CASES/0034-sitter-ask.md)),
-**wardrobe and care** — the Atelier ([ADR-0045](CASES/0045-obraz-wardrobe-domain.md)),
 **booking** ([ADR-0026](CASES/0026-booking-architecture.md)), and narrow token-guarded
 **MCP** endpoints ([ADR-0038](CASES/0038-mcp-read-tasks.md),
 [ADR-0039](CASES/0039-mcp-write-tasks.md), [ADR-0040](CASES/0040-mcp-arcana-practice.md),
 [ADR-0048](CASES/0048-mcp-memory-search.md), [ADR-0049](CASES/0049-mcp-memory-write.md),
-[ADR-0055](CASES/0055-obraz-mcp-read-and-appearance-routing.md), [ADR-0060](CASES/0060-obraz-mcp-write.md),
 [ADR-0061](CASES/0061-lists-mcp-inventory.md)).
 
 Booking is a separate bot because the Nexus whitelist middleware drops messages from

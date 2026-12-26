@@ -42,8 +42,6 @@ def thread_for(bot: str) -> str:
         return config.log_thread_arcana
     if bot == "zarya":
         return config.log_thread_booking
-    if bot == "atelier":
-        return config.log_thread_atelier
     if bot == "kai-mcp":
         return config.log_thread_kaimcp or config.log_thread_nexus
     return config.log_thread_nexus

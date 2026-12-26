@@ -651,7 +651,6 @@ def _walk(headers) -> dict:
 
 
 def test_practice_token_opens_exactly_the_one_new_post_across_all_routes(monkeypatch):
-    monkeypatch.setattr("miniapp.backend.app.page_built", lambda: True)   # /healthz не зависит от сборки фронта
     """ГЛАВНЫЙ тест: все маршруты приложения (app.routes) всеми методами с токеном практики."""
     walk = _walk(P)
     assert len(walk) > 500

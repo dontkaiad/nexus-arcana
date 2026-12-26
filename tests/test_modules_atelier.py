@@ -64,13 +64,11 @@ def test_where_the_owner_is(client):
     routes.notify_user.assert_not_awaited()
 
 
-def test_a_message_goes_without_markup_and_without_a_foreign_undo(client, monkeypatch):
+def test_a_message_goes_without_markup_and_with_the_undo_button(client):
     assert client.post(NOTIFY_URL, json={"tg_id": OWNER, "text": "<a href=x>"}, headers=HEAD).status_code == 422
-    body = {"tg_id": OWNER, "text": "тестовое сообщение", "undo_id": 7}
-    assert client.post(NOTIFY_URL, json=body, headers=HEAD).status_code == 200
+    assert client.post(NOTIFY_URL, json={"tg_id": OWNER, "text": "тестовое сообщение"}, headers=HEAD).status_code == 200
     assert routes.notify_user.await_args.kwargs["reply_markup"] is None
-    monkeypatch.setattr(config, "atelier_backend", "api", raising=False)
-    client.post(NOTIFY_URL, json=body, headers=HEAD)
+    client.post(NOTIFY_URL, json={"tg_id": OWNER, "text": "тестовое сообщение", "undo_id": 7}, headers=HEAD)
     button = routes.notify_user.await_args.kwargs["reply_markup"]["inline_keyboard"][0][0]
     assert button["callback_data"] == "mcp_obraz_undo:7"
 

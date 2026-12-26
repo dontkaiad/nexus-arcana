@@ -5,7 +5,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from core import bot_notify, mcp_ideas, mcp_lists, mcp_memory, obraz_write, pending_kv
+from core import bot_notify, mcp_ideas, mcp_lists, mcp_memory, pending_kv
 
 TG = 49201
 UNDO = "mcp_mem_undo:"
@@ -33,7 +33,6 @@ async def _remember(n: int, fact: str) -> None:
 
 
 @pytest.mark.parametrize("text", [
-    obraz_write.chat_text("wishlist_add", "Шарф"), obraz_write.undo_chat_text("wishlist_add"),
     mcp_lists.chat_text(["лампа"]), mcp_lists.chat_text(["лампа"], shopping=True), mcp_lists.chat_text(["свеча"], arcana=True),
     mcp_lists.undo_chat_text(1, 0), mcp_ideas.chat_text("идея"), mcp_ideas.undo_chat_text(1), mcp_memory.undo_chat_text(1),
 ])

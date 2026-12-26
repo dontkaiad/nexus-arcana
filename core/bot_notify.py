@@ -238,16 +238,6 @@ def notify_booking_log_background(text: str) -> None:
     task.add_done_callback(_LOG_TASKS.discard)
 
 
-async def notify_atelier_log(text: str, *, silent: bool = False) -> bool:
-    """Route «atelier» → the Atelier topic (`TG_LOG_THREAD_ATELIER`). Without a topic number the message is
-    dropped with a warning: sending it anyway would land in General. Never raises."""
-    thread = (config.log_thread_atelier or "").strip()
-    if not thread.isdigit():
-        logger.warning("notify_atelier_log: TG_LOG_THREAD_ATELIER is not set, message skipped")
-        return False
-    return await notify_log_group(text, thread, silent=silent)
-
-
 def _version_stamp() -> str:
     """Версия для старт-пинга. В контейнере — время сборки из /app/BUILD_STAMP
     (.git в образ не копируется, git внутри не работает). Локально — git-хэш.

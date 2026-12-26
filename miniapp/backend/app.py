@@ -11,10 +11,6 @@ from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from core.memory_secrets import SecretRefused, reply
-from miniapp.backend.atelier_ops import AtelierErrorAlerts
-from miniapp.backend.atelier_page import (
-    ATELIER_ICONS, ATELIER_PAGE_NAME, atelier_root, is_atelier_host, moved, new_url, page_built,
-)
 from miniapp.backend.routes import today, tasks, finance, lists, memory, writes
 from miniapp.backend.routes import calendar as cal
 from miniapp.backend.routes import categories
@@ -33,8 +29,6 @@ from miniapp.backend.routes import memory_marks as memory_marks_routes
 from miniapp.backend.routes import memory_repeats as memory_repeats_routes
 from miniapp.backend.routes import mcp_memory_write as mcp_memory_write_routes
 from miniapp.backend.routes import mcp_notes as mcp_notes_routes
-from miniapp.backend.routes import mcp_obraz as mcp_obraz_routes
-from miniapp.backend.routes import mcp_obraz_write as mcp_obraz_write_routes
 from miniapp.backend.routes import mcp_lists as mcp_lists_routes
 from miniapp.backend.routes import modules_atelier as modules_atelier_routes
 from miniapp.backend.routes import mcp_arcana_inventory as mcp_arcana_inventory_routes
@@ -42,7 +36,6 @@ from miniapp.backend.routes import mcp_practice as mcp_practice_routes
 from miniapp.backend.routes import mcp_tasks as mcp_tasks_routes
 from miniapp.backend.routes import shell as shell_routes
 from miniapp.backend.routes import weather
-from miniapp.backend.routes import obraz as obraz_routes
 from miniapp.backend.routes import login as login_routes
 from miniapp.backend.routes import (
     arcana_today,
@@ -57,6 +50,8 @@ from miniapp.backend.routes import (
     arcana_debts,
 )
 
+from core.config import config  # noqa: E402
+
 app = FastAPI(title="Nexus × Arcana API")
 
 
@@ -65,7 +60,6 @@ async def secret_refused(request: Request, error: SecretRefused) -> JSONResponse
     """A secret on any screen of Memory (a person's card, a cat's) is told, not a failure of the server (#554)."""
     return JSONResponse(status_code=422, content={"detail": reply(error.kind)})
 
-app.add_middleware(AtelierErrorAlerts)          # 5xx under /api/obraz → log-group topic «atelier»
 
 # CORS: дефолт = telegram WebApp + локальный vite dev. Доп. домены — через
 # env MINIAPP_CORS_ORIGINS (CSV, перекрывает дефолт). Эфемерные tunnel-URL
@@ -117,7 +111,7 @@ for _r in (
     today_modules, arcana_today, arcana_sessions, arcana_clients,
     arcana_rituals, arcana_grimoire,
     arcana_inventory, arcana_finance, arcana_barter, arcana_debts,
-    writes, booking_routes, booking_requester, people_routes, cats_routes, sitter_routes, care_routes, care_write_routes, care_period_auto_routes, cat_health_routes, mcp_tasks_routes, mcp_practice_routes, mcp_memory_routes, mcp_memory_write_routes, mcp_notes_routes, mcp_obraz_routes, mcp_obraz_write_routes, mcp_lists_routes, modules_atelier_routes, mcp_arcana_inventory_routes, memory_import_routes, memory_repeats_routes, memory_inbox_routes, memory_marks_routes, obraz_routes, shell_routes,
+    writes, booking_routes, booking_requester, people_routes, cats_routes, sitter_routes, care_routes, care_write_routes, care_period_auto_routes, cat_health_routes, mcp_tasks_routes, mcp_practice_routes, mcp_memory_routes, mcp_memory_write_routes, mcp_notes_routes, mcp_lists_routes, modules_atelier_routes, mcp_arcana_inventory_routes, memory_import_routes, memory_repeats_routes, memory_inbox_routes, memory_marks_routes, shell_routes,
 ):
     app.include_router(_r.router, prefix="/api")
 
@@ -125,13 +119,6 @@ for _r in (
 @app.get("/health")
 async def health() -> dict:
     return {"ok": True}
-
-
-@app.get("/healthz", include_in_schema=False)
-async def healthz() -> JSONResponse:
-    """Atelier liveness for the host monitor: the process answers and its page is in the image."""
-    ok = page_built()
-    return JSONResponse({"ok": ok}, status_code=200 if ok else 503)
 
 
 # booking.heylark.dev → сайт Зари (одна страница без сборки; API на том же origin, cookie hl_session работает).
@@ -172,13 +159,11 @@ async def booking_admin(request: Request, p: booking_routes.Principal = Depends(
     return FileResponse(str(_BOOKING_DIR / "admin.html"), headers={"Cache-Control": "no-store"})
 
 
-@app.get("/" + ATELIER_PAGE_NAME, include_in_schema=False)
+@app.get("/atelier.html", include_in_schema=False)
 async def old_atelier_page():
-    """The old address of the Atelier: to the new one once it has moved (307, so that a rollback is not cached away);
-    before that the Mini App shell, as for any unknown path."""
-    if moved():
-        return RedirectResponse(new_url(), status_code=307, headers={"Cache-Control": "no-store"})
-    return await spa_index()
+    """The old address of the Atelier, which is a service of its own now (dontkaiad/heylark-atelier)."""
+    to = (config.atelier_public_url or "https://atelier.heylark.dev").rstrip("/") + "/"
+    return RedirectResponse(to, status_code=307, headers={"Cache-Control": "no-store"})
 
 
 async def spa_index():
@@ -191,9 +176,7 @@ async def spa_index():
 
 @app.get("/", include_in_schema=False)
 async def root(request: Request):
-    """`/` host-aware: booking.* → приложение Zarya; atelier.* → дашборд за логином; остальное → оболочка Mini App."""
-    if is_atelier_host(request):
-        return atelier_root(request)
+    """`/` host-aware: booking.* → приложение Zarya; остальное → оболочка Mini App."""
     if is_booking_host(request):
         if _BOOKING_WEB.is_file():
             return FileResponse(str(_BOOKING_WEB), headers={"Cache-Control": "no-cache, must-revalidate"})
@@ -213,11 +196,6 @@ class SPAStaticFiles(StaticFiles):
     запрос /nexus → path="nexus", запрос /api/foo → path="api/foo".
     """
     async def get_response(self, path: str, scope):
-        # the Atelier page is reachable only through its gated "/" (see atelier_page.py)
-        if path == ATELIER_PAGE_NAME:
-            path = "index.html"
-        elif path in ATELIER_ICONS and is_atelier_host(Request(scope)):
-            path = f"atelier/{path}"
         try:
             response = await super().get_response(path, scope)
         except StarletteHTTPException as exc:
