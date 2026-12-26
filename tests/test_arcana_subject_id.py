@@ -186,7 +186,7 @@ async def test_recent_areas_for_subject_most_recent_first_deduped(repo):
         _ins_session(conn, "Нюша", subject_id=other_mem, area="Здоровье",
                      occurred_at=date(2026, 3, 20))
 
-    got = await repo.recent_areas_for_subject(mem_id, limit=3)
+    got = await repo.recent_areas_for_subject(mem_id, MARK, limit=3)
     # most-recent-first, без повторов подряд одного значения дважды в списке.
     assert got == ["Отношения", "Финансы"]
 
@@ -201,7 +201,7 @@ async def test_recent_areas_for_subject_respects_limit(repo):
             _ins_session(conn, f"Олег — {i}", subject_id=mem_id, area=area,
                          occurred_at=date(2026, 1, i + 1))
 
-    got = await repo.recent_areas_for_subject(mem_id, limit=2)
+    got = await repo.recent_areas_for_subject(mem_id, MARK, limit=2)
     assert got == ["Работа", "Здоровье"]
 
 
@@ -211,5 +211,5 @@ async def test_recent_areas_for_subject_empty_when_no_history(repo):
         mem_id = _ins_memory(conn)
         _ins_session(conn, "Олег", subject_id=mem_id, area=None)
 
-    got = await repo.recent_areas_for_subject(mem_id, limit=3)
+    got = await repo.recent_areas_for_subject(mem_id, MARK, limit=3)
     assert got == []

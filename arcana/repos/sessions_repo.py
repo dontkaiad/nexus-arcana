@@ -126,7 +126,7 @@ class SessionsRepo:
     async def prev_for_client(
         self, client_id: str, user_id: str = ""
     ) -> List[PrevSessionSnippet]:
-        return await _pg_repo().list_by_client(client_id)
+        return await _pg_repo().list_by_client(client_id, user_id)
 
     async def search(
         self,
@@ -202,10 +202,10 @@ class SessionsRepo:
         унаследовала его молча, без повторного вопроса (#189)."""
         return await _pg_repo().group_subject_id(session_name, client_id, user_id)
 
-    async def recent_areas_for_subject(self, subject_id: int, limit: int = 3) -> List[str]:
+    async def recent_areas_for_subject(self, subject_id: int, user_id: str, limit: int = 3) -> List[str]:
         """Последние непустые area темы — контекстная подсказка для
         area-классификатора, НЕ анкер (#190)."""
-        return await _pg_repo().recent_areas_for_subject(subject_id, limit)
+        return await _pg_repo().recent_areas_for_subject(subject_id, user_id, limit)
 
     async def set_ritual_id(self, page_id: str, ritual_id: str) -> bool:
         """#84: привязать расклад-просмотр к записи ритуала."""

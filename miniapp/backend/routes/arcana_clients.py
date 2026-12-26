@@ -128,7 +128,7 @@ async def client_dossier(
     # Load all sessions for this user, filter by client_id (gets TripletEntry with id + amount/paid)
     all_sessions = await _sessions_repo.list_all(user_id)
     my_sessions = [s for s in all_sessions if s.client_id == client_id]
-    my_rituals = await _rituals_repo.list_by_client(client_id)
+    my_rituals = await _rituals_repo.list_by_client(client_id, user_id)
 
     debt = 0.0
     total_paid = 0.0

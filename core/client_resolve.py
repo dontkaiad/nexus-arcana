@@ -83,7 +83,7 @@ async def client_find(name: str, user_id: str = "") -> Optional[dict]:
     """PG-backed поиск клиента по имени. Возвращает {'id': str, 'name': str} или None."""
     try:
         from arcana.repos.pg_clients_repo import PgClientsRepo
-        client = await PgClientsRepo().find(name)
+        client = await PgClientsRepo().find(name, user_id)
         if client is None:
             return None
         return {"id": client.id, "name": client.name}

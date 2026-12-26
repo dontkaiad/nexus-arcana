@@ -62,7 +62,7 @@ class ClientsRepo:
     async def find(
         self, name: str, user_id: str = ""
     ) -> Optional[Client]:
-        return await _pg_clients().find(name)
+        return await _pg_clients().find(name, user_id)
 
     async def add(
         self,
@@ -88,7 +88,7 @@ class ClientsRepo:
     async def sessions_for(
         self, client_id: str, user_id: str = ""
     ) -> List[HistoryItem]:
-        snippets = await _pg_sessions().list_by_client(client_id)
+        snippets = await _pg_sessions().list_by_client(client_id, user_id)
         return [
             HistoryItem(
                 amount=0.0,
@@ -102,7 +102,7 @@ class ClientsRepo:
     async def rituals_for(
         self, client_id: str, user_id: str = ""
     ) -> List[HistoryItem]:
-        rituals = await _pg_rituals().list_by_client(client_id)
+        rituals = await _pg_rituals().list_by_client(client_id, user_id)
         return [
             HistoryItem(
                 amount=float(r.price or 0),
