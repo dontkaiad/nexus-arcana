@@ -668,7 +668,7 @@ async def _meeting_moved(booking, old_start, new_start) -> str:
     if (booking.note or "").strip():
         text += f"\n💬 {booking.note.strip()}"
     sent = await _notify_friend_via_zarya(booking, text, cancel_kb=True)
-    if sent:
+    if sent or (sent is None and booking.requester_tg_id):      # sent, or the «friend» is the owner: nothing to say
         return ""
     who = booking.requester_name or "друга"
     if sent is None:                                      # no telegram of theirs: there is nowhere to write
