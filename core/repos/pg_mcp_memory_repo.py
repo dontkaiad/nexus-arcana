@@ -21,7 +21,7 @@ SOURCE = "mcp"
 OBSERVATION_SOURCE = "mcp_observation"      # факт, который агент ВЫВЕЛ сам (ADR-0050): всегда pending, пока владелица не ответит
 UNDO_DAYS = 7
 # what only a person changes after a write; the journal keeps them as the write left them, under prev["_after"] (#495)
-_HERS = ("category", "related_to", "is_current", "person_id", "cat_id", "cat_block")
+_HERS = ("review_status", "category", "related_to", "is_current", "person_id", "cat_id", "cat_block", "key_name")
 # Колонки строки, которые обновление перезаписывает: их снимок хранится в журнале и возвращается при отмене.
 _PREV_COLS = ("fact_text", "category", "scope", "source", "related_to", "is_current", "review_status",
               "person_id", "cat_id", "cat_block", "key_name")
@@ -149,7 +149,7 @@ def undo_write(user_id: str, write_id: int) -> Dict[str, Any]:
 
 def _left_as(c, user_id: str, memory_id: int, prev: Dict[str, Any]) -> Dict[str, Any]:
     """prev with the row as this write leaves it, so that the undo can tell her later change from the write's own."""
-    row = c.execute(text(f"SELECT {', '.join(_HERS)}, review_status FROM memories WHERE id = :i AND user_id = :u"),
+    row = c.execute(text(f"SELECT {', '.join(_HERS)} FROM memories WHERE id = :i AND user_id = :u"),
                     {"i": memory_id, "u": user_id}).first()
     return {**prev, "_after": dict(row._mapping)}
 
@@ -159,10 +159,8 @@ def _decided_since(c, user_id: str, memory_id: int, prev: Dict[str, Any]) -> boo
     after = prev.get("_after")
     if not after:                       # a row from before the column snapshot: the text check alone, as it was
         return False
-    now = c.execute(text(f"SELECT {', '.join(_HERS)}, review_status FROM memories WHERE id = :i AND user_id = :u"),
+    now = c.execute(text(f"SELECT {', '.join(_HERS)} FROM memories WHERE id = :i AND user_id = :u"),
                     {"i": memory_id, "u": user_id}).first()
-    if after["review_status"] == "pending" and now.review_status != "pending":
-        return True
     return any(getattr(now, col) != after[col] for col in _HERS)
 
 

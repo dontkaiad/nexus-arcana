@@ -249,3 +249,12 @@ def test_a_group_keeps_the_order_of_the_screen(fake):
     fake.calls.clear()
     client(1).post("/api/assistants/undo", json={"keys": ["atelier:5", f"appearance:{appearance}"]})
     assert fake.calls[0] == "/wardrobe/write/undo"                     # the newer Atelier row first, as shown
+
+
+@pytest.mark.parametrize("change", ["review_status = 'rejected'", "review_status = 'pending'", "key_name = 'другой ключ'"])
+def test_her_decision_about_a_confirmed_fact_is_not_undone(change):
+    memory_write(fact=f"раз {W}")
+    second = memory_write(fact=f"два {W}")
+    _sql(f"UPDATE memories SET {change} WHERE id = :i", i=second["memory_id"])
+    assert undo(f"memory:{second['write_id']}")[f"memory:{second['write_id']}"]["outcome"] == "changed"
+    assert _sql("SELECT fact_text FROM memories WHERE id = :i", i=second["memory_id"]).scalar() == f"два {W}"
