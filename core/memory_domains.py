@@ -114,6 +114,16 @@ def _issued(user_id: str, row_id: int):
                            (user_id, row_id)).fetchone()
 
 
+def journal(user_id: str, before_id: Optional[int], limit: int) -> List[Dict[str, Any]]:
+    """The lines memory sent to the Atelier for an assistant, newest first (#495)."""
+    if not os.path.exists(data_db_path(_DB)):
+        return []
+    with _db() as con:
+        rows = con.execute("SELECT id, section, line, ts, undone FROM added WHERE user_id = ? AND id < ? "
+                           "ORDER BY id DESC LIMIT ?", (user_id, before_id or 2 ** 62, limit)).fetchall()
+    return [dict(zip(("id", "section", "line", "ts", "undone"), r)) for r in rows]
+
+
 def _has_line(user_id: str, section: str, line: str) -> bool:
     found = atelier.gateway().search_appearance(user_id, line[:200], 50)
     return any(f["section"] == section and f["kind"] == "entry" and f["text"] == line for f in found)

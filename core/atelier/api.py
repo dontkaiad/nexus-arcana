@@ -230,6 +230,13 @@ class ApiAtelier(AtelierGateway):
             data={"fields": json.dumps(fields, ensure_ascii=False)}, files={"file": ("item.jpg", content, "image/jpeg")})
         return res["item"], res["photo_stored"]
 
+    def writes(self, user_id: str, before_id: Optional[int], limit: int) -> Dict[str, Any]:
+        if not self._mine(user_id):
+            return {"writes": [], "next": None}
+        body = {"limit": limit, **({"before_id": before_id} if before_id else {})}
+        res = self._request("POST", "/wardrobe/writes", json=body)
+        return {"writes": res["writes"], "next": res["next"]}
+
     def undo_write(self, user_id: str, write_id: int) -> Dict[str, Any]:
         if not self._mine(user_id):
             return {"outcome": "not_found"}

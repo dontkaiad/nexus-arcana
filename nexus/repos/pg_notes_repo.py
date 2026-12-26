@@ -411,6 +411,17 @@ def _idea_undo_sync(user_id: str, write_id: int) -> Dict:
     return {"outcome": "undone", **base}
 
 
+def idea_journal(user_id: str, before_id: Optional[int], limit: int) -> List[dict]:
+    """The owner's journal of ideas written by an assistant, newest first, with the note as it is now (#495)."""
+    j = mcp_note_writes
+    q = (select(j.c.id, j.c.created_at, j.c.undone_at, notes.c.title, notes.c.is_archived, notes.c.updated_at)
+         .select_from(j.outerjoin(notes, (notes.c.id == j.c.note_id) & (notes.c.user_id == j.c.user_id)))
+         .where(j.c.user_id == require_owner(user_id), j.c.id < (before_id or 2 ** 62))
+         .order_by(j.c.id.desc()).limit(limit))
+    with get_engine().connect() as conn:
+        return [dict(r._mapping) for r in conn.execute(q)]
+
+
 # ── Public async API ───────────────────────────────────────────────────────────
 
 class PgNotesRepo:
