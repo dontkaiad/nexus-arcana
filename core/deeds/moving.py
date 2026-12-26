@@ -10,6 +10,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 from core import deeds
+from core.date_extract import to_local_wall
 from core.deeds import ports
 
 logger = logging.getLogger("core.deeds")
@@ -73,10 +74,10 @@ def default_reminder(deadline: str, tz_offset: int, now: Optional[datetime] = No
 
 def _new_dates(old_dl: str, old_rem: str, deadline: Optional[str], reminder: Optional[str], *, keep_time: bool,
                drag_deadline: bool, tz_offset: int, now: datetime):
-    """(deadline, reminder, reminder dropped) after the move; '' — none."""
+    """(deadline, reminder, reminder dropped, the meeting follows) after the move; '' — none."""
     if deadline == "":
-        return "", "", False
-    new_dl = old_dl
+        return "", "", False, False
+    new_dl, follows = old_dl, True
     if deadline is not None:
         new_dl = deadline
         if keep_time and "T" not in deadline and "T" in old_dl:
@@ -86,19 +87,20 @@ def _new_dates(old_dl: str, old_rem: str, deadline: Optional[str], reminder: Opt
         if old_rem and "T" in old_dl and "T" in reminder and is_future(reminder, tz_offset, now):
             new_dl = _wall(_dt(old_dl) + (_dt(reminder) - _dt(old_rem)), True)
         elif reminder[:10] > old_dl[:10]:
-            new_dl = reminder
+            # the deadline only catches up with the reminder: that is not a move of the meeting, the friend hears nothing
+            new_dl, follows = reminder, False
 
     if reminder is not None:
-        return new_dl, reminder, False
+        return new_dl, reminder, False, follows
     if new_dl == old_dl or not old_rem or not old_dl:
-        return new_dl, old_rem, False
+        return new_dl, old_rem, False, follows
     if ("T" in new_dl) == ("T" in old_dl):
         moved = _wall(_dt(old_rem) + (_dt(new_dl) - _dt(old_dl)), True)
     else:
         moved = default_reminder(new_dl, tz_offset, now) or ""
     if not moved or not is_future(moved, tz_offset, now):
-        return new_dl, "", True
-    return new_dl, moved, False
+        return new_dl, "", True, follows
+    return new_dl, moved, False, follows
 
 
 async def _meeting(task_id: str):
@@ -142,11 +144,11 @@ async def move(task_id: str, *, user_id: str, tg_id: int, deadline: Optional[str
     tz = await deeds._tz(tg_id, tz_offset)
     now = now or datetime.now(timezone(timedelta(hours=tz)))
     old_dl = deeds.deadline_wall(task, tz)
+    if task.deadline and getattr(task, "deadline_all_day", False) and tz >= 0:
+        old_dl = to_local_wall(task.deadline, tz)[:10]   # after a time-zone change the day is stored as local midnight
     row_rem = deeds._reminder_wall(task, tz)
     old_rem = row_rem or fired_wall
-    if reminder is not None and reminder == row_rem:
-        reminder = None                              # a form sends the reminder it was filled with
-    new_dl, new_rem, dropped = _new_dates(old_dl, old_rem, deadline, reminder, keep_time=keep_time,
+    new_dl, new_rem, dropped, follows = _new_dates(old_dl, old_rem, deadline, reminder, keep_time=keep_time,
                                           drag_deadline=drag_deadline, tz_offset=tz, now=now)
     if reminder and "T" not in reminder:
         reminder = f"{reminder}T09:00"
@@ -154,14 +156,14 @@ async def move(task_id: str, *, user_id: str, tg_id: int, deadline: Optional[str
     result = Moved(MOVED, title=task.title, deadline=new_dl, reminder=new_rem, reminder_dropped=dropped,
                    deadline_changed=new_dl != old_dl,
                    reminder_changed=(new_rem != row_rem and bool(new_rem or row_rem)) or dropped)
-    if reminder and not is_future(reminder, tz, now):
+    if reminder and reminder != row_rem and not is_future(reminder, tz, now):
         return Moved(PAST_REMINDER, title=task.title, deadline=old_dl, reminder=row_rem)
     if not result.deadline_changed and not result.reminder_changed:
         result.outcome = UNCHANGED
         return result
 
     booking, start = None, None
-    if meeting != MEETING_KEEP and result.deadline_changed and "T" in new_dl:
+    if meeting != MEETING_KEEP and follows and result.deadline_changed and "T" in new_dl:
         try:
             booking = await _meeting(task.id)
         except Exception as e:  # noqa: BLE001
@@ -191,7 +193,10 @@ async def move(task_id: str, *, user_id: str, tg_id: int, deadline: Optional[str
 
 
 async def _rearm(task, result: Moved, *, chat_id: int, tz: int, now: datetime) -> None:
-    if not ports.jobs or not chat_id:
+    if not ports.jobs:
         return                                      # a process without jobs: the periodic re-arm reads the row
+    if not chat_id:
+        ports.jobs.remove(task.id)                  # nobody to send to here: drop the stale ones, the re-arm sets new
+        return
     reminder = result.reminder if result.reminder and is_future(result.reminder, tz, now) else ""
     await deeds._arm(task, chat_id=chat_id, tz_offset=tz, reminder=reminder, deadline=result.deadline)

@@ -253,6 +253,8 @@ async def mcp_reschedule_task(
         raise HTTPException(status_code=500, detail={"code": "update_failed", "message": "failed to update the task"})
 
     new = {"deadline": d.isoformat(), "deadline_time": hhmm, "reminder": res.reminder or None}
+    if res.reminder_dropped:
+        new["reminder_dropped"] = True      # it would have landed in the past
     await _alert(rules.alert_rescheduled(task_id, task.title,
                                           (old["deadline"], old["deadline_time"]), (new["deadline"], new["deadline_time"])))
     conflicts = await _find_conflicts(user_id, tz_offset, d, hhmm, task.duration_min)

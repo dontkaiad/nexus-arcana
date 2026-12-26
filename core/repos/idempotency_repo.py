@@ -61,6 +61,11 @@ class IdempotencyRepo:
         with _get_engine().begin() as conn:
             conn.execute(upd)
 
+    def _release_sync(self, tg_id: int, key: str) -> None:
+        with _get_engine().begin() as conn:
+            conn.execute(idempotency_keys.delete().where(
+                (idempotency_keys.c.tg_id == tg_id) & (idempotency_keys.c.key == key)))
+
     def _cleanup_expired_sync(self) -> int:
         with _get_engine().begin() as conn:
             result = conn.execute(
@@ -76,6 +81,9 @@ class IdempotencyRepo:
 
     async def store_result(self, tg_id: int, key: str, result: Dict[str, Any]) -> None:
         await asyncio.to_thread(self._store_result_sync, tg_id, key, result)
+
+    async def release(self, tg_id: int, key: str) -> None:
+        await asyncio.to_thread(self._release_sync, tg_id, key)
 
     async def cleanup_expired(self) -> int:
         return await asyncio.to_thread(self._cleanup_expired_sync)
@@ -124,6 +132,10 @@ async def idempotent(
         )
         return await fn()
 
-    result = await fn()
+    try:
+        result = await fn()
+    except Exception:
+        await _idem_repo.release(tg_id, idem_key)      # a refusal or a failure: the same key may try again
+        raise
     await _idem_repo.store_result(tg_id, idem_key, result)
     return result

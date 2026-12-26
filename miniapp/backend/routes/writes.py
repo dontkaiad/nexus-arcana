@@ -20,6 +20,7 @@ from core import memory_secrets
 from core.atelier import appearance
 from core import categories
 from core import deeds
+from core.date_extract import to_local_wall
 from core.props import _title, _select, _status, _number, _date, _relation
 from core.repos.finance_repo import FinanceRepo
 from core.user_manager import get_user_id
@@ -227,7 +228,8 @@ async def _move(task_id: str, tg_id: int, user_id: str, tz_offset: int, *, meeti
         logger.error("task move failed: %s", type(e).__name__)
         raise HTTPException(status_code=500, detail="failed to move the task")
     if res.outcome == moving.PAST_REMINDER:
-        raise HTTPException(status_code=400, detail="Это время напоминания уже прошло")
+        raise HTTPException(status_code=400, detail={"code": "past_reminder",
+                                                     "message": "Это время напоминания уже прошло, ничего не поменяла"})
     if res.outcome == moving.ASK_MEETING:
         raise HTTPException(status_code=409, detail={"code": "meeting",
                                                      "message": "Перенести и встречу? Друг получит сообщение"})
@@ -237,6 +239,13 @@ async def _move(task_id: str, tg_id: int, user_id: str, tz_offset: int, *, meeti
     if not res.ok:
         raise HTTPException(status_code=404 if res.outcome == "not_found" else 409, detail=res.outcome)
     return res
+
+
+def _said_reminder(reminder: Optional[str], task, tz_offset: int) -> Optional[str]:
+    """A form sends back the reminder it was filled with: that one is not a choice, the move takes it along."""
+    if reminder and task.reminder and reminder == to_local_wall(task.reminder, tz_offset):
+        return None
+    return reminder
 
 
 def _move_news(res) -> dict[str, Any]:
@@ -280,7 +289,7 @@ async def _task_postpone(task_id: str, body: "PostponeBody", tg_id: int) -> dict
             raise HTTPException(status_code=400, detail="invalid time, expected HH:MM")
 
     res = await _move(task_id, tg_id, user_id, tz_offset, meeting=body.meeting,
-                      deadline=new_date.isoformat(), reminder=reminder)
+                      deadline=new_date.isoformat(), reminder=_said_reminder(reminder, task, tz_offset))
     sign = "+" if tz_offset >= 0 else "-"
     return {"ok": True, "new_date": new_date.isoformat(),
             "reminder": f"{res.reminder}:00{sign}{abs(tz_offset):02d}:00" if reminder else None, **_move_news(res)}
@@ -425,6 +434,8 @@ async def task_edit(
     if not props and not dates:
         return {"ok": True, "noop": True}
 
+    if "reminder" in dates:
+        dates["reminder"] = _said_reminder(dates["reminder"], task, tz_offset)
     # the dates first: their refusal (a taken slot, a question about the meeting) must leave the task untouched
     res = await _move(task_id, tg_id, user_id, tz_offset, meeting=body.meeting, **dates) if dates else None
     if props:

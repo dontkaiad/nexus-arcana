@@ -8,6 +8,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
+from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
@@ -155,11 +156,11 @@ async def test_the_bot_moves_the_meeting_by_words(world, meeting):
 
 async def test_a_retried_move_by_days_counts_once(world):
     tid = make(deadline=_utc(20, 12))
-    client = TestClient(app)
+    client, key = TestClient(app), f"move-{uuid4()}"
     with freeze_time(NOW):
         for _ in range(2):
             assert client.post(f"/api/tasks/{tid}/postpone", json={"days": 2},
-                               headers={"Idempotency-Key": f"move-{tid}"}).status_code == 200
+                               headers={"Idempotency-Key": key}).status_code == 200
     assert _dates(tid)[0] == _utc(22, 12)
 
 
@@ -178,3 +179,40 @@ async def test_a_move_with_the_time_zone_elsewhere_keeps_the_wall_time(world):
     with freeze_time("2026-12-17 16:30:00"):                         # 01:30 of the 18th there
         await deeds.move(tid, user_id=MARK, tg_id=TG, tz_offset=9, deadline="2026-12-25")
     assert _dates(tid)[0] == _utc(25, 6)
+
+
+async def test_a_reminder_pushed_past_the_deadline_day_does_not_move_the_meeting(world, meeting):
+    tid = make(deadline=_utc(20, 12))                                 # a booking's task has no reminder
+    with freeze_time(NOW):
+        res = await deeds.move(tid, user_id=MARK, tg_id=TG, tz_offset=3, reminder="2026-12-21T12:00",
+                               drag_deadline=True)
+    assert res.ok and not res.meeting_moved and _dates(tid)[0] == _utc(21, 9)
+    meeting.moved.assert_not_awaited()
+    meeting.told.assert_not_awaited()
+
+
+async def test_a_moved_booking_drops_the_stale_jobs(world):
+    tid = make(deadline=_utc(20, 12), reminder=_utc(20, 11))
+    with freeze_time(NOW):
+        await deeds.move(tid, user_id=MARK, tg_id=0, tz_offset=0, deadline="2026-12-25T12:00",
+                         meeting=moving.MEETING_KEEP)
+    assert world.jobs.removed == [tid] and world.jobs.armed == []
+
+
+async def test_saving_an_all_day_task_after_a_zone_change_keeps_the_reminder(world):
+    tid = make(deadline=_utc(19, 19), reminder=_utc(20, 7), deadline_all_day=True)     # the 20th in UTC+5
+    with freeze_time(NOW):
+        res = await deeds.move(tid, user_id=MARK, tg_id=TG, tz_offset=5, deadline="2026-12-20")
+    assert res.outcome == moving.UNCHANGED and _dates(tid) == (_utc(19, 19), _utc(20, 7))
+
+
+async def test_a_refused_postpone_may_be_sent_again_with_its_key(world, meeting):
+    tid = make(deadline=_utc(20, 12))
+    client, head = TestClient(app), {"Idempotency-Key": f"ask-{uuid4()}"}
+    with freeze_time(NOW):
+        assert client.post(f"/api/tasks/{tid}/postpone", json={"days": 2}, headers=head).status_code == 409
+        for _ in range(2):
+            assert client.post(f"/api/tasks/{tid}/postpone", json={"days": 2, "meeting": True},
+                               headers=head).status_code == 200
+    assert _dates(tid)[0] == _utc(22, 12)
+    meeting.told.assert_awaited_once()

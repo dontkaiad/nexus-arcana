@@ -498,6 +498,8 @@ def _is_cancel_intent(text: Optional[str]) -> bool:
 async def _answer_new_time(message: Message, uid: int, task_id: str, title: str, when: str, tz_offset: int) -> None:
     res, shifted = await _postpone_reminder(message.chat.id, task_id, title, when, uid, tz_offset)
     if not res.ok:
+        if res.outcome != tasks.deeds.moving.PAST_REMINDER:      # only a past time waits for another answer
+            tasks._pending_del(uid)
         await message.answer(tasks.move_refusal(res))
         return
     tasks._pending_del(uid)

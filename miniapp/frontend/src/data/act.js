@@ -12,7 +12,7 @@ export async function act(path, body, changes = []) {
     if (e.queued) return {}
     undo.reverse().forEach((back) => back())
     if (e.declined) return null                                  // «no» to a question is not a failure
-    if (e.code === 'slot_taken') notify(e.said)                  // a retry would be refused again
+    if (e.said) notify(e.said)                                   // a refusal with a reason: a retry would get it again
     else notify('Не сохранилось', () => act(path, body, changes))
     return null
   }
