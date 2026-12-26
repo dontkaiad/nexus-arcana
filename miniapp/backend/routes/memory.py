@@ -217,6 +217,20 @@ async def memory_topics(tg_id: int = Depends(current_user_id)) -> dict[str, Any]
     return {"topics": list(topics.values())}
 
 
+class MissBody(BaseModel):
+    trace: int
+
+
+@router.post("/memory/miss")
+async def memory_miss(body: MissBody, tg_id: int = Depends(current_user_id)) -> dict[str, Any]:
+    """«Не то»: the search did not find what was asked; kept to fix the search by (#491)."""
+    from core import memory_trace
+    user_id = (await get_user_id(tg_id)) or ""
+    if not user_id or not await asyncio.to_thread(memory_trace.mark_missed, body.trace, user_id):
+        raise HTTPException(status_code=404, detail="not found")
+    return {"ok": True}
+
+
 class SectionBody(BaseModel):
     code: str
 
@@ -291,7 +305,7 @@ async def get_memory(
 
     if cat:
         visible = [m for m in visible if (m.category or None) == cat]
-    note = ""
+    note, trace = "", None
     if q and q.strip():
         # Единый поиск с ботом (core.memory_search.answer): понимание вопроса → прямой запрос по
         # человеку ИЛИ гибрид (FTS + vector → RRF → Haiku-реранк); потом пересечение с видимыми.
@@ -304,7 +318,7 @@ async def get_memory(
         except Exception as e:
             logger.warning("get_memory search failed: %s", e)
             res, err = None, e
-        await asyncio.to_thread(tracer.finish, err)
+        trace = await asyncio.to_thread(tracer.finish, err)
         found = res.memories if res else []
         visible = [by_id[m.id] for m in found if m.id in by_id]
         if res is not None and not visible:
@@ -318,6 +332,8 @@ async def get_memory(
     }
     if note:
         out["note"] = note
+    if trace:
+        out["trace"] = trace                  # «не то» under the results marks this question
     return out
 
 

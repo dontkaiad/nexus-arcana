@@ -100,7 +100,7 @@ export async function mockApi(page, data = makeData(), rules = {}) {
     if (path === '/api/tasks' && method === 'GET') return json({ tasks: ['Поменять воду', 'Собрать статью', 'Купить лампочку', 'Полить цветы', 'Позвонить в сервис'].map((title, i) => ({ id: String(i + 1), title, cat: '🏠 Быт', prio: '🟡', deadline: '2026-12-23', status: 'active' })) })
     if (path === '/api/finance' && method === 'GET') return json({ total: 300, budget: { day: 1000, spent: 300, left: 700, pct: 30 }, items: [{ id: '1', desc: 'Проезд', cat: '🚇 Транспорт', amt: 100 }, { id: '2', desc: 'Обед', cat: '🍜 Кафе', amt: 200 }] })
     if (path === '/api/memory/sections') return json({ me: { total: 12, pending: 0 }, people: { total: 3, pending: 0 }, cats: { total: 2 }, misc: { total: 5 } })
-    if (path === '/api/memory' && method === 'GET') return json({ items: [], categories: [] })
+    if (path === '/api/memory' && method === 'GET') return json(data.memory || { items: [], categories: [] })
     if (path === '/api/lists') {
       const type = url.searchParams.get('type')
       return json({ type, items: (data.lists?.[type] || lists[type] || lists.buy).map((x) => ({ ...x })), summary: {} })
