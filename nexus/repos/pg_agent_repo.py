@@ -5,8 +5,8 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Sequence
 
-from sqlalchemy import and_, delete, func, null, select, update
-from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy import and_, cast, delete, func, null, or_, select, update
+from sqlalchemy.dialects.postgresql import JSONB, insert
 
 from nexus.repos import pg_inbox_repo as inbox
 from nexus.repos.inbox_tables import agent_rules as rules
@@ -62,6 +62,39 @@ def unsorted(user_id: str, limit: int = 20) -> List[str]:
         return [r for r in c.execute(select(thoughts.c.text).where(and_(
             thoughts.c.user_id == user_id, thoughts.c.state_id.in_(code), thoughts.c.text != ""))
             .order_by(thoughts.c.id.desc()).limit(limit)).scalars()]
+
+
+# a thought kept while there was no model («no_model»), or taken to be sorted by a run that never ended
+def _waits():
+    status = thoughts.c.result["status"].astext
+    stale = datetime.now(timezone.utc) - timedelta(minutes=10)
+    return or_(status == "no_model", and_(status == "sorting", thoughts.c.updated_at <= stale))
+
+
+def waiting(user_id: str) -> int:
+    with _engine().connect() as c:
+        return c.execute(select(func.count()).select_from(thoughts).where(and_(
+            thoughts.c.user_id == user_id, thoughts.c.state_id == inbox._state_id(c, "unsorted"), _waits()))).scalar_one()
+
+
+def offer_waiting(user_id: str) -> int:
+    """How many wait, when some of them have not been offered yet; else 0. Each is offered once."""
+    with _engine().begin() as c:
+        mine = and_(thoughts.c.user_id == user_id, thoughts.c.state_id == inbox._state_id(c, "unsorted"), _waits())
+        new = c.execute(update(thoughts).where(and_(mine, thoughts.c.result["offered"].astext.is_(None)))
+                        .values(result=thoughts.c.result.concat(cast({"offered": True}, JSONB)))
+                        .returning(thoughts.c.id)).scalars().all()
+        return c.execute(select(func.count()).select_from(thoughts).where(mine)).scalar_one() if new else 0
+
+
+def take_waiting(user_id: str, limit: int = 20) -> List[int]:
+    """Claims the oldest waiting thoughts in one statement: a second press gets none of them."""
+    with _engine().begin() as c:
+        mine = and_(thoughts.c.user_id == user_id, thoughts.c.state_id == inbox._state_id(c, "unsorted"), _waits())
+        picked = select(thoughts.c.id).where(mine).order_by(thoughts.c.id).limit(limit).with_for_update(skip_locked=True)
+        return sorted(c.execute(update(thoughts).where(and_(mine, thoughts.c.id.in_(picked)))
+                                .values(result={"status": "sorting"}, updated_at=func.now())
+                                .returning(thoughts.c.id)).scalars())
 
 
 def asked_by_message(user_id: str, chat_id: int, message_id: int) -> Optional[int]:

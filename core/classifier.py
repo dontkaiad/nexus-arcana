@@ -907,6 +907,12 @@ _WOULD_RE = re.compile(r"\bбы\b", re.IGNORECASE)            # «смотрел
 _URL_OR_CLOCK_RE = re.compile(r"https?://\S+|\b\d{1,2}[:.]\d{2}\b")
 
 
+def reads_task_by_code(text: str) -> bool:
+    """«задача: X» with no date: `classify` takes it without a model."""
+    m = _TASK_EXPLICIT_RE.match(text or "")
+    return bool(m and not _HAS_DATETIME_SIGNAL_RE.search(m.group(1)) and not has_when(m.group(1)))
+
+
 def _starts_with_change(text: str) -> bool:
     """«Убрать встречу», «сдвинь врача»: фраза начинается с повеления или инфинитива глагола изменения."""
     words = [w for w in re.findall(r"[а-яё]+", text.lower()) if w not in _POLITE]

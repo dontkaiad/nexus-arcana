@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 import re
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, List, Sequence
+from typing import Any, Dict, List, Optional, Sequence
 
 from core import claude_client, module_map
 from core.link_preview import find_urls
@@ -152,12 +152,13 @@ def _is_last(calls_made: int, spent: int, next_in: int) -> bool:
 
 
 async def plan(user_id: str, thought: Any, *, tz_offset: int = 3, rules: Sequence[str] = (),
-               asked: bool = False) -> Dict[str, Any]:
+               asked: bool = False, said_at: Optional[datetime] = None) -> Dict[str, Any]:
     """→ what the agent would do with the thought: {status, actions, looked, calls, in_tokens, out_tokens, cost_usd, model}."""
     out: Dict[str, Any] = {"mode": "plan", "status": "", "actions": [], "looked": [], "calls": 0, "in_tokens": 0,
                            "out_tokens": 0, "cost_usd": 0.0}
     system = f"{SYSTEM}\n\n{module_map.render()}{rules_block(rules, thought.text)}"
-    now = datetime.now(timezone(timedelta(hours=tz_offset)))
+    tz = timezone(timedelta(hours=tz_offset))
+    now = said_at.astimezone(tz) if said_at else datetime.now(tz)   # a kept thought: its own «завтра»
     said = message_of(thought.parts, thought.links, now)
     if asked:
         said += "\n" + thought.text.rsplit("\n", 1)[-1].replace("<", "‹").replace(">", "›")

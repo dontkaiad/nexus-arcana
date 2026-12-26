@@ -202,7 +202,10 @@ money. Those are the second version, with a confirmation by risk.
 - The category of a task is chosen by the same Haiku call as on the old way (one more call per task). A purchase takes what
   the thing had last time; all the new things of a thought are categorised together by one call of the old way's parser
   (Memory hints, `parse_buy_text`, about 2 000 input tokens), and «Прочее» when it fails.
-- Without a model the thought goes the old way; section 8's «Разобрать 5 мыслей?» is not built.
+- Without a model the thought went the old way; section 8 was built on 26 December: the thought is kept with
+  `result.status = no_model` (only «задача: …» without a date goes the old way, code reads it). After the next
+  answer of the model «Разобрать N мыслей» is offered once; it is also under «Не разобрано». Dates are counted
+  from the time the thought was said, and what only the old way can do is told, not done.
 
 ## What step C3 prepared (25 December 2026)
 
