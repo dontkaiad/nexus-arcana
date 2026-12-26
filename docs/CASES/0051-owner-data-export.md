@@ -4,7 +4,7 @@
 - **Status:** Accepted
 - **Date:** 2026-12-18
 - **Relates to:** ADR-0005 (memory storage), ADR-0008 (lookup tables), ADR-0014 (deploy and the database dump), ADR-0045 and ADR-0046 (Atelier tables)
-- **Code conforms to:** `core/data_export.py`, `scripts/export_all.py`, `scripts/import_all.py`, `tests/test_data_export.py`
+- **Code conforms to:** `core/data_export.py`, `core/export_media.py`, `tests/test_export_media.py`, `scripts/export_all.py`, `scripts/import_all.py`, `tests/test_data_export.py`
 - Update this ADR in the same PR that changes how the set of exported tables is chosen or how a restore treats existing rows.
 
 ## Context
@@ -68,3 +68,33 @@ are advanced after the inserts.
 - Pending, rejected and archived memory rows are in the archive and the summary, so it is a complete record, not only "what is visible".
 - Derived data (vectors, the search index of sessions) is rebuilt after a restore by existing scripts.
 - Rows with an empty or unknown `user_id` are not the owner's by definition and are not exported.
+
+## Amendment, 2026-12-26: photo files in the archive (#431)
+
+Rows keep photos as addresses in the file storage (cats, Arcana) or as ids of the Atelier. A lost storage account would leave
+a complete restore without a single picture, and the row-by-row proof cannot see it.
+
+- **On request (`--media`), off by default.** The archive gets `media/<domain>/…` with the originals and the manifest gets
+  `media: {files: [{path, domain, id, size, sha256, rows}], missing: [{domain, table, row, id, reason}]}`. Without the flag
+  nothing changes: the nightly job (in the infrastructure repository, keeps 14 archives) reads no photo until it is changed
+  there on purpose.
+- **Which columns.** `PHOTO_COLUMNS` in `core/export_media.py`, the same idea as the tables: a column whose name says photo,
+  image and the like and is not listed fails a test and stops an export with files. The Atelier lists its own photos and
+  gives their files one by one (its API); it declares its columns on its side.
+- **A cache, not a second archive.** Originals are collected in a folder (a volume of its own, outside `/app/data`, which the
+  nightly snapshot takes whole) and streamed from there into the archive; one chunk in memory at a time. An upload never
+  overwrites a stored file, so a cached address is not downloaded again; its hash is checked before reuse; photos no row
+  points at are dropped from the cache at the next export with files (until then a deleted photo stays there). Each owner
+  has a folder of their own. The archive stays self-contained.
+- **Disk.** 1 GB stays free. Checked before the first download, while downloading and before the archive is written; too
+  little is an error, not a full disk. With `--stdout` the check is on the disk of the cache.
+- **A photo that cannot be read** does not stop the export: it is listed in `missing`, one ops alert carries the number, and
+  the command exits with 3 (the archive is written). A job that enables `--media` must treat 3 as «written».
+- **Clients' photos** go into the same archive as the clients' rows, and nowhere else: no address, id or file name in logs,
+  alerts or MCP answers. Only the storage's own host is opened.
+- **Restore.** `--media-dir` extracts the files with their hashes checked; `--media-upload` uploads those of cats and Arcana
+  to a storage and points the rows at the new addresses; `--upload-only` repeats a failed upload without a new import. The Atelier's files are extracted only: its rows are its own.
+
+Rejected: a separate archive for clients' photos (two things to keep in step, and the rows are already together); a cache
+under `/app/data` (the nightly snapshot would copy every photo 14 times); reading the files into the archive without a
+cache (every run downloads everything again, against the storage's traffic limit).

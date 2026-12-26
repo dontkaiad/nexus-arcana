@@ -5,24 +5,26 @@ EXCLUDED; tables without `user_id` must be classified (CHILDREN: scoped through 
 point to, EXCLUDED: with a reason). A table that is in none of them makes the export fail, so a new migration cannot silently drop data.
 
 The JSON is built by Postgres (`to_jsonb`, `jsonb_populate_recordset`), so numbers, dates, arrays and jsonb survive the round trip as
-they are. Derived columns (vectors, generated columns) are not exported: they are rebuilt from the text.
+they are. Derived columns (vectors, generated columns) are not exported: they are rebuilt from the text. With `media` the archive
+also carries the original photo files (core/export_media.py).
 """
 from __future__ import annotations
 
 import hashlib
 import io
 import json
+import os
 import re
 import tarfile
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from decimal import Decimal
-from typing import Any, Dict, List, Optional, Tuple
+from typing import IO, Any, Dict, List, Optional, Tuple
 
 from sqlalchemy import text
 from sqlalchemy.engine import Connection, Engine
 
-from core import atelier
+from core import atelier, export_media
 
 FORMAT_VERSION = 1
 MANIFEST = "manifest.json"
@@ -348,13 +350,18 @@ def _memory_markdown(conn: Connection, uid: str) -> str:
     return "\n".join(out) + "\n"
 
 
-def export_archive(engine: Engine, user_id: str, fileobj) -> Dict[str, Any]:
-    """Пишет tar.gz в fileobj. → {"tables": {имя: строк}, "entities": {...}, "excluded": {...}}. База только читается."""
+def export_archive(engine: Engine, user_id: str, fileobj, *, media_cache: Optional[str] = None,
+                   archive_dir: Optional[str] = None) -> Dict[str, Any]:
+    """Пишет tar.gz в fileobj. → {"tables": {имя: строк}, "entities": {...}, "excluded": {...}}. База только читается.
+    media_cache: папка для оригиналов фото; задана — файлы идут в архив (и "media" в ответе). archive_dir: куда ляжет
+    архив, для проверки свободного места."""
     with engine.connect() as conn:
         conn.execute(text("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY"))     # один снимок на все таблицы; запись невозможна
         schema = load_schema(conn)
         kinds = classify(schema)
         order = insert_order(kinds, schema)
+        if media_cache and (unknown := export_media.unclassified(schema)):
+            raise ExportError("photo columns not classified (add to PHOTO_COLUMNS in core/export_media.py): " + ", ".join(unknown))
         data: Dict[str, Tuple[int, str]] = {}
         for name in order:
             data[name] = _table_json(conn, schema[name], scope_sql(name, kinds, schema), user_id, kinds[name])
@@ -376,6 +383,7 @@ def export_archive(engine: Engine, user_id: str, fileobj) -> Dict[str, Any]:
         revision = conn.execute(text("SELECT version_num FROM alembic_version")).scalar()
         excluded = excluded_reasons(schema)
         md = _memory_markdown(conn, user_id)
+        refs = export_media.collect(conn, user_id, lambda t: scope_sql(t, kinds, schema)) if media_cache else []
 
     by_entity: Dict[str, List[str]] = {}
     for name in order:
@@ -388,6 +396,7 @@ def export_archive(engine: Engine, user_id: str, fileobj) -> Dict[str, Any]:
     module = atelier.gateway().export_extra(user_id)     # the standalone Atelier's own tables; not imported back here
     if module is not None:                               # an Atelier that does not answer fails the export
         files[ATELIER_MODULE] = (json.dumps(module, ensure_ascii=False, indent=1) + "\n").encode("utf-8")
+    media = _media(user_id, module, refs, media_cache, archive_dir) if media_cache else None
     manifest = {
         "format": FORMAT_VERSION,
         "alembic_revision": revision,
@@ -399,22 +408,73 @@ def export_archive(engine: Engine, user_id: str, fileobj) -> Dict[str, Any]:
         "insert_order": order,
         "files": {p: hashlib.sha256(b).hexdigest() for p, b in sorted(files.items())},
     }
+    if media:
+        manifest["media"] = {"files": [{k: v for k, v in f.items() if k != "_source"} for f in media.files],
+                             "missing": media.missing}
     files[MANIFEST] = (json.dumps(manifest, ensure_ascii=False, indent=1) + "\n").encode("utf-8")
     with tarfile.open(fileobj=fileobj, mode="w:gz") as tar:
         for path in [MANIFEST] + sorted(p for p in files if p != MANIFEST):
             info = tarfile.TarInfo(path)
             info.size, info.mode, info.mtime = len(files[path]), 0o600, 0
             tar.addfile(info, io.BytesIO(files[path]))
-    return {"tables": {n: data[n][0] for n in order}, "entities": {e: sum(data[n][0] for n in ns) for e, ns in by_entity.items()},
-            "excluded": excluded, "kinds": kinds}
+        for entry in (media.files if media else []):               # one chunk in memory at a time
+            info = tarfile.TarInfo(entry["path"])
+            info.size, info.mode, info.mtime = entry["size"], 0o600, 0
+            with open(entry["_source"], "rb") as f:
+                tar.addfile(info, f)
+    out = {"tables": {n: data[n][0] for n in order}, "entities": {e: sum(data[n][0] for n in ns) for e, ns in by_entity.items()},
+           "excluded": excluded, "kinds": kinds}
+    if media:
+        export_media.forget_unused(media)
+        out["media"] = export_media.summary(media)
+    return out
+
+
+def _media(user_id: str, module: Optional[Dict[str, Any]], refs: List[export_media.Ref], cache: str,
+           archive_dir: Optional[str]) -> export_media.Media:
+    """Фото в кэш: свои из хранилища, ателье через его API. Мало места на диске — ошибка до записи архива."""
+    gateway = atelier.gateway()
+    if module is not None:
+        if "photos" not in module:
+            raise ExportError("the Atelier does not list its photos: it is older than this export")
+        refs = refs + [export_media.Ref("atelier", p["id"], p["table"], p["row"]) for p in module["photos"]]
+
+    def from_atelier(ref: export_media.Ref, sink: IO[bytes]) -> str:
+        try:
+            return gateway.export_photo(user_id, ref.ref, sink)
+        except atelier.AtelierRejected as e:
+            raise export_media.cloudinary_client.Unreadable(str(e)) from None
+        except atelier.AtelierUnavailable:
+            raise export_media.cloudinary_client.Unreadable("atelier_unavailable") from None
+
+    cache = os.path.join(cache, hashlib.sha256(user_id.encode()).hexdigest()[:16])   # one owner never prunes another's
+    try:
+        media = export_media.gather(refs, cache, {"arcana": export_media.fetch_stored, "cats": export_media.fetch_stored,
+                                                  "atelier": from_atelier})
+        total = sum(f["size"] for f in media.files)
+        export_media.need_space(archive_dir or cache, total)
+    except export_media.NoSpace as e:
+        raise ExportError(str(e)) from None
+    return media
 
 
 # ── чтение архива ─────────────────────────────────────────────────────────────
 
 def read_archive(source) -> Tuple[Dict[str, Any], Dict[str, str], str]:
     """→ (манифест, {таблица: JSON-массив строк как текст}, markdown). Файлы сверяются с суммами из манифеста."""
+    raw: Dict[str, bytes] = {}
+    seen: Dict[str, str] = {}                              # фото: в память не берутся, только сумма
     with tarfile.open(fileobj=source, mode="r:gz") if hasattr(source, "read") else tarfile.open(source, "r:gz") as tar:
-        raw = {m.name: tar.extractfile(m).read() for m in tar.getmembers() if m.isfile()}
+        for m in tar:
+            if not m.isfile():
+                continue
+            if m.name.startswith(export_media.MEDIA_DIR):
+                digest, f = hashlib.sha256(), tar.extractfile(m)
+                while chunk := f.read(export_media.CHUNK):
+                    digest.update(chunk)
+                seen[m.name] = digest.hexdigest()
+            else:
+                raw[m.name] = tar.extractfile(m).read()
     if MANIFEST not in raw:
         raise ArchiveImportError("archive has no manifest.json")
     manifest = json.loads(raw[MANIFEST])
@@ -423,6 +483,10 @@ def read_archive(source) -> Tuple[Dict[str, Any], Dict[str, str], str]:
     for path, digest in manifest["files"].items():
         if path not in raw or hashlib.sha256(raw[path]).hexdigest() != digest:
             raise ArchiveImportError(f"archive file damaged or missing: {path}")
+    media = (manifest.get("media") or {}).get("files", [])
+    bad = sum(1 for f in media if seen.get(f["path"]) != f["sha256"])
+    if bad:                                                # без имён: среди файлов фото клиентов
+        raise ArchiveImportError(f"{bad} photo file(s) damaged or missing in the archive")
     tables: Dict[str, str] = {}
     for path in raw:
         if path.startswith(ENTITY_DIR):
@@ -432,6 +496,34 @@ def read_archive(source) -> Tuple[Dict[str, Any], Dict[str, str], str]:
         if name not in tables or len(loads_exact(tables[name])) != meta["rows"]:
             raise ArchiveImportError(f"row count of {name} does not match the manifest")
     return manifest, tables, raw.get(MEMORY_MD, b"").decode("utf-8")
+
+
+def extract_media(source: str, directory: str) -> int:
+    """Фото архива в папку (mode 600), со сверкой сумм. Строки базы не меняются. → сколько файлов."""
+    manifest = read_archive(source)[0]                     # суммы уже сверены
+    entries = (manifest.get("media") or {}).get("files", [])
+    wanted = {f["path"] for f in entries}
+    root = os.path.realpath(directory)
+    os.makedirs(root, mode=0o700, exist_ok=True)
+    try:
+        export_media.need_space(root, sum(f["size"] for f in entries))
+    except export_media.NoSpace as e:
+        raise ArchiveImportError(str(e)) from None
+    n = 0
+    with tarfile.open(source, "r:gz") as tar:
+        for m in tar:
+            if not (m.isfile() and m.name in wanted):
+                continue
+            path = os.path.realpath(os.path.join(root, m.name))
+            if not path.startswith(root + os.sep):
+                raise ArchiveImportError("a photo path leads out of the folder")
+            os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
+            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(fd, "wb") as out, tar.extractfile(m) as f:
+                while chunk := f.read(export_media.CHUNK):
+                    out.write(chunk)
+            n += 1
+    return n
 
 
 # ── импорт ────────────────────────────────────────────────────────────────────

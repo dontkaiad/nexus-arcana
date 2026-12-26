@@ -46,6 +46,9 @@ services:
     # Postgres такую защиту уже имел (volume pgdata) — sqlite её не имела.
     volumes:
       - nexus_sqlite_data:/app/data
+      # #431: originals of photos for the export, so a repeat does not download them again. Its own volume: the nightly
+      # backup takes everything under /app/data.
+      - nexus_media_cache:/app/media_cache
     restart: unless-stopped
     # heartbeat: unhealthy если /tmp/heartbeat протух (процесс завис/умер).
     # $$ → литеральный $ после compose-интерполяции.
@@ -128,3 +131,4 @@ volumes:
   nexus_sqlite_data:
   arcana_sqlite_data:
   zarya_sqlite_data:
+  nexus_media_cache:

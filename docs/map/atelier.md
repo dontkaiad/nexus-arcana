@@ -18,6 +18,8 @@ Things and wishlist, style profile, routines and their history, looks.
   Daily use is here; adding and sorting things, looks, measurements, the plan and guides are on the Atelier's own page.
 - Stays in Nexus: the appearance word rules (`core/atelier/appearance.py`), «какой у меня X» (`core/atelier/answer.py`),
   photo recognition (`core/atelier/recognize.py`).
+- The owner's export takes the Atelier's rows and, with `--media`, its original photos through the module API
+  (`core/export_media.py`).
 - Hosts, server paths and how to log in are in the private file of the owner's machine, not here.
 
 ## How to look
