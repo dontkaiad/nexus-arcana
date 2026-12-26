@@ -13,7 +13,7 @@ Purchases, inventory, checklist; categories from `core/categories.py`.
 
 - `nexus_lists`: `name`, `list_type`, `status`, `category`, `quantity`, `store`, `group_name`, `task_id`, `user_id`
 - `arcana_inventory`: `name`, `category`, `quantity`, `user_id`
-- `nexus_lists_mcp_writes`: what an agent added, for undo
+- `nexus_lists_mcp_writes`: what an agent added, for undo; `item_names` keeps what was added (Nexus lists only)
 - Service: `nexus`, `arcana`. Reads: `core/repos/pg_nexus_lists_repo.py`, `core/repos/pg_nexus_lists_mcp_repo.py`. Writes: `core/mcp_lists.py`, `nexus/handlers/lists.py`, `arcana/handlers/lists.py`.
 - Hosts, server paths and how to log in are in the private file of the owner's machine, not here.
 

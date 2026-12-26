@@ -296,6 +296,8 @@ def _update_tags_sync(note_id: str, tags: List[str]) -> None:
             conn.execute(
                 note_tag_map.insert().values(note_id=nid, tag_id=tag_id)
             )
+        # her change of the note: the undo of an assistant's write sees it and leaves the note (#495)
+        conn.execute(notes.update().where(notes.c.id == nid).values(updated_at=text("now()")))
 
 
 def _archive_sync(note_id: str) -> bool:
@@ -386,7 +388,7 @@ def _idea_undo_sync(user_id: str, write_id: int) -> Dict:
     7 дней. outcome: undone | already_undone | not_found | expired."""
     with get_engine().begin() as conn:
         w = conn.execute(text(
-            "SELECT id, note_id, undone_at, created_at < now() - make_interval(days => :d) AS old "
+            "SELECT id, note_id, undone_at, created_at, created_at < now() - make_interval(days => :d) AS old "
             "FROM mcp_note_writes WHERE id = :w AND user_id = :u FOR UPDATE"),
             {"w": write_id, "u": user_id, "d": IDEA_UNDO_DAYS}).first()
         if not w:
@@ -396,6 +398,10 @@ def _idea_undo_sync(user_id: str, write_id: int) -> Dict:
             return {"outcome": "already_undone", **base}
         if w.old:
             return {"outcome": "expired", **base}
+        note = conn.execute(select(notes.c.is_archived, notes.c.updated_at)
+                            .where(notes.c.id == w.note_id, notes.c.user_id == user_id).with_for_update()).first()
+        if note and not note.is_archived and note.updated_at > w.created_at:      # her change since the write stays
+            return {"outcome": "changed", **base}
         conn.execute(notes.update().where(notes.c.id == w.note_id, notes.c.user_id == user_id)
                      .values(is_archived=True, updated_at=text("now()")))
         conn.execute(text("UPDATE mcp_note_writes SET undone_at = now() WHERE id = :w"), {"w": write_id})
