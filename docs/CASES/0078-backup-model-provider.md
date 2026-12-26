@@ -2,6 +2,7 @@
 
 Status: accepted 26 December 2026 by the owner; the paid run and the switch to `auto` are asked for separately. Issue
 #644, epic #377 (stage 2).
+`auto` was switched on in production on 26 December 2026 by the owner's decision.
 
 ## Context
 
