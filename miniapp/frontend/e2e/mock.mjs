@@ -99,6 +99,18 @@ export async function mockApi(page, data = makeData(), rules = {}) {
     if (path === '/api/notes') return json({ notes: data.broken ? null : [{ id: '1', title: 'Плейлист для вечерней работы', tags: ['идеи'], date: '2026-12-20' }] })
     if (path === '/api/tasks' && method === 'GET') return json({ tasks: ['Поменять воду', 'Собрать статью', 'Купить лампочку', 'Полить цветы', 'Позвонить в сервис'].map((title, i) => ({ id: String(i + 1), title, cat: '🏠 Быт', prio: '🟡', deadline: '2026-12-23', status: 'active' })) })
     if (path === '/api/finance' && method === 'GET') return json({ total: 300, budget: { day: 1000, spent: 300, left: 700, pct: 30 }, items: [{ id: '1', desc: 'Проезд', cat: '🚇 Транспорт', amt: 100 }, { id: '2', desc: 'Обед', cat: '🍜 Кафе', amt: 200 }] })
+    if (path === '/api/assistants/writes') {
+      const a = data.assistants || { rows: [], unavailable: [], next: null }
+      return json(url.searchParams.get('cursor') ? { rows: a.page2, unavailable: a.unavailable, next: null }
+        : { rows: a.rows, unavailable: a.unavailable, next: a.next })
+    }
+    if (path === '/api/assistants/undo') {
+      return json({ results: body.keys.map((key) => {
+        const no = data.assistants.refuse[key]
+        if (!no) Object.assign(data.assistants.rows.find((r) => r.key === key), { state: 'undone' })
+        return { key, outcome: no ? 'changed' : 'undone', done: !no, message: no || 'Отменено' }
+      }) })
+    }
     if (path === '/api/memory/sections') return json({ me: { total: 12, pending: 0 }, people: { total: 3, pending: 0 }, cats: { total: 2 }, misc: { total: 5 } })
     if (path === '/api/memory' && method === 'GET') return json(data.memory || { items: [], categories: [] })
     if (path === '/api/lists') {

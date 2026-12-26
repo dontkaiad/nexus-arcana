@@ -14,6 +14,7 @@ import RepeatCards from "../people/RepeatCards.jsx";
 import PersonCard from "../people/PersonCard.jsx";
 import { Icon } from "../shell/Brain.jsx";
 import CatsTab from "../cats/CatsTab.jsx";
+import Assistants from "./Assistants.jsx";
 import { provenanceLine } from "../people/ui.js";
 import { ChevronRight, EyeOff, RotateCcw, Trash2 } from "lucide-react";
 import { B, fs } from "../theme.js";
@@ -46,6 +47,8 @@ export function NxMemory({ s, openAdhd, openClientFromPeople }) {
   const [importOpen, setImportOpen] = useState(false);   // проверка импортированных фактов пачками
   const imported = useApi("/api/memory/import/groups");
   const [repeatsOpen, setRepeatsOpen] = useState(false); // повторы по всей Памяти
+  const [assistantsOpen, setAssistantsOpen] = useState(false); // «Что меняли помощники»
+  useBackLayer(assistantsOpen, () => setAssistantsOpen(false));
   useBackLayer(importOpen, () => setImportOpen(false));
   useBackLayer(repeatsOpen, () => setRepeatsOpen(false));
   useBackLayer(catsOpen, () => setCatsOpen(false));
@@ -130,6 +133,14 @@ export function NxMemory({ s, openAdhd, openClientFromPeople }) {
           <ChevronRight size={fs(16)} color={s.tS} />
         </div>
       </Glass>
+      {!q && (
+        <Glass s={s} accent={s.acc} onClick={() => setAssistantsOpen(true)} style={{ padding: "10px 14px" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+            <div style={{ fontSize: fs(13), color: s.text, fontWeight: 600 }}>Что меняли помощники</div>
+            <ChevronRight size={fs(16)} color={s.tS} />
+          </div>
+        </Glass>
+      )}
       <SearchInput s={s} value={q} onChange={setQ} placeholder="Поиск по памяти" />
       {!q && (
         <div style={{ display: "flex", gap: 6, overflowX: "auto", flexWrap: "nowrap", margin: "0 -16px", padding: "0 16px", scrollbarWidth: "none", WebkitOverflowScrolling: "touch" }}>
@@ -209,6 +220,10 @@ export function NxMemory({ s, openAdhd, openClientFromPeople }) {
         </div>
       </Glass>
       )}
+      {assistantsOpen && createPortal(
+        <div className="sky-window day" style={{ fontFamily: B }}>
+          <Assistants s={s} onClose={() => { setAssistantsOpen(false); refetch(); secs.refetch(); }} />
+        </div>, document.body)}
       {importOpen && createPortal(
         <div className="sky-window day" style={{ fontFamily: B }}>
           <ImportReview s={s} onClose={() => { setImportOpen(false); imported.refetch(); secs.refetch(); peoplePending.refetch(); refetch(); }} />

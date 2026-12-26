@@ -12,6 +12,9 @@ const entry = (path) => {
   return e
 }
 const set = (e, snap) => { e.snap = snap; e.listeners.forEach((f) => f()) }
+const stamps = new WeakMap()      // a number per snapshot, so that several can be compared as one
+let stamped = 0
+const stamp = (snap) => stamps.get(snap) || (stamps.set(snap, ++stamped), stamped)
 
 export function load(path) {
   const e = entry(path)
@@ -69,4 +72,24 @@ export function useData(path, auto = true) {
   const snap = useSyncExternalStore(subscribe, () => (path ? entry(path).snap : EMPTY))
   useEffect(() => { if (auto && path) load(path) }, [path, auto])
   return { ...snap, refresh: useCallback(() => path && load(path), [path]) }
+}
+
+// Pages of a feed: the address of each next page comes from the answer before it, so a refresh leaves no gap between them.
+// → the snapshots of the first `count` pages that exist.
+export function useMany(first, after, count) {
+  const paths = [first]
+  while (paths.length < count) {
+    const next = entry(paths[paths.length - 1]).snap.data?.next
+    if (!next) break
+    paths.push(after(next))
+  }
+  const key = paths.join('\n')
+  const subscribe = useCallback((f) => {
+    const mine = key.split('\n').map(entry)
+    mine.forEach((e) => e.listeners.add(f))
+    return () => mine.forEach((e) => e.listeners.delete(f))
+  }, [key])
+  useSyncExternalStore(subscribe, () => key.split('\n').map((p) => stamp(entry(p).snap)).join())
+  useEffect(() => { key.split('\n').forEach(load) }, [key])
+  return { pages: paths.map((p) => entry(p).snap), refresh: () => paths.forEach(load) }
 }
