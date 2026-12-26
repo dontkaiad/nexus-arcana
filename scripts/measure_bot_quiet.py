@@ -22,7 +22,7 @@ from core.data_paths import data_dir
 from core.db import get_engine
 
 #: Every successful MCP write sends the owner one message (the routes in miniapp/backend/routes/mcp_*.py).
-MCP_WRITE_TABLES = ("mcp_memory_writes", "mcp_note_writes", "nexus_lists_mcp_writes", "obraz_mcp_writes")
+MCP_WRITE_TABLES = ("mcp_memory_writes", "mcp_note_writes", "nexus_lists_mcp_writes")
 
 #: What leaves no journal today, so it cannot be counted.
 NOT_RECORDED = (

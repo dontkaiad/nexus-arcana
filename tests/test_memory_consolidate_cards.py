@@ -25,8 +25,7 @@ def run_sql(sql, **params):
 
 
 def clean():
-    for table in ("memory_cleanup_groups", "memory_proposals", "memories", "people", "subjects", "obraz_items", "obraz_routines",
-                  "obraz_profile"):
+    for table in ("memory_cleanup_groups", "memory_proposals", "memories", "people", "subjects"):
         run_sql(f"DELETE FROM {table} WHERE user_id = :u")
 
 
