@@ -40,7 +40,8 @@ def _iso(dt: Optional[datetime]) -> Optional[str]:
 
 
 def _is_repeating(task: Task) -> bool:
-    return (task.repeat or "Нет") not in ("Нет", "")
+    """A repeat code or a repeat time, as for the owner's own «done»: such a task is never closed."""
+    return (task.repeat or "Нет") not in ("Нет", "") or bool((task.repeat_time or "").strip())
 
 
 async def _load(task_id: int, owner_tg: int) -> Tuple[str, int, Task, datetime]:

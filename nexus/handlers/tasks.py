@@ -813,7 +813,7 @@ async def _handle_recurring_reminder_done(
     # чтобы в логе было видно путь. НЕ трогаем per-task core/task_streaks.py —
     # он про дедлайн-цикл, вызывается в _handle_recurring_deadline_done.
     if uid:
-        tz = await _get_user_tz(uid) or 3
+        tz = await _get_user_tz(uid)
         try:
             from core.day_streak import update_streak
             await update_streak(
@@ -833,7 +833,7 @@ async def _handle_recurring_deadline_done(
 ) -> None:
     """Повторяющаяся задача отмечена выполненной (бот): общий путь с Mini App —
     ``complete_recurring_task`` (журнал + стрики + сдвиг), затем ответ в чат."""
-    tz_offset = await _get_user_tz(uid) or 3
+    tz_offset = await _get_user_tz(uid)
     try:
         res = await complete_recurring_task(
             task_id, task, repeat, title, uid=uid, chat_id=message.chat.id,

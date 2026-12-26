@@ -677,7 +677,7 @@ async def handle_text(msg: Message, user_id: str = "") -> None:
         try:
             from core.day_streak import request_rest_day
             from nexus.handlers.tasks import _get_user_tz
-            tz = await _get_user_tz(msg.from_user.id) or 3
+            tz = await _get_user_tz(msg.from_user.id)
             result = await request_rest_day(msg.from_user.id, tz)
             await msg.answer(result)
         except Exception as e:

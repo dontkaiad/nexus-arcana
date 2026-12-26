@@ -428,3 +428,12 @@ def test_alert_is_about_the_cycle_and_survives_a_postpone_record():
     cycle = reminder_of(tid)
     assert care.mark_alerted(tid, cycle) is True
     assert care.overdue_to_alert() == []
+
+
+def test_a_series_with_only_a_repeat_time_is_moved_not_closed():
+    period()
+    cycle = datetime.now(UTC) - timedelta(hours=1)
+    tid = mk(due=cycle, repeat="Нет", repeat_time="16:00|every_2d")
+    r = done(tid, cycle_of(tid))
+    assert r.status_code == 200 and r.json()["next_due"]
+    assert status_of(tid) == "In progress" and reminder_of(tid) > cycle

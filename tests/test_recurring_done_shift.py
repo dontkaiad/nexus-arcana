@@ -301,3 +301,10 @@ def test_done_today_follows_the_users_timezone():
 def test_one_shot_task_is_never_done_today():
     t = _task(repeat="Нет", repeat_time="", completed_at="2026-12-17T09:00:00+00:00")
     assert _serialize_pg_task(t, date(2026, 12, 17), 0)["done_today"] is False
+
+
+@freeze_time("2026-12-17 22:30:00")          # already the 18th in UTC+3, still the 17th in UTC
+async def test_utc_zero_is_a_zone_and_not_the_default_one():
+    with Env(_task(reminder="2026-12-17T09:00:00+00:00"), tz=0) as env:
+        await env.bot_done()
+        assert env.state()["completed_day"] == "2026-12-17"
