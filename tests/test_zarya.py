@@ -632,7 +632,7 @@ async def test_on_book_friends_asks_for_purpose_instead_of_booking(pp_store):
 
 
 @pytest.mark.asyncio
-async def test_on_book_arcana_books_immediately_no_purpose_asked(pp_store):
+async def test_on_book_arcana_asks_for_the_purpose_too(pp_store):
     from zarya.handlers import on_book
     c = SimpleNamespace()
     c.data = "z:book:arcana:1234567890:1"
@@ -642,8 +642,9 @@ async def test_on_book_arcana_books_immediately_no_purpose_asked(pp_store):
     c.answer = AsyncMock()
     with patch("zarya.handlers._do_book", AsyncMock()) as db:
         await on_book(c, role="guest")
-    db.assert_awaited_once()
-    assert 42 not in pp_store
+    db.assert_not_awaited()
+    assert pp_store[42]["ctx"] == "arcana"
+    assert "С чем идёшь" in c.message.edit_text.call_args[0][0]
 
 
 @pytest.mark.asyncio

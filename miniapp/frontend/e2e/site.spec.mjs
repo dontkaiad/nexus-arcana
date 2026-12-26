@@ -126,6 +126,7 @@ test('a guest asks for a practice: a name and where to answer, then the key wait
   expect(sent).toHaveLength(0)                        // the name is asked first
   await page.getByLabel('Как тебя зовут').fill('Тучка')
   await page.getByLabel('Куда ответить: телефон или почта').fill('@tuchka_example')
+  await page.getByLabel('С чем идёшь').fill('вопрос')
   await button(page, 'Попросить ключ').click()
   await expect(say(page)).toHaveText('Ключ отложила. Кай скажет «да», и он твой.')
   await expect(posed(page)).toHaveAttribute('data-pose', 'hush')
@@ -575,6 +576,10 @@ test('an empty field is asked for by Zarya, not by the browser', async ({ page }
   await page.getByLabel('Как тебя зовут').fill('Тучка')
   await button(page, 'Попросить ключ').click()
   await expect(say(page)).toHaveText('И куда Кай тебе ответит? Оставь телефон или почту.')
+  await page.getByLabel('Куда ответить: телефон или почта').fill('@tuchka_example')
+  await button(page, 'Попросить ключ').click()
+  await expect(say(page)).toHaveText('А с чем идёшь-то? Напиши хоть пару слов, мне же Кай докладывать.')
+  await expect(page.getByLabel('С чем идёшь')).toBeFocused()
 })
 
 test('a guest who signs in types nothing and finds the hour they chose', async ({ page }) => {
@@ -588,6 +593,7 @@ test('a guest who signs in types nothing and finds the hour they chose', async (
   const { sent } = await open(page, { tg: 555003 })
   await expect(say(page)).toHaveText('В 21:00. Сначала консультация: без диагностики Кай ни за что не берётся. С чем идёшь?')
   await expect(page.getByLabel('Как тебя зовут')).toHaveCount(0)
+  await page.getByLabel('С чем идёшь').fill('вопрос')
   await button(page, 'Попросить ключ').click()
   await expect.poll(() => sent.length).toBe(1)
   expect(sent[0].body.start).toBe(new Date('2027-01-08T21:00:00+03:00').toISOString())

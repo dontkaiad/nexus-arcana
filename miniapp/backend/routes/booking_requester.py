@@ -100,7 +100,7 @@ class NoteBody(BaseModel):
 async def booking_note(token: str, body: NoteBody, p: bk.Principal = Depends(bk.booking_principal)) -> dict:
     b = await _mine(token, p)
     note = body.note.strip()
-    if b.context == "friends" and not note:
+    if not note:
         raise HTTPException(status_code=422, detail="what the meeting is for is required")
     updated = await bkrepo.set_booking_note(b.id, note)
     if not updated:

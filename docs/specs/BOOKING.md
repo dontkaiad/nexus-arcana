@@ -113,7 +113,7 @@ request of that list (#578); no migration seeds them.
 | `start_at` / `end_at` | TIMESTAMP(tz) | NOT NULL |
 | `hours` | Numeric | nullable |
 | `status` | Text | `'pending'` \| `'confirmed'` \| `'declined'` \| `'cancelled_by_owner'` \| `'cancelled_by_requester'` — see `BLOCKING_BOOKING_STATUSES` for which hold a slot |
-| `note` | Text | **the meeting's purpose**, not the requester's name (#239) — "barbecue at the park", not "meeting with Alex"; required (non-empty) for `context='friends'` (`BookBody` model_validator) |
+| `note` | Text | **the meeting's purpose**, not the requester's name (#239) — "barbecue at the park", not "meeting with Alex"; required (non-empty) for both contexts (`BookBody` model_validator) |
 | `source` | Text | `'web'` \| `'tg_dm'` \| … — where the booking came from |
 | `hold_expires_at` | TIMESTAMP(tz) | nullable |
 | `nexus_task_id` / `arcana_work_id` | Text | set by `link_booking` once confirmed (see Linkage) |
@@ -218,7 +218,8 @@ purpose and contact in every message (`tests/test_zarya_escaping.py`).
 
 `AvailBody` requires exactly one of `weekday`/`specific_date` (XOR,
 model_validator mirrors the DB CHECK). `BookBody` requires non-empty `note`
-when `context="friends"`.
+in both contexts, and so does `POST /booking/request/{token}/note`; Zarya asks for it before she books. Only `arcana`
+waits for the owner's approval, a friend's meeting is confirmed at once.
 
 ## Web front (#578)
 

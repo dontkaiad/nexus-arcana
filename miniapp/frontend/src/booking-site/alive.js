@@ -109,7 +109,7 @@ export function wake(root) {
     if (!img?.complete || !img.naturalWidth || (name === 'wink' && !parts)) return null
     if (!(name in hair)) {
       hair[name] = null
-      picture(`/assets/braid-${{ base: 'keys', friend: 'none' }[name] || name}.webp?v=5`).then((i) => { hair[name] = i }, () => { hair[name] = false })
+      picture(`/assets/braid-${{ base: 'keys', friend: 'none' }[name] || name}.webp?v=6`).then((i) => { hair[name] = i }, () => { hair[name] = false })
     }
     if (hair[name] === null) return null
     const body = sheet(SIZE.w, SIZE.h)
@@ -234,7 +234,7 @@ export function wake(root) {
   function loadParts() {
     if (asked) return
     asked = true
-    Promise.all([picture('/assets/wink-finger.webp?v=2'), picture('/assets/wink-key.webp?v=2')])
+    Promise.all([picture('/assets/wink-finger.webp?v=3'), picture('/assets/wink-key.webp?v=2')])
       .then(([finger, key]) => { parts = { finger, key } }, () => {})
   }
 

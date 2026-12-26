@@ -366,11 +366,10 @@ class BookBody(BaseModel):
     note: str = Field("", max_length=500)
 
     @model_validator(mode="after")
-    def _friends_need_a_purpose(self) -> "BookBody":
-        # #239: "не просто встреча с тем-то, а НА ЧТО" — обязательно для
-        # друзей (личные встречи с Кай); публичная эзо-запись (arcana) не
-        # требует — там повод описывает тип сеанса/meeting_type.
-        if self.context == "friends" and not self.note.strip():
+    def _a_purpose_is_required(self) -> "BookBody":
+        # #239: "не просто встреча с тем-то, а НА ЧТО" — и для друзей, и для
+        # записи к практике: тип сеанса не говорит, с чем человек идёт.
+        if not self.note.strip():
             raise ValueError("на что бронируешь? опиши коротко (note)")
         return self
 

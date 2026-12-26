@@ -963,8 +963,8 @@ async function book(startIso,ctx){
   let hours=1,note="";
   if(ctx==="friends"){
     hours=await askHours();if(!hours)return;
-    note=await askPurpose();if(!note)return;
   }
+  note=await askPurpose();if(!note)return;
   try{
     const b=await api("/book",{method:"POST",headers:{"content-type":"application/json"},
       body:JSON.stringify({context:ctx,start:startIso,hours,note})});

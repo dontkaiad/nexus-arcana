@@ -136,8 +136,8 @@ p{margin:0}
 <svg class="spark" aria-hidden="true" viewBox="0 0 64 64" style="position: absolute; left: 16.5%; top: 47.5%; width: 9%"><path fill="#fffaf0" d="M32 2Q33.500 30.500 62 32Q33.500 33.500 32 62Q30.500 33.500 2 32Q30.500 30.500 32 2Z"></path></svg>
 </div>
 <img class="pose off" data-pose="none" data-src="/assets/zarya-none.webp?v=5" alt="">
-<img class="pose off" data-pose="hush" data-src="/assets/zarya-hush.webp?v=5" alt="">
-<img class="pose off" data-pose="wink" data-src="/assets/zarya-wink.webp?v=5" alt="">
+<img class="pose off" data-pose="hush" data-src="/assets/zarya-hush.webp?v=6" alt="">
+<img class="pose off" data-pose="wink" data-src="/assets/zarya-wink.webp?v=6" alt="">
 <img class="pose off" data-pose="sorry" data-src="/assets/zarya-sorry.webp?v=5" alt="">
 <img class="pose off" data-pose="night" data-src="/assets/zarya-night.webp?v=5" alt="">
 <div class="pose off" data-pose="friend">
@@ -430,7 +430,7 @@ function choosing() {
       if (unknown && !st.byhand) return out + signIn() + `<button type="button" class="quiet" data-do="byhand">У меня нет Telegram</button></div>` + wayBack();
       if (unknown) out += `<div class="ask">${field("name", "Как тебя зовут", st.name, 'required maxlength="80" autocomplete="name"')}</div>
         <div class="ask">${field("contact", "Куда ответить: телефон или почта", st.contact, 'required maxlength="120"', "Телефон или почта")}</div>`;
-      out += `<div class="ask">${field("topic", ask, st.topic, 'maxlength="500"' + (meet ? " required" : ""))}
+      out += `<div class="ask">${field("topic", ask, st.topic, 'maxlength="500" required')}
         <button type="submit" class="go" data-k="go" ${st.busy ? "disabled" : ""}>${meet ? "Взять ключ" : "Попросить ключ"}</button></div>`;
     }
     out += `</div>`;
@@ -572,7 +572,7 @@ function missing() {
   const meet = st.ctx === "friends";
   if (!meet && !st.me.tg_id && !st.name.trim()) return ["name", "А как тебя представить? Без имени ключ не отложу."];
   if (!meet && !st.me.tg_id && !st.contact.trim()) return ["contact", "И куда Кай тебе ответит? Оставь телефон или почту."];
-  if (meet && !st.topic.trim()) return ["topic", "А о чём встреча-то? Напиши хоть пару слов, мне же Кай докладывать."];
+  if (!st.topic.trim()) return ["topic", meet ? "А о чём встреча-то? Напиши хоть пару слов, мне же Кай докладывать." : "А с чем идёшь-то? Напиши хоть пару слов, мне же Кай докладывать."];
   return null;
 }
 
@@ -671,7 +671,7 @@ $("panel").addEventListener("change", async (e) => {
   const b = st.shown;
   if (!b || e.target.id !== "topic") return;
   const note = e.target.value.trim();
-  if (note === b.note || (b.context === "friends" && !note)) { e.target.value = b.note; return; }
+  if (note === b.note || !note) { e.target.value = b.note; return; }
   try { Object.assign(b, await api("/request/" + encodeURIComponent(b.token) + "/note", { note })); st.words = "Записала."; }
   catch (err) { await failed(err); }
   render();

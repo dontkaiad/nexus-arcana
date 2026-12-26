@@ -136,7 +136,7 @@ def test_book_arcana_is_public_and_pending(_book_env):
                AsyncMock(return_value=_mk_booking(status="pending", context="arcana"))):
         r = _book_env.post("/api/booking/book",
                            json={"context": "arcana", "start": _FUT.isoformat(),
-                                 "requester_name": "Клиент", "requester_contact": "@x"})
+                                 "requester_name": "Клиент", "requester_contact": "@x", "note": "вопрос"})
     assert r.status_code == 200
     assert r.json()["status"] == "pending"
 
@@ -227,7 +227,7 @@ def test_book_web_dms_every_owner_not_just_log_topic(_book_env):
         assert "Гоша Тестов" in c.args[1]
 
 
-# ── #239: обязательный повод встречи для friends, не для arcana ────────────
+# ── #239: повод обязателен и для friends, и для arcana ────────────
 
 def test_book_friends_without_note_422(_book_env):
     """«Не просто встреча с тем-то, а НА ЧТО» — обязательно для друзей."""
@@ -250,14 +250,14 @@ def test_book_friends_blank_note_422(_book_env):
     assert r.status_code == 422
 
 
-def test_book_arcana_without_note_is_fine(_book_env):
-    """Публичная эзо-запись не требует повода — там свой meeting_type."""
-    with patch("miniapp.backend.routes.booking.create_booking",
-               AsyncMock(return_value=_mk_booking(status="pending", context="arcana"))):
-        r = _book_env.post("/api/booking/book",
-                           json={"context": "arcana", "start": _FUT.isoformat(),
-                                 "requester_name": "Клиент", "requester_contact": "@x"})
-    assert r.status_code == 200
+@pytest.mark.parametrize("note", [None, "   "])
+def test_book_arcana_without_note_422(_book_env, note):
+    """Запись к практике тоже требует темы: тип сеанса не говорит, с чем человек идёт."""
+    body = {"context": "arcana", "start": _FUT.isoformat(), "requester_name": "Клиент", "requester_contact": "@x"}
+    with patch("miniapp.backend.routes.booking.create_booking", AsyncMock()) as cb:
+        r = _book_env.post("/api/booking/book", json=body if note is None else {**body, "note": note})
+    assert r.status_code == 422
+    cb.assert_not_awaited()
 
 
 # ── #220 (B7): история броней + перенос времени ─────────────────────────────

@@ -240,7 +240,8 @@ async def on_purpose_text(msg: Message, role: str = "guest") -> None:
     purpose = (msg.text or "").strip()
     if not purpose:
         await set_pending(msg.from_user.id, pending)
-        await msg.answer("Текстом, пожалуйста — на что бронируешь? Например: «шашлыки».")
+        await msg.answer("Текстом, пожалуйста — на что бронируешь? Например: «шашлыки»." if pending["ctx"] == "friends"
+                         else "Текстом, пожалуйста — с чем идёшь? Хватит пары слов.")
         return
     _heard(msg, pending["role"])
     await _do_book(
@@ -742,12 +743,7 @@ async def on_slot(call: CallbackQuery, role: str = "guest") -> None:
         )
         _did_on_button(call, role, "спросила, на сколько часов записать")
     else:
-        await _do_book(
-            ctx, ep, 1.0, role,
-            from_user=call.from_user, chat_type=call.message.chat.type,
-            reply=call.message.edit_text, bot=call.bot,
-            chat_id=getattr(call.message.chat, "id", None),
-        )
+        await _ask_purpose_on_button(call, ctx, ep, 1.0, role)
     await call.answer()
 
 
@@ -756,25 +752,21 @@ async def on_book(call: CallbackQuery, role: str = "guest") -> None:
     parts = call.data.split(":")
     ctx, ep = parts[2], parts[3]
     hours = float(parts[4]) if len(parts) > 4 else 1.0
-    if ctx == "friends":
-        # #239: друзья обязаны написать НА ЧТО бронируют — не создаём бронь,
-        # пока не пришёл текст. Следующее сообщение этого юзера ловит
-        # on_purpose_text (зарегистрирован рано, до nl_slots/фолбэка).
-        await _ask_purpose(call.from_user.id, ctx, ep, hours, role,
-                           getattr(call.message.chat, "id", None))
-        await call.message.edit_text(
-            "На что бронируешь? Опиши коротко одним сообщением — станет "
-            "названием встречи у Кай (например: «шашлыки», «созвон по проекту», «др у Ромы»)."
-        )
-        _did_on_button(call, role, "спросила, на что бронировать")
-        await call.answer()
-        return
-    await _do_book(
-        ctx, ep, hours, role,
-        from_user=call.from_user, chat_type=call.message.chat.type,
-        reply=call.message.edit_text, bot=call.bot, chat_id=getattr(call.message.chat, "id", None),
-    )
+    await _ask_purpose_on_button(call, ctx, ep, hours, role)
     await call.answer()
+
+
+async def _ask_purpose_on_button(call: CallbackQuery, ctx: str, ep: str, hours: float, role: str) -> None:
+    """#239: без темы бронь не создаём, ни встречу, ни запись к практике. Следующее сообщение этого
+    юзера ловит on_purpose_text (зарегистрирован рано, до nl_slots/фолбэка)."""
+    await _ask_purpose(call.from_user.id, ctx, ep, hours, role, getattr(call.message.chat, "id", None))
+    await call.message.edit_text(
+        "На что бронируешь? Опиши коротко одним сообщением — станет "
+        "названием встречи у Кай (например: «шашлыки», «созвон по проекту», «др у Ромы»)."
+        if ctx == "friends" else
+        "С чем идёшь? Напиши пару слов одним сообщением — передам Кай вместе с заявкой."
+    )
+    _did_on_button(call, role, "спросила, на что бронировать" if ctx == "friends" else "спросила, с чем человек идёт")
 
 
 async def _ask_purpose(tg_id: int, ctx: str, ep: str, hours: float, role: str, chat_id) -> None:
