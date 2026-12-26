@@ -49,7 +49,7 @@ def _make_engine():
         c.execute(sa.text(
             "CREATE TABLE booking (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id TEXT DEFAULT '', "
             "context TEXT, start_at TEXT NOT NULL, end_at TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', "
-            "requester_name TEXT DEFAULT '', note TEXT DEFAULT '', token TEXT NOT NULL DEFAULT '', nexus_task_id TEXT)"))
+            "requester_name TEXT DEFAULT '', note TEXT DEFAULT '', token TEXT NOT NULL DEFAULT '', nexus_task_id TEXT, arcana_work_id TEXT)"))
         c.execute(sa.text(
             "CREATE TABLE booking_block (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id TEXT DEFAULT '', "
             "start_at TEXT NOT NULL, end_at TEXT NOT NULL, reason TEXT DEFAULT '')"))
@@ -317,3 +317,13 @@ def test_merge_intervals():
         (T0, T0 + timedelta(hours=2)),
         (T0 + timedelta(hours=5), T0 + timedelta(hours=6)),
     ]
+
+
+async def test_a_work_made_for_a_booking_is_not_counted_beside_it():
+    eng = _make_engine()
+    with eng.begin() as c:
+        c.execute(sa.text("INSERT INTO works (id, title, scheduled_at, status_id, user_id) VALUES (7, 'w', :s, 1, 'u1')"), {"s": _iso(T0)})
+        c.execute(sa.text("INSERT INTO booking (user_id, context, start_at, end_at, status, token, requester_name, arcana_work_id) "
+                          "VALUES ('u1', 'arcana', :s, :e, 'confirmed', 't', 'Тучка', '7')"), {"s": _iso(T0), "e": _iso(T0 + timedelta(hours=1))})
+    out = await busy_intervals("u1", T0 - timedelta(hours=1), T0 + timedelta(hours=5), engine=eng)
+    assert [(i.source, i.context) for i in out] == [("booking", "arcana")]

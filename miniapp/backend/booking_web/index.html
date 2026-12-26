@@ -89,6 +89,9 @@ button:disabled.go,button:disabled.ghost{opacity:.6;cursor:default}
 .keybox svg{display:block;width:100%}
 .when{font-size:38px}
 .edit{display:flex;flex-direction:column;gap:6px;font-size:15px;color:var(--mute)}
+input[aria-invalid=true]{border:2px solid var(--gold)}
+/* on the phone she is above the edge of the screen: her words stand by the field too */
+.lack{flex:1 0 100%;margin:0;color:var(--ink);font-size:16px}
 .edit input[type=text]{flex:none;font-size:17px}
 .acts{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
 .others{display:flex;flex-direction:column;gap:6px;border-top:1px solid var(--line);padding-top:14px}
@@ -96,6 +99,7 @@ button:disabled.go,button:disabled.ghost{opacity:.6;cursor:default}
 .quiet{align-self:flex-start;min-height:44px;display:inline-flex;align-items:center;border:0;background:transparent;padding:0;color:var(--gold);font-weight:600}
 .note{margin:0;color:var(--mute);font-size:15px}
 p{margin:0}
+@media(min-width:901px){.lack{display:none}}
 @media(max-height:780px) and (min-width:901px){.top{padding-top:24px}.name{font-size:68px}.motto{font-size:18px}}
 @media(max-width:900px){.am{--ga:.84;--gb:.76}.pm{--ga:.82;--gb:.74}.sky{background-position:50% 0}.s1{background-image:url(/assets/sky-light-phone.webp?v=1)}.seen .s2{background-image:url(/assets/sky-dark-phone.webp?v=1)}.stage{height:min(620px,74vh);height:min(620px,74svh);flex-basis:100%}.side{min-height:0}.panel{padding:20px 14px;margin:-14px 10px 24px}.fig>*{--w:min(100cqw,100cqh / 1.27)}.top{padding:26px 18px 0}.name{font-size:58px}.fig{margin:2px 0 0}.say{left:36%;top:auto;bottom:54px;width:228px;font-size:16px;padding:16px 20px;transform-origin:20% 0}.say svg{top:-30px;height:calc(100% + 30px);transform:scaleY(-1)}}
 @media(prefers-reduced-motion:reduce){.spark,.bunch,.breathe,.keys,.jingle,.crown,.tw,.drop,.b0,.b1{animation:none}.sky{transition:none}}
@@ -114,7 +118,7 @@ p{margin:0}
 <div class="fig">
 <div class="body breathe">
 <div class="pose" data-pose="base">
-<img src="/assets/zarya-keys.webp?v=1" alt="Заря в розовом костюме и короне из лучей держит кольцо с золотыми ключами">
+<img src="/assets/zarya-keys.webp?v=2" alt="Заря в розовом костюме и короне из лучей держит кольцо с золотыми ключами">
 <img class="keys" src="/assets/key-1.webp?v=1" alt="" style="position:absolute;left:27.832%;top:46.094%;width:5.566%;height:9.635%;transform-origin:56.140% 6.081%">
 <img class="keys late" src="/assets/key-2.webp?v=1" alt="" style="position:absolute;left:32.812%;top:46.354%;width:5.664%;height:9.375%;transform-origin:37.931% 5.556%">
 </div>
@@ -126,12 +130,12 @@ p{margin:0}
 <img class="pose off" data-pose="hush" data-src="/assets/zarya-hush.webp?v=2" alt="">
 <img class="pose off" data-pose="wink" data-src="/assets/zarya-wink.webp?v=2" alt="">
 <img class="pose off" data-pose="sorry" data-src="/assets/zarya-sorry.webp?v=1" alt="">
-<img class="pose off" data-pose="night" data-src="/assets/zarya-night.webp?v=1" alt="">
+<img class="pose off" data-pose="night" data-src="/assets/zarya-night.webp?v=2" alt="">
 <div class="pose off" data-pose="friend">
 <img data-src="/assets/zarya-friend.webp?v=2" alt="" style="display:block;width:100%;height:100%">
 <img class="bunch" data-src="/assets/bunch.webp?v=1" alt="">
 </div>
-<img class="crown" src="/assets/zarya-keys.webp?v=1" alt="" style="position:absolute;inset:0;width:100%;height:100%;opacity:.4;filter:brightness(1.45) saturate(1.15)">
+<img class="crown" src="/assets/zarya-keys.webp?v=2" alt="" style="position:absolute;inset:0;width:100%;height:100%;opacity:.4;filter:brightness(1.45) saturate(1.15)">
 <svg class="half" aria-hidden="true" viewBox="0 0 1024 1536" style="position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0"><defs><linearGradient id="lg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#d48465"/><stop offset=".35" stop-color="#e2937a"/><stop offset=".75" stop-color="#eda184"/><stop offset="1" stop-color="#d98a70"/></linearGradient><filter id="sf" x="-20%" y="-40%" width="140%" height="180%"><feGaussianBlur stdDeviation="4"/></filter></defs><g transform="translate(400 270) scale(.25)"><path fill="url(#lg)" filter="url(#sf)" d="M138 222C168 190 225 183 277 198C328 211 362 238 378 264C330 243 240 236 160 238Z"/><path fill="url(#lg)" filter="url(#sf)" d="M572 260C598 226 640 194 690 184C740 176 792 182 818 199C800 214 780 224 755 229C690 233 620 241 572 260Z"/><g fill="#271819"><path d="M102 203C130 226 165 228 200 226C262 226 330 238 382 267C330 251 262 245 196 246C156 246 122 232 102 203Z"/><path d="M852 163C828 190 795 206 758 214C694 219 622 232 569 262C624 247 694 239 764 234C808 226 838 200 852 163Z"/></g></g></svg>
 <svg class="blink" aria-hidden="true" viewBox="0 0 1024 1536" style="position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0"><g transform="translate(400 270) scale(.25)"><g fill="url(#lg)" filter="url(#sf)"><path d="M146 226C168 184 225 176 279 191C332 205 366 238 380 262C330 278 240 280 184 258C164 249 152 240 146 226Z"/><path d="M572 258C598 220 640 187 690 177C740 169 788 174 810 196C796 220 774 236 745 245C690 262 620 268 572 258Z"/></g><g fill="none" stroke="#a4604e" stroke-width="3" stroke-linecap="round" opacity=".8"><path d="M176 212C222 192 286 199 334 230"/><path d="M618 222C666 190 730 183 776 199"/></g><g fill="#271819"><path d="M102 203C126 229 160 245 196 255C252 270 326 272 383 264C328 283 248 289 188 270C150 257 120 238 102 203Z"/><path d="M852 163C830 191 800 213 764 229C712 250 640 262 568 258C640 276 726 271 776 246C814 229 842 204 852 163Z"/><path d="M158 254C146 265 136 270 122 273C138 277 155 272 168 261ZM188 266C178 278 168 286 156 291C172 292 187 284 198 271ZM220 274C213 286 206 294 196 301C211 299 223 290 231 277ZM254 279C250 291 245 298 237 305C250 301 259 292 264 280ZM290 280C289 290 286 297 280 303C291 299 297 291 299 280Z"/><path d="M794 238C806 248 816 252 830 254C815 259 798 255 784 245ZM764 251C774 263 784 270 797 274C781 277 765 270 754 257ZM732 261C739 274 747 281 758 288C743 287 729 279 721 266ZM699 268C703 280 709 288 718 295C704 292 694 282 689 270ZM664 271C665 282 668 289 674 295C663 291 656 283 655 272Z"/></g></g></svg>
 </div>
@@ -159,7 +163,7 @@ const BOW = {
 
 const st = {
   me: { role: "guest", tg_id: null }, ctx: "friends", slots: {}, types: [],
-  y: 0, m: 0, day: null, slot: null, hours: 1, practice: "Расклад",
+  y: 0, m: 0, day: null, slot: null, hours: 1, practice: "Консультация",
   topic: "", name: "", contact: "",
   mine: [], shown: null,                         // the key on the screen (a booking), or null: choosing
   moving: null,                                  // the booking being moved
@@ -285,7 +289,7 @@ const asleep = () => { const h = new Date().getHours(); return !st.awake && h >=
 
 // ── how well she knows the visitor ────────────────────────────────────────
 // Kept in this browser only: when they were here last and how many nights in a row. Banter is for a signed-in friend who
-// comes for a meeting; in «Практика», and with anyone she does not know, she is calm and to the point.
+// comes for a meeting; in «Консультация», and with anyone she does not know, she is calm and to the point.
 const own = () => st.ctx === "friends" && ["friend", "admin"].includes(st.me.role);
 const visit = (() => {
   let was = {};
@@ -366,7 +370,7 @@ const chip = (key, label, on, extra = "") => `<button type="button" class="chip 
 const arrow = (d) => `<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="${d}"/></svg>`;
 const keyIcon = '<svg aria-hidden="true" width="24" height="11" viewBox="0 0 24 11" fill="none" stroke-width="1.8" stroke-linecap="round"><circle cx="5" cy="5" r="3.6"/><path d="M9 5H22M22 5V9.500M18 5V8.500"/></svg>';
 const signIn = () => `<a class="go" href="https://login.heylark.dev/?next=${encodeURIComponent(location.href)}">Войти через Telegram</a>`;
-const field = (id, label, value, extra = "", hint = label) => `<label><span class="sr">${esc(label)}</span><input type="text" id="${id}" data-k="${id}" value="${esc(value)}" placeholder="${esc(hint)}" ${extra}></label>`;
+const field = (id, label, value, extra = "", hint = label) => `<label><span class="sr">${esc(label)}</span><input type="text" id="${id}" data-k="${id}" value="${esc(value)}" placeholder="${esc(hint)}" ${extra} ${st.lack === id ? 'aria-invalid="true" aria-describedby="lack"' : ""}></label>${st.lack === id ? `<p id="lack" class="lack">${esc(st.words)}</p>` : ""}`;
 
 function calendar() {
   const now = today(), todayKey = dayKey(now);
@@ -389,7 +393,7 @@ function choosing() {
   const meet = st.ctx === "friends";
   let out = st.moving
     ? `<p class="note">Переносим ключ: ${esc(dayName(msk(st.moving.start)).toLowerCase())}, ${clock(st.moving.start)}</p>`
-    : `<div class="tabs" role="group" aria-label="Зачем идёшь">${[["friends", "Встреча"], ["arcana", "Практика"]].map(([id, name]) =>
+    : `<div class="tabs" role="group" aria-label="Зачем идёшь">${[["friends", "Встреча"], ["arcana", "Консультация"]].map(([id, name]) =>
       `<button type="button" data-do="kind:${id}" aria-pressed="${st.ctx === id}">${name}</button>`).join("")}</div>`;
   if (needsGrant()) {
     if (!st.me.tg_id) out += signIn();
@@ -404,7 +408,8 @@ function choosing() {
       const fits = [1, 2, 3, 4].filter((h) => h === 1 || covers(st.slot, h));
       out += `<div class="row" role="group" aria-label="На сколько часов">${fits.map((h) => chip("hours:" + h, h + " ч", st.hours === h)).join("")}</div>`;
     }
-    if (st.slot && !meet && !st.moving) out += `<div class="row" role="group" aria-label="Что за практика">${st.types.map((t) => chip("practice:" + t.title, t.title, st.practice === t.title, "round")).join("")}</div>`;
+    if (st.slot && !meet && !st.moving) out += `<p class="note">Начинаем всегда с консультации: без диагностики Кай не берётся ни за какую работу.</p>`;
+    if (st.slot && !meet && !st.moving && st.types.length > 1) out += `<div class="row" role="group" aria-label="Что за практика">${st.types.map((t) => chip("practice:" + t.title, t.title, st.practice === t.title, "round")).join("")}</div>`;
     if (st.slot && st.moving) out += `<div class="ask"><button type="submit" class="go" data-k="go" ${st.busy ? "disabled" : ""}>Перенести</button></div>`;
     else if (st.slot) {
       const ask = meet ? "О чём встреча" : "С чем идёшь";
@@ -424,7 +429,7 @@ function theKey() {
   const b = st.shown, d = msk(b.start), meet = b.context === "friends", sure = b.status === "confirmed";
   const code = [d.getUTCDate() / 10 | 0, d.getUTCDate() % 10, (d.getUTCMonth() + 1) / 10 | 0, (d.getUTCMonth() + 1) % 10, ...clock(b.start).replace(":", "")].map(Number);
   const teeth = code.map((n, i) => `<rect x="${280 + i * 21}" y="70" width="21.500" height="${16 + n * 5}" rx="3"/>`).join("");
-  const kind = meet ? "Встреча" : !b.kind || b.kind === "Другое" ? "Практика" : b.kind;
+  const kind = meet ? "Встреча" : !b.kind || b.kind === "Другое" ? "Консультация" : b.kind;
   const ask = (meet ? "О чём встреча" : "С чем идёшь") + ", можно поменять в любой момент";
   const others = st.mine.filter((x) => x.token !== b.token);
   const mine = b.can_change !== false;
@@ -439,7 +444,7 @@ function theKey() {
     <button type="button" class="ghost" data-do="move">Перенести</button>
     <button type="button" class="ghost" data-do="give-back">${st.sure ? "Точно вернуть?" : "Вернуть ключ"}</button></div>
     ${st.nudge ? `<p class="note">Не смогла написать тебе в Telegram: открой <a href="https://t.me/heylark_booking_bot">@heylark_booking_bot</a> и нажми /start.</p>` : ""}
-    ${others.length ? `<div class="others" aria-label="Другие ключи">${others.map((x) => `<button type="button" data-do="show:${esc(x.token)}">${WD_SHORT[msk(x.start).getUTCDay()]}, ${msk(x.start).getUTCDate()} ${MOF[msk(x.start).getUTCMonth()]}, ${clock(x.start)} · ${x.context === "friends" ? "Встреча" : "Практика"}</button>`).join("")}</div>` : ""}
+    ${others.length ? `<div class="others" aria-label="Другие ключи">${others.map((x) => `<button type="button" data-do="show:${esc(x.token)}">${WD_SHORT[msk(x.start).getUTCDay()]}, ${msk(x.start).getUTCDate()} ${MOF[msk(x.start).getUTCMonth()]}, ${clock(x.start)} · ${x.context === "friends" ? "Встреча" : "Консультация"}</button>`).join("")}</div>` : ""}
     <button type="button" class="quiet" data-do="another">Взять ещё один ключ</button></div>`;
 }
 
@@ -505,14 +510,14 @@ function render() {
   const panel = $("panel");
   const held = document.activeElement && panel.contains(document.activeElement) ? document.activeElement.dataset.k || document.activeElement.dataset.do : null;
   panel.setAttribute("aria-busy", st.loading);
-  let html = st.shown ? theKey() : `<form id="form" style="display:contents">${choosing()}</form>`;
+  let html = st.shown ? theKey() : `<form id="form" novalidate style="display:contents">${choosing()}</form>`;
   if (st.me.role === "admin") html += `<a class="quiet" href="https://core.heylark.dev/nexus">Заря в Nexus</a>`;
   panel.innerHTML = html;
   if (held) panel.querySelector(`[data-k="${CSS.escape(held)}"], [data-do="${CSS.escape(held)}"]`)?.focus({ preventScroll: true });
 }
 
 // ── what a press does ─────────────────────────────────────────────────────
-const fresh = () => Object.assign(st, { words: "", back: false, gone: false, sure: false, jingle: false });
+const fresh = () => Object.assign(st, { words: "", back: false, gone: false, sure: false, jingle: false, lack: "" });
 const show = (booking) => { fresh(); st.shown = booking; st.nudge = false; };
 // She blinks the way people do: a quick shut, a slower open, uneven pauses of 1.5 to 8 seconds, now and then twice in a row.
 function blinking() {
@@ -546,8 +551,24 @@ async function failed(e) {
   else st.words = "Не достучалась. Проверь сеть и попробуй ещё раз.";
 }
 
+// what is left empty she asks for herself, in place of the browser's own plate
+function missing() {
+  if (st.moving) return null;
+  const meet = st.ctx === "friends";
+  if (!meet && !st.me.tg_id && !st.name.trim()) return ["name", "А как тебя представить? Без имени ключ не отложу."];
+  if (!meet && !st.me.tg_id && !st.contact.trim()) return ["contact", "И куда Кай тебе ответит? Оставь телеграм, телефон или почту."];
+  if (meet && !st.topic.trim()) return ["topic", "А о чём встреча-то? Напиши хоть пару слов, мне же Кай докладывать."];
+  return null;
+}
+
 async function take() {
   if (st.busy) return;
+  const lack = missing();
+  if (lack) {
+    fresh(); [st.lack, st.words] = lack; render();
+    $(st.lack).focus();
+    return;
+  }
   st.busy = true; fresh(); render();
   try {
     let booking;
@@ -617,7 +638,7 @@ $("panel").addEventListener("click", (e) => {
   ACTS[name](rest.join(":"));
   render();
 });
-$("panel").addEventListener("input", (e) => { if (!st.shown && e.target.id in st) st[e.target.id] = e.target.value; });
+$("panel").addEventListener("input", (e) => { if (!st.shown && e.target.id in st) st[e.target.id] = e.target.value; if (e.target.value.trim()) e.target.removeAttribute("aria-invalid"); });
 $("panel").addEventListener("submit", (e) => { e.preventDefault(); take(); });
 // the note of a taken key is saved when the field is left or Enter is pressed
 $("panel").addEventListener("change", async (e) => {

@@ -269,7 +269,7 @@ async def test_update_linked_title_skips_arcana_and_unlinked_and_never_raises():
     await update_linked_title(arc, engine=eng)  # не friends → no-op
     with eng.connect() as c:
         assert c.execute(sa.text("SELECT title FROM works WHERE id = :i"),
-                         {"i": int(arc.arcana_work_id)}).scalar() == "🔮 Марина"
+                         {"i": int(arc.arcana_work_id)}).scalar() == "🔮 Марина: консультация"
     await update_linked_title(await _booking(eng, "friends"), engine=eng)  # без задачи — no-op
     broken = (await link_booking(await _booking(eng, "friends"), engine=eng))
     with eng.begin() as c:

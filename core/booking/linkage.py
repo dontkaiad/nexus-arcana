@@ -21,7 +21,7 @@ from typing import Optional
 
 import sqlalchemy as sa
 
-from core.booking.kinds import DEFAULT_CATEGORY, WORK_CATEGORY
+from core.booking.kinds import DEFAULT_CATEGORY, DEFAULT_TITLE, WORK_CATEGORY
 from core.booking.tables import booking_meeting_type
 from core.booking.repo import (
     Booking, BLOCKING_BOOKING_STATUSES, _set_link_sync, get_booking_by_link, set_booking_status,
@@ -86,7 +86,7 @@ def _link_sync(eng, b: Booking):
             ).scalar()
         row = conn.execute(
             works.insert().values(
-                title=f"🔮 {b.requester_name}" + (f": {kind.title.lower()}" if kind and kind.title else ""),
+                title=f"🔮 {b.requester_name}: {kind.title.lower() if kind and kind.title else DEFAULT_TITLE}",
                 status_id=sid,
                 scheduled_at=b.start_at,
                 category=WORK_CATEGORY.get(kind.slug if kind else "", DEFAULT_CATEGORY),

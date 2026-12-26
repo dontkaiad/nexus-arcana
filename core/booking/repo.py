@@ -18,7 +18,7 @@ import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from core.owner import require_owner
-from core.booking.kinds import KINDS
+from core.booking.kinds import KINDS, RETIRED
 from core.booking.tables import (
     BLOCKING_BOOKING_STATUSES, booking, booking_availability, booking_block,
     booking_meeting_type,
@@ -357,8 +357,14 @@ def _ensure_practice_kinds(engine, user_id: str) -> None:
     rows = [{"user_id": user_id, "context": "arcana", "slug": slug, "title": title, "requires_approval": True}
             for slug, title in KINDS]
     with engine.begin() as conn:
-        conn.execute(pg_insert(booking_meeting_type).values(rows)
-                     .on_conflict_do_nothing(index_elements=["user_id", "context", "slug"]))
+        added = conn.execute(pg_insert(booking_meeting_type).values(rows)
+                             .on_conflict_do_nothing(index_elements=["user_id", "context", "slug"])
+                             .returning(booking_meeting_type.c.id)).first()
+        if added:
+            conn.execute(booking_meeting_type.update()
+                         .where(booking_meeting_type.c.user_id == user_id, booking_meeting_type.c.context == "arcana",
+                                booking_meeting_type.c.slug.in_(RETIRED))
+                         .values(active=False))
 
 
 async def ensure_practice_kinds(user_id: str, *, engine=None) -> None:

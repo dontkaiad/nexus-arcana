@@ -1,4 +1,5 @@
-// «Запись»: the owner's side of booking. Requests, the keys already given, the hours of the week, one-off windows,
+// «Заря»: the owner's side of booking, one screen for both modes. Nexus shows the meetings, Arcana the consultations;
+// the hours are common, and what belongs to the other side is only «занято». Requests, the keys already given, the hours of the week, one-off windows,
 // days away, meeting types and history. All through /api/booking/*; the week's arithmetic is windows.js.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { apiDelete, apiGet, apiPatch, apiPost } from '../api'
@@ -14,8 +15,8 @@ import './booking.css'
 const API = '/api/booking'
 const PATHS = { requests: `${API}/requests`, windows: `${API}/availability`, blocks: `${API}/blocks`, types: `${API}/meeting-types`, history: `${API}/history` }
 const DAYS = ['пн', 'вт', 'ср', 'чт', 'пт', 'сб', 'вс']
-const BRUSHES = [['friends', 'Встреча'], ['arcana', 'Практика']]
-const KIND = { friends: 'Встреча', arcana: 'Практика' }
+const BRUSHES = [['friends', 'Встреча'], ['arcana', 'Консультация']]
+const KIND = { friends: 'Встреча', arcana: 'Консультация' }
 const STATUS = {
   pending: 'ждёт ответа', confirmed: 'с ключом', declined: 'отказано',
   cancelled_by_owner: 'отменено мной', cancelled_by_requester: 'отменил гость',
@@ -149,9 +150,9 @@ function Given({ list, types, offset }) {
 
 const cellName = (state) => (state.odd.length ? 'окно не по часам' : state.kinds.map((k) => KIND[k].toLowerCase()).join(' и ') || 'закрыто')
 
-function Week({ rows, offset, dates, onDates }) {
+function Week({ side, rows, offset, dates, onDates }) {
   const wide = useWide()
-  const [brush, setBrush] = useState('friends')
+  const [brush, setBrush] = useState(side)
   const [all, setAll] = useState(false)
   const [today] = useState(() => (new Date(`${ownerNow(offset).date}T00:00:00Z`).getUTCDay() + 6) % 7)
   const [one, setOne] = useState(today)
@@ -287,9 +288,9 @@ const key = (c) => `${c.day}-${c.hour}`
 const parse = (k) => { const [d, h] = k.split('-').map(Number); return { day: d, hour: h } }
 
 // one-off windows: «только 9 января»
-function OneOff({ rows, offset }) {
+function OneOff({ side, rows, offset }) {
   const today = ownerNow(offset).date
-  const [form, setForm] = useState({ context: 'friends', date: '', from: '14:00', to: '18:00' })
+  const [form, setForm] = useState({ context: side, date: '', from: '14:00', to: '18:00' })
   const [edit, setEdit] = useState(null)
   const list = rows.filter((r) => r.specific_date && r.specific_date >= today).sort((a, b) => (a.specific_date + a.start_time).localeCompare(b.specific_date + b.start_time))
   const set = (k) => (e) => setForm({ ...form, [k]: e.target.value })
@@ -364,8 +365,8 @@ function Away({ blocks, offset }) {
   )
 }
 
-function Types({ types }) {
-  const [form, setForm] = useState({ title: '', context: 'friends', duration: 60 })
+function Types({ side, types }) {
+  const [form, setForm] = useState({ title: '', duration: 60 })
   const [edit, setEdit] = useState(null)
   const set = (k) => (e) => setForm({ ...form, [k]: e.target.value })
   const save = async (e) => {
@@ -374,7 +375,7 @@ function Types({ types }) {
     if (!body.title) return
     const ok = await tried(() => (edit
       ? apiPatch(`${PATHS.types}/${edit}`, body)
-      : apiPost(PATHS.types, { ...body, context: form.context, slug: `t-${Date.now().toString(36)}` })))
+      : apiPost(PATHS.types, { ...body, context: side, slug: `t-${Date.now().toString(36)}` })))
     if (ok) { setEdit(null); setForm({ ...form, title: '' }) }
     load(PATHS.types)
   }
@@ -383,16 +384,15 @@ function Types({ types }) {
       {types.length === 0 && <p className="bk-soft">Типов нет</p>}
       {types.map((t) => (
         <div key={t.id} className="bk-item">
-          <span>{t.title || t.slug}, {t.duration_min} мин, {KIND[t.context]?.toLowerCase()}</span>
+          <span>{t.title || t.slug}, {t.duration_min} мин</span>
           <span className="bk-tools">
-            <button type="button" className="bk-small" onClick={() => { setEdit(t.id); setForm({ title: t.title, context: t.context, duration: t.duration_min }) }}>Изменить</button>
+            <button type="button" className="bk-small" onClick={() => { setEdit(t.id); setForm({ title: t.title, duration: t.duration_min }) }}>Изменить</button>
             <Sure className="bk-small" sure="Точно убрать?" onYes={async () => { await tried(() => apiDelete(`${PATHS.types}/${t.id}`)); load(PATHS.types) }}>Убрать</Sure>
           </span>
         </div>
       ))}
       <form className="bk-form" onSubmit={save} aria-label="Тип встречи">
         <label className="grow">Название<input type="text" required value={form.title} maxLength={60} onChange={set('title')} /></label>
-        {!edit && <label>Для чего<select value={form.context} onChange={set('context')}>{BRUSHES.map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select></label>}
         <label>Минут<input type="number" required min="15" max="720" step="15" value={form.duration} onChange={set('duration')} /></label>
         <button type="submit" className="btn go">{edit ? 'Сохранить' : 'Добавить'}</button>
       </form>
@@ -419,7 +419,7 @@ function History({ list, offset }) {
 }
 
 // what takes her time in the coming weeks, as the site's calendar shows it to her
-function Busy({ events, offset }) {
+function Busy({ side, events, offset }) {
   const byDay = new Map()
   for (const e of [...events].sort((a, b) => a.start.localeCompare(b.start))) {
     const d = inputDate(e.start, offset)
@@ -435,7 +435,7 @@ function Busy({ events, offset }) {
           <h4>{dateName(d)}</h4>
           {list.map((e, i) => (
             <div key={i} className="bk-item">
-              <span>{e.allDay ? 'весь день' : `${inputTime(e.start, offset)}–${inputTime(e.end, offset)}`}, {e.title || 'занято'}</span>
+              <span>{e.allDay ? 'весь день' : `${inputTime(e.start, offset)}–${inputTime(e.end, offset)}`}, {(!e.side || e.side === side) && e.title ? e.title : 'занято'}</span>
             </div>
           ))}
         </div>
@@ -455,7 +455,16 @@ function Fold({ name, children }) {
   )
 }
 
-export default function Booking() {
+// what the meetings' side says about the consultations: that someone waits, never who
+function Elsewhere({ onOpen }) {
+  return (
+    <section className="glass card bk-card" aria-label="Заявка в Аркане">
+      <button type="button" className="btn" onClick={onOpen}>В Аркане ждёт заявка</button>
+    </section>
+  )
+}
+
+export default function Booking({ side, openPractice }) {
   const { data: today } = useData('/api/day?mode=nexus')
   const offset = typeof today?.tz_offset === 'number' ? today.tz_offset : ownerOffset() ?? 3
   const { data: types } = useData(PATHS.types)
@@ -464,24 +473,26 @@ export default function Booking() {
     <div className="bk">
       <div className="bk-side">
         <Loaded path={PATHS.requests}>{({ requests: list }) => (<>
-          <Asking list={list.filter((r) => r.status === 'pending')} types={types?.types} offset={offset} />
-          <Given list={list.filter((r) => r.status === 'confirmed')} types={types?.types} offset={offset} />
+          {side === 'arcana'
+            ? <Asking list={list.filter((r) => r.status === 'pending' && r.context === side)} types={types?.types} offset={offset} />
+            : list.some((r) => r.status === 'pending' && r.context !== side) && <Elsewhere onOpen={openPractice} />}
+          <Given list={list.filter((r) => r.status === 'confirmed' && r.context === side)} types={types?.types} offset={offset} />
         </>)}</Loaded>
       </div>
       <div className="bk-main">
         <Loaded path={PATHS.windows}>{({ windows }) => (<>
-          <Week rows={windows} offset={offset} dates={dates} onDates={() => setDates(!dates)} />
+          <Week side={side} rows={windows} offset={offset} dates={dates} onDates={() => setDates(!dates)} />
           {dates && (
             <section className="glass card bk-card" aria-label="По датам">
               <Loaded path={PATHS.blocks}>{({ blocks }) => <Away blocks={blocks} offset={offset} />}</Loaded>
-              <OneOff rows={windows} offset={offset} />
+              <OneOff side={side} rows={windows} offset={offset} />
             </section>
           )}
         </>)}</Loaded>
         <section className="glass card bk-card" aria-label="Ещё">
-          <Fold name="Типы встреч"><Loaded path={PATHS.types}>{({ types: all }) => <Types types={all} />}</Loaded></Fold>
-          <Fold name="История"><Loaded path={PATHS.history}>{({ bookings }) => <History list={bookings} offset={offset} />}</Loaded></Fold>
-          <Fold name="Что занято"><Loaded path={`${API}/calendar?days=45&back=7`}>{({ events }) => <Busy events={events} offset={offset} />}</Loaded></Fold>
+          <Fold name={side === 'arcana' ? 'Виды консультаций' : 'Типы встреч'}><Loaded path={PATHS.types}>{({ types: all }) => <Types side={side} types={all.filter((t) => t.context === side && t.active !== false)} />}</Loaded></Fold>
+          <Fold name="История"><Loaded path={PATHS.history}>{({ bookings }) => <History list={bookings.filter((r) => r.context === side)} offset={offset} />}</Loaded></Fold>
+          <Fold name="Что занято"><Loaded path={`${API}/calendar?days=45&back=7`}>{({ events }) => <Busy side={side} events={events} offset={offset} />}</Loaded></Fold>
           <a className="bk-link" href="https://booking.heylark.dev">Открыть сайт Зари</a>
         </section>
       </div>

@@ -67,6 +67,7 @@ class BusyInterval:
     source: str              # 'task' | 'work' | 'booking' | 'block'
     label: str = ""          # title / reason — hide from non-admin viewers
     ref_id: str = ""
+    context: str = ""        # of a booking: 'friends' | 'arcana'
     all_day: bool = False    # whole-local-day span (ICS VALUE=DATE); display-only, emitted only with include_all_day=True
 
     def overlaps(self, start: datetime, end: datetime) -> bool:
@@ -169,6 +170,11 @@ def _busy_sync(engine, user_id: str, start: datetime, end: datetime,
         # empty subquery is still fine
         wq = wq.where(works.c.status_id.notin_(wdone))
         wq = wq.where(works.c.user_id.in_([require_owner(user_id), ""]))
+        # a work made for a booking is that booking below, with its own hours, as with the tasks above
+        wq = wq.where(sa.cast(works.c.id, sa.Text).notin_(
+            sa.select(booking.c.arcana_work_id)
+            .where(booking.c.status.in_(BLOCKING_BOOKING_STATUSES))
+            .where(booking.c.arcana_work_id.isnot(None))))
         for row in conn.execute(wq):
             s = _as_utc(row.scheduled_at)
             if s is None:
@@ -181,7 +187,7 @@ def _busy_sync(engine, user_id: str, start: datetime, end: datetime,
         # ── Bookings holding a slot ────────────────────────────────────────
         bq = (
             sa.select(booking.c.id, booking.c.start_at, booking.c.end_at,
-                      booking.c.requester_name, booking.c.note, booking.c.status)
+                      booking.c.requester_name, booking.c.note, booking.c.status, booking.c.context)
             .where(booking.c.status.in_(BLOCKING_BOOKING_STATUSES))
             .where(booking.c.start_at < end)
             .where(booking.c.end_at > start)
@@ -198,7 +204,7 @@ def _busy_sync(engine, user_id: str, start: datetime, end: datetime,
             name = (row.requester_name or "").strip()
             topic = (row.note or "").strip()
             label = f"{name} · {topic}" if name and topic else (name or topic)
-            out.append(BusyInterval(bs, be, "booking", label, str(row.id)))
+            out.append(BusyInterval(bs, be, "booking", label, str(row.id), context=row.context))
 
         # ── Manual blocks ─────────────────────────────────────────────────
         kq = (

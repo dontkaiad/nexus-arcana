@@ -278,6 +278,8 @@ async def booking_calendar(
             e["kind"] = _KIND.get(iv.source, "busy")
         if p.role == "admin":
             e["title"] = iv.label
+            # which side of her life it is: the other side's screen shows it as «занято», without a name
+            e["side"] = iv.context or {"work": "arcana", "task": "friends"}.get(iv.source, "")
         out.append(e)
     return {"role": p.role, "events": out}
 
@@ -486,7 +488,7 @@ async def booking_book(body: BookBody, request: Request, p: Principal = Depends(
         if status == "confirmed":
             owner_text = f"⭐ <b>{html.escape(name)}</b> записался · {when} ({body.hours:g}ч)" + note
         else:
-            owner_text = f"🃏 <b>Заявка</b> на эзо-запись · {html.escape(name or 'гость')} · {when}" + note
+            owner_text = f"🃏 <b>Заявка</b> на консультацию · {html.escape(name or 'гость')} · {when}" + note
         notify_booking_log_background(owner_text)
         # #238: раньше веб-бронь шла ТОЛЬКО в лог-топик — Кай видела запись
         # только в логах, ни разу лично. Теперь дублируем личкой каждому
