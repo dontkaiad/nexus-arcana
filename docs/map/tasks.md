@@ -36,3 +36,6 @@ WHERE t.user_id = :owner AND s.code NOT IN ('Done', 'Archived') ORDER BY t.deadl
 ## Full spec (only to change the model)
 
 [TASKS.md](../specs/TASKS.md)
+
+What each entry does with a task today, and the move to one service: [TASKS_ACTIONS.md](../specs/TASKS_ACTIONS.md),
+[ADR-0079](../CASES/0079-task-actions.md).
