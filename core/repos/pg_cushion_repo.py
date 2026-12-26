@@ -126,7 +126,7 @@ class PgCushionRepo:
             ))
             return new_balance
 
-    def _list_auto_sync(self, source: str):
+    def _list_auto_all_owners_sync(self, source: str):
         rollback, template = REVERSALS[source]
         t = cushion_transactions
         with _get_engine().connect() as conn:
@@ -203,9 +203,9 @@ class PgCushionRepo:
             self._add_to_balance_sync, user_id, amount, source, note,
         )
 
-    async def list_auto_entries(self, source: str) -> list:
+    async def list_auto_entries_all_owners(self, source: str) -> list:
         """Every automatic row of this source (a key of REVERSALS), all owners, oldest first, with «already reversed»."""
-        return await asyncio.to_thread(self._list_auto_sync, source)
+        return await asyncio.to_thread(self._list_auto_all_owners_sync, source)
 
     async def reverse_entry(self, source: str, tx_id: int) -> Optional[float]:
         """Cancel one automatic row with a separate row. New balance, or None if there is nothing to cancel."""
