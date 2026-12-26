@@ -26,6 +26,7 @@ from core.booking.tables import booking_meeting_type
 from core.booking.repo import (
     Booking, BLOCKING_BOOKING_STATUSES, _set_link_sync, get_booking_by_link, set_booking_status,
 )
+from core.owner import require_owner
 
 logger = logging.getLogger("booking.linkage")
 
@@ -63,7 +64,7 @@ def _link_sync(eng, b: Booking):
                     title=title,
                     status_id=sid,
                     deadline=b.start_at,
-                    user_id=uid or "",
+                    user_id=require_owner(uid),
                     note=task_note,
                     duration_min=duration_min,
                 ).returning(tasks.c.id)
@@ -101,6 +102,9 @@ async def link_booking(b: Booking, *, engine=None) -> Booking:
     linked. Never raises — a failed link must not break confirmation."""
     if b.nexus_task_id or b.arcana_work_id:
         return b
+    if not b.user_id:
+        logger.warning("link_booking #%s: no owner, neither a task nor a work is created", b.id)
+        return b
     eng = engine or _engine()
     try:
         field, new_id = await asyncio.to_thread(_link_sync, eng, b)
@@ -114,23 +118,25 @@ async def link_booking(b: Booking, *, engine=None) -> Booking:
 
 def _unlink_sync(eng, b: Booking) -> None:
     with eng.begin() as conn:
-        if b.nexus_task_id:
+        if b.nexus_task_id and b.user_id:
             from core.repos.tasks_tables import task_status, tasks
 
             aid = conn.execute(
                 sa.select(task_status.c.id).where(task_status.c.code == "Archived")
             ).scalar()
             conn.execute(
-                tasks.update().where(tasks.c.id == int(b.nexus_task_id)).values(status_id=aid)
+                tasks.update().where(tasks.c.id == int(b.nexus_task_id), tasks.c.user_id == b.user_id)
+                .values(status_id=aid)
             )
-        if b.arcana_work_id:
+        if b.arcana_work_id and b.user_id:
             from arcana.repos.works_tables import work_status, works
 
             aid = conn.execute(
                 sa.select(work_status.c.id).where(work_status.c.code == "archived")
             ).scalar()
             conn.execute(
-                works.update().where(works.c.id == int(b.arcana_work_id)).values(status_id=aid)
+                works.update().where(works.c.id == int(b.arcana_work_id), works.c.user_id == b.user_id)
+                .values(status_id=aid)
             )
 
 
@@ -151,16 +157,17 @@ def _retime_sync(eng, b: Booking) -> None:
     # занятость дольше/короче реального нового окна.
     duration_min = int(round(b.hours * 60)) if b.hours else None
     with eng.begin() as conn:
-        if b.nexus_task_id:
+        if b.nexus_task_id and b.user_id:
             from core.repos.tasks_tables import tasks
             conn.execute(
-                tasks.update().where(tasks.c.id == int(b.nexus_task_id))
+                tasks.update().where(tasks.c.id == int(b.nexus_task_id), tasks.c.user_id == b.user_id)
                 .values(deadline=b.start_at, duration_min=duration_min)
             )
-        if b.arcana_work_id:
+        if b.arcana_work_id and b.user_id:
             from arcana.repos.works_tables import works
             conn.execute(
-                works.update().where(works.c.id == int(b.arcana_work_id)).values(scheduled_at=b.start_at)
+                works.update().where(works.c.id == int(b.arcana_work_id), works.c.user_id == b.user_id)
+                .values(scheduled_at=b.start_at)
             )
 
 
@@ -205,7 +212,8 @@ def _retitle_sync(eng, b: Booking) -> None:
     from core.repos.tasks_tables import tasks
     with eng.begin() as conn:
         conn.execute(
-            tasks.update().where(tasks.c.id == int(b.nexus_task_id)).values(title=_friends_title(b))
+            tasks.update().where(tasks.c.id == int(b.nexus_task_id), tasks.c.user_id == require_owner(b.user_id))
+            .values(title=_friends_title(b))
         )
 
 
@@ -247,6 +255,7 @@ def _link_block_sync(eng, block: dict) -> Optional[str]:
     if duration_min <= 0 or duration_min > _MAX_TASK_DURATION_MIN:
         duration_min = None
 
+    owner = require_owner(block.get("user_id"))
     with eng.begin() as conn:
         sid = conn.execute(
             sa.select(task_status.c.id).where(task_status.c.code == "Not started")
@@ -256,7 +265,7 @@ def _link_block_sync(eng, block: dict) -> Optional[str]:
                 title=title,
                 status_id=sid,
                 deadline=start_at,
-                user_id=block.get("user_id") or "",
+                user_id=owner,
                 note=note,
                 duration_min=duration_min,
             ).returning(tasks.c.id)
@@ -289,21 +298,22 @@ async def link_block(block: dict, *, engine=None) -> dict:
     return block
 
 
-def _unlink_block_sync(eng, task_id: str) -> None:
+def _unlink_block_sync(eng, task_id: str, user_id: str) -> None:
     from core.repos.tasks_tables import task_status, tasks
     with eng.begin() as conn:
         aid = conn.execute(
             sa.select(task_status.c.id).where(task_status.c.code == "Archived")
         ).scalar()
-        conn.execute(tasks.update().where(tasks.c.id == int(task_id)).values(status_id=aid))
+        conn.execute(tasks.update().where(tasks.c.id == int(task_id), tasks.c.user_id == require_owner(user_id))
+                     .values(status_id=aid))
 
 
-async def unlink_block(nexus_task_id: Optional[str], *, engine=None) -> None:
+async def unlink_block(nexus_task_id: Optional[str], user_id: str, *, engine=None) -> None:
     """Archive the linked task when a booking_block is removed. Never raises."""
     if not nexus_task_id:
         return
     try:
-        await asyncio.to_thread(_unlink_block_sync, engine or _engine(), nexus_task_id)
+        await asyncio.to_thread(_unlink_block_sync, engine or _engine(), nexus_task_id, user_id)
         logger.info("booking_block task #%s archived (block removed)", nexus_task_id)
     except Exception as e:  # noqa: BLE001
         logger.warning("unlink_block task #%s failed: %s", nexus_task_id, e)
