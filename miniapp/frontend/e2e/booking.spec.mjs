@@ -58,10 +58,10 @@ async function open(page, rules, more = []) {
     return route.fulfill({ status: 404, json: {} })
   })
   await page.goto('/nexus')
-  if (page.viewportSize().width >= 1100) await page.locator('.rail').getByRole('button', { name: 'Запись' }).click()
+  if (page.viewportSize().width >= 1100) await page.locator('.rail').getByRole('button', { name: 'Заря' }).click()
   else {
     await page.locator('.app-nav button').nth(1).click()
-    await page.getByRole('button', { name: /Запись/ }).click()
+    await page.getByRole('button', { name: /Заря/ }).click()
   }
   await expect(page.getByRole('region', { name: 'Когда ключи висят' })).toBeVisible()
   return { api, db, sent }

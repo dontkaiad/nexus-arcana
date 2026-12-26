@@ -152,7 +152,7 @@ test('a friend takes a key, changes the words, moves it and gives it back', asyn
   expect(sent).toHaveLength(0)                        // a meeting says what it is for
   await page.getByLabel('О чём встреча').fill('Кофе и планы на год')
   await button(page, 'Взять ключ').click()
-  await expect(say(page)).toHaveText('Держи ключ! За день напомню, не теряй.')
+  await expect(say(page)).toHaveText('Держи ключ! За день напомню, а потеряешь, так это уже не мой департамент.')
   await expect(posed(page)).toHaveAttribute('data-pose', 'give')
   await expect(page.locator('.jingle')).toHaveCount(2)
   await expect(page.getByRole('heading', { name: 'Суббота, 9 января' })).toBeVisible()
@@ -171,7 +171,7 @@ test('a friend takes a key, changes the words, moves it and gives it back', asyn
   await button(page, 'Вернуть ключ').click()
   expect(sent.filter((s) => s.path.endsWith('/cancel'))).toHaveLength(0)
   await button(page, 'Точно вернуть?').click()
-  await expect(say(page)).toHaveText('Ключ снова на связке. Передумаешь, приходи!')
+  await expect(say(page)).toHaveText('Ключ снова на связке, и я не обиделась, ни капельки. Передумаешь, приходи!')
   await expect(posed(page)).toHaveAttribute('data-pose', 'wink')
   await expect(page.locator('.blink')).toBeHidden()
 })
@@ -221,7 +221,7 @@ test('a slot just taken and a lost network are said, the words stay', async ({ p
   await button(page, '15:00').click()
   await page.getByLabel('О чём встреча').fill('Прогулка')
   await button(page, 'Взять ключ').click()
-  await expect(say(page)).toHaveText('Этот час только что заняли. Выбери другой.')
+  await expect(say(page)).toHaveText('Этот час увели прямо из-под носа! Выбери другой.')
   await shot(page, info, 'taken-409')
   await button(page, '17:00').click()
   await expect(page.getByLabel('О чём встреча')).toHaveValue('Прогулка')
@@ -295,20 +295,20 @@ test('the bubble grows under its words: no line crosses the oval or leaves the s
   }
 })
 
-test('the owner sees what a guest sees and one link to «Запись»', async ({ page }) => {
+test('the owner sees what a guest sees and one link to her module', async ({ page }) => {
   await open(page, { role: 'admin', tg: 111 })
-  await expect(page.getByRole('link', { name: 'Запись в Nexus' })).toHaveAttribute('href', 'https://core.heylark.dev/nexus')
+  await expect(page.getByRole('link', { name: 'Заря в Nexus' })).toHaveAttribute('href', 'https://core.heylark.dev/nexus')
   await page.unrouteAll({ behavior: 'ignoreErrors' })
   await open(page)
-  await expect(page.getByRole('link', { name: 'Запись в Nexus' })).toHaveCount(0)
+  await expect(page.getByRole('link', { name: 'Заря в Nexus' })).toHaveCount(0)
 })
 
-test('nobody but the owner is shown the link to «Запись»', async ({ page }) => {
+test('nobody but the owner is shown the link to her module', async ({ page }) => {
   for (const [role, tg] of [['guest', null], ['guest', 555002], ['friend', 555001]]) {
     await open(page, { role, tg })
     await expect(page.locator('.name')).toBeVisible()
     await expect(page.locator('#panel')).toHaveAttribute('aria-busy', 'false')
-    await expect(page.getByRole('link', { name: 'Запись в Nexus' })).toHaveCount(0)
+    await expect(page.getByRole('link', { name: 'Заря в Nexus' })).toHaveCount(0)
     await page.unrouteAll()
   }
 })
@@ -458,7 +458,7 @@ test('what Kai decides shows up on the open page, without a reload', async ({ pa
   await topic.blur()
   await expect(say(page)).toHaveText('Записала.')
   await lookAgain(page)
-  await expect(say(page)).toContainText('Кай не сможет в этот раз')
+  await expect(say(page)).toContainText('Кай не сможет')
   await expect(posed(page)).toHaveAttribute('data-pose', 'sorry')
   await expect(page.locator('#topic')).toHaveCount(0)
 })
@@ -467,7 +467,7 @@ test('by itself too: the page asks every 20 seconds while it holds a key', async
   test.setTimeout(45_000)
   const { db } = await open(page, { role: 'friend', tg: 555001, mine: [booked('a', 'friends', '2027-01-09T15:00:00+03:00', 'Кофе')] })
   db.mine[0].status = 'cancelled_by_owner'
-  await expect(say(page)).toContainText('Кай не сможет в этот раз', { timeout: 25_000 })
+  await expect(say(page)).toContainText('Кай не сможет', { timeout: 25_000 })
 })
 
 test('a guest who comes back later is told that Kai called it off; a lost sign-in takes no key away', async ({ page }) => {
@@ -498,4 +498,31 @@ test('deep in the night she is nearly asleep under a dark sky; the first choice 
   await page.unrouteAll({ behavior: 'ignoreErrors' })
   await open(page, { role: 'friend', tg: 555001, now: at(7) })
   await expect(posed(page)).toHaveAttribute('data-pose', 'base')
+})
+
+test('banter is for a friend who comes for a meeting; in «Практика» and with a stranger she is calm', async ({ page }) => {
+  const later = (days, hour = 15) => new Date(Date.parse('2026-12-25T00:00:00+03:00') + days * 864e5 + hour * 3600e3)
+  const back = async (now) => { await page.clock.setFixedTime(now); await page.reload(); await expect(page.locator('#panel')).toHaveAttribute('aria-busy', 'false') }
+  await open(page, { role: 'friend', tg: 555001 })
+  await expect(say(page)).toHaveText('Где висит ключ, там Кай свободна. Выбирай день!')
+  await back(later(2))
+  await expect(say(page)).toContainText('Опять ты?')
+  await button(page, 'Практика').click()
+  await expect(say(page)).toHaveText('А, ты по делу… Выбирай вечер, я спрошу Кай.')
+  await back(later(40))
+  await expect(say(page)).toContainText('Кай про тебя не спрашивала')
+  for (const [day, words] of [[41, 'Ночь на дворе'], [42, 'Ночь на дворе'], [43, 'Третью ночь подряд']]) {
+    await back(later(day, 3))
+    await expect(say(page)).toContainText(words)
+  }
+  await page.unrouteAll({ behavior: 'ignoreErrors' })
+  await open(page, { now: later(44) })
+  await expect(say(page)).toHaveText('А, ты по делу… Выбирай вечер, я спрошу Кай.')
+})
+
+test('the third look at one day is noticed; one key back and another taken too', async ({ page }) => {
+  await open(page, { role: 'friend', tg: 555001 })
+  await january(page)
+  for (const d of [9, 14, 9, 14, 9]) await dayOf(page, d).click()
+  await expect(say(page)).toContainText('Третий раз смотришь')
 })

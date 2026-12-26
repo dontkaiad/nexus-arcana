@@ -482,7 +482,7 @@ export default function Booking() {
           <Fold name="Типы встреч"><Loaded path={PATHS.types}>{({ types: all }) => <Types types={all} />}</Loaded></Fold>
           <Fold name="История"><Loaded path={PATHS.history}>{({ bookings }) => <History list={bookings} offset={offset} />}</Loaded></Fold>
           <Fold name="Что занято"><Loaded path={`${API}/calendar?days=45&back=7`}>{({ events }) => <Busy events={events} offset={offset} />}</Loaded></Fold>
-          <a className="bk-link" href="https://booking.heylark.dev">Открыть Зарю</a>
+          <a className="bk-link" href="https://booking.heylark.dev">Открыть сайт Зари</a>
         </section>
       </div>
     </div>

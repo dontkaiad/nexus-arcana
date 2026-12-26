@@ -36,7 +36,7 @@ export const SECTIONS = {
     { key: 'cats', app: true, label: 'Коты', icon: 'cat', hint: counted('дело сегодня', 'дела сегодня', 'дел сегодня', 'уход и здоровье'),
       render: (c) => <CatsTab s={c.s} Sheet={Sheet} inline onClose={c.close} /> },
     { key: 'at', app: true, label: 'Ателье', icon: 'hang', hint: text('уход и вещи'), render: () => <Atelier /> },
-    { key: 'za', app: true, label: 'Запись', icon: 'star', hint: counted('запрос ждёт', 'запроса ждут', 'запросов ждут', 'записи'),
+    { key: 'za', app: true, label: 'Заря', icon: 'star', hint: counted('запрос ждёт', 'запроса ждут', 'запросов ждут', 'записи'),
       render: () => <Booking /> },
   ],
   arcana: [
