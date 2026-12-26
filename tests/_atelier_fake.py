@@ -2,6 +2,7 @@
 real one checks, and keeps a small wardrobe in memory. It does not repeat the Atelier's own rules: those are tested there."""
 from __future__ import annotations
 
+import hashlib
 import json
 from datetime import date
 
@@ -17,8 +18,9 @@ BODIES = {                                       # route → the keys it accepts
     "/wardrobe/write/item": {"name", "type", "care_notes", "once"}, "/wardrobe/write/routine": {"name", "steps", "notes", "once"},
     "/wardrobe/write/undo": {"undo_id"}, "/today": {"day"}, "/today/act": {"item_id", "step_id", "action", "day", "key"},
     "/board/act": {"action", "item_id", "scenario", "key", "look_id", "shown"},
+    "/export/photo": {"id"},
 }
-READS = {"/things", "/similar", "/appearance/search", "/summary", "/map", "/export", "/today", "/board"}
+READS = {"/things", "/similar", "/appearance/search", "/summary", "/map", "/export", "/export/photo", "/today", "/board"}
 LABELS = {"color_type": "Цветотип", "figure": "Фигура", "wear_rules": "Правила ношения", "palette": "Палитра"}
 
 
@@ -38,6 +40,7 @@ class FakeAtelier:
         self.writes = {}                        # undo id → how to take the write back
         self.marks = set()                      # (day, item id, step id)
         self.keeps_photos = True
+        self.photos, self.photo_files = [], {}     # what the export lists, and the bytes behind an id
         self.transport = httpx.MockTransport(self.handle)
 
     # ── what a test puts in and looks at ────────────────────────────────────
@@ -112,7 +115,13 @@ class FakeAtelier:
                 next(i for i in self.items if i["id"] == body["item_id"])["availability"] = "in_stock"
             return _ok(self.board())
         if path == "/export":
-            return _ok({"module": "atelier", "tables": {"obraz_items": self.items}})
+            return _ok({"module": "atelier", "tables": {"obraz_items": self.items}, "photos": self.photos})
+        if path == "/export/photo":
+            content = self.photo_files.get(body["id"])
+            if content is None:
+                return httpx.Response(404, json={"detail": {"code": "photo_missing", "message": "status_404"}})
+            return httpx.Response(200, content=content, headers={"content-type": "image/png",
+                                                                 "x-photo-sha256": hashlib.sha256(content).hexdigest()})
         if path == "/today":
             return _ok(self.today(body["day"]))
         if path == "/today/act":

@@ -7,10 +7,11 @@ Nothing of a request or an answer is logged, only the path, the status and the e
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import logging
 from datetime import date, datetime, timezone
-from typing import Any, Dict, List, Optional, Tuple
+from typing import IO, Any, Dict, List, Optional, Tuple
 
 import httpx
 
@@ -24,6 +25,7 @@ logger = logging.getLogger("atelier.api")
 
 PREFIX = "/api/module/v1"
 READ_TIMEOUT, WRITE_TIMEOUT, FILE_TIMEOUT, EXPORT_TIMEOUT = 3.0, 8.0, 30.0, 60.0
+PHOTO_TIMEOUT = 120.0                  # it reads the file from the storage first, with retries
 BOARD_TIMEOUT = 8.0                    # it asks for the weather on the way
 
 
@@ -173,6 +175,38 @@ class ApiAtelier(AtelierGateway):
         if not self._mine(user_id):
             return None
         return self._request("GET", "/export", timeout=EXPORT_TIMEOUT)
+
+    def export_photo(self, user_id: str, photo_id: str, sink: IO[bytes]) -> str:
+        """The original of one photo of the export into `sink` → its content type. AtelierRejected with the module's code
+        when there is no such file, AtelierUnavailable when it did not answer or the bytes do not match its hash."""
+        self._must_be_mine(user_id)
+        if not (self.url and self.read_token):
+            raise AtelierUnavailable("the Atelier API is not configured")
+        sink.seek(0)
+        sink.truncate()
+        digest = hashlib.sha256()
+        try:
+            with httpx.Client(base_url=self.url, transport=self.transport, timeout=PHOTO_TIMEOUT) as client:
+                with client.stream("POST", PREFIX + "/export/photo", json={"id": photo_id},
+                                   headers={"Authorization": f"Bearer {self.read_token}"}) as r:
+                    if r.status_code != 200:
+                        r.read()
+                        logger.warning("atelier /export/photo: HTTP %s", r.status_code)
+                        try:
+                            detail = r.json()["detail"]
+                            code = str(detail.get("message") or detail["code"])
+                        except (ValueError, KeyError, TypeError, AttributeError):
+                            code = f"status_{r.status_code}"
+                        raise AtelierRejected(code)
+                    for chunk in r.iter_bytes():
+                        digest.update(chunk)
+                        sink.write(chunk)
+                    if digest.hexdigest() != r.headers.get("x-photo-sha256"):
+                        raise AtelierRejected("hash_mismatch")
+                    return r.headers.get("content-type") or "application/octet-stream"
+        except httpx.HTTPError as e:
+            logger.warning("atelier /export/photo: %s", type(e).__name__)
+            raise AtelierUnavailable() from None
 
     # ── write ───────────────────────────────────────────────────────────────
     def add_appearance_fact(self, user_id: str, section: str, fact: str) -> Dict[str, str]:

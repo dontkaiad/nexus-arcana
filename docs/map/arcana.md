@@ -16,6 +16,8 @@ Clients, sessions (readings), rituals, works, grimoire.
 - `works`: `title`, `deadline`, `client_id`, `user_id`
 - `grimoire_entries`: `title`, `text`, `user_id`
 - Service: `arcana`. Reads: `arcana/repos/pg_sessions_repo.py`, `arcana/repos/pg_clients_repo.py`, `arcana/map_piece.py`. Writes: `arcana/repos/pg_sessions_repo.py`, `arcana/repos/pg_rituals_repo.py`, `arcana/repos/pg_works_repo.py`.
+- Photos: `clients.photo_url`, `clients.object_photos`, `sessions.photo_url`, `rituals.photo_url`. They are clients' data: in
+  the owner's export (`core/export_media.py`) and nowhere else, never in logs, alerts or MCP.
 - Hosts, server paths and how to log in are in the private file of the owner's machine, not here.
 
 ## How to look

@@ -19,6 +19,10 @@ command restores that copy into an empty database. The archive is private data: 
 - `python -m scripts.import_all ARCHIVE --database-url URL [--dry-run] [--check]` — the database is always named explicitly, never taken from
   the environment. `--dry-run` rolls back. `--check` exports again after the import and compares with the archive.
 
+`--media` (export) adds the original photo files; `--media-cache DIR` says where they are kept between runs (else
+`EXPORT_MEDIA_CACHE`, else `/app/media_cache`, else a temporary folder). Exit code 3: the archive is written and some photos
+are missing from it. `--media-dir DIR [--media-upload]` (import) extracts them and can upload them to a storage.
+
 ## Archive
 
 A `tar.gz` with:
@@ -27,6 +31,7 @@ A `tar.gz` with:
 |---|---|
 | `manifest.json` | format version, migration revision, `user_id`, export time, per table: rows, class, entity, dropped columns; excluded tables with the reason; insertion order; SHA-256 of every other file |
 | `json/<entity>.json` | `{"entity": …, "tables": {table: [row, …]}}`; one file per entity (memory, people, cats, tasks, works, notes, lists, finance, arcana, booking, identity, reference, other) |
+| `media/<domain>/<id>.<ext>` | only with `--media`: the original photo files of cats, Arcana and the Atelier; the manifest lists each with size, SHA-256 and rows, and the ones that could not be read ([ADR-0051](../CASES/0051-owner-data-export.md)) |
 | `memory_by_person.md` | memory grouped by person, cat, or "no binding", then by review status, for reading |
 
 A row is the `to_jsonb` of the table row, built by Postgres, so numbers keep their scale, and dates, arrays and jsonb round-trip as they are.
@@ -69,6 +74,7 @@ and secret columns, which are regenerated.
 ## Verify against code
 
 - `core/data_export.py` — classification, scope, export, restore, comparison
+- `core/export_media.py` — photo columns, download, cache, disk space; `tests/test_export_media.py`
 - `scripts/export_all.py`, `scripts/import_all.py` — commands
 - `tests/test_data_export.py` — classification, isolation, secrets, round trip into a clean database, refusals, rollback, scripts
 - [ADR-0051](../CASES/0051-owner-data-export.md) — why it is built this way

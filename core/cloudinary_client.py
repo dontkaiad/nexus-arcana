@@ -12,7 +12,8 @@ import hashlib
 import logging
 import os
 import time
-from typing import Optional
+from typing import IO, Optional
+from urllib.parse import urlsplit
 
 import httpx
 
@@ -55,6 +56,46 @@ def _config() -> Optional[tuple[str, str, str]]:
         logger.info("cloudinary not configured")
         _log_once_state["logged"] = True
     return None
+
+
+DELIVERY_HOST = "res.cloudinary.com"
+ORIGINAL_MAX_BYTES = 50 * 1024 * 1024
+
+
+class Unreadable(Exception):
+    """A stored file could not be read. The message is a short code: no address in it, none in the log."""
+
+
+def download(url: str, sink: IO[bytes], max_bytes: int = ORIGINAL_MAX_BYTES, attempts: int = 3) -> str:
+    """The file at a delivery address of the storage into `sink`, chunk by chunk → its content type. Other hosts are not
+    opened. A network error, 429 or 5xx is tried again; anything else is final."""
+    parts = urlsplit(url)
+    if parts.scheme != "https" or parts.hostname != DELIVERY_HOST:
+        raise Unreadable("foreign_address")
+    reason = "network"
+    for attempt in range(attempts):
+        if attempt:
+            time.sleep(attempt)
+        sink.seek(0)
+        sink.truncate()
+        try:
+            with httpx.Client(timeout=30) as client, client.stream("GET", url) as r:
+                if r.status_code != 200:
+                    reason = f"status_{r.status_code}"
+                    if r.status_code == 429 or r.status_code >= 500:
+                        continue
+                    break
+                size = 0
+                for chunk in r.iter_bytes():
+                    size += len(chunk)
+                    if size > max_bytes:
+                        raise Unreadable("too_large")
+                    sink.write(chunk)
+                return r.headers.get("content-type") or "application/octet-stream"
+        except httpx.HTTPError as e:
+            reason = "network"
+            logger.warning("cloudinary download exception: %s", type(e).__name__)
+    raise Unreadable(reason)
 
 
 async def cloudinary_upload(

@@ -5,7 +5,7 @@ AtelierRejected — it answered and refused. A write is never retried: after a t
 from __future__ import annotations
 
 from datetime import date
-from typing import Any, Dict, List, Optional, Tuple
+from typing import IO, Any, Dict, List, Optional, Tuple
 
 CANNOT_LOOK = "Сейчас не могу посмотреть в ателье. Спроси чуть позже."
 
@@ -75,6 +75,10 @@ class AtelierGateway:
 
     def export_extra(self, user_id: str) -> Optional[Dict[str, Any]]:
         """The Atelier's own data for the export (its tables are not in this database)."""
+        raise NotImplementedError
+
+    def export_photo(self, user_id: str, photo_id: str, sink: IO[bytes]) -> str:
+        """The original file of one photo listed in the export into `sink` → its content type."""
         raise NotImplementedError
 
     # ── write ───────────────────────────────────────────────────────────────
