@@ -20,6 +20,7 @@ from fastapi.testclient import TestClient
 from miniapp.backend import cache
 from miniapp.backend.app import app
 from miniapp.backend.auth import current_user_id
+from deeds_stub import stubbed
 from core.repos.pg_tasks_repo import Task as PgTask
 
 
@@ -353,19 +354,12 @@ def test_task_done_updates_status(client):
     # data/nexus_streaks.db под FAKE_TG_ID=700000001 (= реальный tg Кай).
     # См. issue #65 — это и есть «стрик без Done» из обследования.
     task = _pg_task("task-1", "Test", user_id=FAKE_USER_ID)
-    with patch("miniapp.backend.routes.writes._tasks_pg_repo.retrieve_page",
-               AsyncMock(return_value=task)), \
-         patch("miniapp.backend.routes.writes._tasks_pg_repo.set_status",
-               AsyncMock(return_value=True)) as upd, \
-         patch("miniapp.backend.routes.writes._tasks_pg_repo.set_props",
-               AsyncMock(return_value=None)), \
-         patch("miniapp.backend.routes.writes.get_user_id",
-               AsyncMock(return_value=FAKE_USER_ID)), \
-         patch("core.day_streak.update_streak", AsyncMock(return_value=None)):
+    with stubbed(task) as stub, \
+         patch("miniapp.backend.routes.writes.get_user_id", AsyncMock(return_value=FAKE_USER_ID)):
         r = client.post("/api/tasks/task-1/done")
     assert r.status_code == 200
     assert r.json() == {"ok": True, "status": "Done"}
-    upd.assert_awaited_once_with("task-1", "Done")
+    stub.claim_done.assert_awaited_once()
 
 
 def test_task_done_rejects_stranger(client):
@@ -415,7 +409,7 @@ def test_task_postpone_shifts_date(client):
 def test_task_postpone_falls_back_to_today_when_no_deadline(client):
     tz = 3
     today = _today_date(tz)
-    task = _pg_task("t-4", "Test", deadline="", user_id="")
+    task = _pg_task("t-4", "Test", deadline="")
     with patch("miniapp.backend.routes.writes._tasks_pg_repo.retrieve_page",
                AsyncMock(return_value=task)), \
          patch("miniapp.backend.routes.writes._tasks_pg_repo.set_props",

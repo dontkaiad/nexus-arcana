@@ -31,14 +31,12 @@ def test_task_done_one_shot_cancels_scheduler_jobs():
     remove_jobs = MagicMock()
     try:
         with patch("miniapp.backend.routes.writes.clear_task_reminder", AsyncMock(return_value=False)), \
-             patch("miniapp.backend.routes.writes._tasks_pg_repo.retrieve_page",
-                   AsyncMock(return_value=task)), \
-             patch("miniapp.backend.routes.writes._tasks_pg_repo.set_status",
-                   AsyncMock(return_value=True)), \
-             patch("miniapp.backend.routes.writes._tasks_pg_repo.set_props",
-                   AsyncMock(return_value=None)), \
+             patch("core.deeds._repo.retrieve_page", AsyncMock(return_value=task)), \
+             patch("core.deeds._repo.claim_done", AsyncMock(return_value=True)), \
+             patch("core.deeds._repo.record_completion", AsyncMock(return_value=True)), \
              patch("miniapp.backend.routes.writes.get_user_id",
                    AsyncMock(return_value=FAKE_USER_ID)), \
+             patch("core.booking.linkage.complete_linked_booking", AsyncMock()), \
              patch("core.day_streak.update_streak", AsyncMock(return_value=None)), \
              patch("nexus.handlers.tasks._remove_task_jobs", remove_jobs):
             r = _client().post("/api/tasks/task-1/done")
@@ -55,20 +53,15 @@ def test_task_done_recurring_does_not_cancel_scheduler_jobs():
                   repeat="Ежедневно", repeat_time="10:00")
     remove_jobs = MagicMock()
     try:
-        with patch("miniapp.backend.routes.writes.clear_task_reminder", AsyncMock(return_value=False)), \
-             patch("miniapp.backend.routes.writes._tasks_pg_repo.retrieve_page",
-                   AsyncMock(return_value=task)), \
-             patch("miniapp.backend.routes.writes._tasks_pg_repo.set_status",
-                   AsyncMock(return_value=True)), \
-             patch("miniapp.backend.routes.writes._tasks_pg_repo.set_props",
-                   AsyncMock(return_value=None)), \
+        with patch("core.bot_notify.clear_task_reminder", AsyncMock(return_value=False)), \
+             patch("core.deeds._repo.retrieve_page", AsyncMock(return_value=task)), \
+             patch("core.deeds._repo.claim_cycle", AsyncMock(return_value=True)), \
+             patch("core.deeds._repo.record_completion", AsyncMock(return_value=True)), \
+             patch("core.deeds._repo.set_props", AsyncMock()), \
              patch("miniapp.backend.routes.writes.get_user_id",
                    AsyncMock(return_value=FAKE_USER_ID)), \
              patch("core.task_streaks.update_task_streak", MagicMock()), \
              patch("core.day_streak.update_streak", AsyncMock(return_value=None)), \
-             patch("nexus.handlers.tasks._repo.set_in_progress", AsyncMock()), \
-             patch("nexus.handlers.tasks._repo.record_completion", AsyncMock(return_value=True)), \
-             patch("nexus.handlers.tasks._repo.set_props", AsyncMock()), \
              patch("nexus.handlers.tasks._remove_task_jobs", remove_jobs):
             r = _client().post("/api/tasks/task-2/done")
         assert r.status_code == 200

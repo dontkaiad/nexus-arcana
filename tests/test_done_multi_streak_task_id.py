@@ -15,6 +15,7 @@ import nexus.handlers.tasks  # noqa: F401 — first: it imports its parts
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from deeds_stub import stubbed
 from nexus.handlers import tasks_done
 
 
@@ -39,11 +40,11 @@ async def test_streak_uses_actually_completed_task_not_last_candidate():
     call.from_user = MagicMock(id=uid)
     call.message = AsyncMock()
 
-    with patch.object(tasks_mod._repo, "set_status", AsyncMock(return_value=True)) as m_status, \
-         patch.object(tasks_mod, "_remove_task_jobs", MagicMock()), \
-         patch.object(tasks_mod, "_update_streak_line", AsyncMock(return_value="")) as m_streak:
+    with stubbed(task_a, task_b, task_c) as stub:
         await tasks_done.cb_done_multi_confirm(call)
-        # Only task B was selected/completed — streak must be recorded
-        # against B, not C (which was merely last in the candidate list).
-        m_streak.assert_awaited_once_with(uid, "b")
-        m_status.assert_awaited_once_with("b", "Done")
+    # Only task B was selected/completed — streak must be recorded
+    # against B, not C (which was merely last in the candidate list).
+    stub.daily.assert_awaited_once()
+    assert stub.daily.await_args.kwargs["task_id"] == "b"
+    stub.claim_done.assert_awaited_once()
+    assert stub.claim_done.await_args.args[0] == "b"

@@ -58,7 +58,9 @@ def _env(monkeypatch):
          patch("miniapp.backend.routes.cat_health.get_user_id", AsyncMock(return_value=MARK)), \
          patch("core.cat_health._today_tz", AsyncMock(side_effect=lambda tg: (local_today(), TZ))), \
          patch("miniapp.backend.routes.writes._reschedule_task_reminder", resched), \
-         patch("miniapp.backend.routes.writes._cancel_task_jobs", cancel):
+         patch("miniapp.backend.routes.writes._cancel_task_jobs", cancel), \
+         patch("core.deeds.ports.jobs", MagicMock(remove=cancel)), \
+         patch("core.bot_notify.clear_task_reminder", AsyncMock(return_value=False)):
         _env.resched, _env.cancel = resched, cancel
         yield
     with get_engine().begin() as c:

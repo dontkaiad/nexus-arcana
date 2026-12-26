@@ -25,7 +25,9 @@ import pytest
 import core.classifier as clf
 import nexus.handlers.tasks as tasks_mod
 import core.repos.pg_tasks_repo as pg_tasks_repo
+from core.deeds import ports
 from core.repos.pg_tasks_repo import Task
+from deeds_stub import stubbed
 from nexus.handlers import finance_money
 from nexus.handlers import finance_budget_run
 from nexus.handlers import tasks_done
@@ -133,6 +135,10 @@ def test_task_dataclass_has_note_default():
 
 # ── 5. handle_task_done → finance-транзакция из note ─────────────────────────
 
+async def _spend_port(note, user_id, tg_id):
+    return await tasks_mod._spend_note(note, user_id, tg_id)
+
+
 @pytest.mark.asyncio
 async def test_task_done_with_money_note_creates_expense(mock_message):
     msg = mock_message(text="сходила к нотариусу готово")
@@ -140,11 +146,9 @@ async def test_task_done_with_money_note_creates_expense(mock_message):
                 note="оплата 1250 рублей", user_id="u-1")
 
     writer = AsyncMock(return_value="fin-1")
-    with patch.object(tasks_mod._repo, "active", AsyncMock(return_value=[task])), \
-         patch.object(tasks_mod._repo, "set_status", AsyncMock(return_value=True)), \
-         patch.object(tasks_mod, "_remove_task_jobs", MagicMock()), \
-         patch.object(tasks_mod, "_update_streak_line", AsyncMock(return_value="")), \
-         patch("nexus.handlers.finance_budget_run.ask_claude", AsyncMock(return_value='{"items":[]}')), \
+    with patch.object(tasks_mod._repo, "active", AsyncMock(return_value=[task])), stubbed(task), \
+         patch.object(ports, "spend", _spend_port), \
+         patch("nexus.handlers.finance_money.ask_claude", AsyncMock(return_value='{"items":[]}')), \
          patch("nexus.handlers.finance_money._write_one_time_expense", writer):
         await tasks_mod.handle_task_done(msg, "нотариус", user_id="u-1")
 
@@ -161,14 +165,12 @@ async def test_task_done_note_without_amount_no_expense(mock_message):
     task = Task(id="t2", title="уточнить у риэлтора детали", repeat="Нет",
                 note="спросить про документы", user_id="u-1")
 
-    with patch.object(tasks_mod._repo, "active", AsyncMock(return_value=[task])), \
-         patch.object(tasks_mod._repo, "set_status", AsyncMock(return_value=True)) as m_status, \
-         patch.object(tasks_mod, "_remove_task_jobs", MagicMock()), \
-         patch.object(tasks_mod, "_update_streak_line", AsyncMock(return_value="")), \
+    with patch.object(tasks_mod._repo, "active", AsyncMock(return_value=[task])), stubbed(task) as stub, \
+         patch.object(ports, "spend", _spend_port), \
          patch("nexus.handlers.finance_money._write_one_time_expense", AsyncMock()) as writer:
         await tasks_mod.handle_task_done(msg, "риэлтор", user_id="u-1")
 
-    m_status.assert_awaited_once()
+    stub.claim_done.assert_awaited_once()
     writer.assert_not_awaited()
     replies = " ".join(str(c.args[0]) for c in msg.answer.await_args_list)
     assert "Записал расход" not in replies
@@ -179,14 +181,10 @@ async def test_task_done_no_note_regression(mock_message):
     msg = mock_message(text="покормила кота готово")
     task = Task(id="t3", title="покормить кота", repeat="Нет", user_id="u-1")
 
-    with patch.object(tasks_mod._repo, "active", AsyncMock(return_value=[task])), \
-         patch.object(tasks_mod._repo, "set_status", AsyncMock(return_value=True)), \
-         patch.object(tasks_mod, "_remove_task_jobs", MagicMock()), \
-         patch.object(tasks_mod, "_update_streak_line", AsyncMock(return_value="")), \
-         patch("nexus.handlers.finance_money._write_one_time_expense", AsyncMock()) as writer:
+    with patch.object(tasks_mod._repo, "active", AsyncMock(return_value=[task])), stubbed(task) as stub:
         await tasks_mod.handle_task_done(msg, "кот", user_id="u-1")
 
-    writer.assert_not_awaited()
+    stub.spend.assert_not_awaited()
     msg.answer.assert_awaited_once()
 
 
@@ -200,7 +198,7 @@ async def test_expense_from_task_note_uses_haiku_category():
     with patch.object(finance_money, "ask_claude", haiku), patch.object(finance_budget_run, "ask_claude", haiku), \
          patch.object(finance_money, "_write_one_time_expense", writer):
         res = await fin.expense_from_task_note("билет в казань 15000", user_id="u-1")
-    assert res == ("билет в казань 15000", 15000.0, "🚕 Транспорт")
+    assert res == ("билет в казань 15000", 15000.0, "🚕 Транспорт", "fin-9")
     assert writer.await_args.args[2] == "🚕 Транспорт"
 
 

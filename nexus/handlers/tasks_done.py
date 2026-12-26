@@ -494,28 +494,6 @@ async def handle_task_cancel(message: Message, task_hint: str, user_id: str = ""
         await message.answer("⚠️ Ошибка при отмене задачи.")
 
 
-async def _expense_from_note_on_done(message: Message, task, uid: int,
-                                     user_id: str = "") -> None:
-    """Отложенная трата: если у выполненной задачи есть заметка с суммой —
-    создаём реальную finance-транзакцию (💸 Расход) в день выполнения и явно
-    сообщаем об этом. Без суммы в заметке — ничего не делаем, закрытие задачи
-    не блокируем.
-    """
-    note = (getattr(task, "note", "") or "").strip()
-    if not note:
-        return
-    notion_uid = (getattr(task, "user_id", "") or "") or user_id
-    try:
-        from nexus.handlers.finance import expense_from_task_note
-        res = await expense_from_task_note(note, user_id=notion_uid, uid=uid)
-    except Exception as e:
-        logger.error("_expense_from_note_on_done: %s", e)
-        return
-    if res:
-        desc, amount, _cat = res
-        await message.answer(f"📤 Записал расход: {amount:,.0f}₽ — {desc}")
-
-
 async def handle_task_done(message: Message, task_hint: str, user_id: str = "") -> None:
     """Найти активную задачу по ключевым словам и отметить выполненной."""
     import random
@@ -552,20 +530,9 @@ async def handle_task_done(message: Message, task_hint: str, user_id: str = "") 
     # Единственный хороший матч — отметить сразу
     if len(scored) == 1 or scored[0][0] > scored[1][0]:
         _, title, task_id, task = scored[0]
-        repeat = task.repeat
-        repeat_time = task.repeat_time
-        if _tasks.is_recurring_task(task):
-            await _tasks._handle_recurring_deadline_done(message, task_id, task, repeat, title, uid)
-            return
-        result = await _repo.set_status(task_id, "Done")
-        if result:
-            _tasks._remove_task_jobs(task_id)
-            phrase = random.choice(_tasks._DONE_PHRASES)
-            streak_line = await _tasks._update_streak_line(uid, task_id)
-            await message.answer(f"{phrase}\n✅ {title} — выполнено{streak_line}")
-            await _expense_from_note_on_done(message, task, uid, user_id)
-        else:
-            await message.answer("⚠️ Ошибка обновления в Notion.")
+        res = await _tasks.mark_done(task_id, uid, chat_id=message.chat.id)
+        await message.answer(_tasks.done_text(res, title))
+        await _tasks.say_expense(message, res)
         return
 
     # Несколько одинаковых матчей — мультиселект (до 5)
@@ -581,43 +548,18 @@ async def handle_task_done(message: Message, task_hint: str, user_id: str = "") 
 @router.callback_query(F.data.startswith("task_done_select_"))
 async def task_done_select(call: CallbackQuery) -> None:
     logger.info("task_done_select callback: data=%s uid=%s", call.data, call.from_user.id)
-    import random
     task_id = call.data[len("task_done_select_"):]
-    uid = call.from_user.id
-    logger.info("task_done_select: task_id=%s", task_id)
-
-    # Получить Task чтобы проверить повтор
-    repeat = "Нет"
-    repeat_time = ""
-    sel_task = None
-    title_text = ""
-    try:
-        sel_task = await _repo.retrieve_page(task_id)
-        if sel_task:
-            repeat = sel_task.repeat
-            repeat_time = sel_task.repeat_time
-            title_text = sel_task.title
-    except Exception as e:
-        logger.warning("task_done_select: не удалось получить task: %s", e)
-
     await call.message.edit_reply_markup()
-
-    if _tasks.is_recurring_task(sel_task) or (repeat and repeat != "Нет") or repeat_time:
-        await call.answer("✅ Выполнено!")
-        await _tasks._handle_recurring_deadline_done(call.message, task_id, sel_task, repeat, title_text, uid)
+    res = await _tasks.mark_done(task_id, call.from_user.id, chat_id=call.message.chat.id)
+    if not res.ok and res.outcome != _tasks.deeds.ALREADY:
+        await call.answer(_tasks.done_text(res), show_alert=True)
         return
-
-    result = await _repo.set_status(task_id, "Done")
-    if result:
-        _tasks._remove_task_jobs(task_id)
-        phrase = random.choice(_tasks._DONE_PHRASES)
-        streak_line = await _tasks._update_streak_line(uid, task_id)
-        await call.answer("✅ Записано!")
-        await call.message.reply(phrase + "\n✅ Выполнено" + streak_line)
-        if sel_task:
-            await _expense_from_note_on_done(call.message, sel_task, uid)
+    await call.answer("✅ Выполнено!" if res.recurring else "✅ Записано!")
+    if res.recurring:
+        await call.message.answer(_tasks.done_text(res))
     else:
-        await call.answer("⚠️ Ошибка обновления", show_alert=True)
+        await call.message.reply(_tasks.done_text(res))
+    await _tasks.say_expense(call.message, res)
 
 
 @router.callback_query(F.data.startswith("done_multi_toggle:"))
@@ -643,32 +585,26 @@ async def cb_done_multi_confirm(call: CallbackQuery) -> None:
     if not selected:
         await call.message.edit_text("☐ Ничего не выбрано.")
         return
-    done_titles = []
-    last_done_task_id = None
-    for _, title, task_id, task in tasks:
+    done_titles, extra, streak = [], [], ""
+    for _, title, task_id, _task in tasks:
         if task_id not in selected:
             continue
-        repeat = task.repeat if task else "Нет"
-        if _tasks.is_recurring_task(task):
-            await _tasks._handle_recurring_deadline_done(call.message, task_id, task, repeat, title, uid)
-        else:
-            result = await _repo.set_status(task_id, "Done")
-            if result:
-                _tasks._remove_task_jobs(task_id)
-                done_titles.append(title)
-                last_done_task_id = task_id
-                if task:
-                    await _expense_from_note_on_done(call.message, task, uid)
+        res = await _tasks.mark_done(task_id, uid, chat_id=call.message.chat.id)
+        if res.recurring and (res.ok or res.outcome == _tasks.deeds.ALREADY):
+            await call.message.answer(_tasks.done_text(res))
+        elif res.ok:
+            done_titles.append(title)
+            streak = _tasks.streak_line(res) or streak
+        elif res.outcome != _tasks.deeds.ALREADY:
+            await call.message.answer(f"{title}: {_tasks.done_text(res)}")
+        extra.append(res)
     if done_titles:
-        phrase = _random.choice(_tasks._DONE_PHRASES)
-        # #116: раньше сюда попадал task_id — последнее значение цикла ПО
-        # ВСЕМ показанным задачам, а не по реально отмеченным. last_done_task_id
-        # хранит id последней успешно завершённой (не-повторяющейся) задачи.
-        streak_line = await _tasks._update_streak_line(uid, last_done_task_id)
         lines = "\n".join(f"✅ {t}" for t in done_titles)
-        await call.message.edit_text(f"{phrase}\n{lines}{streak_line}")
+        await call.message.edit_text(f"{_random.choice(_tasks._DONE_PHRASES)}\n{lines}{streak}")
     else:
-        await call.message.edit_text("⚠️ Ошибка обновления в Notion.")
+        await call.message.edit_text("Новых отметок нет.")
+    for res in extra:
+        await _tasks.say_expense(call.message, res)
 
 
 @router.callback_query(F.data == "done_multi_cancel")
@@ -686,34 +622,26 @@ async def cb_done_multi_cancel(call: CallbackQuery) -> None:
 async def on_task_cross(query: CallbackQuery) -> None:
     task_id = query.data[len("task_cross_"):]
     uid = query.from_user.id
-    task = await _repo.retrieve_page(task_id)
-    if not task:
-        await query.answer("❓ Уже закрыта или не найдена.")
+    # Деньги уже записаны классификатором (это и вызвало кнопку): расход из заметки не пишем.
+    res = await _tasks.mark_done(task_id, uid, chat_id=query.message.chat.id, spend=False)
+    if not res.ok:
+        await query.answer("❓ Уже закрыта или не найдена." if res.outcome != _tasks.deeds.FAILED else "⚠️ Не получилось.")
         try:
             await query.message.edit_reply_markup(reply_markup=None)
         except Exception:
             pass
         return
-    if _tasks.is_recurring_task(task):
-        # Трата закрывает «сегодняшний» цикл, а не серию (#376): тот же путь, что у кнопки.
-        await query.answer(f"✅ {task.title} отмечена")
+    if res.recurring:
+        await query.answer(f"✅ {res.title} отмечена")
         try:
             await query.message.edit_reply_markup(reply_markup=None)
         except Exception:
             pass
-        await _tasks._handle_recurring_deadline_done(query.message, task_id, task, task.repeat, task.title, uid)
+        await query.message.answer(_tasks.done_text(res))
         return
-    result = await _repo.set_status(task_id, "Done")
-    if not result:
-        await query.answer("⚠️ Не получилось.")
-        return
-    _tasks._remove_task_jobs(task_id)
-    streak_line = await _tasks._update_streak_line(uid, task_id)
-    # NB: деньги уже записаны классификатором (это и вызвало кнопку) —
-    # _expense_from_note_on_done тут НЕ вызываем, иначе задвоим транзакцию.
-    await query.answer(f"✅ {task.title} закрыта")
+    await query.answer(f"✅ {res.title} закрыта")
     try:
-        await query.message.edit_text(f"✅ <b>{task.title}</b> — закрыта{streak_line}", parse_mode="HTML")
+        await query.message.edit_text(f"✅ <b>{res.title}</b> — закрыта{_tasks.streak_line(res)}", parse_mode="HTML")
     except Exception:
         pass
 

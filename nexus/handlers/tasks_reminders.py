@@ -30,19 +30,22 @@ class _NexusReminderAdapter(tasks.ReminderAdapter):
 
     async def complete(self, task_id: str, title: str, *, tg_id: int, chat_id: int, tz_offset: int) -> str:
         import html
-        shown = html.escape(title, quote=False)
-        task = await tasks._repo.retrieve_page(task_id)
         await tasks.delete_task_reminder(task_id)
-        if tasks.is_recurring_task(task):
-            res = await tasks.complete_recurring_task(task_id, task, task.repeat, title, uid=tg_id, chat_id=chat_id,
-                                                tz_offset=tz_offset, source="bot")
-            nxt = f" Следующий раз: {tasks.day_words(date.fromisoformat(res.next_date[:10]), tasks._now(tg_id).date())}." if res.next_date else ""
-            return f"✅ {shown} — сделано.{nxt}"
-        if not await tasks._repo.set_status(task_id, "Done"):
+        res = await tasks.mark_done(task_id, tg_id, chat_id=chat_id)
+        if res.outcome == tasks.deeds.FAILED:
             raise RuntimeError("status not saved")
-        tasks._remove_task_jobs(task_id)
-        streak = await tasks._update_streak_line(tg_id, task_id)
-        return f"✅ {shown} — сделано. {random.choice(tasks._DONE_PHRASES)}{streak}"
+        shown = html.escape(title, quote=False)
+        if not res.ok and res.outcome != tasks.deeds.ALREADY:
+            return f"{shown}: {tasks.done_text(res)}"
+        spent = ""
+        if res.expense:
+            spent = f"\n📤 Записал расход: {res.expense.amount:,.0f}₽ — {html.escape(res.expense.description, quote=False)}"
+        if res.recurring:
+            nxt = (f" Следующий раз: {tasks.day_words(date.fromisoformat(res.next_date), tasks._now(tg_id).date())}."
+                   if res.next_date else "")
+            return f"✅ {shown} — сделано.{nxt}{spent}"
+        phrase = f" {random.choice(tasks._DONE_PHRASES)}" if res.outcome == tasks.deeds.DONE else ""
+        return f"✅ {shown} — сделано.{phrase}{tasks.streak_line(res)}{spent}"
 
     async def snooze(self, task_id: str, title: str, wall: str, *, tg_id: int, chat_id: int,
                      tz_offset: int) -> str:

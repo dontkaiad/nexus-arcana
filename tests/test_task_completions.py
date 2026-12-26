@@ -101,16 +101,13 @@ def test_backfill_is_idempotent_and_skips_tasks_that_already_have_rows():
 @pytest.mark.asyncio
 async def test_bot_recurring_done_records_with_author():
     import nexus.handlers.tasks as tm
-    msg = AsyncMock()
-    task = MagicMock(repeat_time="16:00|every_2d")
-    with patch.object(tm._repo, "set_in_progress", AsyncMock()), \
-         patch.object(tm._repo, "record_completion", AsyncMock(return_value=True)) as rec, \
+    tid = _mk_task(repeat_time="16:00|every_2d")
+    with patch.object(tm, "get_user_id", AsyncMock(return_value=MARK)), \
          patch.object(tm, "_get_user_tz", AsyncMock(return_value=3)), \
-         patch("core.day_streak.update_streak", AsyncMock()), \
-         patch("core.task_streaks.update_task_streak", MagicMock()), \
-         patch.object(tm, "_handle_recurring_task_reset", AsyncMock()):
-        await tm._handle_recurring_deadline_done(msg, "5", task, "Ежедневно", "Покормить рыбок", 7000001)
-    rec.assert_awaited_once_with("5", done_by="7000001", source="bot")
+         patch("core.day_streak.update_streak", AsyncMock(return_value=None)), \
+         patch("core.task_streaks.update_task_streak", MagicMock()):
+        assert (await tm.mark_done(str(tid), 7000001)).ok
+    assert _rows(tid) == [("7000001", "bot")]
 
 
 @pytest.mark.asyncio
@@ -130,14 +127,11 @@ async def test_record_completion_empty_done_by_is_null_and_repeatable():
 
 
 @pytest.mark.asyncio
-async def test_set_status_done_records_once_other_statuses_do_not():
+async def test_a_bare_status_write_records_nothing():
+    """«Done» is an action (core/deeds): the adapter's status write has no side effects."""
     tid = _mk_task()
-    r = PgTasksRepo()
-    with patch("core.booking.linkage.complete_linked_booking", AsyncMock()):
-        await r.set_status(str(tid), "In progress")
-        assert _rows(tid) == []
-        await r.set_status(str(tid), "Done")
-    assert _rows(tid) == [(None, "status")]
+    await PgTasksRepo().set_status(str(tid), "Done")
+    assert _rows(tid) == []
 
 
 @pytest.mark.asyncio
@@ -171,16 +165,13 @@ def test_fk_rejects_unknown_task():
 
 # ── Mini App: «done» ─────────────────────────────────────────────────────────
 
-async def _call_task_done(repeat_time: str, tid: int):
+async def _call_task_done(tid: int):
     import miniapp.backend.routes.writes as w
-    task = MagicMock(title="Покормить рыбок", repeat="Ежедневно" if repeat_time else "Нет", repeat_time=repeat_time)
     with patch.object(w, "get_user_id", AsyncMock(return_value=MARK)), \
-         patch.object(w, "_load_owned_task", AsyncMock(return_value=task)), \
          patch.object(w, "today_user_tz", AsyncMock(return_value=(date(2026, 11, 5), 3))), \
-         patch.object(w, "notify_user", AsyncMock()), patch.object(w, "clear_task_reminder", AsyncMock()), \
-         patch.object(w, "_cancel_task_jobs", MagicMock()), \
+         patch("core.bot_notify.clear_task_reminder", AsyncMock()), \
          patch("core.task_streaks.update_task_streak", MagicMock()), \
-         patch("core.day_streak.update_streak", AsyncMock()), \
+         patch("core.day_streak.update_streak", AsyncMock(return_value=None)), \
          patch("core.booking.linkage.complete_linked_booking", AsyncMock()):
         return await w.task_done(str(tid), tg_id=7000001)
 
@@ -188,7 +179,7 @@ async def _call_task_done(repeat_time: str, tid: int):
 @pytest.mark.asyncio
 async def test_miniapp_done_repeating_records_one_row_with_author():
     tid = _mk_task(repeat_time="16:00|every_2d")
-    res = await _call_task_done("16:00|every_2d", tid)
+    res = await _call_task_done(tid)
     assert res["status"] == "In progress"
     assert _rows(tid) == [("7000001", "miniapp")]
 
@@ -196,9 +187,9 @@ async def test_miniapp_done_repeating_records_one_row_with_author():
 @pytest.mark.asyncio
 async def test_miniapp_done_oneoff_records_exactly_one_row():
     tid = _mk_task()
-    res = await _call_task_done("", tid)
+    res = await _call_task_done(tid)
     assert res["status"] == "Done"
-    assert _rows(tid) == [(None, "status")]                          # не два: журнал пишет set_status, явный вызов пропущен
+    assert _rows(tid) == [("7000001", "miniapp")]                          # не два: журнал пишет set_status, явный вызов пропущен
 
 
 def test_facade_exposes_record_completion_like_pg_repo():

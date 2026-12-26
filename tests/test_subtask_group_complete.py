@@ -17,6 +17,8 @@ from __future__ import annotations
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from core.repos.pg_tasks_repo import Task
+from deeds_stub import stubbed
 
 import nexus.handlers.lists as nx
 import arcana.handlers.lists as ar
@@ -75,10 +77,10 @@ async def test_nexus_on_complete_task_marks_status_done():
     q = _fake_query("list_complete_task_42")
 
     with patch.object(nx._repo, "find_task", AsyncMock(return_value=[])), \
-         patch.object(nx._repo, "mark_task_done", AsyncMock(return_value=True)) as mock_done:
+         stubbed(Task(id="42", title="собрать сумку")) as stub:
         await nx.on_complete_task(q, user_id="u1")
 
-    mock_done.assert_awaited_once_with("42")
+    assert stub.claim_done.await_args.args[0] == "42"
     q.message.reply.assert_awaited_once()
     assert "выполненная" in q.message.reply.await_args.args[0]
 

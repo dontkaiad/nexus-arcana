@@ -11,6 +11,7 @@ from unittest.mock import AsyncMock, patch
 import pytest
 from fastapi.testclient import TestClient
 
+from deeds_stub import stubbed
 from miniapp.backend.app import app
 from miniapp.backend.auth import current_user_id
 from core.repos.pg_tasks_repo import Task as PgTask
@@ -132,18 +133,10 @@ def test_task_done_calls_clear_task_reminder():
     task = PgTask(id="task-1", title="разобрать гардероб", user_id=FAKE_USER_ID)
     clear = AsyncMock(return_value=True)
     try:
-        with patch("miniapp.backend.routes.writes.clear_task_reminder", clear), \
-             patch("miniapp.backend.routes.writes._tasks_pg_repo.retrieve_page",
-                   AsyncMock(return_value=task)), \
-             patch("miniapp.backend.routes.writes._tasks_pg_repo.set_status",
-                   AsyncMock(return_value=True)), \
-             patch("miniapp.backend.routes.writes._tasks_pg_repo.set_props",
-                   AsyncMock(return_value=None)), \
-             patch("miniapp.backend.routes.writes.get_user_id",
-                   AsyncMock(return_value=FAKE_USER_ID)), \
-             patch("core.day_streak.update_streak", AsyncMock(return_value=None)):
-            c = TestClient(app)
-            r = c.post("/api/tasks/task-1/done")
+        with stubbed(task), \
+             patch("core.bot_notify.clear_task_reminder", clear), \
+             patch("miniapp.backend.routes.writes.get_user_id", AsyncMock(return_value=FAKE_USER_ID)):
+            r = TestClient(app).post("/api/tasks/task-1/done")
         assert r.status_code == 200
         clear.assert_awaited_once_with("task-1", bot="nexus")
     finally:

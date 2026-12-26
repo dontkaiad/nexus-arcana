@@ -16,7 +16,12 @@ async function takeBack(token) {
   }
 }
 
-onUndoable((token) => notify('Сделано', () => takeBack(token), { label: 'Отменить', ms: 6000 }))
+// a «done» that wrote the expense of the task's note says how much, next to the way back
+const said = (answer) => (answer?.expense
+  ? `Сделано · расход ${Math.round(answer.expense.amount).toLocaleString('ru-RU')} ₽`
+  : 'Сделано')
+
+onUndoable((token, answer) => notify(said(answer), () => takeBack(token), { label: 'Отменить', ms: 6000 }))
 
 // what a screen keeps on its own on top of the server's data is forgotten when an action is taken back;
 // `reset` gets the token of that action

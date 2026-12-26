@@ -229,7 +229,6 @@ KNOWN_UNSCOPED_WRITES: set[str] = {
     "nexus/repos/pg_notes_repo.py:_archive_sync",
     "core/repos/pg_tasks_repo.py:_clear_reminder_sync",
     "core/repos/pg_tasks_repo.py:_set_cat_sync",
-    "core/repos/pg_tasks_repo.py:_set_props_sync",
     "core/repos/pg_tasks_repo.py:_set_repeat_fields_sync",
     "core/repos/pg_tasks_repo.py:_set_status_sync",
 }

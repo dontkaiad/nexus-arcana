@@ -1,34 +1,121 @@
-"""#376 — любой вход «Сделано» на повторяющейся задаче даёт один и тот же итог.
+"""ADR-0079 — every entry of «done» leaves the same rows, log, jobs and expense behind.
 
-Входы: Mini App, кнопка ✅, reply «сделано» на плашку, текст «сделала …», выбор из списка, мультивыбор,
-«трата закрывает задачу», завершение задачи из чеклиста, правка «статус = готово». Все идут в
-``complete_recurring_task``; повторный вход в тот же день ничего не меняет. Одноразовая задача закрывается
-как раньше. Названия вымышленные.
+Entries: the Mini App, the ✅ button, a reply «сделано» to the reminder, the text «сделала …», the choice from a list,
+the multiple choice, «this expense closes the task», the checklist, the status edit, the grouped reminder message and
+a cat's health record. Real database; the scheduler, streaks and finance are recorders. Names are made up.
 """
 from __future__ import annotations
 
-import nexus.handlers.tasks  # noqa: F401 — first: it imports its parts
+import asyncio
+from datetime import date, datetime, timedelta, timezone
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from fastapi.testclient import TestClient
 from freezegun import freeze_time
+from sqlalchemy import delete, insert, select, text
 
-from test_recurring_done_shift import Env, TG, USER, _msk, _task
-from nexus.handlers import tasks_done
+import nexus.handlers.tasks as tm  # first: it imports its parts
+from core import cat_health, deeds
+from core.db import get_engine
+from core.deeds import ports
+from core.repos.tasks_tables import task_completions, tasks
+from miniapp.backend.app import app
+from miniapp.backend.auth import current_user_id
+from miniapp.backend.routes import writes
+from nexus.handlers import lists, tasks_done, tasks_edit
 
-NOW = "2026-12-17 09:00:00"      # 12:00 МСК
+MARK, OTHER = "test-deeds-owner", "test-deeds-other"
+TG = 700000648
+NOW = "2026-12-17 09:00:00"          # 12:00 in UTC+3
+TITLE = "полить фикус"
 
 
-def _call(data: str, text: str = "Напоминание: полить фикус") -> MagicMock:
+class Jobs:
+    def __init__(self):
+        self.armed: list = []
+        self.removed: list = []
+
+    def remove(self, task_id):
+        self.removed.append(str(task_id))
+
+    async def arm(self, task_id, title, *, chat_id, tz_offset, reminder_wall, deadline_wall, duration_min):
+        self.armed.append((reminder_wall, deadline_wall))
+
+
+class World:
+    def __init__(self, tz: int):
+        self.tz = tz
+        self.jobs = Jobs()
+        self.spent: list = []
+        self.deleted: list = []
+        self.daily = AsyncMock(return_value=None)
+        self.series = MagicMock()
+
+    async def spend(self, note, user_id, tg_id):
+        self.spent.append((note, user_id))
+        return note, 100.0, "💳 Прочее", f"fin-{len(self.spent)}"
+
+
+@pytest.fixture
+def world(request):
+    w = World(getattr(request, "param", 3))
+    ps = [
+        patch.object(ports, "jobs", w.jobs), patch.object(ports, "spend", w.spend),
+        patch.object(deeds, "_delete_expense", AsyncMock(side_effect=lambda f: w.deleted.append(f))),
+        patch("core.day_streak.update_streak", w.daily),
+        patch("core.task_streaks.update_task_streak", w.series),
+        patch("core.bot_notify.clear_task_reminder", AsyncMock(return_value=False)),
+        patch.object(tm, "get_user_id", AsyncMock(return_value=MARK)),
+        patch.object(tm, "_get_user_tz", AsyncMock(return_value=w.tz)),
+        patch.object(tm, "delete_task_reminder", AsyncMock()),
+        patch.object(writes, "get_user_id", AsyncMock(return_value=MARK)),
+        patch.object(writes, "today_user_tz", AsyncMock(return_value=(date(2026, 12, 17), w.tz))),
+        patch("miniapp.backend.undo.get_user_id", AsyncMock(return_value=MARK)),
+        patch("miniapp.backend.undo.rearm_task", AsyncMock()),
+        patch("nexus.handlers.utils.react", AsyncMock()),
+    ]
+    for p in ps:
+        p.start()
+    app.dependency_overrides[current_user_id] = lambda: TG
+    yield w
+    for p in ps:
+        p.stop()
+    app.dependency_overrides.pop(current_user_id, None)
+    with get_engine().begin() as c:
+        c.execute(delete(tasks).where(tasks.c.user_id.in_([MARK, OTHER])
+                                      | ((tasks.c.user_id == "") & (tasks.c.title == TITLE))))
+
+
+def _code(table: str, code: str) -> int:
+    with get_engine().connect() as c:
+        return c.execute(text(f"SELECT id FROM {table} WHERE code = :c"), {"c": code}).scalar()
+
+
+def make(*, user=MARK, repeat="Нет", status="Not started", **kw) -> str:
+    with get_engine().begin() as c:
+        return str(c.execute(insert(tasks).values(
+            title=TITLE, user_id=user, status_id=_code("task_status", status),
+            repeat_id=_code("task_repeat", repeat), **kw).returning(tasks.c.id)).scalar())
+
+
+def state(task_id: str, w: World) -> dict:
+    with get_engine().connect() as c:
+        r = c.execute(select(tasks).where(tasks.c.id == int(task_id))).first()
+        journal = len(c.execute(select(task_completions.c.id)
+                                .where(task_completions.c.task_id == int(task_id))).all())
+    return {"status": r.status_id, "completed": r.completed_at, "reminder": r.reminder, "deadline": r.deadline,
+            "journal": journal, "daily": w.daily.await_count, "series": w.series.call_count,
+            "armed": list(w.jobs.armed), "removed": len(w.jobs.removed), "spent": len(w.spent)}
+
+
+def _call(data: str) -> MagicMock:
     c = MagicMock()
-    c.data = data
-    c.from_user = SimpleNamespace(id=TG)
-    c.answer = AsyncMock()
+    c.data, c.from_user, c.answer = data, SimpleNamespace(id=TG), AsyncMock()
     c.message = MagicMock()
-    c.message.text = text
+    c.message.text = f"Напоминание: {TITLE}"
     c.message.chat.id = TG
-    c.message.message_id = 5
     for name in ("answer", "reply", "edit_text", "edit_reply_markup"):
         setattr(c.message, name, AsyncMock())
     return c
@@ -36,135 +123,191 @@ def _call(data: str, text: str = "Напоминание: полить фику�
 
 def _msg() -> MagicMock:
     m = MagicMock()
-    m.from_user = SimpleNamespace(id=TG)
-    m.chat.id = TG
-    m.message_id = 6
-    for name in ("answer", "reply"):
-        setattr(m, name, AsyncMock())
+    m.from_user, m.chat.id = SimpleNamespace(id=TG), TG
+    m.answer, m.reply = AsyncMock(), AsyncMock()
     return m
 
 
-class Entries:
-    """Все входы «Сделано» вокруг одной Env."""
-
-    def __init__(self, env: Env):
-        self.env = env
-        self.tm = __import__("nexus.handlers.tasks", fromlist=["x"])
-        self.done = __import__("nexus.handlers.tasks_done", fromlist=["x"])     # after tasks, which imports it
-        self.env.repo.active = AsyncMock(return_value=[env.repo.task])
-
-    async def miniapp(self):
-        assert self.env.miniapp_done().status_code == 200
-
-    async def button(self):
-        await self.tm.task_complete(_call(f"task_complete_{self.env.repo.task.id}"))
-
-    async def reply(self):
-        await self.tm.handle_reminder_reply_done(_msg(), self.env.repo.task.id, self.env.repo.task.title)
-
-    async def text(self):
-        await self.done.handle_task_done(_msg(), "полить фикус", USER)
-
-    async def select(self):
-        await self.done.task_done_select(_call(f"task_done_select_{self.env.repo.task.id}"))
-
-    async def multi(self):
-        t = self.env.repo.task
-        self.tm._done_multi_tasks[TG] = [(1, t.title, t.id, t)]
-        self.tm._done_multi_selected[TG] = {t.id}
-        await self.done.cb_done_multi_confirm(_call("done_multi_confirm"))
-
-    async def cross(self):
-        await self.done.on_task_cross(_call(f"task_cross_{self.env.repo.task.id}"))
-
-    async def checklist(self):
-        from nexus.handlers import lists
-        t = self.env.repo.task
-
-        async def _mark_done(tid):      # одноразовая родительская задача закрывается как раньше
-            return await self.env.repo.set_status(tid, "Done")
-
-        with patch.object(lists._repo, "find_task", AsyncMock(return_value=[{"id": t.id}])), \
-             patch.object(lists._repo, "mark_task_done", AsyncMock(side_effect=_mark_done)), \
-             patch("nexus.repos.tasks_repo._repo", self.env.repo):
-            await lists.on_complete_task(_call(f"list_complete_task_{t.id}"), user_id=USER)
-
-    async def edit(self):
-        t = self.env.repo.task
-        from nexus.handlers import tasks_edit          # nexus.handlers.tasks is imported above and owns it
-        await tasks_edit._apply_edit(_msg(), "task", t.id, t.title, "status", "готово", USER)
+async def _miniapp(tid):
+    assert TestClient(app).post(f"/api/tasks/{tid}/done").status_code == 200
 
 
-ENTRIES = ["miniapp", "button", "reply", "text", "select", "multi", "cross", "checklist", "edit"]
+async def _button(tid):
+    await tm.task_complete(_call(f"task_complete_{tid}"))
 
 
-@pytest.fixture(autouse=True)
-def _quiet():
-    from nexus.handlers import tasks as tm
-    with patch("nexus.handlers.utils.react", AsyncMock()), \
-         patch.object(tasks_done, "delete_task_reminder", AsyncMock()), patch.object(tm, "delete_task_reminder", AsyncMock()), \
-         patch("core.task_reminder_msg.delete_task_reminder", AsyncMock()), \
-         patch.object(tm, "_update_streak_line", AsyncMock(return_value="")), \
-         patch.object(tm, "_remove_task_jobs", MagicMock()):
-        yield
+async def _reply(tid):
+    await tm.handle_reminder_reply_done(_msg(), tid, TITLE)
 
 
-async def _run(entry: str, **kw):
+async def _text(tid):
+    await tasks_done.handle_task_done(_msg(), TITLE, MARK)
+
+
+async def _select(tid):
+    await tasks_done.task_done_select(_call(f"task_done_select_{tid}"))
+
+
+async def _multi(tid):
+    tm._done_multi_tasks[TG] = [(1, TITLE, tid, None)]
+    tm._done_multi_selected[TG] = {tid}
+    await tasks_done.cb_done_multi_confirm(_call("done_multi_confirm"))
+
+
+async def _cross(tid):
+    await tasks_done.on_task_cross(_call(f"task_cross_{tid}"))
+
+
+async def _checklist(tid):
+    with patch.object(lists._repo, "find_task", AsyncMock(return_value=[{"id": tid}])):
+        await lists.on_complete_task(_call(f"list_complete_task_{tid}"), user_id=MARK)
+
+
+async def _edit(tid):
+    await tasks_edit._apply_edit(_msg(), "task", tid, TITLE, "status", "готово", MARK)
+
+
+async def _grouped(tid):
+    await tm._flow.adapter.complete(tid, TITLE, tg_id=TG, chat_id=TG, tz_offset=3)
+
+
+ENTRIES = {"miniapp": _miniapp, "button": _button, "reply": _reply, "text": _text, "select": _select, "multi": _multi,
+           "cross": _cross, "checklist": _checklist, "edit": _edit, "grouped": _grouped}
+
+
+def _utc(*a) -> datetime:
+    return datetime(*a, tzinfo=timezone.utc)
+
+
+SCENARIOS = {
+    "one-off": dict(),
+    "one-off with a note about money": dict(note="оплата 100"),
+    "overdue one-off": dict(reminder=_utc(2026, 12, 9, 7), deadline=_utc(2026, 12, 9, 15)),
+    "a series with a time": dict(repeat="Ежедневно", repeat_time="10:00", reminder=_utc(2026, 12, 9, 7)),
+    "a series without a time, with a deadline": dict(repeat="Еженедельно", reminder=_utc(2026, 12, 9, 7),
+                                                     deadline=_utc(2026, 12, 9, 15), note="оплата 100"),
+    "a series with only a repeat time": dict(repeat_time="every_3d", reminder=_utc(2026, 12, 9, 7)),
+}
+
+
+@pytest.mark.parametrize("scenario", SCENARIOS)
+@pytest.mark.parametrize("entry", [e for e in ENTRIES if e != "miniapp"])
+async def test_every_entry_ends_where_the_app_does(world, scenario, entry):
     with freeze_time(NOW):
-        with Env(_task(reminder=_msk(2026, 12, 9, 10, 0), **kw)) as env:
-            await getattr(Entries(env), entry)()
-            return env, env.state()
+        ids, states = [], []
+        for name in ("miniapp", entry):
+            tid = make(**SCENARIOS[scenario])
+            await ENTRIES[name](tid)
+            ids.append(tid)
+            states.append(state(tid, world))
+            world.jobs.armed.clear(), world.jobs.removed.clear(), world.spent.clear()
+            world.daily.reset_mock(), world.series.reset_mock()
+            with get_engine().begin() as c:          # the next entry finds its task alone by the title
+                c.execute(tasks.update().where(tasks.c.id == int(tid)).values(title="отработано"))
+    app_state, other = states
+    if entry == "cross":                             # the expense itself closed it: no second one
+        assert other.pop("spent") == 0
+        app_state.pop("spent")
+    assert other == app_state
 
 
-@pytest.mark.asyncio
 @pytest.mark.parametrize("entry", ENTRIES)
-async def test_every_entry_shifts_the_series_and_never_closes_it(entry):
-    env, st = await _run(entry)
-    assert env.repo.task.status == "In progress" and "Done" not in env.repo.statuses
-    assert st["reminder"].startswith("2026-12-18T10:00")
-    assert st["journal"] == 1 and st["global_streak"] == 1 and st["task_streak"] == 1
-
-
-@pytest.mark.asyncio
-async def test_all_entries_end_in_the_same_state():
-    states = {e: (await _run(e))[1] for e in ENTRIES}
-    reference = states["miniapp"]
-    assert {e: s for e, s in states.items() if s != reference} == {}
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("entry", ENTRIES)
-async def test_second_tap_on_the_same_day_changes_nothing(entry):
+async def test_a_second_press_changes_nothing(world, entry):
     with freeze_time(NOW):
-        with Env(_task(reminder=_msk(2026, 12, 9, 10, 0))) as env:
-            e = Entries(env)
-            await getattr(e, entry)()
-            first = env.state()
-            await getattr(e, entry)()
-            assert env.state() == first
+        tid = make(**SCENARIOS["a series without a time, with a deadline"])
+        await ENTRIES[entry](tid)
+        first = state(tid, world)
+        await ENTRIES[entry](tid)
+        assert state(tid, world) == first
+    assert first["journal"] == 1 and first["spent"] == (0 if entry == "cross" else 1)
 
 
-@pytest.mark.asyncio
-@pytest.mark.parametrize("entry", ["button", "reply", "text", "select", "multi", "cross", "checklist", "edit"])
-async def test_repeat_time_only_task_is_a_series_too(entry):
-    """Раньше «Время повтора» без «Повтора» закрывало серию в части входов."""
-    env, _ = await _run(entry, repeat="Нет", repeat_time="every_3d")
-    assert "Done" not in env.repo.statuses and env.repo.task.status == "In progress"
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("entry", ["button", "reply", "text", "select", "multi", "cross", "checklist"])
-async def test_one_shot_task_is_still_closed(entry):
-    from nexus.handlers import tasks as tm
-    with freeze_time(NOW), patch.object(tasks_done, "_expense_from_note_on_done", AsyncMock()):
-        with Env(_task(repeat="Нет", repeat_time="", status="Not started")) as env:
-            await getattr(Entries(env), entry)()
-    assert "Done" in env.repo.statuses and not env.repo.task.completed_at.startswith("2026-12-1")
-
-
-@pytest.mark.asyncio
-async def test_one_shot_task_status_edit_still_writes_done():
+async def test_a_one_off_is_closed_with_every_effect(world):
     with freeze_time(NOW):
-        with Env(_task(repeat="Нет", repeat_time="", status="Not started")) as env:
-            await Entries(env).edit()
-    assert env.repo.task.status == "Done"
+        tid = make(note="оплата 100", reminder=_utc(2026, 12, 17, 15))
+        res = await deeds.done(tid, user_id=MARK, tg_id=TG, source="test", tz_offset=3)
+    st = state(tid, world)
+    assert res.outcome == deeds.DONE and st["status"] == _code("task_status", "Done") and st["completed"]
+    assert (st["journal"], st["daily"], st["removed"], st["spent"]) == (1, 1, 1, 1)
+
+
+async def test_two_presses_at_once_claim_one(world):
+    tid = make(note="оплата 100")
+    both = await asyncio.gather(*[deeds.done(tid, user_id=MARK, tg_id=TG, source="test", tz_offset=3)
+                                  for _ in range(2)])
+    assert sorted(r.outcome for r in both) == [deeds.ALREADY, deeds.DONE]
+    assert state(tid, world)["journal"] == 1 and len(world.spent) == 1
+
+
+async def test_a_series_spends_once_in_each_cycle(world):
+    tid = make(**SCENARIOS["a series without a time, with a deadline"])
+    for day in ("2026-12-17 09:00:00", "2026-12-17 15:00:00", "2026-12-30 09:00:00"):
+        with freeze_time(day):
+            await deeds.done(tid, user_id=MARK, tg_id=TG, source="test", tz_offset=3)
+    assert len(world.spent) == 2
+
+
+@pytest.mark.parametrize("world", [0, 9], indirect=True)
+async def test_the_day_is_the_owners(world):
+    """23:30 UTC is still the 17th in UTC and already the 18th in UTC+9."""
+    with freeze_time("2026-12-17 23:30:00"):
+        tid = make(repeat="Ежедневно", reminder=_utc(2026, 12, 18, 1), completed_at=_utc(2026, 12, 17, 2))
+        res = await deeds.done(tid, user_id=MARK, tg_id=TG, source="test", tz_offset=world.tz)
+    assert res.outcome == (deeds.ALREADY if world.tz == 0 else deeds.SHIFTED)
+
+
+async def test_undo_takes_the_expense_back_and_the_next_done_writes_it_again(world):
+    tid = make(note="оплата 100")
+    client = TestClient(app)
+    answer = client.post(f"/api/tasks/{tid}/done").json()
+    assert answer["expense"] == {"amount": 100.0, "description": "оплата 100"} and answer["undo"]
+    assert client.post("/api/undo", json={"token": answer["undo"]}).status_code == 200
+    assert world.deleted == ["fin-1"] and state(tid, world)["journal"] == 0
+    assert client.post(f"/api/tasks/{tid}/done").json()["finance_id"] == "fin-2"
+
+
+async def test_reopen_clears_the_completion_sets_the_jobs_and_removes_the_expense(world):
+    tid = make(note="оплата 100", reminder=_utc(2026, 12, 20, 7))
+    with freeze_time(NOW):
+        client = TestClient(app)
+        client.post(f"/api/tasks/{tid}/done")
+        assert client.post(f"/api/tasks/{tid}/reopen").status_code == 200
+    st = state(tid, world)
+    assert st["status"] == _code("task_status", "Not started") and st["completed"] is None
+    assert world.deleted == ["fin-1"] and st["armed"] == [("2026-12-20T10:00", "")]
+
+
+@pytest.mark.parametrize("owner", [OTHER, ""])
+@pytest.mark.parametrize("entry", ["miniapp", "button", "reply", "select", "cross", "grouped"])
+async def test_a_task_of_nobody_or_of_another_owner_is_not_touched(world, owner, entry):
+    tid = make(user=owner, note="оплата 100")
+    before = state(tid, world)
+    if entry == "miniapp":
+        assert TestClient(app).post(f"/api/tasks/{tid}/done").status_code == 404
+        assert TestClient(app).post(f"/api/tasks/{tid}/reopen").status_code == 404
+    else:
+        await ENTRIES[entry](tid)
+    assert state(tid, world) == before
+
+
+async def test_a_cancelled_task_is_not_revived(world):
+    tid = make(status="Archived")
+    res = await deeds.done(tid, user_id=MARK, tg_id=TG, source="test", tz_offset=3)
+    assert res.outcome == deeds.CLOSED and state(tid, world)["status"] == _code("task_status", "Archived")
+
+
+async def test_a_failed_effect_keeps_the_record_and_the_others(world):
+    tid = make(note="оплата 100")
+    with patch.object(ports, "spend", AsyncMock(side_effect=RuntimeError)), \
+         patch.object(world.jobs, "remove", MagicMock(side_effect=RuntimeError)):
+        res = await deeds.done(tid, user_id=MARK, tg_id=TG, source="test", tz_offset=3)
+    assert res.ok and res.expense is None and state(tid, world)["journal"] == 1
+    assert world.daily.await_count == 1
+
+
+async def test_the_cats_close_a_whole_course_and_it_is_not_the_owners_done(world):
+    tid = make(repeat="Ежедневно", note="по 100 мг", reminder=_utc(2026, 12, 20, 7))
+    await cat_health._close_task(int(tid), done=True, user_id=MARK)
+    st = state(tid, world)
+    assert st["status"] == _code("task_status", "Done") and (st["journal"], st["removed"]) == (1, 1)
+    assert (st["daily"], st["spent"]) == (0, 0)

@@ -383,7 +383,7 @@ def _set_cat_sync(task_id: str, cat_id: Optional[int]) -> bool:
         return False
 
 
-def _set_props_sync(task_id: str, props: dict) -> None:
+def _set_props_sync(task_id: str, props: dict, user_id: Optional[str] = None) -> None:
     """Parse Notion-format props dict and apply to PG."""
     _ensure_lookups()
     vals: dict = {"updated_at": text("now()")}
@@ -440,12 +440,39 @@ def _set_props_sync(task_id: str, props: dict) -> None:
 
     if len(vals) <= 1:
         return
+    query = tasks.update().where(tasks.c.id == int(task_id))
+    if user_id is not None:
+        query = query.where(tasks.c.user_id == require_owner(user_id))
     with get_engine().begin() as conn:
-        conn.execute(
-            tasks.update()
-            .where(tasks.c.id == int(task_id))
-            .values(**vals)
-        )
+        conn.execute(query.values(**vals))
+
+
+# ── Claims of the actions (core/deeds): one conditional update, the owner in WHERE ─────────────
+
+def _claim_sync(task_id: str, user_id: str, values: dict, *conditions) -> bool:
+    with get_engine().begin() as conn:
+        r = conn.execute(tasks.update()
+                         .where(tasks.c.id == int(task_id), tasks.c.user_id == require_owner(user_id), *conditions)
+                         .values(updated_at=text("now()"), **values))
+    return r.rowcount == 1
+
+
+def _claim_done_sync(task_id: str, user_id: str, done_at: datetime) -> bool:
+    _ensure_lookups()
+    return _claim_sync(task_id, user_id, {"status_id": _status_id["Done"], "completed_at": done_at},
+                       tasks.c.status_id.notin_([_status_id["Done"], _status_id["Archived"]]))
+
+
+def _claim_cycle_sync(task_id: str, user_id: str, done_at: datetime, day_start: datetime) -> bool:
+    _ensure_lookups()
+    return _claim_sync(task_id, user_id, {"status_id": _status_id["In progress"], "completed_at": done_at},
+                       tasks.c.status_id != _status_id["Archived"],
+                       or_(tasks.c.completed_at.is_(None), tasks.c.completed_at < day_start))
+
+
+def _reopen_sync(task_id: str, user_id: str) -> bool:
+    _ensure_lookups()
+    return _claim_sync(task_id, user_id, {"status_id": _status_id["Not started"], "completed_at": None})
 
 
 def _set_repeat_fields_sync(
@@ -656,15 +683,17 @@ class PgTasksRepo:
         return str(pid) if pid else None
 
     async def set_status(self, page_id: str, status: str) -> bool:
-        ok = await asyncio.to_thread(_set_status_sync, page_id, status)
-        if ok and status == "Done":
-            await self.record_completion(page_id, source="status")
-            # Задача могла быть авто-создана подтверждённой бронью
-            # (core/booking/linkage.py, #23 B6) — тогда встреча уже
-            # состоялась, и её пора убрать из "занято" в букинге.
-            from core.booking.linkage import complete_linked_booking
-            await complete_linked_booking(nexus_task_id=page_id)
-        return ok
+        """A bare status write. «Done» and «reopen» are actions: `core.deeds`."""
+        return await asyncio.to_thread(_set_status_sync, page_id, status)
+
+    async def claim_done(self, page_id: str, user_id: str, *, done_at: datetime) -> bool:
+        return await asyncio.to_thread(_claim_done_sync, page_id, user_id, done_at)
+
+    async def claim_cycle(self, page_id: str, user_id: str, *, done_at: datetime, day_start: datetime) -> bool:
+        return await asyncio.to_thread(_claim_cycle_sync, page_id, user_id, done_at, day_start)
+
+    async def reopen(self, page_id: str, user_id: str) -> bool:
+        return await asyncio.to_thread(_reopen_sync, page_id, user_id)
 
     async def snapshot(self, page_id: str) -> Optional[dict]:
         """The row as it is and the newest line of its journal: what an undo goes back to."""
@@ -701,8 +730,8 @@ class PgTasksRepo:
     async def set_archived(self, page_id: str) -> None:
         await asyncio.to_thread(_set_status_sync, page_id, "Archived")
 
-    async def set_props(self, page_id: str, props: dict) -> None:
-        await asyncio.to_thread(_set_props_sync, page_id, props)
+    async def set_props(self, page_id: str, props: dict, user_id: Optional[str] = None) -> None:
+        await asyncio.to_thread(_set_props_sync, page_id, props, user_id)
 
     async def set_repeat_fields(
         self,

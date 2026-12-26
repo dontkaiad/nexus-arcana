@@ -512,7 +512,7 @@ async def handle_one_time_expense(message: Message, text: str, bot_label: str = 
 
 
 async def expense_from_task_note(note: str, user_id: str = "", uid: int = 0,
-                                 bot_label: str = "☀️ Nexus") -> "Optional[Tuple[str, float, str]]":
+                                 bot_label: str = "☀️ Nexus") -> "Optional[Tuple[str, float, str, str]]":
     """Заметка к задаче с денежной деталью → finance-транзакция при выполнении.
 
     Задача с будущим дедлайном («прийти к нотариусу в среду, оплата 1250») не
@@ -522,7 +522,7 @@ async def expense_from_task_note(note: str, user_id: str = "", uid: int = 0,
     Сумму берём существующим парсером (_parse_user_amount). Категорию —
     Haiku-парсером разовых расходов (тот же _ONE_TIME_PARSE_SYSTEM). Если суммы
     в заметке нет — возвращаем None, вызывающий закрывает задачу как обычно.
-    Возвращает (описание, сумма, категория) записанной траты или None.
+    Возвращает (описание, сумма, категория, id записи) записанной траты или None.
     """
     from core.config import config as _cfg
     note = (note or "").strip()
@@ -555,4 +555,4 @@ async def expense_from_task_note(note: str, user_id: str = "", uid: int = 0,
     page_id = await _write_one_time_expense(note, amount, cat, user_id, bot_label, uid)
     if not page_id:
         return None
-    return (note, amount, cat)
+    return (note, amount, cat, str(page_id))

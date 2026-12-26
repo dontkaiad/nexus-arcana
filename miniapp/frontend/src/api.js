@@ -79,7 +79,7 @@ async function _mutate(method, path, body, opts = {}) {
   try {
     const answer = await _raw(method, path, { body, idempotencyKey: opts.idempotencyKey })
     if (!opts.quiet) watchers.forEach((f) => f())     // quiet: nothing on the screen changed
-    if (answer?.undo) undoables.forEach((f) => f(answer.undo))
+    if (answer?.undo) undoables.forEach((f) => f(answer.undo, answer))
     return answer
   } catch (e) {
     // a silent module (424): a tick of its step waits in the queue
