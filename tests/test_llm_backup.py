@@ -15,7 +15,7 @@ from anthropic.types import Message as Reply
 import core.claude_client as cc
 from core import llm_fallback, llm_health, llm_openai, llm_prices, pending_kv
 from core.config import config
-from nexus.agent import brain, look
+from nexus.agent import act, brain, live, look
 from tests.test_agent_brain import use
 from tests.test_agent_hands import U, _sql, world  # noqa: F401 — `world` is a fixture
 
@@ -151,8 +151,8 @@ async def test_neither_answers(two):
 
 async def test_after_the_first_write_the_provider_does_not_change(two):
     two.claude.side_effect = NO_MONEY
-    with llm_fallback.allowed(), pytest.raises(cc.LLMUnavailable):
-        llm_fallback.wrote()
+    with llm_fallback.allowed() as area, pytest.raises(cc.LLMUnavailable):
+        area.written = True
         await ask()
     two.openai.assert_not_called()
 
@@ -219,7 +219,7 @@ def test_only_the_nexus_agent_opens_the_area():
                 if isinstance(node, ast.Attribute) and node.attr == "allowed" \
                         and isinstance(node.value, ast.Name) and node.value.id == "llm_fallback":
                     openers.add(path.relative_to(root).as_posix())
-    assert openers == {"nexus/agent/brain.py", "nexus/agent/live.py"}
+    assert openers == {"nexus/agent/brain.py", "nexus/agent/live.py", "nexus/agent/act.py"}
 
 
 # ── one thought, one record ────────────────────────────────────────────────
@@ -330,3 +330,47 @@ async def test_a_rate_limit_is_retried_and_an_empty_balance_is_not(monkeypatch):
     with pytest.raises(llm_openai.Failed) as got:
         await llm_openai._post({})
     assert got.value.kind == "billing" and len(calls) == 1
+
+
+# ── found by the review ────────────────────────────────────────────────────
+
+async def test_what_a_write_asks_a_model_stays_on_claude(two, world, monkeypatch):  # noqa: F811
+    """The repeats of Memory put old facts, a client's among them, into the prompt."""
+    seen = []
+
+    async def remember(ctx, args):
+        seen.append(llm_fallback.backup_for("parse"))
+        return "запомнил"
+
+    monkeypatch.setattr(act, "remember", remember)
+    two.claude.side_effect = [claude_says(use("remember", about="я", fact="люблю мяту"))]
+    assert await world.say("запомни, что я люблю мяту")
+    assert seen == [None]
+
+
+async def test_no_rule_quotes_a_forwarded_message_and_its_answer_stays_home(two, world):  # noqa: F811
+    two.claude.side_effect = [claude_says(use("ask", question="Куда это?", options=["в дела", "в заметки"])), NO_MONEY]
+    assert await world.say("про переезд")
+    thought = _sql("SELECT id FROM inbox_thoughts WHERE user_id = :u", u=U)[0].id
+    _sql("UPDATE inbox_thought_parts SET is_foreign = true WHERE thought_id = :t AND user_id = :u", t=thought, u=U)
+    await world.press(world.buttons()["в дела"])
+    await live.drain()
+    two.openai.assert_not_called()
+    assert _sql("SELECT 1 FROM agent_rules WHERE user_id = :u", u=U) == []
+
+
+async def test_a_thought_for_the_old_way_waits_while_claude_is_down(two, world):  # noqa: F811
+    two.claude.side_effect = NO_MONEY
+    two.openai.return_value = openai_says(calls=[("leave_to_old", {})])
+    assert await world.say("мысль про балкон")
+    assert world.old == []
+    assert _sql("SELECT result->>'status' FROM inbox_thoughts WHERE user_id = :u", u=U) == [("no_model",)]
+
+
+async def test_another_model_working_does_not_end_the_backup(two):
+    two.claude.side_effect = [claude_error(429), claude_says({"type": "text", "text": "ок"}, stop="end_turn")]
+    two.openai.return_value = openai_says(calls=[("leave_to_old", {})])
+    with llm_fallback.allowed():
+        await ask()
+    await cc.ask_claude("слова", role="classify")
+    assert llm_fallback.claude_down() and len(two.alerts) == 1

@@ -115,7 +115,7 @@ async def ask_claude(
     async def from_backup(reason: Optional[str] = None):
         reply = await backup.turn(kwargs["messages"], system, None, max_tokens=max_tokens, force=False,
                                   label=log_label, temperature=temperature)
-        llm_fallback.used_backup(backup, reason)
+        llm_fallback.used_backup(backup, reason, used_model)
         if usage_out is not None:
             usage_out.update(reply.usage)
             if reply.stop_reason == "max_tokens":
@@ -142,7 +142,7 @@ async def ask_claude(
                 usage_out["truncated"] = 1          # ответ оборван лимитом: вызывающий решает, годится ли он
         llm_usage.record(log_label, used_model, nums, int((time.monotonic() - t0) * 1000), True, cache_ttl, thinking)
         llm_health.on_ok()
-        llm_fallback.claude_ok()
+        llm_fallback.claude_ok(used_model)
         return _first_text(resp)
     except anthropic.APIError as e:
         # одна строка: код и тип, без текста ошибки (в нём может быть URL/тело запроса)
@@ -199,7 +199,7 @@ async def ask_tools(messages: List[Dict], system: str, tools: List[Dict], *, rol
     async def from_backup(reason: Optional[str] = None) -> ToolReply:
         reply = await backup.turn(messages, system, tools, max_tokens=max_tokens, force=forces_tool_choice(model),
                                   label=log_label)
-        llm_fallback.used_backup(backup, reason)
+        llm_fallback.used_backup(backup, reason, model)
         return ToolReply(reply.blocks, reply.stop_reason, reply.usage, reply.model)
 
     if backup and llm_fallback.skip_claude():
@@ -228,7 +228,7 @@ async def ask_tools(messages: List[Dict], system: str, tools: List[Dict], *, rol
     nums = llm_usage.usage_numbers(resp)
     llm_usage.record(log_label, model, nums, int((time.monotonic() - t0) * 1000), True, cache_ttl, thinking)
     llm_health.on_ok()
-    llm_fallback.claude_ok()
+    llm_fallback.claude_ok(model)
     blocks = [b.model_dump(exclude_none=True, warnings=False) for b in (resp.content or [])]
     return ToolReply(blocks, resp.stop_reason or "", nums, model)
 

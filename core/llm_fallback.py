@@ -2,7 +2,7 @@
 
 Claude is the main provider. A call reaches another one only inside `allowed()`: the area is opened by the Nexus agent, so
 Arcana, readings, budget and photos stay on Claude without saying anything. A thought that has seen a client's data is
-kept at home (`keep_home`), and after the first write of a thought the provider does not change.
+kept at home (`keep_home`), and after the first write of a thought the provider does not change (`Scope.written`).
 
 `LLM_PROVIDER` in .env: claude (default) | auto | openai.
 
@@ -21,7 +21,7 @@ from typing import Iterator, Optional
 
 import anthropic
 
-from core import llm_health, llm_openai
+from core import llm_health, llm_openai, models
 
 logger = logging.getLogger("core.llm_fallback")
 
@@ -61,20 +61,10 @@ def allowed(*, home_only: bool = False, on_backup: bool = False) -> Iterator[Sco
         _scope.reset(token)
 
 
-def current() -> Optional[Scope]:
-    return _scope.get()
-
-
 def keep_home() -> None:
     scope = _scope.get()
     if scope:
         scope.home_only = True
-
-
-def wrote() -> None:
-    scope = _scope.get()
-    if scope:
-        scope.written = True
 
 
 def on_backup() -> bool:
@@ -129,7 +119,13 @@ def may_switch() -> bool:
     return bool(scope and (scope.on_backup or not scope.written))
 
 
-def used_backup(provider, reason: Optional[str] = None) -> None:
+def claude_down() -> bool:
+    """True while Claude is left alone after a failure: the old way, which knows Claude only, would not understand."""
+    state = _state()
+    return mode() == AUTO and bool(state and time.time() < state.get("until", 0))
+
+
+def used_backup(provider, reason: Optional[str] = None, failed_model: str = "") -> None:
     """The backup answered. With a reason Claude has just failed: it is left alone for a while, and the owner is told once."""
     scope = _scope.get()
     if scope:
@@ -140,15 +136,20 @@ def used_backup(provider, reason: Optional[str] = None) -> None:
     was = _state()
     until = time.time() + PAUSE_SEC.get(reason, PAUSE_SEC["api"])
     try:
-        pending_kv.save(_KV_UID, _KV_KIND, {"until": until, "since": (was or {}).get("since") or time.time()}, ttl=_KV_TTL)
+        pending_kv.save(_KV_UID, _KV_KIND, {"until": until, "since": (was or {}).get("since") or time.time(),
+                                            "model": failed_model}, ttl=_KV_TTL)
     except Exception as e:  # noqa: BLE001
         logger.warning("backup state not saved (%s)", type(e).__name__)
     if not was:
         _alert("🟠", f"Агент перешёл на запасную модель ({provider.NAME})", f"{_WHY.get(reason, reason)}; вернётся сам")
 
 
-def claude_ok() -> None:
-    if mode() != AUTO or not _state():
+def claude_ok(model: str) -> None:
+    """Claude answered. Only the model that failed, or the agent's own, ends the backup: another one working says nothing."""
+    if mode() != AUTO:
+        return
+    state = _state()
+    if not state or model not in (state.get("model"), models.model_for("agent")):
         return
     from core import pending_kv
     try:

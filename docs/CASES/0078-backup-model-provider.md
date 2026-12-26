@@ -16,13 +16,18 @@ Claude stays the main provider; OpenAI is the backup, `gpt-6-luna`.
   of a call stays that of Claude; callers do not change. A third provider is one more module in `BACKUPS` and a model in
   `core/models.BACKUP_MODELS`.
 - **Closed by default.** A call may leave Claude only inside `llm_fallback.allowed()`, opened by the Nexus agent: the plan
-  of a thought (`brain.plan`) and the small calls of its writing. A role alone does not open it: `parse` is shared with
-  Arcana.
+  of a thought (`brain.plan`) and the two category calls of its writing. A role alone does not open it: `parse` is shared
+  with Arcana. The repeat check of Memory reads old facts and stays on Claude.
 - **Client data stays on Claude.** A look at the client side of a person, at Arcana or at the booking keeps that thought
   at home; on the backup those looks are refused and the mark «есть сторона клиента» is not told. A thought with a
-  forwarded message is planned on Claude only: it may be a client's words.
+  forwarded message is planned on Claude only: it may be a client's words. No rule is made from such a thought, since a
+  rule goes into later prompts.
+- **Known limit:** a task or a note made earlier from a forwarded message is an ordinary record. A later thought on the
+  backup that opens tasks or notes sends its title.
 - **Switch on:** 429, 5xx, timeout or a broken connection after the usual retries, an empty balance, a rejected key. Any
   other 4xx is our bug and does not switch.
+- **The old way knows Claude only.** While Claude is left alone, a thought planned on the backup that would need the old
+  way waits under «Разобрать N мыслей» instead.
 - **Only before the first write** of a thought. The plan writes nothing, so it may move between two calls.
 - **Back by itself:** Claude is left alone for 5 minutes after an outage, 30 after billing or auth, then the next real
   call tries it. No probe is paid for by itself.

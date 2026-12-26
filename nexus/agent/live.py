@@ -212,9 +212,14 @@ async def _old(held: List[tuple]) -> None:
             await _failed(msg, text)
 
 
+def _sensitive(thought) -> bool:
+    """A client's words may be in it (ADR-0078): it stays on Claude, and nothing is quoted from it into a rule."""
+    return bool((thought.result or {}).get("claude_only")) or any(part.is_foreign for part in thought.parts)
+
+
 async def _context(msg, user_id: str, thought) -> act.Ctx:
     return act.Ctx(user_id, thought.chat_id, msg.from_user.id, thought.id, thought.text, thought.links or [],
-                   await get_user_tz(thought.chat_id))
+                   await get_user_tz(thought.chat_id), claude_only=_sensitive(thought))
 
 
 def _bare_link(thought) -> bool:
@@ -271,6 +276,11 @@ async def _finish(msg, user_id: str, thought, ctx: act.Ctx, result: Dict[str, An
             await msg.answer(f"Остальное не разобрал, ничего больше не записал. Твои слова:\n{escape(said)}"[:REPLY_MAX],
                              reply_markup=await _record_keyboard(user_id, thought.id))
             return
+        if result.get("backup") and llm_fallback.claude_down():
+            # the old way knows Claude only and would answer «не понял»: the words wait instead
+            await agent_repo.move(user_id, thought.id, "unsorted", frm=("unsorted",), result={"status": "no_model"})
+            await msg.answer("Это пока не разберу, сохранил в «Не разобрано».")
+            return
         if not held:
             await agent_repo.move(user_id, thought.id, "unsorted", frm=("unsorted",), result={**result, "status": "left"})
             await msg.answer(f"Это сам разобрать не могу, лежит в «Не разобрано»:\n{escape(thought.text)}"[:REPLY_MAX])
@@ -278,19 +288,18 @@ async def _finish(msg, user_id: str, thought, ctx: act.Ctx, result: Dict[str, An
         await agent_repo.move(user_id, thought.id, "placed", frm=("unsorted",), result={**result, "status": "old_path"})
         await _old(held)
         return
+    ctx.claude_only, ctx.backup = ctx.claude_only or bool(result.get("claude_only")), bool(result.get("backup"))
+    await act.new_categories(ctx, actions)
     lines, question, answered = [], None, False
-    # the small calls of the writing (categories) may go to the backup too, unless the plan saw a client's data
-    with llm_fallback.allowed(home_only=bool(result.get("claude_only")), on_backup=bool(result.get("backup"))):
-        await act.new_categories(ctx, actions)
-        for a in actions:
-            args = a.get("input") or {}
-            if a["tool"] == "ask":
-                question = (str(args.get("question") or "Куда это?"), [str(o) for o in args.get("options") or []][:4])
-            elif a["tool"] == "answer":
-                answered = True
-                lines.append(escape(str(args.get("text") or "")))
-            else:
-                lines.append(await act.do(ctx, a["tool"], args))
+    for a in actions:
+        args = a.get("input") or {}
+        if a["tool"] == "ask":
+            question = (str(args.get("question") or "Куда это?"), [str(o) for o in args.get("options") or []][:4])
+        elif a["tool"] == "answer":
+            answered = True
+            lines.append(escape(str(args.get("text") or "")))
+        else:
+            lines.append(await act.do(ctx, a["tool"], args))
     await _send(msg, user_id, thought, [line for line in lines if line], question=question, result=result,
                 answered=answered)
     if held:
@@ -409,9 +418,11 @@ async def answer(msg, user_id: str, thought_id: int, choice: str) -> None:
         return
     thought = await agent_repo.get(user_id, thought_id)
     asked = (thought.result or {}).get("question", "")
+    sensitive = _sensitive(thought)
     site = thought.links[0].get("site") if _bare_link(thought) else None
     what = f"ссылки с {site}" if site else f"«{_short(thought.text)}»"
-    await agent_repo.add_rule(user_id, f"{what} → {_short(choice, 40)}")
+    if not sensitive:                              # a rule goes into later prompts, the backup's too
+        await agent_repo.add_rule(user_id, f"{what} → {_short(choice, 40)}")
     if (thought.result or {}).get("closed_link") and choice in LINK_ANSWERS:
         if LINK_ANSWERS[choice]:
             await place(msg, user_id, thought_id, LINK_ANSWERS[choice], rule=False)
@@ -432,7 +443,8 @@ async def answer(msg, user_id: str, thought_id: int, choice: str) -> None:
     done = f"; уже записано, не повторяй: {', '.join(already)}" if already else ""
     thought.text = f"{original}\n(на вопрос «{asked}» ответ: {_short(choice, 200)}{done})"
     rules = [r["text"] for r in await agent_repo.list_rules(user_id)]
-    result = await brain.plan(user_id, thought, tz_offset=ctx.tz_offset, rules=rules, asked=True)
+    with llm_fallback.allowed(home_only=sensitive):      # her question may quote what a client's card said
+        result = await brain.plan(user_id, thought, tz_offset=ctx.tz_offset, rules=rules, asked=True)
     thought.text = original
     # a repeat or «напомни за» said in the answer goes to the old way together with the words
     again = f"{original} {choice}" if _OLD_ONLY_TASK.search(choice) else original
@@ -456,6 +468,7 @@ async def place(msg, user_id: str, thought_id: int, code: str, *, rule: bool = T
                          reply_markup=await _record_keyboard(user_id, thought_id))
         return
     thought = await agent_repo.get(user_id, thought_id)
+    sensitive = _sensitive(thought)                # before the move below changes what the thought remembers
     _read_as_meant(thought)
     ctx = await _context(msg, user_id, thought)
     if code == "t" and _OLD_ONLY_TASK.search(thought.text):
@@ -477,7 +490,7 @@ async def place(msg, user_id: str, thought_id: int, code: str, *, rule: bool = T
     else:
         line = await act.do(ctx, "add_note", {"text": thought.text,
                                              "to": {"a": "arcana", "w": "atelier"}.get(code, "notes")})
-    if rule:
+    if rule and not sensitive:
         await agent_repo.add_rule(user_id, f"«{_short(thought.text)}» → {label}")
     await _send(msg, user_id, thought, [line] if line else [])
 
