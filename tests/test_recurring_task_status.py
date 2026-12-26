@@ -45,8 +45,9 @@ async def _done(task, tz=3) -> dict:
     repo.retrieve_page = AsyncMock(return_value=task)
     repo.record_completion = AsyncMock()
 
-    async def claim_cycle(_id, _user, *, done_at, day_start):
+    async def claim_cycle(_id, _user, *, done_at, day_start, props=None):
         written["completed"] = done_at
+        written.update(props or {})
         return True
 
     async def set_props(_id, props, user_id=None):

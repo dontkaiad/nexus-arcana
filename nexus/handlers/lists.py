@@ -1209,12 +1209,12 @@ async def on_complete_task(query: CallbackQuery, user_id: str = "") -> None:
         await query.message.edit_reply_markup()
     except Exception:
         pass
-    await query.answer("✅ Отмечено!" if res.recurring else "✅ Задача завершена!")
     if res.recurring:
         await query.message.answer(_tm.done_text(res))
     else:
         await query.message.reply("✅ Задача отмечена как выполненная!" + _tm.streak_line(res))
     await _tm.say_expense(query.message, res)
+    await _tm.toast(query, "✅ Отмечено!" if res.recurring else "✅ Задача завершена!")
 
 
 @router.callback_query(lambda c: c.data == "list_keep_task")

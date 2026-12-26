@@ -284,13 +284,13 @@ async def task_complete(call: CallbackQuery) -> None:
     if not res.ok and res.outcome != tasks.deeds.ALREADY:
         await call.answer(tasks.done_text(res), show_alert=True)
         return
-    await call.answer("✅ Выполнено!" if res.recurring else "✅ Записано!")
     if res.recurring:
         await call.message.answer(tasks.done_text(res))
     else:
         await tasks.react(call, "🔥")
         await call.message.reply(tasks.done_text(res))
     await tasks.say_expense(call.message, res)
+    await tasks.toast(call, "✅ Выполнено!" if res.recurring else "✅ Записано!")
 
 
 async def handle_reminder_reply_done(msg: Message, task_id: str, title: str = "") -> None:

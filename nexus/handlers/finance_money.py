@@ -7,6 +7,7 @@ import json
 import re
 from aiogram import F
 from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
+from core.deeds.money import money_in_note
 from core.budget import cat_link as _cat_link, parse_deadline as _parse_deadline
 from core.claude_client import ask_claude
 from core.config import FINANCE_CATEGORIES as CATEGORIES
@@ -526,9 +527,10 @@ async def expense_from_task_note(note: str, user_id: str = "", uid: int = 0,
     """
     from core.config import config as _cfg
     note = (note or "").strip()
-    if not note:
+    fragment = money_in_note(note)          # a number alone is not money: a booking number, a date, a flat
+    if not fragment:
         return None
-    amount = finance._parse_user_amount(note)
+    amount = finance._parse_user_amount(fragment)
     if not amount or amount <= 0:
         return None
 

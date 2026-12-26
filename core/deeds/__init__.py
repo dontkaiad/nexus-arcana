@@ -13,6 +13,7 @@ from typing import Optional
 
 from core.date_extract import to_local_wall
 from core.deeds import expenses, ports
+from core.deeds.money import money_in_note
 from core.recurrence import next_cycle_anchored, parse_repeat_time
 from core.reminder_scheduler import plan_done_shift
 from core.repos.pg_tasks_repo import PgTasksRepo
@@ -110,9 +111,12 @@ async def _tz(tg_id: int, tz_offset: Optional[int]) -> int:
     return await get_user_tz(tg_id)
 
 
-async def _close_message(task_id: str) -> None:
+async def _close_message(task_id: str, source: str) -> None:
     from core.bot_notify import clear_task_reminder
-    await clear_task_reminder(task_id, bot="nexus")
+    if source == "miniapp":
+        await clear_task_reminder(task_id, bot="nexus")
+    else:
+        await clear_task_reminder(task_id, bot="nexus", said="отмечено")
 
 
 async def _daily_streak(tg_id: int, tz_offset: int, source: str, task_id: str):
@@ -143,12 +147,16 @@ async def _complete_booking(task_id: str) -> None:
     await complete_linked_booking(nexus_task_id=task_id)
 
 
-async def _spend(task, *, tg_id: int, cycle: str) -> Optional[Expense]:
+async def _spend(task, *, tg_id: int, cycle: str, made_on: str, write: bool) -> Optional[Expense]:
+    """The expense of the note, once per cycle. ``write=False``: the money is written already, the cycle is only
+    taken, so that a later «done» of it does not write it again."""
     note = (task.note or "").strip()
-    if not note or not ports.spend or not expenses.claim(task.id, cycle):
+    if not money_in_note(note) or not expenses.claim(task.id, cycle, made_on):
+        return None
+    if not write:
         return None
     try:
-        written = await ports.spend(note, task.user_id, tg_id)
+        written = await ports.spend(note, task.user_id, tg_id) if ports.spend else None
     except Exception:
         expenses.release(task.id, cycle)
         raise
@@ -163,6 +171,12 @@ async def _spend(task, *, tg_id: int, cycle: str) -> Optional[Expense]:
 async def _delete_expense(finance_id: str) -> None:
     from core.repos.finance_repo import FinanceRepo
     await FinanceRepo().delete(finance_id, "☀️ Nexus")
+
+
+async def _take_back(task_id: str, cycle: str, finance_id: Optional[str]) -> None:
+    if finance_id:
+        await _delete_expense(finance_id)
+    expenses.release(task_id, cycle)
 
 
 async def forget_expense(task_id: str, finance_id: str) -> None:
@@ -191,20 +205,20 @@ async def done(task_id: str, *, user_id: str, tg_id: int, source: str, chat_id: 
 
     if recurring:
         day_start = local.replace(hour=0, minute=0, second=0, microsecond=0)
-        if not await _repo.claim_cycle(task.id, user_id, done_at=stamp, day_start=day_start):
-            result.outcome = ALREADY
-            return result
         outcome, new_reminder, new_deadline = plan_done_shift(
             repeat_kind(task), task.repeat_time, reminder, deadline, tz, now=local)
-        result.outcome = outcome
+        dates = {}
         if outcome == SHIFTED:
-            dates = {}
             if task.deadline and new_deadline:
                 dates["Дедлайн"] = {"date": {"start": _with_zone(new_deadline, tz)}}
             if new_reminder:
                 dates["Напоминание"] = {"date": {"start": _with_zone(new_reminder, tz)}}
-            if dates:
-                await _repo.set_props(task.id, dates, user_id=user_id)
+        # one update: a failure leaves the series as it was, so the next press can do it
+        if not await _repo.claim_cycle(task.id, user_id, done_at=stamp, day_start=day_start, props=dates):
+            result.outcome = ALREADY
+            return result
+        result.outcome = outcome
+        if outcome == SHIFTED:
             result.next_wall = new_deadline or new_reminder
     else:
         if task.status == "Done" or not await _repo.claim_done(task.id, user_id, done_at=stamp):
@@ -223,10 +237,11 @@ async def done(task_id: str, *, user_id: str, tg_id: int, source: str, chat_id: 
         await _quietly("booking", lambda: _complete_booking(task.id))
     result.streak = await _quietly("daily streak", lambda: _daily_streak(
         tg_id, tz, f"{source}_{'recurring' if recurring else 'task'}_done", task.id))
-    await _quietly("reminder message", lambda: _close_message(task.id))
-    if spend:
-        result.expense = await _quietly("expense", lambda: _spend(
-            task, tg_id=tg_id, cycle=today if recurring else expenses.ONCE))
+    await _quietly("reminder message", lambda: _close_message(task.id, source))
+    # a series is paid once per cycle: the date it was due, not the day of the press
+    cycle = ((reminder or deadline)[:10] or today) if recurring else expenses.ONCE
+    result.expense = await _quietly("expense", lambda: _spend(
+        task, tg_id=tg_id, cycle=cycle, made_on=today, write=spend))
     return result
 
 
@@ -237,13 +252,15 @@ async def reopen(task_id: str, *, user_id: str, tg_id: int, chat_id: Optional[in
     if not task or not await _repo.reopen(task_id, user_id):
         return Done(NOT_FOUND)
     tz = await _tz(tg_id, tz_offset)
-    today = datetime.now(_zone(tz)).strftime("%Y-%m-%d")
-    cycle = today if is_recurring(task) else expenses.ONCE
-    finance_id = expenses.of_cycle(task.id, cycle)
-    if finance_id:
-        await _quietly("expense removal", lambda: forget_expense(task.id, finance_id))
+    now_local = datetime.now(_zone(tz))
+    marked_on = (to_local_wall(task.completed_at, tz)[:10] if task.completed_at else now_local.strftime("%Y-%m-%d"))
+    for cycle, finance_id in expenses.made_by(task.id, marked_on):
+        await _quietly("expense removal", lambda: _take_back(task.id, cycle, finance_id))
+    reminder = _reminder_wall(task, tz)
+    if reminder < now_local.strftime("%Y-%m-%dT%H:%M"):
+        reminder = ""                        # a passed reminder sets no job: the deadline ping stays
     await _quietly("jobs", lambda: _arm(task, chat_id=chat_id or tg_id, tz_offset=tz,
-                                        reminder=_reminder_wall(task, tz), deadline=deadline_wall(task, tz)))
+                                        reminder=reminder, deadline=deadline_wall(task, tz)))
     return Done(DONE, title=task.title, recurring=is_recurring(task))
 
 
@@ -259,7 +276,7 @@ async def finish(task_id: str, *, user_id: str, source: str, journal: bool = Tru
         await _quietly("journal", lambda: _repo.record_completion(task.id, source=source))
     await _quietly("jobs", lambda: _remove_jobs(task.id))
     await _quietly("booking", lambda: _complete_booking(task.id))
-    await _quietly("reminder message", lambda: _close_message(task.id))
+    await _quietly("reminder message", lambda: _close_message(task.id, source))
     return Done(DONE, title=task.title)
 
 
@@ -274,18 +291,19 @@ async def sitter_advance(task, *, owner_tg: int, tz_offset: int, cycle: datetime
     _, interval = parse_repeat_time(task.repeat_time or "")
     nxt = next_cycle_anchored(cycle.astimezone(local), repeat_kind(task), interval, datetime.now(timezone.utc))
     nxt = nxt.replace(microsecond=0)          # the adapter's parser does not read microseconds: it would write NULL
-    await _repo.set_props(task.id, {"Напоминание": {"date": {"start": nxt.isoformat()}},
-                                    "Время завершения": {"date": {"start": now_local.isoformat()}},
-                                    "Статус": {"status": {"name": "In progress"}}}, user_id=task.user_id)
+    props = {"Напоминание": {"date": {"start": nxt.isoformat()}},
+             "Время завершения": {"date": {"start": now_local.isoformat()}},
+             "Статус": {"status": {"name": "In progress"}}}
     if task.deadline:
         try:
             old = datetime.fromisoformat(task.deadline.replace("Z", "+00:00"))
             moved = (old + (nxt - cycle.astimezone(local))).replace(microsecond=0)
-            await _repo.set_props(task.id, {"Дедлайн": {"date": {"start": moved.isoformat()}}}, user_id=task.user_id)
-        except Exception as e:  # noqa: BLE001
+            props["Дедлайн"] = {"date": {"start": moved.isoformat()}}
+        except ValueError as e:
             logger.warning("deeds: sitter deadline shift failed: %s", type(e).__name__)
+    await _repo.set_props(task.id, props, user_id=task.user_id)
     await _quietly("jobs", lambda: _arm(task, chat_id=owner_tg, tz_offset=tz_offset,
                                         reminder=nxt.strftime("%Y-%m-%dT%H:%M"), deadline=""))
     await _quietly("task streak", lambda: _task_streak(owner_tg, task, now_local.date().isoformat()))
-    await _quietly("reminder message", lambda: _close_message(task.id))
+    await _quietly("reminder message", lambda: _close_message(task.id, "sitter"))
     return nxt

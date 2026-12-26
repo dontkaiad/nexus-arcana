@@ -554,12 +554,12 @@ async def task_done_select(call: CallbackQuery) -> None:
     if not res.ok and res.outcome != _tasks.deeds.ALREADY:
         await call.answer(_tasks.done_text(res), show_alert=True)
         return
-    await call.answer("✅ Выполнено!" if res.recurring else "✅ Записано!")
     if res.recurring:
         await call.message.answer(_tasks.done_text(res))
     else:
         await call.message.reply(_tasks.done_text(res))
     await _tasks.say_expense(call.message, res)
+    await _tasks.toast(call, "✅ Выполнено!" if res.recurring else "✅ Записано!")
 
 
 @router.callback_query(F.data.startswith("done_multi_toggle:"))
@@ -602,7 +602,7 @@ async def cb_done_multi_confirm(call: CallbackQuery) -> None:
         lines = "\n".join(f"✅ {t}" for t in done_titles)
         await call.message.edit_text(f"{_random.choice(_tasks._DONE_PHRASES)}\n{lines}{streak}")
     else:
-        await call.message.edit_text("Новых отметок нет.")
+        await call.message.edit_text("✓ Отмечено." if any(r.ok for r in extra) else "Новых отметок нет.")
     for res in extra:
         await _tasks.say_expense(call.message, res)
 
@@ -632,14 +632,14 @@ async def on_task_cross(query: CallbackQuery) -> None:
             pass
         return
     if res.recurring:
-        await query.answer(f"✅ {res.title} отмечена")
         try:
             await query.message.edit_reply_markup(reply_markup=None)
         except Exception:
             pass
         await query.message.answer(_tasks.done_text(res))
+        await _tasks.toast(query, f"✅ {res.title} отмечена")
         return
-    await query.answer(f"✅ {res.title} закрыта")
+    await _tasks.toast(query, f"✅ {res.title} закрыта")
     try:
         await query.message.edit_text(f"✅ <b>{res.title}</b> — закрыта{_tasks.streak_line(res)}", parse_mode="HTML")
     except Exception:

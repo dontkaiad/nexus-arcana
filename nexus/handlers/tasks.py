@@ -648,6 +648,15 @@ def done_text(res: deeds.Done, title: str = "") -> str:
     return f"{random.choice(_DONE_PHRASES)}{title_line}{streak_line(res)}"
 
 
+async def toast(call, text: str) -> None:
+    """The popup over the button. «Сделано» may take long (the expense asks a model) and Telegram drops an old
+    query: that must not cost the reply in the chat."""
+    try:
+        await call.answer(text)
+    except Exception as e:  # noqa: BLE001
+        logger.info("toast skipped: %s", type(e).__name__)
+
+
 async def say_expense(message: Message, res: deeds.Done) -> None:
     if res.expense:
         await message.answer(f"📤 Записал расход: {res.expense.amount:,.0f}₽ — {res.expense.description}")

@@ -20,6 +20,7 @@ import nexus.handlers.tasks as tm  # first: it imports its parts
 from core import cat_health, deeds
 from core.db import get_engine
 from core.deeds import ports
+from core.deeds.money import money_in_note
 from core.repos.tasks_tables import task_completions, tasks
 from miniapp.backend.app import app
 from miniapp.backend.auth import current_user_id
@@ -311,3 +312,55 @@ async def test_the_cats_close_a_whole_course_and_it_is_not_the_owners_done(world
     st = state(tid, world)
     assert st["status"] == _code("task_status", "Done") and (st["journal"], st["removed"]) == (1, 1)
     assert (st["daily"], st["spent"]) == (0, 0)
+
+
+@pytest.mark.parametrize("note", [
+    "с Ваня · бронь #87 · 2 ч · web", "букинг-блок #5 · 01.07 – 03.07", "отъезд 01.07.2026 – 05.07.2026 · бронь #5",
+    "курс до 31.07", "вход 2, этаж 3", "позвонить в 10:30", "квартира 128", "платье 44 размера", "100 раз повторить"])
+def test_a_number_alone_is_not_money(note):
+    assert money_in_note(note) == ""
+
+
+@pytest.mark.parametrize("note,amount", [
+    ("оплата 100", "100"), ("прийти в среду, оплата 1 250 рублей", "1 250 рублей"), ("взнос: 300", "300"),
+    ("вход 2, оплата 500", "500"), ("500р", "500р"), ("корм 20к", "20к"), ("700 ₽ курьеру", "700 ₽"),
+    ("бронь #87, предоплата 900", "900"), ("1500 за доставку, заплатить на месте", "1500")])
+def test_money_is_a_number_with_a_currency_or_a_payment_word(note, amount):
+    assert money_in_note(note) == amount
+
+
+async def test_a_series_done_ahead_and_on_the_day_pays_once(world):
+    tid = make(repeat="Еженедельно", note="оплата 100", reminder=_utc(2026, 12, 20, 7))
+    for day in ("2026-12-19 09:00:00", "2026-12-20 09:00:00"):
+        with freeze_time(day):
+            await deeds.done(tid, user_id=MARK, tg_id=TG, source="test", tz_offset=3)
+    assert len(world.spent) == 1
+
+
+async def test_a_task_closed_by_its_expense_does_not_pay_again_after_reopen(world):
+    tid = make(note="оплата 100")
+    await deeds.done(tid, user_id=MARK, tg_id=TG, source="test", tz_offset=3, spend=False)
+    await deeds.reopen(tid, user_id=MARK, tg_id=TG, tz_offset=3)      # releases the taken cycle, nothing to delete
+    assert world.deleted == [] and world.spent == []
+    await deeds.done(tid, user_id=MARK, tg_id=TG, source="test", tz_offset=3)
+    assert len(world.spent) == 1
+
+
+async def test_a_failed_shift_leaves_the_series_for_the_next_press(world):
+    tid = make(**SCENARIOS["a series with a time"])
+    with freeze_time(NOW):
+        with patch("core.repos.pg_tasks_repo._claim_sync", side_effect=RuntimeError):
+            with pytest.raises(RuntimeError):
+                await deeds.done(tid, user_id=MARK, tg_id=TG, source="test", tz_offset=3)
+        res = await deeds.done(tid, user_id=MARK, tg_id=TG, source="test", tz_offset=3)
+    assert res.outcome == deeds.SHIFTED and state(tid, world)["journal"] == 1
+
+
+async def test_an_old_done_of_a_series_keeps_its_expense_on_reopen(world):
+    tid = make(repeat="Ежедневно", note="оплата 100", reminder=_utc(2026, 12, 9, 7))
+    with freeze_time("2026-12-10 09:00:00"):
+        await deeds.done(tid, user_id=MARK, tg_id=TG, source="test", tz_offset=3)
+    with freeze_time("2026-12-12 09:00:00"):
+        await deeds.done(tid, user_id=MARK, tg_id=TG, source="test", tz_offset=3)
+        await deeds.reopen(tid, user_id=MARK, tg_id=TG, tz_offset=3)
+    assert world.deleted == ["fin-2"]

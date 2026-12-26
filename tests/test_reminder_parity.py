@@ -200,7 +200,11 @@ class NexusHarness(_Harness):
         async def write(task_id, props, user_id=None):
             await self._write_props(task_id, props)
 
-        repo = MagicMock(retrieve_page=AsyncMock(return_value=task), claim_cycle=AsyncMock(return_value=True),
+        async def claim(task_id, user_id, *, done_at, day_start, props=None):
+            await self._write_props(task_id, props or {})
+            return True
+
+        repo = MagicMock(retrieve_page=AsyncMock(return_value=task), claim_cycle=claim,
                          record_completion=AsyncMock(), set_props=write)
         with patch.object(deeds, "_repo", repo), \
              patch("core.day_streak.update_streak", AsyncMock(return_value=None)), \

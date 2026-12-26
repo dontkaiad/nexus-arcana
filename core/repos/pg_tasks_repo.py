@@ -383,8 +383,8 @@ def _set_cat_sync(task_id: str, cat_id: Optional[int]) -> bool:
         return False
 
 
-def _set_props_sync(task_id: str, props: dict, user_id: Optional[str] = None) -> None:
-    """Parse Notion-format props dict and apply to PG."""
+def _props_values(props: dict) -> dict:
+    """Notion-format props dict → column values."""
     _ensure_lookups()
     vals: dict = {"updated_at": text("now()")}
 
@@ -438,6 +438,11 @@ def _set_props_sync(task_id: str, props: dict, user_id: Optional[str] = None) ->
         elif field == "Расшарено":
             vals["shared"] = _extract_checkbox(prop)
 
+    return vals
+
+
+def _set_props_sync(task_id: str, props: dict, user_id: Optional[str] = None) -> None:
+    vals = _props_values(props)
     if len(vals) <= 1:
         return
     query = tasks.update().where(tasks.c.id == int(task_id))
@@ -463,9 +468,11 @@ def _claim_done_sync(task_id: str, user_id: str, done_at: datetime) -> bool:
                        tasks.c.status_id.notin_([_status_id["Done"], _status_id["Archived"]]))
 
 
-def _claim_cycle_sync(task_id: str, user_id: str, done_at: datetime, day_start: datetime) -> bool:
-    _ensure_lookups()
-    return _claim_sync(task_id, user_id, {"status_id": _status_id["In progress"], "completed_at": done_at},
+def _claim_cycle_sync(task_id: str, user_id: str, done_at: datetime, day_start: datetime, props: dict) -> bool:
+    values = _props_values(props or {})
+    values.pop("updated_at")
+    values.update(status_id=_status_id["In progress"], completed_at=done_at)
+    return _claim_sync(task_id, user_id, values,
                        tasks.c.status_id != _status_id["Archived"],
                        or_(tasks.c.completed_at.is_(None), tasks.c.completed_at < day_start))
 
@@ -689,8 +696,9 @@ class PgTasksRepo:
     async def claim_done(self, page_id: str, user_id: str, *, done_at: datetime) -> bool:
         return await asyncio.to_thread(_claim_done_sync, page_id, user_id, done_at)
 
-    async def claim_cycle(self, page_id: str, user_id: str, *, done_at: datetime, day_start: datetime) -> bool:
-        return await asyncio.to_thread(_claim_cycle_sync, page_id, user_id, done_at, day_start)
+    async def claim_cycle(self, page_id: str, user_id: str, *, done_at: datetime, day_start: datetime,
+                          props: Optional[dict] = None) -> bool:
+        return await asyncio.to_thread(_claim_cycle_sync, page_id, user_id, done_at, day_start, props)
 
     async def reopen(self, page_id: str, user_id: str) -> bool:
         return await asyncio.to_thread(_reopen_sync, page_id, user_id)

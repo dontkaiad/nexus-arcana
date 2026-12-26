@@ -20,15 +20,15 @@ def _db_path() -> str:
 def _connect() -> sqlite3.Connection:
     con = sqlite3.connect(_db_path())
     con.execute("CREATE TABLE IF NOT EXISTS task_expenses (task_id TEXT NOT NULL, cycle TEXT NOT NULL, "
-                "finance_id TEXT, PRIMARY KEY (task_id, cycle))")
+                "finance_id TEXT, made_on TEXT NOT NULL DEFAULT '', PRIMARY KEY (task_id, cycle))")
     return con
 
 
-def claim(task_id: str, cycle: str) -> bool:
-    """True for the first caller of this cycle only."""
+def claim(task_id: str, cycle: str, made_on: str) -> bool:
+    """True for the first «done» of this cycle only. ``made_on`` — the owner's day of that «done»."""
     with closing(_connect()) as con, con:
-        return con.execute("INSERT OR IGNORE INTO task_expenses (task_id, cycle) VALUES (?, ?)",
-                           (str(task_id), cycle)).rowcount == 1
+        return con.execute("INSERT OR IGNORE INTO task_expenses (task_id, cycle, made_on) VALUES (?, ?, ?)",
+                           (str(task_id), cycle, made_on)).rowcount == 1
 
 
 def record(task_id: str, cycle: str, finance_id: str) -> None:
@@ -42,11 +42,11 @@ def release(task_id: str, cycle: str) -> None:
         con.execute("DELETE FROM task_expenses WHERE task_id = ? AND cycle = ?", (str(task_id), cycle))
 
 
-def of_cycle(task_id: str, cycle: str) -> Optional[str]:
+def made_by(task_id: str, made_on: str) -> list:
+    """(cycle, finance_id) that the «done» of that day took; a one-off's claim whatever the day."""
     with closing(_connect()) as con:
-        row = con.execute("SELECT finance_id FROM task_expenses WHERE task_id = ? AND cycle = ?",
-                          (str(task_id), cycle)).fetchone()
-    return row[0] if row else None
+        return con.execute("SELECT cycle, finance_id FROM task_expenses WHERE task_id = ? AND (cycle = ? OR made_on = ?)",
+                           (str(task_id), ONCE, made_on)).fetchall()
 
 
 def release_finance(task_id: str, finance_id: str) -> None:

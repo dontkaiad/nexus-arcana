@@ -47,12 +47,13 @@ class FakeRepo:
         self.journal.append((done_by, source))
         return True
 
-    async def claim_cycle(self, _id, user_id, *, done_at, day_start):
+    async def claim_cycle(self, _id, user_id, *, done_at, day_start, props=None):
         was = self.task.completed_at
         if user_id != self.task.user_id or (was and datetime.fromisoformat(was) >= day_start):
             return False
         self.task.status, self.task.completed_at = "In progress", done_at.isoformat()
         self.statuses.append("In progress")
+        await self.set_props(_id, props or {})
         return True
 
     async def claim_done(self, _id, user_id, *, done_at):
