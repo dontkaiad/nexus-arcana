@@ -434,18 +434,19 @@ async def edit_block(
     if not updated:
         return None
     from core.booking.linkage import unlink_block, link_block
-    await unlink_block(current.get("nexus_task_id"), engine=eng)
+    await unlink_block(current.get("nexus_task_id"), current.get("user_id") or "", engine=eng)
     return await link_block(dict(updated, nexus_task_id=None), engine=eng)
 
 
 async def del_block(row_id: int, user_id: str, *, engine=None) -> bool:
     eng = engine or _engine()
     block = await asyncio.to_thread(_rows, eng, booking_block, user_id)
-    task_id = next((b.get("nexus_task_id") for b in block if b["id"] == row_id), None)
+    row = next((b for b in block if b["id"] == row_id), {})
+    task_id = row.get("nexus_task_id")
     deleted = await asyncio.to_thread(_delete, eng, booking_block, row_id, user_id)
     if deleted and task_id:
         from core.booking.linkage import unlink_block
-        await unlink_block(task_id, engine=eng)
+        await unlink_block(task_id, row.get("user_id") or "", engine=eng)
     return deleted
 
 

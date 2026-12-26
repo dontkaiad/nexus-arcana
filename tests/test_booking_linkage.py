@@ -5,6 +5,7 @@ back on the booking, and unlink archives it.
 """
 from __future__ import annotations
 
+import dataclasses
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -12,7 +13,8 @@ import sqlalchemy as sa
 from sqlalchemy.pool import StaticPool
 
 from core.booking.linkage import (
-    complete_linked_booking, link_booking, unlink_booking, update_linked_time,
+    complete_linked_booking, link_block, link_booking, unlink_block, unlink_booking, update_linked_time,
+    update_linked_title,
 )
 from core.booking.repo import create_booking, get_booking, reschedule_booking
 
@@ -275,3 +277,38 @@ async def test_update_linked_title_skips_arcana_and_unlinked_and_never_raises():
     with eng.begin() as c:
         c.execute(sa.text("DROP TABLE tasks"))
     await update_linked_title(broken, engine=eng)  # БД сломана — не бросает
+
+
+def _rows(eng):
+    with eng.connect() as c:
+        return c.execute(sa.text(
+            "SELECT t.title, t.user_id, s.code, t.deadline FROM tasks t JOIN task_status s ON s.id = t.status_id")).all()
+
+
+@pytest.mark.asyncio
+async def test_a_booking_or_a_block_with_no_owner_creates_no_task():
+    eng = _engine()
+    b = await create_booking(
+        user_id="", context="friends", start_at=START, end_at=START + timedelta(hours=2), status="confirmed",
+        requester_name="Марина", engine=eng)
+    assert (await link_booking(b, engine=eng)).nexus_task_id is None
+    block = {"id": 1, "user_id": "", "start_at": START, "end_at": START + timedelta(hours=2), "reason": "дача"}
+    assert not (await link_block(block, engine=eng)).get("nexus_task_id")
+    assert _rows(eng) == []
+
+
+@pytest.mark.asyncio
+async def test_booking_writes_do_not_touch_a_task_of_another_owner():
+    """A link that points at someone else's task changes nothing there: not on cancel, move or rename."""
+    eng = _engine()
+    b = await link_booking(await _booking(eng, "friends"), engine=eng)
+    foreign = dataclasses.replace(b, user_id="u2", start_at=START + timedelta(days=3), note="другое")
+    before = _rows(eng)
+    await unlink_booking(foreign, engine=eng)
+    await update_linked_time(foreign, engine=eng)
+    await update_linked_title(foreign, engine=eng)
+    await unlink_block(b.nexus_task_id, "u2", engine=eng)
+    await unlink_block(b.nexus_task_id, "", engine=eng)
+    assert _rows(eng) == before
+    await unlink_block(b.nexus_task_id, "u1", engine=eng)
+    assert _rows(eng)[0].code == "Archived"

@@ -19,6 +19,8 @@ from typing import List, Optional, Tuple
 
 import sqlalchemy as sa
 
+from core.owner import require_owner
+
 logger = logging.getLogger("booking.trip")
 
 MSK = timezone(timedelta(hours=3))
@@ -182,6 +184,7 @@ def _find_task(conn, user_id: str, title: str) -> Optional[int]:
 
 
 def _create_task_sync(user_id: str, trip: Trip, block_id: int, remind: datetime) -> Tuple[Optional[int], bool]:
+    require_owner(user_id)
     from core.repos.tasks_tables import task_status, tasks
     title = task_title(trip)
     with _engine().begin() as conn:
