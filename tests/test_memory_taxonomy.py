@@ -59,6 +59,7 @@ def test_the_section_of_a_fact(sections, kind, fact, kw, code):
     ("отвечай коротко и по делу", "communication.work_with"),
     ("агенты должны писать по-русски", "communication.work_with"),
     ("не надо меня торопить", "communication.never"),
+    ("как со мной общаться: прямо и без предисловий", "communication.work_with"),
     ("не называй меня полным именем", "communication.never"),
     ("никогда не говори мне «успокойся»", "communication.never"),
     ("не пиши длинными простынями", "communication.never"),
