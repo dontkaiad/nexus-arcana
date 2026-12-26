@@ -17,6 +17,7 @@ from core.booking import repo as bkrepo
 from core.booking.ics import IcsEvent, build_ics
 from core.booking.slots import covers, free_slots
 from core.config import config
+from core.owner_chat import owner_chats
 from miniapp.backend.routes import booking as bk
 
 logger = logging.getLogger("miniapp.booking")
@@ -37,7 +38,7 @@ async def _tell_owner(text: str) -> None:
     try:
         from core.bot_notify import notify_booking_log_background, notify_user
         notify_booking_log_background(text)
-        for owner in config.allowed_ids:
+        for owner in await owner_chats(config.allowed_ids):
             await notify_user(owner, text, bot="zarya")
     except Exception as e:  # noqa: BLE001
         logger.warning("booking notify failed: %s", type(e).__name__)

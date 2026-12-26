@@ -13,6 +13,8 @@ from datetime import date, datetime, timedelta, timezone
 from html import escape
 from typing import Dict, List, Optional
 
+from core.owner_chat import owner_chat
+
 logger = logging.getLogger("core.birthdays")
 
 TASK_PREFIX = "🎂 Поздравить"
@@ -98,7 +100,7 @@ async def send_birthday_pushes(bot, today: Optional[date] = None) -> int:
             if not await tasks_repo.create(config.nexus.db_tasks, props):
                 logger.error("send_birthday_pushes: задача не создалась person=%s", p["id"])
                 continue
-            await bot.send_message(tg_id, push_text(p, today), parse_mode="HTML")
+            await bot.send_message(await owner_chat(tg_id), push_text(p, today), parse_mode="HTML")
             sent += 1
         except Exception as e:                         # один сбой не должен глушить остальных именинников
             logger.error("send_birthday_pushes: person=%s error: %s", p["id"], e)

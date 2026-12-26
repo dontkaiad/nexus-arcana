@@ -35,6 +35,7 @@ from core.booking.repo import (
 from core.booking.slots import covers, free_slots
 from core.config import config
 from core.mcp_tasks import DailyLimiter
+from core.owner_chat import owner_chats
 from miniapp.backend import tg_auth
 from miniapp.backend.auth import current_user_id, verify_init_data
 from miniapp.backend.cats_read_auth import client_ip
@@ -492,7 +493,7 @@ async def booking_book(body: BookBody, request: Request, p: Principal = Depends(
         # owner tg_id, как это уже делает бот-флоу Зари (_notify_owner).
         contact = (body.requester_contact or "").strip()
         dm = owner_text + (f"\n✉️ {html.escape(contact)}" if contact else "")   # the log topic gets no contact
-        for owner in config.allowed_ids:
+        for owner in await owner_chats(config.allowed_ids):
             await notify_user(owner, dm, bot="zarya")
     except Exception as e:
         logger.warning("booking notify failed: %s", e)
@@ -612,7 +613,7 @@ async def _decide(booking_id: int, new_status: str) -> dict:
                 await _zarya_dm(b.requester_tg_id, f"❌ Кай отменила встречу {when_msk} (МСК). Извини!")
             elif new_status == "cancelled_by_requester":
                 when_msk = b.start_at.astimezone(timezone(timedelta(hours=3))).strftime("%d.%m %H:%M")
-                for owner in config.allowed_ids:
+                for owner in await owner_chats(config.allowed_ids):
                     await _zarya_dm(owner, f"❌ <b>{html.escape(b.requester_name)}</b> отменил(а) бронь · {when_msk} (МСК)")
     except Exception as e:  # noqa: BLE001
         logger.warning("decide link/unlink failed: %s", e)

@@ -394,9 +394,10 @@ async def main():
         async def monthly_unverified_reminder() -> None:
             """1-го числа каждого месяца в 12:00 — напомнить про непроверенные расклады."""
             from core.config import config as cfg
+            from core.owner_chat import owner_chats
             from core.user_manager import get_user
 
-            for tg_id in cfg.allowed_ids:
+            for tg_id in await owner_chats(cfg.allowed_ids):
                 try:
                     user_data = await get_user(tg_id)
                     if not user_data:
