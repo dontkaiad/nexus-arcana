@@ -212,6 +212,15 @@ def _slots_kb(ctx: str, slots) -> InlineKeyboardMarkup:
 
 # ── /start ──────────────────────────────────────────────────────────────────
 
+async def _call_name(user, role: str) -> str:
+    """The name the owner wrote for this person; for a friend without one, their name in Telegram."""
+    from core.auth_grants import call_name, get_display_name
+    if user is None:
+        return ""
+    name = call_name(await get_display_name(user.id))
+    return name or (call_name(str(getattr(user, "first_name", "") or "")) if role == "friend" else "")
+
+
 def _login_kb(token: str) -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=[[
         InlineKeyboardButton(text="✅ Войти", callback_data=f"z:login_ok:{token}"),
@@ -504,8 +513,9 @@ async def cmd_start(msg: Message, command: CommandObject = None, role: str = "gu
         )
         return
     who = "друг" if role == "friend" else "гость"
+    name = await _call_name(getattr(msg, "from_user", None), role)
     await msg.answer(
-        f"⭐ Привет! Я Заря — личная ассистентка Кай.\n"
+        f"⭐ {f'{name}, привет' if name else 'Привет'}! Я Заря — личная ассистентка Кай.\n"
         f"Сейчас ты у меня как <b>{who}</b>.\n\n"
         "Спроси «когда у Кай окно» или напиши /slots — покажу свободное время "
         "и помогу записаться. /help — если что-то непонятно."
@@ -955,7 +965,8 @@ async def on_login_confirm(call: CallbackQuery, tg_id: int = 0) -> None:
         await call.message.edit_text("⚠️ Ссылка уже неактуальна.")
         await call.answer()
         return
-    await call.message.edit_text("✅ Вход подтверждён! Возвращайся на сайт — там уже открыто.")
+    name = await _call_name(getattr(call, "from_user", None), await booking_role(tg_id))
+    await call.message.edit_text(f"✅ {f'{name}, вход' if name else 'Вход'} подтверждён! Возвращайся на сайт — там уже открыто.")
     await call.answer()
 
 

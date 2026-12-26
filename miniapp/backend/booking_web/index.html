@@ -303,19 +303,21 @@ const visit = (() => {
 })();
 const isToday = (b) => dayKey(msk(b.start)) === dayKey(today());
 
+// by name where she greets and hands over a key, not in every line
+const named = (withName, without) => st.me.name ? withName(st.me.name) : without;
 function hello() {
-  if (!own()) return st.ctx === "arcana" ? "А, ты по делу… Выбирай вечер, я спрошу Кай." : "Где висит ключ, там Кай свободна. Выбирай день!";
-  if (visit.early) return "Рано ты! Моё любимое время, между прочим. Выбирай день!";
-  if (visit.long) return "Кай про тебя не спрашивала. Ладно, вру ✨ Выбирай день!";
-  if (visit.again) return "Опять ты? Ну хорошо, я даже рада. Какой день берём?";
-  return "Где висит ключ, там Кай свободна. Выбирай день!";
+  if (!own()) return st.ctx === "arcana" ? named((n) => `${n}, ты по делу… Выбирай вечер, я спрошу Кай.`, "А, ты по делу… Выбирай вечер, я спрошу Кай.") : "Где висит ключ, там Кай свободна. Выбирай день!";
+  if (visit.early) return named((n) => `Рано ты, ${n}!`, "Рано ты!") + " Моё любимое время, между прочим. Выбирай день!";
+  if (visit.long) return named((n) => `${n}, `, "") + "Кай про тебя не спрашивала. Ладно, вру ✨ Выбирай день!";
+  if (visit.again) return named((n) => `Опять ты, ${n}?`, "Опять ты?") + " Ну хорошо, я даже рада. Какой день берём?";
+  return named((n) => `${n}, привет! `, "") + "Где висит ключ, там Кай свободна. Выбирай день!";
 }
 function theirs() {
   const b = st.shown, friend = b.context === "friends";
   if (b.status !== "confirmed") return "Ключ отложила. Кай скажет «да», и он твой.";
   if (isToday(b)) return friend ? "Сегодня встреча! Ключ не забудь, а то с чем придёшь?" : "Встреча сегодня, я всё помню.";
   if (st.again && friend) return "Передумываем передумывать? Уважаю. Держи ключ!";
-  return friend ? "Держи ключ! За день напомню, а потеряешь, так это уже не мой департамент." : "Держи ключ! За день напомню, не теряй.";
+  return named((n) => `Держи ключ, ${n}!`, "Держи ключ!") + (friend ? " За день напомню, а потеряешь, так это уже не мой департамент." : " За день напомню, не теряй.");
 }
 
 // Long over the calendar and nothing chosen: said once, with a jingle of the keys. Any touch starts the wait again.
@@ -348,7 +350,7 @@ function says() {
   if (st.day) return dayName(new Date(st.day + "T00:00:00Z")) + ". Во сколько?";
   if (st.back) return own() ? "Ключ снова на связке, и я не обиделась, ни капельки. Передумаешь, приходи!" : "Ключ снова на связке, объяснять ничего не нужно. Передумаешь, приходи!";
   if (asleep() && own() && visit.nights >= 3) return "Третью ночь подряд тебя тут вижу. Кисуль, у тебя всё хорошо?";
-  if (asleep()) return eve ? "В такой час ходят только по делу… Выбирай вечер, я спрошу Кай." : "Ночь на дворе… Ладно, выбирай день, раз не спится.";
+  if (asleep()) return eve ? "В такой час ходят только по делу… Выбирай вечер, я спрошу Кай." : named((n) => `${n}, ночь на дворе…`, "Ночь на дворе…") + " Ладно, выбирай день, раз не спится.";
   return hello();
 }
 function pose() {

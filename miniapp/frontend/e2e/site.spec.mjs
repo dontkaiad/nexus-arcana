@@ -27,7 +27,7 @@ function slots(ctx) {
 const booked = (token, context, start, note, status = 'confirmed', more = {}) => ({ id: 1, token, status, context, note, hours: 1, kind: '',
   start: new Date(start).toISOString(), end: new Date(new Date(start).getTime() + 3600e3).toISOString(), requester_name: 'Тучка', ...more })
 
-async function open(page, { role = 'guest', tg = null, mine = [], rules = {}, keys = [], now = NOW, motion = false, sky = false, types = ['Консультация'] } = {}) {
+async function open(page, { role = 'guest', tg = null, name = '', mine = [], rules = {}, keys = [], now = NOW, motion = false, sky = false, types = ['Консультация'] } = {}) {
   await page.clock.setFixedTime(now)
   if (motion) await page.emulateMedia({ reducedMotion: 'no-preference' })
   const db = { mine: structuredClone(mine), role, out: false }
@@ -54,7 +54,7 @@ async function open(page, { role = 'guest', tg = null, mine = [], rules = {}, ke
     const rule = rules[`${req.method()} ${api}`]
     if (db.out && api === '/me') return json({ role: 'guest', tg_id: null })
     if (rule) return route.fulfill({ status: rule, json: {} })
-    if (api === '/me') return json({ role: db.role, tg_id: tg })
+    if (api === '/me') return json({ role: db.role, tg_id: tg, name })
     if (api === '/slots') return json({ slots: slots(url.searchParams.get('context')) })
     if (api === '/meeting-types') return json({ types: types.map((title, i) => ({ id: 31 + i, title, context: 'arcana', active: !title.startsWith('-') })) })
     if (api === '/mine') return json({ bookings: db.mine.filter((b) => ['pending', 'confirmed'].includes(b.status)) })
@@ -590,4 +590,19 @@ test('a guest who signs in types nothing and finds the hour they chose', async (
   await button(page, 'Попросить ключ').click()
   await expect.poll(() => sent.length).toBe(1)
   expect(sent[0].body.start).toBe(new Date('2027-01-08T21:00:00+03:00').toISOString())
+})
+
+test('one she knows is greeted by name', async ({ page }, info) => {
+  await open(page, { role: 'friend', tg: 555001, name: 'Рыжик' })
+  await expect(say(page)).toHaveText('Рыжик, привет! Где висит ключ, там Кай свободна. Выбирай день!')
+  await shot(page, info, 'named')
+  await button(page, 'Консультация').click()
+  await expect(say(page)).toHaveText('Рыжик, ты по делу… Выбирай вечер, я спрошу Кай.')
+  await button(page, 'Встреча').click()
+  await january(page)
+  await dayOf(page, 9).click()
+  await page.getByRole('group', { name: 'Время' }).getByRole('button').first().click()
+  await page.getByLabel('О чём встреча').fill('Кофе')
+  await button(page, 'Взять ключ').click()
+  await expect(say(page)).toHaveText('Держи ключ, Рыжик! За день напомню, а потеряешь, так это уже не мой департамент.')
 })

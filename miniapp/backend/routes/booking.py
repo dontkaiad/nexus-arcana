@@ -251,7 +251,25 @@ _KIND = {"task": "nexus", "work": "arcana", "booking": "booking", "block": "bloc
 
 @router.get("/booking/me")
 async def booking_me(p: Principal = Depends(booking_principal)) -> dict:
-    return {"role": p.role, "tg_id": p.tg_id}
+    return {"role": p.role, "tg_id": p.tg_id, "name": await _name_for(p)}
+
+
+_tg_names: dict = {}                        # tg_id → first name in Telegram, asked once while the process lives
+
+
+async def _name_for(p: Principal) -> str:
+    """How Zarya calls the visitor: the name the owner wrote; for a friend without one, the name in Telegram. The page
+    asks who it is every few seconds, so Telegram is asked once."""
+    from core.auth_grants import call_name, get_display_name
+    if not p.tg_id or p.role == "admin":
+        return ""
+    name = call_name(await get_display_name(p.tg_id))
+    if name or p.role != "friend":
+        return name
+    if p.tg_id not in _tg_names:
+        from core.bot_notify import telegram_person
+        _tg_names[p.tg_id] = call_name((await telegram_person(p.tg_id))[0])
+    return _tg_names[p.tg_id]
 
 
 @router.get("/booking/calendar")

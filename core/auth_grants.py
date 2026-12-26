@@ -19,6 +19,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import re
 from datetime import datetime, timezone
 from typing import Optional
 
@@ -118,6 +119,16 @@ async def get_display_name(tg_id: int, *, engine: Optional[Engine] = None) -> Op
     except Exception as e:
         logger.warning("get_display_name(%s) failed: %s", tg_id, e)
         return None
+
+
+_CALLABLE = re.compile(r"[A-Za-zА-Яа-яЁё][A-Za-zА-Яа-яЁё-]{1,19}")
+
+
+def call_name(full: Optional[str]) -> str:
+    """What to call a person to their face: the first word only, because the rest of `display_name` is the owner's own
+    note of who it is. "" when it is not a name (an emoji, digits, a nick)."""
+    first = (full or "").split()[:1]
+    return first[0] if first and _CALLABLE.fullmatch(first[0]) else ""
 
 
 def _upsert_grant_sync(engine: Engine, tg_id: int, app: str, role: str, status: str) -> None:

@@ -280,3 +280,24 @@ async def test_telegram_person_reads_the_chat_and_is_quiet_when_there_is_none():
         assert await bot_notify.telegram_person(1) == ("Рыжик Тестовый", "@ryzhik_example")
     with patch.object(bot_notify, "_token_for", return_value="t"), patch.object(bot_notify, "_post", AsyncMock(return_value=None)):
         assert await bot_notify.telegram_person(1) == ("", "")
+
+
+def test_a_visitor_is_called_by_the_first_word_of_the_name_the_owner_wrote(env):
+    as_, _ = env
+    bk._tg_names.clear()
+    asked = AsyncMock(return_value=("Пончик Тестовый", ""))
+    me = lambda *who: as_(*who).get("/api/booking/me").json()["name"]   # noqa: E731
+    with patch("core.auth_grants.get_display_name", AsyncMock(return_value="Рыжик с работы")), patch("core.bot_notify.telegram_person", asked):
+        assert me(FRIEND_TG, "friend") == "Рыжик" and me(OTHER_TG) == "Рыжик"
+        assert me() == "" and me(OWNER_TG, "admin") == ""
+        asked.assert_not_awaited()
+    with patch("core.auth_grants.get_display_name", AsyncMock(return_value=None)), patch("core.bot_notify.telegram_person", asked):
+        assert [me(FRIEND_TG, "friend") for _ in range(3)] == ["Пончик"] * 3
+        assert asked.await_count == 1
+        assert me(OTHER_TG) == ""                       # not one of hers: no name
+    bk._tg_names.clear()
+
+
+def test_what_is_not_a_name_is_not_said():
+    from core.auth_grants import call_name
+    assert [call_name(x) for x in ("🖤", "x_X", "7", "", None, "Анна-Мария Т.")] == ["", "", "", "", "", "Анна-Мария"]
