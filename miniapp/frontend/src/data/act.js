@@ -11,7 +11,9 @@ export async function act(path, body, changes = []) {
   } catch (e) {
     if (e.queued) return {}
     undo.reverse().forEach((back) => back())
-    notify('Не сохранилось', () => act(path, body, changes))
+    if (e.declined) return null                                  // «no» to a question is not a failure
+    if (e.said) notify(e.said)                                   // a refusal with a reason: a retry would get it again
+    else notify('Не сохранилось', () => act(path, body, changes))
     return null
   }
 }

@@ -466,13 +466,13 @@ def test_reschedule_keeps_the_old_time_of_day_and_an_all_day_deadline_stays_all_
     assert snapshot(tid2)["deadline_all_day"] is True
 
 
-def test_reschedule_without_reminder_leaves_the_old_one_if_it_is_still_valid_and_rejects_it_if_not():
+def test_reschedule_without_reminder_takes_the_old_one_along():
+    """ADR-0079: a moved deadline takes the reminder by the same delta."""
     tid = timed_task(deadline=aware(day(4), 15, 0), reminder=aware(day(4), 14, 0))
-    assert resched(tid, {"deadline_date": day(8)}).status_code == 200            # прежнее напоминание не позже нового срока
-    assert snapshot(tid)["reminder"] == aware(day(4), 14, 0)
-    r = resched(tid, {"deadline_date": day(3)})                                  # новый срок раньше прежнего напоминания
-    assert r.status_code == 422 and r.json()["detail"]["code"] == "reminder_after_deadline"
-    assert snapshot(tid)["deadline"] == aware(day(8), 15, 0)                     # ничего не поменялось
+    assert resched(tid, {"deadline_date": day(8)}).status_code == 200
+    assert snapshot(tid)["reminder"] == aware(day(8), 14, 0)
+    r = resched(tid, {"deadline_date": day(3)})
+    assert r.status_code == 200 and r.json()["new"]["reminder"] == when(3, 14, 0)
     assert resched(tid, {"deadline_date": day(3), "reminder": when(3, 9, 0)}).status_code == 200
 
 
@@ -570,14 +570,20 @@ def test_there_is_no_way_to_delete_or_edit_through_the_write_routes():
     assert snapshot(tid)["title"] == "Позвонить маме" and len(rows()) == 1
 
 
-def test_reschedule_reschedules_the_scheduler_like_the_bot(env):
+def test_reschedule_reschedules_the_scheduler_like_the_bot(env, monkeypatch):
+    """The reminder, else the deadline ping (#69), with the task's own duration."""
+    import nexus.handlers.tasks as bot
+    from unittest.mock import AsyncMock
+    remind, ping = AsyncMock(), AsyncMock()
+    monkeypatch.setattr(bot, "_schedule_reminder", remind)
+    monkeypatch.setattr(bot, "_schedule_deadline_check", ping)
     tid = timed_task()
     resched(tid, {"deadline_date": day(5), "deadline_time": "16:00", "reminder": when(5, 15, 0)})
-    kw = env.schedule.await_args.kwargs
-    assert kw["reminder_local"] == when(5, 15, 0) and kw["deadline_local"] == f"{day(5)}T16:00" and kw["duration_min"] == 45
+    assert remind.await_args.args[2] == when(5, 15, 0)
+    ping.assert_not_awaited()
     tid2 = timed_task(reminder=None, title="без напоминания")
     resched(tid2, {"deadline_date": day(6), "deadline_time": "11:00"})
-    assert env.schedule.await_args.kwargs["reminder_local"] is None and env.schedule.await_args.kwargs["deadline_local"] == f"{day(6)}T11:00"
+    assert ping.await_args.args[2] == f"{day(6)}T11:00" and ping.await_args.kwargs["duration_min"] == 45
 
 
 def test_reschedule_limit_30_per_day_and_refusals_do_not_count(monkeypatch):

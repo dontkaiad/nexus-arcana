@@ -159,7 +159,6 @@ KNOWN: set[tuple[str, str]] = {
     ("miniapp/backend/routes/writes.py", "core.repos.pg_memory_repo"),
     ("miniapp/backend/routes/writes.py", "core.repos.pg_nexus_lists_repo"),
     ("miniapp/backend/routes/writes.py", "engine"),
-    ("miniapp/backend/routes/writes.py", "core.repos.pg_tasks_repo"),
     ("nexus/handlers/finance.py", "core.repos.pg_memory_repo"),
     ("nexus/handlers/finance_budget_save.py", "core.repos.pg_cushion_repo"),
     ("nexus/handlers/finance_budget_save.py", "core.repos.pg_debts_repo"),

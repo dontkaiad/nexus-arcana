@@ -335,7 +335,8 @@ def asks_to_clear_date(text: str) -> bool:
     return bool(_CLEAR_DATE.match(text or ""))
 
 
-async def clear_dates(page_type: str, page_id: str) -> str:
+async def clear_dates(page_type: str, page_id: str, *, user_id: str = "", tg_id: int = 0,
+                      chat_id: Optional[int] = None) -> str:
     """Drop the deadline and the reminder of a task or a work. → 'cleared' | 'repeating' | 'missing'."""
     if page_type == "task":
         from core.repos.pg_tasks_repo import PgTasksRepo
@@ -345,8 +346,9 @@ async def clear_dates(page_type: str, page_id: str) -> str:
             return "missing"
         if (item.repeat_time or "").strip() or item.repeat not in ("Нет", "", None):
             return "repeating"
-        await repo.set_props(page_id, {"Дедлайн": {"date": None}, "Напоминание": {"date": None}})
-        return "cleared"
+        from core.deeds import move
+        res = await move(page_id, user_id=user_id, tg_id=tg_id, chat_id=chat_id, deadline="")
+        return "cleared" if res.ok else "missing"
     from arcana.repos.pg_works_repo import PgWorksRepo
     repo = PgWorksRepo()
     item = await repo.find_by_id(page_id)
@@ -477,16 +479,6 @@ async def _apply_task(page_id: str, updates: Dict[str, Any], tz_offset: int = 3)
     """✅ Задачи Nexus → PgTasksRepo.set_props (Notion-format props, PG резолвит)."""
     props: Dict[str, Any] = {}
     applied: Dict[str, Any] = {}
-    if updates.get("deadline"):
-        iso = _coerce_date(str(updates["deadline"]))
-        if iso:
-            props["Дедлайн"] = _p_date(_with_tz_suffix(iso, tz_offset))
-            applied["Дедлайн"] = iso
-    if updates.get("reminder"):
-        iso = _coerce_date(str(updates["reminder"]))
-        if iso:
-            props["Напоминание"] = _p_date(_with_tz_suffix(iso, tz_offset))
-            applied["Напоминание"] = iso
     if updates.get("category"):
         from core.classifier import _TASK_CATS
         matched, similar = resolve_task_category(str(updates["category"]))

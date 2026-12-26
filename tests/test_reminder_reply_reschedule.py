@@ -15,6 +15,10 @@ from datetime import datetime, timedelta, timezone
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from core.repos.pg_tasks_repo import Task
+from deeds_stub import actions_over_bot_repo  # noqa: F401
+
+pytestmark = pytest.mark.usefixtures("actions_over_bot_repo")
 
 
 # ── reverse-lookup плашки ─────────────────────────────────────────────────────
@@ -83,7 +87,6 @@ async def test_reschedule_rejects_past_keeps_pending():
         with patch.object(tasks, "_get_user_tz", AsyncMock(return_value=3)), \
              patch.object(tasks, "ask_claude", AsyncMock(return_value='{"reminder_time": "%s"}' % past)), \
              patch.object(tasks, "_schedule_reminder", AsyncMock()) as sched, \
-             patch.object(tasks, "_update_notion_on_reschedule", AsyncMock()), \
              patch.object(tasks, "react", AsyncMock()):
             await tasks.handle_reschedule_reminder(msg)
 
@@ -111,12 +114,12 @@ async def test_reply_reschedule_future_schedules_and_clears_pending():
         with patch.object(tasks, "_get_user_tz", AsyncMock(return_value=3)), \
              patch.object(tasks, "ask_claude", AsyncMock(return_value='{"reminder_time": "%s"}' % future)), \
              patch.object(tasks, "_schedule_reminder", AsyncMock()) as sched, \
-             patch.object(tasks, "_update_notion_on_reschedule", AsyncMock()) as notion, \
-             patch.object(tasks, "react", AsyncMock()):
+             patch.object(tasks, "react", AsyncMock()), \
+             patch.object(tasks._repo, "retrieve_page", AsyncMock(return_value=Task(id="t2", title="почта"))), \
+             patch.object(tasks._repo, "set_props", AsyncMock()):
             await tasks.handle_reminder_reply_reschedule(msg, "t2", "почта")
 
         sched.assert_awaited_once()
-        notion.assert_awaited_once()
         assert "напомню" in msg.answer.call_args[0][0].lower()
         # pending очищен после успешного переноса
         assert tasks._pending_get(uid) is None

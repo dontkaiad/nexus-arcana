@@ -11,24 +11,9 @@ meeting), **twice** (the same press again), **owner** (is the task checked to be
 
 One implementation: `core/deeds` (`done`, `reopen`, `sitter_advance`, `finish`); described in [TASKS.md](TASKS.md).
 
-## Move the deadline or the reminder
+## Move
 
-| Entry (code) | deadline | reminder | jobs | booking | time of day | owner |
-|---|---|---|---|---|---|---|
-| bot «перенеси дедлайн» (`tasks_edit._move_deadline`) | set | moves by the same delta | set again | **moved, friend told** | as said | by search |
-| answer to «когда напомнить?» (`handle_reschedule_reminder`) | moves by the delta, or forward to the reminder | set | set again | moved with the delta | as said | no |
-| «✏️ reminder» edit (`_apply_edit`, `reminder`) | stays | set | **not set** | no | as said | by search |
-| «перенеси на…» right after creating (`handle_last_task_clarify`) | deadline: set, **nothing else** | reminder: set | only for a reminder | no | as said | last record |
-| reply to the task card (`reply_update` + `core/reply_update._apply_task`) | set | stays unless said | both set, the deadline ping even with a reminder | no | as said | by message |
-| reminder «⏳» snooze (`tasks_reminders` `snooze`) | follows (as the answer above) | set | set | follows | as said | no |
-| quiet move by the scheduler (`tasks_reminders` `move`) | set | set, status «Not started» | by the engine | no | kept | own query |
-| Mini App `/postpone` | **date only, the time is lost** | only if a time is sent | only the reminder | **not moved** | lost | yes |
-| Mini App `/edit` | set | **stays** | only the reminder | **not moved** | kept | yes |
-| MCP reschedule | set | stays (refused if later than the deadline) | set again | refuses a linked task | kept | yes |
-| Zarya moves the booking (`linkage.update_linked_time`) | set | — | not set | is the source | — | by booking |
-
-A reminder in the past: the bot asks again, MCP refuses, the Mini App accepts it.
-A retried `/postpone` with `days` moves the date twice.
+One implementation: `core/deeds.move`, described in [TASKS.md](TASKS.md).
 
 ## Cancel and archive
 

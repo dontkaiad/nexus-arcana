@@ -176,17 +176,3 @@ async def test_route_unknown_task_is_404():
     with pytest.raises(HTTPException) as e:
         await _post("999999999999", cid)
     assert e.value.status_code == 404
-
-
-def test_facade_has_set_cat():
-    import inspect as _i
-    from nexus.repos.tasks_repo import TasksRepo
-    assert _i.signature(TasksRepo.set_cat) == _i.signature(PgTasksRepo.set_cat)
-
-
-@pytest.mark.asyncio
-async def test_facade_writes_through():
-    from nexus.repos.tasks_repo import TasksRepo
-    cid, tid = _mk_cat(), _mk_task()
-    assert await TasksRepo().set_cat(str(tid), cid) is True
-    assert _cat_of(tid) == cid

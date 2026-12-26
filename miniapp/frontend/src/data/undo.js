@@ -17,11 +17,17 @@ async function takeBack(token) {
 }
 
 // a «done» that wrote the expense of the task's note says how much, next to the way back
-const said = (answer) => (answer?.expense
-  ? `Сделано · расход ${Math.round(answer.expense.amount).toLocaleString('ru-RU')} ₽`
-  : 'Сделано')
+// a moved meeting and a move that could not keep the reminder say so
+const said = (answer) => {
+  if (answer?.expense) return `Сделано · расход ${Math.round(answer.expense.amount).toLocaleString('ru-RU')} ₽`
+  const news = [answer?.meeting_moved && (answer.notify_warn || 'встреча перенесена'),
+    answer?.reminder_dropped && 'напоминание сняла: уже в прошлом']
+  return ['Сделано', ...news.filter(Boolean)].join(' · ')
+}
 
-onUndoable((token, answer) => notify(said(answer), () => takeBack(token), { label: 'Отменить', ms: 6000 }))
+onUndoable((token, answer) => (token
+  ? notify(said(answer), () => takeBack(token), { label: 'Отменить', ms: 6000 })
+  : notify(said(answer))))                          // the friend is told already: no way back to offer
 
 // what a screen keeps on its own on top of the server's data is forgotten when an action is taken back;
 // `reset` gets the token of that action

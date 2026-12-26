@@ -12,7 +12,7 @@ from core import memory_secrets
 from core.message_pages import get_message_page
 from core.reply_update import (
     apply_updates,
-    asks_to_clear_date,
+    asks_to_clear_date, _coerce_date,
     clear_dates,
     format_applied,
     reply_head,
@@ -113,10 +113,9 @@ async def handle_reply_update(message: Message, user_id: str = "") -> bool:
 
     try:
         if page_type == "task" and asks_to_clear_date(reply_text):
-            outcome = await clear_dates("task", page_id)
+            outcome = await clear_dates("task", page_id, user_id=user_id, tg_id=message.from_user.id,
+                                        chat_id=message.chat.id)
             if outcome == "cleared":
-                from nexus.handlers.tasks import _remove_task_jobs
-                _remove_task_jobs(page_id)
                 await message.answer("✏️ Убрал дату и напоминание.")
                 await react(message, "✍️")
             else:
@@ -161,34 +160,28 @@ async def handle_reply_update(message: Message, user_id: str = "") -> bool:
             return True
 
         db_id = get_db_id_for_type(page_type)
+        dates: dict = {}
+        if page_type == "task" and (updates.get("deadline") or updates.get("reminder")):
+            from nexus.handlers.tasks import move_task, move_refusal
+            asked = {k: _coerce_date(str(updates.pop(k))) or None for k in ("deadline", "reminder") if updates.get(k)}
+            res = await move_task(page_id, message.from_user.id, chat_id=message.chat.id, tz_offset=tz_offset, **asked)
+            if not res.ok:
+                await message.answer(move_refusal(res))
+                await react(message, "🤔")
+                return True
+            if res.deadline_changed or asked.get("deadline"):
+                dates["Дедлайн"] = res.deadline
+            if res.reminder:
+                if asked.get("reminder") or res.reminder_changed:
+                    dates["Напоминание"] = res.reminder
+            elif res.reminder_dropped:
+                await message.answer("🔕 Напоминание сняла (уже в прошлом)")
         applied = await apply_updates(
             page_id, page_type, db_id, updates,
             user_id=user_id, tz_offset=tz_offset,
-        )
+        ) if updates else {}
+        applied = {**dates, **applied}
         summary = await format_applied(applied)
-
-        # Дедлайн/напоминание в reply — не только колонка в БД, это ещё и
-        # APScheduler job (reminder_{id}/deadline_{id}, см. TASKS.md
-        # "reminder/deadline — projections"). Без перепланирования правка
-        # молча повисает: старый job с прежней датой продолжает жить, а
-        # новая дата никогда не сработает до рестарта бота.
-        if page_type == "task" and ("Дедлайн" in applied or "Напоминание" in applied):
-            try:
-                from nexus.repos.tasks_repo import _repo as _tasks_repo
-                from nexus.handlers.tasks import _schedule_reminder, _schedule_deadline_check
-
-                task = await _tasks_repo.retrieve_page(page_id)
-                title = task.title if task else "Задача"
-                if "Напоминание" in applied:
-                    await _schedule_reminder(
-                        message.chat.id, title, applied["Напоминание"], page_id, tz_offset,
-                    )
-                if "Дедлайн" in applied:
-                    await _schedule_deadline_check(
-                        message.chat.id, title, applied["Дедлайн"], page_id, tz_offset,
-                    )
-            except Exception as e:
-                logger.warning("reply_update: live reschedule failed for %s: %s", page_id, e)
 
         await message.answer(reply_head(applied) + summary)
         await react(message, "✍️")

@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from datetime import timezone
 from typing import Optional
 
 import sqlalchemy as sa
@@ -159,9 +160,9 @@ def _retime_sync(eng, b: Booking) -> None:
     with eng.begin() as conn:
         if b.nexus_task_id and b.user_id:
             from core.repos.tasks_tables import tasks
-            conn.execute(
+            conn.execute(                    # the time itself goes through core/deeds: the reminder follows it
                 tasks.update().where(tasks.c.id == int(b.nexus_task_id), tasks.c.user_id == b.user_id)
-                .values(deadline=b.start_at, duration_min=duration_min)
+                .values(duration_min=duration_min)
             )
         if b.arcana_work_id and b.user_id:
             from arcana.repos.works_tables import works
@@ -203,6 +204,11 @@ async def update_linked_time(b: Booking, *, engine=None) -> None:
         return
     try:
         await asyncio.to_thread(_retime_sync, engine or _engine(), b)
+        if b.nexus_task_id and b.user_id:
+            from core.deeds import move, moving
+            start = b.start_at if b.start_at.tzinfo else b.start_at.replace(tzinfo=timezone.utc)
+            await move(str(b.nexus_task_id), user_id=b.user_id, tg_id=0, tz_offset=0, meeting=moving.MEETING_KEEP,
+                       deadline=start.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M"))
         logger.info("booking #%s retimed linked task/work → %s", b.id, b.start_at)
     except Exception as e:  # noqa: BLE001
         logger.warning("update_linked_time #%s failed: %s", b.id, e)

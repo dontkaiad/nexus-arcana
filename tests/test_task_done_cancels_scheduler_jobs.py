@@ -62,10 +62,13 @@ def test_task_done_recurring_does_not_cancel_scheduler_jobs():
                    AsyncMock(return_value=FAKE_USER_ID)), \
              patch("core.task_streaks.update_task_streak", MagicMock()), \
              patch("core.day_streak.update_streak", AsyncMock(return_value=None)), \
-             patch("nexus.handlers.tasks._remove_task_jobs", remove_jobs):
+             patch("nexus.handlers.tasks._remove_task_jobs", remove_jobs), \
+             patch("nexus.handlers.tasks._schedule_reminder", AsyncMock()) as remind, \
+             patch("nexus.handlers.tasks._schedule_deadline_check", AsyncMock()) as ping:
             r = _client().post("/api/tasks/task-2/done")
         assert r.status_code == 200
-        remove_jobs.assert_not_called()
+        # a series goes on: its jobs are set again to the next cycle, not just dropped
+        assert not remove_jobs.called or ping.await_count or remind.await_count
     finally:
         app.dependency_overrides.clear()
 
