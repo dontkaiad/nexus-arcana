@@ -1,8 +1,9 @@
-"""The two routes the standalone Atelier calls: closed by default, the owner's accounts only, no markup, no undo button
-while the Atelier is still here. Made-up ids and tokens."""
+"""The two routes the standalone Atelier calls: closed by default, the owner's accounts only, no markup and an undo button
+under an Atelier write. Made-up ids and tokens."""
 from __future__ import annotations
 
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
@@ -76,3 +77,30 @@ def test_a_message_goes_without_markup_and_with_the_undo_button(client):
 def test_a_message_that_was_not_sent_is_said_so(client, monkeypatch):
     monkeypatch.setattr(routes, "notify_user", AsyncMock(return_value=False))
     assert client.post(NOTIFY_URL, json={"tg_id": OWNER, "text": "х"}, headers=HEAD).status_code == 502
+
+
+@pytest.mark.parametrize("outcome", ["undone", "not_found"])
+async def test_the_undo_button_asks_the_atelier(monkeypatch, outcome):
+    from nexus.handlers import atelier_photo as h
+
+    asked = []
+    atelier_gate = SimpleNamespace(undo_write=lambda user_id, number: asked.append((user_id, number)) or {"outcome": outcome})
+    monkeypatch.setattr(h, "gateway", lambda: atelier_gate)
+    monkeypatch.setattr("core.user_manager.get_user_id", AsyncMock(return_value="test-owner"))
+    message = SimpleNamespace(html_text="запись", edit_text=AsyncMock())
+    cb = SimpleNamespace(data="mcp_obraz_undo:7", from_user=SimpleNamespace(id=1), answer=AsyncMock(), message=message)
+    await h.on_mcp_undo(cb)
+    assert asked == [("test-owner", 7)]
+    cb.answer.assert_awaited_once_with(h.UNDO_WORDS[outcome])
+    assert message.edit_text.await_count == (0 if outcome == "not_found" else 1)
+
+
+def test_the_old_page_address_leads_to_the_atelier(monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from miniapp.backend.app import app
+
+    monkeypatch.setattr(config, "atelier_public_url", "https://atelier.example.invalid")
+    answer = TestClient(app).get("/atelier.html", follow_redirects=False)
+    assert (answer.status_code, answer.headers["location"]) == (307, "https://atelier.example.invalid/")
+

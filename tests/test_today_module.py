@@ -9,7 +9,7 @@ import pytest
 from fastapi import HTTPException
 
 from core import atelier
-from core.atelier import AtelierRejected
+from core.atelier import AtelierRejected, care_day
 from core.atelier.api import ApiAtelier
 from miniapp.backend.routes import today_modules as route
 from tests._atelier_fake import OWNER, READ, WRITE, FakeAtelier
@@ -104,3 +104,9 @@ async def test_until_the_night_ends_the_care_is_of_the_evening_before(gate, fake
         await route.today_module_act("atelier", route.ActBody(item_id=f"routine-{routine}", step_id="1", action="done",
                                                               day=shown["day"], key="test-key-0001"), 1)
     assert [m[0] for m in fake.marks] == [day.isoformat()]
+
+
+@pytest.mark.parametrize("hour,part", [(3, "evening"), (4, "morning"), (10, "morning"), (11, "day"), (16, "day"),
+                                       (17, "evening"), (23, "evening")])
+def test_which_part_of_the_day_is_open(hour, part):
+    assert care_day.part_of(hour) == part

@@ -64,7 +64,7 @@ PARAMS: dict = {
     "task_id": ["t1"], "entry_id": ["grimoire"], "item_id": ["inv", "list", "it"], "weight_id": ["weight"],
     "booking_id": ["booking"], "token": ["booking_token"], "row_id": ["window", "block", "mt"], "look_id": ["look"], "source_id": ["src"],
     "measurement_id": [], "index": [], "module": [], "group_id": [], "cluster_id": [], "proposal_id": [], "link_id": [],
-    "analog_id": [], "wear_id": [], "routine_id": [], "section": [], "target_id": ["target"], "fragment_id": [], "visit_id": [], "med_id": [],
+    "analog_id": [], "wear_id": [], "routine_id": [], "target_id": ["target"], "fragment_id": [], "visit_id": [], "med_id": [],
 }
 
 
@@ -96,8 +96,6 @@ def _urls(path: str, ids: dict) -> list:
     out = []
     for turn in range(turns):
         def fill(match):
-            if match[1] == "section":
-                return PROFILE_SECTIONS[0]
             if match[1] == "module":
                 return "atelier"
             keys = PARAMS[match[1]]

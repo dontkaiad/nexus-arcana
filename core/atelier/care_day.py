@@ -9,7 +9,7 @@ NIGHT_ENDS_HOUR = 4                                # until then the care is stil
 
 def local_now(tz_offset: int) -> datetime:
     """The owner's wall clock."""
-    return datetime.now(timezone(timedelta(hours=tz_offset)))
+    return datetime.now(timezone.utc) + timedelta(hours=tz_offset)
 
 
 def care_date(local: datetime) -> date:
@@ -19,6 +19,6 @@ def care_date(local: datetime) -> date:
 
 def part_of(hour: int) -> str:
     """The part of the day that is open now; the night counts as the evening before it."""
-    if NIGHT_ENDS_HOUR <= hour < 12:
-        return "morning"
-    return "day" if 12 <= hour < 18 else "evening"
+    if hour < NIGHT_ENDS_HOUR:
+        return "evening"
+    return "morning" if hour < 11 else "day" if hour < 17 else "evening"

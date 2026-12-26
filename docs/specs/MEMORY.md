@@ -624,7 +624,7 @@ the type and the id only. A written fact never changes the budget (`core/budget.
 
 ## A topic that lives in a domain app (ADR-0059, #480): the Atelier
 
-**Contract, version 3.** `core/memory_domains.py`, through `core.atelier.gateway()` (both executors). One topic today:
+**Contract, version 3.** `core/memory_domains.py`, through `core.atelier.gateway()`. One topic today:
 `appearance`. A token narrowed away from «🪞 Внешность» does not reach the domain.
 
 - `bootstrap` adds `domains`: `[{code: "atelier", name, lines}]`, the Atelier's own summary.
