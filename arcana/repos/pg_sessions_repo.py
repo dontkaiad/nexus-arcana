@@ -741,7 +741,7 @@ class PgSessionsRepo:
         """Привязать расклад-просмотр к ритуалу (#84): set ritual_id."""
         return await asyncio.to_thread(self._set_ritual_id_sync, session_id, ritual_id)
 
-    def _get_mode_category_for_client_sync(self, client_id: str):
+    def _get_mode_category_for_client_sync(self, client_id: str, user_id: str):
         """SELECT mode (category_id, category_code) for client — anchor (#174)."""
         cid_int = _resolve_client_id(None, client_id)
         if cid_int is None:
@@ -758,6 +758,7 @@ class PgSessionsRepo:
                     sessions.c.category_id == session_category.c.id,
                 )
                 .where(sessions.c.client_id == cid_int)
+                .where(sessions.c.user_id == require_owner(user_id))
                 .where(sessions.c.category_id.isnot(None))
                 .group_by(sessions.c.category_id, session_category.c.code)
                 .order_by(func.count().desc())
@@ -765,9 +766,9 @@ class PgSessionsRepo:
             ).fetchone()
         return (row[0], row[1]) if row else (None, None)
 
-    async def get_mode_category_for_client(self, client_id: str):
+    async def get_mode_category_for_client(self, client_id: str, user_id: str):
         """Returns (category_id, category_code) tuple (#174)."""
-        return await asyncio.to_thread(self._get_mode_category_for_client_sync, client_id)
+        return await asyncio.to_thread(self._get_mode_category_for_client_sync, client_id, user_id)
 
     def _resolve_category_code_sync(self, code: str) -> Optional[int]:
         with get_engine().connect() as conn:

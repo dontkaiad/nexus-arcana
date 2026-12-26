@@ -62,10 +62,10 @@ async def test_resolve_category_client_anchor_wins():
     repo = _make_repo(anchor=(3, "magical"), resolve_code=1)
     with patch("arcana.handlers.sessions._repo", repo):
         from arcana.handlers.sessions import _resolve_category
-        cat_id, label = await _resolve_category("client-abc", "сфера жизни")
+        cat_id, label = await _resolve_category("client-abc", "сфера жизни", "u1")
     assert cat_id == 3
     assert "Магические" in label
-    repo.get_mode_category_for_client.assert_awaited_once_with("client-abc")
+    repo.get_mode_category_for_client.assert_awaited_once_with("client-abc", "u1")
     repo.resolve_category_code.assert_not_awaited()
 
 
@@ -75,7 +75,7 @@ async def test_resolve_category_haiku_hint_fallback():
     repo = _make_repo(anchor=(None, None), resolve_code=2)
     with patch("arcana.handlers.sessions._repo", repo):
         from arcana.handlers.sessions import _resolve_category
-        cat_id, label = await _resolve_category("client-xyz", "родовое")
+        cat_id, label = await _resolve_category("client-xyz", "родовое", "u1")
     assert cat_id == 2
     assert "Родовой" in label
     repo.resolve_category_code.assert_awaited_once_with("ancestral")
@@ -87,7 +87,7 @@ async def test_resolve_category_no_client_haiku_hint():
     repo = _make_repo(anchor=(None, None), resolve_code=3)
     with patch("arcana.handlers.sessions._repo", repo):
         from arcana.handlers.sessions import _resolve_category
-        cat_id, label = await _resolve_category(None, "магические воздействия")
+        cat_id, label = await _resolve_category(None, "магические воздействия", "u1")
     assert cat_id == 3
     assert "Магические" in label
     repo.get_mode_category_for_client.assert_not_awaited()
@@ -100,9 +100,9 @@ async def test_resolve_category_shape_hint_returns_none():
     repo = _make_repo(anchor=(None, None), resolve_code=None)
     with patch("arcana.handlers.sessions._repo", repo):
         from arcana.handlers.sessions import _resolve_category
-        result_triplet = await _resolve_category(None, "триплет")
-        result_cross = await _resolve_category(None, "🔺 Триплет")
-        result_celtic = await _resolve_category(None, "кельтский крест")
+        result_triplet = await _resolve_category(None, "триплет", "u1")
+        result_cross = await _resolve_category(None, "🔺 Триплет", "u1")
+        result_celtic = await _resolve_category(None, "кельтский крест", "u1")
     assert result_triplet == (None, "")
     assert result_cross == (None, "")
     assert result_celtic == (None, "")
@@ -115,7 +115,7 @@ async def test_resolve_category_no_client_no_hint_returns_none():
     repo = _make_repo(anchor=(None, None), resolve_code=None)
     with patch("arcana.handlers.sessions._repo", repo):
         from arcana.handlers.sessions import _resolve_category
-        result = await _resolve_category(None, None)
+        result = await _resolve_category(None, None, "u1")
     assert result == (None, "")
     repo.get_mode_category_for_client.assert_not_awaited()
     repo.resolve_category_code.assert_not_awaited()
@@ -127,6 +127,6 @@ async def test_resolve_category_substring_hint():
     repo = _make_repo(anchor=(None, None), resolve_code=2)
     with patch("arcana.handlers.sessions._repo", repo):
         from arcana.handlers.sessions import _resolve_category
-        cat_id, label = await _resolve_category(None, "родовой узел")
+        cat_id, label = await _resolve_category(None, "родовой узел", "u1")
     assert cat_id == 2
     assert "Родовой" in label

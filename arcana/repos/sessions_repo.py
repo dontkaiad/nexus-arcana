@@ -181,9 +181,9 @@ class SessionsRepo:
             session_name, client_id, user_id
         )
 
-    async def get_mode_category_for_client(self, client_id: str):
+    async def get_mode_category_for_client(self, client_id: str, user_id: str):
         """Mode (category_id, category_code) for client — deterministic anchor (#174)."""
-        return await _pg_repo().get_mode_category_for_client(client_id)
+        return await _pg_repo().get_mode_category_for_client(client_id, user_id)
 
     async def resolve_category_code(self, code: str) -> Optional[int]:
         """Lookup session_category.id by stable code string (#174)."""

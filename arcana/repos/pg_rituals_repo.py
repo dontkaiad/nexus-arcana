@@ -411,6 +411,7 @@ class PgRitualsRepo:
         stmt = (
             _select_rituals()
             .where(rituals.c.client_id == cid_int)
+            .where(rituals.c.user_id == require_owner(user_id))
             .where(rituals.c.archived == False)  # noqa: E712
             .where(rituals.c.occurred_at.isnot(None))
             .where(rituals.c.occurred_at >= cutoff)
