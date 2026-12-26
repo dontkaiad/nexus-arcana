@@ -367,6 +367,10 @@
   "related_person_id": 4,
   "review_status": 1
  },
+ "core/repos/pg_tasks_repo.py": {
+  "cat_id": 3,
+  "category": 2
+ },
  "core/self_dedup.py": {
   "category": 1,
   "first_mention_date": 2,
@@ -527,11 +531,7 @@
   "is_archived": 1
  },
  "nexus/repos/pg_notes_repo.py": {
-  "is_archived": 11
- },
- "core/repos/pg_tasks_repo.py": {
-  "cat_id": 3,
-  "category": 2
+  "is_archived": 13
  },
  "scripts/assign_memory_subjects.py": {
   "category": 12,

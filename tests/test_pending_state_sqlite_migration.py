@@ -108,10 +108,11 @@ class TestPendingNoteEdit:
         query.from_user.id = uid
         query.message.edit_text = AsyncMock()
 
-        with patch.object(notes._repo, "update_tags", AsyncMock()) as m_update:
+        with patch.object(notes._repo, "update_tags", AsyncMock()) as m_update, \
+             patch("core.user_manager.get_user_id", AsyncMock(return_value="u")):
             await notes.handle_note_callback(query)
 
-        m_update.assert_awaited_once_with("page-3", ["новый", "другой"])
+        m_update.assert_awaited_once_with("page-3", ["новый", "другой"], "u")
         query.message.edit_text.assert_awaited_once()
         assert "истекла" not in query.message.edit_text.await_args.args[0]
 

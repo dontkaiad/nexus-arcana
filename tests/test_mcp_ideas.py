@@ -560,7 +560,7 @@ async def test_ideas_still_show_in_the_list_and_the_search():
 
 
 @pytest.mark.parametrize("touch", [
-    lambda i: pg_notes_repo._update_tags_sync(str(i), ["💡 Идея", "работа"]),
+    lambda i: pg_notes_repo._update_tags_sync(str(i), ["💡 Идея", "работа"], MARK),
     lambda i: _sql("UPDATE notes SET title = title || ' правка', updated_at = now() WHERE id = :i", i=i),
 ])
 def test_an_idea_she_changed_since_is_not_archived(touch):
@@ -569,3 +569,11 @@ def test_an_idea_she_changed_since_is_not_archived(touch):
     r = undo(b["undo_id"])
     assert r.status_code == 409 and r.json()["detail"]["code"] == "changed"
     assert note(b["id"])["is_archived"] is False
+
+
+def test_another_owner_changes_neither_the_tags_nor_the_time():
+    b = add().json()
+    before = dict(note(b["id"]))
+    pg_notes_repo._update_tags_sync(str(b["id"]), ["работа"], OTHER_MARK)
+    assert dict(note(b["id"])) == before
+    assert undo(b["undo_id"]).json()["status"] == "undone"

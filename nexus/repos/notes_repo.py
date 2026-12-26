@@ -31,8 +31,8 @@ class NotesRepo:
     async def find_for_edit(self, hint: str, user_id: str = "") -> Optional[Note]:
         return await self._pg.find_for_edit(hint, user_id)
 
-    async def update_tags(self, note_id: str, tags: List[str]) -> None:
-        await self._pg.update_tags(note_id, tags)
+    async def update_tags(self, note_id: str, tags: List[str], user_id: str) -> None:
+        await self._pg.update_tags(note_id, tags, user_id)
 
     async def archive(self, note_id: str) -> bool:
         return await self._pg.archive(note_id)

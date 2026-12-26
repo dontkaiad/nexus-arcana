@@ -284,10 +284,15 @@ def _find_for_edit_sync(hint: str, user_id: str) -> Optional[Note]:
     return _enrich_notes_sync([row])[0]
 
 
-def _update_tags_sync(note_id: str, tags: List[str]) -> None:
+def _update_tags_sync(note_id: str, tags: List[str], user_id: str) -> None:
+    owner = require_owner(user_id)
     _ensure_lookups()
     nid = int(note_id)
     with get_engine().begin() as conn:
+        # her change of the note: the undo of an assistant's write sees it and leaves the note (#495)
+        if not conn.execute(notes.update().where(notes.c.id == nid, notes.c.user_id == owner)
+                            .values(updated_at=text("now()"))).rowcount:
+            return
         conn.execute(
             delete(note_tag_map).where(note_tag_map.c.note_id == nid)
         )
@@ -296,8 +301,6 @@ def _update_tags_sync(note_id: str, tags: List[str]) -> None:
             conn.execute(
                 note_tag_map.insert().values(note_id=nid, tag_id=tag_id)
             )
-        # her change of the note: the undo of an assistant's write sees it and leaves the note (#495)
-        conn.execute(notes.update().where(notes.c.id == nid).values(updated_at=text("now()")))
 
 
 def _archive_sync(note_id: str) -> bool:
@@ -455,8 +458,8 @@ class PgNotesRepo:
     ) -> Optional[Note]:
         return await asyncio.to_thread(_find_for_edit_sync, hint, user_id)
 
-    async def update_tags(self, note_id: str, tags: List[str]) -> None:
-        await asyncio.to_thread(_update_tags_sync, note_id, tags)
+    async def update_tags(self, note_id: str, tags: List[str], user_id: str) -> None:
+        await asyncio.to_thread(_update_tags_sync, note_id, tags, user_id)
 
     async def archive(self, note_id: str) -> bool:
         return await asyncio.to_thread(_archive_sync, note_id)
