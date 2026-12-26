@@ -203,7 +203,7 @@ class PgCushionRepo:
             self._add_to_balance_sync, user_id, amount, source, note,
         )
 
-    async def list_auto_entries(self, source: str) -> list:
+    async def list_auto_entries_all_owners(self, source: str) -> list:
         """Every automatic row of this source (a key of REVERSALS), all owners, oldest first, with «already reversed»."""
         return await asyncio.to_thread(self._list_auto_all_owners_sync, source)
 

@@ -23,10 +23,10 @@ from core.repos.pg_cushion_repo import _repo as _cushion_repo  # noqa: E402
 
 
 async def run(apply: bool = False, ids: "set[int] | None" = None) -> "list[str]":
-    debits = await _cushion_repo.list_auto_entries("overflow")
+    debits = await _cushion_repo.list_auto_entries_all_owners("overflow")
     if ids is not None:
         debits = [d for d in debits if d.id in ids]
-    credits = await _cushion_repo.list_auto_entries("payday_auto")
+    credits = await _cushion_repo.list_auto_entries_all_owners("payday_auto")
     out = [f"автоматических списаний за перерасход: {len(debits)}"]
     for d in debits:
         out.append(f"#{d.id} {d.created_at:%d.%m.%Y} · {d.amount:+,.0f}₽ · {d.note}{' · уже откачено' if d.reversed else ''}")
