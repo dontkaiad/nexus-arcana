@@ -120,18 +120,13 @@ async def test_no_old_reminder_leaves_deadline_alone():
 
 
 @pytest.mark.asyncio
-async def test_linked_booking_moves_with_deadline_and_friend_is_notified():
-    msg, _, rb, notify, _ = await _postpone(_task(), booking=_booking())
-    rb.assert_awaited_once()
-    bid, start, end = rb.await_args.args
-    assert bid == 5
-    assert start == datetime(2030, 1, 1, 15, tzinfo=timezone.utc)   # 18:00 МСК: на ту же дельту (+1ч)
-    assert end - start == timedelta(hours=2)                        # длина сохранена
-    notify.assert_awaited_once()
-    assert "Кай перенесла встречу" in notify.await_args.args[1]
-    assert notify.await_args.kwargs == {"cancel_kb": True}
-    out = msg.answer.await_args.args[0]
-    assert out == LINE + " · 🗓 Бронь тоже перенесена" and "\n" not in out
+async def test_postponed_reminder_leaves_the_linked_booking_and_deadline():
+    msg, repo, rb, notify, _ = await _postpone(_task(), booking=_booking())
+    rb.assert_not_awaited()
+    notify.assert_not_awaited()
+    props = repo.set_props.await_args.args[1]
+    assert "Дедлайн" not in props and "2030-01-01T17:00" in str(props["Напоминание"])
+    assert "Встреча осталась на своём времени" in msg.answer.await_args.args[0]
 
 
 @pytest.mark.asyncio
@@ -212,14 +207,14 @@ async def test_fired_reminder_postpone_one_hour_shifts_deadline_and_stale_ping_i
 
 
 @pytest.mark.asyncio
-async def test_fired_reminder_postpone_moves_linked_booking_and_notifies_friend():
+async def test_fired_reminder_postpone_leaves_the_linked_booking_too():
     task = _task()
     await _fire(task)
-    msg, _, rb, notify, _ = await _postpone(_after_fire(task), booking=_booking())
-    rb.assert_awaited_once()
-    assert rb.await_args.args[1] == datetime(2030, 1, 1, 15, tzinfo=timezone.utc)   # 18:00 МСК
-    notify.assert_awaited_once()
-    assert msg.answer.await_args.args[0] == LINE + " · 🗓 Бронь тоже перенесена"
+    msg, repo, rb, notify, _ = await _postpone(_after_fire(task), booking=_booking())
+    rb.assert_not_awaited()
+    notify.assert_not_awaited()
+    assert "Дедлайн" not in repo.set_props.await_args.args[1]
+    assert "Встреча осталась на своём времени" in msg.answer.await_args.args[0]
 
 
 @pytest.mark.asyncio

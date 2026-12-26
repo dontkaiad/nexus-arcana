@@ -136,8 +136,13 @@ extracts/normalizes them — a leftover of the Notion-era interface.
   keeps the task's time of day. A moved deadline takes the reminder by the same
   delta unless one is given; if that lands in the past it is not set, and said.
   A given reminder in the past is refused. Postponing a reminder (snooze, the
-  answer to «когда напомнить?», «напомни …») takes the deadline along; editing
-  the reminder field does not. A linked meeting: the bot moves it and tells the
+  answer to «когда напомнить?», a reply to the reminder, «напомни …») takes the
+  deadline along; editing the reminder field does not. A task with a standing
+  meeting (or one that could not be looked up) is the exception: only the
+  reminder moves, the deadline and the meeting stay, nothing goes to the friend,
+  and the answer names the meeting's time and says if the reminder is after it.
+  The meeting moves only when the task itself is moved: a deadline in the bot, a
+  date in the app. A linked meeting: the bot moves it and tells the
   friend; the app asks first (409 `meeting`, resent with `meeting: true`) and
   refuses a taken slot; MCP refuses such a task. Jobs are set again: the
   reminder, else the deadline ping. The scheduler's own moves (quiet hours, an

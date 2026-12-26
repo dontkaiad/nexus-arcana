@@ -700,6 +700,16 @@ def moved_lines(res: deeds.moving.Moved) -> list:
     return lines
 
 
+def meeting_kept_lines(res: deeds.moving.Moved) -> list:
+    """Отложенное напоминание у дела со встречей: встреча на месте."""
+    if res.meeting_unchecked:
+        return ["🗓 Не смогла проверить, есть ли встреча: срок не трогала."]
+    line = f"🗓 Встреча осталась на своём времени: {_say(res.meeting_stays)}."
+    if res.reminder_after_meeting:
+        line += " Напоминание позже её начала."
+    return [line]
+
+
 def move_refusal(res: deeds.moving.Moved) -> str:
     if res.outcome == deeds.moving.PAST_REMINDER:
         return "⏰ Это время уже прошло. Напиши будущее."

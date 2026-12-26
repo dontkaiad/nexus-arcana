@@ -181,16 +181,6 @@ async def test_a_move_with_the_time_zone_elsewhere_keeps_the_wall_time(world):
     assert _dates(tid)[0] == _utc(25, 6)
 
 
-async def test_a_reminder_pushed_past_the_deadline_day_does_not_move_the_meeting(world, meeting):
-    tid = make(deadline=_utc(20, 12))                                 # a booking's task has no reminder
-    with freeze_time(NOW):
-        res = await deeds.move(tid, user_id=MARK, tg_id=TG, tz_offset=3, reminder="2026-12-21T12:00",
-                               drag_deadline=True)
-    assert res.ok and not res.meeting_moved and _dates(tid)[0] == _utc(21, 9)
-    meeting.moved.assert_not_awaited()
-    meeting.told.assert_not_awaited()
-
-
 async def test_a_moved_booking_drops_the_stale_jobs(world):
     tid = make(deadline=_utc(20, 12), reminder=_utc(20, 11))
     with freeze_time(NOW):
@@ -225,3 +215,66 @@ async def test_the_answer_says_whether_the_friend_was_told(sent, tg, warning):
     with patch.object(tm, "_notify_friend_via_zarya", AsyncMock(return_value=sent)):
         said = await tm._meeting_moved(booking, _utc(20, 12), _utc(25, 12))
     assert warning in said and bool(said) is bool(warning)
+
+
+# ── a postponed reminder of a task with a meeting: only the reminder moves ────
+
+async def _postpone_to(tid, when):
+    return await tm._postpone_reminder(TG, tid, TITLE, when, TG, 3)
+
+
+def _untouched(meeting):
+    meeting.moved.assert_not_awaited()
+    meeting.told.assert_not_awaited()
+
+
+async def test_postponing_twice_leaves_the_deadline_and_the_meeting(world, meeting):
+    tid = make(deadline=_utc(20, 12))                                 # 15:00 local; a booking's task has no reminder
+    with freeze_time(NOW):
+        first, said = await _postpone_to(tid, "2026-12-20T13:00")
+        assert first.ok and _dates(tid) == (_utc(20, 12), _utc(20, 10))
+        second, again = await _postpone_to(tid, "2026-12-20T14:00")
+    assert second.ok and _dates(tid) == (_utc(20, 12), _utc(20, 11))
+    assert world.jobs.armed[-1] == ("2026-12-20T14:00", "2026-12-20T15:00")
+    for line in (said, again):
+        assert "Встреча осталась" in line and "в 15:00" in line and "позже её начала" not in line
+    _untouched(meeting)
+
+
+async def test_a_reminder_on_another_day_is_said_to_be_after_the_meeting(world, meeting):
+    tid = make(deadline=_utc(20, 12), reminder=_utc(20, 9))
+    with freeze_time(NOW):
+        res, said = await _postpone_to(tid, "2026-12-21T12:00")
+    assert res.reminder_after_meeting and "позже её начала" in said
+    assert _dates(tid) == (_utc(20, 12), _utc(21, 9))
+    _untouched(meeting)
+
+
+async def test_words_in_reply_to_the_reminder_postpone_the_same_way(world, meeting):
+    tid = make(deadline=_utc(20, 12), reminder=_utc(20, 9))
+    message = _msg()
+    message.text = "завтра в 10"
+    with freeze_time(NOW), patch.object(tm, "react", AsyncMock()), \
+         patch.object(tm, "_get_effective_tz", AsyncMock(return_value=(3, "UTC+3"))):
+        await tm.handle_reminder_reply_reschedule(message, tid, TITLE)
+    assert _dates(tid) == (_utc(20, 12), _utc(18, 7))
+    assert "Встреча осталась" in message.answer.await_args.args[0]
+    _untouched(meeting)
+
+
+async def test_a_failed_meeting_lookup_counts_as_a_meeting(world, meeting):
+    tid = make(deadline=_utc(20, 12), reminder=_utc(20, 9))
+    with freeze_time(NOW), patch.object(moving, "_meeting", AsyncMock(side_effect=RuntimeError)):
+        res, said = await _postpone_to(tid, "2026-12-21T12:00")
+    assert res.meeting_unchecked and "Не смогла проверить" in said
+    assert _dates(tid) == (_utc(20, 12), _utc(21, 9))
+    _untouched(meeting)
+
+
+@pytest.mark.parametrize("when,deadline", [("2026-12-20T13:00", _utc(20, 13)), ("2026-12-21T12:00", _utc(21, 14))])
+async def test_without_a_meeting_the_deadline_goes_along(world, when, deadline):
+    tid = make(deadline=_utc(20, 12), reminder=_utc(20, 9))
+    with freeze_time(NOW), patch.object(ports, "meeting_moved", AsyncMock()) as told:
+        res, _ = await _postpone_to(tid, when)
+    assert res.ok and _dates(tid)[0] == _utc(20, 12) + (_dates(tid)[1] - _utc(20, 9))
+    told.assert_not_awaited()

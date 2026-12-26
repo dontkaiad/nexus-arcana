@@ -416,10 +416,14 @@ def _reminder_shift_line(res, title: str) -> str:
 
 async def _postpone_reminder(chat_id: int, task_id: str, title: str, new_reminder: str, tg_id: int,
                              tz_offset: int, page=None):
-    """Отложить напоминание: дедлайн (и встреча) едут за ним. → (результат, строка про сдвиг дедлайна или "")."""
+    """Отложить напоминание. Без встречи дедлайн едет за ним; у дела со встречей двигается только напоминание.
+    → (результат, ответ, когда сказать есть что сверх «напомню», иначе "")."""
     fired = await tasks._fired_reminder_wall(task_id, page, tz_offset)
     res = await tasks.move_task(task_id, tg_id, chat_id=chat_id, tz_offset=tz_offset, reminder=new_reminder,
                                 drag_deadline=True, fired_wall=fired)
+    if res.ok and (res.meeting_stays or res.meeting_unchecked):
+        return res, "\n".join([f"✅ {_html_escape(title, quote=False)}: напомню {tasks._say(res.reminder)}",
+                               *tasks.meeting_kept_lines(res)])
     if not res.ok or not res.deadline_changed:
         return res, ""
     try:
