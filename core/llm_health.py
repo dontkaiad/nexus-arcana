@@ -2,7 +2,7 @@
 
 Раньше при нулевом балансе API бот просто молчал (ask_claude глушит APIError и возвращает ""). Теперь:
   • ошибка billing («credit balance is too low») или auth (401/403) помечает ИИ недоступным (до первого успешного вызова);
-  • владельцу — Telegram-уведомление на ВСЕ его аккаунты (allowed_ids), не чаще раза в 6 часов (метка в SQLite
+  • владельцу — Telegram-уведомление в его чат (core.owner_chat), не чаще раза в 6 часов (метка в SQLite
     pending_kv, переживает рестарт);
   • пользователю — «🧠 ИИ временно недоступен, работают кнопки и Mini App» (core.middleware.LlmNoticeMiddleware):
     флаг обновления ставится в contextvar, middleware проверяет его после обработчика.
@@ -103,8 +103,9 @@ def should_alert(now: Optional[float] = None) -> bool:
 async def _send_alert(kind: str) -> None:
     from core.bot_notify import notify_user
     from core.config import config
+    from core.owner_chat import owner_chats
     text = _alert_text(kind)
-    for tg_id in config.allowed_ids:                 # все аккаунты владельца (см. память: два tg_id на один user_id)
+    for tg_id in await owner_chats(config.allowed_ids):
         await notify_user(tg_id, text, bot="nexus")
     # и в топик Nexus лог-группы по шаблону (то же событие, тот же дроссель раз в 6 ч); без текста запроса
     try:

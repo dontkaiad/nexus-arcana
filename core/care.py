@@ -241,6 +241,7 @@ async def send_overdue_alerts(now: Optional[datetime] = None) -> int:
     from core.bot_notify import notify_user
     from core.config import config
     from core.location import get_user_tz
+    from core.owner_chat import owner_chats
     from core.user_manager import get_user_id
 
     todo = await asyncio.to_thread(overdue_to_alert, now)
@@ -248,7 +249,7 @@ async def send_overdue_alerts(now: Optional[datetime] = None) -> int:
     for item in todo:
         if not await asyncio.to_thread(mark_alerted, item["task_id"], item["cycle_due"]):
             continue
-        for tg in config.allowed_ids:
+        for tg in await owner_chats(config.allowed_ids):
             try:
                 if (await get_user_id(tg)) != item["user_id"]:
                     continue

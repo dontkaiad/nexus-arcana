@@ -19,6 +19,7 @@ import httpx
 
 from core import pending_kv
 from core.config import config
+from core.owner_chat import owner_chat
 
 logger = logging.getLogger("bot_notify")
 
@@ -125,6 +126,7 @@ async def notify_user(tg_id: int, text: str, bot: str = "nexus", reply_markup: O
     """
     if not text:
         return True
+    tg_id = await owner_chat(tg_id)
     token = _token_for(bot)
     if not token:
         logger.warning("notify_user: no token for bot=%s", bot)

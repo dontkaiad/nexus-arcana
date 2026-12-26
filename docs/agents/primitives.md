@@ -43,3 +43,8 @@ Arcana-only primitives (client from text, preview flow, intent dialogs): [arcana
 
 - ❌ Pending state in a memory dict → lost on restart.
 - ❌ A database write BEFORE the confirmation of a preview flow.
+
+## Who a bot writes to
+
+A message a bot sends on its own takes its recipients from `core.owner_chat.owner_chats` (`OWNER_NOTIFY_TG_ID`); a reply
+goes to the chat that wrote. Friends and clients are untouched. A test fails on a new send that skips the rule.

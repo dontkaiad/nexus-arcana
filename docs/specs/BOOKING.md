@@ -187,8 +187,8 @@ file for the full route table):
 - **Public read**: `GET /booking/public`, `/booking/slots`, `/booking/calendar`,
   `/booking/tip`, `/booking/me`, `/booking/request/{token}`, `/feed/{token}.ics`.
 - **Booking**: `POST /booking/book` (owner gets a Zarya DM in addition to the
-  log-topic post — `notify_user(..., bot="zarya")` to every `config.allowed_ids`
-  entry, #238). Field lengths are capped in `BookBody`; `meeting_type_id` must be an
+  log-topic post — `notify_user(..., bot="zarya")` to the owner's chats,
+  `core.owner_chat.owner_chats`, #238, #633). Field lengths are capped in `BookBody`; `meeting_type_id` must be an
   active kind of the same context; without a session a name and a way to answer are
   required, and requests plus moves are limited per address per day (`ANON_PER_DAY`,
   in memory).

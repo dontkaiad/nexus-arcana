@@ -224,6 +224,8 @@ class AppConfig:
     log_thread_kaimcp: str = ""            # топик лог-группы для действий Claude (создал / перенёс задачу); пусто → топик Nexus
     # Пуши «у кого сегодня ДР» (core.birthdays): ОДИН получатель — личный tg_id Кай, без fan-out. Пусто → пуши выключены.
     birthday_push_tg_id: int = 0
+    # Where the bots write to the owner on their own (core.owner_chat). Empty: every account, as before (#633).
+    owner_notify_tg_id: int = 0
     # Свободный текст о Кай для Zarya-промпта (#228). НИКОГДА не хардкодить
     # реальные факты в коде — репо публичный. Живёт только в .env на сервере,
     # правится напрямую там; пусто → Заря просто без доп. контекста о Кай.
@@ -289,6 +291,7 @@ def load_config() -> AppConfig:
         log_thread_kaimcp    = _optional("TG_LOG_THREAD_KAIMCP"),
         care_period_owner_tg_id = _int_or_zero(_optional("CARE_PERIOD_OWNER_TG_ID")),
         birthday_push_tg_id  = _int_or_zero(_optional("BIRTHDAY_PUSH_TG_ID")),
+        owner_notify_tg_id   = _int_or_zero(_optional("OWNER_NOTIFY_TG_ID")),
         booking_bot_token    = _optional("BOOKING_BOT_TOKEN"),
         booking_api_base     = _optional("BOOKING_API_BASE", "http://nexus-bot:8000"),
         zarya_kai_context    = _optional("ZARYA_KAI_CONTEXT"),
