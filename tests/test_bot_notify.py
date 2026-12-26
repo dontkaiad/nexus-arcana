@@ -6,6 +6,8 @@ notify_user всюду
 """
 from __future__ import annotations
 
+from deeds_stub import cancel_stub
+
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -144,8 +146,7 @@ def test_task_cancel_is_silent(client):
     with patch("miniapp.backend.routes.writes.notify_user", notify), \
          patch("miniapp.backend.routes.writes._tasks_pg_repo.retrieve_page",
                AsyncMock(return_value=task)), \
-         patch("miniapp.backend.routes.writes._tasks_pg_repo.set_status",
-               AsyncMock(return_value=True)), \
+         cancel_stub(), \
          patch("miniapp.backend.routes.writes.get_user_id",
                AsyncMock(return_value=FAKE_USER_ID)):
         r = client.post("/api/tasks/task-9/cancel")

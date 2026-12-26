@@ -107,7 +107,8 @@ async def confirm_delete(call: CallbackQuery) -> None:
         await call.answer()
         return
 
-    deleted = await archive_records(domain, ids)
+    from core.user_manager import get_user_id
+    deleted = await archive_records(domain, ids, await get_user_id(uid) or "")
     back = None
     if domain == "rituals" and deleted:
         pending_kv.save(uid, _UNDO, {"ids": ids}, ttl=_UNDO_TTL)

@@ -104,18 +104,14 @@ async def confirm_delete(call: CallbackQuery) -> None:
         await call.answer()
         return
 
-    deleted = await archive_records(domain, ids)
+    from core.user_manager import get_user_id
+    meetings_left: list = []
+    deleted = await archive_records(domain, ids, await get_user_id(uid) or "", meetings_left)
 
-    # tasks: снять scheduler-джобы напоминаний/дедлайнов
-    if domain == "tasks":
-        try:
-            from nexus.handlers.tasks import _remove_task_jobs
-            for tid in ids:
-                _remove_task_jobs(tid)
-        except Exception as e:
-            logger.warning("delete: remove task jobs failed: %s", e)
-
-    await call.message.edit_text(f"✅ Удалено (в архив): {deleted}")
+    text = f"✅ Удалено (в архив): {deleted}"
+    if meetings_left:                                  # кнопок тут нет: встреча остаётся
+        text += "\n🗓 Встречи остались: " + ", ".join(meetings_left)
+    await call.message.edit_text(text)
     await call.answer()
 
 

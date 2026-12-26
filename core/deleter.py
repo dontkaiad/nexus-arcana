@@ -147,11 +147,13 @@ def format_record(rec: dict) -> str:
 
 # ── DELETION: per-domain soft-archive dispatch ────────────────────────────────
 
-async def _archive_one(domain: str, rec_id: str) -> bool:
+async def _archive_one(domain: str, rec_id: str, user_id: str = "", left: Optional[list] = None) -> bool:
     if domain == "tasks":
-        from core.repos.pg_tasks_repo import PgTasksRepo
-        await PgTasksRepo().set_archived(rec_id)  # returns None; status→archived
-        return True
+        from core import deeds
+        res = await deeds.cancel(rec_id, user_id=user_id, source="delete")     # no buttons here: a meeting stays
+        if res.meeting_stays and left is not None:
+            left.append(res.title)
+        return res.ok or res.outcome == deeds.ALREADY
     if domain == "notes":
         from nexus.repos.pg_notes_repo import PgNotesRepo
         return bool(await PgNotesRepo().archive(rec_id))
@@ -167,14 +169,15 @@ async def _archive_one(domain: str, rec_id: str) -> bool:
     return False
 
 
-async def archive_records(domain: str, ids: List[str]) -> int:
+async def archive_records(domain: str, ids: List[str], user_id: str = "",
+                          meetings_left: Optional[list] = None) -> int:
     """Soft-archive each id for a domain. Returns count archived."""
     if domain not in SUPPORTED_DOMAINS:
         return 0
     deleted = 0
     for rec_id in ids:
         try:
-            if await _archive_one(domain, rec_id):
+            if await _archive_one(domain, rec_id, user_id, meetings_left):
                 deleted += 1
         except Exception as e:
             logger.error("archive_records(%s, %s): %s", domain, rec_id, e)

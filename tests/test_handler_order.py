@@ -126,6 +126,8 @@ EXPECTED = """
 1 callback_query task_noremind
 1 callback_query task_edit
 1 callback_query task_undo
+1 callback_query task_drop_yes
+1 callback_query task_drop_no
 1 callback_query task_cancel
 1 callback_query task_ok_cb
 1 callback_query task_complete

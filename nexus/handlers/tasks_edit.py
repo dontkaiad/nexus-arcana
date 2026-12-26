@@ -258,6 +258,10 @@ async def _apply_edit(
                 await message.answer(_tasks.done_text(res, page.title or label))
                 await _tasks.say_expense(message, res)
                 return
+            if real_status == "Archived":
+                _, text, kb = await _tasks.drop_task(page_id, _uid_e)
+                await message.answer(text, reply_markup=kb)
+                return
             if real_status == "Not started" and page.status == "Done":
                 res = await deeds.reopen(page_id, user_id=await _tasks.get_user_id(_uid_e) or "", tg_id=_uid_e,
                                          chat_id=message.chat.id, tz_offset=await _tasks._get_user_tz(_uid_e))

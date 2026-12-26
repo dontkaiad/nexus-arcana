@@ -90,7 +90,7 @@ class ArcanaReminderAdapter(ReminderAdapter):
             reminder=wall_to_aware(reminder_wall, int(tz_offset)) if reminder_wall else None,
         )
 
-    async def archive(self, item_id: str) -> dict:
+    async def archive(self, item_id: str, *, tg_id: int = 0) -> dict:
         """Убрать работу. Запись к ней не трогает (про неё спрашивают отдельно). → чем вернуть."""
         before = await _repo().snapshot(item_id)
         await _repo().set_status(item_id, "archived")
@@ -99,7 +99,7 @@ class ArcanaReminderAdapter(ReminderAdapter):
             raise RuntimeError("work not found")
         return {"row": {k: v for k, v in before.items() if after.get(k) != v}}
 
-    async def unarchive(self, item_id: str, undo: dict) -> None:
+    async def unarchive(self, item_id: str, undo: dict, *, tg_id: int = 0) -> None:
         await _repo().restore(item_id, undo["row"])
 
     async def booking_ahead(self, item_id: str) -> bool:

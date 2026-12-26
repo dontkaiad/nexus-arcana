@@ -423,11 +423,27 @@ _CANCEL_STOP_WORDS = {
 }
 
 
-async def _cancel_linked_booking(task_id: str) -> str:
-    """Задача отменена → слинкованная бронь cancelled_by_owner + DM другу от
-    Зари. Возвращает хвост для ответа Кай ('' если брони нет). Не бросает."""
-    from core.booking.owner_cancel import cancel_linked
-    return await cancel_linked(nexus_task_id=task_id, notify=_tasks._notify_friend_via_zarya) or ""
+async def drop_task(task_id: str, tg_id: int, *, meeting: str = "ask"):
+    """Отменить дело из чата. → (результат, что ответить, кнопки вопроса про встречу или None)."""
+    res = await _tasks.deeds.cancel(task_id, user_id=await _tasks.get_user_id(tg_id) or "", tg_id=tg_id,
+                                    source="bot", meeting=meeting, notify=_tasks._notify_friend_via_zarya)
+    title = _html_escape(res.title, quote=False)
+    if res.ok:
+        extra = res.meeting_note
+        if res.meeting_stays:
+            extra += f"\n🗓 Встреча осталась: {_tasks._say(res.meeting_stays)}."
+        return res, f"🗑️ Задача «{title}» отменена{extra}", None
+    if res.outcome == "ask_meeting":
+        kb = InlineKeyboardMarkup(inline_keyboard=[[
+            InlineKeyboardButton(text="Да, отменить и встречу", callback_data=f"task_drop_yes_{task_id}"),
+            InlineKeyboardButton(text="Нет", callback_data="task_drop_no"),
+        ]])
+        return res, f"🗓 У задачи «{title}» есть встреча. Отменить и встречу? Друг получит сообщение.", kb
+    return res, {
+        _tasks.deeds.NOT_FOUND: "🔍 Не нашёл задачу.",
+        _tasks.deeds.ALREADY: f"Задача «{title}» уже отменена.",
+        "meeting_failed": "⚠️ Не получилось отменить запись, задачу оставил.",
+    }.get(res.outcome, "⚠️ Ошибка при отмене задачи."), None
 
 
 async def handle_task_cancel(message: Message, task_hint: str, user_id: str = "") -> None:
@@ -476,22 +492,8 @@ async def handle_task_cancel(message: Message, task_hint: str, user_id: str = ""
 
     _, title, task_id = scored[0]
 
-    try:
-        await _repo.set_archived(task_id)
-        await delete_task_reminder(task_id)
-        # Удаляем scheduler jobs
-        if _tasks._scheduler:
-            for prefix in ("reminder_", "deadline_"):
-                try:
-                    _tasks._scheduler.remove_job(f"{prefix}{task_id}")
-                    logger.info("Cancelled %s job: %s%s", prefix.rstrip("_"), prefix, task_id)
-                except Exception:
-                    pass
-        extra = await _cancel_linked_booking(task_id)
-        await message.answer(f"🗑️ Задача «{title}» отменена{extra}")
-    except Exception as e:
-        logger.error("handle_task_cancel error: %s", e)
-        await message.answer("⚠️ Ошибка при отмене задачи.")
+    _, text, kb = await drop_task(task_id, message.from_user.id)
+    await message.answer(text, reply_markup=kb)
 
 
 async def handle_task_done(message: Message, task_hint: str, user_id: str = "") -> None:

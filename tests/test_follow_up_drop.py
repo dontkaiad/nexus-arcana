@@ -110,7 +110,8 @@ async def bot(request):
     friend = AsyncMock(return_value=True)
     with patch.object(nexus_tasks, "_notify_friend_via_zarya", friend), \
          patch("core.booking.owner_cancel.notify_friend", friend), \
-         patch.object(nexus_tasks, "delete_task_reminder", AsyncMock()):
+         patch.object(nexus_tasks, "delete_task_reminder", AsyncMock()), \
+         patch.object(nexus_tasks, "get_user_id", AsyncMock(return_value=OWNER_ID)):
         yield SimpleNamespace(flow=flow, chat=chat, jobs=jobs, id=str(item_id), now=now, book=book, press=press,
                               record=record, booking=status_of_booking, friend=friend)
     for booking_id in made:

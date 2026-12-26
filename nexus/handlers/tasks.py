@@ -672,8 +672,8 @@ async def _meeting_moved(booking, old_start, new_start) -> str:
         return ""
     who = booking.requester_name or "друга"
     if sent is None:                                      # no telegram of theirs: there is nowhere to write
-        return f"⚠️ сообщение не отправляла, написать некуда: предупреди {who}"
-    return f"⚠️ не смогла уведомить {who}"
+        return f"⚠️ сообщение не отправил: написать некуда: предупреди {who}"
+    return f"⚠️ не смог уведомить {who}"
 
 
 async def move_task(task_id: str, uid: int, *, chat_id: int, tz_offset: int, **what) -> deeds.moving.Moved:
@@ -703,7 +703,7 @@ def moved_lines(res: deeds.moving.Moved) -> list:
 def meeting_kept_lines(res: deeds.moving.Moved) -> list:
     """Отложенное напоминание у дела со встречей: встреча на месте."""
     if res.meeting_unchecked:
-        return ["🗓 Не смогла проверить, есть ли встреча: срок не трогала."]
+        return ["🗓 Не смог проверить, есть ли встреча: срок не трогал."]
     line = f"🗓 Встреча осталась на своём времени: {_say(res.meeting_stays)}."
     if res.reminder_after_meeting:
         line += " Напоминание позже её начала."
@@ -792,6 +792,7 @@ from nexus.handlers.tasks_done import (  # noqa: E402,F401
     _hint_words,
     _task_score,
     create_task_from_text,
+    drop_task,
     find_task_matches_for_finance,
     handle_task_cancel,
     handle_task_done,

@@ -24,7 +24,7 @@ from core.date_extract import to_local_wall
 from core.props import _title, _select, _status, _number, _date, _relation
 from core.repos.finance_repo import FinanceRepo
 from core.user_manager import get_user_id
-from core.bot_notify import notify_user, clear_task_reminder
+from core.bot_notify import notify_user
 
 from arcana.repos.pg_rituals_repo import PgRitualsRepo as _PgRitualsRepoClass
 _rituals_pg_repo = _PgRitualsRepoClass()
@@ -129,24 +129,6 @@ async def _reschedule_task_reminder(
         logger.warning("live reminder reschedule failed for %s: %s", (task_id or "?")[:8], e)
 
 
-def _cancel_task_jobs(task_id: str) -> None:
-    """Снять APScheduler jobs (reminder_/deadline_) задачи в общем процессе.
-
-    Зеркалит то, что делает бот в task_complete/handle_task_cancel
-    (nexus/handlers/tasks.py) — Mini App раньше этого не делала, из-за чего
-    задача, закрытая ДО срабатывания напоминания/дедлайна, всё равно потом
-    пинговала (#73 закрыл только уже-отправленную плашку в чате, сам job
-    оставался живым). Per TASKS.md: reminder/deadline — projections, job
-    disposable — можно смело снимать, при рестарте пересоберётся из колонок
-    если что. Никогда не бросает.
-    """
-    try:
-        from nexus.handlers.tasks import _remove_task_jobs
-        _remove_task_jobs(task_id)
-    except Exception as e:
-        logger.warning("cancel scheduler jobs failed for %s: %s", (task_id or "?")[:8], e)
-
-
 # ═══════════════════════════════════════════════════════════════
 # TASKS
 # ═══════════════════════════════════════════════════════════════
@@ -229,13 +211,13 @@ async def _move(task_id: str, tg_id: int, user_id: str, tz_offset: int, *, meeti
         raise HTTPException(status_code=500, detail="failed to move the task")
     if res.outcome == moving.PAST_REMINDER:
         raise HTTPException(status_code=400, detail={"code": "past_reminder",
-                                                     "message": "Это время напоминания уже прошло, ничего не поменяла"})
+                                                     "message": "Это время напоминания уже прошло, ничего не поменял"})
     if res.outcome == moving.ASK_MEETING:
         raise HTTPException(status_code=409, detail={"code": "meeting",
                                                      "message": "Перенести и встречу? Друг получит сообщение"})
     if res.outcome == moving.SLOT_TAKEN:
         raise HTTPException(status_code=409, detail={"code": "slot_taken",
-                                                     "message": "Это время занято другой записью, ничего не поменяла"})
+                                                     "message": "Это время занято другой записью, ничего не поменял"})
     if not res.ok:
         raise HTTPException(status_code=404 if res.outcome == "not_found" else 409, detail=res.outcome)
     return res
@@ -295,22 +277,32 @@ async def _task_postpone(task_id: str, body: "PostponeBody", tg_id: int) -> dict
             "reminder": f"{res.reminder}:00{sign}{abs(tz_offset):02d}:00" if reminder else None, **_move_news(res)}
 
 
+class TaskCancelBody(BaseModel):
+    meeting: bool = False      # «да» to «Отменить и встречу?»
+
+
 @router.post("/tasks/{task_id}/cancel")
 @undoable("task")
 async def task_cancel(
     task_id: str,
+    body: Optional[TaskCancelBody] = None,
     tg_id: int = Depends(current_user_id),
 ) -> dict[str, Any]:
     user_id = (await get_user_id(tg_id)) or ""
     await _load_owned_task(task_id, user_id)
-    ok = await _tasks_pg_repo.set_status(task_id, "Archived")
-    if not ok:
+    res = await deeds.cancel(task_id, user_id=user_id, tg_id=tg_id, source="miniapp",
+                             meeting="cancel" if body and body.meeting else "ask")
+    if res.outcome == "ask_meeting":
+        raise HTTPException(status_code=409, detail={"code": "meeting",
+                                                     "message": "Отменить и встречу? Друг получит сообщение"})
+    if res.outcome == deeds.ALREADY:
+        return {"ok": True}
+    if not res.ok:
         raise HTTPException(status_code=500, detail="failed to cancel")
-    # Отменённая задача не должна пинговать напоминанием/дедлайном позже
-    # (симметрично боту, см. handle_task_cancel).
-    await clear_task_reminder(task_id, bot="nexus")
-    _cancel_task_jobs(task_id)
-    return {"ok": True}
+    if not res.meeting_cancelled:
+        return {"ok": True}
+    return {"ok": True, "meeting_cancelled": True,
+            "notify_warn": res.meeting_note.split("\n⚠️ ")[1] if "\n⚠️ " in res.meeting_note else ""}
 
 
 class TaskCreateBody(BaseModel):

@@ -14,6 +14,8 @@ import pytest
 import sqlalchemy as sa
 from sqlalchemy.pool import StaticPool
 
+from deeds_stub import cancel_on
+
 from core.booking.linkage import (
     complete_linked_booking, link_block, link_booking, unlink_block, unlink_booking, update_linked_time,
     update_linked_title,
@@ -141,7 +143,8 @@ async def test_link_is_idempotent():
 async def test_unlink_archives_task():
     eng = _engine()
     b = await link_booking(await _booking(eng, "friends"), engine=eng)
-    await unlink_booking(b, engine=eng)
+    with cancel_on(eng):
+        await unlink_booking(b, engine=eng)
     with eng.connect() as c:
         sid = c.execute(sa.text("SELECT status_id FROM tasks WHERE id = :i"),
                         {"i": int(b.nexus_task_id)}).scalar()
@@ -310,11 +313,15 @@ async def test_booking_writes_do_not_touch_a_task_of_another_owner():
     b = await link_booking(await _booking(eng, "friends"), engine=eng)
     foreign = dataclasses.replace(b, user_id="u2", start_at=START + timedelta(days=3), note="другое")
     before = _rows(eng)
-    await unlink_booking(foreign, engine=eng)
+    with cancel_on(eng):
+        await unlink_booking(foreign, engine=eng)
     await update_linked_time(foreign, engine=eng)
     await update_linked_title(foreign, engine=eng)
-    await unlink_block(b.nexus_task_id, "u2", engine=eng)
-    await unlink_block(b.nexus_task_id, "", engine=eng)
+    with cancel_on(eng):
+        await unlink_block(b.nexus_task_id, "u2", engine=eng)
+    with cancel_on(eng):
+        await unlink_block(b.nexus_task_id, "", engine=eng)
     assert _rows(eng) == before
-    await unlink_block(b.nexus_task_id, "u1", engine=eng)
+    with cancel_on(eng):
+        await unlink_block(b.nexus_task_id, "u1", engine=eng)
     assert _rows(eng)[0].code == "Archived"

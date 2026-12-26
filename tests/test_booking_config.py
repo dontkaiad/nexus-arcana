@@ -8,6 +8,8 @@ import pytest
 import sqlalchemy as sa
 from sqlalchemy.pool import StaticPool
 
+from deeds_stub import cancel_on
+
 from core.booking import repo
 
 UTC = timezone.utc
@@ -111,10 +113,11 @@ async def test_block_edit_updates_fields_and_relinks_task():
     assert old_task_id
 
     new_s = datetime(2026, 10, 10, tzinfo=UTC)
-    updated = await repo.edit_block(
-        b["id"], "u1", start_at=new_s, end_at=new_s + timedelta(days=2),
-        reason="возвращение из отпуска", engine=eng,
-    )
+    with cancel_on(eng):
+        updated = await repo.edit_block(
+            b["id"], "u1", start_at=new_s, end_at=new_s + timedelta(days=2),
+            reason="возвращение из отпуска", engine=eng,
+        )
     assert updated["reason"] == "возвращение из отпуска"
     assert updated["nexus_task_id"] and updated["nexus_task_id"] != old_task_id
 
@@ -152,7 +155,8 @@ async def test_block_links_nexus_task_visible_in_day():
     assert "возвращение из отпуска" in row[0]
     assert row[1] == 24 * 60  # ровно сутки
 
-    await repo.del_block(b["id"], "u1", engine=eng)
+    with cancel_on(eng):
+        await repo.del_block(b["id"], "u1", engine=eng)
     with eng.connect() as conn:
         archived = conn.execute(sa.text(
             "SELECT s.code FROM tasks t JOIN task_status s ON s.id = t.status_id WHERE t.id = :id"

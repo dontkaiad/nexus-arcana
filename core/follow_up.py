@@ -467,7 +467,7 @@ async def _press(flow, *, act: str, item_id: str, tg_id: int, chat_id: int, tz_o
     if thread["phase"] == "dropped":
         if act != "back":
             return "Уже убрано"
-        return await _undrop(flow, thread, at)
+        return await _undrop(flow, thread, at, tg_id)
     if act in ("no", "wip"):                             # «в процессе» — статус уже стоит, вопрос тот же: когда
         await _set_entry(flow, thread, "menu")
         return "Когда напомнить?"
@@ -482,9 +482,9 @@ async def _press(flow, *, act: str, item_id: str, tg_id: int, chat_id: int, tz_o
         if await ad.booking_ahead(item_id):
             await _set_entry(flow, thread, "confirm")
             return "Сначала вопрос"
-        return await _drop(flow, thread, at)
+        return await _drop(flow, thread, at, tg_id)
     if act == "tell":
-        return await _drop(flow, thread, at, tell=True)
+        return await _drop(flow, thread, at, tg_id, tell=True)
     if act == "keep":                                    # ничего не меняем: ни дело, ни запись
         await _set_entry(flow, thread, thread["phase"] if thread["phase"] in ("asked", "question") else "open",
                          "Запись оставлена.")
@@ -537,7 +537,7 @@ async def _press(flow, *, act: str, item_id: str, tg_id: int, chat_id: int, tz_o
     return ""
 
 
-async def _drop(flow, thread: dict, at: datetime, tell: bool = False) -> str:
+async def _drop(flow, thread: dict, at: datetime, tg_id: int, tell: bool = False) -> str:
     """Убрать дело, оставив под тем же сообщением «Вернуть» до конца дня."""
     name, ad = flow.adapter.name, flow.adapter
     title = html.escape(thread["title"], quote=False)
@@ -546,7 +546,7 @@ async def _drop(flow, thread: dict, at: datetime, tell: bool = False) -> str:
         await _set_entry(flow, thread, "confirm", "Не получилось отменить запись.")
         return "Не получилось отменить запись"
     flow.remove_jobs(thread["id"])
-    undo = await ad.archive(thread["id"])
+    undo = await ad.archive(thread["id"], tg_id=tg_id)
     line = f"🗑 {title} — не буду делать" + (f"\n{note}" if note else "")
     prev = {k: v for k, v in thread.items() if k not in ("prev", "undo", "line", "dropped", "told")}
     thread.update(phase="dropped", prev=prev, undo=undo, line=line, dropped=at.strftime("%Y-%m-%d"), told=bool(note))
@@ -556,7 +556,7 @@ async def _drop(flow, thread: dict, at: datetime, tell: bool = False) -> str:
     return ad.said("Убрал", "Убрала")
 
 
-async def _undrop(flow, thread: dict, at: datetime) -> str:
+async def _undrop(flow, thread: dict, at: datetime, tg_id: int) -> str:
     """Вернуть убранное: статус и сроки — как были, задания — заново."""
     name, ad = flow.adapter.name, flow.adapter
     item_id = thread["id"]
@@ -564,7 +564,7 @@ async def _undrop(flow, thread: dict, at: datetime) -> str:
     if at.strftime("%Y-%m-%d") != thread["dropped"] or raw is None or ad.status_of(raw).strip().lower() != "archived":
         await _close(flow, thread, thread["line"], "kept_dropped")
         return "Вернуть уже нечего"
-    await ad.unarchive(item_id, thread["undo"])
+    await ad.unarchive(item_id, thread["undo"], tg_id=tg_id)
     back = dict(thread["prev"])
     item = ad.to_item(await ad.get(item_id), back["tz"])
     first = datetime.fromisoformat(back["first"])

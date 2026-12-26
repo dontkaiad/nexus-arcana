@@ -30,7 +30,7 @@ def test_task_done_one_shot_cancels_scheduler_jobs():
     task = PgTask(id="task-1", title="такси в Бор", user_id=FAKE_USER_ID, repeat="Нет", repeat_time="")
     remove_jobs = MagicMock()
     try:
-        with patch("miniapp.backend.routes.writes.clear_task_reminder", AsyncMock(return_value=False)), \
+        with patch("core.bot_notify.clear_task_reminder", AsyncMock(return_value=False)), \
              patch("core.deeds._repo.retrieve_page", AsyncMock(return_value=task)), \
              patch("core.deeds._repo.claim_done", AsyncMock(return_value=True)), \
              patch("core.deeds._repo.record_completion", AsyncMock(return_value=True)), \
@@ -77,11 +77,12 @@ def test_task_cancel_cancels_scheduler_jobs():
     task = PgTask(id="task-3", title="забронировать такси", user_id=FAKE_USER_ID)
     remove_jobs = MagicMock()
     try:
-        with patch("miniapp.backend.routes.writes.clear_task_reminder", AsyncMock(return_value=False)), \
+        with patch("core.bot_notify.clear_task_reminder", AsyncMock(return_value=False)), \
+             patch("core.booking.owner_cancel.booking_ahead", AsyncMock(return_value=None)), \
+             patch("miniapp.backend.routes.writes.deeds._repo.snapshot", AsyncMock(return_value=None)), \
+             patch("miniapp.backend.routes.writes.deeds._repo.claim_cancel", AsyncMock(return_value=True)), \
              patch("miniapp.backend.routes.writes._tasks_pg_repo.retrieve_page",
                    AsyncMock(return_value=task)), \
-             patch("miniapp.backend.routes.writes._tasks_pg_repo.set_status",
-                   AsyncMock(return_value=True)), \
              patch("miniapp.backend.routes.writes.get_user_id",
                    AsyncMock(return_value=FAKE_USER_ID)), \
              patch("nexus.handlers.tasks._remove_task_jobs", remove_jobs):

@@ -9,6 +9,8 @@ GET /api/tasks (active/today/overdue/done, closed tasks), POST /api/tasks*
 """
 from __future__ import annotations
 
+from deeds_stub import cancel_stub
+
 import nexus.handlers.tasks  # noqa: F401 — first: it imports its parts
 import json as _json
 from datetime import datetime, timedelta, timezone
@@ -429,13 +431,12 @@ def test_task_cancel_sets_archived(client):
     task = _pg_task("t-5", "Test", user_id=FAKE_USER_ID)
     with patch("miniapp.backend.routes.writes._tasks_pg_repo.retrieve_page",
                AsyncMock(return_value=task)), \
-         patch("miniapp.backend.routes.writes._tasks_pg_repo.set_status",
-               AsyncMock(return_value=True)) as upd, \
+         cancel_stub() as upd, \
          patch("miniapp.backend.routes.writes.get_user_id",
                AsyncMock(return_value=FAKE_USER_ID)):
         r = client.post("/api/tasks/t-5/cancel")
     assert r.status_code == 200
-    upd.assert_awaited_once_with("t-5", "Archived")
+    assert upd.await_args.args == ("t-5",) and upd.await_args.kwargs["meeting"] == "ask"
 
 
 # ── POST /api/tasks/{id}/edit — deadline time (#195 follow-up) ──────────────
