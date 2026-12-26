@@ -35,4 +35,4 @@ WHERE t.user_id = :owner AND s.code NOT IN ('Done', 'Archived') ORDER BY t.deadl
 
 ## Full spec (only to change the model)
 
-[TASKS.md](../specs/TASKS.md)
+[TASKS.md](../specs/TASKS.md) · entries today: [TASKS_ACTIONS.md](../specs/TASKS_ACTIONS.md) (ADR-0079)
