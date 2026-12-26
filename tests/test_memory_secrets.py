@@ -1,6 +1,7 @@
 """Memory never holds a secret, whatever the way in (#554). Every value here is invented."""
 from unittest.mock import AsyncMock, MagicMock
 
+import re
 import time
 import pytest
 
@@ -208,20 +209,39 @@ _WORDS = ["aB", "a", "1", "SECRET", "TOKEN", "API_KEY", "пароль", "пас�
 _BETWEEN = ["", " ", "!", "=", ":", "-", ".", "_", "(", '"', "\n", "?"]
 
 
-def _seconds(text: str) -> float:
-    best = 9.0
-    for _ in range(3):                       # the best of three, in processor time: other tests on the machine are not our slowness
-        started = time.process_time()
-        s.find(text)
-        best = min(best, time.process_time() - started)
-        if best < 0.05:
-            break
-    return best
+# The limit follows the machine: a shared CI runner is several times slower than a laptop. A text is slow when it costs more
+# than BUDGET and more than SLOWNESS reference runs of the same regex engine, measured at that very moment (#654). The
+# worst text today costs about two reference runs; a pattern that turned quadratic costs more than a hundred.
+BUDGET, SLOWNESS = 0.05, 8
+_REFERENCE_TEXT, _REFERENCE = "слово word " * 20000, re.compile(r"\d=")
+
+
+def _cpu(work) -> float:
+    started = time.process_time()            # processor time: other tests on the machine are not our slowness
+    work()
+    return time.process_time() - started
+
+
+def _reference() -> float:
+    return min(_cpu(lambda: [_REFERENCE.search(_REFERENCE_TEXT) for _ in range(10)]) for _ in range(3))
+
+
+def _too_slow(text: str) -> bool:
+    limit = BUDGET
+    for attempt in range(3):                 # the best of three
+        spent = _cpu(lambda: s.find(text))
+        if spent < limit:
+            return False
+        if attempt == 0:
+            limit = max(BUDGET, SLOWNESS * _reference())
+            if spent < limit:
+                return False
+    return True
 
 
 @pytest.mark.parametrize("text", ["aB" * 10000, "пароль" + " " * 20000, "SECRET" * 3000 + " " * 2000])
 def test_the_three_long_texts_are_read_at_once(text):
-    assert _seconds(text) < 0.05
+    assert not _too_slow(text)
 
 
 def test_no_long_text_is_slow():
@@ -232,9 +252,14 @@ def test_no_long_text_is_slow():
                                # with a digit or a whole value nearby, so no shortcut of the rules hides their cost
                                (word + between + "1", (word + between + "1 ") * 20000),
                                (word + between + "value", (word + between + "Aa123456 хранит ") * 20000)):
-                if _seconds(text[:20000]) >= 0.05:
+                if _too_slow(text[:20000]):
                     slow.append(unit)
     assert slow == []
+
+
+def test_a_pattern_that_turns_quadratic_is_still_caught(monkeypatch):
+    monkeypatch.setattr(s, "_RANDOM", re.compile(r"[a-z]+\d"))        # starts anew at every letter of a long word
+    assert _too_slow("a" * 20000)
 
 
 def test_a_long_text_is_read_to_its_end():
