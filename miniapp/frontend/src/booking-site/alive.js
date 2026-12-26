@@ -109,7 +109,7 @@ export function wake(root) {
     if (!img?.complete || !img.naturalWidth || (name === 'wink' && !parts)) return null
     if (!(name in hair)) {
       hair[name] = null
-      picture(`/assets/braid-${name === 'base' ? 'keys' : name}.webp?v=1`).then((i) => { hair[name] = i }, () => { hair[name] = false })
+      picture(`/assets/braid-${{ base: 'keys', friend: 'none' }[name] || name}.webp?v=1`).then((i) => { hair[name] = i }, () => { hair[name] = false })
     }
     if (hair[name] === null) return null
     const body = sheet(SIZE.w, SIZE.h)
