@@ -95,6 +95,10 @@ class AtelierGateway:
         """A recognised thing with its photo → (item {id, name}, photo stored)."""
         raise NotImplementedError
 
+    def writes(self, user_id: str, before_id: Optional[int], limit: int) -> Dict[str, Any]:
+        """What assistants changed in the wardrobe, newest first: {writes, next} (#495)."""
+        ...
+
     def undo_write(self, user_id: str, write_id: int) -> Dict[str, Any]:
         """The «Отменить» button → {outcome, action?, ref_id?}; outcome is a key of vocab.UNDO_WORDS."""
         raise NotImplementedError

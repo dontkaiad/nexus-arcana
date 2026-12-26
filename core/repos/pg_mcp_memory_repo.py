@@ -143,6 +143,18 @@ def undo_write(user_id: str, write_id: int) -> Dict[str, Any]:
     return {"outcome": "undone", "restored": restored, **base}
 
 
+def journal(user_id: str, before_id: Optional[int], limit: int) -> list:
+    """The owner's journal rows, newest first, with the fact as it is now (the feed of assistants' changes, #495)."""
+    with get_engine().connect() as c:
+        rows = c.execute(text(
+            "SELECT w.id, w.op, w.fact_after, w.prev->>'fact_text' AS fact_before, w.created_at, w.undone_at, "
+            "m.fact_text, m.is_archived FROM mcp_memory_writes w "
+            "LEFT JOIN memories m ON m.id = w.memory_id AND m.user_id = w.user_id "
+            "WHERE w.user_id = :u AND w.id < :b ORDER BY w.id DESC LIMIT :n"),
+            {"u": user_id, "b": before_id or 2 ** 62, "n": limit}).fetchall()
+    return [dict(r._mapping) for r in rows]
+
+
 def review_status(user_id: str, memory_id: int) -> str:
     with get_engine().connect() as c:
         return c.execute(text("SELECT review_status FROM memories WHERE id = :i AND user_id = :u"),

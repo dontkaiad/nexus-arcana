@@ -226,6 +226,24 @@ def undo(user_id: str, write_id: int, now: Optional[datetime] = None,
         return {"outcome": outcome, "removed": len(untouched), "kept": kept, **out}
 
 
+def journal(user_id: str, before_id: Optional[int], limit: int) -> List[Dict[str, Any]]:
+    """The owner's additions to her Nexus lists, newest first (#495); Arcana's inventory is left out here, on the server.
+    Each row also says what is left of it: names of the live rows, how many are there and how many she has not touched."""
+    w = writes_t
+    out: List[Dict[str, Any]] = []
+    with get_engine().connect() as c:
+        rows = c.execute(select(w).where(w.c.user_id == user_id, w.c.action.in_((NEXUS_ADD, SHOPPING_ADD)),
+                                         w.c.id < (before_id or 2 ** 62)).order_by(w.c.id.desc()).limit(limit)).fetchall()
+        for row in rows:
+            live = c.execute(select(t.c.name, t.c.updated_at).where(t.c.id.in_(list(row.item_ids)), t.c.user_id == user_id)
+                             .order_by(t.c.id)).fetchall()
+            out.append({"id": int(row.id), "action": row.action, "created_at": row.created_at, "undone_at": row.undone_at,
+                        "names": list(row.item_names) if row.item_names else [r.name for r in live],
+                        "count": len(row.item_ids), "present": len(live),
+                        "untouched": sum(r.updated_at is None or r.updated_at <= row.created_at for r in live)})
+    return out
+
+
 def last_category(user_id: str, name: str) -> Optional[str]:
     """The category this thing had the last time it was on a list: code chooses a category without asking a model."""
     with get_engine().connect() as c:

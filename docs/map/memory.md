@@ -15,6 +15,7 @@ Topics and sections of a subject (the owner, a person, a cat). «Restrictions» 
 - `fact_sources`, `memory_proposals`: where a fact came from; guesses waiting for a yes
 - Service: `nexus` (Mini App in the same process), `arcana`. Reads: `core/memory_look.py`, `core/memory_bootstrap.py`, `core/memory_shelf.py`. Writes: `core/memory_write.py`, `core/memory.py`, `core/mcp_memory.py`.
 - Her looks live in the Atelier, not in `memories` (`core/memory_domains.py`; its undo list: `data/memory_atelier_writes.db`).
+- What assistants wrote, and its undo, in one feed: `core/assistant_writes.py` over `mcp_memory_writes`, `mcp_note_writes`, `nexus_lists_mcp_writes`, the appearance list and the Atelier's journal. Routes: `miniapp/backend/routes/assistants.py`. Tasks have no journal yet (#661); Arcana is left out.
 - Hosts, server paths and how to log in are in the private file of the owner's machine, not here.
 
 ## How to look
