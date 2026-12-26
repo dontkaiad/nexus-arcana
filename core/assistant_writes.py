@@ -24,7 +24,7 @@ SOURCES = (MEMORY, APPEARANCE, IDEA, LISTS, ATELIER)
 _LIST_ACTIONS = (pg_nexus_lists_mcp_repo.NEXUS_ADD, pg_nexus_lists_mcp_repo.SHOPPING_ADD)
 DONE = ("undone", "already_undone", "gone")
 OUTCOMES = {"undone": "Отменено", "already_undone": "Уже отменено", "gone": "Записи уже нет",
-            "changed": "Ты это уже меняла, оставил как есть", "expired": "Срок отмены (7 дней) вышел",
+            "changed": "После записи это уже меняли, оставил как есть", "expired": "Срок отмены (7 дней) вышел",
             "not_found": "Не нашёл эту запись", "unavailable": "Не получилось, попробуй позже"}
 
 
@@ -49,7 +49,8 @@ def _memory(user_id: str, before: Optional[int], limit: int) -> List[Dict[str, A
         live = w["fact_text"] is not None and not (created and w["is_archived"])
         out.append(_row(MEMORY, w["id"], at=w["created_at"], action=action,
                         changes=[_change("факт", None if created else w["fact_before"], w["fact_after"])],
-                        undone=w["undone_at"] is not None, changed=live and w["fact_text"] != w["fact_after"]))
+                        # a later write of the assistant is not her change: it is undone first
+                        undone=w["undone_at"] is not None, changed=live and w["fact_text"] != w["fact_latest"]))
     return out
 
 
@@ -156,8 +157,9 @@ async def _undo_one(user_id: str, source: str, row_id: int) -> Dict[str, Any]:
 
 
 async def undo(user_id: str, keys: List[str]) -> List[Dict[str, Any]]:
-    """Undo rows of the feed, newest first inside each journal (two writes of one record only come back that way). One
-    that fails does not stop the others. → [{key, outcome, done, message}]."""
+    """Undo rows of the feed in the order given (the screen sends them newest first), and newest first inside each journal
+    whatever the order: two writes of one record only come back that way. One that fails does not stop the others.
+    → [{key, outcome, done, message}]."""
     parsed = []
     for key in dict.fromkeys(keys):
         source, _, number = key.partition(":")
@@ -165,7 +167,10 @@ async def undo(user_id: str, keys: List[str]) -> List[Dict[str, Any]]:
             raise ValueError("bad key")
         parsed.append((source, int(number), key))
     out = []
-    for source, row_id, key in sorted(parsed, key=lambda p: (p[0], -p[1])):
+    ids = {s: sorted((p[1] for p in parsed if p[0] == s), reverse=True) for s in {p[0] for p in parsed}}
+    for source in [p[0] for p in parsed]:
+        row_id = ids[source].pop(0)
+        key = f"{source}:{row_id}"
         try:
             res = await _undo_one(user_id, source, row_id)
             outcome = "changed" if res["outcome"] == "changed_since" else res["outcome"]

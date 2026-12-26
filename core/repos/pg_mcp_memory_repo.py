@@ -20,6 +20,8 @@ from core.repos.memories_table import memories
 SOURCE = "mcp"
 OBSERVATION_SOURCE = "mcp_observation"      # факт, который агент ВЫВЕЛ сам (ADR-0050): всегда pending, пока владелица не ответит
 UNDO_DAYS = 7
+# what only a person changes after a write; the journal keeps them as the write left them, under prev["_after"] (#495)
+_HERS = ("category", "related_to", "is_current", "person_id", "cat_id", "cat_block")
 # Колонки строки, которые обновление перезаписывает: их снимок хранится в журнале и возвращается при отмене.
 _PREV_COLS = ("fact_text", "category", "scope", "source", "related_to", "is_current", "review_status",
               "person_id", "cat_id", "cat_block", "key_name")
@@ -58,6 +60,8 @@ def write_fact(*, user_id: str, fact: str, key: str, category: str, related_to: 
                 is_current=True, is_archived=False, user_id=user_id, person_id=person_id, cat_id=cat_id, cat_block=cat_block,
                 review_status=status).returning(memories.c.id)).scalar_one())
             op_name = "created"
+        if prev is not None:
+            prev = _left_as(c, user_id, memory_id, prev)
         write_id = int(c.execute(text(
             "INSERT INTO mcp_memory_writes (user_id, memory_id, op, fact_after, prev) "
             "VALUES (:u, :m, :o, :f, CAST(:p AS jsonb)) RETURNING id"),
@@ -78,7 +82,7 @@ def touch_write(user_id: str, memory_id: int, *, confirm: bool) -> Dict[str, Any
         write_id = int(c.execute(text(
             "INSERT INTO mcp_memory_writes (user_id, memory_id, op, fact_after, prev) "
             "VALUES (:u, :m, 'updated', :f, CAST(:p AS jsonb)) RETURNING id"),
-            {"u": user_id, "m": memory_id, "f": row.fact_text, "p": json.dumps(prev, ensure_ascii=False)}).scalar_one())
+            {"u": user_id, "m": memory_id, "f": row.fact_text, "p": json.dumps(_left_as(c, user_id, memory_id, prev), ensure_ascii=False)}).scalar_one())
     return {"memory_id": int(memory_id), "write_id": write_id, "updated": True, "status": status}
 
 
@@ -96,7 +100,7 @@ def merge_write(user_id: str, memory_id: int, old_text: str, merged: str) -> Opt
         write_id = int(c.execute(text(
             "INSERT INTO mcp_memory_writes (user_id, memory_id, op, fact_after, prev) "
             "VALUES (:u, :m, 'updated', :f, CAST(:p AS jsonb)) RETURNING id"),
-            {"u": user_id, "m": memory_id, "f": merged, "p": json.dumps(prev, ensure_ascii=False)}).scalar_one())
+            {"u": user_id, "m": memory_id, "f": merged, "p": json.dumps(_left_as(c, user_id, memory_id, prev), ensure_ascii=False)}).scalar_one())
     return {"memory_id": int(memory_id), "write_id": write_id, "updated": True, "status": row.review_status}
 
 
@@ -128,9 +132,9 @@ def undo_write(user_id: str, write_id: int) -> Dict[str, Any]:
                 c.execute(text("UPDATE memories SET is_archived = true, updated_at = now() WHERE id = :i"), {"i": w.memory_id})
             restored = None
         else:
-            if m.fact_text != w.fact_after:
-                return {"outcome": "changed_since", **base}
             prev = w.prev or {}
+            if m.fact_text != w.fact_after or _decided_since(c, user_id, w.memory_id, prev):
+                return {"outcome": "changed_since", **base}
             if prev.get("review_status") != "confirmed":      # the write confirmed it and retired the older fact
                 pg_memory_proposals_repo.revive_replaced(c, user_id, w.memory_id)
             c.execute(memories.update().where(memories.c.id == w.memory_id).values(
@@ -143,12 +147,33 @@ def undo_write(user_id: str, write_id: int) -> Dict[str, Any]:
     return {"outcome": "undone", "restored": restored, **base}
 
 
+def _left_as(c, user_id: str, memory_id: int, prev: Dict[str, Any]) -> Dict[str, Any]:
+    """prev with the row as this write leaves it, so that the undo can tell her later change from the write's own."""
+    row = c.execute(text(f"SELECT {', '.join(_HERS)}, review_status FROM memories WHERE id = :i AND user_id = :u"),
+                    {"i": memory_id, "u": user_id}).first()
+    return {**prev, "_after": dict(row._mapping)}
+
+
+def _decided_since(c, user_id: str, memory_id: int, prev: Dict[str, Any]) -> bool:
+    """Did she change the row after the write: a yes or no to a waiting fact, «неактуально», its category or whom it is about."""
+    after = prev.get("_after")
+    if not after:                       # a row from before the column snapshot: the text check alone, as it was
+        return False
+    now = c.execute(text(f"SELECT {', '.join(_HERS)}, review_status FROM memories WHERE id = :i AND user_id = :u"),
+                    {"i": memory_id, "u": user_id}).first()
+    if after["review_status"] == "pending" and now.review_status != "pending":
+        return True
+    return any(getattr(now, col) != after[col] for col in _HERS)
+
+
 def journal(user_id: str, before_id: Optional[int], limit: int) -> list:
     """The owner's journal rows, newest first, with the fact as it is now (the feed of assistants' changes, #495)."""
     with get_engine().connect() as c:
         rows = c.execute(text(
             "SELECT w.id, w.op, w.fact_after, w.prev->>'fact_text' AS fact_before, w.created_at, w.undone_at, "
-            "m.fact_text, m.is_archived FROM mcp_memory_writes w "
+            "m.fact_text, m.is_archived, (SELECT n.fact_after FROM mcp_memory_writes n WHERE n.user_id = w.user_id "
+            "AND n.memory_id = w.memory_id AND n.undone_at IS NULL ORDER BY n.id DESC LIMIT 1) AS fact_latest "
+            "FROM mcp_memory_writes w "
             "LEFT JOIN memories m ON m.id = w.memory_id AND m.user_id = w.user_id "
             "WHERE w.user_id = :u AND w.id < :b ORDER BY w.id DESC LIMIT :n"),
             {"u": user_id, "b": before_id or 2 ** 62, "n": limit}).fetchall()

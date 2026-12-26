@@ -219,3 +219,33 @@ def test_bad_requests_are_refused(request_):
 def test_without_a_session_there_is_no_feed():
     assert TestClient(app).get("/api/assistants/writes").status_code == 401
     assert TestClient(app).post("/api/assistants/undo", json={"keys": ["idea:1"]}).status_code == 401
+
+
+def test_the_assistants_own_later_write_is_not_her_change():
+    first = memory_write()["write_id"]
+    second = memory_write(fact=f"любит кофе {W}")["write_id"]
+    assert [r["state"] for r in feed()["rows"]] == ["open", "open"]
+    got = undo(f"memory:{first}", f"memory:{second}")                 # asked oldest first, done newest first
+    assert all(r["done"] for r in got.values())
+
+
+@pytest.mark.parametrize("change", ["review_status = 'confirmed'", "review_status = 'rejected'", "is_current = false",
+                                    "category = '🏠 Быт'"])
+def test_her_decision_about_a_fact_is_not_undone(change):
+    def write(fact):
+        return pg_mcp_memory_repo.write_fact(user_id=MARK, fact=fact, key=f"k-{W}", category="💡 Инсайт", related_to="",
+                                             person_id=None, cat_id=None, cat_block=None, status="pending")
+    write(f"раз {W}")
+    second = write(f"два {W}")
+    _sql(f"UPDATE memories SET {change} WHERE id = :i", i=second["memory_id"])
+    assert undo(f"memory:{second['write_id']}")[f"memory:{second['write_id']}"]["outcome"] == "changed"
+    assert _sql("SELECT fact_text FROM memories WHERE id = :i", i=second["memory_id"]).scalar() == f"два {W}"
+
+
+def test_a_group_keeps_the_order_of_the_screen(fake):
+    fake.profile["figure"] = [f"строка {W}"]
+    appearance = memory_domains._keep(MARK, "figure", f"строка {W}")
+    fake.writes[5] = lambda: None
+    fake.calls.clear()
+    client(1).post("/api/assistants/undo", json={"keys": ["atelier:5", f"appearance:{appearance}"]})
+    assert fake.calls[0] == "/wardrobe/write/undo"                     # the newer Atelier row first, as shown

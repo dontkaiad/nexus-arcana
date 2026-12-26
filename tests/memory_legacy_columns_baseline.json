@@ -224,15 +224,15 @@
   "review_status": 2
  },
  "core/repos/pg_mcp_memory_repo.py": {
-  "cat_block": 5,
-  "cat_id": 4,
-  "category": 10,
-  "is_archived": 13,
-  "is_current": 5,
+  "cat_block": 6,
+  "cat_id": 5,
+  "category": 11,
+  "is_archived": 12,
+  "is_current": 6,
   "last_mention_date": 1,
   "mention_count": 1,
-  "person_id": 10,
-  "review_status": 17,
+  "person_id": 11,
+  "review_status": 21,
   "scope": 5
  },
  "core/repos/pg_memory_cleanup_repo.py": {

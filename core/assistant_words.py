@@ -25,7 +25,8 @@ FIELDS = {
     "category": "раздел", "spec": "что именно", "target_qty": "сколько нужно", "qty": "количество", "value": "значение",
     "content": "текст", "status": "статус", "address": "адрес", "sale_price": "цена продажи", "sale_where": "где продаю",
     "care_notes": "уход", "usage_notes": "как пользоваться", "wear_notes": "как носить", "why_this": "почему она",
-    "replace_when": "когда заменить", "uses_per_pack": "хватает на",
+    "replace_when": "когда заменить", "uses_per_pack": "хватает на", "manual": "добавлено вручную",
+    "excluded": "убрано из плана", "position": "порядок", "attrs": "настройки",
 }
 VALUES = {"owned": "есть", "wishlist": "вишлист", "archived": "архив", "rejected": "отказалась", "in_stock": "есть",
           "running_low": "заканчивается", "out": "закончилось", "in_use": "носится", "repair": "в починке",
@@ -41,8 +42,8 @@ def value(v: Any) -> str:
     if isinstance(v, bool):
         return "да" if v else "нет"
     if isinstance(v, list):
-        parts = [p if isinstance(p, str) else (p or {}).get("free_text") or "" for p in v]
-        return ", ".join(p for p in parts if p)[:300]
+        parts = [p if isinstance(p, str) else (p or {}).get("free_text") or "вещь" for p in v]
+        return ", ".join(parts)[:300]
     if isinstance(v, dict):
         return ""
     return VALUES.get(str(v), str(v))[:300]
