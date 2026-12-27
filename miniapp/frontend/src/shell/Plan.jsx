@@ -38,7 +38,7 @@ export function Plan({ title, items, undated = [], wide, selected, onToggle, onS
   return (
     <section className="glass card plan" aria-label={title}>
       <div className="top"><h2>{title}</h2>{items.length > 0 && <small>{done} из {items.length}</small>}</div>
-      {!items.length && <p className="empty">На сегодня дел нет</p>}
+      {!items.length && <p className="empty">На сегодня дел нет{undated.length > 0 && '. Можно взять:'}</p>}
       {!items.length && <Undated items={undated} onTake={onTake} onOpen={onOpen} />}
       {items.map((x) => {
         const subs = x.subtasks || []

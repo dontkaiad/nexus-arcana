@@ -15,13 +15,13 @@ for (const [path, url] of Object.entries(files)) {
 }
 // first what stands still, then the poses of the passing, then the rest while nobody waits
 const FIRST = { nexus: ['parts', 'base', 'cloud', 'drape', 'hands'], arcana: ['parts', 'base', 'cloud', 'd_base'] }
-const PASSING = { nexus: ['wind', 'throw', 'yawn', 'catch', 'reach', 'grab', 'hug'], arcana: ['catch', 'grab', 'release', 'yawn0', 'd_yawn0', 'yawn', 'd_yawn', 'hug'] }
+const PASSING = { nexus: ['wind', 'throw', 'yawn', 'wave', 'waveA', 'catch', 'reach', 'grab', 'hug'], arcana: ['catch', 'grab', 'release', 'yawn', 'd_yawn', 'wave', 'd_wave', 'hug'] }
 const ease = (x) => x * x * (3 - 2 * x)
 // how far the drawing with its light goes sideways. One size for every pose: a canvas that changes its size stops the picture
 const REACH = { nexus: [-300, 1480], arcana: [-560, 1130] }
 const SHARP = [1.5, 1.25, 1]          // pixels per css pixel; a step down when the frames are slow
 
-export function createStage(canvases, { night, onReady, onLand, onLeave, onSleepy, onPlace }) {
+export function createStage(canvases, { night, onReady, onLand, onLeave, onSleepy, onGone, onPlace }) {
   const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches
   const small = window.innerWidth < WIDE
   let page = { width: 0, height: 0, visible: true, safeTop: 0 }
@@ -123,11 +123,13 @@ export function createStage(canvases, { night, onReady, onLand, onLeave, onSleep
   document.addEventListener('visibilitychange', wake)
 
   const other = (name) => (name === 'nexus' ? 'arcana' : 'nexus')
-  const direct = (name, { pose, hold, here }) => {
+  const direct = (name, { pose, face, hold, here }) => {
     const t = twins[name]
     if (!t) return
+    if (t.wanted && !here) onGone?.(name)               // what he was saying goes with him
     t.wanted = here && t.ready
     const s = t.body.state
+    if (face && s.face !== face && s.nextFace !== face) t.body.setFace(face)
     if (pose && s.pose !== pose) {
       t.body.setPose(pose)
       if (hold) t.body.snap()
@@ -216,7 +218,7 @@ export function createStage(canvases, { night, onReady, onLand, onLeave, onSleep
     idle(late) {
       const t = twins[current]
       if (!t?.ready || travelling || t.body.state.pose !== 'base') return
-      if (late && Math.random() < .5) { t.body.setPose(current === 'arcana' ? 'yawn0' : 'yawn'); returning = 3.5; return }
+      if (late && Math.random() < .5) { t.body.setPose('yawn'); returning = 3.5; return }
       if (current === 'arcana' && Math.random() < .6) { t.body.setPose('half'); returning = 6.5 } else t.body.toss()
     },
     destroy() {

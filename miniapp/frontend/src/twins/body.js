@@ -37,7 +37,7 @@ export function createBody(rig, painter, { calm = false } = {}) {
     s.toss = []
     s.hop = 0
     s.leanTo = rig.lean(pose)
-    s.queue = pose === 'yawn0' ? [['yawn', .55], ['yawn0', 1.5]] : pose === 'talk1' ? [['talk2', 1.7]] : s.queue
+    s.queue = pose === 'talk1' ? [['talk2', 1.7]] : s.queue
   }
   const setFace = (face, then) => {
     s.thenFace = then ? [then, 2.6] : null
@@ -93,7 +93,8 @@ export function createBody(rig, painter, { calm = false } = {}) {
       s.y = towards(s.y, y + float, calm ? 1 : k)
       s.spinSpeed = towards(s.spinSpeed, .25, dt * 2)
     }
-    s.lift = towards(s.lift, lift, dt * 8)
+    if (s.pose === 'yawn') lift = 1.1 * alive            // a yawn fills the chest
+    s.lift = towards(s.lift, lift, dt * (s.pose === 'yawn' ? 2 : 8))
     s.r = towards(s.r, rig.ball.at[s.pose] || rig.ball.radius, dt * 9)
     s.spin = (s.spin + s.spinSpeed * alive * dt) % 6.28318
   }

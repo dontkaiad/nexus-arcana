@@ -88,6 +88,19 @@ async def test_search_index_and_counts_read_the_owner_only(owner, client):
     assert counts["mem"] == 1 and counts["shop"] == 1 and counts["ppl"] == 0
 
 
+def test_zarya_is_counted_on_her_side_and_who_waits_on_both(owner, client, monkeypatch):
+    from types import SimpleNamespace as B
+
+    async def ahead(user_id, **_):
+        return [B(context="friends", status="confirmed"), B(context="arcana", status="confirmed"),
+                B(context="arcana", status="confirmed"), B(context="arcana", status="pending")]
+    monkeypatch.setattr("miniapp.backend.routes.shell.list_bookings", ahead)
+
+    counts = {mode: client.get(f"/api/sections?mode={mode}").json()["counts"]["za"] for mode in ("nexus", "arcana")}
+
+    assert counts == {"nexus": 2, "arcana": 3}
+
+
 def test_arcana_day_and_notes_answer_on_an_empty_owner(owner, client):
     assert client.get("/api/day?mode=arcana").json()["undated"] == []
     day = client.get("/api/day?mode=arcana").json()
