@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from datetime import timezone
+from datetime import datetime, timezone
 from typing import Optional
 
 import sqlalchemy as sa
@@ -141,17 +141,8 @@ async def unlink_booking(b: Booking, *, engine=None) -> None:
 
 
 def _retime_sync(eng, b: Booking) -> None:
-    # #249: перенос брони может поменять и длительность (RescheduleBody.hours)
-    # — синкаем duration_min вместе с временем, иначе Nexus-задача врёт про
-    # занятость дольше/короче реального нового окна.
-    duration_min = int(round(b.hours * 60)) if b.hours else None
+    """The work of a practice booking takes the new time; the friend's task goes through core/deeds."""
     with eng.begin() as conn:
-        if b.nexus_task_id and b.user_id:
-            from core.repos.tasks_tables import tasks
-            conn.execute(                    # the time itself goes through core/deeds: the reminder follows it
-                tasks.update().where(tasks.c.id == int(b.nexus_task_id), tasks.c.user_id == b.user_id)
-                .values(duration_min=duration_min)
-            )
         if b.arcana_work_id and b.user_id:
             from arcana.repos.works_tables import works
             conn.execute(
@@ -193,7 +184,9 @@ async def update_linked_time(b: Booking, *, engine=None) -> None:
     try:
         await asyncio.to_thread(_retime_sync, engine or _engine(), b)
         if b.nexus_task_id and b.user_id:
-            from core.deeds import move, moving
+            from core.deeds import edit, move, moving
+            await edit(b.nexus_task_id, user_id=b.user_id,        # #249: the new length; the time itself is «move»
+                       duration=int(round(b.hours * 60)) if b.hours else None)
             start = b.start_at if b.start_at.tzinfo else b.start_at.replace(tzinfo=timezone.utc)
             await move(str(b.nexus_task_id), user_id=b.user_id, tg_id=0, tz_offset=0, meeting=moving.MEETING_KEEP,
                        deadline=start.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M"))

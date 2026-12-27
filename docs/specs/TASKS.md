@@ -79,6 +79,10 @@ case-insensitive substring either direction, then a default
 (`pg_tasks_repo._match`). Callers pass Notion-shaped `props` dicts; the repo
 extracts/normalizes them — a leftover of the Notion-era interface.
 
+- **who writes** — a user's action writes a task only through `core/deeds`;
+  `tests/test_tasks_write_guard.py` fails on any other writer and lists the
+  exceptions with their reasons (the reminder flow's bookkeeping, a timezone
+  change, the undo of an assistant's write, the sitter flags, a one-off script).
 - **create** — `core/deeds.create` (ADR-0079), the one way a task appears: the
   bot, the Mini App form, the agent, MCP, the budget checklist, list reminders,
   birthdays, cat health, Arcana's «в Nexus», bookings and trips. No owner, no

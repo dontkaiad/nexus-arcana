@@ -128,13 +128,14 @@ def cancel_stub(title: str = ""):
 
 
 def edit_on(engine):
-    """``deeds.edit`` of a title for a test whose tasks live in its own SQLite, with the same owner boundary."""
+    """``deeds.edit`` of a title or a length for a test whose tasks live in its own SQLite, with the same owner boundary."""
     import sqlalchemy as sa
 
-    async def edit(task_id, *, user_id, title, **_):
+    async def edit(task_id, *, user_id, title=None, duration=None, **_):
+        column, value = ("title", title) if title is not None else ("duration_min", duration)
         with engine.begin() as c:
-            c.execute(sa.text("UPDATE tasks SET title = :t WHERE id = :i AND user_id = :u"),
-                      {"t": title, "i": int(task_id), "u": user_id})
+            c.execute(sa.text(f"UPDATE tasks SET {column} = :v WHERE id = :i AND user_id = :u"),
+                      {"v": value, "i": int(task_id), "u": user_id})
         return deeds.editing.Edited(deeds.editing.EDITED, title=title)
 
     return patch.object(deeds, "edit", edit)
