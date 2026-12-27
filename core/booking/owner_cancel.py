@@ -69,7 +69,7 @@ async def cancel_linked(*, notify=None, **link) -> Optional[str]:
         if not b or b.status not in BLOCKING_BOOKING_STATUSES:
             return ""
         when = slot_label(b.start_at, hours=b.hours or 1)     # до отмены: после неё падать уже нечему
-        await set_booking_status(b.id, "cancelled_by_owner")
+        await set_booking_status(b.id, "cancelled_by_owner", user_id=b.user_id)
         extra = "\n🗓 Бронь тоже отменена"
         sent = await (notify or notify_friend)(b, f"❌ Кай отменила встречу {when} (МСК). Извини!")
         if sent is False:

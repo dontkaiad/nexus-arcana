@@ -553,8 +553,8 @@ async def booking_reschedule(
 ) -> dict:
     """#220 (B7): admin переносит бронь на другое время — обновляет саму бронь
     и (если уже связана) дедлайн Nexus-задачи / scheduled_at 🔮 Работы."""
-    b = await get_booking(booking_id=booking_id)
-    if not b or b.user_id not in (await _caller_uid(tg_id), ""):
+    b = await get_booking(booking_id=booking_id, user_id=await _caller_uid(tg_id))
+    if not b:
         raise HTTPException(status_code=404, detail="not found")
     try:
         start = _parse_dt(body.start)
@@ -568,7 +568,7 @@ async def booking_reschedule(
     if any(iv.overlaps(start, end) for iv in ivs if not (iv.source == "booking" and iv.ref_id == str(booking_id))):
         raise HTTPException(status_code=409, detail="slot taken")
 
-    updated = await reschedule_booking(booking_id, start, end)
+    updated = await reschedule_booking(booking_id, start, end, user_id=b.user_id)
     if not updated:
         raise HTTPException(status_code=404, detail="not found")
 
@@ -607,14 +607,16 @@ async def _caller_uid(tg_id: int) -> str:
     return uid
 
 
-async def _require_my_booking(booking_id: int, tg_id: int) -> None:
-    b = await get_booking(booking_id=booking_id)
-    if not b or b.user_id not in (await _caller_uid(tg_id), ""):   # "" — a booking from before owners, as in the list
+async def _require_my_booking(booking_id: int, tg_id: int) -> str:
+    """The caller's user_id when the booking is theirs, else 404."""
+    uid = await _caller_uid(tg_id)
+    if not await get_booking(booking_id=booking_id, user_id=uid):
         raise HTTPException(status_code=404, detail="not found")
+    return uid
 
 
-async def _decide(booking_id: int, new_status: str) -> dict:
-    b = await set_booking_status(booking_id, new_status)
+async def _decide(booking_id: int, new_status: str, user_id: str) -> dict:
+    b = await set_booking_status(booking_id, new_status, user_id=user_id)
     if not b:
         raise HTTPException(status_code=404, detail="not found")
     zarya_dm_sent = None
@@ -653,14 +655,14 @@ async def _decide(booking_id: int, new_status: str) -> dict:
 
 @router.post("/booking/requests/{booking_id}/confirm")
 async def booking_confirm(booking_id: int, tg_id: int = Depends(current_user_id)) -> dict:
-    await _require_my_booking(booking_id, tg_id)
-    return await _decide(booking_id, "confirmed")
+    uid = await _require_my_booking(booking_id, tg_id)
+    return await _decide(booking_id, "confirmed", uid)
 
 
 @router.post("/booking/requests/{booking_id}/decline")
 async def booking_decline(booking_id: int, tg_id: int = Depends(current_user_id)) -> dict:
-    await _require_my_booking(booking_id, tg_id)
-    return await _decide(booking_id, "declined")
+    uid = await _require_my_booking(booking_id, tg_id)
+    return await _decide(booking_id, "declined", uid)
 
 
 @router.get("/booking/mine")
@@ -685,11 +687,11 @@ async def booking_cancel(token: str, p: Principal = Depends(booking_principal)) 
     b = await get_booking(token=token)
     if not b or b.status not in ("pending", "confirmed"):
         raise HTTPException(status_code=404, detail="not found")
-    is_owner = bool(p.tg_id) and p.tg_id in config.allowed_ids and b.user_id in (await _caller_uid(p.tg_id), "")
+    is_owner = bool(p.tg_id) and p.tg_id in config.allowed_ids and b.user_id == await _caller_uid(p.tg_id)
     if not (is_owner or is_requester(b, p)):
         raise HTTPException(status_code=403 if p.tg_id else 401, detail="not your booking")
     new_status = "cancelled_by_owner" if is_owner else "cancelled_by_requester"
-    return await _decide(b.id, new_status)
+    return await _decide(b.id, new_status, b.user_id)
 
 
 # ── owner config: availability windows / meeting types / manual blocks ──────
