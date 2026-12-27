@@ -683,7 +683,7 @@ async def handle_budget_setup_text(message: Message, user_id: str = "") -> bool:
         _budget_set(uid, state)
         debts_text = _format_debts_for_strategy_question(debts_to_check)
         await message.answer(
-            "📋 <b>Нашла долги:</b>\n{}\n\n"
+            "📋 <b>Нашёл долги:</b>\n{}\n\n"
             "Как планируешь отдавать? Напиши своими словами.\n"
             "<i>Например: «Аню закрою в апреле, Лену наследством, Пете по 8к с мая»</i>".format(debts_text),
             parse_mode="HTML",

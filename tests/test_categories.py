@@ -302,12 +302,12 @@ def test_the_dictionary_after_migrations_is_the_source():
 
 @pytest.mark.parametrize("said,on_card", [("🕯️ Расходники", "🕯️ Расходники"), ("🚬 Привычки", "Прочее"), ("💅 Бьюти", "Ателье")])
 async def test_the_task_card_keeps_the_category_that_asks_about_practice(said, on_card):
-    """«Расходники» остаются до карточки: по ним бот спрашивает «для практики или для себя?»."""
+    """Категория практики на карточке такая же, какая ляжет в базу: вопроса «для практики?» больше нет."""
     from nexus.handlers import tasks
     data = {"title": "купить благовония", "category": said, "priority": "Важно", "user_id": "u-cat"}
     message = AsyncMock()
     message.from_user.id = 990539
-    with patch.object(tasks, "_pending_set"):
+    with patch.object(tasks, "_do_save_task", AsyncMock()):
         await tasks.handle_task_parsed(message, data, original_text="купить благовония")
     assert data["category"] == on_card
 

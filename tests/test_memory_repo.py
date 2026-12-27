@@ -247,34 +247,6 @@ async def test_cb_mem_reactivate_selected_updates_cache():
     assert m.is_current is True
 
 
-@pytest.mark.asyncio
-async def test_cb_mem_auto_yes_uses_repo():
-    """cb_mem_auto_yes вызывает _mem_repo.save_parsed, не page_create напрямую."""
-    import nexus.handlers.memory as hmod
-    import core.memory as mem
-
-    uid = 55
-    hmod._pending_auto[uid] = {"text": "нюша не ест мясо", "user_id": "u-1"}
-
-    call = MagicMock()
-    call.answer = AsyncMock()
-    call.from_user.id = uid
-    call.data = f"mem_auto_yes:{uid}"
-    call.message.edit_text = AsyncMock()
-
-    fake_react = AsyncMock()
-    with patch("nexus.handlers.memory.mem._parse_fact",
-               AsyncMock(return_value=("нюша не ест мясо", "👥 Люди", "нюша", "нюша_диета"))), \
-         patch("nexus.handlers.memory.react", fake_react), \
-         patch.object(hmod._mem_repo, "save_parsed", AsyncMock(return_value="p-ok")) as sp:
-        await hmod.cb_mem_auto_yes(call)
-
-    sp.assert_awaited_once()
-    assert sp.await_args.args[0] == "нюша не ест мясо"   # fact
-    assert sp.await_args.args[1] == "👥 Люди"            # category
-    assert "Запомнил" in call.message.edit_text.call_args.args[0]
-
-
 # ── finance._save_limit_to_memory → Repo ─────────────────────────────────────
 
 @pytest.mark.asyncio

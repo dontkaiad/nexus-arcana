@@ -92,4 +92,4 @@ async def test_cmd_tasks_fail_closed_empty_user(mock_message):
 
     m_active.assert_not_called()
     txt = msg.answer.call_args.args[0]
-    assert "не могу определить" in txt.lower()
+    assert "не нашёл твой профиль" in txt.lower()

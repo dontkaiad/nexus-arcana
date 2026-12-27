@@ -24,7 +24,7 @@ Code conforms to: 3d1153ba plus step B of #552. Update in the same PR that chang
 `nexus/handlers/inbox.py:take` is the only one. Env `NEXUS_INBOX` turns it on; off by default. It runs beside the old path:
 the writes are background tasks, a failure is logged by the class of the error only.
 
-Not a thought: a command, a reply to a bot message, an answer to an open question that takes typed words (a state that waits for a button does not count; gates G1-G4, G7, G8 of
+Not a thought: a command, a reply to a bot message, an answer to an open question that takes typed words (a state that waits for a button does not count; gates G1-G4, G7 of
 [NEXUS_ENTRY](NEXUS_ENTRY.md); the states are read, never changed), a voice message that gave no words, a photo without a
 caption. Typed and spoken words pass the same test.
 
@@ -79,7 +79,7 @@ number of calls, tokens and the price. The state stays `new`; nothing else is wr
 | every record keeps its thought: `agent_writes`; «↩️ Вернуть» takes them back once | `act.undo` |
 | the reply is one line per record really written; the «done» reaction follows the write | `live._send` |
 | one question per thought, by button or by a reply to it; no reminders | `live.answer` |
-| «Не туда» moves the words by code, without the agent's model; after a partial undo it says what went and what stayed, and the thought is unsorted | `live.place` |
+| «Не туда» (inside «✏️ Изменить») moves the words by code, without the agent's model; after a partial undo it says what went and what stayed, and the thought is unsorted | `live.place` |
 | rules from her answers: `agent_rules`, `/rules`; at most 30; a thought carries those about its things, up to 300 tokens | `brain.rules_block` |
 | a thing done or bought, money, changing and deleting go the old way without a model: the checks of the old entry itself, plus a past verb and a command verb by form; beside them writing to people (not a proof) | `live.old_by_code`, `classifier.old_intent` |
 | a question is never stored: the agent is asked to look and answer | `brain.is_question` |

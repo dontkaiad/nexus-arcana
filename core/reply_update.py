@@ -764,10 +764,10 @@ def reply_head(applied: Dict[str, Any]) -> str:
     return "" if only_rejected else "✏️ Дополнено:\n"
 
 
-async def format_applied(applied: Dict[str, Any]) -> str:
+async def format_applied(applied: Dict[str, Any], nothing: str = "ничего не распознала") -> str:
     """Сформировать человекочитаемую сводку обновлений."""
     if not applied:
-        return "ничего не распознала"
+        return nothing
     lines = []
     for field, value in applied.items():
         if field == _REJECTED:

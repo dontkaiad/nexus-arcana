@@ -270,7 +270,7 @@ async def test_D_question_not_found(tasks_mod):
     msg = _msg(900_007, "")
     with patch.object(tasks_mod._repo, "active", AsyncMock(return_value=[])):
         await tasks_mod.handle_task_question(msg, "есть ли задача про полёт на марс?", user_id="u")
-    assert "не нашла" in msg.answer.await_args.args[0]
+    assert "не нашёл" in msg.answer.await_args.args[0]
 
 
 def test_strip_when_tokens_smoke():

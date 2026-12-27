@@ -110,7 +110,7 @@ async def handle_debt_command(message: Message, user_id: str = "") -> None:
                 reply_markup=_recalc_keyboard(), parse_mode="HTML",
             )
         else:
-            await message.answer(f"🤔 Не нашла долг «{name}» в памяти.", parse_mode="HTML")
+            await message.answer(f"🤔 Не нашёл долг «{name}» в памяти.", parse_mode="HTML")
         return
 
     # "новый долг Нюша 10к до июня"
@@ -122,7 +122,7 @@ async def handle_debt_command(message: Message, user_id: str = "") -> None:
         await _save_debt(name, amount, deadline, user_id)
         dl_str = f" до {deadline}" if deadline else ""
         await message.answer(
-            f"📋 Записала долг: <b>{name} — {amount:,.0f}₽</b>{dl_str}",
+            f"📋 Записал долг: <b>{name} — {amount:,.0f}₽</b>{dl_str}",
             reply_markup=_recalc_keyboard(), parse_mode="HTML",
         )
         return
@@ -134,7 +134,7 @@ async def handle_debt_command(message: Message, user_id: str = "") -> None:
         amount = _parse_k_amount(partial_m.group(2))
         result = await _partial_debt_payment(name, amount, user_id)
         if result is None:
-            await message.answer(f"🤔 Не нашла долг «{name}» в памяти.", parse_mode="HTML")
+            await message.answer(f"🤔 Не нашёл долг «{name}» в памяти.", parse_mode="HTML")
         else:
             remaining, overpaid = result
             if remaining == 0:
@@ -151,7 +151,7 @@ async def handle_debt_command(message: Message, user_id: str = "") -> None:
                 )
         return
 
-    await message.answer("🤔 Не поняла команду. Примеры:\n<i>новый долг Нюша 10к до июня\nзакрыла долг ***\nотдала *** 25к</i>", parse_mode="HTML")
+    await message.answer("🤔 Не понял команду. Примеры:\n<i>новый долг Нюша 10к до июня\nзакрыла долг ***\nотдала *** 25к</i>", parse_mode="HTML")
 
 
 # ── Подушка — отдельный трекер накоплений ────────────────────────────────────
@@ -174,7 +174,7 @@ async def handle_cushion_command(message: Message, text: str = "", user_id: str 
     amt_m = _CUSHION_AMOUNT_RE.search(re.sub(r"подушк\w*", " ", text, flags=re.IGNORECASE))
     if not amt_m:
         await message.answer(
-            "🤔 Не поняла сумму. Примеры:\n"
+            "🤔 Не понял сумму. Примеры:\n"
             "<i>положила в подушку 5000\nподушка цель 300000</i>",
             parse_mode="HTML",
         )
@@ -201,7 +201,7 @@ async def handle_cushion_command(message: Message, text: str = "", user_id: str 
             pct = int(round(100 * new_balance / target)) if target else 0
             tail = " / {:,.0f}₽ ({}%)".format(target, pct)
         await message.answer(
-            "🛡️ Положила <b>{:,.0f}₽</b> в подушку.\nТеперь в ней: <b>{:,.0f}₽</b>{}".format(
+            "🛡️ Положил <b>{:,.0f}₽</b> в подушку.\nТеперь в ней: <b>{:,.0f}₽</b>{}".format(
                 amount, new_balance, tail),
             parse_mode="HTML",
         )
@@ -318,7 +318,7 @@ async def handle_they_owe_command(message: Message, user_id: str = "") -> None:
                 payment = _parse_k_amount(amount_str)
                 result = await _partial_they_owe_payment(name, payment, user_id)
                 if result is None:
-                    await message.answer(f"🤔 Не нашла долг «{name}».", parse_mode="HTML")
+                    await message.answer(f"🤔 Не нашёл долг «{name}».", parse_mode="HTML")
                 else:
                     remaining, overpaid = result
                     if remaining == 0:
@@ -338,7 +338,7 @@ async def handle_they_owe_command(message: Message, user_id: str = "") -> None:
                 if found:
                     await message.answer(f"🎉 <b>{name} вернул(а) долг!</b>", parse_mode="HTML")
                 else:
-                    await message.answer(f"🤔 Не нашла долг от «{name}».", parse_mode="HTML")
+                    await message.answer(f"🤔 Не нашёл долг от «{name}».", parse_mode="HTML")
             return
 
     # "дала Нюше 5к [до июня]" / "одолжила Пете 10к" / "дала в долг Саше 3к до мая"
@@ -350,13 +350,13 @@ async def handle_they_owe_command(message: Message, user_id: str = "") -> None:
         await _save_they_owe(name, amount, deadline, user_id)
         dl_str = f" до {deadline}" if deadline else ""
         await message.answer(
-            f"👥 Записала: <b>{name} должен(на) тебе {amount:,.0f}₽</b>{dl_str}",
+            f"👥 Записал: <b>{name} должен(на) тебе {amount:,.0f}₽</b>{dl_str}",
             parse_mode="HTML",
         )
         return
 
     await message.answer(
-        "🤔 Не поняла команду. Примеры:\n"
+        "🤔 Не понял команду. Примеры:\n"
         "<i>дала Нюше 5к до июня\nНюша вернула 2к\nмне должны</i>",
         parse_mode="HTML",
     )
@@ -396,10 +396,10 @@ async def handle_goal_command(message: Message, user_id: str = "") -> None:
                     reply_markup=_recalc_keyboard(), parse_mode="HTML",
                 )
         else:
-            await message.answer(f"🤔 Не нашла активную цель «{name}».", parse_mode="HTML")
+            await message.answer(f"🤔 Не нашёл активную цель «{name}».", parse_mode="HTML")
         return
 
-    await message.answer("🤔 Не поняла команду. Примеры:\n<i>новая цель ноутбук 200к\nубери цель ноутбук\nдостигла цель телефон</i>", parse_mode="HTML")
+    await message.answer("🤔 Не понял команду. Примеры:\n<i>новая цель ноутбук 200к\nубери цель ноутбук\nдостигла цель телефон</i>", parse_mode="HTML")
 
 
 async def handle_limit_override(message: Message, category: str, amount_str: str, user_id: str = "") -> None:

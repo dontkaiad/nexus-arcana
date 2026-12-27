@@ -11,9 +11,9 @@ from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMar
 from core.date_extract import parse_when as _parse_when, to_local_wall as _to_local_wall
 from core.duration import format_duration
 from core.props import _number, _relation, _select, _text, _title
+from core.record_card import plain, record_card, record_kb
 from core.recurrence import interval_label as _interval_label, parse_repeat_time as _parse_repeat_time
 from core.task_reminder_msg import delete_task_reminder
-from core.utils import cancel_button
 from datetime import datetime, timedelta, timezone
 from html import escape as _html_escape
 from nexus.handlers.utils import react
@@ -22,6 +22,33 @@ from nexus.handlers import tasks as _tasks
 
 router = _tasks.router
 logger = _tasks.logger
+
+
+def _repeat_words(data: dict) -> str:
+    repeat = data.get("repeat") or "Нет"
+    if repeat == "Нет":
+        return ""
+    raw = data.get("repeat_time") or ""
+    clock, interval = _parse_repeat_time(raw)
+    parts = [_interval_label(interval) if interval > 1 else repeat.lower()]
+    if data.get("day_of_week"):
+        parts.append(str(data["day_of_week"]))
+    if clock and clock != "09:00":
+        parts.append(f"в {clock}")
+    elif raw and "|" not in raw:
+        parts.append(f"в {raw}")
+    return " ".join(parts)
+
+
+def task_card(title: str, category: str, priority: str, deadline, reminder, *, repeat: dict = None, note: str = "",
+              duration=None, auto_reminder: bool = False, no_reminder: str = "") -> str:
+    """Карточка дела: когда, напоминание (если названо самой), раздел, срочность, повтор, длительность, заметка."""
+    when = _tasks._say(deadline) if deadline else ""
+    remind = ""
+    if reminder and not (auto_reminder and when) and reminder != deadline:
+        remind = f"напомню {_tasks._say(reminder)}"
+    return record_card(title, when, remind, f"напоминания нет: {no_reminder}" if no_reminder else "", plain(category), "срочно" if "Срочно" in (priority or "") else "",
+                       _repeat_words(repeat or {}), format_duration(duration) if duration else "", note)
 
 
 async def _do_save_task(message: Message, data: dict, chat_id: int = None, uid: int = 0) -> None:
@@ -50,7 +77,7 @@ async def _do_save_task(message: Message, data: dict, chat_id: int = None, uid: 
         duration=data.get("duration_min"), note=note, repeat=data.get("repeat") or "",
         day_of_week=data.get("day_of_week"), repeat_time=data.get("repeat_time"))
     if not created.ok:
-        await message.answer("⚠️ Ошибка записи в PG.")
+        await message.answer("Не записал дело. Пришли ещё раз.")
         return
     result = created.task_id
 
@@ -58,64 +85,13 @@ async def _do_save_task(message: Message, data: dict, chat_id: int = None, uid: 
     _tasks.last_record_set(uid, "task", result)
     _tasks._last_task_set(uid, result)  # окно для уточнений (TTL 10 мин, потолок 30)
 
-    deadline_display = _tasks._say(data.get("deadline") or "")
-    reminder_display = _tasks._say(data.get("reminder_time") or "")
-
-    repeat_line = ""
-    _repeat = data.get("repeat") or "Нет"
-    if _repeat and _repeat != "Нет":
-        _rtime_raw = data.get("repeat_time") or ""
-        _rtime_clean, _ivl = _parse_repeat_time(_rtime_raw)
-        if _ivl > 1:
-            repeat_parts = [_interval_label(_ivl)]
-        else:
-            repeat_parts = [_repeat]
-        _dow = data.get("day_of_week") or ""
-        if _dow:
-            repeat_parts.append(_dow)
-        if _rtime_clean and _rtime_clean != "09:00":
-            repeat_parts.append(f"в {_rtime_clean}")
-        elif _rtime_raw and "|" not in _rtime_raw:
-            repeat_parts.append(f"в {_rtime_raw}")
-        repeat_line = f"\n🔄 Повтор: {' '.join(repeat_parts)}"
-
-    note_line = f"\n📝 Заметка: {note}" if note else ""
-    duration_line = f"\n⏱ Длительность: {format_duration(data['duration_min'])}" if data.get("duration_min") else ""
+    text_content = task_card(data["title"], real_category, real_priority, data.get("deadline"),
+                             data.get("reminder_time"), repeat=data, note=note,
+                             duration=data.get("duration_min"), auto_reminder=bool(data.get("_auto_reminder")),
+                             no_reminder=data.get("_no_reminder", ""))
+    _suggest_kb = record_kb(undo=f"task_undo_{result}", edit=f"task_edit_{result}")
 
     msg_id = data.get("msg_id")
-    _auto = bool(data.get("_auto_reminder"))
-    if _auto:
-        _rem_line = f"\n🔔 Напомню: {reminder_display}" if reminder_display else "\n🔔 Без напоминания"
-    else:
-        _rem_line = f"\n🔔 Напоминание: {reminder_display}" if reminder_display else ""
-    # only what is set is said: no «без даты», no empty «Напоминание»
-    _deadline_line = f"\n📅 Дедлайн: {deadline_display}" if deadline_display else ""
-    text_content = (
-        f"⚡ <b>Задача создана!</b>\n"
-        f"📌 {data['title']}\n"
-        f"🏷 {real_category} · {_tasks._priority_display(real_priority)}"
-        f"{_deadline_line}{_rem_line}{duration_line}{repeat_line}{note_line}"
-    )
-
-    # Inline-кнопки: предложить разбить на подзадачи
-    _rel = "task"
-    _tid = result
-    _subtask_btn = InlineKeyboardButton(text="📋 Подзадачи", callback_data=f"task_subtask_{_rel}_{_tid}")
-    if _auto:
-        _first_row = [InlineKeyboardButton(text="✏️ Изменить", callback_data=f"task_edit_{_tid}")]
-        if reminder_display:
-            _first_row.insert(0, InlineKeyboardButton(text="🔕 Без напоминания", callback_data=f"task_noremind_{_tid}"))
-        _suggest_kb = InlineKeyboardMarkup(inline_keyboard=[
-            _first_row,
-            [cancel_button("❌ Отмена", f"task_undo_{_tid}"), _subtask_btn,
-             InlineKeyboardButton(text="👌 Ок", callback_data="task_ok")],
-        ])
-    else:
-        _suggest_kb = InlineKeyboardMarkup(inline_keyboard=[[
-            _subtask_btn,
-            InlineKeyboardButton(text="👌 Ок", callback_data="task_ok"),
-        ]])
-
     await react(message, "⚡")
 
     # Редактируем старое сообщение вместо создания нового
@@ -155,42 +131,6 @@ async def _do_save_task(message: Message, data: dict, chat_id: int = None, uid: 
         except Exception as e:
             logger.warning("save_message_page failed for task %s: %s", result[:8], e)
 
-    try:
-        from nexus.handlers.memory import suggest_memory
-        import re as _re
-        title = data.get("title", "")
-        priority = data.get("priority") or ""
-
-        # Smart recall: ищем в памяти по объекту покупки
-        _purchase_match = _re.match(
-            r"^\s*(купить|купи|заказать|закажи|поесть|съесть|приготовить|покормить)\s+(.+)",
-            title, _re.IGNORECASE,
-        )
-        _recall_shown = False
-        if _purchase_match:
-            from core.memory import recall_from_memory
-            _obj = _purchase_match.group(2).strip()
-            _fact = await recall_from_memory(_obj, user_id=data.get("user_id", ""))
-            if _fact:
-                await message.answer(f"💡 <i>{_fact} — как обычно?</i>")
-                _recall_shown = True
-
-        # Auto-suggest: только после 3+ повторений И только для Срочно/Важно
-        _is_high_priority = ("Срочно" in priority or "Важно" in priority)
-        _is_routine = bool(_re.match(r"^\s*(купить|купи|заказать|закажи|выкинуть|убрать|погладить|помыть|постирать|протереть|вынести|выбросить|поесть|съесть|приготовить|сварить|разогреть|покормить)\s+", title, _re.IGNORECASE))
-        _routine_cats = ("Дом",)              # сюда же относятся продукты домой
-        _is_routine = _is_routine or data.get("category", "") in _routine_cats
-        _uid = uid or message.from_user.id   # у callback-сообщения from_user — бот
-        _norm_title = title.strip().lower()
-        if _norm_title:
-            _tasks._autosuggest_counts[_uid][_norm_title] += 1
-        _repeat_count = _tasks._autosuggest_counts[_uid].get(_norm_title, 0)
-        if (title and title.strip() and _is_high_priority and not _is_routine
-                and not _recall_shown and _repeat_count >= _tasks._AUTOSUGGEST_MIN_REPEATS):
-            await suggest_memory(message, title.strip(), data.get("user_id", ""))
-    except Exception as e:
-        logger.debug("auto_suggest skip: %s", e)
-
 # ── Задача из кнопки («Задача» после неясного текста) ──────────────────────────
 
 _TASK_PICK_DEFAULTS = {"category": "💳 Прочее", "priority": "Важно"}
@@ -213,16 +153,11 @@ async def create_task_from_text(
     uid: int,
     user_id: str = "",
 ) -> None:
-    """Создать задачу из сырого текста кнопки «Задача» (``unk_task``, ``arcana_choice_no``) (#373).
+    """Дело из сырого текста кнопки «Задача» (``unk_task``, ``arcana_choice_no``) (#373).
 
-    ЕДИНЫЙ путь сохранения (``_do_save_task``): дата и время — из ``parse_when`` без LLM;
-    «Напомни …» = напоминание, всё остальное с датой = дедлайн. Из названия убирается только
-    распознанный хвост с датой. Молча не теряем ничего:
-      * «напомни» + дата без времени → спрашиваем время;
-      * «напомни», но дату не поняли или она уже прошла → спрашиваем, когда;
-      * дедлайн без времени сохраняется «на весь день» (как в основном потоке).
-    ``message`` — сообщение с кнопками (его редактируем), поэтому ``uid`` берётся снаружи:
-    у ``query.message.from_user`` это бот."""
+    Дата и время — из ``parse_when`` без модели; «напомни …» = напоминание, остальное с датой = дедлайн. Ничего не
+    спрашивает: день без часа берётся с часом по умолчанию, прошедшее или непонятое напоминание не ставится.
+    ``message`` — сообщение с кнопками (его редактируем), поэтому ``uid`` берётся снаружи."""
     from core.date_extract import apply_daypart, strip_when_text
 
     text = (text or "").strip()
@@ -238,41 +173,24 @@ async def create_task_from_text(
     data: dict = {
         "title": title, "category": _TASK_PICK_DEFAULTS["category"],
         "priority": _TASK_PICK_DEFAULTS["priority"], "user_id": user_id,
-        "for_practice": False, "_tz_offset": tz_offset, "msg_id": message.message_id,
+        "_tz_offset": tz_offset, "msg_id": message.message_id,
     }
-    cancel_kb = InlineKeyboardMarkup(inline_keyboard=[[cancel_button("❌ Отмена", "task_cancel")]])
-
-    async def _ask(body: str, flag: str) -> None:
-        data[flag] = True
-        await message.edit_text(
-            f"📌 <b>{_html_escape(title)}</b>\n\n{body}", parse_mode="HTML", reply_markup=cancel_kb)
-        _tasks._pending_set(uid, data)
-
     if has_remind:
-        if not when["date"]:
-            await _ask("<b>⏰ Когда напомнить?</b>\nПримеры: <code>завтра в 10:00</code>, "
-                       "<code>через 2 часа</code>, <code>в пятницу в 15</code>", "_awaiting_combined")
-            return
-        if not when["time"]:
-            data["reminder_time"] = when["date"]
-            await _ask("<b>⏰ В какое время напомнить?</b>\nПримеры: <code>в 10:00</code>, "
-                       "<code>в 18:30</code>, <code>через 2 часа</code>", "_awaiting_reminder_time")
-            return
-        reminder = f"{when['date']}T{when['time']}"
-        if datetime.strptime(reminder, "%Y-%m-%dT%H:%M").replace(tzinfo=now.tzinfo) <= now:
-            await _ask("<b>⏰ Это время уже прошло — когда напомнить?</b>\nПримеры: "
-                       "<code>завтра в 10:00</code>, <code>через 2 часа</code>", "_awaiting_combined")
-            return
-        data["reminder_time"] = reminder
+        if when["date"]:
+            reminder = f"{when['date']}T{when['time'] or f'{_tasks.DEFAULT_ALLDAY_REMINDER_HOUR:02d}:00'}"
+            if datetime.strptime(reminder, "%Y-%m-%dT%H:%M").replace(tzinfo=now.tzinfo) > now:
+                data["reminder_time"] = reminder
+            else:
+                data["_no_reminder"] = "это время уже прошло"
+        else:
+            data["_no_reminder"] = "не понял когда"
     elif when["date"]:
         deadline = f"{when['date']}T{when['time']}" if when["time"] else when["date"]
         data["deadline"] = deadline
         auto = _tasks._default_reminder(deadline, tz_offset)
         if auto:
             data["reminder_time"] = auto
-        data["_auto_reminder"] = True
-    else:
-        data["_auto_reminder"] = True    # без даты: «🔔 Без напоминания», правка — кнопками/ответом
+            data["_auto_reminder"] = True
 
     await _do_save_task(message, data, chat_id=message.chat.id, uid=uid)
 
@@ -365,7 +283,7 @@ async def handle_task_question(message: Message, text: str, user_id: str = "") -
         if score > 0:
             scored.append((score, t))
     if not scored:
-        await message.answer(f"🔍 Среди активных задач не нашла: «{query[:60]}»")
+        await message.answer(f"🔍 Среди активных дел не нашёл: «{query[:60]}»")
         return
 
     scored.sort(key=lambda x: x[0], reverse=True)
@@ -420,7 +338,7 @@ async def handle_task_cancel(message: Message, task_hint: str, user_id: str = ""
             cancel_words.add(w_clean)
 
     if not cancel_words:
-        await message.answer("⚠️ Укажи какую задачу отменить. Например: «отмени задачу написать Нюше»")
+        await message.answer("Не понял, что отменить. Напиши: «отмени написать Нюше».")
         return
 
     tasks = await _repo.active(user_id=user_id)
@@ -466,7 +384,7 @@ async def handle_task_done(message: Message, task_hint: str, user_id: str = "") 
     uid = message.from_user.id
     hint_words = _hint_words(task_hint)
     if not hint_words:
-        await message.answer("⚠️ Не понял о какой задаче речь. Напиши точнее.")
+        await message.answer("Не понял, о каком деле речь. Напиши слово из названия.")
         return
 
     tasks = await _repo.active(user_id=user_id)
@@ -593,10 +511,10 @@ async def on_task_expense(call: CallbackQuery) -> None:
     else:
         res = await _tasks.deeds.decline_expense(task_id, cycle, user_id=user_id)
     if res.outcome == _tasks.deeds.NOT_FOUND:
-        await call.answer("⚠️ Не нашёл эту задачу.", show_alert=True)
+        await call.answer("Не нашёл это дело. Открой /tasks.", show_alert=True)
         return
     if res.outcome == _tasks.deeds.FAILED:
-        await call.answer("⚠️ Не записал расход. Нажми «Да» ещё раз.", show_alert=True)
+        await call.answer("Не записал расход. Нажми «Да» ещё раз.", show_alert=True)
         return
     if res.outcome == _tasks.deeds.ALREADY:             # a second press: the message already says what was done
         await _tasks.toast(call, "Этот вопрос уже закрыт")

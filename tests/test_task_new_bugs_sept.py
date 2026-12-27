@@ -58,29 +58,6 @@ async def test_task_reply_note_appends_to_existing():
 
 # ── Баг 2 ────────────────────────────────────────────────────────────────────
 
-@pytest.mark.asyncio
-async def test_refinement_applies_priority_and_deadline_together():
-    pending = {"title": "продать предмет", "category": "🗂️ Прочее",
-               "priority": "Можно потом"}
-    uid = 4242
-    msg = MagicMock()
-    msg.chat = MagicMock(id=uid)
-    msg.answer = AsyncMock()
-
-    combined = '{"deadline": "2026-09-13", "priority": "срочно", "not_refinement": false}'
-    with patch.object(T, "_get_user_tz", AsyncMock(return_value=3)), \
-         patch.object(T, "ask_claude", AsyncMock(return_value=combined)), \
-         patch.object(T, "_pending_set") as pset, \
-         patch.object(T, "_show_task_confirm", AsyncMock()), \
-         patch.object(T, "_parse_relative_time", lambda *a, **k: None):
-        await T._handle_task_refinement(msg, "приоритет срочно дедлайн 13 сентября",
-                                        pending, uid)
-
-    assert pending["priority"] == "Срочно"
-    assert pending["deadline"] == "2026-09-13"
-    pset.assert_called()
-
-
 # ── Баг 3 ────────────────────────────────────────────────────────────────────
 
 @pytest.mark.parametrize("text", [

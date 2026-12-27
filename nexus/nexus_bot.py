@@ -90,78 +90,31 @@ _PK_UNKNOWN = "nexus_unknown_clarify"  # {"text": str, "user_id": str}
 _PK_FIN_TYPE = "nexus_fin_type"        # {"data": {...}, "text": str, "user_id": str}
 
 
+_HELP = ("☀️ <b>Nexus</b>\n"
+         "Пиши, говори или шли скрин из банка: разберу сам.\n"
+         "«напомни завтра в 10 созвон», «450 такси», «купить молоко», «запомни: …»\n"
+         "Поправить запись: ответь на неё или «✏️ Изменить».\n"
+         "/today, /tasks, всё остальное в приложении.\n"
+         'Вопросы: <a href="https://t.me/hey_lark">@hey_lark</a>')
+
+
+def _app_kb() -> InlineKeyboardMarkup:
+    from aiogram.types import WebAppInfo
+    return InlineKeyboardMarkup(inline_keyboard=[[
+        InlineKeyboardButton(text="☀️ Открыть приложение", web_app=WebAppInfo(url=f"{config.miniapp_base_url}/nexus"))]])
+
+
 @dp.message(Command("start"))
 async def cmd_start(msg: Message, user_id: str = "") -> None:
     if not user_id:
         await msg.answer("⛔ У тебя нет доступа. Обратись к владельцу.")
         return
-    await msg.answer(
-        "☀️ <b>Привет! Я NEXUS — твой персональный ИИ-ассистент.</b>\n\n"
-        "Понимаю естественный язык — команды учить не нужно, просто пиши.\n\n"
-        "📋 <b>Задачи</b> — создавать, напоминать, повторять, стрики\n"
-        "💸 <b>Финансы</b> — расходы, доходы, лимиты\n"
-        "💰 <b>Бюджет</b> — планирование, долги, цели\n"
-        "🗒️ <b>Списки</b> — покупки, чеклисты, инвентарь\n"
-        "✍️ <b>Заметки</b> — сохранять и искать по тегам\n"
-        "🧠 <b>Память</b> — запоминать предпочтения и привычки\n"
-        "🦋 <b>СДВГ</b> — персональный профиль, нудж, поддержка\n"
-        "📸 <b>Фото</b> — скрины из банка → автопарсинг, фото вещи с подписью «в ателье» → в гардероб\n"
-        "🎤 <b>Голосовые</b> — надиктуй, я пойму\n\n"
-        "Подробнее — /help\n\n"
-        '👩‍💻 Создатель: <a href="https://github.com/dontkaiad">Кай Ларк</a>\n'
-        '❓ Ошибки/вопросы? <a href="https://t.me/hey_lark">@hey_lark</a>',
-        parse_mode="HTML",
-        disable_web_page_preview=True,
-    )
+    await msg.answer(_HELP, parse_mode="HTML", disable_web_page_preview=True, reply_markup=_app_kb())
 
 
 @dp.message(Command("help"))
 async def cmd_help(msg: Message, user_id: str = "") -> None:
-    await msg.answer(
-        "☀️ <b>Nexus</b> — помощник на каждый день\n"
-        "Пойму текст, голосовое 🎤 или скрин из банка 📸.\n\n"
-
-        "<b>Задачи:</b>\n"
-        "• «купить корм коту»\n"
-        "• «напомни завтра в 10 созвон»\n"
-        "• «напоминай пить воду каждый день в 9:00»\n"
-        "• /tasks — все задачи, /today — день в одном экране\n\n"
-
-        "<b>Финансы:</b>\n"
-        "• «450р такси», «доход 50000»\n"
-        "• 📸 скрин из банка → автопарсинг\n"
-        "• /finance — сводка за месяц\n\n"
-
-        "<b>Бюджет:</b>\n"
-        "• «лимит привычки 15к», «закрыла долг ***»\n"
-        "• /budget — бюджет + кнопка «Изменить»\n\n"
-
-        "<b>Списки:</b>\n"
-        "• «купить молоко, яйца» → покупки\n"
-        "• «дома есть парацетамол 2 пачки» → инвентарь\n"
-        "• «разбей задачу X на подзадачи» → чеклист\n"
-        "• /list — покупки + чеклисты + инвентарь\n\n"
-
-        "<b>Заметки и память:</b>\n"
-        "• «запиши: идея для проекта»\n"
-        "• «запомни: энергетики = привычки»\n"
-        "• /notes · /memory · /adhd\n\n"
-
-        "<b>Ещё:</b>\n"
-        "/today — мой день\n"
-        "/stats — статистика + стрики 🔥\n"
-        "/tz UTC+3 — часовой пояс\n\n"
-
-        "↩️ Реплай на любой ответ = дополнить\n\n"
-
-        "Таро/ритуалы/клиенты → <a href=\"https://t.me/arcana_kailark_bot\">🌒 Arcana</a>\n\n"
-
-        '👩‍💻 <a href="https://github.com/dontkaiad">Кай Ларк</a> · '
-        '<a href="https://t.me/hey_lark">@hey_lark</a>',
-        parse_mode="HTML",
-        disable_web_page_preview=True,
-    )
-
+    await msg.answer(_HELP, parse_mode="HTML", disable_web_page_preview=True, reply_markup=_app_kb())
 
 
 @dp.message(Command("tasks"))
@@ -174,7 +127,7 @@ async def cmd_tasks(msg: Message, user_id: str = "") -> None:
 
     # fail-closed: пустой user в active("") вернул бы чужие задачи
     if not user_id:
-        await msg.answer("⚠️ Не могу определить пользователя — задачи не показаны.")
+        await msg.answer("Не нашёл твой профиль. Нажми /start.")
         return
 
     # Все активные задачи из PG (active() исключает Done/Archived,
@@ -396,7 +349,7 @@ async def cmd_finance(msg: Message, user_id: str = "") -> None:
     # fail-closed: пустой user в query_month вернул бы [] (#139), но явный
     # guard честнее — без юзера финансы не показываем.
     if not user_id:
-        await msg.answer("⚠️ Не могу определить пользователя — финансы не показаны.")
+        await msg.answer("Не нашёл твой профиль. Нажми /start.")
         return
 
     tz_offset = await _get_user_tz(msg.from_user.id)
@@ -540,7 +493,7 @@ async def cmd_care_period(msg: Message, user_id: str = "") -> None:
     from core.location import get_user_tz
     parts = (msg.text or "").split()[1:]
     if not user_id:
-        await msg.answer("⚠️ Не нашла твой профиль.")
+        await msg.answer("Не нашёл твой профиль. Нажми /start.")
         return
     if parts and parts[0].lower() in ("off", "стоп", "нет"):
         cleared = await _aio.to_thread(care.clear_period, user_id)
@@ -579,7 +532,7 @@ async def cmd_setmenu(msg: Message) -> None:
         await msg.answer(f"✅ Кнопка обновлена → {config.miniapp_base_url}/nexus")
     except Exception as e:
         logger.error("setmenu command failed: %s", e)
-        await msg.answer(f"❌ Ошибка: {e}")
+        await msg.answer("Не обновил кнопку. Отправь /setmenu ещё раз.")
 
 
 @dp.message(Command("list"))
@@ -635,7 +588,6 @@ async def handle_text(msg: Message, user_id: str = "") -> None:
         inbox.take(msg, user_id, "text", msg.text or "")   # beside the old path, off by default (#552)
 
     from core.layout import maybe_convert
-    from nexus.handlers.tasks import _pending_has, _pending_get, handle_task_clarification
 
     from nexus.handlers.utils import react
 
@@ -682,66 +634,13 @@ async def handle_text(msg: Message, user_id: str = "") -> None:
             result = await request_rest_day(msg.from_user.id, tz)
             await msg.answer(result)
         except Exception as e:
-            await msg.answer("⚠️ Ошибка: {}".format(e))
+            logger.error("rest day failed: %s", type(e).__name__)
+            await msg.answer("Не записал день отдыха. Напиши ещё раз.")
         await react(msg, "⚡")
         return
 
     from nexus.handlers.tasks import maybe_handle_reschedule_pending
     if await maybe_handle_reschedule_pending(msg):
-        return
-
-    if _pending_has(msg.from_user.id):
-        pending = _pending_get(msg.from_user.id)
-        # Если это edit-команда — обновляем pending задачу напрямую
-        import re as _re
-        _text_low = (msg.text or "").strip()
-        _edit_match = _re.search(
-            r"\b(?:поменяй|измени|обнови|смени|замени|исправь)\s+(?:категорию|категория)\s+(?:на\s+)?(.+)",
-            _text_low, _re.IGNORECASE,
-        )
-        if _edit_match:
-            from nexus.handlers.tasks import _pending_set, _show_task_confirm, resolve_task_category
-            new_cat = _edit_match.group(1).strip()
-            real_cat, suggestions = resolve_task_category(new_cat)
-            if not real_cat:
-                # match_select-правило: без реального совпадения в Notion
-                # не пишем — раньше здесь молча принимался сырой текст
-                # пользователя (напр. "работа", которой нет в списке
-                # категорий), и pending обновлялся невидимым для юзера
-                # образом без кнопки «Сохранить».
-                hint = f" Похожие: {', '.join(suggestions)}" if suggestions else ""
-                await msg.answer(f"❓ Не нашла «{new_cat}».{hint} — уточни?")
-                await react(msg, "🤔")
-                return
-            pending["category"] = real_cat
-            _pending_set(msg.from_user.id, pending)
-            # Пере-показываем карточку подтверждения с рабочей кнопкой
-            # «Сохранить» — раньше этот шорткат просто отвечал текстом без
-            # клавиатуры, и пользователь не мог понять, применится ли
-            # правка вообще (см. баг: "не уверена, сохранилась ли категория").
-            await _show_task_confirm(msg, pending, msg.from_user.id)
-            await react(msg, "⚡")
-            return
-        _edit_pri = _re.search(
-            r"\b(?:поменяй|измени|обнови|смени|замени|исправь)\s+(?:приоритет)\s+(?:на\s+)?(.+)",
-            _text_low, _re.IGNORECASE,
-        )
-        if _edit_pri:
-            from nexus.handlers.tasks import _pending_set, _show_task_confirm
-            new_pri = _edit_pri.group(1).strip()
-            _pri_map = {"срочно": "Срочно", "важно": "Важно", "можно потом": "Можно потом", "потом": "Можно потом"}
-            real_pri = _pri_map.get(new_pri.lower(), new_pri)
-            if real_pri not in ("Срочно", "Важно", "Можно потом"):
-                await msg.answer("❓ Не поняла приоритет. Варианты: срочно / важно / можно потом — уточни?")
-                await react(msg, "🤔")
-                return
-            pending["priority"] = real_pri
-            _pending_set(msg.from_user.id, pending)
-            await _show_task_confirm(msg, pending, msg.from_user.id)
-            await react(msg, "⚡")
-            return
-        await handle_task_clarification(msg)
-        await react(msg, "⚡")
         return
 
     # ── Уточнение после создания задачи (5-мин окно) ─────────────────────────
@@ -779,7 +678,7 @@ async def handle_text(msg: Message, user_id: str = "") -> None:
         if ok:
             await msg.answer(f"✏️ Тип исправлен → <b>{new_type}</b>", parse_mode="HTML")
         else:
-            await msg.answer("⚠️ Нет записи для обновления.")
+            await msg.answer("Не нашёл, что менять. Ответь на сообщение с записью.")
         return
 
     # Если последняя запись была финансовой (< 2 мин) и юзер говорит "измени категорию" —
@@ -801,7 +700,7 @@ async def handle_text(msg: Message, user_id: str = "") -> None:
             if ok:
                 await msg.answer(f"✏️ Категория → <b>{new_cat}</b>", parse_mode="HTML")
             else:
-                await msg.answer("⚠️ Нет записи для обновления.")
+                await msg.answer("Не нашёл, что менять. Ответь на сообщение с записью.")
             return
 
     text = maybe_convert(msg.text.strip())
@@ -846,8 +745,7 @@ async def process_text(msg: Message, text: str, user_id: str = "", *, agent: boo
     # не справился или вид не включён — сам вернёт сюда с agent=False.
     from nexus.agent import live as agent_live
     if agent and await agent_live.take(msg, text, user_id):
-        await react(msg, "👀")
-        return
+        return                                          # реакцию ставит сам агент, вторую не нужно
 
     original_text = text  # ВАЖНО: сохранить до spell correction
 
@@ -895,7 +793,6 @@ async def process_text(msg: Message, text: str, user_id: str = "", *, agent: boo
         text = f"[контекст: {prev[:100]}]\n{text}"
 
     from nexus.handlers.utils import react
-    await react(msg, "👀")
     await msg.bot.send_chat_action(msg.chat.id, "typing")
     uid = msg.from_user.id
 
@@ -1474,7 +1371,7 @@ async def on_receipt(query: CallbackQuery, user_id: str = "") -> None:
     await query.answer("👌 Записано!")
 
 
-@dp.callback_query(lambda c: c.data and (c.data.startswith("opt_") or c.data.startswith("note_replace:")))
+@dp.callback_query(lambda c: c.data and c.data.startswith(("opt_", "note_")))
 async def on_note_opt_callback(query: CallbackQuery, user_id: str = "") -> None:
     from nexus.handlers.notes import handle_note_callback
     await handle_note_callback(query)
@@ -1678,19 +1575,10 @@ async def main() -> None:
     from nexus.handlers.tasks import init_scheduler
     from aiogram.types import BotCommand, MenuButtonWebApp, WebAppInfo
 
-    await bot.set_my_commands([
-        BotCommand(command="start",   description="☀️ Начало работы"),
-        BotCommand(command="help",    description="📖 Справка"),
+    await bot.set_my_commands([                       # остальные команды работают, просто не висят в меню (#693)
         BotCommand(command="today",   description="🌅 Мой день"),
         BotCommand(command="tasks",   description="✅ Задачи"),
-        BotCommand(command="finance", description="💰 Финансы"),
-        BotCommand(command="budget",  description="📊 Бюджет"),
-        BotCommand(command="list",    description="🗒️ Списки"),
-        BotCommand(command="stats",   description="🏆 Статистика"),
-        BotCommand(command="memory",  description="🧠 Память"),
-        BotCommand(command="notes",   description="💡 Заметки"),
-        BotCommand(command="adhd",    description="🦋 СДВГ-профиль"),
-        BotCommand(command="tz",      description="🕐 Часовой пояс"),
+        BotCommand(command="help",    description="📖 Справка"),
     ])
     _base = config.miniapp_base_url
     for _attempt in range(3):

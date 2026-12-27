@@ -149,12 +149,13 @@ async def test_a_failed_atelier_write_falls_back_to_memory():
     assert r["kind"] == "memory" and r["memory_id"] and _memories() == 1
 
 
-@pytest.mark.parametrize("bot,verb", [("☀️ Nexus", "Записал"), ("🌒 Arcana", "Записала")])
+@pytest.mark.parametrize("bot,said", [("☀️ Nexus", "<b>зелёные &lt;волосы&gt;</b>\nателье · Фигура"),
+                                      ("🌒 Arcana", "🪞 Записала в ателье, раздел «Фигура»: зелёные &lt;волосы&gt;")])
 @pytest.mark.asyncio
-async def test_bot_reply_names_the_atelier_section(bot, verb):
+async def test_bot_reply_names_the_atelier_section(bot, said):
     msg = SimpleNamespace(answer=AsyncMock(), from_user=None)
     with patch.object(mem, "ask_claude", AsyncMock(return_value=_reply("зелёные <волосы>"))), \
          patch.object(mem, "_resolve_alias", AsyncMock(return_value=None)), \
          patch("core.repos.pg_memory_repo._spawn_index"):
         await mem.save_memory(msg, "у меня зелёные волосы", MARK, bot)
-    assert msg.answer.await_args.args[0] == f"🪞 {verb} в ателье, раздел «Фигура»: зелёные &lt;волосы&gt;"
+    assert msg.answer.await_args.args[0] == said

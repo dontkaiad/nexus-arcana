@@ -1608,7 +1608,7 @@ async def process_item(data: Dict[str, Any], original_text: str, msg, clarify: d
                         )])
                     buttons.append([InlineKeyboardButton(text="Нет", callback_data="list_cross_no")])
                     await msg.answer(
-                        f"🛒 Есть в списке (без цены не записала в расходы):\n" + "\n".join(item_names),
+                        f"🛒 Есть в списке (без цены не записал в расходы):\n" + "\n".join(item_names),
                         reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons),
                         parse_mode="HTML",
                     )

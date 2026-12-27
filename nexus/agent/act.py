@@ -10,6 +10,8 @@ from datetime import datetime, timedelta, timezone
 from html import escape
 from typing import Any, Dict, List, Optional, Tuple
 
+from core.record_card import record_card
+from nexus.handlers.tasks import task_card
 from core import deeds, list_manager, llm_budget, llm_fallback, mcp_lists, mcp_memory, mcp_tasks, models
 from core.classifier import _haiku_task_category
 from core.date_extract import apply_daypart, parse_when
@@ -25,10 +27,9 @@ logger = logging.getLogger("nexus.agent")
 TITLE_MAX = 200
 PRIORITY = "🟡 Важно"
 ALL_DAY_REMINDER = "09:00"
-FAILED_MARK = "🤡 Не записалось:"
+FAILED_MARK = "Не записал:"
 NOTE_TAGS = {"arcana": "аркана", "atelier": "ателье"}
-NOTE_LINES = {"notes": "✍️ Заметка: {}", "arcana": "🌚 Это для Арканы, сохранил заметкой: {}",
-              "atelier": "👗 Заметка для Ателье: {}"}
+NOTE_PLACES = {"notes": "заметка", "arcana": "заметка для Арканы", "atelier": "заметка для Ателье"}
 
 
 @dataclass
@@ -84,7 +85,7 @@ async def add_note(ctx: Ctx, text: str, to: str = "notes", *, whole: bool = True
     today = datetime.now(timezone(timedelta(hours=ctx.tz_offset))).date().isoformat()
     note_id = await repo.add(title, tags, today, ctx.user_id, body=body, url=url)
     await _wrote(ctx, "note", note_id, title)
-    return NOTE_LINES[to if to in NOTE_LINES else "notes"].format(escape(title))
+    return record_card(title, NOTE_PLACES.get(to, NOTE_PLACES["notes"]))
 
 
 async def add_task(ctx: Ctx, args: Dict[str, Any]) -> str:
@@ -115,16 +116,9 @@ async def add_task(ctx: Ctx, args: Dict[str, Any]) -> str:
         raise RuntimeError("task not created")
     task_id = created.task_id
     await _wrote(ctx, "task", task_id, title)
-    line = f"⚡ Дело: {escape(title)}"
-    if d:
-        line += f" · {d.strftime('%d.%m')}" + (f" {hhmm}" if hhmm else "")
-    elif args.get("when_words") or args.get("remind_words"):
-        line += " · без срока, время не понял"
-    if reminder:
-        line += f" · напомню {reminder.strftime('%d.%m %H:%M')}"
-    elif args.get("remind_words"):
-        line += " · напоминание не понял"
-    return line
+    no_time = "срок не понял" if not d and (args.get("when_words") or args.get("remind_words")) else ""
+    return task_card(title, category, PRIORITY, deadline, reminder.strftime("%Y-%m-%dT%H:%M") if reminder else "",
+                     note=no_time, no_reminder="не понял когда" if args.get("remind_words") and not reminder and d else "")
 
 
 async def _history(user_id: str, name: str) -> str:
@@ -208,8 +202,8 @@ async def remember(ctx: Ctx, args: Dict[str, Any]) -> str:
         return f"{FAILED_MARK} Ателье не ответило, не знаю, записалось ли: {escape(res['fact'])}"
     if res["undo_id"] is not None:                                  # None: the Atelier already had this line
         await _wrote(ctx, "fact", res["undo_id"], res["fact"])
-    tail = " (жду подтверждения)" if res["status"] == "pending" else ""
-    return f"💅 Запомнил · {escape(res['about'])}: {escape(res['fact'])}{tail}"
+    tail = "жду подтверждения" if res["status"] == "pending" else ""
+    return record_card(res["fact"], res["about"], tail)
 
 
 async def do(ctx: Ctx, name: str, args: Dict[str, Any]) -> str:

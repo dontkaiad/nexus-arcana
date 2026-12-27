@@ -12,145 +12,13 @@ from html import escape as _html_escape
 from typing import Optional
 from nexus.handlers import tasks
 
+from core.record_card import record_kb
+
 router = tasks.router
 logger = tasks.logger
 
 
 # ── Callbacks ──────────────────────────────────────────────────────────────────
-
-@router.callback_query(F.data.startswith("task_deadline_"))
-async def task_deadline_choice(call: CallbackQuery) -> None:
-    """Выбор дедлайна после того как напоминание уже задано (поток 'напомни')."""
-    from datetime import timedelta
-    uid = call.from_user.id
-    d = tasks._pending_get(uid)
-    if not d:
-        await call.answer("Нет данных.")
-        return
-
-    choice = call.data  # task_deadline_same / task_deadline_plus1 / task_deadline_plus3
-    reminder_time = d.get("reminder_time", "")
-    _tz = timezone(timedelta(hours=await tasks._get_user_tz(uid)))
-
-    if reminder_time and "T" in reminder_time:
-        reminder_date = reminder_time.split("T")[0]
-    elif reminder_time:
-        reminder_date = reminder_time[:10]
-    else:
-        reminder_date = datetime.now(_tz).strftime("%Y-%m-%d")
-
-    try:
-        base_dt = datetime.strptime(reminder_date, "%Y-%m-%d")
-    except ValueError:
-        base_dt = datetime.now(_tz)
-
-    if choice == "task_deadline_same":
-        deadline = base_dt.strftime("%Y-%m-%d")
-    elif choice == "task_deadline_plus1":
-        deadline = (base_dt + timedelta(days=1)).strftime("%Y-%m-%d")
-    elif choice == "task_deadline_plus3":
-        deadline = (base_dt + timedelta(days=3)).strftime("%Y-%m-%d")
-    else:
-        deadline = None
-
-    if deadline:
-        d["deadline"] = deadline
-    d.pop("_awaiting_deadline", None)
-    then_ask_remind = d.pop("_then_ask_remind", False)
-    tasks._pending_set(uid, d)
-
-    await call.message.edit_reply_markup()
-    await call.answer()
-
-    # Поток "без напомни": после дедлайна → спросить когда напомнить
-    if then_ask_remind:
-        deadline_display = tasks._say(d.get("deadline") or "без даты")
-        msg = await call.message.answer(
-            f"📌 <b>{d.get('title')}</b>\n"
-            f"🏷 {d.get('category', '?')} · {tasks._priority_display(d.get('priority'))}\n"
-            f"📅 Дедлайн: {deadline_display}\n\n"
-            f"<b>⏰ Когда напомнить?</b>\n"
-            f"Примеры: <code>завтра в 10:00</code>, <code>в 15:00</code>, <code>через 2 часа</code>",
-            reply_markup=InlineKeyboardMarkup(inline_keyboard=[[
-                InlineKeyboardButton(text="🚫 Без напоминания", callback_data="task_save"),
-                tasks.cancel_button("❌ Отмена", "task_cancel"),
-            ]])
-        )
-        d["msg_id"] = msg.message_id
-        tasks._pending_set(uid, d)
-        return
-
-    await tasks._do_save_task(call.message, d, chat_id=call.message.chat.id, uid=uid)
-    tasks._pending_del(uid)
-
-
-@router.callback_query(F.data == "task_refine_yes")
-async def task_refine_yes(call: CallbackQuery) -> None:
-    """Пользователь подтвердил что это уточнение задачи."""
-    uid = call.from_user.id
-    d = tasks._pending_get(uid)
-    if not d or not d.get("_refine_text"):
-        await call.answer("⏰ Сессия истекла.")
-        return
-    text = d.pop("_refine_text")
-    d["_force_refine"] = True
-    tasks._pending_set(uid, d)
-    await call.message.edit_reply_markup()
-    await call.answer()
-    await tasks._handle_task_refinement(call.message, text, d, uid)
-
-
-@router.callback_query(F.data == "task_refine_no")
-async def task_refine_no(call: CallbackQuery, user_id: str = "") -> None:
-    """Пользователь сказал что это новое сообщение — сбросить pending и обработать."""
-    uid = call.from_user.id
-    d = tasks._pending_get(uid)
-    text = d.get("_refine_text", "") if d else ""
-    tasks._pending_del(uid)
-    await call.message.edit_reply_markup()
-    await call.answer()
-    if text:
-        from nexus.nexus_bot import process_text
-        from core.utils import message_as_actor
-        await process_text(message_as_actor(call, text), text, user_id=user_id, agent=False)
-
-
-@router.callback_query(F.data == "task_practice")
-async def task_practice(call: CallbackQuery) -> None:
-    uid = call.from_user.id
-    d = tasks._pending_get(uid)
-    if d:
-        d["for_practice"] = True
-        tasks._pending_set(uid, d)
-    await call.message.edit_reply_markup()
-    await call.answer("🔮 Для практики")
-
-@router.callback_query(F.data == "task_personal")
-async def task_personal(call: CallbackQuery) -> None:
-    uid = call.from_user.id
-    d = tasks._pending_get(uid)
-    if d:
-        d["for_practice"] = False
-        tasks._pending_set(uid, d)
-    await call.message.edit_reply_markup()
-    await call.answer("🏠 Для себя")
-
-@router.callback_query(F.data == "task_save")
-async def task_save(call: CallbackQuery) -> None:
-    uid = call.from_user.id
-    data = tasks._pending_pop(uid)
-    if not data:
-        await call.answer("Нет данных.")
-        return
-    await call.message.edit_reply_markup()
-    await tasks._do_save_task(call.message, data, chat_id=call.message.chat.id, uid=uid)
-    await call.answer()
-
-async def _notify_friend_via_zarya(b, text: str, *, cancel_kb: bool = False) -> Optional[bool]:
-    """DM другу от имени Зари: общий код в core.booking.owner_cancel."""
-    from core.booking.owner_cancel import notify_friend
-    return await notify_friend(b, text, cancel_kb=cancel_kb, bot_cls=tasks.Bot)
-
 
 def _deadline_wall(task, tz_offset: int) -> str:
     """Дедлайн задачи как локальная настенная строка: дата для «весь день»,
@@ -162,61 +30,63 @@ def _deadline_wall(task, tz_offset: int) -> str:
     return tasks._to_local_wall(task.deadline, tz_offset)
 
 
+# Кнопки прежних диалогов на старых сообщениях (убраны в #693): сказать и снять клавиатуру.
+_GONE = ("task_deadline_", "task_refine_", "task_practice", "task_personal", "task_save", "task_cancel", "task_ok")
+
+
+@router.callback_query(F.data.startswith(_GONE))
+async def task_old_button(call: CallbackQuery) -> None:
+    await call.message.edit_reply_markup()
+    await call.answer("Эта кнопка из старого диалога.")
+
+
+async def _notify_friend_via_zarya(b, text: str, *, cancel_kb: bool = False) -> Optional[bool]:
+    """DM другу от имени Зари: общий код в core.booking.owner_cancel."""
+    from core.booking.owner_cancel import notify_friend
+    return await notify_friend(b, text, cancel_kb=cancel_kb, bot_cls=tasks.Bot)
+
+
+def _card_kb(tid: str):
+    return record_kb(undo=f"task_undo_{tid}", edit=f"task_edit_{tid}")
+
+
+@router.callback_query(F.data.startswith("task_edit_"))
+async def task_edit(call: CallbackQuery) -> None:
+    """«Изменить»: остальное про дело под той же карточкой. Слова меняются ответом на неё."""
+    tid = call.data[len("task_edit_"):]
+    rows = [[InlineKeyboardButton(text="📋 Подзадачи", callback_data=f"task_subtask_task_{tid}"),
+             InlineKeyboardButton(text="🔕 Без напоминания", callback_data=f"task_noremind_{tid}")],
+            [InlineKeyboardButton(text="← Назад", callback_data=f"task_back_{tid}")]]
+    await call.message.edit_reply_markup(reply_markup=InlineKeyboardMarkup(inline_keyboard=rows))
+    await call.answer("Чтобы поменять слова или время, ответь на это сообщение.")
+
+
+@router.callback_query(F.data.startswith("task_back_"))
+async def task_back(call: CallbackQuery) -> None:
+    await call.message.edit_reply_markup(reply_markup=_card_kb(call.data[len("task_back_"):]))
+    await call.answer()
+
+
 @router.callback_query(F.data.startswith("task_noremind_"))
 async def task_noremind(call: CallbackQuery) -> None:
-    """🔕 на карточке авто-сохранённой задачи: убрать напоминание, оставить
-    дедлайн-пинг (без него задача вообще никого не напомнит)."""
+    """Убрать напоминание; дедлайн и его пинг остаются."""
     tid = call.data[len("task_noremind_"):]
     tz_offset = await tasks._get_user_tz(call.from_user.id)
     res = await tasks.move_task(tid, call.from_user.id, chat_id=call.message.chat.id, tz_offset=tz_offset, reminder="")
     if not res.ok:
         await call.answer(tasks.move_refusal(res))
         return
-    body = call.message.html_text or ""
-    body = _re.sub(r"🔔 Напомню:[^\n]*", "🔕 Без напоминания", body)
-    kb = InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text="✏️ Изменить", callback_data=f"task_edit_{tid}")],
-        [tasks.cancel_button("❌ Отмена", f"task_undo_{tid}"),
-         InlineKeyboardButton(text="📋 Подзадачи", callback_data=f"task_subtask_task_{tid}"),
-         InlineKeyboardButton(text="👌 Ок", callback_data="task_ok")],
-    ])
-    await call.message.edit_text(body, parse_mode="HTML", reply_markup=kb)
-    await call.answer("🔕 Без напоминания")
-
-
-@router.callback_query(F.data.startswith("task_edit_"))
-async def task_edit(call: CallbackQuery) -> None:
-    """✏️ Изменить: старый confirm-режим. Сохранённая задача архивируется,
-    её данные возвращаются в pending — «✅ Сохранить» создаст её заново."""
-    tid = call.data[len("task_edit_"):]
-    uid = call.from_user.id
-    task = await tasks._repo.retrieve_page(tid)
-    if not task:
-        await call.answer("Не нашла задачу.", show_alert=True)
-        return
-    tz_offset = await tasks._get_user_tz(uid)
-    pending = {
-        "title": task.title, "category": task.category, "priority": task.priority,
-        "deadline": tasks._deadline_wall(task, tz_offset) or None,
-        "reminder_time": tasks._to_local_wall(task.reminder, tz_offset) if task.reminder else None,
-        "duration_min": task.duration_min, "note": task.note, "user_id": task.user_id,
-        "for_practice": False, "_tz_offset": tz_offset, "msg_id": call.message.message_id,
-    }
-    res, text, _ = await tasks.drop_task(tid, uid, meeting="stay")     # «изменить» = убрать и собрать заново
-    if not res.ok:
-        await call.answer(text, show_alert=True)
-        return
-    tasks._pending_set(uid, pending)
-    await tasks._show_task_confirm(call.message, pending, uid)
-    await call.answer()
+    body = _re.sub(r"( · |\n)напомню [^·\n]*", "", call.message.html_text or "")
+    await call.message.edit_text(body, parse_mode="HTML", reply_markup=_card_kb(tid))
+    await call.answer("Напоминание убрал")
 
 
 @router.callback_query(F.data.startswith("task_undo_"))
 async def task_undo(call: CallbackQuery) -> None:
-    """❌ Отмена на карточке уже сохранённой задачи: убрать задачу и jobs."""
+    """«Вернуть» на карточке: убрать записанное дело и его задания."""
     tid = call.data[len("task_undo_"):]
     res, text, kb = await tasks.drop_task(tid, call.from_user.id)
-    await call.message.edit_text("❌ Отмена." if res.ok and not res.meeting_stays else text, reply_markup=kb)
+    await call.message.edit_text("Убрал." if res.ok and not res.meeting_stays else text, reply_markup=kb)
     await call.answer()
 
 
@@ -230,19 +100,6 @@ async def task_drop_yes(call: CallbackQuery) -> None:
 @router.callback_query(F.data == "task_drop_no")
 async def task_drop_no(call: CallbackQuery) -> None:
     await call.message.edit_text("Оставил, ничего не менял.")
-    await call.answer()
-
-
-@router.callback_query(F.data == "task_cancel")
-async def task_cancel(call: CallbackQuery) -> None:
-    tasks._pending_del(call.from_user.id)
-    await call.message.edit_text("❌ Отмена.")
-    await call.answer()
-
-@router.callback_query(F.data == "task_ok")
-async def task_ok_cb(call: CallbackQuery) -> None:
-    """Кнопка «👌 Ок» — просто убрать клавиатуру."""
-    await call.message.edit_reply_markup()
     await call.answer()
 
 
@@ -584,7 +441,7 @@ async def handle_reschedule_reminder(message: Message, text: Optional[str] = Non
                 return
             await _answer_new_time(message, uid, task_id, task_title, reminder_time, tz_offset)
         else:
-            await message.answer("❌ Не смог парсить дату. Попробуй ещё раз")
+            await message.answer("Не понял дату. Напиши, например: завтра в 15.")
     except Exception as e:
         logger.error("handle_reschedule error: %s", e)
-        await message.answer("⚠️ Ошибка при обработке")
+        await message.answer("Не получилось. Напиши ещё раз.")

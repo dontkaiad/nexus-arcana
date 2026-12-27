@@ -51,8 +51,7 @@ async def handle_edit_record(
         if field and new_value:
             edits = [{"field": field, "new_value": new_value}]
         else:
-            await message.answer("⚠️ Не понял что и на что менять. Уточни:\n"
-                                 "<code>поменяй категорию [запись] на [новое значение]</code>")
+            await message.answer("Не понял, что менять. Напиши: «поменяй категорию [запись] на [значение]».")
             return
 
     # Нормализуем field-синонимы во всех edits
@@ -64,8 +63,7 @@ async def handle_edit_record(
     if not hint_words:
         last = _tasks.last_record_get(uid)
         if not last:
-            await message.answer("⚠️ Не понял какую запись изменить. Напиши точнее, например:\n"
-                                 "<code>поменяй категорию [название] на [новое]</code>")
+            await message.answer("Не понял, какую запись менять. Напиши слово из её названия.")
             return
         db_type_last, page_id_last = last
         # Определяем тип записи из контекста если не задан явно
@@ -158,7 +156,7 @@ async def _edit_deadline(message: Message, page, page_id: str, label: str, new_v
     old_wall = _tasks._deadline_wall(page, tz_offset)
     new_iso = await _resolve_new_deadline(new_value, old_wall, uid, tz_offset)
     if not new_iso:
-        await message.answer(f"⚠️ Не удалось распарсить дату: «{new_value}»")
+        await message.answer(f"Не понял дату «{new_value}». Напиши, например: завтра в 15.")
         return
     res = await _tasks.move_task(page_id, uid, chat_id=message.chat.id, tz_offset=tz_offset, deadline=new_iso)
     if not res.ok:
@@ -190,7 +188,7 @@ async def _apply_edit(
         try:
             page = await _repo.retrieve_page(page_id)
             if page and page.archived:
-                await message.answer("⚠️ Эта запись архивирована — редактировать нельзя.")
+                await message.answer("Не поменял: запись в архиве. Заведи новую.")
                 return
         except Exception:
             pass  # Если не смогли проверить — пробуем редактировать
@@ -202,15 +200,15 @@ async def _apply_edit(
                 if ok:
                     await message.answer(f"✏️ Категория{ctx_label}:\n🏷 → {new_value}")
                 else:
-                    await message.answer("⚠️ Не удалось обновить категорию.")
+                    await message.answer("Не поменял категорию. Напиши ещё раз.")
             elif field == "source":
                 ok = await _fin_repo.update_field(page_id, "source", new_value)
                 if ok:
                     await message.answer(f"✏️ Источник{ctx_label}:\n💳 → {new_value}")
                 else:
-                    await message.answer("⚠️ Не удалось обновить источник.")
+                    await message.answer("Не поменял источник. Напиши ещё раз.")
             else:
-                await message.answer(f"⚠️ Для финансов могу менять: категорию, источник.")
+                await message.answer("Не поменял: у траты меняются только категория и источник.")
             return
 
         # Задача (PG)
@@ -273,7 +271,7 @@ async def _apply_edit(
             _uid = message.from_user.id if message.from_user else 0
             iso_value = await _tasks._human_date_to_iso(new_value, _uid)
             if not iso_value:
-                await message.answer(f"⚠️ Не удалось распарсить дату: «{new_value}»")
+                await message.answer(f"Не понял дату «{new_value}». Напиши, например: завтра в 15.")
                 return
             # #263: раньше писали голым _date() — datetime-строка без offset'а
             # уходила в PG как naive → _parse_iso трактовал её как UTC вместо
@@ -291,7 +289,7 @@ async def _apply_edit(
         elif field == "duration":
             minutes = parse_duration_minutes(new_value)
             if not minutes:
-                await message.answer(f"⚠️ Не поняла длительность: «{new_value}» (например: 2 часа, 30 минут).")
+                await message.answer(f"Не понял длительность «{new_value}». Напиши, например: 2 часа.")
                 return
             if await put(duration=minutes) is None:
                 return
@@ -309,10 +307,10 @@ async def _apply_edit(
                 return
             await message.answer(f"✏️ Заметка{ctx_label}:\n📌 {label}\n📝 {new_value.strip()}")
         else:
-            await message.answer(f"⚠️ Не знаю поле «{field}». Могу менять: категорию, приоритет, название, дедлайн, длительность, заметку, видимость друзьям.")
+            await message.answer(f"Не знаю поле «{field}». Можно: категорию, приоритет, название, дедлайн, длительность, заметку, видимость друзьям.")
     except Exception as e:
         logger.error("_apply_edit error: %s", e)
-        await message.answer("⚠️ Ошибка при обновлении.")
+        await message.answer("Не поменял. Напиши ещё раз.")
 
 
 async def _build_today_digest(uid: int, user_id: str = "", greeting: str = "") -> str:
@@ -533,7 +531,7 @@ async def handle_tasks_today(message: Message, user_id: str = "") -> None:
             plain = text.replace("<b>", "").replace("</b>", "").replace("<i>", "").replace("</i>", "")
             await message.answer(plain)
         except Exception:
-            await message.answer("⚠️ Ошибка формирования дайджеста. Попробуй /tasks.")
+            await message.answer("Не собрал сводку. Открой /tasks.")
 
 
 # ── /stats — статистика задач ─────────────────────────────────────────────────

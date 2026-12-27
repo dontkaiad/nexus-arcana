@@ -2,11 +2,9 @@
 from __future__ import annotations
 
 import logging
-from typing import Dict
 
 from aiogram import Router, F
 from aiogram.types import Message, CallbackQuery, InlineKeyboardMarkup
-from nexus.handlers.utils import react
 
 import core.memory as mem
 from core.claude_client import ask_claude
@@ -72,7 +70,7 @@ async def handle_memory_list(
                 mems = [m for m in mems if m.category not in _BUDGET_CATS]
     except Exception as e:
         logger.error("handle_memory_list: %s", e)
-        await message.answer("⚠️ Ошибка загрузки памяти")
+        await message.answer("Не загрузил память. Попробуй ещё раз.")
         return
 
     if not mems:
@@ -133,7 +131,7 @@ async def handle_adhd_command(message: Message, user_id: str = "") -> None:
         mems = await _mem_repo.find_by_category("🦋 СДВГ", is_current=True, page_size=100, user_id=user_id)
     except Exception as e:
         logger.error("handle_adhd_command: %s", e)
-        await message.answer("⚠️ Ошибка загрузки")
+        await message.answer("Не загрузил. Попробуй ещё раз.")
         return
 
     if not mems:
@@ -211,7 +209,6 @@ async def handle_adhd_command(message: Message, user_id: str = "") -> None:
 
 
 # Pending auto-suggest: uid → {"text": ..., "user_id": ...}
-_pending_auto: Dict[int, dict] = {}
 
 
 # ── Handlers (вызываются из process_item / nexus_bot) ─────────────────────────
@@ -256,26 +253,13 @@ async def handle_memory_delete(
     )
 
 
-async def handle_memory_auto_suggest(
-    message: Message,
-    text: str,
-    user_id: str = "",
-) -> None:
-    await mem.auto_suggest_memory(
-        message, text, user_id, BOT_LABEL, _pending_auto,
-        yes_prefix="mem_auto_yes", no_prefix="mem_auto_no",
-    )
-
-
-async def suggest_memory(message: Message, text: str, user_id: str = "") -> None:
-    """Удобная обёртка для вызова из других хендлеров (tasks.py и т.д.)."""
-    await mem.auto_suggest_memory(
-        message, text, user_id, BOT_LABEL, _pending_auto,
-        yes_prefix="mem_auto_yes", no_prefix="mem_auto_no",
-    )
-
-
 # ── Callbacks ────────────────────────────────────────────────────────────────
+
+@router.callback_query(F.data.startswith("mem_edit:"))
+async def cb_mem_edit(call: CallbackQuery) -> None:
+    """«Изменить» под записью памяти: факт меняется ответом на это сообщение."""
+    await call.answer("Ответь на это сообщение: что поменять.", show_alert=True)
+
 
 def _search_kb(uid: int) -> InlineKeyboardMarkup:
     return mem._build_delete_keyboard(
@@ -443,35 +427,6 @@ async def cb_mem_cancel(call: CallbackQuery) -> None:
     mem._mem_selected.pop(uid, None)
     mem._mem_delete_pages.pop(uid, None)
     await call.message.edit_text("❌ Отмена.")
-
-
-@router.callback_query(F.data.startswith("mem_auto_yes:"))
-async def cb_mem_auto_yes(call: CallbackQuery) -> None:
-    await call.answer()
-    uid = int(call.data.split(":", 1)[1])
-    pending = _pending_auto.pop(uid, None)
-    if not pending:
-        await call.message.edit_text("⏱ Сессия истекла.")
-        return
-    user_id = pending.get("user_id", "")
-
-    async def save(fact, category, link, key):
-        return await _mem_repo.save_parsed(fact, category, link, key, BOT_LABEL, user_id=user_id)
-
-    message, keyboard = await mem.store_suggested(pending["text"], user_id, save, "Запомнил")
-    if message:
-        await react(call, "💅")
-        await call.message.edit_text(message, reply_markup=keyboard)
-    else:
-        await call.message.edit_text("⚠️ Ошибка записи в базу")
-
-
-@router.callback_query(F.data.startswith("mem_auto_no:"))
-async def cb_mem_auto_no(call: CallbackQuery) -> None:
-    await call.answer()
-    uid = int(call.data.split(":", 1)[1])
-    _pending_auto.pop(uid, None)
-    await call.message.edit_text("✗ Не сохраняю.")
 
 
 @router.callback_query(F.data.startswith("memall:"))

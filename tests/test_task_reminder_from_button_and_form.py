@@ -130,7 +130,7 @@ async def test_remind_on_tuesday_at_10_without_llm():
     env.llm.assert_not_awaited()
     assert env.scheduled and env.scheduled[0][2] == "2026-12-22T10:00"   # job поставлен сразу
     shown = env.message.bot.edit_message_text.await_args.kwargs["text"]
-    assert "Напоминание: 22 декабря в 10:00" in shown          # в ответе видно, на когда
+    assert "напомню 22 декабря в 10:00" in shown          # в ответе видно, на когда
 
 
 @pytest.mark.asyncio
@@ -145,35 +145,29 @@ async def test_phrase_without_a_date_is_saved_as_it_is():
 
 @pytest.mark.asyncio
 @freeze_time(NOW)
-async def test_remind_with_a_date_but_no_time_asks_the_time_and_saves_nothing():
+async def test_remind_with_a_date_but_no_time_is_saved_at_ten_without_a_question():
     with Env() as env:
         await env.press("напомни оплатить интернет в пятницу")
-    assert not env.created
-    uid, pend = env.pending[-1]
-    assert uid == TG and pend["_awaiting_reminder_time"] is True     # uid человека, не бота
-    assert pend["reminder_time"] == "2026-12-18" and pend["title"] == "оплатить интернет"
-    assert "время" in env.message.edit_text.await_args.args[0]
+    assert env.title() == "оплатить интернет" and env.when("Напоминание") == "2026-12-18T10:00+03:00"
+    assert not env.pending
 
 
 @pytest.mark.asyncio
 @freeze_time(NOW)
-async def test_remind_with_no_understood_date_asks_when_and_saves_nothing():
+async def test_remind_with_no_understood_date_is_saved_and_says_there_is_no_reminder():
     with Env() as env:
         await env.press("напомни про заправку машины")
-    assert not env.created
-    uid, pend = env.pending[-1]
-    assert uid == TG and pend["_awaiting_combined"] is True
-    assert pend["title"] == "про заправку машины"
-    assert "Когда напомнить" in env.message.edit_text.await_args.args[0]
+    assert env.title() == "про заправку машины" and "Напоминание" not in env.props and not env.pending
+    assert "напоминания нет: не понял когда" in env.message.bot.edit_message_text.await_args.kwargs["text"]
 
 
 @pytest.mark.asyncio
 @freeze_time(NOW)
-async def test_remind_for_a_time_that_has_already_passed_asks_instead_of_losing_it():
+async def test_remind_for_a_time_that_has_already_passed_is_saved_and_says_so():
     with Env() as env:
         await env.press("напомни выпить воду сегодня в 8")
-    assert not env.created and not env.scheduled
-    assert env.pending[-1][1]["_awaiting_combined"] is True
+    assert env.created and not env.scheduled and not env.pending
+    assert "напоминания нет: это время уже прошло" in env.message.bot.edit_message_text.await_args.kwargs["text"]
 
 
 @pytest.mark.asyncio

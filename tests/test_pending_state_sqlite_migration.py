@@ -129,4 +129,4 @@ class TestPendingNoteEdit:
         await notes.handle_note_callback(query)
 
         query.message.edit_text.assert_awaited_once()
-        assert "истекла" in query.message.edit_text.await_args.args[0]
+        assert "устарел" in query.message.edit_text.await_args.args[0]

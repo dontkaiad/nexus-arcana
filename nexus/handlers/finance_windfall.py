@@ -113,7 +113,7 @@ async def on_cushion_put(call: CallbackQuery, user_id: str = "") -> None:
     except Exception as e:
         logger.error("cushion put failed: %s", type(e).__name__)
         _pkv.save(call.from_user.id, f"{_PK_OFFER}:{token}", offer, ttl=_OFFER_TTL)   # не записано — кнопка жива
-        await call.answer("Не записала, нажми ещё раз.", show_alert=True)
+        await call.answer("Не записал, нажми ещё раз.", show_alert=True)
         return
     await call.message.edit_text(
         "🛡️ {:,.0f}₽ в подушке. Баланс: {:,.0f}₽".format(offer["amount"], new_balance), parse_mode="HTML",
@@ -210,7 +210,7 @@ async def _apply_windfall_plan(amount: float, user_id: str, plan: dict) -> Tuple
             result = await finance._partial_debt_payment(debt_name, int(round(remainder)), user_id)
             if result is None:
                 leftover = remainder
-                parts.append("→ 📋 Долг {} не нашла".format(debt_name))
+                parts.append("→ 📋 Долг {} не нашёл".format(debt_name))
             else:
                 new_debt_amount, leftover = result
                 parts.append("→ 📋 Долг {} +{:,.0f}₽ (осталось {:,}₽)".format(
@@ -417,7 +417,7 @@ async def handle_windfall_split_text(message: Message, user_id: str = "") -> boo
 
     if to_cushion <= 0 and to_goal <= 0:
         await message.answer(
-            "🤔 Не разобрала. Формат: «{:,.0f} в подушку, {:,.0f} на цель телефон». "
+            "🤔 Не разобрал. Формат: «{:,.0f} в подушку, {:,.0f} на цель телефон». "
             "Или «отмена».".format(total / 2, total / 2)
         )
         return True
@@ -442,11 +442,11 @@ async def handle_windfall_split_text(message: Message, user_id: str = "") -> boo
                 lines.append("→ 🎯 Цель «{}» +{:,.0f}₽ (накоплено {:,.0f}₽)".format(goal_name, to_goal, saved))
             else:
                 leftover += to_goal
-                lines.append("→ 🎯 Цель «{}» не нашла".format(goal_name))
+                lines.append("→ 🎯 Цель «{}» не нашёл".format(goal_name))
         except Exception as e:
             logger.warning("windfall split goal deposit failed: %s", type(e).__name__)
             leftover += to_goal
-            lines.append("→ 🎯 Цель «{}» не записала".format(goal_name))
+            lines.append("→ 🎯 Цель «{}» не записал".format(goal_name))
 
     await message.answer("💰 Крупный доход {:,.0f}₽:\n{}".format(total, "\n".join(lines)),
                          parse_mode="HTML")

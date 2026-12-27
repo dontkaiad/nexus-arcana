@@ -211,15 +211,19 @@ sister: `arcana/handlers/work_preview.py:get_effective_tz`) resolves:
 
 The resolved offset must be threaded consistently from parse to persistence
 within one user turn — a second, unrelated fetch of the stored tz at save
-time would silently discard the override. The multi-step
-clarification/refinement handlers (`_handle_task_clarification`,
-`_handle_awaiting_reminder_time`, `_handle_task_refinement`,
-`_handle_combined_clarification`, `handle_task_parsed`) stash the resolved
-offset on `pending["_tz_offset"]` / `data["_tz_offset"]`; `_do_save_task`
-prefers that value over a fresh `_get_user_tz` call. Single-turn paths
+time would silently discard the override. `handle_task_parsed`
+stashes the resolved offset on `data["_tz_offset"]`; `_do_save_task` prefers that value over a fresh `_get_user_tz` call.
+Single-turn paths
 (`handle_last_task_clarify`, `handle_reschedule_reminder`, the entry point
 `nexus_bot.process_text` that computes `tz_offset` for `classify()`) resolve
 once and use the same local variable throughout.
+
+## The record card (Nexus, #693)
+
+One action of the owner gives at most one message. A task, a note and a Memory fact are built by `core/record_card.py`:
+a bold name, then only what is set, joined with « · ». At most two buttons: «↩️ Вернуть» and «✏️ Изменить».
+A task is never asked about: a date without a time takes the default reminder hour; a reminder that cannot be set is
+said on the card («напоминания нет: …»).
 
 ## Invariants
 
@@ -416,7 +420,7 @@ category resolution on completion also runs on Haiku
   edits, incl. `duration` (#241) and `shared` (#242); `_get_effective_tz`,
   `_haiku_parse_reminder_dt` (#26x — per-message tz override);
   `handle_task_parsed` converts `data["duration"]` → `data["duration_min"]`
-  at creation time (#26x), `_do_save_task`/`_show_task_confirm` persist/display it
+  at creation time (#26x), `_do_save_task` persists it and the card shows it
 - `core/booking/tasks_feed.py`, `tests/test_nexus_tasks_feed.py` — calendar feed of tasks (#372)
 - `core/location.py` — `resolve_offset`, `get_user_tz`, `CITY_TZ` (#26x)
 - `core/duration.py` — `parse_duration_minutes`/`format_duration` (#241, #26x)
