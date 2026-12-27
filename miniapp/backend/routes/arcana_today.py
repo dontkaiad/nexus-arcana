@@ -277,8 +277,9 @@ async def get_moon_phases(
 ) -> dict[str, Any]:
     """Следующие N крупных фаз (новолуние, четверти, полнолуние)."""
     count = max(1, min(count, 12))
-    current = moon_phase(datetime.now(timezone.utc))
-    upcoming = next_phases(count=count)
+    _, tz = await today_user_tz(tg_id)
+    current = moon_phase(datetime.now(timezone.utc), tz)
+    upcoming = next_phases(count=count, tz=tz)
     return {"current": current, "upcoming": upcoming}
 
 
@@ -290,8 +291,7 @@ async def get_arcana_today(tg_id: int = Depends(current_user_id)) -> dict[str, A
     user_id = (await get_user_id(tg_id)) or ""
     require_identity(user_id)
 
-    # Moon — по текущему UTC
-    moon = moon_phase(datetime.now(timezone.utc))
+    moon = moon_phase(datetime.now(timezone.utc), tz_offset)
 
     # Clients map — нужен для sessions_today
     clients_map = await load_clients_map(user_id)

@@ -105,6 +105,7 @@ def test_arcana_day_and_notes_answer_on_an_empty_owner(owner, client):
     assert client.get("/api/day?mode=arcana").json()["undated"] == []
     day = client.get("/api/day?mode=arcana").json()
     assert day["plan"] == [] and day["waiting"] == [] and day["label"]
+    assert day["moon"]["name"] and 0 <= day["moon"]["turn"] < 1 and len(day["moon"]["next"]) == 4
     assert client.get("/api/sections?mode=arcana").json()["counts"]["cli"] == 0
     assert client.get("/api/search-index?mode=arcana").status_code == 200
     assert client.get("/api/notes").json() == {"notes": []}

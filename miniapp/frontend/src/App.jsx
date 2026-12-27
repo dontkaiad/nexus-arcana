@@ -26,6 +26,7 @@ import { ARCANA_ADD, NEXUS_ADD, QuickAdd } from "./sheets/QuickAdd.jsx";
 import { AdhdSheet } from "./sheets/Profile.jsx";
 import { FAB_TITLE, QuickForm } from "./sheets/QuickForm.jsx";
 import { Header } from "./shell/Header.jsx";
+import { MoonCard } from "./shell/MoonCard.jsx";
 import { StreakCard } from "./shell/StreakCard.jsx";
 import { Plan, Undated } from "./shell/Plan.jsx";
 import { Strip, Waiting } from "./shell/Waiting.jsx";
@@ -187,6 +188,8 @@ function AppShell() {
   const undated = day?.undated || [];
   const [streakOpen, setStreakOpen] = useState(false);
   const closeStreak = useCallback(() => setStreakOpen(false), []);
+  const [moonOpen, setMoonOpen] = useState(false);
+  const closeMoon = useCallback(() => setMoonOpen(false), []);
 
   const send = async (path, change, body) => {
     const saved = await act(path, body, [[dayPath, change]]);
@@ -401,6 +404,7 @@ function AppShell() {
               sub={emblem ? day?.label : current ? null : phoneSub} weather={weather}
               onBack={!wide && current ? back : null} backLabel={`Назад: ${isN ? "Практика" : "Мозг"}`}
               streak={emblem && !isN ? day?.streak : null} onStreak={() => { moment("streak"); setStreakOpen(true); }}
+              moon={emblem && isN ? day?.moon : null} onMoon={() => { moment("moon"); setMoonOpen(true); }}
               waiting={(offline.queued > 0 || !offline.online) && (
                 <button type="button" className="chip-offline" onClick={() => offline.flushNow()}
                   title={offline.online ? "Отправить отложенные записи" : "Нет сети, записи в очереди"}>
@@ -442,6 +446,7 @@ function AppShell() {
       </Sheet>
 
       <Toast />
+      {moonOpen && day?.moon && <MoonCard moon={day.moon} onClose={closeMoon} />}
       {streakOpen && day?.streak && <StreakCard streak={day.streak} onClose={closeStreak} />}
     </div>
   );

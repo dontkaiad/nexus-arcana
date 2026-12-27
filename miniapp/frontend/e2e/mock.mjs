@@ -24,6 +24,7 @@ export function makeData() {
     },
     arcana: {
       date: '2026-12-23', tz_offset: 3, label: 'Завтра полнолуние',
+      moon: { idx: 3, name: 'Растущая луна', days: 14, illum: 98, turn: .46, next: [[4, 'Полнолуние', '2026-12-24'], [6, 'Последняя четверть', '2026-12-30'], [0, 'Новолуние', '2027-01-07'], [2, 'Первая четверть', '2027-01-15']].map(([idx, name, date]) => ({ idx, name, date })) },
       plan: [
         work('11', '17:00', 'Расклад для Марины', 'Онлайн, час'),
         work('12', '20:00', 'Отправить трактовку', 'Работа', [sub('s4', 'Фото карт', true), sub('s5', 'Итог в три строки')]),
@@ -85,6 +86,7 @@ export async function mockApi(page, data = makeData(), rules = {}, { twins = fal
     const mode = url.searchParams.get('mode') || 'nexus'
     const json = (x) => route.fulfill({ json: x })
     if (path === '/api/day') return json(data[mode])
+    if (path === '/api/arcana/moon-phases') return json({ current: data.arcana.moon, upcoming: data.arcana.moon.next })
     if (path === '/api/sections') return json({ counts: data.counts[mode] })
     if (path === '/api/today/modules') return json(data.modules || { day: data.nexus.date, part: 'evening', modules: [] })
     const act = path.match(/^\/api\/today\/modules\/([^/]+)\/act$/)

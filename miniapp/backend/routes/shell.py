@@ -28,7 +28,7 @@ from core.repos.pg_memory_repo import PgMemoryRepo
 from core.repos.pg_nexus_lists_repo import PgArcanaInventoryRepo, PgNexusListsRepo
 from core.user_manager import get_user_id
 from miniapp.backend._helpers import cat_from_notion, extract_time, prio_from_notion, select_of, title_plain, to_local_date, today_user_tz
-from miniapp.backend._moon import next_phases
+from miniapp.backend._moon import moon_phase, next_phases
 from miniapp.backend.auth import current_user_id
 from miniapp.backend.routes._arcana_common import (
     SESSION_UNVERIFIED, client_name_from, load_clients_map, ritual_to_stub, triplet_to_stub,
@@ -81,8 +81,9 @@ def _day_label(d: date) -> str:
     return f"{_WEEKDAYS[d.weekday()]}, {d.day} {_MONTHS[d.month - 1]}"
 
 
-def _moon_line(today: date) -> str:
-    phase = next_phases(count=1)[0]
+def _moon_line(today: date, tz: int) -> str:
+    midnight = datetime(today.year, today.month, today.day, tzinfo=timezone(timedelta(hours=tz)))
+    phase = next_phases(count=1, start=midnight, tz=tz)[0]
     days = (date.fromisoformat(phase["date"]) - today).days
     name = phase["name"].lower()
     if days <= 0:
@@ -285,7 +286,8 @@ async def get_day(mode: str = Query("nexus", pattern="^(nexus|arcana)$"), tg_id:
     out: Dict[str, Any] = {"date": today.isoformat(), "tz_offset": tz}
     if mode == "arcana":
         day, spreads = await asyncio.gather(_arcana_plan(user_id, today, tz), _unverified_spreads(user_id, today, tz))
-        out.update(label=_moon_line(today), plan=day["plan"], undated=day["undated"], waiting=_work_cards(day["overdue"], today, tz) + spreads)
+        out.update(label=_moon_line(today, tz), plan=day["plan"], undated=day["undated"], waiting=_work_cards(day["overdue"], today, tz) + spreads,
+                   moon={**moon_phase(tz=tz), "next": next_phases(tz=tz)})
         return out
     from core.day_streak import get_streak
 
