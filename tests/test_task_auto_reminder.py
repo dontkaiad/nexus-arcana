@@ -335,7 +335,7 @@ async def test_cancel_task_cancels_booking_and_notifies_friend():
          patch("core.booking.repo.get_booking_by_link", AsyncMock(return_value=_booking())), \
          patch("core.booking.repo.set_booking_status", sbs):
         extra = await cancel_linked(nexus_task_id="9", notify=T._notify_friend_via_zarya)
-    sbs.assert_awaited_once_with(5, "cancelled_by_owner")
+    sbs.assert_awaited_once_with(5, "cancelled_by_owner", user_id=_booking().user_id)
     assert bot.send_message.await_args.args[0] == 4242
     assert bot.send_message.await_args.args[1].startswith("❌ Кай отменила встречу вт 01.01 17:00–19:00")
     assert "Бронь тоже отменена" in extra and "⚠️" not in extra

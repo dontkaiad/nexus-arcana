@@ -83,7 +83,7 @@ async def test_fire_dms_requester_and_all_owners(monkeypatch):
     sch._bot = _Bot()
     monkeypatch.setattr(sch.config, "allowed_ids", [111, 222])
     soon = _bk(start_at=datetime.now(UTC) + timedelta(hours=2))
-    monkeypatch.setattr("core.booking.repo.get_booking", AsyncMock(return_value=soon))
+    monkeypatch.setattr("core.booking.repo.get_booking_for_job", AsyncMock(return_value=soon))
     await sch._fire(7, "через 2 часа", 2, (soon.start_at - timedelta(hours=2)).isoformat())
     assert set(sent) == {100, 111, 222}
 
@@ -97,7 +97,7 @@ async def test_fire_noop_if_booking_cancelled(monkeypatch):
             sent.append(cid)
 
     sch._bot = _Bot()
-    monkeypatch.setattr("core.booking.repo.get_booking",
+    monkeypatch.setattr("core.booking.repo.get_booking_for_job",
                         AsyncMock(return_value=_bk(status="cancelled_by_owner")))
     await sch._fire(7, "за сутки", 24, "2099-01-01T00:00:00+00:00")
     assert sent == []
@@ -166,7 +166,7 @@ async def test_fire_with_old_planned_time_stays_silent(monkeypatch):
     old_start = datetime.now(UTC) + timedelta(hours=2)
     planned = (old_start - timedelta(hours=2)).isoformat()      # job ставился под старое время
     moved = _bk(start_at=old_start + timedelta(days=1))          # бронь передвинули
-    monkeypatch.setattr("core.booking.repo.get_booking", AsyncMock(return_value=moved))
+    monkeypatch.setattr("core.booking.repo.get_booking_for_job", AsyncMock(return_value=moved))
     await sch._fire(7, "через 2 часа", 2, planned)
     assert bot.sent == []
 
@@ -177,7 +177,7 @@ async def test_late_fire_after_restart_still_sends(monkeypatch):
     monkeypatch.setattr(sch.config, "allowed_ids", [111])
     start = datetime.now(UTC) + timedelta(hours=1, minutes=20)   # lead 2ч был 40 мин назад
     b = _bk(start_at=start)
-    monkeypatch.setattr("core.booking.repo.get_booking", AsyncMock(return_value=b))
+    monkeypatch.setattr("core.booking.repo.get_booking_for_job", AsyncMock(return_value=b))
     await sch._fire(7, "через 2 часа", 2, (start - timedelta(hours=2)).isoformat())
     assert set(bot.sent) == {100, 111}
 
@@ -186,7 +186,7 @@ async def test_late_fire_after_restart_still_sends(monkeypatch):
 async def test_fire_silent_once_meeting_started(monkeypatch):
     sch._bot = bot = _Rec()
     start = datetime.now(UTC) - timedelta(minutes=5)
-    monkeypatch.setattr("core.booking.repo.get_booking", AsyncMock(return_value=_bk(start_at=start)))
+    monkeypatch.setattr("core.booking.repo.get_booking_for_job", AsyncMock(return_value=_bk(start_at=start)))
     await sch._fire(7, "через 2 часа", 2, (start - timedelta(hours=2)).isoformat())
     assert bot.sent == []
 

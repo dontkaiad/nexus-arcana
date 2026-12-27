@@ -62,7 +62,7 @@ def _shared_tasks_sync(engine, user_id: str) -> List[dict]:
         .order_by(tasks.c.deadline.asc().nullslast())
         .limit(5)
     )
-    q = q.where(tasks.c.user_id.in_([require_owner(user_id), ""]))
+    q = q.where(tasks.c.user_id == require_owner(user_id))
     with engine.connect() as conn:
         rows = []
         for r in conn.execute(q):
@@ -83,7 +83,7 @@ def _shared_list_items_sync(engine, user_id: str) -> List[dict]:
         .order_by(nexus_lists.c.expires_at.asc().nullslast())
         .limit(5)
     )
-    q = q.where(nexus_lists.c.user_id.in_([require_owner(user_id), ""]))
+    q = q.where(nexus_lists.c.user_id == require_owner(user_id))
     with engine.connect() as conn:
         return [{"title": r.name, "date": r.expires_at} for r in conn.execute(q)]
 

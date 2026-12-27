@@ -959,8 +959,9 @@ def test_booking_reply_handler_registered_right_after_purpose_before_slots():
 
 def _patch_reply_deps(b):
     return (
-        patch("zarya.handlers.get_booking", AsyncMock(return_value=b)),
-        patch("zarya.handlers.set_booking_note", AsyncMock(side_effect=lambda bid, note: _booking_obj(note=note))),
+        patch.multiple("zarya.handlers", get_booking=AsyncMock(return_value=b),
+                       _owner_user_id=AsyncMock(return_value="uid")),
+        patch("zarya.handlers.set_booking_note", AsyncMock(side_effect=lambda bid, note, user_id: _booking_obj(note=note))),
         patch("zarya.handlers.update_linked_title", AsyncMock()),
         patch("zarya.handlers._notify_owner", AsyncMock()),
     )
@@ -973,7 +974,7 @@ async def test_booking_reply_by_requester_sets_note_and_retitles_task():
     g, s, u, n = _patch_reply_deps(_booking_obj())
     with g, s as set_note, u as retitle, n as notify:
         await on_booking_reply(m, booking_id=7, role="friend", tg_id=42)
-    set_note.assert_awaited_once_with(7, "шашлыки на даче")
+    set_note.assert_awaited_once_with(7, "шашлыки на даче", user_id="uid")
     retitle.assert_awaited_once()
     assert retitle.call_args[0][0].note == "шашлыки на даче"
     edit = m.reply_to_message.edit_text
@@ -991,7 +992,7 @@ async def test_booking_reply_by_admin_does_not_notify_owner():
     g, s, u, n = _patch_reply_deps(_booking_obj())  # requester — другой человек (42)
     with g, s as set_note, u, n as notify:
         await on_booking_reply(m, booking_id=7, role="admin", tg_id=1)
-    set_note.assert_awaited_once_with(7, "созвон")
+    set_note.assert_awaited_once_with(7, "созвон", user_id="uid")
     notify.assert_not_awaited()
 
 

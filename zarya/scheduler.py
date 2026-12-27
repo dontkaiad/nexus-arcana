@@ -53,9 +53,9 @@ async def _send(tg_id: int, text: str) -> None:
 
 
 async def _fire(booking_id: int, phrase: str, hours: int, planned_fire_at: str) -> None:
-    from core.booking.repo import get_booking
+    from core.booking.repo import get_booking_for_job
 
-    b = await get_booking(booking_id=booking_id)
+    b = await get_booking_for_job(booking_id)
     if not b or b.status != "confirmed":
         return
     # Бронь двигали после постановки job'а → он про прежнее время, слать нельзя
