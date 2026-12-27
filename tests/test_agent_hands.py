@@ -15,6 +15,7 @@ from core.db import get_engine
 from nexus.agent import act, brain, live
 from nexus.handlers import agent_ui, inbox
 from nexus.repos import agent_repo, pg_agent_repo
+from nexus.repos.pg_notes_repo import PgNotesRepo
 from tests.test_agent_brain import Model, use
 
 U, TG, BOT = "agent-hands-owner", 5531, 999
@@ -196,6 +197,20 @@ async def test_not_there_moves_the_words_without_a_model(world, monkeypatch):
     assert _sql("SELECT is_archived FROM notes WHERE user_id = :u", u=U) == [(True,)]
     assert _sql("SELECT name FROM nexus_lists WHERE user_id = :u", u=U) == [("свечи",)]
     assert pg_agent_repo.list_rules(U)[0]["text"] == "«свечи» → Купить"
+
+
+async def test_undo_leaves_a_note_she_changed_after_the_agent(world, monkeypatch):
+    Model(monkeypatch, [use("add_note", text="окно", to="notes")])
+    await world.say("окно")
+    (note_id,), = _sql("SELECT id FROM notes WHERE user_id = :u", u=U)
+    (thought,), = _sql("SELECT thought_id FROM agent_writes WHERE user_id = :u", u=U)
+    await PgNotesRepo().update_tags(str(note_id), [], U)
+
+    done, stayed = await act.undo(U, thought)
+
+    assert done == [] and stayed == ["окно: ты уже меняла сама"]
+    assert _sql("SELECT is_archived FROM notes WHERE user_id = :u", u=U) == [(False,)]
+    assert _sql("SELECT undone_at FROM agent_writes WHERE user_id = :u", u=U) == [(None,)]
 
 
 async def test_practice_is_kept_as_a_note_for_arcana(world, monkeypatch):

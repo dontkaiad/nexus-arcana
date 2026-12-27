@@ -50,7 +50,7 @@ async def _delete(tid):
 
 
 async def _agent(tid):
-    await act._take_back(MARK, "task", tid)
+    await act._take_back(MARK, "task", tid, datetime.now(timezone.utc))
 
 
 ENTRIES = {"words": _words, "answer": _reminder_answer, "card": _card, "app": _app, "menu": _menu,
