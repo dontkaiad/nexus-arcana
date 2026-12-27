@@ -2,6 +2,7 @@
 import { useApi } from "../hooks/useApi";
 import { adaptAdhd, formatDate } from "../adapters";
 import { H, T, fs } from "../theme.js";
+import { MoonFace } from "../sky/moonFace.jsx";
 import { Empty, ErrorBox, Glass } from "../ui/primitives.jsx";
 
 // wave8.2: поддержка **жирного** в коротких текстах
@@ -19,14 +20,13 @@ export function MoonPhasesSheet({ s, open }) {
 
   const current = data?.current || {};
   const upcoming = data?.upcoming || [];
-  const isRising = current.idx <= 3;  // 0..3 — растущая, 4..7 — убывающая
+  const isRising = (current.turn ?? current.idx / 8) < .5;
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
       <Glass s={s} accent={s.acc}>
         <div style={{ display: "flex", alignItems: "center", gap: 16 }}>
-          <div style={{ fontSize: fs(64), filter: "drop-shadow(0 0 10px rgba(255,255,255,0.3))" }}>
-            </div>
+          {current.turn !== undefined && <MoonFace turn={current.turn} size={84} />}
           <div style={{ flex: 1 }}>
             <div style={{ ...T.h1 }}>
               {current.name}
@@ -46,7 +46,7 @@ export function MoonPhasesSheet({ s, open }) {
         return (
           <Glass key={i} s={s} style={{ padding: "10px 14px", marginBottom: 4 }}>
             <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-              <div style={{ fontSize: fs(32) }}></div>
+              <MoonFace turn={p.idx / 8} size={36} />
               <div style={{ flex: 1 }}>
                 <div style={{ ...T.h2, color: s.text }}>{p.name}</div>
                 <div style={{ fontSize: fs(12), color: s.text, opacity: 0.75 }}>

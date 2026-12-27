@@ -85,3 +85,8 @@ export const plain = (name) => String(name || '').replace(/^[^\p{L}\p{N}]+/u, ''
 // former names still lie in the data; the screen says the current one (core/categories.py)
 const RENAMED = { 'Жильё': 'Дом', 'Жилье': 'Дом', 'Боты': 'Разработка', 'Хобби/Учеба': 'Хобби и учёба' }
 export const catName = (name) => RENAMED[plain(name)] || plain(name)
+
+// the moon in a few words, for the card of Arcana
+const MOON_WORDS = ['Её не видно. Всё начинается заново.', 'Тонкий серп, растёт.', 'Светлая половина справа, растёт.', 'Больше половины, скоро полная.',
+  'Круглая и самая яркая.', 'Идёт на убыль, ещё больше половины.', 'Светлая половина слева, убывает.', 'Тонкий серп, скоро новая.']
+export const moonWords = (moon) => MOON_WORDS[moon.idx] || ''

@@ -552,3 +552,18 @@ test('the title keeps the tails of its letters, and on the computer the groups s
   await expect.poll(() => page.locator('.split > .panel').evaluate((el) => el.getBoundingClientRect().bottom - parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--shore')))).toBeLessThanOrEqual(0)
 })
 
+
+test('the moon of Arcana: a press shows how it looks and what comes next, Escape closes it', async ({ page }) => {
+  await mockApi(page)
+  await page.goto('/arcana')
+  await page.getByRole('button', { name: 'Луна: Растущая луна' }).click()
+  const card = page.getByRole('dialog', { name: 'Луна сегодня' })
+  await expect(card).toContainText('Освещена на 98%, 14 дней от новолуния')
+  await expect(card.locator('.next > span')).toHaveCount(4)
+  await page.waitForTimeout(900)
+  await page.screenshot({ path: `test-results/moon-${test.info().project.name}.png` })
+  await page.keyboard.press('Escape')
+  await expect(card).toHaveCount(0)
+  await page.goto('/nexus')
+  await expect(page.getByRole('button', { name: /^Луна:/ })).toHaveCount(0)
+})

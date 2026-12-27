@@ -62,3 +62,20 @@ def test_moon_phase_glyphs_and_names_are_synced():
     # Новолуние / Полнолуние в ожидаемых позициях
     assert MOON_GLYPHS[0] == "🌑" and MOON_NAMES[0] == "Новолуние"
     assert MOON_GLYPHS[4] == "🌕" and MOON_NAMES[4] == "Полнолуние"
+
+
+def test_phases_fall_on_their_real_day_of_the_owner():
+    """24.12.2026 01:28 UTC полнолуние, 07.01.2027 20:24 UTC новолуние (эфемериды): день считается в поясе владельца."""
+    from miniapp.backend._moon import next_phases
+    start = datetime(2026, 12, 23, tzinfo=timezone.utc)
+    assert [p["date"] for p in next_phases(4, start, tz=3)] == ["2026-12-24", "2026-12-30", "2027-01-07", "2027-01-15"]
+    assert next_phases(1, start, tz=-3)[0]["date"] == "2026-12-23"
+    assert next_phases(3, start, tz=9)[2]["date"] == "2027-01-08"
+
+
+def test_a_big_phase_is_named_for_its_whole_day_only():
+    day = lambda d, h: moon_phase(datetime(2026, 12, d, h, tzinfo=timezone.utc), tz=3)["name"]  # noqa: E731
+    assert day(23, 12) == "Растущая луна"
+    assert day(24, 0) == day(24, 20) == "Полнолуние"
+    assert day(24, 22) == day(28, 12) == "Убывающая луна"
+    assert 0.5 < moon_phase(datetime(2026, 12, 28, tzinfo=timezone.utc))["turn"] < 0.75

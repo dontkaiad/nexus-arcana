@@ -50,6 +50,7 @@ body:has(.sky-window) .twins { visibility: hidden; }
   .with-twins .app-header .meta .when p:first-child { font-family: var(--f-display); font-size: 25px; letter-spacing: -.01em; }
   /* the sun of the streak and its words as wide as the menu under them */
   .with-twins .app-shell .chip-streak { width: 180px; margin-right: -11px; }
+  .with-twins .app-shell .chip-streak.moon { order: -1; margin: 0 auto 0 -7px; line-height: 1.15; }
   .with-twins .app-shell .app-content { padding-left: 18px; padding-right: 18px; }
   /* mirrored: what waits is by Nexus, the menu at the far side */
   .with-twins .desk { grid-template-columns: 206px minmax(0, 1fr); gap: 14px; }
