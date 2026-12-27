@@ -364,7 +364,7 @@ async def task_wip(call: CallbackQuery) -> None:
             task_title = parts[1].strip().split("\n")[0].strip()
 
     try:
-        await tasks._repo.set_in_progress(task_id)
+        await tasks.edit_task(task_id, call.from_user.id, chat_id=call.message.chat.id, status="In progress")
     except Exception as e:
         logger.warning("task_wip: failed to set In progress: %s", e)
 

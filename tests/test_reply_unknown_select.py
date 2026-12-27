@@ -4,6 +4,7 @@ from __future__ import annotations
 from unittest.mock import AsyncMock, patch
 
 from core import reply_update as ru
+from core.repos.pg_tasks_repo import Task
 import pytest
 from deeds_stub import actions_over_bot_repo  # noqa: F401
 
@@ -12,8 +13,10 @@ pytestmark = pytest.mark.usefixtures("actions_over_bot_repo")
 
 async def _apply(page_type, updates):
     with patch("core.repos.pg_tasks_repo.PgTasksRepo.set_props", AsyncMock()) as task_set, \
+         patch("core.repos.pg_tasks_repo.PgTasksRepo.retrieve_page",
+               AsyncMock(return_value=Task(id="7", title="дело"))), \
          patch("arcana.repos.pg_works_repo.PgWorksRepo.set_props", AsyncMock()) as work_set:
-        applied = await ru.apply_updates("7", page_type, None, updates, tz_offset=3)
+        applied = await ru.apply_updates("7", page_type, None, updates, user_id="u-stub", tz_offset=3)
     return applied, (task_set if page_type == "task" else work_set)
 
 

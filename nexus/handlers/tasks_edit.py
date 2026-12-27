@@ -214,35 +214,29 @@ async def _apply_edit(
             return
 
         # Задача (PG)
-        from core.repos.pg_tasks_repo import (
-            _match_code, _priority_id, _category_id, _ensure_lookups,
-        )
-        await asyncio.to_thread(_ensure_lookups)
         label = title or "последняя задача"
+        uid_e = message.from_user.id if message.from_user else 0
+
+        async def put(**what):
+            """→ что записано, или None: почему нет — уже сказано."""
+            res = await _tasks.edit_task(page_id, uid_e, chat_id=message.chat.id, **what)
+            if res.ok and not res.rejected:
+                return res.values
+            await message.answer(_tasks.edit_refusal(res))
+            return None
+
         if field == "title":
-            await _repo.set_props(page_id, {"Задача": _title(new_value)})
-            await message.answer(f"✏️ Переименовано{ctx_label}:\n«{label}» → «{new_value}»")
+            if await put(title=new_value) is not None:
+                await message.answer(f"✏️ Переименовано{ctx_label}:\n«{label}» → «{new_value}»")
         elif field == "category":
-            # match_select-правило (см. NEXUS_CAPABILITIES.md): категория
-            # НЕ пишется в Notion без реального совпадения — раньше здесь был
-            # silent fallback на "💳 Прочее" для ЛЮБОГО непонятого значения
-            # (напр. "работа"), из-за чего пользователь получал успешный
-            # ответ, но задача молча улетала в чужую категорию.
-            real_cat = _match_code(_category_id, new_value, default=None)
-            if not real_cat:
-                real_cat, suggestions = resolve_task_category(new_value)
-            else:
-                suggestions = []
-            if not real_cat:
-                hint = f" Похожие: {', '.join(suggestions)}" if suggestions else ""
-                await message.answer(f"❓ Не нашла «{new_value}».{hint} — уточни?")
-                return
-            await _repo.set_props(page_id, {"Категория": _select(real_cat)})
-            await message.answer(f"✏️ Категория{ctx_label}:\n📌 {label}\n🏷 → {real_cat}")
+            done = await put(category=new_value)
+            if done is not None:
+                await message.answer(f"✏️ Категория{ctx_label}:\n📌 {label}\n🏷 → {done['category']}")
         elif field == "priority":
-            real_pr = _match_code(_priority_id, new_value, "🟡 Важно")
-            await _repo.set_props(page_id, {"Приоритет": _select(real_pr)})
-            await message.answer(f"✏️ Приоритет{ctx_label}:\n📌 {label}\n⚡ → {_tasks._priority_display(real_pr)}")
+            done = await put(priority=new_value)
+            if done is not None:
+                await message.answer(
+                    f"✏️ Приоритет{ctx_label}:\n📌 {label}\n⚡ → {_tasks._priority_display(done['priority'])}")
         elif field == "status":
             _status_map = {
                 "не начато": "Not started", "not started": "Not started",
@@ -269,7 +263,8 @@ async def _apply_edit(
                     await message.answer(_tasks.done_text(res))
                     return
             else:
-                await _repo.set_props(page_id, {"Статус": _status(real_status)})
+                if await put(status=real_status) is None:
+                    return
             await message.answer(f"✏️ Статус{ctx_label}:\n📌 {label}\n📊 → {real_status}")
         elif field == "deadline":
             await _edit_deadline(message, page, page_id, label, new_value, ctx_label)
@@ -298,19 +293,20 @@ async def _apply_edit(
             if not minutes:
                 await message.answer(f"⚠️ Не поняла длительность: «{new_value}» (например: 2 часа, 30 минут).")
                 return
-            await _repo.set_props(page_id, {"Длительность": _number(minutes)})
+            if await put(duration=minutes) is None:
+                return
             await message.answer(f"✏️ Длительность{ctx_label}:\n📌 {label}\n⏱ → {format_duration(minutes)}")
         elif field == "shared":
             val = new_value.strip().lower() in ("true", "1", "да", "yes")
-            await _repo.set_props(page_id, {"Расшарено": _checkbox(val)})
+            if await put(shared=val) is None:
+                return
             verb = "🔗 Теперь видно друзьям" if val else "🔒 Скрыла от друзей"
             await message.answer(f"✏️ {verb}{ctx_label}:\n📌 {label}")
         elif field == "note":
             # "добавь заметку" — дописываем к существующей, как в reply-flow
             # (core/reply_update.py:_TASK_FIELDS["note"]), не затираем старое.
-            existing = (page.note if page else "") or ""
-            merged = f"{existing}\n{new_value.strip()}" if existing else new_value.strip()
-            await _repo.set_props(page_id, {"Заметка": _text(merged)})
+            if await put(note_add=new_value) is None:
+                return
             await message.answer(f"✏️ Заметка{ctx_label}:\n📌 {label}\n📝 {new_value.strip()}")
         else:
             await message.answer(f"⚠️ Не знаю поле «{field}». Могу менять: категорию, приоритет, название, дедлайн, длительность, заметку, видимость друзьям.")

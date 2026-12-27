@@ -18,6 +18,9 @@ from __future__ import annotations
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from deeds_stub import actions_over_bot_repo  # noqa: F401
+
+pytestmark = pytest.mark.usefixtures("actions_over_bot_repo")
 
 
 def _msg(uid: int, text: str):
@@ -34,15 +37,13 @@ def _msg(uid: int, text: str):
 
 
 def _patches(tasks, capture):
-    from core.repos import pg_tasks_repo
+    from core.repos.pg_tasks_repo import Task
     return [
         patch.object(tasks, "_get_user_tz", AsyncMock(return_value=3)),
         patch.object(tasks._repo, "set_props", AsyncMock(side_effect=capture)),
-        patch.object(tasks._repo, "retrieve_page", AsyncMock(return_value=None)),
+        patch.object(tasks._repo, "retrieve_page", AsyncMock(return_value=Task(id="task-cat", title="дело"))),
         patch.object(tasks, "_scheduler", None),
         patch.object(tasks, "save_task_reminder", AsyncMock()),
-        patch.object(pg_tasks_repo, "_ensure_lookups", MagicMock()),
-        patch.object(pg_tasks_repo, "_category_id", {}, create=False),
     ]
 
 
@@ -114,7 +115,7 @@ async def test_unknown_category_asks_and_writes_nothing():
         assert handled is True  # сообщение обработано (задан вопрос)
         assert not calls, "в Notion/PG ничего писать нельзя при непонятой категории"
         answers = [c.args[0] for c in msg.answer.await_args_list]
-        assert any("Не нашла" in a for a in answers)
+        assert any("Не нашёл" in a for a in answers)
         # окно уточнения не закрыли — можно ответить снова
         assert tasks._last_task_get(uid) == "task-cat-3"
     finally:

@@ -175,7 +175,7 @@ async def handle_reply_update(message: Message, user_id: str = "") -> bool:
                 if asked.get("reminder") or res.reminder_changed:
                     dates["Напоминание"] = res.reminder
             elif res.reminder_dropped:
-                await message.answer("🔕 Напоминание сняла (уже в прошлом)")
+                await message.answer("🔕 Напоминание снял (уже в прошлом)")
         applied = await apply_updates(
             page_id, page_type, db_id, updates,
             user_id=user_id, tz_offset=tz_offset,

@@ -14,7 +14,7 @@ import pytest
 import sqlalchemy as sa
 from sqlalchemy.pool import StaticPool
 
-from deeds_stub import cancel_on
+from deeds_stub import cancel_on, edit_on
 
 from core.booking.linkage import (
     complete_linked_booking, link_block, link_booking, unlink_block, unlink_booking, update_linked_time,
@@ -263,10 +263,12 @@ async def test_update_linked_title_rewrites_friends_task_title():
     b = await link_booking(await _booking(eng, "friends"), engine=eng)
     assert _task_title(eng, b.nexus_task_id) == "☀️ Встреча: Марина"
     b2 = await set_booking_note(b.id, "шашлыки", engine=eng)
-    await update_linked_title(b2, engine=eng)
+    with edit_on(eng):
+        await update_linked_title(b2, engine=eng)
     assert _task_title(eng, b.nexus_task_id) == "☀️ шашлыки"
     b3 = await set_booking_note(b.id, "", engine=eng)  # пусто → дефолтный заголовок
-    await update_linked_title(b3, engine=eng)
+    with edit_on(eng):
+        await update_linked_title(b3, engine=eng)
     assert _task_title(eng, b.nexus_task_id) == "☀️ Встреча: Марина"
 
 

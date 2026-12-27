@@ -20,6 +20,8 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 import core.reply_update as ru
+from core import deeds
+from core.repos.pg_tasks_repo import Task
 from nexus.handlers import tasks as T
 from nexus.handlers import tasks_done
 
@@ -33,31 +35,24 @@ def test_task_reply_schema_has_note_field():
     assert "note" in ru._TASK_FIELDS
 
 
+async def _reply_note(old: str, new: str):
+    set_props = AsyncMock()
+    with patch.object(deeds._repo, "retrieve_page", AsyncMock(return_value=Task(id="7", title="дело", note=old,
+                                                                                user_id="u"))), \
+         patch.object(deeds._repo, "set_props", set_props):
+        applied = await ru.apply_updates("7", "task", None, {"note": new}, user_id="u", tz_offset=3)
+    return applied, str(set_props.await_args.args[1]["Заметка"])
+
+
 @pytest.mark.asyncio
 async def test_task_reply_note_written_to_zametka_prop():
-    repo = MagicMock()
-    repo.retrieve_page = AsyncMock(return_value=MagicMock(note=""))
-    with patch("core.repos.pg_tasks_repo.PgTasksRepo") as PgCls, \
-         patch("nexus.repos.tasks_repo._repo", repo):
-        PgCls.return_value.set_props = AsyncMock()
-        applied = await ru.apply_updates(
-            "7", "task", None, {"note": "деталь торга X"}, tz_offset=3,
-        )
-        _, props = PgCls.return_value.set_props.await_args.args
-    assert "деталь торга X" in str(props["Заметка"])
-    assert "Заметка" in applied
+    applied, body = await _reply_note("", "деталь торга X")
+    assert "деталь торга X" in body and "Заметка" in applied
 
 
 @pytest.mark.asyncio
 async def test_task_reply_note_appends_to_existing():
-    repo = MagicMock()
-    repo.retrieve_page = AsyncMock(return_value=MagicMock(note="старая"))
-    with patch("core.repos.pg_tasks_repo.PgTasksRepo") as PgCls, \
-         patch("nexus.repos.tasks_repo._repo", repo):
-        PgCls.return_value.set_props = AsyncMock()
-        await ru.apply_updates("7", "task", None, {"note": "новая"}, tz_offset=3)
-        _, props = PgCls.return_value.set_props.await_args.args
-    body = str(props["Заметка"])
+    _, body = await _reply_note("старая", "новая")
     assert "старая" in body and "новая" in body
 
 

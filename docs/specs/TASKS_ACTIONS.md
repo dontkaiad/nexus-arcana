@@ -21,16 +21,7 @@ One implementation: `core/deeds.cancel`, described in [TASKS.md](TASKS.md).
 
 ## Edit
 
-| Entry | fields | unknown category or priority | owner |
-|---|---|---|---|
-| text edit (`tasks_edit._apply_edit`) | title, category, priority, status, deadline, reminder, duration, shared, note | category refused, priority becomes «Важно» | by search |
-| reply to the card (`_apply_task`) | deadline, reminder, category, priority, note | both refused | by message |
-| correction after creating (`handle_last_task_clarify`) | deadline, reminder, category, priority | category refused | last record |
-| Mini App `/edit`, `/cat` | title, category, priority, deadline, reminder, duration, cat | **silently kept or fuzzily matched** | yes |
-| care (`core/care.py`) | `for_sitter`, `care_label` | — | yes, in the query |
-| booking (`linkage.update_linked_title`) | title | — | by booking |
-
-A new title stays old in the scheduled job until the 90 s re-arm.
+One implementation: `core/deeds.edit`, described in [TASKS.md](TASKS.md).
 
 ## Create
 

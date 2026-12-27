@@ -351,7 +351,10 @@ async def task_set_cat(
         cat = await asyncio.to_thread(cats_gate.gateway().get_cat, user_id, body.cat_id)
         if not cat or cat.get("status") == "rejected":
             raise HTTPException(status_code=404, detail="cat not found")
-    if not await _tasks_pg_repo.set_cat(task_id, body.cat_id):
+    res = await deeds.edit(task_id, user_id=user_id, tg_id=tg_id, cat_id=body.cat_id)
+    if res.outcome == deeds.CLOSED:
+        raise HTTPException(status_code=409, detail="the task is cancelled")
+    if not res.ok:
         raise HTTPException(status_code=500, detail="failed to update task")
     return {"ok": True, "cat_id": body.cat_id}
 
@@ -377,11 +380,16 @@ async def task_edit(
             raise HTTPException(status_code=400, detail="no_date excludes a date and a time")
         dates["deadline"] = ""
     if body.title is not None and body.title.strip():
-        props["Задача"] = _title(body.title.strip())
+        props["title"] = body.title.strip()
     if body.cat:
-        props["Категория"] = _select(body.cat)
+        props["category"] = body.cat
     if body.prio:
-        props["Приоритет"] = _select(body.prio)
+        props["priority"] = body.prio
+    _, refused = await deeds.editing.check(body.cat, body.prio)      # before anything is written
+    if refused:
+        what = "категории" if refused[0].what == "category" else "приоритета"
+        raise HTTPException(status_code=400, detail={
+            "code": "unknown", "message": f"Такой {what} нет: «{refused[0].value}»"})
     if body.no_time:
         if repeating:
             raise HTTPException(status_code=400, detail="a repeating task keeps its time")
@@ -418,10 +426,7 @@ async def task_edit(
             raise HTTPException(status_code=400, detail="invalid reminder, expected date YYYY-MM-DD + time HH:MM")
 
     if body.explicit_duration:
-        if body.duration_min is not None and body.duration_min > 0:
-            props["Длительность"] = _number(body.duration_min)
-        else:
-            props["Длительность"] = {"number": None}
+        props["duration"] = body.duration_min if body.duration_min and body.duration_min > 0 else None
 
     if not props and not dates:
         return {"ok": True, "noop": True}
@@ -432,12 +437,12 @@ async def task_edit(
     res = await _move(task_id, tg_id, user_id, tz_offset, meeting=body.meeting, **dates) if dates else None
     if props:
         try:
-            await _tasks_pg_repo.set_props(task_id, props)
+            edited = await deeds.edit(task_id, user_id=user_id, tg_id=tg_id, tz_offset=tz_offset, **props)
         except Exception as e:
-            logger.error("task_edit set_props failed: %s", e)
+            logger.error("task_edit failed: %s", type(e).__name__)
             raise HTTPException(status_code=500, detail="failed to update task")
-        if "Задача" in props:
-            await rearm_task(task_id, tg_id)          # the scheduled message carries the title
+        if edited.outcome == deeds.CLOSED:
+            raise HTTPException(status_code=409, detail="the task is cancelled")
     return {"ok": True, **(_move_news(res) if res else {})}
 
 

@@ -207,15 +207,6 @@ async def update_linked_time(b: Booking, *, engine=None) -> None:
         logger.warning("update_linked_time #%s failed: %s", b.id, e)
 
 
-def _retitle_sync(eng, b: Booking) -> None:
-    from core.repos.tasks_tables import tasks
-    with eng.begin() as conn:
-        conn.execute(
-            tasks.update().where(tasks.c.id == int(b.nexus_task_id), tasks.c.user_id == require_owner(b.user_id))
-            .values(title=_friends_title(b))
-        )
-
-
 async def update_linked_title(b: Booking, *, engine=None) -> None:
     """Цель встречи дописали/поменяли после брони — синкнуть заголовок линкованной
     Nexus-задачи (только friends: у arcana-Работы заголовок = имя клиента, цель в него
@@ -223,7 +214,8 @@ async def update_linked_title(b: Booking, *, engine=None) -> None:
     if b.context != "friends" or not b.nexus_task_id:
         return
     try:
-        await asyncio.to_thread(_retitle_sync, engine or _engine(), b)
+        from core import deeds
+        await deeds.edit(b.nexus_task_id, user_id=require_owner(b.user_id), title=_friends_title(b))
         logger.info("booking #%s retitled linked task #%s", b.id, b.nexus_task_id)
     except Exception as e:  # noqa: BLE001
         logger.warning("update_linked_title #%s failed: %s", b.id, e)
