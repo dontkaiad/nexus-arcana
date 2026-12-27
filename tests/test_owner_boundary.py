@@ -159,6 +159,10 @@ def _request_body(method: str, path: str, ids: dict) -> dict:
     if path == "/api/today/modules/{module}/act":           # the id of their routine, as the item of a module names it
         return {"json": {"item_id": f"routine-1", "step_id": "1", "action": "done", "day": date.today().isoformat(),
                          "key": "test-key-0001"}}
+    if path == "/api/assistants/undo":                     # keys of the other owner's journal rows
+        with get_engine().connect() as conn:
+            return {"json": {"keys": [f"{source}:{conn.execute(text(f'SELECT max(id) FROM {table} WHERE user_id = :u'), {'u': THEIRS}).scalar()}"
+                                      for source, table in (("memory", "mcp_memory_writes"), ("idea", "mcp_note_writes"))]}}
     if (method, path) in BODIES:
         return {"json": {k: ids[v[1:-1]] if isinstance(v, str) and v.startswith("[") else v for k, v in BODIES[(method, path)].items()}}
     spec = app.openapi()

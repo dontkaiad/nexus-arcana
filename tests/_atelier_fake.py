@@ -18,9 +18,9 @@ BODIES = {                                       # route → the keys it accepts
     "/wardrobe/write/item": {"name", "type", "care_notes", "once"}, "/wardrobe/write/routine": {"name", "steps", "notes", "once"},
     "/wardrobe/write/undo": {"undo_id"}, "/today": {"day"}, "/today/act": {"item_id", "step_id", "action", "day", "key"},
     "/board/act": {"action", "item_id", "scenario", "key", "look_id", "shown"},
-    "/export/photo": {"id"},
+    "/export/photo": {"id"}, "/wardrobe/writes": {"before_id", "limit", "also_ids"},
 }
-READS = {"/things", "/similar", "/appearance/search", "/summary", "/map", "/export", "/export/photo", "/today", "/board"}
+READS = {"/things", "/similar", "/appearance/search", "/summary", "/map", "/export", "/export/photo", "/today", "/board", "/wardrobe/writes"}
 LABELS = {"color_type": "Цветотип", "figure": "Фигура", "wear_rules": "Правила ношения", "palette": "Палитра"}
 
 
@@ -39,6 +39,7 @@ class FakeAtelier:
         self.items, self.routines, self.profile = [], [], {}
         self.writes = {}                        # undo id → how to take the write back
         self.marks = set()                      # (day, item id, step id)
+        self.feed, self.refuses = [], {}        # journal rows of assistants, and undo id → refusal code
         self.keeps_photos = True
         self.photos, self.photo_files = [], {}     # what the export lists, and the bytes behind an id
         self.transport = httpx.MockTransport(self.handle)
@@ -88,6 +89,10 @@ class FakeAtelier:
         return answer
 
     def route(self, path: str, body: dict) -> httpx.Response:
+        if path == "/wardrobe/writes":
+            rows = sorted((r for r in self.feed if r["id"] < body.get("before_id", 2 ** 62)), key=lambda r: -r["id"])
+            page = rows[:body["limit"]]
+            return _ok({"writes": page, "next": page[-1]["id"] if len(rows) > len(page) else None})
         if path == "/things":
             return _ok({"items": self.items})
         if path == "/similar":
@@ -146,6 +151,8 @@ class FakeAtelier:
             return _ok({"id": number, "undo_id": self._record(lambda: self.routines.remove(row))})
         if path == "/wardrobe/write/undo":
             number = body["undo_id"]
+            if number in self.refuses:
+                return _no(409, self.refuses[number])
             if number not in self.writes:
                 return _no(404, "not_found")
             take_back, self.writes[number] = self.writes[number], None
