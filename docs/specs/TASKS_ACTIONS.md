@@ -25,17 +25,7 @@ One implementation: `core/deeds.edit`, described in [TASKS.md](TASKS.md).
 
 ## Create
 
-| Entry | reminder added by itself | deadline ping armed | owner required | double press |
-|---|---|---|---|---|
-| bot text and «Задача» button (`tasks_done._do_save_task`) | **yes**, for a dated task | yes | no | pending is popped |
-| the agent (`act.add_task`), MCP (`mcp_tasks`) | no | yes | yes | — |
-| Mini App `POST /tasks` | no | **no** (until the re-arm) | **no** | idempotency key |
-| budget checklist (`finance_budget_save`) | 3 days before | yes | no | finds by title |
-| list reminder, checklist parent (`lists_repo`) | as given | no | no | — |
-| birthdays | no, pushed separately | no | yes | finds by title |
-| cat health (`cat_health._make_task`) | 09:00 | reminder only | yes | — |
-| from Arcana (`intent_resolve`) | no | no | yes | pending is popped |
-| booking confirmed, block, trip (`linkage.py`, `trip.py`, raw inserts) | trip only | no | **no** (empty owner is written) | finds by link |
+Done: see «create» in [TASKS.md](TASKS.md#operations--contract).
 
 ## Tasks with no owner
 

@@ -14,7 +14,7 @@ import pytest
 import sqlalchemy as sa
 from sqlalchemy.pool import StaticPool
 
-from deeds_stub import cancel_on, edit_on
+from deeds_stub import cancel_on, create_on, edit_on
 
 from core.booking.linkage import (
     complete_linked_booking, link_block, link_booking, unlink_block, unlink_booking, update_linked_time,
@@ -41,8 +41,22 @@ CREATE TABLE booking (
 """
 
 
+_EVERY: dict = {}
+
+
+@pytest.fixture(autouse=True)
+def _tasks_in_the_test_db():
+    """``deeds.create`` writes where the test reads."""
+    class Current:
+        def begin(self):
+            return _EVERY["engine"].begin()
+
+    with create_on(Current()):
+        yield
+
+
 def _engine():
-    eng = sa.create_engine(
+    eng = _EVERY["engine"] = sa.create_engine(
         "sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool
     )
     with eng.begin() as c:

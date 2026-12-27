@@ -79,7 +79,15 @@ case-insensitive substring either direction, then a default
 (`pg_tasks_repo._match`). Callers pass Notion-shaped `props` dicts; the repo
 extracts/normalizes them — a leftover of the Notion-era interface.
 
-- **create** — `create(_db_id, props)`. Extracts `Задача`/`Статус`/
+- **create** — `core/deeds.create` (ADR-0079), the one way a task appears: the
+  bot, the Mini App form, the agent, MCP, the budget checklist, list reminders,
+  birthdays, cat health, Arcana's «в Nexus», bookings and trips. No owner, no
+  task. A dated task with no reminder gets its deadline ping when the entry has
+  somebody to send to, otherwise from the periodic re-arm; `ping=False` for a
+  birthday, which is pushed separately. A reminder is added by the entry, never
+  by the service. A scheduler failure keeps the record. Priority and category
+  default to «Важно» and «Прочее».
+- **the write itself** — `create(_db_id, props)`. Extracts `Задача`/`Статус`/
   `Приоритет`/`Категория`/`Дедлайн`/`Напоминание`/`Длительность` and the
   owning user from the `🪪 Пользователи` relation. Guarantees: `status`
   defaults to `Not started`, `priority` to `🟡 Важно`, `category` to

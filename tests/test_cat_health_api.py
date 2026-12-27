@@ -11,6 +11,8 @@ from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 from sqlalchemy import delete, text
 
+from core import deeds
+from tests.deeds_stub import jobs_into
 from core import cat_health as svc
 from core.config import config
 from core.db import get_engine
@@ -57,9 +59,9 @@ def _env(monkeypatch):
     with patch("core.cat_health.get_user_id", AsyncMock(return_value=MARK)), \
          patch("miniapp.backend.routes.cat_health.get_user_id", AsyncMock(return_value=MARK)), \
          patch("core.cat_health._today_tz", AsyncMock(side_effect=lambda tg: (local_today(), TZ))), \
-         patch("miniapp.backend.routes.writes._reschedule_task_reminder", resched), \
-         patch("core.deeds.ports.jobs", MagicMock(remove=cancel)), \
+         jobs_into(resched) as jobs, \
          patch("core.bot_notify.clear_task_reminder", AsyncMock(return_value=False)):
+        jobs.remove = cancel
         _env.resched, _env.cancel = resched, cancel
         yield
     with get_engine().begin() as c:
@@ -297,7 +299,7 @@ def test_visit_validation_patch_nulls_and_unknown_fields(client, cat):
 
 
 def test_a_failed_task_does_not_lose_the_record(client, cat):
-    with patch.object(svc._tasks, "create", AsyncMock(side_effect=RuntimeError("db down"))):
+    with patch.object(deeds._repo, "create", AsyncMock(side_effect=RuntimeError("db down"))):
         r = client.post(f"/api/cat-health/cats/{cat}/vet", json={"title": "Осмотр", "visit_on": D(10).isoformat()}, headers=H)
     v = r.json()["visit"]
     assert r.status_code == 200 and v["task_id"] is None and v["task_linked"] is False and repo.get_visit(MARK, v["id"]) is not None

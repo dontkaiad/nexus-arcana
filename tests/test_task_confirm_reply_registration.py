@@ -29,9 +29,10 @@ async def test_do_save_task_registers_confirm_message_for_reply(mock_message):
         "priority": "Важно",
         "deadline": None,
         "repeat": "Нет",
+        "user_id": "u1",
     }
 
-    with patch.object(tasks_mod._repo, "create", AsyncMock(return_value="pgtask-1")), \
+    with patch("core.deeds._repo.create", AsyncMock(return_value="pgtask-1")), \
          patch.object(pg_tasks_repo, "_ensure_lookups", MagicMock()), \
          patch.object(tasks_mod, "_get_user_tz", AsyncMock(return_value=3)), \
          patch.object(tasks_mod, "ask_claude", AsyncMock(return_value="")), \

@@ -55,10 +55,10 @@ async def test_checklist_items_registers_message_page():
     msg, sent = _mk_msg(uid, "пункт А")
 
     with patch.object(lists_mod, "react", AsyncMock()), \
+         patch.object(lists_mod, "_checklist_task", AsyncMock(return_value="77")), \
          patch.object(lists_mod, "_repo") as m_repo, \
          patch("core.message_pages.save_message_page", AsyncMock()) as m_save:
         m_repo.add = AsyncMock(return_value=[{"id": "1", "name": "пункт А"}])
-        m_repo.add_checklist_task = AsyncMock(return_value="77")
         handled = await lists_mod.handle_list_pending(msg, user_id="u1")
 
     assert handled is True

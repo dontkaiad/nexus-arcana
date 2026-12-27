@@ -94,7 +94,7 @@ async def test_failed_write_keeps_the_button():
     message = _message("вынести мусор")
     await intent_resolve.send_nexus_redirect(message, message.text, OWNER + "-2")
     button = message.answer.await_args.kwargs["reply_markup"].inline_keyboard[0][1]
-    with patch.object(intent_resolve._tasks_repo, "create", AsyncMock(side_effect=RuntimeError)) as create:
+    with patch("core.deeds._repo.create", AsyncMock(side_effect=RuntimeError)) as create:
         await intent_resolve.cb_redirect_nexus(_press(button.callback_data))
         await intent_resolve.cb_redirect_nexus(_press(button.callback_data))
     assert create.await_count == 2

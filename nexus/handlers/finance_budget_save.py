@@ -4,6 +4,7 @@ Moved out of nexus/handlers/finance.py (#475)."""
 from __future__ import annotations
 
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, Message
+from core import deeds
 from core.budget import (
     cat_link as _cat_link,
     get_limits as _get_limits,
@@ -77,30 +78,14 @@ async def _upsert_budget_checklist(
             await _lists_repo.archive(stale_ids)
             logger.info("_upsert_budget_checklist: archived %d stale items for %r", len(stale_ids), title)
     else:
-        props: dict = {
-            "Задача": _title(title),
-            "Статус": _status("Not started"),
-            "Приоритет": _select("Важно"),
-            "Категория": _select("💳 Прочее"),
-            "Дедлайн": _date_with_tz(deadline_iso, tz_offset),
-        }
-        if reminder_iso:
-            props["Напоминание"] = _date_with_tz(reminder_iso, tz_offset)
-        if user_id:
-            props["🪪 Пользователи"] = _relation(user_id)
-
-        from nexus.repos.tasks_repo import _repo as _tasks_repo
-        from core.config import config
-        task_id = await _tasks_repo.create(config.nexus.db_tasks, props)
-        if not task_id:
+        created = await deeds.create(user_id=user_id, title=title, priority="Важно", category="💳 Прочее",
+                                     deadline=deadline_iso, reminder=reminder_iso or "", tz_offset=tz_offset,
+                                     chat_id=chat_id)
+        if not created.ok:
             logger.error("_upsert_budget_checklist: failed to create parent task %r", title)
             return
+        task_id = created.task_id
         logger.info("_upsert_budget_checklist: created task %s %r", task_id, title)
-
-        if reminder_iso:
-            await _schedule_reminder(chat_id, title, reminder_iso, task_id, tz_offset)
-        else:
-            await _schedule_deadline_check(chat_id, title, deadline_iso, task_id, tz_offset)
 
     items = [{"name": name, "group": title, "task_rel": task_id} for name in item_names]
     await _lists_repo.add(items, "📋 Чеклист", "☀️ Nexus", user_id)

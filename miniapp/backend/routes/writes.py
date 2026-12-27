@@ -458,14 +458,14 @@ async def task_create(
 async def _task_create(body: "TaskCreateBody", tg_id: int) -> dict[str, Any]:
     user_id = (await get_user_id(tg_id)) or ""
     # База задач — Nexus-only, поле "Бот" отсутствует в её схеме.
-    props: dict = {
-        "Задача": _title(body.title),
-        "Статус": _status("Not started"),
-    }
-    if body.prio:
-        props["Приоритет"] = _select(body.prio)
-    if body.cat:
-        props["Категория"] = _select(body.cat)
+    if not user_id:
+        raise HTTPException(status_code=404, detail="task owner not found")
+    codes, refused = await deeds.editing.check(body.cat, body.prio)
+    if refused:
+        what = "категории" if refused[0].what == "category" else "приоритета"
+        raise HTTPException(status_code=400, detail={
+            "code": "unknown", "message": f"Такой {what} нет: «{refused[0].value}»"})
+    _register_deed_ports()
     reminder_wall = ""
     tz_offset: Optional[int] = None
     if body.reminder_min is not None:
@@ -489,30 +489,14 @@ async def _task_create(body: "TaskCreateBody", tg_id: int) -> dict[str, Any]:
                 detail="Время напоминания уже прошло — выбери другое или сдвинь срок",
             )
         reminder_wall = rem.strftime("%Y-%m-%dT%H:%M")
-    if body.date:
-        deadline_iso = body.date
-        # TaskForm шлёт "YYYY-MM-DDTHH:MM:SS" (наивное локальное время юзера)
-        # когда указаны и дата, и время — без явного offset'а PgTasksRepo.
-        # _parse_iso молча трактует это как UTC (тот же класс бага, что и в
-        # reply-правках, см. core/reply_update.py _with_tz_suffix).
-        # Дата без времени ("YYYY-MM-DD") — offset не нужен, не трогаем.
-        if "T" in deadline_iso and "+" not in deadline_iso and "Z" not in deadline_iso:
-            if tz_offset is None:
-                _, tz_offset = await today_user_tz(tg_id)
-            sign = "+" if tz_offset >= 0 else "-"
-            deadline_iso = f"{deadline_iso}{sign}{abs(tz_offset):02d}:00"
-        props["Дедлайн"] = _date(deadline_iso)
-    if reminder_wall:
-        sign = "+" if tz_offset >= 0 else "-"
-        props["Напоминание"] = _date(f"{reminder_wall}{sign}{abs(tz_offset):02d}:00")
-    if user_id:
-        props["🪪 Пользователи"] = _relation(user_id)
-    pg_id = await _tasks_pg_repo.create("", props)
-    if not pg_id:
+    if body.date and "T" in body.date and tz_offset is None:     # the form's wall time takes the owner's offset
+        _, tz_offset = await today_user_tz(tg_id)
+    created = await deeds.create(user_id=user_id, title=body.title, priority=codes.get("priority", ""),
+                                 category=codes.get("category", ""), deadline=body.date or "",
+                                 reminder=reminder_wall, tz_offset=tz_offset, tg_id=tg_id)
+    if not created.ok:
         raise HTTPException(status_code=500, detail="failed to create task")
-    if reminder_wall:
-        # Сразу в job (процесс Nexus общий с Mini App), без ожидания периодического re-arm.
-        await _reschedule_task_reminder(pg_id, tg_id, body.title, reminder_wall, tz_offset)
+    pg_id = created.task_id
     return {"ok": True, "id": pg_id}
 
 

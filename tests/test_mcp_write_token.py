@@ -7,13 +7,14 @@ from __future__ import annotations
 
 import asyncio
 from datetime import date, datetime, timedelta, timezone
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 from sqlalchemy import delete, insert, select
 
+from core import deeds
 from core import mcp_tasks as rules
 from core.config import config
 from core.db import get_engine
@@ -37,7 +38,6 @@ PUBLIC_PEER = ("8.8.8.8", 5000)
 W = {"Authorization": f"Bearer {TOKEN_W}"}
 R = {"Authorization": f"Bearer {TOKEN_R}"}
 SECRET = "test-session-secret-for-mcp-write-tests"
-REAL_SCHEDULE = route._schedule                                  # настоящая функция до подмены фикстурой
 
 
 def local_now() -> datetime:
@@ -82,7 +82,14 @@ def env(monkeypatch):
 
     monkeypatch.setattr(route, "get_user_id", user_id)
     monkeypatch.setattr(route, "today_user_tz", tz)
-    monkeypatch.setattr(route, "_schedule", calls.schedule)
+    async def arm(task_id, title, *, chat_id, tz_offset, reminder_wall, deadline_wall, duration_min):
+        await calls.schedule(chat_id, title, task_id, tz_offset, reminder_local=reminder_wall or None,
+                             deadline_local=deadline_wall or None)
+
+    from miniapp.backend.routes.writes import _register_deed_ports
+    _register_deed_ports()
+    calls.real_jobs = deeds.ports.jobs
+    monkeypatch.setattr(deeds.ports, "jobs", MagicMock(arm=arm, remove=deeds.ports.jobs.remove))
     monkeypatch.setattr(route, "notify_log_group", calls.alert)
     app.dependency_overrides.pop(current_user_id, None)
     _cleanup()
@@ -391,29 +398,6 @@ def test_create_schedules_like_the_bot_reminder_if_given_else_a_deadline_ping(en
     assert env.schedule.await_args.kwargs["deadline_local"] == f"{day(3)}T09:00"          # как в боте: 09:00 по умолчанию
 
 
-def test_scheduler_wrapper_follows_the_bot_and_never_raises(monkeypatch):
-    import nexus.handlers.tasks as bot
-    seen = []
-
-    async def rem(*a, **k):
-        seen.append(("reminder", a[1], a[2]))
-
-    async def dl(*a, **k):
-        seen.append(("deadline", a[1], a[2]))
-
-    monkeypatch.setattr(bot, "_remove_task_jobs", lambda tid: seen.append(("remove", tid)))
-    monkeypatch.setattr(bot, "_schedule_reminder", rem)
-    monkeypatch.setattr(bot, "_schedule_deadline_check", dl)
-    asyncio.run(REAL_SCHEDULE(1, "t", "77", 3, reminder_local="2026-12-01T10:00", deadline_local="2026-12-01T12:00"))
-    asyncio.run(REAL_SCHEDULE(1, "t", "77", 3, reminder_local=None, deadline_local="2026-12-01T12:00"))
-    assert seen == [("remove", "77"), ("reminder", "t", "2026-12-01T10:00"), ("remove", "77"), ("deadline", "t", "2026-12-01T12:00")]
-
-    async def boom(*a, **k):
-        raise RuntimeError("scheduler down")
-    monkeypatch.setattr(bot, "_schedule_reminder", boom)
-    asyncio.run(REAL_SCHEDULE(1, "t", "77", 3, reminder_local="2026-12-01T10:00", deadline_local=None))        # не бросает
-
-
 def test_create_limit_20_per_day_and_failed_requests_do_not_count(monkeypatch):
     t = {"now": 0.0}
     monkeypatch.setattr(route, "_create_limiter", rules.DailyLimiter(20, clock=lambda: t["now"]))
@@ -577,6 +561,7 @@ def test_reschedule_reschedules_the_scheduler_like_the_bot(env, monkeypatch):
     remind, ping = AsyncMock(), AsyncMock()
     monkeypatch.setattr(bot, "_schedule_reminder", remind)
     monkeypatch.setattr(bot, "_schedule_deadline_check", ping)
+    monkeypatch.setattr(deeds.ports, "jobs", env.real_jobs)
     tid = timed_task()
     resched(tid, {"deadline_date": day(5), "deadline_time": "16:00", "reminder": when(5, 15, 0)})
     assert remind.await_args.args[2] == when(5, 15, 0)

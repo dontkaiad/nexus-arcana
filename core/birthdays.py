@@ -13,6 +13,7 @@ from datetime import date, datetime, timedelta, timezone
 from html import escape
 from typing import Dict, List, Optional
 
+from core import deeds
 from core.owner_chat import owner_chat
 
 logger = logging.getLogger("core.birthdays")
@@ -89,15 +90,9 @@ async def send_birthday_pushes(bot, today: Optional[date] = None) -> int:
         if title in existing:
             continue                                   # уже создавали сегодня (рестарт / повторный запуск)
         try:
-            props = {
-                "Задача": _title(title),
-                "Статус": {"status": {"name": "Not started"}},
-                "Приоритет": _select("🟡 Важно"),
-                "Категория": _select("👥 Люди"),
-                "Дедлайн": _date(iso),                 # только дата → «на весь день», день в день
-                "🪪 Пользователи": _relation(user_id),
-            }
-            if not await tasks_repo.create(config.nexus.db_tasks, props):
+            created = await deeds.create(user_id=user_id, title=title, priority="🟡 Важно", category="👥 Люди",
+                                         deadline=iso, ping=False)   # the push below is the announcement
+            if not created.ok:
                 logger.error("send_birthday_pushes: задача не создалась person=%s", p["id"])
                 continue
             await bot.send_message(await owner_chat(tg_id), push_text(p, today), parse_mode="HTML")
