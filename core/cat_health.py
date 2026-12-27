@@ -59,17 +59,19 @@ async def _make_task(owner_tg: int, user_id: str, title: str, cat_id: int, tz: i
         return None
 
 
-async def _close_task(task_id: Optional[int], *, done: bool, user_id: str) -> None:
-    """Закрыть связанную задачу насовсем (серию курса тоже): выполненную или архивную. Не бросает."""
+async def _close_task(task_id: Optional[int], *, done: bool, user_id: str) -> bool:
+    """Закрыть связанную задачу насовсем (серию курса тоже): выполненную или архивную. Не бросает; False — не вышло."""
     if not task_id:
-        return
+        return True
     try:
         if done:
-            await deeds.finish(str(task_id), user_id=user_id, source="cat_health")
+            res = await deeds.finish(str(task_id), user_id=user_id, source="cat_health")
         else:
-            await deeds.cancel(str(task_id), user_id=user_id, source="cat_health")
+            res = await deeds.cancel(str(task_id), user_id=user_id, source="cat_health")
     except Exception:
         logger.warning("cat health: task close failed", exc_info=True)
+        return False
+    return res.outcome != deeds.FAILED
 
 
 def _cat_name(user_id: str, cat_id: int) -> str:
@@ -204,7 +206,8 @@ async def finish_expired(owner_tg: int) -> int:
     user_id = await _owner(owner_tg)
     today, _ = await _today_tz(owner_tg)
     rows = await asyncio.to_thread(repo.expire_courses, user_id, today)
-    for m in rows:
-        await _close_task(m.get("task_id"), done=True, user_id=user_id)
-        await asyncio.to_thread(repo.set_med_task, user_id, m["id"], None)
+    # with the ones a previous run could not close: the link to the task stays until the close succeeded
+    for m in await asyncio.to_thread(repo.unclosed_courses, user_id, today):
+        if await _close_task(m["task_id"], done=True, user_id=user_id):
+            await asyncio.to_thread(repo.set_med_task, user_id, m["id"], None)
     return len(rows)

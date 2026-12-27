@@ -110,7 +110,23 @@ async def _create(owner_tg: int, user_id: str, r: Reminder, today: date, tz: int
         raise Unavailable("create") from e
     if not created.ok:
         raise Unavailable("create")
-    return int(created.task_id)
+    task_id = int(created.task_id)
+    if not await asyncio.to_thread(repo.built, user_id, task_id, cat_id=r.cat_id, daily=r.kind == COURSE):
+        await _close(task_id, user_id=user_id, done=False)     # a «daily» course that fires once is worse than a retry
+        raise Unavailable("create")
+    return task_id
+
+
+async def _close_of(user_id: str, row: Dict, *, done: bool) -> None:
+    """Close what the key holds: its task, or what an unfinished attempt left. Such a task is never taken over: it may be
+    half made or say yesterday's date."""
+    if row["fingerprint"] == "":
+        ids = await asyncio.to_thread(repo.leftovers, user_id, cat_id=row["cat_id"], title=row["title"],
+                                      since=row["updated_at"])
+    else:
+        ids = [row["task_id"]] if row["task_id"] is not None else []
+    for task_id in ids:
+        await _close(task_id, user_id=user_id, done=done)
 
 
 async def put(owner_tg: int, user_id: str, key: str, r: Reminder) -> Optional[int]:
@@ -120,15 +136,12 @@ async def put(owner_tg: int, user_id: str, key: str, r: Reminder) -> Optional[in
         row = await asyncio.to_thread(repo.get, user_id, key)
         if row and row["fingerprint"] == fp:
             return row["task_id"]                            # done by the owner since: still not made again
-        interrupted = bool(row) and row["fingerprint"] == ""
-        if row and row["task_id"] is not None:
-            await _close(row["task_id"], user_id=user_id, done=False)
-        claim = dict(cat_id=r.cat_id, ends_on=r.ends_on)
+        if row:
+            await _close_of(user_id, row, done=False)
+        claim = dict(cat_id=r.cat_id, title=r.title, ends_on=r.ends_on)
         await asyncio.to_thread(repo.save, user_id, key, fingerprint="", task_id=None, **claim)
-        task_id = await asyncio.to_thread(repo.open_task, user_id, r.cat_id, r.title) if interrupted else None
-        if task_id is None:
-            today, tz = await _today(owner_tg)
-            task_id = await _create(owner_tg, user_id, r, today, tz)
+        today, tz = await _today(owner_tg)
+        task_id = await _create(owner_tg, user_id, r, today, tz)
         await asyncio.to_thread(repo.save, user_id, key, fingerprint=fp, task_id=task_id, **claim)
         return task_id
 
@@ -139,8 +152,7 @@ async def drop(user_id: str, key: str, *, done: bool = False) -> None:
         row = await asyncio.to_thread(repo.get, user_id, key)
         if not row:
             return
-        if row["task_id"] is not None:
-            await _close(row["task_id"], user_id=user_id, done=done)
+        await _close_of(user_id, row, done=done)
         await asyncio.to_thread(repo.delete, user_id, key)
 
 
@@ -148,11 +160,14 @@ async def finish_ended(owner_tg: int, user_id: str) -> int:
     """Close the tasks of courses that are over, by the key."""
     today, _ = await _today(owner_tg)
     closed = 0
-    for row in await asyncio.to_thread(repo.ended, user_id, today):
-        async with _locks[(user_id, row["key"])]:
-            await _close(row["task_id"], user_id=user_id, done=True)
-            await asyncio.to_thread(repo.forget_task, user_id, row["key"])
-        closed += 1
+    for key in await asyncio.to_thread(repo.ended, user_id, today):
+        async with _locks[(user_id, key)]:
+            row = await asyncio.to_thread(repo.get, user_id, key)       # read under the lock: a PUT may have extended it
+            if not row or row["ends_on"] is None or row["ends_on"] >= today:
+                continue
+            await _close_of(user_id, row, done=True)
+            await asyncio.to_thread(repo.forget_task, user_id, key)
+            closed += 1
     return closed
 
 

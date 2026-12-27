@@ -111,7 +111,8 @@ course and visit that has a task, and the reconciliation checks that none is lef
 A course past its end date must be closed by a job (before it only opening the screen did it, #674): the job ships
 with the reminders API, runs hourly (the day ends at the owner's midnight) and covers both the health records here and,
 after the move, the courses known by their keys. The table `cat_reminders` (key → task) makes the same request give one
-task.
+task. The key is claimed before the task is written; a task left by an attempt that died or half failed is never taken
+over: it is closed and made afresh.
 
 ## Steps
 

@@ -139,12 +139,60 @@ def test_a_task_the_owner_closed_is_not_made_again(client):
     assert len(tasks()) == 1
 
 
-def test_an_attempt_that_died_after_the_task_is_adopted(client):
+def _die_before_the_last_write(client, key, body):
+    """The task is made, the process dies before the key learns it: only the claim is left."""
     from core.repos import pg_cat_reminders_repo as repo
-    a = client.put(URL + "med:1", json=course()).json()["task_id"]
-    repo.save(MARK, "med:1", fingerprint="", cat_id=CAT, task_id=None, ends_on=None)      # as if the last write never happened
-    assert client.put(URL + "med:1", json=course()).json()["task_id"] == a
-    assert len(tasks()) == 1
+    real = repo.save
+
+    def save(*a, **kw):
+        if kw["fingerprint"]:
+            raise RuntimeError("died")
+        real(*a, **kw)
+
+    with patch.object(repo, "save", save):
+        assert client.put(URL + key, json=body).status_code == 500
+    return [t["id"] for t in open_tasks()]
+
+
+def test_a_task_left_by_a_dead_attempt_is_replaced_not_taken_over(client):
+    (old,) = _die_before_the_last_write(client, "visit:1", visit())
+    new = client.put(URL + "visit:1", json=visit(on=D(20))).json()["task_id"]
+    assert new != old and [t["id"] for t in open_tasks()] == [new]
+
+
+def test_delete_after_a_dead_attempt_closes_what_it_left(client):
+    _die_before_the_last_write(client, "med:1", course())
+    assert client.delete(URL + "med:1").status_code == 200
+    assert open_tasks() == []
+
+
+def test_a_task_without_its_cat_yet_is_found_too(client):
+    (old,) = _die_before_the_last_write(client, "med:1", course())
+    with get_engine().begin() as c:
+        c.execute(text("UPDATE tasks SET cat_id = NULL, repeat_id = NULL WHERE id = :i"), {"i": old})
+    new = client.put(URL + "med:1", json=course()).json()["task_id"]
+    assert [t["id"] for t in open_tasks()] == [new] and new != old
+
+
+def test_a_task_of_the_owner_with_the_same_title_is_not_touched(client):
+    with get_engine().begin() as c:
+        mine = c.execute(text(
+            "INSERT INTO tasks (user_id, title, cat_id, status_id) VALUES (:u, :n, :c, "
+            "(SELECT id FROM task_status WHERE code = 'Not started')) RETURNING id"),
+            {"u": MARK, "n": course()["title"], "c": CAT}).scalar_one()
+    with patch("core.deeds.create", AsyncMock(side_effect=RuntimeError("db"))):
+        assert client.put(URL + "med:1", json=course()).status_code == 503
+    client.put(URL + "med:1", json=course())
+    assert client.delete(URL + "med:1").status_code == 200
+    assert [t["id"] for t in open_tasks()] == [mine]
+
+
+def test_a_course_that_lost_its_repeat_is_not_accepted(client):
+    with patch("core.repos.pg_tasks_repo.PgTasksRepo.set_repeat_fields", AsyncMock(return_value=False)):
+        assert client.put(URL + "med:1", json=course()).status_code == 503
+    assert open_tasks() == []
+    assert client.put(URL + "med:1", json=course()).status_code == 200
+    assert open_tasks()[0]["repeat_time"]
 
 
 def test_a_task_that_was_not_written_says_so_and_is_written_on_the_retry(client):
@@ -194,6 +242,31 @@ async def test_a_course_still_going_is_left_alone(client):
     client.put(URL + "med:1", json=course(ends_on=D(1)))
     await svc.close_finished_courses()
     assert len(open_tasks()) == 1
+
+
+@pytest.mark.asyncio
+async def test_the_job_leaves_a_course_extended_while_it_waited(client):
+    from core.repos import pg_cat_reminders_repo as repo
+    client.put(URL + "med:1", json=course())
+    with patch.object(repo, "ended", lambda user_id, today: ["med:1"]):        # read before a PUT extended the course
+        await svc.finish_ended(OWNER, MARK)
+    assert len(open_tasks()) == 1 and repo.get(MARK, "med:1")["task_id"] == open_tasks()[0]["id"]
+
+
+@pytest.mark.asyncio
+async def test_a_health_course_whose_close_failed_is_closed_by_the_next_run(client):
+    cat = pg_cats_repo.create(MARK, "Пончик")
+    med = pg_cat_health_repo.add_med(MARK, cat, "капли", today() - timedelta(days=10), days=3)
+    with get_engine().begin() as c:
+        tid = c.execute(text(
+            "INSERT INTO tasks (user_id, title, cat_id, status_id) VALUES (:u, 'Пончик: капли', :c, "
+            "(SELECT id FROM task_status WHERE code = 'Not started')) RETURNING id"), {"u": MARK, "c": cat}).scalar_one()
+        c.execute(text("UPDATE cat_medications SET task_id = :t WHERE id = :i"), {"t": tid, "i": med["id"]})
+    with patch("core.deeds.finish", AsyncMock(side_effect=RuntimeError("db"))):
+        await svc.close_finished_courses()
+    assert len(open_tasks()) == 1
+    await svc.close_finished_courses()
+    assert open_tasks() == []
 
 
 # ── the migration ───────────────────────────────────────────────────────────

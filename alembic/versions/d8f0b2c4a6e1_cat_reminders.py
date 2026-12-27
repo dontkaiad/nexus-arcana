@@ -28,6 +28,7 @@ def upgrade() -> None:
         sa.Column("key", sa.Text(), nullable=False),
         sa.Column("fingerprint", sa.Text(), nullable=False, server_default=""),     # '' = the task is not confirmed yet
         sa.Column("cat_id", sa.BigInteger(), nullable=False),
+        sa.Column("title", sa.Text(), nullable=False),          # with `updated_at`: how a half-made task is found
         sa.Column("task_id", sa.BigInteger(), sa.ForeignKey("tasks.id", ondelete="SET NULL")),
         sa.Column("ends_on", sa.Date()),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
