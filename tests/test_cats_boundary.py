@@ -1,5 +1,5 @@
 """Nexus reaches the cats only through core.cats_gate (#600): their tables, repos and services are imported by the cats'
-own code and by the gate, nobody else. SQL that joins `cats` from outside is listed by name and may not grow."""
+own code and by the gate, nobody else, and no SQL outside them names the table `cats`."""
 from __future__ import annotations
 
 import ast
@@ -14,11 +14,8 @@ OWN = ("core/cats_gate/", "core/repos/pg_cats_repo.py", "core/repos/pg_cat_healt
        "miniapp/backend/routes/cat_health.py")
 MODULES = ("core.repos.pg_cats_repo", "core.repos.pg_cat_health_repo", "core.repos.cats_tables", "core.cat_health",
            "core.cat_health_chat", "core.sitter_cat_care")
-# Memory and export read the table next to their own rows. At the move each of these needs an answer of its own.
-JOINS = {"core/data_export.py", "core/memory_cleanup.py", "core/memory_look.py", "core/memory_rag.py", "core/memory_search.py",
-         "core/memory_shelf.py", "core/repos/pg_memory_import_repo.py", "core/repos/pg_memory_repeats_repo.py",
-         "core/repos/pg_memory_repo.py", "core/repos/pg_subjects_repo.py", "core/sitter_search.py", "miniapp/backend/routes/memory.py"}
-SQL = re.compile(r"\b(?:FROM|JOIN)\s+cats\b|\bcats\.c\.")
+# Memory and export take the cards from the gate (`cards_sql`, `hidden_ids`): nobody reads the table itself.
+SQL = re.compile(r"\b(?:FROM|JOIN|UPDATE|INTO)\s+cats\b|\bcats\.c\.")
 
 
 def _files():
@@ -40,13 +37,12 @@ def test_nothing_else_imports_the_cats():
     bad = []
     for name in _files():
         hit = [m for m in _imports(REPO / name) if m in MODULES]
-        # the app only mounts the cats' routes; the Memory repo takes the table for one condition (in JOINS)
-        if hit and name not in ("miniapp/backend/app.py", "core/repos/pg_memory_repo.py"):
+        # the app only mounts the cats' routes
+        if hit and name != "miniapp/backend/app.py":
             bad.append(f"{name}: {hit[0]}")
     assert bad == []
 
 
-def test_no_new_place_joins_the_cats_table():
+def test_nobody_else_reads_the_cats_table():
     found = {n for n in _files() if SQL.search((REPO / n).read_text(encoding="utf-8"))}
-    assert found - JOINS == set(), "a new place reads `cats` itself: ask core.cats_gate instead"
-    assert JOINS - found == set(), "these no longer read `cats`: take them off the list"
+    assert found == set(), "`cats` is read past the gate: ask core.cats_gate instead"

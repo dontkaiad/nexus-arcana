@@ -174,3 +174,19 @@ def test_without_auth_is_rejected():
     c = TestClient(app)
     for url in ("/api/cats", "/api/cats/general", "/api/cats/1"):
         assert c.get(url).status_code in (401, 403)
+
+
+# ── чтения Памяти: факты убранной карточки не читаются нигде ────────────────
+
+def test_memory_reads_skip_facts_of_a_removed_card():
+    from core import memory_search as ms
+    from core.repos import pg_memory_repo as mrepo
+    kept, gone = crepo.create(MARK, "Тучка"), crepo.create(MARK, "Пончик")
+    a = mk_fact(kept, "зюзябрикс на окне")
+    b = mk_fact(gone, "зюзябрикс под столом")
+    c = mk_fact(None, "зюзябрикс в коридоре")
+    crepo.update_cat(MARK, gone, {"status": "rejected"})
+    assert {int(m.id) for m in mrepo._find_recent_sync(user_id=MARK)} == {a, c}
+    assert {int(m.id) for m in mrepo._search_sync(["зюзябрикс"], user_id=MARK)} == {a, c}
+    assert set(ms._fts_leg("зюзябрикс", "", MARK, None, 10)) >= {a, c}
+    assert b not in ms._fts_leg("зюзябрикс", "", MARK, None, 10)

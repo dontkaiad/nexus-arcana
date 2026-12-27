@@ -126,7 +126,7 @@
   "similar_to": 3
  },
  "core/memory_rag.py": {
-  "cat_id": 2,
+  "cat_id": 1,
   "category": 3,
   "is_archived": 3,
   "is_current": 3,
@@ -363,10 +363,10 @@
   "source_quote": 3
  },
  "core/repos/pg_subjects_repo.py": {
-  "cat_id": 6,
+  "cat_id": 7,
   "category": 1,
   "is_archived": 2,
-  "person_id": 7,
+  "person_id": 9,
   "related_person_id": 4,
   "review_status": 1
  },

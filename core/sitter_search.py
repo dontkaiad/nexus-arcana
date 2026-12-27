@@ -25,7 +25,7 @@ from typing import Any, Deque, Dict, List, Optional, Tuple
 
 from sqlalchemy import func, literal_column, select, text
 
-from core import cat_blocks
+from core import cat_blocks, cats_gate
 from core.db import get_engine
 from core.memory_search import fts_query
 from core import sitter_expand
@@ -136,7 +136,7 @@ def _item_vectors(items: List[Dict[str, Any]]) -> Dict[int, List[float]]:
     return out
 
 
-def _facts_sql(n_extra: int):
+def _facts_sql(n_extra: int, cards: str):
     # ts_rank по OR-запросу из N слов разбавляется, поэтому слова расширения ранжируются каждое отдельно, берётся лучший ранг
     ranks = ["CASE WHEN :tsq <> '' THEN ts_rank(m.fts, to_tsquery('russian', :tsq)) ELSE 0 END"]
     ranks += ["ts_rank(m.fts, to_tsquery('russian', :x%d))" % i for i in range(n_extra)]
@@ -145,13 +145,13 @@ def _facts_sql(n_extra: int):
            GREATEST(%s) AS fts,
            CASE WHEN CAST(:q AS text) IS NOT NULL AND m.embedding IS NOT NULL
                 THEN 1 - (m.embedding <=> CAST(:q AS vector)) END AS cos
-    FROM memories m LEFT JOIN cats c ON c.id = m.cat_id
+    FROM memories m LEFT JOIN %s ON c.id = m.cat_id
     WHERE m.user_id = :u
       AND (m.cat_id IS NOT NULL OR m.category = :cat)
       AND m.is_current = true AND m.is_archived = false AND m.review_status = 'confirmed' AND m.fact_text <> ''
       AND (c.id IS NULL OR c.status <> 'rejected')
       AND m.person_id IS NULL AND %s
-""" % (", ".join(ranks), cat_blocks.sitter_sql("m")))
+""" % (", ".join(ranks), cards, cat_blocks.sitter_sql("m")))
 
 
 def extra_terms(words: Optional[List[str]]) -> List[str]:
@@ -169,7 +169,8 @@ def _candidates(user_id: str, tsq: str, qvec: Optional[List[float]], extra: Opti
         extra = extra or []
         params = {"tsq": tsq, "q": _vec_literal(qvec) if qvec else None, "u": user_id, "cat": CATS_CATEGORY}
         params.update({"x%d" % i: w for i, w in enumerate(extra)})
-        for r in c.execute(_facts_sql(len(extra)), params):
+        cards = cats_gate.cards_sql("c", user_id, params, conn=c)
+        for r in c.execute(_facts_sql(len(extra), cards), params):
             out.append({"source": "general" if r.general else "fact",
                         "label": "общее про котов" if r.general else "про кота " + _clip(r.cat_name, 40),
                         "text": _clip(r.fact_text, MAX_SNIPPET), "fts": float(r.fts or 0), "cos": float(r.cos) if r.cos is not None else None})

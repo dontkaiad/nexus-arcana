@@ -33,7 +33,8 @@ WHERE c.user_id = :owner ORDER BY w.weighed_on DESC LIMIT 20
 - «Does not eat» is a ban on food although its kind is a dislike (`core/memory_map.py`).
 - A sitter sees only rows marked visible: `sitter_visible`, `sitter_hidden`. `cats.photo_url` is an address: the file is in the export only with `--media`.
 - Examples in the repo use only the invented names Тучка, Пончик, Рыжик.
-- The rest of Nexus reaches the cats only through `core/cats_gate` (a test fails otherwise): they are going to move out.
+- The rest of Nexus reaches the cats only through `core/cats_gate` (a test fails otherwise): they are going to move out
+  (ADR-0080). SQL never names the table `cats`: it joins the cards the gate hands out (`cards_sql`, `hidden_ids`).
 
 ## Full spec (only to change the model)
 

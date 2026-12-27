@@ -16,6 +16,7 @@ from typing import Any, Awaitable, Callable, Dict, List, Optional, Sequence, Tup
 
 from sqlalchemy import text
 
+from core import cats_gate
 from core.db import get_engine
 from core.memory_subjects import SELF_CATEGORIES
 from core.self_dedup import clusters, polarity
@@ -84,15 +85,17 @@ class Proposal:
 def pending_facts(user_id: str, sources: Sequence[str], *, skip_ids: Sequence[int] = (),
                   new_only: bool = False) -> List[Fact]:
     """`new_only` leaves out the facts processed earlier in their present state."""
+    params = {"u": user_id, "s": list(sources), "skip": list(skip_ids)}
+    cards = cats_gate.cards_sql("ct", user_id, params)
     with get_engine().connect() as c:
         rows = c.execute(text(
             "SELECT m.id, m.fact_text, m.source_quote, m.category, m.source_message_date, m.person_id, m.cat_id, "
             "COALESCE(p.name, ct.name, m.related_to, '') AS subject, COALESCE(p.is_self, false) AS is_self, "
             f"{MARK_SQL} AS mark, COALESCE(m.cleanup_mark = {MARK_SQL}, false) AS done "
-            "FROM memories m LEFT JOIN people p ON p.id = m.person_id LEFT JOIN cats ct ON ct.id = m.cat_id "
+            f"FROM memories m LEFT JOIN people p ON p.id = m.person_id LEFT JOIN {cards} ON ct.id = m.cat_id "
             "WHERE m.user_id = :u AND m.source = ANY(:s) AND m.review_status = 'pending' AND NOT m.is_archived "
             "AND m.fact_text <> '' AND NOT (m.id = ANY(CAST(:skip AS bigint[]))) ORDER BY m.id"),
-            {"u": user_id, "s": list(sources), "skip": list(skip_ids)}).all()
+            params).all()
     return [Fact(r.id, r.fact_text, r.source_quote or "", r.category, r.source_message_date, r.person_id, r.cat_id,
                  r.subject, r.is_self, r.mark, r.done) for r in rows if not (new_only and r.done)]
 
