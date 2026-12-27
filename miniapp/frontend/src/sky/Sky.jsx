@@ -19,7 +19,7 @@ function rise(engine, night) {
   if (plan) engine.rise(plan);
 }
 
-export function Sky({ night, scene, engineRef, contentRef, headerRef, onNight }) {
+export function Sky({ night, scene, engineRef, contentRef, headerRef, onNight, carrier }) {
   const sky = useRef(null);
   const fx = useRef(null);
   const sea = useRef(null);
@@ -31,7 +31,7 @@ export function Sky({ night, scene, engineRef, contentRef, headerRef, onNight })
   useEffect(() => {
     const engine = createSky(
       { sky: sky.current, fx: fx.current, sea: sea.current, disc: disc.current, orb: orb.current },
-      { night, scene, content: contentRef, header: headerRef, onNight: (n) => notify.current(n) },
+      { night, scene, content: contentRef, header: headerRef, onNight: (n) => notify.current(n), carrier },
     );
     engineRef.current = engine;
     rise(engine, night);

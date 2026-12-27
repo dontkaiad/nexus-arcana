@@ -16,6 +16,7 @@ from datetime import date, datetime, timedelta, timezone
 from typing import Any, Dict, Optional
 
 from core import deeds
+from core.cat_reminders import CAT_CATEGORY, REMIND_HOUR, med_reminder, visit_reminder
 from core.repos import pg_cat_health_repo as repo
 from core.repos import pg_cats_repo
 from core.user_manager import get_user_id
@@ -23,8 +24,6 @@ from core.repos.pg_tasks_repo import PgTasksRepo
 
 logger = logging.getLogger("cat_health")
 
-REMIND_HOUR = 9
-CAT_CATEGORY = "🐾 Коты"
 NotFound = repo.NotFound
 
 _tasks = PgTasksRepo()
@@ -45,26 +44,6 @@ async def _today_tz(owner_tg: int):
     return await today_user_tz(owner_tg)
 
 
-def _local_dt(day: date, tz: int, hour: int = REMIND_HOUR) -> datetime:
-    return datetime(day.year, day.month, day.day, hour, 0, tzinfo=timezone(timedelta(hours=tz)))
-
-
-def visit_reminder(target: date, tz: int, now: datetime) -> Optional[str]:
-    """Локальное 'YYYY-MM-DDTHH:MM': 09:00 накануне, а если оно уже прошло — 09:00 в сам день; прошло и это — нет напоминания."""
-    for d in (target - timedelta(days=1), target):
-        if _local_dt(d, tz) > now:
-            return d.strftime("%Y-%m-%d") + "T%02d:00" % REMIND_HOUR
-    return None
-
-
-def med_reminder(first_day: date, tz: int, now: datetime) -> str:
-    """Первое напоминание курса: 09:00 в первый день, а если оно уже прошло — 09:00 следующего дня."""
-    d = first_day
-    while _local_dt(d, tz) <= now:
-        d += timedelta(days=1)
-    return d.strftime("%Y-%m-%d") + "T%02d:00" % REMIND_HOUR
-
-
 async def _make_task(owner_tg: int, user_id: str, title: str, cat_id: int, tz: int, *, deadline: Optional[date],
                      reminder_local: Optional[str], daily: bool = False, note: Optional[str] = None) -> Optional[int]:
     """Создать задачу-напоминание про кота. None при любом сбое (запись здоровья от этого не страдает)."""
@@ -80,17 +59,19 @@ async def _make_task(owner_tg: int, user_id: str, title: str, cat_id: int, tz: i
         return None
 
 
-async def _close_task(task_id: Optional[int], *, done: bool, user_id: str) -> None:
-    """Закрыть связанную задачу насовсем (серию курса тоже): выполненную или архивную. Не бросает."""
+async def _close_task(task_id: Optional[int], *, done: bool, user_id: str) -> bool:
+    """Закрыть связанную задачу насовсем (серию курса тоже): выполненную или архивную. Не бросает; False — не вышло."""
     if not task_id:
-        return
+        return True
     try:
         if done:
-            await deeds.finish(str(task_id), user_id=user_id, source="cat_health")
+            res = await deeds.finish(str(task_id), user_id=user_id, source="cat_health")
         else:
-            await deeds.cancel(str(task_id), user_id=user_id, source="cat_health")
+            res = await deeds.cancel(str(task_id), user_id=user_id, source="cat_health")
     except Exception:
         logger.warning("cat health: task close failed", exc_info=True)
+        return False
+    return res.outcome != deeds.FAILED
 
 
 def _cat_name(user_id: str, cat_id: int) -> str:
@@ -225,7 +206,8 @@ async def finish_expired(owner_tg: int) -> int:
     user_id = await _owner(owner_tg)
     today, _ = await _today_tz(owner_tg)
     rows = await asyncio.to_thread(repo.expire_courses, user_id, today)
-    for m in rows:
-        await _close_task(m.get("task_id"), done=True, user_id=user_id)
-        await asyncio.to_thread(repo.set_med_task, user_id, m["id"], None)
+    # with the ones a previous run could not close: the link to the task stays until the close succeeded
+    for m in await asyncio.to_thread(repo.unclosed_courses, user_id, today):
+        if await _close_task(m["task_id"], done=True, user_id=user_id):
+            await asyncio.to_thread(repo.set_med_task, user_id, m["id"], None)
     return len(rows)

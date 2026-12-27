@@ -1766,6 +1766,16 @@ async def main() -> None:
             id="list_recurring",
             replace_existing=True,
         )
+        # Cats: courses of medicine that are over stop reminding (#674). Hourly: the day ends at the owner's midnight
+        from core.cat_reminders import close_finished_courses
+        nexus_scheduler.add_job(
+            close_finished_courses,
+            trigger=CronTrigger(minute=5),
+            id="cat_courses_finish",
+            replace_existing=True,
+            max_instances=1,
+            coalesce=True,
+        )
         # 🎂 Дни рождения: задача «Поздравить» + пуш день в день — 07:00 UTC (10:00 МСК), только на BIRTHDAY_PUSH_TG_ID
         from core.birthdays import send_birthday_pushes
         nexus_scheduler.add_job(

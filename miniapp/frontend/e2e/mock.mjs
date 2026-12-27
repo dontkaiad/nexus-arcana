@@ -59,7 +59,9 @@ const lists = {
     thing('83', 'Пластырь', '🏥 Здоровье', { location: 'пенал у дивана' }), thing('84', 'Вакуумные пакеты', '🏠 Дом', { location: 'под кроватью' })],
 }
 
-export async function mockApi(page, data = makeData(), rules = {}) {
+export async function mockApi(page, data = makeData(), rules = {}, { twins = false } = {}) {
+  // Nexus and Arcana are drawn by WebGL: without a graphics card two more canvases slow every scenario. Theirs is twins.spec.mjs
+  if (!twins) await page.addInitScript(() => localStorage.setItem('twins_off', '1'))
   const calls = []
   let id = 100
   // the server's one slot for «Отменить»: the newest action replaces the older
