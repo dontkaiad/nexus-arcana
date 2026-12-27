@@ -170,10 +170,12 @@ export async function apiStream(path, onDelta) {
 
 async function _sendQueued(entry) {
   try {
-    return await _raw(entry.method, entry.path, {
+    const answer = await _raw(entry.method, entry.path, {
       body: entry.method === 'DELETE' ? undefined : entry.body,
       idempotencyKey: entry.idempotencyKey,
     })
+    if (answer?.ask_expense) undoables.forEach((f) => f(answer.undo, answer))
+    return answer
   } catch (e) {
     if (e instanceof HttpError && e.permanent) {
       // a queued change the server refuses is dropped from the queue: never silently

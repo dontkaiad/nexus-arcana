@@ -602,10 +602,11 @@ async def on_task_expense(call: CallbackQuery) -> None:
     if res.outcome == _tasks.deeds.FAILED:
         await call.answer("⚠️ Не записал расход. Нажми «Да» ещё раз.", show_alert=True)
         return
+    if res.outcome == _tasks.deeds.ALREADY:             # a second press: the message already says what was done
+        await _tasks.toast(call, "Этот вопрос уже закрыт")
+        return
     if res.expense:
         said = f"📤 Записал расход: {_tasks.money(res.expense.amount)} ₽ — {res.expense.description}"
-    elif answer == "y":
-        said = "Этот вопрос уже закрыт, ничего не записал."
     else:
         said = "Расход не записываю."
     try:

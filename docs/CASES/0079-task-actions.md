@@ -83,7 +83,9 @@ A task may carry an amount in its note, to be spent when it is done.
 - The sitter's «done» writes none.
 - A number without a currency next to a payment word (#657) is not money by itself: after «done» the bot and the app ask
   «Записать расход 500 ₽?» with «Да» and «Нет». No answer writes nothing; «Да» writes once per cycle, into «Прочее», and no
-  model is asked. A date, a time, a phone, an identifier and a number under 50 are not asked about.
+  model is asked. Asked only when the
+  number stands right by the payment word; a date, a time, a phone, an identifier, another currency and a number under 50
+  are not asked about.
 
 ### The linked meeting
 

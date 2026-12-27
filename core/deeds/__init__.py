@@ -159,7 +159,8 @@ async def _spend(task, *, tg_id: int, cycle: str, made_on: str, write: bool) -> 
     """The expense of the note, once per cycle. ``write=False``: the money is written already, the cycle is only
     taken, so that a later «done» of it does not write it again."""
     note = (task.note or "").strip()
-    if not note_amount(note) or not expenses.claim(task.id, cycle, made_on):
+    paid = note_amount(note) or (not write and asked_amount(note))       # closed by the expense: nothing to ask later
+    if not paid or not expenses.claim(task.id, cycle, made_on):
         return None
     if not write:
         return None
@@ -288,12 +289,11 @@ async def confirm_expense(task_id: str, cycle: str, *, user_id: str, tg_id: int)
 
 
 async def decline_expense(task_id: str, cycle: str, *, user_id: str) -> Done:
-    """«Нет»: nothing is written, the question is closed."""
+    """«Нет»: nothing is written, the question is closed. ALREADY — there was no question to close."""
     task = await _owned(task_id, user_id)
     if not task:
         return Done(NOT_FOUND)
-    expenses.take_offer(task.id, cycle)
-    return Done(DONE, title=task.title)
+    return Done(DONE if expenses.take_offer(task.id, cycle) is not None else ALREADY, title=task.title)
 
 
 async def withdraw_expense(task_id: str, cycle: str) -> None:

@@ -25,7 +25,7 @@ function askExpense({ task_id: id, cycle, amount }, token) {
     try {
       const { expense } = await apiPost(`/api/tasks/${id}/expense`, { cycle, write })
       if (!write) return
-      if (!expense) notify('Этот вопрос уже закрыт, расход не записан')
+      if (!expense) notify('Этот вопрос уже закрыт')
       else notify(`Расход ${rubles(expense.amount)} записан`, back.retry, { label: back.label, ms: 6000 })
     } catch {
       notify('Не получилось записать расход', () => send(write))

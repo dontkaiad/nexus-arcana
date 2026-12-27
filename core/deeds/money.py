@@ -43,44 +43,46 @@ _NOT_SUMS = (
 _GROUPED = re.compile(r"(?<!\d)\d{2,4}(?:[ \u00a0]\d{2,4}){2,}(?!\d)")   # «999 123 45 67», not «1 500 000»
 _THOUSANDS = re.compile(r"\d{1,3}(?:[ \u00a0]\d{3})+")
 _CANDIDATE = re.compile(r"(?<![\w.,№#])(\d{1,3}(?:[ \u00a0]\d{3})+|\d{1,6})(?:[.,](\d{1,2}))?(?![\w%]|[.,]\d)")
-# the word before says the number names something
-_NAMES_BEFORE = re.compile(
-    r"(?:№|#|\b(?:номер\w*|договор\w*|сч[её]т\w*|квартир\w*|кв|дом\w?|корпус|подъезд\w*|этаж\w*|кабинет\w*|каб|офис\w*"
-    r"|ауд\w*|окн[оауе]|талон\w*|заказ\w*|код\w*|пин|карт[аыеу]|инн|уин|лицев\w+|квитанци\w+|артикул\w*|рейс\w*"
-    r"|маршрут\w*|автобус\w*|участ[ок]\w*|школ\w+|поликлиник\w+|тел|телефон\w*))\s*[.:№#]*\s*$", re.IGNORECASE)
-# the word after says it is a date, a time, a count or other money
-_NAMES_AFTER = re.compile(
-    r"^\s*(?:январ|феврал|март|апрел|мая\b|июн|июл|август|сентябр|октябр|ноябр|декабр|числ|час|ч\b|мин|сек|утра|вечера"
-    r"|дн|день|дня|сут|недел|месяц|мес\b|год|лет\b|г\b|процент|шт|раз\b|раза\b|кг|гр?\b|л\b|мл|м\b|км|см|мм|чел"
-    r"|квитанц|заняти|урок|сеанс|этаж|каб|кв\b|квартир|подъезд|офис|\$|€|евро|долл|usd|eur|бакс|тенге|лари|грив|шекел)",
+# Asked only when the number stands right by the payment word: between them nothing but these words, after it nothing
+# but these. Anything else («комната», «паспорт», «по договору», «юаней») and there is no question.
+_LINK = (r"(?:[\s:=~—–\-,]|\b(?:около|примерно|ориентировочно|будет|составит|сумм[аоу]й?|всего|в|за|на месте|при получении"
+         r"|наличными|переводом|курьеру|мастеру|врачу|при[её]м\w*|услуг\w*|занят\w+|доставк\w+|ремонт\w*|анализ\w*"
+         r"|свет|газ|воду|интернет|связь)\b)*")
+_AFTER_WORD = re.compile(_LINK, re.IGNORECASE)
+_AFTER_NUMBER = re.compile(
+    r"\s*(?:$|[,)(:—–\-|+]|(?:за|на|при|после|до|наличными|картой|переводом|по карте|курьеру|мастеру|врачу)\b)",
     re.IGNORECASE)
+_BEFORE_WORD = re.compile(r"\s*(?:—\s*|-\s*)?(?:за\s+)?", re.IGNORECASE)      # «500 за оплату»
+_FOREIGN = re.compile(r"[$€£¥₸₺]|\b(?:евро|долл\w*|usd|eur|бакс\w*|тенге|лари|гривн\w*|шекел\w*|юан\w+|злот\w+|фунт\w*"
+                      r"|франк\w*|крон|йен\w*|драм\w*|сум(?:ов)?)\b", re.IGNORECASE)
 _SMALLEST_ASKED = 50       # below this a bare number is a count, a day or an hour far more often than a price
 
 
 def asked_amount(note: str) -> float:
-    """The number to ask «записать расход?» about: the note has a payment word and a number without a currency that
-    is no date, time, phone or identifier. 0 when there is nothing to ask."""
+    """The number to ask «записать расход?» about: it stands by a payment word, has no currency and is no date, time,
+    phone or identifier. 0 when there is nothing to ask."""
     text = note or ""
-    if note_amount(text) or not _PAY_WORD.search(text):
+    if note_amount(text) or _FOREIGN.search(text) or not _PAY_WORD.search(text):
         return 0.0
     for pattern in _NOT_SUMS:
         text = pattern.sub(" | ", text)
     text = _GROUPED.sub(lambda m: m.group(0) if _THOUSANDS.fullmatch(m.group(0)) else " | ", text)
     for clause in re.split(r"[;\n!?]|\.(?=\s|$)", text):
-        word = _PAY_WORD.search(clause)
-        if not word:
-            continue
-        found = [(m.start(), value) for m in _CANDIDATE.finditer(clause) if (value := _sum(clause, m))]
-        after = [value for at, value in found if at > word.start()]
-        if found:
-            return after[0] if after else found[-1][1]      # the one after the word, else the nearest before it
+        for number in _CANDIDATE.finditer(clause):
+            value = _sum(clause, number)
+            if value:
+                return value
     return 0.0
 
 
 def _sum(clause: str, m: re.Match) -> float:
-    """The value of a candidate, 0 when its surroundings or size say it is not a price."""
+    """The value of a candidate, 0 when it does not stand by a payment word or its size says it is not a price."""
     before, after = clause[:m.start()], clause[m.end():]
-    if _NAMES_BEFORE.search(before) or _NAMES_AFTER.search(after):
+    precedes = bool(re.search(r"(?:^|[,:—–])\s*$", before) and _PAY_WORD.match(after, _BEFORE_WORD.match(after).end()))
+    if not (precedes or _AFTER_NUMBER.match(after)):
+        return 0.0
+    follows = any(_AFTER_WORD.fullmatch(before[word.end():]) for word in _PAY_WORD.finditer(before))
+    if not (follows or precedes):
         return 0.0
     value = float(re.sub(r"[ \u00a0]", "", m.group(1)) + "." + (m.group(2) or "0"))
     if 2000 <= value <= 2099 and re.search(r"\b(?:в|за|от|с)\s*$", before, re.IGNORECASE):

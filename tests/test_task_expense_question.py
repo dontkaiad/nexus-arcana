@@ -31,7 +31,10 @@ def test_the_sum_to_ask_about(note, amount):
     "оплата в 10:30", "оплата на месте, кабинет 312", "оплата №455", "паспорт, 2 фото, оплата на месте",
     "залог, этаж 3", "оплата 500 евро", "оплата 500 $", "оплата за 90 минут", "платье 440 размера",
     "квартира 128", "оплата по номеру 5544", "взять 500 с собой", "оплата. Кабинет 312", "плата 1000-1500",
-    "цветы на 8 марта, оплата картой"])
+    "цветы на 8 марта, оплата картой", "оплата картой 4455", "оплата по карте *4455", "оплата, комната 412",
+    "оплата, палата 214", "оплата, вагон 105", "оплата, код домофона: 1234", "оплата, пароль 4821",
+    "оплата, паспорт 4510 123456", "оплата, полис 778899", "оплата, бронь 778812", "оплата, id 123456",
+    "оплата €500", "оплата $500", "оплата 500 юаней", "оплата 500 злотых"])
 def test_nothing_to_ask(note):
     assert asked_amount(note) == 0
 
@@ -73,9 +76,12 @@ async def test_the_bot_asks_and_yes_writes_once(world, client):  # noqa: F811
     await _reply_done(msg, tid)
     ((text, yes, no),) = _asked(msg.answer)
     assert "500 ₽" in text and world.spent == []                       # no answer: nothing is written
-    await _press(yes)
-    await _press(yes)
-    await _press(no)
+    first = await _press(yes)
+    assert "Записал расход: 500 ₽" in first.message.edit_text.await_args.args[0]
+    for again in (yes, no):                                             # the message keeps saying what was written
+        late = await _press(again)
+        late.message.edit_text.assert_not_awaited()
+        late.answer.assert_awaited_with("Этот вопрос уже закрыт")
     assert world.spent == [(NOTE, 500.0)]
 
 
@@ -155,6 +161,15 @@ async def test_a_task_closed_by_its_expense_is_not_asked(world, client):  # noqa
     tid = make(note=NOTE)
     res = await deeds.done(tid, user_id=MARK, tg_id=TG, source="test", tz_offset=3, spend=False)
     assert res.ask is None
+
+
+async def test_a_series_closed_by_its_expense_is_not_asked_later_in_that_cycle(world, client):  # noqa: F811
+    tid = make(repeat="Еженедельно", reminder=_utc(2026, 12, 18, 7), note=NOTE)
+    with freeze_time("2026-12-14 09:00:00"):
+        await deeds.done(tid, user_id=MARK, tg_id=TG, source="test", tz_offset=3, spend=False)
+    with freeze_time("2026-12-18 09:00:00"):
+        res = await deeds.done(tid, user_id=MARK, tg_id=TG, source="test", tz_offset=3)
+    assert res.ok and res.ask is None
 
 
 @pytest.mark.parametrize("entry", [e for e in ENTRIES if e not in ("miniapp", "cross", "grouped")])
