@@ -80,13 +80,25 @@ class _NexusReminderAdapter(tasks.ReminderAdapter):
     async def unarchive(self, task_id: str, undo: dict, *, tg_id: int = 0) -> None:
         await tasks.deeds.restore(task_id, user_id=await tasks.get_user_id(tg_id) or "", undo=undo)
 
+    async def _owner_of(self, task_id: str) -> str:
+        task = await tasks._repo.retrieve_page(task_id)
+        return getattr(task, "user_id", "") or ""
+
     async def booking_ahead(self, task_id: str) -> bool:
         from core.booking.owner_cancel import booking_ahead
-        return bool(await booking_ahead(nexus_task_id=str(task_id)))
+        user_id = await self._owner_of(task_id)
+        return bool(user_id and await booking_ahead(user_id=user_id, nexus_task_id=str(task_id)))
 
     async def cancel_booking(self, task_id: str) -> Optional[str]:
         from core.booking.owner_cancel import cancel_linked
-        note = await cancel_linked(nexus_task_id=str(task_id), notify=tasks._notify_friend_via_zarya)
+        try:
+            user_id = await self._owner_of(task_id)
+        except Exception as e:  # noqa: BLE001 — «не получилось отменить запись», а не тишина
+            logger.warning("cancel_booking: %s", type(e).__name__)
+            return None
+        if not user_id:
+            return None
+        note = await cancel_linked(user_id=user_id, nexus_task_id=str(task_id), notify=tasks._notify_friend_via_zarya)
         return None if note is None else note.strip()
 
     def ask_time(self, tg_id: int, task_id: str, title: str) -> None:
@@ -96,7 +108,7 @@ class _NexusReminderAdapter(tasks.ReminderAdapter):
         from core.booking.repo import get_booking_by_link
         from core.booking.tables import BLOCKING_BOOKING_STATUSES
         try:
-            booking = await get_booking_by_link(nexus_task_id=str(raw.id))
+            booking = await get_booking_by_link(user_id=raw.user_id, nexus_task_id=str(raw.id))
         except Exception as e:
             logger.warning("keeps_its_time: %s", type(e).__name__)
             return True                                  # не знаем — не переносим сами

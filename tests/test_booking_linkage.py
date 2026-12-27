@@ -223,7 +223,7 @@ async def test_update_linked_time_noop_when_unlinked():
 async def test_task_done_completes_linked_friends_booking():
     eng = _engine()
     b = await link_booking(await _booking(eng, "friends"), engine=eng)
-    await complete_linked_booking(nexus_task_id=b.nexus_task_id, engine=eng)
+    await complete_linked_booking(user_id="u1", nexus_task_id=b.nexus_task_id, engine=eng)
     updated = await get_booking(booking_id=b.id, user_id=b.user_id, engine=eng)
     assert updated.status == "completed"
 
@@ -232,7 +232,7 @@ async def test_task_done_completes_linked_friends_booking():
 async def test_work_done_completes_linked_arcana_booking():
     eng = _engine()
     b = await link_booking(await _booking(eng, "arcana"), engine=eng)
-    await complete_linked_booking(arcana_work_id=b.arcana_work_id, engine=eng)
+    await complete_linked_booking(user_id="u1", arcana_work_id=b.arcana_work_id, engine=eng)
     updated = await get_booking(booking_id=b.id, user_id=b.user_id, engine=eng)
     assert updated.status == "completed"
 
@@ -240,7 +240,7 @@ async def test_work_done_completes_linked_arcana_booking():
 @pytest.mark.asyncio
 async def test_complete_linked_booking_noop_when_unlinked():
     eng = _engine()
-    await complete_linked_booking(nexus_task_id=None, engine=eng)  # must not raise
+    await complete_linked_booking(user_id="u1", nexus_task_id=None, engine=eng)  # must not raise
 
 
 @pytest.mark.asyncio
@@ -251,7 +251,7 @@ async def test_complete_linked_booking_does_not_touch_already_terminal_status():
     b = await link_booking(await _booking(eng, "friends"), engine=eng)
     from core.booking.repo import set_booking_status
     await set_booking_status(b.id, "cancelled_by_owner", user_id=b.user_id, engine=eng)
-    await complete_linked_booking(nexus_task_id=b.nexus_task_id, engine=eng)
+    await complete_linked_booking(user_id="u1", nexus_task_id=b.nexus_task_id, engine=eng)
     updated = await get_booking(booking_id=b.id, user_id=b.user_id, engine=eng)
     assert updated.status == "cancelled_by_owner"
 

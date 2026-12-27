@@ -105,10 +105,10 @@ def _new_dates(old_dl: str, old_rem: str, deadline: Optional[str], reminder: Opt
     return new_dl, moved, False
 
 
-async def _meeting(task_id: str):
+async def _meeting(task_id: str, user_id: str):
     from core.booking.repo import get_booking_by_link
     from core.booking.tables import BLOCKING_BOOKING_STATUSES
-    booking = await get_booking_by_link(nexus_task_id=str(task_id))
+    booking = await get_booking_by_link(user_id=user_id, nexus_task_id=str(task_id))
     return booking if booking and booking.status in BLOCKING_BOOKING_STATUSES else None
 
 
@@ -154,7 +154,7 @@ async def move(task_id: str, *, user_id: str, tg_id: int, deadline: Optional[str
     held, unchecked = None, False
     if drag_deadline and reminder and deadline is None:
         try:
-            held = await _meeting(task.id)
+            held = await _meeting(task.id, task.user_id)
         except Exception as e:  # noqa: BLE001
             logger.warning("deeds: meeting lookup failed: %s", type(e).__name__)
             unchecked = True
@@ -183,7 +183,7 @@ async def move(task_id: str, *, user_id: str, tg_id: int, deadline: Optional[str
     booking, start = None, None
     if meeting != MEETING_KEEP and result.deadline_changed and "T" in new_dl:
         try:
-            booking = await _meeting(task.id)
+            booking = await _meeting(task.id, task.user_id)
         except Exception as e:  # noqa: BLE001
             logger.warning("deeds: meeting lookup failed: %s", type(e).__name__)
             if meeting != MEETING_MOVE:

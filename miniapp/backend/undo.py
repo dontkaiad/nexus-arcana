@@ -80,7 +80,8 @@ async def _take(kind: str, record_id: str, tg_id: int) -> Optional[dict]:
         return None
     if kind != "list":
         from core.booking.repo import get_booking_by_link
-        booking = await get_booking_by_link(**_link(kind, record_id))
+        user_id = (await get_user_id(tg_id)) or ""
+        booking = await get_booking_by_link(user_id=user_id, **_link(kind, record_id)) if user_id else None
         before["booking"] = [booking.id, booking.status] if booking else None
     return before
 

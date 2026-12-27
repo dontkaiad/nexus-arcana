@@ -67,3 +67,14 @@ async def test_the_guest_sees_the_owners_shared_things_and_nothing_else():
     mine = {b.user_id for b in await repo.list_bookings(OWNER, upcoming_only=False)}
     _row(OTHER), _row("")
     assert {b.user_id for b in await repo.list_bookings(OWNER, upcoming_only=False)} == mine
+
+
+@pytest.mark.parametrize("theirs", [OTHER, ""])
+async def test_a_link_is_written_and_found_for_its_owner_only(theirs):
+    bid = _row(theirs)
+    assert await repo.set_booking_link(bid, user_id=OWNER, nexus_task_id="900367") is None
+    with get_engine().begin() as c:
+        c.execute(booking.update().where(booking.c.id == bid).values(nexus_task_id="900367"))
+    assert await repo.get_booking_by_link(user_id=OWNER, nexus_task_id="900367") is None
+    with pytest.raises(NoOwner):
+        await repo.get_booking_by_link(user_id="", nexus_task_id="900367")

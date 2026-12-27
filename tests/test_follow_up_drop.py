@@ -93,7 +93,7 @@ async def bot(request):
         start = datetime.now(timezone.utc) + timedelta(hours=26 if ahead else -26)
         b = await bookings.create_booking(user_id=OWNER_ID, context="friends", start_at=start,
                                           end_at=start + timedelta(hours=1), status="confirmed", requester_tg_id=555001)
-        await bookings.set_booking_link(b.id, **{link: str(item_id)})
+        await bookings.set_booking_link(b.id, user_id=b.user_id, **{link: str(item_id)})
         made.append(b.id)
         return b.id
 
@@ -187,7 +187,7 @@ async def test_the_old_arcana_button_asks_too():
     start = datetime.now(timezone.utc) + timedelta(hours=26)
     b = await bookings.create_booking(user_id=OWNER_ID, context="arcana", start_at=start,
                                       end_at=start + timedelta(hours=1), status="confirmed", requester_tg_id=555001)
-    await bookings.set_booking_link(b.id, arcana_work_id=item_id)
+    await bookings.set_booking_link(b.id, user_id=b.user_id, arcana_work_id=item_id)
     chat = Chat()
     chat.messages[1] = ("старое сообщение", None)
     call = SimpleNamespace(data=f"work_delete_{item_id}", from_user=SimpleNamespace(id=CHAT), answer=AsyncMock(),

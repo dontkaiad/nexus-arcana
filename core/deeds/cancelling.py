@@ -44,7 +44,7 @@ async def cancel(task_id: str, *, user_id: str, tg_id: int = 0, source: str, mee
         return Cancelled(deeds.ALREADY, title=task.title)
     result = Cancelled(CANCELLED, title=task.title)
     try:
-        ahead = await booking_ahead(nexus_task_id=str(task.id))
+        ahead = await booking_ahead(user_id=user_id, nexus_task_id=str(task.id))
     except Exception as e:  # noqa: BLE001
         logger.warning("deeds: meeting lookup failed: %s", type(e).__name__)
         if meeting != STAY:                       # a task with a meeting must not go unasked
@@ -61,7 +61,7 @@ async def cancel(task_id: str, *, user_id: str, tg_id: int = 0, source: str, mee
         result.undo = {"row": {k: v for k, v in before["row"].items() if after["row"].get(k) != v},
                        "journal": before["journal"]}
     if ahead and meeting == CANCEL:
-        note = await cancel_linked(nexus_task_id=str(task.id), notify=notify)
+        note = await cancel_linked(user_id=user_id, nexus_task_id=str(task.id), notify=notify)
         if note is None:                          # the friend heard nothing: the task stays as it was
             await restore(task.id, user_id=user_id, undo=result.undo)
             return Cancelled(MEETING_FAILED, title=task.title)

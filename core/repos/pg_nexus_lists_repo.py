@@ -327,7 +327,7 @@ def _nl_get_recurring_all_owners_sync() -> List[ListItem]:
 def _nl_get_expiry_due_sync(today: date, user_id: str) -> List[ListItem]:
     q = (
         select(nexus_lists)
-        .where(nexus_lists.c.user_id.in_([require_owner(user_id), ""]))
+        .where(nexus_lists.c.user_id == require_owner(user_id))
         .where(nexus_lists.c.list_type == "инвентарь")
         .where(nexus_lists.c.status != "archived")
         .where(nexus_lists.c.expires_at.isnot(None))
@@ -363,7 +363,7 @@ def _nl_get_summary_sync(
 def _nl_get_group_remaining_sync(group_name: str, list_type: str, user_id: str) -> int:
     q = (
         select(nexus_lists.c.id)
-        .where(nexus_lists.c.user_id.in_([require_owner(user_id), ""]))
+        .where(nexus_lists.c.user_id == require_owner(user_id))
         .where(nexus_lists.c.group_name == group_name)
         .where(nexus_lists.c.list_type == _pg_type(list_type))
         .where(nexus_lists.c.status.notin_(["done", "archived"]))
@@ -499,7 +499,7 @@ def _ai_get_recurring_all_owners_sync() -> List[InventoryItem]:
 def _ai_get_expiry_due_sync(today: date, user_id: str) -> List[InventoryItem]:
     q = (
         select(arcana_inventory)
-        .where(arcana_inventory.c.user_id.in_([require_owner(user_id), ""]))
+        .where(arcana_inventory.c.user_id == require_owner(user_id))
         .where(arcana_inventory.c.list_type == "инвентарь")
         .where(arcana_inventory.c.status != "archived")
         .where(arcana_inventory.c.expires_at.isnot(None))
@@ -513,7 +513,7 @@ def _ai_get_expiry_due_sync(today: date, user_id: str) -> List[InventoryItem]:
 def _ai_get_group_remaining_sync(group_name: str, list_type: str, user_id: str) -> int:
     q = (
         select(arcana_inventory.c.id)
-        .where(arcana_inventory.c.user_id.in_([require_owner(user_id), ""]))
+        .where(arcana_inventory.c.user_id == require_owner(user_id))
         .where(arcana_inventory.c.group_name == group_name)
         .where(arcana_inventory.c.list_type == _pg_type(list_type))
         .where(arcana_inventory.c.status.notin_(["done", "archived"]))
@@ -532,7 +532,7 @@ def _nl_get_items_for_works_sync(works_ids: List[str], user_id: str) -> List[Lis
         .where(nexus_lists.c.works_id.in_(list(works_ids)))
         .where(nexus_lists.c.status != "archived")
     )
-    q = q.where(nexus_lists.c.user_id.in_([require_owner(user_id), ""]))      # "" — rows from before owners
+    q = q.where(nexus_lists.c.user_id == require_owner(user_id))
     q = q.order_by(nexus_lists.c.created_at.asc())
     with _get_engine().connect() as conn:
         rows = conn.execute(q).fetchall()
@@ -545,7 +545,7 @@ def _nl_get_items_for_task_sync(task_id: str, user_id: str) -> List[ListItem]:
         .where(nexus_lists.c.task_id == task_id)
         .where(nexus_lists.c.status != "archived")
     )
-    q = q.where(nexus_lists.c.user_id.in_([require_owner(user_id), ""]))      # "" — rows from before owners
+    q = q.where(nexus_lists.c.user_id == require_owner(user_id))
     q = q.order_by(nexus_lists.c.created_at.asc())
     with _get_engine().connect() as conn:
         rows = conn.execute(q).fetchall()
@@ -560,7 +560,7 @@ def _ai_get_items_for_works_sync(works_ids: List[str], user_id: str) -> List[Inv
         .where(arcana_inventory.c.works_id.in_(list(works_ids)))
         .where(arcana_inventory.c.status != "archived")
     )
-    q = q.where(arcana_inventory.c.user_id.in_([require_owner(user_id), ""]))      # "" — rows from before owners
+    q = q.where(arcana_inventory.c.user_id == require_owner(user_id))
     q = q.order_by(arcana_inventory.c.created_at.asc())
     with _get_engine().connect() as conn:
         rows = conn.execute(q).fetchall()
@@ -573,7 +573,7 @@ def _ai_get_open_barter_sync(user_id: str) -> List[InventoryItem]:
         .where(arcana_inventory.c.category == BARTER_CATEGORY)
         .where(arcana_inventory.c.status.notin_(["done", "archived"]))
     )
-    q = q.where(arcana_inventory.c.user_id.in_([require_owner(user_id), ""]))      # "" — rows from before owners
+    q = q.where(arcana_inventory.c.user_id == require_owner(user_id))
     q = q.order_by(arcana_inventory.c.created_at.asc())
     with _get_engine().connect() as conn:
         rows = conn.execute(q).fetchall()

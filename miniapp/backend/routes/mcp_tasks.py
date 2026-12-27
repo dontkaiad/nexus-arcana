@@ -216,7 +216,7 @@ async def mcp_reschedule_task(
         raise HTTPException(status_code=409, detail={"code": "cat_task", "message": "tasks of the cat module are moved in the app"})
     try:
         from core.booking.repo import get_booking_by_link
-        linked = await get_booking_by_link(nexus_task_id=task_id)
+        linked = await get_booking_by_link(user_id=user_id, nexus_task_id=task_id)
     except Exception as e:  # noqa: BLE001
         logger.warning("mcp tasks: booking link check failed for %s: %s", task_id[:8], e)
         raise HTTPException(status_code=503, detail={"code": "booking_check_failed", "message": "could not check the booking link, try later"})

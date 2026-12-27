@@ -117,6 +117,7 @@ def _row_to_work(row) -> Work:
     cat = row.category or ""
     reminder_dt = getattr(row, "reminder", None) or None
     return Work(
+        user_id=row.user_id or "",
         id=str(row.id),
         title=row.title or "",
         priority=row.priority_label or "Можно потом",
@@ -147,6 +148,7 @@ def _select_works():
     return (
         select(
             works.c.id,
+            works.c.user_id,
             works.c.title,
             works.c.deadline,
             works.c.reminder,

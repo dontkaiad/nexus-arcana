@@ -104,7 +104,7 @@ async def link_booking(b: Booking, *, engine=None) -> Booking:
             field, new_id = await _link_task(b)
         else:
             field, new_id = await asyncio.to_thread(_link_sync, eng, b)
-        updated = await asyncio.to_thread(_set_link_sync, eng, b.id, **{field: new_id})
+        updated = await asyncio.to_thread(_set_link_sync, eng, b.id, user_id=b.user_id, **{field: new_id})
         logger.info("booking #%s linked → %s=%s", b.id, field, new_id)
         return updated or b
     except Exception as e:  # noqa: BLE001
@@ -152,7 +152,7 @@ def _retime_sync(eng, b: Booking) -> None:
 
 
 async def complete_linked_booking(
-    *, nexus_task_id: Optional[str] = None, arcana_work_id: Optional[str] = None, engine=None,
+    *, user_id: str, nexus_task_id: Optional[str] = None, arcana_work_id: Optional[str] = None, engine=None,
 ) -> None:
     """Task/work marked Done → the booking it was auto-created from (B6) is
     'completed', not cancelled — the meeting happened, it just isn't upcoming
@@ -166,7 +166,7 @@ async def complete_linked_booking(
         return
     try:
         b = await get_booking_by_link(
-            nexus_task_id=nexus_task_id, arcana_work_id=arcana_work_id, engine=engine,
+            user_id=user_id, nexus_task_id=nexus_task_id, arcana_work_id=arcana_work_id, engine=engine,
         )
         if b and b.status in BLOCKING_BOOKING_STATUSES:
             await set_booking_status(b.id, "completed", user_id=b.user_id, engine=engine)
@@ -238,11 +238,12 @@ async def _link_block(block: dict) -> Optional[str]:
     return created.task_id or None
 
 
-def _set_block_link_sync(eng, block_id: int, task_id: str) -> None:
+def _set_block_link_sync(eng, block_id: int, user_id: str, task_id: str) -> None:
     from core.booking.tables import booking_block
     with eng.begin() as conn:
         conn.execute(
-            booking_block.update().where(booking_block.c.id == block_id)
+            booking_block.update()
+            .where(booking_block.c.id == block_id, booking_block.c.user_id == require_owner(user_id))
             .values(nexus_task_id=task_id)
         )
 
@@ -255,7 +256,7 @@ async def link_block(block: dict, *, engine=None) -> dict:
     try:
         task_id = await _link_block(block)
         if task_id:
-            await asyncio.to_thread(_set_block_link_sync, eng, block["id"], task_id)
+            await asyncio.to_thread(_set_block_link_sync, eng, block["id"], block.get("user_id"), task_id)
             block = dict(block, nexus_task_id=task_id)
             logger.info("booking_block #%s linked → nexus_task_id=%s", block["id"], task_id)
     except Exception as e:  # noqa: BLE001

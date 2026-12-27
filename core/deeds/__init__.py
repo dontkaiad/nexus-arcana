@@ -150,9 +150,9 @@ async def _remove_jobs(task_id: str) -> None:
         ports.jobs.remove(task_id)
 
 
-async def _complete_booking(task_id: str) -> None:
+async def _complete_booking(task_id: str, user_id: str) -> None:
     from core.booking.linkage import complete_linked_booking
-    await complete_linked_booking(nexus_task_id=task_id)
+    await complete_linked_booking(user_id=user_id, nexus_task_id=task_id)
 
 
 async def _spend(task, *, tg_id: int, cycle: str, made_on: str, write: bool) -> Optional[Expense]:
@@ -244,7 +244,7 @@ async def done(task_id: str, *, user_id: str, tg_id: int, source: str, chat_id: 
                                                 reminder=new_reminder, deadline=new_deadline))
     else:
         await _quietly("jobs", lambda: _remove_jobs(task.id))
-        await _quietly("booking", lambda: _complete_booking(task.id))
+        await _quietly("booking", lambda: _complete_booking(task.id, task.user_id))
     result.streak = await _quietly("daily streak", lambda: _daily_streak(
         tg_id, tz, f"{source}_{'recurring' if recurring else 'task'}_done", task.id))
     await _quietly("reminder message", lambda: _close_message(task.id, source))
@@ -334,7 +334,7 @@ async def finish(task_id: str, *, user_id: str, source: str, journal: bool = Tru
     if journal:
         await _quietly("journal", lambda: _repo.record_completion(task.id, source=source))
     await _quietly("jobs", lambda: _remove_jobs(task.id))
-    await _quietly("booking", lambda: _complete_booking(task.id))
+    await _quietly("booking", lambda: _complete_booking(task.id, task.user_id))
     await _quietly("reminder message", lambda: _close_message(task.id, source))
     return Done(DONE, title=task.title)
 

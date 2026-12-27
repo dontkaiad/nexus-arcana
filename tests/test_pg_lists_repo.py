@@ -236,17 +236,15 @@ async def test_arcana_get_open_barter_filters_by_user(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_arcana_get_open_barter_includes_empty_owner(tmp_path):
+async def test_arcana_get_open_barter_leaves_out_an_item_of_nobody(tmp_path):
     eng = _make_engine()
-    # empty owner = legacy item without user binding
     iid = _ins_arcana(eng, name="Легаси", category=BARTER_CATEGORY, user="")
     my_iid = _ins_arcana(eng, name="Мой", category=BARTER_CATEGORY, user="u1")
     repo = PgArcanaInventoryRepo()
     with patch("core.repos.pg_nexus_lists_repo._get_engine", return_value=eng):
         items = await repo.get_open_barter("u1")
     ids = {i.id for i in items}
-    assert iid in ids
-    assert my_iid in ids
+    assert ids == {my_iid} and iid not in ids
 
 
 @pytest.mark.asyncio
