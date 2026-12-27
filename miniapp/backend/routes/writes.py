@@ -165,7 +165,35 @@ async def task_done(
     if res.expense:
         answer["expense"] = {"amount": res.expense.amount, "description": res.expense.description}
         answer["finance_id"] = res.expense.finance_id
+    if res.ask:
+        answer["ask_expense"] = {"amount": res.ask.amount, "cycle": res.ask.cycle, "task_id": res.ask.task_id}
     return answer
+
+
+class ExpenseAnswer(BaseModel):
+    cycle: str = Field(min_length=1, max_length=10)
+    write: bool
+
+
+@router.post("/tasks/{task_id}/expense")
+async def task_expense(
+    task_id: str,
+    body: ExpenseAnswer,
+    tg_id: int = Depends(current_user_id),
+) -> dict[str, Any]:
+    """«Да» / «Нет» on «записать расход?» after «done»."""
+    _register_deed_ports()
+    user_id = (await get_user_id(tg_id)) or ""
+    if body.write:
+        res = await deeds.confirm_expense(task_id, body.cycle, user_id=user_id, tg_id=tg_id)
+    else:
+        res = await deeds.decline_expense(task_id, body.cycle, user_id=user_id)
+    if res.outcome == deeds.NOT_FOUND:
+        raise HTTPException(status_code=404, detail="not found")
+    if res.outcome == deeds.FAILED:
+        raise HTTPException(status_code=500, detail="expense not written")
+    spent = res.expense and {"amount": res.expense.amount, "description": res.expense.description}
+    return {"ok": True, "expense": spent}
 
 
 @router.post("/tasks/{task_id}/reopen")

@@ -13,7 +13,7 @@ from typing import Optional
 
 from core.date_extract import to_local_wall
 from core.deeds import expenses, ports
-from core.deeds.money import note_amount
+from core.deeds.money import asked_amount, note_amount
 from core.recurrence import next_cycle_anchored, parse_repeat_time
 from core.reminder_scheduler import plan_done_shift
 from core.repos.pg_tasks_repo import PgTasksRepo
@@ -35,6 +35,14 @@ class Expense:
 
 
 @dataclass
+class Ask:
+    """«Записать расход?»: the note names a sum without a currency; nothing is written until «Да»."""
+    amount: float
+    cycle: str
+    task_id: str
+
+
+@dataclass
 class Done:
     outcome: str
     title: str = ""
@@ -42,6 +50,7 @@ class Done:
     next_wall: str = ""             # the next time of a series, local wall clock
     streak: Optional[dict] = None   # the owner's daily streak, when this «done» changed it
     expense: Optional[Expense] = None
+    ask: Optional[Ask] = None
 
     @property
     def ok(self) -> bool:
@@ -242,7 +251,56 @@ async def done(task_id: str, *, user_id: str, tg_id: int, source: str, chat_id: 
     cycle = ((reminder or deadline)[:10] or today) if recurring else expenses.ONCE
     result.expense = await _quietly("expense", lambda: _spend(
         task, tg_id=tg_id, cycle=cycle, made_on=today, write=spend))
+    if spend:
+        result.ask = await _quietly("expense question", lambda: _offer(task, cycle=cycle, made_on=today))
     return result
+
+
+async def _offer(task, *, cycle: str, made_on: str) -> Optional[Ask]:
+    amount = asked_amount(task.note or "")
+    if not amount or not expenses.offer(task.id, cycle, made_on):
+        return None
+    return Ask(amount, cycle, str(task.id))
+
+
+async def confirm_expense(task_id: str, cycle: str, *, user_id: str, tg_id: int) -> Done:
+    """«Да» to «записать расход?»: once per question. ALREADY — answered, taken back or never asked."""
+    task = await _owned(task_id, user_id)
+    if not task:
+        return Done(NOT_FOUND)
+    amount = asked_amount(task.note or "")
+    closed = task.status == "Archived" or (not is_recurring(task) and task.status != "Done")
+    made_on = None if closed or not amount else expenses.take_offer(task.id, cycle)
+    if made_on is None or not expenses.claim(task.id, cycle, made_on):
+        return Done(ALREADY, title=task.title)
+    try:
+        written = await ports.spend(task.note.strip(), task.user_id, tg_id, amount=amount) if ports.spend else None
+    except Exception as e:  # noqa: BLE001
+        logger.warning("deeds: asked expense failed: %s", type(e).__name__)
+        written = None
+    if not written:                                           # «Да» may be pressed again
+        expenses.release(task.id, cycle)
+        expenses.offer(task.id, cycle, made_on)
+        return Done(FAILED, title=task.title)
+    description, amount, _category, finance_id = written
+    expenses.record(task.id, cycle, finance_id)
+    return Done(DONE, title=task.title, expense=Expense(description, amount, str(finance_id)))
+
+
+async def decline_expense(task_id: str, cycle: str, *, user_id: str) -> Done:
+    """«Нет»: nothing is written, the question is closed."""
+    task = await _owned(task_id, user_id)
+    if not task:
+        return Done(NOT_FOUND)
+    expenses.take_offer(task.id, cycle)
+    return Done(DONE, title=task.title)
+
+
+async def withdraw_expense(task_id: str, cycle: str) -> None:
+    """The «done» that asked is taken back: the question goes, and the expense «Да» wrote goes with it."""
+    expenses.take_offer(task_id, cycle)
+    for made_cycle, finance_id in expenses.of_cycle(task_id, cycle):
+        await _take_back(task_id, made_cycle, finance_id)
 
 
 async def reopen(task_id: str, *, user_id: str, tg_id: int, chat_id: Optional[int] = None,
@@ -256,6 +314,7 @@ async def reopen(task_id: str, *, user_id: str, tg_id: int, chat_id: Optional[in
     marked_on = (to_local_wall(task.completed_at, tz)[:10] if task.completed_at else now_local.strftime("%Y-%m-%d"))
     for cycle, finance_id in expenses.made_by(task.id, marked_on):
         await _quietly("expense removal", lambda: _take_back(task.id, cycle, finance_id))
+    expenses.drop_offers(task.id, marked_on)
     reminder = _reminder_wall(task, tz)
     if reminder < now_local.strftime("%Y-%m-%dT%H:%M"):
         reminder = ""                        # a passed reminder sets no job: the deadline ping stays

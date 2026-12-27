@@ -7,6 +7,7 @@ import re as _re
 import asyncio
 import json
 import random
+from functools import partial
 from aiogram.types import Message
 from datetime import date, timedelta, timezone
 from typing import List, Optional, Tuple
@@ -40,6 +41,11 @@ class _NexusReminderAdapter(tasks.ReminderAdapter):
         spent = ""
         if res.expense:
             spent = f"\n📤 Записал расход: {res.expense.amount:,.0f}₽ — {html.escape(res.expense.description, quote=False)}"
+        if res.ask:
+            try:
+                await tasks.ask_expense(partial(tasks._bot.send_message, chat_id), res)
+            except Exception as e:  # noqa: BLE001 — дело уже закрыто, ответ на плашке важнее
+                logger.warning("expense question not sent: %s", type(e).__name__)
         if res.recurring:
             nxt = (f" Следующий раз: {tasks.day_words(date.fromisoformat(res.next_date), tasks._now(tg_id).date())}."
                    if res.next_date else "")

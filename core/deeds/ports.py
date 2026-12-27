@@ -16,8 +16,9 @@ class Jobs(Protocol):
         """Set the jobs to what the row says now: the reminder, else the deadline ping."""
 
 
-# (note, user_id, tg_id) → (description, amount, category, finance_id) or None when the note has no money
-Spend = Callable[[str, str, int], Awaitable[Optional[Tuple[str, float, str, Any]]]]
+# (note, user_id, tg_id[, amount=]) → (description, amount, category, finance_id) or None when the note has no money.
+# ``amount`` is the sum the owner confirmed: it is written as it is, and no model is asked.
+Spend = Callable[..., Awaitable[Optional[Tuple[str, float, str, Any]]]]
 
 # (booking, old start, new start): tell the friend; returns a warning line when it could not
 MeetingMoved = Callable[[Any, Any, Any], Awaitable[Optional[str]]]

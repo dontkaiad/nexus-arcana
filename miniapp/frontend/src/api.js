@@ -85,7 +85,7 @@ async function _mutate(method, path, body, opts = {}) {
   try {
     const answer = await _raw(method, path, { body, idempotencyKey: opts.idempotencyKey })
     if (!opts.quiet) watchers.forEach((f) => f())     // quiet: nothing on the screen changed
-    if (answer?.undo || answer?.meeting_moved || answer?.meeting_cancelled) undoables.forEach((f) => f(answer.undo, answer))
+    if (answer?.undo || answer?.meeting_moved || answer?.meeting_cancelled || answer?.ask_expense) undoables.forEach((f) => f(answer.undo, answer))
     return answer
   } catch (e) {
     // moving a task with a meeting: one question first; «no» changes nothing, neither the task nor the meeting

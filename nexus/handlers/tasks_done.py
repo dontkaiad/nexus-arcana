@@ -586,6 +586,35 @@ async def cb_done_multi_cancel(call: CallbackQuery) -> None:
     await call.message.edit_reply_markup()
 
 
+@router.callback_query(F.data.startswith("texp:"))
+async def on_task_expense(call: CallbackQuery) -> None:
+    """«Да» / «Нет» под «Записать расход?»; само действие в core/deeds."""
+    _, answer, task_id, cycle = call.data.split(":", 3)
+    uid = call.from_user.id
+    user_id = await _tasks.get_user_id(uid) or ""
+    if answer == "y":
+        res = await _tasks.deeds.confirm_expense(task_id, cycle, user_id=user_id, tg_id=uid)
+    else:
+        res = await _tasks.deeds.decline_expense(task_id, cycle, user_id=user_id)
+    if res.outcome == _tasks.deeds.NOT_FOUND:
+        await call.answer("⚠️ Не нашёл эту задачу.", show_alert=True)
+        return
+    if res.outcome == _tasks.deeds.FAILED:
+        await call.answer("⚠️ Не записал расход. Нажми «Да» ещё раз.", show_alert=True)
+        return
+    if res.expense:
+        said = f"📤 Записал расход: {_tasks.money(res.expense.amount)} ₽ — {res.expense.description}"
+    elif answer == "y":
+        said = "Этот вопрос уже закрыт, ничего не записал."
+    else:
+        said = "Расход не записываю."
+    try:
+        await call.message.edit_text(said, parse_mode=None)
+    except Exception as e:  # noqa: BLE001
+        logger.info("expense answer not shown: %s", type(e).__name__)
+    await _tasks.toast(call, "✅" if res.expense else "Ок")
+
+
 # ── Трата/доход ↔ задача (find_task_matches_for_finance) ────────────────────
 
 @router.callback_query(F.data.startswith("task_cross_") & (F.data != "task_cross_no"))
