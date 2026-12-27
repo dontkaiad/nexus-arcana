@@ -8,7 +8,7 @@ from __future__ import annotations
 from datetime import date
 from typing import Any, Dict, List, Optional
 
-from core import cat_health_chat, sitter_cat_care
+from core import cat_health, cat_health_chat, sitter_cat_care
 from core.repos import pg_cats_repo as repo
 
 
@@ -23,6 +23,9 @@ class LocalCats:
     def set_subject(self, conn, user_id: str, cat_id: int, subject_id: int) -> None:
         """Subjects of Memory (ADR-0058): the backfill writes the card's one inside its own transaction."""
         repo.set_subject(conn, user_id, cat_id, subject_id)
+    async def finish_expired_courses(self, owner_tg: int) -> int:
+        """Courses of the health records that are over: closed, and their tasks."""
+        return await cat_health.finish_expired(owner_tg)
 
     def get_cat(self, user_id: str, cat_id: int) -> Optional[Dict[str, Any]]:
         return repo.get_cat(user_id, cat_id)

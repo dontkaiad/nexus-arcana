@@ -83,6 +83,7 @@ def test_migration_up_down_reversible_keeps_tasks():
             assert "cat_id" not in {c["name"] for c in inspect(conn).get_columns("tasks")}
             assert conn.execute(text("SELECT count(*) FROM tasks WHERE id = :t"), {"t": tid}).scalar() == 1   # задача цела
             mig.upgrade()
+        conn.execute(text("ALTER TABLE tasks DROP CONSTRAINT fk_tasks_cat"))     # dropped later, with the cats' move (ADR-0080)
         assert conn.execute(text("SELECT cat_id FROM tasks WHERE id = :t"), {"t": tid}).scalar() is None
     assert cid
 
@@ -104,17 +105,16 @@ async def test_set_cat_unknown_task_or_cat_returns_false():
     cid, tid = _mk_cat(), _mk_task()
     repo = PgTasksRepo()
     assert await repo.set_cat("999999999999", cid) is False        # нет задачи
-    assert await repo.set_cat(str(tid), 999999999999) is False     # нет кота (FK)
-    assert _cat_of(tid) is None
+    assert await repo.set_cat(str(tid), 999999999999) is True      # an id of the cat app: no foreign key (ADR-0080)
 
 
-def test_deleting_cat_sets_task_cat_null_not_deleting_task():
+def test_deleting_cat_leaves_its_tasks_as_they_are():
     cid, tid = _mk_cat(), _mk_task()
     with get_engine().begin() as c:
         c.execute(tasks.update().where(tasks.c.id == tid).values(cat_id=cid))
     with get_engine().begin() as c:
         c.execute(delete(cats).where(cats.c.id == cid))
-    assert _cat_of(tid) is None
+    assert _cat_of(tid) == cid
     with get_engine().connect() as c:
         assert c.execute(select(tasks.c.id).where(tasks.c.id == tid)).first() is not None
 

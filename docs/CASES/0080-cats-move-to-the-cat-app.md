@@ -61,7 +61,7 @@ short timeouts, a write is never retried. «No answer» is never read as «there
 | cats → Nexus | sitter read (exists) | care schedule (now also «last done» by label, today in `GET /api/cats`), sitter's lists, ask over lists |
 | cats → Nexus | care write (exists) | done, postpone |
 | cats → Nexus | care period (exists) | the period from the sitters' stay dates |
-| cats → Nexus | **cat deeds** (new) | `PUT` and `DELETE /api/module/v1/cat-reminders/{key}`: the reminder of a visit or a course, through `core/deeds`, idempotent by key |
+| cats → Nexus | **cat deeds** (new) | `PUT` and `DELETE /api/module/v1/cat-reminders/{key}` (token `CAT_DEEDS_TOKEN`): the reminder of a visit or a course, through `core/deeds`, idempotent by key |
 
 After the move the card and health tokens of Nexus (ADR-0033 and the cat-health one) are removed.
 
@@ -104,8 +104,14 @@ recreated or cancelled. Two things could break this, and each is forbidden:
 - the import copies `task_id` as it is and calls no «sync»: a new reminder is made only when somebody changes a record;
 - the switch is not made within an hour of the morning reminder time.
 
-A course past its end date must be closed by a daily job (today only opening the screen does it, #674): the job ships
-with the reminders API and then moves with the health records.
+A reminder made before the move has no key, so the first change of its record in the cat app would make a second task
+next to it. The switch therefore writes a row of `cat_reminders` (the cat app's key → the existing `task_id`) for every
+course and visit that has a task, and the reconciliation checks that none is left without one (step 5 writes the script).
+
+A course past its end date must be closed by a job (before it only opening the screen did it, #674): the job ships
+with the reminders API, runs hourly (the day ends at the owner's midnight) and covers both the health records here and,
+after the move, the courses known by their keys. The table `cat_reminders` (key → task) makes the same request give one
+task.
 
 ## Steps
 
@@ -114,7 +120,7 @@ Each is one pull request. «Kai» and «sitter» say what changes for them.
 | # | Repository | Change | Kai | Sitter | Check | Way back |
 |---|---|---|---|---|---|---|
 | 1 | Nexus | the gate takes every read of `cats` (the twelve joins) | nothing | nothing | boundary test with an empty join list; full tests | revert |
-| 2 | Nexus | cat-reminders API, daily job for finished courses (#674), migration drops the foreign key of `tasks.cat_id` | a finished course stops reminding by itself | nothing | API tests (same key twice gives one task); migration down and up | revert; the downgrade restores the key |
+| 2 | Nexus | cat-reminders API and its table, hourly job for finished courses (#674), migration drops the foreign key of `tasks.cat_id` | a finished course stops reminding by itself | nothing | API tests (same key twice gives one task); migration down and up | revert; the downgrade restores the key |
 | 3 | cats | tables, module API with both tokens, export back to Nexus; nothing reads them | nothing | nothing | contract tests on fictional data | revert |
 | 4 | cats | screens to edit cards and facts (on before the switch), behind a flag that is off | nothing | nothing | component tests; screenshots | flag |
 | 5 | both | dump from Nexus, import into the cat app, reconciliation script; dry run only | nothing | nothing | the report below, on real data, numbers only | nothing was written |

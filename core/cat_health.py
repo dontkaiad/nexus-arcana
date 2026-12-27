@@ -16,6 +16,7 @@ from datetime import date, datetime, timedelta, timezone
 from typing import Any, Dict, Optional
 
 from core import deeds
+from core.cat_reminders import CAT_CATEGORY, REMIND_HOUR, med_reminder, visit_reminder
 from core.repos import pg_cat_health_repo as repo
 from core.repos import pg_cats_repo
 from core.user_manager import get_user_id
@@ -23,8 +24,6 @@ from core.repos.pg_tasks_repo import PgTasksRepo
 
 logger = logging.getLogger("cat_health")
 
-REMIND_HOUR = 9
-CAT_CATEGORY = "🐾 Коты"
 NotFound = repo.NotFound
 
 _tasks = PgTasksRepo()
@@ -43,26 +42,6 @@ async def _owner(owner_tg: int) -> str:
 async def _today_tz(owner_tg: int):
     from miniapp.backend._helpers import today_user_tz
     return await today_user_tz(owner_tg)
-
-
-def _local_dt(day: date, tz: int, hour: int = REMIND_HOUR) -> datetime:
-    return datetime(day.year, day.month, day.day, hour, 0, tzinfo=timezone(timedelta(hours=tz)))
-
-
-def visit_reminder(target: date, tz: int, now: datetime) -> Optional[str]:
-    """Локальное 'YYYY-MM-DDTHH:MM': 09:00 накануне, а если оно уже прошло — 09:00 в сам день; прошло и это — нет напоминания."""
-    for d in (target - timedelta(days=1), target):
-        if _local_dt(d, tz) > now:
-            return d.strftime("%Y-%m-%d") + "T%02d:00" % REMIND_HOUR
-    return None
-
-
-def med_reminder(first_day: date, tz: int, now: datetime) -> str:
-    """Первое напоминание курса: 09:00 в первый день, а если оно уже прошло — 09:00 следующего дня."""
-    d = first_day
-    while _local_dt(d, tz) <= now:
-        d += timedelta(days=1)
-    return d.strftime("%Y-%m-%d") + "T%02d:00" % REMIND_HOUR
 
 
 async def _make_task(owner_tg: int, user_id: str, title: str, cat_id: int, tz: int, *, deadline: Optional[date],

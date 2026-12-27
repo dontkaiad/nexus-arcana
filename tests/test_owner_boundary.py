@@ -55,6 +55,7 @@ OPEN = {
     **{p: "its own service token" for p in ("/api/care/tasks/{task_id}/done", "/api/care/tasks/{task_id}/postpone", "/api/care/period/auto")},
 }
 OPEN_PREFIXES = {"/api/cat-health/": "the cats app's service token",
+                 "/api/module/v1/cat-reminders/": "the cats app's own token (tests/test_cat_reminders.py)",
                  "/api/modules/atelier/": "the standalone Atelier's service token (tests/test_modules_atelier.py)"}
 
 # path parameter → the records of the other owner that go there (keys of `seed`); empty: nothing is seeded for it, "1" goes
