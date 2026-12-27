@@ -12,8 +12,9 @@ import { drawWater } from './water.js'
 import { weatherVector } from './weather.js'
 
 const TRANSITION = 1900
+const HAND_TO_HAND = 3300        // the twins throw and catch (twins/pass.js)
 
-export function createSky({ sky, fx, sea, disc, orb }, { night, scene, content, header, onNight }) {
+export function createSky({ sky, fx, sea, disc, orb }, { night, scene, content, header, onNight, carrier }) {
   const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches
   let current = scene
   let isNight = night
@@ -86,9 +87,16 @@ export function createSky({ sky, fx, sea, disc, orb }, { night, scene, content, 
   }
 
   const sink = () => {
-    const k = smooth(.015, .2, Math.min(p, 1 - p))
+    // with the twins on the page the cards do not travel: the old ones dissolve where they stand, the new ones are there
+    // before the sun or the moon is caught
+    const still = !!carrier?.current?.both()
+    const k = still ? smooth(.05, .27, Math.min(p, 1 - p)) : smooth(.015, .2, Math.min(p, 1 - p))
     // only while moving: a transform would capture `position: fixed` children of the screen
-    if (content.current) content.current.style.transform = k ? `translateY(${k * height * .95}px)` : ''
+    if (content.current) {
+      content.current.style.transform = k && !still ? `translateY(${k * height * .95}px)` : ''
+      content.current.style.opacity = k && still ? String(1 - k) : ''
+      content.current.style.pointerEvents = k > .5 ? 'none' : ''
+    }
     if (header.current) header.current.style.opacity = k ? String(1 - k) : ''
   }
 
@@ -178,11 +186,13 @@ export function createSky({ sky, fx, sea, disc, orb }, { night, scene, content, 
     // a full-screen window has its own header: the sun and the moon wait above the frame
     const covered = !!document.querySelector('.sky-window')
     if (covered !== wasCovered) { wasCovered = covered; dirty = true }
-    const o = orbit(p, width, height)
+    let o = orbit(p, width, height)
+    // the sun and the moon are in the hands of the twins, when the twins are here
+    if (!covered && carrier?.current) o = carrier.current.carry(p, o)
     if (covered) { o.s = [o.s[0], o.s[1] + 3, o.s[2]]; o.m = [o.m[0], o.m[1] + 3, o.m[2]] }
-    if ((p < .001 || p > .999) && !anim && !drag && !moving) restDisc(o)
+    if (!o.held && (p < .001 || p > .999) && !anim && !drag && !moving) restDisc(o)
     else disc.style.opacity = '0'
-    if (busy || dirty) place(o)
+    if (busy || dirty || o.held) place(o)
     dirty = false
     announce()
     if (!renderer.ready) { fallback(); next(); return }
@@ -204,7 +214,7 @@ export function createSky({ sky, fx, sea, disc, orb }, { night, scene, content, 
     next()
   }
 
-  const animate = (to, { from = p, duration = TRANSITION, delay = 0 } = {}) => {
+  const animate = (to, { from = p, duration = carrier?.current?.both() ? HAND_TO_HAND : TRANSITION, delay = 0 } = {}) => {
     p = from
     anim = { from, to, duration: calm ? 1 : duration, start: performance.now() + (calm ? 0 : delay) }
     touch()

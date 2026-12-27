@@ -108,6 +108,21 @@ export const onChanged = (f) => { watchers.add(f); return () => watchers.delete(
 const undoables = new Set()
 export const onUndoable = (f) => { undoables.add(f); return () => undoables.delete(f) }
 
+// who wants to know what was changed and whether it went through: `done` is sent, queued or failed
+const writes = new Set()
+export const onWrite = (f) => { writes.add(f); return () => writes.delete(f) }
+async function _write(method, path, body, opts) {
+  const tell = (done) => writes.forEach((f) => f({ done, method, path, body }))
+  try {
+    const answer = await _mutate(method, path, body, opts)
+    tell('sent')
+    return answer
+  } catch (e) {
+    if (!e.declined) tell(e.queued ? 'queued' : 'failed')
+    throw e
+  }
+}
+
 // ── Публичный API ───────────────────────────────────────────────────────────
 
 export async function apiGet(path) {
@@ -115,15 +130,15 @@ export async function apiGet(path) {
 }
 
 export async function apiPost(path, body, opts = {}) {
-  return _mutate('POST', path, body, opts)
+  return _write('POST', path, body, opts)
 }
 
 export async function apiPatch(path, body, opts = {}) {
-  return _mutate('PATCH', path, body, opts)
+  return _write('PATCH', path, body, opts)
 }
 
 export async function apiDelete(path, opts = {}) {
-  return _mutate('DELETE', path, undefined, opts)
+  return _write('DELETE', path, undefined, opts)
 }
 
 // SSE-поток (#191): парсит "data: {...}\n\n" построчно и допечатывает через

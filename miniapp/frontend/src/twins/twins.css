@@ -1,0 +1,63 @@
+/* Nexus on the left by day, Arcana on the right by night. On the computer they stand in front of everything that lies on
+   the page, the edge of the window cuts them at the bottom; on the phone they are behind the page, in the header. */
+.twins .notch { position: fixed; top: 0; width: 0; height: env(safe-area-inset-top, 0px); }
+.twins { -webkit-user-select: none; user-select: none; }
+.twins canvas { position: fixed; top: 0; z-index: 1; pointer-events: none; opacity: 0; }
+.twins.wide canvas { z-index: 5; }
+.twins:not(.wide) canvas { -webkit-mask-image: linear-gradient(#000 calc(100% - 26px), transparent); mask-image: linear-gradient(#000 calc(100% - 26px), transparent); }
+.twins.peek canvas { z-index: 5; }
+body:has(.sky-window) .twins { visibility: hidden; }
+.twin-poke { position: fixed; z-index: 2; border: 0; padding: 0; background: none; border-radius: 40%; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.twins.wide .twin-poke { z-index: 5; }
+.twin-poke:focus-visible { outline: 2px solid #fff; outline-offset: -6px; }
+/* more things than knots: the number beside the hand */
+.twin-poke b { position: absolute; right: 4%; bottom: 40%; min-width: 26px; height: 26px; padding: 0 7px; display: grid; place-items: center; border-radius: 13px;
+  background: rgba(3,48,52,.72); color: #fff; font: 600 14px var(--f-body); }
+.night .twin-poke b { right: auto; left: 4%; }
+
+.twin-says { position: fixed; z-index: 7; width: 206px; padding: 20px 22px; box-sizing: border-box; color: #1a1a2b; font: 600 17px/1.3 var(--f-body);
+  text-align: center; text-wrap: balance; pointer-events: none; opacity: 0; transition: opacity .25s; transform-origin: 15% 100%; }
+.twin-says svg { position: absolute; z-index: -1; left: 0; top: 0; width: 100%; height: calc(100% + 30px); overflow: visible; }
+.twin-says[data-side=arcana] { transform-origin: 85% 100%; }
+.twin-says[data-side=arcana] svg { transform: scaleX(-1); }
+.twin-says.on { opacity: 1; }
+.twin-says.b0 { animation: say0 .42s cubic-bezier(.2,1.5,.4,1); }
+.twin-says.b1 { animation: say1 .42s cubic-bezier(.2,1.5,.4,1); }
+@keyframes say0 { from { transform: scale(.7) rotate(-3deg); opacity: 0; } }
+@keyframes say1 { from { transform: scale(.7) rotate(3deg); opacity: 0; } }
+@media (max-width: 1099px) {
+  .twin-says { width: 172px; font-size: 15px; padding: 15px 16px; }
+  .twin-says svg { height: calc(100% + 20px); }
+}
+@media (prefers-reduced-motion: reduce) { .twin-says { animation: none !important; transition: none; } }
+
+/* ── the page gives them their place ── */
+@media (max-width: 1099px) {
+  .with-twins .app-shell .app-header:not(.short) { height: var(--twin-header, 196px); }
+  .with-twins .day .app-header:not(.short) { padding-left: 46%; }
+  .with-twins .night .app-header:not(.short) { padding-right: 43%; }
+  .with-twins .app-header:not(.short) .emblem { display: none; }
+  .with-twins .app-header:not(.short) .meta { flex-wrap: wrap; gap: 4px 10px; }
+  .with-twins .app-header:not(.short) .meta .when p { white-space: normal; font-size: 14.5px; line-height: 1.25; }
+  .with-twins .app-shell .chip-streak { margin-left: 0; }
+}
+@media (min-width: 1100px) {
+  .with-twins .day .app-scroll { padding-left: var(--twin, 400px); }
+  .with-twins .night .app-scroll { padding-right: var(--twin, 400px); }
+  .with-twins .app-shell .app-header { padding: 0 24px 14px; }
+  .with-twins .app-shell .app-content { padding-left: 18px; padding-right: 18px; }
+  /* mirrored: what waits is by Nexus, the menu at the far side */
+  .with-twins .desk { grid-template-columns: 206px minmax(0, 1fr); gap: 14px; }
+  .with-twins .day .desk { grid-template-columns: minmax(0, 1fr) 206px; }
+  .with-twins .day .desk .topline, .with-twins .day .desk .mid { grid-column: 1; }
+  .with-twins .day .app-shell .rail.glass { grid-column: 2; }
+  .with-twins .day .desk .mid.two { grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr); }
+  .with-twins .day .desk .mid.two > .col:first-child { order: 2; }
+}
+@media (min-width: 1100px) and (max-width: 1359px) {
+  .with-twins .desk .mid.two, .with-twins .day .desk .mid.two { grid-template-columns: minmax(0, 1fr); }
+  .with-twins .day .desk .mid.two > .col:first-child { order: 0; }
+}
+/* the sun and the moon in the hands still switch day and night: above the figure */
+.with-twins .sky-orb { z-index: 6; }
+@media (max-width: 1099px) { .with-twins .sky-orb { z-index: 3; } }
