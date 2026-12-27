@@ -14,6 +14,7 @@ Lists vN.x, Memory vN.x).
 ## [Unreleased]
 
 ### Added
+- ☀️🌒 Нексус и Аркана живут в приложении ([#658]): держат солнце и луну, отвечают на клики, дела и разделы своими позами, лицами и фразами, при смене дня и ночи передают светила через море. Модель не вызывается. ADR-0081.
 - 🛒 Покупки для kai-mcp ([#461]): под тем же `MCP_LISTS_TOKEN` — прочитать открытый список покупок и добавить до 30 вещей (имя, количество, категория Nexus, заметка, приоритет); то, что уже в открытом списке, пропускается, купленное дублем не считается. Отмена тем же маршрутом и кнопкой. Миграция расширяет CHECK журнала. ADR-0061.
 
 ### Changed
@@ -368,3 +369,4 @@ Lists vN.x, Memory vN.x).
 [#351]: https://github.com/dontkaiad/nexus-arcana/issues/351
 [#352]: https://github.com/dontkaiad/nexus-arcana/issues/352
 [#415]: https://github.com/dontkaiad/nexus-arcana/issues/415
+[#658]: https://github.com/dontkaiad/nexus-arcana/issues/658

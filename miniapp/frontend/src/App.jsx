@@ -8,6 +8,8 @@ import { forgetUnused, load, patch, useData, useKeptFresh } from "./data/store.j
 import ErrorBoundary from "./components/ErrorBoundary.jsx";
 import { B } from "./theme.js";
 import { Sky } from "./sky/Sky.jsx";
+import { Twins } from "./twins/Twins.jsx";
+import { moment } from "./twins/moments.js";
 import { dayPhase, nightPhase, ownerNow } from "./sky/timeOfDay.js";
 import { onOwnerOffset, ownerOffset, rememberOwnerOffset } from "./sky/ownerClock.js";
 import { applyTokens, palette, theme } from "./tokens.js";
@@ -88,6 +90,7 @@ function AppShell() {
   // the sky lives outside React (sky/engine.js); these are its handles
   const skyRef = useRef(null);
   const contentRef = useRef(null);
+  const carrier = useRef(null);        // the twins hold the sun and the moon (twins/stage.js)
   const headerRef = useRef(null);
   // the page scrolls inside .app-scroll: focused once, so arrows and space work without a click
   const scrollRef = useRef(null);
@@ -168,10 +171,12 @@ function AppShell() {
       const keys = [...snoozed, card.key];
       try { localStorage.setItem(SNOOZE, JSON.stringify({ day: today, keys })); } catch { /* приватный режим */ }
       setLater({ day: today, keys });
+      moment("later");
       return;
     }
     setGone((g) => [...g, card.key]);
     if (!await act(action.path, action.body)) { setGone((g) => g.filter((k) => k !== card.key)); return; }
+    moment(action === card.no ? "no" : "yes");
     reload();
   };
 
@@ -193,10 +198,11 @@ function AppShell() {
     const first = done && !isN && day?.streak && !day.streak.today;
     const ok = await send(`${base}/${item.id}/${done ? "done" : "reopen"}`,
       (d) => ({ ...d, plan: d.plan.map((x) => (x.id === item.id ? { ...x, done } : x)) }));
+    if (ok) moment("tick", { done, plan: plan.map((x) => (x.id === item.id ? { ...x, done } : x)) });
     if (ok && first) { await load(dayPath); setStreakOpen(true); }
   };
-  const take = (item) => send(`${item.source === "work" ? "/api/arcana/works" : "/api/tasks"}/${item.id}/edit`,
-    (d) => ({ ...d, undated: d.undated.filter((x) => x.id !== item.id) }), { date: today });
+  const take = async (item) => (await send(`${item.source === "work" ? "/api/arcana/works" : "/api/tasks"}/${item.id}/edit`,
+    (d) => ({ ...d, undated: d.undated.filter((x) => x.id !== item.id) }), { date: today })) && moment("taken");
   const toggleSub = (sub) => send(`/api/lists/${sub.id}/done`,
     (d) => ({ ...d, plan: d.plan.map((x) => ({ ...x, subtasks: x.subtasks.map((y) => (y.id === sub.id ? { ...y, done: true } : y)) })) }));
 
@@ -204,7 +210,7 @@ function AppShell() {
   const show = (type, payload) => go({ tab, section, open: { type, payload } });
   const openSection = (key) => go(wide ? { section: key } : { tab: "brain", section: key });
   const home = () => go({});
-  const openPlanItem = (x) => show(x.source === "work" ? "work" : "task", x);
+  const openPlanItem = (x) => { moment("task"); show(x.source === "work" ? "work" : "task", x); };
   const openClientFromPeople = (cid) => {
     if (!isN) skyRef.current?.goTo(true);
     show("client", { id: String(cid) });
@@ -330,7 +336,7 @@ function AppShell() {
         <Rail night={isN} sections={sections} counts={counts} current={section} onHome={home} onOpen={openSection} />
         <div className="topline">
           <Line night={isN} items={index?.items} labels={LABELS} kinds={kinds} busy={writing} error={writeError}
-            onFocus={() => setWantIndex(true)} onWrite={write}
+            onFocus={() => { setWantIndex(true); moment("add"); }} onWrite={write}
             onHit={(h) => openSection(h.section)} onKind={(k) => show("form", k)} />
         </div>
         {current ? (
@@ -386,7 +392,9 @@ function AppShell() {
 
   return (
     <div className={`app-shell-root ${isN ? "night" : "day"}`} style={{ fontFamily: B }}>
-      <Sky night={isN} scene={scene} engineRef={skyRef} contentRef={contentRef} headerRef={headerRef} onNight={onNight} />
+      <Sky night={isN} scene={scene} engineRef={skyRef} contentRef={contentRef} headerRef={headerRef} onNight={onNight} carrier={carrier} />
+      <Twins night={isN} carrier={carrier} scrollRef={scrollRef} section={section} tab={tab} header={!section}
+        day={day} wide={wide} hour={hour} weather={weatherKind} />
 
       <div className="app-shell">
         <div ref={scrollRef} className="app-scroll" tabIndex={-1}>
@@ -394,7 +402,7 @@ function AppShell() {
             <Header night={isN} title={title} emblem={emblem}
               sub={emblem ? day?.label : current ? null : phoneSub} weather={weather}
               onBack={!wide && current ? back : null} backLabel={`Назад: ${isN ? "Практика" : "Мозг"}`}
-              streak={emblem && !isN ? day?.streak : null} onStreak={() => setStreakOpen(true)}>
+              streak={emblem && !isN ? day?.streak : null} onStreak={() => { moment("streak"); setStreakOpen(true); }}>
               {!wide && current && <span ref={setTitleSlot} className="title-slot" />}
               {(offline.queued > 0 || !offline.online) && (
                 <button type="button" className="chip-offline" onClick={() => offline.flushNow()}
