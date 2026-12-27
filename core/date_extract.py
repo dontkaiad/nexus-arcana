@@ -19,31 +19,45 @@ WEEKDAY_MAP = {
     "воскресенье": 6, "воскресение": 6,
 }
 
+# group(1) — число (пусто в «через час» и «через неделю»), group(2) — единица.
 REL_TIME_RE = _re.compile(
-    r"через\s+(\d+)\s*(мин[а-я]*|час[а-я]*|ч\b|дн[а-я]*|день|дней)",
+    r"через\s+(?:(\d+)\s*|(?=(?:час|неделю)\b))(мин[а-я]*|час[а-я]*|ч\b|дн[а-я]*|день|дней|недел[а-я]*)",
     _re.IGNORECASE,
 )
 
 
-def parse_relative_time(text: str, tz_offset: int) -> Optional[str]:
-    """Парсить 'через N минут/часов/дней' → 'YYYY-MM-DDTHH:MM'.
+def _offset(m) -> tuple:
+    """Совпадение REL_TIME_RE → (сдвиг, считается ли он целыми днями)."""
+    n, unit = int(m.group(1) or 1), m.group(2).lower()
+    if unit.startswith("мин"):
+        return timedelta(minutes=n), False
+    if unit.startswith("ч"):
+        return timedelta(hours=n), False
+    return timedelta(days=n * (7 if unit.startswith("недел") else 1)), True
 
-    Возвращает строку или None если паттерн не найден.
-    Не использует Claude — вычисляет offset от datetime.now().
+
+def _clock(text: str) -> Optional[str]:
+    """Названное в тексте время «HH:MM» («15:00», «на 15 часов», «в 9») или None."""
+    for rx in (_WHEN_HHMM_RE, _WHEN_HOURS_RE, _WHEN_AT_HOUR_RE):
+        m = rx.search(text)
+        if m:
+            return "%02d:%02d" % (int(m.group(1)), int(m.group(2)) if rx is _WHEN_HHMM_RE else 0)
+    return None
+
+
+def parse_relative_time(text: str, tz_offset: int) -> Optional[str]:
+    """Парсить 'через N минут/часов/дней/недель' → 'YYYY-MM-DDTHH:MM'.
+
+    Для дней и недель берёт названное время, а без него — текущее.
+    Возвращает строку или None если паттерн не найден. Не использует модель.
     """
     m = REL_TIME_RE.search(text)
     if not m:
         return None
-    n = int(m.group(1))
-    unit = m.group(2).lower()
-    now = datetime.now(timezone(timedelta(hours=tz_offset)))
-    if unit.startswith("мин"):
-        result = now + timedelta(minutes=n)
-    elif unit.startswith("ч") or unit.startswith("час"):
-        result = now + timedelta(hours=n)
-    else:  # день / дней / дня
-        result = now + timedelta(days=n)
-    return result.strftime("%Y-%m-%dT%H:%M")
+    delta, whole_days = _offset(m)
+    result = datetime.now(timezone(timedelta(hours=tz_offset))) + delta
+    named = apply_daypart(text, _clock(REL_TIME_RE.sub(" ", text.lower()))) if whole_days else None
+    return result.strftime("%Y-%m-%dT") + (named or result.strftime("%H:%M"))
 
 
 _DAY_WORD_RE = _re.compile(r"\b(сегодня|завтра|послезавтра)\b", _re.IGNORECASE)
@@ -160,15 +174,10 @@ def parse_when(text: str, tz_offset: int, now: Optional[datetime] = None) -> dic
 
     rm = REL_TIME_RE.search(low)
     if rm:
-        n, unit = int(rm.group(1)), rm.group(2)
-        if unit.startswith("мин"):
-            res = now + timedelta(minutes=n)
-        elif unit.startswith("ч"):
-            res = now + timedelta(hours=n)
-        else:
-            res = now + timedelta(days=n)
+        delta, whole_days = _offset(rm)
+        res = now + delta
         out["date"] = res.strftime("%Y-%m-%d")
-        out["time"] = None if unit.startswith("д") else res.strftime("%H:%M")
+        out["time"] = _clock(REL_TIME_RE.sub(" ", low)) if whole_days else res.strftime("%H:%M")
         return out
 
     m = _WHEN_MONTH_DATE_RE.search(low)
@@ -197,13 +206,7 @@ def parse_when(text: str, tz_offset: int, now: Optional[datetime] = None) -> dic
             diff = (WEEKDAY_MAP[m.group(1)] - now.weekday()) % 7 or 7
             out["date"] = (now + timedelta(days=diff)).strftime("%Y-%m-%d")
 
-    for rx in (_WHEN_HHMM_RE, _WHEN_HOURS_RE, _WHEN_AT_HOUR_RE):
-        tm = rx.search(low)
-        if tm:
-            hh = int(tm.group(1))
-            mm = int(tm.group(2)) if rx is _WHEN_HHMM_RE else 0
-            out["time"] = "%02d:%02d" % (hh, mm)
-            break
+    out["time"] = _clock(low)
     return out
 
 
@@ -275,7 +278,7 @@ def apply_daypart(text: str, time: Optional[str]) -> Optional[str]:
     формат не трогаем. ``parse_when`` часть суток не знает — поправка применяется отдельно."""
     if not time:
         return time
-    m = _DAYPART_WORD_RE.search(text or "")
+    m = _DAYPART_WORD_RE.search(REL_TIME_RE.sub(" ", text or ""))  # «через 3 дня» — не «3 часа дня»
     if not m:
         return time
     hh, mm = int(time[:2]), time[3:5]
