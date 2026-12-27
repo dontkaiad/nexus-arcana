@@ -513,7 +513,8 @@ async def handle_one_time_expense(message: Message, text: str, bot_label: str = 
 
 
 async def expense_from_task_note(note: str, user_id: str = "", uid: int = 0,
-                                 bot_label: str = "☀️ Nexus") -> "Optional[Tuple[str, float, str, str]]":
+                                 bot_label: str = "☀️ Nexus",
+                                 amount: float = 0) -> "Optional[Tuple[str, float, str, str]]":
     """Заметка к задаче с денежной деталью → finance-транзакция при выполнении.
 
     Задача с будущим дедлайном («прийти к нотариусу в среду, оплата 1250») не
@@ -523,15 +524,20 @@ async def expense_from_task_note(note: str, user_id: str = "", uid: int = 0,
     Сумму определяет только код (core/deeds/money.py: число с валютой). Модель
     (тот же _ONE_TIME_PARSE_SYSTEM) выбирает лишь категорию, её число не берётся.
     Если денег в заметке нет — None, вызывающий закрывает задачу как обычно.
+    ``amount`` — сумма, которую Кай подтвердила кнопкой «Да»: пишется как есть, модель не зовётся.
     Возвращает (описание, сумма, категория, id записи) записанной траты или None.
     """
     from core.config import config as _cfg
     note = (note or "").strip()
-    amount = note_amount(note)          # a number without a currency is not money: an order, a flat, a year
+    confirmed = amount > 0
+    amount = amount or note_amount(note)   # a number without a currency is not money: an order, a flat, a year
     if amount <= 0:
         return None
 
     cat = "💳 Прочее"
+    if confirmed:
+        page_id = await _write_one_time_expense(note, amount, cat, user_id, bot_label, uid)
+        return (note, amount, cat, str(page_id)) if page_id else None
     try:
         raw = await ask_claude(note, system=_ONE_TIME_PARSE_SYSTEM, role="parse",
                                max_tokens=200, temperature=0)

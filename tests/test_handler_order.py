@@ -138,6 +138,7 @@ EXPECTED = """
 1 callback_query cb_done_multi_toggle
 1 callback_query cb_done_multi_confirm
 1 callback_query cb_done_multi_cancel
+1 callback_query on_task_expense
 1 callback_query on_task_cross
 1 callback_query on_task_cross_no
 1 callback_query on_cushion_put

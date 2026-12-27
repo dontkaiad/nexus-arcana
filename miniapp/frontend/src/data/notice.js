@@ -4,11 +4,11 @@ const listeners = new Set()
 const tell = () => listeners.forEach((f) => f())
 let timer = null
 
-export function notify(message, retry, { label = 'Повторить', ms } = {}) {
-  current = { message: String(message), retry: retry || null, label, id: Date.now() }
+export function notify(message, retry, { label = 'Повторить', ms, answers } = {}) {
+  current = { message: String(message), retry: retry || null, label, answers: answers || null, id: Date.now() }
   clearTimeout(timer)
-  // a failure with a way to try again stays until answered; everything else leaves by itself
-  if (ms || !retry) timer = setTimeout(dismiss, ms || 6000)
+  // a question and a failure with a way to try again stay until answered; everything else leaves by itself
+  if (ms || (!retry && !answers)) timer = setTimeout(dismiss, ms || 6000)
   tell()
 }
 export function dismiss() { current = null; tell() }

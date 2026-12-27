@@ -344,6 +344,10 @@ the grouped reminder message.
   an expense once per cycle of the series and told («Записал расход»; in the app next to «Отменить»). Not by
   «this expense closes the task», the sitter or `finish`. Which expense a cycle
   wrote is kept in `data/task_expenses.db`; «Отменить» and `reopen` remove it.
+- **Question about a sum without a currency** (#657) — the note has a payment word and a number without a currency
+  that stands right by it (`money.asked_amount`; any other word in between means no question): `done` returns `Done.ask`, the bot and the app show «Записать расход N ₽?» with «Да» / «Нет».
+  `confirm_expense` writes it (category «Прочее», no model), `decline_expense` closes it, `reopen` and the app's
+  «Отменить» drop the question and remove what «Да» wrote. One answer per cycle.
 - **reopen** — `Not started`, `completed_at` cleared, jobs set again, that
   expense removed.
 - **The sitter** (`sitter_advance`) — steps the series from the cycle they name;
