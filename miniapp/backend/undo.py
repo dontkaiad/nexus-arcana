@@ -143,7 +143,7 @@ async def undo(token: str, tg_id: int) -> None:
             await writes._fin_repo.delete(entry["finance_id"], "🌒 Arcana" if entry["arcana"] else "☀️ Nexus")
     if entry.get("booking"):
         from core.booking.repo import set_booking_status
-        await set_booking_status(*entry["booking"])
+        await set_booking_status(*entry["booking"], user_id=user_id)
     pending_kv.save(tg_id, _KIND, {"token": token, "done": True}, ttl=TTL_SEC)
 
 

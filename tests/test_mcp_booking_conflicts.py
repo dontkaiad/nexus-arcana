@@ -140,11 +140,11 @@ def test_a_past_booking_does_not_count_but_one_in_progress_does():
     assert r.status_code == 201 and len(r.json()["conflicts"]) == 1
 
 
-def test_another_owners_booking_does_not_count_but_a_legacy_empty_owner_one_does_like_in_busy_py():
+def test_a_booking_of_another_owner_or_of_nobody_does_not_count():
     make_booking(at(3, 10, 0), at(3, 11, 0), owner=OTHER_MARK)
     assert new_task("10:00")["conflicts"] == []
-    make_booking(at(4, 10, 0), at(4, 11, 0), owner="")                                            # busy.py считает user_id '' общим
-    assert len(new_task("10:00", d=4)["conflicts"]) == 1
+    make_booking(at(4, 10, 0), at(4, 11, 0), owner="")
+    assert new_task("10:00", d=4)["conflicts"] == []
 
 
 def test_conflicts_are_sorted_by_start_and_all_are_listed():

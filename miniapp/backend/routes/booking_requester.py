@@ -70,7 +70,7 @@ async def booking_move(token: str, body: MoveBody, request: Request,
         raise HTTPException(status_code=409, detail="slot taken")
 
     limiter = None if p.tg_id else bk.reserve_anon(request)
-    moved = await bkrepo.reschedule_booking(b.id, start, end)
+    moved = await bkrepo.reschedule_booking(b.id, start, end, user_id=b.user_id)
     if not moved:
         if limiter:
             limiter.release()
@@ -79,8 +79,8 @@ async def booking_move(token: str, body: MoveBody, request: Request,
         if moved.context == "arcana":
             from core.booking.linkage import unlink_booking
             await unlink_booking(moved)
-            await bkrepo.clear_booking_work(moved.id)
-            moved = await bkrepo.set_booking_status(moved.id, "pending")
+            await bkrepo.clear_booking_work(moved.id, user_id=moved.user_id)
+            moved = await bkrepo.set_booking_status(moved.id, "pending", user_id=moved.user_id)
         else:
             from core.booking.linkage import update_linked_time
             await update_linked_time(moved)
@@ -102,7 +102,7 @@ async def booking_note(token: str, body: NoteBody, p: bk.Principal = Depends(bk.
     note = body.note.strip()
     if not note:
         raise HTTPException(status_code=422, detail="what the meeting is for is required")
-    updated = await bkrepo.set_booking_note(b.id, note)
+    updated = await bkrepo.set_booking_note(b.id, note, user_id=b.user_id)
     if not updated:
         raise HTTPException(status_code=404, detail="not found")
     from core.booking.linkage import update_linked_title

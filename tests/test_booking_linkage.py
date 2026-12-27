@@ -20,6 +20,7 @@ from core.booking.linkage import (
     complete_linked_booking, link_block, link_booking, unlink_block, unlink_booking, update_linked_time,
     update_linked_title,
 )
+from core.owner import NoOwner
 from core.booking.repo import create_booking, get_booking, reschedule_booking
 
 UTC = timezone.utc
@@ -181,7 +182,7 @@ async def test_reschedule_friends_updates_task_deadline():
     eng = _engine()
     b = await link_booking(await _booking(eng, "friends"), engine=eng)
     new_start = START + timedelta(days=3)
-    moved = await reschedule_booking(b.id, new_start, new_start + timedelta(hours=1), engine=eng)
+    moved = await reschedule_booking(b.id, new_start, new_start + timedelta(hours=1), user_id=b.user_id, engine=eng)
     with patch("core.deeds.move", AsyncMock()) as move:
         with edit_on(eng):
             await update_linked_time(moved, engine=eng)
@@ -199,7 +200,7 @@ async def test_reschedule_arcana_updates_work_scheduled_at():
     eng = _engine()
     b = await link_booking(await _booking(eng, "arcana"), engine=eng)
     new_start = START + timedelta(days=3)
-    moved = await reschedule_booking(b.id, new_start, new_start + timedelta(hours=1), engine=eng)
+    moved = await reschedule_booking(b.id, new_start, new_start + timedelta(hours=1), user_id=b.user_id, engine=eng)
     await update_linked_time(moved, engine=eng)
     with eng.connect() as c:
         row = c.execute(sa.text("SELECT scheduled_at FROM works WHERE id = :i"),
@@ -223,7 +224,7 @@ async def test_task_done_completes_linked_friends_booking():
     eng = _engine()
     b = await link_booking(await _booking(eng, "friends"), engine=eng)
     await complete_linked_booking(nexus_task_id=b.nexus_task_id, engine=eng)
-    updated = await get_booking(booking_id=b.id, engine=eng)
+    updated = await get_booking(booking_id=b.id, user_id=b.user_id, engine=eng)
     assert updated.status == "completed"
 
 
@@ -232,7 +233,7 @@ async def test_work_done_completes_linked_arcana_booking():
     eng = _engine()
     b = await link_booking(await _booking(eng, "arcana"), engine=eng)
     await complete_linked_booking(arcana_work_id=b.arcana_work_id, engine=eng)
-    updated = await get_booking(booking_id=b.id, engine=eng)
+    updated = await get_booking(booking_id=b.id, user_id=b.user_id, engine=eng)
     assert updated.status == "completed"
 
 
@@ -249,9 +250,9 @@ async def test_complete_linked_booking_does_not_touch_already_terminal_status():
     eng = _engine()
     b = await link_booking(await _booking(eng, "friends"), engine=eng)
     from core.booking.repo import set_booking_status
-    await set_booking_status(b.id, "cancelled_by_owner", engine=eng)
+    await set_booking_status(b.id, "cancelled_by_owner", user_id=b.user_id, engine=eng)
     await complete_linked_booking(nexus_task_id=b.nexus_task_id, engine=eng)
-    updated = await get_booking(booking_id=b.id, engine=eng)
+    updated = await get_booking(booking_id=b.id, user_id=b.user_id, engine=eng)
     assert updated.status == "cancelled_by_owner"
 
 
@@ -267,10 +268,10 @@ async def test_set_booking_note_updates_row():
     from core.booking.repo import set_booking_note
     eng = _engine()
     b = await _booking(eng, "friends")
-    got = await set_booking_note(b.id, "шашлыки", engine=eng)
+    got = await set_booking_note(b.id, "шашлыки", user_id=b.user_id, engine=eng)
     assert got.note == "шашлыки" and got.status == "confirmed"
-    assert (await get_booking(booking_id=b.id, engine=eng)).note == "шашлыки"
-    assert await set_booking_note(9999, "x", engine=eng) is None
+    assert (await get_booking(booking_id=b.id, user_id=b.user_id, engine=eng)).note == "шашлыки"
+    assert await set_booking_note(9999, "x", user_id=b.user_id, engine=eng) is None
 
 
 @pytest.mark.asyncio
@@ -280,11 +281,11 @@ async def test_update_linked_title_rewrites_friends_task_title():
     eng = _engine()
     b = await link_booking(await _booking(eng, "friends"), engine=eng)
     assert _task_title(eng, b.nexus_task_id) == "☀️ Встреча: Марина"
-    b2 = await set_booking_note(b.id, "шашлыки", engine=eng)
+    b2 = await set_booking_note(b.id, "шашлыки", user_id=b.user_id, engine=eng)
     with edit_on(eng):
         await update_linked_title(b2, engine=eng)
     assert _task_title(eng, b.nexus_task_id) == "☀️ шашлыки"
-    b3 = await set_booking_note(b.id, "", engine=eng)  # пусто → дефолтный заголовок
+    b3 = await set_booking_note(b.id, "", user_id=b.user_id, engine=eng)  # пусто → дефолтный заголовок
     with edit_on(eng):
         await update_linked_title(b3, engine=eng)
     assert _task_title(eng, b.nexus_task_id) == "☀️ Встреча: Марина"
@@ -315,9 +316,10 @@ def _rows(eng):
 @pytest.mark.asyncio
 async def test_a_booking_or_a_block_with_no_owner_creates_no_task():
     eng = _engine()
-    b = await create_booking(
-        user_id="", context="friends", start_at=START, end_at=START + timedelta(hours=2), status="confirmed",
-        requester_name="Марина", engine=eng)
+    with pytest.raises(NoOwner):                              # such a row would be seen by nobody
+        await create_booking(user_id="", context="friends", start_at=START, end_at=START + timedelta(hours=2),
+                             status="confirmed", requester_name="Марина", engine=eng)
+    b = dataclasses.replace(await _booking(eng, "friends"), user_id="")
     assert (await link_booking(b, engine=eng)).nexus_task_id is None
     session = dataclasses.replace(b, context="arcana")
     assert (await link_booking(session, engine=eng)).arcana_work_id is None

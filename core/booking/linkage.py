@@ -169,7 +169,7 @@ async def complete_linked_booking(
             nexus_task_id=nexus_task_id, arcana_work_id=arcana_work_id, engine=engine,
         )
         if b and b.status in BLOCKING_BOOKING_STATUSES:
-            await set_booking_status(b.id, "completed", engine=engine)
+            await set_booking_status(b.id, "completed", user_id=b.user_id, engine=engine)
             logger.info("booking #%s completed (linked task/work marked Done)", b.id)
     except Exception as e:  # noqa: BLE001
         logger.warning("complete_linked_booking failed (task=%s work=%s): %s",

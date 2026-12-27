@@ -105,7 +105,7 @@ async def bot(request):
         return SimpleNamespace(status=adapter.status_of(row).lower(), item=adapter.to_item(row, 3))
 
     async def status_of_booking(booking_id):
-        return (await bookings.get_booking(booking_id=booking_id)).status
+        return (await bookings.get_booking(booking_id=booking_id, user_id=OWNER_ID)).status
 
     friend = AsyncMock(return_value=True)
     with patch.object(nexus_tasks, "_notify_friend_via_zarya", friend), \
@@ -115,7 +115,7 @@ async def bot(request):
         yield SimpleNamespace(flow=flow, chat=chat, jobs=jobs, id=str(item_id), now=now, book=book, press=press,
                               record=record, booking=status_of_booking, friend=friend)
     for booking_id in made:
-        await bookings.set_booking_status(booking_id, "declined")
+        await bookings.set_booking_status(booking_id, "declined", user_id=OWNER_ID)
 
 
 async def test_drop_can_be_taken_back_the_same_day(bot):
@@ -198,7 +198,7 @@ async def test_the_old_arcana_button_asks_too():
         await kb.work_delete(call)
     assert chat.acts() == ["tell", "keep"]
     assert (await PgWorksRepo().find_by_id(item_id)).status != "archived"
-    await bookings.set_booking_status(b.id, "declined")
+    await bookings.set_booking_status(b.id, "declined", user_id=OWNER_ID)
 
 
 async def test_a_failed_cancel_keeps_the_record_and_the_buttons(bot):

@@ -76,10 +76,16 @@ def _create_sync(engine, **vals) -> Booking:
     return _row_to_booking(row)
 
 
-def _get_sync(engine, *, booking_id: Optional[int] = None, token: str = "") -> Optional[Booking]:
+def _mine(booking_id: int, user_id: str):
+    """One booking of this owner: a number from a button or a URL reaches nobody else's."""
+    return sa.and_(booking.c.id == booking_id, booking.c.user_id == require_owner(user_id))
+
+
+def _get_sync(engine, *, booking_id: Optional[int] = None, token: str = "", user_id: str = "") -> Optional[Booking]:
+    """By id for the owner named; by token for whoever holds it."""
     q = sa.select(booking)
     if booking_id is not None:
-        q = q.where(booking.c.id == booking_id)
+        q = q.where(_mine(booking_id, user_id))
     elif token:
         q = q.where(booking.c.token == token)
     else:
@@ -89,11 +95,17 @@ def _get_sync(engine, *, booking_id: Optional[int] = None, token: str = "") -> O
     return _row_to_booking(row) if row else None
 
 
+def _get_for_job_sync(engine, booking_id: int) -> Optional[Booking]:
+    with engine.connect() as conn:
+        row = conn.execute(sa.select(booking).where(booking.c.id == booking_id)).first()
+    return _row_to_booking(row) if row else None
+
+
 def _list_sync(engine, user_id: Optional[str], statuses: Optional[tuple], upcoming_only: bool) -> List[Booking]:
     """`user_id` None — every owner: only `list_bookings_all_owners` asks for that."""
     q = sa.select(booking)
     if user_id is not None:
-        q = q.where(booking.c.user_id.in_([require_owner(user_id), ""]))
+        q = q.where(booking.c.user_id == require_owner(user_id))
     if statuses:
         q = q.where(booking.c.status.in_(statuses))
     if upcoming_only:
@@ -104,44 +116,44 @@ def _list_sync(engine, user_id: Optional[str], statuses: Optional[tuple], upcomi
     return [_row_to_booking(r) for r in rows]
 
 
-def _set_status_sync(engine, booking_id: int, status: str) -> Optional[Booking]:
+def _set_status_sync(engine, booking_id: int, status: str, user_id: str) -> Optional[Booking]:
     with engine.begin() as conn:
         row = conn.execute(
             booking.update()
-            .where(booking.c.id == booking_id)
+            .where(_mine(booking_id, user_id))
             .values(status=status, decided_at=datetime.now(_UTC))
             .returning(booking)
         ).first()
     return _row_to_booking(row) if row else None
 
 
-def _reschedule_sync(engine, booking_id: int, start_at: datetime, end_at: datetime) -> Optional[Booking]:
+def _reschedule_sync(engine, booking_id: int, start_at: datetime, end_at: datetime, user_id: str) -> Optional[Booking]:
     with engine.begin() as conn:
         row = conn.execute(
             booking.update()
-            .where(booking.c.id == booking_id)
+            .where(_mine(booking_id, user_id))
             .values(start_at=start_at, end_at=end_at)
             .returning(booking)
         ).first()
     return _row_to_booking(row) if row else None
 
 
-def _set_note_sync(engine, booking_id: int, note: str) -> Optional[Booking]:
+def _set_note_sync(engine, booking_id: int, note: str, user_id: str) -> Optional[Booking]:
     with engine.begin() as conn:
         row = conn.execute(
-            booking.update().where(booking.c.id == booking_id).values(note=note).returning(booking)
+            booking.update().where(_mine(booking_id, user_id)).values(note=note).returning(booking)
         ).first()
     return _row_to_booking(row) if row else None
 
 
-def _clear_work_sync(engine, booking_id: int) -> None:
+def _clear_work_sync(engine, booking_id: int, user_id: str) -> None:
     with engine.begin() as conn:
-        conn.execute(booking.update().where(booking.c.id == booking_id).values(arcana_work_id=None))
+        conn.execute(booking.update().where(_mine(booking_id, user_id)).values(arcana_work_id=None))
 
 
-async def clear_booking_work(booking_id: int, *, engine=None) -> None:
+async def clear_booking_work(booking_id: int, *, user_id: str, engine=None) -> None:
     """The practice is asked for anew: its next confirmation makes a new work."""
-    await asyncio.to_thread(_clear_work_sync, engine or _engine(), booking_id)
+    await asyncio.to_thread(_clear_work_sync, engine or _engine(), booking_id, user_id)
 
 
 def _get_by_link_sync(
@@ -190,6 +202,7 @@ async def create_booking(
     source: str = "web",
     engine=None,
 ) -> Booking:
+    require_owner(user_id)
     eng = engine or _engine()
     return await asyncio.to_thread(
         _create_sync, eng,
@@ -200,9 +213,16 @@ async def create_booking(
     )
 
 
-async def get_booking(*, booking_id: Optional[int] = None, token: str = "", engine=None) -> Optional[Booking]:
+async def get_booking(*, booking_id: Optional[int] = None, token: str = "", user_id: str = "",
+                      engine=None) -> Optional[Booking]:
+    """By id: `user_id` is required, another owner's booking is not found. By token: the token is the right to it."""
     eng = engine or _engine()
-    return await asyncio.to_thread(_get_sync, eng, booking_id=booking_id, token=token)
+    return await asyncio.to_thread(_get_sync, eng, booking_id=booking_id, token=token, user_id=user_id)
+
+
+async def get_booking_for_job(booking_id: int, *, engine=None) -> Optional[Booking]:
+    """For the reminder jobs, armed over every owner's bookings: never for an id that came from a person."""
+    return await asyncio.to_thread(_get_for_job_sync, engine or _engine(), booking_id)
 
 
 async def list_bookings(
@@ -221,16 +241,16 @@ async def list_bookings_all_owners(*, statuses: Optional[tuple] = None, upcoming
     return await asyncio.to_thread(_list_sync, engine or _engine(), None, statuses, upcoming_only)
 
 
-async def set_booking_status(booking_id: int, status: str, *, engine=None) -> Optional[Booking]:
+async def set_booking_status(booking_id: int, status: str, *, user_id: str, engine=None) -> Optional[Booking]:
     eng = engine or _engine()
-    return await asyncio.to_thread(_set_status_sync, eng, booking_id, status)
+    return await asyncio.to_thread(_set_status_sync, eng, booking_id, status, user_id)
 
 
-async def set_booking_note(booking_id: int, note: str, *, engine=None) -> Optional[Booking]:
+async def set_booking_note(booking_id: int, note: str, *, user_id: str, engine=None) -> Optional[Booking]:
     """Заменить цель встречи (`note`) уже созданной брони. Не трогает статус —
     заголовок линкованной задачи обновляется отдельно (linkage.update_linked_title)."""
     eng = engine or _engine()
-    return await asyncio.to_thread(_set_note_sync, eng, booking_id, note)
+    return await asyncio.to_thread(_set_note_sync, eng, booking_id, note, user_id)
 
 
 async def get_booking_by_link(
@@ -243,13 +263,13 @@ async def get_booking_by_link(
 
 
 async def reschedule_booking(
-    booking_id: int, start_at: datetime, end_at: datetime, *, engine=None,
+    booking_id: int, start_at: datetime, end_at: datetime, *, user_id: str, engine=None,
 ) -> Optional[Booking]:
     """#220 (B7): admin переносит бронь на другое время. Не трогает status —
     линковка (Nexus-задача / 🔮 Работа) обновляется отдельно вызывающим
     кодом через core.booking.linkage.update_linked_time."""
     eng = engine or _engine()
-    return await asyncio.to_thread(_reschedule_sync, eng, booking_id, start_at, end_at)
+    return await asyncio.to_thread(_reschedule_sync, eng, booking_id, start_at, end_at, user_id)
 
 
 async def set_booking_link(
@@ -280,14 +300,14 @@ _MT_FIELDS = {
 def _rows(engine, table, user_id: str) -> List[dict]:
     q = sa.select(table)
     if "user_id" in table.c:
-        q = q.where(table.c.user_id.in_([require_owner(user_id), ""]))
+        q = q.where(table.c.user_id == require_owner(user_id))
     with engine.connect() as conn:
         return [dict(r._mapping) for r in conn.execute(q.order_by(table.c.id))]
 
 
 def _insert(engine, table, user_id: str, vals: dict, allowed: set) -> dict:
     clean = {k: v for k, v in vals.items() if k in allowed}
-    clean["user_id"] = user_id
+    clean["user_id"] = require_owner(user_id)
     with engine.begin() as conn:
         row = conn.execute(table.insert().values(**clean).returning(table)).first()
     return dict(row._mapping)
@@ -301,7 +321,7 @@ def _update(engine, table, row_id: int, user_id: str, vals: dict, allowed: set) 
         clean["updated_at"] = datetime.now(_UTC)
     q = table.update().where(table.c.id == row_id)
     if "user_id" in table.c:
-        q = q.where(table.c.user_id.in_([require_owner(user_id), ""]))
+        q = q.where(table.c.user_id == require_owner(user_id))
     with engine.begin() as conn:
         row = conn.execute(q.values(**clean).returning(table)).first()
     return dict(row._mapping) if row else None
@@ -310,7 +330,7 @@ def _update(engine, table, row_id: int, user_id: str, vals: dict, allowed: set) 
 def _delete(engine, table, row_id: int, user_id: str) -> bool:
     q = table.delete().where(table.c.id == row_id)
     if "user_id" in table.c:
-        q = q.where(table.c.user_id.in_([require_owner(user_id), ""]))
+        q = q.where(table.c.user_id == require_owner(user_id))
     with engine.begin() as conn:
         return conn.execute(q).rowcount > 0
 
@@ -395,6 +415,7 @@ async def add_block(user_id: str, start_at: datetime, end_at: datetime, reason: 
                 user_id=user_id, start_at=start_at, end_at=end_at, reason=reason,
             ).returning(booking_block)).first()
         return dict(row._mapping)
+    require_owner(user_id)
     eng = engine or _engine()
     block = await asyncio.to_thread(_go, eng)
     # #249: блок сам по себе уже занимает слоты (busy_intervals source='block')

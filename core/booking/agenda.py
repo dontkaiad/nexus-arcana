@@ -47,7 +47,7 @@ def _agenda_sync(engine, user_id: str, day_from: date, day_to: date) -> List[Age
     linked_tasks = sa.select(booking.c.nexus_task_id).where(live).where(booking.c.nexus_task_id.isnot(None))
     linked_works = sa.select(booking.c.arcana_work_id).where(live).where(booking.c.arcana_work_id.isnot(None))
     who = require_owner(user_id)
-    owner = lambda col: col.in_([who, ""])  # noqa: E731
+    owner = lambda col: col == who  # noqa: E731
 
     with engine.connect() as conn:
         done = done_status_ids(task_status)
