@@ -13,7 +13,7 @@ const open = async (page, rules, path = '/nexus') => {
 const posted = (api, path) => api.calls.filter((c) => c.path === path)
 const row = (page, title) => page.locator('.plan .dr', { hasText: title }).first()
 const phone = () => test.info().project.name === 'phone'
-const openTask = (page, title) => row(page, title).locator(phone() ? '.when' : '.grow').click()
+const openTask = (page, title) => row(page, title).locator('.grow').click()
 const card = (page) => page.locator('.task-card')
 
 test('a thing is ticked off and the plan counts it', async ({ page }) => {
