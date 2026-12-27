@@ -91,5 +91,5 @@ export function useMany(first, after, count) {
   }, [key])
   useSyncExternalStore(subscribe, () => key.split('\n').map((p) => stamp(entry(p).snap)).join())
   useEffect(() => { key.split('\n').forEach(load) }, [key])
-  return { pages: paths.map((p) => entry(p).snap), refresh: () => paths.forEach(load) }
+  return { pages: paths.map((p) => entry(p).snap), refresh: () => Promise.all(paths.map(load)) }
 }

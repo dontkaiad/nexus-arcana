@@ -105,6 +105,10 @@ export async function mockApi(page, data = makeData(), rules = {}) {
         : { rows: a.rows, unavailable: a.unavailable, next: a.next })
     }
     if (path === '/api/assistants/undo') {
+      const a = data.assistants
+      a.posts = (a.posts || 0) + 1
+      if (body.keys.length > 50) return route.fulfill({ status: 422, json: { detail: 'too many' } })
+      if (a.posts === a.failPost) return route.fulfill({ status: 500, json: { detail: 'broken on purpose' } })
       return json({ results: body.keys.map((key) => {
         const no = data.assistants.refuse[key]
         if (!no) Object.assign(data.assistants.rows.find((r) => r.key === key), { state: 'undone' })

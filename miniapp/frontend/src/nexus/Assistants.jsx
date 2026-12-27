@@ -12,6 +12,7 @@ import { fs } from '../theme.js'
 const FEED = '/api/assistants/writes'
 const after = (cursor) => `${FEED}?cursor=${encodeURIComponent(cursor)}`
 const GAP_MS = 10 * 60 * 1000            // rows of one author closer than this are one visit
+const BATCH = 50                         // what one undo request of the server takes
 const WHO = { assistant: 'помощник', unknown: 'автор неизвестен' }
 const STATE = { undone: 'отменено', expired: 'срок отмены вышел', changed: 'после записи это меняли, отмены нет' }
 
@@ -41,19 +42,30 @@ export default function Assistants({ s, onClose }) {
   const silent = pages.some((p) => p.data?.unavailable?.includes('atelier'))
   const more = !!last.data?.next
 
-  // one request for all, one mark for each row; «повторить» sends only its own row
+  // Portions of BATCH in the order given (newest first), the next one after the answer to the one before: a portion that
+  // did not get through stops the rest, and their rows come back with «повторить». One mark for each row, and «повторить»
+  // sends only its own row. The list is read again once per request, not once per row.
   const undo = (keys) => {
-    const together = apiPost('/api/assistants/undo', { keys })
-    together.catch(() => {})
-    keys.forEach((key) => {
+    const send = (part) => apiPost('/api/assistants/undo', { keys: part })
+    const portions = []
+    let line = Promise.resolve()
+    for (let i = 0; i < keys.length; i += BATCH) {
+      const part = keys.slice(i, i + BATCH)
+      line = i ? line.then(() => send(part)) : send(part)
+      line.catch(() => {})
+      portions.push(line)
+    }
+    const reread = new WeakMap()
+    keys.forEach((key, n) => {
       let asked = false
+      let request = portions[Math.floor(n / BATCH)]
       write(`assist:${key}`, { state: 'undone' }, async () => {
-        const request = asked ? apiPost('/api/assistants/undo', { keys: [key] }) : together
+        if (asked) request = send([key])
         asked = true
         const result = (await request).results.find((r) => r.key === key)
         if (result.outcome === 'unavailable') throw new Error(result.message)
         setSaid((was) => ({ ...was, [key]: result.done && result.message === 'Отменено' ? undefined : result.message }))
-      }, () => refresh())
+      }, () => reread.get(request) || reread.set(request, refresh()).get(request))
     })
   }
 
@@ -90,7 +102,7 @@ export default function Assistants({ s, onClose }) {
                     <div style={{ fontSize: fs(14), fontWeight: 600 }}>{row.action}{row.title ? `: ${row.title}` : ''}</div>
                     {row.changes.map((c, i) => (
                       <div key={i} style={{ fontSize: fs(13), marginTop: 2 }}>
-                        {c.label}: {c.was != null && c.was !== 'пусто' && <><s style={{ opacity: 0.75 }}>{c.was}</s> → </>}{c.now}
+                        {c.label ? `${c.label}: ` : ''}{c.was != null && c.was !== 'пусто' && <><s style={{ opacity: 0.75 }}>{c.was}</s> → </>}{c.now}
                       </div>
                     ))}
                     <div style={{ fontSize: fs(12), marginTop: 4 }}>

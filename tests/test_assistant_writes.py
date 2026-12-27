@@ -102,7 +102,7 @@ def test_one_feed_newest_first_with_plain_words(fake):
     lists, note, fact, item = body["rows"]
     assert (lists["action"], lists["title"], lists["actor"]) == ("Добавил в инвентарь", f"Кабель {W}", "assistant")
     assert (note["action"], note["state"]) == ("Записал идею", "open")
-    assert fact["changes"] == [{"label": "факт", "was": None, "now": f"любит чай {W}"}]
+    assert fact["changes"] == [{"label": "", "was": None, "now": f"любит чай {W}"}]
     assert item["actor"] == "unknown" and item["changes"] == [{"label": "заметки", "was": "пусто", "now": "стирать отдельно"}]
     assert body["next"] is None and body["unavailable"] == []
 

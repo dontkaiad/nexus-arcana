@@ -5,7 +5,7 @@ import { makeData, mockApi } from './mock.mjs'
 const row = (key, over = {}) => ({ key, source: key.split(':')[0], id: Number(key.split(':')[1]), at: '2026-12-20T12:05:00+00:00',
   action: 'Добавил в покупки', title: 'Корм для Тучки', changes: [], actor: 'assistant', state: 'open', ...over })
 const ROWS = [
-  row('memory:3', { action: 'Изменил факт', title: '', changes: [{ label: 'факт', was: 'Тучка любит коробки', now: 'Тучка любит большие коробки' }] }),
+  row('memory:3', { action: 'Изменил факт', title: '', changes: [{ label: '', was: 'Тучка любит коробки', now: 'Тучка любит большие коробки' }] }),
   row('lists:2', { at: '2026-12-20T12:01:00+00:00' }),
   row('atelier:9', { at: '2026-12-20T09:00:00+00:00', actor: 'unknown', action: 'Изменил вещь', title: 'Футболка Пончик',
     changes: [{ label: 'заметки', was: 'пусто', now: 'стирать отдельно' }] }),
@@ -92,4 +92,32 @@ test('a list that does not load says so and loads again', async ({ page }) => {
   delete rules['GET /api/assistants/writes']
   await api.win.getByText('Повторить').click()
   await expect(line(api, 'lists:2')).toBeVisible()
+})
+
+// one visit of 60 rows, as a bulk edit of the wardrobe leaves it
+const many = (a) => {
+  a.rows = Array.from({ length: 60 }, (_, i) => row(`lists:${60 - i}`, { title: `Вещь ${60 - i}` }))
+}
+const keys = (from, to) => Array.from({ length: from - to + 1 }, (_, i) => `lists:${from - i}`)
+
+test('a group of 60 goes in portions of 50, newest first', async ({ page }) => {
+  const api = await open(page, {}, many)
+  await api.win.getByRole('button', { name: 'Отменить все (60)' }).click()
+  await expect(line(api, 'lists:1')).toContainText('отменено')
+  await expect(line(api, 'lists:60')).toContainText('отменено')
+  expect(sent(api)).toEqual([keys(60, 11), keys(10, 1)])
+  expect(api.errors).toEqual([])
+})
+
+test('a second portion that fails stops there, and its rows can be sent again', async ({ page }) => {
+  const api = await open(page, {}, (a) => { many(a); a.rows = [...a.rows, ...Array.from({ length: 50 }, (_, i) => row(`idea:${50 - i}`))]; a.failPost = 2 })
+  await api.win.getByRole('button', { name: 'Отменить все (110)' }).click()
+  await expect(line(api, 'lists:10').locator('.savemark')).toContainText('не сохранилось', { timeout: 20000 })
+  await expect(line(api, 'idea:1').getByRole('button', { name: 'повторить' })).toBeVisible()
+  await expect(line(api, 'lists:11')).toContainText('отменено')
+  expect(sent(api)).toHaveLength(2)                                   // the third portion was never sent
+  await line(api, 'lists:10').getByRole('button', { name: 'повторить' }).click()
+  await expect(line(api, 'lists:10')).toContainText('отменено')
+  expect(sent(api)[2]).toEqual(['lists:10'])
+  await expect(api.win.getByRole('button', { name: 'Отменить все (59)' })).toBeVisible()
 })
