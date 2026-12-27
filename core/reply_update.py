@@ -14,7 +14,6 @@ from html import escape
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, Optional
 
-from core.task_categories import resolve_task_category
 from core.claude_client import ask_claude
 
 logger = logging.getLogger("core.reply_update")
@@ -435,7 +434,7 @@ async def apply_updates(
     if not updates:
         return {}
     if page_type == "task":
-        return await _apply_task(page_id, updates, tz_offset)
+        return await _apply_task(page_id, updates, user_id)
     if page_type == "client":
         return await _apply_client(page_id, updates)
     if page_type == "session":
@@ -475,42 +474,27 @@ def _with_tz_suffix(iso: str, tz_offset: int) -> str:
     return iso
 
 
-async def _apply_task(page_id: str, updates: Dict[str, Any], tz_offset: int = 3) -> Dict[str, Any]:
-    """✅ Задачи Nexus → PgTasksRepo.set_props (Notion-format props, PG резолвит)."""
-    props: Dict[str, Any] = {}
-    applied: Dict[str, Any] = {}
-    if updates.get("category"):
-        from core.classifier import _TASK_CATS
-        matched, similar = resolve_task_category(str(updates["category"]))
-        if matched:
-            props["Категория"] = _p_select(matched)
-            applied["Категория"] = matched
-        else:
-            _reject(applied, "категории", updates["category"], similar or list(_TASK_CATS))
-    if updates.get("priority"):
-        if not _known_priority(updates["priority"]):
-            _reject(applied, "приоритета", updates["priority"], list(_PRIORITY_MAP.values()))
-        else:
-            pr = _PRIORITY_MAP.get(str(updates["priority"]).lower(), updates["priority"])
-            props["Приоритет"] = _p_select(pr)
-            applied["Приоритет"] = pr
+async def _apply_task(page_id: str, updates: Dict[str, Any], user_id: str = "") -> Dict[str, Any]:
+    """✅ Задачи Nexus → `core.deeds.edit`; заметка дописывается, незнакомая категория или приоритет не пишутся."""
+    from core import deeds
+    what = {k: str(updates[k]) for k in ("category", "priority") if updates.get(k)}
     if updates.get("note"):
-        new_note = str(updates["note"]).strip()
-        if new_note:
-            existing = ""
-            try:
-                from nexus.repos.tasks_repo import _repo as _tasks_repo
-                cur = await _tasks_repo.retrieve_page(page_id)
-                existing = (getattr(cur, "note", "") or "").strip()
-            except Exception as e:
-                logger.warning("_apply_task: could not read existing note for %s: %s", page_id, e)
-            merged = (existing + "\n" + new_note).strip() if existing else new_note
-            from core.props import _text
-            props["Заметка"] = _text(merged)
-            applied["Заметка"] = f"+ {new_note}"
-    if props:
-        from core.repos.pg_tasks_repo import PgTasksRepo
-        await PgTasksRepo().set_props(page_id, props)
+        what["note_add"] = str(updates["note"])
+    applied: Dict[str, Any] = {}
+    if not what:
+        return applied
+    res = await deeds.edit(page_id, user_id=user_id, **what)
+    for r in res.rejected:
+        if r.what == "category":
+            from core.classifier import _TASK_CATS
+            _reject(applied, "категории", r.value, r.known or list(_TASK_CATS))
+        else:
+            _reject(applied, "приоритета", r.value, r.known)
+    for key, name in (("category", "Категория"), ("priority", "Приоритет")):
+        if key in res.values:
+            applied[name] = res.values[key]
+    if "note" in res.values:
+        applied["Заметка"] = f"+ {res.values['note']}"
     return applied
 
 
@@ -751,11 +735,6 @@ async def _apply_work(page_id: str, updates: Dict[str, Any], tz_offset: int = 3)
 
 
 _REJECTED = "_rejected"
-
-
-def _known_priority(raw: Any) -> bool:
-    word = str(raw).strip().lower()
-    return any(word in name or name in word for name in _PRIORITY_MAP)
 
 
 def _reject(applied: Dict[str, Any], what: str, raw: Any, known: list) -> None:

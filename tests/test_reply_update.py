@@ -59,7 +59,7 @@ async def test_task_reply_calls_pg_tasks_set_props():
     written, said, _ = await reply_to_task({"deadline": "2030-07-01 18:00", "priority": "срочно", "category": "Жильё"})
     # с явным offset'ом: без него время в PG уезжает на tz_offset часов
     assert written["Дедлайн"] == {"date": {"start": "2030-07-01T18:00+03:00"}}
-    assert written["Приоритет"] == {"select": {"name": "Срочно"}}
+    assert written["Приоритет"] == {"select": {"name": "🔴 Срочно"}}
     assert written["Категория"] == {"select": {"name": "Дом"}}
     assert "18:00" in said and "Срочно" in said
 
@@ -76,7 +76,7 @@ async def test_task_reply_stores_the_category_of_the_dictionary(said, stored):
             "INSERT INTO tasks (title, status_id, user_id) "
             "SELECT 'дело про категорию', id, 'u-reply-cat' FROM task_status WHERE code = 'Not started' RETURNING id")).scalar_one()
     try:
-        await ru.apply_updates(str(task_id), "task", None, {"category": said}, tz_offset=3)
+        await ru.apply_updates(str(task_id), "task", None, {"category": said}, user_id="u-stub", tz_offset=3)
         with get_engine().connect() as c:
             code = c.execute(text("SELECT k.code FROM tasks t JOIN task_category k ON k.id = t.category_id "
                                   "WHERE t.id = :i"), {"i": task_id}).scalar_one()

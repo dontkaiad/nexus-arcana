@@ -511,35 +511,23 @@ async def handle_last_task_clarify(
     elif _CLARIFY_CATEGORY_RE.search(text):
         m_cat = _CLARIFY_CATEGORY_RE.search(text)
         cat_raw = m_cat.group(1).strip()
-        # match_select-правило (NEXUS_CAPABILITIES.md): категория НЕ пишется
-        # без реального совпадения. Тот же класс бага, что чинили в
-        # handle_edit_record ("измени категорию на X") — примитивный
-        # substring-цикл писал в Notion/PG целое предложение как категорию
-        # и отвечал успехом на непонятое значение.
-        from core.repos.pg_tasks_repo import _match_code, _category_id, _ensure_lookups
-        await asyncio.to_thread(_ensure_lookups)
-        real_cat = _match_code(_category_id, cat_raw, default=None)
-        suggestions: list = []
-        if not real_cat:
-            real_cat, suggestions = resolve_task_category(cat_raw)
-        if not real_cat:
-            hint = f" Похожие: {', '.join(suggestions)}" if suggestions else ""
-            await message.answer(f"❓ Не нашла «{cat_raw}».{hint} — уточни?")
-            return True  # сообщение обработано, но в update_props ничего не пишем
-        update_props["Категория"] = _select(real_cat)
-        response_text = f"🏷 Категория: {real_cat}"
+        codes, refused = await deeds.editing.check(category=cat_raw)
+        if refused:
+            await message.answer(edit_refusal(deeds.editing.Edited("", rejected=refused)))
+            return True  # сообщение обработано, ничего не пишем
+        update_props["category"] = codes["category"]
+        response_text = f"🏷 Категория: {codes['category']}"
 
     # ── Приоритет ─────────────────────────────────────────────────────────────────
     elif _CLARIFY_PRIORITY_RE.search(text):
         m_pri = _CLARIFY_PRIORITY_RE.search(text)
-        pri_raw = m_pri.group(1).strip().lower()
-        _pri_map = {
-            "срочно": "Срочно", "важно": "Важно",
-            "можно потом": "Можно потом", "потом": "Можно потом",
-        }
-        real_pri = _pri_map.get(pri_raw, pri_raw.capitalize())
-        update_props["Приоритет"] = _select(real_pri)
-        response_text = f"🎯 Приоритет: {real_pri}"
+        pri_raw = m_pri.group(1).strip().rstrip(".!")
+        codes, refused = await deeds.editing.check(priority=pri_raw)
+        if refused:
+            await message.answer(edit_refusal(deeds.editing.Edited("", rejected=refused)))
+            return True
+        update_props["priority"] = codes["priority"]
+        response_text = f"🎯 Приоритет: {_priority_display(codes['priority'])}"
 
     if not update_props and not new_reminder and not new_deadline:
         return False
@@ -561,7 +549,10 @@ async def handle_last_task_clarify(
                 return True
             response_text = "\n".join([f"📅 Дедлайн: {res.deadline.replace('T', ' ')}", *moved_lines(res)])
         else:
-            await _repo.set_props(page_id, update_props)
+            res = await edit_task(page_id, uid, chat_id=message.chat.id, **update_props)
+            if not res.ok:
+                await message.answer(edit_refusal(res))
+                return True
 
         _last_task_touch(uid)  # правка применилась → продлеваем окно (потолок 30 мин)
         sent = await message.answer(response_text if shifted else f"✏️ {response_text}")
@@ -698,6 +689,20 @@ def moved_lines(res: deeds.moving.Moved) -> list:
     if res.notify_warn:
         lines.append(res.notify_warn)
     return lines
+
+
+async def edit_task(task_id: str, uid: int, *, chat_id: int, **what) -> deeds.editing.Edited:
+    return await deeds.edit(task_id, user_id=await get_user_id(uid) or "", tg_id=uid, chat_id=chat_id, **what)
+
+
+def edit_refusal(res: deeds.editing.Edited) -> str:
+    """Почему правка не записана."""
+    if res.rejected:
+        r = res.rejected[0]
+        hint = f" Похожие: {', '.join(r.known)}" if r.known else ""
+        return f"❓ Не нашёл «{r.value}».{hint} — уточни?"
+    return {deeds.NOT_FOUND: "🔍 Не нашёл задачу.",
+            deeds.CLOSED: "Задача отменена, править нечего."}.get(res.outcome, "⚠️ Ошибка при обновлении.")
 
 
 def meeting_kept_lines(res: deeds.moving.Moved) -> list:

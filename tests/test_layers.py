@@ -169,11 +169,9 @@ KNOWN: set[tuple[str, str]] = {
     ("nexus/handlers/finance_money.py", "core.repos.pg_goals_repo"),
     ("nexus/handlers/finance_windfall.py", "core.repos.pg_cushion_repo"),
     ("nexus/handlers/finance_windfall.py", "core.repos.pg_goals_repo"),
-    ("nexus/handlers/tasks.py", "core.repos.pg_tasks_repo"),
     ("nexus/handlers/tasks_reminders.py", "core.repos.pg_tasks_repo"),
     ("nexus/handlers/tasks_done.py", "core.repos.pg_tasks_repo"),
     ("nexus/handlers/tasks_edit.py", "core.repos.pg_finance_repo"),
-    ("nexus/handlers/tasks_edit.py", "core.repos.pg_tasks_repo"),
 }
 
 

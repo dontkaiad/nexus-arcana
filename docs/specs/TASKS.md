@@ -155,6 +155,14 @@ extracts/normalizes them — a leftover of the Notion-era interface.
   without buttons (`/delete`, the agent) the meeting stays and the answer says
   so. A failed cancel of the meeting keeps the task. The reminder menu's «вернуть»
   is `deeds.restore`.
+- **edit** — `core/deeds.edit` (ADR-0079): title, category, priority, duration,
+  «visible to friends», a note (appended), the cat, «in progress». The words in
+  the bot, the reply to the card, the correction after creating, the Mini App,
+  a booking renaming its task. An unknown category or priority is refused and
+  said (the app refuses the whole request), never replaced or half matched. A
+  cancelled task is not edited. A new title reaches the scheduled job at once.
+  Dates are «move», a status that closes or opens is «done», «cancel»,
+  «reopen». The sitter's flags (`core/care.py`) stay their own writer.
 - **recurring** — `repeat_time` (free text, parsed by
   `tasks._parse_repeat_time`) drives the next-run time and interval; the
   `repeat` code drives the period. Reminders advance per cycle rather than

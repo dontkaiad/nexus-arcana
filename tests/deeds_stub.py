@@ -86,6 +86,7 @@ async def reply_to_task(updates: dict, tz: int = 3, task=None):
     message = MagicMock(chat=MagicMock(id=111), from_user=MagicMock(id=700000001), text="правка", caption=None)
     message.answer = AsyncMock()
     task = task or Task(id="42", title="позвонить нотариусу")
+    task.user_id = "u-stub"
     jobs = SimpleNamespace(reminder=AsyncMock(), deadline=AsyncMock(), props=AsyncMock())
     with patch("core.repos.pg_tasks_repo.PgTasksRepo.set_props", jobs.props), \
          patch.object(reply_update, "get_message_page",
@@ -123,3 +124,16 @@ def cancel_stub(title: str = ""):
     """``deeds.cancel`` for a test of one channel: what it was called with is the whole check."""
     return patch.object(deeds, "cancel", AsyncMock(return_value=deeds.cancelling.Cancelled(
         deeds.cancelling.CANCELLED, title=title)))
+
+
+def edit_on(engine):
+    """``deeds.edit`` of a title for a test whose tasks live in its own SQLite, with the same owner boundary."""
+    import sqlalchemy as sa
+
+    async def edit(task_id, *, user_id, title, **_):
+        with engine.begin() as c:
+            c.execute(sa.text("UPDATE tasks SET title = :t WHERE id = :i AND user_id = :u"),
+                      {"t": title, "i": int(task_id), "u": user_id})
+        return deeds.editing.Edited(deeds.editing.EDITED, title=title)
+
+    return patch.object(deeds, "edit", edit)
