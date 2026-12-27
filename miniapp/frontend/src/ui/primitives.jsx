@@ -181,7 +181,8 @@ export const Sheet = ({ s, open, onClose, title, children, managed }) => {
           display: "flex",
           alignItems: "flex-end",
         }}
-        onClick={onClose}
+        // the second press of a double one belongs to what opened the sheet
+        onClick={(e) => { if (e.detail < 2) onClose(); }}
       >
         <div className="glass sheet" {...swipe} onClick={(e) => e.stopPropagation()} style={{ boxShadow: sheetShadow }}>
         <div className="sheet-head">
