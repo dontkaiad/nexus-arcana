@@ -1,6 +1,6 @@
 // WebGL side of the sky. `ready` is false without WebGL or while the context is lost;
 // the engine then shows a CSS gradient and everything else keeps working.
-import { setMoonMap } from './moonFace.jsx'
+import { setMoonMap } from './moonMap.js'
 import { MOON, SKY, VERTEX } from './shaders.js'
 
 const MOON_SIZE = 512

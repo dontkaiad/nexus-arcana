@@ -1,23 +1,10 @@
 // The moon as it is on a day: the same drawing that hangs in the sky (sky/renderer.js), lit from the side of its phase.
 import { useEffect, useRef, useSyncExternalStore } from 'react'
-
-const MAP = 512
-let map = null                          // the sky draws its moon once; until then the disc is plain
-const waiting = new Set()
-export const setMoonMap = (pixels) => { map = pixels; waiting.forEach((f) => f()) }
-const watch = (f) => { waiting.add(f); return () => waiting.delete(f) }
-
-// how much light falls on a point of the disc, 0..1; `turn`: 0 a new moon, .25 the first quarter (its right side), .5 a full one
-export function lightAt(u, v, turn, rough = 0) {
-  const z = Math.sqrt(Math.max(0, 1 - u * u - v * v))
-  const a = turn * 2 * Math.PI
-  const d = u * Math.sin(a) - z * Math.cos(a) + rough
-  const k = Math.min(1, Math.max(0, (d + .04) / .3))
-  return k * k * (3 - 2 * k)
-}
+import { lightAt, MAP, moonMap, watch } from './moonMap.js'
 
 function paint(canvas, turn) {
   const n = canvas.width
+  const map = moonMap()
   const x = canvas.getContext('2d')
   if (!x) return
   const image = x.createImageData(n, n)
@@ -42,7 +29,7 @@ function paint(canvas, turn) {
 
 export function MoonFace({ turn, size, className = '' }) {
   const ref = useRef(null)
-  const drawn = useSyncExternalStore(watch, () => map)
+  const drawn = useSyncExternalStore(watch, moonMap)
   const pixels = Math.round(size * Math.min(2, window.devicePixelRatio || 1))
   useEffect(() => { paint(ref.current, turn) }, [turn, pixels, drawn])
   return <canvas ref={ref} width={pixels} height={pixels} className={`moon-face ${className}`} style={{ width: size, height: size }} aria-hidden="true" />
