@@ -24,7 +24,7 @@ from typing import IO, Any, Dict, List, Optional, Tuple
 from sqlalchemy import text
 from sqlalchemy.engine import Connection, Engine
 
-from core import atelier, export_media
+from core import atelier, cats_gate, export_media
 
 FORMAT_VERSION = 1
 MANIFEST = "manifest.json"
@@ -320,11 +320,13 @@ def _table_json(conn: Connection, t: Table, where: str, uid: str, kind: str = "o
 
 def _memory_markdown(conn: Connection, uid: str) -> str:
     """Память по людям для чтения глазами: кому факт, затем статус. Тексты как в базе, ничего не пересказывается."""
+    params: Dict[str, Any] = {"uid": uid}
+    cards = cats_gate.cards_sql("c", uid, params, conn=conn)
     rows = conn.execute(text(
         "SELECT m.id, m.fact_text, m.category, m.review_status, m.source, m.is_archived, m.is_current, m.merged_into, "
         "p.name AS person, p.is_self, c.name AS cat FROM memories m "
-        "LEFT JOIN people p ON p.id = m.person_id LEFT JOIN cats c ON c.id = m.cat_id "
-        "WHERE m.user_id = :uid ORDER BY coalesce(p.is_self, false) DESC, p.name NULLS LAST, c.name NULLS LAST, m.category, m.id"), {"uid": uid}).all()
+        f"LEFT JOIN people p ON p.id = m.person_id LEFT JOIN {cards} ON c.id = m.cat_id "
+        "WHERE m.user_id = :uid ORDER BY coalesce(p.is_self, false) DESC, p.name NULLS LAST, c.name NULLS LAST, m.category, m.id"), params).all()
     groups: Dict[str, List[Any]] = {}
     for r in rows:
         key = ("Я (Кай)" if r.is_self else f"Человек: {r.person}") if r.person else (f"Кот: {r.cat}" if r.cat else "Без привязки")

@@ -119,7 +119,6 @@ KNOWN_UNSCOPED: set[str] = {
     "core/repos/pg_identity_repo.py:_get_all_sync",
     "core/repos/pg_identity_repo.py:_get_by_notion_id_sync",
     "core/repos/pg_identity_repo.py:_get_by_tg_id_sync",
-    "core/repos/pg_memory_repo.py:_base_active_q",
     "core/repos/pg_memory_repo.py:_get_by_id_sync",
     "core/repos/pg_memory_repo.py:_update_fields_sync",
     "core/repos/pg_nexus_lists_repo.py:_ai_get_by_id_sync",
