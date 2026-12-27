@@ -49,7 +49,7 @@ The first gate that takes the message ends the processing.
 | P0 | the agent, only with `AGENT_KINDS` set | every message that got this far (and a reply to the agent's question) | [INBOX.md](INBOX.md) → «The agent at work»; back here with `agent=False` when it does not handle it |
 | P1 | spell correction (`normalize_text`) `+LLM` | every message | the corrected text is used by P2 and P3 only |
 | P2 | reply to a reminder | a "done" word | task done; any other text → reschedule |
-| P3 | reply to a bot card (`handle_reply_update`) | replies with a page mapping | edit of that record; otherwise the quoted text is added as context |
+| P3 | reply to a bot card, or to her own message that became one task (`handle_reply_update`) | replies with a page mapping | edit of that record (a bare link goes into the note of the task without a model); otherwise the quoted text is added as context |
 | P4 | link to a note | a URL together with "в заметки" / "запиши" / "сохрани" / "заметка" | note, no classification |
 | — | `classify(original_text)` | everything else | section 4 |
 

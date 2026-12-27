@@ -17,6 +17,7 @@ from core.reply_update import (
     format_applied,
     reply_head,
     get_db_id_for_type,
+    note_of_links,
     parse_reply,
 )
 from core.utils import react
@@ -132,8 +133,9 @@ async def handle_reply_update(message: Message, user_id: str = "") -> bool:
         if secret:                                   # said before the model reads it (#554)
             await message.answer(memory_secrets.reply(secret))
             return True
-        updates = await parse_reply(page_type, reply_text, tz_offset=tz_offset)
-        if page_type == "task":
+        links = note_of_links(reply_text) if page_type == "task" else ""
+        updates = {"note": links} if links else await parse_reply(page_type, reply_text, tz_offset=tz_offset)
+        if page_type == "task" and not links:
             from core.reply_update import merge_task_when_updates
             updates = await merge_task_when_updates(page_id, updates, reply_text, tz_offset)
 
@@ -155,7 +157,7 @@ async def handle_reply_update(message: Message, user_id: str = "") -> bool:
                 return True
 
         if not updates:
-            await message.answer("✏️ Не поняла что дополнить.")
+            await message.answer("✏️ Не понял, что дополнить.")
             await react(message, "🤔")
             return True
 

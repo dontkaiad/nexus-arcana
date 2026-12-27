@@ -285,15 +285,13 @@ Gender and neurodivergence are not cosmetics but prompt parameters and test cont
 is the *technique*, not the data.)
 
 - **Feminine gender + name + direct "you"** in generative prompts:
-  `core/memory.py:459` (`_ADHD_TIP_SYSTEM`), `nexus/handlers/tasks.py:1069`
-  (`_NUDGE_SYSTEM`), `:2763, :2997`, `miniapp/backend/routes/today.py:162`
+  `core/memory.py:459` (`_ADHD_TIP_SYSTEM`), `nexus/handlers/tasks.py`, `:2763, :2997`, `miniapp/backend/routes/today.py:162`
   (`_TIP_SYSTEM`).
-- **Neuro-profile injection**: into `_ADHD_TIP_SYSTEM` / `_NUDGE_SYSTEM` a
+- **Neuro-profile injection**: into `_ADHD_TIP_SYSTEM` a
   structured profile is fed (procrastination patterns, triggers) → advice
   *specific to the user*, not a generic "make a list".
 - **ADHD-aware business rules in prompts**: the budget algorithm
-  (`finance.py:2313`) bakes in anti-impulse distribution constraints;
-  the nudge after creating a task (`tasks.py:1082`) gives ONE concrete step.
+  (`finance.py:2313`) bakes in anti-impulse distribution constraints.
 - **"Voice" protection in the whitelist**: spell-correction does not touch the terms
   on which the domain/personal language is built (`tests/test_preprocess.py:31-37`).
 - **Why it's interesting:** the persona (gender, name, neurotype) runs through the

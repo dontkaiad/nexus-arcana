@@ -631,7 +631,8 @@ async def cmd_grant(msg: Message) -> None:
 
 @dp.message(F.text)
 async def handle_text(msg: Message, user_id: str = "") -> None:
-    inbox.take(msg, user_id, "text", msg.text or "")   # beside the old path, off by default (#552)
+    if not (msg.reply_to_message and await _is_reply_to_task_card(msg)):      # an edit of a task is not a new thought
+        inbox.take(msg, user_id, "text", msg.text or "")   # beside the old path, off by default (#552)
 
     from core.layout import maybe_convert
     from nexus.handlers.tasks import _pending_has, _pending_get, handle_task_clarification
@@ -808,10 +809,10 @@ async def handle_text(msg: Message, user_id: str = "") -> None:
 
 
 async def _is_reply_to_task_card(msg: Message) -> bool:
-    """True — reply на сообщение бота, у которого есть привязка к задаче
-    (карточка «Задача создана» в message_pages или плашка напоминания)."""
+    """True — reply на сообщение, у которого есть привязка к задаче: карточка «Задача создана», плашка напоминания
+    или своё же сообщение, из которого вышла задача."""
     orig = msg.reply_to_message
-    if not orig or not orig.from_user or not orig.from_user.is_bot:
+    if not orig or not orig.from_user:
         return False
     try:
         from core.message_pages import get_message_page
@@ -833,6 +834,13 @@ async def process_text(msg: Message, text: str, user_id: str = "", *, agent: boo
     from core.layout import maybe_convert
     from nexus.handlers.tasks import _get_user_tz
     from nexus.handlers.utils import react
+
+    # Reply на своё сообщение, из которого вышла задача: правка той же задачи, а не новая запись
+    orig = msg.reply_to_message
+    if orig and orig.from_user and not orig.from_user.is_bot and await _is_reply_to_task_card(msg):
+        from nexus.handlers.reply_update import handle_reply_update
+        if await handle_reply_update(msg, user_id=user_id):
+            return
 
     # Агент (#552, шаг C2): выключен без AGENT_KINDS. Взял сообщение — старый путь его не трогает;
     # не справился или вид не включён — сам вернёт сюда с agent=False.

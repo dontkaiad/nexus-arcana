@@ -29,6 +29,7 @@ _TABLE_DDL = """
 """
 
 _TTL = 30 * 24 * 3600  # 30 дней
+MANY = "many"
 
 
 async def _ensure_table() -> None:
@@ -60,6 +61,15 @@ async def save_message_page(
         "save_message_page: chat=%s msg=%s page=%s type=%s bot=%s",
         chat_id, message_id, page_id[:8], page_type, bot,
     )
+
+
+async def link_own_message(chat_id: int, message_id: int, page_id: str, page_type: str, bot: str) -> None:
+    """Сообщение владельца, из которого вышла запись: reply на него правит ту же запись, как reply на карточку бота.
+    Из одного сообщения вышло несколько записей → непонятно, о какой речь: связь снимается и больше не ставится."""
+    known = await get_message_page(chat_id, message_id)
+    if known and known["page_id"] != page_id:
+        page_id, page_type = MANY, MANY
+    await save_message_page(chat_id=chat_id, message_id=message_id, page_id=page_id, page_type=page_type, bot=bot)
 
 
 async def get_message_page(chat_id: int, message_id: int) -> Optional[dict]:

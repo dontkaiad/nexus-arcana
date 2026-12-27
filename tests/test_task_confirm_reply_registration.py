@@ -23,6 +23,7 @@ async def test_do_save_task_registers_confirm_message_for_reply(mock_message):
     import core.repos.pg_tasks_repo as pg_tasks_repo
 
     msg = mock_message(text="дождаться ответа по 3 этапу")
+    msg.from_user.is_bot = False
     data = {
         "title": "дождаться ответа по 3 этапу",
         "category": "💳 Прочее",
@@ -39,8 +40,8 @@ async def test_do_save_task_registers_confirm_message_for_reply(mock_message):
          patch("core.message_pages.save_message_page", AsyncMock()) as m_smp:
         await tasks_mod._do_save_task(msg, data, chat_id=msg.chat.id, uid=msg.from_user.id)
 
-    m_smp.assert_awaited_once()
-    kwargs = m_smp.await_args.kwargs
+    kwargs, own = (c.kwargs for c in m_smp.await_args_list)
+    assert own == {**kwargs, "message_id": msg.message_id}      # her own message leads to the same task
     assert kwargs["page_id"] == "pgtask-1"
     assert kwargs["page_type"] == "task"
     assert kwargs["bot"] == "nexus"

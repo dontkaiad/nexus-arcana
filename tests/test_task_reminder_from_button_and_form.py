@@ -91,7 +91,6 @@ class Env:
             patch.object(tm, "_pending_set", MagicMock(side_effect=lambda uid, d: self.pending.append((uid, dict(d))))),
             patch.object(tm, "ask_claude", self.llm),
             patch.object(tasks_done, "react", AsyncMock()), patch.object(tm, "react", AsyncMock()),
-            patch.object(tm, "_check_procrastination_nudge", AsyncMock(return_value="")),
             patch.object(tm, "last_record_set", MagicMock()),
             patch.object(tm, "_last_task_set", MagicMock()),
             patch("core.message_pages.save_message_page", AsyncMock()),

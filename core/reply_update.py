@@ -326,6 +326,17 @@ async def parse_reply(page_type: str, reply_text: str, tz_offset: int = 3) -> Di
     return {k: v for k, v in data.items() if v not in (None, "", [])}
 
 
+_URL = re.compile(r"https?://\S+")
+_PUT_LINK = re.compile(r"^(?:(?:и|а|вот|ещё|еще|добавь|допиши|запиши|сохрани|прикрепи|приложи|закинь|кинь|туда|сюда|к|в|на|эту|эта|этот|это|"
+                       r"ссылк[уиа]|ссылочку|видео|задач[уие]|делу|дело|заметк[уие])\b[\s,.:!—-]*)*$", re.I)
+
+
+def note_of_links(text: str) -> str:
+    """«добавь в заметку эту ссылку <url>» или одна ссылка → что дописать в заметку, без модели. '' — в тексте есть что-то ещё."""
+    links = _URL.findall(text)
+    return "\n".join(links) if links and _PUT_LINK.match(_URL.sub(" ", text).strip()) else ""
+
+
 _CLEAR_DATE = re.compile(r"^\s*(убери\s+(?:дату|срок)|сними\s+(?:дату|срок)|без\s+(?:даты|срока))\s*[.!]*\s*$", re.I)
 
 

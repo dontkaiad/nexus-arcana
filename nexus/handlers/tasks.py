@@ -754,11 +754,9 @@ deed_ports.register(jobs_port=_Jobs(), spend_port=_spend_note, meeting_port=_mee
 
 
 from nexus.handlers.tasks_create import (  # noqa: E402,F401
-    _NUDGE_SYSTEM,
     _REMIND_WORDS,
     _WHEN_KW_DL_RE,
     _WHEN_KW_REM_RE,
-    _check_procrastination_nudge,
     _handle_awaiting_reminder_time,
     _handle_combined_clarification,
     _handle_task_refinement,

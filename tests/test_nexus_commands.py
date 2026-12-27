@@ -195,8 +195,6 @@ class TestQuickCreateTasksPG:
             patch("nexus.handlers.tasks.last_record_set", new=MagicMock()),
             patch("nexus.handlers.tasks._last_task_set", new=MagicMock()),
             patch("core.message_pages.save_message_page", new=AsyncMock()),
-            patch("nexus.handlers.tasks._check_procrastination_nudge",
-                  new=AsyncMock(return_value="")),
         )
 
     @pytest.mark.asyncio
@@ -210,8 +208,8 @@ class TestQuickCreateTasksPG:
         _pkv.save(uid, _PK_ARCANA, {"text": "купить молоко"}, ttl=600)
         cb = mock_callback(data="arcana_choice_no", from_id=uid)
 
-        p_create, p_lr, p_lt, p_smp, p_nudge = self._patches()
-        with p_create as m_create, p_lr as m_lr, p_lt as m_lt, p_smp as m_smp, p_nudge:
+        p_create, p_lr, p_lt, p_smp = self._patches()
+        with p_create as m_create, p_lr as m_lr, p_lt as m_lt, p_smp as m_smp:
             await on_arcana_choice(cb, user_id="u-1")
 
             m_create.assert_awaited_once()
@@ -238,8 +236,8 @@ class TestQuickCreateTasksPG:
         _pkv.save(uid, _PK_ARCANA, {"text": "позвонить в банк"}, ttl=600)
         cb = mock_callback(data="arcana_choice_no", from_id=uid)
 
-        p_create, p_lr, p_lt, p_smp, p_nudge = self._patches()
-        with p_create as m_create, p_lr, p_lt, p_smp, p_nudge:
+        p_create, p_lr, p_lt, p_smp = self._patches()
+        with p_create as m_create, p_lr, p_lt, p_smp:
             await on_arcana_choice(cb, user_id="")
             m_create.assert_not_awaited()
 
@@ -254,8 +252,8 @@ class TestQuickCreateTasksPG:
         _pkv.save(uid, _PK_UNKNOWN, {"text": "сделать отчёт", "user_id": "u-2"}, ttl=300)
         cb = mock_callback(data="unk_task_1", from_id=uid)
 
-        p_create, p_lr, p_lt, p_smp, p_nudge = self._patches()
-        with p_create as m_create, p_lr as m_lr, p_lt as m_lt, p_smp as m_smp, p_nudge:
+        p_create, p_lr, p_lt, p_smp = self._patches()
+        with p_create as m_create, p_lr as m_lr, p_lt as m_lt, p_smp as m_smp:
             await on_unknown_clarify(cb, user_id="")
 
             m_create.assert_awaited_once()

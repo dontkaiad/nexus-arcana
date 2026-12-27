@@ -58,7 +58,7 @@ async def _do_save_task(message: Message, data: dict, chat_id: int = None, uid: 
     _tasks.last_record_set(uid, "task", result)
     _tasks._last_task_set(uid, result)  # окно для уточнений (TTL 10 мин, потолок 30)
 
-    deadline_display = _tasks._say(data.get("deadline") or "без даты")
+    deadline_display = _tasks._say(data.get("deadline") or "")
     reminder_display = _tasks._say(data.get("reminder_time") or "")
 
     repeat_line = ""
@@ -85,15 +85,16 @@ async def _do_save_task(message: Message, data: dict, chat_id: int = None, uid: 
     msg_id = data.get("msg_id")
     _auto = bool(data.get("_auto_reminder"))
     if _auto:
-        _rem_line = f"🔔 Напомню: {reminder_display}" if reminder_display else "🔔 Без напоминания"
+        _rem_line = f"\n🔔 Напомню: {reminder_display}" if reminder_display else "\n🔔 Без напоминания"
     else:
-        _rem_line = f"🔔 Напоминание: {reminder_display}"
+        _rem_line = f"\n🔔 Напоминание: {reminder_display}" if reminder_display else ""
+    # only what is set is said: no «без даты», no empty «Напоминание»
+    _deadline_line = f"\n📅 Дедлайн: {deadline_display}" if deadline_display else ""
     text_content = (
         f"⚡ <b>Задача создана!</b>\n"
         f"📌 {data['title']}\n"
-        f"🏷 {real_category} · {_tasks._priority_display(real_priority)}\n"
-        f"📅 Дедлайн: {deadline_display}\n"
-        f"{_rem_line}{duration_line}{repeat_line}{note_line}"
+        f"🏷 {real_category} · {_tasks._priority_display(real_priority)}"
+        f"{_deadline_line}{_rem_line}{duration_line}{repeat_line}{note_line}"
     )
 
     # Inline-кнопки: предложить разбить на подзадачи
@@ -141,7 +142,7 @@ async def _do_save_task(message: Message, data: dict, chat_id: int = None, uid: 
     _confirm_msg_id = getattr(confirm_msg, "message_id", None) or msg_id
     if _confirm_msg_id:
         try:
-            from core.message_pages import save_message_page
+            from core.message_pages import link_own_message, save_message_page
             await save_message_page(
                 chat_id=message.chat.id,
                 message_id=_confirm_msg_id,
@@ -149,6 +150,8 @@ async def _do_save_task(message: Message, data: dict, chat_id: int = None, uid: 
                 page_type="task",
                 bot="nexus",
             )
+            if not getattr(message.from_user, "is_bot", False) and message.message_id != _confirm_msg_id:
+                await link_own_message(message.chat.id, message.message_id, result, "task", "nexus")
         except Exception as e:
             logger.warning("save_message_page failed for task %s: %s", result[:8], e)
 
@@ -185,13 +188,6 @@ async def _do_save_task(message: Message, data: dict, chat_id: int = None, uid: 
         if (title and title.strip() and _is_high_priority and not _is_routine
                 and not _recall_shown and _repeat_count >= _tasks._AUTOSUGGEST_MIN_REPEATS):
             await suggest_memory(message, title.strip(), data.get("user_id", ""))
-        nudge = await _tasks._check_procrastination_nudge(
-            data.get("title", ""),
-            deadline=data.get("deadline") or "",
-            reminder_time=data.get("reminder_time") or "",
-        )
-        if nudge:
-            await message.answer(nudge)
     except Exception as e:
         logger.debug("auto_suggest skip: %s", e)
 

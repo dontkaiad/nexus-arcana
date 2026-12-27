@@ -405,12 +405,13 @@ async def _link_reply(msg, user_id: str, thought_id: int, sent) -> None:
         refs = await agent_repo.task_refs(user_id, thought_id)
         if len(refs) != 1:
             return
-        from core.message_pages import save_message_page
+        from core.message_pages import link_own_message, save_message_page
         from nexus.handlers.tasks import _last_task_set, last_record_set
         last_record_set(msg.from_user.id, "task", refs[0])
         _last_task_set(msg.from_user.id, refs[0])
         await save_message_page(chat_id=msg.chat.id, message_id=getattr(sent, "message_id", 0), page_id=refs[0],
                                 page_type="task", bot="nexus")
+        await link_own_message(msg.chat.id, msg.message_id, refs[0], "task", "nexus")
     except Exception as e:  # noqa: BLE001 — the record is made; only the reply to it would not find it
         logger.warning("agent reply link failed (%s)", type(e).__name__)
 

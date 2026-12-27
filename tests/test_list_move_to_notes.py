@@ -110,7 +110,7 @@ async def test_list_item_not_found_anywhere_falls_through():
 
     assert handled is True
     note_add.assert_not_awaited()
-    msg.answer.assert_any_call("✏️ Не поняла что дополнить.")
+    msg.answer.assert_any_call("✏️ Не понял, что дополнить.")
 
 
 @pytest.mark.asyncio
@@ -128,7 +128,7 @@ async def test_list_move_flag_false_falls_through_to_field_update():
 
     assert handled is True
     get_by_id.assert_not_awaited()  # move_to_notes=False → _move_list_item_to_notes не вызывается
-    msg.answer.assert_any_call("✏️ Не поняла что дополнить.")
+    msg.answer.assert_any_call("✏️ Не понял, что дополнить.")
 
 
 # ── handle_list_buy: регистрация маппинга на ПОСЛЕДНИЙ созданный item ───────
