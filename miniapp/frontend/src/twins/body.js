@@ -254,6 +254,8 @@ export function createBody(rig, painter, { calm = false } = {}) {
 
   return {
     state: s, setPose, setFace, snap, step, draw,
+    // something moves that the eye follows
+    busy: () => s.mix < 1 || s.toss.length > 0 || s.levitate > 0 || (s.waved > 0 && s.waved < rig.wave.time) || Math.abs(s.crown - s.crownTo) > .02 || Math.abs(1 - s.squash) > .01,
     toss(times = 1, height = 95) {
       if (s.pose !== 'base') setPose('base')
       if (rig.name === 'arcana') s.levitate = 1e-3

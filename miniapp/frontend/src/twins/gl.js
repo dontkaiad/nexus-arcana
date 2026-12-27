@@ -35,11 +35,13 @@ else if(kind<4.5){vec2 q=(u-.5)*2.;float r=length(q)*3.2;
 else if(kind<5.5){float r=length((u-.5)*2.);float g=exp(-r*r*5.)+.5*exp(-abs(r-cut)*16.)*(1.-cut);gl_FragColor=vec4(fc*g,g*.25)*al;}
 else{c=texture2D(s,tx);c.rgb=mix(mix(night(c.rgb,c.a),c.rgb,.6)*1.06,c.rgb*vec3(1.02,1.06,1.2)+c.a*vec3(.16,.20,.34),cut);gl_FragColor=c*al;}}`
 
-const COLS = 40, ROWS = 60
+// a figure bends smoothly on a fine grid; what is small needs a coarse one, a disc none
+const GRIDS = { fine: [40, 60], coarse: [10, 12], flat: [1, 1] }
 
 export function createPainter(canvas, rig, { small = false } = {}) {
-  const gl = canvas.getContext('webgl', { alpha: true, premultipliedAlpha: true, antialias: true, powerPreference: 'low-power' })
+  const gl = canvas.getContext('webgl', { alpha: true, premultipliedAlpha: true, antialias: false, powerPreference: 'high-performance' })
   if (!gl) return null
+  const meshes = {}
   let program, at = {}, textures = {}, pending = {}, dead = false
 
   const compile = (type, source) => {
@@ -60,9 +62,12 @@ export function createPainter(canvas, rig, { small = false } = {}) {
     textures = {}
     pending = {}
     const mesh = []
-    for (let y = 0; y < ROWS; y++) for (let x = 0; x < COLS; x++) {
-      const [a, b, c, d] = [x / COLS, y / ROWS, (x + 1) / COLS, (y + 1) / ROWS]
-      mesh.push(a, b, c, b, a, d, c, b, c, d, a, d)
+    for (const [grid, [cols, rows]] of Object.entries(GRIDS)) {
+      meshes[grid] = [mesh.length / 2, cols * rows * 6]
+      for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) {
+        const [a, b, c, d] = [x / cols, y / rows, (x + 1) / cols, (y + 1) / rows]
+        mesh.push(a, b, c, b, a, d, c, b, c, d, a, d)
+      }
     }
     gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer())
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(mesh), gl.STATIC_DRAW)
@@ -78,40 +83,42 @@ export function createPainter(canvas, rig, { small = false } = {}) {
   const place = (name) => (at[name] === undefined ? (at[name] = gl.getUniformLocation(program, name)) : at[name])
   const set = (name, ...v) => gl[`uniform${v.length}f`](place(name), ...v)
 
-  const picture = (url) => new Promise((ok, no) => {
-    const image = new Image()
-    image.onload = () => ok(image)
-    image.onerror = no
-    image.src = url
-  })
-  // a pose is asked for once; the phone keeps it at half the size
-  const load = (name, url) => (pending[name] ||= picture(url).then((image) => {
-    if (dead || gl.isContextLost()) return
-    let source = image
-    if (small) {
-      source = document.createElement('canvas')
-      source.width = Math.ceil(image.width / 2)
-      source.height = Math.ceil(image.height / 2)
-      const flat = source.getContext('2d')
-      flat.imageSmoothingQuality = 'high'
-      flat.drawImage(image, 0, 0, source.width, source.height)
+  // unpacked away from the main thread, so that a new pose does not stop the animation
+  const picture = async (url) => {
+    try {
+      const blob = await (await fetch(url)).blob()
+      const bitmap = await createImageBitmap(blob, { premultiplyAlpha: 'premultiply' })
+      if (!small) return bitmap
+      const half = await createImageBitmap(bitmap, { premultiplyAlpha: 'premultiply', resizeWidth: Math.ceil(bitmap.width / 2), resizeHeight: Math.ceil(bitmap.height / 2), resizeQuality: 'medium' })
+      bitmap.close()
+      return half
+    } catch {
+      const image = new Image()
+      image.src = url
+      await image.decode()
+      return image
     }
+  }
+  // a pose is asked for once; the phone keeps it at half the size
+  const load = (name, url) => (pending[name] ||= picture(url).then((source) => {
+    if (dead || gl.isContextLost()) return
     const texture = gl.createTexture()
     gl.bindTexture(gl.TEXTURE_2D, texture)
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true)
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source)
+    source.close?.()
     for (const [k, v] of [[gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE], [gl.TEXTURE_MIN_FILTER, gl.LINEAR]]) {
       gl.texParameteri(gl.TEXTURE_2D, k, v)
     }
     textures[name] = texture
   }).catch((e) => { delete pending[name]; throw e }))
 
-  const quad = (box, kind, alpha = 1, cut = 2) => {
+  const quad = (box, kind, alpha = 1, cut = 2, grid = 'flat') => {
     set('b', ...box)
     set('kind', kind)
     set('al', alpha)
     set('cut', cut)
-    gl.drawArrays(gl.TRIANGLES, 0, COLS * ROWS * 6)
+    gl.drawArrays(gl.TRIANGLES, ...meshes[grid])
   }
   const sprite = (name, box, kind, alpha, cut) => {
     const part = rig.parts[name]
@@ -123,7 +130,7 @@ export function createPainter(canvas, rig, { small = false } = {}) {
       const [W, H] = rig.sheet
       set('uv', x / W, y / H, w / W, h / H)
     } else set('uv', 0, 0, 1, 1)
-    quad(box, kind, alpha, cut)
+    quad(box, kind, alpha, cut, part ? 'coarse' : 'fine')
   }
   if (!start()) return null
 

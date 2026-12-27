@@ -59,12 +59,19 @@ export function Twins({ night, carrier, scrollRef, section, tab, header, day, wi
     const all = LINES[now.current.name]
     let moment = all[key]
     if (!moment) return
+    // a poke is answered now with a joke, now with what helps
     if (key === 'poke') {
       const said = read(LAST, {})
-      const n = ((said[`${now.current.name}.n`] ?? -1) + 1) % moment.length
-      keep(LAST, { ...said, [`${now.current.name}.n`]: n })
+      const turn = (said.turn || 0) + 1
+      keep(LAST, { ...said, turn })
+      if (turn % 2 === 0) { key = 'tip'; moment = all.tip }
+    }
+    if (Array.isArray(moment)) {
+      const said = read(LAST, {})
+      const n = ((said[`${now.current.name}.${key}.n`] ?? -1) + 1) % moment.length
+      keep(LAST, { ...said, [`${now.current.name}.${key}.n`]: n })
       moment = moment[n]
-      key = `poke${n}`
+      key = `${key}${n}`
     }
     if (!now.current.wide && !now.current.header) setPeek(true)       // a low header: the twin looks in for the line
     const go = () => { if (stage.current?.act(moment)) speak(key, moment.lines) }
@@ -79,6 +86,7 @@ export function Twins({ night, carrier, scrollRef, section, tab, header, day, wi
       night: now.current.night,
       onReady: (who) => { if (who === now.current.name) setHere(true); carrier.current = made; window.dispatchEvent(new Event('twins-ready')) },
       onLeave: (who) => { clearTimeout(later.current); speak('throw', LINES[who].throw.lines, who) },
+      onSleepy: (who) => speak('sleepy', LINES[who].sleepy.lines, who),
       onLand: (who, caught) => {
         if (!caught) return
         const got = LINES[who].got
@@ -109,7 +117,7 @@ export function Twins({ night, carrier, scrollRef, section, tab, header, day, wi
     const tell = () => {
       const root = document.documentElement
       const safeTop = probe.current?.offsetHeight || 0
-      const box = { width: window.innerWidth, height: window.innerHeight, section: !!section, safeTop, visible: wide || header || peek }
+      const box = { width: window.innerWidth, height: window.innerHeight, safeTop, visible: wide || header || peek }
       root.style.setProperty('--twin-header', `${phoneHeader(safeTop)}px`)
       root.style.setProperty('--twin', `${layout({ ...box, name }).column}px`)
       page.current = box
@@ -118,7 +126,7 @@ export function Twins({ night, carrier, scrollRef, section, tab, header, day, wi
     tell()
     window.addEventListener('resize', tell)
     return () => window.removeEventListener('resize', tell)
-  }, [section, header, wide, peek, name])
+  }, [header, wide, peek, name])
   useEffect(() => {
     const el = scrollRef.current
     if (!el) return undefined
@@ -186,7 +194,11 @@ export function Twins({ night, carrier, scrollRef, section, tab, header, day, wi
       if (crowned) keep(CROWN, day.date)
       say(crowned ? 'crown' : section || momentOfVisit(facts))
       const next = !section && momentOfDay({ plan, waiting: day.waiting || [] })
-      if (next) later.current = setTimeout(() => say(next), 6500)
+      // the day, and then one thing that helps
+      later.current = setTimeout(() => {
+        if (next) say(next)
+        later.current = setTimeout(() => say('tip'), next ? 14000 : 0)
+      }, 6500)
     }, 900)
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [here, day])
@@ -199,11 +211,24 @@ export function Twins({ night, carrier, scrollRef, section, tab, header, day, wi
 
   // left alone, they do something small and say nothing
   useEffect(() => {
-    const timer = setInterval(() => { if (!document.hidden && !bubble.current?.classList.contains('on')) stage.current?.idle() }, 24000)
+    const timer = setInterval(() => { if (!document.hidden && !bubble.current?.classList.contains('on')) stage.current?.idle(now.current.night ? now.current.hour >= 5 && now.current.hour < 11 : now.current.hour >= 23 || now.current.hour < 5) }, 24000)
     return () => clearInterval(timer)
   }, [])
+  // she sits and does nothing for a while: one thing that helps, not more often than every twenty minutes
+  useEffect(() => {
+    let touched = Date.now(), helped = Date.now()
+    const touch = () => { touched = Date.now() }
+    const timer = setInterval(() => {
+      const t = Date.now()
+      if (document.hidden) { touched = t; return }
+      if (t - touched > 4 * 60000 && t - helped > 20 * 60000) { helped = t; say('tip') }
+    }, 30000)
+    const on = ['pointerdown', 'keydown', 'wheel']
+    on.forEach((k) => window.addEventListener(k, touch, { passive: true }))
+    return () => { clearInterval(timer); on.forEach((k) => window.removeEventListener(k, touch)) }
+  }, [say])
   useEffect(() => () => { clearTimeout(quiet.current); clearTimeout(later.current) }, [])
-  useLayoutEffect(() => { if (line && !line.over) fit(bubble.current, words.current) }, [line, wide])
+  useLayoutEffect(() => { if (line && !line.over) { fit(bubble.current, words.current); stage.current?.replace() } }, [line, wide])
 
   useLayoutEffect(() => {
     document.documentElement.classList.toggle('with-twins', here)

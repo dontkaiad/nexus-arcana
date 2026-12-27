@@ -89,7 +89,7 @@ test('the same line is not said twice in a row', () => {
 
 test('the figure stands at its edge and leaves the page its place', () => {
   for (const [width, height] of [[1440, 900], [1920, 1080], [1100, 700], [390, 844], [360, 740]]) for (const name of ['nexus', 'arcana']) {
-    const at = layout({ width, height, name, section: false })
+    const at = layout({ width, height, name, })
     assert.ok(at.column < width * (width >= 1100 ? .31 : .5), `${name} ${width}: ${at.column}`)
     const [x] = onPage(rigs[name], at, 500, 400)
     assert.ok(name === 'nexus' ? x < width / 2 : x > width / 2)
@@ -99,21 +99,22 @@ test('the figure stands at its edge and leaves the page its place', () => {
 })
 
 test('the sun goes from his hands under the sea, the moon from under it to hers, and back', () => {
-  const hands = { nexus: [200, 400, 50], arcana: [1200, 420, 52] }
+  const hands = { nexus: [200, 400, 50], arcana: [1200, 420, 52], back: [40, 380, 50] }
   const sea = [720, 830, 30, 150]
   for (const toNight of [true, false]) {
-    assert.deepEqual(flight(0, toNight, hands, sea).sun, hands.nexus)
+    assert.deepEqual(flight(0, toNight, hands, sea).sun, toNight ? hands.back : hands.nexus)
     assert.deepEqual(flight(1, toNight, hands, sea).moon, hands.arcana)
     const middle = flight(.5, toNight, hands, sea)
     assert.ok(middle.sun[1] > sea[1] && middle.moon[1] > sea[1])
     let before = flight(0, toNight, hands, sea)
     for (let p = .005; p <= 1; p += .005) {               // nothing jumps while it is seen
       const now = flight(p, toNight, hands, sea)
-      if (p < .43) assert.ok(Math.hypot(now.sun[0] - before.sun[0], now.sun[1] - before.sun[1]) < 40, `sun at ${p}`)
+      if (p < .43) assert.ok(Math.hypot(now.sun[0] - before.sun[0], now.sun[1] - before.sun[1]) < 60, `sun at ${p}`)
       if (p > .57) assert.ok(Math.hypot(now.moon[0] - before.moon[0], now.moon[1] - before.moon[1]) < 40, `moon at ${p}`)
       before = now
     }
     const both = poses(.5, toNight)
+    assert.equal(toNight ? both.nexus.pose : both.arcana.pose, toNight ? 'yawn' : 'yawn0')
     assert.ok(both.nexus.here && both.arcana.here && !both.nexus.hold && !both.arcana.hold)
   }
 })

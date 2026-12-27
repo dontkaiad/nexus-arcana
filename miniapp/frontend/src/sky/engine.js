@@ -2,6 +2,7 @@
 // React is told only when the transition passes its middle (`onNight`).
 import { shoreAt } from './shore.js'
 import { palette } from '../tokens.js'
+import { pace } from '../twins/pass.js'
 import { paintDisc } from './disc.js'
 import { inOutCubic, orbit, smooth } from './orbit.js'
 import { MAX_PIXELS, restMs } from './pace.js'
@@ -12,7 +13,7 @@ import { drawWater } from './water.js'
 import { weatherVector } from './weather.js'
 
 const TRANSITION = 1900
-const HAND_TO_HAND = 3300        // the twins throw and catch (twins/pass.js)
+const HAND_TO_HAND = 4300        // the twins throw and catch (twins/pass.js)
 
 export function createSky({ sky, fx, sea, disc, orb }, { night, scene, content, header, onNight, carrier }) {
   const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -90,6 +91,7 @@ export function createSky({ sky, fx, sea, disc, orb }, { night, scene, content, 
     // with the twins on the page the cards do not travel: the old ones dissolve where they stand, the new ones are there
     // before the sun or the moon is caught
     const still = !!carrier?.current?.both()
+    document.documentElement.classList.toggle('passing', still && p > .02 && p < .98)
     const k = still ? smooth(.05, .27, Math.min(p, 1 - p)) : smooth(.015, .2, Math.min(p, 1 - p))
     // only while moving: a transform would capture `position: fixed` children of the screen
     if (content.current) {
@@ -171,7 +173,7 @@ export function createSky({ sky, fx, sea, disc, orb }, { night, scene, content, 
     last = t
     if (anim) {
       const k = Math.min(1, Math.max(0, t - anim.start) / anim.duration)
-      p = anim.from + (anim.to - anim.from) * inOutCubic(k)
+      p = anim.from + (anim.to - anim.from) * (anim.hands ? pace(k) : inOutCubic(k))
       if (k >= 1) {
         anim = null
         dirty = true
@@ -214,9 +216,11 @@ export function createSky({ sky, fx, sea, disc, orb }, { night, scene, content, 
     next()
   }
 
-  const animate = (to, { from = p, duration = carrier?.current?.both() ? HAND_TO_HAND : TRANSITION, delay = 0 } = {}) => {
+  const animate = (to, { from = p, duration, delay = 0 } = {}) => {
+    const hands = !!carrier?.current?.both()
+    duration ??= hands ? HAND_TO_HAND * Math.max(.25, Math.abs(to - from)) : TRANSITION
     p = from
-    anim = { from, to, duration: calm ? 1 : duration, start: performance.now() + (calm ? 0 : delay) }
+    anim = { from, to, hands, duration: calm ? 1 : duration, start: performance.now() + (calm ? 0 : delay) }
     touch()
   }
 
