@@ -33,3 +33,10 @@ def test_arcana_knows_a_deadline_removed_in_the_app():
     ad = ArcanaReminderAdapter()
     assert ad.deadline_removed(SimpleNamespace(deadline_dt=None))
     assert not ad.deadline_removed(SimpleNamespace(deadline_dt=datetime.now(timezone.utc)))
+
+
+@pytest.mark.parametrize("adapter", [nexus_tasks._NexusReminderAdapter(), ArcanaReminderAdapter()],
+                         ids=["nexus", "arcana"])
+async def test_a_failed_owner_lookup_is_a_failed_cancel_not_an_error(adapter):
+    with patch.object(type(adapter), "_owner_of", AsyncMock(side_effect=RuntimeError("db is away"))):
+        assert await adapter.cancel_booking("5") is None

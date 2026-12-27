@@ -91,7 +91,11 @@ class _NexusReminderAdapter(tasks.ReminderAdapter):
 
     async def cancel_booking(self, task_id: str) -> Optional[str]:
         from core.booking.owner_cancel import cancel_linked
-        user_id = await self._owner_of(task_id)
+        try:
+            user_id = await self._owner_of(task_id)
+        except Exception as e:  # noqa: BLE001 — «не получилось отменить запись», а не тишина
+            logger.warning("cancel_booking: %s", type(e).__name__)
+            return None
         if not user_id:
             return None
         note = await cancel_linked(user_id=user_id, nexus_task_id=str(task_id), notify=tasks._notify_friend_via_zarya)
