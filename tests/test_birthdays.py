@@ -72,7 +72,8 @@ def _run(people, existing_titles=(), recipient=RECIPIENT):
     with patch("core.config.config", cfg), \
          patch("core.user_manager.get_user", AsyncMock(return_value={"user_id": "u1"})), \
          patch("core.repos.pg_people_repo.list_people", return_value=people), \
-         patch("nexus.repos.tasks_repo._repo", tasks):
+         patch("nexus.repos.tasks_repo._repo", tasks), \
+         patch("core.deeds._repo.create", tasks.create):
         sent = _arun(bd.send_birthday_pushes(bot, today=TODAY))
     return sent, bot, create
 
@@ -110,7 +111,8 @@ def test_failure_for_one_person_does_not_block_others():
     with patch("core.config.config", cfg), \
          patch("core.user_manager.get_user", AsyncMock(return_value={"user_id": "u1"})), \
          patch("core.repos.pg_people_repo.list_people", return_value=people), \
-         patch("nexus.repos.tasks_repo._repo", tasks):
+         patch("nexus.repos.tasks_repo._repo", tasks), \
+         patch("core.deeds._repo.create", tasks.create):
         sent = _arun(bd.send_birthday_pushes(bot, today=TODAY))
     assert sent == 1
     assert bot.send_message.await_count == 2

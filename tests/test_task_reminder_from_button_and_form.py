@@ -18,6 +18,8 @@ import pytest
 from fastapi.testclient import TestClient
 from freezegun import freeze_time
 
+from core import deeds
+from tests.deeds_stub import jobs_into
 from core.date_extract import apply_daypart, strip_when_text
 from miniapp.backend.app import app
 from miniapp.backend.auth import current_user_id
@@ -81,7 +83,7 @@ class Env:
             self.scheduled.append((chat_id, title, reminder_dt, tz_offset))
 
         self._ps = [
-            patch.object(tm._repo, "create", AsyncMock(side_effect=create)),
+            patch.object(deeds._repo, "create", AsyncMock(side_effect=create)),
             patch.object(tm, "_schedule_reminder", AsyncMock(side_effect=sched)),
             patch.object(tm, "_schedule_deadline_check", AsyncMock()),
             patch.object(tm, "_get_effective_tz", AsyncMock(return_value=(self.tz, "tz"))),
@@ -264,11 +266,11 @@ class AppEnv:
             self.rescheduled.append((task_id, tg_id, title, local_dt, tz_offset))
 
         self._ps = [
-            patch.object(w._tasks_pg_repo, "create", AsyncMock(side_effect=create)),
+            patch.object(deeds._repo, "create", AsyncMock(side_effect=create)),
             patch.object(w, "get_user_id", AsyncMock(return_value=USER)),
             patch.object(w, "today_user_tz", AsyncMock(return_value=(date(2026, 12, 17), self.tz))),
             patch.object(w, "notify_user", AsyncMock()),
-            patch.object(w, "_reschedule_task_reminder", AsyncMock(side_effect=resched)),
+            jobs_into(resched),
         ]
         for p in self._ps:
             p.start()

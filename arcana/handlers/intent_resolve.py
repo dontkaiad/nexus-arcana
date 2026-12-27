@@ -26,7 +26,6 @@ from core.verb_tense import DONE, PLANNED, has_past_form, tense_of
 from core.repos.pg_tasks_repo import PgTasksRepo
 logger = logging.getLogger("arcana.intent_resolve")
 
-_tasks_repo = PgTasksRepo()
 _REDIRECT_TTL = 86400
 
 router = Router()
@@ -238,20 +237,14 @@ async def _create_nexus_task(text: str, user_id: str) -> bool:
     """Задача в Nexus из того же текста, без перепечатывания и без модели."""
     if not user_id:
         return False  # дело без владельца не пишем
-    from core.props import _relation, _select, _status, _title
+    from core import deeds
     try:
-        task_id = await _tasks_repo.create("", {
-            "Задача": _title(text[:200]),
-            "Статус": _status("Not started"),
-            "Приоритет": _select("🟡 Важно"),
-            "Категория": _select("💳 Прочее"),
-            "Заметка": {"rich_text": [{"text": {"content": text}}]},
-            "🪪 Пользователи": _relation(user_id),
-        })
+        created = await deeds.create(user_id=user_id, title=text[:200], priority="🟡 Важно", category="💳 Прочее",
+                                     note=text)
     except Exception as e:
         logger.error("nexus task from arcana failed: %s", type(e).__name__)
         return False
-    return bool(task_id)
+    return created.ok
 
 
 async def _save_to_nexus(call: CallbackQuery, text: str, user_id: str) -> bool:

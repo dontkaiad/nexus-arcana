@@ -126,25 +126,6 @@ class ListsRepo:
         if not ok:
             await _lm._arcana_repo.update_status(item_id, "Done")
 
-    async def add_checklist_task(
-        self, title: str, user_id: str
-    ) -> Optional[str]:
-        """Create a parent ✅ Задача for a checklist group (PG). Returns task id or None.
-
-        Props-формат как у quick-create — pg_tasks_repo.create парсит их в PG.
-        """
-        props: dict = {
-            "Задача":    _props._title(title),
-            "Статус":    _props._status("Not started"),
-            "Приоритет": _props._select("Важно"),
-            "Категория": _props._select("💳 Прочее"),
-        }
-        if user_id:
-            props["🪪 Пользователи"] = _props._relation(user_id)
-        from nexus.repos.tasks_repo import _repo as _tasks_repo
-        from core.config import config
-        return await _tasks_repo.create(config.nexus.db_tasks, props)
-
     async def record_purchase(
         self,
         amount: float,
@@ -178,34 +159,6 @@ class ListsRepo:
         on_checkout, mirrors nexus/handlers/lists.py on_checkout)."""
         from arcana.repos.pg_works_repo import PgWorksRepo
         return await PgWorksRepo().mark_done(work_id)
-
-    async def create_reminder_task(
-        self,
-        item_name: str,
-        category: str,
-        deadline_iso: str,
-        reminder_date_prop: dict,
-        db_tasks: str,
-        user_page_id: str,
-    ) -> Optional[str]:
-        """Create a 'Купить X' reminder task in ✅ Задачи.
-
-        reminder_date_prop: pre-built Notion date property dict
-        (output of _date or _date_with_tz from nexus/handlers/tasks.py).
-        """
-        props: dict = {
-            "Задача": _props._title(f"Купить {item_name}"),
-            "Статус": _props._status("Not started"),
-            "Дедлайн": _props._date(deadline_iso),
-            "Напоминание": reminder_date_prop,
-            "Приоритет": _props._select("Важно"),
-        }
-        if category:
-            props["Категория"] = _props._select(category)
-        if user_page_id:
-            props["🪪 Пользователи"] = _props._relation(user_page_id)
-        from nexus.repos.tasks_repo import _repo as _tasks_repo
-        return await _tasks_repo.create(db_tasks, props)
 
 
 _repo = ListsRepo()

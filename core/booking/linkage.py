@@ -45,33 +45,25 @@ def _friends_title(b: Booking) -> str:
     return f"☀️ {purpose}" if purpose else f"☀️ Встреча: {b.requester_name}"
 
 
+async def _link_task(b: Booking):
+    """The friend's meeting is a task of the owner."""
+    from core import deeds
+    created = await deeds.create(
+        user_id=require_owner(b.user_id), title=_friends_title(b), deadline=_utc_wall(b.start_at),
+        note=f"с {b.requester_name} · бронь #{b.id} · {b.hours or 1:g} ч · {b.source}",
+        duration=int(round(b.hours * 60)) if b.hours else None)     # #249: the busy calculator reads it
+    if not created.ok:
+        raise RuntimeError(f"task not created: {created.outcome}")
+    return ("nexus_task_id", created.task_id)
+
+
+def _utc_wall(moment: datetime) -> str:
+    """A moment as «YYYY-MM-DDTHH:MM» UTC: written without an offset, so no zone is recorded as chosen."""
+    return (moment.astimezone(timezone.utc) if moment.tzinfo else moment).strftime("%Y-%m-%dT%H:%M")
+
+
 def _link_sync(eng, b: Booking):
     uid = b.user_id or None
-    if b.context == "friends":
-        from core.repos.tasks_tables import task_status, tasks
-
-        title = _friends_title(b)
-        task_note = f"с {b.requester_name} · бронь #{b.id} · {b.hours or 1:g} ч · {b.source}"
-        # #249: длительность брони → duration_min задачи (busy-калькулятор,
-        # core/booking/busy.py, брал раньше жёсткий 1ч на любую задачу — #241).
-        duration_min = int(round(b.hours * 60)) if b.hours else None
-
-        with eng.begin() as conn:
-            sid = conn.execute(
-                sa.select(task_status.c.id).where(task_status.c.code == "Not started")
-            ).scalar()
-            row = conn.execute(
-                tasks.insert().values(
-                    title=title,
-                    status_id=sid,
-                    deadline=b.start_at,
-                    user_id=require_owner(uid),
-                    note=task_note,
-                    duration_min=duration_min,
-                ).returning(tasks.c.id)
-            ).first()
-        return ("nexus_task_id", str(row[0]))
-
     from arcana.repos.works_tables import work_status, works
 
     with eng.begin() as conn:
@@ -108,7 +100,10 @@ async def link_booking(b: Booking, *, engine=None) -> Booking:
         return b
     eng = engine or _engine()
     try:
-        field, new_id = await asyncio.to_thread(_link_sync, eng, b)
+        if b.context == "friends":
+            field, new_id = await _link_task(b)
+        else:
+            field, new_id = await asyncio.to_thread(_link_sync, eng, b)
         updated = await asyncio.to_thread(_set_link_sync, eng, b.id, **{field: new_id})
         logger.info("booking #%s linked → %s=%s", b.id, field, new_id)
         return updated or b
@@ -232,9 +227,7 @@ async def update_linked_title(b: Booking, *, engine=None) -> None:
 _MAX_TASK_DURATION_MIN = 24 * 60  # #249: дольше суток — просто не проставляем
 
 
-def _link_block_sync(eng, block: dict) -> Optional[str]:
-    from core.repos.tasks_tables import task_status, tasks
-
+async def _link_block(block: dict) -> Optional[str]:
     start_at, end_at = block["start_at"], block["end_at"]
     reason = (block.get("reason") or "").strip()
     title = f"🚫 {reason}" if reason else "🚫 Занята (букинг)"
@@ -246,22 +239,10 @@ def _link_block_sync(eng, block: dict) -> Optional[str]:
     if duration_min <= 0 or duration_min > _MAX_TASK_DURATION_MIN:
         duration_min = None
 
-    owner = require_owner(block.get("user_id"))
-    with eng.begin() as conn:
-        sid = conn.execute(
-            sa.select(task_status.c.id).where(task_status.c.code == "Not started")
-        ).scalar()
-        row = conn.execute(
-            tasks.insert().values(
-                title=title,
-                status_id=sid,
-                deadline=start_at,
-                user_id=owner,
-                note=note,
-                duration_min=duration_min,
-            ).returning(tasks.c.id)
-        ).first()
-    return str(row[0]) if row else None
+    from core import deeds
+    created = await deeds.create(user_id=require_owner(block.get("user_id")), title=title,
+                                 deadline=_utc_wall(start_at), note=note, duration=duration_min)
+    return created.task_id or None
 
 
 def _set_block_link_sync(eng, block_id: int, task_id: str) -> None:
@@ -279,7 +260,7 @@ async def link_block(block: dict, *, engine=None) -> dict:
     the block itself (booking still blocks slots either way)."""
     eng = engine or _engine()
     try:
-        task_id = await asyncio.to_thread(_link_block_sync, eng, block)
+        task_id = await _link_block(block)
         if task_id:
             await asyncio.to_thread(_set_block_link_sync, eng, block["id"], task_id)
             block = dict(block, nexus_task_id=task_id)

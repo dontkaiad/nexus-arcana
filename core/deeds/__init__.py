@@ -310,5 +310,6 @@ async def sitter_advance(task, *, owner_tg: int, tz_offset: int, cycle: datetime
 
 
 from core.deeds.cancelling import cancel, restore  # noqa: E402 — each action lives in its own file
+from core.deeds.creating import create  # noqa: E402
 from core.deeds.editing import edit  # noqa: E402
 from core.deeds.moving import move  # noqa: E402

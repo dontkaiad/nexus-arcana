@@ -10,7 +10,7 @@ import pytest
 from aiogram.types import CallbackQuery, Chat, Message, User
 from sqlalchemy import text
 
-from core import llm_budget, task_create
+from core import deeds, llm_budget
 from core.db import get_engine
 from nexus.agent import act, brain, live
 from nexus.handlers import agent_ui, inbox
@@ -96,7 +96,7 @@ def world(monkeypatch):
     monkeypatch.setattr(live, "WAIT", 0.05)
     monkeypatch.setattr(llm_budget, "agent_may_run", lambda: True)
     monkeypatch.setattr(act, "_haiku_task_category", AsyncMock(return_value="💳 Прочее"))
-    monkeypatch.setattr(task_create, "schedule", AsyncMock())
+    monkeypatch.setattr(deeds.ports, "jobs", None)
     monkeypatch.setattr("core.list_manager.search_memory_categories", AsyncMock(return_value={}))
     w.categories = AsyncMock(return_value=[])                     # the small call for the category of new purchases
     monkeypatch.setattr(act, "parse_buy_text", w.categories, raising=False)

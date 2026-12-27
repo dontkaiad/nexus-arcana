@@ -13,6 +13,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from sqlalchemy import delete, text
 
+from tests.deeds_stub import jobs_into
 from core import cat_health_chat as chat
 from core import memory as mem
 from core.db import get_engine
@@ -39,7 +40,7 @@ def _env():
     with patch("core.cat_health.get_user_id", AsyncMock(return_value=MARK)), \
          patch("core.cat_health._today_tz", AsyncMock(side_effect=lambda tg: (today(), TZ))), \
          patch("core.memory._health_today", AsyncMock(side_effect=lambda tg: today())), \
-         patch("miniapp.backend.routes.writes._reschedule_task_reminder", resched), \
+         jobs_into(resched), \
          patch.object(mem, "_resolve_alias", AsyncMock(return_value=None)), \
          patch("core.repos.pg_memory_repo._spawn_index"):
         _env.resched = resched
@@ -278,7 +279,7 @@ async def test_a_storage_failure_falls_back_to_a_plain_fact(cat):
 
 async def test_a_failed_reminder_keeps_the_record_and_says_so(cat):
     h = {"тип": "визит", "кот": "Тучка", "название": "осмотр", "дата": D(10).isoformat(), "вид": "visit"}
-    with patch("core.cat_health._tasks.create", AsyncMock(side_effect=RuntimeError("db down"))):
+    with patch("core.deeds._repo.create", AsyncMock(side_effect=RuntimeError("db down"))):
         r, _ = await say("Тучка осмотр", reply("x", "тучка", "k", h))
     assert r["kind"] == "cat_health" and r["health"]["task_linked"] is False and "напомню" not in r["health"]["summary_html"] and len(repo.list_visits(MARK, cat)) == 1
 

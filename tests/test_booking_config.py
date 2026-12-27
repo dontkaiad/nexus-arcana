@@ -8,7 +8,7 @@ import pytest
 import sqlalchemy as sa
 from sqlalchemy.pool import StaticPool
 
-from deeds_stub import cancel_on
+from deeds_stub import cancel_on, create_on
 
 from core.booking import repo
 
@@ -107,29 +107,30 @@ async def test_block_edit_updates_fields_and_relinks_task():
     """#253: правка блока из списка (сабпанель, как DetailPanel в job-hunter) —
     даты/повод меняются, линкованная задача (#249) перевыпускается на новые."""
     eng = _make_engine()
-    s = datetime(2026, 10, 1, tzinfo=UTC)
-    b = await repo.add_block("u1", s, s + timedelta(days=1), "отпуск", engine=eng)
-    old_task_id = b["nexus_task_id"]
-    assert old_task_id
+    with create_on(eng):
+        s = datetime(2026, 10, 1, tzinfo=UTC)
+        b = await repo.add_block("u1", s, s + timedelta(days=1), "отпуск", engine=eng)
+        old_task_id = b["nexus_task_id"]
+        assert old_task_id
 
-    new_s = datetime(2026, 10, 10, tzinfo=UTC)
-    with cancel_on(eng):
-        updated = await repo.edit_block(
-            b["id"], "u1", start_at=new_s, end_at=new_s + timedelta(days=2),
-            reason="возвращение из отпуска", engine=eng,
-        )
-    assert updated["reason"] == "возвращение из отпуска"
-    assert updated["nexus_task_id"] and updated["nexus_task_id"] != old_task_id
+        new_s = datetime(2026, 10, 10, tzinfo=UTC)
+        with cancel_on(eng):
+            updated = await repo.edit_block(
+                b["id"], "u1", start_at=new_s, end_at=new_s + timedelta(days=2),
+                reason="возвращение из отпуска", engine=eng,
+            )
+        assert updated["reason"] == "возвращение из отпуска"
+        assert updated["nexus_task_id"] and updated["nexus_task_id"] != old_task_id
 
-    with eng.connect() as conn:
-        old_status = conn.execute(sa.text(
-            "SELECT s.code FROM tasks t JOIN task_status s ON s.id = t.status_id WHERE t.id = :i"
-        ), {"i": int(old_task_id)}).scalar()
-        new_row = conn.execute(sa.text(
-            "SELECT title FROM tasks WHERE id = :i"
-        ), {"i": int(updated["nexus_task_id"])}).first()
-    assert old_status == "Archived"
-    assert "возвращение из отпуска" in new_row[0]
+        with eng.connect() as conn:
+            old_status = conn.execute(sa.text(
+                "SELECT s.code FROM tasks t JOIN task_status s ON s.id = t.status_id WHERE t.id = :i"
+            ), {"i": int(old_task_id)}).scalar()
+            new_row = conn.execute(sa.text(
+                "SELECT title FROM tasks WHERE id = :i"
+            ), {"i": int(updated["nexus_task_id"])}).first()
+        assert old_status == "Archived"
+        assert "возвращение из отпуска" in new_row[0]
 
 
 @pytest.mark.asyncio
@@ -144,21 +145,22 @@ async def test_block_links_nexus_task_visible_in_day():
     нексусе на это" — add_block теперь линкует задачу (видна в «Мой день»),
     del_block архивирует её при снятии блока."""
     eng = _make_engine()
-    s = datetime(2026, 10, 1, tzinfo=UTC)
-    b = await repo.add_block("u1", s, s + timedelta(days=1), "возвращение из отпуска", engine=eng)
-    assert b["nexus_task_id"]
+    with create_on(eng):
+        s = datetime(2026, 10, 1, tzinfo=UTC)
+        b = await repo.add_block("u1", s, s + timedelta(days=1), "возвращение из отпуска", engine=eng)
+        assert b["nexus_task_id"]
 
-    with eng.connect() as conn:
-        row = conn.execute(sa.text(
-            "SELECT title, duration_min FROM tasks WHERE id = :id"
-        ), {"id": int(b["nexus_task_id"])}).first()
-    assert "возвращение из отпуска" in row[0]
-    assert row[1] == 24 * 60  # ровно сутки
+        with eng.connect() as conn:
+            row = conn.execute(sa.text(
+                "SELECT title, duration_min FROM tasks WHERE id = :id"
+            ), {"id": int(b["nexus_task_id"])}).first()
+        assert "возвращение из отпуска" in row[0]
+        assert row[1] == 24 * 60  # ровно сутки
 
-    with cancel_on(eng):
-        await repo.del_block(b["id"], "u1", engine=eng)
-    with eng.connect() as conn:
-        archived = conn.execute(sa.text(
-            "SELECT s.code FROM tasks t JOIN task_status s ON s.id = t.status_id WHERE t.id = :id"
-        ), {"id": int(b["nexus_task_id"])}).scalar()
-    assert archived == "Archived"
+        with cancel_on(eng):
+            await repo.del_block(b["id"], "u1", engine=eng)
+        with eng.connect() as conn:
+            archived = conn.execute(sa.text(
+                "SELECT s.code FROM tasks t JOIN task_status s ON s.id = t.status_id WHERE t.id = :id"
+            ), {"id": int(b["nexus_task_id"])}).scalar()
+        assert archived == "Archived"

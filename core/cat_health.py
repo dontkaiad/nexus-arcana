@@ -16,7 +16,6 @@ from datetime import date, datetime, timedelta, timezone
 from typing import Any, Dict, Optional
 
 from core import deeds
-from core.props import _date, _relation, _select, _status, _text, _title
 from core.repos import pg_cat_health_repo as repo
 from core.repos import pg_cats_repo
 from core.user_manager import get_user_id
@@ -70,25 +69,12 @@ async def _make_task(owner_tg: int, user_id: str, title: str, cat_id: int, tz: i
                      reminder_local: Optional[str], daily: bool = False, note: Optional[str] = None) -> Optional[int]:
     """Создать задачу-напоминание про кота. None при любом сбое (запись здоровья от этого не страдает)."""
     try:
-        props: Dict[str, Any] = {"Задача": _title(title), "Статус": _status("Not started"), "Категория": _select(CAT_CATEGORY),
-                                 "🪪 Пользователи": _relation(user_id)}
-        if deadline:
-            props["Дедлайн"] = _date(deadline.isoformat())
-        if reminder_local:
-            sign = "+" if tz >= 0 else "-"
-            props["Напоминание"] = _date(f"{reminder_local}:00{sign}{abs(tz):02d}:00")
-        if note:
-            props["Заметка"] = _text(note)
-        pid = await _tasks.create("", props)
-        if not pid:
-            return None
-        await _tasks.set_cat(pid, cat_id)
-        if daily:
-            await _tasks.set_repeat_fields(pid, "Ежедневно", None, "%02d:00" % REMIND_HOUR)
-        if reminder_local:
-            from miniapp.backend.routes.writes import _reschedule_task_reminder
-            await _reschedule_task_reminder(pid, owner_tg, title, reminder_local, tz)
-        return int(pid)
+        created = await deeds.create(
+            user_id=user_id, title=title, category=CAT_CATEGORY, cat_id=cat_id, note=note or "",
+            deadline=deadline.isoformat() if deadline else "", reminder=reminder_local or "", tz_offset=tz,
+            tg_id=owner_tg, repeat="Ежедневно" if daily else "",
+            repeat_time="%02d:00" % REMIND_HOUR if daily else None)
+        return int(created.task_id) if created.ok else None
     except Exception:
         logger.warning("cat health: task create failed", exc_info=True)
         return None

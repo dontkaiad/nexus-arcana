@@ -10,7 +10,7 @@ from datetime import datetime, timedelta, timezone
 from html import escape
 from typing import Any, Dict, List, Optional, Tuple
 
-from core import list_manager, llm_budget, llm_fallback, mcp_lists, mcp_memory, mcp_tasks, models, task_create
+from core import deeds, list_manager, llm_budget, llm_fallback, mcp_lists, mcp_memory, mcp_tasks, models
 from core.classifier import _haiku_task_category
 from core.date_extract import apply_daypart, parse_when
 from core.lists_parser import parse_buy_text
@@ -19,7 +19,6 @@ from core.option_helper import strip_emoji
 from core.repos import pg_nexus_lists_mcp_repo as lists_repo
 from nexus.repos import agent_repo
 from nexus.repos.pg_notes_repo import PgNotesRepo
-from core.repos.pg_tasks_repo import PgTasksRepo
 
 logger = logging.getLogger("nexus.agent")
 
@@ -108,15 +107,14 @@ async def add_task(ctx: Ctx, args: Dict[str, Any]) -> str:
         d = d or day
     with _small_call(ctx):
         category = await _haiku_task_category(title)
-    task_id = await task_create.create(PgTasksRepo(), ctx.user_id, title=title, priority=PRIORITY, category=category,
-                                       d=d, hhmm=hhmm, reminder=reminder, tz_offset=ctx.tz_offset)
-    if not task_id:
+    deadline = (f"{d.isoformat()}T{hhmm}" if hhmm else d.isoformat()) if d else ""
+    created = await deeds.create(user_id=ctx.user_id, title=title, priority=PRIORITY, category=category,
+                                 deadline=deadline, reminder=reminder.strftime("%Y-%m-%dT%H:%M") if reminder else "",
+                                 tz_offset=ctx.tz_offset, tg_id=ctx.tg_id)
+    if not created.ok:
         raise RuntimeError("task not created")
+    task_id = created.task_id
     await _wrote(ctx, "task", task_id, title)
-    at = f"{d.isoformat()}T{hhmm or ALL_DAY_REMINDER}" if d else None
-    await task_create.schedule(ctx.tg_id, title, task_id, ctx.tz_offset,
-                               reminder_local=reminder.strftime("%Y-%m-%dT%H:%M") if reminder else None,
-                               deadline_local=at)
     line = f"⚡ Дело: {escape(title)}"
     if d:
         line += f" · {d.strftime('%d.%m')}" + (f" {hhmm}" if hhmm else "")
@@ -249,7 +247,6 @@ def _checked(outcome: str) -> None:
 async def _take_back(user_id: str, kind: str, ref: str) -> int:
     """→ how many things of the record stayed because she changed them."""
     if kind == "task":
-        from core import deeds
         res = await deeds.cancel(ref, user_id=user_id, source="agent")     # no buttons here: a meeting stays
         if not res.ok and res.outcome != deeds.ALREADY:
             raise Stays("дело не убралось")

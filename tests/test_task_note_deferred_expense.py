@@ -81,7 +81,7 @@ async def test_do_save_task_writes_note_prop(mock_message):
         created.update(props)
         return "t99"
 
-    with patch.object(tasks_mod._repo, "create", AsyncMock(side_effect=_fake_create)), \
+    with patch("core.deeds._repo.create", AsyncMock(side_effect=_fake_create)), \
          patch.object(pg_tasks_repo, "_ensure_lookups", MagicMock()), \
          patch.object(tasks_mod, "_get_user_tz", AsyncMock(return_value=3)), \
          patch.object(tasks_mod, "ask_claude", AsyncMock(return_value="")), \
@@ -93,7 +93,7 @@ async def test_do_save_task_writes_note_prop(mock_message):
             msg,
             {"title": "прийти к нотариусу", "category": "💳 Прочее",
              "priority": "Срочно", "deadline": "2026-09-03",
-             "note": "оплата 1250 рублей"},
+             "note": "оплата 1250 рублей", "user_id": "u-1"},
             chat_id=msg.chat.id, uid=msg.from_user.id,
         )
 
@@ -110,7 +110,7 @@ async def test_do_save_task_no_note_no_prop(mock_message):
         created.update(props)
         return "t100"
 
-    with patch.object(tasks_mod._repo, "create", AsyncMock(side_effect=_fake_create)), \
+    with patch("core.deeds._repo.create", AsyncMock(side_effect=_fake_create)), \
          patch.object(pg_tasks_repo, "_ensure_lookups", MagicMock()), \
          patch.object(tasks_mod, "_get_user_tz", AsyncMock(return_value=3)), \
          patch.object(tasks_mod, "ask_claude", AsyncMock(return_value="")), \

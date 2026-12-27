@@ -231,7 +231,7 @@ class TestQuickCreateTasksPG:
             assert m_smp.await_args.kwargs["page_type"] == "task"
 
     @pytest.mark.asyncio
-    async def test_arcana_choice_no_without_uid_omits_relation(self, mock_callback):
+    async def test_arcana_choice_no_without_uid_writes_no_task(self, mock_callback):
         from nexus.nexus_bot import on_arcana_choice, _pkv, _PK_ARCANA
 
         uid = 700000001
@@ -241,8 +241,7 @@ class TestQuickCreateTasksPG:
         p_create, p_lr, p_lt, p_smp, p_nudge = self._patches()
         with p_create as m_create, p_lr, p_lt, p_smp, p_nudge:
             await on_arcana_choice(cb, user_id="")
-            props = m_create.call_args.args[1]
-            assert "🪪 Пользователи" not in props
+            m_create.assert_not_awaited()
 
     @pytest.mark.asyncio
     async def test_unknown_clarify_task_creates_task_in_pg(self, mock_callback):

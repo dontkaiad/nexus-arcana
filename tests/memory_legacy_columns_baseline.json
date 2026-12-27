@@ -494,7 +494,7 @@
  },
  "miniapp/backend/routes/writes.py": {
   "cat_id": 6,
-  "category": 19,
+  "category": 22,
   "is_current": 3,
   "person_id": 2
  },
@@ -509,7 +509,7 @@
   "category": 5
  },
  "nexus/handlers/finance_budget_save.py": {
-  "category": 5
+  "category": 6
  },
  "nexus/handlers/finance_budget_setup.py": {
   "category": 9
@@ -518,7 +518,7 @@
   "category": 7
  },
  "nexus/handlers/lists.py": {
-  "category": 70
+  "category": 72
  },
  "nexus/handlers/memory.py": {
   "category": 3,
@@ -528,7 +528,7 @@
   "category": 4
  },
  "nexus/handlers/tasks_done.py": {
-  "category": 5
+  "category": 6
  },
  "nexus/nexus_bot.py": {
   "category": 21

@@ -183,20 +183,23 @@ def _find_task(conn, user_id: str, title: str) -> Optional[int]:
         .order_by(tasks.c.id)).scalar()
 
 
-def _create_task_sync(user_id: str, trip: Trip, block_id: int, remind: datetime) -> Tuple[Optional[int], bool]:
-    require_owner(user_id)
-    from core.repos.tasks_tables import task_status, tasks
-    title = task_title(trip)
+def _find_task_sync(user_id: str, title: str) -> Optional[int]:
     with _engine().begin() as conn:
-        found = _find_task(conn, user_id, title)
-        if found:
-            return found, False
-        sid = conn.execute(sa.select(task_status.c.id).where(task_status.c.code == "Not started")).scalar()
-        tid = conn.execute(tasks.insert().values(
-            title=title, status_id=sid, user_id=user_id, reminder=remind,
-            note="отъезд %s – %s · блок букинга #%s" % (trip.start.strftime("%d.%m.%Y"), trip.end.strftime("%d.%m.%Y"), block_id),
-        ).returning(tasks.c.id)).scalar()
-    return (int(tid) if tid else None), bool(tid)
+        return _find_task(conn, user_id, title)
+
+
+async def _create_task(user_id: str, trip: Trip, block_id: int, remind: datetime) -> Tuple[Optional[int], bool]:
+    from core.booking.linkage import _utc_wall
+    from core import deeds
+    require_owner(user_id)
+    title = task_title(trip)
+    found = await asyncio.to_thread(_find_task_sync, user_id, title)
+    if found:
+        return found, False
+    created = await deeds.create(
+        user_id=user_id, title=title, reminder=_utc_wall(remind),
+        note="отъезд %s – %s · блок букинга #%s" % (trip.start.strftime("%d.%m.%Y"), trip.end.strftime("%d.%m.%Y"), block_id))
+    return (int(created.task_id) if created.ok else None), created.ok
 
 
 async def create_trip(user_id: str, trip: Trip, today: date) -> TripResult:
@@ -210,7 +213,7 @@ async def create_trip(user_id: str, trip: Trip, today: date) -> TripResult:
     if created:
         block = await add_block(user_id, start_at, end_at, BLOCK_REASON)
     remind = reminder_for(trip.start, today)
-    tid, tcreated = await asyncio.to_thread(_create_task_sync, user_id, trip, int(block["id"]), remind)
+    tid, tcreated = await _create_task(user_id, trip, int(block["id"]), remind)
     return TripResult(int(block["id"]), created, tid, tcreated, remind)
 
 

@@ -24,7 +24,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from core.classifier import _haiku_task_category
 from core import mcp_tasks as rules
-from core import deeds, task_create
+from core import deeds
 from core.bot_notify import notify_log_group
 from core.config import config
 from core.user_manager import get_user_id
@@ -38,7 +38,6 @@ logger = logging.getLogger("miniapp.mcp_tasks")
 
 router = APIRouter()
 _repo = deeds._repo
-_schedule = task_create.schedule          # the same scheduling as the agent's
 _create_limiter = rules.DailyLimiter(rules.CREATE_LIMIT_PER_DAY)
 _reschedule_limiter = rules.DailyLimiter(rules.RESCHEDULE_LIMIT_PER_DAY)
 
@@ -163,18 +162,20 @@ async def mcp_create_task(body: CreateBody, tg_id: int = Depends(current_user_id
 
     _limited(_create_limiter, "created tasks")
     try:
-        task_id = await task_create.create(_repo, user_id, title=title, priority=priority, category=category, d=d,
-                                           hhmm=hhmm, reminder=rem, tz_offset=tz_offset)
+        from miniapp.backend.routes.writes import _register_deed_ports
+        _register_deed_ports()
+        created = await deeds.create(
+            user_id=user_id, title=title, priority=priority, category=category,
+            deadline=f"{d.isoformat()}T{hhmm}" if hhmm else d.isoformat(),
+            reminder=rem.strftime("%Y-%m-%dT%H:%M") if rem else "", tz_offset=tz_offset, tg_id=tg_id)
     except Exception:
         _create_limiter.release()
         raise
-    if not task_id:
+    if not created.ok:
         _create_limiter.release()
         raise HTTPException(status_code=500, detail={"code": "create_failed", "message": "failed to create the task"})
+    task_id = created.task_id
 
-    deadline_local = f"{d.isoformat()}T{hhmm}" if hhmm else f"{d.isoformat()}T09:00"
-    await _schedule(tg_id, title, task_id, tz_offset,
-                    reminder_local=rem.strftime("%Y-%m-%dT%H:%M") if rem else None, deadline_local=deadline_local)
     await _alert(rules.alert_created(title, d.isoformat(), hhmm))
     conflicts = await _find_conflicts(user_id, tz_offset, d, hhmm, None)
     if conflicts:

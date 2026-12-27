@@ -41,54 +41,22 @@ async def _do_save_task(message: Message, data: dict, chat_id: int = None, uid: 
     real_category = _match_code(_category_id, data.get("category") or "💳 Прочее", "💳 Прочее")
     user_id = data.get("user_id", "")
 
-    props = {
-        "Задача":    _title(data["title"]),
-        "Статус":    {"status": {"name": "Not started"}},
-        "Приоритет": _select(real_priority or "🟡 Важно"),
-        "Категория": _select(real_category or "💳 Прочее"),
-    }
-    if data.get("deadline"):
-        props["Дедлайн"] = _tasks._date_with_tz(data["deadline"], tz_offset)
-    if data.get("reminder_time"):
-        props["Напоминание"] = _tasks._date_with_tz(data["reminder_time"], tz_offset)
-    if data.get("duration_min"):
-        props["Длительность"] = _number(data["duration_min"])
+    cid = chat_id or message.chat.id
     note = (data.get("note") or "").strip()
-    if note:
-        props["Заметка"] = _text(note)
-    if user_id:
-        props["🪪 Пользователи"] = _relation(user_id)
-
-    result = await _repo.create(config.nexus.db_tasks, props)
-    if not result:
+    created = await _tasks.deeds.create(
+        user_id=user_id, title=data["title"], priority=real_priority or "🟡 Важно",
+        category=real_category or "💳 Прочее", deadline=data.get("deadline") or "",
+        reminder=data.get("reminder_time") or "", tz_offset=tz_offset, tg_id=uid, chat_id=cid,
+        duration=data.get("duration_min"), note=note, repeat=data.get("repeat") or "",
+        day_of_week=data.get("day_of_week"), repeat_time=data.get("repeat_time"))
+    if not created.ok:
         await message.answer("⚠️ Ошибка записи в PG.")
         return
+    result = created.task_id
 
     # Запоминаем последнюю созданную запись для контекстного редактирования
     _tasks.last_record_set(uid, "task", result)
     _tasks._last_task_set(uid, result)  # окно для уточнений (TTL 10 мин, потолок 30)
-
-    # Сохраняем поля повторения если задача повторяющаяся
-    _repeat = data.get("repeat") or "Нет"
-    if _repeat and _repeat != "Нет":
-        await _repo.set_repeat_fields(result, _repeat, data.get("day_of_week"), data.get("repeat_time"))
-
-    # Планируем напоминание и дедлайн
-    cid = chat_id or message.chat.id
-
-    has_reminder = bool(data.get("reminder_time"))
-    if has_reminder:
-        logger.info("_do_save_task: scheduling reminder task_id=%s repeat=%s reminder=%s",
-                     result[:8], data.get("repeat", "Нет"), data["reminder_time"])
-        await _tasks._schedule_reminder(cid, data["title"], data["reminder_time"], result, tz_offset)
-
-    if data.get("deadline") and not has_reminder:
-        deadline = data["deadline"]
-        if "T" not in deadline:
-            deadline = deadline + "T09:00"
-        logger.info("_do_save_task: scheduling deadline task_id=%s deadline=%s", result[:8], deadline)
-        await _tasks._schedule_deadline_check(cid, data["title"], deadline, result, tz_offset,
-                                        duration_min=data.get("duration_min"))
 
     deadline_display = _tasks._say(data.get("deadline") or "без даты")
     reminder_display = _tasks._say(data.get("reminder_time") or "")

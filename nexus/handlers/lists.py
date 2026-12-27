@@ -13,6 +13,7 @@ from typing import Optional
 from aiogram import Router
 from aiogram.types import Message, CallbackQuery, InlineKeyboardMarkup, InlineKeyboardButton
 
+from core import deeds
 from core import categories
 from core.claude_client import ask_claude
 from core.repos.lists_repo import (
@@ -89,6 +90,11 @@ _PARSE_INV_SYSTEM = (
     '{"items":[{"name":"гречка","quantity":1,"note":"1кг","category":"🍜 Продукты"},'
     '{"name":"молоко","quantity":1,"note":"1л","category":"🍜 Продукты"}]}\n'
 )
+
+
+async def _checklist_task(title: str, user_id: str) -> str:
+    """Дело, под которым живёт группа чеклиста; '' если не записалось."""
+    return (await deeds.create(user_id=user_id, title=title, priority="Важно", category="💳 Прочее")).task_id
 
 
 # Категория-хинты для regex-fallback'а (когда Haiku не справился).
@@ -1042,7 +1048,7 @@ async def handle_list_check(msg: Message, data: dict, user_id: str = "") -> None
         await msg.answer(f"📋 <b>{name}</b>\n\nОтправь пункты чеклиста — каждый на новой строке или через запятую.", parse_mode="HTML")
         return
 
-    parent_task_id = await _repo.add_checklist_task(name, user_id)
+    parent_task_id = await _checklist_task(name, user_id)
     items = [{"name": it, "group": name} for it in items_raw if it]
     if parent_task_id:
         for it in items:
@@ -1408,7 +1414,7 @@ async def handle_list_pending(msg: Message, user_id: str = "") -> bool:
                 raw_items.append(part)
         group = pending.get("group", "Чеклист")
         p_user_id = pending.get("user_id", user_id)
-        parent_task_id = await _repo.add_checklist_task(group, p_user_id)
+        parent_task_id = await _checklist_task(group, p_user_id)
         items = [{"name": it, "group": group} for it in raw_items]
         if parent_task_id:
             for it in items:
@@ -1820,16 +1826,11 @@ async def on_list_remind(query: CallbackQuery, user_id: str = "") -> None:
 
     # Создать задачу-напоминание
     from datetime import date, timedelta
-    from core.config import config as app_config
-    from nexus.handlers.tasks import _date_with_tz
     deadline = (date.today() + timedelta(days=days)).isoformat()
     reminder = (date.today() + timedelta(days=max(days - 1, 1))).isoformat()
     try:
-        db_tasks = app_config.nexus.db_tasks
-        reminder_date_prop = _date_with_tz(reminder + "T10:00", 3)
-        await _repo.create_reminder_task(
-            item_name, category, deadline, reminder_date_prop, db_tasks, p_user_id
-        )
+        await deeds.create(user_id=p_user_id, title=f"Купить {item_name}", priority="Важно", category=category,
+                           deadline=deadline, reminder=reminder + "T10:00", tz_offset=3, tg_id=query.from_user.id)
     except Exception as e:
         logger.error("on_list_remind create task: %s", e)
         await query.answer("⚠️ Не удалось создать напоминание.", show_alert=True)

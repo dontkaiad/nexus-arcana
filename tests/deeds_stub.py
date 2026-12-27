@@ -4,6 +4,7 @@ from __future__ import annotations
 import os
 import tempfile
 from contextlib import contextmanager
+from datetime import datetime
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -137,3 +138,31 @@ def edit_on(engine):
         return deeds.editing.Edited(deeds.editing.EDITED, title=title)
 
     return patch.object(deeds, "edit", edit)
+
+
+def create_on(engine):
+    """``deeds.create`` for a test whose tasks live in its own SQLite: the columns the booking writes."""
+    import sqlalchemy as sa
+
+    async def create(*, user_id, title, deadline="", reminder="", note="", duration=None, **_):
+        when = lambda v: datetime.fromisoformat(v).replace(tzinfo=None).isoformat(" ") if v else None
+        cols = {"title": title, "user_id": user_id, "deadline": when(deadline), "reminder": when(reminder),
+                "note": note, "duration_min": duration}
+        cols = {k: v for k, v in cols.items() if v not in (None, "")}      # a test's table may lack a column
+        with engine.begin() as c:
+            tid = c.execute(sa.text(
+                f"INSERT INTO tasks (status_id, {', '.join(cols)}) VALUES "
+                f"((SELECT id FROM task_status WHERE code = 'Not started'), {', '.join(':' + k for k in cols)}) "
+                "RETURNING id"), cols).scalar()
+        return deeds.creating.Created(deeds.creating.CREATED, str(tid))
+
+    return patch.object(deeds, "create", create)
+
+
+def jobs_into(arm):
+    """``ports.jobs`` that records what was armed as ``arm(task_id, tg_id, title, wall, tz)``."""
+    async def _arm(task_id, title, *, chat_id, tz_offset, reminder_wall, deadline_wall, duration_min):
+        if reminder_wall:
+            await arm(task_id, chat_id, title, reminder_wall, tz_offset)
+
+    return patch.object(ports, "jobs", MagicMock(arm=_arm))
