@@ -55,7 +55,8 @@ async def close_work_as_done(work_id: str, user_id: str = "", work=None) -> bool
         if work is None:
             return False
         if (work.repeat or "Нет") == "Нет":
-            return await repo.set_status(work_id, "done")
+            from arcana.work_cycle import finish_work
+            return await finish_work(work_id)
         from arcana.work_cycle import complete_recurring_work
         from core.shared_handlers import get_user_tz
         tg_id = await _owner_tg_id(user_id)

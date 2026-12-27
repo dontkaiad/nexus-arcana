@@ -100,7 +100,7 @@ async def test_work_relation_dispatch_and_close():
     with patch.object(PgSessionsRepo, "set_work_id", AsyncMock(return_value=True)) as m_s, \
          patch.object(PgRitualsRepo, "set_work_id", AsyncMock(return_value=True)) as m_r, \
          patch.object(PgWorksRepo, "find_by_id", AsyncMock(return_value=work)), \
-         patch.object(PgWorksRepo, "set_status", AsyncMock(return_value=True)) as m_close:
+         patch.object(PgWorksRepo, "mark_done", AsyncMock(return_value=True)) as m_close:
         assert await wr.set_event_work_id("session", "s1", "9") is True
         m_s.assert_awaited_once_with("s1", "9")
 
@@ -108,7 +108,7 @@ async def test_work_relation_dispatch_and_close():
         m_r.assert_awaited_once_with("r1", "9")
 
         assert await wr.close_work_as_done("9") is True
-        m_close.assert_awaited_once_with("9", "done")
+        m_close.assert_awaited_once_with("9")
 
 
 # ── #154 стадия 5: link_practice_record ──────────────────────────────────────
@@ -124,14 +124,14 @@ async def test_link_practice_record_uses_existing_open_work():
     with patch.object(PgWorksRepo, "find_active_for_client", AsyncMock(return_value=work)), \
          patch.object(PgWorksRepo, "create", AsyncMock()) as m_create, \
          patch.object(PgSessionsRepo, "set_work_id", AsyncMock(return_value=True)) as m_set, \
-         patch.object(PgWorksRepo, "set_status", AsyncMock(return_value=True)) as m_close:
+         patch.object(PgWorksRepo, "mark_done", AsyncMock(return_value=True)) as m_close:
         wid, created = await wr.link_practice_record(
             "session", ["s1", "s2"], "5", "🃏 Расклад", "Уля — приворот", "u",
         )
     assert (wid, created) == ("9", False)
     m_create.assert_not_called()
     assert {c.args for c in m_set.await_args_list} == {("s1", "9"), ("s2", "9")}
-    m_close.assert_awaited_once_with("9", "done")
+    m_close.assert_awaited_once_with("9")
 
 
 @pytest.mark.asyncio
@@ -145,7 +145,7 @@ async def test_link_practice_record_creates_work_when_none():
          patch.object(PgWorksRepo, "find_by_id", AsyncMock(return_value=Work(
              id="42", title="W", priority="Можно потом", deadline_str="", category_str="", has_client=True))), \
          patch.object(PgRitualsRepo, "set_work_id", AsyncMock(return_value=True)) as m_set, \
-         patch.object(PgWorksRepo, "set_status", AsyncMock(return_value=True)) as m_close:
+         patch.object(PgWorksRepo, "mark_done", AsyncMock(return_value=True)) as m_close:
         wid, created = await wr.link_practice_record(
             "ritual", "r1", "5", "✨ Ритуал", "Чистка дома", "u",
         )
@@ -153,7 +153,7 @@ async def test_link_practice_record_creates_work_when_none():
     assert m_create.await_args.kwargs["category"] == "✨ Ритуал"
     assert m_create.await_args.kwargs["client_id"] == "5"
     m_set.assert_awaited_once_with("r1", "42")
-    m_close.assert_awaited_once_with("42", "done")
+    m_close.assert_awaited_once_with("42")
 
 
 @pytest.mark.asyncio

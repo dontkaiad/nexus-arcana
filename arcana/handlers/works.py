@@ -169,7 +169,8 @@ async def handle_work_done(message: Message, text: str, user_id: str = "") -> No
             await message.answer(f"🔥 Работа выполнена!\n🔮 {best.title}{tail}")
             return
 
-        ok = await _repo.mark_done(best.id)
+        from arcana.work_cycle import finish_work
+        ok = await finish_work(best.id)
         if ok:
             await message.answer(f"🔥 Работа выполнена!\n🔮 {best.title}")
         else:

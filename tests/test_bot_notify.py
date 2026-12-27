@@ -201,9 +201,9 @@ def test_arcana_work_done_is_silent(client):
     )
     mock_repo = MagicMock()
     mock_repo.find_by_id = AsyncMock(return_value=pg_work)
-    mock_repo.set_status = AsyncMock(return_value=True)
     notify = AsyncMock(return_value=True)
     with patch("miniapp.backend.routes.writes.notify_user", notify), \
+         patch("arcana.work_cycle.finish_work", AsyncMock(return_value=True)), \
          patch("miniapp.backend.routes.writes._works_pg_repo", mock_repo):
         r = client.post("/api/arcana/works/42/done")
     assert r.status_code == 200

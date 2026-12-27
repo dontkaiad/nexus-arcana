@@ -1210,7 +1210,8 @@ async def on_complete_work(query: CallbackQuery, user_id: str = "") -> None:
         tail = f" Следующий раз: {nxt}" if nxt else ""
         await query.message.reply(f"🔄 Повторяющаяся работа отмечена.{tail}")
         return
-    result = await _repo.mark_work_done(work_id)
+    from arcana.work_cycle import finish_work
+    result = await finish_work(work_id)
     if result:
         try:
             await query.message.edit_reply_markup()

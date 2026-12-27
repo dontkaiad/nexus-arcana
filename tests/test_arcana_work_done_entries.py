@@ -58,8 +58,6 @@ class FakeWorks:
     async def mark_done(self, _id):
         return await self.set_status(_id, "done")
 
-    mark_work_done = mark_done
-
     def state(self) -> dict:
         w = self.work
         return {"status": w.status, "deadline": w.deadline_dt, "reminder": w.reminder_dt,
@@ -133,8 +131,7 @@ async def button(env: Env):
 
 async def checklist(env: Env):
     from arcana.handlers import lists
-    with patch.object(lists._repo, "mark_work_done", AsyncMock(side_effect=env.fake.mark_done)):
-        await lists.on_complete_work(_call("list_complete_work_42"))
+    await lists.on_complete_work(_call("list_complete_work_42"))
 
 
 ENTRIES = {"miniapp": miniapp, "button": button, "checklist": checklist}

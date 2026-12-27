@@ -11,6 +11,31 @@ import logging
 logger = logging.getLogger("arcana.work_cycle")
 
 
+async def finish_work(work_id: str) -> bool:
+    """Работа выполнена: ``done`` и закрытая бронь, заведённая вместе с ней (#686). ОДНА функция для всех входов.
+
+    Повторяющаяся Работа сюда не приходит: она сдвигается (``complete_recurring_work``), и бронь остаётся.
+    Уже закрытая → True и ничего не меняем. Бронь не получилась → Работа всё равно выполнена.
+    True — Работа выполнена."""
+    from arcana.repos.pg_works_repo import PgWorksRepo
+    from core.booking.linkage import complete_linked_booking
+
+    repo = PgWorksRepo()
+    if not await repo.mark_done(work_id):
+        work = await repo.find_by_id(work_id)
+        return bool(work) and work.status == "done"
+    try:
+        work = await repo.find_by_id(work_id)
+        owner = getattr(work, "user_id", "")
+        if owner:
+            await complete_linked_booking(user_id=owner, arcana_work_id=str(work_id))
+        else:
+            logger.warning("finish_work: a work without an owner, its booking is left as it is")
+    except Exception as e:  # noqa: BLE001
+        logger.warning("finish_work: booking sync failed: %s", type(e).__name__)
+    return True
+
+
 async def complete_recurring_work(
     work_id: str, work, title: str, *, tz_offset: int, chat_id: int, tg_id: int,
 ) -> tuple:

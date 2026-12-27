@@ -199,7 +199,7 @@ Reads/writes are pure SQL.
 - `alembic/versions/e1f2a3b4c5d6_works_add_notes.py` — `notes` (#300)
 - `core/booking/busy.py` — busy-interval length honors `duration_min` (#241)
 - `arcana/repos/works_tables.py` — SQLAlchemy Core mirror
-- `arcana/repos/pg_works_repo.py` — `PgWorksRepo` (create/status/deadline/mark_done),
+- `arcana/repos/pg_works_repo.py` — `PgWorksRepo` (create/status/deadline/mark_done; «работа выполнена» — только `arcana/work_cycle.finish_work`, она же закрывает бронь),
   `list_by_client` (all statuses, #154 C4)
 - `arcana/repos/works_repo.py` — seam + `Work` object
 - `arcana/work_cycle.py` — `complete_recurring_work` (#375, #378)
