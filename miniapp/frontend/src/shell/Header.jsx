@@ -1,5 +1,6 @@
 // The title on the sky: emblem and name, the date, the weather, the streak.
 import { EMBLEM_DAY, EMBLEM_NIGHT } from './art.js'
+import { plural } from '../helpers.js'
 import { cityName } from '../ui/weather.jsx'
 
 const degrees = (t) => `${t > 0 ? '+' : t < 0 ? '−' : ''}${Math.abs(t)}°`
@@ -30,7 +31,7 @@ export function Header({ night, title, sub, emblem, weather, streak, onStreak, o
         </div>
         {streak && (
           <button type="button" className="chip-streak" onClick={onStreak} aria-label={`Стрик: ${streak.current}`}>
-            <StreakIcon filled={streak.today} />{streak.current}
+            <StreakIcon filled={streak.today} />{streak.current}<span className="words">{plural(streak.current, 'день', 'дня', 'дней')} подряд</span>
           </button>
         )}
       </div>}

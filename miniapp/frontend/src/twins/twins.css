@@ -44,11 +44,19 @@ body:has(.sky-window) .twins { visibility: hidden; }
 @media (min-width: 1100px) {
   .with-twins .day .app-scroll { padding-left: var(--twin, 400px); }
   .with-twins .night .app-scroll { padding-right: var(--twin, 400px); }
-  .with-twins .app-shell .app-header { padding: 0 24px 14px; }
-  /* his title is by the menu, as hers is by hers */
-  .with-twins .day .app-header h1 { justify-content: flex-end; }
-  .with-twins .day .app-header .meta { justify-content: flex-end; }
+  /* one line over the page: the name stands over the menu, the day over the cards, all on one baseline */
+  .with-twins .app-shell .app-header { height: 96px; padding: 0 18px 18px; display: grid; grid-template-columns: 206px minmax(0, 1fr); gap: 14px; align-items: baseline; align-content: end; }
+  .with-twins .day .app-header { grid-template-columns: minmax(0, 1fr) 206px; }
+  .with-twins .app-header h1 { grid-row: 1; position: relative; padding: 0 10px; font-size: 42px; }
+  .with-twins .app-header h1 > .emblem { width: .95em; height: .95em; }
+  .with-twins .app-header h1 > .chip-offline { position: absolute; top: calc(100% + 4px); right: 0; white-space: nowrap; }
+  .with-twins .night .app-header h1 > .chip-offline { right: auto; left: 0; }
+  .with-twins .day .app-header h1 { grid-column: 2; justify-content: flex-end; }
+  .with-twins .app-header .meta { grid-row: 1; margin: 0; min-height: 0; padding: 0 18px; gap: 18px; align-items: baseline; }
+  .with-twins .day .app-header .meta { grid-column: 1; }
+  .with-twins .day .app-header .meta .when { margin-left: auto; }
   .with-twins .day .app-shell .chip-streak { order: -1; margin: 0; }
+  .with-twins .app-header .meta .when { gap: 18px; }
   .with-twins .app-shell .app-content { padding-left: 18px; padding-right: 18px; }
   /* mirrored: what waits is by Nexus, the menu at the far side */
   .with-twins .desk { grid-template-columns: 206px minmax(0, 1fr); gap: 14px; }

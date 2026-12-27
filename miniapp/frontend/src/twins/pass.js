@@ -7,10 +7,10 @@ export const arc = (a, b, lift, z) => [mix(a[0], b[0], z), mix(a[1], b[1], z) - 
 
 export const DRAWN = .06        // the arm is back, the throw begins
 export const THROWN = .12       // the sun leaves the palm
-export const SUNK = .46
-export const SLEEPY = .49       // whoever let go yawns: the other one's turn
-export const RISEN = .54
-export const CAUGHT = .9        // the moon is in the hands
+export const SUNK = .32
+export const SLEEPY = .3        // whoever let go yawns and says bye, and has the time to be read
+export const RISEN = .56
+export const CAUGHT = .78       // the moon is in the hands
 
 // what each of them does at p; `toNight` is the way it goes
 export function poses(p, toNight) {
@@ -21,7 +21,7 @@ export function poses(p, toNight) {
     }
   }
   return {
-    nexus: { pose: p > .14 ? 'catch' : p > .06 ? 'reach' : 'grab', hold: p <= .14, here: p < .68 },
+    nexus: { pose: p > .22 ? 'catch' : p > .06 ? 'reach' : 'grab', hold: p <= .22, here: p < .68 },
     arcana: { pose: p > .985 ? null : p > .95 ? 'grab' : p > 1 - SLEEPY ? 'release' : 'yawn0', hold: p > .93, here: p > .2 },
   }
 }
@@ -32,10 +32,10 @@ export function flight(p, toNight, hands, sea) {
   const sunHand = hands.nexus
   const moonHand = hands.arcana
   const swing = toNight && hands.back && p < THROWN
-  const [a, b] = toNight ? [THROWN, SUNK] : [.14, SUNK]
+  const [a, b] = toNight ? [THROWN, SUNK] : [.22, .44]
   const sun = swing ? (p <= DRAWN ? hands.back : arc(hands.back, sunHand, sea[3] * .8, part(p, DRAWN, THROWN)))
     : p <= a ? sunHand : p < b ? arc(sunHand, sea, sea[3], part(p, a, b) ** (toNight ? 1.15 : 1)) : under(sea)
-  const [c, d] = toNight ? [RISEN, CAUGHT] : [RISEN, .93]
+  const [c, d] = toNight ? [RISEN, CAUGHT] : [.71, .93]
   const moon = p >= d ? moonHand : p > c ? arc(sea, moonHand, sea[3] * .8, part(p, c, d)) : under(sea)
   return { sun, moon, risen: part(p, c, d) }
 }

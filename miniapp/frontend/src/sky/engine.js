@@ -13,7 +13,7 @@ import { drawWater } from './water.js'
 import { weatherVector } from './weather.js'
 
 const TRANSITION = 1900
-const HAND_TO_HAND = 4300        // the twins throw and catch (twins/pass.js)
+const HAND_TO_HAND = 4500        // the twins throw and catch (twins/pass.js)
 
 export function createSky({ sky, fx, sea, disc, orb }, { night, scene, content, header, onNight, carrier }) {
   const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches

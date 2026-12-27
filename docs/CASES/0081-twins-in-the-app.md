@@ -18,7 +18,7 @@ and the moon, react to what happens on the screen and speak in short lines.
 - **One sun and one moon.** The sky asks `stage.carry()` where they are: at rest they are in the hands, so the light of the
   sky comes from there, and the button that switches day and night lies on them.
 - **The passing is a function of the sky's progress** (`pass.js`): he throws the sun, it sinks, the moon rises into her
-  hands, and back. Whoever let go yawns and says good night while the other one catches. A finger can pull it at any speed. The cards do not travel: they
+  hands, and back. Whoever let go yawns and says bye while the other one catches: the flights are short, so that there is time to read it. A finger can pull it at any speed. The cards do not travel: they
   dissolve where they stand and the new ones are there before the catch. Until both twins are loaded, the sky changes as before.
 - **Lines are written by hand and chosen by code** (`lines.js`, `choose.js`). No model is called. They speak when something
   happened: a tick, a move, a new thing, an answer, a section, a failure, a poke. The same line is not said twice in a row,
@@ -28,7 +28,7 @@ and the moon, react to what happens on the screen and speak in short lines.
   `moment(key)`. If the twins are not there, nobody listens and nothing changes.
 - **Five knots, five charms.** More things than five: the exact number is written beside the hand.
 - **Place.** Computer: Nexus on the left, the menu on the right, for Arcana mirrored; he stands still whatever section is
-  open. Phone: head and chest in the header; in a section the twin looks in only to say a line.
+  open. The name stands over the menu, the date and the streak over the cards, on one line. Phone: head and chest in the header; in a section the twin looks in only to say a line.
 
 ## Rejected
 
