@@ -157,9 +157,9 @@ async def clear_booking_work(booking_id: int, *, user_id: str, engine=None) -> N
 
 
 def _get_by_link_sync(
-    engine, *, nexus_task_id: Optional[str] = None, arcana_work_id: Optional[str] = None,
+    engine, *, user_id: str, nexus_task_id: Optional[str] = None, arcana_work_id: Optional[str] = None,
 ) -> Optional[Booking]:
-    q = sa.select(booking)
+    q = sa.select(booking).where(booking.c.user_id == require_owner(user_id))
     if nexus_task_id is not None:
         q = q.where(booking.c.nexus_task_id == str(nexus_task_id))
     elif arcana_work_id is not None:
@@ -171,7 +171,7 @@ def _get_by_link_sync(
     return _row_to_booking(row) if row else None
 
 
-def _set_link_sync(engine, booking_id: int, *, nexus_task_id=None, arcana_work_id=None) -> Optional[Booking]:
+def _set_link_sync(engine, booking_id: int, *, user_id: str, nexus_task_id=None, arcana_work_id=None) -> Optional[Booking]:
     vals = {}
     if nexus_task_id is not None:
         vals["nexus_task_id"] = str(nexus_task_id)
@@ -181,7 +181,7 @@ def _set_link_sync(engine, booking_id: int, *, nexus_task_id=None, arcana_work_i
         return None
     with engine.begin() as conn:
         row = conn.execute(
-            booking.update().where(booking.c.id == booking_id).values(**vals).returning(booking)
+            booking.update().where(_mine(booking_id, user_id)).values(**vals).returning(booking)
         ).first()
     return _row_to_booking(row) if row else None
 
@@ -254,11 +254,11 @@ async def set_booking_note(booking_id: int, note: str, *, user_id: str, engine=N
 
 
 async def get_booking_by_link(
-    *, nexus_task_id: Optional[str] = None, arcana_work_id: Optional[str] = None, engine=None,
+    *, user_id: str, nexus_task_id: Optional[str] = None, arcana_work_id: Optional[str] = None, engine=None,
 ) -> Optional[Booking]:
     eng = engine or _engine()
     return await asyncio.to_thread(
-        _get_by_link_sync, eng, nexus_task_id=nexus_task_id, arcana_work_id=arcana_work_id,
+        _get_by_link_sync, eng, user_id=user_id, nexus_task_id=nexus_task_id, arcana_work_id=arcana_work_id,
     )
 
 
@@ -273,12 +273,12 @@ async def reschedule_booking(
 
 
 async def set_booking_link(
-    booking_id: int, *, nexus_task_id=None, arcana_work_id=None, engine=None
+    booking_id: int, *, user_id: str, nexus_task_id=None, arcana_work_id=None, engine=None
 ) -> Optional[Booking]:
     """Store the linked Nexus task / 🔮 Work id back on the booking row (B6)."""
     eng = engine or _engine()
     return await asyncio.to_thread(
-        _set_link_sync, eng, booking_id,
+        _set_link_sync, eng, booking_id, user_id=user_id,
         nexus_task_id=nexus_task_id, arcana_work_id=arcana_work_id,
     )
 

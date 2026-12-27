@@ -574,7 +574,7 @@ class Scenario:
                                               end_at=start + timedelta(hours=1), status="confirmed",
                                               requester_tg_id=STRANGER)
             key = "nexus_task_id" if self.bot_name == "nexus" else "arcana_work_id"
-            await bookings.set_booking_link(b.id, **{key: str(item_id)})
+            await bookings.set_booking_link(b.id, user_id=b.user_id, **{key: str(item_id)})
             self.booked[str(item_id)] = (b.id, start)
             self.stats["bookings"] = self.stats.get("bookings", 0) + 1
         self.log(f"создано {kind} {title} напоминание={when and self.wall(when)} срок={deadline and self.wall(deadline)}")

@@ -18,15 +18,15 @@ def _booking(status: str):
 @pytest.mark.parametrize("adapter", [nexus_tasks._NexusReminderAdapter(), ArcanaReminderAdapter()],
                          ids=["nexus", "arcana"])
 async def test_a_record_without_a_booking_may_move(adapter):
-    assert await adapter.keeps_its_time(SimpleNamespace(id=987654321)) is False      # настоящий запрос к базе
+    assert await adapter.keeps_its_time(SimpleNamespace(id=987654321, user_id="u-nobody")) is False      # настоящий запрос к базе
 
 
 @pytest.mark.parametrize("adapter,key", [(nexus_tasks._NexusReminderAdapter(), "nexus_task_id"),
                                          (ArcanaReminderAdapter(), "arcana_work_id")], ids=["nexus", "arcana"])
 async def test_a_record_with_a_confirmed_booking_stays(adapter, key):
     with patch("core.booking.repo.get_booking_by_link", autospec=True, return_value=_booking("confirmed")) as get:
-        assert await adapter.keeps_its_time(SimpleNamespace(id=5)) is True
-    assert get.await_args.kwargs == {key: "5"}
+        assert await adapter.keeps_its_time(SimpleNamespace(id=5, user_id="u-5")) is True
+    assert get.await_args.kwargs == {"user_id": "u-5", key: "5"}
 
 
 def test_arcana_knows_a_deadline_removed_in_the_app():

@@ -19,7 +19,7 @@ async def test_done_completes_the_linked_booking():
          patch("core.bot_notify.clear_task_reminder", AsyncMock()), \
          patch("core.booking.linkage.complete_linked_booking", AsyncMock()) as complete:
         assert (await deeds.done("87", user_id="u-87", tg_id=1, source="test", tz_offset=3)).ok
-    complete.assert_awaited_once_with(nexus_task_id="87")
+    complete.assert_awaited_once_with(user_id="u-87", nexus_task_id="87")
 
 
 @pytest.mark.asyncio

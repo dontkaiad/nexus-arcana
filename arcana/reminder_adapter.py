@@ -102,13 +102,21 @@ class ArcanaReminderAdapter(ReminderAdapter):
     async def unarchive(self, item_id: str, undo: dict, *, tg_id: int = 0) -> None:
         await _repo().restore(item_id, undo["row"])
 
+    async def _owner_of(self, item_id: str) -> str:
+        work = await _repo().find_by_id(item_id)
+        return getattr(work, "user_id", "") or ""
+
     async def booking_ahead(self, item_id: str) -> bool:
         from core.booking.owner_cancel import booking_ahead
-        return bool(await booking_ahead(arcana_work_id=str(item_id)))
+        user_id = await self._owner_of(item_id)
+        return bool(user_id and await booking_ahead(user_id=user_id, arcana_work_id=str(item_id)))
 
     async def cancel_booking(self, item_id: str) -> Optional[str]:
         from core.booking.owner_cancel import cancel_linked
-        note = await cancel_linked(arcana_work_id=str(item_id))
+        user_id = await self._owner_of(item_id)
+        if not user_id:
+            return None
+        note = await cancel_linked(user_id=user_id, arcana_work_id=str(item_id))
         return None if note is None else note.strip()
 
     def ask_time(self, tg_id: int, item_id: str, title: str) -> None:
@@ -175,7 +183,7 @@ class ArcanaReminderAdapter(ReminderAdapter):
         from core.booking.repo import get_booking_by_link
         from core.booking.tables import BLOCKING_BOOKING_STATUSES
         try:
-            booking = await get_booking_by_link(arcana_work_id=str(raw.id))
+            booking = await get_booking_by_link(user_id=raw.user_id, arcana_work_id=str(raw.id))
         except Exception as e:
             logger.warning("keeps_its_time: %s", type(e).__name__)
             return True                                  # не знаем — не переносим сами

@@ -169,5 +169,5 @@ async def test_the_answer_says_when_the_friend_was_not_told(tg, sent, warning):
                         requester_tg_id=tg)
     with patch("core.booking.repo.get_booking_by_link", AsyncMock(return_value=b)), \
          patch("core.booking.repo.set_booking_status", AsyncMock()):
-        note = await owner_cancel.cancel_linked(nexus_task_id="1", notify=AsyncMock(return_value=sent))
+        note = await owner_cancel.cancel_linked(user_id=MARK, nexus_task_id="1", notify=AsyncMock(return_value=sent))
     assert ("⚠️" in note) is bool(warning) and warning in note

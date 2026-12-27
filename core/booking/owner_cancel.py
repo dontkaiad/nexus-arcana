@@ -47,25 +47,25 @@ async def notify_friend(b, text: str, *, cancel_kb: bool = False, bot_cls=None) 
             pass
 
 
-async def booking_ahead(**link):
+async def booking_ahead(*, user_id: str, **link):
     """Действующая запись на будущее по ссылке (nexus_task_id / arcana_work_id) → бронь или None.
     Ошибка чтения не глотается: молча убрать дело с записью нельзя."""
     from core.booking.repo import get_booking_by_link
     from core.booking.tables import BLOCKING_BOOKING_STATUSES
-    b = await get_booking_by_link(**link)
+    b = await get_booking_by_link(user_id=user_id, **link)
     if not b or b.status not in BLOCKING_BOOKING_STATUSES or b.start_at <= datetime.now(timezone.utc):
         return None
     return b
 
 
-async def cancel_linked(*, notify=None, **link) -> Optional[str]:
+async def cancel_linked(*, user_id: str, notify=None, **link) -> Optional[str]:
     """Слинкованная бронь → cancelled_by_owner + DM другу. Хвост для ответа Кай ('' если отменять нечего),
     None — отменить не вышло (другу ничего не ушло). Не бросает."""
     try:
         from core.booking.repo import get_booking_by_link, set_booking_status
         from core.booking.tables import BLOCKING_BOOKING_STATUSES
         from zarya.formatting import slot_label
-        b = await get_booking_by_link(**link)
+        b = await get_booking_by_link(user_id=user_id, **link)
         if not b or b.status not in BLOCKING_BOOKING_STATUSES:
             return ""
         when = slot_label(b.start_at, hours=b.hours or 1)     # до отмены: после неё падать уже нечему
