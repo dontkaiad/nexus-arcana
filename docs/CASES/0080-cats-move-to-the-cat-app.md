@@ -1,8 +1,8 @@
 # ADR-0080: how the cats move to the cat app
 
-Status: proposed, 27 December 2026. Issue #600, stage 4 of epic #415. Builds on ADR-0057 (with its amendments), ADR-0033,
+Status: accepted, 27 December 2026. Issue #600, stage 4 of epic #415. Builds on ADR-0057 (with its amendments), ADR-0033,
 ADR-0059 (domain ownership), ADR-0076 (one interface, two executors), ADR-0079 (one implementation of a task action).
-No code yet.
+No code at the time of writing.
 
 ## Context
 
@@ -45,6 +45,9 @@ Nexus gets a second executor behind `core.cats_gate`, after the model of ADR-007
 - `api`: everything goes to the cat app; the tables here are neither read nor written.
 
 There is no step with writes to both sides and no background copying.
+
+After the switch the cats live **only in the database of the cat app**: its backup is from then on the only nightly
+copy of them (see the precondition of step 8).
 
 ### API
 
@@ -113,7 +116,7 @@ Each is one pull request. «Kai» and «sitter» say what changes for them.
 | 1 | Nexus | the gate takes every read of `cats` (the twelve joins) | nothing | nothing | boundary test with an empty join list; full tests | revert |
 | 2 | Nexus | cat-reminders API, daily job for finished courses (#674), migration drops the foreign key of `tasks.cat_id` | a finished course stops reminding by itself | nothing | API tests (same key twice gives one task); migration down and up | revert; the downgrade restores the key |
 | 3 | cats | tables, module API with both tokens, export back to Nexus; nothing reads them | nothing | nothing | contract tests on fictional data | revert |
-| 4 | cats | screens to edit cards and facts, behind a flag that is off | nothing | nothing | component tests; screenshots | flag |
+| 4 | cats | screens to edit cards and facts (on before the switch), behind a flag that is off | nothing | nothing | component tests; screenshots | flag |
 | 5 | both | dump from Nexus, import into the cat app, reconciliation script; dry run only | nothing | nothing | the report below, on real data, numbers only | nothing was written |
 | 6 | Nexus | `ApiCats`, `CATS_BACKEND` (`local`), memory domain `cats`, feed and export through the module | nothing while `local` | nothing | the contract tests run on both executors | revert |
 | 7 | cats | the sitter's view from its own tables, behind a flag; a command compares it with the Nexus answer | nothing | nothing | zero differences on imported data | flag |
@@ -122,7 +125,12 @@ Each is one pull request. «Kai» and «sitter» say what changes for them.
 
 ### The switch (step 8)
 
-1. No care period active or starting within seven days; not near the morning reminder.
+Before step 8 is asked for, one thing is checked and shown: the dump of the cat app's database is **encrypted**,
+**arrives on the owner's Mac** and **restores together with the new tables** (row counts compared). Without it there is
+no switch.
+
+1. The switch script reads `care_periods` and the dates of the sitters' visits itself and **refuses to run** when a
+   period is going on or starts within the next seven days; nobody is asked for dates. Not near the morning reminder.
 2. `CATS_BACKEND=frozen`. Dumps of both databases.
 3. Export, import, reconciliation. Any difference: `local` again, nothing else has changed.
 4. Cat app flags on (sitter from its own tables, editing screens), Nexus `api`.
@@ -157,7 +165,7 @@ the `local` executor, `core/cats.py`, `core/cat_health*.py`, `core/sitter_cat_ca
 - #648: step 2 starts after it is closed (its guard test on writes to `tasks` must accept the new routes, which write
   only through `core/deeds`). Nothing in `core/deeds` changes here.
 - The ADR-0057 amendment also gives the cat app the needs for food and litter among purchases. It is **not** part of this
-  move and gets its own issue after the switch.
+  move: #677.
 
 ## Alternatives rejected
 
