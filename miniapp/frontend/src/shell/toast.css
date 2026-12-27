@@ -1,0 +1,5 @@
+/* A question (#657) has up to four buttons: on a phone they do not fit beside its words, so they go under them. */
+.toast.ask { flex-wrap: wrap; width: calc(100% - 28px); max-width: 420px; gap: 8px; padding: 10px; }
+.toast.ask > span { flex-basis: 100%; padding: 0 6px; }
+.app-shell-root .toast.ask button { flex: 1 0 auto; white-space: nowrap; }
+.app-shell-root .toast.ask button[aria-label] { flex: 0 0 40px; }

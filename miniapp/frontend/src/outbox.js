@@ -32,6 +32,7 @@ const OFFLINE_PATHS = [
 export function isOfflineEligible(path) {
   const p = (path || '').split('?')[0]
   if (p === '/api/memory/miss') return false       // about the answer on the screen: of no use later
+  if (/^\/api\/tasks\/[^/]+\/expense$/.test(p)) return false   // money: it says it failed, so it must not go later
   return OFFLINE_PATHS.some((t) =>
     t.endsWith('/') ? p.startsWith(t) : p === t,
   )
