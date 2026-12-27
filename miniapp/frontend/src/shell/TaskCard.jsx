@@ -78,8 +78,10 @@ export function TaskCard({ s, type, payload, item, today, planTimes, dayPath, on
     } else if ('date' in fields || 'time' in fields) {
       body.date = next.date || today
       if (next.time) body.deadline_time = next.time
-      // a task with a reminder is reminded at its new moment
-      if (!isWork && next.remind && next.time) Object.assign(body, { time: next.time, reminder_date: next.date || today })
+      // a task with a reminder is reminded at its new moment, if that moment is still ahead
+      if (!isWork && next.remind && next.time && new Date(`${body.date}T${next.time}`) > new Date()) {
+        Object.assign(body, { time: next.time, reminder_date: body.date })
+      }
     }
     const row = { ...('cat' in fields ? { cat: fields.cat, section: catName(fields.cat) } : {}), ...fields }
     const saved = await act(`${isWork ? '/api/arcana/works' : '/api/tasks'}/${task.id}/edit`, body, [[dayPath, (d) => ({

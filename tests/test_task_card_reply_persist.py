@@ -21,9 +21,13 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from core.repos.pg_tasks_repo import Task
 
 from core import data_paths
 from nexus.handlers import tasks_done
+from deeds_stub import actions_over_bot_repo  # noqa: F401
+
+pytestmark = pytest.mark.usefixtures("actions_over_bot_repo")
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TZ = 3
@@ -121,13 +125,14 @@ async def test_reply_to_card_finds_task_after_restart(tmp_path):
     reply_msg.from_user = MagicMock(id=700000001)
     reply_msg.answer = AsyncMock()
 
-    task = SimpleNamespace(title="доделать отчёт", reminder="", deadline="", deadline_all_day=False)
+    task = Task(id="pgtask-santa", title="доделать отчёт", user_id="u")
     with patch.object(message_pages, "DB_PATH", os.path.join(data_dir, "message_pages.db")), \
          patch("nexus.handlers.tasks._get_user_tz", AsyncMock(return_value=TZ)), \
          patch("nexus.handlers.reply_update.parse_reply",
-               AsyncMock(return_value={"reminder": "2026-12-20 15:00"})), \
+               AsyncMock(return_value={"reminder": "2030-12-20 15:00"})), \
          patch("nexus.handlers.reply_update.apply_updates",
-               AsyncMock(return_value={"Напоминание": "2026-11-20T15:00"})) as m_apply, \
+               AsyncMock(return_value={})), \
+         patch("nexus.repos.tasks_repo._repo.set_props", AsyncMock()) as write, \
          patch("nexus.handlers.reply_update.format_applied", AsyncMock(return_value="ok")), \
          patch("nexus.repos.tasks_repo._repo.retrieve_page", AsyncMock(return_value=task)), \
          patch("nexus.handlers.tasks._schedule_reminder", AsyncMock()), \
@@ -135,9 +140,9 @@ async def test_reply_to_card_finds_task_after_restart(tmp_path):
         handled = await handle_reply_update(reply_msg, user_id="u")
 
     assert handled is True  # reply ушёл в reply_update, а не в создание новой задачи
-    args = m_apply.await_args.args
-    assert args[0] == "pgtask-santa" and args[1] == "task"
-    assert args[3]["reminder"] == "2026-11-20 15:00"  # 20-е ТЕКУЩЕГО месяца, не 12-20
+    start = write.await_args.args[1]["Напоминание"]["date"]["start"]
+    today = datetime.now(timezone(timedelta(hours=TZ)))
+    assert start[8:16] == "20T15:00" and start[:4] != "2030"          # 20-е ближайшего месяца, не из модели
 
 
 @pytest.mark.asyncio

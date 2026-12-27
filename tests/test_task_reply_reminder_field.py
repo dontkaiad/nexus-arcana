@@ -12,8 +12,12 @@ from __future__ import annotations
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from deeds_stub import reply_to_task
 
 import core.reply_update as ru
+from deeds_stub import actions_over_bot_repo  # noqa: F401
+
+pytestmark = pytest.mark.usefixtures("actions_over_bot_repo")
 
 
 def test_task_reply_system_has_reminder_field_and_word_rule():
@@ -23,72 +27,18 @@ def test_task_reply_system_has_reminder_field_and_word_rule():
 
 
 @pytest.mark.asyncio
-async def test_task_reply_calls_pg_tasks_set_props_with_reminder():
-    from core.repos.pg_tasks_repo import PgTasksRepo
-    with patch.object(PgTasksRepo, "set_props", AsyncMock()) as m:
-        applied = await ru.apply_updates(
-            "42", "task", None, {"reminder": "2026-08-19 11:00"}, tz_offset=3,
-        )
-    m.assert_awaited_once()
-    page_id, props = m.await_args.args
-    assert page_id == "42"
-    assert props["Напоминание"] == {"date": {"start": "2026-08-19T11:00+03:00"}}
-    assert "Дедлайн" not in props
-    assert applied["Напоминание"] == "2026-08-19T11:00"
+async def test_a_reminder_said_in_a_reply_is_written_with_the_users_zone_and_scheduled():
+    """A wall time with no offset would be read as UTC and shown shifted by the zone."""
+    for tz, zone in ((3, "+03:00"), (5, "+05:00")):
+        written, said, jobs = await reply_to_task({"reminder": "2030-08-19 11:00"}, tz=tz)
+        assert written == {"Напоминание": {"date": {"start": f"2030-08-19T11:00{zone}"}}}
+        jobs.reminder.assert_awaited_once_with(111, "позвонить нотариусу", "2030-08-19T11:00", "42", tz)
+        jobs.deadline.assert_not_awaited()
+        assert "Дедлайн" not in said
 
 
 @pytest.mark.asyncio
-async def test_task_reply_reminder_stamped_with_users_own_tz_offset():
-    """Repro of the follow-up bug report: task created (deadline 11:00
-    local, correct — creation already used _date_with_tz). Reply
-    "напоминание завтра в 11" wrote the reminder via _apply_task's _p_date
-    with NO tz suffix at all, so PgTasksRepo._parse_iso silently tagged it
-    UTC and the Mini App (which does correctly convert stored-UTC → local)
-    displayed it shifted by the user's tz_offset (11:00 -> 16:00 for a
-    UTC+5 user). Fix must stamp the same tz_offset used everywhere else."""
-    from core.repos.pg_tasks_repo import PgTasksRepo
-    with patch.object(PgTasksRepo, "set_props", AsyncMock()) as m:
-        await ru.apply_updates(
-            "42", "task", None, {"reminder": "2026-08-19 11:00"}, tz_offset=5,
-        )
-    _, props = m.await_args.args
-    assert props["Напоминание"] == {"date": {"start": "2026-08-19T11:00+05:00"}}
-
-
-@pytest.mark.asyncio
-async def test_reply_напоминание_reschedules_reminder_job_not_deadline():
-    """End-to-end: parse_reply routes to reminder, apply_updates writes
-    Напоминание, and the handler reschedules the reminder job (not the
-    deadline job) using the live APScheduler path."""
-    from nexus.handlers.reply_update import handle_reply_update
-
-    reply_msg = MagicMock()
-    reply_msg.reply_to_message = MagicMock()
-    reply_msg.reply_to_message.from_user = MagicMock(is_bot=True)
-    reply_msg.reply_to_message.message_id = 999
-    reply_msg.chat = MagicMock(id=111)
-    reply_msg.text = "напоминание завтра в 11"
-    reply_msg.caption = None
-    reply_msg.from_user = MagicMock(id=700000001)
-    reply_msg.answer = AsyncMock()
-
-    mapping = {"page_id": "pgtask-1", "page_type": "task", "bot": "nexus"}
-    task = MagicMock(title="позвонить нотариусу")
-
-    with patch("nexus.handlers.reply_update.get_message_page", AsyncMock(return_value=mapping)), \
-         patch("nexus.handlers.tasks._get_user_tz", AsyncMock(return_value=3)), \
-         patch("nexus.handlers.reply_update.parse_reply",
-               AsyncMock(return_value={"reminder": "2026-08-19T11:00"})), \
-         patch("nexus.handlers.reply_update.apply_updates",
-               AsyncMock(return_value={"Напоминание": "2026-08-19T11:00"})), \
-         patch("nexus.handlers.reply_update.format_applied",
-               AsyncMock(return_value="Напоминание: 2026-08-19T11:00")), \
-         patch("nexus.repos.tasks_repo._repo.retrieve_page", AsyncMock(return_value=task)), \
-         patch("nexus.handlers.tasks._schedule_reminder", AsyncMock()) as m_rem, \
-         patch("nexus.handlers.tasks._schedule_deadline_check", AsyncMock()) as m_dl:
-        handled = await handle_reply_update(reply_msg, user_id="u")
-
-    assert handled is True
-    m_rem.assert_awaited_once_with(111, "позвонить нотариусу", "2026-08-19T11:00", "pgtask-1", 3)
-    m_dl.assert_not_awaited()
-    assert "Дедлайн" not in reply_msg.answer.await_args.args[0]
+async def test_a_reminder_in_the_past_is_refused():
+    written, said, jobs = await reply_to_task({"reminder": "2020-08-19 11:00"})
+    assert written == {} and "уже прошло" in said
+    jobs.reminder.assert_not_awaited()

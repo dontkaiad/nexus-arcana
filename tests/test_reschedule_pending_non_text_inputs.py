@@ -23,6 +23,10 @@ from datetime import datetime, timedelta, timezone
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from core.repos.pg_tasks_repo import Task
+from deeds_stub import actions_over_bot_repo  # noqa: F401
+
+pytestmark = pytest.mark.usefixtures("actions_over_bot_repo")
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -66,8 +70,9 @@ async def test_voice_reply_to_reschedule_prompt_reschedules_not_creates_task():
         with patch.object(tasks, "_get_user_tz", AsyncMock(return_value=3)), \
              patch.object(tasks, "ask_claude", AsyncMock(return_value='{"reminder_time": "%s"}' % _future)), \
              patch.object(tasks, "_schedule_reminder", AsyncMock()) as sched, \
-             patch.object(tasks, "_update_notion_on_reschedule", AsyncMock()) as notion_update, \
              patch.object(tasks, "react", AsyncMock()), \
+             patch.object(tasks._repo, "retrieve_page", AsyncMock(return_value=Task(id="t-x", title="полить цветы"))), \
+             patch.object(tasks._repo, "set_props", AsyncMock()), \
              patch("nexus.nexus_bot.classify", classify_mock), \
              patch("nexus.nexus_bot.process_item", process_item_mock), \
              patch("core.voice.transcribe", AsyncMock(return_value="завтра в 19")), \
@@ -78,7 +83,6 @@ async def test_voice_reply_to_reschedule_prompt_reschedules_not_creates_task():
         classify_mock.assert_not_awaited()
         process_item_mock.assert_not_awaited()
         sched.assert_awaited_once()
-        notion_update.assert_awaited_once()
         # pending очищен после успешного переноса — новая задача не создана
         assert tasks._pending_get(uid) is None
     finally:
@@ -111,8 +115,9 @@ async def test_photo_caption_reply_to_reschedule_prompt_reschedules_not_creates_
         with patch.object(tasks, "_get_user_tz", AsyncMock(return_value=3)), \
              patch.object(tasks, "ask_claude", AsyncMock(return_value='{"reminder_time": "%s"}' % _future)), \
              patch.object(tasks, "_schedule_reminder", AsyncMock()) as sched, \
-             patch.object(tasks, "_update_notion_on_reschedule", AsyncMock()) as notion_update, \
              patch.object(tasks, "react", AsyncMock()), \
+             patch.object(tasks._repo, "retrieve_page", AsyncMock(return_value=Task(id="t-x", title="полить цветы"))), \
+             patch.object(tasks._repo, "set_props", AsyncMock()), \
              patch("nexus.nexus_bot.classify", classify_mock), \
              patch("nexus.nexus_bot.process_item", process_item_mock), \
              patch("core.vision.parse_receipt", AsyncMock(return_value=None)), \
@@ -122,7 +127,6 @@ async def test_photo_caption_reply_to_reschedule_prompt_reschedules_not_creates_
         classify_mock.assert_not_awaited()
         process_item_mock.assert_not_awaited()
         sched.assert_awaited_once()
-        notion_update.assert_awaited_once()
         assert tasks._pending_get(uid) is None
     finally:
         tasks._pending_del(uid)

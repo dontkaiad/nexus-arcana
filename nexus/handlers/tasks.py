@@ -49,8 +49,7 @@ MOSCOW_TZ = timezone(timedelta(hours=3))
 # Дефолтное напоминание для задачи с дедлайном, но без явного «напомни»:
 # дедлайн со временем → за DEFAULT_REMINDER_LEAD_MIN минут; дедлайн на весь
 # день → в DEFAULT_ALLDAY_REMINDER_HOUR:00 дня дедлайна. Уже прошло → без.
-DEFAULT_REMINDER_LEAD_MIN = 60
-DEFAULT_ALLDAY_REMINDER_HOUR = 10
+from core.deeds.moving import ALLDAY_HOUR as DEFAULT_ALLDAY_REMINDER_HOUR, LEAD_MIN as DEFAULT_REMINDER_LEAD_MIN  # noqa: E402
 
 
 def _tz_suffix(tz_offset: int) -> str:
@@ -459,9 +458,8 @@ async def handle_last_task_clarify(
 
     update_props: dict = {}
     response_text = ""
-    reschedule_reminder: Optional[tuple] = None
-    shift_reminder: Optional[str] = None   # новое напоминание, которое тащит за собой дедлайн
-    shift_fired_wall = ""                  # время сработавшего напоминания (если в PG его уже нет)
+    new_reminder: Optional[str] = None
+    new_deadline: Optional[str] = None
 
     # Существующие значения задачи — недостающую часть (дату или время)
     # правка берёт оттуда, а не из «сегодня» (иначе «напоминание на 15 часов»
@@ -494,17 +492,7 @@ async def handle_last_task_clarify(
             # Детерминированно не разобрали — последний fallback на Haiku.
             dt_str = await _haiku_parse_reminder_dt(text, tz_offset, tz_label)
         if dt_str:
-            run_dt = datetime.strptime(dt_str[:16], "%Y-%m-%dT%H:%M") if "T" in dt_str \
-                else datetime.strptime(dt_str, "%Y-%m-%d")
-            fired_wall = await _fired_reminder_wall(page_id, page, tz_offset)
-            if _deadline_shift_for_reminder(page, tz_offset, dt_str, fired_wall):
-                # есть (или только что сработало) напоминание и дедлайн со временем → двигаем оба
-                # (и бронь) через _move_deadline
-                shift_reminder, shift_fired_wall = dt_str, fired_wall
-            else:
-                update_props["Напоминание"] = _date_with_tz(dt_str, tz_offset)
-                reschedule_reminder = (dt_str, page_id)
-                response_text = f"🔔 Напоминание: {_say(dt_str)}"
+            new_reminder = dt_str
 
     # ── Дедлайн ──────────────────────────────────────────────────────────────────
     elif _CLARIFY_DEADLINE_RE.search(text):
@@ -517,8 +505,7 @@ async def handle_last_task_clarify(
         else:
             iso_date = await _human_date_to_iso(dl_raw, uid)
         if iso_date:
-            update_props["Дедлайн"] = _date_with_tz(iso_date, tz_offset)
-            response_text = f"📅 Дедлайн: {iso_date.replace('T', ' ')}"
+            new_deadline = iso_date
 
     # ── Категория ─────────────────────────────────────────────────────────────────
     elif _CLARIFY_CATEGORY_RE.search(text):
@@ -554,46 +541,36 @@ async def handle_last_task_clarify(
         update_props["Приоритет"] = _select(real_pri)
         response_text = f"🎯 Приоритет: {real_pri}"
 
-    if not update_props and not shift_reminder:
+    if not update_props and not new_reminder and not new_deadline:
         return False
 
     try:
-        title_str = ""
-        if shift_reminder:
-            title_str = (page.title if page else "") or "задача"
-            response_text = await _reschedule_reminder_with_deadline(
-                message.chat.id, page_id, title_str, shift_reminder, tz_offset, page=page,
-                old_rem_wall=shift_fired_wall) or ""
-            if not response_text:
-                return False
-            reschedule_reminder = (shift_reminder, page_id)   # плашку регистрируем как «живое напоминание»
+        title_str = (page.title if page else "") or "задача"
+        shifted = ""
+        if new_reminder:
+            res, shifted = await _postpone_reminder(message.chat.id, page_id, title_str, new_reminder, uid,
+                                                    tz_offset, page=page)
+            if not res.ok:
+                await message.answer(move_refusal(res))
+                return True
+            response_text = shifted or f"🔔 Напоминание: {_say(new_reminder)}"
+        elif new_deadline:
+            res = await move_task(page_id, uid, chat_id=message.chat.id, tz_offset=tz_offset, deadline=new_deadline)
+            if not res.ok:
+                await message.answer(move_refusal(res))
+                return True
+            response_text = "\n".join([f"📅 Дедлайн: {res.deadline.replace('T', ' ')}", *moved_lines(res)])
         else:
             await _repo.set_props(page_id, update_props)
-        if reschedule_reminder and not shift_reminder:
-            dt_str, tid = reschedule_reminder
-            if _scheduler:
-                try:
-                    _scheduler.remove_job(f"reminder_{tid}")
-                except Exception:
-                    pass
-            # Получить название задачи для нового job
-            title_str = "задача"
-            try:
-                pg = await _repo.retrieve_page(tid)
-                title_str = pg.title if pg else "задача"
-            except Exception:
-                pass
-            await _schedule_reminder(message.chat.id, title_str, dt_str, tid, tz_offset)
 
         _last_task_touch(uid)  # правка применилась → продлеваем окно (потолок 30 мин)
-        sent = await message.answer(response_text if shift_reminder else f"✏️ {response_text}")
-        if reschedule_reminder:
+        sent = await message.answer(response_text if shifted else f"✏️ {response_text}")
+        if new_reminder:
             # Зарегистрировать эту плашку как «живое напоминание» задачи —
             # иначе reply-исправление на неё не находит task_id и уходит
             # в общий классификатор, создавая отдельную новую задачу.
-            _, tid = reschedule_reminder
             try:
-                await save_task_reminder(tid, message.chat.id, sent.message_id, title_str)
+                await save_task_reminder(page_id, message.chat.id, sent.message_id, title_str)
             except Exception:
                 pass
         return True
@@ -670,8 +647,6 @@ class _Jobs:
 
     async def arm(self, task_id: str, title: str, *, chat_id: int, tz_offset: int, reminder_wall: str,
                   deadline_wall: str, duration_min: Optional[int]) -> None:
-        if not _scheduler:
-            return
         _remove_task_jobs(task_id)
         if reminder_wall:
             await _schedule_reminder(chat_id, title, reminder_wall, task_id, tz_offset)
@@ -685,7 +660,77 @@ async def _spend_note(note: str, user_id: str, tg_id: int):
     return await expense_from_task_note(note, user_id=user_id, uid=tg_id)
 
 
-deed_ports.register(jobs_port=_Jobs(), spend_port=_spend_note)
+async def _meeting_moved(booking, old_start, new_start) -> str:
+    """Порт core/deeds: сообщить другу о переносе встречи; строка-предупреждение, если не вышло."""
+    from zarya.formatting import slot_label
+    hours = booking.hours or (booking.end_at - booking.start_at).total_seconds() / 3600
+    text = f"⭐ Кай перенесла встречу: {slot_label(old_start, hours=hours)} → {slot_label(new_start, hours=hours)}"
+    if (booking.note or "").strip():
+        text += f"\n💬 {booking.note.strip()}"
+    sent = await _notify_friend_via_zarya(booking, text, cancel_kb=True)
+    if sent or (sent is None and booking.requester_tg_id):      # sent, or the «friend» is the owner: nothing to say
+        return ""
+    who = booking.requester_name or "друга"
+    if sent is None:                                      # no telegram of theirs: there is nowhere to write
+        return f"⚠️ сообщение не отправляла, написать некуда: предупреди {who}"
+    return f"⚠️ не смогла уведомить {who}"
+
+
+async def move_task(task_id: str, uid: int, *, chat_id: int, tz_offset: int, **what) -> deeds.moving.Moved:
+    """Перенос из бота: core/deeds.move с владельцем этого чата."""
+    try:
+        return await deeds.move(task_id, user_id=await get_user_id(uid) or "", tg_id=uid, chat_id=chat_id,
+                                tz_offset=tz_offset, now=datetime.now(timezone(timedelta(hours=tz_offset))), **what)
+    except Exception as e:  # noqa: BLE001
+        logger.error("move_task failed: %s", type(e).__name__)
+        return deeds.moving.Moved(deeds.FAILED)
+
+
+def moved_lines(res: deeds.moving.Moved) -> list:
+    """Что перенос сделал сверх названного: напоминание и встреча."""
+    lines = []
+    if res.reminder_dropped:
+        lines.append("🔕 Напоминание сняла (уже в прошлом)")
+    elif res.reminder_changed and res.deadline_changed and res.reminder:
+        lines.append(f"🔔 → {res.reminder.replace('T', ' ')}")
+    if res.meeting_moved:
+        lines.append("🗓 Бронь тоже перенесена")
+    if res.notify_warn:
+        lines.append(res.notify_warn)
+    return lines
+
+
+def meeting_kept_lines(res: deeds.moving.Moved) -> list:
+    """Отложенное напоминание у дела со встречей: встреча на месте."""
+    if res.meeting_unchecked:
+        return ["🗓 Не смогла проверить, есть ли встреча: срок не трогала."]
+    line = f"🗓 Встреча осталась на своём времени: {_say(res.meeting_stays)}."
+    if res.reminder_after_meeting:
+        line += " Напоминание позже её начала."
+    return [line]
+
+
+def move_refusal(res: deeds.moving.Moved) -> str:
+    if res.outcome == deeds.moving.PAST_REMINDER:
+        return "⏰ Это время уже прошло. Напиши будущее."
+    if res.outcome == deeds.NOT_FOUND:
+        return "❓ Не нашла эту задачу."
+    if res.outcome == deeds.CLOSED:
+        return "❓ Задача отменена, переносить нечего."
+    return "⚠️ Не получилось перенести."
+
+
+async def _owner_zone(tg_id: int) -> int:
+    return await _get_user_tz(tg_id)
+
+
+async def _unspend_note(finance_id: str) -> None:
+    from core.repos.finance_repo import FinanceRepo
+    await FinanceRepo().delete(finance_id, "☀️ Nexus")
+
+
+deed_ports.register(jobs_port=_Jobs(), spend_port=_spend_note, meeting_port=_meeting_moved, tz_port=_owner_zone,
+                    unspend_port=_unspend_note)
 
 
 from nexus.handlers.tasks_create import (  # noqa: E402,F401
@@ -712,15 +757,12 @@ from nexus.handlers.tasks_buttons import (  # noqa: E402,F401
     _SUPPORT_NOT_DONE,
     _SUPPORT_POSTPONE,
     _SUPPORT_WIP,
-    _deadline_shift_for_reminder,
     _deadline_wall,
     _fired_reminder_wall,
     _is_cancel_intent,
     _is_future_dt,
     _notify_friend_via_zarya,
-    _reminder_shift_line,
-    _reschedule_reminder_with_deadline,
-    _update_notion_on_reschedule,
+    _postpone_reminder,
     handle_reminder_reply_done,
     handle_reminder_reply_reschedule,
     handle_reschedule_reminder,
@@ -758,7 +800,6 @@ from nexus.handlers.tasks_done import (  # noqa: E402,F401
 
 
 from nexus.handlers.tasks_edit import (  # noqa: E402,F401
-    _move_deadline,
     _wall_dt,
     handle_edit_record,
     handle_task_stats,

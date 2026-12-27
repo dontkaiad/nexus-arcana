@@ -15,9 +15,13 @@ from __future__ import annotations
 from unittest.mock import AsyncMock, patch
 
 import pytest
+from deeds_stub import reply_to_task
 
 import core.reply_update as ru
 from arcana.repos.clients_repo import Client
+from deeds_stub import actions_over_bot_repo  # noqa: F401
+
+pytestmark = pytest.mark.usefixtures("actions_over_bot_repo")
 
 
 # ── task ──────────────────────────────────────────────────────────────────────
@@ -52,26 +56,12 @@ async def test_parse_reply_task_passes_date_context_to_claude():
 
 @pytest.mark.asyncio
 async def test_task_reply_calls_pg_tasks_set_props():
-    from core.repos.pg_tasks_repo import PgTasksRepo
-    with patch.object(PgTasksRepo, "set_props", AsyncMock()) as m:
-        applied = await ru.apply_updates(
-            "42", "task", None,
-            {"deadline": "2026-07-01 18:00", "priority": "срочно", "category": "Жильё"},
-            tz_offset=3,
-        )
-    m.assert_awaited_once()
-    page_id, props = m.await_args.args
-    assert page_id == "42"
-    # Наивная строка от Haiku должна уйти в PG с явным offset'ом — без него
-    # PgTasksRepo._parse_iso молча трактует её как UTC и время в PG уезжает
-    # на tz_offset часов (issue: "напоминание завтра в 11" сохранялось со
-    # сдвигом, видно было по расхождению бот vs Mini App).
-    assert props["Дедлайн"] == {"date": {"start": "2026-07-01T18:00+03:00"}}
-    assert props["Приоритет"] == {"select": {"name": "Срочно"}}
-    assert props["Категория"] == {"select": {"name": "Дом"}}
-    assert applied["Приоритет"] == "Срочно"
-    # applied — то что показываем юзеру в чате, offset туда не подмешиваем.
-    assert applied["Дедлайн"] == "2026-07-01T18:00"
+    written, said, _ = await reply_to_task({"deadline": "2030-07-01 18:00", "priority": "срочно", "category": "Жильё"})
+    # с явным offset'ом: без него время в PG уезжает на tz_offset часов
+    assert written["Дедлайн"] == {"date": {"start": "2030-07-01T18:00+03:00"}}
+    assert written["Приоритет"] == {"select": {"name": "Срочно"}}
+    assert written["Категория"] == {"select": {"name": "Дом"}}
+    assert "18:00" in said and "Срочно" in said
 
 
 @pytest.mark.asyncio
@@ -98,16 +88,8 @@ async def test_task_reply_stores_the_category_of_the_dictionary(said, stored):
 
 @pytest.mark.asyncio
 async def test_task_reply_deadline_offset_follows_tz_offset():
-    """Non-default tz_offset (e.g. +5) must produce a matching suffix, not a
-    hardcoded +03:00 — otherwise the bug just reappears for any user whose
-    timezone isn't Moscow."""
-    from core.repos.pg_tasks_repo import PgTasksRepo
-    with patch.object(PgTasksRepo, "set_props", AsyncMock()) as m:
-        await ru.apply_updates(
-            "42", "task", None, {"deadline": "2026-08-19 11:00"}, tz_offset=5,
-        )
-    _, props = m.await_args.args
-    assert props["Дедлайн"] == {"date": {"start": "2026-08-19T11:00+05:00"}}
+    written, _, _ = await reply_to_task({"deadline": "2030-08-19 11:00"}, tz=5)
+    assert written["Дедлайн"] == {"date": {"start": "2030-08-19T11:00+05:00"}}
 
 
 # ── client: append concatenates, not overwrites ──────────────────────────────

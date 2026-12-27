@@ -1,3 +1,4 @@
+import { notify } from './data/notice.js'
 import { enqueue, flushOutbox, isOfflineEligible, laneOf, outboxCount, outboxList } from './outbox'
 
 const BASE = import.meta.env.VITE_API_BASE || ''
@@ -29,6 +30,11 @@ class HttpError extends Error {
     // 424: the server is alive, the module behind it (the Atelier) did not answer: the entry waits, the queue goes on
     this.held = status === 424
     this.permanent = status >= 400 && status < 500 && status !== 429 && !this.held
+    try {                          // a refusal with words of its own: {"detail": {"code", "message"}}
+      const { detail } = JSON.parse(bodyText)
+      this.code = detail?.code
+      this.said = detail?.message
+    } catch { /* not such a body */ }
   }
 }
 
@@ -79,9 +85,15 @@ async function _mutate(method, path, body, opts = {}) {
   try {
     const answer = await _raw(method, path, { body, idempotencyKey: opts.idempotencyKey })
     if (!opts.quiet) watchers.forEach((f) => f())     // quiet: nothing on the screen changed
-    if (answer?.undo) undoables.forEach((f) => f(answer.undo, answer))
+    if (answer?.undo || answer?.meeting_moved) undoables.forEach((f) => f(answer.undo, answer))
     return answer
   } catch (e) {
+    // moving a task with a meeting: one question first; «no» changes nothing, neither the task nor the meeting
+    if (e.code === 'meeting' && !body?.meeting) {
+      if (window.confirm(e.said)) return _mutate(method, path, { ...body, meeting: true }, opts)
+      e.declined = true
+      throw e
+    }
     // a silent module (424): a tick of its step waits in the queue
     if ((isNetworkError(e) || (e.held && body?.item_id)) && eligible) {
       throw queue()
@@ -164,6 +176,8 @@ async function _sendQueued(entry) {
     })
   } catch (e) {
     if (e instanceof HttpError && e.permanent) {
+      // a queued change the server refuses is dropped from the queue: never silently
+      if (e.said) notify(e.code === 'meeting' ? 'Не перенесла: у дела встреча, перенеси его ещё раз' : `Не сохранилось: ${e.said}`)
       e.permanent = true
       throw e
     }

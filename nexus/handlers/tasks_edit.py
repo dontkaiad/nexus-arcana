@@ -13,7 +13,6 @@ from core.duration import format_duration, parse_duration_minutes
 from core.props import _checkbox, _number, _select, _status, _text, _title
 from core.recurrence import parse_repeat_time as _parse_repeat_time
 from core.task_categories import resolve_task_category
-from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from nexus.repos.tasks_repo import _repo
 from typing import Optional
@@ -151,82 +150,6 @@ async def _resolve_new_deadline(new_value: str, old_wall: str, uid: int, tz_offs
     return day
 
 
-@dataclass
-class _DeadlineMove:
-    """Итог переноса дедлайна (_move_deadline) — из него собирается ответ."""
-    new_iso: str
-    new_rem: Optional[str]
-    rem_changed: bool
-    booking_moved: bool = False
-    notify_warn: str = ""
-
-
-async def _move_deadline(chat_id: int, page, page_id: str, label: str, new_iso: str,
-                         tz_offset: int, old_rem_wall: str = "") -> _DeadlineMove:
-    """Единая логика переноса дедлайна: двигает напоминание на ту же дельту, пишет в PG,
-    пересоздаёт jobs и, если задача слинкована с бронью Зари, двигает бронь (друг получает
-    уведомление). Зовут _edit_deadline («перенеси дедлайн») и перенос напоминания
-    (_reschedule_reminder_with_deadline) — второй реализации нет."""
-    old_wall = _tasks._deadline_wall(page, tz_offset)
-    new_all_day = "T" not in new_iso
-    old_all_day = bool(page and page.deadline_all_day)
-
-    # напоминание — на ту же дельту; тип дедлайна сменился (весь день ↔ время) → дефолт
-    # old_rem_wall — время только что сработавшего напоминания (в PG его уже нет): считаем дельту от него
-    old_rem = _to_local_wall(page.reminder, tz_offset) if page and page.reminder else (old_rem_wall or "")
-    new_rem: Optional[str] = None
-    rem_changed = False
-    if old_rem and old_wall:
-        rem_changed = True
-        if new_all_day == old_all_day:
-            new_rem = (_wall_dt(old_rem) + (_wall_dt(new_iso) - _wall_dt(old_wall))).strftime("%Y-%m-%dT%H:%M")
-        else:
-            new_rem = _tasks._default_reminder(new_iso, tz_offset)
-        if new_rem and not _tasks._is_future_dt(new_rem, tz_offset):
-            new_rem = None
-
-    await _repo.set_props(page_id, {"Дедлайн": _tasks._date_with_tz(new_iso, tz_offset)})
-    if rem_changed:
-        if new_rem:
-            await _repo.set_props(page_id, {"Напоминание": _tasks._date_with_tz(new_rem, tz_offset)})
-        else:
-            await _repo.clear_reminder(page_id)
-
-    # jobs: сперва снять старые, затем как при создании — напоминание, иначе дедлайн-пинг
-    _tasks._remove_task_jobs(page_id)
-    title = (page.title if page else "") or label or "Задача"
-    final_rem = new_rem if rem_changed else (old_rem if old_rem and _tasks._is_future_dt(old_rem, tz_offset) else "")
-    if final_rem:
-        await _tasks._schedule_reminder(chat_id, title, final_rem, page_id, tz_offset)
-    else:
-        await _tasks._schedule_deadline_check(chat_id, title, new_iso, page_id, tz_offset,
-                                       duration_min=page.duration_min if page else None)
-
-    move = _DeadlineMove(new_iso=new_iso, new_rem=new_rem, rem_changed=rem_changed)
-    if not new_all_day:
-        try:
-            from core.booking.repo import get_booking_by_link, reschedule_booking
-            from core.booking.tables import BLOCKING_BOOKING_STATUSES
-            b = await get_booking_by_link(nexus_task_id=page_id)
-            if b and b.status in BLOCKING_BOOKING_STATUSES:
-                start = datetime.strptime(new_iso, "%Y-%m-%dT%H:%M").replace(
-                    tzinfo=timezone(timedelta(hours=tz_offset)))
-                length = b.end_at - b.start_at
-                await reschedule_booking(b.id, start, start + length)
-                move.booking_moved = True
-                from zarya.formatting import slot_label
-                hours = b.hours or length.total_seconds() / 3600
-                text = (f"⭐ Кай перенесла встречу: {slot_label(b.start_at, hours=hours)} → "
-                        f"{slot_label(start, hours=hours)}")
-                if (b.note or "").strip():
-                    text += f"\n💬 {b.note.strip()}"
-                if await _tasks._notify_friend_via_zarya(b, text, cancel_kb=True) is False:
-                    move.notify_warn = f"⚠️ не смогла уведомить {b.requester_name or 'друга'}"
-        except Exception as e:
-            logger.warning("_move_deadline: booking sync failed for task %s: %s", page_id, e)
-    return move
-
-
 async def _edit_deadline(message: Message, page, page_id: str, label: str, new_value: str, ctx_label: str) -> None:
     """Перенос дедлайна: двигает напоминание на ту же дельту, перепланирует
     jobs и, если задача слинкована с бронью Зари, двигает и бронь."""
@@ -237,15 +160,12 @@ async def _edit_deadline(message: Message, page, page_id: str, label: str, new_v
     if not new_iso:
         await message.answer(f"⚠️ Не удалось распарсить дату: «{new_value}»")
         return
-    mv = await _move_deadline(message.chat.id, page, page_id, label, new_iso, tz_offset)
-
-    lines = [f"✏️ Дедлайн{ctx_label}:", f"📌 {label}", f"📅 → {mv.new_iso.replace('T', ' ')}"]
-    if mv.rem_changed:
-        lines.append(f"🔔 → {mv.new_rem.replace('T', ' ')}" if mv.new_rem else "🔕 Напоминание сняла (уже в прошлом)")
-    if mv.booking_moved:
-        lines.append("🗓 Бронь тоже перенесена")
-    if mv.notify_warn:
-        lines.append(mv.notify_warn)
+    res = await _tasks.move_task(page_id, uid, chat_id=message.chat.id, tz_offset=tz_offset, deadline=new_iso)
+    if not res.ok:
+        await message.answer(_tasks.move_refusal(res))
+        return
+    lines = [f"✏️ Дедлайн{ctx_label}:", f"📌 {label}", f"📅 → {res.deadline.replace('T', ' ')}",
+             *_tasks.moved_lines(res)]
     await message.answer("\n".join(lines))
 
 
@@ -363,7 +283,11 @@ async def _apply_edit(
             # поставленные через "поставь X на ...", срабатывали на tz_offset
             # часов раньше — вплоть до "уже в прошлом" → тихо пропускались.
             tz_offset = await _tasks._get_user_tz(_uid)
-            await _repo.set_props(page_id, {"Напоминание": _tasks._date_with_tz(iso_value, tz_offset)})
+            res = await _tasks.move_task(page_id, _uid, chat_id=message.chat.id, tz_offset=tz_offset,
+                                         reminder=iso_value)
+            if not res.ok:
+                await message.answer(_tasks.move_refusal(res))
+                return
             await message.answer(f"✏️ Напоминание{ctx_label}:\n📌 {label}\n🔔 → {iso_value}")
         elif field == "duration":
             minutes = parse_duration_minutes(new_value)

@@ -4,6 +4,10 @@ from __future__ import annotations
 from unittest.mock import AsyncMock, patch
 
 from core import reply_update as ru
+import pytest
+from deeds_stub import actions_over_bot_repo  # noqa: F401
+
+pytestmark = pytest.mark.usefixtures("actions_over_bot_repo")
 
 
 async def _apply(page_type, updates):
@@ -30,8 +34,10 @@ async def test_a_known_category_is_saved_under_its_full_name():
 
 async def test_unknown_priority_is_rejected_and_the_rest_is_saved():
     for page_type in ("task", "work"):
-        applied, saved = await _apply(page_type, {"priority": "абракадабра", "deadline": "2030-01-05"})
-        assert "Приоритет" not in applied and "Дедлайн" in applied
+        # a task's dates go through core/deeds, not through this writer
+        other, key = ({"category": "коты"}, "Категория") if page_type == "task" else ({"deadline": "2030-01-05"}, "Дедлайн")
+        applied, saved = await _apply(page_type, {"priority": "абракадабра", **other})
+        assert "Приоритет" not in applied and key in applied
         saved.assert_awaited_once()
         message = ru.reply_head(applied) + await ru.format_applied(applied)
         assert "Дополнено" in message and "абракадабра" in message and "Срочно" in message

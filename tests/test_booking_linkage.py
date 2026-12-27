@@ -8,6 +8,8 @@ from __future__ import annotations
 import dataclasses
 from datetime import datetime, timedelta, timezone
 
+from unittest.mock import AsyncMock, patch
+
 import pytest
 import sqlalchemy as sa
 from sqlalchemy.pool import StaticPool
@@ -158,15 +160,17 @@ async def test_unlink_noop_when_unlinked():
 
 @pytest.mark.asyncio
 async def test_reschedule_friends_updates_task_deadline():
+    """The task's time goes through core/deeds (the reminder follows it); the meeting itself has moved already."""
     eng = _engine()
     b = await link_booking(await _booking(eng, "friends"), engine=eng)
     new_start = START + timedelta(days=3)
     moved = await reschedule_booking(b.id, new_start, new_start + timedelta(hours=1), engine=eng)
-    await update_linked_time(moved, engine=eng)
-    with eng.connect() as c:
-        row = c.execute(sa.text("SELECT deadline FROM tasks WHERE id = :i"),
-                        {"i": int(b.nexus_task_id)}).first()
-    assert str(row.deadline).startswith("2026-10-04 12:00")
+    with patch("core.deeds.move", AsyncMock()) as move:
+        await update_linked_time(moved, engine=eng)
+    move.assert_awaited_once()
+    assert move.await_args.args == (str(b.nexus_task_id),)
+    assert move.await_args.kwargs["deadline"] == "2026-10-04T12:00" and move.await_args.kwargs["meeting"] == "keep"
+    assert move.await_args.kwargs["user_id"] == b.user_id
 
 
 @pytest.mark.asyncio

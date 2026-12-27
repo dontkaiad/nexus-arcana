@@ -403,7 +403,7 @@ def test_task_postpone_shifts_date(client):
     # первый вызов set_props — дедлайн
     first_call = upd.await_args_list[0]
     assert first_call.args[0] == "t-3"
-    assert first_call.args[1]["Дедлайн"]["date"]["start"] == expected
+    assert first_call.args[1]["Дедлайн"]["date"]["start"].startswith(expected)      # the time of day is kept
 
 
 def test_task_postpone_falls_back_to_today_when_no_deadline(client):
@@ -464,7 +464,7 @@ def test_task_edit_deadline_preserves_existing_time_when_not_given(client):
         r = client.post("/api/tasks/t-edit-1/edit", json={"date": "2026-08-23"})
     assert r.status_code == 200
     props = upd.await_args.args[1]
-    assert props["Дедлайн"]["date"]["start"] == "2026-08-23T18:30:00+03:00"
+    assert props["Дедлайн"]["date"]["start"] == "2026-08-23T18:30+03:00"
 
 
 def test_task_edit_deadline_uses_explicit_deadline_time(client):
@@ -483,7 +483,7 @@ def test_task_edit_deadline_uses_explicit_deadline_time(client):
                          json={"date": "2026-08-23", "deadline_time": "11:00"})
     assert r.status_code == 200
     props = upd.await_args.args[1]
-    assert props["Дедлайн"]["date"]["start"] == "2026-08-23T11:00:00+03:00"
+    assert props["Дедлайн"]["date"]["start"] == "2026-08-23T11:00+03:00"
 
 
 def test_task_edit_a_day_without_a_time_stays_one(client):
@@ -532,7 +532,7 @@ def test_task_edit_all_day_deadline_gets_time_only_when_explicit(client):
                     user_id=FAKE_USER_ID)
     task.deadline_all_day = True
     start = _edit_deadline(client, task, {"date": "2026-08-23", "deadline_time": "11:00"})
-    assert start == "2026-08-23T11:00:00+03:00"
+    assert start == "2026-08-23T11:00+03:00"
 
 
 def test_task_edit_invalid_deadline_time_400s(client):
@@ -847,13 +847,14 @@ def _edit_raw(client, task, body):
 
 
 def test_task_edit_no_time_leaves_the_day_without_an_hour(client):
-    task = _pg_task("t-nt", "Test", deadline="2026-08-23T11:00:00+03:00", user_id=FAKE_USER_ID)
-    with patch("miniapp.backend.routes.writes.rearm_task", AsyncMock()) as rearm:
+    task = _pg_task("t-nt", "Test", deadline="2026-08-23T11:00:00+03:00", reminder="2026-08-23T10:00:00+03:00",
+                    user_id=FAKE_USER_ID)
+    with patch("nexus.handlers.tasks._schedule_deadline_check", AsyncMock()) as ping:
         r, props = _edit_raw(client, task, {"no_time": True})
     assert r.status_code == 200
     assert props["Дедлайн"]["date"]["start"] == "2026-08-23"
     assert props["Напоминание"] == {"date": None}
-    rearm.assert_awaited_once()
+    ping.assert_awaited_once()                                  # the day itself still pings
 
 
 def test_task_edit_no_time_needs_a_day(client):

@@ -107,8 +107,7 @@ async def _quietly(what: str, step):
 async def _tz(tg_id: int, tz_offset: Optional[int]) -> int:
     if tz_offset is not None:
         return int(tz_offset)
-    from core.location import get_user_tz
-    return await get_user_tz(tg_id)
+    return await ports.tz(tg_id) if ports.tz else 3          # a port: core.location pulls more than Zarya carries
 
 
 async def _close_message(task_id: str, source: str) -> None:
@@ -169,8 +168,9 @@ async def _spend(task, *, tg_id: int, cycle: str, made_on: str, write: bool) -> 
 
 
 async def _delete_expense(finance_id: str) -> None:
-    from core.repos.finance_repo import FinanceRepo
-    await FinanceRepo().delete(finance_id, "☀️ Nexus")
+    if not ports.unspend:
+        raise RuntimeError("no way to remove the expense here")      # the claim stays, the expense is still there
+    await ports.unspend(finance_id)
 
 
 async def _take_back(task_id: str, cycle: str, finance_id: Optional[str]) -> None:
@@ -307,3 +307,6 @@ async def sitter_advance(task, *, owner_tg: int, tz_offset: int, cycle: datetime
     await _quietly("task streak", lambda: _task_streak(owner_tg, task, now_local.date().isoformat()))
     await _quietly("reminder message", lambda: _close_message(task.id, "sitter"))
     return nxt
+
+
+from core.deeds.moving import move  # noqa: E402 — the action lives in its own file

@@ -20,7 +20,8 @@ from core import memory_secrets
 from core.atelier import appearance
 from core import categories
 from core import deeds
-from core.props import _title, _text, _select, _status, _number, _date, _relation
+from core.date_extract import to_local_wall
+from core.props import _title, _select, _status, _number, _date, _relation
 from core.repos.finance_repo import FinanceRepo
 from core.user_manager import get_user_id
 from core.bot_notify import notify_user, clear_task_reminder
@@ -56,8 +57,7 @@ _CLIENT_TYPE_TO_CODE = {
     "🎁 Бесплатный": "free",
 }
 
-from core.repos.pg_tasks_repo import PgTasksRepo as _PgTasksRepoClass, Task as _PgTask
-_tasks_pg_repo = _PgTasksRepoClass()
+from core.deeds import _repo as _tasks_pg_repo  # noqa: E402 — the instance the actions use
 
 from core.repos.pg_memory_repo import PgMemoryRepo as _PgMemoryRepoClass
 _memory_repo = _PgMemoryRepoClass()
@@ -68,7 +68,6 @@ from miniapp.backend.undo import rearm_task, undo, undoable
 from core.repos.idempotency_repo import idempotent
 from miniapp.backend._helpers import (
     BOT_NEXUS,
-    extract_time,
     to_local_date,
     today_user_tz,
 )
@@ -214,6 +213,44 @@ class PostponeBody(BaseModel):
     days: Optional[int] = Field(default=None, ge=1, le=365)
     date: Optional[str] = None  # YYYY-MM-DD, абсолютная новая дата дедлайна
     time: Optional[str] = None  # HH:MM, время напоминания (локальное)
+    meeting: bool = False       # tasks: «да» на вопрос про встречу
+
+
+async def _move(task_id: str, tg_id: int, user_id: str, tz_offset: int, *, meeting: bool, **what):
+    """core/deeds.move for the app: the meeting is asked about first, a refusal is an HTTP answer."""
+    from core.deeds import move, moving
+
+    _register_deed_ports()
+    try:
+        res = await move(task_id, user_id=user_id, tg_id=tg_id, tz_offset=tz_offset,
+                         meeting=moving.MEETING_CONFIRMED if meeting else moving.MEETING_ASK, **what)
+    except Exception as e:  # noqa: BLE001
+        logger.error("task move failed: %s", type(e).__name__)
+        raise HTTPException(status_code=500, detail="failed to move the task")
+    if res.outcome == moving.PAST_REMINDER:
+        raise HTTPException(status_code=400, detail={"code": "past_reminder",
+                                                     "message": "Это время напоминания уже прошло, ничего не поменяла"})
+    if res.outcome == moving.ASK_MEETING:
+        raise HTTPException(status_code=409, detail={"code": "meeting",
+                                                     "message": "Перенести и встречу? Друг получит сообщение"})
+    if res.outcome == moving.SLOT_TAKEN:
+        raise HTTPException(status_code=409, detail={"code": "slot_taken",
+                                                     "message": "Это время занято другой записью, ничего не поменяла"})
+    if not res.ok:
+        raise HTTPException(status_code=404 if res.outcome == "not_found" else 409, detail=res.outcome)
+    return res
+
+
+def _said_reminder(reminder: Optional[str], task, tz_offset: int) -> Optional[str]:
+    """A form sends back the reminder it was filled with: that one is not a choice, the move takes it along."""
+    if reminder and task.reminder and reminder == to_local_wall(task.reminder, tz_offset):
+        return None
+    return reminder
+
+
+def _move_news(res) -> dict[str, Any]:
+    return {k: v for k, v in (("reminder_dropped", res.reminder_dropped), ("meeting_moved", res.meeting_moved),
+                              ("notify_warn", res.notify_warn)) if v}
 
 
 @router.post("/tasks/{task_id}/postpone")
@@ -222,7 +259,14 @@ async def task_postpone(
     task_id: str,
     body: PostponeBody,
     tg_id: int = Depends(current_user_id),
+    idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key"),
 ) -> dict[str, Any]:
+    # a retried «на N дней» counts once
+    key = idempotency_key if isinstance(idempotency_key, str) else None
+    return await idempotent(tg_id, key, lambda: _task_postpone(task_id, body, tg_id))
+
+
+async def _task_postpone(task_id: str, body: "PostponeBody", tg_id: int) -> dict[str, Any]:
     user_id = (await get_user_id(tg_id)) or ""
     task = await _load_owned_task(task_id, user_id)
     today_date, tz_offset = await today_user_tz(tg_id)
@@ -233,42 +277,22 @@ async def task_postpone(
         except ValueError:
             raise HTTPException(status_code=400, detail="invalid date, expected YYYY-MM-DD")
     else:
-        base = None
-        if task.deadline:
-            try:
-                base = datetime.fromisoformat(task.deadline.replace("Z", "+00:00")).date()
-            except ValueError:
-                base = None
-        if not base:
-            base = today_date
-        shift_days = body.days if body.days is not None else 1
-        new_date = base + timedelta(days=shift_days)
+        base = to_local_date(task.deadline, tz_offset) if task.deadline else None
+        new_date = (base or today_date) + timedelta(days=body.days if body.days is not None else 1)
 
-    try:
-        await _tasks_pg_repo.set_props(task_id, {"Дедлайн": _date(new_date.isoformat())})
-    except Exception as e:
-        logger.warning("could not set deadline: %s", e)
-        raise HTTPException(status_code=500, detail="failed to update deadline")
-
-    remind_iso: Optional[str] = None
+    reminder: Optional[str] = None
     if body.time:
         try:
             hh, mm = body.time.split(":")
-            tz = timezone(timedelta(hours=tz_offset))
-            remind_dt = datetime(new_date.year, new_date.month, new_date.day, int(hh), int(mm), tzinfo=tz)
-            remind_iso = remind_dt.isoformat()
+            reminder = datetime(new_date.year, new_date.month, new_date.day, int(hh), int(mm)).strftime("%Y-%m-%dT%H:%M")
         except (ValueError, TypeError):
             raise HTTPException(status_code=400, detail="invalid time, expected HH:MM")
-        try:
-            await _tasks_pg_repo.set_props(task_id, {"Напоминание": _date(remind_iso)})
-        except Exception as e:
-            logger.warning("could not set reminder: %s", e)
-        await _reschedule_task_reminder(
-            task_id, tg_id, task.title,
-            f"{new_date.isoformat()}T{int(hh):02d}:{int(mm):02d}", tz_offset,
-        )
 
-    return {"ok": True, "new_date": new_date.isoformat(), "reminder": remind_iso}
+    res = await _move(task_id, tg_id, user_id, tz_offset, meeting=body.meeting,
+                      deadline=new_date.isoformat(), reminder=_said_reminder(reminder, task, tz_offset))
+    sign = "+" if tz_offset >= 0 else "-"
+    return {"ok": True, "new_date": new_date.isoformat(),
+            "reminder": f"{res.reminder}:00{sign}{abs(tz_offset):02d}:00" if reminder else None, **_move_news(res)}
 
 
 @router.post("/tasks/{task_id}/cancel")
@@ -314,6 +338,7 @@ class TaskEditBody(BaseModel):
     # "поле не тронуто" (None) от "юзер стёр значение, вернуть дефолт" (0/null).
     duration_min: Optional[int] = None
     explicit_duration: bool = False
+    meeting: bool = False       # «да» на вопрос про встречу
 
 
 class TaskCatBody(BaseModel):
@@ -351,13 +376,14 @@ async def task_edit(
     _today_date, tz_offset = await today_user_tz(tg_id)
 
     props: dict = {}
+    dates: dict = {}
+    repeating = bool((task.repeat_time or "").strip()) or task.repeat not in ("Нет", "", None)
     if body.no_date:
-        if (task.repeat_time or "").strip() or task.repeat not in ("Нет", "", None):
+        if repeating:
             raise HTTPException(status_code=400, detail="a repeating task keeps its date")
         if body.date or body.deadline_time or body.time or body.reminder_date:
             raise HTTPException(status_code=400, detail="no_date excludes a date and a time")
-        props["Дедлайн"] = {"date": None}
-        props["Напоминание"] = {"date": None}
+        dates["deadline"] = ""
     if body.title is not None and body.title.strip():
         props["Задача"] = _title(body.title.strip())
     if body.cat:
@@ -365,66 +391,37 @@ async def task_edit(
     if body.prio:
         props["Приоритет"] = _select(body.prio)
     if body.no_time:
-        if (task.repeat_time or "").strip() or task.repeat not in ("Нет", "", None):
+        if repeating:
             raise HTTPException(status_code=400, detail="a repeating task keeps its time")
         if not task.deadline or body.date or body.deadline_time or body.time:
             raise HTTPException(status_code=400, detail="no_time takes the time off the day a task already has")
-        day = to_local_date(task.deadline, tz_offset)
-        props["Дедлайн"] = _date(day.isoformat())
-        props["Напоминание"] = {"date": None}
+        dates.update(deadline=to_local_date(task.deadline, tz_offset).isoformat(), reminder="", keep_time=False)
 
     if body.date:
         try:
             new_date = datetime.strptime(body.date, "%Y-%m-%d").date()
         except ValueError:
             raise HTTPException(status_code=400, detail="invalid date, expected YYYY-MM-DD")
-        # Дедлайн в PG — TIMESTAMPTZ, "просто дата" не существует: любое
-        # значение хранится с конкретным временем суток. Раньше сюда уходила
-        # голая "YYYY-MM-DD" без offset'а — PgTasksRepo._parse_iso молча
-        # трактовал полночь как UTC (тот же класс бага, что и в task_create
-        # выше и в core/reply_update.py:_with_tz_suffix), а при чтении назад
-        # эта UTC-полночь конвертировалась в локальный tz юзера — для
-        # tz_offset=+5 полночь UTC показывалась как 05:00, и форма
-        # редактирования эту "5 утра" не показывала и не давала поправить
-        # (deadline_time вообще не было в контракте). Теперь: явное время
-        # (deadline_time) → старое время текущего дедлайна (сохраняем,
-        # если юзер поменял только дату; all-day остаётся all-day) → 09:00 по умолчанию — и всегда
-        # с явным offset'ом, чтобы _parse_iso не гадал.
-        deadline_hhmm = body.deadline_time
-        # a day without a time stays one: putting a thing on a day does not invent an hour for it
-        keep_all_day = not deadline_hhmm and (
-            not task.deadline or bool(getattr(task, "deadline_all_day", False))
-        )
-        if keep_all_day:
-            # Дедлайн «на весь день» и время не указано явно → остаётся
-            # all-day: голая дата без времени (PgTasksRepo ставит флаг по
-            # отсутствию «T»). Время подставляем только по явному запросу.
-            props["Дедлайн"] = _date(new_date.isoformat())
-        else:
-            if not deadline_hhmm and task.deadline:
-                deadline_hhmm = extract_time(task.deadline, tz_offset, False)
+        # no time named: the move keeps the task's own, and an «all day» one stays such
+        dates["deadline"] = new_date.isoformat()
+        if body.deadline_time:
             try:
-                dl_h, dl_m = deadline_hhmm.split(":")
-                dl_tz = timezone(timedelta(hours=tz_offset))
-                dl_dt = datetime(new_date.year, new_date.month, new_date.day,
-                                  int(dl_h), int(dl_m), tzinfo=dl_tz)
+                dl_h, dl_m = body.deadline_time.split(":")
+                dates["deadline"] = datetime(new_date.year, new_date.month, new_date.day,
+                                             int(dl_h), int(dl_m)).strftime("%Y-%m-%dT%H:%M")
             except (ValueError, TypeError):
                 raise HTTPException(status_code=400, detail="invalid deadline_time, expected HH:MM")
-            props["Дедлайн"] = _date(dl_dt.isoformat())
 
     # Напоминание редактируется независимо от дедлайна: дата берётся из
     # reminder_date, при его отсутствии — из дедлайна (обратная совместимость
     # со старым флоу «дата + время = напоминание на день дедлайна»).
     remind_anchor = body.reminder_date or body.date
-    remind_local_dt: Optional[str] = None  # наивное локальное 'YYYY-MM-DDTHH:MM' для APScheduler
     if body.time and remind_anchor:
         try:
             rdate = datetime.strptime(remind_anchor, "%Y-%m-%d").date()
             hh, mm = body.time.split(":")
-            tz = timezone(timedelta(hours=tz_offset))
-            remind_dt = datetime(rdate.year, rdate.month, rdate.day, int(hh), int(mm), tzinfo=tz)
-            props["Напоминание"] = _date(remind_dt.isoformat())
-            remind_local_dt = f"{rdate.isoformat()}T{int(hh):02d}:{int(mm):02d}"
+            dates["reminder"] = datetime(rdate.year, rdate.month, rdate.day,
+                                         int(hh), int(mm)).strftime("%Y-%m-%dT%H:%M")
         except (ValueError, TypeError):
             raise HTTPException(status_code=400, detail="invalid reminder, expected date YYYY-MM-DD + time HH:MM")
 
@@ -434,25 +431,22 @@ async def task_edit(
         else:
             props["Длительность"] = {"number": None}
 
-    if not props:
+    if not props and not dates:
         return {"ok": True, "noop": True}
 
-    try:
-        await _tasks_pg_repo.set_props(task_id, props)
-    except Exception as e:
-        logger.error("task_edit set_props failed: %s", e)
-        raise HTTPException(status_code=500, detail="failed to update task")
-    new_title = (body.title or "").strip() or task.title
-    if body.no_date:
-        _cancel_task_jobs(task_id)
-    if body.no_time:
-        await rearm_task(task_id, tg_id)
-    # Перепланировать живой APScheduler-job: Nexus-бот и miniapp backend живут
-    # в одном процессе, поэтому напоминание срабатывает сразу, без рестарта
-    # (restore_reminders_on_startup нужен только для холодного старта).
-    if remind_local_dt:
-        await _reschedule_task_reminder(task_id, tg_id, new_title, remind_local_dt, tz_offset)
-    return {"ok": True}
+    if "reminder" in dates:
+        dates["reminder"] = _said_reminder(dates["reminder"], task, tz_offset)
+    # the dates first: their refusal (a taken slot, a question about the meeting) must leave the task untouched
+    res = await _move(task_id, tg_id, user_id, tz_offset, meeting=body.meeting, **dates) if dates else None
+    if props:
+        try:
+            await _tasks_pg_repo.set_props(task_id, props)
+        except Exception as e:
+            logger.error("task_edit set_props failed: %s", e)
+            raise HTTPException(status_code=500, detail="failed to update task")
+        if "Задача" in props:
+            await rearm_task(task_id, tg_id)          # the scheduled message carries the title
+    return {"ok": True, **(_move_news(res) if res else {})}
 
 
 @router.post("/tasks")
