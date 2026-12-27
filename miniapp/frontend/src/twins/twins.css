@@ -45,6 +45,10 @@ body:has(.sky-window) .twins { visibility: hidden; }
   .with-twins .day .app-scroll { padding-left: var(--twin, 400px); }
   .with-twins .night .app-scroll { padding-right: var(--twin, 400px); }
   .with-twins .app-shell .app-header { padding: 0 24px 14px; }
+  /* his title is by the menu, as hers is by hers */
+  .with-twins .day .app-header h1 { justify-content: flex-end; }
+  .with-twins .day .app-header .meta { justify-content: flex-end; }
+  .with-twins .day .app-shell .chip-streak { order: -1; margin: 0; }
   .with-twins .app-shell .app-content { padding-left: 18px; padding-right: 18px; }
   /* mirrored: what waits is by Nexus, the menu at the far side */
   .with-twins .desk { grid-template-columns: 206px minmax(0, 1fr); gap: 14px; }
@@ -61,3 +65,5 @@ body:has(.sky-window) .twins { visibility: hidden; }
 /* the sun and the moon in the hands still switch day and night: above the figure */
 .with-twins .sky-orb { z-index: 6; }
 @media (max-width: 1099px) { .with-twins .sky-orb { z-index: 4; } }
+/* while the sun and the moon fly, the glass is not blurred anew on every frame */
+.passing .app-shell .glass, .passing .app-shell .section-card { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }

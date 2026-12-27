@@ -12,13 +12,12 @@ const BUST = { top: 118, bottom: 676, nexus: [262, 690], arcana: [400, 772] }
 export const phoneHeader = (safeTop) => 196 + safeTop
 
 // `unit`: css pixels in one unit of the stage; `x0`, `y0`: the page point of the stage's corner; `column`: what the page gives away
-export function layout({ width, height, name, section, safeTop = 0 }) {
+export function layout({ width, height, name, safeTop = 0 }) {
   if (width >= WIDE) {
     const [from, to] = SIDE[name]
     const unit = Math.min(width * .285 / PLACE, (height - 128) / (FEET - HEAD), 1)
-    const aside = section ? 118 : 0                       // beside a wide section the twin steps half out of the window
-    const column = Math.round((to - from - aside) * unit)
-    const x0 = name === 'nexus' ? -(from + aside) * unit : width - (to - aside) * unit
+    const column = Math.round((to - from) * unit)
+    const x0 = name === 'nexus' ? -from * unit : width - to * unit
     return { unit, x0, y0: height - FEET * unit, column, wide: true, bottom: height }
   }
   const header = phoneHeader(safeTop)

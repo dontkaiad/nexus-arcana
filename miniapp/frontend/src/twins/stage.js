@@ -3,7 +3,7 @@
 import { createBody } from './body.js'
 import { createPainter } from './gl.js'
 import { layout, onDrawing, onPage, WIDE } from './layout.js'
-import { flight, poses } from './pass.js'
+import { flight, poses, SLEEPY } from './pass.js'
 import { nexus } from './rigNexus.js'
 import { arcana } from './rigArcana.js'
 
@@ -15,19 +15,20 @@ for (const [path, url] of Object.entries(files)) {
 }
 // first what stands still, then the poses of the passing, then the rest while nobody waits
 const FIRST = { nexus: ['parts', 'base', 'cloud', 'drape', 'hands'], arcana: ['parts', 'base', 'cloud', 'd_base'] }
-const PASSING = { nexus: ['wind', 'throw', 'catch', 'reach', 'grab', 'hug'], arcana: ['catch', 'grab', 'release', 'hug'] }
+const PASSING = { nexus: ['wind', 'throw', 'yawn', 'catch', 'reach', 'grab', 'hug'], arcana: ['catch', 'grab', 'release', 'yawn0', 'd_yawn0', 'yawn', 'd_yawn', 'hug'] }
 const ease = (x) => x * x * (3 - 2 * x)
-// how far the drawing with its light goes sideways: at rest, and while the sun or the moon is held out
-const SPREAD = { nexus: [-260, 1270], arcana: [-380, 1230] }
-const REACH = { nexus: [-520, 1480], arcana: [-520, 1230] }
+// how far the drawing with its light goes sideways. One size for every pose: a canvas that changes its size stops the picture
+const REACH = { nexus: [-300, 1480], arcana: [-560, 1130] }
+const SHARP = [1.5, 1.25, 1]          // pixels per css pixel; a step down when the frames are slow
 
-export function createStage(canvases, { night, onReady, onLand, onLeave, onPlace }) {
+export function createStage(canvases, { night, onReady, onLand, onLeave, onSleepy, onPlace }) {
   const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches
   const small = window.innerWidth < WIDE
-  let page = { width: 0, height: 0, section: false, visible: true, safeTop: 0 }
+  let page = { width: 0, height: 0, visible: true, safeTop: 0 }
   let current = night ? 'arcana' : 'nexus'
   let p = night ? 1 : 0, toNight = !night, travelling = false, caught = false, scrolled = 0
-  let frameId = 0, last = 0, dead = false, returning = 0
+  let frameId = 0, last = 0, dead = false, returning = 0, yawned = false, water = 0
+  let sharp = 0, slow = 0, placed = ''
   const twins = {}
 
   const twin = (name) => {
@@ -50,14 +51,14 @@ export function createStage(canvases, { night, onReady, onLand, onLeave, onPlace
     if (!t.at || t.at.wide !== to.wide || calm) t.at = to
     else for (const k in to) t.at[k] = typeof to[k] === 'number' ? t.at[k] + (to[k] - t.at[k]) * .16 : to[k]
     const { at, rig, canvas } = t
-    const [from, till] = t.body.state.flying ? [0, page.width] : (rig.shift[t.body.state.pose] === undefined ? SPREAD : REACH)[t.name].map((x) => onPage(rig, at, x, 0)[0])
+    const [from, till] = REACH[t.name].map((x) => onPage(rig, to, x, 0)[0])
     const left = Math.max(0, Math.floor(from)), right = Math.min(page.width, Math.ceil(till))
     const box = [left, 0, right - left, Math.round(at.bottom)]
     if (box.join() !== t.box) {
       t.box = box.join()
       Object.assign(canvas.style, { left: `${left}px`, width: `${box[2]}px`, height: `${box[3]}px` })
     }
-    const density = Math.min(window.devicePixelRatio || 1, 1.75)
+    const density = Math.min(window.devicePixelRatio || 1, SHARP[sharp])
     t.painter.clear(Math.max(1, box[2] * density | 0), Math.max(1, box[3] * density | 0))
     // drawing → page → canvas → clip space
     const k = rig.scale * at.unit
@@ -94,8 +95,14 @@ export function createStage(canvases, { night, onReady, onLand, onLeave, onPlace
   const frame = (now) => {
     frameId = 0
     if (dead || document.hidden) return
-    const pause = calm ? 200 : travelling || twins[current]?.body.state.mix < 1 ? 0 : small ? 45 : 30
+    // what moves goes with the screen, what only breathes 30 times a second
+    const busy = !calm && (travelling || !!twins[current]?.body.busy() || (twins[current]?.wanted && twins[current].here < 1))
+    const pause = calm ? 200 : busy ? 0 : small ? 45 : 30
     if (now - last < pause) { frameId = requestAnimationFrame(frame); return }
+    if (busy && now - last < 200) {
+      slow = now - last > 24 ? slow + 1 : Math.max(0, slow - .5)
+      if (slow > 12 && sharp < SHARP.length - 1) { sharp++; slow = 0 }
+    }
     const dt = Math.min(.05, (now - last) / 1000)
     last = now
     const t = twins[current]
@@ -105,7 +112,10 @@ export function createStage(canvases, { night, onReady, onLand, onLeave, onPlace
       if (!travelling) t.body.state.hold = t.grip >= 1
     }
     for (const x of Object.values(twins)) paint(x, dt)
-    if (t?.at) onPlace?.(t.name, t.at, t.rig, t.opacity)
+    if (t?.at) {                                             // the bubble and the button are moved only when he has moved
+      const key = [t.name, t.at.x0, t.at.y0, t.at.unit].map((v) => (typeof v === 'number' ? v.toFixed(1) : v)).join() + (t.opacity > .5)
+      if (key !== placed) { placed = key; onPlace?.(t.name, t.at, t.rig, t.opacity) }
+    }
     if (returning && (returning -= dt) <= 0) { returning = 0; if (!travelling) { t.body.setPose('base', .35) } }
     frameId = requestAnimationFrame(frame)
   }
@@ -152,18 +162,20 @@ export function createStage(canvases, { night, onReady, onLand, onLeave, onPlace
       if (p > .001 && p < .999) {
         const both = twins.nexus?.ready && twins.arcana?.ready
         if (!both) { if (t) t.wanted = false; travelling = true; return o }
-        if (!travelling) { travelling = true; caught = false; toNight = before < .5; returning = 0; onLeave(toNight ? 'nexus' : 'arcana') }
+        if (!travelling) { travelling = true; caught = false; yawned = false; toNight = before < .5; returning = 0
+          water = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--water')) || H * .15
+          onLeave(toNight ? 'nexus' : 'arcana') }
+        if (!yawned && (toNight ? p > SLEEPY : p < 1 - SLEEPY)) { yawned = true; onSleepy(toNight ? 'nexus' : 'arcana') }
         const cast = poses(p, toNight)
         direct('nexus', cast.nexus)
         direct('arcana', cast.arcana)
         caught = toNight ? cast.arcana.hold : cast.nexus.hold
         const n = hand(twins.nexus, toNight ? (cast.nexus.hold ? null : 'throw') : cast.nexus.hold ? null : 'reach')
         const a = hand(twins.arcana, toNight ? (cast.arcana.hold ? null : 'grab') : cast.arcana.hold ? null : 'release')
-        const water = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--water')) || H * .15
-        const way = flight(p, toNight, { nexus: n, arcana: a }, [page.width / 2, H - water * .55, n[2] * .62, H * .2])
+        const way = flight(p, toNight, { nexus: n, arcana: a, back: hand(twins.nexus, 'wind') }, [page.width / 2, H - water * .55, n[2] * .62, H * .2])
         // near her the moon is the one she will hold, not the darker one of the sky
         const at = twins.arcana.at
-        const alpha = cast.arcana.hold || !at ? 0 : Math.min(1, Math.max(0, (way.risen - .12) / .3))
+        const alpha = cast.arcana.hold || !at ? 0 : Math.min(1, Math.max(0, (way.risen - .38) / .3))
         if (alpha) {
           const [x, y] = onDrawing(rigs.arcana, at, way.moon[0] - (twins.arcana.slide || 0), way.moon[1])
           twins.arcana.body.state.flying = { x, y, r: way.moon[2] / at.unit / rigs.arcana.scale, alpha }
@@ -186,6 +198,8 @@ export function createStage(canvases, { night, onReady, onLand, onLeave, onPlace
       wake()
     },
     scroll(y) { if (!page.width || page.width >= WIDE) return; scrolled = Math.max(0, y); wake() },
+    // the bubble has another size
+    replace() { placed = ''; const t = twins[current]; if (t?.at) onPlace?.(t.name, t.at, t.rig, t.opacity) },
     // a moment of the current twin
     act({ pose, face, then, do: what }, seconds = 6) {
       const t = twins[current]
@@ -199,9 +213,10 @@ export function createStage(canvases, { night, onReady, onLand, onLeave, onPlace
     },
     face(face, then) { twins[current]?.body.setFace(face, then) },
     count(name, n, lit = 0) { const t = twins[name]; if (!t) return; t.body.setCount(n); t.body.setLit(lit) },
-    idle() {
+    idle(late) {
       const t = twins[current]
       if (!t?.ready || travelling || t.body.state.pose !== 'base') return
+      if (late && Math.random() < .5) { t.body.setPose(current === 'arcana' ? 'yawn0' : 'yawn'); returning = 3.5; return }
       if (current === 'arcana' && Math.random() < .6) { t.body.setPose('half'); returning = 6.5 } else t.body.toss()
     },
     destroy() {
