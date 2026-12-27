@@ -48,7 +48,7 @@ def _memory(user_id: str, before: Optional[int], limit: int) -> List[Dict[str, A
         action = "Запомнил" if created else "Повторил факт" if same else "Изменил факт"
         live = w["fact_text"] is not None and not (created and w["is_archived"])
         out.append(_row(MEMORY, w["id"], at=w["created_at"], action=action,
-                        changes=[_change("факт", None if created else w["fact_before"], w["fact_after"])],
+                        changes=[_change("", None if created else w["fact_before"], w["fact_after"])],
                         # a later write of the assistant is not her change: it is undone first
                         undone=w["undone_at"] is not None, changed=live and w["fact_text"] != w["fact_latest"]))
     return out
