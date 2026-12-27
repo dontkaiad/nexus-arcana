@@ -183,10 +183,14 @@ async def test_reschedule_friends_updates_task_deadline():
     new_start = START + timedelta(days=3)
     moved = await reschedule_booking(b.id, new_start, new_start + timedelta(hours=1), engine=eng)
     with patch("core.deeds.move", AsyncMock()) as move:
-        await update_linked_time(moved, engine=eng)
+        with edit_on(eng):
+            await update_linked_time(moved, engine=eng)
     move.assert_awaited_once()
     assert move.await_args.args == (str(b.nexus_task_id),)
     assert move.await_args.kwargs["deadline"] == "2026-10-04T12:00" and move.await_args.kwargs["meeting"] == "keep"
+    with eng.connect() as c:
+        assert c.execute(sa.text("SELECT duration_min FROM tasks WHERE id = :i"),
+                         {"i": int(moved.nexus_task_id)}).scalar() == int(round(moved.hours * 60))
     assert move.await_args.kwargs["user_id"] == b.user_id
 
 
