@@ -484,6 +484,10 @@ async def _apply_task(page_id: str, updates: Dict[str, Any], user_id: str = "") 
     if not what:
         return applied
     res = await deeds.edit(page_id, user_id=user_id, **what)
+    if not res.ok:
+        applied[_REJECTED] = [{deeds.CLOSED: "Задача отменена, править нечего.",
+                               deeds.NOT_FOUND: "🔍 Не нашёл задачу."}.get(res.outcome, "⚠️ Ошибка при обновлении.")]
+        return applied
     for r in res.rejected:
         if r.what == "category":
             from core.classifier import _TASK_CATS

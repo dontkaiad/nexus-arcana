@@ -104,3 +104,36 @@ async def test_a_cancelled_task_is_not_edited(world):
     tid = make(status="Archived")
     res = await deeds.edit(tid, user_id=MARK, title="поздно")
     assert res.outcome == deeds.CLOSED and _row(tid).title == TITLE
+
+
+async def test_a_rename_with_nobody_to_send_to_leaves_the_jobs(world):
+    tid = make(deadline=datetime.now(timezone.utc) - timedelta(minutes=30), duration_min=120)
+    res = await deeds.edit(tid, user_id=MARK, title="повод встречи")
+    assert res.ok and world.jobs.removed == [] and world.jobs.armed == []
+
+
+async def test_a_new_duration_sets_the_jobs_again(world):
+    tid = make(deadline=datetime.now(timezone.utc) - timedelta(minutes=30), duration_min=60)
+    await deeds.edit(tid, user_id=MARK, tg_id=TG, duration=120, tz_offset=3)
+    assert world.jobs.armed
+
+
+async def test_a_reply_to_a_cancelled_task_does_not_say_it_was_added(world):
+    from core import reply_update as ru
+    tid = make(status="Archived")
+    applied = await ru.apply_updates(tid, "task", None, {"priority": "срочно"}, user_id=MARK)
+    said = ru.reply_head(applied) + await ru.format_applied(applied)
+    assert "отменена" in said and "Дополнено" not in said
+
+
+@pytest.mark.parametrize("value,known", [("домофон", False), ("ра", False), ("прочее или что там", True)])
+async def test_a_category_is_not_half_matched(world, value, known):
+    _, refused = await deeds.editing.check(category=value)
+    assert (not refused) is known
+
+
+async def test_a_cat_that_could_not_be_linked_is_not_ok(world):
+    tid = make()
+    with patch.object(deeds._repo, "set_cat", AsyncMock(return_value=False)):
+        res = await deeds.edit(tid, user_id=MARK, cat_id=1)
+    assert not res.ok

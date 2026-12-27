@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 import dataclasses
 import logging
+import re
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import Optional
@@ -66,7 +67,10 @@ def category_code(raw: str) -> "tuple[Optional[str], list]":
     if code:
         return code, []
     matched, similar = resolve_task_category(raw)
-    return (matched and categories.match_code(pg_tasks_repo._category_id, matched)), similar
+    # a name said inside a phrase counts («прочее или что там»), a piece of another word does not («домофон»)
+    if matched and re.search(rf"(?<!\w){re.escape(categories.fold(matched))}(?!\w)", categories.fold(raw)):
+        return categories.match_code(pg_tasks_repo._category_id, matched), similar
+    return None, similar or ([matched] if matched else [])
 
 
 async def check(category: Optional[str] = None, priority: Optional[str] = None) -> "tuple[dict, list]":
@@ -122,21 +126,23 @@ async def edit(task_id: str, *, user_id: str, tg_id: int = 0, title: Optional[st
     if props:
         await deeds._repo.set_props(task.id, props, user_id=user_id)
     if cat_id is not KEEP:
-        await deeds._repo.set_cat(task.id, cat_id)
+        if not await deeds._repo.set_cat(task.id, cat_id):
+            return Edited(deeds.FAILED, title=task.title)
         values["cat_id"] = cat_id
     result = Edited(EDITED if values else UNCHANGED, title=title or task.title, values=values, rejected=refused)
-    if title and title != task.title and task.status != "Done":    # the scheduled message carries the title
-        await deeds._quietly("jobs", lambda: _rearm(dataclasses.replace(task, title=title), tg_id,
-                                                    chat_id or tg_id, tz_offset))
+    renamed = bool(title) and title != task.title
+    lasts = duration is not KEEP and duration != task.duration_min
+    if (renamed or lasts) and task.status != "Done" and (chat_id or tg_id):
+        # the job carries the title, and «Сделал?» rings after the duration; with nobody to send to the jobs stay
+        fresh = dataclasses.replace(task, title=result.title,
+                                    duration_min=duration if lasts else task.duration_min)
+        await deeds._quietly("jobs", lambda: _rearm(fresh, tg_id, chat_id or tg_id, tz_offset))
     return result
 
 
 async def _rearm(task, tg_id: int, chat_id: int, tz_offset: Optional[int]) -> None:
     if not ports.jobs:
         return                                   # a process without jobs: the periodic re-arm reads the row
-    if not chat_id:
-        ports.jobs.remove(task.id)
-        return
     tz = await deeds._tz(tg_id, tz_offset)
     reminder = to_local_wall(task.reminder, tz) if task.reminder else ""
     if reminder < datetime.now(timezone(timedelta(hours=tz))).strftime("%Y-%m-%dT%H:%M"):
