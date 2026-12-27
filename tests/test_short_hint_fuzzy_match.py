@@ -89,7 +89,7 @@ async def test_handle_work_done_finds_exact_two_letter_hint():
 
     with patch.object(works_mod, "ask_claude", AsyncMock(return_value="1С")), \
          patch.object(works_mod._repo, "list_open", AsyncMock(return_value=[item])), \
-         patch.object(works_mod._repo, "mark_done", AsyncMock(return_value=True)):
+         patch("arcana.work_cycle.finish_work", AsyncMock(return_value=True)):
         await works_mod.handle_work_done(msg, "сделала 1С", user_id="")
 
     msg.answer.assert_awaited_once()

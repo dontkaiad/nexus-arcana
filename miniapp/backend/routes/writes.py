@@ -1216,7 +1216,8 @@ async def arcana_work_done(
             logger.warning("complete_recurring_work failed for %s: %s", work_id, e)
             raise HTTPException(status_code=500, detail="failed to update status")
         return {"ok": True, "status": "open", "outcome": outcome, "next": nxt or None}
-    ok = await _works_pg_repo.set_status(work_id, "done")
+    from arcana.work_cycle import finish_work
+    ok = await finish_work(work_id)
     if not ok:
         raise HTTPException(status_code=500, detail="failed to update status")
     return {"ok": True, "status": "Done"}

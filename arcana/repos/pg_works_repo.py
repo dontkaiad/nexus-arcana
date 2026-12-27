@@ -367,10 +367,10 @@ class PgWorksRepo:
             return False
         with get_engine().begin() as conn:
             done_id = _resolve(conn, work_status, "done")
-            vals = _release_auto_slot(conn, wid, {"status_id": done_id})
+            vals = _release_auto_slot(conn, wid, {"status_id": done_id, "updated_at": func.now()})
             res = conn.execute(
                 works.update()
-                .where(works.c.id == wid)
+                .where(works.c.id == wid, works.c.status_id.is_distinct_from(done_id))
                 .values(**vals)
             )
         return res.rowcount > 0

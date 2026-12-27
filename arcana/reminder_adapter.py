@@ -68,7 +68,8 @@ class ArcanaReminderAdapter(ReminderAdapter):
             today = datetime.now(timezone(timedelta(hours=tz_offset))).date()
             tail = f" Следующий раз: {day_words(date.fromisoformat(nxt[:10]), today)}." if nxt else ""
             return f"✅ {shown} — сделано.{tail}"
-        await _repo().mark_done(item_id)
+        from arcana.work_cycle import finish_work
+        await finish_work(item_id)
         arcana_reminder_flow.remove_jobs(item_id)
         return f"✅ {shown} — сделано. {random.choice(_PRAISE)}"
 

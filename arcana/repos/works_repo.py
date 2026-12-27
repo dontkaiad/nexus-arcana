@@ -47,9 +47,6 @@ class WorksRepo:
     async def list_open(self, user_id: str = "") -> List[Work]:
         return await _pg_repo().list_open(user_id=user_id)
 
-    async def mark_done(self, work_id: str) -> bool:
-        return await _pg_repo().mark_done(work_id)
-
 
 def work_deadline_str(work: "Work", tz_offset: int) -> str:
     """Текст дедлайна для списков (' · 📅 dd.mm[ HH:MM]') в поясе ПОЛЬЗОВАТЕЛЯ.

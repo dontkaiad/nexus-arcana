@@ -23,7 +23,7 @@ from aiogram import Router, F
 from aiogram.types import CallbackQuery, Message
 
 from core import pending_kv
-from arcana.work_cycle import complete_recurring_work  # noqa: F401  (реэкспорт: общий путь бота и Mini App)
+from arcana.work_cycle import complete_recurring_work, finish_work  # noqa: F401  (реэкспорт: общий путь бота и Mini App)
 from core.claude_client import ask_claude
 from core.follow_up_rules import wall_from_reply, when_words
 from core.layout import maybe_convert
@@ -116,7 +116,7 @@ async def work_complete(call: CallbackQuery) -> None:
             tail = f"\n🔄 Повтор: {work.repeat.lower()} — следующий раз {nxt}" if nxt else ""
             await call.message.reply(f"💅 Готово!\n✅ {title} — выполнено{tail}")
             return
-        await repo.mark_done(work_id)
+        await finish_work(work_id)
     except Exception as e:
         logger.error("work_complete: failed: %s", e)
         await call.answer("⚠️ Ошибка обновления", show_alert=True)
