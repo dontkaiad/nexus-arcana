@@ -132,7 +132,8 @@ function AppShell() {
   // the city may be changed in the bot while the tab stays open; `tip=0`, so no model is asked
   const { data: weather } = useData(WEATHER);
   useKeptFresh(WEATHER, 10 * 60 * 1000);
-  const counts = numbers?.counts || {};
+  const counts = { ...numbers?.counts, day: (day?.plan || []).filter((x) => !x.done).length };
+  const { data: modules } = useData(isN ? null : "/api/today/modules");
   const reload = useCallback(() => { load(dayPath); load(sectionsPath); }, [dayPath, sectionsPath]);
   // what was changed inside a section shows on return
   useEffect(() => { if (!section && !open) reload(); }, [section, open, reload]);
@@ -281,10 +282,8 @@ function AppShell() {
   const emblem = wide || tab === "day";
 
   const dayCard = isN ? "Эта ночь" : "План";
-  // the computer with nothing to decide: the things without a date stand on the left; with none, the plan takes the width
-  const toTake = wide && day && !cards.length && undated.length > 0;
   const planBlock = (
-    <Plan title={dayCard} items={plan} undated={toTake ? [] : undated} onTake={take} wide={wide} selected={open?.payload?.id} onToggle={toggle} onSubtask={toggleSub} onOpen={openPlanItem} />
+    <Plan title={dayCard} items={plan} undated={undated} onTake={take} wide={wide} selected={open?.payload?.id} onToggle={toggle} onSubtask={toggleSub} onOpen={openPlanItem} />
   );
   const waiting = <Waiting cards={cards} answered={gone.length + snoozed.length} onAnswer={answer} onOpen={openCard} />;
   const skeleton = <section className="glass card skeleton" aria-busy="true"><i /><i /><i /></section>;
@@ -294,10 +293,13 @@ function AppShell() {
       <button type="button" className="btn" onClick={reload}>Повторить</button>
     </section>
   );
-  const dayBody = day ? <>{planBlock}{!isN && <ModuleSteps queued={offline.queued} />}</> : dayError ? loadFailed : skeleton;
+  const dayBody = day ? planBlock : dayError ? loadFailed : skeleton;
+  // the care is seen without scrolling: on the computer beside the plan, on the phone over it; folded when there is less room
+  const care = !isN && <ModuleSteps queued={offline.queued} folded={!wide || cards.length > 0} />;
 
   // on the computer a thing of the day opens on the left, in place of «Ждёт тебя»; the plan does not move
   const inPanel = wide && !section && ["task", "work", "session"].includes(open?.type);
+  const beside = inPanel || !day || cards.length > 0 || (!isN && modules?.modules?.length > 0);
   const detail = () => {
     const x = open?.payload;
     if (!x) return null;
@@ -352,21 +354,17 @@ function AppShell() {
             </section>
           </div>
         ) : (
-          <div className={`mid ${inPanel || !day || cards.length || undated.length ? "two" : ""}`}>
+          <div className={`mid ${beside ? "two" : ""}`}>
             {/* what is to be done stands by the menu; what can be taken, waits or is open, beside it */}
             <div className="col">{dayBody}</div>
-            {(inPanel || !day || cards.length > 0 || undated.length > 0) && <div className="col">
+            {beside && <div className="col">
               {inPanel ? (
                 <section className="glass card panel">
                   <div className="top"><h2>{heading || "Расклад"}</h2><button type="button" className="x" aria-label="Закрыть" onClick={back}>×</button></div>
                   <div className="panel-body">{detail()}</div>
                 </section>
-              ) : toTake ? (
-                <section className="glass card plan" aria-label="Можно взять">
-                  <div className="top"><h2>Можно взять</h2></div>
-                  <Undated items={undated} onTake={take} onOpen={openPlanItem} />
-                </section>
               ) : waiting}
+              {day && care}
             </div>}
           </div>
         )}
@@ -387,7 +385,7 @@ function AppShell() {
     screen = <Add night={isN} kinds={kinds} busy={writing} error={writeError} onKind={(k) => show("form", k)}
       onWrite={async (line) => { const ok = await write(line); if (ok) go({}); return ok; }} />;
   } else {
-    screen = <>{waiting}{dayBody}</>;
+    screen = <>{waiting}{day && care}{dayBody}</>;
   }
 
   return (
@@ -402,14 +400,14 @@ function AppShell() {
             <Header night={isN} title={title} emblem={emblem}
               sub={emblem ? day?.label : current ? null : phoneSub} weather={weather}
               onBack={!wide && current ? back : null} backLabel={`Назад: ${isN ? "Практика" : "Мозг"}`}
-              streak={emblem && !isN ? day?.streak : null} onStreak={() => { moment("streak"); setStreakOpen(true); }}>
-              {!wide && current && <span ref={setTitleSlot} className="title-slot" />}
-              {(offline.queued > 0 || !offline.online) && (
+              streak={emblem && !isN ? day?.streak : null} onStreak={() => { moment("streak"); setStreakOpen(true); }}
+              waiting={(offline.queued > 0 || !offline.online) && (
                 <button type="button" className="chip-offline" onClick={() => offline.flushNow()}
                   title={offline.online ? "Отправить отложенные записи" : "Нет сети, записи в очереди"}>
                   Не отправлено: {offline.queued}
                 </button>
-              )}
+              )}>
+              {!wide && current && <span ref={setTitleSlot} className="title-slot" />}
             </Header>
           </header>
 

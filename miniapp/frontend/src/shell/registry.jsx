@@ -37,14 +37,12 @@ export const SECTIONS = {
     { key: 'cats', app: true, label: 'Коты', icon: 'cat', hint: counted('дело сегодня', 'дела сегодня', 'дел сегодня', 'уход и здоровье'),
       render: (c) => <CatsTab s={c.s} Sheet={Sheet} inline onClose={c.close} /> },
     { key: 'at', app: true, label: 'Ателье', icon: 'hang', hint: text('уход и вещи'), render: () => <Atelier /> },
-    { key: 'za', app: true, label: 'Заря', icon: 'star', hint: (n) => (n ? 'в Аркане ждут ответа' : 'встречи'),
+    { key: 'za', app: true, label: 'Заря', icon: 'star', hint: (n) => (n ? `${n} впереди` : 'встречи'),
       render: (c) => <Booking side="friends" openPractice={c.openPracticeKeys} /> },
   ],
   arcana: [
     { key: 'cli', label: 'Клиенты', icon: 'ppl', hint: counted('активный', 'активных', 'активных', 'карточки'),
       render: (c) => <ArClients s={c.s} openClient={c.openClient} /> },
-    { key: 'za', label: 'Заря', icon: 'star', hint: counted('заявка ждёт', 'заявки ждут', 'заявок ждут', 'консультации'),
-      render: () => <Booking side="arcana" /> },
     { key: 'spr', label: 'Расклады', icon: 'cards', hint: counted('ждёт проверки', 'ждут проверки', 'ждут проверки', 'все проверены'),
       render: (c) => <ArSessions s={c.s} openSession={c.openSession} sessChangedSig={c.sessChangedSig} /> },
     { key: 'rit', label: 'Ритуалы', icon: 'fire', hint: counted('впереди', 'впереди', 'впереди', 'история'),
@@ -54,8 +52,9 @@ export const SECTIONS = {
     { key: 'ainv', label: 'Кладовая', icon: 'box', hint: text('свечи, травы'), render: (c) => <ArInventory s={c.s} /> },
     { key: 'cash', label: 'Касса', icon: 'coin', hint: text('доход и статистика'), render: (c) => <Cash s={c.s} /> },
     { key: 'acal', label: 'Луна', icon: 'cal', hint: text('календарь фаз'), render: (c) => <MoonPhasesSheet s={c.s} open /> },
-    { key: 'anote', label: 'Работы', icon: 'note', hint: counted('в процессе', 'в процессе', 'в процессе', 'задачи практики'),
+    { key: 'anote', label: 'Работы', icon: 'chk', hint: counted('в процессе', 'в процессе', 'в процессе', 'задачи практики'),
       render: (c) => <ArWork s={c.s} openWork={c.openWork} /> },
+    { key: 'za', app: true, label: 'Заря', icon: 'star', hint: (n) => (n ? `${n} впереди` : 'консультации'), render: () => <Booking side="arcana" /> },
   ],
 }
 

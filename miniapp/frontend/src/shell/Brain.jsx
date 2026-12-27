@@ -58,7 +58,7 @@ export function Rail({ night, sections, counts, current, onHome, onOpen }) {
         <svg viewBox="0 0 32 32" aria-hidden="true">
           <path d={night ? 'M26 19A11 11 0 1 1 13 6a9 9 0 0 0 13 13Z' : 'M16 22a6 6 0 1 0 0-12 6 6 0 0 0 0 12ZM16 3v3M16 26v3M3 16h3M26 16h3M7 7l2 2M23 23l2 2M7 25l2-2M23 9l2-2'} />
         </svg>
-        <span>{night ? 'Ночь' : 'День'}</span>
+        <span>{night ? 'Ночь' : 'День'}</span><small>{counts.day || ''}</small>
       </button>
       {sections.filter((x) => !x.app).map(button)}
       {apps.length > 0 && <><p>Приложения</p>{apps.map(button)}</>}

@@ -22,13 +22,21 @@
 .app-header .meta { display: flex; align-items: center; gap: 14px; min-height: 44px; margin-top: 2px; }
 .app-header .meta p { margin: 0; font-size: 15.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* the phone: the date over the weather, so that a long city keeps its own line; the computer has room for one row */
-.app-header .meta .when { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; max-width: 100%; }
+.app-shell .app-header .meta .when { align-self: center; min-height: 0; display: flex; flex-direction: column; align-items: flex-start; min-width: 0; max-width: 100%; }
 .app-header .meta .when p { max-width: 100%; text-align: left; }
-@media (min-width: 1100px) { .app-header .meta .when { flex-direction: row; gap: 14px; } }
-.app-shell .chip-streak { pointer-events: auto; position: relative; margin-left: auto; display: flex; align-items: center; gap: 7px; height: 36px;
-  padding: 0 13px 0 9px; border-radius: 18px; background: rgba(3,48,52,.62); color: #fff; font-weight: 600; font-size: 15.5px; text-shadow: none; }
-.chip-streak::after { content: ''; position: absolute; inset: -6px; }
-.chip-streak svg { width: 22px; height: 22px; }
+@media (min-width: 1100px) { .app-shell .app-header .meta .when { flex-direction: row; gap: 14px; } }
+.app-shell .chip-streak { pointer-events: auto; position: relative; margin-left: auto; flex: none; display: flex; align-items: center; gap: 8px; color: #fff; font-weight: 600; font-size: 15.5px; }
+.chip-streak::after { content: ''; position: absolute; inset: -3px; }
+.chip-streak svg { width: 44px; height: 44px; display: block; filter: drop-shadow(0 2px 8px rgba(60,20,20,.35)); transition: transform .3s; }
+.chip-streak:hover svg { transform: rotate(8deg) scale(1.05); }
+.chip-streak path { fill: rgba(3,48,52,.5); stroke: #ffd77a; stroke-width: 1.4; stroke-linejoin: round; }
+.chip-streak circle { fill: none; stroke: #ffd77a; stroke-width: 1; opacity: .7; }
+.chip-streak text { fill: #ffe7ae; font-family: var(--f-display); font-weight: 700; font-feature-settings: "lnum"; }
+.chip-streak .lit path { fill: url(#sun-gold); stroke: none; }
+.chip-streak .lit circle { stroke: #8a5a14; opacity: .45; }
+.chip-streak .lit text { fill: #4a2d06; }
+.chip-streak .words { display: none; }
+@media (min-width: 1100px) { .chip-streak .words { display: inline; filter: drop-shadow(0 1px 2px rgba(0,36,44,.55)) drop-shadow(0 1px 10px rgba(0,36,44,.6)); } }
 .app-shell .chip-offline { pointer-events: auto; font: 600 13px var(--f-body); letter-spacing: 0; padding: 4px 10px; border-radius: 999px;
   background: rgba(3,48,52,.62); color: #fff; text-shadow: none; }
 
@@ -75,11 +83,18 @@
 .subs .dr { min-height: 44px; padding: 0; }
 .subs .dr b { font-size: 17px; font-weight: 400; }
 .subs .ck { order: 2; }
-/* the steps of a module: the box on the left, as in the module itself */
+/* the steps of a module: the parts of the day in one row, the open one under them */
 .app-shell .module-steps .top a { color: var(--acc); font-weight: 600; text-decoration: none; }
-.module-steps .subs { padding-left: 0; }
+.module-steps .parts { display: flex; gap: 6px; }
+.app-shell .module-steps .parts button { flex: 1 1 auto; min-width: 0; min-height: 54px; padding: 7px 5px; border-radius: 16px; text-align: center; background: rgba(var(--g), .42);
+  box-shadow: inset 0 0 0 1px var(--line); transition: background .2s, color .2s; }
+.module-steps .parts b { display: block; font-weight: 600; font-size: 15px; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.module-steps .parts small { display: block; font-size: 14px; white-space: nowrap; }
+.app-shell .module-steps .parts button[aria-expanded=true] { background: var(--acc); color: var(--on); box-shadow: none; }
+.module-steps .parts button[aria-expanded=true] small { color: inherit; opacity: .85; }
+.module-steps .subs { padding: 10px 0 0; }
 .module-steps .subs .ck { order: 0; }
-.module-steps .subs .dr { min-height: 52px; }
+.module-steps .subs .dr { min-height: 46px; }
 
 /* ── search, tiles, the add screen ── */
 .app-shell .find, .app-shell .field { display: flex; align-items: center; gap: 10px; height: 58px; padding: 0 18px; border-radius: 22px; }

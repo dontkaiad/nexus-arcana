@@ -49,7 +49,7 @@ export function Twins({ night, carrier, scrollRef, section, tab, header, day, wi
     const slot = `${who}.${key}`
     const text = pickLine(lines, said[slot])
     keep(LAST, { ...said, [slot]: text })
-    setLine((x) => ({ text, id: (x?.id || 0) + 1 }))
+    setLine((x) => ({ text, who, id: (x?.id || 0) + 1 }))
     clearTimeout(quiet.current)
     quiet.current = setTimeout(() => { setLine((x) => x && { ...x, over: true }); setPeek(false) }, 2600 + text.length * 70)
   }, [])
@@ -87,6 +87,7 @@ export function Twins({ night, carrier, scrollRef, section, tab, header, day, wi
       onReady: (who) => { if (who === now.current.name) setHere(true); carrier.current = made; window.dispatchEvent(new Event('twins-ready')) },
       onLeave: (who) => { clearTimeout(later.current); speak('throw', LINES[who].throw.lines, who) },
       onSleepy: (who) => speak('sleepy', LINES[who].sleepy.lines, who),
+      onGone: (who) => setLine((x) => (x?.who === who ? { ...x, over: true } : x)),
       onLand: (who, caught) => {
         if (!caught) return
         const got = LINES[who].got
@@ -98,7 +99,7 @@ export function Twins({ night, carrier, scrollRef, section, tab, header, day, wi
         const flip = who === 'arcana'
         const [hx, hy] = at.wide ? onPage(rig, at, flip ? 545 : 425, 176) : onPage(rig, at, flip ? 300 : 690, 210)
         const box = bubble.current
-        if (box) { box.dataset.side = who; put(box, flip ? hx - box.offsetWidth : hx, Math.max(at.wide ? 12 : 8, hy - (at.wide ? box.offsetHeight + 26 : 0))) }
+        if (box) { box.dataset.side = who; put(box, flip ? hx - box.offsetWidth : hx, Math.max(at.wide ? at.title + 44 : 8, hy - (at.wide ? box.offsetHeight + 26 : 0))) }
         const [x0, y0] = onPage(rig, at, flip ? 300 : 340, 190)
         const [x1, y1] = onPage(rig, at, flip ? 690 : 740, at.wide ? 1300 : 660)
         if (poke.current) poke.current.style.pointerEvents = opacity > .5 ? '' : 'none'      // the cards have come over him
@@ -119,7 +120,9 @@ export function Twins({ night, carrier, scrollRef, section, tab, header, day, wi
       const safeTop = probe.current?.offsetHeight || 0
       const box = { width: window.innerWidth, height: window.innerHeight, safeTop, visible: wide || header || peek }
       root.style.setProperty('--twin-header', `${phoneHeader(safeTop)}px`)
-      root.style.setProperty('--twin', `${layout({ ...box, name }).column}px`)
+      const at = layout({ ...box, name })
+      root.style.setProperty('--twin', `${at.column}px`)
+      if (at.wide) { root.style.setProperty('--twin-head', `${at.head}px`); root.style.setProperty('--twin-title', `${at.title}px`) }
       page.current = box
       stage.current?.setPage(box)
     }
@@ -136,7 +139,7 @@ export function Twins({ night, carrier, scrollRef, section, tab, header, day, wi
     return () => el.removeEventListener('scroll', move)
   }, [scrollRef, header])
 
-  // ── the knots and the charms: the things of the day, five at most; the number is written when there are more ──
+  // ── the knots and the charms: the things of the day, five at most; how many there are in all stands in the menu ──
   const plan = day?.plan || []
   const left = plan.filter((x) => !x.done).length
   const done = plan.length - left
@@ -235,7 +238,6 @@ export function Twins({ night, carrier, scrollRef, section, tab, header, day, wi
     return () => document.documentElement.classList.remove('with-twins')
   }, [here])
 
-  const more = night ? plan.length : left
   return (
     <div className={`twins${wide ? ' wide' : ''}${peek ? ' peek' : ''}`}>
       <i ref={probe} className="notch" aria-hidden="true" />
@@ -243,9 +245,7 @@ export function Twins({ night, carrier, scrollRef, section, tab, header, day, wi
       <canvas ref={canvases.arcana} aria-hidden="true" />
       {here && (wide || header) && (
         <button ref={poke} type="button" className="twin-poke" onClick={() => say('poke')}
-          aria-label={more > 5 ? `${NAMES[name]}, ${night ? 'работ' : 'дел'}: ${more}` : NAMES[name]}>
-          {more > 5 && <b aria-hidden="true">{more}</b>}
-        </button>
+          aria-label={NAMES[name]} />
       )}
       <div ref={bubble} className={`twin-says${line && !line.over ? ` on b${line.id % 2}` : ''}`} role="status">
         <svg aria-hidden="true" viewBox="0 0 240 170" preserveAspectRatio="none">

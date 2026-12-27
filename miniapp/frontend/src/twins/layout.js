@@ -3,6 +3,8 @@ export const WIDE = 1100
 
 const FEET = 998
 const HEAD = 138
+const OVER = 156               // over the head: the name, and what he says
+const CROWN = { nexus: 419, arcana: 616 }      // the middle of the head
 // the part of the stage a figure takes: from its edge of the window to the inner elbow
 const SIDE = { nexus: [158, 690], arcana: [404, 902] }
 const PLACE = 532              // the same for both: one scale, so that neither is bigger than the other
@@ -15,10 +17,10 @@ export const phoneHeader = (safeTop) => 196 + safeTop
 export function layout({ width, height, name, safeTop = 0 }) {
   if (width >= WIDE) {
     const [from, to] = SIDE[name]
-    const unit = Math.min(width * .285 / PLACE, (height - 128) / (FEET - HEAD), 1)
+    const unit = Math.min(width * .285 / PLACE, (height - OVER) / (FEET - HEAD), 1)
     const column = Math.round((to - from) * unit)
     const x0 = name === 'nexus' ? -from * unit : width - to * unit
-    return { unit, x0, y0: height - FEET * unit, column, wide: true, bottom: height }
+    return { unit, x0, y0: height - FEET * unit, column, wide: true, bottom: height, head: Math.round(x0 + CROWN[name] * unit), title: Math.max(12, Math.round(height - (FEET - HEAD) * unit - OVER + 12)) }
   }
   const header = phoneHeader(safeTop)
   const [from, to] = BUST[name]
