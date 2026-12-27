@@ -95,9 +95,11 @@ async def _changes(kind: str, record_id: str, tg_id: int, before: dict, result: 
         return None
     values = {k: v for k, v in before["row"].items() if after["row"].get(k) != v}
     finance_id = result.get("finance_id") if isinstance(result, dict) else None
-    if not values and not finance_id:
+    asked = result.get("ask_expense") if isinstance(result, dict) else None
+    if not values and not finance_id and not asked:
         return None
-    entry = {**before, "kind": kind, "id": record_id, "row": values, "finance_id": finance_id}
+    entry = {**before, "kind": kind, "id": record_id, "row": values, "finance_id": finance_id,
+             "expense_cycle": asked["cycle"] if asked else None}
     for key in ("streak", "task_streak", "booking"):
         if key in entry and entry[key] == after.get(key):
             del entry[key]
@@ -122,6 +124,9 @@ async def undo(token: str, tg_id: int) -> None:
         if entry.get("finance_id"):
             from core.deeds import forget_expense
             await forget_expense(record_id, entry["finance_id"])
+        if entry.get("expense_cycle"):              # the question of that «done», and what «Да» to it wrote
+            from core.deeds import withdraw_expense
+            await withdraw_expense(record_id, entry["expense_cycle"])
         if "streak" in entry:
             from core.day_streak import restore_streak
             restore_streak(tg_id, entry["streak"])

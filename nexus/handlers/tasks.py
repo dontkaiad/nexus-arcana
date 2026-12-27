@@ -626,8 +626,23 @@ async def toast(call, text: str) -> None:
 
 
 async def say_expense(message: Message, res: deeds.Done) -> None:
+    """Что «Сделано» сделало с деньгами: записанный расход или вопрос о нём."""
     if res.expense:
         await message.answer(f"📤 Записал расход: {res.expense.amount:,.0f}₽ — {res.expense.description}")
+    if res.ask:
+        await ask_expense(message.answer, res)
+
+
+def money(amount: float) -> str:
+    return f"{amount:,.{0 if amount == int(amount) else 2}f}".replace(",", " ")
+
+
+async def ask_expense(send, res: deeds.Done) -> None:
+    """«Записать расход 500 ₽?» под «Да» и «Нет»; пока ответа нет, ничего не записано."""
+    ask = res.ask
+    buttons = [InlineKeyboardButton(text=label, callback_data=f"texp:{code}:{ask.task_id}:{ask.cycle}")
+               for code, label in (("y", "Да"), ("n", "Нет"))]
+    await send(f"💸 Записать расход {money(ask.amount)} ₽?", reply_markup=InlineKeyboardMarkup(inline_keyboard=[buttons]))
 
 
 class _Jobs:
@@ -646,9 +661,9 @@ class _Jobs:
                                            duration_min=duration_min)
 
 
-async def _spend_note(note: str, user_id: str, tg_id: int):
+async def _spend_note(note: str, user_id: str, tg_id: int, amount: float = 0):
     from nexus.handlers.finance import expense_from_task_note
-    return await expense_from_task_note(note, user_id=user_id, uid=tg_id)
+    return await expense_from_task_note(note, user_id=user_id, uid=tg_id, amount=amount)
 
 
 async def _meeting_moved(booking, old_start, new_start) -> str:
