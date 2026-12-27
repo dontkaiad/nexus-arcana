@@ -13,7 +13,7 @@ import { drawWater } from './water.js'
 import { weatherVector } from './weather.js'
 
 const TRANSITION = 1900
-const HAND_TO_HAND = 4500        // the twins throw and catch (twins/pass.js)
+const HAND_TO_HAND = 5200        // the twins throw and catch (twins/pass.js)
 
 export function createSky({ sky, fx, sea, disc, orb }, { night, scene, content, header, onNight, carrier }) {
   const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -92,7 +92,7 @@ export function createSky({ sky, fx, sea, disc, orb }, { night, scene, content, 
     // before the sun or the moon is caught
     const still = !!carrier?.current?.both()
     document.documentElement.classList.toggle('passing', still && p > .02 && p < .98)
-    const k = still ? smooth(.05, .27, Math.min(p, 1 - p)) : smooth(.015, .2, Math.min(p, 1 - p))
+    const k = still ? smooth(.03, .16, Math.min(p, 1 - p)) : smooth(.015, .2, Math.min(p, 1 - p))
     // only while moving: a transform would capture `position: fixed` children of the screen
     if (content.current) {
       content.current.style.transform = k && !still ? `translateY(${k * height * .95}px)` : ''

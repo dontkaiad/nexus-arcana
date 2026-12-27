@@ -10,7 +10,7 @@ export const arcana = {
   scale: .615, dx: 331, dy: 56,
   ball: { kind: 4, radius: 122, at: { grab: 121, half: 116, hug: 124 } },
   poses: {
-    base: [450, 802], fold: [815, 625], lock: [40, 800], point: [105, 672], hush: [815, 625], yawn0: [815, 625], yawn: [815, 625], wave: [815, 625],
+    base: [450, 802], fold: [815, 625], lock: [40, 800], point: [105, 672], hush: [815, 625], yawn: [815, 625], wave: [815, 625],
     cards: [815, 600], half: [448, 822], catch: [60, 400], grab: [170, 755], hug: [503, 807], release: [70, 215],
   },
   rise: {}, shift, skullAt: skull,        // in a turned pose the hair moves away from the skull only
@@ -18,11 +18,11 @@ export const arcana = {
     calm: {}, you: { f: 'you' }, closed: { f: 'closed' }, side: { f: 'side' }, serious: { f: 'serious' }, irony: { f: 'irony' }, care: { f: 'care' },
     laugh: { f: 'laugh' }, roll: { f: 'roll' },
   },
-  drawnFace: ['lock', 'point', 'hush', 'yawn0', 'yawn', 'wave', 'cards'],
-  noBlink: { faces: ['closed', 'laugh'], poses: ['yawn0', 'yawn', 'cards'] },
+  drawnFace: ['lock', 'point', 'hush', 'yawn', 'wave', 'cards'],
+  noBlink: { faces: ['closed', 'laugh'], poses: ['yawn', 'cards'] },
   lids: () => ['lidsL', 'lidsR'],
-  drapes: Object.fromEntries(['base', 'fold', 'lock', 'point', 'hush', 'yawn', 'yawn0', 'wave'].map((p) => [p, `d_${p}`])),
-  stillHead: ['lock', 'hush', 'yawn0', 'yawn', 'cards'],     // the hand is at the face
+  drapes: Object.fromEntries(['base', 'fold', 'lock', 'point', 'hush', 'yawn', 'wave'].map((p) => [p, `d_${p}`])),
+  stillHead: ['lock', 'hush', 'yawn', 'cards'],     // the hand is at the face
   lean: () => 0,
   hands: 'baseH',
   charms: ['moon', 'star', 'cloudlet', 'drop', 'flower'],
