@@ -136,7 +136,7 @@ def _busy_sync(engine, user_id: str, start: datetime, end: datetime,
             .where(tasks.c.deadline < end)
             .where(sa.cast(tasks.c.id, sa.Text).notin_(linked_task_ids))
         )
-        q = q.where(tasks.c.user_id.in_([require_owner(user_id), ""]))
+        q = q.where(tasks.c.user_id == require_owner(user_id))
         for row in conn.execute(q):
             d = _as_utc(row.deadline)
             if d is None:
@@ -169,7 +169,7 @@ def _busy_sync(engine, user_id: str, start: datetime, end: datetime,
         # work_status may lack the Done/Archived codes on older DBs — notin_ of an
         # empty subquery is still fine
         wq = wq.where(works.c.status_id.notin_(wdone))
-        wq = wq.where(works.c.user_id.in_([require_owner(user_id), ""]))
+        wq = wq.where(works.c.user_id == require_owner(user_id))
         # a work made for a booking is that booking below, with its own hours, as with the tasks above
         wq = wq.where(sa.cast(works.c.id, sa.Text).notin_(
             sa.select(booking.c.arcana_work_id)
@@ -192,7 +192,7 @@ def _busy_sync(engine, user_id: str, start: datetime, end: datetime,
             .where(booking.c.start_at < end)
             .where(booking.c.end_at > start)
         )
-        bq = bq.where(booking.c.user_id.in_([require_owner(user_id), ""]))
+        bq = bq.where(booking.c.user_id == require_owner(user_id))
         for row in conn.execute(bq):
             bs, be = _as_utc(row.start_at), _as_utc(row.end_at)
             if bs is None or be is None:
@@ -213,7 +213,7 @@ def _busy_sync(engine, user_id: str, start: datetime, end: datetime,
             .where(booking_block.c.start_at < end)
             .where(booking_block.c.end_at > start)
         )
-        kq = kq.where(booking_block.c.user_id.in_([require_owner(user_id), ""]))
+        kq = kq.where(booking_block.c.user_id == require_owner(user_id))
         for row in conn.execute(kq):
             ks, ke = _as_utc(row.start_at), _as_utc(row.end_at)
             if ks is None or ke is None:

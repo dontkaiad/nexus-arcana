@@ -121,7 +121,7 @@ async def _slot_is_free(booking, start: datetime, end: datetime) -> bool:
 
 async def _move_meeting(result: Moved, booking, start: datetime) -> None:
     from core.booking.repo import reschedule_booking
-    await reschedule_booking(booking.id, start, start + (booking.end_at - booking.start_at))
+    await reschedule_booking(booking.id, start, start + (booking.end_at - booking.start_at), user_id=booking.user_id)
     result.meeting_moved = True
     if ports.meeting_moved:
         result.notify_warn = await ports.meeting_moved(booking, booking.start_at, start) or ""

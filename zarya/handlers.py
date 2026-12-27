@@ -166,6 +166,17 @@ async def _owner_user_id() -> Optional[str]:
     return None
 
 
+async def _booking(booking_id: int):
+    """A booking of the calendar Zarya shows, by its number; None for anything else."""
+    uid = await _owner_user_id()
+    return await get_booking(booking_id=booking_id, user_id=uid) if uid else None
+
+
+async def _set_status(booking_id: int, status: str):
+    uid = await _owner_user_id()
+    return await set_booking_status(booking_id, status, user_id=uid) if uid else None
+
+
 async def _dm(bot, tg_id: int, text: str, kb=None) -> bool:
     """Send a DM, swallowing 'chat not found' / blocked-bot errors."""
     if not tg_id:
@@ -289,7 +300,7 @@ def _is_booking_reply(message: Message):
 
 @router.message(_is_booking_reply, flags=_PUBLIC)
 async def on_booking_reply(msg: Message, booking_id: int, role: str = "guest", tg_id: int = 0) -> None:
-    b = await get_booking(booking_id=booking_id)
+    b = await _booking(booking_id)
     if not b:
         await msg.answer("Не нашла эту бронь 💅")
         return
@@ -301,7 +312,7 @@ async def on_booking_reply(msg: Message, booking_id: int, role: str = "guest", t
         await msg.answer("Это не твоя бронь 🙂")
         return
     note = " ".join((msg.text or "").split())[:_NOTE_MAX].rstrip()
-    b2 = await set_booking_note(booking_id, note) or b
+    b2 = await set_booking_note(booking_id, note, user_id=b.user_id) or b
     await update_linked_title(b2)
     when = slot_label(b2.start_at, hours=b2.hours or 1)
     try:
@@ -876,7 +887,7 @@ async def on_approve(call: CallbackQuery, role: str = "guest") -> None:
     if role != "admin":
         await call.answer("Это не тебе 🙂", show_alert=True)
         return
-    b = await set_booking_status(int(call.data.split(":")[2]), "confirmed")
+    b = await _set_status(int(call.data.split(":")[2]), "confirmed")
     if not b:
         await call.answer("Не нашла заявку", show_alert=True)
         return
@@ -898,7 +909,7 @@ async def on_reject(call: CallbackQuery, role: str = "guest") -> None:
     if role != "admin":
         await call.answer("Это не тебе 🙂", show_alert=True)
         return
-    b = await set_booking_status(int(call.data.split(":")[2]), "declined")
+    b = await _set_status(int(call.data.split(":")[2]), "declined")
     if b:
         when = slot_label(b.start_at, hours=b.hours or 1)
         _did_on_button(call, role, f"отклонила заявку на {when}")
@@ -913,7 +924,7 @@ async def on_reject(call: CallbackQuery, role: str = "guest") -> None:
 @router.callback_query(F.data.startswith("z:cx:"), flags=_PUBLIC)
 async def on_cancel(call: CallbackQuery, role: str = "guest", tg_id: int = 0) -> None:
     bid = int(call.data.split(":")[2])
-    b = await get_booking(booking_id=bid)
+    b = await _booking(bid)
     if not b:
         await call.answer("Бронь не найдена", show_alert=True)
         return
@@ -926,7 +937,7 @@ async def on_cancel(call: CallbackQuery, role: str = "guest", tg_id: int = 0) ->
         await call.answer("Это не твоя бронь", show_alert=True)
         return
     status = "cancelled_by_owner" if is_owner else "cancelled_by_requester"
-    b2 = await set_booking_status(bid, status) or b
+    b2 = await _set_status(bid, status) or b
     scheduler.cancel(bid)
     await unlink_booking(b2)
     when = slot_label(b.start_at, hours=b.hours or 1)

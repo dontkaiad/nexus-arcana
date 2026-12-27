@@ -17,6 +17,12 @@ UTC = timezone.utc
 OWNER, FRIEND = 111, 555001
 
 
+@pytest.fixture(autouse=True)
+def _calendar_owner():
+    with patch.object(handlers, "_owner_user_id", AsyncMock(return_value="uid-1")):
+        yield
+
+
 def _booking(**over):
     data = dict(id=7, status="confirmed", context="friends", start_at=datetime.now(UTC) + timedelta(days=3), hours=1,
                 requester_tg_id=FRIEND, requester_name="<3 Тучка", note="чай <тихо>", requester_contact="<tuchka>")
@@ -103,8 +109,8 @@ async def test_a_new_booking_from_the_chat_is_escaped_everywhere(context):
 async def test_the_owners_reminder_is_escaped():
     b = _booking(start_at=datetime.now(UTC) + timedelta(hours=2))
     send = AsyncMock()
-    with patch("core.booking.repo.get_booking", AsyncMock(return_value=b)), \
-         patch.object(scheduler, "get_booking", AsyncMock(return_value=b), create=True), \
+    with patch("core.booking.repo.get_booking_for_job", AsyncMock(return_value=b)), \
+         patch.object(scheduler, "get_booking_for_job", AsyncMock(return_value=b), create=True), \
          patch.object(scheduler, "_send", send), patch("core.config.config.allowed_ids", [OWNER]):
         await scheduler._fire(b.id, "через 2 часа", 2, (b.start_at - timedelta(hours=2)).isoformat())
     said = [c.args[1] for c in send.await_args_list if c.args[0] == OWNER]

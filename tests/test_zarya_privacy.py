@@ -163,10 +163,10 @@ def stand():
     async def get_booking(**k):
         return _booking(s.case.booking)
 
-    async def set_status(bid, status):
+    async def set_status(bid, status, **k):
         return _booking(status)
 
-    async def set_note(bid, note):
+    async def set_note(bid, note, **k):
         return _booking(note=note)
 
     async def create(**k):

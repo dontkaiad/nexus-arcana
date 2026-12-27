@@ -88,7 +88,7 @@ def _rows_sync(engine, user_id: str, context: str):
         .where(booking_availability.c.context == context)
         .where(booking_availability.c.active == True)  # noqa: E712 (SQLAlchemy)
     )
-    q = q.where(booking_availability.c.user_id.in_([require_owner(user_id), ""]))
+    q = q.where(booking_availability.c.user_id == require_owner(user_id))
     with engine.connect() as conn:
         return [dict(r._mapping) for r in conn.execute(q)]
 
