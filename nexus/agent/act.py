@@ -246,7 +246,7 @@ def _checked(outcome: str) -> None:
         raise Stays("не нашёл запись")
 
 
-async def _take_back(user_id: str, kind: str, ref: str) -> int:
+async def _take_back(user_id: str, kind: str, ref: str, written_at: datetime) -> int:
     """→ how many things of the record stayed because she changed them."""
     if kind == "task":
         from core import deeds
@@ -256,8 +256,8 @@ async def _take_back(user_id: str, kind: str, ref: str) -> int:
         if res.meeting_stays:
             raise Stays("дело убрал, встреча осталась")
     elif kind == "note":
-        if not await PgNotesRepo().archive(ref):
-            raise Stays("заметка не убралась")
+        if not await PgNotesRepo().take_back(user_id, ref, written_at):
+            _checked("changed")
     elif kind == "list":
         res = await asyncio.to_thread(mcp_lists.undo, user_id, int(ref))
         _checked(res["outcome"])
@@ -272,7 +272,7 @@ async def undo(user_id: str, thought_id: int) -> Tuple[List[str], List[str]]:
     done, stayed = [], []
     for w in reversed(await agent_repo.take_writes(user_id, thought_id)):      # newest first: a later write rests on an earlier
         try:
-            kept = await _take_back(user_id, w["kind"], w["ref"])
+            kept = await _take_back(user_id, w["kind"], w["ref"], w["created_at"])
             done.append(w["label"])
             if kept:
                 stayed.append(f"{w['label']}: часть пунктов ты уже меняла сама")

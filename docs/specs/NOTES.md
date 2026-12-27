@@ -36,6 +36,8 @@ All four tables are defined in `nexus/repos/notes_tables.py`.
 - **From MCP (ideas, ADR-0050).** No model, no follow-up question, no new tag: `PgNotesRepo.add_idea` writes the note, the idea tag, the
   optional other tags (existing only, matched by name exactly, without the emoji) and the journal row in one transaction. A missing idea
   tag or an unknown tag writes nothing.
+- **Undo of a note** an assistant wrote (an idea, or a note of the bot agent) leaves it when it was changed after the write: one
+  check in `pg_notes_repo._take_back`.
 - **Undo of an idea** archives the note, only through a journal row of the same owner, not undone, younger than seven days. A second undo
   changes nothing. A note changed after the write (`updated_at` later than the journal row; a change of tags counts) stays:
   the outcome is `changed`, 409 on the route. The route and the bot button call `core.mcp_ideas.undo_idea`.
