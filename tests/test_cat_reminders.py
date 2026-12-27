@@ -217,6 +217,18 @@ def test_a_course_that_is_over_makes_no_task(client):
     assert tasks() == []
 
 
+def test_a_row_written_by_the_switch_replaces_its_task_instead_of_adding_one(client):
+    """The switch links a key to a task made before the move: no fingerprint yet."""
+    from core.repos import pg_cat_reminders_repo as repo
+    with get_engine().begin() as c:
+        old = c.execute(text(
+            "INSERT INTO tasks (user_id, title, cat_id, status_id) VALUES (:u, 'Тучка: старое', :c, "
+            "(SELECT id FROM task_status WHERE code = 'Not started')) RETURNING id"), {"u": MARK, "c": CAT}).scalar_one()
+    repo.save(MARK, "med:1", fingerprint="", cat_id=CAT, title="Тучка: старое", task_id=old, ends_on=None)
+    new = client.put(URL + "med:1", json=course()).json()["task_id"]
+    assert [t["id"] for t in open_tasks()] == [new]
+
+
 # ── the job ─────────────────────────────────────────────────────────────────
 
 @pytest.mark.asyncio

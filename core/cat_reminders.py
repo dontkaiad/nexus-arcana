@@ -29,8 +29,9 @@ CAT_CATEGORY = "🐾 Коты"
 VISIT, COURSE = "visit", "course"
 SOURCE = "cat_reminders"
 
-# the API is one process (the Nexus bot), so a lock here is enough to keep two requests of one key apart
-_locks: Dict[Tuple[str, str], asyncio.Lock] = defaultdict(asyncio.Lock)
+# The API is one process (the Nexus bot), so a lock here is enough. One per owner, not per key: a task being made is held
+# by no key yet, and another key with the same cat and title would take it for its own leftover.
+_locks: Dict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
 
 
 class Unavailable(RuntimeError):
@@ -120,18 +121,17 @@ async def _create(owner_tg: int, user_id: str, r: Reminder, today: date, tz: int
 async def _close_of(user_id: str, row: Dict, *, done: bool) -> None:
     """Close what the key holds: its task, or what an unfinished attempt left. Such a task is never taken over: it may be
     half made or say yesterday's date."""
+    ids = [row["task_id"]] if row["task_id"] is not None else []      # a row the switch wrote has one and no fingerprint
     if row["fingerprint"] == "":
-        ids = await asyncio.to_thread(repo.leftovers, user_id, cat_id=row["cat_id"], title=row["title"],
-                                      since=row["updated_at"])
-    else:
-        ids = [row["task_id"]] if row["task_id"] is not None else []
+        ids += await asyncio.to_thread(repo.leftovers, user_id, cat_id=row["cat_id"], title=row["title"],
+                                       since=row["updated_at"])
     for task_id in ids:
         await _close(task_id, user_id=user_id, done=done)
 
 
 async def put(owner_tg: int, user_id: str, key: str, r: Reminder) -> Optional[int]:
     """Make the reminder of `key` say `r`. Returns the task id (None: nothing to remind about)."""
-    async with _locks[(user_id, key)]:
+    async with _locks[user_id]:
         fp = r.fingerprint()
         row = await asyncio.to_thread(repo.get, user_id, key)
         if row and row["fingerprint"] == fp:
@@ -148,7 +148,7 @@ async def put(owner_tg: int, user_id: str, key: str, r: Reminder) -> Optional[in
 
 async def drop(user_id: str, key: str, *, done: bool = False) -> None:
     """The visit happened (`done`) or is off: close its task and forget the key. Repeating is safe."""
-    async with _locks[(user_id, key)]:
+    async with _locks[user_id]:
         row = await asyncio.to_thread(repo.get, user_id, key)
         if not row:
             return
@@ -161,7 +161,7 @@ async def finish_ended(owner_tg: int, user_id: str) -> int:
     today, _ = await _today(owner_tg)
     closed = 0
     for key in await asyncio.to_thread(repo.ended, user_id, today):
-        async with _locks[(user_id, key)]:
+        async with _locks[user_id]:
             row = await asyncio.to_thread(repo.get, user_id, key)       # read under the lock: a PUT may have extended it
             if not row or row["ends_on"] is None or row["ends_on"] >= today:
                 continue
