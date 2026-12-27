@@ -41,7 +41,7 @@ test('the part of the day that is now is open, a tick is sent and taken back', a
   await page.waitForTimeout(600)
   await box.click()
   await expect(card(page).getByRole('button', { name: 'Вечер · 1 из 3' })).toBeVisible()
-  expect(api.calls.map((c) => c.body.action)).toEqual(['done', 'undo'])
+  await expect.poll(() => api.calls.map((c) => c.body.action)).toEqual(['done', 'undo'])
 })
 
 test('a silent module keeps the last steps and the tick waits', async ({ page }) => {
