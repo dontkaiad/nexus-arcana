@@ -159,3 +159,15 @@ async def test_a_failed_lookup_does_not_cancel_where_a_question_is_due(world):
     with patch("core.booking.owner_cancel.booking_ahead", AsyncMock(side_effect=RuntimeError)):
         res = await deeds.cancel(tid, user_id=MARK, tg_id=TG, source="bot", meeting=cancelling.ASK)
     assert res.outcome == deeds.FAILED and _status(tid) == "Not started"
+
+
+@pytest.mark.parametrize("tg,sent,warning", [(None, None, "написать некуда"), (555, None, ""), (555, False, "не смогла"),
+                                             (555, True, "")])
+async def test_the_answer_says_when_the_friend_was_not_told(tg, sent, warning):
+    from core.booking import owner_cancel
+    b = SimpleNamespace(id=1, status="confirmed", start_at=_later(), hours=1.0, requester_name="Ника",
+                        requester_tg_id=tg)
+    with patch("core.booking.repo.get_booking_by_link", AsyncMock(return_value=b)), \
+         patch("core.booking.repo.set_booking_status", AsyncMock()):
+        note = await owner_cancel.cancel_linked(nexus_task_id="1", notify=AsyncMock(return_value=sent))
+    assert ("⚠️" in note) is bool(warning) and warning in note

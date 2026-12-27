@@ -546,6 +546,10 @@ async def _drop(flow, thread: dict, at: datetime, tg_id: int, tell: bool = False
         await _set_entry(flow, thread, "confirm", "Не получилось отменить запись.")
         return "Не получилось отменить запись"
     flow.remove_jobs(thread["id"])
+    raw = await ad.get(thread["id"])
+    if raw is not None and ad.status_of(raw).strip().lower() == "archived":     # cancelled elsewhere meanwhile
+        await _close(flow, thread, f"🗑 {title} — уже отменено" + (f"\n{note}" if note else ""), "kept_dropped")
+        return "Уже отменено"
     undo = await ad.archive(thread["id"], tg_id=tg_id)
     line = f"🗑 {title} — не буду делать" + (f"\n{note}" if note else "")
     prev = {k: v for k, v in thread.items() if k not in ("prev", "undo", "line", "dropped", "told")}
