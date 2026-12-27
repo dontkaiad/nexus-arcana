@@ -361,7 +361,6 @@ def _mute_bot_notify():
     """
     targets = [
         "miniapp.backend.routes.writes.notify_user",
-        "miniapp.backend.routes.writes.clear_task_reminder",
     ]
     patchers = []
     for t in targets:

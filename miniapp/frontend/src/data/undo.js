@@ -20,8 +20,8 @@ async function takeBack(token) {
 // a moved meeting and a move that could not keep the reminder say so
 const said = (answer) => {
   if (answer?.expense) return `Сделано · расход ${Math.round(answer.expense.amount).toLocaleString('ru-RU')} ₽`
-  const news = [answer?.meeting_moved && (answer.notify_warn || 'встреча перенесена'),
-    answer?.reminder_dropped && 'напоминание сняла: уже в прошлом']
+  const meeting = (answer?.meeting_moved && 'встреча перенесена') || (answer?.meeting_cancelled && 'встреча отменена')
+  const news = [meeting && (answer.notify_warn || meeting), answer?.reminder_dropped && 'напоминание снято: уже в прошлом']
   return ['Сделано', ...news.filter(Boolean)].join(' · ')
 }
 

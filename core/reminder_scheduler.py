@@ -278,7 +278,7 @@ class ReminderAdapter:
         """Записать в PG новые даты (None — не менять). Jobs ставит вызывающий."""
         raise NotImplementedError
 
-    async def archive(self, item_id: str) -> Optional[str]:
+    async def archive(self, item_id: str, *, tg_id: int = 0) -> Optional[str]:
         """«Не буду делать». → приписка для пользователя (отменённая бронь) или None."""
         raise NotImplementedError
 
@@ -313,7 +313,7 @@ class ReminderAdapter:
     async def fetch_future_deadline_no_reminder(self, user_id: str) -> List[Any]:
         return []
 
-    async def unarchive(self, item_id: str, undo: dict) -> None:
+    async def unarchive(self, item_id: str, undo: dict, *, tg_id: int = 0) -> None:
         raise NotImplementedError
 
     async def booking_ahead(self, item_id: str) -> bool:

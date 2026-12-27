@@ -16,7 +16,6 @@ from datetime import date, datetime, timedelta, timezone
 from typing import Any, Dict, Optional
 
 from core import deeds
-from core.deeds import ports as deed_ports
 from core.props import _date, _relation, _select, _status, _text, _title
 from core.repos import pg_cat_health_repo as repo
 from core.repos import pg_cats_repo
@@ -103,9 +102,7 @@ async def _close_task(task_id: Optional[int], *, done: bool, user_id: str) -> No
         if done:
             await deeds.finish(str(task_id), user_id=user_id, source="cat_health")
         else:
-            await _tasks.set_archived(str(task_id))
-            if deed_ports.jobs:
-                deed_ports.jobs.remove(str(task_id))
+            await deeds.cancel(str(task_id), user_id=user_id, source="cat_health")
     except Exception:
         logger.warning("cat health: task close failed", exc_info=True)
 

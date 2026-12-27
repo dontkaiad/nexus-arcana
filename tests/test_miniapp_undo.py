@@ -51,7 +51,7 @@ def owner():
     who = AsyncMock(return_value=uid)
     with patch.object(writes, "get_user_id", who), patch.object(undo_module, "get_user_id", who), \
          patch.object(writes, "today_user_tz", today), patch("miniapp.backend._helpers.today_user_tz", today), \
-         patch.object(writes, "clear_task_reminder", AsyncMock()):
+         patch("core.bot_notify.clear_task_reminder", AsyncMock()):
         yield uid
     app.dependency_overrides.clear()
 

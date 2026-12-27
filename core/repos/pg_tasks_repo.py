@@ -468,6 +468,12 @@ def _claim_done_sync(task_id: str, user_id: str, done_at: datetime) -> bool:
                        tasks.c.status_id.notin_([_status_id["Done"], _status_id["Archived"]]))
 
 
+def _claim_cancel_sync(task_id: str, user_id: str) -> bool:
+    _ensure_lookups()
+    return _claim_sync(task_id, user_id, {"status_id": _status_id["Archived"]},
+                       tasks.c.status_id != _status_id["Archived"])
+
+
 def _claim_cycle_sync(task_id: str, user_id: str, done_at: datetime, day_start: datetime, props: dict) -> bool:
     values = _props_values(props or {})
     values.pop("updated_at")
@@ -695,6 +701,9 @@ class PgTasksRepo:
 
     async def claim_done(self, page_id: str, user_id: str, *, done_at: datetime) -> bool:
         return await asyncio.to_thread(_claim_done_sync, page_id, user_id, done_at)
+
+    async def claim_cancel(self, page_id: str, user_id: str) -> bool:
+        return await asyncio.to_thread(_claim_cancel_sync, page_id, user_id)
 
     async def claim_cycle(self, page_id: str, user_id: str, *, done_at: datetime, day_start: datetime,
                           props: Optional[dict] = None) -> bool:

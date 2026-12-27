@@ -12,6 +12,9 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 import core.classifier as clf
+from core import deeds
+from core.booking.owner_cancel import cancel_linked
+from core.deeds.cancelling import CANCELLED, Cancelled
 from nexus.handlers import tasks as T
 from core.repos.pg_tasks_repo import Task
 from nexus.handlers import tasks_edit
@@ -131,13 +134,12 @@ async def test_noremind_clears_reminder_and_keeps_deadline_ping():
 
 
 @pytest.mark.asyncio
-async def test_undo_archives_and_removes_jobs():
+async def test_undo_cancels_through_the_service():
     c = _call("task_undo_9")
-    repo = MagicMock(set_archived=AsyncMock())
-    with patch.object(tasks_edit, "_repo", repo), patch.object(tasks_done, "_repo", repo), patch.object(T, "_repo", repo), patch.object(T, "_remove_task_jobs") as rm:
+    cancel = AsyncMock(return_value=Cancelled(CANCELLED, title="созвон"))
+    with patch.object(deeds, "cancel", cancel), patch.object(T, "get_user_id", AsyncMock(return_value="u")):
         await T.task_undo(c)
-    repo.set_archived.assert_awaited_once_with("9")
-    rm.assert_called_once_with("9")
+    assert cancel.await_args.args[0] == "9" and cancel.await_args.kwargs["meeting"] == "ask"
     assert "Отмена" in c.message.edit_text.await_args.args[0]
 
 
@@ -146,13 +148,13 @@ async def test_edit_reopens_old_confirm_mode():
     task = Task(id="9", title="созвон", category="💳 Прочее", deadline="2030-01-01T17:00:00+03:00",
                 reminder="2030-01-01T16:00:00+03:00")
     c = _call("task_edit_9")
-    repo = MagicMock(retrieve_page=AsyncMock(return_value=task), set_archived=AsyncMock())
+    repo = MagicMock(retrieve_page=AsyncMock(return_value=task))
+    cancel = AsyncMock(return_value=Cancelled(CANCELLED, title="созвон"))
     with patch.object(tasks_edit, "_repo", repo), patch.object(tasks_done, "_repo", repo), patch.object(T, "_repo", repo), patch.object(T, "_get_user_tz", AsyncMock(return_value=TZ)), \
-         patch.object(T, "_remove_task_jobs") as rm, patch.object(T, "_pending_set") as pset, \
-         patch.object(T, "_show_task_confirm", AsyncMock()) as confirm:
+         patch.object(deeds, "cancel", cancel), patch.object(T, "get_user_id", AsyncMock(return_value="u")), \
+         patch.object(T, "_pending_set") as pset, patch.object(T, "_show_task_confirm", AsyncMock()) as confirm:
         await T.task_edit(c)
-    repo.set_archived.assert_awaited_once_with("9")
-    rm.assert_called_once_with("9")
+    assert cancel.await_args.args[0] == "9" and cancel.await_args.kwargs["meeting"] == "stay"
     pending = pset.call_args.args[1]
     assert pending["deadline"] == "2030-01-01T17:00" and pending["reminder_time"] == "2030-01-01T16:00"
     confirm.assert_awaited_once()
@@ -309,7 +311,7 @@ async def test_dm_failure_keeps_move_and_warns():
     rb.assert_awaited_once()                 # бронь перенесена
     assert repo.set_props.await_count >= 1   # дедлайн сохранён
     out = msg.answer.await_args.args[0]
-    assert "Бронь тоже перенесена" in out and "⚠️ не смогла уведомить Рома" in out
+    assert "Бронь тоже перенесена" in out and "⚠️ не смог уведомить Рома" in out
     bot.session.close.assert_awaited_once()  # сессия закрыта и при ошибке
 
 
@@ -332,7 +334,7 @@ async def test_cancel_task_cancels_booking_and_notifies_friend():
          patch.object(T, "Bot", MagicMock(return_value=bot)), \
          patch("core.booking.repo.get_booking_by_link", AsyncMock(return_value=_booking())), \
          patch("core.booking.repo.set_booking_status", sbs):
-        extra = await tasks_done._cancel_linked_booking("9")
+        extra = await cancel_linked(nexus_task_id="9", notify=T._notify_friend_via_zarya)
     sbs.assert_awaited_once_with(5, "cancelled_by_owner")
     assert bot.send_message.await_args.args[0] == 4242
     assert bot.send_message.await_args.args[1].startswith("❌ Кай отменила встречу вт 01.01 17:00–19:00")
@@ -348,7 +350,7 @@ async def test_cancel_task_dm_failure_warns_but_booking_cancelled():
          patch.object(T, "Bot", MagicMock(return_value=bot)), \
          patch("core.booking.repo.get_booking_by_link", AsyncMock(return_value=_booking())), \
          patch("core.booking.repo.set_booking_status", sbs):
-        extra = await tasks_done._cancel_linked_booking("9")
+        extra = await cancel_linked(nexus_task_id="9", notify=T._notify_friend_via_zarya)
     sbs.assert_awaited_once()
     assert "⚠️ не смогла уведомить Рома" in extra
 
@@ -356,4 +358,4 @@ async def test_cancel_task_dm_failure_warns_but_booking_cancelled():
 @pytest.mark.asyncio
 async def test_cancel_task_without_booking_is_silent():
     with patch("core.booking.repo.get_booking_by_link", AsyncMock(return_value=None)):
-        assert await tasks_done._cancel_linked_booking("9") == ""
+        assert await cancel_linked(nexus_task_id="9", notify=T._notify_friend_via_zarya) == ""

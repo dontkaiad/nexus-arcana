@@ -104,3 +104,22 @@ async def reply_to_task(updates: dict, tz: int = 3, task=None):
     for call in jobs.props.await_args_list:
         written.update(call.args[1])
     return written, " ".join(str(c.args[0]) for c in message.answer.await_args_list), jobs
+
+
+def cancel_on(engine):
+    """``deeds.cancel`` for a test whose tasks live in its own SQLite: the same owner boundary, the status only."""
+    import sqlalchemy as sa
+
+    async def cancel(task_id, *, user_id, **_):
+        with engine.begin() as c:
+            c.execute(sa.text("UPDATE tasks SET status_id = (SELECT id FROM task_status WHERE code = 'Archived') "
+                              "WHERE id = :i AND user_id = :u"), {"i": int(task_id), "u": user_id})
+        return deeds.cancelling.Cancelled(deeds.cancelling.CANCELLED)
+
+    return patch.object(deeds, "cancel", cancel)
+
+
+def cancel_stub(title: str = ""):
+    """``deeds.cancel`` for a test of one channel: what it was called with is the whole check."""
+    return patch.object(deeds, "cancel", AsyncMock(return_value=deeds.cancelling.Cancelled(
+        deeds.cancelling.CANCELLED, title=title)))

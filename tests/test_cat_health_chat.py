@@ -40,7 +40,6 @@ def _env():
          patch("core.cat_health._today_tz", AsyncMock(side_effect=lambda tg: (today(), TZ))), \
          patch("core.memory._health_today", AsyncMock(side_effect=lambda tg: today())), \
          patch("miniapp.backend.routes.writes._reschedule_task_reminder", resched), \
-         patch("miniapp.backend.routes.writes._cancel_task_jobs", cancel), \
          patch.object(mem, "_resolve_alias", AsyncMock(return_value=None)), \
          patch("core.repos.pg_memory_repo._spawn_index"):
         _env.resched = resched

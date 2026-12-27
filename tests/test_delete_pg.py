@@ -9,6 +9,8 @@
 """
 from __future__ import annotations
 
+from deeds_stub import cancel_stub
+
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -19,13 +21,13 @@ from core import pending_kv
 # ── DELETION dispatch: правильный soft-метод на домен ────────────────────────
 
 @pytest.mark.asyncio
-async def test_archive_records_tasks_calls_set_archived():
+async def test_archive_records_tasks_goes_through_the_service():
     from core import deleter
-    from core.repos.pg_tasks_repo import PgTasksRepo
-    with patch.object(PgTasksRepo, "set_archived", AsyncMock(return_value=None)) as m:
-        n = await deleter.archive_records("tasks", ["1", "2"])
+    with cancel_stub() as cancel:
+        n = await deleter.archive_records("tasks", ["1", "2"], "u-1")
     assert n == 2
-    assert m.await_count == 2
+    assert [c.args[0] for c in cancel.await_args_list] == ["1", "2"]
+    assert cancel.await_args.kwargs["user_id"] == "u-1"
 
 
 @pytest.mark.asyncio
@@ -213,9 +215,7 @@ async def test_confirm_happy_path_tasks(mock_callback):
     uid = 556
     pending_kv.save(uid, d._KIND, {"domain": "tasks", "ids": ["1", "2"]})
     cb = mock_callback(data="del_confirm_nexus:tasks", from_id=uid)
-    with patch.object(d, "archive_records", AsyncMock(return_value=2)) as arch, \
-         patch("nexus.handlers.tasks._remove_task_jobs", MagicMock()) as rj:
+    with patch.object(d, "archive_records", AsyncMock(return_value=2)) as arch:
         await d.confirm_delete(cb)
-    arch.assert_awaited_once_with("tasks", ["1", "2"])
-    assert rj.call_count == 2
+    assert arch.await_args.args[:2] == ("tasks", ["1", "2"])
     assert "2" in cb.message.edit_text.call_args.args[0]

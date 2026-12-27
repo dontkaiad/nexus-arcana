@@ -214,17 +214,21 @@ async def create_trip(user_id: str, trip: Trip, today: date) -> TripResult:
     return TripResult(int(block["id"]), created, tid, tcreated, remind)
 
 
-def _archive_task_sync(user_id: str, task_id: int) -> bool:
+def _sitter_task_open_sync(user_id: str, task_id: int) -> bool:
     from core.repos.tasks_tables import task_status, tasks
     with _engine().begin() as conn:
         row = conn.execute(
             sa.select(tasks.c.title, task_status.c.code).select_from(tasks.join(task_status, task_status.c.id == tasks.c.status_id))
             .where(tasks.c.id == task_id, tasks.c.user_id == user_id)).first()
-        if not row or not row.title.startswith(TASK_PREFIX) or row.code in ("Done", "Archived"):
-            return False                                         # чужая, не та задача, уже выполнена (ситтер выбран) или архив — не трогаем
-        aid = conn.execute(sa.select(task_status.c.id).where(task_status.c.code == "Archived")).scalar()
-        conn.execute(tasks.update().where(tasks.c.id == task_id).values(status_id=aid))
-    return True
+    # чужая, не та задача, уже выполнена (ситтер выбран) или архив — не трогаем
+    return bool(row) and row.title.startswith(TASK_PREFIX) and row.code not in ("Done", "Archived")
+
+
+async def _archive_task(user_id: str, task_id: int) -> bool:
+    from core import deeds
+    if not await asyncio.to_thread(_sitter_task_open_sync, user_id, task_id):
+        return False
+    return (await deeds.cancel(str(task_id), user_id=user_id, source="trip")).ok
 
 
 async def cancel_trip(user_id: str, block_id: int, task_id: Optional[int]) -> Tuple[bool, bool]:
@@ -232,5 +236,5 @@ async def cancel_trip(user_id: str, block_id: int, task_id: Optional[int]) -> Tu
     from core.booking.repo import del_block, list_blocks
     block = next((b for b in await list_blocks(user_id) if b["id"] == block_id and b.get("user_id") == user_id and b["reason"] == BLOCK_REASON), None)
     block_gone = bool(block) and await del_block(block_id, user_id)
-    task_gone = bool(task_id) and await asyncio.to_thread(_archive_task_sync, user_id, int(task_id))
+    task_gone = bool(task_id) and await _archive_task(user_id, int(task_id))
     return block_gone, task_gone

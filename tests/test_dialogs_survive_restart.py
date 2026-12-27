@@ -43,11 +43,10 @@ async def test_delete_confirmation(name, uid, button, domain):
         await asking.handle_delete(message, "удали последнее", user_id="owner-1")
 
     answering = fresh(name)
-    with patch.object(answering, "archive_records", AsyncMock(return_value=1)) as archive, \
-         patch("nexus.handlers.tasks._remove_task_jobs"):
+    with patch.object(answering, "archive_records", AsyncMock(return_value=1)) as archive:
         await answering.confirm_delete(press(uid, button))
         await answering.confirm_delete(press(uid, button))             # второе нажатие уже ни на что
-    archive.assert_awaited_once_with(domain, ["7"])
+    assert archive.await_count == 1 and archive.await_args.args[:2] == (domain, ["7"])
 
 
 @pytest.mark.asyncio

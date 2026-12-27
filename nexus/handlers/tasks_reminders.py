@@ -62,19 +62,16 @@ class _NexusReminderAdapter(tasks.ReminderAdapter):
             props["Дедлайн"] = tasks._date_with_tz(deadline_wall, tz_offset)
         await tasks._repo.set_props(item.id, props)
 
-    async def archive(self, task_id: str) -> dict:
-        """Убрать дело. Запись к нему не трогает (про неё спрашивают отдельно). → чем вернуть."""
-        before = await tasks._repo.snapshot(task_id)
-        await tasks.delete_task_reminder(task_id)
-        await tasks._repo.set_archived(task_id)
-        after = await tasks._repo.snapshot(task_id)
-        if not before or not after:
-            raise RuntimeError("task not found")
-        return {"row": {k: v for k, v in before["row"].items() if after["row"].get(k) != v},
-                "journal": before["journal"]}
+    async def archive(self, task_id: str, *, tg_id: int = 0) -> dict:
+        """Убрать дело. Про запись меню спрашивает само, до этого. → чем вернуть."""
+        res = await tasks.deeds.cancel(task_id, user_id=await tasks.get_user_id(tg_id) or "", tg_id=tg_id,
+                                       source="reminder")
+        if not res.ok or not res.undo:
+            raise RuntimeError(f"cancel: {res.outcome}")
+        return res.undo
 
-    async def unarchive(self, task_id: str, undo: dict) -> None:
-        await tasks._repo.restore(task_id, undo["row"], undo["journal"])
+    async def unarchive(self, task_id: str, undo: dict, *, tg_id: int = 0) -> None:
+        await tasks.deeds.restore(task_id, user_id=await tasks.get_user_id(tg_id) or "", undo=undo)
 
     async def booking_ahead(self, task_id: str) -> bool:
         from core.booking.owner_cancel import booking_ahead

@@ -119,16 +119,6 @@ async def link_booking(b: Booking, *, engine=None) -> Booking:
 
 def _unlink_sync(eng, b: Booking) -> None:
     with eng.begin() as conn:
-        if b.nexus_task_id and b.user_id:
-            from core.repos.tasks_tables import task_status, tasks
-
-            aid = conn.execute(
-                sa.select(task_status.c.id).where(task_status.c.code == "Archived")
-            ).scalar()
-            conn.execute(
-                tasks.update().where(tasks.c.id == int(b.nexus_task_id), tasks.c.user_id == b.user_id)
-                .values(status_id=aid)
-            )
         if b.arcana_work_id and b.user_id:
             from arcana.repos.works_tables import work_status, works
 
@@ -147,6 +137,9 @@ async def unlink_booking(b: Booking, *, engine=None) -> None:
         return
     try:
         await asyncio.to_thread(_unlink_sync, engine or _engine(), b)
+        if b.nexus_task_id and b.user_id:
+            from core import deeds
+            await deeds.cancel(b.nexus_task_id, user_id=b.user_id, source="booking")     # the booking is the source
         logger.info("booking #%s unlinked (archived task/work)", b.id)
     except Exception as e:  # noqa: BLE001
         logger.warning("unlink_booking #%s failed: %s", b.id, e)
@@ -304,22 +297,13 @@ async def link_block(block: dict, *, engine=None) -> dict:
     return block
 
 
-def _unlink_block_sync(eng, task_id: str, user_id: str) -> None:
-    from core.repos.tasks_tables import task_status, tasks
-    with eng.begin() as conn:
-        aid = conn.execute(
-            sa.select(task_status.c.id).where(task_status.c.code == "Archived")
-        ).scalar()
-        conn.execute(tasks.update().where(tasks.c.id == int(task_id), tasks.c.user_id == require_owner(user_id))
-                     .values(status_id=aid))
-
-
 async def unlink_block(nexus_task_id: Optional[str], user_id: str, *, engine=None) -> None:
     """Archive the linked task when a booking_block is removed. Never raises."""
     if not nexus_task_id:
         return
     try:
-        await asyncio.to_thread(_unlink_block_sync, engine or _engine(), nexus_task_id, user_id)
+        from core import deeds
+        await deeds.cancel(nexus_task_id, user_id=require_owner(user_id), source="booking")
         logger.info("booking_block task #%s archived (block removed)", nexus_task_id)
     except Exception as e:  # noqa: BLE001
         logger.warning("unlink_block task #%s failed: %s", nexus_task_id, e)

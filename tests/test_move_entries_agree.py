@@ -208,7 +208,7 @@ async def test_a_refused_postpone_may_be_sent_again_with_its_key(world, meeting)
     meeting.told.assert_awaited_once()
 
 
-@pytest.mark.parametrize("sent,tg,warning", [(True, 7, ""), (False, 7, "не смогла уведомить"),
+@pytest.mark.parametrize("sent,tg,warning", [(True, 7, ""), (False, 7, "не смог уведомить"),
                                              (None, None, "написать некуда"), (None, 7, "")])
 async def test_the_answer_says_whether_the_friend_was_told(sent, tg, warning):
     booking = SimpleNamespace(requester_name="Ника", requester_tg_id=tg, note="", hours=1.0, start_at=_utc(20, 12), end_at=_utc(20, 13))
@@ -266,7 +266,7 @@ async def test_a_failed_meeting_lookup_counts_as_a_meeting(world, meeting):
     tid = make(deadline=_utc(20, 12), reminder=_utc(20, 9))
     with freeze_time(NOW), patch.object(moving, "_meeting", AsyncMock(side_effect=RuntimeError)):
         res, said = await _postpone_to(tid, "2026-12-21T12:00")
-    assert res.meeting_unchecked and "Не смогла проверить" in said
+    assert res.meeting_unchecked and "Не смог проверить" in said
     assert _dates(tid) == (_utc(20, 12), _utc(21, 9))
     _untouched(meeting)
 

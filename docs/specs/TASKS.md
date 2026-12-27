@@ -147,6 +147,14 @@ extracts/normalizes them — a leftover of the Notion-era interface.
   refuses a taken slot; MCP refuses such a task. Jobs are set again: the
   reminder, else the deadline ping. The scheduler's own moves (quiet hours, an
   unanswered cycle, a time-zone change) are not this action.
+- **cancel** — `core/deeds.cancel` (ADR-0079), the one way to «Archived»: the
+  words and the answer «отмени», the card, the reminder menu, the Mini App,
+  `/delete`, the agent's «Вернуть», the cats, a cancelled booking, block or
+  trip. Jobs and the reminder message go. A standing meeting ahead: where there
+  are buttons the entry asks «Отменить и встречу?» and «нет» changes nothing;
+  without buttons (`/delete`, the agent) the meeting stays and the answer says
+  so. A failed cancel of the meeting keeps the task. The reminder menu's «вернуть»
+  is `deeds.restore`.
 - **recurring** — `repeat_time` (free text, parsed by
   `tasks._parse_repeat_time`) drives the next-run time and interval; the
   `repeat` code drives the period. Reminders advance per cycle rather than

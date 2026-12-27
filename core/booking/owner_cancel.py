@@ -71,8 +71,11 @@ async def cancel_linked(*, notify=None, **link) -> Optional[str]:
         when = slot_label(b.start_at, hours=b.hours or 1)     # до отмены: после неё падать уже нечему
         await set_booking_status(b.id, "cancelled_by_owner")
         extra = "\n🗓 Бронь тоже отменена"
-        if await (notify or notify_friend)(b, f"❌ Кай отменила встречу {when} (МСК). Извини!") is False:
+        sent = await (notify or notify_friend)(b, f"❌ Кай отменила встречу {when} (МСК). Извини!")
+        if sent is False:
             extra += f"\n⚠️ не смогла уведомить {html.escape(b.requester_name or 'друга')}"
+        elif sent is None and not b.requester_tg_id:     # no telegram of theirs; None with one is Kai herself
+            extra += f"\n⚠️ сообщение не ушло, написать некуда: предупреди {html.escape(b.requester_name or 'друга')}"
         return extra
     except Exception as e:
         logger.warning("cancel_linked %s: %s", sorted(link), type(e).__name__)

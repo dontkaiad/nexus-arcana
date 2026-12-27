@@ -118,8 +118,6 @@ class Env:
             patch.object(w, "get_user_id", AsyncMock(return_value=USER)),
             patch.object(w, "today_user_tz", AsyncMock(return_value=(date(2000, 1, 1), self.tz))),
             patch.object(w, "notify_user", self.notify),
-            patch.object(w, "clear_task_reminder", AsyncMock(return_value=False)),
-            patch.object(w, "_cancel_task_jobs", MagicMock()),
         ]
         for p in self._ps:
             p.start()

@@ -35,7 +35,7 @@ def undoable(kind: str):
             record_id = call.get({"task": "task_id", "work": "work_id", "list": "item_id"}[kind])
             before = await _quietly(_take(kind, record_id, tg_id))
             result = await route(*args, **kwargs)
-            if isinstance(result, dict) and result.get("meeting_moved"):
+            if isinstance(result, dict) and (result.get("meeting_moved") or result.get("meeting_cancelled")):
                 return result                  # the friend is told already: there is no quiet way back
             entry = before and await _quietly(_changes(kind, record_id, tg_id, before, result))
             if not entry:

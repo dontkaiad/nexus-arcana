@@ -202,8 +202,10 @@ async def task_edit(call: CallbackQuery) -> None:
         "duration_min": task.duration_min, "note": task.note, "user_id": task.user_id,
         "for_practice": False, "_tz_offset": tz_offset, "msg_id": call.message.message_id,
     }
-    await tasks._repo.set_archived(tid)
-    tasks._remove_task_jobs(tid)
+    res, text, _ = await tasks.drop_task(tid, uid, meeting="stay")     # «изменить» = убрать и собрать заново
+    if not res.ok:
+        await call.answer(text, show_alert=True)
+        return
     tasks._pending_set(uid, pending)
     await tasks._show_task_confirm(call.message, pending, uid)
     await call.answer()
@@ -213,9 +215,21 @@ async def task_edit(call: CallbackQuery) -> None:
 async def task_undo(call: CallbackQuery) -> None:
     """❌ Отмена на карточке уже сохранённой задачи: убрать задачу и jobs."""
     tid = call.data[len("task_undo_"):]
-    await tasks._repo.set_archived(tid)
-    tasks._remove_task_jobs(tid)
-    await call.message.edit_text("❌ Отмена.")
+    res, text, kb = await tasks.drop_task(tid, call.from_user.id)
+    await call.message.edit_text("❌ Отмена." if res.ok and not res.meeting_stays else text, reply_markup=kb)
+    await call.answer()
+
+
+@router.callback_query(F.data.startswith("task_drop_yes_"))
+async def task_drop_yes(call: CallbackQuery) -> None:
+    _, text, _ = await tasks.drop_task(call.data[len("task_drop_yes_"):], call.from_user.id, meeting="cancel")
+    await call.message.edit_text(text)
+    await call.answer()
+
+
+@router.callback_query(F.data == "task_drop_no")
+async def task_drop_no(call: CallbackQuery) -> None:
+    await call.message.edit_text("Оставил, ничего не менял.")
     await call.answer()
 
 
@@ -542,17 +556,11 @@ async def handle_reschedule_reminder(message: Message, text: Optional[str] = Non
         # Вместо даты пользователь просит отменить задачу целиком —
         # не пытаемся парсить это как время, а сразу архивируем.
         if tasks._is_cancel_intent(text):
-            await tasks._repo.set_archived(task_id)
-            if tasks._scheduler:
-                for prefix in ("reminder_", "deadline_"):
-                    try:
-                        tasks._scheduler.remove_job(f"{prefix}{task_id}")
-                        logger.info("Cancelled %s job: %s%s", prefix.rstrip("_"), prefix, task_id)
-                    except Exception:
-                        pass
+            res, answer, kb = await tasks.drop_task(task_id, uid)
             tasks._pending_del(uid)
-            await tasks.react(message, "💔")
-            await message.answer(f"🗑️ Задача «{task_title}» отменена")
+            if res.ok:
+                await tasks.react(message, "💔")
+            await message.answer(answer, reply_markup=kb)
             return
 
         # Быстрый парсер для "через N мин/часов/дней"

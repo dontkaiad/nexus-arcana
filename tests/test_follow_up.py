@@ -67,7 +67,7 @@ class Store(ReminderAdapter):
     async def clear_reminder(self, item_id):
         self.items[item_id]["reminder"] = ""
 
-    async def archive(self, item_id):
+    async def archive(self, item_id, *, tg_id=0):
         self.items[item_id]["status"] = "archived"
 
     def ask_time(self, tg_id, item_id, title):

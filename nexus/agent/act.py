@@ -249,10 +249,12 @@ def _checked(outcome: str) -> None:
 async def _take_back(user_id: str, kind: str, ref: str) -> int:
     """→ how many things of the record stayed because she changed them."""
     if kind == "task":
-        from nexus.handlers.tasks import _remove_task_jobs
-        if not await PgTasksRepo().set_status(ref, "Archived"):
+        from core import deeds
+        res = await deeds.cancel(ref, user_id=user_id, source="agent")     # no buttons here: a meeting stays
+        if not res.ok and res.outcome != deeds.ALREADY:
             raise Stays("дело не убралось")
-        _remove_task_jobs(ref)
+        if res.meeting_stays:
+            raise Stays("дело убрал, встреча осталась")
     elif kind == "note":
         if not await PgNotesRepo().archive(ref):
             raise Stays("заметка не убралась")

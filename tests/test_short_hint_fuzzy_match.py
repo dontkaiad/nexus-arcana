@@ -19,7 +19,7 @@ import nexus.handlers.tasks  # noqa: F401 — first: it imports its parts
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-from deeds_stub import stubbed
+from deeds_stub import cancel_stub, stubbed
 
 
 # ── nexus/handlers/tasks.py: _hint_words (shared helper) ──────────────────────
@@ -66,8 +66,7 @@ async def test_handle_task_cancel_finds_exact_two_letter_hint(mock_message):
     task = Task(id="t1", title="написать лу", repeat="Нет")
 
     with patch.object(tasks_mod._repo, "active", AsyncMock(return_value=[task])), \
-         patch.object(tasks_mod._repo, "set_archived", AsyncMock(return_value=True)), \
-         patch.object(tasks_mod, "_scheduler", None):
+         patch.object(tasks_mod, "get_user_id", AsyncMock(return_value="u")), cancel_stub("написать лу"):
         await tasks_mod.handle_task_cancel(msg, "лу", user_id="")
 
     msg.answer.assert_awaited_once()

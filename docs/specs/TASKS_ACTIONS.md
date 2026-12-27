@@ -15,19 +15,9 @@ One implementation: `core/deeds` (`done`, `reopen`, `sitter_advance`, `finish`);
 
 One implementation: `core/deeds.move`, described in [TASKS.md](TASKS.md).
 
-## Cancel and archive
+## Cancel
 
-| Entry | jobs | plate | booking | way back | owner |
-|---|---|---|---|---|---|
-| text «отмени задачу…» (`handle_task_cancel`) | removed | row dropped | **cancelled, friend told** | none | by search |
-| «отмени» as an answer to «когда напомнить?» | removed | left | stays | none | no |
-| reminder menu (`archive`/`unarchive`) | by the engine | row dropped | asked separately | «вернуть» | no |
-| «❌» and «✏️» on a created card (`task_undo`, `task_edit`) | removed | left | stays | «✏️» creates it again | **no** |
-| Mini App `/cancel` | removed | edited | **stays** | «Отменить» | yes |
-| `/delete` (`core/deleter.py`) | **left** | left | stays | none | by search |
-| the agent's «Вернуть» (`nexus/agent/act.py`) | removed | left | — | — | by its own log |
-| cat record removed (`cat_health`) | removed | left | — | — | by its own record |
-| booking cancelled, block removed, trip cancelled (`linkage.py`, `trip.py`) | **left** | left | is the source | none | trip only |
+One implementation: `core/deeds.cancel`, described in [TASKS.md](TASKS.md).
 
 ## Edit
 

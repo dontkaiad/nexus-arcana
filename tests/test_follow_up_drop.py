@@ -110,7 +110,8 @@ async def bot(request):
     friend = AsyncMock(return_value=True)
     with patch.object(nexus_tasks, "_notify_friend_via_zarya", friend), \
          patch("core.booking.owner_cancel.notify_friend", friend), \
-         patch.object(nexus_tasks, "delete_task_reminder", AsyncMock()):
+         patch.object(nexus_tasks, "delete_task_reminder", AsyncMock()), \
+         patch.object(nexus_tasks, "get_user_id", AsyncMock(return_value=OWNER_ID)):
         yield SimpleNamespace(flow=flow, chat=chat, jobs=jobs, id=str(item_id), now=now, book=book, press=press,
                               record=record, booking=status_of_booking, friend=friend)
     for booking_id in made:
@@ -223,3 +224,10 @@ async def test_two_presses_at_once_write_once_and_the_way_back_survives(bot):
     bot.friend.assert_awaited_once()
     await bot.press("back")
     assert (await bot.record()).status == before.status
+
+
+async def test_dropping_what_is_already_cancelled_says_so(bot):
+    repo = PgTasksRepo() if isinstance(bot.flow.adapter, type(nexus_tasks._NexusReminderAdapter())) else PgWorksRepo()
+    await repo.set_status(bot.id, "Archived" if isinstance(repo, PgTasksRepo) else "archived")
+    assert await bot.press("drop") == "Уже отменено"
+    assert "уже отменено" in bot.chat.last and "back" not in bot.chat.acts()
