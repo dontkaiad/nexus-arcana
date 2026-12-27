@@ -11,6 +11,7 @@ from functools import partial
 from aiogram.types import Message
 from datetime import date, timedelta, timezone
 from typing import List, Optional, Tuple
+from core.date_extract import REL_TIME_RE, apply_daypart, parse_when
 from nexus.handlers import tasks
 
 logger = tasks.logger
@@ -409,7 +410,7 @@ async def _human_date_to_iso(value: str, uid: int = 0) -> Optional[str]:
     """Конвертировать человекочитаемую дату в ISO строку.
 
     Обрабатывает: ISO даты (passthrough), 'завтра', 'послезавтра',
-    'через N дней', дни недели, fallback через Claude Haiku.
+    'через N дней [в HH:MM]', дни недели, fallback через Claude Haiku.
     """
     import re as _re
     v = value.strip()
@@ -427,12 +428,11 @@ async def _human_date_to_iso(value: str, uid: int = 0) -> Optional[str]:
         result = now + timedelta(days=tasks._HUMAN_DATE_MAP[low])
         return result.strftime("%Y-%m-%d")
 
-    # "через N дней"
-    m = _re.search(r"через\s+(\d+)\s*(дн[а-я]*|день|дней)", low)
-    if m:
-        days = int(m.group(1))
-        result = now + timedelta(days=days)
-        return result.strftime("%Y-%m-%d")
+    # "через N дней/часов/минут": дата и названное время
+    if REL_TIME_RE.search(low):
+        when = parse_when(low, tz_offset, now)
+        hhmm = apply_daypart(low, when["time"])
+        return f"{when['date']}T{hhmm}" if hhmm else when["date"]
 
     # День недели: "в пятницу", "в понедельник"
     for day_name, wd in tasks._WEEKDAY_MAP.items():

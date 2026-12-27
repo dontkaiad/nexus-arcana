@@ -10,12 +10,11 @@ from typing import Dict, List, Optional, Tuple
 from sqlalchemy import select, text, or_, and_, exists, func
 from sqlalchemy.engine import Engine
 
-from core import memory_secrets
+from core import cats_gate, memory_secrets
 from core.owner import require_owner
 from core.repos import pg_fact_sources_repo, pg_memory_proposals_repo
 from core.memory_current import current_sql
 from core.repos.memories_table import memories
-from core.repos.cats_tables import cats
 from core.repos.people_tables import people
 
 logger = logging.getLogger("core.pg_memory_repo")
@@ -360,12 +359,12 @@ def _not_rejected_person():
     return ~exists().where(and_(people.c.id == memories.c.person_id, people.c.status == "rejected"))
 
 
-def _not_rejected_cat():
+def _not_rejected_cat(user_id: str):
     """Факты кота, чья карточка убрана (status=rejected), не показываем в чтении — как факты отклонённого человека."""
-    return ~exists().where(and_(cats.c.id == memories.c.cat_id, cats.c.status == "rejected"))
+    return func.coalesce(memories.c.cat_id, 0).not_in(cats_gate.hidden_ids(user_id))
 
 
-def _base_active_q(confirmed_only: bool = True):
+def _base_active_q(user_id: str, confirmed_only: bool = True):
     """Active memories. `confirmed_only` (default) hides pending/rejected
     facts (ADR-0027): every read for context/search goes through here.
     Destructive paths (forget/delete) pass False to see everything."""
@@ -375,7 +374,7 @@ def _base_active_q(confirmed_only: bool = True):
         .where(memories.c.is_archived == False)  # noqa: E712
     )
     if confirmed_only:
-        q = q.where(memories.c.review_status == "confirmed").where(_not_rejected_person()).where(_not_rejected_cat())
+        q = q.where(memories.c.review_status == "confirmed").where(_not_rejected_person()).where(_not_rejected_cat(user_id))
     return q
 
 
@@ -409,7 +408,7 @@ def _search_sync(
             )
             for term in terms
         ]
-        q = _base_active_q(confirmed_only).where(and_(*term_conditions))
+        q = _base_active_q(user_id, confirmed_only).where(and_(*term_conditions))
     else:
         conditions = []
         for term in terms:
@@ -417,7 +416,7 @@ def _search_sync(
             conditions.append(memories.c.fact_text.ilike(like))
             conditions.append(memories.c.key_name.ilike(like))
             conditions.append(memories.c.related_to.ilike(like))
-        q = _base_active_q(confirmed_only).where(or_(*conditions))
+        q = _base_active_q(user_id, confirmed_only).where(or_(*conditions))
     if scope and scope != "global":
         q = q.where(or_(memories.c.scope == scope, memories.c.scope == "global"))
     q = q.where(memories.c.user_id == require_owner(user_id))
@@ -441,7 +440,7 @@ def _find_by_category_sync(
         .where(memories.c.is_current == is_current)
     )
     if confirmed_only:
-        q = q.where(memories.c.review_status == "confirmed").where(_not_rejected_person()).where(_not_rejected_cat())
+        q = q.where(memories.c.review_status == "confirmed").where(_not_rejected_person()).where(_not_rejected_cat(user_id))
     if category:
         q = q.where(memories.c.category == category)
     if scope and scope != "global":
@@ -462,7 +461,7 @@ def _find_by_key_prefixes_sync(
         return []
     conditions = [memories.c.key_name.ilike(f"{p}%") for p in prefixes]
     q = (
-        _base_active_q()
+        _base_active_q(user_id)
         .where(or_(*conditions))
     )
     q = q.where(memories.c.user_id == require_owner(user_id))
@@ -479,7 +478,7 @@ def _find_by_exact_key_sync(
 ) -> List[Memory]:
     """Точный матч по key_name (==), не ilike. is_current=True, не архивирована."""
     q = (
-        _base_active_q()
+        _base_active_q(user_id)
         .where(memories.c.key_name == key)
     )
     q = q.where(memories.c.user_id == require_owner(user_id))
@@ -498,7 +497,7 @@ def _find_recent_sync(
 ) -> List[Memory]:
     q = select(memories).where(memories.c.is_archived == False)  # noqa: E712
     if confirmed_only:
-        q = q.where(memories.c.review_status == "confirmed").where(_not_rejected_person()).where(_not_rejected_cat())
+        q = q.where(memories.c.review_status == "confirmed").where(_not_rejected_person()).where(_not_rejected_cat(user_id))
     if is_current is not None:
         q = q.where(memories.c.is_current == is_current)
     if scope and scope != "global":
@@ -513,7 +512,7 @@ def _find_recent_sync(
 def _find_current_sync(user_id: str, page_size: int) -> List[Memory]:
     """Current facts of one owner by the single definition of «current» (core/memory_current.py)."""
     q = (select(memories).where(memories.c.user_id == user_id).where(text(current_sql()))
-         .where(_not_rejected_person()).where(_not_rejected_cat())
+         .where(_not_rejected_person()).where(_not_rejected_cat(user_id))
          .order_by(memories.c.created_at.desc()).limit(page_size))
     with get_engine().connect() as conn:
         rows = conn.execute(q).fetchall()

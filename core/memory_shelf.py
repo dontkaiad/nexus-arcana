@@ -7,7 +7,7 @@
   • остальные режутся по потолку `CEILING` (символов текста фактов); что не влезло, попадает в `truncated` (раздел и сколько
     фактов не вошло). Слова вопроса сортируют факты внутри раздела, но ничего не выбрасывают.
 
-Фильтры чтения (`memory_search._FILTERS_SQL`) и условие области (`scope.sql`) подмешаны в КАЖДЫЙ запрос, поэтому закрытые
+Фильтры чтения (`memory_search.filters_sql`) и условие области (`scope.sql`) подмешаны в КАЖДЫЙ запрос, поэтому закрытые
 темы не выходят ни одним путём: ни полкой, ни картой, ни счётчиком. Тексты и запросы в журнал не пишутся.
 """
 from __future__ import annotations
@@ -19,6 +19,7 @@ from typing import Dict, List, Optional, Sequence, Tuple
 
 import sqlalchemy as sa
 
+from core import cats_gate
 from core.db import get_engine
 from core.memory_mcp_scope import exc_name
 
@@ -102,7 +103,7 @@ def fetch(user_id: str, subject: Subject, scope, topics: Optional[Sequence[str]]
         LEFT JOIN memory_sections s ON s.id = memories.section_id
         LEFT JOIN memory_topics t ON t.id = s.topic_id
         LEFT JOIN memory_section_kinds k ON k.id = s.kind_id
-        WHERE memories.user_id = :uid AND {ms._FILTERS_SQL} {cond}
+        WHERE memories.user_id = :uid AND {ms.filters_sql(params, user_id)} {cond}
         ORDER BY memories.id
     """)
     try:
@@ -155,7 +156,7 @@ def also_found(user_id: str, scope, words: Sequence[str], hint, *, only: Optiona
         LEFT JOIN memory_sections s ON s.id = memories.section_id
         LEFT JOIN memory_topics t ON t.id = s.topic_id
         LEFT JOIN memory_section_kinds k ON k.id = s.kind_id
-        WHERE memories.user_id = :uid AND memories.fts @@ q AND {ms._FILTERS_SQL} {cond}
+        WHERE memories.user_id = :uid AND memories.fts @@ q AND {ms.filters_sql(params, user_id)} {cond}
         ORDER BY ts_rank(memories.fts, q) DESC, memories.id DESC
         LIMIT :n
     """)
@@ -303,7 +304,7 @@ def count_map(user_id: str, scope) -> dict:
     from core.people import RELATIONS
     params: dict = {"uid": user_id}
     scope_cond = scope.sql(params, user_id)
-    base = f"memories.user_id = :uid AND {ms._FILTERS_SQL} {scope_cond}"
+    base = f"memories.user_id = :uid AND {ms.filters_sql(params, user_id)} {scope_cond}"
     own = _subject_sql(Subject("self"), params)
     out: dict = {"topics": [], "people": [], "cats": []}
     with get_engine().connect() as conn:
@@ -323,8 +324,9 @@ def count_map(user_id: str, scope) -> dict:
             WHERE {base} AND NOT p.is_self AND p.user_id = :uid GROUP BY p.id, p.name, p.relation ORDER BY n DESC, p.id"""),
             params).all()
         out["people"] = [{"name": r.name, "role": RELATIONS.get(r.relation or "", ""), "facts": int(r.n)} for r in pr]
+        cards = cats_gate.cards_sql("c", user_id, params)
         cr = conn.execute(sa.text(f"""
-            SELECT c.id, c.name, count(*) AS n FROM memories JOIN cats c ON c.id = memories.cat_id
-            WHERE {base} AND c.user_id = :uid GROUP BY c.id, c.name ORDER BY c.id"""), params).all()
+            SELECT c.id, c.name, count(*) AS n FROM memories JOIN {cards} ON c.id = memories.cat_id
+            WHERE {base} GROUP BY c.id, c.name ORDER BY c.id"""), params).all()
         out["cats"] = [{"name": r.name, "role": "кот", "facts": int(r.n)} for r in cr]
     return out

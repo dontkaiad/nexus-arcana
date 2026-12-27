@@ -132,7 +132,7 @@ def take_writes(user_id: str, thought_id: int) -> List[Dict[str, Any]]:
     with _engine().begin() as c:
         rows = c.execute(update(writes).where(and_(
             writes.c.user_id == user_id, writes.c.thought_id == thought_id, writes.c.undone_at.is_(None)))
-            .values(undone_at=func.now()).returning(writes.c.id, writes.c.kind, writes.c.ref, writes.c.label)).all()
+            .values(undone_at=func.now()).returning(writes.c.id, writes.c.kind, writes.c.ref, writes.c.label, writes.c.created_at)).all()
         return [dict(r._mapping) for r in sorted(rows, key=lambda r: r.id)]
 
 

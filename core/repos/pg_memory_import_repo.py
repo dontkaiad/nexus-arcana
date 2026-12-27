@@ -9,6 +9,7 @@ from typing import Any, Dict, List, Optional, Sequence
 
 from sqlalchemy import text
 
+from core import cats_gate
 from core.db import get_engine
 from core.memory_import import SOURCES, Subject, build_key
 from core.people import owner_fact
@@ -47,6 +48,7 @@ def groups(user_id: str) -> Dict[str, Any]:
     """Pending counts. A fact of several projects is counted in each, so the project counts may exceed `pending`."""
     params = {"u": user_id, "s": list(SOURCES)}
     pending = f"{_MINE} AND m.review_status = 'pending' AND NOT ({cleanup.ON_A_CARD})"
+    cards = cats_gate.cards_sql("ct", user_id, params)
     with get_engine().connect() as c:
         total = c.execute(text(f"SELECT count(*) FROM memories m WHERE {pending}"), params).scalar_one()
         projects = c.execute(text(
@@ -55,14 +57,14 @@ def groups(user_id: str) -> Dict[str, Any]:
             f"WHERE {pending} GROUP BY 1 ORDER BY n DESC, 1"), {**params, "chat": _CHAT_PREFIX}).all()
         subjects = c.execute(text(
             "SELECT m.person_id, m.cat_id, COALESCE(pp.name, ct.name, '') AS name, COALESCE(pp.is_self, false) AS is_self, "
-            "count(*) AS n FROM memories m LEFT JOIN people pp ON pp.id = m.person_id LEFT JOIN cats ct ON ct.id = m.cat_id "
+            f"count(*) AS n FROM memories m LEFT JOIN people pp ON pp.id = m.person_id LEFT JOIN {cards} ON ct.id = m.cat_id "
             f"WHERE {pending} GROUP BY 1, 2, 3, 4 ORDER BY is_self DESC, n DESC, name"), params).all()
         # pending facts that already have a section (placed in a batch): by subject → section, «Принять раздел» confirms them
         sections = c.execute(text(
             "SELECT m.person_id, m.cat_id, COALESCE(pp.name, ct.name, '') AS name, COALESCE(pp.is_self, false) AS is_self, "
             "m.section_id, t.name || ' → ' || s.name AS section, array_agg(m.id ORDER BY m.id) AS ids FROM memories m "
             "JOIN memory_sections s ON s.id = m.section_id JOIN memory_topics t ON t.id = s.topic_id "
-            "LEFT JOIN people pp ON pp.id = m.person_id LEFT JOIN cats ct ON ct.id = m.cat_id "
+            f"LEFT JOIN people pp ON pp.id = m.person_id LEFT JOIN {cards} ON ct.id = m.cat_id "
             f"WHERE {pending} GROUP BY 1, 2, 3, 4, 5, 6, t.sort, s.sort ORDER BY is_self DESC, name, t.sort, s.sort"), params).all()
     return {
         "pending": int(total),

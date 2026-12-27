@@ -23,6 +23,7 @@ embedding живёт КАК КОЛОНКА в самой таблице `memorie
 исключений — боты не падают, память работает без векторов, на одном FTS).
 """
 from __future__ import annotations
+from core import cats_gate
 from core.owner import require_owner
 
 import logging
@@ -150,6 +151,7 @@ def search_memory_semantic(
             params["scope"] = scope
         where_extra += " AND user_id = :uid"
         params["uid"] = require_owner(user_id)
+        params["hidden_cats"] = cats_gate.hidden_ids(user_id)
         sql = sa.text(f"""
             SELECT id, fact_text, key_name, category, scope, source,
                    related_to, is_current, is_archived, user_id,
@@ -162,7 +164,7 @@ def search_memory_semantic(
               AND review_status = 'confirmed'
               AND fact_text <> ''
               AND NOT EXISTS (SELECT 1 FROM people p WHERE p.id = memories.person_id AND p.status = 'rejected')
-              AND NOT EXISTS (SELECT 1 FROM cats ct WHERE ct.id = memories.cat_id AND ct.status = 'rejected')
+              AND COALESCE(cat_id, 0) <> ALL(CAST(:hidden_cats AS bigint[]))
               {where_extra}
             ORDER BY embedding <=> CAST(:q AS vector)
             LIMIT :k

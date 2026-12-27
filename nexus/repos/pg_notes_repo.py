@@ -318,6 +318,21 @@ def _archive_sync(note_id: str) -> bool:
         return False
 
 
+def _take_back(conn, user_id: str, note_id: int, written_at: datetime) -> bool:
+    """Archives a note an assistant wrote. False: it was changed after the write and stays (#495, #664)."""
+    mine = (notes.c.id == note_id) & (notes.c.user_id == require_owner(user_id))
+    note = conn.execute(select(notes.c.is_archived, notes.c.updated_at).where(mine).with_for_update()).first()
+    if note and not note.is_archived and note.updated_at > written_at:
+        return False
+    conn.execute(notes.update().where(mine).values(is_archived=True, updated_at=text("now()")))
+    return True
+
+
+def _take_back_sync(user_id: str, note_id: str, written_at: datetime) -> bool:
+    with get_engine().begin() as conn:
+        return _take_back(conn, user_id, int(note_id), written_at)
+
+
 # ── Идеи через MCP (ADR-0050) ──────────────────────────────────────────────────
 
 IDEA_UNDO_DAYS = 7
@@ -401,12 +416,8 @@ def _idea_undo_sync(user_id: str, write_id: int) -> Dict:
             return {"outcome": "already_undone", **base}
         if w.old:
             return {"outcome": "expired", **base}
-        note = conn.execute(select(notes.c.is_archived, notes.c.updated_at)
-                            .where(notes.c.id == w.note_id, notes.c.user_id == user_id).with_for_update()).first()
-        if note and not note.is_archived and note.updated_at > w.created_at:      # her change since the write stays
+        if not _take_back(conn, user_id, int(w.note_id), w.created_at):
             return {"outcome": "changed", **base}
-        conn.execute(notes.update().where(notes.c.id == w.note_id, notes.c.user_id == user_id)
-                     .values(is_archived=True, updated_at=text("now()")))
         conn.execute(text("UPDATE mcp_note_writes SET undone_at = now() WHERE id = :w"), {"w": write_id})
     return {"outcome": "undone", **base}
 
@@ -474,6 +485,9 @@ class PgNotesRepo:
 
     async def archive(self, note_id: str) -> bool:
         return await asyncio.to_thread(_archive_sync, note_id)
+
+    async def take_back(self, user_id: str, note_id: str, written_at: datetime) -> bool:
+        return await asyncio.to_thread(_take_back_sync, user_id, note_id, written_at)
 
     async def add_idea(self, user_id: str, title: str, date: Optional[str], tags: List[str]) -> Dict:
         return await asyncio.to_thread(_idea_add_sync, user_id, title, date, tags)

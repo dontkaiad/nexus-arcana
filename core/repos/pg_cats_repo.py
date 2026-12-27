@@ -46,6 +46,20 @@ def create(user_id: str, name: str, aliases: Optional[List[str]] = None, *,
     return cid
 
 
+def cards(user_id: str, conn=None) -> List[Dict]:
+    """Every card of the owner, rejected ones too. `conn`: the caller's transaction or snapshot."""
+    q = text("SELECT id, name, status, subject_id FROM cats WHERE user_id = :u ORDER BY id")
+    if conn is not None:
+        return [_row(r) for r in conn.execute(q, {"u": user_id})]
+    with get_engine().connect() as c:
+        return [_row(r) for r in c.execute(q, {"u": user_id})]
+
+
+def set_subject(conn, user_id: str, cat_id: int, subject_id: int) -> None:
+    conn.execute(text("UPDATE cats SET subject_id = :s WHERE id = :i AND user_id = :u"),
+                 {"s": subject_id, "i": cat_id, "u": user_id})
+
+
 def get_cat(user_id: str, cat_id: int) -> Optional[Dict]:
     with get_engine().connect() as c:
         r = c.execute(select(cats).where(cats.c.id == cat_id, cats.c.user_id == user_id)).first()

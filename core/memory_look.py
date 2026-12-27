@@ -11,7 +11,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import sqlalchemy as sa
 
-from core import memory_search, memory_shelf, query_parse
+from core import cats_gate, memory_search, memory_shelf, query_parse
 from core.db import get_engine
 from core.memory_mcp_scope import TrustedScope
 from core.people import RELATIONS, owner_fact
@@ -32,10 +32,8 @@ def _labels(user_id: str, person_ids: List[int], cat_ids: List[int]) -> Tuple[Di
                     selves.add(int(r.id))
                 rel = RELATIONS.get(r.relation or "", "")
                 people[int(r.id)] = f"{r.name} ({rel})" if rel else str(r.name)
-        if cat_ids:
-            for r in conn.execute(sa.text("SELECT id, name FROM cats WHERE user_id = :u AND id = ANY(:i)"),
-                                  {"u": user_id, "i": cat_ids}).all():
-                cats[int(r.id)] = f"кот {r.name}"
+    if cat_ids:
+        cats = {int(r["id"]): f"кот {r['name']}" for r in cats_gate.gateway().cards(user_id) if r["id"] in set(cat_ids)}
     return people, cats, selves
 
 
