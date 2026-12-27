@@ -67,9 +67,18 @@ def category_code(raw: str) -> "tuple[Optional[str], list]":
     if code:
         return code, []
     matched, similar = resolve_task_category(raw)
-    # a name said inside a phrase counts («прочее или что там»), a piece of another word does not («домофон»)
-    if matched and re.search(rf"(?<!\w){re.escape(categories.fold(matched))}(?!\w)", categories.fold(raw)):
-        return categories.match_code(pg_tasks_repo._category_id, matched), similar
+    said = categories.fold(raw)
+    names = categories.task_names()
+
+    def starts_a_word(part: str, whole: str, to_its_end: bool) -> bool:
+        return bool(re.search(rf"(?<!\w){re.escape(part)}" + (r"(?!\w)" if to_its_end else ""), whole))
+
+    # a whole name said inside a phrase («прочее или что там»), else the start of a name's word («хобби», «здоров»);
+    # a piece of another word («домофон») is neither
+    hit = next((n for n in names if starts_a_word(categories.fold(n), said, True)), None) or (
+        len(said) >= 3 and next((n for n in names if starts_a_word(said, categories.fold(n), False)), None))
+    if hit:
+        return categories.match_code(pg_tasks_repo._category_id, hit), []
     return None, similar or ([matched] if matched else [])
 
 

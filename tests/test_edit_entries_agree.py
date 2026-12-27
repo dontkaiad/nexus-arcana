@@ -126,7 +126,9 @@ async def test_a_reply_to_a_cancelled_task_does_not_say_it_was_added(world):
     assert "отменена" in said and "Дополнено" not in said
 
 
-@pytest.mark.parametrize("value,known", [("домофон", False), ("ра", False), ("прочее или что там", True)])
+@pytest.mark.parametrize("value,known", [("домофон", False), ("ра", False), ("прочее или что там", True),
+                                         ("Хобби", True), ("документы", True), ("кот", True), ("здоров", True),
+                                         ("дорога", True), ("домашние дела и коты", True)])
 async def test_a_category_is_not_half_matched(world, value, known):
     _, refused = await deeds.editing.check(category=value)
     assert (not refused) is known
