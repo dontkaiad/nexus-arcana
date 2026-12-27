@@ -229,6 +229,14 @@ def expire_courses(user_id: str, today: date) -> List[Dict[str, Any]]:
             "AND ends_on IS NOT NULL AND ends_on < :d RETURNING *"), {"u": user_id, "d": today})]
 
 
+def unclosed_courses(user_id: str, today: date) -> List[Dict[str, Any]]:
+    """Finished courses whose task is still linked."""
+    with get_engine().connect() as c:
+        return [_row(r) for r in c.execute(text(
+            "SELECT * FROM cat_medications WHERE user_id = :u AND status = 'done' AND task_id IS NOT NULL "
+            "AND ends_on IS NOT NULL AND ends_on < :d ORDER BY id"), {"u": user_id, "d": today})]
+
+
 def current_meds(user_id: str, today: date, cat_id: Optional[int] = None, *, for_sitter: bool = False) -> List[Dict[str, Any]]:
     """Действующие сегодня курсы: активны, уже начались и не закончились. for_sitter — без скрытых владельцем."""
     with get_engine().connect() as c:

@@ -22,6 +22,7 @@ from miniapp.backend.routes import care as care_routes
 from miniapp.backend.routes import care_period_auto as care_period_auto_routes
 from miniapp.backend.routes import care_write as care_write_routes
 from miniapp.backend.routes import cat_health as cat_health_routes
+from miniapp.backend.routes import module_cat_reminders as module_cat_reminders_routes
 from miniapp.backend.routes import mcp_memory as mcp_memory_routes
 from miniapp.backend.routes import memory_import as memory_import_routes
 from miniapp.backend.routes import memory_inbox as memory_inbox_routes
@@ -112,7 +113,7 @@ for _r in (
     today_modules, arcana_today, arcana_sessions, arcana_clients,
     arcana_rituals, arcana_grimoire,
     arcana_inventory, arcana_finance, arcana_barter, arcana_debts,
-    writes, booking_routes, booking_requester, people_routes, cats_routes, sitter_routes, care_routes, care_write_routes, care_period_auto_routes, cat_health_routes, mcp_tasks_routes, mcp_practice_routes, mcp_memory_routes, mcp_memory_write_routes, mcp_notes_routes, mcp_lists_routes, modules_atelier_routes, mcp_arcana_inventory_routes, memory_import_routes, memory_repeats_routes, memory_inbox_routes, memory_marks_routes, shell_routes, assistants_routes,
+    writes, booking_routes, booking_requester, people_routes, cats_routes, sitter_routes, care_routes, care_write_routes, care_period_auto_routes, cat_health_routes, module_cat_reminders_routes, mcp_tasks_routes, mcp_practice_routes, mcp_memory_routes, mcp_memory_write_routes, mcp_notes_routes, mcp_lists_routes, modules_atelier_routes, mcp_arcana_inventory_routes, memory_import_routes, memory_repeats_routes, memory_inbox_routes, memory_marks_routes, shell_routes, assistants_routes,
 ):
     app.include_router(_r.router, prefix="/api")
 

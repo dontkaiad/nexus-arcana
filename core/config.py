@@ -173,6 +173,9 @@ class AppConfig:
     cats_write_token: str = ""
     cats_write_owner_tg_id: int = 0
     care_period_owner_tg_id: int = 0
+    # Reminders of the cat app (ADR-0080): its OWN token, only /api/module/v1/cat-reminders/*.
+    cat_deeds_token: str = ""
+    cat_deeds_owner_tg_id: int = 0
     # Чтение для своего MCP-сервера (kai-mcp, Claude): ОТДЕЛЬНЫЙ токен, только GET /api/tasks. Пусто / короче 32 /
     # равен другому служебному токену / владелец не в ALLOWED_TELEGRAM_IDS → доступ по токену выключен.
     mcp_read_token: str = ""
@@ -250,6 +253,8 @@ def load_config() -> AppConfig:
         care_write_token     = _optional("CARE_WRITE_TOKEN").strip(),
         care_write_owner_tg_id = _int_or_zero(_optional("CARE_WRITE_OWNER_TG_ID")),
         care_period_token    = _optional("CARE_PERIOD_TOKEN").strip(),
+        cat_deeds_token      = _optional("CAT_DEEDS_TOKEN").strip(),
+        cat_deeds_owner_tg_id = _int_or_zero(_optional("CAT_DEEDS_OWNER_TG_ID")),
         cats_write_token     = _optional("CATS_WRITE_TOKEN").strip(),
         cats_write_owner_tg_id = _int_or_zero(_optional("CATS_WRITE_OWNER_TG_ID")),
         mcp_read_token       = _optional("MCP_READ_TOKEN").strip(),
