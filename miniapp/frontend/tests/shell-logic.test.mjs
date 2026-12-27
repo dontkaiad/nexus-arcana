@@ -3,7 +3,7 @@ import { palette } from '../src/tokens.js'
 import { DAY, NIGHT } from '../src/sky/palettes.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { dayChoices, findItems, isSlash, levelOf, parseLine, plain, rankName, timeChoices } from '../src/shell/logic.js'
+import { dayChoices, findItems, isSlash, levelOf, parseLine, plain, rankName, timeChoices, moonPath } from '../src/shell/logic.js'
 
 const TODAY = '2026-12-31'
 
@@ -72,3 +72,11 @@ test('text on a card reads at 4.5 in every palette, over any place of its sky', 
   }
 })
 
+
+test('the light of the drawn moon: right while it grows, left while it wanes', () => {
+  assert.equal(moonPath(.25, 24, 10).startsWith('M24 14A10 10 0 0 1 24 34A0.00 10'), true)
+  assert.equal(moonPath(.1, 24, 10).endsWith('0 0 0 24 14Z'), true)      // a sickle: the shadow line bends to the light
+  assert.equal(moonPath(.4, 24, 10).endsWith('0 0 1 24 14Z'), true)
+  assert.equal(moonPath(.6, 24, 10).endsWith('0 0 0 24 14Z') && moonPath(.6, 24, 10).includes('0 0 0 24 34'), true)
+  assert.equal(moonPath(.9, 24, 10).endsWith('0 0 1 24 14Z'), true)
+})

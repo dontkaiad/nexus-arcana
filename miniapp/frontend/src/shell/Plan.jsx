@@ -1,5 +1,6 @@
 // «План»: today's things by time. On the phone subtasks unfold in place; on the computer a press opens the thing on the left.
 import { useState } from 'react'
+import { plain } from './logic.js'
 
 export function Check({ done, onClick, label, disabled }) {
   return (
@@ -26,7 +27,7 @@ export function Subtasks({ items, onToggle }) {
 export function Undated({ items, onTake, onOpen }) {
   return items.map((x) => (
     <div key={x.id} className="take">
-      <button type="button" className="grow" onClick={() => onOpen(x)}><b>{x.title}</b><small>{x.section}</small></button>
+      <button type="button" className="grow" onClick={() => onOpen(x)}><b>{x.title}</b><small>{plain(x.section)}</small></button>
       <button type="button" className="plus" onClick={() => onTake(x)} aria-label={`На сегодня: ${x.title}`}><i aria-hidden="true">+</i></button>
     </div>
   ))
@@ -48,7 +49,7 @@ export function Plan({ title, items, undated = [], wide, selected, onToggle, onS
           <button type="button" className="grow" aria-expanded={fold ? !!unfolded[x.id] : undefined}
             onClick={() => (fold ? setUnfolded((u) => ({ ...u, [x.id]: !u[x.id] })) : onOpen(x))}>
             <b>{x.title}</b>
-            <small>{x.section}{subs.length ? `, ${count(subs)}` : ''}</small>
+            <small>{plain(x.section)}{subs.length ? `, ${count(subs)}` : ''}</small>
           </button>
         )
         return (

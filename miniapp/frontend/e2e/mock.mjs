@@ -167,7 +167,7 @@ export async function mockApi(page, data = makeData(), rules = {}, { twins = fal
     }
     if (path === '/api/tasks' && method === 'POST') {
       const [date, time = ''] = String(body.date).split('T')
-      const task = { id: String(++id), source: 'task', time: time.slice(0, 5), title: body.title, section: 'Дела', done: false, subtasks: [], cat: '', prio: '🟡', date, repeat: '' }
+      const task = { id: String(++id), source: 'task', time: time.slice(0, 5), title: body.title, section: 'Дела', done: false, subtasks: [], cat: '', prio: '🟡', date, repeat: '', dur: body.duration_min || 0 }
       if (date === data.nexus.date) data.nexus.plan = [...data.nexus.plan, task].sort((a, b) => (a.time || '99').localeCompare(b.time || '99'))
       return json({ ok: true, id: task.id })
     }
@@ -175,14 +175,16 @@ export async function mockApi(page, data = makeData(), rules = {}, { twins = fal
     m = path.match(/^\/api\/(tasks|arcana\/works)\/([^/]+)\/edit$/)
     if (m && method === 'POST') {
       const answer = keep({ ok: true })
-      const taken = body.date === data.nexus.date && (data.nexus.undated || []).find((x) => x.id === m[2])
+      const lists = [data.nexus.undated, data.nexus.loose].map((l) => l || [])
+      const taken = body.date === data.nexus.date && lists.flat().find((x) => x.id === m[2])
       if (taken) {
-        data.nexus.undated = data.nexus.undated.filter((x) => x.id !== m[2])
+        for (const k of ['undated', 'loose']) if (data.nexus[k]) data.nexus[k] = data.nexus[k].filter((x) => x.id !== m[2])
         data.nexus.plan = [...data.nexus.plan, { ...taken, date: body.date, time: '', done: false, subtasks: [] }]
       }
       for (const x of [...data.nexus.plan, ...data.arcana.plan]) {
         if (x.id !== m[2]) continue
         if (body.deadline_time) x.time = body.deadline_time
+        if (body.explicit_duration) x.dur = body.duration_min || 0
         if (body.prio) x.prio = body.prio
         if (body.cat) x.cat = body.cat
       }
