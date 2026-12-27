@@ -341,6 +341,7 @@ class TaskCreateBody(BaseModel):
     # #373: «🔔 Напоминание» формы — за сколько минут до срока задачи (0 = в момент срока).
     # Нужны и дата, и время срока; иначе 400, а не тихая потеря.
     reminder_min: Optional[int] = Field(default=None, ge=0, le=60 * 24 * 14)
+    duration_min: Optional[int] = Field(default=None, ge=5, le=24 * 60)      # drawn on the grid of the day
 
 
 class TaskEditBody(BaseModel):
@@ -521,7 +522,7 @@ async def _task_create(body: "TaskCreateBody", tg_id: int) -> dict[str, Any]:
         _, tz_offset = await today_user_tz(tg_id)
     created = await deeds.create(user_id=user_id, title=body.title, priority=codes.get("priority", ""),
                                  category=codes.get("category", ""), deadline=body.date or "",
-                                 reminder=reminder_wall, tz_offset=tz_offset, tg_id=tg_id)
+                                 reminder=reminder_wall, tz_offset=tz_offset, tg_id=tg_id, duration=body.duration_min)
     if not created.ok:
         raise HTTPException(status_code=500, detail="failed to create task")
     pg_id = created.task_id

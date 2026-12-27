@@ -5,10 +5,10 @@ const HOUR = 3600000
 // `offset` is the owner's UTC offset in hours; null while unknown → the phone's clock.
 export function ownerNow(offset, now = new Date()) {
   if (typeof offset !== 'number' || !Number.isFinite(offset)) {
-    return { hour: now.getHours(), date: isoDate(now.getFullYear(), now.getMonth() + 1, now.getDate()) }
+    return { hour: now.getHours(), minute: now.getMinutes(), date: isoDate(now.getFullYear(), now.getMonth() + 1, now.getDate()) }
   }
   const d = new Date(now.getTime() + offset * HOUR)
-  return { hour: d.getUTCHours(), date: isoDate(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate()) }
+  return { hour: d.getUTCHours(), minute: d.getUTCMinutes(), date: isoDate(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate()) }
 }
 
 const isoDate = (y, m, d) => `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`

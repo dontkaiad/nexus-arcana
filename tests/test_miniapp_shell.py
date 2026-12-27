@@ -145,3 +145,17 @@ async def test_things_without_a_date_are_offered_up_to_three(owner, client):
 
     assert data["plan"] == []
     assert [x["title"] for x in data["undated"]] == ["А", "Б", "В"]
+    assert [x["title"] for x in data["loose"]] == ["А", "Б", "В", "Г"]
+
+
+def test_a_thing_drawn_on_the_day_keeps_its_length(owner, client):
+    """The grid of the day makes a thing with its hour and its length, and the day gives the length back."""
+    from miniapp.backend.routes import writes
+    with patch.object(writes, "get_user_id", AsyncMock(return_value=owner)):
+        made = client.post("/api/tasks", json={"title": "Полить фикус", "date": f"{_day()}T17:00:00", "duration_min": 90})
+        assert made.status_code == 200, made.text
+        assert client.post("/api/tasks", json={"title": "Миг", "date": f"{_day()}T17:00:00", "duration_min": 1}).status_code == 422
+
+    plan = client.get("/api/day?mode=nexus").json()["plan"]
+
+    assert [(x["title"], x["time"], x["dur"]) for x in plan] == [("Полить фикус", "17:00", 90)]

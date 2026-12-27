@@ -26,6 +26,8 @@ import { ARCANA_ADD, NEXUS_ADD, QuickAdd } from "./sheets/QuickAdd.jsx";
 import { AdhdSheet } from "./sheets/Profile.jsx";
 import { FAB_TITLE, QuickForm } from "./sheets/QuickForm.jsx";
 import { Header } from "./shell/Header.jsx";
+import { DayGrid, Loose, useDayDrag } from "./shell/DayGrid.jsx";
+import { clock, moveBody } from "./shell/dayGrid.js";
 import { MoonCard } from "./shell/MoonCard.jsx";
 import { StreakCard } from "./shell/StreakCard.jsx";
 import { Plan, Undated } from "./shell/Plan.jsx";
@@ -206,7 +208,39 @@ function AppShell() {
     if (ok && first) { await load(dayPath); setStreakOpen(true); }
   };
   const take = async (item) => (await send(`${item.source === "work" ? "/api/arcana/works" : "/api/tasks"}/${item.id}/edit`,
-    (d) => ({ ...d, undated: d.undated.filter((x) => x.id !== item.id) }), { date: today })) && moment("taken");
+    (d) => ({ ...d, undated: d.undated.filter((x) => x.id !== item.id), loose: d.loose?.filter((x) => x.id !== item.id) }), { date: today })) && moment("taken");
+  // the grid of the day: where a thing was dropped, how long it became, what was written on an empty place
+  const [draft, setDraft] = useState(null);
+  const minuteNow = () => { const n = ownerNow(ownerOffset()); return n.hour * 60 + n.minute; };
+  const [nowMin, setNowMin] = useState(minuteNow);
+  useEffect(() => {
+    const tick = () => setNowMin(minuteNow());
+    tick();
+    const timer = setInterval(tick, 30000);
+    return () => clearInterval(timer);
+  }, [day]);
+  const dnd = useDayDrag(async ({ kind, item, start, dur }) => {
+    if (kind === "new") { setDraft({ start, dur }); return; }
+    const path = `/api/tasks/${item.id}/edit`;
+    const inDay = (d, fields) => ({ ...d, loose: (d.loose || []).filter((x) => x.id !== item.id), undated: (d.undated || []).filter((x) => x.id !== item.id),
+      plan: [...d.plan.filter((x) => x.id !== item.id), { ...item, ...(d.plan.find((x) => x.id === item.id) || {}), ...fields }]
+        .sort((a, b) => (a.time || "99").localeCompare(b.time || "99")) });
+    if (kind === "length") {
+      if (dur !== item.dur) await send(path, (d) => inDay(d, { dur }), { duration_min: dur, explicit_duration: true });
+      return;
+    }
+    const time = clock(start);
+    if (time === item.time) return;
+    if (await send(path, (d) => inDay(d, { time, date: item.date || today }), moveBody(item, { date: today, time }, today, start > nowMin)) && !item.date) moment("taken");
+  });
+  const addAt = async (title, start, dur) => {
+    const time = clock(start);
+    const saved = await act("/api/tasks", { title, date: `${today}T${time}:00`, duration_min: dur, ...(start > nowMin + 1 ? { reminder_min: 0 } : {}) });
+    if (!saved) return false;
+    moment("added");
+    await load(dayPath);
+    return true;
+  };
   const toggleSub = (sub) => send(`/api/lists/${sub.id}/done`,
     (d) => ({ ...d, plan: d.plan.map((x) => ({ ...x, subtasks: x.subtasks.map((y) => (y.id === sub.id ? { ...y, done: true } : y)) })) }));
 
@@ -285,7 +319,10 @@ function AppShell() {
   const emblem = wide || tab === "day";
 
   const dayCard = isN ? "Эта ночь" : "План";
-  const planBlock = (
+  const planBlock = !isN ? (
+    <DayGrid items={plan} now={nowMin} wide={wide} selected={open?.payload?.id} dnd={dnd} draft={draft} onDraft={setDraft} onAdd={addAt}
+      onToggle={toggle} onOpen={openPlanItem} />
+  ) : (
     <Plan title={dayCard} items={plan} undated={undated} onTake={take} wide={wide} selected={open?.payload?.id} onToggle={toggle} onSubtask={toggleSub} onOpen={openPlanItem} />
   );
   const waiting = <Waiting cards={cards} answered={gone.length + snoozed.length} onAnswer={answer} onOpen={openCard} />;
@@ -302,7 +339,8 @@ function AppShell() {
 
   // on the computer a thing of the day opens on the left, in place of «Ждёт тебя»; the plan does not move
   const inPanel = wide && !section && ["task", "work", "session"].includes(open?.type);
-  const beside = inPanel || !day || cards.length > 0 || (!isN && modules?.modules?.length > 0);
+  const loose = !isN && day ? <Loose items={day.loose || day.undated || []} dnd={dnd} onTake={take} onOpen={openPlanItem} /> : null;
+  const beside = inPanel || !day || (!isN && (day?.loose || day?.undated || []).length > 0) || cards.length > 0 || (!isN && modules?.modules?.length > 0);
   const detail = () => {
     const x = open?.payload;
     if (!x) return null;
@@ -368,6 +406,7 @@ function AppShell() {
                 </section>
               ) : waiting}
               {day && care}
+              {!inPanel && loose}
             </div>}
           </div>
         )}
@@ -388,7 +427,7 @@ function AppShell() {
     screen = <Add night={isN} kinds={kinds} busy={writing} error={writeError} onKind={(k) => show("form", k)}
       onWrite={async (line) => { const ok = await write(line); if (ok) go({}); return ok; }} />;
   } else {
-    screen = <>{waiting}{day && care}{dayBody}</>;
+    screen = <>{waiting}{day && care}{dayBody}{loose}</>;
   }
 
   return (

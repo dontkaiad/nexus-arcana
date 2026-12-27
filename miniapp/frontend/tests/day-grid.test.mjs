@@ -1,0 +1,42 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { clock, hours, lay, lengthTo, minutes, moveBody, moveTo, span } from '../src/shell/dayGrid.js'
+
+const at = (time, dur = 0, id = time) => ({ id, time, dur })
+
+test('the grid starts at the first thing or at now, and at nine for a night owl', () => {
+  assert.deepEqual(hours([at('16:00')], minutes('14:20')), [14, 24])
+  assert.deepEqual(hours([at('11:00')], minutes('14:20')), [11, 24])
+  assert.deepEqual(hours([at('16:00')], minutes('01:10')), [9, 24])
+  assert.deepEqual(hours([], minutes('23:40')), [20, 24])
+})
+
+test('things at one time stand side by side, the next one takes the whole width again', () => {
+  const [a, b, c] = lay([at('16:00', 60, 'a'), at('16:00', 30, 'b'), at('18:00', 30, 'c')], 30)
+  assert.deepEqual([a.lane, a.lanes, b.lane, b.lanes, c.lane, c.lanes], [0, 2, 1, 2, 0, 1])
+  // a short thing is drawn longer than it is, and the next one does not lie on it
+  const near = lay([at('16:00', 15, 'a'), at('16:15', 15, 'b')], 40)
+  assert.deepEqual(near.map((x) => x.lane), [0, 1])
+  // a chain: the third takes the lane that is free again
+  assert.deepEqual(lay([at('10:00', 60, 'a'), at('10:30', 60, 'b'), at('11:00', 60, 'c')], 30).map((x) => [x.lane, x.lanes]), [[0, 2], [1, 2], [0, 2]])
+})
+
+test('a drag lands on a quarter of an hour inside the day', () => {
+  assert.equal(clock(moveTo(minutes('16:07'), 30, 9)), '16:00')
+  assert.equal(clock(moveTo(minutes('16:08'), 30, 9)), '16:15')
+  assert.equal(clock(moveTo(minutes('07:00'), 30, 9)), '09:00')
+  assert.equal(clock(moveTo(24 * 60, 60, 9)), '23:00')
+  assert.equal(lengthTo(minutes('16:00'), minutes('17:20')), 75)
+  assert.equal(lengthTo(minutes('16:00'), minutes('15:00')), 15)
+  assert.deepEqual([span(90), span(60), span(15)], ['1 ч 30 мин', '1 ч', '15 мин'])
+})
+
+test('a move says the new time, takes the ring along and leaves another day alone', () => {
+  const day = '2026-12-23', to = { date: day, time: '18:00' }
+  assert.deepEqual(moveBody({ date: day, time: '16:00' }, to, day, true), { date: day, deadline_time: '18:00' })
+  assert.deepEqual(moveBody({ date: day, time: '16:00', remind: true }, to, day, true), { date: day, deadline_time: '18:00', time: '18:00', reminder_date: day })
+  assert.deepEqual(moveBody({ date: day, time: '16:00', remind: true }, to, day, false), { date: day, deadline_time: '18:00' })
+  assert.deepEqual(moveBody({ date: '2026-12-30', time: '16:00', remind: true }, to, day, true), { time: '18:00', reminder_date: day })
+  assert.deepEqual(moveBody({ date: '', time: '16:00', remind: true }, to, day, true), { time: '18:00', reminder_date: day })
+  assert.deepEqual(moveBody({ date: '', time: '' }, to, day, true), { date: day, deadline_time: '18:00' })
+})

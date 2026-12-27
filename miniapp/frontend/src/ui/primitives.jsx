@@ -1,4 +1,5 @@
 // Shared UI primitives: cards, pills, sheets, buttons.
+import { useEffect, useRef } from "react";
 import { OutOfScroll } from "./OutOfScroll.jsx";
 import ErrorBoundary from "../components/ErrorBoundary.jsx";
 import { useBackLayer } from "../shell/layers.js";
@@ -162,10 +163,22 @@ export const FAB = ({ s, onClick }) => (
   </div>
 );
 
+// The second press of a double one lands on a sheet that has just come up under the finger: it must press nothing there.
+const useLatePress = (open) => {
+  const opened = useRef(null);
+  useEffect(() => { opened.current = open ? performance.now() : null; }, [open]);
+  return (e) => {
+    if (opened.current === null) return;
+    const quick = e.nativeEvent.pointerType === "touch" && e.timeStamp - opened.current < 300;
+    if (e.detail > 1 || quick) { e.stopPropagation(); e.preventDefault(); } else opened.current = null;
+  };
+};
+
 export const Sheet = ({ s, open, onClose, title, children, managed }) => {
   // «back» closes it; the shell's own sheet is closed by the shell's history
   useBackLayer(!!open && !managed, onClose);
   const swipe = useSwipeDown(onClose);
+  const late = useLatePress(!!open);
   if (!open) return null;
   const isDayMode = s.text && parseInt(s.text.slice(1, 3), 16) < 0x80;
   const sheetShadow = isDayMode ? "0 -8px 48px rgba(60,80,70,0.15)" : "0 -8px 48px rgba(0,0,0,0.6)";
@@ -181,6 +194,7 @@ export const Sheet = ({ s, open, onClose, title, children, managed }) => {
           display: "flex",
           alignItems: "flex-end",
         }}
+        onClickCapture={late}
         onClick={onClose}
       >
         <div className="glass sheet" {...swipe} onClick={(e) => e.stopPropagation()} style={{ boxShadow: sheetShadow }}>

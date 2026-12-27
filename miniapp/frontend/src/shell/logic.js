@@ -90,3 +90,10 @@ export const catName = (name) => RENAMED[plain(name)] || plain(name)
 const MOON_WORDS = ['Её не видно. Всё начинается заново.', 'Тонкий серп, растёт.', 'Светлая половина справа, растёт.', 'Больше половины, скоро полная.',
   'Круглая и самая яркая.', 'Идёт на убыль, ещё больше половины.', 'Светлая половина слева, убывает.', 'Тонкий серп, скоро новая.']
 export const moonWords = (moon) => MOON_WORDS[moon.idx] || ''
+
+// the lit part of a drawn moon: half of its edge and the line of the shadow; `turn` 0 new, .25 its right half, .5 full
+export function moonPath(turn, c, r) {
+  const k = Math.cos(turn * 2 * Math.PI)
+  const waxing = turn < .5
+  return `M${c} ${c - r}A${r} ${r} 0 0 ${waxing ? 1 : 0} ${c} ${c + r}A${Math.abs(k * r).toFixed(2)} ${r} 0 0 ${waxing === k > 0 ? 0 : 1} ${c} ${c - r}Z`
+}
