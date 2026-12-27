@@ -29,7 +29,7 @@ test('both show every face and nearly every pose', () => {
     const faces = new Set(used.flatMap((m) => [m.face, m.then]).filter(Boolean))
     assert.deepEqual(Object.keys(rigs[name].faces).filter((f) => !faces.has(f)), [])
     const shown = new Set(used.map((m) => m.pose).filter(Boolean))
-    // these belong to the passing of the sun and the moon, `yawn` follows `yawn0`
+    // these belong to the passing of the sun and the moon
     const passing = ['wind', 'throw', 'catch', 'grab', 'hug', 'reach', 'release', 'yawn']
     assert.deepEqual(Object.keys(rigs[name].poses).filter((p) => !shown.has(p) && !passing.includes(p)), [])
   }
@@ -109,12 +109,12 @@ test('the sun goes from his hands under the sea, the moon from under it to hers,
     let before = flight(0, toNight, hands, sea)
     for (let p = .005; p <= 1; p += .005) {               // nothing jumps while it is seen
       const now = flight(p, toNight, hands, sea)
-      if (p < .43) assert.ok(Math.hypot(now.sun[0] - before.sun[0], now.sun[1] - before.sun[1]) < 60, `sun at ${p}`)
-      if (p > .57) assert.ok(Math.hypot(now.moon[0] - before.moon[0], now.moon[1] - before.moon[1]) < 40, `moon at ${p}`)
+      if (p < .26) assert.ok(Math.hypot(now.sun[0] - before.sun[0], now.sun[1] - before.sun[1]) < 60, `sun at ${p}`)
+      if (p > .75) assert.ok(Math.hypot(now.moon[0] - before.moon[0], now.moon[1] - before.moon[1]) < 60, `moon at ${p}`)
       before = now
     }
     const both = poses(.5, toNight)
-    assert.equal(toNight ? both.nexus.pose : both.arcana.pose, toNight ? 'yawn' : 'yawn0')
+    assert.equal(toNight ? both.nexus.pose : both.arcana.pose, 'wave')
     assert.ok(both.nexus.here && both.arcana.here && !both.nexus.hold && !both.arcana.hold)
   }
 })

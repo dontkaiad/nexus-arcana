@@ -21,6 +21,7 @@ from arcana.repos.pg_works_repo import PgWorksRepo
 from core import atelier, memory_inbox
 from core.memory_mcp_scope import EXCLUDED_KEY_PREFIXES
 from core.booking.repo import list_bookings
+from core.booking.tables import BLOCKING_BOOKING_STATUSES
 from core import cats_gate
 from core.repos import pg_people_repo
 from core.repos.pg_memory_repo import PgMemoryRepo
@@ -318,11 +319,11 @@ async def get_sections(mode: str = Query("nexus", pattern="^(nexus|arcana)$"), t
         except Exception as e:  # noqa: BLE001
             logger.warning("section count %s failed: %s", key, type(e).__name__)
 
-    # who waits for an answer is always about a consultation: a friend's meeting needs none
-    asked = list_bookings(user_id, statuses=("pending",), upcoming_only=True)
+    # Zarya: what is ahead on this side. A consultation that waits for an answer is counted on both, so that it is seen by day too
+    ahead = list_bookings(user_id, statuses=BLOCKING_BOOKING_STATUSES, upcoming_only=True)
 
-    def asking(rows):
-        return sum(1 for b in rows if b.context == "arcana")
+    def meetings(rows):
+        return sum(1 for b in rows if (b.context == "arcana") == (mode == "arcana") or b.status == "pending")
 
     if mode == "arcana":
         def future(rows):
@@ -332,7 +333,7 @@ async def get_sections(mode: str = Query("nexus", pattern="^(nexus|arcana)$"), t
             return ((stub.get("properties", {}).get("Дата", {}).get("date") or {}).get("start")) or ""
 
         await asyncio.gather(
-            put("za", asked, asking),
+            put("za", ahead, meetings),
             put("cli", _clients.list_all(user_id), lambda rows: sum(1 for c in rows if c.status_code == "active" and c.type_code != "self")),
             put("spr", _unverified_spreads(user_id, today, tz), len),
             put("rit", _rituals.list_all(user_id=user_id), future),
@@ -348,7 +349,7 @@ async def get_sections(mode: str = Query("nexus", pattern="^(nexus|arcana)$"), t
         put("shop", _lists.get_summary_items(user_id, list_type="🛒 Покупки"),
             lambda rows: sum(1 for i in rows if i.status not in ("done", "archived"))),
         put("cats", _nexus_plan(user_id, today, tz), lambda d: sum(1 for p in d["plan"] if p["section"] == "Коты" and not p["done"])),
-        put("za", asked, asking),
+        put("za", ahead, meetings),
     )
     return {"counts": counts}
 
