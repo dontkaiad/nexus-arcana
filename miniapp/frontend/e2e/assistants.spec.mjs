@@ -101,11 +101,12 @@ const many = (a) => {
 const keys = (from, to) => Array.from({ length: from - to + 1 }, (_, i) => `lists:${from - i}`)
 
 test('a group of 60 goes in portions of 50, newest first', async ({ page }) => {
-  const api = await open(page, {}, many)
+  const api = await open(page, { 'POST /api/assistants/undo': { delay: 700 } }, many)
   await api.win.getByRole('button', { name: 'Отменить все (60)' }).click()
   await expect(line(api, 'lists:1')).toContainText('отменено')
   await expect(line(api, 'lists:60')).toContainText('отменено')
-  expect(sent(api)).toEqual([keys(60, 11), keys(10, 1)])
+  // the rows say «отменено» at the press; the second portion leaves only after the answer to the first
+  await expect.poll(() => sent(api)).toEqual([keys(60, 11), keys(10, 1)])
   expect(api.errors).toEqual([])
 })
 
