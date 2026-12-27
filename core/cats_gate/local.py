@@ -16,6 +16,14 @@ class LocalCats:
     def list_cats(self, user_id: str) -> List[Dict[str, Any]]:
         return repo.list_cats(user_id)
 
+    def cards(self, user_id: str, conn=None) -> List[Dict[str, Any]]:
+        """Every card, rejected ones too: id, name, status, subject_id."""
+        return repo.cards(user_id, conn=conn)
+
+    def set_subject(self, conn, user_id: str, cat_id: int, subject_id: int) -> None:
+        """Subjects of Memory (ADR-0058): the backfill writes the card's one inside its own transaction."""
+        repo.set_subject(conn, user_id, cat_id, subject_id)
+
     def get_cat(self, user_id: str, cat_id: int) -> Optional[Dict[str, Any]]:
         return repo.get_cat(user_id, cat_id)
 

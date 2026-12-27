@@ -219,8 +219,9 @@ def test_imported_pending_facts_are_not_read_by_search():
     person("Кай", is_self=True)
     imp.apply_plan(MARK, plan([fact(1, text_="зюзябрикс любит чай")]))
     with get_engine().connect() as c:
-        assert c.execute(text(f"SELECT count(*) FROM memories WHERE user_id = :u AND {ms._FILTERS_SQL}"),
-                         {"u": MARK}).scalar() == 0
+        params: dict = {"u": MARK}
+        assert c.execute(text(f"SELECT count(*) FROM memories WHERE user_id = :u AND {ms.filters_sql(params, MARK)}"),
+                         params).scalar() == 0
 
 
 def test_the_script_is_dry_by_default_and_prints_no_fact_text(tmp_path, capsys, monkeypatch):

@@ -13,6 +13,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from sqlalchemy import text
 
+from core import cats_gate
 from core.db import get_engine
 from core.rag import _vec_literal
 from core.repos import pg_fact_sources_repo
@@ -119,12 +120,14 @@ def touch_in(c, user_id: str, fact_ids: Sequence[int], *, confirm: bool, sources
 
 def all_facts(user_id: str) -> List[Any]:
     """Live confirmed and pending facts of every source and subject, with the names of their subjects."""
+    params = {"u": user_id}
+    cards = cats_gate.cards_sql("k", user_id, params)
     with get_engine().connect() as c:
         return c.execute(text(
             f"SELECT m.id, m.fact_text, m.review_status, m.source, m.category, m.key_name, m.person_id, m.cat_id, "
             f"m.related_to, {MARK} AS mark, p.name AS person_name, COALESCE(p.is_self, false) AS is_self, k.name AS cat_name "
-            f"FROM memories m LEFT JOIN people p ON p.id = m.person_id LEFT JOIN cats k ON k.id = m.cat_id "
-            f"WHERE m.user_id = :u AND {_LIVE} ORDER BY m.id"), {"u": user_id}).all()
+            f"FROM memories m LEFT JOIN people p ON p.id = m.person_id LEFT JOIN {cards} ON k.id = m.cat_id "
+            f"WHERE m.user_id = :u AND {_LIVE} ORDER BY m.id"), params).all()
 
 
 def stored_statements(user_id: str) -> Dict[int, List[Any]]:
@@ -309,10 +312,12 @@ def stale_ids(c, user_id: str) -> List[int]:
 
 def live_in(c, user_id: str) -> List[Dict[str, Any]]:
     """`live` on a connection of the caller."""
+    params = {"u": user_id}
+    cards = cats_gate.cards_sql("k", user_id, params, conn=c)
     clusters = c.execute(text(
         "SELECT g.*, p.name AS person_name, COALESCE(p.is_self, false) AS is_self, k.name AS cat_name "
-        "FROM memory_clusters g LEFT JOIN people p ON p.id = g.person_id LEFT JOIN cats k ON k.id = g.cat_id "
-        "WHERE g.user_id = :u AND g.status = 'open' ORDER BY g.id"), {"u": user_id}).all()
+        f"FROM memory_clusters g LEFT JOIN people p ON p.id = g.person_id LEFT JOIN {cards} ON k.id = g.cat_id "
+        "WHERE g.user_id = :u AND g.status = 'open' ORDER BY g.id"), params).all()
     if not clusters:
         return []
     busy = _on_cleanup_cards(c, user_id)

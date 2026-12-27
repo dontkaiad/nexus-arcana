@@ -11,7 +11,7 @@ from pydantic import BaseModel
 import re
 from datetime import datetime
 
-from core import memory_write
+from core import cats_gate, memory_write
 from core.config import config
 from core.claude_client import ask_claude
 from core.memory_search import answer
@@ -197,10 +197,10 @@ def _section_counts(user_id: str) -> dict:
         ppl = c.execute(text(
             "SELECT count(*), count(*) FILTER (WHERE status = 'pending') FROM people "
             "WHERE user_id = :u AND NOT is_self AND status <> 'rejected'"), {"u": user_id}).one()
-        try:
-            cats_n = c.execute(text("SELECT count(*) FROM cats WHERE user_id = :u"), {"u": user_id}).scalar()
-        except Exception:
-            cats_n = 0
+    try:
+        cats_n = len(cats_gate.gateway().cards(user_id))
+    except Exception:
+        cats_n = 0
     return {"me": {"id": me, "total": mine[0], "pending": mine[1], "review": mine[2]},
             "people": {"total": ppl[0], "pending": ppl[1]}, "cats": {"total": cats_n}}
 

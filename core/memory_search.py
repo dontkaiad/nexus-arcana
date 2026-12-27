@@ -10,7 +10,7 @@
 Реранк Haiku — опциональный (`rerank=True` для search_memory/Mini App; контекстный
 путь идёт без него: дальше всё равно LLM, она сама отфильтрует).
 
-Фильтры живут ровно в одном месте (`_FILTERS_SQL`) и общие для обеих ног:
+Фильтры живут ровно в одном месте (`filters_sql`) и общие для обеих ног:
 is_current, не is_archived, review_status='confirmed', НЕ rejected-человек,
 НЕ tombstone (fact_text = '' — «Стереть» из карточки человека).
 
@@ -25,6 +25,7 @@ is_current, не is_archived, review_status='confirmed', НЕ rejected-чело�
 Graceful: нет ключа Voyage → только FTS; сбой Haiku → порядок RRF; сбой БД → [].
 """
 from __future__ import annotations
+from core import cats_gate
 from core.owner import require_owner
 
 import asyncio
@@ -67,16 +68,21 @@ _WORD_RE = re.compile(r"\w+", re.UNICODE)
 # Единые фильтры чтения. `fact_text <> ''` — tombstone («Стереть»: текст очищен,
 # ключ + review_status='rejected' остаются). review_status='confirmed' уже режет
 # tombstone, второе условие — страховка на случай ручной правки статуса.
-_FILTERS_SQL = """
+_FILTERS = """
     is_current = true
     AND is_archived = false
     AND review_status = 'confirmed'
     AND fact_text <> ''
     AND NOT EXISTS (SELECT 1 FROM people p
                     WHERE p.id = memories.person_id AND p.status = 'rejected')
-    AND NOT EXISTS (SELECT 1 FROM cats ct
-                    WHERE ct.id = memories.cat_id AND ct.status = 'rejected')
+    AND COALESCE(memories.cat_id, 0) <> ALL(CAST(:hidden_cats AS bigint[]))
 """
+
+
+def filters_sql(params: dict, user_id: str) -> str:
+    """What every read of facts applies; facts of a removed cat card are out. Fills `params`."""
+    params["hidden_cats"] = cats_gate.hidden_ids(user_id)
+    return _FILTERS
 
 
 @dataclass
@@ -148,7 +154,7 @@ def _fts_leg(query: str, scope: str, user_id: str, person_ids, n: int, subject_s
         extra += topics.sql(params, user_id)
     sql = sa.text(f"""
         SELECT id FROM memories, to_tsquery('russian', :tsq) q
-        WHERE fts @@ q AND {_FILTERS_SQL} {extra}
+        WHERE fts @@ q AND {filters_sql(params, user_id)} {extra}
         ORDER BY ts_rank(fts, q) DESC, id DESC
         LIMIT :n
     """)
@@ -173,7 +179,7 @@ def _vector_leg(query: str, scope: str, user_id: str, person_ids, n: int, subjec
     sql = sa.text(f"""
         SELECT id, 1 - (embedding <=> CAST(:q AS vector)) AS score
         FROM memories
-        WHERE embedding IS NOT NULL AND {_FILTERS_SQL} {extra}
+        WHERE embedding IS NOT NULL AND {filters_sql(params, user_id)} {extra}
         ORDER BY embedding <=> CAST(:q AS vector)
         LIMIT :n
     """)
@@ -441,7 +447,7 @@ def _word_in_facts(user_id: str, word: str, topics=None) -> bool:
     if topics is not None:
         extra += topics.sql(params, user_id)
     sql = sa.text(f"SELECT 1 FROM memories, to_tsquery('russian', :tsq) q "
-                  f"WHERE fts @@ q AND {_FILTERS_SQL} {extra} LIMIT 1")
+                  f"WHERE fts @@ q AND {filters_sql(params, user_id)} {extra} LIMIT 1")
     try:
         with get_engine().connect() as conn:
             return conn.execute(sql, params).first() is not None
@@ -508,7 +514,7 @@ def _direct_rows(col: str, ent_id: int, type_sql: str, types: Sequence[str], use
         extra += topics.sql(params, user_id)
     sql = sa.text(f"""
         SELECT id, COALESCE({_SECTION_TYPE_SQL}, {type_sql}) AS t FROM memories
-        WHERE {col} = :eid AND {_FILTERS_SQL} {extra}
+        WHERE {col} = :eid AND {filters_sql(params, user_id)} {extra}
         ORDER BY id
     """)
     with get_engine().connect() as conn:
