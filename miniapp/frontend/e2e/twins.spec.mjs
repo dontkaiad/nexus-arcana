@@ -26,7 +26,8 @@ test('Nexus answers a tick, a section and a poke; the page keeps its place besid
   await page.keyboard.press('Escape')
   if (await gold.isVisible()) await gold.click({ position: { x: 6, y: 6 } })
   await expect(gold).toHaveCount(0)
-  await page.locator('.twin-poke').click({ position: { x: 12, y: 12 } })
+  const him = await page.locator('.twin-poke').boundingBox()
+  await page.locator('.twin-poke').click({ position: { x: him.width / 2, y: him.height * .12 }, timeout: 15_000 })
   await expect(says(page)).not.toHaveText(/Развязал|одним меньше|Во, красота|Есть!/)
   // nothing of the page lies under the figure on the computer
   if (!phone()) {

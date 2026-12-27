@@ -7,7 +7,7 @@
 .twins:not(.wide) canvas { -webkit-mask-image: linear-gradient(#000 calc(100% - 26px), transparent); mask-image: linear-gradient(#000 calc(100% - 26px), transparent); }
 .twins.peek canvas { z-index: 5; }
 body:has(.sky-window) .twins { visibility: hidden; }
-.twin-poke { position: fixed; z-index: 2; border: 0; padding: 0; background: none; border-radius: 40%; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.twin-poke { position: fixed; z-index: 3; border: 0; padding: 0; background: none; border-radius: 40%; cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .twins.wide .twin-poke { z-index: 5; }
 .twin-poke:focus-visible { outline: 2px solid #fff; outline-offset: -6px; }
 /* more things than knots: the number beside the hand */
@@ -60,4 +60,4 @@ body:has(.sky-window) .twins { visibility: hidden; }
 }
 /* the sun and the moon in the hands still switch day and night: above the figure */
 .with-twins .sky-orb { z-index: 6; }
-@media (max-width: 1099px) { .with-twins .sky-orb { z-index: 3; } }
+@media (max-width: 1099px) { .with-twins .sky-orb { z-index: 4; } }

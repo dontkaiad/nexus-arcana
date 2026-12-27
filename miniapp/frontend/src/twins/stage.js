@@ -105,7 +105,7 @@ export function createStage(canvases, { night, onReady, onLand, onLeave, onPlace
       if (!travelling) t.body.state.hold = t.grip >= 1
     }
     for (const x of Object.values(twins)) paint(x, dt)
-    if (t?.at) onPlace?.(t.name, t.at, t.rig)
+    if (t?.at) onPlace?.(t.name, t.at, t.rig, t.opacity)
     if (returning && (returning -= dt) <= 0) { returning = 0; if (!travelling) { t.body.setPose('base', .35) } }
     frameId = requestAnimationFrame(frame)
   }

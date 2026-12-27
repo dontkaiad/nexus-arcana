@@ -85,7 +85,7 @@ export function Twins({ night, carrier, scrollRef, section, tab, header, day, wi
         made.face(got.face, got.then)
         speak('got', got.lines, who)
       },
-      onPlace: (who, at, rig) => {
+      onPlace: (who, at, rig, opacity) => {
         const put = (el, x, y, w, h) => { if (el) Object.assign(el.style, { left: `${x}px`, top: `${y}px`, width: w && `${w}px`, height: h && `${h}px` }) }
         const flip = who === 'arcana'
         const [hx, hy] = at.wide ? onPage(rig, at, flip ? 545 : 425, 176) : onPage(rig, at, flip ? 300 : 690, 210)
@@ -93,6 +93,7 @@ export function Twins({ night, carrier, scrollRef, section, tab, header, day, wi
         if (box) { box.dataset.side = who; put(box, flip ? hx - box.offsetWidth : hx, Math.max(at.wide ? 12 : 8, hy - (at.wide ? box.offsetHeight + 26 : 0))) }
         const [x0, y0] = onPage(rig, at, flip ? 300 : 340, 190)
         const [x1, y1] = onPage(rig, at, flip ? 690 : 740, at.wide ? 1300 : 660)
+        if (poke.current) poke.current.style.pointerEvents = opacity > .5 ? '' : 'none'      // the cards have come over him
         put(poke.current, Math.max(0, x0), Math.max(0, y0), x1 - Math.max(0, x0), y1 - Math.max(0, y0))
       },
     })
