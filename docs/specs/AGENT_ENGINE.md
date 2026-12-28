@@ -49,6 +49,7 @@ Buttons cross the border as data (`label`, `callback`): the bot builds the keybo
    kept file is not regenerated in the pull requests that move code.
    It is `tests/test_agent_transcript.py` and `tests/agent_transcript/`; a deliberate change of behaviour (the prompt, the
    tools, the map, what is written or said) rewrites the files with `AGENT_TRANSCRIPT_UPDATE=1`, as its docstring says.
+   `tests/test_agent_transcript_kept.py` seals the files: rewriting them also changes the seal there.
 3. **The border test:** `heylark_kit` imports nothing of `core`, `nexus`, `arcana`, `miniapp`.
 4. **Tests of the library** with fake ports: the ceilings of a thought, one question, undo order.
 5. **The offline evals** (`tests/test_agent_eval.py`) stay green. A paid run of `evals/agent_cases.py` proves nothing the
