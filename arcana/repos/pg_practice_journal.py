@@ -91,7 +91,7 @@ def _changed(user_id: str, kind: str, table: str, row_id: str, before: Dict[str,
 
 
 def _claim(conn, write_id: int, user_id: str, kind: str):
-    """(refusal, row_id, after); the journal row stays locked until the end of the transaction."""
+    """(refusal, row_id, after); the journal row is held until the end of the transaction."""
     found = conn.execute(sql(
         "SELECT row_id, after, undone_at IS NOT NULL AS undone, created_at < now() - make_interval(days => :d) AS old "
         "FROM practice_writes WHERE id = :i AND user_id = :u AND kind = :k FOR UPDATE"),
