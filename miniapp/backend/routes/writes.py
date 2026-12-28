@@ -16,6 +16,7 @@ from typing import Any, Optional
 from fastapi import APIRouter, Depends, Header, HTTPException
 from pydantic import BaseModel, Field
 
+from core import arcana_gate
 from core import memory_secrets
 from core.atelier import appearance
 from core import categories
@@ -32,8 +33,6 @@ _rituals_pg_repo = _PgRitualsRepoClass()
 from arcana.repos.pg_works_repo import PgWorksRepo as _PgWorksRepoClass
 _works_pg_repo = _PgWorksRepoClass()
 
-from arcana.repos.grimoire_repo import GrimoireRepo as _GrimoireRepoClass
-_grimoire_repo = _GrimoireRepoClass()
 
 # Emoji-приоритет из фронта (PRIOS) → лейбл для PgWorksRepo.create (#203)
 _WORK_PRIO_LABEL = {"🔴": "Срочно", "🟡": "Важно", "⚪": "Можно потом"}
@@ -1544,7 +1543,7 @@ async def arcana_grimoire_create(
     """#203: создать запись 📖 Гримуара из Mini App (структурная форма, без Haiku)."""
     user_id = (await get_user_id(tg_id)) or ""
     themes = [t.strip() for t in (body.themes or "").split(",") if t.strip()]
-    entry_id = await _grimoire_repo.add(
+    done = await arcana_gate.gateway().grimoire_record(
         title=body.title.strip(),
         category=body.category or "📝 Заметка",
         themes=themes or None,
@@ -1552,9 +1551,9 @@ async def arcana_grimoire_create(
         source=body.source or "",
         user_id=user_id,
     )
-    if not entry_id:
+    if not done.ok:
         raise HTTPException(status_code=500, detail="failed to create grimoire entry")
-    return {"ok": True, "id": entry_id}
+    return {"ok": True, "id": done.entry_id}
 
 
 @router.post("/arcana/rituals/{ritual_id}/result")

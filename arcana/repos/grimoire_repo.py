@@ -5,7 +5,7 @@ Pure PG — no Notion calls. Callers receive plain dataclass instances.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import List, Optional
+from typing import List, Optional, Tuple
 
 
 @dataclass
@@ -68,6 +68,10 @@ class GrimoireRepo:
             source=source,
             user_id=user_id,
         )
+
+    async def record(self, **entry) -> Optional[Tuple[str, int]]:
+        """(entry id, journal id); journal id 0: the same entry was there already."""
+        return await _pg_repo().record(**entry)
 
     async def list_by_category(
         self, category: str, user_id: str = ""

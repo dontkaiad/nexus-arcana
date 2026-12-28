@@ -4,10 +4,6 @@
 
 Clients, readings, rituals, works, grimoire, the stock of the practice. Money of a reading or ritual stays in its own row.
 
-## Shelves
-
-Clients, sessions (readings), rituals, works, grimoire.
-
 ## Where it is
 
 - `clients`: `name`, `request`, `notes`, `person_id`, `user_id`
@@ -15,10 +11,13 @@ Clients, sessions (readings), rituals, works, grimoire.
 - `rituals`: `title`, `occurred_at`, `client_id`, `user_id`
 - `works`: `title`, `deadline`, `client_id`, `user_id`
 - `grimoire_entries`: `title`, `text`, `user_id`
+- `practice_writes`: `kind`, `row_id`, `after`, `undone_at`, `user_id` (what the actions wrote, for undo)
 - Service: `arcana`. Reads: `arcana/repos/pg_sessions_repo.py`, `arcana/repos/pg_clients_repo.py`, `arcana/map_piece.py`. Writes: `arcana/repos/pg_sessions_repo.py`, `arcana/repos/pg_rituals_repo.py`, `arcana/repos/pg_works_repo.py`.
 - Photos: `clients.photo_url`, `clients.object_photos`, `sessions.photo_url`, `rituals.photo_url`. They are clients' data: in
   the owner's export (`core/export_media.py`) and nowhere else, never in logs, alerts or MCP.
 - Hosts, server paths and how to log in are in the private file of the owner's machine, not here.
+
+Writing: actions live in `arcana/deeds`, called through `core/arcana_gate` only (ADR-0083).
 
 ## How to look
 

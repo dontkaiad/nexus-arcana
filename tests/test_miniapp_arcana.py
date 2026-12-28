@@ -1593,8 +1593,8 @@ def test_arcana_work_create_rejects_empty_title(client):
 
 
 def test_arcana_grimoire_create(client):
-    with patch("miniapp.backend.routes.writes._grimoire_repo.add",
-               AsyncMock(return_value="g-5")) as m_add, \
+    with patch("arcana.deeds.grimoire._repo.record",
+               AsyncMock(return_value=("g-5", 1))) as m_add, \
          patch("miniapp.backend.routes.writes.get_user_id",
                AsyncMock(return_value=FAKE_USER_ID)):
         r = client.post("/api/arcana/grimoire", json={

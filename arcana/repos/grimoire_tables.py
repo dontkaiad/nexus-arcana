@@ -8,6 +8,7 @@ from sqlalchemy import (
     BigInteger, Boolean, Column, ForeignKey,
     SmallInteger, Table, Text, TIMESTAMP, text,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 
 from arcana.repos.rituals_tables import metadata
 
@@ -33,4 +34,17 @@ grimoire_entries = Table(
     Column("source",      Text),
     Column("user_id", Text),
     Column("created_at", TIMESTAMP(timezone=True), server_default=text("now()")),
+)
+
+# What the actions of the practice wrote, for undo (ADR-0083, migration d9f1b3c5e7a2).
+practice_writes = Table(
+    "practice_writes",
+    metadata,
+    Column("id",         BigInteger, primary_key=True, autoincrement=True),
+    Column("user_id",    Text,       nullable=False),
+    Column("kind",       Text,       nullable=False),
+    Column("row_id",     BigInteger, nullable=False),
+    Column("after",      JSONB,      nullable=False),
+    Column("undone_at",  TIMESTAMP(timezone=True)),
+    Column("created_at", TIMESTAMP(timezone=True), nullable=False, server_default=text("now()")),
 )
