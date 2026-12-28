@@ -20,6 +20,8 @@ import sqlite3
 from datetime import datetime, timedelta
 from typing import Optional
 
+from core.day_streak import accounts_of
+
 logger = logging.getLogger("core.task_streaks")
 
 _DB_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "data")
@@ -106,11 +108,14 @@ def update_task_streak(
 
     con = sqlite3.connect(_DB_PATH)
     try:
-        row = con.execute(
-            "SELECT current_streak, best_streak, last_done_date "
-            "FROM task_streaks WHERE user_id = ? AND task_id = ?",
-            (user_id, task_id),
-        ).fetchone()
+        # the owner may press from two accounts (core.day_streak.accounts_of): the newest row of the thing goes on
+        ids = accounts_of(user_id)
+        rows = con.execute(
+            "SELECT current_streak, best_streak, last_done_date, user_id "
+            f"FROM task_streaks WHERE task_id = ? AND user_id IN ({','.join('?' * len(ids))}) ORDER BY last_done_date DESC",
+            (task_id, *ids),
+        ).fetchall()
+        row = rows[0] if rows else None
 
         if row is None:
             current, best = 1, 1
@@ -125,14 +130,15 @@ def update_task_streak(
             con.commit()
             return {"current": current, "best": best, "is_dup": False}
 
-        cur_curr, cur_best, last_date = row
+        cur_curr, cur_best, last_date, kept_by = row
+        cur_best = max(r[1] or 0 for r in rows)
         if last_date == today_local:
             # Дубль за день — обновляем мета (title/repeat могли поменяться),
             # но счётчики не трогаем.
             con.execute(
                 "UPDATE task_streaks SET task_title = ?, repeat_kind = ?, interval_days = ? "
                 "WHERE user_id = ? AND task_id = ?",
-                (task_title, repeat_kind, interval_days, user_id, task_id),
+                (task_title, repeat_kind, interval_days, kept_by, task_id),
             )
             con.commit()
             return None
@@ -143,9 +149,11 @@ def update_task_streak(
             new_current = 1
         new_best = max(cur_best or 0, new_current)
         con.execute(
-            "UPDATE task_streaks SET task_title = ?, repeat_kind = ?, interval_days = ?, "
-            "current_streak = ?, best_streak = ?, last_done_date = ? "
-            "WHERE user_id = ? AND task_id = ?",
+            "INSERT INTO task_streaks (task_title, repeat_kind, interval_days, current_streak, best_streak, last_done_date, "
+            "user_id, task_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?) "
+            "ON CONFLICT (user_id, task_id) DO UPDATE SET task_title = excluded.task_title, repeat_kind = excluded.repeat_kind, "
+            "interval_days = excluded.interval_days, current_streak = excluded.current_streak, "
+            "best_streak = excluded.best_streak, last_done_date = excluded.last_done_date",
             (task_title, repeat_kind, interval_days, new_current, new_best, today_local,
              user_id, task_id),
         )
@@ -161,15 +169,17 @@ def reset_broken_streaks(user_id: int, today_local: str) -> int:
     Возвращает количество сброшенных строк.
     """
     yesterday = _date_minus(today_local, 1)
+    ids = accounts_of(user_id)
+    marks = ",".join("?" * len(ids))
     con = sqlite3.connect(_DB_PATH)
     try:
         rows = con.execute(
-            "SELECT task_id, repeat_kind, current_streak, last_done_date, interval_days "
-            "FROM task_streaks WHERE user_id = ? AND current_streak > 0",
-            (user_id,),
+            "SELECT task_id, repeat_kind, current_streak, last_done_date, interval_days"
+            f", user_id FROM task_streaks WHERE user_id IN ({marks}) AND current_streak > 0",
+            ids,
         ).fetchall()
         reset = 0
-        for task_id, repeat_kind, _curr, last_date, ivl in rows:
+        for task_id, repeat_kind, _curr, last_date, ivl, kept_by in rows:
             ivl = int(ivl or 0)
             if ivl > 1:
                 # «Каждые N дней»: цепочка рвётся, если с последнего выполнения прошло больше N дней.
@@ -184,7 +194,7 @@ def reset_broken_streaks(user_id: int, today_local: str) -> int:
                 con.execute(
                     "UPDATE task_streaks SET current_streak = 0 "
                     "WHERE user_id = ? AND task_id = ?",
-                    (user_id, task_id),
+                    (kept_by, task_id),
                 )
                 reset += 1
         if reset:
@@ -195,29 +205,22 @@ def reset_broken_streaks(user_id: int, today_local: str) -> int:
 
 
 def get_user_task_streaks(user_id: int) -> list[dict]:
-    """Все строки юзера. Сортировка: current desc, then best desc."""
+    """Строки владельца со всех его аккаунтов, одна на задачу (самая свежая). Сортировка: current desc, then best desc."""
+    ids = accounts_of(user_id)
     con = sqlite3.connect(_DB_PATH)
     try:
         rows = con.execute(
-            "SELECT task_id, task_title, repeat_kind, current_streak, "
-            "best_streak, last_done_date "
-            "FROM task_streaks WHERE user_id = ? "
-            "ORDER BY current_streak DESC, best_streak DESC",
-            (user_id,),
+            "SELECT task_id, task_title, repeat_kind, current_streak, best_streak, last_done_date "
+            f"FROM task_streaks WHERE user_id IN ({','.join('?' * len(ids))}) ORDER BY last_done_date",
+            ids,
         ).fetchall()
     finally:
         con.close()
-    return [
-        {
-            "task_id": r[0],
-            "title": r[1] or "",
-            "repeat": r[2] or "",
-            "current": r[3] or 0,
-            "best": r[4] or 0,
-            "last_done_date": r[5],
-        }
-        for r in rows
-    ]
+    one: dict = {}
+    for r in rows:
+        one[r[0]] = {"task_id": r[0], "title": r[1] or "", "repeat": r[2] or "", "current": r[3] or 0,
+                     "best": max(r[4] or 0, one.get(r[0], {}).get("best", 0)), "last_done_date": r[5]}
+    return sorted(one.values(), key=lambda x: (-x["current"], -x["best"]))
 
 
 def snapshot_task_streak(user_id: int, task_id: str) -> dict:

@@ -336,7 +336,7 @@ async def get_day(mode: str = Query("nexus", pattern="^(nexus|arcana)$"), tg_id:
     from core.day_streak import get_streak
 
     day, guesses = await asyncio.gather(_nexus_plan(user_id, today, tz), _guesses(user_id))
-    streak = get_streak(tg_id)
+    streak = get_streak(tg_id, today.isoformat())
     out.update(
         label=_day_label(today), plan=day["plan"], undated=day["undated"], loose=day["loose"], waiting=_overdue_cards(day["overdue"], today + timedelta(days=1)) + guesses,
         streak={"current": streak.get("streak", 0), "today": streak.get("last_activity_date") == today.isoformat()},

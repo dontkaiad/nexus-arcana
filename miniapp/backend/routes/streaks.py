@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import logging
-import sqlite3
 from datetime import date, timedelta
 from typing import Any
 
@@ -44,7 +43,7 @@ async def get_streaks(tg_id: int = Depends(current_user_id)) -> dict[str, Any]:
     except Exception as e:
         logger.warning("reset_broken_streaks failed: %s", e)
 
-    data = get_streak(tg_id)
+    data = get_streak(tg_id, today_date.isoformat())
     rows = get_user_task_streaks(tg_id)
     per_task = [r for r in rows if (r["current"] or 0) > 0 or (r["best"] or 0) > 0]
 
@@ -80,23 +79,9 @@ def _has_activity_on(user_id: int, day: date) -> bool:
     Для wave6 — считаем активными все дни между streak_start_date и
     last_activity_date включительно. Это неточная, но разумная эвристика.
     """
-    from core.day_streak import _DB_PATH
-    try:
-        con = sqlite3.connect(_DB_PATH)
-        try:
-            row = con.execute(
-                "SELECT streak_start_date, last_activity_date FROM streaks WHERE user_id = ?",
-                (user_id,),
-            ).fetchone()
-        finally:
-            con.close()
-    except Exception as e:
-        logger.warning("streak db read failed: %s", e)
-        return False
-
-    if not row:
-        return False
-    start_s, last_s = row
+    from core.day_streak import get_streak
+    data = get_streak(user_id)
+    start_s, last_s = data["streak_start_date"], data["last_activity_date"]
     if not last_s:
         return False
     try:

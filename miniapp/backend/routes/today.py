@@ -432,7 +432,7 @@ async def get_today(tg_id: int = Depends(current_user_id)) -> dict[str, Any]:
     # этих категорий с начала периода). НЕ путать с «Бюджет дня» выше.
     discretionary_free = await _discretionary_free(user_id, today_str, tz_offset)
 
-    streak_data = get_streak(tg_id)
+    streak_data = get_streak(tg_id, today_str)
     rest_available = is_rest_day_available(tg_id)
 
     tip = await _generate_adhd_tip(tg_id, today_str, summaries, user_id)

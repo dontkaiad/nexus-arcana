@@ -131,7 +131,7 @@ async def undo(token: str, tg_id: int) -> None:
             await withdraw_expense(record_id, entry["expense_cycle"])
         if "streak" in entry:
             from core.day_streak import restore_streak
-            restore_streak(tg_id, entry["streak"])
+            restore_streak(tg_id, entry["streak"], record_id)
         if "task_streak" in entry:
             from core.task_streaks import restore_task_streak
             restore_task_streak(tg_id, record_id, entry["task_streak"])

@@ -242,7 +242,7 @@ async def cmd_tasks(msg: Message, user_id: str = "") -> None:
     streak_line = "🔥 Стрик: 0 — начни сегодня!"
     try:
         from core.day_streak import get_streak
-        streak_data = get_streak(uid)
+        streak_data = get_streak(uid, today_str)
         s = streak_data.get("streak", 0) if streak_data else 0
         if s > 0:
             fire = "🔥" * min(s, 5)
