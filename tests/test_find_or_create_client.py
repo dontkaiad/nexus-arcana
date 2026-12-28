@@ -1,5 +1,5 @@
 """tests/test_find_or_create_client.py — закрываем дыру «Клиентский без
-привязки». find_or_create_client + resolve_or_create + reply «🌟».
+привязки». find_or_create_client + reply «🌟».
 """
 from __future__ import annotations
 
@@ -55,7 +55,7 @@ async def test_create_failure_returns_none_gracefully():
     assert created is False
 
 
-# ── resolve_or_create + announce ────────────────────────────────────────────
+# ── the message stubs ─────────────────────────────────────────────────────
 
 def _msg(uid: int = 7) -> MagicMock:
     m = MagicMock()
@@ -66,37 +66,6 @@ def _msg(uid: int = 7) -> MagicMock:
     answered.chat.id = 100
     m.answer = AsyncMock(return_value=answered)
     return m
-
-
-@pytest.mark.asyncio
-async def test_resolve_or_create_announces_when_created():
-    from core import client_resolve as cr
-    msg = _msg()
-    save_mock = AsyncMock()
-    with patch.object(cr, "find_or_create_client",
-                      AsyncMock(return_value=("c-new", True))), \
-         patch.object(cr, "save_message_page", save_mock):
-        cid = await cr.resolve_or_create(msg, "Нюша", user_id="u")
-    assert cid == "c-new"
-    msg.answer.assert_awaited_once()
-    sent = msg.answer.await_args.args[0]
-    assert "🆕 Создала клиента" in sent
-    assert "Нюша" in sent
-    assert "🤝 Платный" in sent
-    save_mock.assert_awaited_once()
-    assert save_mock.await_args.kwargs["page_type"] == "client"
-
-
-@pytest.mark.asyncio
-async def test_resolve_or_create_silent_when_found():
-    from core import client_resolve as cr
-    msg = _msg()
-    with patch.object(cr, "find_or_create_client",
-                      AsyncMock(return_value=("c-old", False))), \
-         patch.object(cr, "save_message_page", AsyncMock()):
-        cid = await cr.resolve_or_create(msg, "Нюша", user_id="u")
-    assert cid == "c-old"
-    msg.answer.assert_not_called()
 
 
 # ── Reply «🌟» обновляет тип уже созданного клиента ─────────────────────────
@@ -147,31 +116,6 @@ async def test_apply_updates_client_type_free_sets_type_code():
     assert m.await_args.kwargs["type_code"] == "free"
 
 
-# ── Дыра в session больше не сирота ─────────────────────────────────────────
-
-@pytest.mark.asyncio
-async def test_session_with_unknown_client_now_creates_relation():
-    """До фикса: client_name=«Лена», client_find=None → session_type=Клиентский,
-    но 👥 Клиенты пуст. После: создаётся клиент + relation проставляется."""
-    from arcana.handlers import sessions as sess
-
-    # Симулируем единственное место — find_or_create_client возвращает new id
-    msg = _msg()
-    msg.bot = MagicMock()
-
-    # parse_session возвращает client_name «Лена» без карт триплета — попадёт
-    # на ветку single-flow, дёрнет resolve_or_create.
-    parsed = {"client_name": "Лена", "cards": "", "bottom_card": ""}
-
-    import core.client_resolve as cr
-    with patch.object(cr, "find_or_create_client",
-                      AsyncMock(return_value=("c-lena", True))), \
-         patch.object(cr, "save_message_page", AsyncMock()):
-        cid = await cr.resolve_or_create(msg, "Лена", user_id="u")
-
-    assert cid == "c-lena", "клиент должен создаться, не оставаться сиротой"
-
-
 # ── is_valid_client_name + гард от LLM-рефузала ─────────────────────────────
 
 def test_refusal_phrase_rejected():
@@ -194,28 +138,3 @@ def test_short_name_valid():
 def test_two_word_name_valid():
     from core.client_resolve import is_valid_client_name
     assert is_valid_client_name("Анна Петрова") is True
-
-
-@pytest.mark.asyncio
-async def test_resolve_returns_none_for_refusal_without_db_call():
-    """Рефузал LLM → resolve_or_create возвращает None, find_or_create НЕ вызывается."""
-    from core import client_resolve as cr
-    msg = _msg()
-    foc = AsyncMock(return_value=("c-x", True))
-    with patch.object(cr, "find_or_create_client", foc):
-        result = await cr.resolve_or_create(msg, "не могу извлечь имя", user_id="u")
-    assert result is None
-    foc.assert_not_awaited()
-
-
-@pytest.mark.asyncio
-async def test_resolve_proceeds_for_valid_name():
-    """Валидное имя → find_or_create_client вызывается нормально."""
-    from core import client_resolve as cr
-    msg = _msg()
-    foc = AsyncMock(return_value=("c-olia", False))
-    with patch.object(cr, "find_or_create_client", foc), \
-         patch.object(cr, "save_message_page", AsyncMock()):
-        result = await cr.resolve_or_create(msg, "уля", user_id="u")
-    assert result == "c-olia"
-    foc.assert_awaited_once()

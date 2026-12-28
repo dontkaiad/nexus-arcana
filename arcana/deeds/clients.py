@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import asyncio
+import re
+from difflib import SequenceMatcher
 from typing import Any, Optional, Tuple
 
 from arcana.repos import pg_practice_journal as journal
@@ -19,6 +21,33 @@ async def find(user_id: str, name: str) -> Optional[Client]:
 
 async def get(user_id: str, client_id: str) -> Optional[Client]:
     return await _repo.find_by_id(client_id, user_id=user_id) if user_id else None
+
+
+def _words(name: str) -> list:
+    return name.lower().replace("ё", "е").split()
+
+
+def _stem(word: str) -> str:
+    """«Пете» and «Петя» are one name: the Russian ending is cut off."""
+    return re.sub(r"[аеиоуыэюяйь]+$", "", word) if len(word) > 2 else word
+
+
+async def similar(user_id: str, name: str, limit: int = 2) -> list:
+    """Cards whose name is close to one that has no card: offered before a new card is made."""
+    want = _words(name or "")
+    if not user_id or not want:
+        return []
+    scored = []
+    for card in await _repo.list_all(user_id):
+        have = _words(card.name or "")
+        if not have or card.type_code == "self":
+            continue
+        score = SequenceMatcher(None, " ".join(want), " ".join(have)).ratio()
+        if _stem(want[0]) == _stem(have[0]):
+            score = max(score, 0.9)
+        if score >= 0.75:
+            scored.append((score, card))
+    return [card for _, card in sorted(scored, key=lambda x: -x[0])[:limit]]
 
 
 async def create(user_id: str, *, name: str, contact: str = "", request: str = "",

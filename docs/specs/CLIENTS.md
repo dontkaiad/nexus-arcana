@@ -77,11 +77,11 @@ sync SQLAlchemy). Notion-style type/status labels are mapped to codes via
   `name ILIKE name` (case-insensitive exact) and **returns the existing id if
   found**, else inserts (default `type='paid'`, `status='active'`). This
   guard exists to prevent duplicate clients.
-- **resolve-or-create** — `core/client_resolve.py:resolve_or_create` wraps
-  `core.client_resolve.find_or_create_client(name)`: `find(name)` → existing
-  `(id, False)` else `create` → `(str(pg_id), True)` and announces
-  "🆕 Создала клиента …". The returned `str(pg_id)` is used as `client_id`
-  across sessions/rituals/works.
+- **ask before create** — a reading, ritual, work or reply that names a client goes to
+  `arcana/handlers/new_client.py:known_or_ask`: `find(name)` → that id; else «Завести клиента?» with a similar name
+  first (`arcana/deeds/clients.py:similar`), paid, free, «Это мне», cancel. The parsed record waits in
+  `arcana/pending_new_client.py` with no expiry and is written after the answer. `find_or_create_client`
+  (`core/client_resolve.py`) is left only for the client photo, where the owner names the client herself.
 - **update profile** — `update_profile(...)` sets contact/request/notes/
   birthday/photo_url/object_photos and optionally type. `get_object_photos`
   reads the raw `object_photos` text.
@@ -154,8 +154,8 @@ Reads/writes are pure SQL.
 - `arcana/repos/clients_tables.py` — SQLAlchemy Core mirror
 - `arcana/repos/pg_clients_repo.py` — `PgClientsRepo`, find/create dedup guard, profile
 - `arcana/repos/clients_repo.py` — seam + `Client` object
-- `core/client_resolve.py` — `resolve_or_create` + announce;
-  `resolve_self_client` (creates 🌟 Self on first use, #154)
+- `arcana/handlers/new_client.py` — the question about a new name;
+- `core/client_resolve.py` — `resolve_self_client` (creates 🌟 Self on first use, #154)
 - `arcana/handlers/intent_resolve.py` — `is_self_marked`,
   `ask_ritual_self_or_client` / `_resolve_dialog_kb` (self/client dialog, #154 stage 4)
 - `arcana/repos/pg_works_repo.py` — `list_by_client` (all statuses, #154 C4)

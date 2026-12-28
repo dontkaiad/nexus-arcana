@@ -11,6 +11,7 @@ from arcana.handlers.base import router
 from arcana.handlers.memory import router as memory_router
 from arcana.handlers.lists import router as lists_router
 from arcana.handlers.sessions import router as sessions_router
+from arcana.handlers.new_client import router as new_client_router
 from arcana.handlers.grimoire import router as grimoire_router
 from arcana.handlers.delete import router as delete_router
 from arcana.handlers.clients import router as clients_router
@@ -60,6 +61,7 @@ def create_dp_and_bot():
     dp.callback_query.middleware(WhitelistMiddleware(require_feature="arcana"))
     dp.message.middleware(LlmNoticeMiddleware())
     dp.include_router(sessions_router)   # callbacks раскладов — ПЕРВЫМ
+    dp.include_router(new_client_router)  # ncl:* «Завести клиента?»
     dp.include_router(payment_router)    # pay_*/barter_* callbacks
     dp.include_router(intent_resolve_router)  # intent_planned/intent_done callbacks
     dp.include_router(work_kb_router)          # legacy (заглушка)

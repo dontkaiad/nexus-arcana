@@ -54,6 +54,7 @@ agent: no router rule is added.
 | Words asked about («в гримуар») | `pending_kv` `asked_about`, 1 day | the place |
 | «Бытовая задача?» | `pending_kv` `nexus_redirect:<slug>`, 1 day | practice or Nexus |
 | «Практика или общая?», «запланировать или сделала?», «уточнение или новое?», «себе или клиенту?», the client's name | `pending_tarot` (`*_pending`, `awaiting_ritual_client_name`) | a button or a name |
+| «Завести клиента?» (a name with no card) | `arcana/pending_new_client`, no expiry | a button |
 | Ritual needs a detail | `pending_tarot` `awaiting_ritual_clarification` | text |
 | Reading: which client, whose it is, a card to correct | `pending_tarot` | a button or text |
 | Payment sums and barter | `pending_tarot` `awaiting_payment_amount`, `awaiting_debt_amount`, `awaiting_barter_*` | a sum or words |

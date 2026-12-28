@@ -1,22 +1,11 @@
-"""core/client_resolve.py — общий хелпер для всех handler'ов Аркана.
+"""core/client_resolve.py: find a client by name, the self card, the check that a word is a name.
 
-Объединяет find_or_create_client + announce-сообщение «🆕 Создала клиента»
-с reply-mapping (чтобы Кай могла ответить «🌟»/«бесплатный» и сменить
-тип уже созданного клиента через стандартный reply_update flow).
-
-Используется в:
-- arcana/handlers/sessions.py (single + multi flow)
-- arcana/handlers/rituals.py
-- arcana/handlers/work_preview.py
+A reading, a ritual or a work never creates a card from here: arcana/handlers/new_client.py asks first.
 """
 from __future__ import annotations
 
 import logging
 from typing import Optional
-
-from aiogram.types import Message
-
-from core.message_pages import save_message_page
 
 logger = logging.getLogger("core.client_resolve")
 
@@ -141,12 +130,6 @@ async def client_get_type(client_pg_id: str) -> Optional[str]:
         logger.warning("client_get_type failed for pg_id=%r: %s", client_pg_id, e)
         return None
 
-_CTYPE_LABEL = {
-    "🤝 Платный": "🤝 Платный",
-    "🎁 Бесплатный": "🎁 Бесплатный",
-    "🌟 Self": "🌟 Self",
-}
-
 # Подстроки (lower), сигнализирующие о рефузале LLM вместо реального имени.
 REFUSAL_MARKERS = [
     "не могу", "не имею", "извлеч", "доступ", "предостав",
@@ -183,50 +166,3 @@ def is_valid_client_name(name: str) -> bool:
         if marker in lower:
             return False
     return True
-
-
-async def resolve_or_create(
-    message: Message,
-    name: str,
-    *,
-    user_id: str = "",
-    default_type: str = "🤝 Платный",
-    announce: bool = True,
-) -> Optional[str]:
-    """Находит клиента по имени; если нет — создаёт + анонсирует Кай.
-
-    Возвращает client_id или None при ошибке создания (caller должен решить
-    что делать — обычно «не падать, продолжить как is_personal=False
-    с client_id=None»).
-
-    announce=True (default): шлёт «🆕 Создала клиента {name} (🤝 Платный) ·
-    реплай чтобы сменить тип» и регистрирует mapping для reply_update.
-    """
-    if not name:
-        return None
-    if not is_valid_client_name(name):
-        logger.warning("invalid client name rejected: %r", name)
-        return None
-    cid, created = await find_or_create_client(
-        name, user_id=user_id, default_type=default_type,
-    )
-    if not cid:
-        return None
-    if created and announce:
-        label = _CTYPE_LABEL.get(default_type, default_type)
-        try:
-            sent = await message.answer(
-                f"🆕 Создала клиента <b>{name}</b> ({label})\n"
-                "<i>↩️ Реплай: «🌟», «🎁», «бесплатный» — сменить тип</i>",
-                parse_mode="HTML",
-            )
-            await save_message_page(
-                chat_id=sent.chat.id,
-                message_id=sent.message_id,
-                page_id=cid,
-                page_type="client",
-                bot="arcana",
-            )
-        except Exception as e:
-            logger.warning("announce new client failed: %s", e)
-    return cid

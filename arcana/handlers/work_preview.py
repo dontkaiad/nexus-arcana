@@ -477,6 +477,16 @@ async def _save_partial_pending(
     )
 
 
+async def show_preview(message: Message, data: dict) -> None:
+    """Show the preview of a parsed work and keep it until «Сохранить»."""
+    uid = message.from_user.id
+    slug = _make_slug(uid)
+    msg = await message.answer(_format_preview(data), parse_mode="HTML", reply_markup=_kb(slug))
+    data["msg_id"] = msg.message_id
+    data["chat_id"] = msg.chat.id
+    _pending_set(uid, slug, data)
+
+
 # ── Главные хендлеры ──────────────────────────────────────────────────────────
 
 async def handle_add_work_preview(
@@ -520,29 +530,20 @@ async def handle_add_work_preview(
             await _save_partial_pending(message, text, user_id, parsed=data)
             return
 
-        # Резолвим клиента: find_or_create. Если клиента нет в БД — создаём
-        # как 🤝 Платный + анонсируем «🆕 Создала клиента ...».
+        # A name with no card: ask first, the parsed work waits (ADR-0083). A word that is no name is left out.
         client_id = None
         if data.get("client_name"):
-            try:
-                from core.client_resolve import resolve_or_create
-                client_id = await resolve_or_create(
-                    message, data["client_name"],
-                    user_id=user_id,
+            from core.client_resolve import is_valid_client_name
+            if is_valid_client_name(data["client_name"]):
+                from arcana.handlers.new_client import known_or_ask
+                client_id = await known_or_ask(
+                    message, data["client_name"], user_id=user_id, kind="work", payload={"data": data},
                 )
-            except Exception as e:
-                logger.warning("resolve_or_create failed: %s", e)
+                if not client_id:
+                    return
         data["client_id"] = client_id
         data["user_id"] = user_id
-
-        slug = _make_slug(uid)
-        text_content = _format_preview(data)
-        msg = await message.answer(
-            text_content, parse_mode="HTML", reply_markup=_kb(slug)
-        )
-        data["msg_id"] = msg.message_id
-        data["chat_id"] = msg.chat.id
-        _pending_set(uid, slug, data)
+        await show_preview(message, data)
 
     except Exception as e:
         trace = tb.format_exc()
