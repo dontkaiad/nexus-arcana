@@ -231,6 +231,7 @@ async def booking_feed(token: str) -> Response:
 async def nexus_tasks_feed(token: str) -> Response:
     """Tasks-only feed for Apple Calendar notifications. The URL is a secret: nothing here logs it, and the
     access-log filter in `miniapp/backend/server.py` blanks it in uvicorn's line."""
+    from core import desk_push
     from core.booking.tasks_feed import tasks_feed_events
     from core.location import get_user_tz
     from miniapp.backend.routes.tasks import hidden_from_mcp
@@ -238,7 +239,8 @@ async def nexus_tasks_feed(token: str) -> Response:
     if not owner:
         raise HTTPException(status_code=404, detail="not found")
     uid, tg_id = owner
-    events = await tasks_feed_events(uid, await get_user_tz(tg_id), hide_category=hidden_from_mcp)
+    events = await tasks_feed_events(uid, await get_user_tz(tg_id), hide_category=hidden_from_mcp,
+                                     alarms=not desk_push.is_on(uid))
     return Response(
         content=build_ics(events, cal_name="Nexus — задачи"),
         media_type="text/calendar; charset=utf-8",

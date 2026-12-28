@@ -253,6 +253,12 @@ class ReminderAdapter:
     async def after_sent(self, item_id: str, first_message: Any, title: str) -> None:
         """Хук после успешной отправки (Nexus: запомнить message_id для reply)."""
 
+    #: rings on the owner's computer first (web push, ADR-0082); needs the web app in the same process
+    on_desk = False
+
+    async def forget_fired(self, item_id: str) -> None:
+        """A deadline rang on the computer: there is no message yet for `after_sent` to tidy up after."""
+
     async def clear_reminder(self, item_id: str) -> None:
         """Обнулить reminder в PG (одноразовое напоминание отработало)."""
 
@@ -452,7 +458,8 @@ class ReminderScheduler:
                 logger.error("send_reminder: all targets failed for %s", page_id)
                 return
             try:
-                await ad.after_sent(page_id, first, title)
+                if first is not follow_up.HELD:
+                    await ad.after_sent(page_id, first, title)
             except Exception as e:
                 logger.warning("send_reminder: after_sent failed: %s", e)
             # Одноразовое напоминание отработало — обнуляем колонку, иначе при
@@ -533,7 +540,8 @@ class ReminderScheduler:
                 logger.error("check_deadline: all targets failed for %s", page_id)
                 return
             try:
-                await ad.after_sent(page_id, first, title)
+                if first is not follow_up.HELD:
+                    await ad.after_sent(page_id, first, title)
             except Exception as e:
                 logger.warning("check_deadline: after_sent failed: %s", e)
 
@@ -657,7 +665,8 @@ class ReminderScheduler:
                     if first is None:
                         logger.error("restore pass2: all targets failed for missed '%s'", item.title)
                         continue
-                    await ad.after_sent(item.id, first, item.title)
+                    if first is not follow_up.HELD:
+                        await ad.after_sent(item.id, first, item.title)
                     await ad.clear_reminder(item.id)
                     logger.info("restore pass2: sent missed %s (was at %s)", item.id, item.reminder_wall)
                     n += 1
@@ -690,7 +699,7 @@ class ReminderScheduler:
                     self, item_id=item.id, title=item.title, anchor=new_reminder, deadline=False,
                     targets=tgids, tz_offset=tz, recurring=True,
                 )
-                if first is not None:
+                if first is not None and first is not follow_up.HELD:
                     await ad.after_sent(item.id, first, item.title)
                 logger.info("restore pass2: rescheduled '%s' repeat=%s next=%s",
                             item.title, repeat, new_reminder)

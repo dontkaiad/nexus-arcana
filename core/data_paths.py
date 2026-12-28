@@ -71,6 +71,7 @@ PERSISTENT_DBS = {
     "pending_lists.db": ("core.list_manager", "_PENDING_DB", "shared"),
     "spell_whitelist.db": ("core.preprocess", "_WHITELIST_DB", "shared"),
     "session_cache.db": ("core.session_cache", "_DB_PATH", "arcana"),
+    "desk_push.db": ("core.desk_push", "DB_PATH", "nexus"),
     "pending_tasks.db": ("nexus.handlers.tasks", "_PENDING_DB", "nexus"),
     "pending_note_edit.db": ("nexus.pending_note_edit", "DB_PATH", "nexus"),
     "pending_clients.db": ("arcana.pending_clients", "DB_PATH", "arcana"),

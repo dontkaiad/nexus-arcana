@@ -17,6 +17,8 @@ EVENING_HOUR = 19
 QUIET_FROM = 22         # с этого часа бот сам не звонит и подводит итог дня
 QUIET_TILL = 9
 MOVES_BEFORE_QUESTION = 3
+DESK_SHOWN_SEC = 45     # the computer has not confirmed that the notification is on the screen (asleep, closed)
+DESK_ANSWER_SEC = 300   # shown, but she did nothing with it: she is probably not at the computer
 
 _MEETING_RE = re.compile(r"\b(встреч\w*|созвон\w*|звонок|собеседовани\w*|интервью|приём|прием|консультаци\w*)\b", re.IGNORECASE)
 
