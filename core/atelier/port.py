@@ -115,6 +115,11 @@ class AtelierGateway:
         """A recognised thing with its photo → (item {id, name}, photo stored)."""
         raise NotImplementedError
 
+    def add_care(self, user_id: str, name: str, *, have: bool, note: str = "", price: Optional[float] = None,
+                 priority: Optional[int] = None, expires_on: str = "") -> int:
+        """A thing of care: hers (`have`) or a wish (priority 1–3, planned price). The id for `undo_write`."""
+        raise NotImplementedError
+
     def writes(self, user_id: str, before_id: Optional[int], limit: int) -> Dict[str, Any]:
         """What assistants changed in the wardrobe, newest first: {writes, next} (#495)."""
         ...
