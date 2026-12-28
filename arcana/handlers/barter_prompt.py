@@ -242,7 +242,7 @@ async def handle_reply_text(message: Message, text: str, user_id: str = "") -> b
         group_name = (obj.name or "").strip() if obj else ""
     else:
         from arcana.repos.pg_sessions_repo import PgSessionsRepo as _PS
-        obj = await _PS().find_by_id(page_id)
+        obj = await _PS().find_by_id(page_id, user_id)
         group_name = (obj.question or "").strip() if obj else ""
     if not group_name:
         return False

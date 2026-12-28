@@ -46,3 +46,19 @@ async def test_the_owner_changes_their_own_row():
     await repo.update_summary(sid, "саммари", MARK)
     assert (await repo.find_by_id(sid, MARK)).question == "Тучка"
     assert await repo.archive(sid, MARK) is True
+
+
+async def test_a_barter_reply_on_a_reading_looks_it_up_as_the_owner():
+    """A reply under a reading card finds the reading by number, with the owner (review of #734)."""
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock, MagicMock, patch
+    from arcana.handlers import barter_prompt
+
+    msg = MagicMock()
+    msg.reply_to_message.from_user.is_bot = True
+    find = patch.object(PgSessionsRepo, "find_by_id", autospec=True, return_value=SimpleNamespace(question="Пончик"))
+    with patch("core.message_pages.get_message_page", AsyncMock(return_value={"page_id": "7", "page_type": "session", "bot": "arcana"})), \
+         find as found, patch.object(barter_prompt, "_list_barter_for_group", AsyncMock(return_value=[])) as items:
+        await barter_prompt.handle_reply_text(msg, "отдала свечи", user_id=MARK)
+    assert found.await_args.args[1:] == ("7", MARK)
+    items.assert_awaited_once_with("Пончик", MARK)
