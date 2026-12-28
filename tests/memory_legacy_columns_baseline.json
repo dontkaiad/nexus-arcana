@@ -527,17 +527,14 @@
  "nexus/handlers/tasks.py": {
   "category": 4
  },
- "nexus/handlers/tasks_done.py": {
-  "category": 6
- },
  "nexus/nexus_bot.py": {
-  "category": 21
+  "category": 20
  },
  "nexus/repos/notes_tables.py": {
   "is_archived": 1
  },
  "nexus/repos/pg_notes_repo.py": {
-  "is_archived": 14
+  "is_archived": 16
  },
  "scripts/assign_memory_subjects.py": {
   "category": 12,

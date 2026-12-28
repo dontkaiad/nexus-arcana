@@ -20,7 +20,8 @@ from core import pending_kv as _pkv
 from core.atelier import AtelierRejected, AtelierUnavailable, gateway, recognize
 from core.atelier.vocab import ITEM_TYPES, UNDO_WORDS
 from core.error_log import log_error
-from core.utils import cancel_button, react
+from core.utils import cancel_button
+from nexus.handlers.utils import react
 
 logger = logging.getLogger("nexus.atelier_photo")
 

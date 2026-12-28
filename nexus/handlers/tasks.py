@@ -297,6 +297,7 @@ from nexus.handlers.tasks_reminders import (  # noqa: E402,F401
     _get_user_tz,
     _human_date_to_iso,
     _now,
+    named_reminder,
     _say,
     _schedule_deadline_check,
     _schedule_reminder,
@@ -600,7 +601,7 @@ def done_text(res: deeds.Done, title: str = "") -> str:
     if res.outcome == deeds.CLOSED:
         return "Это дело отменено — не отмечаю."
     if res.outcome == deeds.NOT_FOUND:
-        return "⚠️ Не нашла эту задачу."
+        return "Не нашёл это дело. Открой /tasks."
     if res.outcome == deeds.FAILED:
         return "⚠️ Ошибка обновления задачи."
     if res.recurring:
@@ -696,7 +697,7 @@ def moved_lines(res: deeds.moving.Moved) -> list:
     """Что перенос сделал сверх названного: напоминание и встреча."""
     lines = []
     if res.reminder_dropped:
-        lines.append("🔕 Напоминание сняла (уже в прошлом)")
+        lines.append("🔕 Напоминание снял (уже в прошлом)")
     elif res.reminder_changed and res.deadline_changed and res.reminder:
         lines.append(f"🔔 → {res.reminder.replace('T', ' ')}")
     if res.meeting_moved:
@@ -734,7 +735,7 @@ def move_refusal(res: deeds.moving.Moved) -> str:
     if res.outcome == deeds.moving.PAST_REMINDER:
         return "⏰ Это время уже прошло. Напиши будущее."
     if res.outcome == deeds.NOT_FOUND:
-        return "❓ Не нашла эту задачу."
+        return "Не нашёл это дело. Открой /tasks."
     if res.outcome == deeds.CLOSED:
         return "❓ Задача отменена, переносить нечего."
     return "⚠️ Не получилось перенести."
@@ -757,14 +758,9 @@ from nexus.handlers.tasks_create import (  # noqa: E402,F401
     _REMIND_WORDS,
     _WHEN_KW_DL_RE,
     _WHEN_KW_REM_RE,
-    _handle_awaiting_reminder_time,
-    _handle_combined_clarification,
-    _handle_task_refinement,
     _has_remind_word,
     _override_when_from_text,
     _patch_when,
-    _show_task_confirm,
-    handle_task_clarification,
     handle_task_parsed,
 )
 
@@ -780,25 +776,17 @@ from nexus.handlers.tasks_buttons import (  # noqa: E402,F401
     _is_cancel_intent,
     _is_future_dt,
     _notify_friend_via_zarya,
+    task_edit,
+    task_noremind,
+    task_undo,
     _postpone_reminder,
     handle_reminder_reply_done,
     handle_reminder_reply_reschedule,
     handle_reschedule_reminder,
     maybe_handle_reschedule_pending,
-    task_cancel,
     task_complete,
-    task_deadline_choice,
-    task_edit,
     task_failed,
-    task_noremind,
-    task_ok_cb,
-    task_personal,
-    task_practice,
-    task_refine_no,
-    task_refine_yes,
     task_reschedule,
-    task_save,
-    task_undo,
     task_wip,
 )
 
@@ -806,6 +794,7 @@ from nexus.handlers.tasks_buttons import (  # noqa: E402,F401
 # ── Save task ──────────────────────────────────────────────────────────────────
 
 from nexus.handlers.tasks_done import (  # noqa: E402,F401
+    task_card,
     _do_save_task,
     _hint_words,
     _task_score,

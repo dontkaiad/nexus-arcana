@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import logging
 import re
+from html import escape
 
 from aiogram import F, Router
 from aiogram.types import CallbackQuery
@@ -26,6 +27,23 @@ logger = logging.getLogger("core.subtasks_handler")
 _PG_ID_RE = re.compile(r'^\d+$')
 
 
+async def _own_record(rel_type: str, record_id: str, user_id: str):
+    """Дело или работа по id, только своя. Без владельца, чужая или пропавшая — None."""
+    if not user_id:
+        return None
+    try:
+        if rel_type == "work":
+            from arcana.repos.pg_works_repo import PgWorksRepo
+            record = await PgWorksRepo().find_by_id(record_id)
+        else:
+            from core.repos.pg_tasks_repo import PgTasksRepo
+            record = await PgTasksRepo().retrieve_page(record_id)
+    except Exception as e:  # noqa: BLE001 — a press is never silent
+        logger.error("task_subtask: read failed rel=%s (%s)", rel_type, type(e).__name__)
+        return None
+    return record if record is not None and record.user_id == user_id else None
+
+
 async def task_subtask_cb(call: CallbackQuery) -> None:
     from core.list_manager import pending_set as list_pending_set
     from core.user_manager import get_user_id
@@ -33,13 +51,6 @@ async def task_subtask_cb(call: CallbackQuery) -> None:
     parts = call.data.split("_", 3)
     rel_type = parts[2] if len(parts) > 2 else "task"
     raw_id = parts[3] if len(parts) > 3 else ""
-
-    task_name = "Подзадачи"
-    if call.message and call.message.text:
-        for line in call.message.text.split("\n"):
-            if line.startswith("📌"):
-                task_name = line.replace("📌", "").strip()
-                break
 
     # Resolve the parent id for the relation.
     # Buttons store the PG BigInteger id directly. Legacy truncated Notion
@@ -55,14 +66,14 @@ async def task_subtask_cb(call: CallbackQuery) -> None:
             raw_id, rel_type,
         )
 
-    if not task_id:
-        await call.message.answer(
-            "⚠️ Не удалось найти задачу для привязки подзадач. Попробуй ещё раз."
-        )
+    user_id = await get_user_id(call.from_user.id) or ""
+    record = await _own_record(rel_type, task_id, user_id) if task_id else None
+    if record is None:
+        await call.message.answer("Не нашла эту работу. Открой /works." if rel_type == "work"
+                                  else "Не нашёл это дело. Открой /tasks.")
         await call.answer()
         return
-
-    user_id = await get_user_id(call.from_user.id) or ""
+    task_name = record.title or "Подзадачи"
     bot_name = "arcana" if rel_type == "work" else "nexus"
     list_pending_set(call.from_user.id, {
         "action": "subtask_items",
@@ -78,7 +89,7 @@ async def task_subtask_cb(call: CallbackQuery) -> None:
     except Exception:
         pass
     await call.message.answer(
-        f"📋 Разбиваю «{task_name}» на подзадачи\n"
+        f"📋 Разбиваю «{escape(task_name[:200], quote=False)}» на подзадачи\n"
         f"Напиши пункты (каждый с новой строки или через запятую):",
         parse_mode="HTML",
     )

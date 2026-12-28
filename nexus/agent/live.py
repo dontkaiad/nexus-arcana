@@ -256,7 +256,8 @@ def _no_model(result: Dict[str, Any]) -> bool:
     return str(result.get("status", "")).startswith("unavailable")
 
 
-async def _finish(msg, user_id: str, thought, ctx: act.Ctx, result: Dict[str, Any], held: List[tuple]) -> None:
+async def _finish(msg, user_id: str, thought, ctx: act.Ctx, result: Dict[str, Any], held: List[tuple],
+                  in_place: int = 0) -> None:
     """`held` empty: a thought kept from before is being sorted, and nothing goes the old way for it."""
     if _no_model(result) and not await agent_repo.written(user_id, thought.id) and not reads_task_by_code(thought.text):
         # the old way needs the same model: the words wait and she is asked later (ADR-0075, section 8)
@@ -302,7 +303,7 @@ async def _finish(msg, user_id: str, thought, ctx: act.Ctx, result: Dict[str, An
         else:
             lines.append(await act.do(ctx, a["tool"], args))
     await _send(msg, user_id, thought, [line for line in lines if line], question=question, result=result,
-                answered=answered)
+                answered=answered, in_place=in_place)
     if held:
         await _offer(msg, user_id)
 
@@ -362,7 +363,7 @@ def _button(label: str, *data: Any) -> InlineKeyboardButton:
 
 
 def _record_row(thought_id: int) -> list:
-    return [_button("↩️ Вернуть", "u", thought_id), _button("Не туда", "w", thought_id)]
+    return [_button("↩️ Вернуть", "u", thought_id), _button("✏️ Изменить", "e", thought_id)]
 
 
 async def _record_keyboard(user_id: str, thought_id: int) -> Optional[InlineKeyboardMarkup]:
@@ -372,14 +373,25 @@ async def _record_keyboard(user_id: str, thought_id: int) -> Optional[InlineKeyb
     return InlineKeyboardMarkup(inline_keyboard=[_record_row(thought_id)])
 
 
+async def _say(msg, text: str, markup, in_place: int):
+    """The reply to an answered question takes the place of the question (#693); a new message only when it cannot."""
+    if in_place:
+        try:
+            question = msg.model_copy(update={"message_id": in_place})
+            return await question.edit_text(text, reply_markup=markup)
+        except Exception as e:  # noqa: BLE001 — an old or deleted message cannot be edited
+            logger.warning("agent edit in place failed (%s)", type(e).__name__)
+    return await msg.answer(text, reply_markup=markup)
+
+
 async def _send(msg, user_id: str, thought, lines: List[str], *, question=None, result: Optional[dict] = None,
-                answered: bool = False) -> None:
+                answered: bool = False, in_place: int = 0) -> None:
     """One reply, made of what was really written; the reaction comes after the write."""
     from nexus.handlers.utils import react
     wrote = bool(await agent_repo.written(user_id, thought.id))
     failed = any(act.FAILED_MARK in line for line in lines)
     rows = []
-    text = "\n".join(lines)[:REPLY_MAX]
+    text = "\n\n".join(filter(None, lines))[:REPLY_MAX]
     stored = dict(result or {"mode": "live"})
     if question:
         ask, options = question
@@ -388,8 +400,8 @@ async def _send(msg, user_id: str, thought, lines: List[str], *, question=None, 
         stored.update(question=ask, options=options)
     if wrote:
         rows.append(_record_row(thought.id))
-    sent = await msg.answer(text or "Не понял, куда это. Слова сохранил, лежат в «Не разобрано».",
-                            reply_markup=InlineKeyboardMarkup(inline_keyboard=rows) if rows else None)
+    sent = await _say(msg, text or "Не понял, куда это. Слова сохранил, лежат в «Не разобрано».",
+                      InlineKeyboardMarkup(inline_keyboard=rows) if rows else None, in_place)
     if question:
         stored["question_message"] = getattr(sent, "message_id", 0)
     state = "asked" if question else "placed" if lines and not failed else "unsorted"
@@ -429,7 +441,8 @@ async def answer(msg, user_id: str, thought_id: int, choice: str) -> None:
         await agent_repo.add_rule(user_id, f"{what} → {_short(choice, 40)}")
     if (thought.result or {}).get("closed_link") and choice in LINK_ANSWERS:
         if LINK_ANSWERS[choice]:
-            await place(msg, user_id, thought_id, LINK_ANSWERS[choice], rule=False)
+            await place(msg, user_id, thought_id, LINK_ANSWERS[choice], rule=False,
+                        in_place=(thought.result or {}).get("question_message") or 0)
         else:
             await agent_repo.move(user_id, thought_id, "placed", frm=("unsorted",), result={"mode": "live"})
             await msg.answer("Оставил заметкой.", reply_markup=await _record_keyboard(user_id, thought_id))
@@ -452,7 +465,8 @@ async def answer(msg, user_id: str, thought_id: int, choice: str) -> None:
     thought.text = original
     # a repeat or «напомни за» said in the answer goes to the old way together with the words
     again = f"{original} {choice}" if _OLD_ONLY_TASK.search(choice) else original
-    await _finish(msg, user_id, thought, ctx, result, [(msg, again, user_id)])
+    await _finish(msg, user_id, thought, ctx, result, [(msg, again, user_id)],
+                  in_place=(thought.result or {}).get("question_message") or 0)
 
 
 def not_all_back(done: List[str], stayed: List[str]) -> str:
@@ -462,7 +476,7 @@ def not_all_back(done: List[str], stayed: List[str]) -> str:
     return escape(f"{head}Не всё вернулось:\n" + "\n".join(stayed))
 
 
-async def place(msg, user_id: str, thought_id: int, code: str, *, rule: bool = True) -> None:
+async def place(msg, user_id: str, thought_id: int, code: str, *, rule: bool = True, in_place: int = 0) -> None:
     """«Не туда»: what was written is taken back and the words go where she said, by code, without a model."""
     label = PLACES[code][0]
     done, stayed = await act.undo(user_id, thought_id)
@@ -496,7 +510,7 @@ async def place(msg, user_id: str, thought_id: int, code: str, *, rule: bool = T
                                              "to": {"a": "arcana", "w": "atelier"}.get(code, "notes")})
     if rule and not sensitive:
         await agent_repo.add_rule(user_id, f"«{_short(thought.text)}» → {label}")
-    await _send(msg, user_id, thought, [line] if line else [])
+    await _send(msg, user_id, thought, [line] if line else [], in_place=in_place)
 
 
 async def sweep(bot) -> int:

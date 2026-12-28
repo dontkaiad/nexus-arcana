@@ -91,7 +91,7 @@ def test_save_memory_error_reply_on_write_failure():
          patch("core.memory._mem_repo") as mem_repo:
         mem_repo.add = AsyncMock(return_value=None)  # запись не удалась
         asyncio.run(save_memory(msg, "текст", "user1", "☀️ Nexus"))
-    msg.answer.assert_called_once_with("⚠️ Ошибка записи в базу")
+    msg.answer.assert_called_once_with("Не записал в память. Пришли ещё раз.")
 
 
 # ── деструктивные флоу: semantic отключён (#184) ─────────────────────────────

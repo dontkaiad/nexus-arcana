@@ -128,5 +128,5 @@ async def test_repeat_reply_is_not_limit_wording():
     crepo.create(MARK, "Тучка")
     first = await _say("Тучка любит окно", _haiku("Тучка любит окно", "тучка"))
     again = await _say("Тучка любит окно", _haiku("Тучка любит окно", "тучка"))
-    assert first.startswith("🧠 Запомнил [🐾 Коты]")
-    assert again == "🧠 Уже знаю про кота: Тучка любит окно" and "лимит" not in again
+    assert first == "<b>Тучка любит окно</b>\nКоты"
+    assert again == "<b>Тучка любит окно</b>\nуже было · Коты" and "лимит" not in again

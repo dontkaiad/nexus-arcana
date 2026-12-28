@@ -73,7 +73,7 @@ async def cancel_linked(*, user_id: str, notify=None, **link) -> Optional[str]:
         extra = "\n🗓 Бронь тоже отменена"
         sent = await (notify or notify_friend)(b, f"❌ Кай отменила встречу {when} (МСК). Извини!")
         if sent is False:
-            extra += f"\n⚠️ не смогла уведомить {html.escape(b.requester_name or 'друга')}"
+            extra += f"\n⚠️ не {'смогла' if 'arcana_work_id' in link else 'смог'} уведомить {html.escape(b.requester_name or 'друга')}"
         elif sent is None and not b.requester_tg_id:     # no telegram of theirs; None with one is Kai herself
             extra += f"\n⚠️ сообщение не ушло, написать некуда: предупреди {html.escape(b.requester_name or 'друга')}"
         return extra

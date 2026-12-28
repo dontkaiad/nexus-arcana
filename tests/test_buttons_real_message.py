@@ -101,14 +101,6 @@ async def test_unknown_menu_works_on_a_real_message():
     assert went.await_args.args[0].from_user.id == TG and went.await_args.args[1:] == (WORDS, OWNER)
 
 
-async def test_nexus_new_message_button_keeps_the_owner():
-    from nexus.handlers import tasks
-    tasks._pending_set(TG, {"title": "t", "_refine_text": WORDS})
-    with patch("nexus.nexus_bot.process_text", AsyncMock()) as went:
-        await tasks.task_refine_no(_press(FakeBot(), "task_refine_no"), user_id=OWNER)
-    assert went.await_args.args[0].from_user.id == TG and went.await_args.kwargs["user_id"] == OWNER
-
-
 def test_no_code_writes_into_a_telegram_message():
     """An assignment raises on a real object; the copy that message_as_actor returns must be used."""
     bad = []

@@ -32,7 +32,7 @@ All four tables are defined in `nexus/repos/notes_tables.py`.
 ## How notes are written
 
 - **From a message (the bot).** The classifier returns a `note` item; `nexus/handlers/notes.py:handle_note` picks tags with a Haiku call
-  (role `parse`) from the existing tags and may ask the owner to confirm a new one. A new tag is created through `_get_or_create_tag_sync`.
+  (role `parse`) from the existing tags and takes a new one without asking (#693). A new tag is created through `_get_or_create_tag_sync`.
 - **From MCP (ideas, ADR-0050).** No model, no follow-up question, no new tag: `PgNotesRepo.add_idea` writes the note, the idea tag, the
   optional other tags (existing only, matched by name exactly, without the emoji) and the journal row in one transaction. A missing idea
   tag or an unknown tag writes nothing.

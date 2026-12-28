@@ -97,4 +97,4 @@ async def test_cmd_finance_fail_closed_empty_user(mock_message):
         await cmd_finance(msg, user_id="")
 
     m_qm.assert_not_called()
-    assert "не могу определить" in msg.answer.call_args.args[0].lower()
+    assert "не нашёл твой профиль" in msg.answer.call_args.args[0].lower()

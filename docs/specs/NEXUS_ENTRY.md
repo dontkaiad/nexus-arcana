@@ -36,7 +36,6 @@ The first gate that takes the message ends the processing.
 | G5 | quick budget trigger | "покажи бюджет", "сколько могу тратить / свободных", "бюджет на месяц", anywhere in the text | budget analysis |
 | G6 | rest day | "день отдыха", "передышка", "отдыхаю сегодня", anywhere | streaks |
 | G7 | reschedule pending | any text while "when to remind again?" is open | tasks |
-| G8 | task card pending | any text while a task preview is open; "change category / priority to X" edits the preview | tasks |
 | G9 | correction of the last task | `_CLARIFY_RE` (reminder, deadline, category, priority words) within 5 minutes of a new task, not a reply to another card, and nothing but those words left | tasks (`handle_last_task_clarify`) |
 | G10 | type correction | the whole message is "это доход" / "это расход" | rewrites the type of the last money record |
 | G11 | category of the last money record | "change category to X" within 2 minutes of a money record | finance |
@@ -106,12 +105,11 @@ model still said "purchase") and by the practice-income guard in `process_item` 
 | Input | Gates applied | Skipped |
 |-------|---------------|---------|
 | typed text | G1–G11, then section 3 | — |
-| voice | G7, G3, then section 3 | G1, G2, G4–G6, G8–G11, layout |
-| photo with a caption and no receipt | G7, then section 3 | G1–G6, G8–G11 |
+| voice | G7, G3, then section 3 | G1, G2, G4–G6, G9–G11, layout |
+| photo with a caption and no receipt | G7, then section 3 | G1–G6, G9–G11 |
 | photo "в ателье" / "в гардероб" | Atelier | everything else |
 
-So the same phrase can go different ways typed and spoken: a spoken answer to a budget question, to an open task preview
-or a spoken "это доход" goes to `classify`.
+So the same phrase can go different ways typed and spoken: a spoken answer to a budget question or a spoken "это доход" goes to `classify`.
 
 ## 6. Overlaps
 
@@ -134,7 +132,6 @@ Overlaps between the layers:
 
 - G5 catches the phrases of rule 12 anywhere in the text, so for typed text rule 12 is unreachable; it works for voice and captions.
 - G9, G11 and rule 15 all read "change category / priority"; which one answers depends on the time since the last record.
-- G8 has its own "change category / priority" parser, separate from rule 15.
 
 ## 7. Rules with no test through `classify`
 

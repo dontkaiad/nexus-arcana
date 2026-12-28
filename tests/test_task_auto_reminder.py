@@ -44,11 +44,10 @@ async def _parsed(data, text, *, remind_word=False):
     msg = _msg()
     with patch.object(T, "_get_user_tz", AsyncMock(return_value=TZ)), \
          patch.object(tasks_done, "_do_save_task", AsyncMock()), patch.object(T, "_do_save_task", AsyncMock()) as save, \
-         patch.object(T, "_show_task_confirm", AsyncMock()) as confirm, \
          patch.object(T, "_pending_set") as pset, \
          patch.object(T, "_has_remind_word", lambda *a, **k: remind_word):
         await T.handle_task_parsed(msg, data, original_text=text)
-    return save, confirm, pset
+    return save, pset
 
 
 # ── default reminder at creation ─────────────────────────────────────────────
@@ -56,18 +55,17 @@ async def _parsed(data, text, *, remind_word=False):
 @pytest.mark.asyncio
 async def test_timed_deadline_saved_instantly_with_reminder_hour_before():
     data = {"title": "созвон", "deadline": _tomorrow("17:00"), "repeat": "Нет"}
-    save, confirm, pset = await _parsed(data, "созвон завтра в 17")
+    save, pset = await _parsed(data, "созвон завтра в 17")
     save.assert_awaited_once()
     assert save.await_args.args[1]["reminder_time"] == _tomorrow("16:00")
     assert save.await_args.args[1]["_auto_reminder"] is True
-    confirm.assert_not_awaited()  # без «Всё верно?»
     pset.assert_not_called()
 
 
 @pytest.mark.asyncio
 async def test_all_day_deadline_reminds_at_10():
     data = {"title": "оплатить интернет", "deadline": _tomorrow(), "repeat": "Нет"}
-    save, _, _ = await _parsed(data, "оплатить интернет завтра")
+    save, _ = await _parsed(data, "оплатить интернет завтра")
     assert save.await_args.args[1]["reminder_time"] == _tomorrow("10:00")
 
 
@@ -75,7 +73,7 @@ async def test_all_day_deadline_reminds_at_10():
 async def test_explicit_reminder_beats_default():
     data = {"title": "созвон", "deadline": _tomorrow("17:00"),
             "reminder": _tomorrow("15:00"), "repeat": "Нет"}
-    save, _, _ = await _parsed(data, "созвон завтра в 17 напомни в 15", remind_word=True)
+    save, _ = await _parsed(data, "созвон завтра в 17 напомни в 15", remind_word=True)
     saved = save.await_args.args[1]
     assert saved["reminder_time"] == _tomorrow("15:00")
     assert "_auto_reminder" not in saved
@@ -85,16 +83,15 @@ async def test_explicit_reminder_beats_default():
 async def test_deadline_in_30_min_gets_no_reminder_but_still_saved():
     soon = (_NOW() + timedelta(minutes=30)).strftime("%Y-%m-%dT%H:%M")
     data = {"title": "созвон", "deadline": soon, "repeat": "Нет"}
-    save, confirm, _ = await _parsed(data, "созвон сегодня в полседьмого")
+    save, _ = await _parsed(data, "созвон сегодня в полседьмого")
     save.assert_awaited_once()
     assert not save.await_args.args[1].get("reminder_time")
-    confirm.assert_not_awaited()
 
 
 @pytest.mark.asyncio
 async def test_recurring_tasks_untouched():
     data = {"title": "зарядка", "deadline": None, "repeat": "Ежедневно", "repeat_time": "08:00"}
-    save, _, _ = await _parsed(data, "зарядка каждый день в 8")
+    save, _ = await _parsed(data, "зарядка каждый день в 8")
     assert "_auto_reminder" not in save.await_args.args[1]
 
 
@@ -113,7 +110,7 @@ def _call(data):
     c.from_user = MagicMock(id=777)
     c.answer = AsyncMock()
     c.message = MagicMock(chat=MagicMock(id=777), message_id=5)
-    c.message.html_text = "⚡ <b>Задача создана!</b>\n📅 Дедлайн: x\n🔔 Напомню: 2030-01-01 16:00"
+    c.message.html_text = "<b>созвон</b>\nзавтра в 17:00 · напомню завтра в 15:00"
     c.message.edit_text = AsyncMock()
     return c
 
@@ -130,7 +127,7 @@ async def test_noremind_clears_reminder_and_keeps_deadline_ping():
     repo.set_props.assert_awaited_once_with("9", {"Напоминание": {"date": None}})
     rm.assert_called_once_with("9")
     dl.assert_awaited_once()
-    assert "Без напоминания" in c.message.edit_text.await_args.args[0]
+    assert c.message.edit_text.await_args.args[0] == "<b>созвон</b>\n1 января 2030 в 17:00"
 
 
 @pytest.mark.asyncio
@@ -140,24 +137,18 @@ async def test_undo_cancels_through_the_service():
     with patch.object(deeds, "cancel", cancel), patch.object(T, "get_user_id", AsyncMock(return_value="u")):
         await T.task_undo(c)
     assert cancel.await_args.args[0] == "9" and cancel.await_args.kwargs["meeting"] == "ask"
-    assert "Отмена" in c.message.edit_text.await_args.args[0]
+    assert c.message.edit_text.await_args.args[0] == "Убрал."
 
 
 @pytest.mark.asyncio
-async def test_edit_reopens_old_confirm_mode():
-    task = Task(id="9", title="созвон", category="💳 Прочее", deadline="2030-01-01T17:00:00+03:00",
-                reminder="2030-01-01T16:00:00+03:00")
+async def test_edit_keeps_the_task_and_shows_what_else_can_be_done():
     c = _call("task_edit_9")
-    repo = MagicMock(retrieve_page=AsyncMock(return_value=task))
-    cancel = AsyncMock(return_value=Cancelled(CANCELLED, title="созвон"))
-    with patch.object(tasks_edit, "_repo", repo), patch.object(tasks_done, "_repo", repo), patch.object(T, "_repo", repo), patch.object(T, "_get_user_tz", AsyncMock(return_value=TZ)), \
-         patch.object(deeds, "cancel", cancel), patch.object(T, "get_user_id", AsyncMock(return_value="u")), \
-         patch.object(T, "_pending_set") as pset, patch.object(T, "_show_task_confirm", AsyncMock()) as confirm:
+    c.message.edit_reply_markup = AsyncMock()
+    with patch.object(deeds, "cancel", AsyncMock()) as cancel:
         await T.task_edit(c)
-    assert cancel.await_args.args[0] == "9" and cancel.await_args.kwargs["meeting"] == "stay"
-    pending = pset.call_args.args[1]
-    assert pending["deadline"] == "2030-01-01T17:00" and pending["reminder_time"] == "2030-01-01T16:00"
-    confirm.assert_awaited_once()
+    cancel.assert_not_awaited()
+    kb = c.message.edit_reply_markup.await_args.kwargs["reply_markup"]
+    assert [b.callback_data for row in kb.inline_keyboard for b in row] == ["task_subtask_task_9", "task_noremind_9", "task_back_9"]
 
 
 # ── reschedule via edit_record ───────────────────────────────────────────────
@@ -352,7 +343,7 @@ async def test_cancel_task_dm_failure_warns_but_booking_cancelled():
          patch("core.booking.repo.set_booking_status", sbs):
         extra = await cancel_linked(user_id="u1", nexus_task_id="9", notify=T._notify_friend_via_zarya)
     sbs.assert_awaited_once()
-    assert "⚠️ не смогла уведомить Рома" in extra
+    assert "⚠️ не смог уведомить Рома" in extra
 
 
 @pytest.mark.asyncio

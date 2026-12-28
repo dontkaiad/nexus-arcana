@@ -56,6 +56,16 @@ async def _press(call: CallbackQuery, user_id: str) -> None:
         if verb == "s":
             await live.sort_waiting(message_as_actor(call, ""), user_id)
         return
+    if verb == "e":                                      # «Изменить»: «Не туда» живёт здесь (#693)
+        await call.message.edit_reply_markup(reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+            [live._button("Не туда", "w", ref)], [live._button("← Назад", "k", ref)]]))
+        await call.answer("Или ответь на это сообщение: что поменять.")
+        return
+    if verb == "k":
+        await call.message.edit_reply_markup(
+            reply_markup=InlineKeyboardMarkup(inline_keyboard=[live._record_row(ref)]))
+        await call.answer()
+        return
     if verb == "w":
         await call.message.edit_reply_markup(reply_markup=InlineKeyboardMarkup(inline_keyboard=[
             [InlineKeyboardButton(text=label, callback_data=f"{live.CB}:p:{ref}:{code}")]
@@ -80,7 +90,7 @@ async def _press(call: CallbackQuery, user_id: str) -> None:
     await call.answer()
     await call.message.edit_reply_markup(reply_markup=None)
     if verb == "p" and rest and rest[0] in live.PLACES:
-        await live.place(actor, user_id, ref, rest[0])
+        await live.place(actor, user_id, ref, rest[0], in_place=call.message.message_id)
     elif verb == "a" and rest:
         options = (thought.result or {}).get("options") or []
         if int(rest[0]) < len(options):
@@ -93,4 +103,4 @@ async def on_button(call: CallbackQuery, user_id: str = "") -> None:
         await _press(call, user_id)
     except Exception as e:  # noqa: BLE001 — a press is never silent
         logger.warning("agent button failed (%s)", type(e).__name__)
-        await call.message.answer("🤡 Не получилось, нажми ещё раз.")
+        await call.message.answer("Не получилось. Нажми ещё раз.")

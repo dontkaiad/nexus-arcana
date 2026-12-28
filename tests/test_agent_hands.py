@@ -132,7 +132,7 @@ async def test_a_task_is_written_then_said_then_taken_back(world, monkeypatch):
     title, status, deadline = _sql("SELECT t.title, s.code, t.deadline FROM tasks t JOIN task_status s ON s.id = t.status_id "
                                    "WHERE t.user_id = :u", u=U)[0]
     assert (title, status) == ("Забрать посылку", "Not started") and deadline is not None
-    assert world.texts()[0].startswith("⚡ Дело: Забрать посылку · ") and "14:00" in world.texts()[0]
+    assert world.texts()[0].startswith("<b>Забрать посылку</b>\n") and "14:00" in world.texts()[0]
     assert world.reactions[-1] == ("✍️", 1)                       # the reaction of «done» comes after the record
     thought = _sql("SELECT id FROM inbox_thoughts WHERE user_id = :u", u=U)[0].id
     assert _sql("SELECT thought_id, kind FROM agent_writes WHERE user_id = :u", u=U) == [(thought, "task")]
@@ -151,7 +151,7 @@ async def test_a_list_and_a_note_in_one_thought_keep_the_words_as_sent(world, mo
     assert {r.name for r in _sql("SELECT name FROM nexus_lists WHERE user_id = :u", u=U)} == {"свечи", "спички"}
     assert _sql("SELECT title, body FROM notes WHERE user_id = :u", u=U) == [("Окно у Тучки", words)]
     assert _sql("SELECT text FROM inbox_thought_parts WHERE user_id = :u", u=U) == [(words,)]
-    assert len(world.texts()) == 1 and world.texts()[0].count("\n") == 1          # a line per record, one reply
+    assert len(world.texts()) == 1 and len(world.texts()[0].split("\n\n")) == 2       # a card per record, one reply
 
 
 @pytest.mark.parametrize("on,plan", [
@@ -176,6 +176,8 @@ async def test_one_question_answered_by_a_button_makes_a_rule(world, monkeypatch
     assert _sql("SELECT title FROM notes WHERE user_id = :u", u=U) == [("Окно",)]
     assert [r["text"] for r in pg_agent_repo.list_rules(U)] == ["«окно у Тучки» → Мысль"]
     assert "ask" not in {t["name"] for t in model.requests[1]["tools"]}
+    said = [type(m).__name__ for m in world.bot.sent if type(m).__name__ in ("SendMessage", "EditMessageText")]
+    assert said == ["SendMessage", "EditMessageText"]          # the answer takes the place of the question
     await world.press(data)                                       # a second press is not paid and writes nothing
     assert len(model.requests) == 2 and len(_sql("SELECT 1 FROM notes WHERE user_id = :u", u=U)) == 1
 
@@ -191,6 +193,7 @@ async def test_the_question_is_answered_in_words_too(world, monkeypatch):
 async def test_not_there_moves_the_words_without_a_model(world, monkeypatch):
     model = Model(monkeypatch, [use("add_note", text="свечи", to="notes")])
     await world.say("свечи")
+    await world.press(world.buttons()["✏️ Изменить"])
     await world.press(world.buttons()["Не туда"])
     await world.press(world.buttons()["Купить"])
     assert len(model.requests) == 1 and world.categories.await_count == 1
@@ -230,7 +233,7 @@ async def test_a_write_that_failed_is_named(world, monkeypatch):
     monkeypatch.setattr(act.mcp_lists, "add_shopping", lambda *a: (_ for _ in ()).throw(RuntimeError("x")))
     Model(monkeypatch, [use("add_to_list", list="buy", items=[{"name": "свечи"}])])
     await world.say("купить свечи")
-    assert world.texts() == ["🤡 Не записалось: свечи"]
+    assert world.texts() == ["Не записал: свечи"]
 
 
 async def test_a_link_sent_again_and_a_closed_page_cost_nothing(world, monkeypatch):
@@ -413,6 +416,7 @@ async def test_not_there_after_a_partial_undo_says_what_went_and_keeps_the_thoug
     Model(monkeypatch, [use("add_note", text="окно", to="notes"), use("add_to_list", "t2", list="buy", items=[{"name": "свечи"}])])
     await world.say("окно и купить свечи")
     _sql("UPDATE nexus_lists SET status = 'done', updated_at = now() + interval '1 hour' WHERE user_id = :u", u=U)
+    await world.press(world.buttons()["✏️ Изменить"])
     await world.press(world.buttons()["Не туда"])
     await world.press(world.buttons()["Дело"])
     assert "Убрал: окно" in world.texts()[-1] and "меняла" in world.texts()[-1]
@@ -423,6 +427,7 @@ async def test_not_there_after_a_partial_undo_says_what_went_and_keeps_the_thoug
 async def test_not_there_reads_the_wrong_layout_as_meant(world, monkeypatch):
     Model(monkeypatch, [use("add_note", text="купить свечи", to="notes")])
     await world.say("regbnm cdtxb")
+    await world.press(world.buttons()["✏️ Изменить"])
     await world.press(world.buttons()["Не туда"])
     await world.press(world.buttons()["Купить"])
     assert _sql("SELECT name FROM nexus_lists WHERE user_id = :u", u=U) == [("купить свечи",)]
@@ -438,7 +443,7 @@ async def test_the_buttons_of_what_is_written_come_back_after_an_answer(world, m
         monkeypatch.setattr(llm_budget, "agent_may_run", lambda: False)
     await world.press(world.buttons()["Деньги"])
     last = [m for m in world.bot.sent if getattr(m, "text", None)][-1]
-    assert [b.text for row in last.reply_markup.inline_keyboard for b in row] == ["↩️ Вернуть", "Не туда"]
+    assert [b.text for row in last.reply_markup.inline_keyboard for b in row] == ["↩️ Вернуть", "✏️ Изменить"]
 
 
 async def test_new_purchases_of_a_thought_get_a_category_in_one_call(world, monkeypatch):
@@ -595,7 +600,7 @@ async def test_a_kept_thought_counts_tomorrow_from_when_it_was_said(world, monke
     model = Model(monkeypatch, [use("add_task", title="Забрать посылку", when_words="завтра в 14", remind_words="")])
     await world.press("ag:s:0")
     assert "2026-03-10" in str(model.requests[0]["messages"])
-    assert world.texts()[-1] == "⚡ Дело: Забрать посылку · 11.03 14:00"
+    assert world.texts()[-1] == "<b>Забрать посылку</b>\n11 марта в 14:00 · Прочее"
 
 
 async def test_the_model_gone_again_leaves_the_rest_waiting(world, monkeypatch):

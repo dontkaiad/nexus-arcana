@@ -3,6 +3,7 @@
 Storage: PG via core/repos/memory_repo.py (ADR-0005).
 """
 from __future__ import annotations
+from core.record_card import plain, record_card, record_kb
 from core import memory_secrets
 from core.owner import require_owner
 
@@ -977,6 +978,9 @@ async def save_memory(
     if r["kind"] == "goal":
         await message.answer(f"🎯 Добавил цель: {fact}")
         return
+    if r["kind"] == "codeword" and scope != "arcana":
+        await message.answer(record_card(fact, "кодовое слово", "обновил" if r["was_updated"] else ""))
+        return
     if r["kind"] == "codeword":
         verb = "Записала" if scope == "arcana" else "Записал"
         await message.answer(f"🎭 {verb} кодовое слово: {escape(fact)}" if not r["was_updated"]
@@ -1002,6 +1006,9 @@ async def save_memory(
     if r["kind"] == "obraz_unknown":
         await message.answer(_appearance.UNKNOWN_OUTCOME)
         return
+    if r["kind"] == "obraz" and scope != "arcana":
+        await message.answer(record_card(fact, "ателье", r["obraz"]["label"]))
+        return
     if r["kind"] == "obraz":
         verb = "Записала" if scope == "arcana" else "Записал"
         await message.answer(f"🪞 {verb} в ателье, раздел «{escape(r['obraz']['label'])}»: {escape(fact)}")
@@ -1011,7 +1018,7 @@ async def save_memory(
         await memory_route_ui.ask_in_chat(message, r, user_id)
         return
     if r["kind"] == "error":
-        await message.answer("⚠️ Ошибка записи в базу")
+        await message.answer("⚠️ Ошибка записи в базу" if scope == "arcana" else "Не записал в память. Пришли ещё раз.")
         return
 
     result = r["memory_id"]
@@ -1024,6 +1031,18 @@ async def save_memory(
             if changed:                                  # дописано, заменено или «объединить?» — с кнопками
                 sent = await message.answer(changed, reply_markup=memory_proposal_ui.markup(r))
                 try:                                     # reply на плашку правит этот факт (#188)
+                    from core.message_pages import save_message_page
+                    await save_message_page(chat_id=sent.chat.id, message_id=sent.message_id,
+                                            page_id=result, page_type="memory", bot=scope)
+                except Exception as e:  # noqa: BLE001
+                    logger.warning("memory save: register message_page failed: %s", type(e).__name__)
+            elif scope != "arcana" and not ключ.startswith("постоянно_"):     # Nexus: one record, one short message (#693)
+                known = bool(r.get("duplicate") or was_updated)
+                unknown = f"кота {r['cat_unknown']} нет в карточках" if r.get("cat_unknown") else ""
+                sent = await message.answer(
+                    record_card(fact, "уже было" if known else "", plain(category), unknown),
+                    reply_markup=record_kb(None if known else f"mr:undo:{int(result)}", f"mem_edit:{int(result)}"))
+                try:                                     # reply на карточку правит этот факт (#188)
                     from core.message_pages import save_message_page
                     await save_message_page(chat_id=sent.chat.id, message_id=sent.message_id,
                                             page_id=result, page_type="memory", bot=scope)
@@ -1084,7 +1103,7 @@ async def save_memory(
             await message.answer("⚠️ Ошибка записи в базу")
     except Exception as e:
         logger.error("memory save: error %s", e)
-        await message.answer(f"⚠️ Ошибка записи: {e}")
+        await message.answer(f"⚠️ Ошибка записи: {e}" if scope == "arcana" else "Не записал в память. Пришли ещё раз.")
 
 
 async def _search_finance(query: str, page_size: int = 5) -> list:

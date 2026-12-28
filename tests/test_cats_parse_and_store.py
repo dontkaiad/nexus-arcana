@@ -160,14 +160,13 @@ async def _say(message_text, reply_json):
 
 async def test_reply_has_hint_for_unknown_cat_without_buttons():
     reply = await _say("Рыжик любит коробки", _haiku("Рыжик любит коробки", "рыжик", "рыжик_коробки"))
-    assert reply.startswith("🧠 Запомнил [🐾 Коты]: Рыжик любит коробки")
-    assert "Кота рыжик нет в карточках, заведи в Mini App → Коты" in reply
+    assert reply == "<b>Рыжик любит коробки</b>\nКоты · кота рыжик нет в карточках"
 
 
 async def test_reply_hint_is_html_escaped():
     reply = await _say("<b>Х</b> любит коробки", _haiku("любит коробки", "<b>х</b>", "х_коробки"))
-    hint = reply.split("\n")[-1]                     # строка подсказки; эхо факта выше экранируется не здесь
-    assert "<b>" not in hint and "Кота &lt;b&gt;х&lt;/b&gt; нет в карточках" in hint
+    facts = reply.split("\n")[-1]
+    assert "<b>" not in facts and "кота &lt;b&gt;х&lt;/b&gt; нет в карточках" in facts and "<b>&lt;b&gt;х&lt;/b&gt;: любит коробки</b>" in reply
 
 
 async def test_reply_without_hint_for_known_and_generic():

@@ -161,7 +161,7 @@ async def test_a_failed_lookup_does_not_cancel_where_a_question_is_due(world):
     assert res.outcome == deeds.FAILED and _status(tid) == "Not started"
 
 
-@pytest.mark.parametrize("tg,sent,warning", [(None, None, "написать некуда"), (555, None, ""), (555, False, "не смогла"),
+@pytest.mark.parametrize("tg,sent,warning", [(None, None, "написать некуда"), (555, None, ""), (555, False, "не смог уведомить"),
                                              (555, True, "")])
 async def test_the_answer_says_when_the_friend_was_not_told(tg, sent, warning):
     from core.booking import owner_cancel

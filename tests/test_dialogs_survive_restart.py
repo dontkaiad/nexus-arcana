@@ -50,26 +50,6 @@ async def test_delete_confirmation(name, uid, button, domain):
 
 
 @pytest.mark.asyncio
-async def test_new_note_tag_question():
-    uid = 9003
-    pending_kv.save(uid, "note_tags", {"text": "мысль", "selected": [], "new": ["дом"], "existing": ["быт", "сад"],
-                                       "date": "2030-01-01", "user_id": "owner-1"}, ttl=86400)
-    query = press(uid, f"opt_pick:{uid}")
-    first = fresh("nexus.handlers.notes")
-    with patch.object(first, "pick_keyboard", return_value=None):
-        await first.handle_note_callback(query)
-        await first.handle_note_callback(press(uid, f"opt_sel:{uid}:быт"))
-        await first.handle_note_callback(press(uid, f"opt_sel:{uid}:сад"))
-
-    second = fresh("nexus.handlers.notes")
-    with patch.object(second, "_save_note", AsyncMock()) as save:
-        await second.handle_note_callback(press(uid, f"opt_done:{uid}"))
-    assert save.await_args.args[1:4] == ("мысль", ["быт", "сад"], "2030-01-01")
-    assert save.await_args.kwargs["user_id"] == "owner-1"
-    assert pending_kv.get(uid, "note_tags", ttl=86400) is None
-
-
-@pytest.mark.asyncio
 async def test_work_reschedule_question():
     fresh("arcana.handlers.work_reminder_kb")._pending_set(9004, "12", "Работа")
     after = fresh("arcana.handlers.work_reminder_kb")

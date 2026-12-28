@@ -89,7 +89,7 @@ async def test_list_move_to_notes_note_create_failure_reports_error():
 
     assert handled is True
     archive.assert_not_called()  # не архивируем item, если заметка не создалась
-    msg.answer.assert_any_call("⚠️ Не получилось создать заметку.")
+    msg.answer.assert_any_call("Не записал заметку. Ответь ещё раз.")
 
 
 @pytest.mark.asyncio

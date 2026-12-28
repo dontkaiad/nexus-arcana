@@ -46,14 +46,14 @@ async def _move_memory_to_notes(message: Message, orig: Message, page_id: str, u
         today = datetime.now(timezone.utc).date().isoformat()
         note_id = await NotesRepo().add(text=fact_text, tags=[], date=today, user_id=user_id)
         if not note_id:
-            await message.answer("⚠️ Не получилось создать заметку.")
+            await message.answer("Не записал заметку. Ответь ещё раз.")
             return True
         await mem_repo.archive(page_id)
         await message.answer(f"📝 Перенесено в заметки: {fact_text}")
         await react(message, "✍️")
     except Exception as e:
         logger.error("_move_memory_to_notes: %s", e)
-        await message.answer("❌ Не удалось перенести в заметки.")
+        await message.answer("Не перенёс в заметки. Ответь ещё раз.")
     return True
 
 
@@ -81,14 +81,14 @@ async def _move_list_item_to_notes(message: Message, page_id: str, user_id: str)
             text=item.name, tags=[], date=today, user_id=user_id,
         )
         if not note_id:
-            await message.answer("⚠️ Не получилось создать заметку.")
+            await message.answer("Не записал заметку. Ответь ещё раз.")
             return True
         await lists_repo.archive([page_id])
         await message.answer(f"📝 Перенесено в заметки: {item.name}")
         await react(message, "✍️")
     except Exception as e:
         logger.error("_move_list_item_to_notes: %s", e)
-        await message.answer("❌ Не удалось перенести в заметки.")
+        await message.answer("Не перенёс в заметки. Ответь ещё раз.")
     return True
 
 
@@ -183,7 +183,7 @@ async def handle_reply_update(message: Message, user_id: str = "") -> bool:
             user_id=user_id, tz_offset=tz_offset,
         ) if updates else {}
         applied = {**dates, **applied}
-        summary = await format_applied(applied)
+        summary = await format_applied(applied, nothing="ничего не поменялось")
 
         await message.answer(reply_head(applied) + summary)
         await react(message, "✍️")
@@ -192,6 +192,6 @@ async def handle_reply_update(message: Message, user_id: str = "") -> bool:
     except Exception as e:
         trace = tb.format_exc()
         logger.error("handle_reply_update error: %s", trace)
-        await message.answer("❌ Не удалось дополнить запись.")
+        await message.answer("Не дополнил запись. Ответь ещё раз.")
         await react(message, "🤡")
         return True

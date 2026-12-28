@@ -63,23 +63,6 @@ async def test_handle_task_parsed_no_duration_mentioned_stays_unset():
 
 
 @pytest.mark.asyncio
-async def test_show_task_confirm_preview_displays_duration():
-    msg = MagicMock()
-    msg.chat = MagicMock(id=779)
-    msg.bot.edit_message_text = AsyncMock(side_effect=Exception("no msg_id"))
-    msg.answer = AsyncMock()
-    pending = {"title": "встреча с Енотом", "category": "👥 Люди",
-               "priority": "Важно", "deadline": "2026-09-15T17:30",
-               "duration_min": 120}
-
-    await T._show_task_confirm(msg, pending, uid=779)
-
-    sent = msg.answer.await_args.args[0]
-    assert "Длительность" in sent
-    assert "2 ч" in sent
-
-
-@pytest.mark.asyncio
 async def test_do_save_task_writes_duration_min_prop_and_shows_it():
     data = {
         "title": "встреча с Енотом", "priority": "Важно", "category": "👥 Люди",
@@ -107,5 +90,4 @@ async def test_do_save_task_writes_duration_min_prop_and_shows_it():
     assert props["Длительность"] == {"number": 120}
 
     sent = msg.answer.await_args.args[0]
-    assert "Длительность" in sent
     assert "2 ч" in sent

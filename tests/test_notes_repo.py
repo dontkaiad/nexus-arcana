@@ -130,7 +130,7 @@ async def test_save_note_uses_repo_add():
         await nmod._save_note(msg, "мысль", ["идея"], "2026-06-01", user_id="u")
 
     msg.answer.assert_awaited_once()
-    assert "сохранена" in msg.answer.call_args.args[0].lower()
+    assert "<b>мысль</b>" in msg.answer.call_args.args[0].lower()
 
 
 @pytest.mark.asyncio
