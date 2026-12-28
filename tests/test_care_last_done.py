@@ -5,7 +5,6 @@
 from __future__ import annotations
 
 import importlib.util
-import json
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
@@ -154,12 +153,9 @@ def test_label_is_clipped_and_cleaned_on_output():
 def test_only_three_fields_and_nothing_else_leaks():
     tid = mk(title="Секретное название задачи", note="секретная заметка")
     done(tid, T1, "sitter", by="имя-исполнителя")
-    body = api().json()
-    (entry,) = body["care"]
-    assert set(entry) == {"label", "last_done_at", "last_done_by"}
-    flat = json.dumps(body["care"], ensure_ascii=False)
-    for secret in ("Секретное", "секретная", "имя-исполнителя", MARK, str(tid), "user_id", "\"source\""):
-        assert secret not in flat
+    # The whole entry: no other field, no title, note, name or id. Not a search for str(tid) in the text: an id such as 202
+    # is part of a date.
+    assert api().json()["care"] == [{"label": "лотки", "last_done_at": "2026-11-07T13:13:23Z", "last_done_by": "sitter"}]
 
 
 def test_with_facts_flag_does_not_change_the_care_block():
