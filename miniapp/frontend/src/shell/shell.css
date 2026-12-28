@@ -97,7 +97,7 @@ html:has(.app-shell-root), html:has(.app-shell-root) body { overscroll-behavior-
 .module-steps .subs .ck { order: 0; }
 .module-steps .subs .dr { min-height: 46px; }
 
-/* ── the week: on the phone a line for a day, on the computer cells (below) ── */
+/* ── the week: on the phone a line for a day, on the computer a grid by the hour (below) ── */
 .wk-top { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 14px; min-height: 36px; padding-bottom: 6px; }
 .wk-top .leaf { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; margin-left: -8px; }
 .wk-top .leaf b { font: 600 16.5px/1.2 var(--f-body); color: var(--ink); }
@@ -139,20 +139,12 @@ html:has(.app-shell-root), html:has(.app-shell-root) body { overscroll-behavior-
 .title-slot .wk-top .daily { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .app-content > .section-body > .week { padding: 10px 8px 14px; border-radius: 24px; background: rgba(var(--g), .62); box-shadow: inset 0 0 0 1px var(--line); }
 .wk-aside { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 8px 0; border-top: 1px solid var(--line); }
-/* two rows of cells in one window: today takes two places, so the seven days fill eight */
-.desk .wk-days { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-auto-rows: minmax(max(150px, calc((var(--shore, 640px) - 290px) / 2)), auto); gap: 9px; margin-top: 12px; }
 .desk .wk-day { display: flex; flex-direction: column; gap: 5px; padding: 7px 7px 8px; border: 0; border-radius: 16px; background: rgba(var(--g), .26); box-shadow: inset 0 0 0 1px var(--line); align-items: stretch; }
-.desk .wk-day.today { grid-column: span 2; background: rgba(var(--g), .5); }
-.desk .wk-day.aimed { background: color-mix(in srgb, var(--acc) 22%, rgba(var(--g), .5)); box-shadow: inset 0 0 0 2px var(--acc); }
 .desk .wk-day h3 { min-height: 24px; padding: 0 5px; justify-content: space-between; }
 .desk .wk-things { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; }
-.desk .wk-day.today .wk-things { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.desk .wk-day.today .wk-things > :not(.wk-item) { grid-column: 1 / -1; }
-.app-shell .desk .wk-item { display: flex; align-items: flex-start; }
-.app-shell .desk .wk-item.new { max-width: none; }
+.app-shell .desk .week .wk-item { display: flex; align-items: flex-start; }
 .desk .wk-item b { font-size: 14.5px; }
 .app-shell .desk .week .chip.more { justify-self: start; }
-.app-shell .desk .wk-add { height: 26px; }
 .desk .wk-rest { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 9px; margin-top: 9px; }
 .desk .wk-aside { padding: 10px 0 0; border: 0; }
 @media (hover: none) {
@@ -163,6 +155,59 @@ html:has(.app-shell-root), html:has(.app-shell-root) body { overscroll-behavior-
   .app-shell .wk-add:not(.alone) { display: none; }
   .app-shell .wk-add { opacity: .55; }
 }
+
+/* the week by the hour */
+.wg { -webkit-user-select: none; user-select: none; }
+.wg.dragging, .wg.dragging * { cursor: grabbing !important; }
+.wg-top { display: grid; margin-top: 8px; border-bottom: 1px solid var(--line); }
+.wg-more { align-self: end; }
+.app-shell .wg-more .chip { min-height: 26px; margin: 0 0 4px -6px; padding: 0 5px; font-size: 12.5px; background: none; box-shadow: none; color: var(--soft); }
+.wg-head { display: flex; flex-direction: column; gap: 3px; min-width: 0; padding: 4px 2px 7px; border-radius: 12px 12px 0 0; }
+.wg-head h3 { margin: 0 0 4px; display: flex; align-items: center; justify-content: center; gap: 5px; font: 400 15px/28px var(--f-body); color: var(--soft); }
+.wg-head h3 b { min-width: 28px; padding: 0 5px; box-sizing: border-box; border-radius: 14px; text-align: center; font-weight: 600; font-size: 17px; color: var(--ink); font-variant-numeric: tabular-nums; }
+.wg-head.today h3 b { background: var(--acc); color: var(--on); }
+.wg-head.today { background: rgba(var(--g), .3); }
+.wg-head.aimed { background: color-mix(in srgb, var(--acc) 24%, transparent); }
+.app-shell .wg-head .wk-item { display: flex; min-height: 24px; border-radius: 7px; box-shadow: inset 3px 0 0 var(--cat, var(--acc)); }
+.app-shell .wg-head .wk-item .grow { padding: 3px 4px 3px 8px; }
+.app-shell .wg-head .wk-item b { font-size: 13px; line-height: 1.2; }
+.app-shell .wg-head .chip.more { min-height: 24px; padding: 0 8px; font-size: 13px; align-self: flex-start; }
+.app-shell .wg .wk-item .ck, .app-shell .wg-block .ck { flex: none; width: 24px; height: 24px; margin: 0; }
+.app-shell .wg-head .wk-item .ck { order: 2; }
+.app-shell .wg .wk-item .ck i, .app-shell .wg-block .ck i { width: 14px; height: 14px; border-radius: 5px; border-width: 1.5px; }
+.app-shell .wg .wk-item .ck i::after, .app-shell .wg-block .ck i::after { width: 6px; height: 3px; border-width: 0 0 1.8px 1.8px; }
+.wg-grid { position: relative; cursor: copy; margin-bottom: 14px; }
+.wg-grid .hour { position: absolute; left: 42px; right: 0; height: 0; border-top: 1px solid var(--line); pointer-events: none; font-style: normal; opacity: .7; }
+.wg-grid .hour:first-of-type { border: 0; }
+.wg-grid .hour span { position: absolute; left: -42px; top: -.75em; font-size: 12.5px; line-height: 1.5; color: var(--soft); font-variant-numeric: tabular-nums; }
+.wg-grid .hour:first-of-type span { top: 0; }
+.wg-col { position: absolute; top: 0; bottom: 0; pointer-events: none; }
+.wg-col::before { content: ""; position: absolute; left: -2px; top: 0; bottom: 0; border-left: 1px solid var(--line); }
+.wg-col.today { background: rgba(var(--g), .3); }
+.wg-col.aimed { background: color-mix(in srgb, var(--acc) 16%, transparent); }
+.app-shell .wg-block { position: absolute; z-index: 1; display: flex; align-items: flex-start; box-sizing: border-box; overflow: hidden; border-radius: 8px; cursor: grab;
+  background: color-mix(in srgb, var(--cat, var(--acc)) 34%, rgb(var(--g))); box-shadow: inset 3px 0 0 var(--cat, var(--acc)); }
+.app-shell .wg-block:hover { background: color-mix(in srgb, var(--cat, var(--acc)) 44%, rgb(var(--g))); z-index: 2; }
+.app-shell .wg-block.stays { cursor: default; }
+.app-shell .wg-block .grow { flex: 1; min-width: 0; padding: 3px 3px 3px 8px; min-height: 0; cursor: inherit; }
+.wg-block time { display: block; font: 600 11.5px/15px var(--f-body); color: var(--ink); opacity: .75; white-space: nowrap; overflow: hidden; font-variant-numeric: tabular-nums; }
+.wg-block b { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: var(--lines); overflow: hidden; font: 600 13px/16px var(--f-body); color: var(--ink); overflow-wrap: break-word; hyphens: auto; }
+.wg-block.done { opacity: .5; }
+.wg-block.done b { text-decoration: line-through; }
+.wg.dragging .wg-block:not(.held):not(.ghost) { opacity: .5; }
+.app-shell .wg-block.held { z-index: 4; box-shadow: inset 3px 0 0 var(--cat, var(--acc)), inset 0 0 0 2px var(--acc), 0 12px 26px -10px var(--sh); }
+.app-shell .wg-block.ghost { background: rgba(var(--g), .8); box-shadow: inset 0 0 0 2px var(--acc); pointer-events: none; }
+.wg-block .edge { position: absolute; left: 0; right: 0; bottom: 0; height: 7px; cursor: ns-resize; touch-action: none; }
+.wg-block .edge::after { content: ""; position: absolute; left: 50%; bottom: 2px; width: 22px; height: 3px; margin-left: -11px; border-radius: 2px; background: var(--acc); opacity: 0; transition: opacity .15s; }
+.wg-block:hover .edge::after { opacity: .5; }
+.wg-grid .now { position: absolute; height: 2px; margin-top: -1px; border-radius: 1px; background: #e0435c; pointer-events: none; z-index: 3; }
+.wg-grid .aim { position: absolute; z-index: 7; padding: 4px 11px; border-radius: 11px; background: var(--acc); color: var(--on); font: 700 16px/1.2 var(--f-body); white-space: nowrap; font-variant-numeric: tabular-nums; pointer-events: none;
+  transform: translateY(calc(-100% - 7px)); box-shadow: 0 8px 20px -8px rgba(0,0,0,.5); }
+.wg-grid .aim.under { transform: translateY(7px); }
+.wg-grid .aim.left { transform: translate(-100%, calc(-100% - 7px)); }
+.wg-grid .aim.left.under { transform: translate(-100%, 7px); }
+.app-shell .wg-grid .draft { position: absolute; z-index: 5; min-width: 180px; padding: 6px 10px; box-sizing: border-box; border-radius: 9px; display: flex; align-items: center; background: rgb(var(--g)); box-shadow: inset 0 0 0 2px var(--acc), 0 12px 26px -10px var(--sh); }
+.app-shell .wg-grid .draft input { width: 100%; margin: 0; padding: 0; border: 0; outline: 0; background: none; box-shadow: none; font: 600 15px var(--f-body); color: var(--ink); }
 
 /* ── the day by the hour ── */
 .plan.byhour { -webkit-user-select: none; user-select: none; }

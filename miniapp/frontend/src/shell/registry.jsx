@@ -34,7 +34,7 @@ export const SECTIONS = {
     { key: 'money', label: 'Деньги', icon: 'coin', hint: text('траты и долги'), render: (c) => <NxFinance s={c.s} /> },
     { key: 'notes', label: 'Заметки', icon: 'note', hint: counted('заметка', 'заметки', 'заметок', 'и идеи'), render: () => <Notes /> },
     { key: 'tasks', label: 'Все дела', icon: 'chk', hint: counted('открытое', 'открытых', 'открытых', 'с подзадачами'),
-      render: (c) => <Week titleSlot={c.wide && c.titleSlot} onToggle={c.toggle} onOpen={c.openItem} aside={[
+      render: (c) => <Week wide={c.wide} titleSlot={c.titleSlot} onToggle={c.toggle} onOpen={c.openItem} aside={[
         { name: 'Закрытые', render: () => <ClosedTasks s={c.s} openTask={c.openTask} /> },
         { name: 'Календарь на айфоне', render: () => <CalendarLink s={c.s} /> }]} /> },
     { key: 'cats', app: true, label: 'Коты', icon: 'cat', hint: counted('дело сегодня', 'дела сегодня', 'дел сегодня', 'уход и здоровье'),
@@ -56,7 +56,7 @@ export const SECTIONS = {
     { key: 'cash', label: 'Касса', icon: 'coin', hint: text('доход и статистика'), render: (c) => <Cash s={c.s} /> },
     { key: 'acal', label: 'Луна', icon: 'cal', hint: text('календарь фаз'), render: (c) => <MoonPhasesSheet s={c.s} open /> },
     { key: 'anote', label: 'Работы', icon: 'chk', hint: counted('в процессе', 'в процессе', 'в процессе', 'задачи практики'),
-      render: (c) => <Week night titleSlot={c.wide && c.titleSlot} onToggle={c.toggle} onOpen={c.openItem} aside={[
+      render: (c) => <Week night wide={c.wide} titleSlot={c.titleSlot} onToggle={c.toggle} onOpen={c.openItem} aside={[
         { name: 'Чеклисты', render: () => <ArChecklists s={c.s} /> },
         { name: 'Завершённые', render: () => <ClosedWorks s={c.s} openWork={c.openWork} /> }]} /> },
     { key: 'za', app: true, label: 'Заря', icon: 'star', hint: (n) => (n ? `${n} впереди` : 'консультации'), render: () => <Booking side="arcana" /> },
