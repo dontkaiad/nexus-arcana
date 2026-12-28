@@ -18,7 +18,7 @@ Operations, budget lines, debts, goals, cushion.
 
 ## How to look
 
-- The agent of the bot: none: the agent has no tool for money, such a phrase goes the old way.
+- The agent of the bot: `money` (kind `money`: `nexus/agent/money.py`) and `ledger` (kind `debts`: `nexus/agent/ledger.py`, `core/finance_ledger.py`), off until switched on; the rest of money goes the old way.
 - Code: `core/repos/pg_finance_repo.py`, `core/payment.py:write_payment`.
 
 ```sql
