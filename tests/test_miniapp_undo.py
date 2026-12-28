@@ -77,7 +77,7 @@ async def _task(uid: str, deadline: str = "", reminder: str = "", repeat: str = 
         props["Напоминание"] = {"date": {"start": reminder}}
     task_id = await PgTasksRepo().create("", props)
     if repeat:
-        await PgTasksRepo().set_repeat_fields(task_id, repeat, repeat_time="10:00")
+        await PgTasksRepo().set_repeat_fields(task_id, repeat, repeat_time="10:00", user_id=uid)
     return task_id
 
 

@@ -92,10 +92,10 @@ def test_migration_up_down_reversible_keeps_tasks():
 async def test_set_cat_attaches_and_detaches():
     cid, tid = _mk_cat(), _mk_task()
     repo = PgTasksRepo()
-    assert await repo.set_cat(str(tid), cid) is True
+    assert await repo.set_cat(str(tid), cid, MARK) is True
     assert _cat_of(tid) == cid
     assert (await repo.retrieve_page(str(tid))).cat_id == cid
-    assert await repo.set_cat(str(tid), None) is True
+    assert await repo.set_cat(str(tid), None, MARK) is True
     assert _cat_of(tid) is None
     assert (await repo.retrieve_page(str(tid))).cat_id is None
 
@@ -104,8 +104,9 @@ async def test_set_cat_attaches_and_detaches():
 async def test_set_cat_unknown_task_or_cat_returns_false():
     cid, tid = _mk_cat(), _mk_task()
     repo = PgTasksRepo()
-    assert await repo.set_cat("999999999999", cid) is False        # нет задачи
-    assert await repo.set_cat(str(tid), 999999999999) is True      # an id of the cat app: no foreign key (ADR-0080)
+    assert await repo.set_cat("999999999999", cid, MARK) is False        # нет задачи
+    assert await repo.set_cat(str(tid), 999999999999, MARK) is True      # an id of the cat app: no foreign key (ADR-0080)
+    assert await repo.set_cat(str(tid), cid, "someone-else") is False     # another owner's task is «not found»
 
 
 def test_deleting_cat_leaves_its_tasks_as_they_are():

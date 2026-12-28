@@ -135,7 +135,7 @@ async def edit(task_id: str, *, user_id: str, tg_id: int = 0, title: Optional[st
     if props:
         await deeds._repo.set_props(task.id, props, user_id=user_id)
     if cat_id is not KEEP:
-        if not await deeds._repo.set_cat(task.id, cat_id):
+        if not await deeds._repo.set_cat(task.id, cat_id, user_id):
             return Edited(deeds.FAILED, title=task.title)
         values["cat_id"] = cat_id
     result = Edited(EDITED if values else UNCHANGED, title=title or task.title, values=values, rejected=refused)

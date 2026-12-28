@@ -342,7 +342,7 @@ def _create_sync(
         return result.fetchone()[0]
 
 
-def _set_status_sync(task_id: str, status: str) -> bool:
+def _set_status_sync(task_id: str, status: str, user_id: str) -> bool:
     _ensure_lookups()
     sid = _match(_status_id, status)
     if sid is None:
@@ -351,7 +351,7 @@ def _set_status_sync(task_id: str, status: str) -> bool:
         with get_engine().begin() as conn:
             conn.execute(
                 tasks.update()
-                .where(tasks.c.id == int(task_id))
+                .where(tasks.c.id == int(task_id), tasks.c.user_id == require_owner(user_id))
                 .values(status_id=sid, updated_at=text("now()"))
             )
         return True
@@ -372,10 +372,11 @@ def _record_completion_sync(task_id: str, done_by: str, source: str) -> bool:
         return False
 
 
-def _set_cat_sync(task_id: str, cat_id: Optional[int]) -> bool:
+def _set_cat_sync(task_id: str, cat_id: Optional[int], user_id: str) -> bool:
+    owner = require_owner(user_id)
     try:
         with get_engine().begin() as conn:
-            r = conn.execute(tasks.update().where(tasks.c.id == int(task_id))
+            r = conn.execute(tasks.update().where(tasks.c.id == int(task_id), tasks.c.user_id == owner)
                              .values(cat_id=cat_id, updated_at=text("now()")))
         return bool(r.rowcount)
     except Exception as e:
@@ -493,6 +494,7 @@ def _set_repeat_fields_sync(
     repeat: str,
     day_of_week: Optional[str],
     repeat_time: Optional[str],
+    user_id: str,
 ) -> bool:
     _ensure_lookups()
     vals: dict = {"updated_at": text("now()")}
@@ -507,12 +509,12 @@ def _set_repeat_fields_sync(
         vals["repeat_time"] = repeat_time
     try:
         with get_engine().begin() as conn:
-            conn.execute(
+            res = conn.execute(
                 tasks.update()
-                .where(tasks.c.id == int(task_id))
+                .where(tasks.c.id == int(task_id), tasks.c.user_id == require_owner(user_id))
                 .values(**vals)
             )
-        return True
+        return res.rowcount > 0
     except Exception as e:
         logger.error("_set_repeat_fields_sync: %s", e)
         return False
@@ -576,7 +578,7 @@ def _active_with_future_deadline_no_reminder_sync(user_id: str) -> List[Task]:
     return [_to_task(r) for r in rows]
 
 
-def _clear_reminder_sync(task_id: str) -> bool:
+def _clear_reminder_sync(task_id: str, user_id: str) -> bool:
     """Обнулить tasks.reminder (напоминание отработало — как missed или live)."""
     try:
         tid = int(task_id)
@@ -584,7 +586,7 @@ def _clear_reminder_sync(task_id: str) -> bool:
         return False
     with get_engine().begin() as conn:
         res = conn.execute(
-            tasks.update().where(tasks.c.id == tid).values(reminder=None)
+            tasks.update().where(tasks.c.id == tid, tasks.c.user_id == require_owner(user_id)).values(reminder=None)
         )
     return res.rowcount > 0
 
@@ -711,9 +713,9 @@ class PgTasksRepo:
         )
         return str(pid) if pid else None
 
-    async def set_status(self, page_id: str, status: str) -> bool:
+    async def set_status(self, page_id: str, status: str, user_id: str) -> bool:
         """A bare status write. «Done» and «reopen» are actions: `core.deeds`."""
-        return await asyncio.to_thread(_set_status_sync, page_id, status)
+        return await asyncio.to_thread(_set_status_sync, page_id, status, user_id)
 
     async def claim_done(self, page_id: str, user_id: str, *, done_at: datetime) -> bool:
         return await asyncio.to_thread(_claim_done_sync, page_id, user_id, done_at)
@@ -753,15 +755,15 @@ class PgTasksRepo:
         поэтому вызывается явно (Mini App «done», бот на дедлайн-пинге)."""
         return await asyncio.to_thread(_record_completion_sync, page_id, str(done_by or ""), source)
 
-    async def set_cat(self, page_id: str, cat_id: Optional[int]) -> bool:
+    async def set_cat(self, page_id: str, cat_id: Optional[int], user_id: str) -> bool:
         """Привязать задачу к коту (None — отвязать). Принадлежность кота владельцу проверяет вызывающий."""
-        return await asyncio.to_thread(_set_cat_sync, page_id, cat_id)
+        return await asyncio.to_thread(_set_cat_sync, page_id, cat_id, user_id)
 
-    async def set_in_progress(self, page_id: str) -> None:
-        await asyncio.to_thread(_set_status_sync, page_id, "In progress")
+    async def set_in_progress(self, page_id: str, user_id: str) -> None:
+        await asyncio.to_thread(_set_status_sync, page_id, "In progress", user_id)
 
-    async def set_archived(self, page_id: str) -> None:
-        await asyncio.to_thread(_set_status_sync, page_id, "Archived")
+    async def set_archived(self, page_id: str, user_id: str) -> None:
+        await asyncio.to_thread(_set_status_sync, page_id, "Archived", user_id)
 
     async def set_props(self, page_id: str, props: dict, user_id: Optional[str] = None) -> None:
         await asyncio.to_thread(_set_props_sync, page_id, props, user_id)
@@ -772,9 +774,10 @@ class PgTasksRepo:
         repeat: str,
         day_of_week: Optional[str] = None,
         repeat_time: Optional[str] = None,
+        *, user_id: str,
     ) -> bool:
         return await asyncio.to_thread(
-            _set_repeat_fields_sync, page_id, repeat, day_of_week, repeat_time
+            _set_repeat_fields_sync, page_id, repeat, day_of_week, repeat_time, user_id
         )
 
     async def list_all(self, user_id: str = "") -> List[Task]:
@@ -793,5 +796,5 @@ class PgTasksRepo:
     async def active_with_future_deadline_no_reminder(self, user_id: str = "") -> List[Task]:
         return await asyncio.to_thread(_active_with_future_deadline_no_reminder_sync, user_id)
 
-    async def clear_reminder(self, task_id: str) -> bool:
-        return await asyncio.to_thread(_clear_reminder_sync, task_id)
+    async def clear_reminder(self, task_id: str, user_id: str) -> bool:
+        return await asyncio.to_thread(_clear_reminder_sync, task_id, user_id)

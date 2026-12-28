@@ -64,7 +64,7 @@ async def mk_task(owner, title, *, reminder=None, deadline=None, repeat=None, re
         props["Дедлайн"] = _date(deadline)
     tid = await PgTasksRepo().create("", props)
     if repeat:
-        await PgTasksRepo().set_repeat_fields(tid, repeat, None, repeat_time)
+        await PgTasksRepo().set_repeat_fields(tid, repeat, None, repeat_time, user_id=owner)
     return tid
 
 
@@ -239,7 +239,7 @@ async def test_all_day_deadline_keeps_its_day(new):
 @pytest.mark.asyncio
 async def test_closed_and_foreign_rows_are_not_touched():
     mine_done = await mk_task(OWNER, "старое", reminder="2026-12-21T16:00+03:00", repeat="Ежедневно", repeat_time="16:00")
-    await PgTasksRepo().set_status(mine_done, "Done")
+    await PgTasksRepo().set_status(mine_done, "Done", OWNER)
     foreign = await mk_task(OWNER_B, "чужое", reminder="2026-12-21T16:00+03:00", repeat="Ежедневно", repeat_time="16:00")
     before = (tuple(task_row(mine_done)), tuple(task_row(foreign)))
 
