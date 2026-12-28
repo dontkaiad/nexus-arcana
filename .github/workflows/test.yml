@@ -27,6 +27,16 @@ jobs:
       # the screens in a real browser at 1440 and 360 px (e2e/, the API is invented)
       - run: npx playwright install --with-deps chromium
       - run: npm run e2e
+      - run: npx playwright test e2e/atelier.spec.mjs
+        if: always()
+        env:
+          SHOTS: shots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shots
+          path: miniapp/frontend/shots
+          retention-days: 1
 
   pytest:
     runs-on: ubuntu-latest
