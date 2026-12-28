@@ -210,6 +210,11 @@
   "review_status": 3,
   "scope": 1
  },
+ "core/repos/pg_cats_move_repo.py": {
+  "cat_id": 8,
+  "category": 1,
+  "person_id": 1
+ },
  "core/repos/pg_cats_repo.py": {
   "cat_block": 7,
   "cat_id": 19,
@@ -480,7 +485,7 @@
  },
  "miniapp/backend/routes/shell.py": {
   "cat_id": 1,
-  "category": 8
+  "category": 7
  },
  "miniapp/backend/routes/today.py": {
   "category": 2,
