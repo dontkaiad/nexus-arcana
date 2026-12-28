@@ -273,7 +273,7 @@ async def handle_reply_text(message: Message, text: str, user_id: str = "") -> b
                 # Закрываем money-пункт чеклиста
                 money_item = next((p for p in items if _money_word(_name(p))), None)
                 if money_item:
-                    await _arcana_repo.update_status(money_item["id"], "Done")
+                    await _arcana_repo.update_status(money_item["id"], user_id, "Done")
                 handled = True
             except Exception as e:
                 logger.warning("barter money handler failed: %s", e)
@@ -307,20 +307,20 @@ async def handle_reply_text(message: Message, text: str, user_id: str = "") -> b
                     new_part = " ".join(new_words).strip(" -—:")
                     if new_part:
                         await _arcana_repo.update(
-                            target["id"], name=new_part, status="done"
+                            target["id"], user_id, name=new_part, status="done"
                         )
                         handled = True
         if not handled and old_part and new_part:
             target = _fuzzy_pick(old_part, items)
             if target:
-                await _arcana_repo.update(target["id"], name=new_part, status="done")
+                await _arcana_repo.update(target["id"], user_id, name=new_part, status="done")
                 handled = True
 
     # ── 3) «отдала X / закрыла X» — fuzzy match ────────────────────────────
     if not handled and _DONE_VERBS_RE.search(text or ""):
         target = _fuzzy_pick(text, items)
         if target:
-            await _arcana_repo.update_status(target["id"], "Done")
+            await _arcana_repo.update_status(target["id"], user_id, "Done")
             handled = True
 
     if handled:

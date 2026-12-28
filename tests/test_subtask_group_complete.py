@@ -47,7 +47,7 @@ async def test_nexus_checkout_says_the_group_is_done_in_the_same_message():
     q.message.edit_text = AsyncMock()
 
     with patch.object(nx, "_fetch_all_display_items", AsyncMock(return_value=[item])), \
-         patch.object(nx._repo, "mark_done", AsyncMock(return_value=1)):
+         patch.object(nx._repo, "mark_done", autospec=True, return_value=1):
         await nx.on_checkout(q, user_id="u1")
 
     q.message.answer.assert_not_awaited()
@@ -74,7 +74,7 @@ async def test_arcana_checkout_offers_complete_work_on_group_done():
     q = _fake_query("lt_checkout", uid)
 
     with patch.object(ar, "_fetch_all_display_items", AsyncMock(return_value=[item])), \
-         patch.object(ar._repo, "mark_done", AsyncMock(return_value=1)):
+         patch.object(ar._repo, "mark_done", autospec=True, return_value=1):
         await ar.on_checkout(q, user_id="u2")
 
     texts = [c.args[0] for c in q.message.answer.await_args_list]

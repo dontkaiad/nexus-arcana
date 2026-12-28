@@ -1279,7 +1279,7 @@ async def finance_post_save(kind: str, category: str, title: str, amount: float,
             crossed = []
             for m in matches:
                 if re.search(rf"(?<!\w){re.escape(m['name'])}(?!\w)", title, re.IGNORECASE):
-                    await ListsRepo().mark_item_done(m["id"])
+                    await ListsRepo().mark_item_done(m["id"], user_id)
                     crossed.append(m["name"])
                     gone.append(str(m["id"]))
             if crossed:

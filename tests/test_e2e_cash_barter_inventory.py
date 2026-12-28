@@ -296,7 +296,7 @@ def test_barter_toggle_done_via_lists_endpoint(client):
                AsyncMock(return_value=FAKE_USER_ID)):
         r = client.post("/api/lists/99/done")
     assert r.status_code == 200, r.text
-    mock_nx.update_status.assert_awaited_once_with("99", "Done")
+    mock_nx.update_status.assert_awaited_once_with("99", "user-notion-id-42", "Done")
 
 
 # ═══════════════════════════════════════════════════════════════════════════

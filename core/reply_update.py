@@ -457,7 +457,7 @@ async def apply_updates(
     if page_type == "memory":
         return await _apply_memory(page_id, updates)
     if page_type == "list":
-        return await _apply_list(page_id, updates)
+        return await _apply_list(page_id, updates, user_id)
     if page_type == "checklist":
         return await _apply_checklist(page_id, updates, user_id)
     return {}
@@ -583,23 +583,23 @@ async def _apply_memory(page_id: str, updates: Dict[str, Any]) -> Dict[str, Any]
     return applied
 
 
-async def _apply_list(page_id: str, updates: Dict[str, Any]) -> Dict[str, Any]:
+async def _apply_list(page_id: str, updates: Dict[str, Any], user_id: str) -> Dict[str, Any]:
     """list page_type → добавляет новую позицию в тот же список, что и
     оригинальная (add_item — единственное поле, которое сюда реально
     доходит; move_to_notes снимается ДО apply_updates вызывающей стороной,
     см. _list_reply_system). Список/категория/юзер берутся с оригинальной
     позиции (get_by_id) — reply «и ещё соль» не обязан их повторять."""
     add_item_text = updates.get("add_item")
-    if not add_item_text:
+    if not add_item_text or not user_id:
         return {}
     from core import list_manager as _lm
     from core.repos.lists_repo import _repo as lists_repo
     from core.repos.pg_nexus_lists_repo import _notion_type
 
-    item = await _lm._nexus_repo.get_by_id(page_id)
+    item = await _lm._nexus_repo.get_by_id(page_id, user_id)
     bot_name = "☀️ Nexus"
     if not item:
-        item = await _lm._arcana_repo.get_by_id(page_id)
+        item = await _lm._arcana_repo.get_by_id(page_id, user_id)
         bot_name = "🌒 Arcana"
     if not item:
         return {}

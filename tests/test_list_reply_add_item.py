@@ -43,7 +43,7 @@ async def test_apply_list_adds_item_with_inherited_category_and_type():
     with patch("core.list_manager._nexus_repo.get_by_id", AsyncMock(return_value=item)), \
          patch("core.repos.lists_repo.ListsRepo.add", AsyncMock(
              return_value=[{"id": "99", "name": "Соль"}])) as add:
-        applied = await _apply_list("42", {"add_item": "Соль"})
+        applied = await _apply_list("42", {"add_item": "Соль"}, "u1")
 
     assert applied == {"Добавлено": "Соль"}
     add.assert_awaited_once_with(
@@ -62,7 +62,7 @@ async def test_apply_list_falls_back_to_arcana_repo():
          patch("core.list_manager._arcana_repo.get_by_id", AsyncMock(return_value=item)), \
          patch("core.repos.lists_repo.ListsRepo.add", AsyncMock(
              return_value=[{"id": "100", "name": "Спички"}])) as add:
-        applied = await _apply_list("7", {"add_item": "Спички"})
+        applied = await _apply_list("7", {"add_item": "Спички"}, "u1")
 
     assert applied == {"Добавлено": "Спички"}
     args, _ = add.await_args
@@ -72,7 +72,7 @@ async def test_apply_list_falls_back_to_arcana_repo():
 @pytest.mark.asyncio
 async def test_apply_list_no_add_item_field_is_noop():
     with patch("core.list_manager._nexus_repo.get_by_id", AsyncMock()) as get_by_id:
-        applied = await _apply_list("42", {})
+        applied = await _apply_list("42", {}, "u1")
     assert applied == {}
     get_by_id.assert_not_awaited()
 
@@ -82,7 +82,7 @@ async def test_apply_list_item_not_found_anywhere_returns_empty():
     with patch("core.list_manager._nexus_repo.get_by_id", AsyncMock(return_value=None)), \
          patch("core.list_manager._arcana_repo.get_by_id", AsyncMock(return_value=None)), \
          patch("core.repos.lists_repo.ListsRepo.add", AsyncMock()) as add:
-        applied = await _apply_list("999", {"add_item": "Соль"})
+        applied = await _apply_list("999", {"add_item": "Соль"}, "u1")
     assert applied == {}
     add.assert_not_awaited()
 
@@ -95,7 +95,7 @@ async def test_apply_list_add_failure_returns_empty():
     )
     with patch("core.list_manager._nexus_repo.get_by_id", AsyncMock(return_value=item)), \
          patch("core.repos.lists_repo.ListsRepo.add", AsyncMock(return_value=[])):
-        applied = await _apply_list("42", {"add_item": "Соль"})
+        applied = await _apply_list("42", {"add_item": "Соль"}, "u1")
     assert applied == {}
 
 

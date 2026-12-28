@@ -168,7 +168,7 @@ def test_her_later_change_is_shown_and_kept(fake):
     note, note_write = idea()
     _sql("UPDATE notes SET title = title || ' правка', updated_at = now() + interval '5 seconds' WHERE id = :i", i=note)
     added = thing()
-    pg_nexus_lists_repo._nl_update_sync(str(added["added"][0]["id"]), location="ящик")
+    pg_nexus_lists_repo._nl_update_sync(str(added["added"][0]["id"]), MARK, location="ящик")
     fake.feed, fake.refuses = [wardrobe_row(5, changed=True)], {5: "changed"}
     assert {r["state"] for r in feed()["rows"]} == {"changed"}
     got = undo(f"memory:{fact['write_id']}", f"idea:{note_write}", f"lists:{added['write_id']}", "atelier:5")

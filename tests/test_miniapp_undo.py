@@ -202,7 +202,7 @@ async def test_an_undone_purchase_is_open_again_and_its_expense_is_gone(owner, c
     assert answer.json()["finance_created"]
     assert _undo(client, answer).status_code == 200
 
-    assert (await repo.get_by_id(item.id)).status != "done"
+    assert (await repo.get_by_id(item.id, owner)).status != "done"
     from core.repos.finance_table import nexus_budget
     from core.repos.pg_finance_repo import _get_engine
     from sqlalchemy import select
