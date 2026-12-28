@@ -1,6 +1,6 @@
 # LISTS — data-model contract (🗒️ Списки)
 
-Code conforms to: b9d3367 (+ this change: #149 — notion_id column dropped). (+ #144: user_notion_id → user_id; + #45: Mini App `PATCH /api/lists/{id}` edit; + #45/C: Arcana 🛒 Покупки + 📋 Чеклисты surfaced in the Ритуалы / Работы tabs.) (+ #242, 24cb626: `nexus_lists.shared` column.) (+ #429: `nexus_lists_mcp_writes` journal, inventory over MCP; + #461: shopping over MCP.) This spec describes the lists data model as of
+Code conforms to: b9d3367 (+ this change: #149 — notion_id column dropped). (+ #144: user_notion_id → user_id; + #45: Mini App `PATCH /api/lists/{id}` edit; + #45/C: Arcana 🛒 Покупки + 📋 Чеклисты surfaced in the Ритуалы / Работы tabs.) (+ #242, 24cb626: `nexus_lists.shared` column.) (+ #429: `nexus_lists_mcp_writes` journal, inventory over MCP; + #461: shopping over MCP.) (+ care goes to the Atelier, migration `b3d5f7a9c1e6`.) This spec describes the lists data model as of
 that commit; update it in the same PR that changes the model.
 
 > Contract, not snapshot. Describes the persistent model, the guarantees of
@@ -144,6 +144,13 @@ multi-step flows; handlers call the facade, not the repos directly.
   `add_shopping(user_id, items)` inserts only names not already open, `list_type = 'покупки'`, journal action `shopping_add`.
   No update or delete of an existing row. Entry points: `miniapp/backend/routes/mcp_lists.py`
   (`POST /api/mcp/lists/…`) and the «↩️ Отменить» button in `nexus/handlers/lists.py`.
+
+- **care goes to the Atelier** — a shopping or inventory item of the Nexus lists whose category means care
+  (`core/categories.py:is_care`: «Уход», and «Бьюти» of old rows and open screens) is not inserted here:
+  `core/atelier/care_list.py:place` writes it to the Atelier's wishlist (`have=False`) or things. The bot, the agent and
+  `POST /api/lists` do so; `add_items` returns such an item with the id `atelier-<undo id>`, which `archive_items` takes
+  back. Already there: nothing is written. Refused or silent: the item stays here as «💳 Прочее» and the answer says so.
+  The MCP lists token refuses the category (422). `CATEGORY_TO_FINANCE` still pays both names as «💅 Бьюти».
 
 ## Invariants
 
