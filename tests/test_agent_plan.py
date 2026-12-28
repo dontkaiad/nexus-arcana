@@ -20,7 +20,8 @@ def _clean_plan():
 
 
 @pytest.mark.parametrize("word, category", [("кафе", "🍱 Кафе/Доставка"), ("продукты", "🍜 Продукты"),
-                                            ("штуки", "")])
+                                            ("штуки", ""), ("импульсивные траты", "🎲 Импульсивные"),
+                                            ("прочные ботинки", ""), ("доставку цветов", ""), ("всё кроме кафе", "")])
 def test_the_category_of_her_word(word, category):
     assert plan.category_of(word) == category
 

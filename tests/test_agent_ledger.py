@@ -134,3 +134,17 @@ async def test_a_new_debt_with_a_similar_name_is_asked(world, monkeypatch):
     assert _rows() == [("Мария", 900.0, True)]
     await world.press(world.buttons()["Новый: Мара"])
     assert _rows() == [("Мария", 900.0, True), ("Мара", 100.0, True)]
+
+
+@pytest.mark.parametrize("said, name", [("отдала Марии 400, Петя подождёт", "Марии"), ("отдала Мария Петрова 400", "Мария")])
+async def test_another_name_in_the_message_never_pays(world, monkeypatch, said, name):
+    await _say(world, monkeypatch, "новый долг Мария 900", action="debt_new", name="Мария")
+    await _say(world, monkeypatch, "новый долг Петя 800", action="debt_new", name="Петя")
+    await _say(world, monkeypatch, said, action="debt_pay", name=name)
+    assert [a for _, a, _ in _rows()] == [900.0, 800.0] and "Это про «Мария»?" in world.texts()[-1]
+
+
+async def test_a_new_debt_the_repo_would_merge_is_asked(world, monkeypatch):
+    await _say(world, monkeypatch, "новый долг Борис 900", action="debt_new", name="Борис")
+    await _say(world, monkeypatch, "новый долг Борисов 100", action="debt_new", name="Борисов")
+    assert _rows() == [("Борис", 900.0, True)] and "Новый: Борисов" not in world.buttons()

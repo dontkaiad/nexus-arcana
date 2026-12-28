@@ -83,6 +83,10 @@ async def _press(call: CallbackQuery, user_id: str) -> None:
             await call.message.answer(live.not_all_back(done, stayed))
             return
         keyboard = await live._record_keyboard(user_id, ref)
+        asked = [row for row in getattr(call.message.reply_markup, "inline_keyboard", None) or []
+                 if str(row[0].callback_data).startswith(f"{live.CB}:a:")]          # the open question keeps its buttons
+        if asked:
+            keyboard = InlineKeyboardMarkup(inline_keyboard=asked + (keyboard.inline_keyboard if keyboard else []))
         if keyboard is None:
             await agent_repo.move(user_id, ref, "undone", frm=("new", "placed", "asked", "unsorted"))
         await call.message.edit_reply_markup(reply_markup=keyboard)

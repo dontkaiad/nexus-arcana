@@ -143,3 +143,22 @@ async def test_two_things_are_two_records_each_with_its_own_undo(world, monkeypa
     assert [(float(a), d) for a, d in _sql(ROWS, u=U)] == [(500.0, "такси")]
     await world.press(buttons["↩️ Вернуть"])
     assert not _sql(ROWS, u=U)
+
+
+@pytest.mark.parametrize("said", ["кофе и такси 800", "кофе 5 и такси 500", "кофе 300 и такси пятьсот"])
+async def test_two_things_and_one_sum_write_nothing(world, monkeypatch, said):
+    Model(monkeypatch, [use("money", type="expense", what="кофе", category="🍱 Кафе/Доставка"),
+                        use("money", "t2", type="expense", what="такси", category="🚕 Транспорт")])
+    await world.say(said)
+    assert not _sql(ROWS, u=U) and "несколько трат" in world.texts()[-1]
+
+
+async def test_undo_of_one_record_keeps_the_open_question(world, monkeypatch):
+    Model(monkeypatch, [use("money", type="expense", what="кофе", category="🍱 Кафе/Доставка"),
+                        use("money", "t2", type="expense", what="такси", category="🚕 Транспорт"),
+                        use("money", "t3", type="expense", what="штука", category="нет такой")])
+    await world.say("кофе 300, такси 500 и штука 700")
+    buttons = world.buttons()
+    assert "🍜 Продукты" in buttons
+    await world.press(next(v for k, v in buttons.items() if "кофе" in k))
+    assert "🍜 Продукты" in world.buttons()

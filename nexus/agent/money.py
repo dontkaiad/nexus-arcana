@@ -144,7 +144,15 @@ async def apply(ctx, msg, calls: List[dict]) -> Outcome:
             label = f"{todo['title'][:20]} {shown(value)}" if len(calls) > 1 else f"Только {shown(value)}"
             choices[label] = {**todo, "amount": value}
         return Outcome(question="Тут не одна сумма. Какую записать? Остальное пришли отдельно.", choices={**choices, NO: None})
-    todo = await _todo(ctx, _call_of(calls, text, amounts, 0) if amounts else calls[0], said)
+    if len(calls) > 1:                       # several things and one sum or none: whose it is is not ours to guess
+        choices = {}
+        for call in calls[:3] if amounts else []:
+            one = await _todo(ctx, call, said)
+            choices[f"{one['title'][:20]} {shown(amounts[0][0])}"] = {**one, "amount": amounts[0][0]}
+        named = ", ".join(str(c.get("what") or "?") for c in calls[:4])
+        return Outcome(question=f"Тут несколько трат ({named}), а суммы не на каждую. Пришли каждую с суммой.",
+                       choices={**choices, NO: None})
+    todo = await _todo(ctx, calls[0], said)
     if not amounts:
         return Outcome(question=f"Сколько за «{todo['title']}»? Ответь числом.", choices={NO: None})
     return await run(ctx, msg, {**todo, "amount": amounts[0][0]})

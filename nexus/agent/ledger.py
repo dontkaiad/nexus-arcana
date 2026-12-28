@@ -44,29 +44,38 @@ def _matches(said: str, names: List[str], action: str) -> List[str]:
     return exact or [n for n in names if words and all(w in _stem(n).split() for w in words)]
 
 
-async def _said_by_her(ctx, names: List[str]) -> List[str]:
-    """The names that stand in her words as they are written, or belong to a person she named by a known alias."""
-    words = _key(f"{ctx.text} {ctx.heard}")
-    exact = [n for n in names if f" {_key(n)} " in f" {words} "]
-    exact = [n for n in exact if not any(m != n and f" {_key(n)} " in f" {_key(m)} " for m in exact)]
-    return exact or await books.named_persons(ctx.user_id, words.split(), names)
+async def _sure(ctx, said: str, names: List[str]) -> str:
+    """The row this very payment names without a doubt: she said `said` herself, and it is the name as written or a known
+    alias of the person. Another name standing elsewhere in the message never counts."""
+    words = f" {_key(ctx.text + ' ' + ctx.heard)} "
+    if f" {_key(said)} " not in words:
+        return ""
+    surname = re.search(rf"(?i:{re.escape(said)})\s+[А-ЯЁ][а-яё]+", ctx.text)      # «Мария Петрова» is not «Мария»
+    exact = [n for n in names if _key(n) == _key(said)]
+    if exact and not surname:
+        return exact[0]
+    persons = await books.named_persons(ctx.user_id, _key(said).split(), names) if not surname else []
+    return persons[0] if len(persons) == 1 else ""
 
 
 async def _whose(ctx, todo: Dict[str, Any], names: List[str]):
     """Money moves on a name only when she said it: a similar one is asked about. → the name, or the question."""
     action, said = todo["op"], todo["name"]
-    near = _matches(said, names, action) if action not in NEW else [n for n in names if _stem(n) == _stem(said)]
-    sure = await _said_by_her(ctx, names)
-    if action in NEW and not near:
-        return said
-    if len(sure) == 1 and (action not in NEW or sure[0] in near):
-        return sure[0]
-    hits = list(dict.fromkeys(sure + near))
+    sure = await _sure(ctx, said, names)
+    if sure:
+        return sure
+    merged = normalize_phrase(said.casefold())                  # what the repo would take for the same row
+    same = [n for n in names if normalize_phrase(n.casefold()) == merged]
+    if action in NEW:
+        near = [n for n in names if _stem(n) == _stem(said)]
+    else:
+        near = _matches(said, names, action)
+    hits = list(dict.fromkeys(same + near))
     if not hits:
-        return Outcome(f"Не нашёл: {_esc(said)}. Ничего не записал.", failed=True)
+        return said if action in NEW else Outcome(f"Не нашёл: {_esc(said)}. Ничего не записал.", failed=True)
     yes = {**todo, "named": True}
     choices = {f"Да, {h}"[:40]: {**yes, "name": h} for h in hits[:3]}
-    if action in NEW and not any(normalize_phrase(h.casefold()) == normalize_phrase(said.casefold()) for h in hits):
+    if action in NEW and not same:
         choices[f"Новый: {said}"[:40]] = yes
     question = f"Это про «{hits[0]}»?" if len(hits) == 1 else "Про кого это?"
     return Outcome(question=question, choices={**choices, NO: None})

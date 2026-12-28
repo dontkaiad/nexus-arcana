@@ -9,23 +9,32 @@ from core import budget_lines
 from core.budget import LIMIT_DISPLAY, display_limit_name
 from core.config import EXPENSE_CATEGORIES
 from core.repos import row_snapshot
+from core.ru_morph import strip_case_ending
 from nexus.agent import money
 from nexus.agent.act import Stays
 from nexus.agent.changes import NO, Outcome, _esc, _keep
 from nexus.handlers.finance import _cat_link
 
 
+_FILLER = {"на", "в", "и", "по", "мой", "мои", "траты", "трат", "расходы", "расход", "расходов", "месяц"}
+
+
 def category_of(words: str) -> str:
-    """«кафе», «привычки» → the category of the closed list, «импульсивные траты» → her own limit line beside the list;
-    '' when her words name none or more than one. For a limit only: the name of a spending is free text."""
+    """«кафе», «привычки» → the category of the closed list, «импульсивные траты» → her own limit line beside the list.
+    '' when any of her words is left unexplained or they name more than one. For a limit only."""
     hits = set()
     for word in re.findall(r"[a-zа-яё]+", words.casefold()):
+        if word in _FILLER:
+            continue
         known = display_limit_name(word)
         if known in EXPENSE_CATEGORIES or known in LIMIT_DISPLAY.values():
             hits.add(known)
-        elif len(word) > 2:
-            found = [c for c in EXPENSE_CATEGORIES if word[:4] in c.casefold()]
-            hits.update(found if len(found) == 1 else [])
+            continue
+        found = [c for c in EXPENSE_CATEGORIES
+                 if strip_case_ending(word) in {strip_case_ending(w) for w in re.findall(r"[а-яё]+", c.casefold())}]
+        if len(found) != 1:
+            return ""
+        hits.add(found[0])
     return hits.pop() if len(hits) == 1 else ""
 
 
