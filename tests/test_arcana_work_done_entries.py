@@ -38,10 +38,10 @@ class FakeWorks:
         self.statuses: list[str] = []
         self.cycles = 0
 
-    async def find_by_id(self, _id):
+    async def find_by_id(self, _id, user_id):
         return self.work
 
-    async def reschedule_cycle(self, _id, deadline=None, reminder=None):
+    async def reschedule_cycle(self, _id, user_id, deadline=None, reminder=None):
         self.cycles += 1
         self.work.status = "open"
         if deadline is not None:
@@ -50,13 +50,13 @@ class FakeWorks:
             self.work.reminder_dt = reminder
         return True
 
-    async def set_status(self, _id, status):
+    async def set_status(self, _id, status, user_id):
         self.statuses.append(status)
         self.work.status = status
         return True
 
-    async def mark_done(self, _id):
-        return await self.set_status(_id, "done")
+    async def mark_done(self, _id, user_id):
+        return await self.set_status(_id, "done", user_id)
 
     def state(self) -> dict:
         w = self.work

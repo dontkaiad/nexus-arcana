@@ -227,15 +227,18 @@ async def _do_reschedule(
 ) -> bool:
     try:
         from arcana.bot import arcana_reminder_flow
-        from arcana.repos.works_tables import works as t_works
-        from core.db import get_engine
+        from core.arcana_gate import works as works_gate
+        from core.date_extract import wall_to_aware
         from core.user_manager import get_user_id, get_tg_ids_for_user
-        import asyncio
 
         # #306: рассылаем во все чаты владельца, не только в чат, где
         # перенесли напоминание (см. work_preview.cb_work_save).
         owner_user_id = await get_user_id(uid)
         recipients = await get_tg_ids_for_user(owner_user_id or "")
+        if not owner_user_id or not await works_gate.find(owner_user_id, work_id):
+            await message.answer("⚠️ Не нашла эту работу.")
+            pending_kv.delete(uid, _KIND)
+            return True
         # Новое напоминание заменяет прежние jobs: дедлайн-пинг при reminder не нужен (#69).
         arcana_reminder_flow.remove_jobs(work_id)
         ok = await arcana_reminder_flow.schedule_reminder(
@@ -251,17 +254,7 @@ async def _do_reschedule(
             pending_kv.delete(uid, _KIND)
             return True
 
-        def _save_reminder():
-            from core.date_extract import wall_to_aware
-            rd = wall_to_aware(reminder_iso[:16], int(tz_offset))
-            with get_engine().begin() as conn:
-                conn.execute(
-                    t_works.update()
-                    .where(t_works.c.id == int(work_id))
-                    .values(reminder=rd)
-                )
-
-        await asyncio.to_thread(_save_reminder)
+        await works_gate.set_reminder(owner_user_id, work_id, wall_to_aware(reminder_iso[:16], int(tz_offset)))
     except Exception as e:
         logger.error("_do_reschedule failed: %s", e)
         await message.answer("⚠️ Ошибка переноса напоминания.")

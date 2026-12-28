@@ -78,35 +78,41 @@ class ArcanaReminderAdapter(ReminderAdapter):
     async def snooze(self, item_id: str, title: str, wall: str, *, tg_id: int, chat_id: int,
                      tz_offset: int) -> str:
         from core.user_manager import get_tg_ids_for_user, get_user_id
-        recipients = await get_tg_ids_for_user(await get_user_id(tg_id) or "")
+        user_id = await get_user_id(tg_id) or ""
+        if not user_id or not await _repo().find_by_id(item_id, user_id):
+            raise RuntimeError("work not found")
+        recipients = await get_tg_ids_for_user(user_id)
         await arcana_reminder_flow.schedule_reminder(chat_id=chat_id, title=title, reminder_dt=wall,
                                                      page_id=item_id, tz_offset=tz_offset,
                                                      recipients=recipients or None)
-        await _repo().reschedule_cycle(item_id, reminder=wall_to_aware(wall, int(tz_offset)))
+        await _repo().reschedule_cycle(item_id, user_id, reminder=wall_to_aware(wall, int(tz_offset)))
         return ""
 
     async def move(self, item: ReminderItem, reminder_wall: Optional[str], deadline_wall: Optional[str],
                    tz_offset: int) -> None:
         await _repo().reschedule_cycle(
-            item.id,
+            item.id, await self._owner_of(item.id),
             deadline=wall_to_aware(deadline_wall, int(tz_offset)) if deadline_wall else None,
             reminder=wall_to_aware(reminder_wall, int(tz_offset)) if reminder_wall else None,
         )
 
     async def archive(self, item_id: str, *, tg_id: int = 0) -> dict:
         """Убрать работу. Запись к ней не трогает (про неё спрашивают отдельно). → чем вернуть."""
-        before = await _repo().snapshot(item_id)
-        await _repo().set_status(item_id, "archived")
-        after = await _repo().snapshot(item_id)
+        user_id = await self._owner_of(item_id)
+        before = await _repo().snapshot(item_id, user_id) if user_id else None
+        if before:
+            await _repo().set_status(item_id, "archived", user_id)
+        after = await _repo().snapshot(item_id, user_id) if before else None
         if not before or not after:
             raise RuntimeError("work not found")
         return {"row": {k: v for k, v in before.items() if after.get(k) != v}}
 
     async def unarchive(self, item_id: str, undo: dict, *, tg_id: int = 0) -> None:
-        await _repo().restore(item_id, undo["row"])
+        await _repo().restore(item_id, undo["row"], await self._owner_of(item_id))
 
     async def _owner_of(self, item_id: str) -> str:
-        work = await _repo().find_by_id(item_id)
+        """Whose work a job or a stored thread is about: the scheduler knows the number only."""
+        work = await _repo().find_for_job(item_id)
         return getattr(work, "user_id", "") or ""
 
     async def booking_ahead(self, item_id: str) -> bool:
@@ -135,19 +141,23 @@ class ArcanaReminderAdapter(ReminderAdapter):
         return int(await get_user_tz(tg_id))
 
     async def get(self, item_id: str):
-        return await _repo().find_by_id(item_id)
+        return await _repo().find_for_job(item_id)
 
     async def clear_reminder(self, item_id: str) -> None:
-        await _repo().clear_reminder(item_id)
+        user_id = await self._owner_of(item_id)
+        if user_id:
+            await _repo().clear_reminder(item_id, user_id)
 
     async def set_reminder(self, item_id: str, wall: str, tz_offset: int) -> None:
-        await _repo().set_reminder(item_id, wall_to_aware(wall, int(tz_offset)))
+        user_id = await self._owner_of(item_id)
+        if user_id:
+            await _repo().set_reminder(item_id, wall_to_aware(wall, int(tz_offset)), user_id)
 
     async def shift_series(self, item: ReminderItem, new_reminder_wall: str,
                            new_deadline_wall: Optional[str], tz_offset: int) -> None:
         # reschedule_cycle: новые deadline/reminder + статус обратно в 'open'
         await _repo().reschedule_cycle(
-            item.id,
+            item.id, await self._owner_of(item.id),
             deadline=wall_to_aware(new_deadline_wall, int(tz_offset)) if new_deadline_wall else None,
             reminder=wall_to_aware(new_reminder_wall, int(tz_offset)),
         )

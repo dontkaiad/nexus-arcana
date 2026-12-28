@@ -1639,7 +1639,7 @@ def test_miniapp_create_writes_real_utc(client):
          patch("miniapp.backend.routes.writes.today_user_tz",
                AsyncMock(return_value=(_today_date(3), 3))), \
          patch("miniapp.backend.routes.writes.get_user_id", AsyncMock(return_value=FAKE_USER_ID)), \
-         patch("core.db.get_engine", lambda: eng), \
+         patch("arcana.repos.pg_works_repo.get_engine", lambda: eng), \
          patch("arcana.bot.arcana_reminder_flow") as flow:
         flow.schedule_reminder = AsyncMock(return_value=True)
         r = client.post("/api/arcana/works", json={
@@ -1694,11 +1694,12 @@ def test_arcana_work_duration_endpoint_sets_and_clears(client):
         with patch("miniapp.backend.routes.writes._works_pg_repo.find_by_id", AsyncMock(return_value=w)), \
              patch("miniapp.backend.routes.writes._works_pg_repo.set_props",
                    AsyncMock(return_value=True)) as m_set, \
+             patch("miniapp.backend.routes.writes.get_user_id", AsyncMock(return_value=FAKE_USER_ID)), \
              patch("miniapp.backend.routes.writes.today_user_tz",
                    AsyncMock(return_value=(_today_date(3), 3))):
             r = client.post("/api/arcana/works/w-5/duration", json={"duration_min": sent})
         assert r.status_code == 200, r.text
-        assert m_set.await_args.args == ("w-5", 3) and m_set.await_args.kwargs == {"duration_min": passed}
+        assert m_set.await_args.args == ("w-5", FAKE_USER_ID, 3) and m_set.await_args.kwargs == {"duration_min": passed}
 
 
 def test_arcana_work_duration_endpoint_404_and_validation(client):

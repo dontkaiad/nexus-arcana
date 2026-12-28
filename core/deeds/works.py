@@ -15,8 +15,8 @@ async def done(work_id: str, *, user_id: str, tg_id: int, chat_id: Optional[int]
     from arcana import work_cycle
     from arcana.repos.pg_works_repo import PgWorksRepo
 
-    work = await PgWorksRepo().find_by_id(work_id) if user_id and work_id else None
-    if work is None or work.user_id != user_id:
+    work = await PgWorksRepo().find_by_id(work_id, user_id) if user_id and work_id else None
+    if work is None:
         return Done(NOT_FOUND)
     recurring = (work.repeat or "Нет") != "Нет"
     result = Done(FAILED, title=work.title, recurring=recurring, repeat=work.repeat if recurring else "")
@@ -30,7 +30,7 @@ async def done(work_id: str, *, user_id: str, tg_id: int, chat_id: Optional[int]
             work_id, work, work.title, tz_offset=int(tz_offset), chat_id=chat_id or tg_id, tg_id=tg_id)
     elif work.status == "done":
         result.outcome = ALREADY
-    elif await work_cycle.finish_work(work_id):
+    elif await work_cycle.finish_work(work_id, user_id):
         result.outcome = DONE
         await _quietly("work jobs", lambda: _remove_jobs(work_id))
     return result

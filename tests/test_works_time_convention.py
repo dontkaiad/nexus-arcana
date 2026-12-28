@@ -68,7 +68,7 @@ async def test_cb_work_save_writes_real_utc_for_deadline_and_reminder():
     with patch.object(works_deeds._repo, "record", AsyncMock(return_value=("5", 1))) as create, \
          patch.dict("sys.modules", {"arcana.bot": fake_bot}), \
          patch("arcana.handlers.work_preview.get_user_tz", AsyncMock(return_value=3)), \
-         patch("core.db.get_engine", lambda: eng), \
+         patch("arcana.repos.pg_works_repo.get_engine", lambda: eng), \
          patch("core.user_manager.get_tg_ids_for_user", AsyncMock(return_value=[1])), \
          patch("core.message_pages.save_message_page", AsyncMock()):
         await wp.cb_work_save(call)

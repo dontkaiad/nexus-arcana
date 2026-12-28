@@ -179,13 +179,13 @@ def _select_works():
     )
 
 
-def _release_auto_slot(conn, wid: int, vals: dict) -> dict:
+def _release_auto_slot(conn, wid: int, user_id: str, vals: dict) -> dict:
     """Закрытая/архивная работа не должна занимать слот Зари. busy.py сравнивает коды
     статусов регистрозависимо ('Done'), а у работ они в нижнем регистре ('done') —
     поэтому слот снимаем у писателя: только «наш» (scheduled_at == deadline),
     scheduled_at брони не трогаем."""
     cur = conn.execute(
-        select(works.c.deadline, works.c.scheduled_at).where(works.c.id == wid)
+        select(works.c.deadline, works.c.scheduled_at).where(works.c.id == wid, works.c.user_id == user_id)
     ).fetchone()
     if cur and cur.scheduled_at is not None and cur.scheduled_at == cur.deadline:
         vals["scheduled_at"] = None
@@ -283,7 +283,7 @@ class PgWorksRepo:
 
     def archive_in(self, conn, work_id: int, user_id: str) -> None:
         archived = _resolve(conn, work_status, "archived")
-        vals = _release_auto_slot(conn, work_id, {"status_id": archived, "updated_at": func.now()})
+        vals = _release_auto_slot(conn, work_id, user_id, {"status_id": archived, "updated_at": func.now()})
         conn.execute(works.update().where(works.c.id == work_id, works.c.user_id == user_id).values(**vals))
 
     def _create_sync(
@@ -397,6 +397,7 @@ class PgWorksRepo:
     def _set_repeat_fields_sync(
         self,
         work_id: str,
+        user_id: str,
         repeat: str,
         day_of_week: Optional[str],
         repeat_time: Optional[str],
@@ -417,30 +418,40 @@ class PgWorksRepo:
                 vals["repeat_time"] = repeat_time
             if not vals:
                 return False
-            res = conn.execute(works.update().where(works.c.id == wid).values(**vals))
+            res = conn.execute(works.update().where(works.c.id == wid, works.c.user_id == require_owner(user_id)).values(**vals))
         return res.rowcount > 0
 
-    def _mark_done_sync(self, work_id: str) -> bool:
+    def _mark_done_sync(self, work_id: str, user_id: str) -> bool:
         try:
             wid = int(work_id)
         except (ValueError, TypeError):
             return False
         with get_engine().begin() as conn:
             done_id = _resolve(conn, work_status, "done")
-            vals = _release_auto_slot(conn, wid, {"status_id": done_id, "updated_at": func.now()})
+            vals = _release_auto_slot(conn, wid, require_owner(user_id), {"status_id": done_id, "updated_at": func.now()})
             res = conn.execute(
                 works.update()
-                .where(works.c.id == wid, works.c.status_id.is_distinct_from(done_id))
+                .where(works.c.id == wid, works.c.user_id == require_owner(user_id), works.c.status_id.is_distinct_from(done_id))
                 .values(**vals)
             )
         return res.rowcount > 0
 
-    def _find_by_id_sync(self, work_id: str) -> Optional[Work]:
+    def _find_by_id_sync(self, work_id: str, user_id: str) -> Optional[Work]:
         try:
             wid = int(work_id)
         except (ValueError, TypeError):
             return None
-        stmt = _select_works().where(works.c.id == wid)
+        return self._one(_select_works().where(works.c.id == wid, works.c.user_id == require_owner(user_id)))
+
+    def _find_for_job_sync(self, work_id: str) -> Optional[Work]:
+        """A reminder job knows only the number; the owner it needs for every write comes from the row."""
+        try:
+            wid = int(work_id)
+        except (ValueError, TypeError):
+            return None
+        return self._one(_select_works().where(works.c.id == wid))
+
+    def _one(self, stmt) -> Optional[Work]:
         with get_engine().connect() as conn:
             row = conn.execute(stmt).fetchone()
         return _row_to_work(row) if row else None
@@ -501,7 +512,7 @@ class PgWorksRepo:
                 .where(works.c.reminder.is_(None)))
         return self._fetch_sync(stmt)
 
-    def _set_reminder_sync(self, work_id: str, reminder: Optional[datetime]) -> bool:
+    def _set_reminder_sync(self, work_id: str, reminder: Optional[datetime], user_id: str) -> bool:
         """reminder=None — обнулить (напоминание отработало: живое или «Пропущено»)."""
         try:
             wid = int(work_id)
@@ -512,10 +523,10 @@ class PgWorksRepo:
         if origin is not None:
             vals["tz_offset"] = origin
         with get_engine().begin() as conn:
-            res = conn.execute(works.update().where(works.c.id == wid).values(**vals))
+            res = conn.execute(works.update().where(works.c.id == wid, works.c.user_id == require_owner(user_id)).values(**vals))
         return res.rowcount > 0
 
-    def _set_status_sync(self, work_id: str, status_code: str) -> bool:
+    def _set_status_sync(self, work_id: str, status_code: str, user_id: str) -> bool:
         try:
             wid = int(work_id)
         except (ValueError, TypeError):
@@ -524,15 +535,15 @@ class PgWorksRepo:
             sid = _resolve(conn, work_status, status_code)
             vals = {"status_id": sid, "updated_at": func.now()}
             if status_code in ("done", "archived"):
-                vals = _release_auto_slot(conn, wid, vals)
+                vals = _release_auto_slot(conn, wid, require_owner(user_id), vals)
             res = conn.execute(
                 works.update()
-                .where(works.c.id == wid)
+                .where(works.c.id == wid, works.c.user_id == require_owner(user_id))
                 .values(**vals)
             )
         return res.rowcount > 0
 
-    def _set_deadline_sync(self, work_id: str, new_date: date, tz_offset: Optional[int] = None) -> bool:
+    def _set_deadline_sync(self, work_id: str, new_date: date, user_id: str, tz_offset: Optional[int] = None) -> bool:
         try:
             wid = int(work_id)
         except (ValueError, TypeError):
@@ -546,7 +557,7 @@ class PgWorksRepo:
         )
         with get_engine().begin() as conn:
             cur = conn.execute(
-                select(works.c.deadline, works.c.scheduled_at).where(works.c.id == wid)
+                select(works.c.deadline, works.c.scheduled_at).where(works.c.id == wid, works.c.user_id == require_owner(user_id))
             ).fetchone()
             vals = {"deadline": new_dt}
             if tz_offset:
@@ -555,10 +566,10 @@ class PgWorksRepo:
             # снимаем; слот брони/ручной scheduled_at не трогаем.
             if cur and cur.scheduled_at is not None and cur.scheduled_at == cur.deadline:
                 vals["scheduled_at"] = None
-            res = conn.execute(works.update().where(works.c.id == wid).values(**vals))
+            res = conn.execute(works.update().where(works.c.id == wid, works.c.user_id == require_owner(user_id)).values(**vals))
         return res.rowcount > 0
 
-    def _set_props_sync(self, work_id: str, fields: dict, tz_offset: int = 3) -> bool:
+    def _set_props_sync(self, work_id: str, fields: dict, user_id: str, tz_offset: int = 3) -> bool:
         try:
             wid = int(work_id)
         except (ValueError, TypeError):
@@ -618,7 +629,7 @@ class PgWorksRepo:
                 cur = conn.execute(
                     select(works.c.category, works.c.deadline,
                            works.c.scheduled_at, works.c.duration_min)
-                    .where(works.c.id == wid)
+                    .where(works.c.id == wid, works.c.user_id == require_owner(user_id))
                 ).fetchone()
                 # Слот двигаем только если он «наш» (пуст или равен прежнему deadline);
                 # scheduled_at брони (linkage) не трогаем.
@@ -633,12 +644,13 @@ class PgWorksRepo:
                     if slot and vals.get("duration_source") != "user" and (not cur.duration_min or reset_dur):
                         vals["duration_min"] = slot[1]
                         vals["duration_source"] = "auto"
-            res = conn.execute(works.update().where(works.c.id == wid).values(**vals))
+            res = conn.execute(works.update().where(works.c.id == wid, works.c.user_id == require_owner(user_id)).values(**vals))
         return res.rowcount > 0
 
     def _reschedule_cycle_sync(
         self,
         work_id: str,
+        user_id: str,
         deadline: Optional[datetime],
         reminder: Optional[datetime],
     ) -> bool:
@@ -659,30 +671,31 @@ class PgWorksRepo:
             origin = _origin_tz(reminder, deadline)
             if origin is not None:
                 vals["tz_offset"] = origin
-            res = conn.execute(works.update().where(works.c.id == wid).values(**vals))
+            res = conn.execute(works.update().where(works.c.id == wid, works.c.user_id == require_owner(user_id)).values(**vals))
         return res.rowcount > 0
 
     async def reschedule_cycle(
-        self, work_id: str,
+        self, work_id: str, user_id: str,
         deadline: Optional[datetime] = None,
         reminder: Optional[datetime] = None,
     ) -> bool:
         return await asyncio.to_thread(
-            self._reschedule_cycle_sync, work_id, deadline, reminder
+            self._reschedule_cycle_sync, work_id, user_id, deadline, reminder
         )
 
     async def set_repeat_fields(
         self,
         work_id: str,
+        user_id: str,
         repeat: str,
         day_of_week: Optional[str] = None,
         repeat_time: Optional[str] = None,
     ) -> bool:
         return await asyncio.to_thread(
-            self._set_repeat_fields_sync, work_id, repeat, day_of_week, repeat_time
+            self._set_repeat_fields_sync, work_id, user_id, repeat, day_of_week, repeat_time
         )
 
-    async def set_props(self, work_id: str, tz_offset: int = 3, **fields) -> bool:
+    async def set_props(self, work_id: str, user_id: str, tz_offset: int = 3, **fields) -> bool:
         """Обновить поля Работы (reply-правка #156; переиспользуемо #154).
 
         Поля: category (Text), priority ('срочно/важно/можно потом'),
@@ -690,7 +703,7 @@ class PgWorksRepo:
         None/0 — снять пользовательскую длительность). `tz_offset` —
         часовой пояс юзера, применяется к naive deadline (см. _set_props_sync).
         """
-        return await asyncio.to_thread(self._set_props_sync, work_id, fields, tz_offset)
+        return await asyncio.to_thread(self._set_props_sync, work_id, fields, user_id, tz_offset)
 
     def _rebase_tz_sync(self, user_id: str, old_offset: int, new_offset: int) -> int:
         """The owner moved from `old_offset` to `new_offset`. Open works of `user_id` only (same rule as tasks,
@@ -753,31 +766,35 @@ class PgWorksRepo:
         return await asyncio.to_thread(
             self._active_with_future_deadline_no_reminder_sync, user_id, datetime.now(timezone.utc))
 
-    async def clear_reminder(self, work_id: str) -> bool:
-        return await asyncio.to_thread(self._set_reminder_sync, work_id, None)
+    async def clear_reminder(self, work_id: str, user_id: str) -> bool:
+        return await asyncio.to_thread(self._set_reminder_sync, work_id, None, user_id)
 
-    async def set_reminder(self, work_id: str, reminder: datetime) -> bool:
-        return await asyncio.to_thread(self._set_reminder_sync, work_id, reminder)
+    async def set_reminder(self, work_id: str, reminder: datetime, user_id: str) -> bool:
+        return await asyncio.to_thread(self._set_reminder_sync, work_id, reminder, user_id)
 
     async def list_open(self, user_id: str = "") -> List[Work]:
         return await asyncio.to_thread(self._list_open_sync, user_id)
 
-    async def snapshot(self, work_id: str) -> Optional[dict]:
-        return await asyncio.to_thread(row_snapshot.take, get_engine(), works, work_id)
+    async def snapshot(self, work_id: str, user_id: str) -> Optional[dict]:
+        return await asyncio.to_thread(row_snapshot.take_owned, get_engine(), works, work_id, user_id)
 
-    async def restore(self, work_id: str, values: dict) -> None:
-        await asyncio.to_thread(row_snapshot.put, get_engine(), works, work_id, values)
+    async def restore(self, work_id: str, values: dict, user_id: str) -> None:
+        await asyncio.to_thread(row_snapshot.put_owned, get_engine(), works, work_id, values, user_id)
 
-    async def clear_dates(self, work_id: str) -> bool:
+    async def clear_dates(self, work_id: str, user_id: str) -> bool:
         """Без срока и без напоминания. Job процесса Arcana проверит это перед отправкой."""
         def _clear():
             with get_engine().begin() as conn:
-                return conn.execute(works.update().where(works.c.id == int(work_id))
+                return conn.execute(works.update()
+                                    .where(works.c.id == int(work_id), works.c.user_id == require_owner(user_id))
                                     .values(deadline=None, reminder=None, updated_at=func.now())).rowcount > 0
         return await asyncio.to_thread(_clear)
 
-    async def find_by_id(self, work_id: str) -> Optional[Work]:
-        return await asyncio.to_thread(self._find_by_id_sync, work_id)
+    async def find_by_id(self, work_id: str, user_id: str) -> Optional[Work]:
+        return await asyncio.to_thread(self._find_by_id_sync, work_id, user_id)
+
+    async def find_for_job(self, work_id: str) -> Optional[Work]:
+        return await asyncio.to_thread(self._find_for_job_sync, work_id)
 
     async def find_by_title(self, query: str, user_id: str = "") -> List[Work]:
         return await asyncio.to_thread(self._find_by_title_sync, query, user_id)
@@ -798,11 +815,11 @@ class PgWorksRepo:
     async def list_by_client(self, client_id: str, user_id: str = "") -> List[Work]:
         return await asyncio.to_thread(self._list_by_client_sync, client_id, user_id)
 
-    async def set_status(self, work_id: str, status_code: str) -> bool:
-        return await asyncio.to_thread(self._set_status_sync, work_id, status_code)
+    async def set_status(self, work_id: str, status_code: str, user_id: str) -> bool:
+        return await asyncio.to_thread(self._set_status_sync, work_id, status_code, user_id)
 
-    async def set_deadline(self, work_id: str, new_date: date, tz_offset: Optional[int] = None) -> bool:
-        return await asyncio.to_thread(self._set_deadline_sync, work_id, new_date, tz_offset)
+    async def set_deadline(self, work_id: str, new_date: date, user_id: str, tz_offset: Optional[int] = None) -> bool:
+        return await asyncio.to_thread(self._set_deadline_sync, work_id, new_date, user_id, tz_offset)
 
     async def create(
         self,
@@ -839,5 +856,5 @@ class PgWorksRepo:
             self._create_personal_sync, title, priority, deadline, category, user_id, tz_offset,
         )
 
-    async def mark_done(self, work_id: str) -> bool:
-        return await asyncio.to_thread(self._mark_done_sync, work_id)
+    async def mark_done(self, work_id: str, user_id: str) -> bool:
+        return await asyncio.to_thread(self._mark_done_sync, work_id, user_id)

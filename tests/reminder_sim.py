@@ -565,7 +565,7 @@ class Scenario:
             item_id = await repo.create(title, deadline=deadline, user_id=OWNER_ID, repeat=repeat, repeat_time=rtime,
                                         tz_offset=self.tz)
             if when:
-                await repo.set_reminder(item_id, when)
+                await repo.set_reminder(item_id, when, OWNER_ID)
         self.items[item_id] = Item(item_id, title, kind, self.now)
         if kind == "meeting" and self.rng.random() < 0.6:       # встреча с другом по записи
             from core.booking import repo as bookings
@@ -735,13 +735,13 @@ class Scenario:
             from arcana.repos.pg_works_repo import PgWorksRepo
             repo = PgWorksRepo()
             if op in ("done", "archive"):
-                await repo.set_status(item.id, "done" if op == "done" else "archived")
+                await repo.set_status(item.id, "done" if op == "done" else "archived", OWNER_ID)
             elif op == "clear":
-                await repo.clear_dates(item.id)
+                await repo.clear_dates(item.id, OWNER_ID)
             elif row.reminder or not row.deadline:
-                await repo.reschedule_cycle(item.id, reminder=new)
+                await repo.reschedule_cycle(item.id, OWNER_ID, reminder=new)
             else:
-                await repo.reschedule_cycle(item.id, deadline=new)
+                await repo.reschedule_cycle(item.id, OWNER_ID, deadline=new)
         if op in ("done", "archive"):
             item.closed_at = self.now
         if op == "clear":

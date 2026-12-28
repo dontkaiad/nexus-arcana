@@ -81,7 +81,7 @@ async def bot(request):
     else:
         adapter, repo = ArcanaReminderAdapter(), PgWorksRepo()
         item_id = await repo.create("встреча с Пончиком", deadline=due, user_id=OWNER_ID, tz_offset=3)
-        read, link = repo.find_by_id, "arcana_work_id"
+        read, link = (lambda i: PgWorksRepo().find_by_id(i, OWNER_ID)), "arcana_work_id"
     flow = ReminderScheduler(adapter=adapter)
     chat, jobs = Chat(), Jobs()
     flow.init(chat, jobs)
@@ -197,7 +197,7 @@ async def test_the_old_arcana_button_asks_too():
          patch("core.shared_handlers.get_user_tz", AsyncMock(return_value=3)):
         await kb.work_delete(call)
     assert chat.acts() == ["tell", "keep"]
-    assert (await PgWorksRepo().find_by_id(item_id)).status != "archived"
+    assert (await PgWorksRepo().find_by_id(item_id, OWNER_ID)).status != "archived"
     await bookings.set_booking_status(b.id, "declined", user_id=OWNER_ID)
 
 
@@ -231,6 +231,6 @@ async def test_dropping_what_is_already_cancelled_says_so(bot):
     if isinstance(repo, PgTasksRepo):
         await repo.set_status(bot.id, "Archived", (await repo.retrieve_page(bot.id)).user_id)
     else:
-        await repo.set_status(bot.id, "archived")
+        await repo.set_status(bot.id, "archived", OWNER_ID)
     assert await bot.press("drop") == "Уже отменено"
     assert "уже отменено" in bot.chat.last and "back" not in bot.chat.acts()

@@ -1237,10 +1237,10 @@ async def arcana_work_cancel(
 ) -> dict[str, Any]:
     user_id = (await get_user_id(tg_id)) or ""
     await require_own("work", work_id, user_id)
-    w = await _works_pg_repo.find_by_id(work_id)
+    w = await _works_pg_repo.find_by_id(work_id, user_id)
     if not w:
         raise HTTPException(status_code=404, detail="work not found")
-    ok = await _works_pg_repo.set_status(work_id, "archived")
+    ok = await _works_pg_repo.set_status(work_id, "archived", user_id)
     if not ok:
         raise HTTPException(status_code=500, detail="failed to cancel")
     return {"ok": True, "status": "Archived"}
@@ -1255,7 +1255,7 @@ async def arcana_work_postpone(
 ) -> dict[str, Any]:
     user_id = (await get_user_id(tg_id)) or ""
     await require_own("work", work_id, user_id)
-    w = await _works_pg_repo.find_by_id(work_id)
+    w = await _works_pg_repo.find_by_id(work_id, user_id)
     if not w:
         raise HTTPException(status_code=404, detail="work not found")
     today_date, tz_offset = await today_user_tz(tg_id)
@@ -1322,7 +1322,7 @@ async def arcana_work_edit(
             raise HTTPException(status_code=400, detail="a repeating work keeps its date")
         if body.date or body.deadline_time:
             raise HTTPException(status_code=400, detail="no_date excludes a date and a time")
-        if not await _works_pg_repo.clear_dates(work_id):
+        if not await _works_pg_repo.clear_dates(work_id, user_id):
             raise HTTPException(status_code=500, detail="failed to update work")
     if body.cat:
         fields["category"] = body.cat
@@ -1347,13 +1347,13 @@ async def arcana_work_edit(
     if not fields:
         return {"ok": True} if body.no_date else {"ok": True, "noop": True}
 
-    if not await _works_pg_repo.set_props(work_id, tz_offset=int(tz_offset), **fields):
+    if not await _works_pg_repo.set_props(work_id, user_id, tz_offset=int(tz_offset), **fields):
         raise HTTPException(status_code=500, detail="failed to update work")
     if body.no_time and w.reminder_dt:
-        await _works_pg_repo.clear_reminder(work_id)
+        await _works_pg_repo.clear_reminder(work_id, user_id)
     # a work with a reminder is reminded at its new moment; the jobs themselves are re-armed by the Arcana process
     if moment and w.reminder_dt and body.deadline_time:
-        await _works_pg_repo.set_reminder(work_id, moment)
+        await _works_pg_repo.set_reminder(work_id, moment, user_id)
     return {"ok": True}
 
 
@@ -1412,11 +1412,11 @@ async def arcana_work_duration(
     flow Arcana не инициализирован (см. arcana/reminder_adapter.py)."""
     user_id = (await get_user_id(tg_id)) or ""
     await require_own("work", work_id, user_id)
-    w = await _works_pg_repo.find_by_id(work_id)
+    w = await _works_pg_repo.find_by_id(work_id, user_id)
     if not w:
         raise HTTPException(status_code=404, detail="work not found")
     _, tz_offset = await today_user_tz(tg_id)
-    ok = await _works_pg_repo.set_props(work_id, int(tz_offset), duration_min=body.duration_min)
+    ok = await _works_pg_repo.set_props(work_id, user_id, int(tz_offset), duration_min=body.duration_min)
     if not ok:
         raise HTTPException(status_code=500, detail="failed to update duration")
     return {"ok": True, "duration_min": body.duration_min}
@@ -1494,20 +1494,8 @@ async def arcana_work_create(
             reminder_iso = f"{rd}T{rt}"
     if reminder_iso:
         try:
-            from arcana.repos.works_tables import works as _t_works
-            from core.db import get_engine as _get_engine
-            import asyncio as _asyncio
-
-            def _set_reminder() -> None:
-                from core.date_extract import wall_to_aware
-                rdt = wall_to_aware(reminder_iso[:16], int(tz_offset))
-                with _get_engine().begin() as conn:
-                    conn.execute(
-                        _t_works.update()
-                        .where(_t_works.c.id == int(work_id))
-                        .values(reminder=rdt, tz_offset=int(tz_offset) or None)   # зона постановки (#387)
-                    )
-            await _asyncio.to_thread(_set_reminder)
+            from core.date_extract import wall_to_aware
+            await _works_pg_repo.set_reminder(work_id, wall_to_aware(reminder_iso[:16], int(tz_offset)), user_id)
             from arcana.bot import arcana_reminder_flow
             await arcana_reminder_flow.schedule_reminder(
                 chat_id=tg_id,

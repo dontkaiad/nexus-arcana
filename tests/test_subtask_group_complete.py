@@ -104,6 +104,6 @@ async def test_arcana_on_complete_work_marks_status_done():
          patch("arcana.work_cycle.finish_work", AsyncMock(return_value=True)) as mock_done:
         await ar.on_complete_work(q, user_id="u2")
 
-    mock_done.assert_awaited_once_with("77")
+    mock_done.assert_awaited_once_with("77", "u2")
     q.message.reply.assert_awaited_once()
     assert "выполненная" in q.message.reply.await_args.args[0]

@@ -69,7 +69,7 @@ async def handle_reply_update(message: Message, user_id: str = "") -> bool:
                 await message.answer("✏️ Не нашла эту работу.")
                 return True
         if page_type == "work" and asks_to_clear_date(reply_text):
-            outcome = await clear_dates("work", page_id)
+            outcome = await clear_dates("work", page_id, user_id=user_id)
             if outcome == "cleared":
                 from arcana.bot import arcana_reminder_flow
                 arcana_reminder_flow.remove_jobs(page_id)
@@ -127,12 +127,9 @@ async def handle_reply_update(message: Message, user_id: str = "") -> bool:
         # (deadline - 1 день), как в новом preview-flow.
         if page_type == "work" and "Дедлайн" in applied:
             try:
-                import asyncio as _asyncio
                 from datetime import datetime, timedelta, timezone as _tz
                 from core.shared_handlers import get_user_tz
                 from arcana.bot import arcana_reminder_flow
-                from arcana.repos.works_tables import works as t_works
-                from core.db import get_engine
                 from core.user_manager import get_tg_ids_for_user
 
                 deadline = applied.get("Дедлайн") or ""
@@ -167,19 +164,9 @@ async def handle_reply_update(message: Message, user_id: str = "") -> bool:
                         recipients=recipients or None,
                     )
 
-                    def _set_reminder():
-                        # `reminder` — наивная строка ЛОКАЛЬНОГО времени юзера.
-                        # Вставка naive datetime в timestamptz без явного tzinfo
-                        # молча трактуется как UTC (тот же баг, см. правку
-                        # PgWorksRepo._set_props_sync выше).
-                        rd = datetime.strptime(reminder, "%Y-%m-%dT%H:%M").replace(tzinfo=reminder_tz)
-                        with get_engine().begin() as conn:
-                            conn.execute(
-                                t_works.update()
-                                .where(t_works.c.id == int(page_id))
-                                .values(reminder=rd)
-                            )
-                    await _asyncio.to_thread(_set_reminder)
+                    # naive local time of the user: without the zone the column would read it as UTC
+                    await works_gate.set_reminder(
+                        user_id, page_id, datetime.strptime(reminder, "%Y-%m-%dT%H:%M").replace(tzinfo=reminder_tz))
                     summary += f"\n🔔 Напомню: {reminder.replace('T', ' ')}"
             except Exception as e:
                 logger.warning("auto-reminder on reply failed: %s", e)

@@ -11,7 +11,7 @@ import logging
 logger = logging.getLogger("arcana.work_cycle")
 
 
-async def finish_work(work_id: str) -> bool:
+async def finish_work(work_id: str, user_id: str) -> bool:
     """Работа выполнена: ``done`` и закрытая бронь, заведённая вместе с ней (#686). ОДНА функция для всех входов.
 
     Повторяющаяся Работа сюда не приходит: она сдвигается (``complete_recurring_work``), и бронь остаётся.
@@ -21,16 +21,11 @@ async def finish_work(work_id: str) -> bool:
     from core.booking.linkage import complete_linked_booking
 
     repo = PgWorksRepo()
-    if not await repo.mark_done(work_id):
-        work = await repo.find_by_id(work_id)
+    if not await repo.mark_done(work_id, user_id):
+        work = await repo.find_by_id(work_id, user_id)
         return bool(work) and work.status == "done"
     try:
-        work = await repo.find_by_id(work_id)
-        owner = getattr(work, "user_id", "")
-        if owner:
-            await complete_linked_booking(user_id=owner, arcana_work_id=str(work_id))
-        else:
-            logger.warning("finish_work: a work without an owner, its booking is left as it is")
+        await complete_linked_booking(user_id=user_id, arcana_work_id=str(work_id))
     except Exception as e:  # noqa: BLE001
         logger.warning("finish_work: booking sync failed: %s", type(e).__name__)
     return True
@@ -63,7 +58,7 @@ async def complete_recurring_work(
         return outcome, next_date
 
     await PgWorksRepo().reschedule_cycle(
-        work_id,
+        work_id, work.user_id,
         deadline=wall_to_aware(new_deadline, tz_offset) if new_deadline else None,
         reminder=wall_to_aware(new_reminder, tz_offset) if new_reminder else None,
     )

@@ -34,7 +34,7 @@ async def _own_record(rel_type: str, record_id: str, user_id: str):
     try:
         if rel_type == "work":
             from arcana.repos.pg_works_repo import PgWorksRepo
-            record = await PgWorksRepo().find_by_id(record_id)
+            record = await PgWorksRepo().find_by_id(record_id, user_id)
         else:
             from core.repos.pg_tasks_repo import PgTasksRepo
             record = await PgTasksRepo().retrieve_page(record_id)
