@@ -31,6 +31,7 @@ MANIFEST = "manifest.json"
 MEMORY_MD = "memory_by_person.md"
 ENTITY_DIR = "json/"
 ATELIER_MODULE = "modules/atelier.json"
+CATS_MODULE = "modules/cats.json"
 
 # ── классификация таблиц ──────────────────────────────────────────────────────
 
@@ -398,6 +399,10 @@ def export_archive(engine: Engine, user_id: str, fileobj, *, media_cache: Option
     module = atelier.gateway().export_extra(user_id)     # the standalone Atelier's own tables; not imported back here
     if module is not None:                               # an Atelier that does not answer fails the export
         files[ATELIER_MODULE] = (json.dumps(module, ensure_ascii=False, indent=1) + "\n").encode("utf-8")
+    cats = cats_gate.gateway().export(user_id)           # the cats in their app (ADR-0080): no answer fails the export
+    if cats is not None:
+        files[CATS_MODULE] = (json.dumps(cats, ensure_ascii=False, indent=1) + "\n").encode("utf-8")
+        refs = [r for r in refs if r.domain != "cats"] + [export_media.Ref("cats", p["url"], "cats", p["cat_id"]) for p in cats["photos"]]
     media = _media(user_id, module, refs, media_cache, archive_dir) if media_cache else None
     manifest = {
         "format": FORMAT_VERSION,

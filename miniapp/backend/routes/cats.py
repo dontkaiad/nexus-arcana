@@ -20,11 +20,12 @@ from core.repos import pg_cats_repo as repo
 from core.repos.pg_memory_repo import PgMemoryRepo, bot_to_scope
 from core.user_manager import get_user_id
 from miniapp.backend.auth import current_user_id
+from miniapp.backend.cats_closed import cats_local_writes
 from miniapp.backend.cats_read_auth import cats_read_gate
 
 logger = logging.getLogger("miniapp.cats")
 
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(cats_local_writes)])
 
 PHOTO_MAX_BYTES = 5 * 1024 * 1024
 PHOTO_FOLDER = "cats"

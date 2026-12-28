@@ -890,6 +890,11 @@ async def parse_and_store(text: str, user_id: str, bot_label: str, owner_tg: Opt
         not word or word in _GENERIC_CAT_WORDS or _normalize_word(word) in _GENERIC_CAT_WORDS)
     state = {"key": ключ}
 
+    from core import cats_gate
+    if (cat or category == CATS_CATEGORY) and not person and cats_gate.backend() != "local":     # the cats are not here (ADR-0080)
+        return {"kind": "cats", "say": await _cat_fact_elsewhere(user_id, fact, cat, cat_block), "fact": fact, "category": category,
+                "key": ключ, "memory_id": None, "was_updated": False, "debt_name": "", "link": связь}
+
     async def write():
         was_updated = False
         if person:
@@ -935,6 +940,24 @@ async def parse_and_store(text: str, user_id: str, bot_label: str, owner_tg: Opt
             "assumed": bool(route.get("assumed")),
             "debt_name": "", "link": связь, "person_id": person["id"] if person else None,
             "cat_id": cat["id"] if cat else None, "cat_unknown": cat_unknown}
+
+
+async def _cat_fact_elsewhere(user_id: str, fact: str, cat: Optional[dict], cat_block: Optional[str]) -> str:
+    """A fact of the cats while CATS_BACKEND is not local: to the cat app, or the word that it was not written. → what to answer."""
+    from core import cats_gate
+    from core.people import guess_fact_type
+    try:
+        cats_gate.check_local_write()
+    except cats_gate.CatsMoved:
+        try:
+            await cats_gate.gateway().add_fact(user_id, text=fact, cat_id=cat["id"] if cat else None,
+                                               fact_type=guess_fact_type(fact), block=cat_block or "unsorted")
+        except cats_gate.CatsError as e:
+            return e.say
+        return f"🐈 Записал у котов: {escape(fact)}"
+    except cats_gate.CatsError as e:
+        return e.say
+    return ""
 
 
 async def _store_cat_health(text: str, user_id: str, owner_tg: int, raw: dict, today, fact: str, category: str, связь: str, ключ: str) -> Optional[dict]:
@@ -1002,6 +1025,9 @@ async def save_memory(
         return
     if r["kind"] == "cat_health":
         await message.answer(r["health"]["summary_html"])
+        return
+    if r["kind"] == "cats":
+        await message.answer(r["say"])
         return
     if r["kind"] == "obraz_unknown":
         await message.answer(_appearance.UNKNOWN_OUTCOME)
@@ -1724,6 +1750,10 @@ async def store_suggested(text: str, user_id: str, save, verb: str) -> Tuple[Opt
     person_id = route.get("person_id") or (me["id"] if me and route["to"] == "self" else None)
     cats_general = category == CATS_CATEGORY and not связь
     kind = "person" if route["to"] == "person" else "self" if route["to"] == "self" or cats_general else None
+    from core import cats_gate
+    if (route.get("cat_id") or cats_general) and not person_id and cats_gate.backend() != "local":
+        cat = {"id": route["cat_id"]} if route.get("cat_id") else None
+        return await _cat_fact_elsewhere(user_id, fact, cat, None), None
     st = await _write.store(user_id, fact, write, kind=kind, person_id=person_id, cat_id=route.get("cat_id"),
                             related_to=связь, category=category, key=ключ,
                             proposed=getattr(parsed, "section", None) or "")

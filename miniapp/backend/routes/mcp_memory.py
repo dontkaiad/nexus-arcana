@@ -93,12 +93,14 @@ async def mcp_memory_search(body: SearchBody, tg_id: int = Depends(current_user_
         logger.warning("mcp memory search failed: %s", type(e).__name__)
         raise HTTPException(status_code=503, detail={"code": "search_failed", "message": "search is unavailable"})
     there, skipped = await memory_domains.facts(user_id, scope, query=body.query, about=body.about, topic=body.topic)
-    if there:
-        mine = next((b for b in blocks if b["about"] == "я"), None)
-        if mine:
-            mine["facts"] += there
+    for fact in there:
+        about = fact.pop("cat", None)                        # a fact of a cat app names its cat; the Atelier's are hers
+        about = "я" if about is None else about or "коты"
+        block = next((b for b in blocks if b["about"] == about), None)
+        if block:
+            block["facts"].append(fact)
         else:
-            blocks.append({"about": "я", "facts": there})
+            blocks.append({"about": about, "facts": [fact]})
     out: Dict[str, Any] = {"note": NOTE, "owner": owner, "blocks": blocks, **({"skipped": skipped} if skipped else {})}
     if also:
         out["also_found"] = also

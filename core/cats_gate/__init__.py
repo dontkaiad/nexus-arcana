@@ -1,11 +1,14 @@
 """The one way from Nexus to the cats (#600, stage 4 of #415), after the model of core/atelier.
 
-Today there is one executor, `LocalCats`, over the tables of this database. When the cats move to their own app, a second
-executor takes its place and the consumers stay. tests/test_cats_boundary.py fails on an import that goes around.
+The executor is chosen by CATS_BACKEND (ADR-0080): `local` (default, the tables of this database), `frozen` (the switch is
+going on: reads as local, writes refused) and `api` (the cat app). Consumers stay. tests/test_cats_boundary.py fails on an
+import that goes around. A write of the cats made outside the gate asks `check_local_write` first.
 """
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, List, Optional
+
+from core.cats_gate.port import CatsError, CatsMoved, CatsMoving, CatsUnavailable
 
 if TYPE_CHECKING:  # the executor imports the cats' services, which read Memory, which asks here: import it late
     from core.cats_gate.local import LocalCats
@@ -13,12 +16,36 @@ if TYPE_CHECKING:  # the executor imports the cats' services, which read Memory,
 _gateway: Optional["LocalCats"] = None
 
 
+def backend() -> str:
+    from core.config import config
+    return config.cats_backend
+
+
 def gateway() -> "LocalCats":
     global _gateway
     if _gateway is None:
-        from core.cats_gate.local import LocalCats
-        _gateway = LocalCats()
+        chosen = backend()
+        if chosen == "api":
+            from core.cats_gate.api import ApiCats
+            from core.config import config
+            _gateway = ApiCats(config.cats_api_url, config.cats_module_read_token, config.cats_module_write_token,
+                               config.cats_api_owner_user_id)
+        elif chosen == "frozen":
+            from core.cats_gate.frozen import FrozenCats
+            _gateway = FrozenCats()
+        else:
+            from core.cats_gate.local import LocalCats
+            _gateway = LocalCats()
     return _gateway
+
+
+def check_local_write() -> None:
+    """Before a write into the tables of the cats or their facts here: raises unless this database still holds them."""
+    chosen = backend()
+    if chosen == "frozen":
+        raise CatsMoving()
+    if chosen == "api":
+        raise CatsMoved()
 
 
 def cards_sql(alias: str, user_id: str, params: dict, conn=None) -> str:
@@ -34,8 +61,14 @@ def cards_sql(alias: str, user_id: str, params: dict, conn=None) -> str:
 
 
 def hidden_ids(user_id: str) -> List[int]:
-    """Cats whose card is removed: their facts are read nowhere."""
-    return [r["id"] for r in gateway().cards(user_id) if r["status"] == "rejected"]
+    """Cats whose facts here are read nowhere: a removed card; with the cats in their app, every cat (the rows are stale)."""
+    elsewhere = backend() == "api"
+    return [r["id"] for r in gateway().cards(user_id) if elsewhere or r["status"] == "rejected"]
+
+
+def moved_category() -> str:
+    """The category of the facts about all cats once they live in the app; "" while they are read here."""
+    return "🐾 Коты" if backend() == "api" else ""
 
 
 def set_gateway(value: Optional["LocalCats"]) -> None:

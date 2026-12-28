@@ -152,6 +152,7 @@ def search_memory_semantic(
         where_extra += " AND user_id = :uid"
         params["uid"] = require_owner(user_id)
         params["hidden_cats"] = cats_gate.hidden_ids(user_id)
+        params["moved_cats"] = cats_gate.moved_category()
         sql = sa.text(f"""
             SELECT id, fact_text, key_name, category, scope, source,
                    related_to, is_current, is_archived, user_id,
@@ -165,6 +166,7 @@ def search_memory_semantic(
               AND fact_text <> ''
               AND NOT EXISTS (SELECT 1 FROM people p WHERE p.id = memories.person_id AND p.status = 'rejected')
               AND COALESCE(cat_id, 0) <> ALL(CAST(:hidden_cats AS bigint[]))
+              AND (CAST(:moved_cats AS text) = '' OR person_id IS NOT NULL OR COALESCE(category, '') <> :moved_cats)
               {where_extra}
             ORDER BY embedding <=> CAST(:q AS vector)
             LIMIT :k

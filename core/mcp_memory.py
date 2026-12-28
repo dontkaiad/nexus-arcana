@@ -237,6 +237,24 @@ async def _reindex(memory_id: int, fact: str, related_to: str, category: str, pe
         logging.getLogger("core.mcp_memory").warning("mcp memory reindex failed (%s)", type(e).__name__)
 
 
+async def _remember_in_cat_app(user_id: str, fact: str, target) -> Dict[str, Any]:
+    """CATS_BACKEND frozen or api (ADR-0080): the fact goes to the cat app, or nowhere. The undo id is that of the app's journal."""
+    from core import cats_gate
+    from core.people import guess_fact_type
+    undo_id = None
+    try:
+        try:
+            cats_gate.check_local_write()
+        except cats_gate.CatsMoved:
+            res = await cats_gate.gateway().add_fact(user_id, text=fact, cat_id=target.id if target.kind == "cat" else None,
+                                                     fact_type=guess_fact_type(fact), block="unsorted")
+            undo_id = memory_domains.CATS_ID_BASE + res["write_id"] if res.get("write_id") else None
+    except cats_gate.CatsError as e:
+        raise McpMemoryError(503, "cats_unavailable", e.say) from None
+    return {"id": undo_id, "undo_id": undo_id, "status": "saved", "about": target.label, "category": CATS_CATEGORY,
+            "updated": False, "domain": "cats", "fact": fact}
+
+
 async def remember(user_id: str, *, fact: str, about: str, person_id: Optional[int] = None, cat_id: Optional[int] = None,
                    category: Optional[str] = None, scope: Optional[TopicScope] = None) -> Dict[str, Any]:
     """Проверить, найти, записать. → {id, undo_id, status, about, category, updated} + `fact` для сообщения владелице
@@ -264,6 +282,9 @@ async def remember(user_id: str, *, fact: str, about: str, person_id: Optional[i
                     **({"skipped": [memory_domains.ATELIER]} if unknown else {})}
         if silent:
             skipped = [memory_domains.ATELIER]
+    from core import cats_gate
+    if (target.kind == "cat" or (target.kind == "self" and cat == CATS_CATEGORY)) and cats_gate.backend() != "local":
+        return await _remember_in_cat_app(user_id, fact, target)
     key = build_key(target, fact)
     related = target.name if target.kind == "cat" else related_to_str(target.name, target.aliases)
     from core import cat_blocks, memory_repeats, memory_write
@@ -326,6 +347,8 @@ def public(result: Dict[str, Any]) -> Dict[str, Any]:
 async def undo_write(user_id: str, write_id: int, scope: Optional[TopicScope] = None) -> Dict[str, Any]:
     """Одна функция отмены: и для маршрута, и для кнопки. → {outcome, memory_id?, op?}."""
     from core.repos import pg_mcp_memory_repo as repo
+    if int(write_id) >= memory_domains.CATS_ID_BASE:                 # written in the cat app
+        return await memory_domains.undo_cat(user_id, int(write_id), scope)
     if int(write_id) >= memory_domains.ID_BASE:                      # written to the Atelier, not to memory
         return await memory_domains.undo(user_id, int(write_id), scope)
     res = await asyncio.to_thread(repo.undo_write, user_id, int(write_id))

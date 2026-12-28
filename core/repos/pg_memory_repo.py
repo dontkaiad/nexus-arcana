@@ -361,7 +361,11 @@ def _not_rejected_person():
 
 def _not_rejected_cat(user_id: str):
     """Факты кота, чья карточка убрана (status=rejected), не показываем в чтении — как факты отклонённого человека."""
-    return func.coalesce(memories.c.cat_id, 0).not_in(cats_gate.hidden_ids(user_id))
+    shown = func.coalesce(memories.c.cat_id, 0).not_in(cats_gate.hidden_ids(user_id))
+    moved = cats_gate.moved_category()
+    if not moved:
+        return shown
+    return and_(shown, or_(memories.c.person_id.is_not(None), func.coalesce(memories.c.category, "") != moved))
 
 
 def _base_active_q(user_id: str, confirmed_only: bool = True):

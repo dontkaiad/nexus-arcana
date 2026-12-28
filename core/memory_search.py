@@ -76,12 +76,14 @@ _FILTERS = """
     AND NOT EXISTS (SELECT 1 FROM people p
                     WHERE p.id = memories.person_id AND p.status = 'rejected')
     AND COALESCE(memories.cat_id, 0) <> ALL(CAST(:hidden_cats AS bigint[]))
+    AND (CAST(:moved_cats AS text) = '' OR memories.person_id IS NOT NULL OR COALESCE(memories.category, '') <> :moved_cats)
 """
 
 
 def filters_sql(params: dict, user_id: str) -> str:
     """What every read of facts applies; facts of a removed cat card are out. Fills `params`."""
     params["hidden_cats"] = cats_gate.hidden_ids(user_id)
+    params["moved_cats"] = cats_gate.moved_category()
     return _FILTERS
 
 
@@ -533,6 +535,33 @@ def _direct_rows(col: str, ent_id: int, type_sql: str, types: Sequence[str], use
     return [m for _, _, m in picked[:DIRECT_LIMIT]]
 
 
+async def _cats_elsewhere(plan, user_id: str, scope, topics, hint: str, hybrid) -> "Result":
+    """A question about a cat while the cats live in their app: people here, cats from the app. A silent app is said in
+    the answer itself, never an empty one. A domain fact has a negative id: no action of Memory can reach a row by it."""
+    from core import memory_domains
+    groups: List[Group] = []
+    if plan.people:
+        ids = [p["id"] for p in plan.people]
+        labels = await asyncio.to_thread(_people_labels, ids)
+        found = await hybrid("hybrid_person", plan.subject, plan.types, person_ids=ids, hint=hint)
+        for p in plan.people:
+            hits = [h for g in found.groups for h in g.hits if h.memory.person_id == p["id"]]
+            groups.append(Group(label=labels.get(p["id"], p["name"]), person_id=p["id"], hits=hits))
+    for c in plan.cats:
+        found, skipped = await memory_domains.cat_facts(user_id, topics or scope, cat_id=c["id"])
+        if skipped:
+            found = [{"id": 0, "text": "Приложение котов сейчас не отвечает: посмотреть не могу.", "date": ""}]
+        elif plan.types:
+            found = [f for f in found if effective_type(f["text"], f.get("type") or "") in plan.types]
+        hits = [Hit(memory_id=-int(f["id"]), score=0.0,
+                    memory=Memory(id=str(-int(f["id"])), fact=f["text"], category="🐾 Коты", cat_id=c["id"], user_id=user_id,
+                                  date=f.get("date") or ""))
+                for f in found[:DIRECT_LIMIT]]
+        groups.append(Group(label=c["name"], cat_id=c["id"], hits=hits))
+    return Result(route="direct", kind="facts" if any(g.hits for g in groups) else "none", subject=plan.subject,
+                  types=plan.types, groups=groups)
+
+
 def _hint_for(plan) -> str:
     bits = [f"субъект={plan.subject}"]
     if plan.types:
@@ -659,6 +688,9 @@ async def _answer(query: str, user_id: str = "", scope: str = "", k: int = DEFAU
     if plan.subject == "unknown_person":
         return Result(route="unknown_person", kind="unknown_person", subject=plan.subject,
                       types=plan.types, unknown_name=plan.unknown_name)
+
+    if plan.cats and cats_gate.backend() == "api":           # their facts are asked of the cat app (ADR-0080)
+        return await _cats_elsewhere(plan, user_id, scope, topics, hint, _hybrid)
 
     if shelves and topics is not None:
         shelved = await _shelf_result(plan, user_id, topics, query)

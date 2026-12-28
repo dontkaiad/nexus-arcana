@@ -52,6 +52,7 @@ from miniapp.backend.routes import (
     arcana_debts,
 )
 
+from core.cats_gate import CatsError  # noqa: E402
 from core.config import config  # noqa: E402
 
 app = FastAPI(title="Nexus × Arcana API")
@@ -61,6 +62,12 @@ app = FastAPI(title="Nexus × Arcana API")
 async def secret_refused(request: Request, error: SecretRefused) -> JSONResponse:
     """A secret on any screen of Memory (a person's card, a cat's) is told, not a failure of the server (#554)."""
     return JSONResponse(status_code=422, content={"detail": reply(error.kind)})
+
+
+@app.exception_handler(CatsError)
+async def cats_not_here(request: Request, error: CatsError) -> JSONResponse:
+    """The cat app does not answer, or the cats are moving (ADR-0080): said, never an empty screen or a 500."""
+    return JSONResponse(status_code=503, content={"detail": error.say})
 
 
 # CORS: дефолт = telegram WebApp + локальный vite dev. Доп. домены — через
