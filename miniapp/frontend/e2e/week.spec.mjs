@@ -187,3 +187,19 @@ test('a pulled edge follows the hand, whether the thing had a length or not', as
   await expect.poll(() => edits(api).length).toBe(1)
   expect(Math.abs((await block.boundingBox()).height - held.height)).toBeLessThan(2)
 })
+
+test('the card opened from the week has its subtasks, the checklists stand here and not among the purchases', async ({ page }) => {
+  const api = await open(page)
+  api.data.ahead[0].subtasks = [{ id: 's1', title: 'Взять паспорт', done: false }]
+  await page.getByRole('button', { name: 'Неделя вперёд' }).click()
+  await expect(page.locator('.leaf b')).toHaveText('30 – 5 дек')
+  await page.getByRole('button', { name: 'Неделя назад' }).click()
+  await expect(page.locator('.leaf b')).toHaveText('23 – 29 дек')
+  await item(page, 'Забрать посылку').locator('.grow').click()
+  await expect(page.locator('.task-card .points')).toContainText('Взять паспорт')
+  await page.goBack()
+  await expect(page.locator('.task-card')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Чеклисты' }).click()
+  await expect(page.getByText('Нет активных чеклистов')).toBeVisible()
+  expect(api.errors).toEqual([])
+})

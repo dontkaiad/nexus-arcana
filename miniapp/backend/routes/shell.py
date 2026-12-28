@@ -30,6 +30,7 @@ from core.repos import pg_people_repo
 from core.repos.pg_memory_repo import PgMemoryRepo
 from core.repos.pg_nexus_lists_repo import PgArcanaInventoryRepo, PgNexusListsRepo
 from core.date_extract import to_local_wall
+from core.record_card import plain
 from core.user_manager import get_user_id
 from miniapp.backend._helpers import cat_from_notion, extract_time, prio_from_notion, select_of, title_plain, to_local_date, today_user_tz
 from miniapp.backend._moon import moon_phase, next_phases
@@ -153,6 +154,20 @@ def _by_hour(x: dict) -> tuple:
     return (f"{int(time[:2]) + 24}{time[2:]}" if x.get("late") else time, x["title"])
 
 
+async def _task_points(user_id: str):
+    """→ the subtasks of a task: the points tied to it, else the checklist that carries its name."""
+    checks = await _safe(_lists.get_summary_items(user_id, list_type="📋 Чеклист"), [])
+    by_task: Dict[str, list] = {}
+    by_group: Dict[str, list] = {}
+    for c in checks:
+        row = {"id": c.id, "title": c.name, "done": c.status == "done"}
+        if c.task_id:
+            by_task.setdefault(str(c.task_id), []).append(row)
+        elif c.group_name:
+            by_group.setdefault(_norm(c.group_name), []).append(row)
+    return lambda task: by_task.get(str(task.id)) or by_group.get(_norm(task.title)) or []
+
+
 def _still_evening(tz: int, now: Optional[datetime] = None) -> bool:
     """After midnight and before four: the plan on screen is the one of the evening before."""
     return ((now or datetime.now(timezone.utc)) + timedelta(hours=tz)).strftime("%H:%M") < _SMALL_HOURS
@@ -162,26 +177,14 @@ async def _nexus_plan(user_id: str, today: date, tz: int, real: Optional[date] =
     """The plan of `today`. `real`: the day it is now, when `today` is another one, leafed to. What of a series was missed is not
     known for a day gone, and it does not stand before its own day.
     `evening`: it is past midnight and this day still goes on, what is closed now is closed on it."""
-    tasks, checks = await asyncio.gather(
-        _safe(_tasks.list_all(user_id), []),
-        _safe(_lists.get_summary_items(user_id, list_type="📋 Чеклист"), []),
-    )
-    by_task: Dict[str, list] = {}
-    by_group: Dict[str, list] = {}
-    for c in checks:
-        row = {"id": c.id, "title": c.name, "done": c.status == "done"}
-        if c.task_id:
-            by_task.setdefault(str(c.task_id), []).append(row)
-        elif c.group_name:
-            by_group.setdefault(_norm(c.group_name), []).append(row)
-
+    tasks, points = await asyncio.gather(_safe(_tasks.list_all(user_id), []), _task_points(user_id))
     plan: List[dict] = []
     overdue: List[dict] = []
     undated: List[dict] = []
     for t in tasks:
         if t.archived or t.status == "Archived":
             continue
-        subtasks = by_task.get(str(t.id)) or by_group.get(_norm(t.title)) or []
+        subtasks = points(t)
         # a task closed by the bot may carry no completion time: the last change stands for it
         done_today = to_local_date(t.completed_at or (t.last_edited if t.status in ("Done", "Complete") else ""), tz) in (today, *([today + timedelta(days=1)] if evening else []))
         if t.status in ("Done", "Complete"):
@@ -264,6 +267,14 @@ def _work_item(w, tz: int, time: str = "", closed: bool = False, fixed: bool = F
             "fixed": fixed}      # it only rings tonight, its day is another one: a drag would move that day
 
 
+async def _add_work_points(user_id: str, rows: List[dict]) -> None:
+    items = await _safe(_inventory.get_items_for_works([p["id"] for p in rows], user_id), []) if rows else []
+    for it in items:
+        for p in rows:
+            if p["id"] == it.works_id:
+                p["subtasks"].append({"id": it.id, "title": it.name, "done": it.status == "done"})
+
+
 async def _arcana_plan(user_id: str, today: date, tz: int, night: Optional[date] = None, works: Optional[list] = None) -> Dict[str, Any]:
     night = night or today
     works = await _safe(_works.list_all(user_id), []) if works is None else works
@@ -297,12 +308,7 @@ async def _arcana_plan(user_id: str, today: date, tz: int, night: Optional[date]
             if time == "00:00":
                 time = ""
         plan.append(_work_item(w, tz, time or "", closed, bool(w.deadline_dt) and not due))
-    if plan:
-        items = await _safe(_inventory.get_items_for_works([p["id"] for p in plan], user_id), [])
-        for it in items:
-            for p in plan:
-                if p["id"] == it.works_id:
-                    p["subtasks"].append({"id": it.id, "title": it.name, "done": it.status == "done"})
+    await _add_work_points(user_id, plan + undated)
     small_hours = f"{_NIGHT_ENDS:02d}:00"
     plan.sort(key=lambda x: (not x["time"], bool(x["time"]) and x["time"] < small_hours, x["time"], x["title"]))
     loose = _by_weight(undated) if user_id else []
@@ -418,7 +424,7 @@ def _stands_on(task, day: date, tz: int) -> bool:
 
 
 async def _nexus_week(user_id: str, today: date, tz: int, days: List[date]) -> Dict[str, Any]:
-    first, tasks = await asyncio.gather(_nexus_plan(user_id, today, tz), _safe(_tasks.list_all(user_id), []))
+    first, tasks, points = await asyncio.gather(_nexus_plan(user_id, today, tz), _safe(_tasks.list_all(user_id), []), _task_points(user_id))
     live = [t for t in tasks if not t.archived and t.status not in ("Archived", "Done", "Complete")]
     out = {}
     for d in days:
@@ -426,13 +432,13 @@ async def _nexus_week(user_id: str, today: date, tz: int, days: List[date]) -> D
             out[d] = [x for x in first["plan"] if not x.get("late") and (not x["repeat"] or not any(_is_daily(t) for t in tasks if t.id == x["id"]))]
             continue
         # `ahead`: a later cycle of a series, only the nearest one can be moved
-        rows = [{**_task_item(t, d, tz, [], False), "ahead": d not in (to_local_date(t.deadline, tz), to_local_date(t.reminder, tz))}
+        rows = [{**_task_item(t, d, tz, points(t), False), "ahead": d not in (to_local_date(t.deadline, tz), to_local_date(t.reminder, tz))}
                 for t in live if not _is_daily(t) and _stands_on(t, d, tz)]
         out[d] = sorted(rows, key=lambda x: (x["time"] or "99:99", x["title"]))
     daily = sorted(t.title for t in live if _is_daily(t))
     past = [x["item"] for x in sorted(first["overdue"], key=lambda x: x["days"])]
     own = [(to_local_date(t.deadline, tz) or to_local_date(t.reminder, tz), t) for t in live if not _is_daily(t)]
-    later = [{**_task_item(t, d, tz, [], False), "stands": _day_month(d)}
+    later = [{**_task_item(t, d, tz, points(t), False), "stands": _day_month(d)}
              for d, t in sorted(((d, t) for d, t in own if d and d > days[-1]), key=lambda x: (x[0], x[1].title))]
     return {"plans": out, "loose": first["loose"], "daily": daily, "past": past, "later": later}
 
@@ -445,6 +451,7 @@ async def _arcana_week(user_id: str, today: date, tz: int, days: List[date]) -> 
     own = [(_night_of(w.deadline_dt or w.reminder_dt, tz), w) for w in works if w.status not in _CLOSED_WORK and (w.deadline_dt or w.reminder_dt)]
     later = [{**_work_item(w, tz), "stands": _day_month(d)}
              for d, w in sorted(((d, w) for d, w in own if d > days[-1]), key=lambda x: (x[0], x[1].title))]
+    await _add_work_points(user_id, past + later)
     return {"plans": {d: [x for x in g["plan"] if not x["fixed"]] for d, g in zip(days, got)}, "loose": got[0]["loose"], "daily": [],
             "past": past, "later": later}
 
@@ -606,8 +613,33 @@ async def get_search_index(mode: str = Query("nexus", pattern="^(nexus|arcana)$"
 
 @router.get("/notes")
 async def get_notes(tg_id: int = Depends(current_user_id)) -> Dict[str, Any]:
-    rows = await _notes.list_recent(user_id=await _owner(tg_id), limit=200)
-    return {"notes": [{"id": n.id, "title": n.title, "tags": n.tags, "date": n.date} for n in rows]}
+    user_id = await _owner(tg_id)
+    rows = await _notes.list_recent(user_id=user_id, limit=200)
+    return {"notes": [{"id": n.id, "title": n.title, "tags": n.tags, "date": n.date} for n in rows],
+            "tags": [code for _, code in await _notes.tags_by_use(user_id)] if user_id else []}
+
+
+class NoteTags(BaseModel):
+    tags: List[str] = Field(min_length=1, max_length=8)
+
+
+@router.post("/notes/{note_id}/tags")
+async def set_note_tags(note_id: str, body: NoteTags, tg_id: int = Depends(current_user_id)) -> Dict[str, Any]:
+    """The tags of her note, all of them at once. A new word becomes a new tag; one she has is found without its emoji too."""
+    user_id = await _owner(tg_id)
+    if not user_id or await _notes.get_own(note_id, user_id) is None:
+        raise HTTPException(status_code=404, detail="not found")
+    known = {plain(code).casefold(): code for _, code in await _notes.tags_by_use(user_id)}
+    said = [" ".join(t.split()) for t in body.tags]
+    if any(not plain(t) or len(t) > 40 for t in said):
+        raise HTTPException(status_code=422, detail="bad tag")
+    tags: List[str] = []
+    for t in said:                                   # «Полки» and «полки» are one new tag
+        code = known.setdefault(plain(t).casefold(), t)
+        if code not in tags:
+            tags.append(code)
+    await _notes.update_tags(note_id, tags, user_id)
+    return {"ok": True, "tags": tags}
 
 
 @router.get("/shell/atelier")

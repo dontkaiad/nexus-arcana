@@ -6,7 +6,7 @@ import { useOnce } from '../once.js'
 import { useApi } from '../hooks/useApi'
 import { adaptLists } from '../adapters'
 import { act } from '../data/act.js'
-import { load } from '../data/store.js'
+import { load, refreshShown } from '../data/store.js'
 import { Subtasks } from './Plan.jsx'
 import { normPrio } from '../helpers.js'
 import { catName, dayChoices, timeChoices } from './logic.js'
@@ -171,13 +171,13 @@ export function TaskCard({ type, payload, item, today, shownDay = today, planTim
     const saved = await act(`/api/lists/${sub.id}/done`)
     if (saved?.undo) steps.current[saved.undo] = { ticked: sub.id }
     if (!saved) setTicked((t) => t.filter((id) => id !== sub.id))
-    else load(dayPath)
+    else refreshShown()
   }
   const add = async (title) => {
     const saved = await act(`${root}/${task.id}/subtasks`, { title })
     if (!saved) return false
     setAdded((a) => [...a, { id: saved.id ?? `new-${a.length}`, title, done: false }])
-    load(dayPath)
+    refreshShown()                                     // the week under the card has it too
     return true
   }
   const remove = async () => {

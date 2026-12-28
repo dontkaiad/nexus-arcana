@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import logging
-import re
 from datetime import datetime, timezone, timedelta
 from typing import Dict, List
 
@@ -10,9 +9,9 @@ from aiogram import Router, F
 from aiogram.types import Message, CallbackQuery, InlineKeyboardMarkup, InlineKeyboardButton
 from nexus.handlers.utils import react
 
-from core.claude_client import ask_claude
 from core.option_helper import format_option
 from core.record_card import plain, record_card, record_kb
+from nexus.note_tags import pick_tags
 from nexus.repos.notes_repo import NotesRepo
 
 _repo = NotesRepo()
@@ -30,21 +29,6 @@ def _user_now(tz_offset: int):
 # Последний дайджест: user_id → [{"page_id": ..., "title": ..., "tags": [...]}]
 _last_digest_results: Dict[int, List[dict]] = {}
 
-TAGS_SYSTEM = """Выбери теги для заметки из предложенного списка существующих.
-Если ни один не подходит — предложи новые (максимум 2).
-Ответь ТОЛЬКО JSON без markdown:
-{"selected": ["тег1"], "new": ["новый_тег"]}
-- new: [] если все нужные теги есть в existing
-- Новый тег — только по теме, прямо названной в тексте. Бессодержательный текст — selected: [], new: []"""
-
-_WORD_RE = re.compile(r"(?<![\w])[^\W\d_]{3,}(?![\w])")
-
-
-def _has_content(text: str) -> bool:
-    """Есть ли о чём судить: хотя бы два слова из букв. Иначе новый тег был бы выдумкой (#365)."""
-    return len(_WORD_RE.findall(text or "")) >= 2
-
-
 async def handle_note(
     message: Message,
     text: str,
@@ -53,7 +37,6 @@ async def handle_note(
     user_id: str = "",
 ) -> None:
     """Основной обработчик заметки со smart-select тегов."""
-    import json
     _tz = await _get_user_tz(message.from_user.id) if message.from_user else 3
     date = _user_now(_tz).strftime("%Y-%m-%d")
     existing = await _repo.get_all_tags()
@@ -79,19 +62,7 @@ async def handle_note(
                 await _save_note(message, text, confirmed + new, date, user_id=user_id)
                 return
 
-    # Иначе — спросить Claude
-    prompt = f"Заметка: {text}\nСуществующие теги: {existing}"
-    raw = await ask_claude(prompt, system=TAGS_SYSTEM, max_tokens=100,
-                           role="parse", temperature=0)
-
-    try:
-        data = json.loads(raw.strip().removeprefix("```json").removeprefix("```").removesuffix("```").strip())
-    except Exception:
-        data = {"selected": ["мысль"], "new": []}
-
-    selected: List[str] = data.get("selected", [])
-    new_tags: List[str] = data.get("new", []) if _has_content(text) else []
-    await _save_note(message, text, (selected + new_tags) or ["🧠 Мысль"], date, user_id=user_id)
+    await _save_note(message, text, await pick_tags(text, existing), date, user_id=user_id)
 
 
 def note_card(text: str, tags: List[str]) -> str:

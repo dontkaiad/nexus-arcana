@@ -34,7 +34,7 @@ const GUEST_APPS = {
 };
 
 export function NxLists({ s, initialTab = "buy" }) {
-  const [tab, setTab] = useState(initialTab);
+  const tab = initialTab;                     // one kind on a screen: the checklists stand by the tasks they belong to
   const [q, setQ] = useState("");
   const [selectedChecklist, setSelectedChecklist] = useState(null);
   const [checklistAddOpen, setChecklistAddOpen] = useState(false);
@@ -148,15 +148,7 @@ export function NxLists({ s, initialTab = "buy" }) {
       <div style={{ display: "flex", flexDirection: "column", gap: 10, minWidth: 0 }}>
       {!selectedGroup && initialTab !== "inv" && (
         <div className="tabrow" style={{ display: "flex", gap: 6 }}>
-          {[
-            ["buy", "Покупки", "cart"],
-            ["check", "Чеклист", "chk"],
-          ].map(([k, l, icon]) => (
-            <Pill key={k} s={s} active={tab === k} onClick={() => setTab(k)}>
-              <Icon name={icon} />{l}
-            </Pill>
-          ))}
-          <Pill s={s} active={false} onClick={() => setSitterPreview(true)}><Icon name="eye" />Ситтер</Pill>
+          <Pill s={s} active={false} onClick={() => setSitterPreview(true)}><Icon name="eye" />Что видит ситтер</Pill>
         </div>
       )}
       <SearchInput s={s} value={q} onChange={setQ} placeholder="Поиск" />
