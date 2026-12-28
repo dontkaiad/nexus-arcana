@@ -27,6 +27,12 @@ import { notify } from "../data/notice.js";
 const PRIO_WORDS = { "🔴": "Срочно", "🟡": "Важно" };
 const Prio = ({ prio }) => (PRIO_WORDS[prio] ? <small style={{ flexShrink: 0 }}>{PRIO_WORDS[prio]}</small> : null);
 
+// the apps whose things stand in these lists without being kept here
+const GUEST_APPS = {
+  atelier: { done: "Куплено, в Ателье отмечено", silent: "Ателье не отвечает", kept: "вещи", unseen: "вещей оттуда пока не видно", changed: "Не вернула: вещь в Ателье уже меняли" },
+  cats: { done: "Куплено, у котов отмечено", silent: "Котоприложение не отвечает", kept: "покупки", unseen: "покупок оттуда пока не видно", changed: "Не вернула: запись у котов уже меняли" },
+};
+
 export function NxLists({ s, initialTab = "buy" }) {
   const [tab, setTab] = useState(initialTab);
   const [q, setQ] = useState("");
@@ -43,12 +49,14 @@ export function NxLists({ s, initialTab = "buy" }) {
   const loading = first && !data;
   const apiItems = data ? adaptLists(data) : [];
   const summary = data ? adaptListsSummary(data) : null;
-  // what she has in the Atelier stands in the Inventory too, and what is to be bought there among the purchases; it is read
-  // there, nothing of it is kept in the lists
+  // what she has in the Atelier stands in the Inventory too, and what is to be bought there and for the cats among the
+  // purchases; it is read in those apps, nothing of it is kept in the lists
   const { data: atelier, refetch: refetchAtelier } = useApi({ inv: "/api/shell/atelier/things", buy: "/api/shell/atelier/to-buy" }[tab] || null, [tab]);
+  const { data: cats, refetch: refetchCats } = useApi(tab === "buy" ? "/api/shell/cats/to-buy" : null, [tab]);
   const [bought, setBought] = useState([]);           // ticked off and not read back yet
   const needle = q.trim().toLowerCase();
-  const guests = tab === "check" ? [] : (atelier?.items || []).filter((x) => !bought.includes(x.id) && `${x.name} ${x.about}`.toLowerCase().includes(needle)).map((x) => ({ ...x, catFull: x.shelf }));
+  const theirs = tab === "check" ? [] : [...(atelier?.items || []), ...((tab === "buy" && cats?.items) || [])];
+  const guests = theirs.filter((x) => !bought.includes(x.id) && `${x.name} ${x.about}`.toLowerCase().includes(needle)).map((x) => ({ ...x, catFull: x.shelf }));
 
   // wave8.47: для Чеклиста подтягиваем задачи, чтобы отрисовать шапку секции
   // как карточку родительской задачи (cat справа + prio + дата снизу).
@@ -100,19 +108,23 @@ export function NxLists({ s, initialTab = "buy" }) {
   };
 
   const buy = async (x) => {
+    const [module, number] = x.id.split("-");
+    const app = GUEST_APPS[module];
+    const reread = module === "cats" ? refetchCats : refetchAtelier;
     setBought((ids) => [...ids, x.id]);
     const back = () => setBought((ids) => ids.filter((id) => id !== x.id));
     try {
-      const { undo_id } = await apiPost("/api/shell/atelier/bought", { item_id: Number(x.id.split("-")[1]), wish: x.wish }, { quiet: true });
-      notify(`Куплено, в Ателье отмечено: ${x.name}`, async () => {
+      const { undo_id } = await apiPost(`/api/shell/${module}/bought`, { item_id: Number(number), wish: x.wish }, { quiet: true });
+      const undo = async () => {
         try {
-          const { outcome } = await apiPost("/api/shell/atelier/bought/undo", { undo_id }, { quiet: true });
-          if (outcome !== "undone") notify("Не вернула: вещь в Ателье уже меняли");
-        } catch { notify("Ателье не отвечает, не вернула"); }
-        await refetchAtelier();
+          const { outcome } = await apiPost(`/api/shell/${module}/bought/undo`, { undo_id }, { quiet: true });
+          if (outcome !== "undone") notify(app.changed);
+        } catch { notify(`${app.silent}, не вернула`); }
+        await reread();
         back();
-      }, { label: "Вернуть", ms: 10000 });
-    } catch { back(); notify("Ателье не отвечает, не отметила", () => buy(x)); }
+      };
+      notify(`${app.done}: ${x.name}`, undo_id ? undo : undefined, undo_id ? { label: "Вернуть", ms: 10000 } : undefined);
+    } catch { back(); notify(`${app.silent}, не отметила`, () => buy(x)); }
   };
 
   const rename = (item, name) => write(item.id, { name }, () => apiPatch(`/api/lists/${item.id}`, { name }), refetch);
@@ -312,7 +324,9 @@ export function NxLists({ s, initialTab = "buy" }) {
           </div>
         </Glass>
       )}
-      {data && atelier && !atelier.available && <p className="empty">{atelier.generated_at ? `Ателье не отвечает, вещи на ${readAt(atelier.generated_at)}` : "Ателье не отвечает, вещей оттуда пока не видно"}</p>}
+      {data && [["atelier", atelier], ["cats", tab === "buy" ? cats : null]].map(([module, seen]) => seen && !seen.available && (
+        <p key={module} className="empty">{GUEST_APPS[module].silent}{seen.generated_at ? `, ${GUEST_APPS[module].kept} на ${readAt(seen.generated_at)}` : `, ${GUEST_APPS[module].unseen}`}</p>
+      ))}
       {data && tab !== "check" && items.length + guests.length > 0 && (
         <ItemList key={tab} items={[...items, ...guests]} kind={tab} pending={pending} selected={editItem?.id} onToggle={toggleDone} onOpen={setEditItem} onRename={rename} onBuy={tab === "buy" ? buy : undefined} />
       )}

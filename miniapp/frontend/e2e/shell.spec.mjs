@@ -673,3 +673,15 @@ test('purchases: what ran out in the Atelier stands among them, a tick buys it t
   await page.getByRole('button', { name: 'Вернуть', exact: true }).click()
   await expect(thing).toHaveCount(1)
 })
+
+test('purchases: what the cats run out of stands on their shelf, a tick buys it in their app and can be taken back', async ({ page }) => {
+  const api = await openSectionByName(page, 'Покупки', (data) => {
+    data.catsToBuy = { available: true, generated_at: null, items: [{ id: 'cats-3', name: 'Тестовый наполнитель', shelf: '🐾 Коты', about: 'наполнитель · закончилось', link: '' }] }
+  })
+  const thing = page.getByRole('group', { name: 'Коты', exact: true }).locator('.item').filter({ hasText: 'Тестовый наполнитель' })
+  await thing.locator('.ck').click()
+  await expect(thing).toHaveCount(0)
+  expect(posted(api, '/api/shell/cats/bought').map((c) => c.body)).toEqual([{ item_id: 3 }])
+  await page.getByRole('button', { name: 'Вернуть', exact: true }).click()
+  await expect(thing).toHaveCount(1)
+})
