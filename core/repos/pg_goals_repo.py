@@ -17,6 +17,7 @@ from typing import List, Optional
 
 from sqlalchemy import select
 
+from core.repos import row_snapshot
 from core.repos.goals_table import goals
 
 logger = logging.getLogger("core.pg_goals_repo")
@@ -154,5 +155,12 @@ class PgGoalsRepo:
     async def list_all(self, user_id: str) -> List[Goal]:
         return await asyncio.to_thread(self._list_sync, user_id, ())
 
+
+    async def state(self, user_id: str) -> dict:
+        """The owner's rows as they are, for «Вернуть»."""
+        return await asyncio.to_thread(row_snapshot.owned, _get_engine(), goals, user_id)
+
+    async def put_back(self, user_id: str, changed: dict) -> None:
+        await asyncio.to_thread(row_snapshot.put_back, _get_engine(), goals, user_id, changed)
 
 _repo = PgGoalsRepo()

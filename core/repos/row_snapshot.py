@@ -43,3 +43,26 @@ def put(engine, table: Table, row_id: str, values: Dict[str, Any]) -> None:
 def remove(engine, table: Table, row_id: str) -> None:
     with engine.begin() as conn:
         conn.execute(delete(table).where(table.c.id == int(row_id)))
+
+
+def owned(engine, table: Table, user_id: str) -> Dict[str, Dict[str, Any]]:
+    """Every row of one owner by id, as plain JSON: what an action is compared with afterwards."""
+    with engine.connect() as conn:
+        rows = conn.execute(select(table).where(table.c.user_id == user_id)).mappings().all()
+    return {str(r["id"]): {k: _encode(v) for k, v in r.items() if k not in ("id", "updated_at")} for r in rows}
+
+
+def differs(before: Dict[str, dict], after: Dict[str, dict]) -> Dict[str, Optional[dict]]:
+    """id → the row as it was, None for a row the action made."""
+    return {i: before.get(i) for i, row in after.items() if before.get(i) != row}
+
+
+def put_back(engine, table: Table, user_id: str, changed: Dict[str, Optional[dict]]) -> None:
+    """Only the owner's rows: a made row is deleted, a changed one gets its columns back."""
+    with engine.begin() as conn:
+        for row_id, was in changed.items():
+            mine = (table.c.id == int(row_id), table.c.user_id == user_id)
+            if was is None:
+                conn.execute(delete(table).where(*mine))
+            else:
+                conn.execute(update(table).where(*mine).values(**{k: _decode(v) for k, v in was.items()}))
