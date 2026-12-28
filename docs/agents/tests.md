@@ -11,7 +11,8 @@ Part of [AGENTS.md](../../AGENTS.md): the rules that hold for every change are t
 
   ```
   scripts/test.sh -q \
-  tests/test_agent_brain.py tests/test_agent_docs.py tests/test_arcana_gate_boundary.py \
+  tests/test_agent_brain.py tests/test_agent_docs.py tests/test_agent_transcript_kept.py \
+  tests/test_arcana_gate_boundary.py \
   tests/test_buttons_real_message.py tests/test_categories.py tests/test_cats_boundary.py \
   tests/test_cushion_no_auto_credit.py tests/test_docker_image.py tests/test_handler_order.py \
   tests/test_layers.py tests/test_llm_backup.py tests/test_llm_retry.py \
