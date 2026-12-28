@@ -1538,7 +1538,7 @@ async def on_restore_crossed(query: CallbackQuery, user_id: str = "") -> None:
         await query.answer("Не нашёл эту запись. Открой /list.", show_alert=True)
         return
     for item_id in saved["ids"]:
-        await _repo.reopen_item(item_id)
+        await _repo.reopen_item(item_id, user_id)
     pending_kv.delete(query.from_user.id, f"list_crossed:{key}")
     await query.answer("Вернул в покупки.")
     text = (query.message.html_text or "").replace("вычеркнул из покупок:", "вернул в покупки:")
@@ -1566,7 +1566,7 @@ async def on_record_button(query: CallbackQuery, user_id: str = "") -> None:
     if not saved or not user_id or saved.get("user_id") != user_id:
         await query.answer("Не нашёл эту запись. Открой /list.", show_alert=True)
         return
-    await _repo.archive(saved["ids"])
+    await _repo.archive(saved["ids"], user_id)
     pending_kv.delete(query.from_user.id, f"list_added:{key}")
     await query.message.edit_text("Убрал.")
     await query.answer()
@@ -1615,7 +1615,7 @@ async def on_list_cross(query: CallbackQuery, user_id: str = "") -> None:
         return
 
     # Только статус → Done, БЕЗ записи в финансы (уже записан)
-    await _repo.mark_item_done(full_id)
+    await _repo.mark_item_done(full_id, user_id)
     await query.answer(f"✅ {item_name} вычеркнуто")
     try:
         await query.message.edit_text(f"🛒 ✅ {item_name} — вычеркнуто из списка", parse_mode="HTML")

@@ -453,7 +453,7 @@ async def _handle_remain(query: CallbackQuery, user_id: str) -> None:
         ids = [it["id"] for it in remaining]
         names = [it["name"] for it in remaining]
         if ids:
-            await _repo.archive(ids)
+            await _repo.archive(ids, p_user_id)
             await query.message.edit_text(f"🗑️ Архивировано: {', '.join(names)}\n🗒️ Список чист!", parse_mode="HTML")
         return
 
@@ -469,7 +469,7 @@ async def _handle_remain(query: CallbackQuery, user_id: str) -> None:
         all_items = await _fetch_all_display_items(None, BOT_NAME, p_user_id)
         items_map = {it["id"]: it for it in all_items}
         names = [items_map[p]["name"] for p in selected if p in items_map]
-        await _repo.archive(selected)
+        await _repo.archive(selected, p_user_id)
         remaining = await _repo.get("🛒 Покупки", BOT_NAME, p_user_id, status="Not started")
         if remaining:
             text = f"🗑️ Архивировано: {', '.join(names)}\n🗒️ В списке: {', '.join(it['name'] for it in remaining)}"
@@ -1165,7 +1165,7 @@ async def on_list_cross(query: CallbackQuery, user_id: str = "") -> None:
         except Exception:
             pass
         return
-    await _repo.mark_item_done(full_id)
+    await _repo.mark_item_done(full_id, user_id)
     await query.answer(f"✅ {item_name} вычеркнуто")
     try:
         await query.message.edit_text(f"🛒 ✅ {item_name} — вычеркнуто из списка", parse_mode="HTML")

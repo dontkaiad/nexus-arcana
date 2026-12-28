@@ -47,7 +47,7 @@ async def test_list_move_to_notes_archives_item_and_creates_note():
     assert handled is True
     note_add.assert_awaited_once()
     assert note_add.await_args.kwargs["text"] == "Молоко"
-    archive.assert_awaited_once_with(["42"])
+    archive.assert_awaited_once_with(["42"], "u1")
     msg.answer.assert_any_call("📝 Перенесено в заметки: Молоко")
 
 
@@ -70,7 +70,7 @@ async def test_list_move_to_notes_falls_back_to_arcana_repo():
 
     assert handled is True
     assert note_add.await_args.kwargs["text"] == "Свеча ритуальная"
-    archive.assert_awaited_once_with(["7"])
+    archive.assert_awaited_once_with(["7"], "u1")
 
 
 @pytest.mark.asyncio

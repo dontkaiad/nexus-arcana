@@ -206,7 +206,8 @@ async def test_reaccept_same_period_updates_not_duplicates(tmp_budget_db):
 
     archived_ids = []
 
-    async def fake_archive(ids):
+    async def fake_archive(ids, user_id):
+        assert user_id
         archived_ids.extend(ids)
         return len(ids)
 

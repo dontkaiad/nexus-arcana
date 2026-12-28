@@ -515,7 +515,7 @@ def test_lists_done_endpoint_marks_status(client):
         r = client.post("/api/lists/list-item-1/done")
 
     assert r.status_code == 200
-    mock_nx.update_status.assert_awaited_once_with("list-item-1", "Done")
+    mock_nx.update_status.assert_awaited_once_with("list-item-1", "user-notion-id-42", "Done")
 
 
 def test_list_delete_archives(client):
@@ -533,7 +533,7 @@ def test_list_delete_archives(client):
         mock_inv.get_by_id = AsyncMock(return_value=None)
         r = client.post("/api/lists/l-2/delete")
     assert r.status_code == 200
-    mock_nx.update_status.assert_awaited_once_with("l-2", "Archived")
+    mock_nx.update_status.assert_awaited_once_with("l-2", "user-notion-id-42", "Archived")
 
 
 # ── PATCH /api/lists/{id} (#45) ─────────────────────────────────────────────

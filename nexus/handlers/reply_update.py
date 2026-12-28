@@ -85,7 +85,7 @@ async def _move_list_item_to_notes(message: Message, page_id: str, user_id: str)
         if not note_id:
             await message.answer("Не записал заметку. Ответь ещё раз.")
             return True
-        await lists_repo.archive([page_id])
+        await lists_repo.archive([page_id], user_id)
         await message.answer(f"📝 Перенесено в заметки: {item.name}")
         await react(message, "✍️")
     except Exception as e:

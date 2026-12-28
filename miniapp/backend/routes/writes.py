@@ -1780,9 +1780,9 @@ async def list_done(
     item, is_arcana = await _get_list_item_pg(item_id, user_id)
     try:
         if is_arcana:
-            await _arcana_inv_repo.update_status(item_id, "Done")
+            await _arcana_inv_repo.update_status(item_id, user_id, "Done")
         else:
-            await _nexus_lists_repo.update_status(item_id, "Done")
+            await _nexus_lists_repo.update_status(item_id, user_id, "Done")
     except Exception as e:
         logger.error("list_done failed: %s", e)
         raise HTTPException(status_code=500, detail="failed to mark done")
@@ -1830,7 +1830,7 @@ async def list_checkout(
 
     try:
         if is_arcana:
-            await _arcana_inv_repo.update_status(item_id, "Done")
+            await _arcana_inv_repo.update_status(item_id, user_id, "Done")
         else:
             update_fields: dict = {"status": "done"}
             if actual > 0:
@@ -1882,9 +1882,9 @@ async def list_delete(
     item, is_arcana = await _get_list_item_pg(item_id, user_id)
     try:
         if is_arcana:
-            await _arcana_inv_repo.update_status(item_id, "Archived")
+            await _arcana_inv_repo.update_status(item_id, user_id, "Archived")
         else:
-            await _nexus_lists_repo.update_status(item_id, "Archived")
+            await _nexus_lists_repo.update_status(item_id, user_id, "Archived")
     except Exception as e:
         logger.error("list_delete failed: %s", e)
         raise HTTPException(status_code=500, detail="failed to archive")

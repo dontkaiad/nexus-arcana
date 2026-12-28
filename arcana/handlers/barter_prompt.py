@@ -273,7 +273,7 @@ async def handle_reply_text(message: Message, text: str, user_id: str = "") -> b
                 # Закрываем money-пункт чеклиста
                 money_item = next((p for p in items if _money_word(_name(p))), None)
                 if money_item:
-                    await _arcana_repo.update_status(money_item["id"], "Done")
+                    await _arcana_repo.update_status(money_item["id"], user_id, "Done")
                 handled = True
             except Exception as e:
                 logger.warning("barter money handler failed: %s", e)
@@ -320,7 +320,7 @@ async def handle_reply_text(message: Message, text: str, user_id: str = "") -> b
     if not handled and _DONE_VERBS_RE.search(text or ""):
         target = _fuzzy_pick(text, items)
         if target:
-            await _arcana_repo.update_status(target["id"], "Done")
+            await _arcana_repo.update_status(target["id"], user_id, "Done")
             handled = True
 
     if handled:

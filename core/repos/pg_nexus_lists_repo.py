@@ -652,8 +652,8 @@ class PgNexusListsRepo:
     async def restore(self, item_id: str, values: dict) -> None:
         await asyncio.to_thread(row_snapshot.put, _get_engine(), nexus_lists, item_id, values)
 
-    async def update_status(self, item_id: str, status: str) -> bool:
-        return await self.update(item_id, status=_pg_status(status))
+    async def update_status(self, item_id: str, user_id: str, status: str) -> bool:
+        return await self.update(item_id, user_id, status=_pg_status(status))
 
     async def get_recurring_all_owners(self) -> List[ListItem]:
         return await asyncio.to_thread(_nl_get_recurring_all_owners_sync)
@@ -750,8 +750,8 @@ class PgArcanaInventoryRepo:
     async def restore(self, item_id: str, values: dict) -> None:
         await asyncio.to_thread(row_snapshot.put, _get_engine(), arcana_inventory, item_id, values)
 
-    async def update_status(self, item_id: str, status: str) -> bool:
-        return await self.update(item_id, status=_pg_status(status))
+    async def update_status(self, item_id: str, user_id: str, status: str) -> bool:
+        return await self.update(item_id, user_id, status=_pg_status(status))
 
     async def get_recurring_all_owners(self) -> List[InventoryItem]:
         return await asyncio.to_thread(_ai_get_recurring_all_owners_sync)

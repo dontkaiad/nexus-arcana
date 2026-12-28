@@ -283,7 +283,7 @@ async def depleted_inventory(
     user_id = (await get_user_id(tg_id)) or ""
     require_identity(user_id)
     inv_item = await _ensure_owned(item_id, user_id)
-    await _arcana_inv_repo.update_status(item_id, "Archived")
+    await _arcana_inv_repo.update_status(item_id, user_id, "Archived")
     title = inv_item.name or ""
     buy_id = None
     if body.add_to_buy:

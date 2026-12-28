@@ -26,3 +26,25 @@ async def test_another_owner_reads_and_changes_nothing():
     assert (await repo.get_by_id(str(item.id), MARK)).name == "Корм"
     with pytest.raises(Exception):                                   # no owner: refused before the query
         await repo.get_by_id(str(item.id), "")
+
+
+async def test_status_writes_go_through_for_the_owner_only():
+    """A real write, no mock: the status methods call `update` with the owner (#732 review)."""
+    repo = PgNexusListsRepo()
+    item = str((await repo.add_item(name="Корм", list_type="🛒 Покупки", user_id=MARK)).id)
+    assert await repo.update_status(item, "someone-else", "Done") is False
+    assert await repo.update_status(item, MARK, "Done") is True
+    assert (await repo.get_by_id(item, MARK)).status == "done"
+
+
+async def test_status_of_an_inventory_row_of_arcana():
+    from core.repos.pg_nexus_lists_repo import PgArcanaInventoryRepo
+    from core.repos.lists_table import arcana_inventory
+    repo = PgArcanaInventoryRepo()
+    item = str((await repo.add_item(name="Свеча", list_type="📦 Инвентарь", user_id=MARK)).id)
+    try:
+        assert await repo.update_status(item, "someone-else", "Archived") is False
+        assert await repo.update_status(item, MARK, "Archived") is True
+    finally:
+        with get_engine().begin() as c:
+            c.execute(delete(arcana_inventory).where(arcana_inventory.c.user_id == MARK))

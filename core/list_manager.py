@@ -401,7 +401,7 @@ async def check_items(
                     update_fields["price_actual"] = float(price)
                 await _nexus_repo.update(found_id, user_page_id, **update_fields)
             else:
-                await _arcana_repo.update_status(found_id, "Done")
+                await _arcana_repo.update_status(found_id, user_page_id, "Done")
 
             checked.append({
                 "id": found_id,
@@ -473,14 +473,14 @@ async def check_items_bulk(
             for it in all_items:
                 page_cat = it.category.split(" ", 1)[-1].lower() if it.category else ""
                 if page_cat and (page_cat in raw_cat.lower() or raw_cat.lower() in page_cat):
-                    await _nexus_repo.update_status(str(it.id), "Done")
+                    await _nexus_repo.update_status(str(it.id), user_page_id, "Done")
                     checked.append({"id": str(it.id), "name": it.name})
         else:
             all_items = await _arcana_repo.get_list(status="Not started", user_id=user_page_id)
             for it in all_items:
                 page_cat = it.category.split(" ", 1)[-1].lower() if it.category else ""
                 if page_cat and (page_cat in raw_cat.lower() or raw_cat.lower() in page_cat):
-                    await _arcana_repo.update_status(str(it.id), "Done")
+                    await _arcana_repo.update_status(str(it.id), user_page_id, "Done")
                     checked.append({"id": str(it.id), "name": it.name})
 
         fin_id = await _fin_repo.add(
@@ -511,7 +511,7 @@ async def checklist_toggle(
         if not results:
             return {"error": "not_found", "name": item_name}
         it = results[0]
-        await _nexus_repo.update_status(str(it.id), "Done")
+        await _nexus_repo.update_status(str(it.id), user_page_id, "Done")
         group = it.group_name
         group_complete = False
         if group:
@@ -525,7 +525,7 @@ async def checklist_toggle(
         if not results:
             return {"error": "not_found", "name": item_name}
         it = results[0]
-        await _arcana_repo.update_status(str(it.id), "Done")
+        await _arcana_repo.update_status(str(it.id), user_page_id, "Done")
         group = it.group_name
         group_complete = False
         if group:
@@ -540,7 +540,7 @@ async def checklist_toggle_by_id(page_id: str, bot_name: str, user_page_id: str)
         it = await _nexus_repo.get_by_id(page_id, user_page_id)
         if not it:
             return {"error": "not_found"}
-        await _nexus_repo.update_status(page_id, "Done")
+        await _nexus_repo.update_status(page_id, user_page_id, "Done")
         group = it.group_name
         group_complete = False
         if group and it.user_id:                  # a row from before owners has no group to count
@@ -551,7 +551,7 @@ async def checklist_toggle_by_id(page_id: str, bot_name: str, user_page_id: str)
         it = await _arcana_repo.get_by_id(page_id, user_page_id)
         if not it:
             return {"error": "not_found"}
-        await _arcana_repo.update_status(page_id, "Done")
+        await _arcana_repo.update_status(page_id, user_page_id, "Done")
         group = it.group_name
         group_complete = False
         if group and it.user_id:                  # a row from before owners has no group to count
@@ -579,7 +579,7 @@ async def buy_mark_done_by_id(page_id: str, price: float, bot_name: str, user_pa
             update_fields["price_actual"] = float(price)
         await _nexus_repo.update(page_id, user_page_id, **update_fields)
     else:
-        await _arcana_repo.update_status(page_id, "Done")
+        await _arcana_repo.update_status(page_id, user_page_id, "Done")
 
     finance_result = None
     if price:
@@ -600,25 +600,25 @@ async def buy_mark_done_by_id(page_id: str, price: float, bot_name: str, user_pa
     return {"name": it.name, "category": it.category, "finance": finance_result}
 
 
-async def archive_items(page_ids: list) -> int:
+async def archive_items(page_ids: list, user_id: str) -> int:
     """Архивировать айтемы по списку id. Пробует nexus, потом arcana."""
     archived = 0
     for pid in page_ids:
-        ok = await _nexus_repo.update_status(pid, "Archived")
+        ok = await _nexus_repo.update_status(pid, user_id, "Archived")
         if not ok:
-            ok = await _arcana_repo.update_status(pid, "Archived")
+            ok = await _arcana_repo.update_status(pid, user_id, "Archived")
         if ok:
             archived += 1
     return archived
 
 
-async def mark_items_done(page_ids: list) -> int:
+async def mark_items_done(page_ids: list, user_id: str) -> int:
     """Отметить айтемы Done по списку id. Пробует nexus, потом arcana."""
     done = 0
     for pid in page_ids:
-        ok = await _nexus_repo.update_status(pid, "Done")
+        ok = await _nexus_repo.update_status(pid, user_id, "Done")
         if not ok:
-            ok = await _arcana_repo.update_status(pid, "Done")
+            ok = await _arcana_repo.update_status(pid, user_id, "Done")
         if ok:
             done += 1
     return done
@@ -750,7 +750,7 @@ async def clone_recurring() -> int:
                 user_id=it.user_id,
             )
             if new:
-                await _nexus_repo.update_status(str(it.id), "Archived")
+                await _nexus_repo.update_status(str(it.id), it.user_id, "Archived")
                 cloned += 1
                 logger.info("clone_recurring(nexus): cloned '%s' → %s", it.name, new.id)
         except Exception as e:
@@ -768,7 +768,7 @@ async def clone_recurring() -> int:
                 user_id=it.user_id,
             )
             if new:
-                await _arcana_repo.update_status(str(it.id), "Archived")
+                await _arcana_repo.update_status(str(it.id), it.user_id, "Archived")
                 cloned += 1
                 logger.info("clone_recurring(arcana): cloned '%s' → %s", it.name, new.id)
         except Exception as e:

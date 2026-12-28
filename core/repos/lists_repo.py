@@ -74,11 +74,11 @@ class ListsRepo:
     ) -> dict:
         return await _lm.inventory_update(item_name, quantity, bot_name, user_page_id)
 
-    async def archive(self, page_ids: list) -> int:
-        return await _lm.archive_items(page_ids)
+    async def archive(self, page_ids: list, user_id: str) -> int:
+        return await _lm.archive_items(page_ids, user_id)
 
-    async def mark_done(self, page_ids: list) -> int:
-        return await _lm.mark_items_done(page_ids)
+    async def mark_done(self, page_ids: list, user_id: str) -> int:
+        return await _lm.mark_items_done(page_ids, user_id)
 
 
     async def find_task(
@@ -120,15 +120,15 @@ class ListsRepo:
         if not ok:
             await _lm._arcana_repo.update(item_id, user_id, expires_at=exp_date)
 
-    async def mark_item_done(self, item_id: str) -> None:
+    async def mark_item_done(self, item_id: str, user_id: str) -> None:
         """Set status=Done on a list item (PG) without writing to Финансы."""
-        ok = await _lm._nexus_repo.update_status(item_id, "Done")
+        ok = await _lm._nexus_repo.update_status(item_id, user_id, "Done")
         if not ok:
-            await _lm._arcana_repo.update_status(item_id, "Done")
+            await _lm._arcana_repo.update_status(item_id, user_id, "Done")
 
-    async def reopen_item(self, item_id: str) -> None:
+    async def reopen_item(self, item_id: str, user_id: str) -> None:
         """Put a crossed-off shopping item back (Nexus list only: nothing else is crossed off by money)."""
-        await _lm._nexus_repo.update_status(item_id, "Not started")
+        await _lm._nexus_repo.update_status(item_id, user_id, "Not started")
 
     async def record_purchase(
         self,

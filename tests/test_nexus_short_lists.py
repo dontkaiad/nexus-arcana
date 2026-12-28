@@ -68,7 +68,7 @@ async def test_undo_takes_back_only_the_owners_record():
         assert "Не нашёл" in stranger.answer.await_args.args[0]
         own = _query("lu:11")
         await lists.on_record_button(own, user_id="u1")
-    archive.assert_awaited_once_with(["11", "12"])
+    archive.assert_awaited_once_with(["11", "12"], "u1")
     own.message.edit_text.assert_awaited_once_with("Убрал.")
 
 
@@ -117,7 +117,7 @@ async def test_money_crosses_off_only_what_it_named_and_asks_nothing():
          patch("nexus.handlers.finance._check_budget_limit", AsyncMock()):
         under, gone = await classifier.finance_post_save("expense", "🐾 Коты", "корм для кота", 500, msg, "u1")
     assert under == ["вычеркнул из покупок: корм"] and gone == ["1"]
-    done.assert_awaited_once_with("1")
+    done.assert_awaited_once_with("1", "u1")
     msg.answer.assert_not_awaited()
 
 
