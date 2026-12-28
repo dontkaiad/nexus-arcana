@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { clock, dropAt, hours, lay, lengthTo, minutes, moveBody, moveTo, nowOn, partOf, place, said, span, tone } from '../src/shell/dayGrid.js'
+import { clock, dropAt, hours, lay, lengthTo, minutes, moveBody, moveTo, nowOn, partOf, place, said, span, tone, weekBody } from '../src/shell/dayGrid.js'
 
 const at = (time, dur = 0, id = time) => ({ id, time, dur })
 
@@ -67,4 +67,11 @@ test('a thing that only touches the drawn foot of a short one keeps its width an
   assert.deepEqual(rows.map((x) => x.shown - x.start), [0, 0, 0, 5, 5])
   // a real overlap still stands beside
   assert.deepEqual(lay([at('15:00', 90, 'a'), at('16:00', 30, 'b')], 30).map((x) => x.lanes), [2, 2])
+})
+
+test('in the week a thing takes its day along, what only rings moves its ring', () => {
+  const to = { date: '2026-12-26', time: '15:00' }
+  assert.deepEqual(weekBody({ date: '2026-12-25', time: '10:00' }, to, true), { date: '2026-12-26', deadline_time: '15:00' })
+  assert.deepEqual(weekBody({ date: '2026-12-25', time: '10:00', remind: true }, to, true), { date: '2026-12-26', deadline_time: '15:00', time: '15:00', reminder_date: '2026-12-26' })
+  assert.deepEqual(weekBody({ date: '', time: '10:00', remind: true }, to, true), { time: '15:00', reminder_date: '2026-12-26' })
 })

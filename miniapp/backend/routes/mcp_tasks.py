@@ -24,7 +24,8 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from core.classifier import _haiku_task_category
 from core import mcp_tasks as rules
-from core import deeds
+from core import deeds, task_journal
+from core.deeds import moving
 from core.bot_notify import notify_log_group
 from core.config import config
 from core.user_manager import get_user_id
@@ -42,6 +43,7 @@ _create_limiter = rules.DailyLimiter(rules.CREATE_LIMIT_PER_DAY)
 _reschedule_limiter = rules.DailyLimiter(rules.RESCHEDULE_LIMIT_PER_DAY)
 
 _CLOSED_STATUSES = ("Done", "Complete", "Archived")
+CLIENT = "kai-mcp"        # the one token of these routes; which assistant was behind it the server does not get
 
 
 class CreateBody(BaseModel):
@@ -175,6 +177,7 @@ async def mcp_create_task(body: CreateBody, tg_id: int = Depends(current_user_id
         _create_limiter.release()
         raise HTTPException(status_code=500, detail={"code": "create_failed", "message": "failed to create the task"})
     task_id = created.task_id
+    await task_journal.record(user_id, task_journal.repo.CREATE, task_id, tz_offset, CLIENT)
 
     await _alert(rules.alert_created(title, d.isoformat(), hhmm))
     conflicts = await _find_conflicts(user_id, tz_offset, d, hhmm, None)
@@ -240,6 +243,7 @@ async def mcp_reschedule_task(
         raise _http(e)
 
     _limited(_reschedule_limiter, "reschedules")
+    before = task_journal.values(task, tz_offset)
     try:
         from core.deeds import move, moving
         from miniapp.backend.routes.writes import _register_deed_ports
@@ -253,6 +257,8 @@ async def mcp_reschedule_task(
         _reschedule_limiter.release()
         raise HTTPException(status_code=500, detail={"code": "update_failed", "message": "failed to update the task"})
 
+    if res.outcome != moving.UNCHANGED:          # a repeated request moves nothing: no row to «undo»
+        await task_journal.record(user_id, task_journal.repo.RESCHEDULE, task_id, tz_offset, CLIENT, before)
     new = {"deadline": d.isoformat(), "deadline_time": hhmm, "reminder": res.reminder or None}
     if res.reminder_dropped:
         new["reminder_dropped"] = True      # it would have landed in the past

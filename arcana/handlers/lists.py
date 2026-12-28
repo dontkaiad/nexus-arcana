@@ -11,6 +11,8 @@ import re
 from aiogram import Router
 from aiogram.types import Message, CallbackQuery, InlineKeyboardMarkup, InlineKeyboardButton
 
+from core.list_view import build_list_text_and_buttons as _build_list_text_and_buttons
+from core.categories import label as category_label
 from core.claude_client import ask_claude
 from core.repos.lists_repo import (
     _repo,
@@ -78,70 +80,6 @@ async def _haiku_parse(text: str, system: str) -> dict | list:
 
 # ── Shared view builder (same as Nexus but with HEADER) ──────────────────────
 
-def _build_list_text_and_buttons(
-    all_items: list[dict],
-    selected: set[str],
-    header: str,
-) -> tuple[str, list[list[InlineKeyboardButton]]]:
-    by_type: dict[str, list] = {}
-    for it in all_items:
-        t = it.get("type", "🛒 Покупки")
-        by_type.setdefault(t, []).append(it)
-
-    lines = [f"<b>{header}</b>\n"]
-    buttons: list[list[InlineKeyboardButton]] = []
-
-    for lt in ["🛒 Покупки", "📋 Чеклист", "📦 Инвентарь"]:
-        group = by_type.get(lt, [])
-        if not group:
-            continue
-
-        if lt == "📋 Чеклист":
-            by_group: dict[str, list] = {}
-            for it in group:
-                g = it.get("group", "") or "Без группы"
-                by_group.setdefault(g, []).append(it)
-            for gname, gitems in by_group.items():
-                done = sum(1 for i in gitems if i.get("status") == "Done")
-                lines.append(f"\n<b>📋 {gname}</b> ({done}/{len(gitems)})")
-                for it in gitems:
-                    is_done = it.get("status") == "Done"
-                    is_sel = it["id"] in selected
-                    icon = "✅" if (is_done or is_sel) else "◻️"
-                    lines.append(f"  {icon} {it['name']}")
-                    if not is_done:
-                        btn_text = f"✅ {it['name']}" if is_sel else it['name']
-                        buttons.append([InlineKeyboardButton(
-                            text=btn_text,
-                            callback_data=f"lt_{it['id'][:28]}",
-                        )])
-        elif lt == "🛒 Покупки":
-            not_done = [it for it in group if it.get("status") != "Done"]
-            lines.append(f"\n<b>🛒 ПОКУПКИ</b> ({len(not_done)})")
-            for it in not_done:
-                cat_emoji = (it.get("category", "").split(" ")[0]) if it.get("category") else ""
-                is_sel = it["id"] in selected
-                icon = "✅" if is_sel else "◻️"
-                lines.append(f"  {icon} {it['name']} · {cat_emoji}")
-                btn_text = f"✅ {it['name']}" if is_sel else it['name']
-                buttons.append([InlineKeyboardButton(
-                    text=btn_text,
-                    callback_data=f"lt_{it['id'][:28]}",
-                )])
-        else:
-            lines.append(f"\n<b>📦 ИНВЕНТАРЬ</b> ({len(group)})")
-            for it in group:
-                cat_emoji = (it.get("category", "").split(" ")[0]) if it.get("category") else ""
-                qty = it.get("quantity") or 0
-                extra = f" × {int(qty)}" if qty else ""
-                if it.get("expiry"):
-                    extra += f" · до {it['expiry'][:10]}"
-                lines.append(f"  📦 {it['name']}{extra} · {cat_emoji}")
-
-    if selected:
-        buttons.append([InlineKeyboardButton(text="✅ Чек", callback_data="lt_checkout")])
-
-    return "\n".join(lines), buttons
 
 
 async def _fetch_all_display_items(list_type, bot_name, user_page_id):
@@ -569,7 +507,7 @@ async def on_checkout(query: CallbackQuery, user_id: str = "") -> None:
 
         lines = ["🛒 <b>Выбрано:</b>"]
         for cat, names in categories.items():
-            lines.append(f"  {cat}: {', '.join(names)}")
+            lines.append(f"  {category_label(cat)}: {', '.join(names)}")
         lines.append("\nСколько потратила? 💳 карта / 💵 наличные?")
         await query.message.answer("\n".join(lines), parse_mode="HTML")
 
@@ -614,7 +552,7 @@ async def handle_list_buy(msg: Message, data: dict, user_id: str = "") -> None:
     memory_cats: dict[str, str] = {}
     if potential_items:
         try:
-            memory_cats = await _repo.search_memory_categories(potential_items)
+            memory_cats = await _repo.search_memory_categories(potential_items, user_id)
         except Exception:
             pass
 
@@ -680,7 +618,7 @@ async def handle_list_done(msg: Message, data: dict, user_id: str = "") -> None:
         result = await _repo.check_bulk(parsed.get("total") or 0, parsed.get("breakdown", []), BOT_NAME, user_id)
         lines = [f"🧾 <b>Чек: {parsed.get('total', 0)}₽</b>"]
         for fr in result.get("finance_results", []):
-            lines.append(f"  💸 {fr['category']}: {int(fr['amount'])}₽")
+            lines.append(f"  💸 {category_label(fr['category'])}: {int(fr['amount'])}₽")
         await msg.answer("\n".join(lines), parse_mode="HTML")
     else:
         items_data = parsed.get("items", [])
@@ -871,7 +809,7 @@ async def handle_list_inv_add(msg: Message, data: dict, user_id: str = "") -> No
     created = await _repo.add(items, "📦 Инвентарь", BOT_NAME, user_id)
     if created:
         c = created[0]
-        await msg.answer(f"📦 <b>Инвентарь:</b> {c['name']} добавлен · {c.get('category', '')}", parse_mode="HTML")
+        await msg.answer(f"📦 <b>Инвентарь:</b> {c['name']} добавлен · {category_label(c.get('category', ''))}", parse_mode="HTML")
         uid = msg.from_user.id
         pending_set(uid, {
             "action": "inv_expiry",
@@ -1121,7 +1059,7 @@ async def _finalize_checkout(msg, named_cats, source, selected_data, categories,
         item_names = categories.get(cat, [])
         title = ", ".join(item_names) if item_names else cat
         await _repo.record_purchase(float(amount), cat, source, title, BOT_NAME, user_page_id)
-        lines.append(f"  {cat}: {int(amount)}₽ ({title})")
+        lines.append(f"  {category_label(cat)}: {int(amount)}₽ ({title})")
 
     page_ids = list(selected_data.keys())
     if page_ids:

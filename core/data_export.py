@@ -31,6 +31,7 @@ MANIFEST = "manifest.json"
 MEMORY_MD = "memory_by_person.md"
 ENTITY_DIR = "json/"
 ATELIER_MODULE = "modules/atelier.json"
+CATS_MODULE = "modules/cats.json"
 
 # ── классификация таблиц ──────────────────────────────────────────────────────
 
@@ -92,7 +93,7 @@ ENTITY_OF: Dict[str, str] = {
     "memory_statements": "memory", "memory_clusters": "memory", "memory_proposals": "memory", "fact_sources": "memory", "subjects": "memory",
     "people": "people", "person_accounts": "people", "people_alias_ok": "people",
     "cats": "cats", "cat_reminders": "cats", "cat_medications": "cats", "cat_vet_visits": "cats", "cat_weights": "cats",
-    "tasks": "tasks", "task_completions": "tasks", "task_overrides": "tasks", "care_alerts": "tasks", "task_category_merged_0539": "tasks", "care_periods": "tasks",
+    "tasks": "tasks", "task_completions": "tasks", "task_overrides": "tasks", "care_alerts": "tasks", "task_category_merged_0539": "tasks", "care_periods": "tasks", "task_mcp_writes": "tasks",
     "works": "works",
     "inbox_thoughts": "inbox", "inbox_thought_parts": "inbox", "agent_writes": "inbox", "agent_rules": "inbox",
     "notes": "notes", "note_tag_map": "notes", "note_tags": "notes", "mcp_note_writes": "notes",
@@ -398,6 +399,10 @@ def export_archive(engine: Engine, user_id: str, fileobj, *, media_cache: Option
     module = atelier.gateway().export_extra(user_id)     # the standalone Atelier's own tables; not imported back here
     if module is not None:                               # an Atelier that does not answer fails the export
         files[ATELIER_MODULE] = (json.dumps(module, ensure_ascii=False, indent=1) + "\n").encode("utf-8")
+    cats = cats_gate.gateway().export(user_id)           # the cats in their app (ADR-0080): no answer fails the export
+    if cats is not None:
+        files[CATS_MODULE] = (json.dumps(cats, ensure_ascii=False, indent=1) + "\n").encode("utf-8")
+        refs = [r for r in refs if r.domain != "cats"] + [export_media.Ref("cats", p["url"], "cats", p["cat_id"]) for p in cats["photos"]]
     media = _media(user_id, module, refs, media_cache, archive_dir) if media_cache else None
     manifest = {
         "format": FORMAT_VERSION,

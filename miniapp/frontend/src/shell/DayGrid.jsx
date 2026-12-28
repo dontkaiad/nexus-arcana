@@ -8,9 +8,10 @@ import { hours, lay, lengthTo, moveTo, place as onGrid, said, span, tone, USUAL 
 const HOLD = 320, SLIP = 6
 const LOW = 24                               // the lowest block, in pixels
 
-// one drag at a time: { kind: 'move' | 'length' | 'new' | 'in', item, start, dur, over, x, y }
+// one drag at a time: { kind: 'move' | 'length' | 'new' | 'in', item, start, dur, over, x, y }. In the week (`grid.current.days`) also
+// `day`, the column under the hand, and `free`: over the strip of the day without an hour (`grid.current.strip`).
 export function useDayDrag(onDrop, night) {
-  const grid = useRef(null)                  // { el, from, px }
+  const grid = useRef(null)                  // { el, from, px }, the week: { …, days, edges, axis, strip }
   const [drag, setDrag] = useState(null)
   const live = useRef(null)
   const moved = useRef(0)                    // the press that ends a drag opens nothing
@@ -33,11 +34,22 @@ export function useDayDrag(onDrop, night) {
       const g = grid.current
       if (!g) return null
       const box = g.el.getBoundingClientRect()
+      const at0 = (kind === 'new' || kind === 'length') ? x0 : x
+      const part = g.days && (at0 - box.left - g.axis) / (box.width - g.axis)
+      const col = g.days && Math.max(0, g.edges.slice(1, -1).filter((e2) => part >= e2).length)
+      const week = g.days ? { day: g.days[col] } : {}
+      if (g.days && kind !== 'new' && kind !== 'length') {
+        const strip = g.strip.getBoundingClientRect()
+        const inside = x > box.left - 20 && x < box.right + 20
+        if (inside && y >= strip.top && y < strip.bottom) return { kind, item, ...week, start: 0, dur: item.dur || USUAL, free: true, over: true, x, y }
+        const dur = item.dur || USUAL
+        return { kind, item, ...week, start: moveTo(at(y) - grab - (kind === 'in' ? 10 : 0), dur, g.from, dark), dur, over: inside && y >= strip.bottom && y < box.bottom + 24, x, y }
+      }
       const over = kind !== 'in' || (x > box.left - 20 && x < box.right + 20 && y > box.top - 24 && y < box.bottom + 24)
-      if (kind === 'length') return { kind, item, start: first, dur: lengthTo(first, at(y) - grab, dark), over: true, x, y }
+      if (kind === 'length') return { kind, item, ...week, start: first, dur: lengthTo(first, at(y) - grab, dark), over: true, x, y }
       if (kind === 'new') {
         const a = moveTo(Math.floor(at(y0) / 30) * 30, STEP_NEW, g.from, dark)
-        return { kind, item: null, start: a, dur: Math.max(STEP_NEW, lengthTo(a, at(y), dark)), over: true, x, y }
+        return { kind, item: null, ...week, start: a, dur: Math.max(STEP_NEW, lengthTo(a, at(y), dark)), over: true, x, y }
       }
       const dur = item.dur || USUAL
       return { kind, item, start: moveTo(at(y) - grab - (kind === 'in' ? 10 : 0), dur, g.from, dark), dur, over, x, y }
@@ -97,7 +109,7 @@ export function useDayDrag(onDrop, night) {
 }
 const STEP_NEW = 30
 
-function Draft({ start, dur, style, onAdd, onClose }) {
+export function Draft({ start, dur, style, onAdd, onClose }) {
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
   const box = useRef(null)
@@ -118,11 +130,11 @@ function Draft({ start, dur, style, onAdd, onClose }) {
 }
 
 // where it stands on the page, whatever slides in at that moment: a transform does not count
-const topOf = (node) => { let y = 0; for (let n = node; n; n = n.offsetParent) y += n.offsetTop; return y }
+export const topOf = (node) => { let y = 0; for (let n = node; n; n = n.offsetParent) y += n.offsetTop; return y }
 
 const about = (x) => [plain(x.section), x.subtasks?.length ? `${x.subtasks.filter((s) => s.done).length} из ${x.subtasks.length}` : ''].filter(Boolean).join(', ')
 
-export function DayGrid({ title, views, night, items, now, wide, selected, dnd, draft, onDraft, onAdd, onToggle, onOpen }) {
+export function DayGrid({ title, night, items, now, wide, selected, dnd, draft, onDraft, onAdd, onToggle, onOpen }) {
   const { grid, drag, begin, dragged } = dnd
   const timed = items.filter((x) => x.time)
   const free = items.filter((x) => !x.time)
@@ -162,7 +174,7 @@ export function DayGrid({ title, views, night, items, now, wide, selected, dnd, 
 
   return (
     <section className={`glass card plan byhour${drag ? ' dragging' : ''}`} aria-label={title}>
-      <div className="top">{views || <h2>{title}</h2>}{items.length > 0 && <small>{done} из {items.length}</small>}</div>
+      <div className="top"><h2>{title}</h2>{items.length > 0 && <small>{done} из {items.length}</small>}</div>
       {!items.length && <p className="empty">На сегодня дел нет</p>}
       {free.length > 0 && (
         <div className="allday">

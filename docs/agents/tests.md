@@ -6,9 +6,9 @@ Part of [AGENTS.md](../../AGENTS.md): the rules that hold for every change are t
 
 - **While working** run only the tests related to the change (`scripts/test.sh tests/test_x.py -q`, or `-k`): the files you touched and the callers
   found by `grep -rn "name" tests/`. A run of a few files is one process; it is fast.
-- **The full run is CI's job.** It runs on the pull request (parallel, see below), and with no green CI there is no merge and no deploy. A full
-  local run (`scripts/test.sh` with no paths) is mandatory **only** for a change to **migrations** or to **`tests/conftest.py`** (fixtures, the clock,
-  the per-process database): those change what every test stands on.
+- **They passed: stop.** Nothing green is run a second time, nothing extra is run «to be sure». The same holds for every sub-agent.
+- **The full run is CI's job** (parallel, see below): with no green CI there is no deploy. Nobody runs everything locally, a change of a migration or of
+  `tests/conftest.py` included: there run the tests of that migration or fixture, and CI shows the rest.
 - **After the reviewer's remarks** run locally only the tests of what was touched by the fix; CI repeats the rest.
 - **CI on `main` after a merge stays**: the Deploy workflow starts from its green run.
 - A change to the frontend: [miniapp/frontend/AGENTS.md](../../miniapp/frontend/AGENTS.md).

@@ -9,9 +9,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta, timezone
 from typing import List, Optional
 
-MSK = timezone(timedelta(hours=3))
-
-_DOW = ["пн", "вт", "ср", "чт", "пт", "сб", "вс"]
+from core.slot_label import DOW as _DOW, MSK, slot_label  # noqa: F401 — Zarya's own callers import it from here
 # предложный/винительный падеж — «в понедельник», «во вторник», «в среду»...
 _DOW_PHRASE = [
     "в понедельник", "во вторник", "в среду", "в четверг",
@@ -112,12 +110,6 @@ _DAY_NOM = ["свободен понедельник", "свободен вто�
 
 def free_day_phrase(d: date) -> str:
     return _DAY_NOM[d.weekday()]
-
-
-def slot_label(start: datetime, *, hours: float = 1.0) -> str:
-    s = start.astimezone(MSK)
-    e = s + timedelta(hours=hours)
-    return f"{_DOW[s.weekday()]} {s.day:02d}.{s.month:02d} {s:%H:%M}–{e:%H:%M}"
 
 
 def day_header(d: datetime) -> str:
@@ -229,14 +221,18 @@ def parse_quick_booking(text: str, today: date) -> Optional[QuickBooking]:
 # ── admin agenda: «что у меня завтра», «задачи на неделе» ────────────────────
 
 _AGENDA_RE = re.compile(
-    r"(задач|(?<!как )\bдел[аоы]\b|что\s+у\s+меня|\bплан\w*|расписан|занят)", re.IGNORECASE)
+    r"(задач|\bдел[аоы]\b|по\s+делам|что\s+у\s+меня|\bплан\w*|расписан|занят)", re.IGNORECASE)
+# «как твои дела», «как там дела», «а дела у тебя как» — спрашивают её саму, а не повестку (#506)
+_HOW_ARE_YOU_RE = re.compile(
+    r"\bкак\s+(?:(?:твои|твои-то|там|вообще|сама|ваши|у\s+тебя|ты|сегодня)\s+)*дела\b(?:\s+у\s+тебя)?"
+    r"|\b(?:твои\s+дела|дела\s+у\s+тебя)\b", re.IGNORECASE)
 # «свободные окна / запиши» — это про слоты, не про повестку
 _SLOTS_WORDS_RE = re.compile(r"(свободн|окн[оа]|слот|запиш|забронир)", re.IGNORECASE)
 _WEEK_RE = re.compile(r"недел", re.IGNORECASE)
 
 
 def wants_agenda(text: str) -> bool:
-    t = text or ""
+    t = _HOW_ARE_YOU_RE.sub(" ", text or "")           # the rest of the message may still ask: «как дела? что на завтра по планам»
     return bool(_AGENDA_RE.search(t)) and not _SLOTS_WORDS_RE.search(t)
 
 

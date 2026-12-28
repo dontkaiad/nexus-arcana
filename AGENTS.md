@@ -46,6 +46,7 @@ address and no personal email. History is not rewritten.
 
 ## Every change
 
+- **Tests: only the related ones, then stop.** Run only the tests that relate to the change. They passed: stop. No full local run, no second run of what is green, no extra checks «to be sure»: the full run is CI's job. The same holds for every sub-agent.
 - **Issues first.** Every bug, feature or deferred task is a GitHub Issue; no to-do files.
 - **Layers:** `handler → repo → pg_*_repo → Table`. **A handler never calls the PG adapter and never writes SQL**; writing to
   tables around the repo layer is a bug.
@@ -65,7 +66,7 @@ Mandatory before writing code:
 4. Check the task is not already done: the last ten commits and the current code.
 5. Read the open [GitHub Issues](https://github.com/dontkaiad/nexus-arcana/issues).
 
-After the change: every test you ran is green (not "the new ones are green, the old ones failed before"), and the frontend build is clean.
+After the change: the related tests are green (not "the new ones are green, the old ones failed before"), and the frontend build is clean if the frontend changed.
 
 Sources of truth: code → [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) (overview), [docs/specs/](docs/specs/) (domain contracts),
 [docs/CASES/](docs/CASES/) (ADRs), [docs/EVALS.md](docs/EVALS.md). Old specs from outside the repo are not code: when

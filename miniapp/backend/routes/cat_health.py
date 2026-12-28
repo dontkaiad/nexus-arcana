@@ -18,9 +18,10 @@ from core import cat_health as svc
 from core.repos import pg_cat_health_repo as repo
 from core.repos import pg_cats_repo as cats_repo
 from core.user_manager import get_user_id
+from miniapp.backend.cats_closed import cats_local_writes
 from miniapp.backend.cats_write_auth import cats_write_gate
 
-router = APIRouter(prefix="/cat-health", dependencies=[Depends(cats_write_gate)])
+router = APIRouter(prefix="/cat-health", dependencies=[Depends(cats_write_gate), Depends(cats_local_writes)])
 
 Kind = Literal["visit", "vaccine", "deworm", "flea", "other"]
 VisitStatus = Literal["planned", "done", "cancelled"]

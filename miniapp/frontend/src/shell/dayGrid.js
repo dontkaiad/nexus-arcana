@@ -34,11 +34,13 @@ export function dropAt(min, day) {
   return { date: next.toISOString().slice(0, 10), time: clock(min === DAY ? MIDNIGHT : min) }
 }
 
-// things at the same time stand side by side: `lane` of `lanes`. `least`: the shortest block that can be read, in minutes
+// things at the same time stand side by side: `lane` of `lanes`. `least`: the shortest block that can be read, in minutes,
+// one for all or by the thing
 export function lay(items, least, night) {
+  const low = typeof least === 'function' ? least : () => least
   const blocks = items.map((x) => {
     const start = x.at ?? place(x.time, night)      // `at`: where a drag holds it
-    return { item: x, start, end: Math.min(end(night), start + (x.dur || USUAL)), seen: start + Math.max(x.dur || USUAL, least) }
+    return { item: x, start, end: Math.min(end(night), start + (x.dur || USUAL)), seen: start + Math.max(x.dur || USUAL, low(x)) }
   }).sort((a, b) => a.start - b.start || b.end - a.end)
   let group = [], till = -1
   const close = () => { const n = Math.max(0, ...group.map((b) => b.lane + 1)); group.forEach((b) => { b.lanes = n }); group = [] }
@@ -66,6 +68,12 @@ export const lengthTo = (start, min, night) => Math.min(end(night) - start, Math
 export function moveBody(item, { date, time }, today, isAhead) {
   const only = item.date && item.date !== today && date === today
   if (only || (!item.date && item.remind && item.time)) return { time, reminder_date: date }
+  return { date, deadline_time: time, ...(item.remind && isAhead ? { time, reminder_date: date } : {}) }
+}
+
+// the same in the week, where every thing stands on its own day: what only rings moves its ring, the rest its day with it
+export function weekBody(item, { date, time }, isAhead) {
+  if (!item.date && item.remind && item.time) return { time, reminder_date: date }
   return { date, deadline_time: time, ...(item.remind && isAhead ? { time, reminder_date: date } : {}) }
 }
 

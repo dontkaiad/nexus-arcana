@@ -221,6 +221,14 @@ def _night_of(moment: Optional[datetime], tz: int) -> Optional[date]:
     return local.date() if timeless else (local - timedelta(hours=_NIGHT_ENDS)).date()
 
 
+def _work_item(w, tz: int, time: str = "", closed: bool = False, fixed: bool = False) -> dict:
+    deadline = to_local_date(w.deadline_dt.isoformat(), tz) if w.deadline_dt else None
+    return {"id": w.id, "source": "work", "title": w.title, "time": time, "section": w.category or "Работа",
+            "done": closed, "subtasks": [], "prio": w.priority, "cat": w.category or "", "date": deadline.isoformat() if deadline else "",
+            "repeat": w.repeat if w.repeat != "Нет" else "", "remind": bool(w.reminder_dt), "dur": w.duration_min or 0,
+            "fixed": fixed}      # it only rings tonight, its day is another one: a drag would move that day
+
+
 async def _arcana_plan(user_id: str, today: date, tz: int, night: Optional[date] = None, works: Optional[list] = None) -> Dict[str, Any]:
     night = night or today
     works = await _safe(_works.list_all(user_id), []) if works is None else works
@@ -235,13 +243,6 @@ async def _arcana_plan(user_id: str, today: date, tz: int, night: Optional[date]
         local = moment.astimezone(timezone(timedelta(hours=tz)))
         return _night_of(moment, tz) == night or ((local.hour, local.minute) == (0, 0) and local.date() == today)
 
-    def item(w, time: str, closed: bool, fixed: bool) -> dict:
-        deadline = to_local_date(w.deadline_dt.isoformat(), tz) if w.deadline_dt else None
-        return {"id": w.id, "source": "work", "title": w.title, "time": time, "section": w.category or "Работа",
-                "done": closed, "subtasks": [], "prio": w.priority, "cat": w.category or "", "date": deadline.isoformat() if deadline else "",
-                "repeat": w.repeat if w.repeat != "Нет" else "", "remind": bool(w.reminder_dt), "dur": w.duration_min or 0,
-                "fixed": fixed}      # it only rings tonight, its day is another one: a drag would move that day
-
     for w in works:
         due, rings = here(w.deadline_dt), here(w.reminder_dt)
         closed = w.status in _CLOSED_WORK
@@ -253,14 +254,14 @@ async def _arcana_plan(user_id: str, today: date, tz: int, night: Optional[date]
             continue
         elif not (due or rings):
             if not (w.deadline_dt or w.reminder_dt):
-                undated.append(item(w, "", False, False))
+                undated.append(_work_item(w, tz))
             continue
         time = extract_time(w.reminder_dt.isoformat(), tz) if rings else None
         if not time and due:
             time = extract_time(w.deadline_dt.isoformat(), tz)
             if time == "00:00":
                 time = ""
-        plan.append(item(w, time or "", closed, bool(w.deadline_dt) and not due))
+        plan.append(_work_item(w, tz, time or "", closed, bool(w.deadline_dt) and not due))
     if plan:
         items = await _safe(_inventory.get_items_for_works([p["id"] for p in plan], user_id), [])
         for it in items:
@@ -343,6 +344,10 @@ _WEEK = 7
 _SHORT = ["пн", "вт", "ср", "чт", "пт", "сб", "вс"]
 
 
+def _day_month(d: date) -> str:
+    return f"{d.day} {_MONTHS[d.month - 1]}"
+
+
 def _is_daily(task) -> bool:
     """Rings every day: said once for the week instead of standing in each of its days."""
     clock = (task.repeat_time or "").strip()
@@ -369,20 +374,30 @@ async def _nexus_week(user_id: str, today: date, tz: int, days: List[date]) -> D
         rows = [_task_item(t, d, tz, [], False) for t in live if not _is_daily(t) and _stands_on(t, d, tz)]
         out[d] = sorted(rows, key=lambda x: (x["time"] or "99:99", x["title"]))
     daily = sorted(t.title for t in live if _is_daily(t))
-    return {"plans": out, "loose": first["loose"], "daily": daily}
+    past = [x["item"] for x in sorted(first["overdue"], key=lambda x: x["days"])]
+    own = [(to_local_date(t.deadline, tz) or to_local_date(t.reminder, tz), t) for t in live if not _is_daily(t)]
+    later = [{**_task_item(t, d, tz, [], False), "stands": _day_month(d)}
+             for d, t in sorted(((d, t) for d, t in own if d and d > days[-1]), key=lambda x: (x[0], x[1].title))]
+    return {"plans": out, "loose": first["loose"], "daily": daily, "past": past, "later": later}
 
 
 async def _arcana_week(user_id: str, today: date, tz: int, days: List[date]) -> Dict[str, Any]:
     works = await _safe(_works.list_all(user_id), [])
     tonight = _tonight(tz)
     got = await asyncio.gather(*(_arcana_plan(user_id, today if d == tonight else d, tz, d, works) for d in days))
-    return {"plans": {d: [x for x in g["plan"] if not x["fixed"]] for d, g in zip(days, got)}, "loose": got[0]["loose"], "daily": []}
+    past = [_work_item(w, tz) for w in sorted(got[0]["overdue"], key=lambda w: w.deadline_dt, reverse=True)]
+    own = [(_night_of(w.deadline_dt or w.reminder_dt, tz), w) for w in works if w.status not in _CLOSED_WORK and (w.deadline_dt or w.reminder_dt)]
+    later = [{**_work_item(w, tz), "stands": _day_month(d)}
+             for d, w in sorted(((d, w) for d, w in own if d > days[-1]), key=lambda x: (x[0], x[1].title))]
+    return {"plans": {d: [x for x in g["plan"] if not x["fixed"]] for d, g in zip(days, got)}, "loose": got[0]["loose"], "daily": [],
+            "past": past, "later": later}
 
 
 @router.get("/week")
 async def get_week(mode: str = Query("nexus", pattern="^(nexus|arcana)$"), start: Optional[date] = Query(None),
                    tg_id: int = Depends(current_user_id)) -> Dict[str, Any]:
-    """Seven days from today (or from a later day): what stands on each. The past is not shown: what was not done waits on the day screen."""
+    """Every open thing by its day: seven days from today (or from a later day), what was left from the days before (only when the
+    days begin today), what comes after them and what has no day."""
     today, tz = await today_user_tz(tg_id)
     user_id = await _owner(tg_id)
     here = _tonight(tz) if mode == "arcana" else today
@@ -390,7 +405,8 @@ async def get_week(mode: str = Query("nexus", pattern="^(nexus|arcana)$"), start
     days = [first + timedelta(days=i) for i in range(_WEEK)]
     week = await (_arcana_week if mode == "arcana" else _nexus_week)(user_id, today, tz, days)
     return {"today": here.isoformat(), "start": first.isoformat(), "loose": week["loose"], "daily": week["daily"],
-            "days": [{"date": d.isoformat(), "name": _SHORT[d.weekday()], "day": f"{d.day} {_MONTHS[d.month - 1]}", "items": week["plans"][d]}
+            "past": week["past"] if first == here else [], "later": week["later"],
+            "days": [{"date": d.isoformat(), "name": _SHORT[d.weekday()], "day": _day_month(d), "items": week["plans"][d]}
                      for d in days]}
 
 

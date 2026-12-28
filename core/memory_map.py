@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from core import memory_bootstrap, memory_look, memory_shelf
+from core import memory_search, memory_bootstrap, memory_look, memory_shelf
 from core.config import config
 from core.memory_mcp_scope import TrustedScope
 from core.module_map import Place
@@ -48,6 +48,12 @@ def _bans(user_id: str, subject: memory_shelf.Subject) -> list:
             if f.kind in memory_shelf.HARD_KINDS or f"{f.topic}.{f.section}" in ALSO_BANS]
 
 
+async def _cat_bans(user_id: str, cat: dict) -> list:
+    """The app knows no shelves: what its fact types call important or disliked. A silent app is said, not «none»."""
+    group = await memory_search.cat_group(user_id, scope(), cat, ("important", "dislikes"))
+    return [h.memory.fact for h in group.hits]
+
+
 async def _people(user_id: str, shelf: str, about: str, query: str) -> Any:
     """One block per card, each with its number: namesakes stay apart, and the client side is told by the same number."""
     name = about or query
@@ -87,7 +93,8 @@ async def _limits(user_id: str, shelf: str, about: str, query: str) -> Any:
     cats = cats_gate.gateway().resolve_cat(user_id, [about])
     subjects = [("person", p) for p in people or ([] if cats else offered)] + [("cat", c) for c in cats]
     return [{"card": who["id"], "name": who["name"],
-             "facts": _bans(user_id, memory_shelf.Subject(kind, who["id"]))}
+             "facts": await _cat_bans(user_id, who) if kind == "cat" and cats_gate.elsewhere(user_id)
+             else _bans(user_id, memory_shelf.Subject(kind, who["id"]))}
             for kind, who in subjects] or "такого имени нет"
 
 

@@ -10,9 +10,10 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 # the cats' own code: it moves out with them
 OWN = ("core/cats_gate/", "core/repos/pg_cats_repo.py", "core/repos/pg_cat_health_repo.py", "core/repos/cats_tables.py",
+       "core/repos/pg_cats_move_repo.py",
        "core/cat_health.py", "core/cat_health_chat.py", "core/sitter_cat_care.py", "miniapp/backend/routes/cats.py",
        "miniapp/backend/routes/cat_health.py")
-MODULES = ("core.repos.pg_cats_repo", "core.repos.pg_cat_health_repo", "core.repos.cats_tables", "core.cat_health",
+MODULES = ("core.repos.pg_cats_repo", "core.repos.pg_cats_move_repo", "core.repos.pg_cat_health_repo", "core.repos.cats_tables", "core.cat_health",
            "core.cat_health_chat", "core.sitter_cat_care")
 # Memory and export take the cards from the gate (`cards_sql`, `hidden_ids`): nobody reads the table itself.
 SQL = re.compile(r"\b(?:FROM|JOIN|UPDATE|INTO)\s+cats\b|\bcats\.c\.")

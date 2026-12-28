@@ -25,7 +25,7 @@ is_current, не is_archived, review_status='confirmed', НЕ rejected-чело�
 Graceful: нет ключа Voyage → только FTS; сбой Haiku → порядок RRF; сбой БД → [].
 """
 from __future__ import annotations
-from core import cats_gate
+from core import cat_blocks, cats_gate
 from core.owner import require_owner
 
 import asyncio
@@ -76,12 +76,14 @@ _FILTERS = """
     AND NOT EXISTS (SELECT 1 FROM people p
                     WHERE p.id = memories.person_id AND p.status = 'rejected')
     AND COALESCE(memories.cat_id, 0) <> ALL(CAST(:hidden_cats AS bigint[]))
+    AND (CAST(:moved_cats AS text) = '' OR memories.person_id IS NOT NULL OR COALESCE(memories.category, '') <> :moved_cats)
 """
 
 
 def filters_sql(params: dict, user_id: str) -> str:
     """What every read of facts applies; facts of a removed cat card are out. Fills `params`."""
     params["hidden_cats"] = cats_gate.hidden_ids(user_id)
+    params["moved_cats"] = cats_gate.moved_category(user_id)
     return _FILTERS
 
 
@@ -198,6 +200,22 @@ def _load(ids: List[int]) -> Dict[int, Memory]:
     with get_engine().connect() as conn:
         rows = conn.execute(q).fetchall()
     return {int(r.id): _row_to_memory(r) for r in rows}
+
+
+async def load_shown(ids: List[int]) -> Dict[int, Memory]:
+    """The facts of an answer by their ids, to show them again. A negative id is a fact of the cat app, asked there."""
+    found = await asyncio.to_thread(_load, [i for i in ids if i > 0])
+    away = {i for i in ids if i < 0}
+    if away:
+        from core import memory_domains
+        from core.config import config
+        owner = config.cats_api_owner_user_id            # only the owner is ever answered from the app
+        facts, _ = await memory_domains.cat_facts(owner, None)
+        for f in facts:
+            i = -int(f["id"])
+            if i in away:
+                found[i] = _app_memory(f, f.get("cat_id"), owner)
+    return found
 
 
 def rrf_fuse(fts_ids: Sequence[int], vec: Sequence[tuple], k: int = RRF_K) -> List[Hit]:
@@ -533,6 +551,60 @@ def _direct_rows(col: str, ent_id: int, type_sql: str, types: Sequence[str], use
     return [m for _, _, m in picked[:DIRECT_LIMIT]]
 
 
+def _all_cats(user_id: str) -> List[Dict]:
+    """«What may the cats not eat»: every cat. A silent app with no snapshot is said by one block of the answer."""
+    from core import cats_gate
+    try:
+        return [c for c in cats_gate.gateway().list_cats(user_id) if c["status"] == "confirmed"]
+    except cats_gate.CatsError:
+        return [{"id": 0, "name": "Коты"}]
+
+
+def _app_memory(f: Dict, cid: Optional[int], user_id: str) -> Memory:
+    """A fact of the cat app as a line of an answer. Its id is negative: no action of Memory can reach a row by it."""
+    return Memory(id=str(-int(f["id"])), fact=f["text"], category="🐾 Коты", cat_id=cid, user_id=user_id, date=f.get("date") or "")
+
+
+async def cat_group(user_id: str, scope, cat: Optional[Dict], types: Sequence[str] = ()) -> "Group":
+    """The facts of one cat (None: about all cats) from the cat app, as a block of an answer."""
+    from core import memory_domains
+    cid = cat["id"] if cat else None
+    found, skipped = await memory_domains.cat_facts(user_id, scope, cat_id=cid or None)
+    if skipped:
+        found = [{"id": 0, "text": "Приложение котов сейчас не отвечает: посмотреть не могу.", "date": ""}]
+    else:
+        if cat is None:
+            found = [f for f in found if f.get("cat_id") is None]
+        if types:
+            found = [f for f in found if effective_type(f["text"], f.get("type") or "") in types]
+    hits = [Hit(memory_id=-int(f["id"]), score=0.0, memory=_app_memory(f, cid, user_id)) for f in found[:DIRECT_LIMIT]]
+    return Group(label=cat["name"] if cat else "общее про котов", cat_id=cid, hits=hits)
+
+
+async def _cats_elsewhere(plan, user_id: str, scope, topics, hint: str, hybrid) -> "Result":
+    """A question about a cat while the cats live in their app: people here, cats from the app. A silent app is said in
+    the answer itself, never an empty one. A domain fact has a negative id: no action of Memory can reach a row by it."""
+    from core import memory_domains
+    groups: List[Group] = []
+    if plan.people:
+        ids = [p["id"] for p in plan.people]
+        labels = await asyncio.to_thread(_people_labels, ids)
+        found = await hybrid("hybrid_person", plan.subject, plan.types, person_ids=ids, hint=hint)
+        for p in plan.people:
+            hits = [h for g in found.groups for h in g.hits if h.memory.person_id == p["id"]]
+            groups.append(Group(label=labels.get(p["id"], p["name"]), person_id=p["id"], hits=hits))
+    elif not plan.cats:                      # the word «cat» and no name: the owner's own facts may hold the answer too
+        found = await hybrid("hybrid", plan.subject, plan.types, hint=hint)
+        groups += [Group(label="в Памяти", hits=g.hits) for g in found.groups if g.hits]
+    for c in plan.cats or await asyncio.to_thread(_all_cats, user_id):
+        groups.append(await cat_group(user_id, topics or scope, c, plan.types))
+    general = await cat_group(user_id, topics or scope, None, plan.types)
+    if general.hits and not (general.hits[0].memory.id == "0" and any(g.cat_id for g in groups)):   # a silent app is said once
+        groups.append(general)
+    return Result(route="direct", kind="facts" if any(g.hits for g in groups) else "none", subject=plan.subject,
+                  types=plan.types, groups=groups)
+
+
 def _hint_for(plan) -> str:
     bits = [f"субъект={plan.subject}"]
     if plan.types:
@@ -655,6 +727,9 @@ async def _answer(query: str, user_id: str = "", scope: str = "", k: int = DEFAU
     _t("parse", {"subject": plan.subject, "types": list(plan.types), "intent": plan.intent,
                  "people": [p["id"] for p in plan.people], "cats": [c["id"] for c in plan.cats]})
     hint = _hint_for(plan)
+
+    if cats_gate.elsewhere(user_id) and (plan.cats or cat_blocks.about_cats(query)):   # asked of the cat app (ADR-0080)
+        return await _cats_elsewhere(plan, user_id, scope, topics, hint, _hybrid)
 
     if plan.subject == "unknown_person":
         return Result(route="unknown_person", kind="unknown_person", subject=plan.subject,

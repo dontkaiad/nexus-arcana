@@ -31,10 +31,10 @@ from typing import Callable, List, Optional
 import sqlalchemy as sa
 
 from core import care as _care
-from core.booking.busy import DEFAULT_BUSY_MINUTES, _as_utc as _utc, done_status_ids
+from core.booking import owner_deeds
+from core.booking.busy import DEFAULT_BUSY_MINUTES, _as_utc as _utc
 from core.booking.ics import IcsEvent
 from core.booking.tables import booking
-from core.repos.tasks_tables import task_category, task_status, tasks
 
 FEED_WINDOW_FWD = timedelta(days=120)
 REMINDER_ONLY_MINUTES = 15          # задача только с напоминанием: событие-«тычок», не встреча
@@ -59,19 +59,9 @@ def _feed_sync(engine, user_id: str, tz_offset: int, now: datetime,
     horizon = now + FEED_WINDOW_FWD
 
     # Привязанные к брони задачи — это чужая встреча (имя друга, повод); в личный фид задач они не идут.
-    linked = sa.select(booking.c.nexus_task_id).where(booking.c.nexus_task_id.isnot(None))
-    q = (
-        sa.select(tasks.c.id, tasks.c.title, tasks.c.deadline, tasks.c.deadline_all_day, tasks.c.reminder,
-                  tasks.c.duration_min, tasks.c.for_sitter, task_category.c.code.label("category"))
-        .select_from(tasks.outerjoin(task_category, tasks.c.category_id == task_category.c.id))
-        .where(tasks.c.user_id == user_id)
-        .where(tasks.c.status_id.notin_(done_status_ids(task_status)))
-        .where(sa.or_(tasks.c.deadline.isnot(None), tasks.c.reminder.isnot(None)))
-        .where(sa.cast(tasks.c.id, sa.Text).notin_(linked))
-        .order_by(tasks.c.id)
-    )
     with engine.connect() as conn:
-        rows = conn.execute(q).fetchall()
+        linked = set(conn.execute(sa.select(booking.c.nexus_task_id).where(booking.c.nexus_task_id.isnot(None))).scalars())
+    rows = [r for r in owner_deeds.open_to_show(engine, user_id) if str(r.id) not in linked]
     on_leave = _care.is_active(user_id, tz_offset) if any(r.for_sitter for r in rows) else False
 
     events: List[IcsEvent] = []

@@ -57,6 +57,11 @@ async def handle_memory_list(
                     matched_cat = v
                     break
 
+    from core import cats_gate
+    if matched_cat and matched_cat == cats_gate.moved_category(user_id):     # not «empty»: they are elsewhere
+        await message.answer(cats_gate.CatsMoved.say)
+        return
+
     _BUDGET_CATS = {"💰 Лимит", "📥 Доход", "🔒 Постоянные", "🎯 Цели", "📋 Долги"}
 
     try:

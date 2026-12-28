@@ -1,6 +1,6 @@
 // The sections of both modes. A new module is one entry here: it gets a tile on the phone, a line in the computer's list and its screen.
 // `hint` is the tile's second line; the number comes from /api/sections and is shown only when there is a real one.
-import { NxTasks } from '../nexus/Tasks.jsx'
+import { CalendarLink, ClosedTasks } from '../nexus/Tasks.jsx'
 import { NxFinance } from '../nexus/Finance.jsx'
 import { NxLists } from '../nexus/Lists.jsx'
 import { NxMemory } from '../nexus/Memory.jsx'
@@ -10,11 +10,12 @@ import { ArSessions } from '../arcana/Sessions.jsx'
 import { ArClients } from '../arcana/Clients.jsx'
 import { ArInventory, ArRituals } from '../arcana/Rituals.jsx'
 import { ArGrimoire } from '../arcana/Grimoire.jsx'
-import { ArWork } from '../arcana/Work.jsx'
+import { ArChecklists, ClosedWorks } from '../arcana/Work.jsx'
 import { MoonPhasesSheet } from '../sheets/Profile.jsx'
 import { Sheet } from '../ui/primitives.jsx'
 import { plural } from '../helpers.js'
 import { Cash, Notes } from './extra.jsx'
+import { Week } from './Week.jsx'
 import Atelier from '../atelier/Atelier.jsx'
 import Booking from '../booking/Booking.jsx'
 
@@ -33,7 +34,9 @@ export const SECTIONS = {
     { key: 'money', label: 'Деньги', icon: 'coin', hint: text('траты и долги'), render: (c) => <NxFinance s={c.s} /> },
     { key: 'notes', label: 'Заметки', icon: 'note', hint: counted('заметка', 'заметки', 'заметок', 'и идеи'), render: () => <Notes /> },
     { key: 'tasks', label: 'Все дела', icon: 'chk', hint: counted('открытое', 'открытых', 'открытых', 'с подзадачами'),
-      render: (c) => <NxTasks s={c.s} openTask={c.openTask} taskClosedSig={c.taskClosedSig} /> },
+      render: (c) => <Week wide={c.wide} titleSlot={c.titleSlot} onToggle={c.toggle} onOpen={c.openItem} aside={[
+        { name: 'Закрытые', render: () => <ClosedTasks s={c.s} openTask={c.openTask} /> },
+        { name: 'Календарь на айфоне', render: () => <CalendarLink s={c.s} /> }]} /> },
     { key: 'cats', app: true, label: 'Коты', icon: 'cat', hint: counted('дело сегодня', 'дела сегодня', 'дел сегодня', 'уход и здоровье'),
       render: (c) => <CatsTab s={c.s} Sheet={Sheet} inline onClose={c.close} /> },
     { key: 'at', app: true, label: 'Ателье', icon: 'hang', hint: text('что надеть и уход'), render: () => <Atelier /> },
@@ -53,7 +56,9 @@ export const SECTIONS = {
     { key: 'cash', label: 'Касса', icon: 'coin', hint: text('доход и статистика'), render: (c) => <Cash s={c.s} /> },
     { key: 'acal', label: 'Луна', icon: 'cal', hint: text('календарь фаз'), render: (c) => <MoonPhasesSheet s={c.s} open /> },
     { key: 'anote', label: 'Работы', icon: 'chk', hint: counted('в процессе', 'в процессе', 'в процессе', 'задачи практики'),
-      render: (c) => <ArWork s={c.s} openWork={c.openWork} /> },
+      render: (c) => <Week night wide={c.wide} titleSlot={c.titleSlot} onToggle={c.toggle} onOpen={c.openItem} aside={[
+        { name: 'Чеклисты', render: () => <ArChecklists s={c.s} /> },
+        { name: 'Завершённые', render: () => <ClosedWorks s={c.s} openWork={c.openWork} /> }]} /> },
     { key: 'za', app: true, label: 'Заря', icon: 'star', hint: (n) => (n ? `${n} впереди` : 'консультации'), render: () => <Booking side="arcana" /> },
   ],
 }

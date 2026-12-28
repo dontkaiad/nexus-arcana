@@ -33,7 +33,6 @@ import { useDesk } from "./shell/desk.js";
 import { typing } from "./shell/typing.js";
 import { createSwipe, scrollsSideways } from "./shell/sides.js";
 import { dropAt, moveBody, nowOn, place } from "./shell/dayGrid.js";
-import { useWeekDrag, Views, Week } from "./shell/Week.jsx";
 import { MoonCard } from "./shell/MoonCard.jsx";
 import { StreakCard } from "./shell/StreakCard.jsx";
 import { Strip, Waiting } from "./shell/Waiting.jsx";
@@ -216,17 +215,17 @@ function AppShell() {
   const [moonOpen, setMoonOpen] = useState(false);
   const closeMoon = useCallback(() => setMoonOpen(false), []);
 
-  const send = async (path, change, body) => {
-    const saved = await act(path, body, [[dayPath, change]]);
+  const send = async (path, change, body, also = []) => {
+    const saved = await act(path, body, [[dayPath, change], ...also]);
     if (saved) reload();
     return !!saved;
   };
-  const toggle = async (item) => {
+  const toggle = async (item, also) => {
     const done = !item.done;
     const base = item.source === "work" ? "/api/arcana/works" : "/api/tasks";
     const first = done && !isN && day?.streak && !day.streak.today;
     const ok = await send(`${base}/${item.id}/${done ? "done" : "reopen"}`,
-      (d) => ({ ...d, plan: d.plan.map((x) => (x.id === item.id ? { ...x, done } : x)) }));
+      (d) => ({ ...d, plan: d.plan.map((x) => (x.id === item.id ? { ...x, done } : x)) }), undefined, also);
     if (ok) moment("tick", { done, plan: plan.map((x) => (x.id === item.id ? { ...x, done } : x)) });
     if (ok && first) { await load(dayPath); setStreakOpen(true); }
   };
@@ -271,40 +270,10 @@ function AppShell() {
     return true;
   };
 
-  // ── the week ───────────────────────────────────────────────────────────
-  const [week, setWeek] = useState(false);
-  const [weekStart, setWeekStart] = useState(null);
-  useEffect(() => { setWeekStart(null); }, [mode, week]);
-  const weekPath = `/api/week?mode=${mode}${weekStart ? `&start=${weekStart}` : ""}`;
-  const { data: weekData, error: weekError } = useData(week ? weekPath : null);
-  const pickView = (v) => { setWeek(v); if (!v) load(dayPath); };
-  // in Arcana a thing of the small hours belongs to the night before: its date is the next day
-  const weekDate = (day, time) => (isN && time ? dropAt(place(time, true), day).date : day);
-  const weekDnd = useWeekDrag(async (item, from, to) => {
-    const date = weekDate(to, item.time);
-    const onlyRings = !isN && !item.date && item.remind && item.time;
-    const moveIn = (d) => ({ ...d, loose: (d.loose || []).filter((x) => x.id !== item.id), days: d.days.map((x) => ({ ...x,
-      items: x.date === from ? x.items.filter((i) => i.id !== item.id)
-        : x.date === to ? [...x.items, { ...item, date }].sort((a, b) => (a.time ? place(a.time, isN) : 1e4) - (b.time ? place(b.time, isN) : 1e4)) : x.items })) });
-    const saved = await act(`${isN ? works : "/api/tasks"}/${item.id}/edit`, onlyRings ? { time: item.time, reminder_date: to } : { date }, [[weekPath, moveIn]]);
-    if (saved) load(weekPath);
-  });
-  const addToWeek = async ({ title, date: day, time }) => {
-    const date = weekDate(day, time);
-    const ahead = time && new Date(`${date}T${time}:00Z`).getTime() - ownerOffset() * 3600000 > Date.now() + 60000;
-    const saved = isN
-      ? await act(works, { title, date, ...(time ? { deadline_time: time } : {}), ...(ahead ? { reminder_date: date, reminder_time: time } : {}) })
-      : await act("/api/tasks", { title, date: time ? `${date}T${time}:00` : date, ...(ahead ? { reminder_min: 0 } : {}) });
-    if (!saved) return false;
-    moment("added");
-    await load(weekPath);
-    return true;
-  };
-
   // ── moving around ──────────────────────────────────────────────────────
   const show = (type, payload) => go({ tab, section, open: { type, payload } });
   const openSection = (key) => go(wide ? { section: key } : { tab: "brain", section: key });
-  const home = () => { setWeek(false); go({}); };
+  const home = () => go({});
   const openPlanItem = (x) => { moment("task"); show(x.source === "work" ? "work" : "task", x); };
   const openClientFromPeople = (cid) => {
     if (!isN) skyRef.current?.goTo(true);
@@ -332,13 +301,12 @@ function AppShell() {
   const desk = useDesk({ wide, onOpen: openFromDesk, onChanged: refreshShown, day: isN ? null : day });
   const allCards = desk.card ? [desk.card, ...cards] : cards;
   const [sessChangedSig, setSessChangedSig] = useState(0);
-  const [taskClosedSig, setTaskClosedSig] = useState(null);
   const [personId, setPersonId] = useState(null);
-  const ctx = { titleSlot,
-    s: sky, close: back, taskClosedSig, sessChangedSig, personId, openClientFromPeople, openPracticeKeys,
+  const ctx = { titleSlot, wide,
+    s: sky, close: back, sessChangedSig, personId, openClientFromPeople, openPracticeKeys,
     openAdhd: () => show("adhd"), openClient: (c) => show("client", c), openSession: (x) => show("session", x),
     openRitual: (r) => show("ritual", r), openGrimoire: (g) => show("grimoire", g), openWork: (w) => show("work", w),
-    openTask: (t) => show("task", t),
+    openTask: (t) => show("task", t), openItem: openPlanItem, toggle,
   };
 
   // ── writing ────────────────────────────────────────────────────────────
@@ -389,9 +357,8 @@ function AppShell() {
   const emblem = wide || tab === "day";
 
   const dayCard = isN ? "Эта ночь" : "План";
-  const views = <Views week={week} night={isN} onChange={pickView} />;
   const planBlock = (
-    <DayGrid key={mode} title={dayCard} views={views} night={isN} items={plan} now={nowMin} wide={wide} selected={open?.payload?.id} dnd={dnd} draft={draft} onDraft={setDraft}
+    <DayGrid key={mode} title={dayCard} night={isN} items={plan} now={nowMin} wide={wide} selected={open?.payload?.id} dnd={dnd} draft={draft} onDraft={setDraft}
       onAdd={addAt} onToggle={toggle} onOpen={openPlanItem} />
   );
   const waiting = <Waiting cards={allCards} answered={gone.length + snoozed.length} onAnswer={answer} onOpen={openCard} />;
@@ -402,14 +369,10 @@ function AppShell() {
       <button type="button" className="btn" onClick={reload}>Повторить</button>
     </section>
   );
-  const weekBlock = week && (
-    <Week key={mode} data={weekData} failed={weekError} night={isN} dnd={weekDnd} views={views} onStart={setWeekStart} onAdd={addToWeek} onToggle={toggle} onOpen={openPlanItem}
-      onRetry={() => load(weekPath)} />
-  );
   const dayBody = day ? planBlock : dayError ? loadFailed : skeleton;
 
   // on the computer a thing of the day opens on the left, in place of «Ждёт тебя»; the plan does not move
-  const inPanel = wide && !section && !week && ["task", "work", "session"].includes(open?.type);
+  const inPanel = wide && !section && ["task", "work", "session"].includes(open?.type);
   const loose = day ? <Loose items={day.loose || day.undated || []} dnd={dnd} onOpen={openPlanItem} /> : null;
   const beside = inPanel || !day || (day?.loose || day?.undated || []).length > 0 || allCards.length > 0;
   const detail = () => {
@@ -418,8 +381,7 @@ function AppShell() {
     if (open.type === "task" || open.type === "work") {
       return (
         <TaskCard key={x.id || x.payload?.id} type={open.type} payload={x} item={plan.find((p) => p.id === x.id && (p.source === "work") === (open.type === "work"))}
-          today={today} planTimes={plan.map((p) => p.time)} dayPath={dayPath} onClose={back}
-          onClosed={(id) => setTaskClosedSig({ id, ts: Date.now() })} />
+          today={today} planTimes={plan.map((p) => p.time)} dayPath={dayPath} onClose={back} />
       );
     }
     if (open.type === "session") return <SessionDetail s={sky} id={x.id} slug={x.slug || x.id} />;
@@ -465,11 +427,6 @@ function AppShell() {
               {sectionScreen}
             </section>
           </div>
-        ) : week ? (
-          <div className="mid wide">
-            {weekBlock}
-            {waiting}
-          </div>
         ) : (
           <div className={`mid ${beside ? "two" : ""}`}>
             {/* what is to be done stands by the menu; what can be taken, waits or is open, beside it */}
@@ -502,7 +459,7 @@ function AppShell() {
     screen = <Add night={isN} kinds={kinds} busy={writing} error={writeError} onKind={(k) => show("form", k)}
       onWrite={async (line) => { const ok = await write(line); if (ok) go({}); return ok; }} />;
   } else {
-    screen = week ? weekBlock : <>{waiting}{dayBody}{loose}</>;
+    screen = <>{waiting}{dayBody}{loose}</>;
   }
 
   return (

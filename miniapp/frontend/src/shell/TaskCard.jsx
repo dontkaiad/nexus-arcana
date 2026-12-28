@@ -103,7 +103,7 @@ const earlier = (date, time, min) => {
   return [at.slice(0, 10), at.slice(11, 16)]
 }
 
-export function TaskCard({ type, payload, item, today, planTimes, dayPath, onClose, onClosed }) {
+export function TaskCard({ type, payload, item, today, planTimes, dayPath, onClose }) {
   const base = start(type, payload, item)
   const [changed, setChanged] = useState({})
   const [more, setMore] = useState(false)
@@ -182,7 +182,6 @@ export function TaskCard({ type, payload, item, today, planTimes, dayPath, onClo
   const remove = async () => {
     if (!removing) { setRemoving(true); return }
     if (!await act(`${root}/${task.id}/cancel`, undefined, [[dayPath, (d) => ({ ...d, plan: d.plan.filter((x) => x.id !== task.id), loose: d.loose?.filter((x) => x.id !== task.id) })]])) return
-    onClosed?.(task.id)
     onClose()
     load(dayPath)
   }

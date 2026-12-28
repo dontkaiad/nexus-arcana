@@ -1,6 +1,6 @@
 """core/assistant_writes.py — one feed over the journals of assistants' writes, and their undo (#495).
 
-Five journals: memory, appearance lines memory sent to the Atelier, ideas, Nexus lists, the Atelier. Each is read by id,
+Six journals: memory, appearance lines memory sent to the Atelier, ideas, Nexus lists, tasks, the Atelier. Each is read by id,
 newest first, and the cursor keeps a position per journal. Every undo is the section's own function: nothing is redone
 here. A silent Atelier is named in `unavailable`, the rest of the feed stays. Texts go to the screen only, never to logs.
 """
@@ -12,15 +12,16 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
 from core import assistant_words as words
-from core import atelier, mcp_ideas, mcp_lists, mcp_memory, memory_domains
+from core import atelier, cats_gate, mcp_ideas, mcp_lists, mcp_memory, memory_domains, task_journal
 from core.repos import pg_mcp_memory_repo, pg_nexus_lists_mcp_repo
 
 logger = logging.getLogger("core.assistant_writes")
 
 PAGE = 30
 UNDO_DAYS = 7
-MEMORY, APPEARANCE, IDEA, LISTS, ATELIER = "memory", "appearance", "idea", "lists", "atelier"
-SOURCES = (MEMORY, APPEARANCE, IDEA, LISTS, ATELIER)
+MEMORY, APPEARANCE, IDEA, LISTS, TASKS, ATELIER, CATS = "memory", "appearance", "idea", "lists", "tasks", "atelier", "cats"
+SOURCES = (MEMORY, APPEARANCE, IDEA, LISTS, TASKS, ATELIER, CATS)
+_CAT_ACTIONS = {"fact": "Записал факт о коте", "weight": "Записал вес кота", "visit": "Записал визит кота", "course": "Записал лекарство кота"}
 _LIST_ACTIONS = (pg_nexus_lists_mcp_repo.NEXUS_ADD, pg_nexus_lists_mcp_repo.SHOPPING_ADD)
 DONE = ("undone", "already_undone", "gone")
 OUTCOMES = {"undone": "Отменено", "already_undone": "Уже отменено", "gone": "Записи уже нет",
@@ -82,6 +83,27 @@ def _lists(user_id: str, before: Optional[int], limit: int) -> List[Dict[str, An
     return out
 
 
+def _when(wall: str) -> str:
+    if not wall:
+        return "пусто"
+    day = datetime.fromisoformat(wall[:10]).strftime("%d.%m")
+    return f"{day} {wall[11:16]}" if "T" in wall else day
+
+
+def _tasks(user_id: str, before: Optional[int], limit: int) -> List[Dict[str, Any]]:
+    out = []
+    for w, task in task_journal.read(user_id, before, limit):
+        created = w["action"] == task_journal.repo.CREATE
+        was, now = w["before"] or {}, w["after"]
+        changes = [_change(label, None if created else _when(was.get(key, "")), _when(now.get(key, "")))
+                   for key, label in (("deadline", "срок"), ("reminder", "напоминание"))
+                   if (now.get(key) if created else was.get(key) != now.get(key))]
+        out.append(_row(TASKS, w["id"], at=w["created_at"], action="Создал задачу" if created else "Перенёс задачу",
+                        title=now.get("title", ""), changes=changes, undone=w["undone_at"] is not None,
+                        changed=task is not None and task_journal.changed_since(w, task)))
+    return out
+
+
 def _atelier_row(w: Dict[str, Any]) -> Dict[str, Any]:
     changes = [_change(words.FIELDS.get(c["field"], c["field"]), words.value(c["was"]), words.value(c["now"]))
                for c in w["changes"]]
@@ -93,7 +115,13 @@ def _atelier_row(w: Dict[str, Any]) -> Dict[str, Any]:
                 undone=w["undone"], changed=w["changed"], actor="assistant" if w["actor"] == "assistant" else "unknown")
 
 
-_READERS = {MEMORY: _memory, APPEARANCE: _appearance, IDEA: _ideas, LISTS: _lists}
+def _cat_row(w: Dict[str, Any], assistants: set) -> Dict[str, Any]:
+    return _row(CATS, w["id"], at=datetime.fromisoformat(w["created_at"]), action=_CAT_ACTIONS.get(w["kind"], "Изменил у котов"),
+                title=w["title"] or "", undone=w["undone_at"] is not None,
+                actor="assistant" if w["id"] in assistants else "unknown")
+
+
+_READERS = {MEMORY: _memory, APPEARANCE: _appearance, IDEA: _ideas, LISTS: _lists, TASKS: _tasks}
 
 
 def parse_cursor(cursor: Optional[str]) -> Dict[str, int]:
@@ -114,6 +142,12 @@ async def _read(source: str, user_id: str, before: Optional[int], limit: int) ->
     if source == ATELIER:
         res = await asyncio.to_thread(atelier.gateway().writes, user_id, before, limit)
         return [_atelier_row(w) for w in res["writes"]], res["next"] is not None
+    if source == CATS:
+        if not cats_gate.elsewhere(user_id):                  # written to the tables here: in the journal of memory
+            return [], False
+        res = await asyncio.to_thread(cats_gate.gateway().writes, user_id, before, limit)
+        assistants = await asyncio.to_thread(memory_domains.issued_cat_writes, user_id)
+        return [_cat_row(w, assistants) for w in res["writes"]], res["next"] is not None
     rows = await asyncio.to_thread(_READERS[source], user_id, before, limit + 1)
     return rows[:limit], len(rows) > limit
 
@@ -127,9 +161,9 @@ async def feed(user_id: str, cursor: Optional[str] = None, limit: int = PAGE) ->
     more = False
     for source, result in zip(SOURCES, got):
         if isinstance(result, BaseException):
-            if source != ATELIER:
+            if source not in (ATELIER, CATS):
                 raise result
-            logger.warning("assistant writes: atelier skipped (%s)", type(result).__name__)
+            logger.warning("assistant writes: %s skipped (%s)", source, type(result).__name__)
             unavailable.append(source)
             continue
         rows += result[0]
@@ -142,21 +176,25 @@ async def feed(user_id: str, cursor: Optional[str] = None, limit: int = PAGE) ->
             "next": ",".join(f"{s}:{i}" for s, i in seen.items()) if more else None}
 
 
-async def _undo_one(user_id: str, source: str, row_id: int) -> Dict[str, Any]:
+async def _undo_one(user_id: str, source: str, row_id: int, tg_id: int = 0) -> Dict[str, Any]:
     if source == MEMORY:
         if row_id >= memory_domains.ID_BASE:
             return {"outcome": "not_found"}
         return await mcp_memory.undo_write(user_id, row_id)
     if source == APPEARANCE:
         return await memory_domains.undo(user_id, memory_domains.ID_BASE + row_id, None)
+    if source == CATS:
+        return await memory_domains.undo_cat(user_id, memory_domains.CATS_ID_BASE + row_id)
     if source == IDEA:
         return await mcp_ideas.undo_idea(user_id, row_id)
     if source == LISTS:
         return await asyncio.to_thread(mcp_lists.undo, user_id, row_id, _LIST_ACTIONS)
+    if source == TASKS:
+        return await task_journal.undo(user_id, row_id, tg_id)
     return await asyncio.to_thread(atelier.gateway().undo_write, user_id, row_id)
 
 
-async def undo(user_id: str, keys: List[str]) -> List[Dict[str, Any]]:
+async def undo(user_id: str, keys: List[str], *, tg_id: int = 0) -> List[Dict[str, Any]]:
     """Undo rows of the feed in the order given (the screen sends them newest first), and newest first inside each journal
     whatever the order: two writes of one record only come back that way. One that fails does not stop the others.
     → [{key, outcome, done, message}]."""
@@ -172,7 +210,7 @@ async def undo(user_id: str, keys: List[str]) -> List[Dict[str, Any]]:
         row_id = ids[source].pop(0)
         key = f"{source}:{row_id}"
         try:
-            res = await _undo_one(user_id, source, row_id)
+            res = await _undo_one(user_id, source, row_id, tg_id)
             outcome = "changed" if res["outcome"] == "changed_since" else res["outcome"]
         except Exception as e:  # noqa: BLE001 — the type only: an error may carry her texts
             logger.warning("assistant writes: undo %s failed (%s)", source, type(e).__name__)

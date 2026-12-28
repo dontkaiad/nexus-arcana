@@ -321,6 +321,7 @@ async def get_memory(
         trace = await asyncio.to_thread(tracer.finish, err)
         found = res.memories if res else []
         visible = [by_id[m.id] for m in found if m.id in by_id]
+        visible += [m for m in found if str(m.id).startswith("-")]                # facts of the cat app: no row here
         if res is not None and not visible:
             note = _search_note(res)
 

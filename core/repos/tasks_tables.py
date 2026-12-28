@@ -5,6 +5,7 @@ from sqlalchemy import (
     BigInteger, Boolean, Column, ForeignKey, Integer, MetaData, SmallInteger,
     Table, Text, TIMESTAMP, text,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 
 metadata = MetaData()
 
@@ -122,4 +123,19 @@ task_overrides = Table(
     Column("created_by", Text),
     Column("created_at", TIMESTAMP(timezone=True), nullable=False, server_default=text("now()")),
     PrimaryKeyConstraint("task_id", "cycle_due"),
+)
+
+# Task writes an assistant made over MCP, for undo (#661, migration b6d8f0a2c4e7): the action, what the deadline and the
+# reminder were before and after, and which client wrote. Undone once, within 7 days.
+task_mcp_writes = Table(
+    "task_mcp_writes", metadata,
+    Column("id", BigInteger, primary_key=True, autoincrement=True),
+    Column("user_id", Text, nullable=False),
+    Column("action", Text, nullable=False),
+    Column("task_id", BigInteger, ForeignKey("tasks.id", ondelete="CASCADE"), nullable=False),
+    Column("before", JSONB),
+    Column("after", JSONB, nullable=False),
+    Column("client", Text, nullable=False),
+    Column("undone_at", TIMESTAMP(timezone=True)),
+    Column("created_at", TIMESTAMP(timezone=True), nullable=False, server_default=text("now()")),
 )

@@ -92,7 +92,7 @@ export async function mockApi(page, data = makeData(), rules = {}, { twins = fal
       const shift = (n) => { const d = new Date(`${start}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10) }
       data.ahead ||= [{ ...data[mode].plan[0], id: '31', time: '10:00', title: 'Забрать посылку', section: 'Дорога и доставки', date: '2026-12-25' }, { ...data[mode].plan[0], id: '32', time: '', title: 'Записаться на стрижку', section: 'Ателье', date: '2026-12-28' }]
       const names = ['вс', 'пн', 'вт', 'ср', 'чт', 'пт', 'сб']
-      return json({ today: data.nexus.date, start, loose: data[mode].loose || [], daily: ['Полить цветы'], days: Array.from({ length: 7 }, (_, i) => shift(i)).map((date) => ({ date, name: names[new Date(date).getUTCDay()], day: `${+date.slice(8)} дек`,
+      return json({ today: data.nexus.date, start, loose: data[mode].loose || [], daily: ['Полить цветы'], past: start === data.nexus.date ? data.past || [] : [], later: data.later || [], days: Array.from({ length: 7 }, (_, i) => shift(i)).map((date) => ({ date, name: names[new Date(date).getUTCDay()], day: `${+date.slice(8)} дек`,
         items: date === data.nexus.date ? data[mode].plan : data.ahead.filter((x) => x.date === date) })) })
     }
     if (path === '/api/arcana/moon-phases') return json({ current: data.arcana.moon, upcoming: data.arcana.moon.next })
@@ -215,9 +215,10 @@ export async function mockApi(page, data = makeData(), rules = {}, { twins = fal
       if (data.ahead && known && body.date) {            // the week: it stands on its new day only
         data.ahead = data.ahead.filter((x) => x.id !== m[2]); side.plan = side.plan.filter((x) => x.id !== m[2])
         if (side.loose) side.loose = side.loose.filter((x) => x.id !== m[2])
-        ;(body.date === side.date ? side.plan : data.ahead).push({ ...known, date: body.date })
+        ;(body.date === side.date ? side.plan : data.ahead).push({ ...known, date: body.date, time: body.deadline_time || known.time })
         return json(answer)
       }
+      for (const x of data.ahead || []) if (x.id === m[2]) { if (body.explicit_duration) x.dur = body.duration_min || 0; if (body.no_time) x.time = '' }
       const own = data[m[1] === 'tasks' ? 'nexus' : 'arcana']
       const lists = [own.undated, own.loose].map((l) => l || [])
       const taken = body.date && (own !== data.nexus || body.date === own.date) && lists.flat().find((x) => x.id === m[2])
