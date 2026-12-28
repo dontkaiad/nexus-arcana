@@ -277,6 +277,17 @@ class ApiAtelier(AtelierGateway):
             data={"fields": json.dumps(fields, ensure_ascii=False)}, files={"file": ("item.jpg", content, "image/jpeg")})
         return res["item"], res["photo_stored"]
 
+    def add_care(self, user_id: str, name: str, *, have: bool, note: str = "", price: Optional[float] = None,
+                 priority: Optional[int] = None, expires_on: str = "") -> int:
+        self._must_be_mine(user_id)
+        body: Dict[str, Any] = {"name": name, "type": "care"}
+        if have:
+            path, more = "/wardrobe/write/item", {"notes": note[:4000], "expires_on": expires_on}
+        else:
+            path, more = "/wardrobe/write/wishlist", {"why_this": note[:2000], "price": price, "priority": priority}
+        body.update({k: v for k, v in more.items() if v})
+        return self._request("POST", path, write=True, json=body)["undo_id"]
+
     def writes(self, user_id: str, before_id: Optional[int], limit: int) -> Dict[str, Any]:
         if not self._mine(user_id):
             return {"writes": [], "next": None}

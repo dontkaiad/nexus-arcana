@@ -110,7 +110,7 @@ _DOMAIN = {"tasks": categories.TASKS, "nexus_lists": categories.LISTS, "nexus_bu
 
 
 def _check(m: Move) -> None:
-    """Категория должна предлагаться там, куда её пишут: «Ателье» — только дела, «Бьюти» — списки и деньги."""
+    """Категория должна предлагаться там, куда её пишут: «Ателье» — только дела, «Бьюти» — только деньги."""
     if _DOMAIN[m.table] not in categories.get(m.new).domains:
         raise SystemExit(f"{m.table}:{m.id}: «{categories.get(m.new).name}» is not a category of {m.table}")
 
