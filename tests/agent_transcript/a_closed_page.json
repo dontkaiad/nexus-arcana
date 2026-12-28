@@ -1,0 +1,379 @@
+{
+ "steps": [
+  {
+   "step": "say: https://shop.example/thing",
+   "model": [
+    {
+     "max_tokens": 100,
+     "messages": [
+      {
+       "role": "user",
+       "content": "Заметка: ссылка с shop.example\nСуществующие теги: ['💡 Идея', '🧠 Мысль', 'аркана', 'ателье']"
+      }
+     ],
+     "model": "claude-haiku-4-5-20251001",
+     "system": "shared/system-fbb2501cdf.json",
+     "temperature": 0
+    }
+   ],
+   "rows": [
+    {
+     "table": "agent_writes",
+     "added": {
+      "id": 14948001,
+      "ref": "14176001",
+      "kind": "note",
+      "label": "ссылка с shop.example",
+      "user_id": "agent-transcript-owner",
+      "undone_at": null,
+      "created_at": "<database time>",
+      "thought_id": 14856001
+     }
+    },
+    {
+     "table": "inbox_thought_parts",
+     "added": {
+      "id": 14760001,
+      "text": "https://shop.example/thing",
+      "source": "text",
+      "chat_id": 770001,
+      "sent_at": "2026-11-18T09:00+00:00",
+      "user_id": "agent-transcript-owner",
+      "is_foreign": false,
+      "message_id": 5000,
+      "thought_id": 14856001
+     }
+    },
+    {
+     "table": "inbox_thoughts",
+     "added": {
+      "id": 14856001,
+      "text": "https://shop.example/thing",
+      "links": [
+       {
+        "key": "https://shop.example/thing",
+        "url": "https://shop.example/thing",
+        "site": "shop.example",
+        "type": "",
+        "price": "",
+        "title": "",
+        "words": [],
+        "opened": false,
+        "reason": "closed",
+        "currency": "",
+        "description": ""
+       }
+      ],
+      "result": {
+       "mode": "live",
+       "options": [
+        "Почитать",
+        "Купить",
+        "Одежда и уход"
+       ],
+       "question": "Что это?",
+       "closed_link": true,
+       "question_message": 5001
+      },
+      "chat_id": 770001,
+      "user_id": "agent-transcript-owner",
+      "state_id": 3,
+      "created_at": "<database time>",
+      "updated_at": "<database time>",
+      "last_part_at": "2026-11-18T09:00+00:00",
+      "first_part_at": "2026-11-18T09:00+00:00"
+     }
+    },
+    {
+     "table": "llm_call_log",
+     "added": {
+      "id": "<id>",
+      "ok": true,
+      "ts": "<database time>",
+      "label": "parse:nexus.note_tags.pick_tags",
+      "model": "claude-haiku-4-5-20251001",
+      "thinking": "off",
+      "cache_ttl": null,
+      "in_tokens": 1000,
+      "latency_ms": "<ms>",
+      "out_tokens": 50,
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0
+     }
+    },
+    {
+     "table": "note_tag_map",
+     "added": {
+      "tag_id": 2,
+      "note_id": 14176001
+     }
+    },
+    {
+     "table": "notes",
+     "added": {
+      "id": 14176001,
+      "url": "https://shop.example/thing",
+      "body": null,
+      "date": "2026-11-18",
+      "title": "ссылка с shop.example",
+      "user_id": "agent-transcript-owner",
+      "created_at": "<database time>",
+      "updated_at": "<database time>",
+      "is_archived": false
+     }
+    }
+   ],
+   "replies": [
+    {
+     "method": "SendMessage",
+     "text": "<b>ссылка с shop.example</b>\nзаметка: Мысль\nСтраницу открыть не смог.\n\nЧто это?\nМожно кнопкой или ответом на это сообщение.",
+     "parse_mode": "HTML",
+     "buttons": [
+      [
+       [
+        "Почитать",
+        "ag:a:14856001:0"
+       ]
+      ],
+      [
+       [
+        "Купить",
+        "ag:a:14856001:1"
+       ]
+      ],
+      [
+       [
+        "Одежда и уход",
+        "ag:a:14856001:2"
+       ]
+      ],
+      [
+       [
+        "↩️ Вернуть",
+        "ag:u:14856001"
+       ],
+       [
+        "✏️ Изменить",
+        "ag:e:14856001"
+       ]
+      ]
+     ]
+    }
+   ],
+   "reactions": [
+    "✍️"
+   ]
+  },
+  {
+   "step": "press: Купить",
+   "model": [],
+   "rows": [
+    {
+     "table": "agent_rules",
+     "added": {
+      "id": 14003001,
+      "text": "ссылки с shop.example → Купить",
+      "user_id": "agent-transcript-owner",
+      "created_at": "<database time>",
+      "used_count": 1
+     }
+    },
+    {
+     "table": "agent_writes",
+     "changed": 14948001,
+     "columns": {
+      "undone_at": [
+       null,
+       "<database time>"
+      ]
+     }
+    },
+    {
+     "table": "agent_writes",
+     "added": {
+      "id": 14948002,
+      "ref": "14411001",
+      "kind": "list",
+      "label": "по ссылке с shop.example",
+      "user_id": "agent-transcript-owner",
+      "undone_at": null,
+      "created_at": "<database time>",
+      "thought_id": 14856001
+     }
+    },
+    {
+     "table": "inbox_thoughts",
+     "changed": 14856001,
+     "columns": {
+      "result": [
+       {
+        "mode": "live",
+        "options": [
+         "Почитать",
+         "Купить",
+         "Одежда и уход"
+        ],
+        "question": "Что это?",
+        "closed_link": true,
+        "question_message": 5001
+       },
+       {
+        "mode": "live"
+       }
+      ],
+      "state_id": [
+       3,
+       2
+      ],
+      "updated_at": [
+       "<database time>",
+       "<database time>"
+      ]
+     }
+    },
+    {
+     "table": "nexus_lists",
+     "added": {
+      "id": 14735001,
+      "name": "по ссылке с shop.example",
+      "note": "",
+      "stage": null,
+      "store": "",
+      "shared": false,
+      "status": "not_started",
+      "task_id": "",
+      "user_id": "agent-transcript-owner",
+      "category": "💳 Прочее",
+      "location": null,
+      "priority": "",
+      "quantity": null,
+      "works_id": "",
+      "list_type": "покупки",
+      "created_at": "<database time>",
+      "expires_at": null,
+      "for_sitter": false,
+      "group_name": "",
+      "price_plan": null,
+      "updated_at": "<database time>",
+      "remind_days": null,
+      "is_recurring": false,
+      "price_actual": null,
+      "sitter_hidden": false
+     }
+    },
+    {
+     "table": "nexus_lists_mcp_writes",
+     "added": {
+      "id": 14411001,
+      "action": "shopping_add",
+      "user_id": "agent-transcript-owner",
+      "item_ids": [
+       14735001
+      ],
+      "undone_at": null,
+      "created_at": "<database time>",
+      "item_names": [
+       "по ссылке с shop.example"
+      ],
+      "updated_at": "<database time>"
+     }
+    },
+    {
+     "table": "notes",
+     "changed": 14176001,
+     "columns": {
+      "updated_at": [
+       "<database time>",
+       "<database time>"
+      ],
+      "is_archived": [
+       false,
+       true
+      ]
+     }
+    }
+   ],
+   "replies": [
+    {
+     "method": "AnswerCallbackQuery",
+     "text": ""
+    },
+    {
+     "method": "EditMessageReplyMarkup",
+     "message_id": 5002
+    },
+    {
+     "method": "EditMessageText",
+     "text": "<b>по ссылке с shop.example</b>\nв покупки",
+     "parse_mode": "HTML",
+     "message_id": 5001,
+     "buttons": [
+      [
+       [
+        "↩️ Вернуть",
+        "ag:u:14856001"
+       ],
+       [
+        "✏️ Изменить",
+        "ag:e:14856001"
+       ]
+      ]
+     ]
+    }
+   ],
+   "reactions": [
+    "✍️"
+   ]
+  },
+  {
+   "step": "say: https://shop.example/thing",
+   "model": [],
+   "rows": [
+    {
+     "table": "inbox_thought_parts",
+     "added": {
+      "id": 14760002,
+      "text": "https://shop.example/thing",
+      "source": "text",
+      "chat_id": 770001,
+      "sent_at": "2026-11-18T09:00+00:00",
+      "user_id": "agent-transcript-owner",
+      "is_foreign": false,
+      "message_id": 5006,
+      "thought_id": 14856002
+     }
+    },
+    {
+     "table": "inbox_thoughts",
+     "added": {
+      "id": 14856002,
+      "text": "https://shop.example/thing",
+      "links": [
+       {
+        "key": "https://shop.example/thing",
+        "url": "https://shop.example/thing",
+        "repeat_of": 14856001
+       }
+      ],
+      "result": {
+       "status": "repeat"
+      },
+      "chat_id": 770001,
+      "user_id": "agent-transcript-owner",
+      "state_id": 2,
+      "created_at": "<database time>",
+      "updated_at": "<database time>",
+      "last_part_at": "2026-11-18T09:00+00:00",
+      "first_part_at": "2026-11-18T09:00+00:00"
+     }
+    }
+   ],
+   "replies": [
+    {
+     "method": "SendMessage",
+     "text": "Уже есть: эту ссылку ты присылала."
+    }
+   ]
+  }
+ ]
+}

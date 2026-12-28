@@ -1,0 +1,217 @@
+{
+ "steps": [
+  {
+   "step": "say: полила фикус",
+   "model": [
+    {
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "role": "user",
+       "content": "Сейчас 2026-11-18 12:00, Wednesday.\nЕё мысль:\nполила фикус"
+      }
+     ],
+     "model": "claude-haiku-5-5",
+     "system": "shared/system-5d5f5c0c5f.json",
+     "tool_choice": {
+      "type": "any"
+     },
+     "tools": "shared/tools-3dfcf9289a.json",
+     "thinking": {
+      "type": "disabled"
+     }
+    }
+   ],
+   "rows": [
+    {
+     "table": "agent_writes",
+     "added": {
+      "id": 15948001,
+      "ref": "{\"what\": \"task\", \"op\": \"done\", \"id\": \"15737001\", \"before\": {\"row\": {\"status_id\": 1, \"completed_at\": null}, \"journal\": 0}}",
+      "kind": "change",
+      "label": "«Полить фикус» — сделано",
+      "user_id": "agent-transcript-owner",
+      "undone_at": null,
+      "created_at": "<database time>",
+      "thought_id": 15856001
+     }
+    },
+    {
+     "table": "inbox_thought_parts",
+     "added": {
+      "id": 15760001,
+      "text": "полила фикус",
+      "source": "text",
+      "chat_id": 770001,
+      "sent_at": "2026-11-18T09:00+00:00",
+      "user_id": "agent-transcript-owner",
+      "is_foreign": false,
+      "message_id": 5000,
+      "thought_id": 15856001
+     }
+    },
+    {
+     "table": "inbox_thoughts",
+     "added": {
+      "id": 15856001,
+      "text": "полила фикус",
+      "links": [],
+      "result": {
+       "mode": "plan",
+       "calls": 1,
+       "model": "claude-haiku-5-5",
+       "looked": [],
+       "status": "planned",
+       "actions": [
+        {
+         "tool": "change",
+         "input": {
+          "op": "done",
+          "what": "task",
+          "which": "полить фикус"
+         }
+        }
+       ],
+       "cost_usd": 0.000125,
+       "in_tokens": 1000,
+       "out_tokens": 50
+      },
+      "chat_id": 770001,
+      "user_id": "agent-transcript-owner",
+      "state_id": 2,
+      "created_at": "<database time>",
+      "updated_at": "<database time>",
+      "last_part_at": "2026-11-18T09:00+00:00",
+      "first_part_at": "2026-11-18T09:00+00:00"
+     }
+    },
+    {
+     "table": "llm_call_log",
+     "added": {
+      "id": "<id>",
+      "ok": true,
+      "ts": "<database time>",
+      "label": "agent:brain",
+      "model": "claude-haiku-5-5",
+      "thinking": "off",
+      "cache_ttl": "5m",
+      "in_tokens": 1000,
+      "latency_ms": "<ms>",
+      "out_tokens": 50,
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0
+     }
+    },
+    {
+     "table": "task_completions",
+     "added": {
+      "id": 15733001,
+      "source": "bot",
+      "done_at": "<database time>",
+      "done_by": "770001",
+      "task_id": 15737001,
+      "cycle_due": null
+     }
+    },
+    {
+     "table": "tasks",
+     "changed": 15737001,
+     "columns": {
+      "status_id": [
+       1,
+       3
+      ],
+      "updated_at": [
+       "<database time>",
+       "<database time>"
+      ],
+      "completed_at": [
+       null,
+       "2026-11-18T09:00+00:00"
+      ]
+     }
+    }
+   ],
+   "replies": [
+    {
+     "method": "SendMessage",
+     "text": "<b>Полить фикус</b>\nсделано",
+     "parse_mode": "HTML",
+     "buttons": [
+      [
+       [
+        "↩️ Вернуть",
+        "ag:u:15856001"
+       ],
+       [
+        "✏️ Изменить",
+        "ag:e:15856001"
+       ]
+      ]
+     ]
+    }
+   ],
+   "reactions": [
+    "✍️"
+   ]
+  },
+  {
+   "step": "press: ↩️ Вернуть",
+   "model": [],
+   "rows": [
+    {
+     "table": "agent_writes",
+     "changed": 15948001,
+     "columns": {
+      "undone_at": [
+       null,
+       "<database time>"
+      ]
+     }
+    },
+    {
+     "table": "inbox_thoughts",
+     "changed": 15856001,
+     "columns": {
+      "state_id": [
+       2,
+       5
+      ],
+      "updated_at": [
+       "<database time>",
+       "<database time>"
+      ]
+     }
+    },
+    {
+     "table": "tasks",
+     "changed": 15737001,
+     "columns": {
+      "status_id": [
+       3,
+       1
+      ],
+      "updated_at": [
+       "<database time>",
+       "<database time>"
+      ],
+      "completed_at": [
+       "2026-11-18T09:00+00:00",
+       null
+      ]
+     }
+    }
+   ],
+   "replies": [
+    {
+     "method": "EditMessageReplyMarkup",
+     "message_id": 5002
+    },
+    {
+     "method": "AnswerCallbackQuery",
+     "text": "↩️ Вернул"
+    }
+   ]
+  }
+ ]
+}

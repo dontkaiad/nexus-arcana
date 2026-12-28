@@ -1,0 +1,500 @@
+{
+ "steps": [
+  {
+   "step": "say: окно у Тучки",
+   "model": [
+    {
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "role": "user",
+       "content": "Сейчас 2026-11-18 12:00, Wednesday.\nЕё мысль:\nокно у Тучки"
+      }
+     ],
+     "model": "claude-haiku-5-5",
+     "system": "shared/system-5d5f5c0c5f.json",
+     "tool_choice": {
+      "type": "any"
+     },
+     "tools": "shared/tools-3dfcf9289a.json",
+     "thinking": {
+      "type": "disabled"
+     }
+    },
+    {
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "role": "user",
+       "content": "Сейчас 2026-11-18 12:00, Wednesday.\nЕё мысль:\nокно у Тучки"
+      }
+     ],
+     "model": "claude-haiku-5-5",
+     "system": "shared/system-5d5f5c0c5f.json",
+     "tool_choice": {
+      "type": "any"
+     },
+     "tools": "shared/tools-3dfcf9289a.json",
+     "thinking": {
+      "type": "disabled"
+     }
+    },
+    {
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "role": "user",
+       "content": "Сейчас 2026-11-18 12:00, Wednesday.\nЕё мысль:\nокно у Тучки"
+      }
+     ],
+     "model": "claude-haiku-5-5",
+     "system": "shared/system-5d5f5c0c5f.json",
+     "tool_choice": {
+      "type": "any"
+     },
+     "tools": "shared/tools-3dfcf9289a.json",
+     "thinking": {
+      "type": "disabled"
+     }
+    }
+   ],
+   "rows": [
+    {
+     "table": "inbox_thought_parts",
+     "added": {
+      "id": 10760001,
+      "text": "окно у Тучки",
+      "source": "text",
+      "chat_id": 770001,
+      "sent_at": "2026-11-18T09:00+00:00",
+      "user_id": "agent-transcript-owner",
+      "is_foreign": false,
+      "message_id": 5000,
+      "thought_id": 10856001
+     }
+    },
+    {
+     "table": "inbox_thoughts",
+     "added": {
+      "id": 10856001,
+      "text": "окно у Тучки",
+      "links": [],
+      "result": {
+       "status": "no_model"
+      },
+      "chat_id": 770001,
+      "user_id": "agent-transcript-owner",
+      "state_id": 4,
+      "created_at": "<database time>",
+      "updated_at": "<database time>",
+      "last_part_at": "2026-11-18T09:00+00:00",
+      "first_part_at": "2026-11-18T09:00+00:00"
+     }
+    },
+    {
+     "table": "llm_call_log",
+     "added": {
+      "id": "<id>",
+      "ok": false,
+      "ts": "<database time>",
+      "label": "agent:brain",
+      "model": "claude-haiku-5-5",
+      "thinking": "off",
+      "cache_ttl": "5m",
+      "in_tokens": 0,
+      "latency_ms": "<ms>",
+      "out_tokens": 0,
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0
+     }
+    }
+   ],
+   "replies": [
+    {
+     "method": "SendMessage",
+     "text": "Модель недоступна, сохранил в «Не разобрано»."
+    }
+   ]
+  },
+  {
+   "step": "say: полка у Пончика",
+   "model": [
+    {
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "role": "user",
+       "content": "Сейчас 2026-11-18 12:00, Wednesday.\nЕё мысль:\nполка у Пончика"
+      }
+     ],
+     "model": "claude-haiku-5-5",
+     "system": "shared/system-5d5f5c0c5f.json",
+     "tool_choice": {
+      "type": "any"
+     },
+     "tools": "shared/tools-3dfcf9289a.json",
+     "thinking": {
+      "type": "disabled"
+     }
+    },
+    {
+     "max_tokens": 100,
+     "messages": [
+      {
+       "role": "user",
+       "content": "Заметка: Полка\nСуществующие теги: ['💡 Идея', '🧠 Мысль', 'аркана', 'ателье']"
+      }
+     ],
+     "model": "claude-haiku-4-5-20251001",
+     "system": "shared/system-fbb2501cdf.json",
+     "temperature": 0
+    }
+   ],
+   "rows": [
+    {
+     "table": "agent_writes",
+     "added": {
+      "id": 10948001,
+      "ref": "10176001",
+      "kind": "note",
+      "label": "Полка",
+      "user_id": "agent-transcript-owner",
+      "undone_at": null,
+      "created_at": "<database time>",
+      "thought_id": 10856002
+     }
+    },
+    {
+     "table": "inbox_thought_parts",
+     "added": {
+      "id": 10760002,
+      "text": "полка у Пончика",
+      "source": "text",
+      "chat_id": 770001,
+      "sent_at": "2026-11-18T09:00+00:00",
+      "user_id": "agent-transcript-owner",
+      "is_foreign": false,
+      "message_id": 5002,
+      "thought_id": 10856002
+     }
+    },
+    {
+     "table": "inbox_thoughts",
+     "changed": 10856001,
+     "columns": {
+      "result": [
+       {
+        "status": "no_model"
+       },
+       {
+        "status": "no_model",
+        "offered": true
+       }
+      ]
+     }
+    },
+    {
+     "table": "inbox_thoughts",
+     "added": {
+      "id": 10856002,
+      "text": "полка у Пончика",
+      "links": [],
+      "result": {
+       "mode": "plan",
+       "calls": 1,
+       "model": "claude-haiku-5-5",
+       "looked": [],
+       "status": "planned",
+       "actions": [
+        {
+         "tool": "add_note",
+         "input": {
+          "to": "notes",
+          "text": "Полка"
+         }
+        }
+       ],
+       "cost_usd": 0.000125,
+       "in_tokens": 1000,
+       "out_tokens": 50
+      },
+      "chat_id": 770001,
+      "user_id": "agent-transcript-owner",
+      "state_id": 2,
+      "created_at": "<database time>",
+      "updated_at": "<database time>",
+      "last_part_at": "2026-11-18T09:00+00:00",
+      "first_part_at": "2026-11-18T09:00+00:00"
+     }
+    },
+    {
+     "table": "llm_call_log",
+     "added": {
+      "id": "<id>",
+      "ok": true,
+      "ts": "<database time>",
+      "label": "agent:brain",
+      "model": "claude-haiku-5-5",
+      "thinking": "off",
+      "cache_ttl": "5m",
+      "in_tokens": 1000,
+      "latency_ms": "<ms>",
+      "out_tokens": 50,
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0
+     }
+    },
+    {
+     "table": "llm_call_log",
+     "added": {
+      "id": "<id>",
+      "ok": true,
+      "ts": "<database time>",
+      "label": "parse:nexus.note_tags.pick_tags",
+      "model": "claude-haiku-4-5-20251001",
+      "thinking": "off",
+      "cache_ttl": null,
+      "in_tokens": 1000,
+      "latency_ms": "<ms>",
+      "out_tokens": 50,
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0
+     }
+    },
+    {
+     "table": "note_tag_map",
+     "added": {
+      "tag_id": 2,
+      "note_id": 10176001
+     }
+    },
+    {
+     "table": "notes",
+     "added": {
+      "id": 10176001,
+      "url": null,
+      "body": "полка у Пончика",
+      "date": "2026-11-18",
+      "title": "Полка",
+      "user_id": "agent-transcript-owner",
+      "created_at": "<database time>",
+      "updated_at": "<database time>",
+      "is_archived": false
+     }
+    }
+   ],
+   "replies": [
+    {
+     "method": "SendMessage",
+     "text": "<b>Полка</b>\nзаметка: Мысль",
+     "parse_mode": "HTML",
+     "buttons": [
+      [
+       [
+        "↩️ Вернуть",
+        "ag:u:10856002"
+       ],
+       [
+        "✏️ Изменить",
+        "ag:e:10856002"
+       ]
+      ]
+     ]
+    },
+    {
+     "method": "SendMessage",
+     "text": "Модель снова работает. Разобрать 1 мысль, что ждали?",
+     "buttons": [
+      [
+       [
+        "Разобрать 1 мысль",
+        "ag:s:0"
+       ],
+       [
+        "Не сейчас",
+        "ag:n:0"
+       ]
+      ]
+     ]
+    }
+   ],
+   "reactions": [
+    "✍️"
+   ]
+  },
+  {
+   "step": "press: Разобрать 1 мысль",
+   "model": [
+    {
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "role": "user",
+       "content": "Сейчас 2026-11-18 12:00, Wednesday.\nЕё мысль:\nокно у Тучки"
+      }
+     ],
+     "model": "claude-haiku-5-5",
+     "system": "shared/system-5d5f5c0c5f.json",
+     "tool_choice": {
+      "type": "any"
+     },
+     "tools": "shared/tools-3dfcf9289a.json",
+     "thinking": {
+      "type": "disabled"
+     }
+    },
+    {
+     "max_tokens": 100,
+     "messages": [
+      {
+       "role": "user",
+       "content": "Заметка: Окно\nСуществующие теги: ['💡 Идея', '🧠 Мысль', 'аркана', 'ателье']"
+      }
+     ],
+     "model": "claude-haiku-4-5-20251001",
+     "system": "shared/system-fbb2501cdf.json",
+     "temperature": 0
+    }
+   ],
+   "rows": [
+    {
+     "table": "agent_writes",
+     "added": {
+      "id": 10948002,
+      "ref": "10176002",
+      "kind": "note",
+      "label": "Окно",
+      "user_id": "agent-transcript-owner",
+      "undone_at": null,
+      "created_at": "<database time>",
+      "thought_id": 10856001
+     }
+    },
+    {
+     "table": "inbox_thoughts",
+     "changed": 10856001,
+     "columns": {
+      "result": [
+       {
+        "status": "no_model",
+        "offered": true
+       },
+       {
+        "mode": "plan",
+        "calls": 1,
+        "model": "claude-haiku-5-5",
+        "looked": [],
+        "status": "planned",
+        "actions": [
+         {
+          "tool": "add_note",
+          "input": {
+           "to": "notes",
+           "text": "Окно"
+          }
+         }
+        ],
+        "cost_usd": 0.000125,
+        "in_tokens": 1000,
+        "out_tokens": 50
+       }
+      ],
+      "state_id": [
+       4,
+       2
+      ],
+      "updated_at": [
+       "<database time>",
+       "<database time>"
+      ]
+     }
+    },
+    {
+     "table": "llm_call_log",
+     "added": {
+      "id": "<id>",
+      "ok": true,
+      "ts": "<database time>",
+      "label": "agent:brain",
+      "model": "claude-haiku-5-5",
+      "thinking": "off",
+      "cache_ttl": "5m",
+      "in_tokens": 1000,
+      "latency_ms": "<ms>",
+      "out_tokens": 50,
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0
+     }
+    },
+    {
+     "table": "llm_call_log",
+     "added": {
+      "id": "<id>",
+      "ok": true,
+      "ts": "<database time>",
+      "label": "parse:nexus.note_tags.pick_tags",
+      "model": "claude-haiku-4-5-20251001",
+      "thinking": "off",
+      "cache_ttl": null,
+      "in_tokens": 1000,
+      "latency_ms": "<ms>",
+      "out_tokens": 50,
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0
+     }
+    },
+    {
+     "table": "note_tag_map",
+     "added": {
+      "tag_id": 2,
+      "note_id": 10176002
+     }
+    },
+    {
+     "table": "notes",
+     "added": {
+      "id": 10176002,
+      "url": null,
+      "body": "окно у Тучки",
+      "date": "2026-11-18",
+      "title": "Окно",
+      "user_id": "agent-transcript-owner",
+      "created_at": "<database time>",
+      "updated_at": "<database time>",
+      "is_archived": false
+     }
+    }
+   ],
+   "replies": [
+    {
+     "method": "AnswerCallbackQuery",
+     "text": ""
+    },
+    {
+     "method": "EditMessageReplyMarkup",
+     "message_id": 5005
+    },
+    {
+     "method": "SendMessage",
+     "text": "<b>Окно</b>\nзаметка: Мысль",
+     "parse_mode": "HTML",
+     "buttons": [
+      [
+       [
+        "↩️ Вернуть",
+        "ag:u:10856001"
+       ],
+       [
+        "✏️ Изменить",
+        "ag:e:10856001"
+       ]
+      ]
+     ]
+    }
+   ],
+   "reactions": [
+    "✍️"
+   ]
+  }
+ ]
+}

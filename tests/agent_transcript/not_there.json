@@ -1,0 +1,472 @@
+{
+ "steps": [
+  {
+   "step": "say: свечи",
+   "model": [
+    {
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "role": "user",
+       "content": "Сейчас 2026-11-18 12:00, Wednesday.\nЕё мысль:\nсвечи"
+      }
+     ],
+     "model": "claude-haiku-5-5",
+     "system": "shared/system-5d5f5c0c5f.json",
+     "tool_choice": {
+      "type": "any"
+     },
+     "tools": "shared/tools-3dfcf9289a.json",
+     "thinking": {
+      "type": "disabled"
+     }
+    },
+    {
+     "max_tokens": 100,
+     "messages": [
+      {
+       "role": "user",
+       "content": "Заметка: свечи\nСуществующие теги: ['💡 Идея', '🧠 Мысль', 'аркана', 'ателье']"
+      }
+     ],
+     "model": "claude-haiku-4-5-20251001",
+     "system": "shared/system-fbb2501cdf.json",
+     "temperature": 0
+    }
+   ],
+   "rows": [
+    {
+     "table": "agent_writes",
+     "added": {
+      "id": 13948001,
+      "ref": "13176001",
+      "kind": "note",
+      "label": "свечи",
+      "user_id": "agent-transcript-owner",
+      "undone_at": null,
+      "created_at": "<database time>",
+      "thought_id": 13856001
+     }
+    },
+    {
+     "table": "inbox_thought_parts",
+     "added": {
+      "id": 13760001,
+      "text": "свечи",
+      "source": "text",
+      "chat_id": 770001,
+      "sent_at": "2026-11-18T09:00+00:00",
+      "user_id": "agent-transcript-owner",
+      "is_foreign": false,
+      "message_id": 5000,
+      "thought_id": 13856001
+     }
+    },
+    {
+     "table": "inbox_thoughts",
+     "added": {
+      "id": 13856001,
+      "text": "свечи",
+      "links": [],
+      "result": {
+       "mode": "plan",
+       "calls": 1,
+       "model": "claude-haiku-5-5",
+       "looked": [],
+       "status": "planned",
+       "actions": [
+        {
+         "tool": "add_note",
+         "input": {
+          "to": "notes",
+          "text": "свечи"
+         }
+        }
+       ],
+       "cost_usd": 0.000125,
+       "in_tokens": 1000,
+       "out_tokens": 50
+      },
+      "chat_id": 770001,
+      "user_id": "agent-transcript-owner",
+      "state_id": 2,
+      "created_at": "<database time>",
+      "updated_at": "<database time>",
+      "last_part_at": "2026-11-18T09:00+00:00",
+      "first_part_at": "2026-11-18T09:00+00:00"
+     }
+    },
+    {
+     "table": "llm_call_log",
+     "added": {
+      "id": "<id>",
+      "ok": true,
+      "ts": "<database time>",
+      "label": "agent:brain",
+      "model": "claude-haiku-5-5",
+      "thinking": "off",
+      "cache_ttl": "5m",
+      "in_tokens": 1000,
+      "latency_ms": "<ms>",
+      "out_tokens": 50,
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0
+     }
+    },
+    {
+     "table": "llm_call_log",
+     "added": {
+      "id": "<id>",
+      "ok": true,
+      "ts": "<database time>",
+      "label": "parse:nexus.note_tags.pick_tags",
+      "model": "claude-haiku-4-5-20251001",
+      "thinking": "off",
+      "cache_ttl": null,
+      "in_tokens": 1000,
+      "latency_ms": "<ms>",
+      "out_tokens": 50,
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0
+     }
+    },
+    {
+     "table": "note_tag_map",
+     "added": {
+      "tag_id": 2,
+      "note_id": 13176001
+     }
+    },
+    {
+     "table": "notes",
+     "added": {
+      "id": 13176001,
+      "url": null,
+      "body": null,
+      "date": "2026-11-18",
+      "title": "свечи",
+      "user_id": "agent-transcript-owner",
+      "created_at": "<database time>",
+      "updated_at": "<database time>",
+      "is_archived": false
+     }
+    }
+   ],
+   "replies": [
+    {
+     "method": "SendMessage",
+     "text": "<b>свечи</b>\nзаметка: Мысль",
+     "parse_mode": "HTML",
+     "buttons": [
+      [
+       [
+        "↩️ Вернуть",
+        "ag:u:13856001"
+       ],
+       [
+        "✏️ Изменить",
+        "ag:e:13856001"
+       ]
+      ]
+     ]
+    }
+   ],
+   "reactions": [
+    "✍️"
+   ]
+  },
+  {
+   "step": "press: ✏️ Изменить",
+   "model": [],
+   "rows": [],
+   "replies": [
+    {
+     "method": "EditMessageReplyMarkup",
+     "message_id": 5002,
+     "buttons": [
+      [
+       [
+        "✓ 🧠 Мысль",
+        "ag:t:13856001:2"
+       ],
+       [
+        "💡 Идея",
+        "ag:t:13856001:1"
+       ]
+      ],
+      [
+       [
+        "аркана",
+        "ag:t:13856001:3"
+       ],
+       [
+        "ателье",
+        "ag:t:13856001:4"
+       ]
+      ],
+      [
+       [
+        "📂 Переложить",
+        "ag:w:13856001"
+       ]
+      ],
+      [
+       [
+        "← Готово",
+        "ag:k:13856001"
+       ]
+      ]
+     ]
+    },
+    {
+     "method": "AnswerCallbackQuery",
+     "text": "Или ответь на это сообщение: что поменять."
+    }
+   ]
+  },
+  {
+   "step": "press: 📂 Переложить",
+   "model": [],
+   "rows": [],
+   "replies": [
+    {
+     "method": "EditMessageReplyMarkup",
+     "message_id": 5005,
+     "buttons": [
+      [
+       [
+        "Заметка",
+        "ag:p:13856001:n"
+       ]
+      ],
+      [
+       [
+        "Дело",
+        "ag:p:13856001:t"
+       ]
+      ],
+      [
+       [
+        "Купить",
+        "ag:p:13856001:b"
+       ]
+      ],
+      [
+       [
+        "Для Арканы",
+        "ag:p:13856001:a"
+       ]
+      ],
+      [
+       [
+        "Ателье",
+        "ag:p:13856001:w"
+       ]
+      ]
+     ]
+    },
+    {
+     "method": "AnswerCallbackQuery",
+     "text": ""
+    }
+   ]
+  },
+  {
+   "step": "press: Купить",
+   "model": [
+    {
+     "max_tokens": 2000,
+     "messages": [
+      {
+       "role": "user",
+       "content": "свечи"
+      }
+     ],
+     "model": "claude-haiku-5-5",
+     "system": "shared/system-12effdf293.json",
+     "thinking": {
+      "type": "disabled"
+     }
+    }
+   ],
+   "rows": [
+    {
+     "table": "agent_rules",
+     "added": {
+      "id": 13003001,
+      "text": "«свечи» → Купить",
+      "user_id": "agent-transcript-owner",
+      "created_at": "<database time>",
+      "used_count": 1
+     }
+    },
+    {
+     "table": "agent_writes",
+     "changed": 13948001,
+     "columns": {
+      "undone_at": [
+       null,
+       "<database time>"
+      ]
+     }
+    },
+    {
+     "table": "agent_writes",
+     "added": {
+      "id": 13948002,
+      "ref": "13411001",
+      "kind": "list",
+      "label": "свечи",
+      "user_id": "agent-transcript-owner",
+      "undone_at": null,
+      "created_at": "<database time>",
+      "thought_id": 13856001
+     }
+    },
+    {
+     "table": "inbox_thoughts",
+     "changed": 13856001,
+     "columns": {
+      "result": [
+       {
+        "mode": "plan",
+        "calls": 1,
+        "model": "claude-haiku-5-5",
+        "looked": [],
+        "status": "planned",
+        "actions": [
+         {
+          "tool": "add_note",
+          "input": {
+           "to": "notes",
+           "text": "свечи"
+          }
+         }
+        ],
+        "cost_usd": 0.000125,
+        "in_tokens": 1000,
+        "out_tokens": 50
+       },
+       {
+        "mode": "live"
+       }
+      ],
+      "updated_at": [
+       "<database time>",
+       "<database time>"
+      ]
+     }
+    },
+    {
+     "table": "llm_call_log",
+     "added": {
+      "id": "<id>",
+      "ok": true,
+      "ts": "<database time>",
+      "label": "agent:category",
+      "model": "claude-haiku-5-5",
+      "thinking": "off",
+      "cache_ttl": null,
+      "in_tokens": 1000,
+      "latency_ms": "<ms>",
+      "out_tokens": 50,
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0
+     }
+    },
+    {
+     "table": "nexus_lists",
+     "added": {
+      "id": 13735001,
+      "name": "свечи",
+      "note": "",
+      "stage": null,
+      "store": "",
+      "shared": false,
+      "status": "not_started",
+      "task_id": "",
+      "user_id": "agent-transcript-owner",
+      "category": "💳 Прочее",
+      "location": null,
+      "priority": "",
+      "quantity": null,
+      "works_id": "",
+      "list_type": "покупки",
+      "created_at": "<database time>",
+      "expires_at": null,
+      "for_sitter": false,
+      "group_name": "",
+      "price_plan": null,
+      "updated_at": "<database time>",
+      "remind_days": null,
+      "is_recurring": false,
+      "price_actual": null,
+      "sitter_hidden": false
+     }
+    },
+    {
+     "table": "nexus_lists_mcp_writes",
+     "added": {
+      "id": 13411001,
+      "action": "shopping_add",
+      "user_id": "agent-transcript-owner",
+      "item_ids": [
+       13735001
+      ],
+      "undone_at": null,
+      "created_at": "<database time>",
+      "item_names": [
+       "свечи"
+      ],
+      "updated_at": "<database time>"
+     }
+    },
+    {
+     "table": "notes",
+     "changed": 13176001,
+     "columns": {
+      "updated_at": [
+       "<database time>",
+       "<database time>"
+      ],
+      "is_archived": [
+       false,
+       true
+      ]
+     }
+    }
+   ],
+   "replies": [
+    {
+     "method": "AnswerCallbackQuery",
+     "text": ""
+    },
+    {
+     "method": "EditMessageReplyMarkup",
+     "message_id": 5008
+    },
+    {
+     "method": "EditMessageText",
+     "text": "<b>свечи</b>\nв покупки",
+     "parse_mode": "HTML",
+     "message_id": 5008,
+     "buttons": [
+      [
+       [
+        "↩️ Вернуть",
+        "ag:u:13856001"
+       ],
+       [
+        "✏️ Изменить",
+        "ag:e:13856001"
+       ]
+      ]
+     ]
+    }
+   ],
+   "reactions": [
+    "✍️"
+   ]
+  }
+ ]
+}

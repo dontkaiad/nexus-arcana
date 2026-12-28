@@ -1,0 +1,433 @@
+{
+ "steps": [
+  {
+   "step": "say: Тучка любит сидеть на окне",
+   "model": [
+    {
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "role": "user",
+       "content": "Сейчас 2026-11-18 12:00, Wednesday.\nЕё мысль:\nТучка любит сидеть на окне"
+      }
+     ],
+     "model": "claude-haiku-5-5",
+     "system": "shared/system-5d5f5c0c5f.json",
+     "tool_choice": {
+      "type": "any"
+     },
+     "tools": "shared/tools-3dfcf9289a.json",
+     "thinking": {
+      "type": "disabled"
+     }
+    }
+   ],
+   "rows": [
+    {
+     "table": "agent_writes",
+     "added": {
+      "id": 16948001,
+      "ref": "16491001",
+      "kind": "fact",
+      "label": "Тучка любит сидеть на окне",
+      "user_id": "agent-transcript-owner",
+      "undone_at": null,
+      "created_at": "<database time>",
+      "thought_id": 16856001
+     }
+    },
+    {
+     "table": "inbox_thought_parts",
+     "added": {
+      "id": 16760001,
+      "text": "Тучка любит сидеть на окне",
+      "source": "text",
+      "chat_id": 770001,
+      "sent_at": "2026-11-18T09:00+00:00",
+      "user_id": "agent-transcript-owner",
+      "is_foreign": false,
+      "message_id": 5000,
+      "thought_id": 16856001
+     }
+    },
+    {
+     "table": "inbox_thoughts",
+     "added": {
+      "id": 16856001,
+      "text": "Тучка любит сидеть на окне",
+      "links": [],
+      "result": {
+       "mode": "plan",
+       "calls": 1,
+       "model": "claude-haiku-5-5",
+       "looked": [],
+       "status": "planned",
+       "actions": [
+        {
+         "tool": "remember",
+         "input": {
+          "fact": "Тучка любит сидеть на окне",
+          "about": "я"
+         }
+        }
+       ],
+       "cost_usd": 0.000125,
+       "in_tokens": 1000,
+       "out_tokens": 50
+      },
+      "chat_id": 770001,
+      "user_id": "agent-transcript-owner",
+      "state_id": 2,
+      "created_at": "<database time>",
+      "updated_at": "<database time>",
+      "last_part_at": "2026-11-18T09:00+00:00",
+      "first_part_at": "2026-11-18T09:00+00:00"
+     }
+    },
+    {
+     "table": "llm_call_log",
+     "added": {
+      "id": "<id>",
+      "ok": true,
+      "ts": "<database time>",
+      "label": "agent:brain",
+      "model": "claude-haiku-5-5",
+      "thinking": "off",
+      "cache_ttl": "5m",
+      "in_tokens": 1000,
+      "latency_ms": "<ms>",
+      "out_tokens": 50,
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0
+     }
+    },
+    {
+     "table": "mcp_memory_writes",
+     "added": {
+      "id": 16491001,
+      "op": "created",
+      "prev": null,
+      "user_id": "agent-transcript-owner",
+      "memory_id": 16599001,
+      "undone_at": null,
+      "created_at": "<database time>",
+      "fact_after": "Тучка любит сидеть на окне"
+     }
+    },
+    {
+     "table": "memories",
+     "added": {
+      "id": 16599001,
+      "fts": "'ка':6C 'люб':2A 'окн':5A 'сидет':3A 'тучк':1A",
+      "scope": "global",
+      "cat_id": null,
+      "locked": false,
+      "source": "mcp",
+      "user_id": "agent-transcript-owner",
+      "category": "🛒 Предпочтения",
+      "key_name": "person_16551001_likes_87845dfa",
+      "valid_to": null,
+      "cat_block": null,
+      "embedding": null,
+      "fact_text": "Тучка любит сидеть на окне",
+      "person_id": 16551001,
+      "status_id": 2,
+      "created_at": "<database time>",
+      "is_current": true,
+      "related_to": "Кай",
+      "section_id": 37,
+      "similar_to": null,
+      "subject_id": 16615001,
+      "updated_at": "<database time>",
+      "valid_from": null,
+      "is_archived": false,
+      "locked_from": null,
+      "merged_into": null,
+      "replaces_id": null,
+      "cleanup_mark": null,
+      "quote_author": null,
+      "source_quote": null,
+      "mention_count": 1,
+      "offer_unasked": true,
+      "review_status": "confirmed",
+      "import_sources": null,
+      "source_chat_id": null,
+      "source_platform": null,
+      "last_mention_date": null,
+      "related_person_id": null,
+      "first_mention_date": null,
+      "related_subject_id": null,
+      "source_message_date": null
+     }
+    }
+   ],
+   "replies": [
+    {
+     "method": "SendMessage",
+     "text": "<b>Тучка любит сидеть на окне</b>\nя",
+     "parse_mode": "HTML",
+     "buttons": [
+      [
+       [
+        "↩️ Вернуть",
+        "ag:u:16856001"
+       ],
+       [
+        "✏️ Изменить",
+        "ag:e:16856001"
+       ]
+      ]
+     ]
+    }
+   ],
+   "reactions": [
+    "✍️"
+   ]
+  },
+  {
+   "step": "say: забудь что Тучка любит сидеть на окне",
+   "model": [
+    {
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "role": "user",
+       "content": "Сейчас 2026-11-18 12:00, Wednesday.\nЕё мысль:\nзабудь что Тучка любит сидеть на окне"
+      }
+     ],
+     "model": "claude-haiku-5-5",
+     "system": "shared/system-5d5f5c0c5f.json",
+     "tool_choice": {
+      "type": "any"
+     },
+     "tools": "shared/tools-3dfcf9289a.json",
+     "thinking": {
+      "type": "disabled"
+     }
+    }
+   ],
+   "rows": [
+    {
+     "table": "inbox_thought_parts",
+     "added": {
+      "id": 16760002,
+      "text": "забудь что Тучка любит сидеть на окне",
+      "source": "text",
+      "chat_id": 770001,
+      "sent_at": "2026-11-18T09:00+00:00",
+      "user_id": "agent-transcript-owner",
+      "is_foreign": false,
+      "message_id": 5002,
+      "thought_id": 16856002
+     }
+    },
+    {
+     "table": "inbox_thoughts",
+     "added": {
+      "id": 16856002,
+      "text": "забудь что Тучка любит сидеть на окне",
+      "links": [],
+      "result": {
+       "mode": "plan",
+       "calls": 1,
+       "model": "claude-haiku-5-5",
+       "looked": [],
+       "status": "planned",
+       "actions": [
+        {
+         "tool": "memory_change",
+         "input": {
+          "op": "forget",
+          "which": "Тучка любит сидеть на окне"
+         }
+        }
+       ],
+       "options": [
+        "Да",
+        "Оставить"
+       ],
+       "pending": {
+        "Да": {
+         "id": "16599001",
+         "op": "forget",
+         "sure": true,
+         "what": "memory",
+         "which": "Тучка любит сидеть на окне"
+        },
+        "Оставить": null
+       },
+       "cost_usd": 0.000125,
+       "question": "Забыть «Тучка любит сидеть на окне»?",
+       "in_tokens": 1000,
+       "out_tokens": 50,
+       "question_message": 5003
+      },
+      "chat_id": 770001,
+      "user_id": "agent-transcript-owner",
+      "state_id": 3,
+      "created_at": "<database time>",
+      "updated_at": "<database time>",
+      "last_part_at": "2026-11-18T09:00+00:00",
+      "first_part_at": "2026-11-18T09:00+00:00"
+     }
+    },
+    {
+     "table": "llm_call_log",
+     "added": {
+      "id": "<id>",
+      "ok": true,
+      "ts": "<database time>",
+      "label": "agent:brain",
+      "model": "claude-haiku-5-5",
+      "thinking": "off",
+      "cache_ttl": "5m",
+      "in_tokens": 1000,
+      "latency_ms": "<ms>",
+      "out_tokens": 50,
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0
+     }
+    }
+   ],
+   "replies": [
+    {
+     "method": "SendMessage",
+     "text": "Забыть «Тучка любит сидеть на окне»?\nМожно кнопкой или ответом на это сообщение.",
+     "parse_mode": "HTML",
+     "buttons": [
+      [
+       [
+        "Да",
+        "ag:a:16856002:0"
+       ]
+      ],
+      [
+       [
+        "Оставить",
+        "ag:a:16856002:1"
+       ]
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "step": "press: Да",
+   "model": [],
+   "rows": [
+    {
+     "table": "agent_writes",
+     "added": {
+      "id": 16948002,
+      "ref": "{\"what\": \"memory\", \"op\": \"forget\", \"id\": \"16599001\"}",
+      "kind": "change",
+      "label": "«Тучка любит сидеть на окне» — забыл",
+      "user_id": "agent-transcript-owner",
+      "undone_at": null,
+      "created_at": "<database time>",
+      "thought_id": 16856002
+     }
+    },
+    {
+     "table": "inbox_thoughts",
+     "changed": 16856002,
+     "columns": {
+      "result": [
+       {
+        "mode": "plan",
+        "calls": 1,
+        "model": "claude-haiku-5-5",
+        "looked": [],
+        "status": "planned",
+        "actions": [
+         {
+          "tool": "memory_change",
+          "input": {
+           "op": "forget",
+           "which": "Тучка любит сидеть на окне"
+          }
+         }
+        ],
+        "options": [
+         "Да",
+         "Оставить"
+        ],
+        "pending": {
+         "Да": {
+          "id": "16599001",
+          "op": "forget",
+          "sure": true,
+          "what": "memory",
+          "which": "Тучка любит сидеть на окне"
+         },
+         "Оставить": null
+        },
+        "cost_usd": 0.000125,
+        "question": "Забыть «Тучка любит сидеть на окне»?",
+        "in_tokens": 1000,
+        "out_tokens": 50,
+        "question_message": 5003
+       },
+       {
+        "mode": "live"
+       }
+      ],
+      "state_id": [
+       3,
+       2
+      ],
+      "updated_at": [
+       "<database time>",
+       "<database time>"
+      ]
+     }
+    },
+    {
+     "table": "memories",
+     "changed": 16599001,
+     "columns": {
+      "is_current": [
+       true,
+       false
+      ],
+      "updated_at": [
+       "<database time>",
+       "<database time>"
+      ]
+     }
+    }
+   ],
+   "replies": [
+    {
+     "method": "AnswerCallbackQuery",
+     "text": ""
+    },
+    {
+     "method": "EditMessageReplyMarkup",
+     "message_id": 5004
+    },
+    {
+     "method": "EditMessageText",
+     "text": "<b>Тучка любит сидеть на окне</b>\nзабыл",
+     "parse_mode": "HTML",
+     "message_id": 5003,
+     "buttons": [
+      [
+       [
+        "↩️ Вернуть",
+        "ag:u:16856002"
+       ],
+       [
+        "✏️ Изменить",
+        "ag:e:16856002"
+       ]
+      ]
+     ]
+    }
+   ],
+   "reactions": [
+    "✍️"
+   ]
+  }
+ ]
+}

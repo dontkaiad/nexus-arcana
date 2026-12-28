@@ -1,0 +1,388 @@
+{
+ "steps": [
+  {
+   "step": "say: купить свечи и решить с Рыжиком",
+   "model": [
+    {
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "role": "user",
+       "content": "Сейчас 2026-11-18 12:00, Wednesday.\nЕё мысль:\nкупить свечи и решить с Рыжиком"
+      }
+     ],
+     "model": "claude-haiku-5-5",
+     "system": "shared/system-5d5f5c0c5f.json",
+     "tool_choice": {
+      "type": "any"
+     },
+     "tools": "shared/tools-3dfcf9289a.json",
+     "thinking": {
+      "type": "disabled"
+     }
+    },
+    {
+     "max_tokens": 2000,
+     "messages": [
+      {
+       "role": "user",
+       "content": "свечи"
+      }
+     ],
+     "model": "claude-haiku-5-5",
+     "system": "shared/system-12effdf293.json",
+     "thinking": {
+      "type": "disabled"
+     }
+    }
+   ],
+   "rows": [
+    {
+     "table": "agent_writes",
+     "added": {
+      "id": 12948001,
+      "ref": "12411001",
+      "kind": "list",
+      "label": "свечи",
+      "user_id": "agent-transcript-owner",
+      "undone_at": null,
+      "created_at": "<database time>",
+      "thought_id": 12856001
+     }
+    },
+    {
+     "table": "inbox_thought_parts",
+     "added": {
+      "id": 12760001,
+      "text": "купить свечи и решить с Рыжиком",
+      "source": "text",
+      "chat_id": 770001,
+      "sent_at": "2026-11-18T09:00+00:00",
+      "user_id": "agent-transcript-owner",
+      "is_foreign": false,
+      "message_id": 5000,
+      "thought_id": 12856001
+     }
+    },
+    {
+     "table": "inbox_thoughts",
+     "added": {
+      "id": 12856001,
+      "text": "купить свечи и решить с Рыжиком",
+      "links": [],
+      "result": {
+       "mode": "plan",
+       "calls": 1,
+       "model": "claude-haiku-5-5",
+       "looked": [],
+       "status": "planned",
+       "actions": [
+        {
+         "tool": "add_to_list",
+         "input": {
+          "list": "buy",
+          "items": [
+           {
+            "name": "свечи"
+           }
+          ]
+         }
+        },
+        {
+         "tool": "ask",
+         "input": {
+          "options": [
+           "Дело",
+           "Деньги"
+          ],
+          "question": "Что с Рыжиком?"
+         }
+        }
+       ],
+       "options": [
+        "Дело",
+        "Деньги"
+       ],
+       "cost_usd": 0.000125,
+       "question": "Что с Рыжиком?",
+       "in_tokens": 1000,
+       "out_tokens": 50,
+       "question_message": 5001
+      },
+      "chat_id": 770001,
+      "user_id": "agent-transcript-owner",
+      "state_id": 3,
+      "created_at": "<database time>",
+      "updated_at": "<database time>",
+      "last_part_at": "2026-11-18T09:00+00:00",
+      "first_part_at": "2026-11-18T09:00+00:00"
+     }
+    },
+    {
+     "table": "llm_call_log",
+     "added": {
+      "id": "<id>",
+      "ok": true,
+      "ts": "<database time>",
+      "label": "agent:brain",
+      "model": "claude-haiku-5-5",
+      "thinking": "off",
+      "cache_ttl": "5m",
+      "in_tokens": 1000,
+      "latency_ms": "<ms>",
+      "out_tokens": 50,
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0
+     }
+    },
+    {
+     "table": "llm_call_log",
+     "added": {
+      "id": "<id>",
+      "ok": true,
+      "ts": "<database time>",
+      "label": "agent:category",
+      "model": "claude-haiku-5-5",
+      "thinking": "off",
+      "cache_ttl": null,
+      "in_tokens": 1000,
+      "latency_ms": "<ms>",
+      "out_tokens": 50,
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0
+     }
+    },
+    {
+     "table": "nexus_lists",
+     "added": {
+      "id": 12735001,
+      "name": "свечи",
+      "note": "",
+      "stage": null,
+      "store": "",
+      "shared": false,
+      "status": "not_started",
+      "task_id": "",
+      "user_id": "agent-transcript-owner",
+      "category": "💳 Прочее",
+      "location": null,
+      "priority": "",
+      "quantity": null,
+      "works_id": "",
+      "list_type": "покупки",
+      "created_at": "<database time>",
+      "expires_at": null,
+      "for_sitter": false,
+      "group_name": "",
+      "price_plan": null,
+      "updated_at": "<database time>",
+      "remind_days": null,
+      "is_recurring": false,
+      "price_actual": null,
+      "sitter_hidden": false
+     }
+    },
+    {
+     "table": "nexus_lists_mcp_writes",
+     "added": {
+      "id": 12411001,
+      "action": "shopping_add",
+      "user_id": "agent-transcript-owner",
+      "item_ids": [
+       12735001
+      ],
+      "undone_at": null,
+      "created_at": "<database time>",
+      "item_names": [
+       "свечи"
+      ],
+      "updated_at": "<database time>"
+     }
+    }
+   ],
+   "replies": [
+    {
+     "method": "SendMessage",
+     "text": "<b>свечи</b>\nв покупки\n\nЧто с Рыжиком?\nМожно кнопкой или ответом на это сообщение.",
+     "parse_mode": "HTML",
+     "buttons": [
+      [
+       [
+        "Дело",
+        "ag:a:12856001:0"
+       ]
+      ],
+      [
+       [
+        "Деньги",
+        "ag:a:12856001:1"
+       ]
+      ],
+      [
+       [
+        "↩️ Вернуть",
+        "ag:u:12856001"
+       ],
+       [
+        "✏️ Изменить",
+        "ag:e:12856001"
+       ]
+      ]
+     ]
+    }
+   ],
+   "reactions": [
+    "✍️"
+   ]
+  },
+  {
+   "step": "press: Деньги",
+   "model": [
+    {
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "role": "user",
+       "content": "Сейчас 2026-11-18 12:00, Wednesday.\nЕё мысль:\nкупить свечи и решить с Рыжиком\n(на вопрос «Что с Рыжиком?» ответ: Деньги; уже записано, не повторяй: свечи)\nНа твой вопрос ответ уже есть в тексте: действуй."
+      }
+     ],
+     "model": "claude-haiku-5-5",
+     "system": "shared/system-8a1ca4377a.json",
+     "tool_choice": {
+      "type": "any"
+     },
+     "tools": "shared/tools-6b6271c4f3.json",
+     "thinking": {
+      "type": "disabled"
+     }
+    }
+   ],
+   "rows": [
+    {
+     "table": "agent_rules",
+     "added": {
+      "id": 12003001,
+      "text": "«купить свечи и решить с Рыжиком» → Деньги",
+      "user_id": "agent-transcript-owner",
+      "created_at": "<database time>",
+      "used_count": 1
+     }
+    },
+    {
+     "table": "inbox_thoughts",
+     "changed": 12856001,
+     "columns": {
+      "result": [
+       {
+        "mode": "plan",
+        "calls": 1,
+        "model": "claude-haiku-5-5",
+        "looked": [],
+        "status": "planned",
+        "actions": [
+         {
+          "tool": "add_to_list",
+          "input": {
+           "list": "buy",
+           "items": [
+            {
+             "name": "свечи"
+            }
+           ]
+          }
+         },
+         {
+          "tool": "ask",
+          "input": {
+           "options": [
+            "Дело",
+            "Деньги"
+           ],
+           "question": "Что с Рыжиком?"
+          }
+         }
+        ],
+        "options": [
+         "Дело",
+         "Деньги"
+        ],
+        "cost_usd": 0.000125,
+        "question": "Что с Рыжиком?",
+        "in_tokens": 1000,
+        "out_tokens": 50,
+        "question_message": 5001
+       },
+       {
+        "mode": "plan",
+        "calls": 1,
+        "model": "claude-haiku-5-5",
+        "looked": [],
+        "status": "partly",
+        "actions": [
+         {
+          "tool": "leave_to_old",
+          "input": {}
+         }
+        ],
+        "cost_usd": 0.000125,
+        "in_tokens": 1000,
+        "out_tokens": 50
+       }
+      ],
+      "state_id": [
+       3,
+       2
+      ],
+      "updated_at": [
+       "<database time>",
+       "<database time>"
+      ]
+     }
+    },
+    {
+     "table": "llm_call_log",
+     "added": {
+      "id": "<id>",
+      "ok": true,
+      "ts": "<database time>",
+      "label": "agent:brain",
+      "model": "claude-haiku-5-5",
+      "thinking": "off",
+      "cache_ttl": "5m",
+      "in_tokens": 1000,
+      "latency_ms": "<ms>",
+      "out_tokens": 50,
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0
+     }
+    }
+   ],
+   "replies": [
+    {
+     "method": "AnswerCallbackQuery",
+     "text": ""
+    },
+    {
+     "method": "EditMessageReplyMarkup",
+     "message_id": 5002
+    },
+    {
+     "method": "SendMessage",
+     "text": "Остальное не разобрал, ничего больше не записал. Твои слова:\nкупить свечи и решить с Рыжиком\nДеньги",
+     "buttons": [
+      [
+       [
+        "↩️ Вернуть",
+        "ag:u:12856001"
+       ],
+       [
+        "✏️ Изменить",
+        "ag:e:12856001"
+       ]
+      ]
+     ]
+    }
+   ]
+  }
+ ]
+}

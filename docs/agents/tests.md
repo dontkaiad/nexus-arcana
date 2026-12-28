@@ -25,6 +25,8 @@ Part of [AGENTS.md](../../AGENTS.md): the rules that hold for every change are t
   ```
 
   A new test that walks the tree (`rglob`, `os.walk`, `git ls-files`) goes into this list.
+  `tests/test_agent_transcript.py` is run too after a change of the agent, its prompt and tools, the module map or a write
+  the agent reaches: it compares with a kept transcript.
 - **They passed: stop.** Nothing green is run a second time, nothing extra is run «to be sure». The same holds for every sub-agent.
 - **The full run is CI's job** (parallel, see below): with no green CI there is no deploy. Nobody runs everything locally, a change of a migration or of
   `tests/conftest.py` included: there run the tests of that migration or fixture, and CI shows the rest.

@@ -1,0 +1,202 @@
+{
+ "steps": [
+  {
+   "step": "say: лимит на кафе 5000",
+   "model": [
+    {
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "role": "user",
+       "content": "Сейчас 2026-11-18 12:00, Wednesday.\nЕё мысль:\nлимит на кафе 5000"
+      }
+     ],
+     "model": "claude-haiku-5-5",
+     "system": "shared/system-5d5f5c0c5f.json",
+     "tool_choice": {
+      "type": "any"
+     },
+     "tools": "shared/tools-3dfcf9289a.json",
+     "thinking": {
+      "type": "disabled"
+     }
+    }
+   ],
+   "rows": [
+    {
+     "table": "agent_writes",
+     "added": {
+      "id": 19948001,
+      "ref": "{\"what\": \"plan\", \"op\": \"limit\", \"id\": \"\", \"changed\": {\"19935001\": null}, \"now\": {\"19935001\": {\"user_id\": \"agent-transcript-owner\", \"kind_id\": 4, \"slug\": \"кафе\", \"name\": \"кафе\", \"category\": \"🍱 Кафе/Доставка\", \"amount\": [\"n\", \"5000.0\"], \"manual\": true, \"is_active\": true, \"created_at\": [\"dt\", \"<database time>\"]}}}",
+      "kind": "change",
+      "label": "лимит 🍱 Кафе/Доставка — 5 000₽",
+      "user_id": "agent-transcript-owner",
+      "undone_at": null,
+      "created_at": "<database time>",
+      "thought_id": 19856001
+     }
+    },
+    {
+     "table": "budget_lines",
+     "added": {
+      "id": 19935001,
+      "name": "кафе",
+      "slug": "кафе",
+      "amount": 5000.0,
+      "manual": true,
+      "kind_id": 4,
+      "user_id": "agent-transcript-owner",
+      "category": "🍱 Кафе/Доставка",
+      "is_active": true,
+      "created_at": "<database time>",
+      "updated_at": "<database time>"
+     }
+    },
+    {
+     "table": "inbox_thought_parts",
+     "added": {
+      "id": 19760001,
+      "text": "лимит на кафе 5000",
+      "source": "text",
+      "chat_id": 770001,
+      "sent_at": "2026-11-18T09:00+00:00",
+      "user_id": "agent-transcript-owner",
+      "is_foreign": false,
+      "message_id": 5000,
+      "thought_id": 19856001
+     }
+    },
+    {
+     "table": "inbox_thoughts",
+     "added": {
+      "id": 19856001,
+      "text": "лимит на кафе 5000",
+      "links": [],
+      "result": {
+       "mode": "plan",
+       "calls": 1,
+       "model": "claude-haiku-5-5",
+       "looked": [],
+       "status": "planned",
+       "actions": [
+        {
+         "tool": "plan",
+         "input": {
+          "name": "кафе",
+          "action": "limit",
+          "category": "🍱 Кафе/Доставка"
+         }
+        }
+       ],
+       "cost_usd": 0.000125,
+       "in_tokens": 1000,
+       "out_tokens": 50
+      },
+      "chat_id": 770001,
+      "user_id": "agent-transcript-owner",
+      "state_id": 2,
+      "created_at": "<database time>",
+      "updated_at": "<database time>",
+      "last_part_at": "2026-11-18T09:00+00:00",
+      "first_part_at": "2026-11-18T09:00+00:00"
+     }
+    },
+    {
+     "table": "llm_call_log",
+     "added": {
+      "id": "<id>",
+      "ok": true,
+      "ts": "<database time>",
+      "label": "agent:brain",
+      "model": "claude-haiku-5-5",
+      "thinking": "off",
+      "cache_ttl": "5m",
+      "in_tokens": 1000,
+      "latency_ms": "<ms>",
+      "out_tokens": 50,
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0
+     }
+    }
+   ],
+   "replies": [
+    {
+     "method": "SendMessage",
+     "text": "<b>🍱 Кафе/Доставка</b>\nлимит 5 000₽ в месяц",
+     "parse_mode": "HTML",
+     "buttons": [
+      [
+       [
+        "↩️ Вернуть",
+        "ag:u:19856001"
+       ],
+       [
+        "✏️ Изменить",
+        "ag:e:19856001"
+       ]
+      ]
+     ]
+    }
+   ],
+   "reactions": [
+    "✍️"
+   ]
+  },
+  {
+   "step": "press: ↩️ Вернуть",
+   "model": [],
+   "rows": [
+    {
+     "table": "agent_writes",
+     "changed": 19948001,
+     "columns": {
+      "undone_at": [
+       null,
+       "<database time>"
+      ]
+     }
+    },
+    {
+     "table": "budget_lines",
+     "removed": {
+      "id": 19935001,
+      "name": "кафе",
+      "slug": "кафе",
+      "amount": 5000.0,
+      "manual": true,
+      "kind_id": 4,
+      "user_id": "agent-transcript-owner",
+      "category": "🍱 Кафе/Доставка",
+      "is_active": true,
+      "created_at": "<database time>",
+      "updated_at": "<database time>"
+     }
+    },
+    {
+     "table": "inbox_thoughts",
+     "changed": 19856001,
+     "columns": {
+      "state_id": [
+       2,
+       5
+      ],
+      "updated_at": [
+       "<database time>",
+       "<database time>"
+      ]
+     }
+    }
+   ],
+   "replies": [
+    {
+     "method": "EditMessageReplyMarkup",
+     "message_id": 5002
+    },
+    {
+     "method": "AnswerCallbackQuery",
+     "text": "↩️ Вернул"
+    }
+   ]
+  }
+ ]
+}
