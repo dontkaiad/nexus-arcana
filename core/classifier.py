@@ -890,6 +890,12 @@ def only_records(text: str) -> bool:
         and not any(r.search(t) for r in (_MEMORY_DELETE_RE, _DEACTIVATE_RE, _SHARE_RE))
 
 
+def about_memory(text: str) -> bool:
+    """«Забудь…», «неактуально»: a matter of Memory, with no sum in it."""
+    t = text or ""
+    return extract_price_inline(t) is None and any(r.search(t) for r in (_MEMORY_DELETE_RE, _DEACTIVATE_RE))
+
+
 def reads_task_by_code(text: str) -> bool:
     """«задача: X» with no date: `classify` takes it without a model."""
     m = _TASK_EXPLICIT_RE.match(text or "")

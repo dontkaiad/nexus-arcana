@@ -1399,6 +1399,11 @@ def _cats_category_moved(hint: str, user_id: str) -> bool:
     return (hint or "").lower().strip() == "коты" and bool(cats_gate.moved_category(user_id))
 
 
+async def find_for_change(hint: str, user_id: str) -> List[Memory]:
+    """The facts her words name, for a change or a removal: by words only, a near neighbour is never changed."""
+    return await _find_pages_by_hint(hint, use_semantic=False, user_id=user_id, confirmed_only=False) if user_id else []
+
+
 async def deactivate_memory(
     message: Message,
     hint: str,

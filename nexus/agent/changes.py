@@ -8,15 +8,17 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
-from core import deeds, mcp_lists
+from core import deeds, location, mcp_lists, memory, tz_change
 from core.date_extract import apply_daypart, parse_when
+from core.location import resolve_offset
 from core.record_card import record_card
 from core.repos.lists_repo import ListsRepo
+from core.repos.memory_repo import MemoryRepo
 from nexus.repos.pg_notes_repo import PgNotesRepo
 
 # what can be done to what; anything else is left to the old way
 ALLOWED = {"task": ("done", "move", "cancel", "rename", "tag"), "buy": ("done", "delete"), "have": ("delete",),
-           "note": ("tag", "delete")}
+           "note": ("tag", "delete"), "memory": ("forget", "fix"), "zone": ("set",)}
 YES, NO = "Да", "Оставить"
 OPTIONS_MAX = 4
 
@@ -52,7 +54,16 @@ def _fits(which: str, title: str) -> bool:
     return bool(stems) and all(re.search(rf"(?<![a-zа-я0-9]){re.escape(s)}", own) for s in stems)
 
 
-async def _records(user_id: str, what: str) -> List[Found]:
+def of_call(tool: str, args: Dict[str, Any]) -> Dict[str, Any]:
+    """The call of any tool that changes something, in one shape."""
+    if tool == "memory_change":
+        return {"what": "memory", "op": args.get("op"), "which": args.get("which"), "new_title": args.get("new_fact")}
+    return {"what": "zone", "op": "set"} if tool == "set_zone" else dict(args)
+
+
+async def _records(user_id: str, what: str, which: str = "") -> List[Found]:
+    if what == "memory":
+        return [Found(str(m.id), m.fact, m.fact) for m in await memory.find_for_change(which, user_id)]
     if what == "task":
         out = []
         for t in await deeds.open_tasks(user_id):
@@ -75,9 +86,11 @@ async def apply(ctx, args: Dict[str, Any]) -> Outcome:
     """The planned change: find, ask if unsure or if it cannot be taken back, else do."""
     what, op = str(args.get("what")), str(args.get("op"))
     which = str(args.get("which") or "").strip()
-    records = await _records(ctx.user_id, what)
-    hits = _find(records, which)
-    keep = {k: args[k] for k in ("what", "op", "when_words", "new_title", "category", "priority") if args.get(k)}
+    if what == "zone":
+        return await _zone(ctx)
+    records = await _records(ctx.user_id, what, which)
+    hits = records if what == "memory" else _find(records, which)          # Memory has its own search by words
+    keep = {k: args[k] for k in ("what", "op", "which", "when_words", "new_title", "category", "priority") if args.get(k)}
     if not hits:
         return Outcome(f"Не нашёл: {_esc(which)}. Ничего не менял.", failed=True)
     said = f"{ctx.text}\n{ctx.heard}".casefold().replace("ё", "е")
@@ -92,9 +105,12 @@ async def apply(ctx, args: Dict[str, Any]) -> Outcome:
 async def run(ctx, todo: Dict[str, Any], *, sure: bool = False) -> Outcome:
     """One change of one record, by its id. ``sure`` — she has said «да»."""
     what, op = todo["what"], todo["op"]
-    record = next((r for r in await _records(ctx.user_id, what) if r.id == str(todo["id"])), None)
+    found = await _records(ctx.user_id, what, str(todo.get("which") or ""))
+    record = next((r for r in found if r.id == str(todo["id"])), None)
     if record is None:
         return Outcome("Этой записи уже нет. Ничего не менял.", failed=True)
+    if what == "memory":
+        return await _memory(ctx, record, todo, sure)
     if op == "delete" and not sure:
         return Outcome(question=f"Удалить «{record.title}»?", choices={YES: {**todo, "sure": True}, NO: None})
     if what == "task":
@@ -118,9 +134,13 @@ def _not_done(record: Found) -> Outcome:
     return Outcome(f"Не получилось: {_esc(record.title)}", failed=True)
 
 
-async def _wrote(ctx, data: dict, title: str, verb: str, *tail: str) -> Outcome:
+async def _keep(ctx, data: dict, label: str) -> None:
     from nexus.agent import act
-    await act._wrote(ctx, "change", json.dumps(data, ensure_ascii=False), f"«{title}» — {verb}")
+    await act._wrote(ctx, "change", json.dumps(data, ensure_ascii=False), label)
+
+
+async def _wrote(ctx, data: dict, title: str, verb: str, *tail: str) -> Outcome:
+    await _keep(ctx, data, f"«{title}» — {verb}")
     return Outcome(record_card(title, verb, *tail))
 
 
@@ -136,6 +156,38 @@ async def _note(ctx, record: Found, todo: dict) -> Outcome:
     await repo.update_tags(record.id, [tag], ctx.user_id)
     return await _wrote(ctx, {"what": "note", "op": "tag", "id": record.id, "tags": record.extra.tags}, record.title,
                         "метка: " + tag)
+
+
+async def _memory(ctx, record: Found, todo: dict, sure: bool) -> Outcome:
+    """Forgetting marks the fact as not current: nothing is erased, and «Вернуть» makes it current again."""
+    if record.id.startswith("-"):                                        # a fact of the cat app: not changed from here
+        from core.cats_gate import CatsMoved
+        return Outcome(CatsMoved.say, failed=True)
+    data = {"what": "memory", "op": todo["op"], "id": record.id}
+    if todo["op"] == "forget":
+        if not sure:
+            return Outcome(question=f"Забыть «{record.title}»?", choices={YES: {**todo, "sure": True}, NO: None})
+        if not await MemoryRepo().set_active([record.id], False, user_id=ctx.user_id):
+            return _not_done(record)
+        return await _wrote(ctx, data, record.title, "забыл")
+    new = str(todo.get("new_title") or "").strip()
+    if not new or not await MemoryRepo().update_fields(record.id, fact=new, user_id=ctx.user_id):
+        return Outcome(f"Не понял, как исправить: {_esc(record.title)}. Ничего не менял.", failed=True)
+    return await _wrote(ctx, {**data, "fact": record.title}, new, "исправил")
+
+
+def new_zone(ctx) -> tuple:
+    """(offset, city) of her words, or (None, None): then the old way asks the model about the town."""
+    return resolve_offset(f"{ctx.text}\n{ctx.heard}")
+
+
+async def _zone(ctx) -> Outcome:
+    offset, city = new_zone(ctx)
+    before_city = await location.get_user_city(ctx.tg_id, ctx.user_id)
+    res = await tz_change.change_user_tz(ctx.tg_id, offset=offset, city=city, user_id=ctx.user_id)
+    await _keep(ctx, {"what": "zone", "op": "set", "id": "", "offset": res.old, "city": before_city},
+                f"пояс UTC{res.new:+d}")
+    return Outcome(record_card(city or f"UTC{res.new:+d}", tz_change.tz_change_reply(res)))
 
 
 def _when(ctx, todo: dict, task) -> str:
@@ -217,6 +269,13 @@ async def take_back(user_id: str, ref: str, *, tg_id: int = 0) -> bool:
     """«Вернуть» of one change. False: there was nothing to put back."""
     data = json.loads(ref)
     what, op, rid = data["what"], data["op"], data["id"]
+    if what == "zone":
+        await tz_change.change_user_tz(tg_id, offset=data["offset"], city=data.get("city") or None, user_id=user_id)
+        return True
+    if what == "memory" and op == "forget":
+        return bool(await MemoryRepo().set_active([rid], True, user_id=user_id))
+    if what == "memory":
+        return await MemoryRepo().update_fields(rid, fact=data["fact"], user_id=user_id)
     if what == "note":
         repo = PgNotesRepo()
         if op == "delete":
