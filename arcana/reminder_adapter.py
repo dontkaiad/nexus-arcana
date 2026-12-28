@@ -59,18 +59,20 @@ class ArcanaReminderAdapter(ReminderAdapter):
         import random
         from datetime import date, datetime, timedelta, timezone
 
-        from arcana.work_cycle import complete_recurring_work
+        from core import deeds
+        from core.deeds import works as work_actions
+        from core.user_manager import get_user_id
         shown = html.escape(title, quote=False)
-        work = await _repo().find_by_id(item_id)
-        if work and work.repeat and work.repeat != "Нет":
-            _, nxt = await complete_recurring_work(item_id, work, title, tz_offset=tz_offset, chat_id=chat_id,
-                                                   tg_id=tg_id)
+        res = await work_actions.done(item_id, user_id=(await get_user_id(tg_id)) or "", tg_id=tg_id, chat_id=chat_id,
+                                      tz_offset=tz_offset)
+        if res.outcome == deeds.CLOSED:
+            return f"🗑 {shown} — уже отменено"
+        if not res.ok and res.outcome != deeds.ALREADY:
+            raise RuntimeError("work not done")
+        if res.recurring:
             today = datetime.now(timezone(timedelta(hours=tz_offset))).date()
-            tail = f" Следующий раз: {day_words(date.fromisoformat(nxt[:10]), today)}." if nxt else ""
+            tail = f" Следующий раз: {day_words(date.fromisoformat(res.next_date), today)}." if res.next_date else ""
             return f"✅ {shown} — сделано.{tail}"
-        from arcana.work_cycle import finish_work
-        await finish_work(item_id)
-        arcana_reminder_flow.remove_jobs(item_id)
         return f"✅ {shown} — сделано. {random.choice(_PRAISE)}"
 
     async def snooze(self, item_id: str, title: str, wall: str, *, tg_id: int, chat_id: int,

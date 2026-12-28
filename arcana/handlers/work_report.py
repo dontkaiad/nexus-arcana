@@ -313,7 +313,7 @@ async def cb_work_report_cancel(call: CallbackQuery) -> None:
         await call.message.edit_reply_markup()
     except Exception:
         pass
-    from arcana.work_cycle import finish_work
-    await finish_work(work_id)
+    from core.deeds import works as work_actions
+    await work_actions.done(work_id, user_id=pending.get("user_id") or "", tg_id=uid, chat_id=call.message.chat.id)
     await call.answer("❌ Отчёт прерван")
     await call.message.answer(f"🔥 Работа выполнена (без отчёта)!\n🔮 {title}")

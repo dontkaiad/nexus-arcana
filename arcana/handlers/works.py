@@ -8,6 +8,8 @@ from aiogram.types import Message
 from core.claude_client import ask_claude
 from core.error_log import log_error
 from arcana.repos.works_repo import WorksRepo
+from core import deeds
+from core.deeds import works as work_actions
 
 logger = logging.getLogger("arcana.works")
 _repo = WorksRepo()
@@ -153,25 +155,11 @@ async def handle_work_done(message: Message, text: str, user_id: str = "") -> No
             await start_work_report(message, best, user_id)
             return
 
-        # Повторяющаяся Работа → следующий цикл, не закрываем (ADR-0023: repeat
-        # да, стрики нет). `best` из list_open уже несёт repeat/repeat_time.
-        if best.repeat and best.repeat != "Нет":
-            from core.shared_handlers import get_user_tz
-            from arcana.repos.pg_works_repo import PgWorksRepo
-            from arcana.handlers.work_reminder_kb import _handle_recurring_work_done
-            tz_offset = int(await get_user_tz(message.from_user.id))
-            full = await PgWorksRepo().find_by_id(best.id)
-            nxt = await _handle_recurring_work_done(
-                message, best.id, full or best, best.title, tz_offset,
-                tg_id=message.from_user.id,
-            )
-            tail = f"\n🔄 Повтор: {best.repeat.lower()} — следующий раз {nxt}" if nxt else ""
+        res = await work_actions.done(best.id, user_id=user_id, tg_id=message.from_user.id, chat_id=message.chat.id)
+        if res.recurring and res.ok:
+            tail = f"\n🔄 Повтор: {res.repeat.lower()} — следующий раз {res.next_date}" if res.next_date else ""
             await message.answer(f"🔥 Работа выполнена!\n🔮 {best.title}{tail}")
-            return
-
-        from arcana.work_cycle import finish_work
-        ok = await finish_work(best.id)
-        if ok:
+        elif res.ok or res.outcome == deeds.ALREADY:
             await message.answer(f"🔥 Работа выполнена!\n🔮 {best.title}")
         else:
             await message.answer("⚠️ Ошибка обновления в Notion.")

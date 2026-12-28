@@ -97,7 +97,10 @@ async def test_arcana_on_complete_work_marks_status_done():
     """Тап по «✅ Завершить работу» реально проставляет Done (был баг — не было вообще)."""
     q = _fake_query("list_complete_work_77")
 
-    with patch("arcana.repos.pg_works_repo.PgWorksRepo.find_by_id", AsyncMock(return_value=None)), \
+    from arcana.repos.works_repo import Work
+    work = Work(id="77", title="W", priority="Можно потом", deadline_str="", category_str="", has_client=False,
+                user_id="u2")
+    with patch("arcana.repos.pg_works_repo.PgWorksRepo.find_by_id", AsyncMock(return_value=work)), \
          patch("arcana.work_cycle.finish_work", AsyncMock(return_value=True)) as mock_done:
         await ar.on_complete_work(q, user_id="u2")
 

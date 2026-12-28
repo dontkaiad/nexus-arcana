@@ -168,16 +168,14 @@ async def test_button_passes_the_presser_not_the_bot():
 
 
 @pytest.mark.asyncio
-async def test_helper_takes_the_id_explicitly_and_ignores_message_author():
-    from arcana.handlers import work_reminder_kb as wk
-    msg = MagicMock()
-    msg.chat.id = 5
-    msg.from_user = SimpleNamespace(id=BOT_ID)
-    with patch.object(wk, "complete_recurring_work", AsyncMock(return_value=("shifted", "2026-12-18"))) as m:
-        await wk._handle_recurring_work_done(msg, "42", _work(), "t", 3, tg_id=TG)
-    assert m.await_args.kwargs["tg_id"] == TG
-    with pytest.raises(TypeError):                   # tg_id обязателен: молчаливого отката на message нет
-        await wk._handle_recurring_work_done(msg, "42", _work(), "t", 3)
+async def test_the_action_takes_the_id_explicitly():
+    from core.deeds import works as work_actions
+    with patch("arcana.repos.pg_works_repo.PgWorksRepo", return_value=FakeWorks(_work())), \
+         patch("arcana.work_cycle.complete_recurring_work", AsyncMock(return_value=("shifted", "2026-12-18"))) as m:
+        await work_actions.done("42", user_id="u1", tg_id=TG, tz_offset=3)
+        assert m.await_args.kwargs["tg_id"] == TG
+        with pytest.raises(TypeError):               # tg_id обязателен
+            await work_actions.done("42", user_id="u1", tz_offset=3)
 
 
 def test_message_as_actor_replaces_the_bot_with_the_presser():

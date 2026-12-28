@@ -95,7 +95,7 @@ async def test_work_relation_dispatch_and_close():
     from arcana.repos.pg_rituals_repo import PgRitualsRepo
 
     work = Work(id="9", title="W", priority="Можно потом",
-                deadline_str="", category_str="", has_client=True)
+                deadline_str="", category_str="", has_client=True, user_id="u")
 
     with patch.object(PgSessionsRepo, "set_work_id", AsyncMock(return_value=True)) as m_s, \
          patch.object(PgRitualsRepo, "set_work_id", AsyncMock(return_value=True)) as m_r, \
@@ -107,7 +107,7 @@ async def test_work_relation_dispatch_and_close():
         assert await wr.set_event_work_id("ritual", "r1", "9") is True
         m_r.assert_awaited_once_with("r1", "9")
 
-        assert await wr.close_work_as_done("9") is True
+        assert await wr.close_work_as_done("9", "u") is True
         m_close.assert_awaited_once_with("9")
 
 
@@ -120,8 +120,9 @@ async def test_link_practice_record_uses_existing_open_work():
     from arcana.repos.pg_sessions_repo import PgSessionsRepo
 
     work = Work(id="9", title="W", priority="Можно потом",
-                deadline_str="", category_str="", has_client=True)
+                deadline_str="", category_str="", has_client=True, user_id="u")
     with patch.object(PgWorksRepo, "find_active_for_client", AsyncMock(return_value=work)), \
+         patch.object(PgWorksRepo, "find_by_id", AsyncMock(return_value=work)), \
          patch.object(PgWorksRepo, "create", AsyncMock()) as m_create, \
          patch.object(PgSessionsRepo, "set_work_id", AsyncMock(return_value=True)) as m_set, \
          patch.object(PgWorksRepo, "mark_done", AsyncMock(return_value=True)) as m_close:
@@ -143,7 +144,7 @@ async def test_link_practice_record_creates_work_when_none():
     with patch.object(PgWorksRepo, "find_active_for_client", AsyncMock(return_value=None)), \
          patch.object(PgWorksRepo, "create", AsyncMock(return_value="42")) as m_create, \
          patch.object(PgWorksRepo, "find_by_id", AsyncMock(return_value=Work(
-             id="42", title="W", priority="Можно потом", deadline_str="", category_str="", has_client=True))), \
+             id="42", title="W", priority="Можно потом", deadline_str="", category_str="", has_client=True, user_id="u"))), \
          patch.object(PgRitualsRepo, "set_work_id", AsyncMock(return_value=True)) as m_set, \
          patch.object(PgWorksRepo, "mark_done", AsyncMock(return_value=True)) as m_close:
         wid, created = await wr.link_practice_record(

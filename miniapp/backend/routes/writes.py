@@ -20,6 +20,7 @@ from core import memory_secrets
 from core.atelier import appearance
 from core import categories
 from core import deeds
+from core.deeds import works as work_actions
 from core.date_extract import to_local_wall
 from core.props import _title, _select, _status, _number, _date, _relation
 from core.repos.finance_repo import FinanceRepo
@@ -1209,24 +1210,20 @@ async def arcana_work_done(
 ) -> dict[str, Any]:
     user_id = (await get_user_id(tg_id)) or ""
     await require_own("work", work_id, user_id)
-    w = await _works_pg_repo.find_by_id(work_id)
-    if not w:
-        raise HTTPException(status_code=404, detail="work not found")
-    if (w.repeat or "Нет") != "Нет":
-        # Повторяющаяся работа: «Готово» сдвигает серию, а не закрывает её (#375). ОДНА логика с ботом.
-        from arcana.work_cycle import complete_recurring_work
-        _, tz_offset = await today_user_tz(tg_id)
-        try:
-            outcome, nxt = await complete_recurring_work(
-                work_id, w, w.title, tz_offset=int(tz_offset), chat_id=tg_id, tg_id=tg_id)
-        except Exception as e:
-            logger.warning("complete_recurring_work failed for %s: %s", work_id, e)
-            raise HTTPException(status_code=500, detail="failed to update status")
-        return {"ok": True, "status": "open", "outcome": outcome, "next": nxt or None}
-    from arcana.work_cycle import finish_work
-    ok = await finish_work(work_id)
-    if not ok:
+    _, tz_offset = await today_user_tz(tg_id)
+    try:
+        res = await work_actions.done(work_id, user_id=user_id, tg_id=tg_id, tz_offset=int(tz_offset))
+    except Exception as e:
+        logger.warning("work done failed for %s: %s", work_id, type(e).__name__)
         raise HTTPException(status_code=500, detail="failed to update status")
+    if res.outcome == deeds.NOT_FOUND:
+        raise HTTPException(status_code=404, detail="work not found")
+    if res.outcome == deeds.CLOSED:
+        raise HTTPException(status_code=409, detail="work is cancelled")
+    if res.outcome == deeds.FAILED:
+        raise HTTPException(status_code=500, detail="failed to update status")
+    if res.recurring:
+        return {"ok": True, "status": "open", "outcome": res.outcome, "next": res.next_date or None}
     return {"ok": True, "status": "Done"}
 
 
