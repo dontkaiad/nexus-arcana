@@ -579,7 +579,10 @@ export function ListAddForm({ s, onSubmit, busy }) {
           ].filter(([names]) => names.length).map(([names, words]) => `${words}: ${names.join(", ")}`);
           // a wish that is not urgent is not shown in these lists, so the way back is here
           const takeBack = () => apiPost("/api/assistants/undo", { keys: undo })
-            .then(({ results }) => notify((results.find((r) => !r.done) || results[0]).message))
+            .then(({ results }) => {
+              const silent = results.find((r) => r.outcome === "unavailable");       // the Atelier did not answer: the way back stays
+              notify((silent || results.find((r) => !r.done) || results[0]).message, silent ? takeBack : null);
+            })
             .catch(() => notify("Не получилось вернуть, попробуй ещё раз", takeBack));
           if (said.length) notify(said.join(". "), undo.length ? takeBack : null, { label: "Вернуть", ms: 12000 });
         })}
