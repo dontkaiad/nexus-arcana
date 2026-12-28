@@ -71,3 +71,36 @@ async def test_found_by_words_theme_and_category_and_only_ones_own():
     theirs = (await door.grimoire_find(OTHER))[0]
     assert await door.grimoire_get(OWNER, theirs.id) is None and (await door.grimoire_get(OTHER, theirs.id)).title == "чужое"
     assert await door.grimoire_find("") == [] and await door.grimoire_get("", theirs.id) is None
+
+
+async def test_taken_back_once_and_only_by_the_owner():
+    door = arcana_gate.gateway()
+    done = await record()
+    assert await door.grimoire_undo(OTHER, done.write_id) == "not_found" and await door.grimoire_undo("", done.write_id) == "not_found"
+    assert await door.grimoire_undo(OWNER, done.write_id) == "undone"
+    assert await door.grimoire_find(OWNER) == []
+    assert await door.grimoire_undo(OWNER, done.write_id) == "already_undone"
+    again = await record()                                                   # it can be written anew
+    assert again.outcome == "recorded" and again.write_id != done.write_id
+
+
+@pytest.mark.parametrize("change, outcome", [("UPDATE grimoire_entries SET verified = true WHERE id = :i", "changed"),
+                                             ("UPDATE practice_writes SET created_at = now() - interval '8 days' WHERE row_id = :i", "expired")])
+async def test_an_edited_or_old_write_stays(change, outcome):
+    done = await record()
+    with get_engine().begin() as c:
+        c.execute(text(change), {"i": int(done.entry_id)})
+    assert await arcana_gate.gateway().grimoire_undo(OWNER, done.write_id) == outcome
+    assert len(await arcana_gate.gateway().grimoire_find(OWNER)) == 1
+
+
+async def test_the_button_under_the_reply_takes_it_back():
+    from unittest.mock import AsyncMock, MagicMock
+    from arcana.handlers import grimoire as bot
+    message = MagicMock(answer=AsyncMock())
+    assert await bot._save_entry(message, title="тест", category="📿 Заговор", themes=[], text="x", source="", user_id=OWNER)
+    button = message.answer.await_args.kwargs["reply_markup"].inline_keyboard[0][0]
+    query = MagicMock(data=button.callback_data, answer=AsyncMock(), message=MagicMock(edit_text=AsyncMock()))
+    await bot.cb_grimoire_undo(query, user_id=OWNER)
+    assert await arcana_gate.gateway().grimoire_find(OWNER) == []
+    query.message.edit_text.assert_awaited_once_with("↩️ Убрала из гримуара")

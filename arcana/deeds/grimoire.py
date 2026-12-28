@@ -1,4 +1,4 @@
-"""The grimoire: write an entry and find entries (ADR-0083)."""
+"""The grimoire: write an entry, find entries, take a write back (ADR-0083)."""
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -8,6 +8,7 @@ from arcana.repos.grimoire_repo import GrimoireEntry, GrimoireRepo
 
 _repo = GrimoireRepo()
 
+UNDO_DAYS = 7
 RECORDED, ALREADY, NO_OWNER, EMPTY, FAILED = "recorded", "already", "no_owner", "empty", "failed"
 
 
@@ -54,3 +55,10 @@ async def get(user_id: str, entry_id: str) -> Optional[GrimoireEntry]:
     if not user_id:
         return None
     return await _repo.find_by_id(entry_id, user_id)
+
+
+async def undo(user_id: str, write_id: int) -> str:
+    """'undone' · 'already_undone' · 'not_found' (also somebody else's) · 'expired' (older than a week) · 'changed'."""
+    if not user_id:
+        return "not_found"
+    return await _repo.undo(int(write_id), user_id, UNDO_DAYS)

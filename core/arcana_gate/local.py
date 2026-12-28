@@ -15,3 +15,6 @@ class LocalPractice:
 
     async def grimoire_get(self, user_id: str, entry_id: str) -> Any:
         return await grimoire.get(user_id, entry_id)
+
+    async def grimoire_undo(self, user_id: str, write_id: int) -> str:
+        return await grimoire.undo(user_id, write_id)

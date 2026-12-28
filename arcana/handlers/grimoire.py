@@ -364,8 +364,26 @@ async def _save_entry(message: Message, *, title: str, category: str, themes: li
     reply = f"{head}: {category} <b>{_html.escape(title)}</b>"
     if themes:
         reply += f" [{' · '.join(themes)}]"
-    await message.answer(reply, parse_mode="HTML")
+    back = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(
+        text="↩️ Вернуть", callback_data=f"grim_undo:{done.write_id}")]]) if done.write_id else None
+    await message.answer(reply, parse_mode="HTML", reply_markup=back)
     return True
+
+
+_UNDO_WORDS = {"undone": "↩️ Убрала из гримуара", "already_undone": "Уже убрала", "expired": "Срок отмены (7 дней) вышел",
+               "not_found": "Не нашла эту запись", "changed": "Запись с тех пор меняли, оставила как есть"}
+
+
+@router.callback_query(F.data.startswith("grim_undo:"))
+async def cb_grimoire_undo(query: CallbackQuery, user_id: str = "") -> None:
+    number = query.data.partition(":")[2]
+    outcome = await arcana_gate.gateway().grimoire_undo(user_id, int(number)) if number.isdigit() else "not_found"
+    await query.answer(_UNDO_WORDS[outcome], show_alert=outcome != "undone")
+    if outcome in ("undone", "already_undone"):
+        try:
+            await query.message.edit_text(_UNDO_WORDS["undone"])
+        except Exception:
+            pass
 
 
 async def handle_grimoire_add(message: Message, text: str, user_id: str = "") -> None:

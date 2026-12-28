@@ -73,6 +73,9 @@ class GrimoireRepo:
         """(entry id, journal id); journal id 0: the same entry was there already."""
         return await _pg_repo().record(**entry)
 
+    async def undo(self, write_id: int, user_id: str, days: int) -> str:
+        return await _pg_repo().undo(write_id, user_id, days)
+
     async def list_by_category(
         self, category: str, user_id: str = ""
     ) -> List[GrimoireEntry]:

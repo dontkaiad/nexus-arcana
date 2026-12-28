@@ -58,6 +58,8 @@ non-exhaustive:
 
 - **record** — the one write (`arcana/deeds/grimoire.record`, through `core/arcana_gate`; ADR-0083): needs an owner,
   does not write the same title and text twice, and journals the row in `practice_writes` in the same transaction.
+- **undo** — «↩️ Вернуть» under the bot's reply removes the entry it has just written: the owner only, within 7 days,
+  not an entry changed since (`practice_writes`).
 - **find** and **get** — the reads of the bot and the Mini App, through the same door (`arcana/deeds/grimoire`).
 - **add** — `add(title, category, themes, text, source, …)` inserts an entry with no journal (tests and imports).
 - **read** — `list_by_category(category)` (resolves the category code → id
@@ -70,7 +72,7 @@ non-exhaustive:
   title + text + themes joined (`arcana_grimoire.py`, over `list_all()`), not
   this repo method (#9).
 
-The repo exposes no update or delete method — within this contract a grimoire
+There is no update; the only delete is the undo of a recorded write. Otherwise an
 entry is append-and-read.
 
 ## Invariants
@@ -88,7 +90,7 @@ entry is append-and-read.
 ## Lifecycle / status model
 
 No status lifecycle. An entry is created (`add`) and read; `verified` may be
-set as a quality marker. There is no archive/delete path in the repo.
+set as a quality marker. The only delete is the undo of a recorded write.
 
 ## Callers
 
