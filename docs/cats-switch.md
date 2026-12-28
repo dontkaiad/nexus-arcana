@@ -6,15 +6,27 @@ Nexus. Files with records are private: mode 600, deleted at the end.
 
 ## Not before
 
-- [ ] Merged and deployed, both repositories, with every flag off.
+Closed:
+
+- [x] Both repositories merged and deployed, the flags at their defaults (off, `local`).
+- [x] The cat app's own health screens read and write its tables, behind `CATS_EDITING_ENABLED` (heylark_cats#50);
+      their «today» is the owner's, from Nexus (#745, heylark_cats#52).
+- [x] The sitter's question over cat facts is searched in the cat app, by meaning or by words (heylark_cats#53, to be
+      merged and deployed first).
+- [x] kai-mcp passes the cats domain of Memory through: checked by reading its code, not live (see «After»).
+
+Left to the owner:
+
+- [ ] heylark_cats#53 merged and its deploy green.
 - [ ] The dump of the cat app's database is encrypted, arrives on the owner's Mac and restores with the new tables
       (row counts compared).
-- [ ] The cat app's own health screens read and write its tables. Today they go through Nexus, which refuses them
-      after the switch.
-- [ ] Decided what replaces the sitter's question over cat facts (the app has no embedding model yet).
-- [ ] kai-mcp checked to pass the cats domain of Memory through.
 - [ ] On the owner's word: the module tokens (read, write) on both sides and the reminders token. `CATS_BACKEND` stays
-      `local`, `CATS_EDITING_ENABLED` and `CATS_SITTER_LOCAL` stay off.
+      `local`, both flags of the cat app stay off.
+- [ ] The key of the search by meaning: repository secret `VOYAGE_API_KEY` of heylark_cats, then «Re-run all jobs» of
+      its last deploy. It is a paid call, a few short texts per question. Without it the search goes by words.
+- [ ] The time zone came from Nexus (needs the reminders token; up to 10 minutes after a start):
+      `SELECT tz_offset, updated_at FROM cats.owner_state` in the cat app's database has one fresh row with the
+      owner's offset.
 
 ## The switch
 
@@ -30,18 +42,23 @@ Nexus. Files with records are private: mode 600, deleted at the end.
 | 8 | `nexus`: `python - reminders < scripts/cats_move.py`, then with `--apply`; then `check /tmp/cats.json`. | «no differences». | `reminders --undo --apply`, `local`. |
 | 9 | `cats`: `python -m cats_module sitter compare answer.json`. | «no differences». | As step 8. |
 | 10 | Again step 5 into a new file, then `cats`: `check` on it. Catches a write that got past `frozen`. | «no differences». | As step 8. |
-| 11 | `cats`: `CATS_SITTER_LOCAL=true`, `CATS_EDITING_ENABLED=true`, the reminders token; recreate. | The cat tab opens; the sitter view is as before. | Flags off, then as step 8. |
+| 11 | heylark_cats repository variables `CATS_SITTER_LOCAL=true`, `CATS_EDITING_ENABLED=true`; «Re-run all jobs» of its last deploy. Not by hand in `.env`: the next deploy rewrites it. | The cat tab opens; the sitter view is as before; a question about a cat is answered. | Variables off, re-run, then as step 8. |
 | 12 | `nexus`: `CATS_BACKEND=api`, recreate. | The bot answers about a cat; a weight sent to the bot appears in the app; one reminder per active course in «today». | «The way back». |
+
+## After step 12
+
+- [ ] kai-mcp, live, on one record the owner chooses: a read of the cats domain finds a known fact; a write of a new
+      fact appears in the app; its undo takes it away, and a second undo answers `already_undone`.
 
 ## The way back (after step 12)
 
-1. `nexus`: `CATS_BACKEND=frozen`; `cats`: `CATS_EDITING_ENABLED=false`. Dump both databases.
+1. `nexus`: `CATS_BACKEND=frozen`; `cats`: variable `CATS_EDITING_ENABLED=false`, re-run the deploy. Dump both databases.
 2. `cats`: `python -m cats_module back > back.sql`. It refuses while reminders wait to be sent: let them go first.
 3. Apply `back.sql` to the Nexus database with `psql`. It is one transaction and stops if it would delete more than
    10 % of a table; nothing changes then.
 4. `nexus`: `python - word-forms --apply < scripts/cats_move.py`.
 5. `nexus`: export again; `cats`: `check` on it. «no differences».
-6. `nexus`: `CATS_BACKEND=local`; `cats`: `CATS_SITTER_LOCAL=false`. Recreate both.
+6. `nexus`: `CATS_BACKEND=local`, recreate; `cats`: variable `CATS_SITTER_LOCAL=false`, re-run the deploy.
 7. `nexus`: `python - reminders < scripts/cats_move.py` and `check`: every course has its own task.
 
 ## Broken off
