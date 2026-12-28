@@ -58,8 +58,6 @@ async def apply(ctx, msg, calls: List[Dict[str, Any]]) -> Outcome:
     """One record per thought: with two sums each button keeps the name standing beside its sum."""
     text = ctx.heard if money.sums(ctx.heard) else ctx.text
     amounts = money.found(text)
-    if budget_lines.fixed_line(f"{ctx.text}\n{ctx.heard}"):
-        calls = [{**c, "action": "fixed_set"} if c.get("action") == "one_off" else c for c in calls]
     if calls[0].get("action") == "fixed_off":
         return await run(ctx, msg, _todo(ctx, calls[0]))
     if not amounts:
@@ -68,15 +66,36 @@ async def apply(ctx, msg, calls: List[Dict[str, Any]]) -> Outcome:
     if len(amounts) > 1:
         choices = {}
         for at, (value, _place) in enumerate(amounts[:3]):
-            one = _todo(ctx, money._call_of(named, text, amounts, at))
+            one = _as_fixed(_todo(ctx, money._call_of(named, text, amounts, at)), text, value)
             choices[f"{one['name'][:20]} {money.shown(value)}"] = {**one, "amount": value}
         return Outcome(question="Тут не одна сумма. Какую взять? Остальное пришли отдельно.",
                        choices={**choices, NO: None})
-    return await run(ctx, msg, {**_todo(ctx, money._call_of(named, text, amounts, 0)), "amount": amounts[0][0]})
+    one = _as_fixed(_todo(ctx, money._call_of(named, text, amounts, 0)), text, amounts[0][0])
+    return await run(ctx, msg, {**one, "amount": amounts[0][0]})
+
+
+def _as_fixed(todo: dict, text: str, amount: float) -> dict:
+    """A «one-off» for words about a fixed line is the fixed line, whatever the model picked."""
+    if todo["op"] == "one_off" and budget_lines.fixed_part(text, amount):
+        return {**todo, "op": "fixed_set"}
+    return todo
 
 
 def _stems(words: str) -> set:
-    return {strip_case_ending(w) for w in re.findall(r"[a-zа-яё]{3,}", words.casefold()) if w not in _FILLER}
+    return {strip_case_ending(w) for w in re.findall(r"[a-zа-яё]{2,}", words.casefold()) if w not in _FILLER}
+
+
+def _choices(lines, todo: dict) -> Dict[str, dict]:
+    """A button per line, told apart by its category when two look alike."""
+    out: Dict[str, dict] = {}
+    for ln in lines:
+        label = f"{ln.name[:24]} {money.shown(ln.amount)}"
+        if sum(f"{o.name[:24]} {money.shown(o.amount)}" == label for o in lines) > 1:
+            label = f"{ln.name[:16]} · {_cat_link(ln.category or 'без категории')[:12]} {money.shown(ln.amount)}"
+        while label in out:
+            label += " ·"
+        out[label] = {**todo, "slug": ln.slug}
+    return out
 
 
 async def _fixed(ctx, todo: Dict[str, Any]) -> Outcome:
@@ -86,16 +105,17 @@ async def _fixed(ctx, todo: Dict[str, Any]) -> Outcome:
     said = _stems(name)
     if todo.get("slug"):                                                    # a button under the question named it
         found = [ln for ln in have if ln.slug == todo["slug"]]
-    else:
-        found = [ln for ln in have if said and said <= _stems(f"{ln.name} {ln.category}")]
+    else:               # without a question only the line of exactly this name: «подписки» is not «интернет» in them
+        found = [ln for ln in have if said and said == _stems(ln.name)]
     line = found[0] if len(found) == 1 and not todo.get("new") else None
     if line is None and not todo.get("new"):
-        near = found or [ln for ln in have if todo.get("guess") and todo["guess"] in (ln.name, ln.category)]
+        near = found or [ln for ln in have if said and said <= _stems(f"{ln.name} {ln.category}")
+                         or todo.get("guess") and todo["guess"] in (ln.name, ln.category)]
         if op == "fixed_off" or near:                                       # nothing near: a new line, no question
             near = near or have
             if not near:
                 return Outcome(f"Постоянных расходов нет, убирать нечего: {_esc(name)}.", failed=True)
-            choices = {f"{ln.name[:24]} {money.shown(ln.amount)}": {**todo, "slug": ln.slug} for ln in near[:3]}
+            choices = _choices(near[:8], todo)
             if op == "fixed_set":
                 choices["Новая строка"] = {**todo, "new": True}
             return Outcome(question=f"Какая постоянная строка — «{name}»?", choices={**choices, NO: None})
@@ -108,8 +128,11 @@ async def _fixed(ctx, todo: Dict[str, Any]) -> Outcome:
         amount = float(todo["amount"])
         title = line.name if line else name or "постоянный расход"
         category = line.category if line else category_of(name) or todo.get("guess", "")
+        slug = line.slug if line else budget_lines.slug_for("fixed", title, category)
+        while not line and any(ln.slug == slug for ln in have):              # a new line never writes over another
+            slug += "_2"
         await budget_lines.save(ctx.user_id, "fixed", title, amount, category=category,
-                                manual=line.manual if line else False, slug=line.slug if line else None)
+                                manual=line.manual if line else False, slug=slug)
         was = f", было {money.shown(line.amount)}₽" if line else ""
         said_line = f"<b>{_esc(title)}</b>\nпостоянный расход {money.shown(amount)}₽ в месяц{was}"
         label = f"постоянный расход {title} — {money.shown(amount)}₽"

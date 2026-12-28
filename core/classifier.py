@@ -17,7 +17,7 @@ from core.error_log import log_error
 from core.lists_parser import extract_price_inline
 from core.verb_tense import has_must_word, has_past_form, verb_forms
 from core.repos.finance_repo import _repo as _fin_repo
-from core.budget_lines import fixed_line
+from core.budget_lines import fixed_line, fixed_part
 from core.config import ARCANA_KEYWORDS, EXPENSE_CATEGORIES
 from core.list_classifier import (
     _LIST_BUY_RE, _LIST_CHECK_RE, _SUBTASK_RE, _LIST_INV_ADD_RE,
@@ -1343,8 +1343,9 @@ async def process_item(data: Dict[str, Any], original_text: str, msg, clarify: d
     logger.info("process_item: type=%r data=%s", kind, memory_secrets.hide(data))
 
     # a fixed line of the budget is never written as one spending, whatever the model called it
-    if kind in ("expense", "one_time_expense", "unknown") and fixed_line(original_text):
-        kind, data = "memory_save", {"type": "memory_save", "text": original_text}
+    part = fixed_part(original_text, data.get("amount") or 0) if kind in ("expense", "one_time_expense") else ""
+    if part:                                             # only its own part: the other sums of the message stay
+        kind, data = "memory_save", {"type": "memory_save", "text": part}
 
     # EDIT RECORD
     if kind == "edit_record":

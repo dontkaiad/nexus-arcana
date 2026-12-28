@@ -6,7 +6,7 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 from core import classifier as clf
-from core.budget_lines import fixed_line
+from core.budget_lines import fixed_line, fixed_part
 from nexus.agent import live
 from tests.test_agent_brain import Model, use
 from tests.test_agent_hands import U, _sql, world  # noqa: F401 — the fixture
@@ -62,8 +62,53 @@ async def test_two_lines_of_one_name_are_asked_about(world, monkeypatch):
     Model(monkeypatch, [use("plan", action="fixed_off", name="связь")])
     await world.say("убери постоянный расход связь")
     assert len(_lines()) == 2 and "Какая постоянная строка" in world.texts()[-1]
-    await world.press(next(data for label, data in world.buttons().items() if label.startswith("связь")))
-    assert len(_lines()) == 1
+    mine = [label for label in world.buttons() if label.startswith("связь")]
+    assert len(mine) == 2 and len(set(mine)) == 2
+    await world.press(world.buttons()[next(x for x in mine if "жильё" in x)])
+    assert [c for (c,) in _sql("SELECT category FROM budget_lines WHERE user_id = :u AND is_active", u=U)] == ["💻 Подписки"]
+
+
+@pytest.mark.parametrize("name, have", [("подписки", "интернет"), ("интернет", "интернет на даче")])
+async def test_a_line_is_not_changed_by_its_category_or_a_part_of_its_name(world, monkeypatch, name, have):
+    from core import budget_lines
+    await budget_lines.save(U, "fixed", have, 500, category="💻 Подписки")
+    Model(monkeypatch, [use("plan", action="fixed_set", name=name, category="💻 Подписки")])
+    await world.say(f"постоянный расход {name} 300")
+    assert _lines() == [(have, 500.0)] and "Какая постоянная строка" in world.texts()[-1]
+    await world.press(world.buttons()["Новая строка"])
+    assert _lines() == [(have, 500.0), (name, 300.0)]
+
+
+async def test_a_new_line_of_a_taken_name_does_not_write_over(world, monkeypatch):
+    from core import budget_lines
+    for category in ("🏠 Жильё", "💻 Подписки"):
+        await budget_lines.save(U, "fixed", "связь", 300, category=category)
+    Model(monkeypatch, [use("plan", action="fixed_set", name="связь", category="💻 Подписки")])
+    await world.say("постоянный расход связь 900")
+    await world.press(world.buttons()["Новая строка"])
+    assert sorted(a for _, a in _lines()) == [300.0, 300.0, 900.0]
+
+
+@pytest.mark.parametrize("words", ["оплатила ежемесячный платёж за интернет 500", "внесла обязательный платёж 5000",
+                                   "отмени обязательную встречу", "расход 500 обязательно запиши"])
+def test_a_payment_made_and_other_words_are_no_fixed_line(words):
+    assert not fixed_line(words)
+
+
+def test_only_the_part_with_the_sum_is_the_line():
+    both = "такси 450 и постоянный расход облако 200"
+    assert fixed_part(both, 450) == "" and fixed_part(both, 200) == "постоянный расход облако 200"
+    assert fixed_part("кофе 300, убери постоянный расход интернет", 300) == ""
+    assert fixed_part("постоянный расход интернет, 500", 500) and fixed_part("расход интернет постоянный 1,5к", 1500)
+
+
+async def test_a_one_off_beside_a_line_stays_a_one_off(world, monkeypatch):
+    Model(monkeypatch, [use("plan", action="one_off", name="подарок", category="💳 Прочее"),
+                        use("plan", "t2", action="fixed_set", name="интернет", category="💻 Подписки")])
+    await world.say("разовый расход подарок 2000, постоянный расход интернет 500")
+    spent = _spent()
+    await world.press(next(data for label, data in world.buttons().items() if label.startswith("подарок")))
+    assert _lines() == [] and _spent() == spent + 1
 
 
 @pytest.mark.parametrize("kinds", ["money", "money,debts,changes,memory", "lists"])

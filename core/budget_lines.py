@@ -21,14 +21,51 @@ KINDS = ("income", "fixed", "one_time", "limit")
 MANUAL_TAG = "[ручной]"
 
 # «постоянный расход …», «убери обязательный платёж …»: a line of the plan that repeats every month, never one spending
+_ADJ = r"(?:постоянн|обязательн|ежемесячн)(?:ый|ая|ые|ых|ым|ого|ую|ой)(?![а-яё])"
+_NOUN = r"(?:расход|трат|плат[её]ж)[а-яё]*"
 _FIXED_LINE_RE = re.compile(
-    r"(?<![а-яё])(?:(?:постоянн|обязательн|ежемесячн)\w*\s+(?:расход|трат|плат[её]ж)\w*"
-    r"|(?:расход|плат[её]ж)\w*\s+(?:постоянн|обязательн|ежемесячн)\w*"
-    r"|(?:убери|измени|поменяй|удали|отмени)\w*\s+(?:постоянн|обязательн)\w*)", re.IGNORECASE)
+    rf"(?<![а-яё])(?:{_ADJ}\s+{_NOUN}|{_NOUN}(?:\s+[а-яё]+)?\s+{_ADJ}"
+    r"|(?:убери|измени|поменяй|удали)[а-яё]*\s+(?:постоянн|обязательн)[а-яё]*(?!\s*(?:встреч|задач|дел|напомин|созвон|визит)))",
+    re.IGNORECASE)
+# «оплатила ежемесячный платёж 500» is money already gone: an ordinary spending
+_PAID_RE = re.compile(r"(?<![а-яё])(?:оплатил|заплатил|внесл|вн[её]с|перев[её]л|отдал|списал)[а-яё]*", re.IGNORECASE)
+_CLAUSE_RE = re.compile(r"[;\n]+|,\s+|\.\s+|(?<![а-яё])и(?![а-яё])", re.IGNORECASE)
+_AMOUNT_RE = re.compile(r"(\d{1,3}(?:[ \u00a0]\d{3})+|\d+(?:[.,]\d+)?)\s*(тыс[а-я]*|[кk](?![а-яёa-z]))?", re.IGNORECASE)
+
+
+def _clauses(text: str) -> List[str]:
+    """The parts of a message; a part with no word of its own («…, 500») belongs to the one before it."""
+    out: List[str] = []
+    for part in _CLAUSE_RE.split(text or ""):
+        if out and not re.search(r"[а-яёa-z]{3,}", part, re.IGNORECASE):
+            out[-1] += " " + part
+        elif part.strip():
+            out.append(part.strip())
+    return out
+
+
+def _is_fixed(clause: str) -> bool:
+    return bool(_FIXED_LINE_RE.search(clause)) and not _PAID_RE.search(clause)
 
 
 def fixed_line(text: str) -> bool:
-    return bool(_FIXED_LINE_RE.search(text or ""))
+    """Whether some part of the message speaks of a fixed line."""
+    return any(_is_fixed(c) for c in _clauses(text))
+
+
+def _amounts(clause: str) -> List[float]:
+    return [float(re.sub(r"[ \u00a0]", "", number).replace(",", ".")) * (1000 if unit else 1)
+            for number, unit in _AMOUNT_RE.findall(clause)]
+
+
+def fixed_part(text: str, amount: float) -> str:
+    """The part of the message with this sum, when it speaks of a fixed line; «» otherwise. «такси 450 и постоянный расход
+    облако 200»: the taxi is a spending, the cloud is not."""
+    parts = _clauses(text)
+    mine = [c for c in parts if any(abs(v - float(amount or 0)) < 0.005 for v in _amounts(c))]
+    if not mine and len(parts) == 1:
+        mine = parts
+    return next((c for c in mine if _is_fixed(c)), "")
 
 
 def slug_for(kind: str, name: str, category: str = "") -> str:
