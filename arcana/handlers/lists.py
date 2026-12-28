@@ -11,8 +11,6 @@ import re
 from aiogram import Router
 from aiogram.types import Message, CallbackQuery, InlineKeyboardMarkup, InlineKeyboardButton
 
-from arcana.handlers import practice_undo
-from core.arcana_gate import supplies as supplies_gate
 from core.list_view import build_list_text_and_buttons as _build_list_text_and_buttons
 from core.categories import label as category_label
 from core import deeds
@@ -555,6 +553,8 @@ def _back(write_ids: list):
 
 @router.callback_query(lambda c: c.data and c.data.startswith("supply_undo:"))
 async def cb_supply_undo(query: CallbackQuery, user_id: str = "") -> None:
+    from arcana.handlers import practice_undo
+    from core.arcana_gate import supplies as supplies_gate
     ids = query.data.split(":")[1:]
     ok = len(ids) == 2 and all(i.isdigit() for i in ids)
     outcome = await supplies_gate.undo(user_id, int(ids[0]), int(ids[1])) if ok else "not_found"
@@ -568,6 +568,7 @@ async def cb_supply_undo(query: CallbackQuery, user_id: str = "") -> None:
 
 
 async def handle_list_buy(msg: Message, data: dict, user_id: str = "") -> None:
+    from core.arcana_gate import supplies as supplies_gate
     text = data.get("text", msg.text or "")
 
     clean = re.sub(
@@ -829,6 +830,7 @@ async def on_subtask_cancel(query: CallbackQuery, user_id: str = "") -> None:
 
 
 async def handle_list_inv_add(msg: Message, data: dict, user_id: str = "") -> None:
+    from core.arcana_gate import supplies as supplies_gate
     text = data.get("text", msg.text or "")
     try:
         parsed = await _haiku_parse(text, _PARSE_INV_SYSTEM)

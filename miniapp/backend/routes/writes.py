@@ -16,7 +16,6 @@ from typing import Any, Optional
 from fastapi import APIRouter, Depends, Header, HTTPException
 from pydantic import BaseModel, Field
 
-from core.arcana_gate import supplies as supplies_gate
 from core import arcana_gate
 from core import memory_secrets
 from core.atelier import appearance
@@ -1741,6 +1740,7 @@ def _refused():
 
 
 async def _list_create(body: "ListCreateBody", tg_id: int) -> dict[str, Any]:
+    from core.arcana_gate import supplies as supplies_gate
     if body.type not in _LIST_TYPES:
         raise HTTPException(status_code=400, detail=f"type must be one of {sorted(_LIST_TYPES)}")
     user_id = (await get_user_id(tg_id)) or ""
