@@ -103,7 +103,8 @@ async def test_partial_pending_followup_text_merges_and_reparses():
     with patch.object(wp, "_parse_work_text",
                       AsyncMock(return_value=parsed_full)), \
          patch.object(wp, "get_user_tz", AsyncMock(return_value=3)), \
-         patch.object(wp, "client_find", AsyncMock(return_value=None)):
+         patch.object(wp, "client_find", AsyncMock(return_value=None)), \
+         patch("arcana.handlers.new_client.known_or_ask", AsyncMock(return_value="c-1")):
         handled = await wp.handle_work_clarification(msg)
 
     assert handled is True

@@ -2,10 +2,15 @@
 from __future__ import annotations
 
 import asyncio
-from typing import Any, Optional, Tuple
+import html
+import re
+from dataclasses import dataclass, field
+from difflib import SequenceMatcher
+from typing import Any, Dict, Optional, Tuple
 
 from arcana.repos import pg_practice_journal as journal
 from arcana.repos.clients_repo import Client, ClientsRepo
+from core.client_resolve import CLIENT_TYPE_PAID, is_valid_client_name
 
 _repo = ClientsRepo()
 
@@ -19,6 +24,78 @@ async def find(user_id: str, name: str) -> Optional[Client]:
 
 async def get(user_id: str, client_id: str) -> Optional[Client]:
     return await _repo.find_by_id(client_id, user_id=user_id) if user_id else None
+
+
+def _words(name: str) -> list:
+    return name.lower().replace("ё", "е").split()
+
+
+def _stem(word: str) -> str:
+    """«Пете» and «Петя» are one name: the Russian ending is cut off."""
+    return re.sub(r"[аеиоуыэюяйь]+$", "", word) if len(word) > 2 else word
+
+
+async def similar(user_id: str, name: str, limit: int = 2) -> list:
+    """Cards whose name is close to one that has no card: offered before a new card is made."""
+    want = _words(name or "")
+    if not user_id or not want:
+        return []
+    scored = []
+    for card in await _repo.list_all(user_id):
+        have = _words(card.name or "")
+        if not have or card.type_code == "self":
+            continue
+        score = SequenceMatcher(None, " ".join(want), " ".join(have)).ratio()
+        if _stem(want[0]) == _stem(have[0]):
+            score = max(score, 0.9)
+        if score >= 0.75:
+            scored.append((score, card))
+    return [card for _, card in sorted(scored, key=lambda x: -x[0])[:limit]]
+
+
+@dataclass
+class Draft:
+    outcome: str                                    # RECORDED here means «ready to create»; ALREADY: the card is there
+    fields: Dict[str, Any] = field(default_factory=dict)       # of `create`
+    client_id: str = ""                             # the card of the same name, when it is there
+    similar: list = field(default_factory=list)     # cards with a close name, offered before a new one
+
+
+async def draft(user_id: str, *, name: str, contact: str = "", request: str = "",
+                client_type: Optional[str] = None) -> Draft:
+    """A new card, checked and not written: it is made only after a confirmation (ADR-0083)."""
+    if not user_id:
+        return Draft(NO_OWNER)
+    name = " ".join((name or "").split())
+    if not is_valid_client_name(name):
+        return Draft(EMPTY)
+    fields = {"name": name, "contact": (contact or "").strip(), "request": (request or "").strip(),
+              "client_type": client_type or CLIENT_TYPE_PAID}
+    found = await _repo.find(name, user_id=user_id)         # matches a part of a name too
+    if found and found.name.lower() == name.lower():
+        return Draft(ALREADY, fields, found.id)
+    close = await similar(user_id, name)
+    if found and all(card.id != found.id for card in close):
+        close = [found, *close]
+    return Draft(RECORDED, fields, similar=close)
+
+
+async def preview(user_id: str, **wanted: Any) -> Tuple[Draft, str]:
+    """The draft and what is shown before the card is made; an empty text when there is nothing to show."""
+    drafted = await draft(user_id, **wanted)
+    if drafted.outcome == ALREADY:
+        return drafted, f"👥 Клиент <b>{html.escape(drafted.fields['name'])}</b> уже есть"
+    if drafted.outcome != RECORDED:
+        return drafted, ""
+    got = drafted.fields
+    lines = [f"👥 Новый клиент: <b>{html.escape(got['name'])}</b>", got["client_type"]]
+    if got["contact"]:
+        lines.append(f"📞 {html.escape(got['contact'])}")
+    if got["request"]:
+        lines.append(f"📝 {html.escape(got['request'])}")
+    if drafted.similar:
+        lines.append("Похожие уже есть: " + ", ".join(html.escape(card.name) for card in drafted.similar))
+    return drafted, "\n".join(lines)
 
 
 async def create(user_id: str, *, name: str, contact: str = "", request: str = "",

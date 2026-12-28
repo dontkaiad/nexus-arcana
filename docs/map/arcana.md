@@ -22,7 +22,7 @@ Writing: actions live in `arcana/deeds`, called through `core/arcana_gate` only 
 ## How to look
 
 - The agent of the bot: `look` place=arcana (a count only); `look_client` inside Nexus; a thought for it is `add_note` to=arcana.
-- Code: `arcana/map_piece.py:client_side`.
+- Code: `arcana/map_piece.py:client_side`; the agent of Arcana: `arcana/look.py` (read only, owner only, bounded).
 
 ```sql
 SELECT title, occurred_at FROM rituals WHERE user_id = :owner ORDER BY occurred_at DESC NULLS LAST LIMIT 20

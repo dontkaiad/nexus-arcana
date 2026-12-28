@@ -253,7 +253,8 @@ def test_sitter_toggles_are_wired_only_to_nexus_lists_screen():
     arcana = _block(_front("arcana", "Rituals.jsx"), "function ArArcanaPurchases")
     assert "<ListItemSheet" in arcana and "sitterMode" not in arcana                 # arcana_inventory: переключателей нет
     nx = _block(_front("nexus", "Lists.jsx"), "function NxLists")
-    assert "<ThingCard" in nx and "kind={tab}" in nx and "SitterPreview" in nx
+    assert "<ThingCard" in nx and "kind={tab}" in nx and "SitterPreview" not in nx
+    assert "<SitterPreview" in _front("cats", "CatsTab.jsx")                        # what the sitter sees: by the cats
     card = _block(_front("nexus", "ThingCard.jsx"), "function ThingCard")
     assert "kind === 'buy' ? flag('Показывать ситтеру'" in card and "'sitter', 'for_sitter'" in card and "'sitter-hidden', 'hidden'" in card
 

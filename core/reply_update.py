@@ -420,6 +420,9 @@ async def merge_task_when_updates(
     return out
 
 
+NEW_CLIENT = "_new_client"      # in `applied`: a named client with no card, to be asked about
+
+
 async def apply_updates(
     page_id: str,
     page_type: str,
@@ -680,18 +683,15 @@ async def _apply_session(
         client_name = str(cn).strip()
         # fail-closed: привязка клиента требует юзера (find_or_create в его БД).
         if client_name and user_id:
-            try:
-                from core.client_resolve import find_or_create_client
-                client_id, _ = await find_or_create_client(
-                    client_name, user_id=user_id,
-                )
-            except Exception as e:
-                logger.warning("find_or_create_client in reply failed: %s", e)
-                client_id = None
-            if client_id:
-                fields["client_id"] = client_id
+            from core.arcana_gate import clients as clients_gate
+            from core.client_resolve import is_valid_client_name
+            card = await clients_gate.find(user_id, client_name)
+            if card:
+                fields["client_id"] = card.id
                 fields["type_code"] = "client"
                 applied["Клиент"] = client_name
+            elif is_valid_client_name(client_name):
+                applied[NEW_CLIENT] = client_name      # the caller asks: no card is made here (ADR-0083)
             else:
                 applied["Клиент не найден"] = client_name
 

@@ -240,7 +240,7 @@ def _session_patches(fake_ask, self_spy, create_spy):
         patch("core.memory.get_memories_for_context", AsyncMock(return_value="")),
         patch("core.memory.extract_context_keywords", MagicMock(return_value=[])),
         patch("core.client_resolve.resolve_self_client", self_spy),
-        patch("core.client_resolve.resolve_or_create", create_spy),
+        patch("arcana.handlers.new_client.known_or_ask", create_spy),
         patch("core.client_resolve.is_valid_client_name", MagicMock(return_value=True)),
     ]
 
@@ -301,8 +301,8 @@ async def test_name_in_question_but_client_ya_still_self():
 
 
 @pytest.mark.asyncio
-async def test_named_client_routes_to_resolve_or_create():
-    """Явный заказчик (client_name задан) → resolve_or_create, не self."""
+async def test_named_client_is_looked_up_not_self():
+    """Явный заказчик (client_name задан) → поиск клиента (или вопрос), не self."""
     from arcana.handlers.sessions import handle_add_session
     import contextlib
     self_spy = AsyncMock(return_value="self-1")

@@ -4,7 +4,6 @@ from __future__ import annotations
 import asyncio
 import base64
 import html
-import json
 import logging
 import traceback as tb
 from datetime import datetime, timezone, timedelta
@@ -19,11 +18,15 @@ from aiogram.types import (
 )
 
 from core.claude_client import ask_claude, ask_claude_vision
-from core.config import config as _cfg
 from core.error_log import log_error
 from core.shared_handlers import get_user_tz
 from core.tg_send import send_long, split_text
 from core.arcana_gate import sessions as sessions_gate
+from core.arcana_gate.sessions import (                 # the reading of a message lives with the actions
+    AREA_DEFAULT, AREA_VALUES, DECK_MAP, PARSE_SESSION_SYSTEM, PAYMENT_SOURCE_MAP,
+    canon_card as _canon_card, canon_cards_str as _canon_cards_str, coerce_cards as _coerce_cards_str,
+    match_deck as _match_deck, normalize_area as _normalize_area, parse_json_safe as _parse_json_safe,
+)
 from arcana.handlers import practice_undo
 from arcana.repos.sessions_repo import (
     SessionsRepo, TripletEntry, PrevSessionSnippet, SessionSearchResult,
@@ -47,225 +50,12 @@ CATEGORY_CODE_DISPLAY = {
     "diag_ability": "✨ Диагностика способностей",
 }
 
-PAYMENT_SOURCE_MAP = {
-    "карта":     "💳 Карта",
-    "наличные":  "💵 Наличные",
-    "бартер":    "🔄 Бартер",
-}
-
-DECK_MAP = {
-    "уэйт":         "Уэйт",
-    "dark wood":    "Dark Wood",
-    "дарк вуд":     "Dark Wood",
-    "дарквуд":      "Dark Wood",
-    "ленорман":     "Ленорман",
-    "игральн":      "Игральные",
-    "deviant moon": "Deviant Moon",
-    "девиант мун":  "Deviant Moon",
-}
-
-AREA_VALUES = {"Отношения", "Финансы", "Работа", "Здоровье", "Род", "Общая ситуация"}
-AREA_DEFAULT = "Общая ситуация"
-
-
-def _match_deck(text: str) -> str:
-    """Нормализует название колоды: 'Уэйта'/'уэйту' → 'Уэйт' и т.п."""
-    if not text:
-        return ""
-    low = text.strip().lower()
-    for key, value in DECK_MAP.items():
-        if low.startswith(key) or key in low:
-            return value
-    return text.strip()
-
-
-def _normalize_area(text: str) -> str:
-    """Нормализует область к одному из AREA_VALUES. Дефолт — 'Общая ситуация'."""
-    if not text:
-        return AREA_DEFAULT
-    low = text.strip().lower()
-    for value in AREA_VALUES:
-        if low == value.lower() or value.lower() in low or low in value.lower():
-            return value
-    return AREA_DEFAULT
-
-
-def _now_iso(tz: timezone) -> str:
-    return datetime.now(tz).isoformat()
+def _now_iso(tz: timezone, at: Optional[datetime] = None) -> str:
+    """Now, or `at`: the moment a record that waited for an answer was said."""
+    return (at.astimezone(tz) if at else datetime.now(tz)).isoformat()
 
 
 # ────────────────────────── Промпты ────────────────────────────────────────
-
-PARSE_SESSION_SYSTEM = (
-    "Извлеки данные о сеансе таро. Ответь ТОЛЬКО JSON без markdown.\n\n"
-    "Распознавай ТРИ формата ввода:\n\n"
-    "═══ ФОРМАТ C — ОДИНОЧНЫЙ ТРИПЛЕТ (single) ═══\n"
-    "Одна строка/абзац, один вопрос:\n"
-    "  «устроюсь ли на работу — жрица суд шут дно король кубков»\n"
-    "Возврат:\n"
-    '{"client_name": "имя или null", "after_ritual": true/false, '
-    '"spread_type": "тип расклада", '
-    '"question": "конкретный вопрос", "cards": ["карта1","карта2","карта3"] или null, '
-    '"bottom_card": "карта или null", '
-    '"area": "Отношения|Финансы|Работа|Здоровье|Род|Общая ситуация", '
-    '"deck": "Уэйт|Dark Wood|Ленорман|Игральные|Deviant Moon или null", '
-    '"amount": число, "paid": число, '
-    '"payment_source": "карта|наличные|бартер или null", '
-    '"interpretation": "трактовка пользователя ДОСЛОВНО ИЛИ null"}\n\n'
-    "═══ ФОРМАТ A — нумерованная сессия ═══\n"
-    "  {Имя}:\n"
-    "  1) что думает — шут маг жрица дно король кубков\n"
-    "  2) что чувствует — туз кубков двойка кубков влюблённые дно императрица\n\n"
-    "═══ ФОРМАТ B — свободный, блоками ═══\n"
-    "Первая строка — короткое название темы/имя (1-3 слова, без карт). "
-    "Далее чередуются строки 'вопрос' / 'карты'. Пример:\n"
-    "  {имя}\n"
-    "  что ко мне чувствует\n"
-    "  король кубков туз мечей 9 пентаклей дно 2 мечей\n"
-    "  что думает обо мне\n"
-    "  7 мечей 8 жезлов колесо фортуны дно 2 жезлов\n\n"
-    "Эвристика B: если первая строка короткая без карт, далее чётное число строк, "
-    "и каждая «нечётная» строка явно похожа на вопрос (без множества карт), "
-    "а «чётная» содержит ≥3 карт или слово «дно» — это формат B.\n\n"
-    "Возврат для форматов A и B (одинаковый):\n"
-    '{"session_name": "название группы раскладов (см. правила ниже)", '
-    '"after_ritual": true/false, '
-    '"session_category": "Сфера жизни|Отношения|Работа|Финансы|Здоровье|Род|'
-    'Магические воздействия|Диагностика|Кельтский крест или null", '
-    '"client_name": "имя или null", '
-    '"subject_name": "имя ЧЕЛОВЕКА (не темы), о котором сессия, или null '
-    '(см. правило ниже)", '
-    '"deck": "Уэйт|...", "amount": число, "paid": число, "payment_source": "...", '
-    '"triplets": [{"question": "вопрос1", "cards": ["карта1","карта2","карта3"], '
-    '"bottom_card": "карта или null", "area": "Отношения|Финансы|Работа|Здоровье|'
-    'Род|Общая ситуация или null (см. правило ниже)", "spread_type": "Триплет", '
-    '"interpretation": "трактовка ЭТОГО триплета ДОСЛОВНО ИЛИ null"}, ...]}\n\n'
-    "═══ ПОЛЕ interpretation (КРИТИЧНО — авторская трактовка для CRM) ═══\n"
-    "Различай ДВА случая и НЕ путай:\n"
-    "1) ТОЛЬКО КАРТЫ — пользователь назвал имена карт + вопрос, БЕЗ пояснения "
-    "что карты значат. → interpretation = null.\n"
-    "   Примеры (interpretation=null):\n"
-    "   - «{имя}, что чувствует — король кубков туз мечей дно двойка»\n"
-    "   - «устроюсь ли на работу — жрица суд шут дно король кубков»\n"
-    "   - «{имя}, что думает — шут маг жрица»\n"
-    "2) КАРТЫ + ТРАКТОВКА — есть НАРРАТИВ поверх имён карт: что карта значит, "
-    "к чему ведёт, совет, вывод. → interpretation = этот текст ДОСЛОВНО (слова "
-    "пользователя; НЕ сочиняй, НЕ переписывай своими словами, только перенеси речь).\n"
-    "   Примеры (interpretation=<текст>):\n"
-    "   - «король кубков тёплый но закрыт, туз мечей режет иллюзии, дно двойка — "
-    "выбор не сделан» → interpretation: «король кубков тёплый но закрыт, туз мечей "
-    "режет иллюзии, дно двойка — выбор не сделан»\n"
-    "   - «жрица говорит жди, не лезь сейчас, суд — ответ придёт позже» → "
-    "interpretation: «жрица говорит жди, не лезь сейчас, суд — ответ придёт позже»\n"
-    "СТРОГО: НЕ клади в interpretation кусок вопроса, имя клиента, оплату или "
-    "болтовню/мету — ТОЛЬКО смысловую трактовку карт. Сомневаешься, трактовка это "
-    "или просто вопрос — ставь null. В мульти interpretation своя у КАЖДОГО триплета.\n\n"
-    "═══ ОПРЕДЕЛЕНИЕ client_name (ЧЕЙ это расклад) ═══\n"
-    "client_name = имя ЗАКАЗЧИКА расклада (для кого/по чьему заказу), а НЕ субъект "
-    "вопроса.\n"
-    "1) Пользователь про СЕБЯ — «клиент я», «себе», «на себя», «для себя», "
-    "«личный», «мне», «себе расклад», «мой расклад» → это ЛИЧНЫЙ расклад → "
-    "client_name = null (НЕ имя; код сам привяжет к self-клиенту).\n"
-    "2) Имя в ВОПРОСЕ — это субъект вопроса, НЕ клиент. «что чувствует {Имя}», "
-    "«будем ли вместе с {Имя}» — расклад ПРО отношения с {Имя}, но клиент — тот, "
-    "кто заказал. Если заказчик не назван ИЛИ сказано «я/себе» → client_name = "
-    "null, ДАЖЕ ЕСЛИ в вопросах фигурируют имена.\n"
-    "3) client_name заполняй ТОЛЬКО если явно назван заказчик/тот, для кого "
-    "расклад: «клиентка {Имя}», «расклад для {Имя}», «{Имя} заказала».\n"
-    "4) Имена в примерах ниже ({Имя}, {имя}) — ПЛЕЙСХОЛДЕРЫ формата. НЕ подставляй "
-    "их в вывод, когда клиент реально не назван.\n\n"
-    "ОПРЕДЕЛЕНИЕ session_name — 1-5 слов, отражает СУТЬ группы:\n"
-    "- если в тексте есть и имя клиента, и тема/практика → "
-    "'{Имя клиента} — {Тема}' "
-    "(пр.: 'клиентка {имя} расклад после приворота' → '{Имя} — приворот'; "
-    "'{имя} диагностика порчи' → '{Имя} — диагностика')\n"
-    "- если только тема без имени → '{Тема}' "
-    "(пр.: 'расклад на работу' → 'Работа'; 'отворот' → 'Отворот')\n"
-    "- если только имя без явной темы → '{Имя}' "
-    "(пр.: '{Имя}' → '{Имя}')\n"
-    "Темы/практики (триггеры): приворот, отворот, привязка, печать, "
-    "очищение, чистка, снятие, диагностика, родовая работа, защита.\n\n"
-    "ОПРЕДЕЛЕНИЕ subject_name — имя ЧЕЛОВЕКА, о котором вопрос (субъект "
-    "ситуации), в ИМЕНИТЕЛЬНОМ падеже. НЕ путай с client_name (кто заказал):\n"
-    "- 'что чувствует {Имя}', 'будем ли вместе с {Имя}', '{Имя} диагностика "
-    "порчи' → subject_name = '{Имя}' (приведи к именительному падежу: "
-    "'с {Именем}' → '{Имя}').\n"
-    "- если вопрос про самого пользователя ('моё здоровье', 'мои перспективы') "
-    "или тема без конкретного человека ('работа', 'финансы') → subject_name = null.\n"
-    "- если в тексте несколько разных имён (несколько субъектов) → "
-    "subject_name = null (не гадай, какое имя главное).\n\n"
-    "ОПРЕДЕЛЕНИЕ session_category — по НАЗВАНИЮ темы и контексту, не по числу пунктов.\n"
-    "СНАЧАЛА проверяй маркеры магии и диагностики (они приоритетнее):\n"
-    "- 'приворот' / 'отворот' / 'привязка' / 'печать' / 'как лег ритуал' / "
-    "'после ритуала' / 'после работы' (в смысле магической работы) "
-    "→ 'Магические воздействия'\n"
-    "- 'диагностика' / 'что на ней лежит' / 'есть ли порча' / 'сглаз' "
-    "→ 'Диагностика'\n"
-    "- 'род' / 'родовое' / 'родовая работа' → 'Род'\n"
-    "- 'кельтский крест' / '10 карт' → 'Кельтский крест'\n"
-    "ИНАЧЕ по теме:\n"
-    "- 'Работа' / 'Карьера' / 'Финансы' / 'Деньги' / 'Здоровье' "
-    "→ 'Сфера жизни'\n"
-    "- имя человека ({Имя}) без магических маркеров → 'Сфера жизни'\n"
-    "- если непонятно — null (код подставит дефолт).\n\n"
-    "ОБЯЗАТЕЛЬНО: question — конкретный вопрос клиента, короткий (3-7 слов), "
-    "с именами если есть. Примеры:\n"
-    "- 'что думает {Имя} обо мне' → 'Что думает {Имя}'\n"
-    "- 'будем ли вместе с {Имя}' → 'Будут ли отношения с {Имя}'\n"
-    "- 'триплет уэйт отношения' (без вопроса) → 'Отношения — общий расклад'\n"
-    "- 'что на работе ждёт' → 'Перспективы на работе'\n"
-    "- 'расклад по здоровью мамы' → 'Здоровье мамы'\n\n"
-    "КРИТИЧНО: area КАЖДОГО триплета определяется ПО ЕГО конкретному вопросу, "
-    "НЕ по общей теме сессии. Не ставь одинаковую area всем триплетам — "
-    "анализируй каждый вопрос отдельно:\n"
-    "- 'общее состояние', 'общий обзор', 'как лег ритуал', 'что вообще' "
-    "→ 'Общая ситуация' (это ЯВНЫЙ триггер, не дефолт-заглушка — ставь как есть)\n"
-    "- 'что чувствует', 'любит ли', 'отношения', 'совместность', "
-    "'официальный статус', 'сойдётся ли', 'тревожит в отношениях', "
-    "'планы по отношению к', 'страхи перед статусом', 'кто для него' "
-    "→ 'Отношения'\n"
-    "- 'секс', 'сексуальная жизнь', 'тело', 'здоровье', 'болезнь', "
-    "'самочувствие' → 'Здоровье'\n"
-    "- 'работа', 'карьера', 'устроится ли', 'увольнение', 'коллеги' "
-    "→ 'Работа'\n"
-    "- 'деньги', 'финансы', 'доход', 'долги', 'покупка' → 'Финансы'\n"
-    "- 'род', 'предки', 'родовое' → 'Род'\n"
-    "Слово/вопрос НЕ подходит НИ ПОД ОДИН из бакетов выше, ВКЛЮЧАЯ 'Общая "
-    "ситуация' (расплывчатые формулировки вроде 'диагностика', 'что "
-    "происходит', 'как дела у', без указания сферы) → area = null. НЕ "
-    "натягивай такой вопрос на 'Общая ситуация' силой — это отдельный триггер "
-    "для СВОИХ формулировок ('общее состояние' и т.п.), а не catch-all для "
-    "всего непонятного. null здесь — честный сигнал неуверенности, код сам "
-    "решит, чем его дополнить (историей темы или дефолтом).\n"
-    "Карты в cards — массив строк (можно с числовыми именами '9 пентаклей', "
-    "'2 мечей' — код их сам нормализует).\n"
-    "ЗАПРЕЩЕНО ВЫДУМЫВАТЬ КАРТУ. Заноси в cards только то, что ОДНОЗНАЧНО узнал "
-    "как реальную карту таро. Если слово неразборчиво/искажено (мисхёрд голоса) "
-    "или не похоже однозначно на реальную карту — ты ОБЯЗАН вернуть его ДОСЛОВНО "
-    "как в тексте (или null). НЕ подменяй знакомой картой, НЕ угадывай ранг и "
-    "масть, НЕ «исправляй» к ближайшей. Тихая подмена чужой картой = испорченная "
-    "трактовка; дословный мусор в карточке (код залогирует card_not_in_ref) "
-    "пользователь увидит и поправит сам.\n"
-    "  Примеры:\n"
-    "  - «...король кубков, крыльева мячей, шут...» → cards: "
-    "[\"король кубков\", \"крыльева мячей\", \"шут\"] "
-    "(«крыльева мячей» искажено — перенеси ДОСЛОВНЫЙ фрагмент как в тексте)\n"
-    "  - «...королева мечей, шут, маг...» → cards: "
-    "[\"королева мечей\", \"шут\", \"маг\"] (узнаваемо — как есть)\n"
-    "Колода (deck): канонические названия БЕЗ склонений — "
-    "'Уэйт' (не 'Уэйта'/'Уэйту'), 'Dark Wood', 'Ленорман', 'Игральные', 'Deviant Moon'.\n"
-    "Если в тексте есть упоминание 'дно', 'дно колоды', 'bottom' — "
-    "выдели эту карту отдельно в поле bottom_card. Это НЕ позиция расклада, "
-    "а фоновая карта, её нельзя включать в cards.\n\n"
-    "═══ ПОЛЕ after_ritual (связь с ритуалом, #84) ═══\n"
-    "Верни after_ritual: true, если расклад — ПРОСМОТР до/после магической "
-    "работы: 'после ритуала', 'как лёг ритуал', 'спустя N дней после "
-    "приворота/работы', 'заключительный просмотр', 'проверка ритуала', "
-    "'перед ритуалом', 'диагностика перед работой'. Иначе after_ritual: "
-    "false. Это поле — в КОРНЕ JSON (и для формата C, и для A/B), рядом с "
-    "client_name."
-)
-
 
 class SessionParseError(Exception):
     """Бросается когда ни один формат расклада не распознался."""
@@ -540,46 +330,6 @@ async def _reclassify_area_with_subject_hint(question: str, subject_id: int, use
     return _normalize_area(data.get("area") or "")
 
 
-def _coerce_cards_str(value) -> str:
-    """Sonnet может вернуть cards как list или str — приводим к comma-string."""
-    if value is None:
-        return ""
-    if isinstance(value, list):
-        return ", ".join(str(x).strip() for x in value if str(x).strip())
-    return str(value).strip()
-
-
-def _canon_cards_str(cards_str: str, deck: str) -> str:
-    """RU-ввод карт → каноническая EN-строка через реестр deck_cards.json.
-    Невнятные имена остаются как есть."""
-    if not cards_str:
-        return ""
-    try:
-        from miniapp.backend.tarot import resolve_deck_id, find_card
-        deck_id = resolve_deck_id(deck or "Уэйт")
-        out: List[str] = []
-        for raw in cards_str.split(","):
-            raw = raw.strip()
-            if not raw:
-                continue
-            c = find_card(deck_id, raw)
-            out.append(c["en"] if c and c.get("en") else raw)
-        return ", ".join(out)
-    except Exception:
-        return cards_str
-
-
-def _canon_card(card: str, deck: str) -> str:
-    if not card:
-        return ""
-    try:
-        from miniapp.backend.tarot import resolve_deck_id, find_card
-        c = find_card(resolve_deck_id(deck or "Уэйт"), card.strip())
-        return (c and c.get("en")) or card.strip()
-    except Exception:
-        return card.strip()
-
-
 def _cards_to_ru(cards_str: str, deck: str) -> str:
     """Канон-строка карт (в PG хранится EN) → RU-имена для показа в трактовке.
 
@@ -613,17 +363,17 @@ def _canon_card_ru(card: str, deck: str) -> str:
         return card.strip()
 
 
-async def _upload_spread_photo(message: Message) -> str:
+async def _upload_spread_photo(message: Message, file_id: Optional[str] = None) -> str:
     """Если к сообщению расклада приложено фото — грузим его в Cloudinary
     (folder arcana-sessions) и возвращаем secure_url. Иначе ''.
 
     Это путь «текст + фото расклада»: карты введены текстом, фото идёт как
     приложение и раньше тихо терялось (в Cloudinary не уезжало) — #161."""
-    if not getattr(message, "photo", None):
+    if not file_id and not getattr(message, "photo", None):
         return ""
     try:
         from core.cloudinary_client import cloudinary_upload
-        file = await message.bot.get_file(message.photo[-1].file_id)
+        file = await message.bot.get_file(file_id or message.photo[-1].file_id)
         bio = await message.bot.download_file(file.file_path)
         return await cloudinary_upload(
             bio.read(), filename="spread.jpg", folder="arcana-sessions",
@@ -692,14 +442,6 @@ async def _polish_authored_interpretation(
         max_tokens=2000,
         temperature=0.5,
     )
-
-
-def _parse_json_safe(raw: str) -> Optional[dict]:
-    try:
-        clean = raw.strip().removeprefix("```json").removeprefix("```").removesuffix("```").strip()
-        return json.loads(clean)
-    except Exception:
-        return None
 
 
 async def _parse_card_edit(
@@ -919,6 +661,7 @@ async def _save_and_post_triplet(
     category_id: Optional[int] = None,
     category_label: str = "",
     link_ritual: bool = False,
+    at: Optional[datetime] = None,
 ) -> Optional[str]:
     """Унифицированный путь: канон → Sonnet-трактовка уже готова → Haiku-саммари
     → запись в Notion → пост в чат с кнопками [Поправить/Удалить] (+оплата
@@ -947,7 +690,7 @@ async def _save_and_post_triplet(
     is_personal = not client_name
 
     saved = await sessions_gate.save(
-        date=_now_iso(tz),
+        date=_now_iso(tz, at),
         title=question,
         question=question,
         cards=cards_en,
@@ -978,7 +721,7 @@ async def _save_and_post_triplet(
     if authored:
         await _rag_index_safe(
             page_id, cards=cards_text, question=question, interpretation=interpretation,
-            client_id=client_id, session_name=session_name, occurred_at=_now_iso(tz)[:10],
+            client_id=client_id, session_name=session_name, occurred_at=_now_iso(tz, at)[:10],
         )
 
     # Привязка к Работе (категория 🃏 Расклад): открытая → закрыть, нет →
@@ -1002,21 +745,10 @@ async def _save_and_post_triplet(
 
     # Сообщение в чат: вопрос + карты + дно + трактовка (telegram-safe).
     interp_tg = html_to_telegram(interpretation)
-    cards_line = ", ".join(c.strip() for c in cards_text.split(",") if c.strip())
-    head_lines = [f"<b>{html.escape(question or 'Расклад')}</b>"]
-    _cat_deck = (
-        f"🃏 {html.escape(category_label)} · {html.escape(deck or 'Уэйт')}"
-        if category_label else
-        f"🃏 {html.escape(deck or 'Уэйт')}"
+    head_lines = sessions_gate.reading_card(
+        question=question, deck=deck, client_name=client_name, cards_text=cards_text,
+        bottom_card=bottom_card, category_label=category_label,
     )
-    head_lines.append(_cat_deck)
-    head_lines.append(
-        f"👤 {html.escape(client_name)}" if client_name else "🔮 Личный"
-    )
-    if cards_line:
-        head_lines.append(f"📍 {html.escape(cards_line)}")
-    if bottom_card:
-        head_lines.append(f"🂠 {html.escape(bottom_card)}")
     if is_personal and self_client_missing:
         head_lines.append(
             "\n💡 Заведи себя как клиента чтобы группировать личные расклады"
@@ -1096,100 +828,15 @@ async def handle_add_session(
         # #85: словарь кодовых слов из Памяти (🎭 Фигуранты) — чтобы Haiku
         # понимала «состояние корабля» как субъект-фигуранта, а не метафору.
         # Пусто, если у юзера нет записей-фигурантов → парсер как раньше.
-        from core.memory import get_figurant_facts, figurant_prompt_block
+        from core.memory import get_figurant_facts
         figurant_facts = await get_figurant_facts(user_id)
-        raw = await ask_claude(
-            text, system=PARSE_SESSION_SYSTEM + figurant_prompt_block(figurant_facts),
-            max_tokens=4000, temperature=0, role="parse",
+        data = await sessions_gate.parse_reading(
+            text, figurant_facts=figurant_facts, ground_ref=ground_ref, ask_claude=ask_claude,
         )
-        data = _parse_json_safe(raw)
         if data is None:
             await log_error(text, "parse_error", bot_label="🌒 Arcana", error_code="–")
             await message.answer(PARSE_HELP_TEXT, parse_mode="HTML")
             return
-
-        # 1a. Граундинг карт в транскрипт. Парсер мог подменить искажённое слово
-        # валидной-но-ЧУЖОЙ картой («крыльева мячей» → «Король Жезлов»): промпт-
-        # правило Haiku игнорит, проверка по 78 картам не ловит (чужая карта тоже
-        # валидна). Сверяем каждую карту с тем, что РЕАЛЬНО в транскрипте;
-        # негрундящиеся → дословный фрагмент → дальше нормализатор смапит алиасами
-        # («крыльева мячей» → «Королева Мечей»). ДО split single/multi и resolve-
-        # диалога → покрывает оба флоу одним вызовом, grounded data едет в pending.
-        from miniapp.backend.tarot import resolve_deck_id, find_card
-        _gr_deck = resolve_deck_id(data.get("deck") or "Уэйт")
-
-        def _flat_cards(d: dict) -> List[str]:
-            out = list(d.get("cards") or [])
-            if d.get("bottom_card"):
-                out.append(d["bottom_card"])
-            for it in (d.get("triplets") or d.get("items") or []):
-                if isinstance(it, dict):
-                    out += list(it.get("cards") or [])
-                    if it.get("bottom_card"):
-                        out.append(it["bottom_card"])
-            return out
-
-        # Референс карт — СЫРОЙ Whisper-транскрипт (ground_ref, ДО спелла), если
-        # проброшен (голос). Спелл недетерминированно переписывает мисхёрд
-        # «крыльево мячей» → «король жезлов» ЕЩЁ ДО парсера → источник истины по
-        # картам только сырой транскрипт. Текст без голоса: ground_ref пуст →
-        # берём сам text (юзер пишет осознанно).
-        _gr_ref = ground_ref or text
-        _gr_before = _flat_cards(data)
-
-        # ── Развилка по колоде ───────────────────────────────────────────────
-        # Уэйт (rider-waite): жёсткий ДЕТЕРМИНИРОВАННЫЙ разбор карт из сырого
-        # транскрипта (РАНГ+МАСТЬ / имя старшего → одна из 78 canonical EN), без
-        # grounding-угадайки SequenceMatcher и без зависимости от спелла; выход —
-        # английский («Queen of Swords»). Авторские колоды (Dark Wood, Deviant
-        # Moon, Ленорман, игральные) — ПРЕЖНИЙ путь (grounding + canon RU): их у
-        # find_card нет в реестре, свои нестандартные имена → не трогаем.
-        if _gr_deck == "rider-waite":
-            from core.waite_cards import normalize_waite_cards_in_data
-            await normalize_waite_cards_in_data(data, _gr_ref)
-        else:
-            from core.card_grounding import ground_cards_in_data
-            # resolver → каноничное имя карты или None: нужно не только «резолвится
-            # ли», но и КАКАЯ карта — near-miss отличает подмену (другая карта) от
-            # опечатки мисхёрда той же карты (см. card_grounding._names_other_card).
-            ground_cards_in_data(
-                data, _gr_ref,
-                resolver=lambda s: (find_card(_gr_deck, s) or {}).get("ru") or None,
-            )
-
-            # Канонизация имён карт в правильную RU-форму ПОСЛЕ грунинга. Иначе
-            # заголовок показывал сырой вывод парсера/мисхёрд. Нераспознанные
-            # (find_card=None) остаются дословно — для Поправить.
-            def _canon_ru(card):
-                if not isinstance(card, str) or not card.strip():
-                    return card
-                c = find_card(_gr_deck, card)
-                return (c.get("ru") or card) if c else card
-
-            if isinstance(data.get("cards"), list):
-                data["cards"] = [_canon_ru(c) for c in data["cards"]]
-            if data.get("bottom_card"):
-                data["bottom_card"] = _canon_ru(data["bottom_card"])
-            for it in (data.get("triplets") or data.get("items") or []):
-                if isinstance(it, dict):
-                    if isinstance(it.get("cards"), list):
-                        it["cards"] = [_canon_ru(c) for c in it["cards"]]
-                    if it.get("bottom_card"):
-                        it["bottom_card"] = _canon_ru(it["bottom_card"])
-
-        # Итог (разбор карт) → в ops-группу: видно на проде net-замену
-        # карт, не лазая в docker logs. Не бросает — диагностика вторична.
-        try:
-            _gr_diff = [
-                f"{b}→{a}" for b, a in zip(_gr_before, _flat_cards(data)) if b != a
-            ]
-            from core.bot_notify import notify_log_group
-            from core.ops_alert import format_event
-            _gr_msg = "карты: " + ("; ".join(_gr_diff) if _gr_diff else "без замен")
-            await notify_log_group(
-                format_event("arcana", "🔍", "grounding", html.escape(_gr_msg[:1500])), _cfg.log_thread_arcana)
-        except Exception as _e:
-            logger.warning("grounding ops-log failed: %s", _e)
 
         # 1b. Multi-question session → отдельная ветка: сразу сохраняем N триплетов.
         # Принимаем оба ключа: новый "triplets" и legacy "items".
@@ -1201,17 +848,32 @@ async def handle_add_session(
             )
             return
 
+        deck = _match_deck(data.get("deck") or "") or "Уэйт"
+        cards_text = _coerce_cards_str(data.get("cards"))
+        card_names: List[str] = [c.strip() for c in cards_text.split(",") if c.strip()]
+        bottom_card = (data.get("bottom_card") or "").strip()
+        # Если single-flow без карт — это знак, что Sonnet не смог распарсить.
+        if not card_names and not bottom_card and not data.get("triplets"):
+            raise SessionParseError("no cards parsed in single flow")
+        area = _normalize_area(data.get("area") or "")
+        question = data.get("question") or area
+
         client_name = data.get("client_name") or None
         client_id: Optional[str] = None
         self_client_missing = False
         if client_name:
-            from core.client_resolve import resolve_or_create, is_valid_client_name
+            from core.client_resolve import is_valid_client_name
             if not is_valid_client_name(client_name):
                 await message.answer("🤔 Не разобрала имя клиента — напиши ещё раз?")
                 return
-            client_id = await resolve_or_create(
-                message, client_name, user_id=user_id,
+            from arcana.handlers.new_client import known_or_ask
+            photo = getattr(message, "photo", None)
+            client_id = await known_or_ask(
+                message, client_name, user_id=user_id, kind="reading",
+                payload={"data": data, "tz_offset": tz_offset, "photo": photo[-1].file_id if photo else None},
             )
+            if not client_id:
+                return
         else:
             # Личный расклад → автоматически на self-клиента «Кай (личный)».
             from core.client_resolve import resolve_self_client
@@ -1230,150 +892,10 @@ async def handle_add_session(
                 else:
                     self_client_missing = True
 
-        deck = _match_deck(data.get("deck") or "") or "Уэйт"
-        cards_text = _coerce_cards_str(data.get("cards"))
-        card_names: List[str] = [c.strip() for c in cards_text.split(",") if c.strip()]
-        bottom_card = (data.get("bottom_card") or "").strip()
-        # Если single-flow без карт — это знак, что Sonnet не смог распарсить.
-        if not card_names and not bottom_card and not data.get("triplets"):
-            raise SessionParseError("no cards parsed in single flow")
-        area = _normalize_area(data.get("area") or "")
-        question = data.get("question") or area
-
-        # 2. Справочник — нужные карты + дно (если есть)
-        from arcana.tarot_loader import get_cards_context, missing_cards
-        ctx_cards = card_names + ([bottom_card] if bottom_card else [])
-        cards_context = get_cards_context(deck, ctx_cards)
-        # Карта расклада без значения в справочнике → трактовка деградирует
-        # (Sonnet отказывается), но исключения нет — логируем в мониторинг (#159).
-        missing = missing_cards(deck, ctx_cards)
-        if missing:
-            await log_error(
-                f"Колода {deck}: нет в справочнике — {', '.join(missing)}",
-                "card_not_in_ref", bot_label="🌒 Arcana", error_code="ref",
-                context=(message.text or "")[:200],
-            )
-
-        # 3. Память
-        # #561: a reading for a client gets the client's side only. A search of Memory would bring facts about the
-        # person (and about namesakes), so it runs only for the owner's own readings.
-        memory_context = ""
-        try:
-            from core.memory import get_memories_for_context, extract_context_keywords
-            from core.repos.pg_client_links import is_self_client
-            own = not client_name or (bool(client_id) and await asyncio.to_thread(is_self_client, user_id, client_id))
-            keywords = extract_context_keywords(data, client_name) if own else []
-            if keywords:
-                memory_context = await get_memories_for_context(user_id, keywords)
-        except Exception:
-            pass
-        # #85: словарь фигурантов — всегда в контекст Sonnet (записей мало,
-        # морфология кодовых слов не ловится ILIKE-поиском по keywords).
-        if figurant_facts:
-            fig_ctx = "Кодовые слова (фигуранты):\n" + "\n".join(
-                f"- {f}" for f in figurant_facts
-            )
-            memory_context = (fig_ctx + "\n\n" + memory_context).strip()
-
-        # #561: the client side of the linked card; the person's facts only for the owner herself
-        if client_id:
-            try:
-                from core.repos.pg_client_links import person_context
-                pctx = await asyncio.to_thread(person_context, user_id, client_id)
-                if pctx:
-                    memory_context = (memory_context + "\n\nО клиенте:\n" + pctx).strip()
-            except Exception:
-                pass
-
-        # 4. Предыдущие расклады клиента
-        prev_context = ""
-        if client_id:
-            try:
-                prev_snippets = await _repo.prev_for_client(client_id, user_id=user_id)
-                if prev_snippets:
-                    prev_context = _format_prev_sessions(prev_snippets)
-            except Exception:
-                pass
-
-        # 5. Трактовка: режим A (причесать авторскую из голоса) vs B (сгенерить).
-        authored = (data.get("interpretation") or "").strip()
-        interpretation = ""
-        if authored:
-            # Режим A — Кай надиктовала тезисы. Разворачиваем по значениям карт
-            # (cards_context — опора против выдумки); текст идёт в interpretation
-            # → дальше в саммари/RAG (учимся на голосе Кай).
-            interpretation = await _polish_authored_interpretation(
-                authored, cards_text, bottom_card, question, cards_context
-            )
-        elif card_names:
-            # Режим B — трактовки в голосе нет, генерим по картам (как раньше).
-            system = TAROT_SYSTEM
-            if cards_context:
-                system += f"\n\n--- СПРАВОЧНИК КАРТ ---\n{cards_context}"
-            if memory_context:
-                system += f"\n\n--- ПАМЯТЬ ---\n{memory_context}"
-            if prev_context:
-                system += f"\n\n--- ПРЕДЫДУЩИЕ РАСКЛАДЫ КЛИЕНТА ---\n{prev_context}"
-            # RAG-AB интеграция A: похожие прошлые трактовки ПО ВСЕМ клиентам
-            # (консистентность голоса). Аддитивно, graceful (#166).
-            system += await _rag_voice_block(cards_text, question)
-
-            user_prompt = (
-                f"Расклад: {data.get('spread_type') or ''}\n"
-                f"Вопрос: {question}\n"
-                f"Карты: {cards_text}"
-            )
-            if bottom_card:
-                user_prompt += f"\nДно колоды: {bottom_card}"
-            interpretation = await ask_claude(
-                user_prompt,
-                system=system,
-                role="narrative",
-                max_tokens=2000,
-                temperature=0.7,
-            )
-
-        # 6. Сохраняем + постим в чат с кнопками управления.
-        payment_source_raw = data.get("payment_source") or None
-        payment_source = (
-            PAYMENT_SOURCE_MAP.get((payment_source_raw or "").lower(), payment_source_raw)
-            if payment_source_raw else None
+        await _finish_reading(
+            message, data, tz, user_id, client_id, client_name,
+            self_client_missing=self_client_missing, figurant_facts=figurant_facts,
         )
-        amount = float(data.get("amount") or 0)
-        paid = float(data.get("paid") or 0)
-        category_id, category_label = await _resolve_category(
-            client_id,
-            data.get("spread_type") or data.get("session_category"),
-            user_id,
-        )
-        page_id = await _save_and_post_triplet(
-            message,
-            tz=tz,
-            user_id=user_id,
-            client_id=client_id,
-            client_name=client_name,
-            deck=deck,
-            question=question,
-            cards_text=cards_text,
-            bottom_card=bottom_card,
-            area=area,
-            interpretation=interpretation,
-            authored=bool(authored),
-            session_name=None,  # одиночный — без сессии
-            payment_source=payment_source,
-            amount=amount,
-            paid=paid,
-            self_client_missing=self_client_missing,
-            category_id=category_id,
-            category_label=category_label,
-            link_ritual=bool(data.get("after_ritual")),
-        )
-
-        # Фото расклада приложено к сообщению → в Cloudinary + на запись (#161).
-        if page_id:
-            photo_url = await _upload_spread_photo(message)
-            if photo_url:
-                await _repo.set_photo_url(page_id, photo_url, user_id)
 
     except SessionParseError as e:
         logger.warning("session parse error: %s", e)
@@ -1405,38 +927,162 @@ async def handle_add_session(
         await message.answer(f"❌ {suffix} · {notion_status}")
 
 
+async def _finish_reading(
+    message: Message, data: dict, tz: timezone, user_id: str,
+    client_id: Optional[str], client_name: Optional[str], *,
+    self_client_missing: bool = False, figurant_facts: Optional[List[str]] = None,
+    photo_id: Optional[str] = None,
+    at: Optional[datetime] = None,
+) -> bool:
+    """A parsed single reading with its client known: interpretation, the write, the photo. True when it is written."""
+    got = sessions_gate.reading_fields(data)
+    deck, cards_text, card_names = got["deck"], got["cards_text"], got["card_names"]
+    bottom_card, area, question = got["bottom_card"], got["area"], got["question"]
+
+    # 2. Справочник — нужные карты + дно (если есть)
+    from arcana.tarot_loader import get_cards_context, missing_cards
+    ctx_cards = card_names + ([bottom_card] if bottom_card else [])
+    cards_context = get_cards_context(deck, ctx_cards)
+    # Карта расклада без значения в справочнике → трактовка деградирует
+    # (Sonnet отказывается), но исключения нет — логируем в мониторинг (#159).
+    missing = missing_cards(deck, ctx_cards)
+    if missing:
+        await log_error(
+            f"Колода {deck}: нет в справочнике — {', '.join(missing)}",
+            "card_not_in_ref", bot_label="🌒 Arcana", error_code="ref",
+            context=(message.text or "")[:200],
+        )
+
+    # 3. Память
+    # #561: a reading for a client gets the client's side only. A search of Memory would bring facts about the
+    # person (and about namesakes), so it runs only for the owner's own readings.
+    memory_context = ""
+    try:
+        from core.memory import get_memories_for_context, extract_context_keywords
+        from core.repos.pg_client_links import is_self_client
+        own = not client_name or (bool(client_id) and await asyncio.to_thread(is_self_client, user_id, client_id))
+        keywords = extract_context_keywords(data, client_name) if own else []
+        if keywords:
+            memory_context = await get_memories_for_context(user_id, keywords)
+    except Exception:
+        pass
+    # #85: словарь фигурантов — всегда в контекст Sonnet (записей мало,
+    # морфология кодовых слов не ловится ILIKE-поиском по keywords).
+    if figurant_facts:
+        fig_ctx = "Кодовые слова (фигуранты):\n" + "\n".join(
+            f"- {f}" for f in figurant_facts
+        )
+        memory_context = (fig_ctx + "\n\n" + memory_context).strip()
+
+    # #561: the client side of the linked card; the person's facts only for the owner herself
+    if client_id:
+        try:
+            from core.repos.pg_client_links import person_context
+            pctx = await asyncio.to_thread(person_context, user_id, client_id)
+            if pctx:
+                memory_context = (memory_context + "\n\nО клиенте:\n" + pctx).strip()
+        except Exception:
+            pass
+
+    # 4. Предыдущие расклады клиента
+    prev_context = ""
+    if client_id:
+        try:
+            prev_snippets = await _repo.prev_for_client(client_id, user_id=user_id)
+            if prev_snippets:
+                prev_context = _format_prev_sessions(prev_snippets)
+        except Exception:
+            pass
+
+    # 5. Трактовка: режим A (причесать авторскую из голоса) vs B (сгенерить).
+    authored = (data.get("interpretation") or "").strip()
+    interpretation = ""
+    if authored:
+        # Режим A — Кай надиктовала тезисы. Разворачиваем по значениям карт
+        # (cards_context — опора против выдумки); текст идёт в interpretation
+        # → дальше в саммари/RAG (учимся на голосе Кай).
+        interpretation = await _polish_authored_interpretation(
+            authored, cards_text, bottom_card, question, cards_context
+        )
+    elif card_names:
+        # Режим B — трактовки в голосе нет, генерим по картам (как раньше).
+        system = TAROT_SYSTEM
+        if cards_context:
+            system += f"\n\n--- СПРАВОЧНИК КАРТ ---\n{cards_context}"
+        if memory_context:
+            system += f"\n\n--- ПАМЯТЬ ---\n{memory_context}"
+        if prev_context:
+            system += f"\n\n--- ПРЕДЫДУЩИЕ РАСКЛАДЫ КЛИЕНТА ---\n{prev_context}"
+        # RAG-AB интеграция A: похожие прошлые трактовки ПО ВСЕМ клиентам
+        # (консистентность голоса). Аддитивно, graceful (#166).
+        system += await _rag_voice_block(cards_text, question)
+
+        user_prompt = (
+            f"Расклад: {data.get('spread_type') or ''}\n"
+            f"Вопрос: {question}\n"
+            f"Карты: {cards_text}"
+        )
+        if bottom_card:
+            user_prompt += f"\nДно колоды: {bottom_card}"
+        interpretation = await ask_claude(
+            user_prompt,
+            system=system,
+            role="narrative",
+            max_tokens=2000,
+            temperature=0.7,
+        )
+
+    # 6. Сохраняем + постим в чат с кнопками управления.
+    payment_source, amount, paid = got["payment_source"], got["amount"], got["paid"]
+    category_id, category_label = await _resolve_category(
+        client_id,
+        data.get("spread_type") or data.get("session_category"),
+        user_id,
+    )
+    page_id = await _save_and_post_triplet(
+        message,
+        tz=tz,
+        user_id=user_id,
+        client_id=client_id,
+        client_name=client_name,
+        deck=deck,
+        question=question,
+        cards_text=cards_text,
+        bottom_card=bottom_card,
+        area=area,
+        interpretation=interpretation,
+        authored=bool(authored),
+        session_name=None,  # одиночный — без сессии
+        payment_source=payment_source,
+        amount=amount,
+        paid=paid,
+        self_client_missing=self_client_missing,
+        category_id=category_id,
+        category_label=category_label,
+        link_ritual=bool(data.get("after_ritual")),
+        at=at,
+    )
+
+    # Фото расклада приложено к сообщению → в Cloudinary + на запись (#161).
+    if page_id:
+        photo_url = await _upload_spread_photo(message, photo_id)
+        if photo_url:
+            await _repo.set_photo_url(page_id, photo_url, user_id)
+    return bool(page_id)
+
+
+async def resume_reading(message: Message, held: dict, user_id: str,
+                         client_id: str, client_name: Optional[str], *, at: datetime) -> bool:
+    """The reading that waited for «Завести клиента?»."""
+    from core.memory import get_figurant_facts
+    data = {**held["data"], "client_name": client_name}
+    return await _finish_reading(
+        message, data, timezone(timedelta(hours=float(held["tz_offset"]))), user_id, client_id, client_name,
+        figurant_facts=await get_figurant_facts(user_id), photo_id=held.get("photo"), at=at,
+    )
+
+
 # ────────────────────────── Multi-question (сессия) ───────────────────────
-
-def _resolve_dialog_kb(slug: str) -> InlineKeyboardMarkup:
-    """4 кнопки: новый платный / новый бесплатный / self / отмена."""
-    from core.utils import cancel_button
-    return InlineKeyboardMarkup(inline_keyboard=[
-        [
-            InlineKeyboardButton(
-                text="🤝 Новый клиент (Платный)",
-                callback_data=f"client_resolve_new_paid:{slug}",
-            ),
-        ],
-        [
-            InlineKeyboardButton(
-                text="🎁 Новый клиент (Бесплатный)",
-                callback_data=f"client_resolve_new_free:{slug}",
-            ),
-        ],
-        [
-            InlineKeyboardButton(
-                text="🌟 Это мне (self)",
-                callback_data=f"client_resolve_self:{slug}",
-            ),
-            cancel_button("❌ Отмена", f"client_resolve_cancel:{slug}"),
-        ],
-    ])
-
-
-def _short_resolve_slug() -> str:
-    import secrets
-    return secrets.token_hex(8)
-
 
 async def _handle_multi_session(
     message: Message,
@@ -1450,7 +1096,8 @@ async def _handle_multi_session(
     forced_client_name: Optional[str] = None,
     forced_is_personal: bool = False,
     figurant_facts: Optional[List[str]] = None,
-) -> None:
+    at: Optional[datetime] = None,
+) -> bool:
     """Парсер увидел структуру «Тема: 1) … 2) …» — сохраняем N триплетов
     в одной сессии без preview-флоу: каждый получает свою трактовку и саммари.
 
@@ -1468,8 +1115,8 @@ async def _handle_multi_session(
         from core.client_resolve import is_valid_client_name
         if not is_valid_client_name(parsed_client_name):
             await message.answer("🤔 Не разобрала имя клиента — напиши ещё раз?")
-            return
-    client_name = forced_client_name or parsed_client_name
+            return False
+    client_name = None if forced_is_personal else (forced_client_name or parsed_client_name)
 
     # Клиент / личный — если уже резолвлен через dialog, используем как есть.
     client_id: Optional[str] = forced_client_id
@@ -1488,21 +1135,10 @@ async def _handle_multi_session(
             client_name = c.name or client_name
         elif person and not is_self_marked((message.text or "") + " " + session_name):
             # Не нашли, но это про конкретного человека — спрашиваем Кай.
-            from arcana.pending_tarot import save_pending
-            slug = _short_resolve_slug()
-            await save_pending(tg_id, {
-                "type": "client_resolve_pending",
-                "slug": slug,
-                "data": data,
-                "tz_offset": tz_offset,
-                "user_id": user_id,
-            })
-            await message.answer(
-                f"«{html.escape(person)}» — это:",
-                parse_mode="HTML",
-                reply_markup=_resolve_dialog_kb(slug),
-            )
-            return
+            from arcana.handlers.new_client import ask
+            await ask(message, person, user_id=user_id, kind="reading_multi",
+                      payload={"data": data, "tz_offset": tz_offset})
+            return False
         else:
             # Тема без человека / есть self-маркер → self-сессия.
             from core.client_resolve import resolve_self_client
@@ -1657,7 +1293,7 @@ async def _handle_multi_session(
             interpretation = sanitize_interpretation(interpretation)
 
             saved = await sessions_gate.save(
-                date=_now_iso(tz),
+                date=_now_iso(tz, at),
                 title=question,
                 question=question,
                 cards=cards_en or cards_text,
@@ -1699,7 +1335,7 @@ async def _handle_multi_session(
                         "interpretation": interpretation,
                         "client_id": client_id,
                         "session_name": session_name or None,
-                        "occurred_at": _now_iso(tz)[:10],
+                        "occurred_at": _now_iso(tz, at)[:10],
                     })
 
                 # Триплет в чат: вопрос + карты + дно + трактовка (telegram-safe).
@@ -1759,9 +1395,9 @@ async def _handle_multi_session(
             await _repo.set_photo_url(first_page_id, photo_url, user_id)
 
     # Финальный общий вывод: Sonnet → plain text, кеш в session_cache.
-    if already_n and not saved_n:
+    if not saved_n and already_n == len(items):
         await message.answer("Эти расклады сегодня уже записаны, второй раз не пишу.")
-        return
+        return True
 
     session_summary_text = ""
     if saved_triplets and session_name:
@@ -1894,9 +1530,15 @@ async def _handle_multi_session(
             )
         except Exception as e:
             logger.warning("subject match prompt failed: %s", e)
+    return saved_n + already_n == len(items)      # short of it: a second press writes the rest, repeats are refused
 
 
 # ──────────────── subject_id: якорь темы через core.memory (#189) ──────────
+
+def _short_resolve_slug() -> str:
+    import secrets
+    return secrets.token_hex(8)
+
 
 def _subject_confirm_keyboard(slug: str) -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=[[
@@ -2107,134 +1749,19 @@ async def cb_triplet_remove(call: CallbackQuery) -> None:
     )
 
 
-# ───────── Client resolve dialog (multi-flow с неизвестным именем) ─────────
-
-async def _resume_multi_after_resolve(
-    call: CallbackQuery,
-    pending: dict,
-    *,
-    forced_client_id: Optional[str],
-    forced_client_name: Optional[str],
-    forced_is_personal: bool,
-) -> None:
-    """Достаём parsed data из pending и продолжаем _handle_multi_session
-    с уже резолвленым клиентом."""
-    from arcana.pending_tarot import delete_pending
-    data = pending.get("data") or {}
-    tz_offset = float(pending.get("tz_offset") or 3)
-    user_id = pending.get("user_id") or ""
-    tz = timezone(timedelta(hours=tz_offset))
-    items = data.get("triplets") or data.get("items") or []
-    await delete_pending(call.from_user.id)
-    try:
-        await call.message.edit_reply_markup(reply_markup=None)
-    except Exception:
-        pass
+async def resume_multi(message: Message, held: dict, user_id: str,
+                       client_id: str, client_name: Optional[str], *, at: datetime) -> bool:
+    """The session of several questions that waited for «Завести клиента?»."""
     from core.memory import get_figurant_facts
-    from core.utils import message_as_actor
-    await _handle_multi_session(
-        message_as_actor(call), data, items, tz, tz_offset, user_id,
-        forced_client_id=forced_client_id,
-        forced_client_name=forced_client_name,
-        forced_is_personal=forced_is_personal,
-        figurant_facts=await get_figurant_facts(user_id),
+    data = held["data"]
+    tz_offset = float(held["tz_offset"])
+    return await _handle_multi_session(
+        message, data, data.get("triplets") or data.get("items") or [],
+        timezone(timedelta(hours=tz_offset)), tz_offset, user_id,
+        forced_client_id=client_id, forced_client_name=client_name,
+        forced_is_personal=client_name is None,
+        figurant_facts=await get_figurant_facts(user_id), at=at,
     )
-
-
-async def _create_resolved_client(
-    user_id: str, name: str, client_type: str
-) -> Optional[tuple]:
-    from datetime import datetime as _dt, timezone as _tz
-    today = _dt.now(_tz.utc).strftime("%Y-%m-%d")
-    pid = await _client_repo.add(
-        name=name, date=today, user_id=user_id,
-        client_type=client_type,
-    )
-    return (pid, name) if pid else None
-
-
-@router.callback_query(F.data.startswith("client_resolve_new_paid:"))
-async def cb_client_resolve_new_paid(call: CallbackQuery) -> None:
-    await call.answer()
-    slug = call.data.split(":", 1)[1]
-    from arcana.pending_tarot import get_pending
-    pending = await get_pending(call.from_user.id) or {}
-    if pending.get("slug") != slug or pending.get("type") != "client_resolve_pending":
-        return
-    user_id = pending.get("user_id") or ""
-    name = (pending.get("data", {}).get("session_name") or "").strip()
-    if not name:
-        return
-    res = await _create_resolved_client(user_id, name, CLIENT_TYPE_PAID)
-    if not res:
-        await call.message.answer("⚠️ Не удалось создать клиента.")
-        return
-    cid, cname = res
-    await call.message.answer(
-        f"✅ Клиент «{html.escape(cname)}» создан · 🤝 Платный · обрабатываю сессию…",
-        parse_mode="HTML",
-    )
-    await _resume_multi_after_resolve(
-        call, pending,
-        forced_client_id=cid, forced_client_name=cname, forced_is_personal=False,
-    )
-
-
-@router.callback_query(F.data.startswith("client_resolve_new_free:"))
-async def cb_client_resolve_new_free(call: CallbackQuery) -> None:
-    await call.answer()
-    slug = call.data.split(":", 1)[1]
-    from arcana.pending_tarot import get_pending
-    pending = await get_pending(call.from_user.id) or {}
-    if pending.get("slug") != slug or pending.get("type") != "client_resolve_pending":
-        return
-    user_id = pending.get("user_id") or ""
-    name = (pending.get("data", {}).get("session_name") or "").strip()
-    if not name:
-        return
-    res = await _create_resolved_client(user_id, name, CLIENT_TYPE_FREE)
-    if not res:
-        await call.message.answer("⚠️ Не удалось создать клиента.")
-        return
-    cid, cname = res
-    await call.message.answer(
-        f"✅ Клиент «{html.escape(cname)}» создан · 🎁 Бесплатный · обрабатываю сессию…",
-        parse_mode="HTML",
-    )
-    await _resume_multi_after_resolve(
-        call, pending,
-        forced_client_id=cid, forced_client_name=cname, forced_is_personal=False,
-    )
-
-
-@router.callback_query(F.data.startswith("client_resolve_self:"))
-async def cb_client_resolve_self(call: CallbackQuery) -> None:
-    await call.answer()
-    slug = call.data.split(":", 1)[1]
-    from arcana.pending_tarot import get_pending
-    pending = await get_pending(call.from_user.id) or {}
-    if pending.get("slug") != slug or pending.get("type") != "client_resolve_pending":
-        return
-    user_id = pending.get("user_id") or ""
-    from core.client_resolve import resolve_self_client
-    cid = await resolve_self_client(user_id=user_id)
-    await call.message.answer("🌟 Личная сессия · обрабатываю…")
-    await _resume_multi_after_resolve(
-        call, pending,
-        forced_client_id=cid, forced_client_name=None, forced_is_personal=True,
-    )
-
-
-@router.callback_query(F.data.startswith("client_resolve_cancel:"))
-async def cb_client_resolve_cancel(call: CallbackQuery) -> None:
-    await call.answer()
-    from arcana.pending_tarot import delete_pending
-    await delete_pending(call.from_user.id)
-    try:
-        await call.message.edit_reply_markup(reply_markup=None)
-    except Exception:
-        pass
-    await call.message.answer("❌ Сессия отменена.")
 
 
 async def handle_triplet_correction(

@@ -175,6 +175,9 @@ class SessionsRepo:
     async def archive(self, page_id: str, user_id: str) -> bool:
         return await _pg_repo().archive(page_id, user_id)
 
+    async def set_props(self, session_id: str, user_id: str, **fields) -> bool:
+        return await _pg().set_props(session_id, user_id, **fields)
+
     async def set_photo_url(self, page_id: str, url: str, user_id: str) -> bool:
         return await _pg_repo().set_photo_url(page_id, url, user_id)
 

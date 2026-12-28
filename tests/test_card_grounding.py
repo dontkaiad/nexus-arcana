@@ -168,13 +168,13 @@ def test_negative_fewshot_removed_from_parse_prompt():
 
 
 def test_grounding_wired_after_parse():
-    """Source-guard: handle_add_session зовёт граундинг сразу после парсинга,
+    """Source-guard: граундинг идёт внутри разбора сразу после модели, а обработчик зовёт разбор
     ДО split single/multi (покрывает оба флоу)."""
-    src = (REPO / "arcana" / "handlers" / "sessions.py").read_text(encoding="utf-8")
-    i_parse = src.index("system=PARSE_SESSION_SYSTEM")
-    i_ground = src.index("ground_cards_in_data(")
-    i_multi = src.index("_handle_multi_session(")
-    assert i_parse < i_ground < i_multi, "граундинг должен быть после парса и до multi-split"
+    src = (REPO / "arcana" / "deeds" / "reading_parse.py").read_text(encoding="utf-8")
+    assert src.index("system=PARSE_SESSION_SYSTEM") < src.index("ground_cards_in_data("), "граундинг после парса"
+    handler = (REPO / "arcana" / "handlers" / "sessions.py").read_text(encoding="utf-8")
+    body = handler[handler.index("async def handle_add_session("):]
+    assert body.index("parse_reading(") < body.index("_handle_multi_session("), "разбор должен быть до multi-split"
     # резолвер колоды прокинут (возвращает имя карты/None для near-miss)
     assert "resolver=lambda s: (find_card(_gr_deck, s)" in src
 
@@ -333,8 +333,9 @@ def test_nearmiss_does_not_keep_gibberish_parser_card():
 def test_handle_add_session_grounds_against_ground_ref():
     """Source-guard: handle_add_session принимает ground_ref (сырой транскрипт) и
     грундит против него с фолбэком на text."""
-    src = (REPO / "arcana" / "handlers" / "sessions.py").read_text(encoding="utf-8")
-    assert 'ground_ref: str = ""' in src, "нет параметра ground_ref"
+    handler = (REPO / "arcana" / "handlers" / "sessions.py").read_text(encoding="utf-8")
+    assert 'ground_ref: str = ""' in handler and "ground_ref=ground_ref" in handler, "нет параметра ground_ref"
+    src = (REPO / "arcana" / "deeds" / "reading_parse.py").read_text(encoding="utf-8")
     assert "ground_ref or text" in src, "граундинг не использует сырой ref с фолбэком"
 
 

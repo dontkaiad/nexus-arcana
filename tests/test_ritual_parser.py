@@ -103,7 +103,7 @@ async def test_invalid_client_name_ritual_sends_clarification():
 
 @pytest.mark.asyncio
 async def test_valid_client_name_ritual_no_clarification():
-    """Валидное имя → переспрос не шлётся, resolve_or_create вызывается."""
+    """Валидное имя → переспрос не шлётся, клиент ищется."""
     import arcana.handlers.rituals as rit
     import core.client_resolve as cr
 
@@ -116,7 +116,7 @@ async def test_valid_client_name_ritual_no_clarification():
     with patch("arcana.handlers.rituals.ask_claude", AsyncMock(return_value=good_json)), \
          patch("arcana.handlers.rituals.get_user_tz", AsyncMock(return_value=3)), \
          patch("arcana.pending_tarot.get_pending", AsyncMock(return_value=None)), \
-         patch.object(cr, "resolve_or_create", roc), \
+         patch("arcana.handlers.new_client.known_or_ask", roc), \
          patch.object(rit._repo, "create", AsyncMock(return_value=repo_result)), \
          patch("core.message_pages.save_message_page", AsyncMock()):
         await rit.handle_add_ritual(msg, "ритуал уля", user_id="u")

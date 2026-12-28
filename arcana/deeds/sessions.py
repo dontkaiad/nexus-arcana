@@ -8,7 +8,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Tuple
 
-from arcana.deeds import works
+from arcana.deeds import reading_parse, works
 from arcana.repos import pg_practice_journal as journal
 from arcana.repos.clients_repo import ClientsRepo
 from arcana.repos.sessions_repo import SessionsRepo
@@ -17,6 +17,7 @@ _repo = SessionsRepo()
 _clients = ClientsRepo()
 
 SAVED, ALREADY, NO_OWNER, NO_CLIENT, EMPTY, FAILED = "saved", "already", "no_owner", "no_client", "empty", "failed"
+SEVERAL = "several"
 
 
 @dataclass
@@ -45,6 +46,24 @@ async def draft(user_id: str, **fields: Any) -> Draft:
     if fields.get("client_id") and await _clients.find_by_id(fields["client_id"], user_id=user_id) is None:
         return Draft(NO_CLIENT)
     return Draft(SAVED, fields)
+
+
+async def preview(user_id: str, data: dict, *, client_id: str, client_name: Optional[str] = None) -> Tuple[Draft, str]:
+    """A parsed reading as a checked draft and the card to show before it is saved. No interpretation: that is a paid
+    call of its own. Nothing is written."""
+    if len(data.get("triplets") or data.get("items") or []) >= 2:
+        return Draft(SEVERAL), ""                   # each question is a reading of its own: the caller takes them apart
+    got = reading_parse.fields(data)
+    cards = reading_parse.canon_cards_str(got["cards_text"], got["deck"]) or got["cards_text"]
+    drafted = await draft(
+        user_id, title=got["question"], question=got["question"], cards=cards, client_id=client_id,
+        bottom_card=reading_parse.canon_card(got["bottom_card"], got["deck"]) or None, area=got["area"],
+        deck=got["deck"], amount=got["amount"], paid=got["paid"], payment_source=got["payment_source"],
+        session_type="Клиентский" if client_name else "Личный",
+    )
+    lines = reading_parse.card(question=got["question"], deck=got["deck"], client_name=client_name,
+                               cards_text=got["cards_text"], bottom_card=got["bottom_card"])
+    return drafted, "\n".join(lines) if drafted.outcome == SAVED else ""
 
 
 async def save(*, user_id: str, **fields: Any) -> Saved:

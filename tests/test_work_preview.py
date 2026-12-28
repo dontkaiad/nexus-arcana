@@ -99,8 +99,7 @@ async def test_handle_add_work_does_not_write_to_notion():
 
     import core.client_resolve as cr
     with patch.object(wp, "_parse_work_text", AsyncMock(return_value=parsed)), \
-         patch.object(cr, "resolve_or_create",
-                      AsyncMock(return_value="client-1")), \
+         patch("arcana.handlers.new_client.known_or_ask", AsyncMock(return_value="client-1")), \
          patch.object(wp, "get_user_tz", AsyncMock(return_value=3)), \
          patch.object(works_deeds._repo, "record", AsyncMock()) as add_mock:
         await wp.handle_add_work_preview(msg, "ритуал для Нюши", "user-notion")
