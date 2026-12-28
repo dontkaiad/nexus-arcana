@@ -19,7 +19,8 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
 from arcana.repos.pg_clients_repo import PgClientsRepo
-from arcana.repos.pg_works_repo import DEFAULT_SLOT_MINUTES, PgWorksRepo, _slot_fields
+from arcana.repos.pg_works_repo import DEFAULT_SLOT_MINUTES, _slot_fields
+from core.arcana_gate import works as works_gate
 from core import mcp_practice as rules
 from core.bot_notify import notify_log_group
 from core.config import config
@@ -33,7 +34,6 @@ from miniapp.backend.routes.mcp_tasks import _find_conflicts, _http, _limited, _
 logger = logging.getLogger("miniapp.mcp_practice")
 
 router = APIRouter()
-_works_repo = PgWorksRepo()
 _clients_repo = PgClientsRepo()
 _create_limiter = rules.DailyLimiter(rules.CREATE_LIMIT_PER_DAY)
 
@@ -92,8 +92,9 @@ async def mcp_create_practice(body: PracticeBody, tg_id: int = Depends(current_u
     deadline = wall_to_aware(f"{d.isoformat()}T{hhmm}" if hhmm else d.isoformat(), int(tz_offset))   # без времени: полночь локального дня
     _limited(_create_limiter, "created practices")
     try:
-        work_id = await _works_repo.create_personal(
-            title=title, priority=priority, deadline=deadline, category=category, user_id=user_id, tz_offset=int(tz_offset))
+        added = await works_gate.add(personal=True, title=title, priority=priority, deadline=deadline,
+                                     category=category, user_id=user_id, tz_offset=int(tz_offset))
+        work_id = added.work_id
     except Exception:
         _create_limiter.release()
         raise

@@ -11,18 +11,14 @@ from aiogram.types import Message, CallbackQuery, InlineKeyboardMarkup, InlineKe
 
 from core.client_resolve import is_valid_client_name
 from core.claude_client import ask_claude, ask_claude_vision
+from arcana.handlers import practice_undo
+from core.arcana_gate import clients as clients_gate
 from arcana.repos.clients_repo import ClientsRepo, CLIENT_TYPE_PAID, CLIENT_TYPE_FREE, NOT_SAVED
 
 logger = logging.getLogger("arcana.clients")
 _repo = ClientsRepo()
 MOSCOW_TZ = timezone(timedelta(hours=3))  # серверный fallback, не граница дня юзера
 
-
-async def _today_for(uid: int) -> str:
-    """Дата «сегодня» по личному tz пользователя (для штампа даты клиента)."""
-    from core.shared_handlers import get_user_tz
-    tz = int(await get_user_tz(uid)) if uid else 3
-    return datetime.now(timezone(timedelta(hours=tz))).strftime("%Y-%m-%d")
 
 router = Router()
 
@@ -114,12 +110,32 @@ def _parse_json_safe(raw: str) -> dict:
         return {}
 
 
-async def _update_notion(page_id: str, pending: dict) -> bool:
+def _with_undo(kb: InlineKeyboardMarkup, write_id: int) -> InlineKeyboardMarkup:
+    if not write_id:
+        return kb
+    return InlineKeyboardMarkup(inline_keyboard=[*kb.inline_keyboard, [practice_undo.button("client_undo", write_id)]])
+
+
+@router.callback_query(F.data.startswith("client_undo:"))
+async def cb_client_undo(query: CallbackQuery, user_id: str = "") -> None:
+    async def take_back(owner: str, write_id: int) -> str:
+        from arcana.pending_clients import delete_pending_client, get_pending_client
+        outcome, card = await clients_gate.undo(owner, write_id)
+        # the collecting mode still holds what was just taken back and would write it again
+        pending = await get_pending_client(query.from_user.id) if card else None
+        if pending and str(pending.get("page_id")) == card:
+            await delete_pending_client(query.from_user.id)
+        return outcome
+
+    await practice_undo.press(query, user_id, take_back)
+
+
+async def _update_notion(page_id: str, pending: dict) -> "tuple[bool, int]":
     """Записать все накопленные поля в Notion page."""
     contact_str = _format_contacts(pending.get("contacts") or [])
-    return await _repo.update_profile(
+    return await clients_gate.change(
+        pending.get("user_id") or "",
         page_id,
-        user_id=pending.get("user_id") or "",
         contact=contact_str if contact_str and contact_str != "—" else None,
         request=pending.get("request") or None,
         notes=pending.get("notes") or None,
@@ -239,7 +255,7 @@ async def handle_add_client(message: Message, text: str, user_id: str = "") -> N
     uid = message.from_user.id
 
     # ── Проверка дублей ──────────────────────────────────────────────────────
-    existing = await _repo.find(name, user_id=user_id)
+    existing = await clients_gate.find(user_id, name)
     if existing:
         await save_pending_client(uid, {
             "step": "confirm_duplicate",
@@ -263,21 +279,13 @@ async def handle_add_client(message: Message, text: str, user_id: str = "") -> N
     # ── Не найден — создаём сразу ────────────────────────────────────────────
     contact = data.get("contact") or ""
     request = data.get("request") or ""
-    today = await _today_for(uid)
-
     parsed_type = (data.get("client_type") or "").strip().lower()
     client_type = (
         CLIENT_TYPE_FREE if parsed_type == "бесплатный"
         else CLIENT_TYPE_PAID
     )
-    page_id = await _repo.add(
-        name=name,
-        contact=contact,
-        request=request,
-        date=today,
-        user_id=user_id,
-        client_type=client_type,
-    )
+    _, page_id, write_id = await clients_gate.create(
+        user_id, name=name, contact=contact, request=request, client_type=client_type)
     if not page_id:
         await message.answer("⚠️ Ошибка записи в Notion.")
         return
@@ -300,7 +308,7 @@ async def handle_add_client(message: Message, text: str, user_id: str = "") -> N
         bot_msg = await message.answer(
             f"👥 Клиент создан · {type_glyph}\n🔮 <b>{name}</b>\n🟢 Активный\n\n{_card(pending_stub)}\n\n"
             f"Скинь инфу: контакт, запрос, заметки.",
-            reply_markup=_collecting_kb(uid),
+            reply_markup=_with_undo(_collecting_kb(uid), write_id),
             parse_mode="HTML",
         )
     else:
@@ -308,6 +316,7 @@ async def handle_add_client(message: Message, text: str, user_id: str = "") -> N
         bot_msg = await message.answer(
             f"👥 Клиент создан · {type_glyph}\n🔮 <b>{name}</b>\n🟢 Активный\n\n{_card(pending_stub)}",
             parse_mode="HTML",
+            reply_markup=practice_undo.keyboard("client_undo", write_id),
         )
 
     # Сохраняем msg → page_id, чтобы reply на это сообщение мог менять тип/имя.
@@ -364,14 +373,17 @@ async def _handle_collecting(
 
     fresh = await get_pending_client(uid) or {**pending, **updates}
 
-    if page_id and not await _update_notion(page_id, fresh):
-        await message.answer(NOT_SAVED)
-        return
+    write_id = 0
+    if page_id:
+        saved, write_id = await _update_notion(page_id, fresh)
+        if not saved:
+            await message.answer(NOT_SAVED)
+            return
 
     await message.answer(
         f"👥 Клиент обновлён!\n🔮 <b>{fresh.get('name')}</b>\n\n{_card(fresh)}\n\n"
         f"Можешь прислать ещё или нажать Готово.",
-        reply_markup=_collecting_kb(uid),
+        reply_markup=_with_undo(_collecting_kb(uid), write_id),
         parse_mode="HTML",
     )
 
@@ -415,14 +427,17 @@ async def handle_client_photo_input(message: Message, image_b64: str, pending: d
 
     fresh = await get_pending_client(uid) or {**pending, **updates}
 
-    if page_id and not await _update_notion(page_id, fresh):
-        await message.answer(NOT_SAVED)
-        return
+    write_id = 0
+    if page_id:
+        saved, write_id = await _update_notion(page_id, fresh)
+        if not saved:
+            await message.answer(NOT_SAVED)
+            return
 
     await message.answer(
         f"📸 Контакт добавлен\n\n{_card(fresh)}\n\n"
         f"Добавь ещё или нажми Готово.",
-        reply_markup=_collecting_kb(uid),
+        reply_markup=_with_undo(_collecting_kb(uid), write_id),
         parse_mode="HTML",
     )
 
@@ -479,9 +494,7 @@ async def cb_create_from_search(callback: CallbackQuery, user_id: str = "") -> N
         await callback.message.edit_text(_NO_NAME)
         return
     user_nid = pending.get("user_id") or user_id
-    today = await _today_for(uid)
-
-    page_id = await _repo.add(name=name, date=today, user_id=user_nid)
+    _, page_id, write_id = await clients_gate.create(user_nid, name=name)
     if not page_id:
         await callback.message.edit_text("⚠️ Ошибка создания в Notion.")
         return
@@ -492,7 +505,7 @@ async def cb_create_from_search(callback: CallbackQuery, user_id: str = "") -> N
     await callback.message.edit_text(
         f"👥 Клиент создан!\n🔮 <b>{name}</b>\n🟢 Активный\n\n{_card(pending_stub)}\n\n"
         f"Скинь инфу: контакт, запрос, заметки.",
-        reply_markup=_collecting_kb(uid),
+        reply_markup=_with_undo(_collecting_kb(uid), write_id),
         parse_mode="HTML",
     )
 
@@ -537,9 +550,7 @@ async def cb_create_new(callback: CallbackQuery, user_id: str = "") -> None:
         await callback.message.edit_text(_NO_NAME)
         return
     user_nid = pending.get("user_id") or user_id
-    today = await _today_for(uid)
-
-    page_id = await _repo.add(name=name, date=today, user_id=user_nid)
+    _, page_id, write_id = await clients_gate.create(user_nid, name=name)
     if not page_id:
         await callback.message.edit_text("⚠️ Ошибка создания.")
         return
@@ -556,7 +567,7 @@ async def cb_create_new(callback: CallbackQuery, user_id: str = "") -> None:
     await callback.message.edit_text(
         f"👥 Новый клиент создан!\n🔮 <b>{name}</b>\n🟢 Активный\n\n{_card(pending_stub)}\n\n"
         f"Скинь инфу: контакт, запрос, заметки.",
-        reply_markup=_collecting_kb(uid),
+        reply_markup=_with_undo(_collecting_kb(uid), write_id),
         parse_mode="HTML",
     )
 
@@ -597,7 +608,7 @@ async def cb_bday_yes(callback: CallbackQuery, user_id: str = "") -> None:
         return
     await update_pending_client(uid, {"birthday": new_bday, "birthday_new": None})
     fresh = await get_pending_client(uid) or {}
-    if fresh.get("page_id") and not await _update_notion(fresh["page_id"], fresh):
+    if fresh.get("page_id") and not (await _update_notion(fresh["page_id"], fresh))[0]:
         await callback.answer("Не записалось")
         await callback.message.edit_text(NOT_SAVED)
         return

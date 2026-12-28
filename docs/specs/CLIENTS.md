@@ -167,3 +167,10 @@ Reads/writes are pure SQL.
   `arcana/pending_clients.py:update_pending_client` merges note fragments on
   fresh state — #101)
 - `miniapp/backend/routes/arcana_clients.py` — client endpoints
+
+## Actions behind the door (ADR-0083)
+
+`arcana/deeds/clients` through `core/arcana_gate/clients`: **find**, **create** (the bot, the App and the automatic card
+of a reading or ritual), **change** (bot, App, a reply to a card). Owner required, one card per name, `practice_writes`
+keeps each write. «↩️ Вернуть» under the bot's reply takes it back for 7 days; a new card with readings, rituals or
+works is not removed.

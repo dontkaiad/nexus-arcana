@@ -7,8 +7,7 @@ import { apiPost } from '../api'
 import { notify } from '../data/notice.js'
 import { load, patch, useData, useKeptFresh } from '../data/store.js'
 import ModuleSteps from '../shell/ModuleSteps.jsx'
-import { timeAt } from '../shell/moduleSteps.js'
-import { ownerOffset } from '../sky/ownerClock.js'
+import { readAt } from '../shell/readAt.js'
 import { Skeleton } from '../ui/primitives.jsx'
 import Garment from './Garment.jsx'
 import './atelier.css'
@@ -16,14 +15,6 @@ import './atelier.css'
 const PATH = '/api/shell/atelier'
 const ACTS = { bought: 'Купила', back: 'Забрала' }
 const degrees = (t) => `${t > 0 ? '+' : t < 0 ? '−' : ''}${Math.abs(t)}°`
-// «14:20» today, «26 декабря, 14:20» before
-const readAt = (iso) => {
-  const offset = ownerOffset()
-  const day = (ms) => new Date(ms + offset * 3600000).toLocaleDateString('ru', { day: 'numeric', month: 'long', timeZone: 'UTC' })
-  const that = day(Date.parse(iso))
-  return that === day(Date.now()) ? timeAt(iso, offset) : `${that}, ${timeAt(iso, offset)}`
-}
-
 function Line({ line, busy, act, still }) {
   const thing = line.thing || { name: line.text || 'вещь из образа' }
   const more = line.missing ? 'сейчас нет' : line.instead ? `вместо: ${line.instead}` : line.added ? 'по погоде' : ''

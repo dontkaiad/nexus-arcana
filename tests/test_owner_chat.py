@@ -100,6 +100,7 @@ SENDS = {"send_message", "send_photo", "send_document", "send_voice", "send_medi
          "send_video", "send_audio", "send_sticker", "copy_message", "forward_message"}
 # Functions that send and need no rule: they answer the chat that wrote, or write to another person.
 ELSEWHERE = {
+    ("core/faces/__init__.py", "show"): "a sticker under an answer, in the chat that wrote or pressed",
     ("nexus/agent/live.py", "sweep"): "tells the chat of a thought that it was left unsorted",
     ("core/booking/owner_cancel.py", "notify_friend"): "a friend whose booking the owner cancelled",
     ("zarya/handlers.py", "on_membership_changed"): "answers the group Zarya was added to",

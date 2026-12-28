@@ -15,7 +15,7 @@ The two bots deliberately share most UX patterns and logic primitives.
    `grep -rn "<keyword>" nexus/ core/` first, code second.
 
 Voice of the bots: **Nexus is masculine, Arcana is feminine** in their texts. Their manner (the twins of the Mini App, #658) is in
-`core/manner.py`: lines said by code (a greeting, a word under a record). It is in no prompt: an answer of the model stays plain. Every prompt inside a bot is written in
+`core/manner.py`: lines said by code (a greeting, a word under a record). It is in no prompt: an answer of the model stays plain. Their advice is `core/advice.py`: by hand too, chosen from how the day stands. Their faces are stickers of `core/faces` (`faces.show(bot, chat, who, moment)`): chosen by code, silent, one under every advice, to the rest at most one an hour. Every prompt inside a bot is written in
 Russian, in the feminine form, and addresses the owner as Кай; this holds for Haiku and Sonnet prompts alike.
 
 The time zone and the city are not facts of Memory: they live in the `owner_settings` table, one row per owner, whatever number of telegram accounts

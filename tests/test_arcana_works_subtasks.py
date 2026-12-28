@@ -7,6 +7,8 @@ from datetime import date
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+
+import arcana.deeds.works as works_deeds
 from fastapi.testclient import TestClient
 
 from miniapp.backend.app import app
@@ -279,8 +281,7 @@ async def test_work_save_attaches_subtasks_button():
     call.message.answer = AsyncMock()
     call.answer = AsyncMock()
 
-    with patch.object(wp._works_repo, "create",
-                      AsyncMock(return_value="123456789")), \
+    with patch.object(works_deeds._repo, "record", AsyncMock(return_value=("123456789", 1))), \
          patch("arcana.handlers.work_preview.get_user_tz",
                AsyncMock(return_value=3)), \
          patch("core.message_pages.save_message_page", AsyncMock()):

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 from unittest.mock import AsyncMock, MagicMock, patch
+from contextlib import contextmanager
 
 import pytest
 from fastapi.testclient import TestClient
@@ -1052,6 +1053,8 @@ def test_session_verify_updates_select(client):
     mock_repo.find_by_id = AsyncMock(return_value=triplet)
     mock_repo.set_outcome = AsyncMock(return_value=True)
     with patch("miniapp.backend.routes.writes._sessions_pg_repo", mock_repo), \
+         patch("arcana.deeds.sessions._repo", mock_repo), \
+         patch("arcana.deeds.sessions.journal.snapshot", AsyncMock(return_value=None)), \
          patch("miniapp.backend.routes.writes.get_user_id",
                AsyncMock(return_value=FAKE_USER_ID)):
         r = client.post("/api/arcana/sessions/s-1/verify", json={"status": "✅ Да"})
@@ -1072,6 +1075,8 @@ def test_ritual_result_updates_select(client):
     ritual = _make_ritual("r-1", "Тест ритуал")
     mock_repo = _mock_rituals_repo(find_by_id_result=ritual)
     with patch("miniapp.backend.routes.writes._rituals_pg_repo", mock_repo), \
+         patch("arcana.deeds.rituals._repo", mock_repo), \
+         patch("arcana.deeds.rituals.journal.snapshot", AsyncMock(return_value=None)), \
          patch("miniapp.backend.routes.writes.get_user_id",
                AsyncMock(return_value=FAKE_USER_ID)):
         r = client.post("/api/arcana/rituals/r-1/result",
@@ -1082,9 +1087,20 @@ def test_ritual_result_updates_select(client):
 
 # ── POST /api/arcana/clients (create/edit) ──────────────────────────────────
 
+@contextmanager
+def _through_the_door(mock_cr):
+    """Client writes go through arcana.deeds.clients: the same mock sees them."""
+    async def record(**kw):
+        return await mock_cr.add(**kw), 1
+    door = MagicMock(record=record, update_profile=mock_cr.update_profile)
+    with patch("arcana.deeds.clients._repo", door), \
+         patch("arcana.deeds.clients.journal.snapshot", AsyncMock(return_value=None)):
+        yield
+
+
 def test_arcana_client_create(client):
     mock_cr = _mock_clients_repo(add_result="7")
-    with patch("miniapp.backend.routes.writes._clients_repo", mock_cr), \
+    with patch("miniapp.backend.routes.writes._clients_repo", mock_cr), _through_the_door(mock_cr), \
          patch("miniapp.backend.routes.writes.get_user_id",
                AsyncMock(return_value=FAKE_USER_ID)):
         r = client.post("/api/arcana/clients", json={
@@ -1102,7 +1118,7 @@ def test_arcana_client_create(client):
 
 def test_arcana_client_create_with_type_and_notes(client):
     mock_cr = _mock_clients_repo(add_result="8")
-    with patch("miniapp.backend.routes.writes._clients_repo", mock_cr), \
+    with patch("miniapp.backend.routes.writes._clients_repo", mock_cr), _through_the_door(mock_cr), \
          patch("miniapp.backend.routes.writes.get_user_id",
                AsyncMock(return_value=FAKE_USER_ID)):
         r = client.post("/api/arcana/clients", json={
@@ -1119,7 +1135,7 @@ def test_arcana_client_create_with_type_and_notes(client):
 def test_arcana_client_edit_updates_fields(client):
     c_obj = _make_client("3", "Клиент", type_code="paid")
     mock_cr = _mock_clients_repo(find_by_id_result=c_obj)
-    with patch("miniapp.backend.routes.writes._clients_repo", mock_cr), \
+    with patch("miniapp.backend.routes.writes._clients_repo", mock_cr), _through_the_door(mock_cr), \
          patch("miniapp.backend.routes.writes.get_user_id",
                AsyncMock(return_value=FAKE_USER_ID)):
         r = client.post("/api/arcana/clients/3/edit", json={
@@ -1137,7 +1153,7 @@ def test_arcana_client_edit_updates_fields(client):
 def test_arcana_client_edit_self_blocks_type(client):
     c_obj = _make_client("99", "Self", type_code="self")
     mock_cr = _mock_clients_repo(find_by_id_result=c_obj)
-    with patch("miniapp.backend.routes.writes._clients_repo", mock_cr), \
+    with patch("miniapp.backend.routes.writes._clients_repo", mock_cr), _through_the_door(mock_cr), \
          patch("miniapp.backend.routes.writes.get_user_id",
                AsyncMock(return_value=FAKE_USER_ID)):
         r = client.post("/api/arcana/clients/99/edit", json={
@@ -1152,7 +1168,7 @@ def test_arcana_client_edit_self_blocks_type(client):
 
 def test_client_create_with_birthday(client):
     mock_cr = _mock_clients_repo(add_result="10")
-    with patch("miniapp.backend.routes.writes._clients_repo", mock_cr), \
+    with patch("miniapp.backend.routes.writes._clients_repo", mock_cr), _through_the_door(mock_cr), \
          patch("miniapp.backend.routes.writes.get_user_id",
                AsyncMock(return_value=FAKE_USER_ID)):
         r = client.post("/api/arcana/clients", json={
@@ -1549,8 +1565,7 @@ def test_tarot_resolve_deck_id():
 # ── POST /api/arcana/works, /api/arcana/grimoire (#203) ──────────────────────
 
 def test_arcana_work_create_minimal(client):
-    with patch("miniapp.backend.routes.writes._works_pg_repo.create",
-               AsyncMock(return_value="w-77")) as m_create, \
+    with patch("arcana.deeds.works._repo.record", AsyncMock(return_value=("w-77", 1))) as m_create, \
          patch("miniapp.backend.routes.writes.today_user_tz",
                AsyncMock(return_value=(_today_date(3), 3))), \
          patch("miniapp.backend.routes.writes.get_user_id",
@@ -1567,8 +1582,7 @@ def test_arcana_work_create_minimal(client):
 
 
 def test_arcana_work_create_with_reminder(client):
-    with patch("miniapp.backend.routes.writes._works_pg_repo.create",
-               AsyncMock(return_value="w-9")), \
+    with patch("arcana.deeds.works._repo.record", AsyncMock(return_value=("w-9", 1))), \
          patch("miniapp.backend.routes.writes.today_user_tz",
                AsyncMock(return_value=(_today_date(3), 3))), \
          patch("miniapp.backend.routes.writes.get_user_id",
@@ -1621,8 +1635,7 @@ def test_categories_work_and_grimoire(client):
 def test_miniapp_create_writes_real_utc(client):
     from tests.test_works_time_convention import _FakeEngine, _utc
     eng = _FakeEngine()
-    with patch("miniapp.backend.routes.writes._works_pg_repo.create",
-               AsyncMock(return_value="9")) as create, \
+    with patch("arcana.deeds.works._repo.record", AsyncMock(return_value=("9", 1))) as create, \
          patch("miniapp.backend.routes.writes.today_user_tz",
                AsyncMock(return_value=(_today_date(3), 3))), \
          patch("miniapp.backend.routes.writes.get_user_id", AsyncMock(return_value=FAKE_USER_ID)), \
@@ -1654,8 +1667,7 @@ def test_work_deadline_label_is_local_not_utc():
 # ── длительность Работы из Mini App (ADR-0043 п. 8): пишет duration_source='user' ──
 
 def test_arcana_work_create_passes_the_duration_to_the_repo(client):
-    with patch("miniapp.backend.routes.writes._works_pg_repo.create",
-               AsyncMock(return_value="w-5")) as m_create, \
+    with patch("arcana.deeds.works._repo.record", AsyncMock(return_value=("w-5", 1))) as m_create, \
          patch("miniapp.backend.routes.writes.today_user_tz",
                AsyncMock(return_value=(_today_date(3), 3))), \
          patch("miniapp.backend.routes.writes.get_user_id",

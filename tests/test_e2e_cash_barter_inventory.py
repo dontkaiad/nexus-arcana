@@ -304,14 +304,8 @@ def test_barter_toggle_done_via_lists_endpoint(client):
 # ═══════════════════════════════════════════════════════════════════════════
 
 def test_inventory_add_writes_arcana_label_and_inv_type(client):
-    from core.repos.pg_nexus_lists_repo import InventoryItem
-    created = InventoryItem(
-        id="55", name="соль", list_type="инвентарь", status="not_started",
-        category="🕯️ Расходники",
-    )
-    mock_ai = MagicMock()
-    mock_ai.add_item = AsyncMock(return_value=created)
-    with patch("miniapp.backend.routes.writes._arcana_inv_repo", mock_ai), \
+    record = AsyncMock(return_value=[("55", 1)])
+    with patch("arcana.deeds.supplies._repo.record", record), \
          patch("miniapp.backend.routes.writes.get_user_id",
                AsyncMock(return_value=FAKE_USER_ID)):
         r = client.post("/api/lists", json={
@@ -320,7 +314,7 @@ def test_inventory_add_writes_arcana_label_and_inv_type(client):
         })
     assert r.status_code == 200
     assert r.json()["id"] == "55"
-    kw = mock_ai.add_item.await_args.kwargs
+    kw = record.await_args.args[1][0]
     assert kw["list_type"] == "📦 Инвентарь"
     assert kw["category"] == "🕯️ Расходники"
     assert kw["quantity"] == 200.0

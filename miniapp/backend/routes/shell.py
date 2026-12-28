@@ -20,6 +20,7 @@ from arcana.repos.pg_works_repo import PgWorksRepo
 from core import arcana_gate
 from core import atelier, memory_inbox
 from core.atelier import care_day
+from core.atelier.vocab import ITEM_TYPES
 from core.memory_mcp_scope import EXCLUDED_KEY_PREFIXES
 from core.booking.repo import list_bookings
 from core.booking.tables import BLOCKING_BOOKING_STATUSES
@@ -524,13 +525,14 @@ async def get_search_index(mode: str = Query("nexus", pattern="^(nexus|arcana)$"
             add("rit", title_plain(ritual_to_stub(r), "Название"))
         return {"items": out}
 
-    facts, people, items, notes, tasks, cats = await asyncio.gather(
+    facts, people, items, notes, tasks, cats, owned = await asyncio.gather(
         _facts(user_id),
         _safe(asyncio.to_thread(pg_people_repo.list_people, user_id), []),
         _safe(_lists.get_summary_items(user_id), []),
         _safe(_notes.list_recent(user_id=user_id, limit=500), []),
         _safe(_tasks.active(user_id), []),
         _safe(asyncio.to_thread(cats_gate.gateway().list_cats, user_id), []),
+        _safe(asyncio.to_thread(atelier.gateway().owned, user_id), {"items": []}),
     )
     for m in facts:
         add("mem", m.fact, "", m.related_to)
@@ -542,6 +544,8 @@ async def get_search_index(mode: str = Query("nexus", pattern="^(nexus|arcana)$"
         section = "inv" if "инвентар" in kind else "shop" if "покуп" in kind else ""
         if section and i.status not in ("done", "archived"):
             add(section, i.name, getattr(i, "location", "") or "", i.note)
+    for i in _owned_rows(owned):
+        add("inv", i["name"], i["shelf"], i["about"])
     for n in notes:
         add("notes", n.title, "", " ".join(n.tags))
     for t in tasks:
@@ -565,6 +569,28 @@ async def shell_atelier(tg_id: int = Depends(current_user_id)) -> Dict[str, Any]
     _, tz_offset = await today_user_tz(tg_id)
     day = care_day.care_date(care_day.local_now(tz_offset))           # the Atelier's day: it is not over at midnight
     return await asyncio.to_thread(atelier.gateway().board, user_id, day)
+
+
+# the shelves of the Inventory that the Atelier fills: type → (shelf, the page of the Atelier with such things)
+_CARE = ("care", "hygiene", "perfume")
+_ATELIER_PAGE = {"care": "care", "hygiene": "care", "jewelry": "jewelry", "perfume": "jewelry"}
+_STOCK = {"running_low": "заканчивается", "out": "закончилось"}
+
+
+def _owned_rows(res: Dict[str, Any]) -> List[Dict[str, Any]]:
+    url = (res.get("url") or "").rstrip("/")
+    return [{
+        "id": f"atelier-{i['id']}", "name": i["name"], "shelf": "Уход" if i["type"] in _CARE else "Гардероб",
+        "about": " · ".join(filter(None, [ITEM_TYPES.get(i["type"], ""), i.get("brand"), _STOCK.get(i.get("availability") or "")])),
+        "link": url + "/#/items" + (f"/{_ATELIER_PAGE[i['type']]}" if i["type"] in _ATELIER_PAGE else "") if url else "",
+    } for i in res["items"]]
+
+
+@router.get("/shell/atelier/things")
+async def shell_atelier_things(tg_id: int = Depends(current_user_id)) -> Dict[str, Any]:
+    """What she has in the Atelier, shown in the Inventory (#767). Read there each time, never copied into the lists."""
+    res = await asyncio.to_thread(atelier.gateway().owned, await _owner(tg_id))
+    return {"available": res["available"], "generated_at": res["generated_at"], "items": _owned_rows(res)}
 
 
 class AtelierTap(BaseModel):
