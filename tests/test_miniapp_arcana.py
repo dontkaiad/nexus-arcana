@@ -1077,7 +1077,7 @@ def test_ritual_result_updates_select(client):
         r = client.post("/api/arcana/rituals/r-1/result",
                         json={"status": "✅ Сработало"})
     assert r.status_code == 200
-    mock_repo.set_result.assert_awaited_once_with("r-1", "✅ Сработало")
+    mock_repo.set_result.assert_awaited_once_with("r-1", "✅ Сработало", "user-notion-id-42")
 
 
 # ── POST /api/arcana/clients (create/edit) ──────────────────────────────────
@@ -1220,7 +1220,7 @@ def test_ritual_photo_upload_writes_url(client):
     assert r.status_code == 200
     cu.assert_awaited_once()
     assert cu.await_args.args[2] == "arcana-rituals"
-    mock_repo.update_photo_url.assert_awaited_once_with("rit-1", fake_url)
+    mock_repo.update_photo_url.assert_awaited_once_with("rit-1", fake_url, "user-notion-id-42")
 
 
 # ── /api/arcana/clients/{id}/object_photo ───────────────────────────────────

@@ -250,7 +250,7 @@ async def cb_apply(cb: CallbackQuery, user_id: str = "") -> None:
     if rid and any(r.get("found") for r in pending["rows"]):
         try:
             from arcana.repos.pg_rituals_repo import PgRitualsRepo
-            await PgRitualsRepo().mark_consumables_written_off(rid)
+            await PgRitualsRepo().mark_consumables_written_off(rid, pending.get("user_id") or user_id)
         except Exception as e:
             logger.warning("mark_consumables_written_off(%s) failed: %s", rid, e)
     _drop(uid)

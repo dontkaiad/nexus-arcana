@@ -451,7 +451,7 @@ async def apply_updates(
     if page_type == "session":
         return await _apply_session(page_id, updates, user_id)
     if page_type == "ritual":
-        return await _apply_ritual(page_id, updates)
+        return await _apply_ritual(page_id, updates, user_id)
     if page_type == "work":
         return await _apply_work(page_id, updates, tz_offset)
     if page_type == "memory":
@@ -698,7 +698,7 @@ async def _apply_session(
     return applied
 
 
-async def _apply_ritual(page_id: str, updates: Dict[str, Any]) -> Dict[str, Any]:
+async def _apply_ritual(page_id: str, updates: Dict[str, Any], user_id: str) -> Dict[str, Any]:
     """🕯 Ритуалы → PgRitualsRepo.set_props."""
     from arcana.repos.pg_rituals_repo import PgRitualsRepo, known_places, place_code
     fields: Dict[str, Any] = {}
@@ -721,7 +721,7 @@ async def _apply_ritual(page_id: str, updates: Dict[str, Any]) -> Dict[str, Any]
         fields["duration_min"] = updates["duration_min"]
         applied["Время (мин)"] = updates["duration_min"]
     if fields:
-        await PgRitualsRepo().set_props(page_id, **fields)
+        await PgRitualsRepo().set_props(page_id, user_id, **fields)
     return applied
 
 

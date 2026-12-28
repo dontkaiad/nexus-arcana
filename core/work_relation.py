@@ -24,7 +24,7 @@ async def set_event_work_id(entity_type: str, record_id: str, work_id: str, user
             return await PgSessionsRepo().set_work_id(record_id, work_id, user_id)
         if entity_type == "ritual":
             from arcana.repos.pg_rituals_repo import PgRitualsRepo
-            return await PgRitualsRepo().set_work_id(record_id, work_id)
+            return await PgRitualsRepo().set_work_id(record_id, work_id, user_id)
     except Exception as e:
         logger.warning("set_event_work_id(%s) failed: %s", entity_type, e)
     return False
