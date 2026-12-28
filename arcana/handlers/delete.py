@@ -125,7 +125,8 @@ async def restore_deleted(call: CallbackQuery) -> None:
     if not undo:
         await call.answer("Возвращать уже нечего.")
         return
-    restored = await restore_rituals(undo["ids"])
+    from core.user_manager import get_user_id
+    restored = await restore_rituals(undo["ids"], await get_user_id(call.from_user.id) or "")
     await call.message.edit_text(f"↩️ Вернула: {restored}")
     await call.answer()
 
