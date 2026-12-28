@@ -48,3 +48,16 @@ async def test_status_of_an_inventory_row_of_arcana():
     finally:
         with get_engine().begin() as c:
             c.execute(delete(arcana_inventory).where(arcana_inventory.c.user_id == MARK))
+
+
+async def test_a_recurring_row_without_an_owner_is_not_cloned_every_night(monkeypatch):
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+    from core import list_manager as lm
+    row = SimpleNamespace(id="1", name="Корм", user_id="")
+    add = AsyncMock()
+    for repo in (lm._nexus_repo, lm._arcana_repo):
+        monkeypatch.setattr(repo, "get_recurring_all_owners", AsyncMock(return_value=[row]))
+        monkeypatch.setattr(repo, "add_item", add)
+    assert await lm.clone_recurring() == 0
+    add.assert_not_awaited()

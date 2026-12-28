@@ -739,6 +739,8 @@ async def clone_recurring() -> int:
 
     nl_items = await _nexus_repo.get_recurring_all_owners()
     for it in nl_items:
+        if not it.user_id:      # a row without an owner cannot be archived, so it is not cloned (#367)
+            continue
         try:
             new = await _nexus_repo.add_item(
                 name=it.name,
@@ -758,6 +760,8 @@ async def clone_recurring() -> int:
 
     ai_items = await _arcana_repo.get_recurring_all_owners()
     for it in ai_items:
+        if not it.user_id:
+            continue
         try:
             new = await _arcana_repo.add_item(
                 name=it.name,

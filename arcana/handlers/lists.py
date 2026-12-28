@@ -509,7 +509,7 @@ async def on_checkout(query: CallbackQuery, user_id: str = "") -> None:
             buy_items[pid] = it
 
     if check_ids:
-        await _repo.mark_done(check_ids)
+        await _repo.mark_done(check_ids, p_user_id)
         names = [items_map[p]["name"] for p in check_ids if p in items_map]
 
         # Автозавершение группы подзадач → предложить закрыть родительскую
@@ -1125,7 +1125,7 @@ async def _finalize_checkout(msg, named_cats, source, selected_data, categories,
 
     page_ids = list(selected_data.keys())
     if page_ids:
-        await _repo.mark_done(page_ids)
+        await _repo.mark_done(page_ids, user_page_id)
 
     total = sum(named_cats.values())
     lines.append(f"\n💰 Итого: {int(total)}₽ · {source}")

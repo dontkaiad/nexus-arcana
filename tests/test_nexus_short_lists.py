@@ -90,7 +90,7 @@ async def test_the_price_question_takes_the_place_of_the_list_and_the_record_tak
 
     with patch.object(lists, "_haiku_parse", AsyncMock(return_value={"total": 500, "source": "💳 Карта", "breakdown": []})), \
          patch.object(lists._repo, "record_purchase", AsyncMock(return_value=("9", "🐾 Коты"))), \
-         patch.object(lists._repo, "mark_done", AsyncMock()), \
+         patch.object(lists._repo, "mark_done", autospec=True), \
          patch("nexus.handlers.finance._check_budget_limit", limit), \
          patch.object(lists, "react", AsyncMock()):
         assert await lists.handle_list_pending(msg, user_id="u1")
@@ -207,7 +207,7 @@ def test_a_quantity_said_as_text_does_not_break_the_card(qty, shown):
 async def test_the_checklist_confirmation_stays_over_the_expense():
     msg = _msg("500 картой")
     with patch.object(lists._repo, "record_purchase", AsyncMock(return_value=("9", "🐾 Коты"))), \
-         patch.object(lists._repo, "mark_done", AsyncMock()), \
+         patch.object(lists._repo, "mark_done", autospec=True), \
          patch("nexus.handlers.finance._check_budget_limit", AsyncMock()):
         await lists._finalize_checkout(msg, {"🐾 Коты": 500}, "💳 Карта", {"1": {"name": "корм"}},
                                        {"🐾 Коты": ["корм"]}, "u1", done="<b>паспорт</b>\nготово")

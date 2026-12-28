@@ -646,7 +646,7 @@ async def on_checkout(query: CallbackQuery, user_id: str = "") -> None:
     # Чеклист — сразу Done, без цены
     done_card = ""
     if check_ids:
-        await _repo.mark_done(check_ids)
+        await _repo.mark_done(check_ids, p_user_id)
         groups = {items_map[p].get("group") for p in check_ids if items_map[p].get("group")}
         whole = [g for g in groups if not [i for i in all_items if i.get("type") == "📋 Чеклист" and i.get("group") == g
                                            and i.get("status") != "Done" and i["id"] not in check_ids]]
@@ -1510,7 +1510,7 @@ async def _finalize_checkout(
     # 2. Все выбранные → Done
     page_ids = list(selected_data.keys())
     if page_ids:
-        await _repo.mark_done(page_ids)
+        await _repo.mark_done(page_ids, user_page_id)
 
     names = ", ".join(it["name"] for it in selected_data.values()) or "Чек"
     card = record_card(names, f"−{format_rub(sum(named_cats.values()))}₽", *(parts if len(parts) > 1 else
