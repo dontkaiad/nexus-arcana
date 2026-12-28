@@ -188,6 +188,8 @@ def test_ritual_result_is_silent(client):
     notify = AsyncMock(return_value=True)
     with patch("miniapp.backend.routes.writes.notify_user", notify), \
          patch("miniapp.backend.routes.writes._rituals_pg_repo", mock_repo), \
+         patch("arcana.deeds.rituals._repo", mock_repo), \
+         patch("arcana.deeds.rituals.journal.snapshot", AsyncMock(return_value=None)), \
          patch("miniapp.backend.routes.writes.get_user_id",
                AsyncMock(return_value=FAKE_USER_ID)):
         r = client.post("/api/arcana/rituals/r-1/result", json={"status": "✅ Сработало"})

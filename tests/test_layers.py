@@ -57,7 +57,6 @@ KNOWN: set[tuple[str, str]] = {
     ("arcana/handlers/intent_resolve.py", "core.repos.pg_tasks_repo"),
     ("arcana/handlers/reply_update.py", "arcana.repos.works_tables"),
     ("arcana/handlers/reply_update.py", "engine"),
-    ("arcana/handlers/ritual_writeoff.py", "arcana.repos.pg_rituals_repo"),
     ("arcana/handlers/rituals.py", "arcana.repos.pg_rituals_repo"),
     ("arcana/handlers/sessions.py", "arcana.repos.pg_rituals_repo"),
     ("arcana/handlers/stats.py", "arcana.repos.pg_clients_repo"),

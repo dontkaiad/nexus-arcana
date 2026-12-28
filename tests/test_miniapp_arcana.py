@@ -1075,6 +1075,8 @@ def test_ritual_result_updates_select(client):
     ritual = _make_ritual("r-1", "Тест ритуал")
     mock_repo = _mock_rituals_repo(find_by_id_result=ritual)
     with patch("miniapp.backend.routes.writes._rituals_pg_repo", mock_repo), \
+         patch("arcana.deeds.rituals._repo", mock_repo), \
+         patch("arcana.deeds.rituals.journal.snapshot", AsyncMock(return_value=None)), \
          patch("miniapp.backend.routes.writes.get_user_id",
                AsyncMock(return_value=FAKE_USER_ID)):
         r = client.post("/api/arcana/rituals/r-1/result",
