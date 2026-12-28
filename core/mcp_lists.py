@@ -16,7 +16,7 @@ from __future__ import annotations
 from datetime import date
 from typing import Any, Dict, Iterable, List, Optional
 
-from core import mcp_practice                     # the client-name rule of practice titles (ADR-0040)
+from core import categories, mcp_practice                     # the client-name rule of practice titles (ADR-0040)
 from core.list_manager import LIST_CATEGORIES, REMIND_DEFAULTS
 from core.mcp_memory import McpMemoryError, one_line as line, send_alert  # noqa: F401 — send_alert: the same line format in the log group
 from core.repos import pg_nexus_lists_mcp_repo as repo
@@ -47,13 +47,20 @@ UNDO_WORDS = {
 }
 
 
+def _nexus_category(raw: Dict[str, Any]) -> str:
+    category = raw.get("category") or DEFAULT_CATEGORY
+    if category in CATEGORIES:
+        return category
+    # the token of the lists does not write to the Atelier: the agent is told where such a thing goes
+    where = "cosmetics and hygiene live in the Atelier, add them to its wishlist or things; " if categories.is_care(category) else ""
+    raise McpMemoryError(422, "bad_category", f"{where}category is one of: {', '.join(CATEGORIES)}")
+
+
 def _clean_item(raw: Dict[str, Any]) -> Dict[str, Any]:
     name = line(raw.get("name"), "name")
     if not name:
         raise McpMemoryError(422, "bad_name", "name is empty")
-    category = raw.get("category") or DEFAULT_CATEGORY
-    if category not in CATEGORIES:
-        raise McpMemoryError(422, "bad_category", f"category is one of: {', '.join(CATEGORIES)}")
+    category = _nexus_category(raw)
     quantity = raw.get("quantity")
     if quantity is not None and not (0 < float(quantity) <= 10000):
         raise McpMemoryError(422, "bad_quantity", "quantity is above 0 and at most 10000")
@@ -90,9 +97,7 @@ def _clean_shop_item(raw: Dict[str, Any]) -> Dict[str, Any]:
     name = line(raw.get("name"), "name")
     if not name:
         raise McpMemoryError(422, "bad_name", "name is empty")
-    category = raw.get("category") or DEFAULT_CATEGORY
-    if category not in CATEGORIES:
-        raise McpMemoryError(422, "bad_category", f"category is one of: {', '.join(CATEGORIES)}")
+    category = _nexus_category(raw)
     quantity = raw.get("quantity")
     if quantity is not None and not (0 < float(quantity) <= 10000):
         raise McpMemoryError(422, "bad_quantity", "quantity is above 0 and at most 10000")

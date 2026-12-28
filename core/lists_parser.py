@@ -24,7 +24,6 @@ from typing import Optional
 
 from core.claude_client import ask_claude
 from core import categories
-from core.list_manager import LIST_CATEGORIES
 
 logger = logging.getLogger("nexus.lists_parser")
 
@@ -92,7 +91,7 @@ def build_buy_system(
 ) -> str:
     """Собрать system-промпт для парсинга «добавь в покупки …»."""
     today_iso = today_iso or datetime.now(timezone(timedelta(hours=3))).strftime("%Y-%m-%d")
-    cats = ", ".join(LIST_CATEGORIES)
+    cats = ", ".join(categories.list_values(care=True))
     prio = " / ".join(_PRIORITY_VALUES)
 
     parts = [
@@ -119,7 +118,7 @@ def build_buy_system(
         "   - молоко/хлеб/яйца/мясо/еда → 🍜 Продукты\n"
         "   - туалетная бумага/мыло/порошок/лампочки → 🏠 Жильё\n"
         "   - таблетки/пластырь/витамины → 🏥 Здоровье\n"
-        "   - шампунь/крем/маска → 💅 Бьюти\n"
+        "   - косметика и гигиена (шампунь/крем/маска/краска для волос/бритвы/дезодорант) → 🧴 Уход\n"
         "   - свечи/ладан/благовония → 🕯️ Расходники\n"
         "   - масла/травы → 🌿 Травы/Масла\n"
         "   - карты Таро/колоды → 🃏 Карты/Колоды\n"
@@ -240,6 +239,8 @@ def _item_category(name: str, said: str) -> Optional[str]:
     """Категория позиции: ответ модели сверяется со справочником, привычки и канцелярия решаются по названию."""
     if categories.is_habit(name):
         return categories.get("habits").stored
+    if categories.is_care(said):
+        return categories.CARE
     found = categories.checked(said, categories.LISTS)
     if categories.is_craft(name) and found in ("", categories.get("other").stored):
         return categories.get("hobby").stored
