@@ -1,9 +1,7 @@
 """core/booking/linkage.py — confirmed booking → Nexus task / 🔮 Work (#23 B6, ADR-0026 §3).
 
-Direct SQLAlchemy-Core writes against the `tasks` / `works` tables. Zarya's
-narrow image ships those table defs (`core/repos/tasks_tables`,
-`arcana/repos/works_tables`) but NOT the full repos, so we insert here rather
-than call `pg_tasks_repo` / `pg_works_repo`.
+The task is made and moved through `core.deeds`; the work through `owner_deeds`,
+the one door to those tables (#602).
 
   friends → `tasks` row, deadline = meeting start (shows in «Мой день», no
             reminder — Zarya owns the reminders)
@@ -22,6 +20,7 @@ from typing import Optional
 
 import sqlalchemy as sa
 
+from core.booking import owner_deeds
 from core.booking.kinds import DEFAULT_CATEGORY, DEFAULT_TITLE, WORK_CATEGORY
 from core.booking.tables import booking_meeting_type
 from core.booking.repo import (
@@ -63,31 +62,15 @@ def _utc_wall(moment: datetime) -> str:
 
 
 def _link_sync(eng, b: Booking):
-    uid = b.user_id or None
-    from arcana.repos.works_tables import work_status, works
-
-    with eng.begin() as conn:
-        kind = None
-        if b.meeting_type_id:
+    kind = None
+    if b.meeting_type_id:
+        with eng.connect() as conn:
             kind = conn.execute(sa.select(booking_meeting_type.c.slug, booking_meeting_type.c.title)
                                 .where(booking_meeting_type.c.id == b.meeting_type_id)).first()
-        sid = conn.execute(
-            sa.select(work_status.c.id).where(work_status.c.code == "scheduled")
-        ).scalar()
-        if sid is None:  # migration not applied yet → fall back to 'open'
-            sid = conn.execute(
-                sa.select(work_status.c.id).where(work_status.c.code == "open")
-            ).scalar()
-        row = conn.execute(
-            works.insert().values(
-                title=f"🔮 {b.requester_name}: {kind.title.lower() if kind and kind.title else DEFAULT_TITLE}",
-                status_id=sid,
-                scheduled_at=b.start_at,
-                category=WORK_CATEGORY.get(kind.slug if kind else "", DEFAULT_CATEGORY),
-                user_id=uid,
-            ).returning(works.c.id)
-        ).first()
-    return ("arcana_work_id", str(row[0]))
+    work_id = owner_deeds.add_work(
+        eng, b.user_id, title=f"🔮 {b.requester_name}: {kind.title.lower() if kind and kind.title else DEFAULT_TITLE}",
+        at=b.start_at, category=WORK_CATEGORY.get(kind.slug if kind else "", DEFAULT_CATEGORY))
+    return ("arcana_work_id", work_id)
 
 
 async def link_booking(b: Booking, *, engine=None) -> Booking:
@@ -113,17 +96,8 @@ async def link_booking(b: Booking, *, engine=None) -> Booking:
 
 
 def _unlink_sync(eng, b: Booking) -> None:
-    with eng.begin() as conn:
-        if b.arcana_work_id and b.user_id:
-            from arcana.repos.works_tables import work_status, works
-
-            aid = conn.execute(
-                sa.select(work_status.c.id).where(work_status.c.code == "archived")
-            ).scalar()
-            conn.execute(
-                works.update().where(works.c.id == int(b.arcana_work_id), works.c.user_id == b.user_id)
-                .values(status_id=aid)
-            )
+    if b.arcana_work_id and b.user_id:
+        owner_deeds.archive_work(eng, b.user_id, b.arcana_work_id)
 
 
 async def unlink_booking(b: Booking, *, engine=None) -> None:
@@ -142,13 +116,8 @@ async def unlink_booking(b: Booking, *, engine=None) -> None:
 
 def _retime_sync(eng, b: Booking) -> None:
     """The work of a practice booking takes the new time; the friend's task goes through core/deeds."""
-    with eng.begin() as conn:
-        if b.arcana_work_id and b.user_id:
-            from arcana.repos.works_tables import works
-            conn.execute(
-                works.update().where(works.c.id == int(b.arcana_work_id), works.c.user_id == b.user_id)
-                .values(scheduled_at=b.start_at)
-            )
+    if b.arcana_work_id and b.user_id:
+        owner_deeds.retime_work(eng, b.user_id, b.arcana_work_id, b.start_at)
 
 
 async def complete_linked_booking(
