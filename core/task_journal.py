@@ -21,16 +21,28 @@ logger = logging.getLogger("core.task_journal")
 CLOSED = ("Done", "Complete", "Archived")
 
 
+#: what she may add to a task afterwards: any of it changed, and the write is no longer undone over it
+HERS = ("note", "priority", "category", "duration_min", "repeat", "repeat_time", "day_of_week", "cat_id", "shared",
+        "for_sitter", "care_label", "parent_task_id")
+
+
 def stamp(task) -> Dict[str, Any]:
     """The task as the write left it: what a later change of hers would move."""
     return {"title": task.title, "deadline": task.deadline or "", "reminder": task.reminder or "",
-            "all_day": bool(getattr(task, "deadline_all_day", False)), "closed": task.status in CLOSED}
+            "all_day": bool(getattr(task, "deadline_all_day", False)), "closed": task.status in CLOSED,
+            **{name: str(getattr(task, name, None) or "") for name in HERS}}
 
 
 def values(task, tz_offset: int) -> Dict[str, str]:
-    """Deadline and reminder on the owner's clock: what the screen shows and what the undo puts back."""
+    """Deadline and reminder on the owner's clock, for the screen; ``at_*`` keep the moment itself (a date for «all
+    day»), so that an undo after a change of the time zone puts back the same moment."""
+    all_day = bool(getattr(task, "deadline_all_day", False))
+    deadline = deeds.deadline_wall(task, tz_offset) if task.deadline else ""
+    if deadline and all_day and tz_offset >= 0:
+        deadline = to_local_wall(task.deadline, tz_offset)[:10]     # after a zone change: stored as local midnight
     reminder = to_local_wall(task.reminder, tz_offset)[:16] if task.reminder else ""
-    return {"deadline": deeds.deadline_wall(task, tz_offset) if task.deadline else "", "reminder": reminder}
+    return {"deadline": deadline, "reminder": reminder,
+            "at_deadline": deadline if all_day else (task.deadline or ""), "at_reminder": task.reminder or ""}
 
 
 def changed_since(write: Dict[str, Any], task) -> bool:
@@ -92,15 +104,27 @@ async def undo(user_id: str, write_id: int, tg_id: int) -> Dict[str, Any]:
 
 async def _cancel(user_id: str, task, tg_id: int) -> str:
     from core.deeds.cancelling import cancel
-    res = await cancel(str(task.id), user_id=user_id, tg_id=tg_id, source="assistant_undo")
+    res = await cancel(str(task.id), user_id=user_id, tg_id=tg_id, source="miniapp")          # pressed on a screen: the chat message is edited
     return "undone" if res.ok else "unavailable"
 
 
 async def _move_back(user_id: str, task, tg_id: int, before: Dict[str, str]) -> str:
     tz = await deeds._tz(tg_id, None)
-    reminder, deadline = before.get("reminder", ""), before.get("deadline", "")
+    deadline, reminder = _wall(before.get("at_deadline", ""), tz), _wall(before.get("at_reminder", ""), tz)
     if reminder and not moving.is_future(reminder, tz, datetime.now(timezone(timedelta(hours=tz)))):
         reminder = ""                        # a past reminder cannot be set again; the deadline goes back anyway
-    res = await moving.move(str(task.id), user_id=user_id, tg_id=tg_id, deadline=deadline, reminder=reminder,
-                            keep_time=False, meeting=moving.MEETING_KEEP, tz_offset=tz)
-    return "undone" if res.ok else "unavailable"
+
+    async def put(**what) -> bool:
+        res = await moving.move(str(task.id), user_id=user_id, tg_id=tg_id, keep_time=False,
+                                meeting=moving.MEETING_KEEP, tz_offset=tz, **what)
+        return res.ok
+
+    if deadline:
+        ok = await put(deadline=deadline, reminder=reminder)
+    else:                                    # taking the date away takes the reminder too: it goes back after
+        ok = await put(deadline="") and (not reminder or await put(reminder=reminder))
+    return "undone" if ok else "unavailable"
+
+
+def _wall(moment: str, tz_offset: int) -> str:
+    return to_local_wall(moment, tz_offset)[:16] if "T" in moment else moment

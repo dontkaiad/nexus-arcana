@@ -25,6 +25,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from core.classifier import _haiku_task_category
 from core import mcp_tasks as rules
 from core import deeds, task_journal
+from core.deeds import moving
 from core.bot_notify import notify_log_group
 from core.config import config
 from core.user_manager import get_user_id
@@ -256,7 +257,8 @@ async def mcp_reschedule_task(
         _reschedule_limiter.release()
         raise HTTPException(status_code=500, detail={"code": "update_failed", "message": "failed to update the task"})
 
-    await task_journal.record(user_id, task_journal.repo.RESCHEDULE, task_id, tz_offset, CLIENT, before)
+    if res.outcome != moving.UNCHANGED:          # a repeated request moves nothing: no row to «undo»
+        await task_journal.record(user_id, task_journal.repo.RESCHEDULE, task_id, tz_offset, CLIENT, before)
     new = {"deadline": d.isoformat(), "deadline_time": hhmm, "reminder": res.reminder or None}
     if res.reminder_dropped:
         new["reminder_dropped"] = True      # it would have landed in the past

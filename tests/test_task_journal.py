@@ -132,3 +132,46 @@ async def test_after_seven_days_there_is_no_undo():
 async def test_a_journal_that_cannot_be_written_does_not_lose_the_task(monkeypatch):
     monkeypatch.setattr(task_journal.repo, "add", lambda *a: (_ for _ in ()).throw(RuntimeError()))
     assert (await task(create())).title == TITLE and rows() == []
+
+
+def _reminder_only() -> str:
+    task_id = create()
+    _sql("UPDATE tasks SET deadline = NULL, reminder = :r WHERE id = :i",
+         r=datetime.now(timezone.utc) + timedelta(days=1), i=int(task_id))
+    return task_id
+
+
+async def test_undo_of_a_move_keeps_the_reminder_of_a_task_that_had_no_term():
+    task_id = _reminder_only()
+    was = (await task(task_id)).reminder
+    move(task_id, 5)
+    assert undo(rows()[0]["key"])["outcome"] == "undone"
+    back = await task(task_id)
+    assert not back.deadline and back.reminder[:16] == was[:16]
+
+
+async def test_undo_after_a_change_of_the_zone_keeps_the_moment(monkeypatch):
+    task_id = create()
+    move(task_id, 3)
+    move(task_id, 5)
+    was = datetime.fromisoformat(rows() and _sql(
+        "SELECT before->>'at_deadline' FROM task_mcp_writes WHERE user_id = :u ORDER BY id DESC LIMIT 1", u=MARK
+    ).scalar_one().replace("Z", "+00:00"))
+    monkeypatch.setattr(task_journal.deeds, "_tz", AsyncMock(return_value=5))
+    assert undo(rows()[0]["key"])["outcome"] == "undone"
+    assert datetime.fromisoformat((await task(task_id)).deadline.replace("Z", "+00:00")) == was
+
+
+@pytest.mark.parametrize("change", ["note = 'купить грунт'", "duration_min = 40"])
+async def test_what_she_added_keeps_the_created_task(change):
+    task_id = create()
+    _sql(f"UPDATE tasks SET {change} WHERE id = :i", i=int(task_id))
+    [row] = rows()
+    assert row["state"] == "changed" and undo(row["key"])["outcome"] == "changed"
+
+
+async def test_a_repeated_move_leaves_no_second_row():
+    task_id = create()
+    move(task_id, 5)
+    move(task_id, 5)
+    assert [r["action"] for r in rows()] == ["Перенёс задачу", "Создал задачу"]
