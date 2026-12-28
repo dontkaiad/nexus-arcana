@@ -728,6 +728,14 @@ class PgArcanaInventoryRepo:
     async def record(self, user_id: str, items: List[dict]) -> "List[tuple]":
         return await asyncio.to_thread(_ai_record_sync, user_id, items)
 
+    def set_left_in(self, conn, item_id: int, user_id: str, left: float) -> None:
+        """What is left after a write-off, inside the caller's transaction; nothing left: the item is archived."""
+        values = {"quantity": max(float(left), 0.0), "updated_at": text("now()")}
+        if left <= 0:
+            values["status"] = _pg_status("Archived")
+        conn.execute(arcana_inventory.update().where(
+            arcana_inventory.c.id == item_id, arcana_inventory.c.user_id == require_owner(user_id)).values(**values))
+
     def archive_in(self, conn, item_id: int, user_id: str) -> None:
         conn.execute(arcana_inventory.update()
                      .where(arcana_inventory.c.id == item_id, arcana_inventory.c.user_id == require_owner(user_id))

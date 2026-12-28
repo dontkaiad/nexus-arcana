@@ -42,7 +42,7 @@ async def _owner_tg_id(user_id: str) -> int:
         return 0
 
 
-async def close_work_as_done(work_id: str, user_id: str) -> bool:
+async def close_work_as_done(work_id: str, user_id: str, closed: Optional[list] = None) -> bool:
     """Работа выполнена записью (ритуал/расклад). Одноразовая → ``done``, как раньше.
     Повторяющаяся → следующий цикл (статус 'open'), иначе запись
     практики убивала серию насовсем (#378). Ошибка сдвига, как и ошибка чтения Работы, не закрывает её:
@@ -52,9 +52,11 @@ async def close_work_as_done(work_id: str, user_id: str) -> bool:
         from arcana.repos.pg_works_repo import PgWorksRepo
         repo = PgWorksRepo()
         from core import deeds
-        from core.deeds import works as work_actions
+        from core.arcana_gate import works as works_gate
         tg_id = await _owner_tg_id(user_id)
-        res = await work_actions.done(work_id, user_id=user_id, tg_id=tg_id, tz_offset=None if tg_id else 3)
+        res, write_id = await works_gate.done(user_id, work_id, tg_id=tg_id, tz_offset=None if tg_id else 3)
+        if write_id and closed is not None:
+            closed.append(write_id)
         return res.ok or res.outcome == deeds.ALREADY
     except Exception as e:
         logger.warning("close_work_as_done failed: %s", e)
@@ -68,6 +70,7 @@ async def link_practice_record(
     category: str,
     title: str,
     user_id: str,
+    closed: Optional[list] = None,
 ) -> Tuple[Optional[str], bool]:
     """#154 стадия 5: привязать выполненную запись(и) к Работе.
 
@@ -99,7 +102,7 @@ async def link_practice_record(
             return (None, False)
         for rid in ids:
             await set_event_work_id(entity_type, rid, str(work_id), user_id)
-        await close_work_as_done(str(work_id), user_id)
+        await close_work_as_done(str(work_id), user_id, closed)
         return (str(work_id), created)
     except Exception as e:
         logger.warning("link_practice_record(%s) failed: %s", entity_type, e)

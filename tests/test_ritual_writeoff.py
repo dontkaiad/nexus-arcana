@@ -83,33 +83,11 @@ async def test_apply_callback_marks_ritual_written_off():
     cb.data = "wo_apply:55"
     cb.answer = AsyncMock()
     cb.message.edit_text = AsyncMock()
-    mark = AsyncMock(return_value=True)
-    repo = MagicMock(claim_writeoff=mark)
-    with patch("arcana.deeds.rituals._stock.search", AsyncMock(return_value=[])), \
-         patch("arcana.deeds.rituals.inventory_update",
-               AsyncMock(return_value={"updated": "соль", "quantity": 150})), \
-         patch("arcana.deeds.rituals._repo", repo):
+    write = AsyncMock(return_value=MagicMock(outcome="saved", notes=["соль: −50г (осталось 150)"], writes=()))
+    with patch("arcana.handlers.ritual_writeoff.rituals_gate.write_off", write):
         await cb_apply(cb, user_id="u1")
-    mark.assert_awaited_once_with("777", "u1")
-
-
-@pytest.mark.asyncio
-async def test_apply_callback_writes_inventory():
-    from arcana.deeds.rituals import write_off
-    rows = [
-        {"name": "соль", "needed": 50, "unit": "г",
-         "current": 200, "after": 150, "found": True, "inventory_name": "соль"},
-        {"name": "травы", "needed": None, "unit": "", "found": False},
-    ]
-    with patch("arcana.deeds.rituals._stock.search", AsyncMock(return_value=[])), \
-         patch("arcana.deeds.rituals.inventory_update",
-               AsyncMock(return_value={"updated": "соль", "quantity": 150,
-                                        "archived": False, "suggest_buy": False,
-                                        "category": "🕯️ Расходники"})) as upd:
-        notes = (await write_off("u1", rows)).notes
-    assert any("соль" in n and "150" in n for n in notes)
-    assert any("травы" in n for n in notes)
-    upd.assert_awaited_once()
+    assert write.await_args.args[0] == "u1" and write.await_args.args[2] == "777"
+    assert "соль" in cb.message.edit_text.await_args.args[0]
 
 
 @pytest.mark.asyncio

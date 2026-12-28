@@ -17,7 +17,9 @@ from sqlalchemy.engine import Connection
 
 from core.owner import require_owner
 from arcana.repos import pg_practice_journal as journal
+from arcana.repos import pg_practice_works as practice_works
 from arcana.repos.rituals_repo import Ritual
+from core.repos.pg_nexus_lists_repo import PgArcanaInventoryRepo
 from arcana.repos.rituals_tables import (
     engagement_type,
     magical_purpose,
@@ -418,12 +420,20 @@ class PgRitualsRepo:
         args = {k: v for k, v in locals().items() if k != "self"}
         return await asyncio.to_thread(self._record_sync, args)
 
-    def _note_work_sync(self, ritual_id: str, work_id: str, user_id: str) -> None:
+    def _note_work_sync(self, record_id: str, work_id: str, user_id: str, done_write: int) -> None:
         with get_engine().begin() as conn:
-            journal.note(conn, user_id, "ritual_work", int(ritual_id), {"work": int(work_id)})
+            practice_works.note_in(conn, "rituals", int(record_id), int(work_id), user_id, done_write)
 
-    async def note_work(self, ritual_id: str, work_id: str, user_id: str) -> None:
-        await asyncio.to_thread(self._note_work_sync, ritual_id, work_id, user_id)
+    async def note_work(self, record_id: str, work_id: str, user_id: str, done_write: int = 0) -> None:
+        await asyncio.to_thread(self._note_work_sync, record_id, work_id, user_id, done_write)
+
+    def _closed_work_sync(self, record_id: str, user_id: str) -> Optional[int]:
+        with get_engine().connect() as conn:
+            return practice_works.closed_in(conn, "rituals", int(record_id), require_owner(user_id))
+
+    async def closed_work(self, record_id: str, user_id: str) -> Optional[int]:
+        """The «done» to take back after this record was removed; None: leave the work as it is."""
+        return await asyncio.to_thread(self._closed_work_sync, record_id, user_id)
 
     def remove_in(self, conn, ritual_id: int, user_id: str) -> None:
         """Archive; a work that was made only for this ritual goes with it."""
@@ -436,27 +446,50 @@ class PgRitualsRepo:
             "UPDATE works SET status_id = (SELECT id FROM work_status WHERE code = 'archived'), updated_at = now() "
             "WHERE id = :w AND user_id = :u "
             "AND EXISTS (SELECT 1 FROM practice_writes p WHERE p.user_id = :u AND p.kind = 'ritual_work' "
-            "            AND p.after->>'work' = CAST(:w AS text)) "
+            "            AND p.after->>'work' = CAST(:w AS text) AND coalesce(p.after->>'created', 'true') = 'true') "
             "AND NOT EXISTS (SELECT 1 FROM rituals r WHERE r.user_id = :u AND r.work_id = :w AND NOT r.archived)"),
             {"w": work_id, "u": user_id})
 
-    def _claim_writeoff_sync(self, ritual_id: str, user_id: str, claim: bool) -> bool:
+    def _claim_in(self, conn, ritual_id: str, user_id: str) -> bool:
+        """True: the ritual is there, its consumables were not written off before, and are marked so now."""
         if not str(ritual_id).isdigit():
             return False
-        free = rituals.c.consumables_written_off
-        stmt = rituals.update().where(rituals.c.id == int(ritual_id), rituals.c.user_id == require_owner(user_id))
-        if claim:
-            stmt = stmt.where(free.is_(None), rituals.c.archived.isnot(True))
-        with get_engine().begin() as conn:
-            return conn.execute(stmt.values(consumables_written_off=datetime.now(timezone.utc) if claim else None)
-                                ).rowcount > 0
+        return conn.execute(
+            rituals.update().where(rituals.c.id == int(ritual_id), rituals.c.user_id == require_owner(user_id),
+                                   rituals.c.consumables_written_off.is_(None), rituals.c.archived.isnot(True))
+            .values(consumables_written_off=datetime.now(timezone.utc))).rowcount > 0
 
-    async def claim_writeoff(self, ritual_id: str, user_id: str) -> bool:
-        """True: the ritual is there, its consumables were not written off before, and are marked so now."""
-        return await asyncio.to_thread(self._claim_writeoff_sync, ritual_id, user_id, True)
+    def _write_off_sync(self, claim: str, wanted: list, user_id: str, ritual_id: str) -> Optional[list]:
+        user_id = require_owner(user_id)
+        stock, writes = PgArcanaInventoryRepo(), []
+        with get_engine().begin() as conn:
+            journal.lock(conn, user_id, "ritual_writeoff")
+            if claim and not self._claim_in(conn, claim, user_id):
+                return None
+            for item_id, left in wanted:
+                before = journal.row(conn, "arcana_inventory", item_id, user_id, for_update=True)
+                if before is None:
+                    continue
+                stock.set_left_in(conn, item_id, user_id, left)
+                write_id = journal.changed_in(conn, user_id, "ritual_writeoff", "arcana_inventory", item_id, before,
+                                              ("quantity", "status"), extra={"ritual": ritual_id})
+                if write_id:
+                    writes.append(write_id)
+        return writes
+
+    async def write_off(self, claim: str, wanted: list, user_id: str, ritual_id: str) -> Optional[list]:
+        """One transaction: mark the ritual `claim`, set what is left of each stock item, journal it.
+        The journal ids; None: the ritual is removed or was written off before, nothing changed."""
+        return await asyncio.to_thread(self._write_off_sync, claim, wanted, user_id, ritual_id)
+
+    def _unclaim_writeoff_sync(self, ritual_id: str, user_id: str) -> None:
+        with get_engine().begin() as conn:
+            conn.execute(rituals.update()
+                         .where(rituals.c.id == int(ritual_id), rituals.c.user_id == require_owner(user_id))
+                         .values(consumables_written_off=None))
 
     async def unclaim_writeoff(self, ritual_id: str, user_id: str) -> None:
-        await asyncio.to_thread(self._claim_writeoff_sync, ritual_id, user_id, False)
+        await asyncio.to_thread(self._unclaim_writeoff_sync, ritual_id, user_id)
 
     def _list_by_client_sync(
         self,
