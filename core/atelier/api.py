@@ -10,7 +10,7 @@ import asyncio
 import hashlib
 import json
 import logging
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import IO, Any, Dict, List, Optional, Tuple
 
 import httpx
@@ -152,6 +152,20 @@ class ApiAtelier(AtelierGateway):
         kept = {"user_id": user_id, "day": day.isoformat(), "items": res["items"], "generated_at": res["generated_at"]}
         self._store("atelier_today.json", kept)
         return {"available": True, "generated_at": res["generated_at"], "url": url, "items": res["items"]}
+
+    def plan(self, user_id: str, start: date, days: int) -> Dict[str, Any]:
+        try:
+            if not self._mine(user_id):
+                return {"available": True, "generated_at": None, "url": self.page, "days": []}
+            res = self._request("POST", "/plan", json={"start": start.isoformat(), "days": days})
+        except AtelierUnavailable:
+            last = self._stored("atelier_plan.json") or {}
+            asked = {(start + timedelta(days=n)).isoformat() for n in range(days)}
+            kept = [d for d in last.get("days", []) if d["day"] in asked] if last.get("user_id") == user_id else []
+            return {"available": False, "url": self.page, "days": kept, "generated_at": last["generated_at"] if kept else None}
+        kept = {"user_id": user_id, "days": res["days"], "generated_at": res["generated_at"]}
+        self._store("atelier_plan.json", kept)
+        return {"available": True, "url": self.page, "days": res["days"], "generated_at": res["generated_at"]}
 
     def today_act(self, user_id: str, *, item_id: str, step_id: str, action: str, day: date, key: str,
                   today: date) -> Dict[str, Any]:

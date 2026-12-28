@@ -538,7 +538,7 @@ async def tick(flow, now: Optional[datetime] = None) -> None:
                 # следующий раз серии в базе появится только когда придёт: считаем, выпадает ли он на сегодня
                 from core.reminder_scheduler import next_cycle_due
                 ahead = next_cycle_due(item.repeat, item.repeat_time, item.reminder_wall, t["tz"],
-                                       datetime.fromisoformat(f"{end_wall}:00{at.isoformat()[-6:]}"))
+                                       datetime.fromisoformat(f"{end_wall}:00{at.isoformat()[-6:]}"), series=item.series)
             limit = rules.MAX_RINGS - 1 if ahead else rules.MAX_RINGS
             rung = t["rings"] if t["day"] == at.strftime("%Y-%m-%d") else min(t["rings"], 1)   # вчерашние не в счёт
             action = rules.decide(limit=limit, phase=t["phase"], meeting=t["meeting"], rings=rung,

@@ -163,6 +163,9 @@ class _NexusReminderAdapter(tasks.ReminderAdapter):
         if new_deadline_wall:
             # со временем, если оно было ('весь день' остаётся датой → deadline_all_day не слетает)
             props["Дедлайн"] = tasks._date_with_tz(new_deadline_wall, tz_offset)
+        if any(item.series):                       # перенос на один раз кончился вместе с циклом
+            props["Место в серии"] = None
+            props.setdefault("Дедлайн", {"date": None})
         await tasks._repo.set_props(item.id, props)
 
     async def owner_groups(self):
@@ -213,6 +216,7 @@ class _NexusReminderAdapter(tasks.ReminderAdapter):
             deadline_wall=tasks._deadline_wall(task, tz_offset),
             duration_min=task.duration_min,
             raw=task,
+            series=tasks.deeds.series_place(task),
         )
 
 

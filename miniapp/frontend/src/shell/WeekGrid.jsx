@@ -2,7 +2,7 @@
 // another day and hour, its lower edge makes it longer; over the hours stands what has a day and no hour.
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { Check } from './Plan.jsx'
+import { Check, From } from './Plan.jsx'
 import { Draft, topOf, useDayDrag } from './DayGrid.jsx'
 import { plain } from './logic.js'
 import { hours, lay, nowOn, said, span, tone } from './dayGrid.js'
@@ -62,7 +62,7 @@ export function WeekGrid({ data, night, onDrop, onAdd, onTick, onOpen, children 
   }
   const open = (x) => { if (!dragged()) onOpen(x) }
   // what only rings on this day belongs to another one: a drag would move that day
-  const stays = (x, day) => x.done || !!x.repeat || !!x.fixed || (!night && !!x.date && x.date !== day)
+  const stays = (x, day) => x.source === 'module' ? !x.movable : x.done || (night ? !!x.repeat : !!x.ahead) || !!x.fixed || (!night && !!x.date && x.date !== day)
   const look = (x) => ({ '--cat': tone(x.section) })
   const aim = drag?.over && !drag.free ? drag : null
   const edge = aim && (aim.kind === 'length' ? aim.start + aim.dur : aim.start)
@@ -100,11 +100,11 @@ export function WeekGrid({ data, night, onDrop, onAdd, onTick, onOpen, children 
           const high = Math.max(x.dur ? LOW : NAMED, y(end) - y(shown)) - 2
           return (
             <div key={x.id} data-on={d.date} className={`wg-block${x.done ? ' done' : ''}${moving?.item.id === x.id ? ' held' : ''}${stays(x, d.date) ? ' stays' : ''}`}
-              title={`${said(start)}${x.dur ? `–${said(end)}` : ''} ${x.title}\n${plain(x.section)}`} style={{ ...look(x), ...wide(i, lane, lanes), top: y(shown) + 1, height: high, '--lines': Math.max(1, Math.floor((high - 5 - (high < TIMED ? 0 : 15)) / 16)) }}
+              title={`${said(start)}${x.dur ? `–${said(end)}` : ''} ${x.title}\n${x.from || plain(x.section)}`} style={{ ...look(x), ...wide(i, lane, lanes), top: y(shown) + 1, height: high, '--lines': Math.max(1, Math.floor((high - 5 - (high < TIMED ? 0 : 15)) / 16)) }}
               onPointerDown={(e) => !stays(x, d.date) && begin(e, 'move', x)}>
-              <button type="button" className="grow" onClick={() => open(x)}>{high >= TIMED && <time>{said(start)}{x.dur && lanes === 1 ? `–${said(end)}` : ''}</time>}<b>{x.title}</b></button>
-              {today && lanes === 1 && <Check done={x.done} disabled={x.done && !!x.repeat} label={x.title} onClick={() => !dragged() && onTick(x)} />}
-              {!x.done && !x.repeat && !x.fixed && <i className="edge" aria-hidden="true" onPointerDown={(e) => { e.stopPropagation(); begin(e, 'length', x) }} />}
+              <button type="button" className="grow" onClick={() => open(x)}>{high >= TIMED && <time>{said(start)}{x.dur && lanes === 1 ? `–${said(end)}` : ''}</time>}<b>{x.title}<From card={x} /></b></button>
+              {(x.source === 'module' ? x.open : today) && lanes === 1 && <Check done={x.done} disabled={x.done && !!x.repeat} label={x.title} onClick={() => !dragged() && onTick(x)} />}
+              {!x.done && !x.repeat && !x.fixed && x.source !== 'module' && <i className="edge" aria-hidden="true" onPointerDown={(e) => { e.stopPropagation(); begin(e, 'length', x) }} />}
             </div>
           )
         }))}

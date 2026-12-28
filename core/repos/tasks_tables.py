@@ -70,6 +70,10 @@ tasks = Table(
     Column("care_label", Text),
     # Whole hours from UTC of the zone in which reminder/deadline were set (migration d4f6a8c0e2b3); NULL = unknown.
     Column("tz_offset", SmallInteger),
+    # A repeating task moved this one time: where the cycle stands by its series, the owner's wall clock ('YYYY-MM-DD[THH:MM]').
+    # The next cycle is counted from here, not from the moved dates (migration c7e9a1b3d5f8). NULL: not moved.
+    Column("series_reminder", Text),
+    Column("series_deadline", Text),
     Column("user_id", Text, nullable=False, server_default=text("''")),
     Column("created_at", TIMESTAMP(timezone=True), nullable=False,
            server_default=text("now()")),

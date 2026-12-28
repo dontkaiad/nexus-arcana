@@ -110,3 +110,56 @@ async def test_until_the_night_ends_the_care_is_of_the_evening_before(gate, fake
                                        (17, "evening"), (23, "evening")])
 def test_which_part_of_the_day_is_open(hour, part):
     assert care_day.part_of(hour) == part
+
+
+# ── the cards in the plan ────────────────────────────────────────────────────
+
+def _her(clock: str):
+    return (patch.object(route, "get_user_id", AsyncMock(return_value=OWNER)),
+            patch.object(route, "today_user_tz", AsyncMock(return_value=(date.today(), 3))),
+            patch.object(route.care_day, "local_now", return_value=_at(clock)))
+
+
+async def test_a_card_is_put_elsewhere_for_this_day_only(gate, fake, routine):
+    who, zone, clock = _her("12:00")
+    with who, zone, clock:
+        assert (await route.today_modules(1))["modules"][0]["moves"] == {}
+        before = list(fake.calls)
+        moved = await route.today_module_move("atelier", route.MoveBody(card="evening", time="22:30", day=date.today()), 1)
+        assert moved["moves"] == {"evening": "22:30"} and fake.calls == before          # the Atelier hears nothing
+        await route.today_module_move("atelier", route.MoveBody(card="routine-14", time="00:15", day=date.today()), 1)
+        shown = (await route.today_modules(1))["modules"][0]
+        assert shown["moves"] == {"evening": "22:30", "routine-14": "00:15"}
+        assert (await route.week_modules(None, 1))["modules"][0]["moves"] == shown["moves"]
+        await route.today_module_move("atelier", route.MoveBody(card="evening", time=None, day=date.today()), 1)
+        assert (await route.today_modules(1))["modules"][0]["moves"] == {"routine-14": "00:15"}
+    tomorrow = _at("12:00") + timedelta(days=1)
+    with who, patch.object(route, "today_user_tz", AsyncMock(return_value=(tomorrow.date(), 3))), \
+         patch.object(route.care_day, "local_now", return_value=tomorrow):
+        assert (await route.today_modules(1))["modules"][0]["moves"] == {}
+        with pytest.raises(HTTPException) as late:
+            await route.today_module_move("atelier", route.MoveBody(card="evening", time="22:00", day=date.today()), 1)
+        assert late.value.status_code == 409
+
+
+@pytest.mark.parametrize("clock,since", [("12:00", 0), ("01:00", -1)])
+async def test_the_week_begins_with_the_evening_that_is_still_open(gate, routine, clock, since):
+    who, zone, now = _her(clock)
+    with who, zone, now:
+        week = await route.week_modules(None, 1)
+    days = [d["day"] for d in week["modules"][0]["days"]]
+    assert week["day"] == days[0] == (date.today() + timedelta(days=since)).isoformat()
+    assert week["start"] == date.today().isoformat() and days[-1] == (date.today() + timedelta(days=6)).isoformat()
+
+
+async def test_a_silent_atelier_keeps_the_week_it_gave_and_an_old_one_has_none(gate, fake, routine):
+    who, zone, now = _her("12:00")
+    with who, zone, now:
+        fake.down = "404"                                  # an Atelier that does not know the route yet
+        assert (await route.week_modules(None, 1))["modules"] == []
+        fake.down = None
+        assert (await route.week_modules(None, 1))["modules"][0]["available"] is True
+        fake.down = "refused"
+        silent = (await route.week_modules(None, 1))["modules"][0]
+        assert silent["available"] is False and len(silent["days"]) == 7
+        assert (await route.week_modules(date.today() + timedelta(days=200), 1))["modules"] == []

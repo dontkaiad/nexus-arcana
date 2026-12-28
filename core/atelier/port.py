@@ -70,8 +70,14 @@ class AtelierGateway:
 
     def today(self, user_id: str, day: date) -> Dict[str, Any]:
         """ADR-0063 read: {available, generated_at, url, items}; an item of kind `steps` is {id, kind, title, part, time,
-        steps: [{id, title, done, situational}], actions, link}. A silent module: the last items of this day with
+        steps: [{id, title, done, situational}], actions, link} and how it stands in the plan, each may be null: card (the
+        name of a card of its own), time (HH:MM), minutes, about (`cats`). A silent module: the last items of this day with
         `available: False` (none if nothing was ever read)."""
+        raise NotImplementedError
+
+    def plan(self, user_id: str, start: date, days: int) -> Dict[str, Any]:
+        """The items of several days in a row, for the week: {available, generated_at, url, days: [{day, items}]}. A silent
+        module: the last ones read for these days with `available: False`."""
         raise NotImplementedError
 
     def export_extra(self, user_id: str) -> Optional[Dict[str, Any]]:

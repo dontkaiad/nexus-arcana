@@ -6,6 +6,9 @@ export function Check({ done, onClick, label, disabled }) {
   )
 }
 
+// where a card comes from, when it is not a task of Nexus
+export const From = ({ card }) => card.source === 'module' && <i className="from">{card.from.toLowerCase()}</i>
+
 export function Subtasks({ items, onToggle }) {
   return (
     <div className="subs">

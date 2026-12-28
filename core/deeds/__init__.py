@@ -87,6 +87,11 @@ def _reminder_wall(task, tz_offset: int) -> str:
     return to_local_wall(task.reminder, tz_offset) if task and task.reminder else ""
 
 
+def series_place(task) -> "tuple[str, str]":
+    """(reminder, deadline) of this cycle by its series when the task was moved for one time (#751), else two empty."""
+    return tuple(getattr(task, "series", None) or ("", ""))
+
+
 def _zone(tz_offset: int) -> timezone:
     return timezone(timedelta(hours=tz_offset))
 
@@ -217,9 +222,13 @@ async def done(task_id: str, *, user_id: str, tg_id: int, source: str, chat_id: 
     if recurring:
         day_start = local.replace(hour=0, minute=0, second=0, microsecond=0)
         outcome, new_reminder, new_deadline = plan_done_shift(
-            repeat_kind(task), task.repeat_time, reminder, deadline, tz, now=local)
+            repeat_kind(task), task.repeat_time, reminder, deadline, tz, now=local, series=series_place(task))
         dates = {}
-        if outcome == SHIFTED:
+        if outcome == SHIFTED and any(series_place(task)):       # it was moved for this one time: back to its place, all of it
+            dates = {"Дедлайн": {"date": {"start": _with_zone(new_deadline, tz)} if new_deadline else None},
+                     "Напоминание": {"date": {"start": _with_zone(new_reminder, tz)} if new_reminder else None},
+                     "Место в серии": None}
+        elif outcome == SHIFTED:
             if task.deadline and new_deadline:
                 dates["Дедлайн"] = {"date": {"start": _with_zone(new_deadline, tz)}}
             if new_reminder:
@@ -349,12 +358,22 @@ async def sitter_advance(task, *, owner_tg: int, tz_offset: int, cycle: datetime
         await finish(task.id, user_id=task.user_id, source="sitter", journal=False)   # the cycle row is the journal
         return None
     _, interval = parse_repeat_time(task.repeat_time or "")
-    nxt = next_cycle_anchored(cycle.astimezone(local), repeat_kind(task), interval, datetime.now(timezone.utc))
+    series = series_place(task)
+    after = datetime.now(timezone.utc)
+    if any(series):                           # moved for one time: the step is from its place in the series, past the moved cycle
+        after = max(after, cycle).astimezone(local).replace(hour=23, minute=59)
+        cycle = datetime.fromisoformat(series[0] or series[1]).replace(tzinfo=local)
+    nxt = next_cycle_anchored(cycle.astimezone(local), repeat_kind(task), interval, after)
     nxt = nxt.replace(microsecond=0)          # the adapter's parser does not read microseconds: it would write NULL
     props = {"Напоминание": {"date": {"start": nxt.isoformat()}},
              "Время завершения": {"date": {"start": now_local.isoformat()}},
              "Статус": {"status": {"name": "In progress"}}}
-    if task.deadline:
+    if any(series):
+        days = nxt.date() - cycle.astimezone(local).date()
+        back = series[1] and (datetime.fromisoformat(series[1]) + days).strftime("%Y-%m-%dT%H:%M" if "T" in series[1] else "%Y-%m-%d")
+        props["Дедлайн"] = {"date": {"start": _with_zone(back, tz_offset)} if back else None}
+        props["Место в серии"] = None
+    elif task.deadline:
         try:
             old = datetime.fromisoformat(task.deadline.replace("Z", "+00:00"))
             moved = (old + (nxt - cycle.astimezone(local))).replace(microsecond=0)

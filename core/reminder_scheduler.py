@@ -37,7 +37,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 from aiogram import Bot
 
 from core import follow_up
-from core.recurrence import next_cycle_anchored, next_cycle_date, parse_repeat_time
+from core.recurrence import next_cycle_anchored, next_cycle_date, nth_cycle, parse_repeat_time
 from core.tz_display import origin_note
 
 logger = logging.getLogger("core.reminder_scheduler")
@@ -141,8 +141,43 @@ def shift_cycle(repeat: str, repeat_time: Optional[str], reminder_wall: str, dea
     return new_reminder, new_deadline
 
 
+def _naive(wall: str) -> datetime:
+    return datetime.strptime(wall[:16], "%Y-%m-%dT%H:%M") if "T" in wall else datetime.strptime(wall[:10], "%Y-%m-%d")
+
+
+def cycle_on(repeat: str, repeat_time: Optional[str], series: Tuple[str, str], day) -> Tuple[str, str]:
+    """The cycle of the series that falls on `day` when the row stands on a later one (an unanswered cycle is shifted and
+    rings today), else `series` as it is."""
+    _, ivl_days = parse_repeat_time(repeat_time or "")
+    anchor, n = _naive(series[0] or series[1]), 0
+    while nth_cycle(anchor, repeat, ivl_days, n).date() > day:
+        n -= 1
+    return _nth(series, repeat, ivl_days, n) if nth_cycle(anchor, repeat, ivl_days, n).date() == day else series
+
+
+def _nth(series: Tuple[str, str], repeat: str, ivl_days: int, n: int) -> Tuple[str, str]:
+    def step(wall: str) -> str:
+        return nth_cycle(_naive(wall), repeat, ivl_days, n).strftime("%Y-%m-%dT%H:%M" if "T" in wall else "%Y-%m-%d") if wall else ""
+    return step(series[0]), step(series[1])
+
+
+def next_in_series(repeat: str, repeat_time: Optional[str], series: Tuple[str, str], after: datetime) -> Tuple[str, str]:
+    """The next cycle of a task that was moved for one time (#751): counted from `series` = (reminder, deadline), the place
+    of this cycle in its series, never from the moved dates. At least one step on and strictly after `after` (local, naive)."""
+    reminder, deadline = series
+    canon = explicit_repeat_time(repeat_time)
+    if reminder and canon:
+        reminder = f"{reminder[:10]}T{canon}"
+    _, ivl_days = parse_repeat_time(repeat_time or "")
+    anchor = _naive(reminder or deadline)
+    n = 1
+    while nth_cycle(anchor, repeat, ivl_days, n) <= after:
+        n += 1
+    return _nth((reminder, deadline), repeat, ivl_days, n)
+
+
 def plan_done_shift(repeat: str, repeat_time: Optional[str], reminder_wall: str, deadline_wall: str,
-                    tz_offset: int, now: Optional[datetime] = None) -> Tuple[str, str, str]:
+                    tz_offset: int, now: Optional[datetime] = None, series: Tuple[str, str] = ("", "")) -> Tuple[str, str, str]:
     """Правило «Сделано» на повторяющейся записи — ОДНО для Задач Nexus и Работ Arcana, для бота и Mini App
     (#374, #375). Вход/выход — локальные настенные строки.
 
@@ -151,14 +186,20 @@ def plan_done_shift(repeat: str, repeat_time: Optional[str], reminder_wall: str,
         повторный тап после сдвига попадает сюда же, поэтому второго сдвига не бывает;
       * якорь в прошлом или сегодня (или его нет) → ``shifted``: ``shift_cycle``, и новый срок строго
         после сегодняшнего дня (запуск «сегодня позже» из «Времени повтора» — это уже закрытый цикл).
+      * ``series`` — цикл перенесли на один раз (#751): он закрыт, если наступил день переноса или его день в серии,
+        а следующий считается от места в серии.
 
     → (``'shifted'`` | ``'marked'``, напоминание, дедлайн)."""
     tz = timezone(timedelta(hours=tz_offset))
     now_local = (now or datetime.now(timezone.utc)).astimezone(tz)
     today = now_local.strftime("%Y-%m-%d")
     anchor = reminder_wall or deadline_wall
+    if any(series):
+        anchor = min(x[:10] for x in (anchor, series[0] or series[1]) if x)
     if anchor and anchor[:10] > today:
         return "marked", reminder_wall, deadline_wall
+    if any(series):
+        return ("shifted", *next_in_series(repeat, repeat_time, series, _naive(f"{today}T23:59")))
     new_reminder, new_deadline = shift_cycle(
         repeat, repeat_time, reminder_wall, deadline_wall, tz_offset, now=now_local)
     if new_reminder and new_reminder[:10] <= today:
@@ -168,7 +209,7 @@ def plan_done_shift(repeat: str, repeat_time: Optional[str], reminder_wall: str,
 
 
 def next_cycle_due(repeat: str, repeat_time: Optional[str], reminder_wall: str, tz_offset: int,
-                   now: Optional[datetime] = None) -> bool:
+                   now: Optional[datetime] = None, series: Tuple[str, str] = ("", "")) -> bool:
     """Наступил ли срок СЛЕДУЮЩЕГО цикла повторяющейся записи: напоминание + один шаг серии.
 
     Нужен periodic re-arm: повторяющееся напоминание после живого «🔔» остаётся в PG прошедшим,
@@ -181,6 +222,9 @@ def next_cycle_due(repeat: str, repeat_time: Optional[str], reminder_wall: str, 
         cur = _wall_to_dt(reminder_wall, tz_offset)
     except ValueError:
         return False
+    if any(series):
+        nxt = next_in_series(repeat, repeat_time, series, _naive(reminder_wall))
+        return _wall_to_dt(_ensure_datetime(nxt[0] or nxt[1]), tz_offset) <= now
     _, ivl_days = parse_repeat_time(repeat_time or "")
     nxt = next_cycle_anchored(cur, repeat, ivl_days, cur)   # now=cur → ровно один шаг от cur
     canon = explicit_repeat_time(repeat_time)
@@ -201,6 +245,7 @@ class ReminderItem:
     deadline_wall: str = ""     # 'YYYY-MM-DD' (весь день) или 'YYYY-MM-DDTHH:MM' или ''
     duration_min: Optional[int] = None
     raw: Any = None
+    series: Tuple[str, str] = ("", "")     # (напоминание, дедлайн) цикла по серии, если его перенесли на один раз
 
 
 class ReminderAdapter:
@@ -683,14 +728,20 @@ class ReminderScheduler:
                 rung = item.reminder_wall
                 if live and not thread["deadline"]:
                     rung = max(rung[:16], thread["anchor"][:16])
-                if (periodic or live) and not next_cycle_due(repeat, item.repeat_time, rung, tz, now_utc):
+                if (periodic or live) and not next_cycle_due(repeat, item.repeat_time, rung, tz, now_utc,
+                                                                   series=item.series):
                     continue
 
                 # Повторяющаяся: СНАЧАЛА сдвинуть серию в PG, потом уведомить — если
                 # процесс перезапустят между send и записью, следующий restore увидит
                 # future-reminder (pass 1), а не продублирует «Пропущено» (#206).
-                new_reminder, new_deadline = shift_cycle(
-                    repeat, item.repeat_time, item.reminder_wall, item.deadline_wall, tz, now_utc)
+                if any(item.series):
+                    new_reminder, new_deadline = next_in_series(
+                        repeat, item.repeat_time, item.series, now_utc.astimezone(timezone(timedelta(hours=tz))).replace(tzinfo=None))
+                    new_reminder = new_reminder or first_run_wall(item.repeat_time, tz, now_utc)
+                else:
+                    new_reminder, new_deadline = shift_cycle(
+                        repeat, item.repeat_time, item.reminder_wall, item.deadline_wall, tz, now_utc)
                 await ad.shift_series(item, new_reminder, new_deadline or None, tz)
                 await self.schedule_reminder(tg_id, item.title, new_reminder, item.id, tz,
                                              recipients=tgids)

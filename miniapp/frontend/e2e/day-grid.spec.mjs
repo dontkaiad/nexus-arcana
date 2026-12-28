@@ -110,13 +110,15 @@ test('a finger that scrolls moves nothing, a finger that holds moves the block',
   await expect(page.locator('.sheet .task-card')).toHaveCount(0)
 })
 
-test('a repeating thing keeps its time', async ({ page }) => {
+test('a repeating thing moves this one time', async ({ page }) => {
   test.skip(phone(), 'a mouse')
   const api = await open(page, (d) => { d.plan[2].repeat = 'Ежедневно' })
   const from = await middle(block(page, 'Созвон по проекту'))
-  await drag(page, from, { x: from.x, y: from.y - 80 })
-  await page.waitForTimeout(300)
-  expect(edits(api, '3')).toEqual([])
+  await drag(page, from, { x: from.x, y: from.y - 2 * await hour(page) })
+  await expect.poll(() => edits(api, '3')).toEqual([{ date: '2026-12-23', deadline_time: '17:00', once: true }])
+  await page.waitForTimeout(300)               // the press that ends a drag opens nothing
+  await block(page, 'Созвон по проекту').locator('.grow').click()
+  await expect(page.locator('.task-card')).toContainText('меняются на один раз')
 })
 
 test('the hour a thing would land on is said in large while it is held', async ({ page }) => {

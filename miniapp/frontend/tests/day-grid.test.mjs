@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { clock, dropAt, hours, lay, lengthTo, minutes, moveBody, moveTo, nowOn, partOf, place, said, span, tone, weekBody } from '../src/shell/dayGrid.js'
+import { byHour, clock, dropAt, hours, lay, lengthTo, minutes, moveBody, moveTo, nowOn, partOf, place, said, span, tone, weekBody } from '../src/shell/dayGrid.js'
 
 const at = (time, dur = 0, id = time) => ({ id, time, dur })
 
@@ -39,6 +39,8 @@ test('a move says the new time, takes the ring along and leaves another day alon
   assert.deepEqual(moveBody({ date: '2026-12-30', time: '16:00', remind: true }, to, day, true), { time: '18:00', reminder_date: day })
   assert.deepEqual(moveBody({ date: '', time: '16:00', remind: true }, to, day, true), { time: '18:00', reminder_date: day })
   assert.deepEqual(moveBody({ date: '', time: '' }, to, day, true), { date: day, deadline_time: '18:00' })
+  // a series moves this one time
+  assert.deepEqual(moveBody({ date: '', time: '16:00', remind: true, repeat: 'Ежедневно' }, to, day, true), { time: '18:00', reminder_date: day, once: true })
 })
 
 test('the night of Arcana goes on past midnight, till six', () => {
@@ -69,9 +71,21 @@ test('a thing that only touches the drawn foot of a short one keeps its width an
   assert.deepEqual(lay([at('15:00', 90, 'a'), at('16:00', 30, 'b')], 30).map((x) => x.lanes), [2, 2])
 })
 
+test('a card of a module goes on past midnight, a task of the day does not', () => {
+  const care = (time, dur, id = time) => ({ ...at(time, dur, id), source: 'module' })
+  assert.deepEqual(hours([at('16:00'), care('00:00', 50)], minutes('14:20')), [14, 25])
+  assert.deepEqual(hours([care('11:00', 10), at('23:40', 60)], minutes('14:20')), [11, 24])
+  assert.deepEqual(lay([care('00:50', 10), at('23:00', 60), care('00:00', 50)], 10).map((x) => [x.start, x.end]), [[1380, 1440], [1440, 1490], [1490, 1500]])
+  assert.deepEqual([care('00:00'), at(''), at('09:00'), care('23:40')].sort(byHour(false)).map((x) => x.time), ['09:00', '23:40', '00:00', ''])
+  assert.equal(moveTo(25 * 60 + 10, 50, 14, 'late'), 25 * 60 + 15)
+  assert.equal(moveTo(30 * 60, 60, 14, 'late'), 27 * 60)
+  assert.equal(place('04:00', 'late'), 240)
+})
+
 test('in the week a thing takes its day along, what only rings moves its ring', () => {
   const to = { date: '2026-12-26', time: '15:00' }
   assert.deepEqual(weekBody({ date: '2026-12-25', time: '10:00' }, to, true), { date: '2026-12-26', deadline_time: '15:00' })
   assert.deepEqual(weekBody({ date: '2026-12-25', time: '10:00', remind: true }, to, true), { date: '2026-12-26', deadline_time: '15:00', time: '15:00', reminder_date: '2026-12-26' })
   assert.deepEqual(weekBody({ date: '', time: '10:00', remind: true }, to, true), { time: '15:00', reminder_date: '2026-12-26' })
+  assert.equal(weekBody({ date: '2026-12-25', time: '10:00', repeat: 'Еженедельно' }, to, true).once, true)
 })

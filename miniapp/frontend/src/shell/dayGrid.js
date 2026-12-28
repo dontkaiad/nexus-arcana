@@ -6,11 +6,17 @@ const NUDGE = 20                          // how far a thing may be drawn from i
 export const USUAL = 30                   // how long a thing without a length is drawn
 const DAY = 24 * 60
 const DAWN = 6 * 60                       // the night of Arcana goes on till six in the morning (routes/shell.py: _NIGHT_ENDS)
-const end = (night) => (night ? DAY + DAWN : DAY)
+// a card of a module is of its evening till four, when the day of the care turns (core/atelier/care_day.py)
+export const LATE = 'late'
+const small = (night) => (night === LATE ? 4 * 60 : night ? DAWN : 0)       // the small hours that belong to the day before
+const end = (night) => DAY + small(night)
+export const nightOf = (x, night) => night || (x?.source === 'module' ? LATE : false)
 
 export const minutes = (time) => { const [h, m] = String(time || '').split(':').map(Number); return h * 60 + m }
 // on the grid of a night two in the morning stands after midnight: 26 o'clock
-export const place = (time, night) => { const m = minutes(time); return night && m < DAWN ? m + DAY : m }
+export const place = (time, night) => { const m = minutes(time); return m < small(night) ? m + DAY : m }
+export const placeOf = (x, night) => place(x.time, nightOf(x, night))
+export const byHour = (night) => (a, b) => (a.time ? placeOf(a, night) : 1e4) - (b.time ? placeOf(b, night) : 1e4)
 export const nowOn = (hour, minute, night) => place(`${hour}:${minute}`, night)
 export const clock = (min) => `${String(Math.floor(min / 60) % 24).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}`
 export const span = (min) => [Math.floor(min / 60) && `${Math.floor(min / 60)} ч`, min % 60 && `${min % 60} мин`].filter(Boolean).join(' ')
@@ -21,9 +27,11 @@ export const said = (min) => clock(min === MIDNIGHT ? DAY : min)
 
 // the hours drawn: from the first thing or from now, whichever is earlier; the empty morning behind is not
 export function hours(items, now, night) {
-  const starts = items.map((x) => place(x.time, night))
+  const starts = items.map((x) => placeOf(x, night))
   const from = Math.min(...starts, night ? Math.max(12 * 60, now) : now < 5 * 60 ? 9 * 60 : now, 20 * 60)
-  return [Math.max(0, Math.floor(from / 60)), end(night) / 60]
+  // the day ends at midnight, or after the last card that goes on past it
+  const last = night ? 0 : Math.max(0, ...items.map((x) => Math.min(end(nightOf(x, night)), placeOf(x, night) + (x.dur || USUAL))))
+  return [Math.max(0, Math.floor(from / 60)), Math.max(end(night) / 60, Math.ceil(last / 60))]
 }
 
 // where a drop at `min` is written: the date and the time; `day` is the day or the night on screen
@@ -39,8 +47,8 @@ export function dropAt(min, day) {
 export function lay(items, least, night) {
   const low = typeof least === 'function' ? least : () => least
   const blocks = items.map((x) => {
-    const start = x.at ?? place(x.time, night)      // `at`: where a drag holds it
-    return { item: x, start, end: Math.min(end(night), start + (x.dur || USUAL)), seen: start + Math.max(x.dur || USUAL, low(x)) }
+    const start = x.at ?? placeOf(x, night)         // `at`: where a drag holds it
+    return { item: x, start, end: Math.min(end(nightOf(x, night)), start + (x.dur || USUAL)), seen: start + Math.max(x.dur || USUAL, low(x)) }
   }).sort((a, b) => a.start - b.start || b.end - a.end)
   let group = [], till = -1
   const close = () => { const n = Math.max(0, ...group.map((b) => b.lane + 1)); group.forEach((b) => { b.lanes = n }); group = [] }
@@ -64,17 +72,19 @@ const snap = (min) => Math.round(min / STEP) * STEP
 export const moveTo = (min, dur, first, night) => Math.min(end(night) - Math.max(STEP, dur), Math.max(first * 60, snap(min)))
 export const lengthTo = (start, min, night) => Math.min(end(night) - start, Math.max(STEP, snap(min - start)))
 
-// what the server is told: a thing of today moves its day; one that only rings today moves only the ring
+// what the server is told: a thing of today moves its day; one that only rings today moves only the ring. A series moves this one time
 export function moveBody(item, { date, time }, today, isAhead) {
   const only = item.date && item.date !== today && date === today
-  if (only || (!item.date && item.remind && item.time)) return { time, reminder_date: date }
-  return { date, deadline_time: time, ...(item.remind && isAhead ? { time, reminder_date: date } : {}) }
+  const once = item.repeat ? { once: true } : {}
+  if (only || (!item.date && item.remind && item.time)) return { time, reminder_date: date, ...once }
+  return { date, deadline_time: time, ...(item.remind && isAhead ? { time, reminder_date: date } : {}), ...once }
 }
 
 // the same in the week, where every thing stands on its own day: what only rings moves its ring, the rest its day with it
 export function weekBody(item, { date, time }, isAhead) {
-  if (!item.date && item.remind && item.time) return { time, reminder_date: date }
-  return { date, deadline_time: time, ...(item.remind && isAhead ? { time, reminder_date: date } : {}) }
+  const once = item.repeat ? { once: true } : {}
+  if (!item.date && item.remind && item.time) return { time, reminder_date: date, ...once }
+  return { date, deadline_time: time, ...(item.remind && isAhead ? { time, reminder_date: date } : {}), ...once }
 }
 
 // four parts of life, not a dozen categories: the balance of a day is seen at a glance. The category itself stays in the data.

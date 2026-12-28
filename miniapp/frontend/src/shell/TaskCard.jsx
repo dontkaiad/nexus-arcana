@@ -130,7 +130,8 @@ export function TaskCard({ type, payload, item, today, planTimes, dayPath, onClo
   const subtasks = [...own, ...added.filter((x) => !own.some((y) => String(y.id) === String(x.id)))].map((x) => (ticked.includes(x.id) ? { ...x, done: true } : x))
   const root = isWork ? '/api/arcana/works' : '/api/tasks'
 
-  const save = async (fields) => {
+  // `whole`: the exact day and hour under «Ещё» move the series itself, the tiles only this one time
+  const save = async (fields, whole = false) => {
     const next = { ...task, ...fields }
     const was = changed
     setChanged((c) => ({ ...c, ...fields }))
@@ -154,6 +155,7 @@ export function TaskCard({ type, payload, item, today, planTimes, dayPath, onClo
         setChanged((c) => ({ ...c, ring: `${body.date}T${next.time}` }))
       }
     }
+    if (!isWork && task.repeat && !whole && ('date' in fields || 'time' in fields)) body.once = true
     const row = { ...('cat' in fields ? { cat: fields.cat, section: catName(fields.cat) } : {}), ...fields }
     const saved = await act(`${root}/${task.id}/${isWork && 'dur' in fields ? 'duration' : 'edit'}`, body, [[dayPath, (d) => ({
       ...d,
@@ -209,9 +211,10 @@ export function TaskCard({ type, payload, item, today, planTimes, dayPath, onClo
       <Points items={subtasks} onToggle={toggle} onAdd={add} />
       <Row label="День" options={task.repeat ? dayChoices(today) : [...dayChoices(today), ['', 'Без даты']]} value={task.date}
         onPick={(date) => save(date ? { date } : { date: '', time: '' })} />
-      {task.repeat
+      {isWork && task.repeat
         ? <p><small>Повторяется, час меняется в «Ещё»</small></p>
-        : <Row label="Время" options={timeChoices(planTimes, task.time).map((t) => [t, t])} value={task.time} onPick={(time) => save({ time })} onClear={() => task.date && save({ time: '' })} />}
+        : <Row label="Время" options={timeChoices(planTimes, task.time).map((t) => [t, t])} value={task.time} onPick={(time) => save({ time })} onClear={() => task.date && !task.repeat && save({ time: '' })} />}
+      {!isWork && task.repeat && <p><small>Повторяется. День и время здесь меняются на один раз, вся серия двигается в «Ещё»</small></p>}
       <Row label="Сколько займёт" options={LENGTHS.some(([m]) => m === task.dur) || !task.dur ? LENGTHS : [[task.dur, `${task.dur} м`], ...LENGTHS]} value={task.dur}
         onPick={(dur) => save({ dur })} onClear={() => save({ dur: 0 })} />
       {categories.length > 0 && <Row label="Раздел" options={categories} value={task.cat} onPick={(cat) => save({ cat })} />}
@@ -221,7 +224,7 @@ export function TaskCard({ type, payload, item, today, planTimes, dayPath, onClo
         <>
           {others.length > 0 && <Row label="Другие разделы" options={others} value={task.cat} onPick={(cat) => save({ cat })} />}
           {!isWork && <Name value={task.title} onSave={(title) => save({ title })} />}
-          <Exact date={task.date} time={task.time} onSave={save} />
+          <Exact date={task.date} time={task.time} onSave={(fields) => save(fields, true)} />
           {!isWork && rings !== false && (
             <Row label="Напоминание" options={RINGS} value={rings} onPick={(m) => save({ ring: m === null ? '' : earlier(task.date, task.time, m).join('T') })} />
           )}

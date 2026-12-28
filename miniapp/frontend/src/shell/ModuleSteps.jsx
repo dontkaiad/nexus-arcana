@@ -2,15 +2,13 @@
 // silent shows its last known steps, and a tick waits in the queue. The part of the day that is now stands open,
 // unless `folded`.
 import { useEffect, useRef, useState } from 'react'
-import { apiPost } from '../api'
-import { load, patch, useData, useKeptFresh } from '../data/store'
-import { notify } from '../data/notice'
+import { load, useData, useKeptFresh } from '../data/store'
 import { outboxList } from '../outbox'
 import { ownerOffset } from '../sky/ownerClock.js'
+import { TODAY_PATH as PATH, tick } from './moduleActs.js'
 import { Check } from './Plan.jsx'
 import { partRows, timeAt, withPending } from './moduleSteps.js'
 
-const PATH = '/api/today/modules'
 const AGAIN = 500                       // a double press is one press
 
 export default function ModuleSteps({ queued }) {
@@ -25,17 +23,8 @@ export default function ModuleSteps({ queued }) {
     const lane = `${module}|${item.id}|${step.id}`
     if (performance.now() - (pressed.current.get(lane) ?? -AGAIN) < AGAIN) return
     pressed.current.set(lane, performance.now())
-    const done = !step.done
-    const back = patch(PATH, (d) => ({ ...d, modules: d.modules.map((m) => (m.module !== module ? m : { ...m,
-      items: m.items.map((i) => (i.id !== item.id ? i : { ...i,
-        steps: i.steps.map((s) => (s.id === step.id ? { ...s, done } : s)) })) })) }))
-    try {
-      await apiPost(`${PATH}/${module}/act`,
-        { item_id: item.id, step_id: step.id, action: done ? 'done' : 'undo', day: data.day, key: crypto.randomUUID() })
-    } catch (e) {
-      if (e.queued) redraw((n) => n + 1)
-      else { back(); notify('Отметка не записалась') }
-    }
+    await tick({ module, day: data.day }, [{ item, step }], !step.done)
+    redraw((n) => n + 1)                  // a tick may wait in the queue
   }
 
   return (data?.modules || []).map((m) => {
