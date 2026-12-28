@@ -48,9 +48,10 @@ class AtelierGateway:
         """Things that look like `item` ({name, type, color}): {id, name, state}."""
         raise NotImplementedError
 
-    def board(self, user_id: str) -> Dict[str, Any]:
-        """The Atelier section of the Mini App (heylark-atelier ADR-0066): {url, look, attention, total, items}, every part as
-        the Atelier gives it; for anyone but its owner an empty one."""
+    def board(self, user_id: str, day: date) -> Dict[str, Any]:
+        """The Atelier section of the Mini App (heylark-atelier ADR-0066): {available, generated_at, url, look, attention}, the
+        look and the attention as the Atelier gives them; for anyone but its owner an empty one. A silent module: the last
+        ones with `available: False`, the look only when it is of `day`; `generated_at: None` if nothing was ever read."""
         raise NotImplementedError
 
     def summary(self, user_id: str) -> Dict[str, Any]:
