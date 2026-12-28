@@ -96,6 +96,7 @@ def world(monkeypatch):
     monkeypatch.setenv("NEXUS_INBOX", "1")
     monkeypatch.setenv("AGENT_KINDS", ",".join(live.KINDS))
     monkeypatch.setattr(live, "WAIT", 0.05)
+    monkeypatch.setattr(manner, "_records", {"nexus": 0, "arcana": 0})     # a remark under every third record: from zero in each test
     monkeypatch.setattr(llm_budget, "agent_may_run", lambda: True)
     monkeypatch.setattr(act, "_haiku_task_category", AsyncMock(return_value="💳 Прочее"))
     monkeypatch.setattr(deeds.ports, "jobs", None)
@@ -544,6 +545,7 @@ async def test_how_to_talk_is_never_cut(monkeypatch):
 @pytest.mark.parametrize("words", ["пришла зарплата", "купила молоко, вычеркни", "напиши Придуманне что опоздаю",
                                    "отдала долг Вымыславу", "отметь что посылку забрала"])
 async def test_money_changes_and_messages_go_the_old_way_without_a_model(world, monkeypatch, words):
+    monkeypatch.setenv("AGENT_KINDS", ",".join(k for k in live.KINDS if k != "changes"))
     model = Model(monkeypatch, [use("add_note", text="x", to="notes")])
     await world.say(words)
     assert world.old == [words] and model.requests == []

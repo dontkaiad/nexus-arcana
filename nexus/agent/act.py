@@ -268,7 +268,7 @@ def _checked(outcome: str) -> None:
         raise Stays("не нашёл запись")
 
 
-async def _take_back(user_id: str, kind: str, ref: str, written_at: datetime) -> int:
+async def _take_back(user_id: str, kind: str, ref: str, written_at: datetime, tg_id: int = 0) -> int:
     """→ how many things of the record stayed because she changed them."""
     if kind == "task":
         res = await deeds.cancel(ref, user_id=user_id, source="agent")     # no buttons here: a meeting stays
@@ -283,17 +283,21 @@ async def _take_back(user_id: str, kind: str, ref: str, written_at: datetime) ->
         res = await asyncio.to_thread(mcp_lists.undo, user_id, int(ref))
         _checked(res["outcome"])
         return int(res.get("kept") or 0)
+    elif kind == "change":
+        from nexus.agent import changes
+        if not await changes.take_back(user_id, ref, tg_id=tg_id):
+            raise Stays("не получилось вернуть")
     elif kind == "fact":
         _checked((await mcp_memory.undo_write(user_id, int(ref)))["outcome"])
     return 0
 
 
-async def undo(user_id: str, thought_id: int) -> Tuple[List[str], List[str]]:
+async def undo(user_id: str, thought_id: int, tg_id: int = 0) -> Tuple[List[str], List[str]]:
     """Takes back everything written from the thought, once. → (taken back, stayed with the reason)."""
     done, stayed = [], []
     for w in reversed(await agent_repo.take_writes(user_id, thought_id)):      # newest first: a later write rests on an earlier
         try:
-            kept = await _take_back(user_id, w["kind"], w["ref"], w["created_at"])
+            kept = await _take_back(user_id, w["kind"], w["ref"], w["created_at"], tg_id)
             done.append(w["label"])
             if kept:
                 stayed.append(f"{w['label']}: часть пунктов ты уже меняла сама")

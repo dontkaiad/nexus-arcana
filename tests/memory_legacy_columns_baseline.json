@@ -25,7 +25,7 @@
   "cat_id": 10
  },
  "core/classifier.py": {
-  "category": 58,
+  "category": 48,
   "scope": 2
  },
  "core/data_export.py": {
@@ -530,7 +530,7 @@
   "category": 7
  },
  "nexus/handlers/lists.py": {
-  "category": 72
+  "category": 48
  },
  "nexus/handlers/memory.py": {
   "category": 3,
@@ -546,7 +546,7 @@
   "is_archived": 1
  },
  "nexus/repos/pg_notes_repo.py": {
-  "is_archived": 16
+  "is_archived": 18
  },
  "scripts/assign_memory_subjects.py": {
   "category": 12,

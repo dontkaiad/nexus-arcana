@@ -78,7 +78,7 @@ async def _press(call: CallbackQuery, user_id: str) -> None:
         return
     actor = message_as_actor(call, thought.text)
     if verb == "u":
-        done, stayed = await act.undo(user_id, ref)
+        done, stayed = await act.undo(user_id, ref, call.from_user.id)
         if stayed:
             await call.answer("Не всё вернулось")
             await call.message.answer(live.not_all_back(done, stayed))

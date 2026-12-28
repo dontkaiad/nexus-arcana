@@ -392,3 +392,38 @@ from core.deeds.cancelling import cancel, restore  # noqa: E402 — each action 
 from core.deeds.creating import create  # noqa: E402
 from core.deeds.editing import edit  # noqa: E402
 from core.deeds.moving import move  # noqa: E402
+
+
+async def open_tasks(user_id: str) -> list:
+    """What the owner has to do now."""
+    return await _repo.active(user_id)
+
+
+async def snapshot(task_id: str, *, user_id: str) -> Optional[dict]:
+    """The row and its journal before an action, for «Вернуть»."""
+    return await _repo.snapshot(task_id) if await _owned(task_id, user_id) else None
+
+
+async def changed_since(task_id: str, before: Optional[dict], *, user_id: str) -> Optional[dict]:
+    """Only what the action changed: what somebody changed elsewhere in the row is not undone with it."""
+    after = await snapshot(task_id, user_id=user_id)
+    if not before or not after:
+        return None
+    return {"row": {k: v for k, v in before["row"].items() if after["row"].get(k) != v}, "journal": before["journal"]}
+
+
+async def put_back(task_id: str, *, user_id: str, tg_id: int, before: Optional[dict]) -> bool:
+    """The row as it was, and its jobs armed by it."""
+    if not before or not await _owned(task_id, user_id):
+        return False
+    await _repo.restore(task_id, before["row"], before["journal"])
+    task = await _owned(task_id, user_id)
+    tz = await _tz(tg_id, None)
+    now_local = datetime.now(_zone(tz))
+    reminder = _reminder_wall(task, tz)
+    if reminder < now_local.strftime("%Y-%m-%dT%H:%M"):
+        reminder = ""
+    await _quietly("jobs", lambda: _remove_jobs(task.id))
+    await _quietly("jobs", lambda: _arm(task, chat_id=tg_id, tz_offset=tz, reminder=reminder,
+                                        deadline=deadline_wall(task, tz)))
+    return True

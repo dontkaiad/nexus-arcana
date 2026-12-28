@@ -6,6 +6,7 @@ closed; the limits a schema cannot state (lengths, how many) are checked by code
 """
 from __future__ import annotations
 
+import os
 from typing import Any, Dict, List
 
 from core import module_map
@@ -28,10 +29,14 @@ def _enum(values) -> Dict[str, Any]:
     return {"type": "string", "enum": list(values)}
 
 
+def changes_on() -> bool:
+    return "changes" in {k.strip().lower() for k in os.environ.get("AGENT_KINDS", "").split(",")}
+
+
 def all_tools() -> List[Dict[str, Any]]:
     item = {"type": "object", "additionalProperties": False, "required": ["name"],
             "properties": {"name": S, "quantity": {"type": "number"}}}
-    return [
+    out = [
         _tool("look", "Открыть место из карты.", ["place"],
               place=_enum(p.code for p in module_map.places() if p.open), shelf=S, about=S, query=S),
         _tool("look_client", "Человек как клиент в Аркане: только если спрошено.", ["name"], name=S),
@@ -47,3 +52,11 @@ def all_tools() -> List[Dict[str, Any]]:
         _tool("answer", "Ответ по найденному.", ["text"], text=S),
         _tool("leave_to_old", "Деньги, изменить, написать людям, приветствие, спасибо, болтовня.", []),
     ]
+    if changes_on():
+        out[-1] = _tool("leave_to_old", "Деньги, память, написать людям, приветствие, спасибо, болтовня.", [])
+        out.insert(-1, _tool(
+            "change", "Уже записанное: сделано, перенести, отменить, переименовать, метка, удалить. which и when_words — её слова.",
+            ["what", "op", "which"], what=_enum(("task", "buy", "have", "note")),
+            op=_enum(("done", "move", "cancel", "rename", "tag", "delete")), which=S, when_words=S, new_title=S,
+            category=S, priority=S))
+    return out

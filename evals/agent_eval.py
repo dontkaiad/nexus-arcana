@@ -87,7 +87,7 @@ def done_by(actions: List[Dict[str, Any]]) -> List[str]:
             out.append(f"note:{to}" if to in ("arcana", "atelier") else "note")
         elif tool == "add_to_list":
             out.append("have" if args.get("list") == "have" else "buy")
-        elif tool == "leave_to_old":
+        elif tool in ("leave_to_old", "change"):      # a change of a record: what the cases call «old»
             out.append("old")
         else:
             out.append(WRITES.get(tool, tool or ""))

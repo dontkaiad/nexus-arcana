@@ -883,6 +883,13 @@ _WOULD_RE = re.compile(r"\bбы\b", re.IGNORECASE)            # «смотрел
 _URL_OR_CLOCK_RE = re.compile(r"https?://\S+|\b\d{1,2}[:.]\d{2}\b")
 
 
+def only_records(text: str) -> bool:
+    """A «done» or a change that names no sum and is not about Memory or sharing: a matter of tasks, lists and notes."""
+    t = text or ""
+    return extract_price_inline(_URL_OR_CLOCK_RE.sub(" ", t)) is None \
+        and not any(r.search(t) for r in (_MEMORY_DELETE_RE, _DEACTIVATE_RE, _SHARE_RE))
+
+
 def reads_task_by_code(text: str) -> bool:
     """«задача: X» with no date: `classify` takes it without a model."""
     m = _TASK_EXPLICIT_RE.match(text or "")
