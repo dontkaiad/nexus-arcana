@@ -8,7 +8,6 @@ test.beforeEach(() => test.skip(test.info().project.name === 'phone', 'the phone
 
 // `page.route` does not see the worker's own requests: the context does
 const open = async (page, context, { allowed = true, path = '/nexus' } = {}) => {
-  await page.clock.setFixedTime(new Date('2026-12-23T18:00:00+03:00'))       // the plan of the day is another one from midnight till four
   if (allowed) await context.grantPermissions(['notifications'])
   const calls = []
   let status = 200
@@ -21,6 +20,7 @@ const open = async (page, context, { allowed = true, path = '/nexus' } = {}) => 
     PushManager.prototype.subscribe = async () => sub
     PushManager.prototype.getSubscription = async () => null
   })
+  await page.clock.setFixedTime(new Date('2026-12-23T18:00:00+03:00'))
   const api = await mockApi(page, makeData(), {}, { desk: true })
   const errors = []
   page.on('pageerror', (e) => errors.push(e.message))

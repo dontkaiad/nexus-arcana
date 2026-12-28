@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test'
 import { makeData, mockApi } from './mock.mjs'
 
 const open = async (page, amount) => {
-  await page.clock.setFixedTime(new Date('2026-12-23T18:00:00+03:00'))       // the plan of the day is another one from midnight till four
+  await page.clock.setFixedTime(new Date('2026-12-23T18:00:00+03:00'))
   const api = await mockApi(page, makeData())
   const sent = []
   await page.route('**/api/tasks/1/done', (route) => route.fulfill({ json: {

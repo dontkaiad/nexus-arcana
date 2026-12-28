@@ -16,6 +16,7 @@ const open = async (page, rules = {}, prepare = () => {}) => {
   const data = makeData()
   data.assistants = { rows: structuredClone(ROWS), unavailable: [], next: null, refuse: {} }
   prepare(data.assistants)
+  await page.clock.setFixedTime(new Date('2026-12-23T18:00:00+03:00'))
   const api = await mockApi(page, data, rules)
   const errors = []
   page.on('pageerror', (e) => errors.push(e.message))

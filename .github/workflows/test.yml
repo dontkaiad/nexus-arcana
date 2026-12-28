@@ -9,7 +9,7 @@ jobs:
     # Mini App: необъявленные идентификаторы (ReferenceError → пустой экран) и сборка.
     # Деплой ждёт весь workflow «Tests», так что красный lint блокирует выкладку.
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     defaults:
       run:
         working-directory: miniapp/frontend
