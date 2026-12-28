@@ -16,7 +16,7 @@ from typing import Any, Awaitable, Callable, Dict, List, Optional
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
 from core.record_card import say_in_place
-from core import llm_budget, llm_fallback
+from core import llm_budget, llm_fallback, manner
 from core.classifier import old_intent, reads_task_by_code
 from core.date_extract import parse_when
 from core.layout import maybe_convert
@@ -257,6 +257,13 @@ def _no_model(result: Dict[str, Any]) -> bool:
     return str(result.get("status", "")).startswith("unavailable")
 
 
+_REMARK_ON = {"add_task": "task", "add_note": "note", "add_to_list": "list", "remember": "fact"}
+
+
+def _said_aside(line: str) -> str:
+    return f"<i>{escape(line)}</i>" if line else ""
+
+
 async def _finish(msg, user_id: str, thought, ctx: act.Ctx, result: Dict[str, Any], held: List[tuple],
                   in_place: int = 0) -> None:
     """`held` empty: a thought kept from before is being sorted, and nothing goes the old way for it."""
@@ -265,10 +272,14 @@ async def _finish(msg, user_id: str, thought, ctx: act.Ctx, result: Dict[str, An
         await agent_repo.move(user_id, thought.id, "unsorted", frm=("unsorted",), result={"status": "no_model"})
         await msg.answer("Модель недоступна, сохранил в «Не разобрано».")
         return
-    if result.get("status") == "small_talk" and held:      # a greeting: a reaction, and nothing is written or said
+    if result.get("status") == "small_talk" and held:      # a greeting: a word back, nothing is written; «ок» gets a reaction only
         from nexus.handlers.utils import react
         await agent_repo.move(user_id, thought.id, "placed", frm=("unsorted",), result={**result, "mode": "live"})
-        await react(msg, "🤝")
+        said = manner.line("nexus", manner.small_talk(thought.text))
+        if said:
+            await msg.answer(said)
+        else:
+            await react(msg, "🤝")
         return
     on = kinds()
     actions = result.get("actions") or []
@@ -304,7 +315,7 @@ async def _finish(msg, user_id: str, thought, ctx: act.Ctx, result: Dict[str, An
         return
     ctx.claude_only, ctx.backup = ctx.claude_only or bool(result.get("claude_only")), bool(result.get("backup"))
     await act.new_categories(ctx, actions)
-    lines, question, answered = [], None, False
+    lines, question, answered, kinds_written = [], None, False, []
     for a in actions:
         args = a.get("input") or {}
         if a["tool"] == "ask":
@@ -314,7 +325,12 @@ async def _finish(msg, user_id: str, thought, ctx: act.Ctx, result: Dict[str, An
             lines.append(escape(str(args.get("text") or "")))
         else:
             lines.append(await act.do(ctx, a["tool"], args))
-    await _send(msg, user_id, thought, [line for line in lines if line], question=question, result=result,
+            kinds_written.append(_REMARK_ON.get(a["tool"], ""))
+    lines = [line for line in lines if line]
+    # one record and nothing else to say: now and then a word of his under it
+    if len(lines) == 1 and kinds_written and not question and not any(act.FAILED_MARK in line for line in lines):
+        lines[0] = "\n".join(filter(None, [lines[0], _said_aside(manner.remark("nexus", kinds_written[0]))]))
+    await _send(msg, user_id, thought, lines, question=question, result=result,
                 answered=answered, in_place=in_place)
     if held:
         await _offer(msg, user_id)
@@ -324,7 +340,7 @@ async def _finish(msg, user_id: str, thought, ctx: act.Ctx, result: Dict[str, An
 _spare: Dict[tuple, tuple] = {}
 async def instead_of_question(msg) -> bool:
     """The old way does not know what a thought is and would ask «Что сделать?». The agent has read it already and knows: a note
-    is written, with «Вернуть» under it. Small talk never gets here (brain.is_small_talk). False: nothing was written, the question goes out."""
+    is written, with «Вернуть» under it. Small talk never gets here (manner.small_talk). False: nothing was written, the question goes out."""
     user_id, thought, ctx, result = _spare.pop((msg.chat.id, msg.message_id), (None,) * 4)
     if not user_id:
         return False
@@ -421,7 +437,7 @@ async def _send(msg, user_id: str, thought, lines: List[str], *, question=None, 
         stored.update(question=ask, options=options)
     if wrote:
         rows.append(_record_row(thought.id))
-    sent = await say_in_place(msg, text or "Не понял, куда это. Слова сохранил, лежат в «Не разобрано».",
+    sent = await say_in_place(msg, text or manner.line("nexus", "lost"),
                       InlineKeyboardMarkup(inline_keyboard=rows) if rows else None, in_place)
     if question:
         stored["question_message"] = getattr(sent, "message_id", 0)
