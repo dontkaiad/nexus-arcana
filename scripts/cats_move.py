@@ -1,5 +1,6 @@
 """The Nexus side of the move of the cats (ADR-0080, step 5). Prints numbers only. Inside the Nexus container, from stdin:
 
+    python - gate                    < scripts/cats_move.py  may the switch start now: exit 1 if not
     python - export /tmp/cats.json < scripts/cats_move.py     the cats and their facts for `cats_module load` / `check`.
                                                              Writes nothing to the database. The file holds private
                                                              records: it is made readable by its owner only.
@@ -95,6 +96,15 @@ def check(user_id: str, path: str, today=None) -> tuple:
     return lines, changed + courses + orphans + keyless
 
 
+def gate(user_id: str, now: Optional[datetime] = None) -> tuple:
+    """May the switch start now? (lines, number of reasons against). No sitter for seven days, not near the morning reminder."""
+    now = now or datetime.now(timezone(timedelta(hours=3)))
+    sitter = repo.care_period_near(user_id, now.date(), now.date() + timedelta(days=7))
+    morning = 8 * 60 <= now.hour * 60 + now.minute <= 10 * 60
+    return (["a care period now or within 7 days: %s" % ("yes" if sitter else "no"),
+             "within an hour of the 09:00 reminders: %s" % ("yes" if morning else "no")], int(sitter) + int(morning))
+
+
 def word_forms(user_id: str, *, apply: bool) -> List[str]:
     stale = repo.stale_word_forms(user_id, fix=apply)
     return ["cards with stale word forms: %d" % stale, "rewritten" if apply else "dry run: nothing was written (--apply writes)"]
@@ -109,7 +119,7 @@ def _owner() -> str:
 
 def main(argv: List[str]) -> None:
     parser = argparse.ArgumentParser(prog="cats_move")
-    parser.add_argument("action", choices=("export", "reminders", "check", "word-forms"))
+    parser.add_argument("action", choices=("gate", "export", "reminders", "check", "word-forms"))
     parser.add_argument("file", nargs="?")
     parser.add_argument("--apply", action="store_true")
     parser.add_argument("--undo", action="store_true", help="reminders: remove the keys this script wrote")
@@ -117,7 +127,12 @@ def main(argv: List[str]) -> None:
     if args.action in ("export", "check") and not args.file:
         parser.error("%s needs a file" % args.action)
     user_id = _owner()
-    if args.action == "export":
+    if args.action == "gate":
+        lines, against = gate(user_id)
+        print("\n".join(lines))
+        if against:
+            sys.exit("do not switch now")
+    elif args.action == "export":
         print("\n".join(asyncio.run(export(user_id, args.file))))
     elif args.action == "reminders":
         print("\n".join(reminders(user_id, apply=args.apply, undo=args.undo)))
