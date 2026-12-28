@@ -229,14 +229,18 @@ def parse_quick_booking(text: str, today: date) -> Optional[QuickBooking]:
 # ── admin agenda: «что у меня завтра», «задачи на неделе» ────────────────────
 
 _AGENDA_RE = re.compile(
-    r"(задач|(?<!как )\bдел[аоы]\b|что\s+у\s+меня|\bплан\w*|расписан|занят)", re.IGNORECASE)
+    r"(задач|\bдел[аоы]\b|по\s+делам|что\s+у\s+меня|\bплан\w*|расписан|занят)", re.IGNORECASE)
+# «как твои дела», «как там дела», «а дела у тебя как» — спрашивают её саму, а не повестку (#506)
+_HOW_ARE_YOU_RE = re.compile(
+    r"\bкак\s+(?:(?:твои|твои-то|там|вообще|сама|ваши|у\s+тебя|ты|сегодня)\s+)*дела\b(?:\s+у\s+тебя)?"
+    r"|\b(?:твои\s+дела|дела\s+у\s+тебя)\b", re.IGNORECASE)
 # «свободные окна / запиши» — это про слоты, не про повестку
 _SLOTS_WORDS_RE = re.compile(r"(свободн|окн[оа]|слот|запиш|забронир)", re.IGNORECASE)
 _WEEK_RE = re.compile(r"недел", re.IGNORECASE)
 
 
 def wants_agenda(text: str) -> bool:
-    t = text or ""
+    t = _HOW_ARE_YOU_RE.sub(" ", text or "")           # the rest of the message may still ask: «как дела? что на завтра по планам»
     return bool(_AGENDA_RE.search(t)) and not _SLOTS_WORDS_RE.search(t)
 
 
