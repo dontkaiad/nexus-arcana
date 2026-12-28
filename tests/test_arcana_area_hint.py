@@ -43,7 +43,7 @@ async def test_no_history_returns_default_without_llm_call():
     ask = AsyncMock()
     repo = MagicMock()
     repo.recent_areas_for_subject = AsyncMock(return_value=[])
-    with patch.object(sessions, "_repo", repo), \
+    with patch.object(sessions, "_repo", repo), patch("arcana.deeds.sessions._repo", repo), \
          patch.object(sessions, "ask_claude", ask):
         area = await _reclassify_area_with_subject_hint("диагностика", 42, "u")
 
@@ -56,7 +56,7 @@ async def test_history_present_passes_hint_and_uses_result():
     repo = MagicMock()
     repo.recent_areas_for_subject = AsyncMock(return_value=["Отношения", "Здоровье"])
     ask = AsyncMock(return_value=json.dumps({"area": "Отношения"}))
-    with patch.object(sessions, "_repo", repo), \
+    with patch.object(sessions, "_repo", repo), patch("arcana.deeds.sessions._repo", repo), \
          patch.object(sessions, "ask_claude", ask):
         area = await _reclassify_area_with_subject_hint("диагностика ситуации", 42, "u")
 
@@ -74,7 +74,7 @@ async def test_llm_failure_falls_back_to_default():
     repo = MagicMock()
     repo.recent_areas_for_subject = AsyncMock(return_value=["Отношения"])
     ask = AsyncMock(side_effect=RuntimeError("boom"))
-    with patch.object(sessions, "_repo", repo), \
+    with patch.object(sessions, "_repo", repo), patch("arcana.deeds.sessions._repo", repo), \
          patch.object(sessions, "ask_claude", ask):
         area = await _reclassify_area_with_subject_hint("диагностика", 42, "u")
 
@@ -86,7 +86,7 @@ async def test_llm_returns_null_falls_back_to_default():
     repo = MagicMock()
     repo.recent_areas_for_subject = AsyncMock(return_value=["Отношения"])
     ask = AsyncMock(return_value=json.dumps({"area": None}))
-    with patch.object(sessions, "_repo", repo), \
+    with patch.object(sessions, "_repo", repo), patch("arcana.deeds.sessions._repo", repo), \
          patch.object(sessions, "ask_claude", ask):
         area = await _reclassify_area_with_subject_hint("что-то неясное", 42, "u")
 
@@ -94,6 +94,13 @@ async def test_llm_returns_null_falls_back_to_default():
 
 
 # ───────────────────── 2. _handle_multi_session wiring ─────────────────────
+
+def _recorded(repo):
+    """Readings are written through arcana.deeds.sessions; the mock's `add` still sees what was written."""
+    async def record(**kwargs):
+        return await repo.add(**kwargs), 1
+    return record
+
 
 def _fake_ask_for_multi(hint_area="Отношения"):
     async def fake_ask(prompt, system=None, **kw):
@@ -111,6 +118,8 @@ def _fake_ask_for_multi(hint_area="Отношения"):
 def _multi_repo(*, known_subject_id=None, recent_areas=None):
     repo = MagicMock()
     repo.add = AsyncMock(return_value="pg-1")
+    repo.record = AsyncMock(side_effect=_recorded(repo))
+    repo.note_work = AsyncMock()
     repo.prev_for_client = AsyncMock(return_value=[])
     repo.session_group_exists = AsyncMock(return_value=False)
     repo.group_subject_id = AsyncMock(return_value=known_subject_id)
@@ -127,7 +136,7 @@ def _patches(repo, fake_ask):
     return [
         patch.object(sessions, "ask_claude", side_effect=fake_ask),
         patch.object(sessions, "get_user_tz", AsyncMock(return_value=3)),
-        patch.object(sessions, "_repo", repo),
+        patch.object(sessions, "_repo", repo), patch("arcana.deeds.sessions._repo", repo),
         patch.object(sessions, "_rag_index_batch_safe", AsyncMock()),
         patch.object(sessions, "_upload_spread_photo", AsyncMock(return_value="")),
         patch("arcana.tarot_loader.get_cards_context", MagicMock(return_value="")),

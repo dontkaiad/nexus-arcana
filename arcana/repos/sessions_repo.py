@@ -66,7 +66,23 @@ def _pg_repo():
 
 
 class SessionsRepo:
-    async def add(
+    async def add(self, *args, **kwargs) -> Optional[str]:
+        return await _pg_repo().create(**await self._values(*args, **kwargs))
+
+    async def record(self, **kwargs):
+        """`add` once: (session id, journal id), journal id 0 when the same reading is already there."""
+        return await _pg_repo().record(**await self._values(**kwargs))
+
+    async def set_outcome(self, session_id: str, outcome_code: str, user_id: str) -> bool:
+        return await _pg_repo().set_outcome(session_id, outcome_code, user_id)
+
+    async def note_work(self, session_id: str, work_id: str, user_id: str) -> None:
+        await _pg_repo().note_work(session_id, work_id, user_id)
+
+    async def undo_saved(self, first: int, last: int, user_id: str) -> tuple:
+        return await _pg_repo().undo_saved(first, last, user_id)
+
+    async def _values(
         self,
         date: str,
         question: str = "",
@@ -86,7 +102,7 @@ class SessionsRepo:
         bottom_card: Optional[str] = None,
         category_id: Optional[int] = None,
         subject_id: Optional[int] = None,
-    ) -> Optional[str]:
+    ) -> dict:
         # Resolve canonical session name for multi-triplet grouping
         session_name = session or ""
         if session_name:
@@ -101,7 +117,7 @@ class SessionsRepo:
             except ValueError:
                 pass
 
-        return await _pg_repo().create(
+        return dict(
             title=title or question or "Сеанс",
             occurred_at=occurred_at,
             question=question,

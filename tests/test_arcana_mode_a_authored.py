@@ -125,13 +125,22 @@ async def test_polish_empty_returns_blank_no_llm():
 
 # ─────────────── 3. _save_and_post_triplet: блок дна + саммари/RAG ───────────
 
+def _recorded(repo):
+    """Readings are written through arcana.deeds.sessions; the mock's `add` still sees what was written."""
+    async def record(**kwargs):
+        return await repo.add(**kwargs), 1
+    return record
+
+
 def _save_post_patches(summary_mock, rag_mock):
     repo = MagicMock()
     repo.add = AsyncMock(return_value="pg-1")
+    repo.record = AsyncMock(side_effect=_recorded(repo))
+    repo.note_work = AsyncMock()
     repo.get_mode_category_for_client = AsyncMock(return_value=(None, None))
     repo.resolve_category_code = AsyncMock(return_value=None)
     return [
-        patch.object(sessions, "_repo", repo),
+        patch.object(sessions, "_repo", repo), patch("arcana.deeds.sessions._repo", repo),
         patch.object(sessions, "_canon_card", lambda c, d: c),
         patch.object(sessions, "_canon_cards_str", lambda c, d: c),
         patch.object(sessions, "_make_triplet_summary", summary_mock),
@@ -226,6 +235,8 @@ def _make_fake_ask(parse_json):
 def _common_handler_patches(fake_ask, rag_safe=None, rag_batch=None):
     repo = MagicMock()
     repo.add = AsyncMock(return_value="pg-1")
+    repo.record = AsyncMock(side_effect=_recorded(repo))
+    repo.note_work = AsyncMock()
     repo.prev_for_client = AsyncMock(return_value=[])
     repo.session_group_exists = AsyncMock(return_value=False)
     repo.set_photo_url = AsyncMock(return_value=True)
@@ -236,7 +247,7 @@ def _common_handler_patches(fake_ask, rag_safe=None, rag_batch=None):
     return [
         patch.object(sessions, "ask_claude", side_effect=fake_ask),
         patch.object(sessions, "get_user_tz", AsyncMock(return_value=3)),
-        patch.object(sessions, "_repo", repo),
+        patch.object(sessions, "_repo", repo), patch("arcana.deeds.sessions._repo", repo),
         patch.object(sessions, "_rag_voice_block", AsyncMock(return_value="")),
         patch.object(sessions, "_rag_index_safe", rag_safe or AsyncMock()),
         patch.object(sessions, "_rag_index_batch_safe", rag_batch or AsyncMock()),

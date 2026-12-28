@@ -170,6 +170,8 @@ def test_session_verify_is_silent(client):
     notify = AsyncMock(return_value=True)
     with patch("miniapp.backend.routes.writes.notify_user", notify), \
          patch("miniapp.backend.routes.writes._sessions_pg_repo", mock_repo), \
+         patch("arcana.deeds.sessions._repo", mock_repo), \
+         patch("arcana.deeds.sessions.journal.snapshot", AsyncMock(return_value=None)), \
          patch("miniapp.backend.routes.writes.get_user_id",
                AsyncMock(return_value=FAKE_USER_ID)):
         r = client.post("/api/arcana/sessions/s-1/verify", json={"status": "✅ Да"})
@@ -220,6 +222,8 @@ def test_arcana_accuracy_verify_is_silent(client):
     notify = AsyncMock(return_value=True)
     with patch("core.bot_notify.notify_user", notify), \
          patch("miniapp.backend.routes.arcana_today._pg_sessions_repo", mock_sess_repo), \
+         patch("arcana.deeds.sessions._repo", mock_sess_repo), \
+         patch("arcana.deeds.sessions.journal.snapshot", AsyncMock(return_value=None)), \
          patch("miniapp.backend.routes.arcana_today._pg_rituals_repo.list_all",
                AsyncMock(return_value=[])), \
          patch("miniapp.backend.routes.arcana_today.get_user_id",

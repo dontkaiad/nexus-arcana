@@ -220,7 +220,9 @@ async def handle_verify(
             return
 
         session = candidates[0]
-        ok = await _sessions_repo.set_outcome(session.id, result_code, user_id)
+        from arcana.handlers import practice_undo
+        from core.arcana_gate import sessions as sessions_gate
+        ok, write_id = await sessions_gate.verdict(user_id, session.id, result_code)
 
         if ok:
             client_str = f" для {client_name}" if client_name else ""
@@ -228,7 +230,8 @@ async def handle_verify(
             display = _SESSION_RESULT_DISPLAY.get(result_code, result_code)
             await message.answer(
                 f"✅ Расклад{client_str}{date_str} — отмечено: {display}\n"
-                + (f"«{session.question[:60]}»" if session.question else "")
+                + (f"«{session.question[:60]}»" if session.question else ""),
+                reply_markup=practice_undo.keyboard("sess_verdict_undo", write_id),
             )
         else:
             await message.answer("❌ Ошибка обновления · пусть Кай правит код")

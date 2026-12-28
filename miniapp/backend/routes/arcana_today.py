@@ -977,7 +977,8 @@ async def post_arcana_accuracy_verify(
     if body.type == "session":
         # PG-backed session verdict: map "yes"/"half"/"no" → outcome code
         _outcome_map = {"yes": "yes", "half": "partial", "no": "no"}
-        ok = await _pg_sessions_repo.set_outcome(body.id, _outcome_map[body.verdict], user_id)
+        from core.arcana_gate import sessions as sessions_gate
+        ok, _ = await sessions_gate.verdict(user_id, body.id, _outcome_map[body.verdict])
     else:
         # PG-backed ritual verdict: "yes"/"half"/"no" → outcome code
         _ritual_outcome_map = {"yes": "positive", "half": "partial", "no": "negative"}
