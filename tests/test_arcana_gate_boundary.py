@@ -16,7 +16,7 @@ def test_nothing_goes_around_the_door():
                 continue
             source = path.read_text(encoding="utf-8")
             if re.search(r"^\s*(from arcana\.deeds|import arcana\.deeds|from arcana import .*\bdeeds\b)", source, re.M) \
-                    or ("GrimoireRepo" in source and re.search(r"_repo\.(add|record)\(", source)
+                    or ("GrimoireRepo" in source and re.search(r"_repo\.(add|record|search|list_by_category|list_all|find_by_id)\(", source)
                         and rel != "arcana/repos/grimoire_repo.py"):
                 found.append(rel)
     assert found == []

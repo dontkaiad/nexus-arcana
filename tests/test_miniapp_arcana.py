@@ -886,7 +886,7 @@ def test_arcana_grimoire_list_and_cat_filter(client):
                    themes=["🛡️ Защита"], text="Короткий"),
     ]
 
-    with patch("miniapp.backend.routes.arcana_grimoire._grimoire_repo",
+    with patch("arcana.deeds.grimoire._repo",
                _mock_grimoire_repo(list_all_result=entries)), \
          patch("miniapp.backend.routes.arcana_grimoire.get_user_id",
                AsyncMock(return_value=FAKE_USER_ID)):
@@ -915,7 +915,7 @@ def test_arcana_grimoire_search_matches_theme(client):
         _grim_page("g2", "Рецепт масла", "🧴 Рецепт",
                    themes=["🛡️ Защита"], text="короткий"),
     ]
-    with patch("miniapp.backend.routes.arcana_grimoire._grimoire_repo",
+    with patch("arcana.deeds.grimoire._repo",
                _mock_grimoire_repo(list_all_result=entries)), \
          patch("miniapp.backend.routes.arcana_grimoire.get_user_id",
                AsyncMock(return_value=FAKE_USER_ID)):
@@ -930,7 +930,7 @@ def test_arcana_grimoire_search_matches_theme(client):
 
 def test_arcana_grimoire_categories_always_returned(client):
     """Backend всегда отдаёт полный набор опций категорий (с count=0)."""
-    with patch("miniapp.backend.routes.arcana_grimoire._grimoire_repo",
+    with patch("arcana.deeds.grimoire._repo",
                _mock_grimoire_repo(list_all_result=[])), \
          patch("miniapp.backend.routes.arcana_grimoire.get_user_id",
                AsyncMock(return_value=FAKE_USER_ID)):
@@ -951,7 +951,7 @@ def test_arcana_grimoire_categories_counts(client):
         _grim_page("g2", "B", "📿 Заговор"),
         _grim_page("g3", "C", "🧴 Рецепт"),
     ]
-    with patch("miniapp.backend.routes.arcana_grimoire._grimoire_repo",
+    with patch("arcana.deeds.grimoire._repo",
                _mock_grimoire_repo(list_all_result=entries)), \
          patch("miniapp.backend.routes.arcana_grimoire.get_user_id",
                AsyncMock(return_value=FAKE_USER_ID)):
@@ -971,7 +971,7 @@ def test_arcana_grimoire_detail(client):
                        "✨ Комбинация", themes=["💰 Финансы", "🛡️ Защита"],
                        text="Полный текст записи", source="Книга Ламашту")
 
-    with patch("miniapp.backend.routes.arcana_grimoire._grimoire_repo",
+    with patch("arcana.deeds.grimoire._repo",
                _mock_grimoire_repo(find_by_id_result=entry)), \
          patch("miniapp.backend.routes.arcana_grimoire.get_user_id",
                AsyncMock(return_value=FAKE_USER_ID)):
@@ -986,7 +986,7 @@ def test_arcana_grimoire_detail(client):
 
 def test_arcana_grimoire_detail_404_wrong_owner(client):
     # find_by_id возвращает None когда user_id не совпадает
-    with patch("miniapp.backend.routes.arcana_grimoire._grimoire_repo",
+    with patch("arcana.deeds.grimoire._repo",
                _mock_grimoire_repo(find_by_id_result=None)), \
          patch("miniapp.backend.routes.arcana_grimoire.get_user_id",
                AsyncMock(return_value=FAKE_USER_ID)):

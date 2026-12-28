@@ -9,3 +9,9 @@ from arcana.deeds import grimoire
 class LocalPractice:
     async def grimoire_record(self, **entry: Any) -> grimoire.Recorded:
         return await grimoire.record(**entry)
+
+    async def grimoire_find(self, user_id: str, **wanted: Any) -> list:
+        return await grimoire.find(user_id, **wanted)
+
+    async def grimoire_get(self, user_id: str, entry_id: str) -> Any:
+        return await grimoire.get(user_id, entry_id)

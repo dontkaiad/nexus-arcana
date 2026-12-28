@@ -130,7 +130,6 @@ KNOWN: set[tuple[str, str]] = {
     ("miniapp/backend/routes/people.py", "core.repos.pg_people_repo"),
     ("miniapp/backend/routes/people.py", "sqlalchemy"),
     ("miniapp/backend/routes/shell.py", "arcana.repos.pg_clients_repo"),
-    ("miniapp/backend/routes/shell.py", "arcana.repos.pg_grimoire_repo"),
     ("miniapp/backend/routes/shell.py", "arcana.repos.pg_rituals_repo"),
     ("miniapp/backend/routes/shell.py", "arcana.repos.pg_sessions_repo"),
     ("miniapp/backend/routes/shell.py", "arcana.repos.pg_works_repo"),
