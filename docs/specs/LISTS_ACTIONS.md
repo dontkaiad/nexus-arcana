@@ -25,7 +25,6 @@ The starting point of «one list engine». It describes the code as it is; the t
 |---|---|---|
 | default category of a purchase | `💳 Прочее` | `🕯️ Расходники` |
 | `💳 Прочее` belongs to | Nexus | counted as Arcana's own as well |
-| category hints from memory | asked as the owner | asked without the owner, so none are found (a gap) |
 | answer to a written purchase | a record card with «↩️ Вернуть»; a reply to it edits the item | a plain list, no undo, no reply |
 | checkout answer | one card in place of the list, budget remarks under it | separate messages, no budget remarks |
 | a finished checklist group | named on the card | asks «Завершить работу?» |

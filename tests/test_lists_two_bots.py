@@ -56,12 +56,10 @@ async def test_a_purchase_without_a_category_gets_a_different_default():
 
 
 @pytest.mark.asyncio
-async def test_only_nexus_asks_memory_for_hints_as_the_owner():
-    """Arcana calls the hint search without the owner: a gap the move must close, not copy."""
+async def test_both_ask_memory_for_hints_as_the_owner():
     _, ours, _ = await _buy(nexus, {"name": "Соль"})
     _, theirs, _ = await _buy(arcana, {"name": "Соль"})
-    assert ours.await_args.args == (["соль"], "u1")
-    assert theirs.await_args.args == (["соль"],)
+    assert ours.await_args.args == theirs.await_args.args == (["соль"], "u1")
 
 
 @pytest.mark.asyncio

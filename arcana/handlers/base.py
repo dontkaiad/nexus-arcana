@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import re
 import traceback as tb
 
 from aiogram import Router
@@ -361,9 +362,9 @@ async def route_message(
             # Если caption на фото — «новый клиент …» → создаём клиента и
             # автоматически прикрепим фото внутри handle_add_client.
             cap = (message.caption or "").strip()
-            if cap and _re_mod.search(
+            if cap and re.search(
                 r"^(нов(ый|ая)|созда(й|ть)|добав(ь|те|ить))\b.*клиент",
-                cap, _re_mod.IGNORECASE,
+                cap, re.IGNORECASE,
             ):
                 pass  # fall through к текстовому роуту, photo поедет дальше как контекст
             else:
