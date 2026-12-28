@@ -39,7 +39,7 @@ async def test_done_of_a_repeating_task_is_taken_back(world, monkeypatch):
     before = _row(task_id)
     Model(monkeypatch, [_change(what="task", op="done", which="полить фикус")])
     await world.say("полила фикус")
-    assert _row(task_id)[2] != before[2]                     # the series went on to the next day
+    assert _row(task_id)[0] != before[0] and "следующий раз" in world.texts()[-1]
     await world.press(world.buttons()["↩️ Вернуть"])
     assert _row(task_id) == before
 
