@@ -10,6 +10,16 @@ from core.memory_mcp_scope import TrustedScope
 from core.module_map import Place
 
 SELF = ("", "я", "меня", "мне")
+HER = "она (Кай)"            # every fact the model reads says whose it is: another's ban is never told as her own
+
+
+def _owned(who: str, texts: list) -> list:
+    return [f"{who}: {t}" for t in texts]
+
+
+def _whose(block: dict) -> dict:
+    who = HER if block.get("about") == "я" else block.get("about") or "чей — не записано"
+    return {**block, "about": who, "facts": [{**f, "text": f"{who}: {f['text']}"} for f in block.get("facts", [])]}
 
 
 def scope() -> TrustedScope:
@@ -20,7 +30,8 @@ async def _search(user_id: str, **kwargs: Any) -> Any:
     _res, blocks, also = await memory_look.search(user_id, scope(), **kwargs)
     if not blocks and not also:
         return "ничего не записано"
-    return {"blocks": blocks, "also_found": also} if also else {"blocks": blocks}
+    blocks = [_whose(b) for b in blocks]
+    return {"blocks": blocks, "also_found": _whose({"about": "я", "facts": also})["facts"]} if also else {"blocks": blocks}
 
 
 async def _memory(user_id: str, shelf: str, about: str, query: str) -> Any:
@@ -67,7 +78,7 @@ async def _people(user_id: str, shelf: str, about: str, query: str) -> Any:
     out = []
     for p in people:
         block = {"card": p["id"], "person": p["name"], "relation": p.get("relation") or "",
-                 "facts": _texts(user_id, memory_shelf.Subject("person", p["id"]))}
+                 "facts": _owned(p["name"], _texts(user_id, memory_shelf.Subject("person", p["id"])))}
         if p["id"] in linked:                    # a mark only: what is there is opened by look_client
             block["есть сторона клиента"] = "look_client"
         out.append(block)
@@ -86,15 +97,15 @@ async def _limits(user_id: str, shelf: str, about: str, query: str) -> Any:
     """Allergies and bans: hers, or of every person or cat of that name. Texts only, so that they are never cut."""
     if about.lower() in SELF:
         data = memory_bootstrap.build(user_id, scope())
-        return [f["text"] for b in data["restrictions"] for f in b["facts"]] or "запретов не записано"
+        return _owned(HER, [f["text"] for b in data["restrictions"] for f in b["facts"]]) or "запретов не записано"
     from core import cats_gate
     from core.repos import pg_people_repo
     people, offered = pg_people_repo.resolve_mention(user_id, about)
     cats = cats_gate.gateway().resolve_cat(user_id, [about])
     subjects = [("person", p) for p in people or ([] if cats else offered)] + [("cat", c) for c in cats]
     return [{"card": who["id"], "name": who["name"],
-             "facts": await _cat_bans(user_id, who) if kind == "cat" and cats_gate.elsewhere(user_id)
-             else _bans(user_id, memory_shelf.Subject(kind, who["id"]))}
+             "facts": _owned(who["name"], await _cat_bans(user_id, who) if kind == "cat" and cats_gate.elsewhere(user_id)
+                             else _bans(user_id, memory_shelf.Subject(kind, who["id"])))}
             for kind, who in subjects] or "такого имени нет"
 
 

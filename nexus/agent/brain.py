@@ -2,6 +2,7 @@
 looks are run, everything else is collected as what it would do. Nothing is written here."""
 from __future__ import annotations
 
+import json
 import logging
 import re
 from datetime import datetime, timedelta, timezone
@@ -70,6 +71,47 @@ _QUESTION = re.compile(r"^\s*(что(?!-)|чем|чего|где|куда|ког
 
 def is_question(text: str) -> bool:
     return bool(_QUESTION.search(text or ""))
+
+
+# Her own allergies and bans, asked in a short question that names nobody else: code answers with her records only, so that
+# the ban of another person or a cat cannot get into the answer.
+_OWN = re.compile(r"(?<![а-яё])(?:у меня|мне|мои)(?![а-яё])", re.I)
+_LIMIT_WORD = re.compile(r"аллерг|непереносим|запрет|(?<![а-яё])нельзя(?=\W*$|\s+(?:есть|пить)(?![а-яё]))", re.I)
+_OTHERS = re.compile(r"(?<![а-яё])(?:кот\w*|кош\w*|подар\w*|дари\w*|для|гост\w*)(?![а-яё])", re.I)
+_NAMED = re.compile(r"(?<=[\s,])[А-ЯЁ][а-яё]")          # a capital inside the question is somebody's name
+
+
+def asks_own_limits(text: str) -> bool:
+    t = (text or "").strip()
+    asked = is_question(t) or t.lower().startswith(("на что", "на какие"))
+    return bool(len(t.split()) <= 8 and asked and _OWN.search(t) and _LIMIT_WORD.search(t)
+                and not _OTHERS.search(t) and not _NAMED.search(t))
+
+
+async def _own_limits(user_id: str) -> Dict[str, Any]:
+    found = await look.run(user_id, "look", {"place": "limits"}, cap=LOOK_CHARS)
+    try:
+        said = "\n".join(str(x).removeprefix("она (Кай): ") for x in json.loads(found))
+        said = f"Твои аллергии и запреты:\n{said}"
+    except (ValueError, TypeError):
+        said = found                                     # «запретов не записано», «сейчас не могу посмотреть»
+    return {"tool": "answer", "input": {"text": said}}
+
+
+# «не покупать ещё кружку» is a thought to keep, not a thing to buy
+_NOT_BUY = re.compile(r"(?<![а-яё])не\s+(?:(?:надо|нужно|стоит)\s+)?(?:покупать|купить|заказывать|брать|бери)(?![а-яё])", re.I)
+_BUY = re.compile(r"(?<![а-яё])(?:купи\w*|покупать|закаж\w*|заказать)(?![а-яё])", re.I)
+
+
+def as_not_bought(actions: List[dict], thought: Any) -> List[dict]:
+    """A thought that only says what not to buy adds nothing to the purchases: its words are kept as a note."""
+    text = thought.text or ""
+    if not _NOT_BUY.search(text) or _BUY.search(_NOT_BUY.sub(" ", text)):
+        return actions
+    kept = [a for a in actions if not (a["tool"] == "add_to_list" and a["input"].get("list") != "have")]
+    if len(kept) != len(actions) and not any(a["tool"] == "add_note" for a in kept):
+        kept.append({"tool": "add_note", "input": {"text": text, "to": "notes"}})
+    return kept
 
 
 # «надо…» и срок — это дело, а не заметка (#647)
@@ -238,10 +280,13 @@ async def _plan(user_id: str, thought: Any, *, tz_offset: int, rules: Sequence[s
     if not asked and not thought.links and manner.small_talk(thought.text):
         out["status"] = "small_talk"                     # no model: nothing to keep
         return out
+    if not asked and not thought.links and asks_own_limits(thought.text):
+        out.update(status="planned", actions=[await _own_limits(user_id)])
+        return out
 
     def done(status: str) -> Dict[str, Any]:
         out["status"] = "no_answer" if unanswered and status != "no_room" else status
-        out["actions"] = as_tasks(out["actions"], thought, tz_offset, now)
+        out["actions"] = as_tasks(as_not_bought(out["actions"], thought), thought, tz_offset, now)
         return out
 
     while out["calls"] < MAX_CALLS:

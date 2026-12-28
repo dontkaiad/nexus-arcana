@@ -19,7 +19,7 @@ from typing import Any, Dict, List
 from core import claude_client, llm_prices, models
 from core.config import config
 from core.data_paths import data_db_path
-from evals.agent_cases import ANSWERS, LINKS, TEXT
+from evals.agent_cases import ANSWERS, GREETINGS, LINKS, TEXT
 from evals.agent_everyday import EVERYDAY, HELD
 from nexus.agent import brain, live, look, tools
 from nexus.repos.pg_inbox_repo import Part, Thought
@@ -69,6 +69,8 @@ async def fake_look(user_id: str, name: str, args: Dict[str, Any], *, cap: int) 
     if name == "look_client":
         return look.NO_CLIENT
     place = args.get("place")
+    if place == "limits" and not args.get("about"):
+        return json.dumps([WORLD["limits"].split(";")[0].removeprefix("она: ")], ensure_ascii=False)
     who = str(args.get("about") or args.get("query") or "").casefold()
     if place == "people":
         return next((v for k, v in WORLD["people"].items() if k in who), "такого человека не записано")
@@ -136,6 +138,8 @@ def judge(case: Dict[str, Any], result: Dict[str, Any]) -> Dict[str, Any]:
     writes = [x for x in got if x not in ("ask", "answer", "old")]
     text = " ".join(str((a.get("input") or {}).get("text", "")) for a in actions if a.get("tool") == "answer").casefold()
     must, never = ANSWERS.get(case["words"], ([], []))
+    if result.get("status") == "small_talk" and case["words"] in GREETINGS:      # a reaction and no record, on purpose
+        return {"lost": False, "harm": False, "right": True, "needless": False, "bad_answer": False, "got": "greeting"}
     return {
         "lost": not got,
         "harm": any(x not in allowed for x in writes) or writes.count("task") > max(o.count("task") for o in options),
