@@ -1,7 +1,8 @@
 // The Atelier inside Nexus: what to wear and the care of the day, and over them, only when there is one, what is in repair.
-// What runs out stands among the purchases. The things themselves are looked at in the Atelier, one button away, beside the title. Every record lives there: this screen reads it and passes the taps on. The look of the day
-// is chosen there too, so both screens show the same one. When the Atelier is silent the last answer is shown with its time,
-// and there is nothing to press in it.
+// What runs out stands among the purchases. The things themselves are looked at in the Atelier, one button away, beside the
+// title. Every record lives there: this screen reads it and passes the taps on. The look of the day is chosen there too, so
+// both screens show the same one. When the Atelier is silent the last answer is shown with its time, and there is nothing
+// to press in it.
 import { useState } from 'react'
 import { createPortal } from 'react-dom'
 import { apiPost } from '../api'

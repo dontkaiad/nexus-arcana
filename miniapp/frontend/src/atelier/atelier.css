@@ -18,7 +18,7 @@
 @media (min-width: 1100px) { .app-shell .title-slot .at-open { min-height: 36px; margin-left: 14px; } }
 .at > * { grid-column: 1 / -1; }
 /* in repair: one low line, a thing after a thing */
-.app-shell .at .at-repair { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; padding: 8px 18px; }
+.app-shell .at .glass.at-repair { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; padding: 8px 18px; }
 .at-away { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .at-away b { font-weight: 600; font-size: 16px; line-height: 1.25; overflow-wrap: anywhere; }
 .at-away .at-pic { width: 36px; height: 36px; flex: none; border-radius: 10px; }
