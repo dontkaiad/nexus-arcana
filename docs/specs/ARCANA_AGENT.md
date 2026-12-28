@@ -1,6 +1,7 @@
 # Arcana before the agent: what it does through messages today (#377, ADR-0083)
 
-Read from the code on 28 December 2026. `A/` = `arcana/handlers/`. «Common» = one action for both bots; «practice» =
+Read from the code on 28 December 2026, brought up to date on 29 December (thoughts, the client's name, one «Вернуть»,
+the interpretation of cards). `A/` = `arcana/handlers/`. «Common» = one action for both bots; «practice» =
 Arcana's own.
 
 ## How a message is routed today
@@ -70,7 +71,8 @@ agent: no router rule is added.
 ## How Arcana differs from Nexus
 
 - Types and rules decide before and after the model; Nexus gives the message to an agent with tools (ADR-0075).
-- Nothing is saved before the model: with no model a message is lost.
+- A message for the router is saved before the model (`arcana/intake`); with no model it waits under «Разобрать N
+  мыслей» and then goes the old path, dated when it was said. Answers to open dialogs and commands are not saved.
 - Messages are read one by one; Nexus joins messages sent in a row.
 - «Вернуть» is on each practice action; no «Не туда», no learned rules.
 - Cannot answer a question in words over what is written; it has search by type.
@@ -83,7 +85,7 @@ The owner wants Arcana to do all of it, plus its own (#377, 28 December).
 
 | Nexus | State in Arcana |
 |---|---|
-| Keep the raw message, «Разобрать N мыслей» | none |
+| Keep the raw message, «Разобрать N мыслей» | ready. Kept like Nexus keeps them: nothing is deleted by age |
 | Several messages or several things in one go | none |
 | Answer a question from what is kept (the map, `look`) | only search by type |
 | «Вернуть» on what was written; «Не туда» and rules from it | «Вернуть» on practice actions; no «Не туда» |
@@ -98,7 +100,7 @@ The owner wants Arcana to do all of it, plus its own (#377, 28 December).
 Money of the household and the Atelier's photo flow belong to Nexus itself; whether Arcana «does them too» is a question
 of ADR-0083.
 
-# Ready for the agent, and not (state after the night of 28 December: #788–#791 and the look)
+# Ready for the agent, and not (state of 29 December)
 
 ## Actions behind the door (`core/arcana_gate`)
 
@@ -112,9 +114,10 @@ of ADR-0083.
 | `rituals` | parse, preview, draft, save, link_work, verdict, write_off | `undo_save`, `undo_verdict`, `undo_write_off(first, last)` | RITUALS_ACTIONS.md |
 
 Each checks the owner, journals into `practice_writes` and does not write the same thing twice. The outcome words are
-`undone`, `already_undone`, `not_found`, `expired`, `changed`, `partial`. The signatures differ, so the agent needs one
-adapter «kind + reference → take back» (the role of `act._take_back` in Nexus); `partial` is new to it. `local.py` holds
-only the grimoire; the other doors are plain modules, which the move to an API (#415) has to level.
+`undone`, `already_undone`, `not_found`, `expired`, `changed`, `partial`. One function takes back any of them:
+`core/arcana_gate/undo.take_back(user_id, kind, reference)` (the role of `act._take_back` in Nexus; `partial` is new to
+it); the old «Вернуть» buttons go through it. `local.py` holds only the grimoire; the other doors are plain modules,
+which the move to an API (#415) has to level.
 
 ## Tools of ADR-0083 and what each lacks
 
@@ -124,7 +127,7 @@ only the grimoire; the other doors are plain modules, which the move to an API (
 | `add_work` | ready | the tool; words about time read by code, as `act.add_task` does |
 | `add_to_list` | ready | the tool; the category of a purchase |
 | `remember` | common Memory | a write that is proven without Nexus (ADR-0057) |
-| `draft_reading` | `parse_reading`, `preview`, `save` | the tool; the «Сохранить» button; the interpretation call, still in `A/sessions`; a message of several questions is taken apart by the caller |
+| `draft_reading` | `parse_reading`, `preview`, `save`, the interpretation (`core/arcana_gate/interpretation`), the split of several questions (`several`, `question_fields`) | the tool; the «Сохранить» button; the write of a session of several questions is still assembled in `A/sessions` |
 | `draft_ritual` | `parse_ritual`, `preview`, `save` | the tool; the «Сохранить» button |
 | `draft_client` | `draft`, `preview`, `create` | the tool; the «Завести» button for it |
 | `look` | ready: `arcana/look.py`, the places clients, readings, rituals, works, grimoire, stock, money | the tool; the memory place (common with Nexus) |
@@ -132,13 +135,32 @@ only the grimoire; the other doors are plain modules, which the move to an API (
 
 Not a tool, stays a button or code: money, deleting, editing a saved record, the write-off confirmation, photos.
 A client is never made by a reading, a ritual, a work or a reply: the bot asks «Завести клиента?» and holds the parsed
-record (`arcana/handlers/new_client`). With the model down an explicit «в гримуар: …» is written by code.
+record (`arcana/handlers/new_client`). Only the exact name or a known variant of it (in any case form) links at once;
+a part of a name is asked with buttons; a client photo makes no card. With the model down an explicit «в гримуар: …»
+is written by code.
 
 Card interpretation by request (`tarot_interp`) has no place in ADR-0083: proposed to stay on the old path until the
 readings are switched, then a tool that returns text and writes nothing.
 
-Also missing before any kind is switched: a table of thoughts in Arcana («saved as it came»), the window that joins
-messages, the spend ceiling in Arcana's call log, a run of `evals/arcana_cases.py` (paid, not run).
+## Thoughts
+
+`arcana/repos/thoughts_repo`: `arcana_thoughts`, `arcana_thought_parts`, `arcana_thought_states` (new, placed, asked,
+unsorted, undone). No import from Nexus; `put`, `get`, `move`, `claim`, `release`, `waiting` are what the `Thoughts`
+port of AGENT_ENGINE.md starts from. It has no `written`, `add_write`, `take_writes`, `put_back`, `rules`,
+`offer`/`take waiting`, `set_result` or question link yet: they come with the agent.
+
+## Missing before the first kind (grimoire)
+
+1. The engine in `packages/` with Nexus moved onto it (AGENT_ENGINE.md, stages 0–5). It waits for the work on
+   `nexus/agent` to end.
+2. The tool `write_grimoire`; category and themes chosen by code.
+3. The system prompt, the map and the tool set of Arcana.
+4. A journal of what the agent wrote for one thought, and «Вернуть» over it (`take_back` is ready).
+5. The window that joins messages sent in a row, and the rest of the `Thoughts` methods above.
+6. The spend ceiling in Arcana's call log.
+7. The switch and the list of switched kinds; first «plan only» beside the router.
+8. A run of `evals/arcana_cases.py`: 54 scenarios, about $0.06 on Haiku 5.5 and $1.3 on Sonnet 5.5 (estimate of
+   ADR-0083; paid, not run).
 
 ## Waiting dialogs
 
