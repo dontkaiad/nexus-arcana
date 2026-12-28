@@ -590,7 +590,7 @@ async def _chosen(msg, user_id: str, thought, choice: str) -> bool:
         elif todo["what"] == "plan":
             doing = plan.run(ctx, msg, todo)
         elif todo["what"] == "ledger":
-            doing = ledger.run(ctx, msg, todo, sure=bool(todo.get("sure")))
+            doing = ledger.ledger_run(ctx, msg, todo, sure=bool(todo.get("sure")))
         else:
             doing = changes.run(ctx, todo, sure=bool(todo.get("sure")))
         got = await _changed(ctx, lines, doing)

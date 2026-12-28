@@ -66,10 +66,10 @@ async def apply(ctx, msg, calls: List[Dict[str, Any]]) -> Outcome:
             return Outcome(question="Тут не одна сумма. Какую записать? Остальное пришли отдельно.",
                            choices={**choices, NO: None})
         todo["amount"] = amounts[0][0]
-    return await run(ctx, msg, todo)
+    return await ledger_run(ctx, msg, todo)
 
 
-async def run(ctx, msg, todo: Dict[str, Any], *, sure: bool = False) -> Outcome:
+async def ledger_run(ctx, msg, todo: Dict[str, Any], *, sure: bool = False) -> Outcome:
     action, amount = todo["op"], float(todo.get("amount") or 0)
     table, kind = ACTIONS[action]
     if table == "cushion":
@@ -88,7 +88,7 @@ async def run(ctx, msg, todo: Dict[str, Any], *, sure: bool = False) -> Outcome:
         said = f"Убрать цель «{name}»?" if action == "goal_drop" else f"Закрыть долг «{name}»?"
         return Outcome(question=said, choices={YES: {**todo, "name": name, "sure": True}, NO: None})
     before = await books.state(ctx.user_id, table)
-    ok, line = await books.write(ctx.user_id, action, kind, name, amount, todo.get("deadline") or "")
+    ok, line = await books.ledger_write(ctx.user_id, action, kind, name, amount, todo.get("deadline") or "")
     if not ok:
         return Outcome(f"Не нашёл: {_esc(name)}. Ничего не записал.", failed=True)
     after = await books.state(ctx.user_id, table)
@@ -100,24 +100,24 @@ async def run(ctx, msg, todo: Dict[str, Any], *, sure: bool = False) -> Outcome:
 
 async def _cushion(ctx, action: str, amount: float) -> Outcome:
     if action == "cushion_add":
-        balance = await books.cushion_add(ctx.user_id, amount)
+        balance = await books.ledger_cushion_add(ctx.user_id, amount)
         data, line = {"amount": amount}, f"+{shown(amount)}₽, теперь {shown(balance)}₽"
     else:
-        data = {"target": await books.cushion_target(ctx.user_id, amount), "now": amount}
+        data = {"target": await books.ledger_cushion_target(ctx.user_id, amount), "now": amount}
         line = f"цель {shown(amount)}₽"
     await _keep(ctx, {"what": "ledger", "op": action, "id": "", **data}, f"подушка — {line}")
     return Outcome(f"<b>Подушка</b>\n{line}")
 
 
-async def take_back(user_id: str, data: dict) -> bool:
+async def ledger_take_back(user_id: str, data: dict) -> bool:
     """A row changed after this record is left as it is: putting the old one back would erase the later change."""
     if data["op"] == "cushion_add":
-        await books.cushion_add(user_id, -data["amount"], note="возврат")
+        await books.ledger_cushion_add(user_id, -data["amount"], note="возврат")
         return True
     if data["op"] == "cushion_target":
         if await books.cushion_goal(user_id) != data["now"]:
             raise Stays("ты уже меняла сама")
-        await books.cushion_target(user_id, data["target"])
+        await books.ledger_cushion_target(user_id, data["target"])
         return True
     current = await books.state(user_id, data["table"])
     if any(current.get(i) != row for i, row in data["now"].items()):
