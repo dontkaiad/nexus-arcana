@@ -20,7 +20,6 @@ from aiogram.types import (
     Message, TelegramObject,
 )
 
-from core.auth_grants import booking_role
 from core import login_tokens as login_tokens_mod
 from core.booking.busy import busy_intervals, merge_intervals
 from core.booking.linkage import link_booking, unlink_booking, update_linked_title
@@ -33,6 +32,7 @@ from core.booking.slots import free_slots
 from core.config import config
 from core.owner_chat import owner_chats
 from zarya import history, privacy, scheduler
+from zarya.people_door import booking_role
 from zarya.privacy import PERSONAL, PUBLIC
 from zarya.formatting import (
     MSK, day_phrase, epoch, extract_asked_date, from_epoch, group_slots_by_day,
@@ -155,10 +155,10 @@ async def on_membership_changed(update: ChatMemberUpdated) -> None:
 
 
 async def _owner_user_id() -> Optional[str]:
-    from core.user_manager import get_user_id
+    from zarya.people_door import owner_key
     for tg in config.allowed_ids:
         try:
-            uid = await get_user_id(tg)
+            uid = await owner_key(tg)
         except Exception:
             uid = None
         if uid:
@@ -225,7 +225,7 @@ def _slots_kb(ctx: str, slots) -> InlineKeyboardMarkup:
 
 async def _call_name(user, role: str) -> str:
     """The name the owner wrote for this person; for a friend without one, their name in Telegram."""
-    from core.auth_grants import call_name, get_display_name
+    from zarya.people_door import call_name, get_display_name
     if user is None:
         return ""
     name = call_name(await get_display_name(user.id))
@@ -445,7 +445,7 @@ async def on_quick_booking(msg: Message, role: str = "guest") -> None:
         if not uid:
             await msg.answer("Так, минутку — данные Кай сейчас недоступны. Загляни чуть позже 💅")
             return
-        from core.auth_grants import get_display_name
+        from zarya.people_door import get_display_name
         name = (await get_display_name(msg.from_user.id)
                 or (msg.from_user.full_name or "").strip() or f"tg:{msg.from_user.id}")
         end = start + timedelta(hours=hours)
@@ -804,7 +804,7 @@ async def _do_book(ctx: str, ep: str, hours: float, role: str, *,
     status = "confirmed" if ctx == "friends" else "pending"
     # #237: имя, которое Кай сама вписала (people.display_name) — вместо
     # ника/имени в Telegram, чтобы не путать друзей.
-    from core.auth_grants import get_display_name
+    from zarya.people_door import get_display_name
     override_name = await get_display_name(from_user.id)
     name = override_name or (from_user.full_name or "").strip() or f"tg:{from_user.id}"
     b = await create_booking(

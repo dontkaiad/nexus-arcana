@@ -114,11 +114,11 @@ async def _friend_shared_summary() -> str:
     для role=friend. Fail-safe: любая ошибка (нет owner/БД недоступна) → ''."""
     try:
         from core.config import config as _cfg
-        from core.user_manager import get_user_id
+        from zarya.people_door import owner_key
         from core.shared_items import shared_items_summary
         if not _cfg.allowed_ids:
             return ""
-        owner_uid = await get_user_id(_cfg.allowed_ids[0])
+        owner_uid = await owner_key(_cfg.allowed_ids[0])
         if not owner_uid:
             return ""
         return await shared_items_summary(owner_uid)
