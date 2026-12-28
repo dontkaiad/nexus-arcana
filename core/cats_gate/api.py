@@ -156,6 +156,19 @@ class ApiCats:
             return "not_found"
         return self._call("POST", "/writes/%d/undo" % write_id)["status"]
 
+    # ── supplies (#677): born in the cat app, shown among the purchases of Nexus ────
+    def owns_supplies(self, user_id: str) -> bool:
+        return user_id == self._owner
+
+    def supplies_to_buy(self, user_id: str) -> List[Dict[str, Any]]:
+        return self._call("GET", "/supplies/to-buy")["items"] if user_id == self._owner else []
+
+    def supply_bought(self, user_id: str, supply_id: int) -> Optional[int]:
+        """The id for `undo_write`; None: it was ticked off already."""
+        if user_id != self._owner:
+            raise CatsUnavailable("not_the_owner")
+        return self._call("POST", "/supplies/%d/bought" % supply_id).get("write_id")
+
     def export(self, user_id: str) -> Optional[Dict[str, Any]]:
         return self._call("GET", "/export") if user_id == self._owner else None
 

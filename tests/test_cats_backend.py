@@ -326,7 +326,7 @@ async def test_all_facts_shows_again_what_the_app_holds(monkeypatch):
     app = FakeCatApp()
     app.facts.append({"id": 13, "cat_id": None, "text": "котам нельзя лук", "type": "important", "review_status": "confirmed"})
     use(monkeypatch, "api", app)
-    assert (await memory_search.load_shown([-13]))[-13].fact == "котам нельзя лук"
+    assert (await memory_search.load_shown([-13], "u-test"))[-13].fact == "котам нельзя лук"
 
 
 @pytest.mark.asyncio

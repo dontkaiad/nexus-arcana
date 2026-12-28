@@ -20,7 +20,8 @@ def _clean_plan():
 
 
 @pytest.mark.parametrize("word, category", [("кафе", "🍱 Кафе/Доставка"), ("продукты", "🍜 Продукты"),
-                                            ("штуки", "")])
+                                            ("штуки", ""), ("импульсивные траты", "🎲 Импульсивные"),
+                                            ("прочные ботинки", ""), ("доставку цветов", ""), ("всё кроме кафе", "")])
 def test_the_category_of_her_word(word, category):
     assert plan.category_of(word) == category
 
@@ -69,3 +70,13 @@ def test_the_name_of_a_spending_is_not_read_as_a_category():
     ctx = type("Ctx", (), {"tz_offset": 3, "spoken_at": None})()
     todo = plan._todo(ctx, {"action": "one_off", "name": "продление паспорта", "category": "💳 Прочее"})
     assert todo["category"] == "💳 Прочее"
+
+
+@pytest.mark.parametrize("name", ["импульсивные траты", "непонятные штуки"])
+async def test_a_limit_of_two_words_is_the_right_line_or_a_question(world, monkeypatch, name):
+    Model(monkeypatch, [use("plan", action="limit", name=name, category="💳 Прочее")])
+    await world.say(f"лимит на {name} 3000")
+    lines = [c for c, _ in _sql(LINES, u=U)]
+    assert lines == (["🎲 Импульсивные"] if name.startswith("импульс") else [])
+    if not lines:
+        assert "Какая категория" in world.texts()[-1]

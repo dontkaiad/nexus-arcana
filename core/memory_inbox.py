@@ -155,7 +155,7 @@ async def decide(user_id: str, proposal_id: int, action: str, *, text: Optional[
             if res is None:
                 raise Refused("changed_since")
             if action == "accept":
-                await memory_write.reindex(res["changed"])         # a confirmed fact is found by search: its vector
+                await memory_write.reindex(user_id, res["changed"])         # a confirmed fact is found by search: its vector
         elif kind == "cleanup":
             gid = int(data["group_id"])
             if action == "accept":
@@ -172,7 +172,7 @@ async def decide(user_id: str, proposal_id: int, action: str, *, text: Optional[
                                           {"accept": "merge", "reject": "separate", "undo": "undo"}[action])
             if res["outcome"] != "done":
                 raise Refused("changed_since" if res["outcome"] == "changed_since" else "already")
-            await memory_write.reindex(res["reindex"])
+            await memory_write.reindex(user_id, res["reindex"])
     except cleanup.Outdated:
         raise Refused("outdated")
     except repeats.Outdated:

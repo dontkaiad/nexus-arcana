@@ -124,7 +124,7 @@ def test_two_facts_generated_and_kb_expands_with_checkboxes(world):
     call.data = kb.inline_keyboard[0][0].callback_data
     call.answer = AsyncMock()
     call.message.answer = AsyncMock()
-    asyncio.run(mem.expand_all_facts(call))
+    asyncio.run(mem.expand_all_facts(call, "test-e2e-msg"))
     list_text, list_kb = call.message.answer.await_args.args[0], call.message.answer.await_args.kwargs["reply_markup"]
     assert "аллергия на орехи" in list_text and "нельзя кофеин" in list_text
     labels = [b.text for row in list_kb.inline_keyboard for b in row]
@@ -147,7 +147,7 @@ def test_button_state_survives_restart(world, tmp_path):
 def test_expired_button_is_polite():
     call = MagicMock(); call.from_user.id = 7; call.data = "memall:deadbeef"
     call.answer = AsyncMock(); call.message.answer = AsyncMock()
-    asyncio.run(mem.expand_all_facts(call))
+    asyncio.run(mem.expand_all_facts(call, "test-e2e-msg"))
     assert "устарел" in call.message.answer.await_args.args[0]
 
 

@@ -7,7 +7,9 @@ import re
 from typing import Any, Dict, List
 
 from core import finance_ledger as books
+from core.finance_ledger import name_key as _key
 from core.repos import row_snapshot
+from core.ru_morph import normalize_phrase
 from nexus.agent.act import Stays
 from nexus.agent.changes import NO, YES, Outcome, _esc, _keep
 from nexus.agent.money import _call_of, found, shown, sums
@@ -30,10 +32,6 @@ def _stem(name: str) -> str:
     return " ".join(re.sub(r"[аеиоуыэюяйь]+$", "", w) or w for w in words)
 
 
-def _key(name: str) -> str:
-    return " ".join(re.findall(r"[a-zа-я0-9]+", str(name).casefold().replace("ё", "е")))
-
-
 def _matches(said: str, names: List[str], action: str) -> List[str]:
     """The exact name first. A new debt or goal takes over a row only by the exact name; a payment also by its cases."""
     exact = [n for n in names if _key(n) == _key(said)]
@@ -41,6 +39,50 @@ def _matches(said: str, names: List[str], action: str) -> List[str]:
         return exact[:1] or [said]
     words = _stem(said).split()
     return exact or [n for n in names if words and all(w in _stem(n).split() for w in words)]
+
+
+# words that may follow a name without making it another name
+_AFTER_NAME = {"долг", "долга", "долгу", "долгов", "за", "по", "из", "еще", "сегодня", "вчера", "руб", "рублей", "р", "и", "а"}
+
+
+async def _sure(ctx, said: str, names: List[str]) -> str:
+    """The row this very payment names without a doubt: she said `said` herself, and it is the name as written or a known
+    alias of the person. Another name standing elsewhere in the message never counts."""
+    words = f" {_key(ctx.text + ' ' + ctx.heard)} "
+    if f" {_key(said)} " not in words:
+        return ""
+    for text in (ctx.text, ctx.heard):                 # «мария петрова» is not «Мария»: a word glued to the name asks
+        follow = re.search(rf"(?<![а-яё]){re.escape(_key(said))}[ \u00a0]+([а-я]+)", text.casefold().replace("ё", "е"))
+        if follow and follow.group(1) not in _AFTER_NAME:
+            return ""
+    exact = [n for n in names if _key(n) == _key(said)]
+    if exact:
+        return exact[0]
+    persons = await books.named_persons(ctx.user_id, said, names)
+    return persons[0] if len(persons) == 1 else ""
+
+
+async def _whose(ctx, todo: Dict[str, Any], names: List[str]):
+    """Money moves on a name only when she said it: a similar one is asked about. → the name, or the question."""
+    action, said = todo["op"], todo["name"]
+    sure = await _sure(ctx, said, names)
+    if sure:
+        return sure
+    merged = normalize_phrase(said.casefold())                  # what the repo would take for the same row
+    same = [n for n in names if normalize_phrase(n.casefold()) == merged]
+    if action in NEW:
+        near = [n for n in names if _stem(n) == _stem(said)]
+    else:
+        near = _matches(said, names, action)
+    hits = list(dict.fromkeys(same + near))
+    if not hits:
+        return said if action in NEW else Outcome(f"Не нашёл: {_esc(said)}. Ничего не записал.", failed=True)
+    yes = {**todo, "named": True}
+    choices = {f"Да, {h}"[:40]: {**yes, "name": h} for h in hits[:3]}
+    if action in NEW and not same:
+        choices[f"Новый: {said}"[:40]] = yes
+    question = f"Это про «{hits[0]}»?" if len(hits) == 1 else "Про кого это?"
+    return Outcome(question=question, choices={**choices, NO: None})
 
 
 def _todo(ctx, args: Dict[str, Any]) -> dict:
@@ -76,7 +118,13 @@ async def ledger_run(ctx, msg, todo: Dict[str, Any], *, sure: bool = False) -> O
         return await _cushion(ctx, action, amount)
     if not todo["name"]:
         return Outcome("Не понял, о ком или о чём это. Ничего не записал.", failed=True)
-    hits = _matches(todo["name"], await books.names(ctx.user_id, table, kind), action)
+    names = await books.names(ctx.user_id, table, kind)
+    if table == "debts" and not todo.get("named"):
+        whose = await _whose(ctx, todo, names)
+        if isinstance(whose, Outcome):
+            return whose
+        todo = {**todo, "name": whose, "named": True}
+    hits = [todo["name"]] if todo.get("named") else _matches(todo["name"], names, action)
     if not hits:
         return Outcome(f"Не нашёл: {_esc(todo['name'])}. Ничего не записал.", failed=True)
     if len(hits) > 1:

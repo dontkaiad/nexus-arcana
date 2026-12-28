@@ -84,8 +84,11 @@ class World:
         return taken
 
     async def press(self, data):
+        under = next((m.reply_markup for m in reversed(self.bot.sent) if getattr(m, "reply_markup", None)
+                      and any(b.callback_data == data for row in m.reply_markup.inline_keyboard for b in row)), None)
+        shown = _message(self.bot, "под кнопкой").model_copy(update={"reply_markup": under}).as_(self.bot)
         call = CallbackQuery(id="1", from_user=User(id=TG, is_bot=False, first_name="x"), chat_instance="c",
-                             message=_message(self.bot, "под кнопкой"), data=data).as_(self.bot)
+                             message=shown, data=data).as_(self.bot)
         await agent_ui.on_button(call, user_id=U)
 
 

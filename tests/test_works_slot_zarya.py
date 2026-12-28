@@ -110,14 +110,14 @@ async def test_other_category_does_not_block(eng):
 async def test_done_work_does_not_block(eng):
     wid = await _create("✨ Ритуал", RITUAL_AT)
     assert len(await _busy(eng)) == 1
-    await pgw.PgWorksRepo().mark_done(wid)
+    await pgw.PgWorksRepo().mark_done(wid, "u1")
     assert await _busy(eng) == []
 
 
 @pytest.mark.asyncio
 async def test_archived_work_does_not_block(eng):
     wid = await _create("🃏 Расклад", RITUAL_AT)
-    await pgw.PgWorksRepo().set_status(wid, "archived")
+    await pgw.PgWorksRepo().set_status(wid, "archived", "u1")
     assert await _busy(eng) == []
 
 
@@ -125,7 +125,7 @@ async def test_archived_work_does_not_block(eng):
 async def test_set_props_moves_slot_with_deadline(eng):
     repo = pgw.PgWorksRepo()
     wid = await _create("✨ Ритуал", RITUAL_AT)
-    await repo.set_props(wid, tz_offset=3, deadline="2026-11-01 21:00")  # 21:00 МСК = 18:00 UTC
+    await repo.set_props(wid, "u1", tz_offset=3, deadline="2026-11-01 21:00")  # 21:00 МСК = 18:00 UTC
     res = await _busy(eng)
     assert len(res) == 1
     with eng.connect() as c:  # слот двигается вместе с дедлайном (sqlite не хранит пояс → сравниваем колонки)
@@ -137,7 +137,7 @@ async def test_set_props_moves_slot_with_deadline(eng):
 async def test_set_deadline_to_plain_date_releases_slot(eng):
     repo = pgw.PgWorksRepo()
     wid = await _create("✨ Ритуал", RITUAL_AT)
-    await repo.set_deadline(wid, date(2026, 11, 5))
+    await repo.set_deadline(wid, date(2026, 11, 5), "u1")
     assert await _busy(eng) == []
 
 
@@ -149,6 +149,6 @@ async def test_booking_scheduled_at_is_not_touched_by_postpone(eng):
             id=50, title="бронь", status_id=1, priority_id=3, user_id="u1",
             deadline=datetime(2026, 11, 3, 10, 0), scheduled_at=RITUAL_AT.replace(tzinfo=None),
             duration_min=90))
-    await pgw.PgWorksRepo().set_deadline("50", date(2026, 11, 9))
+    await pgw.PgWorksRepo().set_deadline("50", date(2026, 11, 9), "u1")
     res = await _busy(eng)
     assert len(res) == 1 and res[0].end - res[0].start == timedelta(minutes=90)

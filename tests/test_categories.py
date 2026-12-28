@@ -22,7 +22,8 @@ def test_home_is_found_under_every_spelling(raw):
 
 
 def test_former_names_still_resolve():
-    assert categories.find("🤖 Боты").name == "Разработка"
+    assert categories.find("🤖 Боты").name == categories.find("Разработка").name == "Проекты"
+    assert categories.match_code(["Прочее", "Разработка"], "Проекты") == "Разработка"
     assert categories.find("👥 Люди").name == "Люди"
     assert categories.label("🏠 Жильё") == "Дом" and categories.label("🍔 Чего-то") == "Чего-то"
 
@@ -48,7 +49,7 @@ def test_unknown_category_is_counted_not_silently_replaced(caplog):
 
 async def test_classifier_answers_only_with_a_task_category():
     from core import classifier
-    for answer, want in (("Жильё", "Дом"), ("боты", "Разработка"), ("Бьюти", "Ателье"), ("Гардероб", "Ателье"),
+    for answer, want in (("Жильё", "Дом"), ("боты", "Проекты"), ("Бьюти", "Ателье"), ("Гардероб", "Ателье"),
                          ("Продукты", "Дом"), ("Кафе/Доставка", "Дорога и доставки"), ("Привычки", "Прочее"),
                          ("чепуха", "Прочее")):
         with patch("core.classifier.ask_claude", AsyncMock(return_value=answer)):
@@ -57,7 +58,7 @@ async def test_classifier_answers_only_with_a_task_category():
 
 def test_task_list_is_the_owners_twelve():
     assert categories.task_names() == [
-        "Дом", "Коты", "Ателье", "Здоровье", "Работа", "Разработка", "Личный бренд", "Документы и деньги", "Люди",
+        "Дом", "Коты", "Ателье", "Здоровье", "Работа", "Проекты", "Личный бренд", "Документы и деньги", "Люди",
         "Дорога и доставки", "Хобби и учёба", "Прочее"]
     assert set(categories.task_names()) == {c.name for c in categories.CATEGORIES if "tasks" in c.domains}
 
@@ -244,30 +245,35 @@ def test_apply_touches_only_what_was_seen_checks_the_domain_and_can_be_undone(ca
             c.execute(text("DELETE FROM nexus_lists WHERE user_id = 'u-cat'"))
 
 
+def _migration(name):
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("m_" + name[:12], ROOT / "alembic/versions" / name)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 def test_downgrade_gives_merged_tasks_their_former_category(monkeypatch):
     """Миграцию гоняем в откатываемой транзакции: вниз, дела в прежних категориях, вверх, снова вниз."""
-    import importlib.util
-
     from alembic.migration import MigrationContext
     from alembic.operations import Operations
 
     from core.db import get_engine
-    spec = importlib.util.spec_from_file_location(
-        "m0539", ROOT / "alembic/versions/b1d3f5a7c9e2_task_categories.py")
-    migration = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(migration)
+    migration, later = _migration("b1d3f5a7c9e2_task_categories.py"), _migration("e1a3c5d7f9b2_projects_category.py")
     merged = [old for old, _ in migration.MERGED] + ["🤖 Боты", "🚕 Транспорт"]
 
     with get_engine().connect() as c:
         outer = c.begin()
         try:
-            monkeypatch.setattr(migration, "op", Operations(MigrationContext.configure(c)))
+            for module in (migration, later):
+                monkeypatch.setattr(module, "op", Operations(MigrationContext.configure(c)))
             category = "SELECT id FROM task_category WHERE code = :c"
 
             def codes():
                 return dict(c.execute(text("SELECT t.title, k.code FROM tasks t JOIN task_category k "
                                            "ON k.id = t.category_id WHERE t.user_id = 'u-mig'")).all())
 
+            later.downgrade()
             migration.downgrade()
             status = c.execute(text("SELECT id FROM task_status WHERE code = 'Not started'")).scalar_one()
             for code in merged:
@@ -278,7 +284,7 @@ def test_downgrade_gives_merged_tasks_their_former_category(monkeypatch):
             after = codes()
             assert after["💅 Бьюти"] == after["👗 Гардероб"] == "Ателье" and after["🍜 Продукты"] == "Дом"
             assert after["🍱 Кафе/Доставка"] == after["🚕 Транспорт"] == "Дорога и доставки"
-            assert set(after.values()) <= set(categories.task_names())
+            assert {categories.label(name) for name in after.values()} <= set(categories.task_names())
             # дело с запомненной категорией по-прежнему удаляется
             c.execute(text("DELETE FROM tasks WHERE user_id = 'u-mig' AND title = '🚬 Привычки'"))
             del before["🚬 Привычки"]
@@ -287,6 +293,37 @@ def test_downgrade_gives_merged_tasks_their_former_category(monkeypatch):
                       {"c": "Работа", "t": "💰 Зарплата"})
             migration.downgrade()
             assert codes() == {**before, "💰 Зарплата": "💳 Прочее"}
+        finally:
+            outer.rollback()
+
+
+@pytest.mark.parametrize("both", [False, True])
+def test_development_becomes_projects_and_keeps_its_tasks(monkeypatch, both):
+    """Дела остаются в переименованной строке, а если «Проекты» уже есть, переезжают в неё."""
+    from alembic.migration import MigrationContext
+    from alembic.operations import Operations
+
+    from core.db import get_engine
+    migration = _migration("e1a3c5d7f9b2_projects_category.py")
+    with get_engine().connect() as c:
+        outer = c.begin()
+        try:
+            monkeypatch.setattr(migration, "op", Operations(MigrationContext.configure(c)))
+            migration.downgrade()
+            c.execute(text("INSERT INTO tasks (title, status_id, category_id, user_id) SELECT 'фича', s.id, k.id, 'u-mig' "
+                           "FROM task_status s, task_category k WHERE s.code = 'Not started' AND k.code = 'Разработка'"))
+            if both:
+                c.execute(text("INSERT INTO task_category (code) VALUES ('Проекты')"))
+
+            def now():
+                return c.execute(text("SELECT k.code FROM tasks t JOIN task_category k ON k.id = t.category_id "
+                                      "WHERE t.user_id = 'u-mig'")).scalars().all()
+
+            migration.upgrade()
+            assert now() == ["Проекты"]
+            assert not c.execute(text("SELECT 1 FROM task_category WHERE code = 'Разработка'")).all()
+            migration.downgrade()
+            assert now() == ["Разработка"]
         finally:
             outer.rollback()
 

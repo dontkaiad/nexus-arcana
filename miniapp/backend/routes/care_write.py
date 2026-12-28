@@ -43,7 +43,7 @@ def _iso(dt: Optional[datetime]) -> Optional[str]:
 async def _load(task_id: int, owner_tg: int) -> Tuple[str, int, Task, datetime]:
     """Задача владельца в расписании ситтера, открытая, период идёт. Иначе 404 / 409."""
     user_id = (await get_user_id(owner_tg)) or ""
-    task = await _repo.retrieve_page(str(task_id)) if user_id else None
+    task = await _repo.retrieve_page(str(task_id), user_id) if user_id else None
     if not task or task.user_id != user_id or not task.for_sitter or task.status in ("Done", "Archived") or not task.reminder:
         raise HTTPException(status_code=404, detail="not found")
     tz = await get_user_tz(owner_tg)

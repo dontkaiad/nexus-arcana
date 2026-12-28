@@ -18,7 +18,7 @@ from arcana.repos.pg_rituals_repo import PgRitualsRepo
 from arcana.repos.pg_sessions_repo import PgSessionsRepo
 from arcana.repos.pg_works_repo import PgWorksRepo
 from core import arcana_gate
-from core import atelier, memory_inbox
+from core import atelier, memory_inbox, module_shelf
 from core.atelier import care_day
 from core.atelier.vocab import ITEM_TYPES
 from core.memory_mcp_scope import EXCLUDED_KEY_PREFIXES
@@ -422,7 +422,7 @@ async def get_day_task(task_id: str, tg_id: int = Depends(current_user_id)) -> D
     """One thing as the plan gives it: a notification opens its card, and it may stand in no plan of today."""
     today, tz = await today_user_tz(tg_id)
     user_id = await _owner(tg_id)
-    task = await _tasks.retrieve_page(task_id) if user_id and task_id.isdigit() else None
+    task = await _tasks.retrieve_page(task_id, user_id) if user_id and task_id.isdigit() else None
     if task is None or task.user_id != user_id:
         raise HTTPException(status_code=404, detail="not found")
     checks = await _safe(_lists.get_summary_items(user_id, list_type="📋 Чеклист"), [])
@@ -607,30 +607,91 @@ class AtelierBought(BaseModel):
     wish: bool
 
 
-class AtelierUndo(BaseModel):
+class ModuleUndo(BaseModel):
     undo_id: int = Field(ge=1)
+
+
+async def _ask_module(call, silent, say: str, rejected=()):
+    """One call to another app. Silent: 503 with its words; refused: 409 with the code."""
+    try:
+        return await asyncio.to_thread(call)
+    except silent:
+        raise HTTPException(status_code=503, detail=say)
+    except rejected as e:
+        raise HTTPException(status_code=409, detail=e.code)
 
 
 @router.post("/shell/atelier/bought")
 async def shell_atelier_bought(body: AtelierBought, tg_id: int = Depends(current_user_id)) -> Dict[str, Any]:
     """Ticked off among the purchases: it is bought in the Atelier. No money is written."""
     today, _ = await today_user_tz(tg_id)
-    try:
-        undo_id = await asyncio.to_thread(atelier.gateway().bought, await _owner(tg_id), body.item_id, wish=body.wish, today=today)
-    except atelier.AtelierUnavailable:
-        raise HTTPException(status_code=503, detail=atelier.CANNOT_LOOK)
-    except atelier.AtelierRejected as e:
-        raise HTTPException(status_code=409, detail=e.code)
+    user_id = await _owner(tg_id)
+    undo_id = await _ask_module(lambda: atelier.gateway().bought(user_id, body.item_id, wish=body.wish, today=today),
+                                atelier.AtelierUnavailable, atelier.CANNOT_LOOK, atelier.AtelierRejected)
     return {"ok": True, "undo_id": undo_id}
 
 
 @router.post("/shell/atelier/bought/undo")
-async def shell_atelier_bought_undo(body: AtelierUndo, tg_id: int = Depends(current_user_id)) -> Dict[str, Any]:
-    try:
-        res = await asyncio.to_thread(atelier.gateway().undo_write, await _owner(tg_id), body.undo_id)
-    except atelier.AtelierUnavailable:
-        raise HTTPException(status_code=503, detail=atelier.CANNOT_LOOK)
+async def shell_atelier_bought_undo(body: ModuleUndo, tg_id: int = Depends(current_user_id)) -> Dict[str, Any]:
+    user_id = await _owner(tg_id)
+    res = await _ask_module(lambda: atelier.gateway().undo_write(user_id, body.undo_id),
+                            atelier.AtelierUnavailable, atelier.CANNOT_LOOK)
     return {"outcome": res["outcome"]}
+
+
+# ── the cats' supplies among the purchases (#677) ──
+_SUPPLY_KINDS = {"food": "корм", "litter": "наполнитель", "medicine": "лекарства", "other": ""}
+
+
+def _supply_end(s: Dict[str, Any]) -> str:
+    if s.get("ran_out") or not s.get("runs_out_on"):
+        return "закончилось"
+    end = date.fromisoformat(s["runs_out_on"])          # a date, not days left: a kept answer stays true
+    return f"хватит до {end:%d.%m}"
+
+
+@router.get("/shell/cats/to-buy")
+async def shell_cats_to_buy(tg_id: int = Depends(current_user_id)) -> Dict[str, Any]:
+    """What is time to buy for the cats, read in the cat app. Without the module settings there is no shelf."""
+    cats = cats_gate.supplies()
+    if cats is None:
+        return {"available": True, "generated_at": None, "items": []}
+    user_id = await _owner(tg_id)
+    res = await asyncio.to_thread(module_shelf.shelf, "cats_to_buy.json", user_id, "",
+                                  lambda: cats.supplies_to_buy(user_id), cats_gate.CatsUnavailable,
+                                  keep=cats.owns_supplies(user_id))   # another visit does not wipe the owner's answer
+    return {"available": res["available"], "generated_at": res["generated_at"], "items": [{
+        "id": f"cats-{s['id']}", "name": s["name"], "shelf": "🐾 Коты", "link": "",
+        "about": " · ".join(filter(None, [_SUPPLY_KINDS.get(s["kind"], ""), _supply_end(s)])),
+    } for s in res["items"]]}
+
+
+class SupplyBought(BaseModel):
+    item_id: int = Field(ge=1)
+
+
+def _cats_or_503():
+    cats = cats_gate.supplies()
+    if cats is None:
+        raise HTTPException(status_code=503, detail=cats_gate.CatsUnavailable.say)
+    return cats
+
+
+@router.post("/shell/cats/bought")
+async def shell_cats_bought(body: SupplyBought, tg_id: int = Depends(current_user_id)) -> Dict[str, Any]:
+    """Ticked off among the purchases: the count starts again in the cat app. No money is written."""
+    cats, user_id = _cats_or_503(), await _owner(tg_id)
+    undo_id = await _ask_module(lambda: cats.supply_bought(user_id, body.item_id),
+                                cats_gate.CatsUnavailable, cats_gate.CatsUnavailable.say)
+    return {"ok": True, "undo_id": undo_id}
+
+
+@router.post("/shell/cats/bought/undo")
+async def shell_cats_bought_undo(body: ModuleUndo, tg_id: int = Depends(current_user_id)) -> Dict[str, Any]:
+    cats, user_id = _cats_or_503(), await _owner(tg_id)
+    outcome = await _ask_module(lambda: cats.undo_write(user_id, body.undo_id),
+                                cats_gate.CatsUnavailable, cats_gate.CatsUnavailable.say)
+    return {"outcome": outcome}
 
 
 class AtelierTap(BaseModel):

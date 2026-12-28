@@ -120,7 +120,7 @@ async def test_create_and_read_recurring_work(engine):
             title="Чистка чакр", priority="Важно", category="✨ Ритуал",
             repeat="Ежедневно", repeat_time="08:00", user_id="u1",
         )
-        w = await repo.find_by_id(wid)
+        w = await repo.find_by_id(wid, "u1")
     assert w.repeat == "Ежедневно"
     assert w.repeat_time == "08:00"
     assert w.status == "open"
@@ -132,8 +132,8 @@ async def test_set_repeat_fields(engine):
     repo = PgWorksRepo()
     with patch("arcana.repos.pg_works_repo.get_engine", return_value=engine):
         wid = await repo.create(title="Пост", priority="Можно потом", user_id="u1")
-        ok = await repo.set_repeat_fields(wid, "Еженедельно", day_of_week="Пн")
-        w = await repo.find_by_id(wid)
+        ok = await repo.set_repeat_fields(wid, "u1", "Еженедельно", day_of_week="Пн")
+        w = await repo.find_by_id(wid, "u1")
     assert ok is True
     assert w.repeat == "Еженедельно"
     assert w.day_of_week == "Пн"
@@ -145,7 +145,7 @@ async def test_non_recurring_work_defaults_to_net(engine):
     repo = PgWorksRepo()
     with patch("arcana.repos.pg_works_repo.get_engine", return_value=engine):
         wid = await repo.create(title="Закупить свечи", user_id="u1")
-        w = await repo.find_by_id(wid)
+        w = await repo.find_by_id(wid, "u1")
     assert w.repeat == "Нет"
 
 
@@ -273,7 +273,7 @@ async def test_work_complete_callback_oneoff_still_marks_done():
          patch("arcana.bot.arcana_reminder_flow", MagicMock()):
         await wk.work_complete(call)
 
-    fake_repo.mark_done.assert_awaited_once_with("8")
+    fake_repo.mark_done.assert_awaited_once_with("8", "u1")
 
 
 # ── (f) parse extracts repeat ─────────────────────────────────────────────

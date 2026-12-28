@@ -35,9 +35,9 @@ async def test_archive_records_notes_calls_archive():
     from core import deleter
     from nexus.repos.pg_notes_repo import PgNotesRepo
     with patch.object(PgNotesRepo, "archive", AsyncMock(return_value=True)) as m:
-        n = await deleter.archive_records("notes", ["7"])
+        n = await deleter.archive_records("notes", ["7"], "u-1")
     assert n == 1
-    m.assert_awaited_once_with("7")
+    m.assert_awaited_once_with("7", "u-1")
 
 
 @pytest.mark.asyncio
@@ -55,9 +55,9 @@ async def test_archive_records_works_sets_archived_status():
     from core import deleter
     from arcana.repos.pg_works_repo import PgWorksRepo
     with patch.object(PgWorksRepo, "set_status", AsyncMock(return_value=True)) as m:
-        n = await deleter.archive_records("works", ["9"])
+        n = await deleter.archive_records("works", ["9"], "u1")
     assert n == 1
-    m.assert_awaited_once_with("9", "archived")
+    m.assert_awaited_once_with("9", "archived", "u1")
 
 
 @pytest.mark.asyncio

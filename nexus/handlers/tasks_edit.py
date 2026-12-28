@@ -187,7 +187,7 @@ async def _apply_edit(
         # Проверяем что страница не архивирована
         page = None
         try:
-            page = await _repo.retrieve_page(page_id)
+            page = await _repo.retrieve_page(page_id, user_id)
             if page and page.archived:
                 await message.answer("Не поменял: запись в архиве. Заведи новую.")
                 return

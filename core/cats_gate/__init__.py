@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, List, Optional
 from core.cats_gate.port import CatsError, CatsMoved, CatsMoving, CatsUnavailable
 
 if TYPE_CHECKING:  # the executor imports the cats' services, which read Memory, which asks here: import it late
+    from core.cats_gate.api import ApiCats
     from core.cats_gate.local import LocalCats
 
 _gateway: Optional["LocalCats"] = None
@@ -37,6 +38,17 @@ def gateway() -> "LocalCats":
             from core.cats_gate.local import LocalCats
             _gateway = LocalCats()
     return _gateway
+
+
+def supplies() -> "Optional[ApiCats]":
+    """The cat app's supplies (#677). They are born there, so this does not ask CATS_BACKEND: the module settings are
+    enough, the switch is not needed. None until they are set."""
+    from core.config import config
+    settings = (config.cats_api_url, config.cats_module_read_token, config.cats_module_write_token, config.cats_api_owner_user_id)
+    if not all(settings):
+        return None
+    from core.cats_gate.api import ApiCats
+    return ApiCats(*settings)
 
 
 def elsewhere(user_id: str) -> bool:

@@ -61,13 +61,16 @@ async def _take(kind: str, record_id: str, tg_id: int) -> Optional[dict]:
     from miniapp.backend.routes import writes
 
     if kind == "work":
-        row = await writes._works_pg_repo.snapshot(record_id)
+        owner = (await get_user_id(tg_id)) or ""
+        row = await writes._works_pg_repo.snapshot(record_id, owner) if owner else None
         before: dict = {"row": row}
     elif kind == "list":
         owner = (await get_user_id(tg_id)) or ""
         nexus = await writes._nexus_lists_repo.get_by_id(record_id, owner) if owner else None
-        repo = writes._nexus_lists_repo if nexus else writes._arcana_inv_repo
-        row = await repo.snapshot(record_id)
+        if nexus:
+            row = await writes._nexus_lists_repo.snapshot(record_id)
+        else:
+            row = await writes._arcana_inv_repo.snapshot(record_id, owner) if owner else None
         before = {"row": row, "arcana": not nexus}
     else:
         snap = await writes._tasks_pg_repo.snapshot(record_id)
@@ -137,10 +140,12 @@ async def undo(token: str, tg_id: int) -> None:
             restore_task_streak(tg_id, record_id, entry["task_streak"])
         await rearm_task(record_id, tg_id)
     elif kind == "work":
-        await writes._works_pg_repo.restore(record_id, entry["row"])
+        await writes._works_pg_repo.restore(record_id, entry["row"], (await get_user_id(tg_id)) or "")
     else:
-        repo = writes._arcana_inv_repo if entry["arcana"] else writes._nexus_lists_repo
-        await repo.restore(record_id, entry["row"])
+        if entry["arcana"]:
+            await writes._arcana_inv_repo.restore(record_id, entry["row"], user_id)
+        else:
+            await writes._nexus_lists_repo.restore(record_id, entry["row"])
         if entry.get("finance_id"):
             await writes._fin_repo.delete(entry["finance_id"], "🌒 Arcana" if entry["arcana"] else "☀️ Nexus")
     if entry.get("booking"):
@@ -159,7 +164,7 @@ async def rearm_task(task_id: str, tg_id: int) -> None:
         from core.deeds import deadline_wall as _deadline_wall
         from nexus.handlers.tasks import _flow
 
-        task = await writes._tasks_pg_repo.retrieve_page(task_id)
+        task = await writes._tasks_pg_repo.retrieve_page(task_id, (await get_user_id(tg_id)) or "")
         if not task or task.status in ("Done", "Archived"):
             _flow.remove_jobs(task_id)
             return

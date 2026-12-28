@@ -108,7 +108,7 @@ async def test_work_relation_dispatch_and_close():
         m_r.assert_awaited_once_with("r1", "9", "")
 
         assert await wr.close_work_as_done("9", "u") is True
-        m_close.assert_awaited_once_with("9")
+        m_close.assert_awaited_once_with("9", "u")
 
 
 # ── #154 стадия 5: link_practice_record ──────────────────────────────────────
@@ -132,7 +132,7 @@ async def test_link_practice_record_uses_existing_open_work():
     assert (wid, created) == ("9", False)
     m_create.assert_not_called()
     assert {c.args for c in m_set.await_args_list} == {("s1", "9", "u"), ("s2", "9", "u")}
-    m_close.assert_awaited_once_with("9")
+    m_close.assert_awaited_once_with("9", "u")
 
 
 @pytest.mark.asyncio
@@ -154,7 +154,7 @@ async def test_link_practice_record_creates_work_when_none():
     assert m_create.await_args.kwargs["category"] == "✨ Ритуал"
     assert m_create.await_args.kwargs["client_id"] == "5"
     m_set.assert_awaited_once_with("r1", "42", "u")
-    m_close.assert_awaited_once_with("42")
+    m_close.assert_awaited_once_with("42", "u")
 
 
 @pytest.mark.asyncio

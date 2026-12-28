@@ -104,7 +104,7 @@ async def _owned(task_id: str, user_id: str):
     if not user_id or not task_id:
         return None
     try:
-        task = await _repo.retrieve_page(task_id)
+        task = await _repo.retrieve_page(task_id, user_id)
     except (ValueError, TypeError):
         return None
     return task if task and task.user_id == user_id else None

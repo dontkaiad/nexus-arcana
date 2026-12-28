@@ -145,6 +145,9 @@ export async function mockApi(page, data = makeData(), rules = {}, { twins = fal
     if (path === '/api/shell/atelier/things') return json(data.things || { available: true, generated_at: null, items: [] })
     if (path === '/api/shell/atelier/to-buy') return json(data.toBuy || { available: true, generated_at: null, items: [] })
     if (path === '/api/shell/atelier/bought') { data.kept = data.toBuy; data.toBuy = { ...data.toBuy, items: data.toBuy.items.filter((x) => x.id !== `atelier-${body.item_id}`) }; return json({ ok: true, undo_id: 5 }) }
+    if (path === '/api/shell/cats/to-buy') return json(data.catsToBuy || { available: true, generated_at: null, items: [] })
+    if (path === '/api/shell/cats/bought') { data.catsKept = data.catsToBuy; data.catsToBuy = { ...data.catsToBuy, items: data.catsToBuy.items.filter((x) => x.id !== `cats-${body.item_id}`) }; return json({ ok: true, undo_id: 7 }) }
+    if (path === '/api/shell/cats/bought/undo') { data.catsToBuy = data.catsKept; return json({ outcome: 'undone' }) }
     if (path === '/api/shell/atelier/bought/undo') { data.toBuy = data.kept; return json({ outcome: 'undone' }) }
     if (path === '/api/lists') {
       const type = url.searchParams.get('type')

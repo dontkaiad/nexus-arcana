@@ -13,6 +13,7 @@ from sqlalchemy import text
 
 from core import memory_secrets
 from core.db import get_engine
+from core.owner import require_owner
 from core.people import fact_hash
 
 _KEY = re.compile(r"^((?:person|cat)_\d+_[a-z]+_)[0-9a-f]{8}$")
@@ -51,22 +52,22 @@ def rekey(c, row, merged: str) -> str:
     return row.key_name if taken else key
 
 
-def rewrite(c, row, merged: str) -> dict:
+def rewrite(c, user_id: str, row, merged: str) -> dict:
     """One more detail in the fact: new text, new key, one more mention. → the row as it was."""
     memory_secrets.refuse(merged)
     before = {"fact_text": row.fact_text, "key_name": row.key_name, "review_status": row.review_status,
               "mention_count": row.mention_count,
               "last_mention_date": row.last_mention_date.isoformat() if row.last_mention_date else None}
     c.execute(text("UPDATE memories SET fact_text = :t, key_name = :k, mention_count = mention_count + 1, "
-                   "last_mention_date = CURRENT_DATE, embedding = NULL, updated_at = now() WHERE id = :i"),
-              {"t": merged, "k": rekey(c, row, merged), "i": row.id})
+                   "last_mention_date = CURRENT_DATE, embedding = NULL, updated_at = now() WHERE id = :i AND user_id = :u"),
+              {"t": merged, "k": rekey(c, row, merged), "i": row.id, "u": require_owner(user_id)})
     return before
 
 
-def _restore(c, fact_id: int, before: dict) -> None:
+def _restore(c, user_id: str, fact_id: int, before: dict) -> None:
     c.execute(text("UPDATE memories SET fact_text = :fact_text, key_name = :key_name, review_status = :review_status, "
                    "mention_count = :mention_count, last_mention_date = CAST(:last_mention_date AS date), "
-                   "embedding = NULL, updated_at = now() WHERE id = :i"), {**before, "i": fact_id})
+                   "embedding = NULL, updated_at = now() WHERE id = :i AND user_id = :u"), {**before, "i": fact_id, "u": require_owner(user_id)})
 
 
 def retire_replaced(c, user_id: str, ids: Sequence[int]) -> None:
@@ -159,10 +160,11 @@ def forget(c, user_id: str, ids: Sequence[int]) -> None:
               {"u": user_id, "i": [str(int(i)) for i in ids]})
 
 
-def index_rows(ids: Sequence[int]) -> List[Any]:
+def index_rows(user_id: str, ids: Sequence[int]) -> List[Any]:
     with get_engine().connect() as c:
         return c.execute(text("SELECT id, fact_text, related_to, category, person_id FROM memories "
-                              "WHERE id = ANY(:i) AND fact_text <> ''"), {"i": [int(i) for i in ids]}).all()
+                              "WHERE id = ANY(:i) AND user_id = :u AND fact_text <> ''"),
+                         {"i": [int(i) for i in ids], "u": require_owner(user_id)}).all()
 
 
 # ── proposals ────────────────────────────────────────────────────────────────
@@ -173,7 +175,7 @@ def apply_detail(user_id: str, fact_id: int, old_text: str, merged: str, new_tex
         row = _fact(c, user_id, fact_id)
         if row is None or row.is_archived or row.fact_text != old_text:
             return None
-        before = rewrite(c, row, merged)
+        before = rewrite(c, user_id, row, merged)
         return _insert(c, user_id, "detail",
                        {"fact_id": fact_id, "new_text": new_text, "after": merged, "before": before}, "accepted")
 
@@ -225,7 +227,7 @@ def decide(user_id: str, proposal_id: int, action: str) -> Dict[str, Any]:
             row = _fact(c, user_id, data["fact_id"])
             if row is None or row.fact_text != data["after"]:
                 return changed
-            _restore(c, row.id, data["before"])
+            _restore(c, user_id, row.id, data["before"])
             _set_status(c, p.id, "undone", data)
             return {**base, "outcome": "done", "reindex": [row.id]}
         old = _fact(c, user_id, data["old_id"])
@@ -251,7 +253,7 @@ def decide(user_id: str, proposal_id: int, action: str) -> Dict[str, Any]:
             if (old.fact_text != data["old_text"] or new.fact_text != data["new_text"] or old.is_archived
                     or new.is_archived):
                 return changed
-            data["before"] = rewrite(c, old, data["merged"])
+            data["before"] = rewrite(c, user_id, old, data["merged"])
             lock = bool(old.locked or new.locked)                  # the text of both is in the kept fact: the owner's lock on either stays (#423)
             data["lock"] = {"before": bool(old.locked), "after": lock}
             if lock != bool(old.locked):
@@ -263,7 +265,7 @@ def decide(user_id: str, proposal_id: int, action: str) -> Dict[str, Any]:
             return {**base, "outcome": "done", "reindex": [old.id]}
         if old.fact_text != data["merged"]:                                            # undo of an accepted merge
             return changed
-        _restore(c, old.id, data["before"])
+        _restore(c, user_id, old.id, data["before"])
         lock = data.get("lock")
         if lock and bool(old.locked) == lock["after"] and lock["after"] != lock["before"]:      # the lock the merge added; one set by hand since stays
             c.execute(text("UPDATE memories SET locked = :l WHERE id = :i"), {"l": lock["before"], "i": old.id})

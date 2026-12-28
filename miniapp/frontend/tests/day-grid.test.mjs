@@ -60,7 +60,7 @@ test('a part of life has its colour whatever its name was', () => {
   assert.equal(tone('🃏 Расклад'), tone('Расклад'))
   assert.equal(tone('Жильё'), tone('Дом'))
   assert.equal(tone('Дела'), undefined)
-  assert.deepEqual(['Боты', 'Коты', 'Ателье', 'Люди', 'Прочее'].map(partOf), ['work', 'home', 'care', 'rest', ''])
+  assert.deepEqual(['Работа', 'Разработка', 'Коты', 'Ателье', 'Люди', 'Прочее'].map(partOf), ['work', 'own', 'home', 'care', 'rest', ''])
 })
 
 test('a thing that only touches the drawn foot of a short one keeps its width and goes a little lower', () => {

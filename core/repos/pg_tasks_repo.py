@@ -291,7 +291,8 @@ def _list_active_sync(user_id: str, include_in_progress: bool) -> List[Task]:
     return [_to_task(r) for r in rows]
 
 
-def _get_sync(task_id: str) -> Optional[Task]:
+def _get_sync(task_id: str, user_id: str) -> Optional[Task]:
+    owner = require_owner(user_id)
     _ensure_lookups()
     try:
         pid = int(task_id)
@@ -299,11 +300,23 @@ def _get_sync(task_id: str) -> Optional[Task]:
         return None
     with get_engine().connect() as conn:
         row = conn.execute(
-            select(tasks).where(tasks.c.id == pid)
+            select(tasks).where(tasks.c.id == pid, tasks.c.user_id == owner)
         ).fetchone()
     if row is None:
         return None
     return _to_task(row)
+
+
+def _get_for_job_sync(task_id: str) -> Optional[Task]:
+    """A reminder job holds only the number: the owner is what it reads the task to find out. Jobs only."""
+    _ensure_lookups()
+    try:
+        pid = int(task_id)
+    except (ValueError, TypeError):
+        return None
+    with get_engine().connect() as conn:
+        row = conn.execute(select(tasks).where(tasks.c.id == pid)).fetchone()
+    return _to_task(row) if row else None
 
 
 def _list_all_sync(user_id: str) -> List[Task]:
@@ -694,8 +707,11 @@ class PgTasksRepo:
             _list_active_sync, user_id, include_in_progress
         )
 
-    async def retrieve_page(self, page_id: str) -> Optional[Task]:
-        return await asyncio.to_thread(_get_sync, page_id)
+    async def retrieve_page(self, page_id: str, user_id: str) -> Optional[Task]:
+        return await asyncio.to_thread(_get_sync, page_id, user_id)
+
+    async def retrieve_for_job(self, page_id: str) -> Optional[Task]:
+        return await asyncio.to_thread(_get_for_job_sync, page_id)
 
     async def create(
         self,

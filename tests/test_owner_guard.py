@@ -104,20 +104,15 @@ def unscoped() -> set[str]:
 KNOWN_UNSCOPED: set[str] = {
     "arcana/repos/pg_grimoire_repo.py:_select_grimoire",
     "arcana/repos/pg_rituals_repo.py:_select_rituals",
-    "arcana/repos/pg_works_repo.py:_release_auto_slot",
-    "arcana/repos/pg_works_repo.py:_set_deadline_sync",
-    "arcana/repos/pg_works_repo.py:_set_props_sync",
     "core/auth_grants.py:_display_name_sync",
+    "core/repos/pg_tasks_repo.py:_get_for_job_sync",     # reminder jobs hold only the task number
     "core/booking/repo.py:_get_for_job_sync",     # reminder jobs: armed over every owner's bookings
-    "core/memory_search.py:_load",
     "core/repos/pg_identity_repo.py:_get_all_sync",
     "core/repos/pg_identity_repo.py:_get_by_notion_id_sync",
     "core/repos/pg_identity_repo.py:_get_by_tg_id_sync",
     "core/repos/pg_nexus_lists_repo.py:_ai_get_recurring_all_owners_sync",
     "core/repos/pg_nexus_lists_repo.py:_nl_get_recurring_all_owners_sync",
-    "nexus/repos/pg_inbox_repo.py:_refresh",
     "nexus/repos/pg_inbox_repo.py:_select",
-    "core/repos/pg_tasks_repo.py:_get_sync",
 }
 
 
@@ -143,29 +138,10 @@ def test_the_list_of_old_places_only_shrinks():
 
 
 KNOWN_UNSCOPED_WRITES: set[str] = {
-    "arcana/repos/pg_works_repo.py:_clear",
-    "arcana/repos/pg_works_repo.py:_mark_done_sync",
-    "arcana/repos/pg_works_repo.py:_reschedule_cycle_sync",
-    "arcana/repos/pg_works_repo.py:_set_deadline_sync",
-    "arcana/repos/pg_works_repo.py:_set_props_sync",
-    "arcana/repos/pg_works_repo.py:_set_reminder_sync",
-    "arcana/repos/pg_works_repo.py:_set_repeat_fields_sync",
-    "arcana/repos/pg_works_repo.py:_set_status_sync",
-    "arcana/repos/pg_works_repo.py:clear_dates",
-    "core/memory_look.py:_placement",
-    "core/memory_search.py:_people_labels",
-    "core/memory_search.py:_person_sql",
-    "core/memory_shelf.py:_subject_sql",
     "core/name_mentions.py:named",
     "core/repos/pg_cats_repo.py:sync_norm",
-    "core/repos/pg_memory_consolidate_repo.py:_archive",
-    "core/repos/pg_memory_proposals_repo.py:_restore",
-    "core/repos/pg_memory_proposals_repo.py:index_rows",
-    "core/repos/pg_memory_proposals_repo.py:rewrite",
     "nexus/repos/pg_agent_repo.py:forgotten",
-    "nexus/repos/pg_inbox_repo.py:_refresh",
     "nexus/repos/pg_inbox_repo.py:claim_for_plan",
-    "nexus/repos/pg_notes_repo.py:_archive_sync",
 }
 
 

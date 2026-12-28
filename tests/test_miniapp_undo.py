@@ -82,7 +82,7 @@ async def _task(uid: str, deadline: str = "", reminder: str = "", repeat: str = 
 
 
 async def _state(task_id: str):
-    t = await PgTasksRepo().retrieve_page(task_id)
+    t = await PgTasksRepo().retrieve_for_job(task_id)
     return (t.status, t.deadline, t.deadline_all_day, t.reminder, t.completed_at)
 
 
@@ -132,15 +132,15 @@ async def test_a_work_loses_its_date_gets_it_back_and_a_cleared_one_is_not_remin
     repo = PgWorksRepo()
     work = await repo.create("Подготовить свечи", deadline=_now() + timedelta(days=2), user_id=owner)
     work_id = str(getattr(work, "id", work))
-    before = await repo.snapshot(work_id)
+    before = await repo.snapshot(work_id, owner)
 
     with patch.object(writes, "require_own", AsyncMock()):
         answer = client.post(f"/api/arcana/works/{work_id}/edit", json={"no_date": True})
-    cleared = await repo.find_by_id(work_id)
+    cleared = await repo.find_by_id(work_id, owner)
     assert cleared.deadline_dt is None and ArcanaReminderAdapter().is_cleared(cleared)
 
     assert _undo(client, answer).status_code == 200
-    assert await repo.snapshot(work_id) == before
+    assert await repo.snapshot(work_id, owner) == before
 
 
 @pytest.mark.asyncio

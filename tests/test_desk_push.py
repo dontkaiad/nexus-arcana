@@ -109,7 +109,7 @@ async def test_no_subscription_everything_as_before(ring):
 async def test_done_on_the_computer_closes_the_task_and_telegram_is_silent(ring):
     task_id, _ = await ring.make()
     got = await routes.act(routes.Press(id=task_id, act="done"), who=(CHAT, OWNER_ID))
-    assert got["ok"] and (await ring.repo.retrieve_page(task_id)).status == "Done"
+    assert got["ok"] and (await ring.repo.retrieve_for_job(task_id)).status == "Done"
     await follow_up.settle(ring.flow, ring.later(rules.DESK_ANSWER_SEC + 5))
     assert ring.chat.sent == 0
     # a second press, from a notification that stayed on the screen
@@ -166,7 +166,7 @@ async def test_a_task_of_another_owner_is_not_touched(ring):
         with pytest.raises(HTTPException) as e:
             await call
         assert e.value.status_code == 404
-    assert (await ring.repo.retrieve_page(task_id)).status != "Done"
+    assert (await ring.repo.retrieve_for_job(task_id)).status != "Done"
 
 
 # ── the browsers and the key ─────────────────────────────────────────────────

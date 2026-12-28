@@ -77,11 +77,11 @@ async def bot(request):
                                          "Статус": {"status": {"name": "In progress"}},
                                          "Дедлайн": {"date": {"start": f"{wall(due)}:00+03:00"}},
                                          "🪪 Пользователи": {"relation": [{"id": OWNER_ID}]}})
-        read, link = repo.retrieve_page, "nexus_task_id"
+        read, link = (lambda i: repo.retrieve_page(i, OWNER_ID)), "nexus_task_id"
     else:
         adapter, repo = ArcanaReminderAdapter(), PgWorksRepo()
         item_id = await repo.create("встреча с Пончиком", deadline=due, user_id=OWNER_ID, tz_offset=3)
-        read, link = repo.find_by_id, "arcana_work_id"
+        read, link = (lambda i: PgWorksRepo().find_by_id(i, OWNER_ID)), "arcana_work_id"
     flow = ReminderScheduler(adapter=adapter)
     chat, jobs = Chat(), Jobs()
     flow.init(chat, jobs)
@@ -197,7 +197,7 @@ async def test_the_old_arcana_button_asks_too():
          patch("core.shared_handlers.get_user_tz", AsyncMock(return_value=3)):
         await kb.work_delete(call)
     assert chat.acts() == ["tell", "keep"]
-    assert (await PgWorksRepo().find_by_id(item_id)).status != "archived"
+    assert (await PgWorksRepo().find_by_id(item_id, OWNER_ID)).status != "archived"
     await bookings.set_booking_status(b.id, "declined", user_id=OWNER_ID)
 
 
@@ -229,8 +229,8 @@ async def test_two_presses_at_once_write_once_and_the_way_back_survives(bot):
 async def test_dropping_what_is_already_cancelled_says_so(bot):
     repo = PgTasksRepo() if isinstance(bot.flow.adapter, type(nexus_tasks._NexusReminderAdapter())) else PgWorksRepo()
     if isinstance(repo, PgTasksRepo):
-        await repo.set_status(bot.id, "Archived", (await repo.retrieve_page(bot.id)).user_id)
+        await repo.set_status(bot.id, "Archived", (await repo.retrieve_for_job(bot.id)).user_id)
     else:
-        await repo.set_status(bot.id, "archived")
+        await repo.set_status(bot.id, "archived", OWNER_ID)
     assert await bot.press("drop") == "Уже отменено"
     assert "уже отменено" in bot.chat.last and "back" not in bot.chat.acts()

@@ -184,7 +184,8 @@ class NexusHarness(_Harness):
             (pgt.PgTasksRepo, "active_with_future_deadline_no_reminder",
              wrap(self._future_deadline_no_reminder)),
             (pgt.PgTasksRepo, "clear_reminder", AsyncMock(side_effect=lambda tid, _owner: self._clear(tid))),
-            (pgt.PgTasksRepo, "retrieve_page", AsyncMock(side_effect=retrieve)),
+            (pgt.PgTasksRepo, "retrieve_page", AsyncMock(side_effect=lambda i, *_: retrieve(i))),
+            (pgt.PgTasksRepo, "retrieve_for_job", AsyncMock(side_effect=retrieve)),
             (pgt.PgTasksRepo, "set_in_progress", AsyncMock()),
             (pgt.PgTasksRepo, "set_props", AsyncMock(side_effect=set_props)),
         ]:
@@ -204,7 +205,7 @@ class NexusHarness(_Harness):
             await self._write_props(task_id, props or {})
             return True
 
-        repo = MagicMock(retrieve_page=AsyncMock(return_value=task), claim_cycle=claim,
+        repo = MagicMock(retrieve_page=AsyncMock(return_value=task), retrieve_for_job=AsyncMock(return_value=task), claim_cycle=claim,
                          record_completion=AsyncMock(), set_props=write)
         with patch.object(deeds, "_repo", repo), \
              patch("core.day_streak.update_streak", AsyncMock(return_value=None)), \
@@ -241,14 +242,14 @@ class ArcanaHarness(_Harness):
         flow = self.flow
         wrap = lambda f: AsyncMock(side_effect=lambda uid="": [self._work(s) for s in f()])   # noqa: E731
 
-        async def find(work_id):
+        async def find(work_id, user_id="u-1"):
             s = self.specs.get(str(work_id))
-            return self._work(s) if s else None
+            return self._work(s) if s and user_id == "u-1" else None
 
-        async def reschedule_cycle(_work_id, deadline=None, reminder=None):
+        async def reschedule_cycle(_work_id, _user_id, deadline=None, reminder=None):
             self._record_written(_wall(reminder) if reminder else "", _wall(deadline) if deadline else "")
 
-        async def set_reminder(_work_id, reminder):
+        async def set_reminder(_work_id, reminder, _user_id):
             self._record_written(_wall(reminder))
 
         for target, attr, val in [
@@ -259,8 +260,9 @@ class ArcanaHarness(_Harness):
             (pgw.PgWorksRepo, "active_recurring_without_reminder", wrap(self._recurring_no_reminder)),
             (pgw.PgWorksRepo, "active_with_future_deadline_no_reminder",
              wrap(self._future_deadline_no_reminder)),
-            (pgw.PgWorksRepo, "clear_reminder", AsyncMock(side_effect=lambda wid: self._clear(wid))),
+            (pgw.PgWorksRepo, "clear_reminder", AsyncMock(side_effect=lambda wid, _uid: self._clear(wid))),
             (pgw.PgWorksRepo, "find_by_id", AsyncMock(side_effect=find)),
+            (pgw.PgWorksRepo, "find_for_job", AsyncMock(side_effect=find)),
             (pgw.PgWorksRepo, "set_reminder", AsyncMock(side_effect=set_reminder)),
             (pgw.PgWorksRepo, "reschedule_cycle", AsyncMock(side_effect=reschedule_cycle)),
         ]:

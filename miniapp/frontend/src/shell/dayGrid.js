@@ -87,10 +87,10 @@ export function weekBody(item, { date, time }, isAhead) {
   return { date, deadline_time: time, ...(item.remind && isAhead ? { time, reminder_date: date } : {}), ...once }
 }
 
-// four parts of life, not a dozen categories: the balance of a day is seen at a glance. The category itself stays in the data.
-export const PARTS = { work: ['Работа', '#3a7bdc'], home: ['Быт', '#e3a32e'], care: ['Забота о себе', '#3fae6d'], rest: ['Отдых', '#d9609a'] }
+// five parts of life, not a dozen categories: the balance of a day is seen at a glance. The category itself stays in the data.
+export const PARTS = { work: ['Работа', '#3a7bdc'], own: ['Своё', '#8a5cd0'], home: ['Быт', '#e3a32e'], care: ['Забота о себе', '#3fae6d'], rest: ['Отдых', '#d9609a'] }
 const PART_OF = {
-  'Работа': 'work', 'Разработка': 'work', 'Личный бренд': 'work', 'Дом': 'home', 'Коты': 'home', 'Документы и деньги': 'home', 'Дорога и доставки': 'home',
+  'Работа': 'work', 'Проекты': 'own', 'Личный бренд': 'own', 'Дом': 'home', 'Коты': 'home', 'Документы и деньги': 'home', 'Дорога и доставки': 'home',
   'Здоровье': 'care', 'Ателье': 'care', 'Хобби и учёба': 'rest', 'Люди': 'rest',
 }
 // the practice has its own

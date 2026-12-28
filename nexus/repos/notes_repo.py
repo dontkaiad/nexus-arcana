@@ -40,8 +40,8 @@ class NotesRepo:
     async def archive_own(self, note_id: str, user_id: str) -> bool:
         return await self._pg.archive_own(note_id, user_id)
 
-    async def archive(self, note_id: str) -> bool:
-        return await self._pg.archive(note_id)
+    async def archive(self, note_id: str, user_id: str) -> bool:
+        return await self._pg.archive(note_id, user_id)
 
     async def find_older_than_days(
         self, user_id: str = "", days: int = 7

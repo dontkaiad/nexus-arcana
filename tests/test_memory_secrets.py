@@ -172,7 +172,7 @@ async def test_a_card_write_is_refused_before_the_model(monkeypatch):
 def test_a_detail_cannot_carry_a_secret_into_an_old_fact():
     from core.repos import pg_memory_proposals_repo as proposals
     with pytest.raises(s.SecretRefused):
-        proposals.rewrite(MagicMock(), MagicMock(), "чип в сервисе, пароль Tuchka2030")
+        proposals.rewrite(MagicMock(), "u-test", MagicMock(), "чип в сервисе, пароль Tuchka2030")
 
 
 def test_the_app_tells_a_refusal_instead_of_failing():

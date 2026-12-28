@@ -79,7 +79,7 @@ def undo(key, tg_id=1):
 
 
 async def task(task_id):
-    return await PgTasksRepo().retrieve_page(task_id)
+    return await PgTasksRepo().retrieve_for_job(task_id)
 
 
 async def test_a_created_task_is_shown_and_its_undo_cancels_it():

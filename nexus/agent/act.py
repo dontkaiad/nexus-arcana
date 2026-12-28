@@ -293,10 +293,10 @@ async def _take_back(user_id: str, kind: str, ref: str, written_at: datetime, tg
     return 0
 
 
-async def undo(user_id: str, thought_id: int, tg_id: int = 0) -> Tuple[List[str], List[str]]:
-    """Takes back everything written from the thought, once. → (taken back, stayed with the reason)."""
+async def undo(user_id: str, thought_id: int, tg_id: int = 0, only: int = 0) -> Tuple[List[str], List[str]]:
+    """Takes back everything written from the thought (or the one record `only`), once. → (taken back, stayed with the reason)."""
     done, stayed = [], []
-    for w in reversed(await agent_repo.take_writes(user_id, thought_id)):      # newest first: a later write rests on an earlier
+    for w in reversed(await agent_repo.take_writes(user_id, thought_id, only)):      # newest first: a later write rests on an earlier
         try:
             kept = await _take_back(user_id, w["kind"], w["ref"], w["created_at"], tg_id)
             done.append(w["label"])

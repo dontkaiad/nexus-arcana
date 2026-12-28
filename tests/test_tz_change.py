@@ -72,7 +72,7 @@ async def mk_work(owner, title, *, reminder=None, deadline=None, tzo=3, repeat="
     wid = await PgWorksRepo().create(title, deadline=deadline, user_id=owner, tz_offset=tzo,
                                      repeat=repeat, repeat_time=repeat_time)
     if reminder:
-        await PgWorksRepo().set_reminder(wid, reminder)
+        await PgWorksRepo().set_reminder(wid, reminder, owner)
     return wid
 
 
@@ -145,9 +145,9 @@ async def test_task_remembers_zone_of_setting():
 async def test_work_remembers_zone_of_setting():
     w = await mk_work(OWNER, "Расклад для Маши", deadline=datetime(2026, 12, 20, 14, 0, tzinfo=tz(3)), tzo=3)
     assert work_row(w).tz_offset == 3
-    await PgWorksRepo().set_reminder(w, datetime(2026, 12, 20, 16, 0, tzinfo=tz(5)))
+    await PgWorksRepo().set_reminder(w, datetime(2026, 12, 20, 16, 0, tzinfo=tz(5)), OWNER)
     assert work_row(w).tz_offset == 5
-    await PgWorksRepo().set_reminder(w, datetime(2026, 12, 20, 12, 0, tzinfo=UTC))        # UTC does not overwrite the zone
+    await PgWorksRepo().set_reminder(w, datetime(2026, 12, 20, 12, 0, tzinfo=UTC), OWNER)        # UTC does not overwrite the zone
     assert work_row(w).tz_offset == 5
 
 

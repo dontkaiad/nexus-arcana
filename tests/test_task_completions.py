@@ -199,7 +199,7 @@ async def test_another_owner_cannot_write_a_task_by_its_number():
     await repo.set_status(str(tid), "Archived", "someone-else")
     assert await repo.clear_reminder(str(tid), "someone-else") is False
     assert await repo.set_repeat_fields(str(tid), "Ежедневно", user_id="someone-else") is False
-    task = await repo.retrieve_page(str(tid))
+    task = await repo.retrieve_for_job(str(tid))
     assert task.status != "Archived" and task.reminder
     with pytest.raises(Exception):                                   # no owner: refused before the query
         await repo.clear_reminder(str(tid), "")

@@ -15,11 +15,11 @@ from typing import IO, Any, Dict, List, Optional, Tuple
 
 import httpx
 
+from core import module_shelf
 from core.atelier import map_piece
 from core.atelier.appearance import section_for
 from core.atelier.port import CARD_CHANGED, CARD_MOVED, AtelierGateway, AtelierRejected, AtelierUnavailable, CardError
 from core.atelier.vocab import PROFILE_LABELS
-from core.data_paths import data_db_path
 
 logger = logging.getLogger("atelier.api")
 
@@ -107,18 +107,10 @@ class ApiAtelier(AtelierGateway):
 
     def _shelf(self, user_id: str, kept_in: str, wanted) -> Dict[str, Any]:
         """The things that `wanted` picks; from a silent Atelier the last ones, with `available: False`."""
-        try:
-            items = [{k: i.get(k) for k in ("id", "name", "brand", "type", "state", "availability")}
-                     for i in self.find_things(user_id) if wanted(i)]
-        except AtelierUnavailable:
-            last = self._stored(kept_in) or {}
-            same = last.get("user_id") == user_id
-            return {"available": False, "url": self.page, "items": last["items"] if same else [],
-                    "generated_at": last["generated_at"] if same else None}
-        kept = {"items": items, "generated_at": datetime.now(timezone.utc).isoformat()}
-        if self._mine(user_id):
-            self._store(kept_in, {"user_id": user_id, **kept})
-        return {"available": True, "url": self.page, **kept}
+        def read():
+            return [{k: i.get(k) for k in ("id", "name", "brand", "type", "state", "availability")}
+                    for i in self.find_things(user_id) if wanted(i)]
+        return module_shelf.shelf(kept_in, user_id, self.page, read, AtelierUnavailable, keep=self._mine(user_id))
 
     def bought(self, user_id: str, item_id: int, *, wish: bool, today: date) -> int:
         self._must_be_mine(user_id)
@@ -218,18 +210,10 @@ class ApiAtelier(AtelierGateway):
 
     # the last answers survive a restart: the map (names and counts), the care of one day and the board, in the data volume
     def _store(self, name: str, value: Dict[str, Any]) -> None:
-        try:
-            with open(data_db_path(name), "w", encoding="utf-8") as fh:
-                json.dump(value, fh, ensure_ascii=False)
-        except OSError as e:
-            logger.warning("atelier answer not stored: %s", type(e).__name__)
+        module_shelf.store(name, value)
 
     def _stored(self, name: str) -> Optional[Dict[str, Any]]:
-        try:
-            with open(data_db_path(name), encoding="utf-8") as fh:
-                return json.load(fh)
-        except (OSError, ValueError):
-            return None
+        return module_shelf.stored(name)
 
     def export_extra(self, user_id: str) -> Optional[Dict[str, Any]]:
         if not self._mine(user_id):

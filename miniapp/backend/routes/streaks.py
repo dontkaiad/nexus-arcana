@@ -12,19 +12,21 @@ from miniapp.backend._helpers import today_user_tz
 
 logger = logging.getLogger("miniapp.streaks")
 
+from core.user_manager import get_user_id
+
 router = APIRouter()
 
 
 # ── /api/streaks ────────────────────────────────────────────────────────────
 
-async def _resolve_last_task_title(task_id: str) -> str:
+async def _resolve_last_task_title(task_id: str, user_id: str) -> str:
     """#55: получить заголовок задачи по task_id (PG).
     Возвращает пустую строку при ошибке — UI просто не показывает строку."""
     if not task_id:
         return ""
     try:
         from nexus.repos.tasks_repo import _repo as _tasks_repo
-        task = await _tasks_repo.retrieve_page(task_id)
+        task = await _tasks_repo.retrieve_page(task_id, user_id)
         return task.title if task else ""
     except Exception as e:
         logger.warning("resolve_last_task_title failed for %s: %s", task_id[:8], e)
@@ -55,7 +57,7 @@ async def get_streaks(tg_id: int = Depends(current_user_id)) -> dict[str, Any]:
     last_activity = data.get("last_activity_date")
     last_task_title = ""
     if last_task_id and last_activity == today_date.isoformat():
-        last_task_title = await _resolve_last_task_title(last_task_id)
+        last_task_title = await _resolve_last_task_title(last_task_id, (await get_user_id(tg_id)) or "")
 
     return {
         "current": data.get("streak", 0),

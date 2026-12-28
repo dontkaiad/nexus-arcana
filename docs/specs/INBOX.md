@@ -90,6 +90,8 @@ number of calls, tokens and the price. The state stays `new`; nothing else is wr
 | a failure is said with her words; a reply lost to a restart is told by a sweep every 90 seconds | `live._spawn`, `live.sweep` |
 | at the spending ceiling the agent stands aside and the old way works | `live.take` |
 
+Switching the remaining kinds on, what to watch and the price: [AGENT_ROLLOUT.md](AGENT_ROLLOUT.md).
+
 ## Spending of the month
 
 `core/llm_budget.py` sums `llm_call_log` for the calendar month (UTC) by the prices of `core/models.py:PRICES` through
