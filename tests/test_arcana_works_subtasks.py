@@ -191,7 +191,9 @@ async def test_subtasks_handler_full_uuid_no_scan():
         captured["data"] = data
 
     with patch("core.list_manager.pending_set", fake_set), \
-         patch("core.user_manager.get_user_id", AsyncMock(return_value="notion-u-42")):
+         patch("core.user_manager.get_user_id", AsyncMock(return_value="notion-u-42")), \
+         patch("arcana.repos.pg_works_repo.PgWorksRepo.find_by_id",
+               AsyncMock(return_value=MagicMock(title="Подготовить колоду", user_id="notion-u-42"))):
         await task_subtask_cb(call)
 
     assert captured.get("uid") == 7
@@ -244,7 +246,7 @@ async def test_subtasks_handler_truncated_id_not_found_fails_gracefully():
     # Пользователь получает сообщение об ошибке
     call.message.answer.assert_awaited_once()
     error_text = call.message.answer.call_args.args[0]
-    assert "не удалось" in error_text.lower() or "⚠️" in error_text
+    assert "Не нашла эту работу" in error_text
 
 
 @pytest.mark.asyncio
@@ -330,7 +332,9 @@ async def test_subtasks_handler_stores_real_user_id():
 
     with patch("core.list_manager.pending_set", fake_set), \
          patch("core.user_manager.get_user_id",
-               AsyncMock(return_value="real-notion-page-id")):
+               AsyncMock(return_value="real-notion-page-id")), \
+         patch("core.repos.pg_tasks_repo.PgTasksRepo.retrieve_page",
+               AsyncMock(return_value=MagicMock(title="Отладить код", user_id="real-notion-page-id"))):
         await task_subtask_cb(call)
 
     assert "data" in captured, "pending_set должен был вызваться"
@@ -357,3 +361,43 @@ def test_arcana_works_list_shows_only_a_user_set_duration(client):
         data = client.get("/api/arcana/works").json()
     by_id = {w["id"]: w for w in data["works"]}
     assert (by_id["w1"]["duration_min"], by_id["w2"]["duration_min"], by_id["w3"]["duration_min"]) == (90, None, None)
+
+
+# ── #693: the name comes from the record, never from the words of the message ──
+
+
+async def _press(rel: str, *, owner: str, record):
+    from core.subtasks_handler import task_subtask_cb
+    call = MagicMock()
+    call.from_user.id = 7
+    call.data = f"task_subtask_{rel}_59"
+    call.message.text = "Полить <фикус>\nзавтра в 19:00 · Прочее"      # the new card: no «📌» line
+    call.message.edit_reply_markup = AsyncMock()
+    call.message.answer = AsyncMock()
+    call.answer = AsyncMock()
+    stored = {}
+    read = AsyncMock(return_value=record)
+    with patch("core.list_manager.pending_set", lambda uid, data: stored.update(data)), \
+         patch("core.user_manager.get_user_id", AsyncMock(return_value=owner)), \
+         patch("core.repos.pg_tasks_repo.PgTasksRepo.retrieve_page", read), \
+         patch("arcana.repos.pg_works_repo.PgWorksRepo.find_by_id", read):
+        await task_subtask_cb(call)
+    return stored, call.message.answer.await_args.args[0]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("rel", ["task", "work"])
+async def test_subtasks_are_named_after_the_record(rel):
+    stored, said = await _press(rel, owner="u", record=MagicMock(title="Полить <фикус>", user_id="u"))
+    assert stored["task_name"] == "Полить <фикус>"
+    assert "«Полить &lt;фикус&gt;»" in said
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("rel,refusal", [("task", "Не нашёл это дело. Открой /tasks."),
+                                         ("work", "Не нашла эту работу. Открой /works.")])
+async def test_subtasks_of_a_record_that_is_not_hers_are_refused(rel, refusal):
+    foreign = MagicMock(title="Чужое", user_id="other")
+    for owner, record in (("u", foreign), ("", foreign), ("u", None)):
+        stored, said = await _press(rel, owner=owner, record=record)
+        assert stored == {} and said == refusal
