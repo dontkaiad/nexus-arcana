@@ -64,7 +64,7 @@ async def cancel_linked(*, user_id: str, notify=None, **link) -> Optional[str]:
     try:
         from core.booking.repo import get_booking_by_link, set_booking_status
         from core.booking.tables import BLOCKING_BOOKING_STATUSES
-        from zarya.formatting import slot_label
+        from core.slot_label import slot_label
         b = await get_booking_by_link(user_id=user_id, **link)
         if not b or b.status not in BLOCKING_BOOKING_STATUSES:
             return ""

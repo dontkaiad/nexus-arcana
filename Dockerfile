@@ -39,7 +39,6 @@ COPY alembic ./alembic
 COPY evals ./evals
 COPY tools ./tools
 COPY scripts ./scripts
-COPY zarya ./zarya
 COPY miniapp/__init__.py ./miniapp/
 COPY miniapp/backend ./miniapp/backend
 COPY arcana ./arcana
