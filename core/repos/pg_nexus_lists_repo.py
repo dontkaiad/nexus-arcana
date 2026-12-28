@@ -792,11 +792,11 @@ class PgArcanaInventoryRepo:
     async def update(self, item_id: str, user_id: str, **fields) -> bool:
         return await asyncio.to_thread(_ai_update_sync, item_id, user_id, **fields)
 
-    async def snapshot(self, item_id: str) -> Optional[dict]:
-        return await asyncio.to_thread(row_snapshot.take, _get_engine(), arcana_inventory, item_id)
+    async def snapshot(self, item_id: str, user_id: str) -> Optional[dict]:
+        return await asyncio.to_thread(row_snapshot.take_owned, _get_engine(), arcana_inventory, item_id, user_id)
 
-    async def restore(self, item_id: str, values: dict) -> None:
-        await asyncio.to_thread(row_snapshot.put, _get_engine(), arcana_inventory, item_id, values)
+    async def restore(self, item_id: str, values: dict, user_id: str) -> None:
+        await asyncio.to_thread(row_snapshot.put_owned, _get_engine(), arcana_inventory, item_id, values, user_id)
 
     async def update_status(self, item_id: str, user_id: str, status: str) -> bool:
         return await self.update(item_id, user_id, status=_pg_status(status))
