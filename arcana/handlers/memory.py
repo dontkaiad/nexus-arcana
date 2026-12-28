@@ -159,9 +159,9 @@ async def cb_arcmem_auto_no(call: CallbackQuery) -> None:
 
 
 @router.callback_query(F.data.startswith("memall:"))
-async def cb_memall(call: CallbackQuery) -> None:
+async def cb_memall(call: CallbackQuery, user_id: str = "") -> None:
     """«Все факты (N)» под ответом своими словами (общая логика — core.memory.expand_all_facts)."""
-    await mem.expand_all_facts(call)
+    await mem.expand_all_facts(call, user_id)
 
 
 # ── Список найденных записей: чекбоксы / «неактуально» / восстановить / закрыть ─────

@@ -83,7 +83,7 @@ def test_homonym_labels_in_search_groups(client):
     a = insert_person(MARK, "Сёма", status="confirmed", relation="friend", about="из клуба")
     b = insert_person(MARK, "Сёма", status="confirmed", notes="старая заметка")
     c = insert_person(MARK, "Сёма", status="confirmed")
-    labels = _people_labels([a, b, c])
+    labels = _people_labels([a, b, c], MARK)
     assert labels[a] == "Сёма — друг, из клуба"
     assert labels[b] == "Сёма (старая заметка)"          # без «кто это» — как раньше
     assert labels[c] == "Сёма"

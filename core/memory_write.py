@@ -143,11 +143,11 @@ async def assign(user_id: str, ids: List[int], plan: Plan) -> None:
             logger.warning("section assign failed (%s)", type(e).__name__)
 
 
-async def reindex(ids: List[int]) -> None:
+async def reindex(user_id: str, ids: List[int]) -> None:
     """New vectors after a text changed. A failure leaves the fact without a vector: word search still finds it."""
     try:
         from core import memory_rag
-        for row in await asyncio.to_thread(proposals.index_rows, ids):
+        for row in await asyncio.to_thread(proposals.index_rows, user_id, ids):
             embed_text = memory_rag._embed_text(row.fact_text, row.related_to or "", row.category or "", row.person_id)
             await asyncio.wait_for(asyncio.to_thread(memory_rag.index_memory, str(row.id), embed_text), 10)
     except Exception as e:  # noqa: BLE001
@@ -164,7 +164,7 @@ async def merge(user_id: str, plan: Plan, fact: str) -> Optional[int]:
         return None
     if proposal:
         await assign(user_id, plan.old_ids, plan)
-        await reindex(plan.old_ids)
+        await reindex(user_id, plan.old_ids)
     return proposal
 
 
@@ -224,7 +224,7 @@ async def answer(user_id: str, proposal_id: int, action: str) -> str:
     """A button under a message: undo | keep | merge | separate. → done | already | not_found | changed_since."""
     out = await asyncio.to_thread(proposals.decide, user_id, proposal_id, action)
     if out["reindex"]:
-        await reindex(out["reindex"])
+        await reindex(user_id, out["reindex"])
     return out["outcome"]
 
 
