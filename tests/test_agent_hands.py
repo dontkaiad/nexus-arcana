@@ -166,6 +166,34 @@ async def test_what_is_not_switched_on_goes_the_old_way_whole(world, monkeypatch
     assert not _sql("SELECT 1 FROM tasks WHERE user_id = :u", u=U) and not _sql("SELECT 1 FROM notes WHERE user_id = :u", u=U)
 
 
+@pytest.mark.parametrize("words,kept", [("ночник приложение для полки у Тучки", True), ("спасибо, ты молодец", False), ("ахаха ну и день", False)])
+async def test_the_old_way_did_not_understand_the_agent_did_a_note_instead_of_a_question(world, monkeypatch, words, kept):
+    """Notes are off, so the plan goes the old way; «Не понял, что сделать?» is asked only when the agent does not know either."""
+    monkeypatch.setenv("AGENT_KINDS", "tasks,lists,links")
+    Model(monkeypatch, [use("add_note", text="Ночник для полки", to="notes")])
+    asked = []
+
+    async def old(msg, _text, _user):
+        asked.append(await live.instead_of_question(msg))
+
+    monkeypatch.setattr(live, "_old_path", old)
+    await world.say(words)
+    assert asked == [kept] and live._spare == {}
+    assert _sql("SELECT title, body FROM notes WHERE user_id = :u", u=U) == ([("Ночник для полки", words)] if kept else [])
+    if kept:
+        assert len(world.texts()) == 1 and "↩️ Вернуть" in world.buttons()
+        await world.press(world.buttons()["↩️ Вернуть"])
+        assert _sql("SELECT is_archived FROM notes WHERE user_id = :u", u=U) == [(True,)]
+
+
+async def test_the_old_way_took_it_no_second_record(world, monkeypatch):
+    monkeypatch.setenv("AGENT_KINDS", "tasks")
+    Model(monkeypatch, [use("add_note", text="Ночник", to="notes")])
+    await world.say("ночник для полки")
+    assert world.old == ["ночник для полки"] and live._spare == {}
+    assert _sql("SELECT 1 FROM notes WHERE user_id = :u", u=U) == []
+
+
 async def test_one_question_answered_by_a_button_makes_a_rule(world, monkeypatch):
     model = Model(monkeypatch, [use("ask", question="Это дело или мысль?", options=["Дело", "Мысль"])],
                   [use("add_note", text="Окно", to="notes")])
