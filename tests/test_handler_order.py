@@ -133,8 +133,6 @@ EXPECTED = """
 1 callback_query cb_done_multi_confirm
 1 callback_query cb_done_multi_cancel
 1 callback_query on_task_expense
-1 callback_query on_task_cross
-1 callback_query on_task_cross_no
 1 callback_query on_cushion_put
 1 callback_query on_cushion_keep
 1 callback_query on_windfall_all_cushion
@@ -143,7 +141,7 @@ EXPECTED = """
 1 callback_query on_windfall_asis
 1 callback_query on_windfall_skip
 1 callback_query on_msg_hide
-1 callback_query on_set_limit
+1 callback_query on_gone_limit_button
 1 callback_query on_stale_money_button
 1 callback_query on_budget_change_strategy
 1 callback_query on_budget_close
@@ -173,16 +171,11 @@ EXPECTED = """
 1 callback_query on_list_nav
 1 callback_query on_list_toggle
 1 callback_query on_checkout
-1 callback_query on_remain_action
 1 callback_query on_subtask_pick
 1 callback_query on_subtask_cancel
-1 callback_query on_complete_task
-1 callback_query on_keep_task
-1 callback_query on_list_remind
-1 callback_query on_list_remind_no
-1 callback_query on_list_to_inv
-1 callback_query on_list_to_inv_no
-1 callback_query on_skip_expiry
+1 callback_query on_restore_crossed
+1 callback_query on_gone_button
+1 callback_query on_record_button
 1 callback_query on_list_to_buy
 1 callback_query on_list_cross
 1 callback_query on_list_cross_no

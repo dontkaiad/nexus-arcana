@@ -15,6 +15,7 @@ from typing import Any, Awaitable, Callable, Dict, List, Optional
 
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
+from core.record_card import say_in_place
 from core import llm_budget, llm_fallback
 from core.classifier import old_intent, reads_task_by_code
 from core.date_extract import parse_when
@@ -373,17 +374,6 @@ async def _record_keyboard(user_id: str, thought_id: int) -> Optional[InlineKeyb
     return InlineKeyboardMarkup(inline_keyboard=[_record_row(thought_id)])
 
 
-async def _say(msg, text: str, markup, in_place: int):
-    """The reply to an answered question takes the place of the question (#693); a new message only when it cannot."""
-    if in_place:
-        try:
-            question = msg.model_copy(update={"message_id": in_place})
-            return await question.edit_text(text, reply_markup=markup)
-        except Exception as e:  # noqa: BLE001 — an old or deleted message cannot be edited
-            logger.warning("agent edit in place failed (%s)", type(e).__name__)
-    return await msg.answer(text, reply_markup=markup)
-
-
 async def _send(msg, user_id: str, thought, lines: List[str], *, question=None, result: Optional[dict] = None,
                 answered: bool = False, in_place: int = 0) -> None:
     """One reply, made of what was really written; the reaction comes after the write."""
@@ -400,7 +390,7 @@ async def _send(msg, user_id: str, thought, lines: List[str], *, question=None, 
         stored.update(question=ask, options=options)
     if wrote:
         rows.append(_record_row(thought.id))
-    sent = await _say(msg, text or "Не понял, куда это. Слова сохранил, лежат в «Не разобрано».",
+    sent = await say_in_place(msg, text or "Не понял, куда это. Слова сохранил, лежат в «Не разобрано».",
                       InlineKeyboardMarkup(inline_keyboard=rows) if rows else None, in_place)
     if question:
         stored["question_message"] = getattr(sent, "message_id", 0)

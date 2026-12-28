@@ -269,7 +269,7 @@ async def test_nothing_written_means_no_buttons_and_no_done(world, monkeypatch):
     _sql("INSERT INTO nexus_lists (user_id, list_type, status, name, category) VALUES (:u, 'покупки', 'not_started', 'свечи', '')", u=U)
     Model(monkeypatch, [use("add_to_list", list="buy", items=[{"name": "свечи"}])])
     await world.say("купить свечи")
-    assert world.texts() == ["уже есть: свечи"] and world.bot.sent[-1].reply_markup is None
+    assert world.texts() == ["<b>свечи</b>\nуже есть"] and world.bot.sent[-1].reply_markup is None
     assert world.reactions == [("👀", 0)] or all(e != "✍️" for e, _n in world.reactions)
 
 

@@ -141,14 +141,14 @@ async def test_replies_to_the_bot_and_commands_are_not_thoughts():
     assert rows() == []
 
 
-@pytest.mark.parametrize("opened", ["task_card", "list", "limit"])
+@pytest.mark.parametrize("opened", ["task_card", "list", "split"])
 async def test_an_answer_to_an_open_question_is_not_a_thought(opened):
     from core import pending_kv
     from nexus.handlers import finance, tasks
     with patch.object(tasks, "_pending_has", return_value=opened == "task_card"), \
          patch("core.list_manager.pending_get", return_value={"action": "checklist_items"} if opened == "list" else None), \
-         patch.object(pending_kv, "get", lambda uid, kind, ttl=0: {"x": 1}
-                      if opened == "limit" and kind == finance._PK_LIMIT else None):
+         patch.object(pending_kv, "get", lambda uid, kind, ttl=0: {"mode": "split"}
+                      if opened == "split" and kind == finance._PK_WINDFALL else None):
         await say(1, "завтра в десять")
         held = inbox.take(message(2), OWNER, "voice")
         held.fill("завтра в десять")

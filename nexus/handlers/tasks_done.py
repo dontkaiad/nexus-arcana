@@ -231,28 +231,6 @@ def _task_score(task_title: str, hint_words) -> int:
     return sum(1 for w in hint_words if w in title_low)
 
 
-async def find_task_matches_for_finance(text: str, user_id: str, limit: int = 3):
-    """Открытые задачи, чьё название пересекается словами с text — линковка
-    трата/доход ↔ задача (issue: «продала телевизор 4000» должен предложить
-    закрыть задачу «продать телевизор», а не тихо записать деньги отдельно).
-    Используется классификатором для kind in (expense, income). Возвращает
-    [(task_id, title), ...] по убыванию скора, максимум limit штук."""
-    hint_words = _hint_words(text)
-    if not hint_words:
-        return []
-    tasks = await _repo.active(user_id=user_id)
-    scored = []
-    for t in tasks:
-        title = t.title
-        if not title:
-            continue
-        score = _task_score(title, hint_words)
-        if score > 0:
-            scored.append((score, t.id, title))
-    scored.sort(key=lambda x: x[0], reverse=True)
-    return [(tid, title) for _, tid, title in scored[:limit]]
-
-
 _QUESTION_NOISE_RE = _re.compile(
     r"\b(?:а|скажи|подскажи|стоит|есть|была|будет|висит|заведена|создана|поставлена|"
     r"стояла|лежит|ли|у|меня|мне|задач\w*|напоминани\w*|напоминалк\w*|дедлайн\w*|"
@@ -527,42 +505,3 @@ async def on_task_expense(call: CallbackQuery) -> None:
     except Exception as e:  # noqa: BLE001
         logger.info("expense answer not shown: %s", type(e).__name__)
     await _tasks.toast(call, "✅" if res.expense else "Ок")
-
-
-# ── Трата/доход ↔ задача (find_task_matches_for_finance) ────────────────────
-
-@router.callback_query(F.data.startswith("task_cross_") & (F.data != "task_cross_no"))
-async def on_task_cross(query: CallbackQuery) -> None:
-    task_id = query.data[len("task_cross_"):]
-    uid = query.from_user.id
-    # Деньги уже записаны классификатором (это и вызвало кнопку): расход из заметки не пишем.
-    res = await _tasks.mark_done(task_id, uid, chat_id=query.message.chat.id, spend=False)
-    if not res.ok:
-        await query.answer("❓ Уже закрыта или не найдена." if res.outcome != _tasks.deeds.FAILED else "⚠️ Не получилось.")
-        try:
-            await query.message.edit_reply_markup(reply_markup=None)
-        except Exception:
-            pass
-        return
-    if res.recurring:
-        try:
-            await query.message.edit_reply_markup(reply_markup=None)
-        except Exception:
-            pass
-        await query.message.answer(_tasks.done_text(res))
-        await _tasks.toast(query, f"✅ {res.title} отмечена")
-        return
-    await _tasks.toast(query, f"✅ {res.title} закрыта")
-    try:
-        await query.message.edit_text(f"✅ <b>{res.title}</b> — закрыта{_tasks.streak_line(res)}", parse_mode="HTML")
-    except Exception:
-        pass
-
-
-@router.callback_query(F.data == "task_cross_no")
-async def on_task_cross_no(query: CallbackQuery) -> None:
-    await query.answer("👌")
-    try:
-        await query.message.edit_reply_markup(reply_markup=None)
-    except Exception:
-        pass

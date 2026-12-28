@@ -5,15 +5,14 @@ import logging
 import random
 import re
 from datetime import datetime, timezone, timedelta
-from typing import Dict, Optional, Set, Tuple
+from typing import Dict, Optional, Tuple
 
-from aiogram.types import Message, CallbackQuery, InlineKeyboardMarkup, InlineKeyboardButton
+from aiogram.types import Message, CallbackQuery
 from aiogram import Router, F
 from nexus.handlers.utils import react
 from core.props import _number, _text
 from core.repos.finance_repo import _repo
 from core.location import get_user_tz as _get_user_tz  # личный tz юзера (дефолт 3)
-from core import pending_kv as _pkv  # persist-pending поверх SQLite (переживает рестарт, #208)
 
 # Парсинг бюджета вынесен в core.budget — здесь re-export под старыми именами
 # для backward compat с существующими call-sites в модуле.
@@ -42,9 +41,6 @@ HABIT_WARNINGS = [
     "💡 60к/год на привычки — за 3 года это большое путешествие.",
     "💡 Одна пачка в два дня вместо одной = 3 000₽ экономии/мес.",
 ]
-
-# Трекинг: не предлагать лимит повторно в одной сессии
-_limit_suggested: Set[Tuple[int, str]] = set()
 
 _RU_MONTHS = {
     1: "январь", 2: "февраль", 3: "март", 4: "апрель",
@@ -347,42 +343,6 @@ async def _check_budget_limit(category: str, message: Message, user_id: str = ""
                 )
         except Exception:
             pass
-        # Проверить: если категория — постоянный расход, НЕ предлагать лимит
-        is_obligatory = False
-        try:
-            budget = await _load_budget_data(user_id)
-            for ob in budget.get("постоянные", []):
-                ob_link = _cat_link(ob.get("name", ""))
-                if ob_link in link or link in ob_link:
-                    is_obligatory = True
-                    break
-        except Exception:
-            pass
-
-        if is_obligatory:
-            logger.info("_check_budget_limit: %r is obligatory, skip limit suggestion", category)
-            return
-
-        # Предложить установить лимит (1 раз за сессию)
-        uid = getattr(message, "from_user", None)
-        uid_id = uid.id if uid else 0
-        if uid_id and (uid_id, link) not in _limit_suggested:
-            _limit_suggested.add((uid_id, link))
-            try:
-                await message.answer(
-                    f"💡 Хочешь поставить лимит на <b>{category}</b>?",
-                    reply_markup=InlineKeyboardMarkup(inline_keyboard=[[
-                        InlineKeyboardButton(text="5 000₽", callback_data=f"setlim_{link}_5000"),
-                        InlineKeyboardButton(text="10 000₽", callback_data=f"setlim_{link}_10000"),
-                        InlineKeyboardButton(text="15 000₽", callback_data=f"setlim_{link}_15000"),
-                    ], [
-                        InlineKeyboardButton(text="Другая сумма", callback_data=f"setlim_{link}_custom"),
-                        InlineKeyboardButton(text="Не надо", callback_data="setlim_skip"),
-                    ]]),
-                    parse_mode="HTML",
-                )
-            except Exception as e:
-                logger.debug("limit suggest error: %s", e)
         return
 
     # #259: Привычки — окно календарная неделя (перерасход виден быстрее, не
@@ -533,41 +493,16 @@ from nexus.handlers.finance_windfall import (  # noqa: E402,F401
 
 
 # ── Pending «Другая сумма» для лимита: {"cat_link": str} на SQLite ────────────
-# #208: раньше жило в памяти + единственный потребитель (handle_finance_
-# clarification, @router.message(F.text)) был мёртв из-за порядка роутеров —
-# ввод суммы после кнопки «Другая сумма» никуда не шёл. Теперь kv-стор +
-# явный gate `handle_finance_pending` в nexus_bot.handle_text.
-_PK_LIMIT = "nexus_fin_limit_custom"
-
 
 async def handle_finance_pending(message: Message, user_id: str = "") -> bool:
     """Gate для nexus_bot.handle_text: ждём ли мы ввод, привязанный к
-    финансовому диалогу (сумма кастомного лимита / разбивка крупного дохода)?
+    финансовому диалогу (разбивка крупного дохода)?
     True — сообщение обработано, дальше не роутить."""
     # #208: разбивка крупного дохода после кнопки «⚖️ Разделить»
     if await handle_windfall_split_text(message, user_id):
         return True
 
-    uid = message.from_user.id
-    _p = _pkv.get(uid, _PK_LIMIT, ttl=600)
-    if not _p:
-        return False
-    cat_link = _p.get("cat_link", "")
-    raw = (message.text or "").strip().replace(" ", "").replace("₽", "")
-    low = raw.lower()
-    if low in ("отмена", "нет", "cancel", "стоп"):
-        _pkv.delete(uid, _PK_LIMIT)
-        await message.answer("❌ Отмена.")
-        return True
-    digits = raw.rstrip("кk")
-    if digits.isdigit():
-        amount = int(digits) * (1000 if raw[-1:].lower() in ("к", "k") else 1)
-        _pkv.delete(uid, _PK_LIMIT)
-        await _save_limit_to_memory(cat_link, amount, user_id)
-        await message.answer(f"✅ Лимит на {cat_link}: <b>{amount:,}₽/мес</b>", parse_mode="HTML")
-        return True
-    await message.answer("🤔 Нужно число (в рублях). Или «отмена».")
-    return True
+    return False
 
 
 @router.callback_query(F.data == "msg_hide")
@@ -581,43 +516,10 @@ async def on_msg_hide(call: CallbackQuery) -> None:
 
 
 @router.callback_query(F.data.startswith("setlim_"))
-async def on_set_limit(call: CallbackQuery, user_id: str = "") -> None:
-    """Обработчик кнопок установки лимита."""
-    data = call.data  # setlim_{link}_{amount} or setlim_skip or setlim_{link}_custom
-    if data == "setlim_skip":
-        await call.message.edit_text("👌 Ок, без лимита.")
-        await call.answer()
-        return
-
-    parts = data.split("_", 2)  # ['setlim', link, amount/custom]
-    if len(parts) < 3:
-        await call.answer()
-        return
-    cat_link = parts[1]
-    value = parts[2]
-
-    if value == "custom":
-        _pkv.save(call.from_user.id, _PK_LIMIT, {"cat_link": cat_link}, ttl=600)
-        await call.message.edit_text(
-            f"💬 Напиши сумму лимита на <b>{cat_link}</b> (число в рублях):",
-            parse_mode="HTML",
-        )
-        await call.answer()
-        return
-
-    # Сохранить лимит
-    amount = int(value)
-    await _save_limit_to_memory(cat_link, amount, user_id)
-    await call.message.edit_text(f"✅ Лимит на {cat_link}: <b>{amount:,}₽/мес</b>")
-    await call.answer()
-
-
-async def _save_limit_to_memory(cat_link: str, amount: int, user_id: str = "") -> None:
-    """Сохранить лимит категории в план бюджета (budget_lines, #421)."""
-    try:
-        await _save_memory_entry(f"лимит_{cat_link}", f"лимит: {cat_link} — {amount}₽/мес", user_id)
-    except Exception as e:
-        logger.error("_save_limit_to_memory: %s", type(e).__name__)
+async def on_gone_limit_button(call: CallbackQuery) -> None:
+    """Кнопки убранного предложения лимита на старых сообщениях (#693)."""
+    await call.answer("Эта кнопка из старого диалога.")
+    await call.message.edit_reply_markup()
 
 
 # ── Budget: Period Helpers ────────────────────────────────────────────────────
