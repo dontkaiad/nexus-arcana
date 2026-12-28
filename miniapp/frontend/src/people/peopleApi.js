@@ -50,6 +50,11 @@ export const setPrimaryAccount = (id, accId) => apiPost(`/api/people/${id}/accou
 export const clientCandidates = (cid) => apiGet(`/api/arcana/clients/${cid}/person-candidates`)
 export const linkClient = (cid, personId) => apiPost(`/api/arcana/clients/${cid}/link`, { person_id: personId })
 export const unlinkClient = (cid) => apiDelete(`/api/arcana/clients/${cid}/link`)
+// «Разобрать» (#561): по одной строке между карточкой клиента и карточкой человека, с «Вернуть».
+export const clientSort = (cid) => apiGet(`/api/arcana/clients/${cid}/sort`)
+export const moveToClient = (cid, factId) => apiPost(`/api/arcana/clients/${cid}/sort/to-client`, { fact_id: factId })
+export const moveToPerson = (cid, field, line) => apiPost(`/api/arcana/clients/${cid}/sort/to-person`, { field, line })
+export const undoMove = (cid, moveId) => apiPost(`/api/arcana/clients/${cid}/sort/undo`, { move_id: moveId })
 export const resolveClientBirthday = (cid, use) => apiPost(`/api/arcana/clients/${cid}/link/birthday`, { use })
 
 // Человекочитаемая ошибка из HttpError ("409 Conflict — {...}") и пр.
@@ -57,6 +62,8 @@ export function errText(e) {
   const m = String(e?.message || e || '')
   if (/already belongs/.test(m)) return 'Этот аккаунт уже у другого человека'
   if (/both_clients/.test(m)) return 'У обоих людей уже есть клиент Арканы — сначала отвяжи одного из них'
+  if (/changed|undone/.test(m)) return 'Тут уже что-то поменяли — открой список заново'
+  if (/secret/.test(m)) return 'Похоже на пароль или ключ: такое в Память не пишу'
   if (/person_taken/.test(m)) return 'Этот человек уже связан с другим клиентом'
   if (/person_rejected/.test(m)) return 'Отклонённого человека связать нельзя'
   if (/self_aliases/.test(m)) return 'У карточки «Я» другие имена не сбрасываются'

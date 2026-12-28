@@ -13,6 +13,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 PATTERN = re.compile(r"INSERT\s+INTO\s+memories\b|\binsert\(\s*memories\s*\)|\bmemories\.insert\(|pg_insert\(\s*memories\b", re.I)
 ALLOWED = {
     "core/memory_import.py",
+    "core/repos/pg_client_moves_repo.py",      # one transaction with its journal row (#561)
     "core/repos/pg_mcp_memory_repo.py",
     "core/repos/pg_memory_cleanup_repo.py",
     "core/repos/pg_memory_consolidate_repo.py",

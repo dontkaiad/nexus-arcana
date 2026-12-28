@@ -2,10 +2,11 @@ import { Icon } from '../shell/Brain.jsx'
 import React, { useEffect, useState } from 'react'
 import { Search } from 'lucide-react'
 import { Btn, Chip, Note, inputStyle } from './parts'
+import { ClientSort } from './ClientSort.jsx'
 import {
   clientCandidates, errText, linkClient, listPeople, resolveClientBirthday, unlinkClient,
 } from './peopleApi'
-import { fmtBirthday, fs, openLink, typeMeta, redText } from './ui'
+import { fmtBirthday, fs, openLink, redText } from './ui'
 
 const REASON = { account: 'совпал аккаунт', full_name: 'то же имя', name_birthday: 'имя и ДР', alias: 'другое имя', self: 'это ты' }
 
@@ -142,19 +143,15 @@ function LinkPicker({ s, Sheet, client, onClose, onLinked }) {
   )
 }
 
-// Read-only блок «Из Людей» в досье: ДР, аккаунты, подтверждённые факты (важные первыми).
-// Править здесь нельзя — «Открыть в Людях».
-export function FromPeopleBlock({ s, person }) {
+// «Есть в Людях» в досье: только то, что переходит с карточки человека, — ДР и аккаунты (#561). Факты о человеке
+// остаются в Людях; «Разобрать» открывает обе стороны рядом, чтобы разложить строки по местам.
+export function FromPeopleBlock({ s, Sheet, client, onChanged }) {
+  const person = client.person
+  const [sorting, setSorting] = useState(false)
   if (!person) return null
-  const groups = []
-  for (const f of person.facts || []) {
-    const last = groups[groups.length - 1]
-    if (last && last.type === f.type) last.items.push(f)
-    else groups.push({ type: f.type, items: [f] })
-  }
   return (
     <div className="glass" style={{ padding: '12px 14px', marginBottom: 14 }}>
-      <div style={{ fontSize: fs(10), color: s.tS, marginBottom: 6 }}><Icon name="ppl" /> Из Людей</div>
+      <div style={{ fontSize: fs(10), color: s.tS, marginBottom: 6 }}><Icon name="ppl" /> Есть в Людях</div>
       {person.birthday && <div style={{ fontSize: fs(13), color: s.text, marginBottom: 4 }}><Icon name="cake" /> {fmtBirthday(person.birthday)}</div>}
       {person.accounts?.length > 0 && (
         <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', fontSize: fs(12), marginBottom: 6 }}>
@@ -166,18 +163,8 @@ export function FromPeopleBlock({ s, person }) {
           })}
         </div>
       )}
-      {groups.length === 0 && <div style={{ fontSize: fs(12), color: s.tM }}>Подтверждённых фактов пока нет</div>}
-      {groups.map((g) => {
-        const m = typeMeta(g.type)
-        return (
-          <div key={g.type} style={{ marginTop: 6 }}>
-            <div style={{ fontSize: fs(10), fontWeight: 600, letterSpacing: '0.4px', color: s.tM }}>{m.label}</div>
-            {g.items.map((f) => (
-              <div key={f.id} style={{ fontSize: fs(13), color: s.text, lineHeight: 1.45, padding: '2px 0', wordBreak: 'break-word' }}>{f.text}</div>
-            ))}
-          </div>
-        )
-      })}
+      {!client.self && <Btn s={s} onClick={() => setSorting(true)} style={{ width: '100%' }}>Разобрать</Btn>}
+      {sorting && <ClientSort s={s} Sheet={Sheet} client={client} onClose={() => { setSorting(false); onChanged?.() }} />}
     </div>
   )
 }

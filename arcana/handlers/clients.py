@@ -131,14 +131,21 @@ async def cb_client_undo(query: CallbackQuery, user_id: str = "") -> None:
 
 
 async def _update_notion(page_id: str, pending: dict) -> "tuple[bool, int]":
-    """Записать все накопленные поля в Notion page."""
+    """Записать все накопленные поля в карточку. Заметки дописываются к тому, что в ней есть, а не заменяют:
+    там могут лежать строки, перенесённые из «Людей» (#561)."""
+    notes = (pending.get("notes") or "").strip()
+    if notes:
+        card = await _repo.find_by_id(page_id, user_id=pending.get("user_id") or "")
+        had = [x for x in ((card.notes if card else "") or "").split("\n") if x.strip()]
+        new = [x for x in notes.split("\n") if x.strip() and x not in had]
+        notes = "\n".join(had + new) if new else ""
     contact_str = _format_contacts(pending.get("contacts") or [])
     return await clients_gate.change(
         pending.get("user_id") or "",
         page_id,
         contact=contact_str if contact_str and contact_str != "—" else None,
         request=pending.get("request") or None,
-        notes=pending.get("notes") or None,
+        notes=notes or None,
         birthday=pending.get("birthday") or None,
     )
 
@@ -196,9 +203,9 @@ async def handle_client_info(message: Message, text: str, user_id: str = "") -> 
     debt_str = f"⚠️ {debt:,.0f}₽" if debt > 0 else "✅ 0₽"
     hist_str = "\n".join(history[:5]) or "  (нет записей)"
 
-    from core.memory import get_memories_for_context
-    memory_context = await get_memories_for_context(user_id, [client.name])
-    mem_block = f"\n\n🧠 <b>Из памяти:</b>\n{memory_context}" if memory_context else ""
+    # #561: nothing from Memory here — only that the person has a card of their own.
+    from arcana.client_side import in_people
+    people_line = "\n\n👥 Есть в Людях" if await in_people(user_id, client.id) else ""
 
     n_sessions = len(sessions)
     n_rituals = len(rituals)
@@ -235,7 +242,7 @@ async def handle_client_info(message: Message, text: str, user_id: str = "") -> 
         f"🃏 Сеансов: {n_sessions} | 🕯 Ритуалов: {n_rituals}\n\n"
         f"<b>История:</b>\n{hist_str}"
         f"{works_block}"
-        f"{mem_block}",
+        f"{people_line}",
         parse_mode="HTML",
     )
 

@@ -231,8 +231,16 @@
   "review_status": 9
  },
  "core/repos/pg_client_links.py": {
-  "is_current": 2,
-  "review_status": 2
+  "is_current": 1,
+  "review_status": 1
+ },
+ "core/repos/pg_client_moves_repo.py": {
+  "category": 1,
+  "is_archived": 5,
+  "is_current": 1,
+  "person_id": 10,
+  "review_status": 1,
+  "scope": 1
  },
  "core/repos/pg_mcp_memory_repo.py": {
   "cat_block": 6,

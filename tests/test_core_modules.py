@@ -135,7 +135,7 @@ class TestPendingClients:
         await update_pending_client(99994, {"notes": "не любит спешку"})
 
         data = await get_pending_client(99994)
-        assert data["notes"] == "любит чай не любит спешку"
+        assert data["notes"] == "любит чай\nне любит спешку"
 
         await delete_pending_client(99994)
 

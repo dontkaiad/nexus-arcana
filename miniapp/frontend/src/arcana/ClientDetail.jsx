@@ -145,10 +145,10 @@ export function ClientDetail({ s, id, onOpenPerson }) {
         <div style={{ fontSize: fs(10), color: s.tS, marginBottom: 4, display: "inline-flex", alignItems: "center", gap: 4 }}>
           <StickyNote size={fs(11)} /> Заметки
         </div>
-        <div style={{ fontSize: fs(13), color: s.text, lineHeight: 1.55 }}>{c.notes || "—"}</div>
+        <div style={{ fontSize: fs(13), color: s.text, lineHeight: 1.55, whiteSpace: "pre-line" }}>{c.notes || "—"}</div>
       </Glass>
 
-      <FromPeopleBlock s={s} person={c.person} />
+      <FromPeopleBlock s={s} Sheet={Sheet} client={c} onChanged={refetch} />
 
       {c.photos.length > 0 && (
         <ObjectPhotosGallery
