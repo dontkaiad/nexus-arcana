@@ -16,7 +16,7 @@ from core.atelier.api import ApiAtelier
 from core.db import get_engine
 from miniapp.backend.app import app
 from miniapp.backend.auth import current_user_id
-from miniapp.backend.routes import writes
+from miniapp.backend.routes import assistants, writes
 from nexus.agent import act
 from tests._atelier_fake import OWNER, READ, WRITE, FakeAtelier
 
@@ -168,6 +168,16 @@ async def test_the_inventory_goes_to_her_things(fake):
     assert _open() == [("фонарик", "💻 Техника")]
 
 
+async def test_what_was_paid_for_care_stays_in_the_money_of_beauty(monkeypatch):
+    paid = AsyncMock(return_value="1")
+    monkeypatch.setattr(list_manager._fin_repo, "add", paid)
+    monkeypatch.setattr(lists, "_with_limits", AsyncMock(side_effect=lambda card, *a: card))
+    asked = AsyncMock(return_value={"type": "list_done", "items": [{"name": "шампунь", "price": 500, "category": "🧴 Уход"}]})
+    with patch.object(lists, "_haiku_parse", asked):
+        await lists.handle_list_done(_msg("купила шампунь 500р"), {"text": "купила шампунь 500р"}, user_id=OWNER)
+    assert paid.await_args.kwargs["category"] == "💅 Бьюти" and categories.CARE in asked.await_args.args[1]
+
+
 async def test_a_checklist_never_reaches_the_atelier(fake):
     await list_manager.add_items([{"name": "крем", "category": "🧴 Уход"}], "📋 Чеклист", NEXUS, OWNER)
     assert fake.calls == [] and _open() == [("крем", "💳 Прочее")]
@@ -200,6 +210,21 @@ async def test_the_agent_keeps_what_the_atelier_did_not_take(fake, monkeypatch):
     assert _open() == [("крем", "💳 Прочее")] and "Ателье не записало, осталось здесь: крем" in said
 
 
+async def test_what_is_at_home_goes_to_her_things_and_one_silence_is_not_remembered(fake, monkeypatch):
+    monkeypatch.setattr(act.agent_repo, "add_write", AsyncMock())
+    monkeypatch.setattr(act.llm_budget, "agent_may_run", lambda: True)
+    monkeypatch.setattr(list_manager, "search_memory_categories", AsyncMock(return_value={}))
+    asked = AsyncMock(return_value=[{"name": "крем", "category": categories.CARE}])
+    monkeypatch.setattr(act, "parse_buy_text", asked)
+    _sql("INSERT INTO nexus_lists (user_id, list_type, status, name, category) "
+         "VALUES (:u, 'покупки', 'done', 'крем', '💳 Прочее')", u=OWNER)            # the Atelier was silent that day
+    ctx = act.Ctx(OWNER, 1, 1, 1, "дома есть крем", [], 3)
+    args = {"list": "have", "items": [{"name": "крем"}]}
+    await act.new_categories(ctx, [{"tool": "add_to_list", "input": args}])
+    assert await act.add_to_list(ctx, args) == "<b>крем</b>\nв вещи Ателье"
+    assert asked.await_count == 1 and _open() == [] and fake.items[0]["state"] == "owned"
+
+
 def test_an_agent_over_mcp_is_told_where_care_goes():
     from core.mcp_memory import McpMemoryError
     with pytest.raises(McpMemoryError) as e:
@@ -212,6 +237,7 @@ def test_an_agent_over_mcp_is_told_where_care_goes():
 @pytest.fixture
 def client(monkeypatch):
     monkeypatch.setattr(writes, "get_user_id", AsyncMock(return_value=OWNER))
+    monkeypatch.setattr(assistants, "get_user_id", AsyncMock(return_value=OWNER))
     app.dependency_overrides[current_user_id] = lambda: UID
     yield TestClient(app)
     app.dependency_overrides.clear()
@@ -226,6 +252,9 @@ def test_the_form_offers_care_apart_from_the_sections(client):
 def test_the_form_writes_care_to_the_atelier(client, fake, cat):
     first = client.post("/api/lists", json={"type": "buy", "name": "крем", "cat": cat}).json()
     assert first["kind"] == "atelier" and not first["there"] and _open() == []
+    back = client.post("/api/assistants/undo", json={"keys": [f"atelier:{first['undo_id']}"]}).json()["results"]      # «Вернуть»
+    assert back[0]["done"] and fake.items == []
+    client.post("/api/lists", json={"type": "buy", "name": "крем", "cat": cat})
     assert client.post("/api/lists", json={"type": "buy", "name": "крем", "cat": cat}).json()["there"]
     fake.down = "refused"
     kept = client.post("/api/lists", json={"type": "inv", "name": "маска", "cat": cat}).json()

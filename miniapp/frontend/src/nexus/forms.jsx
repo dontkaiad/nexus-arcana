@@ -559,7 +559,7 @@ export function ListAddForm({ s, onSubmit, busy }) {
         label={busy ? "Сохраняю..." : (validNames.length > 1 ? `Добавить ${validNames.length} шт.` : "Добавить")}
         onClick={onSubmit(async (idemKey) => {
           const noteCombined = [location && `место: ${location}`, note].filter(Boolean).join(" · ") || null;
-          const went = { atelier: [], there: [], kept: [] };
+          const went = { atelier: [], there: [], kept: [] }, undo = [];
           for (let i = 0; i < validNames.length; i++) {
             const res = await apiPost("/api/lists", {
               type,
@@ -570,13 +570,18 @@ export function ListAddForm({ s, onSubmit, busy }) {
               note: noteCombined,
             }, { idempotencyKey: idemKey ? `${idemKey}-${i}` : undefined });
             went[res?.there ? "there" : res?.kind]?.push(validNames[i]);
+            if (res?.kind === "atelier" && res.undo_id) undo.unshift(`atelier:${res.undo_id}`);
           }
           const said = [
             [went.atelier, type === "buy" ? "В вишлисте Ателье" : "В Ателье"],
             [went.there, type === "buy" ? "Уже в вишлисте Ателье" : "Уже в Ателье"],
             [went.kept, "Ателье не записало, осталось в списке"],
           ].filter(([names]) => names.length).map(([names, words]) => `${words}: ${names.join(", ")}`);
-          if (said.length) notify(said.join(". "));
+          // a wish that is not urgent is not shown in these lists, so the way back is here
+          const takeBack = () => apiPost("/api/assistants/undo", { keys: undo })
+            .then(({ results }) => notify((results.find((r) => !r.done) || results[0]).message))
+            .catch(() => notify("Не получилось вернуть, попробуй ещё раз", takeBack));
+          if (said.length) notify(said.join(". "), undo.length ? takeBack : null, { label: "Вернуть", ms: 12000 });
         })}
       />
     </div>

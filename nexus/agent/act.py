@@ -159,20 +159,21 @@ async def add_task(ctx: Ctx, args: Dict[str, Any]) -> str:
 
 
 async def _history(user_id: str, name: str) -> str:
+    """«Прочее» is no history: a thing lands there when nobody knew its place or the Atelier was silent once."""
     known = await asyncio.to_thread(lists_repo.last_category, user_id, name)
     if categories.is_care(known):
         return categories.CARE
-    return known if known in mcp_lists.CATEGORIES else ""
+    return known if known in mcp_lists.CATEGORIES and known != mcp_lists.DEFAULT_CATEGORY else ""
 
 
 async def new_categories(ctx: Ctx, actions: list) -> None:
-    """The purchases of a thought that were never on a list get a category in one small call, the way the old path does it
+    """The things of a thought (to buy or at home) that were never on a list get a category in one small call, the way the old path does it
     (hints from Memory, then the parser of purchases). Whatever fails leaves «Прочее»: nothing is lost to it."""
     try:
         names = {}
         for a in actions:
             args = a.get("input") or {}
-            if a.get("tool") != "add_to_list" or args.get("list") == "have":
+            if a.get("tool") != "add_to_list":
                 continue
             for raw in args.get("items") or []:
                 name = _title(raw.get("name"))
@@ -217,7 +218,7 @@ async def add_to_list(ctx: Ctx, args: Dict[str, Any]) -> str:
         item: Dict[str, Any] = {"name": _title(raw.get("name"))}
         if raw.get("quantity"):
             item["quantity"] = raw["quantity"]
-        category = await _history(ctx.user_id, item["name"]) or ("" if have else ctx.categories.get(item["name"].casefold(), ""))
+        category = await _history(ctx.user_id, item["name"]) or ctx.categories.get(item["name"].casefold(), "")
         if category:
             item["category"] = category
         items.append(item)

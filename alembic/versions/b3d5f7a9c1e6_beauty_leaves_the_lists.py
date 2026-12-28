@@ -3,7 +3,7 @@
 The rows the owner has seen, by id, and only while they are still open purchases of that category: a row she bought, moved
 or renamed the category of since is not touched. They are archived, not marked bought, and no expense is written.
 
-Downgrade opens the same rows again.
+Downgrade opens these two rows again if they are archived (also when she archived one herself before the upgrade).
 
 Revision ID: b3d5f7a9c1e6
 Revises: a2c4e6f8b0d3
