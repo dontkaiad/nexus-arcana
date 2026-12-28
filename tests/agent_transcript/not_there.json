@@ -283,7 +283,7 @@
       }
      ],
      "model": "claude-haiku-5-5",
-     "system": "shared/system-12effdf293.json",
+     "system": "shared/system-ae8b1b9bd9.json",
      "thinking": {
       "type": "disabled"
      }

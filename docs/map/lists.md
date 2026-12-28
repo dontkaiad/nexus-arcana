@@ -3,7 +3,7 @@
 ## What lives here
 
 What to buy, what there is at home, checklists of a task. The stock of the practice is a table of its own. Not here: money
-spent (finance), wardrobe and care (Atelier).
+spent (finance), wardrobe and care (Atelier): cosmetics and hygiene said to a list go there (`core/atelier/care_list.py:place`).
 
 ## Shelves
 
@@ -29,6 +29,7 @@ SELECT name, category, quantity, list_type, status FROM nexus_lists WHERE user_i
 ## Traps
 
 - Barter checklists and practice supplies are in `arcana_inventory`, never in `nexus_lists`.
+- «Бьюти» is a category of money only. What the Atelier did not take stays in the list as «Прочее».
 - A new category is added in `core/categories.py`, not invented at the call site.
 
 ## Full spec (only to change the model)

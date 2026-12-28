@@ -19,7 +19,7 @@ from core.list_view import build_list_text_and_buttons as _build_list_text_and_b
 from core.claude_client import ask_claude
 from core.repos.lists_repo import (
     _repo,
-    CATEGORY_TO_FINANCE, LIST_CATEGORIES,
+    CATEGORY_TO_FINANCE, IN_ATELIER, LIST_CATEGORIES,
     pending_get, pending_set, pending_del,
 )
 from core.lists_parser import parse_buy_text, format_rub, format_expiry, match_sum_command
@@ -53,6 +53,8 @@ _PARSE_DONE_SYSTEM = (
     "- 'купила молоко 89р' → list_done, items=[{name:'молоко', price:89}]\n"
     "- 'чек 4к привычки 1500 продукты 2500' → list_done_bulk\n"
     "- 'чек лента 2340 продукты' → list_done, items=[{name:'лента', price:2340}], category='🍜 Продукты'\n"
+    "- косметика и гигиена (шампунь, крем, краска для волос) → в самом айтеме: "
+    f"{{name:'шампунь', price:500, category:'{categories.CARE}'}}\n"
     "- к/тыс = ×1000: 4к=4000, 1.5к=1500\n"
 )
 
@@ -61,7 +63,7 @@ _HINTS = (
     ("лекарства/таблетки/аптечка", "health", ("лекарств", "таблетк", "аптечк")),
     ("еда/продукты/перекус", "food", ("еда", "еду", "продукт", "перекус")),
     ("химия/уборка/бытовая химия", "home", ("химия", "химию", "уборк", "быт")),
-    ("косметика/уход", "beauty", ("косметик", "уход")),
+    ("косметика/уход", "care", ("косметик", "уход")),
     ("одежда", "clothes", ("одежд",)),
     ("инструменты/гаджеты", "tech", ("инструмент", "гаджет")),
     ("канцелярия/книги", "hobby", ("канцеляри", "книг")),
@@ -72,7 +74,7 @@ _PARSE_INV_SYSTEM = (
     "Пользователь добавляет один или несколько предметов в инвентарь (что есть дома). "
     "Извлеки ВСЕ позиции. Ответь ТОЛЬКО JSON без markdown:\n"
     '{"items":[{"name":"парацетамол","quantity":2,"note":"верхний ящик ванной","category":"🏥 Здоровье"}]}\n'
-    "\nКатегории: " + ", ".join(LIST_CATEGORIES) + "\n"
+    "\nКатегории: " + ", ".join(categories.list_values(care=True)) + "\n"
     "Правила:\n"
     "- items: массив, всегда. Один предмет = массив из 1 элемента.\n"
     "- quantity: число, по умолчанию 1.\n"
@@ -663,6 +665,33 @@ def _buy_card(items: list, group: str, *extra: str) -> str:
                        shown=_LIST_SHOWN)
 
 
+def _in_atelier(created: list, have: bool = False) -> list:
+    """Что из записанного ушло в Ателье, что там уже было и что оно не взяло: по строке на каждое."""
+    where = "в вещи Ателье" if have else "в вишлист Ателье"
+    said = (("added", where), ("there", "уже в Ателье" if have else "уже в вишлисте Ателье"),
+            ("silent", "Ателье не записало, осталось здесь"))
+    named = [(words, ", ".join(c["name"] for c in created if c.get("atelier") == how)) for how, words in said]
+    return [f"{words}: {names}" for words, names in named if names]
+
+
+def _here(created: list) -> list:
+    """Записанное в сами списки: у него есть строка, которую можно открыть и дополнить."""
+    return [c for c in created if c.get("atelier") not in ("added", "there")]
+
+
+def _undo_button(uid: int, created: list, user_id: str) -> Optional[InlineKeyboardMarkup]:
+    ids = [c["id"] for c in created if c["id"]]          # то, что в Ателье уже было, этой записью не создано
+    return _buttons(uid, ids, user_id) if ids else None
+
+
+def _atelier_card(created: list, *extra: str, have: bool = False) -> str:
+    """Всё ушло в Ателье: одно место говорится сразу под названием, разные — по строке на каждое."""
+    says = _in_atelier(created, have)
+    if len(says) == 1:
+        says = [says[0].split(":", 1)[0]]
+    return record_card(", ".join(c["name"] for c in created), *says, *extra, shown=_LIST_SHOWN)
+
+
 async def handle_list_buy(msg: Message, data: dict, user_id: str = "") -> None:
     await react(msg, "👀")
     text = data.get("text", msg.text or "")
@@ -710,11 +739,11 @@ async def handle_list_buy(msg: Message, data: dict, user_id: str = "") -> None:
             return
         # add_items возвращает только {id,name,type,category}: остальное берём из разбора
         by_name = {it["name"].lower(): it for it in new_items}
-        merged = [{**by_name.get(c["name"].lower(), {}), **c} for c in created]
+        merged = [{**by_name.get(c["name"].lower(), {}), **c} for c in _here(created)]
+        also = f"уже в списке: {dupes}" if dupes else ""
         card = _buy_card(merged, next((it.get("group") for it in new_items if it.get("group")), ""),
-                         f"уже в списке: {dupes}" if dupes else "", elsewhere)
-        sent = await msg.answer(card, parse_mode="HTML",
-                                reply_markup=_buttons(msg.from_user.id, [c["id"] for c in created], user_id))
+                         also, *_in_atelier(created), elsewhere) if merged else _atelier_card(created, also, elsewhere)
+        sent = await msg.answer(card, parse_mode="HTML", reply_markup=_undo_button(msg.from_user.id, created, user_id))
     else:
         sent = await msg.answer(record_card(dupes, "уже в списке", elsewhere), parse_mode="HTML")
 
@@ -723,12 +752,12 @@ async def handle_list_buy(msg: Message, data: dict, user_id: str = "") -> None:
     # несколько позиций разом; вешать её на все сразу нельзя (маппинг
     # msg_id→page_id один-к-одному), а первый созданный обычно уже не то,
     # о чём вспоминают, отвечая на сообщение.
-    if created:
+    if _here(created):
         try:
             from core.message_pages import save_message_page
             await save_message_page(
                 chat_id=sent.chat.id, message_id=sent.message_id,
-                page_id=created[-1]["id"], page_type="list", bot="nexus",
+                page_id=_here(created)[-1]["id"], page_type="list", bot="nexus",
             )
         except Exception as e:
             logger.warning("handle_list_buy: save_message_page failed: %s", e)
@@ -1084,15 +1113,19 @@ async def handle_list_inv_add(msg: Message, data: dict, user_id: str = "") -> No
     if not created:
         await msg.answer("Не записал в инвентарь. Пришли ещё раз.")
         return
-    cats = {plain(c.get("category") or "") for c in created}
+    here = _here(created)
+    if not here:
+        await msg.answer(_atelier_card(created, have=True), parse_mode="HTML",
+                         reply_markup=_undo_button(msg.from_user.id, created, user_id))
+        return
+    cats = {plain(c.get("category") or "") for c in here}
     one = items[0] if len(created) == 1 else {}
     expiry = one.get("expiry") or one.get("expires") or ""
     qtys = {i["name"]: i.get("quantity") or 1 for i in items}
     until = f"до {_day(expiry, await get_user_tz(msg.from_user.id))}" if expiry else ""
-    card = record_card(", ".join(_named(c["name"], qtys.get(c["name"], 1)) for c in created), "в инвентарь",
-                       cats.pop() if len(cats) == 1 else "", until, shown=_LIST_SHOWN)
-    await msg.answer(card, parse_mode="HTML",
-                     reply_markup=_buttons(msg.from_user.id, [c["id"] for c in created], user_id))
+    card = record_card(", ".join(_named(c["name"], qtys.get(c["name"], 1)) for c in here), "в инвентарь",
+                       cats.pop() if len(cats) == 1 else "", until, *_in_atelier(created, have=True), shown=_LIST_SHOWN)
+    await msg.answer(card, parse_mode="HTML", reply_markup=_undo_button(msg.from_user.id, created, user_id))
 
 
 def _day(iso: str, tz_offset: int) -> str:
@@ -1501,7 +1534,10 @@ async def on_record_button(query: CallbackQuery, user_id: str = "") -> None:
     if not saved or not user_id or saved.get("user_id") != user_id:
         await query.answer("Не нашёл эту запись. Открой /list.", show_alert=True)
         return
-    await _repo.archive(saved["ids"], user_id)
+    done = await _repo.archive(saved["ids"], user_id)
+    if any(i.startswith(IN_ATELIER) for i in saved["ids"]) and done < len(saved["ids"]):
+        await query.answer("Убрал не всё: Ателье не ответило или вещь там уже меняли.", show_alert=True)
+        return
     pending_kv.delete(query.from_user.id, f"list_added:{key}")
     await query.message.edit_text("Убрал.")
     await query.answer()
@@ -1520,8 +1556,10 @@ async def on_list_to_buy(query: CallbackQuery, user_id: str = "") -> None:
         pass
     created = await _repo.add([{"name": item_name, "category": category}], "🛒 Покупки", BOT_NAME, user_id)
     if created:
-        await query.message.edit_text(record_card(item_name, "в покупки", plain(category)), parse_mode="HTML",
-                                      reply_markup=_buttons(query.from_user.id, [created[0]["id"]], user_id))
+        card = (record_card(item_name, "в покупки", plain(created[0].get("category") or category), *_in_atelier(created))
+                if _here(created) else _atelier_card(created))
+        await query.message.edit_text(card, parse_mode="HTML",
+                                      reply_markup=_undo_button(query.from_user.id, created, user_id))
     else:
         await query.answer("Не добавил. Нажми ещё раз.", show_alert=True)
 
