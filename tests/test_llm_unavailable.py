@@ -12,6 +12,8 @@ import anthropic
 import httpx
 import pytest
 
+import arcana.deeds.works as works_deeds
+
 import arcana.handlers.grimoire as gmod
 import arcana.handlers.work_preview as wp
 from core import claude_client as cc
@@ -112,7 +114,7 @@ async def test_deterministic_route_does_not_need_llm_to_route(route_patches):
     msg = _msg("ритуал очищение завтра в 19:00 дома")
     create = AsyncMock()
     with patch.object(cc, "_create_message", AsyncMock(side_effect=ERRORS["billing"])), \
-         patch.object(wp._works_repo, "create", create), \
+         patch.object(works_deeds._repo, "record", create), \
          patch("arcana.handlers.work_preview.get_effective_tz", AsyncMock(return_value=(3, "UTC+3"))):
         await base.route_message(msg, user_id="u")
     texts = _texts(msg)
@@ -129,7 +131,7 @@ async def test_work_parser_unavailable_no_partial_no_record(name):
     msg = _msg("сделать ритуал завтра")
     create = AsyncMock()
     with patch.object(cc, "_create_message", AsyncMock(side_effect=ERRORS[name])), \
-         patch.object(wp._works_repo, "create", create), \
+         patch.object(works_deeds._repo, "record", create), \
          patch("arcana.handlers.work_preview.get_effective_tz", AsyncMock(return_value=(3, "UTC+3"))):
         await wp.handle_add_work_preview(msg, "сделать ритуал завтра", "u")
     assert NOTICE in _texts(msg)[0] and len(_texts(msg)) == 1

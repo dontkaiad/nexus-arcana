@@ -9,7 +9,9 @@ import logging
 from typing import List, Optional
 
 from sqlalchemy import select
+from sqlalchemy import text as sql
 
+from arcana.repos import pg_practice_journal as journal
 from core.owner import require_owner
 from arcana.repos.clients_repo import Client
 from arcana.repos.clients_tables import client_type, client_status, clients
@@ -112,6 +114,10 @@ def _row_to_client_full(row) -> Client:
     )
 
 
+class ClientInUse(Exception):
+    """A card with readings, rituals or works is not removed."""
+
+
 class PgClientsRepo:
 
     # ── Sync implementations ──────────────────────────────────────────────────
@@ -148,6 +154,42 @@ class PgClientsRepo:
             row = conn.execute(stmt.limit(1)).fetchone()
         return _row_to_client(row) if row else None
 
+    def _record_sync(self, name: str, type_code: str, contact: str, request: str, user_id: str):
+        """(client id, journal id); journal id 0: the card with this name was there."""
+        owner = require_owner(user_id)
+        with get_engine().begin() as conn:
+            journal.lock(conn, owner, "clients")
+            existing = self._same_name(conn, name, owner)
+            if existing:
+                return existing, 0
+            new_id = self._insert(conn, name, type_code, "active", contact, request, None, owner)
+            return new_id, journal.added(conn, owner, "client_add", "clients", new_id)
+
+    async def record(self, *, name: str, type_code: str, contact: str, request: str, user_id: str):
+        return await asyncio.to_thread(self._record_sync, name, type_code, contact, request, user_id)
+
+    def remove_in(self, conn, client_id: int, user_id: str) -> None:
+        """Delete a just made card; refused when anything already hangs on it."""
+        used = conn.execute(sql(
+            "SELECT EXISTS (SELECT 1 FROM sessions WHERE client_id = :i) OR EXISTS (SELECT 1 FROM rituals WHERE client_id = :i) "
+            "OR EXISTS (SELECT 1 FROM works WHERE client_id = :i)"), {"i": client_id}).scalar()
+        if used:
+            raise ClientInUse()
+        conn.execute(clients.delete().where(clients.c.id == client_id, clients.c.user_id == require_owner(user_id)))
+
+    @staticmethod
+    def _same_name(conn, name: str, user_id: str) -> Optional[int]:
+        row = conn.execute(select(clients.c.id).where(clients.c.name.ilike(name),
+                                                      clients.c.user_id == require_owner(user_id))).fetchone()
+        return row[0] if row else None
+
+    @staticmethod
+    def _insert(conn, name, type_code, status_code, contact, request, notes, user_id) -> int:
+        return conn.execute(clients.insert().values(
+            name=name, type_id=_resolve_lookup(conn, client_type, type_code or "paid"),
+            status_id=_resolve_lookup(conn, client_status, status_code), contact=contact or None,
+            request=request or None, notes=notes or None, user_id=user_id).returning(clients.c.id)).scalar_one()
+
     def _create_sync(
         self,
         name: str,
@@ -159,27 +201,10 @@ class PgClientsRepo:
         user_id: Optional[str] = None,
     ) -> Optional[int]:
         with get_engine().begin() as conn:
-            # Check existing by exact name first (avoid duplicates) — among the owner's own
-            existing = conn.execute(
-                select(clients.c.id).where(clients.c.name.ilike(name), clients.c.user_id == require_owner(user_id))
-            ).fetchone()
+            existing = self._same_name(conn, name, user_id)   # never two cards of one name for an owner
             if existing:
-                return existing[0]
-
-            type_id   = _resolve_lookup(conn, client_type,   type_code or "paid")
-            status_id = _resolve_lookup(conn, client_status, status_code)
-            row = conn.execute(
-                clients.insert().values(
-                    name=name,
-                    type_id=type_id,
-                    status_id=status_id,
-                    contact=contact or None,
-                    request=request or None,
-                    notes=notes or None,
-                    user_id=user_id,
-                ).returning(clients.c.id)
-            ).fetchone()
-        return row[0] if row else None
+                return existing
+            return self._insert(conn, name, type_code, status_code, contact, request, notes, user_id)
 
     def _update_profile_sync(
         self,

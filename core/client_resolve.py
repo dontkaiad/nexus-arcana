@@ -47,33 +47,21 @@ async def find_or_create_client(
     Возвращает (str(pg_id), created). str(pg_id) используется как client_id
     во всех arcana-доменах. None означает ошибку создания.
     """
-    from arcana.repos.pg_clients_repo import PgClientsRepo as _PGC
-    _type_map = {
-        CLIENT_TYPE_PAID: "paid",
-        CLIENT_TYPE_FREE: "free",
-        "🌟 Self":         "self",
-        "Платный":         "paid",
-        "Бесплатный":      "free",
-    }
-    type_code = _type_map.get(default_type or CLIENT_TYPE_PAID, "paid")
+    from core.arcana_gate import clients as clients_gate
     try:
-        repo = _PGC()
-        existing = await repo.find(name, user_id)
+        existing = await clients_gate.find(user_id, name)
         if existing:
             return existing.id, False
-        pg_id = await repo.create(
-            name=name,
-            type_code=type_code,
-            user_id=user_id or None,
-        )
-        if pg_id:
-            try:
-                from core.preprocess import invalidate_whitelist
-                invalidate_whitelist(user_id)
-            except Exception:
-                pass
-            return str(pg_id), True
-        return None, False
+        outcome, client_id, _ = await clients_gate.create(user_id, name=name,
+                                                          client_type=default_type or CLIENT_TYPE_PAID)
+        if not client_id:
+            return None, False
+        try:
+            from core.preprocess import invalidate_whitelist
+            invalidate_whitelist(user_id)
+        except Exception:
+            pass
+        return client_id, outcome == "recorded"
     except Exception as e:
         logger.warning("find_or_create_client: failed for %r: %s", name, e)
         return None, False

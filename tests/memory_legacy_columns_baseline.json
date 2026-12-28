@@ -1,6 +1,6 @@
 {
  "arcana/handlers/lists.py": {
-  "category": 25
+  "category": 29
  },
  "arcana/handlers/sessions.py": {
   "cat_id": 1
@@ -38,7 +38,7 @@
   "review_status": 3
  },
  "core/list_manager.py": {
-  "category": 41
+  "category": 45
  },
  "core/lists_parser.py": {
   "category": 4
@@ -506,7 +506,7 @@
  },
  "miniapp/backend/routes/writes.py": {
   "cat_id": 6,
-  "category": 22,
+  "category": 23,
   "is_current": 3,
   "person_id": 2
  },

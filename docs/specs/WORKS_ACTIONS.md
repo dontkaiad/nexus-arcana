@@ -6,6 +6,13 @@ code. Model of a work: [WORKS.md](WORKS.md). The `tasks` and `works` tables stay
 **Bot** — Arcana chat. **App** — Mini App (`miniapp/backend/routes/writes.py`). **Reminder** — the live reminder message
 (`arcana/reminder_adapter.py`). **MCP** — `routes/mcp_practice.py`: it only creates.
 
+## Actions behind the door (ADR-0083)
+
+`arcana/deeds/works` through `core/arcana_gate/works`: **add** (bot preview, App, MCP: owner required, the same open work
+is not made twice), **move** (App postpone; a reply that changes a work), **done** (the one of `core/deeds/works.py`,
+here journaled). Each write goes to `practice_writes`; «↩️ Вернуть» under the bot's reply takes it back for 7 days
+(an added work is archived). The App keeps its own undo.
+
 ## Done
 
 One implementation: `core/deeds/works.py` `done`, for every entry (bot text, report and its cancel, checklist, both

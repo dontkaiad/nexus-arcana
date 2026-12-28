@@ -493,12 +493,13 @@ async def route_message(
                 return
 
         # A greeting, a thanks, a laugh: a word back in her manner, no model and no «Не поняла» (as in Nexus, #658)
-        from core import manner
+        from core import faces, manner
         talk = manner.small_talk(text)
         if talk:
             said = manner.line("arcana", talk)
             if said:
                 await message.answer(said)
+                await faces.show(message.bot, message.chat.id, "arcana", talk)
             else:
                 await react(message, "🤝")
             return

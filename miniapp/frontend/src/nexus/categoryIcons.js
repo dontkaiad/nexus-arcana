@@ -7,7 +7,7 @@ import {
 
 const ICONS = {
   'Коты': Cat, 'Продукты': BowlFood, 'Кафе/Доставка': ForkKnife, 'Жильё': House, 'Жилье': House, 'Дом': House, 'Здоровье': FirstAid,
-  'Бьюти': Sparkle, 'Гардероб': CoatHanger, 'Ателье': CoatHanger, 'Подписки': ArrowsClockwise, 'Техника': DeviceMobile,
+  'Бьюти': Sparkle, 'Уход': Sparkle, 'Гардероб': CoatHanger, 'Ателье': CoatHanger, 'Подписки': ArrowsClockwise, 'Техника': DeviceMobile,
   'Хобби/Учеба': Books, 'Хобби и учёба': Books, 'Привычки': Repeat, 'Боты': Code, 'Разработка': Code, 'Работа': Briefcase,
   'Личный бренд': Megaphone, 'Люди': UsersThree, 'Транспорт': Truck, 'Дорога и доставки': Truck, 'Документы и деньги': Bank,
   'Расходники': Flame, 'Травы/Масла': Plant, 'Карты/Колоды': Cards, 'Бартер': Swap, 'Прочее': CreditCard,

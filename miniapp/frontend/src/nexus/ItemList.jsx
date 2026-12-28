@@ -54,13 +54,30 @@ function Row({ x, kind, mark, selected, onToggle, onOpen, onRename }) {
   )
 }
 
+// a thing that lives in the Atelier: it is looked at here and changed there
+function Guest({ x }) {
+  const text = <><b>{x.name}</b>{x.about && <small>{x.about}</small>}</>
+  return (
+    <div className="item">
+      <div className="dr">{x.link
+        ? <a className="grow guest" href={x.link} target="_blank" rel="noreferrer" aria-label={`Открыть в Ателье: ${x.name}`}>{text}</a>
+        : <div className="grow guest">{text}</div>}</div>
+    </div>
+  )
+}
+
+const FEW = 4                  // of a shelf of the Atelier among all the rest: a wardrobe would bury the cables
+
 // the icon of a category stands once, over its things
-function Group({ name, things, row }) {
+function Group({ name, things, row, folded }) {
+  const [all, setAll] = useState(false)
+  const few = folded && !all && things.length > FEW + 1
   const Mark = categoryIcon(name)
   return (
     <div role="group" aria-label={name || NONE}>
       <h3 className="cat-head"><Mark weight="duotone" aria-hidden="true" /><span>{name || NONE}</span><small>{things.length}</small></h3>
-      {things.map(row)}
+      {(few ? things.slice(0, FEW) : things).map(row)}
+      {few && <button type="button" className="chip more" onClick={() => setAll(true)}>Ещё {things.length - FEW}</button>}
     </div>
   )
 }
@@ -74,7 +91,7 @@ export function ItemList({ items, kind, pending, selected, onToggle, onOpen, onR
   const open = shown.filter((x) => !x.done)
   const done = shown.filter((x) => x.done)
   // a thing just ticked off leaves for the folded section: its mark waits there, a failed one is back among the open
-  const row = (x) => <Row key={x.id} x={x} kind={kind} mark={pending?.get(x.id)} selected={selected} onToggle={onToggle} onOpen={onOpen} onRename={onRename} />
+  const row = (x) => x.link !== undefined ? <Guest key={x.id} x={x} /> : <Row key={x.id} x={x} kind={kind} mark={pending?.get(x.id)} selected={selected} onToggle={onToggle} onOpen={onOpen} onRename={onRename} />
   const groups = [...new Set(open.map(section))].map((n) => [n, open.filter((x) => section(x) === n)])
   return (
     <div className="itemlist">
@@ -84,7 +101,7 @@ export function ItemList({ items, kind, pending, selected, onToggle, onOpen, onR
         </div>
       )}
       <section className="glass card">
-        {open.length > 0 && <div className="groups">{groups.map(([n, things]) => <Group key={n} name={n} things={things} row={row} />)}</div>}
+        {open.length > 0 && <div className="groups">{groups.map(([n, things]) => <Group key={`${n}${chip}`} name={n} things={things} row={row} folded={chip === ALL && things.every((x) => x.link !== undefined)} />)}</div>}
         {!open.length && <p className="empty">{kind === 'buy' ? 'Всё куплено' : 'Здесь пусто'}</p>}
         {done.length > 0 && (
           <>

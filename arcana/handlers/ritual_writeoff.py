@@ -28,7 +28,9 @@ from aiogram.types import (
 )
 
 from core.claude_client import ask_claude
-from core.list_manager import inventory_search, inventory_update
+from core.list_manager import inventory_search
+from core.arcana_gate import rituals as rituals_gate
+from arcana.handlers import practice_undo
 
 logger = logging.getLogger("arcana.ritual_writeoff")
 
@@ -214,27 +216,6 @@ async def propose_writeoff(
 
 # ── Callbacks ────────────────────────────────────────────────────────────────
 
-async def _apply(rows: List[dict], user_id: str) -> List[str]:
-    """Списать из инвентаря, вернуть human-сообщения о результатах."""
-    notes: List[str] = []
-    for r in rows:
-        if not r["found"]:
-            notes.append(f"{r['name']}: добавь в инвентарь")
-            continue
-        new_qty = float(r.get("after") or 0)
-        res = await inventory_update(
-            r["inventory_name"], int(new_qty) if new_qty.is_integer() else new_qty,
-            BOT_NAME, user_id,
-        )
-        if res.get("error"):
-            notes.append(f"{r['name']}: ошибка ({res['error']})")
-        elif res.get("archived"):
-            notes.append(f"{r['name']}: закончился")
-        else:
-            notes.append(f"{r['name']}: −{_fmt_num(r['needed'])}{r.get('unit') or ''} (осталось {_fmt_num(new_qty)})")
-    return notes
-
-
 @router.callback_query(F.data.startswith("wo_apply:"))
 async def cb_apply(cb: CallbackQuery, user_id: str = "") -> None:
     uid = int(cb.data.split(":", 1)[1])
@@ -244,22 +225,46 @@ async def cb_apply(cb: CallbackQuery, user_id: str = "") -> None:
     if not pending:
         await cb.answer("Запрос устарел.")
         return
-    notes = await _apply(pending["rows"], pending.get("user_id") or user_id)
-    # #8: отметить на ритуале, что расходники списаны из инвентаря.
-    rid = pending.get("ritual_id") or ""
-    if rid and any(r.get("found") for r in pending["rows"]):
-        try:
-            from arcana.repos.pg_rituals_repo import PgRitualsRepo
-            await PgRitualsRepo().mark_consumables_written_off(rid, pending.get("user_id") or user_id)
-        except Exception as e:
-            logger.warning("mark_consumables_written_off(%s) failed: %s", rid, e)
+    done = await rituals_gate.write_off(pending.get("user_id") or user_id, pending["rows"],
+                                        pending.get("ritual_id") or "")
+    if done.outcome != rituals_gate.SAVED:
+        _drop(uid)
+        await cb.answer("Уже списано, или ритуал убран.", show_alert=True)
+        return
+    notes = done.notes
     _drop(uid)
     await cb.answer("Списано.")
     text = "🕯️ Списано:\n" + "\n".join(f"• {n}" for n in notes)
+    undo = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(
+        text="↩️ Вернуть", callback_data=f"writeoff_undo:{min(done.writes)}:{max(done.writes)}")]]) if done.writes else None
     try:
-        await cb.message.edit_text(text)
+        await cb.message.edit_text(text, reply_markup=undo)
     except Exception:
-        await cb.message.answer(text)
+        await cb.message.answer(text, reply_markup=undo)
+
+
+@router.callback_query(F.data.startswith("writeoff_undo:"))
+async def cb_writeoff_undo(cb: CallbackQuery, user_id: str = "") -> None:
+    ids = cb.data.split(":")[1:]
+    ok = len(ids) == 2 and all(i.isdigit() for i in ids)
+    outcome = await rituals_gate.undo_write_off(user_id, int(ids[0]), int(ids[1])) if ok else "not_found"
+    words = practice_undo.WORDS.get(outcome, "Вернула не всё: что с тех пор меняли, оставила")
+    await cb.answer(words, show_alert=outcome != "undone")
+    if outcome in ("undone", "already_undone"):
+        try:
+            await cb.message.edit_text(practice_undo.WORDS["undone"])
+        except Exception:
+            pass
+
+
+@router.callback_query(F.data.startswith("ritual_undo:"))
+async def cb_ritual_undo(cb: CallbackQuery, user_id: str = "") -> None:
+    await practice_undo.press(cb, user_id, rituals_gate.undo_save)
+
+
+@router.callback_query(F.data.startswith("rit_verdict_undo:"))
+async def cb_ritual_verdict_undo(cb: CallbackQuery, user_id: str = "") -> None:
+    await practice_undo.press(cb, user_id, rituals_gate.undo_verdict)
 
 
 @router.callback_query(F.data.startswith("wo_cancel:"))

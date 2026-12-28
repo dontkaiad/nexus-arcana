@@ -6,6 +6,8 @@ import traceback as tb
 
 from aiogram.types import Message
 
+from arcana.handlers import practice_undo
+from core.arcana_gate import works as works_gate
 from core import memory_secrets
 from core.message_pages import get_message_page
 from core.reply_update import (
@@ -60,12 +62,20 @@ async def handle_reply_update(message: Message, user_id: str = "") -> bool:
         return True
 
     try:
+        before = None
+        if page_type == "work":
+            before = await works_gate.snapshot(user_id, page_id)
+            if before is None:
+                await message.answer("✏️ Не нашла эту работу.")
+                return True
         if page_type == "work" and asks_to_clear_date(reply_text):
             outcome = await clear_dates("work", page_id)
             if outcome == "cleared":
                 from arcana.bot import arcana_reminder_flow
                 arcana_reminder_flow.remove_jobs(page_id)
-                await message.answer("✏️ Убрала дату и напоминание.")
+                write_id = await works_gate.moved(user_id, page_id, before)
+                await message.answer("✏️ Убрала дату и напоминание.",
+                                     reply_markup=practice_undo.keyboard("work_undo", write_id))
                 await react(message, "✍️")
             else:
                 await message.answer("✏️ Работа повторяется, дата у неё остаётся." if outcome == "repeating"
@@ -93,12 +103,25 @@ async def handle_reply_update(message: Message, user_id: str = "") -> bool:
             await react(message, "🤔")
             return True
 
+        card = None
+        if page_type == "client":
+            from core.arcana_gate import clients as clients_gate
+            card = await clients_gate.snapshot(user_id, page_id)
         db_id = get_db_id_for_type(page_type)
         applied = await apply_updates(
             page_id, page_type, db_id, updates,
             user_id=user_id, tz_offset=tz_offset,
         )
         summary = await format_applied(applied)
+
+        if card is not None:
+            write_id = await clients_gate.changed(user_id, page_id, card)
+            if write_id:
+                from arcana.handlers import practice_undo
+                await message.answer(reply_head(applied) + summary,
+                                     reply_markup=practice_undo.keyboard("client_undo", write_id))
+                await react(message, "✍️" if reply_head(applied) else "🤔")
+                return True
 
         # Спец-кейс: reply на работу выставил дедлайн → авто-напоминание
         # (deadline - 1 день), как в новом preview-flow.
@@ -161,7 +184,9 @@ async def handle_reply_update(message: Message, user_id: str = "") -> bool:
             except Exception as e:
                 logger.warning("auto-reminder on reply failed: %s", e)
 
-        await message.answer(reply_head(applied) + summary)
+        write_id = await works_gate.moved(user_id, page_id, before) if before and applied else 0
+        await message.answer(reply_head(applied) + summary,
+                             reply_markup=practice_undo.keyboard("work_undo", write_id))
         await react(message, "✍️" if reply_head(applied) else "🤔")
         return True
 

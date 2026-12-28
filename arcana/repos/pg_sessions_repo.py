@@ -13,6 +13,8 @@ from typing import Optional, List
 from sqlalchemy import select, or_, func
 
 from core.owner import require_owner
+from sqlalchemy import text as sql
+from arcana.repos import pg_practice_journal as journal
 from arcana.repos.sessions_repo import (
     TripletEntry, PrevSessionSnippet, SessionSearchResult,
 )
@@ -251,39 +253,128 @@ class PgSessionsRepo:
         category_id: Optional[int] = None,
         subject_id: Optional[int] = None,
     ) -> Optional[str]:
+        args = {k: v for k, v in locals().items() if k != "self"}
+        with get_engine().begin() as conn:
+            return self._create_in(conn, **args)
+
+    def _create_in(
+        self, conn, *, title, occurred_at, question, cards, interpretation, triplet_summary, bottom_card, session_name,
+        area, deck, amount, paid, session_type, payment_source, outcome_code, client_id, user_id,
+        category_id=None, subject_id=None,
+    ) -> Optional[str]:
         type_code    = _code_for(_SESSION_TYPE_TO_CODE, session_type)
         pay_code     = _code_for(_PAYMENT_TO_CODE,      payment_source)
 
-        with get_engine().begin() as conn:
-            type_id    = _resolve(conn, engagement_type,   type_code)
-            pay_id     = _resolve(conn, t_payment_source,  pay_code)
-            outcome_id = _resolve(conn, session_outcome,   outcome_code)
-            cid_int    = _resolve_client_id(conn, client_id)
+        type_id    = _resolve(conn, engagement_type,   type_code)
+        pay_id     = _resolve(conn, t_payment_source,  pay_code)
+        outcome_id = _resolve(conn, session_outcome,   outcome_code)
+        cid_int    = _resolve_client_id(conn, client_id)
 
-            row = conn.execute(
-                sessions.insert().values(
-                    title=title or question or "Сеанс",
-                    occurred_at=occurred_at,
-                    question=question or None,
-                    cards=cards or None,
-                    interpretation=interpretation[:4000] if interpretation else None,
-                    triplet_summary=triplet_summary[:2000] if triplet_summary else None,
-                    bottom_card=bottom_card or None,
-                    session_name=session_name or None,
-                    category_id=category_id,
-                    subject_id=subject_id,
-                    area=area or None,
-                    deck=deck or None,
-                    amount=Decimal(str(amount)) if amount else Decimal("0"),
-                    paid=Decimal(str(paid)) if paid else Decimal("0"),
-                    type_id=type_id,
-                    payment_src_id=pay_id,
-                    outcome_id=outcome_id,
-                    client_id=cid_int,
-                    user_id=user_id or None,
-                ).returning(sessions.c.id)
-            ).fetchone()
+        row = conn.execute(
+            sessions.insert().values(
+                title=title or question or "Сеанс",
+                occurred_at=occurred_at,
+                question=question or None,
+                cards=cards or None,
+                interpretation=interpretation[:4000] if interpretation else None,
+                triplet_summary=triplet_summary[:2000] if triplet_summary else None,
+                bottom_card=bottom_card or None,
+                session_name=session_name or None,
+                category_id=category_id,
+                subject_id=subject_id,
+                area=area or None,
+                deck=deck or None,
+                amount=Decimal(str(amount)) if amount else Decimal("0"),
+                paid=Decimal(str(paid)) if paid else Decimal("0"),
+                type_id=type_id,
+                payment_src_id=pay_id,
+                outcome_id=outcome_id,
+                client_id=cid_int,
+                user_id=user_id or None,
+            ).returning(sessions.c.id)
+        ).fetchone()
         return str(row[0]) if row else None
+
+    # ── actions of the practice (ADR-0083) ───────────────────────────────────
+
+    # the money is part of it: a reading sent again with a sum added must not lose the sum
+    _SAME = ("client_id", "occurred_at", "question", "cards", "bottom_card", "deck", "session_name",
+             "amount", "paid", "payment_src_id")
+
+    def _record_sync(self, args) -> Optional[tuple]:
+        user_id = require_owner(args["user_id"])
+        same = self._SAME + (() if args["cards"] else ("interpretation",))
+        with get_engine().begin() as conn:
+            journal.lock(conn, user_id, "session_add")
+            new_id = self._create_in(conn, **args)
+            if new_id is None:
+                return None
+            old = journal.twin(conn, "sessions", int(new_id), same, "AND NOT o.archived")
+            if old is not None:
+                conn.execute(sessions.delete().where(sessions.c.id == int(new_id), sessions.c.user_id == user_id))
+                return str(old), 0
+            return new_id, journal.added(conn, user_id, "session_add", "sessions", int(new_id))
+
+    async def record(self, **args) -> Optional[tuple]:
+        """(session id, journal id); journal id 0: the same reading was already there."""
+        return await asyncio.to_thread(self._record_sync, args)
+
+    def _note_work_sync(self, session_id: str, work_id: str, user_id: str) -> None:
+        with get_engine().begin() as conn:
+            journal.note(conn, user_id, "session_work", int(session_id), {"work": int(work_id)})
+
+    async def note_work(self, session_id: str, work_id: str, user_id: str) -> None:
+        await asyncio.to_thread(self._note_work_sync, session_id, work_id, user_id)
+
+    def _remove_in(self, conn, session_id: int, user_id: str) -> None:
+        """Archive; a work that was made only for archived readings goes with them."""
+        work_id = conn.execute(
+            sessions.update().where(sessions.c.id == session_id, sessions.c.user_id == require_owner(user_id))
+            .values(archived=True).returning(sessions.c.work_id)).scalar()
+        if work_id is None:
+            return
+        conn.execute(sql(
+            "UPDATE works SET status_id = (SELECT id FROM work_status WHERE code = 'archived'), updated_at = now() "
+            "WHERE id = :w AND user_id = :u "
+            "AND EXISTS (SELECT 1 FROM practice_writes p WHERE p.user_id = :u AND p.kind = 'session_work' "
+            "            AND p.after->>'work' = CAST(:w AS text)) "
+            "AND NOT EXISTS (SELECT 1 FROM sessions s WHERE s.user_id = :u AND s.work_id = :w AND NOT s.archived)"),
+            {"w": work_id, "u": user_id})
+
+    async def undo_saved(self, write_id: int, user_id: str) -> tuple:
+        """One saved reading, or all readings of one send (`note_batch`). (outcome, removed session ids)."""
+        ids = await asyncio.to_thread(self._batch_sync, write_id, user_id)
+        outcomes, removed = [], []
+        for write_id in ids:
+            # linking a work, a photo, summaries and the theme's person come after the save and are not an edit
+            outcome, row_id, after = await journal.undo_add(
+                write_id, user_id, "session_add", "sessions", self._remove_in,
+                ignore=("updated_at", "work_id", "ritual_id", "photo_url", "session_summary", "theme_summary",
+                        "subject_id"))
+            outcomes.append(outcome)
+            if outcome == journal.UNDONE:
+                removed.append(str(row_id))
+        if journal.UNDONE in outcomes and journal.CHANGED in outcomes:
+            return "partial", removed
+        for wanted in (journal.UNDONE, journal.CHANGED, journal.ALREADY_UNDONE, journal.EXPIRED):
+            if wanted in outcomes:
+                return wanted, removed
+        return journal.NOT_FOUND, removed
+
+    def _batch_sync(self, write_id: int, user_id: str) -> list:
+        with get_engine().connect() as conn:
+            writes = conn.execute(sql(
+                "SELECT after->'writes' FROM practice_writes WHERE id = :i AND user_id = :u AND kind = 'session_batch'"),
+                {"i": write_id, "u": require_owner(user_id)}).scalar()
+        return [int(i) for i in writes] if writes else [write_id]
+
+    def _note_batch_sync(self, write_ids: list, user_id: str) -> int:
+        with get_engine().begin() as conn:
+            return journal.note(conn, user_id, "session_batch", 0, {"writes": list(write_ids)})
+
+    async def note_batch(self, write_ids: list, user_id: str) -> int:
+        """One journal id that stands for exactly these writes: what one message saved."""
+        return await asyncio.to_thread(self._note_batch_sync, write_ids, user_id)
 
     def _find_by_id_sync(self, session_id: str, user_id: str) -> Optional[TripletEntry]:
         try:
