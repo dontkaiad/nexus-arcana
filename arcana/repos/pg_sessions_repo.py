@@ -33,7 +33,7 @@ logger = logging.getLogger("arcana.pg_sessions")
 
 
 def _attach_titles(entries: "List[TripletEntry]", *, id_attr: str, title_attr: str,
-                    table: str) -> None:
+                    table: str, user_id: str) -> None:
     """Заполнить <title_attr> у триплетов с непустым <id_attr> отдельным
     запросом к <table>(id, title). Таблица не джойнится в _select_sessions
     (FK works/rituals ломали бы sessions-only тестовые схемы). None при ошибке."""
@@ -46,7 +46,8 @@ def _attach_titles(entries: "List[TripletEntry]", *, id_attr: str, title_attr: s
         in_clause = ",".join(str(i) for i in int_ids)
         with get_engine().connect() as conn:
             rows = conn.execute(
-                _sql_text("SELECT id, title FROM %s WHERE id IN (%s)" % (table, in_clause))
+                _sql_text("SELECT id, title FROM %s WHERE id IN (%s) AND user_id = :owner" % (table, in_clause)),
+                {"owner": require_owner(user_id)},
             ).fetchall()
         title_by_id = {str(r[0]): r[1] for r in rows}
         for e in entries:
@@ -56,10 +57,10 @@ def _attach_titles(entries: "List[TripletEntry]", *, id_attr: str, title_attr: s
         logger.debug("_attach_titles(%s) failed: %s", table, exc)
 
 
-def _attach_work_titles(entries: "List[TripletEntry]") -> None:
+def _attach_work_titles(entries: "List[TripletEntry]", user_id: str) -> None:
     """#10: work_title у триплетов с work_id. #84: и ritual_title у ritual_id."""
-    _attach_titles(entries, id_attr="work_id", title_attr="work_title", table="works")
-    _attach_titles(entries, id_attr="ritual_id", title_attr="ritual_title", table="rituals")
+    _attach_titles(entries, id_attr="work_id", title_attr="work_title", table="works", user_id=user_id)
+    _attach_titles(entries, id_attr="ritual_id", title_attr="ritual_title", table="rituals", user_id=user_id)
 
 # ── Code maps ─────────────────────────────────────────────────────────────────
 
@@ -397,7 +398,7 @@ class PgSessionsRepo:
         if not row:
             return None
         entry = _row_to_triplet(row)
-        _attach_work_titles([entry])
+        _attach_work_titles([entry], user_id)
         return entry
 
     def _list_by_client_sync(self, client_id: str, user_id: str) -> List[PrevSessionSnippet]:
@@ -624,7 +625,7 @@ class PgSessionsRepo:
                 entry_slug = e.id
             if entry_slug == slug:
                 result.append(e)
-        _attach_work_titles(result)
+        _attach_work_titles(result, user_id)
         return result
 
     def _list_by_subject_sync(self, subject_id: int, user_id: str) -> List[TripletEntry]:
@@ -632,7 +633,7 @@ class PgSessionsRepo:
         любых формулировок session_name (#189)."""
         all_entries = self._list_all_sync(user_id, None)
         result = [e for e in all_entries if e.subject_id == subject_id]
-        _attach_work_titles(result)
+        _attach_work_titles(result, user_id)
         return result
 
     def _list_by_ritual_sync(self, ritual_id: str, user_id: str) -> List[TripletEntry]:
