@@ -1,6 +1,9 @@
 """Фабрика тестовых ботов с реальными хэндлерами."""
 from __future__ import annotations
 
+from itertools import count
+from typing import Optional
+from time import time
 import os
 import sys
 
@@ -103,9 +106,13 @@ class FakeSession(BaseSession):
         self.reactions.clear()
 
 
+_message_ids = count(int(time()) % 1_000_000_000)
+
+
 def make_update(text: str, user_id: int = 700000001,
-                update_id: int = 1, message_id: int = 1) -> Update:
+                update_id: int = 1, message_id: Optional[int] = None) -> Update:
     """Создать фейковый Update с текстовым сообщением."""
+    message_id = next(_message_ids) if message_id is None else message_id     # ids of a chat do not repeat
     return Update(
         update_id=update_id,
         message=Message(
