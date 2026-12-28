@@ -86,7 +86,7 @@ def _other(name="Маша", **kw):
     from core.repos import pg_people_repo as prepo
     pid = insert_person(MARK, name, status="confirmed", **kw)
     with get_engine().begin() as c:
-        prepo.sync_norm(c, pid)
+        prepo.sync_norm(c, MARK, pid)
     return pid
 
 

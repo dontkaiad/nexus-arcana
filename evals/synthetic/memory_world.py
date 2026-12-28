@@ -117,7 +117,7 @@ def world():
             pid = c.execute(insert(people).values(user_id=SYN_USER, name=name, aliases=aliases, status="confirmed",
                                                   birthday=bday, birthday_year_known=True).returning(people.c.id)).scalar_one()
             ids[key] = pid
-            prepo.sync_norm(c, pid)
+            prepo.sync_norm(c, SYN_USER, pid)
         n = 0
         for key, who, typ, text, status in FACTS:
             n += 1
@@ -128,7 +128,7 @@ def world():
                 user_id=SYN_USER, review_status=status,
                 related_to=(f"{dict((p[0], p[1]) for p in PEOPLE)[who]}" if who else "")).returning(memories.c.id)).scalar_one()
         for key, name, aliases, bday in PEOPLE:
-            prepo.refresh_related(c, ids[key])
+            prepo.refresh_related(c, SYN_USER, ids[key])
         cat_names = {}
         for key, name, aliases, status in CATS:
             cid = c.execute(insert(cats).values(user_id=SYN_USER, name=name, aliases=aliases, status=status)

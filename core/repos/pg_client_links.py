@@ -66,7 +66,7 @@ def person_block(user_id: str, client_id) -> Optional[Dict]:
     p = prepo.get_person(user_id, cl["person_id"])
     if not p:
         return None
-    facts = [f for f in prepo.list_facts(p["id"]) if f["review_status"] == "confirmed" and f["is_current"] is not False]
+    facts = [f for f in prepo.list_facts(user_id, p["id"]) if f["review_status"] == "confirmed" and f["is_current"] is not False]
     facts.sort(key=lambda f: (_TYPE_ORDER.index(f["type"]) if f["type"] in _TYPE_ORDER else len(_TYPE_ORDER), f["id"]))
     return {
         "id": p["id"], "name": p["name"], "is_self": bool(p.get("is_self")),
@@ -232,7 +232,7 @@ def person_context(user_id: str, client_id) -> str:
     if p.get("birthday"):
         b, known = p["birthday"], p.get("birthday_year_known", True) and p["birthday"].year != 1904
         lines.append("ДР: %02d.%02d%s" % (b.day, b.month, (".%d" % b.year) if known else ""))
-    facts = [f for f in prepo.list_facts(p["id"]) if f["review_status"] == "confirmed" and f["is_current"] is not False]
+    facts = [f for f in prepo.list_facts(user_id, p["id"]) if f["review_status"] == "confirmed" and f["is_current"] is not False]
     facts.sort(key=lambda f: (_TYPE_ORDER.index(f["type"]) if f["type"] in _TYPE_ORDER else len(_TYPE_ORDER), f["id"]))
     lines += ["- " + f["text"] for f in facts]
     return "\n".join(lines)

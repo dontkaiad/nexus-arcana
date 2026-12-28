@@ -152,7 +152,7 @@ def fact(cat_id, text_, key=None, user=MARK, **kw):
 def person(name, aliases=()):
     pid = insert_person(MARK, name, aliases=list(aliases), status="confirmed")
     with get_engine().begin() as c:
-        prepo.sync_norm(c, pid)
+        prepo.sync_norm(c, MARK, pid)
     return pid
 
 

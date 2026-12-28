@@ -112,10 +112,6 @@ KNOWN_UNSCOPED: set[str] = {
     "core/repos/pg_identity_repo.py:_get_by_tg_id_sync",
     "core/repos/pg_nexus_lists_repo.py:_ai_get_recurring_all_owners_sync",
     "core/repos/pg_nexus_lists_repo.py:_nl_get_recurring_all_owners_sync",
-    "core/repos/pg_people_repo.py:_move_accounts",
-    "core/repos/pg_people_repo.py:account_display_names",
-    "core/repos/pg_people_repo.py:attach_accounts",
-    "core/repos/pg_people_repo.py:refresh_related",
     "nexus/repos/pg_inbox_repo.py:_select",
 }
 
@@ -144,13 +140,6 @@ def test_the_list_of_old_places_only_shrinks():
 KNOWN_UNSCOPED_WRITES: set[str] = {
     "core/name_mentions.py:named",
     "core/repos/pg_cats_repo.py:sync_norm",
-    "core/repos/pg_people_repo.py:_delete_person",
-    "core/repos/pg_people_repo.py:_move_accounts",
-    "core/repos/pg_people_repo.py:confirmed_facts",
-    "core/repos/pg_people_repo.py:counts_for",
-    "core/repos/pg_people_repo.py:list_facts",
-    "core/repos/pg_people_repo.py:refresh_related",
-    "core/repos/pg_people_repo.py:sync_norm",
     "nexus/repos/pg_agent_repo.py:forgotten",
     "nexus/repos/pg_inbox_repo.py:claim_for_plan",
 }

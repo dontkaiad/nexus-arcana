@@ -16,6 +16,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from core.db import get_engine
 from core import name_mentions
 from core.people import aliases_norm_for, mention_candidates, norm_forms
+from core.owner import require_owner
 from core.repos.people_tables import people, person_accounts
 from core.repos import pg_fact_sources_repo as fact_sources_repo
 from core.repos.pg_memory_proposals_repo import forget, retire_replaced
@@ -34,13 +35,14 @@ def account_url(platform: str, external_id: int, username: Optional[str]) -> Opt
     return "https://t.me/%s" % username if username else None
 
 
-def attach_accounts(rows: List[Dict]) -> List[Dict]:
+def attach_accounts(user_id: str, rows: List[Dict]) -> List[Dict]:
     """Кладёт в каждую строку `accounts` и производные tg_id/tg_username/vk_id (основные аккаунты)."""
     ids = [r["id"] for r in rows]
     by: Dict[int, List[Dict]] = {i: [] for i in ids}
     if ids:
         with get_engine().connect() as c:
-            for a in c.execute(select(person_accounts).where(person_accounts.c.person_id.in_(ids))
+            for a in c.execute(select(person_accounts).where(person_accounts.c.person_id.in_(ids),
+                                                            person_accounts.c.user_id == require_owner(user_id))
                                .order_by(person_accounts.c.platform, person_accounts.c.is_primary.desc(),
                                          person_accounts.c.id)):
                 by[a.person_id].append({"id": a.id, "platform": a.platform, "external_id": a.external_id,
@@ -98,7 +100,7 @@ def _insert_accounts(conn, user_id: str, person_id: int, accs: List[Dict]) -> in
 def find_self(user_id: str) -> Optional[Dict]:
     with get_engine().connect() as c:
         r = c.execute(select(people).where(and_(people.c.user_id == user_id, people.c.is_self))).first()
-    return attach_accounts([_row(r)])[0] if r else None
+    return attach_accounts(user_id, [_row(r)])[0] if r else None
 
 
 def get_or_create_self(user_id: str, name: str, aliases: List[str], *, tg_id: Optional[int] = None,
@@ -113,7 +115,7 @@ def get_or_create_self(user_id: str, name: str, aliases: List[str], *, tg_id: Op
     pid = create(user_id, name, aliases, tg_id=tg_id, tg_username=tg_username, vk_id=vk_id, accounts=accounts,
                  status="confirmed", is_self=True)
     with get_engine().begin() as c:
-        refresh_related(c, pid)
+        refresh_related(c, user_id, pid)
     return pid
 
 
@@ -122,7 +124,7 @@ def find_by_account(user_id: str, platform: str, external_id: int) -> Optional[D
         r = c.execute(select(people).join(person_accounts, person_accounts.c.person_id == people.c.id).where(and_(
             people.c.user_id == user_id, person_accounts.c.user_id == user_id,
             person_accounts.c.platform == platform, person_accounts.c.external_id == external_id))).first()
-    return attach_accounts([_row(r)])[0] if r else None
+    return attach_accounts(user_id, [_row(r)])[0] if r else None
 
 
 def find_by_tg(user_id: str, tg_id: int) -> Optional[Dict]:
@@ -138,16 +140,17 @@ def find_named(user_id: str) -> List[Dict]:
     with get_engine().connect() as c:
         rows = c.execute(select(people).where(and_(
             people.c.user_id == user_id, people.c.status != "rejected"))).all()
-    return attach_accounts([_row(r) for r in rows])
+    return attach_accounts(user_id, [_row(r) for r in rows])
 
 
 
-def sync_norm(conn, person_id: int) -> None:
+def sync_norm(conn, user_id: str, person_id: int) -> None:
     """Пересчитывает aliases_norm из текущих name+aliases (вызывать в той же транзакции после их изменения)."""
-    r = conn.execute(text("SELECT name, aliases FROM people WHERE id = :i"), {"i": person_id}).first()
+    owner = require_owner(user_id)
+    r = conn.execute(text("SELECT name, aliases FROM people WHERE id = :i AND user_id = :u"), {"i": person_id, "u": owner}).first()
     if r:
-        conn.execute(text("UPDATE people SET aliases_norm = :n WHERE id = :i"),
-                     {"n": aliases_norm_for(r.name, r.aliases or []), "i": person_id})
+        conn.execute(text("UPDATE people SET aliases_norm = :n WHERE id = :i AND user_id = :u"),
+                     {"n": aliases_norm_for(r.name, r.aliases or []), "i": person_id, "u": owner})
 
 
 # ── резолв упоминаний (PR-3) ────────────────────────────────────────────────
@@ -200,12 +203,12 @@ def resolve_mention(user_id: str, mention: str, quote: str = "") -> Tuple[List[D
     return [], [people_[r.id] for r in rows if loose & set(r.aliases_norm or [])]
 
 
-def confirmed_facts(person_id: int, limit: int = 20) -> List[Dict]:
+def confirmed_facts(user_id: str, person_id: int, limit: int = 20) -> List[Dict]:
     """Подтверждённые, актуальные, не стёртые (tombstone = пустой текст) факты; важные первыми."""
     with get_engine().connect() as c:
         rows = c.execute(text(
-            "SELECT id, fact_text, key_name FROM memories WHERE person_id = :p AND review_status = 'confirmed' "
-            "AND NOT is_archived AND is_current AND fact_text <> '' ORDER BY id"), {"p": person_id}).all()
+            "SELECT id, fact_text, key_name FROM memories WHERE person_id = :p AND user_id = :u AND review_status = 'confirmed' "
+            "AND NOT is_archived AND is_current AND fact_text <> '' ORDER BY id"), {"p": person_id, "u": require_owner(user_id)}).all()
     facts = [{"id": r.id, "text": r.fact_text, "type": fact_type(r.key_name)} for r in rows]
     facts.sort(key=lambda f: (FACT_TYPE_RANK.get(f["type"], 9), f["id"]))
     return facts[:limit]
@@ -224,7 +227,7 @@ def create(user_id: str, name: str, aliases: List[str], *, birthday: Optional[da
             relation=relation, about=about,
         ).returning(people.c.id)).scalar_one()
         _insert_accounts(c, user_id, pid, _accounts_from(tg_id, tg_username, vk_id, accounts))
-        sync_norm(c, pid)
+        sync_norm(c, user_id, pid)
     return pid
 
 
@@ -258,7 +261,7 @@ def fill_missing(person: Dict, *, aliases: List[str], birthday: Optional[date],
             vals["updated_at"] = func.now()
             c.execute(update(people).where(people.c.id == person["id"]).values(**vals))
             if "aliases" in vals:
-                sync_norm(c, person["id"])
+                sync_norm(c, person["user_id"], person["id"])
             changed = True
     return changed
 
@@ -333,7 +336,7 @@ def _like(q: str) -> str:
     return "%" + q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
 
 
-def counts_for(person_ids: List[int]) -> Dict[int, Dict]:
+def counts_for(user_id: str, person_ids: List[int]) -> Dict[int, Dict]:
     """{person_id: {"counts": {status: n}, "by_type": {type: {status: n}}}} (без архивных)."""
     out: Dict[int, Dict] = {pid: {"counts": {s: 0 for s in REVIEW_STATUSES}, "by_type": {}} for pid in person_ids}
     if not person_ids:
@@ -341,8 +344,8 @@ def counts_for(person_ids: List[int]) -> Dict[int, Dict]:
     with get_engine().connect() as c:
         rows = c.execute(text(
             "SELECT person_id, review_status, %s AS t, count(*) FROM memories "
-            "WHERE person_id = ANY(:ids) AND NOT is_archived AND fact_text <> '' GROUP BY 1, 2, 3" % _TYPE_SQL
-        ), {"ids": list(person_ids)}).all()
+            "WHERE person_id = ANY(:ids) AND user_id = :u AND NOT is_archived AND fact_text <> '' GROUP BY 1, 2, 3" % _TYPE_SQL
+        ), {"ids": list(person_ids), "u": require_owner(user_id)}).all()
     for pid, st, t, n in rows:
         out[pid]["counts"][st] = out[pid]["counts"].get(st, 0) + n
         out[pid]["by_type"].setdefault(t, {s: 0 for s in REVIEW_STATUSES})[st] = n
@@ -370,8 +373,8 @@ def list_people(user_id: str, status: Optional[str] = None, q: Optional[str] = N
         me = find_self(user_id)                      # карточка «Я» закреплена сверху при любом фильтре
         if me:
             rows.append(me)
-    attach_accounts(rows)
-    cnt = counts_for([r["id"] for r in rows])
+    attach_accounts(user_id, rows)
+    cnt = counts_for(user_id, [r["id"] for r in rows])
     for r in rows:
         r.update(cnt[r["id"]])
     rows.sort(key=lambda r: (not r["is_self"], -r["counts"]["pending"], (r["name"] or "").lower(), r["id"]))
@@ -417,19 +420,19 @@ def get_person(user_id: str, person_id: int) -> Optional[Dict]:
         r = c.execute(select(people).where(and_(people.c.id == person_id, people.c.user_id == user_id))).first()
     if not r:
         return None
-    d = attach_accounts([_row(r)])[0]
-    d.update(counts_for([person_id])[person_id])
+    d = attach_accounts(user_id, [_row(r)])[0]
+    d.update(counts_for(user_id, [person_id])[person_id])
     return d
 
 
-def list_facts(person_id: int) -> List[Dict]:
+def list_facts(user_id: str, person_id: int) -> List[Dict]:
     with get_engine().connect() as c:
         rows = c.execute(text(
             "SELECT id, fact_text, key_name, review_status, is_current, source, created_at, source_quote, "
             "source_chat_id, source_message_date, quote_author, source_platform, "
             "mention_count, first_mention_date, last_mention_date, category, section_id "
-            "FROM memories WHERE person_id = :p AND NOT is_archived AND fact_text <> '' ORDER BY created_at, id"
-        ), {"p": person_id}).all()
+            "FROM memories WHERE person_id = :p AND user_id = :u AND NOT is_archived AND fact_text <> '' ORDER BY created_at, id"
+        ), {"p": person_id, "u": require_owner(user_id)}).all()
     return [{"id": r.id, "text": r.fact_text, "type": fact_type(r.key_name),
              "review_status": r.review_status, "is_current": r.is_current, "source": r.source,
              "created_at": r.created_at, "quote": r.source_quote,
@@ -531,8 +534,8 @@ def update_person(user_id: str, person_id: int, values: Dict) -> Optional[Dict]:
             if res.rowcount == 0:
                 return None
             if "name" in vals or "aliases" in vals:
-                sync_norm(c, person_id)
-                refresh_related(c, person_id)
+                sync_norm(c, user_id, person_id)
+                refresh_related(c, user_id, person_id)
         elif c.execute(select(people.c.id).where(and_(people.c.id == person_id,
                                                       people.c.user_id == user_id))).first() is None:
             return None
@@ -596,25 +599,27 @@ def review_all(user_id: str, person_id: int, to_status: str) -> Optional[int]:
     return len(ids)
 
 
-def account_display_names(conn, person_id: int) -> List[str]:
+def account_display_names(conn, user_id: str, person_id: int) -> List[str]:
     """Display name всех аккаунтов человека (под ними подписывались факты при импорте)."""
     rows = conn.execute(select(person_accounts.c.display_name).where(and_(
-        person_accounts.c.person_id == person_id, person_accounts.c.display_name.isnot(None)))
+        person_accounts.c.person_id == person_id, person_accounts.c.user_id == require_owner(user_id),
+        person_accounts.c.display_name.isnot(None)))
         .order_by(person_accounts.c.id)).all()
     return [r[0].strip() for r in rows if r[0] and r[0].strip()]
 
 
-def refresh_related(conn, person_id: int) -> None:
+def refresh_related(conn, user_id: str, person_id: int) -> None:
     """related_to фактов человека = «имя | алиасы | display name аккаунтов» (ILIKE/FTS-поиск ботов, эмбеддинг-текст
     и срезание старых префиксов «Имя: » в core.people.owner_fact живут от него). Зовётся после правки
     имени/алиасов/аккаунтов и после merge."""
     from core.people import related_to_str
-    row = conn.execute(select(people.c.name, people.c.aliases).where(people.c.id == person_id)).first()
+    owner = require_owner(user_id)
+    row = conn.execute(select(people.c.name, people.c.aliases).where(people.c.id == person_id, people.c.user_id == owner)).first()
     if row:
         seen = {row.name.lower()} | {a.lower() for a in (row.aliases or [])}
-        extra = [d for d in account_display_names(conn, person_id) if d.lower() not in seen]
-        conn.execute(text("UPDATE memories SET related_to = :r WHERE person_id = :p"),
-                     {"r": related_to_str(row.name, list(row.aliases or []) + extra), "p": person_id})
+        extra = [d for d in account_display_names(conn, owner, person_id) if d.lower() not in seen]
+        conn.execute(text("UPDATE memories SET related_to = :r WHERE person_id = :p AND user_id = :u"),
+                     {"r": related_to_str(row.name, list(row.aliases or []) + extra), "p": person_id, "u": owner})
 
 
 def set_account_display_name(user_id: str, person_id: int, account_id: int, display_name: Optional[str]) -> bool:
@@ -626,7 +631,7 @@ def set_account_display_name(user_id: str, person_id: int, account_id: int, disp
             person_accounts.c.user_id == user_id)).values(display_name=name))
         if not res.rowcount:
             return False
-        refresh_related(c, person_id)
+        refresh_related(c, user_id, person_id)
     return True
 
 
@@ -727,17 +732,19 @@ def _move_facts(conn, user_id: str, src: int, dst: int) -> Dict[str, int]:
     return {"moved": moved, "dropped_duplicates": dropped}
 
 
-def _move_accounts(conn, src: int, dst: int) -> int:
+def _move_accounts(conn, user_id: str, src: int, dst: int) -> int:
     """Аккаунты src → dst (ДО удаления src: person_accounts удаляются каскадом). Основной аккаунт
     цели на платформе сохраняется; основной аккаунт источника становится основным только если у цели
     на этой платформе основного нет."""
+    owner = require_owner(user_id)
     primary_taken = {r[0] for r in conn.execute(select(person_accounts.c.platform).where(and_(
-        person_accounts.c.person_id == dst, person_accounts.c.is_primary)))}
+        person_accounts.c.person_id == dst, person_accounts.c.user_id == owner, person_accounts.c.is_primary)))}
     moved = 0
     for a in conn.execute(select(person_accounts.c.id, person_accounts.c.platform, person_accounts.c.is_primary)
-                          .where(person_accounts.c.person_id == src).order_by(person_accounts.c.id)).all():
+                          .where(person_accounts.c.person_id == src, person_accounts.c.user_id == owner)
+                          .order_by(person_accounts.c.id)).all():
         becomes_primary = bool(a.is_primary) and a.platform not in primary_taken
-        conn.execute(update(person_accounts).where(person_accounts.c.id == a.id)
+        conn.execute(update(person_accounts).where(person_accounts.c.id == a.id, person_accounts.c.user_id == owner)
                      .values(person_id=dst, is_primary=becomes_primary))
         if becomes_primary:
             primary_taken.add(a.platform)
@@ -745,8 +752,8 @@ def _move_accounts(conn, src: int, dst: int) -> int:
     return moved
 
 
-def _delete_person(conn, pid: int) -> None:
-    conn.execute(people.delete().where(people.c.id == pid))
+def _delete_person(conn, user_id: str, pid: int) -> None:
+    conn.execute(people.delete().where(people.c.id == pid, people.c.user_id == require_owner(user_id)))
 
 
 def merge_people(user_id: str, source_id: int, target_id: int) -> Dict:
@@ -783,9 +790,9 @@ def merge_people(user_id: str, source_id: int, target_id: int) -> Dict:
         stats = _move_facts(conn, user_id, source_id, target_id)
         conn.execute(text("UPDATE memories SET related_person_id = :t WHERE related_person_id = :s"),
                      {"t": target_id, "s": source_id})          # «о ком» переезжает вместе с человеком
-        stats["accounts_moved"] = _move_accounts(conn, source_id, target_id)
+        stats["accounts_moved"] = _move_accounts(conn, user_id, source_id, target_id)
         stats["client_link_moved"] = stats_client
-        _delete_person(conn, source_id)          # аккаунты уже переехали — каскад ничего не заберёт
+        _delete_person(conn, user_id, source_id)          # аккаунты уже переехали — каскад ничего не заберёт
 
         aliases = list(dst.get("aliases") or [])
         seen = {a.lower() for a in aliases} | {dst["name"].lower()}
@@ -810,8 +817,8 @@ def merge_people(user_id: str, source_id: int, target_id: int) -> Dict:
         elif sn and dn and sn != dn:
             vals["notes"] = dn + "\n" + sn
         conn.execute(update(people).where(people.c.id == target_id).values(**vals))
-        sync_norm(conn, target_id)
-        refresh_related(conn, target_id)
+        sync_norm(conn, user_id, target_id)
+        refresh_related(conn, user_id, target_id)
     return stats
 
 
@@ -840,7 +847,7 @@ def absorb_into_self(user_id: str, source_id: int) -> Optional[Dict]:
                 raise ValueError("client_link")        # у «Я» уже есть свой клиент — разобрать руками
             conn.execute(text("UPDATE clients SET person_id = :t WHERE id = :c"), {"t": me["id"], "c": src_cl})
         stats = _move_facts(conn, user_id, source_id, me["id"])
-        stats["accounts_moved"] = _move_accounts(conn, source_id, me["id"])
-        _delete_person(conn, source_id)
-        refresh_related(conn, me["id"])
+        stats["accounts_moved"] = _move_accounts(conn, user_id, source_id, me["id"])
+        _delete_person(conn, user_id, source_id)
+        refresh_related(conn, user_id, me["id"])
     return stats
