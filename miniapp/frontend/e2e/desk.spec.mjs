@@ -20,6 +20,7 @@ const open = async (page, context, { allowed = true, path = '/nexus' } = {}) => 
     PushManager.prototype.subscribe = async () => sub
     PushManager.prototype.getSubscription = async () => null
   })
+  await page.clock.setFixedTime(new Date('2026-12-23T18:00:00+03:00'))
   const api = await mockApi(page, makeData(), {}, { desk: true })
   const errors = []
   page.on('pageerror', (e) => errors.push(e.message))

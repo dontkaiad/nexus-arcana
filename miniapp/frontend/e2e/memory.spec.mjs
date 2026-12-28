@@ -7,6 +7,7 @@ const fact = { id: '91', text: 'Тучка любит коробки', category:
 const open = async (page, rules) => {
   const data = makeData()
   data.memory = { items: [fact], categories: [], trace: 7 }
+  await page.clock.setFixedTime(new Date('2026-12-23T18:00:00+03:00'))
   const api = await mockApi(page, data, rules)
   const errors = []
   page.on('pageerror', (e) => errors.push(e.message))

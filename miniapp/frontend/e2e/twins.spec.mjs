@@ -7,6 +7,7 @@ test.use({ launchOptions: { args: ['--use-gl=angle', '--use-angle=swiftshader', 
 const phone = () => test.info().project.name === 'phone'
 const says = (page) => page.locator('.twin-says')
 const open = async (page, path = '/nexus') => {
+  await page.clock.setFixedTime(new Date('2026-12-23T18:00:00+03:00'))
   const api = await mockApi(page, makeData(), {}, { twins: true })
   const errors = []
   page.on('pageerror', (e) => errors.push(e.message))
