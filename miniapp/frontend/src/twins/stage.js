@@ -116,7 +116,7 @@ export function createStage(canvases, { night, onReady, onLand, onLeave, onSleep
       const key = [t.name, t.at.x0, t.at.y0, t.at.unit].map((v) => (typeof v === 'number' ? v.toFixed(1) : v)).join() + (t.opacity > .5)
       if (key !== placed) { placed = key; onPlace?.(t.name, t.at, t.rig, t.opacity) }
     }
-    if (returning && (returning -= dt) <= 0) { returning = 0; if (!travelling) { t.body.setPose('base', .35) } }
+    if (returning && (returning -= dt) <= 0) { returning = 0; if (!travelling) { t.body.setPose('base', .22) } }
     frameId = requestAnimationFrame(frame)
   }
   const wake = () => { if (!frameId && !dead) { last = performance.now(); frameId = requestAnimationFrame(frame) } }
@@ -131,7 +131,7 @@ export function createStage(canvases, { night, onReady, onLand, onLeave, onSleep
     const s = t.body.state
     if (face && s.face !== face && s.nextFace !== face) t.body.setFace(face)
     if (pose && s.pose !== pose) {
-      t.body.setPose(pose)
+      t.body.setPose(pose, .13)          // a catch and a release are quick
       if (hold) t.body.snap()
     }
     if (hold && !s.hold) t.body.snap()
@@ -148,7 +148,7 @@ export function createStage(canvases, { night, onReady, onLand, onLeave, onSleep
     if (!t.ready) return
     t.grip = 1
     t.body.state.hold = true
-    if (caught) { t.body.setPose('hug'); t.body.snap(); returning = 1.9 } else t.body.setPose('base')
+    if (caught) { t.body.setPose('hug', .15); t.body.snap(); returning = 1.1 } else t.body.setPose('base')
     onLand(current, caught)
     caught = false
   }

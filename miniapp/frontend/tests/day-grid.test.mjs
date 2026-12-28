@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { clock, hours, lay, lengthTo, minutes, moveBody, moveTo, span } from '../src/shell/dayGrid.js'
+import { clock, dropAt, hours, lay, lengthTo, minutes, moveBody, moveTo, nowOn, place, said, span, tone } from '../src/shell/dayGrid.js'
 
 const at = (time, dur = 0, id = time) => ({ id, time, dur })
 
@@ -39,4 +39,23 @@ test('a move says the new time, takes the ring along and leaves another day alon
   assert.deepEqual(moveBody({ date: '2026-12-30', time: '16:00', remind: true }, to, day, true), { time: '18:00', reminder_date: day })
   assert.deepEqual(moveBody({ date: '', time: '16:00', remind: true }, to, day, true), { time: '18:00', reminder_date: day })
   assert.deepEqual(moveBody({ date: '', time: '' }, to, day, true), { date: day, deadline_time: '18:00' })
+})
+
+test('the night of Arcana goes on past midnight, till six', () => {
+  assert.deepEqual([place('23:00', true), place('02:00', true), place('02:00', false)], [1380, 1560, 120])
+  assert.deepEqual(hours([at('17:00'), at('02:00')], nowOn(1, 30, true), true), [17, 30])
+  assert.deepEqual(hours([], nowOn(9, 0, true), true), [12, 30])
+  assert.deepEqual(lay([at('01:30', 60, 'late'), at('23:00', 60, 'early')], 30, true).map((x) => x.item.id), ['early', 'late'])
+  assert.equal(moveTo(31 * 60, 60, 17, true), 29 * 60)
+  assert.deepEqual(dropAt(23 * 60, '2026-12-31'), { date: '2026-12-31', time: '23:00' })
+  assert.deepEqual(dropAt(26 * 60, '2026-12-31'), { date: '2027-01-01', time: '02:00' })
+  // midnight sharp is «no time» in the data
+  assert.deepEqual(dropAt(24 * 60, '2026-12-31'), { date: '2027-01-01', time: '00:01' })
+  assert.equal(said(place('00:01', true)), '00:00')
+})
+
+test('a part of life has its colour whatever its name was', () => {
+  assert.equal(tone('🃏 Расклад'), tone('Расклад'))
+  assert.equal(tone('Жильё'), tone('Дом'))
+  assert.equal(tone('Дела'), undefined)
 })

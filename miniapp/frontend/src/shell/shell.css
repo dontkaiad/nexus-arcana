@@ -51,7 +51,6 @@
 .app-shell .top { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-bottom: 8px; }
 @media (min-width: 860px) and (max-width: 1099px) {
   .app-shell .app-content:has(> .waiting + .plan) { grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); align-items: start; }
-  .app-shell .app-content > .waiting + .plan ~ .module-steps { grid-column: 2; }
 }
 
 /* «Ждёт тебя» */
@@ -97,46 +96,59 @@
 .module-steps .subs .dr { min-height: 46px; }
 
 /* ── the day by the hour ── */
-.plan.day { -webkit-user-select: none; user-select: none; }
-.plan.day.dragging, .plan.day.dragging * { cursor: grabbing !important; }
-.app-shell .allday { display: flex; flex-wrap: wrap; gap: 6px; margin: 2px 0 14px; }
-.app-shell .allday .dr { margin: 0; min-height: 40px; padding: 3px 12px 3px 2px; gap: 2px; border: 0; box-shadow: inset 0 0 0 1px var(--line); border-radius: 13px; background: rgba(var(--g), .42); max-width: 100%; }
+.plan.byhour { -webkit-user-select: none; user-select: none; }
+.plan.byhour.dragging, .plan.byhour.dragging * { cursor: grabbing !important; }
+.app-shell .allday { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 12px; }
+.app-shell .allday .dr { margin: 0; min-height: 34px; padding: 1px 12px 1px 2px; gap: 2px; border: 0; box-shadow: inset 4px 0 0 var(--cat, transparent), inset 0 0 0 1px var(--line); border-radius: 13px; background: rgba(var(--g), .42); max-width: 100%; }
 .app-shell .allday .dr small { display: none; }
 .app-shell .allday .dr b { font-size: 15.5px; }
-.app-shell .plan.day .allday .dr .ck, .app-shell .plan.day .block .ck { margin: 0; width: 36px; flex: none; height: 100%; min-height: 34px; }
+.app-shell .plan.byhour .allday .dr .ck, .app-shell .plan.byhour .block .ck { margin: 0; width: 36px; flex: none; height: 100%; min-height: 34px; }
 .app-shell .allday .ck i, .app-shell .block .ck i { width: 20px; height: 20px; border-radius: 7px; border-width: 1.8px; }
 .app-shell .block .ck i::after, .app-shell .allday .ck i::after { width: 9px; height: 5px; border-width: 0 0 2px 2px; }
-.plan.day .grid { position: relative; margin: 10px 0 4px; cursor: copy; touch-action: pan-y; }
-.plan.day .hour { position: absolute; left: 46px; right: 0; height: 0; border-top: 1px solid var(--line); pointer-events: none; font-style: normal; }
-.plan.day .hour span { position: absolute; left: -46px; top: -.75em; font-size: 13px; line-height: 1.5; color: var(--soft); font-variant-numeric: tabular-nums; }
-.app-shell .plan.day .block { position: absolute; left: 46px; right: 0; margin: 0; padding: 0 10px 0 0; gap: 0; box-sizing: border-box; min-height: 0; overflow: hidden; align-items: flex-start; cursor: grab;
-  border: 0; border-radius: 11px; background: color-mix(in srgb, var(--acc) 17%, rgb(var(--g))); box-shadow: inset 4px 0 0 var(--acc); -webkit-touch-callout: none; }
-.app-shell .plan.day .block:hover { background: color-mix(in srgb, var(--acc) 24%, rgb(var(--g))); }
-.app-shell .plan.day .block .ck { height: 34px; }
-.app-shell .plan.day .block .grow { padding: 6px 0; min-height: 0; cursor: inherit; }
-.app-shell .plan.day .block b { font-size: 15.5px; font-weight: 600; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.app-shell .plan.day .block small { font-size: 13px; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
-.app-shell .plan.day .block.low { align-items: center; }
-.app-shell .plan.day .block.low .ck { height: 100%; min-height: 0; }
-.app-shell .plan.day .block.low .grow { padding: 0; display: flex; align-items: baseline; gap: 8px; }
-.app-shell .plan.day .block.low small { flex: none; margin-left: auto; }
-.app-shell .plan.day .block.done { opacity: .5; cursor: default; }
-.app-shell .plan.day .block.done b { opacity: 1; }
-.app-shell .plan.day .block.sel { box-shadow: inset 4px 0 0 var(--acc), inset 0 0 0 2px var(--acc); }
-.app-shell .plan.day .block.held { z-index: 4; box-shadow: inset 4px 0 0 var(--acc), 0 12px 26px -10px var(--sh); }
-.plan.day .block .edge { position: absolute; left: 0; right: 0; bottom: 0; height: 9px; cursor: ns-resize; touch-action: none; }
-.plan.day .block .edge::after { content: ""; position: absolute; left: 50%; bottom: 3px; width: 26px; height: 3px; margin-left: -13px; border-radius: 2px; background: var(--acc); opacity: 0; transition: opacity .15s; }
-.plan.day .block:hover .edge::after { opacity: .5; }
-@media (hover: none) { .plan.day .block:not(.low) .edge::after { opacity: .35; } .plan.day .block .edge { height: 14px; } .plan.day .block.low .edge { display: none; } }
-.app-shell .plan.day .ghost, .app-shell .plan.day .draft { z-index: 3; padding: 6px 12px; pointer-events: none; background: rgba(var(--g), .85); box-shadow: inset 0 0 0 2px var(--acc); }
-.app-shell .plan.day .ghost b, .app-shell .plan.day .ghost small { display: block; }
-.app-shell .plan.day .draft { pointer-events: auto; display: flex; align-items: center; z-index: 5; }
-.app-shell .plan.day .draft input { width: 100%; margin: 0; padding: 0; border: 0; outline: 0; background: none; box-shadow: none; font: 600 16px var(--f-body); color: var(--ink); }
-.plan.day .now { position: absolute; left: 40px; right: 0; height: 2px; margin-top: -1px; border-radius: 1px; background: #e0435c; pointer-events: none; z-index: 2; }
-.plan.day .now::before { content: ""; position: absolute; left: 0; top: -4px; width: 10px; height: 10px; border-radius: 5px; background: inherit; }
-.plan.day .len { position: absolute; right: 6px; z-index: 6; padding: 3px 9px; border-radius: 9px; background: var(--acc); color: var(--on); font-size: 13px; font-weight: 600; pointer-events: none; }
+.plan.byhour .grid { position: relative; margin: 10px 0 4px; cursor: copy; touch-action: pan-y; }
+.plan.byhour .hour { position: absolute; left: 46px; right: 0; height: 0; border-top: 1px solid var(--line); pointer-events: none; font-style: normal; }
+.plan.byhour .hour span { position: absolute; left: -46px; top: -.75em; font-size: 13px; line-height: 1.5; color: var(--soft); font-variant-numeric: tabular-nums; }
+.app-shell .plan.byhour .block { position: absolute; left: 46px; right: 0; margin: 0; padding: 0 10px 0 0; gap: 0; box-sizing: border-box; min-height: 0; overflow: hidden; align-items: flex-start; cursor: grab;
+  border: 0; border-radius: 11px; background: color-mix(in srgb, var(--cat, var(--acc)) 34%, rgb(var(--g))); box-shadow: inset 4px 0 0 var(--cat, var(--acc)); -webkit-touch-callout: none; }
+.app-shell .plan.byhour .block:hover { background: color-mix(in srgb, var(--cat, var(--acc)) 44%, rgb(var(--g))); }
+.app-shell .plan.byhour .block .ck { height: 34px; }
+.app-shell .plan.byhour .block .grow { padding: 6px 0; min-height: 0; cursor: inherit; }
+.app-shell .plan.byhour .block b { font-size: 15.5px; font-weight: 600; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.app-shell .plan.byhour .block small { font-size: 13px; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+.app-shell .plan.byhour .block.low { align-items: center; border-radius: 8px; }
+.app-shell .plan.byhour .block.low b { font-size: 14px; }
+.app-shell .plan.byhour .block.low .ck i { width: 15px; height: 15px; border-radius: 5px; border-width: 1.6px; }
+.app-shell .plan.byhour .block.low .ck i::after { width: 7px; height: 4px; }
+.plan.byhour .block.low .edge { height: 6px; }
+.plan.byhour .block.low .edge::after { bottom: 1px; }
+/* everything but the thing in the hand steps back */
+.app-shell .plan.byhour.dragging .block:not(.held):not(.ghost) { opacity: .45; }
+.app-shell .plan.byhour .block.low .ck { height: 100%; min-height: 0; }
+.app-shell .plan.byhour .block.low .grow { padding: 0; display: flex; align-items: baseline; gap: 8px; }
+.app-shell .plan.byhour .block.low small { flex: none; margin-left: auto; }
+.app-shell .plan.byhour .block.done { opacity: .5; cursor: default; }
+.app-shell .plan.byhour .block.done b { opacity: 1; }
+.app-shell .plan.byhour .block.sel { box-shadow: inset 4px 0 0 var(--cat, var(--acc)), inset 0 0 0 2px var(--acc); }
+.app-shell .plan.byhour .block.held { z-index: 4; box-shadow: inset 4px 0 0 var(--cat, var(--acc)), inset 0 0 0 2px var(--acc), 0 12px 26px -10px var(--sh); }
+.plan.byhour .block .edge { position: absolute; left: 0; right: 0; bottom: 0; height: 9px; cursor: ns-resize; touch-action: none; }
+.plan.byhour .block .edge::after { content: ""; position: absolute; left: 50%; bottom: 3px; width: 26px; height: 3px; margin-left: -13px; border-radius: 2px; background: var(--acc); opacity: 0; transition: opacity .15s; }
+.plan.byhour .block:hover .edge::after { opacity: .5; }
+@media (hover: none) { .plan.byhour .block:not(.low) .edge::after { opacity: .35; } .plan.byhour .block .edge { height: 14px; } .plan.byhour .block.low .edge { display: none; } }
+.app-shell .plan.byhour .ghost, .app-shell .plan.byhour .draft { z-index: 3; padding: 6px 12px; pointer-events: none; background: rgba(var(--g), .85); box-shadow: inset 0 0 0 2px var(--acc); }
+.app-shell .plan.byhour .ghost b, .app-shell .plan.byhour .ghost small { display: block; }
+.app-shell .plan.byhour .draft { pointer-events: auto; display: flex; align-items: center; z-index: 5; }
+.app-shell .plan.byhour .draft input { width: 100%; margin: 0; padding: 0; border: 0; outline: 0; background: none; box-shadow: none; font: 600 16px var(--f-body); color: var(--ink); }
+.plan.byhour .now { position: absolute; left: 40px; right: 0; height: 2px; margin-top: -1px; border-radius: 1px; background: #e0435c; pointer-events: none; z-index: 2; }
+.plan.byhour .now::before { content: ""; position: absolute; left: 0; top: -4px; width: 10px; height: 10px; border-radius: 5px; background: inherit; }
+.plan.byhour .aim-line { position: absolute; left: 0; right: 0; height: 0; border-top: 2px dashed var(--acc); pointer-events: none; z-index: 6; }
+.plan.byhour .aim { position: absolute; left: 46px; z-index: 7; padding: 5px 13px; border-radius: 12px; background: var(--acc); color: var(--on); font: 700 19px/1.2 var(--f-body); white-space: nowrap;
+  font-variant-numeric: tabular-nums; pointer-events: none; transform: translateY(calc(-100% - 8px)); box-shadow: 0 8px 20px -8px rgba(0,0,0,.5); }
+.plan.byhour .aim.under { transform: translateY(8px); }
+@media (hover: none) { .plan.byhour .aim { transform: translateY(calc(-100% - 22px)); font-size: 22px; } .plan.byhour .aim.under { transform: translateY(26px); } }
 .app-shell .loose .take { cursor: grab; touch-action: pan-y; -webkit-touch-callout: none; }
 .app-shell .loose .take:first-of-type { border-top: 0; }
+.app-shell .loose .take b::before { content: ""; display: inline-block; width: 9px; height: 9px; margin-right: 8px; border-radius: 3px; background: var(--cat, var(--line)); }
+.app-shell .loose .take small { padding-left: 17px; }
 .app-shell .loose .take b { font-size: 16.5px; line-height: 1.2; }
 .app-shell .loose .chip { margin-top: 8px; }
 .app-shell .lifted { opacity: .4; }

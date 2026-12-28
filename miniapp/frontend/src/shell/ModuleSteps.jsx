@@ -13,7 +13,7 @@ import { partRows, timeAt, withPending } from './moduleSteps.js'
 const PATH = '/api/today/modules'
 const AGAIN = 500                       // a double press is one press
 
-export default function ModuleSteps({ queued, folded }) {
+export default function ModuleSteps({ queued }) {
   const { data } = useData(PATH)
   useKeptFresh(PATH, 5 * 60 * 1000)
   useEffect(() => { load(PATH) }, [queued])        // the queue has moved: ask what the module holds now
@@ -40,7 +40,7 @@ export default function ModuleSteps({ queued, folded }) {
 
   return (data?.modules || []).map((m) => {
     const rows = partRows(withPending(m.items, m.module, data.day, outboxList()))
-    const shown = open[m.module] ?? (folded ? '' : data.part)
+    const shown = open[m.module] ?? data.part
     return (
       <section key={m.module} className="glass card module-steps" aria-label={m.title}>
         <div className="top">
