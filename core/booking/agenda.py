@@ -1,6 +1,6 @@
 """core/booking/agenda.py — read-only «что у Кай по дням» для Зари (admin only).
 
-Только таблицы, уже лежащие в образе Зари (tasks_tables, works_tables, booking).
+Задачи и работы читаются через `owner_deeds` (#602), брони — из своих таблиц.
 Задача/работа, слинкованная с живой бронью (booking.nexus_task_id /
 arcana_work_id), в выдачу не попадает — бронь уже представляет ту же встречу.
 Вызывать ТОЛЬКО для владельца: названия задач Кай не видны никому, кроме неё.
@@ -15,10 +15,9 @@ from typing import List, Optional
 import sqlalchemy as sa
 
 from core.owner import require_owner
-from arcana.repos.works_tables import work_status, works
-from core.booking.busy import _as_utc, done_status_ids
+from core.booking import owner_deeds
+from core.booking.busy import _as_utc
 from core.booking.tables import BLOCKING_BOOKING_STATUSES, booking
-from core.repos.tasks_tables import task_status, tasks
 
 MSK = timezone(timedelta(hours=3))
 
@@ -44,39 +43,24 @@ def _agenda_sync(engine, user_id: str, day_from: date, day_to: date) -> List[Age
     out: List[AgendaItem] = []
 
     live = booking.c.status.in_(BLOCKING_BOOKING_STATUSES)
-    linked_tasks = sa.select(booking.c.nexus_task_id).where(live).where(booking.c.nexus_task_id.isnot(None))
-    linked_works = sa.select(booking.c.arcana_work_id).where(live).where(booking.c.arcana_work_id.isnot(None))
     who = require_owner(user_id)
     owner = lambda col: col == who  # noqa: E731
+    task_rows, work_rows = owner_deeds.open_timed(engine, user_id, start, end)
 
     with engine.connect() as conn:
-        done = done_status_ids(task_status)
-        tq = (
-            sa.select(tasks.c.title, tasks.c.deadline, tasks.c.duration_min, tasks.c.deadline_all_day)
-            .where(tasks.c.status_id.notin_(done))
-            .where(tasks.c.deadline >= start).where(tasks.c.deadline < end)
-            .where(sa.cast(tasks.c.id, sa.Text).notin_(linked_tasks))
-        )
-        tq = tq.where(owner(tasks.c.user_id))
-        for r in conn.execute(tq):
+        linked_tasks = set(conn.execute(sa.select(booking.c.nexus_task_id).where(live).where(booking.c.nexus_task_id.isnot(None))).scalars())
+        linked_works = set(conn.execute(sa.select(booking.c.arcana_work_id).where(live).where(booking.c.arcana_work_id.isnot(None))).scalars())
+        for r in task_rows:
             d = _as_utc(r.deadline)
-            if d is None:
+            if d is None or str(r.id) in linked_tasks:
                 continue
             all_day = bool(getattr(r, "deadline_all_day", False))
             e = d + timedelta(minutes=r.duration_min) if (r.duration_min and not all_day) else None
             out.append(AgendaItem(d.astimezone(MSK).date(), "task", r.title or "Задача", d, e, all_day))
 
-        wdone = done_status_ids(work_status)
-        wq = (
-            sa.select(works.c.title, works.c.scheduled_at, works.c.duration_min)
-            .where(works.c.scheduled_at >= start).where(works.c.scheduled_at < end)
-            .where(works.c.status_id.notin_(wdone))
-            .where(sa.cast(works.c.id, sa.Text).notin_(linked_works))
-        )
-        wq = wq.where(owner(works.c.user_id))
-        for r in conn.execute(wq):
+        for r in work_rows:
             s = _as_utc(r.scheduled_at)
-            if s is None:
+            if s is None or str(r.id) in linked_works:
                 continue
             e = s + timedelta(minutes=r.duration_min) if r.duration_min else None
             out.append(AgendaItem(s.astimezone(MSK).date(), "work", r.title or "Работа", s, e))
