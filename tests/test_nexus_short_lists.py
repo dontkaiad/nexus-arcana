@@ -4,6 +4,7 @@ from __future__ import annotations
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from freezegun import freeze_time
 
 import nexus.handlers.finance  # noqa: F401 — first: it imports its parts
 import nexus.handlers.lists as lists
@@ -114,8 +115,8 @@ async def test_money_crosses_off_only_what_it_named_and_asks_nothing():
     with patch("core.list_manager.find_matching_items", AsyncMock(return_value=matches)), \
          patch.object(lists._repo.__class__, "mark_item_done", AsyncMock()) as done, \
          patch("nexus.handlers.finance._check_budget_limit", AsyncMock()):
-        under = await classifier.finance_post_save("expense", "🐾 Коты", "корм для кота", 500, msg, "u1")
-    assert under == ["вычеркнул из покупок: корм"]
+        under, gone = await classifier.finance_post_save("expense", "🐾 Коты", "корм для кота", 500, msg, "u1")
+    assert under == ["вычеркнул из покупок: корм"] and gone == ["1"]
     done.assert_awaited_once_with("1")
     msg.answer.assert_not_awaited()
 
@@ -128,3 +129,51 @@ async def test_a_button_of_a_removed_dialog_is_answered(data):
     await lists.on_gone_button(q)
     q.answer.assert_awaited_once()
     q.message.edit_reply_markup.assert_awaited_once()
+
+
+async def test_the_expense_card_carries_what_it_crossed_off():
+    msg = _msg()
+    with patch("core.list_manager.find_matching_items", AsyncMock(return_value=[{"id": "1", "name": "корм"}])), \
+         patch.object(lists._repo.__class__, "mark_item_done", AsyncMock()), \
+         patch("nexus.handlers.finance._check_budget_limit", AsyncMock()), \
+         patch("core.repos.finance_repo._repo.add", AsyncMock(return_value="9")), \
+         patch("nexus.handlers.tasks._get_user_tz", AsyncMock(return_value=3)):
+        card = await classifier.process_item(
+            {"type": "expense", "amount": 500, "title": "корм", "category": "🐾 Коты", "source": "💳 Карта",
+             "confidence": "high"}, "корм 500", msg, {}, user_id="u1")
+    assert card == "<b>корм</b>\n−500₽ · Коты · Карта\nвычеркнул из покупок: корм" and card.crossed == ["1"]
+
+
+async def test_put_back_returns_only_the_owners_purchase():
+    kb = lists.restore_kb(UID, ["1", "2"], "u1")
+    assert [(b.text, b.callback_data) for b in kb.inline_keyboard[0]] == [("↩️ Вернуть в покупки", "lr:1")]
+    assert lists.restore_kb(UID, [], "u1") is None
+    with patch.object(lists._repo, "reopen_item", AsyncMock()) as reopen:
+        stranger = _query("lr:1")
+        await lists.on_restore_crossed(stranger, user_id="u2")
+        reopen.assert_not_awaited()
+        assert "Не нашёл" in stranger.answer.await_args.args[0]
+        own = _query("lr:1")
+        own.message.html_text = "<b>корм</b>\nвычеркнул из покупок: корм"
+        await lists.on_restore_crossed(own, user_id="u1")
+    assert [c.args[0] for c in reopen.await_args_list] == ["1", "2"]
+    own.message.edit_text.assert_awaited_once_with("<b>корм</b>\nвернул в покупки: корм", parse_mode="HTML")
+
+
+async def test_an_unreadable_message_gets_one_line_without_the_models_answer():
+    """The branch used to read a name that was gone, and every message that was not understood fell with NameError."""
+    with patch.object(classifier, "log_error", AsyncMock()), \
+         patch.object(classifier, "_classify_last_raw", '[{"type": "ta', create=True):
+        reply = await classifier.process_item({"type": "parse_error"}, "абв", _msg(), {}, user_id="u1")
+    assert reply == "Не понял. Напиши иначе, одной короткой фразой."
+
+
+@pytest.mark.parametrize("tz,word", [(14, "сегодня"), (-11, "завтра")])
+async def test_the_expiry_day_is_counted_in_the_owners_zone(tz, word):
+    with freeze_time("2027-03-01 11:00:00"):
+        msg = _msg("дома есть крем до 02.03.2027")
+        with patch.object(lists, "_haiku_parse", AsyncMock(return_value={"items": [{"name": "крем", "expires": "2027-03-02"}]})), \
+             patch.object(lists._repo, "add", AsyncMock(return_value=[{"id": "5", "name": "крем", "category": ""}])), \
+             patch.object(lists, "get_user_tz", AsyncMock(return_value=tz)), patch.object(lists, "react", AsyncMock()):
+            await lists.handle_list_inv_add(msg, {"text": msg.text}, user_id="u1")
+    assert msg.answer.await_args.args[0].endswith(f"до {word}")

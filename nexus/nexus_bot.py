@@ -919,11 +919,16 @@ async def process_text(msg: Message, text: str, user_id: str = "", *, agent: boo
             await msg.answer(text_msg, reply_markup=kb)
             await react(msg, "🤔")
         else:
+            crossed = [i for line in lines for i in getattr(line, "crossed", [])]
+            back = {}
+            if crossed:
+                from nexus.handlers.lists import restore_kb
+                back = {"reply_markup": restore_kb(msg.from_user.id, crossed, user_id)}
             if len(lines) == 1:
-                await msg.answer(lines[0])
+                await msg.answer(lines[0], **back)
             elif len(lines) > 1:
                 body = "\n".join(f"{i+1}. {l}" for i, l in enumerate(lines))
-                await msg.answer(f"Записано {len(lines)} операций:\n\n{body}")
+                await msg.answer(f"Записано {len(lines)} операций:\n\n{body}", **back)
 
         # Финальная реакция по типу из classify (не по результату process_item)
         item_type = items[0].get("type", "unknown") if items else "unknown"
@@ -1466,12 +1471,14 @@ async def on_finance_clarify(query: CallbackQuery, user_id: str = "") -> None:
         # Раньше кнопочный выбор типа не запускал ни бюджет-чек/список покупок
         # (expense), ни подушку (income) — общая логика с прямым classify()-путём в core.classifier.finance_post_save.
         from core.classifier import finance_post_save
-        under = await finance_post_save(
+        under, gone = await finance_post_save(
             fin_type, finance_data["category"], finance_data["title"],
             finance_data["amount"], query.message, stored_uid or user_id, _tz,
         )
         if under:
-            await query.message.edit_text("\n".join([text_msg, *under]))
+            from nexus.handlers.lists import restore_kb
+            await query.message.edit_text("\n".join([text_msg, *under]),
+                                          reply_markup=restore_kb(query.from_user.id, gone, stored_uid or user_id))
 
 
 _UNKNOWN_TTL = 300  # 5 min

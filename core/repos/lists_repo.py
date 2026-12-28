@@ -126,6 +126,10 @@ class ListsRepo:
         if not ok:
             await _lm._arcana_repo.update_status(item_id, "Done")
 
+    async def reopen_item(self, item_id: str) -> None:
+        """Put a crossed-off shopping item back (Nexus list only: nothing else is crossed off by money)."""
+        await _lm._nexus_repo.update_status(item_id, "Not started")
+
     async def record_purchase(
         self,
         amount: float,

@@ -6,7 +6,7 @@ import logging
 import html
 import re
 from datetime import datetime, timezone, timedelta
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Tuple
 
 from core.record_card import plain, record_card
 from core import memory_secrets
@@ -1254,15 +1254,16 @@ async def classify(text: str, tz_offset: int = 3, user_id: str = "") -> list[dic
 
 
 async def finance_post_save(kind: str, category: str, title: str, amount: float,
-                            msg, user_id: str, tz_offset: int = 3) -> List[str]:
+                            msg, user_id: str, tz_offset: int = 3) -> Tuple[List[str], List[str]]:
     """Действия после сохранения финансовой записи — общие для прямого classify()-пути (высокая confidence) и кнопочного
     finance_clarify (nexus_bot.py:on_finance_clarify).
 
-    → строки для карточки этой записи: сообщений вдогонку нет (#693). Вопрос с кнопками о крупном доходе уходит как был.
+    → (строки для карточки этой записи, id вычеркнутых покупок для кнопки «Вернуть в покупки»): сообщений вдогонку нет (#693). Вопрос с кнопками о крупном доходе уходит как был.
     kind == "barter" считается как expense (запись и так идёт как 💸 Расход).
     """
     from core.record_card import Aside
     aside = Aside(msg)
+    gone: List[str] = []
     if kind in ("expense", "barter"):
         logger.info("finance_post_save: expense/barter category=%s — calling budget check", category)
         try:
@@ -1274,12 +1275,13 @@ async def finance_post_save(kind: str, category: str, title: str, amount: float,
         try:
             from core.list_manager import find_matching_items
             from core.repos.lists_repo import ListsRepo
-            matches = await find_matching_items(title, category, "☀️ Nexus", user_id)
+            matches = await find_matching_items(title, category, "☀️ Nexus", user_id) if user_id else []
             crossed = []
             for m in matches:
                 if re.search(rf"(?<!\w){re.escape(m['name'])}(?!\w)", title, re.IGNORECASE):
                     await ListsRepo().mark_item_done(m["id"])
                     crossed.append(m["name"])
+                    gone.append(str(m["id"]))
             if crossed:
                 aside.lines.append("вычеркнул из покупок: " + html.escape(", ".join(crossed), quote=False))
         except Exception as e:
@@ -1292,7 +1294,12 @@ async def finance_post_save(kind: str, category: str, title: str, amount: float,
             await handle_windfall_income(aside, amount, category, title, user_id)
         except Exception as e:
             logger.error("windfall income handler error: %s", e, exc_info=True)
-    return aside.lines
+    return aside.lines, gone
+
+
+class Card(str):
+    """Строка ответа, под которой нужна кнопка: какие покупки эта трата вычеркнула."""
+    crossed: List[str] = []
 
 
 async def process_item(data: Dict[str, Any], original_text: str, msg, clarify: dict, user_id: str = "") -> str:
@@ -1473,9 +1480,8 @@ async def process_item(data: Dict[str, Any], original_text: str, msg, clarify: d
         return f"unknown_clarify:{original_text}"
     
     if kind == "parse_error":
-        logged = await log_error(original_text, "parse_error", _classify_last_raw, error_code="–")
-        raw_preview = _classify_last_raw[:200] if _classify_last_raw else "—"
-        return f"❌ Не понял: <code>{raw_preview}</code>\n{notion_status}"
+        await log_error(original_text, "parse_error", _classify_last_raw, error_code="–")
+        return "Не понял. Напиши иначе, одной короткой фразой."
 
     # АРКАНА РЕДИРЕКТ
     if kind == "arcana_redirect":
@@ -1607,8 +1613,10 @@ async def process_item(data: Dict[str, Any], original_text: str, msg, clarify: d
         )
         if result:
             sign = "−" if kind == "expense" else "+"
-            under = await finance_post_save(kind, category, title, amount, msg, user_id, _fin_tz)
-            return "\n".join([record_card(title, f"{sign}{amount:,.0f}₽", plain(category), plain(source)), *under])
+            under, gone = await finance_post_save(kind, category, title, amount, msg, user_id, _fin_tz)
+            card = Card("\n".join([record_card(title, f"{sign}{amount:,.0f}₽", plain(category), plain(source)), *under]))
+            card.crossed = gone
+            return card
         
         logged = await log_error(original_text, "processing_error", _classify_last_raw,
                                  "finance_add вернул None", error_code="–")

@@ -26,6 +26,7 @@ from core.list_classifier import extract_inventory_query
 from nexus.handlers.utils import react
 from core import pending_kv
 from core.follow_up_rules import when_words
+from core.location import get_user_tz
 from core.record_card import Aside, plain, record_card, record_kb, say_in_place
 from datetime import datetime, timedelta, timezone
 from html import escape
@@ -1136,16 +1137,17 @@ async def handle_list_inv_add(msg: Message, data: dict, user_id: str = "") -> No
     one = items[0] if len(created) == 1 else {}
     expiry = one.get("expiry") or one.get("expires") or ""
     qtys = {i["name"]: i.get("quantity") or 1 for i in items}
+    until = f"до {_day(expiry, await get_user_tz(msg.from_user.id))}" if expiry else ""
     card = record_card(", ".join(_named(c["name"], qtys.get(c["name"], 1)) for c in created), "в инвентарь",
-                       cats.pop() if len(cats) == 1 else "", f"до {_day(expiry)}" if expiry else "", shown=_LIST_SHOWN)
+                       cats.pop() if len(cats) == 1 else "", until, shown=_LIST_SHOWN)
     await msg.answer(card, parse_mode="HTML",
                      reply_markup=_buttons(msg.from_user.id, [c["id"] for c in created], user_id))
 
 
-def _day(iso: str) -> str:
+def _day(iso: str, tz_offset: int) -> str:
     """Срок словами: «15 июня»; не дата — как есть."""
     try:
-        return when_words(iso[:10], datetime.now(timezone(timedelta(hours=3))).date())
+        return when_words(iso[:10], datetime.now(timezone(timedelta(hours=tz_offset))).date())
     except ValueError:
         return iso
 
@@ -1496,6 +1498,31 @@ async def _finalize_checkout(
     card = record_card(names, f"−{format_rub(sum(named_cats.values()))}₽", *(parts if len(parts) > 1 else
                        [plain(c) for c in named_cats]), plain(source))
     await say_in_place(msg, await _with_limits(card, msg, finance_cats, user_page_id), in_place=ask_id)
+
+
+def restore_kb(uid: int, ids: list, user_id: str) -> Optional[InlineKeyboardMarkup]:
+    """«↩️ Вернуть в покупки» под тратой, которая вычеркнула пункты сама."""
+    if not ids:
+        return None
+    key = str(ids[0])
+    pending_kv.save(uid, f"list_crossed:{key}", {"ids": [str(i) for i in ids], "user_id": user_id}, ttl=_UNDO_TTL)
+    return InlineKeyboardMarkup(inline_keyboard=[[
+        InlineKeyboardButton(text="↩️ Вернуть в покупки", callback_data=f"lr:{key}")]])
+
+
+@router.callback_query(lambda c: c.data and c.data.startswith("lr:"))
+async def on_restore_crossed(query: CallbackQuery, user_id: str = "") -> None:
+    key = query.data.split(":", 1)[1]
+    saved = pending_kv.get(query.from_user.id, f"list_crossed:{key}", ttl=_UNDO_TTL)
+    if not saved or not user_id or saved.get("user_id") != user_id:
+        await query.answer("Не нашёл эту запись. Открой /list.", show_alert=True)
+        return
+    for item_id in saved["ids"]:
+        await _repo.reopen_item(item_id)
+    pending_kv.delete(query.from_user.id, f"list_crossed:{key}")
+    await query.answer("Вернул в покупки.")
+    text = (query.message.html_text or "").replace("вычеркнул из покупок:", "вернул в покупки:")
+    await query.message.edit_text(text, parse_mode="HTML")
 
 
 # Кнопки убранных диалогов на старых сообщениях: ответить, а не молчать

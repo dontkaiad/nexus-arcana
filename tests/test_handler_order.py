@@ -173,6 +173,7 @@ EXPECTED = """
 1 callback_query on_checkout
 1 callback_query on_subtask_pick
 1 callback_query on_subtask_cancel
+1 callback_query on_restore_crossed
 1 callback_query on_gone_button
 1 callback_query on_record_button
 1 callback_query on_list_to_buy
