@@ -246,6 +246,25 @@ async def find_task_by_name(
 
 # ── CRUD ──────────────────────────────────────────────────────────────────────
 
+def arcana_item_fields(item: dict, list_type: str) -> dict:
+    """The columns of a practice item from a parsed one: one rule for every way it is added."""
+    category = categories.checked(item.get("category", "💳 Прочее"), categories.LISTS)
+    if list_type == "📋 Чеклист" and not item.get("category"):
+        category = ""
+    remind_days = item.get("remind_days")
+    if list_type == "📦 Инвентарь" and not remind_days:
+        remind_days = REMIND_DEFAULTS.get(category)
+    qty = item.get("qty") if item.get("qty") is not None else item.get("quantity")
+    expiry = item.get("expiry") or item.get("expires")
+    return {
+        "name": item.get("name", "").strip(), "list_type": list_type, "category": category,
+        "quantity": float(qty) if qty is not None else None, "note": item.get("note") or "",
+        "group_name": item.get("group") or "", "is_recurring": bool(item.get("recurring")),
+        "remind_days": int(remind_days) if remind_days else None,
+        "expires_at": str(expiry)[:10] if expiry else None, "works_id": item.get("work_rel") or "",
+    }
+
+
 async def add_items(
     items: list,
     list_type: str,
@@ -307,19 +326,7 @@ async def add_items(
                     user_id=user_page_id or "",
                 )
             else:
-                new_item = await _arcana_repo.add_item(
-                    name=name,
-                    list_type=list_type,
-                    category=category,
-                    quantity=float(qty_val) if qty_val is not None else None,
-                    note=note or "",
-                    group_name=item.get("group") or "",
-                    is_recurring=bool(item.get("recurring")),
-                    remind_days=int(remind_days) if remind_days else None,
-                    expires_at=str(expiry_val)[:10] if expiry_val else None,
-                    works_id=item.get("work_rel") or "",
-                    user_id=user_page_id or "",
-                )
+                new_item = await _arcana_repo.add_item(**arcana_item_fields(item, list_type), user_id=user_page_id or "")
 
             if new_item:
                 created.append({

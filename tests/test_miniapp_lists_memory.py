@@ -451,16 +451,10 @@ def test_check_items_group_param_matches_despite_whitespace_drift(client):
 # ── POST /api/lists create/done/delete ───────────────────────────────────────
 
 def test_list_create_inv_arcana_uses_arcana_bot_label(client):
-    """POST /api/lists с bot=arcana → _arcana_inv_repo.add_item с правильными аргументами."""
-    from core.repos.pg_nexus_lists_repo import InventoryItem
-    fake_item = InventoryItem(
-        id="list-arc", name="соль", list_type="инвентарь", status="not_started",
-        category="🕯️ Расходники",
-    )
-    with patch("miniapp.backend.routes.writes._arcana_inv_repo") as mock_inv, \
+    """POST /api/lists с bot=arcana → действие практики с правильными аргументами."""
+    with patch("arcana.deeds.supplies._repo.record", AsyncMock(return_value=[("list-arc", 1)])) as record, \
          patch("miniapp.backend.routes.writes.get_user_id",
                AsyncMock(return_value=FAKE_USER_ID)):
-        mock_inv.add_item = AsyncMock(return_value=fake_item)
         r = client.post("/api/lists", json={
             "type": "inv",
             "name": "соль",
@@ -470,7 +464,7 @@ def test_list_create_inv_arcana_uses_arcana_bot_label(client):
         })
     assert r.status_code == 200
     assert r.json()["id"] == "list-arc"
-    kwargs = mock_inv.add_item.await_args.kwargs
+    kwargs = record.await_args.args[1][0]
     assert kwargs["list_type"] == "📦 Инвентарь"
     assert kwargs["category"] == "🕯️ Расходники"
 

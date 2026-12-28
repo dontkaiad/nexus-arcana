@@ -140,8 +140,7 @@ def test_depleted_endpoint_archives_and_optionally_adds_to_buy(client):
     with patch("miniapp.backend.routes.arcana_inventory.get_user_id",
                AsyncMock(return_value=FAKE_USER_ID)), \
          patch("miniapp.backend.routes.arcana_inventory._arcana_inv_repo", mock_repo), \
-         patch("core.list_manager.add_items",
-               AsyncMock(return_value=[{"id": "buy-1", "name": "соль"}])):
+         patch("arcana.deeds.supplies._repo.record", AsyncMock(return_value=[("buy-1", 1)])):
         r = client.post(
             "/api/arcana/inventory/2/depleted",
             json={"add_to_buy": True},
