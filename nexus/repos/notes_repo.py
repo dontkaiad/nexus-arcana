@@ -31,8 +31,11 @@ class NotesRepo:
     async def find_for_edit(self, hint: str, user_id: str = "") -> Optional[Note]:
         return await self._pg.find_for_edit(hint, user_id)
 
-    async def update_tags(self, note_id: str, tags: List[str], user_id: str) -> None:
-        await self._pg.update_tags(note_id, tags, user_id)
+    async def update_tags(self, note_id: str, tags: List[str], user_id: str, *, hers: bool = True) -> None:
+        await self._pg.update_tags(note_id, tags, user_id, hers=hers)
+
+    async def tags_by_use(self, user_id: str) -> List[Tuple[int, str]]:
+        return await self._pg.tags_by_use(user_id)
 
     async def get_own(self, note_id: str, user_id: str) -> Optional[Note]:
         return await self._pg.get_own(note_id, user_id)

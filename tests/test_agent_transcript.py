@@ -39,6 +39,7 @@ from core.db import get_engine
 from core.repos import pg_people_repo
 from nexus.agent import job, live
 from nexus.handlers import agent_ui, inbox
+from nexus.repos import pg_notes_repo
 from tests.test_agent_brain import use
 
 KEPT = Path(__file__).parent / "agent_transcript"
@@ -133,6 +134,36 @@ def _fix_ids(number: int) -> None:
                                       "AND max_value > 1000000000")).fetchall():
             start = number * 1_000_000 + (zlib.crc32(name.encode()) % 997) * 1000 + 1
             c.execute(text("SELECT setval(CAST(:s AS regclass), :v, false)"), {"s": f'public."{name}"', "v": start})
+
+
+# ── her tags ─────────────────────────────────────────────────────────────────
+
+def _fresh_tag_cache(monkeypatch) -> None:
+    for name, value in (("_lookups_loaded", False), ("_tag_id", {}), ("_tag_code", {})):
+        monkeypatch.setattr(pg_notes_repo, name, value)
+
+
+@pytest.fixture
+def own_tags(monkeypatch):
+    """The dictionary of tags is one for every test and goes into requests and under the buttons: a scenario has a
+    dictionary of its own, and the one that was there comes back."""
+    tables = ("note_tags", "note_tag_map")
+    with get_engine().begin() as c:
+        kept = {t: [r[0] for r in c.execute(text(f"SELECT to_jsonb(x)::text FROM {t} x"))] for t in tables}
+        for table in reversed(tables):
+            c.execute(text(f"DELETE FROM {table}"))
+        for number, code in enumerate(NOTE_TAGS, 1):
+            c.execute(text("INSERT INTO note_tags (id, code) VALUES (:i, :c)"), {"i": number, "c": code})
+        c.execute(text("SELECT setval(pg_get_serial_sequence('note_tags', 'id'), 100)"))
+    _fresh_tag_cache(monkeypatch)
+    yield
+    with get_engine().begin() as c:
+        for table in reversed(tables):
+            c.execute(text(f"DELETE FROM {table}"))
+        for table in tables:
+            for row in kept[table]:
+                c.execute(text(f"INSERT INTO {table} SELECT * FROM jsonb_populate_record(NULL::{table}, CAST(:r AS jsonb))"),
+                          {"r": row})
 
 
 # ── what differs from run to run and is not behaviour ────────────────────────
@@ -297,8 +328,9 @@ class World:
         await done()
 
     async def press(self, label_or_data, *replies):
-        data = next((b.callback_data for row in self.keyboard.inline_keyboard for b in row if b.text == label_or_data),
-                    label_or_data)
+        labels = {b.text: b.callback_data for row in self.keyboard.inline_keyboard for b in row}
+        assert label_or_data in labels, f"no button «{label_or_data}» under the last reply, there are: {', '.join(labels)}"
+        data = labels[label_or_data]
         done = await self._step(f"press: {label_or_data}", *replies)
         shown = _message(self.bot, "под кнопкой").model_copy(update={"reply_markup": self.keyboard}).as_(self.bot)
         call = CallbackQuery(id="1", from_user=User(id=TG, is_bot=False, first_name="x"), chat_instance="c",
@@ -319,6 +351,8 @@ def _category(*names):
 
 
 TASK_CATEGORY = "💳 Прочее"
+TAGS = '{"selected": [], "new": []}'          # the small call for the tags of a note
+NOTE_TAGS = ["💡 Идея", "🧠 Мысль", "аркана", "ателье"]
 
 
 async def writes(w):
@@ -328,7 +362,7 @@ async def writes(w):
                  use("add_to_list", "t2", list="buy", items=[{"name": "свечи"}, {"name": "спички"}]),
                  use("add_note", "t3", text="Окно у Тучки", to="notes"),
                  use("remember", "t4", about="я", fact="Тучка не ест курицу")],
-                _category("свечи", "спички"), TASK_CATEGORY)
+                _category("свечи", "спички"), TASK_CATEGORY, TAGS)
     await w.press("↩️ Вернуть")
 
 
@@ -339,12 +373,12 @@ async def looks_then_answer(w):
 
 async def question_answered_by_button(w):
     await w.say("окно у Тучки", [use("ask", question="Это дело или мысль?", options=["Дело", "Мысль"])])
-    await w.press("Мысль", [use("add_note", text="Окно", to="notes")])
+    await w.press("Мысль", [use("add_note", text="Окно", to="notes")], TAGS)
 
 
 async def question_answered_in_words(w):
     await w.say("окно", [use("ask", question="Что это?", options=["Дело", "Мысль"])])
-    await w.say("просто запиши", [use("add_note", text="Окно", to="notes")], reply_to=w.bot.last_id)
+    await w.say("просто запиши", [use("add_note", text="Окно", to="notes")], TAGS, reply_to=w.bot.last_id)
 
 
 async def old_path_the_model_leaves_it(w):
@@ -370,7 +404,7 @@ async def old_path_did_not_understand(w):
         w.screens.append(["instead_of_question", await live.instead_of_question(msg)])
 
     w.monkeypatch.setattr(live, "_old_path", asks)
-    await w.say("ночник приложение для полки у Тучки", [use("add_note", text="Ночник для полки", to="notes")])
+    await w.say("ночник приложение для полки у Тучки", [use("add_note", text="Ночник для полки", to="notes")], TAGS)
 
 
 async def small_talk(w):
@@ -381,8 +415,8 @@ async def small_talk(w):
 async def no_model_then_sorted(w):
     """The words wait; the next thought finds the model back and «Разобрать» is offered and pressed."""
     await w.say("окно у Тучки", 529, 529, 529)          # the client tries three times
-    await w.say("полка у Пончика", [use("add_note", text="Полка", to="notes")])
-    await w.press("Разобрать 1 мысль", [use("add_note", text="Окно", to="notes")])
+    await w.say("полка у Пончика", [use("add_note", text="Полка", to="notes")], TAGS)
+    await w.press("Разобрать 1 мысль", [use("add_note", text="Окно", to="notes")], TAGS)
 
 
 async def a_write_fails_after_a_write(w):
@@ -392,7 +426,7 @@ async def a_write_fails_after_a_write(w):
     w.monkeypatch.setattr("nexus.agent.act.mcp_lists.add_shopping", refuses)
     await w.say("мысль про окно и купить свечи",
                 [use("add_note", text="Окно", to="notes"), use("add_to_list", "t2", list="buy", items=[{"name": "свечи"}])],
-                _category("свечи"))
+                _category("свечи"), TAGS)
 
 
 async def left_to_old_after_a_write(w):
@@ -403,9 +437,9 @@ async def left_to_old_after_a_write(w):
 
 
 async def not_there(w):
-    await w.say("свечи", [use("add_note", text="свечи", to="notes")])
+    await w.say("свечи", [use("add_note", text="свечи", to="notes")], TAGS)
     await w.press("✏️ Изменить")
-    await w.press("Не туда")
+    await w.press("📂 Переложить")
     await w.press("Купить", _category("свечи"))
 
 
@@ -415,7 +449,7 @@ async def a_closed_page(w):
         return Preview(url=url, key=link_key(url), site="shop.example", reason="closed")
 
     w.monkeypatch.setattr("core.link_preview.preview", closed)
-    await w.say("https://shop.example/thing")
+    await w.say("https://shop.example/thing", TAGS)
     await w.press("Купить")
     await w.say("https://shop.example/thing")
 
@@ -488,7 +522,7 @@ SCENARIOS = (writes, looks_then_answer, question_answered_by_button, question_an
 
 
 @pytest.fixture
-def world(monkeypatch, request):
+def world(monkeypatch, request, own_tags):
     number = SCENARIOS.index(request.node.callspec.params["scenario"]) + 1
     _delete_own_rows()
     _fix_ids(number)

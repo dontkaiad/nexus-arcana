@@ -399,7 +399,8 @@
    ],
    "replies": [
     {
-     "method": "AnswerCallbackQuery"
+     "method": "AnswerCallbackQuery",
+     "text": ""
     },
     {
      "method": "EditMessageReplyMarkup",

@@ -136,6 +136,18 @@
      "thinking": {
       "type": "disabled"
      }
+    },
+    {
+     "max_tokens": 100,
+     "messages": [
+      {
+       "role": "user",
+       "content": "Заметка: Полка\nСуществующие теги: ['💡 Идея', '🧠 Мысль', 'аркана', 'ателье']"
+      }
+     ],
+     "model": "claude-haiku-4-5-20251001",
+     "system": "shared/system-fbb2501cdf.json",
+     "temperature": 0
     }
    ],
    "rows": [
@@ -233,6 +245,30 @@
      }
     },
     {
+     "table": "llm_call_log",
+     "added": {
+      "id": "<id>",
+      "ok": true,
+      "ts": "<database time>",
+      "label": "parse:nexus.note_tags.pick_tags",
+      "model": "claude-haiku-4-5-20251001",
+      "thinking": "off",
+      "cache_ttl": null,
+      "in_tokens": 1000,
+      "latency_ms": "<ms>",
+      "out_tokens": 50,
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0
+     }
+    },
+    {
+     "table": "note_tag_map",
+     "added": {
+      "tag_id": 2,
+      "note_id": 10176001
+     }
+    },
+    {
      "table": "notes",
      "added": {
       "id": 10176001,
@@ -250,7 +286,7 @@
    "replies": [
     {
      "method": "SendMessage",
-     "text": "<b>Полка</b>\nзаметка",
+     "text": "<b>Полка</b>\nзаметка: Мысль",
      "parse_mode": "HTML",
      "buttons": [
       [
@@ -306,6 +342,18 @@
      "thinking": {
       "type": "disabled"
      }
+    },
+    {
+     "max_tokens": 100,
+     "messages": [
+      {
+       "role": "user",
+       "content": "Заметка: Окно\nСуществующие теги: ['💡 Идея', '🧠 Мысль', 'аркана', 'ателье']"
+      }
+     ],
+     "model": "claude-haiku-4-5-20251001",
+     "system": "shared/system-fbb2501cdf.json",
+     "temperature": 0
     }
    ],
    "rows": [
@@ -379,6 +427,30 @@
      }
     },
     {
+     "table": "llm_call_log",
+     "added": {
+      "id": "<id>",
+      "ok": true,
+      "ts": "<database time>",
+      "label": "parse:nexus.note_tags.pick_tags",
+      "model": "claude-haiku-4-5-20251001",
+      "thinking": "off",
+      "cache_ttl": null,
+      "in_tokens": 1000,
+      "latency_ms": "<ms>",
+      "out_tokens": 50,
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0
+     }
+    },
+    {
+     "table": "note_tag_map",
+     "added": {
+      "tag_id": 2,
+      "note_id": 10176002
+     }
+    },
+    {
      "table": "notes",
      "added": {
       "id": 10176002,
@@ -395,7 +467,8 @@
    ],
    "replies": [
     {
-     "method": "AnswerCallbackQuery"
+     "method": "AnswerCallbackQuery",
+     "text": ""
     },
     {
      "method": "EditMessageReplyMarkup",
@@ -403,7 +476,7 @@
     },
     {
      "method": "SendMessage",
-     "text": "<b>Окно</b>\nзаметка",
+     "text": "<b>Окно</b>\nзаметка: Мысль",
      "parse_mode": "HTML",
      "buttons": [
       [

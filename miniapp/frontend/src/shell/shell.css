@@ -324,6 +324,12 @@ html:has(.app-shell-root), html:has(.app-shell-root) body { overscroll-behavior-
 .inline-tab { min-width: 0; }
 .card.list .note { padding: 9px 0; }
 .card.list .note + .note { border-top: 1px solid var(--line); }
+.card.list .note > .grow { display: block; width: 100%; text-align: left; }
+.card.list .note .pick { padding: 10px 0 4px; }
+.app-shell .note .chip[aria-pressed=true]:disabled { opacity: 1; }
+.card.list .note .pick form { margin-top: 8px; }
+.app-shell .card.list .note .pick input { box-sizing: border-box; width: 100%; max-width: 280px; min-height: 44px; margin: 0; padding: 0 14px; border: 0; border-radius: 14px; outline: 0; background: rgba(var(--g), .5); color: var(--ink); font: inherit; font-size: 16px; }
+.app-shell .card.list .note .pick input:focus { box-shadow: inset 0 0 0 2px var(--acc); }
 .card.list .note b { display: block; font-weight: 500; font-size: 18px; overflow-wrap: anywhere; }
 .line-error { justify-self: start; padding: 8px 14px; border-radius: 14px; background: rgba(60,10,10,.86); color: #fff; font-weight: 600; font-size: 15px; }
 
@@ -492,6 +498,7 @@ html:has(.app-shell-root), html:has(.app-shell-root) body { overscroll-behavior-
   .desk .acts > button, .desk .acts > div[role=button] { width: auto !important; min-width: 220px; }
   .desk .section-body .card.list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 24px; }
   .desk .section-body .card.list > p { grid-column: 1 / -1; }
+  .desk .section-body .card.list .note:nth-child(2) { border-top: 0; }
 
   /* no sheets from the bottom on the computer */
   .sheet-wrap { align-items: center !important; background: rgba(4,34,38,.45) !important; }
@@ -528,7 +535,7 @@ html:has(.app-shell-root), html:has(.app-shell-root) body { overscroll-behavior-
 /* lists (#491): chips, one card of rows, the opened thing beside it on the computer */
 .itemlist { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; align-content: start; }
 .itemlist .chips { display: flex; flex-wrap: wrap; gap: 8px; }
-.app-shell .itemlist .chip[aria-pressed=true] { background: var(--acc); color: var(--on); box-shadow: none; }
+.app-shell .itemlist .chip[aria-pressed=true], .app-shell .note .chip[aria-pressed=true] { background: var(--acc); color: var(--on); box-shadow: none; }
 .app-shell .itemlist .chip.more { margin-top: 6px; }
 .itemlist .ck { margin: 0 2px 0 -8px; }
 .itemlist .empty { margin: 0; }

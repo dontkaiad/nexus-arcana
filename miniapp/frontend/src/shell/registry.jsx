@@ -35,6 +35,7 @@ export const SECTIONS = {
     { key: 'notes', label: 'Заметки', icon: 'note', hint: counted('заметка', 'заметки', 'заметок', 'и идеи'), render: () => <Notes /> },
     { key: 'tasks', label: 'Все дела', icon: 'chk', hint: counted('открытое', 'открытых', 'открытых', 'с подзадачами'),
       render: (c) => <Week wide={c.wide} titleSlot={c.titleSlot} onToggle={c.toggle} onOpen={c.openItem} aside={[
+        { name: 'Чеклисты', render: () => <NxLists s={c.s} initialTab="check" /> },
         { name: 'Закрытые', render: () => <ClosedTasks s={c.s} openTask={c.openTask} /> },
         { name: 'Календарь на айфоне', render: () => <CalendarLink s={c.s} /> }]} /> },
     { key: 'cats', app: true, label: 'Коты', icon: 'cat', hint: counted('дело сегодня', 'дела сегодня', 'дел сегодня', 'уход и здоровье'),

@@ -122,7 +122,9 @@ export async function mockApi(page, data = makeData(), rules = {}, { twins = fal
     if (path === '/api/people') return json({ total: 3, people: people.map(([name, about], i) => ({ id: i + 1, name, label: `${name} — ${about}`, aliases: [], accounts: [], status: 'confirmed', counts: { confirmed: 2 } })) })
     if (path === '/api/people/alias-disputes') return json({ total: 0, people: [] })
     // `data.broken` hands a section a shape it cannot draw: its screen throws, as a bug would
-    if (path === '/api/notes') return json({ notes: data.broken ? null : [{ id: '1', title: 'Плейлист для вечерней работы', tags: ['идеи'], date: '2026-12-20' }] })
+    data.notes ||= [{ id: '1', title: 'Плейлист для вечерней работы', tags: ['💡 Идея'], date: '2026-12-20' }, { id: '2', title: 'Лампа в коридор', tags: [], date: '2026-12-19' }]
+    if (path === '/api/notes') return json({ notes: data.broken ? null : data.notes, tags: ['💡 Идея', '🏠 Дом', '🧠 Мысль'] })
+    if (/^\/api\/notes\/\d+\/tags$/.test(path)) { data.notes.find((n) => n.id === path.split('/')[3]).tags = body.tags; return json({ ok: true, tags: body.tags }) }
     if (path === '/api/tasks' && method === 'GET') return json({ tasks: ['Поменять воду', 'Собрать статью', 'Купить лампочку', 'Полить цветы', 'Позвонить в сервис'].map((title, i) => ({ id: String(i + 1), title, cat: '🏠 Быт', prio: '🟡', deadline: '2026-12-23', status: 'active' })) })
     if (path === '/api/finance' && method === 'GET') return json({ total: 300, budget: { day: 1000, spent: 300, left: 700, pct: 30 }, items: [{ id: '1', desc: 'Проезд', cat: '🚇 Транспорт', amt: 100 }, { id: '2', desc: 'Обед', cat: '🍜 Кафе', amt: 200 }] })
     if (path === '/api/assistants/writes') {

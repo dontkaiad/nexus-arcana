@@ -188,3 +188,23 @@ test('a purchase with a price without the network makes one expense', async ({ p
   expect(data.spent).toEqual([{ id: '71', amount: 900 }])
   expect(api.errors).toEqual([])
 })
+
+test('the tags of a note are changed in place, a new one is written', async ({ page }) => {
+  const api = await mockApi(page, makeData())
+  await page.goto('/nexus?tab=brain')
+  await expect(page.locator('.plan, .tile').first()).toBeVisible()
+  if (test.info().project.name === 'phone' && await page.locator('.tile').count() === 0) await page.locator('.app-nav').getByText('Мозг').click()
+  await page.locator(test.info().project.name === 'phone' ? '.tile' : '.rail button', { hasText: 'Заметки' }).click()
+  const note = page.locator('.note', { hasText: 'Плейлист' })
+  await note.locator('.grow').click()
+  await expect(note.getByRole('button', { name: '💡 Идея', exact: true })).toBeDisabled()          // the last one stays
+  await note.getByRole('button', { name: '🏠 Дом' }).click()
+  await note.getByRole('button', { name: '💡 Идея', exact: true }).click()
+  await expect(note.locator('small')).toContainText('🏠 Дом, 2026-12-20')
+  await note.getByLabel('Новый тег').fill('Музыка')
+  await page.keyboard.press('Enter')
+  await expect(note.locator('small')).toContainText('🏠 Дом, Музыка')
+  await expect(note.getByLabel('Новый тег')).toHaveValue('')
+  expect(api.calls.map((c) => c.body?.tags).filter(Boolean)).toEqual([['💡 Идея', '🏠 Дом'], ['🏠 Дом'], ['🏠 Дом', 'Музыка']])
+  await page.screenshot({ path: `test-results/note-tags-${test.info().project.name}.png` })
+})

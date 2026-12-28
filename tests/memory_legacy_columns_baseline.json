@@ -236,7 +236,7 @@
  },
  "core/repos/pg_client_moves_repo.py": {
   "category": 1,
-  "is_archived": 5,
+  "is_archived": 4,
   "is_current": 1,
   "person_id": 10,
   "review_status": 1,
@@ -560,7 +560,7 @@
   "is_archived": 1
  },
  "nexus/repos/pg_notes_repo.py": {
-  "is_archived": 18
+  "is_archived": 19
  },
  "scripts/assign_memory_subjects.py": {
   "category": 12,
