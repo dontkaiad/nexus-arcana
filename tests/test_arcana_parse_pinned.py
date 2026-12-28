@@ -191,3 +191,17 @@ async def test_nothing_changed_in_what_is_written_and_said():
     got = await current()
     for case in EXPECTED:
         assert got[case] == EXPECTED[case], case
+
+
+@pytest.mark.asyncio
+async def test_the_preview_shows_the_card_and_writes_nothing():
+    from core.arcana_gate import rituals as ritual_door, sessions as reading_door
+    with patch.object(sessions.sessions_gate, "save", AsyncMock()) as save, \
+         patch.object(reading_door.draft.__globals__["_clients"], "find_by_id", AsyncMock(return_value=object())):
+        drafted, shown = await reading_door.preview(OWNER, READING_WAITE, client_id="7", client_name="Тестана")
+    assert drafted.outcome == reading_door.SAVED and drafted.fields["deck"] == "Уэйт" and drafted.fields["amount"] == 500.0
+    assert shown.splitlines()[:3] == ["<b>что с проектом</b>", "🃏 Уэйт", "👤 Тестана"]
+    with patch.object(ritual_door.draft.__globals__["_clients"], "find_by_id", AsyncMock(return_value=None)):
+        refused, shown = await ritual_door.preview(OWNER, RITUAL, client_id="99", client_name="Тестана", day="2026-12-28")
+    assert refused.outcome == ritual_door.NO_CLIENT and shown == ""
+    save.assert_not_awaited()
