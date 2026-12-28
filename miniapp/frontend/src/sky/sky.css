@@ -9,6 +9,8 @@
   border-radius: 50%; touch-action: none; transform: translate(-50%, -50%); cursor: grab;
 }
 .sky-orb:active { cursor: grabbing; }
+/* on the phone an opened section reaches up under the sun: a press there is for the section, not for the other bot */
+@media (max-width: 1099px) { body:has(.section-body) .sky-orb { pointer-events: none; } }
 .sky-orb:focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
 
 /* a full-screen window stands over the same sky; the screen under it is put away */
