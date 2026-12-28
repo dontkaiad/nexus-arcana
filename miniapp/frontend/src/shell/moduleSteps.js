@@ -24,4 +24,12 @@ export function partRows(items) {
   }).filter((row) => row.items.length)
 }
 
+const SHORT = { morning: 'утро', day: 'день', evening: 'вечер', any: 'график' }
+// what of the day's steps still hangs: how many in all, and by the parts of the day in words
+export function stepsLeft(items) {
+  const parts = PARTS.map((part) => [part, items.filter((i) => i.kind === 'steps' && (i.part || 'any') === part)
+    .flatMap((i) => i.steps).filter((s) => !s.done && !s.situational).length]).filter(([, n]) => n)
+  return { total: parts.reduce((sum, [, n]) => sum + n, 0), said: parts.map(([part, n]) => `${SHORT[part]}\u00a0${n}`).join(', ') }
+}
+
 export const timeAt = (iso, offset) => new Date(Date.parse(iso) + offset * 3600000).toISOString().slice(11, 16)

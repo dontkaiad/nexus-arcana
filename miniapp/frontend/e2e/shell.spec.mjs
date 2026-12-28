@@ -607,3 +607,18 @@ test('«Ещё» has the rest and no second set of buttons: the name, the length
   await expect.poll(() => posted(api, '/api/tasks/3/cancel').length).toBe(1)
   await expect(card(page)).toHaveCount(0)
 })
+
+test('two fingers sideways on a trackpad change Nexus and Arcana', async ({ page }) => {
+  test.skip(phone(), 'a trackpad')
+  await open(page)
+  await page.mouse.move(700, 420)
+  const swipe = async (dx) => { for (let i = 0; i < 8; i++) await page.mouse.wheel(dx, 0) }
+  await swipe(-40)
+  await page.waitForTimeout(400)
+  await expect(page).toHaveURL(/\/nexus$/)
+  await swipe(40)
+  await expect(page).toHaveURL(/\/arcana$/)
+  await page.waitForTimeout(1500)
+  await swipe(-40)
+  await expect(page).toHaveURL(/\/nexus$/)
+})

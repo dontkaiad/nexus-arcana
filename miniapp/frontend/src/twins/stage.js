@@ -184,7 +184,12 @@ export function createStage(canvases, { night, onReady, onLand, onLeave, onSleep
         } else twins.arcana.body.state.flying = null
         return { s: unit(way.sun), m: unit(way.moon), held: true }
       }
-      if (travelling) { land(); t = twins[current] }       // whoever caught it holds it from this very frame
+      // whoever caught it holds it from this very frame; «back» of the browser changes the side at once, with no flight at all
+      if (travelling || current !== (p > .5 ? 'arcana' : 'nexus')) {
+        if (!travelling) onGone?.(current)
+        land()
+        t = twins[current]
+      }
       if (!t?.ready || !t.at) return o
       const g = ease(t.grip)
       if (!g) return o

@@ -9,13 +9,13 @@ export const Icon = ({ name }) => (
     strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={ICONS[name]} /></svg>
 )
 
-export function Brain({ failed, night, sections, counts, items, labels, onFocus, onOpen }) {
+export function Brain({ failed, night, sections, counts, notes = {}, items, labels, onFocus, onOpen }) {
   const [q, setQ] = useState('')
   const hits = useMemo(() => findItems(items, q), [items, q])
   const tile = (x) => (
     <button key={x.key} type="button" className="glass tile" onClick={() => onOpen(x.key)}>
       <Icon name={x.icon} />
-      <span><b>{x.label}</b><small>{x.hint(counts[x.key])}</small></span>
+      <span><b>{x.label}</b><small>{notes[x.key] || x.hint(counts[x.key])}</small></span>
     </button>
   )
   const apps = sections.filter((x) => x.app)
@@ -45,10 +45,10 @@ export function Brain({ failed, night, sections, counts, items, labels, onFocus,
   )
 }
 
-export function Rail({ night, sections, counts, current, onHome, onOpen }) {
+export function Rail({ night, sections, counts, notes = {}, current, onHome, onOpen }) {
   const button = (x) => (
     <button key={x.key} type="button" aria-current={current === x.key} onClick={() => onOpen(x.key)}>
-      <Icon name={x.icon} /><span>{x.label}</span><small>{counts[x.key] || ''}</small>
+      <Icon name={x.icon} /><span>{x.label}{notes[x.key] && <em>{notes[x.key]}</em>}</span><small>{counts[x.key] || ''}</small>
     </button>
   )
   const apps = sections.filter((x) => x.app)

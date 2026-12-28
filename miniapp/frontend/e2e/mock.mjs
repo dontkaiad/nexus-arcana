@@ -35,7 +35,7 @@ export function makeData() {
         card('e', 'Осталось 2 белые свечи, нужны завтра', 'Кладовая', 'Купить', 'Есть замена', { section: 'ainv' }),
       ],
     },
-    counts: { nexus: { mem: 312, ppl: 14, shop: 4, cats: 2 }, arcana: { cli: 9, spr: 3, rit: 1, gri: 42, anote: 5 } },
+    counts: { nexus: { mem: 312, ppl: 14, inv: 86, shop: 4, notes: 23, tasks: 17, cats: 2 }, arcana: { cli: 9, spr: 3, rit: 1, gri: 42, ainv: 31, anote: 5 } },
     index: {
       nexus: [
         ['mem', 'Не любит кориандр'], ['mem', 'Отвечать списком'], ['inv', 'Паяльник', 'коробка на шкафу'], ['inv', 'Кабель USB-C, 3 шт.', 'верхний ящик стола'],

@@ -26,6 +26,9 @@ import { AdhdSheet } from "./sheets/Profile.jsx";
 import { FAB_TITLE, QuickForm } from "./sheets/QuickForm.jsx";
 import { Header } from "./shell/Header.jsx";
 import { DayGrid, Loose, useDayDrag } from "./shell/DayGrid.jsx";
+import { stepsLeft, withPending } from "./shell/moduleSteps.js";
+import { outboxList } from "./outbox.js";
+import { createSwipe, scrollsSideways } from "./shell/sides.js";
 import { dropAt, moveBody, nowOn, place } from "./shell/dayGrid.js";
 import { MoonCard } from "./shell/MoonCard.jsx";
 import { StreakCard } from "./shell/StreakCard.jsx";
@@ -109,6 +112,18 @@ function AppShell() {
     landing.current = null;
   }, [go]);
 
+  // two fingers sideways on a trackpad: to the other side, with the whole flight
+  useEffect(() => {
+    const swipe = createSwipe();
+    const onWheel = (e) => {
+      if (e.ctrlKey || scrollsSideways(e.target)) return;
+      const to = swipe({ dx: e.deltaX, dy: e.deltaY, at: performance.now(), night: isN });
+      if (to !== null) skyRef.current?.goTo(to);
+    };
+    window.addEventListener("wheel", onWheel, { passive: true });
+    return () => window.removeEventListener("wheel", onWheel);
+  }, [isN]);
+
   // «Назад» through a change of mode: no animation, as the browser does it
   useEffect(() => {
     const onPop = () => {
@@ -133,7 +148,13 @@ function AppShell() {
   // the city may be changed in the bot while the tab stays open; `tip=0`, so no model is asked
   const { data: weather } = useData(WEATHER);
   useKeptFresh(WEATHER, 10 * 60 * 1000);
-  const counts = { ...numbers?.counts, day: (day?.plan || []).filter((x) => !x.done).length };
+  // what still hangs in a module today, by the parts of the day: the menu says it, a tick changes it at once
+  const { data: steps } = useData(isN ? null : "/api/today/modules");
+  useKeptFresh(isN ? null : "/api/today/modules", 5 * 60 * 1000);
+  const care = (steps?.modules || []).find((m) => m.module === "atelier");
+  const left = care ? stepsLeft(withPending(care.items, "atelier", steps.day, outboxList())) : null;
+  const notes = left?.said ? { at: left.said } : {};
+  const counts = { ...numbers?.counts, at: left?.total, day: (day?.plan || []).filter((x) => !x.done).length };
   const reload = useCallback(() => { load(dayPath); load(sectionsPath); }, [dayPath, sectionsPath]);
   // what was changed inside a section shows on return
   useEffect(() => { if (!section && !open) reload(); }, [section, open, reload]);
@@ -375,7 +396,7 @@ function AppShell() {
   if (wide) {
     screen = (
       <div className="desk">
-        <Rail night={isN} sections={sections} counts={counts} current={section} onHome={home} onOpen={openSection} />
+        <Rail night={isN} sections={sections} counts={counts} notes={notes} current={section} onHome={home} onOpen={openSection} />
         <div className="topline">
           <Line night={isN} items={index?.items} labels={LABELS} kinds={kinds} busy={writing} error={writeError}
             onFocus={() => { setWantIndex(true); moment("add"); }} onWrite={write}
@@ -418,7 +439,7 @@ function AppShell() {
     );
   } else if (tab === "brain") {
     screen = (
-      <Brain failed={indexError && !index ? () => load(indexPath) : null} night={isN} sections={sections} counts={counts} items={index?.items} labels={LABELS}
+      <Brain failed={indexError && !index ? () => load(indexPath) : null} night={isN} sections={sections} counts={counts} notes={notes} items={index?.items} labels={LABELS}
         onFocus={() => setWantIndex(true)} onOpen={openSection} />
     );
   } else if (tab === "add") {
