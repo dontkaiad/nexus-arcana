@@ -1629,7 +1629,7 @@ def _people_context_block(user_id: str, keywords: List[str], seen_ids: Set[str])
     out = ["Из «Людей» (подтверждённые факты о упомянутых людях)" +
            (" — совпало несколько человек, неясно, о ком речь:" if multi else ":")]
     for p in people_:
-        facts = prepo.confirmed_facts(p["id"])
+        facts = prepo.confirmed_facts(user_id, p["id"])
         bd = birthday_context(p["birthday"], p["birthday_year_known"])
         if not facts and not bd:
             continue

@@ -115,7 +115,7 @@ def main() -> int:
                 c.execute(sa.text("UPDATE memories SET fact_text = :t, embedding = NULL, updated_at = now() WHERE id = :i"),
                           {"t": new, "i": f.id})
                 changed_ids.append(f.id)
-            prepo.refresh_related(c, pid)
+            prepo.refresh_related(c, uid, pid)
             print(f"person={pid}: display_name аккаунта {a.id} = {w!r}; префикс срезан у {len(facts)} фактов")
 
     if changed_ids:

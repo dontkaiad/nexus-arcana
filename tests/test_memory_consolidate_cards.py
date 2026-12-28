@@ -41,7 +41,7 @@ def cards():
     me = insert_person(USER, "Кай", is_self=True, status="confirmed")
     friend = insert_person(USER, "Пончик", status="confirmed", aliases=["Пончик"])
     with get_engine().begin() as c:
-        pg_people_repo.sync_norm(c, friend)                      # the name index the resolver looks in
+        pg_people_repo.sync_norm(c, USER, friend)                      # the name index the resolver looks in
     return me, friend
 
 

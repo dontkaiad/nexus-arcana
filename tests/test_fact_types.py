@@ -76,7 +76,7 @@ def _clean():
 def _person(name="Ульяна", aliases=("Уля",), **cols):
     pid = insert_person(MARK, name, aliases=list(aliases), status="confirmed", **cols)
     with get_engine().begin() as c:
-        prepo.sync_norm(c, pid)
+        prepo.sync_norm(c, MARK, pid)
     return pid
 
 
@@ -112,7 +112,7 @@ def test_set_fact_type_rewrites_key_and_card_groups():
     f = _fact(p, "other", "мать ругала", h="11111111")
     assert prepo.set_fact_type(MARK, p, f, "dislikes") == "ok"
     assert _key(f) == "person_%d_dislikes_11111111" % p
-    assert [g["type"] for g in __import__("miniapp.backend.routes.people", fromlist=["x"])._group_facts(prepo.list_facts(p))] == ["dislikes"]
+    assert [g["type"] for g in __import__("miniapp.backend.routes.people", fromlist=["x"])._group_facts(prepo.list_facts(MARK, p))] == ["dislikes"]
 
 
 def test_set_fact_type_guards():

@@ -345,7 +345,7 @@ async def _self_section(user_id: str, cat: Optional[str]) -> dict[str, Any]:
     me = await asyncio.to_thread(prepo.find_self, user_id)
     if not me:
         return {"items": [], "categories": list(SELF_CATEGORIES)}
-    facts = [f for f in await asyncio.to_thread(prepo.list_facts, me["id"]) if f["review_status"] != "rejected"]
+    facts = [f for f in await asyncio.to_thread(prepo.list_facts, user_id, me["id"]) if f["review_status"] != "rejected"]
     present = {f["category"] for f in facts if f["category"]}
     if cat:
         facts = [f for f in facts if f["category"] == cat]

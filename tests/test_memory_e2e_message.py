@@ -54,7 +54,7 @@ def _env():
 def _person(name, aliases=(), **cols):
     pid = insert_person(MARK, name, aliases=list(aliases), status="confirmed", **cols)
     with get_engine().begin() as c:
-        prepo.sync_norm(c, pid)
+        prepo.sync_norm(c, MARK, pid)
     return pid
 
 

@@ -40,7 +40,7 @@ def _clean():
 def mk(name, aliases=(), **kw):
     pid = insert_person(MARK, name, aliases=list(aliases), **kw)
     with get_engine().begin() as c:
-        prepo.sync_norm(c, pid)
+        prepo.sync_norm(c, MARK, pid)
     return pid
 
 
@@ -101,7 +101,7 @@ def test_owner_fact_renders_name_only_for_person_facts():
 @pytest.mark.asyncio
 async def test_bot_context_shows_name_for_bare_person_facts():
     pid = mk("Зюзя Тестова")
-    mk_fact(pid, status="confirmed", text_="любит кардамон")
+    mk_fact(pid, status="confirmed", text_="любит кардамон", user=MARK)
     with patch("core.memory_search._vector_leg", return_value=[]):
         ctx = await mem.get_memories_for_context(MARK, ["Зюзе"], bot_label="☀️ Nexus")
     assert "Зюзя: любит кардамон" in ctx
@@ -126,11 +126,11 @@ def test_migration_strips_prefix_queues_only_embedded_and_is_reversible():
     mig = _load_mig()
     pid = mk("Зюзя Тестова", aliases=["Зюзька"])
     me = mk("Кай Тестова", is_self=True)
-    a = mk_fact(pid, status="confirmed", text_="Зюзя: любит чай")           # с эмбеддингом → в очередь
-    b = mk_fact(pid, status="pending", text_="Зюзька: не любит кофе")       # без эмбеддинга → не в очереди
-    c_ = mk_fact(pid, status="confirmed", text_="Важно: аллергия")          # «Важно» — не имя → не трогаем
-    d = mk_fact(pid, status="confirmed", text_="любит зюзячай")             # уже без префикса
-    s = mk_fact(me, status="confirmed", text_="Кай: пишет код")             # «Я» не трогаем
+    a = mk_fact(pid, status="confirmed", text_="Зюзя: любит чай", user=MARK)           # с эмбеддингом → в очередь
+    b = mk_fact(pid, status="pending", text_="Зюзька: не любит кофе", user=MARK)       # без эмбеддинга → не в очереди
+    c_ = mk_fact(pid, status="confirmed", text_="Важно: аллергия", user=MARK)          # «Важно» — не имя → не трогаем
+    d = mk_fact(pid, status="confirmed", text_="любит зюзячай", user=MARK)             # уже без префикса
+    s = mk_fact(me, status="confirmed", text_="Кай: пишет код", user=MARK)             # «Я» не трогаем
     for m in (a, c_, d, s):
         _emb(m)
     eng = get_engine()
@@ -203,7 +203,7 @@ def test_audit_apply_removes_only_self_aliases_and_resyncs_norm():
     me = mk("Кай Тестова", ["Каюшка"], is_self=True)
     x = mk("Уля Первая", ["Кай", "Олег", "Каюшка"])
     y = mk("Олег Другой")
-    mk_fact(x, status="confirmed", text_="любит чай")
+    mk_fact(x, status="confirmed", text_="любит чай", user=MARK)
     assert au.main(["--user", MARK]) == 0                                       # dry-run: ничего не меняет
     assert prepo.get_person(MARK, x)["aliases"] == ["Кай", "Олег", "Каюшка"]
     assert au.main(["--user", MARK, "--apply"]) == 0
@@ -240,7 +240,7 @@ async def test_remember_links_fact_to_the_single_resolved_person():
     assert (row.person_id, row.review_status, row.source) == (pid, "confirmed", "manual")
     assert row.key_name.startswith("person_%d_likes_" % pid)
     assert row.related_to == "Уля Зюзина | Олька" and r["person_id"] == pid
-    assert [f["id"] for f in prepo.confirmed_facts(pid)] == [int(r["memory_id"])]   # видно в карточке и контексте ботов
+    assert [f["id"] for f in prepo.confirmed_facts(MARK, pid)] == [int(r["memory_id"])]   # видно в карточке и контексте ботов
     again = await _store("запомни, что уле нравится зюзячай", "Уля любит зюзячай", "уля")
     assert again["memory_id"] == r["memory_id"] and again["was_updated"]            # идемпотентно
 
@@ -275,7 +275,7 @@ async def test_remember_ignores_rejected_self_and_other_categories():
     pid = mk("Уля Зюзина")
     cat = await _store("t", "Уля — кличка кота", "уля", category="🐾 Коты", key="уля_кот")
     assert _row(cat["memory_id"]).person_id is None                               # только категория «Люди»
-    assert prepo.confirmed_facts(pid) == []
+    assert prepo.confirmed_facts(MARK, pid) == []
 
 
 def test_guess_fact_type():
@@ -333,7 +333,7 @@ def test_api_summary_card_remove_reset(papi):
     me = mk("Кай Тестова", is_self=True)
     x = mk("Уля Первая", ["Кай Тестова", "Свой", "Олег"])
     y = mk("Олег Второй", ["Олег"])
-    mk_fact(x, status="confirmed", text_="любит зюзячай")
+    mk_fact(x, status="confirmed", text_="любит зюзячай", user=MARK)
     s = papi.get("/api/people/alias-disputes").json()
     assert s["total"] == 3 and s["people"][0]["id"] == x and (s["people"][0]["disputed"], s["people"][0]["aliases"]) == (2, 3)
     card = papi.get("/api/people/%d" % x).json()

@@ -62,7 +62,7 @@ def mk(name, aliases=(), **cols):
 def _sync_norm(pid):
     from core.repos import pg_people_repo as prepo
     with get_engine().begin() as c:
-        prepo.sync_norm(c, pid)
+        prepo.sync_norm(c, MARK, pid)
 
 
 def person(name, aliases=(), **cols):

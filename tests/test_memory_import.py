@@ -40,7 +40,7 @@ def person(name, user=MARK, **kw):
     kw.setdefault("status", "confirmed")
     pid = insert_person(user, name, **kw)
     with get_engine().begin() as c:
-        prepo.sync_norm(c, pid)
+        prepo.sync_norm(c, user, pid)
     return pid
 
 

@@ -175,7 +175,7 @@ async def person_card(person_id: int, tg_id: int = Depends(current_user_id)) -> 
     if not p:
         raise HTTPException(status_code=404, detail="person not found")
     await _attach_clients(user_id, [p])
-    facts = await asyncio.to_thread(repo.list_facts, person_id)
+    facts = await asyncio.to_thread(repo.list_facts, user_id, person_id)
     _with_merged(facts, await asyncio.to_thread(self_dedup.merged_info, user_id, [f["id"] for f in facts]))
     me = await asyncio.to_thread(repo.find_self, user_id)
     out = {**_person_out(p), "self_id": me["id"] if me else None, "aliases_info": await _aliases_info(user_id, person_id, list(p.get("aliases") or [])),
