@@ -622,3 +622,21 @@ test('two fingers sideways on a trackpad change Nexus and Arcana', async ({ page
   await swipe(-40)
   await expect(page).toHaveURL(/\/nexus$/)
 })
+
+test('Enter twice in the line writes one thing, and the text is gone before the day is loaded again', async ({ page }) => {
+  test.skip(phone(), 'the line stands on the computer')
+  const api = await open(page)
+  let free
+  const held = new Promise((r) => { free = r })
+  await page.route('**/api/day?*', async (route) => { await held; await route.fallback() })
+  const line = page.getByLabel('Записать или найти')
+  await line.fill('Полить фикус')
+  await line.press('Enter')
+  await line.press('Enter')
+  await expect(line).toHaveValue('')
+  await line.press('Enter')
+  free()
+  await expect(page.locator('.plan, .loose, .allday').getByText('Полить фикус').first()).toBeVisible()
+  expect(posted(api, '/api/tasks').map((c) => c.body.title)).toEqual(['Полить фикус'])
+  expect(api.errors).toEqual([])
+})

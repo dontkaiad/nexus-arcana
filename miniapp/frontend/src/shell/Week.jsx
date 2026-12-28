@@ -2,6 +2,7 @@
 // line for a day. Under them what was left from before, what comes later and what has no day. A drag puts a thing on another day, its hour stays;
 // a press on the empty place of a day writes a new one there.
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { useOnce } from '../once.js'
 import { createPortal } from 'react-dom'
 import { Check, From, Hot, press } from './Plan.jsx'
 import { parseLine, plain } from './logic.js'
@@ -81,13 +82,13 @@ function NewLine({ day, onAdd, onClose }) {
   const [busy, setBusy] = useState(false)
   const box = useRef(null)
   useEffect(() => { box.current?.focus({ preventScroll: true }) }, [])
-  const add = async () => {
+  const add = useOnce(async () => {
     if (busy) return
     if (!text.trim()) { onClose(); return }
     setBusy(true)
     if (await onAdd(parseLine(text, day))) onClose()
     else setBusy(false)
-  }
+  })
   return (
     <form className="wk-item new" onSubmit={(e) => { e.preventDefault(); add() }}>
       <input ref={box} value={text} maxLength={300} disabled={busy} enterKeyHint="done" placeholder="Что сделать" aria-label={`Новое дело, ${day}`}
