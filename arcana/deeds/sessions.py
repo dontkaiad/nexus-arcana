@@ -17,6 +17,7 @@ _repo = SessionsRepo()
 _clients = ClientsRepo()
 
 SAVED, ALREADY, NO_OWNER, NO_CLIENT, EMPTY, FAILED = "saved", "already", "no_owner", "no_client", "empty", "failed"
+SEVERAL = "several"
 
 
 @dataclass
@@ -50,6 +51,8 @@ async def draft(user_id: str, **fields: Any) -> Draft:
 async def preview(user_id: str, data: dict, *, client_id: str, client_name: Optional[str] = None) -> Tuple[Draft, str]:
     """A parsed reading as a checked draft and the card to show before it is saved. No interpretation: that is a paid
     call of its own. Nothing is written."""
+    if len(data.get("triplets") or data.get("items") or []) >= 2:
+        return Draft(SEVERAL), ""                   # each question is a reading of its own: the caller takes them apart
     got = reading_parse.fields(data)
     cards = reading_parse.canon_cards_str(got["cards_text"], got["deck"]) or got["cards_text"]
     drafted = await draft(

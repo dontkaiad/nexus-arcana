@@ -205,3 +205,10 @@ async def test_the_preview_shows_the_card_and_writes_nothing():
         refused, shown = await ritual_door.preview(OWNER, RITUAL, client_id="99", client_name="Тестана", day="2026-12-28")
     assert refused.outcome == ritual_door.NO_CLIENT and shown == ""
     save.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_a_session_of_several_questions_is_not_previewed_as_one():
+    from core.arcana_gate import sessions as reading_door
+    drafted, shown = await reading_door.preview(OWNER, {"triplets": [{"cards": ["шут"]}, {"cards": ["маг"]}]}, client_id="7")
+    assert drafted.outcome == reading_door.SEVERAL and shown == ""
