@@ -80,6 +80,6 @@ async def update_pending_client(user_id: int, updates: Dict[str, Any]) -> None:
             frag = (updates.pop("notes") or "").strip()
             if frag:
                 existing_notes = (state.get("notes") or "").strip()
-                state["notes"] = f"{existing_notes} {frag}".strip() if existing_notes else frag
+                state["notes"] = f"{existing_notes}\n{frag}" if existing_notes else frag
         state.update(updates)
         await save_pending_client(user_id, state)

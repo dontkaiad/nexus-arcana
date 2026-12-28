@@ -96,6 +96,26 @@ def test_a_fact_she_already_had_survives_the_undo():
     assert facts(p) == ["любит чай"] and card(c).notes == "любит чай"
 
 
+@pytest.mark.parametrize("status", ["pending", "rejected"])
+def test_a_hidden_fact_with_the_same_words_does_not_swallow_the_line(status):
+    p, c = pair(notes="любит чай")
+    done = moves.to_person(MARK, c, "notes", "любит чай")
+    with get_engine().begin() as conn:
+        conn.execute(text("UPDATE memories SET review_status = :s WHERE id = :i"), {"s": status, "i": done["memory_id"]})
+        conn.execute(text("UPDATE clients SET notes = 'любит чай' WHERE id = :i"), {"i": c})
+    again = moves.to_person(MARK, c, "notes", "любит чай")
+    assert again["created"] and [f["text"] for f in moves.overview(MARK, c)["moved"]] == ["любит чай", "любит чай"]
+    assert any(f["id"] == again["memory_id"] and f["review_status"] == "confirmed" for f in prepo.list_facts(p))
+
+
+async def test_the_bot_adds_to_the_notes_and_keeps_what_is_there():
+    from arcana.handlers.clients import _update_notion
+    _, c = pair(notes="спрашивает про переезд")
+    for notes in ("пиши коротко", "пиши коротко\nпо вечерам"):      # the collecting mode sends all it has gathered
+        assert (await _update_notion(str(c), {"user_id": MARK, "notes": notes, "contacts": []}))[0]
+    assert card(c).notes == "спрашивает про переезд\nпиши коротко\nпо вечерам"
+
+
 def test_undo_overwrites_nothing_edited_since():
     p, c = pair(notes="любит чай")
     done = moves.to_person(MARK, c, "notes", "любит чай")

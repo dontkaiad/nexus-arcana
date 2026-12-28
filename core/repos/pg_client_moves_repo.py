@@ -115,7 +115,8 @@ def to_person(user_id: str, client_id: int, field: str, line: str) -> Dict[str, 
             raise MoveError("not_linked")
         key = "person_%d_%s_%s" % (person["id"], guess_fact_type(fact), fact_hash(fact))
         related = related_to_str(person["name"], person.get("aliases") or [])
-        same = c.execute(text("SELECT id FROM memories WHERE key_name = :k AND user_id = :u AND person_id = :p AND NOT is_archived"),
+        # only a current fact is «already known»: a rejected or unchecked one would swallow the line, seen on neither side
+        same = c.execute(text(f"SELECT id FROM memories WHERE key_name = :k AND user_id = :u AND person_id = :p AND {current_sql()}"),
                          {"k": key, "u": user_id, "p": person["id"]}).first()
         if same:                                     # she already knows it: nothing is added, and «Вернуть» removes nothing
             memory_id = int(same.id)
