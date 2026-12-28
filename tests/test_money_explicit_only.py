@@ -41,6 +41,8 @@ MUTATORS = {"add_to_balance", "reverse_entry", "add_saved", "set_status", "upser
 # a write the owner typed herself; buttons and Mini App writes are recognised by their decorator
 TYPED_COMMANDS = {"handle_debt_command", "handle_they_owe_command", "handle_goal_command",
                   "handle_cushion_command", "handle_windfall_split_text", "parse_and_store"}
+# the agent's two doors (#552): her own words with a sum read by code, and «Вернуть»; who may call them is pinned below
+AGENT_DOORS = {"ledger_run", "ledger_take_back"}
 EXPLICIT_DECORATORS = {"callback_query", "post", "put", "patch", "delete"}
 
 
@@ -99,7 +101,7 @@ def _unexplained_writers(trees) -> "set[str]":
             continue
         seen.add(unit)
         path, name = unit
-        if name in TYPED_COMMANDS or _is_button_or_form(nodes[unit]):
+        if name in TYPED_COMMANDS | AGENT_DOORS or _is_button_or_form(nodes[unit]):
             continue
         callers = refs.get(name, set()) - {unit}
         if name == "<module>" or not callers:
@@ -120,6 +122,19 @@ def test_every_money_write_is_reached_only_by_an_explicit_action():
 ])
 def test_the_guard_catches_an_automatic_write(code):
     assert _unexplained_writers([(ROOT / "nexus" / "fake.py", ast.parse(code))])
+
+
+def test_the_agent_doors_are_called_only_from_the_agent():
+    """A scheduler job or a startup hook calling one of them would be an automatic write."""
+    allowed = {"ledger_run": {"nexus/agent/ledger.py", "nexus/agent/live.py"},
+               "ledger_take_back": {"nexus/agent/changes.py"}}
+    called = defaultdict(set)
+    for path, tree in _trees():
+        for n in ast.walk(tree):
+            ref = n.id if isinstance(n, ast.Name) else n.attr if isinstance(n, ast.Attribute) else None
+            if ref in AGENT_DOORS:
+                called[ref].add(str(path.relative_to(ROOT)))
+    assert dict(called) == allowed
 
 
 def test_money_repos_are_imported_only_under_known_names():

@@ -271,7 +271,7 @@ async def take_back(user_id: str, ref: str, *, tg_id: int = 0) -> bool:
     what, op, rid = data["what"], data["op"], data["id"]
     if what == "ledger":
         from nexus.agent import ledger
-        return await ledger.take_back(user_id, data)
+        return await ledger.ledger_take_back(user_id, data)
     if what == "money":
         from nexus.agent import money
         return await money.take_back(user_id, data)
