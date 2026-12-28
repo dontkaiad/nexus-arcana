@@ -38,7 +38,8 @@ def test_the_owners_tables_are_reached_through_one_door():
 
 
 # dependencies on the core's own modules, each through one door of its own
-DOORS = {"core.auth_grants": "zarya/people_door.py", "core.user_manager": "zarya/people_door.py"}
+DOORS = {"core.auth_grants": "zarya/people_door.py", "core.user_manager": "zarya/people_door.py",
+         "core.shared_items": "zarya/memory_door.py"}
 
 
 def test_the_core_is_asked_through_one_door_per_dependency():
