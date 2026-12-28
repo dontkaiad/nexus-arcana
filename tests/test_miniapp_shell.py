@@ -192,3 +192,36 @@ async def test_the_night_of_arcana_lasts_till_six(owner, client, monkeypatch):
 def test_tonight_turns_at_six():
     at = lambda hour: shell._tonight(3, datetime(2026, 12, 29, hour, 30, tzinfo=timezone(timedelta(hours=3)))).isoformat()
     assert [at(2), at(6), at(23)] == ["2026-12-28", "2026-12-29", "2026-12-29"]
+
+
+@pytest.mark.asyncio
+async def test_a_subtask_is_added_from_the_card_by_the_owner_only(owner, client):
+    from arcana.repos.pg_works_repo import PgWorksRepo
+    from miniapp.backend.routes import writes
+    task = await _task(owner, "Собрать статью", f"{_day()}T18:00:00+03:00")
+    work = await PgWorksRepo().create(title="Подготовить алтарь", priority="Важно",
+                                      deadline=datetime.fromisoformat(f"{_day()}T21:00:00+03:00"), user_id=owner, tz_offset=3)
+    with patch.object(writes, "get_user_id", AsyncMock(return_value=owner)):
+        assert client.post(f"/api/tasks/{task}/subtasks", json={"title": " План "}).json()["title"] == "План"
+        assert client.post(f"/api/arcana/works/{work}/subtasks", json={"title": "Свечи"}).status_code == 200
+        assert client.post(f"/api/tasks/{task}/subtasks", json={"title": "  "}).status_code == 400
+    with patch.object(writes, "get_user_id", AsyncMock(return_value=f"other-{owner}")):
+        assert client.post(f"/api/tasks/{task}/subtasks", json={"title": "Чужое"}).status_code == 404
+        assert client.post(f"/api/arcana/works/{work}/subtasks", json={"title": "Чужое"}).status_code == 404
+
+    points = lambda mode: [s["title"] for x in client.get(f"/api/day?mode={mode}").json()["plan"] for s in x["subtasks"]]
+    assert points("nexus") == ["План"]
+    with patch.object(shell, "_tonight", lambda tz: datetime.fromisoformat(_day()).date()):
+        assert points("arcana") == ["Свечи"]
+
+
+@pytest.mark.asyncio
+async def test_a_reminder_goes_and_the_hour_stays(owner, client):
+    from miniapp.backend.routes import writes
+    task = await _task(owner, "Созвон", f"{_day(1)}T18:00:00+03:00")
+    with patch.object(writes, "get_user_id", AsyncMock(return_value=owner)), patch.object(writes, "today_user_tz", shell.today_user_tz):
+        assert client.post(f"/api/tasks/{task}/edit", json={"reminder_date": _day(1), "time": "17:00"}).status_code == 200
+        assert (await PgTasksRepo().retrieve_page(task)).reminder
+        assert client.post(f"/api/tasks/{task}/edit", json={"no_reminder": True}).status_code == 200
+    saved = await PgTasksRepo().retrieve_page(task)
+    assert not saved.reminder and saved.deadline

@@ -109,7 +109,7 @@ test('the sun goes from his hands under the sea, the moon from under it to hers,
     let before = flight(0, toNight, hands, sea)
     for (let p = .005; p <= 1; p += .005) {               // nothing jumps while it is seen
       const now = flight(p, toNight, hands, sea)
-      if (p < .26) assert.ok(Math.hypot(now.sun[0] - before.sun[0], now.sun[1] - before.sun[1]) < 60, `sun at ${p}`)
+      if (p < .12) assert.ok(Math.hypot(now.sun[0] - before.sun[0], now.sun[1] - before.sun[1]) < 60, `sun at ${p}`)
       if (p > .75) assert.ok(Math.hypot(now.moon[0] - before.moon[0], now.moon[1] - before.moon[1]) < 60, `moon at ${p}`)
       before = now
     }

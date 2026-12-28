@@ -171,6 +171,18 @@ export async function mockApi(page, data = makeData(), rules = {}, { twins = fal
       if (date === data.nexus.date) data.nexus.plan = [...data.nexus.plan, task].sort((a, b) => (a.time || '99').localeCompare(b.time || '99'))
       return json({ ok: true, id: task.id })
     }
+    const point = path.match(/^\/api\/(tasks|arcana\/works)\/([^/]+)\/subtasks$/)
+    if (point) {
+      const row = { id: `p${++id}`, title: body.title, done: false }
+      for (const x of [...data.nexus.plan, ...data.arcana.plan]) if (x.id === point[2]) x.subtasks = [...(x.subtasks || []), row]
+      return json({ ok: true, ...row })
+    }
+    const gone = path.match(/^\/api\/(tasks|arcana\/works)\/([^/]+)\/cancel$/)
+    if (gone) {
+      const answer = keep({ ok: true })
+      for (const d of [data.nexus, data.arcana]) d.plan = d.plan.filter((x) => x.id !== gone[2])
+      return json(answer)
+    }
     if (path === '/api/arcana/works' && method === 'POST') {
       data.arcana.plan = [...data.arcana.plan, { id: String(++id), source: 'work', time: body.deadline_time || '', title: body.title, section: 'Работа', done: false, subtasks: [], cat: '', prio: '', date: body.date, repeat: '', dur: body.duration_min || 0 }]
       return json({ ok: true, id: String(id) })
@@ -194,6 +206,7 @@ export async function mockApi(page, data = makeData(), rules = {}, { twins = fal
       for (const x of [...data.nexus.plan, ...data.arcana.plan]) {
         if (x.id !== m[2]) continue
         if (body.deadline_time) x.time = body.deadline_time
+        if (body.title) x.title = body.title
         if (body.explicit_duration) x.dur = body.duration_min || 0
         if (body.prio) x.prio = body.prio
         if (body.cat) x.cat = body.cat

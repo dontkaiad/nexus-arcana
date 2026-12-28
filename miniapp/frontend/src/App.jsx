@@ -345,7 +345,7 @@ function AppShell() {
     if (!x) return null;
     if (open.type === "task" || open.type === "work") {
       return (
-        <TaskCard s={sky} key={x.id || x.payload?.id} type={open.type} payload={x} item={plan.find((p) => p.id === x.id)}
+        <TaskCard key={x.id || x.payload?.id} type={open.type} payload={x} item={plan.find((p) => p.id === x.id)}
           today={today} planTimes={plan.map((p) => p.time)} dayPath={dayPath} onClose={back}
           onClosed={(id) => setTaskClosedSig({ id, ts: Date.now() })} />
       );

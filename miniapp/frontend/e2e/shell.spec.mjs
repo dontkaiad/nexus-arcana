@@ -573,3 +573,37 @@ test('the moon of Arcana: a press shows how it looks and what comes next, Escape
   await page.goto('/nexus')
   await expect(page.getByRole('button', { name: /^Луна:/ })).toHaveCount(0)
 })
+
+for (const mode of ['nexus', 'arcana']) {
+  test(`subtasks are written one after another and ticked off in the card (${mode})`, async ({ page }) => {
+    const api = await open(page, {}, `/${mode}`)
+    const [title, path] = mode === 'nexus' ? ['Созвон по проекту', '/api/tasks/3'] : ['Подготовить алтарь', '/api/arcana/works/13']
+    await openTask(page, title)
+    const field = card(page).getByRole('textbox', { name: 'Добавить подзадачу' })
+    for (const text of ['Открыть повестку', 'Записать итог']) { await field.fill(text); await field.press('Enter'); await expect(field).toHaveValue('') }
+    await expect.poll(() => posted(api, `${path}/subtasks`).map((c) => c.body.title)).toEqual(['Открыть повестку', 'Записать итог'])
+    await expect(card(page).locator('.points .dr')).toHaveCount(2)
+    await card(page).locator('.points').getByRole('button', { name: 'Открыть повестку' }).click()
+    await expect(card(page).locator('.points')).toContainText('1 из 2')
+    expect(api.errors).toEqual([])
+  })
+}
+
+test('«Ещё» has the rest and no second set of buttons: the name, the length, the reminder, deleting in two presses', async ({ page }) => {
+  const api = await open(page)
+  await openTask(page, 'Созвон по проекту')
+  const press = (name) => card(page).getByRole('button', { name, exact: true }).click()
+  const sent = () => posted(api, '/api/tasks/3/edit').map((c) => c.body)
+  await press('1,5 ч')
+  await press('Ещё')
+  await expect(card(page).getByText('Редактировать')).toHaveCount(0)
+  await press('За час')
+  await card(page).getByRole('textbox', { name: 'Название' }).fill('Созвон с командой')
+  await page.keyboard.press('Enter')
+  await expect.poll(sent).toEqual([{ duration_min: 90, explicit_duration: true }, { reminder_date: '2026-12-23', time: '18:00' }, { title: 'Созвон с командой' }])
+  await press('Удалить')
+  expect(posted(api, '/api/tasks/3/cancel')).toHaveLength(0)
+  await press('Точно удалить?')
+  await expect.poll(() => posted(api, '/api/tasks/3/cancel').length).toBe(1)
+  await expect(card(page)).toHaveCount(0)
+})
