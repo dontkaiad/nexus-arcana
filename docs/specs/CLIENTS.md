@@ -67,8 +67,11 @@ string. The "full" select adds profile/photo fields (`_row_to_client_full`).
 sync SQLAlchemy). Notion-style type/status labels are mapped to codes via
 `_type_code`/`_status_code`; lookup ids resolved by `_resolve_lookup`.
 
-- **resolve / find** — `find(name)` matches `name ILIKE %name%`, ordered by
-  `id`, limit 1 (lowest-id wins). `find_by_id(pg_id)` returns the full
+- **resolve / find** — the door's `find` (`arcana/deeds/clients.py`), the one that ties a record to a card: the
+  whole name or a known variant (`variants`: name and other names of the linked person), in any case
+  (`core/name_case.py`); the literal name wins over a variant and a variant over another case; two cards that fit give
+  nothing. The repo's `find(name)` (`name ILIKE %name%`, lowest id) only reads: the dossier, «сбылось», and the
+  explicit «новый клиент», which offers the card with a button. `find_by_id(pg_id)` returns the full
   profile. `find_self(user_id)` returns the `self`-type client.
 - **list by client** — `list_by_client(client_id)` on `PgWorksRepo` /
   `PgRitualsRepo` / `PgSessionsRepo` return that client's rows (works: **all
@@ -77,11 +80,10 @@ sync SQLAlchemy). Notion-style type/status labels are mapped to codes via
   `name ILIKE name` (case-insensitive exact) and **returns the existing id if
   found**, else inserts (default `type='paid'`, `status='active'`). This
   guard exists to prevent duplicate clients.
-- **ask before create** — a reading, ritual, work or reply that names a client goes to
-  `arcana/handlers/new_client.py:known_or_ask`: `find(name)` → that id; else «Завести клиента?» with a similar name
+- **ask before create** — a reading, ritual, work, reply or client photo that names a client goes to
+  `arcana/handlers/new_client.py`: the door's `find(name)` → that id; else «Завести клиента?» with similar cards
   first (`arcana/deeds/clients.py:similar`), paid, free, «Это мне», cancel. The parsed record waits in
-  `arcana/pending_new_client.py` with no expiry and is written after the answer. `find_or_create_client`
-  (`core/client_resolve.py`) is left only for the client photo, where the owner names the client herself.
+  `arcana/pending_new_client.py` with no expiry and is written after the answer. Nothing creates a card by itself.
 - **draft / preview** — `arcana/deeds/clients.py`: a new card checked (owner, name, the same or a close name) and
   the text shown before it is made; writes nothing.
 - **update profile** — `update_profile(...)` sets contact/request/notes/
@@ -93,10 +95,9 @@ sync SQLAlchemy). Notion-style type/status labels are mapped to codes via
 ## Invariants
 
 - **Client resolution is by name, not by id, on the write path.** Records are
-  attached to a client resolved from the extracted `client_name`
-  (case-insensitive). The create-time `ILIKE name` guard is what prevents the
-  historical duplicate-client bug; `find()` uses a broader `ILIKE %name%`
-  and returns the lowest id on ambiguity.
+  attached to a client resolved from the extracted `client_name` by the door's
+  `find` above, never by a part of a name. The create-time `ILIKE name` guard
+  prevents a second card with the same name.
 - **`client_id` is the single cross-domain key** (`str(clients.id)`). Sessions,
   rituals, and works each carry a `client_id` FK → `clients.id` (see those
   specs). Clients do not back-reference them.
@@ -132,8 +133,8 @@ delete/archive method in `PgClientsRepo` — a client persists once created.
 ## Callers
 
 - Bots — `arcana/handlers/clients.py` (CRM), `arcana/handlers/client_photo.py`
-  (avatar + object photos), `core/client_resolve.py` (resolve-or-create used
-  by sessions/rituals/work_preview).
+  (avatar + object photos), `arcana/handlers/new_client.py` (used by
+  sessions/rituals/work_preview and the client photo).
 - Cross-domain — sessions/rituals/works handlers resolve a client on create;
   `core/cash_register.py` (self-client exclusion).
 - Mini App — `miniapp/backend/routes/arcana_clients.py`
@@ -161,7 +162,7 @@ Reads/writes are pure SQL.
 - `arcana/handlers/intent_resolve.py` — `is_self_marked`,
   `ask_ritual_self_or_client` / `_resolve_dialog_kb` (self/client dialog, #154 stage 4)
 - `arcana/repos/pg_works_repo.py` — `list_by_client` (all statuses, #154 C4)
-- `core/client_resolve.py` — `find_or_create_client`, `client_find`
+- `core/client_resolve.py` — `client_find`; `core/name_case.py` — the same name in another case
 - `core/client_object_photos.py` — `URL | note` serialization
 - `core/cloudinary_client.py` — photo upload
 - `arcana/handlers/clients.py`, `arcana/handlers/client_photo.py` — handlers

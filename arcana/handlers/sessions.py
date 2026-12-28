@@ -21,6 +21,7 @@ from core.claude_client import ask_claude, ask_claude_vision
 from core.error_log import log_error
 from core.shared_handlers import get_user_tz
 from core.tg_send import send_long, split_text
+from core.arcana_gate import clients as clients_gate
 from core.arcana_gate import sessions as sessions_gate
 from core.arcana_gate.sessions import (                 # the reading of a message lives with the actions
     AREA_DEFAULT, AREA_VALUES, DECK_MAP, PARSE_SESSION_SYSTEM, PAYMENT_SOURCE_MAP,
@@ -31,13 +32,12 @@ from arcana.handlers import practice_undo
 from arcana.repos.sessions_repo import (
     SessionsRepo, TripletEntry, PrevSessionSnippet, SessionSearchResult,
 )
-from arcana.repos.clients_repo import ClientsRepo, CLIENT_TYPE_PAID, CLIENT_TYPE_FREE
+from arcana.repos.clients_repo import CLIENT_TYPE_PAID, CLIENT_TYPE_FREE
 
 logger = logging.getLogger("arcana.sessions")
 
 router = Router()
 _repo = SessionsRepo()
-_client_repo = ClientsRepo()
 
 # ────────────────────────── Справочники ────────────────────────────────────
 
@@ -884,7 +884,7 @@ async def handle_add_session(
                 owner = await get_user(tg_id)
                 owner_name = (owner or {}).get("name") or ""
                 if owner_name:
-                    sc = await _client_repo.find(owner_name, user_id=user_id)
+                    sc = await clients_gate.find(user_id, owner_name)
                     if sc:
                         client_id = sc.id
                     else:
@@ -1129,7 +1129,7 @@ async def _handle_multi_session(
         from arcana.handlers.intent_resolve import is_self_marked
         person = client_name or (subject_name or None)
         lookup_name = client_name or (subject_name or None) or session_name
-        c = await _client_repo.find(lookup_name, user_id=user_id) if lookup_name else None
+        c = await clients_gate.find(user_id, lookup_name) if lookup_name else None
         if c:
             client_id = c.id
             client_name = c.name or client_name
@@ -1150,7 +1150,7 @@ async def _handle_multi_session(
         owner = await get_user(tg_id)
         owner_name = (owner or {}).get("name") or ""
         if owner_name:
-            sc = await _client_repo.find(owner_name, user_id=user_id)
+            sc = await clients_gate.find(user_id, owner_name)
             if sc:
                 client_id = sc.id
     is_personal = forced_is_personal or not client_name

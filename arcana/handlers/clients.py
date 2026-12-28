@@ -262,7 +262,8 @@ async def handle_add_client(message: Message, text: str, user_id: str = "") -> N
     uid = message.from_user.id
 
     # ── Проверка дублей ──────────────────────────────────────────────────────
-    existing = await clients_gate.find(user_id, name)
+    # her own «new client»: a card with a part of the name is offered too, and she answers by a button
+    existing = await clients_gate.find(user_id, name) or await _repo.find(name, user_id=user_id)
     if existing:
         await save_pending_client(uid, {
             "step": "confirm_duplicate",

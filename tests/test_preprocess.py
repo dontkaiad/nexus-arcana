@@ -4,7 +4,7 @@
 - whitelist защищает имена клиентов и карты Таро от «исправления» Haiku
 - conversational/слишком длинный ответ Haiku отвергается, возвращается оригинал
 - кеш miss → один pull, hit → не пуллит
-- find_or_create_client инвалидирует кеш user_id
+- новая карточка клиента инвалидирует кеш user_id
 """
 from __future__ import annotations
 
@@ -167,21 +167,19 @@ async def test_invalidate_whitelist_forces_repull():
     assert "Client_v2" in wl2
 
 
-# ── find_or_create_client → invalidate ──────────────────────────────────────
+# ── a new card → invalidate ──────────────────────────────────────────────
 
 @pytest.mark.asyncio
-async def test_find_or_create_client_invalidates_whitelist_cache():
+async def test_a_new_card_invalidates_whitelist_cache():
     _fresh()
     # Кладём «старый» whitelist в кеш
     pp._cache_set("u", ["A", "B"])
     assert pp._cache_get("u") == ["A", "B"]
 
-    from core import client_resolve as nc
-    with patch("arcana.repos.pg_clients_repo.PgClientsRepo.find",
-               AsyncMock(return_value=None)), \
-         patch("arcana.repos.pg_clients_repo.PgClientsRepo.create",
-               AsyncMock(return_value=99)):
-        await nc.find_or_create_client("Новый", user_id="u")
+    from unittest.mock import MagicMock
+    from arcana.handlers import new_client
+    with patch("core.arcana_gate.clients.create", AsyncMock(return_value=("recorded", "99", 0))):
+        await new_client._make(MagicMock(), "u", "Новый", "paid")
 
     # Кеш сброшен (TTL не истёк, но invalidate_whitelist дёрнут)
     assert pp._cache_get("u") is None

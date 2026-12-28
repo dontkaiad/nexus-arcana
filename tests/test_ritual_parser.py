@@ -84,7 +84,6 @@ _BASE_RITUAL_JSON = {
 async def test_invalid_client_name_ritual_sends_clarification():
     """LLM-рефузал в client_name → бот переспрашивает, клиент не создаётся."""
     import arcana.handlers.rituals as rit
-    import core.client_resolve as cr
 
     bad_json = json.dumps(dict(_BASE_RITUAL_JSON, client_name="не могу извлечь имя"))
     msg = _ritual_msg()
@@ -93,7 +92,7 @@ async def test_invalid_client_name_ritual_sends_clarification():
     with patch("arcana.handlers.rituals.ask_claude", AsyncMock(return_value=bad_json)), \
          patch("arcana.handlers.rituals.get_user_tz", AsyncMock(return_value=3)), \
          patch("arcana.pending_tarot.get_pending", AsyncMock(return_value=None)), \
-         patch.object(cr, "find_or_create_client", foc):
+         patch("core.arcana_gate.clients.create", foc):
         await rit.handle_add_ritual(msg, "ритуал", user_id="u")
 
     texts = [c.args[0] for c in msg.answer.call_args_list if c.args]
@@ -105,7 +104,6 @@ async def test_invalid_client_name_ritual_sends_clarification():
 async def test_valid_client_name_ritual_no_clarification():
     """Валидное имя → переспрос не шлётся, клиент ищется."""
     import arcana.handlers.rituals as rit
-    import core.client_resolve as cr
 
     good_json = json.dumps(dict(_BASE_RITUAL_JSON, client_name="уля"))
     msg = _ritual_msg()
