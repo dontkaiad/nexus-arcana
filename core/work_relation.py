@@ -16,12 +16,12 @@ from typing import List, Optional, Tuple, Union
 logger = logging.getLogger("core.work_relation")
 
 
-async def set_event_work_id(entity_type: str, record_id: str, work_id: str) -> bool:
+async def set_event_work_id(entity_type: str, record_id: str, work_id: str, user_id: str = "") -> bool:
     """Проставить work_id на записи (entity_type: 'session' | 'ritual'). True при успехе."""
     try:
         if entity_type == "session":
             from arcana.repos.pg_sessions_repo import PgSessionsRepo
-            return await PgSessionsRepo().set_work_id(record_id, work_id)
+            return await PgSessionsRepo().set_work_id(record_id, work_id, user_id)
         if entity_type == "ritual":
             from arcana.repos.pg_rituals_repo import PgRitualsRepo
             return await PgRitualsRepo().set_work_id(record_id, work_id)
@@ -98,7 +98,7 @@ async def link_practice_record(
         if not work_id:
             return (None, False)
         for rid in ids:
-            await set_event_work_id(entity_type, rid, str(work_id))
+            await set_event_work_id(entity_type, rid, str(work_id), user_id)
         await close_work_as_done(str(work_id), user_id)
         return (str(work_id), created)
     except Exception as e:

@@ -140,39 +140,35 @@ class SessionsRepo:
         self, short_id: str, user_id: str = ""
     ) -> Optional[TripletEntry]:
         """short_id = str(pg_id) after PG migration."""
-        return await _pg_repo().find_by_id(short_id)
+        return await _pg_repo().find_by_id(short_id, user_id)
 
     async def update_interpretation(
-        self, page_id: str, interpretation: str, summary: str = ""
-    ) -> None:
-        await _pg_repo().update_interpretation(page_id, interpretation, summary)
+        self, page_id: str, interpretation: str, summary: str, user_id: str) -> None:
+        await _pg_repo().update_interpretation(page_id, interpretation, summary, user_id)
 
     async def update_cards(
-        self, page_id: str, cards: str, bottom_card: Optional[str] = None
-    ) -> None:
-        await _pg_repo().update_cards(page_id, cards, bottom_card)
+        self, page_id: str, cards: str, bottom_card: Optional[str], user_id: str) -> None:
+        await _pg_repo().update_cards(page_id, cards, bottom_card, user_id)
 
-    async def archive(self, page_id: str) -> bool:
-        return await _pg_repo().archive(page_id)
+    async def archive(self, page_id: str, user_id: str) -> bool:
+        return await _pg_repo().archive(page_id, user_id)
 
-    async def set_photo_url(self, page_id: str, url: str) -> bool:
-        return await _pg_repo().set_photo_url(page_id, url)
+    async def set_photo_url(self, page_id: str, url: str, user_id: str) -> bool:
+        return await _pg_repo().set_photo_url(page_id, url, user_id)
 
-    async def set_session_summary(self, page_id: str, summary: str) -> bool:
-        return await _pg_repo().set_session_summary(page_id, summary)
+    async def set_session_summary(self, page_id: str, summary: str, user_id: str) -> bool:
+        return await _pg_repo().set_session_summary(page_id, summary, user_id)
 
     async def clear_session_summary(
-        self, session_name: str, client_id: Optional[str]
-    ) -> int:
-        return await _pg_repo().clear_session_summary(session_name, client_id)
+        self, session_name: str, client_id: Optional[str], user_id: str) -> int:
+        return await _pg_repo().clear_session_summary(session_name, client_id, user_id)
 
-    async def set_theme_summary(self, page_id: str, summary: str) -> bool:
-        return await _pg_repo().set_theme_summary(page_id, summary)
+    async def set_theme_summary(self, page_id: str, summary: str, user_id: str) -> bool:
+        return await _pg_repo().set_theme_summary(page_id, summary, user_id)
 
     async def clear_theme_summary(
-        self, session_name: str, client_id: Optional[str]
-    ) -> int:
-        return await _pg_repo().clear_theme_summary(session_name, client_id)
+        self, session_name: str, client_id: Optional[str], user_id: str) -> int:
+        return await _pg_repo().clear_theme_summary(session_name, client_id, user_id)
 
     async def session_group_exists(
         self, session_name: str, client_id: Optional[str], user_id: str
@@ -189,10 +185,10 @@ class SessionsRepo:
         """Lookup session_category.id by stable code string (#174)."""
         return await _pg_repo().resolve_category_code(code)
 
-    async def set_subject(self, page_ids: List[str], subject_id: int) -> int:
+    async def set_subject(self, page_ids: List[str], subject_id: int, user_id: str) -> int:
         """Проставить subject_id (якорь core.memory) на список триплетов —
         подтверждено ботом через диалог (#189). Возвращает число обновлённых строк."""
-        return await _pg_repo().set_subject(page_ids, subject_id)
+        return await _pg_repo().set_subject(page_ids, subject_id, user_id)
 
     async def group_subject_id(
         self, session_name: str, client_id: Optional[str], user_id: str
@@ -207,6 +203,6 @@ class SessionsRepo:
         area-классификатора, НЕ анкер (#190)."""
         return await _pg_repo().recent_areas_for_subject(subject_id, user_id, limit)
 
-    async def set_ritual_id(self, page_id: str, ritual_id: str) -> bool:
+    async def set_ritual_id(self, page_id: str, ritual_id: str, user_id: str) -> bool:
         """#84: привязать расклад-просмотр к записи ритуала."""
-        return await _pg_repo().set_ritual_id(page_id, ritual_id)
+        return await _pg_repo().set_ritual_id(page_id, ritual_id, user_id)
