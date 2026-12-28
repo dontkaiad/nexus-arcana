@@ -236,8 +236,6 @@ async def test_one_thing_for_a_notification_and_only_her_own(owner, client):
     assert got["title"] == "Полить цветы" and got["date"] == _day(3) and [x["title"] for x in got["subtasks"]] == ["Набрать воду"]
     assert client.get(f"/api/day/task/{alien}").status_code == 404
     assert client.get("/api/day/task/abc").status_code == 404
-<<<<<<< HEAD
-=======
 
 
 async def test_the_week_every_thing_on_its_day_and_the_daily_ones_once(owner, client):
@@ -263,4 +261,3 @@ async def test_the_week_every_thing_on_its_day_and_the_daily_ones_once(owner, cl
     later = client.get(f"/api/week?start={_day(7)}").json()
     assert [x["title"] for x in later["days"][1]["items"]] == ["Через восемь дней"]
     assert client.get(f"/api/week?start={_day(-5)}").json()["start"] == _day()          # the past is not leafed to
->>>>>>> feat/week

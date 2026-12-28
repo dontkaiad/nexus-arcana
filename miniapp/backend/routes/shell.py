@@ -338,8 +338,6 @@ async def get_day(mode: str = Query("nexus", pattern="^(nexus|arcana)$"), tg_id:
     return out
 
 
-<<<<<<< HEAD
-=======
 _WEEK = 7
 _SHORT = ["пн", "вт", "ср", "чт", "пт", "сб", "вс"]
 
@@ -395,7 +393,6 @@ async def get_week(mode: str = Query("nexus", pattern="^(nexus|arcana)$"), start
                      for d in days]}
 
 
->>>>>>> feat/week
 @router.get("/day/task/{task_id}")
 async def get_day_task(task_id: str, tg_id: int = Depends(current_user_id)) -> Dict[str, Any]:
     """One thing as the plan gives it: a notification opens its card, and it may stand in no plan of today."""
