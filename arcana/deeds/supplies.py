@@ -46,7 +46,7 @@ async def undo(user_id: str, first: int, last: int) -> str:
         outcomes.append(outcome)
     if journal.UNDONE in outcomes and journal.CHANGED in outcomes:
         return "partial"
-    for wanted in (journal.UNDONE, journal.ALREADY_UNDONE, journal.CHANGED, journal.EXPIRED):
+    for wanted in (journal.UNDONE, journal.CHANGED, journal.ALREADY_UNDONE, journal.EXPIRED):
         if wanted in outcomes:
             return wanted
     return journal.NOT_FOUND
