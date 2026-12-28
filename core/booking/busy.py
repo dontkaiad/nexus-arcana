@@ -32,9 +32,8 @@ from typing import List, Optional
 import sqlalchemy as sa
 
 from core.owner import require_owner
-from arcana.repos.works_tables import works, work_status
 from core.booking.tables import BLOCKING_BOOKING_STATUSES, booking, booking_block
-from core.repos.tasks_tables import tasks, task_status
+from core.booking import owner_deeds
 
 # A Nexus task / Arcana work is a point in time; treat it as this long by
 # default (#241: overridable per-row via tasks.duration_min / works.duration_min).
@@ -43,16 +42,6 @@ DEFAULT_BUSY_MINUTES = 60
 # duration, starting just before `start`, is still caught. A day is generous —
 # nothing books longer than that.
 _MAX_PLAUSIBLE_DURATION_MIN = 24 * 60
-
-# Закрытые статусы. Регистр РАЗНЫЙ: у задач Nexus 'Done'/'Archived', у works в PG
-# 'done'/'archived' — поэтому сравниваем через lower() (#273). Единственное место,
-# agenda.py берёт отсюда же.
-DONE_CODES = ("done", "archived")
-
-
-def done_status_ids(status_table):
-    """SELECT id статусов «закрыто/архив» без учёта регистра кода (task_status / work_status)."""
-    return sa.select(status_table.c.id).where(sa.func.lower(status_table.c.code).in_(DONE_CODES))
 
 # Kai's display zone for the booking UI/ICS/Zarya (no per-user tz lookup here —
 # busy.py runs sync in a thread off a plain SQLAlchemy engine, and the whole
@@ -112,6 +101,8 @@ def _busy_sync(engine, user_id: str, start: datetime, end: datetime,
     fetch_from = start - timedelta(minutes=_MAX_PLAUSIBLE_DURATION_MIN)
     out: List[BusyInterval] = []
 
+    task_rows, work_rows = owner_deeds.open_timed(engine, user_id, fetch_from, end)
+
     with engine.connect() as conn:
         # ── Nexus tasks with a deadline ─────────────────────────────────────
         # A task auto-created by linkage.py for a confirmed/held booking
@@ -121,23 +112,13 @@ def _busy_sync(engine, user_id: str, start: datetime, end: datetime,
         # booked meeting showed up TWICE: once as a 1h "task" block (the
         # task's own duration_min at creation was a separate, since-fixed
         # bug — #26x) and once as the correct-length "booking" block.
-        linked_task_ids = (
+        linked_tasks = set(conn.execute(
             sa.select(booking.c.nexus_task_id)
             .where(booking.c.status.in_(BLOCKING_BOOKING_STATUSES))
-            .where(booking.c.nexus_task_id.isnot(None))
-        )
-        done_ids = done_status_ids(task_status)
-        q = (
-            sa.select(tasks.c.id, tasks.c.title, tasks.c.deadline, tasks.c.duration_min,
-                      tasks.c.deadline_all_day)
-            .where(tasks.c.status_id.notin_(done_ids))
-            .where(tasks.c.deadline.isnot(None))
-            .where(tasks.c.deadline >= fetch_from)
-            .where(tasks.c.deadline < end)
-            .where(sa.cast(tasks.c.id, sa.Text).notin_(linked_task_ids))
-        )
-        q = q.where(tasks.c.user_id == require_owner(user_id))
-        for row in conn.execute(q):
+            .where(booking.c.nexus_task_id.isnot(None))).scalars())
+        for row in task_rows:
+            if str(row.id) in linked_tasks:
+                continue
             d = _as_utc(row.deadline)
             if d is None:
                 continue
@@ -159,23 +140,14 @@ def _busy_sync(engine, user_id: str, start: datetime, end: datetime,
                 out.append(iv)
 
         # ── Arcana works with scheduled_at ─────────────────────────────────
-        wdone = done_status_ids(work_status)
-        wq = (
-            sa.select(works.c.id, works.c.title, works.c.scheduled_at, works.c.duration_min)
-            .where(works.c.scheduled_at.isnot(None))
-            .where(works.c.scheduled_at >= fetch_from)
-            .where(works.c.scheduled_at < end)
-        )
-        # work_status may lack the Done/Archived codes on older DBs — notin_ of an
-        # empty subquery is still fine
-        wq = wq.where(works.c.status_id.notin_(wdone))
-        wq = wq.where(works.c.user_id == require_owner(user_id))
         # a work made for a booking is that booking below, with its own hours, as with the tasks above
-        wq = wq.where(sa.cast(works.c.id, sa.Text).notin_(
+        linked_works = set(conn.execute(
             sa.select(booking.c.arcana_work_id)
             .where(booking.c.status.in_(BLOCKING_BOOKING_STATUSES))
-            .where(booking.c.arcana_work_id.isnot(None))))
-        for row in conn.execute(wq):
+            .where(booking.c.arcana_work_id.isnot(None))).scalars())
+        for row in work_rows:
+            if str(row.id) in linked_works:
+                continue
             s = _as_utc(row.scheduled_at)
             if s is None:
                 continue

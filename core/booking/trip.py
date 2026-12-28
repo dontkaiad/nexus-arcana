@@ -19,6 +19,7 @@ from typing import List, Optional, Tuple
 
 import sqlalchemy as sa
 
+from core.booking import owner_deeds
 from core.owner import require_owner
 
 logger = logging.getLogger("booking.trip")
@@ -175,17 +176,8 @@ def _engine():
     return get_engine()
 
 
-def _find_task(conn, user_id: str, title: str) -> Optional[int]:
-    from core.repos.tasks_tables import task_status, tasks
-    return conn.execute(
-        sa.select(tasks.c.id).select_from(tasks.join(task_status, task_status.c.id == tasks.c.status_id))
-        .where(tasks.c.user_id == user_id, tasks.c.title == title, task_status.c.code.notin_(["Done", "Archived"]))
-        .order_by(tasks.c.id)).scalar()
-
-
 def _find_task_sync(user_id: str, title: str) -> Optional[int]:
-    with _engine().begin() as conn:
-        return _find_task(conn, user_id, title)
+    return owner_deeds.open_task_titled(_engine(), user_id, title)
 
 
 async def _create_task(user_id: str, trip: Trip, block_id: int, remind: datetime) -> Tuple[Optional[int], bool]:
@@ -218,11 +210,7 @@ async def create_trip(user_id: str, trip: Trip, today: date) -> TripResult:
 
 
 def _sitter_task_open_sync(user_id: str, task_id: int) -> bool:
-    from core.repos.tasks_tables import task_status, tasks
-    with _engine().begin() as conn:
-        row = conn.execute(
-            sa.select(tasks.c.title, task_status.c.code).select_from(tasks.join(task_status, task_status.c.id == tasks.c.status_id))
-            .where(tasks.c.id == task_id, tasks.c.user_id == user_id)).first()
+    row = owner_deeds.task_title_and_status(_engine(), user_id, task_id)
     # чужая, не та задача, уже выполнена (ситтер выбран) или архив — не трогаем
     return bool(row) and row.title.startswith(TASK_PREFIX) and row.code not in ("Done", "Archived")
 
