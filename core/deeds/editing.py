@@ -132,6 +132,11 @@ async def edit(task_id: str, *, user_id: str, tg_id: int = 0, title: Optional[st
     if status in OPEN_STATUSES:
         props["Статус"], values["status"] = _status(status), status
 
+    if duration is not KEEP and duration and not deeds.is_recurring(task) and _goes_past_the_ring(task, duration):
+        # «напомни позже» was said when the task was shorter: it goes on over that hour, so she is asked at its end
+        props["Напоминание"] = {"date": None}
+        task = dataclasses.replace(task, reminder="")
+
     if props:
         await deeds._repo.set_props(task.id, props, user_id=user_id)
     if cat_id is not KEEP:
@@ -147,6 +152,16 @@ async def edit(task_id: str, *, user_id: str, tg_id: int = 0, title: Optional[st
                                     duration_min=duration if lasts else task.duration_min)
         await deeds._quietly("jobs", lambda: _rearm(fresh, tg_id, chat_id or tg_id, tz_offset))
     return result
+
+
+def _goes_past_the_ring(task, duration: int) -> bool:
+    """The reminder stood after the old end of the task and falls inside the new length. One set inside the task on purpose
+    stands before the old end and stays."""
+    if not task.reminder or not task.deadline or getattr(task, "deadline_all_day", False):
+        return False
+    start, rings = (datetime.fromisoformat(to_local_wall(v, 0)[:16]) for v in (task.deadline, task.reminder))
+    old_end = start + timedelta(minutes=task.duration_min or 0)
+    return start < rings and old_end <= rings < start + timedelta(minutes=duration)
 
 
 async def _rearm(task, tg_id: int, chat_id: int, tz_offset: Optional[int]) -> None:

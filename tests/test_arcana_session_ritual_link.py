@@ -81,7 +81,7 @@ async def test_handle_add_session_single_passes_link_ritual_true():
                AsyncMock(side_effect=[_SINGLE_JSON, "<p>ok</p>"])), \
          patch("arcana.handlers.sessions.get_user_tz", AsyncMock(return_value=3)), \
          patch("core.memory.get_figurant_facts", AsyncMock(return_value=[])), \
-         patch.object(cr, "resolve_or_create", AsyncMock(return_value="c-olia")), \
+         patch("arcana.handlers.new_client.known_or_ask", AsyncMock(return_value="c-olia")), \
          patch("arcana.handlers.sessions._save_and_post_triplet", saver):
         await sess.handle_add_session(_session_msg(), "уля как лёг приворот", user_id="u")
 
@@ -100,7 +100,7 @@ async def test_handle_add_session_single_link_ritual_false_by_default():
                AsyncMock(side_effect=[json.dumps(j), "<p>ok</p>"])), \
          patch("arcana.handlers.sessions.get_user_tz", AsyncMock(return_value=3)), \
          patch("core.memory.get_figurant_facts", AsyncMock(return_value=[])), \
-         patch.object(cr, "resolve_or_create", AsyncMock(return_value="c-olia")), \
+         patch("arcana.handlers.new_client.known_or_ask", AsyncMock(return_value="c-olia")), \
          patch("arcana.handlers.sessions._save_and_post_triplet", saver):
         await sess.handle_add_session(_session_msg(), "уля расклад", user_id="u")
 

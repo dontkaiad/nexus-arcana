@@ -9,6 +9,7 @@ import CatAvatar from './CatAvatar'
 import CatCard from './CatCard'
 import CatForm from './CatForm'
 import GeneralFacts from './GeneralFacts'
+import SitterPreview from './SitterPreview'
 import { careLines } from './careBlock'
 import { listCats } from './catsApi'
 
@@ -21,6 +22,7 @@ export default function CatsTab({ s, Sheet, onClose, onChanged, inline, initialI
   const [err, setErr] = useState('')
   const [tick, setTick] = useState(0)
   const [creating, setCreating] = useState(false)
+  const [sitter, setSitter] = useState(false)
   useBackLayer(view.name !== 'list', () => back())
 
   useEffect(() => {
@@ -44,7 +46,13 @@ export default function CatsTab({ s, Sheet, onClose, onChanged, inline, initialI
       {view.name === 'list' && (
         <div>
           {!inline && <Header s={s} onBack={onClose} title="Коты" />}
-          <Btn s={s} style={{ width: '100%', marginBottom: 8 }} onClick={() => setCreating(true)}>+ Кот</Btn>
+          <Sheet s={s} open={sitter} onClose={() => setSitter(false)} title="Что видит ситтер">
+            {sitter && <SitterPreview s={s} />}
+          </Sheet>
+          <div style={{ display: 'flex', gap: 8, marginBottom: 8 }}>
+            <Btn s={s} style={{ flex: 1 }} onClick={() => setCreating(true)}>+ Кот</Btn>
+            <Btn s={s} style={{ flex: 1 }} onClick={() => setSitter(true)}>Что видит ситтер</Btn>
+          </div>
           <CatForm s={s} Sheet={Sheet} open={creating} onClose={() => setCreating(false)}
             onSaved={(c) => { setCreating(false); refresh(); setView({ name: 'card', id: c.id }) }} />
 

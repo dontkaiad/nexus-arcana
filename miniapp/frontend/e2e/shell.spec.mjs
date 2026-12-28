@@ -459,7 +459,7 @@ test('a press on the chosen time takes it off, a double press on a thing selects
   await expect.poll(() => posted(api, '/api/tasks/3/edit').map((c) => c.body)).toEqual([{ no_time: true }])
 })
 
-const openSectionByName = async (page, label, change = () => {}) => {
+const openSectionByName = async (page, label, change = () => {}, shown = '.itemlist') => {
   await page.clock.setFixedTime(new Date('2026-12-23T18:00:00+03:00'))
   const data = makeData()
   change(data)
@@ -471,7 +471,7 @@ const openSectionByName = async (page, label, change = () => {}) => {
     await page.getByRole('button', { name: 'Мозг', exact: true }).click()
     await page.locator('.tile', { hasText: label }).click()
   }
-  await expect(page.locator('.itemlist')).toBeVisible()
+  await expect(page.locator(shown).first()).toBeVisible()
   return api
 }
 const thingRow = (page, name) => page.locator('.itemlist .dr', { hasText: name })
@@ -684,4 +684,10 @@ test('purchases: what the cats run out of stands on their shelf, a tick buys it 
   expect(posted(api, '/api/shell/cats/bought').map((c) => c.body)).toEqual([{ item_id: 3 }])
   await page.getByRole('button', { name: 'Вернуть', exact: true }).click()
   await expect(thing).toHaveCount(1)
+})
+
+test('what the sitter sees is opened from the cats, not from the purchases', async ({ page }) => {
+  await openSectionByName(page, 'Коты', undefined, '.inline-tab')
+  await page.getByRole('button', { name: 'Что видит ситтер' }).click()
+  await expect(page.getByText('Тестовый корм')).toBeVisible()
 })

@@ -4,6 +4,8 @@
 
 | Action | Rule |
 |---|---|
+| `parse_ritual` | what the model read in a message (`arcana/deeds/ritual_parse.py`); writes nothing |
+| `preview` | a checked draft from the parsed message and the card to show before saving; writes nothing |
 | `draft` | checks owner and client, writes nothing; the caller saves after a confirmation |
 | `save` | once per owner, client, day, content and money |
 | `link_work` | closes the client's open work, or makes a done one |
