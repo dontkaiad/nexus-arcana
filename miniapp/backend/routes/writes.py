@@ -16,6 +16,7 @@ from typing import Any, Optional
 from fastapi import APIRouter, Depends, Header, HTTPException
 from pydantic import BaseModel, Field
 
+from core.arcana_gate import supplies as supplies_gate
 from core import arcana_gate
 from core import memory_secrets
 from core.atelier import appearance
@@ -1735,6 +1736,10 @@ async def list_create(
     return await idempotent(tg_id, idempotency_key, lambda: _list_create(body, tg_id))
 
 
+def _refused():
+    raise HTTPException(status_code=500, detail="failed to create list item")
+
+
 async def _list_create(body: "ListCreateBody", tg_id: int) -> dict[str, Any]:
     if body.type not in _LIST_TYPES:
         raise HTTPException(status_code=400, detail=f"type must be one of {sorted(_LIST_TYPES)}")
@@ -1742,6 +1747,11 @@ async def _list_create(body: "ListCreateBody", tg_id: int) -> dict[str, Any]:
     notion_type = _LIST_TYPES[body.type]
     is_arcana = (body.bot or "").lower() == "arcana"
     try:
+        if is_arcana and notion_type in (supplies_gate.PURCHASES, supplies_gate.STOCK):
+            added = await supplies_gate.add(user_id, notion_type, [{
+                "name": body.name, "category": body.cat or "", "qty": body.qty, "note": body.note or "",
+                "group": body.group or ""}])
+            return {"ok": True, "id": added[0].item_id} if added else _refused()
         if is_arcana:
             item = await _arcana_inv_repo.add_item(
                 name=body.name,
@@ -1768,6 +1778,8 @@ async def _list_create(body: "ListCreateBody", tg_id: int) -> dict[str, Any]:
                 expires_at=body.expires,
                 user_id=user_id,
             )
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error("list_create PG failed: %s", e)
         raise HTTPException(status_code=500, detail="failed to create list item")
