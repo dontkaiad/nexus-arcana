@@ -63,6 +63,19 @@ def note(conn, user_id: str, kind: str, row_id: int, after: Dict[str, Any]) -> i
         {"u": require_owner(user_id), "k": kind, "r": row_id, "a": _json(after)}).scalar_one())
 
 
+def changed_in(conn, user_id: str, kind: str, table: str, row_id: int, before: Dict[str, Any], columns: Iterable[str],
+               extra: Optional[Dict[str, Any]] = None, guard: Iterable[str] = ()) -> int:
+    """`changed` inside the caller's transaction."""
+    now = row(conn, table, row_id, require_owner(user_id))
+    if now is None:
+        return 0
+    moved = [c for c in columns if before.get(c) != now.get(c)]
+    if not moved and not extra:
+        return 0
+    after = {"was": {c: before.get(c) for c in moved}, "now": {c: now.get(c) for c in (*moved, *guard)}, **(extra or {})}
+    return note(conn, user_id, kind, row_id, after)
+
+
 def added(conn, user_id: str, kind: str, table: str, row_id: int) -> int:
     return note(conn, user_id, kind, row_id, {"row": row(conn, table, row_id, user_id)})
 
@@ -79,15 +92,7 @@ def _snapshot(table: str, row_id: str, user_id: str) -> Optional[Dict[str, Any]]
 def _changed(user_id: str, kind: str, table: str, row_id: str, before: Dict[str, Any], columns: Iterable[str],
              extra: Optional[Dict[str, Any]], guard: Iterable[str] = ()) -> int:
     with get_engine().begin() as conn:
-        now = row(conn, table, int(row_id), require_owner(user_id))
-        if now is None:
-            return 0
-        moved = [c for c in columns if before.get(c) != now.get(c)]
-        if not moved and not extra:
-            return 0
-        after = {"was": {c: before.get(c) for c in moved},
-                 "now": {c: now.get(c) for c in (*moved, *guard)}, **(extra or {})}
-        return note(conn, user_id, kind, int(row_id), after)
+        return changed_in(conn, user_id, kind, table, int(row_id), before, columns, extra, guard)
 
 
 def _claim(conn, write_id: int, user_id: str, kind: str):

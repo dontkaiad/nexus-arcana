@@ -11,6 +11,8 @@ import re
 from decimal import Decimal
 from typing import Optional
 
+from core.owner import require_owner
+
 logger = logging.getLogger("core.payment")
 
 # Канонические значения select-полей Notion (используются в build_payment_props).
@@ -123,13 +125,45 @@ def _resolve_src_id(conn, payment_source_table, code: str) -> Optional[int]:
     return row[0] if row else None
 
 
+def _live(table, record_id: int, user_id: str):
+    """The owner's record that has not been removed: the only one money may be written to."""
+    return (table.c.id == record_id, table.c.user_id == require_owner(user_id), table.c.archived.isnot(True))
+
+
+def _table_of(target: str):
+    if target == "sessions":
+        from arcana.repos.sessions_tables import sessions
+        return sessions
+    if target == "rituals":
+        from arcana.repos.rituals_tables import rituals
+        return rituals
+    raise ValueError(f"unknown target: {target}")
+
+
+def _record_alive_sync(page_id: str, target: str, user_id: str) -> bool:
+    from core.db import get_engine
+    from sqlalchemy import select
+
+    if not str(page_id).isdigit() or not user_id:
+        return False
+    table = _table_of(target)
+    with get_engine().connect() as conn:
+        return conn.execute(select(table.c.id).where(*_live(table, int(page_id), user_id))).first() is not None
+
+
+async def record_alive(page_id: str, target: str, user_id: str) -> bool:
+    """False: the reading or ritual is removed, gone or somebody else's."""
+    return await asyncio.to_thread(_record_alive_sync, page_id, target, user_id)
+
+
 def _write_payment_sync(
     page_id: str,
     target: str,
     kind: str,
     amount: int = 0,
     barter_what: str = "",
-) -> None:
+    user_id: str = "",
+) -> bool:
     from core.db import get_engine
 
     try:
@@ -176,15 +210,17 @@ def _write_payment_sync(
     else:
         raise ValueError(f"unknown payment kind: {kind}")
 
+    if not user_id:
+        return False
     with get_engine().begin() as conn:
         if src_code:
             src_id = _resolve_src_id(conn, payment_source, src_code)
             if src_id:
                 vals["payment_src_id"] = src_id
-        conn.execute(table.update().where(table.c.id == pid).values(**vals))
+        return conn.execute(table.update().where(*_live(table, pid, user_id)).values(**vals)).rowcount > 0
 
 
-def _resolve_barter_received_sync(page_id: str, target: str) -> None:
+def _resolve_barter_received_sync(page_id: str, target: str, user_id: str) -> bool:
     from core.db import get_engine
     from sqlalchemy import select
 
@@ -192,7 +228,9 @@ def _resolve_barter_received_sync(page_id: str, target: str) -> None:
         pid = int(page_id)
     except (ValueError, TypeError):
         logger.error("resolve_barter_received: invalid page_id %r", page_id)
-        return
+        return False
+    if not user_id:
+        return False
 
     if target == "sessions":
         from arcana.repos.sessions_tables import sessions
@@ -203,12 +241,15 @@ def _resolve_barter_received_sync(page_id: str, target: str) -> None:
         table   = rituals
         sum_col = rituals.c.price
     else:
-        return
+        return False
 
     with get_engine().begin() as conn:
-        row = conn.execute(select(sum_col).where(table.c.id == pid)).fetchone()
-        if row and row[0] and row[0] > 0:
-            conn.execute(table.update().where(table.c.id == pid).values(paid=row[0]))
+        row = conn.execute(select(sum_col).where(*_live(table, pid, user_id))).fetchone()
+        if row is None:
+            return False
+        if row[0] and row[0] > 0:
+            conn.execute(table.update().where(*_live(table, pid, user_id)).values(paid=row[0]))
+    return True
 
 
 async def write_payment(
@@ -217,11 +258,13 @@ async def write_payment(
     kind: str,
     amount: int = 0,
     barter_what: str = "",
-) -> None:
-    """Записывает оплату в PG sessions или rituals."""
+    *,
+    user_id: str,
+) -> bool:
+    """Записывает оплату в PG sessions или rituals. False: записи нет, она убрана или чужая — ничего не записано."""
     try:
-        await asyncio.to_thread(
-            _write_payment_sync, page_id, target, kind, amount, barter_what
+        return await asyncio.to_thread(
+            _write_payment_sync, page_id, target, kind, amount, barter_what, user_id
         )
     except Exception as e:
         logger.error(
@@ -231,6 +274,6 @@ async def write_payment(
         raise
 
 
-async def resolve_barter_received(page_id: str, target: str) -> None:
+async def resolve_barter_received(page_id: str, target: str, *, user_id: str) -> bool:
     """[✅ Получила] на pending-бартере — выставляет Оплачено = Сумма."""
-    await asyncio.to_thread(_resolve_barter_received_sync, page_id, target)
+    return await asyncio.to_thread(_resolve_barter_received_sync, page_id, target, user_id)

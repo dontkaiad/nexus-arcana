@@ -8,6 +8,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Tuple
 
+from arcana.deeds import works
 from arcana.repos import pg_practice_journal as journal
 from arcana.repos.clients_repo import ClientsRepo
 from arcana.repos.sessions_repo import SessionsRepo
@@ -61,11 +62,12 @@ async def save(*, user_id: str, **fields: Any) -> Saved:
 
 
 async def link_work(user_id: str, page_ids: List[str], client_id: str, title: str) -> Tuple[Optional[str], bool]:
-    """Close the client's open work of a reading, or make a done one; a made one is remembered for «Вернуть»."""
+    """Close the client's open work of a reading, or make a done one; both are remembered for «Вернуть»."""
     from core.work_relation import link_practice_record
-    work_id, created = await link_practice_record("session", page_ids, client_id, "🃏 Расклад", title, user_id)
-    if work_id and created:
-        await _repo.note_work(page_ids[0], work_id, user_id)
+    closed: List[int] = []
+    work_id, created = await link_practice_record("session", page_ids, client_id, "🃏 Расклад", title, user_id, closed)
+    if work_id and (created or closed):
+        await _repo.note_work(page_ids, work_id, user_id, 0 if created else closed[0])
     return work_id, created
 
 
@@ -92,7 +94,12 @@ async def undo_save(user_id: str, write_id: int) -> Tuple[str, List[str]]:
     """Take back a saved reading or a `batch`. (outcome, removed page ids)."""
     if not user_id:
         return journal.NOT_FOUND, []
-    return await _repo.undo_saved(write_id, user_id)
+    outcome, removed = await _repo.undo_saved(write_id, user_id)
+    for page_id in removed:
+        done = await _repo.closed_work(page_id, user_id)
+        if done:
+            await works.undo(user_id, done)                 # the work it closed is open again
+    return outcome, removed
 
 
 async def undo_verdict(user_id: str, write_id: int) -> str:

@@ -15,6 +15,7 @@ from sqlalchemy import select, or_, func
 from core.owner import require_owner
 from sqlalchemy import text as sql
 from arcana.repos import pg_practice_journal as journal
+from arcana.repos import pg_practice_works as practice_works
 from arcana.repos.sessions_repo import (
     TripletEntry, PrevSessionSnippet, SessionSearchResult,
 )
@@ -319,12 +320,20 @@ class PgSessionsRepo:
         """(session id, journal id); journal id 0: the same reading was already there."""
         return await asyncio.to_thread(self._record_sync, args)
 
-    def _note_work_sync(self, session_id: str, work_id: str, user_id: str) -> None:
+    def _note_work_sync(self, record_ids: list, work_id: str, user_id: str, done_write: int) -> None:
         with get_engine().begin() as conn:
-            journal.note(conn, user_id, "session_work", int(session_id), {"work": int(work_id)})
+            practice_works.note_in(conn, "sessions", record_ids, int(work_id), user_id, done_write)
 
-    async def note_work(self, session_id: str, work_id: str, user_id: str) -> None:
-        await asyncio.to_thread(self._note_work_sync, session_id, work_id, user_id)
+    async def note_work(self, record_ids: list, work_id: str, user_id: str, done_write: int = 0) -> None:
+        await asyncio.to_thread(self._note_work_sync, record_ids, work_id, user_id, done_write)
+
+    def _closed_work_sync(self, record_id: str, user_id: str) -> Optional[int]:
+        with get_engine().connect() as conn:
+            return practice_works.closed_in(conn, "sessions", int(record_id), require_owner(user_id))
+
+    async def closed_work(self, record_id: str, user_id: str) -> Optional[int]:
+        """The «done» to take back after this record was removed; None: leave the work as it is."""
+        return await asyncio.to_thread(self._closed_work_sync, record_id, user_id)
 
     def _remove_in(self, conn, session_id: int, user_id: str) -> None:
         """Archive; a work that was made only for archived readings goes with them."""
@@ -337,7 +346,7 @@ class PgSessionsRepo:
             "UPDATE works SET status_id = (SELECT id FROM work_status WHERE code = 'archived'), updated_at = now() "
             "WHERE id = :w AND user_id = :u "
             "AND EXISTS (SELECT 1 FROM practice_writes p WHERE p.user_id = :u AND p.kind = 'session_work' "
-            "            AND p.after->>'work' = CAST(:w AS text)) "
+            "            AND p.after->>'work' = CAST(:w AS text) AND coalesce(p.after->>'created', 'true') = 'true') "
             "AND NOT EXISTS (SELECT 1 FROM sessions s WHERE s.user_id = :u AND s.work_id = :w AND NOT s.archived)"),
             {"w": work_id, "u": user_id})
 

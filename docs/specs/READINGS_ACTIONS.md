@@ -11,5 +11,8 @@
 | `undo_save`, `undo_verdict` | «↩️ Вернуть», 7 days; refused for an edited reading |
 
 A reading that carries money at save gets no «Вернуть»: money is not an action here. Undo archives the reading, drops it
-from the voice index, clears the theme summaries, and archives a work that was made only for it; a work that was open
-before stays done.
+from the voice index, clears the theme summaries, and archives a work that was made only for it. A work that was open
+before is opened again (`closed_work`), a repeating one goes back a cycle, unless the work reads differently than that
+save left it or another reading of the same send still lives.
+
+A payment button under a removed reading writes nothing and says so (`core/payment`: the owner's, not archived).

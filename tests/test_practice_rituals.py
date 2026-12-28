@@ -86,15 +86,32 @@ async def test_a_removed_ritual_takes_nothing_from_the_stock():
     assert float(_value("SELECT quantity FROM arcana_inventory WHERE user_id = :u", user)) == 3
 
 
-async def test_a_failed_write_off_can_be_pressed_again():
+async def test_a_write_off_that_fails_half_way_writes_nothing():
     user = _user()
+    for name in ("Свеча первая", "Свеча вторая"):
+        await PgArcanaInventoryRepo().add_item(name=name, quantity=3, user_id=user)
     saved = await rituals.save(user_id=user, **RITUAL)
-    rows = [{"found": True, "inventory_name": "Свеча", "name": "свеча", "needed": 1, "after": 2, "unit": "шт"}]
-    with patch("arcana.deeds.rituals.inventory_update", AsyncMock(side_effect=RuntimeError("db"))):
+    rows = [{"found": True, "inventory_name": n, "name": n, "needed": 1, "after": 2, "unit": "шт"}
+            for n in ("Свеча первая", "Свеча вторая")]
+    total = "SELECT sum(quantity) FROM arcana_inventory WHERE user_id = :u"
+
+    real, calls = PgArcanaInventoryRepo.set_left_in, []
+
+    def second_fails(self, *args):
+        calls.append(1)
+        if len(calls) == 2:
+            raise RuntimeError("db")
+        real(self, *args)
+
+    with patch.object(PgArcanaInventoryRepo, "set_left_in", second_fails):
         with pytest.raises(RuntimeError):
             await rituals.write_off(user, rows, saved.ritual.id)
-    with patch("arcana.deeds.rituals.inventory_update", AsyncMock(return_value={})):
-        assert (await rituals.write_off(user, rows, saved.ritual.id)).outcome == rituals.SAVED
+    assert float(_value(total, user)) == 6
+
+    done = await rituals.write_off(user, rows, saved.ritual.id)              # pressed again
+    assert len(done.writes) == 2 and float(_value(total, user)) == 4
+    assert await rituals.undo_write_off(user, min(done.writes), max(done.writes)) == "undone"
+    assert float(_value(total, user)) == 6
 
 
 async def test_a_sum_added_on_resend_is_not_dropped():

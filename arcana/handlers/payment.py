@@ -22,10 +22,12 @@ from aiogram.types import (
 )
 
 from core.payment import (
-    parse_amount, write_payment, resolve_barter_received,
+    parse_amount, record_alive, write_payment, resolve_barter_received,
 )
 
 logger = logging.getLogger("arcana.payment")
+
+REMOVED = "⚠️ Эта запись убрана, оплату не записала."
 
 router = Router()
 
@@ -107,10 +109,29 @@ async def _clear_pending(uid: int) -> None:
 # ── Callbacks ──────────────────────────────────────────────────────────────
 
 
+async def _owner(tg_id: int) -> str:
+    from core.user_manager import get_user_id
+    return (await get_user_id(tg_id)) or ""
+
+
+async def _refused_removed(call: CallbackQuery, target: str, sid: str) -> bool:
+    """A button under a record that has since been removed asks nothing and goes away."""
+    if await record_alive(sid, target, await _owner(call.from_user.id)):
+        return False
+    try:
+        await call.message.edit_reply_markup(reply_markup=None)
+    except Exception:
+        pass
+    await call.message.answer(REMOVED)
+    return True
+
+
 @router.callback_query(F.data.startswith("pay_money:"))
 async def cb_pay_money(call: CallbackQuery) -> None:
     await call.answer()
     _, target, sid = call.data.split(":", 2)
+    if await _refused_removed(call, target, sid):
+        return
     await _set_pending(call.from_user.id, {
         "type": "awaiting_payment_amount", "target": target, "short_id": sid,
     })
@@ -133,9 +154,12 @@ async def cb_pay_gift(call: CallbackQuery) -> None:
         await call.message.answer("⚠️ Запись не найдена.")
         return
     try:
-        await write_payment(page_id, target, "gift")
+        written = await write_payment(page_id, target, "gift", user_id=user_id)
     except Exception:
         await call.message.answer("⚠️ Не получилось сохранить оплату.")
+        return
+    if not written:
+        await call.message.answer(REMOVED)
         return
     label = _label_for_target(target)
     try:
@@ -149,6 +173,8 @@ async def cb_pay_gift(call: CallbackQuery) -> None:
 async def cb_pay_debt(call: CallbackQuery) -> None:
     await call.answer()
     _, target, sid = call.data.split(":", 2)
+    if await _refused_removed(call, target, sid):
+        return
     await _set_pending(call.from_user.id, {
         "type": "awaiting_debt_amount", "target": target, "short_id": sid,
     })
@@ -163,6 +189,8 @@ async def cb_pay_debt(call: CallbackQuery) -> None:
 async def cb_pay_barter(call: CallbackQuery) -> None:
     await call.answer()
     _, target, sid = call.data.split(":", 2)
+    if await _refused_removed(call, target, sid):
+        return
     await _set_pending(call.from_user.id, {
         "type": "awaiting_barter_what", "target": target, "short_id": sid,
     })
@@ -186,11 +214,14 @@ async def cb_barter_done(call: CallbackQuery) -> None:
         await call.message.answer("⚠️ Запись не найдена.")
         return
     try:
-        await write_payment(page_id, target, "barter_done", barter_what=barter_what)
+        written = await write_payment(page_id, target, "barter_done", barter_what=barter_what, user_id=user_id)
     except Exception:
         await call.message.answer("⚠️ Не получилось сохранить.")
         return
     await _clear_pending(call.from_user.id)
+    if not written:
+        await call.message.answer(REMOVED)
+        return
     try:
         await call.message.edit_reply_markup(reply_markup=None)
     except Exception:
@@ -211,11 +242,14 @@ async def cb_barter_wait(call: CallbackQuery) -> None:
         await call.message.answer("⚠️ Запись не найдена.")
         return
     try:
-        await write_payment(page_id, target, "barter_wait", barter_what=barter_what)
+        written = await write_payment(page_id, target, "barter_wait", barter_what=barter_what, user_id=user_id)
     except Exception:
         await call.message.answer("⚠️ Не получилось сохранить.")
         return
     await _clear_pending(call.from_user.id)
+    if not written:
+        await call.message.answer(REMOVED)
+        return
     try:
         await call.message.edit_reply_markup(reply_markup=None)
     except Exception:
@@ -237,9 +271,12 @@ async def cb_barter_resolve(call: CallbackQuery) -> None:
     if not page_id:
         return
     try:
-        await resolve_barter_received(page_id, target)
+        written = await resolve_barter_received(page_id, target, user_id=user_id)
     except Exception:
         await call.message.answer("⚠️ Не получилось закрыть бартер.")
+        return
+    if not written:
+        await call.message.answer(REMOVED)
         return
     try:
         await call.message.edit_reply_markup(reply_markup=None)
@@ -252,6 +289,8 @@ async def cb_barter_resolve(call: CallbackQuery) -> None:
 async def cb_barter_to_money(call: CallbackQuery) -> None:
     await call.answer()
     _, target, sid = call.data.split(":", 2)
+    if await _refused_removed(call, target, sid):
+        return
     await _set_pending(call.from_user.id, {
         "type": "awaiting_barter_money", "target": target, "short_id": sid,
     })
@@ -291,11 +330,14 @@ async def handle_payment_text(
             await message.answer("⚠️ Запись не найдена.")
             return True
         try:
-            await write_payment(page_id, target, "money", amount=n)
+            written = await write_payment(page_id, target, "money", amount=n, user_id=user_id)
         except Exception:
             await message.answer("⚠️ Не получилось записать оплату.")
             return True
         await _clear_pending(message.from_user.id)
+        if not written:
+            await message.answer(REMOVED)
+            return True
         await message.answer(f"✅ Оплата {n}₽ за {label.lower()} сохранена")
         return True
 
@@ -309,11 +351,14 @@ async def handle_payment_text(
             await message.answer("⚠️ Запись не найдена.")
             return True
         try:
-            await write_payment(page_id, target, "debt", amount=n)
+            written = await write_payment(page_id, target, "debt", amount=n, user_id=user_id)
         except Exception:
             await message.answer("⚠️ Не получилось записать.")
             return True
         await _clear_pending(message.from_user.id)
+        if not written:
+            await message.answer(REMOVED)
+            return True
         await message.answer(f"📅 Долг {n}₽ за {label.lower()} зафиксирован")
         return True
 
@@ -321,8 +366,8 @@ async def handle_payment_text(
         # Сохраняем барtre_what и спрашиваем статус.
         pending["barter_what"] = text.strip()
         await _set_pending(message.from_user.id, pending)
-        if not page_id:
-            await message.answer("⚠️ Запись не найдена.")
+        if not page_id or not await record_alive(page_id, target, user_id):
+            await message.answer(REMOVED)
             await _clear_pending(message.from_user.id)
             return True
         await message.answer(
@@ -341,11 +386,14 @@ async def handle_payment_text(
             await message.answer("⚠️ Запись не найдена.")
             return True
         try:
-            await write_payment(page_id, target, "barter_to_money", amount=n)
+            written = await write_payment(page_id, target, "barter_to_money", amount=n, user_id=user_id)
         except Exception:
             await message.answer("⚠️ Не получилось записать.")
             return True
         await _clear_pending(message.from_user.id)
+        if not written:
+            await message.answer(REMOVED)
+            return True
         await message.answer(f"✅ Бартер конвертирован в {n}₽")
         return True
 
