@@ -45,9 +45,9 @@ async def test_archive_records_sessions_calls_archive():
     from core import deleter
     from arcana.repos.pg_sessions_repo import PgSessionsRepo
     with patch.object(PgSessionsRepo, "archive", AsyncMock(return_value=True)) as m:
-        n = await deleter.archive_records("sessions", ["5"])
+        n = await deleter.archive_records("sessions", ["5"], "u1")
     assert n == 1
-    m.assert_awaited_once_with("5")
+    m.assert_awaited_once_with("5", "u1")
 
 
 @pytest.mark.asyncio

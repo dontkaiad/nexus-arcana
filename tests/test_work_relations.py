@@ -102,7 +102,7 @@ async def test_work_relation_dispatch_and_close():
          patch.object(PgWorksRepo, "find_by_id", AsyncMock(return_value=work)), \
          patch.object(PgWorksRepo, "mark_done", AsyncMock(return_value=True)) as m_close:
         assert await wr.set_event_work_id("session", "s1", "9") is True
-        m_s.assert_awaited_once_with("s1", "9")
+        m_s.assert_awaited_once_with("s1", "9", "")
 
         assert await wr.set_event_work_id("ritual", "r1", "9") is True
         m_r.assert_awaited_once_with("r1", "9")
@@ -130,7 +130,7 @@ async def test_link_practice_record_uses_existing_open_work():
         )
     assert (wid, created) == ("9", False)
     m_create.assert_not_called()
-    assert {c.args for c in m_set.await_args_list} == {("s1", "9"), ("s2", "9")}
+    assert {c.args for c in m_set.await_args_list} == {("s1", "9", "u"), ("s2", "9", "u")}
     m_close.assert_awaited_once_with("9")
 
 

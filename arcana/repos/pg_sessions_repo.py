@@ -285,14 +285,14 @@ class PgSessionsRepo:
             ).fetchone()
         return str(row[0]) if row else None
 
-    def _find_by_id_sync(self, session_id: str) -> Optional[TripletEntry]:
+    def _find_by_id_sync(self, session_id: str, user_id: str) -> Optional[TripletEntry]:
         try:
             sid = int(session_id)
         except (ValueError, TypeError):
             return None
         with get_engine().connect() as conn:
             row = conn.execute(
-                _select_sessions().where(sessions.c.id == sid)
+                _select_sessions().where(sessions.c.id == sid, sessions.c.user_id == require_owner(user_id))
             ).fetchone()
         if not row:
             return None
@@ -358,7 +358,7 @@ class PgSessionsRepo:
         return [_row_to_search_result(r) for r in rows]
 
     def _update_interp_sync(
-        self, session_id: str, interpretation: str, summary: str
+        self, session_id: str, interpretation: str, summary: str, user_id: str
     ) -> None:
         try:
             sid = int(session_id)
@@ -368,10 +368,10 @@ class PgSessionsRepo:
         if summary:
             vals["triplet_summary"] = summary[:2000]
         with get_engine().begin() as conn:
-            conn.execute(sessions.update().where(sessions.c.id == sid).values(**vals))
+            conn.execute(sessions.update().where(sessions.c.id == sid, sessions.c.user_id == require_owner(user_id)).values(**vals))
 
     def _update_cards_sync(
-        self, session_id: str, cards: str, bottom_card: Optional[str],
+        self, session_id: str, cards: str, bottom_card: Optional[str], user_id: str
     ) -> None:
         """Правка КАРТ триплета. cards — каноническая EN-строка (как в add).
         bottom_card=None → не трогаем дно; "" → очищаем."""
@@ -383,9 +383,9 @@ class PgSessionsRepo:
         if bottom_card is not None:
             vals["bottom_card"] = bottom_card or None
         with get_engine().begin() as conn:
-            conn.execute(sessions.update().where(sessions.c.id == sid).values(**vals))
+            conn.execute(sessions.update().where(sessions.c.id == sid, sessions.c.user_id == require_owner(user_id)).values(**vals))
 
-    def _set_outcome_sync(self, session_id: str, outcome_code: str) -> bool:
+    def _set_outcome_sync(self, session_id: str, outcome_code: str, user_id: str) -> bool:
         code = _code_for(_OUTCOME_TO_CODE, outcome_code) or outcome_code
         try:
             sid = int(session_id)
@@ -397,33 +397,33 @@ class PgSessionsRepo:
                 logger.warning("set_outcome: unknown code %r", outcome_code)
                 return False
             res = conn.execute(
-                sessions.update().where(sessions.c.id == sid).values(outcome_id=oid)
+                sessions.update().where(sessions.c.id == sid, sessions.c.user_id == require_owner(user_id)).values(outcome_id=oid)
             )
         return res.rowcount > 0
 
-    def _set_photo_sync(self, session_id: str, url: str) -> bool:
+    def _set_photo_sync(self, session_id: str, url: str, user_id: str) -> bool:
         try:
             sid = int(session_id)
         except (ValueError, TypeError):
             return False
         with get_engine().begin() as conn:
             res = conn.execute(
-                sessions.update().where(sessions.c.id == sid).values(photo_url=url or None)
+                sessions.update().where(sessions.c.id == sid, sessions.c.user_id == require_owner(user_id)).values(photo_url=url or None)
             )
         return res.rowcount > 0
 
-    def _update_summary_sync(self, session_id: str, summary: str) -> None:
+    def _update_summary_sync(self, session_id: str, summary: str, user_id: str) -> None:
         try:
             sid = int(session_id)
         except (ValueError, TypeError):
             return
         with get_engine().begin() as conn:
             conn.execute(
-                sessions.update().where(sessions.c.id == sid)
+                sessions.update().where(sessions.c.id == sid, sessions.c.user_id == require_owner(user_id))
                 .values(triplet_summary=summary[:2000] if summary else None)
             )
 
-    def _set_session_summary_sync(self, session_id: str, summary: str) -> bool:
+    def _set_session_summary_sync(self, session_id: str, summary: str, user_id: str) -> bool:
         """Пишет общее саммари сессии на якорный (первый) триплет (#162)."""
         try:
             sid = int(session_id)
@@ -431,13 +431,13 @@ class PgSessionsRepo:
             return False
         with get_engine().begin() as conn:
             res = conn.execute(
-                sessions.update().where(sessions.c.id == sid)
+                sessions.update().where(sessions.c.id == sid, sessions.c.user_id == require_owner(user_id))
                 .values(session_summary=(summary or None) and summary[:4000])
             )
         return res.rowcount > 0
 
     def _clear_session_summary_sync(
-        self, session_name: str, client_id: Optional[str]
+        self, session_name: str, client_id: Optional[str], user_id: str
     ) -> int:
         """Сбрасывает session_summary на всех триплетах сессии (стало устаревшим
         после правки/удаления триплета) → миниап предложит регенерацию (#162)."""
@@ -453,7 +453,7 @@ class PgSessionsRepo:
             cond = cond & (sessions.c.client_id.is_(None))
         with get_engine().begin() as conn:
             res = conn.execute(
-                sessions.update().where(cond).values(session_summary=None)
+                sessions.update().where(cond, sessions.c.user_id == require_owner(user_id)).values(session_summary=None)
             )
         return res.rowcount or 0
 
@@ -470,7 +470,7 @@ class PgSessionsRepo:
             cond = cond & (sessions.c.client_id.is_(None))
         return cond
 
-    def _set_theme_summary_sync(self, session_id: str, summary: str) -> bool:
+    def _set_theme_summary_sync(self, session_id: str, summary: str, user_id: str) -> bool:
         """Пишет кросс-дневную сводку ТЕМЫ на якорный триплет группы (#165)."""
         try:
             sid = int(session_id)
@@ -478,13 +478,13 @@ class PgSessionsRepo:
             return False
         with get_engine().begin() as conn:
             res = conn.execute(
-                sessions.update().where(sessions.c.id == sid)
+                sessions.update().where(sessions.c.id == sid, sessions.c.user_id == require_owner(user_id))
                 .values(theme_summary=(summary or None) and summary[:4000])
             )
         return res.rowcount > 0
 
     def _clear_theme_summary_sync(
-        self, session_name: str, client_id: Optional[str]
+        self, session_name: str, client_id: Optional[str], user_id: str
     ) -> int:
         """Сбрасывает theme_summary на всех триплетах ТЕМЫ — после пополнения
         группы сводка устарела, миниап предложит «Сгенерировать» (#165)."""
@@ -493,7 +493,7 @@ class PgSessionsRepo:
         with get_engine().begin() as conn:
             res = conn.execute(
                 sessions.update()
-                .where(self._theme_group_cond(session_name, client_id))
+                .where(self._theme_group_cond(session_name, client_id), sessions.c.user_id == require_owner(user_id))
                 .values(theme_summary=None)
             )
         return res.rowcount or 0
@@ -547,14 +547,14 @@ class PgSessionsRepo:
             rows = conn.execute(stmt).fetchall()
         return [_row_to_triplet(r) for r in rows]
 
-    def _archive_sync(self, session_id: str) -> bool:
+    def _archive_sync(self, session_id: str, user_id: str) -> bool:
         try:
             sid = int(session_id)
         except (ValueError, TypeError):
             return False
         with get_engine().begin() as conn:
             res = conn.execute(
-                sessions.update().where(sessions.c.id == sid).values(archived=True)
+                sessions.update().where(sessions.c.id == sid, sessions.c.user_id == require_owner(user_id)).values(archived=True)
             )
         return res.rowcount > 0
 
@@ -612,8 +612,8 @@ class PgSessionsRepo:
             outcome_code, client_id, user_id, category_id, subject_id,
         )
 
-    async def find_by_id(self, session_id: str) -> Optional[TripletEntry]:
-        return await asyncio.to_thread(self._find_by_id_sync, session_id)
+    async def find_by_id(self, session_id: str, user_id: str) -> Optional[TripletEntry]:
+        return await asyncio.to_thread(self._find_by_id_sync, session_id, user_id)
 
     async def list_by_client(self, client_id: str, user_id: str) -> List[PrevSessionSnippet]:
         return await asyncio.to_thread(self._list_by_client_sync, client_id, user_id)
@@ -638,48 +638,38 @@ class PgSessionsRepo:
         )
 
     async def update_interpretation(
-        self, session_id: str, interpretation: str, summary: str = ""
-    ) -> None:
+        self, session_id: str, interpretation: str, summary: str, user_id: str) -> None:
         await asyncio.to_thread(
-            self._update_interp_sync, session_id, interpretation, summary
-        )
+            self._update_interp_sync, session_id, interpretation, summary, user_id)
 
     async def update_cards(
-        self, session_id: str, cards: str, bottom_card: Optional[str] = None
-    ) -> None:
+        self, session_id: str, cards: str, bottom_card: Optional[str], user_id: str) -> None:
         await asyncio.to_thread(
-            self._update_cards_sync, session_id, cards, bottom_card
-        )
+            self._update_cards_sync, session_id, cards, bottom_card, user_id)
 
-    async def set_photo_url(self, session_id: str, url: str) -> bool:
-        return await asyncio.to_thread(self._set_photo_sync, session_id, url)
+    async def set_photo_url(self, session_id: str, url: str, user_id: str) -> bool:
+        return await asyncio.to_thread(self._set_photo_sync, session_id, url, user_id)
 
-    async def update_summary(self, session_id: str, summary: str) -> None:
-        await asyncio.to_thread(self._update_summary_sync, session_id, summary)
+    async def update_summary(self, session_id: str, summary: str, user_id: str) -> None:
+        await asyncio.to_thread(self._update_summary_sync, session_id, summary, user_id)
 
-    async def set_session_summary(self, session_id: str, summary: str) -> bool:
+    async def set_session_summary(self, session_id: str, summary: str, user_id: str) -> bool:
         return await asyncio.to_thread(
-            self._set_session_summary_sync, session_id, summary
-        )
+            self._set_session_summary_sync, session_id, summary, user_id)
 
     async def clear_session_summary(
-        self, session_name: str, client_id: Optional[str]
-    ) -> int:
+        self, session_name: str, client_id: Optional[str], user_id: str) -> int:
         return await asyncio.to_thread(
-            self._clear_session_summary_sync, session_name, client_id
-        )
+            self._clear_session_summary_sync, session_name, client_id, user_id)
 
-    async def set_theme_summary(self, session_id: str, summary: str) -> bool:
+    async def set_theme_summary(self, session_id: str, summary: str, user_id: str) -> bool:
         return await asyncio.to_thread(
-            self._set_theme_summary_sync, session_id, summary
-        )
+            self._set_theme_summary_sync, session_id, summary, user_id)
 
     async def clear_theme_summary(
-        self, session_name: str, client_id: Optional[str]
-    ) -> int:
+        self, session_name: str, client_id: Optional[str], user_id: str) -> int:
         return await asyncio.to_thread(
-            self._clear_theme_summary_sync, session_name, client_id
-        )
+            self._clear_theme_summary_sync, session_name, client_id, user_id)
 
     async def session_group_exists(
         self, session_name: str, client_id: Optional[str], user_id: str
@@ -703,13 +693,13 @@ class PgSessionsRepo:
     ) -> List[TripletEntry]:
         return await asyncio.to_thread(self._list_by_subject_sync, subject_id, user_id)
 
-    async def set_outcome(self, session_id: str, outcome_code: str) -> bool:
-        return await asyncio.to_thread(self._set_outcome_sync, session_id, outcome_code)
+    async def set_outcome(self, session_id: str, outcome_code: str, user_id: str) -> bool:
+        return await asyncio.to_thread(self._set_outcome_sync, session_id, outcome_code, user_id)
 
-    async def archive(self, session_id: str) -> bool:
-        return await asyncio.to_thread(self._archive_sync, session_id)
+    async def archive(self, session_id: str, user_id: str) -> bool:
+        return await asyncio.to_thread(self._archive_sync, session_id, user_id)
 
-    def _set_work_id_sync(self, session_id: str, work_id: str) -> bool:
+    def _set_work_id_sync(self, session_id: str, work_id: str, user_id: str) -> bool:
         try:
             sid = int(session_id)
             wid = int(work_id)
@@ -717,15 +707,15 @@ class PgSessionsRepo:
             return False
         with get_engine().begin() as conn:
             res = conn.execute(
-                sessions.update().where(sessions.c.id == sid).values(work_id=wid)
+                sessions.update().where(sessions.c.id == sid, sessions.c.user_id == require_owner(user_id)).values(work_id=wid)
             )
         return res.rowcount > 0
 
-    async def set_work_id(self, session_id: str, work_id: str) -> bool:
+    async def set_work_id(self, session_id: str, work_id: str, user_id: str) -> bool:
         """Привязать расклад к Работе (#151): set work_id."""
-        return await asyncio.to_thread(self._set_work_id_sync, session_id, work_id)
+        return await asyncio.to_thread(self._set_work_id_sync, session_id, work_id, user_id)
 
-    def _set_ritual_id_sync(self, session_id: str, ritual_id: str) -> bool:
+    def _set_ritual_id_sync(self, session_id: str, ritual_id: str, user_id: str) -> bool:
         try:
             sid = int(session_id)
             rid = int(ritual_id)
@@ -733,13 +723,13 @@ class PgSessionsRepo:
             return False
         with get_engine().begin() as conn:
             res = conn.execute(
-                sessions.update().where(sessions.c.id == sid).values(ritual_id=rid)
+                sessions.update().where(sessions.c.id == sid, sessions.c.user_id == require_owner(user_id)).values(ritual_id=rid)
             )
         return res.rowcount > 0
 
-    async def set_ritual_id(self, session_id: str, ritual_id: str) -> bool:
+    async def set_ritual_id(self, session_id: str, ritual_id: str, user_id: str) -> bool:
         """Привязать расклад-просмотр к ритуалу (#84): set ritual_id."""
-        return await asyncio.to_thread(self._set_ritual_id_sync, session_id, ritual_id)
+        return await asyncio.to_thread(self._set_ritual_id_sync, session_id, ritual_id, user_id)
 
     def _get_mode_category_for_client_sync(self, client_id: str, user_id: str):
         """SELECT mode (category_id, category_code) for client — anchor (#174)."""
@@ -777,7 +767,7 @@ class PgSessionsRepo:
     async def resolve_category_code(self, code: str) -> Optional[int]:
         return await asyncio.to_thread(self._resolve_category_code_sync, code)
 
-    def _set_subject_sync(self, page_ids: List[str], subject_id: int) -> int:
+    def _set_subject_sync(self, page_ids: List[str], subject_id: int, user_id: str) -> int:
         ids = []
         for pid in page_ids:
             try:
@@ -789,13 +779,13 @@ class PgSessionsRepo:
         with get_engine().begin() as conn:
             res = conn.execute(
                 sessions.update()
-                .where(sessions.c.id.in_(ids))
+                .where(sessions.c.id.in_(ids), sessions.c.user_id == require_owner(user_id))
                 .values(subject_id=subject_id)
             )
         return res.rowcount or 0
 
-    async def set_subject(self, page_ids: List[str], subject_id: int) -> int:
-        return await asyncio.to_thread(self._set_subject_sync, page_ids, subject_id)
+    async def set_subject(self, page_ids: List[str], subject_id: int, user_id: str) -> int:
+        return await asyncio.to_thread(self._set_subject_sync, page_ids, subject_id, user_id)
 
     def _group_subject_id_sync(
         self, session_name: str, client_id: Optional[str], user_id: str
@@ -846,7 +836,7 @@ class PgSessionsRepo:
     async def recent_areas_for_subject(self, subject_id: int, user_id: str, limit: int = 3) -> List[str]:
         return await asyncio.to_thread(self._recent_areas_for_subject_sync, subject_id, user_id, limit)
 
-    def _set_props_sync(self, session_id: str, fields: dict) -> bool:
+    def _set_props_sync(self, session_id: str, fields: dict, user_id: str) -> bool:
         try:
             sid = int(session_id)
         except (ValueError, TypeError):
@@ -877,7 +867,7 @@ class PgSessionsRepo:
             app = fields.get("append_interpretation")
             if app:
                 row = conn.execute(
-                    select(sessions.c.interpretation).where(sessions.c.id == sid)
+                    select(sessions.c.interpretation).where(sessions.c.id == sid, sessions.c.user_id == require_owner(user_id))
                 ).fetchone()
                 cur = (row[0] if row and row[0] else "") or ""
                 combined = (cur + "\n" + str(app)).strip() if cur else str(app)
@@ -885,17 +875,17 @@ class PgSessionsRepo:
             if not vals:
                 return False
             res = conn.execute(
-                sessions.update().where(sessions.c.id == sid).values(**vals)
+                sessions.update().where(sessions.c.id == sid, sessions.c.user_id == require_owner(user_id)).values(**vals)
             )
         return res.rowcount > 0
 
-    async def set_props(self, session_id: str, **fields) -> bool:
+    async def set_props(self, session_id: str, user_id: str, **fields) -> bool:
         """Обновить поля расклада (reply-правка #156; переиспользуемо #154).
 
         Поля: question (Тема), area (Область), append_interpretation (Трактовка,
         дописать), client_id + type_code='client' (привязка клиента).
         """
-        return await asyncio.to_thread(self._set_props_sync, session_id, fields)
+        return await asyncio.to_thread(self._set_props_sync, session_id, fields, user_id)
 
     async def canonical_session_name(
         self, name: str, client_id: Optional[str], user_id: str
