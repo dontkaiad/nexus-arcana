@@ -3,6 +3,8 @@
 Moved out of nexus/handlers/tasks.py (#475)."""
 from __future__ import annotations
 
+from core.user_manager import get_user_id
+
 import re as _re
 import random
 from aiogram import F
@@ -76,7 +78,7 @@ async def task_noremind(call: CallbackQuery) -> None:
     if not res.ok:
         await call.answer(tasks.move_refusal(res))
         return
-    task = await tasks._repo.retrieve_page(tid)                # карточка собирается заново из записи, а не режется
+    task = await tasks._repo.retrieve_page(tid, (await get_user_id(call.from_user.id)) or "")                # карточка собирается заново из записи, а не режется
     body = tasks.task_card(task.title, task.category, task.priority, tasks.deeds.deadline_wall(task, tz_offset), "",
                            repeat={"repeat": task.repeat, "repeat_time": task.repeat_time, "day_of_week": task.day_of_week},
                            note=task.note, duration=task.duration_min)
@@ -404,7 +406,7 @@ async def handle_reschedule_reminder(message: Message, text: Optional[str] = Non
         task_title = pending.get("title") or f"Задача #{task_id}"
         if not pending.get("title"):
             try:
-                pg_page = await tasks._repo.retrieve_page(task_id)
+                pg_page = await tasks._repo.retrieve_page(task_id, (await get_user_id(uid)) or "")
                 if pg_page:
                     task_title = pg_page.title
             except Exception:

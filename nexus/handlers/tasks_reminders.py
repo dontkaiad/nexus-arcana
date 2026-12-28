@@ -82,7 +82,7 @@ class _NexusReminderAdapter(tasks.ReminderAdapter):
         await tasks.deeds.restore(task_id, user_id=await tasks.get_user_id(tg_id) or "", undo=undo)
 
     async def _owner_of(self, task_id: str) -> str:
-        task = await tasks._repo.retrieve_page(task_id)
+        task = await tasks._repo.retrieve_for_job(task_id)
         return getattr(task, "user_id", "") or ""
 
     async def booking_ahead(self, task_id: str) -> bool:
@@ -119,7 +119,7 @@ class _NexusReminderAdapter(tasks.ReminderAdapter):
         return tasks._now()
 
     async def get(self, task_id: str):
-        return await tasks._repo.retrieve_page(task_id)
+        return await tasks._repo.retrieve_for_job(task_id)
 
     async def current_tz(self, tg_id: int):
         return await tasks._get_user_tz(tg_id)
@@ -133,7 +133,7 @@ class _NexusReminderAdapter(tasks.ReminderAdapter):
         # Одноразовое напоминание очистится сразу после отправки — запоминаем, на какое время оно
         # стояло, чтобы «⏳ Отложить» посчитал дельту (и сдвинул дедлайн/бронь на неё).
         try:
-            page = await tasks._repo.retrieve_page(task_id)
+            page = await tasks._repo.retrieve_for_job(task_id)
             if page and page.reminder:
                 await tasks.save_fired_reminder(task_id, page.reminder)
         except Exception as e:

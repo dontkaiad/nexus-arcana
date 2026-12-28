@@ -54,7 +54,7 @@ def _make(uid: str, repeat: str, *, reminder: str = "", deadline: str = "", all_
 
 
 async def _at(task_id: str) -> tuple:
-    task = await PgTasksRepo().retrieve_page(task_id)
+    task = await PgTasksRepo().retrieve_for_job(task_id)
     return deeds._reminder_wall(task, 3), deeds.deadline_wall(task, 3), deeds.series_place(task)
 
 
@@ -124,7 +124,7 @@ async def test_a_postponed_reminder_keeps_the_place_and_an_exact_move_takes_the_
         assert await _at(task) == ("2026-12-16T13:00", "", ("2026-12-16T10:00", ""))
         _edit(task, time="15:00", reminder_date="2026-12-17")
         assert await _at(task) == ("2026-12-17T15:00", "", ("", ""))
-        assert (await PgTasksRepo().retrieve_page(task)).repeat_time == "15:00|every_2d"
+        assert (await PgTasksRepo().retrieve_for_job(task)).repeat_time == "15:00|every_2d"
 
 
 @pytest.mark.parametrize("repeat_time, stands, after", [("10:00", "2026-12-17T10:00", "2026-12-17T10:00"),
@@ -166,7 +166,7 @@ async def test_the_hour_of_the_series_changes_though_it_has_passed_today(owner):
     with freeze_time(WED.replace(hour=14)):
         task = _make(owner, "Ежедневно", repeat_time="10:00", reminder="2026-12-16T10:00", deadline="2026-12-16T10:00")
         _edit(task, date="2026-12-16", deadline_time="09:00")
-        assert (await PgTasksRepo().retrieve_page(task)).repeat_time == "09:00"
+        assert (await PgTasksRepo().retrieve_for_job(task)).repeat_time == "09:00"
 
 
 async def test_a_one_off_has_no_place_in_a_series(owner):
@@ -181,7 +181,7 @@ async def test_without_an_answer_the_series_goes_on_from_its_place(owner):
         task = _make(owner, "Еженедельно", reminder="2026-12-16T18:00", deadline="2026-12-16T19:00")
         _edit(task, once=True, date="2026-12-18")
         adapter = bot._flow.adapter
-        item = adapter.to_item(await PgTasksRepo().retrieve_page(task), 3)
+        item = adapter.to_item(await PgTasksRepo().retrieve_for_job(task), 3)
         due = lambda: next_cycle_due(item.repeat, item.repeat_time, item.reminder_wall, 3, series=item.series)  # noqa: E731
         clock.move_to(_msk("2026-12-23T17:59"))
         assert not due()
@@ -196,7 +196,7 @@ async def test_the_sitter_steps_from_the_place_too(owner):
     with freeze_time(WED):
         task = _make(owner, "Ежедневно", repeat_time="10:00|every_2d", reminder="2026-12-16T08:00", deadline="2026-12-16T11:00")
         _edit(task, once=True, date="2026-12-16", deadline_time="22:00", time="22:00", reminder_date="2026-12-16")
-        row = await PgTasksRepo().retrieve_page(task)
+        row = await PgTasksRepo().retrieve_for_job(task)
         await deeds.sitter_advance(row, owner_tg=TG, tz_offset=3, cycle=_msk("2026-12-16T22:00"))
         assert await _at(task) == ("2026-12-18T08:00", "2026-12-18T11:00", ("", ""))
     for hour in ("12:00", "08:00"):
@@ -204,7 +204,7 @@ async def test_the_sitter_steps_from_the_place_too(owner):
             task = _make(owner, "Ежедневно", repeat_time="10:00", reminder=f"2026-12-17T{hour}")
             with get_engine().begin() as c:
                 c.execute(tasks.update().where(tasks.c.id == int(task)).values(series_reminder="2026-12-16T10:00"))
-            row = await PgTasksRepo().retrieve_page(task)
+            row = await PgTasksRepo().retrieve_for_job(task)
             await deeds.sitter_advance(row, owner_tg=TG, tz_offset=3, cycle=_msk(f"2026-12-17T{hour}"))
             assert (await _at(task))[0] == "2026-12-18T10:00"
 

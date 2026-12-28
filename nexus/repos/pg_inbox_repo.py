@@ -51,14 +51,14 @@ def _state_id(conn, code: str) -> int:
     return conn.execute(select(states.c.id).where(states.c.code == code)).scalar_one()
 
 
-def _refresh(conn, thought_id: int) -> None:
+def _refresh(conn, user_id: str, thought_id: int) -> None:
     """The text and the time span of a thought follow its parts; a thought without parts is removed."""
-    rows = conn.execute(select(parts.c.text, parts.c.sent_at).where(parts.c.thought_id == thought_id)
+    rows = conn.execute(select(parts.c.text, parts.c.sent_at).where(parts.c.thought_id == thought_id, parts.c.user_id == user_id)
                         .order_by(parts.c.message_id)).all()
     if not rows:
-        conn.execute(delete(thoughts).where(thoughts.c.id == thought_id))
+        conn.execute(delete(thoughts).where(thoughts.c.id == thought_id, thoughts.c.user_id == user_id))
         return
-    conn.execute(update(thoughts).where(thoughts.c.id == thought_id).values(
+    conn.execute(update(thoughts).where(thoughts.c.id == thought_id, thoughts.c.user_id == user_id).values(
         text="\n".join(r.text for r in rows if r.text), first_part_at=min(r.sent_at for r in rows),
         last_part_at=max(r.sent_at for r in rows), updated_at=func.now()))
 
@@ -82,7 +82,7 @@ def put_part(user_id: str, chat_id: int, message_id: int, sent_at: datetime, sou
             if known.user_id != user_id or known.text or not body:
                 return None
             c.execute(update(parts).where(and_(parts.c.id == known.id, parts.c.user_id == user_id)).values(text=body))
-            _refresh(c, known.thought_id)
+            _refresh(c, user_id, known.thought_id)
             return known.thought_id
         new_state = _state_id(c, "new")
         near = [r.id for r in c.execute(select(thoughts.c.id).where(and_(
@@ -103,8 +103,8 @@ def put_part(user_id: str, chat_id: int, message_id: int, sent_at: datetime, sou
                           .values(thought_id=target))
                 if moved:
                     _add_links(c, user_id, target, moved)
-                _refresh(c, other)
-        _refresh(c, target)
+                _refresh(c, user_id, other)
+        _refresh(c, user_id, target)
         return target
 
 
@@ -116,7 +116,7 @@ def drop_empty_part(user_id: str, chat_id: int, message_id: int) -> None:
             parts.c.user_id == user_id, parts.c.chat_id == chat_id, parts.c.message_id == message_id, parts.c.text == "",
         )).returning(parts.c.thought_id)).first()
         if row:
-            _refresh(c, row.thought_id)
+            _refresh(c, user_id, row.thought_id)
 
 
 def _add_links(conn, user_id: str, thought_id: int, links: list) -> None:

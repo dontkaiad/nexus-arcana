@@ -98,7 +98,7 @@ def _fake_bot_message(tg_id: int):
 async def _load_owned_task(task_id: str, user_id: str) -> _PgTask:
     """Загружает задачу из PG и проверяет владение. 404 если нет доступа."""
     try:
-        task = await _tasks_pg_repo.retrieve_page(task_id)
+        task = await _tasks_pg_repo.retrieve_page(task_id, user_id)
     except Exception as e:
         logger.warning("retrieve_page failed for %s: %s", task_id[:8] if task_id else "?", e)
         raise HTTPException(status_code=404, detail="not found")

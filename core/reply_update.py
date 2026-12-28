@@ -351,7 +351,7 @@ async def clear_dates(page_type: str, page_id: str, *, user_id: str = "", tg_id:
     if page_type == "task":
         from core.repos.pg_tasks_repo import PgTasksRepo
         repo = PgTasksRepo()
-        item = await repo.retrieve_page(page_id)
+        item = await repo.retrieve_page(page_id, user_id)
         if not item:
             return "missing"
         if (item.repeat_time or "").strip() or item.repeat not in ("Нет", "", None):
@@ -370,8 +370,7 @@ async def clear_dates(page_type: str, page_id: str, *, user_id: str = "", tg_id:
 
 
 async def merge_task_when_updates(
-    page_id: str, updates: Dict[str, Any], reply_text: str, tz_offset: int = 3,
-) -> Dict[str, Any]:
+    page_id: str, updates: Dict[str, Any], reply_text: str, tz_offset: int = 3, user_id: str = "") -> Dict[str, Any]:
     """Детерминированно пересобрать deadline/reminder ответа LLM.
 
     LLM не видит существующую задачу, поэтому «напоминание на 15 часов»
@@ -392,7 +391,7 @@ async def merge_task_when_updates(
     try:
         from nexus.repos.tasks_repo import _repo as _tasks_repo
         from core.date_extract import dt_to_local_wall
-        task = await _tasks_repo.retrieve_page(page_id)
+        task = await _tasks_repo.retrieve_page(page_id, user_id)
     except Exception:
         return updates
     if not task:

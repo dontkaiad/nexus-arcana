@@ -94,10 +94,10 @@ async def test_set_cat_attaches_and_detaches():
     repo = PgTasksRepo()
     assert await repo.set_cat(str(tid), cid, MARK) is True
     assert _cat_of(tid) == cid
-    assert (await repo.retrieve_page(str(tid))).cat_id == cid
+    assert (await repo.retrieve_page(str(tid), MARK)).cat_id == cid
     assert await repo.set_cat(str(tid), None, MARK) is True
     assert _cat_of(tid) is None
-    assert (await repo.retrieve_page(str(tid))).cat_id is None
+    assert (await repo.retrieve_page(str(tid), MARK)).cat_id is None
 
 
 @pytest.mark.asyncio

@@ -312,6 +312,7 @@ async def _fire_reminder(task):
     when = (datetime.now(timezone(timedelta(hours=3))) + timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M")
     with patch.object(tm, "_scheduler", sched_mock), patch.object(tm, "_bot", bot), \
          patch.object(tm._repo, "retrieve_page", AsyncMock(return_value=task)), \
+         patch.object(tm._repo, "retrieve_for_job", AsyncMock(return_value=task)), \
          patch.object(tm._repo, "set_in_progress", AsyncMock()) as wip, \
          patch.object(tm, "save_task_reminder", AsyncMock()):
         await tm._schedule_reminder(700000123, task.title, when, task.id, 3, recipients=[700000123])

@@ -155,7 +155,7 @@ async def test_edit_keeps_the_task_and_shows_what_else_can_be_done():
 
 async def _edit(task, new_value, *, human=None, booking=None):
     msg = _msg()
-    repo = MagicMock(retrieve_page=AsyncMock(return_value=task), set_props=AsyncMock(),
+    repo = MagicMock(retrieve_page=AsyncMock(return_value=task), retrieve_for_job=AsyncMock(return_value=task), set_props=AsyncMock(),
                      clear_reminder=AsyncMock())
     rb = AsyncMock()
     with patch.object(tasks_edit, "_repo", repo), patch.object(tasks_done, "_repo", repo), patch.object(T, "_repo", repo), patch.object(T, "_get_user_tz", AsyncMock(return_value=TZ)), \
