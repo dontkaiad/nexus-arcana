@@ -47,6 +47,7 @@ class Ctx:
     claude_only: bool = False      # the thought saw a client's data or holds a forwarded message (ADR-0078)
     backup: bool = False           # it was planned on the backup provider
     written: bool = False
+    spoken_at: Optional[datetime] = None   # when the words were first said: money is dated by it
     sole_task: bool = False        # the thought holds one task: its repeat and «напомни за» are read from all the words
 
 

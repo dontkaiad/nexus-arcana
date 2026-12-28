@@ -269,6 +269,9 @@ async def take_back(user_id: str, ref: str, *, tg_id: int = 0) -> bool:
     """«Вернуть» of one change. False: there was nothing to put back."""
     data = json.loads(ref)
     what, op, rid = data["what"], data["op"], data["id"]
+    if what == "money":
+        from nexus.agent import money
+        return await money.take_back(user_id, data)
     if what == "zone":
         await tz_change.change_user_tz(tg_id, offset=data["offset"], city=data.get("city") or None, user_id=user_id)
         return True

@@ -93,7 +93,7 @@ async def test_switched_off_the_old_way_keeps_it(world, monkeypatch):
 
 
 def test_money_and_memory_stay_with_the_old_way(monkeypatch):
-    monkeypatch.setenv("AGENT_KINDS", ",".join(live.KINDS))
+    monkeypatch.setenv("AGENT_KINDS", ",".join(k for k in live.KINDS if k != "money"))
     for words in ("купила молоко 89", "потратила на такси"):
         assert live.old_by_code(words), words
     for words in ("отмени купить землю", "полила фикус"):

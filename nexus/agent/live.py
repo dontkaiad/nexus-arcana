@@ -17,22 +17,22 @@ from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
 from core.record_card import say_in_place
 from core import faces, llm_budget, llm_fallback, manner
-from core.classifier import about_memory, only_records, old_intent, reads_task_by_code
+from core.classifier import about_memory, only_records, plain_money, old_intent, reads_task_by_code
 from core.date_extract import parse_when
 from core.layout import maybe_convert
 from core.link_preview import find_urls
 from core.location import get_user_tz
-from nexus.agent import changes, act, brain
+from nexus.agent import money, changes, act, brain
 from nexus.handlers import inbox
 from nexus.repos import agent_repo
 
 logger = logging.getLogger("nexus.agent")
 
 WAIT = 7.0                                   # the window of the inbox is 6 seconds
-KINDS = ("notes", "links", "tasks", "lists", "facts", "questions", "changes", "memory")
+KINDS = ("notes", "links", "tasks", "lists", "facts", "questions", "changes", "memory", "money")
 KIND_OF = {"add_task": "tasks", "add_note": "notes", "add_to_list": "lists", "remember": "facts", "answer": "questions",
            "change": "changes",
-           "memory_change": "memory", "set_zone": "memory"}
+           "memory_change": "memory", "set_zone": "memory", "money": "money"}
 CHANGE_TOOLS = ("change", "memory_change", "set_zone")
 CB = "ag"
 REPLY_MAX = 3900
@@ -65,7 +65,12 @@ _AGENT_ONLY = re.compile(
     r"\b(потрати\w*|заплати\w*|зарплат\w*|долг(а|у|и|ов)?|отложи|бюджет\w*|руб\w*)\b|₽|\b(вычеркни|напиши|отправь|перешли)\b", re.I)
 
 
+_NOT_MONEY_ACT = re.compile(r"\b(вычеркни|напиши|отправь|перешли)\b", re.I)
+
+
 def old_by_code(text: str) -> bool:
+    if "money" in kinds() and plain_money(text) and not _NOT_MONEY_ACT.search(text):
+        return False                      # an expense or an income: the sum is read by code (nexus/agent/money)
     if _AGENT_ONLY.search(text or ""):
         return True
     intent = old_intent(text)
@@ -224,7 +229,8 @@ def _sensitive(thought) -> bool:
 
 async def _context(msg, user_id: str, thought) -> act.Ctx:
     return act.Ctx(user_id, thought.chat_id, msg.from_user.id, thought.id, thought.text, thought.links or [],
-                   await get_user_tz(thought.chat_id), claude_only=_sensitive(thought))
+                   await get_user_tz(thought.chat_id), claude_only=_sensitive(thought),
+                   spoken_at=thought.parts[0].sent_at if thought.parts else None)
 
 
 def _bare_link(thought) -> bool:
@@ -293,6 +299,8 @@ async def _finish(msg, user_id: str, thought, ctx: act.Ctx, result: Dict[str, An
     if any(a["tool"] in CHANGE_TOOLS and not changes.supported(changes.of_call(a["tool"], a.get("input") or {}))
            for a in actions) or any(a["tool"] == "set_zone" for a in actions) and changes.new_zone(ctx)[0] is None:
         needed.add("old way only")
+    if any(a["tool"] == "money" for a in actions) and not plain_money("\n".join(filter(None, [thought.text, ctx.heard]))):
+        needed.add("old way only")
     if result["status"] != "planned" or not actions or any(a["tool"] == "leave_to_old" for a in actions) or needed - on:
         if await agent_repo.written(user_id, thought.id):
             # part of it is on record already: the old way would write it twice, so the rest is only told
@@ -323,10 +331,15 @@ async def _finish(msg, user_id: str, thought, ctx: act.Ctx, result: Dict[str, An
     await act.new_categories(ctx, actions)
     ctx.sole_task = sum(a["tool"] == "add_task" for a in actions) == 1
     lines, question, answered, kinds_written = [], None, False, []
+    paid = False
     for a in actions:
         args = a.get("input") or {}
         if a["tool"] == "ask":
-            question = (str(args.get("question") or "Куда это?"), [str(o) for o in args.get("options") or []][:4])
+            asked = str(args.get("question") or "Куда это?")
+            if question:                       # one question under a reply: the second is said, never dropped
+                lines.append(escape(f"Отдельно уточни: {asked}"))
+            else:
+                question = (asked, [str(o) for o in args.get("options") or []][:4])
         elif a["tool"] in CHANGE_TOOLS:
             got = await _changed(ctx, lines, changes.apply(ctx, changes.of_call(a["tool"], args)))
             if got.question and not question:
@@ -334,6 +347,17 @@ async def _finish(msg, user_id: str, thought, ctx: act.Ctx, result: Dict[str, An
                 result = {**result, "pending": got.choices}
             elif got.question:
                 lines.append(escape(f"Отдельно уточни: {got.question}"))
+        elif a["tool"] == "money":
+            if paid:
+                continue                  # one record of money per thought: two sums are asked about by the first
+            paid = True
+            calls = [x.get("input") or {} for x in actions if x["tool"] == "money"]
+            got = await _changed(ctx, lines, money.apply(ctx, msg, calls))
+            if got.question and question:
+                lines.append(escape(f"Не записал, уточни отдельно: {got.question}"))
+            elif got.question:
+                question = (got.question, list(got.choices))
+                result = {**result, "pending": got.choices}
         elif a["tool"] == "answer":
             answered = True
             lines.append(escape(str(args.get("text") or "")))
@@ -545,7 +569,8 @@ async def _chosen(msg, user_id: str, thought, choice: str) -> bool:
     lines: List[str] = [] if todo else ["Ничего не менял."]
     result, question = {"mode": "live"}, None
     if todo:
-        got = await _changed(ctx, lines, changes.run(ctx, todo, sure=bool(todo.get("sure"))))
+        doing = money.run(ctx, msg, todo) if todo["what"] == "money" else changes.run(ctx, todo, sure=bool(todo.get("sure")))
+        got = await _changed(ctx, lines, doing)
         if got.question:
             question, result["pending"] = (got.question, list(got.choices)), got.choices
     await _send(msg, user_id, thought, lines, question=question, result=result, in_place=place_of)

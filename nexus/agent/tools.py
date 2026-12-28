@@ -10,6 +10,7 @@ import os
 from typing import Any, Dict, List
 
 from core import module_map
+from core.config import EXPENSE_CATEGORIES, INCOME_CATEGORIES
 
 LOOK = ("look", "look_client")
 ADD = ("add_task", "add_note", "add_to_list", "remember")
@@ -52,7 +53,7 @@ def all_tools() -> List[Dict[str, Any]]:
         _tool("answer", "Ответ по найденному.", ["text"], text=S),
         _tool("leave_to_old", "Деньги, изменить, написать людям, приветствие, спасибо, болтовня.", []),
     ]
-    what = ["Деньги"] + ([] if switched_on("changes") else ["изменить"]) + ([] if switched_on("memory") else ["память"])
+    what = (["Долги, цели, подушка, лимиты, бюджет"] if switched_on("money") else ["Деньги"]) + ([] if switched_on("changes") else ["изменить"]) + ([] if switched_on("memory") else ["память"])
     rest = []
     if switched_on("changes"):
         rest.append(_tool(
@@ -64,6 +65,10 @@ def all_tools() -> List[Dict[str, Any]]:
         rest.append(_tool("memory_change", "Факт из памяти: забыть или исправить. which — её слова о нём.", ["op", "which"],
                           op=_enum(("forget", "fix")), which=S, new_fact=S))
         rest.append(_tool("set_zone", "Она сказала, в каком городе или часовом поясе она теперь.", []))
+    if switched_on("money"):
+        rest.append(_tool(
+            "money", "Трата или доход с суммой. what — на что её словами; сумму не называй.", ["type", "what"],
+            type=_enum(("expense", "income")), what=S, category=_enum(dict.fromkeys(EXPENSE_CATEGORIES + INCOME_CATEGORIES))))
     if rest:
         out[-1] = _tool("leave_to_old", f"{', '.join(what)}, написать людям, приветствие, спасибо, болтовня.", [])
         out[-1:-1] = rest

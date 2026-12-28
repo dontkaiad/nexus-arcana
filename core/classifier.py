@@ -896,6 +896,26 @@ def about_memory(text: str) -> bool:
     return extract_price_inline(t) is None and any(r.search(t) for r in (_MEMORY_DELETE_RE, _DEACTIVATE_RE))
 
 
+_NOT_PLAIN_MONEY = re.compile(
+    r"(?<![а-яё])(?:долг\w*|должен|должна|должны|зан[яи]л\w*|одолжил\w*|займ\w*|взаймы|бюджет\w*|лимит\w*|подушк\w*|"
+    r"цел[ьи]\b|отложи\w*|накопи\w*|аренд\w*|сдаю|сдала|бартер|обмен)", re.I)
+
+
+ARCANA_KEYWORDS_RE = re.compile("|".join(map(re.escape, ARCANA_KEYWORDS)), re.I)
+
+
+def plain_money(text: str) -> bool:
+    """An expense or an income with its sum: no debt, limit, goal, cushion or budget in it, and no word about practice."""
+    t = text or ""
+    if _NOT_PLAIN_MONEY.search(t) or ARCANA_KEYWORDS_RE.search(t) or _is_practice_income(t, ""):
+        return False
+    if any(r.search(t) for r in (_THEY_OWE_CMD_RE, _DEBT_CMD_RE, _GOAL_CMD_RE, _LIMIT_OVERRIDE_RE, _ONE_TIME_EXPENSE_RE,
+                                 _BUDGET_RE, _LIST_DONE_RE, _LIST_SUM_RE, *_CHANGE_CMDS)) or _starts_with_change(t):
+        return False
+    return extract_price_inline(_URL_OR_CLOCK_RE.sub(" ", t)) is not None or bool(_CURRENCY_RE.search(t)) \
+        or bool(re.search(r"(?<![а-яё])(?:потрати|заплати|зарплат|доход|расход|получил)", t, re.I))
+
+
 def reads_task_by_code(text: str) -> bool:
     """«задача: X» with no date: `classify` takes it without a model."""
     m = _TASK_EXPLICIT_RE.match(text or "")
