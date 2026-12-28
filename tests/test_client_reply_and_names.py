@@ -1,58 +1,9 @@
-"""tests/test_find_or_create_client.py — закрываем дыру «Клиентский без
-привязки». find_or_create_client + reply «🌟».
-"""
+"""tests/test_client_reply_and_names.py — reply «🌟» changes a client's type; a word that is no name is refused."""
 from __future__ import annotations
 
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-
-
-# ── core.client_resolve.find_or_create_client ────────────────────────────────
-
-@pytest.mark.asyncio
-async def test_find_existing_returns_id_not_created():
-    from core import client_resolve as nc
-    from arcana.repos.clients_repo import Client
-
-    fake = Client(id="c-1", name="Нюша", contact="", request="", notes="", since="")
-    with patch("arcana.repos.pg_clients_repo.PgClientsRepo.find", autospec=True, return_value=fake) as find_mock:
-        cid, created = await nc.find_or_create_client(
-            "Нюша", user_id="u",
-        )
-    assert find_mock.await_args.args[1:] == ("Нюша", "u")
-    assert cid == "c-1"
-    assert created is False
-
-
-@pytest.mark.asyncio
-async def test_find_missing_creates_with_default_paid():
-    from core import client_resolve as nc
-
-    with patch("arcana.repos.pg_clients_repo.PgClientsRepo.find", autospec=True, return_value=None), \
-         patch("arcana.repos.pg_clients_repo.PgClientsRepo.record",
-               AsyncMock(return_value=(99, 1))) as create_mock:
-        cid, created = await nc.find_or_create_client(
-            "Лена", user_id="u",
-        )
-    assert cid == "99"
-    assert created is True
-    assert create_mock.await_args.kwargs["name"] == "Лена"
-    assert create_mock.await_args.kwargs["type_code"] == "paid"
-
-
-@pytest.mark.asyncio
-async def test_create_failure_returns_none_gracefully():
-    from core import client_resolve as nc
-
-    with patch("arcana.repos.pg_clients_repo.PgClientsRepo.find", autospec=True, return_value=None), \
-         patch("arcana.repos.pg_clients_repo.PgClientsRepo.record",
-               AsyncMock(side_effect=Exception("pg error"))):
-        cid, created = await nc.find_or_create_client(
-            "Аня", user_id="u",
-        )
-    assert cid is None
-    assert created is False
 
 
 # ── the message stubs ─────────────────────────────────────────────────────

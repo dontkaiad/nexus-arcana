@@ -2,7 +2,7 @@
 
 Покрываем:
  1. /client_photo переводит в await_name.
- 2. await_name + текст → find_or_create_client → await_photo.
+ 2. await_name + имя известного клиента → await_photo (новое имя: вопрос, test_arcana_client_name).
  3. await_photo + фото → cloudinary_upload + update_page("Фото", url).
  4. Reply на bot-сообщение клиента → await_confirm + ✅ → upload.
 """
@@ -42,7 +42,7 @@ async def test_command_sets_await_name():
 
 
 @pytest.mark.asyncio
-async def test_await_name_creates_client_and_advances():
+async def test_await_name_of_a_known_client_advances():
     from arcana.handlers.client_photo import handle_pending_text
     from arcana.pending_client_photo import get as get_pending, save as save_pending
 
@@ -50,8 +50,9 @@ async def test_await_name_creates_client_and_advances():
     msg = MagicMock()
     msg.from_user.id = 42
     msg.answer = AsyncMock()
-    with patch("arcana.handlers.client_photo.find_or_create_client",
-               AsyncMock(return_value=("cli-1", False))):
+    card = MagicMock(id="cli-1")
+    card.name = "Нюша"
+    with patch("core.arcana_gate.clients.find", AsyncMock(return_value=card)):
         handled = await handle_pending_text(msg, "Нюша")
     assert handled is True
     state = await get_pending(42)

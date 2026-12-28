@@ -15,6 +15,7 @@ from aiogram.types import (
     Message,
 )
 
+from core import said_at
 from core.cash_register import compute_pnl, BOT_NEXUS, SALARY_CATEGORY
 from core.claude_client import ask_claude
 from core.error_log import log_error
@@ -110,7 +111,7 @@ async def handle_pay_self(message: Message, text: str, user_id: str = "") -> Non
     if re.search(r"(?:^|\d)\s*(?:к|т|тыс)\b|тысяч", matched) or "к" in tail[:2] or "тыс" in tail:
         amount *= 1000
 
-    today = datetime.now(timezone(timedelta(hours=3))).date()
+    today = said_at.now(timezone(timedelta(hours=3))).date()
     pnl = await compute_pnl(user_id, today.year, today.month)
     cash_before = pnl["cash_balance"]
     fin_id = await _repo.add(

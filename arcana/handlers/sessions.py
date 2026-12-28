@@ -17,10 +17,13 @@ from aiogram.types import (
     Message,
 )
 
-from core.claude_client import ask_claude, ask_claude_vision
+from arcana import intake
+from core import said_at
+from core.claude_client import LLMUnavailable, ask_claude, ask_claude_vision
 from core.error_log import log_error
 from core.shared_handlers import get_user_tz
 from core.tg_send import send_long, split_text
+from core.arcana_gate import clients as clients_gate
 from core.arcana_gate import sessions as sessions_gate
 from core.arcana_gate.undo import take_back
 from core.arcana_gate.sessions import (                 # the reading of a message lives with the actions
@@ -32,13 +35,12 @@ from arcana.handlers import practice_undo
 from arcana.repos.sessions_repo import (
     SessionsRepo, TripletEntry, PrevSessionSnippet, SessionSearchResult,
 )
-from arcana.repos.clients_repo import ClientsRepo, CLIENT_TYPE_PAID, CLIENT_TYPE_FREE
+from arcana.repos.clients_repo import CLIENT_TYPE_PAID, CLIENT_TYPE_FREE
 
 logger = logging.getLogger("arcana.sessions")
 
 router = Router()
 _repo = SessionsRepo()
-_client_repo = ClientsRepo()
 
 # ────────────────────────── Справочники ────────────────────────────────────
 
@@ -53,7 +55,7 @@ CATEGORY_CODE_DISPLAY = {
 
 def _now_iso(tz: timezone, at: Optional[datetime] = None) -> str:
     """Now, or `at`: the moment a record that waited for an answer was said."""
-    return (at.astimezone(tz) if at else datetime.now(tz)).isoformat()
+    return (at.astimezone(tz) if at else said_at.now(tz)).isoformat()
 
 
 # ────────────────────────── Промпты ────────────────────────────────────────
@@ -832,10 +834,10 @@ async def handle_add_session(
         from core.memory import get_figurant_facts
         figurant_facts = await get_figurant_facts(user_id)
         data = await sessions_gate.parse_reading(
-            text, figurant_facts=figurant_facts, ground_ref=ground_ref, ask_claude=ask_claude,
+            text, figurant_facts=figurant_facts, ground_ref=ground_ref, ask_claude=intake.asker(ask_claude),
         )
         if data is None:
-            await log_error(text, "parse_error", bot_label="🌒 Arcana", error_code="–")
+            await log_error("", "parse_error", bot_label="🌒 Arcana", error_code="–")
             await message.answer(PARSE_HELP_TEXT, parse_mode="HTML")
             return
 
@@ -885,7 +887,7 @@ async def handle_add_session(
                 owner = await get_user(tg_id)
                 owner_name = (owner or {}).get("name") or ""
                 if owner_name:
-                    sc = await _client_repo.find(owner_name, user_id=user_id)
+                    sc = await clients_gate.find(user_id, owner_name)
                     if sc:
                         client_id = sc.id
                     else:
@@ -898,10 +900,12 @@ async def handle_add_session(
             self_client_missing=self_client_missing, figurant_facts=figurant_facts,
         )
 
+    except LLMUnavailable:
+        raise                      # only while the router watches: the thought is kept (arcana/intake)
     except SessionParseError as e:
         logger.warning("session parse error: %s", e)
         await log_error(
-            (message.text or "")[:200], "parse_error",
+            "", "parse_error",
             bot_label="🌒 Arcana", error_code="parse",
         )
         await message.answer(PARSE_HELP_TEXT, parse_mode="HTML")
@@ -921,7 +925,7 @@ async def handle_add_session(
         else:
             code, suffix = "–", "что-то сломалось · пусть Кай правит код"
         logged = await log_error(
-            (message.text or "")[:200], "processing_error",
+            "", "processing_error",
             traceback=trace, bot_label="🌒 Arcana", error_code=code,
         )
         notion_status = "залогировано"
@@ -951,7 +955,7 @@ async def _finish_reading(
         await log_error(
             f"Колода {deck}: нет в справочнике — {', '.join(missing)}",
             "card_not_in_ref", bot_label="🌒 Arcana", error_code="ref",
-            context=(message.text or "")[:200],
+            context="",
         )
 
     # 3. Память
@@ -1130,7 +1134,7 @@ async def _handle_multi_session(
         from arcana.handlers.intent_resolve import is_self_marked
         person = client_name or (subject_name or None)
         lookup_name = client_name or (subject_name or None) or session_name
-        c = await _client_repo.find(lookup_name, user_id=user_id) if lookup_name else None
+        c = await clients_gate.find(user_id, lookup_name) if lookup_name else None
         if c:
             client_id = c.id
             client_name = c.name or client_name
@@ -1151,7 +1155,7 @@ async def _handle_multi_session(
         owner = await get_user(tg_id)
         owner_name = (owner or {}).get("name") or ""
         if owner_name:
-            sc = await _client_repo.find(owner_name, user_id=user_id)
+            sc = await clients_gate.find(user_id, owner_name)
             if sc:
                 client_id = sc.id
     is_personal = forced_is_personal or not client_name
@@ -1229,10 +1233,10 @@ async def _handle_multi_session(
             missing = missing_cards(deck, ctx_cards)
             if missing:
                 await log_error(
-                    f"Колода {deck} · «{question}»: нет в справочнике — "
+                    f"Колода {deck}: нет в справочнике — "
                     f"{', '.join(missing)}",
                     "card_not_in_ref", bot_label="🌒 Arcana", error_code="ref",
-                    context=(message.text or "")[:200],
+                    context="",
                 )
 
             # Трактовка: режим A (причесать авторскую из голоса) vs B (сгенерить).

@@ -32,6 +32,8 @@ from aiogram.types import (
 
 from core.arcana_gate import works as works_gate
 from core import llm_health
+from arcana import intake
+from core import said_at
 from core.claude_client import LLMUnavailable, ask_claude
 from core.client_resolve import client_find  # noqa: F401  # client_find via mock.patch
 from core.duration import format_duration, parse_duration_minutes
@@ -301,7 +303,7 @@ async def _parse_work_text(text: str, tz_offset: int) -> dict:
     )
 
     tz = timezone(timedelta(hours=tz_offset))
-    now_str = datetime.now(tz).strftime("%Y-%m-%d %H:%M")
+    now_str = said_at.now(tz).strftime("%Y-%m-%d %H:%M")      # «завтра» of a kept thought counts from when it was said
     system = PARSE_WORK_SYSTEM + f"\n\nСейчас: {now_str} (UTC+{tz_offset})"
     # В LLM уходит только «голова» (название/дата/клиент); хвост кодом → notes.
     head, tail = _split_head_tail(text)
@@ -500,6 +502,8 @@ async def handle_add_work_preview(
         try:
             data = await _parse_work_text(text, tz_offset)
         except LLMUnavailable:
+            if intake.is_watching():
+                raise                  # the thought is kept (arcana/intake)
             # LLM недоступен: ничего не создаём и не копим partial-pending из мусора.
             await message.answer(llm_health.UNAVAILABLE_REPLY)
             llm_health.mark_notified()
@@ -545,11 +549,13 @@ async def handle_add_work_preview(
         data["user_id"] = user_id
         await show_preview(message, data)
 
+    except LLMUnavailable:
+        raise
     except Exception as e:
         trace = tb.format_exc()
         logger.error("handle_add_work_preview error: %s", trace)
         await log_error(
-            (message.text or "")[:200], "processing_error",
+            "", "processing_error",
             traceback=trace, bot_label="🌒 Arcana", error_code="–",
         )
         await message.answer("❌ что-то сломалось · пусть Кай правит код")
@@ -585,7 +591,7 @@ async def handle_work_clarification(message: Message, confirmed: bool = False) -
 
     # Однозначно новое сообщение → дропаем pending, отдаём классификатору
     if is_new and not is_deadline:
-        logger.info("work_pending dropped: new intent text=%r", text[:60])
+        logger.info("work_pending dropped: new intent")
         drop_pending(uid)
         return False
 
