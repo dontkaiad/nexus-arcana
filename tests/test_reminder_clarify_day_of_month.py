@@ -144,7 +144,7 @@ async def test_haiku_failure_leaves_task_untouched():
 
     uid = 771_103
     page_id = "task-dom-3"
-    msg, _sent = _msg(uid, "напомни 3.12")
+    msg, _sent = _msg(uid, "напомни после дождика")
 
     tasks._last_task_set(uid, page_id)
 
