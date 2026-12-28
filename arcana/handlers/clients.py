@@ -196,9 +196,9 @@ async def handle_client_info(message: Message, text: str, user_id: str = "") -> 
     debt_str = f"⚠️ {debt:,.0f}₽" if debt > 0 else "✅ 0₽"
     hist_str = "\n".join(history[:5]) or "  (нет записей)"
 
-    from core.memory import get_memories_for_context
-    memory_context = await get_memories_for_context(user_id, [client.name])
-    mem_block = f"\n\n🧠 <b>Из памяти:</b>\n{memory_context}" if memory_context else ""
+    # #561: nothing from Memory here — only that the person has a card of their own.
+    from arcana.client_side import in_people
+    people_line = "\n\n👥 Есть в Людях" if await in_people(user_id, client.id) else ""
 
     n_sessions = len(sessions)
     n_rituals = len(rituals)
@@ -235,7 +235,7 @@ async def handle_client_info(message: Message, text: str, user_id: str = "") -> 
         f"🃏 Сеансов: {n_sessions} | 🕯 Ритуалов: {n_rituals}\n\n"
         f"<b>История:</b>\n{hist_str}"
         f"{works_block}"
-        f"{mem_block}",
+        f"{people_line}",
         parse_mode="HTML",
     )
 

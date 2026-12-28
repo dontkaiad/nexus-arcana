@@ -306,10 +306,10 @@ def test_linked_birthday_edit_writes_to_person_unlinked_does_not():
     assert cl.effective_birthday(MARK, u, "2000-01-01") == "2000-01-01"
 
 
-def test_person_context_only_confirmed_important_first_and_birthday():
+def test_person_context_of_own_card_has_confirmed_facts_important_first():
     from tests.test_people_api import mk_fact
     p = insert_person(MARK, "Имя2", birthday=date(1904, 3, 5), birthday_year_known=False)
-    c = mk_client("A", person_id=p)
+    c = mk_client("A", type_="self", person_id=p)
     mk_fact(p, "likes", "confirmed", "любит чай", user=MARK)
     mk_fact(p, "important", "confirmed", "важное", user=MARK)
     mk_fact(p, "other", "pending", "не проверено", user=MARK)
@@ -329,15 +329,13 @@ def test_api_birthday_resolve_and_dossier_uses_person_birthday(api):
     assert bday_of_person(p)[0] == date(1990, 3, 5)
 
 
-def test_dossier_person_block_confirmed_only_and_unlinked_none(api):
+def test_dossier_person_block_has_no_facts_and_unlinked_none(api):
     from tests.test_people_api import mk_fact
     p = insert_person(MARK, "Имя2", tg_id=111111, tg_username="nick_one", birthday=date(1990, 3, 5))
     c = mk_client("A", person_id=p)
     mk_fact(p, "likes", "confirmed", "любит чай", user=MARK)
-    mk_fact(p, "important", "confirmed", "важное", user=MARK)
-    mk_fact(p, "other", "pending", "не проверено", user=MARK)
     blk = api.get(f"/api/arcana/clients/{c}").json()["person"]
     assert blk["id"] == p and blk["birthday"] == "1990-03-05"
-    assert [f["text"] for f in blk["facts"]] == ["важное", "любит чай"]
+    assert "facts" not in blk and "любит чай" not in str(blk)
     assert blk["accounts"][0]["url"]
     assert api.get(f"/api/arcana/clients/{mk_client('B')}").json()["person"] is None

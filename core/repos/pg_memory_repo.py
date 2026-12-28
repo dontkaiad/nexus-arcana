@@ -711,3 +711,6 @@ class PgMemoryRepo:
         return await asyncio.to_thread(
             _find_recent_sync, is_current, scope, user_id, page_size, confirmed_only
         )
+
+
+spawn_index = _spawn_index          # for a write made in its own transaction elsewhere (pg_client_moves_repo)

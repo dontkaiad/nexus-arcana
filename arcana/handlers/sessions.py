@@ -1255,10 +1255,14 @@ async def handle_add_session(
             )
 
         # 3. Память
+        # #561: a reading for a client gets the client's side only. A search of Memory would bring facts about the
+        # person (and about namesakes), so it runs only for the owner's own readings.
         memory_context = ""
         try:
             from core.memory import get_memories_for_context, extract_context_keywords
-            keywords = extract_context_keywords(data, client_name)
+            from core.repos.pg_client_links import is_self_client
+            own = not client_name or (bool(client_id) and await asyncio.to_thread(is_self_client, user_id, client_id))
+            keywords = extract_context_keywords(data, client_name) if own else []
             if keywords:
                 memory_context = await get_memories_for_context(user_id, keywords)
         except Exception:
@@ -1271,13 +1275,13 @@ async def handle_add_session(
             )
             memory_context = (fig_ctx + "\n\n" + memory_context).strip()
 
-        # #ADR-0027 PR-8b: подтверждённые факты человека, явно связанного с клиентом (без угадывания по имени)
+        # #561: the client side of the linked card; the person's facts only for the owner herself
         if client_id:
             try:
                 from core.repos.pg_client_links import person_context
                 pctx = await asyncio.to_thread(person_context, user_id, client_id)
                 if pctx:
-                    memory_context = (memory_context + "\n\nИз «Людей» (о клиенте):\n" + pctx).strip()
+                    memory_context = (memory_context + "\n\nО клиенте:\n" + pctx).strip()
             except Exception:
                 pass
 

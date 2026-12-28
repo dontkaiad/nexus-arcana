@@ -55,8 +55,8 @@ def person_ids_by_client(user_id: str) -> Dict[str, int]:
 
 
 def person_block(user_id: str, client_id) -> Optional[Dict]:
-    """Блок «Из Людей» для досье Арканы (read-only): человек, ДР, аккаунты со ссылками и подтверждённые
-    факты (важные первыми). Pending/rejected не попадают."""
+    """«Есть в Людях» for the client's card (#561): only what crosses over — the person's name, birthday and accounts.
+    No facts of the person: they stay in Nexus."""
     try:
         cl = get_client(user_id, int(client_id))
     except (TypeError, ValueError):
@@ -66,15 +66,12 @@ def person_block(user_id: str, client_id) -> Optional[Dict]:
     p = prepo.get_person(user_id, cl["person_id"])
     if not p:
         return None
-    facts = [f for f in prepo.list_facts(p["id"]) if f["review_status"] == "confirmed" and f["is_current"] is not False]
-    facts.sort(key=lambda f: (_TYPE_ORDER.index(f["type"]) if f["type"] in _TYPE_ORDER else len(_TYPE_ORDER), f["id"]))
     return {
         "id": p["id"], "name": p["name"], "is_self": bool(p.get("is_self")),
         "birthday": birthday_iso(p.get("birthday"), p.get("birthday_year_known", True)),
         "accounts": [{"platform": a["platform"], "username": a.get("username"), "external_id": a["external_id"],
                       "url": prepo.account_url(a["platform"], a["external_id"], a.get("username"))}
                      for a in p.get("accounts", [])],
-        "facts": [{"id": f["id"], "type": f["type"], "text": f["text"]} for f in facts],
     }
 
 
@@ -214,28 +211,45 @@ def effective_birthday(user_id: str, client_id, own_iso: Optional[str]) -> Optio
     return birthday_iso(p["birthday"], p.get("birthday_year_known", True))
 
 
-# ── контекст для трактовок: подтверждённые факты связанного человека ─────────
+# ── контекст для трактовок ──────────────────────────────────────────────────
 
 def person_context(user_id: str, client_id) -> str:
-    """Текст для промпта таро: «ДР» и подтверждённые (confirmed) факты связанного человека, важные первыми.
-    Pending/rejected не попадают. Без связи — пустая строка (контекст не придумываем по имени)."""
+    """What the interpretation model is told besides the cards (#561). Of the owner's own card (`self`): her birthday
+    and confirmed facts, she is not a client. Of anyone else: only the client's side — birthday, request and notes;
+    no fact of the linked person."""
+    try:
+        with get_engine().connect() as c:
+            cl = c.execute(text(
+                "SELECT cl.birthday, cl.person_id, cl.request, cl.notes, ct.code AS type_code FROM clients cl "
+                "LEFT JOIN client_type ct ON ct.id = cl.type_id WHERE cl.id = :i AND cl.user_id = :u"),
+                {"i": int(client_id), "u": user_id}).first()
+    except (TypeError, ValueError):
+        return ""
+    if not cl:
+        return ""
+    p = prepo.get_person(user_id, cl.person_id) if cl.person_id else None
+    lines = []
+    born, known = cl.birthday, True
+    if p and p.get("birthday"):
+        born, known = p["birthday"], p.get("birthday_year_known", True)
+    if born:
+        lines.append("ДР: %02d.%02d%s" % (born.day, born.month, (".%d" % born.year) if known and born.year != 1904 else ""))
+    if cl.type_code != "self":
+        lines += [f"{label}: {value.strip()}" for label, value in (("Запрос", cl.request), ("Заметки", cl.notes))
+                  if value and value.strip()]
+    elif p:
+        facts = [f for f in prepo.list_facts(p["id"]) if f["review_status"] == "confirmed" and f["is_current"] is not False]
+        facts.sort(key=lambda f: (_TYPE_ORDER.index(f["type"]) if f["type"] in _TYPE_ORDER else len(_TYPE_ORDER), f["id"]))
+        lines += ["- " + f["text"] for f in facts]
+    return "\n".join(lines)
+
+
+def is_self_client(user_id: str, client_id) -> bool:
     try:
         cl = get_client(user_id, int(client_id))
     except (TypeError, ValueError):
-        return ""
-    if not cl or not cl["person_id"]:
-        return ""
-    p = prepo.get_person(user_id, cl["person_id"])
-    if not p:
-        return ""
-    lines = []
-    if p.get("birthday"):
-        b, known = p["birthday"], p.get("birthday_year_known", True) and p["birthday"].year != 1904
-        lines.append("ДР: %02d.%02d%s" % (b.day, b.month, (".%d" % b.year) if known else ""))
-    facts = [f for f in prepo.list_facts(p["id"]) if f["review_status"] == "confirmed" and f["is_current"] is not False]
-    facts.sort(key=lambda f: (_TYPE_ORDER.index(f["type"]) if f["type"] in _TYPE_ORDER else len(_TYPE_ORDER), f["id"]))
-    lines += ["- " + f["text"] for f in facts]
-    return "\n".join(lines)
+        return False
+    return bool(cl) and cl["type_code"] == "self"
 
 
 def unlink(user_id: str, client_id: int) -> bool:

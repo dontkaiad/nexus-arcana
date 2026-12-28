@@ -10,7 +10,9 @@ import logging
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel
 
+from arcana.repos import client_sort_repo as sorting
 from arcana.repos.clients_repo import ClientsRepo
 from arcana.repos.pg_clients_repo import TYPE_CODE_TO_FULL, STATUS_CODE_TO_LABEL
 from arcana.repos.pg_rituals_repo import PgRitualsRepo
@@ -295,4 +297,59 @@ async def client_unlink_person(client_id: str, tg_id: int = Depends(current_user
         await asyncio.to_thread(client_links.unlink, user_id, _client_int(client_id))
     except client_links.LinkError as e:
         raise _link_error(e)
+    return {"ok": True}
+
+
+# ── «Разобрать» (#561): one line at a time, by the owner's tap, with «Вернуть» ──
+
+class MoveToClient(BaseModel):
+    fact_id: int
+
+
+class MoveToPerson(BaseModel):
+    field: str
+    line: str
+
+
+class MoveUndo(BaseModel):
+    move_id: int
+
+
+async def _sorting(tg_id: int, client_id: str) -> tuple[str, int]:
+    user_id = (await get_user_id(tg_id)) or ""
+    await require_own("client", client_id, user_id)
+    return user_id, _client_int(client_id)
+
+
+async def _moved(step):
+    try:
+        return await step
+    except sorting.MoveError as e:
+        raise HTTPException(status_code={"not_found": 404}.get(e.code, 409), detail=e.code)
+    except sorting.SecretRefused:
+        raise HTTPException(status_code=422, detail="secret")
+
+
+@router.get("/arcana/clients/{client_id}/sort")
+async def client_sort(client_id: str, tg_id: int = Depends(current_user_id)) -> dict[str, Any]:
+    user_id, cid = await _sorting(tg_id, client_id)
+    return await _moved(sorting.overview(user_id, cid))
+
+
+@router.post("/arcana/clients/{client_id}/sort/to-client")
+async def client_sort_to_client(client_id: str, body: MoveToClient, tg_id: int = Depends(current_user_id)) -> dict[str, Any]:
+    user_id, cid = await _sorting(tg_id, client_id)
+    return {"ok": True, "move_id": await _moved(sorting.to_client(user_id, cid, body.fact_id))}
+
+
+@router.post("/arcana/clients/{client_id}/sort/to-person")
+async def client_sort_to_person(client_id: str, body: MoveToPerson, tg_id: int = Depends(current_user_id)) -> dict[str, Any]:
+    user_id, cid = await _sorting(tg_id, client_id)
+    return {"ok": True, "move_id": await _moved(sorting.to_person(user_id, cid, body.field, body.line))}
+
+
+@router.post("/arcana/clients/{client_id}/sort/undo")
+async def client_sort_undo(client_id: str, body: MoveUndo, tg_id: int = Depends(current_user_id)) -> dict[str, Any]:
+    user_id, cid = await _sorting(tg_id, client_id)
+    await _moved(sorting.undo(user_id, cid, body.move_id))
     return {"ok": True}
