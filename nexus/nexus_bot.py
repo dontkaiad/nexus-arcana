@@ -11,6 +11,7 @@ from aiogram.enums import ParseMode
 from aiogram.filters import Command
 from aiogram.types import Message, CallbackQuery, InlineKeyboardMarkup, InlineKeyboardButton
 
+from core.categories import label as category_label
 from core.record_card import Aside, plain, record_card
 from core import memory_secrets
 from core.config import config
@@ -391,7 +392,7 @@ async def cmd_finance(msg: Message, user_id: str = "") -> None:
         by_cat[cat] = by_cat.get(cat, 0) + amount
         if (e.date or "")[:10] == today:
             desc = e.description or "—"
-            today_lines.append(f"  💸 {desc} · {cat} · {amount:,.0f}₽")
+            today_lines.append(f"  💸 {desc} · {category_label(cat)} · {amount:,.0f}₽")
             today_total += amount
 
     # Свободных/день
@@ -454,9 +455,9 @@ async def cmd_finance(msg: Message, user_id: str = "") -> None:
                     lim = lv
                     break
             if lim:
-                lines.append(f"  {cat}: {amt:,.0f} / {lim:,.0f}₽")
+                lines.append(f"  {category_label(cat)}: {amt:,.0f} / {lim:,.0f}₽")
             else:
-                lines.append(f"  {cat}: {amt:,.0f}₽")
+                lines.append(f"  {category_label(cat)}: {amt:,.0f}₽")
 
     # СДВГ-совет
     lines.append(f"\n{random.choice(_FINANCE_ADHD_TIPS)}")

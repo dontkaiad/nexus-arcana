@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import re
+from core.categories import label as category_label
 from core import categories
 from core.budget import cat_link as _cat_link, get_limits as _get_limits
 from core.claude_client import ask_claude
@@ -83,7 +84,7 @@ async def get_finance_stats(month: str, user_id: str = "", compare_prev: bool = 
                 else:
                     arrow = "→ без изм."
                 prev_str = f" ← {prev:,.0f}₽" if prev else ""
-                cmp_lines.append(f"<b>{cat}</b>: {cur:,.0f}₽{prev_str}  <i>({arrow})</i>")
+                cmp_lines.append(f"<b>{category_label(cat)}</b>: {cur:,.0f}₽{prev_str}  <i>({arrow})</i>")
 
             cmp_lines.append("")
             exp_delta = total_expense - prev_expense_total
@@ -107,10 +108,10 @@ async def get_finance_stats(month: str, user_id: str = "", compare_prev: bool = 
 
             review: List[str] = []
             if improved:
-                parts = ", ".join(f"<b>{cat}</b> (<i>{d:,.0f}₽</i>)" for cat, d in improved)
+                parts = ", ".join(f"<b>{category_label(cat)}</b> (<i>{d:,.0f}₽</i>)" for cat, d in improved)
                 review.append(f"✅ Сократил: {parts}")
             if worsened:
-                parts = ", ".join(f"<b>{cat}</b> (<i>+{d:,.0f}₽</i>)" for cat, d in worsened)
+                parts = ", ".join(f"<b>{category_label(cat)}</b> (<i>+{d:,.0f}₽</i>)" for cat, d in worsened)
                 review.append(f"⚠️ Выросло: {parts}")
             if not improved and not worsened:
                 review.append("→ Расходы стабильны, существенных изменений нет")
@@ -161,10 +162,10 @@ async def get_finance_stats(month: str, user_id: str = "", compare_prev: bool = 
                 status = f"🟡 ({pct:.0f}%)"
             else:
                 status = f"🟢 ({pct:.0f}%)"
-            lines.append(f"  <i>{cat}: {amount:,.0f}₽ / {limit_val:,.0f}₽ {status}</i>")
+            lines.append(f"  <i>{category_label(cat)}: {amount:,.0f}₽ / {limit_val:,.0f}₽ {status}</i>")
             cat_review.append((cat, amount, limit_val))
         else:
-            lines.append(f"  <i>{cat}: {amount:,.0f}₽</i>")
+            lines.append(f"  <i>{category_label(cat)}: {amount:,.0f}₽</i>")
 
     lines.append(f"<b>💸 Расходы: {total_expense:,.0f}₽</b>")
     lines.append(f"<b>📥 Доходы: {total_income:,.0f}₽</b>")
@@ -180,17 +181,17 @@ async def get_finance_stats(month: str, user_id: str = "", compare_prev: bool = 
             if pct > 100:
                 over = spent - lim
                 review_lines.append(
-                    f"😬 <b>{cat}</b>: лимит превышен на {over:,.0f}₽. "
+                    f"😬 <b>{category_label(cat)}</b>: лимит превышен на {over:,.0f}₽. "
                     f"В следующем месяце попробуй уложиться в {lim:,.0f}₽"
                 )
             elif pct >= 80:
                 review_lines.append(
-                    f"⚠️ <b>{cat}</b>: почти весь лимит — {spent:,.0f}₽ из {lim:,.0f}₽"
+                    f"⚠️ <b>{category_label(cat)}</b>: почти весь лимит — {spent:,.0f}₽ из {lim:,.0f}₽"
                 )
             elif pct < 50:
                 praise = get_praise("finance_under_limit")
                 review_lines.append(
-                    f"🎉 <b>{cat}</b>: отличный результат! Потратил {spent:,.0f}₽ из {lim:,.0f}₽\n"
+                    f"🎉 <b>{category_label(cat)}</b>: отличный результат! Потратил {spent:,.0f}₽ из {lim:,.0f}₽\n"
                     + praise
                 )
             # 50-80% — без комментария
@@ -209,7 +210,7 @@ async def get_finance_stats(month: str, user_id: str = "", compare_prev: bool = 
             cat_forecast = spent / day * days_in_month
             if cat_forecast > lim * 1.1:
                 forecast_lines.append(
-                    f"📈 Прогноз <b>{cat}</b> до конца месяца: ~{cat_forecast:,.0f}₽ "
+                    f"📈 Прогноз <b>{category_label(cat)}</b> до конца месяца: ~{cat_forecast:,.0f}₽ "
                     f"(лимит {lim:,.0f}₽) — темп высоковат"
                 )
         if forecast_lines:
@@ -738,7 +739,7 @@ async def handle_finance_summary(query: str = "", user_id: str = "", uid: int = 
         lines.append("")
         lines.append("<b>Топ категорий:</b>")
         for cat, amt in sorted(cat_totals.items(), key=lambda x: x[1], reverse=True)[:5]:
-            lines.append(f"  <b>{cat}</b>: {amt:,.0f}₽")
+            lines.append(f"  <b>{category_label(cat)}</b>: {amt:,.0f}₽")
 
     if expense_total > 0:
         advice = await _get_finance_advice("\n".join(lines))

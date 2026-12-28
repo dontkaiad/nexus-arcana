@@ -6,6 +6,7 @@ from __future__ import annotations
 import re as _re
 import asyncio
 from aiogram.types import Message
+from core.categories import label as category_label
 from core import deeds
 from core.claude_client import ask_claude
 from core.date_extract import to_local_wall as _to_local_wall
@@ -229,7 +230,7 @@ async def _apply_edit(
         elif field == "category":
             done = await put(category=new_value)
             if done is not None:
-                await message.answer(f"✏️ Категория{ctx_label}:\n📌 {label}\n🏷 → {done['category']}")
+                await message.answer(f"✏️ Категория{ctx_label}:\n📌 {label}\n🏷 → {category_label(done['category'])}")
         elif field == "priority":
             done = await put(priority=new_value)
             if done is not None:
@@ -634,7 +635,7 @@ async def handle_task_stats(message: Message, user_id: str = "") -> None:
     if top_cats:
         lines.append(f"\n<b>📈 Топ категорий (месяц):</b>")
         for cat, count in top_cats:
-            lines.append(f"  {cat} — {count}")
+            lines.append(f"  {category_label(cat)} — {count}")
 
     if advice:
         lines.append(f"\n💡 {advice.strip()}")
