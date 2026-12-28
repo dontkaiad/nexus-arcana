@@ -35,7 +35,7 @@ import { outboxList } from "./outbox.js";
 import { useDesk } from "./shell/desk.js";
 import { typing } from "./shell/typing.js";
 import { createSwipe, scrollsSideways } from "./shell/sides.js";
-import { byHour, clock, daysOn, dropAt, moveBody, nowOn, place } from "./shell/dayGrid.js";
+import { byHour, clock, daysOn, dropAt, LATE, moveBody, nowOn, place } from "./shell/dayGrid.js";
 import { MoonCard } from "./shell/MoonCard.jsx";
 import { StreakCard } from "./shell/StreakCard.jsx";
 import { Strip, Waiting } from "./shell/Waiting.jsx";
@@ -166,21 +166,6 @@ function AppShell() {
   }, [day, steps, isN]);
   const notes = left?.said ? { at: left.said } : {};
   const counts = { ...numbers?.counts, at: left?.total, day: plan.filter((x) => !x.done).length };
-  // another day leafed to in the plan: only the grid shows it, all the rest of the screen stays of today
-  const [off, setOff] = useState(0);
-  useEffect(() => { setOff(0); }, [mode]);
-  const base = isN ? day?.night || day?.date : day?.date;
-  const viewDay = off && base ? daysOn(base, off) : null;
-  const viewPath = viewDay ? `/api/day/plan?mode=${mode}&day=${viewDay}` : dayPath;
-  const { data: other, error: otherError } = useData(viewDay ? viewPath : null);
-  const { data: ahead } = useData(viewDay && off > 0 && !isN ? `/api/week/modules?start=${viewDay}` : null);
-  const shownPlan = useMemo(() => (viewDay ? [...(other?.plan || []), ...(weekCards(ahead, outboxList())[viewDay] || [])].sort(byHour(isN)) : plan), [viewDay, other, ahead, plan, isN]);
-  const reload = useCallback(() => { load(dayPath); if (viewPath !== dayPath) load(viewPath); load(sectionsPath); }, [dayPath, viewPath, sectionsPath]);
-  // what was changed inside a section shows on return
-  useEffect(() => { if (!section && !open) reload(); }, [section, open, reload]);
-  // the sky takes the owner's time zone from here instead of asking again
-  useEffect(() => { rememberOwnerOffset(day?.tz_offset); }, [day]);
-
   // the owner's hour: rechecked each minute and when a screen brings her offset
   const [hour, setHour] = useState(() => ownerNow(ownerOffset()).hour);
   useEffect(() => {
@@ -189,6 +174,22 @@ function AppShell() {
     const off = onOwnerOffset(tick);
     return () => { clearInterval(timer); off(); };
   }, []);
+  // another day leafed to in the plan: only the grid shows it, all the rest of the screen stays of today
+  const [off, setOff] = useState(0);
+  useEffect(() => { setOff(0); }, [mode]);
+  // her day turns at four in the morning, not at midnight: till then the plan is still the one of the evening
+  const base = !day ? null : isN ? day.night || day.date : hour < 4 ? daysOn(ownerNow(ownerOffset()).date, -1) : day.date;
+  const viewDay = base && (off || (!isN && base !== day.date)) ? daysOn(base, off) : null;
+  const viewPath = viewDay ? `/api/day/plan?mode=${mode}&day=${viewDay}` : dayPath;
+  const { data: other, error: otherError } = useData(viewDay ? viewPath : null);
+  const { data: ahead } = useData(viewDay && off > 0 && !isN ? `/api/week/modules?start=${viewDay}` : null);
+  const shownPlan = useMemo(() => (viewDay ? [...(other?.plan || []), ...(off ? weekCards(ahead, outboxList())[viewDay] || [] : dayCards(steps, viewDay, outboxList()))].sort(byHour(isN)) : plan), [viewDay, off, other, ahead, steps, plan, isN]);
+  const reload = useCallback(() => { load(dayPath); if (viewPath !== dayPath) load(viewPath); load(sectionsPath); }, [dayPath, viewPath, sectionsPath]);
+  // what was changed inside a section shows on return
+  useEffect(() => { if (!section && !open) reload(); }, [section, open, reload]);
+  // the sky takes the owner's time zone from here instead of asking again
+  useEffect(() => { rememberOwnerOffset(day?.tz_offset); }, [day]);
+
   const weatherKind = weather?.kind || "clear";
   const dp = dayPhase(hour);
   const np = nightPhase(hour);
@@ -251,7 +252,7 @@ function AppShell() {
   };
   // the grid of the day: where a thing was dropped, how long it became, what was written on an empty place
   const [draft, setDraft] = useState(null);
-  const minuteNow = () => { const n = ownerNow(ownerOffset()); return nowOn(n.hour, n.minute, isN); };
+  const minuteNow = () => { const n = ownerNow(ownerOffset()); return nowOn(n.hour, n.minute, isN || LATE); };
   const [nowMin, setNowMin] = useState(minuteNow);
   useEffect(() => {
     const tick = () => setNowMin(minuteNow());
@@ -273,7 +274,7 @@ function AppShell() {
     const path = `${isN ? works : "/api/tasks"}/${item.id}/edit`;
     const inDay = (d, fields) => ({ ...d, loose: (d.loose || []).filter((x) => x.id !== item.id), undated: (d.undated || []).filter((x) => x.id !== item.id),
       plan: [...d.plan.filter((x) => x.id !== item.id), { ...item, ...(d.plan.find((x) => x.id === item.id) || {}), ...fields }]
-        .sort((a, b) => (a.time ? place(a.time, isN) : 1e4) - (b.time ? place(b.time, isN) : 1e4)) });
+        .sort(byHour(isN)) });
     if (kind === "length") {
       if (dur === item.dur) return;
       if (isN) await send(`${works}/${item.id}/duration`, (d) => inDay(d, { dur }), { duration_min: dur });
@@ -283,7 +284,7 @@ function AppShell() {
     const to = dropAt(start, gridDay);
     if (to.time === item.time) return;
     const body = isN ? { date: to.date, deadline_time: to.time } : moveBody(item, to, gridDay, isAhead(start));
-    if (await send(path, (d) => inDay(d, { time: to.time, date: isN ? to.date : item.date || today }), body) && !item.date) moment("taken");
+    if (await send(path, (d) => inDay(d, isN ? { time: to.time, date: to.date } : { time: to.time, late: to.date !== gridDay, date: to.date !== gridDay || item.late ? to.date : item.date || today }), body) && !item.date) moment("taken");
   }, isN);
   const addAt = async (title, start, dur) => {
     const { date, time } = dropAt(start, gridDay);
@@ -390,7 +391,7 @@ function AppShell() {
 
   const near = { [-1]: isN ? "Прошлая ночь" : "Вчера", 0: isN ? "Эта ночь" : "План", 1: isN ? "Следующая ночь" : "Завтра" };
   const dayCard = near[off] || other?.label || "";
-  const empty = !off ? undefined : other ? "Дел нет" : otherError ? "Не загрузилось, попробуй ещё раз" : "Секунду";
+  const empty = !viewDay ? undefined : other ? "Дел нет" : otherError ? "Не загрузилось, попробуй ещё раз" : "Секунду";
   const planBlock = (
     <DayGrid key={mode} title={dayCard} empty={empty} off={off} onLeaf={leafTo} night={isN} items={shownPlan} now={off ? -1 : nowMin} wide={wide} selected={open?.payload?.id} dnd={dnd} draft={draft} onDraft={setDraft}
       onAdd={addAt} onToggle={toggle} onOpen={openPlanItem} />

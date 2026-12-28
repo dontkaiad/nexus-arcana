@@ -115,11 +115,11 @@ test('the week has the cards on their days, and a card stays on its day', async 
 
 test('after midnight the evening of yesterday is still there and its tick is for yesterday', async ({ page }) => {
   const api = await open(page, { at: '2026-12-24T00:30:00+03:00', today: NEXT })
-  const card = page.locator('.allday .dr', { hasText: 'Уход: вечер' })
-  await expect(card).toBeVisible()
-  await expect(block(page, 'Уход')).toHaveCount(0)
+  // the day turns at four: the plan is still the one of yesterday, the line of now is under its midnight
+  await expect(block(page, 'Уход: вечер')).toContainText('00:00–00:50')
+  await expect(page.locator('.plan.byhour .now')).toBeVisible()
   await shot(page, 'night')
-  await page.locator('.allday .dr', { hasText: 'Сменить постельное' }).locator('.ck').click()
+  await block(page, 'Сменить постельное').locator('.ck').click()
   await expect.poll(() => sent(api, '/act').map((b) => b.day)).toEqual([DAY, DAY])
   await week(page)
   await expect(page.getByRole('group', { name: 'Раньше' })).toContainText('Уход: вечер')

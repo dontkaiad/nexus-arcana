@@ -1,14 +1,15 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { byHour, clock, dropAt, hours, lay, lengthTo, minutes, moveBody, moveTo, nowOn, partOf, place, said, span, tone, weekBody } from '../src/shell/dayGrid.js'
+import { byHour, clock, dropAt, hours, lay, lengthTo, minutes, moveBody, moveTo, nightsOf, nowOn, partOf, place, said, span, tone, weekBody } from '../src/shell/dayGrid.js'
 
 const at = (time, dur = 0, id = time) => ({ id, time, dur })
 
-test('the grid starts at the first thing or at now, and at nine for a night owl', () => {
+test('the grid starts at the first thing or at now, and at nine on another day', () => {
   assert.deepEqual(hours([at('16:00')], minutes('14:20')), [14, 24])
   assert.deepEqual(hours([at('11:00')], minutes('14:20')), [11, 24])
-  assert.deepEqual(hours([at('16:00')], minutes('01:10')), [9, 24])
-  assert.deepEqual(hours([], minutes('23:40')), [20, 26])                  // in the evening there is room after midnight
+  assert.deepEqual(hours([at('16:00')], minutes('01:10')), [1, 24])
+  assert.deepEqual(hours([at('16:00')], -1), [9, 24])
+  assert.deepEqual(hours([], minutes('23:40'), false, true), [20, 28])     // the plan of a day goes on till four
 })
 
 test('things at one time stand side by side, the next one takes the whole width again', () => {
@@ -25,7 +26,7 @@ test('a drag lands on a quarter of an hour inside the day', () => {
   assert.equal(clock(moveTo(minutes('16:07'), 30, 9)), '16:00')
   assert.equal(clock(moveTo(minutes('16:08'), 30, 9)), '16:15')
   assert.equal(clock(moveTo(minutes('07:00'), 30, 9)), '09:00')
-  assert.equal(clock(moveTo(24 * 60, 60, 9)), '23:45')                       // it goes on after midnight
+  assert.equal(clock(moveTo(24 * 60, 60, 9)), '00:00')                       // after midnight too
   assert.equal(lengthTo(minutes('16:00'), minutes('17:20')), 75)
   assert.equal(lengthTo(minutes('16:00'), minutes('15:00')), 15)
   assert.deepEqual([span(90), span(60), span(15)], ['1 ч 30 мин', '1 ч', '15 мин'])
@@ -71,7 +72,18 @@ test('a thing that only touches the drawn foot of a short one keeps its width an
   assert.deepEqual(lay([at('15:00', 90, 'a'), at('16:00', 30, 'b')], 30).map((x) => x.lanes), [2, 2])
 })
 
-test('a task of the day may go on after midnight, but begins before it', () => {
+test('what is put at the small hours stands under the midnight of the evening before', () => {
+  const late = { ...at('00:30', 30, 'late'), late: true, date: '2026-12-24' }
+  assert.deepEqual(hours([late], minutes('14:20')), [14, 25])
+  assert.deepEqual(lay([late, at('23:00', 60, 'a')], 10).map((x) => x.start), [1380, 1470])
+  assert.equal(moveTo(24 * 60 + 35, 60, 9), 24 * 60 + 30)
+  // moved back before midnight its day goes along, not only the ring
+  assert.deepEqual(moveBody({ ...late, remind: true }, { date: '2026-12-23', time: '23:00' }, '2026-12-23', true), { date: '2026-12-23', deadline_time: '23:00', time: '23:00', reminder_date: '2026-12-23' })
+  const [a, b] = nightsOf([{ date: '1', items: [at('01:00', 0, 'own')] }, { date: '2', items: [at('00:30', 0, 'x'), at('09:00', 0, 'y'), { ...at('01:00', 0, 'z'), repeat: 'Ежедневно' }] }])
+  assert.deepEqual([a.items.map((x) => [x.id, !!x.late]), b.items.map((x) => x.id)], [[['own', false], ['x', true]], ['y', 'z']])
+})
+
+test('a task of the day may go on after midnight', () => {
   const late = at('23:45', 75)
   assert.equal(lengthTo(minutes('23:45'), 25 * 60), 75)
   assert.equal(lengthTo(minutes('23:45'), 40 * 60), 255)

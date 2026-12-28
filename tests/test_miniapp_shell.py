@@ -28,6 +28,7 @@ def owner():
     uid = f"shell-{uuid.uuid4()}"
     app.dependency_overrides[current_user_id] = lambda: TG
     with patch.object(shell, "get_user_id", AsyncMock(return_value=uid)), \
+         patch.object(shell, "_still_evening", return_value=False), \
          patch.object(shell, "today_user_tz", AsyncMock(side_effect=lambda _: (datetime.fromisoformat(_day()).date(), 3))):
         yield uid
     app.dependency_overrides.clear()
@@ -295,3 +296,36 @@ async def test_another_day_is_leafed_to(owner, client):
     assert titles(-1) == ["Вчерашнее"]          # what of a series was missed is not known
     assert client.get("/api/day/plan?mode=arcana&day=" + _day(1)).json()["plan"] == []
     assert client.get("/api/day/plan?mode=nexus&day=2050-01-01").status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_the_small_hours_stand_on_the_evening_before(owner, client):
+    await _task(owner, "Ночное", f"{_day(1)}T00:30:00+03:00")
+    await _task(owner, "Вечернее", f"{_day()}T23:00:00+03:00")
+    await _task(owner, "Утреннее", f"{_day(1)}T09:00:00+03:00")
+
+    def plan(url):
+        return [(p["title"], p["time"], p.get("late", False), p["date"]) for p in client.get(url).json()["plan"]]
+
+    assert plan("/api/day?mode=nexus") == [("Вечернее", "23:00", False, _day()), ("Ночное", "00:30", True, _day(1))]
+    assert [p[0] for p in plan(f"/api/day/plan?mode=nexus&day={_day(1)}")] == ["Утреннее"]
+    week = client.get("/api/week?mode=nexus").json()["days"]
+    assert [[x["title"] for x in d["items"]] for d in week[:2]] == [["Вечернее"], ["Ночное", "Утреннее"]]      # the screen of the week moves it itself
+
+
+@pytest.mark.asyncio
+async def test_after_midnight_the_evening_goes_on_till_four(owner, client):
+    await _task(owner, "Вечернее", f"{_day(-1)}T23:00:00+03:00")
+    await _task(owner, "Ночное", f"{_day()}T00:30:00+03:00")
+    closed = await _task(owner, "Закрытое ночью", f"{_day(-1)}T22:00:00+03:00")
+    await PgTasksRepo().claim_done(closed, owner, done_at=datetime.now(timezone.utc))
+    with patch.object(shell, "_still_evening", return_value=True):
+        plan = client.get(f"/api/day/plan?mode=nexus&day={_day(-1)}").json()["plan"]
+    assert sorted((p["title"], p["done"], p.get("late", False)) for p in plan) == [
+        ("Вечернее", False, False), ("Закрытое ночью", True, False), ("Ночное", False, True)]
+
+
+def test_the_day_turns_at_four():
+    def at(h):
+        return datetime(2026, 12, 28, h, 30, tzinfo=timezone.utc)
+    assert [shell._still_evening(3, at(h)) for h in (20, 21, 23, 0, 1, 2)] == [False, True, True, True, False, False]

@@ -5,7 +5,7 @@ import { createPortal } from 'react-dom'
 import { Check, From, Hot, press } from './Plan.jsx'
 import { Draft, topOf, useDayDrag } from './DayGrid.jsx'
 import { plain } from './logic.js'
-import { hours, lay, nowOn, said, span, tone } from './dayGrid.js'
+import { hours, lay, nightsOf, nowOn, said, span, tone } from './dayGrid.js'
 import { ownerNow } from '../sky/timeOfDay.js'
 import { ownerOffset } from '../sky/ownerClock.js'
 
@@ -24,7 +24,7 @@ export function WeekGrid({ data, night, onDrop, onAdd, onTick, onOpen, children 
   const [now, setNow] = useState(() => minuteNow(night))
   useEffect(() => { const t = setInterval(() => setNow(minuteNow(night)), 30000); return () => clearInterval(t) }, [night])
   const el = useRef(null), strip = useRef(null)
-  const { days } = data
+  const days = night ? data.days : nightsOf(data.days)
   const timed = days.flatMap((d) => d.items.filter((x) => x.time))
   const [first, to] = hours(timed, (night ? 17 : 10) * 60, night)
   const from = early ? (night ? 12 : 6) : first
@@ -62,7 +62,7 @@ export function WeekGrid({ data, night, onDrop, onAdd, onTick, onOpen, children 
   }
   const open = (x) => { if (!dragged()) onOpen(x) }
   // what only rings on this day belongs to another one: a drag would move that day
-  const stays = (x, day) => x.source === 'module' ? !x.movable : x.done || (night ? !!x.repeat : !!x.ahead) || !!x.fixed || (!night && !!x.date && x.date !== day)
+  const stays = (x, day) => x.source === 'module' ? !x.movable : x.done || (night ? !!x.repeat : !!x.ahead) || !!x.fixed || (!night && !x.late && !!x.date && x.date !== day)
   const look = (x) => ({ '--cat': tone(x.section) })
   const aim = drag?.over && !drag.free ? drag : null
   const edge = aim && (aim.kind === 'length' ? aim.start + aim.dur : aim.start)

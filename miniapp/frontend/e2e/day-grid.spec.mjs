@@ -134,7 +134,7 @@ test('the hour a thing would land on is said in large while it is held', async (
 test('the whole day is seen at once', async ({ page }) => {
   await open(page, (d) => { d.plan[0].time = '09:00' })
   const grid = await page.locator('.plan.byhour .grid').boundingBox()
-  expect(await page.locator('.plan.byhour .hour').count()).toBe(16)
+  expect(await page.locator('.plan.byhour .hour').count()).toBe(20)
   expect(grid.height).toBeLessThan(page.viewportSize().height - 150)
 })
 
@@ -167,13 +167,18 @@ test('in the evening a thing is written over midnight', async ({ page }) => {
   const api = await open(page)
   await page.clock.setFixedTime(new Date('2026-12-23T22:30:00+03:00'))
   await page.reload()
-  await expect(page.locator('.plan.byhour .hour').last()).toHaveText('2:00')
+  await expect(page.locator('.plan.byhour .hour').last()).toHaveText('4:00')
   const h = await hour(page)
   const [x, top] = [(await page.locator('.plan.byhour .grid').boundingBox()).x + 200, await yOf(page, 23) + h]
-  await drag(page, { x, y: top - h / 8 }, { x, y: top + h })
-  await page.getByRole('textbox', { name: 'Новое дело, 23:45' }).fill('Дописать письмо')
+  await drag(page, { x, y: top - h / 2 + 2 }, { x, y: top + h })
+  await page.getByRole('textbox', { name: 'Новое дело, 23:30' }).fill('Дописать письмо')
   await page.keyboard.press('Enter')
-  await expect.poll(() => api.calls.find((c) => c.path === '/api/tasks')?.body).toMatchObject({ date: '2026-12-23T23:45:00', duration_min: 75 })
+  await expect.poll(() => api.calls.find((c) => c.path === '/api/tasks')?.body).toMatchObject({ date: '2026-12-23T23:30:00', duration_min: 90 })
+  await expect(page.getByRole('textbox', { name: 'Новое дело, 23:30' })).toHaveCount(0)
+  await page.mouse.click(x + 300, top + h * 1.5 + 2)
+  await page.getByRole('textbox', { name: 'Новое дело, 01:30' }).fill('Выключить свет')
+  await page.keyboard.press('Enter')
+  await expect.poll(() => api.calls.filter((c) => c.path === '/api/tasks')[1]?.body.date).toBe('2026-12-24T01:30:00')
 })
 
 test('leafed to tomorrow and back: a thing is moved and written there', async ({ page }) => {

@@ -135,9 +135,33 @@ def _by_weight(items: List[dict]) -> List[dict]:
     return sorted(items, key=lambda x: (order.get(x["prio"], 2), x["title"]))
 
 
-async def _nexus_plan(user_id: str, today: date, tz: int, real: Optional[date] = None) -> Dict[str, Any]:
+# what is put at the small hours is planned the evening before: it stands under the midnight of that day (`late`), and after
+# midnight, when the day turns, at its own hour
+_SMALL_HOURS = "04:00"
+
+
+def _late_time(task, today: date, tz: int) -> str:
+    """The hour of a thing of the coming night, or "". A series stays on its own day."""
+    if (task.repeat_time or "").strip() or getattr(task, "deadline_all_day", False) or to_local_date(task.deadline, tz) != today + timedelta(days=1):
+        return ""
+    time = extract_time(task.deadline, tz) or ""
+    return time if time and time < _SMALL_HOURS else ""
+
+
+def _by_hour(x: dict) -> tuple:
+    time = x["time"] or "99:99"
+    return (f"{int(time[:2]) + 24}{time[2:]}" if x.get("late") else time, x["title"])
+
+
+def _still_evening(tz: int, now: Optional[datetime] = None) -> bool:
+    """After midnight and before four: the plan on screen is the one of the evening before."""
+    return ((now or datetime.now(timezone.utc)) + timedelta(hours=tz)).strftime("%H:%M") < _SMALL_HOURS
+
+
+async def _nexus_plan(user_id: str, today: date, tz: int, real: Optional[date] = None, evening: bool = False) -> Dict[str, Any]:
     """The plan of `today`. `real`: the day it is now, when `today` is another one, leafed to. What of a series was missed is not
-    known for a day gone, and it does not stand before its own day."""
+    known for a day gone, and it does not stand before its own day.
+    `evening`: it is past midnight and this day still goes on, what is closed now is closed on it."""
     tasks, checks = await asyncio.gather(
         _safe(_tasks.list_all(user_id), []),
         _safe(_lists.get_summary_items(user_id, list_type="📋 Чеклист"), []),
@@ -159,7 +183,7 @@ async def _nexus_plan(user_id: str, today: date, tz: int, real: Optional[date] =
             continue
         subtasks = by_task.get(str(t.id)) or by_group.get(_norm(t.title)) or []
         # a task closed by the bot may carry no completion time: the last change stands for it
-        done_today = to_local_date(t.completed_at or (t.last_edited if t.status in ("Done", "Complete") else ""), tz) == today
+        done_today = to_local_date(t.completed_at or (t.last_edited if t.status in ("Done", "Complete") else ""), tz) in (today, *([today + timedelta(days=1)] if evening else []))
         if t.status in ("Done", "Complete"):
             if done_today:
                 plan.append(_task_item(t, today, tz, subtasks, True))
@@ -175,11 +199,13 @@ async def _nexus_plan(user_id: str, today: date, tz: int, real: Optional[date] =
             overdue.append({"id": t.id, "title": t.title, "section": _task_section(t), "days": (today - deadline).days,
                             "item": _task_item(t, today, tz, subtasks, False)})
             continue
-        if occurs_on(t, today, tz):
+        if late := _late_time(t, today, tz):
+            plan.append({**_task_item(t, today + timedelta(days=1), tz, subtasks, False), "time": late, "late": True})
+        elif occurs_on(t, today, tz):
             plan.append(_task_item(t, today, tz, subtasks, False))
         elif not (deadline or t.reminder or repeating):
             undated.append(_task_item(t, today, tz, subtasks, False))
-    plan.sort(key=lambda x: (x["time"] or "99:99", x["title"]))
+    plan.sort(key=_by_hour)
     overdue.sort(key=lambda x: -x["days"])
     loose = _by_weight(undated) if user_id else []
     return {"plan": plan, "overdue": overdue, "undated": loose[:3], "loose": loose}
@@ -358,8 +384,14 @@ async def get_day_plan(day: date = Query(...), mode: str = Query("nexus", patter
     if abs((day - here).days) > 365:
         raise HTTPException(status_code=422, detail="too far")
     user_id = await _owner(tg_id)
-    got = await (_arcana_plan(user_id, today if day == here else day, tz, day) if mode == "arcana" else _nexus_plan(user_id, day, tz, today if day != today else None))
-    return {"date": day.isoformat(), "label": f"{_SHORT[day.weekday()]}, {_day_month(day)}", "plan": got["plan"]}
+    evening = _still_evening(tz)
+    goes_on = evening and day == today - timedelta(days=1)
+    got = await (_arcana_plan(user_id, today if day == here else day, tz, day) if mode == "arcana"
+                 else _nexus_plan(user_id, day, tz, None if day == today or goes_on else today, goes_on))
+    plan = got["plan"]
+    if mode == "nexus" and (day != today or evening):      # its own small hours stand on the evening before
+        plan = [x for x in plan if x.get("late") or x["repeat"] or not x["time"] or x["time"] >= _SMALL_HOURS]
+    return {"date": day.isoformat(), "label": f"{_SHORT[day.weekday()]}, {_day_month(day)}", "plan": plan}
 
 
 _WEEK = 7
@@ -391,7 +423,7 @@ async def _nexus_week(user_id: str, today: date, tz: int, days: List[date]) -> D
     out = {}
     for d in days:
         if d == today:
-            out[d] = [x for x in first["plan"] if not x["repeat"] or not any(_is_daily(t) for t in tasks if t.id == x["id"])]
+            out[d] = [x for x in first["plan"] if not x.get("late") and (not x["repeat"] or not any(_is_daily(t) for t in tasks if t.id == x["id"]))]
             continue
         # `ahead`: a later cycle of a series, only the nearest one can be moved
         rows = [{**_task_item(t, d, tz, [], False), "ahead": d not in (to_local_date(t.deadline, tz), to_local_date(t.reminder, tz))}

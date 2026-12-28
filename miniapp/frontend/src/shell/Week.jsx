@@ -152,21 +152,22 @@ export function Week({ night, wide, titleSlot, onToggle, onOpen, aside = [] }) {
       return
     }
     const without = (list) => list?.filter((x) => x.id !== item.id)
-    const put = (fields) => (d) => ({ ...d, loose: without(d.loose), past: without(d.past), later: without(d.later),
-      days: d.days.map((x) => ({ ...x, items: x.date === day ? [...without(x.items), { ...item, stands: '', ...fields }].sort(byHour(night)) : without(x.items) })) })
-    const send = (body, fields, to = 'edit') => act(`${root}/${item.id}/${to}`, body, [[path, put(fields)]])
+    const put = (fields, on = day) => (d) => ({ ...d, loose: without(d.loose), past: without(d.past), later: without(d.later),
+      days: d.days.map((x) => ({ ...x, items: x.date === on ? [...without(x.items), { ...item, stands: '', ...fields }].sort(byHour(night)) : without(x.items) })) })
+    const own = item.late && data.days[data.days.findIndex((d) => d.date === day) + 1]?.date
+    const send = (body, fields, to = 'edit', on = own || day) => act(`${root}/${item.id}/${to}`, body, [[path, put(fields, on)]])
     let saved
     if (kind === 'length') {
       if (dur === item.dur) return
       saved = night ? await send({ duration_min: dur }, { dur }, 'duration') : await send({ duration_min: dur, explicit_duration: true }, { dur })
     } else if (free) {
       if (item.date === day && !item.time) return
-      saved = item.date === day || await send({ date: day, ...once(item) }, { date: day, time: item.repeat ? item.time : '' })
-      if (saved && item.time && !item.repeat) saved = await send({ no_time: true }, { date: day, time: '' })
+      saved = item.date === day || await send({ date: day, ...once(item) }, { date: day, time: item.repeat ? item.time : '' }, 'edit', day)
+      if (saved && item.time && !item.repeat) saved = await send({ no_time: true }, { date: day, time: '' }, 'edit', day)
     } else {
       const to = dropAt(at, day)
       if (to.time === item.time && to.date === item.date) return
-      saved = await send(night ? { date: to.date, deadline_time: to.time } : { ...weekBody(item, to, isAhead(to.date, to.time)), ...once(item) }, to)
+      saved = await send(night ? { date: to.date, deadline_time: to.time } : { ...weekBody(item, to, isAhead(to.date, to.time)), ...once(item) }, to, 'edit', night ? day : to.date)
       if (saved && !item.date) moment('taken')
     }
     load(path)

@@ -51,7 +51,7 @@ export function useDayDrag(onDrop, night) {
       const over = kind !== 'in' || (x > box.left - 20 && x < box.right + 20 && y > box.top - 24 && y < box.bottom + 24)
       if (kind === 'length') return { kind, item, ...week, start: first, dur: lengthTo(first, at(y) - grab, dark), over: true, x, y }
       if (kind === 'new') {
-        const a = moveTo(Math.floor(at(y0) / 30) * 30 + (at(y0) >= LAST_QUARTER && !dark ? 15 : 0), STEP_NEW, g.from, dark)
+        const a = moveTo(Math.floor(at(y0) / 30) * 30, STEP_NEW, g.from, dark)
         return { kind, item: null, ...week, start: a, dur: Math.max(STEP_NEW, lengthTo(a, at(y), dark)), over: true, x, y }
       }
       const dur = item.dur || USUAL
@@ -112,7 +112,6 @@ export function useDayDrag(onDrop, night) {
 }
 const STEP_NEW = 30
 const NEAR = 10                              // minutes
-const LAST_QUARTER = 23 * 60 + 45            // the last place a thing of the day may begin at
 
 export function Draft({ start, dur, style, onAdd, onClose }) {
   const [text, setText] = useState('')
@@ -144,7 +143,7 @@ export function DayGrid({ title, empty = 'На сегодня дел нет', of
   const { grid, drag, begin, dragged } = dnd
   const timed = items.filter((x) => x.time)
   const free = items.filter((x) => !x.time)
-  const [from, to] = hours(timed, now, night)
+  const [from, to] = hours(timed, now, night, true)
   const [px, setPx] = useState(wide ? 42 : 46)
   const el = useRef(null)
   // the whole day in one window, but never so low that an hour cannot be read

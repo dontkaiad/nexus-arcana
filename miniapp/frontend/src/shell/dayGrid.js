@@ -10,11 +10,10 @@ const DAWN = 6 * 60                       // the night of Arcana goes on till si
 export const LATE = 'late'
 const small = (night) => (night === LATE ? 4 * 60 : night ? DAWN : 0)       // the small hours that belong to the day before
 const end = (night) => DAY + small(night)
-// a thing of the day begins before midnight, but may go on after it
+// a thing of the day may begin after midnight too, or go on after it: till four it is of that evening (`late`, routes/shell.py)
 const PAST = 4 * 60
 const over = (night) => (night ? end(night) : DAY + PAST)
-const EVENING = 20 * 60                   // from now on the first hours after midnight are drawn too: there is where to pull a thing
-export const nightOf = (x, night) => night || (x?.source === 'module' ? LATE : false)
+export const nightOf = (x, night) => night || (x?.source === 'module' || x?.late ? LATE : false)
 
 export const minutes = (time) => { const [h, m] = String(time || '').split(':').map(Number); return h * 60 + m }
 // on the grid of a night two in the morning stands after midnight: 26 o'clock
@@ -30,13 +29,12 @@ const MIDNIGHT = DAY + 1
 export const said = (min) => clock(min === MIDNIGHT ? DAY : min)
 
 // the hours drawn: from the first thing or from now, whichever is earlier; the empty morning behind is not
-export function hours(items, now, night) {
+// `long`: the plan of a day is drawn till four in the morning, a week only as far as something stands
+export function hours(items, now, night, long) {
   const starts = items.map((x) => placeOf(x, night))
-  const from = Math.min(...starts, night ? Math.max(12 * 60, now) : now < 5 * 60 ? 9 * 60 : now, 20 * 60)
-  // the day ends at midnight, or after the last card that goes on past it
+  const from = Math.min(...starts, night ? Math.max(12 * 60, now) : now < 0 ? 9 * 60 : now, 20 * 60)
   const last = night ? 0 : Math.max(0, ...items.map((x) => x.dur || nightOf(x, night) ? Math.min(over(nightOf(x, night)), placeOf(x, night) + (x.dur || USUAL)) : 0))
-  const room = !night && now >= EVENING ? DAY + 120 : 0
-  return [Math.max(0, Math.floor(from / 60)), Math.max(end(night) / 60, Math.ceil(last / 60), room / 60)]
+  return [Math.max(0, Math.floor(from / 60)), Math.max(end(night) / 60, Math.ceil(last / 60), long && !night ? over(false) / 60 : 0)]
 }
 
 // where a drop at `min` is written: the date and the time; `day` is the day or the night on screen
@@ -79,12 +77,12 @@ export function lay(items, least, night) {
 }
 
 const snap = (min) => Math.round(min / STEP) * STEP
-export const moveTo = (min, dur, first, night) => Math.min(end(night) - (night ? Math.max(STEP, dur) : STEP), Math.max(first * 60, snap(min)))
+export const moveTo = (min, dur, first, night) => Math.min(end(night) - (night ? Math.max(STEP, dur) : STEP - PAST), Math.max(first * 60, snap(min)))
 export const lengthTo = (start, min, night) => Math.min(over(night) - start, Math.max(STEP, snap(min - start)))
 
 // what the server is told: a thing of today moves its day; one that only rings today moves only the ring. A series moves this one time
 export function moveBody(item, { date, time }, today, isAhead) {
-  const only = item.date && item.date !== today && date === today
+  const only = item.date && item.date !== today && !item.late && date === today
   const once = item.repeat ? { once: true } : {}
   if (only || (!item.date && item.remind && item.time)) return { time, reminder_date: date, ...once }
   return { date, deadline_time: time, ...(item.remind && isAhead ? { time, reminder_date: date } : {}), ...once }
@@ -95,6 +93,13 @@ export function weekBody(item, { date, time }, isAhead) {
   const once = item.repeat ? { once: true } : {}
   if (!item.date && item.remind && item.time) return { time, reminder_date: date, ...once }
   return { date, deadline_time: time, ...(item.remind && isAhead ? { time, reminder_date: date } : {}), ...once }
+}
+
+// the small hours of a day of the week stand under the evening before, as in the plan of the day; those of the first day stay
+export function nightsOf(days) {
+  const isLate = (x, i) => i > 0 && !x.repeat && x.source !== 'module' && x.time && minutes(x.time) < PAST
+  return days.map((d, i) => ({ ...d, items: [...d.items.filter((x) => !isLate(x, i)),
+    ...(days[i + 1]?.items || []).filter((x) => isLate(x, i + 1)).map((x) => ({ ...x, late: true }))] }))
 }
 
 // five parts of life, not a dozen categories: the balance of a day is seen at a glance. The category itself stays in the data.
