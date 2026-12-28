@@ -55,7 +55,8 @@ async def get_categories(
     elif type == "income":
         cats = list(INCOME_CATEGORIES)
     elif type == "list":
-        cats = list(LIST_CATEGORIES)
+        # `care` is offered only for a new thing: it is no section of the lists, such a thing goes to the Atelier
+        return {"type": type, "categories": list(LIST_CATEGORIES), "care": categories.CARE}
     elif type == "work":
         # 🔮 Работы Арканы — метки категорий из бота (arcana/handlers/works.py)
         from arcana.handlers.works import WORK_CATEGORY_MAP

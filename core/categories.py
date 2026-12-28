@@ -15,6 +15,8 @@ from typing import Iterable, Optional
 logger = logging.getLogger("core.categories")
 
 TASKS, LISTS, FINANCE = "tasks", "lists", "finance"
+#: не раздел списка, а адрес: такая вещь уходит в Ателье (core/atelier/care_list.py)
+ATELIER = "atelier"
 
 
 @dataclass(frozen=True)
@@ -50,7 +52,8 @@ CATEGORIES: tuple = (
     _c("transport", "Транспорт", "🚕", (FINANCE,)),
     _c("health", "Здоровье", "🏥", _ALL,
        hint="любой врач (терапевт, стоматолог, дерматолог, гинеколог и другие), клиника, диагностика, анализы, лекарства"),
-    _c("beauty", "Бьюти", "💅", (LISTS, FINANCE)),
+    _c("beauty", "Бьюти", "💅", (FINANCE,)),
+    _c("care", "Уход", "🧴", (ATELIER,)),
     _c("clothes", "Гардероб", "👗", (LISTS, FINANCE)),
     _c("atelier", "Ателье", "👗", (TASKS,), task_aliases=("Бьюти", "Гардероб"),
        hint="маникюр, волосы, стрижка, маски, кремы, салон, одежда и обувь, пошив, химчистка"),
@@ -98,6 +101,10 @@ def get(key: str) -> Category:
     return _BY_KEY[key]
 
 
+#: косметика, гигиена, волосы: разбор покупок и инвентаря отвечает этим значением
+CARE = get("care").stored
+
+
 def find(raw: str, domain: Optional[str] = None) -> Optional[Category]:
     """Категория по любому написанию. С `domain` — только та, что в этом домене предлагается."""
     if domain == TASKS:
@@ -122,8 +129,14 @@ def task_names() -> list:
     return [c.name for c in of(TASKS)]
 
 
-def list_values() -> list:
-    return [c.stored for c in of(LISTS)]
+def is_care(raw: Optional[str]) -> bool:
+    """Вещь для Ателье, а не для списков. «Бьюти» в списках больше нет, но её помнят старые записи и открытые экраны."""
+    return find(raw or "") in (get("care"), get("beauty"))
+
+
+def list_values(*, care: bool = False) -> list:
+    """Разделы списков; с `care` ещё и «Уход» — для того, кто разбирает слова и должен отличить косметику."""
+    return [c.stored for c in CATEGORIES if LISTS in c.domains or (care and c.key == "care")]
 
 
 def match_code(codes: Iterable[str], raw: str) -> Optional[str]:
