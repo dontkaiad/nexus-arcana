@@ -63,7 +63,7 @@ async def test_no_category_is_asked(world, monkeypatch):
 @pytest.mark.parametrize("words", ["отдала долг Вымыславу 500", "лимит на кафе 5000", "отложи в подушку 3000",
                                    "напиши Придуманне что я потратила 500"])
 def test_the_rest_of_money_stays_with_the_old_way(monkeypatch, words):
-    monkeypatch.setenv("AGENT_KINDS", ",".join(live.KINDS))
+    monkeypatch.setenv("AGENT_KINDS", ",".join(k for k in live.KINDS if k != "debts"))
     assert live.old_by_code(words)
 
 

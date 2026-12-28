@@ -1,0 +1,75 @@
+"""Debts, goals and the cushion by the agent: the sum is code's, closing is asked, «Вернуть» gives the rows back."""
+from __future__ import annotations
+
+import pytest
+
+from nexus.agent import live
+from tests.test_agent_brain import Model, use
+from tests.test_agent_hands import U, _sql, world  # noqa: F401 — the fixture
+
+DEBTS = "SELECT name, amount, is_active FROM debts WHERE user_id = :u ORDER BY id"
+
+
+@pytest.fixture(autouse=True)
+def _clean_books():
+    def clean():
+        for table in ("debts", "goals", "cushion_transactions", "cushion"):
+            _sql(f"DELETE FROM {table} WHERE user_id = :u", u=U)
+
+    clean()
+    yield
+    clean()
+
+
+def _rows():
+    return [(n, float(a), live_) for n, a, live_ in _sql(DEBTS, u=U)]
+
+
+async def _say(world, monkeypatch, words, **call):
+    Model(monkeypatch, [use("ledger", **call)])
+    await world.say(words)
+
+
+async def test_a_debt_is_written_paid_and_every_step_goes_back(world, monkeypatch):
+    await _say(world, monkeypatch, "новый долг Вымыслав 900", action="debt_new", name="Вымыслав")
+    assert world.old == [] and _rows() == [("Вымыслав", 900.0, True)]
+    await _say(world, monkeypatch, "отдала Вымыславу 400", action="debt_pay", name="Вымыславу")
+    assert _rows() == [("Вымыслав", 500.0, True)]
+    await world.press(world.buttons()["↩️ Вернуть"])
+    assert _rows() == [("Вымыслав", 900.0, True)]
+
+
+async def test_closing_a_debt_is_asked_first(world, monkeypatch):
+    await _say(world, monkeypatch, "новый долг Придуманна 300", action="debt_new", name="Придуманна")
+    await _say(world, monkeypatch, "отдала Придуманне 300 долга", action="debt_pay", name="Придуманне")
+    assert _rows() == [("Придуманна", 300.0, True)]
+    await world.press(world.buttons()["Да"])
+    assert _rows()[0][2] is False
+    await world.press(world.buttons()["↩️ Вернуть"])
+    assert _rows() == [("Придуманна", 300.0, True)]
+
+
+async def test_a_new_debt_taken_back_is_gone(world, monkeypatch):
+    await _say(world, monkeypatch, "новый долг Вымыслав 900", action="debt_new", name="Вымыслав")
+    await world.press(world.buttons()["↩️ Вернуть"])
+    assert _rows() == []
+
+
+async def test_the_cushion_goes_up_and_back(world, monkeypatch):
+    await _say(world, monkeypatch, "положила в подушку 700", action="cushion_add", name="")
+    balance = "SELECT balance FROM cushion WHERE user_id = :u"
+    assert float(_sql(balance, u=U)[0][0]) == 700
+    await world.press(world.buttons()["↩️ Вернуть"])
+    assert float(_sql(balance, u=U)[0][0]) == 0
+
+
+async def test_an_unknown_debt_changes_nothing(world, monkeypatch):
+    await _say(world, monkeypatch, "отдала долг Вымыславу 400", action="debt_pay", name="Вымыславу")
+    assert "Не нашёл" in world.texts()[-1] and _rows() == []
+
+
+def test_switched_off_debts_stay_with_the_old_way(monkeypatch):
+    monkeypatch.setenv("AGENT_KINDS", ",".join(k for k in live.KINDS if k != "debts"))
+    assert live.old_by_code("отдала долг Вымыславу 500")
+    monkeypatch.setenv("AGENT_KINDS", ",".join(live.KINDS))
+    assert not live.old_by_code("отдала долг Вымыславу 500") and live.old_by_code("лимит на кафе 5000")

@@ -17,22 +17,22 @@ from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
 from core.record_card import say_in_place
 from core import llm_budget, llm_fallback, manner
-from core.classifier import about_memory, only_records, plain_money, old_intent, reads_task_by_code
+from core.classifier import about_ledger, about_memory, only_records, plain_money, old_intent, reads_task_by_code
 from core.date_extract import parse_when
 from core.layout import maybe_convert
 from core.link_preview import find_urls
 from core.location import get_user_tz
-from nexus.agent import money, changes, act, brain
+from nexus.agent import ledger, money, changes, act, brain
 from nexus.handlers import inbox
 from nexus.repos import agent_repo
 
 logger = logging.getLogger("nexus.agent")
 
 WAIT = 7.0                                   # the window of the inbox is 6 seconds
-KINDS = ("notes", "links", "tasks", "lists", "facts", "questions", "changes", "memory", "money")
+KINDS = ("notes", "links", "tasks", "lists", "facts", "questions", "changes", "memory", "money", "debts")
 KIND_OF = {"add_task": "tasks", "add_note": "notes", "add_to_list": "lists", "remember": "facts", "answer": "questions",
            "change": "changes",
-           "memory_change": "memory", "set_zone": "memory", "money": "money"}
+           "memory_change": "memory", "set_zone": "memory", "money": "money", "ledger": "debts"}
 CHANGE_TOOLS = ("change", "memory_change", "set_zone")
 CB = "ag"
 REPLY_MAX = 3900
@@ -71,6 +71,8 @@ _NOT_MONEY_ACT = re.compile(r"\b(вычеркни|напиши|отправь|п
 def old_by_code(text: str) -> bool:
     if "money" in kinds() and plain_money(text) and not _NOT_MONEY_ACT.search(text):
         return False                      # an expense or an income: the sum is read by code (nexus/agent/money)
+    if "debts" in kinds() and about_ledger(text) and not _NOT_MONEY_ACT.search(text):
+        return False                      # a debt, a goal or the cushion (nexus/agent/ledger)
     if _AGENT_ONLY.search(text or ""):
         return True
     intent = old_intent(text)
@@ -341,11 +343,11 @@ async def _finish(msg, user_id: str, thought, ctx: act.Ctx, result: Dict[str, An
                 result = {**result, "pending": got.choices}
             elif got.question:
                 lines.append(escape(f"Отдельно уточни: {got.question}"))
-        elif a["tool"] == "money":
+        elif a["tool"] in ("money", "ledger"):
             if paid:
                 continue                  # one record of money per thought: two sums are asked about by the first
             paid = True
-            got = await _changed(ctx, lines, money.apply(ctx, msg, args))
+            got = await _changed(ctx, lines, (money if a["tool"] == "money" else ledger).apply(ctx, msg, args))
             if got.question and not question:
                 question = (got.question, list(got.choices))
                 result = {**result, "pending": got.choices}
@@ -558,7 +560,12 @@ async def _chosen(msg, user_id: str, thought, choice: str) -> bool:
     lines: List[str] = [] if todo else ["Ничего не менял."]
     result, question = {"mode": "live"}, None
     if todo:
-        doing = money.run(ctx, msg, todo) if todo["what"] == "money" else changes.run(ctx, todo, sure=bool(todo.get("sure")))
+        if todo["what"] == "money":
+            doing = money.run(ctx, msg, todo)
+        elif todo["what"] == "ledger":
+            doing = ledger.run(ctx, msg, todo, sure=bool(todo.get("sure")))
+        else:
+            doing = changes.run(ctx, todo, sure=bool(todo.get("sure")))
         got = await _changed(ctx, lines, doing)
         if got.question:
             question, result["pending"] = (got.question, list(got.choices)), got.choices

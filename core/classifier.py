@@ -916,6 +916,18 @@ def plain_money(text: str) -> bool:
         or bool(re.search(r"(?<![а-яё])(?:потрати|заплати|зарплат|доход|расход|получил)", t, re.I))
 
 
+_LEDGER_WORDS = re.compile(
+    r"(?<![а-яё])(?:долг\w*|должен|должна|должны|одолжил\w*|подушк\w*|цел(?:ь|и|ью)(?![а-яё]))", re.I)
+
+
+def about_ledger(text: str) -> bool:
+    """A debt, a goal or the cushion: no limit, budget or one-off spending in it."""
+    t = text or ""
+    if any(r.search(t) for r in (_LIMIT_OVERRIDE_RE, _ONE_TIME_EXPENSE_RE, _BUDGET_RE)):
+        return False
+    return bool(_LEDGER_WORDS.search(t)) or any(r.search(t) for r in (_THEY_OWE_CMD_RE, _DEBT_CMD_RE, _GOAL_CMD_RE))
+
+
 def reads_task_by_code(text: str) -> bool:
     """«задача: X» with no date: `classify` takes it without a model."""
     m = _TASK_EXPLICIT_RE.match(text or "")

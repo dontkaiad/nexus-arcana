@@ -17,6 +17,7 @@ from typing import List, Optional, Tuple
 
 from sqlalchemy import select
 
+from core.repos import row_snapshot
 from core.repos.debts_table import debts
 
 logger = logging.getLogger("core.pg_debts_repo")
@@ -295,5 +296,12 @@ class PgDebtsRepo:
             self._list_closed_sync, user_id, kind,
         )
 
+
+    async def state(self, user_id: str) -> dict:
+        """The owner's rows as they are, for «Вернуть»."""
+        return await asyncio.to_thread(row_snapshot.owned, _get_engine(), debts, user_id)
+
+    async def put_back(self, user_id: str, changed: dict) -> None:
+        await asyncio.to_thread(row_snapshot.put_back, _get_engine(), debts, user_id, changed)
 
 _repo = PgDebtsRepo()
