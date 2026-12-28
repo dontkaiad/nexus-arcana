@@ -668,6 +668,7 @@ async def cb_work_save(call: CallbackQuery) -> None:
         deadline_dt = wall_to_aware(deadline_str, int(tz_offset)) if deadline_str else None
         repeat = data.get("repeat") or "Нет"
         added = await works_gate.add(
+            reminder=wall_to_aware(data["reminder"][:16], int(tz_offset)) if data.get("reminder") else None,
             title=data.get("title") or "Работа",
             priority=data.get("priority") or "Можно потом",
             deadline=deadline_dt,
@@ -691,6 +692,12 @@ async def cb_work_save(call: CallbackQuery) -> None:
         return
 
     _pending_del(uid)
+
+    if not write_id:                                    # the same work is there: nothing of it is touched
+        await call.message.edit_text(f"ℹ️ <b>Такая работа уже есть</b>\n🔮 {data.get('title') or 'Работа'}",
+                                     parse_mode="HTML")
+        await call.answer("Уже есть")
+        return
 
     # Reminder: указанное юзером ИЛИ (одноразовая) deadline - 1 день ИЛИ
     # (повторяющаяся) первый future-run из repeat_time / дефолт 09:00.
@@ -771,7 +778,7 @@ async def cb_work_save(call: CallbackQuery) -> None:
             when_line += f"⏱ Длительность: {format_duration(data['duration_min'])}\n"
 
     text_content = (
-        f"{'⚡ <b>Работа создана!</b>' if write_id else 'ℹ️ <b>Такая работа уже есть</b>'}\n"
+        f"⚡ <b>Работа создана!</b>\n"
         f"🔮 {title}\n"
         f"🏷 {category} · {pemoji} {priority}\n"
         f"{when_line}"
@@ -798,8 +805,7 @@ async def cb_work_save(call: CallbackQuery) -> None:
         ),
         InlineKeyboardButton(text="👌 Ок", callback_data="work_ok"),
     ]])
-    if write_id:
-        save_kb.inline_keyboard.append([practice_undo.button("work_undo", write_id)])
+    save_kb.inline_keyboard.append([practice_undo.button("work_undo", write_id)])
 
     try:
         await call.message.edit_text(

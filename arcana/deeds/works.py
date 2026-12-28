@@ -50,7 +50,7 @@ async def moved(user_id: str, work_id: str, before: Optional[dict]) -> int:
     """Journal what differs from `before`; the id for «Вернуть», 0 when nothing changed."""
     if not before:
         return 0
-    return await journal.changed(user_id, "work_move", "works", work_id, before, _CHANGEABLE)
+    return await journal.changed(user_id, "work_move", "works", work_id, before, _CHANGEABLE, guard=("status_id",))
 
 
 async def move(user_id: str, work_id: str, *, day: date, tz_offset: int) -> Tuple[str, int]:

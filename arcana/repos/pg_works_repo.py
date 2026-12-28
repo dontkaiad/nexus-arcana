@@ -27,8 +27,11 @@ logger = logging.getLogger("arcana.pg_works")
 _TERMINAL_STATUS = ("done", "archived")
 
 # what makes two works one and the same, for «a repeat makes no copy»
-_SAME_WORK = ("title", "deadline", "category", "client_id", "repeat_id", "day_of_week_id", "repeat_time", "notes",
+_SAME_WORK = ("title", "deadline", "category", "client_id", "day_of_week_id", "repeat_time", "notes",
               "priority_id", "status_id", "duration_min")
+# «no repeat» is written as the `none` code by one insert and as NULL by the other (personal practice)
+_SAME_REPEAT = ("AND COALESCE(o.repeat_id, (SELECT id FROM work_repeat WHERE code = 'none')) IS NOT DISTINCT FROM "
+                "COALESCE(n.repeat_id, (SELECT id FROM work_repeat WHERE code = 'none'))")
 
 _PRIORITY_TO_CODE = {
     "срочно":      "urgent",
@@ -260,12 +263,18 @@ class PgWorksRepo:
         insert = self._create_personal_in if personal else self._create_in
         with get_engine().begin() as conn:
             journal.lock(conn, owner, "works")
+            reminder = fields.pop("reminder", None)
             new_id = insert(conn, user_id=owner, **fields)
             if new_id is None:
                 return None
-            same = journal.twin(conn, "works", int(new_id), _SAME_WORK)
+            columns = _SAME_WORK
+            if reminder is not None:                    # a reminder she named makes it another work
+                conn.execute(works.update().where(works.c.id == int(new_id), works.c.user_id == owner)
+                             .values(reminder=reminder))
+                columns += ("reminder",)
+            same = journal.twin(conn, "works", int(new_id), columns, extra=_SAME_REPEAT)
             if same is not None:
-                conn.execute(works.delete().where(works.c.id == int(new_id)))
+                conn.execute(works.delete().where(works.c.id == int(new_id), works.c.user_id == owner))
                 return str(same), 0
             return new_id, journal.added(conn, owner, "work_add", "works", int(new_id))
 

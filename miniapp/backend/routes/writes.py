@@ -1461,7 +1461,14 @@ async def arcana_work_create(
         except ValueError:
             raise HTTPException(status_code=400, detail="invalid date")
 
+    named = None
+    if body.reminder_date or body.reminder_time:
+        day = body.reminder_date or (deadline_dt.strftime("%Y-%m-%d") if deadline_dt else None)
+        if day:
+            from core.date_extract import wall_to_aware
+            named = wall_to_aware(f"{day}T{body.reminder_time or '09:00'}", int(tz_offset))
     added = await works_gate.add(
+        reminder=named,
         title=body.title.strip(),
         priority=_WORK_PRIO_LABEL.get(body.prio, "Можно потом"),
         deadline=deadline_dt,
@@ -1474,6 +1481,8 @@ async def arcana_work_create(
     work_id = added.work_id
     if not added.ok:
         raise HTTPException(status_code=500, detail="failed to create work")
+    if not added.write_id:                      # the same work is there: nothing of it is touched
+        return {"ok": True, "id": work_id}
 
     # Напоминание: пользовательское, иначе (если есть дедлайн) — дефолт бота.
     reminder_iso: Optional[str] = None

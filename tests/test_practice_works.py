@@ -90,3 +90,23 @@ async def test_the_journal_writes_only_known_tables(table):
     from arcana.repos import pg_practice_journal as journal
     with pytest.raises(ValueError):
         await journal.snapshot(table, "1", OWNER)
+
+
+async def test_the_same_work_with_a_named_reminder_is_another_one():
+    first = await add()
+    assert (await add(reminder=WHEN - timedelta(days=9))).outcome == "recorded"
+    assert (await add()).work_id == first.work_id
+
+
+async def test_one_practice_from_the_bot_and_from_an_agent():
+    mine = await add(title="свеча", repeat="Нет")
+    theirs = await works.add(user_id=OWNER, personal=True, title="свеча", priority="Важно", deadline=WHEN,
+                             category="🃏 Расклад", tz_offset=3)
+    assert (theirs.outcome, theirs.work_id) == ("already", mine.work_id)
+
+
+async def test_a_move_is_not_taken_back_from_a_done_work():
+    made = await add()
+    _, write_id = await works.move(OWNER, made.work_id, day=date(2031, 3, 5), tz_offset=3)
+    await works.done(OWNER, made.work_id, tg_id=1, tz_offset=3)
+    assert await works.undo(OWNER, write_id) == "changed" and state(made.work_id).code == "done"

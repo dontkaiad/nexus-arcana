@@ -77,7 +77,7 @@ def _snapshot(table: str, row_id: str, user_id: str) -> Optional[Dict[str, Any]]
 
 
 def _changed(user_id: str, kind: str, table: str, row_id: str, before: Dict[str, Any], columns: Iterable[str],
-             extra: Optional[Dict[str, Any]]) -> int:
+             extra: Optional[Dict[str, Any]], guard: Iterable[str] = ()) -> int:
     with get_engine().begin() as conn:
         now = row(conn, table, int(row_id), require_owner(user_id))
         if now is None:
@@ -85,7 +85,8 @@ def _changed(user_id: str, kind: str, table: str, row_id: str, before: Dict[str,
         moved = [c for c in columns if before.get(c) != now.get(c)]
         if not moved and not extra:
             return 0
-        after = {"was": {c: before.get(c) for c in moved}, "now": {c: now.get(c) for c in moved}, **(extra or {})}
+        after = {"was": {c: before.get(c) for c in moved},
+                 "now": {c: now.get(c) for c in (*moved, *guard)}, **(extra or {})}
         return note(conn, user_id, kind, int(row_id), after)
 
 
@@ -164,9 +165,10 @@ async def snapshot(table: str, row_id: str, user_id: str) -> Optional[Dict[str, 
 
 
 async def changed(user_id: str, kind: str, table: str, row_id: str, before: Dict[str, Any], columns: Iterable[str],
-                  extra: Optional[Dict[str, Any]] = None) -> int:
-    """Journal what differs from `before`. 0: nothing did."""
-    return await asyncio.to_thread(_changed, user_id, kind, table, row_id, before, tuple(columns), extra)
+                  extra: Optional[Dict[str, Any]] = None, guard: Iterable[str] = ()) -> int:
+    """Journal what differs from `before`. 0: nothing did. «Вернуть» is refused when a changed or a `guard` column
+    no longer holds what it held after the write."""
+    return await asyncio.to_thread(_changed, user_id, kind, table, row_id, before, tuple(columns), extra, tuple(guard))
 
 
 async def undo_change(write_id: int, user_id: str, kind: str, table: str) -> Tuple[str, int, Dict[str, Any]]:
