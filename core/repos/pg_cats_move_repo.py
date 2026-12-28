@@ -107,6 +107,13 @@ def medicine_reminders_of_no_course(user_id: str) -> int:
             "AND m.task_id = l.id)"), {"u": require_owner(user_id)}).scalar_one())
 
 
+def care_period_near(user_id: str, today: date, until: date) -> bool:
+    """A care period (a sitter at home) going on or starting before `until`."""
+    with get_engine().connect() as c:
+        return bool(c.execute(text("SELECT 1 FROM care_periods WHERE user_id = :u AND ends_on >= :d AND starts_on <= :n LIMIT 1"),
+                              {"u": require_owner(user_id), "d": today, "n": until}).first())
+
+
 def stale_word_forms(user_id: str, *, fix: bool) -> int:
     """Cards whose `aliases_norm` (how a message finds the cat) does not match the names: the cat app cannot make the forms,
     so a card renamed or born there comes back without them."""

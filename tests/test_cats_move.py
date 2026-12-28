@@ -29,7 +29,7 @@ def _run(sql, **args):
 
 
 def _clean():
-    for table in ("cat_reminders", "tasks", "memories", "cats"):
+    for table in ("cat_reminders", "tasks", "memories", "cats", "care_periods"):
         _run("DELETE FROM %s WHERE user_id = :u" % table)
 
 
@@ -136,3 +136,15 @@ def test_word_forms_are_made_again_only_with_apply(cat):
     move.word_forms(MARK, apply=True)
     assert [c["id"] for c in pg_cats_repo.resolve_cat(MARK, ["Тучку"])] == [cat]
     assert move.word_forms(MARK, apply=False)[0].endswith(": 0")
+
+
+def test_the_switch_waits_for_a_sitter_and_for_the_morning(cat):
+    from datetime import datetime, timezone
+    noon = datetime(TODAY.year, TODAY.month, TODAY.day, 14, 0, tzinfo=timezone(timedelta(hours=3)))
+    assert move.gate(MARK, noon)[1] == 0
+    assert move.gate(MARK, noon.replace(hour=9))[1] == 1
+    _run("INSERT INTO care_periods (user_id, starts_on, ends_on) VALUES (:u, :a, :b)", a=TODAY + timedelta(days=7), b=TODAY + timedelta(days=9))
+    assert move.gate(MARK, noon)[1] == 1
+    _run("UPDATE care_periods SET starts_on = :a WHERE user_id = :u", a=TODAY + timedelta(days=8))
+    assert move.gate(MARK, noon)[1] == 0
+    _run("DELETE FROM care_periods WHERE user_id = :u")
