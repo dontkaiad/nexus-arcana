@@ -38,12 +38,14 @@ async def add(user_id: str, list_type: str, items: list) -> List[Added]:
 
 async def undo(user_id: str, first: int, last: int) -> str:
     """Take back what one message added (its journal ids lie between `first` and `last`). An item taken back is archived.
-    'undone' when anything was · else 'already_undone' · 'changed' · 'expired' · 'not_found'."""
+    'undone' · 'partial' (some were edited since and stay) · else 'already_undone' · 'changed' · 'expired' · 'not_found'."""
     outcomes = []
     for write_id in range(int(first), min(int(last), int(first) + 50) + 1):
         outcome, _, _ = await journal.undo_add(write_id, user_id, "supply_add", "arcana_inventory", _repo.archive_in,
                                                ignore=("updated_at", "expires_at")) if user_id else (journal.NOT_FOUND, 0, {})
         outcomes.append(outcome)
+    if journal.UNDONE in outcomes and journal.CHANGED in outcomes:
+        return "partial"
     for wanted in (journal.UNDONE, journal.ALREADY_UNDONE, journal.CHANGED, journal.EXPIRED):
         if wanted in outcomes:
             return wanted

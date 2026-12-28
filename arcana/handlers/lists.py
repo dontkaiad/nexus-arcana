@@ -558,7 +558,8 @@ async def cb_supply_undo(query: CallbackQuery, user_id: str = "") -> None:
     ids = query.data.split(":")[1:]
     ok = len(ids) == 2 and all(i.isdigit() for i in ids)
     outcome = await supplies_gate.undo(user_id, int(ids[0]), int(ids[1])) if ok else "not_found"
-    await query.answer(practice_undo.WORDS[outcome], show_alert=outcome != "undone")
+    words = practice_undo.WORDS.get(outcome, "Вернула не всё: что с тех пор меняли, оставила")
+    await query.answer(words, show_alert=outcome != "undone")
     if outcome in ("undone", "already_undone"):
         try:
             await query.message.edit_text(practice_undo.WORDS["undone"])
