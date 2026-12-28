@@ -24,6 +24,7 @@ from core.memory_mcp_scope import EXCLUDED_KEY_PREFIXES
 from core.booking.repo import list_bookings
 from core.booking.tables import BLOCKING_BOOKING_STATUSES
 from core import cats_gate
+from core.deeds import is_recurring, repeat_kind, series_place
 from core.repos import pg_people_repo
 from core.repos.pg_memory_repo import PgMemoryRepo
 from core.repos.pg_nexus_lists_repo import PgArcanaInventoryRepo, PgNexusListsRepo
@@ -108,15 +109,19 @@ def _task_item(task, today: date, tz: int, subtasks: List[dict], done: bool) -> 
     all_day = bool(getattr(task, "deadline_all_day", False))
     deadline = to_local_date(task.deadline, tz)
     repeat_time = (task.repeat_time or "").split("|")[0].strip()
-    time = repeat_time or (extract_time(task.deadline, tz, all_day) if deadline == today else None)
-    if not time and to_local_date(task.reminder, tz) == today:
-        time = extract_time(task.reminder, tz)
+    own = extract_time(task.deadline, tz, all_day) if deadline == today else None
+    if not own and to_local_date(task.reminder, tz) == today:
+        own = extract_time(task.reminder, tz)
+    # a series stands at its hour, unless this one time was moved to another
+    place = series_place(task)
+    moved = any(place) and own not in (None, *(x[11:16] for x in place))
+    time = own if moved else repeat_time or own
     return {
         "id": task.id, "source": "task", "title": task.title, "time": time or "", "section": _task_section(task), "done": done,
         "subtasks": subtasks,
         # what the task sheet needs to open without another request
         "cat": task.category or "", "prio": prio_from_notion(task.priority), "date": deadline.isoformat() if deadline else "",
-        "repeat": task.repeat if task.repeat not in ("Нет", "", None) else "",
+        "repeat": repeat_kind(task) if is_recurring(task) else "",
         "remind": bool(task.reminder),
         "dur": task.duration_min or 0,       # minutes; 0: not said
         "ring": to_local_wall(task.reminder, tz)[:16] if task.reminder else "",
@@ -371,7 +376,9 @@ async def _nexus_week(user_id: str, today: date, tz: int, days: List[date]) -> D
         if d == today:
             out[d] = [x for x in first["plan"] if not x["repeat"] or not any(_is_daily(t) for t in tasks if t.id == x["id"])]
             continue
-        rows = [_task_item(t, d, tz, [], False) for t in live if not _is_daily(t) and _stands_on(t, d, tz)]
+        # `ahead`: a later cycle of a series, only the nearest one can be moved
+        rows = [{**_task_item(t, d, tz, [], False), "ahead": d not in (to_local_date(t.deadline, tz), to_local_date(t.reminder, tz))}
+                for t in live if not _is_daily(t) and _stands_on(t, d, tz)]
         out[d] = sorted(rows, key=lambda x: (x["time"] or "99:99", x["title"]))
     daily = sorted(t.title for t in live if _is_daily(t))
     past = [x["item"] for x in sorted(first["overdue"], key=lambda x: x["days"])]

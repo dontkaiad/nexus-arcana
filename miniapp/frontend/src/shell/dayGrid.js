@@ -70,11 +70,12 @@ const snap = (min) => Math.round(min / STEP) * STEP
 export const moveTo = (min, dur, first, night) => Math.min(end(night) - Math.max(STEP, dur), Math.max(first * 60, snap(min)))
 export const lengthTo = (start, min, night) => Math.min(end(night) - start, Math.max(STEP, snap(min - start)))
 
-// what the server is told: a thing of today moves its day; one that only rings today moves only the ring
+// what the server is told: a thing of today moves its day; one that only rings today moves only the ring. A series moves this one time
 export function moveBody(item, { date, time }, today, isAhead) {
   const only = item.date && item.date !== today && date === today
-  if (only || (!item.date && item.remind && item.time)) return { time, reminder_date: date }
-  return { date, deadline_time: time, ...(item.remind && isAhead ? { time, reminder_date: date } : {}) }
+  const once = item.repeat ? { once: true } : {}
+  if (only || (!item.date && item.remind && item.time)) return { time, reminder_date: date, ...once }
+  return { date, deadline_time: time, ...(item.remind && isAhead ? { time, reminder_date: date } : {}), ...once }
 }
 
 // four parts of life, not a dozen categories: the balance of a day is seen at a glance. The category itself stays in the data.

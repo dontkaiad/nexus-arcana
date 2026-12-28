@@ -12,6 +12,8 @@ from typing import Optional
 from core import deeds
 from core.date_extract import to_local_wall
 from core.deeds import ports
+from core.props import _text
+from core.reminder_scheduler import explicit_repeat_time, first_run_wall
 
 logger = logging.getLogger("core.deeds")
 
@@ -105,6 +107,18 @@ def _new_dates(old_dl: str, old_rem: str, deadline: Optional[str], reminder: Opt
     return new_dl, moved, False
 
 
+def _place(task, reminder: str, deadline: str, moved: "tuple[str, str]", *, once: bool, postponed: bool, tz: int,
+           now: datetime) -> "tuple[str, str]":
+    """Where this cycle stands by its series, to be kept beside the moved dates; two empty strings: nowhere else."""
+    place = deeds.series_place(task)
+    if not deeds.is_recurring(task) or not (once or postponed):
+        return "", ""
+    if once and not any(place):
+        # a series that has only an hour stands at its next run
+        place = (reminder, deadline) if reminder or deadline else (first_run_wall(task.repeat_time, tz, now), "")
+    return ("", "") if moved == place else place
+
+
 async def _meeting(task_id: str, user_id: str):
     from core.booking.repo import get_booking_by_link
     from core.booking.tables import BLOCKING_BOOKING_STATUSES
@@ -128,7 +142,7 @@ async def _move_meeting(result: Moved, booking, start: datetime) -> None:
 
 
 async def move(task_id: str, *, user_id: str, tg_id: int, deadline: Optional[str] = None,
-               reminder: Optional[str] = None, keep_time: bool = True, drag_deadline: bool = False,
+               reminder: Optional[str] = None, keep_time: bool = True, drag_deadline: bool = False, once: Optional[bool] = None,
                fired_wall: str = "", meeting: str = MEETING_MOVE, chat_id: Optional[int] = None,
                tz_offset: Optional[int] = None, now: Optional[datetime] = None) -> Moved:
     """Move a task in time. ``None`` — not asked; ``""`` — take the date away.
@@ -137,6 +151,9 @@ async def move(task_id: str, *, user_id: str, tg_id: int, deadline: Optional[str
     ``drag_deadline`` — the reminder is being postponed, not edited: the deadline goes along, unless the task has a
     meeting — then only the reminder moves, the deadline and the meeting stay and the friend hears nothing. ``fired_wall`` — the time of the reminder that
     has just fired and is cleared in the row. ``keep_time=False`` — «all day» was asked for.
+    ``once`` — a series moves for this one time: its place is kept in the row and the next cycle is counted from there (#751).
+    ``once=False`` — the whole series moves, its repeat time too. Not said: the dates of the series move, a postponed
+    reminder leaves the kept place as it is.
     """
     task = await deeds._owned(task_id, user_id)
     if not task:
@@ -180,6 +197,7 @@ async def move(task_id: str, *, user_id: str, tg_id: int, deadline: Optional[str
         result.outcome = UNCHANGED
         return result
 
+    place = _place(task, row_rem, old_dl, (new_rem, new_dl), once=once, postponed=drag_deadline or held or unchecked, tz=tz, now=now)
     booking, start = None, None
     if meeting != MEETING_KEEP and result.deadline_changed and "T" in new_dl:
         try:
@@ -201,6 +219,11 @@ async def move(task_id: str, *, user_id: str, tg_id: int, deadline: Optional[str
         props["Дедлайн"] = {"date": {"start": deeds._with_zone(new_dl, tz)} if new_dl else None}
     if result.reminder_changed:
         props["Напоминание"] = {"date": {"start": deeds._with_zone(new_rem, tz)} if new_rem else None}
+    if place != deeds.series_place(task):
+        props["Место в серии"] = place
+    hour = explicit_repeat_time(task.repeat_time) if once is False and deeds.is_recurring(task) else None
+    if hour and result.reminder_changed and new_rem and new_rem[11:16] != hour:
+        props["Время повтора"] = _text(task.repeat_time.strip().replace(hour, new_rem[11:16], 1))
     await deeds._repo.set_props(task.id, props, user_id=user_id)
 
     if booking:

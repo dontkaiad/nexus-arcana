@@ -30,7 +30,7 @@ WHERE t.user_id = :owner AND s.code NOT IN ('Done', 'Archived') ORDER BY t.deadl
 
 ## Traps
 
-- «Done» is `core/deeds`, never a status write; a repeating task is moved, not closed.
+- «Done» is `core/deeds`, never a status write; a repeating task is moved, not closed. Moved for one time, it keeps its place in `series_reminder`, `series_deadline`.
 - The readers take an empty owner for «everybody»: check the owner first.
 - Read the time zone only through `core/location.py:get_user_tz`.
 

@@ -154,7 +154,7 @@ export function DayGrid({ title, night, items, now, wide, selected, dnd, draft, 
   const shown = timed.map((x) => (moving && moving.item.id === x.id ? { ...x, at: moving.start, dur: moving.kind === 'length' ? moving.dur : x.dur } : x))
   const ghost = moving?.kind === 'in' && !shown.some((x) => x.id === moving.item.id) ? moving : drag?.kind === 'new' ? drag : null
   const open = (x) => { if (!dragged()) onOpen(x) }
-  const stays = (x) => x.done || !!x.repeat || !!x.fixed || !!x.before
+  const stays = (x) => x.done || (night && !!x.repeat) || !!x.fixed || !!x.before      // a series of Nexus moves this one time
   const colour = (x) => ({ '--cat': tone(x.section) })
   // where the thing in the hand lands: the hour in large letters, not under the finger, and a line across the day
   const aim = drag?.over ? drag : null

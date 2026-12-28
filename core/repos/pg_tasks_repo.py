@@ -60,6 +60,13 @@ class Task:
     cat_id: Optional[int] = None        # задача про конкретного кота (None — не про кота / про всех)
     for_sitter: bool = False            # входит в расписание ситтера (GET /api/care/schedule)
     tz_offset: Optional[int] = None     # пояс (часы от UTC), в котором поставлены время напоминания/дедлайна; None — неизвестен
+    series_reminder: str = ""           # повтор перенесён на один раз: место этого цикла в серии, настенное время
+    series_deadline: str = ""
+
+    @property
+    def series(self) -> "tuple[str, str]":
+        """(reminder, deadline) of this cycle by the series; both empty: the task was not moved."""
+        return self.series_reminder, self.series_deadline
 
 
 # ── Lookup caches (loaded once per process) ────────────────────────────────────
@@ -233,6 +240,8 @@ def _to_task(row) -> Task:
         cat_id=getattr(row, "cat_id", None),
         for_sitter=bool(getattr(row, "for_sitter", False)),
         tz_offset=getattr(row, "tz_offset", None),
+        series_reminder=getattr(row, "series_reminder", None) or "",
+        series_deadline=getattr(row, "series_deadline", None) or "",
     )
 
 
@@ -428,6 +437,8 @@ def _props_values(props: dict) -> dict:
             vals["reminder"] = _parse_iso(raw)
             if explicit_offset(raw) is not None:
                 vals["tz_offset"] = explicit_offset(raw)
+        elif field == "Место в серии":             # (reminder, deadline); None: the move of one time is over
+            vals["series_reminder"], vals["series_deadline"] = (x or None for x in prop or ("", ""))
         elif field == "Время завершения":
             vals["completed_at"] = _parse_iso(_extract_date(prop))
         elif field == "Заметка":

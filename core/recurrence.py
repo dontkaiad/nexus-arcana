@@ -134,6 +134,16 @@ def next_cycle_date(current_date_str: str, repeat: str, tz_offset: int = 3,
     return result
 
 
+def nth_cycle(base: datetime, repeat: str, interval_days: int, n: int) -> datetime:
+    """The n-th cycle after `base`: the same weekday, the same number of the month (the last day of a short one)."""
+    if repeat == "Еженедельно":
+        return base + timedelta(weeks=n)
+    if repeat == "Ежемесячно":
+        y, m = divmod(base.year * 12 + base.month - 1 + n, 12)
+        return base.replace(year=y, month=m + 1, day=min(base.day, _calendar.monthrange(y, m + 1)[1]))
+    return base + timedelta(days=max(1, interval_days) * n)
+
+
 def series_falls_on(day, repeat: str, deadline=None, reminder=None) -> bool:
     """Выпадает ли на `day` недельная или месячная запись. Строка хранит ближайший цикл, поэтому день цикла — это её срок
     или напоминание. Без срока прошедшее напоминание задаёт серию дальше: тот же день недели или то же число месяца

@@ -55,6 +55,10 @@ work have in common.
 ### Move, edit, create
 
 - A move keeps the time of day unless a time is given; the jobs are set again after every change of a date or a title.
+- A repeating task moved in the plan of the day or the week (a drag, the tiles of the card, «На завтра») moves this one time
+  (`once`, #751). The row keeps where the cycle stands by its series, `tasks.series_reminder` and `tasks.series_deadline`, on the
+  owner's wall clock; «done», an unanswered cycle and the sitter count the next one from there and clear it. A postponed
+  reminder leaves the kept place alone. The exact day and hour under «Ещё» move the series itself, its repeat time included.
 - A new reminder in the past is refused in every entry.
 - Postponing a reminder («⏳ Отложить», the answer to «когда напомнить?», a reply to the reminder, «напомни …») takes the
   deadline along; editing the reminder field (the form, a field edit in words) does not. With a standing meeting a

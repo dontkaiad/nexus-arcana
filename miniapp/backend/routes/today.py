@@ -3,12 +3,13 @@ from __future__ import annotations
 
 import logging
 import re
-from datetime import timedelta
+from datetime import date, timedelta
 from typing import Any, Optional
 
 from fastapi import APIRouter, Depends
 
 from core.claude_client import ask_claude
+from core.deeds import series_place
 from core.user_manager import get_user_id
 from core.budget import (
     budget_day_limit_from_plan,
@@ -101,6 +102,12 @@ def occurs_on(task: PgTask, today_date, tz_offset: int) -> bool:
     reminder = to_local_date(task.reminder, tz_offset)
     repeat_time = (task.repeat_time or "").strip()
     repeat = task.repeat if task.repeat not in ("Нет", "", None) else None
+    if repeat_time and any(series_place(task)):
+        # moved for one time: on the new day instead of its own, and after both by the series
+        at_reminder, at_deadline = (date.fromisoformat(x[:10]) if x else None for x in series_place(task))
+        last = max(x for x in (deadline, reminder, at_reminder, at_deadline) if x)
+        return today_date in (deadline, reminder) or (
+            today_date > last and _occurrence(repeat_time, repeat, today_date, at_deadline, at_reminder))
     if repeat_time:
         return _occurrence(repeat_time, repeat, today_date, deadline, reminder) or today_date in (deadline, reminder)
     return today_date in (deadline, reminder)

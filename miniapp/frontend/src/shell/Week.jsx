@@ -133,7 +133,7 @@ export function Week({ night, titleSlot, onToggle, onOpen, aside = [] }) {
     const without = (list) => list?.filter((x) => x.id !== item.id)
     const moveIn = (d) => ({ ...d, loose: without(d.loose), past: without(d.past), later: without(d.later), days: d.days.map((x) => ({ ...x,
       items: x.date === from ? without(x.items) : x.date === to ? [...x.items, { ...item, date }].sort(byHour(night)) : x.items })) })
-    const saved = await act(`${root}/${item.id}/edit`, onlyRings ? { time: item.time, reminder_date: to } : { date }, [[path, moveIn]])
+    const saved = await act(`${root}/${item.id}/edit`, { ...(onlyRings ? { time: item.time, reminder_date: to } : { date }), ...(!night && item.repeat ? { once: true } : {}) }, [[path, moveIn]])
     if (saved) load(path)
   })
   const add = async ({ title, date: day, time }) => {
@@ -177,7 +177,7 @@ export function Week({ night, titleSlot, onToggle, onOpen, aside = [] }) {
     </div>
   )
   const thing = (day, ticks) => (x) => {
-    const stays = x.done || !!x.repeat || !!x.fixed || x.source === 'module' || (day && x.date && x.date !== day && !night)
+    const stays = x.done || (night ? !!x.repeat : !!x.ahead) || !!x.fixed || x.source === 'module' || (day && x.date && x.date !== day && !night)
     return (
       <div key={x.id} className={`wk-item${x.done ? ' done' : ''}${drag?.item.id === x.id && drag.from === day ? ' lifted' : ''}${stays ? ' stays' : ''}`}
         style={{ '--cat': tone(x.section) }} title={`${x.title}\n${plain(x.section)}`} onPointerDown={(e) => !stays && begin(e, x, day)}>

@@ -39,6 +39,8 @@ test('a move says the new time, takes the ring along and leaves another day alon
   assert.deepEqual(moveBody({ date: '2026-12-30', time: '16:00', remind: true }, to, day, true), { time: '18:00', reminder_date: day })
   assert.deepEqual(moveBody({ date: '', time: '16:00', remind: true }, to, day, true), { time: '18:00', reminder_date: day })
   assert.deepEqual(moveBody({ date: '', time: '' }, to, day, true), { date: day, deadline_time: '18:00' })
+  // a series moves this one time
+  assert.deepEqual(moveBody({ date: '', time: '16:00', remind: true, repeat: 'Ежедневно' }, to, day, true), { time: '18:00', reminder_date: day, once: true })
 })
 
 test('the night of Arcana goes on past midnight, till six', () => {

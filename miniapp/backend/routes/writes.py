@@ -299,7 +299,7 @@ async def _task_postpone(task_id: str, body: "PostponeBody", tg_id: int) -> dict
             raise HTTPException(status_code=400, detail="invalid time, expected HH:MM")
 
     res = await _move(task_id, tg_id, user_id, tz_offset, meeting=body.meeting,
-                      deadline=new_date.isoformat(), reminder=_said_reminder(reminder, task, tz_offset))
+                      deadline=new_date.isoformat(), reminder=_said_reminder(reminder, task, tz_offset), once=True)
     sign = "+" if tz_offset >= 0 else "-"
     return {"ok": True, "new_date": new_date.isoformat(),
             "reminder": f"{res.reminder}:00{sign}{abs(tz_offset):02d}:00" if reminder else None, **_move_news(res)}
@@ -361,6 +361,7 @@ class TaskEditBody(BaseModel):
     duration_min: Optional[int] = None
     explicit_duration: bool = False
     meeting: bool = False       # «да» на вопрос про встречу
+    once: bool = False          # a repeating task moves this one time, its series stays (#751)
 
 
 class TaskCatBody(BaseModel):
@@ -469,7 +470,7 @@ async def task_edit(
     if "reminder" in dates:
         dates["reminder"] = _said_reminder(dates["reminder"], task, tz_offset)
     # the dates first: their refusal (a taken slot, a question about the meeting) must leave the task untouched
-    res = await _move(task_id, tg_id, user_id, tz_offset, meeting=body.meeting, **dates) if dates else None
+    res = await _move(task_id, tg_id, user_id, tz_offset, meeting=body.meeting, once=body.once, **dates) if dates else None
     if props:
         try:
             edited = await deeds.edit(task_id, user_id=user_id, tg_id=tg_id, tz_offset=tz_offset, **props)
