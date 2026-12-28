@@ -338,6 +338,17 @@ def _archive_own_sync(note_id: str, user_id: str) -> bool:
                                  .values(is_archived=True, updated_at=text("now()"))).rowcount)
 
 
+def _unarchive_own_sync(note_id: str, user_id: str) -> bool:
+    owner = require_owner(user_id)
+    if not str(note_id).isdigit():
+        return False
+    with get_engine().begin() as conn:
+        done = conn.execute(notes.update().where(notes.c.id == int(note_id), notes.c.user_id == owner,
+                                                 notes.c.is_archived.is_(True))
+                            .values(is_archived=False, updated_at=text("now()")))
+    return done.rowcount > 0
+
+
 def _take_back(conn, user_id: str, note_id: int, written_at: datetime) -> bool:
     """Archives a note an assistant wrote. False: it was changed after the write and stays (#495, #664)."""
     mine = (notes.c.id == note_id) & (notes.c.user_id == require_owner(user_id))
@@ -511,6 +522,9 @@ class PgNotesRepo:
 
     async def archive_own(self, note_id: str, user_id: str) -> bool:
         return await asyncio.to_thread(_archive_own_sync, note_id, user_id)
+
+    async def unarchive_own(self, note_id: str, user_id: str) -> bool:
+        return await asyncio.to_thread(_unarchive_own_sync, note_id, user_id)
 
     async def take_back(self, user_id: str, note_id: str, written_at: datetime) -> bool:
         return await asyncio.to_thread(_take_back_sync, user_id, note_id, written_at)

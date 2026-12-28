@@ -17,20 +17,21 @@ from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
 from core.record_card import say_in_place
 from core import llm_budget, llm_fallback, manner
-from core.classifier import old_intent, reads_task_by_code
+from core.classifier import only_records, old_intent, reads_task_by_code
 from core.date_extract import parse_when
 from core.layout import maybe_convert
 from core.link_preview import find_urls
 from core.location import get_user_tz
-from nexus.agent import act, brain
+from nexus.agent import changes, act, brain
 from nexus.handlers import inbox
 from nexus.repos import agent_repo
 
 logger = logging.getLogger("nexus.agent")
 
 WAIT = 7.0                                   # the window of the inbox is 6 seconds
-KINDS = ("notes", "links", "tasks", "lists", "facts", "questions")
-KIND_OF = {"add_task": "tasks", "add_note": "notes", "add_to_list": "lists", "remember": "facts", "answer": "questions"}
+KINDS = ("notes", "links", "tasks", "lists", "facts", "questions", "changes")
+KIND_OF = {"add_task": "tasks", "add_note": "notes", "add_to_list": "lists", "remember": "facts", "answer": "questions",
+           "change": "changes"}
 CB = "ag"
 REPLY_MAX = 3900
 PLACES = {"n": ("Заметка", "notes"), "t": ("Дело", "tasks"), "b": ("Купить", "lists"), "a": ("Для Арканы", "notes"),
@@ -63,7 +64,11 @@ _AGENT_ONLY = re.compile(
 
 
 def old_by_code(text: str) -> bool:
-    return bool(_AGENT_ONLY.search(text or "")) or old_intent(text) is not None
+    if _AGENT_ONLY.search(text or ""):
+        return True
+    intent = old_intent(text)
+    # «сделано», a move or a deletion of a task, a list or a note is the agent's when changes are switched on
+    return intent is not None and not ("changes" in kinds() and intent in ("change", "done") and only_records(text))
 
 
 _old_path: Optional[Callable[..., Awaitable[None]]] = None
@@ -280,6 +285,8 @@ async def _finish(msg, user_id: str, thought, ctx: act.Ctx, result: Dict[str, An
     actions = result.get("actions") or []
     needed = {"links" if _bare_link(thought) and a["tool"] == "add_note" else KIND_OF.get(a["tool"], "")
               for a in actions if a["tool"] not in ("ask", "leave_to_old")}
+    if any(a["tool"] == "change" and not changes.supported(a.get("input") or {}) for a in actions):
+        needed.add("old way only")
     if result["status"] != "planned" or not actions or any(a["tool"] == "leave_to_old" for a in actions) or needed - on:
         if await agent_repo.written(user_id, thought.id):
             # part of it is on record already: the old way would write it twice, so the rest is only told
@@ -314,6 +321,13 @@ async def _finish(msg, user_id: str, thought, ctx: act.Ctx, result: Dict[str, An
         args = a.get("input") or {}
         if a["tool"] == "ask":
             question = (str(args.get("question") or "Куда это?"), [str(o) for o in args.get("options") or []][:4])
+        elif a["tool"] == "change":
+            got = await _changed(ctx, lines, changes.apply(ctx, args))
+            if got.question and not question:
+                question = (got.question, list(got.choices))
+                result = {**result, "pending": got.choices}
+            elif got.question:
+                lines.append(escape(f"Отдельно уточни: {got.question}"))
         elif a["tool"] == "answer":
             answered = True
             lines.append(escape(str(args.get("text") or "")))
@@ -464,6 +478,8 @@ async def answer(msg, user_id: str, thought_id: int, choice: str) -> None:
     if not await agent_repo.move(user_id, thought_id, "unsorted", frm=("asked",)):
         return
     thought = await agent_repo.get(user_id, thought_id)
+    if await _chosen(msg, user_id, thought, choice):
+        return
     asked = (thought.result or {}).get("question", "")
     sensitive = _sensitive(thought)
     site = thought.links[0].get("site") if _bare_link(thought) else None
@@ -498,6 +514,36 @@ async def answer(msg, user_id: str, thought_id: int, choice: str) -> None:
                   in_place=(thought.result or {}).get("question_message") or 0)
 
 
+async def _changed(ctx: act.Ctx, lines: List[str], doing) -> "changes.Outcome":
+    """One change → its line of the reply; a failure is said and nothing else stops for it."""
+    try:
+        got = await doing
+    except Exception as e:  # noqa: BLE001 — only the class: the text of an error may carry her words
+        logger.warning("agent change failed (%s)", type(e).__name__)
+        got = changes.Outcome(escape(_short(ctx.text)), failed=True)
+    if got.line:
+        lines.append(f"{act.FAILED_MARK} {got.line}" if got.failed else got.line)
+    return got
+
+
+async def _chosen(msg, user_id: str, thought, choice: str) -> bool:
+    """A button under «что именно?» or «удалить?»: done by code, without a model."""
+    pending = (thought.result or {}).get("pending") or {}
+    if choice not in pending:
+        return False
+    place_of = (thought.result or {}).get("question_message") or 0
+    todo = pending[choice]
+    ctx = await _context(msg, user_id, thought)
+    lines: List[str] = [] if todo else ["Ничего не менял."]
+    result, question = {"mode": "live"}, None
+    if todo:
+        got = await _changed(ctx, lines, changes.run(ctx, todo, sure=bool(todo.get("sure"))))
+        if got.question:
+            question, result["pending"] = (got.question, list(got.choices)), got.choices
+    await _send(msg, user_id, thought, lines, question=question, result=result, in_place=place_of)
+    return True
+
+
 def not_all_back(done: List[str], stayed: List[str]) -> str:
     """What an undo took back and what it could not: both are said."""
     gone = [d for d in done if not any(s.startswith(f"{d}:") for s in stayed)]
@@ -508,7 +554,7 @@ def not_all_back(done: List[str], stayed: List[str]) -> str:
 async def place(msg, user_id: str, thought_id: int, code: str, *, rule: bool = True, in_place: int = 0) -> None:
     """«Не туда»: what was written is taken back and the words go where she said, by code, without a model."""
     label = PLACES[code][0]
-    done, stayed = await act.undo(user_id, thought_id)
+    done, stayed = await act.undo(user_id, thought_id, msg.from_user.id if not msg.from_user.is_bot else msg.chat.id)
     await agent_repo.move(user_id, thought_id, "unsorted", frm=("new", "placed", "asked", "undone", "unsorted"))
     if stayed:
         await msg.answer(f"{not_all_back(done, stayed)}\nПоэтому не перекладываю, мысль в «Не разобрано».",
