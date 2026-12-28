@@ -148,6 +148,11 @@ async def _fetch_client_names(user_id: str) -> list:
         return []
 
 
+async def client_names(user_id: str) -> list:
+    """The names of the clients of the practice; [] when they cannot be read."""
+    return await _fetch_client_names(user_id)
+
+
 async def get_whitelist(user_id: str = "") -> list[str]:
     cached = _cache_get(user_id)
     if cached is not None:

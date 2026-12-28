@@ -55,6 +55,7 @@ from nexus.handlers.notes import router as notes_router
 from nexus.handlers.lists import router as lists_router
 from nexus.handlers.atelier_photo import router as atelier_photo_router
 from nexus.handlers import inbox
+from nexus.handlers.practice import sent_to_arcana
 from core.subtasks_handler import make_subtasks_router
 dp.include_router(make_subtasks_router())  # task_subtask_* (общий с Arcana)
 from core.follow_up import make_follow_up_router
@@ -571,6 +572,8 @@ async def cmd_grant(msg: Message) -> None:
 
 @dp.message(F.text)
 async def handle_text(msg: Message, user_id: str = "") -> None:
+    if await sent_to_arcana(msg, msg.text or "", user_id):    # before anything keeps the words or asks a model
+        return
     if not (msg.reply_to_message and await _is_reply_to_task_card(msg)):      # an edit of a task is not a new thought
         inbox.take(msg, user_id, "text", msg.text or "")   # beside the old path, off by default (#552)
 
@@ -994,7 +997,7 @@ async def handle_voice(msg: Message, user_id: str = "") -> None:
         file = await msg.bot.get_file(msg.audio.file_id)
 
     held = inbox.take(msg, user_id, "voice")
-    text, failed, seconds = None, False, 0
+    text, failed, seconds, arcana = None, False, 0, False
     try:
         file_io = await msg.bot.download_file(file.file_path)
         content = file_io.read()
@@ -1006,9 +1009,12 @@ async def handle_voice(msg: Message, user_id: str = "") -> None:
             text = await transcribe(content, seconds=seconds)
         except voice.Failed:
             failed = True
+        arcana = await sent_to_arcana(msg, text or "", user_id)
     finally:
         if held:                      # no words, whatever the reason: the place in the inbox is given back
-            held.fill(text)
+            held.fill(None if arcana else text)
+    if arcana:
+        return
     if failed:
         kept = voice_kept.keep(msg, content, user_id=user_id, seconds=seconds)
         await msg.answer("🎤 Не распознал, голосовое сохранил. Разберу сам, повторять не нужно." if kept
@@ -1222,6 +1228,8 @@ async def handle_photo(msg: Message, user_id: str = "") -> None:
     from core.list_manager import pending_set
     from nexus.handlers import atelier_photo
 
+    if await sent_to_arcana(msg, msg.caption or "", user_id):    # a client's payment on a screenshot goes nowhere
+        return
     inbox.take(msg, user_id, "caption", msg.caption or "")
     photo = msg.photo[-1]
     if atelier_photo.wants_atelier(msg.caption):
@@ -1533,6 +1541,8 @@ async def handle_unauthorized(msg: Message) -> None:
 async def _kept_voice(msg: Message, words: str, user_id: str) -> None:
     """A recording read later (core/voice_kept). The questions that were waiting then are not answered with it now."""
     from core.tg_send import send_long
+    if await sent_to_arcana(msg, words, user_id):
+        return
     held = inbox.take(msg, user_id, "voice")
     if held:
         held.fill(words)
