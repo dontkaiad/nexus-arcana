@@ -614,12 +614,14 @@ async def route_message(
 async def _a_question_waits(uid: int) -> bool:
     """A dialog with one slot is open: the next kept thought would take its place."""
     from arcana.handlers.barter_prompt import _load as barter_waits
+    from arcana.handlers.grimoire import _PK_SPLIT, _SPLIT_TTL
     from arcana.handlers.ritual_writeoff import _load as writeoff_waits
     from arcana.handlers.work_preview import has_pending as has_work
     from arcana.pending_clients import get_pending_client
     from arcana.pending_tarot import get_pending
     return bool(has_work(uid) or writeoff_waits(uid) or barter_waits(uid) or await get_pending(uid)
-                or await get_pending_client(uid) or _pkv.get(uid, _PK_UNKNOWN, ttl=_UNKNOWN_TTL))
+                or await get_pending_client(uid) or _pkv.get(uid, _PK_UNKNOWN, ttl=_UNKNOWN_TTL)
+                or _pkv.get(uid, _PK_SPLIT, ttl=_SPLIT_TTL))
 
 
 def _as_said(query: CallbackQuery, thought) -> Message:
@@ -661,6 +663,7 @@ async def _sort(query: CallbackQuery, user_id: str, chat_id: int) -> None:
     said = None                                 # what is said above the button when something stays
     for thought in waiting:
         if not await thoughts_repo.claim(user_id, thought.id):
+            said = said or "Не всё разобрала, остальное ждёт."     # held by a run a restart cut off
             continue
         message = _as_said(query, thought)
         try:

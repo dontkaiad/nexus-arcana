@@ -210,3 +210,16 @@ async def test_a_restart_while_the_model_was_asked_leaves_the_thought_to_sort():
     assert pg.claim(OWNER, thought_id, later) is True
     again = base._as_said(_press(), left)
     assert again.photo[-1].file_id == "file-1" and again.message_id == 71
+
+
+@pytest.mark.asyncio
+async def test_a_thought_held_by_a_cut_off_run_keeps_the_button():
+    from arcana.repos import pg_thoughts_repo as pg
+    with _router(LLMUnavailable("api")):
+        await base.route_message(_msg("первая", 81), user_id=OWNER)
+    [left] = pg.waiting(OWNER, 9001)
+    assert pg.claim(OWNER, left.id) is True
+    offer = AsyncMock()
+    with patch.object(base.intake, "offer", offer), patch.object(base, "_a_question_waits", AsyncMock(return_value=False)):
+        await base.on_sort_thoughts(_press(), user_id=OWNER)
+    offer.assert_awaited_once()

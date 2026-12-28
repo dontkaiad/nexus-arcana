@@ -77,7 +77,10 @@ async def settle(kept: Optional[Kept], state: str) -> bool:
         return False
     try:
         thought = await thoughts_repo.get(kept.user_id, kept.id)
-        if thought is None or thought.text == thoughts_repo.SECRET_MARK:
+        if thought is None:
+            return False
+        if thought.text == thoughts_repo.SECRET_MARK:      # there are no words to sort later
+            await thoughts_repo.asking(kept.user_id, kept.id, False)
             return False
         if thought.state != state:
             await thoughts_repo.move(kept.user_id, kept.id, thought.state, state)

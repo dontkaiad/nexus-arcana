@@ -591,7 +591,7 @@ async def handle_work_clarification(message: Message, confirmed: bool = False) -
 
     # Однозначно новое сообщение → дропаем pending, отдаём классификатору
     if is_new and not is_deadline:
-        logger.info("work_pending dropped: new intent text=%r", text[:60])
+        logger.info("work_pending dropped: new intent")
         drop_pending(uid)
         return False
 
