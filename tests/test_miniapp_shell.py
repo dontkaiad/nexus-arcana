@@ -110,7 +110,7 @@ def test_arcana_day_and_notes_answer_on_an_empty_owner(owner, client):
     assert day["moon"]["name"] and 0 <= day["moon"]["turn"] < 1 and len(day["moon"]["next"]) == 4
     assert client.get("/api/sections?mode=arcana").json()["counts"]["cli"] == 0
     assert client.get("/api/search-index?mode=arcana").status_code == 200
-    assert client.get("/api/notes").json() == {"notes": []}
+    assert client.get("/api/notes").json()["notes"] == []
 
 
 @pytest.mark.asyncio
@@ -329,3 +329,17 @@ def test_the_day_turns_at_four():
     def at(h):
         return datetime(2026, 12, 28, h, 30, tzinfo=timezone.utc)
     assert [shell._still_evening(3, at(h)) for h in (20, 21, 23, 0, 1, 2)] == [False, True, True, True, False, False]
+
+
+@pytest.mark.asyncio
+async def test_the_tags_of_a_note_are_changed_by_its_owner_only(owner, client):
+    from nexus.repos.pg_notes_repo import PgNotesRepo
+    repo = PgNotesRepo()
+    new = f"Полки {uuid.uuid4().hex[:6]}"           # the names of tags are common to all tests
+    mine, other = await repo.add("Лампа", ["💡 Идея"], _day(), owner), await repo.add("Чужая", ["💡 Идея"], _day(), "shell-other")
+    assert client.post(f"/api/notes/{mine}/tags", json={"tags": ["идея", new, new.lower()]}).json()["tags"] == ["💡 Идея", new]
+    got = client.get("/api/notes").json()
+    assert set(got["notes"][0]["tags"]) >= {"💡 Идея", new} and new in got["tags"]
+    assert client.post(f"/api/notes/{other}/tags", json={"tags": [new]}).status_code == 404
+    assert client.post(f"/api/notes/{mine}/tags", json={"tags": []}).status_code == 422
+    assert client.post(f"/api/notes/{mine}/tags", json={"tags": ["  "]}).status_code == 422

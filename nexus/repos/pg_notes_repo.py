@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from datetime import date as _date, datetime, timezone
 from typing import Dict, List, Optional, Tuple
 
-from sqlalchemy import select, text, delete
+from sqlalchemy import select, text, delete, func
 from sqlalchemy.engine import Engine
 
 from core.owner import require_owner
@@ -122,6 +122,8 @@ def _fetch_tags_for_note_sync(conn, note_id: int) -> List[str]:
         select(note_tag_map.c.tag_id)
         .where(note_tag_map.c.note_id == note_id)
     ).fetchall()
+    if any(r[0] not in _tag_code for r in rows):            # made by the other process since this one read the names
+        _load_lookups_sync()
     return [_tag_code[r[0]] for r in rows if r[0] in _tag_code]
 
 
@@ -174,6 +176,17 @@ def _add_sync(
             )
 
     return str(note_id)
+
+
+def _tags_by_use_sync(user_id: str) -> List[Tuple[int, str]]:
+    """Every tag with its number, the owner's most used first. Read each time: the other process may have made a new one."""
+    owner = require_owner(user_id)
+    used = (select(note_tag_map.c.tag_id, func.count().label("n")).join(notes, notes.c.id == note_tag_map.c.note_id)
+            .where(notes.c.user_id == owner, notes.c.is_archived.is_(False)).group_by(note_tag_map.c.tag_id).subquery())
+    with get_engine().connect() as conn:
+        rows = conn.execute(select(note_tags.c.id, note_tags.c.code).outerjoin(used, used.c.tag_id == note_tags.c.id)
+                            .order_by(func.coalesce(used.c.n, 0).desc(), note_tags.c.id)).all()
+    return [(r.id, r.code) for r in rows]
 
 
 def _get_all_tags_sync() -> List[str]:
@@ -284,14 +297,15 @@ def _find_for_edit_sync(hint: str, user_id: str) -> Optional[Note]:
     return _enrich_notes_sync([row])[0]
 
 
-def _update_tags_sync(note_id: str, tags: List[str], user_id: str) -> None:
+def _update_tags_sync(note_id: str, tags: List[str], user_id: str, hers: bool = True) -> None:
+    """`hers=False`: a press under the agent's own record, its undo still takes the note back."""
     owner = require_owner(user_id)
     _ensure_lookups()
     nid = int(note_id)
     with get_engine().begin() as conn:
         # her change of the note: the undo of an assistant's write sees it and leaves the note (#495)
         if not conn.execute(notes.update().where(notes.c.id == nid, notes.c.user_id == owner)
-                            .values(updated_at=text("now()"))).rowcount:
+                            .values(updated_at=text("now()") if hers else notes.c.updated_at)).rowcount:
             return
         conn.execute(
             delete(note_tag_map).where(note_tag_map.c.note_id == nid)
@@ -512,8 +526,11 @@ class PgNotesRepo:
     ) -> Optional[Note]:
         return await asyncio.to_thread(_find_for_edit_sync, hint, user_id)
 
-    async def update_tags(self, note_id: str, tags: List[str], user_id: str) -> None:
-        await asyncio.to_thread(_update_tags_sync, note_id, tags, user_id)
+    async def update_tags(self, note_id: str, tags: List[str], user_id: str, *, hers: bool = True) -> None:
+        await asyncio.to_thread(_update_tags_sync, note_id, tags, user_id, hers)
+
+    async def tags_by_use(self, user_id: str) -> List[Tuple[int, str]]:
+        return await asyncio.to_thread(_tags_by_use_sync, user_id)
 
     async def archive(self, note_id: str, user_id: str) -> bool:
         return await asyncio.to_thread(_archive_sync, note_id, user_id)

@@ -30,6 +30,7 @@ from core.repos import pg_people_repo
 from core.repos.pg_memory_repo import PgMemoryRepo
 from core.repos.pg_nexus_lists_repo import PgArcanaInventoryRepo, PgNexusListsRepo
 from core.date_extract import to_local_wall
+from core.record_card import plain
 from core.user_manager import get_user_id
 from miniapp.backend._helpers import cat_from_notion, extract_time, prio_from_notion, select_of, title_plain, to_local_date, today_user_tz
 from miniapp.backend._moon import moon_phase, next_phases
@@ -606,8 +607,33 @@ async def get_search_index(mode: str = Query("nexus", pattern="^(nexus|arcana)$"
 
 @router.get("/notes")
 async def get_notes(tg_id: int = Depends(current_user_id)) -> Dict[str, Any]:
-    rows = await _notes.list_recent(user_id=await _owner(tg_id), limit=200)
-    return {"notes": [{"id": n.id, "title": n.title, "tags": n.tags, "date": n.date} for n in rows]}
+    user_id = await _owner(tg_id)
+    rows = await _notes.list_recent(user_id=user_id, limit=200)
+    return {"notes": [{"id": n.id, "title": n.title, "tags": n.tags, "date": n.date} for n in rows],
+            "tags": [code for _, code in await _notes.tags_by_use(user_id)] if user_id else []}
+
+
+class NoteTags(BaseModel):
+    tags: List[str] = Field(min_length=1, max_length=8)
+
+
+@router.post("/notes/{note_id}/tags")
+async def set_note_tags(note_id: str, body: NoteTags, tg_id: int = Depends(current_user_id)) -> Dict[str, Any]:
+    """The tags of her note, all of them at once. A new word becomes a new tag; one she has is found without its emoji too."""
+    user_id = await _owner(tg_id)
+    if not user_id or await _notes.get_own(note_id, user_id) is None:
+        raise HTTPException(status_code=404, detail="not found")
+    known = {plain(code).casefold(): code for _, code in await _notes.tags_by_use(user_id)}
+    said = [" ".join(t.split()) for t in body.tags]
+    if any(not plain(t) or len(t) > 40 for t in said):
+        raise HTTPException(status_code=422, detail="bad tag")
+    tags: List[str] = []
+    for t in said:                                   # «Полки» and «полки» are one new tag
+        code = known.setdefault(plain(t).casefold(), t)
+        if code not in tags:
+            tags.append(code)
+    await _notes.update_tags(note_id, tags, user_id)
+    return {"ok": True, "tags": tags}
 
 
 @router.get("/shell/atelier")
