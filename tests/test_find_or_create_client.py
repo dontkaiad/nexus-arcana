@@ -30,8 +30,8 @@ async def test_find_missing_creates_with_default_paid():
     from core import client_resolve as nc
 
     with patch("arcana.repos.pg_clients_repo.PgClientsRepo.find", autospec=True, return_value=None), \
-         patch("arcana.repos.pg_clients_repo.PgClientsRepo.create",
-               AsyncMock(return_value=99)) as create_mock:
+         patch("arcana.repos.pg_clients_repo.PgClientsRepo.record",
+               AsyncMock(return_value=(99, 1))) as create_mock:
         cid, created = await nc.find_or_create_client(
             "Лена", user_id="u",
         )
@@ -46,7 +46,7 @@ async def test_create_failure_returns_none_gracefully():
     from core import client_resolve as nc
 
     with patch("arcana.repos.pg_clients_repo.PgClientsRepo.find", autospec=True, return_value=None), \
-         patch("arcana.repos.pg_clients_repo.PgClientsRepo.create",
+         patch("arcana.repos.pg_clients_repo.PgClientsRepo.record",
                AsyncMock(side_effect=Exception("pg error"))):
         cid, created = await nc.find_or_create_client(
             "Аня", user_id="u",

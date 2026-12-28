@@ -1606,21 +1606,17 @@ async def arcana_client_create(
 ) -> dict[str, Any]:
     user_id = (await get_user_id(tg_id)) or ""
     ctype = body.type if body.type in _CLIENT_TYPES_ALLOWED_CREATE else None
-    pg_id_str = await _clients_repo.add(
-        name=body.name,
-        contact=body.contact,
-        request=body.request,
-        user_id=user_id,
-        client_type=ctype,
-    )
+    from core.arcana_gate import clients as clients_gate
+    _, pg_id_str, _ = await clients_gate.create(
+        user_id, name=body.name, contact=body.contact, request=body.request, client_type=ctype)
     if not pg_id_str:
         raise HTTPException(status_code=500, detail="failed to create client")
     if body.notes or body.birthday:
         saved = False
         try:
-            saved = await _clients_repo.update_profile(
+            saved, _ = await clients_gate.change(
+                user_id,
                 pg_id_str,
-                user_id=user_id,
                 notes=body.notes,
                 birthday=body.birthday or None,
             )
@@ -1676,9 +1672,10 @@ async def arcana_client_edit(
         if await asyncio.to_thread(pg_client_links.set_linked_birthday, user_id, client_id, birthday_own):
             birthday_own = None
     try:
-        saved = await _clients_repo.update_profile(
+        from core.arcana_gate import clients as clients_gate
+        saved, _ = await clients_gate.change(
+            user_id,
             client_id,
-            user_id=user_id,
             notes=body.notes,
             request=body.request,
             contact=body.contact,

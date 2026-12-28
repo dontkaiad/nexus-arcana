@@ -103,12 +103,25 @@ async def handle_reply_update(message: Message, user_id: str = "") -> bool:
             await react(message, "🤔")
             return True
 
+        card = None
+        if page_type == "client":
+            from core.arcana_gate import clients as clients_gate
+            card = await clients_gate.snapshot(user_id, page_id)
         db_id = get_db_id_for_type(page_type)
         applied = await apply_updates(
             page_id, page_type, db_id, updates,
             user_id=user_id, tz_offset=tz_offset,
         )
         summary = await format_applied(applied)
+
+        if card is not None:
+            write_id = await clients_gate.changed(user_id, page_id, card)
+            if write_id:
+                from arcana.handlers import practice_undo
+                await message.answer(reply_head(applied) + summary,
+                                     reply_markup=practice_undo.keyboard("client_undo", write_id))
+                await react(message, "✍️" if reply_head(applied) else "🤔")
+                return True
 
         # Спец-кейс: reply на работу выставил дедлайн → авто-напоминание
         # (deadline - 1 день), как в новом preview-flow.
