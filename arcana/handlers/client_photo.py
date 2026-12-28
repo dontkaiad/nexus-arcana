@@ -106,7 +106,7 @@ async def handle_pending_photo(message: Message, user_id: str = "") -> bool:
             page_type = mp.get("page_type")
 
             if page_type == "ritual":
-                await attach_photo_to_ritual(message, mp["page_id"], silent=True)
+                await attach_photo_to_ritual(message, mp["page_id"], user_id, silent=True)
                 return True
 
             if page_type == "client":
@@ -221,6 +221,7 @@ async def attach_photo_to_client_objects(
 async def attach_photo_to_ritual(
     message: Message,
     ritual_id: str,
+    user_id: str,
     *,
     silent: bool = False,
 ) -> bool:
@@ -229,10 +230,6 @@ async def attach_photo_to_ritual(
         return False
     try:
         from arcana.repos.pg_rituals_repo import PgRitualsRepo
-        from arcana.repos.rituals_tables import rituals as t_rituals
-        from core.db import get_engine
-        from sqlalchemy import select
-
         file_id = message.photo[-1].file_id
         file = await message.bot.get_file(file_id)
         bio = await message.bot.download_file(file.file_path)
@@ -246,17 +243,8 @@ async def attach_photo_to_ritual(
                 await message.answer("Cloudinary не настроен — фото не прикреплено.")
             return False
 
-        import asyncio
-
-        def _write():
-            with get_engine().begin() as conn:
-                conn.execute(
-                    t_rituals.update()
-                    .where(t_rituals.c.id == int(ritual_id))
-                    .values(photo_url=url)
-                )
-
-        await asyncio.to_thread(_write)
+        if not await PgRitualsRepo().update_photo_url(ritual_id, url, user_id):
+            return False      # another owner's ritual is «not found» (#367)
         await _react(message, REACTION_DONE)
         return True
     except Exception as e:
