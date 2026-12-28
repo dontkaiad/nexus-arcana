@@ -119,6 +119,15 @@ def written(user_id: str, thought_id: int) -> List[str]:
             .order_by(writes.c.id)).scalars())
 
 
+def standing(user_id: str, thought_id: int) -> List[Dict[str, Any]]:
+    """The live records of a thought with their numbers: each can be taken back on its own."""
+    with _engine().connect() as c:
+        rows = c.execute(select(writes.c.id, writes.c.kind, writes.c.ref, writes.c.label).where(and_(
+            writes.c.user_id == user_id, writes.c.thought_id == thought_id, writes.c.undone_at.is_(None)))
+            .order_by(writes.c.id)).all()
+        return [dict(r._mapping) for r in rows]
+
+
 def task_refs(user_id: str, thought_id: int) -> List[str]:
     """The tasks the thought has on record now."""
     with _engine().connect() as c:
@@ -127,11 +136,12 @@ def task_refs(user_id: str, thought_id: int) -> List[str]:
             writes.c.kind == "task")).order_by(writes.c.id)).scalars())
 
 
-def take_writes(user_id: str, thought_id: int) -> List[Dict[str, Any]]:
+def take_writes(user_id: str, thought_id: int, only: int = 0) -> List[Dict[str, Any]]:
     """Marks the live records of a thought undone and gives them: they are taken back once."""
     with _engine().begin() as c:
         rows = c.execute(update(writes).where(and_(
-            writes.c.user_id == user_id, writes.c.thought_id == thought_id, writes.c.undone_at.is_(None)))
+            writes.c.user_id == user_id, writes.c.thought_id == thought_id, writes.c.undone_at.is_(None),
+            *([writes.c.id == only] if only else [])))
             .values(undone_at=func.now()).returning(writes.c.id, writes.c.kind, writes.c.ref, writes.c.label, writes.c.created_at)).all()
         return [dict(r._mapping) for r in sorted(rows, key=lambda r: r.id)]
 

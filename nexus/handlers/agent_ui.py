@@ -62,8 +62,7 @@ async def _press(call: CallbackQuery, user_id: str) -> None:
         await call.answer("Или ответь на это сообщение: что поменять.")
         return
     if verb == "k":
-        await call.message.edit_reply_markup(
-            reply_markup=InlineKeyboardMarkup(inline_keyboard=[live._record_row(ref)]))
+        await call.message.edit_reply_markup(reply_markup=await live._record_keyboard(user_id, ref))
         await call.answer()
         return
     if verb == "w":
@@ -77,6 +76,22 @@ async def _press(call: CallbackQuery, user_id: str) -> None:
         await call.answer("Не нашёл эту запись")
         return
     actor = message_as_actor(call, thought.text)
+    if verb == "o" and rest:                              # one record of several: the others stay
+        done, stayed = await act.undo(user_id, ref, call.from_user.id, only=int(rest[0]))
+        if stayed:
+            await call.answer("Не вернулось")
+            await call.message.answer(live.not_all_back(done, stayed))
+            return
+        keyboard = await live._record_keyboard(user_id, ref)
+        asked = [row for row in getattr(call.message.reply_markup, "inline_keyboard", None) or []
+                 if str(row[0].callback_data).startswith(f"{live.CB}:a:")]          # the open question keeps its buttons
+        if asked:
+            keyboard = InlineKeyboardMarkup(inline_keyboard=asked + (keyboard.inline_keyboard if keyboard else []))
+        if keyboard is None:
+            await agent_repo.move(user_id, ref, "undone", frm=("new", "placed", "asked", "unsorted"))
+        await call.message.edit_reply_markup(reply_markup=keyboard)
+        await call.answer("↩️ Вернул" if done else "Уже вернул")
+        return
     if verb == "u":
         done, stayed = await act.undo(user_id, ref, call.from_user.id)
         if stayed:
