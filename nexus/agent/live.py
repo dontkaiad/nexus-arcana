@@ -17,7 +17,7 @@ from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
 from core.record_card import say_in_place
 from core import faces, llm_budget, llm_fallback, manner
-from core.classifier import only_records, old_intent, reads_task_by_code
+from core.classifier import about_memory, only_records, old_intent, reads_task_by_code
 from core.date_extract import parse_when
 from core.layout import maybe_convert
 from core.link_preview import find_urls
@@ -29,9 +29,11 @@ from nexus.repos import agent_repo
 logger = logging.getLogger("nexus.agent")
 
 WAIT = 7.0                                   # the window of the inbox is 6 seconds
-KINDS = ("notes", "links", "tasks", "lists", "facts", "questions", "changes")
+KINDS = ("notes", "links", "tasks", "lists", "facts", "questions", "changes", "memory")
 KIND_OF = {"add_task": "tasks", "add_note": "notes", "add_to_list": "lists", "remember": "facts", "answer": "questions",
-           "change": "changes"}
+           "change": "changes",
+           "memory_change": "memory", "set_zone": "memory"}
+CHANGE_TOOLS = ("change", "memory_change", "set_zone")
 CB = "ag"
 REPLY_MAX = 3900
 PLACES = {"n": ("Заметка", "notes"), "t": ("Дело", "tasks"), "b": ("Купить", "lists"), "a": ("Для Арканы", "notes"),
@@ -68,6 +70,8 @@ def old_by_code(text: str) -> bool:
         return True
     intent = old_intent(text)
     # «сделано», a move or a deletion of a task, a list or a note is the agent's when changes are switched on
+    if intent == "change" and about_memory(text):
+        return "memory" not in kinds()
     return intent is not None and not ("changes" in kinds() and intent in ("change", "done") and only_records(text))
 
 
@@ -286,7 +290,8 @@ async def _finish(msg, user_id: str, thought, ctx: act.Ctx, result: Dict[str, An
     actions = result.get("actions") or []
     needed = {"links" if _bare_link(thought) and a["tool"] == "add_note" else KIND_OF.get(a["tool"], "")
               for a in actions if a["tool"] not in ("ask", "leave_to_old")}
-    if any(a["tool"] == "change" and not changes.supported(a.get("input") or {}) for a in actions):
+    if any(a["tool"] in CHANGE_TOOLS and not changes.supported(changes.of_call(a["tool"], a.get("input") or {}))
+           for a in actions) or any(a["tool"] == "set_zone" for a in actions) and changes.new_zone(ctx)[0] is None:
         needed.add("old way only")
     if result["status"] != "planned" or not actions or any(a["tool"] == "leave_to_old" for a in actions) or needed - on:
         if await agent_repo.written(user_id, thought.id):
@@ -322,8 +327,8 @@ async def _finish(msg, user_id: str, thought, ctx: act.Ctx, result: Dict[str, An
         args = a.get("input") or {}
         if a["tool"] == "ask":
             question = (str(args.get("question") or "Куда это?"), [str(o) for o in args.get("options") or []][:4])
-        elif a["tool"] == "change":
-            got = await _changed(ctx, lines, changes.apply(ctx, args))
+        elif a["tool"] in CHANGE_TOOLS:
+            got = await _changed(ctx, lines, changes.apply(ctx, changes.of_call(a["tool"], args)))
             if got.question and not question:
                 question = (got.question, list(got.choices))
                 result = {**result, "pending": got.choices}

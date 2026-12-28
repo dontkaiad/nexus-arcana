@@ -29,8 +29,8 @@ def _enum(values) -> Dict[str, Any]:
     return {"type": "string", "enum": list(values)}
 
 
-def changes_on() -> bool:
-    return "changes" in {k.strip().lower() for k in os.environ.get("AGENT_KINDS", "").split(",")}
+def switched_on(kind: str) -> bool:
+    return kind in {k.strip().lower() for k in os.environ.get("AGENT_KINDS", "").split(",")}
 
 
 def all_tools() -> List[Dict[str, Any]]:
@@ -52,11 +52,19 @@ def all_tools() -> List[Dict[str, Any]]:
         _tool("answer", "Ответ по найденному.", ["text"], text=S),
         _tool("leave_to_old", "Деньги, изменить, написать людям, приветствие, спасибо, болтовня.", []),
     ]
-    if changes_on():
-        out[-1] = _tool("leave_to_old", "Деньги, память, написать людям, приветствие, спасибо, болтовня.", [])
-        out.insert(-1, _tool(
+    what = ["Деньги"] + ([] if switched_on("changes") else ["изменить"]) + ([] if switched_on("memory") else ["память"])
+    rest = []
+    if switched_on("changes"):
+        rest.append(_tool(
             "change", "Уже записанное: сделано, перенести, отменить, переименовать, метка, удалить. which и when_words — её слова.",
             ["what", "op", "which"], what=_enum(("task", "buy", "have", "note")),
             op=_enum(("done", "move", "cancel", "rename", "tag", "delete")), which=S, when_words=S, new_title=S,
-            category=S, priority=S))
+            section=S, priority=S))
+    if switched_on("memory"):
+        rest.append(_tool("memory_change", "Факт из памяти: забыть или исправить. which — её слова о нём.", ["op", "which"],
+                          op=_enum(("forget", "fix")), which=S, new_fact=S))
+        rest.append(_tool("set_zone", "Она сказала, в каком городе или часовом поясе она теперь.", []))
+    if rest:
+        out[-1] = _tool("leave_to_old", f"{', '.join(what)}, написать людям, приветствие, спасибо, болтовня.", [])
+        out[-1:-1] = rest
     return out

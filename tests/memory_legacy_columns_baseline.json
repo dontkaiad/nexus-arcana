@@ -514,6 +514,9 @@
   "category": 7,
   "scope": 1
  },
+ "nexus/agent/changes.py": {
+  "category": 4
+ },
  "nexus/handlers/finance.py": {
   "category": 6
  },
