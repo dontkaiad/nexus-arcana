@@ -41,9 +41,13 @@ Arcana's own.
 | Lists: show, tick, checkout (`/list`, buttons) | `A/lists` | yes | common shape (LISTS_ACTIONS.md) |
 | Voice, time zone, follow-up buttons, subtasks | `bot.py`, `core/*` | yes | common, already shared |
 
-**Dead code:** `A/lists` has `handle_list_buy`, `handle_list_done`, `handle_list_check`, `handle_list_inv_add`,
+**Dead code.** `A/base` still builds a reading preview (`tarot_save` / `tarot_edit` / `tarot_cancel` buttons), and no
+handler takes them: a reading is saved at once.
+
+**Unreachable:** `A/lists` has `handle_list_buy`, `handle_list_done`, `handle_list_check`, `handle_list_inv_add`,
 `handle_list_inv_search`, `handle_list_inv_update`, `handle_list_subtask`, and no message reaches them: the router has no
-list types. «Купить свечи» in Arcana does not add a purchase today.
+list types. «Купить свечи» in Arcana does not add a purchase today. The owner decided (28 December) to wait for the
+agent: no router rule is added.
 
 ## Waiting dialogs
 
@@ -54,7 +58,7 @@ list types. «Купить свечи» in Arcana does not add a purchase today.
 | «Бытовая задача?» | `pending_kv` `nexus_redirect:<slug>`, 1 day | practice or Nexus |
 | «Практика или общая?», «запланировать или сделала?», «уточнение или новое?», «себе или клиенту?», the client's name | `pending_tarot` (`*_pending`, `awaiting_ritual_client_name`) | a button or a name |
 | Ritual needs a detail | `pending_tarot` `awaiting_ritual_clarification` | text |
-| Reading: preview, edit, which client, whose it is | `pending_tarot` | a button or text |
+| Reading: which client, whose it is, a card to correct | `pending_tarot` | a button or text |
 | Payment sums and barter | `pending_tarot` `awaiting_payment_amount`, `awaiting_debt_amount`, `awaiting_barter_*` | a sum or words |
 | Step report of a ritual work | `pending_tarot` `work_report` | text or «пропустить» |
 | Work preview | `A/work_preview` | «Сохранить», or a change in words |
@@ -70,9 +74,10 @@ list types. «Купить свечи» in Arcana does not add a purchase today.
 - Types and rules decide before and after the model; Nexus gives the message to an agent with tools (ADR-0075).
 - Nothing is saved before the model: with no model a message is lost.
 - Messages are read one by one; Nexus joins messages sent in a row.
-- No «Вернуть» (only deleted rituals), no «Не туда», no learned rules.
+- «Вернуть» is on each practice action; no «Не туда», no learned rules.
 - Cannot answer a question in words over what is written; it has search by type.
-- Readings, rituals and works have a preview or a question before the write; Nexus writes and offers undo.
+- A work has a preview before the write and a ritual may ask for details; a reading is saved at once; Nexus writes and
+  offers undo.
 
 ## What Nexus can do and Arcana cannot
 
@@ -83,8 +88,8 @@ The owner wants Arcana to do all of it, plus its own (#377, 28 December).
 | Keep the raw message, «Разобрать N мыслей» | none |
 | Several messages or several things in one go | none |
 | Answer a question from what is kept (the map, `look`) | only search by type |
-| «Вернуть» on what was written; «Не туда» and rules from it | none |
-| Add purchases and inventory by words, checkout by a sum | handlers exist, unreachable |
+| «Вернуть» on what was written; «Не туда» and rules from it | «Вернуть» on practice actions; no «Не туда» |
+| Add purchases and inventory by words, checkout by a sum | the action is ready, words do not reach it |
 | Ideas and notes; a link read and placed | none (grimoire has its own notes) |
 | Tasks: create, done, cancel, edit, «в работе», repeat by words | works only; general tasks through a button |
 | «Мой день» (`/today`) | none |
@@ -94,3 +99,72 @@ The owner wants Arcana to do all of it, plus its own (#377, 28 December).
 
 Money of the household and the Atelier's photo flow belong to Nexus itself; whether Arcana «does them too» is a question
 of ADR-0083.
+
+# Ready for the agent, and not (state of `main`, 28 December)
+
+## Actions behind the door (`core/arcana_gate`)
+
+| Door | Actions | Takes back by | Spec |
+|---|---|---|---|
+| `local` (grimoire) | record, find, get | `undo(user, write)` | |
+| `works` | add, move, done, snapshot/moved | `undo(user, write)` | WORKS_ACTIONS.md |
+| `supplies` | add purchases and stock | `undo(user, first, last)` | LISTS_ACTIONS.md |
+| `clients` | find, create, change | `undo(user, write)` → (outcome, card) | CLIENTS.md |
+| `sessions` | draft, save, batch, link_work, verdict | `undo_save` → (outcome, ids), `undo_verdict` | READINGS_ACTIONS.md |
+| `rituals` | draft, save, link_work, verdict, write_off | `undo_save`, `undo_verdict`, `undo_write_off(first, last)` | RITUALS_ACTIONS.md |
+
+Each checks the owner, journals into `practice_writes` and does not write the same thing twice. The outcome words are
+`undone`, `already_undone`, `not_found`, `expired`, `changed`, `partial`. The signatures differ, so the agent needs one
+adapter «kind + reference → take back» (the role of `act._take_back` in Nexus); `partial` is new to it. `local.py` holds
+only the grimoire; the other doors are plain modules, which the move to an API (#415) has to level.
+
+## Tools of ADR-0083 and what each lacks
+
+| Tool | Action | Lacks |
+|---|---|---|
+| `write_grimoire` | ready | the tool; the choice of category and themes by code |
+| `add_work` | ready | the tool; words about time read by code, as `act.add_task` does |
+| `add_to_list` | ready | the tool; the category of a purchase |
+| `remember` | common Memory | a write that is proven without Nexus (ADR-0057) |
+| `draft_reading` | `draft`, `save` | the preview card with its button, the parsing of cards, the interpretation call: they live in `A/sessions` |
+| `draft_ritual` | `draft`, `save` | the preview card with its button; the parsing lives in `A/rituals` |
+| `draft_client` | `find`, `create` | a `draft` action and its preview |
+| `look` | none | a reader per place of the map: clients, readings, rituals, works, grimoire, stock, practice money, memory. Only the client side of a person has one (`arcana/map_piece`) |
+| `ask`, `answer` | engine | the engine in `packages/` |
+
+Not a tool, stays a button or code: money, deleting, editing a saved record, the write-off confirmation, photos.
+Card interpretation by request (`tarot_interp`) has no place in ADR-0083: proposed to stay on the old path until the
+readings are switched, then a tool that returns text and writes nothing.
+
+Also missing before any kind is switched: a table of thoughts in Arcana («saved as it came»), the window that joins
+messages, the spend ceiling in Arcana's call log, a run of `evals/arcana_cases.py` (paid, not run).
+
+## Waiting dialogs
+
+| Dialog | With the agent | Goes with the kind |
+|---|---|---|
+| «Не поняла», «запланировать или сделала?», «уточнение или новое?», «практика или общая?», «Бытовая задача?», «в гримуар» | `ask` and the kept thought | the last one |
+| Work preview | written at once with «Вернуть» | works |
+| Grimoire search; «одной записью или разбить?» | `look`; `ask` | grimoire |
+| «Себе или клиенту?», the client's name, ritual detail | `ask` before the draft | rituals |
+| Which client of a reading, whose it is | `ask` before the draft | readings |
+| Collecting a client's data | `draft_client`; photo and contact are still read by code | clients |
+| Remnant reading preview in `A/base` | delete | at once |
+
+Stay: payment sums and barter, the step report of a ritual work, a new time from a reminder, the write-off preview, the
+client photo, delete confirmation, the question whose theme a person is (`subj_yes`).
+
+## Order of switching kinds (proposed)
+
+| # | Kind | Why here |
+|---|---|---|
+| 1 | grimoire | action ready, no client's data, one button takes it back |
+| 2 | purchases and stock | ready, and words do not reach it today, so nothing can get worse |
+| 3 | works | ready; the preview goes |
+| 4 | questions about grimoire, stock, works | only reads; needs three looks |
+| 5 | facts for Memory | common with Nexus |
+| 6 | clients | needs `draft_client`; clients' data, Claude only |
+| 7 | rituals | draft, consumables |
+| 8 | readings, then questions about them | the most used, with money and a paid interpretation |
+
+While a kind is not switched, a thought that holds it goes the old way whole, as in `nexus/agent/live.py`.

@@ -1,6 +1,7 @@
 # ADR-0083: Arcana runs on the same agent engine
 
-Status: **proposed**, 28 December 2026. Nothing of it is built; the open points at the end need the owner's answer.
+Status: **proposed**, 28 December 2026. Step 1 of the order (practice actions behind the door) is in `main`; the engine
+and the agent are not built; the open points at the end need the owner's answer.
 Epic #377 (the decision: no classifiers, one engine for both bots), #415 (Arcana becomes its own module).
 Inventory of today: [ARCANA_AGENT.md](../specs/ARCANA_AGENT.md).
 
@@ -74,7 +75,8 @@ The contract of ADR-0063, as the Atelier and the cats have it.
 
 Each action is one function that checks the owner, writes, journals and can be taken back (the shape of `core/deeds`).
 Callers reach them only through `core/arcana_gate`, as the cats through `core/cats_gate`: at the move the executor behind
-the door becomes a client of the Arcana API and callers stay. The grimoire is first.
+the door becomes a client of the Arcana API and callers stay. Done for the grimoire, works, practice stock, clients,
+readings and rituals; what each still lacks for the agent is in [ARCANA_AGENT.md](../specs/ARCANA_AGENT.md).
 
 ## Cost
 
@@ -92,11 +94,11 @@ Haiku 5.5 and $1.3 on Sonnet 5.5 (estimate; not run).
 
 ## Order
 
-1. Practice actions behind the door, one a pull request: grimoire, then works, then readings, rituals, clients (after the
-   owner guards of #734, #735, #741).
+1. **Done.** Practice actions behind the door.
 2. The engine into `packages/`, Nexus moved onto it with no change of behaviour.
 3. Arcana: thoughts saved, the agent in «plan only» beside the router, compared on the scenarios.
-4. Kind by kind, as Nexus was switched. Then the router, `deterministic_intent` and the rules are removed.
+4. Kind by kind, as Nexus was switched, in the order of ARCANA_AGENT.md (grimoire first, readings last). Then the
+   router, `deterministic_intent` and the rules are removed.
 
 ## Alternatives rejected
 
