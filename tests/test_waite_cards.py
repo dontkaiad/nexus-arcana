@@ -390,15 +390,14 @@ async def test_llm_null_returns_none():
 def test_sessions_forks_waite_to_hard_parser():
     """Source-guard: handle_add_session разводит по колоде — Уэйт зовёт новый
     жёсткий парсер, авторские остаются на grounding."""
-    src = (REPO / "arcana" / "handlers" / "sessions.py").read_text(encoding="utf-8")
+    src = (REPO / "arcana" / "deeds" / "reading_parse.py").read_text(encoding="utf-8")
     i_parse = src.index("system=PARSE_SESSION_SYSTEM")
     i_fork = src.index('if _gr_deck == "rider-waite":')
     i_waite = src.index("normalize_waite_cards_in_data(data")
     i_ground = src.index("ground_cards_in_data(")
-    i_multi = src.index("_handle_multi_session(")
-    # развилка после парса и до split single/multi (покрывает оба флоу)
-    assert i_parse < i_fork < i_multi
-    assert i_fork < i_waite < i_multi
+    # развилка после парса, внутри разбора: до split single/multi (покрывает оба флоу)
+    assert i_parse < i_fork
+    assert i_fork < i_waite
     # авторская ветка (grounding) сохранена
     assert i_fork < i_ground
 

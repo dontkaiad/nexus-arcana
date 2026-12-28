@@ -1,7 +1,6 @@
 """arcana/handlers/rituals.py"""
 from __future__ import annotations
 
-import json
 import logging
 import traceback as tb
 from datetime import datetime, timezone, timedelta
@@ -13,49 +12,11 @@ from core.error_log import log_error
 from core.repos.finance_repo import _repo as _finance_repo
 from core.shared_handlers import get_user_tz
 from arcana.repos.pg_rituals_repo import PgRitualsRepo as RitualsRepo
-from arcana.repos.rituals_repo import goal_label, place_label
 from core.arcana_gate import rituals as rituals_gate
+from core.arcana_gate.rituals import PARSE_RITUAL_SYSTEM, PAYMENT_SOURCE_MAP
 
 logger = logging.getLogger("arcana.rituals")
 _repo = RitualsRepo()
-
-PAYMENT_SOURCE_MAP = {
-    "карта": "💳 Карта",
-    "наличные": "💵 Наличные",
-    "бартер": "🔄 Бартер",
-}
-
-PARSE_RITUAL_SYSTEM = (
-    "Извлеки данные ритуала. Ответь ТОЛЬКО JSON без markdown:\n"
-    '{"client_name": "имя ЗАКАЗЧИКА ритуала или null", '
-    '"subject_name": "имя человека, НА которого направлен ритуал (цель '
-    'приворота/защиты/чистки), в именительном падеже, или null — НЕ путай '
-    'с client_name (кто заказал)", '
-    '"name": "название", '
-    '"goal": "привлечение|защита|очищение|любовь|финансы|деструктив|развязка|приворот|другое или null", '
-    '"place": "дома|лес|погост|перекрёсток|церковь|водоём|поле|другое или null", '
-    '"consumables": "расходники строкой", "consumables_cost": число, '
-    '"duration_min": число, "offerings": "подношения", "offerings_cost": число, '
-    '"forces": "силы", "structure": "последовательность", '
-    '"notes": "заметки или null", '
-    '"amount": число, "paid": число, '
-    '"payment_source": "карта|наличные|бартер или null", '
-    '"needs_clarification": true|false}\n\n'
-    "Толерантно к опечаткам в типах ритуалов:\n"
-    "- 'финансковый', 'финансовое' → 'финансы'\n"
-    "- 'люберый', 'любовное' → 'любовь'\n"
-    "- 'очистка', 'чистка', 'почистить' → 'очищение'\n"
-    "- 'развязать', 'разрыв' → 'развязка'\n"
-    "- 'приворот', 'приворожить' → 'приворот'\n"
-    "- 'защитить', 'оберег' → 'защита'\n"
-    "- 'привлечь' → 'привлечение'\n"
-    "- 'порча', 'наведение' → 'деструктив'\n\n"
-    "Если ввод слишком короткий или неясный (нет описания структуры/сил/"
-    "подробностей, только тема) — установи needs_clarification=true. "
-    "name и goal попробуй извлечь даже из короткого ввода. "
-    "Иначе needs_clarification=false."
-)
-
 
 CLARIFICATION_TEXT = (
     "🤔 Расскажи подробнее, что в ритуале:\n"
@@ -90,14 +51,8 @@ async def handle_add_ritual(
             if pending and pending.get("type") == "awaiting_ritual_clarification":
                 accumulated_text = (pending.get("text") or "") + "\n" + text
 
-            raw = await ask_claude(
-                accumulated_text, system=PARSE_RITUAL_SYSTEM, max_tokens=600,
-                role="parse", temperature=0,
-            )
-            try:
-                raw = raw.strip().removeprefix("```json").removeprefix("```").removesuffix("```").strip()
-                data = json.loads(raw)
-            except Exception:
+            data = await rituals_gate.parse_ritual(accumulated_text, ask_claude=ask_claude)
+            if data is None:
                 await log_error(text, "parse_error", bot_label="🌒 Arcana", error_code="–")
                 await message.answer("⚠️ Не смог разобрать ритуал. Опиши подробнее.")
                 return False
@@ -152,14 +107,9 @@ async def handle_add_ritual(
             from core.client_resolve import resolve_self_client
             client_id = await resolve_self_client(user_id=user_id)
 
-        goal = data.get("goal") or None
-        place = data.get("place") or None
-        notes = data.get("notes") or None
-        offerings_cost = float(data.get("offerings_cost") or 0)
-        payment_source_raw = data.get("payment_source") or None
-        payment_source = PAYMENT_SOURCE_MAP.get((payment_source_raw or "").lower(), payment_source_raw) if payment_source_raw else None
-        amount = float(data.get("amount") or 0)
-        paid = float(data.get("paid") or 0)
+        got = rituals_gate.ritual_fields(data)
+        goal, place, payment_source = got["goal"], got["place"], got["payment_source"]
+        amount, paid = got["amount"], got["paid"]
 
         # Контекст из памяти здесь НЕ запрашивается: результат никуда не шёл
         # (мёртвый вызов, #187), а после #184 каждый такой вызов мог жечь до
@@ -168,24 +118,11 @@ async def handle_add_ritual(
 
         today = (at.astimezone(tz) if at else datetime.now(tz)).strftime("%Y-%m-%d")
         saved = await rituals_gate.save(
-            name=data.get("name", "Ритуал"),
             date=today,
             ritual_type="Личный" if not client_name else "Клиентский",
-            consumables=data.get("consumables") or "",
-            consumables_cost=float(data.get("consumables_cost") or 0),
-            duration_min=float(data.get("duration_min") or 0),
-            offerings=data.get("offerings") or "",
-            forces=data.get("forces") or "",
-            structure=data.get("structure") or "",
-            amount=amount,
-            paid=paid,
             client_id=client_id,
             user_id=user_id,
-            goal=goal,
-            place=place,
-            notes=notes,
-            payment_source=payment_source,
-            offerings_cost=offerings_cost if offerings_cost > 0 else None,
+            **got,
         )
         if saved.outcome == rituals_gate.ALREADY:
             await message.answer("Такой ритуал сегодня уже записан, второй раз не пишу.")
@@ -220,25 +157,7 @@ async def handle_add_ritual(
                 user_id=user_id,
             )
 
-        debt = max(0, amount - paid)
-        goal_display = goal_label(goal or "") if goal else ""
-        place_display = place_label(place or "") if place else ""
-        goal_place_parts = [x for x in (goal_display, place_display) if x]
-        goal_place = " · ".join(goal_place_parts)
-
-        lines = [
-            "🕯️ Ритуал записан!",
-            f"🔮 {data.get('name', 'Ритуал')}",
-        ]
-        if goal_place:
-            lines.append(goal_place)
-        lines.append(f"📅 {today}")
-        lines.append(f"👥 {'Клиентский · ' + client_name if client_name else 'Личный'}")
-        if amount:
-            money = f"💰 {int(amount)}₽"
-            if debt > 0:
-                money += f" · ⚠️ долг {int(debt)}₽"
-            lines.append(money)
+        lines = rituals_gate.ritual_card(got, client_name=client_name, day=today)
         if work_closed:
             lines.append("🔮 Работа заведена и закрыта" if work_created
                          else "✅ Связанная Работа закрыта")

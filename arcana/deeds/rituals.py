@@ -9,7 +9,7 @@ import logging
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Tuple
 
-from arcana.deeds import works
+from arcana.deeds import ritual_parse, works
 from arcana.repos import pg_practice_journal as journal
 from arcana.repos.pg_clients_repo import PgClientsRepo
 from arcana.repos.pg_rituals_repo import PgRitualsRepo
@@ -52,6 +52,15 @@ async def draft(user_id: str, **fields: Any) -> Draft:
     if fields.get("client_id") and await _clients.find_by_id(fields["client_id"], user_id=user_id) is None:
         return Draft(NO_CLIENT)
     return Draft(SAVED, fields)
+
+
+async def preview(user_id: str, data: dict, *, client_id: str, client_name: Optional[str] = None,
+                  day: str) -> Tuple[Draft, str]:
+    """A parsed ritual as a checked draft and the card to show before it is saved. Nothing is written."""
+    got = ritual_parse.fields(data)
+    drafted = await draft(user_id, client_id=client_id, ritual_type="Клиентский" if client_name else "Личный", **got)
+    lines = ritual_parse.card(got, client_name=client_name, day=day, head="🕯️ Ритуал")
+    return drafted, "\n".join(lines) if drafted.outcome == SAVED else ""
 
 
 async def save(*, user_id: str, **fields: Any) -> Saved:
