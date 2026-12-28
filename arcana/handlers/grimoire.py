@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from typing import List, Optional
 
 from aiogram import Router, F
@@ -64,6 +65,16 @@ def _strip_command_prefix(text: str) -> str:
     import re as _re
     return _re.sub(r"^\s*запиши\s+в\s+гримуар\s*[:\-—]?\s*", "", (text or ""),
                    flags=_re.IGNORECASE).strip()
+
+
+# «в гримуар: …», «запиши в гримуар — …»: the place is named and the words follow, so no model is needed to know what to do
+_SAID_TO_GRIMOIRE = re.compile(r"^\s*(?:(?:запиши|добавь|сохрани)\s+)?в\s+гримуар\s*[:\-—–]\s*(?=\S)", re.IGNORECASE)
+
+
+def said_to_grimoire(text: str) -> str:
+    """The words of an explicit «в гримуар: …», else an empty string."""
+    found = _SAID_TO_GRIMOIRE.match(text or "")
+    return text[found.end():].strip() if found else ""
 
 
 def _clip_title(raw: str, limit: int = _TITLE_MAX) -> str:
@@ -352,7 +363,7 @@ def _normalise_themes(raw_themes) -> list:
 
 
 async def _save_entry(message: Message, *, title: str, category: str, themes: list,
-                      text: str, source: str, user_id: str) -> bool:
+                      text: str, source: str, user_id: str, note: str = "") -> bool:
     done = await arcana_gate.gateway().grimoire_record(
         title=title, category=category, themes=themes if themes else None,
         text=text or "", source=source or "", user_id=user_id,
@@ -364,6 +375,8 @@ async def _save_entry(message: Message, *, title: str, category: str, themes: li
     reply = f"{head}: {category} <b>{_html.escape(title)}</b>"
     if themes:
         reply += f" [{' · '.join(themes)}]"
+    if note:
+        reply += f"\n<i>{note}</i>"
     back = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(
         text="↩️ Вернуть", callback_data=f"grim_undo:{done.write_id}")]]) if done.write_id else None
     await message.answer(reply, parse_mode="HTML", reply_markup=back)
@@ -384,6 +397,18 @@ async def cb_grimoire_undo(query: CallbackQuery, user_id: str = "") -> None:
             await query.message.edit_text(_UNDO_WORDS["undone"])
         except Exception:
             pass
+
+
+async def write_without_model(message: Message, words: str, user_id: str) -> None:
+    """The model is down and the place was named (ADR-0083, answer 3): the words are written as they are, category and
+    themes are picked by code, «Вернуть» takes it back. Nothing is asked: a text of many sections is one entry."""
+    data = _heuristic_grimoire_parse(words)
+    if not await _save_entry(
+        message, title=_clip_title(data["title"]), category=GRIMOIRE_CATEGORIES[data["category"]],
+        themes=_normalise_themes(data["themes"]), text=words, source="", user_id=user_id,
+        note="ИИ недоступен: категорию и темы подобрала по словам.",
+    ):
+        await message.answer("Не удалось записать в гримуар.")
 
 
 async def handle_grimoire_add(message: Message, text: str, user_id: str = "") -> None:
@@ -446,8 +471,12 @@ async def handle_grimoire_add(message: Message, text: str, user_id: str = "") ->
                                  text=body, source=source or "", user_id=user_id):
             await message.answer("Не удалось записать в гримуар.")
     except LLMUnavailable:
-        # Сбой API: не пишем запись из эвристического fallback и не логируем как «ошибку бота».
-        await message.answer(llm_health.UNAVAILABLE_REPLY)
+        # The model is down: only words said to the grimoire outright are written; a guess of the router is not.
+        words = said_to_grimoire(text)
+        if words:
+            await write_without_model(message, words, user_id)
+        else:
+            await message.answer(llm_health.UNAVAILABLE_REPLY)
         llm_health.mark_notified()
     except Exception as e:
         logger.exception("handle_grimoire_add: %s", e)
