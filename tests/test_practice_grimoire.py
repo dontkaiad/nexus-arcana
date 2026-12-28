@@ -104,3 +104,9 @@ async def test_the_button_under_the_reply_takes_it_back():
     await bot.cb_grimoire_undo(query, user_id=OWNER)
     assert await arcana_gate.gateway().grimoire_find(OWNER) == []
     query.message.edit_text.assert_awaited_once_with("↩️ Убрала из гримуара")
+
+
+@pytest.mark.parametrize("other", [{"source": "книга"}, {"themes": ["💰 Финансы"]}])
+async def test_the_same_words_with_something_else_are_a_new_entry(other):
+    first, second = await record(), await record(**other)
+    assert second.outcome == "recorded" and second.entry_id != first.entry_id

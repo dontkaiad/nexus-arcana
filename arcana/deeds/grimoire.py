@@ -25,7 +25,7 @@ class Recorded:
 
 async def record(*, user_id: str, title: str, category: str, themes: Optional[List[str]] = None, text: str = "",
                  source: str = "") -> Recorded:
-    """An entry with the same title and text of the same owner is not written twice."""
+    """The same entry of the same owner (title, text, category, themes, source) is not written twice."""
     if not user_id:
         return Recorded(NO_OWNER)
     title = (title or "").strip()

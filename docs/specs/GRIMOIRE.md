@@ -57,7 +57,7 @@ non-exhaustive:
 `PgGrimoireRepo` (`arcana/repos/pg_grimoire_repo.py`):
 
 - **record** — the one write (`arcana/deeds/grimoire.record`, through `core/arcana_gate`; ADR-0083): needs an owner,
-  does not write the same title and text twice, and journals the row in `practice_writes` in the same transaction.
+  does not write the same entry twice (title, text, category, themes, source), and journals the row in `practice_writes` in the same transaction.
 - **undo** — «↩️ Вернуть» under the bot's reply removes the entry it has just written: the owner only, within 7 days,
   not an entry changed since (`practice_writes`).
 - **find** and **get** — the reads of the bot and the Mini App, through the same door (`arcana/deeds/grimoire`).
