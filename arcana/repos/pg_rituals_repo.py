@@ -390,7 +390,7 @@ class PgRitualsRepo:
     # ── actions of the practice (ADR-0083) ───────────────────────────────────
 
     _SAME = ("client_id", "occurred_at", "title", "consumables", "offerings", "forces", "structure", "notes",
-             "purpose_id", "place_id")
+             "purpose_id", "place_id", "price", "paid", "payment_src_id", "offerings_sum")
 
     def _record_sync(self, args) -> Optional[tuple]:
         user_id = require_owner(args["user_id"])
@@ -446,13 +446,13 @@ class PgRitualsRepo:
         free = rituals.c.consumables_written_off
         stmt = rituals.update().where(rituals.c.id == int(ritual_id), rituals.c.user_id == require_owner(user_id))
         if claim:
-            stmt = stmt.where(free.is_(None))
+            stmt = stmt.where(free.is_(None), rituals.c.archived.isnot(True))
         with get_engine().begin() as conn:
             return conn.execute(stmt.values(consumables_written_off=datetime.now(timezone.utc) if claim else None)
                                 ).rowcount > 0
 
     async def claim_writeoff(self, ritual_id: str, user_id: str) -> bool:
-        """True: consumables of this ritual were not written off before, and are marked so now."""
+        """True: the ritual is there, its consumables were not written off before, and are marked so now."""
         return await asyncio.to_thread(self._claim_writeoff_sync, ritual_id, user_id, True)
 
     async def unclaim_writeoff(self, ritual_id: str, user_id: str) -> None:

@@ -229,7 +229,7 @@ async def cb_apply(cb: CallbackQuery, user_id: str = "") -> None:
                                         pending.get("ritual_id") or "")
     if done.outcome != rituals_gate.SAVED:
         _drop(uid)
-        await cb.answer("Расходники этого ритуала уже списаны.", show_alert=True)
+        await cb.answer("Уже списано, или ритуал убран.", show_alert=True)
         return
     notes = done.notes
     _drop(uid)

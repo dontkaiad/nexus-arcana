@@ -40,7 +40,7 @@ class Saved:
 
 @dataclass
 class WrittenOff:
-    outcome: str                                    # SAVED · ALREADY · NO_OWNER
+    outcome: str                                    # SAVED · ALREADY (or the ritual is gone) · NO_OWNER
     notes: List[str] = field(default_factory=list)
     writes: Tuple[int, ...] = ()                    # journal ids
 
@@ -98,6 +98,16 @@ async def write_off(user_id: str, rows: List[dict], ritual_id: str = "") -> Writ
     found = [r for r in rows if r["found"]]
     if ritual_id and found and not await _repo.claim_writeoff(ritual_id, user_id):
         return WrittenOff(ALREADY)
+    try:
+        notes, writes = await _take_from_stock(user_id, rows, ritual_id)
+    except Exception:
+        if ritual_id and found:
+            await _repo.unclaim_writeoff(ritual_id, user_id)        # the quantities are absolute: press again
+        raise
+    return WrittenOff(SAVED, notes, tuple(writes))
+
+
+async def _take_from_stock(user_id: str, rows: List[dict], ritual_id: str) -> Tuple[List[str], List[int]]:
     notes, writes = [], []
     for r in rows:
         if not r["found"]:
@@ -119,7 +129,7 @@ async def write_off(user_id: str, rows: List[dict], ritual_id: str = "") -> Writ
         needed = f"{float(r['needed'] or 0):g}"
         notes.append(f"{r['name']}: закончился" if res.get("archived")
                      else f"{r['name']}: −{needed}{r.get('unit') or ''} (осталось {left:g})")
-    return WrittenOff(SAVED, notes, tuple(writes))
+    return notes, writes
 
 
 async def undo_save(user_id: str, write_id: int) -> str:
@@ -144,11 +154,11 @@ async def undo_write_off(user_id: str, first: int, last: int) -> str:
         outcomes.append(outcome)
         if outcome == journal.UNDONE:
             ritual_id = after.get("ritual") or ritual_id
-    if ritual_id:
+    if ritual_id and journal.CHANGED not in outcomes:     # something stays written off: not to be taken twice
         await _repo.unclaim_writeoff(ritual_id, user_id)
     if journal.UNDONE in outcomes and journal.CHANGED in outcomes:
         return "partial"
-    for wanted in (journal.UNDONE, journal.ALREADY_UNDONE, journal.CHANGED, journal.EXPIRED):
+    for wanted in (journal.UNDONE, journal.CHANGED, journal.ALREADY_UNDONE, journal.EXPIRED):
         if wanted in outcomes:
             return wanted
     return journal.NOT_FOUND

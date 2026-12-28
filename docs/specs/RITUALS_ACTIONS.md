@@ -5,7 +5,7 @@
 | Action | Rule |
 |---|---|
 | `draft` | checks owner and client, writes nothing; the caller saves after a confirmation |
-| `save` | once per owner, client, day and content |
+| `save` | once per owner, client, day, content and money |
 | `link_work` | closes the client's open work, or makes a done one |
 | `verdict` | «сбылось / не сбылось» |
 | `write_off` | takes confirmed consumables out of the stock, once per ritual |

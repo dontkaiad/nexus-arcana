@@ -74,3 +74,30 @@ async def test_a_write_off_happens_once_and_is_put_back():
     assert await rituals.undo_write_off(_user(), *ids) == "not_found"
     assert await rituals.undo_write_off(user, *ids) == "undone" and float(_value(quantity, user)) == 3
     assert await rituals.undo_save(user, saved.write_id) == "undone"
+
+
+async def test_a_removed_ritual_takes_nothing_from_the_stock():
+    user = _user()
+    await PgArcanaInventoryRepo().add_item(name="Свеча белая", quantity=3, user_id=user)
+    saved = await rituals.save(user_id=user, **RITUAL)
+    assert await rituals.undo_save(user, saved.write_id) == "undone"
+    rows = [{"found": True, "inventory_name": "Свеча белая", "name": "свеча", "needed": 1, "after": 2, "unit": "шт"}]
+    assert (await rituals.write_off(user, rows, saved.ritual.id)).outcome == rituals.ALREADY
+    assert float(_value("SELECT quantity FROM arcana_inventory WHERE user_id = :u", user)) == 3
+
+
+async def test_a_failed_write_off_can_be_pressed_again():
+    user = _user()
+    saved = await rituals.save(user_id=user, **RITUAL)
+    rows = [{"found": True, "inventory_name": "Свеча", "name": "свеча", "needed": 1, "after": 2, "unit": "шт"}]
+    with patch("arcana.deeds.rituals.inventory_update", AsyncMock(side_effect=RuntimeError("db"))):
+        with pytest.raises(RuntimeError):
+            await rituals.write_off(user, rows, saved.ritual.id)
+    with patch("arcana.deeds.rituals.inventory_update", AsyncMock(return_value={})):
+        assert (await rituals.write_off(user, rows, saved.ritual.id)).outcome == rituals.SAVED
+
+
+async def test_a_sum_added_on_resend_is_not_dropped():
+    user = _user()
+    await rituals.save(user_id=user, **RITUAL)
+    assert (await rituals.save(user_id=user, amount=500, **RITUAL)).outcome == rituals.SAVED
