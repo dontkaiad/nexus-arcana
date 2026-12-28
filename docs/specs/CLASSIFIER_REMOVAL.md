@@ -8,7 +8,7 @@ A list, no code removed. Read from `main` on 28 December 2026. Nexus only: Arcan
 |---|---|
 | **yes** | an agent kind does it |
 | **part** | a kind does some of it; what is missing is named |
-| **no** | nothing replaces it; numbered `G…`, a decision for the owner |
+| **no** | nothing replaces it; numbered `G…`, a decision for the owner ([proposal](CLASSIFIER_GAPS.md)) |
 | **stays** | not classification: another part of the bot needs it |
 
 «Yes» and «part» are read from the code of the agent. How the model behaves on a phrase was not measured: no paid runs.
