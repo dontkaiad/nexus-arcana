@@ -907,7 +907,7 @@ ARCANA_KEYWORDS_RE = re.compile("|".join(map(re.escape, ARCANA_KEYWORDS)), re.I)
 def plain_money(text: str) -> bool:
     """An expense or an income with its sum: no debt, limit, goal, cushion or budget in it, and no word about practice."""
     t = text or ""
-    if _NOT_PLAIN_MONEY.search(t) or ARCANA_KEYWORDS_RE.search(t):
+    if _NOT_PLAIN_MONEY.search(t) or ARCANA_KEYWORDS_RE.search(t) or _is_practice_income(t, ""):
         return False
     if any(r.search(t) for r in (_THEY_OWE_CMD_RE, _DEBT_CMD_RE, _GOAL_CMD_RE, _LIMIT_OVERRIDE_RE, _ONE_TIME_EXPENSE_RE,
                                  _BUDGET_RE, _LIST_DONE_RE, _LIST_SUM_RE, *_CHANGE_CMDS)) or _starts_with_change(t):

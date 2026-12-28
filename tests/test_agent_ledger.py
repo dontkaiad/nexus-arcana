@@ -73,3 +73,10 @@ def test_switched_off_debts_stay_with_the_old_way(monkeypatch):
     assert live.old_by_code("отдала долг Вымыславу 500")
     monkeypatch.setenv("AGENT_KINDS", ",".join(live.KINDS))
     assert not live.old_by_code("отдала долг Вымыславу 500") and live.old_by_code("лимит на кафе 5000")
+
+
+async def test_a_debt_beside_an_expense_is_said_and_not_dropped(world, monkeypatch):
+    Model(monkeypatch, [use("money", type="expense", what="такси", category="🚕 Транспорт"),
+                        use("ledger", "t2", action="debt_new", name="Вымыслав")])
+    await world.say("такси 300 и долг Вымыславу 900")
+    assert "пришли отдельно: Вымыслав" in world.texts()[-1] and _rows() == []
