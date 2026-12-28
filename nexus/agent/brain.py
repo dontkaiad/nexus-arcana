@@ -107,10 +107,13 @@ def reads_as_task(text: str, tz_offset: int, now: datetime) -> bool:
         return has_infinitive(asked)
     # «не надо звонить завтра» has a term and an infinitive and is still nothing to do;
     # «Тучка любит вставать в 9» tells how things are
-    if asked != text or has_present_form(text) or not (has_infinitive(text) or has_imperative(text)):
+    if asked != text or has_present_form(text):
         return False
     when = parse_when(text, tz_offset, now)
-    return bool(when["time"] or when["date"] or _DUE.search(text))
+    # a day together with a time is an appointment, verb or no verb; a time alone («код 14:20») is not
+    if when["date"] and when["time"]:
+        return True
+    return bool((has_infinitive(text) or has_imperative(text)) and (when["time"] or when["date"] or _DUE.search(text)))
 
 
 def as_tasks(actions: List[dict], thought: Any, tz_offset: int, now: datetime) -> List[dict]:
