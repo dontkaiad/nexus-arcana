@@ -723,9 +723,9 @@ class Scenario:
             from core.repos.pg_tasks_repo import PgTasksRepo
             repo = PgTasksRepo()
             if op == "done":
-                await repo.set_status(item.id, "Done", (await repo.retrieve_page(item.id)).user_id)
+                await repo.set_status(item.id, "Done", (await repo.retrieve_for_job(item.id)).user_id)
             elif op == "archive":
-                await repo.set_archived(item.id, (await repo.retrieve_page(item.id)).user_id)
+                await repo.set_archived(item.id, (await repo.retrieve_for_job(item.id)).user_id)
             elif op == "clear":
                 await repo.set_props(item.id, {"Дедлайн": {"date": None}, "Напоминание": {"date": None}})
             else:
