@@ -557,9 +557,12 @@ async def _apply_client(page_id: str, updates: Dict[str, Any], user_id: str) -> 
 
     if kw:
         try:
-            await repo.update_profile(int(page_id), user_id=user_id, **kw)
+            saved = await repo.update_profile(int(page_id), user_id=user_id, **kw)
         except (ValueError, TypeError):
-            pass
+            saved = False
+        if not saved:
+            from arcana.repos.clients_repo import NOT_SAVED
+            return {_REJECTED: [NOT_SAVED]}
     return applied
 
 

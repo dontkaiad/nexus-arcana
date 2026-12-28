@@ -194,7 +194,8 @@ class PgClientsRepo:
         object_photos: Optional[str] = None,
         type_code: Optional[str] = None,
         name: Optional[str] = None,
-    ) -> None:
+    ) -> bool:
+        """False: nothing landed — no such card of this owner."""
         vals = {}
         if name is not None:
             vals["name"] = name
@@ -215,14 +216,16 @@ class PgClientsRepo:
         if object_photos is not None:
             vals["object_photos"] = object_photos
         if not vals and type_code is None:
-            return
+            return True
         with get_engine().begin() as conn:
             if type_code is not None:
                 type_id = _resolve_lookup(conn, client_type, type_code)
                 if type_id is not None:
                     vals["type_id"] = type_id
-            if vals:
-                conn.execute(clients.update().where(clients.c.id == pg_id, clients.c.user_id == require_owner(user_id)).values(**vals))
+            if not vals:
+                return False
+            done = conn.execute(clients.update().where(clients.c.id == pg_id, clients.c.user_id == require_owner(user_id)).values(**vals))
+        return done.rowcount > 0
 
     def _get_object_photos_sync(self, pg_id: int, user_id: str) -> str:
         with get_engine().connect() as conn:
@@ -273,8 +276,8 @@ class PgClientsRepo:
         object_photos: Optional[str] = None,
         type_code: Optional[str] = None,
         name: Optional[str] = None,
-    ) -> None:
-        await asyncio.to_thread(
+    ) -> bool:
+        return await asyncio.to_thread(
             self._update_profile_sync, pg_id, user_id=user_id,
             contact=contact, request=request, notes=notes, birthday=birthday,
             photo_url=photo_url, object_photos=object_photos, type_code=type_code,

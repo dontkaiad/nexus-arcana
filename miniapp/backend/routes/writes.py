@@ -1147,10 +1147,8 @@ async def upload_client_object_photo(
     from core.client_object_photos import append as _append
     existing = c.object_photos or ""
     new_raw, items = _append(existing, url, note or "")
-    try:
-        await _clients_repo.update_object_photos(client_id, new_raw, user_id=user_id)
-    except Exception as e:
-        logger.warning("Failed to append object photo: %s", e)
+    if not await _clients_repo.update_object_photos(client_id, new_raw, user_id=user_id):
+        raise HTTPException(status_code=404, detail="not saved")
     return {"ok": True, "url": url, "note": (note or "").strip(), "photos": items}
 
 
@@ -1176,7 +1174,8 @@ async def edit_client_object_photo_note(
         new_raw, items = _edit(existing, index, body.note or "")
     except IndexError:
         raise HTTPException(status_code=404, detail="object photo index out of range")
-    await _clients_repo.update_object_photos(client_id, new_raw, user_id=user_id)
+    if not await _clients_repo.update_object_photos(client_id, new_raw, user_id=user_id):
+        raise HTTPException(status_code=404, detail="not saved")
     return {"ok": True, "photos": items}
 
 
@@ -1197,7 +1196,8 @@ async def delete_client_object_photo(
         new_raw, items = _delete(existing, index)
     except IndexError:
         raise HTTPException(status_code=404, detail="object photo index out of range")
-    await _clients_repo.update_object_photos(client_id, new_raw, user_id=user_id)
+    if not await _clients_repo.update_object_photos(client_id, new_raw, user_id=user_id):
+        raise HTTPException(status_code=404, detail="not saved")
     return {"ok": True, "photos": items}
 
 
@@ -1608,8 +1608,9 @@ async def arcana_client_create(
     if not pg_id_str:
         raise HTTPException(status_code=500, detail="failed to create client")
     if body.notes or body.birthday:
+        saved = False
         try:
-            await _clients_repo.update_profile(
+            saved = await _clients_repo.update_profile(
                 pg_id_str,
                 user_id=user_id,
                 notes=body.notes,
@@ -1617,6 +1618,8 @@ async def arcana_client_create(
             )
         except Exception as e:
             logger.warning("client_create extra fields write failed: %s", e)
+        if not saved:
+            raise HTTPException(status_code=500, detail="client created, notes and birthday not saved")
     return {"ok": True, "id": pg_id_str}
 
 
@@ -1665,7 +1668,7 @@ async def arcana_client_edit(
         if await asyncio.to_thread(pg_client_links.set_linked_birthday, user_id, client_id, birthday_own):
             birthday_own = None
     try:
-        await _clients_repo.update_profile(
+        saved = await _clients_repo.update_profile(
             client_id,
             user_id=user_id,
             notes=body.notes,
@@ -1677,6 +1680,8 @@ async def arcana_client_edit(
     except Exception as e:
         logger.error("arcana_client_edit failed: %s", e)
         raise HTTPException(status_code=500, detail="failed to update client")
+    if not saved:
+        raise HTTPException(status_code=404, detail="not saved")
     return {"ok": True}
 
 

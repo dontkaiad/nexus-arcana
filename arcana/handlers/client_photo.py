@@ -26,6 +26,7 @@ from arcana.pending_client_photo import (
 )
 
 from core.utils import message_as_actor
+from arcana.repos.clients_repo import NOT_SAVED
 logger = logging.getLogger("arcana.client_photo")
 
 router = Router()
@@ -161,12 +162,16 @@ async def _attach_photo(
             await drop_pending(uid)
             return
         # Write to PG
+        saved = False
         try:
             pg_id = int(client_id)
-            await (await _pg_clients()).update_profile(pg_id, user_id=user_id, photo_url=url)
+            saved = await (await _pg_clients()).update_profile(pg_id, user_id=user_id, photo_url=url)
         except Exception as e:
             logger.warning("client photo PG write failed: %s", e)
         await drop_pending(uid)
+        if not saved:
+            await message.answer(NOT_SAVED)
+            return
         await _react(message, REACTION_DONE)
         await message.answer(
             f"✨ Фото добавлено к <b>{pending.get('client_name') or 'клиенту'}</b>.",
@@ -209,7 +214,9 @@ async def attach_photo_to_client_objects(
         pg_id = int(client_id)
         existing = await repo.get_object_photos(pg_id, user_id=user_id)
         new_raw, _items = _append(existing, url, note)
-        await repo.update_profile(pg_id, user_id=user_id, object_photos=new_raw)
+        if not await repo.update_profile(pg_id, user_id=user_id, object_photos=new_raw):
+            await message.answer(NOT_SAVED)   # said even when silent: silence would read as done
+            return False
         await _react(message, REACTION_DONE)
         return True
     except Exception as e:
@@ -292,7 +299,9 @@ async def attach_photo_to_client(
                 await message.answer("Cloudinary не настроен — фото не прикреплено.")
             return False
         pg_id = int(client_id)
-        await (await _pg_clients()).update_profile(pg_id, user_id=user_id, photo_url=url)
+        if not await (await _pg_clients()).update_profile(pg_id, user_id=user_id, photo_url=url):
+            await message.answer(NOT_SAVED)
+            return False
         await _react(message, REACTION_DONE)
         return True
     except Exception as e:

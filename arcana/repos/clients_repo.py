@@ -58,6 +58,10 @@ class DebtItem:
     debt: float
 
 
+# said instead of «готово» when a write found no card
+NOT_SAVED = "⚠️ Не записалось: карточка клиента не найдена."
+
+
 class ClientsRepo:
     async def find(
         self, name: str, user_id: str = ""
@@ -123,12 +127,12 @@ class ClientsRepo:
         notes: Optional[str] = None,
         birthday: Optional[str] = None,
         type_code: Optional[str] = None,
-    ) -> None:
+    ) -> bool:
         try:
             pg_id = int(client_id)
         except (ValueError, TypeError):
-            return
-        await _pg_clients().update_profile(
+            return False
+        return await _pg_clients().update_profile(
             pg_id,
             user_id=user_id,
             contact=contact,
@@ -155,19 +159,19 @@ class ClientsRepo:
             return ""
         return await _pg_clients().get_object_photos(pg_id, user_id=user_id)
 
-    async def update_object_photos(self, client_id: str, raw: str, *, user_id: str) -> None:
+    async def update_object_photos(self, client_id: str, raw: str, *, user_id: str) -> bool:
         try:
             pg_id = int(client_id)
         except (ValueError, TypeError):
-            return
-        await _pg_clients().update_profile(pg_id, user_id=user_id, object_photos=raw)
+            return False
+        return await _pg_clients().update_profile(pg_id, user_id=user_id, object_photos=raw)
 
-    async def update_photo_url(self, client_id: str, url: str, *, user_id: str) -> None:
+    async def update_photo_url(self, client_id: str, url: str, *, user_id: str) -> bool:
         try:
             pg_id = int(client_id)
         except (ValueError, TypeError):
-            return
-        await _pg_clients().update_profile(pg_id, user_id=user_id, photo_url=url)
+            return False
+        return await _pg_clients().update_profile(pg_id, user_id=user_id, photo_url=url)
 
     async def all_debts(
         self, user_id: str = ""

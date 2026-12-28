@@ -11,7 +11,7 @@ from aiogram.types import Message, CallbackQuery, InlineKeyboardMarkup, InlineKe
 
 from core.client_resolve import is_valid_client_name
 from core.claude_client import ask_claude, ask_claude_vision
-from arcana.repos.clients_repo import ClientsRepo, CLIENT_TYPE_PAID, CLIENT_TYPE_FREE
+from arcana.repos.clients_repo import ClientsRepo, CLIENT_TYPE_PAID, CLIENT_TYPE_FREE, NOT_SAVED
 
 logger = logging.getLogger("arcana.clients")
 _repo = ClientsRepo()
@@ -114,10 +114,10 @@ def _parse_json_safe(raw: str) -> dict:
         return {}
 
 
-async def _update_notion(page_id: str, pending: dict) -> None:
+async def _update_notion(page_id: str, pending: dict) -> bool:
     """Записать все накопленные поля в Notion page."""
     contact_str = _format_contacts(pending.get("contacts") or [])
-    await _repo.update_profile(
+    return await _repo.update_profile(
         page_id,
         user_id=pending.get("user_id") or "",
         contact=contact_str if contact_str and contact_str != "—" else None,
@@ -364,8 +364,9 @@ async def _handle_collecting(
 
     fresh = await get_pending_client(uid) or {**pending, **updates}
 
-    if page_id:
-        await _update_notion(page_id, fresh)
+    if page_id and not await _update_notion(page_id, fresh):
+        await message.answer(NOT_SAVED)
+        return
 
     await message.answer(
         f"👥 Клиент обновлён!\n🔮 <b>{fresh.get('name')}</b>\n\n{_card(fresh)}\n\n"
@@ -414,8 +415,9 @@ async def handle_client_photo_input(message: Message, image_b64: str, pending: d
 
     fresh = await get_pending_client(uid) or {**pending, **updates}
 
-    if page_id:
-        await _update_notion(page_id, fresh)
+    if page_id and not await _update_notion(page_id, fresh):
+        await message.answer(NOT_SAVED)
+        return
 
     await message.answer(
         f"📸 Контакт добавлен\n\n{_card(fresh)}\n\n"
@@ -565,11 +567,14 @@ async def cb_done(callback: CallbackQuery, user_id: str = "") -> None:
     uid = int(callback.data.split(":", 1)[1])
     if uid != callback.from_user.id:
         return
-    await callback.answer("Сохранено")
-
     from arcana.pending_clients import get_pending_client, delete_pending_client
     pending = await get_pending_client(uid) or {}
     await delete_pending_client(uid)
+    if pending.get("page_id") and not await _repo.find_by_id(pending["page_id"], user_id=pending.get("user_id") or user_id):
+        await callback.answer("Не записалось")
+        await callback.message.edit_text(NOT_SAVED)
+        return
+    await callback.answer("Сохранено")
 
     await callback.message.edit_text(
         f"✅ <b>{pending.get('name') or 'Клиент'}</b> сохранён\n\n{_card(pending)}",
@@ -592,8 +597,10 @@ async def cb_bday_yes(callback: CallbackQuery, user_id: str = "") -> None:
         return
     await update_pending_client(uid, {"birthday": new_bday, "birthday_new": None})
     fresh = await get_pending_client(uid) or {}
-    if fresh.get("page_id"):
-        await _update_notion(fresh["page_id"], fresh)
+    if fresh.get("page_id") and not await _update_notion(fresh["page_id"], fresh):
+        await callback.answer("Не записалось")
+        await callback.message.edit_text(NOT_SAVED)
+        return
     await callback.answer("Обновлено")
     await callback.message.edit_text(f"📅 Дата рождения обновлена: <b>{new_bday}</b>", parse_mode="HTML")
 
