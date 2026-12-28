@@ -11,10 +11,11 @@ import re
 from aiogram import Router
 from aiogram.types import Message, CallbackQuery, InlineKeyboardMarkup, InlineKeyboardButton
 
+from arcana.handlers import practice_undo
+from core.arcana_gate import works as works_gate
 from core.list_view import build_list_text_and_buttons as _build_list_text_and_buttons
 from core.categories import label as category_label
 from core import deeds
-from core.deeds import works as work_actions
 from core.claude_client import ask_claude
 from core.repos.lists_repo import (
     _repo,
@@ -1132,8 +1133,9 @@ async def on_complete_work(query: CallbackQuery, user_id: str = "") -> None:
     """Завершить работу после автозавершения всех подзадач."""
     work_id = query.data.replace("list_complete_work_", "")
     from core.user_manager import get_user_id
-    res = await work_actions.done(work_id, user_id=user_id or (await get_user_id(query.from_user.id)) or "",
-                                  tg_id=query.from_user.id, chat_id=query.message.chat.id)
+    res, write_id = await works_gate.done(user_id or (await get_user_id(query.from_user.id)) or "", work_id,
+                                          tg_id=query.from_user.id, chat_id=query.message.chat.id)
+    back = practice_undo.keyboard("work_undo", write_id)
     if not res.ok and res.outcome != deeds.ALREADY:
         await query.answer("⚠️ Не удалось обновить.", show_alert=True)
         return
@@ -1144,10 +1146,10 @@ async def on_complete_work(query: CallbackQuery, user_id: str = "") -> None:
     if res.recurring:
         await query.answer("✅ Отмечено!")
         tail = f" Следующий раз: {res.next_date}" if res.next_date else ""
-        await query.message.reply(f"🔄 Повторяющаяся работа отмечена.{tail}")
+        await query.message.reply(f"🔄 Повторяющаяся работа отмечена.{tail}", reply_markup=back)
         return
     await query.answer("✅ Работа завершена!")
-    await query.message.reply("✅ Работа отмечена как выполненная!")
+    await query.message.reply("✅ Работа отмечена как выполненная!", reply_markup=back)
 
 
 @router.callback_query(lambda c: c.data == "list_keep_work")
