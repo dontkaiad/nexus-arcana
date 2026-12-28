@@ -87,8 +87,8 @@ An estimate, not a measurement; prices of `core/models.PRICES`, the per-thought 
 | 40 | about $1.5 |
 
 Interpreting cards and reading photos cost as today and are not in this. The real numbers of the month are in
-`llm_call_log` and are read before the switch. Scenarios: `evals/arcana_cases.py`; one run of them is about $0.05 on
-Haiku 5.5 and $1 on Sonnet (estimate; not run).
+`llm_call_log` and are read before the switch. Scenarios: `evals/arcana_cases.py`; one run of them (54) is about $0.06 on
+Haiku 5.5 and $1.3 on Sonnet 5.5 (estimate; not run).
 
 ## Order
 
