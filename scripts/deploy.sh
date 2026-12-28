@@ -5,8 +5,10 @@ exec 9>"${DEPLOY_LOCK:-$HOME/.deploy.lock}"
 if ! flock -w 900 9; then echo "deploy aborted: another deploy holds the lock for 15 minutes" >&2; exit 1; fi
 cd /home/kai/nexus-arcana
 git pull origin main
-GIT_SHA=$(git rev-parse --short HEAD)
-GIT_SUBJECT=$(git log -1 --format=%s)
+# Nexus and Arcana are stamped with the last commit outside zarya/ (their image has none of it): a commit that only
+# touches Zarya leaves the image, and so the two containers, as they are (heylark-infra#1).
+GIT_SHA=$(git log -1 --format=%h -- . ':(exclude)zarya')
+GIT_SUBJECT=$(git log -1 --format=%s -- . ':(exclude)zarya')
 
 # #222/#23: docker compose build ВСЕГДА заворачивает вывод в attestation
 # manifest + manifest list, даже с build.provenance/sbom:false в

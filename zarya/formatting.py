@@ -9,9 +9,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta, timezone
 from typing import List, Optional
 
-MSK = timezone(timedelta(hours=3))
-
-_DOW = ["пн", "вт", "ср", "чт", "пт", "сб", "вс"]
+from core.slot_label import DOW as _DOW, MSK, slot_label  # noqa: F401 — Zarya's own callers import it from here
 # предложный/винительный падеж — «в понедельник», «во вторник», «в среду»...
 _DOW_PHRASE = [
     "в понедельник", "во вторник", "в среду", "в четверг",
@@ -112,12 +110,6 @@ _DAY_NOM = ["свободен понедельник", "свободен вто�
 
 def free_day_phrase(d: date) -> str:
     return _DAY_NOM[d.weekday()]
-
-
-def slot_label(start: datetime, *, hours: float = 1.0) -> str:
-    s = start.astimezone(MSK)
-    e = s + timedelta(hours=hours)
-    return f"{_DOW[s.weekday()]} {s.day:02d}.{s.month:02d} {s:%H:%M}–{e:%H:%M}"
 
 
 def day_header(d: datetime) -> str:

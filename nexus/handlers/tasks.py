@@ -669,7 +669,7 @@ async def _spend_note(note: str, user_id: str, tg_id: int, amount: float = 0):
 
 async def _meeting_moved(booking, old_start, new_start) -> str:
     """Порт core/deeds: сообщить другу о переносе встречи; строка-предупреждение, если не вышло."""
-    from zarya.formatting import slot_label
+    from core.slot_label import slot_label
     hours = booking.hours or (booking.end_at - booking.start_at).total_seconds() / 3600
     text = f"⭐ Кай перенесла встречу: {slot_label(old_start, hours=hours)} → {slot_label(new_start, hours=hours)}"
     if (booking.note or "").strip():

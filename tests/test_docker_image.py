@@ -14,7 +14,7 @@ REPO = Path(__file__).resolve().parent.parent
 RUNTIME = (REPO / "Dockerfile").read_text(encoding="utf-8").split("AS frontend", 1)[1].split("FROM python", 1)[1]
 SOURCES = [src for line in RUNTIME.splitlines() if line.startswith("COPY ") and "--from=" not in line
            for src in line.split()[1:-1]]
-NOT_IN_IMAGE = {"tests", "docs"}      # never imported by a bot
+NOT_IN_IMAGE = {"tests", "docs", "zarya"}      # never imported by Nexus or Arcana (zarya has its own image)
 
 
 def _copied(path: Path) -> bool:
@@ -48,3 +48,14 @@ def test_the_packages_of_this_repo_are_there_before_pip(name):
     assert "\n./packages/" in (REPO / "requirements.txt").read_text(encoding="utf-8")
     assert re.search(r"^COPY packages/? ./packages/?$", body, re.M)
     assert body.index("COPY packages") < body.index("pip install")
+
+
+def test_a_commit_in_zarya_leaves_the_image_of_nexus_and_arcana():
+    """No code of theirs imports Zarya, the image does not copy it, and the stamp of the image skips its commits."""
+    files = subprocess.run(["git", "ls-files", "*.py"], cwd=REPO, capture_output=True, text=True, check=True).stdout.split()
+    importing = re.compile(r"^\s*(?:from|import)\s+zarya\b", re.M)
+    assert [f for f in files if _copied(REPO / f) and importing.search((REPO / f).read_text(encoding="utf-8"))] == []
+    assert not any(s.startswith("zarya") for s in SOURCES)
+    script = (REPO / "scripts" / "deploy.sh").read_text(encoding="utf-8")
+    assert "GIT_SHA=$(git log -1 --format=%h -- . ':(exclude)zarya')" in script
+    assert "GIT_SUBJECT=$(git log -1 --format=%s -- . ':(exclude)zarya')" in script
