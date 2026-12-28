@@ -14,6 +14,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.sql import func
 
 from core.owner import require_owner
+from core.repos import row_snapshot
 from core.repos.budget_tables import budget_line_kinds, budget_lines, budget_windfall
 
 
@@ -99,3 +100,12 @@ async def windfall_get(user_id: str, period: str) -> float:
 
 async def windfall_set(user_id: str, period: str, amount: float) -> None:
     await asyncio.to_thread(_windfall_set_sync, user_id, period, amount)
+
+
+async def state(user_id: str) -> dict:
+    """The owner's plan lines as they are, for «Вернуть»."""
+    return await asyncio.to_thread(row_snapshot.owned, _get_engine(), budget_lines, user_id)
+
+
+async def put_back(user_id: str, changed: dict) -> None:
+    await asyncio.to_thread(row_snapshot.put_back, _get_engine(), budget_lines, user_id, changed)

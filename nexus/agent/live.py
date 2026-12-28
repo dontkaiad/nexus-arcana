@@ -17,22 +17,22 @@ from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
 from core.record_card import say_in_place
 from core import llm_budget, llm_fallback, manner
-from core.classifier import about_ledger, about_memory, only_records, plain_money, old_intent, reads_task_by_code
+from core.classifier import about_plan, asks_budget, about_ledger, about_memory, only_records, plain_money, old_intent, reads_task_by_code
 from core.date_extract import parse_when
 from core.layout import maybe_convert
 from core.link_preview import find_urls
 from core.location import get_user_tz
-from nexus.agent import ledger, money, changes, act, brain
+from nexus.agent import plan, ledger, money, changes, act, brain
 from nexus.handlers import inbox
 from nexus.repos import agent_repo
 
 logger = logging.getLogger("nexus.agent")
 
 WAIT = 7.0                                   # the window of the inbox is 6 seconds
-KINDS = ("notes", "links", "tasks", "lists", "facts", "questions", "changes", "memory", "money", "debts")
+KINDS = ("notes", "links", "tasks", "lists", "facts", "questions", "changes", "memory", "money", "debts", "budget")
 KIND_OF = {"add_task": "tasks", "add_note": "notes", "add_to_list": "lists", "remember": "facts", "answer": "questions",
            "change": "changes",
-           "memory_change": "memory", "set_zone": "memory", "money": "money", "ledger": "debts"}
+           "memory_change": "memory", "set_zone": "memory", "money": "money", "ledger": "debts", "plan": "budget"}
 CHANGE_TOOLS = ("change", "memory_change", "set_zone")
 CB = "ag"
 REPLY_MAX = 3900
@@ -71,6 +71,8 @@ _NOT_MONEY_ACT = re.compile(r"\b(вычеркни|напиши|отправь|п
 def old_by_code(text: str) -> bool:
     if "money" in kinds() and plain_money(text) and not _NOT_MONEY_ACT.search(text):
         return False                      # an expense or an income: the sum is read by code (nexus/agent/money)
+    if "budget" in kinds() and (about_plan(text) or asks_budget(text)) and not _NOT_MONEY_ACT.search(text):
+        return False                      # a limit, a one-off spending or the budget screen
     if "debts" in kinds() and about_ledger(text) and not _NOT_MONEY_ACT.search(text):
         return False                      # a debt, a goal or the cushion (nexus/agent/ledger)
     if _AGENT_ONLY.search(text or ""):
@@ -248,6 +250,11 @@ async def work(msg, user_id: str, thought, held: List[tuple]) -> None:
         await agent_repo.move(user_id, thought.id, "placed", frm=("unsorted",), result={"status": "old_path"})
         await _old(held)
         return
+    if "budget" in kinds() and asks_budget(thought.text):          # a screen, nothing is written and no plan is needed
+        from nexus.handlers.finance import start_budget_analysis
+        await agent_repo.move(user_id, thought.id, "placed", frm=("unsorted",), result={"mode": "live", "status": "budget"})
+        await start_budget_analysis(msg, user_id)
+        return
     if _bare_link(thought) and "links" in kinds():
         if all(link.get("repeat_of") for link in thought.links):
             await agent_repo.move(user_id, thought.id, "placed", frm=("unsorted",), result={"status": "repeat"})
@@ -348,9 +355,9 @@ async def _finish(msg, user_id: str, thought, ctx: act.Ctx, result: Dict[str, An
                 result = {**result, "pending": got.choices}
             elif got.question:
                 lines.append(escape(f"Отдельно уточни: {got.question}"))
-        elif a["tool"] in ("money", "ledger"):
+        elif a["tool"] in ("money", "ledger", "plan"):
             if paid:                      # one record of money per thought: two sums are asked about by the first
-                if a["tool"] != paid or paid == "ledger":
+                if a["tool"] != paid or paid != "money":
                     lines.append(escape(f"Не записал, пришли отдельно: {args.get('name') or args.get('what') or ''}"))
                 continue
             paid = a["tool"]
@@ -358,7 +365,7 @@ async def _finish(msg, user_id: str, thought, ctx: act.Ctx, result: Dict[str, An
                 calls = [x.get("input") or {} for x in actions if x["tool"] == "money"]
                 got = await _changed(ctx, lines, money.apply(ctx, msg, calls))
             else:
-                got = await _changed(ctx, lines, ledger.apply(ctx, msg, args))
+                got = await _changed(ctx, lines, (ledger if a["tool"] == "ledger" else plan).apply(ctx, msg, args))
             if got.question and question:
                 lines.append(escape(f"Не записал, уточни отдельно: {got.question}"))
             elif got.question:
@@ -575,6 +582,8 @@ async def _chosen(msg, user_id: str, thought, choice: str) -> bool:
     if todo:
         if todo["what"] == "money":
             doing = money.run(ctx, msg, todo)
+        elif todo["what"] == "plan":
+            doing = plan.run(ctx, msg, todo)
         elif todo["what"] == "ledger":
             doing = ledger.run(ctx, msg, todo, sure=bool(todo.get("sure")))
         else:

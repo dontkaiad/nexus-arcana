@@ -518,7 +518,7 @@
   "category": 4
  },
  "nexus/agent/tools.py": {
-  "category": 1
+  "category": 2
  },
  "nexus/handlers/finance.py": {
   "category": 6

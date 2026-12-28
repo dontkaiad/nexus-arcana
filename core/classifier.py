@@ -928,6 +928,16 @@ def about_ledger(text: str) -> bool:
     return bool(_LEDGER_WORDS.search(t)) or any(r.search(t) for r in (_THEY_OWE_CMD_RE, _DEBT_CMD_RE, _GOAL_CMD_RE))
 
 
+def about_plan(text: str) -> bool:
+    """«Лимит на кафе 5000», «разовый расход …»."""
+    t = text or ""
+    return bool(_LIMIT_OVERRIDE_RE.search(t) or _ONE_TIME_EXPENSE_RE.search(t))
+
+
+def asks_budget(text: str) -> bool:
+    return bool(_BUDGET_RE.search(text or ""))
+
+
 def reads_task_by_code(text: str) -> bool:
     """«задача: X» with no date: `classify` takes it without a model."""
     m = _TASK_EXPLICIT_RE.match(text or "")

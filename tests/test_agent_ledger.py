@@ -71,7 +71,7 @@ async def test_an_unknown_debt_changes_nothing(world, monkeypatch):
 def test_switched_off_debts_stay_with_the_old_way(monkeypatch):
     monkeypatch.setenv("AGENT_KINDS", ",".join(k for k in live.KINDS if k != "debts"))
     assert live.old_by_code("отдала долг Вымыславу 500")
-    monkeypatch.setenv("AGENT_KINDS", ",".join(live.KINDS))
+    monkeypatch.setenv("AGENT_KINDS", ",".join(k for k in live.KINDS if k != "budget"))
     assert not live.old_by_code("отдала долг Вымыславу 500") and live.old_by_code("лимит на кафе 5000")
 
 
