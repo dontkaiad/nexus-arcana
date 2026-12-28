@@ -1,7 +1,7 @@
 # ADR-0083: Arcana runs on the same agent engine
 
-Status: **proposed**, 28 December 2026. Step 1 of the order (practice actions behind the door) is in `main`; the engine
-and the agent are not built; the open points at the end need the owner's answer.
+Status: **accepted**, 28 December 2026. Step 1 of the order (practice actions behind the door) is in `main`; the engine
+and the agent are not built. The owner's answers are at the end.
 Epic #377 (the decision: no classifiers, one engine for both bots), #415 (Arcana becomes its own module).
 Inventory of today: [ARCANA_AGENT.md](../specs/ARCANA_AGENT.md).
 
@@ -40,7 +40,7 @@ Places of the map: clients, readings, rituals, works, grimoire, stock, practice 
 ### 3. Clients' data goes to Claude only
 
 Arcana never opens `llm_fallback.allowed()`: no call of its agent may leave Claude (ADR-0078). Speech to text already
-goes to the second provider, names said aloud included; see the open points.
+goes to the second provider, names said aloud included: an exception, see «Decided by the owner», 4.
 
 ### 4. Not without a confirmation
 
@@ -106,13 +106,13 @@ Haiku 5.5 and $1.3 on Sonnet 5.5 (estimate; not run).
 - **A second engine of Arcana's own.** Two ceilings, two undo, two sets of the same bugs.
 - **One bot for both.** The practice has its own data, voice and later other practitioners (#355).
 
-## Open, for the owner
+## Decided by the owner (28 December 2026)
 
-1. **Money of the household in Arcana** («everything Nexus can»): (a) Arcana hands it to Nexus with a button, as tasks
-   today; (b) Arcana writes it itself through the Nexus API. Proposed: (a).
-2. **The ceiling after the move** (two logs, one $8): (a) a fixed share each, e.g. $6 and $2; (b) Arcana reports its
-   spend to Nexus, one ceiling. Proposed: (a), Arcana works without Nexus.
-3. **Without the model**, the explicit «в гримуар: …»: (a) waits as every thought; (b) code writes it at once. Proposed: (b).
-4. **Voice with clients' names** goes to the second provider for text: (a) leave as is; (b) Arcana's voice waits for
-   another reader. Proposed: (a), recorded here.
-5. **A new client named in a reading**: today the bot creates it itself. (a) keep; (b) ask with a button. Proposed: (b).
+1. **Money of the household and everyday tasks said to Arcana** go to Nexus with a button, as tasks today. Arcana does not
+   write them itself.
+2. **One common ceiling** for both bots for now: what the engine costs in real use is not known yet. Arcana gets its own
+   log and ceiling after a month of its agent, and before it leaves the repository (#787).
+3. **Without the model** the explicit «в гримуар: …» is written by code at once. Everything else waits as a kept thought.
+4. **Voice in Arcana stays** with the second provider for speech to text. The owner does not say clients' names in
+   readings. This is an exception to section 3 for speech only: the text goes on to Claude alone.
+5. **A new client named in a reading** is not created by the bot: it asks with a button.
