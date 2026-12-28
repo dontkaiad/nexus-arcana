@@ -104,14 +104,30 @@ class ApiAtelier(AtelierGateway):
         body = {k: item.get(k) for k in ("name", "type", "color")}
         return self._request("POST", "/similar", json=body)["similar"]
 
-    def board(self, user_id: str) -> Dict[str, Any]:
-        if not self._mine(user_id):
-            return {"url": self.page, "look": None, "attention": [], "total": 0, "items": []}
-        return {**self._request("GET", "/board", timeout=BOARD_TIMEOUT), "url": self.page}
+    def board(self, user_id: str, day: date) -> Dict[str, Any]:
+        empty = {"generated_at": None, "url": self.page, "look": None, "attention": []}
+        try:
+            if not self._mine(user_id):
+                return {"available": True, **empty}
+            res = self._request("GET", "/board", timeout=BOARD_TIMEOUT)
+        except AtelierUnavailable:
+            last = self._stored("atelier_board.json") or {}
+            if last.get("user_id") != user_id:
+                return {"available": False, **empty}
+            look = last["look"]                         # a look of another day is not what to wear now
+            return {"available": False, "generated_at": last["generated_at"], "url": self.page, "attention": last["attention"],
+                    "look": look if look and look.get("day") == day.isoformat() else None}
+        return self._board(user_id, res)
 
     def board_act(self, user_id: str, body: Dict[str, Any]) -> Dict[str, Any]:
         self._must_be_mine(user_id)
-        return {**self._request("POST", "/board/act", write=True, json=body), "url": self.page}
+        return self._board(user_id, self._request("POST", "/board/act", write=True, json=body))
+
+    def _board(self, user_id: str, res: Dict[str, Any]) -> Dict[str, Any]:
+        """What Nexus shows of the answer, kept for the time the Atelier is silent. The list of things stays there."""
+        kept = {"generated_at": datetime.now(timezone.utc).isoformat(), "look": res["look"], "attention": res["attention"]}
+        self._store("atelier_board.json", {"user_id": user_id, **kept})
+        return {"available": True, "url": self.page, **kept}
 
     def summary(self, user_id: str) -> Dict[str, Any]:
         self._must_be_mine(user_id)
@@ -156,7 +172,7 @@ class ApiAtelier(AtelierGateway):
         self._store("atelier_map.json", piece)
         return piece
 
-    # the last answers survive a restart: the map (names and counts) and the care of one day, in the data volume
+    # the last answers survive a restart: the map (names and counts), the care of one day and the board, in the data volume
     def _store(self, name: str, value: Dict[str, Any]) -> None:
         try:
             with open(data_db_path(name), "w", encoding="utf-8") as fh:

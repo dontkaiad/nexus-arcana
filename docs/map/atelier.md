@@ -14,8 +14,9 @@ Things and wishlist, style profile, routines and their history, looks.
 - Nexus asks its module API: `core/atelier/__init__.py:gateway`, `core/atelier/api.py`. The Atelier asks Nexus:
   `miniapp/backend/routes/modules_atelier.py`.
 - The section «Ателье» of the Mini App (`miniapp/frontend/src/atelier/`, `miniapp/backend/routes/shell.py:shell_atelier`) shows
-  the look of the day, the care, what asks for attention and the wardrobe. It keeps nothing: every tap goes to the Atelier.
-  Daily use is here; adding and sorting things, looks, measurements, the plan and guides are on the Atelier's own page.
+  the look of the day, the care and what asks for attention. Every tap goes to the Atelier. The list of things, adding and
+  sorting them, looks, measurements, the plan and guides are only on the Atelier's own page, behind «Открыть ателье».
+- For a silent Atelier Nexus keeps its last answers in the data volume: the care, the look with what asks for attention, the map.
 - Stays in Nexus: the appearance word rules (`core/atelier/appearance.py`), «какой у меня X» (`core/atelier/answer.py`),
   photo recognition (`core/atelier/recognize.py`).
 - The owner's export takes the Atelier's rows and, with `--media`, its original photos through the module API
@@ -29,7 +30,7 @@ Things and wishlist, style profile, routines and their history, looks.
 
 ## Traps
 
-- A silent Atelier is «cannot look now», never «there is nothing».
+- A silent Atelier is «cannot look now», never «there is nothing»: the last answer with its time, no buttons, no look of another day.
 - `ATELIER_API_URL` is the address inside docker; `ATELIER_PUBLIC_URL` is the link a person opens.
 - The look of the day is chosen by the Atelier and is the same on both screens: no rules about clothes in Nexus.
 - `/atelier.html` here is only a redirect to the Atelier.

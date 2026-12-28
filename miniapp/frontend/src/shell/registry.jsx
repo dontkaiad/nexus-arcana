@@ -36,7 +36,7 @@ export const SECTIONS = {
       render: (c) => <NxTasks s={c.s} openTask={c.openTask} taskClosedSig={c.taskClosedSig} /> },
     { key: 'cats', app: true, label: 'Коты', icon: 'cat', hint: counted('дело сегодня', 'дела сегодня', 'дел сегодня', 'уход и здоровье'),
       render: (c) => <CatsTab s={c.s} Sheet={Sheet} inline onClose={c.close} /> },
-    { key: 'at', app: true, label: 'Ателье', icon: 'hang', hint: text('уход и вещи'), render: () => <Atelier /> },
+    { key: 'at', app: true, label: 'Ателье', icon: 'hang', hint: text('что надеть и уход'), render: () => <Atelier /> },
     { key: 'za', app: true, label: 'Заря', icon: 'star', hint: (n) => (n ? `${n} впереди` : 'встречи'),
       render: (c) => <Booking side="friends" openPractice={c.openPracticeKeys} /> },
   ],
