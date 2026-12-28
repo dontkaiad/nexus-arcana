@@ -18,7 +18,7 @@ repository and database, working without Nexus.
 
 | In the library (`heylark_kit.agent`) | In each bot |
 |---|---|
-| the loop: calls and input per thought, looks run, the rest collected | the system prompt and the voice (`core/manner.py` today) |
+| the loop: calls and input per thought, looks run, the rest collected | the system prompt; the voice is lines said by code (`core/manner.py`) |
 | the order «saved as it came → read → written → one reply», the window that joins messages | the table of thoughts and its repository |
 | checks every tool call passes: strict schema, lengths, someone else's words cannot call a write | the tools and their actions |
 | «Вернуть» / «Не туда»: what a written thing must give back to be taken back | the journal of writes and the undo of each action |

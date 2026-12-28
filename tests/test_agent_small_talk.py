@@ -6,6 +6,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
+from core import manner
 from nexus.agent import brain
 from test_agent_brain import U, Model, _clean, thought, use  # noqa: F401 — _clean is the fixture
 
@@ -21,7 +22,7 @@ async def test_small_talk_costs_nothing_and_writes_nothing(monkeypatch, said):
 
 @pytest.mark.parametrize("said", ["привет, купи корм", "ахаха Пончик уронил ёлку", "день рождения Рыжика в мае", "спасибо соседке за ключи отдать коробку"])
 def test_a_thought_with_a_greeting_is_still_a_thought(said):
-    assert not brain.is_small_talk(said)
+    assert not manner.small_talk(said)
 
 
 @pytest.mark.parametrize("said", ["надо разобрать шкаф", "не забыть перенести цветы в ванную", "до понедельника отправить анкету",

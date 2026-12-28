@@ -12,6 +12,7 @@ from sqlalchemy import text
 
 from core import deeds, llm_budget
 from core.db import get_engine
+from core import manner
 from nexus.agent import act, brain, live
 from nexus.handlers import agent_ui, inbox
 from nexus.repos import agent_repo, pg_agent_repo
@@ -187,13 +188,22 @@ async def test_the_old_way_did_not_understand_the_agent_did_a_note_instead_of_a_
 
 
 @pytest.mark.parametrize("words", ["спасибо, ты молодец", "ахаха ну и день"])
-async def test_small_talk_gets_a_reaction_and_no_question(world, monkeypatch, words):
-    """#647: not even «Что сделать?»: no model, no old way, no note, no message."""
+async def test_small_talk_gets_a_word_back_and_no_question(world, monkeypatch, words):
+    """#647, #658: not even «Что сделать?»: no model, no old way, no note; one of his own lines."""
     monkeypatch.setenv("AGENT_KINDS", "tasks,lists,links")
     model = Model(monkeypatch, [use("add_note", text=words, to="notes")])
     await world.say(words)
-    assert model.requests == [] and world.old == [] and not world.texts()
+    lines = manner.LINES["nexus"]
+    assert model.requests == [] and world.old == []
+    assert len(world.texts()) == 1 and world.texts()[0] in lines["thanks"] + lines["laugh"]
     assert _sql("SELECT 1 FROM notes WHERE user_id = :u", u=U) == []
+
+
+async def test_a_nod_gets_a_reaction_only(world, monkeypatch):
+    monkeypatch.setenv("AGENT_KINDS", "tasks,lists,links")
+    model = Model(monkeypatch, [use("add_note", text="ок", to="notes")])
+    await world.say("ок")
+    assert model.requests == [] and world.old == [] and not world.texts()
 
 
 async def test_the_old_way_took_it_no_second_record(world, monkeypatch):
