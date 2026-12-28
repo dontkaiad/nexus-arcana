@@ -98,7 +98,7 @@ The owner wants Arcana to do all of it, plus its own (#377, 28 December).
 Money of the household and the Atelier's photo flow belong to Nexus itself; whether Arcana «does them too» is a question
 of ADR-0083.
 
-# Ready for the agent, and not (state of `main`, 28 December)
+# Ready for the agent, and not (state after the night of 28 December: #788–#791 and the look)
 
 ## Actions behind the door (`core/arcana_gate`)
 
@@ -107,9 +107,9 @@ of ADR-0083.
 | `local` (grimoire) | record, find, get | `undo(user, write)` | |
 | `works` | add, move, done, snapshot/moved | `undo(user, write)` | WORKS_ACTIONS.md |
 | `supplies` | add purchases and stock | `undo(user, first, last)` | LISTS_ACTIONS.md |
-| `clients` | find, create, change | `undo(user, write)` → (outcome, card) | CLIENTS.md |
-| `sessions` | draft, save, batch, link_work, verdict | `undo_save` → (outcome, ids), `undo_verdict` | READINGS_ACTIONS.md |
-| `rituals` | draft, save, link_work, verdict, write_off | `undo_save`, `undo_verdict`, `undo_write_off(first, last)` | RITUALS_ACTIONS.md |
+| `clients` | find, similar, draft, preview, create, change | `undo(user, write)` → (outcome, card) | CLIENTS.md |
+| `sessions` | parse, preview, draft, save, batch, link_work, verdict | `undo_save` → (outcome, ids), `undo_verdict` | READINGS_ACTIONS.md |
+| `rituals` | parse, preview, draft, save, link_work, verdict, write_off | `undo_save`, `undo_verdict`, `undo_write_off(first, last)` | RITUALS_ACTIONS.md |
 
 Each checks the owner, journals into `practice_writes` and does not write the same thing twice. The outcome words are
 `undone`, `already_undone`, `not_found`, `expired`, `changed`, `partial`. The signatures differ, so the agent needs one
@@ -124,13 +124,16 @@ only the grimoire; the other doors are plain modules, which the move to an API (
 | `add_work` | ready | the tool; words about time read by code, as `act.add_task` does |
 | `add_to_list` | ready | the tool; the category of a purchase |
 | `remember` | common Memory | a write that is proven without Nexus (ADR-0057) |
-| `draft_reading` | `draft`, `save` | the preview card with its button, the parsing of cards, the interpretation call: they live in `A/sessions` |
-| `draft_ritual` | `draft`, `save` | the preview card with its button; the parsing lives in `A/rituals` |
-| `draft_client` | `find`, `create` | a `draft` action and its preview |
-| `look` | none | a reader per place of the map: clients, readings, rituals, works, grimoire, stock, practice money, memory. Only the client side of a person has one (`arcana/map_piece`) |
+| `draft_reading` | `parse_reading`, `preview`, `save` | the tool; the «Сохранить» button; the interpretation call, still in `A/sessions`; a message of several questions is taken apart by the caller |
+| `draft_ritual` | `parse_ritual`, `preview`, `save` | the tool; the «Сохранить» button |
+| `draft_client` | `draft`, `preview`, `create` | the tool; the «Завести» button for it |
+| `look` | ready: `arcana/look.py`, the places clients, readings, rituals, works, grimoire, stock, money | the tool; the memory place (common with Nexus) |
 | `ask`, `answer` | engine | the engine in `packages/` |
 
 Not a tool, stays a button or code: money, deleting, editing a saved record, the write-off confirmation, photos.
+A client is never made by a reading, a ritual, a work or a reply: the bot asks «Завести клиента?» and holds the parsed
+record (`arcana/handlers/new_client`). With the model down an explicit «в гримуар: …» is written by code.
+
 Card interpretation by request (`tarot_interp`) has no place in ADR-0083: proposed to stay on the old path until the
 readings are switched, then a tool that returns text and writes nothing.
 
