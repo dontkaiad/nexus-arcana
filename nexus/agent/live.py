@@ -349,14 +349,6 @@ async def _finish(msg, user_id: str, thought, ctx: act.Ctx, result: Dict[str, An
             if got.question and not question:
                 question = (got.question, list(got.choices))
                 result = {**result, "pending": got.choices}
-        elif a["tool"] == "money":
-            if paid:
-                continue                  # one record of money per thought: two sums are asked about by the first
-            paid = True
-            got = await _changed(ctx, lines, money.apply(ctx, msg, args))
-            if got.question and not question:
-                question = (got.question, list(got.choices))
-                result = {**result, "pending": got.choices}
         elif a["tool"] == "answer":
             answered = True
             lines.append(escape(str(args.get("text") or "")))
