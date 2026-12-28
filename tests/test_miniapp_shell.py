@@ -343,3 +343,15 @@ async def test_the_tags_of_a_note_are_changed_by_its_owner_only(owner, client):
     assert client.post(f"/api/notes/{other}/tags", json={"tags": [new]}).status_code == 404
     assert client.post(f"/api/notes/{mine}/tags", json={"tags": []}).status_code == 422
     assert client.post(f"/api/notes/{mine}/tags", json={"tags": ["  "]}).status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_the_week_brings_the_subtasks_of_every_day(owner, client):
+    lists = PgNexusListsRepo()
+    for title, day in (("Собрать сумку", 1), ("Через десять дней", 10), ("Вчерашнее", -1)):
+        task = await _task(owner, title, _day(day))
+        await lists.add_item(name=f"пункт: {title}", list_type="📋 Чеклист", task_id=task, user_id=owner)
+    week = client.get("/api/week?mode=nexus").json()
+    for row in (week["days"][1]["items"][0], week["later"][0], week["past"][0]):
+        assert [s["title"] for s in row["subtasks"]] == [f"пункт: {row['title']}"]
+    assert client.get(f"/api/day/plan?mode=nexus&day={_day(1)}").json()["plan"][0]["subtasks"]
