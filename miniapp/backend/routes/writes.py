@@ -2061,12 +2061,9 @@ async def memory_set_current(
     """#6: обратимая «неактуально» — toggle is_current (не archive/delete).
     Запись остаётся в БД и в поиске, помечена (не)актуальной."""
     user_id = (await get_user_id(tg_id)) or ""
-    mem = await _memory_repo.get_by_id(memory_id)
-    if not mem:
+    if not user_id or not await _memory_repo.get_by_id(memory_id, user_id=user_id):
         raise HTTPException(status_code=404, detail="not found")
-    if not user_id or (mem.user_id and mem.user_id != user_id):
-        raise HTTPException(status_code=404, detail="not found")
-    n = await _memory_repo.set_current([memory_id], body.is_current)
+    n = await _memory_repo.set_current([memory_id], body.is_current, user_id=user_id)
     if not n:
         raise HTTPException(status_code=500, detail="failed to update memory")
     return {"ok": True, "is_current": body.is_current}
@@ -2082,12 +2079,9 @@ async def memory_delete(
     убирает факт и из RAG-поиска (core/memory_rag.py читает embedding из
     той же строки, отдельного vector store нет)."""
     user_id = (await get_user_id(tg_id)) or ""
-    mem = await _memory_repo.get_by_id(memory_id)
-    if not mem:
+    if not user_id or not await _memory_repo.get_by_id(memory_id, user_id=user_id):
         raise HTTPException(status_code=404, detail="not found")
-    if not user_id or (mem.user_id and mem.user_id != user_id):
-        raise HTTPException(status_code=404, detail="not found")
-    ok = await _memory_repo.delete(memory_id)
+    ok = await _memory_repo.delete(memory_id, user_id=user_id)
     if not ok:
         raise HTTPException(status_code=500, detail="failed to delete memory")
     return {"ok": True}

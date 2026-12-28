@@ -1403,7 +1403,7 @@ async def deactivate_memory(
             return
 
     try:
-        await _mem_repo.set_active([m.id for m in mems], False)
+        await _mem_repo.set_active([m.id for m in mems], False, user_id=user_id)
         facts = ", ".join(f"<b>{m.fact}</b>" for m in mems)
         await message.answer(f"🧠 Помечено как неактуальное: {facts}")
     except Exception as e:
@@ -1507,7 +1507,7 @@ async def delete_memory(
             return
 
     if len(mems) == 1:
-        await _mem_repo.archive(mems[0].id)
+        await _mem_repo.archive(mems[0].id, user_id=user_id)
         _last_memory_results[uid] = [m for m in last if m.id != mems[0].id]
         await message.answer(f"🗑 Удалено из памяти: <b>{mems[0].fact}</b>")
         return

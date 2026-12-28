@@ -48,7 +48,7 @@ async def _move_memory_to_notes(message: Message, orig: Message, page_id: str, u
         if not note_id:
             await message.answer("Не записал заметку. Ответь ещё раз.")
             return True
-        await mem_repo.archive(page_id)
+        await mem_repo.archive(page_id, user_id=user_id)
         await message.answer(f"📝 Перенесено в заметки: {fact_text}")
         await react(message, "✍️")
     except Exception as e:

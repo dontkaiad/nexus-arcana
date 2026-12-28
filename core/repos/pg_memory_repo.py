@@ -238,6 +238,8 @@ def _update_fields_sync(
     fact: Optional[str] = None,
     category: Optional[str] = None,
     related_to: Optional[str] = None,
+    *,
+    user_id: str,
 ) -> Optional[Tuple[str, str, str, Optional[int]]]:
     """Точечная правка уже существующей строки ПО ID (не по key+category, в
     отличие от upsert) — используется reply-исправлением памяти (#188).
@@ -249,6 +251,7 @@ def _update_fields_sync(
         mid = int(memory_id)
     except (ValueError, TypeError):
         return None
+    owner = require_owner(user_id)
     values: dict = {"updated_at": text("now()")}
     if fact is not None:
         values["fact_text"] = fact
@@ -260,7 +263,7 @@ def _update_fields_sync(
         return None
     with get_engine().begin() as conn:
         result = conn.execute(
-            memories.update().where(memories.c.id == mid).values(**values)
+            memories.update().where(memories.c.id == mid, memories.c.user_id == owner).values(**values)
         )
         if result.rowcount == 0:
             return None
@@ -285,7 +288,7 @@ def _update_fields_sync(
     return row[0] or "", row[1] or "", row[2] or "", row[3]
 
 
-def _set_current_sync(memory_ids: List[str], is_current: bool) -> int:
+def _set_current_sync(memory_ids: List[str], is_current: bool, user_id: str) -> int:
     if not memory_ids:
         return 0
     ids_int = []
@@ -299,40 +302,41 @@ def _set_current_sync(memory_ids: List[str], is_current: bool) -> int:
     with get_engine().begin() as conn:
         result = conn.execute(
             memories.update()
-            .where(memories.c.id.in_(ids_int))
+            .where(memories.c.id.in_(ids_int), memories.c.user_id == require_owner(user_id))
             .values(is_current=is_current, updated_at=text("now()"))
         )
     return result.rowcount
 
 
-def _archive_sync(memory_id: str) -> bool:
+def _archive_sync(memory_id: str, user_id: str) -> bool:
+    owner = require_owner(user_id)
     try:
         mid = int(memory_id)
         with get_engine().begin() as conn:
-            conn.execute(
+            result = conn.execute(
                 memories.update()
-                .where(memories.c.id == mid)
+                .where(memories.c.id == mid, memories.c.user_id == owner)
                 .values(is_archived=True, updated_at=text("now()"))
             )
-        return True
+        return result.rowcount > 0
     except Exception as e:
         logger.error("archive %s failed: %s", memory_id, e)
         return False
 
 
-def _get_by_id_sync(memory_id: str) -> Optional[Memory]:
+def _get_by_id_sync(memory_id: str, user_id: str) -> Optional[Memory]:
     try:
         mid = int(memory_id)
     except (TypeError, ValueError):
         return None
     with get_engine().connect() as conn:
         row = conn.execute(
-            select(memories).where(memories.c.id == mid)
+            select(memories).where(memories.c.id == mid, memories.c.user_id == require_owner(user_id))
         ).fetchone()
     return _row_to_memory(row) if row else None
 
 
-def _delete_sync(memory_id: str) -> bool:
+def _delete_sync(memory_id: str, user_id: str) -> bool:
     """Hard DELETE — не archive. Строка (и её embedding-колонка, #191) уходит
     из Postgres целиком, включая RAG: search_memory_semantic читает embedding
     прямо из этой же строки (core/memory_rag.py), отдельного vector store
@@ -341,12 +345,13 @@ def _delete_sync(memory_id: str) -> bool:
         mid = int(memory_id)
     except (TypeError, ValueError):
         return False
+    owner = require_owner(user_id)
     try:
         with get_engine().begin() as conn:
-            owner = conn.execute(select(memories.c.user_id).where(memories.c.id == mid)).scalar()
-            if owner is not None:                                 # предложения хранят тексты этого факта
+            mine = memories.c.id == mid, memories.c.user_id == owner
+            if conn.execute(select(memories.c.id).where(*mine)).first():   # предложения хранят тексты этого факта
                 pg_memory_proposals_repo.forget(conn, owner, [mid])
-            result = conn.execute(memories.delete().where(memories.c.id == mid))
+            result = conn.execute(memories.delete().where(*mine))
         return result.rowcount > 0
     except Exception as e:
         logger.error("delete %s failed: %s", memory_id, e)
@@ -615,12 +620,14 @@ class PgMemoryRepo:
         fact: Optional[str] = None,
         category: Optional[str] = None,
         related_to: Optional[str] = None,
+        *,
+        user_id: str,
     ) -> bool:
         """Точечная правка по id (reply-исправление, #188) — НЕ upsert (тот
         матчит по key+category, тут правим конкретную уже известную строку).
         Только переданные поля меняются. Переиндексирует эмбеддинг."""
         fresh = await asyncio.to_thread(
-            _update_fields_sync, memory_id, fact, category, related_to
+            _update_fields_sync, memory_id, fact, category, related_to, user_id=user_id
         )
         if fresh is None:
             return False
@@ -628,17 +635,17 @@ class PgMemoryRepo:
         _spawn_index(memory_id, fresh_fact, fresh_related, fresh_category, fresh_person)
         return True
 
-    async def set_current(self, memory_ids: List[str], is_current: bool) -> int:
-        return await asyncio.to_thread(_set_current_sync, memory_ids, is_current)
+    async def set_current(self, memory_ids: List[str], is_current: bool, *, user_id: str) -> int:
+        return await asyncio.to_thread(_set_current_sync, memory_ids, is_current, user_id)
 
-    async def archive(self, memory_id: str) -> bool:
-        return await asyncio.to_thread(_archive_sync, memory_id)
+    async def archive(self, memory_id: str, *, user_id: str) -> bool:
+        return await asyncio.to_thread(_archive_sync, memory_id, user_id)
 
-    async def get_by_id(self, memory_id: str) -> Optional[Memory]:
-        return await asyncio.to_thread(_get_by_id_sync, memory_id)
+    async def get_by_id(self, memory_id: str, *, user_id: str) -> Optional[Memory]:
+        return await asyncio.to_thread(_get_by_id_sync, memory_id, user_id)
 
-    async def delete(self, memory_id: str) -> bool:
-        return await asyncio.to_thread(_delete_sync, memory_id)
+    async def delete(self, memory_id: str, *, user_id: str) -> bool:
+        return await asyncio.to_thread(_delete_sync, memory_id, user_id)
 
     async def search(
         self,
