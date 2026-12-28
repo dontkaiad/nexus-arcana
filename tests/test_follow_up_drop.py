@@ -228,6 +228,9 @@ async def test_two_presses_at_once_write_once_and_the_way_back_survives(bot):
 
 async def test_dropping_what_is_already_cancelled_says_so(bot):
     repo = PgTasksRepo() if isinstance(bot.flow.adapter, type(nexus_tasks._NexusReminderAdapter())) else PgWorksRepo()
-    await repo.set_status(bot.id, "Archived" if isinstance(repo, PgTasksRepo) else "archived")
+    if isinstance(repo, PgTasksRepo):
+        await repo.set_status(bot.id, "Archived", (await repo.retrieve_page(bot.id)).user_id)
+    else:
+        await repo.set_status(bot.id, "archived")
     assert await bot.press("drop") == "Уже отменено"
     assert "уже отменено" in bot.chat.last and "back" not in bot.chat.acts()

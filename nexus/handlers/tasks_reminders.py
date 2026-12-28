@@ -138,7 +138,7 @@ class _NexusReminderAdapter(tasks.ReminderAdapter):
                 await tasks.save_fired_reminder(task_id, page.reminder)
         except Exception as e:
             logger.warning("on_fire: fired reminder not saved for %s: %s", task_id, e)
-        await tasks._repo.set_in_progress(task_id)
+        await tasks._repo.set_in_progress(task_id, await self._owner_of(task_id))
 
     async def after_sent(self, task_id: str, first_message, title: str) -> None:
         await tasks.save_task_reminder(task_id, first_message.chat.id, first_message.message_id, title)
@@ -151,7 +151,7 @@ class _NexusReminderAdapter(tasks.ReminderAdapter):
         await tasks.delete_fired_reminder(task_id)
 
     async def clear_reminder(self, task_id: str) -> None:
-        await tasks._repo.clear_reminder(task_id)
+        await tasks._repo.clear_reminder(task_id, await self._owner_of(task_id))
 
     async def set_reminder(self, task_id: str, wall: str, tz_offset: int) -> None:
         await tasks._repo.set_props(task_id, {"Напоминание": tasks._date_with_tz(wall, tz_offset)})

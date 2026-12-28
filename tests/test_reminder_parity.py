@@ -183,7 +183,7 @@ class NexusHarness(_Harness):
             (pgt.PgTasksRepo, "active_recurring_without_reminder", wrap(self._recurring_no_reminder)),
             (pgt.PgTasksRepo, "active_with_future_deadline_no_reminder",
              wrap(self._future_deadline_no_reminder)),
-            (pgt.PgTasksRepo, "clear_reminder", AsyncMock(side_effect=lambda tid: self._clear(tid))),
+            (pgt.PgTasksRepo, "clear_reminder", AsyncMock(side_effect=lambda tid, _owner: self._clear(tid))),
             (pgt.PgTasksRepo, "retrieve_page", AsyncMock(side_effect=retrieve)),
             (pgt.PgTasksRepo, "set_in_progress", AsyncMock()),
             (pgt.PgTasksRepo, "set_props", AsyncMock(side_effect=set_props)),
