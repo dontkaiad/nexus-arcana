@@ -102,6 +102,10 @@ class FinanceRepo:
             date_iso=date, user_id=user_id,
         )
 
+    async def same_words(self, text: str, user_id: str, page_size: int = 10) -> list:
+        """The owner's own records whose description holds these words, newest first."""
+        return await _nexus_repo.search_description(text, page_size=page_size, user_id=user_id)
+
     async def create_entry(
         self,
         db_id: str,      # kept for backward compat; ignored (PG doesn't need it)

@@ -545,7 +545,7 @@ async def test_how_to_talk_is_never_cut(monkeypatch):
 @pytest.mark.parametrize("words", ["пришла зарплата", "купила молоко, вычеркни", "напиши Придуманне что опоздаю",
                                    "отдала долг Вымыславу", "отметь что посылку забрала"])
 async def test_money_changes_and_messages_go_the_old_way_without_a_model(world, monkeypatch, words):
-    monkeypatch.setenv("AGENT_KINDS", ",".join(k for k in live.KINDS if k != "changes"))
+    monkeypatch.setenv("AGENT_KINDS", ",".join(k for k in live.KINDS if k not in ("changes", "money")))
     model = Model(monkeypatch, [use("add_note", text="x", to="notes")])
     await world.say(words)
     assert world.old == [words] and model.requests == []

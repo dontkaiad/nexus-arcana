@@ -1,0 +1,72 @@
+"""Expenses and incomes by the agent: the sum is code's, two or none are asked, every record has «Вернуть»."""
+from __future__ import annotations
+
+import pytest
+
+from nexus.agent import live, money, tools
+from tests.test_agent_brain import Model, use
+from tests.test_agent_hands import U, _sql, world  # noqa: F401 — the fixture
+
+ROWS = "SELECT b.amount, b.description FROM nexus_budget b WHERE b.user_id = :u ORDER BY b.id"
+
+
+@pytest.fixture(autouse=True)
+def _clean_budget():
+    _sql("DELETE FROM nexus_budget WHERE user_id = :u", u=U)
+    yield
+    _sql("DELETE FROM nexus_budget WHERE user_id = :u", u=U)
+
+
+def _spent(what="такси", category="🚕 Транспорт"):
+    return use("money", type="expense", what=what, category=category)
+
+
+@pytest.mark.parametrize("said, found", [
+    ("такси 450", [450]), ("такси 450р", [450]), ("зарплата 80к", [80000]), ("5 тыс на ремонт", [5000]),
+    ("коту корм 1 500 руб", [1500]), ("такси в 14:30 за 300", [300]), ("к врачу в 9, такси 600", [600]),
+    ("2 пачки чая 350", [350]), ("такси 300 и кофе 200", [300, 200]), ("купила молоко", []),
+])
+def test_the_sum_is_read_by_code(said, found):
+    assert money.sums(said) == found
+
+
+def test_the_model_has_no_field_for_a_sum(monkeypatch):
+    monkeypatch.setenv("AGENT_KINDS", ",".join(live.KINDS))
+    tool = next(t for t in tools.all_tools() if t["name"] == "money")
+    assert set(tool["input_schema"]["properties"]) == {"type", "what", "category"}
+
+
+async def test_an_expense_is_written_and_taken_back(world, monkeypatch):
+    Model(monkeypatch, [_spent()])
+    await world.say("такси 450")
+    assert world.old == [] and [(float(a), d) for a, d in _sql(ROWS, u=U)] == [(450.0, "такси")]
+    await world.press(world.buttons()["↩️ Вернуть"])
+    assert not _sql(ROWS, u=U)
+
+
+async def test_two_sums_are_asked_and_the_button_needs_no_model(world, monkeypatch):
+    model = Model(monkeypatch, [_spent()])
+    await world.say("такси 300 и кофе 200")
+    assert not _sql(ROWS, u=U) and "Только 200" in world.buttons()
+    await world.press(world.buttons()["Только 300"])
+    assert [float(a) for a, _ in _sql(ROWS, u=U)] == [300.0] and len(model.requests) == 1
+
+
+async def test_no_category_is_asked(world, monkeypatch):
+    Model(monkeypatch, [use("money", type="expense", what="штука")])
+    await world.say("штука 700")
+    assert not _sql(ROWS, u=U)
+    await world.press(world.buttons()["🍜 Продукты"])
+    assert [float(a) for a, _ in _sql(ROWS, u=U)] == [700.0]
+
+
+@pytest.mark.parametrize("words", ["отдала долг Вымыславу 500", "лимит на кафе 5000", "отложи в подушку 3000",
+                                   "напиши Придуманне что я потратила 500"])
+def test_the_rest_of_money_stays_with_the_old_way(monkeypatch, words):
+    monkeypatch.setenv("AGENT_KINDS", ",".join(live.KINDS))
+    assert live.old_by_code(words)
+
+
+def test_switched_off_money_stays_with_the_old_way(monkeypatch):
+    monkeypatch.setenv("AGENT_KINDS", ",".join(k for k in live.KINDS if k != "money"))
+    assert live.old_by_code("такси 450")
