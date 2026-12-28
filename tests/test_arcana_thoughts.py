@@ -158,3 +158,55 @@ async def test_the_grimoire_is_written_without_the_model_and_the_words_stay_out_
     write.assert_awaited_once()
     assert _states() == [("в гримуар: пробный заговор", "placed")]
     assert "пробный" not in caplog.text
+
+
+@pytest.mark.parametrize("words,intent", [("ритуал на защиту провести в субботу", ""), ("очистить колоду", "ritual_planned")])
+@pytest.mark.asyncio
+async def test_a_planned_work_the_model_did_not_read_waits_too(words, intent):
+    with _router(intent), \
+         patch("arcana.handlers.work_preview.get_effective_tz", AsyncMock(return_value=(3, ""))), \
+         patch("arcana.handlers.work_preview.ask_claude", AsyncMock(side_effect=LLMUnavailable("api"))):
+        await base.route_message(_msg(words, 51), user_id=OWNER)
+    assert _states() == [(words, "unsorted")]
+
+
+@pytest.mark.asyncio
+async def test_two_presses_at_once_sort_once_and_a_failed_one_does_not_block():
+    import asyncio
+    for n, words in enumerate(("первая", "вторая"), 61):
+        with _router(LLMUnavailable("api")):
+            await base.route_message(_msg(words, n), user_id=OWNER)
+    seen, gate = [], asyncio.Event()
+
+    async def place(message, text, user_id, raw=""):
+        await gate.wait()
+        seen.append(text)
+        if text == "первая":
+            raise RuntimeError("boom")
+
+    press = _press()
+    with _router("debt"), patch.object(base, "_place", place), patch.object(base, "_failed", AsyncMock()), \
+         patch.object(base, "_a_question_waits", AsyncMock(return_value=False)):
+        first = asyncio.create_task(base.on_sort_thoughts(_press(), user_id=OWNER))
+        await asyncio.sleep(0.05)
+        await base.on_sort_thoughts(press, user_id=OWNER)
+        gate.set()
+        await first
+    press.answer.assert_awaited_once_with("Уже разбираю.")
+    assert seen == ["первая", "вторая"]
+    assert _states() == [("первая", "unsorted"), ("вторая", "placed")]
+
+
+@pytest.mark.asyncio
+async def test_a_restart_while_the_model_was_asked_leaves_the_thought_to_sort():
+    from datetime import timedelta
+    from arcana.repos import pg_thoughts_repo as pg
+    thought_id, _, _ = pg.put(OWNER, 9001, 71, SAID, "photo", False, "подпись", "о чём речь", "file-1")
+    pg.asking(OWNER, thought_id, True)
+    assert pg.waiting(OWNER, 9001) == []                              # in hand now
+    later = datetime.now(timezone.utc) + timedelta(minutes=11)
+    [left] = pg.waiting(OWNER, 9001, later)
+    assert (left.context, left.file_id) == ("о чём речь", "file-1")
+    assert pg.claim(OWNER, thought_id, later) is True
+    again = base._as_said(_press(), left)
+    assert again.photo[-1].file_id == "file-1" and again.message_id == 71

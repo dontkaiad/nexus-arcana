@@ -36,5 +36,7 @@ parts = Table(
     Column("source", Text, nullable=False),
     Column("is_foreign", Boolean, nullable=False, server_default=text("false")),
     Column("text", Text, nullable=False, server_default=text("''")),
+    Column("context", Text, nullable=False, server_default=text("''")),     # of her own message she replied to
+    Column("file_id", Text),                                                # of the photo the words were under
     Column("sent_at", TIMESTAMP(timezone=True), nullable=False),
 )

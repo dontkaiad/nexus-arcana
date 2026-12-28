@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import List, Optional, Tuple
 
-from sqlalchemy import and_, delete, func, insert, null, select, text, update
+from sqlalchemy import and_, delete, func, insert, null, or_, select, text, update
 
 from arcana.repos.thoughts_tables import parts, states, thoughts
 from core import memory_secrets
@@ -29,6 +29,8 @@ class Thought:
     message_id: int
     source: str
     said_at: datetime
+    context: str = ""
+    file_id: Optional[str] = None
 
 
 def _state_id(code: str):
@@ -40,12 +42,15 @@ def _mine(user_id: str, thought_id: int):
 
 
 def put(user_id: str, chat_id: int, message_id: int, sent_at: datetime, source: str, is_foreign: bool,
-        body: str) -> Tuple[int, str, bool]:
+        body: str, context: str = "", file_id: Optional[str] = None) -> Tuple[int, str, bool]:
     """(thought id, state, written now). The same message twice is written once."""
     owner = require_owner(user_id)
     body = body.replace("\x00", "")
+    context = context.replace("\x00", "")
     if memory_secrets.find(body):
-        body = SECRET_MARK
+        body, context, file_id = SECRET_MARK, "", None
+    elif memory_secrets.find(context):
+        context = ""
     with get_engine().begin() as c:
         c.execute(text("SELECT pg_advisory_xact_lock(hashtext(:k))"), {"k": f"arcana-thought:{chat_id}"})
         known = c.execute(select(thoughts.c.id, states.c.code).select_from(
@@ -57,7 +62,8 @@ def put(user_id: str, chat_id: int, message_id: int, sent_at: datetime, source: 
             user_id=owner, chat_id=chat_id, state_id=_state_id("new"), text=body, first_part_at=sent_at,
             last_part_at=sent_at).returning(thoughts.c.id)).scalar_one()
         c.execute(insert(parts).values(thought_id=new_id, user_id=owner, chat_id=chat_id, message_id=message_id,
-                                       source=source, is_foreign=is_foreign, text=body, sent_at=sent_at))
+                                       source=source, is_foreign=is_foreign, text=body, sent_at=sent_at,
+                                       context=context, file_id=file_id))
     return new_id, "new", True
 
 
@@ -68,13 +74,14 @@ def drop(user_id: str, thought_id: int) -> None:
 
 
 def _read(user_id: str, where) -> List[Thought]:
-    stmt = (select(thoughts.c.id, states.c.code, thoughts.c.text, parts.c.message_id, parts.c.source, parts.c.sent_at)
+    stmt = (select(thoughts.c.id, states.c.code, thoughts.c.text, parts.c.message_id, parts.c.source, parts.c.sent_at,
+                   parts.c.context, parts.c.file_id)
             .select_from(thoughts.join(states, states.c.id == thoughts.c.state_id)
                          .join(parts, parts.c.thought_id == thoughts.c.id))
             .where(thoughts.c.user_id == require_owner(user_id), where).order_by(thoughts.c.first_part_at, thoughts.c.id, parts.c.message_id))
     with get_engine().connect() as c:
         rows = c.execute(stmt).all()
-    return [Thought(r.id, r.code, r.text, r.message_id, r.source, r.sent_at) for r in rows]
+    return [Thought(r.id, r.code, r.text, r.message_id, r.source, r.sent_at, r.context, r.file_id) for r in rows]
 
 
 def get(user_id: str, thought_id: int) -> Optional[Thought]:
@@ -82,9 +89,23 @@ def get(user_id: str, thought_id: int) -> Optional[Thought]:
     return got[0] if got else None
 
 
-def waiting(user_id: str, chat_id: int) -> List[Thought]:
+def _stale_ask(now: datetime):
+    """The restart came while the model was being asked: nothing was written for it yet."""
+    return and_(thoughts.c.state_id == _state_id("new"), thoughts.c.result["asking"].astext < (now - CLAIM).isoformat())
+
+
+def waiting(user_id: str, chat_id: int, now: Optional[datetime] = None) -> List[Thought]:
     """What the model never read, oldest first."""
-    return _read(user_id, and_(thoughts.c.chat_id == chat_id, states.c.code == "unsorted"))
+    now = now or datetime.now(timezone.utc)
+    return _read(user_id, and_(thoughts.c.chat_id == chat_id,
+                               or_(states.c.code == "unsorted", _stale_ask(now))))
+
+
+def asking(user_id: str, thought_id: int, is_asking: bool, now: Optional[datetime] = None) -> None:
+    now = now or datetime.now(timezone.utc)
+    with get_engine().begin() as c:
+        c.execute(update(thoughts).where(_mine(user_id, thought_id), thoughts.c.state_id == _state_id("new"))
+                  .values(result={"asking": now.isoformat()} if is_asking else null(), updated_at=func.now()))
 
 
 def move(user_id: str, thought_id: int, src: str, dst: str) -> bool:
@@ -97,6 +118,8 @@ def claim(user_id: str, thought_id: int, now: Optional[datetime] = None) -> bool
     """Takes a waiting thought for one sorting: a second press meanwhile gets nothing."""
     now = now or datetime.now(timezone.utc)
     with get_engine().begin() as c:
+        c.execute(update(thoughts).where(_mine(user_id, thought_id), _stale_ask(now))
+                  .values(state_id=_state_id("unsorted"), result=null()))
         row = c.execute(select(thoughts.c.result).where(_mine(user_id, thought_id), thoughts.c.state_id == _state_id("unsorted"))
                         .with_for_update()).first()
         if row is None:

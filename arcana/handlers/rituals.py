@@ -55,7 +55,7 @@ async def handle_add_ritual(
 
             data = await rituals_gate.parse_ritual(accumulated_text, ask_claude=intake.asker(ask_claude))
             if data is None:
-                await log_error(text, "parse_error", bot_label="🌒 Arcana", error_code="–")
+                await log_error("", "parse_error", bot_label="🌒 Arcana", error_code="–")
                 await message.answer("⚠️ Не смог разобрать ритуал. Опиши подробнее.")
                 return False
 
@@ -232,7 +232,7 @@ async def handle_add_ritual(
         else:
             code, suffix = "–", "что-то сломалось · пусть Кай правит код"
         logged = await log_error(
-            (message.text or "")[:200], "processing_error",
+            "", "processing_error",
             traceback=trace, bot_label="🌒 Arcana", error_code=code
         )
         notion_status = "залогировано"

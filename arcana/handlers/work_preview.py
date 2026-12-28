@@ -32,6 +32,7 @@ from aiogram.types import (
 
 from core.arcana_gate import works as works_gate
 from core import llm_health
+from arcana import intake
 from core import said_at
 from core.claude_client import LLMUnavailable, ask_claude
 from core.client_resolve import client_find  # noqa: F401  # client_find via mock.patch
@@ -501,6 +502,8 @@ async def handle_add_work_preview(
         try:
             data = await _parse_work_text(text, tz_offset)
         except LLMUnavailable:
+            if intake.is_watching():
+                raise                  # the thought is kept (arcana/intake)
             # LLM недоступен: ничего не создаём и не копим partial-pending из мусора.
             await message.answer(llm_health.UNAVAILABLE_REPLY)
             llm_health.mark_notified()
@@ -546,11 +549,13 @@ async def handle_add_work_preview(
         data["user_id"] = user_id
         await show_preview(message, data)
 
+    except LLMUnavailable:
+        raise
     except Exception as e:
         trace = tb.format_exc()
         logger.error("handle_add_work_preview error: %s", trace)
         await log_error(
-            (message.text or "")[:200], "processing_error",
+            "", "processing_error",
             traceback=trace, bot_label="🌒 Arcana", error_code="–",
         )
         await message.answer("❌ что-то сломалось · пусть Кай правит код")

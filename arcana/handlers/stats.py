@@ -254,7 +254,7 @@ async def handle_verify(
         else:
             code, suffix = "–", "что-то сломалось"
         await log_error(
-            (message.text or "")[:200], "processing_error",
+            "", "processing_error",
             traceback=trace, bot_label="🌒 Arcana", error_code=code,
         )
         await message.answer(f"❌ {suffix} · попробуй позже")

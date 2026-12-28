@@ -43,6 +43,8 @@ def upgrade() -> None:
             source text NOT NULL,
             is_foreign boolean NOT NULL DEFAULT false,
             text text NOT NULL DEFAULT '',
+            context text NOT NULL DEFAULT '',
+            file_id text,
             sent_at timestamptz NOT NULL,
             CONSTRAINT uq_arcana_part_message UNIQUE (chat_id, message_id)
         )""")

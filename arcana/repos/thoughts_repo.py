@@ -12,6 +12,10 @@ async def put(*args):
     return await asyncio.to_thread(pg.put, *args)
 
 
+async def asking(user_id: str, thought_id: int, is_asking: bool) -> None:
+    await asyncio.to_thread(pg.asking, user_id, thought_id, is_asking)
+
+
 async def drop(user_id: str, thought_id: int) -> None:
     await asyncio.to_thread(pg.drop, user_id, thought_id)
 

@@ -836,7 +836,7 @@ async def handle_add_session(
             text, figurant_facts=figurant_facts, ground_ref=ground_ref, ask_claude=intake.asker(ask_claude),
         )
         if data is None:
-            await log_error(text, "parse_error", bot_label="🌒 Arcana", error_code="–")
+            await log_error("", "parse_error", bot_label="🌒 Arcana", error_code="–")
             await message.answer(PARSE_HELP_TEXT, parse_mode="HTML")
             return
 
@@ -904,7 +904,7 @@ async def handle_add_session(
     except SessionParseError as e:
         logger.warning("session parse error: %s", e)
         await log_error(
-            (message.text or "")[:200], "parse_error",
+            "", "parse_error",
             bot_label="🌒 Arcana", error_code="parse",
         )
         await message.answer(PARSE_HELP_TEXT, parse_mode="HTML")
@@ -924,7 +924,7 @@ async def handle_add_session(
         else:
             code, suffix = "–", "что-то сломалось · пусть Кай правит код"
         logged = await log_error(
-            (message.text or "")[:200], "processing_error",
+            "", "processing_error",
             traceback=trace, bot_label="🌒 Arcana", error_code=code,
         )
         notion_status = "залогировано"
@@ -954,7 +954,7 @@ async def _finish_reading(
         await log_error(
             f"Колода {deck}: нет в справочнике — {', '.join(missing)}",
             "card_not_in_ref", bot_label="🌒 Arcana", error_code="ref",
-            context=(message.text or "")[:200],
+            context="",
         )
 
     # 3. Память
@@ -1232,10 +1232,10 @@ async def _handle_multi_session(
             missing = missing_cards(deck, ctx_cards)
             if missing:
                 await log_error(
-                    f"Колода {deck} · «{question}»: нет в справочнике — "
+                    f"Колода {deck}: нет в справочнике — "
                     f"{', '.join(missing)}",
                     "card_not_in_ref", bot_label="🌒 Arcana", error_code="ref",
-                    context=(message.text or "")[:200],
+                    context="",
                 )
 
             # Трактовка: режим A (причесать авторскую из голоса) vs B (сгенерить).

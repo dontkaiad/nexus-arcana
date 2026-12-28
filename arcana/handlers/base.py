@@ -7,7 +7,7 @@ import traceback as tb
 
 from aiogram import Router
 from aiogram.filters import CommandStart, Command
-from aiogram.types import Message, CallbackQuery
+from aiogram.types import Message, CallbackQuery, PhotoSize
 from core import memory_secrets
 from arcana import intake
 from arcana.handlers.reactions import reaction_for
@@ -321,12 +321,14 @@ async def _place(message: Message, text: str, user_id: str, _raw: str = "") -> N
     if intent:
         logger.info("deterministic intent=%s", intent)
     else:
+        await intake.asking(True)
         intent = (await ask_claude(
             text, system=ROUTER_SYSTEM, max_tokens=10,
             role="route",
             temperature=0,
             strict=True,          # no answer is not «не поняла»: the caller keeps the thought
         )).strip().lower()
+        await intake.asking(False)
 
     logger.info("intent=%s", intent)
 
@@ -598,7 +600,7 @@ async def route_message(
             return
 
         try:
-            with intake.watching():
+            with intake.watching(kept):
                 await _place(message, text, user_id, _raw)
         except LLMUnavailable:
             await _model_silent(message, words, user_id, kept)
@@ -611,16 +613,21 @@ async def route_message(
 
 async def _a_question_waits(uid: int) -> bool:
     """A dialog with one slot is open: the next kept thought would take its place."""
+    from arcana.handlers.barter_prompt import _load as barter_waits
+    from arcana.handlers.ritual_writeoff import _load as writeoff_waits
     from arcana.handlers.work_preview import has_pending as has_work
     from arcana.pending_clients import get_pending_client
     from arcana.pending_tarot import get_pending
-    return bool(has_work(uid) or await get_pending(uid) or await get_pending_client(uid) or _pkv.get(uid, _PK_UNKNOWN, ttl=_UNKNOWN_TTL))
+    return bool(has_work(uid) or writeoff_waits(uid) or barter_waits(uid) or await get_pending(uid)
+                or await get_pending_client(uid) or _pkv.get(uid, _PK_UNKNOWN, ttl=_UNKNOWN_TTL))
 
 
 def _as_said(query: CallbackQuery, thought) -> Message:
     """The kept message again: her words, its own id and date, the one who pressed."""
     message = message_as_actor(query, text=thought.text)
-    changes = {"message_id": thought.message_id, "date": thought.said_at, "reply_to_message": None}
+    changes = {"message_id": thought.message_id, "date": thought.said_at, "reply_to_message": None,
+               "photo": [PhotoSize(file_id=thought.file_id, file_unique_id=thought.file_id, width=0, height=0)]
+               if thought.file_id else None, "caption": thought.text if thought.file_id else None}
     if isinstance(message, Message):
         return message.model_copy(update=changes)
     for name, value in changes.items():
@@ -628,16 +635,30 @@ def _as_said(query: CallbackQuery, thought) -> Message:
     return message
 
 
+_sorting: set = set()          # chats being sorted now: a second press does nothing
+
+
 @router.callback_query(lambda c: c.data == intake.SORT)
 async def on_sort_thoughts(query: CallbackQuery, user_id: str = "") -> None:
     """«Разобрать N мыслей»: each kept message goes the old path, dated when it was said."""
     chat_id = query.message.chat.id
-    waiting = await thoughts_repo.waiting(user_id, chat_id) if user_id else []
-    await query.answer("Разбираю" if waiting else "Разбирать нечего.")
+    if chat_id in _sorting:
+        await query.answer("Уже разбираю.")
+        return
+    _sorting.add(chat_id)                      # before any await
     try:
-        await query.message.edit_reply_markup(reply_markup=None)
-    except Exception:  # noqa: BLE001
-        pass
+        await _sort(query, user_id, chat_id)
+    finally:
+        _sorting.discard(chat_id)
+
+
+async def _sort(query: CallbackQuery, user_id: str, chat_id: int) -> None:
+    waiting = await thoughts_repo.waiting(user_id, chat_id) if user_id else []
+    if waiting and await _a_question_waits(query.from_user.id):
+        await query.answer("Сначала ответь на открытый вопрос.", show_alert=True)
+        return                                  # the button stays
+    await query.answer("Разбираю" if waiting else "Разбирать нечего.")
+    said = None                                 # what is said above the button when something stays
     for thought in waiting:
         if not await thoughts_repo.claim(user_id, thought.id):
             continue
@@ -649,20 +670,29 @@ async def on_sort_thoughts(query: CallbackQuery, user_id: str = "") -> None:
                     from core.layout import maybe_convert
                     from core.preprocess import normalize_text
                     text = await normalize_text(maybe_convert(text.strip()), user_id=user_id)
+                if thought.context:
+                    text = f"[контекст: {thought.context}]\n{text}"
                 await _place(message, text, user_id, thought.text if thought.source == "voice" else "")
         except LLMUnavailable:
             await thoughts_repo.release(user_id, thought.id)
             llm_health.mark_notified()
-            await intake.offer(query.message, user_id)
-            return
-        except Exception as e:  # noqa: BLE001
+            said = intake.SAID
+            break
+        except Exception as e:  # noqa: BLE001 — one that fails does not stand in the way of the rest
             await thoughts_repo.release(user_id, thought.id)
             await _failed(message, e)
-            return
+            said = "Не всё разобрала, остальное ждёт."
+            continue
         await thoughts_repo.move(user_id, thought.id, "unsorted", "placed")
         if await _a_question_waits(query.from_user.id):
-            await intake.offer(query.message, user_id, "Остальное разберу после ответа.")
-            return
+            said = "Остальное разберу после ответа."
+            break
+    try:                                        # only now: a restart in the middle leaves the button to press
+        await query.message.edit_reply_markup(reply_markup=None)
+    except Exception:  # noqa: BLE001
+        pass
+    if said:
+        await intake.offer(query.message, user_id, said)
 
 
 @router.callback_query(lambda c: c.data and c.data.startswith("aunk_"))
