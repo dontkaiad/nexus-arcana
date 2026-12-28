@@ -118,16 +118,12 @@ def _with_undo(kb: InlineKeyboardMarkup, write_id: int) -> InlineKeyboardMarkup:
 
 @router.callback_query(F.data.startswith("client_undo:"))
 async def cb_client_undo(query: CallbackQuery, user_id: str = "") -> None:
-    async def take_back(owner: str, write_id: int) -> str:
-        from arcana.pending_clients import delete_pending_client, get_pending_client
-        outcome, card = await clients_gate.undo(owner, write_id)
-        # the collecting mode still holds what was just taken back and would write it again
-        pending = await get_pending_client(query.from_user.id) if card else None
-        if pending and str(pending.get("page_id")) == card:
-            await delete_pending_client(query.from_user.id)
-        return outcome
-
-    await practice_undo.press(query, user_id, take_back)
+    from arcana.pending_clients import delete_pending_client, get_pending_client
+    taken = await practice_undo.press(query, user_id, "client")
+    # the collecting mode still holds what was just taken back and would write it again
+    pending = await get_pending_client(query.from_user.id) if taken.rows else None
+    if pending and str(pending.get("page_id")) == taken.rows[0]:
+        await delete_pending_client(query.from_user.id)
 
 
 async def _update_notion(page_id: str, pending: dict) -> "tuple[bool, int]":
@@ -262,7 +258,8 @@ async def handle_add_client(message: Message, text: str, user_id: str = "") -> N
     uid = message.from_user.id
 
     # ── Проверка дублей ──────────────────────────────────────────────────────
-    existing = await clients_gate.find(user_id, name)
+    # her own «new client»: a card with a part of the name is offered too, and she answers by a button
+    existing = await clients_gate.find(user_id, name) or await _repo.find(name, user_id=user_id)
     if existing:
         await save_pending_client(uid, {
             "step": "confirm_duplicate",

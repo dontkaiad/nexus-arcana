@@ -7,7 +7,9 @@ from datetime import datetime, timezone, timedelta
 from typing import Optional
 
 from aiogram.types import InlineKeyboardMarkup, Message
-from core.claude_client import ask_claude
+from arcana import intake
+from core import said_at
+from core.claude_client import LLMUnavailable, ask_claude
 from core.error_log import log_error
 from core.repos.finance_repo import _repo as _finance_repo
 from core.shared_handlers import get_user_tz
@@ -51,9 +53,9 @@ async def handle_add_ritual(
             if pending and pending.get("type") == "awaiting_ritual_clarification":
                 accumulated_text = (pending.get("text") or "") + "\n" + text
 
-            data = await rituals_gate.parse_ritual(accumulated_text, ask_claude=ask_claude)
+            data = await rituals_gate.parse_ritual(accumulated_text, ask_claude=intake.asker(ask_claude))
             if data is None:
-                await log_error(text, "parse_error", bot_label="🌒 Arcana", error_code="–")
+                await log_error("", "parse_error", bot_label="🌒 Arcana", error_code="–")
                 await message.answer("⚠️ Не смог разобрать ритуал. Опиши подробнее.")
                 return False
 
@@ -116,7 +118,7 @@ async def handle_add_ritual(
         # 3 Voyage-запросов из общего 3 RPM бюджета. Вернуть вместе с реальной
         # прокидкой в LLM-промпт, когда фича появится.
 
-        today = (at.astimezone(tz) if at else datetime.now(tz)).strftime("%Y-%m-%d")
+        today = (at.astimezone(tz) if at else said_at.now(tz)).strftime("%Y-%m-%d")
         saved = await rituals_gate.save(
             date=today,
             ritual_type="Личный" if not client_name else "Клиентский",
@@ -213,6 +215,8 @@ async def handle_add_ritual(
                 logger.warning("barter prompt failed: %s", e)
         return True
 
+    except LLMUnavailable:
+        raise                      # only while the router watches: the thought is kept (arcana/intake)
     except Exception as e:
         trace = tb.format_exc()
         logger.error("handle_add_ritual error: %s", trace)
@@ -228,7 +232,7 @@ async def handle_add_ritual(
         else:
             code, suffix = "–", "что-то сломалось · пусть Кай правит код"
         logged = await log_error(
-            (message.text or "")[:200], "processing_error",
+            "", "processing_error",
             traceback=trace, bot_label="🌒 Arcana", error_code=code
         )
         notion_status = "залогировано"

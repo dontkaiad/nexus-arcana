@@ -9,7 +9,9 @@ from typing import List, Optional
 from aiogram import Router, F
 from aiogram.types import Message, CallbackQuery, InlineKeyboardMarkup, InlineKeyboardButton
 
+from arcana import intake
 from core import arcana_gate, llm_health
+from core.arcana_gate.undo import take_back
 from core.claude_client import LLMUnavailable, ask_claude
 from core.error_log import log_error
 from arcana.repos.grimoire_repo import (
@@ -389,8 +391,7 @@ _UNDO_WORDS = {"undone": "↩️ Убрала из гримуара", "already_u
 
 @router.callback_query(F.data.startswith("grim_undo:"))
 async def cb_grimoire_undo(query: CallbackQuery, user_id: str = "") -> None:
-    number = query.data.partition(":")[2]
-    outcome = await arcana_gate.gateway().grimoire_undo(user_id, int(number)) if number.isdigit() else "not_found"
+    outcome = (await take_back(user_id, "grimoire", query.data.partition(":")[2])).outcome
     await query.answer(_UNDO_WORDS[outcome], show_alert=outcome != "undone")
     if outcome in ("undone", "already_undone"):
         try:
@@ -473,6 +474,8 @@ async def handle_grimoire_add(message: Message, text: str, user_id: str = "") ->
     except LLMUnavailable:
         # The model is down: only words said to the grimoire outright are written; a guess of the router is not.
         words = said_to_grimoire(text)
+        if not words and intake.is_watching():
+            raise                      # the thought is kept (arcana/intake)
         if words:
             await write_without_model(message, words, user_id)
         else:

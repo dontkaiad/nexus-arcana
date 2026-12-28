@@ -154,7 +154,7 @@ async def test_multi_session_person_subject_shows_resolve_dialog():
     msg = _msg("что чувствует Пётр\nчто думает")
     ask = AsyncMock()
 
-    with patch.object(sess._client_repo, "find", AsyncMock(return_value=None)), \
+    with patch.object(sess.clients_gate, "find", AsyncMock(return_value=None)), \
          patch("arcana.handlers.new_client.ask", ask), \
          patch("core.client_resolve.is_valid_client_name", return_value=True):
         written = await sess._handle_multi_session(
@@ -178,7 +178,7 @@ async def test_multi_session_self_marker_no_dialog():
     msg = _msg("что чувствует Пётр ко мне, наши перспективы — это мне расклад")
     ask = AsyncMock()
 
-    with patch.object(sess._client_repo, "find", AsyncMock(return_value=None)), \
+    with patch.object(sess.clients_gate, "find", AsyncMock(return_value=None)), \
          patch("arcana.handlers.new_client.ask", ask), \
          patch("core.client_resolve.resolve_self_client", AsyncMock(return_value="self-1")), \
          patch("core.client_resolve.is_valid_client_name", return_value=True), \

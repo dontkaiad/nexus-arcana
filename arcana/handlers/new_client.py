@@ -1,4 +1,4 @@
-"""A name with no card yet, said with a reading, a ritual or a work: the bot asks and never creates the card by itself
+"""A name with no card yet, said with a reading, a ritual, a work or a client photo: the bot asks and never creates the card by itself
 (ADR-0083, answer 5). What was already read from the message waits in arcana/pending_new_client.py and is written after
 the answer, without reading the message again."""
 from __future__ import annotations
@@ -12,6 +12,7 @@ from aiogram import F, Router
 from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
 
 from arcana import pending_new_client as held_store
+from core import name_case, said_at
 from core.arcana_gate import clients as clients_gate
 from core.client_resolve import CLIENT_TYPE_FREE, CLIENT_TYPE_PAID, resolve_self_client
 from core.message_pages import save_message_page
@@ -23,12 +24,15 @@ router = Router()
 _TYPES = {"paid": CLIENT_TYPE_PAID, "free": CLIENT_TYPE_FREE}
 
 
+_NO = {"reply": "❌ Не менять", "photo": "❌ Не добавлять"}
+
+
 def _keyboard(slug: str, similar: list, kind: str) -> InlineKeyboardMarkup:
     rows = [[InlineKeyboardButton(text=f"👤 {c.name}", callback_data=f"ncl:use:{slug}:{c.id}")] for c in similar]
     rows.append([InlineKeyboardButton(text="🤝 Завести · платный", callback_data=f"ncl:paid:{slug}")])
     rows.append([InlineKeyboardButton(text="🎁 Завести · бесплатный", callback_data=f"ncl:free:{slug}")])
     rows.append([InlineKeyboardButton(text="🌟 Это мне", callback_data=f"ncl:self:{slug}"),
-                 cancel_button("❌ Не менять" if kind == "reply" else "❌ Не записывать", f"ncl:no:{slug}")])
+                 cancel_button(_NO.get(kind, "❌ Не записывать"), f"ncl:no:{slug}")])
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
@@ -36,12 +40,16 @@ async def ask(message: Message, name: str, *, user_id: str, kind: str, payload: 
     similar = await clients_gate.similar(user_id, name)
     slug = held_store.hold(message.from_user.id, {
         "kind": kind, "name": name, "user_id": user_id, "payload": payload,
-        "at": datetime.now(timezone.utc).isoformat(),     # the record is of the day it was said, not of the answer
+        "at": said_at.now(timezone.utc).isoformat(),     # the record is of the day it was said, not of the answer
     })
     lines = [f"Клиента «{html.escape(name)}» у меня нет. Завести клиента?"]
-    if similar:
+    if sum(name_case.same_name(name, c.name) for c in similar) > 1:
+        lines = [f"Карточек на имя «{html.escape(name)}» несколько. Какая нужна?"]
+    elif similar:
         lines.append("Есть похожее имя, оно первой кнопкой.")
-    if kind != "reply":
+    if kind == "photo":
+        lines.append("<i>Фото пришлёшь после ответа.</i>")
+    elif kind != "reply":
         lines.append("<i>Пока не ответишь, запись ждёт и ещё не записана.</i>")
     await message.answer("\n".join(lines), parse_mode="HTML", reply_markup=_keyboard(slug, similar, kind))
 
@@ -98,6 +106,10 @@ async def _write(message: Message, held: Dict[str, Any], client_id: str, client_
                                      "client_name": client_name, "user_id": user_id,
                                      **({"work_type": "🌟 Личная"} if own else {})})
         return True
+    if kind == "photo":
+        from arcana.handlers.client_photo import await_photo
+        await await_photo(message, client_id, client_name or "Кай")
+        return True
     if kind == "reply":
         from arcana.repos.sessions_repo import SessionsRepo
         ok = await SessionsRepo().set_props(payload["page_id"], user_id, client_id=client_id,
@@ -122,7 +134,7 @@ async def cb_new_client(call: CallbackQuery) -> None:
     try:
         if action == "no":
             ok = True
-            await message.answer("❌ Не записала.")
+            await message.answer("❌ Хорошо, не добавляю." if held["kind"] == "photo" else "❌ Не записала.")
         else:
             user_id, name = held["user_id"], held["name"]
             client_id, client_name = None, None

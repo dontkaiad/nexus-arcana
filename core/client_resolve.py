@@ -25,37 +25,6 @@ def should_skip_payment(client_type: Optional[str]) -> bool:
     return (client_type or "") in (CLIENT_TYPE_SELF, CLIENT_TYPE_FREE)
 
 
-async def find_or_create_client(
-    name: str,
-    *,
-    user_id: str = "",
-    default_type: Optional[str] = None,
-) -> tuple[Optional[str], bool]:
-    """Находит клиента по имени в PG; если нет — создаёт там же.
-
-    Возвращает (str(pg_id), created). str(pg_id) используется как client_id
-    во всех arcana-доменах. None означает ошибку создания.
-    """
-    from core.arcana_gate import clients as clients_gate
-    try:
-        existing = await clients_gate.find(user_id, name)
-        if existing:
-            return existing.id, False
-        outcome, client_id, _ = await clients_gate.create(user_id, name=name,
-                                                          client_type=default_type or CLIENT_TYPE_PAID)
-        if not client_id:
-            return None, False
-        try:
-            from core.preprocess import invalidate_whitelist
-            invalidate_whitelist(user_id)
-        except Exception:
-            pass
-        return client_id, outcome == "recorded"
-    except Exception as e:
-        logger.warning("find_or_create_client: failed for %r: %s", name, e)
-        return None, False
-
-
 async def client_find(name: str, user_id: str = "") -> Optional[dict]:
     """PG-backed поиск клиента по имени. Возвращает {'id': str, 'name': str} или None."""
     try:

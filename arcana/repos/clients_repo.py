@@ -76,6 +76,9 @@ class ClientsRepo:
     ) -> Optional[Client]:
         return await _pg_clients().find(name, user_id)
 
+    async def variants(self, user_id: str) -> Dict[str, List[str]]:
+        return await _pg_clients().variants(user_id)
+
     async def add(
         self,
         name: str,
