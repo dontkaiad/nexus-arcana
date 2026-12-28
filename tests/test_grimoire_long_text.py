@@ -7,6 +7,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+import arcana.deeds.grimoire as deeds
 import arcana.handlers.grimoire as gmod
 from arcana.handlers.grimoire import (
     GRIMOIRE_CATEGORIES, GRIMOIRE_THEMES, handle_grimoire_add,
@@ -40,7 +41,7 @@ def _msg():
 async def _add(text, llm_return):
     msg = _msg()
     with patch.object(gmod, "ask_claude", AsyncMock(return_value=llm_return)) as llm, \
-         patch.object(gmod._repo, "add", AsyncMock(return_value="g-1")) as add, \
+         patch.object(deeds._repo, "record", AsyncMock(return_value=("g-1", 1))) as add, \
          patch.object(gmod, "log_error", AsyncMock()):
         await handle_grimoire_add(msg, text, user_id="u1")
     return msg, llm, add
@@ -112,7 +113,7 @@ async def test_split_callbacks_one_and_many():
         q.from_user.id = 7
         q.message = _msg()
         q.answer = AsyncMock()
-        with patch.object(gmod._repo, "add", AsyncMock(return_value="g-1")) as add2:
+        with patch.object(deeds._repo, "record", AsyncMock(return_value=("g-1", 1))) as add2:
             await cb_grimoire_split(q)
         assert add2.await_count == expected_calls, data
         for call in add2.await_args_list:

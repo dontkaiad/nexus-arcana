@@ -3,9 +3,9 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from typing import Optional, List
+from typing import Optional, List, Tuple
 
-from sqlalchemy import select, or_
+from sqlalchemy import func, select, or_, text as sql
 
 from core.owner import require_owner
 from arcana.repos.grimoire_repo import GrimoireEntry
@@ -114,6 +114,31 @@ class PgGrimoireRepo:
                 ).returning(grimoire_entries.c.id)
             ).fetchone()
         return str(row[0]) if row else None
+
+    def _record_sync(self, title: str, category: str, themes: Optional[List[str]], text: str, source: str,
+                     user_id: str) -> Optional[Tuple[str, int]]:
+        owner = require_owner(user_id)
+        with get_engine().begin() as conn:
+            # two presses at once must not make two entries
+            conn.execute(sql("SELECT pg_advisory_xact_lock(hashtext(:k))"), {"k": "grimoire:" + owner})
+            same = conn.execute(select(grimoire_entries.c.id).where(
+                grimoire_entries.c.user_id == owner, grimoire_entries.c.title == title,
+                func.coalesce(grimoire_entries.c.text, "") == text).limit(1)).scalar()
+            if same is not None:
+                return str(same), 0
+            entry_id = conn.execute(grimoire_entries.insert().values(
+                title=title, category_id=_resolve(conn, _code_for(category)),
+                themes=", ".join(themes) if themes else None, verified=False, text=text or None, source=source or None,
+                user_id=owner).returning(grimoire_entries.c.id)).scalar_one()
+            write_id = conn.execute(sql(
+                "INSERT INTO practice_writes (user_id, kind, row_id, after) "
+                "SELECT :u, 'grimoire', g.id, to_jsonb(g) FROM grimoire_entries g WHERE g.id = :i RETURNING id"),
+                {"u": owner, "i": entry_id}).scalar_one()
+        return str(entry_id), int(write_id)
+
+    async def record(self, *, user_id: str, title: str, category: str, themes: Optional[List[str]] = None,
+                     text: str = "", source: str = "") -> Optional[Tuple[str, int]]:
+        return await asyncio.to_thread(self._record_sync, title, category, themes, text, source, user_id)
 
     def _list_by_category_sync(
         self, category: str, user_id: str

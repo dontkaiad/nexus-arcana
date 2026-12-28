@@ -8,7 +8,7 @@ from typing import List, Optional
 from aiogram import Router, F
 from aiogram.types import Message, CallbackQuery, InlineKeyboardMarkup, InlineKeyboardButton
 
-from core import llm_health
+from core import arcana_gate, llm_health
 from core.claude_client import LLMUnavailable, ask_claude
 from core.error_log import log_error
 from arcana.repos.grimoire_repo import (
@@ -353,14 +353,15 @@ def _normalise_themes(raw_themes) -> list:
 
 async def _save_entry(message: Message, *, title: str, category: str, themes: list,
                       text: str, source: str, user_id: str) -> bool:
-    page_id = await _repo.add(
+    done = await arcana_gate.gateway().grimoire_record(
         title=title, category=category, themes=themes if themes else None,
         text=text or "", source=source or "", user_id=user_id,
     )
-    if not page_id:
+    if not done.ok:
         return False
     import html as _html
-    reply = f"📖 Записано в гримуар: {category} <b>{_html.escape(title)}</b>"
+    head = "📖 Записано в гримуар" if done.write_id else "📖 Это в гримуаре уже есть"
+    reply = f"{head}: {category} <b>{_html.escape(title)}</b>"
     if themes:
         reply += f" [{' · '.join(themes)}]"
     await message.answer(reply, parse_mode="HTML")

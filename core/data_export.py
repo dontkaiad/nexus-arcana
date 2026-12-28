@@ -100,7 +100,7 @@ ENTITY_OF: Dict[str, str] = {
     "nexus_lists": "lists", "arcana_inventory": "lists", "nexus_lists_mcp_writes": "lists",
     "nexus_budget": "finance", "arcana_pnl": "finance", "cushion": "finance", "cushion_transactions": "finance",
     "debts": "finance", "goals": "finance", "budget_lines": "finance", "budget_windfall": "finance", "arcana_codewords": "arcana",
-    "clients": "arcana", "sessions": "arcana", "rituals": "arcana", "grimoire_entries": "arcana",
+    "clients": "arcana", "sessions": "arcana", "rituals": "arcana", "grimoire_entries": "arcana", "practice_writes": "arcana",
     "booking": "booking", "booking_availability": "booking", "booking_block": "booking", "booking_meeting_type": "booking",
     "core_identity": "identity", "user_settings": "identity", "owner_settings": "identity",
 }
