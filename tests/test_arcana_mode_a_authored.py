@@ -137,6 +137,7 @@ def _save_post_patches(summary_mock, rag_mock):
     repo.add = AsyncMock(return_value="pg-1")
     repo.record = AsyncMock(side_effect=_recorded(repo))
     repo.note_work = AsyncMock()
+    repo.note_batch = AsyncMock(return_value=1)
     repo.get_mode_category_for_client = AsyncMock(return_value=(None, None))
     repo.resolve_category_code = AsyncMock(return_value=None)
     return [
@@ -237,6 +238,7 @@ def _common_handler_patches(fake_ask, rag_safe=None, rag_batch=None):
     repo.add = AsyncMock(return_value="pg-1")
     repo.record = AsyncMock(side_effect=_recorded(repo))
     repo.note_work = AsyncMock()
+    repo.note_batch = AsyncMock(return_value=1)
     repo.prev_for_client = AsyncMock(return_value=[])
     repo.session_group_exists = AsyncMock(return_value=False)
     repo.set_photo_url = AsyncMock(return_value=True)

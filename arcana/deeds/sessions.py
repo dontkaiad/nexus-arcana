@@ -81,9 +81,18 @@ async def verdict(user_id: str, page_id: str, code: str) -> Tuple[bool, int]:
     return True, await journal.changed(user_id, "session_verdict", "sessions", page_id, before, ("outcome_id",))
 
 
-async def undo_save(user_id: str, first: int, last: int) -> Tuple[str, List[str]]:
-    """Take back the readings of one save (journal ids first..last). (outcome, removed page ids)."""
-    return await _repo.undo_saved(first, last, user_id)
+async def batch(user_id: str, write_ids: List[int]) -> int:
+    """The id that «Вернуть» takes for everything one message saved; 0: nothing to take back."""
+    if not user_id or not write_ids:
+        return 0
+    return write_ids[0] if len(write_ids) == 1 else await _repo.note_batch(write_ids, user_id)
+
+
+async def undo_save(user_id: str, write_id: int) -> Tuple[str, List[str]]:
+    """Take back a saved reading or a `batch`. (outcome, removed page ids)."""
+    if not user_id:
+        return journal.NOT_FOUND, []
+    return await _repo.undo_saved(write_id, user_id)
 
 
 async def undo_verdict(user_id: str, write_id: int) -> str:

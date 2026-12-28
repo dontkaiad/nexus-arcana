@@ -120,6 +120,7 @@ def _multi_repo(*, known_subject_id=None, recent_areas=None):
     repo.add = AsyncMock(return_value="pg-1")
     repo.record = AsyncMock(side_effect=_recorded(repo))
     repo.note_work = AsyncMock()
+    repo.note_batch = AsyncMock(return_value=1)
     repo.prev_for_client = AsyncMock(return_value=[])
     repo.session_group_exists = AsyncMock(return_value=False)
     repo.group_subject_id = AsyncMock(return_value=known_subject_id)

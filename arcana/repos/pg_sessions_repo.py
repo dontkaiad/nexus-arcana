@@ -297,7 +297,9 @@ class PgSessionsRepo:
 
     # ── actions of the practice (ADR-0083) ───────────────────────────────────
 
-    _SAME = ("client_id", "occurred_at", "question", "cards", "bottom_card", "deck", "session_name")
+    # the money is part of it: a reading sent again with a sum added must not lose the sum
+    _SAME = ("client_id", "occurred_at", "question", "cards", "bottom_card", "deck", "session_name",
+             "amount", "paid", "payment_src_id")
 
     def _record_sync(self, args) -> Optional[tuple]:
         user_id = require_owner(args["user_id"])
@@ -339,9 +341,9 @@ class PgSessionsRepo:
             "AND NOT EXISTS (SELECT 1 FROM sessions s WHERE s.user_id = :u AND s.work_id = :w AND NOT s.archived)"),
             {"w": work_id, "u": user_id})
 
-    async def undo_saved(self, first: int, last: int, user_id: str) -> tuple:
-        """Every reading written by journal ids first..last. (outcome, removed session ids)."""
-        ids = await asyncio.to_thread(self._writes_sync, first, last, user_id)
+    async def undo_saved(self, write_id: int, user_id: str) -> tuple:
+        """One saved reading, or all readings of one send (`note_batch`). (outcome, removed session ids)."""
+        ids = await asyncio.to_thread(self._batch_sync, write_id, user_id)
         outcomes, removed = [], []
         for write_id in ids:
             # linking a work, a photo, summaries and the theme's person come after the save and are not an edit
@@ -359,11 +361,20 @@ class PgSessionsRepo:
                 return wanted, removed
         return journal.NOT_FOUND, removed
 
-    def _writes_sync(self, first: int, last: int, user_id: str) -> list:
+    def _batch_sync(self, write_id: int, user_id: str) -> list:
         with get_engine().connect() as conn:
-            return [r[0] for r in conn.execute(sql(
-                "SELECT id FROM practice_writes WHERE user_id = :u AND kind = 'session_add' "
-                "AND id BETWEEN :a AND :b ORDER BY id"), {"u": require_owner(user_id), "a": first, "b": last})]
+            writes = conn.execute(sql(
+                "SELECT after->'writes' FROM practice_writes WHERE id = :i AND user_id = :u AND kind = 'session_batch'"),
+                {"i": write_id, "u": require_owner(user_id)}).scalar()
+        return [int(i) for i in writes] if writes else [write_id]
+
+    def _note_batch_sync(self, write_ids: list, user_id: str) -> int:
+        with get_engine().begin() as conn:
+            return journal.note(conn, user_id, "session_batch", 0, {"writes": list(write_ids)})
+
+    async def note_batch(self, write_ids: list, user_id: str) -> int:
+        """One journal id that stands for exactly these writes: what one message saved."""
+        return await asyncio.to_thread(self._note_batch_sync, write_ids, user_id)
 
     def _find_by_id_sync(self, session_id: str, user_id: str) -> Optional[TripletEntry]:
         try:

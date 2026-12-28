@@ -51,10 +51,10 @@ async def test_the_same_reading_is_not_written_twice():
 async def test_taking_a_save_back_is_the_owners_and_only_once():
     user = _user()
     saved = await readings.save(user_id=user, **READING)
-    assert await readings.undo_save(_user(), saved.write_id, saved.write_id) == ("not_found", [])
-    assert await readings.undo_save(user, saved.write_id, saved.write_id) == ("undone", [saved.page_id])
+    assert await readings.undo_save(_user(), saved.write_id) == ("not_found", [])
+    assert await readings.undo_save(user, saved.write_id) == ("undone", [saved.page_id])
     assert _rows(user)[0]["archived"]
-    assert (await readings.undo_save(user, saved.write_id, saved.write_id))[0] == "already_undone"
+    assert (await readings.undo_save(user, saved.write_id))[0] == "already_undone"
     assert (await readings.save(user_id=user, **READING)).write_id          # it may be written again
 
 
@@ -69,7 +69,7 @@ async def test_a_work_made_for_the_reading_leaves_with_it():
     saved = await readings.save(user_id=user, client_id=client_id, **READING)
     work_id, created = await readings.link_work(user, [saved.page_id], client_id, "Расклад")
     assert created
-    assert (await readings.undo_save(user, saved.write_id, saved.write_id))[0] == "undone"
+    assert (await readings.undo_save(user, saved.write_id))[0] == "undone"
     with get_engine().connect() as conn:
         assert conn.execute(text("SELECT s.code FROM works w JOIN work_status s ON s.id = w.status_id WHERE w.id = :i"),
                             {"i": int(work_id)}).scalar() == "archived"
@@ -85,3 +85,21 @@ async def test_a_verdict_is_taken_back():
     assert await readings.verdict(user, saved.page_id, "yes") == (True, 0)
     assert await readings.undo_verdict(user, write_id) == "undone"
     assert _rows(user)[0]["outcome_id"] == before
+
+
+async def test_taking_a_theme_back_leaves_what_was_saved_between():
+    user = _user()
+    one = await readings.save(user_id=user, **READING)
+    between = await readings.save(user_id=user, **{**READING, "question": "Посторонний вопрос"})
+    two = await readings.save(user_id=user, **{**READING, "cards": "The Moon"})
+    batch = await readings.batch(user, [one.write_id, two.write_id])
+    assert await readings.undo_save(_user(), batch) == ("not_found", [])
+    assert await readings.undo_save(user, batch) == ("undone", [one.page_id, two.page_id])
+    assert [r["archived"] for r in _rows(user)] == [True, False, True] and between.page_id
+
+
+async def test_a_sum_added_on_resend_is_not_dropped():
+    user = _user()
+    await readings.save(user_id=user, **READING)
+    assert (await readings.save(user_id=user, amount=500, **READING)).outcome == readings.SAVED
+    assert len(_rows(user)) == 2

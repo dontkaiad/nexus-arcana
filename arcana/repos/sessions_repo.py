@@ -79,8 +79,11 @@ class SessionsRepo:
     async def note_work(self, session_id: str, work_id: str, user_id: str) -> None:
         await _pg_repo().note_work(session_id, work_id, user_id)
 
-    async def undo_saved(self, first: int, last: int, user_id: str) -> tuple:
-        return await _pg_repo().undo_saved(first, last, user_id)
+    async def undo_saved(self, write_id: int, user_id: str) -> tuple:
+        return await _pg_repo().undo_saved(write_id, user_id)
+
+    async def note_batch(self, write_ids: list, user_id: str) -> int:
+        return await _pg_repo().note_batch(write_ids, user_id)
 
     async def _values(
         self,

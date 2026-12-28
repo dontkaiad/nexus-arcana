@@ -976,7 +976,7 @@ async def _save_and_post_triplet(
     )
     if saved.outcome == sessions_gate.ALREADY:
         await message.answer("Такой расклад сегодня уже записан, второй раз не пишу.")
-        return None
+        return saved.page_id                    # a photo sent with the repeat still goes to it
     if not saved.ok:
         await message.answer("⚠️ Не получилось сохранить расклад.")
         return None
@@ -1863,7 +1863,8 @@ async def _handle_multi_session(
     if already_n:
         final_msg += f"\nУже записаны раньше, второй раз не писала: {already_n}"
     await send_long(message, final_msg, parse_mode="HTML",
-                    reply_markup=_undo_all_keyboard(write_ids))
+                    reply_markup=practice_undo.keyboard(
+                        "session_undo", await sessions_gate.batch(user_id, write_ids)))
 
     # Кнопки оплаты ЗА СЕССИЮ ЦЕЛИКОМ — anchor = first saved triplet.
     # Skip для self/бесплатных и для сессий, где ни одного триплета не сохранили.
@@ -2019,13 +2020,6 @@ async def cb_triplet_correct(call: CallbackQuery) -> None:
     )
 
 
-def _undo_all_keyboard(write_ids: List[int]) -> Optional[InlineKeyboardMarkup]:
-    if not write_ids:
-        return None
-    return InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(
-        text="↩️ Вернуть", callback_data=f"session_undo:{min(write_ids)}:{max(write_ids)}")]])
-
-
 async def _after_removal(entry: TripletEntry, user_id: str) -> None:
     """Что пересчитать, когда триплет убран (кнопкой «Удалить» или «Вернуть»)."""
     # RAG-AB: убрать вектор из pgvector — soft-delete оставляет строку в PG, но
@@ -2056,11 +2050,10 @@ async def cb_session_verdict_undo(call: CallbackQuery, user_id: str = "") -> Non
 
 @router.callback_query(F.data.startswith("session_undo:"))
 async def cb_session_undo(call: CallbackQuery, user_id: str = "") -> None:
-    """session_undo:<first>[:<last>] — записи журнала одной отправки."""
-    first, _, last = call.data.partition(":")[2].partition(":")
+    number = call.data.partition(":")[2]
     outcome, removed = "not_found", []
-    if first.isdigit() and (last or first).isdigit():
-        outcome, removed = await sessions_gate.undo_save(user_id, int(first), int(last or first))
+    if number.isdigit():
+        outcome, removed = await sessions_gate.undo_save(user_id, int(number))
     for page_id in removed:
         entry = await _repo.find_by_short_id(page_id, user_id)     # archived rows are still readable by id
         if entry:
