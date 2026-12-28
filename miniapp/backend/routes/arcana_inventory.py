@@ -192,14 +192,11 @@ class InventoryEditBody(BaseModel):
 
 async def _ensure_owned(item_id: str, user_id: str) -> InventoryItem:
     """Подгрузить item из PG + проверить что это инвентарь этого юзера."""
-    item = await _arcana_inv_repo.get_by_id(item_id)
+    item = await _arcana_inv_repo.get_by_id(item_id, user_id) if user_id else None
     if not item:
         raise HTTPException(status_code=404, detail="not found")
     if item.list_type != "инвентарь":
         raise HTTPException(status_code=404, detail="not an inventory item")
-    # допускаем legacy items без owner
-    if not user_id or (item.user_id and item.user_id != user_id):
-        raise HTTPException(status_code=404, detail="not found")
     return item
 
 
@@ -221,7 +218,7 @@ async def edit_inventory(
         fields["expires_at"] = body.expires or None
     if not fields:
         return {"ok": True, "noop": True}
-    await _arcana_inv_repo.update(item_id, **fields)
+    await _arcana_inv_repo.update(item_id, user_id, **fields)
     return {"ok": True}
 
 
@@ -260,7 +257,7 @@ async def purchase_inventory(
         )
         if body.qty_added is not None and body.qty_added > 0:
             cur = float(inv_item.quantity or 0)
-            await _arcana_inv_repo.update(item_id, quantity=cur + float(body.qty_added))
+            await _arcana_inv_repo.update(item_id, user_id, quantity=cur + float(body.qty_added))
         from html import escape as _esc
         return {
             "ok": True,

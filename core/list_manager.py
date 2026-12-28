@@ -399,7 +399,7 @@ async def check_items(
                 update_fields: dict = {"status": _pg_status("Done")}
                 if price:
                     update_fields["price_actual"] = float(price)
-                await _nexus_repo.update(found_id, **update_fields)
+                await _nexus_repo.update(found_id, user_page_id, **update_fields)
             else:
                 await _arcana_repo.update_status(found_id, "Done")
 
@@ -534,10 +534,10 @@ async def checklist_toggle(
         return {"checked": it.name, "group": group, "group_complete": group_complete}
 
 
-async def checklist_toggle_by_id(page_id: str, bot_name: str) -> dict:
+async def checklist_toggle_by_id(page_id: str, bot_name: str, user_page_id: str) -> dict:
     """Toggle чеклист-айтема по id."""
     if bot_name == "☀️ Nexus":
-        it = await _nexus_repo.get_by_id(page_id)
+        it = await _nexus_repo.get_by_id(page_id, user_page_id)
         if not it:
             return {"error": "not_found"}
         await _nexus_repo.update_status(page_id, "Done")
@@ -548,7 +548,7 @@ async def checklist_toggle_by_id(page_id: str, bot_name: str) -> dict:
             group_complete = remaining == 0
         return {"name": it.name, "group": group, "group_complete": group_complete}
     else:
-        it = await _arcana_repo.get_by_id(page_id)
+        it = await _arcana_repo.get_by_id(page_id, user_page_id)
         if not it:
             return {"error": "not_found"}
         await _arcana_repo.update_status(page_id, "Done")
@@ -566,9 +566,9 @@ async def buy_mark_done_by_id(page_id: str, price: float, bot_name: str, user_pa
     it = None
 
     if is_nexus:
-        it = await _nexus_repo.get_by_id(page_id)
+        it = await _nexus_repo.get_by_id(page_id, user_page_id)
     else:
-        it = await _arcana_repo.get_by_id(page_id)
+        it = await _arcana_repo.get_by_id(page_id, user_page_id)
 
     if not it:
         return {"error": "not_found"}
@@ -577,7 +577,7 @@ async def buy_mark_done_by_id(page_id: str, price: float, bot_name: str, user_pa
         update_fields: dict = {"status": _pg_status("Done")}
         if price:
             update_fields["price_actual"] = float(price)
-        await _nexus_repo.update(page_id, **update_fields)
+        await _nexus_repo.update(page_id, user_page_id, **update_fields)
     else:
         await _arcana_repo.update_status(page_id, "Done")
 
@@ -710,9 +710,9 @@ async def inventory_update(
         it = results[0]
         iid = str(it.id)
         if quantity <= 0:
-            await _nexus_repo.update(iid, quantity=0.0, status=_pg_status("Archived"))
+            await _nexus_repo.update(iid, user_page_id, quantity=0.0, status=_pg_status("Archived"))
         else:
-            await _nexus_repo.update(iid, quantity=float(quantity))
+            await _nexus_repo.update(iid, user_page_id, quantity=float(quantity))
     else:
         results = await _arcana_repo.search(item_name, user_id=user_page_id, page_size=5)
         if not results:
@@ -720,9 +720,9 @@ async def inventory_update(
         it = results[0]
         iid = str(it.id)
         if quantity <= 0:
-            await _arcana_repo.update(iid, quantity=0.0, status=_pg_status("Archived"))
+            await _arcana_repo.update(iid, user_page_id, quantity=0.0, status=_pg_status("Archived"))
         else:
-            await _arcana_repo.update(iid, quantity=float(quantity))
+            await _arcana_repo.update(iid, user_page_id, quantity=float(quantity))
 
     return {
         "updated": it.name,

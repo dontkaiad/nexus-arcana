@@ -1690,21 +1690,17 @@ _LIST_TYPES = {
 
 
 async def _get_list_item_pg(item_id: str, user_id: str):
-    """Найти item в nexus_lists (first) или arcana_inventory. 404 если не найден.
+    """Найти item владельца в nexus_lists (first) или arcana_inventory. 404 если не найден.
 
-    Returns (item, is_arcana: bool).
-    Ownership: разрешаем legacy items без user_id (allow_empty_owner).
+    Returns (item, is_arcana: bool). Чужая строка и строка без владельца — «не найдено» (#367).
     """
-    nx_item = await _nexus_lists_repo.get_by_id(item_id)
-    if nx_item:
-        if not user_id or (nx_item.user_id and nx_item.user_id != user_id):
-            raise HTTPException(status_code=404, detail="not found")
-        return nx_item, False
-    ai_item = await _arcana_inv_repo.get_by_id(item_id)
-    if ai_item:
-        if not user_id or (ai_item.user_id and ai_item.user_id != user_id):
-            raise HTTPException(status_code=404, detail="not found")
-        return ai_item, True
+    if user_id:
+        nx_item = await _nexus_lists_repo.get_by_id(item_id, user_id)
+        if nx_item:
+            return nx_item, False
+        ai_item = await _arcana_inv_repo.get_by_id(item_id, user_id)
+        if ai_item:
+            return ai_item, True
     raise HTTPException(status_code=404, detail="not found")
 
 
@@ -1839,7 +1835,7 @@ async def list_checkout(
             update_fields: dict = {"status": "done"}
             if actual > 0:
                 update_fields["price_actual"] = actual
-            await _nexus_lists_repo.update(item_id, **update_fields)
+            await _nexus_lists_repo.update(item_id, user_id, **update_fields)
     except Exception as e:
         logger.error("list_checkout: update failed for %s: %s", item_id[:8], e)
         raise HTTPException(status_code=500, detail="failed to mark done")
@@ -1969,7 +1965,7 @@ async def list_patch(
 
     repo = _arcana_inv_repo if is_arcana else _nexus_lists_repo
     try:
-        ok = await repo.update(item_id, **fields)
+        ok = await repo.update(item_id, user_id, **fields)
     except Exception as e:
         logger.error("list_patch failed: %s", e)
         raise HTTPException(status_code=500, detail="failed to update item")

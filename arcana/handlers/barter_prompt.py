@@ -307,13 +307,13 @@ async def handle_reply_text(message: Message, text: str, user_id: str = "") -> b
                     new_part = " ".join(new_words).strip(" -—:")
                     if new_part:
                         await _arcana_repo.update(
-                            target["id"], name=new_part, status="done"
+                            target["id"], user_id, name=new_part, status="done"
                         )
                         handled = True
         if not handled and old_part and new_part:
             target = _fuzzy_pick(old_part, items)
             if target:
-                await _arcana_repo.update(target["id"], name=new_part, status="done")
+                await _arcana_repo.update(target["id"], user_id, name=new_part, status="done")
                 handled = True
 
     # ── 3) «отдала X / закрыла X» — fuzzy match ────────────────────────────

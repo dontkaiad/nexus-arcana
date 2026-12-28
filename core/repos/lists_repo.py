@@ -56,8 +56,8 @@ class ListsRepo:
     ) -> dict:
         return await _lm.checklist_toggle(item_name, bot_name, user_page_id)
 
-    async def checklist_toggle_by_id(self, page_id: str, bot_name: str) -> dict:
-        return await _lm.checklist_toggle_by_id(page_id, bot_name)
+    async def checklist_toggle_by_id(self, page_id: str, bot_name: str, user_page_id: str) -> dict:
+        return await _lm.checklist_toggle_by_id(page_id, bot_name, user_page_id)
 
     async def buy_mark_done_by_id(
         self, page_id: str, price: float, bot_name: str, user_page_id: str
@@ -109,16 +109,16 @@ class ListsRepo:
 
     # ── PG writes — sealed from handlers ────────────────────────────────────
 
-    async def set_expiry(self, item_id: str, date_iso: str) -> None:
+    async def set_expiry(self, item_id: str, date_iso: str, user_id: str) -> None:
         """Set expires_at on a list item (PG). Tries nexus_lists first, then arcana_inventory."""
         from datetime import date as _date_type
         try:
             exp_date = _date_type.fromisoformat(date_iso[:10])
         except ValueError:
             return
-        ok = await _lm._nexus_repo.update(item_id, expires_at=exp_date)
+        ok = await _lm._nexus_repo.update(item_id, user_id, expires_at=exp_date)
         if not ok:
-            await _lm._arcana_repo.update(item_id, expires_at=exp_date)
+            await _lm._arcana_repo.update(item_id, user_id, expires_at=exp_date)
 
     async def mark_item_done(self, item_id: str) -> None:
         """Set status=Done on a list item (PG) without writing to Финансы."""

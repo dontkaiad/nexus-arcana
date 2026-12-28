@@ -285,19 +285,20 @@ def _nl_search_sync(
     return [_row_to_list_item(r) for r in rows]
 
 
-def _nl_get_by_id_sync(item_id: str) -> Optional[ListItem]:
+def _nl_get_by_id_sync(item_id: str, user_id: str) -> Optional[ListItem]:
     try:
         iid = int(item_id)
     except (ValueError, TypeError):
         return None
     with _get_engine().connect() as conn:
         row = conn.execute(
-            select(nexus_lists).where(nexus_lists.c.id == iid)
+            select(nexus_lists).where(nexus_lists.c.id == iid, nexus_lists.c.user_id == require_owner(user_id))
         ).fetchone()
     return _row_to_list_item(row) if row else None
 
 
-def _nl_update_sync(item_id: str, **fields) -> bool:
+def _nl_update_sync(item_id: str, user_id: str, **fields) -> bool:
+    owner = require_owner(user_id)
     try:
         iid = int(item_id)
     except (ValueError, TypeError):
@@ -307,7 +308,7 @@ def _nl_update_sync(item_id: str, **fields) -> bool:
     fields["updated_at"] = text("now()")
     with _get_engine().begin() as conn:
         result = conn.execute(
-            nexus_lists.update().where(nexus_lists.c.id == iid).values(**fields)
+            nexus_lists.update().where(nexus_lists.c.id == iid, nexus_lists.c.user_id == owner).values(**fields)
         )
     return result.rowcount > 0
 
@@ -437,14 +438,14 @@ def _ai_search_sync(
     return [_row_to_inventory_item(r) for r in rows]
 
 
-def _ai_get_by_id_sync(item_id: str) -> Optional[InventoryItem]:
+def _ai_get_by_id_sync(item_id: str, user_id: str) -> Optional[InventoryItem]:
     try:
         iid = int(item_id)
     except (ValueError, TypeError):
         return None
     with _get_engine().connect() as conn:
         row = conn.execute(
-            select(arcana_inventory).where(arcana_inventory.c.id == iid)
+            select(arcana_inventory).where(arcana_inventory.c.id == iid, arcana_inventory.c.user_id == require_owner(user_id))
         ).fetchone()
     return _row_to_inventory_item(row) if row else None
 
@@ -469,7 +470,8 @@ def _ai_get_list_sync(
     return [_row_to_inventory_item(r) for r in rows]
 
 
-def _ai_update_sync(item_id: str, **fields) -> bool:
+def _ai_update_sync(item_id: str, user_id: str, **fields) -> bool:
+    owner = require_owner(user_id)
     try:
         iid = int(item_id)
     except (ValueError, TypeError):
@@ -479,7 +481,7 @@ def _ai_update_sync(item_id: str, **fields) -> bool:
     fields["updated_at"] = text("now()")
     with _get_engine().begin() as conn:
         result = conn.execute(
-            arcana_inventory.update().where(arcana_inventory.c.id == iid).values(**fields)
+            arcana_inventory.update().where(arcana_inventory.c.id == iid, arcana_inventory.c.user_id == owner).values(**fields)
         )
     return result.rowcount > 0
 
@@ -638,11 +640,11 @@ class PgNexusListsRepo:
             _nl_search_sync, query, list_type, status, user_id, page_size
         )
 
-    async def get_by_id(self, item_id: str) -> Optional[ListItem]:
-        return await asyncio.to_thread(_nl_get_by_id_sync, item_id)
+    async def get_by_id(self, item_id: str, user_id: str) -> Optional[ListItem]:
+        return await asyncio.to_thread(_nl_get_by_id_sync, item_id, user_id)
 
-    async def update(self, item_id: str, **fields) -> bool:
-        return await asyncio.to_thread(_nl_update_sync, item_id, **fields)
+    async def update(self, item_id: str, user_id: str, **fields) -> bool:
+        return await asyncio.to_thread(_nl_update_sync, item_id, user_id, **fields)
 
     async def snapshot(self, item_id: str) -> Optional[dict]:
         return await asyncio.to_thread(row_snapshot.take, _get_engine(), nexus_lists, item_id)
@@ -736,11 +738,11 @@ class PgArcanaInventoryRepo:
             _ai_get_list_sync, category, status, user_id, page_size
         )
 
-    async def get_by_id(self, item_id: str) -> Optional[InventoryItem]:
-        return await asyncio.to_thread(_ai_get_by_id_sync, item_id)
+    async def get_by_id(self, item_id: str, user_id: str) -> Optional[InventoryItem]:
+        return await asyncio.to_thread(_ai_get_by_id_sync, item_id, user_id)
 
-    async def update(self, item_id: str, **fields) -> bool:
-        return await asyncio.to_thread(_ai_update_sync, item_id, **fields)
+    async def update(self, item_id: str, user_id: str, **fields) -> bool:
+        return await asyncio.to_thread(_ai_update_sync, item_id, user_id, **fields)
 
     async def snapshot(self, item_id: str) -> Optional[dict]:
         return await asyncio.to_thread(row_snapshot.take, _get_engine(), arcana_inventory, item_id)

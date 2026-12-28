@@ -1102,7 +1102,7 @@ async def handle_list_pending(msg: Message, user_id: str = "") -> bool:
             pending_del(uid)
             item_id = pending.get("item_id", "")
             if item_id:
-                await _repo.set_expiry(item_id, date_match.group())
+                await _repo.set_expiry(item_id, date_match.group(), pending.get("user_id") or user_id)
                 item_name = pending.get("item_name", "")
                 await msg.answer(f"📦 {item_name} — срок годности: {date_match.group()}")
             return True

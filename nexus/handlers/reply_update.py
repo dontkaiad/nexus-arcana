@@ -68,9 +68,11 @@ async def _move_list_item_to_notes(message: Message, page_id: str, user_id: str)
     page_id. Возвращает True если обработано (item найден), False — пусть
     падает в обычный field-update путь."""
     from core import list_manager as _lm
-    item = await _lm._nexus_repo.get_by_id(page_id)
+    if not user_id:
+        return False
+    item = await _lm._nexus_repo.get_by_id(page_id, user_id)
     if not item:
-        item = await _lm._arcana_repo.get_by_id(page_id)
+        item = await _lm._arcana_repo.get_by_id(page_id, user_id)
     if not item or not item.name:
         return False
     try:
