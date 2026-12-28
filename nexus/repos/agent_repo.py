@@ -17,6 +17,6 @@ hold, move, forgotten, unsorted = _off(pg.hold), _off(pg.move), _off(pg.forgotte
 asked_by_message = _off(pg.asked_by_message)
 waiting, offer_waiting, take_waiting = _off(pg.waiting), _off(pg.offer_waiting), _off(pg.take_waiting)
 add_write, take_writes, put_back = _off(pg.add_write), _off(pg.take_writes), _off(pg.put_back)
-written, task_refs = _off(pg.written), _off(pg.task_refs)
+written, task_refs, standing = _off(pg.written), _off(pg.task_refs), _off(pg.standing)
 add_rule, list_rules, delete_rule = _off(pg.add_rule), _off(pg.list_rules), _off(pg.delete_rule)
 get, set_result = _off(pg_inbox_repo.get), _off(pg_inbox_repo.set_result)

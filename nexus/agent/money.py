@@ -7,7 +7,7 @@ from __future__ import annotations
 import logging
 import re
 from datetime import timedelta, timezone
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 from core.classifier import finance_post_save, today_moscow
 from core.config import EXPENSE_CATEGORIES, INCOME_CATEGORIES
@@ -80,6 +80,33 @@ def _call_of(calls: List[dict], text: str, amounts: List[tuple], at: int) -> dic
     return calls[min(at, len(calls) - 1)]
 
 
+def _pairs(calls: List[dict], text: str, amounts: List[tuple]) -> Optional[List[dict]]:
+    """A call for every sum, in the order of the sums, only when the words leave no other reading: as many things as
+    sums, and all names stand before their sums or all after them. None → she is asked and nothing is written."""
+    if len(calls) != len(amounts):
+        return None
+    low = text.casefold()
+    places = [place for _value, place in amounts]
+
+    def key(call: dict) -> tuple:
+        return str(call.get("what") or "").casefold(), str(call.get("type")), str(call.get("category"))
+
+    def inside(lo: int, hi: int) -> dict:
+        words = {key(c): re.findall(r"[a-zа-яё]{3,}", key(c)[0]) for c in calls}
+        return {k: c for c in calls for k in [key(c)] if any(w[:max(3, len(w) - 2)] in low[lo:hi] for w in words[k])}
+
+    readings = []
+    for spans, outside in ((zip([0, *places], places), (places[-1], len(low))),
+                           (zip(places, [*places[1:], len(low)]), (0, places[0]))):
+        hits = [inside(lo, hi) for lo, hi in spans]
+        if inside(*outside) or any(len(h) != 1 for h in hits):
+            continue
+        order = [next(iter(h.values())) for h in hits]
+        if sorted(map(key, order)) == sorted(map(key, calls)):
+            readings.append(order)
+    return readings[0] if len(readings) == 1 else None
+
+
 def shown(value: float) -> str:
     return f"{value:,.0f}".replace(",", " ") if value == int(value) else f"{value:g}"
 
@@ -107,6 +134,10 @@ async def apply(ctx, msg, calls: List[dict]) -> Outcome:
     text = ctx.heard if sums(ctx.heard) else ctx.text
     amounts = found(text)
     if len(amounts) > 1:
+        order = _pairs(calls, text, amounts)
+        if order:
+            return await _each(ctx, msg, [{**await _todo(ctx, c, said), "amount": v}
+                                          for c, (v, _place) in zip(order, amounts)])
         choices = {}
         for at, (value, _place) in enumerate(amounts[:3]):
             todo = await _todo(ctx, _call_of(calls, text, amounts, at), said)
@@ -117,6 +148,22 @@ async def apply(ctx, msg, calls: List[dict]) -> Outcome:
     if not amounts:
         return Outcome(question=f"Сколько за «{todo['title']}»? Ответь числом.", choices={NO: None})
     return await run(ctx, msg, {**todo, "amount": amounts[0][0]})
+
+
+async def _each(ctx, msg, todos: List[dict]) -> Outcome:
+    """Every pair is a record of its own. One question under a reply: a second unknown category is said."""
+    lines, question, failed = [], None, False
+    for todo in todos:
+        got = await run(ctx, msg, todo)
+        failed = failed or got.failed
+        if got.line:
+            lines.append(got.line)
+        elif question:
+            lines.append(_esc(f"Не записал «{todo['title']}», {shown(todo['amount'])}₽: пришли отдельно с категорией."))
+        else:
+            question = got
+    return Outcome("\n\n".join(lines), question=question.question if question else "",
+                   choices=question.choices if question else {}, failed=failed)
 
 
 async def run(ctx, msg, todo: Dict[str, Any]) -> Outcome:

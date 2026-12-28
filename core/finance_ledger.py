@@ -1,7 +1,11 @@
 """core/finance_ledger.py — debts, goals and the cushion as one set of actions over their repos, with the state before."""
 from __future__ import annotations
 
+import asyncio
+
 from typing import List, Optional, Tuple
+
+from core.repos import pg_people_repo
 
 from core.repos.pg_cushion_repo import _repo as _cushion_repo
 from core.repos.pg_debts_repo import _repo as _debt_repo
@@ -73,3 +77,21 @@ async def ledger_cushion_target(user_id: str, target: Optional[float]) -> Option
 async def cushion_goal(user_id: str) -> Optional[float]:
     had = await _cushion_repo.get(user_id)
     return float(had.target) if had and had.target is not None else None
+
+
+async def named_persons(user_id: str, words: List[str], names: List[str]) -> List[str]:
+    """The debt names whose person her words mention by a known name or alias of the people registry."""
+    def _find() -> List[str]:
+        said = set()
+        for word in words:
+            found = pg_people_repo.resolve(user_id, [word])
+            if len(found) == 1:
+                said.add(found[0]["id"])
+        out = []
+        for name in names:
+            found = pg_people_repo.resolve(user_id, [name]) if said else []
+            if len(found) == 1 and found[0]["id"] in said:
+                out.append(name)
+        return out
+
+    return await asyncio.to_thread(_find)

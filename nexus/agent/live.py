@@ -7,6 +7,7 @@ the thought goes the old way as it came. It goes the old way whole when anything
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import os
 import re
@@ -468,11 +469,19 @@ def _record_row(thought_id: int) -> list:
     return [_button("↩️ Вернуть", "u", thought_id), _button("✏️ Изменить", "e", thought_id)]
 
 
+async def _record_rows(user_id: str, thought_id: int) -> list:
+    """Several records of money from one message: a «Вернуть» of its own for each, above the one for all."""
+    records = [w for w in await agent_repo.standing(user_id, thought_id)
+               if w["kind"] == "change" and json.loads(w["ref"]).get("what") == "money"]
+    each = [[_button(f"↩️ {w['label']}", "o", thought_id, w["id"])] for w in records] if len(records) > 1 else []
+    return [*each, _record_row(thought_id)]
+
+
 async def _record_keyboard(user_id: str, thought_id: int) -> Optional[InlineKeyboardMarkup]:
     """«Вернуть» and «Не туда» while something written from the thought still stands."""
     if not await agent_repo.written(user_id, thought_id):
         return None
-    return InlineKeyboardMarkup(inline_keyboard=[_record_row(thought_id)])
+    return InlineKeyboardMarkup(inline_keyboard=await _record_rows(user_id, thought_id))
 
 
 async def _send(msg, user_id: str, thought, lines: List[str], *, question=None, result: Optional[dict] = None,
@@ -490,7 +499,7 @@ async def _send(msg, user_id: str, thought, lines: List[str], *, question=None, 
         rows = [[_button(o, "a", thought.id, i)] for i, o in enumerate(options)]
         stored.update(question=ask, options=options)
     if wrote:
-        rows.append(_record_row(thought.id))
+        rows += await _record_rows(user_id, thought.id)
     sent = await say_in_place(msg, text or manner.line("nexus", "lost"),
                       InlineKeyboardMarkup(inline_keyboard=rows) if rows else None, in_place)
     if not text:

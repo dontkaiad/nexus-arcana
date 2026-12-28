@@ -928,10 +928,13 @@ def about_ledger(text: str) -> bool:
     return bool(_LEDGER_WORDS.search(t)) or any(r.search(t) for r in (_THEY_OWE_CMD_RE, _DEBT_CMD_RE, _GOAL_CMD_RE))
 
 
+_LIMIT_WORDS_RE = re.compile(r"(?<![а-яё])лимит\w*\s+(?:на\s+)?[a-zа-яё]+(?:[ /-]+[a-zа-яё]+){0,3}\s+\d", re.I)
+
+
 def about_plan(text: str) -> bool:
     """«Лимит на кафе 5000», «разовый расход …»."""
     t = text or ""
-    return bool(_LIMIT_OVERRIDE_RE.search(t) or _ONE_TIME_EXPENSE_RE.search(t))
+    return bool(_LIMIT_WORDS_RE.search(t) or _ONE_TIME_EXPENSE_RE.search(t))
 
 
 def asks_budget(text: str) -> bool:

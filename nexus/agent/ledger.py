@@ -8,6 +8,7 @@ from typing import Any, Dict, List
 
 from core import finance_ledger as books
 from core.repos import row_snapshot
+from core.ru_morph import normalize_phrase
 from nexus.agent.act import Stays
 from nexus.agent.changes import NO, YES, Outcome, _esc, _keep
 from nexus.agent.money import _call_of, found, shown, sums
@@ -43,6 +44,34 @@ def _matches(said: str, names: List[str], action: str) -> List[str]:
     return exact or [n for n in names if words and all(w in _stem(n).split() for w in words)]
 
 
+async def _said_by_her(ctx, names: List[str]) -> List[str]:
+    """The names that stand in her words as they are written, or belong to a person she named by a known alias."""
+    words = _key(f"{ctx.text} {ctx.heard}")
+    exact = [n for n in names if f" {_key(n)} " in f" {words} "]
+    exact = [n for n in exact if not any(m != n and f" {_key(n)} " in f" {_key(m)} " for m in exact)]
+    return exact or await books.named_persons(ctx.user_id, words.split(), names)
+
+
+async def _whose(ctx, todo: Dict[str, Any], names: List[str]):
+    """Money moves on a name only when she said it: a similar one is asked about. → the name, or the question."""
+    action, said = todo["op"], todo["name"]
+    near = _matches(said, names, action) if action not in NEW else [n for n in names if _stem(n) == _stem(said)]
+    sure = await _said_by_her(ctx, names)
+    if action in NEW and not near:
+        return said
+    if len(sure) == 1 and (action not in NEW or sure[0] in near):
+        return sure[0]
+    hits = list(dict.fromkeys(sure + near))
+    if not hits:
+        return Outcome(f"Не нашёл: {_esc(said)}. Ничего не записал.", failed=True)
+    yes = {**todo, "named": True}
+    choices = {f"Да, {h}"[:40]: {**yes, "name": h} for h in hits[:3]}
+    if action in NEW and not any(normalize_phrase(h.casefold()) == normalize_phrase(said.casefold()) for h in hits):
+        choices[f"Новый: {said}"[:40]] = yes
+    question = f"Это про «{hits[0]}»?" if len(hits) == 1 else "Про кого это?"
+    return Outcome(question=question, choices={**choices, NO: None})
+
+
 def _todo(ctx, args: Dict[str, Any]) -> dict:
     return {"what": "ledger", "op": str(args.get("action")), "name": " ".join(str(args.get("name") or "").split())[:100],
             "deadline": str(args.get("deadline_words") or "")}
@@ -76,7 +105,13 @@ async def ledger_run(ctx, msg, todo: Dict[str, Any], *, sure: bool = False) -> O
         return await _cushion(ctx, action, amount)
     if not todo["name"]:
         return Outcome("Не понял, о ком или о чём это. Ничего не записал.", failed=True)
-    hits = _matches(todo["name"], await books.names(ctx.user_id, table, kind), action)
+    names = await books.names(ctx.user_id, table, kind)
+    if table == "debts" and not todo.get("named"):
+        whose = await _whose(ctx, todo, names)
+        if isinstance(whose, Outcome):
+            return whose
+        todo = {**todo, "name": whose, "named": True}
+    hits = [todo["name"]] if todo.get("named") else _matches(todo["name"], names, action)
     if not hits:
         return Outcome(f"Не нашёл: {_esc(todo['name'])}. Ничего не записал.", failed=True)
     if len(hits) > 1:

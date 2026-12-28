@@ -77,7 +77,8 @@ def test_switched_off_money_stays_with_the_old_way(monkeypatch):
 
 async def test_each_button_keeps_the_name_of_its_own_sum(world, monkeypatch):
     Model(monkeypatch, [_spent(), use("money", "t2", type="expense", what="кофе", category="🍱 Кафе/Доставка")])
-    await world.say("такси 300 и кофе 200")
+    await world.say("такси 300 и кофе 200 и ещё 50")
+    assert not _sql(ROWS, u=U)
     await world.press(world.buttons()["кофе 200"])
     assert [(float(a), d) for a, d in _sql(ROWS, u=U)] == [(200.0, "кофе")]
 
@@ -117,3 +118,28 @@ def test_each_sum_gets_the_name_beside_it(said, names):
     calls = [c for c in calls if c["what"] in said]
     amounts = money.found(said)
     assert [money._call_of(calls, said, amounts, i)["what"] for i in range(len(amounts))] == names
+
+
+@pytest.mark.parametrize("said, names, want", [
+    ("кофе 300 и такси 500", ["такси", "кофе"], ["кофе", "такси"]),
+    ("300 такси, 200 кофе", ["кофе", "такси"], ["такси", "кофе"]),
+    ("такси до дома 450 кофе 200", ["такси", "кофе"], ["такси", "кофе"]),
+    ("кофе 300 и кофе 200", ["кофе", "кофе"], ["кофе", "кофе"]),
+    ("кофе 300 и такси 500", ["кофе"], None), ("кофе 300 и такси 500", ["кофе", "поездка"], None),
+    ("кофе такси 300 500", ["кофе", "такси"], None), ("кофе 300 такси 500 и ещё 100", ["кофе", "такси"], None),
+])
+def test_pairs_of_a_name_and_a_sum(said, names, want):
+    order = money._pairs([{"what": n} for n in names], said, money.found(said))
+    assert (order and [c["what"] for c in order]) == want
+
+
+async def test_two_things_are_two_records_each_with_its_own_undo(world, monkeypatch):
+    Model(monkeypatch, [use("money", type="expense", what="кофе", category="🍱 Кафе/Доставка"),
+                        use("money", "t2", type="expense", what="такси", category="🚕 Транспорт")])
+    await world.say("кофе 300 и такси 500")
+    assert [(float(a), d) for a, d in _sql(ROWS, u=U)] == [(300.0, "кофе"), (500.0, "такси")]
+    buttons = world.buttons()
+    await world.press(next(v for k, v in buttons.items() if "кофе" in k))
+    assert [(float(a), d) for a, d in _sql(ROWS, u=U)] == [(500.0, "такси")]
+    await world.press(buttons["↩️ Вернуть"])
+    assert not _sql(ROWS, u=U)

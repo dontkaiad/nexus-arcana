@@ -33,7 +33,7 @@ async def _say(world, monkeypatch, words, **call):
 async def test_a_debt_is_written_paid_and_every_step_goes_back(world, monkeypatch):
     await _say(world, monkeypatch, "новый долг Вымыслав 900", action="debt_new", name="Вымыслав")
     assert world.old == [] and _rows() == [("Вымыслав", 900.0, True)]
-    await _say(world, monkeypatch, "отдала Вымыславу 400", action="debt_pay", name="Вымыславу")
+    await _say(world, monkeypatch, "отдала Вымыслав 400", action="debt_pay", name="Вымыслав")
     assert _rows() == [("Вымыслав", 500.0, True)]
     await world.press(world.buttons()["↩️ Вернуть"])
     assert _rows() == [("Вымыслав", 900.0, True)]
@@ -41,7 +41,7 @@ async def test_a_debt_is_written_paid_and_every_step_goes_back(world, monkeypatc
 
 async def test_closing_a_debt_is_asked_first(world, monkeypatch):
     await _say(world, monkeypatch, "новый долг Придуманна 300", action="debt_new", name="Придуманна")
-    await _say(world, monkeypatch, "отдала Придуманне 300 долга", action="debt_pay", name="Придуманне")
+    await _say(world, monkeypatch, "отдала долг Придуманна 300", action="debt_pay", name="Придуманна")
     assert _rows() == [("Придуманна", 300.0, True)]
     await world.press(world.buttons()["Да"])
     assert _rows()[0][2] is False
@@ -90,9 +90,9 @@ async def test_a_new_debt_never_takes_over_a_similar_one(world, monkeypatch):
 
 async def test_undo_of_an_older_record_keeps_what_came_after(world, monkeypatch):
     await _say(world, monkeypatch, "новый долг Вымыслав 900", action="debt_new", name="Вымыслав")
-    await _say(world, monkeypatch, "отдала Вымыславу 400", action="debt_pay", name="Вымыславу")
+    await _say(world, monkeypatch, "отдала Вымыслав 400", action="debt_pay", name="Вымыслав")
     older = world.buttons()["↩️ Вернуть"]
-    await _say(world, monkeypatch, "отдала Вымыславу 100", action="debt_pay", name="Вымыславу")
+    await _say(world, monkeypatch, "отдала Вымыслав 100", action="debt_pay", name="Вымыслав")
     await world.press(older)
     assert _rows() == [("Вымыслав", 400.0, True)]
 
@@ -104,4 +104,33 @@ async def test_two_debts_and_two_sums_keep_their_names(world, monkeypatch):
                         use("ledger", "t2", action="debt_pay", name="Придуманне")])
     await world.say("отдала Вымыславу 400 и Придуманне 300")
     await world.press(world.buttons()["Придуманне 300"])
+    await world.press(world.buttons()["Да, Придуманна"])
     assert _rows() == [("Вымыслав", 900.0, True), ("Придуманна", 500.0, True)]
+
+
+async def test_a_similar_name_is_asked_and_never_paid_silently(world, monkeypatch):
+    await _say(world, monkeypatch, "новый долг Мария 900", action="debt_new", name="Мария")
+    await _say(world, monkeypatch, "отдала Маре 400", action="debt_pay", name="Мария")      # the model may «fix» the name
+    assert _rows() == [("Мария", 900.0, True)] and "Это про «Мария»?" in world.texts()[-1]
+    await world.press(world.buttons()["Да, Мария"])
+    assert _rows() == [("Мария", 500.0, True)]
+
+
+async def test_a_known_alias_of_a_person_needs_no_question(world, monkeypatch):
+    from core.repos import pg_people_repo
+    _sql("DELETE FROM people WHERE user_id = :u", u=U)
+    pg_people_repo.create(U, "Придуманна", ["Приду"])
+    try:
+        await _say(world, monkeypatch, "новый долг Придуманна 900", action="debt_new", name="Придуманна")
+        await _say(world, monkeypatch, "отдала Приду 400 долга", action="debt_pay", name="Приду")
+        assert _rows() == [("Придуманна", 500.0, True)]
+    finally:
+        _sql("DELETE FROM people WHERE user_id = :u", u=U)
+
+
+async def test_a_new_debt_with_a_similar_name_is_asked(world, monkeypatch):
+    await _say(world, monkeypatch, "новый долг Мария 900", action="debt_new", name="Мария")
+    await _say(world, monkeypatch, "новый долг Мара 100", action="debt_new", name="Мара")
+    assert _rows() == [("Мария", 900.0, True)]
+    await world.press(world.buttons()["Новый: Мара"])
+    assert _rows() == [("Мария", 900.0, True), ("Мара", 100.0, True)]
