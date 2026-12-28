@@ -35,3 +35,24 @@ def test_the_owners_tables_are_reached_through_one_door():
         if rel != DOOR and _foreign(path):
             seen[rel] = _foreign(path)
     assert seen == STILL_OPEN
+
+
+# dependencies on the core's own modules, each through one door of its own
+DOORS = {"core.auth_grants": "zarya/people_door.py", "core.user_manager": "zarya/people_door.py"}
+
+
+def test_the_core_is_asked_through_one_door_per_dependency():
+    for module, door in DOORS.items():
+        users = {p.relative_to(ROOT).as_posix() for p in [*ROOT.glob("zarya/**/*.py"), *ROOT.glob("core/booking/**/*.py")]
+                 if _imports(p, module)}
+        assert users == {door}, module
+
+
+def _imports(path: Path, module: str) -> bool:
+    head, _, name = module.rpartition(".")
+    for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+        if isinstance(node, ast.Import) and module in [a.name for a in node.names]:
+            return True
+        if isinstance(node, ast.ImportFrom) and (node.module == module or node.module == head and name in [a.name for a in node.names]):
+            return True
+    return False
