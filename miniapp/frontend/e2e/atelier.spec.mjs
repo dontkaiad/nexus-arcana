@@ -1,5 +1,6 @@
 // The Atelier inside Nexus. Invented things only.
 import { expect, test } from '@playwright/test'
+import { isDark, kindOf, S } from '../src/atelier/garments.js'
 import { mockApi } from './mock.mjs'
 
 const thing = (id, name, type, hex, more = {}) => ({ id, name, type, hex, ...more })
@@ -7,23 +8,23 @@ const T = {
   coat: thing(1, 'Пальто графитовое', 'clothing', '#4c4f58'), knit: thing(2, 'Свитер тёмно-вишнёвый', 'clothing', '#7a2b40'),
   pants: thing(3, 'Карго хаки', 'clothing', '#6c6f4e'), boots: thing(4, 'Ботинки чёрные', 'shoes', '#2c2a2e'),
   ring: thing(5, 'Кольцо-печатка', 'jewelry', '#c9a04e'), bag: thing(6, 'Рюкзак бирюзовый', 'accessory', '#2f7577'),
+  belt: thing(7, 'Ремень чёрный', 'accessory', '#2d2b30'), gloves: thing(8, 'Перчатки чёрные', 'accessory', '#2d2b30'), jacket: thing(9, 'Куртка чёрная', 'clothing', '#2d2b30'),
 }
-const ITEMS = [...Object.values(T), thing(7, 'Чёрная футболка', 'clothing', '#2d2b30', { mark: 'в стирке' }), thing(8, 'Юбка в складку', 'clothing', '#5b3b4a'),
-  thing(9, 'Платье молочное', 'clothing', '#eadfce'), thing(10, 'Кеды белые', 'shoes', '#e9e4dd'), thing(11, 'Джинсы синие', 'clothing', '#4a6286'),
-  thing(12, 'Худи серое', 'clothing', '#9a979b'), thing(13, 'Шарф горчичный', 'accessory', '#c8963c'), thing(14, 'Куртка джинсовая', 'clothing', '#5f7fa5', { mark: 'в починке' }),
-  thing(15, 'Лонгслив оливковый', 'clothing', '#7f8258'), thing(16, 'Тестовый шампунь', 'care', '#8fb7a8', { mark: 'заканчивается' })]
+const SHAMPOO = thing(16, 'Тестовый шампунь', 'care', '#8fb7a8')
 const line = (key, t, more = {}) => ({ key: String(key), slot: '', text: '', thing: t, missing: false, options: 1, added: false, instead: null, why: '', or: [], ...more })
 const LOOK = { day: '2026-12-26', scenario: '', occasions: ['в магазин, на час', 'город', 'работа', 'лес', 'бар'], has_looks: true, look: { id: 7, title: 'Город в плюс четыре' },
-  note: '', worn: false, adjusted: false, weather: { temp: 4, kind: 'cloudy', description: 'Пасмурно', city: 'Город Н' }, weather_changed: false, rules: [], shown: [1, 2, 3, 4, 5, 6],
-  lines: [line(0, T.coat, { options: 3 }), line(1, T.knit, { options: 2 }), line(2, T.pants, { instead: 'Джинсы синие', options: 2 }), line(3, T.boots), line(4, T.ring), line(5, T.bag)] }
-const CARD = { available: true, url: 'https://atelier.example/', total: 16, look: LOOK, items: ITEMS,
-  attention: [{ ...ITEMS[15], why: 'заканчивается', act: 'bought' }, { ...ITEMS[13], why: 'в починке', act: 'back' }] }
+  note: '', worn: false, adjusted: false, weather: { temp: 4, kind: 'cloudy', description: 'Пасмурно', city: 'Город Н' }, weather_changed: false, rules: [], shown: [1, 2, 3, 4, 5, 6, 7, 8],
+  lines: [line(0, T.coat, { options: 3 }), line(1, T.knit, { options: 2 }), line(2, T.pants, { instead: 'Джинсы синие', options: 2 }), line(3, T.boots), line(4, T.ring), line(5, T.bag), line(6, T.belt), line(7, T.gloves), line(8, null, { text: 'цепочка' })] }
+const CARD = { available: true, generated_at: '2026-12-26T11:20:00+00:00', url: 'https://atelier.example/', look: LOOK,
+  attention: [{ ...SHAMPOO, why: 'заканчивается', act: 'bought' }, { ...thing(14, 'Кеды белые', 'shoes', '#e9e4dd'), why: 'в починке', act: 'back' }] }
 const step = (id, title, done = false) => ({ id: String(id), title, done, situational: false })
 const CARE = { day: '2026-12-26', part: 'evening', modules: [{ module: 'atelier', title: 'Уход', link_title: 'Ателье', available: true, generated_at: '2026-12-26T16:00:00Z', url: 'https://atelier.example/',
   items: [{ id: 'routine-1', kind: 'steps', title: 'Утро', part: 'morning', time: null, steps: [step(1, 'Умыться', true), step(2, 'Крем', true)], actions: ['done', 'undo'] },
     { id: 'routine-2', kind: 'steps', title: 'Вечер', part: 'evening', time: null, steps: [step(1, 'Снять макияж'), step(2, 'Умыться'), step(3, 'Маска для волос')], actions: ['done', 'undo'] }] }] }
 
-async function open(page, card = CARD) {
+const SILENT_CARE = { ...CARE, modules: CARE.modules.map((m) => ({ ...m, available: false })) }
+
+async function open(page, card = CARD, care = CARE) {
   await page.clock.setFixedTime(new Date('2026-12-26T19:40:00+03:00'))
   await mockApi(page)
   const state = { card, sent: [], answer: null }
@@ -34,7 +35,7 @@ async function open(page, card = CARD) {
     state.card = state.answer || state.card
     return r.fulfill({ json: state.card })
   })
-  await page.route('**/api/today/modules', (r) => r.fulfill({ json: CARE }))
+  await page.route('**/api/today/modules', (r) => r.fulfill({ json: care }))
   await page.goto('/nexus')
   if (page.viewportSize().width >= 1100) await page.locator('.rail').getByRole('button', { name: 'Ателье' }).click()
   else {
@@ -44,50 +45,82 @@ async function open(page, card = CARD) {
   return state
 }
 
-test('the Atelier is a wardrobe, not a door', async ({ page }) => {
-  await open(page)
-  const wide = page.viewportSize().width >= 1100
-  await expect(page.getByRole('region', { name: 'Что надеть' })).toContainText('Карго хаки')
-  await expect(page.getByRole('region', { name: 'Что надеть' })).toContainText('+4°, пасмурно')
-  const all = page.getByRole('region', { name: 'Гардероб' })
-  await expect(all.locator('.at-cell')).toHaveCount(12)
-  await all.getByRole('button', { name: 'Показать все 16' }).click()
-  await expect(all.locator('.at-cell')).toHaveCount(16)
-  await all.getByRole('button', { name: 'Обувь' }).click()
-  await expect(all.locator('.at-cell')).toHaveCount(2)
-  await all.getByRole('button', { name: 'Всё' }).click()
-  await all.getByLabel('Найти вещь').fill('чёрная')
-  await expect(all.locator('.at-cell')).toHaveCount(1)
-  await all.getByLabel('Найти вещь').fill('')
-  await page.evaluate(() => { document.activeElement.blur(); scrollTo(0, 0) })
+async function shot(page, name) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
-  if (process.env.SHOTS) {
-    await page.setViewportSize({ width: wide ? 1440 : 390, height: wide ? 1500 : 2700 })
-    await page.waitForTimeout(500)
-    await page.screenshot({ path: `${process.env.SHOTS}/at-${wide ? 'mac' : 'phone'}.png` })
-  }
+  if (!process.env.SHOTS) return
+  const wide = page.viewportSize().width >= 1100
+  await page.setViewportSize({ width: wide ? 1440 : 390, height: wide ? 1250 : 2000 })
+  await page.waitForTimeout(500)
+  await page.screenshot({ path: `${process.env.SHOTS}/${name}-${wide ? 'mac' : 'phone'}.png` })
+}
+
+test('the section holds what is needed today and a way to the rest', async ({ page }) => {
+  const state = await open(page)
+  const look = page.getByRole('region', { name: 'Что надеть' })
+  await expect(look).toContainText('Карго хаки')
+  await expect(look).toContainText('+4°, пасмурно')
+  await expect(page.getByRole('region', { name: 'Уход' })).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Просит внимания' })).toContainText('Тестовый шампунь')
+  await expect(page.getByRole('link', { name: 'Открыть ателье' })).toHaveAttribute('href', 'https://atelier.example/')
+  await expect(page.getByRole('region', { name: 'Гардероб' })).toHaveCount(0)
+  await shot(page, 'at')
+  state.answer = { ...CARD, look: { ...LOOK, scenario: 'лес', look: { id: 8, title: 'Лес, костёр' } } }
+  await look.getByRole('button', { name: 'лес' }).click()
+  await expect(look).toContainText('Лес, костёр')
+  await expect(look.getByRole('button', { name: 'лес' })).toHaveAttribute('aria-pressed', 'true')
+  expect(state.sent).toEqual([{ action: 'occasion', scenario: 'лес' }])
 })
 
 test('a tap goes to the Atelier and its answer is what stands on the screen', async ({ page }) => {
   const state = await open(page)
   const look = page.getByRole('region', { name: 'Что надеть' })
-  state.answer = { ...CARD, look: { ...LOOK, lines: [line(0, ITEMS[13]), ...LOOK.lines.slice(1)], shown: [14, 2, 3, 4, 5, 6] } }
+  state.answer = { ...CARD, look: { ...LOOK, lines: [line(0, T.jacket), ...LOOK.lines.slice(1)], shown: [9, 2, 3, 4, 5, 6, 7, 8] } }
   await look.getByRole('button', { name: 'Поменять: Пальто графитовое' }).click()
-  await expect(look).toContainText('Куртка джинсовая')
+  await expect(look).toContainText('Куртка чёрная')
   state.answer = { ...state.answer, look: { ...state.answer.look, worn: true } }
   await look.getByRole('button', { name: 'Надела' }).click()
   await expect(look.getByRole('button', { name: 'Записала' })).toBeDisabled()
   state.answer = { ...state.answer, attention: [] }
   await page.getByRole('button', { name: 'Купила: Тестовый шампунь' }).click()
   await expect(page.getByRole('region', { name: 'Просит внимания' })).toHaveCount(0)
-  expect(state.sent).toEqual([{ action: 'swap', key: '0' }, { action: 'wear', look_id: 7, shown: [14, 2, 3, 4, 5, 6] }, { action: 'bought', item_id: 16 }])
+  expect(state.sent).toEqual([{ action: 'swap', key: '0' }, { action: 'wear', look_id: 7, shown: [9, 2, 3, 4, 5, 6, 7, 8] }, { action: 'bought', item_id: 16 }])
 })
 
-test('a silent Atelier says so and is not an empty wardrobe', async ({ page }) => {
-  const state = await open(page, { available: false, message: 'x' })
-  await expect(page.getByRole('status').filter({ hasText: 'не отвечает' })).toBeVisible()
-  await expect(page.getByRole('region', { name: 'Гардероб' })).toHaveCount(0)
+test('a silent Atelier: the last look with its time, and nothing to press in it', async ({ page }) => {
+  const state = await open(page, { ...CARD, available: false }, SILENT_CARE)
+  const look = page.getByRole('region', { name: 'Что надеть' })
+  await expect(page.getByRole('status').filter({ hasText: 'не отвечает' })).toContainText('Образ и «Просит внимания» на 14:20')
+  await expect(look).toContainText('Карго хаки')
+  await expect(look.getByRole('button')).toHaveCount(0)
+  await expect(page.getByRole('region', { name: 'Просит внимания' }).getByRole('button')).toHaveCount(0)
+  await expect(page.getByRole('region', { name: 'Уход' })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Открыть ателье' })).toBeVisible()
+  await shot(page, 'at-silent')
   state.card = CARD
   await page.getByRole('button', { name: 'Попробовать ещё раз' }).click()
-  await expect(page.getByRole('region', { name: 'Гардероб' })).toContainText('16 вещей')
+  await expect(look.getByRole('button', { name: 'Надела' })).toBeEnabled()
+})
+
+test('a silent Atelier: yesterday is not shown as today, and nothing read is not an empty wardrobe', async ({ page }) => {
+  const state = await open(page, { ...CARD, available: false, look: null, generated_at: '2026-12-25T11:20:00+00:00' })
+  const said = page.getByRole('status').filter({ hasText: 'не отвечает' })
+  await expect(said).toContainText('Образа на сегодня пока нет, «Просит внимания» на 25 декабря, 14:20')
+  await expect(page.getByRole('region', { name: 'Что надеть' })).toHaveCount(0)
+  state.card = { available: false, generated_at: null, url: CARD.url, look: null, attention: [] }
+  await page.getByRole('button', { name: 'Попробовать ещё раз' }).click()
+  await expect(said).toContainText('Вещи на месте')
+  await expect(page.getByRole('link', { name: 'Открыть ателье' })).toBeVisible()
+})
+
+test('a thing is drawn by what its name says it is', () => {
+  const kinds = { biker: 'Косуха чёрная', coat: 'Дублёнка', jacket: 'Чёрная джинсовка', shirt: 'Джинсовая рубашка', body: 'Боди-майка', stockings: 'Чулки',
+    tights: 'Колготки в сетку', bra: 'Чёрный лифчик с широким поясом', briefs: 'Трусы', socks: 'Шерстяные носки', leggings: 'Леггинсы', pants: 'Чёрные джинсы', shorts: 'Шорты карго',
+    skirt: 'Юбка-шорты', tee: 'Футболка-водолазка', tank: 'Майка с горлом', hoodie: 'Худи', knit: 'Свитшот', hanger: 'Что-то новое' }
+  for (const [kind, name] of Object.entries(kinds)) expect(kindOf({ name, type: 'clothing' }), name).toBe(kind)
+  const others = [['belt', 'Ремень', 'accessory'], ['gloves', 'Перчатки', 'accessory'], ['glasses', 'Очки', 'accessory'], ['watch', 'Часы', 'accessory'], ['backpack', 'Рюкзак', 'accessory'],
+    ['hanger', 'Зонт', 'accessory'], ['boots', 'Модель 12, 2 ремня', 'shoes'], ['shoes', 'Белые кроссовки', 'shoes'], ['pendant', 'Кулон', 'jewelry'], ['chain', 'Чокер', 'jewelry'],
+    ['tube', 'Зубная паста', 'hygiene'], ['bottle', 'Бальзам «Бархатное платье»', 'care'], ['chain', 'одна цепь', undefined]]
+  for (const [kind, name, type] of others) expect(kindOf({ name, type }), name).toBe(kind)
+  for (const [kind, [outline]] of Object.entries(S)) expect(outline, kind).toMatch(/^M.*Z$/)
+  expect([isDark('#2d2b30'), isDark('#eadfce')]).toEqual([true, false])
 })

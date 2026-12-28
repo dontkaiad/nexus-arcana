@@ -8,7 +8,7 @@ from datetime import date
 
 import httpx
 
-from core.atelier import map_piece
+from core.atelier import care_day, map_piece
 
 OWNER = "test-atelier-owner"
 READ, WRITE = "r" * 32, "w" * 32
@@ -41,6 +41,7 @@ class FakeAtelier:
         self.marks = set()                      # (day, item id, step id)
         self.feed, self.refuses = [], {}        # journal rows of assistants, and undo id → refusal code
         self.keeps_photos = True
+        self.day = care_day.care_date(care_day.local_now(3)).isoformat()      # whose look the board gives
         self.photos, self.photo_files = [], {}     # what the export lists, and the bytes behind an id
         self.transport = httpx.MockTransport(self.handle)
 
@@ -164,7 +165,7 @@ class FakeAtelier:
 
     def board(self) -> dict:
         low = [i for i in self.items if i["availability"] == "running_low"]
-        return {"version": "1", "look": {"look": {"id": 1, "title": "Город"}, "lines": []}, "total": len(self.items),
+        return {"version": "1", "look": {"day": self.day, "look": {"id": 1, "title": "Город"}, "lines": []}, "total": len(self.items),
                 "attention": [{"id": i["id"], "name": i["name"], "act": "bought"} for i in low],
                 "items": [{"id": i["id"], "name": i["name"]} for i in self.items]}
 

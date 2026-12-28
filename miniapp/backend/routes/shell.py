@@ -19,6 +19,7 @@ from arcana.repos.pg_rituals_repo import PgRitualsRepo
 from arcana.repos.pg_sessions_repo import PgSessionsRepo
 from arcana.repos.pg_works_repo import PgWorksRepo
 from core import atelier, memory_inbox
+from core.atelier import care_day
 from core.memory_mcp_scope import EXCLUDED_KEY_PREFIXES
 from core.booking.repo import list_bookings
 from core.booking.tables import BLOCKING_BOOKING_STATUSES
@@ -536,13 +537,12 @@ async def get_notes(tg_id: int = Depends(current_user_id)) -> Dict[str, Any]:
 
 @router.get("/shell/atelier")
 async def shell_atelier(tg_id: int = Depends(current_user_id)) -> Dict[str, Any]:
-    """The Atelier section of the Mini App: the look of the day, what asks for attention, the wardrobe. Nothing is kept here."""
+    """The Atelier section of the Mini App: the look of the day and what asks for attention. A silent Atelier: the last ones
+    with `available: False` and the time they were read."""
     user_id = await _owner(tg_id)
-    try:
-        board = await asyncio.to_thread(atelier.gateway().board, user_id)
-    except atelier.AtelierError:
-        return {"available": False, "message": atelier.CANNOT_LOOK}
-    return {"available": True, **board}
+    _, tz_offset = await today_user_tz(tg_id)
+    day = care_day.care_date(care_day.local_now(tz_offset))           # the Atelier's day: it is not over at midnight
+    return await asyncio.to_thread(atelier.gateway().board, user_id, day)
 
 
 class AtelierTap(BaseModel):
@@ -564,4 +564,4 @@ async def shell_atelier_act(body: AtelierTap, tg_id: int = Depends(current_user_
         raise HTTPException(status_code=503, detail=atelier.CANNOT_LOOK)
     except atelier.AtelierRejected as e:
         raise HTTPException(status_code=409 if e.code == "changed" else 422, detail=e.code)
-    return {"available": True, **board}
+    return board

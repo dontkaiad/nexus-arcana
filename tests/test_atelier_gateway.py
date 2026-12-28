@@ -1,7 +1,7 @@
 """Nexus and the Atelier over the module API (a fake server). Made-up things only; no storage, no model."""
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, timedelta
 from unittest.mock import AsyncMock, patch
 
 import httpx
@@ -12,6 +12,8 @@ from core.atelier import AtelierRejected, AtelierUnavailable, answer
 from core.atelier.api import ApiAtelier
 from core.db import get_engine
 from tests._atelier_fake import OWNER, READ, WRITE, FakeAtelier
+
+TODAY = date(2026, 11, 18)                 # the frozen clock of the tests (tests/conftest.py)
 
 @pytest.fixture
 def fake(tmp_path, monkeypatch):
@@ -39,7 +41,6 @@ def test_appearance_fact_search_summary_board_and_map(api, fake):
     fake.add_thing("Чёрная футболка")
     assert [f["text"] for f in api.search_appearance(OWNER, "росте")] == ["тестовая строка о росте"]
     assert api.summary(OWNER)["counts"]["total"] == 1
-    assert api.board(OWNER)["total"] == 1
     piece = api.map(OWNER)
     assert piece["available"] and {s["code"]: s["count"] for s in piece["shelves"]}["owned"] == 1
     assert piece["look"] and piece["add"] and "Чёрная" not in str(piece)          # names of shelves and counts, no facts
@@ -124,7 +125,7 @@ def test_the_last_piece_of_the_map_outlives_the_module(api, fake):
 def test_another_user_sees_and_writes_nothing(api, fake):
     fake.add_thing("Чёрная футболка")
     assert api.find_things("someone-else") == [] and api.similar("someone-else", {"name": "футболка"}) == []
-    assert api.board("someone-else")["items"] == [] and api.search_appearance("someone-else", None) == []
+    assert api.board("someone-else", TODAY)["look"] is None and api.search_appearance("someone-else", None) == []
     assert api.map("someone-else")["shelves"] == [] and api.export_extra("someone-else") is None
     assert api.undo_write("someone-else", 1) == {"outcome": "not_found"}
     for call in (lambda: api.summary("someone-else"), lambda: api.board_act("someone-else", {"action": "other"}), lambda: api.add_appearance_fact("someone-else", "figure", "х"),
@@ -137,9 +138,9 @@ def test_another_user_sees_and_writes_nothing(api, fake):
 def test_the_link_to_the_page_is_the_public_one(fake):
     inside = ApiAtelier("http://atelier:8000", READ, WRITE, OWNER, transport=fake.transport,
                         public_url="https://atelier.example")
-    assert inside.board(OWNER)["url"] == inside.today(OWNER, date(2026, 1, 5))["url"] == "https://atelier.example/"
+    assert inside.board(OWNER, TODAY)["url"] == inside.today(OWNER, date(2026, 1, 5))["url"] == "https://atelier.example/"
     plain = ApiAtelier("http://atelier:8000", READ, WRITE, OWNER, transport=fake.transport)
-    assert plain.board(OWNER)["url"] == "http://atelier:8000/"
+    assert plain.board(OWNER, TODAY)["url"] == "http://atelier:8000/"
 
 
 @pytest.mark.parametrize("down", ["404", "409", "302"])
@@ -249,6 +250,7 @@ def test_the_section_shows_the_board_and_a_tap_changes_it_in_the_atelier(section
     shampoo = fake.add_thing("тестовый шампунь", type="care", availability="running_low")
     seen = section.get("/api/shell/atelier").json()
     assert seen["available"] and seen["attention"][0]["id"] == shampoo["id"] and seen["url"]
+    assert "items" not in seen                                       # the list of things is only in the Atelier
     after = section.post("/api/shell/atelier/act", json={"action": "bought", "item_id": shampoo["id"]})
     assert after.status_code == 200 and after.json()["attention"] == [] and shampoo["availability"] == "in_stock"
 
@@ -259,9 +261,36 @@ def test_a_look_changed_on_the_other_screen_and_a_bad_tap(section, fake):
 
 
 @pytest.mark.parametrize("down", ["refused", "slow", "503"])
-def test_a_silent_atelier_is_not_an_empty_wardrobe(section, fake, down):
+def test_a_silent_atelier_shows_the_last_board_with_its_time(section, fake, down):
+    fake.add_thing("тестовый шампунь", type="care", availability="running_low")
+    before = section.get("/api/shell/atelier").json()
+    fake.down = down
+    atelier.set_gateway(ApiAtelier("http://atelier.test", READ, WRITE, OWNER, transport=fake.transport))        # after a restart
+    seen = section.get("/api/shell/atelier").json()
+    assert before["generated_at"] and seen == {**before, "available": False}
+
+
+def test_what_a_tap_changed_is_what_is_kept(section, fake):
+    shampoo = fake.add_thing("тестовый шампунь", type="care", availability="running_low")
+    section.get("/api/shell/atelier")
+    section.post("/api/shell/atelier/act", json={"action": "bought", "item_id": shampoo["id"]})
+    fake.down = "refused"
+    assert section.get("/api/shell/atelier").json()["attention"] == []
+
+
+def test_the_look_of_another_day_is_not_shown_as_todays(api, fake):
+    fake.add_thing("тестовый шампунь", type="care", availability="running_low")
+    assert api.board(OWNER, TODAY)["look"]
+    fake.down = "refused"
+    later = api.board(OWNER, TODAY + timedelta(days=1))
+    assert later["look"] is None and later["attention"] and later["generated_at"].startswith(TODAY.isoformat())
+    assert api.board("someone-else", TODAY)["attention"] == []
+
+
+@pytest.mark.parametrize("down", ["refused", "slow", "503"])
+def test_a_silent_atelier_never_read_before(section, fake, down):
     fake.down = down
     seen = section.get("/api/shell/atelier").json()
-    assert seen["available"] is False and "items" not in seen
+    assert seen["available"] is False and seen["look"] is None and seen["generated_at"] is None and seen["url"]
     assert section.post("/api/shell/atelier/act", json={"action": "other"}).status_code == 503
     assert fake.calls.count("/board/act") == 1                       # a tap is never repeated by itself
