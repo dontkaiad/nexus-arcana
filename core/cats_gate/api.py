@@ -161,6 +161,8 @@ class ApiCats:
 
     # ── writes ──────────────────────────────────────────────────────────────
     async def add_fact(self, user_id: str, *, text: str, cat_id: Optional[int], fact_type: str, block: str) -> Dict[str, Any]:
+        if user_id != self._owner:
+            raise CatsUnavailable("not_the_owner")
         name = (self.get_cat(user_id, cat_id) or {}).get("name", "") if cat_id is not None else ""
         body = {"text": text, "cat_id": cat_id, "type": fact_type, "block": block}
         vector = await asyncio.to_thread(_vector, text, name)

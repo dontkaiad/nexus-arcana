@@ -25,7 +25,7 @@ is_current, не is_archived, review_status='confirmed', НЕ rejected-чело�
 Graceful: нет ключа Voyage → только FTS; сбой Haiku → порядок RRF; сбой БД → [].
 """
 from __future__ import annotations
-from core import cats_gate
+from core import cat_blocks, cats_gate
 from core.owner import require_owner
 
 import asyncio
@@ -83,7 +83,7 @@ _FILTERS = """
 def filters_sql(params: dict, user_id: str) -> str:
     """What every read of facts applies; facts of a removed cat card are out. Fills `params`."""
     params["hidden_cats"] = cats_gate.hidden_ids(user_id)
-    params["moved_cats"] = cats_gate.moved_category()
+    params["moved_cats"] = cats_gate.moved_category(user_id)
     return _FILTERS
 
 
@@ -535,6 +535,34 @@ def _direct_rows(col: str, ent_id: int, type_sql: str, types: Sequence[str], use
     return [m for _, _, m in picked[:DIRECT_LIMIT]]
 
 
+def _all_cats(user_id: str) -> List[Dict]:
+    """«What may the cats not eat»: every cat. A silent app with no snapshot is said by one block of the answer."""
+    from core import cats_gate
+    try:
+        return [c for c in cats_gate.gateway().list_cats(user_id) if c["status"] == "confirmed"]
+    except cats_gate.CatsError:
+        return [{"id": 0, "name": "Коты"}]
+
+
+async def cat_group(user_id: str, scope, cat: Optional[Dict], types: Sequence[str] = ()) -> "Group":
+    """The facts of one cat (None: about all cats) from the cat app, as a block of an answer."""
+    from core import memory_domains
+    cid = cat["id"] if cat else None
+    found, skipped = await memory_domains.cat_facts(user_id, scope, cat_id=cid or None)
+    if skipped:
+        found = [{"id": 0, "text": "Приложение котов сейчас не отвечает: посмотреть не могу.", "date": ""}]
+    else:
+        if cat is None:
+            found = [f for f in found if f.get("cat_id") is None]
+        if types:
+            found = [f for f in found if effective_type(f["text"], f.get("type") or "") in types]
+    hits = [Hit(memory_id=-int(f["id"]), score=0.0,
+                memory=Memory(id=str(-int(f["id"])), fact=f["text"], category="🐾 Коты", cat_id=cid, user_id=user_id,
+                              date=f.get("date") or ""))
+            for f in found[:DIRECT_LIMIT]]
+    return Group(label=cat["name"] if cat else "общее про котов", cat_id=cid, hits=hits)
+
+
 async def _cats_elsewhere(plan, user_id: str, scope, topics, hint: str, hybrid) -> "Result":
     """A question about a cat while the cats live in their app: people here, cats from the app. A silent app is said in
     the answer itself, never an empty one. A domain fact has a negative id: no action of Memory can reach a row by it."""
@@ -547,17 +575,11 @@ async def _cats_elsewhere(plan, user_id: str, scope, topics, hint: str, hybrid) 
         for p in plan.people:
             hits = [h for g in found.groups for h in g.hits if h.memory.person_id == p["id"]]
             groups.append(Group(label=labels.get(p["id"], p["name"]), person_id=p["id"], hits=hits))
-    for c in plan.cats:
-        found, skipped = await memory_domains.cat_facts(user_id, topics or scope, cat_id=c["id"])
-        if skipped:
-            found = [{"id": 0, "text": "Приложение котов сейчас не отвечает: посмотреть не могу.", "date": ""}]
-        elif plan.types:
-            found = [f for f in found if effective_type(f["text"], f.get("type") or "") in plan.types]
-        hits = [Hit(memory_id=-int(f["id"]), score=0.0,
-                    memory=Memory(id=str(-int(f["id"])), fact=f["text"], category="🐾 Коты", cat_id=c["id"], user_id=user_id,
-                                  date=f.get("date") or ""))
-                for f in found[:DIRECT_LIMIT]]
-        groups.append(Group(label=c["name"], cat_id=c["id"], hits=hits))
+    for c in plan.cats or await asyncio.to_thread(_all_cats, user_id):
+        groups.append(await cat_group(user_id, topics or scope, c, plan.types))
+    general = await cat_group(user_id, topics or scope, None, plan.types)
+    if general.hits and not (groups and general.hits[0].memory.id == "0"):   # a silent app is said once
+        groups.append(general)
     return Result(route="direct", kind="facts" if any(g.hits for g in groups) else "none", subject=plan.subject,
                   types=plan.types, groups=groups)
 
@@ -685,12 +707,12 @@ async def _answer(query: str, user_id: str = "", scope: str = "", k: int = DEFAU
                  "people": [p["id"] for p in plan.people], "cats": [c["id"] for c in plan.cats]})
     hint = _hint_for(plan)
 
+    if cats_gate.elsewhere(user_id) and (plan.cats or cat_blocks.about_cats(query)):   # asked of the cat app (ADR-0080)
+        return await _cats_elsewhere(plan, user_id, scope, topics, hint, _hybrid)
+
     if plan.subject == "unknown_person":
         return Result(route="unknown_person", kind="unknown_person", subject=plan.subject,
                       types=plan.types, unknown_name=plan.unknown_name)
-
-    if plan.cats and cats_gate.backend() == "api":           # their facts are asked of the cat app (ADR-0080)
-        return await _cats_elsewhere(plan, user_id, scope, topics, hint, _hybrid)
 
     if shelves and topics is not None:
         shelved = await _shelf_result(plan, user_id, topics, query)

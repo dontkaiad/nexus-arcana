@@ -2008,6 +2008,8 @@ async def _memory_create(body: "NoteBody", tg_id: int) -> dict[str, Any]:
     if r["kind"] == "error":
         raise HTTPException(status_code=500, detail="failed to create memory")
     if r["kind"] == "cats":                                   # CATS_BACKEND is not local: written in the cat app, or refused
+        if not r["ok"]:                                       # not written: an error, so that the form does not close as saved
+            raise HTTPException(status_code=424, detail=r["say"])
         return {"ok": True, "id": None, "kind": "cats", "message": r["say"]}
     if r["kind"] == "cat_health":                             # вес / визит / лекарство кота: записано в таблицы здоровья (+ задача-напоминание)
         return {"ok": True, "id": None, "kind": "cat_health", "health": {k: v for k, v in r["health"].items() if k != "summary_html"}}

@@ -94,9 +94,10 @@ def _atelier_row(w: Dict[str, Any]) -> Dict[str, Any]:
                 undone=w["undone"], changed=w["changed"], actor="assistant" if w["actor"] == "assistant" else "unknown")
 
 
-def _cat_row(w: Dict[str, Any]) -> Dict[str, Any]:
+def _cat_row(w: Dict[str, Any], assistants: set) -> Dict[str, Any]:
     return _row(CATS, w["id"], at=datetime.fromisoformat(w["created_at"]), action=_CAT_ACTIONS.get(w["kind"], "Изменил у котов"),
-                title=w["title"] or "", undone=w["undone_at"] is not None)
+                title=w["title"] or "", undone=w["undone_at"] is not None,
+                actor="assistant" if w["id"] in assistants else "unknown")
 
 
 _READERS = {MEMORY: _memory, APPEARANCE: _appearance, IDEA: _ideas, LISTS: _lists}
@@ -121,10 +122,11 @@ async def _read(source: str, user_id: str, before: Optional[int], limit: int) ->
         res = await asyncio.to_thread(atelier.gateway().writes, user_id, before, limit)
         return [_atelier_row(w) for w in res["writes"]], res["next"] is not None
     if source == CATS:
-        if cats_gate.backend() != "api":                  # written to the tables here: in the journal of memory
+        if not cats_gate.elsewhere(user_id):                  # written to the tables here: in the journal of memory
             return [], False
         res = await asyncio.to_thread(cats_gate.gateway().writes, user_id, before, limit)
-        return [_cat_row(w) for w in res["writes"]], res["next"] is not None
+        assistants = await asyncio.to_thread(memory_domains.issued_cat_writes, user_id)
+        return [_cat_row(w, assistants) for w in res["writes"]], res["next"] is not None
     rows = await asyncio.to_thread(_READERS[source], user_id, before, limit + 1)
     return rows[:limit], len(rows) > limit
 

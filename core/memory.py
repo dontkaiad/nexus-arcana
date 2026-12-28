@@ -891,8 +891,9 @@ async def parse_and_store(text: str, user_id: str, bot_label: str, owner_tg: Opt
     state = {"key": ключ}
 
     from core import cats_gate
-    if (cat or category == CATS_CATEGORY) and not person and cats_gate.backend() != "local":     # the cats are not here (ADR-0080)
-        return {"kind": "cats", "say": await _cat_fact_elsewhere(user_id, fact, cat, cat_block), "fact": fact, "category": category,
+    if (cat or category == CATS_CATEGORY) and not person and cats_gate.writes_away(user_id):     # the cats are not here (ADR-0080)
+        ok, say = await _cat_fact_elsewhere(user_id, fact, cat, cat_block)
+        return {"kind": "cats", "ok": ok, "say": say, "fact": fact, "category": category,
                 "key": ключ, "memory_id": None, "was_updated": False, "debt_name": "", "link": связь}
 
     async def write():
@@ -942,8 +943,8 @@ async def parse_and_store(text: str, user_id: str, bot_label: str, owner_tg: Opt
             "cat_id": cat["id"] if cat else None, "cat_unknown": cat_unknown}
 
 
-async def _cat_fact_elsewhere(user_id: str, fact: str, cat: Optional[dict], cat_block: Optional[str]) -> str:
-    """A fact of the cats while CATS_BACKEND is not local: to the cat app, or the word that it was not written. → what to answer."""
+async def _cat_fact_elsewhere(user_id: str, fact: str, cat: Optional[dict], cat_block: Optional[str]) -> Tuple[bool, str]:
+    """A fact of the cats while they are not written here: to the cat app, or the word that it was not. → (written, answer)."""
     from core import cats_gate
     from core.people import guess_fact_type
     try:
@@ -953,11 +954,11 @@ async def _cat_fact_elsewhere(user_id: str, fact: str, cat: Optional[dict], cat_
             await cats_gate.gateway().add_fact(user_id, text=fact, cat_id=cat["id"] if cat else None,
                                                fact_type=guess_fact_type(fact), block=cat_block or "unsorted")
         except cats_gate.CatsError as e:
-            return e.say
-        return f"🐈 Записал у котов: {escape(fact)}"
+            return False, e.say
+        return True, f"🐈 Записал у котов: {escape(fact)}"
     except cats_gate.CatsError as e:
-        return e.say
-    return ""
+        return False, e.say
+    return False, ""
 
 
 async def _store_cat_health(text: str, user_id: str, owner_tg: int, raw: dict, today, fact: str, category: str, связь: str, ключ: str) -> Optional[dict]:
@@ -1428,6 +1429,11 @@ async def deactivate_memory(
             await message.answer(f"🧠 Не нашёл записей о <b>{subject}</b>")
             return
 
+    if any(str(m.id).startswith("-") for m in mems):                      # found in the cat app: nothing here to change
+        from core.cats_gate import CatsMoved
+        await message.answer(CatsMoved.say)
+        return
+
     try:
         await _mem_repo.set_active([m.id for m in mems], False)
         facts = ", ".join(f"<b>{m.fact}</b>" for m in mems)
@@ -1531,6 +1537,11 @@ async def delete_memory(
             subject = tokens[0] if tokens else hint
             await message.answer(f"🧠 Не нашёл записей о <b>{subject}</b>")
             return
+
+    if any(str(m.id).startswith("-") for m in mems):
+        from core.cats_gate import CatsMoved
+        await message.answer(CatsMoved.say)
+        return
 
     if len(mems) == 1:
         await _mem_repo.archive(mems[0].id)
@@ -1751,9 +1762,9 @@ async def store_suggested(text: str, user_id: str, save, verb: str) -> Tuple[Opt
     cats_general = category == CATS_CATEGORY and not связь
     kind = "person" if route["to"] == "person" else "self" if route["to"] == "self" or cats_general else None
     from core import cats_gate
-    if (route.get("cat_id") or cats_general) and not person_id and cats_gate.backend() != "local":
+    if (route.get("cat_id") or cats_general) and not person_id and cats_gate.writes_away(user_id):
         cat = {"id": route["cat_id"]} if route.get("cat_id") else None
-        return await _cat_fact_elsewhere(user_id, fact, cat, None), None
+        return (await _cat_fact_elsewhere(user_id, fact, cat, None))[1], None
     st = await _write.store(user_id, fact, write, kind=kind, person_id=person_id, cat_id=route.get("cat_id"),
                             related_to=связь, category=category, key=ключ,
                             proposed=getattr(parsed, "section", None) or "")

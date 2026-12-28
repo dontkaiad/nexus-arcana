@@ -93,7 +93,7 @@
   "review_status": 2
  },
  "core/memory_domains.py": {
-  "cat_id": 2,
+  "cat_id": 4,
   "category": 2,
   "review_status": 1,
   "scope": 1
@@ -153,7 +153,7 @@
   "scope": 1
  },
  "core/memory_search.py": {
-  "cat_id": 8,
+  "cat_id": 9,
   "category": 4,
   "is_archived": 1,
   "is_current": 1,
@@ -445,6 +445,7 @@
   "is_current": 1
  },
  "miniapp/backend/routes/mcp_memory.py": {
+  "cat_id": 1,
   "scope": 2
  },
  "miniapp/backend/routes/mcp_memory_write.py": {

@@ -248,7 +248,9 @@ async def _remember_in_cat_app(user_id: str, fact: str, target) -> Dict[str, Any
         except cats_gate.CatsMoved:
             res = await cats_gate.gateway().add_fact(user_id, text=fact, cat_id=target.id if target.kind == "cat" else None,
                                                      fact_type=guess_fact_type(fact), block="unsorted")
-            undo_id = memory_domains.CATS_ID_BASE + res["write_id"] if res.get("write_id") else None
+            if res.get("write_id"):
+                await asyncio.to_thread(memory_domains.keep_cat_write, user_id, res["write_id"])
+                undo_id = memory_domains.CATS_ID_BASE + res["write_id"]
     except cats_gate.CatsError as e:
         raise McpMemoryError(503, "cats_unavailable", e.say) from None
     return {"id": undo_id, "undo_id": undo_id, "status": "saved", "about": target.label, "category": CATS_CATEGORY,
@@ -283,7 +285,7 @@ async def remember(user_id: str, *, fact: str, about: str, person_id: Optional[i
         if silent:
             skipped = [memory_domains.ATELIER]
     from core import cats_gate
-    if (target.kind == "cat" or (target.kind == "self" and cat == CATS_CATEGORY)) and cats_gate.backend() != "local":
+    if (target.kind == "cat" or (target.kind == "self" and cat == CATS_CATEGORY)) and cats_gate.writes_away(user_id):
         return await _remember_in_cat_app(user_id, fact, target)
     key = build_key(target, fact)
     related = target.name if target.kind == "cat" else related_to_str(target.name, target.aliases)

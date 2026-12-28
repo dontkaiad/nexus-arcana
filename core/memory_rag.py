@@ -152,7 +152,7 @@ def search_memory_semantic(
         where_extra += " AND user_id = :uid"
         params["uid"] = require_owner(user_id)
         params["hidden_cats"] = cats_gate.hidden_ids(user_id)
-        params["moved_cats"] = cats_gate.moved_category()
+        params["moved_cats"] = cats_gate.moved_category(user_id)
         sql = sa.text(f"""
             SELECT id, fact_text, key_name, category, scope, source,
                    related_to, is_current, is_archived, user_id,

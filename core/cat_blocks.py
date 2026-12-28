@@ -53,6 +53,11 @@ def audience(block: Optional[str], fact_type: Optional[str] = None) -> str:
     return "owner"
 
 
+def about_cats(text: str) -> bool:
+    """A question that says «cat» without naming one."""
+    return bool(_CAT_WORDS.search(text or ""))
+
+
 def wants_block(text: str, cat_names: Optional[Iterable[str]] = None) -> bool:
     """Дешёвая проверка без LLM: в тексте есть имя / кличка кота или слово «кот». Нет — промпт не меняется (лишних токенов ноль)."""
     t = text or ""

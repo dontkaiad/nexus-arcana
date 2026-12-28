@@ -93,7 +93,9 @@ async def mcp_memory_search(body: SearchBody, tg_id: int = Depends(current_user_
         logger.warning("mcp memory search failed: %s", type(e).__name__)
         raise HTTPException(status_code=503, detail={"code": "search_failed", "message": "search is unavailable"})
     there, skipped = await memory_domains.facts(user_id, scope, query=body.query, about=body.about, topic=body.topic)
-    for fact in there:
+    have = {f.get("text") for b in blocks for f in b["facts"]}       # a named cat's facts are in the blocks already
+    for fact in [f for f in there if f.get("text") not in have]:
+        fact.pop("cat_id", None)
         about = fact.pop("cat", None)                        # a fact of a cat app names its cat; the Atelier's are hers
         about = "я" if about is None else about or "коты"
         block = next((b for b in blocks if b["about"] == about), None)

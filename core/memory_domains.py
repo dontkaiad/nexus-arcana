@@ -226,14 +226,37 @@ async def cat_facts(user_id: str, scope, *, cat_id: Optional[int] = None) -> Tup
     except Exception as e:  # noqa: BLE001
         logger.warning("cats search skipped: %s", type(e).__name__)
         return [], [CATS]
-    return [{"id": f["id"], "text": f["text"], "category": CATS_CATEGORY, "date": str(f.get("created_at") or "")[:10],
+    return [{"id": f["id"], "cat_id": f.get("cat_id"), "text": f["text"], "category": CATS_CATEGORY, "date": str(f.get("created_at") or "")[:10],
              "type": f.get("type"), "cat": names.get(f.get("cat_id"), "")}
             for f in found if f.get("review_status") == "confirmed"], []
 
 
+_CATS_DB = "memory_cat_writes.db"
+
+
+def _cats_db():
+    con = sqlite3.connect(data_db_path(_CATS_DB))
+    con.execute("CREATE TABLE IF NOT EXISTS added (user_id TEXT NOT NULL, write_id INTEGER NOT NULL, ts REAL NOT NULL, "
+                "PRIMARY KEY (user_id, write_id))")
+    return con
+
+
+def keep_cat_write(user_id: str, write_id: int) -> None:
+    with _cats_db() as con:
+        con.execute("DELETE FROM added WHERE ts < ?", (time.time() - 2 * UNDO_DAYS * 86400,))
+        con.execute("INSERT OR REPLACE INTO added VALUES (?, ?, ?)", (user_id, write_id, time.time()))
+
+
+def issued_cat_writes(user_id: str) -> set:
+    with _cats_db() as con:
+        return {r[0] for r in con.execute("SELECT write_id FROM added WHERE user_id = ?", (user_id,))}
+
+
 async def undo_cat(user_id: str, undo_id: int, scope=None) -> Dict[str, Any]:
     """Raises when the cat app cannot answer."""
-    if scope is not None and not scope.category_open(CATS_CATEGORY):
+    # a token takes back only what an assistant wrote through memory; the owner's own button takes back any line of the feed
+    if scope is not None and (not scope.category_open(CATS_CATEGORY)
+                              or undo_id - CATS_ID_BASE not in await asyncio.to_thread(issued_cat_writes, user_id)):
         return {"outcome": "not_found", "memory_id": undo_id}
     status = await asyncio.to_thread(cats_gate.gateway().undo_write, user_id, undo_id - CATS_ID_BASE)
     return {"outcome": "changed_since" if status == "changed" else status, "memory_id": undo_id}

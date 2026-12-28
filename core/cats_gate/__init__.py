@@ -39,6 +39,17 @@ def gateway() -> "LocalCats":
     return _gateway
 
 
+def elsewhere(user_id: str) -> bool:
+    """Do this user's cats live in the cat app now? Only the one owner's ever do."""
+    from core.config import config
+    return backend() == "api" and user_id == config.cats_api_owner_user_id
+
+
+def writes_away(user_id: str) -> bool:
+    """Is a fact of this user about cats not written into the tables here."""
+    return backend() == "frozen" or elsewhere(user_id)
+
+
 def check_local_write() -> None:
     """Before a write into the tables of the cats or their facts here: raises unless this database still holds them."""
     chosen = backend()
@@ -62,13 +73,13 @@ def cards_sql(alias: str, user_id: str, params: dict, conn=None) -> str:
 
 def hidden_ids(user_id: str) -> List[int]:
     """Cats whose facts here are read nowhere: a removed card; with the cats in their app, every cat (the rows are stale)."""
-    elsewhere = backend() == "api"
-    return [r["id"] for r in gateway().cards(user_id) if elsewhere or r["status"] == "rejected"]
+    away = elsewhere(user_id)
+    return [r["id"] for r in gateway().cards(user_id) if away or r["status"] == "rejected"]
 
 
-def moved_category() -> str:
+def moved_category(user_id: str) -> str:
     """The category of the facts about all cats once they live in the app; "" while they are read here."""
-    return "🐾 Коты" if backend() == "api" else ""
+    return "🐾 Коты" if elsewhere(user_id) else ""
 
 
 def set_gateway(value: Optional["LocalCats"]) -> None:

@@ -13,6 +13,7 @@ from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, Upl
 from pydantic import BaseModel, Field
 
 from core import care, cat_blocks, memory_proposal_ui, memory_write
+from core import cats_gate
 from core.cats import cat_fact_key, group_facts, safe_photo_url
 from core.cloudinary_client import cloudinary_upload
 from core.people import FACT_TYPES, fact_text
@@ -59,6 +60,10 @@ def _owner_session(request: Request) -> bool:
 async def list_cats(request: Request, with_facts: bool = Query(False, description="добавить факты по типам каждому коту (один запрос)"),
                     tg_id: int = Depends(current_user_id)) -> Dict[str, Any]:
     user_id = await _owner(tg_id)
+    if cats_gate.elsewhere(user_id):                             # only the care lines are still Nexus's (ADR-0080)
+        if _owner_session(request):
+            raise HTTPException(status_code=503, detail=cats_gate.CatsMoved.say)
+        return {"total": 0, "cats": [], "general_count": 0, "care": await asyncio.to_thread(care.care_summary, user_id)}
     rows: List[Dict[str, Any]] = await asyncio.to_thread(repo.list_cats, user_id)
     ids = [r["id"] for r in rows]
     sitter = not _owner_session(request)                         # чтение по Bearer-токену (приложение cats для ситтера и владельца): только открытое блоком

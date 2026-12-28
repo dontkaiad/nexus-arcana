@@ -236,6 +236,9 @@ async def _structured(user_id: str, scope: TrustedScope, body: Any) -> memory_se
         if only:
             asked = [only]
         topics = hint.topics
+        if sub.kind == "cat" and cats_gate.elsewhere(user_id):
+            groups.append(await memory_search.cat_group(user_id, scope, cats_gate.gateway().get_cat(user_id, sub.id)))
+            continue
         read = await asyncio.to_thread(lambda: memory_shelf.read(user_id, sub, scope, topics=topics, asked=asked, words=words,
                                                                  only=only))
         loaded = await asyncio.to_thread(memory_search._load, [f.id for f in read.facts])

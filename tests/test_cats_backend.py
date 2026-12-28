@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
 import httpx
@@ -48,6 +49,9 @@ class FakeCatApp:
         if request.method == "GET":
             answers = {"subjects": {"subjects": self.subjects}, "facts": {"facts": self.facts}, "health": self.rows,
                        "summary": {"cats": [{"id": 1, "name": "Тучка"}], "due": []}, "writes": {"writes": [], "next": None}}
+            cid = request.url.params.get("cat_id")
+            if path == "facts" and cid:                                    # as the app filters
+                return httpx.Response(200, json={"facts": [f for f in self.facts if f.get("cat_id") == int(cid)]})
             return httpx.Response(200, json=answers[path])
         if path == "facts":
             return httpx.Response(200, json={"id": 12, "write_id": 5})
@@ -74,6 +78,7 @@ def _env(tmp_path, monkeypatch):
 
 def use(monkeypatch, backend: str, app: FakeCatApp = None):
     monkeypatch.setattr(config, "cats_backend", backend)
+    monkeypatch.setattr(config, "cats_api_owner_user_id", MARK)
     gate = {"local": LocalCats, "frozen": FrozenCats}.get(backend, lambda: ApiCats(
         "http://cats.test", "r", "w", MARK, transport=httpx.MockTransport(app or FakeCatApp())))()
     cats_gate.set_gateway(gate)
@@ -179,7 +184,7 @@ async def test_remember_writes_in_the_app_and_is_undone_there(monkeypatch):
     from core import memory as mem
     monkeypatch.setattr("core.rag._embed", lambda text, input_type: [[0.5] * 1024])
     said = await mem._cat_fact_elsewhere(MARK, "Тучка: боится пылесоса", {"id": 1, "name": "Тучка"}, "profile")
-    assert "Записал у котов" in said and ("POST", "facts") in app.calls
+    assert said[0] and "Записал у котов" in said[1] and ("POST", "facts") in app.calls
     assert len(app.bodies[app.calls.index(("POST", "facts"))]["embedding"]) == 1024
     out = await memory_domains.undo_cat(MARK, memory_domains.CATS_ID_BASE + 5)
     assert out["outcome"] == "undone" and ("POST", "writes/5/undo") in app.calls
@@ -200,8 +205,9 @@ async def test_frozen_reads_as_before_and_writes_nothing(monkeypatch):
     with pytest.raises(cats_gate.CatsMoving):
         cats_gate.check_local_write()
     from core import memory as mem
-    assert "переезжают" in await mem._cat_fact_elsewhere(MARK, "Тучка: боится пылесоса", cat, "profile")
-    assert memory_search.cats_gate.moved_category() == ""
+    ok, say = await mem._cat_fact_elsewhere(MARK, "Тучка: боится пылесоса", cat, "profile")
+    assert not ok and "переезжают" in say
+    assert memory_search.cats_gate.moved_category(MARK) == ""
 
 
 def test_the_writing_routes_are_closed_and_the_reading_ones_stay(monkeypatch):
@@ -211,12 +217,13 @@ def test_the_writing_routes_are_closed_and_the_reading_ones_stay(monkeypatch):
 
     class Request:
         def __init__(self, method):
-            self.method = method
+            self.method, self.url = method, type("U", (), {"path": "/api/cats/3"})
 
     import asyncio
     for backend in ("frozen", "api"):
         use(monkeypatch, backend)
-        asyncio.run(cats_local_writes(Request("GET")))
+        if backend == "frozen":
+            asyncio.run(cats_local_writes(Request("GET")))
         with pytest.raises(HTTPException) as e:
             asyncio.run(cats_local_writes(Request("POST")))
         assert e.value.status_code == 503
@@ -229,3 +236,63 @@ def test_a_typo_in_the_switch_is_not_local():
     assert _cats_backend("") == "local" and _cats_backend(" api ") == "api"
     with pytest.raises(RuntimeError):
         _cats_backend("Api")
+
+
+# ── found by the review of step 6 ────────────────────────────────────────────
+class Open:
+    def category_open(self, category):
+        return True
+
+
+@pytest.mark.asyncio
+async def test_every_reader_asks_the_app_and_none_says_nothing(monkeypatch):
+    app = FakeCatApp()
+    app.facts.append({"id": 13, "cat_id": None, "text": "котам нельзя лук", "type": "important", "review_status": "confirmed"})
+    app.facts.append({"id": 14, "cat_id": 1, "text": "Тучка: нельзя молоко", "type": "important", "review_status": "confirmed"})
+    use(monkeypatch, "api", app)
+    res = await memory_search.answer("что нельзя котам", user_id=MARK)
+    said = [h.memory.fact for g in res.groups for h in g.hits]
+    assert "котам нельзя лук" in said and "Тучка: нельзя молоко" in said
+    from core import memory_map
+    assert await memory_map._cat_bans(MARK, {"id": 1, "name": "Тучка"}) == ["Тучка: нельзя молоко"]
+    app.down = True
+    assert "не отвечает" in (await memory_map._cat_bans(MARK, {"id": 1, "name": "Тучка"}))[0]
+
+
+@pytest.mark.asyncio
+async def test_a_token_takes_back_only_what_it_wrote(monkeypatch, tmp_path):
+    app = FakeCatApp()
+    use(monkeypatch, "api", app)
+    monkeypatch.setattr(memory_domains, "data_db_path", lambda name: str(tmp_path / name))
+    out = await memory_domains.undo_cat(MARK, memory_domains.CATS_ID_BASE + 5, Open())
+    assert out["outcome"] == "not_found" and ("POST", "writes/5/undo") not in app.calls
+    memory_domains.keep_cat_write(MARK, 5)
+    assert (await memory_domains.undo_cat(MARK, memory_domains.CATS_ID_BASE + 5, Open()))["outcome"] == "undone"
+
+
+@pytest.mark.asyncio
+async def test_another_user_keeps_their_cats_here_and_reaches_nothing_of_the_app(monkeypatch):
+    app = FakeCatApp()
+    gate = use(monkeypatch, "api", app)
+    assert not cats_gate.writes_away("someone-else") and cats_gate.moved_category("someone-else") == ""
+    with pytest.raises(cats_gate.CatsUnavailable):
+        await gate.add_fact("someone-else", text="коты не едят лук", cat_id=None, fact_type="other", block="care")
+    assert ("POST", "facts") not in app.calls
+
+
+def test_api_closes_the_reading_routes_but_the_list_with_the_care_lines(monkeypatch):
+    import asyncio
+    from types import SimpleNamespace
+
+    from fastapi import HTTPException
+
+    from miniapp.backend.cats_closed import cats_local_writes
+
+    def get(path):
+        return SimpleNamespace(method="GET", url=SimpleNamespace(path=path))
+
+    use(monkeypatch, "api")
+    asyncio.run(cats_local_writes(get("/api/cats")))
+    for path in ("/api/cats/general", "/api/cats/3", "/api/cat-health/summary"):
+        with pytest.raises(HTTPException):
+            asyncio.run(cats_local_writes(get(path)))
