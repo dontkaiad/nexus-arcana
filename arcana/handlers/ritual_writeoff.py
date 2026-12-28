@@ -245,26 +245,17 @@ async def cb_apply(cb: CallbackQuery, user_id: str = "") -> None:
 
 @router.callback_query(F.data.startswith("writeoff_undo:"))
 async def cb_writeoff_undo(cb: CallbackQuery, user_id: str = "") -> None:
-    ids = cb.data.split(":")[1:]
-    ok = len(ids) == 2 and all(i.isdigit() for i in ids)
-    outcome = await rituals_gate.undo_write_off(user_id, int(ids[0]), int(ids[1])) if ok else "not_found"
-    words = practice_undo.WORDS.get(outcome, "Вернула не всё: что с тех пор меняли, оставила")
-    await cb.answer(words, show_alert=outcome != "undone")
-    if outcome in ("undone", "already_undone"):
-        try:
-            await cb.message.edit_text(practice_undo.WORDS["undone"])
-        except Exception:
-            pass
+    await practice_undo.press(cb, user_id, "write_off")
 
 
 @router.callback_query(F.data.startswith("ritual_undo:"))
 async def cb_ritual_undo(cb: CallbackQuery, user_id: str = "") -> None:
-    await practice_undo.press(cb, user_id, rituals_gate.undo_save)
+    await practice_undo.press(cb, user_id, "ritual")
 
 
 @router.callback_query(F.data.startswith("rit_verdict_undo:"))
 async def cb_ritual_verdict_undo(cb: CallbackQuery, user_id: str = "") -> None:
-    await practice_undo.press(cb, user_id, rituals_gate.undo_verdict)
+    await practice_undo.press(cb, user_id, "ritual_verdict")
 
 
 @router.callback_query(F.data.startswith("wo_cancel:"))

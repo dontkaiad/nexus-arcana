@@ -822,7 +822,7 @@ async def cb_work_save(call: CallbackQuery) -> None:
 
 @router.callback_query(F.data.startswith("work_undo:"))
 async def cb_work_undo(query: CallbackQuery, user_id: str = "") -> None:
-    await practice_undo.press(query, user_id, works_gate.undo)
+    await practice_undo.press(query, user_id, "work")
 
 
 @router.callback_query(F.data == "work_ok")
