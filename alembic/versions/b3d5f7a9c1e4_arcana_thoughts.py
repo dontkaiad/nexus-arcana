@@ -3,12 +3,12 @@
 Three new tables: the states, the thoughts, their parts. No existing row is changed. Downgrade drops them.
 
 Revision ID: b3d5f7a9c1e4
-Revises: a2c4e6f8b0d3
+Revises: b3d5f7a9c1e6
 """
 from alembic import op
 
 revision = "b3d5f7a9c1e4"
-down_revision = "a2c4e6f8b0d3"
+down_revision = "b3d5f7a9c1e6"
 branch_labels = None
 depends_on = None
 
