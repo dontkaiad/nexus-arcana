@@ -1,4 +1,4 @@
-"""The token of the cat app for reminders (ADR-0080): CAT_DEEDS_TOKEN, only /api/module/v1/cat-reminders/*.
+"""The token of the cat app (ADR-0080): CAT_DEEDS_TOKEN, only /api/module/v1/cat-reminders/* and GET /api/module/v1/cat-owner.
 
 It must differ from every other token of the config: a match shuts these routes. Missing or wrong: 401, no fall back to
 initData or a cookie. Its own window of bad attempts (429). hmac.compare_digest; the token never reaches a log.

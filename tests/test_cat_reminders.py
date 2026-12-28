@@ -107,6 +107,23 @@ def test_a_short_token_or_a_stranger_owner_shuts_the_routes(monkeypatch):
     assert TestClient(app).put(URL + "k", json=course(), headers={"Authorization": f"Bearer {TOKEN}"}).status_code == 401
 
 
+OWNER_URL = "/api/module/v1/cat-owner"
+
+
+def test_the_cat_app_is_told_the_time_zone_and_nothing_else(client):
+    with patch("miniapp.backend.routes.module_cat_reminders.get_user_tz", AsyncMock(return_value=10)) as tz:
+        answer = client.get(OWNER_URL)
+    assert answer.status_code == 200 and answer.json() == {"tz_offset": 10}
+    tz.assert_awaited_once_with(OWNER)
+
+
+@pytest.mark.parametrize("header", [None, "Bearer wrong", f"Bearer {OTHER_TOKEN}"])
+def test_the_time_zone_is_shut_without_the_cat_token(monkeypatch, header):
+    monkeypatch.setattr(config, "cats_write_token", OTHER_TOKEN)
+    c = TestClient(app, raise_server_exceptions=False)
+    assert c.get(OWNER_URL, headers={"Authorization": header} if header else {}).status_code == 401
+
+
 @pytest.mark.parametrize("body", [visit(on=None), visit(ends_on=D(1)), course(starts_on=None), course(ends_on=D(-3)),
                                   course(title="   "), course(extra=1), course(cat_id=0)])
 def test_a_wrong_request_writes_nothing(client, body):

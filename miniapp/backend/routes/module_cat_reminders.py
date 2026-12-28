@@ -1,7 +1,7 @@
-"""The reminders of the cat app (ADR-0080): PUT / DELETE /api/module/v1/cat-reminders/{key}.
+"""What the cat app asks of Nexus under its own token (ADR-0080, `miniapp/backend/cat_deeds_auth.py`): its reminders,
+PUT / DELETE /api/module/v1/cat-reminders/{key}, and the owner's time zone, GET /api/module/v1/cat-owner.
 
-Its own token (`miniapp/backend/cat_deeds_auth.py`). The key is the cat app's; the same request again changes nothing.
-503 means «not written, send it again».
+The key is the cat app's; the same request again changes nothing. 503 means «not written, send it again».
 """
 from __future__ import annotations
 
@@ -12,6 +12,7 @@ from fastapi import APIRouter, Depends, HTTPException, Path
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from core import cat_reminders
+from core.location import get_user_tz
 from core.user_manager import get_user_id
 from miniapp.backend.cat_deeds_auth import cat_deeds_gate
 
@@ -53,6 +54,12 @@ async def _owner(owner_tg: int) -> str:
 def _ports() -> None:
     from miniapp.backend.routes.writes import _register_deed_ports
     _register_deed_ports()
+
+
+@router.get("/module/v1/cat-owner")
+async def cat_owner(owner_tg: int = Depends(cat_deeds_gate)) -> Dict[str, Any]:
+    """Where her day begins and ends: the cat app counts «today» of weights and courses by it. No city, no name."""
+    return {"tz_offset": await get_user_tz(owner_tg)}
 
 
 @router.put("/module/v1/cat-reminders/{key}")
