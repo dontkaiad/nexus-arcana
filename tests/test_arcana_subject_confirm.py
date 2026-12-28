@@ -71,10 +71,11 @@ async def test_confirm_yes_sets_subject_on_all_page_ids(mock_callback):
     set_subject = AsyncMock(return_value=2)
     with patch("arcana.pending_tarot.get_pending", AsyncMock(return_value=pending)), \
          patch("arcana.pending_tarot.delete_pending", AsyncMock()) as delete_pending, \
-         patch.object(sess_mod._repo, "set_subject", set_subject):
+         patch.object(sess_mod._repo, "set_subject", set_subject), \
+         patch("core.user_manager.get_user_id", AsyncMock(return_value="u1")):
         await sess_mod.cb_subject_confirm_yes(cb)
 
-    set_subject.assert_awaited_once_with(["1", "2"], 777)
+    set_subject.assert_awaited_once_with(["1", "2"], 777, "u1")
     delete_pending.assert_awaited_once_with(cb.from_user.id)
     cb.message.answer.assert_awaited_once()
     assert "Олег" in cb.message.answer.await_args.args[0]
@@ -89,7 +90,8 @@ async def test_confirm_yes_ignores_mismatched_slug(mock_callback):
     }
     set_subject = AsyncMock()
     with patch("arcana.pending_tarot.get_pending", AsyncMock(return_value=pending)), \
-         patch.object(sess_mod._repo, "set_subject", set_subject):
+         patch.object(sess_mod._repo, "set_subject", set_subject), \
+         patch("core.user_manager.get_user_id", AsyncMock(return_value="u1")):
         await sess_mod.cb_subject_confirm_yes(cb)
 
     set_subject.assert_not_awaited()
@@ -105,7 +107,8 @@ async def test_confirm_no_leaves_subject_untouched(mock_callback):
     set_subject = AsyncMock()
     with patch("arcana.pending_tarot.get_pending", AsyncMock(return_value=pending)), \
          patch("arcana.pending_tarot.delete_pending", AsyncMock()) as delete_pending, \
-         patch.object(sess_mod._repo, "set_subject", set_subject):
+         patch.object(sess_mod._repo, "set_subject", set_subject), \
+         patch("core.user_manager.get_user_id", AsyncMock(return_value="u1")):
         await sess_mod.cb_subject_confirm_no(cb)
 
     set_subject.assert_not_awaited()

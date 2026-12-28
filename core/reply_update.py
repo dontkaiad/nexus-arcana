@@ -447,17 +447,17 @@ async def apply_updates(
     if page_type == "task":
         return await _apply_task(page_id, updates, user_id)
     if page_type == "client":
-        return await _apply_client(page_id, updates)
+        return await _apply_client(page_id, updates, user_id)
     if page_type == "session":
         return await _apply_session(page_id, updates, user_id)
     if page_type == "ritual":
-        return await _apply_ritual(page_id, updates)
+        return await _apply_ritual(page_id, updates, user_id)
     if page_type == "work":
         return await _apply_work(page_id, updates, tz_offset)
     if page_type == "memory":
-        return await _apply_memory(page_id, updates)
+        return await _apply_memory(page_id, updates, user_id)
     if page_type == "list":
-        return await _apply_list(page_id, updates)
+        return await _apply_list(page_id, updates, user_id)
     if page_type == "checklist":
         return await _apply_checklist(page_id, updates, user_id)
     return {}
@@ -513,7 +513,7 @@ async def _apply_task(page_id: str, updates: Dict[str, Any], user_id: str = "") 
     return applied
 
 
-async def _apply_client(page_id: str, updates: Dict[str, Any]) -> Dict[str, Any]:
+async def _apply_client(page_id: str, updates: Dict[str, Any], user_id: str) -> Dict[str, Any]:
     """👥 Клиенты → PgClientsRepo.update_profile. contact/request/notes —
     append (read-modify-write на PG-колонке)."""
     from arcana.repos.pg_clients_repo import PgClientsRepo
@@ -546,7 +546,7 @@ async def _apply_client(page_id: str, updates: Dict[str, Any]) -> Dict[str, Any]
     append_keys = [k for k in ("contact", "request", "notes") if updates.get(k)]
     if append_keys:
         try:
-            cur = await repo.find_by_id(int(page_id))
+            cur = await repo.find_by_id(int(page_id), user_id=user_id)
         except (ValueError, TypeError):
             cur = None
         for k in append_keys:
@@ -557,13 +557,16 @@ async def _apply_client(page_id: str, updates: Dict[str, Any]) -> Dict[str, Any]
 
     if kw:
         try:
-            await repo.update_profile(int(page_id), **kw)
+            saved = await repo.update_profile(int(page_id), user_id=user_id, **kw)
         except (ValueError, TypeError):
-            pass
+            saved = False
+        if not saved:
+            from arcana.repos.clients_repo import NOT_SAVED
+            return {_REJECTED: [NOT_SAVED]}
     return applied
 
 
-async def _apply_memory(page_id: str, updates: Dict[str, Any]) -> Dict[str, Any]:
+async def _apply_memory(page_id: str, updates: Dict[str, Any], user_id: str) -> Dict[str, Any]:
     """🧠 Память → PgMemoryRepo.update_fields (#188). Только fact/category —
     move_to_notes обрабатывается вызывающей стороной ДО apply_updates (это
     архивация + новая запись в другом домене, не field-апдейт этой строки)."""
@@ -572,7 +575,7 @@ async def _apply_memory(page_id: str, updates: Dict[str, Any]) -> Dict[str, Any]
     category = updates.get("category")
     if not fact and not category:
         return {}
-    ok = await mem_repo.update_fields(page_id, fact=fact, category=category)
+    ok = await mem_repo.update_fields(page_id, fact=fact, category=category, user_id=user_id)
     if not ok:
         return {}
     applied: Dict[str, Any] = {}
@@ -583,23 +586,23 @@ async def _apply_memory(page_id: str, updates: Dict[str, Any]) -> Dict[str, Any]
     return applied
 
 
-async def _apply_list(page_id: str, updates: Dict[str, Any]) -> Dict[str, Any]:
+async def _apply_list(page_id: str, updates: Dict[str, Any], user_id: str) -> Dict[str, Any]:
     """list page_type → добавляет новую позицию в тот же список, что и
     оригинальная (add_item — единственное поле, которое сюда реально
     доходит; move_to_notes снимается ДО apply_updates вызывающей стороной,
     см. _list_reply_system). Список/категория/юзер берутся с оригинальной
     позиции (get_by_id) — reply «и ещё соль» не обязан их повторять."""
     add_item_text = updates.get("add_item")
-    if not add_item_text:
+    if not add_item_text or not user_id:
         return {}
     from core import list_manager as _lm
     from core.repos.lists_repo import _repo as lists_repo
     from core.repos.pg_nexus_lists_repo import _notion_type
 
-    item = await _lm._nexus_repo.get_by_id(page_id)
+    item = await _lm._nexus_repo.get_by_id(page_id, user_id)
     bot_name = "☀️ Nexus"
     if not item:
-        item = await _lm._arcana_repo.get_by_id(page_id)
+        item = await _lm._arcana_repo.get_by_id(page_id, user_id)
         bot_name = "🌒 Arcana"
     if not item:
         return {}
@@ -694,11 +697,11 @@ async def _apply_session(
                 applied["Клиент не найден"] = client_name
 
     if fields:
-        await PgSessionsRepo().set_props(page_id, **fields)
+        await PgSessionsRepo().set_props(page_id, user_id, **fields)
     return applied
 
 
-async def _apply_ritual(page_id: str, updates: Dict[str, Any]) -> Dict[str, Any]:
+async def _apply_ritual(page_id: str, updates: Dict[str, Any], user_id: str) -> Dict[str, Any]:
     """🕯 Ритуалы → PgRitualsRepo.set_props."""
     from arcana.repos.pg_rituals_repo import PgRitualsRepo, known_places, place_code
     fields: Dict[str, Any] = {}
@@ -721,7 +724,7 @@ async def _apply_ritual(page_id: str, updates: Dict[str, Any]) -> Dict[str, Any]
         fields["duration_min"] = updates["duration_min"]
         applied["Время (мин)"] = updates["duration_min"]
     if fields:
-        await PgRitualsRepo().set_props(page_id, **fields)
+        await PgRitualsRepo().set_props(page_id, user_id, **fields)
     return applied
 
 

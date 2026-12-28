@@ -46,7 +46,7 @@ async def test_nexus_move_to_notes_archives_memory_and_creates_note():
     assert handled is True
     note_add.assert_awaited_once()
     assert note_add.await_args.kwargs["text"] == "S7 хорошо летать с животными до 23 кг"
-    archive.assert_awaited_once_with("99")
+    archive.assert_awaited_once_with("99", user_id="u1")
     msg.answer.assert_any_call("📝 Перенесено в заметки: S7 хорошо летать с животными до 23 кг")
 
 
@@ -95,7 +95,7 @@ async def test_nexus_non_memory_move_flag_falls_through_to_field_update():
         handled = await ru.handle_reply_update(msg, user_id="u1")
 
     assert handled is True
-    upd.assert_awaited_once_with("99", fact="другой текст", category=None)
+    upd.assert_awaited_once_with("99", fact="другой текст", category=None, user_id="u1")
 
 
 # ── arcana: graceful — нет заметок ───────────────────────────────────────────

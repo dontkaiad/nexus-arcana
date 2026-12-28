@@ -311,6 +311,6 @@ def test_the_journal_keeps_the_names_it_added():
 def test_a_row_she_edited_through_the_app_survives_the_undo():
     body = post("/inventory/add", {"items": [{"name": f"Мышь {W}"}]}).json()
     from core.repos import pg_nexus_lists_repo
-    pg_nexus_lists_repo._nl_update_sync(str(body["added"][0]["id"]), location="ящик")
+    pg_nexus_lists_repo._nl_update_sync(str(body["added"][0]["id"]), MARK, location="ящик")
     assert post("/undo", {"undo_id": body["undo_id"]}).status_code == 409
     assert len(rows()) == 1

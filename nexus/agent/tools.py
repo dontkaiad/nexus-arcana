@@ -35,7 +35,7 @@ def all_tools() -> List[Dict[str, Any]]:
         _tool("look", "Открыть место из карты.", ["place"],
               place=_enum(p.code for p in module_map.places() if p.open), shelf=S, about=S, query=S),
         _tool("look_client", "Человек как клиент в Аркане: только если спрошено.", ["name"], name=S),
-        _tool("add_task", "Только если сказано сделать. *_words — её слова о времени.", ["title"],
+        _tool("add_task", "Сказано сделать, есть «надо» или срок. *_words — её слова о времени.", ["title"],
               title=S, when_words=S, remind_words=S),
         _tool("add_note", "Мысль, идея, вещь без «сделать»; to: arcana — магия, atelier — одежда, уход.", ["text", "to"],
               text=S, to=_enum(NOTE_TO)),
@@ -45,5 +45,5 @@ def all_tools() -> List[Dict[str, Any]]:
         _tool("ask", "Один вопрос, 2–4 варианта.", ["question", "options"], question=S,
               options={"type": "array", "items": S}),
         _tool("answer", "Ответ по найденному.", ["text"], text=S),
-        _tool("leave_to_old", "Деньги, изменить, написать людям, болтовня.", []),
+        _tool("leave_to_old", "Деньги, изменить, написать людям, приветствие, спасибо, болтовня.", []),
     ]

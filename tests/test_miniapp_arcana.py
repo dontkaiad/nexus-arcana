@@ -204,9 +204,9 @@ def _mock_clients_repo(list_all_result=None, find_by_id_result=None,
     repo.list_all = AsyncMock(return_value=list_all_result or [])
     repo.find_by_id = AsyncMock(return_value=find_by_id_result)
     repo.add = AsyncMock(return_value=add_result)
-    repo.update_profile = AsyncMock(return_value=None)
-    repo.update_object_photos = AsyncMock(return_value=None)
-    repo.update_photo_url = AsyncMock(return_value=None)
+    repo.update_profile = AsyncMock(return_value=True)
+    repo.update_object_photos = AsyncMock(return_value=True)
+    repo.update_photo_url = AsyncMock(return_value=True)
     return repo
 
 
@@ -1056,7 +1056,7 @@ def test_session_verify_updates_select(client):
                AsyncMock(return_value=FAKE_USER_ID)):
         r = client.post("/api/arcana/sessions/s-1/verify", json={"status": "✅ Да"})
     assert r.status_code == 200
-    mock_repo.set_outcome.assert_awaited_once_with("s-1", "yes")
+    mock_repo.set_outcome.assert_awaited_once_with("s-1", "yes", "user-notion-id-42")
 
 
 def test_session_verify_rejects_unknown_status(client):
@@ -1077,7 +1077,7 @@ def test_ritual_result_updates_select(client):
         r = client.post("/api/arcana/rituals/r-1/result",
                         json={"status": "✅ Сработало"})
     assert r.status_code == 200
-    mock_repo.set_result.assert_awaited_once_with("r-1", "✅ Сработало")
+    mock_repo.set_result.assert_awaited_once_with("r-1", "✅ Сработало", "user-notion-id-42")
 
 
 # ── POST /api/arcana/clients (create/edit) ──────────────────────────────────
@@ -1185,7 +1185,7 @@ def test_session_photo_upload_writes_url(client):
     assert r.status_code == 200
     assert r.json() == {"ok": True, "url": fake_url}
     cu.assert_awaited_once()
-    mock_repo.set_photo_url.assert_awaited_once_with("sess-1", fake_url)
+    mock_repo.set_photo_url.assert_awaited_once_with("sess-1", fake_url, "user-notion-id-42")
 
 
 def test_session_photo_upload_rejects_non_image(client):
@@ -1220,7 +1220,7 @@ def test_ritual_photo_upload_writes_url(client):
     assert r.status_code == 200
     cu.assert_awaited_once()
     assert cu.await_args.args[2] == "arcana-rituals"
-    mock_repo.update_photo_url.assert_awaited_once_with("rit-1", fake_url)
+    mock_repo.update_photo_url.assert_awaited_once_with("rit-1", fake_url, "user-notion-id-42")
 
 
 # ── /api/arcana/clients/{id}/object_photo ───────────────────────────────────

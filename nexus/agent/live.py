@@ -265,6 +265,11 @@ async def _finish(msg, user_id: str, thought, ctx: act.Ctx, result: Dict[str, An
         await agent_repo.move(user_id, thought.id, "unsorted", frm=("unsorted",), result={"status": "no_model"})
         await msg.answer("Модель недоступна, сохранил в «Не разобрано».")
         return
+    if result.get("status") == "small_talk" and held:      # a greeting: a reaction, and nothing is written or said
+        from nexus.handlers.utils import react
+        await agent_repo.move(user_id, thought.id, "placed", frm=("unsorted",), result={**result, "mode": "live"})
+        await react(msg, "🤝")
+        return
     on = kinds()
     actions = result.get("actions") or []
     needed = {"links" if _bare_link(thought) and a["tool"] == "add_note" else KIND_OF.get(a["tool"], "")
@@ -317,15 +322,11 @@ async def _finish(msg, user_id: str, thought, ctx: act.Ctx, result: Dict[str, An
 
 # a note the agent would make while notes are not switched on: (chat, message) → what it takes to write it
 _spare: Dict[tuple, tuple] = {}
-_TALK = re.compile(r"(привет\w*|здравствуй\w*|хай|ку|добр\w+ (утр\w+|дн\w+|день|вечер\w*|ноч\w+)|спокойной ночи|спасиб\w*|благодарю|"
-                   r"молодец|умница|(ха|ах)[ах]+|лол|ок\w{0,2}|пока|ясно|понятно)\b", re.I)
-
-
 async def instead_of_question(msg) -> bool:
     """The old way does not know what a thought is and would ask «Что сделать?». The agent has read it already and knows: a note
-    is written, with «Вернуть» under it. Greetings and thanks are not kept. False: nothing was written, the question goes out."""
+    is written, with «Вернуть» under it. Small talk never gets here (brain.is_small_talk). False: nothing was written, the question goes out."""
     user_id, thought, ctx, result = _spare.pop((msg.chat.id, msg.message_id), (None,) * 4)
-    if not user_id or _TALK.match(thought.text.strip()):
+    if not user_id:
         return False
     try:
         if not await agent_repo.move(user_id, thought.id, "unsorted", frm=("placed",)):

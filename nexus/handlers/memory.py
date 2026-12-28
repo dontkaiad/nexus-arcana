@@ -316,7 +316,7 @@ async def cb_mem_del_toggle(call: CallbackQuery) -> None:
 
 
 @router.callback_query(F.data.startswith("mem_deactivate_selected:"))
-async def cb_mem_deactivate_selected(call: CallbackQuery) -> None:
+async def cb_mem_deactivate_selected(call: CallbackQuery, user_id: str = "") -> None:
     """Деактивировать выбранные записи (Актуально=false)."""
     await call.answer()
     uid = call.from_user.id
@@ -325,13 +325,13 @@ async def cb_mem_deactivate_selected(call: CallbackQuery) -> None:
     if not selected:
         await call.message.edit_text("☐ Ничего не выбрано.")
         return
-    done = await _mem_repo.set_active(list(selected), False)
+    done = await _mem_repo.set_active(list(selected), False, user_id=user_id)
     noun = "запись" if done == 1 else "записи" if done < 5 else "записей"
     await call.message.edit_text(f"☑️ Помечено неактуальными: {done} {noun}.")
 
 
 @router.callback_query(F.data.startswith("mem_deactivate_all:"))
-async def cb_mem_deactivate_all(call: CallbackQuery) -> None:
+async def cb_mem_deactivate_all(call: CallbackQuery, user_id: str = "") -> None:
     """Деактивировать все записи (Актуально=false)."""
     await call.answer()
     uid = call.from_user.id
@@ -340,13 +340,13 @@ async def cb_mem_deactivate_all(call: CallbackQuery) -> None:
     if not pages:
         await call.message.edit_text("⏱ Сессия истекла.")
         return
-    done = await _mem_repo.set_active([p.id for p in pages], False)
+    done = await _mem_repo.set_active([p.id for p in pages], False, user_id=user_id)
     noun = "запись" if done == 1 else "записи" if done < 5 else "записей"
     await call.message.edit_text(f"☑️ Помечено неактуальными: {done} {noun}.")
 
 
 @router.callback_query(F.data.startswith("mem_reactivate_all:"))
-async def cb_mem_reactivate_all(call: CallbackQuery) -> None:
+async def cb_mem_reactivate_all(call: CallbackQuery, user_id: str = "") -> None:
     """Восстановить все записи (Актуально=True)."""
     await call.answer()
     uid = call.from_user.id
@@ -356,13 +356,13 @@ async def cb_mem_reactivate_all(call: CallbackQuery) -> None:
         await call.message.edit_text("⏱ Сессия истекла.")
         return
     inactive_ids = [p.id for p in pages if not p.is_current]
-    done = await _mem_repo.set_active(inactive_ids, True)
+    done = await _mem_repo.set_active(inactive_ids, True, user_id=user_id)
     noun = "запись" if done == 1 else "записи" if done < 5 else "записей"
     await call.message.edit_text(f"↩️ Восстановлено: {done} {noun}.")
 
 
 @router.callback_query(F.data.startswith("mem_reactivate_selected:"))
-async def cb_mem_reactivate_selected(call: CallbackQuery) -> None:
+async def cb_mem_reactivate_selected(call: CallbackQuery, user_id: str = "") -> None:
     """Восстановить выбранные записи (Актуально=True)."""
     await call.answer()
     uid = call.from_user.id
@@ -371,7 +371,7 @@ async def cb_mem_reactivate_selected(call: CallbackQuery) -> None:
     if not selected:
         await call.message.edit_text("☐ Ничего не выбрано.")
         return
-    done = await _mem_repo.set_active(list(selected), True)
+    done = await _mem_repo.set_active(list(selected), True, user_id=user_id)
     # обновить флаг в кэше страниц чтобы keyboard перерендерилась корректно
     for p in pages:
         if p.id in selected:
@@ -381,7 +381,7 @@ async def cb_mem_reactivate_selected(call: CallbackQuery) -> None:
 
 
 @router.callback_query(F.data.startswith("mem_delete_selected:"))
-async def cb_mem_delete_selected(call: CallbackQuery) -> None:
+async def cb_mem_delete_selected(call: CallbackQuery, user_id: str = "") -> None:
     """Архивировать выбранные записи."""
     await call.answer()
     uid = call.from_user.id
@@ -394,7 +394,7 @@ async def cb_mem_delete_selected(call: CallbackQuery) -> None:
     done = 0
     for page in targets:
         try:
-            await _mem_repo.archive(page.id)
+            await _mem_repo.archive(page.id, user_id=user_id)
             done += 1
         except Exception as e:
             logger.error("cb_mem_delete_selected: %s", e)
@@ -404,7 +404,7 @@ async def cb_mem_delete_selected(call: CallbackQuery) -> None:
 
 
 @router.callback_query(F.data.startswith("mem_delete_all:"))
-async def cb_mem_delete_all(call: CallbackQuery) -> None:
+async def cb_mem_delete_all(call: CallbackQuery, user_id: str = "") -> None:
     await call.answer()
     uid = call.from_user.id
     mem._mem_selected.pop(uid, None)
@@ -415,7 +415,7 @@ async def cb_mem_delete_all(call: CallbackQuery) -> None:
     deleted = 0
     for page in pages:
         try:
-            await _mem_repo.archive(page.id)
+            await _mem_repo.archive(page.id, user_id=user_id)
             deleted += 1
         except Exception as e:
             logger.error("cb_mem_delete_all: %s", e)

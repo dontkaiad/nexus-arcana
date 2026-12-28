@@ -25,6 +25,9 @@ _MUST_WORDS = frozenset({"надо", "нужно", "должна", "должен
 _PAST_ENDING_RE = re.compile(r"(л[аои]?|[её][сгк]|[её]кл)(сь|ся)?$")
 _PAST_WORDS_RE = re.compile(r"\b(вчера|позавчера)\b|\bна\s+(той|прошлой)\s+неделе\b|\bназад\b")
 _FUTURE_WORDS_RE = re.compile(
+    # «3 марта», «на растущую луну», «в полнолуние»: with no verb these name the day of a plan (#548)
+    r"\b\d{1,2}(-?го)?\s+(января|февраля|марта|апреля|мая|июня|июля|августа|сентября|октября|ноября|декабря)\b|"
+    r"\b(на|при|в|во|к)\s+(растущ|убывающ)\w+\s+лун\w+|\b(на|в|во|к)\s+(полнолуни|новолуни)\w+|"
     r"\b(завтра|послезавтра)\b|\bна\s+(этой|следующей|неделе|выходных)\b|"
     r"\bчерез\s+(\d+\s+)?(полчаса|час|минут|день|дн|дня|недел|месяц)\w*|"
     r"\bво?\s+(понедельник|вторник|среду|четверг|пятницу|субботу|воскресенье)\b|"
@@ -71,6 +74,20 @@ def verb_forms(word: str) -> tuple:
 def has_must_word(text: str) -> bool:
     """«Надо», «хочу», «пора»: what follows is planned, whatever past form stands beside it."""
     return any(w in _MUST_WORDS for w in _WORD_RE.findall((text or "").lower()))
+
+
+def has_infinitive(text: str) -> bool:
+    return any(pos == "INFN" for w in _WORD_RE.findall((text or "").lower()) for pos, _, _ in _forms(w))
+
+
+def has_present_form(text: str) -> bool:
+    """«Работает», «любит»: the text tells how things are, it asks for nothing."""
+    return any(pos == "VERB" and tense == "pres" for w in _WORD_RE.findall((text or "").lower()) for pos, tense, _ in _forms(w))
+
+
+def has_imperative(text: str) -> bool:
+    """«Купи», «позвони»: the most likely reading of a word is an order."""
+    return any("impr" in _morph().parse(w)[0].tag for w in _WORD_RE.findall((text or "").lower()))
 
 
 def has_past_form(text: str) -> bool:

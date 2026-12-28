@@ -249,15 +249,15 @@ async def test_update_fields_by_id_updates_fact_and_reindexes():
     eng = _make_engine()
     with eng.begin() as conn:
         conn.execute(sa.text(
-            "INSERT INTO memories (key_name, category, fact_text, related_to, embedding, is_current) "
-            "VALUES ('s7', '🐾 Коты', 'старый текст', 'S7', 'old-vector', 1)"
+            "INSERT INTO memories (key_name, category, fact_text, related_to, embedding, is_current, user_id) "
+            "VALUES ('s7', '🐾 Коты', 'старый текст', 'S7', 'old-vector', 1, 'u1')"
         ))
 
     with patch.object(pgmod, "get_engine", return_value=eng), \
          patch("core.memory_rag.index_memory") as idx:
         idx.return_value = True
         repo = PgMemoryRepo()
-        ok = await repo.update_fields("1", fact="новый текст")
+        ok = await repo.update_fields("1", fact="новый текст", user_id="u1")
         await _drain_index_tasks()
 
     assert ok is True
@@ -279,14 +279,14 @@ async def test_update_fields_by_id_updates_category_only():
     eng = _make_engine()
     with eng.begin() as conn:
         conn.execute(sa.text(
-            "INSERT INTO memories (key_name, category, fact_text, is_current) "
-            "VALUES ('s7', '🐾 Коты', 'факт', 1)"
+            "INSERT INTO memories (key_name, category, fact_text, is_current, user_id) "
+            "VALUES ('s7', '🐾 Коты', 'факт', 1, 'u1')"
         ))
 
     with patch.object(pgmod, "get_engine", return_value=eng), \
          patch("core.memory_rag.index_memory", return_value=True):
         repo = PgMemoryRepo()
-        ok = await repo.update_fields("1", category="🛒 Предпочтения")
+        ok = await repo.update_fields("1", category="🛒 Предпочтения", user_id="u1")
         await _drain_index_tasks()
 
     assert ok is True
@@ -303,7 +303,7 @@ async def test_update_fields_nonexistent_id_returns_false():
     eng = _make_engine()
     with patch.object(pgmod, "get_engine", return_value=eng):
         repo = PgMemoryRepo()
-        ok = await repo.update_fields("999", fact="что угодно")
+        ok = await repo.update_fields("999", fact="что угодно", user_id="u1")
 
     assert ok is False
 
@@ -316,11 +316,11 @@ async def test_update_fields_nothing_passed_returns_false():
     eng = _make_engine()
     with eng.begin() as conn:
         conn.execute(sa.text(
-            "INSERT INTO memories (key_name, category, fact_text, is_current) "
-            "VALUES ('s7', '🐾 Коты', 'факт', 1)"
+            "INSERT INTO memories (key_name, category, fact_text, is_current, user_id) "
+            "VALUES ('s7', '🐾 Коты', 'факт', 1, 'u1')"
         ))
     with patch.object(pgmod, "get_engine", return_value=eng):
         repo = PgMemoryRepo()
-        ok = await repo.update_fields("1")  # ни fact, ни category, ни related_to
+        ok = await repo.update_fields("1", user_id="u1")  # ни fact, ни category, ни related_to
 
     assert ok is False

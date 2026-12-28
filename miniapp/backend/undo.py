@@ -64,7 +64,8 @@ async def _take(kind: str, record_id: str, tg_id: int) -> Optional[dict]:
         row = await writes._works_pg_repo.snapshot(record_id)
         before: dict = {"row": row}
     elif kind == "list":
-        nexus = await writes._nexus_lists_repo.get_by_id(record_id)
+        owner = (await get_user_id(tg_id)) or ""
+        nexus = await writes._nexus_lists_repo.get_by_id(record_id, owner) if owner else None
         repo = writes._nexus_lists_repo if nexus else writes._arcana_inv_repo
         row = await repo.snapshot(record_id)
         before = {"row": row, "arcana": not nexus}

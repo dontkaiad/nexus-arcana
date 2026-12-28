@@ -123,7 +123,7 @@ async def test_reply_otdala_marks_done():
     mock_up_status.assert_awaited_once()
     args = mock_up_status.await_args.args
     assert args[0] == "b1"  # «блок сигарет» победил
-    assert args[1] == "Done"
+    assert args[1:] == ("u1", "Done")
 
 
 # ── 4. Reply «вместо блока сигарет — колода таро» → rename + Done ────────────
@@ -208,4 +208,4 @@ async def test_reply_money_creates_finance_and_closes_money_item():
     mock_up_status.assert_awaited()
     args = mock_up_status.await_args.args
     assert args[0] == "m1"
-    assert args[1] == "Done"
+    assert args[1:] == ("u1", "Done")

@@ -197,14 +197,17 @@ def test_arcana_work_done_is_silent(client):
     from arcana.repos.works_repo import Work
     pg_work = Work(
         id="42", title="расклад на неделю", priority="Важно",
-        deadline_str="", category_str="", has_client=False, status="open",
+        deadline_str="", category_str="", has_client=False, status="open", user_id=FAKE_USER_ID,
     )
     mock_repo = MagicMock()
     mock_repo.find_by_id = AsyncMock(return_value=pg_work)
     notify = AsyncMock(return_value=True)
     with patch("miniapp.backend.routes.writes.notify_user", notify), \
          patch("arcana.work_cycle.finish_work", AsyncMock(return_value=True)), \
-         patch("miniapp.backend.routes.writes._works_pg_repo", mock_repo):
+         patch("miniapp.backend.routes.writes._works_pg_repo", mock_repo), \
+         patch("miniapp.backend.routes.writes.get_user_id", AsyncMock(return_value=FAKE_USER_ID)), \
+         patch("miniapp.backend.routes._owned.owns", AsyncMock(return_value=True)), \
+         patch("arcana.repos.pg_works_repo.PgWorksRepo", return_value=mock_repo):
         r = client.post("/api/arcana/works/42/done")
     assert r.status_code == 200
     notify.assert_not_awaited()

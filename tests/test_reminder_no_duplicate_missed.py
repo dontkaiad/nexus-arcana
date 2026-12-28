@@ -19,7 +19,7 @@ async def test_restore_pass2_oneoff_clears_reminder_after_send():
     import core.repos.pg_tasks_repo as pgt
 
     past = (datetime.now(timezone.utc) - timedelta(hours=2)).strftime("%Y-%m-%dT%H:%M:%S+00:00")
-    task = Task(id="t-9", title="позвонить в банк", repeat="Нет", reminder=past)
+    task = Task(id="t-9", user_id="u-1", title="позвонить в банк", repeat="Нет", reminder=past)
     fake_user = {"permissions": {"nexus": True}, "user_id": "u-1"}
 
     sent_msg = MagicMock()
@@ -37,6 +37,7 @@ async def test_restore_pass2_oneoff_clears_reminder_after_send():
          patch.object(pgt.PgTasksRepo, "active_with_past_reminder", AsyncMock(return_value=[task])), \
          patch.object(pgt.PgTasksRepo, "active_recurring_without_reminder", AsyncMock(return_value=[])), \
          patch.object(pgt.PgTasksRepo, "active_with_future_deadline_no_reminder", AsyncMock(return_value=[])), \
+         patch.object(pgt.PgTasksRepo, "retrieve_page", AsyncMock(return_value=task)), \
          patch.object(pgt.PgTasksRepo, "clear_reminder", clear), \
          patch("core.repos.pg_tasks_repo.PgTasksRepo.set_in_progress", AsyncMock()):
         m_bot.send_message = AsyncMock(return_value=sent_msg)
@@ -44,7 +45,7 @@ async def test_restore_pass2_oneoff_clears_reminder_after_send():
 
     m_bot.send_message.assert_awaited_once()
     assert "Срок был:" in m_bot.send_message.await_args.args[1]
-    clear.assert_awaited_once_with("t-9")
+    clear.assert_awaited_once_with("t-9", "u-1")
 
 
 @pytest.mark.asyncio
@@ -55,7 +56,7 @@ async def test_live_reminder_fire_clears_oneoff_reminder():
     from core.repos.pg_tasks_repo import Task
     import nexus.repos.tasks_repo as trepo
 
-    cur = Task(id="t-5", title="забрать посылку", status="Not started", repeat="Нет")
+    cur = Task(id="t-5", user_id="u-1", title="забрать посылку", status="Not started", repeat="Нет")
     clear = AsyncMock(return_value=True)
     sent = MagicMock(); sent.chat.id = 7; sent.message_id = 9
 
@@ -71,7 +72,7 @@ async def test_live_reminder_fire_clears_oneoff_reminder():
         await tasks._schedule_reminder(7, "забрать посылку", past, "t-5", 3)
 
     m_bot.send_message.assert_awaited_once()
-    clear.assert_awaited_once_with("t-5")
+    clear.assert_awaited_once_with("t-5", "u-1")
 
 
 @pytest.mark.asyncio

@@ -150,7 +150,7 @@ def test_depleted_endpoint_archives_and_optionally_adds_to_buy(client):
     body = r.json()
     assert body["archived"] is True
     assert body["buy_id"] == "buy-1"
-    mock_repo.update_status.assert_awaited_once_with("2", "Archived")
+    mock_repo.update_status.assert_awaited_once_with("2", "user-notion-id-42", "Archived")
 
 
 # ── 3. /api/arcana/inventory list+categories ─────────────────────────────────

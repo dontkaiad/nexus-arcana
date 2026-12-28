@@ -104,7 +104,7 @@ async def test_set_subject_updates_only_given_ids(repo):
         sid2 = _ins_session(conn, "Олег — другая сессия", client_id=None)
         untouched = _ins_session(conn, "Другая тема", client_id=None)
 
-    n = await repo.set_subject([str(sid1), str(sid2)], mem_id)
+    n = await repo.set_subject([str(sid1), str(sid2)], mem_id, MARK)
     assert n == 2
 
     with get_engine().connect() as conn:

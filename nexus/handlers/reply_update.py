@@ -48,7 +48,7 @@ async def _move_memory_to_notes(message: Message, orig: Message, page_id: str, u
         if not note_id:
             await message.answer("Не записал заметку. Ответь ещё раз.")
             return True
-        await mem_repo.archive(page_id)
+        await mem_repo.archive(page_id, user_id=user_id)
         await message.answer(f"📝 Перенесено в заметки: {fact_text}")
         await react(message, "✍️")
     except Exception as e:
@@ -68,9 +68,11 @@ async def _move_list_item_to_notes(message: Message, page_id: str, user_id: str)
     page_id. Возвращает True если обработано (item найден), False — пусть
     падает в обычный field-update путь."""
     from core import list_manager as _lm
-    item = await _lm._nexus_repo.get_by_id(page_id)
+    if not user_id:
+        return False
+    item = await _lm._nexus_repo.get_by_id(page_id, user_id)
     if not item:
-        item = await _lm._arcana_repo.get_by_id(page_id)
+        item = await _lm._arcana_repo.get_by_id(page_id, user_id)
     if not item or not item.name:
         return False
     try:
@@ -83,7 +85,7 @@ async def _move_list_item_to_notes(message: Message, page_id: str, user_id: str)
         if not note_id:
             await message.answer("Не записал заметку. Ответь ещё раз.")
             return True
-        await lists_repo.archive([page_id])
+        await lists_repo.archive([page_id], user_id)
         await message.answer(f"📝 Перенесено в заметки: {item.name}")
         await react(message, "✍️")
     except Exception as e:

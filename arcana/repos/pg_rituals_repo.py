@@ -29,14 +29,15 @@ from core.db import get_engine
 from sqlalchemy import text as _sql_text
 
 
-def _work_title(conn, work_id: Optional[str]) -> Optional[str]:
+def _work_title(conn, work_id: Optional[str], user_id: str) -> Optional[str]:
     """SELECT title FROM works WHERE id = work_id. None при любой ошибке
     (нет таблицы works в тестовой схеме, битый id и т.п.)."""
     if not work_id:
         return None
     try:
         row = conn.execute(
-            _sql_text("SELECT title FROM works WHERE id = :wid"), {"wid": int(work_id)}
+            _sql_text("SELECT title FROM works WHERE id = :wid AND user_id = :u"),
+            {"wid": int(work_id), "u": require_owner(user_id)},
         ).fetchone()
         return row[0] if row else None
     except Exception:
@@ -440,32 +441,31 @@ class PgRitualsRepo:
             rows = conn.execute(stmt).fetchall()
         return [_row_to_ritual(r) for r in rows]
 
-    def _delete_sync(self, ritual_id: str) -> bool:
+    def _delete_sync(self, ritual_id: str, user_id: str) -> bool:
         with get_engine().begin() as conn:
             result = conn.execute(
-                rituals.delete().where(rituals.c.id == int(ritual_id))
+                rituals.delete().where(rituals.c.id == int(ritual_id), rituals.c.user_id == require_owner(user_id))
             )
         return result.rowcount > 0
 
-    def _archive_sync(self, ritual_id: str) -> bool:
+    def _archive_sync(self, ritual_id: str, user_id: str) -> bool:
+        return self._set_archived(ritual_id, user_id, True)
+
+    def _restore_sync(self, ritual_id: str, user_id: str) -> bool:
+        return self._set_archived(ritual_id, user_id, False)
+
+    def _set_archived(self, ritual_id: str, user_id: str, archived: bool) -> bool:
+        """Another owner's ritual is «not found» (#548)."""
         try:
             rid = int(ritual_id)
         except (ValueError, TypeError):
             return False
         with get_engine().begin() as conn:
-            res = conn.execute(
-                rituals.update().where(rituals.c.id == rid).values(archived=True)
-            )
+            res = conn.execute(rituals.update().where(rituals.c.id == rid, rituals.c.user_id == require_owner(user_id))
+                               .values(archived=archived))
         return res.rowcount > 0
 
-    def _restore_sync(self, ritual_id: str) -> bool:
-        with get_engine().begin() as conn:
-            res = conn.execute(
-                rituals.update().where(rituals.c.id == int(ritual_id)).values(archived=False)
-            )
-        return res.rowcount > 0
-
-    def _set_result_sync(self, ritual_id: str, result_code: str) -> bool:
+    def _set_result_sync(self, ritual_id: str, result_code: str, user_id: str) -> bool:
         code = _code_for(_RESULT_TO_CODE, result_code) or result_code
         with get_engine().begin() as conn:
             outcome_id = _resolve(conn, outcome_status, code)
@@ -474,7 +474,7 @@ class PgRitualsRepo:
                 return False
             res = conn.execute(
                 rituals.update()
-                .where(rituals.c.id == int(ritual_id))
+                .where(rituals.c.id == int(ritual_id), rituals.c.user_id == require_owner(user_id))
                 .values(outcome_id=outcome_id)
             )
         return res.rowcount > 0
@@ -538,27 +538,27 @@ class PgRitualsRepo:
             self._list_all_sync, user_id, result_filter
         )
 
-    async def delete(self, ritual_id: str) -> bool:
-        return await asyncio.to_thread(self._delete_sync, ritual_id)
+    async def delete(self, ritual_id: str, user_id: str) -> bool:
+        return await asyncio.to_thread(self._delete_sync, ritual_id, user_id)
 
-    async def archive(self, ritual_id: str) -> bool:
+    async def archive(self, ritual_id: str, user_id: str) -> bool:
         """Soft-delete: помечает archived=True (запись остаётся в БД,
         пропадает из list_all/list_by_client, но находится find_by_id)."""
-        return await asyncio.to_thread(self._archive_sync, ritual_id)
+        return await asyncio.to_thread(self._archive_sync, ritual_id, user_id)
 
-    async def restore(self, ritual_id: str) -> bool:
-        """Вернуть из архива (ids берутся из только что удалённого этим же человеком)."""
-        return await asyncio.to_thread(self._restore_sync, ritual_id)
+    async def restore(self, ritual_id: str, user_id: str) -> bool:
+        """Вернуть из архива."""
+        return await asyncio.to_thread(self._restore_sync, ritual_id, user_id)
 
-    async def set_result(self, ritual_id: str, result_code: str) -> bool:
-        return await asyncio.to_thread(self._set_result_sync, ritual_id, result_code)
+    async def set_result(self, ritual_id: str, result_code: str, user_id: str) -> bool:
+        return await asyncio.to_thread(self._set_result_sync, ritual_id, result_code, user_id)
 
-    def _find_by_id_sync(self, ritual_id: str) -> Optional[Ritual]:
+    def _find_by_id_sync(self, ritual_id: str, user_id: str) -> Optional[Ritual]:
         try:
             rid = int(ritual_id)
         except (ValueError, TypeError):
             return None
-        stmt = _select_rituals().where(rituals.c.id == rid)
+        stmt = _select_rituals().where(rituals.c.id == rid, rituals.c.user_id == require_owner(user_id))
         with get_engine().connect() as conn:
             row = conn.execute(stmt).fetchone()
             if not row:
@@ -568,27 +568,27 @@ class PgRitualsRepo:
             # не джойним works в _select_rituals, чтобы не тащить FK-на-clients
             # в rituals-only тестовые схемы).
             if ritual.work_id:
-                ritual.work_title = _work_title(conn, ritual.work_id)
+                ritual.work_title = _work_title(conn, ritual.work_id, user_id)
         return ritual
 
-    def _update_photo_url_sync(self, ritual_id: str, url: str) -> bool:
+    def _update_photo_url_sync(self, ritual_id: str, url: str, user_id: str) -> bool:
         try:
             rid = int(ritual_id)
         except (ValueError, TypeError):
             return False
         with get_engine().begin() as conn:
             res = conn.execute(
-                rituals.update().where(rituals.c.id == rid).values(photo_url=url)
+                rituals.update().where(rituals.c.id == rid, rituals.c.user_id == require_owner(user_id)).values(photo_url=url)
             )
         return res.rowcount > 0
 
-    async def find_by_id(self, ritual_id: str) -> Optional[Ritual]:
-        return await asyncio.to_thread(self._find_by_id_sync, ritual_id)
+    async def find_by_id(self, ritual_id: str, user_id: str) -> Optional[Ritual]:
+        return await asyncio.to_thread(self._find_by_id_sync, ritual_id, user_id)
 
-    async def update_photo_url(self, ritual_id: str, url: str) -> bool:
-        return await asyncio.to_thread(self._update_photo_url_sync, ritual_id, url)
+    async def update_photo_url(self, ritual_id: str, url: str, user_id: str) -> bool:
+        return await asyncio.to_thread(self._update_photo_url_sync, ritual_id, url, user_id)
 
-    def _set_work_id_sync(self, ritual_id: str, work_id: str) -> bool:
+    def _set_work_id_sync(self, ritual_id: str, work_id: str, user_id: str) -> bool:
         try:
             rid = int(ritual_id)
             wid = int(work_id)
@@ -596,15 +596,15 @@ class PgRitualsRepo:
             return False
         with get_engine().begin() as conn:
             res = conn.execute(
-                rituals.update().where(rituals.c.id == rid).values(work_id=wid)
+                rituals.update().where(rituals.c.id == rid, rituals.c.user_id == require_owner(user_id)).values(work_id=wid)
             )
         return res.rowcount > 0
 
-    async def set_work_id(self, ritual_id: str, work_id: str) -> bool:
+    async def set_work_id(self, ritual_id: str, work_id: str, user_id: str) -> bool:
         """Привязать ритуал к Работе (#151): set work_id."""
-        return await asyncio.to_thread(self._set_work_id_sync, ritual_id, work_id)
+        return await asyncio.to_thread(self._set_work_id_sync, ritual_id, work_id, user_id)
 
-    def _mark_consumables_written_off_sync(self, ritual_id: str) -> bool:
+    def _mark_consumables_written_off_sync(self, ritual_id: str, user_id: str) -> bool:
         try:
             rid = int(ritual_id)
         except (ValueError, TypeError):
@@ -612,18 +612,18 @@ class PgRitualsRepo:
         with get_engine().begin() as conn:
             res = conn.execute(
                 rituals.update()
-                .where(rituals.c.id == rid)
+                .where(rituals.c.id == rid, rituals.c.user_id == require_owner(user_id))
                 .values(consumables_written_off=datetime.now(timezone.utc))
             )
         return res.rowcount > 0
 
-    async def mark_consumables_written_off(self, ritual_id: str) -> bool:
+    async def mark_consumables_written_off(self, ritual_id: str, user_id: str) -> bool:
         """Отметить, что расходники ритуала списаны из инвентаря (#8)."""
         return await asyncio.to_thread(
-            self._mark_consumables_written_off_sync, ritual_id
+            self._mark_consumables_written_off_sync, ritual_id, user_id
         )
 
-    def _set_props_sync(self, ritual_id: str, fields: dict) -> bool:
+    def _set_props_sync(self, ritual_id: str, fields: dict, user_id: str) -> bool:
         try:
             rid = int(ritual_id)
         except (ValueError, TypeError):
@@ -645,12 +645,12 @@ class PgRitualsRepo:
         with get_engine().begin() as conn:
             if code:
                 vals["place_id"] = _resolve(conn, ritual_place, code)
-            res = conn.execute(rituals.update().where(rituals.c.id == rid).values(**vals))
+            res = conn.execute(rituals.update().where(rituals.c.id == rid, rituals.c.user_id == require_owner(user_id)).values(**vals))
         return res.rowcount > 0
 
-    async def set_props(self, ritual_id: str, **fields) -> bool:
+    async def set_props(self, ritual_id: str, user_id: str, **fields) -> bool:
         """Обновить поля ритуала (reply-правка #156; переиспользуемо #154).
 
         Поля: forces/structure/consumables/offerings/notes (text), duration_min (int), place (слово из _PLACE_TO_CODE).
         """
-        return await asyncio.to_thread(self._set_props_sync, ritual_id, fields)
+        return await asyncio.to_thread(self._set_props_sync, ritual_id, fields, user_id)

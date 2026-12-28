@@ -27,5 +27,5 @@ async def test_set_status_non_done_does_not_touch_booking():
     repo = PgTasksRepo()
     with patch("core.repos.pg_tasks_repo._set_status_sync", return_value=True), \
          patch("core.booking.linkage.complete_linked_booking", AsyncMock()) as complete:
-        await repo.set_status("87", "In progress")
+        await repo.set_status("87", "In progress", "u1")
     complete.assert_not_awaited()

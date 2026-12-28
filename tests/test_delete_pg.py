@@ -45,9 +45,9 @@ async def test_archive_records_sessions_calls_archive():
     from core import deleter
     from arcana.repos.pg_sessions_repo import PgSessionsRepo
     with patch.object(PgSessionsRepo, "archive", AsyncMock(return_value=True)) as m:
-        n = await deleter.archive_records("sessions", ["5"])
+        n = await deleter.archive_records("sessions", ["5"], "u1")
     assert n == 1
-    m.assert_awaited_once_with("5")
+    m.assert_awaited_once_with("5", "u1")
 
 
 @pytest.mark.asyncio
@@ -66,9 +66,9 @@ async def test_archive_records_rituals_soft_not_hard_delete():
     from arcana.repos.pg_rituals_repo import PgRitualsRepo
     with patch.object(PgRitualsRepo, "archive", AsyncMock(return_value=True)) as m_arch, \
          patch.object(PgRitualsRepo, "delete", AsyncMock(return_value=True)) as m_del:
-        n = await deleter.archive_records("rituals", ["3"])
+        n = await deleter.archive_records("rituals", ["3"], "u1")
     assert n == 1
-    m_arch.assert_awaited_once_with("3")
+    m_arch.assert_awaited_once_with("3", "u1")
     m_del.assert_not_called()
 
 

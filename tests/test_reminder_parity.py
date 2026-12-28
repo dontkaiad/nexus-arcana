@@ -183,7 +183,7 @@ class NexusHarness(_Harness):
             (pgt.PgTasksRepo, "active_recurring_without_reminder", wrap(self._recurring_no_reminder)),
             (pgt.PgTasksRepo, "active_with_future_deadline_no_reminder",
              wrap(self._future_deadline_no_reminder)),
-            (pgt.PgTasksRepo, "clear_reminder", AsyncMock(side_effect=lambda tid: self._clear(tid))),
+            (pgt.PgTasksRepo, "clear_reminder", AsyncMock(side_effect=lambda tid, _owner: self._clear(tid))),
             (pgt.PgTasksRepo, "retrieve_page", AsyncMock(side_effect=retrieve)),
             (pgt.PgTasksRepo, "set_in_progress", AsyncMock()),
             (pgt.PgTasksRepo, "set_props", AsyncMock(side_effect=set_props)),
@@ -233,7 +233,7 @@ class ArcanaHarness(_Harness):
             id=s.id, title=s.title, priority="Важно", deadline_str="", category_str="",
             has_client=False, status="done" if s.status == "done" else "open",
             deadline_dt=deadline, reminder_dt=s.reminder, repeat=s.repeat, repeat_time=s.repeat_time,
-            duration_min=s.duration, duration_source="user" if s.duration_user else "auto",
+            duration_min=s.duration, duration_source="user" if s.duration_user else "auto", user_id="u-1",
         )
 
     def patches(self, stack: ExitStack) -> None:
@@ -271,12 +271,8 @@ class ArcanaHarness(_Harness):
 
     async def complete_recurring(self, spec: Spec) -> None:
         """«Сделала» по повторяющейся Работе — родной обработчик Arcana."""
-        from arcana.handlers.work_reminder_kb import _handle_recurring_work_done
-        msg = MagicMock()
-        msg.chat.id = TG_IDS[0]
-        msg.from_user.id = TG_IDS[0]
-        await _handle_recurring_work_done(
-            msg, spec.id, self._work(spec), spec.title, TZ, tg_id=TG_IDS[0])
+        from core.deeds import works as work_actions
+        await work_actions.done(spec.id, user_id="u-1", tg_id=TG_IDS[0], tz_offset=TZ)
 
 
 HARNESSES = {"nexus": NexusHarness, "arcana": ArcanaHarness}

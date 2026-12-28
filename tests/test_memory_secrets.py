@@ -105,7 +105,7 @@ def test_the_repo_refuses_every_write(monkeypatch):
     for write in (
         lambda: repo._add_sync(text, "", "", "global", "", "manual", "u"),
         lambda: repo._upsert_sync(text, "k", "c", "global", "", "manual", "u"),
-        lambda: repo._update_fields_sync("1", fact=text),
+        lambda: repo._update_fields_sync("1", fact=text, user_id="u"),
         lambda: mcp_repo.write_fact(user_id="u", fact=text, key="k", category="c", related_to="", person_id=None,
                                     cat_id=None, cat_block=None, status="confirmed"),
         lambda: mcp_repo.propose_fact(user_id="u", fact=text, key="k", category="c", related_to="", person_id=None),

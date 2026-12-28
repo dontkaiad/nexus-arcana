@@ -34,16 +34,16 @@ def test_pg_rituals_repo_find_by_id_invalid_id():
     """_find_by_id_sync возвращает None для нечисловых ID (без DB)."""
     from arcana.repos.pg_rituals_repo import PgRitualsRepo
     repo = PgRitualsRepo()
-    assert repo._find_by_id_sync("not-an-int") is None
-    assert repo._find_by_id_sync("") is None
-    assert repo._find_by_id_sync(None) is None
+    assert repo._find_by_id_sync("not-an-int", "u1") is None
+    assert repo._find_by_id_sync("", "u1") is None
+    assert repo._find_by_id_sync(None, "u1") is None
 
 
 def test_pg_rituals_repo_update_photo_url_invalid_id():
     """_update_photo_url_sync возвращает False для нечисловых ID (без DB)."""
     from arcana.repos.pg_rituals_repo import PgRitualsRepo
     repo = PgRitualsRepo()
-    assert repo._update_photo_url_sync("bad-id", "https://example.com/r.jpg") is False
+    assert repo._update_photo_url_sync("bad-id", "https://example.com/r.jpg", "u1") is False
 
 
 def test_pg_rituals_code_to_goal_display_maps():

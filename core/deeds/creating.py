@@ -65,9 +65,9 @@ async def create(*, user_id: str, title: str, priority: str = "", category: str 
         return Created(deeds.FAILED)
     task_id = str(task_id)
     if cat_id is not None:
-        await deeds._repo.set_cat(task_id, cat_id)
+        await deeds._repo.set_cat(task_id, cat_id, user_id)
     if repeat and repeat != "Нет":
-        await deeds._repo.set_repeat_fields(task_id, repeat, day_of_week, repeat_time)
+        await deeds._repo.set_repeat_fields(task_id, repeat, day_of_week, repeat_time, user_id=user_id)
 
     to = chat_id or tg_id
     if ping and to and ports.jobs and (reminder or deadline):

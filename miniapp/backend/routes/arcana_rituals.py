@@ -127,7 +127,7 @@ async def ritual_detail(
     await require_own("ritual", ritual_id, user_id)
     _, tz_offset = await today_user_tz(tg_id)
     try:
-        r = await _rituals_repo.find_by_id(ritual_id)
+        r = await _rituals_repo.find_by_id(ritual_id, user_id)
     except Exception:
         raise HTTPException(status_code=404, detail="ritual not found")
     if not r:
