@@ -58,7 +58,7 @@ async def _app(hhmm):
 
 
 async def _agent(hhmm):
-    ctx = SimpleNamespace(user_id=MARK, tg_id=TG, tz_offset=TZ, text=NAME, said_at=None)
+    ctx = SimpleNamespace(user_id=MARK, tg_id=TG, tz_offset=TZ, text=NAME, said_at=None, heard="", sole_task=False)
     args = {"title": NAME, "when_words": "21 ноября" + (f" в {hhmm}" if hhmm else "")}
     with patch.object(act, "_said", lambda ctx, words: words or ""), patch.object(act, "_wrote", AsyncMock()), \
          patch.object(act, "_small_call", lambda ctx: nullcontext()), \
