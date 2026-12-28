@@ -115,13 +115,13 @@ async def _friend_shared_summary() -> str:
     try:
         from core.config import config as _cfg
         from zarya.people_door import owner_key
-        from core.shared_items import shared_items_summary
+        from zarya.memory_door import shared_summary
         if not _cfg.allowed_ids:
             return ""
         owner_uid = await owner_key(_cfg.allowed_ids[0])
         if not owner_uid:
             return ""
-        return await shared_items_summary(owner_uid)
+        return await shared_summary(owner_uid)
     except Exception:
         logger.warning("_friend_shared_summary: failed", exc_info=True)
         return ""
