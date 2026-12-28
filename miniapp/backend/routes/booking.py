@@ -291,6 +291,8 @@ async def booking_calendar(
     ivs = await busy_intervals(uid, start, now + timedelta(days=days), include_all_day=True)
     out = []
     for iv in ivs:
+        if iv.light and p.role != "admin":      # a chore of hers holds no slot: others would see a busy hour that is free
+            continue
         e = {"start": iv.start.isoformat(), "end": iv.end.isoformat()}
         if iv.all_day:
             e["allDay"] = True
@@ -546,7 +548,7 @@ async def booking_history(tg_id: int = Depends(current_user_id)) -> dict:
 
 class RescheduleBody(BaseModel):
     start: str
-    hours: Optional[float] = Field(None, gt=0, le=12)
+    hours: Optional[float] = Field(None, gt=0, le=72)      # the owner's: a meeting of hers may take days
 
 
 @router.post("/booking/{booking_id}/reschedule")

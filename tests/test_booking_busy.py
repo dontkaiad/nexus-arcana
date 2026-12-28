@@ -39,10 +39,11 @@ def _make_engine():
         for code in ("Not started", "In progress", "Done", "Archived"):
             c.execute(sa.text("INSERT INTO task_status (code) VALUES (:c)"), {"c": code})
             c.execute(sa.text("INSERT INTO work_status (code, label) VALUES (:c, :c)"), {"c": code})
+        c.execute(sa.text("CREATE TABLE task_category (id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT)"))
         c.execute(sa.text(
             "CREATE TABLE tasks (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, "
             "deadline TEXT, reminder TEXT, status_id INTEGER, duration_min INTEGER, user_id TEXT DEFAULT '', "
-            "deadline_all_day INTEGER NOT NULL DEFAULT 0)"))
+            "deadline_all_day INTEGER NOT NULL DEFAULT 0, category_id INTEGER, cat_id INTEGER)"))
         c.execute(sa.text(
             "CREATE TABLE works (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, "
             "deadline TEXT, scheduled_at TEXT, status_id INTEGER, duration_min INTEGER, user_id TEXT DEFAULT '')"))
@@ -327,3 +328,17 @@ async def test_a_work_made_for_a_booking_is_not_counted_beside_it():
                           "VALUES ('u1', 'arcana', :s, :e, 'confirmed', 't', 'Тучка', '7')"), {"s": _iso(T0), "e": _iso(T0 + timedelta(hours=1))})
     out = await busy_intervals("u1", T0 - timedelta(hours=1), T0 + timedelta(hours=5), engine=eng)
     assert [(i.source, i.context) for i in out] == [("booking", "arcana")]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("category, cat_id, holds", [("Коты", None, False), ("Ателье", None, False), ("💅 Бьюти", None, False), ("Дом", 5, False), ("Работа", None, True), (None, None, True)])
+async def test_the_chores_of_the_cats_and_the_atelier_hold_no_slot(category, cat_id, holds):
+    eng = _make_engine()
+    with eng.begin() as c:
+        c.execute(sa.text("INSERT INTO task_category (id, code) VALUES (1, :c)"), {"c": category or "Прочее"})
+        c.execute(sa.text("INSERT INTO tasks (title, deadline, status_id, user_id, category_id, cat_id) VALUES ('дело', :d, 1, 'u1', :k, :cat)"),
+                  {"d": _iso(T0), "k": 1 if category else None, "cat": cat_id})
+    day = (T0 - timedelta(hours=1), T0 + timedelta(hours=5))
+    assert bool(await busy_intervals("u1", *day, engine=eng)) is holds
+    [shown] = await busy_intervals("u1", *day, engine=eng, include_all_day=True)
+    assert shown.light is not holds

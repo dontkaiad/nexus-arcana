@@ -1063,3 +1063,18 @@ async def test_only_the_owner_is_offered_a_meeting_longer_than_four_hours(role, 
     await handlers.on_slot(call, role=role)
     rows = call.message.edit_text.await_args.kwargs["reply_markup"].inline_keyboard
     assert [b.text for row in rows for b in row][-1] == f"{longest} ч"
+
+
+@pytest.mark.parametrize("text, day_delta, hm, hours, note", [
+    ("встреча с Тучкой завтра с 22 до послезавтра 22", 1, (22, 0), 24.0, "встреча с Тучкой"),
+    ("завтра с 22:30 до 10 послезавтра дача", 1, (22, 30), 11.5, "дача"),
+    ("завтра в 22 на сутки дача", 1, (22, 0), 24.0, "дача"),
+    ("в субботу с 12 до понедельника 12 дача", 2, (12, 0), 48.0, "дача"),
+])
+def test_the_owner_books_over_days(text, day_delta, hm, hours, note):
+    from zarya.formatting import OWNER_MAX_HOURS, parse_quick_booking
+    today = date(2026, 10, 29)                 # Thursday
+    q = parse_quick_booking(text, today, OWNER_MAX_HOURS)
+    assert (q.day, (q.hour, q.minute), q.hours, q.note) == (today + timedelta(days=day_delta), hm, hours, note)
+    if hours > 12:
+        assert parse_quick_booking(text, today) is None      # a friend cannot take a whole day

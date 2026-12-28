@@ -73,7 +73,7 @@ function Move({ booking, offset, onDone }) {
     <form className="bk-form" onSubmit={go}>
       <label>День<input type="date" required value={date} onChange={(e) => setDate(e.target.value)} /></label>
       <label>Время<input type="time" required value={time} onChange={(e) => setTime(e.target.value)} /></label>
-      <label>Часов<input type="number" required min="0.5" max="12" step="0.5" value={hours} onChange={(e) => setHours(e.target.value)} /></label>
+      <label>Часов<input type="number" required min="0.5" max="72" step="0.5" value={hours} onChange={(e) => setHours(e.target.value)} /></label>
       <button type="submit" className="btn go">Перенести</button>
     </form>
   )

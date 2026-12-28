@@ -48,10 +48,11 @@ def eng(monkeypatch):
                 "reminder TIMESTAMP, scheduled_at TIMESTAMP, duration_min INTEGER, duration_source TEXT NOT NULL DEFAULT 'auto', tz_offset SMALLINT, user_id TEXT, "
                 "created_at TIMESTAMP, updated_at TIMESTAMP)"))
             c.execute(sa.text("CREATE TABLE task_status (id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT UNIQUE NOT NULL)"))
+            c.execute(sa.text("CREATE TABLE task_category (id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT)"))
             c.execute(sa.text(
                 "CREATE TABLE tasks (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, "
                 "deadline TEXT, reminder TEXT, status_id INTEGER, duration_min INTEGER, "
-                "user_id TEXT DEFAULT '', deadline_all_day INTEGER NOT NULL DEFAULT 0)"))
+                "user_id TEXT DEFAULT '', deadline_all_day INTEGER NOT NULL DEFAULT 0, category_id INTEGER, cat_id INTEGER)"))
             c.execute(sa.text(
                 "CREATE TABLE booking (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id TEXT DEFAULT '', "
                 "context TEXT, start_at TEXT NOT NULL, end_at TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', "

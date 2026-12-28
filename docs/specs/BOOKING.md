@@ -49,7 +49,9 @@ committed to in `[start, end)`, merged via `merge_intervals()`:
 
 - **Nexus tasks** — any active (not `Done`/`Archived`) task with a `deadline`
   is a busy point. A task with only a `reminder` is **not** busy (a reminder
-  is a poke, not a commitment). **Excluded**: a task referenced by
+  is a poke, not a commitment). The chores of the cats and of the Atelier (their
+  category, or `cat_id`) hold no slot: they come only with `include_all_day`,
+  marked `light`, and the calendar shows them to the owner alone. **Excluded**: a task referenced by
   `booking.nexus_task_id` on an active booking — that task was auto-created
   by `linkage.py` to mirror the booking in "Мой день", and the `booking`
   source below already represents the same real-world commitment with its

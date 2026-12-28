@@ -12,7 +12,8 @@ committed during `[start, end)`, from four internal sources:
   clash checks, the public view), but `busy_intervals(..., include_all_day=True)`
   returns it as a whole-local-day `all_day` interval for the calendar / ICS feed.
   A task with only a `reminder` does NOT block either (a reminder is a poke,
-  not a commitment).
+  not a commitment). Neither do the chores of the cats and of the Atelier
+  (`light`): they are done around a meeting. They are shown to the owner only.
 - **Arcana works** — an active work with `scheduled_at` set (a forward-looking
   esoteric appointment), 1 hour.
 - **Confirmed / held bookings** — `booking` rows in a slot-holding status
@@ -31,6 +32,7 @@ from typing import List, Optional
 
 import sqlalchemy as sa
 
+from core import categories
 from core.owner import require_owner
 from core.booking.tables import BLOCKING_BOOKING_STATUSES, booking, booking_block
 from core.booking import owner_deeds
@@ -58,9 +60,19 @@ class BusyInterval:
     ref_id: str = ""
     context: str = ""        # of a booking: 'friends' | 'arcana'
     all_day: bool = False    # whole-local-day span (ICS VALUE=DATE); display-only, emitted only with include_all_day=True
+    light: bool = False      # a chore that holds no slot; for the owner's own calendar, emitted only with include_all_day=True
 
     def overlaps(self, start: datetime, end: datetime) -> bool:
         return self.start < end and self.end > start
+
+
+# what is done around a meeting and holds no slot
+_CHORES = ("cats", "atelier")
+
+
+def _is_chore(row) -> bool:
+    known = categories.find(row.category or "", categories.TASKS)
+    return bool(row.cat_id) or (known is not None and known.key in _CHORES)
 
 
 def _all_day_span(d: datetime) -> tuple:
@@ -122,6 +134,9 @@ def _busy_sync(engine, user_id: str, start: datetime, end: datetime,
             d = _as_utc(row.deadline)
             if d is None:
                 continue
+            chore = _is_chore(row)
+            if chore and not include_all_day:
+                continue
             if getattr(row, "deadline_all_day", False):
                 # дедлайн без времени («до пятницы») — дело «на этот день», а не встреча в
                 # конкретный час: слоты не режет. Для показа (календарь/ICS) отдаём как
@@ -129,13 +144,13 @@ def _busy_sync(engine, user_id: str, start: datetime, end: datetime,
                 if include_all_day:
                     day_start, day_end = _all_day_span(d)
                     iv = BusyInterval(day_start, day_end, "task", row.title or "Задача",
-                                       str(row.id), all_day=True)
+                                       str(row.id), all_day=True, light=chore)
                     if iv.overlaps(start, end):
                         out.append(iv)
                 continue
             # #241: своя длительность задачи, если Кай её выставила — иначе дефолт 1ч
             dur = timedelta(minutes=row.duration_min) if row.duration_min else default_dur
-            iv = BusyInterval(d, d + dur, "task", row.title or "Задача", str(row.id))
+            iv = BusyInterval(d, d + dur, "task", row.title or "Задача", str(row.id), light=chore)
             if iv.overlaps(start, end):
                 out.append(iv)
 
@@ -219,7 +234,7 @@ async def busy_intervals(
     """All intervals the owner is committed during [start, end), sorted.
 
     `include_all_day=True` additionally returns date-only task deadlines as
-    `all_day` whole-day intervals — for display (calendar, ICS) only; they are
+    `all_day` whole-day intervals and the chores that hold no slot (`light`) — for display (calendar, ICS) only; they are
     never a commitment, so slot/clash/public-availability callers leave it off."""
     if engine is None:
         from core.db import get_engine

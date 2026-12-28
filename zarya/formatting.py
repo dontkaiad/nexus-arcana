@@ -149,6 +149,12 @@ _RANGE_RE = re.compile(
     r"(?:\bс\s+)?\b(\d{1,2})(?::(\d{2}))?\s*(?:до|-|–)\s*(\d{1,2})(?::(\d{2}))?\b",
     re.IGNORECASE,
 )
+# «с 22 до послезавтра 22», «с 22 до 10 среды»: it ends on a day that is named
+_TO_DAY_RE = re.compile(
+    rf"\bс\s+(\d{{1,2}})(?::(\d{{2}}))?\s*(?:ч\b|час\w*)?\s*до\s+(?:(?P<day1>{_DATE_WORDS})\s+(?:до\s+|в\s+)?(?P<h1>\d{{1,2}})(?::(?P<m1>\d{{2}}))?"
+    rf"|(?P<h2>\d{{1,2}})(?::(?P<m2>\d{{2}}))?\s*(?:ч\b|час\w*)?\s+(?P<day2>{_DATE_WORDS}))", re.IGNORECASE)
+_WHOLE_DAY_RE = re.compile(r"\bна\s+сутки\b", re.IGNORECASE)
+MAX_HOURS, OWNER_MAX_HOURS = 12, 72
 _AT_RE = re.compile(r"\b(?:в|к)\s+(\d{1,2})(?::(\d{2}))?(?:\s*(?:ч\b|час\w*))?(?!\d)", re.IGNORECASE)
 # «с 17», «с 17 часов», «с 17:30» БЕЗ «до» — это время начала. Голое «с 5» (без «час/ч»)
 # считаем временем, только если за ним конец фразы / знак / «на …»: иначе «шашлыки с 5
@@ -178,14 +184,38 @@ class QuickBooking:
         return datetime.combine(self.day, time(self.hour, self.minute), tzinfo=MSK)
 
 
-def parse_quick_booking(text: str, today: date) -> Optional[QuickBooking]:
+def _over_days(t: str, today: date, longest: float) -> Optional[QuickBooking]:
+    m = _TO_DAY_RE.search(t)
+    if not m:
+        return None
+    rest = t[:m.start()] + " " + t[m.end():]
+    day, last = extract_asked_date(rest, today), extract_asked_date(m["day1"] or m["day2"], today)
+    hour, minute = int(m[1]), int(m[2] or 0)
+    till = (int(m["h1"] or m["h2"]), int(m["m1"] or m["m2"] or 0))
+    if day is None or last is None or hour > 23 or minute > 59 or till[0] > 23 or till[1] > 59:
+        return None
+    if last < day:                                                # a day of the week past the one it begins on
+        last += timedelta(days=7)
+    hours = (datetime.combine(last, time(*till)) - datetime.combine(day, time(hour, minute))).total_seconds() / 3600
+    return QuickBooking(day=day, hour=hour, minute=minute, hours=hours, note=_note_of(rest)) if 0 < hours <= longest else None
+
+
+def _note_of(t: str) -> str:
+    t = _FILLER_RE.sub(" ", _DATE_STRIP_RE.sub(" ", t))
+    return re.sub(r"\s+", " ", t).strip(" ,.;:—-")
+
+
+def parse_quick_booking(text: str, today: date, longest: float = MAX_HOURS) -> Optional[QuickBooking]:
     """Дата (extract_asked_date) + время («в 19», «с 19 до 23») → QuickBooking.
     Нет даты или времени → None (идёт обычный показ слотов)."""
     t = text or ""
+    if _TO_DAY_RE.search(t):
+        return _over_days(t, today, longest)
     day = extract_asked_date(t, today)
     if day is None:
         return None
     hours: Optional[float] = None
+    t = _WHOLE_DAY_RE.sub("на 24 часа", t)
     m = _RANGE_RE.search(t)
     if m:
         h1, m1 = int(m.group(1)), int(m.group(2) or 0)
@@ -210,12 +240,9 @@ def parse_quick_booking(text: str, today: date) -> Optional[QuickBooking]:
         if d:
             hours = float(d.group(1).replace(",", "."))
             t = t[:d.start()] + " " + t[d.end():]
-    if hours is not None and not (0 < hours <= 12):
+    if hours is not None and not (0 < hours <= longest):
         return None
-    t = _DATE_STRIP_RE.sub(" ", t)
-    t = _FILLER_RE.sub(" ", t)
-    note = re.sub(r"\s+", " ", t).strip(" ,.;:—-")
-    return QuickBooking(day=day, hour=hour, minute=minute, hours=hours, note=note)
+    return QuickBooking(day=day, hour=hour, minute=minute, hours=hours, note=_note_of(t))
 
 
 # ── admin agenda: «что у меня завтра», «задачи на неделе» ────────────────────

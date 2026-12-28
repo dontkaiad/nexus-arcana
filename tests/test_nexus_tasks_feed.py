@@ -44,7 +44,7 @@ def _engine():
         for code in ("💳 Прочее", "🔮 Практика", "🕯️ Расходники"):
             c.execute(sa.text("INSERT INTO task_category (code) VALUES (:c)"), {"c": code})
         c.execute(sa.text(
-            "CREATE TABLE tasks (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, deadline TEXT, reminder TEXT, "
+            "CREATE TABLE tasks (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, cat_id INTEGER, deadline TEXT, reminder TEXT, "
             "status_id INTEGER, category_id INTEGER, duration_min INTEGER, user_id TEXT DEFAULT '', "
             "deadline_all_day INTEGER NOT NULL DEFAULT 0, for_sitter INTEGER NOT NULL DEFAULT 0)"))
         c.execute(sa.text(

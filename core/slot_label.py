@@ -11,4 +11,5 @@ DOW = ["пн", "вт", "ср", "чт", "пт", "сб", "вс"]
 def slot_label(start: datetime, *, hours: float = 1.0) -> str:
     s = start.astimezone(MSK)
     e = s + timedelta(hours=hours)
-    return f"{DOW[s.weekday()]} {s.day:02d}.{s.month:02d} {s:%H:%M}–{e:%H:%M}"
+    till = f"{e:%H:%M}" if hours < 24 else f"{DOW[e.weekday()]} {e.day:02d}.{e.month:02d} {e:%H:%M}"
+    return f"{DOW[s.weekday()]} {s.day:02d}.{s.month:02d} {s:%H:%M}–{till}"

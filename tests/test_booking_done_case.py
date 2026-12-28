@@ -30,9 +30,10 @@ def _engine():
             c.execute(sa.text("INSERT INTO task_status (code) VALUES (:c)"), {"c": code})
         for code in ("open", "scheduled", "done", "archived"):    # как у works в PG
             c.execute(sa.text("INSERT INTO work_status (code, label) VALUES (:c, :c)"), {"c": code})
+        c.execute(sa.text("CREATE TABLE task_category (id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT)"))
         c.execute(sa.text("CREATE TABLE tasks (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, "
                           "deadline TEXT, reminder TEXT, status_id INTEGER, duration_min INTEGER, "
-                          "user_id TEXT DEFAULT '', deadline_all_day INTEGER NOT NULL DEFAULT 0)"))
+                          "user_id TEXT DEFAULT '', deadline_all_day INTEGER NOT NULL DEFAULT 0, category_id INTEGER, cat_id INTEGER)"))
         c.execute(sa.text("CREATE TABLE works (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, "
                           "deadline TEXT, scheduled_at TEXT, status_id INTEGER, duration_min INTEGER, "
                           "user_id TEXT DEFAULT '')"))

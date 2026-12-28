@@ -36,7 +36,7 @@ from zarya.people_door import booking_role
 from zarya.privacy import PERSONAL, PUBLIC
 from zarya.formatting import (
     MSK, day_phrase, epoch, extract_asked_date, from_epoch, group_slots_by_day,
-    agenda_range, date_from_bot_reply, day_shift, follow_up_day, format_agenda, free_day_phrase, parse_quick_booking, slot_label, wants_agenda, wants_slots,
+    MAX_HOURS, OWNER_MAX_HOURS, agenda_range, date_from_bot_reply, day_shift, follow_up_day, format_agenda, free_day_phrase, parse_quick_booking, slot_label, wants_agenda, wants_slots,
 )
 
 logger = logging.getLogger("zarya.handlers")
@@ -416,13 +416,17 @@ async def on_trip_cancel(call: CallbackQuery, role: str = "guest") -> None:
 
 # ── one-shot: «завтра в 19 шашлыки» → бронь без кнопок (admin / friend) ─────
 
+def _longest(role: str) -> float:
+    return OWNER_MAX_HOURS if role == "admin" else MAX_HOURS
+
+
 def _is_quick_booking(message: Message, role: str = "guest") -> bool:
     if role not in ("friend", "admin") or not message.from_user:
         return False
     text = getattr(message, "text", None) or ""
     if text.lstrip().startswith("/"):
         return False
-    return parse_quick_booking(text, datetime.now(MSK).date()) is not None
+    return parse_quick_booking(text, datetime.now(MSK).date(), _longest(role)) is not None
 
 
 @router.message(_is_quick_booking, flags=_PERSONAL)
@@ -431,7 +435,7 @@ async def on_quick_booking(msg: Message, role: str = "guest") -> None:
     # на обычную болтовню, пока к Заре не обратились.
     if not _bot_addressed(msg):
         return
-    q = parse_quick_booking(msg.text or "", datetime.now(MSK).date())
+    q = parse_quick_booking(msg.text or "", datetime.now(MSK).date(), _longest(role))
     if q is None:
         return
     _heard(msg, role)

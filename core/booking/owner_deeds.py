@@ -25,11 +25,13 @@ def _done(status_table):
 
 def open_timed(engine, user_id: str, since: datetime, until: datetime) -> "tuple[list, list]":
     """Open tasks with a deadline and open works with a time in [since, until): (tasks, works).
-    A task: id, title, deadline, duration_min, deadline_all_day. A work: id, title, scheduled_at, duration_min."""
+    A task: id, title, deadline, duration_min, deadline_all_day, cat_id, category. A work: id, title, scheduled_at, duration_min."""
     who = require_owner(user_id)
     with engine.connect() as conn:
         t = conn.execute(
-            sa.select(tasks.c.id, tasks.c.title, tasks.c.deadline, tasks.c.duration_min, tasks.c.deadline_all_day)
+            sa.select(tasks.c.id, tasks.c.title, tasks.c.deadline, tasks.c.duration_min, tasks.c.deadline_all_day,
+                      tasks.c.cat_id, task_category.c.code.label("category"))
+            .select_from(tasks.outerjoin(task_category, tasks.c.category_id == task_category.c.id))
             .where(tasks.c.user_id == who, tasks.c.status_id.notin_(_done(task_status)),
                    tasks.c.deadline >= since, tasks.c.deadline < until)).fetchall()
         # work_status may lack the Done/Archived codes on older DBs — notin_ of an empty subquery is still fine
