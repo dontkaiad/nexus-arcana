@@ -89,7 +89,7 @@ async def test_apply_callback_marks_ritual_written_off():
                AsyncMock(return_value={"updated": "соль", "quantity": 150})), \
          patch("arcana.repos.pg_rituals_repo.PgRitualsRepo", return_value=repo):
         await cb_apply(cb, user_id="u1")
-    mark.assert_awaited_once_with("777")
+    mark.assert_awaited_once_with("777", "u1")
 
 
 @pytest.mark.asyncio

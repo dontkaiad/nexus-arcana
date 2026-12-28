@@ -168,8 +168,10 @@ async def test_ritual_reply_set_props():
         await ru.apply_updates(
             "5", "ritual", None,
             {"forces": "огонь", "duration_min": 30, "notes": "ok"},
+            user_id="u1",
         )
-    page_id, = m.await_args.args
+    page_id, owner = m.await_args.args
+    assert owner == "u1"
     kw = m.await_args.kwargs
     assert page_id == "5"
     assert kw["forces"] == "огонь"

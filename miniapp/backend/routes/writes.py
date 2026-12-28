@@ -1095,7 +1095,7 @@ async def upload_ritual_photo(
 ) -> dict[str, Any]:
     user_id = (await get_user_id(tg_id)) or ""
     await require_own("ritual", ritual_id, user_id)
-    ritual = await _rituals_pg_repo.find_by_id(ritual_id)
+    ritual = await _rituals_pg_repo.find_by_id(ritual_id, user_id)
     if not ritual:
         raise HTTPException(status_code=404, detail="not found")
 
@@ -1109,7 +1109,7 @@ async def upload_ritual_photo(
     if not url:
         raise HTTPException(status_code=501, detail="cloudinary not configured")
     try:
-        await _rituals_pg_repo.update_photo_url(ritual_id, url)
+        await _rituals_pg_repo.update_photo_url(ritual_id, url, user_id)
     except Exception as e:
         logger.warning("Failed to set photo URL on ritual %s: %s", ritual_id[:8], e)
     return {"ok": True, "url": url}
@@ -1568,10 +1568,10 @@ async def ritual_result(
     await require_own("ritual", ritual_id, user_id)
     if body.status not in _RITUAL_STATUSES:
         raise HTTPException(status_code=400, detail=f"status must be one of {sorted(_RITUAL_STATUSES)}")
-    ritual = await _rituals_pg_repo.find_by_id(ritual_id)
+    ritual = await _rituals_pg_repo.find_by_id(ritual_id, user_id)
     if not ritual:
         raise HTTPException(status_code=404, detail="not found")
-    ok = await _rituals_pg_repo.set_result(ritual_id, body.status)
+    ok = await _rituals_pg_repo.set_result(ritual_id, body.status, user_id)
     if not ok:
         raise HTTPException(status_code=500, detail="failed to update Результат")
     return {"ok": True, "status": body.status}

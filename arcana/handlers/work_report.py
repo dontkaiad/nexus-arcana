@@ -164,7 +164,7 @@ async def _finalize(message: Message, pending: dict) -> None:
     work_closed = False
     try:
         from core.work_relation import set_event_work_id, close_work_as_done
-        work_closed = await set_event_work_id("ritual", result.id, work_id)
+        work_closed = await set_event_work_id("ritual", result.id, work_id, user_id)
         if work_closed:
             await close_work_as_done(work_id, user_id)
     except Exception as e:

@@ -238,7 +238,7 @@ async def handle_reply_text(message: Message, text: str, user_id: str = "") -> b
     # Группу определяем по названию ритуала/расклада из PG.
     if mp["page_type"] == "ritual":
         from arcana.repos.pg_rituals_repo import PgRitualsRepo as _PR
-        obj = await _PR().find_by_id(page_id)
+        obj = await _PR().find_by_id(page_id, user_id)
         group_name = (obj.name or "").strip() if obj else ""
     else:
         from arcana.repos.pg_sessions_repo import PgSessionsRepo as _PS
