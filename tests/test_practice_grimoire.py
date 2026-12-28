@@ -71,3 +71,9 @@ async def test_found_by_words_theme_and_category_and_only_ones_own():
     theirs = (await door.grimoire_find(OTHER))[0]
     assert await door.grimoire_get(OWNER, theirs.id) is None and (await door.grimoire_get(OTHER, theirs.id)).title == "чужое"
     assert await door.grimoire_find("") == [] and await door.grimoire_get("", theirs.id) is None
+
+
+@pytest.mark.parametrize("other", [{"source": "книга"}, {"themes": ["💰 Финансы"]}])
+async def test_the_same_words_with_something_else_are_a_new_entry(other):
+    first, second = await record(), await record(**other)
+    assert second.outcome == "recorded" and second.entry_id != first.entry_id
