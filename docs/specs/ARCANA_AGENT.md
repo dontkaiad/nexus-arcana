@@ -41,9 +41,6 @@ Arcana's own.
 | Lists: show, tick, checkout (`/list`, buttons) | `A/lists` | yes | common shape (LISTS_ACTIONS.md) |
 | Voice, time zone, follow-up buttons, subtasks | `bot.py`, `core/*` | yes | common, already shared |
 
-**Dead code.** `A/base` still builds a reading preview (`tarot_save` / `tarot_edit` / `tarot_cancel` buttons), and no
-handler takes them: a reading is saved at once.
-
 **Unreachable:** `A/lists` has `handle_list_buy`, `handle_list_done`, `handle_list_check`, `handle_list_inv_add`,
 `handle_list_inv_search`, `handle_list_inv_update`, `handle_list_subtask`, and no message reaches them: the router has no
 list types. «Купить свечи» in Arcana does not add a purchase today. The owner decided (28 December) to wait for the
@@ -149,7 +146,6 @@ messages, the spend ceiling in Arcana's call log, a run of `evals/arcana_cases.p
 | «Себе или клиенту?», the client's name, ritual detail | `ask` before the draft | rituals |
 | Which client of a reading, whose it is | `ask` before the draft | readings |
 | Collecting a client's data | `draft_client`; photo and contact are still read by code | clients |
-| Remnant reading preview in `A/base` | delete | at once |
 
 Stay: payment sums and barter, the step report of a ritual work, a new time from a reminder, the write-off preview, the
 client photo, delete confirmation, the question whose theme a person is (`subj_yes`).

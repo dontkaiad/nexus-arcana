@@ -15,7 +15,6 @@ from core.verb_tense import DONE, PLANNED, tense_of
 from core.claude_client import LLMUnavailable, ask_claude
 from core.config import config as _cfg
 from core.error_log import log_error
-from core.tg_send import send_long
 from core.utils import message_as_actor, react
 
 router = Router()
@@ -191,125 +190,6 @@ async def cmd_help(message: Message, user_id: str = "") -> None:
 
         "Задачи/финансы/заметки → ☀️ @nexus_kailark_bot",
         parse_mode="HTML",
-    )
-
-
-async def _handle_tarot_correction(
-    message: Message, correction_text: str, pending: dict, user_id: str
-) -> None:
-    """Юзер правит трактовку — Claude корректирует по справочнику."""
-    uid = message.from_user.id
-    from arcana.handlers.sessions import (
-        CORRECTION_PARSE_SYSTEM,
-        _normalize_area,
-        _parse_json_safe,
-    )
-    from arcana.pending_tarot import save_pending
-    from arcana.tarot_loader import get_cards_context
-    from core.claude_client import ask_claude
-    from core.client_resolve import client_find
-    from aiogram.types import InlineKeyboardMarkup, InlineKeyboardButton
-
-    # ── Извлечь обновления полей (имя/вопрос/область) из правки ───────
-    try:
-        upd_raw = await ask_claude(
-            correction_text, system=CORRECTION_PARSE_SYSTEM, max_tokens=200,
-            temperature=0, role="parse",
-        )
-        upd = _parse_json_safe(upd_raw) or {}
-    except Exception:
-        upd = {}
-
-    new_client_name = (upd.get("client_name") or "").strip() or None
-    new_question = (upd.get("question") or "").strip() or None
-    new_area = (upd.get("area") or "").strip() or None
-
-    if new_client_name:
-        pending["client_name"] = new_client_name
-        pending["self_client_missing"] = False
-        try:
-            c = await client_find(new_client_name, user_id=user_id)
-            pending["client_id"] = c["id"] if c else None
-        except Exception:
-            pending["client_id"] = None
-    if new_question:
-        pending["question"] = new_question
-    if new_area:
-        pending["area"] = _normalize_area(new_area)
-
-    deck = pending.get("deck") or "Уэйт"
-
-    # ── Правка КАРТЫ (не только текста)? Тот же helper, что у saved-триплета ──
-    old_cards_disp = pending.get("cards") or ""
-    from arcana.handlers.sessions import _parse_card_edit
-    card_edit = await _parse_card_edit(
-        correction_text, old_cards_disp, pending.get("bottom_card") or "",
-    )
-    if card_edit:
-        pending["cards"] = card_edit["cards_ru"]
-        pending["bottom_card"] = card_edit["bottom_ru"]
-        await save_pending(uid, pending)
-
-    card_names = [c.strip() for c in (pending.get("cards") or "").split(",") if c.strip()]
-    bottom_card = pending.get("bottom_card") or ""
-    ctx_cards = card_names + ([bottom_card] if bottom_card else [])
-    cards_context = get_cards_context(deck, ctx_cards)
-
-    system = (
-        "Ты — ассистент-таролог. Пользователь правит трактовку.\n"
-        "Скорректируй трактовку согласно замечанию. Остальное оставь как было.\n"
-        "Ответь ПОЛНОЙ исправленной трактовкой.\n"
-        "ВЫВОДИ ТОЛЬКО HTML с тегами <h3>, <b>, <i>, <p>. Никакого markdown "
-        "(никаких **, __, ##, *, _). Структура: <h3>заголовок блока</h3>"
-        "<p>текст с <b>выделениями</b></p>.\n"
-    )
-    if cards_context:
-        system += f"\n--- СПРАВОЧНИК КАРТ ---\n{cards_context}"
-
-    old_interp = pending.get("interpretation") or ""
-    prompt = (
-        f"Предыдущая трактовка:\n{old_interp}\n\n"
-        f"Замечание: {correction_text}\n\n"
-        f"Карты: {pending.get('cards')}\n"
-        + (f"Дно колоды: {bottom_card}\n" if bottom_card else "")
-        + f"Вопрос: {pending.get('question')}\n"
-        f"Дай исправленную трактовку целиком."
-    )
-
-    new_interp = await ask_claude(
-        prompt, system=system,
-        role="narrative",
-        max_tokens=2000,
-        temperature=0.7,
-    )
-
-    from core.html_sanitize import sanitize_interpretation
-    from core.html_for_telegram import html_to_telegram
-    new_interp = sanitize_interpretation(new_interp)
-    new_interp_tg = html_to_telegram(new_interp)
-
-    pending["interpretation"] = new_interp
-    pending["awaiting_edit"] = False
-    await save_pending(uid, pending)
-
-    from core.utils import cancel_button, secondary_button
-    kb = InlineKeyboardMarkup(inline_keyboard=[[
-        InlineKeyboardButton(text="✅ Сохранить", callback_data=f"tarot_save:{uid}"),
-        secondary_button("✏️ Поправить ещё", f"tarot_edit:{uid}"),
-        cancel_button("❌ Отмена", f"tarot_cancel:{uid}"),
-    ]])
-    # Чанки <4096 (без потери хвоста и битых тегов); кнопки — на последнее.
-    import html as _html
-    card_line = (
-        f"🔄 Карта обновлена: {_html.escape(old_cards_disp)} → "
-        f"{_html.escape(pending.get('cards') or '')}\n"
-        if card_edit else ""
-    )
-    await send_long(
-        message,
-        f"✏️ <b>Исправленная трактовка:</b>\n{card_line}\n{new_interp_tg}",
-        parse_mode="HTML",
-        reply_markup=kb,
     )
 
 

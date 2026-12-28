@@ -324,28 +324,6 @@ class TestArcanaIntegration:
         assert "traceback" not in (r or "").lower()
 
     # ═══════════════════════════════════════════════════════════════════
-    # БЛОК 4: Callbacks — Tarot save/edit/cancel (без pending → graceful)
-    # ═══════════════════════════════════════════════════════════════════
-
-    @pytest.mark.asyncio
-    async def test_cb_tarot_cancel_no_pending(self):
-        """cb_tarot_cancel без pending — не крашит."""
-        r = await self.send_cb("tarot_cancel")
-        assert "traceback" not in (r or "").lower()
-
-    @pytest.mark.asyncio
-    async def test_cb_tarot_save_no_pending(self):
-        """cb_tarot_save без pending — не крашит."""
-        r = await self.send_cb("tarot_save")
-        assert "traceback" not in (r or "").lower()
-
-    @pytest.mark.asyncio
-    async def test_cb_tarot_edit_no_pending(self):
-        """cb_tarot_edit без pending — не крашит."""
-        r = await self.send_cb("tarot_edit")
-        assert "traceback" not in (r or "").lower()
-
-    # ═══════════════════════════════════════════════════════════════════
     # БЛОК 5: Arcana memory callbacks
     # ═══════════════════════════════════════════════════════════════════
 
