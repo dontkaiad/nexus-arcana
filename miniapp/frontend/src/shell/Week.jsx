@@ -1,14 +1,15 @@
-// «Все дела»: every open thing by its day. Seven days from today, on the computer in two rows of cells that fit the window, today
-// twice as wide; on the phone a line for a day. Under them what was left from before, what comes later and what has no day. A drag puts a thing on another day, its hour stays;
+// «Все дела»: every open thing by its day. Seven days from today, on the computer a grid by the hour (WeekGrid.jsx), on the phone a
+// line for a day. Under them what was left from before, what comes later and what has no day. A drag puts a thing on another day, its hour stays;
 // a press on the empty place of a day writes a new one there.
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Check, From } from './Plan.jsx'
 import { parseLine, plain } from './logic.js'
-import { byHour, dropAt, place, tone } from './dayGrid.js'
+import { byHour, clock, dropAt, place, tone, weekBody } from './dayGrid.js'
 import { ticksOf, weekCards } from './moduleSteps.js'
-import { tick as tickSteps } from './moduleActs.js'
+import { move as moveCard, tick as tickSteps } from './moduleActs.js'
 import { outboxList } from '../outbox.js'
+import { WeekGrid } from './WeekGrid.jsx'
 import { ownerOffset } from '../sky/ownerClock.js'
 import { act } from '../data/act.js'
 import { load, useData } from '../data/store.js'
@@ -114,34 +115,65 @@ function Rest({ name, items, line }) {
 }
 
 // `titleSlot`: the place beside the title of the section, the dates stand there. `aside`: the other lists of the section, { name, render }; a press puts one in place of the week
-export function Week({ night, titleSlot, onToggle, onOpen, aside = [] }) {
+export function Week({ night, wide, titleSlot, onToggle, onOpen, aside = [] }) {
   const [start, setStart] = useState(null)
   const [draft, setDraft] = useState(null)
   const [other, setOther] = useState(null)
   const path = `/api/week?mode=${night ? 'arcana' : 'nexus'}${start ? `&start=${start}` : ''}`
-  const { data, error } = useData(path)
-  // what the modules have for these days: cards built from their answer (ADR-0063)
+  const { data: tasks, error } = useData(path)
+  // what the modules have for these days: cards built from their answer, they stand among the things (ADR-0063)
   const cardsPath = night ? null : `/api/week/modules${start ? `?start=${start}` : ''}`
   const { data: modules } = useData(cardsPath)
   const cards = weekCards(modules, outboxList())
+  const data = tasks && { ...tasks, past: tasks.days[0].date === tasks.today ? [...cards.past, ...(tasks.past || [])] : tasks.past,
+    days: tasks.days.map((d) => ({ ...d, items: [...d.items, ...(cards[d.date] || [])].sort(byHour(night)) })) }
   const root = night ? '/api/arcana/works' : '/api/tasks'
   // in Arcana a thing of the small hours belongs to the night before: its date is the next day
   const dateOf = (day, time) => (night && time ? dropAt(place(time, true), day).date : day)
-  const { drag, begin, dragged } = useWeekDrag(async (item, from, to) => {
+  const once = (item) => (!night && item.repeat ? { once: true } : {})        // a series moves this one time
+  const isAhead = (date, time) => new Date(`${date}T${time}:00Z`).getTime() - ownerOffset() * 3600000 > Date.now() + 60000
+  const lines = useWeekDrag(async (item, from, to) => {
     const date = dateOf(to, item.time)
     const onlyRings = !night && !item.date && item.remind && item.time
     const without = (list) => list?.filter((x) => x.id !== item.id)
     const moveIn = (d) => ({ ...d, loose: without(d.loose), past: without(d.past), later: without(d.later), days: d.days.map((x) => ({ ...x,
       items: x.date === from ? without(x.items) : x.date === to ? [...x.items, { ...item, date }].sort(byHour(night)) : x.items })) })
-    const saved = await act(`${root}/${item.id}/edit`, { ...(onlyRings ? { time: item.time, reminder_date: to } : { date }), ...(!night && item.repeat ? { once: true } : {}) }, [[path, moveIn]])
+    const saved = await act(`${root}/${item.id}/edit`, { ...(onlyRings ? { time: item.time, reminder_date: to } : { date }), ...once(item) }, [[path, moveIn]])
     if (saved) load(path)
   })
-  const add = async ({ title, date: day, time }) => {
+  // the grid: where a block was dropped or how long it became
+  const drop = async ({ kind, item, day, start: at, dur, free }) => {
+    if (item.source === 'module') {                                            // its steps are of this day: only the hour moves
+      const time = clock(at)
+      if (day === item.day && !free && time !== item.time && await moveCard(item, time === item.usual ? null : time)) load(cardsPath)
+      return
+    }
+    const without = (list) => list?.filter((x) => x.id !== item.id)
+    const put = (fields) => (d) => ({ ...d, loose: without(d.loose), past: without(d.past), later: without(d.later),
+      days: d.days.map((x) => ({ ...x, items: x.date === day ? [...without(x.items), { ...item, stands: '', ...fields }].sort(byHour(night)) : without(x.items) })) })
+    const send = (body, fields, to = 'edit') => act(`${root}/${item.id}/${to}`, body, [[path, put(fields)]])
+    let saved
+    if (kind === 'length') {
+      if (dur === item.dur) return
+      saved = night ? await send({ duration_min: dur }, { dur }, 'duration') : await send({ duration_min: dur, explicit_duration: true }, { dur })
+    } else if (free) {
+      if (item.date === day && !item.time) return
+      saved = item.date === day || await send({ date: day, ...once(item) }, { date: day, time: item.repeat ? item.time : '' })
+      if (saved && item.time && !item.repeat) saved = await send({ no_time: true }, { date: day, time: '' })
+    } else {
+      const to = dropAt(at, day)
+      if (to.time === item.time && to.date === item.date) return
+      saved = await send(night ? { date: to.date, deadline_time: to.time } : weekBody(item, to, isAhead(to.date, to.time)), to)
+      if (saved && !item.date) moment('taken')
+    }
+    load(path)
+  }
+  const add = async ({ title, date: day, time, dur }) => {
     const date = dateOf(day, time)
-    const ahead = time && new Date(`${date}T${time}:00Z`).getTime() - ownerOffset() * 3600000 > Date.now() + 60000
+    const ahead = time && isAhead(date, time)
     const saved = await act(root, night
-      ? { title, date, ...(time ? { deadline_time: time } : {}), ...(ahead ? { reminder_date: date, reminder_time: time } : {}) }
-      : { title, date: time ? `${date}T${time}:00` : date, ...(ahead ? { reminder_min: 0 } : {}) })
+      ? { title, date, ...(time ? { deadline_time: time } : {}), ...(dur ? { duration_min: dur } : {}), ...(ahead ? { reminder_date: date, reminder_time: time } : {}) }
+      : { title, date: time ? `${date}T${time}:00` : date, ...(dur ? { duration_min: dur } : {}), ...(ahead ? { reminder_min: 0 } : {}) })
     if (!saved) return false
     moment('added')
     await load(path)
@@ -176,19 +208,41 @@ export function Week({ night, titleSlot, onToggle, onOpen, aside = [] }) {
       {data.daily.length > 0 && <small className="daily" title={data.daily.join(', ')}>Каждый день: {data.daily.join(', ')}</small>}
     </div>
   )
-  const thing = (day, ticks) => (x) => {
-    const stays = x.done || (night ? !!x.repeat : !!x.ahead) || !!x.fixed || x.source === 'module' || (day && x.date && x.date !== day && !night)
+  const open = (x) => onOpen(x.source === 'module' ? { ...x, weekPath: cardsPath } : x)
+  const thing = ({ drag, begin, dragged }, day, ticks) => (x) => {
+    const stays = x.done || x.source === 'module' || (night ? !!x.repeat : !!x.ahead) || !!x.fixed || (day && x.date && x.date !== day && !night)
     return (
-      <div key={x.id} className={`wk-item${x.done ? ' done' : ''}${drag?.item.id === x.id && drag.from === day ? ' lifted' : ''}${stays ? ' stays' : ''}`}
+      <div key={x.id} className={`wk-item${x.done ? ' done' : ''}${drag?.item?.id === x.id && (drag.from ?? null) === day ? ' lifted' : ''}${stays ? ' stays' : ''}`}
         style={{ '--cat': tone(x.section) }} title={`${x.title}\n${plain(x.section)}`} onPointerDown={(e) => !stays && begin(e, x, day)}>
-        {ticks && <Check done={x.done} disabled={x.done && !!x.repeat} label={x.title} onClick={() => !dragged() && tick(x)} />}
-        <button type="button" className="grow" onClick={() => !dragged() && onOpen(x.source === 'module' ? { ...x, weekPath: cardsPath } : x)}><span className="wk-text">{(x.time || x.stands) && <time>{x.time || x.stands}</time>}<b>{x.title}</b></span><From card={x} /></button>
+        {(x.source === 'module' ? x.open : ticks) && <Check done={x.done} disabled={x.done && !!x.repeat} label={x.title} onClick={() => !dragged() && tick(x)} />}
+        <button type="button" className="grow" onClick={() => !dragged() && open(x)}><span className="wk-text">{(x.time || x.stands) && <time>{x.time || x.stands}</time>}<b>{x.title}</b></span><From card={x} /></button>
       </div>
     )
   }
+  const rest = (hand) => (
+    <div className="wk-rest">
+      <Rest name="Раньше" items={data.past} line={thing(hand, null, true)} />
+      <Rest name="Позже" items={data.later} line={thing(hand, null)} />
+      <Rest name="Без даты" items={data.loose} line={thing(hand, null)} />
+    </div>
+  )
+  const asides = aside.length > 0 && <div className="wk-aside">{aside.map((x) => <button key={x.name} type="button" className="chip" onClick={() => setOther(x)}>{x.name}</button>)}</div>
+  if (wide) {
+    return (
+      <div className="week" role="region" aria-label="Неделя">
+        {titleSlot ? createPortal(dates, titleSlot) : dates}
+        <WeekGrid data={data} night={night} onDrop={drop} onTick={tick} onOpen={open}
+          onAdd={(title, day, at, dur) => { const time = dropAt(at, day).time; return add({ title, date: day, time, dur }) }}>
+          {(drag, begin, dragged) => rest({ drag, begin, dragged })}
+        </WeekGrid>
+        {asides}
+      </div>
+    )
+  }
+  const { drag, dragged } = lines
   return (
-    <div className={`week ${drag ? ' dragging' : ''}`} role="region" aria-label="Неделя">
-      {titleSlot ? createPortal(dates, titleSlot) : dates}
+    <div className={`week${drag ? ' dragging' : ''}`} role="region" aria-label="Неделя">
+      {dates}
       <div className="wk-days">{data.days.map((d) => {
         const today = d.date === data.today
         return (
@@ -196,19 +250,15 @@ export function Week({ night, titleSlot, onToggle, onOpen, aside = [] }) {
             className={`wk-day${today ? ' today' : ''}${drag?.to === d.date && drag.from !== d.date ? ' aimed' : ''}`}
             onClick={(e) => { if (!dragged() && !e.target.closest('.wk-item')) setDraft(d.date) }}>
             <h3>{today ? (night ? 'Эта ночь' : 'Сегодня') : d.name}<small>{today ? d.name : d.day.split(' ')[0]}</small></h3>
-            <Things items={[...d.items, ...(cards[d.date] || [])].sort(byHour(night))} few={(today ? FEW_TODAY : FEW) + (cards[d.date]?.length || 0)} line={thing(d.date, today)}>
+            <Things items={d.items} few={(today ? FEW_TODAY : FEW) + (cards[d.date]?.length || 0)} line={thing(lines, d.date, today)}>
               {draft === d.date ? <NewLine day={d.date} onAdd={add} onClose={() => setDraft(null)} />
                 : <button type="button" className={`wk-add${d.items.length ? '' : ' alone'}`} aria-label={`Новое дело, ${d.day}`}>+</button>}
             </Things>
           </div>
         )
       })}</div>
-      <div className="wk-rest">
-        <Rest name="Раньше" items={[...(first === data.today ? cards.past : []), ...(data.past || [])]} line={thing(null, true)} />
-        <Rest name="Позже" items={data.later} line={thing(null)} />
-        <Rest name="Без даты" items={data.loose} line={thing(null)} />
-      </div>
-      {aside.length > 0 && <div className="wk-aside">{aside.map((x) => <button key={x.name} type="button" className="chip" onClick={() => setOther(x)}>{x.name}</button>)}</div>}
+      {rest(lines)}
+      {asides}
       {/* a pane of frosted glass would hold a fixed thing inside itself */}
       {drag && createPortal(<div className="carried" style={{ left: drag.x, top: drag.y }}>{drag.item.title}</div>, document.querySelector('.app-shell') || document.body)}
     </div>

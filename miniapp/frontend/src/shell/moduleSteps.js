@@ -63,24 +63,26 @@ export function cardsOf(items, { module, from, url, day, moves = {} }) {
   })
 }
 
-const moduleCards = (m, items, day, queue, moves) =>
-  cardsOf(withPending(items, m.module, day, queue), { module: m.module, from: m.link_title, url: m.url, day, moves })
+// `careDay` is the day the module is in: later ones are only looked at, and only a card of that day may be put at another hour
+const moduleCards = (m, items, day, queue, careDay) =>
+  cardsOf(withPending(items, m.module, day, queue), { module: m.module, from: m.link_title, url: m.url, day, moves: day === careDay ? m.moves : {} })
+    .map((c) => ({ ...c, open: day <= careDay, movable: day === careDay }))
 
 // The day of the care turns at four, the day on the screen at midnight. In between the evening of yesterday is still open: it
 // stands over the hours, and the cards of the new day come when the old one is over.
 export function dayCards(data, today, queue) {
   if (!data?.modules || !today) return []
-  const cards = data.modules.flatMap((m) => moduleCards(m, m.items, data.day, queue, m.moves))
+  const cards = data.modules.flatMap((m) => moduleCards(m, m.items, data.day, queue, data.day))
   return data.day === today ? cards : stillOpen(cards)
 }
-const stillOpen = (cards) => cards.filter((c) => c.time >= EVENING || c.time < NIGHT_ENDS).map((c) => ({ ...c, time: '', before: true }))
+const stillOpen = (cards) => cards.filter((c) => c.time >= EVENING || c.time < NIGHT_ENDS).map((c) => ({ ...c, time: '', before: true, movable: false }))
 
 // → { date: cards }, and under `past` the evening of yesterday that is still open and not done
 export function weekCards(data, queue) {
   const out = { past: [] }
   for (const m of data?.modules || []) {
     for (const d of m.days) {
-      const cards = moduleCards(m, d.items, d.day, queue, d.day === data.day ? m.moves : {})
+      const cards = moduleCards(m, d.items, d.day, queue, data.day)
       if (d.day < data.start) out.past.push(...stillOpen(cards).filter((c) => !c.done))
       else out[d.day] = [...(out[d.day] || []), ...cards]
     }

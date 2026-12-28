@@ -11,7 +11,7 @@ const wash = () => [
   item(4, 'Полное мытьё', 'evening', [step('1', 'Душ с головой'), step('2', 'Бальзам на длину'), step('3', 'Крем, если сухо', false, true)], { minutes: 50 }),
   item(10, 'Маникюр', 'evening', [step('1', 'Подпилить')]),
   item(14, 'Постельное', 'evening', [step('1', 'Свежий комплект'), step('2', 'Снятое в стирку')], { card: 'Сменить постельное', time: '00:50', minutes: 10 }),
-  item(15, 'Щётка', 'evening', [step('1', 'Пройтись щёткой')], { card: 'Вычесать котов', time: '23:40', minutes: 15, about: 'cats' }),
+  item(15, 'Щётка', 'evening', [step('1', 'Пройтись щёткой')], { card: 'Вычесать котов', time: '23:30', minutes: 15, about: 'cats' }),
 ]
 const daytime = () => item(2, 'Днём', 'day', [step('1', 'Пить воду')])
 const DAY = '2026-12-23', NEXT = '2026-12-24'
@@ -36,8 +36,10 @@ const block = (page, title) => page.locator('.plan.byhour .block', { hasText: ti
 const week = async (page) => {
   if (phone()) await page.locator('.app-nav').getByText('Мозг').click()
   await page.locator(phone() ? '.tile' : '.rail button', { hasText: 'Все дела' }).click()
-  await expect(page.locator('.wk-day').first()).toBeVisible()
+  await expect(page.locator('[data-day]').first()).toBeVisible()
 }
+// on the computer a thing with an hour stands in the grid, under the head of its day
+const on = (page, date, title) => page.locator(phone() ? `[data-day="${date}"] .wk-item` : `[data-on="${date}"]`, { hasText: title })
 const shot = async (page, name) => process.env.SHOTS && page.screenshot({ path: `${process.env.SHOTS}/${name}-${test.info().project.name}.png` })
 const sent = (api, end) => api.calls.filter((c) => c.path.endsWith(end)).map((c) => c.body)
 
@@ -86,24 +88,23 @@ test('a drag moves the card for today only', async ({ page }) => {
   await expect(block(page, 'Уход: вечер')).toContainText('22:00')
   expect(sent(api, '/move')).toEqual([{ card: 'evening', time: '22:00', day: DAY }])
   await week(page)
-  await expect(page.locator(`[data-day="${DAY}"] .wk-item`, { hasText: 'Уход: вечер' })).toContainText('22:00')
-  await expect(page.locator(`[data-day="${NEXT}"] .wk-item`, { hasText: 'Уход: вечер' })).toContainText('00:00')
+  await expect(on(page, DAY, 'Уход: вечер')).toHaveAttribute('title', /^22:00/)
+  await expect(on(page, NEXT, 'Уход: вечер')).toHaveAttribute('title', /^00:00/)
   expect(api.errors).toEqual([])
 })
 
 test('the week has the cards on their days, and a card stays on its day', async ({ page }) => {
   const api = await open(page)
   await week(page)
-  const on = (d) => page.locator(`[data-day="${d}"]`)
-  await expect(on(DAY)).toContainText('Сменить постельное')
-  await expect(on(DAY)).toContainText('Вычесать котов')
-  await expect(on(NEXT)).toContainText('Уход: вечер')
-  await expect(on(NEXT)).not.toContainText('постельное')
-  await expect(on(NEXT).locator('.wk-item', { hasText: 'Уход: утро' })).toHaveClass(/stays/)
+  await expect(on(page, DAY, 'Сменить постельное')).toBeVisible()
+  await expect(on(page, NEXT, 'Уход: вечер')).toBeVisible()
+  await expect(on(page, NEXT, 'постельное')).toHaveCount(0)
+  await expect(on(page, NEXT, 'Уход: утро')).toHaveClass(/stays/)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   await shot(page, 'week')
-  await on(DAY).locator('.wk-item', { hasText: 'Вычесать котов' }).locator('.ck').click()
+  await on(page, DAY, 'Вычесать котов').locator('.ck').click()
   await expect.poll(() => sent(api, '/act').map((b) => b.item_id)).toEqual(['routine-15'])
-  await on(NEXT).locator('.wk-item', { hasText: 'Уход: вечер' }).locator('.grow').click()
+  await on(page, NEXT, 'Уход: вечер').locator('.grow').click()
   await expect(page.locator('.module-card')).toContainText('Отметить можно в сам день')
   expect(api.errors).toEqual([])
 })

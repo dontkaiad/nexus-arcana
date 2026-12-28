@@ -15,7 +15,7 @@ export function ModuleCard({ opened, today, planTimes }) {
   const inWeek = week && Object.values(weekCards(week, queue)).flat()
   const card = [...dayCards(day, today, queue), ...(inWeek || [])].find((c) => c.id === opened.id && c.day === opened.day) || opened
   const also = opened.weekPath ? [opened.weekPath] : []
-  const open = card.day <= today                       // a day ahead is only looked at
+  const open = card.open                               // a day ahead is only looked at
   const press = (item, step) => open && tick(card, [{ item, step }], !step.done, also)
   return (
     <div className="task-card module-card">
@@ -35,7 +35,7 @@ export function ModuleCard({ opened, today, planTimes }) {
           </div>
         </div>
       ))}
-      {card.day === today && (
+      {card.movable && (
         <div className="pick" role="group" aria-label="Время">
           <small>Время, только на сегодня</small>
           <div>
