@@ -32,6 +32,7 @@ from aiogram.types import (
 
 from core.arcana_gate import works as works_gate
 from core import llm_health
+from core import said_at
 from core.claude_client import LLMUnavailable, ask_claude
 from core.client_resolve import client_find  # noqa: F401  # client_find via mock.patch
 from core.duration import format_duration, parse_duration_minutes
@@ -301,7 +302,7 @@ async def _parse_work_text(text: str, tz_offset: int) -> dict:
     )
 
     tz = timezone(timedelta(hours=tz_offset))
-    now_str = datetime.now(tz).strftime("%Y-%m-%d %H:%M")
+    now_str = said_at.now(tz).strftime("%Y-%m-%d %H:%M")      # «завтра» of a kept thought counts from when it was said
     system = PARSE_WORK_SYSTEM + f"\n\nСейчас: {now_str} (UTC+{tz_offset})"
     # В LLM уходит только «голова» (название/дата/клиент); хвост кодом → notes.
     head, tail = _split_head_tail(text)

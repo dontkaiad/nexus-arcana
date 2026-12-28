@@ -12,6 +12,7 @@ from aiogram import F, Router
 from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
 
 from arcana import pending_new_client as held_store
+from core import said_at
 from core.arcana_gate import clients as clients_gate
 from core.client_resolve import CLIENT_TYPE_FREE, CLIENT_TYPE_PAID, resolve_self_client
 from core.message_pages import save_message_page
@@ -36,7 +37,7 @@ async def ask(message: Message, name: str, *, user_id: str, kind: str, payload: 
     similar = await clients_gate.similar(user_id, name)
     slug = held_store.hold(message.from_user.id, {
         "kind": kind, "name": name, "user_id": user_id, "payload": payload,
-        "at": datetime.now(timezone.utc).isoformat(),     # the record is of the day it was said, not of the answer
+        "at": said_at.now(timezone.utc).isoformat(),     # the record is of the day it was said, not of the answer
     })
     lines = [f"Клиента «{html.escape(name)}» у меня нет. Завести клиента?"]
     if similar:
