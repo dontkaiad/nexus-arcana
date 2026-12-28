@@ -1,0 +1,678 @@
+{
+ "steps": [
+  {
+   "step": "say: завтра в 14 забрать посылку, купить свечи и спички, мысль про окно у Тучки, Тучка не ест курицу",
+   "model": [
+    {
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "role": "user",
+       "content": "Сейчас 2026-11-18 12:00, Wednesday.\nЕё мысль:\nзавтра в 14 забрать посылку, купить свечи и спички, мысль про окно у Тучки, Тучка не ест курицу"
+      }
+     ],
+     "model": "claude-haiku-5-5",
+     "system": "shared/system-5d5f5c0c5f.json",
+     "tool_choice": {
+      "type": "any"
+     },
+     "tools": "shared/tools-3dfcf9289a.json",
+     "thinking": {
+      "type": "disabled"
+     }
+    },
+    {
+     "max_tokens": 2000,
+     "messages": [
+      {
+       "role": "user",
+       "content": "свечи\nспички"
+      }
+     ],
+     "model": "claude-haiku-5-5",
+     "system": "shared/system-12effdf293.json",
+     "thinking": {
+      "type": "disabled"
+     }
+    },
+    {
+     "max_tokens": 20,
+     "messages": [
+      {
+       "role": "user",
+       "content": "Забрать посылку"
+      }
+     ],
+     "model": "claude-haiku-4-5-20251001",
+     "system": "shared/system-c64470131e.json",
+     "temperature": 0
+    }
+   ],
+   "rows": [
+    {
+     "table": "agent_writes",
+     "added": {
+      "id": 1948001,
+      "ref": "1737001",
+      "kind": "task",
+      "label": "Забрать посылку",
+      "user_id": "agent-transcript-owner",
+      "undone_at": null,
+      "created_at": "<database time>",
+      "thought_id": 1856001
+     }
+    },
+    {
+     "table": "agent_writes",
+     "added": {
+      "id": 1948002,
+      "ref": "1411001",
+      "kind": "list",
+      "label": "свечи, спички",
+      "user_id": "agent-transcript-owner",
+      "undone_at": null,
+      "created_at": "<database time>",
+      "thought_id": 1856001
+     }
+    },
+    {
+     "table": "agent_writes",
+     "added": {
+      "id": 1948003,
+      "ref": "1176001",
+      "kind": "note",
+      "label": "Окно у Тучки",
+      "user_id": "agent-transcript-owner",
+      "undone_at": null,
+      "created_at": "<database time>",
+      "thought_id": 1856001
+     }
+    },
+    {
+     "table": "agent_writes",
+     "added": {
+      "id": 1948004,
+      "ref": "1491001",
+      "kind": "fact",
+      "label": "Тучка не ест курицу",
+      "user_id": "agent-transcript-owner",
+      "undone_at": null,
+      "created_at": "<database time>",
+      "thought_id": 1856001
+     }
+    },
+    {
+     "table": "inbox_thought_parts",
+     "added": {
+      "id": 1760001,
+      "text": "завтра в 14 забрать посылку, купить свечи и спички, мысль про окно у Тучки, Тучка не ест курицу",
+      "source": "text",
+      "chat_id": 770001,
+      "sent_at": "2026-11-18T09:00+00:00",
+      "user_id": "agent-transcript-owner",
+      "is_foreign": false,
+      "message_id": 5000,
+      "thought_id": 1856001
+     }
+    },
+    {
+     "table": "inbox_thoughts",
+     "added": {
+      "id": 1856001,
+      "text": "завтра в 14 забрать посылку, купить свечи и спички, мысль про окно у Тучки, Тучка не ест курицу",
+      "links": [],
+      "result": {
+       "mode": "plan",
+       "calls": 1,
+       "model": "claude-haiku-5-5",
+       "looked": [],
+       "status": "planned",
+       "actions": [
+        {
+         "tool": "add_task",
+         "input": {
+          "title": "Забрать посылку",
+          "when_words": "завтра в 14",
+          "remind_words": ""
+         }
+        },
+        {
+         "tool": "add_to_list",
+         "input": {
+          "list": "buy",
+          "items": [
+           {
+            "name": "свечи"
+           },
+           {
+            "name": "спички"
+           }
+          ]
+         }
+        },
+        {
+         "tool": "add_note",
+         "input": {
+          "to": "notes",
+          "text": "Окно у Тучки"
+         }
+        },
+        {
+         "tool": "remember",
+         "input": {
+          "fact": "Тучка не ест курицу",
+          "about": "я"
+         }
+        }
+       ],
+       "cost_usd": 0.000125,
+       "in_tokens": 1000,
+       "out_tokens": 50
+      },
+      "chat_id": 770001,
+      "user_id": "agent-transcript-owner",
+      "state_id": 2,
+      "created_at": "<database time>",
+      "updated_at": "<database time>",
+      "last_part_at": "2026-11-18T09:00+00:00",
+      "first_part_at": "2026-11-18T09:00+00:00"
+     }
+    },
+    {
+     "table": "llm_call_log",
+     "added": {
+      "id": "<id>",
+      "ok": true,
+      "ts": "<database time>",
+      "label": "agent:brain",
+      "model": "claude-haiku-5-5",
+      "thinking": "off",
+      "cache_ttl": "5m",
+      "in_tokens": 1000,
+      "latency_ms": "<ms>",
+      "out_tokens": 50,
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0
+     }
+    },
+    {
+     "table": "llm_call_log",
+     "added": {
+      "id": "<id>",
+      "ok": true,
+      "ts": "<database time>",
+      "label": "agent:category",
+      "model": "claude-haiku-5-5",
+      "thinking": "off",
+      "cache_ttl": null,
+      "in_tokens": 1000,
+      "latency_ms": "<ms>",
+      "out_tokens": 50,
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0
+     }
+    },
+    {
+     "table": "llm_call_log",
+     "added": {
+      "id": "<id>",
+      "ok": true,
+      "ts": "<database time>",
+      "label": "parse:core.classifier._haiku_task_category",
+      "model": "claude-haiku-4-5-20251001",
+      "thinking": "off",
+      "cache_ttl": null,
+      "in_tokens": 1000,
+      "latency_ms": "<ms>",
+      "out_tokens": 50,
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0
+     }
+    },
+    {
+     "table": "mcp_memory_writes",
+     "added": {
+      "id": 1491001,
+      "op": "created",
+      "prev": null,
+      "user_id": "agent-transcript-owner",
+      "memory_id": 1599001,
+      "undone_at": null,
+      "created_at": "<database time>",
+      "fact_after": "Тучка не ест курицу"
+     }
+    },
+    {
+     "table": "memories",
+     "added": {
+      "id": 1599001,
+      "fts": "'ест':3A 'ка':5C 'куриц':4A 'тучк':1A",
+      "scope": "global",
+      "cat_id": null,
+      "locked": false,
+      "source": "mcp",
+      "user_id": "agent-transcript-owner",
+      "category": "🛒 Предпочтения",
+      "key_name": "person_1551001_dislikes_62892a87",
+      "valid_to": null,
+      "cat_block": null,
+      "embedding": null,
+      "fact_text": "Тучка не ест курицу",
+      "person_id": 1551001,
+      "status_id": 2,
+      "created_at": "<database time>",
+      "is_current": true,
+      "related_to": "Кай",
+      "section_id": 2,
+      "similar_to": null,
+      "subject_id": 1615001,
+      "updated_at": "<database time>",
+      "valid_from": null,
+      "is_archived": false,
+      "locked_from": null,
+      "merged_into": null,
+      "replaces_id": null,
+      "cleanup_mark": null,
+      "quote_author": null,
+      "source_quote": null,
+      "mention_count": 1,
+      "offer_unasked": true,
+      "review_status": "confirmed",
+      "import_sources": null,
+      "source_chat_id": null,
+      "source_platform": null,
+      "last_mention_date": null,
+      "related_person_id": null,
+      "first_mention_date": null,
+      "related_subject_id": null,
+      "source_message_date": null
+     }
+    },
+    {
+     "table": "message_pages.db:message_pages",
+     "added": {
+      "chat_id": 770001,
+      "message_id": 5001,
+      "page_id": "1737001",
+      "page_type": "task",
+      "bot": "nexus",
+      "created_at": "<epoch>"
+     }
+    },
+    {
+     "table": "message_pages.db:message_pages",
+     "added": {
+      "chat_id": 770001,
+      "message_id": 5000,
+      "page_id": "1737001",
+      "page_type": "task",
+      "bot": "nexus",
+      "created_at": "<epoch>"
+     }
+    },
+    {
+     "table": "nexus_lists",
+     "added": {
+      "id": 1735001,
+      "name": "свечи",
+      "note": "",
+      "stage": null,
+      "store": "",
+      "shared": false,
+      "status": "not_started",
+      "task_id": "",
+      "user_id": "agent-transcript-owner",
+      "category": "💳 Прочее",
+      "location": null,
+      "priority": "",
+      "quantity": null,
+      "works_id": "",
+      "list_type": "покупки",
+      "created_at": "<database time>",
+      "expires_at": null,
+      "for_sitter": false,
+      "group_name": "",
+      "price_plan": null,
+      "updated_at": "<database time>",
+      "remind_days": null,
+      "is_recurring": false,
+      "price_actual": null,
+      "sitter_hidden": false
+     }
+    },
+    {
+     "table": "nexus_lists",
+     "added": {
+      "id": 1735002,
+      "name": "спички",
+      "note": "",
+      "stage": null,
+      "store": "",
+      "shared": false,
+      "status": "not_started",
+      "task_id": "",
+      "user_id": "agent-transcript-owner",
+      "category": "💳 Прочее",
+      "location": null,
+      "priority": "",
+      "quantity": null,
+      "works_id": "",
+      "list_type": "покупки",
+      "created_at": "<database time>",
+      "expires_at": null,
+      "for_sitter": false,
+      "group_name": "",
+      "price_plan": null,
+      "updated_at": "<database time>",
+      "remind_days": null,
+      "is_recurring": false,
+      "price_actual": null,
+      "sitter_hidden": false
+     }
+    },
+    {
+     "table": "nexus_lists_mcp_writes",
+     "added": {
+      "id": 1411001,
+      "action": "shopping_add",
+      "user_id": "agent-transcript-owner",
+      "item_ids": [
+       1735001,
+       1735002
+      ],
+      "undone_at": null,
+      "created_at": "<database time>",
+      "item_names": [
+       "свечи",
+       "спички"
+      ],
+      "updated_at": "<database time>"
+     }
+    },
+    {
+     "table": "notes",
+     "added": {
+      "id": 1176001,
+      "url": null,
+      "body": "завтра в 14 забрать посылку, купить свечи и спички, мысль про окно у Тучки, Тучка не ест курицу",
+      "date": "2026-11-18",
+      "title": "Окно у Тучки",
+      "user_id": "agent-transcript-owner",
+      "created_at": "<database time>",
+      "updated_at": "<database time>",
+      "is_archived": false
+     }
+    },
+    {
+     "table": "pending_tasks.db:last_record",
+     "added": {
+      "uid": 770001,
+      "db_type": "task",
+      "page_id": "1737001"
+     }
+    },
+    {
+     "table": "pending_tasks.db:last_task",
+     "added": {
+      "uid": 770001,
+      "page_id": "1737001",
+      "ts": "<epoch>",
+      "created_ts": "<epoch>"
+     }
+    },
+    {
+     "table": "tasks",
+     "added": {
+      "id": 1737001,
+      "note": null,
+      "title": "Забрать посылку",
+      "cat_id": null,
+      "shared": false,
+      "user_id": "agent-transcript-owner",
+      "deadline": "2026-11-19T11:00+00:00",
+      "reminder": null,
+      "repeat_id": null,
+      "status_id": 1,
+      "tz_offset": 3,
+      "care_label": null,
+      "created_at": "<database time>",
+      "for_sitter": false,
+      "updated_at": "<database time>",
+      "category_id": 2,
+      "priority_id": 2,
+      "repeat_time": null,
+      "completed_at": null,
+      "duration_min": null,
+      "day_of_week_id": null,
+      "parent_task_id": null,
+      "series_deadline": null,
+      "series_reminder": null,
+      "deadline_all_day": false
+     }
+    }
+   ],
+   "replies": [
+    {
+     "method": "SendMessage",
+     "text": "<b>Забрать посылку</b>\nзавтра в 14:00 · Прочее\n\n<b>свечи, спички</b>\nв покупки\n\n<b>Окно у Тучки</b>\nзаметка\n\n<b>Тучка не ест курицу</b>\nя",
+     "parse_mode": "HTML",
+     "buttons": [
+      [
+       [
+        "↩️ Вернуть",
+        "ag:u:1856001"
+       ],
+       [
+        "✏️ Изменить",
+        "ag:e:1856001"
+       ]
+      ]
+     ]
+    }
+   ],
+   "reactions": [
+    "✍️"
+   ]
+  },
+  {
+   "step": "press: ↩️ Вернуть",
+   "model": [],
+   "rows": [
+    {
+     "table": "agent_writes",
+     "changed": 1948001,
+     "columns": {
+      "undone_at": [
+       null,
+       "<database time>"
+      ]
+     }
+    },
+    {
+     "table": "agent_writes",
+     "changed": 1948002,
+     "columns": {
+      "undone_at": [
+       null,
+       "<database time>"
+      ]
+     }
+    },
+    {
+     "table": "agent_writes",
+     "changed": 1948003,
+     "columns": {
+      "undone_at": [
+       null,
+       "<database time>"
+      ]
+     }
+    },
+    {
+     "table": "agent_writes",
+     "changed": 1948004,
+     "columns": {
+      "undone_at": [
+       null,
+       "<database time>"
+      ]
+     }
+    },
+    {
+     "table": "inbox_thoughts",
+     "changed": 1856001,
+     "columns": {
+      "state_id": [
+       2,
+       5
+      ],
+      "updated_at": [
+       "<database time>",
+       "<database time>"
+      ]
+     }
+    },
+    {
+     "table": "mcp_memory_writes",
+     "changed": 1491001,
+     "columns": {
+      "undone_at": [
+       null,
+       "<database time>"
+      ]
+     }
+    },
+    {
+     "table": "memories",
+     "changed": 1599001,
+     "columns": {
+      "status_id": [
+       2,
+       4
+      ],
+      "updated_at": [
+       "<database time>",
+       "<database time>"
+      ],
+      "is_archived": [
+       false,
+       true
+      ]
+     }
+    },
+    {
+     "table": "nexus_lists",
+     "removed": {
+      "id": 1735001,
+      "name": "свечи",
+      "note": "",
+      "stage": null,
+      "store": "",
+      "shared": false,
+      "status": "not_started",
+      "task_id": "",
+      "user_id": "agent-transcript-owner",
+      "category": "💳 Прочее",
+      "location": null,
+      "priority": "",
+      "quantity": null,
+      "works_id": "",
+      "list_type": "покупки",
+      "created_at": "<database time>",
+      "expires_at": null,
+      "for_sitter": false,
+      "group_name": "",
+      "price_plan": null,
+      "updated_at": "<database time>",
+      "remind_days": null,
+      "is_recurring": false,
+      "price_actual": null,
+      "sitter_hidden": false
+     }
+    },
+    {
+     "table": "nexus_lists",
+     "removed": {
+      "id": 1735002,
+      "name": "спички",
+      "note": "",
+      "stage": null,
+      "store": "",
+      "shared": false,
+      "status": "not_started",
+      "task_id": "",
+      "user_id": "agent-transcript-owner",
+      "category": "💳 Прочее",
+      "location": null,
+      "priority": "",
+      "quantity": null,
+      "works_id": "",
+      "list_type": "покупки",
+      "created_at": "<database time>",
+      "expires_at": null,
+      "for_sitter": false,
+      "group_name": "",
+      "price_plan": null,
+      "updated_at": "<database time>",
+      "remind_days": null,
+      "is_recurring": false,
+      "price_actual": null,
+      "sitter_hidden": false
+     }
+    },
+    {
+     "table": "nexus_lists_mcp_writes",
+     "changed": 1411001,
+     "columns": {
+      "undone_at": [
+       null,
+       "2026-11-18T09:00+00:00"
+      ],
+      "updated_at": [
+       "<database time>",
+       "<database time>"
+      ]
+     }
+    },
+    {
+     "table": "notes",
+     "changed": 1176001,
+     "columns": {
+      "updated_at": [
+       "<database time>",
+       "<database time>"
+      ],
+      "is_archived": [
+       false,
+       true
+      ]
+     }
+    },
+    {
+     "table": "tasks",
+     "changed": 1737001,
+     "columns": {
+      "status_id": [
+       1,
+       4
+      ],
+      "updated_at": [
+       "<database time>",
+       "<database time>"
+      ]
+     }
+    }
+   ],
+   "replies": [
+    {
+     "method": "EditMessageReplyMarkup",
+     "message_id": 5002
+    },
+    {
+     "method": "AnswerCallbackQuery",
+     "text": "↩️ Вернул"
+    }
+   ]
+  }
+ ]
+}

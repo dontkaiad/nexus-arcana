@@ -1,0 +1,296 @@
+{
+ "steps": [
+  {
+   "step": "say: окно у Тучки",
+   "model": [
+    {
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "role": "user",
+       "content": "Сейчас 2026-11-18 12:00, Wednesday.\nЕё мысль:\nокно у Тучки"
+      }
+     ],
+     "model": "claude-haiku-5-5",
+     "system": "shared/system-5d5f5c0c5f.json",
+     "tool_choice": {
+      "type": "any"
+     },
+     "tools": "shared/tools-3dfcf9289a.json",
+     "thinking": {
+      "type": "disabled"
+     }
+    }
+   ],
+   "rows": [
+    {
+     "table": "inbox_thought_parts",
+     "added": {
+      "id": 3760001,
+      "text": "окно у Тучки",
+      "source": "text",
+      "chat_id": 770001,
+      "sent_at": "2026-11-18T09:00+00:00",
+      "user_id": "agent-transcript-owner",
+      "is_foreign": false,
+      "message_id": 5000,
+      "thought_id": 3856001
+     }
+    },
+    {
+     "table": "inbox_thoughts",
+     "added": {
+      "id": 3856001,
+      "text": "окно у Тучки",
+      "links": [],
+      "result": {
+       "mode": "plan",
+       "calls": 1,
+       "model": "claude-haiku-5-5",
+       "looked": [],
+       "status": "planned",
+       "actions": [
+        {
+         "tool": "ask",
+         "input": {
+          "options": [
+           "Дело",
+           "Мысль"
+          ],
+          "question": "Это дело или мысль?"
+         }
+        }
+       ],
+       "options": [
+        "Дело",
+        "Мысль"
+       ],
+       "cost_usd": 0.000125,
+       "question": "Это дело или мысль?",
+       "in_tokens": 1000,
+       "out_tokens": 50,
+       "question_message": 5001
+      },
+      "chat_id": 770001,
+      "user_id": "agent-transcript-owner",
+      "state_id": 3,
+      "created_at": "<database time>",
+      "updated_at": "<database time>",
+      "last_part_at": "2026-11-18T09:00+00:00",
+      "first_part_at": "2026-11-18T09:00+00:00"
+     }
+    },
+    {
+     "table": "llm_call_log",
+     "added": {
+      "id": "<id>",
+      "ok": true,
+      "ts": "<database time>",
+      "label": "agent:brain",
+      "model": "claude-haiku-5-5",
+      "thinking": "off",
+      "cache_ttl": "5m",
+      "in_tokens": 1000,
+      "latency_ms": "<ms>",
+      "out_tokens": 50,
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0
+     }
+    }
+   ],
+   "replies": [
+    {
+     "method": "SendMessage",
+     "text": "Это дело или мысль?\nМожно кнопкой или ответом на это сообщение.",
+     "parse_mode": "HTML",
+     "buttons": [
+      [
+       [
+        "Дело",
+        "ag:a:3856001:0"
+       ]
+      ],
+      [
+       [
+        "Мысль",
+        "ag:a:3856001:1"
+       ]
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "step": "press: Мысль",
+   "model": [
+    {
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "role": "user",
+       "content": "Сейчас 2026-11-18 12:00, Wednesday.\nЕё мысль:\nокно у Тучки\n(на вопрос «Это дело или мысль?» ответ: Мысль)\nНа твой вопрос ответ уже есть в тексте: действуй."
+      }
+     ],
+     "model": "claude-haiku-5-5",
+     "system": "shared/system-ccfeb27748.json",
+     "tool_choice": {
+      "type": "any"
+     },
+     "tools": "shared/tools-6b6271c4f3.json",
+     "thinking": {
+      "type": "disabled"
+     }
+    }
+   ],
+   "rows": [
+    {
+     "table": "agent_rules",
+     "added": {
+      "id": 3003001,
+      "text": "«окно у Тучки» → Мысль",
+      "user_id": "agent-transcript-owner",
+      "created_at": "<database time>",
+      "used_count": 1
+     }
+    },
+    {
+     "table": "agent_writes",
+     "added": {
+      "id": 3948001,
+      "ref": "3176001",
+      "kind": "note",
+      "label": "Окно",
+      "user_id": "agent-transcript-owner",
+      "undone_at": null,
+      "created_at": "<database time>",
+      "thought_id": 3856001
+     }
+    },
+    {
+     "table": "inbox_thoughts",
+     "changed": 3856001,
+     "columns": {
+      "result": [
+       {
+        "mode": "plan",
+        "calls": 1,
+        "model": "claude-haiku-5-5",
+        "looked": [],
+        "status": "planned",
+        "actions": [
+         {
+          "tool": "ask",
+          "input": {
+           "options": [
+            "Дело",
+            "Мысль"
+           ],
+           "question": "Это дело или мысль?"
+          }
+         }
+        ],
+        "options": [
+         "Дело",
+         "Мысль"
+        ],
+        "cost_usd": 0.000125,
+        "question": "Это дело или мысль?",
+        "in_tokens": 1000,
+        "out_tokens": 50,
+        "question_message": 5001
+       },
+       {
+        "mode": "plan",
+        "calls": 1,
+        "model": "claude-haiku-5-5",
+        "looked": [],
+        "status": "planned",
+        "actions": [
+         {
+          "tool": "add_note",
+          "input": {
+           "to": "notes",
+           "text": "Окно"
+          }
+         }
+        ],
+        "cost_usd": 0.000125,
+        "in_tokens": 1000,
+        "out_tokens": 50
+       }
+      ],
+      "state_id": [
+       3,
+       2
+      ],
+      "updated_at": [
+       "<database time>",
+       "<database time>"
+      ]
+     }
+    },
+    {
+     "table": "llm_call_log",
+     "added": {
+      "id": "<id>",
+      "ok": true,
+      "ts": "<database time>",
+      "label": "agent:brain",
+      "model": "claude-haiku-5-5",
+      "thinking": "off",
+      "cache_ttl": "5m",
+      "in_tokens": 1000,
+      "latency_ms": "<ms>",
+      "out_tokens": 50,
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0
+     }
+    },
+    {
+     "table": "notes",
+     "added": {
+      "id": 3176001,
+      "url": null,
+      "body": "окно у Тучки",
+      "date": "2026-11-18",
+      "title": "Окно",
+      "user_id": "agent-transcript-owner",
+      "created_at": "<database time>",
+      "updated_at": "<database time>",
+      "is_archived": false
+     }
+    }
+   ],
+   "replies": [
+    {
+     "method": "AnswerCallbackQuery"
+    },
+    {
+     "method": "EditMessageReplyMarkup",
+     "message_id": 5002
+    },
+    {
+     "method": "EditMessageText",
+     "text": "<b>Окно</b>\nзаметка",
+     "parse_mode": "HTML",
+     "message_id": 5001,
+     "buttons": [
+      [
+       [
+        "↩️ Вернуть",
+        "ag:u:3856001"
+       ],
+       [
+        "✏️ Изменить",
+        "ag:e:3856001"
+       ]
+      ]
+     ]
+    }
+   ],
+   "reactions": [
+    "✍️"
+   ]
+  }
+ ]
+}

@@ -1,0 +1,36 @@
+{
+ "steps": [
+  {
+   "step": "sweep",
+   "model": [],
+   "rows": [
+    {
+     "table": "inbox_thoughts",
+     "changed": 20856001,
+     "columns": {
+      "result": [
+       {
+        "status": "held"
+       },
+       {
+        "status": "forgotten"
+       }
+      ],
+      "updated_at": [
+       "<database time>",
+       "<database time>"
+      ]
+     }
+    }
+   ],
+   "replies": [],
+   "screens": [
+    [
+     "send_message",
+     770001,
+     "Не успел разобрать перед перезапуском, лежит в «Не разобрано»:\nмысль"
+    ]
+   ]
+  }
+ ]
+}

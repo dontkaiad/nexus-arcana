@@ -1,0 +1,46 @@
+{
+ "steps": [
+  {
+   "step": "say: потратила на такси 450",
+   "model": [],
+   "rows": [
+    {
+     "table": "inbox_thought_parts",
+     "added": {
+      "id": 6760001,
+      "text": "потратила на такси 450",
+      "source": "text",
+      "chat_id": 770001,
+      "sent_at": "2026-11-18T09:00+00:00",
+      "user_id": "agent-transcript-owner",
+      "is_foreign": false,
+      "message_id": 5000,
+      "thought_id": 6856001
+     }
+    },
+    {
+     "table": "inbox_thoughts",
+     "added": {
+      "id": 6856001,
+      "text": "потратила на такси 450",
+      "links": [],
+      "result": {
+       "status": "old_path"
+      },
+      "chat_id": 770001,
+      "user_id": "agent-transcript-owner",
+      "state_id": 2,
+      "created_at": "<database time>",
+      "updated_at": "<database time>",
+      "last_part_at": "2026-11-18T09:00+00:00",
+      "first_part_at": "2026-11-18T09:00+00:00"
+     }
+    }
+   ],
+   "replies": [],
+   "old_path": [
+    "потратила на такси 450"
+   ]
+  }
+ ]
+}

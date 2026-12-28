@@ -1,0 +1,202 @@
+{
+ "steps": [
+  {
+   "step": "say: долг Вымыславу 500",
+   "model": [
+    {
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "role": "user",
+       "content": "Сейчас 2026-11-18 12:00, Wednesday.\nЕё мысль:\nдолг Вымыславу 500"
+      }
+     ],
+     "model": "claude-haiku-5-5",
+     "system": "shared/system-5d5f5c0c5f.json",
+     "tool_choice": {
+      "type": "any"
+     },
+     "tools": "shared/tools-3dfcf9289a.json",
+     "thinking": {
+      "type": "disabled"
+     }
+    }
+   ],
+   "rows": [
+    {
+     "table": "agent_writes",
+     "added": {
+      "id": 18948001,
+      "ref": "{\"what\": \"ledger\", \"op\": \"debt_new\", \"id\": \"\", \"table\": \"debts\", \"changed\": {\"18739001\": null}, \"now\": {\"18739001\": {\"user_id\": \"agent-transcript-owner\", \"name\": \"Вымыслав\", \"kind\": \"i_owe\", \"amount\": [\"n\", \"500.0\"], \"deadline\": null, \"strategy\": null, \"monthly_payment\": [\"n\", \"0.0\"], \"is_active\": true, \"created_at\": [\"dt\", \"2026-11-18T09:00+00:00\"]}}}",
+      "kind": "change",
+      "label": "«Вымыслав» — долг 500₽",
+      "user_id": "agent-transcript-owner",
+      "undone_at": null,
+      "created_at": "<database time>",
+      "thought_id": 18856001
+     }
+    },
+    {
+     "table": "debts",
+     "added": {
+      "id": 18739001,
+      "kind": "i_owe",
+      "name": "Вымыслав",
+      "amount": 500.0,
+      "user_id": "agent-transcript-owner",
+      "deadline": null,
+      "strategy": null,
+      "is_active": true,
+      "created_at": "2026-11-18T09:00+00:00",
+      "updated_at": "2026-11-18T09:00+00:00",
+      "monthly_payment": 0.0
+     }
+    },
+    {
+     "table": "inbox_thought_parts",
+     "added": {
+      "id": 18760001,
+      "text": "долг Вымыславу 500",
+      "source": "text",
+      "chat_id": 770001,
+      "sent_at": "2026-11-18T09:00+00:00",
+      "user_id": "agent-transcript-owner",
+      "is_foreign": false,
+      "message_id": 5000,
+      "thought_id": 18856001
+     }
+    },
+    {
+     "table": "inbox_thoughts",
+     "added": {
+      "id": 18856001,
+      "text": "долг Вымыславу 500",
+      "links": [],
+      "result": {
+       "mode": "plan",
+       "calls": 1,
+       "model": "claude-haiku-5-5",
+       "looked": [],
+       "status": "planned",
+       "actions": [
+        {
+         "tool": "ledger",
+         "input": {
+          "name": "Вымыслав",
+          "action": "debt_new",
+          "deadline_words": ""
+         }
+        }
+       ],
+       "cost_usd": 0.000125,
+       "in_tokens": 1000,
+       "out_tokens": 50
+      },
+      "chat_id": 770001,
+      "user_id": "agent-transcript-owner",
+      "state_id": 2,
+      "created_at": "<database time>",
+      "updated_at": "<database time>",
+      "last_part_at": "2026-11-18T09:00+00:00",
+      "first_part_at": "2026-11-18T09:00+00:00"
+     }
+    },
+    {
+     "table": "llm_call_log",
+     "added": {
+      "id": "<id>",
+      "ok": true,
+      "ts": "<database time>",
+      "label": "agent:brain",
+      "model": "claude-haiku-5-5",
+      "thinking": "off",
+      "cache_ttl": "5m",
+      "in_tokens": 1000,
+      "latency_ms": "<ms>",
+      "out_tokens": 50,
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0
+     }
+    }
+   ],
+   "replies": [
+    {
+     "method": "SendMessage",
+     "text": "<b>Вымыслав</b>\nдолг 500₽",
+     "parse_mode": "HTML",
+     "buttons": [
+      [
+       [
+        "↩️ Вернуть",
+        "ag:u:18856001"
+       ],
+       [
+        "✏️ Изменить",
+        "ag:e:18856001"
+       ]
+      ]
+     ]
+    }
+   ],
+   "reactions": [
+    "✍️"
+   ]
+  },
+  {
+   "step": "press: ↩️ Вернуть",
+   "model": [],
+   "rows": [
+    {
+     "table": "agent_writes",
+     "changed": 18948001,
+     "columns": {
+      "undone_at": [
+       null,
+       "<database time>"
+      ]
+     }
+    },
+    {
+     "table": "debts",
+     "removed": {
+      "id": 18739001,
+      "kind": "i_owe",
+      "name": "Вымыслав",
+      "amount": 500.0,
+      "user_id": "agent-transcript-owner",
+      "deadline": null,
+      "strategy": null,
+      "is_active": true,
+      "created_at": "2026-11-18T09:00+00:00",
+      "updated_at": "2026-11-18T09:00+00:00",
+      "monthly_payment": 0.0
+     }
+    },
+    {
+     "table": "inbox_thoughts",
+     "changed": 18856001,
+     "columns": {
+      "state_id": [
+       2,
+       5
+      ],
+      "updated_at": [
+       "<database time>",
+       "<database time>"
+      ]
+     }
+    }
+   ],
+   "replies": [
+    {
+     "method": "EditMessageReplyMarkup",
+     "message_id": 5002
+    },
+    {
+     "method": "AnswerCallbackQuery",
+     "text": "↩️ Вернул"
+    }
+   ]
+  }
+ ]
+}

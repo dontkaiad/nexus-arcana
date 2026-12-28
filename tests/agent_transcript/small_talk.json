@@ -1,0 +1,104 @@
+{
+ "steps": [
+  {
+   "step": "say: спасибо, ты молодец",
+   "model": [],
+   "rows": [
+    {
+     "table": "inbox_thought_parts",
+     "added": {
+      "id": 9760001,
+      "text": "спасибо, ты молодец",
+      "source": "text",
+      "chat_id": 770001,
+      "sent_at": "2026-11-18T09:00+00:00",
+      "user_id": "agent-transcript-owner",
+      "is_foreign": false,
+      "message_id": 5000,
+      "thought_id": 9856001
+     }
+    },
+    {
+     "table": "inbox_thoughts",
+     "added": {
+      "id": 9856001,
+      "text": "спасибо, ты молодец",
+      "links": [],
+      "result": {
+       "mode": "live",
+       "calls": 0,
+       "looked": [],
+       "status": "small_talk",
+       "actions": [],
+       "cost_usd": 0.0,
+       "in_tokens": 0,
+       "out_tokens": 0
+      },
+      "chat_id": 770001,
+      "user_id": "agent-transcript-owner",
+      "state_id": 2,
+      "created_at": "<database time>",
+      "updated_at": "<database time>",
+      "last_part_at": "2026-11-18T09:00+00:00",
+      "first_part_at": "2026-11-18T09:00+00:00"
+     }
+    }
+   ],
+   "replies": [
+    {
+     "method": "SendMessage",
+     "text": "Да ладно, чего там."
+    }
+   ]
+  },
+  {
+   "step": "say: ок",
+   "model": [],
+   "rows": [
+    {
+     "table": "inbox_thought_parts",
+     "added": {
+      "id": 9760002,
+      "text": "ок",
+      "source": "text",
+      "chat_id": 770001,
+      "sent_at": "2026-11-18T09:00+00:00",
+      "user_id": "agent-transcript-owner",
+      "is_foreign": false,
+      "message_id": 5002,
+      "thought_id": 9856002
+     }
+    },
+    {
+     "table": "inbox_thoughts",
+     "added": {
+      "id": 9856002,
+      "text": "ок",
+      "links": [],
+      "result": {
+       "mode": "live",
+       "calls": 0,
+       "looked": [],
+       "status": "small_talk",
+       "actions": [],
+       "cost_usd": 0.0,
+       "in_tokens": 0,
+       "out_tokens": 0
+      },
+      "chat_id": 770001,
+      "user_id": "agent-transcript-owner",
+      "state_id": 2,
+      "created_at": "<database time>",
+      "updated_at": "<database time>",
+      "last_part_at": "2026-11-18T09:00+00:00",
+      "first_part_at": "2026-11-18T09:00+00:00"
+     }
+    }
+   ],
+   "replies": [],
+   "reactions": [
+    "🤝"
+   ]
+  }
+ ]
+}
