@@ -146,7 +146,6 @@ const SEVEN = { ...CARE, modules: CARE.modules.map((m) => ({ ...m, items: m.item
 for (const [name, width, height, twins, card, section] of [['laptop', 1440, 750, true, { ...CARD, attention: [] }, 'at'], ['laptop-repair', 1440, 750, true, CARD, 'at'], ['narrow', 1260, 750, true, CARD, 'at'],
   ['big', 1920, 1080, true, CARD, 'at'], ['phone', 390, 800, false, CARD, 'at'], ['buy', 1440, 750, true, CARD, 'buy']]) {
   test.describe(name, () => {
-    test.use({ launchOptions: { args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] } })
     test('peek', async ({ page }) => {
       test.setTimeout(120_000)
       test.skip((test.info().project.name === 'phone') !== (name === 'phone'))
