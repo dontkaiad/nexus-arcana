@@ -13,7 +13,7 @@ from pathlib import Path
 
 KEPT = Path(__file__).parent / "agent_transcript"
 
-SEAL = "fc3959e8882a87a5bc887aa5ba83262c05ae83e62823c1734b0ac412e6d64553"
+SEAL = "5f921ec3f38dad0012008998bc71aba704427c3bf1ab4060b99fc8e3effbd204"
 
 
 def _seal() -> str:

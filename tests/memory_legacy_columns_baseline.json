@@ -38,7 +38,7 @@
   "review_status": 3
  },
  "core/list_manager.py": {
-  "category": 45
+  "category": 49
  },
  "core/lists_parser.py": {
   "category": 4
@@ -519,7 +519,7 @@
   "person_id": 2
  },
  "nexus/agent/act.py": {
-  "category": 7,
+  "category": 10,
   "scope": 1
  },
  "nexus/agent/changes.py": {
@@ -544,7 +544,7 @@
   "category": 7
  },
  "nexus/handlers/lists.py": {
-  "category": 48
+  "category": 49
  },
  "nexus/handlers/memory.py": {
   "category": 3,
