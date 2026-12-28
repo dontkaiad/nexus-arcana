@@ -62,6 +62,14 @@ class DebtItem:
 NOT_SAVED = "⚠️ Не записалось: карточка клиента не найдена."
 
 
+# display labels → PG codes
+_TYPE_CODES = {"🤝 Платный": "paid", "🎁 Бесплатный": "free", "🌟 Self": "self", "Платный": "paid", "Бесплатный": "free"}
+
+
+def _type_code(client_type: Optional[str]) -> str:
+    return _TYPE_CODES.get(client_type or "", "paid")
+
+
 class ClientsRepo:
     async def find(
         self, name: str, user_id: str = ""
@@ -77,17 +85,26 @@ class ClientsRepo:
         user_id: str = "",
         client_type: Optional[str] = None,
     ) -> Optional[str]:
-        # Map Notion display labels to PG codes
-        _type_map = {
-            "🤝 Платный":   "paid",
-            "🎁 Бесплатный":"free",
-            "🌟 Self":       "self",
-            "Платный":       "paid",
-            "Бесплатный":    "free",
-        }
-        type_code = _type_map.get(client_type or "", "paid")
-        pg_id = await _pg_clients().create(name=name, type_code=type_code, contact=contact, request=request, user_id=user_id)
+        pg_id = await _pg_clients().create(name=name, type_code=_type_code(client_type), contact=contact,
+                                           request=request, user_id=user_id)
         return str(pg_id) if pg_id else None
+
+    class InUse(Exception):
+        """A card with records is not removed."""
+
+    async def record(self, name: str, contact: str = "", request: str = "", user_id: str = "",
+                     client_type: Optional[str] = None):
+        """(client id, journal id); journal id 0: the card was there."""
+        found = await _pg_clients().record(name=name, type_code=_type_code(client_type), contact=contact,
+                                           request=request, user_id=user_id)
+        return (str(found[0]), found[1]) if found else None
+
+    def remove_in(self, conn, client_id: int, user_id: str) -> None:
+        from arcana.repos.pg_clients_repo import ClientInUse
+        try:
+            _pg_clients().remove_in(conn, client_id, user_id)
+        except ClientInUse as e:
+            raise ClientsRepo.InUse() from e
 
     async def sessions_for(
         self, client_id: str, user_id: str = ""
