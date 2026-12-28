@@ -17,6 +17,7 @@ import { ItemList } from "./ItemList.jsx";
 import { ThingCard } from "./ThingCard.jsx";
 import { forget, overlay, usePending, write } from "../data/pending.js";
 import { Skeleton } from "../ui/primitives.jsx";
+import { readAt } from "../shell/readAt.js";
 
 // ═══════════════════════════════════════════════════════════════
 // NEXUS — LISTS
@@ -41,6 +42,10 @@ export function NxLists({ s, initialTab = "buy" }) {
   const loading = first && !data;
   const apiItems = data ? adaptLists(data) : [];
   const summary = data ? adaptListsSummary(data) : null;
+  // what she has in the Atelier stands in the Inventory too; it is read there, nothing of it is kept in the lists
+  const { data: atelier } = useApi(tab === "inv" ? "/api/shell/atelier/things" : null, [tab]);
+  const needle = q.trim().toLowerCase();
+  const guests = tab !== "inv" ? [] : (atelier?.items || []).filter((x) => `${x.name} ${x.about}`.toLowerCase().includes(needle)).map((x) => ({ ...x, catFull: x.shelf }));
 
   // wave8.47: для Чеклиста подтягиваем задачи, чтобы отрисовать шапку секции
   // как карточку родительской задачи (cat справа + prio + дата снизу).
@@ -125,7 +130,7 @@ export function NxLists({ s, initialTab = "buy" }) {
       <SearchInput s={s} value={q} onChange={setQ} placeholder="Поиск" />
       {loading && <Skeleton />}
       {!data && error && <ErrorBox s={s} error={error} refetch={refetch} />}
-      {data && items.length === 0 && (
+      {data && items.length + guests.length === 0 && (
         <Glass s={s} style={{ padding: "24px 14px", textAlign: "center" }}>
           <div style={{ fontSize: fs(14), color: s.text }}>{emptyText}</div>
         </Glass>
@@ -287,8 +292,9 @@ export function NxLists({ s, initialTab = "buy" }) {
           </div>
         </Glass>
       )}
-      {data && tab !== "check" && items.length > 0 && (
-        <ItemList key={tab} items={items} kind={tab} pending={pending} selected={editItem?.id} onToggle={toggleDone} onOpen={setEditItem} onRename={rename} />
+      {data && atelier && !atelier.available && <p className="empty">{atelier.generated_at ? `Ателье не отвечает, вещи на ${readAt(atelier.generated_at)}` : "Ателье не отвечает, вещей оттуда пока не видно"}</p>}
+      {data && tab !== "check" && items.length + guests.length > 0 && (
+        <ItemList key={tab} items={[...items, ...guests]} kind={tab} pending={pending} selected={editItem?.id} onToggle={toggleDone} onOpen={setEditItem} onRename={rename} />
       )}
       </div>
       {beside && (

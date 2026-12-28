@@ -6,6 +6,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+import arcana.deeds.supplies as supply_deeds
 from arcana.handlers import lists as arcana
 from nexus.handlers import lists as nexus
 
@@ -30,6 +31,14 @@ def test_other_is_arcanas_own_category_only_in_arcana():
     assert nexus._ARCANA_CATS_SET < arcana._ARCANA_CATS_SET
 
 
+def _through(add):
+    """The practice adds through arcana.deeds.supplies: the same mock sees its items."""
+    async def record(user_id, items):
+        await add(items)
+        return [("9", 1)] * len(items)
+    return record
+
+
 async def _buy(module, parsed):
     msg = MagicMock()
     msg.text, msg.answer = "купить соль", AsyncMock()
@@ -38,6 +47,7 @@ async def _buy(module, parsed):
          patch.object(module._repo, "search_memory_categories", AsyncMock(return_value={})) as hints, \
          patch.object(module._repo, "get", AsyncMock(return_value=[])), \
          patch.object(module._repo, "add", add), \
+         patch.object(supply_deeds._repo, "record", _through(add)), \
          patch("core.message_pages.save_message_page", AsyncMock()):
         if module is nexus:
             with patch.object(nexus, "react", AsyncMock()):

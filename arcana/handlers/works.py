@@ -8,8 +8,9 @@ from aiogram.types import Message
 from core.claude_client import ask_claude
 from core.error_log import log_error
 from arcana.repos.works_repo import WorksRepo
+from arcana.handlers import practice_undo
 from core import deeds
-from core.deeds import works as work_actions
+from core.arcana_gate import works as works_gate
 
 logger = logging.getLogger("arcana.works")
 _repo = WorksRepo()
@@ -155,12 +156,13 @@ async def handle_work_done(message: Message, text: str, user_id: str = "") -> No
             await start_work_report(message, best, user_id)
             return
 
-        res = await work_actions.done(best.id, user_id=user_id, tg_id=message.from_user.id, chat_id=message.chat.id)
+        res, write_id = await works_gate.done(user_id, best.id, tg_id=message.from_user.id, chat_id=message.chat.id)
+        back = practice_undo.keyboard("work_undo", write_id)
         if res.recurring and res.ok:
             tail = f"\n🔄 Повтор: {res.repeat.lower()} — следующий раз {res.next_date}" if res.next_date else ""
-            await message.answer(f"🔥 Работа выполнена!\n🔮 {best.title}{tail}")
+            await message.answer(f"🔥 Работа выполнена!\n🔮 {best.title}{tail}", reply_markup=back)
         elif res.ok or res.outcome == deeds.ALREADY:
-            await message.answer(f"🔥 Работа выполнена!\n🔮 {best.title}")
+            await message.answer(f"🔥 Работа выполнена!\n🔮 {best.title}", reply_markup=back)
         else:
             await message.answer("⚠️ Ошибка обновления в Notion.")
 

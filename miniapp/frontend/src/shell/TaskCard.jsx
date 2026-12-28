@@ -2,6 +2,7 @@
 // the reminder, the other sections, deleting) lives under «Ещё».
 import { useUndone } from '../data/undo.js'
 import { useEffect, useRef, useState } from 'react'
+import { useOnce } from '../once.js'
 import { useApi } from '../hooks/useApi'
 import { adaptLists } from '../adapters'
 import { act } from '../data/act.js'
@@ -54,14 +55,11 @@ function Exact({ date, time, onSave }) {
 // the points of a thing: ticked off here, written here one after another
 function Points({ items, onToggle, onAdd }) {
   const [text, setText] = useState('')
-  const [busy, setBusy] = useState(false)
+  const put = useOnce(onAdd)
   const add = async (e) => {
     e.preventDefault()
     const title = text.trim()
-    if (!title || busy) return
-    setBusy(true)
-    if (await onAdd(title)) setText('')
-    setBusy(false)
+    if (title && await put(title)) setText('')
   }
   return (
     <div className="pick points" role="group" aria-label="Подзадачи">

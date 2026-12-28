@@ -11,10 +11,11 @@ import re
 from aiogram import Router
 from aiogram.types import Message, CallbackQuery, InlineKeyboardMarkup, InlineKeyboardButton
 
+from arcana.handlers import practice_undo
+from core.arcana_gate import works as works_gate
 from core.list_view import build_list_text_and_buttons as _build_list_text_and_buttons
 from core.categories import label as category_label
 from core import deeds
-from core.deeds import works as work_actions
 from core.claude_client import ask_claude
 from core.repos.lists_repo import (
     _repo,
@@ -543,7 +544,32 @@ def _format_buy_line(item: dict) -> str:
     return "  " + " ".join(bits)
 
 
+def _back(write_ids: list):
+    """«Вернуть» for everything one message added; None when nothing was."""
+    if not write_ids:
+        return None
+    return InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(
+        text="↩️ Вернуть", callback_data=f"supply_undo:{min(write_ids)}:{max(write_ids)}")]])
+
+
+@router.callback_query(lambda c: c.data and c.data.startswith("supply_undo:"))
+async def cb_supply_undo(query: CallbackQuery, user_id: str = "") -> None:
+    from arcana.handlers import practice_undo
+    from core.arcana_gate import supplies as supplies_gate
+    ids = query.data.split(":")[1:]
+    ok = len(ids) == 2 and all(i.isdigit() for i in ids)
+    outcome = await supplies_gate.undo(user_id, int(ids[0]), int(ids[1])) if ok else "not_found"
+    words = practice_undo.WORDS.get(outcome, "Вернула не всё: что с тех пор меняли, оставила")
+    await query.answer(words, show_alert=outcome != "undone")
+    if outcome in ("undone", "already_undone"):
+        try:
+            await query.message.edit_text(practice_undo.WORDS["undone"])
+        except Exception:
+            pass
+
+
 async def handle_list_buy(msg: Message, data: dict, user_id: str = "") -> None:
+    from core.arcana_gate import supplies as supplies_gate
     text = data.get("text", msg.text or "")
 
     clean = re.sub(
@@ -571,6 +597,7 @@ async def handle_list_buy(msg: Message, data: dict, user_id: str = "") -> None:
     nexus_items = [it for it in parsed if it["category"] not in _ARCANA_CATS_SET]
 
     lines: list[str] = []
+    back = None
     if arcana_items:
         existing = await _repo.get(list_type="🛒 Покупки", bot_name=BOT_NAME,
                                   user_page_id=user_id, status="Not started")
@@ -579,7 +606,10 @@ async def handle_list_buy(msg: Message, data: dict, user_id: str = "") -> None:
         dupes = [it for it in arcana_items if it["name"].lower() in existing_names]
 
         if new_items:
-            created = await _repo.add(new_items, "🛒 Покупки", BOT_NAME, user_id)
+            done = await supplies_gate.add(user_id, supplies_gate.PURCHASES, new_items)
+            written = [a.write_id for a in done if a.write_id]
+            created = [{"id": a.item_id, "name": a.name, "category": a.category} for a in done if a.write_id]
+            back = _back(written)
             by_name = {it["name"].lower(): it for it in new_items}
             heading = "🛒 <b>Добавлено (Arcana)</b>"
             grp = next((it.get("group") for it in new_items if it.get("group")), None)
@@ -604,7 +634,7 @@ async def handle_list_buy(msg: Message, data: dict, user_id: str = "") -> None:
         lines.append(f"\n☀️ {names} — это к Nexus! Напиши @nexus_kailark_bot")
     if not arcana_items and nexus_items:
         lines = ["☀️ Это к Nexus! Напиши @nexus_kailark_bot"]
-    await msg.answer("\n".join(lines), parse_mode="HTML")
+    await msg.answer("\n".join(lines), parse_mode="HTML", reply_markup=back)
 
 
 async def handle_list_done(msg: Message, data: dict, user_id: str = "") -> None:
@@ -801,6 +831,7 @@ async def on_subtask_cancel(query: CallbackQuery, user_id: str = "") -> None:
 
 
 async def handle_list_inv_add(msg: Message, data: dict, user_id: str = "") -> None:
+    from core.arcana_gate import supplies as supplies_gate
     text = data.get("text", msg.text or "")
     try:
         parsed = await _haiku_parse(text, _PARSE_INV_SYSTEM)
@@ -808,10 +839,13 @@ async def handle_list_inv_add(msg: Message, data: dict, user_id: str = "") -> No
         await msg.answer("⚠️ Не смог разобрать.")
         return
     items = [{"name": parsed.get("item", ""), "quantity": parsed.get("quantity") or 1, "note": parsed.get("note", ""), "category": parsed.get("category", "🕯️ Расходники")}]
-    created = await _repo.add(items, "📦 Инвентарь", BOT_NAME, user_id)
-    if created:
-        c = created[0]
-        await msg.answer(f"📦 <b>Инвентарь:</b> {c['name']} добавлен · {category_label(c.get('category', ''))}", parse_mode="HTML")
+    done = await supplies_gate.add(user_id, supplies_gate.STOCK, items)
+    if done and not done[0].write_id:
+        await msg.answer(f"📦 <b>Инвентарь:</b> {done[0].name} уже есть", parse_mode="HTML")
+    elif done:
+        c = {"id": done[0].item_id, "name": done[0].name, "category": done[0].category}
+        await msg.answer(f"📦 <b>Инвентарь:</b> {c['name']} добавлен · {category_label(c.get('category', ''))}",
+                         parse_mode="HTML", reply_markup=_back([done[0].write_id]))
         uid = msg.from_user.id
         pending_set(uid, {
             "action": "inv_expiry",
@@ -1132,8 +1166,9 @@ async def on_complete_work(query: CallbackQuery, user_id: str = "") -> None:
     """Завершить работу после автозавершения всех подзадач."""
     work_id = query.data.replace("list_complete_work_", "")
     from core.user_manager import get_user_id
-    res = await work_actions.done(work_id, user_id=user_id or (await get_user_id(query.from_user.id)) or "",
-                                  tg_id=query.from_user.id, chat_id=query.message.chat.id)
+    res, write_id = await works_gate.done(user_id or (await get_user_id(query.from_user.id)) or "", work_id,
+                                          tg_id=query.from_user.id, chat_id=query.message.chat.id)
+    back = practice_undo.keyboard("work_undo", write_id)
     if not res.ok and res.outcome != deeds.ALREADY:
         await query.answer("⚠️ Не удалось обновить.", show_alert=True)
         return
@@ -1144,10 +1179,10 @@ async def on_complete_work(query: CallbackQuery, user_id: str = "") -> None:
     if res.recurring:
         await query.answer("✅ Отмечено!")
         tail = f" Следующий раз: {res.next_date}" if res.next_date else ""
-        await query.message.reply(f"🔄 Повторяющаяся работа отмечена.{tail}")
+        await query.message.reply(f"🔄 Повторяющаяся работа отмечена.{tail}", reply_markup=back)
         return
     await query.answer("✅ Работа завершена!")
-    await query.message.reply("✅ Работа отмечена как выполненная!")
+    await query.message.reply("✅ Работа отмечена как выполненная!", reply_markup=back)
 
 
 @router.callback_query(lambda c: c.data == "list_keep_work")

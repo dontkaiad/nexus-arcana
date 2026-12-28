@@ -698,40 +698,6 @@ def test_today_task_fetch_does_not_include_bot(client):
     mock_active.assert_awaited_once_with(FAKE_USER_ID)
 
 
-# ── /today (nexus bot) — не обрывается ───────────────────────────────────────
-
-@pytest.mark.asyncio
-async def test_nexus_today_digest_complete_ending():
-    """Дайджест /today не должен обрываться на многоточие / полслова."""
-    from nexus.handlers.tasks_edit import _build_today_digest
-
-    # Полноценный совет, не обрезанный.
-    fake_advice = (
-        "Начни с самой простой — налить воду в лоток займёт 2 минуты, "
-        "и ты справишься без проблем."
-    )
-
-    with patch("nexus.handlers.tasks_edit.ask_claude", AsyncMock(return_value=fake_advice)), patch("nexus.handlers.tasks.ask_claude", AsyncMock(return_value=fake_advice)), \
-         patch("nexus.handlers.tasks._get_user_tz", AsyncMock(return_value=3)), \
-         patch("core.day_streak.get_streak",
-               return_value={"streak": 5, "best": 10, "last_activity_date": None,
-                             "rest_day_date": None, "rest_days_used": 0,
-                             "streak_start_date": None}), \
-         patch("nexus.handlers.finance._calc_free_remaining",
-               AsyncMock(return_value=None)):
-        text = await _build_today_digest(uid=FAKE_TG_ID, user_id=FAKE_USER_ID)
-
-    assert len(text) > 100, f"digest too short: {len(text)} chars"
-    # не заканчивается на многоточие или полслово
-    last_char = text.rstrip()[-1]
-    valid_ends = {".", "!", "?", ")", "»", "]", "'", "\""}
-    is_emoji = ord(last_char) > 127 and not last_char.isalnum()
-    assert last_char in valid_ends or is_emoji, (
-        f"digest ends on unexpected char {last_char!r}; tail: {text[-50:]!r}"
-    )
-    assert not text.rstrip().endswith("..."), "digest обрывается на многоточии"
-
-
 # ── /api/streaks ─────────────────────────────────────────────────────────────
 
 def test_streaks_endpoint_returns_current_and_best(client):

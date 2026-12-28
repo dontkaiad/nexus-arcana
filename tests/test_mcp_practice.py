@@ -20,6 +20,7 @@ from fastapi.routing import APIRoute
 from sqlalchemy import delete, insert, select
 
 from arcana.repos.clients_repo import Client
+import arcana.deeds.works as works_deeds
 from arcana.repos.pg_works_repo import PgWorksRepo
 from arcana.repos.works_tables import work_priority, work_status, works as works_table
 from core import mcp_practice as rules
@@ -362,7 +363,7 @@ def test_a_failed_insert_gives_the_limit_slot_back(monkeypatch):
 
     async def boom(**kw):
         raise RuntimeError("db down")
-    monkeypatch.setattr(route._works_repo, "create_personal", boom)
+    monkeypatch.setattr(works_deeds._repo, "record", boom)
     c = api(raise_server_exceptions=False)
     assert c.post("/api/mcp/practice", json={"title": "x", "deadline_date": day(2)}, headers=P).status_code == 500
     assert route._create_limiter.used() == 0
@@ -389,7 +390,7 @@ def test_the_repo_refuses_an_empty_owner():
 def test_create_personal_has_no_way_to_name_a_client_a_note_or_a_repeat():
     params = set(inspect.signature(PgWorksRepo.create_personal).parameters)
     assert params == {"self", "title", "priority", "deadline", "category", "user_id", "tz_offset"}
-    src = inspect.getsource(PgWorksRepo._create_personal_sync)
+    src = inspect.getsource(PgWorksRepo._create_personal_in)
     tree = ast.parse(textwrap.dedent(src))
     keys = {k.value for n in ast.walk(tree) if isinstance(n, ast.Dict) for k in n.keys if isinstance(k, ast.Constant)}
     # весь набор колонок INSERT, кроме слота; tz_offset — служебная зона постановки времени (#387), не клиент/заметка/повтор

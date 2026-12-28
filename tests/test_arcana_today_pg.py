@@ -78,7 +78,8 @@ async def test_load_rituals_uses_pg_list_all():
 @pytest.mark.asyncio
 async def test_verify_ritual_calls_set_result():
     body = at.VerifyAccuracyBody(id="3", type="ritual", verdict="yes")
-    with patch.object(at._pg_rituals_repo, "set_result", AsyncMock(return_value=True)) as m_set, \
+    with patch("arcana.deeds.rituals._repo.set_result", AsyncMock(return_value=True)) as m_set, \
+         patch("arcana.deeds.rituals.journal.snapshot", AsyncMock(return_value=None)), \
          patch.object(at._pg_sessions_repo, "list_all", AsyncMock(return_value=[])), \
          patch.object(at._pg_rituals_repo, "list_all", AsyncMock(return_value=[])), \
          patch.object(at, "get_user_id", AsyncMock(return_value="u")):

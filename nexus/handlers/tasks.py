@@ -20,7 +20,7 @@ from core.follow_up_rules import wall_from_reply, when_words
 from core.claude_client import ask_claude
 from core.props import _select, _date, _status
 from core import care as _care
-from core import deeds
+from core import deeds, faces
 from core.deeds import ports as deed_ports
 from core.deeds import is_recurring as is_recurring_task  # noqa: F401  (один признак повтора на все входы)
 from core.user_manager import get_user_id
@@ -583,8 +583,11 @@ async def mark_done(task_id: str, uid: int, *, chat_id: Optional[int] = None, sp
     """«Сделано» из бота. Никогда не бросает: сбой записи — исход «failed»."""
     try:
         user_id = await get_user_id(uid) or ""
-        return await deeds.done(task_id, user_id=user_id, tg_id=uid, source="bot", chat_id=chat_id,
-                                tz_offset=await _get_user_tz(uid), spend=spend)
+        res = await deeds.done(task_id, user_id=user_id, tg_id=uid, source="bot", chat_id=chat_id,
+                               tz_offset=await _get_user_tz(uid), spend=spend)
+        if res.streak:                                # the first one of the day
+            faces.show_soon(_bot, chat_id or uid, "nexus", "first")
+        return res
     except Exception as e:  # noqa: BLE001
         logger.error("mark_done: %s", type(e).__name__)
         return deeds.Done(deeds.FAILED)

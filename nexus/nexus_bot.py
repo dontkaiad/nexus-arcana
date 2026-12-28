@@ -268,17 +268,10 @@ async def cmd_tasks(msg: Message, user_id: str = "") -> None:
         if len(other_items) > 10:
             lines.append(f"  <i>...и ещё {len(other_items) - 10}</i>")
 
-    # СДВГ-совет
-    _TIPS = [
-        "💡 Начни с одной задачи — не пытайся охватить всё сразу.",
-        "🦋 Если задач много — выбери 3 главных, остальные подождут.",
-        "⚡ Правило 2 минут: если можно сделать за 2 минуты — делай сейчас.",
-        "🎯 Застрял? Разбей задачу на шаги поменьше.",
-        "🌀 Переключение между задачами тратит энергию — заверши одну, потом следующую.",
-        "✨ Не жди мотивации — начни делать, мотивация подтянется.",
-        "🔥 Идеально не бывает. Сделано лучше чем идеально.",
-    ]
-    lines.append(f"\n{random.choice(_TIPS)}")
+    from core import advice, faces
+    if _all_top:
+        now_hour = datetime.now(timezone(timedelta(hours=tz_offset))).hour
+        lines.append("\n💡 " + advice.for_day(hour=now_hour, overdue=len(overdue_items), count=len(_all_top), first=_all_top[0]["title"]))
 
     text = "\n".join(lines)
     if len(text) <= 4000:
@@ -293,6 +286,7 @@ async def cmd_tasks(msg: Message, user_id: str = "") -> None:
             chunk += line + "\n"
         if chunk.strip():
             await msg.answer(chunk)
+    await faces.show(msg.bot, msg.chat.id, "nexus", "tip" if _all_top else "free")
 
 
 @dp.message(Command("today"))
@@ -344,7 +338,6 @@ async def cmd_budget(msg: Message, user_id: str = "") -> None:
 @dp.message(Command("finance"))
 async def cmd_finance(msg: Message, user_id: str = "") -> None:
     """Финансы: свободных/день + лимиты на грани + по категориям."""
-    import random
     from nexus.handlers.finance import _calc_free_remaining, _get_limits, _cat_link
     from core.repos.pg_finance_repo import PgNexusBudgetRepo
 
@@ -355,15 +348,6 @@ async def cmd_finance(msg: Message, user_id: str = "") -> None:
         return
 
     tz_offset = await _get_user_tz(msg.from_user.id)
-
-    _FINANCE_ADHD_TIPS = [
-        "💡 Записал — значит контролируешь. Мозг с СДВГ не считает в фоне.",
-        "🧠 Не ругай себя за траты — анализируй и корректируй.",
-        "⚡ Лайфхак: записывай расход сразу, потом забудешь.",
-        "🎯 Маленькие траты незаметны по одной, но складываются в тысячи.",
-        "🌀 Импульсивная покупка? Подожди 24 часа — часто отпускает.",
-        "✨ Каждая записанная трата — шаг к финансовой осознанности.",
-    ]
 
     _RU_MONTHS_CMD = {1: "Январь", 2: "Февраль", 3: "Март", 4: "Апрель",
                       5: "Май", 6: "Июнь", 7: "Июль", 8: "Август",
@@ -459,10 +443,11 @@ async def cmd_finance(msg: Message, user_id: str = "") -> None:
             else:
                 lines.append(f"  {category_label(cat)}: {amt:,.0f}₽")
 
-    # СДВГ-совет
-    lines.append(f"\n{random.choice(_FINANCE_ADHD_TIPS)}")
+    from core import advice, faces
+    lines.append(f"\n💡 {advice.for_money()}")
 
     await msg.answer("\n".join(lines), parse_mode="HTML")
+    await faces.show(msg.bot, msg.chat.id, "nexus", "tip")
 
 
 @dp.message(Command("finance_stats"))

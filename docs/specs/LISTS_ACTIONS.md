@@ -41,3 +41,10 @@ The starting point of «one list engine». It describes the code as it is; the t
 
 Needs the owner's word before steps 2 to 4: whether Arcana gets the card with «Вернуть» and stops asking for the
 expiry date, as Nexus did (#693), or keeps its own answers.
+
+## Practice items behind the door (ADR-0083)
+
+Adding a purchase or a stock item of the practice is one action, `arcana/deeds/supplies.add`, through
+`core/arcana_gate/supplies`: the bot's two handlers and the App. Owner required, the same open item is not added twice,
+`practice_writes` keeps the row, «↩️ Вернуть» under the bot's reply archives it (7 days). The bot's handlers are still
+not reached by a plain message: Arcana's router has no list types. MCP keeps its own journal (`arcana_inventory_add`).
