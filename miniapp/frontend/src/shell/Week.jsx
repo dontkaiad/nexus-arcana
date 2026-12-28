@@ -3,7 +3,7 @@
 // a press on the empty place of a day writes a new one there.
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { Check, From } from './Plan.jsx'
+import { Check, From, Hot, press } from './Plan.jsx'
 import { parseLine, plain } from './logic.js'
 import { byHour, clock, dropAt, place, tone, weekBody } from './dayGrid.js'
 import { ticksOf, weekCards } from './moduleSteps.js'
@@ -214,10 +214,10 @@ export function Week({ night, wide, titleSlot, onToggle, onOpen, aside = [] }) {
   const thing = ({ drag, begin, dragged }, day, ticks) => (x) => {
     const stays = x.done || x.source === 'module' || (night ? !!x.repeat : !!x.ahead) || !!x.fixed || (day && x.date && x.date !== day && !night)
     return (
-      <div key={x.id} className={`wk-item${x.done ? ' done' : ''}${drag?.item?.id === x.id && (drag.from ?? null) === day ? ' lifted' : ''}${stays ? ' stays' : ''}`}
+      <div key={x.id} className={`wk-item${press(x)}${x.done ? ' done' : ''}${drag?.item?.id === x.id && (drag.from ?? null) === day ? ' lifted' : ''}${stays ? ' stays' : ''}`}
         style={{ '--cat': tone(x.section) }} title={`${x.title}\n${plain(x.section)}`} onPointerDown={(e) => !stays && begin(e, x, day)}>
         {(x.source === 'module' ? x.open : ticks) && <Check done={x.done} disabled={x.done && !!x.repeat} label={x.title} onClick={() => !dragged() && tick(x)} />}
-        <button type="button" className="grow" onClick={() => !dragged() && open(x)}><span className="wk-text">{(x.time || x.stands) && <time>{x.time || x.stands}</time>}<b>{x.title}</b></span><From card={x} /></button>
+        <button type="button" className="grow" onClick={() => !dragged() && open(x)}><span className="wk-text">{(x.time || x.stands) && <time>{x.time || x.stands}</time>}<b><Hot card={x} />{x.title}</b></span><From card={x} /></button>
       </div>
     )
   }

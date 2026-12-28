@@ -2,7 +2,7 @@
 // another day and hour, its lower edge makes it longer; over the hours stands what has a day and no hour.
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { Check, From } from './Plan.jsx'
+import { Check, From, Hot, press } from './Plan.jsx'
 import { Draft, topOf, useDayDrag } from './DayGrid.jsx'
 import { plain } from './logic.js'
 import { hours, lay, nowOn, said, span, tone } from './dayGrid.js'
@@ -80,10 +80,10 @@ export function WeekGrid({ data, night, onDrop, onAdd, onTick, onOpen, children 
             <div key={d.date} data-day={d.date} role="group" aria-label={`${d.name}, ${d.day}`} className={`wg-head${today ? ' today' : ''}${drag?.free && drag.day === d.date ? ' aimed' : ''}`}>
               <h3>{d.name}<b>{d.day.split(' ')[0]}</b></h3>
               {free[i].slice(0, all ? undefined : FREE).map((x) => (
-                <div key={x.id} className={`wk-item${x.done ? ' done' : ''}${drag?.item?.id === x.id ? ' lifted' : ''}${stays(x, d.date) ? ' stays' : ''}`} style={look(x)} title={`${x.title}\n${plain(x.section)}`}
+                <div key={x.id} className={`wk-item${press(x)}${x.done ? ' done' : ''}${drag?.item?.id === x.id ? ' lifted' : ''}${stays(x, d.date) ? ' stays' : ''}`} style={look(x)} title={`${x.title}\n${plain(x.section)}`}
                   onPointerDown={(e) => !stays(x, d.date) && begin(e, 'in', x)}>
                   {today && <Check done={x.done} disabled={x.done && !!x.repeat} label={x.title} onClick={() => !dragged() && onTick(x)} />}
-                  <button type="button" className="grow" onClick={() => open(x)}><span className="wk-text"><b>{x.title}</b></span></button>
+                  <button type="button" className="grow" onClick={() => open(x)}><span className="wk-text"><b><Hot card={x} />{x.title}</b></span></button>
                 </div>
               ))}
               {free[i].length > FREE && !all && <button type="button" className="chip more" onClick={() => setAll(true)}>Ещё {free[i].length - FREE}</button>}
@@ -99,10 +99,10 @@ export function WeekGrid({ data, night, onDrop, onAdd, onTick, onOpen, children 
           const today = d.date === data.today
           const high = Math.max(x.dur ? LOW : NAMED, y(end) - y(shown)) - 2
           return (
-            <div key={x.id} data-on={d.date} className={`wg-block${x.done ? ' done' : ''}${moving?.item.id === x.id ? ' held' : ''}${stays(x, d.date) ? ' stays' : ''}`}
+            <div key={x.id} data-on={d.date} className={`wg-block${press(x)}${x.done ? ' done' : ''}${moving?.item.id === x.id ? ' held' : ''}${stays(x, d.date) ? ' stays' : ''}`}
               title={`${said(start)}${x.dur ? `–${said(end)}` : ''} ${x.title}\n${x.from || plain(x.section)}`} style={{ ...look(x), ...wide(i, lane, lanes), top: y(shown) + 1, height: high, '--lines': Math.max(1, Math.floor((high - 5 - (high < TIMED ? 0 : 15)) / 16)) }}
               onPointerDown={(e) => !stays(x, d.date) && begin(e, 'move', x)}>
-              <button type="button" className="grow" onClick={() => open(x)}>{high >= TIMED && <time>{said(start)}{x.dur && lanes === 1 ? `–${said(end)}` : ''}</time>}<b>{x.title}<From card={x} /></b></button>
+              <button type="button" className="grow" onClick={() => open(x)}>{high >= TIMED && <time>{said(start)}{x.dur && lanes === 1 ? `–${said(end)}` : ''}</time>}<b><Hot card={x} />{x.title}<From card={x} /></b></button>
               {(x.source === 'module' ? x.open : today) && lanes === 1 && <Check done={x.done} disabled={x.done && !!x.repeat} label={x.title} onClick={() => !dragged() && onTick(x)} />}
               {!x.done && !x.repeat && !x.fixed && x.source !== 'module' && <i className="edge" aria-hidden="true" onPointerDown={(e) => { e.stopPropagation(); begin(e, 'length', x) }} />}
             </div>

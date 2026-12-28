@@ -130,7 +130,7 @@ def _task_item(task, today: date, tz: int, subtasks: List[dict], done: bool) -> 
 
 def _by_weight(items: List[dict]) -> List[dict]:
     """Things without a date: the urgent first."""
-    order = {"urgent": 0, "Срочно": 0, "important": 1, "Важно": 1}
+    order = {"🔴": 0, "Срочно": 0, "🟡": 1, "Важно": 1}      # a task carries the sign, a work the word
     return sorted(items, key=lambda x: (order.get(x["prio"], 2), x["title"]))
 
 

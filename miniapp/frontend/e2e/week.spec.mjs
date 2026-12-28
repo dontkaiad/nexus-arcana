@@ -151,3 +151,24 @@ test('in Arcana the small hours belong to the night before', async ({ page }) =>
   await expect.poll(() => api.calls.filter((c) => c.path === '/api/arcana/works').map((c) => c.body)).toMatchObject([{ title: 'свеча', date: '2026-12-27', deadline_time: '02:00' }])
   expect(api.errors).toEqual([])
 })
+
+test('the urgent is marked, «потом» is paler: the colour is the category', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-12-23T18:00:00+03:00'))
+  const data = makeData()
+  data.nexus.streak.today = true
+  const like = data.nexus.plan[0]
+  data.nexus.plan = [['1', 'Срочное', '🔴'], ['2', 'Обычное', '🟡'], ['3', 'Неспешное', '⚪']].map(([id, title, prio], i) => ({ ...like, id, title, prio, time: `1${i * 2}:00`, section: 'Дом' }))
+  await mockApi(page, data)
+  await page.goto('/nexus')
+  const seen = async (box) => {
+    await expect(box.filter({ hasText: 'Срочное' }).getByRole('img', { name: 'Срочно' })).toBeVisible()
+    for (const other of ['Обычное', 'Неспешное']) await expect(box.filter({ hasText: other }).getByRole('img')).toHaveCount(0)
+    const shade = (title) => box.filter({ hasText: title }).evaluate((n) => getComputedStyle(n).backgroundColor)
+    expect(await shade('Срочное')).toBe(await shade('Обычное'))
+    expect(await shade('Неспешное')).not.toBe(await shade('Обычное'))
+  }
+  await seen(page.locator('.plan .block'))
+  if (phone()) await page.locator('.app-nav').getByText('Мозг').click()
+  await page.locator(phone() ? '.tile' : '.rail button', { hasText: 'Все дела' }).click()
+  await seen(page.locator('[data-day="2026-12-23"] .wk-item, .wg-block'))
+})
