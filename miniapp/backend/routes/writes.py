@@ -923,7 +923,7 @@ async def upload_session_photo(
 ) -> dict[str, Any]:
     user_id = (await get_user_id(tg_id)) or ""
     await require_own("session", session_id, user_id)
-    t = await _sessions_pg_repo.find_by_id(session_id)
+    t = await _sessions_pg_repo.find_by_id(session_id, user_id)
     if not t:
         raise HTTPException(status_code=404, detail="session not found")
 
@@ -938,7 +938,7 @@ async def upload_session_photo(
         raise HTTPException(status_code=501, detail="cloudinary not configured")
 
     try:
-        await _sessions_pg_repo.set_photo_url(session_id, url)
+        await _sessions_pg_repo.set_photo_url(session_id, url, user_id)
     except Exception as e:
         logger.warning("Failed to set photo_url on session %s: %s", session_id, e)
 
@@ -965,7 +965,7 @@ async def upload_session_photo_by_slug(
     if not matching:
         # Fallback: treat slug as direct PG session id
         if await owns("session", slug, user_id):
-            t = await _sessions_pg_repo.find_by_id(slug)
+            t = await _sessions_pg_repo.find_by_id(slug, user_id)
         else:
             t = None
         if t:
@@ -980,7 +980,7 @@ async def upload_session_photo_by_slug(
     updated = 0
     for t in matching:
         try:
-            await _sessions_pg_repo.set_photo_url(t.id, url)
+            await _sessions_pg_repo.set_photo_url(t.id, url, user_id)
             updated += 1
         except Exception as e:
             logger.warning("Failed to set photo_url on session %s: %s", t.id, e)
@@ -999,7 +999,7 @@ async def summarize_session(
     import re
     from core.claude_client import ask_claude
 
-    t = await _sessions_pg_repo.find_by_id(session_id)
+    t = await _sessions_pg_repo.find_by_id(session_id, user_id)
     if not t:
         raise HTTPException(status_code=404, detail="session not found")
 
@@ -1034,7 +1034,7 @@ async def summarize_session(
         raise HTTPException(status_code=500, detail="empty summary")
 
     try:
-        await _sessions_pg_repo.update_summary(session_id, summary)
+        await _sessions_pg_repo.update_summary(session_id, summary, user_id)
     except Exception as e:
         logger.warning("Failed to save summary to PG session %s: %s", session_id, e)
 
@@ -1061,12 +1061,12 @@ async def session_verify(
     if body.status not in _SESSION_STATUSES:
         raise HTTPException(status_code=400, detail=f"status must be one of {sorted(_SESSION_STATUSES)}")
 
-    t = await _sessions_pg_repo.find_by_id(session_id)
+    t = await _sessions_pg_repo.find_by_id(session_id, user_id)
     if not t:
         raise HTTPException(status_code=404, detail="session not found")
 
     outcome_code = _SESSION_STATUS_TO_OUTCOME.get(body.status, "unverified")
-    ok = await _sessions_pg_repo.set_outcome(session_id, outcome_code)
+    ok = await _sessions_pg_repo.set_outcome(session_id, outcome_code, user_id)
     if not ok:
         raise HTTPException(status_code=500, detail="failed to update Сбылось")
 

@@ -59,7 +59,7 @@ class LinkEnv(Env):
     def __enter__(self):
         super().__enter__()
 
-        async def _set(entity, rid, wid):
+        async def _set(entity, rid, wid, user_id=""):
             self.linked.append((entity, rid, wid))
             return True
 

@@ -694,7 +694,7 @@ async def _apply_session(
                 applied["Клиент не найден"] = client_name
 
     if fields:
-        await PgSessionsRepo().set_props(page_id, **fields)
+        await PgSessionsRepo().set_props(page_id, user_id, **fields)
     return applied
 
 

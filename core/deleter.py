@@ -159,7 +159,7 @@ async def _archive_one(domain: str, rec_id: str, user_id: str = "", left: Option
         return bool(await PgNotesRepo().archive(rec_id))
     if domain == "sessions":
         from arcana.repos.pg_sessions_repo import PgSessionsRepo
-        return bool(await PgSessionsRepo().archive(rec_id))
+        return bool(await PgSessionsRepo().archive(rec_id, user_id))
     if domain == "rituals":
         from arcana.repos.pg_rituals_repo import PgRitualsRepo
         return bool(await PgRitualsRepo().archive(rec_id))  # SOFT, not delete()

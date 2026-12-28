@@ -1056,7 +1056,7 @@ def test_session_verify_updates_select(client):
                AsyncMock(return_value=FAKE_USER_ID)):
         r = client.post("/api/arcana/sessions/s-1/verify", json={"status": "✅ Да"})
     assert r.status_code == 200
-    mock_repo.set_outcome.assert_awaited_once_with("s-1", "yes")
+    mock_repo.set_outcome.assert_awaited_once_with("s-1", "yes", "user-notion-id-42")
 
 
 def test_session_verify_rejects_unknown_status(client):
@@ -1185,7 +1185,7 @@ def test_session_photo_upload_writes_url(client):
     assert r.status_code == 200
     assert r.json() == {"ok": True, "url": fake_url}
     cu.assert_awaited_once()
-    mock_repo.set_photo_url.assert_awaited_once_with("sess-1", fake_url)
+    mock_repo.set_photo_url.assert_awaited_once_with("sess-1", fake_url, "user-notion-id-42")
 
 
 def test_session_photo_upload_rejects_non_image(client):

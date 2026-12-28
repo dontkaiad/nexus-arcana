@@ -57,7 +57,7 @@ async def test_edit_reindexes_with_ru_cards_and_clears_theme(monkeypatch):
     assert "Мечей" in cards_arg and "Влюблённые" in cards_arg
     assert args[3] == "<p>новая трактовка</p>"  # новый interpretation
     # тема инвалидирована
-    clear_theme.assert_awaited_once_with("Олег", "c1")
+    clear_theme.assert_awaited_once_with("Олег", "c1", "u1")
 
 
 @pytest.mark.asyncio
@@ -110,7 +110,7 @@ async def test_delete_removes_vector_and_clears_theme(monkeypatch):
     await S.cb_triplet_remove_yes(call)
 
     del_mock.assert_called_once_with("42")        # вектор убран по id
-    clear_theme.assert_awaited_once_with("Олег", "c1")
+    clear_theme.assert_awaited_once_with("Олег", "c1", "u1")
     call.message.edit_text.assert_awaited()       # дошли до «удалён»
 
 
