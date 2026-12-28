@@ -108,7 +108,7 @@
  },
  {
   "name": "add_to_list",
-  "description": "buy — сказано купить; have — уже есть.",
+  "description": "buy — сказано купить; have — уже есть. group и price (цена покупки, не трата) — из её слов.",
   "strict": true,
   "input_schema": {
    "type": "object",
@@ -133,6 +133,12 @@
         "type": "string"
        },
        "quantity": {
+        "type": "number"
+       },
+       "group": {
+        "type": "string"
+       },
+       "price": {
         "type": "number"
        }
       }
@@ -163,6 +169,30 @@
    "required": [
     "about",
     "fact"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "ask",
+  "description": "Один вопрос, 2–4 варианта.",
+  "strict": true,
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "question": {
+     "type": "string"
+    },
+    "options": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    }
+   },
+   "required": [
+    "question",
+    "options"
    ],
    "additionalProperties": false
   }

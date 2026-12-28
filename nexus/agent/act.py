@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
@@ -20,6 +21,7 @@ from core.lists_parser import parse_buy_text
 from core.memory_map import scope
 from core.option_helper import strip_emoji
 from core.repos import pg_nexus_lists_mcp_repo as lists_repo
+from nexus.agent.money import shown, sums
 from nexus.repos import agent_repo
 from nexus.note_tags import pick_tags
 from nexus.repos.pg_notes_repo import PgNotesRepo
@@ -192,13 +194,35 @@ async def new_categories(ctx: Ctx, actions: list) -> None:
         logger.warning("agent categories failed (%s)", type(e).__name__)
 
 
+def _named_price(said: str, price: Any) -> Optional[float]:
+    """A price counts only when that sum stands in her words: the model cannot make one up."""
+    return next((v for v in sums(said) if price and abs(v - float(price)) < 0.005), None)
+
+
+def _named_group(said: str, group: Any) -> str:
+    """A group counts only when she named it; an ending may differ («в косметичку» — «косметичка»)."""
+    group = _title(group)
+    words = re.findall(r"\w+", group.casefold())
+    low = said.casefold()
+    return group if words and all(w[:max(3, len(w) - 2)] in low for w in words) else ""
+
+
 async def add_to_list(ctx: Ctx, args: Dict[str, Any]) -> str:
     have = args.get("list") == "have"
-    items = []
+    items, extras = [], {}
+    said = f"{ctx.text}\n{ctx.heard}"
     for raw in args.get("items") or []:
         item: Dict[str, Any] = {"name": _title(raw.get("name"))}
         if raw.get("quantity"):
             item["quantity"] = raw["quantity"]
+        if not have:
+            group, price = _named_group(said, raw.get("group")), _named_price(said, raw.get("price"))
+            if group:
+                item["group"] = group
+            if price:
+                item["price_plan"] = price
+            if group or price:
+                extras[item["name"].casefold()] = (group, price)
         category = await _history(ctx.user_id, item["name"]) or ("" if have else ctx.categories.get(item["name"].casefold(), ""))
         if category:
             item["category"] = category
@@ -218,9 +242,19 @@ async def add_to_list(ctx: Ctx, args: Dict[str, Any]) -> str:
             added += res["_names"]
         skipped += res["skipped_existing"]
     already = "уже есть: " + ", ".join(skipped) if skipped else ""
+    if any(name.casefold() in extras for name in skipped):
+        already += " (группу и цену не менял)"
     parts = []
     if added:
-        parts.append(record_card(", ".join(added), "в инвентарь" if have else "в покупки", already))
+        of = [extras.get(name.casefold(), ("", None)) for name in added]
+        groups = {group for group, _ in of}
+        one = next(iter(groups)) if len(groups) == 1 else ""          # one group for all is said once
+        names = []
+        for name, (group, price) in zip(added, of):
+            tail = ", ".join(filter(None, [f"{shown(price)}₽" if price else "", "" if one else group]))
+            names.append(f"{name} ({tail})" if tail else name)
+        where = "в инвентарь" if have else "в покупки" + (f", группа «{one}»" if one else "")
+        parts.append(record_card(", ".join(names), where, already))
     elif skipped:
         parts.append(record_card(", ".join(skipped), "уже есть"))
     if lost:

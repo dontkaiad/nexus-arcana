@@ -108,7 +108,7 @@
  },
  {
   "name": "add_to_list",
-  "description": "buy — сказано купить; have — уже есть.",
+  "description": "buy — сказано купить; have — уже есть. group и price (цена покупки, не трата) — из её слов.",
   "strict": true,
   "input_schema": {
    "type": "object",
@@ -133,6 +133,12 @@
         "type": "string"
        },
        "quantity": {
+        "type": "number"
+       },
+       "group": {
+        "type": "string"
+       },
+       "price": {
         "type": "number"
        }
       }

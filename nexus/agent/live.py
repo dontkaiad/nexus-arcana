@@ -18,7 +18,7 @@ from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
 from core.record_card import say_in_place
 from core import faces, llm_budget, llm_fallback, manner
-from core.classifier import about_plan, asks_budget, about_ledger, about_memory, only_records, plain_money, old_intent, reads_task_by_code
+from core.classifier import about_plan, asks_budget, about_ledger, about_memory, buys_with_price, only_records, plain_money, old_intent, reads_task_by_code
 from core.date_extract import parse_when
 from core.layout import maybe_convert
 from core.link_preview import find_urls
@@ -76,6 +76,8 @@ def old_by_code(text: str) -> bool:
         return False                      # a limit, a one-off spending or the budget screen
     if "debts" in kinds() and about_ledger(text) and not _NOT_MONEY_ACT.search(text):
         return False                      # a debt, a goal or the cushion (nexus/agent/ledger)
+    if "lists" in kinds() and buys_with_price(text) and not _NOT_MONEY_ACT.search(text):
+        return False                      # a price of a thing to buy: `add_to_list` keeps it, nothing is spent
     if _AGENT_ONLY.search(text or ""):
         return True
     intent = old_intent(text)
