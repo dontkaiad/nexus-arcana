@@ -324,6 +324,12 @@ async def route_message(
         # Начальная реакция «вижу сообщение»
         await react(message, "👀")
 
+        # ── «это надо в гримуар»: место для слов, а не сами слова ──────
+        from arcana.handlers.intent_resolve import handle_to_grimoire
+        if await handle_to_grimoire(message, _text or message.text or "", user_id):
+            await react(message, reaction_for("grimoire_add"))
+            return
+
         # ── Reply на сообщение бота = дополнение записи ──────────────────
         if (
             message.reply_to_message
@@ -523,7 +529,7 @@ async def route_message(
         )
 
         from arcana.handlers.intent_resolve import (
-            looks_like_practice, send_nexus_redirect,
+            grimoire_button, looks_like_practice, remember_asked, send_nexus_redirect,
         )
 
         # Место практики (кладбище/перекрёсток/водоём/церковь/лес — закрытая
@@ -631,7 +637,8 @@ async def route_message(
                 [
                     InlineKeyboardButton(text="👤 Клиент", callback_data=f"aunk_client_{uid}"),
                     InlineKeyboardButton(text="🃏 Расклад", callback_data=f"aunk_tarot_{uid}"),
-                ]
+                ],
+                [grimoire_button(remember_asked(uid, text, user_id))],
             ])
             await message.answer(
                 f"🤔 Не поняла «<b>{short}</b>»\nЧто сделать?",

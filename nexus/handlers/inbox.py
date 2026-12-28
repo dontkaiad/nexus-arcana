@@ -37,11 +37,11 @@ def _question_open(uid: int, words: str) -> bool:
         if not (budget.get("plan") and finance._is_other_domain_command(words)):
             return True
     windfall = pending_kv.get(uid, finance._PK_WINDFALL, ttl=1800)
-    if (windfall and windfall.get("mode") == "split") or pending_kv.get(uid, finance._PK_LIMIT, ttl=600):
+    if (windfall and windfall.get("mode") == "split"):
         return True
     # only the states that take typed words (G3, G4): the ones that wait for a button leave a message to the classifier
     action = (pending_get(uid) or {}).get("action")
-    if action in ("checklist_items", "subtask_items", "inv_expiry", "receipt_clarify"):
+    if action in ("checklist_items", "subtask_items", "receipt_clarify"):
         return True
     if action in ("list_checkout", "list_checkout_split") and re.search(r"\d", words or "0"):
         return True

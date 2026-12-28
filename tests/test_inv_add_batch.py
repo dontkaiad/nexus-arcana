@@ -350,14 +350,13 @@ async def test_handle_list_inv_add_batch_does_not_ask_expiry():
     p_set.assert_not_called()
     assert msg.answer.call_count == 1
     sent = msg.answer.call_args.args[0]
-    assert "5 позиций" in sent
     assert "меновазин" in sent and "× 2" in sent
     assert "ромашка" in sent
 
 
 @pytest.mark.asyncio
-async def test_handle_list_inv_add_single_asks_expiry():
-    """Одиночный ввод сохраняет поведение: добавляет + спрашивает срок."""
+async def test_handle_list_inv_add_single_is_one_message_without_a_question():
+    """#693: записал и всё — про срок годности вдогонку не спрашивает."""
     parsed = {"items": [{"name": "парацетамол", "quantity": 1, "category": "🏥 Здоровье"}]}
     created = [{"id": "page-1", "name": "парацетамол", "type": "📦 Инвентарь", "category": "🏥 Здоровье"}]
 
@@ -369,16 +368,13 @@ async def test_handle_list_inv_add_single_asks_expiry():
          patch.object(lists_mod._repo, "add", AsyncMock(return_value=created)), \
          patch.object(lists_mod, "react", AsyncMock()), \
          patch.object(lists_mod, "pending_set") as p_set:
-        await lists_mod.handle_list_inv_add(
-            msg, {"text": msg.text}, user_id="user-page-id",
-        )
+        await lists_mod.handle_list_inv_add(msg, {"text": msg.text}, user_id="user-page-id")
 
-    p_set.assert_called_once()
-    pending_args = p_set.call_args.args
-    assert pending_args[1]["action"] == "inv_expiry"
-    assert pending_args[1]["item_name"] == "парацетамол"
-    assert msg.answer.call_count == 2
-    assert "Срок годности" in msg.answer.call_args_list[1].args[0]
+    p_set.assert_not_called()
+    msg.answer.assert_awaited_once()
+    assert msg.answer.await_args.args[0] == "<b>парацетамол</b>\nв инвентарь · Здоровье"
+    buttons = msg.answer.await_args.kwargs["reply_markup"].inline_keyboard
+    assert [b.callback_data for row in buttons for b in row] == ["lu:page-1"]
 
 
 @pytest.mark.asyncio
@@ -401,7 +397,7 @@ async def test_handle_list_inv_add_empty_parse_responds_gracefully():
 
     p_add.assert_not_called()
     assert msg.answer.call_count == 1
-    assert "Не смог разобрать" in msg.answer.call_args.args[0]
+    assert "Не разобрал" in msg.answer.call_args.args[0]
 
 
 @pytest.mark.asyncio
@@ -440,7 +436,7 @@ async def test_handle_list_inv_add_uses_fallback_when_haiku_returns_empty():
     assert "зубные нити" in names
     assert all(it["category"] == "🏥 Здоровье" for it in sent_items)
     p_set.assert_not_called()
-    assert "3 позиций" in msg.answer.call_args.args[0]
+    assert "сироп солодки" in msg.answer.call_args.args[0]
 
 
 @pytest.mark.asyncio
@@ -467,7 +463,7 @@ async def test_handle_inv_add_single_with_expiry_does_not_ask():
     # срок не переспрашиваем
     p_set.assert_not_called()
     assert msg.answer.call_count == 1
-    assert "до 2027-03-31" in msg.answer.call_args.args[0]
+    assert "до 31 марта 2027" in msg.answer.call_args.args[0]
 
 
 @pytest.mark.asyncio
@@ -489,5 +485,6 @@ async def test_handle_list_inv_add_uses_fallback_when_haiku_raises():
             msg, {"text": text}, user_id="user-page-id",
         )
 
-    # 1 элемент → должен спросить срок годности
-    p_set.assert_called_once()
+    p_set.assert_not_called()
+    msg.answer.assert_awaited_once()
+    assert msg.answer.await_args.args[0] == "<b>парацетамол</b>\nв инвентарь · Здоровье"

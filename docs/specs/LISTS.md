@@ -16,6 +16,15 @@ inventory. The domain is split by bot into two PostgreSQL tables —
 can be linked to a parent ✅ Задача (`task_id`) or 🔮 Работа (`works_id`),
 and a purchase can post an expense to 💰 Финансы.
 
+## What Nexus answers (#693)
+
+One action, one message. A written purchase, checklist, subtask list or inventory item is a record card
+(`core/record_card.py`): the names in bold, under them only what is set. Nexus asks nothing after it: no expiry
+question, no «remind me to buy again», no «add to inventory?», no «close the task?». «↩️ Вернуть» archives what
+was written, for its owner only. The question about the price of a checked-out purchase takes the place of the
+list, and the record takes the place of the question. Budget remarks and crossed-off purchases are lines under
+the same card.
+
 ## Schema
 
 Two tables. Migration:

@@ -49,7 +49,70 @@ def _slug(text: str) -> str:
     ).hexdigest()[:12]
 
 
-def _disambig_kb(slug: str) -> InlineKeyboardMarkup:
+# ── «это надо в гримуар» ─────────────────────────────────────────────────────
+# Любой вопрос «куда это?» помнит слова, о которых спросили: ответ называет только место, а записать надо сами слова.
+_ASKED_ABOUT = "asked_about"
+_TO_GRIMOIRE = _re.compile(
+    r"^\s*(нет[,.\s]+)?((это|его|её|ее|надо|нужно|запиши|записать|сохрани|сохранить|добавь|добавить|положи|занеси|давай|просто|лучше)\s+)*"
+    r"(в|во)\s+гримуар[\s.!)]*$", _re.IGNORECASE)
+
+
+def remember_asked(uid: int, text: str, user_id: str) -> str:
+    """Слова, о которых сейчас спросим. → код для кнопки «В гримуар»."""
+    slug = _slug(text)
+    kept = {"text": text, "user_id": user_id or ""}
+    pending_kv.save(uid, _ASKED_ABOUT, kept, ttl=_REDIRECT_TTL)
+    pending_kv.save(uid, f"{_ASKED_ABOUT}:{slug}", kept, ttl=_REDIRECT_TTL)
+    return slug
+
+
+def grimoire_button(slug: str) -> InlineKeyboardButton:
+    return InlineKeyboardButton(text="📖 В гримуар", callback_data=f"to_grimoire:{slug}")
+
+
+async def handle_to_grimoire(message: Message, text: str, user_id: str) -> bool:
+    """«это надо в гримуар»: ответ на своё сообщение → его слова, иначе слова, о которых бот только что спросил."""
+    if not _TO_GRIMOIRE.match(text or ""):
+        return False
+    uid = message.from_user.id
+    replied = message.reply_to_message
+    own = replied.text or replied.caption if replied and replied.from_user and not replied.from_user.is_bot else ""
+    kept = pending_kv.get(uid, _ASKED_ABOUT, ttl=_REDIRECT_TTL) or {}
+    words = own or kept.get("text") or ""
+    if not words:
+        await message.answer("Что записать в гримуар? Ответь «в гримуар» на своё сообщение с текстом.")
+        return True
+    if words == kept.get("text"):
+        await _forget_question(uid)
+    from arcana.handlers.grimoire import handle_grimoire_add
+    await handle_grimoire_add(message, words, user_id)
+    return True
+
+
+async def _forget_question(uid: int) -> None:
+    """Вопрос закрыт: его кнопки больше ничего не записывают."""
+    from arcana.pending_tarot import delete_pending, get_pending
+    pending = await get_pending(uid) or {}
+    if pending.get("type") in ("intent_resolve_pending", "practice_or_nexus_pending"):
+        await delete_pending(uid)
+    pending_kv.delete(uid, _ASKED_ABOUT)
+
+
+@router.callback_query(F.data.startswith("to_grimoire:"))
+async def cb_to_grimoire(call: CallbackQuery) -> None:
+    await call.answer()
+    # pop before the write: a second press must not make a second record
+    kept = pending_kv.pop(call.from_user.id, f"{_ASKED_ABOUT}:{call.data.split(':', 1)[1]}", ttl=_REDIRECT_TTL)
+    if not kept:
+        await call.message.answer("⏰ Эта кнопка уже сработала или устарела. Напиши ещё раз.")
+        return
+    await _forget_question(call.from_user.id)
+    await _drop_keyboard(call)
+    from arcana.handlers.grimoire import handle_grimoire_add
+    await handle_grimoire_add(message_as_actor(call), kept["text"], kept.get("user_id") or "")
+
+
+def _disambig_kb(slug: str, grimoire: str) -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=[[
         InlineKeyboardButton(
             text="📅 Запланировать (Работа)",
@@ -59,7 +122,7 @@ def _disambig_kb(slug: str) -> InlineKeyboardMarkup:
             text="✅ Уже провела (Ритуал)",
             callback_data=f"intent_done:{slug}",
         ),
-    ]])
+    ], [grimoire_button(grimoire)]])
 
 
 async def ask_ritual_disambiguation(
@@ -76,7 +139,7 @@ async def ask_ritual_disambiguation(
     })
     await message.answer(
         "🤔 Это надо запланировать или уже сделала?",
-        reply_markup=_disambig_kb(slug),
+        reply_markup=_disambig_kb(slug, remember_asked(message.from_user.id, text, user_id)),
     )
 
 
@@ -163,7 +226,7 @@ def looks_like_practice(text: str) -> bool:
     return bool(_PRACTICE_KEYWORDS.search(text or "")) or mentions_ritual_place(text)
 
 
-def _practice_kb(slug: str) -> InlineKeyboardMarkup:
+def _practice_kb(slug: str, grimoire: str) -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=[[
         InlineKeyboardButton(
             text="✨ Практика (Аркана)",
@@ -173,7 +236,7 @@ def _practice_kb(slug: str) -> InlineKeyboardMarkup:
             text="☀️ Общая (в Nexus)",
             callback_data=f"intent_nexus:{slug}",
         ),
-    ]])
+    ], [grimoire_button(grimoire)]])
 
 
 async def ask_practice_or_nexus(
@@ -190,7 +253,7 @@ async def ask_practice_or_nexus(
     })
     await message.answer(
         "❓ Это про практику или общая задача?",
-        reply_markup=_practice_kb(slug),
+        reply_markup=_practice_kb(slug, remember_asked(message.from_user.id, text, user_id)),
     )
 
 
@@ -209,7 +272,7 @@ async def send_nexus_redirect(message: Message, original_text: str, user_id: str
         reply_markup=InlineKeyboardMarkup(inline_keyboard=[[
             InlineKeyboardButton(text="✨ Это практика", callback_data=f"redir_practice:{slug}"),
             InlineKeyboardButton(text="☀️ В Nexus", callback_data=f"redir_nexus:{slug}"),
-        ]]),
+        ], [grimoire_button(remember_asked(message.from_user.id, original_text, user_id))]]),
     )
     await react(message, "😈")
 

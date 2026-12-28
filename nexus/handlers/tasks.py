@@ -800,7 +800,6 @@ from nexus.handlers.tasks_done import (  # noqa: E402,F401
     _task_score,
     create_task_from_text,
     drop_task,
-    find_task_matches_for_finance,
     handle_task_cancel,
     handle_task_done,
     handle_task_question,

@@ -183,14 +183,15 @@ async def add_to_list(ctx: Ctx, args: Dict[str, Any]) -> str:
             await _wrote(ctx, "list", res["undo_id"], ", ".join(res["_names"]))
             added += res["_names"]
         skipped += res["skipped_existing"]
+    already = "уже есть: " + ", ".join(skipped) if skipped else ""
     parts = []
     if added:
-        parts.append(("🌚 В инвентаре: " if have else "🫡 Купить: ") + escape(", ".join(added)))
-    if skipped:
-        parts.append("уже есть: " + escape(", ".join(skipped)))
+        parts.append(record_card(", ".join(added), "в инвентарь" if have else "в покупки", already))
+    elif skipped:
+        parts.append(record_card(", ".join(skipped), "уже есть"))
     if lost:
         parts.append(f"{FAILED_MARK} " + escape(", ".join(lost)))
-    return " · ".join(parts)
+    return "\n".join(parts)
 
 
 async def remember(ctx: Ctx, args: Dict[str, Any]) -> str:

@@ -31,7 +31,7 @@ def _deadline_wall(task, tz_offset: int) -> str:
 
 
 # Кнопки прежних диалогов на старых сообщениях (убраны в #693): сказать и снять клавиатуру.
-_GONE = ("task_deadline_", "task_refine_", "task_practice", "task_personal", "task_save", "task_cancel", "task_ok")
+_GONE = ("task_cross_", "task_deadline_", "task_refine_", "task_practice", "task_personal", "task_save", "task_cancel", "task_ok")
 
 
 @router.callback_query(F.data.startswith(_GONE))

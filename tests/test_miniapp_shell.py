@@ -236,3 +236,28 @@ async def test_one_thing_for_a_notification_and_only_her_own(owner, client):
     assert got["title"] == "Полить цветы" and got["date"] == _day(3) and [x["title"] for x in got["subtasks"]] == ["Набрать воду"]
     assert client.get(f"/api/day/task/{alien}").status_code == 404
     assert client.get("/api/day/task/abc").status_code == 404
+
+
+async def test_the_week_every_thing_on_its_day_and_the_daily_ones_once(owner, client):
+    await _task(owner, "Сегодня", f"{_day()}T18:00:00+03:00")
+    await _task(owner, "Послезавтра позже", f"{_day(2)}T19:00:00+03:00")
+    early = await _task(owner, "Послезавтра раньше", f"{_day(2)}T09:00:00+03:00")
+    await PgTasksRepo().set_props(early, {"Напоминание": {"date": {"start": f"{_day(1)}T21:00:00+03:00"}}})
+    await _task(owner, "Весь день", _day(3))
+    await _task(owner, "Просрочено", _day(-2))
+    await _task(owner, "Через восемь дней", _day(8))
+    await _task(owner, "Без срока")
+    await _task(f"other-{owner}", "Чужое", _day(2))
+    water = await _task(owner, "Поменять воду", f"{_day()}T11:00:00+03:00")
+    await PgTasksRepo().set_props(water, {"Повтор": {"select": {"name": "Ежедневно"}},
+                                          "Время повтора": {"rich_text": [{"text": {"content": "11:00"}}]}})
+
+    week = client.get("/api/week").json()
+
+    assert [d["date"] for d in week["days"]] == [_day(i) for i in range(7)]
+    titles = [[x["title"] for x in d["items"]] for d in week["days"]]
+    assert titles == [["Сегодня"], [], ["Послезавтра раньше", "Послезавтра позже"], ["Весь день"], [], [], []]
+    assert week["daily"] == ["Поменять воду"] and [x["title"] for x in week["loose"]] == ["Без срока"]
+    later = client.get(f"/api/week?start={_day(7)}").json()
+    assert [x["title"] for x in later["days"][1]["items"]] == ["Через восемь дней"]
+    assert client.get(f"/api/week?start={_day(-5)}").json()["start"] == _day()          # the past is not leafed to
