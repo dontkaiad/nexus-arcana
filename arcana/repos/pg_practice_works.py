@@ -11,25 +11,25 @@ from arcana.repos import pg_practice_journal as journal
 _KINDS = {"sessions": "session_work", "rituals": "ritual_work"}
 
 
-def note_in(conn, table: str, record_id: int, work_id: int, user_id: str, done_write: int = 0) -> None:
-    """`done_write`: the journal id of the «done» that closed an open work; 0: the work was made for the record."""
+def note_in(conn, table: str, record_ids: list, work_id: int, user_id: str, done_write: int = 0) -> None:
+    """`done_write`: the journal id of the «done» that closed an open work; 0: the work was made for the records."""
+    ids = [int(i) for i in record_ids]
     after = {"work": work_id, "created": not done_write}
     if done_write:
-        work = journal.row(conn, "works", work_id, user_id) or {}
-        after.update(done=done_write, at=work.get("updated_at"))
-    journal.note(conn, user_id, _KINDS[table], record_id, after)
+        state = journal.row(conn, "works", work_id, user_id) or {}
+        state.pop("updated_at", None)
+        after.update(done=done_write, records=ids, state=state)
+    journal.note(conn, user_id, _KINDS[table], ids[0], after)
 
 
 def closed_in(conn, table: str, record_id: int, user_id: str) -> Optional[int]:
-    """The «done» to take back once the record is removed: it closed the record's work, no live record holds that work,
-    and nobody has touched the work since."""
+    """The «done» to take back once the record is removed: the one of its own send, when no record of that send is left and
+    the work reads as that «done» left it. Records of earlier cycles of a repeating work do not hold it."""
     return conn.execute(sql(
-        "SELECT CAST(p.after->>'done' AS bigint) FROM {t} r "
-        "JOIN practice_writes p ON p.user_id = r.user_id AND p.kind = :k "
-        "                      AND p.after->>'work' = CAST(r.work_id AS text) "
-        "JOIN works w ON w.id = r.work_id AND w.user_id = r.user_id "
-        "WHERE r.id = :i AND r.user_id = :u AND p.after->>'done' IS NOT NULL "
-        "AND to_jsonb(w)->>'updated_at' IS NOT DISTINCT FROM p.after->>'at' "
-        "AND NOT EXISTS (SELECT 1 FROM {t} o WHERE o.user_id = r.user_id AND o.work_id = r.work_id AND NOT o.archived) "
-        "ORDER BY p.id DESC LIMIT 1".format(t=journal._t(table))),
+        "SELECT CAST(p.after->>'done' AS bigint) FROM practice_writes p "
+        "JOIN works w ON w.user_id = p.user_id AND w.id = CAST(p.after->>'work' AS bigint) "
+        "WHERE p.user_id = :u AND p.kind = :k AND p.after->'records' @> to_jsonb(CAST(:i AS bigint)) "
+        "AND to_jsonb(w) - 'updated_at' = p.after->'state' "
+        "AND NOT EXISTS (SELECT 1 FROM {t} o WHERE o.user_id = p.user_id AND NOT o.archived "
+        "                AND p.after->'records' @> to_jsonb(CAST(o.id AS bigint)))".format(t=journal._t(table))),
         {"i": record_id, "u": user_id, "k": _KINDS[table]}).scalar()

@@ -76,8 +76,8 @@ class SessionsRepo:
     async def set_outcome(self, session_id: str, outcome_code: str, user_id: str) -> bool:
         return await _pg_repo().set_outcome(session_id, outcome_code, user_id)
 
-    async def note_work(self, session_id: str, work_id: str, user_id: str, done_write: int = 0) -> None:
-        await _pg_repo().note_work(session_id, work_id, user_id, done_write)
+    async def note_work(self, session_ids: list, work_id: str, user_id: str, done_write: int = 0) -> None:
+        await _pg_repo().note_work(session_ids, work_id, user_id, done_write)
 
     async def closed_work(self, session_id: str, user_id: str):
         return await _pg_repo().closed_work(session_id, user_id)

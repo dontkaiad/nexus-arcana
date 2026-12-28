@@ -74,7 +74,7 @@ async def link_work(user_id: str, ritual_id: str, client_id: str, title: str) ->
     closed: List[int] = []
     work_id, created = await link_practice_record("ritual", ritual_id, client_id, "✨ Ритуал", title, user_id, closed)
     if work_id and (created or closed):
-        await _repo.note_work(ritual_id, work_id, user_id, 0 if created else closed[0])
+        await _repo.note_work([ritual_id], work_id, user_id, 0 if created else closed[0])
     return work_id, created
 
 

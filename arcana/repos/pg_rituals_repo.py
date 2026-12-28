@@ -420,12 +420,12 @@ class PgRitualsRepo:
         args = {k: v for k, v in locals().items() if k != "self"}
         return await asyncio.to_thread(self._record_sync, args)
 
-    def _note_work_sync(self, record_id: str, work_id: str, user_id: str, done_write: int) -> None:
+    def _note_work_sync(self, record_ids: list, work_id: str, user_id: str, done_write: int) -> None:
         with get_engine().begin() as conn:
-            practice_works.note_in(conn, "rituals", int(record_id), int(work_id), user_id, done_write)
+            practice_works.note_in(conn, "rituals", record_ids, int(work_id), user_id, done_write)
 
-    async def note_work(self, record_id: str, work_id: str, user_id: str, done_write: int = 0) -> None:
-        await asyncio.to_thread(self._note_work_sync, record_id, work_id, user_id, done_write)
+    async def note_work(self, record_ids: list, work_id: str, user_id: str, done_write: int = 0) -> None:
+        await asyncio.to_thread(self._note_work_sync, record_ids, work_id, user_id, done_write)
 
     def _closed_work_sync(self, record_id: str, user_id: str) -> Optional[int]:
         with get_engine().connect() as conn:

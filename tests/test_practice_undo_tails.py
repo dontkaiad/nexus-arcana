@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import uuid
+from datetime import datetime, timedelta, timezone
 from unittest.mock import AsyncMock, MagicMock
 
 from sqlalchemy import text
@@ -80,8 +81,7 @@ async def test_a_work_touched_since_stays_done():
     saved = await rituals.save(user_id=user, name="Защита", date="2030-05-01", client_id=client_id)
     await rituals.link_work(user, saved.ritual.id, client_id, "Защита")
     with get_engine().begin() as conn:
-        conn.execute(text("UPDATE works SET title = 'Другое', updated_at = updated_at + interval '1 minute' "
-                          "WHERE id = :i"), {"i": int(work_id)})
+        conn.execute(text("UPDATE works SET title = 'Другое' WHERE id = :i"), {"i": int(work_id)})   # as edits do
     assert await rituals.undo_save(user, saved.write_id) == "undone"
     assert _status(work_id) == "done"
 
@@ -97,3 +97,25 @@ async def test_a_work_held_by_another_record_stays_done():
     assert _status(work_id) == "done"
     await readings.undo_save(user, two.write_id)
     assert _status(work_id) == "open"
+
+
+async def test_an_earlier_cycle_does_not_hold_a_repeating_work():
+    user = _user()
+    client_id = str(await PgClientsRepo().create(name="Тучка", user_id=user))
+    work_id = str(await PgWorksRepo().create(
+        title="Еженедельный расклад", category="🃏 Расклад", client_id=client_id, user_id=user,
+        deadline=datetime.now(timezone.utc) - timedelta(days=1), repeat="Еженедельно", repeat_time="12:00"))
+    deadline = lambda: _value("SELECT deadline FROM works WHERE id = :i", i=int(work_id))
+
+    first = await readings.save(user_id=user, client_id=client_id, **READING)
+    await readings.link_work(user, [first.page_id], client_id, "Расклад")
+    with get_engine().begin() as conn:                                  # a week later: the cycle is due again
+        conn.execute(text("UPDATE works SET deadline = :d, reminder = NULL WHERE id = :i"),
+                     {"d": datetime.now(timezone.utc) - timedelta(days=1), "i": int(work_id)})
+    second_week = deadline()
+    second = await readings.save(user_id=user, client_id=client_id, **{**READING, "date": "2030-05-08"})
+    await readings.link_work(user, [second.page_id], client_id, "Расклад")
+    assert deadline() != second_week
+
+    await readings.undo_save(user, second.write_id)
+    assert deadline() == second_week

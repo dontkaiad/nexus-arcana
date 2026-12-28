@@ -13,6 +13,7 @@
 
 A ritual that carries money at save gets no «Вернуть»: money is not an action here. A ritual with written off
 consumables is taken back after the write-off. Undo archives the ritual and a work that was made only for it; a work
-that was open before is opened again, unless somebody touched it since.
+that was open before is opened again (a repeating one goes back a cycle), unless it reads differently than the save
+left it.
 
 A payment button under a removed ritual writes nothing and says so.
