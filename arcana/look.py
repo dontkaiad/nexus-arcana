@@ -90,7 +90,7 @@ def _readings(user_id: str, query: str) -> list:
     return _listed(_rows(stmt), lambda r: {
         "date": _day(r.occurred_at), "client": _cut(r.client), "theme": _cut(r.session_name), "question": _cut(r.question),
         "area": _cut(r.area), "deck": _cut(r.deck), "cards": _cut(r.cards), "bottom": _cut(r.bottom_card),
-        "short": _cut(r.triplet_summary), "outcome": r.outcome})
+        "outcome": r.outcome})
 
 
 def _rituals(user_id: str, query: str) -> list:
@@ -111,7 +111,8 @@ def _works(user_id: str, query: str) -> list:
     stmt = (select(works, clients.c.name.label("client"), work_status.c.code.label("status"))
             .select_from(_with_client(works, user_id).outerjoin(work_status, work_status.c.id == works.c.status_id))
             .where(works.c.user_id == user_id)
-            .order_by(works.c.deadline.asc().nulls_last(), works.c.id.desc()))
+            .order_by(work_status.c.code.is_not_distinct_from("done"),     # open ones first: done ones never push them out
+                      works.c.deadline.asc().nulls_last(), works.c.id.desc()))
     if query:
         like = _like(query)
         stmt = stmt.where(or_(works.c.title.ilike(like), clients.c.name.ilike(like)),

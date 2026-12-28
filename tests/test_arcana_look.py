@@ -75,3 +75,17 @@ async def test_bounds_and_refusals():
 def test_these_places_are_not_on_the_map_of_nexus():
     from core import module_map
     assert not {p.code for p in look.PLACES} & {p.code for p in module_map.places()}
+
+
+@pytest.mark.asyncio
+async def test_done_works_do_not_push_the_open_one_out_and_the_gist_is_not_given():
+    owner = "u-look-order"
+    old = await works.add(user_id=owner, title="Пробий старая", deadline=datetime(2026, 1, 5, tzinfo=timezone.utc))
+    await works.done(owner, old.work_id, tg_id=1)
+    await works.add(user_id=owner, title="Пробий открытая", deadline=datetime(2026, 12, 5, tzinfo=timezone.utc))
+    with patch.object(look, "ROWS", 1):
+        out = await look.run(owner, "works", "Пробий")
+    assert "открытая" in out and "старая" not in out
+    await sessions.save(user_id=owner, date="2026-11-19T10:00:00+03:00", title="в", question="в", cards="The Fool",
+                        interpretation="т", triplet_summary="суть ответа", amount=0, paid=0, session_type="Личный")
+    assert "суть ответа" not in await look.run(owner, "readings")
