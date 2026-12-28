@@ -1,0 +1,130 @@
+"""#693, second part: lists, purchases, inventory and money answer with one record card."""
+from __future__ import annotations
+
+from unittest.mock import AsyncMock, MagicMock, patch
+
+import pytest
+
+import nexus.handlers.finance  # noqa: F401 — first: it imports its parts
+import nexus.handlers.lists as lists
+from core import classifier
+from core.record_card import Aside
+from core.repos.lists_repo import pending_del, pending_get, pending_set
+
+UID = 700000071
+
+
+@pytest.fixture(autouse=True)
+def _kv(tmp_path):
+    import core.pending_kv as kv
+    with patch.object(kv, "_DB_PATH", str(tmp_path / "pk.db")):
+        yield
+    pending_del(UID)
+
+
+def _msg(text: str = ""):
+    msg = AsyncMock()
+    msg.from_user = MagicMock(id=UID)
+    msg.text = text
+    return msg
+
+
+def _query(data: str):
+    q = AsyncMock()
+    q.data = data
+    q.from_user = MagicMock(id=UID)
+    q.message = AsyncMock()
+    q.message.message_id = 40
+    return q
+
+
+def _buy_patches(items, created, existing=()):
+    return (patch("core.lists_parser.parse_buy_text", AsyncMock(return_value=items)),
+            patch.object(lists, "parse_buy_text", AsyncMock(return_value=items)),
+            patch.object(lists._repo, "get", AsyncMock(return_value=list(existing))),
+            patch.object(lists._repo, "add", AsyncMock(return_value=created)),
+            patch.object(lists, "react", AsyncMock()))
+
+
+async def test_a_purchase_is_one_card_with_undo_and_edit():
+    items = [{"name": "корм", "category": "🐾 Коты", "quantity": 2, "price_plan": 500}]
+    a, b, c, d, e = _buy_patches(items, [{"id": "11", "name": "корм", "category": "🐾 Коты"}])
+    msg = _msg("купить корм 2 за 500")
+    with a, b, c, d, e:
+        await lists.handle_list_buy(msg, {"text": msg.text}, user_id="u1")
+    msg.answer.assert_awaited_once()
+    assert msg.answer.await_args.args[0] == "<b>корм × 2</b>\nв покупки · Коты · план 500₽"
+    kb = msg.answer.await_args.kwargs["reply_markup"].inline_keyboard
+    assert [b.callback_data for row in kb for b in row] == ["lu:11", "le:11"]
+
+
+async def test_undo_takes_back_only_the_owners_record():
+    lists._buttons(UID, ["11", "12"], "u1")
+    with patch.object(lists._repo, "archive", AsyncMock()) as archive:
+        stranger = _query("lu:11")
+        await lists.on_record_button(stranger, user_id="u2")
+        archive.assert_not_awaited()
+        assert "Не нашёл" in stranger.answer.await_args.args[0]
+        own = _query("lu:11")
+        await lists.on_record_button(own, user_id="u1")
+    archive.assert_awaited_once_with(["11", "12"])
+    own.message.edit_text.assert_awaited_once_with("Убрал.")
+
+
+async def test_the_price_question_takes_the_place_of_the_list_and_the_record_takes_its_place():
+    pending_set(UID, {"action": "list_select", "selected": ["1"], "list_type": None, "user_id": "u1"})
+    item = {"id": "1", "name": "корм", "type": "🛒 Покупки", "category": "🐾 Коты", "status": "Not started"}
+    q = _query("lt_checkout")
+    with patch.object(lists, "_fetch_all_display_items", AsyncMock(return_value=[item])):
+        await lists.on_checkout(q, user_id="u1")
+    q.message.answer.assert_not_awaited()
+    assert "Сколько" in q.message.edit_text.await_args.args[0] and pending_get(UID)["ask_id"] == 40
+
+    msg = _msg("500 картой")
+    question = AsyncMock()
+    msg.model_copy = MagicMock(return_value=question)
+
+    async def limit(category, message, user_id="", amount=0, **kw):
+        await message.answer("⚠️ Коты: 90% лимита")
+
+    with patch.object(lists, "_haiku_parse", AsyncMock(return_value={"total": 500, "source": "💳 Карта", "breakdown": []})), \
+         patch.object(lists._repo, "record_purchase", AsyncMock(return_value=("9", "🐾 Коты"))), \
+         patch.object(lists._repo, "mark_done", AsyncMock()), \
+         patch("nexus.handlers.finance._check_budget_limit", limit), \
+         patch.object(lists, "react", AsyncMock()):
+        assert await lists.handle_list_pending(msg, user_id="u1")
+    msg.model_copy.assert_called_once_with(update={"message_id": 40})
+    msg.answer.assert_not_awaited()
+    card = question.edit_text.await_args.args[0]
+    assert card.startswith("<b>корм</b>\n−500₽ · Коты · ") and card.endswith("\n⚠️ Коты: 90% лимита")
+
+
+async def test_a_remark_goes_under_the_card_and_a_question_with_buttons_stays():
+    msg = _msg()
+    aside = Aside(msg)
+    await aside.answer("заметка", parse_mode="HTML")
+    await aside.answer("куда деть доход?", reply_markup=object())
+    assert aside.under("<b>x</b>") == "<b>x</b>\nзаметка"
+    msg.answer.assert_awaited_once()
+
+
+async def test_money_crosses_off_only_what_it_named_and_asks_nothing():
+    matches = [{"id": "1", "name": "корм"}, {"id": "2", "name": "ко"}]
+    msg = _msg()
+    with patch("core.list_manager.find_matching_items", AsyncMock(return_value=matches)), \
+         patch.object(lists._repo.__class__, "mark_item_done", AsyncMock()) as done, \
+         patch("nexus.handlers.finance._check_budget_limit", AsyncMock()):
+        under = await classifier.finance_post_save("expense", "🐾 Коты", "корм для кота", 500, msg, "u1")
+    assert under == ["вычеркнул из покупок: корм"]
+    done.assert_awaited_once_with("1")
+    msg.answer.assert_not_awaited()
+
+
+@pytest.mark.parametrize("data", ["list_remind_1", "list_to_inv_no", "list_skip_expiry", "list_complete_task_1",
+                                  "list_keep_task", "lt_remain_keep"])
+async def test_a_button_of_a_removed_dialog_is_answered(data):
+    assert data.startswith(lists._GONE)
+    q = _query(data)
+    await lists.on_gone_button(q)
+    q.answer.assert_awaited_once()
+    q.message.edit_reply_markup.assert_awaited_once()

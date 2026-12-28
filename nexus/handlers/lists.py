@@ -13,8 +13,8 @@ from typing import Optional
 from aiogram import Router
 from aiogram.types import Message, CallbackQuery, InlineKeyboardMarkup, InlineKeyboardButton
 
-from core import deeds
 from core import categories
+from core import deeds
 from core.claude_client import ask_claude
 from core.repos.lists_repo import (
     _repo,
@@ -24,6 +24,11 @@ from core.repos.lists_repo import (
 from core.lists_parser import parse_buy_text, format_rub, format_expiry, match_sum_command
 from core.list_classifier import extract_inventory_query
 from nexus.handlers.utils import react
+from core import pending_kv
+from core.follow_up_rules import when_words
+from core.record_card import Aside, plain, record_card, record_kb, say_in_place
+from datetime import datetime, timedelta, timezone
+from html import escape
 
 logger = logging.getLogger("nexus.lists")
 router = Router()
@@ -552,7 +557,7 @@ async def on_list_toggle(query: CallbackQuery, user_id: str = "") -> None:
     page_id_short = query.data.replace("lt_", "")
 
     pending = pending_get(uid)
-    if not pending or pending.get("action") not in ("list_select", "list_remain_select"):
+    if not pending or pending.get("action") != "list_select":
         await query.answer("⏰ Сессия истекла. Отправь /list заново.")
         return
 
@@ -581,30 +586,16 @@ async def on_list_toggle(query: CallbackQuery, user_id: str = "") -> None:
     pending["selected"] = selected
     pending_set(uid, pending)
 
-    # Определить header по action
-    is_remain = pending.get("action") == "list_remain_select"
     sel_set = set(selected)
 
     # Rebuild по экрану
-    if is_remain:
-        text, buttons = _build_list_text_and_buttons(all_items, sel_set, HEADER)
-        buttons = [b for b in buttons if b[0].callback_data != "lt_checkout"]
-        bottom = []
-        if selected:
-            bottom.append([InlineKeyboardButton(text="🗑️ Архивировать выбранное", callback_data="lt_remain_archive")])
-        bottom.append([
-            InlineKeyboardButton(text="✅ Оставить всё", callback_data="lt_remain_keep"),
-            InlineKeyboardButton(text="🗑️ Архивировать всё", callback_data="lt_remain_archive_all"),
-        ])
-        buttons.extend(bottom)
+    screen = pending.get("screen", "overview")
+    if screen == "buy":
+        text, buttons = render_buy_screen(all_items, sel_set)
+    elif screen == "check":
+        text, buttons = render_check_screen(all_items, sel_set)
     else:
-        screen = pending.get("screen", "overview")
-        if screen == "buy":
-            text, buttons = render_buy_screen(all_items, sel_set)
-        elif screen == "check":
-            text, buttons = render_check_screen(all_items, sel_set)
-        else:
-            text, buttons = _build_list_text_and_buttons(all_items, sel_set, HEADER)
+        text, buttons = _build_list_text_and_buttons(all_items, sel_set, HEADER)
 
     kb = InlineKeyboardMarkup(inline_keyboard=buttons) if buttons else None
 
@@ -652,46 +643,16 @@ async def on_checkout(query: CallbackQuery, user_id: str = "") -> None:
             buy_items[pid] = it
 
     # Чеклист — сразу Done, без цены
+    done_card = ""
     if check_ids:
         await _repo.mark_done(check_ids)
-        checked_names = [items_map[p]["name"] for p in check_ids if p in items_map]
-        # Проверяем автозавершение групп
-        groups_done = set()
-        for pid in check_ids:
-            it = items_map.get(pid)
-            if it and it.get("group"):
-                remaining = [i for i in all_items
-                             if i.get("type") == "📋 Чеклист"
-                             and i.get("group") == it["group"]
-                             and i.get("status") != "Done"
-                             and i["id"] not in check_ids]
-                if not remaining:
-                    groups_done.add(it["group"])
+        groups = {items_map[p].get("group") for p in check_ids if items_map[p].get("group")}
+        whole = [g for g in groups if not [i for i in all_items if i.get("type") == "📋 Чеклист" and i.get("group") == g
+                                           and i.get("status") != "Done" and i["id"] not in check_ids]]
+        done_card = record_card(", ".join(items_map[p]["name"] for p in check_ids), "готово",
+                                *[f"все пункты «{g}» готовы" for g in sorted(whole)])
 
-        lines = [f"✅ Чеклист: {', '.join(checked_names)}"]
-        for g in groups_done:
-            lines.append(f"🎉 Все подзадачи «{g}» готовы!")
-        await query.message.answer("\n".join(lines), parse_mode="HTML")
-
-        # Если завершённая группа привязана к задаче → предложить завершить
-        for g in groups_done:
-            task_rel = ""
-            for pid in check_ids:
-                it = items_map.get(pid)
-                if it and it.get("group") == g and it.get("task_rel"):
-                    task_rel = it["task_rel"]
-                    break
-            if task_rel:
-                kb = InlineKeyboardMarkup(inline_keyboard=[[
-                    InlineKeyboardButton(text="✅ Завершить задачу", callback_data=f"list_complete_task_{task_rel[:28]}"),
-                    InlineKeyboardButton(text="Оставить открытой", callback_data="list_keep_task"),
-                ]])
-                await query.message.answer(
-                    f"🎯 Завершить задачу «{g}»?",
-                    reply_markup=kb,
-                )
-
-    # Покупки — нужна цена
+    # Покупки — нужна цена: без неё трату не записать
     if buy_items:
         # Группируем по категории
         categories: dict[str, list[str]] = {}
@@ -701,6 +662,12 @@ async def on_checkout(query: CallbackQuery, user_id: str = "") -> None:
             categories.setdefault(cat, []).append(it["name"])
             selected_data[pid] = {"name": it["name"], "category": cat, "recurring": it.get("recurring", False)}
 
+        lines = [done_card] if done_card else []
+        lines.append("🛒 <b>Выбрано:</b>")
+        for cat, names in categories.items():
+            lines.append(f"  {plain(cat)}: {escape(', '.join(names))}")
+        lines.append("Сколько потратила? 💳 карта / 💵 наличные?")
+
         # Обновить pending → checkout
         pending_del(uid)
         pending_set(uid, {
@@ -708,111 +675,50 @@ async def on_checkout(query: CallbackQuery, user_id: str = "") -> None:
             "selected": selected_data,
             "categories": categories,
             "user_id": p_user_id,
+            "ask_id": query.message.message_id,
         })
-
-        lines = ["🛒 <b>Выбрано:</b>"]
-        for cat, names in categories.items():
-            lines.append(f"  {cat}: {', '.join(names)}")
-        lines.append("\nСколько потратила? 💳 карта / 💵 наличные?")
-
-        await query.message.answer("\n".join(lines), parse_mode="HTML")
-
-    if not buy_items and not check_ids:
+        await query.message.edit_text("\n".join(lines), parse_mode="HTML")
+    elif done_card:
+        pending_del(uid)
+        await query.message.edit_text(done_card, parse_mode="HTML")
+    else:
         await query.answer("Сначала выбери айтемы!")
         return
-
-    # Убрать кнопки с исходного сообщения
-    try:
-        await query.message.edit_reply_markup(reply_markup=None)
-    except Exception:
-        pass
     await query.answer("✅")
 
 
-# ── Callback: remain (оставшиеся айтемы) ─────────────────────────────────────
-
-@router.callback_query(lambda c: c.data and c.data.startswith("lt_remain_"))
-async def on_remain_action(query: CallbackQuery, user_id: str = "") -> None:
-    uid = query.from_user.id
-    action = query.data
-
-    if action == "lt_remain_keep":
-        pending_del(uid)
-        await query.answer("✅ Оставлено")
-        try:
-            await query.message.edit_reply_markup(reply_markup=None)
-        except Exception:
-            pass
-        return
-
-    pending = pending_get(uid)
-
-    if action == "lt_remain_archive_all":
-        pending_del(uid)
-        # Архивировать все Not started покупки
-        remaining = await _repo.get("🛒 Покупки", BOT_NAME, pending.get("user_id", user_id), status="Not started")
-        ids = [it["id"] for it in remaining]
-        names = [it["name"] for it in remaining]
-        if ids:
-            await _repo.archive(ids)
-            await query.message.edit_text(
-                f"🗑️ Архивировано: {', '.join(names)}\n🗒️ Список чист!",
-                parse_mode="HTML",
-            )
-        else:
-            await query.answer("Список уже пуст.")
-        return
-
-    if action == "lt_remain_archive":
-        if not pending or pending.get("action") != "list_remain_select":
-            await query.answer("⏰ Сессия истекла.")
-            return
-        selected = pending.get("selected", [])
-        pending_del(uid)
-        if not selected:
-            await query.answer("Сначала выбери айтемы для архивации.")
-            return
-
-        all_items = await _fetch_all_display_items(None, BOT_NAME, pending.get("user_id", user_id))
-        items_map = {it["id"]: it for it in all_items}
-        names = [items_map[p]["name"] for p in selected if p in items_map]
-        await _repo.archive(selected)
-
-        # Проверяем что осталось
-        remaining = await _repo.get("🛒 Покупки", BOT_NAME, pending.get("user_id", user_id), status="Not started")
-        if remaining:
-            remain_names = [it["name"] for it in remaining]
-            text = f"🗑️ Архивировано: {', '.join(names)}\n🗒️ В списке осталось: {', '.join(remain_names)}"
-        else:
-            text = f"🗑️ Архивировано: {', '.join(names)}\n🗒️ Список чист!"
-        await query.message.edit_text(text, parse_mode="HTML")
-        return
-
-    await query.answer()
-
-
-# ── list_buy handler (text "купить X") ────────────────────────────────────────
-
 _ARCANA_CATS_SET = {"🕯️ Расходники", "🌿 Травы/Масла", "🃏 Карты/Колоды"}
+_UNDO_TTL = 7 * 86400
 
 
-def _format_buy_line(item: dict) -> str:
-    """Строка пункта в ответе бота: ⬜ name — 108 600₽ (iPiter) · 🍜"""
-    name = item.get("name", "")
-    cat_emoji = (item.get("category") or "").split(" ")[0] if item.get("category") else ""
-    bits = [f"⬜ {name}"]
-    price = item.get("price_plan")
-    src = item.get("source")
-    if price:
-        s = f"{format_rub(price)}₽"
-        if src:
-            s += f" ({src})"
-        bits.append("— " + s)
-    elif src:
-        bits.append(f"({src})")
-    if cat_emoji:
-        bits.append(f"· {cat_emoji}")
-    return "  " + " ".join(bits)
+def _buttons(uid: int, ids: list, user_id: str) -> InlineKeyboardMarkup:
+    """«↩️ Вернуть» и «✏️ Изменить» под записью списков: что убирать, помнится по первому id."""
+    key = str(ids[0])
+    pending_kv.save(uid, f"list_added:{key}", {"ids": [str(i) for i in ids], "user_id": user_id}, ttl=_UNDO_TTL)
+    return record_kb(f"lu:{key}", f"le:{key}")
+
+
+#: список показывает, что записано, целиком: заметку можно подрезать, перечень покупок нельзя
+_LIST_SHOWN = 1000
+
+
+def _checklist_card(group: str, kind: str, names: list) -> str:
+    return record_card(group, kind, ", ".join(names), shown=_LIST_SHOWN)
+
+
+def _named(name: str, qty=0) -> str:
+    return f"{name} × {qty:g}" if qty and qty != 1 else name
+
+
+def _buy_card(items: list, group: str, *extra: str) -> str:
+    """Одна покупка говорит всё, что о ней задано; несколько — названия, общий раздел и план."""
+    cats = {plain(i.get("category") or "") for i in items}
+    plan = sum(float(i.get("price_plan") or 0) for i in items)
+    one = items[0] if len(items) == 1 else {}
+    names = ", ".join(_named(i["name"], i.get("qty") or i.get("quantity") or 0) for i in items)
+    return record_card(names, f"в «{group}»" if group else "в покупки", cats.pop() if len(cats) == 1 else "",
+                       f"план {format_rub(plan)}₽" if plan else "", one.get("source") or "", one.get("note") or "", *extra,
+                       shown=_LIST_SHOWN)
 
 
 async def handle_list_buy(msg: Message, data: dict, user_id: str = "") -> None:
@@ -835,7 +741,7 @@ async def handle_list_buy(msg: Message, data: dict, user_id: str = "") -> None:
 
     parsed = await parse_buy_text(text, bot_hint="☀️ Nexus", memory_cats=memory_cats)
     if not parsed:
-        await msg.answer("⚠️ Не смог разобрать список. Попробуй: «купить молоко, яйца»")
+        await msg.answer("Не разобрал список. Напиши: «купить молоко, яйца».")
         return
 
     # Дефолт категории если Haiku пропустил
@@ -845,47 +751,30 @@ async def handle_list_buy(msg: Message, data: dict, user_id: str = "") -> None:
 
     nexus_items = [it for it in parsed if it["category"] not in _ARCANA_CATS_SET]
     arcana_items = [it for it in parsed if it["category"] in _ARCANA_CATS_SET]
+    elsewhere = f"к Аркане: {', '.join(it['name'] for it in arcana_items)} — @arcana_kailark_bot" if arcana_items else ""
 
-    lines: list[str] = []
     created: list[dict] = []
-    if nexus_items:
-        existing = await _repo.get(list_type="🛒 Покупки", bot_name=BOT_NAME,
-                                  user_page_id=user_id, status="Not started")
-        existing_names = {it["name"].lower() for it in existing}
-        new_items = [it for it in nexus_items if it["name"].lower() not in existing_names]
-        dupes = [it for it in nexus_items if it["name"].lower() in existing_names]
-
-        if new_items:
-            created = await _repo.add(new_items, "🛒 Покупки", BOT_NAME, user_id)
-            # group в логах созданных может отсутствовать (add_items возвращает
-            # только {id,name,type,category}); подмешаем поля из исходного парсинга
-            by_name = {it["name"].lower(): it for it in new_items}
-            heading = "🛒 <b>Добавлено в покупки</b>"
-            grp = next((it.get("group") for it in new_items if it.get("group")), None)
-            if grp:
-                heading = f"🛒 <b>Добавлено в «{grp}»</b>"
-            lines.append(heading + ":")
-            plan_sum = 0.0
-            for c in created:
-                src = by_name.get(c["name"].lower(), {})
-                merged = {**c, **{k: src.get(k) for k in (
-                    "price_plan", "source", "stage", "note", "priority", "qty",
-                )}}
-                lines.append(_format_buy_line(merged))
-                plan_sum += float(merged.get("price_plan") or 0)
-            if plan_sum:
-                lines.append(f"\n💰 План: {format_rub(plan_sum)}₽")
-        if dupes:
-            dupe_names = ", ".join(it["name"] for it in dupes)
-            lines.append(f"ℹ️ Уже в списке: {dupe_names}")
-        if not new_items and not dupes:
-            lines.append("⚠️ Нечего добавлять.")
-    if arcana_items:
-        names = ", ".join(it["name"] for it in arcana_items)
-        lines.append(f"\n🌒 {names} — это к Аркане! Напиши @arcana_kailark_bot")
-    if not nexus_items and arcana_items:
-        lines = ["🌒 Это к Аркане! Напиши @arcana_kailark_bot"]
-    sent = await msg.answer("\n".join(lines), parse_mode="HTML")
+    if not nexus_items:
+        await msg.answer("🌒 Это к Аркане! Напиши @arcana_kailark_bot")
+        return
+    existing = await _repo.get(list_type="🛒 Покупки", bot_name=BOT_NAME, user_page_id=user_id, status="Not started")
+    existing_names = {it["name"].lower() for it in existing}
+    new_items = [it for it in nexus_items if it["name"].lower() not in existing_names]
+    dupes = ", ".join(it["name"] for it in nexus_items if it["name"].lower() in existing_names)
+    if new_items:
+        created = await _repo.add(new_items, "🛒 Покупки", BOT_NAME, user_id)
+        if not created:
+            await msg.answer("Не записал покупки. Пришли ещё раз.")
+            return
+        # add_items возвращает только {id,name,type,category}: остальное берём из разбора
+        by_name = {it["name"].lower(): it for it in new_items}
+        merged = [{**by_name.get(c["name"].lower(), {}), **c} for c in created]
+        card = _buy_card(merged, next((it.get("group") for it in new_items if it.get("group")), ""),
+                         f"уже в списке: {dupes}" if dupes else "", elsewhere)
+        sent = await msg.answer(card, parse_mode="HTML",
+                                reply_markup=_buttons(msg.from_user.id, [c["id"] for c in created], user_id))
+    else:
+        sent = await msg.answer(record_card(dupes, "уже в списке", elsewhere), parse_mode="HTML")
 
     # Реплай-флоу (#192): мапим плашку на ПОСЛЕДНИЙ созданный item — реплай
     # обычно про то, что только что добавили. Плашка может перечислять
@@ -911,7 +800,7 @@ async def handle_list_sum(msg: Message, data: dict, user_id: str = "") -> None:
     text = data.get("text", msg.text or "")
     arg = match_sum_command(text)
     if not arg:
-        await msg.answer("⚠️ Использование: «сумма Apple-стек» или «сколько по продуктам»")
+        await msg.answer("Не понял, что посчитать. Напиши: «сумма Apple-стек» или «сколько по продуктам».")
         return
 
     arg_clean = arg.strip()
@@ -982,23 +871,16 @@ async def handle_list_done(msg: Message, data: dict, user_id: str = "") -> None:
         parsed = await _haiku_parse(text, _PARSE_DONE_SYSTEM)
     except Exception as e:
         logger.error("handle_list_done parse error: %s", e)
-        await msg.answer("⚠️ Не смог разобрать чек. Попробуй: «купила молоко 89р»")
+        await msg.answer("Не разобрал чек. Напиши: «купила молоко 89р».")
         return
 
     done_type = parsed.get("type", "list_done") if isinstance(parsed, dict) else "list_done"
 
     if done_type == "list_done_bulk":
         result = await _repo.check_bulk(parsed.get("total") or 0, parsed.get("breakdown", []), BOT_NAME, user_id)
-        lines = [f"🧾 <b>Чек: {parsed.get('total', 0)}₽</b>"]
-        for fr in result.get("finance_results", []):
-            lines.append(f"  💸 {fr['category']}: {int(fr['amount'])}₽")
-        await msg.answer("\n".join(lines), parse_mode="HTML")
-        for fr in result.get("finance_results", []):
-            try:
-                from nexus.handlers.finance import _check_budget_limit
-                await _check_budget_limit(fr["category"], msg, user_id, amount=fr["amount"])
-            except Exception as e:
-                logger.error("list_done_bulk budget check: %s", e)
+        spent = result.get("finance_results", [])
+        card = record_card("Чек", f"−{format_rub(parsed.get('total') or 0)}₽",
+                           *[f"{plain(fr['category'])} {format_rub(fr['amount'])}₽" for fr in spent])
     else:
         items_data = parsed.get("items", [])
         category = parsed.get("category")
@@ -1007,22 +889,27 @@ async def handle_list_done(msg: Message, data: dict, user_id: str = "") -> None:
                 if not it.get("category"):
                     it["category"] = category
         result = await _repo.check(items_data, BOT_NAME, user_id)
-        lines = ["✅ <b>Чек записан:</b>"]
-        total = 0
-        for ch in result.get("checked", []):
-            price = ch.get("price") or 0
-            total += price
-            nf = " (не в списке)" if ch.get("not_found") else ""
-            lines.append(f"  ✓ {ch['name']}: {int(price)}₽{nf}")
-        if total:
-            lines.append(f"\n💰 Итого: {int(total)}₽")
-        await msg.answer("\n".join(lines), parse_mode="HTML")
-        for fr in result.get("finance_results", []):
-            try:
-                from nexus.handlers.finance import _check_budget_limit
-                await _check_budget_limit(fr["category"], msg, user_id, amount=fr["amount"])
-            except Exception as e:
-                logger.error("list_done budget check: %s", e)
+        checked = result.get("checked", [])
+        spent = result.get("finance_results", [])
+        if not checked:
+            await msg.answer("Не разобрал чек. Напиши: «купила молоко 89р».")
+            return
+        total = sum(ch.get("price") or 0 for ch in checked)
+        card = record_card(", ".join(ch["name"] for ch in checked), f"−{format_rub(total)}₽" if total else "куплено",
+                           *dict.fromkeys(plain(fr["category"]) for fr in spent))
+    await msg.answer(await _with_limits(card, msg, spent, user_id), parse_mode="HTML")
+
+
+async def _with_limits(card: str, msg: Message, spent: list, user_id: str) -> str:
+    """Замечания о лимитах — строками под той же карточкой, а не сообщениями вдогонку."""
+    aside = Aside(msg)
+    for fr in spent:
+        try:
+            from nexus.handlers.finance import _check_budget_limit
+            await _check_budget_limit(fr["category"], aside, user_id, amount=fr["amount"])
+        except Exception as e:
+            logger.error("list budget check: %s", e)
+    return aside.under(card)
 
 
 # ── list_check handler ────────────────────────────────────────────────────────
@@ -1034,18 +921,19 @@ async def handle_list_check(msg: Message, data: dict, user_id: str = "") -> None
         parsed = await _haiku_parse(text, _PARSE_CHECK_SYSTEM)
     except Exception as e:
         logger.error("handle_list_check parse error: %s", e)
-        await msg.answer("⚠️ Не смог разобрать чеклист.")
+        await msg.answer("Не разобрал чеклист. Напиши пункты через запятую.")
         return
 
     name = parsed.get("name", "Чеклист")
     items_raw = parsed.get("items", [])
     if not items_raw:
+        asked = await msg.answer(f"📋 <b>{name}</b>\n\nОтправь пункты чеклиста — каждый на новой строке или через запятую.", parse_mode="HTML")
         pending_set(msg.from_user.id, {
             "action": "checklist_items",
             "group": name,
             "user_id": user_id,
+            "ask_id": asked.message_id,
         })
-        await msg.answer(f"📋 <b>{name}</b>\n\nОтправь пункты чеклиста — каждый на новой строке или через запятую.", parse_mode="HTML")
         return
 
     parent_task_id = await _checklist_task(name, user_id)
@@ -1054,10 +942,11 @@ async def handle_list_check(msg: Message, data: dict, user_id: str = "") -> None
         for it in items:
             it["task_rel"] = parent_task_id
     created = await _repo.add(items, "📋 Чеклист", BOT_NAME, user_id)
-    lines = [f"📋 <b>{name}</b> ({len(created)} пунктов)"]
-    for c in created:
-        lines.append(f"  ◻️ {c['name']}")
-    await msg.answer("\n".join(lines), parse_mode="HTML")
+    if not created:
+        await msg.answer("Не записал чеклист. Пришли ещё раз.")
+        return
+    await msg.answer(_checklist_card(name, "чеклист", [c["name"] for c in created]), parse_mode="HTML",
+                     reply_markup=_buttons(msg.from_user.id, [c["id"] for c in created], user_id))
 
 
 # ── Subtask: разбивка задачи на чеклист с привязкой ─────────────────────────
@@ -1087,43 +976,28 @@ async def handle_list_subtask(msg: Message, data: dict, user_id: str = "") -> No
         ).strip()
 
     if not task_query:
-        await msg.answer("⚠️ Не понял какую задачу разбить. Напиши: «разбей задачу X на подзадачи»")
+        await msg.answer("Не понял, какое дело разбить. Напиши: «разбей задачу X на подзадачи».")
         return
 
     # Поиск задачи
     tasks = await _repo.find_task(task_query, user_id)
     uid = msg.from_user.id
 
-    if not tasks:
-        # Не нашли → предложить чеклист без привязки
-        pending_set(uid, {
-            "action": "subtask_items",
-            "task_id": "",
-            "task_name": task_query,
-            "user_id": user_id,
-        })
-        await msg.answer(
-            f"❓ Задача «{task_query}» не найдена.\n"
-            f"Создам чеклист без привязки к задаче.\n\n"
-            f"📋 <b>{task_query}</b>\nНапиши пункты (каждый с новой строки или через запятую):",
+    if len(tasks) <= 1:
+        t = tasks[0] if tasks else {"id": "", "name": task_query}
+        note = "" if tasks else "\nДело не нашёл, соберу отдельный чеклист."
+        asked = await msg.answer(
+            f"📋 Разбиваю «{escape(t['name'])}» на подзадачи{note}\n"
+            f"Напиши пункты (каждый с новой строки или через запятую):",
             parse_mode="HTML",
         )
-        return
-
-    if len(tasks) == 1:
-        # Единственный результат → pending
-        t = tasks[0]
         pending_set(uid, {
             "action": "subtask_items",
             "task_id": t["id"],
             "task_name": t["name"],
             "user_id": user_id,
+            "ask_id": asked.message_id,
         })
-        await msg.answer(
-            f"📋 Разбиваю «{t['name']}» на подзадачи\n"
-            f"Напиши пункты (каждый с новой строки или через запятую):",
-            parse_mode="HTML",
-        )
         return
 
     # Несколько результатов → кнопки выбора
@@ -1172,6 +1046,7 @@ async def on_subtask_pick(query: CallbackQuery, user_id: str = "") -> None:
         "task_id": matched["id"],
         "task_name": matched["name"],
         "user_id": p_user_id,
+        "ask_id": query.message.message_id,
     })
     await query.message.edit_text(
         f"📋 Разбиваю «{matched['name']}» на подзадачи\n"
@@ -1189,47 +1064,6 @@ async def on_subtask_cancel(query: CallbackQuery, user_id: str = "") -> None:
     except Exception:
         pass
     await query.answer()
-
-
-@router.callback_query(lambda c: c.data and c.data.startswith("list_complete_task_"))
-async def on_complete_task(query: CallbackQuery, user_id: str = "") -> None:
-    """Завершить задачу после автозавершения всех подзадач."""
-    id_prefix = query.data.replace("list_complete_task_", "")
-    # Найти полный ID
-    tasks = await _repo.find_task("", user_id)
-    full_id = ""
-    for t in tasks:
-        if t["id"].startswith(id_prefix):
-            full_id = t["id"]
-            break
-    if not full_id:
-        # fallback: use prefix as-is (may work for short UUIDs)
-        full_id = id_prefix
-    # Чеклист закрыт = то же «Сделано», что и везде (на повторе — за сегодня, серия идёт дальше).
-    from nexus.handlers import tasks as _tm
-    res = await _tm.mark_done(full_id, query.from_user.id, chat_id=query.message.chat.id)
-    if not res.ok and res.outcome != _tm.deeds.ALREADY:
-        await query.answer("⚠️ Не удалось обновить.", show_alert=True)
-        return
-    try:
-        await query.message.edit_reply_markup()
-    except Exception:
-        pass
-    if res.recurring:
-        await query.message.answer(_tm.done_text(res))
-    else:
-        await query.message.reply("✅ Задача отмечена как выполненная!" + _tm.streak_line(res))
-    await _tm.say_expense(query.message, res)
-    await _tm.toast(query, "✅ Отмечено!" if res.recurring else "✅ Задача завершена!")
-
-
-@router.callback_query(lambda c: c.data == "list_keep_task")
-async def on_keep_task(query: CallbackQuery, user_id: str = "") -> None:
-    try:
-        await query.message.edit_reply_markup()
-    except Exception:
-        pass
-    await query.answer("👌 Задача остаётся открытой")
 
 
 # ── Unchanged text handlers ──────────────────────────────────────────────────
@@ -1291,50 +1125,29 @@ async def handle_list_inv_add(msg: Message, data: dict, user_id: str = "") -> No
         items = _fallback_split_inv_text(text)
     if not items:
         await msg.answer(
-            "⚠️ Не смог разобрать. Попробуй так:\n"
-            "• «дома есть парацетамол 2 пачки»\n"
-            "• «занеси в инвентарь лекарства\n  меновазин 2шт\n  уголь 30шт»"
+            "Не разобрал. Напиши: «дома есть парацетамол 2 пачки»."
         )
         return
     created = await _repo.add(items, "📦 Инвентарь", BOT_NAME, user_id)
     if not created:
-        await msg.answer("⚠️ Не удалось добавить в Notion.")
+        await msg.answer("Не записал в инвентарь. Пришли ещё раз.")
         return
-    if len(created) == 1:
-        c = created[0]
-        item0 = items[0]
-        item_expiry = item0.get("expiry") or item0.get("expires") or ""
-        if item_expiry:
-            # Срок годности уже извлечён из текста и записан add_items — не спрашиваем.
-            await msg.answer(
-                f"📦 <b>Инвентарь:</b> {c['name']} добавлен · {c.get('category', '')} · до {item_expiry}",
-                parse_mode="HTML",
-            )
-            return
-        await msg.answer(f"📦 <b>Инвентарь:</b> {c['name']} добавлен · {c.get('category', '')}", parse_mode="HTML")
-        uid = msg.from_user.id
-        pending_set(uid, {
-            "action": "inv_expiry",
-            "item_id": c["id"],
-            "item_name": c["name"],
-            "user_id": user_id,
-        })
-        kb = InlineKeyboardMarkup(inline_keyboard=[[
-            InlineKeyboardButton(text="⏭️ Пропустить", callback_data="list_skip_expiry"),
-        ]])
-        await msg.answer(
-            "📅 Срок годности? (напиши дату, например <code>2026-06-15</code>)",
-            parse_mode="HTML", reply_markup=kb,
-        )
-        return
-    qty_by_name = {it["name"]: it.get("quantity") or 1 for it in items}
-    lines = [f"📦 <b>Инвентарь:</b> добавлено {len(created)} позиций"]
-    for c in created:
-        qty = qty_by_name.get(c["name"], 1)
-        qty_s = f" × {int(qty)}" if qty and qty != 1 else ""
-        cat = c.get("category", "")
-        lines.append(f"  ✓ {c['name']}{qty_s} · {cat}")
-    await msg.answer("\n".join(lines), parse_mode="HTML")
+    cats = {plain(c.get("category") or "") for c in created}
+    one = items[0] if len(created) == 1 else {}
+    expiry = one.get("expiry") or one.get("expires") or ""
+    qtys = {i["name"]: i.get("quantity") or 1 for i in items}
+    card = record_card(", ".join(_named(c["name"], qtys.get(c["name"], 1)) for c in created), "в инвентарь",
+                       cats.pop() if len(cats) == 1 else "", f"до {_day(expiry)}" if expiry else "", shown=_LIST_SHOWN)
+    await msg.answer(card, parse_mode="HTML",
+                     reply_markup=_buttons(msg.from_user.id, [c["id"] for c in created], user_id))
+
+
+def _day(iso: str) -> str:
+    """Срок словами: «15 июня»; не дата — как есть."""
+    try:
+        return when_words(iso[:10], datetime.now(timezone(timedelta(hours=3))).date())
+    except ValueError:
+        return iso
 
 
 async def handle_list_inv_search(msg: Message, data: dict, user_id: str = "") -> None:
@@ -1352,7 +1165,7 @@ async def handle_list_inv_search(msg: Message, data: dict, user_id: str = "") ->
             kb = InlineKeyboardMarkup(inline_keyboard=[[
                 InlineKeyboardButton(text="🛒 Добавить в покупки", callback_data=f"list_to_buy_{query[:30]}"),
             ]])
-            await msg.answer(f"❌ «{query}» не найден в инвентаре.", reply_markup=kb)
+            await msg.answer(f"Не нашёл «{query}» в инвентаре.", reply_markup=kb)
         return
     lines = [f"📦 <b>Инвентарь: {query}</b>"]
     for r in results:
@@ -1369,19 +1182,20 @@ async def handle_list_inv_update(msg: Message, data: dict, user_id: str = "") ->
         parsed = await _haiku_parse(text, _PARSE_INV_UPDATE_SYSTEM)
     except Exception as e:
         logger.error("handle_list_inv_update parse error: %s", e)
-        await msg.answer("⚠️ Не смог разобрать.")
+        await msg.answer("Не разобрал. Напиши: «парацетамол закончился».")
         return
     result = await _repo.inventory_update(parsed.get("item", ""), parsed.get("quantity") or 0, BOT_NAME, user_id)
     if result.get("error") == "not_found":
-        await msg.answer(f"❓ «{parsed.get('item', '')}» не найден в инвентаре.")
+        await msg.answer(f"Не нашёл «{parsed.get('item', '')}» в инвентаре. Напиши название точнее.")
         return
     if result.get("suggest_buy"):
         kb = InlineKeyboardMarkup(inline_keyboard=[[
             InlineKeyboardButton(text="🛒 Добавить в покупки", callback_data=f"list_to_buy_{result['updated'][:30]}"),
         ]])
-        await msg.answer(f"📦 {result['updated']} — закончился, архивирован.", reply_markup=kb)
+        await msg.answer(record_card(result["updated"], "инвентарь", "закончился"), reply_markup=kb, parse_mode="HTML")
     else:
-        await msg.answer(f"📦 {result['updated']}: осталось {parsed.get('quantity', 0)}")
+        await msg.answer(record_card(result["updated"], "инвентарь", f"осталось {parsed.get('quantity', 0)}"),
+                         parse_mode="HTML")
 
 
 # ── Pending state handler ─────────────────────────────────────────────────────
@@ -1397,7 +1211,7 @@ async def handle_list_pending(msg: Message, user_id: str = "") -> bool:
     text = (msg.text or "").strip()
 
     # Мультиселект — игнорируем текст (работает через callbacks)
-    if action in ("list_select", "list_remain_select"):
+    if action == "list_select":
         return False
 
     if action == "checklist_items":
@@ -1420,10 +1234,11 @@ async def handle_list_pending(msg: Message, user_id: str = "") -> bool:
             for it in items:
                 it["task_rel"] = parent_task_id
         created = await _repo.add(items, "📋 Чеклист", BOT_NAME, p_user_id)
-        lines = [f"📋 <b>{group}</b> ({len(created)} пунктов)"]
-        for c in created:
-            lines.append(f"  ◻️ {c['name']}")
-        sent = await msg.answer("\n".join(lines), parse_mode="HTML")
+        if not created:
+            await msg.answer("Не записал чеклист. Пришли ещё раз.")
+            return True
+        sent = await say_in_place(msg, _checklist_card(group, "чеклист", [c["name"] for c in created]),
+                                  _buttons(uid, [c["id"] for c in created], p_user_id), pending.get("ask_id", 0))
         # #256: реплай на эту плашку («добавь ещё пункты») раньше падал в
         # обычный classify() как новое сообщение — маппим на чеклист-группу,
         # чтобы reply дописывал сюда же (core.reply_update._apply_checklist).
@@ -1458,10 +1273,11 @@ async def handle_list_pending(msg: Message, user_id: str = "") -> bool:
         else:
             items = [{"name": it, "group": task_name} for it in raw_items]
         created = await _repo.add(items, "📋 Чеклист", BOT_NAME, p_user_id)
-        lines = [f"📋 <b>{task_name}</b> — {len(created)} подзадач:"]
-        for c in created:
-            lines.append(f"  ⬜ {c['name']}")
-        sent = await msg.answer("\n".join(lines), parse_mode="HTML")
+        if not created:
+            await msg.answer("Не записал подзадачи. Пришли ещё раз.")
+            return True
+        sent = await say_in_place(msg, _checklist_card(task_name, "подзадачи", [c["name"] for c in created]),
+                                  _buttons(uid, [c["id"] for c in created], p_user_id), pending.get("ask_id", 0))
         # #256: "написала подзадачи -> реплаем 'добавь ещё пункты'" раньше
         # спавнило отдельные новые задачи вместо дописывания в тот же чеклист
         # (не было message_pages-маппинга вообще) — теперь reply уходит в
@@ -1492,7 +1308,7 @@ async def handle_list_pending(msg: Message, user_id: str = "") -> bool:
             parsed = await _haiku_parse(text, _checkout_parse_system(categories))
         except Exception as e:
             logger.error("list_checkout parse error: %s", e)
-            await msg.answer("⚠️ Не смог разобрать. Попробуй: «2500 картой»")
+            await msg.answer("Не разобрал сумму. Напиши, например: «2500 картой».")
             return True
 
         total = parsed.get("total") or 0
@@ -1544,13 +1360,15 @@ async def handle_list_pending(msg: Message, user_id: str = "") -> bool:
         elif len(remaining_cats) == 0 and rest_amount > 0:
             # Все категории уже названы, но есть "остальное" — не сходится, спросить
             pending_del(uid)
-            await msg.answer(f"⚠️ Все категории уже указаны, но осталось {int(rest_amount)}₽. Куда записать?")
+            await say_in_place(msg, f"Не записал: {int(rest_amount)}₽ без категории. Открой /list и нажми «Чек» ещё раз.",
+                               in_place=pending.get("ask_id", 0))
             return True
         elif len(remaining_cats) == 0 and abs(named_total - total) > 1:
             # Не сходится
             diff = total - named_total
             pending_del(uid)
-            await msg.answer(f"⚠️ Не сходится на {int(abs(diff))}₽. Проверь суммы.")
+            await say_in_place(msg, f"Не записал: не сходится на {int(abs(diff))}₽. Открой /list и нажми «Чек» ещё раз.",
+                               in_place=pending.get("ask_id", 0))
             return True
         elif len(remaining_cats) > 1 and remainder > 0:
             # Несколько неназванных — спрашиваем по первой
@@ -1568,12 +1386,10 @@ async def handle_list_pending(msg: Message, user_id: str = "") -> bool:
                 "categories": categories,
                 "user_id": p_user_id,
                 "asking_cat": first_cat,
+                "ask_id": pending.get("ask_id", 0),
             })
-            await msg.answer(
-                f"Осталось {int(remainder)}₽ на {', '.join(remaining_cats)}.\n"
-                f"Сколько на {first_cat}?",
-                parse_mode="HTML",
-            )
+            await say_in_place(msg, f"Осталось {int(remainder)}₽ на {', '.join(remaining_cats)}.\nСколько на {first_cat}?",
+                               in_place=pending.get("ask_id", 0))
             return True
         elif not remaining_cats and not named_cats and total > 0:
             # Только total, одна категория
@@ -1583,7 +1399,8 @@ async def handle_list_pending(msg: Message, user_id: str = "") -> bool:
 
         # Всё посчитано — записываем
         pending_del(uid)
-        await _finalize_checkout(msg, named_cats, source, selected_data, categories, p_user_id)
+        await _finalize_checkout(msg, named_cats, source, selected_data, categories, p_user_id,
+                                 ask_id=pending.get("ask_id", 0))
         return True
 
     if action == "list_checkout_split":
@@ -1594,7 +1411,7 @@ async def handle_list_pending(msg: Message, user_id: str = "") -> bool:
         # Ответ на "сколько на X?"
         price_match = re.search(r"(\d+(?:[.,]\d+)?)\s*[кk]?", text)
         if not price_match:
-            await msg.answer("⚠️ Напиши число, например: 800")
+            await msg.answer("Не понял сумму. Напиши число, например: 800.")
             return True
         amount = float(price_match.group(1).replace(",", "."))
         if "к" in text.lower() or "k" in text.lower():
@@ -1617,6 +1434,7 @@ async def handle_list_pending(msg: Message, user_id: str = "") -> bool:
                 pending.get("selected", {}),
                 pending.get("categories", {}),
                 pending.get("user_id", user_id),
+                ask_id=pending.get("ask_id", 0),
             )
         elif remaining_cats:
             # Ещё остались — спрашиваем следующую
@@ -1627,7 +1445,7 @@ async def handle_list_pending(msg: Message, user_id: str = "") -> bool:
             pending["remainder"] = remainder
             pending["asking_cat"] = next_cat
             pending_set(uid, pending)
-            await msg.answer(f"Сколько на {next_cat}? (осталось {int(remainder)}₽)")
+            await say_in_place(msg, f"Сколько на {next_cat}? (осталось {int(remainder)}₽)", in_place=pending.get("ask_id", 0))
         else:
             pending_del(uid)
             await _finalize_checkout(
@@ -1636,26 +1454,8 @@ async def handle_list_pending(msg: Message, user_id: str = "") -> bool:
                 pending.get("selected", {}),
                 pending.get("categories", {}),
                 pending.get("user_id", user_id),
+                ask_id=pending.get("ask_id", 0),
             )
-        return True
-
-    if action == "inv_expiry":
-        skip_words = {"пропустить", "пропусти", "нет", "—", "-", "skip", "не надо", "без"}
-        if text.lower().strip() in skip_words:
-            pending_del(uid)
-            await msg.answer("📦 Ок, без срока годности.")
-            return True
-        date_match = re.search(r"\d{4}-\d{2}-\d{2}", text)
-        if date_match:
-            pending_del(uid)
-            item_id = pending.get("item_id", "")
-            if item_id:
-                await _repo.set_expiry(item_id, date_match.group())
-                item_name = pending.get("item_name", "")
-                await msg.answer(f"📦 {item_name} — срок годности: {date_match.group()}")
-            return True
-        pending_del(uid)
-        await msg.answer("⚠️ Не распознал дату. Формат: <code>YYYY-MM-DD</code>. Пропускаю.", parse_mode="HTML")
         return True
 
     return False
@@ -1670,12 +1470,12 @@ async def _finalize_checkout(
     selected_data: dict[str, dict],
     categories: dict[str, list[str]],
     user_page_id: str,
+    ask_id: int = 0,
 ) -> None:
-    """Записать в Финансы, отметить Done, показать лимиты, показать остатки."""
+    """Записать в Финансы, отметить Done; вопрос о сумме превращается в карточку траты."""
     # 1. Записать в финансы по каждой категории
-    lines = ["✅ <b>Чек записан:</b>"]
     finance_cats: list[dict] = []
-
+    parts: list[str] = []
     for cat, amount in named_cats.items():
         if amount <= 0:
             continue
@@ -1684,7 +1484,7 @@ async def _finalize_checkout(
         _fin_id, finance_cat = await _repo.record_purchase(
             float(amount), cat, source, title, BOT_NAME, user_page_id
         )
-        lines.append(f"  {cat}: {int(amount)}₽ ({title})")
+        parts.append(f"{plain(cat)} {format_rub(amount)}₽")
         finance_cats.append({"category": finance_cat, "amount": amount})
 
     # 2. Все выбранные → Done
@@ -1692,251 +1492,39 @@ async def _finalize_checkout(
     if page_ids:
         await _repo.mark_done(page_ids)
 
-    total = sum(named_cats.values())
-    lines.append(f"\n💰 Итого: {int(total)}₽ · {source}")
-    await msg.answer("\n".join(lines), parse_mode="HTML")
-
-    # 3. Лимиты
-    for fc in finance_cats:
-        try:
-            from nexus.handlers.finance import _check_budget_limit
-            await _check_budget_limit(fc["category"], msg, user_page_id, amount=fc["amount"])
-        except Exception as e:
-            logger.error("checkout budget check: %s", e)
-
-    # 4. Предложить задачу-напоминание / инвентарь (макс 1+1, не для крупных чеков)
-    _REMIND_CATS = {"🐾 Коты", "🏥 Здоровье", "🍜 Продукты"}
-    _INV_CATS = {"🏥 Здоровье"}
-    all_items_flat = list(selected_data.values())
-    if len(all_items_flat) <= 4:
-        # --- Задача-напоминание ---
-        remind_candidate = None
-        for it in all_items_flat:
-            if it.get("recurring"):
-                continue  # клонируется cron-ом
-            if it.get("category") in _REMIND_CATS:
-                remind_candidate = it
-                break
-        if remind_candidate:
-            import hashlib
-            name_hash = hashlib.md5(remind_candidate["name"].encode()).hexdigest()[:8]
-            kb = InlineKeyboardMarkup(inline_keyboard=[[
-                InlineKeyboardButton(text="7 дн", callback_data=f"list_remind_7_{name_hash}"),
-                InlineKeyboardButton(text="14 дн", callback_data=f"list_remind_14_{name_hash}"),
-                InlineKeyboardButton(text="30 дн", callback_data=f"list_remind_30_{name_hash}"),
-                InlineKeyboardButton(text="Нет", callback_data="list_remind_no"),
-            ]])
-            # Сохраняем name для callback
-            pending_set(msg.from_user.id, {
-                "action": "list_remind_meta",
-                "item_name": remind_candidate["name"],
-                "category": remind_candidate["category"],
-                "user_id": user_page_id,
-                "name_hash": name_hash,
-            })
-            await msg.answer(
-                f"⏰ Напомнить купить «{remind_candidate['name']}» снова?",
-                reply_markup=kb,
-            )
-
-        # --- Инвентарь ---
-        inv_candidate = None
-        for it in all_items_flat:
-            if it.get("category") in _INV_CATS:
-                inv_candidate = it
-                break
-        if inv_candidate:
-            # Проверить: был ли в инвентаре (Archived)?
-            try:
-                inv_results = await _repo.inventory_search(inv_candidate["name"], BOT_NAME, user_page_id)
-            except Exception:
-                inv_results = []
-            if not inv_results:
-                import hashlib
-                nh = hashlib.md5(inv_candidate["name"].encode()).hexdigest()[:8]
-                kb = InlineKeyboardMarkup(inline_keyboard=[[
-                    InlineKeyboardButton(text=f"📦 {inv_candidate['name']}", callback_data=f"list_to_inv_{nh}"),
-                    InlineKeyboardButton(text="Нет", callback_data="list_to_inv_no"),
-                ]])
-                # Сохраняем мета для callback
-                uid = msg.from_user.id
-                old_pending = pending_get(uid)
-                if not old_pending or old_pending.get("action") != "list_remind_meta":
-                    pending_set(uid, {
-                        "action": "list_inv_meta",
-                        "item_name": inv_candidate["name"],
-                        "category": inv_candidate["category"],
-                        "user_id": user_page_id,
-                        "name_hash": nh,
-                    })
-                else:
-                    # Добавляем к existing pending
-                    old_pending["inv_name"] = inv_candidate["name"]
-                    old_pending["inv_category"] = inv_candidate["category"]
-                    old_pending["inv_hash"] = nh
-                    pending_set(uid, old_pending)
-                await msg.answer(
-                    f"📦 Добавить в инвентарь?",
-                    reply_markup=kb,
-                )
-
-    # 5. Оставшиеся покупки
-    remaining = await _repo.get("🛒 Покупки", BOT_NAME, user_page_id, status="Not started")
-    if remaining:
-        uid = msg.from_user.id
-        r_lines = [f"\n🛒 <b>Осталось в списке ({len(remaining)}):</b>"]
-        buttons: list[list[InlineKeyboardButton]] = []
-        for it in remaining:
-            cat_emoji = (it.get("category", "").split(" ")[0]) if it.get("category") else ""
-            r_lines.append(f"  ◻️ {it['name']} · {cat_emoji}")
-            buttons.append([InlineKeyboardButton(
-                text=it['name'],
-                callback_data=f"lt_{it['id'][:28]}",
-            )])
-        buttons.append([
-            InlineKeyboardButton(text="✅ Оставить всё", callback_data="lt_remain_keep"),
-            InlineKeyboardButton(text="🗑️ Архивировать всё", callback_data="lt_remain_archive_all"),
-        ])
-        kb = InlineKeyboardMarkup(inline_keyboard=buttons)
-        sent = await msg.answer("\n".join(r_lines), parse_mode="HTML", reply_markup=kb)
-        pending_set(uid, {
-            "action": "list_remain_select",
-            "selected": [],
-            "msg_id": sent.message_id,
-            "user_id": user_page_id,
-            "list_type": "🛒 Покупки",
-        })
+    names = ", ".join(it["name"] for it in selected_data.values()) or "Чек"
+    card = record_card(names, f"−{format_rub(sum(named_cats.values()))}₽", *(parts if len(parts) > 1 else
+                       [plain(c) for c in named_cats]), plain(source))
+    await say_in_place(msg, await _with_limits(card, msg, finance_cats, user_page_id), in_place=ask_id)
 
 
-# ── Callback: напомнить купить снова ─────────────────────────────────────────
-
-@router.callback_query(lambda c: c.data and c.data.startswith("list_remind_") and c.data != "list_remind_no")
-async def on_list_remind(query: CallbackQuery, user_id: str = "") -> None:
-    uid = query.from_user.id
-    pending = pending_get(uid)
-    if not pending:
-        await query.answer("⏰ Сессия истекла.")
-        return
-    # Извлечь дни из callback: list_remind_7_abc12345
-    parts = query.data.split("_")  # ["list", "remind", "7", "abc12345"]
-    days = int(parts[2]) if len(parts) >= 4 else 14
-    item_name = pending.get("item_name", "")
-    category = pending.get("category", "")
-    p_user_id = pending.get("user_id", user_id)
-
-    # Создать задачу-напоминание
-    from datetime import date, timedelta
-    deadline = (date.today() + timedelta(days=days)).isoformat()
-    reminder = (date.today() + timedelta(days=max(days - 1, 1))).isoformat()
-    try:
-        await deeds.create(user_id=p_user_id, title=f"Купить {item_name}", priority="Важно", category=category,
-                           deadline=deadline, reminder=reminder + "T10:00", tz_offset=3, tg_id=query.from_user.id)
-    except Exception as e:
-        logger.error("on_list_remind create task: %s", e)
-        await query.answer("⚠️ Не удалось создать напоминание.", show_alert=True)
-        return
-
-    # Очистить только remind-мету из pending (оставить inv-мету если есть)
-    if pending.get("action") == "list_remind_meta":
-        if pending.get("inv_name"):
-            pending["action"] = "list_inv_meta"
-            pending_set(uid, pending)
-        else:
-            pending_del(uid)
-
-    try:
-        await query.message.edit_text(f"⏰ Напоминание: купить «{item_name}» через {days} дн.")
-    except Exception:
-        pass
-    await query.answer("✅ Напоминание создано!")
+# Кнопки убранных диалогов на старых сообщениях: ответить, а не молчать
+_GONE = ("list_remind_", "list_to_inv_", "list_skip_expiry", "list_complete_task_", "list_keep_task", "lt_remain_")
 
 
-@router.callback_query(lambda c: c.data == "list_remind_no")
-async def on_list_remind_no(query: CallbackQuery, user_id: str = "") -> None:
-    uid = query.from_user.id
-    pending = pending_get(uid)
-    if pending and pending.get("action") == "list_remind_meta":
-        if pending.get("inv_name"):
-            pending["action"] = "list_inv_meta"
-            pending_set(uid, pending)
-        else:
-            pending_del(uid)
+@router.callback_query(lambda c: c.data and c.data.startswith(_GONE))
+async def on_gone_button(query: CallbackQuery) -> None:
+    await query.answer("Эта кнопка из старого диалога.")
     try:
         await query.message.edit_reply_markup()
     except Exception:
         pass
-    await query.answer()
 
 
-# ── Callback: добавить в инвентарь после чека ────────────────────────────────
-
-@router.callback_query(lambda c: c.data and c.data.startswith("list_to_inv_") and c.data != "list_to_inv_no")
-async def on_list_to_inv(query: CallbackQuery, user_id: str = "") -> None:
-    uid = query.from_user.id
-    pending = pending_get(uid)
-    item_name = ""
-    category = ""
-    p_user_id = user_id
-    if pending:
-        item_name = pending.get("inv_name") or pending.get("item_name", "")
-        category = pending.get("inv_category") or pending.get("category", "")
-        p_user_id = pending.get("user_id", user_id)
-        pending_del(uid)
-    if not item_name:
-        await query.answer("⏰ Сессия истекла.")
+@router.callback_query(lambda c: c.data and c.data.startswith(("lu:", "le:")))
+async def on_record_button(query: CallbackQuery, user_id: str = "") -> None:
+    """«Вернуть» и «Изменить» под записью списков: только своя запись."""
+    verb, key = query.data.split(":", 1)
+    if verb == "le":
+        await query.answer("Ответь на это сообщение: что поменять.", show_alert=True)
         return
-
-    created = await _repo.add(
-        [{"name": item_name, "category": category, "quantity": 1}],
-        "📦 Инвентарь", BOT_NAME, p_user_id,
-    )
-    if created:
-        c = created[0]
-        pending_set(uid, {
-            "action": "inv_expiry",
-            "item_id": c["id"],
-            "item_name": c["name"],
-            "user_id": p_user_id,
-        })
-        kb = InlineKeyboardMarkup(inline_keyboard=[[
-            InlineKeyboardButton(text="⏭️ Пропустить", callback_data="list_skip_expiry"),
-        ]])
-        try:
-            await query.message.edit_text(f"📦 {item_name} добавлен в инвентарь!")
-        except Exception:
-            pass
-        await query.message.answer(
-            "📅 Срок годности?",
-            reply_markup=kb,
-        )
-    else:
-        await query.answer("⚠️ Не удалось добавить.")
-    await query.answer()
-
-
-@router.callback_query(lambda c: c.data == "list_to_inv_no")
-async def on_list_to_inv_no(query: CallbackQuery, user_id: str = "") -> None:
-    uid = query.from_user.id
-    pending = pending_get(uid)
-    if pending and pending.get("action") in ("list_inv_meta", "list_remind_meta"):
-        pending_del(uid)
-    try:
-        await query.message.edit_reply_markup()
-    except Exception:
-        pass
-    await query.answer()
-
-
-# ── Callback: добавить в покупки из инвентаря ─────────────────────────────────
-
-@router.callback_query(lambda c: c.data == "list_skip_expiry")
-async def on_skip_expiry(query: CallbackQuery, user_id: str = "") -> None:
-    uid = query.from_user.id
-    pending_del(uid)
-    try:
-        await query.message.edit_text("📦 Готово, без срока годности.")
-    except Exception:
-        pass
+    saved = pending_kv.get(query.from_user.id, f"list_added:{key}", ttl=_UNDO_TTL)
+    if not saved or not user_id or saved.get("user_id") != user_id:
+        await query.answer("Не нашёл эту запись. Открой /list.", show_alert=True)
+        return
+    await _repo.archive(saved["ids"])
+    pending_kv.delete(query.from_user.id, f"list_added:{key}")
+    await query.message.edit_text("Убрал.")
     await query.answer()
 
 
@@ -1953,10 +1541,10 @@ async def on_list_to_buy(query: CallbackQuery, user_id: str = "") -> None:
         pass
     created = await _repo.add([{"name": item_name, "category": category}], "🛒 Покупки", BOT_NAME, user_id)
     if created:
-        cat_emoji = category.split(" ")[0] if " " in category else ""
-        await query.message.edit_text(f"🛒 «{item_name}» добавлен в покупки! {cat_emoji}")
+        await query.message.edit_text(record_card(item_name, "в покупки", plain(category)), parse_mode="HTML",
+                                      reply_markup=_buttons(query.from_user.id, [created[0]["id"]], user_id))
     else:
-        await query.answer("⚠️ Не удалось добавить.")
+        await query.answer("Не добавил. Нажми ещё раз.", show_alert=True)
 
 
 # ── Callback: вычеркнуть из списка после записи расхода ──────────────────────

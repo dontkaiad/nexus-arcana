@@ -36,56 +36,11 @@ def _call(data):
     return c
 
 
-# ── кастомный лимит: кнопка «Другая сумма» → ввод числа → сохранение ──────────
-
-@pytest.mark.asyncio
-async def test_custom_limit_button_then_amount_saves():
-    import nexus.handlers.finance as fin
-
-    with patch.object(fin, "_save_limit_to_memory", AsyncMock()) as m_save:
-        await fin.on_set_limit(_call("setlim_кафе_custom"), user_id="u")
-        # число приходит следующим сообщением — через gate handle_finance_pending
-        handled = await fin.handle_finance_pending(_msg("5000"), user_id="u")
-
-    assert handled is True
-    m_save.assert_awaited_once_with("кафе", 5000, "u")
-
-
-@pytest.mark.asyncio
-async def test_custom_limit_accepts_k_suffix():
-    import nexus.handlers.finance as fin
-    with patch.object(fin, "_save_limit_to_memory", AsyncMock()) as m_save:
-        await fin.on_set_limit(_call("setlim_привычки_custom"), user_id="u")
-        await fin.handle_finance_pending(_msg("15к"), user_id="u")
-    m_save.assert_awaited_once_with("привычки", 15000, "u")
-
-
-@pytest.mark.asyncio
-async def test_custom_limit_cancel():
-    import nexus.handlers.finance as fin
-    with patch.object(fin, "_save_limit_to_memory", AsyncMock()) as m_save:
-        await fin.on_set_limit(_call("setlim_кафе_custom"), user_id="u")
-        handled = await fin.handle_finance_pending(_msg("отмена"), user_id="u")
-    assert handled is True
-    m_save.assert_not_awaited()
-
 
 @pytest.mark.asyncio
 async def test_gate_noop_without_pending():
     import nexus.handlers.finance as fin
     assert await fin.handle_finance_pending(_msg("что угодно"), user_id="u") is False
-
-
-@pytest.mark.asyncio
-async def test_custom_limit_survives_restart():
-    """Между кнопкой и вводом числа процесс перезапустился — состояние в
-    SQLite, не в памяти."""
-    import nexus.handlers.finance as fin
-    await fin.on_set_limit(_call("setlim_кафе_custom"), user_id="u")
-    # эмулируем: gate вызывается «после рестарта» — новое соединение к kv
-    with patch.object(fin, "_save_limit_to_memory", AsyncMock()) as m_save:
-        assert await fin.handle_finance_pending(_msg("8000"), user_id="u") is True
-    m_save.assert_awaited_once_with("кафе", 8000, "u")
 
 
 # ── переплата по долгу: kv-стор ─────────────────────────────────────────────

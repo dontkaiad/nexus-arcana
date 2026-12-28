@@ -11,6 +11,7 @@ from aiogram.enums import ParseMode
 from aiogram.filters import Command
 from aiogram.types import Message, CallbackQuery, InlineKeyboardMarkup, InlineKeyboardButton
 
+from core.record_card import Aside, plain, record_card
 from core import memory_secrets
 from core.config import config
 from core import failures
@@ -1325,9 +1326,8 @@ async def on_receipt(query: CallbackQuery, user_id: str = "") -> None:
         by_cat[key]["names"].append(item["name"])
         by_cat[key]["total"] += item.get("amount", 0)
 
-    lines = ["✅ <b>Записано:</b>"]
-    for key, data in by_cat.items():
-        desc = ", ".join(data["names"])
+    names, facts = [], []
+    for data in by_cat.values():
         fin_type = "💰 Доход" if data["type"] == "income" else "💸 Расход"
         await _fin_repo.add(
             date=today_str,
@@ -1335,38 +1335,29 @@ async def on_receipt(query: CallbackQuery, user_id: str = "") -> None:
             category=data["cat"],
             type_=fin_type,
             source=source,
-            description=desc,
+            description=", ".join(data["names"]),
             bot_label="☀️ Nexus",
             user_id=p_user_id,
         )
-        sign = "+" if data["type"] == "income" else ""
-        lines.append(f"  {data['cat']}: {sign}{int(data['total'])}₽ ({desc})")
+        sign = "+" if data["type"] == "income" else "−"
+        names += data["names"]
+        facts.append(f"{plain(data['cat'])} {sign}{int(data['total'])}₽")
+    card = record_card(", ".join(names), *facts, plain(source))
 
-    # Раздельные итоги
-    total_exp = sum(d["total"] for d in by_cat.values() if d["type"] == "expense")
-    total_inc = sum(d["total"] for d in by_cat.values() if d["type"] == "income")
-    totals = []
-    if total_exp:
-        totals.append(f"Расходы: {int(total_exp)}₽")
-    if total_inc:
-        totals.append(f"Доходы: +{int(total_inc)}₽")
-    if totals:
-        lines.append("\n" + " · ".join(totals) + f" · {source}")
-
-    try:
-        await query.message.edit_text("\n".join(lines), parse_mode="HTML")
-    except Exception:
-        await query.message.answer("\n".join(lines), parse_mode="HTML")
-
-    # Лимиты (только для расходов)
-    for key, data in by_cat.items():
+    # Лимиты (только для расходов) — строками под той же карточкой
+    aside = Aside(query.message)
+    for data in by_cat.values():
         if data["type"] == "expense":
             try:
                 from nexus.handlers.finance import _check_budget_limit
-                await _check_budget_limit(data["cat"], query.message, p_user_id,
-                                          amount=data["total"], tz_offset=tz_offset)
+                await _check_budget_limit(data["cat"], aside, p_user_id, amount=data["total"], tz_offset=tz_offset)
             except Exception:
                 pass
+
+    try:
+        await query.message.edit_text(aside.under(card), parse_mode="HTML")
+    except Exception:
+        await query.message.answer(aside.under(card), parse_mode="HTML")
 
     await query.answer("👌 Записано!")
 
@@ -1438,15 +1429,15 @@ async def on_finance_clarify(query: CallbackQuery, user_id: str = "") -> None:
 
     if fin_type == "expense":
         type_label = "💸 Расход"
-        icon, sign = "💸", "−"
+        sign = "−"
         source = finance_data["source"]
     elif fin_type == "income":
         type_label = "💰 Доход"
-        icon, sign = "💰", "+"
+        sign = "+"
         source = finance_data["source"]
     elif fin_type == "barter":
         type_label = "💸 Расход"
-        icon, sign = "💸", "−"
+        sign = "−"
         source = "🔄 Бартер"
     else:
         return
@@ -1463,26 +1454,24 @@ async def on_finance_clarify(query: CallbackQuery, user_id: str = "") -> None:
     )
 
     if result:
-        text_msg = (
-            f"{icon} <b>{sign}{finance_data['amount']:,.0f}₽</b> · "
-            f"<b>{finance_data['title']}</b>\n"
-            f"🏷 {finance_data['category']} <i>{source}</i>"
-        )
+        text_msg = record_card(finance_data["title"], f"{sign}{finance_data['amount']:,.0f}₽",
+                               plain(finance_data["category"]), plain(source))
     else:
-        text_msg = "❌ Ошибка записи в Notion"
+        text_msg = "Не записал. Пришли трату ещё раз."
 
     await query.message.edit_text(text_msg)
     await query.answer("✅ Сохранено")
 
     if result:
         # Раньше кнопочный выбор типа не запускал ни бюджет-чек/список покупок
-        # (expense), ни подушку/предложение закрыть задачу (income) — общая
-        # логика с прямым classify()-путём вынесена в core.classifier.finance_post_save.
+        # (expense), ни подушку (income) — общая логика с прямым classify()-путём в core.classifier.finance_post_save.
         from core.classifier import finance_post_save
-        await finance_post_save(
+        under = await finance_post_save(
             fin_type, finance_data["category"], finance_data["title"],
             finance_data["amount"], query.message, stored_uid or user_id, _tz,
         )
+        if under:
+            await query.message.edit_text("\n".join([text_msg, *under]))
 
 
 _UNKNOWN_TTL = 300  # 5 min

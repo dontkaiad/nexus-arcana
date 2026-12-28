@@ -30,7 +30,7 @@ The first gate that takes the message ends the processing.
 | # | Gate | Catches | Leads to |
 |---|------|---------|----------|
 | G1 | budget setup state | any text while the setup is `collecting` / `adjusting` / `awaiting_debt_strategy`; with a shown plan, commands of other domains are let through (`_is_other_domain_command`) | budget dialog |
-| G2 | finance pending | the answer to "split a large income" or "another limit amount" | finance |
+| G2 | finance pending | the answer to "split a large income" | finance |
 | G3 | list pending | checklist items, expiry date and other list questions; multiselect states let text through | lists |
 | G4 | receipt clarification | text while a photographed receipt waits for categories | finance |
 | G5 | quick budget trigger | "покажи бюджет", "сколько могу тратить / свободных", "бюджет на месяц", anywhere in the text | budget analysis |

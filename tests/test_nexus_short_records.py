@@ -52,3 +52,24 @@ def test_tasks_notes_and_memory_of_nexus_are_built_by_one_function():
                  "nexus/agent/act.py"):
         own = [f"{name}:{line}" for line, value in _strings(ROOT / name) if value.startswith("<b>") and "\n" in value]
         assert own == [], own
+
+
+#: вопросы и заголовки, убранные из списков, покупок, инвентаря и трат (второй PR #693)
+REMOVED = re.compile(r"Срок годности\?|Напомнить купить|Добавить в инвентарь\?|Завершить задачу|Хочешь поставить лимит|"
+                     r"Похоже на задачу|Чек записан|Добавлено в покупки|Осталось в списке")
+
+
+def test_no_follow_up_questions_after_purchases_and_money():
+    files = [*sorted((ROOT / "nexus").rglob("*.py")), ROOT / "core" / "classifier.py"]
+    said = [f"{p.relative_to(ROOT)}:{line} {value[:60]!r}" for p in files
+            for line, value in _strings(p) if REMOVED.search(value)]
+    assert said == []
+
+
+def test_lists_purchases_inventory_and_money_use_the_same_builder():
+    for name in ("nexus/handlers/lists.py", "core/classifier.py", "nexus/nexus_bot.py", "nexus/agent/act.py"):
+        src = (ROOT / name).read_text(encoding="utf-8")
+        assert "record_card(" in src and "def record_card" not in src, name
+    for name in ("nexus/handlers/lists.py", "core/classifier.py"):
+        own = [f"{name}:{line}" for line, value in _strings(ROOT / name) if "₽</b>" in value and "·" in value]
+        assert own == [], own

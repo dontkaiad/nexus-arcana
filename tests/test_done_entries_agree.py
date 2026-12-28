@@ -155,15 +155,6 @@ async def _multi(tid):
     await tasks_done.cb_done_multi_confirm(_call("done_multi_confirm"))
 
 
-async def _cross(tid):
-    await tasks_done.on_task_cross(_call(f"task_cross_{tid}"))
-
-
-async def _checklist(tid):
-    with patch.object(lists._repo, "find_task", AsyncMock(return_value=[{"id": tid}])):
-        await lists.on_complete_task(_call(f"list_complete_task_{tid}"), user_id=MARK)
-
-
 async def _edit(tid):
     await tasks_edit._apply_edit(_msg(), "task", tid, TITLE, "status", "готово", MARK)
 
@@ -173,7 +164,7 @@ async def _grouped(tid):
 
 
 ENTRIES = {"miniapp": _miniapp, "button": _button, "reply": _reply, "text": _text, "select": _select, "multi": _multi,
-           "cross": _cross, "checklist": _checklist, "edit": _edit, "grouped": _grouped}
+           "edit": _edit, "grouped": _grouped}
 
 
 def _utc(*a) -> datetime:
@@ -279,7 +270,7 @@ async def test_reopen_clears_the_completion_sets_the_jobs_and_removes_the_expens
 
 
 @pytest.mark.parametrize("owner", [OTHER, ""])
-@pytest.mark.parametrize("entry", ["miniapp", "button", "reply", "select", "cross", "grouped"])
+@pytest.mark.parametrize("entry", ["miniapp", "button", "reply", "select", "grouped"])
 async def test_a_task_of_nobody_or_of_another_owner_is_not_touched(world, owner, entry):
     tid = make(user=owner, note="оплата 100 ₽")
     before = state(tid, world)

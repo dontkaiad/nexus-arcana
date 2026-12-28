@@ -6,9 +6,8 @@
 подзадачи чеклиста бот показывал «🎉 Все подзадачи готовы!», но статус
 родительской записи в БД не менялся.
 
-- Nexus (`nexus/handlers/lists.py` on_checkout → on_complete_task) уже
-  проставлял статус правильно — тест здесь регрессионный, фиксирует что
-  реально работающий путь не сломан.
+- Nexus (`nexus/handlers/lists.py` on_checkout) с #693 задачу не предлагает
+  закрыть: говорит, что пункты готовы, в том же сообщении.
 - Arcana (`arcana/handlers/lists.py` on_checkout) group-complete вообще не
   детектила и work_id никогда не получал шанс закрыться — это и есть фикс.
 """
@@ -17,8 +16,6 @@ from __future__ import annotations
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-from core.repos.pg_tasks_repo import Task
-from deeds_stub import stubbed
 
 import nexus.handlers.lists as nx
 import arcana.handlers.lists as ar
@@ -40,49 +37,23 @@ def _fake_query(data: str, uid: int = 555) -> MagicMock:
 # ── Nexus: ✅ Задачи ──────────────────────────────────────────────────────────
 
 @pytest.mark.asyncio
-async def test_nexus_checkout_offers_complete_task_on_group_done():
+async def test_nexus_checkout_says_the_group_is_done_in_the_same_message():
+    """#693: один ответ на нажатие — список превращается в запись, вопроса «завершить задачу?» нет."""
     uid = 5551
-    pending_set(uid, {
-        "action": "list_select",
-        "selected": ["101"],
-        "list_type": None,
-        "user_id": "u1",
-    })
-    item = {
-        "id": "101", "name": "Зажечь свечу", "type": "📋 Чеклист",
-        "group": "Ритуал для Нюши", "task_rel": "42", "status": "Not started",
-    }
+    pending_set(uid, {"action": "list_select", "selected": ["101"], "list_type": None, "user_id": "u1"})
+    item = {"id": "101", "name": "Зажечь свечу", "type": "📋 Чеклист", "group": "Ритуал для Нюши",
+            "task_rel": "42", "status": "Not started"}
     q = _fake_query("lt_checkout", uid)
+    q.message.edit_text = AsyncMock()
 
     with patch.object(nx, "_fetch_all_display_items", AsyncMock(return_value=[item])), \
          patch.object(nx._repo, "mark_done", AsyncMock(return_value=1)):
         await nx.on_checkout(q, user_id="u1")
 
-    texts = [c.args[0] for c in q.message.answer.await_args_list]
-    assert any("🎉 Все подзадачи «Ритуал для Нюши» готовы!" in t for t in texts)
-
-    confirm_calls = [c for c in q.message.answer.await_args_list
-                     if "Завершить задачу" in c.args[0]]
-    assert confirm_calls, "должна предложить завершить родительскую задачу"
-    kb = confirm_calls[0].kwargs.get("reply_markup")
-    cb_data = kb.inline_keyboard[0][0].callback_data
-    assert cb_data == "list_complete_task_42"
-
+    q.message.answer.assert_not_awaited()
+    assert q.message.edit_text.await_args.args[0] == \
+        "<b>Зажечь свечу</b>\nготово · все пункты «Ритуал для Нюши» готовы"
     pending_del(uid)
-
-
-@pytest.mark.asyncio
-async def test_nexus_on_complete_task_marks_status_done():
-    """Тап по «✅ Завершить задачу» реально проставляет Done (регрессия)."""
-    q = _fake_query("list_complete_task_42")
-
-    with patch.object(nx._repo, "find_task", AsyncMock(return_value=[])), \
-         stubbed(Task(id="42", title="собрать сумку")) as stub:
-        await nx.on_complete_task(q, user_id="u1")
-
-    assert stub.claim_done.await_args.args[0] == "42"
-    q.message.reply.assert_awaited_once()
-    assert "выполненная" in q.message.reply.await_args.args[0]
 
 
 # ── Arcana: 🔮 Работы ─────────────────────────────────────────────────────────

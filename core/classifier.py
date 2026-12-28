@@ -3,10 +3,12 @@ from __future__ import annotations
 
 import json
 import logging
+import html
 import re
 from datetime import datetime, timezone, timedelta
-from typing import Any, Dict
+from typing import Any, Dict, List
 
+from core.record_card import plain, record_card
 from core import memory_secrets
 from core import categories
 from core.claude_client import ask_claude
@@ -1252,76 +1254,45 @@ async def classify(text: str, tz_offset: int = 3, user_id: str = "") -> list[dic
 
 
 async def finance_post_save(kind: str, category: str, title: str, amount: float,
-                            msg, user_id: str, tz_offset: int = 3) -> None:
-    """Действия после сохранения финансовой записи — общие для прямого
-    classify()-пути (высокая confidence) и кнопочного finance_clarify
-    (nexus_bot.py:on_finance_clarify, низкая confidence + явный выбор кнопкой).
+                            msg, user_id: str, tz_offset: int = 3) -> List[str]:
+    """Действия после сохранения финансовой записи — общие для прямого classify()-пути (высокая confidence) и кнопочного
+    finance_clarify (nexus_bot.py:on_finance_clarify).
 
-    Раньше кнопочный путь просто писал запись в Финансы и на этом
-    останавливался — без бюджет-чека/списка покупок (expense) и без
-    непредвиденного дохода в подушку/предложения закрыть задачу (income).
+    → строки для карточки этой записи: сообщений вдогонку нет (#693). Вопрос с кнопками о крупном доходе уходит как был.
     kind == "barter" считается как expense (запись и так идёт как 💸 Расход).
     """
+    from core.record_card import Aside
+    aside = Aside(msg)
     if kind in ("expense", "barter"):
         logger.info("finance_post_save: expense/barter category=%s — calling budget check", category)
         try:
             from nexus.handlers.finance import _check_budget_limit
-            await _check_budget_limit(category, msg, user_id, amount=amount, tz_offset=tz_offset)
+            await _check_budget_limit(category, aside, user_id, amount=amount, tz_offset=tz_offset)
         except Exception as e:
             logger.error("budget check error: %s", e, exc_info=True)
-        # Предложить вычеркнуть из списка покупок
+        # Купленное, названное целиком, вычёркивается из списка само — без вопроса вдогонку
         try:
             from core.list_manager import find_matching_items
-            from aiogram.types import InlineKeyboardMarkup, InlineKeyboardButton
+            from core.repos.lists_repo import ListsRepo
             matches = await find_matching_items(title, category, "☀️ Nexus", user_id)
-            if matches:
-                buttons = []
-                item_names = []
-                for m in matches[:3]:
-                    cat_e = (m.get("category") or "").split(" ")[0]
-                    item_names.append(f"◻️ {m['name']} · {cat_e}")
-                    buttons.append([InlineKeyboardButton(
-                        text=f"✅ {m['name']}",
-                        callback_data=f"list_cross_{m['id'][:28]}",
-                    )])
-                buttons.append([InlineKeyboardButton(text="Нет", callback_data="list_cross_no")])
-                await msg.answer(
-                    f"🛒 Есть в списке:\n" + "\n".join(item_names),
-                    reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons),
-                    parse_mode="HTML",
-                )
+            crossed = []
+            for m in matches:
+                if re.search(rf"(?<!\w){re.escape(m['name'])}(?!\w)", title, re.IGNORECASE):
+                    await ListsRepo().mark_item_done(m["id"])
+                    crossed.append(m["name"])
+            if crossed:
+                aside.lines.append("вычеркнул из покупок: " + html.escape(", ".join(crossed), quote=False))
         except Exception as e:
-            logger.debug("list cross-off check: %s", e)
+            logger.debug("list cross-off: %s", e)
     elif kind == "income":
         # Непредвиденный доход (не ЗП/практика/жильё) → распределить:
         # тихо (< 50k) или с кнопками ручного выбора (>= 50k). #208.
         try:
             from nexus.handlers.finance import handle_windfall_income
-            await handle_windfall_income(msg, amount, category, title, user_id)
+            await handle_windfall_income(aside, amount, category, title, user_id)
         except Exception as e:
             logger.error("windfall income handler error: %s", e, exc_info=True)
-
-    # Предложить закрыть подходящую открытую задачу — "продала телевизор
-    # 4000" должен спросить какую из "продать телевизор большой"/"на кухне"
-    # закрыть, а не тихо записать деньги отдельно от задач (для всех типов).
-    try:
-        from aiogram.types import InlineKeyboardMarkup, InlineKeyboardButton
-        from nexus.handlers.tasks import find_task_matches_for_finance
-        task_matches = await find_task_matches_for_finance(title, user_id)
-        if task_matches:
-            buttons = [
-                [InlineKeyboardButton(text=f"✅ {t_title}", callback_data=f"task_cross_{t_id}")]
-                for t_id, t_title in task_matches
-            ]
-            buttons.append([InlineKeyboardButton(text="Нет", callback_data="task_cross_no")])
-            await msg.answer(
-                "✅ Похоже на задачу — закрыть какую-то из них?\n" +
-                "\n".join(f"◻️ {t_title}" for _, t_title in task_matches),
-                reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons),
-                parse_mode="HTML",
-            )
-    except Exception as e:
-        logger.debug("task cross-off check: %s", e)
+    return aside.lines
 
 
 async def process_item(data: Dict[str, Any], original_text: str, msg, clarify: dict, user_id: str = "") -> str:
@@ -1503,7 +1474,6 @@ async def process_item(data: Dict[str, Any], original_text: str, msg, clarify: d
     
     if kind == "parse_error":
         logged = await log_error(original_text, "parse_error", _classify_last_raw, error_code="–")
-        notion_status = "залогировано"
         raw_preview = _classify_last_raw[:200] if _classify_last_raw else "—"
         return f"❌ Не понял: <code>{raw_preview}</code>\n{notion_status}"
 
@@ -1608,7 +1578,7 @@ async def process_item(data: Dict[str, Any], original_text: str, msg, clarify: d
                         )])
                     buttons.append([InlineKeyboardButton(text="Нет", callback_data="list_cross_no")])
                     await msg.answer(
-                        f"🛒 Есть в списке (без цены не записал в расходы):\n" + "\n".join(item_names),
+                        "Без суммы трату не записал. Вычеркнуть из покупок?\n" + "\n".join(item_names),
                         reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons),
                         parse_mode="HTML",
                     )
@@ -1637,14 +1607,12 @@ async def process_item(data: Dict[str, Any], original_text: str, msg, clarify: d
         )
         if result:
             sign = "−" if kind == "expense" else "+"
-            icon = "💸" if kind == "expense" else "💰"
-            await finance_post_save(kind, category, title, amount, msg, user_id, _fin_tz)
-            return f"{icon} <b>{sign}{amount:,.0f}₽</b> · <b>{title}</b>\n🏷 {category} <i>{source}</i>"
+            under = await finance_post_save(kind, category, title, amount, msg, user_id, _fin_tz)
+            return "\n".join([record_card(title, f"{sign}{amount:,.0f}₽", plain(category), plain(source)), *under])
         
         logged = await log_error(original_text, "processing_error", _classify_last_raw,
                                  "finance_add вернул None", error_code="–")
-        notion_status = "залогировано"
-        return f"❌ Ошибка записи финансов · {notion_status}"
+        return "Не записал трату. Пришли ещё раз."
 
     # UPDATE - исправить последнюю финансовую запись
     if kind == "update":
