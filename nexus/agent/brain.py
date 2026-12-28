@@ -11,7 +11,7 @@ from core import claude_client, llm_fallback, module_map
 from core.link_preview import find_urls
 from core.llm_prices import cost
 from core.date_extract import parse_when
-from core.verb_tense import has_infinitive, has_past_form, things
+from core.verb_tense import has_infinitive, has_imperative, has_past_form, has_present_form, things
 from nexus.agent import look, tools
 
 logger = logging.getLogger("nexus.agent")
@@ -85,7 +85,12 @@ def is_small_talk(text: str) -> bool:
 
 
 # «надо…» и срок — это дело, а не заметка (#647)
-_MUST = re.compile(r"(?<![а-яё])(надо|нужно|не забы(?:ть|дь))(?![а-яё])", re.I)
+_MUST = re.compile(r"(?<![а-яё])(?:надо|нужно)(?![а-яё])", re.I)
+# «не надо», «не очень нужно», «ну надо же»: the word asks for nothing
+_NOT_MUST = re.compile(
+    r"(?<![а-яё])(?:не\s+(?:(?:очень|особо|так|уж|и|больше|обязательно)\s+){0,2}(?:надо|нужно)|надо\s+же)(?![а-яё])", re.I
+)
+_REMEMBER = re.compile(r"(?<![а-яё])не забы(?:ть|дь)(?![а-яё])", re.I)
 _DUE = re.compile(r"(?<![а-яё])(?:до|к)\s+(?:\d|понедельник|вторник|сред|четверг|пятниц|суббот|воскресен|конца|завтра)", re.I)
 _IDEA = re.compile(r"^\W*(идея|мысль|заметка|запиши|на будущее)(?![а-яё])", re.I)
 # her words ask for words back, whether or not they end with «?»
@@ -95,10 +100,17 @@ _ASKS = re.compile(r"(?<![а-яё])(подскажи|расскажи|напом
 def reads_as_task(text: str, tz_offset: int, now: datetime) -> bool:
     if not text or _IDEA.match(text) or is_question(text) or has_past_form(text):
         return False
-    if _MUST.search(text) or (_DUE.search(text) and has_infinitive(text)):
+    if _REMEMBER.search(text):
         return True
+    asked = _NOT_MUST.sub(" ", text)
+    if _MUST.search(asked):
+        return has_infinitive(asked)
+    # «не надо звонить завтра» has a term and an infinitive and is still nothing to do;
+    # «Тучка любит вставать в 9» tells how things are
+    if asked != text or has_present_form(text) or not (has_infinitive(text) or has_imperative(text)):
+        return False
     when = parse_when(text, tz_offset, now)
-    return bool(when["time"] or (when["date"] and has_infinitive(text)))
+    return bool(when["time"] or when["date"] or _DUE.search(text))
 
 
 def as_tasks(actions: List[dict], thought: Any, tz_offset: int, now: datetime) -> List[dict]:

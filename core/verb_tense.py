@@ -77,6 +77,16 @@ def has_infinitive(text: str) -> bool:
     return any(pos == "INFN" for w in _WORD_RE.findall((text or "").lower()) for pos, _, _ in _forms(w))
 
 
+def has_present_form(text: str) -> bool:
+    """«Работает», «любит»: the text tells how things are, it asks for nothing."""
+    return any(pos == "VERB" and tense == "pres" for w in _WORD_RE.findall((text or "").lower()) for pos, tense, _ in _forms(w))
+
+
+def has_imperative(text: str) -> bool:
+    """«Купи», «позвони»: the most likely reading of a word is an order."""
+    return any("impr" in _morph().parse(w)[0].tag for w in _WORD_RE.findall((text or "").lower()))
+
+
 def has_past_form(text: str) -> bool:
     """A past verb that is neither negated nor only an intention."""
     words = _WORD_RE.findall((text or "").lower())
