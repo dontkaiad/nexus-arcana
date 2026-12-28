@@ -39,11 +39,6 @@ PLACES = {"n": ("Заметка", "notes"), "t": ("Дело", "tasks"), "b": ("�
 # the question about a page that did not open is answered by code: what each answer does with the note already made
 LINK_ANSWERS = {"Почитать": None, "Купить": "b", "Одежда и уход": "w"}
 
-# what `add_task` cannot say yet: a repeat and «напомни за час». The old way can, so such a thought is its.
-_OLD_ONLY_TASK = re.compile(
-    r"кажд|ежедн|еженед|ежемес|ежегод|раз в |\bпо (понедельникам|вторникам|средам|четвергам|пятницам|субботам|воскресеньям|"
-    r"будням|выходным|утрам|вечерам)|напомни\w*( мне)? за ", re.I)
-
 # addresses are never «read in the other layout»: with a scheme, or a host followed by a path
 _ADDRESS = re.compile(r"(https?://\S+|\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}/\S*)", re.I)
 
@@ -285,8 +280,6 @@ async def _finish(msg, user_id: str, thought, ctx: act.Ctx, result: Dict[str, An
     actions = result.get("actions") or []
     needed = {"links" if _bare_link(thought) and a["tool"] == "add_note" else KIND_OF.get(a["tool"], "")
               for a in actions if a["tool"] not in ("ask", "leave_to_old")}
-    if any(a["tool"] == "add_task" for a in actions) and _OLD_ONLY_TASK.search(f"{thought.text}\n{ctx.heard}"):
-        needed.add("old way only")
     if result["status"] != "planned" or not actions or any(a["tool"] == "leave_to_old" for a in actions) or needed - on:
         if await agent_repo.written(user_id, thought.id):
             # part of it is on record already: the old way would write it twice, so the rest is only told
@@ -315,6 +308,7 @@ async def _finish(msg, user_id: str, thought, ctx: act.Ctx, result: Dict[str, An
         return
     ctx.claude_only, ctx.backup = ctx.claude_only or bool(result.get("claude_only")), bool(result.get("backup"))
     await act.new_categories(ctx, actions)
+    ctx.sole_task = sum(a["tool"] == "add_task" for a in actions) == 1
     lines, question, answered, kinds_written = [], None, False, []
     for a in actions:
         args = a.get("input") or {}
@@ -500,9 +494,7 @@ async def answer(msg, user_id: str, thought_id: int, choice: str) -> None:
     with llm_fallback.allowed(home_only=sensitive):      # her question may quote what a client's card said
         result = await brain.plan(user_id, thought, tz_offset=ctx.tz_offset, rules=rules, asked=True)
     thought.text = original
-    # a repeat or «напомни за» said in the answer goes to the old way together with the words
-    again = f"{original} {choice}" if _OLD_ONLY_TASK.search(choice) else original
-    await _finish(msg, user_id, thought, ctx, result, [(msg, again, user_id)],
+    await _finish(msg, user_id, thought, ctx, result, [(msg, original, user_id)],
                   in_place=(thought.result or {}).get("question_message") or 0)
 
 
@@ -526,11 +518,8 @@ async def place(msg, user_id: str, thought_id: int, code: str, *, rule: bool = T
     sensitive = _sensitive(thought)                # before the move below changes what the thought remembers
     _read_as_meant(thought)
     ctx = await _context(msg, user_id, thought)
-    if code == "t" and _OLD_ONLY_TASK.search(thought.text):
-        await agent_repo.move(user_id, thought_id, "placed", frm=("unsorted",), result={"status": "old_path"})
-        await _old([(msg, thought.text, user_id)])
-        return
     if code == "t":
+        ctx.sole_task = True
         when = parse_when(thought.text, ctx.tz_offset)
         line = await act.do(ctx, "add_task", {"title": thought.text,
                                              "when_words": thought.text if when["date"] or when["time"] else ""})

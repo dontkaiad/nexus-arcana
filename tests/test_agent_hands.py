@@ -2,7 +2,7 @@
 the database is real, the model answers are recorded: no network. Every word here is invented."""
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from itertools import count
 from unittest.mock import AsyncMock
 
@@ -402,13 +402,6 @@ async def test_evening_is_evening_and_a_reply_finds_the_task(world, monkeypatch)
     assert page and page["page_id"] == ref
 
 
-@pytest.mark.parametrize("words", ["каждый понедельник полить цветы", "завтра в 14 к врачу, напомни за час"])
-async def test_a_repeat_and_a_reminder_ahead_stay_with_the_old_way(world, monkeypatch, words):
-    Model(monkeypatch, [use("add_task", title="Дело", when_words="", remind_words="")])
-    await world.say(words)
-    assert world.old == [words] and not _sql("SELECT 1 FROM tasks WHERE user_id = :u", u=U)
-
-
 async def test_a_long_list_is_written_whole(world, monkeypatch):
     Model(monkeypatch, [use("add_to_list", list="buy", items=[{"name": f"вещь {n}"} for n in range(40)])])
     await world.say("купить много всего")
@@ -451,13 +444,12 @@ def test_a_short_address_is_not_read_in_the_other_layout(address):
     assert live._as_meant(f"regbnm cdtxb {address}") == f"купить свечи {address}"
 
 
-async def test_a_repeat_said_in_the_answer_goes_to_the_old_way_with_the_words(world, monkeypatch):
+async def test_a_repeat_said_in_the_answer_is_written(world, monkeypatch):
     Model(monkeypatch, [use("ask", question="Когда?", options=["каждый понедельник", "без срока"])],
           [use("add_task", title="Полить цветы", when_words="", remind_words="")])
     await world.say("полить цветы")
     await world.press(world.buttons()["каждый понедельник"])
-    assert world.old == ["полить цветы каждый понедельник"]
-    assert not _sql("SELECT 1 FROM tasks WHERE user_id = :u", u=U)
+    assert world.old == [] and "еженедельно Пн" in world.texts()[-1]
 
 
 async def test_not_there_after_a_partial_undo_says_what_went_and_keeps_the_thought_in_the_pile(world, monkeypatch):
@@ -657,3 +649,18 @@ async def test_the_model_gone_again_leaves_the_rest_waiting(world, monkeypatch):
     await world.press("ag:s:0")
     assert world.texts()[-1] == "Модель снова недоступна, остальное ждёт в «Не разобрано»."
     assert _state() == [("unsorted", "no_model")]
+
+
+async def test_a_repeat_is_written_by_the_agent(world, monkeypatch):
+    Model(monkeypatch, [use("add_task", title="Полить цветы каждый понедельник", when_words="каждый понедельник", remind_words="")])
+    await world.say("каждый понедельник полить цветы")
+    row = _sql("SELECT t.title, r.code FROM tasks t JOIN task_repeat r ON r.id = t.repeat_id WHERE t.user_id = :u", u=U)
+    assert world.old == [] and row[0][0] == "Полить цветы"
+    assert "еженедельно Пн" in world.texts()[0] and "напомню" in world.texts()[0]
+
+
+async def test_a_reminder_ahead_is_counted_from_the_term(world, monkeypatch):
+    Model(monkeypatch, [use("add_task", title="К врачу", when_words="", remind_words="")])
+    await world.say("завтра в 14 к врачу, напомни за час")
+    deadline, reminder = _sql("SELECT deadline, reminder FROM tasks WHERE user_id = :u", u=U)[0]
+    assert world.old == [] and deadline - reminder == timedelta(hours=1)
