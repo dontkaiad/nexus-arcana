@@ -66,7 +66,7 @@ test('a block goes to another day and hour, becomes longer, and goes up to the d
   await expect(page.locator('.task-card')).toHaveCount(0)
   await item(page, 'Разобрать полку').scrollIntoViewIfNeeded()
   b = await item(page, 'Разобрать полку').boundingBox()
-  await pull(b.x + 30, b.y + 8, await midX(page, '2026-12-24'), await hourY(page, 20) + 10)
+  await pull(b.x + 30, b.y + 8, await midX(page, '2026-12-24'), await hourY(page, 20) + 5)
   await expect.poll(() => edits(api)[4]).toEqual(['/api/tasks/51/edit', { date: '2026-12-24', deadline_time: '20:00' }])
   expect(api.errors).toEqual([])
 })
