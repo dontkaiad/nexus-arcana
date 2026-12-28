@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 from freezegun import freeze_time
 from sqlalchemy import insert, select, text
 
+import nexus.handlers.tasks as bot      # first: it registers the ports that the fixture then takes away
 from core import deeds
 from core.db import get_engine
 from core.repos.pg_tasks_repo import PgTasksRepo
@@ -138,6 +139,21 @@ async def test_the_open_cycle_of_today_is_moved_when_the_row_is_ahead(owner, rep
         assert (await _at(task))[0] == after
 
 
+@pytest.mark.parametrize("repeat, repeat_time, now, stands, moved, after", [
+    ("Еженедельно", "", "2026-12-17T09:00", "2026-12-25T18:00", "2026-12-24", "2027-01-01T18:00"),
+    ("Ежемесячно", "", "2026-12-16T09:00", "2027-01-20T18:00", "2027-01-19", "2027-02-20T18:00"),
+    ("Ежедневно", "10:00|every_3d", "2026-12-16T09:00", "2026-12-19T10:00", "2026-12-18", "2026-12-22T10:00"),
+])
+async def test_a_far_cycle_moved_earlier_does_not_come_back(owner, repeat, repeat_time, now, stands, moved, after):
+    with freeze_time(_msk(now)) as clock:
+        task = _make(owner, repeat, repeat_time=repeat_time, reminder=stands)
+        _edit(task, once=True, time=stands[11:], reminder_date=moved, cycle_day=stands[:10])
+        assert (await _at(task))[2] == (stands, "")
+        clock.move_to(_msk(f"{moved}T20:00"))
+        await _done(task, owner)
+        assert (await _at(task))[0] == after
+
+
 async def test_the_next_cycle_is_moved_when_the_one_of_today_is_done(owner):
     with freeze_time(WED):
         task = _make(owner, "Еженедельно", reminder="2026-12-16T18:00")
@@ -161,7 +177,6 @@ async def test_a_one_off_has_no_place_in_a_series(owner):
 
 
 async def test_without_an_answer_the_series_goes_on_from_its_place(owner):
-    from nexus.handlers import tasks as bot
     with freeze_time(WED) as clock:
         task = _make(owner, "Еженедельно", reminder="2026-12-16T18:00", deadline="2026-12-16T19:00")
         _edit(task, once=True, date="2026-12-18")
@@ -184,12 +199,14 @@ async def test_the_sitter_steps_from_the_place_too(owner):
         row = await PgTasksRepo().retrieve_page(task)
         await deeds.sitter_advance(row, owner_tg=TG, tz_offset=3, cycle=_msk("2026-12-16T22:00"))
         assert await _at(task) == ("2026-12-18T08:00", "2026-12-18T11:00", ("", ""))
-    with freeze_time(WED + timedelta(days=1)):                    # moved to tomorrow, marked there before its usual hour
-        task = _make(owner, "Ежедневно", repeat_time="10:00", reminder="2026-12-17T12:00")
-        with get_engine().begin() as c:
-            c.execute(tasks.update().where(tasks.c.id == int(task)).values(series_reminder="2026-12-16T10:00"))
-        await deeds.sitter_advance(await PgTasksRepo().retrieve_page(task), owner_tg=TG, tz_offset=3, cycle=_msk("2026-12-17T12:00"))
-        assert (await _at(task))[0] == "2026-12-18T10:00"
+    for hour in ("12:00", "08:00"):
+        with freeze_time(WED + timedelta(days=1)):                # moved to tomorrow, marked there before its usual hour
+            task = _make(owner, "Ежедневно", repeat_time="10:00", reminder=f"2026-12-17T{hour}")
+            with get_engine().begin() as c:
+                c.execute(tasks.update().where(tasks.c.id == int(task)).values(series_reminder="2026-12-16T10:00"))
+            row = await PgTasksRepo().retrieve_page(task)
+            await deeds.sitter_advance(row, owner_tg=TG, tz_offset=3, cycle=_msk(f"2026-12-17T{hour}"))
+            assert (await _at(task))[0] == "2026-12-18T10:00"
 
 
 async def test_the_screen_shows_the_new_place_once_and_the_rest_by_the_series(owner):

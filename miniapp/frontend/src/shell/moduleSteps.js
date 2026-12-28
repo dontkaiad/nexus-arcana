@@ -75,7 +75,7 @@ export function dayCards(data, today, queue) {
   const cards = data.modules.flatMap((m) => moduleCards(m, m.items, data.day, queue, data.day))
   return data.day === today ? cards : stillOpen(cards)
 }
-const stillOpen = (cards) => cards.filter((c) => c.usual >= EVENING || c.usual < NIGHT_ENDS).map((c) => ({ ...c, time: '', before: true, movable: false }))
+const stillOpen = (cards) => cards.filter((c) => [c.usual, c.time].some((t) => t >= EVENING || t < NIGHT_ENDS)).map((c) => ({ ...c, time: '', before: true, movable: false }))
 
 // → { date: cards }, and under `past` the evening of yesterday that is still open and not done
 export function weekCards(data, queue) {

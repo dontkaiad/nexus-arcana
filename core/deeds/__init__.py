@@ -360,7 +360,7 @@ async def sitter_advance(task, *, owner_tg: int, tz_offset: int, cycle: datetime
     series = series_place(task)
     after = datetime.now(timezone.utc)
     if any(series):                           # moved for one time: the step is from its place in the series, past the moved cycle
-        after = max(after, cycle)
+        after = max(after, cycle).astimezone(local).replace(hour=23, minute=59)
         cycle = datetime.fromisoformat(series[0] or series[1]).replace(tzinfo=local)
     nxt = next_cycle_anchored(cycle.astimezone(local), repeat_kind(task), interval, after)
     nxt = nxt.replace(microsecond=0)          # the adapter's parser does not read microseconds: it would write NULL

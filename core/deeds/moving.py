@@ -6,14 +6,14 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Optional
 
 from core import deeds
 from core.date_extract import to_local_wall
 from core.deeds import ports
 from core.props import _text
-from core.reminder_scheduler import cycle_of_today, explicit_repeat_time, first_run_wall
+from core.reminder_scheduler import cycle_on, explicit_repeat_time, first_run_wall
 
 logger = logging.getLogger("core.deeds")
 
@@ -108,7 +108,7 @@ def _new_dates(old_dl: str, old_rem: str, deadline: Optional[str], reminder: Opt
 
 
 def _place(task, reminder: str, deadline: str, moved: "tuple[str, str]", *, once: bool, postponed: bool, tz: int,
-           now: datetime) -> "tuple[str, str]":
+           now: datetime, cycle_day: Optional[date] = None) -> "tuple[str, str]":
     """Where this cycle stands by its series, to be kept beside the moved dates; two empty strings: nowhere else."""
     place = deeds.series_place(task)
     if not deeds.is_recurring(task) or not (once or postponed):
@@ -117,8 +117,8 @@ def _place(task, reminder: str, deadline: str, moved: "tuple[str, str]", *, once
         # a series that has only an hour stands at its next run
         place = (reminder, deadline) if reminder or deadline else (first_run_wall(task.repeat_time, tz, now), "")
         if to_local_wall(task.completed_at or "", tz)[:10] != now.strftime("%Y-%m-%d"):
-            # the row can stand on the next cycle already while the one of today is still open: that one is moved
-            place = cycle_of_today(deeds.repeat_kind(task), task.repeat_time, place, now.date())
+            # the row can stand on the next cycle already while the one of today is still open and on the screen
+            place = cycle_on(deeds.repeat_kind(task), task.repeat_time, place, cycle_day or now.date())
     return ("", "") if moved == place else place
 
 
@@ -146,6 +146,7 @@ async def _move_meeting(result: Moved, booking, start: datetime) -> None:
 
 async def move(task_id: str, *, user_id: str, tg_id: int, deadline: Optional[str] = None,
                reminder: Optional[str] = None, keep_time: bool = True, drag_deadline: bool = False, once: Optional[bool] = None,
+               cycle_day: Optional[date] = None,
                fired_wall: str = "", meeting: str = MEETING_MOVE, chat_id: Optional[int] = None,
                tz_offset: Optional[int] = None, now: Optional[datetime] = None) -> Moved:
     """Move a task in time. ``None`` — not asked; ``""`` — take the date away.
@@ -156,7 +157,7 @@ async def move(task_id: str, *, user_id: str, tg_id: int, deadline: Optional[str
     has just fired and is cleared in the row. ``keep_time=False`` — «all day» was asked for.
     ``once`` — a series moves for this one time: its place is kept in the row and the next cycle is counted from there (#751).
     ``once=False`` — the whole series moves, its repeat time too. Not said: the dates of the series move, a postponed
-    reminder leaves the kept place as it is.
+    reminder leaves the kept place as it is. ``cycle_day`` — the day the moved cycle stood on, today when not said.
     """
     task = await deeds._owned(task_id, user_id)
     if not task:
@@ -200,7 +201,8 @@ async def move(task_id: str, *, user_id: str, tg_id: int, deadline: Optional[str
         result.outcome = UNCHANGED
         return result
 
-    place = _place(task, row_rem, old_dl, (new_rem, new_dl), once=once, postponed=drag_deadline or held or unchecked, tz=tz, now=now)
+    place = _place(task, row_rem, old_dl, (new_rem, new_dl), once=once, postponed=drag_deadline or held or unchecked, tz=tz, now=now,
+                   cycle_day=cycle_day)
     booking, start = None, None
     if meeting != MEETING_KEEP and result.deadline_changed and "T" in new_dl:
         try:

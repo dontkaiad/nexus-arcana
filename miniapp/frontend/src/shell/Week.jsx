@@ -130,7 +130,9 @@ export function Week({ night, wide, titleSlot, onToggle, onOpen, aside = [] }) {
   const root = night ? '/api/arcana/works' : '/api/tasks'
   // in Arcana a thing of the small hours belongs to the night before: its date is the next day
   const dateOf = (day, time) => (night && time ? dropAt(place(time, true), day).date : day)
-  const once = (item) => (!night && item.repeat ? { once: true } : {})        // a series moves this one time
+  // a series moves this one time: which of its days was taken is said, the nearest one may stand in the week twice
+  const dayOf = (item) => data.days.find((d) => d.items.includes(item))?.date
+  const once = (item) => (!night && item.repeat ? { once: true, ...(dayOf(item) ? { cycle_day: dayOf(item) } : {}) } : {})
   const isAhead = (date, time) => new Date(`${date}T${time}:00Z`).getTime() - ownerOffset() * 3600000 > Date.now() + 60000
   const lines = useWeekDrag(async (item, from, to) => {
     const date = dateOf(to, item.time)
@@ -163,7 +165,7 @@ export function Week({ night, wide, titleSlot, onToggle, onOpen, aside = [] }) {
     } else {
       const to = dropAt(at, day)
       if (to.time === item.time && to.date === item.date) return
-      saved = await send(night ? { date: to.date, deadline_time: to.time } : weekBody(item, to, isAhead(to.date, to.time)), to)
+      saved = await send(night ? { date: to.date, deadline_time: to.time } : { ...weekBody(item, to, isAhead(to.date, to.time)), ...once(item) }, to)
       if (saved && !item.date) moment('taken')
     }
     load(path)

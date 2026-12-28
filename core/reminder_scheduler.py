@@ -145,14 +145,14 @@ def _naive(wall: str) -> datetime:
     return datetime.strptime(wall[:16], "%Y-%m-%dT%H:%M") if "T" in wall else datetime.strptime(wall[:10], "%Y-%m-%d")
 
 
-def cycle_of_today(repeat: str, repeat_time: Optional[str], series: Tuple[str, str], today) -> Tuple[str, str]:
-    """The cycle of the series that falls on `today` when the row stands on a later one (an unanswered cycle is shifted and
+def cycle_on(repeat: str, repeat_time: Optional[str], series: Tuple[str, str], day) -> Tuple[str, str]:
+    """The cycle of the series that falls on `day` when the row stands on a later one (an unanswered cycle is shifted and
     rings today), else `series` as it is."""
     _, ivl_days = parse_repeat_time(repeat_time or "")
     anchor, n = _naive(series[0] or series[1]), 0
-    while nth_cycle(anchor, repeat, ivl_days, n - 1).date() >= today:
+    while nth_cycle(anchor, repeat, ivl_days, n).date() > day:
         n -= 1
-    return _nth(series, repeat, ivl_days, n)
+    return _nth(series, repeat, ivl_days, n) if nth_cycle(anchor, repeat, ivl_days, n).date() == day else series
 
 
 def _nth(series: Tuple[str, str], repeat: str, ivl_days: int, n: int) -> Tuple[str, str]:
