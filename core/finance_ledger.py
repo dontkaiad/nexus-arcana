@@ -3,7 +3,6 @@ from __future__ import annotations
 
 from typing import List, Optional, Tuple
 
-from core.repos import row_snapshot
 from core.repos.pg_cushion_repo import _repo as cushion
 from core.repos.pg_debts_repo import _repo as debts
 from core.repos.pg_goals_repo import _repo as goals
@@ -29,10 +28,6 @@ def _repo(table: str):
 
 async def state(user_id: str, table: str) -> dict:
     return await _repo(table).state(user_id)
-
-
-async def changed(user_id: str, table: str, before: dict) -> dict:
-    return row_snapshot.differs(before, await state(user_id, table))
 
 
 async def put_back(user_id: str, table: str, rows: dict) -> None:
@@ -72,4 +67,9 @@ async def cushion_target(user_id: str, target: Optional[float]) -> Optional[floa
     """Sets the target and returns the one before."""
     had = await cushion.get(user_id)
     await cushion.set_target(user_id, target)
+    return float(had.target) if had and had.target is not None else None
+
+
+async def cushion_goal(user_id: str) -> Optional[float]:
+    had = await cushion.get(user_id)
     return float(had.target) if had and had.target is not None else None

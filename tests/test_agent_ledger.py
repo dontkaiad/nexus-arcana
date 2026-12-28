@@ -80,3 +80,28 @@ async def test_a_debt_beside_an_expense_goes_the_old_way_whole(world, monkeypatc
                         use("ledger", "t2", action="debt_new", name="Вымыслав")])
     await world.say("такси 300 и долг Вымыславу 900")
     assert world.old == ["такси 300 и долг Вымыславу 900"] and _rows() == []
+
+
+async def test_a_new_debt_never_takes_over_a_similar_one(world, monkeypatch):
+    await _say(world, monkeypatch, "новый долг Мара Вымышленная 500", action="debt_new", name="Мара Вымышленная")
+    await _say(world, monkeypatch, "новый долг Мара 900", action="debt_new", name="Мара")
+    assert _rows() == [("Мара Вымышленная", 500.0, True), ("Мара", 900.0, True)]
+
+
+async def test_undo_of_an_older_record_keeps_what_came_after(world, monkeypatch):
+    await _say(world, monkeypatch, "новый долг Вымыслав 900", action="debt_new", name="Вымыслав")
+    await _say(world, monkeypatch, "отдала Вымыславу 400", action="debt_pay", name="Вымыславу")
+    older = world.buttons()["↩️ Вернуть"]
+    await _say(world, monkeypatch, "отдала Вымыславу 100", action="debt_pay", name="Вымыславу")
+    await world.press(older)
+    assert _rows() == [("Вымыслав", 400.0, True)]
+
+
+async def test_two_debts_and_two_sums_keep_their_names(world, monkeypatch):
+    await _say(world, monkeypatch, "новый долг Вымыслав 900", action="debt_new", name="Вымыслав")
+    await _say(world, monkeypatch, "новый долг Придуманна 800", action="debt_new", name="Придуманна")
+    Model(monkeypatch, [use("ledger", action="debt_pay", name="Вымыславу"),
+                        use("ledger", "t2", action="debt_pay", name="Придуманне")])
+    await world.say("отдала Вымыславу 400 и Придуманне 300")
+    await world.press(world.buttons()["Придуманне 300"])
+    assert _rows() == [("Вымыслав", 900.0, True), ("Придуманна", 500.0, True)]
