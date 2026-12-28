@@ -159,10 +159,10 @@ async def _archive_one(domain: str, rec_id: str, user_id: str = "", left: Option
         return bool(await PgNotesRepo().archive(rec_id))
     if domain == "sessions":
         from arcana.repos.pg_sessions_repo import PgSessionsRepo
-        return bool(await PgSessionsRepo().archive(rec_id))
+        return bool(await PgSessionsRepo().archive(rec_id, user_id))
     if domain == "rituals":
         from arcana.repos.pg_rituals_repo import PgRitualsRepo
-        return bool(await PgRitualsRepo().archive(rec_id))  # SOFT, not delete()
+        return bool(await PgRitualsRepo().archive(rec_id, user_id))  # SOFT, not delete()
     if domain == "works":
         from arcana.repos.pg_works_repo import PgWorksRepo
         return bool(await PgWorksRepo().set_status(rec_id, "archived"))
@@ -184,13 +184,13 @@ async def archive_records(domain: str, ids: List[str], user_id: str = "",
     return deleted
 
 
-async def restore_rituals(ids: List[str]) -> int:
+async def restore_rituals(ids: List[str], user_id: str) -> int:
     """The way back after /delete of rituals (#541). Returns count restored."""
     from arcana.repos.pg_rituals_repo import PgRitualsRepo
     repo, restored = PgRitualsRepo(), 0
     for rec_id in ids:
         try:
-            restored += bool(await repo.restore(rec_id))
+            restored += bool(await repo.restore(rec_id, user_id))
         except Exception as e:
             logger.error("restore_rituals(%s): %s", rec_id, type(e).__name__)
     return restored

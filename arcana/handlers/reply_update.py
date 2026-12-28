@@ -162,7 +162,7 @@ async def handle_reply_update(message: Message, user_id: str = "") -> bool:
                 logger.warning("auto-reminder on reply failed: %s", e)
 
         await message.answer(reply_head(applied) + summary)
-        await react(message, "✍️")
+        await react(message, "✍️" if reply_head(applied) else "🤔")
         return True
 
     except Exception as e:

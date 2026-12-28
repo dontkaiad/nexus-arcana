@@ -51,6 +51,7 @@ class Done:
     streak: Optional[dict] = None   # the owner's daily streak, when this «done» changed it
     expense: Optional[Expense] = None
     ask: Optional[Ask] = None
+    repeat: str = ""                # a work's repeat word («Еженедельно»)
 
     @property
     def ok(self) -> bool:

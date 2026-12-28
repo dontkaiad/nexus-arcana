@@ -113,11 +113,11 @@ async def handle_memory_auto_suggest(
 # ── Callbacks ────────────────────────────────────────────────────────────────
 
 @router.callback_query(F.data.startswith("arcmem_del:"))
-async def cb_arcmem_del(call: CallbackQuery) -> None:
+async def cb_arcmem_del(call: CallbackQuery, user_id: str = "") -> None:
     await call.answer()
     page_id = call.data.split(":", 1)[1]
     try:
-        await _mem_repo.archive(page_id)
+        await _mem_repo.archive(page_id, user_id=user_id)
         await call.message.edit_text("🗑 Запись удалена из памяти.")
     except Exception as e:
         logger.error("cb_arcmem_del: %s", e)
@@ -166,7 +166,7 @@ async def cb_memall(call: CallbackQuery) -> None:
 
 # ── Список найденных записей: чекбоксы / «неактуально» / восстановить / закрыть ─────
 # core.memory.search_memory строит клавиатуру (`_build_delete_keyboard`) с callback'ами mem_toggle / mem_deactivate_* /
-# mem_reactivate_* / mem_cancel одинаково для обоих ботов, а обработчики жили только в Nexus — в Arcana нажатия на
+# mem_reactivate_* / mem_del* / mem_cancel одинаково для обоих ботов, а обработчики жили только в Nexus — в Arcana нажатия на
 # галочки не обрабатывались. Регистрируем ТЕ ЖЕ функции (общая логика, без копирования): они работают только с
 # общим состоянием core.memory и репозиторием памяти.
 from nexus.handlers import memory as _nexus_mem  # noqa: E402
@@ -178,6 +178,9 @@ for _prefix, _handler in (
     ("mem_reactivate_selected:", _nexus_mem.cb_mem_reactivate_selected),
     ("mem_reactivate_all:", _nexus_mem.cb_mem_reactivate_all),
     ("mem_cancel:", _nexus_mem.cb_mem_cancel),
+    ("mem_del_toggle:", _nexus_mem.cb_mem_del_toggle),
+    ("mem_delete_selected:", _nexus_mem.cb_mem_delete_selected),
+    ("mem_delete_all:", _nexus_mem.cb_mem_delete_all),
 ):
     router.callback_query(F.data.startswith(_prefix))(_handler)
 

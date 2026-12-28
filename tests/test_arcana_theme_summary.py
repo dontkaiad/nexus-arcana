@@ -121,7 +121,7 @@ async def test_adding_triplet_nulls_theme_summary(repo):
     # «добавили триплет» (новый день) + инвалидация (как делает create-флоу)
     with eng.begin() as conn:
         _ins(conn, sname, date(2026, 6, 2), "1) q2")
-    cleared = await repo.clear_theme_summary(sname, None)
+    cleared = await repo.clear_theme_summary(sname, None, MARK)
     assert cleared >= 1
 
     with eng.connect() as conn:
@@ -139,7 +139,7 @@ async def test_set_theme_does_not_overwrite_session_summary(repo):
     with eng.begin() as conn:
         sid = _ins(conn, "ТемаD-165", date(2026, 6, 1), "q", ssum="саммари события")
 
-    ok = await repo.set_theme_summary(str(sid), "кросс-дневная сводка темы")
+    ok = await repo.set_theme_summary(str(sid), "кросс-дневная сводка темы", MARK)
     assert ok is True
 
     with eng.connect() as conn:

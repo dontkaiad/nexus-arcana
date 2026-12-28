@@ -168,8 +168,10 @@ async def test_ritual_reply_set_props():
         await ru.apply_updates(
             "5", "ritual", None,
             {"forces": "огонь", "duration_min": 30, "notes": "ok"},
+            user_id="u1",
         )
-    page_id, = m.await_args.args
+    page_id, owner = m.await_args.args
+    assert owner == "u1"
     kw = m.await_args.kwargs
     assert page_id == "5"
     assert kw["forces"] == "огонь"
@@ -208,8 +210,8 @@ async def test_memory_reply_system_lists_categories():
 async def test_memory_reply_updates_fact():
     from core.repos.memory_repo import MemoryRepo
     with patch.object(MemoryRepo, "update_fields", AsyncMock(return_value=True)) as m:
-        applied = await ru.apply_updates("42", "memory", None, {"fact": "исправленный текст"})
-    m.assert_awaited_once_with("42", fact="исправленный текст", category=None)
+        applied = await ru.apply_updates("42", "memory", None, {"fact": "исправленный текст"}, user_id="u1")
+    m.assert_awaited_once_with("42", fact="исправленный текст", category=None, user_id="u1")
     assert applied["Факт"] == "исправленный текст"
 
 
@@ -217,8 +219,8 @@ async def test_memory_reply_updates_fact():
 async def test_memory_reply_updates_category():
     from core.repos.memory_repo import MemoryRepo
     with patch.object(MemoryRepo, "update_fields", AsyncMock(return_value=True)) as m:
-        applied = await ru.apply_updates("42", "memory", None, {"category": "🏠 Быт"})
-    m.assert_awaited_once_with("42", fact=None, category="🏠 Быт")
+        applied = await ru.apply_updates("42", "memory", None, {"category": "🏠 Быт"}, user_id="u1")
+    m.assert_awaited_once_with("42", fact=None, category="🏠 Быт", user_id="u1")
     assert applied["Категория"] == "🏠 Быт"
 
 

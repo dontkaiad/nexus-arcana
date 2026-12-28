@@ -13,9 +13,9 @@ def test_the_parser_is_asked_for_the_place():
 
 async def test_a_known_place_is_saved():
     with patch.object(PgRitualsRepo, "set_props", AsyncMock(return_value=True)) as saved:
-        applied = await ru.apply_updates("5", "ritual", None, {"place": "лес"})
+        applied = await ru.apply_updates("5", "ritual", None, {"place": "лес"}, user_id="u1")
     assert applied == {"Место": "лес"}
-    saved.assert_awaited_once_with("5", place="лес")
+    saved.assert_awaited_once_with("5", "u1", place="лес")
 
 
 async def test_an_unknown_place_is_named_not_swallowed():
@@ -33,9 +33,9 @@ def test_the_repo_writes_the_place_by_its_code():
     from core.db import get_engine
 
     with get_engine().begin() as conn:
-        rid = conn.execute(rituals.insert().values(title="тестовый ритуал 363").returning(rituals.c.id)).scalar_one()
+        rid = conn.execute(rituals.insert().values(title="тестовый ритуал 363", user_id="test-363").returning(rituals.c.id)).scalar_one()
     try:
-        assert PgRitualsRepo()._set_props_sync(str(rid), {"place": "кладбище"}) is True
+        assert PgRitualsRepo()._set_props_sync(str(rid), {"place": "кладбище"}, "test-363") is True
         with get_engine().connect() as conn:
             code = conn.execute(select(ritual_place.c.code).join(rituals, rituals.c.place_id == ritual_place.c.id)
                                 .where(rituals.c.id == rid)).scalar_one()

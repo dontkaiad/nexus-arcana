@@ -52,3 +52,12 @@ CASES = [
 @pytest.mark.parametrize("text,expected", CASES)
 def test_tense_of(text, expected):
     assert tense_of(text) == expected
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("ритуал на удачу 3 марта", PLANNED), ("ритуал 21-го июня", PLANNED), ("ритуал на растущую луну", PLANNED),
+    ("чистка на убывающей луне", PLANNED), ("ритуал в полнолуние", PLANNED), ("ритуал на новолуние", PLANNED),
+    ("провела ритуал в полнолуние", DONE), ("сделала чистку 3 марта", DONE),
+])
+def test_a_month_day_or_a_moon_phase_is_a_plan_unless_the_verb_says_done(text, expected):
+    assert tense_of(text) == expected

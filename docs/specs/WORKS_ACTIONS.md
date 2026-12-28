@@ -8,18 +8,11 @@ code. Model of a work: [WORKS.md](WORKS.md). The `tasks` and `works` tables stay
 
 ## Done
 
-Shared: `arcana/work_cycle.py` — `finish_work` (status `done`, auto slot released, linked booking completed) and
-`complete_recurring_work` (next cycle, status `open`, jobs re-armed).
-
-| Entry | Jobs removed | Live message | Notes |
-|---|---|---|---|
-| Bot, text «сделала …» | no | untouched | finds the work by the model's keywords; a one-off ✨ Ритуал starts a step report instead |
-| Bot, report cancelled | no | untouched | `finish_work` |
-| Bot, all points of a checklist ticked | no | untouched | `arcana/handlers/lists.py` |
-| Bot, button under an old reminder | yes (one-off) | buttons removed | |
-| Reminder «Сделано» | yes | closed with a line | |
-| App `…/done` | no | untouched | undoable |
-| A saved ritual or reading (`core/work_relation.py`) | no | untouched | closes the client's open work |
+One implementation: `core/deeds/works.py` `done`, for every entry (bot text, report and its cancel, checklist, both
+reminder buttons, the App, a saved ritual or reading). The owner is required. A one-off: `done`, auto slot released,
+linked booking completed, jobs removed. A repeating work: next cycle, `open`, jobs re-armed. A cancelled work stays
+cancelled; a second «done» writes nothing. The live reminder message is closed only by its own button; the other entries
+leave it to the reminder engine.
 
 **Reopen:** no action. Only the App's undo restores the row (and the booking).
 
@@ -69,7 +62,7 @@ A repeating work: the reminder skips this time; the other three archive the whol
 
 To decide in the PR of each action:
 
-1. Done: most entries leave the jobs and the live message; tasks remove both in one place.
+1. Done: entries other than the reminder leave the live message.
 2. Postpone in the App loses the clock time and leaves the reminder behind.
 3. Cancel: three of four ways do not remove jobs or ask about the booking.
 4. Reminder written by own SQL in three places, without `tz_offset` in some of them.

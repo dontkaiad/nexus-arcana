@@ -896,7 +896,7 @@ async def _link_session_to_ritual(
         if not rit or not getattr(rit, "id", None):
             return None
         for pid in page_ids:
-            await _repo.set_ritual_id(pid, str(rit.id))
+            await _repo.set_ritual_id(pid, str(rit.id), user_id)
         return getattr(rit, "name", None) or "ритуал"
     except Exception as e:
         logger.warning("session→ritual relation failed: %s", e)
@@ -1373,7 +1373,7 @@ async def handle_add_session(
         if page_id:
             photo_url = await _upload_spread_photo(message)
             if photo_url:
-                await _repo.set_photo_url(page_id, photo_url)
+                await _repo.set_photo_url(page_id, photo_url, user_id)
 
     except SessionParseError as e:
         logger.warning("session parse error: %s", e)
@@ -1748,7 +1748,7 @@ async def _handle_multi_session(
     if first_page_id:
         photo_url = await _upload_spread_photo(message)
         if photo_url:
-            await _repo.set_photo_url(first_page_id, photo_url)
+            await _repo.set_photo_url(first_page_id, photo_url, user_id)
 
     # Финальный общий вывод: Sonnet → plain text, кеш в session_cache.
     session_summary_text = ""
@@ -1784,7 +1784,7 @@ async def _handle_multi_session(
     # триплет этой отправки (#162); кеш для миниапа как fast-path.
     if first_page_id and session_summary_text:
         try:
-            await _repo.set_session_summary(first_page_id, session_summary_text)
+            await _repo.set_session_summary(first_page_id, session_summary_text, user_id)
         except Exception as e:
             logger.warning("session_summary PG write failed: %s", e)
 
@@ -1792,7 +1792,7 @@ async def _handle_multi_session(
     # theme_summary всей группы, миниап предложит «Сгенерировать» (#165).
     if theme_preexisted and session_name:
         try:
-            await _repo.clear_theme_summary(session_name, client_id)
+            await _repo.clear_theme_summary(session_name, client_id, user_id)
         except Exception as e:
             logger.warning("clear_theme_summary failed: %s", e)
     try:
@@ -1946,7 +1946,8 @@ async def cb_subject_confirm_yes(call: CallbackQuery) -> None:
     await delete_pending(call.from_user.id)
     if not memory_id or not page_ids:
         return
-    n = await _repo.set_subject(page_ids, int(memory_id))
+    from core.user_manager import get_user_id
+    n = await _repo.set_subject(page_ids, int(memory_id), (await get_user_id(call.from_user.id)) or "")
     try:
         await call.message.edit_reply_markup(reply_markup=None)
     except Exception:
@@ -2011,7 +2012,7 @@ async def cb_triplet_remove_yes(call: CallbackQuery) -> None:
     if not entry:
         await call.message.edit_text("⚠️ Триплет не найден.")
         return
-    ok = await _repo.archive(entry.id)
+    ok = await _repo.archive(entry.id, user_id)
     if not ok:
         await call.message.edit_text("⚠️ Не удалось удалить триплет.")
         return
@@ -2022,11 +2023,11 @@ async def cb_triplet_remove_yes(call: CallbackQuery) -> None:
     # чистим БД + кеш (#162 #165).
     if entry.session_name:
         try:
-            await _repo.clear_session_summary(entry.session_name, entry.client_id)
+            await _repo.clear_session_summary(entry.session_name, entry.client_id, user_id)
         except Exception as e:
             logger.warning("clear_session_summary failed: %s", e)
         try:
-            await _repo.clear_theme_summary(entry.session_name, entry.client_id)
+            await _repo.clear_theme_summary(entry.session_name, entry.client_id, user_id)
         except Exception as e:
             logger.warning("clear_theme_summary failed: %s", e)
         try:
@@ -2295,14 +2296,14 @@ async def _apply_triplet_correction(
 
     # Регенерим Haiku-саммари, затем обновляем Notion одним вызовом репо.
     new_summary = await _make_triplet_summary(question, cards_ru, bottom_ru, new_interp)
-    await _repo.update_interpretation(page_id, new_interp, new_summary)
+    await _repo.update_interpretation(page_id, new_interp, new_summary, user_id)
 
     # Карта реально сменилась → пишем новые карты в данные (canonical-EN, как в
     # create-флоу), иначе при новом тексте заголовок остался бы старой картой.
     if card_edit:
         cards_en = _canon_cards_str(cards_ru, deck) or cards_ru
         bottom_en = _canon_card(bottom_ru, deck) if bottom_ru else None
-        await _repo.update_cards(page_id, cards_en, bottom_en)
+        await _repo.update_cards(page_id, cards_en, bottom_en, user_id)
 
     # RAG-AB: текст трактовки изменился → перезаписываем вектор (upsert по id,
     # delete не нужен). Карты — в RU-форме (cards_ru), как индексировал create-флоу
@@ -2316,11 +2317,11 @@ async def _apply_triplet_correction(
     # чистим БД + кеш, миниап предложит регенерацию (#162 #165).
     if sname:
         try:
-            await _repo.clear_session_summary(sname, cid)
+            await _repo.clear_session_summary(sname, cid, user_id)
         except Exception as e:
             logger.warning("clear_session_summary failed: %s", e)
         try:
-            await _repo.clear_theme_summary(sname, cid)
+            await _repo.clear_theme_summary(sname, cid, user_id)
         except Exception as e:
             logger.warning("clear_theme_summary failed: %s", e)
         try:

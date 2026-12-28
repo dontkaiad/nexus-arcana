@@ -476,7 +476,7 @@ async def session_by_slug(
     # Try numeric id → single triplet (direct GET /by-slug/<pg_id>)
     if "__" not in slug:
         try:
-            t = await _sessions_repo.find_by_id(slug) if await owns("session", slug, user_id) else None
+            t = await _sessions_repo.find_by_id(slug, user_id) if await owns("session", slug, user_id) else None
         except Exception:
             t = None
         if t:
@@ -600,7 +600,7 @@ async def session_summarize(
     if not summary:
         raise HTTPException(status_code=500, detail="empty summary")
     # Сводка ТЕМЫ — в theme_summary якоря (НЕ в session_summary), кеш fast-path (#165).
-    await _sessions_repo.set_theme_summary(prep.anchor.id, summary)
+    await _sessions_repo.set_theme_summary(prep.anchor.id, summary, user_id)
     cache_set(prep.cache_key, summary)
     return {"summary": summary, "cached": False}
 
@@ -655,7 +655,7 @@ async def session_summarize_stream(
         if not summary:
             yield f"data: {json.dumps({'error': 'empty summary'})}\n\n"
             return
-        await _sessions_repo.set_theme_summary(prep.anchor.id, summary)
+        await _sessions_repo.set_theme_summary(prep.anchor.id, summary, user_id)
         cache_set(prep.cache_key, summary)
         yield f"data: {json.dumps({'done': True, 'cached': False, 'summary': summary})}\n\n"
 
@@ -674,7 +674,7 @@ async def session_detail(
 ) -> dict[str, Any]:
     user_id = (await get_user_id(tg_id)) or ""
     await require_own("session", session_id, user_id)
-    t = await _sessions_repo.find_by_id(session_id)
+    t = await _sessions_repo.find_by_id(session_id, user_id)
     if not t:
         raise HTTPException(status_code=404, detail="session not found")
 

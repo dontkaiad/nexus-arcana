@@ -16,15 +16,15 @@ from typing import List, Optional, Tuple, Union
 logger = logging.getLogger("core.work_relation")
 
 
-async def set_event_work_id(entity_type: str, record_id: str, work_id: str) -> bool:
+async def set_event_work_id(entity_type: str, record_id: str, work_id: str, user_id: str = "") -> bool:
     """Проставить work_id на записи (entity_type: 'session' | 'ritual'). True при успехе."""
     try:
         if entity_type == "session":
             from arcana.repos.pg_sessions_repo import PgSessionsRepo
-            return await PgSessionsRepo().set_work_id(record_id, work_id)
+            return await PgSessionsRepo().set_work_id(record_id, work_id, user_id)
         if entity_type == "ritual":
             from arcana.repos.pg_rituals_repo import PgRitualsRepo
-            return await PgRitualsRepo().set_work_id(record_id, work_id)
+            return await PgRitualsRepo().set_work_id(record_id, work_id, user_id)
     except Exception as e:
         logger.warning("set_event_work_id(%s) failed: %s", entity_type, e)
     return False
@@ -42,28 +42,20 @@ async def _owner_tg_id(user_id: str) -> int:
         return 0
 
 
-async def close_work_as_done(work_id: str, user_id: str = "", work=None) -> bool:
+async def close_work_as_done(work_id: str, user_id: str) -> bool:
     """Работа выполнена записью (ритуал/расклад). Одноразовая → ``done``, как раньше.
-    Повторяющаяся → ``arcana.work_cycle.complete_recurring_work`` (следующий цикл, статус 'open'), иначе запись
+    Повторяющаяся → следующий цикл (статус 'open'), иначе запись
     практики убивала серию насовсем (#378). Ошибка сдвига, как и ошибка чтения Работы, не закрывает её:
-    не знаем, серия ли это, — не трогаем. ``work`` — уже прочитанная Работа (без лишнего запроса).
+    не знаем, серия ли это, — не трогаем.
     True — Работа обработана (закрыта или сдвинута)."""
     try:
         from arcana.repos.pg_works_repo import PgWorksRepo
         repo = PgWorksRepo()
-        work = work or await repo.find_by_id(work_id)
-        if work is None:
-            return False
-        if (work.repeat or "Нет") == "Нет":
-            from arcana.work_cycle import finish_work
-            return await finish_work(work_id)
-        from arcana.work_cycle import complete_recurring_work
-        from core.shared_handlers import get_user_tz
+        from core import deeds
+        from core.deeds import works as work_actions
         tg_id = await _owner_tg_id(user_id)
-        tz_offset = int(await get_user_tz(tg_id)) if tg_id else 3
-        await complete_recurring_work(
-            work_id, work, work.title, tz_offset=tz_offset, chat_id=tg_id, tg_id=tg_id)
-        return True
+        res = await work_actions.done(work_id, user_id=user_id, tg_id=tg_id, tz_offset=None if tg_id else 3)
+        return res.ok or res.outcome == deeds.ALREADY
     except Exception as e:
         logger.warning("close_work_as_done failed: %s", e)
         return False
@@ -106,8 +98,8 @@ async def link_practice_record(
         if not work_id:
             return (None, False)
         for rid in ids:
-            await set_event_work_id(entity_type, rid, str(work_id))
-        await close_work_as_done(str(work_id), user_id, w if (w and str(w.id) == str(work_id)) else None)
+            await set_event_work_id(entity_type, rid, str(work_id), user_id)
+        await close_work_as_done(str(work_id), user_id)
         return (str(work_id), created)
     except Exception as e:
         logger.warning("link_practice_record(%s) failed: %s", entity_type, e)

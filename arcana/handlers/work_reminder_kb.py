@@ -22,8 +22,8 @@ from typing import Optional
 from aiogram import Router, F
 from aiogram.types import CallbackQuery, Message
 
-from core import pending_kv
-from arcana.work_cycle import complete_recurring_work, finish_work  # noqa: F401  (реэкспорт: общий путь бота и Mini App)
+from core import deeds, pending_kv
+from core.deeds import works as work_actions
 from core.claude_client import ask_claude
 from core.follow_up_rules import wall_from_reply, when_words
 from core.layout import maybe_convert
@@ -82,57 +82,31 @@ from core.date_extract import parse_relative_time as _parse_relative_time  # noq
 
 # ── callbacks ──────────────────────────────────────────────────────────────────
 
-async def _handle_recurring_work_done(
-    message: Message, work_id: str, work, title: str, tz_offset: int, *, tg_id: int,
-) -> str:
-    """Бот: повторяющаяся Работа завершена → общий ``complete_recurring_work``.
-
-    ``tg_id`` — id того, кто нажал/написал, ЯВНО: у сообщения, на которое нажали кнопку (``call.message``), ``from_user``
-    это сам бот, по нему не находятся получатели напоминания (#306, #378). Возвращает дату следующего вхождения
-    ('YYYY-MM-DD') или ''."""
-    _, nxt = await complete_recurring_work(
-        work_id, work, title, tz_offset=tz_offset, chat_id=message.chat.id, tg_id=tg_id)
-    return nxt
-
-
 @router.callback_query(F.data.startswith("work_complete_"))
 async def work_complete(call: CallbackQuery) -> None:
     work_id = call.data.split("_", 2)[2]
     logger.info("work_complete: work_id=%s uid=%s", work_id, call.from_user.id)
 
     try:
-        from arcana.repos.pg_works_repo import PgWorksRepo
-        repo = PgWorksRepo()
-        work = await repo.find_by_id(work_id)
-        is_recurring = bool(work and work.repeat and work.repeat != "Нет")
-        if is_recurring:
-            tz_offset = await _get_tz(call.from_user.id)
-            title = _get_title(call.message.text or "") or (work.title if work else "Работа")
-            nxt = await _handle_recurring_work_done(
-                call.message, work_id, work, title, tz_offset, tg_id=call.from_user.id,
-            )
-            await call.message.edit_reply_markup()
-            await call.answer("✅ Выполнено!")
-            tail = f"\n🔄 Повтор: {work.repeat.lower()} — следующий раз {nxt}" if nxt else ""
-            await call.message.reply(f"💅 Готово!\n✅ {title} — выполнено{tail}")
-            return
-        await finish_work(work_id)
+        from core.user_manager import get_user_id
+        # ``call.from_user``: the message under the button is the bot's own, its author finds no recipients (#306, #378)
+        res = await work_actions.done(work_id, user_id=(await get_user_id(call.from_user.id)) or "",
+                                      tg_id=call.from_user.id, chat_id=call.message.chat.id)
     except Exception as e:
-        logger.error("work_complete: failed: %s", e)
+        logger.error("work_complete: failed: %s", type(e).__name__)
         await call.answer("⚠️ Ошибка обновления", show_alert=True)
         return
+    if not res.ok and res.outcome != deeds.ALREADY:
+        said = "Эта работа отменена" if res.outcome == deeds.CLOSED else "⚠️ Ошибка обновления"
+        await call.answer(said, show_alert=True)
+        return
 
-    try:
-        from arcana.bot import arcana_reminder_flow
-        arcana_reminder_flow.remove_jobs(work_id)
-    except Exception as e:
-        logger.warning("work_complete: remove_jobs failed: %s", e)
-
-    title = _get_title(call.message.text or "")
+    title = _get_title(call.message.text or "") or (res.title if res.recurring else "")
     await call.message.edit_reply_markup()
     await call.answer("✅ Выполнено!")
     title_line = f"\n✅ {title} — выполнено" if title else "\n✅ Выполнено"
-    await call.message.reply(f"💅 Готово!{title_line}")
+    tail = f"\n🔄 Повтор: {res.repeat.lower()} — следующий раз {res.next_date}" if res.recurring and res.next_date else ""
+    await call.message.reply(f"💅 Готово!{title_line}{tail}")
 
 
 @router.callback_query(F.data.startswith("work_reschedule_"))

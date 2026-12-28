@@ -26,7 +26,8 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 
 @pytest.fixture(autouse=True)
 def clean():
-    yield
+    with patch("core.user_manager.get_user_id", AsyncMock(return_value=OWNER)):     # who presses in the bot
+        yield
     with get_engine().begin() as c:
         c.execute(sa.delete(booking).where(booking.c.user_id.in_([OWNER, OTHER])))
         c.execute(sa.delete(works).where(works.c.title == "Рыжик 686"))
@@ -103,7 +104,7 @@ async def by_text(work_id, client):
 
 async def report_cancelled(work_id, client):
     from arcana.handlers import work_report
-    pending = {"type": "work_report", "slug": "s", "work_id": work_id, "title": "Рыжик 686"}
+    pending = {"type": "work_report", "slug": "s", "work_id": work_id, "title": "Рыжик 686", "user_id": OWNER}
     with patch.object(work_report, "get_pending", AsyncMock(return_value=pending)), \
          patch.object(work_report, "delete_pending", AsyncMock()):
         await work_report.cb_work_report_cancel(_call("wrep_cancel:s"))
@@ -137,9 +138,10 @@ async def test_a_recurring_work_that_moves_on_keeps_its_booking(client):
     bid = _booking(work_id)
     moved = AsyncMock(return_value=("shifted", "2027-01-19"))
     from core.work_relation import close_work_as_done
-    weekly = SimpleNamespace(repeat="Еженедельно", title="Рыжик 686")
-    with patch("arcana.work_cycle.complete_recurring_work", moved):
-        await close_work_as_done(work_id, OWNER, weekly)
+    weekly = SimpleNamespace(repeat="Еженедельно", title="Рыжик 686", user_id=OWNER, status="open")
+    with patch("arcana.work_cycle.complete_recurring_work", moved), \
+         patch("arcana.repos.pg_works_repo.PgWorksRepo.find_by_id", AsyncMock(return_value=weekly)):
+        await close_work_as_done(work_id, OWNER)
     moved.assert_awaited_once()
     assert _state(work_id, bid) == ("open", "confirmed")
 
@@ -232,3 +234,15 @@ def test_only_one_function_closes_a_work():
     found = set(_closings())
     assert THE_ONE in found
     assert found - NOT_WORKS - {THE_ONE} == set(), "a work is closed by arcana.work_cycle.finish_work only"
+
+
+async def test_an_aborted_report_of_a_cancelled_work_says_it_is_cancelled(client):
+    from arcana.handlers import work_report
+    work_id = _work()
+    assert client.post(f"/api/arcana/works/{work_id}/cancel").status_code == 200
+    pending = {"type": "work_report", "slug": "s", "work_id": work_id, "title": "Рыжик 686", "user_id": OWNER}
+    call = _call("wrep_cancel:s")
+    with patch.object(work_report, "get_pending", AsyncMock(return_value=pending)), \
+         patch.object(work_report, "delete_pending", AsyncMock()):
+        await work_report.cb_work_report_cancel(call)
+    assert "отменена" in call.message.answer.await_args.args[0]

@@ -515,7 +515,7 @@ def test_lists_done_endpoint_marks_status(client):
         r = client.post("/api/lists/list-item-1/done")
 
     assert r.status_code == 200
-    mock_nx.update_status.assert_awaited_once_with("list-item-1", "Done")
+    mock_nx.update_status.assert_awaited_once_with("list-item-1", "user-notion-id-42", "Done")
 
 
 def test_list_delete_archives(client):
@@ -533,7 +533,7 @@ def test_list_delete_archives(client):
         mock_inv.get_by_id = AsyncMock(return_value=None)
         r = client.post("/api/lists/l-2/delete")
     assert r.status_code == 200
-    mock_nx.update_status.assert_awaited_once_with("l-2", "Archived")
+    mock_nx.update_status.assert_awaited_once_with("l-2", "user-notion-id-42", "Archived")
 
 
 # ── PATCH /api/lists/{id} (#45) ─────────────────────────────────────────────
@@ -969,23 +969,28 @@ def test_memory_create_that_changed_an_older_fact_still_asks(client):
 
 # ── PATCH /api/memory/{id} — обратимая «неактуально» (#6) ───────────────────
 
+def _owned(mem):
+    """get_by_id as the repository answers it: the record only for its owner."""
+    return AsyncMock(side_effect=lambda _id, *, user_id: mem if mem.user_id == user_id else None)
+
+
 def test_memory_patch_toggles_is_current(client):
     mem = Memory(id="m-1", fact="была правдой", user_id=FAKE_USER_ID, is_current=True)
     with patch("miniapp.backend.routes.writes._memory_repo.get_by_id",
-               AsyncMock(return_value=mem)), \
+               _owned(mem)), \
          patch("miniapp.backend.routes.writes._memory_repo.set_current",
                AsyncMock(return_value=1)) as sc, \
          patch("miniapp.backend.routes.writes.get_user_id",
                AsyncMock(return_value=FAKE_USER_ID)):
         r = client.patch("/api/memory/m-1", json={"is_current": False})
     assert r.status_code == 200 and r.json() == {"ok": True, "is_current": False}
-    sc.assert_awaited_once_with(["m-1"], False)
+    sc.assert_awaited_once_with(["m-1"], False, user_id=FAKE_USER_ID)
 
 
 def test_memory_patch_foreign_record_404s(client):
     mem = Memory(id="m-1", fact="чужое", user_id="someone-else", is_current=True)
     with patch("miniapp.backend.routes.writes._memory_repo.get_by_id",
-               AsyncMock(return_value=mem)), \
+               _owned(mem)), \
          patch("miniapp.backend.routes.writes.get_user_id",
                AsyncMock(return_value=FAKE_USER_ID)):
         r = client.patch("/api/memory/m-1", json={"is_current": False})
@@ -1047,7 +1052,7 @@ def test_memory_delete_hard_deletes_owned_record(client):
     строка должна физически уйти из Postgres вместе с embedding/RAG."""
     mem = Memory(id="mem-1", fact="Kent = сигареты", user_id=FAKE_USER_ID)
     with patch("miniapp.backend.routes.writes._memory_repo.get_by_id",
-               AsyncMock(return_value=mem)), \
+               _owned(mem)), \
          patch("miniapp.backend.routes.writes._memory_repo.delete",
                AsyncMock(return_value=True)) as mem_delete, \
          patch("miniapp.backend.routes.writes.get_user_id",
@@ -1055,7 +1060,7 @@ def test_memory_delete_hard_deletes_owned_record(client):
         r = client.delete("/api/memory/mem-1")
     assert r.status_code == 200
     assert r.json() == {"ok": True}
-    mem_delete.assert_awaited_once_with("mem-1")
+    mem_delete.assert_awaited_once_with("mem-1", user_id=FAKE_USER_ID)
 
 
 def test_memory_delete_missing_record_404s(client):
@@ -1075,7 +1080,7 @@ def test_memory_delete_other_users_record_404s_not_403():
                               user_id="someone-elses-notion-id")
     try:
         with patch("miniapp.backend.routes.writes._memory_repo.get_by_id",
-                   AsyncMock(return_value=other_users_mem)), \
+                   _owned(other_users_mem)), \
              patch("miniapp.backend.routes.writes._memory_repo.delete",
                    AsyncMock(return_value=True)) as mem_delete, \
              patch("miniapp.backend.routes.writes.get_user_id",

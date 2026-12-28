@@ -75,7 +75,7 @@ async def _upsert_budget_checklist(
         old_items = await _lists_repo.get("📋 Чеклист", "☀️ Nexus", user_id)
         stale_ids = [it["id"] for it in old_items if it.get("task_rel") == task_id]
         if stale_ids:
-            await _lists_repo.archive(stale_ids)
+            await _lists_repo.archive(stale_ids, user_id)
             logger.info("_upsert_budget_checklist: archived %d stale items for %r", len(stale_ids), title)
     else:
         created = await deeds.create(user_id=user_id, title=title, priority="Важно", category="💳 Прочее",

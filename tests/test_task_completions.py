@@ -5,7 +5,7 @@
 from __future__ import annotations
 
 import importlib.util
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -130,7 +130,7 @@ async def test_record_completion_empty_done_by_is_null_and_repeatable():
 async def test_a_bare_status_write_records_nothing():
     """«Done» is an action (core/deeds): the adapter's status write has no side effects."""
     tid = _mk_task()
-    await PgTasksRepo().set_status(str(tid), "Done")
+    await PgTasksRepo().set_status(str(tid), "Done", MARK)
     assert _rows(tid) == []
 
 
@@ -138,7 +138,7 @@ async def test_a_bare_status_write_records_nothing():
 async def test_failed_status_update_does_not_record():
     tid = _mk_task()
     with patch("core.repos.pg_tasks_repo._set_status_sync", return_value=False):
-        await PgTasksRepo().set_status(str(tid), "Done")
+        await PgTasksRepo().set_status(str(tid), "Done", MARK)
     assert _rows(tid) == []
 
 
@@ -190,3 +190,16 @@ async def test_miniapp_done_oneoff_records_exactly_one_row():
     res = await _call_task_done(tid)
     assert res["status"] == "Done"
     assert _rows(tid) == [("7000001", "miniapp")]                          # не два: журнал пишет set_status, явный вызов пропущен
+
+
+@pytest.mark.asyncio
+async def test_another_owner_cannot_write_a_task_by_its_number():
+    tid = _mk_task(reminder=datetime.now(timezone.utc) + timedelta(days=1))
+    repo = PgTasksRepo()
+    await repo.set_status(str(tid), "Archived", "someone-else")
+    assert await repo.clear_reminder(str(tid), "someone-else") is False
+    assert await repo.set_repeat_fields(str(tid), "Ежедневно", user_id="someone-else") is False
+    task = await repo.retrieve_page(str(tid))
+    assert task.status != "Archived" and task.reminder
+    with pytest.raises(Exception):                                   # no owner: refused before the query
+        await repo.clear_reminder(str(tid), "")

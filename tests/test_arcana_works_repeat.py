@@ -168,11 +168,11 @@ def test_parse_repeat_time_interval():
     assert parse_repeat_time("") == ("09:00", 0)
 
 
-# ── (d) _handle_recurring_work_done ────────────────────────────────────────
+# ── (d) «done» of a repeating work ────────────────────────────────────────
 
 @pytest.mark.asyncio
 async def test_handle_recurring_work_done_advances_and_keeps_open():
-    from arcana.handlers import work_reminder_kb as wk
+    from core.deeds import works as work_actions
 
     tz = timezone(timedelta(hours=3))
     past = datetime(2020, 5, 1, 9, 0, tzinfo=tz)
@@ -180,15 +180,14 @@ async def test_handle_recurring_work_done_advances_and_keeps_open():
         id="42", title="Чистка чакр", priority="Важно", deadline_str="",
         category_str="", has_client=False, status="open",
         deadline_dt=past, reminder_dt=past,
-        repeat="Ежедневно", repeat_time="09:00",
+        repeat="Ежедневно", repeat_time="09:00", user_id="u1",
     )
-    msg = MagicMock()
-    msg.chat = MagicMock(); msg.chat.id = 111
 
     reschedule_calls = []
     sched_calls = []
 
     fake_repo = MagicMock()
+    fake_repo.find_by_id = AsyncMock(return_value=work)
     fake_repo.reschedule_cycle = AsyncMock(side_effect=lambda *a, **k: reschedule_calls.append(k) or True)
 
     fake_flow = MagicMock()
@@ -198,7 +197,7 @@ async def test_handle_recurring_work_done_advances_and_keeps_open():
     with patch("arcana.repos.pg_works_repo.PgWorksRepo", return_value=fake_repo), \
          patch("arcana.bot.arcana_reminder_flow", fake_flow), \
          patch("core.task_streaks.update_task_streak") as m_streak:
-        nxt = await wk._handle_recurring_work_done(msg, "42", work, "Чистка чакр", 3, tg_id=111)
+        nxt = (await work_actions.done("42", user_id="u1", tg_id=111, tz_offset=3)).next_date
 
     # streaks сознательно НЕ трогаем (ADR-0023)
     m_streak.assert_not_called()
@@ -220,7 +219,7 @@ async def test_work_complete_callback_recurring_uses_cycle_not_markdone():
         id="7", title="Медитация", priority="Важно", deadline_str="",
         category_str="", has_client=False, status="open",
         repeat="Ежедневно", repeat_time="07:00",
-        deadline_dt=None, reminder_dt=None,
+        deadline_dt=None, reminder_dt=None, user_id="u1",
     )
     fake_repo = MagicMock()
     fake_repo.find_by_id = AsyncMock(return_value=recurring)
@@ -237,8 +236,9 @@ async def test_work_complete_callback_recurring_uses_cycle_not_markdone():
     call.answer = AsyncMock()
 
     with patch("arcana.repos.pg_works_repo.PgWorksRepo", return_value=fake_repo), \
-         patch.object(wk, "_get_tz", AsyncMock(return_value=3)), \
-         patch.object(wk, "_handle_recurring_work_done", AsyncMock(return_value="2026-09-06")) as m_rec:
+         patch("core.user_manager.get_user_id", AsyncMock(return_value="u1")), \
+         patch("core.shared_handlers.get_user_tz", AsyncMock(return_value=3)), \
+         patch("arcana.work_cycle.complete_recurring_work", AsyncMock(return_value=("shifted", "2026-09-06"))) as m_rec:
         await wk.work_complete(call)
 
     m_rec.assert_awaited_once()
@@ -253,7 +253,7 @@ async def test_work_complete_callback_oneoff_still_marks_done():
 
     oneoff = Work(id="8", title="Купить свечи", priority="Можно потом",
                   deadline_str="", category_str="", has_client=False,
-                  status="open", repeat="Нет")
+                  status="open", repeat="Нет", user_id="u1")
     fake_repo = MagicMock()
     fake_repo.find_by_id = AsyncMock(return_value=oneoff)
     fake_repo.mark_done = AsyncMock(return_value=True)
@@ -269,6 +269,7 @@ async def test_work_complete_callback_oneoff_still_marks_done():
     call.answer = AsyncMock()
 
     with patch("arcana.repos.pg_works_repo.PgWorksRepo", return_value=fake_repo), \
+         patch("core.user_manager.get_user_id", AsyncMock(return_value="u1")), \
          patch("arcana.bot.arcana_reminder_flow", MagicMock()):
         await wk.work_complete(call)
 

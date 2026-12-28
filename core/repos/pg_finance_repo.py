@@ -200,7 +200,9 @@ def _nb_query_month_sync(month: str, description_filter: str,
     return [_row_to_budget(r) for r in rows]
 
 
-def _nb_update_sync(row_id: str, **fields) -> bool:
+def _nb_update_sync(row_id: str, user_id: str, **fields) -> bool:
+    """Another owner's row is «not found»."""
+    owner = require_owner(user_id)
     allowed = {"description", "amount", "category", "type_", "source", "date"}
     upd = {k: v for k, v in fields.items() if k in allowed}
     if not upd:
@@ -208,7 +210,7 @@ def _nb_update_sync(row_id: str, **fields) -> bool:
     with _get_engine().begin() as conn:
         result = conn.execute(
             nexus_budget.update()
-            .where(nexus_budget.c.id == int(row_id))
+            .where(nexus_budget.c.id == int(row_id), nexus_budget.c.user_id == owner)
             .values(**upd)
         )
     return bool(result.rowcount)
@@ -261,8 +263,8 @@ class PgNexusBudgetRepo:
             return []
         return await asyncio.to_thread(_nb_search_desc_sync, text, page_size, user_id)
 
-    async def update(self, row_id: str, **fields) -> bool:
-        return await asyncio.to_thread(_nb_update_sync, row_id, **fields)
+    async def update(self, row_id: str, user_id: str, **fields) -> bool:
+        return await asyncio.to_thread(_nb_update_sync, row_id, user_id, **fields)
 
     async def latest_id_by_type(self, target_type: str, user_id: str) -> Optional[str]:
         return await asyncio.to_thread(_nb_latest_by_type_sync, target_type, user_id)
@@ -339,7 +341,9 @@ def _ap_query_month_sync(month: str, description_filter: str,
     return [_row_to_pnl(r) for r in rows]
 
 
-def _ap_update_sync(row_id: str, **fields) -> bool:
+def _ap_update_sync(row_id: str, user_id: str, **fields) -> bool:
+    """Another owner's row is «not found»."""
+    owner = require_owner(user_id)
     allowed = {"description", "amount", "category", "type_", "source", "date"}
     upd = {k: v for k, v in fields.items() if k in allowed}
     if not upd:
@@ -347,7 +351,7 @@ def _ap_update_sync(row_id: str, **fields) -> bool:
     with _get_engine().begin() as conn:
         result = conn.execute(
             arcana_pnl.update()
-            .where(arcana_pnl.c.id == int(row_id))
+            .where(arcana_pnl.c.id == int(row_id), arcana_pnl.c.user_id == owner)
             .values(**upd)
         )
     return bool(result.rowcount)
@@ -393,8 +397,8 @@ class PgArcanaPnlRepo:
             _ap_query_month_sync, month, description_filter, type_filter, user_id
         )
 
-    async def update(self, row_id: str, **fields) -> bool:
-        return await asyncio.to_thread(_ap_update_sync, row_id, **fields)
+    async def update(self, row_id: str, user_id: str, **fields) -> bool:
+        return await asyncio.to_thread(_ap_update_sync, row_id, user_id, **fields)
 
     async def latest_id_by_type(self, target_type: str, user_id: str) -> Optional[str]:
         return await asyncio.to_thread(_ap_latest_by_type_sync, target_type, user_id)

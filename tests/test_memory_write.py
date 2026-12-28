@@ -324,7 +324,7 @@ def test_deleting_a_fact_deletes_the_proposals_that_hold_its_text(monkeypatch):
     old = fact(pid, "любит чай", "person.likes")
     model(monkeypatch, "detail", "любит чай, только зелёный")
     out = say(monkeypatch, "любит чай только зелёный")
-    assert asyncio.run(PgMemoryRepo().delete(str(old)))
+    assert asyncio.run(PgMemoryRepo().delete(str(old), user_id=MARK))
     assert proposals.get(MARK, out["proposal_id"]) is None
 
 

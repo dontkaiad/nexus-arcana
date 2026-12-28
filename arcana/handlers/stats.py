@@ -172,7 +172,7 @@ async def handle_verify(
                 return
 
             ritual = candidates_r[0]
-            ok = await _rituals_repo.set_result(ritual.id, result_code)
+            ok = await _rituals_repo.set_result(ritual.id, result_code, user_id)
 
             if ok:
                 client_str = f" для {client_name}" if client_name else ""
@@ -220,7 +220,7 @@ async def handle_verify(
             return
 
         session = candidates[0]
-        ok = await _sessions_repo.set_outcome(session.id, result_code)
+        ok = await _sessions_repo.set_outcome(session.id, result_code, user_id)
 
         if ok:
             client_str = f" для {client_name}" if client_name else ""

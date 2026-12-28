@@ -43,10 +43,10 @@ async def test_set_active_deactivates_pages():
 
     repo = mod.MemoryRepo()
     with patch.object(repo._pg, "set_current", AsyncMock(return_value=2)) as sc:
-        done = await repo.set_active(["1", "2"], False)
+        done = await repo.set_active(["1", "2"], False, user_id="u")
 
     assert done == 2
-    sc.assert_awaited_once_with(["1", "2"], False)
+    sc.assert_awaited_once_with(["1", "2"], False, user_id="u")
 
 
 @pytest.mark.asyncio
@@ -55,10 +55,10 @@ async def test_set_active_reactivates_pages():
 
     repo = mod.MemoryRepo()
     with patch.object(repo._pg, "set_current", AsyncMock(return_value=1)) as sc:
-        done = await repo.set_active(["p-x"], True)
+        done = await repo.set_active(["p-x"], True, user_id="u")
 
     assert done == 1
-    sc.assert_awaited_once_with(["p-x"], True)
+    sc.assert_awaited_once_with(["p-x"], True, user_id="u")
 
 
 @pytest.mark.asyncio
@@ -71,7 +71,7 @@ async def test_set_active_error_returns_zero():
         # MemoryRepo сам не ловит — пробрасывает; caller ловит.
         # Тут проверяем что set_current был вызван.
         try:
-            await repo.set_active(["p1", "p2"], False)
+            await repo.set_active(["p1", "p2"], False, user_id="u")
         except Exception:
             pass  # expected
 

@@ -68,7 +68,7 @@ async def test_plan_has_today_only_overdue_waits_and_subtasks_are_counted(owner,
 @pytest.mark.asyncio
 async def test_a_task_closed_today_stays_in_the_plan_as_done(owner, client):
     task = await _task(owner, "Сделанное", _day())
-    await PgTasksRepo().set_status(task, "Done")
+    await PgTasksRepo().set_status(task, "Done", owner)
     await PgTasksRepo().set_props(task, {"Время завершения": {"date": {"start": datetime.now(timezone.utc).isoformat(timespec="seconds")}}})
 
     plan = client.get("/api/day?mode=nexus").json()["plan"]

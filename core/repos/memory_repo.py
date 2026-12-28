@@ -23,9 +23,9 @@ class MemoryRepo:
 
     # ── Activation/deactivation ───────────────────────────────────────────────
 
-    async def set_active(self, page_ids: List[str], active: bool) -> int:
+    async def set_active(self, page_ids: List[str], active: bool, *, user_id: str) -> int:
         """Set is_current on each memory_id. Returns count of updated rows."""
-        return await self._pg.set_current(page_ids, active)
+        return await self._pg.set_current(page_ids, active, user_id=user_id)
 
     # ── Write ─────────────────────────────────────────────────────────────────
 
@@ -105,8 +105,8 @@ class MemoryRepo:
             logger.error("MemoryRepo.upsert: %s", e)
             return None, False
 
-    async def archive(self, memory_id: str) -> bool:
-        return await self._pg.archive(memory_id)
+    async def archive(self, memory_id: str, *, user_id: str) -> bool:
+        return await self._pg.archive(memory_id, user_id=user_id)
 
     async def update_fields(
         self,
@@ -114,10 +114,12 @@ class MemoryRepo:
         fact: Optional[str] = None,
         category: Optional[str] = None,
         related_to: Optional[str] = None,
+        *,
+        user_id: str,
     ) -> bool:
         """Точечная правка по id (reply-исправление, #188)."""
         try:
-            return await self._pg.update_fields(memory_id, fact=fact, category=category, related_to=related_to)
+            return await self._pg.update_fields(memory_id, fact=fact, category=category, related_to=related_to, user_id=user_id)
         except Exception as e:
             logger.error("MemoryRepo.update_fields: %s", e)
             return False

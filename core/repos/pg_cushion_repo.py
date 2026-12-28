@@ -16,6 +16,7 @@ from typing import Optional
 
 from sqlalchemy import desc, func, select
 
+from core.owner import require_owner
 from core.repos.cushion_table import cushion, cushion_transactions
 
 logger = logging.getLogger("core.pg_cushion_repo")
@@ -106,16 +107,18 @@ class PgCushionRepo:
             row = self._get_row_sync(conn, user_id)
         return row
 
-    def _increment_sync(self, conn, row_id: int, amount: float) -> float:
-        conn.execute(cushion.update().where(cushion.c.id == row_id)
+    def _increment_sync(self, conn, row_id: int, amount: float, user_id: str) -> float:
+        owner = require_owner(user_id)
+        conn.execute(cushion.update().where(cushion.c.id == row_id, cushion.c.user_id == owner)
                      .values(balance=cushion.c.balance + amount, updated_at=_now()))
-        return float(conn.execute(select(cushion.c.balance).where(cushion.c.id == row_id)).scalar_one())
+        return float(conn.execute(select(cushion.c.balance)
+                            .where(cushion.c.id == row_id, cushion.c.user_id == owner)).scalar_one())
 
     def _add_to_balance_sync(self, user_id: str, amount: float,
                              source: str, note: str) -> float:
         with _get_engine().begin() as conn:
             row = self._ensure_row_sync(conn, user_id)
-            new_balance = self._increment_sync(conn, row.id, float(amount or 0))
+            new_balance = self._increment_sync(conn, row.id, float(amount or 0), user_id)
             # Лог операции — в той же транзакции, что и инкремент баланса.
             conn.execute(cushion_transactions.insert().values(
                 user_id=user_id,
@@ -153,7 +156,7 @@ class PgCushionRepo:
             amount = -float(tx.amount or 0)
             conn.execute(t.insert().values(user_id=tx.user_id, amount=amount, source=rollback,
                                            note=note, created_at=_now()))
-            return self._increment_sync(conn, row.id, amount)
+            return self._increment_sync(conn, row.id, amount, tx.user_id)
 
     def _source_totals_sync(self, user_id: str) -> dict:
         t = cushion_transactions

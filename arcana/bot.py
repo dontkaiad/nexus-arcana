@@ -301,7 +301,10 @@ def create_dp_and_bot():
         page_id = fresh.get("page_id")
         if page_id:
             from arcana.handlers.clients import _update_notion
-            await _update_notion(page_id, fresh)
+            if not await _update_notion(page_id, fresh):
+                from arcana.repos.clients_repo import NOT_SAVED
+                await msg.answer(NOT_SAVED)
+                return
 
         from arcana.handlers.clients import _collecting_kb, _card
         await msg.answer(

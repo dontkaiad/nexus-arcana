@@ -129,10 +129,10 @@ class FinanceRepo:
         """
         row_id = await _nexus_repo.latest_id_by_type(target_type, user_id)
         if row_id:
-            return await self.update_field(row_id, field, new_value, (_nexus_repo,))
+            return await self.update_field(row_id, field, new_value, user_id, (_nexus_repo,))
         row_id = await _arcana_repo.latest_id_by_type(target_type, user_id)
         if row_id:
-            return await self.update_field(row_id, field, new_value, (_arcana_repo,))
+            return await self.update_field(row_id, field, new_value, user_id, (_arcana_repo,))
         return False
 
     async def delete(self, entry_id: str, bot_label: str = "☀️ Nexus") -> None:
@@ -144,7 +144,7 @@ class FinanceRepo:
 
     # ── field updates ─────────────────────────────────────────────────────────
 
-    async def update_field(self, page_id: str, field: str, value: str, repos: tuple = ()) -> bool:
+    async def update_field(self, page_id: str, field: str, value: str, user_id: str, repos: tuple = ()) -> bool:
         """Update one field on a finance row (by PG id). Returns True on success.
 
         Tries nexus_budget first, then arcana_pnl. The two tables number their rows on their own: a caller that knows
@@ -171,7 +171,7 @@ class FinanceRepo:
             kw["category"] = categories.checked(kw["category"], categories.FINANCE)
         try:
             for repo in repos or (_nexus_repo, _arcana_repo):
-                if await repo.update(page_id, **kw):
+                if await repo.update(page_id, user_id, **kw):
                     return True
             return False
         except Exception as e:

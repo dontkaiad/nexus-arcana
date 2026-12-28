@@ -20,6 +20,7 @@ from core import memory_secrets
 from core.atelier import appearance
 from core import categories
 from core import deeds
+from core.deeds import works as work_actions
 from core.date_extract import to_local_wall
 from core.props import _title, _select, _status, _number, _date, _relation
 from core.repos.finance_repo import FinanceRepo
@@ -923,7 +924,7 @@ async def upload_session_photo(
 ) -> dict[str, Any]:
     user_id = (await get_user_id(tg_id)) or ""
     await require_own("session", session_id, user_id)
-    t = await _sessions_pg_repo.find_by_id(session_id)
+    t = await _sessions_pg_repo.find_by_id(session_id, user_id)
     if not t:
         raise HTTPException(status_code=404, detail="session not found")
 
@@ -938,7 +939,7 @@ async def upload_session_photo(
         raise HTTPException(status_code=501, detail="cloudinary not configured")
 
     try:
-        await _sessions_pg_repo.set_photo_url(session_id, url)
+        await _sessions_pg_repo.set_photo_url(session_id, url, user_id)
     except Exception as e:
         logger.warning("Failed to set photo_url on session %s: %s", session_id, e)
 
@@ -965,7 +966,7 @@ async def upload_session_photo_by_slug(
     if not matching:
         # Fallback: treat slug as direct PG session id
         if await owns("session", slug, user_id):
-            t = await _sessions_pg_repo.find_by_id(slug)
+            t = await _sessions_pg_repo.find_by_id(slug, user_id)
         else:
             t = None
         if t:
@@ -980,7 +981,7 @@ async def upload_session_photo_by_slug(
     updated = 0
     for t in matching:
         try:
-            await _sessions_pg_repo.set_photo_url(t.id, url)
+            await _sessions_pg_repo.set_photo_url(t.id, url, user_id)
             updated += 1
         except Exception as e:
             logger.warning("Failed to set photo_url on session %s: %s", t.id, e)
@@ -999,7 +1000,7 @@ async def summarize_session(
     import re
     from core.claude_client import ask_claude
 
-    t = await _sessions_pg_repo.find_by_id(session_id)
+    t = await _sessions_pg_repo.find_by_id(session_id, user_id)
     if not t:
         raise HTTPException(status_code=404, detail="session not found")
 
@@ -1034,7 +1035,7 @@ async def summarize_session(
         raise HTTPException(status_code=500, detail="empty summary")
 
     try:
-        await _sessions_pg_repo.update_summary(session_id, summary)
+        await _sessions_pg_repo.update_summary(session_id, summary, user_id)
     except Exception as e:
         logger.warning("Failed to save summary to PG session %s: %s", session_id, e)
 
@@ -1061,12 +1062,12 @@ async def session_verify(
     if body.status not in _SESSION_STATUSES:
         raise HTTPException(status_code=400, detail=f"status must be one of {sorted(_SESSION_STATUSES)}")
 
-    t = await _sessions_pg_repo.find_by_id(session_id)
+    t = await _sessions_pg_repo.find_by_id(session_id, user_id)
     if not t:
         raise HTTPException(status_code=404, detail="session not found")
 
     outcome_code = _SESSION_STATUS_TO_OUTCOME.get(body.status, "unverified")
-    ok = await _sessions_pg_repo.set_outcome(session_id, outcome_code)
+    ok = await _sessions_pg_repo.set_outcome(session_id, outcome_code, user_id)
     if not ok:
         raise HTTPException(status_code=500, detail="failed to update Сбылось")
 
@@ -1095,7 +1096,7 @@ async def upload_ritual_photo(
 ) -> dict[str, Any]:
     user_id = (await get_user_id(tg_id)) or ""
     await require_own("ritual", ritual_id, user_id)
-    ritual = await _rituals_pg_repo.find_by_id(ritual_id)
+    ritual = await _rituals_pg_repo.find_by_id(ritual_id, user_id)
     if not ritual:
         raise HTTPException(status_code=404, detail="not found")
 
@@ -1109,7 +1110,7 @@ async def upload_ritual_photo(
     if not url:
         raise HTTPException(status_code=501, detail="cloudinary not configured")
     try:
-        await _rituals_pg_repo.update_photo_url(ritual_id, url)
+        await _rituals_pg_repo.update_photo_url(ritual_id, url, user_id)
     except Exception as e:
         logger.warning("Failed to set photo URL on ritual %s: %s", ritual_id[:8], e)
     return {"ok": True, "url": url}
@@ -1130,7 +1131,7 @@ async def upload_client_object_photo(
     """Append «URL | note» в поле object_photos клиента (PG text)."""
     user_id = (await get_user_id(tg_id)) or ""
     await require_own("client", client_id, user_id)
-    c = await _clients_repo.find_by_id(client_id)
+    c = await _clients_repo.find_by_id(client_id, user_id=user_id)
     if not c:
         raise HTTPException(status_code=404, detail="not found")
 
@@ -1147,10 +1148,8 @@ async def upload_client_object_photo(
     from core.client_object_photos import append as _append
     existing = c.object_photos or ""
     new_raw, items = _append(existing, url, note or "")
-    try:
-        await _clients_repo.update_object_photos(client_id, new_raw)
-    except Exception as e:
-        logger.warning("Failed to append object photo: %s", e)
+    if not await _clients_repo.update_object_photos(client_id, new_raw, user_id=user_id):
+        raise HTTPException(status_code=404, detail="not saved")
     return {"ok": True, "url": url, "note": (note or "").strip(), "photos": items}
 
 
@@ -1167,7 +1166,7 @@ async def edit_client_object_photo_note(
 ) -> dict[str, Any]:
     user_id = (await get_user_id(tg_id)) or ""
     await require_own("client", client_id, user_id)
-    c = await _clients_repo.find_by_id(client_id)
+    c = await _clients_repo.find_by_id(client_id, user_id=user_id)
     if not c:
         raise HTTPException(status_code=404, detail="not found")
     from core.client_object_photos import edit_note as _edit
@@ -1176,7 +1175,8 @@ async def edit_client_object_photo_note(
         new_raw, items = _edit(existing, index, body.note or "")
     except IndexError:
         raise HTTPException(status_code=404, detail="object photo index out of range")
-    await _clients_repo.update_object_photos(client_id, new_raw)
+    if not await _clients_repo.update_object_photos(client_id, new_raw, user_id=user_id):
+        raise HTTPException(status_code=404, detail="not saved")
     return {"ok": True, "photos": items}
 
 
@@ -1188,7 +1188,7 @@ async def delete_client_object_photo(
 ) -> dict[str, Any]:
     user_id = (await get_user_id(tg_id)) or ""
     await require_own("client", client_id, user_id)
-    c = await _clients_repo.find_by_id(client_id)
+    c = await _clients_repo.find_by_id(client_id, user_id=user_id)
     if not c:
         raise HTTPException(status_code=404, detail="not found")
     from core.client_object_photos import delete as _delete
@@ -1197,7 +1197,8 @@ async def delete_client_object_photo(
         new_raw, items = _delete(existing, index)
     except IndexError:
         raise HTTPException(status_code=404, detail="object photo index out of range")
-    await _clients_repo.update_object_photos(client_id, new_raw)
+    if not await _clients_repo.update_object_photos(client_id, new_raw, user_id=user_id):
+        raise HTTPException(status_code=404, detail="not saved")
     return {"ok": True, "photos": items}
 
 
@@ -1209,24 +1210,20 @@ async def arcana_work_done(
 ) -> dict[str, Any]:
     user_id = (await get_user_id(tg_id)) or ""
     await require_own("work", work_id, user_id)
-    w = await _works_pg_repo.find_by_id(work_id)
-    if not w:
-        raise HTTPException(status_code=404, detail="work not found")
-    if (w.repeat or "Нет") != "Нет":
-        # Повторяющаяся работа: «Готово» сдвигает серию, а не закрывает её (#375). ОДНА логика с ботом.
-        from arcana.work_cycle import complete_recurring_work
-        _, tz_offset = await today_user_tz(tg_id)
-        try:
-            outcome, nxt = await complete_recurring_work(
-                work_id, w, w.title, tz_offset=int(tz_offset), chat_id=tg_id, tg_id=tg_id)
-        except Exception as e:
-            logger.warning("complete_recurring_work failed for %s: %s", work_id, e)
-            raise HTTPException(status_code=500, detail="failed to update status")
-        return {"ok": True, "status": "open", "outcome": outcome, "next": nxt or None}
-    from arcana.work_cycle import finish_work
-    ok = await finish_work(work_id)
-    if not ok:
+    _, tz_offset = await today_user_tz(tg_id)
+    try:
+        res = await work_actions.done(work_id, user_id=user_id, tg_id=tg_id, tz_offset=int(tz_offset))
+    except Exception as e:
+        logger.warning("work done failed for %s: %s", work_id, type(e).__name__)
         raise HTTPException(status_code=500, detail="failed to update status")
+    if res.outcome == deeds.NOT_FOUND:
+        raise HTTPException(status_code=404, detail="work not found")
+    if res.outcome == deeds.CLOSED:
+        raise HTTPException(status_code=409, detail="work is cancelled")
+    if res.outcome == deeds.FAILED:
+        raise HTTPException(status_code=500, detail="failed to update status")
+    if res.recurring:
+        return {"ok": True, "status": "open", "outcome": res.outcome, "next": res.next_date or None}
     return {"ok": True, "status": "Done"}
 
 
@@ -1568,10 +1565,10 @@ async def ritual_result(
     await require_own("ritual", ritual_id, user_id)
     if body.status not in _RITUAL_STATUSES:
         raise HTTPException(status_code=400, detail=f"status must be one of {sorted(_RITUAL_STATUSES)}")
-    ritual = await _rituals_pg_repo.find_by_id(ritual_id)
+    ritual = await _rituals_pg_repo.find_by_id(ritual_id, user_id)
     if not ritual:
         raise HTTPException(status_code=404, detail="not found")
-    ok = await _rituals_pg_repo.set_result(ritual_id, body.status)
+    ok = await _rituals_pg_repo.set_result(ritual_id, body.status, user_id)
     if not ok:
         raise HTTPException(status_code=500, detail="failed to update Результат")
     return {"ok": True, "status": body.status}
@@ -1608,14 +1605,18 @@ async def arcana_client_create(
     if not pg_id_str:
         raise HTTPException(status_code=500, detail="failed to create client")
     if body.notes or body.birthday:
+        saved = False
         try:
-            await _clients_repo.update_profile(
+            saved = await _clients_repo.update_profile(
                 pg_id_str,
+                user_id=user_id,
                 notes=body.notes,
                 birthday=body.birthday or None,
             )
         except Exception as e:
             logger.warning("client_create extra fields write failed: %s", e)
+        if not saved:
+            raise HTTPException(status_code=500, detail="client created, notes and birthday not saved")
     return {"ok": True, "id": pg_id_str}
 
 
@@ -1635,7 +1636,7 @@ async def arcana_client_edit(
 ) -> dict[str, Any]:
     user_id = (await get_user_id(tg_id)) or ""
     await require_own("client", client_id, user_id)
-    c = await _clients_repo.find_by_id(client_id)
+    c = await _clients_repo.find_by_id(client_id, user_id=user_id)
     if not c:
         raise HTTPException(status_code=404, detail="not found")
     # self-client (🌟 Self) — тип менять нельзя
@@ -1664,8 +1665,9 @@ async def arcana_client_edit(
         if await asyncio.to_thread(pg_client_links.set_linked_birthday, user_id, client_id, birthday_own):
             birthday_own = None
     try:
-        await _clients_repo.update_profile(
+        saved = await _clients_repo.update_profile(
             client_id,
+            user_id=user_id,
             notes=body.notes,
             request=body.request,
             contact=body.contact,
@@ -1675,6 +1677,8 @@ async def arcana_client_edit(
     except Exception as e:
         logger.error("arcana_client_edit failed: %s", e)
         raise HTTPException(status_code=500, detail="failed to update client")
+    if not saved:
+        raise HTTPException(status_code=404, detail="not saved")
     return {"ok": True}
 
 
@@ -1690,21 +1694,17 @@ _LIST_TYPES = {
 
 
 async def _get_list_item_pg(item_id: str, user_id: str):
-    """Найти item в nexus_lists (first) или arcana_inventory. 404 если не найден.
+    """Найти item владельца в nexus_lists (first) или arcana_inventory. 404 если не найден.
 
-    Returns (item, is_arcana: bool).
-    Ownership: разрешаем legacy items без user_id (allow_empty_owner).
+    Returns (item, is_arcana: bool). Чужая строка и строка без владельца — «не найдено» (#367).
     """
-    nx_item = await _nexus_lists_repo.get_by_id(item_id)
-    if nx_item:
-        if not user_id or (nx_item.user_id and nx_item.user_id != user_id):
-            raise HTTPException(status_code=404, detail="not found")
-        return nx_item, False
-    ai_item = await _arcana_inv_repo.get_by_id(item_id)
-    if ai_item:
-        if not user_id or (ai_item.user_id and ai_item.user_id != user_id):
-            raise HTTPException(status_code=404, detail="not found")
-        return ai_item, True
+    if user_id:
+        nx_item = await _nexus_lists_repo.get_by_id(item_id, user_id)
+        if nx_item:
+            return nx_item, False
+        ai_item = await _arcana_inv_repo.get_by_id(item_id, user_id)
+        if ai_item:
+            return ai_item, True
     raise HTTPException(status_code=404, detail="not found")
 
 
@@ -1784,9 +1784,9 @@ async def list_done(
     item, is_arcana = await _get_list_item_pg(item_id, user_id)
     try:
         if is_arcana:
-            await _arcana_inv_repo.update_status(item_id, "Done")
+            await _arcana_inv_repo.update_status(item_id, user_id, "Done")
         else:
-            await _nexus_lists_repo.update_status(item_id, "Done")
+            await _nexus_lists_repo.update_status(item_id, user_id, "Done")
     except Exception as e:
         logger.error("list_done failed: %s", e)
         raise HTTPException(status_code=500, detail="failed to mark done")
@@ -1834,12 +1834,12 @@ async def list_checkout(
 
     try:
         if is_arcana:
-            await _arcana_inv_repo.update_status(item_id, "Done")
+            await _arcana_inv_repo.update_status(item_id, user_id, "Done")
         else:
             update_fields: dict = {"status": "done"}
             if actual > 0:
                 update_fields["price_actual"] = actual
-            await _nexus_lists_repo.update(item_id, **update_fields)
+            await _nexus_lists_repo.update(item_id, user_id, **update_fields)
     except Exception as e:
         logger.error("list_checkout: update failed for %s: %s", item_id[:8], e)
         raise HTTPException(status_code=500, detail="failed to mark done")
@@ -1886,9 +1886,9 @@ async def list_delete(
     item, is_arcana = await _get_list_item_pg(item_id, user_id)
     try:
         if is_arcana:
-            await _arcana_inv_repo.update_status(item_id, "Archived")
+            await _arcana_inv_repo.update_status(item_id, user_id, "Archived")
         else:
-            await _nexus_lists_repo.update_status(item_id, "Archived")
+            await _nexus_lists_repo.update_status(item_id, user_id, "Archived")
     except Exception as e:
         logger.error("list_delete failed: %s", e)
         raise HTTPException(status_code=500, detail="failed to archive")
@@ -1969,7 +1969,7 @@ async def list_patch(
 
     repo = _arcana_inv_repo if is_arcana else _nexus_lists_repo
     try:
-        ok = await repo.update(item_id, **fields)
+        ok = await repo.update(item_id, user_id, **fields)
     except Exception as e:
         logger.error("list_patch failed: %s", e)
         raise HTTPException(status_code=500, detail="failed to update item")
@@ -2065,12 +2065,9 @@ async def memory_set_current(
     """#6: обратимая «неактуально» — toggle is_current (не archive/delete).
     Запись остаётся в БД и в поиске, помечена (не)актуальной."""
     user_id = (await get_user_id(tg_id)) or ""
-    mem = await _memory_repo.get_by_id(memory_id)
-    if not mem:
+    if not user_id or not await _memory_repo.get_by_id(memory_id, user_id=user_id):
         raise HTTPException(status_code=404, detail="not found")
-    if not user_id or (mem.user_id and mem.user_id != user_id):
-        raise HTTPException(status_code=404, detail="not found")
-    n = await _memory_repo.set_current([memory_id], body.is_current)
+    n = await _memory_repo.set_current([memory_id], body.is_current, user_id=user_id)
     if not n:
         raise HTTPException(status_code=500, detail="failed to update memory")
     return {"ok": True, "is_current": body.is_current}
@@ -2086,12 +2083,9 @@ async def memory_delete(
     убирает факт и из RAG-поиска (core/memory_rag.py читает embedding из
     той же строки, отдельного vector store нет)."""
     user_id = (await get_user_id(tg_id)) or ""
-    mem = await _memory_repo.get_by_id(memory_id)
-    if not mem:
+    if not user_id or not await _memory_repo.get_by_id(memory_id, user_id=user_id):
         raise HTTPException(status_code=404, detail="not found")
-    if not user_id or (mem.user_id and mem.user_id != user_id):
-        raise HTTPException(status_code=404, detail="not found")
-    ok = await _memory_repo.delete(memory_id)
+    ok = await _memory_repo.delete(memory_id, user_id=user_id)
     if not ok:
         raise HTTPException(status_code=500, detail="failed to delete memory")
     return {"ok": True}
