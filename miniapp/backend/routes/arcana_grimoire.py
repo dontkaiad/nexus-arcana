@@ -10,7 +10,7 @@ from typing import Any, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 
-from arcana.repos.grimoire_repo import GrimoireRepo
+from core import arcana_gate
 from core.user_manager import get_user_id
 
 from miniapp.backend.auth import current_user_id
@@ -20,7 +20,6 @@ from miniapp.backend.routes._owned import require_identity
 logger = logging.getLogger("miniapp.arcana.grimoire")
 
 router = APIRouter()
-_grimoire_repo = GrimoireRepo()
 
 # Канонический порядок опций select-поля «Категория» (= PG display labels).
 GRIMOIRE_CATEGORY_OPTIONS = [
@@ -51,7 +50,7 @@ async def list_grimoire(
     require_identity(user_id)
 
     try:
-        entries = await _grimoire_repo.list_all(user_id)
+        entries = await arcana_gate.gateway().grimoire_find(user_id)
     except Exception as e:
         logger.warning("grimoire list_all failed: %s", e)
         return {"items": [], "categories": _empty_categories()}
@@ -106,7 +105,7 @@ async def grimoire_detail(
     user_id = (await get_user_id(tg_id)) or ""
     require_identity(user_id)
     try:
-        entry = await _grimoire_repo.find_by_id(entry_id, user_id)
+        entry = await arcana_gate.gateway().grimoire_get(user_id, entry_id)
     except Exception:
         raise HTTPException(status_code=404, detail="grimoire entry not found")
     if not entry:

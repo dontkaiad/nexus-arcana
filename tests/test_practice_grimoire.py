@@ -56,6 +56,23 @@ async def test_nothing_without_an_owner_or_a_title(kw, outcome):
     assert rows("SELECT 1 FROM grimoire_entries WHERE user_id IN (:a, '') OR user_id IS NULL", a=OWNER) == []
 
 
+async def test_found_by_words_theme_and_category_and_only_ones_own():
+    door = arcana_gate.gateway()
+    await record(themes=["💰 Финансы"])
+    await record(title="масло", body="настоять на травах")
+    await record(user_id=OTHER, title="чужое", body="читать на убывающую луну")
+
+    async def titles(**wanted):
+        return sorted(e.title for e in await door.grimoire_find(OWNER, **wanted))
+
+    assert await titles() == ["масло", "тест"]
+    assert await titles(query="убывающую") == ["тест"] and await titles(theme="💰 Финансы") == ["тест"]
+    assert await titles(category="📿 Заговор") == ["масло", "тест"] and await titles(category="🧴 Рецепт") == []
+    theirs = (await door.grimoire_find(OTHER))[0]
+    assert await door.grimoire_get(OWNER, theirs.id) is None and (await door.grimoire_get(OTHER, theirs.id)).title == "чужое"
+    assert await door.grimoire_find("") == [] and await door.grimoire_get("", theirs.id) is None
+
+
 @pytest.mark.parametrize("other", [{"source": "книга"}, {"themes": ["💰 Финансы"]}])
 async def test_the_same_words_with_something_else_are_a_new_entry(other):
     first, second = await record(), await record(**other)

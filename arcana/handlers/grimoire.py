@@ -260,7 +260,7 @@ async def cb_grim_rituals(callback: CallbackQuery, user_id: str = "") -> None:
 async def cb_grim_spells(callback: CallbackQuery, user_id: str = "") -> None:
     await callback.answer()
     try:
-        items = await _repo.list_by_category("📿 Заговор", user_id)
+        items = await arcana_gate.gateway().grimoire_find(user_id, category="📿 Заговор")
         text = _format_grimoire_list(items, "📿 Заговоры")
         await callback.message.edit_text(text, reply_markup=_back_keyboard(), parse_mode="HTML")
     except Exception as e:
@@ -272,7 +272,7 @@ async def cb_grim_spells(callback: CallbackQuery, user_id: str = "") -> None:
 async def cb_grim_recipes(callback: CallbackQuery, user_id: str = "") -> None:
     await callback.answer()
     try:
-        items = await _repo.list_by_category("🧴 Рецепт", user_id)
+        items = await arcana_gate.gateway().grimoire_find(user_id, category="🧴 Рецепт")
         text = _format_grimoire_list(items, "🧴 Рецепты")
         await callback.message.edit_text(text, reply_markup=_back_keyboard(), parse_mode="HTML")
     except Exception as e:
@@ -284,7 +284,7 @@ async def cb_grim_recipes(callback: CallbackQuery, user_id: str = "") -> None:
 async def cb_grim_combos(callback: CallbackQuery, user_id: str = "") -> None:
     await callback.answer()
     try:
-        items = await _repo.list_by_category("✨ Комбинация", user_id)
+        items = await arcana_gate.gateway().grimoire_find(user_id, category="✨ Комбинация")
         text = _format_grimoire_list(items, "✨ Комбинации")
         await callback.message.edit_text(text, reply_markup=_back_keyboard(), parse_mode="HTML")
     except Exception as e:
@@ -296,7 +296,7 @@ async def cb_grim_combos(callback: CallbackQuery, user_id: str = "") -> None:
 async def cb_grim_notes(callback: CallbackQuery, user_id: str = "") -> None:
     await callback.answer()
     try:
-        items = await _repo.list_by_category("📝 Заметка", user_id)
+        items = await arcana_gate.gateway().grimoire_find(user_id, category="📝 Заметка")
         text = _format_grimoire_list(items, "📝 Заметки")
         await callback.message.edit_text(text, reply_markup=_back_keyboard(), parse_mode="HTML")
     except Exception as e:
@@ -482,11 +482,8 @@ async def handle_grimoire_search(message: Message, text: str, user_id: str = "")
                 query = query.lower().replace(key, "").strip()
                 break
 
-        items = await _repo.search(
-            query=query if len(query) >= 2 else "",
-            theme=theme,
-            user_id=user_id,
-        )
+        items = await arcana_gate.gateway().grimoire_find(
+            user_id, query=query if len(query) >= 2 else "", theme=theme)
 
         if not items:
             await message.answer("📖 Ничего не найдено в гримуаре.")

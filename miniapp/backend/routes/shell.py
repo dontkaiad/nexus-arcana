@@ -14,10 +14,10 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from arcana.repos.pg_clients_repo import PgClientsRepo
-from arcana.repos.pg_grimoire_repo import PgGrimoireRepo
 from arcana.repos.pg_rituals_repo import PgRitualsRepo
 from arcana.repos.pg_sessions_repo import PgSessionsRepo
 from arcana.repos.pg_works_repo import PgWorksRepo
+from core import arcana_gate
 from core import atelier, memory_inbox
 from core.atelier import care_day
 from core.memory_mcp_scope import EXCLUDED_KEY_PREFIXES
@@ -50,7 +50,6 @@ _works = PgWorksRepo()
 _sessions = PgSessionsRepo()
 _rituals = PgRitualsRepo()
 _clients = PgClientsRepo()
-_grimoire = PgGrimoireRepo()
 _memory = PgMemoryRepo()
 # budget rows and goals are shown in Деньги, not among the facts
 _MONEY_KEYS = ("income_", "постоянно_", "разовый_", "лимит_", "цель_") + EXCLUDED_KEY_PREFIXES
@@ -470,7 +469,7 @@ async def get_sections(mode: str = Query("nexus", pattern="^(nexus|arcana)$"), t
             put("cli", _clients.list_all(user_id), lambda rows: sum(1 for c in rows if c.status_code == "active" and c.type_code != "self")),
             put("spr", _unverified_spreads(user_id, today, tz), len),
             put("rit", _rituals.list_all(user_id=user_id), future),
-            put("gri", _grimoire.list_all(user_id), len),
+            put("gri", arcana_gate.gateway().grimoire_find(user_id), len),
             put("anote", _works.list_all(user_id), lambda rows: sum(1 for w in rows if w.status not in _CLOSED_WORK)),
             put("ainv", _inventory.get_list(user_id=user_id, page_size=1000), lambda rows: sum(1 for i in rows if i.status not in ("done", "archived"))),
         )
@@ -504,7 +503,7 @@ async def get_search_index(mode: str = Query("nexus", pattern="^(nexus|arcana)$"
 
     if mode == "arcana":
         clients, works, grimoire, inventory, triplets, rituals = await asyncio.gather(
-            _safe(load_clients_map(user_id), {}), _safe(_works.list_all(user_id), []), _safe(_grimoire.list_all(user_id), []),
+            _safe(load_clients_map(user_id), {}), _safe(_works.list_all(user_id), []), _safe(arcana_gate.gateway().grimoire_find(user_id), []),
             _safe(_inventory.get_list(user_id=user_id, page_size=1000), []), _safe(_sessions.list_all(user_id=user_id), []),
             _safe(_rituals.list_all(user_id=user_id), []),
         )

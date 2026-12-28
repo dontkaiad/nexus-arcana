@@ -58,6 +58,7 @@ non-exhaustive:
 
 - **record** — the one write (`arcana/deeds/grimoire.record`, through `core/arcana_gate`; ADR-0083): needs an owner,
   does not write the same entry twice (title, text, category, themes, source), and journals the row in `practice_writes` in the same transaction.
+- **find** and **get** — the reads of the bot and the Mini App, through the same door (`arcana/deeds/grimoire`).
 - **add** — `add(title, category, themes, text, source, …)` inserts an entry with no journal (tests and imports).
 - **read** — `list_by_category(category)` (resolves the category code → id
   and filters `grimoire_entries.category_id`; #9 — it used to `.where` on

@@ -1,10 +1,10 @@
-"""The grimoire: write an entry (ADR-0083)."""
+"""The grimoire: write an entry and find entries (ADR-0083)."""
 from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import List, Optional
 
-from arcana.repos.grimoire_repo import GrimoireRepo
+from arcana.repos.grimoire_repo import GrimoireEntry, GrimoireRepo
 
 _repo = GrimoireRepo()
 
@@ -36,3 +36,21 @@ async def record(*, user_id: str, title: str, category: str, themes: Optional[Li
         return Recorded(FAILED)
     entry_id, write_id = found
     return Recorded(RECORDED if write_id else ALREADY, entry_id, write_id)
+
+
+async def find(user_id: str, *, query: str = "", theme: Optional[str] = None, category: str = "") -> List[GrimoireEntry]:
+    """The owner's entries, newest first: of a category, matching words or a theme (up to 50), or all. Nobody: nothing."""
+    if not user_id:
+        return []
+    if category:
+        return await _repo.list_by_category(category, user_id)
+    if query or theme:
+        return await _repo.search(query=query, theme=theme, user_id=user_id)
+    return await _repo.list_all(user_id)
+
+
+async def get(user_id: str, entry_id: str) -> Optional[GrimoireEntry]:
+    """One entry, only its owner's."""
+    if not user_id:
+        return None
+    return await _repo.find_by_id(entry_id, user_id)
