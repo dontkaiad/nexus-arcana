@@ -319,6 +319,7 @@ html:has(.app-shell-root), html:has(.app-shell-root) body { overscroll-behavior-
   .app-shell .rail button[aria-current=true] { background: var(--acc); color: var(--on); }
   .rail button[aria-current=true] svg { stroke: var(--on); }
   .app-shell .rail button[aria-current=true] small { color: var(--on); }
+  .app-shell .rail .on-desk { margin-top: 6px; font-weight: 500; font-size: 14.5px; color: var(--soft); }
   .app-shell .rail p { font-size: 14px; font-weight: 600; color: var(--soft); padding: 12px 11px 5px; border-top: 1px solid var(--line); margin-top: 8px; }
 
   kbd { font: 600 14px var(--f-body); padding: 3px 9px; border-radius: 8px; background: rgba(var(--g), .5); color: var(--soft); }

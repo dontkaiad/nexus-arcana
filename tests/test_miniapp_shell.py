@@ -226,3 +226,13 @@ async def test_a_reminder_goes_and_the_hour_stays(owner, client):
         assert client.post(f"/api/tasks/{task}/edit", json={"no_reminder": True}).status_code == 200
     saved = await PgTasksRepo().retrieve_page(task)
     assert not saved.reminder and saved.deadline
+
+
+async def test_one_thing_for_a_notification_and_only_her_own(owner, client):
+    mine = await _task(owner, "Полить цветы", _day(3))
+    await PgNexusListsRepo().add_item(name="Набрать воду", list_type="📋 Чеклист", task_id=mine, user_id=owner)
+    alien = await _task(f"other-{owner}", "Чужое")
+    got = client.get(f"/api/day/task/{mine}").json()
+    assert got["title"] == "Полить цветы" and got["date"] == _day(3) and [x["title"] for x in got["subtasks"]] == ["Набрать воду"]
+    assert client.get(f"/api/day/task/{alien}").status_code == 404
+    assert client.get("/api/day/task/abc").status_code == 404

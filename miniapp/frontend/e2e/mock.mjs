@@ -60,7 +60,8 @@ const lists = {
     thing('83', 'Пластырь', '🏥 Здоровье', { location: 'пенал у дивана' }), thing('84', 'Вакуумные пакеты', '🏠 Дом', { location: 'под кроватью' })],
 }
 
-export async function mockApi(page, data = makeData(), rules = {}, { twins = false } = {}) {
+export async function mockApi(page, data = makeData(), rules = {}, { twins = false, desk = false } = {}) {
+  if (!desk) await page.addInitScript(() => localStorage.setItem('desk_no', '1'))      // the offer of notifications has its own scenarios
   // Nexus and Arcana are drawn by WebGL: without a graphics card two more canvases slow every scenario. Theirs is twins.spec.mjs
   if (!twins) await page.addInitScript(() => localStorage.setItem('twins_off', '1'))
   const calls = []
@@ -95,6 +96,10 @@ export async function mockApi(page, data = makeData(), rules = {}, { twins = fal
       step.done = body.action === 'done'
       return json({ ...body, done: step.done })
     }
+    if (path === '/api/push/key') return json({ key: 'BA'.padEnd(87, 'A') })
+    if (path.startsWith('/api/push/')) return json({ ok: true })
+    const single = path.match(/^\/api\/day\/task\/(\d+)$/)
+    if (single) return json({ id: single[1], source: 'task', time: '', title: 'Давнее дело', section: 'Дела', done: false, subtasks: [], cat: '', prio: '🟡', date: '', repeat: '' })
     if (path === '/api/search-index') return json({ items: data.index[mode] })
     if (path === '/api/weather') return json({ kind: 'clear', temp: -3, description: 'Ясно', city: 'Город' })
     if (path === '/api/people') return json({ total: 3, people: people.map(([name, about], i) => ({ id: i + 1, name, label: `${name} — ${about}`, aliases: [], accounts: [], status: 'confirmed', counts: { confirmed: 2 } })) })

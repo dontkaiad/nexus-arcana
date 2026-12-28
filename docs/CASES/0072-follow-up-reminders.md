@@ -42,7 +42,7 @@ button set, a restart reported «Пропущено», and «Не сделал»
 
 - **A job per repeat in APScheduler**: jobs live in memory and are lost on every deploy; a sweep over stored state is not.
 - **A PostgreSQL table**: a migration for state that is derived and lives at most a week. It becomes the right choice when a
-  second channel (web push, the app) reads it from another process.
+  second channel (the app) reads it from another process. (Web push, ADR-0082, lives in the same process.)
 - **Keeping two button sets** for reminder and deadline: two messages for one record.
 
 ## Checked by

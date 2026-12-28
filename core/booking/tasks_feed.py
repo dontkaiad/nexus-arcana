@@ -14,6 +14,9 @@ Apple Календарь подписывается на фид и показы�
 пользователя. Сигнал в прошлом не пишем (Календарь его всё равно не покажет). Задача без дедлайна, но с напоминанием,
 идёт событием на 15 минут в момент напоминания.
 
+Пока браузер владелицы сам показывает напоминания (ADR-0082), сигналов в фиде нет (``alarms=False``): одно дело звонит
+один раз. Выключила их в браузере — сигналы возвращаются с ближайшим обновлением подписки.
+
 Повторяющаяся задача хранит в строке только ближайший цикл (дедлайн/напоминание двигаются при «Сделано»), поэтому она
 уходит ОДНИМ событием, без RRULE. UID стабилен (`nexus-task-<id>@heylark`): при сдвиге цикла Календарь двигает то же событие.
 
@@ -48,7 +51,7 @@ def _all_day_event_bounds(day: date) -> tuple:
 
 
 def _feed_sync(engine, user_id: str, tz_offset: int, now: datetime,
-               hide_category: Callable[[str], bool]) -> List[IcsEvent]:
+               hide_category: Callable[[str], bool], alarms: bool = True) -> List[IcsEvent]:
     if not user_id:                                   # fail-closed: пустой владелец = пустой фид, не «все»
         return []
     tz = timezone(timedelta(hours=tz_offset))
@@ -106,17 +109,17 @@ def _feed_sync(engine, user_id: str, tz_offset: int, now: datetime,
 
         events.append(IcsEvent(
             uid=uid, start=start, end=end, summary=title, all_day=all_day,
-            alarm_at=alarm if alarm > now else None,
+            alarm_at=alarm if alarms and alarm > now else None,
         ))
     return events
 
 
 async def tasks_feed_events(user_id: str, tz_offset: int, *, hide_category: Callable[[str], bool],
-                            now: Optional[datetime] = None, engine=None) -> List[IcsEvent]:
+                            now: Optional[datetime] = None, engine=None, alarms: bool = True) -> List[IcsEvent]:
     """События фида задач Nexus для одного владельца. ``hide_category`` обязателен (без значения по умолчанию):
     какие категории считаются практикой, решает единственное место — `routes/tasks.py:hidden_from_mcp`."""
     if engine is None:
         from core.db import get_engine
         engine = get_engine()
     return await asyncio.to_thread(_feed_sync, engine, user_id, tz_offset,
-                                   now or datetime.now(timezone.utc), hide_category)
+                                   now or datetime.now(timezone.utc), hide_category, alarms)

@@ -328,3 +328,11 @@ def test_the_redaction_is_installed_once_and_survives_uvicorn_configuring_its_lo
     install_feed_redaction()
     access = logging.getLogger("uvicorn.access")
     assert sum(isinstance(f, RedactFeedTokens) for f in access.filters) == 1
+
+
+async def test_no_alarms_while_the_computer_rings_the_events_stay():
+    """ADR-0082: the browser shows the reminder itself."""
+    eng = _engine()
+    add(eng, "сдать отчёт", deadline=NOW + timedelta(hours=6), reminder=NOW + timedelta(hours=2))
+    (ev,) = await tasks_feed_events(ME, 3, hide_category=hidden_from_mcp, now=NOW, engine=eng, alarms=False)
+    assert ev.summary == "сдать отчёт" and ev.alarm_at is None
