@@ -455,7 +455,7 @@ async def apply_updates(
     if page_type == "work":
         return await _apply_work(page_id, updates, tz_offset)
     if page_type == "memory":
-        return await _apply_memory(page_id, updates)
+        return await _apply_memory(page_id, updates, user_id)
     if page_type == "list":
         return await _apply_list(page_id, updates, user_id)
     if page_type == "checklist":
@@ -566,7 +566,7 @@ async def _apply_client(page_id: str, updates: Dict[str, Any], user_id: str) -> 
     return applied
 
 
-async def _apply_memory(page_id: str, updates: Dict[str, Any]) -> Dict[str, Any]:
+async def _apply_memory(page_id: str, updates: Dict[str, Any], user_id: str) -> Dict[str, Any]:
     """🧠 Память → PgMemoryRepo.update_fields (#188). Только fact/category —
     move_to_notes обрабатывается вызывающей стороной ДО apply_updates (это
     архивация + новая запись в другом домене, не field-апдейт этой строки)."""
@@ -575,7 +575,7 @@ async def _apply_memory(page_id: str, updates: Dict[str, Any]) -> Dict[str, Any]
     category = updates.get("category")
     if not fact and not category:
         return {}
-    ok = await mem_repo.update_fields(page_id, fact=fact, category=category)
+    ok = await mem_repo.update_fields(page_id, fact=fact, category=category, user_id=user_id)
     if not ok:
         return {}
     applied: Dict[str, Any] = {}
