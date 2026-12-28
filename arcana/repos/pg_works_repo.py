@@ -584,7 +584,7 @@ class PgWorksRepo:
     ) -> bool:
         """Сдвинуть повторяющуюся Работу на следующий цикл: новые
         deadline/reminder + статус обратно в 'open' (Работы Арканы не имеют
-        промежуточного 'in progress' — см. _handle_recurring_work_done)."""
+        промежуточного 'in progress' — см. core/deeds/works.py)."""
         try:
             wid = int(work_id)
         except (ValueError, TypeError):

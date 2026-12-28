@@ -66,7 +66,7 @@ class FakeWorks:
 
 def _work(**kw) -> Work:
     base = dict(
-        id="42", title="Полив рассады", priority="Важно", deadline_str="", category_str="",
+        id="42", user_id="u1", title="Полив рассады", priority="Важно", deadline_str="", category_str="",
         has_client=False, status="open",
         deadline_dt=datetime(2026, 12, 9, 10, 0, tzinfo=MSK),
         reminder_dt=datetime(2026, 12, 9, 10, 0, tzinfo=MSK),
@@ -89,6 +89,7 @@ class Env:
             patch("arcana.repos.pg_works_repo.PgWorksRepo", return_value=self.fake),
             patch("miniapp.backend.routes.writes._works_pg_repo", self.fake),
             patch("miniapp.backend.routes.writes.notify_user", AsyncMock()),
+            patch("miniapp.backend.routes.writes.get_user_id", AsyncMock(return_value="u1")),
             patch("miniapp.backend.routes.writes.today_user_tz", AsyncMock(return_value=(None, 3))),
             patch("arcana.bot.arcana_reminder_flow", flow),
             patch("core.user_manager.get_user_id", AsyncMock(return_value="u1")),
