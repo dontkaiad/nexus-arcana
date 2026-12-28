@@ -98,6 +98,14 @@ export async function mockApi(page, data = makeData(), rules = {}, { twins = fal
     if (path === '/api/arcana/moon-phases') return json({ current: data.arcana.moon, upcoming: data.arcana.moon.next })
     if (path === '/api/sections') return json({ counts: data.counts[mode] })
     if (path === '/api/today/modules') return json(data.modules || { day: data.nexus.date, part: 'evening', modules: [] })
+    if (path === '/api/week/modules') return json(data.weekModules ? data.weekModules(url.searchParams.get('start')) : { day: data.nexus.date, start: data.nexus.date, modules: [] })
+    const move = path.match(/^\/api\/today\/modules\/([^/]+)\/move$/)
+    if (move) {
+      const m = data.modules.modules.find((x) => x.module === move[1])
+      m.moves = { ...m.moves }
+      if (body.time) m.moves[body.card] = body.time; else delete m.moves[body.card]
+      return json({ ok: true, moves: m.moves })
+    }
     const act = path.match(/^\/api\/today\/modules\/([^/]+)\/act$/)
     if (act) {
       const step = data.modules.modules.find((x) => x.module === act[1]).items.find((i) => i.id === body.item_id).steps.find((x) => x.id === body.step_id)

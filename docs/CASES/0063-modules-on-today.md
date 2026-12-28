@@ -4,6 +4,7 @@
 - **Date:** 2026-12-22
 - **Changed 2026-12-28:** the care steps are drawn in the «Ателье» section only, not on the day (the owner: it draws the eye away
   from the plan). The contract, the tick through Nexus and the queue stay as written
+- **Changed 2026-12-28, later:** the care also stands in the plan of the day and of the week as cards, see «Cards in the plan»
 - **Relates to:** ADR-0057 (clients leave the monorepo), ADR-0059 (one home per domain), ADR-0025 (offline write queue),
   ADR-0043 (reminder engine), epic #377 (harness), epic #415
 - **Code:** first module, the care steps: `miniapp/backend/routes/today_modules.py`, `miniapp/frontend/src/shell/ModuleSteps.jsx`, `core/atelier/care_day.py`; the offline queue holds a tick on 424
@@ -40,7 +41,25 @@ ADR-0059 answers who owns the facts. This one answers how the owner sees and doe
 8. **A module works alone.** Its own app and its other users (the cat sitter) do not depend on Nexus.
 9. **A new module** is a row in `domains` (ADR-0059), a token and these endpoints.
 
+## Cards in the plan
+
+A long list of steps on the day drew the eye away from the plan; a card is one line of the plan, with its hour and its length.
+
+- **Nothing is copied.** The cards are built from the module's answer each time they are drawn: «Уход: утро» holds every routine of
+  the morning, «Уход: вечер» every other one of the day, and the steps are their subtasks. A routine changed in the module is
+  changed in the plan. The week asks for seven days in one request (`POST /plan` of the module).
+- **An item may say how it stands:** `card` (a card of its own, like changing the linen), `time`, `minutes`, `about` (`cats` gives the
+  colour of the cats). All optional: without them the morning stands at 11:00, the evening at midnight, ten minutes each.
+- **What belongs to the daytime has no card:** those are rules for the whole day, not a deed.
+- **A card is moved for one day only.** Nexus keeps the hour in `pending_kv` for the care day it was moved on; the module hears
+  nothing, and every other day stands at the usual hour. This is the only thing Nexus keeps about an item, and not its state.
+- **The day of the care ends at four.** Till then the evening of yesterday stands over the hours of the new day.
+- A card is marked with the name of its module and does not ring.
+
 ## Alternatives rejected
+
+- **Repeating tasks in Nexus with the steps as subtasks.** The steps differ from day to day, so every change of a routine would have
+  to be written twice, and a tick would live in two places.
 
 - **Copy module items into core tasks and sync.** Two writers of one state; repeats, snoozes and undo would have to be kept
   equal on both sides.

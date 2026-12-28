@@ -1,9 +1,9 @@
 // The day of Nexus by the hour: a block is a thing, its height is how long it takes. A drag moves it, a drag of its lower edge
 // makes it longer, a thing without a time is dragged in from the lists. A finger holds a block for a moment first, so that a scroll stays a scroll.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { Check } from './Plan.jsx'
+import { Check, From } from './Plan.jsx'
 import { plain } from './logic.js'
-import { hours, lay, lengthTo, moveTo, place as onGrid, said, span, tone, USUAL } from './dayGrid.js'
+import { hours, lay, lengthTo, moveTo, nightOf, placeOf, said, span, tone, USUAL } from './dayGrid.js'
 
 const HOLD = 320, SLIP = 6
 const LOW = 24                               // the lowest block, in pixels
@@ -25,8 +25,8 @@ export function useDayDrag(onDrop, night) {
     const { clientX: x0, clientY: y0, pointerId, pointerType } = e
     const touch = pointerType !== 'mouse'
     const at = (y) => { const g = grid.current; return g ? g.from * 60 + (y - g.el.getBoundingClientRect().top) / g.px * 60 : 0 }
-    const dark = isNight.current
-    const first = item?.time ? onGrid(item.time, dark) : 0
+    const dark = nightOf(item, isNight.current)
+    const first = item?.time ? placeOf(item, dark) : 0
     // where in the block, or how far from its end, it was taken
     const grab = kind === 'move' ? at(y0) - first : kind === 'length' ? at(y0) - first - (item.dur || USUAL) : 0
     const place = (x, y) => {
@@ -120,7 +120,7 @@ function Draft({ start, dur, style, onAdd, onClose }) {
 // where it stands on the page, whatever slides in at that moment: a transform does not count
 const topOf = (node) => { let y = 0; for (let n = node; n; n = n.offsetParent) y += n.offsetTop; return y }
 
-const about = (x) => [plain(x.section), x.subtasks?.length ? `${x.subtasks.filter((s) => s.done).length} из ${x.subtasks.length}` : ''].filter(Boolean).join(', ')
+const about = (x) => [x.source !== 'module' && plain(x.section), x.subtasks?.length ? `${x.subtasks.filter((s) => s.done).length} из ${x.subtasks.length}` : ''].filter(Boolean).join(', ')
 
 export function DayGrid({ title, night, items, now, wide, selected, dnd, draft, onDraft, onAdd, onToggle, onOpen }) {
   const { grid, drag, begin, dragged } = dnd
@@ -154,7 +154,7 @@ export function DayGrid({ title, night, items, now, wide, selected, dnd, draft, 
   const shown = timed.map((x) => (moving && moving.item.id === x.id ? { ...x, at: moving.start, dur: moving.kind === 'length' ? moving.dur : x.dur } : x))
   const ghost = moving?.kind === 'in' && !shown.some((x) => x.id === moving.item.id) ? moving : drag?.kind === 'new' ? drag : null
   const open = (x) => { if (!dragged()) onOpen(x) }
-  const stays = (x) => x.done || !!x.repeat || !!x.fixed
+  const stays = (x) => x.done || !!x.repeat || !!x.fixed || !!x.before
   const colour = (x) => ({ '--cat': tone(x.section) })
   // where the thing in the hand lands: the hour in large letters, not under the finger, and a line across the day
   const aim = drag?.over ? drag : null
@@ -170,7 +170,7 @@ export function DayGrid({ title, night, items, now, wide, selected, dnd, draft, 
             <div key={x.id} className={`dr${x.done ? ' done' : ''}${selected === x.id ? ' sel' : ''}${drag?.item?.id === x.id ? ' lifted' : ''}`}
               style={colour(x)} onPointerDown={(e) => !stays(x) && begin(e, 'in', x)}>
               <Check done={x.done} disabled={x.done && !!x.repeat} label={x.title} onClick={() => !dragged() && onToggle(x)} />
-              <button type="button" className="grow" onClick={() => open(x)}><b>{x.title}</b><small>{about(x)}</small></button>
+              <button type="button" className="grow" onClick={() => open(x)}><b>{x.title}<From card={x} /></b><small>{about(x)}</small></button>
             </div>
           ))}
         </div>
@@ -189,9 +189,9 @@ export function DayGrid({ title, night, items, now, wide, selected, dnd, draft, 
               onPointerDown={(e) => !stays(x) && begin(e, 'move', x)}>
               <Check done={x.done} disabled={x.done && !!x.repeat} label={x.title} onClick={() => !dragged() && onToggle(x)} />
               <button type="button" className="grow" onClick={() => open(x)}>
-                <b>{x.title}</b><small>{said(start)}{x.dur ? `–${said(end)}` : ''}{high >= 40 && about(x) ? ` · ${about(x)}` : ''}</small>
+                <b>{x.title}<From card={x} /></b><small>{said(start)}{x.dur ? `–${said(end)}` : ''}{high >= 40 && about(x) ? ` · ${about(x)}` : ''}</small>
               </button>
-              {!x.done && !x.repeat && <i className="edge" aria-hidden="true" onPointerDown={(e) => { e.stopPropagation(); begin(e, 'length', x) }} />}
+              {!x.done && !x.repeat && x.source !== 'module' && <i className="edge" aria-hidden="true" onPointerDown={(e) => { e.stopPropagation(); begin(e, 'length', x) }} />}
             </div>
           )
         })}

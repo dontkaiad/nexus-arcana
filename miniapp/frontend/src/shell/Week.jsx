@@ -3,9 +3,12 @@
 // a press on the empty place of a day writes a new one there.
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { Check } from './Plan.jsx'
+import { Check, From } from './Plan.jsx'
 import { parseLine, plain } from './logic.js'
-import { dropAt, place, tone } from './dayGrid.js'
+import { byHour, dropAt, place, tone } from './dayGrid.js'
+import { ticksOf, weekCards } from './moduleSteps.js'
+import { tick as tickSteps } from './moduleActs.js'
+import { outboxList } from '../outbox.js'
 import { ownerOffset } from '../sky/ownerClock.js'
 import { act } from '../data/act.js'
 import { load, useData } from '../data/store.js'
@@ -92,8 +95,6 @@ function NewLine({ day, onAdd, onClose }) {
   )
 }
 
-const byHour = (night) => (a, b) => (a.time ? place(a.time, night) : 1e4) - (b.time ? place(b.time, night) : 1e4)
-
 // the things of a cell, the first ones and a way to the rest
 function Things({ items, few = FEW, line, children }) {
   const [all, setAll] = useState(false)
@@ -119,6 +120,10 @@ export function Week({ night, titleSlot, onToggle, onOpen, aside = [] }) {
   const [other, setOther] = useState(null)
   const path = `/api/week?mode=${night ? 'arcana' : 'nexus'}${start ? `&start=${start}` : ''}`
   const { data, error } = useData(path)
+  // what the modules have for these days: cards built from their answer (ADR-0063)
+  const cardsPath = night ? null : `/api/week/modules${start ? `?start=${start}` : ''}`
+  const { data: modules } = useData(cardsPath)
+  const cards = weekCards(modules, outboxList())
   const root = night ? '/api/arcana/works' : '/api/tasks'
   // in Arcana a thing of the small hours belongs to the night before: its date is the next day
   const dateOf = (day, time) => (night && time ? dropAt(place(time, true), day).date : day)
@@ -143,6 +148,7 @@ export function Week({ night, titleSlot, onToggle, onOpen, aside = [] }) {
     return true
   }
   const tick = (item) => {
+    if (item.source === 'module') { tickSteps(item, ticksOf(item), !item.done, [cardsPath]); return }
     const turn = (list) => list?.map((x) => (x.id === item.id ? { ...x, done: !item.done } : x))
     onToggle(item, [[path, (d) => ({ ...d, past: turn(d.past), days: d.days.map((x) => ({ ...x, items: turn(x.items) })) })]])
   }
@@ -171,12 +177,12 @@ export function Week({ night, titleSlot, onToggle, onOpen, aside = [] }) {
     </div>
   )
   const thing = (day, ticks) => (x) => {
-    const stays = x.done || !!x.repeat || !!x.fixed || (day && x.date && x.date !== day && !night)
+    const stays = x.done || !!x.repeat || !!x.fixed || x.source === 'module' || (day && x.date && x.date !== day && !night)
     return (
       <div key={x.id} className={`wk-item${x.done ? ' done' : ''}${drag?.item.id === x.id && drag.from === day ? ' lifted' : ''}${stays ? ' stays' : ''}`}
         style={{ '--cat': tone(x.section) }} title={`${x.title}\n${plain(x.section)}`} onPointerDown={(e) => !stays && begin(e, x, day)}>
         {ticks && <Check done={x.done} disabled={x.done && !!x.repeat} label={x.title} onClick={() => !dragged() && tick(x)} />}
-        <button type="button" className="grow" onClick={() => !dragged() && onOpen(x)}><span className="wk-text">{(x.time || x.stands) && <time>{x.time || x.stands}</time>}<b>{x.title}</b></span></button>
+        <button type="button" className="grow" onClick={() => !dragged() && onOpen(x.source === 'module' ? { ...x, weekPath: cardsPath } : x)}><span className="wk-text">{(x.time || x.stands) && <time>{x.time || x.stands}</time>}<b>{x.title}</b></span><From card={x} /></button>
       </div>
     )
   }
@@ -190,7 +196,7 @@ export function Week({ night, titleSlot, onToggle, onOpen, aside = [] }) {
             className={`wk-day${today ? ' today' : ''}${drag?.to === d.date && drag.from !== d.date ? ' aimed' : ''}`}
             onClick={(e) => { if (!dragged() && !e.target.closest('.wk-item')) setDraft(d.date) }}>
             <h3>{today ? (night ? 'Эта ночь' : 'Сегодня') : d.name}<small>{today ? d.name : d.day.split(' ')[0]}</small></h3>
-            <Things items={d.items} few={today ? FEW_TODAY : FEW} line={thing(d.date, today)}>
+            <Things items={[...d.items, ...(cards[d.date] || [])].sort(byHour(night))} few={(today ? FEW_TODAY : FEW) + (cards[d.date]?.length || 0)} line={thing(d.date, today)}>
               {draft === d.date ? <NewLine day={d.date} onAdd={add} onClose={() => setDraft(null)} />
                 : <button type="button" className={`wk-add${d.items.length ? '' : ' alone'}`} aria-label={`Новое дело, ${d.day}`}>+</button>}
             </Things>
@@ -198,7 +204,7 @@ export function Week({ night, titleSlot, onToggle, onOpen, aside = [] }) {
         )
       })}</div>
       <div className="wk-rest">
-        <Rest name="Раньше" items={data.past} line={thing(null, true)} />
+        <Rest name="Раньше" items={[...(first === data.today ? cards.past : []), ...(data.past || [])]} line={thing(null, true)} />
         <Rest name="Позже" items={data.later} line={thing(null)} />
         <Rest name="Без даты" items={data.loose} line={thing(null)} />
       </div>

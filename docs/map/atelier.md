@@ -16,6 +16,7 @@ Things and wishlist, style profile, routines and their history, looks.
 - The section «Ателье» of the Mini App (`miniapp/frontend/src/atelier/`, `miniapp/backend/routes/shell.py:shell_atelier`) shows
   the look of the day, the care and what asks for attention. Every tap goes to the Atelier. The list of things, adding and
   sorting them, looks, measurements, the plan and guides are only on the Atelier's own page, behind «Открыть ателье».
+- Cards of the care in the plan (ADR-0063): `miniapp/frontend/src/shell/moduleSteps.js`, their hours are fields of the routine there.
 - For a silent Atelier Nexus keeps its last answers in the data volume: the care, the look with what asks for attention, the map.
 - Stays in Nexus: the appearance word rules (`core/atelier/appearance.py`), «какой у меня X» (`core/atelier/answer.py`),
   photo recognition (`core/atelier/recognize.py`).
@@ -25,8 +26,7 @@ Things and wishlist, style profile, routines and their history, looks.
 
 ## How to look
 
-- The agent of the bot: `look` place=atelier (shelf=things or profile); it writes nothing, a thought for it is `add_note` to=atelier.
-- No SQL from here: the data is read through the gateway.
+- The agent of the bot: `look` place=atelier (shelf=things or profile); it writes nothing, a thought for it is `add_note` to=atelier. No SQL.
 
 ## Traps
 

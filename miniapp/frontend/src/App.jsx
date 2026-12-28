@@ -27,12 +27,14 @@ import { AdhdSheet } from "./sheets/Profile.jsx";
 import { FAB_TITLE, QuickForm } from "./sheets/QuickForm.jsx";
 import { Header } from "./shell/Header.jsx";
 import { DayGrid, Loose, useDayDrag } from "./shell/DayGrid.jsx";
-import { stepsLeft, withPending } from "./shell/moduleSteps.js";
+import { dayCards, stepsLeft, ticksOf, withPending } from "./shell/moduleSteps.js";
+import { move as moveCard, tick as tickSteps } from "./shell/moduleActs.js";
+import { ModuleCard } from "./shell/ModuleCard.jsx";
 import { outboxList } from "./outbox.js";
 import { useDesk } from "./shell/desk.js";
 import { typing } from "./shell/typing.js";
 import { createSwipe, scrollsSideways } from "./shell/sides.js";
-import { dropAt, moveBody, nowOn, place } from "./shell/dayGrid.js";
+import { byHour, clock, dropAt, moveBody, nowOn, place } from "./shell/dayGrid.js";
 import { MoonCard } from "./shell/MoonCard.jsx";
 import { StreakCard } from "./shell/StreakCard.jsx";
 import { Strip, Waiting } from "./shell/Waiting.jsx";
@@ -156,8 +158,13 @@ function AppShell() {
   useKeptFresh(isN ? null : "/api/today/modules", 5 * 60 * 1000);
   const care = (steps?.modules || []).find((m) => m.module === "atelier");
   const left = care ? stepsLeft(withPending(care.items, "atelier", steps.day, outboxList())) : null;
+  // the cards of the modules stand in the plan beside the tasks (ADR-0063): built from their answer, nothing is copied
+  const plan = useMemo(() => {
+    const cards = isN ? [] : dayCards(steps, day?.date, outboxList());
+    return cards.length && day ? [...day.plan, ...cards].sort(byHour(false)) : day?.plan || [];
+  }, [day, steps, isN]);
   const notes = left?.said ? { at: left.said } : {};
-  const counts = { ...numbers?.counts, at: left?.total, day: (day?.plan || []).filter((x) => !x.done).length };
+  const counts = { ...numbers?.counts, at: left?.total, day: plan.filter((x) => !x.done).length };
   const reload = useCallback(() => { load(dayPath); load(sectionsPath); }, [dayPath, sectionsPath]);
   // what was changed inside a section shows on return
   useEffect(() => { if (!section && !open) reload(); }, [section, open, reload]);
@@ -207,7 +214,6 @@ function AppShell() {
   };
 
   // ── «План» ─────────────────────────────────────────────────────────────
-  const plan = day?.plan || [];
   const next = plan.find((x) => !x.done);
   const undated = day?.undated || [];
   const [streakOpen, setStreakOpen] = useState(false);
@@ -222,6 +228,10 @@ function AppShell() {
   };
   const toggle = async (item, also) => {
     const done = !item.done;
+    if (item.source === "module") {
+      if (await tickSteps(item, ticksOf(item), done)) moment("tick", { done, plan: plan.map((x) => (x.id === item.id ? { ...x, done } : x)) });
+      return;
+    }
     const base = item.source === "work" ? "/api/arcana/works" : "/api/tasks";
     const first = done && !isN && day?.streak && !day.streak.today;
     const ok = await send(`${base}/${item.id}/${done ? "done" : "reopen"}`,
@@ -243,6 +253,11 @@ function AppShell() {
   const works = "/api/arcana/works";
   const dnd = useDayDrag(async ({ kind, item, start, dur }) => {
     if (kind === "new") { setDraft({ start, dur }); return; }
+    if (item.source === "module") {                      // only this day; at its usual hour nothing is kept
+      const time = clock(start);
+      if (time !== item.time) await moveCard(item, time === item.usual ? null : time);
+      return;
+    }
     const path = `${isN ? works : "/api/tasks"}/${item.id}/edit`;
     const inDay = (d, fields) => ({ ...d, loose: (d.loose || []).filter((x) => x.id !== item.id), undated: (d.undated || []).filter((x) => x.id !== item.id),
       plan: [...d.plan.filter((x) => x.id !== item.id), { ...item, ...(d.plan.find((x) => x.id === item.id) || {}), ...fields }]
@@ -274,7 +289,7 @@ function AppShell() {
   const show = (type, payload) => go({ tab, section, open: { type, payload } });
   const openSection = (key) => go(wide ? { section: key } : { tab: "brain", section: key });
   const home = () => go({});
-  const openPlanItem = (x) => { moment("task"); show(x.source === "work" ? "work" : "task", x); };
+  const openPlanItem = (x) => { moment("task"); show(["work", "module"].includes(x.source) ? x.source : "task", x); };
   const openClientFromPeople = (cid) => {
     if (!isN) skyRef.current?.goTo(true);
     show("client", { id: String(cid) });
@@ -372,7 +387,7 @@ function AppShell() {
   const dayBody = day ? planBlock : dayError ? loadFailed : skeleton;
 
   // on the computer a thing of the day opens on the left, in place of «Ждёт тебя»; the plan does not move
-  const inPanel = wide && !section && ["task", "work", "session"].includes(open?.type);
+  const inPanel = wide && !section && ["task", "work", "session", "module"].includes(open?.type);
   const loose = day ? <Loose items={day.loose || day.undated || []} dnd={dnd} onOpen={openPlanItem} /> : null;
   const beside = inPanel || !day || (day?.loose || day?.undated || []).length > 0 || allCards.length > 0;
   const detail = () => {
@@ -384,13 +399,14 @@ function AppShell() {
           today={today} planTimes={plan.map((p) => p.time)} dayPath={dayPath} onClose={back} />
       );
     }
+    if (open.type === "module") return <ModuleCard key={x.id} opened={x} today={today} planTimes={plan.map((p) => p.time)} />;
     if (open.type === "session") return <SessionDetail s={sky} id={x.id} slug={x.slug || x.id} />;
     return null;
   };
-  const heading = open?.type === "task" || open?.type === "work" ? open.payload?.title || open.payload?.payload?.title : "";
+  const heading = open?.type === "module" ? open.payload.title : open?.type === "task" || open?.type === "work" ? open.payload?.title || open.payload?.payload?.title : "";
 
   const sheetTitle = {
-    task: heading || "Задача", work: "Работа", session: "Расклад", ritual: "Ритуал", client: "Клиент", grimoire: "Гримуар",
+    task: heading || "Задача", module: heading, work: "Работа", session: "Расклад", ritual: "Ритуал", client: "Клиент", grimoire: "Гримуар",
     adhd: "СДВГ-профиль", add: "Добавить", form: FAB_TITLE[open?.payload] || "",
   }[open?.type];
   const closeSheet = () => {
@@ -503,7 +519,7 @@ function AppShell() {
       </div>
 
       <Sheet s={sky} managed open={!!open && !inPanel} onClose={closeSheet} title={sheetTitle}>
-        {["task", "work", "session"].includes(open?.type) && detail()}
+        {["task", "work", "session", "module"].includes(open?.type) && detail()}
         {open?.type === "adhd" && <AdhdSheet s={sky} open />}
         {open?.type === "client" && open.payload?.id && (
           <ClientDetail s={sky} id={open.payload.id} onOpenPerson={(pid) => { setPersonId(pid); go(wide ? { section: "ppl" } : { tab: "brain", section: "ppl" }); }} />

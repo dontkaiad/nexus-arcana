@@ -33,3 +33,61 @@ export function stepsLeft(items) {
 }
 
 export const timeAt = (iso, offset) => new Date(Date.parse(iso) + offset * 3600000).toISOString().slice(11, 16)
+
+// ── the cards in the plan of the day and of the week ────────────────────────
+// Built from what the module answers each time, nothing is copied: a routine changed there is changed here. The morning and the
+// evening are one card each; a routine with a name for its `card` has its own. What stands in the daytime has no card: those are
+// rules for the whole day, not a deed. `moves` is where she put a card today.
+const COMMON = { morning: ['Уход: утро', '11:00'], evening: ['Уход: вечер', '00:00'] }
+const SHORTEST = 10                          // minutes of a common card whose routines do not say
+const EVENING = '17:00', NIGHT_ENDS = '04:00'
+
+export function cardsOf(items, { module, from, url, day, moves = {} }) {
+  const groups = new Map()
+  for (const item of items) {
+    if (item.kind !== 'steps' || (!item.card && item.part === 'day')) continue
+    const key = item.card ? item.id : item.part === 'morning' ? 'morning' : 'evening'
+    groups.set(key, [...(groups.get(key) || []), item])
+  }
+  return [...groups].map(([card, group]) => {
+    const own = !COMMON[card]
+    const [title, hour] = own ? [group[0].card, COMMON[group[0].part === 'morning' ? 'morning' : 'evening'][1]] : COMMON[card]
+    const usual = group.map((i) => i.time).find(Boolean) || hour
+    const steps = group.flatMap((i) => i.steps)
+    const owed = steps.filter((s) => !s.situational)
+    const counted = owed.length ? owed : steps
+    return { id: `${module}:${card}`, source: 'module', module, card, title, from, url, day, items: group, usual, time: moves[card] || usual,
+      dur: group.reduce((sum, i) => sum + (i.minutes || 0), 0) || (own ? 0 : SHORTEST),
+      section: group[0].about === 'cats' ? 'Коты' : 'Ателье', cat: '', prio: '', repeat: '', date: '',
+      subtasks: counted, done: counted.length > 0 && counted.every((s) => s.done) }
+  })
+}
+
+const moduleCards = (m, items, day, queue, moves) =>
+  cardsOf(withPending(items, m.module, day, queue), { module: m.module, from: m.link_title, url: m.url, day, moves })
+
+// The day of the care turns at four, the day on the screen at midnight. In between the evening of yesterday is still open: it
+// stands over the hours, and the cards of the new day come when the old one is over.
+export function dayCards(data, today, queue) {
+  if (!data?.modules || !today) return []
+  const cards = data.modules.flatMap((m) => moduleCards(m, m.items, data.day, queue, m.moves))
+  return data.day === today ? cards : stillOpen(cards)
+}
+const stillOpen = (cards) => cards.filter((c) => c.time >= EVENING || c.time < NIGHT_ENDS).map((c) => ({ ...c, time: '', before: true }))
+
+// → { date: cards }, and under `past` the evening of yesterday that is still open and not done
+export function weekCards(data, queue) {
+  const out = { past: [] }
+  for (const m of data?.modules || []) {
+    for (const d of m.days) {
+      const cards = moduleCards(m, d.items, d.day, queue, d.day === data.day ? m.moves : {})
+      if (d.day < data.start) out.past.push(...stillOpen(cards).filter((c) => !c.done))
+      else out[d.day] = [...(out[d.day] || []), ...cards]
+    }
+  }
+  return out
+}
+
+// what a press on the tick of a whole card writes: the owed steps that are not done yet, or every ticked one back
+export const ticksOf = (card) => card.items.flatMap((item) => item.steps
+  .filter((s) => (card.done ? s.done : !s.done && (!s.situational || card.subtasks.includes(s)))).map((step) => ({ item, step })))
