@@ -1,6 +1,7 @@
 // The day of Nexus by the hour: a block is a thing, its height is how long it takes. A drag moves it, a drag of its lower edge
 // makes it longer, a thing without a time is dragged in from the lists. A finger holds a block for a moment first, so that a scroll stays a scroll.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useOnce } from '../once.js'
 import { Check, From, Hot, press } from './Plan.jsx'
 import { plain } from './logic.js'
 import { hours, lay, lengthTo, moveTo, nightOf, placeOf, said, span, tone, USUAL } from './dayGrid.js'
@@ -114,12 +115,12 @@ export function Draft({ start, dur, style, onAdd, onClose }) {
   const [busy, setBusy] = useState(false)
   const box = useRef(null)
   useEffect(() => { box.current?.focus({ preventScroll: true }) }, [])
-  const add = async () => {
+  const add = useOnce(async () => {
     if (!text.trim() || busy) return onClose()
     setBusy(true)
     if (await onAdd(text.trim(), start, dur)) onClose()
     else setBusy(false)
-  }
+  })
   return (
     <form className="block draft" style={style} onSubmit={(e) => { e.preventDefault(); add() }} onPointerDown={(e) => e.stopPropagation()}>
       <input ref={box} value={text} disabled={busy} onChange={(e) => setText(e.target.value)} onBlur={add} enterKeyHint="done"

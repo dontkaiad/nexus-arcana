@@ -294,3 +294,15 @@ def test_a_silent_atelier_never_read_before(section, fake, down):
     assert seen["available"] is False and seen["look"] is None and seen["generated_at"] is None and seen["url"]
     assert section.post("/api/shell/atelier/act", json={"action": "other"}).status_code == 503
     assert fake.calls.count("/board/act") == 1                       # a tap is never repeated by itself
+
+
+def test_the_inventory_shows_what_she_has_in_the_atelier(section, fake):
+    fake.add_thing("Чёрная футболка", brand="Тест")
+    fake.add_thing("тестовый шампунь", type="care", availability="running_low")
+    fake.add_thing("Хочу такое", state="wishlist")
+    seen = section.get("/api/shell/atelier/things").json()
+    assert [(x["name"], x["shelf"], x["about"]) for x in seen["items"]] == [
+        ("Чёрная футболка", "Гардероб", "одежда · Тест"), ("тестовый шампунь", "Уход", "уход · заканчивается")]
+    fake.down = "refused"
+    silent = section.get("/api/shell/atelier/things").json()
+    assert silent == {**seen, "available": False} and seen["generated_at"]

@@ -9,6 +9,8 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+import arcana.deeds.works as works_deeds
+
 _TMP_DB = tempfile.NamedTemporaryFile(suffix="_pending_works_tzconv.db", delete=False).name
 import arcana.handlers.work_preview as wp  # noqa: E402
 wp._PENDING_DB = _TMP_DB
@@ -63,7 +65,7 @@ async def test_cb_work_save_writes_real_utc_for_deadline_and_reminder():
     fake_bot = MagicMock(arcana_reminder_flow=flow)
     eng = _FakeEngine()
 
-    with patch.object(wp._works_repo, "create", AsyncMock(return_value="5")) as create, \
+    with patch.object(works_deeds._repo, "record", AsyncMock(return_value=("5", 1))) as create, \
          patch.dict("sys.modules", {"arcana.bot": fake_bot}), \
          patch("arcana.handlers.work_preview.get_user_tz", AsyncMock(return_value=3)), \
          patch("core.db.get_engine", lambda: eng), \
@@ -124,7 +126,7 @@ async def test_cb_work_save_passes_user_tz_to_repo():
     call.answer = AsyncMock()
     flow = MagicMock()
     flow.schedule_reminder = AsyncMock(return_value=True)
-    with patch.object(wp._works_repo, "create", AsyncMock(return_value="5")) as create, \
+    with patch.object(works_deeds._repo, "record", AsyncMock(return_value=("5", 1))) as create, \
          patch.dict("sys.modules", {"arcana.bot": MagicMock(arcana_reminder_flow=flow)}), \
          patch("arcana.handlers.work_preview.get_user_tz", AsyncMock(return_value=4)), \
          patch("core.db.get_engine", lambda: _FakeEngine()), \
