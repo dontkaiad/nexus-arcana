@@ -97,6 +97,42 @@ html:has(.app-shell-root), html:has(.app-shell-root) body { overscroll-behavior-
 .module-steps .subs .ck { order: 0; }
 .module-steps .subs .dr { min-height: 46px; }
 
+/* ── the week ── */
+.app-shell .views { display: inline-flex; padding: 3px; gap: 2px; border-radius: 14px; background: rgba(var(--g), .42); box-shadow: inset 0 0 0 1px var(--line); }
+.app-shell .views button { min-height: 32px; padding: 0 14px; border-radius: 11px; font-weight: 600; font-size: 16px; }
+.app-shell .views button[aria-pressed=true] { background: var(--acc); color: var(--on); }
+.week .leaf { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.app-shell .week .leaf button { width: 34px; height: 34px; border-radius: 11px; text-align: center; font-size: 22px; line-height: 1; }
+.app-shell .week .leaf button:disabled { opacity: .3; cursor: default; }
+.week .daily { margin: 8px 0 0; font-size: 14.5px; color: var(--soft); overflow-wrap: anywhere; }
+.wk-days { display: grid; gap: 10px; margin-top: 12px; }
+.wk-day { display: flex; flex-direction: column; gap: 5px; min-width: 0; padding: 9px 8px 0; border-radius: 16px; background: rgba(var(--g), .26); box-shadow: inset 0 0 0 1px var(--line); cursor: copy; transition: background .15s, box-shadow .15s; }
+.wk-day.today { background: rgba(var(--g), .5); }
+.wk-day.aimed { background: color-mix(in srgb, var(--acc) 22%, rgba(var(--g), .5)); box-shadow: inset 0 0 0 2px var(--acc); }
+.wk-day h3 { margin: 0 4px 3px; display: flex; align-items: baseline; justify-content: space-between; gap: 6px; font: 600 16px/1.2 var(--f-body); color: var(--ink); pointer-events: none; }
+.wk-day h3::first-letter { text-transform: uppercase; }
+.wk-day h3 small { font-weight: 400; font-size: 14px; color: var(--soft); white-space: nowrap; }
+.wk-room { flex: 1; min-height: 30px; }
+.app-shell .wk-item { position: relative; display: flex; align-items: flex-start; border-radius: 10px; background: color-mix(in srgb, var(--cat, var(--acc)) 34%, rgb(var(--g))); box-shadow: inset 4px 0 0 var(--cat, var(--acc));
+  cursor: grab; touch-action: pan-y; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.app-shell .wk-item:hover { background: color-mix(in srgb, var(--cat, var(--acc)) 44%, rgb(var(--g))); }
+.app-shell .wk-item.stays { cursor: default; }
+.app-shell .wk-item .grow { flex: 1; min-width: 0; padding: 6px 8px 6px 12px; cursor: inherit; }
+.app-shell .wk-item .ck { order: 2; width: 32px; height: 32px; margin: 0; }
+.app-shell .wk-item .ck i { width: 17px; height: 17px; border-radius: 6px; border-width: 1.7px; }
+.app-shell .wk-item .ck i::after { width: 8px; height: 4px; border-width: 0 0 2px 2px; }
+.wk-item time { margin-right: 6px; font: 600 13.5px/1.3 var(--f-body); color: var(--ink); opacity: .75; font-variant-numeric: tabular-nums; }
+.wk-item b { font: 600 14.5px/1.3 var(--f-body); color: var(--ink); overflow-wrap: anywhere; }
+.wk-item.done { opacity: .5; }
+.wk-item.done b { text-decoration: line-through; }
+.wk-item.lifted { opacity: .35; }
+.app-shell .wk-item.new { background: rgba(var(--g), .85); box-shadow: inset 0 0 0 2px var(--acc); cursor: text; }
+.app-shell .wk-item.new input { width: 100%; min-width: 0; margin: 0; padding: 8px 10px; border: 0; outline: 0; background: none; box-shadow: none; font: 600 16px var(--f-body); color: var(--ink); }
+.week.dragging, .week.dragging * { cursor: grabbing !important; }
+.wk-day.none { cursor: default; background: none; box-shadow: none; padding-bottom: 8px; }
+.app-shell .wk-day.none .chip { align-self: flex-start; min-height: 32px; padding: 0 13px; font-size: 14px; }
+@media (hover: none) { .app-shell .wk-item .grow, .app-shell .views button, .app-shell .week .leaf button { min-height: 44px; } .app-shell .week .leaf button { width: 44px; } .app-shell .wk-item .ck { width: 44px; height: 44px; } }
+
 /* ── the day by the hour ── */
 .plan.byhour { -webkit-user-select: none; user-select: none; }
 .plan.byhour.dragging, .plan.byhour.dragging * { cursor: grabbing !important; }
@@ -284,6 +320,9 @@ html:has(.app-shell-root), html:has(.app-shell-root) body { overscroll-behavior-
 .desk .mid { grid-column: 2; grid-row: 2; display: grid; gap: 16px; min-width: 0; align-content: start; }
 .desk .mid.two { grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr); align-items: start; }
 .desk .col { display: grid; gap: 16px; min-width: 0; }
+.desk .wk-days { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 9px; }
+/* two rows of the week in one window */
+.desk .wk-day { min-height: max(150px, calc((var(--shore, 640px) - 320px) / 2)); }
 @media (min-width: 1100px) {
   .app-shell .app-header, .app-shell .app-content { max-width: 1428px; }
   .app-shell .app-header { height: 134px; padding: 0 40px 14px; }
