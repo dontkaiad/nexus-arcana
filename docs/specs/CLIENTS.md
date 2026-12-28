@@ -82,6 +82,8 @@ sync SQLAlchemy). Notion-style type/status labels are mapped to codes via
   first (`arcana/deeds/clients.py:similar`), paid, free, «Это мне», cancel. The parsed record waits in
   `arcana/pending_new_client.py` with no expiry and is written after the answer. `find_or_create_client`
   (`core/client_resolve.py`) is left only for the client photo, where the owner names the client herself.
+- **draft / preview** — `arcana/deeds/clients.py`: a new card checked (owner, name, the same or a close name) and
+  the text shown before it is made; writes nothing.
 - **update profile** — `update_profile(...)` sets contact/request/notes/
   birthday/photo_url/object_photos and optionally type. `get_object_photos`
   reads the raw `object_photos` text.
