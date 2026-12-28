@@ -145,7 +145,7 @@ def test_words_that_only_look_like_habits(name):
 
 def test_inventory_hints_name_real_list_categories():
     from nexus.handlers.lists import _CATEGORY_HINTS
-    assert set(_CATEGORY_HINTS.values()) <= set(categories.list_values())
+    assert set(_CATEGORY_HINTS.values()) <= set(categories.list_values(care=True))
 
 
 def test_move_script_lists_and_applies_only_what_the_rules_name():

@@ -485,13 +485,14 @@ export function ListAddForm({ s, onSubmit, busy }) {
   const [location, setLocation] = useState("");
   const [note, setNote] = useState("");
   const [cats, setCats] = useState([]);
+  const [care, setCare] = useState("");      // cosmetics and hygiene: no section of the lists, they go to the Atelier
 
   useEffect(() => {
     let cancelled = false;
     (async () => {
       try {
         const r = await apiGet("/api/categories?type=list");
-        if (!cancelled && r?.categories) setCats(r.categories);
+        if (!cancelled && r?.categories) { setCats([...r.categories, r.care].filter(Boolean)); setCare(r.care || ""); }
       } catch (_) { /* ignore */ }
     })();
     return () => { cancelled = true; };
@@ -536,7 +537,7 @@ export function ListAddForm({ s, onSubmit, busy }) {
       )}
 
       <div style={{ fontSize: fs(11), color: s.tS }}>Категория</div>
-      <PillSelect s={s} value={cat} onChange={setCat} options={cats.map((c) => ({ value: c, label: catName(c) }))} />
+      <PillSelect s={s} value={cat} onChange={setCat} options={cats.map((c) => ({ value: c, label: c === care ? "Уход, в Ателье" : catName(c) }))} />
       {type === "inv" && (
         <>
           <div style={{ display: "flex", gap: 6 }}>
@@ -558,8 +559,9 @@ export function ListAddForm({ s, onSubmit, busy }) {
         label={busy ? "Сохраняю..." : (validNames.length > 1 ? `Добавить ${validNames.length} шт.` : "Добавить")}
         onClick={onSubmit(async (idemKey) => {
           const noteCombined = [location && `место: ${location}`, note].filter(Boolean).join(" · ") || null;
+          const went = { atelier: [], there: [], kept: [] }, undo = [];
           for (let i = 0; i < validNames.length; i++) {
-            await apiPost("/api/lists", {
+            const res = await apiPost("/api/lists", {
               type,
               name: validNames[i],
               cat: cat || null,
@@ -567,7 +569,22 @@ export function ListAddForm({ s, onSubmit, busy }) {
               expires: expires || null,
               note: noteCombined,
             }, { idempotencyKey: idemKey ? `${idemKey}-${i}` : undefined });
+            went[res?.there ? "there" : res?.kind]?.push(validNames[i]);
+            if (res?.kind === "atelier" && res.undo_id) undo.unshift(`atelier:${res.undo_id}`);
           }
+          const said = [
+            [went.atelier, type === "buy" ? "В вишлисте Ателье" : "В Ателье"],
+            [went.there, type === "buy" ? "Уже в вишлисте Ателье" : "Уже в Ателье"],
+            [went.kept, "Ателье не записало, осталось в списке"],
+          ].filter(([names]) => names.length).map(([names, words]) => `${words}: ${names.join(", ")}`);
+          // a wish that is not urgent is not shown in these lists, so the way back is here
+          const takeBack = () => apiPost("/api/assistants/undo", { keys: undo })
+            .then(({ results }) => {
+              const silent = results.find((r) => r.outcome === "unavailable");       // the Atelier did not answer: the way back stays
+              notify((silent || results.find((r) => !r.done) || results[0]).message, silent ? takeBack : null);
+            })
+            .catch(() => notify("Не получилось вернуть, попробуй ещё раз", takeBack));
+          if (said.length) notify(said.join(". "), undo.length ? takeBack : null, { label: "Вернуть", ms: 12000 });
         })}
       />
     </div>
