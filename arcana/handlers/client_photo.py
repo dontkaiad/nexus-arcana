@@ -8,6 +8,7 @@
 """
 from __future__ import annotations
 
+import html
 import logging
 from typing import Optional
 
@@ -17,7 +18,8 @@ from aiogram.types import Message, CallbackQuery, InlineKeyboardMarkup, InlineKe
 
 from core.cloudinary_client import cloudinary_upload
 from core.message_pages import get_message_page
-from core.client_resolve import find_or_create_client
+from core.arcana_gate import clients as clients_gate
+from core.client_resolve import is_valid_client_name
 
 from arcana.pending_client_photo import (
     delete as drop_pending,
@@ -81,18 +83,23 @@ async def handle_pending_text(message: Message, text: str, user_id: str = "") ->
     if not name:
         await message.answer("Напиши имя клиента или /cancel.")
         return True
-    page_id, _ = await find_or_create_client(name, user_id=user_id)
-    if not page_id:
-        await message.answer(f"Не получилось найти/создать клиента «{name}».")
-        await drop_pending(uid)
+    if not is_valid_client_name(name):
+        await message.answer("Напиши имя клиента или /cancel.")
         return True
-    await save_pending(uid, {
-        "step": "await_photo",
-        "client_id": page_id,
-        "client_name": name,
-    })
-    await message.answer(f"✨ Найдена: <b>{name}</b>. Пришли фото.", parse_mode="HTML")
+    card = await clients_gate.find(user_id, name)
+    if card:
+        await await_photo(message, card.id, card.name)
+        return True
+    from arcana.handlers.new_client import ask
+    await drop_pending(uid)                       # the question has buttons: her next words are not a name
+    await ask(message, name, user_id=user_id, kind="photo", payload={})
     return True
+
+
+async def await_photo(message: Message, client_id: str, client_name: str) -> None:
+    """The card is chosen: the next photo goes to it."""
+    await save_pending(message.from_user.id, {"step": "await_photo", "client_id": client_id, "client_name": client_name})
+    await message.answer(f"✨ Найдена: <b>{html.escape(client_name)}</b>. Пришли фото.", parse_mode="HTML")
 
 
 async def handle_pending_photo(message: Message, user_id: str = "") -> bool:

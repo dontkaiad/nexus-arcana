@@ -3,13 +3,13 @@ from __future__ import annotations
 
 import asyncio
 import html
-import re
 from dataclasses import dataclass, field
 from difflib import SequenceMatcher
 from typing import Any, Dict, Optional, Tuple
 
 from arcana.repos import pg_practice_journal as journal
 from arcana.repos.clients_repo import Client, ClientsRepo
+from core import name_case
 from core.client_resolve import CLIENT_TYPE_PAID, is_valid_client_name
 
 _repo = ClientsRepo()
@@ -18,36 +18,59 @@ RECORDED, ALREADY, NO_OWNER, EMPTY, FAILED = "recorded", "already", "no_owner", 
 _CHANGEABLE = ("name", "contact", "request", "notes", "birthday", "type_id")
 
 
+def _fold(name: str) -> str:
+    return " ".join(name_case.words(name))
+
+
+async def _named(user_id: str) -> list:
+    """The owner's cards, each with its known variants (the linked person's name and other names)."""
+    variants = await _repo.variants(user_id)
+    return [(card, variants.get(card.id, [])) for card in await _repo.list_all(user_id)]
+
+
 async def find(user_id: str, name: str) -> Optional[Client]:
-    return await _repo.find(name, user_id=user_id) if user_id else None
+    """The one card that has this very name or a known variant of it, in any case. A part of a name finds nothing:
+    a record is never tied to it without her word. Two cards that fit: nothing too."""
+    want = _fold(name or "")
+    if not user_id or not want:
+        return None
+    named = await _named(user_id)
+    for fits in (lambda card, more: _fold(card.name) == want,
+                 lambda card, more: any(_fold(v) == want for v in more),
+                 lambda card, more: any(name_case.same_name(want, v) for v in (card.name, *more))):
+        found = [card for card, more in named if fits(card, more)]
+        if found:
+            return found[0] if len(found) == 1 else None
+    return None
 
 
 async def get(user_id: str, client_id: str) -> Optional[Client]:
     return await _repo.find_by_id(client_id, user_id=user_id) if user_id else None
 
 
-def _words(name: str) -> list:
-    return name.lower().replace("ё", "е").split()
+def _closeness(want: str, have: str) -> float:
+    """How likely the said name is this one: the same, a shared word, a part of it, a slip in letters."""
+    if not have:
+        return 0.0
+    if name_case.same_name(want, have):
+        return 1.0
+    if any(name_case.same_word(a, b) for a in name_case.words(want) for b in name_case.words(have)):
+        return 0.95
+    if want in have or have in want:
+        return 0.9
+    return SequenceMatcher(None, want, have).ratio()
 
 
-def _stem(word: str) -> str:
-    """«Пете» and «Петя» are one name: the Russian ending is cut off."""
-    return re.sub(r"[аеиоуыэюяйь]+$", "", word) if len(word) > 2 else word
-
-
-async def similar(user_id: str, name: str, limit: int = 2) -> list:
-    """Cards whose name is close to one that has no card: offered before a new card is made."""
-    want = _words(name or "")
+async def similar(user_id: str, name: str, limit: int = 3) -> list:
+    """Cards offered before a new one is made, the closest first."""
+    want = _fold(name or "")
     if not user_id or not want:
         return []
     scored = []
-    for card in await _repo.list_all(user_id):
-        have = _words(card.name or "")
-        if not have or card.type_code == "self":
+    for card, more in await _named(user_id):
+        if card.type_code == "self":
             continue
-        score = SequenceMatcher(None, " ".join(want), " ".join(have)).ratio()
-        if _stem(want[0]) == _stem(have[0]):
-            score = max(score, 0.9)
+        score = max(_closeness(want, _fold(v)) for v in (card.name, *more))
         if score >= 0.75:
             scored.append((score, card))
     return [card for _, card in sorted(scored, key=lambda x: -x[0])[:limit]]
@@ -71,13 +94,10 @@ async def draft(user_id: str, *, name: str, contact: str = "", request: str = ""
         return Draft(EMPTY)
     fields = {"name": name, "contact": (contact or "").strip(), "request": (request or "").strip(),
               "client_type": client_type or CLIENT_TYPE_PAID}
-    found = await _repo.find(name, user_id=user_id)         # matches a part of a name too
-    if found and found.name.lower() == name.lower():
+    found = await find(user_id, name)
+    if found:
         return Draft(ALREADY, fields, found.id)
-    close = await similar(user_id, name)
-    if found and all(card.id != found.id for card in close):
-        close = [found, *close]
-    return Draft(RECORDED, fields, similar=close)
+    return Draft(RECORDED, fields, similar=await similar(user_id, name))
 
 
 async def preview(user_id: str, **wanted: Any) -> Tuple[Draft, str]:

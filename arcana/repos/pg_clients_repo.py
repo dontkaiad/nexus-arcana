@@ -8,11 +8,12 @@ import asyncio
 import logging
 from typing import List, Optional
 
-from sqlalchemy import select
+from sqlalchemy import and_, select
 from sqlalchemy import text as sql
 
 from arcana.repos import pg_practice_journal as journal
 from core.owner import require_owner
+from core.repos.people_tables import people
 from arcana.repos.clients_repo import Client
 from arcana.repos.clients_tables import client_type, client_status, clients
 from core.db import get_engine
@@ -260,6 +261,17 @@ class PgClientsRepo:
         return (row[0] or "") if row else ""
 
     # ── Public async interface ────────────────────────────────────────────────
+
+    def _variants_sync(self, user_id: str) -> dict:
+        """{client id: the name and the other names of the person the card is linked to}; the owner's both."""
+        stmt = (select(clients.c.id, people.c.name, people.c.aliases)
+                .select_from(clients.join(people, and_(people.c.id == clients.c.person_id, people.c.user_id == user_id)))
+                .where(clients.c.user_id == require_owner(user_id)))
+        with get_engine().connect() as conn:
+            return {str(r.id): [r.name, *(r.aliases or [])] for r in conn.execute(stmt)}
+
+    async def variants(self, user_id: str) -> dict:
+        return await asyncio.to_thread(self._variants_sync, user_id)
 
     async def find(self, name: str, user_id: str) -> Optional[Client]:
         return await asyncio.to_thread(self._find_sync, name, user_id)
