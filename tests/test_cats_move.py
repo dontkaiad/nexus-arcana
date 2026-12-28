@@ -77,33 +77,56 @@ async def test_the_export_holds_the_cats_their_facts_and_the_task_count(cat, tmp
     assert not any("Тучка" in line or "окно" in line for line in lines)
 
 
-def test_reminder_keys_are_dry_unless_applied_and_never_overwrite(cat):
-    course = _course(cat, _task(cat, "капли Тучке"))
+def test_reminder_keys_are_dry_unless_applied_refreshed_and_undone(cat):
+    course = _course(cat, _task(cat, "💊 капли"))
     planned = _visit(cat, _task(cat, "осмотр Тучки"), "planned")
     done = _visit(cat, _task(cat, "следующий осмотр"), "done")
     _visit(cat, _task(cat, "сделано", "Done"), "planned")                # a closed task: no key
-    assert move.reminders(MARK, apply=False)[:2] == ["open reminders: 3", "keys missing: 3"]
+    assert move.reminders(MARK, apply=False)[:2] == ["open reminders: 3", "keys missing or naming another task: 3"]
     assert repo.keys_held(MARK) == {}
     move.reminders(MARK, apply=True)
     assert set(repo.keys_held(MARK)) == {"course:%d" % course, "visit:%d" % planned, "visit:%d:next" % done}
-    _run("UPDATE cat_reminders SET task_id = NULL WHERE user_id = :u AND key = :k", k="course:%d" % course)
+    assert _run("SELECT count(*) FROM cat_reminders WHERE user_id = :u AND fingerprint = ''") == 0    # no sweep of leftovers
+    new = _task(cat, "💊 капли")                                          # the course got another task since (way back, edit)
+    _run("UPDATE cat_medications SET task_id = :t WHERE id = :i", t=new, i=course)
     move.reminders(MARK, apply=True)
-    assert repo.keys_held(MARK)["course:%d" % course] is None
+    assert repo.keys_held(MARK)["course:%d" % course] == new
+    _run("UPDATE cat_reminders SET fingerprint = 'from-the-app' WHERE user_id = :u AND key = :k", k="visit:%d" % planned)
+    assert move.reminders(MARK, apply=False, undo=True)[0].endswith(": 2")
+    move.reminders(MARK, apply=True, undo=True)
+    assert set(repo.keys_held(MARK)) == {"visit:%d" % planned}            # the app's own row stays
 
 
 async def test_check_sees_a_missing_task_a_doubled_one_a_missing_key_and_a_new_task(cat, tmp_path):
-    task = _task(cat, "капли Тучке")
+    def daily(title):
+        task = _task(cat, title)
+        _run("UPDATE tasks SET repeat_id = (SELECT min(id) FROM task_repeat) WHERE id = :i", i=task)
+        return task
+
+    task = daily("💊 Тучка: капли")
     _course(cat, task)
     path = str(tmp_path / "cats.json")
     await move.export(MARK, path, _same)
     assert move.check(MARK, path)[1] == 1                                # no key yet
     move.reminders(MARK, apply=True)
     assert move.check(MARK, path)[1] == 0
-    _task(cat, "капли Тучке")                                            # a second reminder of the same dose
+    daily("💊 Тучка: капли — другая доза")                                # the old reminder that did not close
     lines, differences = move.check(MARK, path)
-    assert differences == 3 and "courses going on without exactly one task: 1" in lines    # that, the count and the highest id
+    assert differences == 3 and "daily medicine reminders of no course: 1" in lines    # that, the count and the highest id
     _run("UPDATE tasks SET status_id = (SELECT id FROM task_status WHERE code = 'Done') WHERE user_id = :u")
-    assert "courses going on without exactly one task: 1" in move.check(MARK, path)[0]
+    assert "courses going on without their own task: 1" in move.check(MARK, path)[0]
+
+
+async def test_two_courses_of_one_name_and_a_last_day_without_a_task_are_no_difference(cat, tmp_path):
+    for _ in range(2):
+        task = _task(cat, "💊 Тучка: капли")
+        _course(cat, task)
+    last = _course(cat, None)
+    _run("UPDATE cat_medications SET ends_on = :d WHERE id = :i", d=TODAY, i=last)
+    move.reminders(MARK, apply=True)
+    path = str(tmp_path / "cats.json")
+    await move.export(MARK, path, _same)
+    assert move.check(MARK, path, today=TODAY)[1] == 0
 
 
 def test_word_forms_are_made_again_only_with_apply(cat):

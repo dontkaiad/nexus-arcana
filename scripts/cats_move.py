@@ -3,7 +3,9 @@
     python - export /tmp/cats.json < scripts/cats_move.py     the cats and their facts for `cats_module load` / `check`.
                                                              Writes nothing to the database. The file holds private
                                                              records: it is made readable by its owner only.
-    python - reminders [--apply]     < scripts/cats_move.py  which open task the cat app's key of each visit and course is
+    python - reminders [--apply] [--undo] < scripts/cats_move.py
+                                     which open task the cat app's key of each visit and course is;
+                                     --undo removes the keys this script wrote
     python - check /tmp/cats.json    < scripts/cats_move.py  after the import: tasks untouched since the export, every
                                                              course going on has one task, every open reminder has its key
     python - word-forms [--apply]    < scripts/cats_move.py  after the way back: how a message finds each cat
@@ -53,13 +55,22 @@ async def export(user_id: str, path: str, fetch: Fetch = _download) -> List[str]
     return lines + ["photos that did not open: %d" % sum(1 for p in data["photos"] if p["sha256"] is None)]
 
 
-def reminders(user_id: str, *, apply: bool) -> List[str]:
+def reminders(user_id: str, *, apply: bool, undo: bool = False) -> List[str]:
+    if undo:
+        written = repo.switch_keys(user_id)
+        lines = ["keys this script wrote: %d" % len(written)]
+        if apply:
+            return lines + ["keys removed: %d" % repo.delete_switch_keys(user_id, written)]
+        return lines + ["dry run: nothing was removed (--apply removes)"]
     wanted = repo.reminder_keys(user_id)
     held = repo.keys_held(user_id)
-    missing = [r for r in wanted if r["key"] not in held]
-    lines = ["open reminders: %d" % len(wanted), "keys missing: %d" % len(missing)]
+    off = [r for r in wanted if r["key"] not in held or held[r["key"]] != r["task_id"]]
+    gone = sorted(set(repo.switch_keys(user_id)) - {r["key"] for r in wanted})
+    lines = ["open reminders: %d" % len(wanted), "keys missing or naming another task: %d" % len(off),
+             "keys of this script with nothing to remind about: %d" % len(gone)]
     if apply:
-        lines.append("keys written: %d" % repo.add_reminder_keys(user_id, missing))
+        lines.append("keys written: %d" % repo.write_reminder_keys(user_id, off))
+        lines.append("keys removed: %d" % repo.delete_switch_keys(user_id, gone))
     else:
         lines.append("dry run: nothing was written (--apply writes)")
     return lines
@@ -73,13 +84,15 @@ def check(user_id: str, path: str, today=None) -> tuple:
     today = today or datetime.now(timezone(timedelta(hours=3))).date()
     held = repo.keys_held(user_id)
     keyless = sum(1 for r in repo.reminder_keys(user_id) if held.get(r["key"]) != r["task_id"])
-    courses = repo.courses_without_one_task(user_id, today)
+    courses = repo.courses_without_their_task(user_id, today)
+    orphans = repo.medicine_reminders_of_no_course(user_id)
     changed = sum(1 for k in ("tasks", "max_task_id") if before[k] != now[k])
     lines = ["tasks: %d, at the export %d" % (now["tasks"], before["tasks"]),
              "highest task id: %d, at the export %d" % (now["max_task_id"], before["max_task_id"]),
-             "courses going on without exactly one task: %d" % courses,
+             "courses going on without their own task: %d" % courses,
+             "daily medicine reminders of no course: %d" % orphans,
              "open reminders without their key: %d" % keyless]
-    return lines, changed + courses + keyless
+    return lines, changed + courses + orphans + keyless
 
 
 def word_forms(user_id: str, *, apply: bool) -> List[str]:
@@ -99,6 +112,7 @@ def main(argv: List[str]) -> None:
     parser.add_argument("action", choices=("export", "reminders", "check", "word-forms"))
     parser.add_argument("file", nargs="?")
     parser.add_argument("--apply", action="store_true")
+    parser.add_argument("--undo", action="store_true", help="reminders: remove the keys this script wrote")
     args = parser.parse_args(argv)
     if args.action in ("export", "check") and not args.file:
         parser.error("%s needs a file" % args.action)
@@ -106,7 +120,7 @@ def main(argv: List[str]) -> None:
     if args.action == "export":
         print("\n".join(asyncio.run(export(user_id, args.file))))
     elif args.action == "reminders":
-        print("\n".join(reminders(user_id, apply=args.apply)))
+        print("\n".join(reminders(user_id, apply=args.apply, undo=args.undo)))
     elif args.action == "word-forms":
         print("\n".join(word_forms(user_id, apply=args.apply)))
     else:
