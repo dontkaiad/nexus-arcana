@@ -9,8 +9,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 DOOR = "core/booking/owner_deeds.py"
-# not through a door yet: writing a task or a work for a booking
-STILL_OPEN = {"core/booking/linkage.py": {"arcana.repos.works_tables"}}
+# modules not through a door yet, with what they import: none left
+STILL_OPEN: dict = {}
 FOREIGN = ("arcana.", "nexus.", "core.repos.")
 
 

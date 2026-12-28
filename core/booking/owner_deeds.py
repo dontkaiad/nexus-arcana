@@ -1,7 +1,7 @@
-"""What booking and Zarya READ about the owner's tasks and works (#602): the one place that knows those tables.
+"""What booking and Zarya take from the owner's tasks and works (#602): the one place that knows those tables.
 
-When Zarya moves out, these functions become calls to the core and to Arcana («busy from … to …»); what calls them does
-not change. Writing a task or a work for a booking is another dependency, still in `linkage.py`."""
+When Zarya moves out, these functions become calls to the core and to Arcana («busy from … to …», «put a work at …»);
+what calls them does not change. A task for a booking is already made and moved through `core.deeds`."""
 from __future__ import annotations
 
 from datetime import datetime
@@ -67,3 +67,27 @@ def task_title_and_status(engine, user_id: str, task_id: int):
         return conn.execute(
             sa.select(tasks.c.title, task_status.c.code).select_from(tasks.join(task_status, task_status.c.id == tasks.c.status_id))
             .where(tasks.c.id == task_id, tasks.c.user_id == user_id)).first()
+
+
+def add_work(engine, user_id: str, *, title: str, at: datetime, category: str) -> str:
+    """A work of the practice for a booking: scheduled, or open where the base has no «scheduled» yet. → its id."""
+    with engine.begin() as conn:
+        status = conn.execute(sa.select(work_status.c.id).where(work_status.c.code == "scheduled")).scalar()
+        if status is None:
+            status = conn.execute(sa.select(work_status.c.id).where(work_status.c.code == "open")).scalar()
+        return str(conn.execute(works.insert().values(
+            title=title, status_id=status, scheduled_at=at, category=category, user_id=require_owner(user_id),
+        ).returning(works.c.id)).scalar())
+
+
+def archive_work(engine, user_id: str, work_id: str) -> None:
+    with engine.begin() as conn:
+        archived = conn.execute(sa.select(work_status.c.id).where(work_status.c.code == "archived")).scalar()
+        conn.execute(works.update().where(works.c.id == int(work_id), works.c.user_id == require_owner(user_id))
+                     .values(status_id=archived))
+
+
+def retime_work(engine, user_id: str, work_id: str, at: datetime) -> None:
+    with engine.begin() as conn:
+        conn.execute(works.update().where(works.c.id == int(work_id), works.c.user_id == require_owner(user_id))
+                     .values(scheduled_at=at))
