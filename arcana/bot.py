@@ -59,7 +59,7 @@ def create_dp_and_bot():
     dp.message.middleware(WhitelistMiddleware(require_feature="arcana"))
     dp.callback_query.middleware(WhitelistMiddleware(require_feature="arcana"))
     dp.message.middleware(LlmNoticeMiddleware())
-    dp.include_router(sessions_router)   # callbacks tarot_save/edit/cancel — ПЕРВЫМ
+    dp.include_router(sessions_router)   # callbacks раскладов — ПЕРВЫМ
     dp.include_router(payment_router)    # pay_*/barter_* callbacks
     dp.include_router(intent_resolve_router)  # intent_planned/intent_done callbacks
     dp.include_router(work_kb_router)          # legacy (заглушка)
@@ -224,14 +224,6 @@ def create_dp_and_bot():
         if pending_client and pending_client.get("step") == "collecting":
             from arcana.handlers.clients import _handle_collecting
             await _handle_collecting(msg, text, pending_client, user_id)
-            return
-
-        # Pending: правка трактовки таро
-        from arcana.pending_tarot import get_pending
-        pending = await get_pending(msg.from_user.id)
-        if pending and pending.get("awaiting_edit"):
-            from arcana.handlers.base import _handle_tarot_correction
-            await _handle_tarot_correction(msg, text, pending, user_id)
             return
 
         # Полный pipeline — передаём текст явно (msg заморожен)
