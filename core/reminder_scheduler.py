@@ -145,6 +145,22 @@ def _naive(wall: str) -> datetime:
     return datetime.strptime(wall[:16], "%Y-%m-%dT%H:%M") if "T" in wall else datetime.strptime(wall[:10], "%Y-%m-%d")
 
 
+def cycle_of_today(repeat: str, repeat_time: Optional[str], series: Tuple[str, str], today) -> Tuple[str, str]:
+    """The cycle of the series that falls on `today` when the row stands on a later one (an unanswered cycle is shifted and
+    rings today), else `series` as it is."""
+    _, ivl_days = parse_repeat_time(repeat_time or "")
+    anchor, n = _naive(series[0] or series[1]), 0
+    while nth_cycle(anchor, repeat, ivl_days, n - 1).date() >= today:
+        n -= 1
+    return _nth(series, repeat, ivl_days, n)
+
+
+def _nth(series: Tuple[str, str], repeat: str, ivl_days: int, n: int) -> Tuple[str, str]:
+    def step(wall: str) -> str:
+        return nth_cycle(_naive(wall), repeat, ivl_days, n).strftime("%Y-%m-%dT%H:%M" if "T" in wall else "%Y-%m-%d") if wall else ""
+    return step(series[0]), step(series[1])
+
+
 def next_in_series(repeat: str, repeat_time: Optional[str], series: Tuple[str, str], after: datetime) -> Tuple[str, str]:
     """The next cycle of a task that was moved for one time (#751): counted from `series` = (reminder, deadline), the place
     of this cycle in its series, never from the moved dates. At least one step on and strictly after `after` (local, naive)."""
@@ -157,9 +173,7 @@ def next_in_series(repeat: str, repeat_time: Optional[str], series: Tuple[str, s
     n = 1
     while nth_cycle(anchor, repeat, ivl_days, n) <= after:
         n += 1
-    def step(wall: str) -> str:
-        return nth_cycle(_naive(wall), repeat, ivl_days, n).strftime("%Y-%m-%dT%H:%M" if "T" in wall else "%Y-%m-%d") if wall else ""
-    return step(reminder), step(deadline)
+    return _nth((reminder, deadline), repeat, ivl_days, n)
 
 
 def plan_done_shift(repeat: str, repeat_time: Optional[str], reminder_wall: str, deadline_wall: str,

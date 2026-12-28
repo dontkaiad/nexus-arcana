@@ -13,7 +13,7 @@ from core import deeds
 from core.date_extract import to_local_wall
 from core.deeds import ports
 from core.props import _text
-from core.reminder_scheduler import explicit_repeat_time, first_run_wall
+from core.reminder_scheduler import cycle_of_today, explicit_repeat_time, first_run_wall
 
 logger = logging.getLogger("core.deeds")
 
@@ -116,6 +116,9 @@ def _place(task, reminder: str, deadline: str, moved: "tuple[str, str]", *, once
     if once and not any(place):
         # a series that has only an hour stands at its next run
         place = (reminder, deadline) if reminder or deadline else (first_run_wall(task.repeat_time, tz, now), "")
+        if to_local_wall(task.completed_at or "", tz)[:10] != now.strftime("%Y-%m-%d"):
+            # the row can stand on the next cycle already while the one of today is still open: that one is moved
+            place = cycle_of_today(deeds.repeat_kind(task), task.repeat_time, place, now.date())
     return ("", "") if moved == place else place
 
 
@@ -222,8 +225,11 @@ async def move(task_id: str, *, user_id: str, tg_id: int, deadline: Optional[str
     if place != deeds.series_place(task):
         props["Место в серии"] = place
     hour = explicit_repeat_time(task.repeat_time) if once is False and deeds.is_recurring(task) else None
-    if hour and result.reminder_changed and new_rem and new_rem[11:16] != hour:
-        props["Время повтора"] = _text(task.repeat_time.strip().replace(hour, new_rem[11:16], 1))
+    if hour and result.reminder_changed:
+        # a reminder that would ring in the past is not set, the hour of the series is what was asked all the same
+        rings = new_rem or (_wall(_dt(old_rem) + (_dt(new_dl) - _dt(old_dl)), True) if dropped and "T" in old_dl and "T" in new_dl else "")
+        if rings and rings[11:16] != hour:
+            props["Время повтора"] = _text(task.repeat_time.strip().replace(hour, rings[11:16], 1))
     await deeds._repo.set_props(task.id, props, user_id=user_id)
 
     if booking:

@@ -358,9 +358,11 @@ async def sitter_advance(task, *, owner_tg: int, tz_offset: int, cycle: datetime
         return None
     _, interval = parse_repeat_time(task.repeat_time or "")
     series = series_place(task)
-    if any(series):                           # moved for one time: the step is from its place in the series
+    after = datetime.now(timezone.utc)
+    if any(series):                           # moved for one time: the step is from its place in the series, past the moved cycle
+        after = max(after, cycle)
         cycle = datetime.fromisoformat(series[0] or series[1]).replace(tzinfo=local)
-    nxt = next_cycle_anchored(cycle.astimezone(local), repeat_kind(task), interval, datetime.now(timezone.utc))
+    nxt = next_cycle_anchored(cycle.astimezone(local), repeat_kind(task), interval, after)
     nxt = nxt.replace(microsecond=0)          # the adapter's parser does not read microseconds: it would write NULL
     props = {"Напоминание": {"date": {"start": nxt.isoformat()}},
              "Время завершения": {"date": {"start": now_local.isoformat()}},

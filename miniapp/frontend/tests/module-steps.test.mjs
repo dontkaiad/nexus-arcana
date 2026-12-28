@@ -75,6 +75,8 @@ test('a card put elsewhere today stands there, tomorrow it is at its usual hour'
 test('after midnight the evening of yesterday is still open and stands on no day of the new week', () => {
   const night = { day: DAY, modules: [atelier({ items: wash })] }
   assert.deepEqual(dayCards(night, NEXT, []).map((c) => [c.title, c.time, c.before, c.day]), [['Уход: вечер', '', true, DAY], ['Сменить постельное', '', true, DAY], ['Вычесать котов', '', true, DAY]])
+  // moved to the afternoon it is the evening all the same
+  assert.equal(dayCards({ ...night, modules: night.modules.map((m) => ({ ...m, moves: { evening: '16:30' } })) }, NEXT, []).filter((c) => c.card === 'evening').length, 1)
   const week = weekCards({ day: DAY, start: NEXT, modules: [atelier({ days: [{ day: DAY, items: wash }, { day: NEXT, items: wash }] })] }, [])
   assert.deepEqual(week.past.map((c) => c.title), ['Уход: вечер', 'Сменить постельное', 'Вычесать котов'])
   assert.equal(week[DAY], undefined)

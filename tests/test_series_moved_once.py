@@ -126,6 +126,33 @@ async def test_a_postponed_reminder_keeps_the_place_and_an_exact_move_takes_the_
         assert (await PgTasksRepo().retrieve_page(task)).repeat_time == "15:00|every_2d"
 
 
+@pytest.mark.parametrize("repeat_time, stands, after", [("10:00", "2026-12-17T10:00", "2026-12-17T10:00"),
+                                                         ("10:00|every_3d", "2026-12-19T10:00", "2026-12-19T10:00")])
+async def test_the_open_cycle_of_today_is_moved_when_the_row_is_ahead(owner, repeat_time, stands, after):
+    with freeze_time(WED) as clock:
+        task = _make(owner, "Ежедневно", repeat_time=repeat_time, reminder=stands)      # yesterday's was not answered: it rang today
+        _edit(task, once=True, time="22:00", reminder_date="2026-12-16")
+        assert await _at(task) == ("2026-12-16T22:00", "", ("2026-12-16T10:00", ""))
+        clock.move_to(_msk("2026-12-16T22:05"))
+        await _done(task, owner)
+        assert (await _at(task))[0] == after
+
+
+async def test_the_next_cycle_is_moved_when_the_one_of_today_is_done(owner):
+    with freeze_time(WED):
+        task = _make(owner, "Еженедельно", reminder="2026-12-16T18:00")
+        await _done(task, owner)
+        _edit(task, once=True, time="18:00", reminder_date="2026-12-18")
+        assert (await _at(task))[2] == ("2026-12-23T18:00", "")
+
+
+async def test_the_hour_of_the_series_changes_though_it_has_passed_today(owner):
+    with freeze_time(WED.replace(hour=14)):
+        task = _make(owner, "Ежедневно", repeat_time="10:00", reminder="2026-12-16T10:00", deadline="2026-12-16T10:00")
+        _edit(task, date="2026-12-16", deadline_time="09:00")
+        assert (await PgTasksRepo().retrieve_page(task)).repeat_time == "09:00"
+
+
 async def test_a_one_off_has_no_place_in_a_series(owner):
     with freeze_time(WED):
         task = _make(owner, "Нет", deadline="2026-12-16T19:00")
@@ -157,6 +184,12 @@ async def test_the_sitter_steps_from_the_place_too(owner):
         row = await PgTasksRepo().retrieve_page(task)
         await deeds.sitter_advance(row, owner_tg=TG, tz_offset=3, cycle=_msk("2026-12-16T22:00"))
         assert await _at(task) == ("2026-12-18T08:00", "2026-12-18T11:00", ("", ""))
+    with freeze_time(WED + timedelta(days=1)):                    # moved to tomorrow, marked there before its usual hour
+        task = _make(owner, "Ежедневно", repeat_time="10:00", reminder="2026-12-17T12:00")
+        with get_engine().begin() as c:
+            c.execute(tasks.update().where(tasks.c.id == int(task)).values(series_reminder="2026-12-16T10:00"))
+        await deeds.sitter_advance(await PgTasksRepo().retrieve_page(task), owner_tg=TG, tz_offset=3, cycle=_msk("2026-12-17T12:00"))
+        assert (await _at(task))[0] == "2026-12-18T10:00"
 
 
 async def test_the_screen_shows_the_new_place_once_and_the_rest_by_the_series(owner):
