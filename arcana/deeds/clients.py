@@ -54,20 +54,23 @@ async def changed(user_id: str, client_id: str, before: Optional[dict]) -> int:
     return await journal.changed(user_id, "client_change", "clients", client_id, before, _CHANGEABLE) if before else 0
 
 
-async def undo(user_id: str, write_id: int) -> str:
-    """'undone' · 'already_undone' · 'not_found' · 'expired' · 'changed' (also a new card that already has records)."""
+async def undo(user_id: str, write_id: int) -> Tuple[str, str]:
+    """(outcome, id of the card when it was taken back). Outcomes: 'undone' · 'already_undone' · 'not_found' · 'expired' · 'changed' (also a new card that already has records)."""
     kind = await journal.kind_of(write_id, user_id)
     if kind == "client_add":
         try:
-            outcome, _, _ = await journal.undo_add(write_id, user_id, kind, "clients", _repo.remove_in,
+            outcome, row_id, _ = await journal.undo_add(write_id, user_id, kind, "clients", _repo.remove_in,
                                                    ignore=("person_id",))
         except ClientsRepo.InUse:
-            return journal.CHANGED
+            return journal.CHANGED, ""
     elif kind == "client_change":
-        outcome, _, _ = await journal.undo_change(write_id, user_id, kind, "clients")
+        outcome, row_id, _ = await journal.undo_change(write_id, user_id, kind, "clients")
     else:
-        return journal.NOT_FOUND
+        return journal.NOT_FOUND, ""
     if outcome == journal.UNDONE:
         from core.preprocess import invalidate_whitelist
         await asyncio.to_thread(invalidate_whitelist, user_id)
-    return outcome
+        from core.client_resolve import _SELF_CLIENT_CACHE    # the card may have been the cached «self» one
+        _SELF_CLIENT_CACHE.clear()
+        return outcome, str(row_id)
+    return outcome, ""

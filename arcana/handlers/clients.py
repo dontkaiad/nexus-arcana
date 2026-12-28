@@ -118,7 +118,16 @@ def _with_undo(kb: InlineKeyboardMarkup, write_id: int) -> InlineKeyboardMarkup:
 
 @router.callback_query(F.data.startswith("client_undo:"))
 async def cb_client_undo(query: CallbackQuery, user_id: str = "") -> None:
-    await practice_undo.press(query, user_id, clients_gate.undo)
+    async def take_back(owner: str, write_id: int) -> str:
+        from arcana.pending_clients import delete_pending_client, get_pending_client
+        outcome, card = await clients_gate.undo(owner, write_id)
+        # the collecting mode still holds what was just taken back and would write it again
+        pending = await get_pending_client(query.from_user.id) if card else None
+        if pending and str(pending.get("page_id")) == card:
+            await delete_pending_client(query.from_user.id)
+        return outcome
+
+    await practice_undo.press(query, user_id, take_back)
 
 
 async def _update_notion(page_id: str, pending: dict) -> "tuple[bool, int]":
@@ -599,7 +608,7 @@ async def cb_bday_yes(callback: CallbackQuery, user_id: str = "") -> None:
         return
     await update_pending_client(uid, {"birthday": new_bday, "birthday_new": None})
     fresh = await get_pending_client(uid) or {}
-    if fresh.get("page_id") and not await _update_notion(fresh["page_id"], fresh):
+    if fresh.get("page_id") and not (await _update_notion(fresh["page_id"], fresh))[0]:
         await callback.answer("Не записалось")
         await callback.message.edit_text(NOT_SAVED)
         return
