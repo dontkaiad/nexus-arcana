@@ -143,6 +143,9 @@ export async function mockApi(page, data = makeData(), rules = {}, { twins = fal
     if (path === '/api/memory/sections') return json({ me: { total: 12, pending: 0 }, people: { total: 3, pending: 0 }, cats: { total: 2 }, misc: { total: 5 } })
     if (path === '/api/memory' && method === 'GET') return json(data.memory || { items: [], categories: [] })
     if (path === '/api/shell/atelier/things') return json(data.things || { available: true, generated_at: null, items: [] })
+    if (path === '/api/shell/atelier/to-buy') return json(data.toBuy || { available: true, generated_at: null, items: [] })
+    if (path === '/api/shell/atelier/bought') { data.kept = data.toBuy; data.toBuy = { ...data.toBuy, items: data.toBuy.items.filter((x) => x.id !== `atelier-${body.item_id}`) }; return json({ ok: true, undo_id: 5 }) }
+    if (path === '/api/shell/atelier/bought/undo') { data.toBuy = data.kept; return json({ outcome: 'undone' }) }
     if (path === '/api/lists') {
       const type = url.searchParams.get('type')
       return json({ type, items: (data.lists?.[type] || lists[type] || lists.buy).map((x) => ({ ...x })), summary: {} })

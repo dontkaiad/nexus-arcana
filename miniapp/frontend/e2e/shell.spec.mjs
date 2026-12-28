@@ -660,3 +660,16 @@ test('inventory: the things of the Atelier stand on their shelves, a few at firs
   await expect(shelf('Уход').locator('.item')).toHaveCount(1)
   await expect(shelf('Гардероб')).toHaveCount(0)
 })
+
+test('purchases: what ran out in the Atelier stands among them, a tick buys it there and can be taken back', async ({ page }) => {
+  const api = await openSectionByName(page, 'Покупки', (data) => {
+    data.toBuy = { available: true, generated_at: null, items: [{ id: 'atelier-8', name: 'Тестовый шампунь', shelf: 'Уход', about: 'уход · закончилось', wish: false, link: '' }] }
+  })
+  const thing = page.getByRole('group', { name: 'Уход', exact: true }).locator('.item')
+  await expect(thing).toContainText('закончилось')
+  await thing.locator('.ck').click()
+  await expect(thing).toHaveCount(0)
+  expect(posted(api, '/api/shell/atelier/bought').map((c) => c.body)).toEqual([{ item_id: 8, wish: false }])
+  await page.getByRole('button', { name: 'Вернуть', exact: true }).click()
+  await expect(thing).toHaveCount(1)
+})

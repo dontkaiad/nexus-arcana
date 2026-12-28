@@ -593,6 +593,46 @@ async def shell_atelier_things(tg_id: int = Depends(current_user_id)) -> Dict[st
     return {"available": res["available"], "generated_at": res["generated_at"], "items": _owned_rows(res)}
 
 
+@router.get("/shell/atelier/to-buy")
+async def shell_atelier_to_buy(tg_id: int = Depends(current_user_id)) -> Dict[str, Any]:
+    """What the Atelier wants bought, shown among the purchases: what ran out and the urgent wishes. Not copied there."""
+    res = await asyncio.to_thread(atelier.gateway().to_buy, await _owner(tg_id))
+    rows = [{**row, "wish": i["state"] == "wishlist", "about": " · ".join(filter(None, [
+        row["about"], "срочно" if i["state"] == "wishlist" else ""]))} for row, i in zip(_owned_rows(res), res["items"])]
+    return {"available": res["available"], "generated_at": res["generated_at"], "items": rows}
+
+
+class AtelierBought(BaseModel):
+    item_id: int = Field(ge=1)
+    wish: bool
+
+
+class AtelierUndo(BaseModel):
+    undo_id: int = Field(ge=1)
+
+
+@router.post("/shell/atelier/bought")
+async def shell_atelier_bought(body: AtelierBought, tg_id: int = Depends(current_user_id)) -> Dict[str, Any]:
+    """Ticked off among the purchases: it is bought in the Atelier. No money is written."""
+    today, _ = await today_user_tz(tg_id)
+    try:
+        undo_id = await asyncio.to_thread(atelier.gateway().bought, await _owner(tg_id), body.item_id, wish=body.wish, today=today)
+    except atelier.AtelierUnavailable:
+        raise HTTPException(status_code=503, detail=atelier.CANNOT_LOOK)
+    except atelier.AtelierRejected as e:
+        raise HTTPException(status_code=409, detail=e.code)
+    return {"ok": True, "undo_id": undo_id}
+
+
+@router.post("/shell/atelier/bought/undo")
+async def shell_atelier_bought_undo(body: AtelierUndo, tg_id: int = Depends(current_user_id)) -> Dict[str, Any]:
+    try:
+        res = await asyncio.to_thread(atelier.gateway().undo_write, await _owner(tg_id), body.undo_id)
+    except atelier.AtelierUnavailable:
+        raise HTTPException(status_code=503, detail=atelier.CANNOT_LOOK)
+    return {"outcome": res["outcome"]}
+
+
 class AtelierTap(BaseModel):
     action: Literal["other", "occasion", "swap", "wear", "bought", "back"]
     item_id: Optional[int] = Field(default=None, ge=1)

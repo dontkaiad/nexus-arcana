@@ -9,7 +9,7 @@ GET/POST /api/lists (покупки/инвентарь/чеклисты, client-
 from __future__ import annotations
 
 import json as _json
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -1090,3 +1090,23 @@ def test_memory_delete_401_without_init_data():
     app.dependency_overrides.clear()
     c = TestClient(app)
     assert c.delete("/api/memory/mem-1").status_code == 401
+
+
+@pytest.mark.parametrize("task_id", ["2", ""])
+def test_a_deleted_twin_does_not_hide_the_points_of_the_open_task(client, task_id):
+    from types import SimpleNamespace
+    from core.repos.pg_nexus_lists_repo import ListItem
+
+    def task(number, status):
+        return SimpleNamespace(id=number, title="Выбрать полку", status=status, deadline="", reminder="", repeat="Нет", repeat_time="",
+                               category="", priority="🟡 Важно", deadline_all_day=False)
+    points = [ListItem(id="c1", name="измерить стену", list_type="чеклист", status="not_started", group_name="Выбрать полку", task_id=task_id)]
+    with patch("miniapp.backend.routes.lists._nexus_lists_repo") as lists_repo, patch("miniapp.backend.routes.lists._tasks_repo") as tasks_repo, \
+         patch("miniapp.backend.routes.lists.today_user_tz", AsyncMock(return_value=(date(2026, 12, 28), 3))), \
+         patch("miniapp.backend.routes.lists.get_user_id", AsyncMock(return_value=FAKE_USER_ID)):
+        lists_repo.get_summary_items = AsyncMock(return_value=points)
+        tasks_repo.list_all = AsyncMock(return_value=[task(1, "Archived"), task(2, "Not started")])      # the deleted one was touched last
+        assert [i["id"] for i in client.get("/api/lists?type=check").json()["items"]] == ["c1"]
+        tasks_repo.list_all = AsyncMock(return_value=[task(1, "Not started"), task(2, "Archived")])
+        seen = client.get("/api/lists?type=check").json()["items"]
+        assert [i["id"] for i in seen] == ([] if task_id else ["c1"])        # its own task is closed: by number it is known

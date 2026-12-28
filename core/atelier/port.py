@@ -45,8 +45,16 @@ class AtelierGateway:
         raise NotImplementedError
 
     def owned(self, user_id: str) -> Dict[str, Any]:
-        """What she has, for the Inventory: {available, generated_at, url, items: [{id, name, brand, type, availability}]}.
+        """What she has, for the Inventory: {available, generated_at, url, items: [{id, name, brand, type, state, availability}]}.
         A silent module: the last list with `available: False`; `generated_at: None` if nothing was ever read."""
+        raise NotImplementedError
+
+    def to_buy(self, user_id: str) -> Dict[str, Any]:
+        """What is to be bought, for the purchases of Nexus: what ran out and the urgent wishes. The shape of `owned`."""
+        raise NotImplementedError
+
+    def bought(self, user_id: str, item_id: int, *, wish: bool, today: date) -> int:
+        """A wish becomes hers, what ran out is in stock again. The id for `undo_write`."""
         raise NotImplementedError
 
     def similar(self, user_id: str, item: Dict[str, Any]) -> List[Dict[str, Any]]:

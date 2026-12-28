@@ -18,6 +18,7 @@ import { ThingCard } from "./ThingCard.jsx";
 import { forget, overlay, usePending, write } from "../data/pending.js";
 import { Skeleton } from "../ui/primitives.jsx";
 import { readAt } from "../shell/readAt.js";
+import { notify } from "../data/notice.js";
 
 // ═══════════════════════════════════════════════════════════════
 // NEXUS — LISTS
@@ -42,10 +43,12 @@ export function NxLists({ s, initialTab = "buy" }) {
   const loading = first && !data;
   const apiItems = data ? adaptLists(data) : [];
   const summary = data ? adaptListsSummary(data) : null;
-  // what she has in the Atelier stands in the Inventory too; it is read there, nothing of it is kept in the lists
-  const { data: atelier } = useApi(tab === "inv" ? "/api/shell/atelier/things" : null, [tab]);
+  // what she has in the Atelier stands in the Inventory too, and what is to be bought there among the purchases; it is read
+  // there, nothing of it is kept in the lists
+  const { data: atelier, refetch: refetchAtelier } = useApi({ inv: "/api/shell/atelier/things", buy: "/api/shell/atelier/to-buy" }[tab] || null, [tab]);
+  const [bought, setBought] = useState([]);           // ticked off and not read back yet
   const needle = q.trim().toLowerCase();
-  const guests = tab !== "inv" ? [] : (atelier?.items || []).filter((x) => `${x.name} ${x.about}`.toLowerCase().includes(needle)).map((x) => ({ ...x, catFull: x.shelf }));
+  const guests = tab === "check" ? [] : (atelier?.items || []).filter((x) => !bought.includes(x.id) && `${x.name} ${x.about}`.toLowerCase().includes(needle)).map((x) => ({ ...x, catFull: x.shelf }));
 
   // wave8.47: для Чеклиста подтягиваем задачи, чтобы отрисовать шапку секции
   // как карточку родительской задачи (cat справа + prio + дата снизу).
@@ -55,7 +58,8 @@ export function NxLists({ s, initialTab = "buy" }) {
     if (!tasksData) return {};
     const map = {};
     for (const t of adaptTasks(tasksData)) {
-      if (t.title) map[t.title] = t;
+      // of two with one name the open one: a deleted twin must not stand for it
+      if (t.title && (!map[t.title] || !(t.done || t.status === "cancelled"))) map[t.title] = t;
     }
     return map;
   }, [tasksData]);
@@ -93,6 +97,22 @@ export function NxLists({ s, initialTab = "buy" }) {
       else await apiPost(`/api/lists/${item.id}/done`);
       delete checkoutKeysRef.current[item.id];
     }, refetch);
+  };
+
+  const buy = async (x) => {
+    setBought((ids) => [...ids, x.id]);
+    const back = () => setBought((ids) => ids.filter((id) => id !== x.id));
+    try {
+      const { undo_id } = await apiPost("/api/shell/atelier/bought", { item_id: Number(x.id.split("-")[1]), wish: x.wish }, { quiet: true });
+      notify(`Куплено, в Ателье отмечено: ${x.name}`, async () => {
+        try {
+          const { outcome } = await apiPost("/api/shell/atelier/bought/undo", { undo_id }, { quiet: true });
+          if (outcome !== "undone") notify("Не вернула: вещь в Ателье уже меняли");
+        } catch { notify("Ателье не отвечает, не вернула"); }
+        await refetchAtelier();
+        back();
+      }, { label: "Вернуть", ms: 10000 });
+    } catch { back(); notify("Ателье не отвечает, не отметила", () => buy(x)); }
   };
 
   const rename = (item, name) => write(item.id, { name }, () => apiPatch(`/api/lists/${item.id}`, { name }), refetch);
@@ -294,7 +314,7 @@ export function NxLists({ s, initialTab = "buy" }) {
       )}
       {data && atelier && !atelier.available && <p className="empty">{atelier.generated_at ? `Ателье не отвечает, вещи на ${readAt(atelier.generated_at)}` : "Ателье не отвечает, вещей оттуда пока не видно"}</p>}
       {data && tab !== "check" && items.length + guests.length > 0 && (
-        <ItemList key={tab} items={[...items, ...guests]} kind={tab} pending={pending} selected={editItem?.id} onToggle={toggleDone} onOpen={setEditItem} onRename={rename} />
+        <ItemList key={tab} items={[...items, ...guests]} kind={tab} pending={pending} selected={editItem?.id} onToggle={toggleDone} onOpen={setEditItem} onRename={rename} onBuy={tab === "buy" ? buy : undefined} />
       )}
       </div>
       {beside && (

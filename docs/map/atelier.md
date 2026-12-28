@@ -15,7 +15,7 @@ Things and wishlist, style profile, routines and their history, looks.
   `miniapp/backend/routes/modules_atelier.py`.
 - The section «Ателье» of the Mini App (`miniapp/frontend/src/atelier/`, `miniapp/backend/routes/shell.py:shell_atelier`) shows
   the look of the day, the care and what asks for attention; every tap goes to the Atelier, the rest is on its own page.
-- What she has stands in the Inventory too, «Гардероб» and «Уход»: `miniapp/backend/routes/shell.py:shell_atelier_things`, never copied.
+- Read each time, never copied: her things in the Inventory, what ran out and urgent wishes in the purchases (`miniapp/backend/routes/shell.py:shell_atelier_to_buy`).
 - Cards of the care in the plan (ADR-0063): `miniapp/frontend/src/shell/moduleSteps.js`, their hours are fields of the routine there.
 - For a silent Atelier Nexus keeps its last answers in the data volume: the care, the look with what asks for attention, the things, the map.
 - Stays in Nexus: the appearance word rules (`core/atelier/appearance.py`), «какой у меня X» (`core/atelier/answer.py`),

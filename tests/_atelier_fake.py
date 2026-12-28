@@ -16,7 +16,8 @@ BODIES = {                                       # route → the keys it accepts
     "/things": set(), "/similar": {"name", "type", "color"}, "/appearance/search": {"query", "limit"},
     "/appearance/fact": {"section", "fact", "trust"}, "/wardrobe/write/profile": {"section", "text", "add", "remove", "once"},
     "/wardrobe/write/item": {"name", "type", "care_notes", "once"}, "/wardrobe/write/routine": {"name", "steps", "notes", "once"},
-    "/wardrobe/write/undo": {"undo_id"}, "/today": {"day"}, "/plan": {"start", "days"}, "/today/act": {"item_id", "step_id", "action", "day", "key"},
+    "/wardrobe/write/undo": {"undo_id"}, "/wardrobe/write/item/bought": {"item_id", "purchased_on"},
+    "/wardrobe/write/item/edit": {"item_id", "availability", "opened_on"}, "/today": {"day"}, "/plan": {"start", "days"}, "/today/act": {"item_id", "step_id", "action", "day", "key"},
     "/board/act": {"action", "item_id", "scenario", "key", "look_id", "shown"},
     "/export/photo": {"id"}, "/wardrobe/writes": {"before_id", "limit", "also_ids"},
 }
@@ -48,7 +49,7 @@ class FakeAtelier:
     # ── what a test puts in and looks at ────────────────────────────────────
     def add_thing(self, name: str, **over) -> dict:
         row = {"id": len(self.items) + 1, "name": name, "brand": None, "type": "clothing", "color": None, "material": None,
-               "areas": [], "state": "owned", "availability": None, **over}
+               "areas": [], "state": "owned", "availability": None, "priority": None, **over}
         self.items.append(row)
         return row
 
@@ -146,6 +147,13 @@ class FakeAtelier:
         if path == "/wardrobe/write/item":
             row = self.add_thing(body["name"], type=body.get("type") or "care")
             return _ok({"id": row["id"], "undo_id": self._record(lambda: self.items.remove(row))})
+        if path in ("/wardrobe/write/item/bought", "/wardrobe/write/item/edit"):
+            row = next(i for i in self.items if i["id"] == body["item_id"])
+            before = dict(row)
+            if path.endswith("bought") and row["state"] != "wishlist":
+                return _no(409, "not_wishlist")
+            row.update({"state": "owned"} if path.endswith("bought") else {"availability": body["availability"]})
+            return _ok({"id": row["id"], "undo_id": self._record(lambda: row.update(before))})
         if path == "/wardrobe/write/routine":
             steps = body.get("steps") or []
             if not steps or any(not s.get("text") for s in steps):

@@ -54,12 +54,12 @@ function Row({ x, kind, mark, selected, onToggle, onOpen, onRename }) {
   )
 }
 
-// a thing that lives in the Atelier: it is looked at here and changed there
-function Guest({ x }) {
+// a thing that lives in the Atelier: it is looked at here and changed there; one to be bought is ticked off here too
+function Guest({ x, onBuy }) {
   const text = <><b>{x.name}</b>{x.about && <small>{x.about}</small>}</>
   return (
     <div className="item">
-      <div className="dr">{x.link
+      <div className="dr">{onBuy && <Check done={false} label={x.name} onClick={() => onBuy(x)} />}{x.link
         ? <a className="grow guest" href={x.link} target="_blank" rel="noreferrer" aria-label={`Открыть в Ателье: ${x.name}`}>{text}</a>
         : <div className="grow guest">{text}</div>}</div>
     </div>
@@ -76,13 +76,13 @@ function Group({ name, things, row, folded }) {
   return (
     <div role="group" aria-label={name || NONE}>
       <h3 className="cat-head"><Mark weight="duotone" aria-hidden="true" /><span>{name || NONE}</span><small>{things.length}</small></h3>
-      {(few ? things.slice(0, FEW) : things).map(row)}
+      <div className="rows">{(few ? things.slice(0, FEW) : things).map(row)}</div>
       {few && <button type="button" className="chip more" onClick={() => setAll(true)}>Ещё {things.length - FEW}</button>}
     </div>
   )
 }
 
-export function ItemList({ items, kind, pending, selected, onToggle, onOpen, onRename }) {
+export function ItemList({ items, kind, pending, selected, onToggle, onOpen, onRename, onBuy }) {
   const [picked, setPicked] = useState(ALL)
   const [showDone, setShowDone] = useState(false)
   const names = [...new Set(groupByCat(items).flatMap(([, g]) => g).map(section).filter(Boolean))]
@@ -91,7 +91,7 @@ export function ItemList({ items, kind, pending, selected, onToggle, onOpen, onR
   const open = shown.filter((x) => !x.done)
   const done = shown.filter((x) => x.done)
   // a thing just ticked off leaves for the folded section: its mark waits there, a failed one is back among the open
-  const row = (x) => x.link !== undefined ? <Guest key={x.id} x={x} /> : <Row key={x.id} x={x} kind={kind} mark={pending?.get(x.id)} selected={selected} onToggle={onToggle} onOpen={onOpen} onRename={onRename} />
+  const row = (x) => x.link !== undefined ? <Guest key={x.id} x={x} onBuy={onBuy} /> : <Row key={x.id} x={x} kind={kind} mark={pending?.get(x.id)} selected={selected} onToggle={onToggle} onOpen={onOpen} onRename={onRename} />
   const groups = [...new Set(open.map(section))].map((n) => [n, open.filter((x) => section(x) === n)])
   return (
     <div className="itemlist">

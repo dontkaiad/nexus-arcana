@@ -68,6 +68,7 @@ def _serialize_pg(item) -> dict:
         "for_sitter": bool(getattr(item, "for_sitter", False)),
         "sitter_hidden": bool(getattr(item, "sitter_hidden", False)),
         "location": getattr(item, "location", "") or None,
+        "task_id": str(getattr(item, "task_id", "") or "") or None,
     }
 
 
@@ -138,10 +139,13 @@ async def get_lists(
         if not group:
             items = [
                 i for i in items
-                if (i.get("parent") or {}).get("status") not in ("Done", "Complete", "Archived")
+                if (i.get("parent") or {}).get("status") not in _CLOSED_TASK
             ]
 
     return {"type": type, "items": items, "summary": _summary(items)}
+
+
+_CLOSED_TASK = ("Done", "Complete", "Archived")
 
 
 def _norm_title(s: str) -> str:
@@ -162,10 +166,15 @@ async def _attach_parent_tasks(items: list[dict], tg_id: int, user_id: str) -> N
     except Exception as e:
         logger.warning("attach_parent_tasks query failed: %s", e)
         return
+    # a point knows its task by number; an older one only by the name. Two tasks may share a name, and a closed or deleted
+    # one must not hide the points of the open one: the open stand first
     by_title: dict[str, dict] = {}
-    for task in pg_tasks:
+    by_id: dict[str, dict] = {}
+    asked = {it["task_id"] for it in items if it.get("task_id")}
+    for task in sorted(pg_tasks, key=lambda t: t.status in _CLOSED_TASK):
         title = _norm_title(task.title)
-        if not title or title not in groups or title in by_title:
+        named = title in groups and title not in by_title
+        if not named and str(task.id) not in asked:
             continue
         deadline_raw = task.deadline or ""
         reminder_raw = task.reminder or ""
@@ -186,7 +195,7 @@ async def _attach_parent_tasks(items: list[dict], tg_id: int, user_id: str) -> N
                 reminder_min = int(round(delta)) if delta > 0 else None
             except ValueError:
                 pass
-        by_title[title] = {
+        by_id[str(task.id)] = parent = {
             "cat": cat_from_notion(task.category),
             "prio": prio_from_notion(task.priority),
             "deadline": deadline_local.isoformat() if deadline_local else None,
@@ -196,7 +205,10 @@ async def _attach_parent_tasks(items: list[dict], tg_id: int, user_id: str) -> N
             "reminder_min": reminder_min,
             "status": task.status,
         }
+        if named:
+            by_title[title] = parent
     for it in items:
         g = _norm_title(it.get("group") or "")
-        if g and g in by_title:
-            it["parent"] = by_title[g]
+        parent = by_id.get(it.get("task_id") or "") or by_title.get(g)
+        if parent:
+            it["parent"] = parent

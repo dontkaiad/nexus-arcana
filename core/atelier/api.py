@@ -99,18 +99,34 @@ class ApiAtelier(AtelierGateway):
         return self._request("POST", "/things", json={})["items"] if self._mine(user_id) else []
 
     def owned(self, user_id: str) -> Dict[str, Any]:
+        return self._shelf(user_id, "atelier_owned.json", lambda i: i["state"] == "owned")
+
+    def to_buy(self, user_id: str) -> Dict[str, Any]:
+        return self._shelf(user_id, "atelier_to_buy.json", lambda i: (i["state"] == "owned" and i.get("availability") == "out")
+                           or (i["state"] == "wishlist" and i.get("priority") == 1))
+
+    def _shelf(self, user_id: str, kept_in: str, wanted) -> Dict[str, Any]:
+        """The things that `wanted` picks; from a silent Atelier the last ones, with `available: False`."""
         try:
-            items = [{k: i.get(k) for k in ("id", "name", "brand", "type", "availability")}
-                     for i in self.find_things(user_id) if i["state"] == "owned"]
+            items = [{k: i.get(k) for k in ("id", "name", "brand", "type", "state", "availability")}
+                     for i in self.find_things(user_id) if wanted(i)]
         except AtelierUnavailable:
-            last = self._stored("atelier_owned.json") or {}
+            last = self._stored(kept_in) or {}
             same = last.get("user_id") == user_id
             return {"available": False, "url": self.page, "items": last["items"] if same else [],
                     "generated_at": last["generated_at"] if same else None}
         kept = {"items": items, "generated_at": datetime.now(timezone.utc).isoformat()}
         if self._mine(user_id):
-            self._store("atelier_owned.json", {"user_id": user_id, **kept})
+            self._store(kept_in, {"user_id": user_id, **kept})
         return {"available": True, "url": self.page, **kept}
+
+    def bought(self, user_id: str, item_id: int, *, wish: bool, today: date) -> int:
+        self._must_be_mine(user_id)
+        if wish:
+            path, body = "/wardrobe/write/item/bought", {"item_id": item_id, "purchased_on": today.isoformat()}
+        else:                             # a new pack of what she has is opened today
+            path, body = "/wardrobe/write/item/edit", {"item_id": item_id, "availability": "in_stock", "opened_on": today.isoformat()}
+        return self._request("POST", path, write=True, json=body)["undo_id"]
 
     def similar(self, user_id: str, item: Dict[str, Any]) -> List[Dict[str, Any]]:
         if not self._mine(user_id):

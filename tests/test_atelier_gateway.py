@@ -306,3 +306,23 @@ def test_the_inventory_shows_what_she_has_in_the_atelier(section, fake):
     fake.down = "refused"
     silent = section.get("/api/shell/atelier/things").json()
     assert silent == {**seen, "available": False} and seen["generated_at"]
+
+
+def test_what_ran_out_and_the_urgent_wishes_are_to_buy(section, fake):
+    shampoo = fake.add_thing("тестовый шампунь", type="care", availability="out")
+    boots = fake.add_thing("Ботинки", type="shoes", state="wishlist", priority=1)
+    fake.add_thing("тестовый крем", type="care", availability="running_low")
+    fake.add_thing("Шарф", type="accessory", state="wishlist", priority=2)
+    rows = section.get("/api/shell/atelier/to-buy").json()["items"]
+    assert [(r["name"], r["wish"], r["about"]) for r in rows] == [
+        ("тестовый шампунь", False, "уход · закончилось"), ("Ботинки", True, "обувь · срочно")]
+
+    undo = section.post("/api/shell/atelier/bought", json={"item_id": boots["id"], "wish": True}).json()["undo_id"]
+    section.post("/api/shell/atelier/bought", json={"item_id": shampoo["id"], "wish": False})
+    assert boots["state"] == "owned" and shampoo["availability"] == "in_stock"
+    assert section.get("/api/shell/atelier/to-buy").json()["items"] == []
+
+    assert section.post("/api/shell/atelier/bought/undo", json={"undo_id": undo}).json() == {"outcome": "undone"}
+    assert [r["name"] for r in section.get("/api/shell/atelier/to-buy").json()["items"]] == ["Ботинки"]
+    fake.down = "refused"
+    assert section.post("/api/shell/atelier/bought", json={"item_id": boots["id"], "wish": True}).status_code == 503
