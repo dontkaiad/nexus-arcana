@@ -80,6 +80,16 @@ def _override_when_from_text(data: dict, text: str, now: datetime) -> None:
                 data["deadline"] = tasks._patch_when(data.get("deadline"), when)
 
 
+def _keep_the_promise(data: dict, tz_offset: int) -> None:
+    """Названное напоминание, которое не поставить, не обещается. День при этом не теряется: он остаётся сроком."""
+    named = data["reminder_time"]
+    data["reminder_time"], why = tasks.named_reminder(named, tz_offset)
+    if why:
+        data["_no_reminder"] = why
+        if not data.get("deadline") and why == "это время уже прошло":
+            data["deadline"] = named[:10]
+
+
 async def handle_task_parsed(message: Message, data: dict, original_text: str = "") -> None:
     """Дело из разобранной фразы: записывается сразу, вопросов нет (#693).
 
@@ -165,6 +175,7 @@ async def handle_task_parsed(message: Message, data: dict, original_text: str = 
     if data.get("reminder") and data["reminder"] != data.get("deadline"):
         data["reminder_time"] = data.pop("reminder")
         logger.info("handle_task_parsed: explicit reminder from Haiku: %s", data["reminder_time"])
+        _keep_the_promise(data, tz_offset)
         await tasks._do_save_task(message, data, chat_id=message.chat.id, uid=uid)
         return
 
@@ -187,10 +198,9 @@ async def handle_task_parsed(message: Message, data: dict, original_text: str = 
             data["deadline"] = None
         data["reminder_time"] = tasks._apply_user_time(data["reminder_time"], original_text)
 
-    # без вопросов: день без часа — в тот же час, что и у дедлайна на весь день
-    if data.get("reminder_time") and "T" not in data["reminder_time"]:
-        data["reminder_time"] = f"{data['reminder_time']}T{tasks.DEFAULT_ALLDAY_REMINDER_HOUR:02d}:00"
-    elif data.get("deadline") and not data.get("reminder_time"):
+    if data.get("reminder_time"):
+        _keep_the_promise(data, tz_offset)
+    elif data.get("deadline"):
         auto = tasks._default_reminder(data["deadline"], tz_offset)
         if auto:
             data["reminder_time"] = auto

@@ -297,6 +297,7 @@ from nexus.handlers.tasks_reminders import (  # noqa: E402,F401
     _get_user_tz,
     _human_date_to_iso,
     _now,
+    named_reminder,
     _say,
     _schedule_deadline_check,
     _schedule_reminder,

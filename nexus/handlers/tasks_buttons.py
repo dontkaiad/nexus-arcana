@@ -76,7 +76,10 @@ async def task_noremind(call: CallbackQuery) -> None:
     if not res.ok:
         await call.answer(tasks.move_refusal(res))
         return
-    body = _re.sub(r"( · |\n)напомню [^·\n]*", "", call.message.html_text or "")
+    task = await tasks._repo.retrieve_page(tid)                # карточка собирается заново из записи, а не режется
+    body = tasks.task_card(task.title, task.category, task.priority, tasks.deeds.deadline_wall(task, tz_offset), "",
+                           repeat={"repeat": task.repeat, "repeat_time": task.repeat_time, "day_of_week": task.day_of_week},
+                           note=task.note, duration=task.duration_min)
     await call.message.edit_text(body, parse_mode="HTML", reply_markup=_card_kb(tid))
     await call.answer("Напоминание убрал")
 

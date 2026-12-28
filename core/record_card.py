@@ -20,9 +20,17 @@ def plain(label: str) -> str:
     return _LEADING_SIGN.sub("", label or "").strip()
 
 
+SHOWN_MAX = 200          # столько показывается от названия и от каждого значения; в базе текст целый
+
+
+def _shown(text: str) -> str:
+    text = text.strip()
+    return text if len(text) <= SHOWN_MAX else text[:SHOWN_MAX - 1].rstrip() + "…"
+
+
 def record_card(title: str, *facts: Optional[str]) -> str:
-    said = [escape(" ".join(str(f).split()), quote=False) for f in facts if f and str(f).strip()]
-    head = f"<b>{escape((title or '').strip(), quote=False)}</b>"
+    said = [escape(_shown(" ".join(str(f).split())), quote=False) for f in facts if f and str(f).strip()]
+    head = f"<b>{escape(_shown(title or ''), quote=False)}</b>"
     return head + ("\n" + " · ".join(said) if said else "")
 
 

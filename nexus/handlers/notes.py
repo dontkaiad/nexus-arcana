@@ -98,6 +98,32 @@ def note_card(text: str, tags: List[str]) -> str:
     return record_card(text, ", ".join(plain(t) for t in tags))
 
 
+async def _note_button(query: CallbackQuery, data: str) -> None:
+    """Кнопки записи: только своя заметка. Нет владельца или заметка чужая — отказ, ничего не меняется."""
+    from core.user_manager import get_user_id
+    verb, note_id, *rest = data.split(":")
+    user_id = await get_user_id(query.from_user.id) or ""
+    note = await _repo.get_own(note_id, user_id) if user_id else None
+    if note is None:
+        await query.message.edit_reply_markup(reply_markup=None)
+        await query.message.answer("Не нашёл эту заметку. Открой /notes.")
+        return
+    if verb == "note_undo":
+        done = await _repo.archive_own(note_id, user_id)
+        await query.message.edit_text("Убрал." if done else "Не убрал. Нажми ещё раз.")
+        return
+    tags = await _repo.get_all_tags()
+    if verb == "note_edit":
+        rows = [[InlineKeyboardButton(text=t, callback_data=f"note_tag:{note_id}:{i}")] for i, t in enumerate(tags[:8])]
+        await query.message.edit_reply_markup(reply_markup=InlineKeyboardMarkup(inline_keyboard=rows))
+        return
+    if not rest or int(rest[0]) >= len(tags):
+        return
+    await _repo.update_tags(note_id, [tags[int(rest[0])]], user_id)
+    await query.message.edit_text(note_card(note.title, [tags[int(rest[0])]]),
+                                  reply_markup=record_kb(f"note_undo:{note_id}", f"note_edit:{note_id}"))
+
+
 async def handle_note_callback(query: CallbackQuery) -> None:
     """note_replace:{uid}:{old}:{new} — какой тег заменить; note_undo / note_edit / note_tag — кнопки записи."""
     await query.answer()
@@ -105,28 +131,8 @@ async def handle_note_callback(query: CallbackQuery) -> None:
     uid = query.from_user.id
     logger.info("handle_note_callback: uid=%s data=%s", uid, data)
 
-    if data.startswith("note_undo:"):
-        done = await _repo.archive(data.split(":", 1)[1])
-        await query.message.edit_text("Убрал." if done else "Не убрал. Нажми ещё раз.")
-        return
-
-    if data.startswith("note_edit:"):
-        note_id = data.split(":", 1)[1]
-        tags = await _repo.get_all_tags()
-        rows = [[InlineKeyboardButton(text=t, callback_data=f"note_tag:{note_id}:{i}")] for i, t in enumerate(tags[:8])]
-        await query.message.edit_reply_markup(reply_markup=InlineKeyboardMarkup(inline_keyboard=rows))
-        return
-
-    if data.startswith("note_tag:"):
-        _, note_id, index = data.split(":", 2)
-        tags = await _repo.get_all_tags()
-        if int(index) >= len(tags):
-            return
-        from core.user_manager import get_user_id
-        await _repo.update_tags(note_id, [tags[int(index)]], await get_user_id(uid) or "")
-        title = (query.message.text or "").split("\n")[0]
-        await query.message.edit_text(note_card(title, [tags[int(index)]]),
-                                      reply_markup=record_kb(f"note_undo:{note_id}", f"note_edit:{note_id}"))
+    if data.startswith(("note_undo:", "note_edit:", "note_tag:")):
+        await _note_button(query, data)
         return
 
     parts = data.split(":", 3)

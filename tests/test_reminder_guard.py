@@ -121,14 +121,16 @@ class TestVoiceTranscriptReachesGuard:
             "reminder": "2026-07-27T14:00",  # отдельное напоминание от Haiku
             "repeat": "Нет",
         }
-        with patch.object(tasks_done, "_do_save_task", AsyncMock()), patch.object(tasks, "_do_save_task", AsyncMock()) as save:
-            await tasks.handle_task_parsed(
-                msg, data,
-                original_text=(
-                    "двадцать седьмого числа в пятнадцать тридцать встреча с сёмой "
-                    "напомни мне двадцать седьмого числа в четырнадцать часов"
-                ),
-            )
+        from freezegun import freeze_time
+        with freeze_time("2026-07-27 06:00:00", tick=True):          # обе названные даты ещё впереди
+            with patch.object(tasks_done, "_do_save_task", AsyncMock()), patch.object(tasks, "_do_save_task", AsyncMock()) as save:
+                await tasks.handle_task_parsed(
+                    msg, data,
+                    original_text=(
+                        "двадцать седьмого числа в пятнадцать тридцать встреча с сёмой "
+                        "напомни мне двадцать седьмого числа в четырнадцать часов"
+                    ),
+                )
         save.assert_awaited_once()
         saved = save.await_args.args[1]
         assert saved.get("reminder_time") == "2026-07-27T14:00"

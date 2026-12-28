@@ -177,11 +177,10 @@ async def create_task_from_text(
     }
     if has_remind:
         if when["date"]:
-            reminder = f"{when['date']}T{when['time'] or f'{_tasks.DEFAULT_ALLDAY_REMINDER_HOUR:02d}:00'}"
-            if datetime.strptime(reminder, "%Y-%m-%dT%H:%M").replace(tzinfo=now.tzinfo) > now:
-                data["reminder_time"] = reminder
-            else:
-                data["_no_reminder"] = "это время уже прошло"
+            named = f"{when['date']}T{when['time']}" if when["time"] else when["date"]
+            data["reminder_time"], why = _tasks.named_reminder(named, tz_offset)
+            if why:
+                data["_no_reminder"], data["deadline"] = why, when["date"]
         else:
             data["_no_reminder"] = "не понял когда"
     elif when["date"]:

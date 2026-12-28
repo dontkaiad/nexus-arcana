@@ -318,6 +318,30 @@ def _default_reminder(deadline: str, tz_offset: int) -> Optional[str]:
     return rem.strftime("%Y-%m-%dT%H:%M")
 
 
+def named_reminder(reminder: str, tz_offset: int) -> tuple:
+    """Названное напоминание → (что поставить, почему не ставим). Одно правило для всех путей создания дела (#693).
+
+    Названный день без часа получает час по умолчанию; если он уже прошёл и это сегодня — ближайший целый час не раньше
+    чем через час, пока он ещё сегодня. Явно названное прошедшее время не переносится."""
+    now = tasks.datetime.now(timezone(timedelta(hours=tz_offset))).replace(tzinfo=None)
+    try:
+        if "T" in reminder:
+            when = tasks.datetime.strptime(reminder[:16], "%Y-%m-%dT%H:%M")
+        else:
+            day = tasks.datetime.strptime(reminder[:10], "%Y-%m-%d")
+            when = day.replace(hour=tasks.DEFAULT_ALLDAY_REMINDER_HOUR)
+            if when <= now and day.date() == now.date():
+                later = now + timedelta(hours=1, minutes=59, seconds=59)
+                later = later.replace(minute=0, second=0, microsecond=0)
+                if later.date() == now.date():
+                    when = later
+    except ValueError:
+        return "", "не понял когда"
+    if when <= now:
+        return "", "это время уже прошло"
+    return when.strftime("%Y-%m-%dT%H:%M"), ""
+
+
 async def _schedule_reminder(chat_id: int, title: str, reminder_dt: str, task_id: str, tz_offset: int = 3,
                              recipients: Optional[List[int]] = None) -> None:
     """Тонкая обёртка над общим движком (core.reminder_scheduler). Имя и сигнатура

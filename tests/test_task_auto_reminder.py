@@ -127,7 +127,7 @@ async def test_noremind_clears_reminder_and_keeps_deadline_ping():
     repo.set_props.assert_awaited_once_with("9", {"Напоминание": {"date": None}})
     rm.assert_called_once_with("9")
     dl.assert_awaited_once()
-    assert c.message.edit_text.await_args.args[0] == "<b>созвон</b>\nзавтра в 17:00"
+    assert c.message.edit_text.await_args.args[0] == "<b>созвон</b>\n1 января 2030 в 17:00"
 
 
 @pytest.mark.asyncio
