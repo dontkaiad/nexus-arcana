@@ -123,3 +123,11 @@ def parse_legacy(kind: str, key: str, fact: str, related_to: str = "") -> Option
     related = (related_to or "").strip().lower()
     name = related or (cat_link(fm.group(1).strip()) if fm else slug)
     return Line(kind, slug, name, fm.group(1).strip() if fm else "", parse_amount(amount_m.group(1)), manual=MANUAL_TAG in fact)
+
+
+async def state(user_id: str) -> dict:
+    return await pg_budget_repo.state(user_id)
+
+
+async def put_back(user_id: str, rows: dict) -> None:
+    await pg_budget_repo.put_back(user_id, rows)

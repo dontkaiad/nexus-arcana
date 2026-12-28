@@ -130,7 +130,8 @@ async def run(ctx, msg, todo: Dict[str, Any]) -> Outcome:
         return Outcome(f"Не записал: {_esc(title)}. Пришли ещё раз.", failed=True)
     under, gone = [], []
     try:
-        under, gone = await finance_post_save(kind, category, title, amount, msg, ctx.user_id, ctx.tz_offset)
+        if not todo.get("quiet"):
+            under, gone = await finance_post_save(kind, category, title, amount, msg, ctx.user_id, ctx.tz_offset)
     except Exception as e:  # noqa: BLE001 — the record stands; only the remarks under it are lost
         logger.warning("agent money remarks failed (%s)", type(e).__name__)
     sign = "−" if kind == "expense" else "+"

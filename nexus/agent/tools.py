@@ -53,7 +53,8 @@ def all_tools() -> List[Dict[str, Any]]:
         _tool("answer", "Ответ по найденному.", ["text"], text=S),
         _tool("leave_to_old", "Деньги, изменить, написать людям, приветствие, спасибо, болтовня.", []),
     ]
-    what = (["Долги, цели, подушка, лимиты, бюджет" if not switched_on("debts") else "Лимиты, бюджет"] if switched_on("money") else ["Деньги"]) + ([] if switched_on("changes") else ["изменить"]) + ([] if switched_on("memory") else ["память"])
+    what = ([", ".join([] if switched_on("debts") else ["Долги, цели, подушка"]) or "Бюджет"]
+            if switched_on("budget") else ["Долги, цели, подушка, лимиты, бюджет" if not switched_on("debts") else "Лимиты, бюджет"] if switched_on("money") else ["Деньги"]) + ([] if switched_on("changes") else ["изменить"]) + ([] if switched_on("memory") else ["память"])
     rest = []
     if switched_on("changes"):
         rest.append(_tool(
@@ -75,6 +76,10 @@ def all_tools() -> List[Dict[str, Any]]:
             ["action", "name"], action=_enum(("debt_new", "debt_pay", "debt_close", "owed_new", "owed_return", "owed_close",
                                                "goal_new", "goal_save", "goal_done", "goal_drop", "cushion_add",
                                                "cushion_target")), name=S, deadline_words=S))
+    if switched_on("budget"):
+        rest.append(_tool(
+            "plan", "Лимит категории в месяц или разовый расход. name — на что её словами; сумму не называй.",
+            ["action", "name"], action=_enum(("limit", "one_off")), name=S, category=_enum(EXPENSE_CATEGORIES)))
     if rest:
         out[-1] = _tool("leave_to_old", f"{', '.join(what)}, написать людям, приветствие, спасибо, болтовня.", [])
         out[-1:-1] = rest

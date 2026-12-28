@@ -1,0 +1,81 @@
+"""A limit of a category and a one-off spending by the agent. The sum is read by code; an unknown category is asked."""
+from __future__ import annotations
+
+from datetime import timedelta, timezone
+from typing import Any, Dict, List
+
+from core import budget_lines
+from core.budget import LIMIT_DISPLAY, display_limit_name
+from core.config import EXPENSE_CATEGORIES
+from core.repos import row_snapshot
+from nexus.agent import money
+from nexus.agent.act import Stays
+from nexus.agent.changes import NO, Outcome, _esc, _keep
+from nexus.handlers.finance import _cat_link
+
+
+def category_of(word: str) -> str:
+    """«кафе», «привычки» → the category of the closed list, «импульсивные» → her own limit line beside the list;
+    '' when her word names none or more than one. For a limit only: the name of a spending is free text."""
+    known = display_limit_name(word.strip())
+    if known in EXPENSE_CATEGORIES or known in LIMIT_DISPLAY.values():
+        return known
+    stem = word.strip().casefold()[:4]
+    hits = [c for c in EXPENSE_CATEGORIES if len(stem) > 2 and stem in c.casefold()]
+    return hits[0] if len(hits) == 1 else ""
+
+
+def _todo(ctx, args: Dict[str, Any]) -> dict:
+    name = " ".join(str(args.get("name") or "").split())[:100]
+    zone = timezone(timedelta(hours=ctx.tz_offset))
+    own = category_of(name) if str(args.get("action")) == "limit" else ""
+    return {"what": "plan", "op": str(args.get("action")), "name": name,
+            "category": own or str(args.get("category") or ""),
+            "date": ctx.spoken_at.astimezone(zone).date().isoformat() if ctx.spoken_at else None}
+
+
+async def apply(ctx, msg, calls: List[Dict[str, Any]]) -> Outcome:
+    """One record per thought: with two sums each button keeps the name standing beside its sum."""
+    text = ctx.heard if money.sums(ctx.heard) else ctx.text
+    amounts = money.found(text)
+    if not amounts:
+        return Outcome(question="Какая сумма? Ответь числом.", choices={NO: None})
+    named = [{**c, "what": c.get("name") or ""} for c in calls]
+    if len(amounts) > 1:
+        choices = {}
+        for at, (value, _place) in enumerate(amounts[:3]):
+            one = _todo(ctx, money._call_of(named, text, amounts, at))
+            choices[f"{one['name'][:20]} {money.shown(value)}"] = {**one, "amount": value}
+        return Outcome(question="Тут не одна сумма. Какую взять? Остальное пришли отдельно.",
+                       choices={**choices, NO: None})
+    return await run(ctx, msg, {**_todo(ctx, money._call_of(named, text, amounts, 0)), "amount": amounts[0][0]})
+
+
+async def run(ctx, msg, todo: Dict[str, Any]) -> Outcome:
+    amount, category = float(todo["amount"]), todo["category"]
+    if category not in EXPENSE_CATEGORIES and not (todo["op"] == "limit" and category in LIMIT_DISPLAY.values()):
+        return Outcome(question=f"Какая категория у «{todo['name']}»?",
+                       choices={**{c: {**todo, "category": c} for c in money.ASKED["expense"][:3]}, NO: None})
+    if todo["op"] == "one_off":                 # an ordinary expense with no remarks under it, as the old command
+        return await money.run(ctx, msg, {"op": "expense", "amount": amount, "title": todo["name"] or "разовый расход",
+                                          "category": category, "source": "💳 Карта", "quiet": True,
+                                          "date": todo.get("date")})
+    before = await budget_lines.state(ctx.user_id)
+    saved = await budget_lines.save_from_fact(ctx.user_id, f"лимит_{_cat_link(category)}",
+                                              f"лимит: {category} — {int(amount)}₽/мес [ручной]")
+    if saved is None:
+        return Outcome(f"Не записал лимит: {_esc(category)}.", failed=True)
+    after = await budget_lines.state(ctx.user_id)
+    changed = row_snapshot.differs(before, after)
+    await _keep(ctx, {"what": "plan", "op": "limit", "id": "", "changed": changed,
+                      "now": {i: after[i] for i in changed}},
+                f"лимит {category} — {money.shown(amount)}₽")
+    return Outcome(f"<b>{_esc(category)}</b>\nлимит {money.shown(amount)}₽ в месяц")
+
+
+async def take_back(user_id: str, data: dict) -> bool:
+    current = await budget_lines.state(user_id)
+    if any(current.get(i) != row for i, row in data["now"].items()):
+        raise Stays("ты уже меняла сама")
+    await budget_lines.put_back(user_id, data["changed"])
+    return True
