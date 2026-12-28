@@ -4,6 +4,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 
 from core import deeds
+from core.repos.pg_tasks_repo import PgTasksRepo
 from nexus.agent import live
 from tests.test_agent_brain import Model, use
 from tests.test_agent_hands import U, _sql, world  # noqa: F401 — the fixture
@@ -30,6 +31,17 @@ async def test_done_is_written_and_taken_back(world, monkeypatch):
     assert world.old == [] and _row(task_id)[0] == "Done" and "сделано" in world.texts()[-1]
     await world.press(world.buttons()["↩️ Вернуть"])
     assert _row(task_id)[0] == "Not started"
+
+
+async def test_done_of_a_repeating_task_is_taken_back(world, monkeypatch):
+    task_id = await _task("Полить фикус")
+    await PgTasksRepo().set_repeat_fields(task_id, "Ежедневно", user_id=U)
+    before = _row(task_id)
+    Model(monkeypatch, [_change(what="task", op="done", which="полить фикус")])
+    await world.say("полила фикус")
+    assert _row(task_id)[2] != before[2]                     # the series went on to the next day
+    await world.press(world.buttons()["↩️ Вернуть"])
+    assert _row(task_id) == before
 
 
 async def test_two_that_fit_are_asked_about_and_the_button_needs_no_model(world, monkeypatch):
