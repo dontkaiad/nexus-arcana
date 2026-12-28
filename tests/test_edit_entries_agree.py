@@ -139,3 +139,35 @@ async def test_a_cat_that_could_not_be_linked_is_not_ok(world):
     with patch.object(deeds._repo, "set_cat", AsyncMock(return_value=False)):
         res = await deeds.edit(tid, user_id=MARK, cat_id=1)
     assert not res.ok
+
+
+async def _stretched(rings_after: int, was, minutes: int):
+    """A task that starts tomorrow at noon, its reminder ``rings_after`` minutes later; its length becomes ``minutes``."""
+    tid = make()
+    start = (datetime.now(timezone(timedelta(hours=3))) + timedelta(days=1)).replace(hour=12, minute=0)
+    rings = start + timedelta(minutes=rings_after)
+    await deeds.edit(tid, user_id=MARK, duration=was)
+    await deeds.move(tid, user_id=MARK, tg_id=0, tz_offset=3, deadline=start.strftime("%Y-%m-%dT%H:%M"),
+                     reminder=rings.strftime("%Y-%m-%dT%H:%M"))
+    jobs = AsyncMock()
+    with patch.object(deeds.ports, "jobs", jobs):
+        await deeds.edit(tid, user_id=MARK, tg_id=TG, tz_offset=3, duration=minutes)
+    task = await deeds._repo.retrieve_page(tid, MARK)
+    return task.reminder, jobs.arm.await_args.kwargs
+
+
+async def test_a_put_off_reminder_does_not_ring_inside_the_stretched_task(world):
+    reminder, armed = await _stretched(105, None, 240)
+    assert not reminder
+    assert not armed["reminder_wall"] and armed["deadline_wall"][11:16] == "12:00" and armed["duration_min"] == 240
+
+
+@pytest.mark.parametrize("rings_after, was, minutes", [
+    (-60, None, 240),       # before the start
+    (0, None, 240),         # at the start
+    (30, 60, 240),          # inside the task on purpose
+    (300, None, 240),       # after its new end
+])
+async def test_any_other_reminder_survives_a_new_length(world, rings_after, was, minutes):
+    reminder, armed = await _stretched(rings_after, was, minutes)
+    assert reminder and armed["reminder_wall"]
