@@ -54,3 +54,9 @@ async def test_another_owners_entry_is_not_taken_for_ones_own():
 async def test_nothing_without_an_owner_or_a_title(kw, outcome):
     assert (await record(**kw)).outcome == outcome
     assert rows("SELECT 1 FROM grimoire_entries WHERE user_id IN (:a, '') OR user_id IS NULL", a=OWNER) == []
+
+
+@pytest.mark.parametrize("other", [{"source": "книга"}, {"themes": ["💰 Финансы"]}])
+async def test_the_same_words_with_something_else_are_a_new_entry(other):
+    first, second = await record(), await record(**other)
+    assert second.outcome == "recorded" and second.entry_id != first.entry_id

@@ -118,17 +118,23 @@ class PgGrimoireRepo:
     def _record_sync(self, title: str, category: str, themes: Optional[List[str]], text: str, source: str,
                      user_id: str) -> Optional[Tuple[str, int]]:
         owner = require_owner(user_id)
+        joined = ", ".join(themes) if themes else ""
         with get_engine().begin() as conn:
             # two presses at once must not make two entries
             conn.execute(sql("SELECT pg_advisory_xact_lock(hashtext(:k))"), {"k": "grimoire:" + owner})
+            category_id = _resolve(conn, _code_for(category))
+            # «the same» is the whole entry: another type or source is a new record, not silently dropped
             same = conn.execute(select(grimoire_entries.c.id).where(
+                grimoire_entries.c.category_id.is_not_distinct_from(category_id),
+                func.coalesce(grimoire_entries.c.themes, "") == joined,
+                func.coalesce(grimoire_entries.c.source, "") == source,
                 grimoire_entries.c.user_id == owner, grimoire_entries.c.title == title,
                 func.coalesce(grimoire_entries.c.text, "") == text).limit(1)).scalar()
             if same is not None:
                 return str(same), 0
             entry_id = conn.execute(grimoire_entries.insert().values(
-                title=title, category_id=_resolve(conn, _code_for(category)),
-                themes=", ".join(themes) if themes else None, verified=False, text=text or None, source=source or None,
+                title=title, category_id=category_id,
+                themes=joined or None, verified=False, text=text or None, source=source or None,
                 user_id=owner).returning(grimoire_entries.c.id)).scalar_one()
             write_id = conn.execute(sql(
                 "INSERT INTO practice_writes (user_id, kind, row_id, after) "
