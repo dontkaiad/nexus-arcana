@@ -1,17 +1,22 @@
-// Seven days from today side by side (on the phone one under another): what stands on each. A drag puts a thing on another day,
-// its hour stays; a press on the empty place of a day writes a new one there. The eighth place holds what has no day yet.
+// «Все дела»: every open thing by its day, a line for a day, so that the whole week is seen at once. Seven days from today, over them
+// what was left from before, under them what comes later and what has no day. A drag puts a thing on another day, its hour stays;
+// a press on the empty place of a day writes a new one there.
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Check } from './Plan.jsx'
 import { parseLine, plain } from './logic.js'
-import { tone } from './dayGrid.js'
+import { dropAt, place, tone } from './dayGrid.js'
+import { ownerOffset } from '../sky/ownerClock.js'
+import { act } from '../data/act.js'
+import { load, useData } from '../data/store.js'
+import { moment } from '../twins/moments.js'
 
 const HOLD = 320, SLIP = 6
-const FEW = 6                                // of what has no day, at first
+const FEW = 8                                // of what stands on no day of the week, at first
 const dayAt = (x, y) => document.elementsFromPoint(x, y).map((n) => n.closest?.('[data-day]')).find(Boolean)?.dataset.day || null
 
 // { item, from, to, x, y } while a thing is in the hand
-export function useWeekDrag(onDrop) {
+function useWeekDrag(onDrop) {
   const [drag, setDrag] = useState(null)
   const drop = useRef(onDrop)
   drop.current = onDrop
@@ -87,74 +92,115 @@ function NewLine({ day, onAdd, onClose }) {
   )
 }
 
-export function Views({ week, night, onChange }) {
+const byHour = (night) => (a, b) => (a.time ? place(a.time, night) : 1e4) - (b.time ? place(b.time, night) : 1e4)
+
+// a line of things that stand on no day of the seven
+function Rest({ name, items, line, few = FEW }) {
+  const [all, setAll] = useState(false)
+  if (!items?.length) return null
   return (
-    <span className="views" role="group" aria-label="Что показать">
-      {[[false, night ? 'Ночь' : 'День'], [true, 'Неделя']].map(([v, label]) => (
-        <button key={label} type="button" aria-pressed={v === week} onClick={() => v !== week && onChange(v)}>{label}</button>
-      ))}
-    </span>
+    <div className="wk-day none" role="group" aria-label={name}>
+      <h3>{name}<small>{items.length}</small></h3>
+      <div className="wk-things">
+        {items.slice(0, all ? undefined : few).map(line)}
+        {items.length > few && <button type="button" className="chip more" aria-expanded={all} onClick={() => setAll(!all)}>{all ? 'Свернуть' : `Ещё ${items.length - few}`}</button>}
+      </div>
+    </div>
   )
 }
 
-export function Week({ data, failed, night, dnd, views, onStart, onAdd, onToggle, onOpen, onRetry }) {
+// `titleSlot`: the place beside the title of the section, the dates stand there. `aside`: the other lists of the section, { name, render }; a press puts one in place of the week
+export function Week({ night, titleSlot, onToggle, onOpen, aside = [] }) {
+  const [start, setStart] = useState(null)
   const [draft, setDraft] = useState(null)
-  const [all, setAll] = useState(false)
-  const { drag, begin, dragged } = dnd
-  const loose = data?.loose || []
-  const first = data?.days[0]?.date
-  const moved = first && first !== data.today
-  const leaf = (n) => { const d = new Date(`${first}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + n); const to = d.toISOString().slice(0, 10); onStart(to <= data.today ? null : to) }
+  const [other, setOther] = useState(null)
+  const path = `/api/week?mode=${night ? 'arcana' : 'nexus'}${start ? `&start=${start}` : ''}`
+  const { data, error } = useData(path)
+  const root = night ? '/api/arcana/works' : '/api/tasks'
+  // in Arcana a thing of the small hours belongs to the night before: its date is the next day
+  const dateOf = (day, time) => (night && time ? dropAt(place(time, true), day).date : day)
+  const { drag, begin, dragged } = useWeekDrag(async (item, from, to) => {
+    const date = dateOf(to, item.time)
+    const onlyRings = !night && !item.date && item.remind && item.time
+    const without = (list) => list?.filter((x) => x.id !== item.id)
+    const moveIn = (d) => ({ ...d, loose: without(d.loose), past: without(d.past), later: without(d.later), days: d.days.map((x) => ({ ...x,
+      items: x.date === from ? without(x.items) : x.date === to ? [...x.items, { ...item, date }].sort(byHour(night)) : x.items })) })
+    const saved = await act(`${root}/${item.id}/edit`, onlyRings ? { time: item.time, reminder_date: to } : { date }, [[path, moveIn]])
+    if (saved) load(path)
+  })
+  const add = async ({ title, date: day, time }) => {
+    const date = dateOf(day, time)
+    const ahead = time && new Date(`${date}T${time}:00Z`).getTime() - ownerOffset() * 3600000 > Date.now() + 60000
+    const saved = await act(root, night
+      ? { title, date, ...(time ? { deadline_time: time } : {}), ...(ahead ? { reminder_date: date, reminder_time: time } : {}) }
+      : { title, date: time ? `${date}T${time}:00` : date, ...(ahead ? { reminder_min: 0 } : {}) })
+    if (!saved) return false
+    moment('added')
+    await load(path)
+    return true
+  }
+  const tick = (item) => {
+    const turn = (list) => list?.map((x) => (x.id === item.id ? { ...x, done: !item.done } : x))
+    onToggle(item, [[path, (d) => ({ ...d, past: turn(d.past), days: d.days.map((x) => ({ ...x, items: turn(x.items) })) })]])
+  }
+
+  if (other) {
+    return (
+      <div className="week">
+        <div className="wk-top"><button type="button" className="chip" onClick={() => setOther(null)}>‹ К неделе</button><small>{other.name}</small></div>
+        {other.render()}
+      </div>
+    )
+  }
+  if (!data) return error ? <p>Не получилось загрузить дела. <button type="button" className="chip" onClick={() => load(path)}>Повторить</button></p> : <p className="empty">Секунду</p>
+
+  const first = data.days[0].date
+  const leaf = (n) => { const d = new Date(`${first}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + n); const to = d.toISOString().slice(0, 10); setDraft(null); setStart(to <= data.today ? null : to) }
   // «23 – 29 дек», the month once when it is the same
-  const [a, b] = data ? [data.days[0].day, data.days.at(-1).day] : ['', '']
+  const [a, b] = [data.days[0].day, data.days.at(-1).day]
   const range = `${a.split(' ')[1] === b.split(' ')[1] ? a.split(' ')[0] : a} – ${b}`
+  const dates = (
+    <div className="wk-top">
+      <span className="leaf">
+        <button type="button" aria-label="Неделя назад" disabled={first === data.today} onClick={() => leaf(-7)}>‹</button><b>{range}</b>
+        <button type="button" aria-label="Неделя вперёд" onClick={() => leaf(7)}>›</button></span>
+      {data.daily.length > 0 && <small className="daily" title={data.daily.join(', ')}>Каждый день: {data.daily.join(', ')}</small>}
+    </div>
+  )
+  const thing = (day, ticks) => (x) => {
+    const stays = x.done || !!x.repeat || !!x.fixed || (day && x.date && x.date !== day && !night)
+    return (
+      <div key={x.id} className={`wk-item${x.done ? ' done' : ''}${drag?.item.id === x.id && drag.from === day ? ' lifted' : ''}${stays ? ' stays' : ''}`}
+        style={{ '--cat': tone(x.section) }} title={plain(x.section)} onPointerDown={(e) => !stays && begin(e, x, day)}>
+        {ticks && <Check done={x.done} disabled={x.done && !!x.repeat} label={x.title} onClick={() => !dragged() && tick(x)} />}
+        <button type="button" className="grow" onClick={() => !dragged() && onOpen(x)}>{(x.time || x.stands) && <time>{x.time || x.stands}</time>}<b>{x.title}</b></button>
+      </div>
+    )
+  }
   return (
-    <section className={`glass card week${drag ? ' dragging' : ''}`} aria-label="Неделя">
-      <div className="top">{views}
-        {data && <span className="leaf">
-          <button type="button" aria-label="Раньше" disabled={!moved} onClick={() => leaf(-7)}>‹</button><small>{range}</small>
-          <button type="button" aria-label="Дальше" onClick={() => leaf(7)}>›</button></span>}
-      </div>
-      {!data && (failed ? <p>Не получилось загрузить неделю. <button type="button" className="chip" onClick={onRetry}>Повторить</button></p> : <p className="empty">Секунду</p>)}
-      {data?.daily.length > 0 && <p className="daily">Каждый день: {data.daily.join(', ')}</p>}
-      <div className="wk-days">
-        {data?.days.map((d) => {
-          const today = d.date === data.today
-          return (
-            <div key={d.date} data-day={d.date} role="group" aria-label={`${d.name}, ${d.day}`}
-              className={`wk-day${today ? ' today' : ''}${drag?.to === d.date && drag.from !== d.date ? ' aimed' : ''}`}
-              onClick={(e) => { if (!dragged() && (e.target === e.currentTarget || e.target.classList.contains('wk-room'))) setDraft(d.date) }}>
-              <h3>{today ? (night ? 'Эта ночь' : 'Сегодня') : d.name}<small>{today ? d.name : d.day}</small></h3>
-              {d.items.map((x) => {
-                const stays = x.done || !!x.repeat || !!x.fixed || (x.date && x.date !== d.date && !night)
-                return (
-                  <div key={x.id} className={`wk-item${x.done ? ' done' : ''}${drag?.item.id === x.id && drag.from === d.date ? ' lifted' : ''}${stays ? ' stays' : ''}`}
-                    style={{ '--cat': tone(x.section) }} title={plain(x.section)} onPointerDown={(e) => !stays && begin(e, x, d.date)}>
-                    {today && <Check done={x.done} disabled={x.done && !!x.repeat} label={x.title} onClick={() => !dragged() && onToggle(x)} />}
-                    <button type="button" className="grow" onClick={() => !dragged() && onOpen(x)}>{x.time && <time>{x.time}</time>}<b>{x.title}</b></button>
-                  </div>
-                )
-              })}
-              {draft === d.date && <NewLine day={d.date} onAdd={onAdd} onClose={() => setDraft(null)} />}
-              <div className="wk-room" aria-hidden="true" />
+    <div className={`week ${drag ? ' dragging' : ''}`} role="region" aria-label="Неделя">
+      {titleSlot ? createPortal(dates, titleSlot) : dates}
+      <Rest name="Раньше" few={4} items={data.past} line={thing(null, true)} />
+      {data.days.map((d) => {
+        const today = d.date === data.today
+        return (
+          <div key={d.date} data-day={d.date} role="group" aria-label={`${d.name}, ${d.day}`}
+            className={`wk-day${today ? ' today' : ''}${drag?.to === d.date && drag.from !== d.date ? ' aimed' : ''}`}
+            onClick={(e) => { if (!dragged() && !e.target.closest('.wk-item')) setDraft(d.date) }}>
+            <h3>{today ? (night ? 'Эта ночь' : 'Сегодня') : d.name}{!today && <small>{d.day.split(' ')[0]}</small>}</h3>
+            <div className="wk-things">
+              {d.items.map(thing(d.date, today))}
+              {draft === d.date ? <NewLine day={d.date} onAdd={add} onClose={() => setDraft(null)} />
+                : <button type="button" className={`wk-add${d.items.length ? '' : ' alone'}`} aria-label={`Новое дело, ${d.day}`}>+</button>}
             </div>
-          )
-        })}
-        {loose.length > 0 && (
-          <div className="wk-day none" role="group" aria-label="Без даты">
-            <h3>Без даты<small>{loose.length}</small></h3>
-            {loose.slice(0, all ? undefined : FEW).map((x) => (
-              <div key={x.id} className={`wk-item${drag?.item.id === x.id ? ' lifted' : ''}`} style={{ '--cat': tone(x.section) }} title={plain(x.section)} onPointerDown={(e) => begin(e, x, null)}>
-                <button type="button" className="grow" onClick={() => !dragged() && onOpen(x)}><b>{x.title}</b></button>
-              </div>
-            ))}
-            {loose.length > FEW && <button type="button" className="chip more" aria-expanded={all} onClick={() => setAll(!all)}>{all ? 'Свернуть' : `Ещё ${loose.length - FEW}`}</button>}
           </div>
-        )}
-      </div>
+        )
+      })}
+      <Rest name="Позже" items={data.later} line={thing(null)} />
+      <Rest name="Без даты" items={data.loose} line={thing(null)} />
+      {aside.length > 0 && <div className="wk-aside">{aside.map((x) => <button key={x.name} type="button" className="chip" onClick={() => setOther(x)}>{x.name}</button>)}</div>}
       {/* a pane of frosted glass would hold a fixed thing inside itself */}
       {drag && createPortal(<div className="carried" style={{ left: drag.x, top: drag.y }}>{drag.item.title}</div>, document.querySelector('.app-shell') || document.body)}
-    </section>
+    </div>
   )
 }
-

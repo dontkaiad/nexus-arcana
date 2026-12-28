@@ -258,6 +258,18 @@ async def test_the_week_every_thing_on_its_day_and_the_daily_ones_once(owner, cl
     titles = [[x["title"] for x in d["items"]] for d in week["days"]]
     assert titles == [["Сегодня"], [], ["Послезавтра раньше", "Послезавтра позже"], ["Весь день"], [], [], []]
     assert week["daily"] == ["Поменять воду"] and [x["title"] for x in week["loose"]] == ["Без срока"]
+    assert [x["title"] for x in week["past"]] == ["Просрочено"] and [x["title"] for x in week["later"]] == ["Через восемь дней"]
     later = client.get(f"/api/week?start={_day(7)}").json()
-    assert [x["title"] for x in later["days"][1]["items"]] == ["Через восемь дней"]
+    assert [x["title"] for x in later["days"][1]["items"]] == ["Через восемь дней"] and later["past"] == later["later"] == []
     assert client.get(f"/api/week?start={_day(-5)}").json()["start"] == _day()          # the past is not leafed to
+
+
+async def test_the_week_of_arcana_holds_what_was_left_and_what_comes_later(owner, client):
+    from arcana.repos.pg_works_repo import PgWorksRepo
+    for title, day in (("Прошлая", -2), ("Скоро", 2), ("Через десять дней", 10)):
+        await PgWorksRepo().create(title=title, priority="Важно", deadline=datetime.fromisoformat(f"{_day(day)}T21:00:00+03:00"), user_id=owner, tz_offset=3)
+    await PgWorksRepo().create(title="Чужая", priority="Важно", deadline=datetime.fromisoformat(f"{_day(-2)}T21:00:00+03:00"), user_id=f"other-{owner}", tz_offset=3)
+    with patch.object(shell, "_tonight", lambda tz: datetime.fromisoformat(_day()).date()):
+        week = client.get("/api/week?mode=arcana").json()
+    assert [x["title"] for x in week["past"]] == ["Прошлая"] and [x["title"] for x in week["days"][2]["items"]] == ["Скоро"]
+    assert [(x["title"], bool(x["stands"])) for x in week["later"]] == [("Через десять дней", True)]

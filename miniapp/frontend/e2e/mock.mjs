@@ -92,7 +92,7 @@ export async function mockApi(page, data = makeData(), rules = {}, { twins = fal
       const shift = (n) => { const d = new Date(`${start}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10) }
       data.ahead ||= [{ ...data[mode].plan[0], id: '31', time: '10:00', title: 'Забрать посылку', section: 'Дорога и доставки', date: '2026-12-25' }, { ...data[mode].plan[0], id: '32', time: '', title: 'Записаться на стрижку', section: 'Ателье', date: '2026-12-28' }]
       const names = ['вс', 'пн', 'вт', 'ср', 'чт', 'пт', 'сб']
-      return json({ today: data.nexus.date, start, loose: data[mode].loose || [], daily: ['Полить цветы'], days: Array.from({ length: 7 }, (_, i) => shift(i)).map((date) => ({ date, name: names[new Date(date).getUTCDay()], day: `${+date.slice(8)} дек`,
+      return json({ today: data.nexus.date, start, loose: data[mode].loose || [], daily: ['Полить цветы'], past: start === data.nexus.date ? data.past || [] : [], later: data.later || [], days: Array.from({ length: 7 }, (_, i) => shift(i)).map((date) => ({ date, name: names[new Date(date).getUTCDay()], day: `${+date.slice(8)} дек`,
         items: date === data.nexus.date ? data[mode].plan : data.ahead.filter((x) => x.date === date) })) })
     }
     if (path === '/api/arcana/moon-phases') return json({ current: data.arcana.moon, upcoming: data.arcana.moon.next })
