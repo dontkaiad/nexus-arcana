@@ -14,6 +14,7 @@ from core.record_card import record_card
 from nexus.handlers.tasks import named_reminder, task_card
 from core import deeds, list_manager, llm_budget, llm_fallback, mcp_lists, mcp_memory, mcp_tasks, models
 from core.classifier import _haiku_task_category
+from core.repeat_words import first_run, read_before, read_repeat, strip, unsupported
 from core.date_extract import apply_daypart, parse_when
 from core.lists_parser import parse_buy_text
 from core.memory_map import scope
@@ -46,6 +47,7 @@ class Ctx:
     claude_only: bool = False      # the thought saw a client's data or holds a forwarded message (ADR-0078)
     backup: bool = False           # it was planned on the backup provider
     written: bool = False
+    sole_task: bool = False        # the thought holds one task: its repeat and «напомни за» are read from all the words
 
 
 @contextmanager
@@ -100,27 +102,52 @@ async def add_task(ctx: Ctx, args: Dict[str, Any]) -> str:
     if d is None and hhmm:                       # «в 18» alone: today, or tomorrow when that has passed
         d = now.date() + timedelta(days=int(hhmm <= now.strftime("%H:%M")))
     reminder, why_none = "", ""
-    if remind["date"] or remind["time"]:
+    # a repeat and «напомни за час» are read by code, from the words of this task
+    words = " ".join(filter(None, [ctx.text, ctx.heard] if ctx.sole_task else [when_words, remind_words]))
+    rep, before, odd = read_repeat(words), read_before(words), unsupported(words)
+    if (rep or before) and ctx.sole_task and not (d or hhmm):
+        own = parse_when(strip(words), ctx.tz_offset, base)
+        d = datetime.fromisoformat(own["date"]).date() if own["date"] else None
+        hhmm = apply_daypart(words, own["time"])
+        if d is None and hhmm:
+            d = now.date() + timedelta(days=int(hhmm <= now.strftime("%H:%M")))
+    if rep:
+        said = d if (when["date"] or parse_when(strip(words), ctx.tz_offset, base)["date"]) else None
+        reminder = first_run(rep, said, now)
+        d, hhmm = None, None
+    elif before:
+        if d is None:
+            why_none = "не знаю, за сколько до чего: срока нет"
+        elif hhmm or before >= timedelta(days=1):
+            moment = datetime.fromisoformat(f"{d.isoformat()}T{hhmm or '00:00'}") - before
+            reminder, why_none = named_reminder(moment.strftime("%Y-%m-%dT%H:%M" if hhmm else "%Y-%m-%d"), ctx.tz_offset)
+        else:
+            why_none = "у срока нет времени"
+    elif remind["date"] or remind["time"]:
         day = datetime.fromisoformat(remind["date"]).date() if remind["date"] else d or now.date()
         at = apply_daypart(remind_words, remind["time"])
         reminder, why_none = named_reminder(f"{day.isoformat()}T{at}" if at else day.isoformat(), ctx.tz_offset)
         d = d or day
     elif args.get("remind_words"):
         why_none = "не понял когда"
+    title = mcp_tasks.clean_title(strip(title)) or title
     with _small_call(ctx):
         category = await _haiku_task_category(title)
     deadline = (f"{d.isoformat()}T{hhmm}" if hhmm else d.isoformat()) if d else ""
     created = await deeds.create(user_id=ctx.user_id, title=title, priority=PRIORITY, category=category,
                                  deadline=deadline, reminder=reminder,
-                                 tz_offset=ctx.tz_offset, tg_id=ctx.tg_id)
+                                 tz_offset=ctx.tz_offset, tg_id=ctx.tg_id, repeat=rep.kind if rep else "",
+                                 day_of_week=rep.day_of_week if rep else None, repeat_time=rep.repeat_time if rep else None)
     if not created.ok:
         raise RuntimeError("task not created")
     task_id = created.task_id
     await _wrote(ctx, "task", task_id, title)
     # «срок не понял» — только о словах про срок; о непонятом «напомни» говорит строка про напоминание
     said_due = args.get("when_words") if args.get("when_words") != args.get("remind_words") else ""
-    no_due = "срок не понял" if said_due and not (when["date"] or when["time"]) else ""
-    return task_card(title, category, PRIORITY, deadline, reminder, note=no_due, no_reminder=why_none)
+    no_due = "срок не понял" if said_due and not (when["date"] or when["time"] or rep or before or odd) else ""
+    repeat = {"repeat": rep.kind, "repeat_time": rep.repeat_time, "day_of_week": rep.day_of_week} if rep else None
+    note = f"повторять «{odd}» не умею, записал один раз" if odd else no_due
+    return task_card(title, category, PRIORITY, deadline, reminder, repeat=repeat, note=note, no_reminder=why_none)
 
 
 async def _history(user_id: str, name: str) -> str:

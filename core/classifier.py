@@ -8,6 +8,7 @@ import re
 from datetime import datetime, timezone, timedelta
 from typing import Any, Dict, List, Tuple
 
+from core import repeat_words
 from core.record_card import plain, record_card
 from core import memory_secrets
 from core import categories
@@ -195,8 +196,6 @@ def build_system(tz_offset: int = 3) -> str:
         "         'добавь к задаче сдать биометрию заметку: адрес такой-то' → edit_record field=note new_value='адрес такой-то' (new_value — весь текст заметки как есть, не сокращай)",
         "ВАЖНО: edit_record только если явно упомянуто изменение поля существующей записи!",
         "",
-        'Вход: "погладить кота каждый день в 9" → {"type":"task","title":"погладить кота","category":"Коты","priority":"Можно потом","deadline":null,"repeat":"Ежедневно","repeat_time":"09:00","day_of_week":null,"confidence":"high"}',
-        'Вход: "йога каждую пятницу в 18" → {"type":"task","title":"йога","category":"Хобби и учёба","priority":"Важно","deadline":null,"repeat":"Еженедельно","repeat_time":"18:00","day_of_week":"Пт","confidence":"high"}',
         'Вход: "купить корм коту" → {"type":"task","title":"купить корм коту","category":"Коты","priority":"Важно","deadline":null,"repeat":"Нет","repeat_time":null,"day_of_week":null,"confidence":"high"}',
         'Вход: "срочно позвонить врачу" → {"type":"task","title":"позвонить врачу","category":"Здоровье","priority":"Срочно","deadline":null,"repeat":"Нет","repeat_time":null,"day_of_week":null,"confidence":"high"}',
         "",
@@ -385,13 +384,6 @@ def build_system(tz_offset: int = 3) -> str:
         "-   'напомни в воскресенье в 19' → ОДНОРАЗОВАЯ: repeat='Нет', reminder=ближайшее вс С ВРЕМЕНЕМ (YYYY-MM-DDT19:00), deadline=null",
         "-   'напомни в субботу в 11 утра' → ОДНОРАЗОВАЯ: repeat='Нет', reminder=ближайшая сб С ВРЕМЕНЕМ (YYYY-MM-DDT11:00), deadline=null",
         "-   'напомни в пятницу' (БЕЗ времени) → ОДНОРАЗОВАЯ: repeat='Нет', deadline=ближайшая пт (БЕЗ времени, YYYY-MM-DD), reminder=null",
-        "-   'напоминай каждое воскресенье в 19' → ПОВТОРЯЮЩАЯСЯ: repeat='Еженедельно', day_of_week='Вс', repeat_time='19:00'",
-        "-   'каждую пятницу йога' → ПОВТОРЯЮЩАЯСЯ: repeat='Еженедельно', day_of_week='Пт'",
-        "- ПОВТОРЯЮЩИЕСЯ ЗАДАЧИ: если есть 'каждый день/неделю/месяц' → repeat != 'Нет', deadline = null (НЕ ставить текущую дату!), repeat_time = указанное время",
-        "- repeat: 'каждый день/ежедневно/каждое утро/каждый вечер/каждую ночь' → 'Ежедневно'; 'каждую [день недели]/каждый [день недели]' → 'Еженедельно'; 'раз в месяц/ежемесячно/каждый месяц' → 'Ежемесячно'; 'каждые N дней/раз в N дней' → 'Ежедневно' (интервал кодируется в repeat_time); иначе → 'Нет'",
-        "- day_of_week: только если repeat='Еженедельно': пн/понедельник→'Пн'; вт/вторник→'Вт'; ср/среда→'Ср'; чт/четверг→'Чт'; пт/пятница→'Пт'; сб/суббота→'Сб'; вс/воскресенье→'Вс'",
-        "- repeat_time: 'каждый день в 10' → '10:00'; 'каждое утро' → '09:00'; 'каждый вечер' → '20:00'; 'каждую ночь' → '23:00'; если время не указано → null",
-        "- КАЖДЫЕ N ДНЕЙ: 'каждые 2/3/5/N дней' или 'раз в N дней' → repeat='Ежедневно', repeat_time='HH:MM|every_Nd' (N — число). Парсить числительные: два→2, три→3, четыре→4, пять→5, шесть→6, семь→7, десять→10. Если время не указано → '09:00|every_Nd'",
     ] + ([night_rule] if night_rule else []) + [
         "- СЛОЖНЫЙ ЧЕК ('из них'): если в тексте паттерн 'СУММА1 МЕСТО из них СУММА2 ТОВАР' → разбить на 2 expense:",
         "  1) amount=СУММА2, title=ТОВАР, category по ТОВАРУ",
@@ -447,24 +439,6 @@ def build_system(tz_offset: int = 3) -> str:
         '  Ответ: {"type":"task","title":"такси Стерлитамак — Бор","category":"Дорога и доставки","priority":"🟡 Важно","deadline":"' + _next_abs_date_iso(20, 8) + 'T16:00","reminder":null,"repeat":"Нет","repeat_time":null,"day_of_week":null,"confidence":"high"}',
         "  Ввод: 'поход к нотариусу 28.08 10:00 напомни 27.08 в 12' (две даты ДД.ММ, вторая с 'напомни' → DEADLINE 28.08 10:00 + REMINDER 27.08 12:00, обе даты вне title)",
         '  Ответ: {"type":"task","title":"поход к нотариусу","category":"Документы и деньги","priority":"🟡 Важно","deadline":"' + _next_abs_date_iso(28, 8) + 'T10:00","reminder":"' + _next_abs_date_iso(27, 8) + 'T12:00","repeat":"Нет","repeat_time":null,"day_of_week":null,"confidence":"high"}',
-        "",
-        "ПРИМЕР ПОВТОРОВ (ЕСТЬ 'каждый/каждую/каждое'):",
-        "  Ввод: 'погладить кота каждый день в 9'",
-        '  Ответ: {"type":"task","title":"погладить кота","category":"Коты","priority":"Можно потом","deadline":null,"repeat":"Ежедневно","repeat_time":"09:00","day_of_week":null,"confidence":"high"}',
-        "  Ввод: 'йога каждую пятницу в 18'",
-        '  Ответ: {"type":"task","title":"йога","category":"Хобби и учёба","priority":"Важно","deadline":null,"repeat":"Еженедельно","repeat_time":"18:00","day_of_week":"Пт","confidence":"high"}',
-        "  Ввод: 'каждое утро пить воду'",
-        '  Ответ: {"type":"task","title":"пить воду","category":"Здоровье","priority":"Важно","deadline":null,"repeat":"Ежедневно","repeat_time":"09:00","day_of_week":null,"confidence":"low"}',
-        "  Ввод: 'платить за аренду раз в месяц'",
-        '  Ответ: {"type":"task","title":"платить за аренду","category":"Дом","priority":"Срочно","deadline":null,"repeat":"Ежемесячно","repeat_time":null,"day_of_week":null,"confidence":"low"}',
-        "",
-        "ПРИМЕР КАЖДЫЕ N ДНЕЙ:",
-        "  Ввод: 'менять воду коту каждые два дня в 17'",
-        '  Ответ: {"type":"task","title":"менять воду коту","category":"Коты","priority":"Можно потом","deadline":null,"repeat":"Ежедневно","repeat_time":"17:00|every_2d","day_of_week":null,"confidence":"high"}',
-        "  Ввод: 'каждые 3 дня чистить лоток'",
-        '  Ответ: {"type":"task","title":"чистить лоток","category":"Коты","priority":"Можно потом","deadline":null,"repeat":"Ежедневно","repeat_time":"09:00|every_3d","day_of_week":null,"confidence":"high"}',
-        "  Ввод: 'раз в 5 дней напомни полить цветы в 10'",
-        '  Ответ: {"type":"task","title":"полить цветы","category":"Дом","priority":"Можно потом","deadline":null,"repeat":"Ежедневно","repeat_time":"10:00|every_5d","day_of_week":null,"confidence":"high"}',
         "",
         "ПРИМЕР ARCANA_REDIRECT:",
         "  Ввод: 'провести ритуал защиты'",
@@ -1223,6 +1197,8 @@ async def classify(text: str, tz_offset: int = 3, user_id: str = "") -> list[dic
             items = [items]
         if buy_task:
             items = [await _as_buy_task(i, text) for i in items]
+        if len(items) == 1 and items[0].get("type") == "task":   # a repeat and «напомни за» are read by code
+            repeat_words.apply_to(items[0], text, tz_offset)
         logger.info("classify: parsed %d items: %s", len(items), [i.get("type") for i in items])
         return items
     except (json.JSONDecodeError, ValueError) as e:

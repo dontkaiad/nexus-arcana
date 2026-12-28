@@ -32,7 +32,7 @@ logger = logging.getLogger("nexus.lists_parser")
 # ── Регекс пред-парсер цен (hint для Haiku) ──────────────────────────────────
 
 _PRICE_INLINE_RE = re.compile(
-    r"(?<![\w.,])(\d+(?:[.,]\d+)?)\s*(к|тыс\.?|k|₽|р\b|руб\b)?",
+    r"(?<![\w.,])(\d+(?:[.,]\d+)?)((?:к|k)\b|\s*(?:тыс\.?|₽|р\b|руб\b))?",   # «14 к врачу» is not 14 000
     re.IGNORECASE,
 )
 
@@ -52,7 +52,7 @@ def extract_price_inline(text: str) -> Optional[float]:
             value = float(raw)
         except ValueError:
             continue
-        suffix = (match.group(2) or "").lower().strip(".")
+        suffix = (match.group(2) or "").lower().strip(" .")
         if suffix in ("к", "тыс", "k"):
             value *= 1000
         # отсечь странные мелкие числа без суффикса (вроде "iPhone 17")
