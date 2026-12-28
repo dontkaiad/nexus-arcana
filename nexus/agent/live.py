@@ -18,6 +18,7 @@ from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
 from core.record_card import say_in_place
 from core import faces, llm_budget, llm_fallback, manner
+from core.budget_lines import fixed_line
 from core.classifier import about_plan, asks_budget, about_ledger, about_memory, only_records, plain_money, old_intent, reads_task_by_code
 from core.date_extract import parse_when
 from core.layout import maybe_convert
@@ -70,6 +71,8 @@ _NOT_MONEY_ACT = re.compile(r"\b(вычеркни|напиши|отправь|п
 
 
 def old_by_code(text: str) -> bool:
+    if fixed_line(text) and not _NOT_MONEY_ACT.search(text):
+        return "budget" not in kinds()    # a fixed line: `plan` with budget on, else the old way; never `money`
     if "money" in kinds() and plain_money(text) and not _NOT_MONEY_ACT.search(text):
         return False                      # an expense or an income: the sum is read by code (nexus/agent/money)
     if "budget" in kinds() and (about_plan(text) or asks_budget(text)) and not _NOT_MONEY_ACT.search(text):

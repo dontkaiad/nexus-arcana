@@ -16,7 +16,7 @@
      "tool_choice": {
       "type": "any"
      },
-     "tools": "shared/tools-3dfcf9289a.json",
+     "tools": "shared/tools-7009281928.json",
      "thinking": {
       "type": "disabled"
      }
@@ -251,7 +251,7 @@
      "tool_choice": {
       "type": "any"
      },
-     "tools": "shared/tools-6b6271c4f3.json",
+     "tools": "shared/tools-2c3ad9d982.json",
      "thinking": {
       "type": "disabled"
      }

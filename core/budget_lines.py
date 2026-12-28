@@ -20,6 +20,16 @@ logger = logging.getLogger("core.budget_lines")
 KINDS = ("income", "fixed", "one_time", "limit")
 MANUAL_TAG = "[ручной]"
 
+# «постоянный расход …», «убери обязательный платёж …»: a line of the plan that repeats every month, never one spending
+_FIXED_LINE_RE = re.compile(
+    r"(?<![а-яё])(?:(?:постоянн|обязательн|ежемесячн)\w*\s+(?:расход|трат|плат[её]ж)\w*"
+    r"|(?:расход|плат[её]ж)\w*\s+(?:постоянн|обязательн|ежемесячн)\w*"
+    r"|(?:убери|измени|поменяй|удали|отмени)\w*\s+(?:постоянн|обязательн)\w*)", re.IGNORECASE)
+
+
+def fixed_line(text: str) -> bool:
+    return bool(_FIXED_LINE_RE.search(text or ""))
+
 
 def slug_for(kind: str, name: str, category: str = "") -> str:
     """The identity of a line inside its kind. A fixed cost: the category link plus the name (the same name in two categories is two
@@ -79,6 +89,12 @@ async def deactivate_missing(user_id: str, kind: str, keep: set) -> int:
                                         manual=ln.manual, active=False)
             n += 1
     return n
+
+
+async def switch_off(user_id: str, line: Line) -> None:
+    """One line leaves the plan; it is kept, switched off."""
+    await pg_budget_repo.upsert(line.user_id or user_id, line.kind, line.slug, line.name, line.amount, category=line.category,
+                                manual=line.manual, active=False)
 
 
 async def is_manual_limit(user_id: str, slug: str) -> bool:

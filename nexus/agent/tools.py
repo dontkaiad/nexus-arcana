@@ -78,8 +78,9 @@ def all_tools() -> List[Dict[str, Any]]:
                                                "cushion_target")), name=S, deadline_words=S))
     if switched_on("budget"):
         rest.append(_tool(
-            "plan", "Лимит категории в месяц или разовый расход. name — на что её словами; сумму не называй.",
-            ["action", "name"], action=_enum(("limit", "one_off")), name=S, category=_enum(EXPENSE_CATEGORIES)))
+            "plan", "Лимит категории, разовый расход, постоянный расход каждый месяц (fixed_set — добавить или изменить, "
+            "fixed_off — убрать). name — на что её словами; сумму не называй.", ["action", "name"],
+            action=_enum(("limit", "one_off", "fixed_set", "fixed_off")), name=S, category=_enum(EXPENSE_CATEGORIES)))
     if rest:
         out[-1] = _tool("leave_to_old", f"{', '.join(what)}, написать людям, приветствие, спасибо, болтовня.", [])
         out[-1:-1] = rest
