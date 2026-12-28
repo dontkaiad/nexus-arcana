@@ -889,8 +889,8 @@ async def handle_list_done(msg: Message, data: dict, user_id: str = "") -> None:
         if not spent:
             await msg.answer("Не записал чек: не понял категории. Напиши: «чек 5000: продукты 3000, коты 2000».")
             return
-        card = record_card("Чек", f"−{format_rub(sum(fr['amount'] for fr in spent))}₽",
-                           *[f"{plain(fr['category'])} {format_rub(fr['amount'])}₽" for fr in spent])
+        card = record_card("Чек", f"−{format_rub(sum(float(fr['amount']) for fr in spent))}₽",
+                           *[f"{plain(fr['category'])} {format_rub(float(fr['amount']))}₽" for fr in spent])
     else:
         items_data = parsed.get("items", [])
         category = parsed.get("category")
