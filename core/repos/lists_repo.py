@@ -17,6 +17,7 @@ WORK_REL_PROP: str = _lm.WORK_REL_PROP
 CATEGORY_TO_FINANCE: dict = _lm.CATEGORY_TO_FINANCE
 LIST_CATEGORIES: list = _lm.LIST_CATEGORIES
 LIST_TYPES: list = _lm.LIST_TYPES
+IN_ATELIER: str = _lm.IN_ATELIER
 REMIND_DEFAULTS: dict = _lm.REMIND_DEFAULTS
 
 # Pending state pass-throughs (SQLite, not Notion — still domain-owned here)

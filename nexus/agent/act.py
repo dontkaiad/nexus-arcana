@@ -13,7 +13,8 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from core.record_card import plain, record_card
 from nexus.handlers.tasks import named_reminder, task_card
-from core import deeds, list_manager, llm_budget, llm_fallback, mcp_lists, mcp_memory, mcp_tasks, models
+from core import atelier, categories, deeds, list_manager, llm_budget, llm_fallback, mcp_lists, mcp_memory, mcp_tasks, models
+from core.atelier import care_list
 from core.classifier import _haiku_task_category
 from core.repeat_words import first_run, read_before, read_repeat, strip, unsupported
 from core.date_extract import apply_daypart, parse_when
@@ -160,18 +161,21 @@ async def add_task(ctx: Ctx, args: Dict[str, Any]) -> str:
 
 
 async def _history(user_id: str, name: str) -> str:
+    """«Прочее» is no history: a thing lands there when nobody knew its place or the Atelier was silent once."""
     known = await asyncio.to_thread(lists_repo.last_category, user_id, name)
-    return known if known in mcp_lists.CATEGORIES else ""
+    if categories.is_care(known):
+        return categories.CARE
+    return known if known in mcp_lists.CATEGORIES and known != mcp_lists.DEFAULT_CATEGORY else ""
 
 
 async def new_categories(ctx: Ctx, actions: list) -> None:
-    """The purchases of a thought that were never on a list get a category in one small call, the way the old path does it
+    """The things of a thought (to buy or at home) that were never on a list get a category in one small call, the way the old path does it
     (hints from Memory, then the parser of purchases). Whatever fails leaves «Прочее»: nothing is lost to it."""
     try:
         names = {}
         for a in actions:
             args = a.get("input") or {}
-            if a.get("tool") != "add_to_list" or args.get("list") == "have":
+            if a.get("tool") != "add_to_list":
                 continue
             for raw in args.get("items") or []:
                 name = _title(raw.get("name"))
@@ -188,7 +192,7 @@ async def new_categories(ctx: Ctx, actions: list) -> None:
         in_order = [i.get("category") for i in got] if len(got) == len(asked) else [None] * len(asked)
         for key, placed in zip(names, in_order):
             category = by_name.get(key) or placed
-            if category in mcp_lists.CATEGORIES:
+            if category in mcp_lists.CATEGORIES or category == categories.CARE:
                 ctx.categories[key] = category
     except Exception as e:  # noqa: BLE001
         logger.warning("agent categories failed (%s)", type(e).__name__)
@@ -207,6 +211,29 @@ def _named_group(said: str, group: Any) -> str:
     return group if words and all(w[:max(3, len(w) - 2)] in low for w in words) else ""
 
 
+def _said_of(name: str, extras: dict, group_said: bool = False) -> str:
+    """The thing as the reply names it: with the price and, unless it is said once for all, the group."""
+    group, price = extras.get(name.casefold(), ("", None))
+    tail = ", ".join(filter(None, [f"{shown(price)}₽" if price else "", "" if group_said else group]))
+    return f"{name} ({tail})" if tail else name
+
+
+async def _care(ctx: Ctx, items: list, have: bool, extras: dict) -> Tuple[str, list]:
+    """Cosmetics and hygiene go to the Atelier. → (the card, what it did not take: that stays in the list)."""
+    if not items:
+        return "", []
+    placed, left = await asyncio.to_thread(care_list.place, ctx.user_id, items, have=have)
+    for p in placed:
+        if p.undo_id:
+            await _wrote(ctx, "care", p.undo_id, p.name)
+    added = [_said_of(p.name, extras) for p in placed if p.undo_id]
+    there = [p.name for p in placed if not p.undo_id]
+    where = "в вещи Ателье" if have else "в вишлист Ателье"
+    already = "уже там: " + ", ".join(there) if there else ""
+    card = record_card(", ".join(added), where, already) if added else record_card(", ".join(there), "уже в Ателье") if there else ""
+    return card, [{k: v for k, v in i.items() if k != "category"} for i in left]
+
+
 async def add_to_list(ctx: Ctx, args: Dict[str, Any]) -> str:
     have = args.get("list") == "have"
     items, extras = [], {}
@@ -223,10 +250,12 @@ async def add_to_list(ctx: Ctx, args: Dict[str, Any]) -> str:
                 item["price_plan"] = price
             if group or price:
                 extras[item["name"].casefold()] = (group, price)
-        category = await _history(ctx.user_id, item["name"]) or ("" if have else ctx.categories.get(item["name"].casefold(), ""))
+        category = await _history(ctx.user_id, item["name"]) or ctx.categories.get(item["name"].casefold(), "")
         if category:
             item["category"] = category
         items.append(item)
+    care_card, not_taken = await _care(ctx, [i for i in items if i.get("category") == categories.CARE], have, extras)
+    items = [i for i in items if i.get("category") != categories.CARE] + not_taken
     write = mcp_lists.add_inventory if have else mcp_lists.add_shopping
     added, skipped, lost = [], [], []
     for start in range(0, len(items), mcp_lists.ITEMS_MAX):          # a long list in portions: nothing is cut off
@@ -249,14 +278,15 @@ async def add_to_list(ctx: Ctx, args: Dict[str, Any]) -> str:
         of = [extras.get(name.casefold(), ("", None)) for name in added]
         groups = {group for group, _ in of}
         one = next(iter(groups)) if len(groups) == 1 else ""          # one group for all is said once
-        names = []
-        for name, (group, price) in zip(added, of):
-            tail = ", ".join(filter(None, [f"{shown(price)}₽" if price else "", "" if one else group]))
-            names.append(f"{name} ({tail})" if tail else name)
+        names = [_said_of(name, extras, group_said=bool(one)) for name in added]
         where = "в инвентарь" if have else "в покупки" + (f", группа «{one}»" if one else "")
         parts.append(record_card(", ".join(names), where, already))
     elif skipped:
         parts.append(record_card(", ".join(skipped), "уже есть"))
+    if not_taken:
+        parts.append("Ателье не записало, осталось здесь: " + escape(", ".join(i["name"] for i in not_taken)))
+    if care_card:
+        parts.append(care_card)
     if lost:
         parts.append(f"{FAILED_MARK} " + escape(", ".join(lost)))
     return "\n".join(parts)
@@ -324,6 +354,8 @@ async def _take_back(user_id: str, kind: str, ref: str, written_at: datetime, tg
         res = await asyncio.to_thread(mcp_lists.undo, user_id, int(ref))
         _checked(res["outcome"])
         return int(res.get("kept") or 0)
+    elif kind == "care":
+        _checked((await asyncio.to_thread(atelier.gateway().undo_write, user_id, int(ref)))["outcome"])
     elif kind == "change":
         from nexus.agent import changes
         if not await changes.take_back(user_id, ref, tg_id=tg_id):
