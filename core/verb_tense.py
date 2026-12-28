@@ -73,6 +73,10 @@ def has_must_word(text: str) -> bool:
     return any(w in _MUST_WORDS for w in _WORD_RE.findall((text or "").lower()))
 
 
+def has_infinitive(text: str) -> bool:
+    return any(pos == "INFN" for w in _WORD_RE.findall((text or "").lower()) for pos, _, _ in _forms(w))
+
+
 def has_past_form(text: str) -> bool:
     """A past verb that is neither negated nor only an intention."""
     words = _WORD_RE.findall((text or "").lower())

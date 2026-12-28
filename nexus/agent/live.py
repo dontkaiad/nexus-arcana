@@ -265,6 +265,11 @@ async def _finish(msg, user_id: str, thought, ctx: act.Ctx, result: Dict[str, An
         await agent_repo.move(user_id, thought.id, "unsorted", frm=("unsorted",), result={"status": "no_model"})
         await msg.answer("Модель недоступна, сохранил в «Не разобрано».")
         return
+    if result.get("status") == "small_talk" and held:      # a greeting: a reaction, and nothing is written or said
+        from nexus.handlers.utils import react
+        await agent_repo.move(user_id, thought.id, "placed", frm=("unsorted",), result={**result, "mode": "live"})
+        await react(msg, "🤝")
+        return
     on = kinds()
     actions = result.get("actions") or []
     needed = {"links" if _bare_link(thought) and a["tool"] == "add_note" else KIND_OF.get(a["tool"], "")
