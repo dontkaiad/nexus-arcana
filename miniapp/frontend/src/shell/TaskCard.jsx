@@ -217,7 +217,10 @@ export function TaskCard({ type, payload, item, today, planTimes, dayPath, onClo
         onPick={(dur) => save({ dur })} onClear={() => save({ dur: 0 })} />
       {categories.length > 0 && <Row label="Раздел" options={categories} value={task.cat} onPick={(cat) => save({ cat })} />}
       <Row label="Приоритет" options={PRIOS} value={task.prio} onPick={(prio) => save({ prio })} />
-      <button type="button" className="chip more" aria-expanded={more} onClick={() => setMore(!more)}>Ещё</button>
+      <div className="pick"><div>
+        <button type="button" className="chip" aria-expanded={more} onClick={() => setMore(!more)}>Ещё</button>
+        <button type="button" className="chip" onClick={remove} onBlur={() => setRemoving(false)}>{removing ? 'Точно удалить?' : 'Удалить'}</button>
+      </div></div>
       {more && (
         <>
           {others.length > 0 && <Row label="Другие разделы" options={others} value={task.cat} onPick={(cat) => save({ cat })} />}
@@ -226,16 +229,15 @@ export function TaskCard({ type, payload, item, today, planTimes, dayPath, onClo
           {!isWork && rings !== false && (
             <Row label="Напоминание" options={RINGS} value={rings} onPick={(m) => save({ ring: m === null ? '' : earlier(task.date, task.time, m).join('T') })} />
           )}
-          <div className="pick"><div>
-            {!isWork && catName(task.cat) === 'Коты' && (
+          {!isWork && catName(task.cat) === 'Коты' && (
+            <div className="pick"><div>
               <button type="button" className="chip" aria-pressed={task.sitter} onClick={async () => {
                 const sitter = !task.sitter
                 setChanged((c) => ({ ...c, sitter }))
                 if (!await act(`${root}/${task.id}/sitter`, { for_sitter: sitter })) setChanged((c) => ({ ...c, sitter: !sitter }))
               }}>Показывать ситтеру</button>
-            )}
-            <button type="button" className="chip" onClick={remove} onBlur={() => setRemoving(false)}>{removing ? 'Точно удалить?' : 'Удалить'}</button>
-          </div></div>
+            </div></div>
+          )}
         </>
       )}
     </div>
