@@ -164,9 +164,8 @@ async def _finalize(message: Message, pending: dict) -> None:
     work_closed = False
     try:
         from core.work_relation import set_event_work_id, close_work_as_done
-        work_closed = await set_event_work_id("ritual", result.id, work_id)
-        if work_closed:
-            await close_work_as_done(work_id, user_id)
+        linked = await set_event_work_id("ritual", result.id, work_id)
+        work_closed = linked and await close_work_as_done(work_id, user_id)   # a cancelled work stays cancelled
     except Exception as e:
         logger.warning("work_report: link/close work failed: %s", e)
 
@@ -313,7 +312,12 @@ async def cb_work_report_cancel(call: CallbackQuery) -> None:
         await call.message.edit_reply_markup()
     except Exception:
         pass
+    from core import deeds
     from core.deeds import works as work_actions
-    await work_actions.done(work_id, user_id=pending.get("user_id") or "", tg_id=uid, chat_id=call.message.chat.id)
+    res = await work_actions.done(work_id, user_id=pending.get("user_id") or "", tg_id=uid, chat_id=call.message.chat.id)
     await call.answer("❌ Отчёт прерван")
-    await call.message.answer(f"🔥 Работа выполнена (без отчёта)!\n🔮 {title}")
+    if res.ok or res.outcome == deeds.ALREADY:
+        said = "🔥 Работа выполнена (без отчёта)!"
+    else:
+        said = "Эта работа отменена." if res.outcome == deeds.CLOSED else "⚠️ Работу закрыть не получилось."
+    await call.message.answer(f"{said}\n🔮 {title}")

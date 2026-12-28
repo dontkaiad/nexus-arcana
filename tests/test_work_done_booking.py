@@ -234,3 +234,15 @@ def test_only_one_function_closes_a_work():
     found = set(_closings())
     assert THE_ONE in found
     assert found - NOT_WORKS - {THE_ONE} == set(), "a work is closed by arcana.work_cycle.finish_work only"
+
+
+async def test_an_aborted_report_of_a_cancelled_work_says_it_is_cancelled(client):
+    from arcana.handlers import work_report
+    work_id = _work()
+    assert client.post(f"/api/arcana/works/{work_id}/cancel").status_code == 200
+    pending = {"type": "work_report", "slug": "s", "work_id": work_id, "title": "Рыжик 686", "user_id": OWNER}
+    call = _call("wrep_cancel:s")
+    with patch.object(work_report, "get_pending", AsyncMock(return_value=pending)), \
+         patch.object(work_report, "delete_pending", AsyncMock()):
+        await work_report.cb_work_report_cancel(call)
+    assert "отменена" in call.message.answer.await_args.args[0]
