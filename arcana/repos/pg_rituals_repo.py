@@ -447,22 +447,21 @@ class PgRitualsRepo:
             )
         return result.rowcount > 0
 
-    def _archive_sync(self, ritual_id: str) -> bool:
+    def _archive_sync(self, ritual_id: str, user_id: str) -> bool:
+        return self._set_archived(ritual_id, user_id, True)
+
+    def _restore_sync(self, ritual_id: str, user_id: str) -> bool:
+        return self._set_archived(ritual_id, user_id, False)
+
+    def _set_archived(self, ritual_id: str, user_id: str, archived: bool) -> bool:
+        """Another owner's ritual is «not found» (#548)."""
         try:
             rid = int(ritual_id)
         except (ValueError, TypeError):
             return False
         with get_engine().begin() as conn:
-            res = conn.execute(
-                rituals.update().where(rituals.c.id == rid).values(archived=True)
-            )
-        return res.rowcount > 0
-
-    def _restore_sync(self, ritual_id: str) -> bool:
-        with get_engine().begin() as conn:
-            res = conn.execute(
-                rituals.update().where(rituals.c.id == int(ritual_id)).values(archived=False)
-            )
+            res = conn.execute(rituals.update().where(rituals.c.id == rid, rituals.c.user_id == require_owner(user_id))
+                               .values(archived=archived))
         return res.rowcount > 0
 
     def _set_result_sync(self, ritual_id: str, result_code: str) -> bool:
@@ -541,14 +540,14 @@ class PgRitualsRepo:
     async def delete(self, ritual_id: str) -> bool:
         return await asyncio.to_thread(self._delete_sync, ritual_id)
 
-    async def archive(self, ritual_id: str) -> bool:
+    async def archive(self, ritual_id: str, user_id: str) -> bool:
         """Soft-delete: помечает archived=True (запись остаётся в БД,
         пропадает из list_all/list_by_client, но находится find_by_id)."""
-        return await asyncio.to_thread(self._archive_sync, ritual_id)
+        return await asyncio.to_thread(self._archive_sync, ritual_id, user_id)
 
-    async def restore(self, ritual_id: str) -> bool:
-        """Вернуть из архива (ids берутся из только что удалённого этим же человеком)."""
-        return await asyncio.to_thread(self._restore_sync, ritual_id)
+    async def restore(self, ritual_id: str, user_id: str) -> bool:
+        """Вернуть из архива."""
+        return await asyncio.to_thread(self._restore_sync, ritual_id, user_id)
 
     async def set_result(self, ritual_id: str, result_code: str) -> bool:
         return await asyncio.to_thread(self._set_result_sync, ritual_id, result_code)

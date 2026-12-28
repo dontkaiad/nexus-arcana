@@ -156,10 +156,8 @@ def test_the_list_of_old_places_only_shrinks():
 
 KNOWN_UNSCOPED_WRITES: set[str] = {
     "arcana/repos/pg_clients_repo.py:_update_profile_sync",
-    "arcana/repos/pg_rituals_repo.py:_archive_sync",
     "arcana/repos/pg_rituals_repo.py:_delete_sync",
     "arcana/repos/pg_rituals_repo.py:_mark_consumables_written_off_sync",
-    "arcana/repos/pg_rituals_repo.py:_restore_sync",
     "arcana/repos/pg_rituals_repo.py:_set_props_sync",
     "arcana/repos/pg_rituals_repo.py:_set_result_sync",
     "arcana/repos/pg_rituals_repo.py:_set_work_id_sync",

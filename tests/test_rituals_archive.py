@@ -55,7 +55,7 @@ def repo(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_archive_sets_flag(repo):
-    ok = await repo.archive("1")
+    ok = await repo.archive("1", "u1")
     assert ok is True
     with repo._engine.connect() as conn:
         flag = conn.execute(
@@ -68,7 +68,7 @@ async def test_archive_sets_flag(repo):
 async def test_archived_excluded_from_list_all(repo):
     before = await repo.list_all("u1")
     assert len(before) == 1
-    await repo.archive("1")
+    await repo.archive("1", "u1")
     after = await repo.list_all("u1")
     assert after == [] or all(r.id != "1" for r in after)
 
@@ -77,14 +77,14 @@ async def test_archived_excluded_from_list_all(repo):
 async def test_archived_excluded_from_list_by_client(repo):
     before = await repo.list_by_client("7", "u1")
     assert len(before) == 1
-    await repo.archive("1")
+    await repo.archive("1", "u1")
     after = await repo.list_by_client("7", "u1")
     assert all(r.id != "1" for r in after)
 
 
 @pytest.mark.asyncio
 async def test_archived_still_found_by_id(repo):
-    await repo.archive("1")
+    await repo.archive("1", "u1")
     found = await repo.find_by_id("1")
     assert found is not None
     assert found.id == "1"
@@ -92,7 +92,7 @@ async def test_archived_still_found_by_id(repo):
 
 @pytest.mark.asyncio
 async def test_archive_bad_id_returns_false(repo):
-    assert await repo.archive("not-an-int") is False
+    assert await repo.archive("not-an-int", "u1") is False
 
 
 @pytest.mark.asyncio
@@ -113,3 +113,15 @@ async def test_find_by_id_work_title_none_without_works_table(repo):
     found = await repo.find_by_id("1")
     assert found.work_id == "99"
     assert found.work_title is None
+
+
+@pytest.mark.asyncio
+async def test_another_owner_can_neither_archive_nor_restore(repo):
+    assert await repo.archive("1", "u2") is False
+    assert len(await repo.list_all("u1")) == 1
+    await repo.archive("1", "u1")
+    assert await repo.restore("1", "u2") is False
+    assert await repo.list_all("u1") == []
+    assert await repo.restore("1", "u1") is True
+    with pytest.raises(Exception):                    # no owner: refused before the query
+        await repo.archive("1", "")

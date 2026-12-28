@@ -67,11 +67,12 @@ async def test_told_listed_archived_and_brought_back():
 
     pending_kv.save(TG, delete._KIND, {"domain": "rituals", "ids": [ritual.id]})
     confirm = _press("del_confirm_arcana:rituals")
-    await delete.confirm_delete(confirm)
-    assert await repo.list_all(OWNER) == []
-    back = confirm.message.edit_text.await_args.kwargs["reply_markup"].inline_keyboard[0][0]
+    with patch("core.user_manager.get_user_id", AsyncMock(return_value=OWNER)):      # who presses
+        await delete.confirm_delete(confirm)
+        assert await repo.list_all(OWNER) == []
+        back = confirm.message.edit_text.await_args.kwargs["reply_markup"].inline_keyboard[0][0]
 
-    await delete.restore_deleted(_press(back.callback_data))
+        await delete.restore_deleted(_press(back.callback_data))
     assert [r.id for r in await repo.list_all(OWNER)] == [ritual.id]
 
 
