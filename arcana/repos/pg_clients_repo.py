@@ -78,8 +78,8 @@ def _row_to_client(row) -> Client:
     )
 
 
-def _select_clients_full():
-    """Select all client fields joined with type/status lookup tables."""
+def _select_clients_full(user_id: str):
+    """The owner's clients with their type and status codes."""
     ct = client_type.alias("ct")
     cs = client_status.alias("cs")
     return (
@@ -90,6 +90,7 @@ def _select_clients_full():
         )
         .outerjoin(ct, clients.c.type_id == ct.c.id)
         .outerjoin(cs, clients.c.status_id == cs.c.id)
+        .where(clients.c.user_id == require_owner(user_id))
         .order_by(clients.c.name)
     )
 
@@ -124,15 +125,14 @@ class PgClientsRepo:
             ).fetchone()
         return _row_to_client(row) if row else None
 
-    def _find_by_id_sync(self, pg_id: int) -> Optional[Client]:
-        stmt = _select_clients_full().where(clients.c.id == pg_id)
+    def _find_by_id_sync(self, pg_id: int, user_id: str) -> Optional[Client]:
+        stmt = _select_clients_full(user_id).where(clients.c.id == pg_id)
         with get_engine().connect() as conn:
             row = conn.execute(stmt).fetchone()
         return _row_to_client_full(row) if row else None
 
     def _list_all_sync(self, user_id: str) -> List[Client]:
-        stmt = _select_clients_full()
-        stmt = stmt.where(clients.c.user_id == require_owner(user_id))
+        stmt = _select_clients_full(user_id)
         with get_engine().connect() as conn:
             rows = conn.execute(stmt).fetchall()
         return [_row_to_client_full(r) for r in rows]
@@ -159,9 +159,9 @@ class PgClientsRepo:
         user_id: Optional[str] = None,
     ) -> Optional[int]:
         with get_engine().begin() as conn:
-            # Check existing by exact name first (avoid duplicates)
+            # Check existing by exact name first (avoid duplicates) — among the owner's own
             existing = conn.execute(
-                select(clients.c.id).where(clients.c.name.ilike(name))
+                select(clients.c.id).where(clients.c.name.ilike(name), clients.c.user_id == require_owner(user_id))
             ).fetchone()
             if existing:
                 return existing[0]
@@ -176,7 +176,7 @@ class PgClientsRepo:
                     contact=contact or None,
                     request=request or None,
                     notes=notes or None,
-                    user_id=user_id or None,
+                    user_id=user_id,
                 ).returning(clients.c.id)
             ).fetchone()
         return row[0] if row else None
@@ -185,6 +185,7 @@ class PgClientsRepo:
         self,
         pg_id: int,
         *,
+        user_id: str,
         contact: Optional[str],
         request: Optional[str],
         notes: Optional[str],
@@ -221,12 +222,12 @@ class PgClientsRepo:
                 if type_id is not None:
                     vals["type_id"] = type_id
             if vals:
-                conn.execute(clients.update().where(clients.c.id == pg_id).values(**vals))
+                conn.execute(clients.update().where(clients.c.id == pg_id, clients.c.user_id == require_owner(user_id)).values(**vals))
 
-    def _get_object_photos_sync(self, pg_id: int) -> str:
+    def _get_object_photos_sync(self, pg_id: int, user_id: str) -> str:
         with get_engine().connect() as conn:
             row = conn.execute(
-                select(clients.c.object_photos).where(clients.c.id == pg_id)
+                select(clients.c.object_photos).where(clients.c.id == pg_id, clients.c.user_id == require_owner(user_id))
             ).fetchone()
         return (row[0] or "") if row else ""
 
@@ -235,8 +236,8 @@ class PgClientsRepo:
     async def find(self, name: str, user_id: str) -> Optional[Client]:
         return await asyncio.to_thread(self._find_sync, name, user_id)
 
-    async def find_by_id(self, pg_id: int) -> Optional[Client]:
-        return await asyncio.to_thread(self._find_by_id_sync, pg_id)
+    async def find_by_id(self, pg_id: int, *, user_id: str) -> Optional[Client]:
+        return await asyncio.to_thread(self._find_by_id_sync, pg_id, user_id)
 
     async def list_all(self, user_id: str = "") -> List[Client]:
         return await asyncio.to_thread(self._list_all_sync, user_id)
@@ -263,6 +264,7 @@ class PgClientsRepo:
         self,
         pg_id: int,
         *,
+        user_id: str,
         contact: Optional[str] = None,
         request: Optional[str] = None,
         notes: Optional[str] = None,
@@ -273,11 +275,11 @@ class PgClientsRepo:
         name: Optional[str] = None,
     ) -> None:
         await asyncio.to_thread(
-            self._update_profile_sync, pg_id,
+            self._update_profile_sync, pg_id, user_id=user_id,
             contact=contact, request=request, notes=notes, birthday=birthday,
             photo_url=photo_url, object_photos=object_photos, type_code=type_code,
             name=name,
         )
 
-    async def get_object_photos(self, pg_id: int) -> str:
-        return await asyncio.to_thread(self._get_object_photos_sync, pg_id)
+    async def get_object_photos(self, pg_id: int, *, user_id: str) -> str:
+        return await asyncio.to_thread(self._get_object_photos_sync, pg_id, user_id)

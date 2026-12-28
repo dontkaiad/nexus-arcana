@@ -119,6 +119,7 @@ async def _update_notion(page_id: str, pending: dict) -> None:
     contact_str = _format_contacts(pending.get("contacts") or [])
     await _repo.update_profile(
         page_id,
+        user_id=pending.get("user_id") or "",
         contact=contact_str if contact_str and contact_str != "—" else None,
         request=pending.get("request") or None,
         notes=pending.get("notes") or None,
@@ -326,7 +327,7 @@ async def handle_add_client(message: Message, text: str, user_id: str = "") -> N
     if getattr(message, "photo", None):
         try:
             from arcana.handlers.client_photo import attach_photo_to_client
-            ok = await attach_photo_to_client(message, page_id, silent=True)
+            ok = await attach_photo_to_client(message, page_id, user_id=user_id, silent=True)
             if ok:
                 await message.answer(f"✨ Создана: <b>{name}</b>. Фото добавлено.", parse_mode="HTML")
         except Exception:

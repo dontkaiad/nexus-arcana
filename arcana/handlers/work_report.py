@@ -176,7 +176,7 @@ async def _finalize(message: Message, pending: dict) -> None:
             client_name = None
             if client_id:
                 from arcana.repos.clients_repo import ClientsRepo
-                client = await ClientsRepo().find_by_id(client_id)
+                client = await ClientsRepo().find_by_id(client_id, user_id=user_id)
                 client_name = client.name if client else None
             await _finance_repo.add(
                 date=today, amount=amount, category="🔮 Практика", type_="💰 Доход",

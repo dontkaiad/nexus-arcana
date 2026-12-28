@@ -1130,7 +1130,7 @@ async def upload_client_object_photo(
     """Append «URL | note» в поле object_photos клиента (PG text)."""
     user_id = (await get_user_id(tg_id)) or ""
     await require_own("client", client_id, user_id)
-    c = await _clients_repo.find_by_id(client_id)
+    c = await _clients_repo.find_by_id(client_id, user_id=user_id)
     if not c:
         raise HTTPException(status_code=404, detail="not found")
 
@@ -1148,7 +1148,7 @@ async def upload_client_object_photo(
     existing = c.object_photos or ""
     new_raw, items = _append(existing, url, note or "")
     try:
-        await _clients_repo.update_object_photos(client_id, new_raw)
+        await _clients_repo.update_object_photos(client_id, new_raw, user_id=user_id)
     except Exception as e:
         logger.warning("Failed to append object photo: %s", e)
     return {"ok": True, "url": url, "note": (note or "").strip(), "photos": items}
@@ -1167,7 +1167,7 @@ async def edit_client_object_photo_note(
 ) -> dict[str, Any]:
     user_id = (await get_user_id(tg_id)) or ""
     await require_own("client", client_id, user_id)
-    c = await _clients_repo.find_by_id(client_id)
+    c = await _clients_repo.find_by_id(client_id, user_id=user_id)
     if not c:
         raise HTTPException(status_code=404, detail="not found")
     from core.client_object_photos import edit_note as _edit
@@ -1176,7 +1176,7 @@ async def edit_client_object_photo_note(
         new_raw, items = _edit(existing, index, body.note or "")
     except IndexError:
         raise HTTPException(status_code=404, detail="object photo index out of range")
-    await _clients_repo.update_object_photos(client_id, new_raw)
+    await _clients_repo.update_object_photos(client_id, new_raw, user_id=user_id)
     return {"ok": True, "photos": items}
 
 
@@ -1188,7 +1188,7 @@ async def delete_client_object_photo(
 ) -> dict[str, Any]:
     user_id = (await get_user_id(tg_id)) or ""
     await require_own("client", client_id, user_id)
-    c = await _clients_repo.find_by_id(client_id)
+    c = await _clients_repo.find_by_id(client_id, user_id=user_id)
     if not c:
         raise HTTPException(status_code=404, detail="not found")
     from core.client_object_photos import delete as _delete
@@ -1197,7 +1197,7 @@ async def delete_client_object_photo(
         new_raw, items = _delete(existing, index)
     except IndexError:
         raise HTTPException(status_code=404, detail="object photo index out of range")
-    await _clients_repo.update_object_photos(client_id, new_raw)
+    await _clients_repo.update_object_photos(client_id, new_raw, user_id=user_id)
     return {"ok": True, "photos": items}
 
 
@@ -1611,6 +1611,7 @@ async def arcana_client_create(
         try:
             await _clients_repo.update_profile(
                 pg_id_str,
+                user_id=user_id,
                 notes=body.notes,
                 birthday=body.birthday or None,
             )
@@ -1635,7 +1636,7 @@ async def arcana_client_edit(
 ) -> dict[str, Any]:
     user_id = (await get_user_id(tg_id)) or ""
     await require_own("client", client_id, user_id)
-    c = await _clients_repo.find_by_id(client_id)
+    c = await _clients_repo.find_by_id(client_id, user_id=user_id)
     if not c:
         raise HTTPException(status_code=404, detail="not found")
     # self-client (🌟 Self) — тип менять нельзя
@@ -1666,6 +1667,7 @@ async def arcana_client_edit(
     try:
         await _clients_repo.update_profile(
             client_id,
+            user_id=user_id,
             notes=body.notes,
             request=body.request,
             contact=body.contact,
