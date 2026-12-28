@@ -890,6 +890,12 @@ async def parse_and_store(text: str, user_id: str, bot_label: str, owner_tg: Opt
         not word or word in _GENERIC_CAT_WORDS or _normalize_word(word) in _GENERIC_CAT_WORDS)
     state = {"key": ключ}
 
+    from core import cats_gate
+    if (cat or category == CATS_CATEGORY) and not person and cats_gate.writes_away(user_id):     # the cats are not here (ADR-0080)
+        ok, say = await _cat_fact_elsewhere(user_id, fact, cat, cat_block)
+        return {"kind": "cats", "ok": ok, "say": say, "fact": fact, "category": category,
+                "key": ключ, "memory_id": None, "was_updated": False, "debt_name": "", "link": связь}
+
     async def write():
         was_updated = False
         if person:
@@ -935,6 +941,24 @@ async def parse_and_store(text: str, user_id: str, bot_label: str, owner_tg: Opt
             "assumed": bool(route.get("assumed")),
             "debt_name": "", "link": связь, "person_id": person["id"] if person else None,
             "cat_id": cat["id"] if cat else None, "cat_unknown": cat_unknown}
+
+
+async def _cat_fact_elsewhere(user_id: str, fact: str, cat: Optional[dict], cat_block: Optional[str]) -> Tuple[bool, str]:
+    """A fact of the cats while they are not written here: to the cat app, or the word that it was not. → (written, answer)."""
+    from core import cats_gate
+    from core.people import guess_fact_type
+    try:
+        cats_gate.check_local_write()
+    except cats_gate.CatsMoved:
+        try:
+            await cats_gate.gateway().add_fact(user_id, text=fact, cat_id=cat["id"] if cat else None,
+                                               fact_type=guess_fact_type(fact), block=cat_block or "unsorted")
+        except cats_gate.CatsError as e:
+            return False, e.say
+        return True, f"🐈 Записал у котов: {escape(fact)}"
+    except cats_gate.CatsError as e:
+        return False, e.say
+    return False, ""
 
 
 async def _store_cat_health(text: str, user_id: str, owner_tg: int, raw: dict, today, fact: str, category: str, связь: str, ключ: str) -> Optional[dict]:
@@ -1002,6 +1026,9 @@ async def save_memory(
         return
     if r["kind"] == "cat_health":
         await message.answer(r["health"]["summary_html"])
+        return
+    if r["kind"] == "cats":
+        await message.answer(r["say"])
         return
     if r["kind"] == "obraz_unknown":
         await message.answer(_appearance.UNKNOWN_OUTCOME)
@@ -1366,12 +1393,22 @@ async def _search_memory(
     await message.answer(text, reply_markup=kb)
 
 
+def _cats_category_moved(hint: str, user_id: str) -> bool:
+    """«Forget коты» while the cats live in their app: the rows here are a stale copy, nothing is done to them."""
+    from core import cats_gate
+    return (hint or "").lower().strip() == "коты" and bool(cats_gate.moved_category(user_id))
+
+
 async def deactivate_memory(
     message: Message,
     hint: str,
     user_id: str,
 ) -> None:
     """Пометить запись памяти как неактуальную."""
+    if _cats_category_moved(hint, user_id):
+        from core.cats_gate import CatsMoved
+        await message.answer(CatsMoved.say)
+        return
     uid = message.from_user.id
     last = _last_memory_results.get(uid, [])
 
@@ -1401,6 +1438,11 @@ async def deactivate_memory(
             subject = tokens[0] if tokens else hint
             await message.answer(f"🧠 Не нашёл записей о <b>{subject}</b>")
             return
+
+    if any(str(m.id).startswith("-") for m in mems):                      # found in the cat app: nothing here to change
+        from core.cats_gate import CatsMoved
+        await message.answer(CatsMoved.say)
+        return
 
     try:
         await _mem_repo.set_active([m.id for m in mems], False)
@@ -1476,6 +1518,10 @@ async def delete_memory(
     cancel_cb: str = "mem_cancel",
 ) -> None:
     """Удалить (архивировать) запись памяти."""
+    if _cats_category_moved(hint, user_id):
+        from core.cats_gate import CatsMoved
+        await message.answer(CatsMoved.say)
+        return
     uid = message.from_user.id
     last = _last_memory_results.get(uid, [])
 
@@ -1505,6 +1551,11 @@ async def delete_memory(
             subject = tokens[0] if tokens else hint
             await message.answer(f"🧠 Не нашёл записей о <b>{subject}</b>")
             return
+
+    if any(str(m.id).startswith("-") for m in mems):
+        from core.cats_gate import CatsMoved
+        await message.answer(CatsMoved.say)
+        return
 
     if len(mems) == 1:
         await _mem_repo.archive(mems[0].id)
@@ -1724,6 +1775,10 @@ async def store_suggested(text: str, user_id: str, save, verb: str) -> Tuple[Opt
     person_id = route.get("person_id") or (me["id"] if me and route["to"] == "self" else None)
     cats_general = category == CATS_CATEGORY and not связь
     kind = "person" if route["to"] == "person" else "self" if route["to"] == "self" or cats_general else None
+    from core import cats_gate
+    if (route.get("cat_id") or cats_general) and not person_id and cats_gate.writes_away(user_id):
+        cat = {"id": route["cat_id"]} if route.get("cat_id") else None
+        return (await _cat_fact_elsewhere(user_id, fact, cat, None))[1], None
     st = await _write.store(user_id, fact, write, kind=kind, person_id=person_id, cat_id=route.get("cat_id"),
                             related_to=связь, category=category, key=ключ,
                             proposed=getattr(parsed, "section", None) or "")
@@ -1785,7 +1840,7 @@ async def expand_all_facts(call) -> None:
         await call.message.answer("⏱ Этот список уже устарел — спроси ещё раз.")
         return
     ids = [i for g in st.get("groups", []) for i in g.get("ids", [])]
-    loaded = await asyncio.to_thread(_memory_search._load, ids)
+    loaded = await _memory_search.load_shown(ids)
     mems = [loaded[i] for i in ids if i in loaded]
     if not mems:
         await call.message.answer("🧠 Этих записей уже нет.")

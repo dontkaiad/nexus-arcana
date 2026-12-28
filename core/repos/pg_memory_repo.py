@@ -361,7 +361,11 @@ def _not_rejected_person():
 
 def _not_rejected_cat(user_id: str):
     """Факты кота, чья карточка убрана (status=rejected), не показываем в чтении — как факты отклонённого человека."""
-    return func.coalesce(memories.c.cat_id, 0).not_in(cats_gate.hidden_ids(user_id))
+    shown = func.coalesce(memories.c.cat_id, 0).not_in(cats_gate.hidden_ids(user_id))
+    moved = cats_gate.moved_category(user_id)
+    if not moved:
+        return shown
+    return and_(shown, or_(memories.c.person_id.is_not(None), func.coalesce(memories.c.category, "") != moved))
 
 
 def _base_active_q(user_id: str, confirmed_only: bool = True):
@@ -375,6 +379,8 @@ def _base_active_q(user_id: str, confirmed_only: bool = True):
     )
     if confirmed_only:
         q = q.where(memories.c.review_status == "confirmed").where(_not_rejected_person()).where(_not_rejected_cat(user_id))
+    elif cats_gate.elsewhere(user_id):           # «delete» must not reach a stale row of a cat that lives in the app
+        q = q.where(_not_rejected_cat(user_id))
     return q
 
 
@@ -441,6 +447,8 @@ def _find_by_category_sync(
     )
     if confirmed_only:
         q = q.where(memories.c.review_status == "confirmed").where(_not_rejected_person()).where(_not_rejected_cat(user_id))
+    elif cats_gate.elsewhere(user_id):
+        q = q.where(_not_rejected_cat(user_id))
     if category:
         q = q.where(memories.c.category == category)
     if scope and scope != "global":

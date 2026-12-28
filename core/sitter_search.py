@@ -150,6 +150,7 @@ def _facts_sql(n_extra: int, cards: str):
       AND (m.cat_id IS NOT NULL OR m.category = :cat)
       AND m.is_current = true AND m.is_archived = false AND m.review_status = 'confirmed' AND m.fact_text <> ''
       AND (c.id IS NULL OR c.status <> 'rejected')
+      AND NOT CAST(:away AS boolean)                       -- the cats live in their app: the rows here are stale
       AND m.person_id IS NULL AND %s
 """ % (", ".join(ranks), cards, cat_blocks.sitter_sql("m")))
 
@@ -167,7 +168,8 @@ def _candidates(user_id: str, tsq: str, qvec: Optional[List[float]], extra: Opti
     out: List[Dict[str, Any]] = []
     with get_engine().connect() as c:
         extra = extra or []
-        params = {"tsq": tsq, "q": _vec_literal(qvec) if qvec else None, "u": user_id, "cat": CATS_CATEGORY}
+        params = {"tsq": tsq, "q": _vec_literal(qvec) if qvec else None, "u": user_id, "cat": CATS_CATEGORY,
+                  "away": cats_gate.elsewhere(user_id)}
         params.update({"x%d" % i: w for i, w in enumerate(extra)})
         cards = cats_gate.cards_sql("c", user_id, params, conn=c)
         for r in c.execute(_facts_sql(len(extra), cards), params):

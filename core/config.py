@@ -17,6 +17,13 @@ def _require(key: str) -> str:
     return val
 
 
+def _cats_backend(value: str) -> str:
+    chosen = (value or "").strip() or "local"
+    if chosen not in ("local", "frozen", "api"):       # a typo must not mean «local» in the middle of the switch
+        raise RuntimeError("CATS_BACKEND must be local, frozen or api")
+    return chosen
+
+
 def _optional(key: str, default: str = "") -> str:
     return os.getenv(key, default)
 
@@ -205,6 +212,12 @@ class AppConfig:
     mcp_notes_token: str = ""
     mcp_notes_owner_tg_id: int = 0
     # Чтение гардероба ателье из MCP (ADR-0055): ОТДЕЛЬНЫЙ токен (гардероб и Память — разные права), только
+    # Where the cats live (ADR-0080): local (the tables here) | frozen (the switch: writes refused) | api (the cat app).
+    cats_backend: str = "local"
+    cats_api_url: str = ""
+    cats_module_read_token: str = ""
+    cats_module_write_token: str = ""
+    cats_api_owner_user_id: str = ""    # the one owner the module tokens act for
     # The standalone Atelier calling Nexus (POST /api/modules/atelier/…, #415). Off until both are set; the token equals no
     # other service token and is the Atelier's NEXUS_TOKEN.
     nexus_atelier_token: str = ""
@@ -236,6 +249,11 @@ def load_config() -> AppConfig:
         log_thread_nexus = _optional("TG_LOG_THREAD_NEXUS"),
         log_thread_arcana = _optional("TG_LOG_THREAD_ARCANA"),
         log_thread_booking = _optional("TG_LOG_THREAD_BOOKING"),
+        cats_backend         = _cats_backend(_optional("CATS_BACKEND")),
+        cats_api_url         = _optional("CATS_API_URL").strip(),
+        cats_module_read_token  = _optional("CATS_MODULE_READ_TOKEN").strip(),
+        cats_module_write_token = _optional("CATS_MODULE_WRITE_TOKEN").strip(),
+        cats_api_owner_user_id  = _optional("CATS_MODULE_OWNER_USER_ID").strip(),
         atelier_api_url      = _optional("ATELIER_API_URL").strip(),
         atelier_public_url   = _optional("ATELIER_PUBLIC_URL").strip(),
         atelier_module_read_token = _optional("ATELIER_MODULE_READ_TOKEN").strip(),

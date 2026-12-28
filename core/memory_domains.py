@@ -14,7 +14,7 @@ import sqlite3
 import time
 from typing import Any, Dict, List, Optional, Tuple
 
-from core import atelier
+from core import atelier, cats_gate
 from core.atelier import appearance
 from core.data_paths import data_db_path
 
@@ -33,14 +33,15 @@ def is_open(scope) -> bool:
 
 async def summary(user_id: str, scope) -> Tuple[List[Dict[str, Any]], List[str]]:
     """→ (domains for bootstrap, skipped codes)."""
+    domains, skipped = await _cats_summary(user_id, scope)
     if not is_open(scope):
-        return [], []
+        return domains, skipped
     try:
         data = await asyncio.to_thread(atelier.gateway().summary, user_id)
-        return [{"code": ATELIER, "name": "Ателье", "lines": [str(x)[:300] for x in data["lines"]][:20]}], []
+        return [{"code": ATELIER, "name": "Ателье", "lines": [str(x)[:300] for x in data["lines"]][:20]}, *domains], skipped
     except Exception as e:  # noqa: BLE001 — a silent domain never breaks the answer
         logger.warning("atelier summary skipped: %s", type(e).__name__)
-        return [], [ATELIER]
+        return domains, [ATELIER, *skipped]
 
 
 def wanted(query: Optional[str], about: Optional[str], topic: Optional[str]) -> bool:
@@ -55,7 +56,9 @@ def wanted(query: Optional[str], about: Optional[str], topic: Optional[str]) -> 
 
 async def facts(user_id: str, scope, *, query: Optional[str], about: Optional[str],
                 topic: Optional[str]) -> Tuple[List[Dict[str, Any]], List[str]]:
-    """The facts of the Atelier's profile, in the shape of memory facts. → (facts, skipped codes)."""
+    """The facts of the domain apps a search asks for, in the shape of memory facts. → (facts, skipped codes)."""
+    if _cats_asked(user_id, query, about, topic):
+        return await cat_facts(user_id, scope, cat_id=_named_cat(user_id, about, query))
     if not is_open(scope) or not wanted(query, about, topic):
         return [], []
     try:
@@ -170,3 +173,90 @@ async def undo(user_id: str, undo_id: int, token=None) -> Dict[str, Any]:
             con.execute("UPDATE added SET undone = 1 WHERE user_id = ? AND id = ?", (user_id, undo_id - ID_BASE))
         outcome = "undone"
     return {"outcome": outcome, "memory_id": undo_id}
+
+
+# ── cats (ADR-0080): a domain only once CATS_BACKEND=api ─────────────────────
+CATS = "cats"
+CATS_CATEGORY = "🐾 Коты"
+CATS_ID_BASE = 2 * 10 ** 12          # an id of a write of the cat app inside the undo ids of memory
+
+
+def cats_open(scope) -> bool:
+    return cats_gate.backend() == "api" and scope.category_open(CATS_CATEGORY)
+
+
+async def _cats_summary(user_id: str, scope) -> Tuple[List[Dict[str, Any]], List[str]]:
+    if not cats_open(scope):
+        return [], []
+    try:
+        data = await asyncio.to_thread(cats_gate.gateway().summary, user_id)
+    except Exception as e:  # noqa: BLE001 — a silent domain never breaks the answer
+        logger.warning("cats summary skipped: %s", type(e).__name__)
+        return [], [CATS]
+    lines = ["кот " + c["name"] for c in data["cats"]]
+    lines += ["%s: %s %s%s" % (d["cat"], d["title"], d["on"], " (просрочено)" if d["overdue"] else "") for d in data["due"]]
+    return [{"code": CATS, "name": "Коты", "lines": [x[:300] for x in lines][:20]}], []
+
+
+def _named_cat(user_id: str, about: Optional[str], query: Optional[str]) -> Optional[int]:
+    try:
+        for words in (about, query):
+            found = cats_gate.gateway().resolve_cat(user_id, (words or "").split()) if words else []
+            if len(found) == 1:
+                return int(found[0]["id"])
+    except Exception as e:  # noqa: BLE001
+        logger.warning("cat of a search not resolved: %s", type(e).__name__)
+    return None
+
+
+def _cats_asked(user_id: str, query: Optional[str], about: Optional[str], topic: Optional[str]) -> bool:
+    if cats_gate.backend() != "api":
+        return False
+    words = " ".join(x for x in (query, about, topic) if x).lower()
+    return "кот" in words or "кош" in words or (topic or "").startswith("cat") or _named_cat(user_id, about, query) is not None
+
+
+async def cat_facts(user_id: str, scope, *, cat_id: Optional[int] = None) -> Tuple[List[Dict[str, Any]], List[str]]:
+    """The confirmed facts of one cat, or of all. A narrowed token that has no cats does not reach the app."""
+    if scope is not None and hasattr(scope, "category_open") and not scope.category_open(CATS_CATEGORY):
+        return [], []
+    try:
+        found = await asyncio.to_thread(cats_gate.gateway().facts, user_id, cat_id)
+        names = {c["id"]: c["name"] for c in await asyncio.to_thread(cats_gate.gateway().list_cats, user_id)}
+    except Exception as e:  # noqa: BLE001
+        logger.warning("cats search skipped: %s", type(e).__name__)
+        return [], [CATS]
+    return [{"id": f["id"], "cat_id": f.get("cat_id"), "text": f["text"], "category": CATS_CATEGORY, "date": str(f.get("created_at") or "")[:10],
+             "type": f.get("type"), "cat": names.get(f.get("cat_id"), "")}
+            for f in found if f.get("review_status") == "confirmed"], []
+
+
+_CATS_DB = "memory_cat_writes.db"
+
+
+def _cats_db():
+    con = sqlite3.connect(data_db_path(_CATS_DB))
+    con.execute("CREATE TABLE IF NOT EXISTS added (user_id TEXT NOT NULL, write_id INTEGER NOT NULL, ts REAL NOT NULL, "
+                "PRIMARY KEY (user_id, write_id))")
+    return con
+
+
+def keep_cat_write(user_id: str, write_id: int) -> None:
+    with _cats_db() as con:
+        con.execute("DELETE FROM added WHERE ts < ?", (time.time() - 2 * UNDO_DAYS * 86400,))
+        con.execute("INSERT OR REPLACE INTO added VALUES (?, ?, ?)", (user_id, write_id, time.time()))
+
+
+def issued_cat_writes(user_id: str) -> set:
+    with _cats_db() as con:
+        return {r[0] for r in con.execute("SELECT write_id FROM added WHERE user_id = ?", (user_id,))}
+
+
+async def undo_cat(user_id: str, undo_id: int, scope=None) -> Dict[str, Any]:
+    """Raises when the cat app cannot answer."""
+    # a token takes back only what an assistant wrote through memory; the owner's own button takes back any line of the feed
+    if scope is not None and (not scope.category_open(CATS_CATEGORY)
+                              or undo_id - CATS_ID_BASE not in await asyncio.to_thread(issued_cat_writes, user_id)):
+        return {"outcome": "not_found", "memory_id": undo_id}
+    status = await asyncio.to_thread(cats_gate.gateway().undo_write, user_id, undo_id - CATS_ID_BASE)
+    return {"outcome": "changed_since" if status == "changed" else status, "memory_id": undo_id}

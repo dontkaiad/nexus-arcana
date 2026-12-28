@@ -21,12 +21,15 @@
  "core/cats.py": {
   "is_current": 2
  },
+ "core/cats_gate/api.py": {
+  "cat_id": 10
+ },
  "core/classifier.py": {
   "category": 58,
   "scope": 2
  },
  "core/data_export.py": {
-  "cat_id": 2,
+  "cat_id": 3,
   "category": 5,
   "is_archived": 3,
   "is_current": 3,
@@ -45,8 +48,8 @@
  },
  "core/mcp_memory.py": {
   "cat_block": 3,
-  "cat_id": 2,
-  "category": 10,
+  "cat_id": 3,
+  "category": 11,
   "person_id": 8,
   "review_status": 1,
   "scope": 2,
@@ -54,8 +57,8 @@
  },
  "core/memory.py": {
   "cat_block": 4,
-  "cat_id": 16,
-  "category": 92,
+  "cat_id": 20,
+  "category": 93,
   "is_archived": 1,
   "is_current": 8,
   "person_id": 22,
@@ -90,7 +93,10 @@
   "review_status": 2
  },
  "core/memory_domains.py": {
-  "category": 1
+  "cat_id": 4,
+  "category": 2,
+  "review_status": 1,
+  "scope": 1
  },
  "core/memory_import.py": {
   "cat_block": 1,
@@ -147,11 +153,11 @@
   "scope": 1
  },
  "core/memory_search.py": {
-  "cat_id": 5,
-  "category": 2,
+  "cat_id": 11,
+  "category": 4,
   "is_archived": 1,
   "is_current": 1,
-  "person_id": 8,
+  "person_id": 11,
   "review_status": 4,
   "scope": 5
  },
@@ -334,10 +340,10 @@
  "core/repos/pg_memory_repo.py": {
   "cat_block": 3,
   "cat_id": 5,
-  "category": 7,
+  "category": 8,
   "is_archived": 8,
   "is_current": 10,
-  "person_id": 8,
+  "person_id": 9,
   "review_status": 6,
   "scope": 10,
   "source_message_date": 3,
@@ -444,6 +450,7 @@
   "is_current": 1
  },
  "miniapp/backend/routes/mcp_memory.py": {
+  "cat_id": 1,
   "scope": 2
  },
  "miniapp/backend/routes/mcp_memory_write.py": {

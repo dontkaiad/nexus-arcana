@@ -203,6 +203,9 @@ async def delete_med(owner_tg: int, med_id: int) -> bool:
 
 async def finish_expired(owner_tg: int) -> int:
     """Закрыть курсы, которые закончились (конец раньше сегодняшнего дня), и их ежедневные задачи. Идемпотентно; вызывается при чтении."""
+    from core import cats_gate
+    if cats_gate.backend() != "local":        # the health records here are frozen or gone (ADR-0080)
+        return 0
     user_id = await _owner(owner_tg)
     today, _ = await _today_tz(owner_tg)
     rows = await asyncio.to_thread(repo.expire_courses, user_id, today)

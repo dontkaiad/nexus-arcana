@@ -53,3 +53,6 @@ class LocalCats:
 
     async def store_health(self, owner_tg: int, user_id: str, cat: Dict[str, Any], item: Any, today: date) -> Any:
         return await cat_health_chat.store(owner_tg, user_id, cat, item, today)
+
+    def export(self, user_id: str) -> None:
+        return None                      # the cats are in the tables of this database: the export has them already
