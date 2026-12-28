@@ -8,6 +8,7 @@ from typing import Optional, List
 
 from sqlalchemy import func, or_, select, text
 
+from arcana.repos import pg_practice_journal as journal
 from core.owner import require_owner
 from arcana.repos.works_repo import Work
 from arcana.repos.works_tables import (
@@ -24,6 +25,13 @@ logger = logging.getLogger("arcana.pg_works")
 # Единый источник: любой новый терминальный код (напр. "cancelled") добавляется
 # сюда и автоматически исключается всеми open-запросами.
 _TERMINAL_STATUS = ("done", "archived")
+
+# what makes two works one and the same, for «a repeat makes no copy»
+_SAME_WORK = ("title", "deadline", "category", "client_id", "day_of_week_id", "repeat_time", "notes",
+              "priority_id", "status_id", "duration_min")
+# «no repeat» is written as the `none` code by one insert and as NULL by the other (personal practice)
+_SAME_REPEAT = ("AND COALESCE(o.repeat_id, (SELECT id FROM work_repeat WHERE code = 'none')) IS NOT DISTINCT FROM "
+                "COALESCE(n.repeat_id, (SELECT id FROM work_repeat WHERE code = 'none'))")
 
 _PRIORITY_TO_CODE = {
     "срочно":      "urgent",
@@ -249,6 +257,35 @@ class PgWorksRepo:
             row = conn.execute(stmt).fetchone()
         return _row_to_work(row) if row else None
 
+    def _record_sync(self, user_id: str, personal: bool, fields: dict) -> Optional[tuple]:
+        """(work id, journal id); journal id 0: the same open work was there already."""
+        owner = require_owner(user_id)
+        insert = self._create_personal_in if personal else self._create_in
+        with get_engine().begin() as conn:
+            journal.lock(conn, owner, "works")
+            reminder = fields.pop("reminder", None)
+            new_id = insert(conn, user_id=owner, **fields)
+            if new_id is None:
+                return None
+            columns = _SAME_WORK
+            if reminder is not None:                    # a reminder she named makes it another work
+                conn.execute(works.update().where(works.c.id == int(new_id), works.c.user_id == owner)
+                             .values(reminder=reminder))
+                columns += ("reminder",)
+            same = journal.twin(conn, "works", int(new_id), columns, extra=_SAME_REPEAT)
+            if same is not None:
+                conn.execute(works.delete().where(works.c.id == int(new_id), works.c.user_id == owner))
+                return str(same), 0
+            return new_id, journal.added(conn, owner, "work_add", "works", int(new_id))
+
+    async def record(self, *, user_id: str, personal: bool = False, **fields) -> Optional[tuple]:
+        return await asyncio.to_thread(self._record_sync, user_id, personal, fields)
+
+    def archive_in(self, conn, work_id: int, user_id: str) -> None:
+        archived = _resolve(conn, work_status, "archived")
+        vals = _release_auto_slot(conn, work_id, {"status_id": archived, "updated_at": func.now()})
+        conn.execute(works.update().where(works.c.id == work_id, works.c.user_id == user_id).values(**vals))
+
     def _create_sync(
         self,
         title: str,
@@ -264,41 +301,60 @@ class PgWorksRepo:
         tz_offset: Optional[int] = None,
         duration_min: Optional[int] = None,
     ) -> Optional[str]:
+        with get_engine().begin() as conn:
+            return self._create_in(conn, title, priority, deadline, category, client_id, user_id, repeat,
+                                   repeat_time, day_of_week, notes, tz_offset, duration_min)
+
+    def _create_in(
+        self,
+        conn,
+        title: str,
+        priority: str = "Можно потом",
+        deadline: Optional[datetime] = None,
+        category: Optional[str] = None,
+        client_id: Optional[str] = None,
+        user_id: str = "",
+        repeat: str = "Нет",
+        repeat_time: Optional[str] = None,
+        day_of_week: Optional[str] = None,
+        notes: Optional[str] = None,
+        tz_offset: Optional[int] = None,
+        duration_min: Optional[int] = None,
+    ) -> Optional[str]:
         pcode = _code_for(_PRIORITY_TO_CODE, priority) or "later"
         slot = _slot_fields(category, deadline, tz_offset) if tz_offset is not None else None
         rcode = _code_for(_REPEAT_TO_CODE, repeat)
         dcode = _code_for(_DOW_TO_CODE, day_of_week)
-        with get_engine().begin() as conn:
-            open_id  = _resolve(conn, work_status,   "open")
-            prio_id  = _resolve(conn, work_priority, pcode)
-            rep_id   = _resolve(conn, work_repeat,   rcode) if rcode else None
-            dow_id   = _resolve(conn, work_day_of_week, dcode) if dcode else None
-            cid_int  = int(client_id) if client_id and client_id.isdigit() else None
-            # Слот Зари пишет duration_source='auto'; длительность, заданная пользователем, — 'user'
-            # (она же перекрывает авто-60 в busy-калькуляторе, #241).
-            extra = (
-                {"scheduled_at": slot[0], "duration_min": slot[1], "duration_source": "auto"} if slot else {}
-            )
-            if duration_min and duration_min > 0:
-                extra["duration_min"] = int(duration_min)
-                extra["duration_source"] = "user"
-            row = conn.execute(
-                works.insert().values(
-                    title=title,
-                    deadline=deadline,
-                    category=category or None,
-                    notes=notes or None,
-                    priority_id=prio_id,
-                    status_id=open_id,
-                    client_id=cid_int,
-                    repeat_id=rep_id,
-                    day_of_week_id=dow_id,
-                    repeat_time=repeat_time or None,
-                    user_id=user_id or None,
-                    tz_offset=_origin_tz(deadline, fallback=tz_offset) if deadline else None,
-                    **extra,
-                ).returning(works.c.id)
-            ).fetchone()
+        open_id  = _resolve(conn, work_status,   "open")
+        prio_id  = _resolve(conn, work_priority, pcode)
+        rep_id   = _resolve(conn, work_repeat,   rcode) if rcode else None
+        dow_id   = _resolve(conn, work_day_of_week, dcode) if dcode else None
+        cid_int  = int(client_id) if client_id and client_id.isdigit() else None
+        # Слот Зари пишет duration_source='auto'; длительность, заданная пользователем, — 'user'
+        # (она же перекрывает авто-60 в busy-калькуляторе, #241).
+        extra = (
+            {"scheduled_at": slot[0], "duration_min": slot[1], "duration_source": "auto"} if slot else {}
+        )
+        if duration_min and duration_min > 0:
+            extra["duration_min"] = int(duration_min)
+            extra["duration_source"] = "user"
+        row = conn.execute(
+            works.insert().values(
+                title=title,
+                deadline=deadline,
+                category=category or None,
+                notes=notes or None,
+                priority_id=prio_id,
+                status_id=open_id,
+                client_id=cid_int,
+                repeat_id=rep_id,
+                day_of_week_id=dow_id,
+                repeat_time=repeat_time or None,
+                user_id=user_id or None,
+                tz_offset=_origin_tz(deadline, fallback=tz_offset) if deadline else None,
+                **extra,
+            ).returning(works.c.id)
+        ).fetchone()
         return str(row[0]) if row else None
 
     def _create_personal_sync(
@@ -316,22 +372,26 @@ class PgWorksRepo:
         Пустой user_id не пишем: работа без владельца видна всем в busy-калькуляторе Зари."""
         if not user_id:
             return None
+        with get_engine().begin() as conn:
+            return self._create_personal_in(conn, title, priority, deadline, category, user_id, tz_offset)
+
+    def _create_personal_in(self, conn, title: str, priority: str, deadline: Optional[datetime], category: str,
+                            user_id: str, tz_offset: int) -> Optional[str]:
         pcode = _code_for(_PRIORITY_TO_CODE, priority) or "later"
         slot = _slot_fields(category, deadline, tz_offset)
-        with get_engine().begin() as conn:
-            values = {
-                "title": title,
-                "deadline": deadline,
-                "category": category,
-                "priority_id": _resolve(conn, work_priority, pcode),
-                "status_id": _resolve(conn, work_status, "open"),
-                "user_id": user_id,
-                "tz_offset": _origin_tz(deadline, fallback=tz_offset) if deadline else None,
-            }
-            if slot:
-                values["scheduled_at"], values["duration_min"] = slot
-                values["duration_source"] = "auto"      # слот Зари, не длительность дела
-            row = conn.execute(works.insert().values(**values).returning(works.c.id)).fetchone()
+        values = {
+            "title": title,
+            "deadline": deadline,
+            "category": category,
+            "priority_id": _resolve(conn, work_priority, pcode),
+            "status_id": _resolve(conn, work_status, "open"),
+            "user_id": user_id,
+            "tz_offset": _origin_tz(deadline, fallback=tz_offset) if deadline else None,
+        }
+        if slot:
+            values["scheduled_at"], values["duration_min"] = slot
+            values["duration_source"] = "auto"      # слот Зари, не длительность дела
+        row = conn.execute(works.insert().values(**values).returning(works.c.id)).fetchone()
         return str(row[0]) if row else None
 
     def _set_repeat_fields_sync(

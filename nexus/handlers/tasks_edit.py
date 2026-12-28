@@ -7,7 +7,7 @@ import re as _re
 import asyncio
 from aiogram.types import Message
 from core.categories import label as category_label
-from core import deeds
+from core import advice, deeds, faces
 from core.claude_client import ask_claude
 from core.date_extract import to_local_wall as _to_local_wall
 from core.duration import format_duration, parse_duration_minutes
@@ -314,6 +314,9 @@ async def _apply_edit(
         await message.answer("Не поменял. Напиши ещё раз.")
 
 
+FREE_DAY = "🌟 На сегодня задач нет — свободный день!\nОтдыхай или разбери что-нибудь из бэклога."
+
+
 async def _build_today_digest(uid: int, user_id: str = "", greeting: str = "") -> str:
     """Build the daily digest text (HTML). Used by /today."""
     tz_offset = await _tasks._get_user_tz(uid)
@@ -383,17 +386,6 @@ async def _build_today_digest(uid: int, user_id: str = "", greeting: str = "") -
     ))
 
     total = len(overdue) + len(today_tasks)
-    all_today = overdue + today_tasks
-    n_urgent = sum(1 for it in all_today if it["priority"] == "Срочно")
-    n_overdue = len(overdue)
-
-    hour = datetime.now(user_tz).hour
-    if hour < 12:
-        time_of_day = "утро"
-    elif hour < 18:
-        time_of_day = "день"
-    else:
-        time_of_day = "вечер"
 
     # Стрик
     streak_line = "🔥 Стрик: 0 — начни сегодня!"
@@ -469,7 +461,7 @@ async def _build_today_digest(uid: int, user_id: str = "", greeting: str = "") -
     lines: list[str] = [header + "\n"]
 
     if total == 0:
-        lines.append("🌟 На сегодня задач нет — свободный день!\nОтдыхай или разбери что-нибудь из бэклога.")
+        lines.append(FREE_DAY)
     else:
         if overdue:
             lines.append(f"<b>🔥 ПРОСРОЧЕНО</b>")
@@ -495,27 +487,9 @@ async def _build_today_digest(uid: int, user_id: str = "", greeting: str = "") -
     if budget_line:
         lines.append(budget_line)
 
-    # СДВГ-совет
-    try:
-        _first_item = next(iter(overdue + today_tasks), None)
-        _first_title = f"«{_first_item['title']}»" if _first_item else "—"
-        prompt = (
-            f"Ты — Nexus, СДВГ-ассистент Кай (она). Обращайся на «ты» в женском роде. "
-            f"Сейчас {time_of_day}. Задач сегодня: {total} (срочных: {n_urgent}, просроченных: {n_overdue}). "
-            f"Первая по списку: {_first_title}.\n"
-            f"Дай ОДНО короткое мотивирующее предложение — помочь Кай НАЧАТЬ. "
-            f"Не пересказывай список дел, не группируй их по категориям, не используй заголовки. "
-            f"ЗАПРЕЩЕНО: markdown (никаких **bold**, ##, -, *, списков), эмодзи в начале, "
-            f"перечисление задач, советы поставить таймер/будильник/напоминание (Nexus и есть напоминалка). "
-            f"Формат ответа: ровно одно предложение plain text, до 15 слов, заверши мысль целиком."
-        )
-        advice = await ask_claude(prompt, max_tokens=200, role="short_text", temperature=0.7)
-        if advice:
-            clean = advice.strip().replace("**", "").replace("__", "")
-            clean = clean.split("\n", 1)[0].strip()
-            lines.append(f"\n💡 {clean}")
-    except Exception as e:
-        logger.warning("_build_today_digest ADHD tip error: %s", e)
+    if total:
+        lines.append("\n💡 " + advice.for_day(hour=datetime.now(user_tz).hour, overdue=len(overdue), count=total,
+                                              first=(overdue + today_tasks)[0]["title"]))
 
     return "\n".join(lines)
 
@@ -533,6 +507,8 @@ async def handle_tasks_today(message: Message, user_id: str = "") -> None:
             await message.answer(plain)
         except Exception:
             await message.answer("Не собрал сводку. Открой /tasks.")
+            return
+    await faces.show(message.bot, message.chat.id, "nexus", "free" if FREE_DAY in text else "tip")
 
 
 # ── /stats — статистика задач ─────────────────────────────────────────────────

@@ -44,6 +44,11 @@ class AtelierGateway:
         """Owned, wanted and archived things: {id, name, brand, type, color, material, areas, state, availability}."""
         raise NotImplementedError
 
+    def owned(self, user_id: str) -> Dict[str, Any]:
+        """What she has, for the Inventory: {available, generated_at, url, items: [{id, name, brand, type, availability}]}.
+        A silent module: the last list with `available: False`; `generated_at: None` if nothing was ever read."""
+        raise NotImplementedError
+
     def similar(self, user_id: str, item: Dict[str, Any]) -> List[Dict[str, Any]]:
         """Things that look like `item` ({name, type, color}): {id, name, state}."""
         raise NotImplementedError

@@ -16,12 +16,12 @@ from typing import Any, Optional
 from fastapi import APIRouter, Depends, Header, HTTPException
 from pydantic import BaseModel, Field
 
+from core.arcana_gate import works as works_gate
 from core import arcana_gate
 from core import memory_secrets
 from core.atelier import appearance
 from core import categories
 from core import deeds
-from core.deeds import works as work_actions
 from core.date_extract import to_local_wall
 from core.props import _title, _select, _status, _number, _date, _relation
 from core.repos.finance_repo import FinanceRepo
@@ -1068,7 +1068,8 @@ async def session_verify(
         raise HTTPException(status_code=404, detail="session not found")
 
     outcome_code = _SESSION_STATUS_TO_OUTCOME.get(body.status, "unverified")
-    ok = await _sessions_pg_repo.set_outcome(session_id, outcome_code, user_id)
+    from core.arcana_gate import sessions as sessions_gate
+    ok, _ = await sessions_gate.verdict(user_id, session_id, outcome_code)
     if not ok:
         raise HTTPException(status_code=500, detail="failed to update Сбылось")
 
@@ -1213,7 +1214,7 @@ async def arcana_work_done(
     await require_own("work", work_id, user_id)
     _, tz_offset = await today_user_tz(tg_id)
     try:
-        res = await work_actions.done(work_id, user_id=user_id, tg_id=tg_id, tz_offset=int(tz_offset))
+        res, _ = await works_gate.done(user_id, work_id, tg_id=tg_id, tz_offset=int(tz_offset))
     except Exception as e:
         logger.warning("work done failed for %s: %s", work_id, type(e).__name__)
         raise HTTPException(status_code=500, detail="failed to update status")
@@ -1271,8 +1272,8 @@ async def arcana_work_postpone(
         shift_days = body.days if body.days is not None else 1
         new_date = base + timedelta(days=shift_days)
 
-    ok = await _works_pg_repo.set_deadline(work_id, new_date, tz_offset=int(tz_offset))
-    if not ok:
+    outcome, _ = await works_gate.move(user_id, work_id, day=new_date, tz_offset=int(tz_offset))
+    if outcome in ("failed", "not_found"):
         raise HTTPException(status_code=500, detail="failed to update deadline")
     if not w.reminder_dt:
         # Напоминания нет → пинг в новый дедлайн (#69). Живой job есть только в процессе
@@ -1461,7 +1462,14 @@ async def arcana_work_create(
         except ValueError:
             raise HTTPException(status_code=400, detail="invalid date")
 
-    work_id = await _works_pg_repo.create(
+    named = None
+    if body.reminder_date or body.reminder_time:
+        day = body.reminder_date or (deadline_dt.strftime("%Y-%m-%d") if deadline_dt else None)
+        if day:
+            from core.date_extract import wall_to_aware
+            named = wall_to_aware(f"{day}T{body.reminder_time or '09:00'}", int(tz_offset))
+    added = await works_gate.add(
+        reminder=named,
         title=body.title.strip(),
         priority=_WORK_PRIO_LABEL.get(body.prio, "Можно потом"),
         deadline=deadline_dt,
@@ -1471,8 +1479,11 @@ async def arcana_work_create(
         tz_offset=int(tz_offset),
         duration_min=body.duration_min,
     )
-    if not work_id:
+    work_id = added.work_id
+    if not added.ok:
         raise HTTPException(status_code=500, detail="failed to create work")
+    if not added.write_id:                      # the same work is there: nothing of it is touched
+        return {"ok": True, "id": work_id}
 
     # Напоминание: пользовательское, иначе (если есть дедлайн) — дефолт бота.
     reminder_iso: Optional[str] = None
@@ -1569,7 +1580,8 @@ async def ritual_result(
     ritual = await _rituals_pg_repo.find_by_id(ritual_id, user_id)
     if not ritual:
         raise HTTPException(status_code=404, detail="not found")
-    ok = await _rituals_pg_repo.set_result(ritual_id, body.status, user_id)
+    from core.arcana_gate import rituals as rituals_gate
+    ok, _ = await rituals_gate.verdict(user_id, ritual_id, body.status)
     if not ok:
         raise HTTPException(status_code=500, detail="failed to update Результат")
     return {"ok": True, "status": body.status}
@@ -1596,21 +1608,17 @@ async def arcana_client_create(
 ) -> dict[str, Any]:
     user_id = (await get_user_id(tg_id)) or ""
     ctype = body.type if body.type in _CLIENT_TYPES_ALLOWED_CREATE else None
-    pg_id_str = await _clients_repo.add(
-        name=body.name,
-        contact=body.contact,
-        request=body.request,
-        user_id=user_id,
-        client_type=ctype,
-    )
+    from core.arcana_gate import clients as clients_gate
+    _, pg_id_str, _ = await clients_gate.create(
+        user_id, name=body.name, contact=body.contact, request=body.request, client_type=ctype)
     if not pg_id_str:
         raise HTTPException(status_code=500, detail="failed to create client")
     if body.notes or body.birthday:
         saved = False
         try:
-            saved = await _clients_repo.update_profile(
+            saved, _ = await clients_gate.change(
+                user_id,
                 pg_id_str,
-                user_id=user_id,
                 notes=body.notes,
                 birthday=body.birthday or None,
             )
@@ -1666,9 +1674,10 @@ async def arcana_client_edit(
         if await asyncio.to_thread(pg_client_links.set_linked_birthday, user_id, client_id, birthday_own):
             birthday_own = None
     try:
-        saved = await _clients_repo.update_profile(
+        from core.arcana_gate import clients as clients_gate
+        saved, _ = await clients_gate.change(
+            user_id,
             client_id,
-            user_id=user_id,
             notes=body.notes,
             request=body.request,
             contact=body.contact,
@@ -1735,13 +1744,23 @@ async def list_create(
     return await idempotent(tg_id, idempotency_key, lambda: _list_create(body, tg_id))
 
 
+def _refused():
+    raise HTTPException(status_code=500, detail="failed to create list item")
+
+
 async def _list_create(body: "ListCreateBody", tg_id: int) -> dict[str, Any]:
+    from core.arcana_gate import supplies as supplies_gate
     if body.type not in _LIST_TYPES:
         raise HTTPException(status_code=400, detail=f"type must be one of {sorted(_LIST_TYPES)}")
     user_id = (await get_user_id(tg_id)) or ""
     notion_type = _LIST_TYPES[body.type]
     is_arcana = (body.bot or "").lower() == "arcana"
     try:
+        if is_arcana and notion_type in (supplies_gate.PURCHASES, supplies_gate.STOCK):
+            added = await supplies_gate.add(user_id, notion_type, [{
+                "name": body.name, "category": body.cat or "", "qty": body.qty, "note": body.note or "",
+                "group": body.group or ""}])
+            return {"ok": True, "id": added[0].item_id} if added else _refused()
         if is_arcana:
             item = await _arcana_inv_repo.add_item(
                 name=body.name,
@@ -1768,6 +1787,8 @@ async def _list_create(body: "ListCreateBody", tg_id: int) -> dict[str, Any]:
                 expires_at=body.expires,
                 user_id=user_id,
             )
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error("list_create PG failed: %s", e)
         raise HTTPException(status_code=500, detail="failed to create list item")

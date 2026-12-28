@@ -10,6 +10,7 @@ from typing import Any, Optional
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from pydantic import BaseModel, Field
 
+from core.arcana_gate import supplies as supplies_gate
 from core.list_manager import (
     CATEGORY_TO_FINANCE,
     _today_iso,
@@ -287,15 +288,9 @@ async def depleted_inventory(
     title = inv_item.name or ""
     buy_id = None
     if body.add_to_buy:
-        from core.list_manager import add_items
         cat = inv_item.category or None
         if title:
-            created = await add_items(
-                [{"name": title, "category": cat}],
-                "🛒 Покупки",
-                BOT_ARCANA,
-                user_id,
-            )
-            if created:
-                buy_id = created[0].get("id")
+            added = await supplies_gate.add(user_id, supplies_gate.PURCHASES, [{"name": title, "category": cat}])
+            if added:
+                buy_id = added[0].item_id
     return {"ok": True, "archived": True, "buy_id": buy_id}

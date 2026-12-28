@@ -16,6 +16,7 @@ from sqlalchemy import select
 from sqlalchemy.engine import Connection
 
 from core.owner import require_owner
+from arcana.repos import pg_practice_journal as journal
 from arcana.repos.rituals_repo import Ritual
 from arcana.repos.rituals_tables import (
     engagement_type,
@@ -317,6 +318,14 @@ class PgRitualsRepo:
         payment_source: Optional[str],
         offerings_cost: Optional[float],
     ) -> Optional[Ritual]:
+        args = {k: v for k, v in locals().items() if k != "self"}
+        with get_engine().begin() as conn:
+            return self._create_in(conn, **args)
+
+    def _create_in(
+        self, conn, *, name, date, ritual_type, consumables, consumables_cost, duration_min, offerings, forces,
+        structure, amount, paid, client_id, user_id, goal, place, notes, payment_source, offerings_cost,
+    ) -> Optional[Ritual]:
         type_code   = _code_for(_TYPE_TO_CODE,    ritual_type)
         goal_code   = _code_for(_GOAL_TO_CODE,    goal)
         place_code  = _code_for(_PLACE_TO_CODE,   place)
@@ -332,37 +341,36 @@ class PgRitualsRepo:
             except ValueError:
                 logger.warning("create: bad date %r — storing NULL", date)
 
-        with get_engine().begin() as conn:
-            type_id    = _resolve(conn, engagement_type,  type_code)
-            purpose_id = _resolve(conn, magical_purpose,  goal_code)
-            place_id   = _resolve(conn, ritual_place,     place_code)
-            pay_id     = _resolve(conn, t_payment_source, pay_code)
-            outcome_id = _resolve(conn, outcome_status,   result_code)
+        type_id    = _resolve(conn, engagement_type,  type_code)
+        purpose_id = _resolve(conn, magical_purpose,  goal_code)
+        place_id   = _resolve(conn, ritual_place,     place_code)
+        pay_id     = _resolve(conn, t_payment_source, pay_code)
+        outcome_id = _resolve(conn, outcome_status,   result_code)
 
-            client_id_int = _client_id_int(client_id)
+        client_id_int = _client_id_int(client_id)
 
-            row = conn.execute(
-                rituals.insert().values(
-                    title=name,
-                    occurred_at=occurred_at,
-                    client_id=client_id_int,
-                    user_id=require_owner(user_id),
-                    type_id=type_id,
-                    purpose_id=purpose_id,
-                    place_id=place_id,
-                    payment_src_id=pay_id,
-                    outcome_id=outcome_id,
-                    price=Decimal(str(amount)) if amount else None,
-                    paid=Decimal(str(paid)),
-                    offerings_sum=Decimal(str(offerings_cost)) if offerings_cost else None,
-                    duration_min=int(duration_min) if duration_min else None,
-                    forces=forces or None,
-                    structure=structure or None,
-                    consumables=consumables or None,
-                    offerings=offerings or None,
-                    notes=notes or None,
-                ).returning(rituals.c.id)
-            ).fetchone()
+        row = conn.execute(
+            rituals.insert().values(
+                title=name,
+                occurred_at=occurred_at,
+                client_id=client_id_int,
+                user_id=require_owner(user_id),
+                type_id=type_id,
+                purpose_id=purpose_id,
+                place_id=place_id,
+                payment_src_id=pay_id,
+                outcome_id=outcome_id,
+                price=Decimal(str(amount)) if amount else None,
+                paid=Decimal(str(paid)),
+                offerings_sum=Decimal(str(offerings_cost)) if offerings_cost else None,
+                duration_min=int(duration_min) if duration_min else None,
+                forces=forces or None,
+                structure=structure or None,
+                consumables=consumables or None,
+                offerings=offerings or None,
+                notes=notes or None,
+            ).returning(rituals.c.id)
+        ).fetchone()
 
         if row is None:
             return None
@@ -378,6 +386,77 @@ class PgRitualsRepo:
             goal=goal_code,
             place=place_code,
         )
+
+    # ── actions of the practice (ADR-0083) ───────────────────────────────────
+
+    _SAME = ("client_id", "occurred_at", "title", "consumables", "offerings", "forces", "structure", "notes",
+             "purpose_id", "place_id", "price", "paid", "payment_src_id", "offerings_sum")
+
+    def _record_sync(self, args) -> Optional[tuple]:
+        user_id = require_owner(args["user_id"])
+        with get_engine().begin() as conn:
+            journal.lock(conn, user_id, "ritual_add")
+            ritual = self._create_in(conn, **args)
+            if ritual is None:
+                return None
+            new_id = int(ritual.id)
+            old = journal.twin(conn, "rituals", new_id, self._SAME, "AND NOT o.archived")
+            if old is not None:
+                conn.execute(rituals.delete().where(rituals.c.id == new_id, rituals.c.user_id == user_id))
+                ritual.id = str(old)
+                return ritual, 0
+            return ritual, journal.added(conn, user_id, "ritual_add", "rituals", new_id)
+
+    async def record(
+        self, name: str, date: str, ritual_type: str = "Личный", consumables: str = "", consumables_cost: float = 0,
+        duration_min: float = 0, offerings: str = "", forces: str = "", structure: str = "", amount: float = 0,
+        paid: float = 0, client_id: Optional[str] = None, user_id: str = "", goal: Optional[str] = None,
+        place: Optional[str] = None, notes: Optional[str] = None, payment_source: Optional[str] = None,
+        offerings_cost: Optional[float] = None,
+    ) -> Optional[tuple]:
+        """`create` once: (ritual, journal id); journal id 0: the same ritual was already there."""
+        args = {k: v for k, v in locals().items() if k != "self"}
+        return await asyncio.to_thread(self._record_sync, args)
+
+    def _note_work_sync(self, ritual_id: str, work_id: str, user_id: str) -> None:
+        with get_engine().begin() as conn:
+            journal.note(conn, user_id, "ritual_work", int(ritual_id), {"work": int(work_id)})
+
+    async def note_work(self, ritual_id: str, work_id: str, user_id: str) -> None:
+        await asyncio.to_thread(self._note_work_sync, ritual_id, work_id, user_id)
+
+    def remove_in(self, conn, ritual_id: int, user_id: str) -> None:
+        """Archive; a work that was made only for this ritual goes with it."""
+        work_id = conn.execute(
+            rituals.update().where(rituals.c.id == ritual_id, rituals.c.user_id == require_owner(user_id))
+            .values(archived=True).returning(rituals.c.work_id)).scalar()
+        if work_id is None:
+            return
+        conn.execute(_sql_text(
+            "UPDATE works SET status_id = (SELECT id FROM work_status WHERE code = 'archived'), updated_at = now() "
+            "WHERE id = :w AND user_id = :u "
+            "AND EXISTS (SELECT 1 FROM practice_writes p WHERE p.user_id = :u AND p.kind = 'ritual_work' "
+            "            AND p.after->>'work' = CAST(:w AS text)) "
+            "AND NOT EXISTS (SELECT 1 FROM rituals r WHERE r.user_id = :u AND r.work_id = :w AND NOT r.archived)"),
+            {"w": work_id, "u": user_id})
+
+    def _claim_writeoff_sync(self, ritual_id: str, user_id: str, claim: bool) -> bool:
+        if not str(ritual_id).isdigit():
+            return False
+        free = rituals.c.consumables_written_off
+        stmt = rituals.update().where(rituals.c.id == int(ritual_id), rituals.c.user_id == require_owner(user_id))
+        if claim:
+            stmt = stmt.where(free.is_(None), rituals.c.archived.isnot(True))
+        with get_engine().begin() as conn:
+            return conn.execute(stmt.values(consumables_written_off=datetime.now(timezone.utc) if claim else None)
+                                ).rowcount > 0
+
+    async def claim_writeoff(self, ritual_id: str, user_id: str) -> bool:
+        """True: the ritual is there, its consumables were not written off before, and are marked so now."""
+        return await asyncio.to_thread(self._claim_writeoff_sync, ritual_id, user_id, True)
+
+    async def unclaim_writeoff(self, ritual_id: str, user_id: str) -> None:
+        await asyncio.to_thread(self._claim_writeoff_sync, ritual_id, user_id, False)
 
     def _list_by_client_sync(
         self,

@@ -16,7 +16,7 @@ from typing import Any, Awaitable, Callable, Dict, List, Optional
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
 from core.record_card import say_in_place
-from core import llm_budget, llm_fallback, manner
+from core import faces, llm_budget, llm_fallback, manner
 from core.classifier import about_memory, only_records, old_intent, reads_task_by_code
 from core.date_extract import parse_when
 from core.layout import maybe_convert
@@ -282,6 +282,7 @@ async def _finish(msg, user_id: str, thought, ctx: act.Ctx, result: Dict[str, An
         said = manner.line("nexus", manner.small_talk(thought.text))
         if said:
             await msg.answer(said)
+            await faces.show(msg.bot, msg.chat.id, "nexus", manner.small_talk(thought.text))
         else:
             await react(msg, "🤝")
         return
@@ -452,6 +453,8 @@ async def _send(msg, user_id: str, thought, lines: List[str], *, question=None, 
         rows.append(_record_row(thought.id))
     sent = await say_in_place(msg, text or manner.line("nexus", "lost"),
                       InlineKeyboardMarkup(inline_keyboard=rows) if rows else None, in_place)
+    if not text:
+        await faces.show(msg.bot, msg.chat.id, "nexus", "lost")
     if question:
         stored["question_message"] = getattr(sent, "message_id", 0)
     state = "asked" if question else "placed" if lines and not failed else "unsorted"

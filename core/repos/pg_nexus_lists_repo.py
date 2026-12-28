@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Dict, List, Optional
 
-from sqlalchemy import and_, select, text
+from sqlalchemy import and_, func, select, text
 
 from core.repos.lists_table import arcana_inventory, nexus_lists
 
@@ -418,6 +418,38 @@ def _ai_add_sync(
     return _row_to_inventory_item(row)
 
 
+def _ai_record_sync(user_id: str, items: List[dict]) -> "List[tuple]":
+    """Add the practice's items in one transaction with their journal rows. → [(item id, journal id)]; journal id 0:
+    the same open item was there already."""
+    from arcana.repos import pg_practice_journal as journal
+    owner, out = require_owner(user_id), []
+    with _get_engine().begin() as conn:
+        journal.lock(conn, owner, "arcana_inventory")
+        for item in items:
+            values = {
+                "name": item["name"], "list_type": _pg_type(item["list_type"]), "status": "not_started",
+                "category": item.get("category") or "", "quantity": item.get("quantity"), "note": item.get("note") or "",
+                "group_name": item.get("group_name") or "", "is_recurring": bool(item.get("is_recurring")),
+                "remind_days": item.get("remind_days"), "works_id": item.get("works_id") or "", "user_id": owner,
+            }
+            if item.get("expires_at"):
+                try:
+                    values["expires_at"] = date.fromisoformat(item["expires_at"][:10])
+                except ValueError:
+                    pass
+            new_id = conn.execute(arcana_inventory.insert().values(**values).returning(arcana_inventory.c.id)).scalar_one()
+            same = journal.twin(conn, "arcana_inventory", new_id,
+                                ("list_type", "status", "category", "quantity", "note", "group_name", "works_id"),
+                                extra="AND lower(o.name) = lower(n.name)")
+            if same is not None:
+                conn.execute(arcana_inventory.delete().where(arcana_inventory.c.id == new_id,
+                                                            arcana_inventory.c.user_id == owner))
+                out.append((str(same), 0))
+                continue
+            out.append((str(new_id), journal.added(conn, owner, "supply_add", "arcana_inventory", new_id)))
+    return out
+
+
 def _ai_search_sync(
     query: str,
     status: Optional[str],
@@ -692,6 +724,14 @@ class PgArcanaInventoryRepo:
     GUARD: category BARTER_CATEGORY ('🔄 Бартер') must only appear here.
     barter_prompt.py routes to this store, NOT nexus_lists.
     """
+
+    async def record(self, user_id: str, items: List[dict]) -> "List[tuple]":
+        return await asyncio.to_thread(_ai_record_sync, user_id, items)
+
+    def archive_in(self, conn, item_id: int, user_id: str) -> None:
+        conn.execute(arcana_inventory.update()
+                     .where(arcana_inventory.c.id == item_id, arcana_inventory.c.user_id == require_owner(user_id))
+                     .values(status="archived", updated_at=func.now()))
 
     async def add_item(
         self,

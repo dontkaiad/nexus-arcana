@@ -459,9 +459,11 @@ test('a press on the chosen time takes it off, a double press on a thing selects
   await expect.poll(() => posted(api, '/api/tasks/3/edit').map((c) => c.body)).toEqual([{ no_time: true }])
 })
 
-const openSectionByName = async (page, label) => {
+const openSectionByName = async (page, label, change = () => {}) => {
   await page.clock.setFixedTime(new Date('2026-12-23T18:00:00+03:00'))
-  const api = await mockApi(page, makeData())
+  const data = makeData()
+  change(data)
+  const api = await mockApi(page, data)
   await page.goto('/nexus')
   await expect(page.locator('.plan')).toBeVisible()
   if (page.viewportSize().width >= 1100) await page.locator('.rail').getByRole('button', { name: label }).click()
@@ -621,4 +623,40 @@ test('two fingers sideways on a trackpad change Nexus and Arcana', async ({ page
   await page.waitForTimeout(1500)
   await swipe(-40)
   await expect(page).toHaveURL(/\/nexus$/)
+})
+
+test('Enter twice in the line writes one thing, and the text is gone before the day is loaded again', async ({ page }) => {
+  test.skip(phone(), 'the line stands on the computer')
+  const api = await open(page)
+  let free
+  const held = new Promise((r) => { free = r })
+  await page.route('**/api/day?*', async (route) => { await held; await route.fallback() })
+  const line = page.getByLabel('Записать или найти')
+  await line.fill('Полить фикус')
+  await line.press('Enter')
+  await line.press('Enter')
+  await expect(line).toHaveValue('')
+  await line.press('Enter')
+  free()
+  await expect(page.locator('.plan, .loose, .allday').getByText('Полить фикус').first()).toBeVisible()
+  expect(posted(api, '/api/tasks').map((c) => c.body.title)).toEqual(['Полить фикус'])
+  expect(api.errors).toEqual([])
+})
+
+test('inventory: the things of the Atelier stand on their shelves, a few at first, and open there', async ({ page }) => {
+  const thing = (i, shelf, about) => ({ id: `atelier-${i}`, name: `${shelf} ${i}`, shelf, about, link: 'https://atelier.test/#/items' })
+  await openSectionByName(page, 'Инвентарь', (data) => {
+    data.things = { available: false, generated_at: '2026-12-23T12:30:00Z', items: [...[1, 2, 3, 4, 5, 6, 7].map((i) => thing(i, 'Гардероб', 'одежда')), thing(8, 'Уход', 'уход · заканчивается')] }
+  })
+  const shelf = (name) => page.getByRole('group', { name, exact: true })
+  await expect(shelf('Гардероб').locator('.item')).toHaveCount(4)
+  await expect(shelf('Уход')).toContainText('заканчивается')
+  await expect(page.getByText('Ателье не отвечает, вещи на 15:30')).toBeVisible()
+  await expect(shelf('Уход').getByRole('link')).toHaveAttribute('href', 'https://atelier.test/#/items')
+  await page.getByRole('group', { name: 'Категории' }).getByRole('button', { name: 'Гардероб' }).click()
+  await expect(shelf('Гардероб').locator('.item')).toHaveCount(7)
+  if (phone()) return                       // there the search is behind its sign
+  await page.getByPlaceholder('Поиск').fill('уход 8')
+  await expect(shelf('Уход').locator('.item')).toHaveCount(1)
+  await expect(shelf('Гардероб')).toHaveCount(0)
 })

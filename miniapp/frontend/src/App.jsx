@@ -2,6 +2,7 @@ import { useUndone } from "./data/undo.js";
 import './newdesign.css'
 import './shell/shell.css'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useOnce } from "./once.js";
 import { apiGet, apiPost } from "./api";
 import { act } from "./data/act.js";
 import { notify } from "./data/notice.js";
@@ -327,7 +328,10 @@ function AppShell() {
   // ── writing ────────────────────────────────────────────────────────────
   const [writing, setWriting] = useState(false);
   const [writeError, setWriteError] = useState("");
-  const write = async (line) => {
+  const writeKey = useRef({ line: "", key: "" });   // the same line sent again after an error is the same record
+  const write = useOnce(async (line) => {
+    if (writeKey.current.line !== line) writeKey.current = { line, key: crypto.randomUUID() };
+    const once = { idempotencyKey: writeKey.current.key };
     const { title, date: written, time } = parseLine(line, today || ownerNow(ownerOffset()).date);
     // «at two» written in the evening is this coming night, not the one that has passed
     const date = isN && time && written === today && gridDay === today ? dropAt(place(time, true), today).date : written;
@@ -336,12 +340,12 @@ function AppShell() {
     let created = null;
     try {
       if (isN) {
-        created = await apiPost("/api/arcana/works", { title, date, ...(time ? { deadline_time: time } : {}) });
+        created = await apiPost("/api/arcana/works", { title, date, ...(time ? { deadline_time: time } : {}) }, once);
       } else {
         const body = { title, date: time ? `${date}T${time}:00` : date };
         // a time still ahead gets its reminder, as in the bot
         const at = new Date(`${date}T${time || "00:00"}:00Z`).getTime() - ownerOffset() * 3600000;
-        created = await apiPost("/api/tasks", time && at > Date.now() + 60000 ? { ...body, reminder_min: 0 } : body);
+        created = await apiPost("/api/tasks", time && at > Date.now() + 60000 ? { ...body, reminder_min: 0 } : body, once);
       }
     } catch (e) {
       if (!e.queued) {
@@ -350,16 +354,18 @@ function AppShell() {
         return false;
       }
     }
+    writeKey.current = { line: "", key: "" };
     setWriting(false);
-    await load(dayPath);
+    // written: the line is free at once, the screen catches up behind it
+    const caughtUp = load(dayPath);
     load(sectionsPath);
     if (wantIndex) load(indexPath);
     // on the computer the new thing opens on the left, ready to be looked at
     if (wide && !section && date === today && created?.id) {
-      show(isN ? "work" : "task", { id: String(created.id), source: isN ? "work" : "task", title, time, date, done: false, subtasks: [], cat: "", prio: "", repeat: "" });
+      caughtUp.then(() => show(isN ? "work" : "task", { id: String(created.id), source: isN ? "work" : "task", title, time, date, done: false, subtasks: [], cat: "", prio: "", repeat: "" }));
     }
     return true;
-  };
+  });
   const kinds = (isN ? ARCANA_ADD : NEXUS_ADD).filter((k) => k.key !== (isN ? "work" : "task"));
 
   // ── the screens ────────────────────────────────────────────────────────

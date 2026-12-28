@@ -23,6 +23,8 @@ from core.config import config as _cfg
 from core.error_log import log_error
 from core.shared_handlers import get_user_tz
 from core.tg_send import send_long, split_text
+from core.arcana_gate import sessions as sessions_gate
+from arcana.handlers import practice_undo
 from arcana.repos.sessions_repo import (
     SessionsRepo, TripletEntry, PrevSessionSnippet, SessionSearchResult,
 )
@@ -845,14 +847,15 @@ async def _rag_delete_safe(triplet_id: Optional[str]) -> None:
         logger.warning("rag delete failed for %s: %s", triplet_id, e)
 
 
-def _triplet_keyboard(page_id: str) -> InlineKeyboardMarkup:
-    """Кнопки [✏️ Поправить] [🗑 Удалить] под сохранённым триплетом."""
+def _triplet_keyboard(page_id: str, write_id: int = 0) -> InlineKeyboardMarkup:
+    """Кнопки [✏️ Поправить] [🗑 Удалить] под сохранённым триплетом; [↩️ Вернуть] — под только что записанным."""
     from core.utils import cancel_button, secondary_button
     short = page_id.replace("-", "")[:32]  # Telegram callback_data ≤ 64 bytes
-    return InlineKeyboardMarkup(inline_keyboard=[[
-        secondary_button("✏️ Поправить", f"triplet_correct:{short}"),
-        cancel_button("🗑 Удалить", f"triplet_remove:{short}"),
-    ]])
+    rows = [[secondary_button("✏️ Поправить", f"triplet_correct:{short}"),
+             cancel_button("🗑 Удалить", f"triplet_remove:{short}")]]
+    if write_id:
+        rows.append([practice_undo.button("session_undo", write_id)])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
 def _triplet_remove_confirm_keyboard(short_id: str) -> InlineKeyboardMarkup:
@@ -952,7 +955,7 @@ async def _save_and_post_triplet(
     interpretation = sanitize_interpretation(interpretation)
     is_personal = not client_name
 
-    page_id = await _repo.add(
+    saved = await sessions_gate.save(
         date=_now_iso(tz),
         title=question,
         question=question,
@@ -971,9 +974,13 @@ async def _save_and_post_triplet(
         bottom_card=bottom_en or None,
         category_id=category_id,
     )
-    if not page_id:
+    if saved.outcome == sessions_gate.ALREADY:
+        await message.answer("Такой расклад сегодня уже записан, второй раз не пишу.")
+        return saved.page_id                    # a photo sent with the repeat still goes to it
+    if not saved.ok:
         await message.answer("⚠️ Не получилось сохранить расклад.")
         return None
+    page_id = saved.page_id
 
     # RAG-AB: индексируем только authored (режим A) — voice corpus не загрязняется
     # машинными трактовками режима B. Провал НЕ роняет сохранение (#166).
@@ -989,10 +996,8 @@ async def _save_and_post_triplet(
     work_created = False
     if client_id:
         try:
-            from core.work_relation import link_practice_record
-            w_id, work_created = await link_practice_record(
-                "session", page_id, client_id, "🃏 Расклад",
-                session_name or question or "Расклад", user_id,
+            w_id, work_created = await sessions_gate.link_work(
+                user_id, [page_id], client_id, session_name or question or "Расклад",
             )
             work_closed = bool(w_id)
         except Exception as e:
@@ -1033,7 +1038,7 @@ async def _save_and_post_triplet(
     head = "\n".join(head_lines)
 
     body = f"{head}\n\n{interp_tg}"
-    triplet_kb = _triplet_keyboard(page_id)
+    triplet_kb = _triplet_keyboard(page_id, saved.write_id)
 
     # Тип клиента → решаем нужны ли кнопки оплаты.
     ctype = await client_get_type(client_id) if client_id else None
@@ -1560,6 +1565,8 @@ async def _handle_multi_session(
     first_page_id: Optional[str] = None
     saved_page_ids: List[str] = []
     saved_titles: List[str] = []
+    already_n = 0
+    write_ids: List[int] = []
     saved_triplets: List[dict] = []  # для финального саммари сессии
     rag_batch: List[dict] = []       # триплеты для одного RAG-батч-эмбеддинга (#166)
 
@@ -1654,7 +1661,7 @@ async def _handle_multi_session(
             from core.html_sanitize import sanitize_interpretation
             interpretation = sanitize_interpretation(interpretation)
 
-            page_id = await _repo.add(
+            saved = await sessions_gate.save(
                 date=_now_iso(tz),
                 title=question,
                 question=question,
@@ -1673,6 +1680,12 @@ async def _handle_multi_session(
                 category_id=session_cat_id,
                 subject_id=known_subject_id,
             )
+            if saved.outcome == sessions_gate.ALREADY:
+                already_n += 1
+                continue
+            page_id = saved.page_id
+            if saved.write_id:
+                write_ids.append(saved.write_id)
             if page_id:
                 saved_n += 1
                 saved_titles.append(question)
@@ -1751,6 +1764,10 @@ async def _handle_multi_session(
             await _repo.set_photo_url(first_page_id, photo_url, user_id)
 
     # Финальный общий вывод: Sonnet → plain text, кеш в session_cache.
+    if already_n and not saved_n:
+        await message.answer("Эти расклады сегодня уже записаны, второй раз не пишу.")
+        return
+
     session_summary_text = ""
     if saved_triplets and session_name:
         try:
@@ -1818,10 +1835,8 @@ async def _handle_multi_session(
     work_created_multi = False
     if client_id and saved_page_ids:
         try:
-            from core.work_relation import link_practice_record
-            _wid, work_created_multi = await link_practice_record(
-                "session", saved_page_ids, client_id, "🃏 Расклад",
-                session_name or "Расклад", user_id,
+            _wid, work_created_multi = await sessions_gate.link_work(
+                user_id, saved_page_ids, client_id, session_name or "Расклад",
             )
         except Exception as e:
             logger.warning("multi-session→work relation failed: %s", e)
@@ -1845,7 +1860,11 @@ async def _handle_multi_session(
             f"\n<b>Общий вывод</b>\n"
             f"<i>{html.escape(session_summary_text)}</i>"
         )
-    await send_long(message, final_msg, parse_mode="HTML")
+    if already_n:
+        final_msg += f"\nУже записаны раньше, второй раз не писала: {already_n}"
+    await send_long(message, final_msg, parse_mode="HTML",
+                    reply_markup=practice_undo.keyboard(
+                        "session_undo", await sessions_gate.batch(user_id, write_ids)))
 
     # Кнопки оплаты ЗА СЕССИЮ ЦЕЛИКОМ — anchor = first saved triplet.
     # Skip для self/бесплатных и для сессий, где ни одного триплета не сохранили.
@@ -2001,21 +2020,8 @@ async def cb_triplet_correct(call: CallbackQuery) -> None:
     )
 
 
-@router.callback_query(F.data.startswith("triplet_remove_yes:"))
-async def cb_triplet_remove_yes(call: CallbackQuery) -> None:
-    """[✅ Да, удалить] — архивируем страницу в Notion."""
-    await call.answer()
-    short_id = call.data.split(":", 1)[1]
-    from core.user_manager import get_user_id
-    user_id = (await get_user_id(call.from_user.id)) or ""
-    entry = await _resolve_triplet_page(short_id, user_id)
-    if not entry:
-        await call.message.edit_text("⚠️ Триплет не найден.")
-        return
-    ok = await _repo.archive(entry.id, user_id)
-    if not ok:
-        await call.message.edit_text("⚠️ Не удалось удалить триплет.")
-        return
+async def _after_removal(entry: TripletEntry, user_id: str) -> None:
+    """Что пересчитать, когда триплет убран (кнопкой «Удалить» или «Вернуть»)."""
     # RAG-AB: убрать вектор из pgvector — soft-delete оставляет строку в PG, но
     # иначе search отдавал бы удалённый триплет (#166). Провал не роняет удаление.
     await _rag_delete_safe(entry.id)
@@ -2035,6 +2041,49 @@ async def cb_triplet_remove_yes(call: CallbackQuery) -> None:
             cache_delete(session_summary_key(entry.session_name, entry.client_id))
         except Exception:
             pass
+
+
+@router.callback_query(F.data.startswith("sess_verdict_undo:"))
+async def cb_session_verdict_undo(call: CallbackQuery, user_id: str = "") -> None:
+    await practice_undo.press(call, user_id, sessions_gate.undo_verdict)
+
+
+@router.callback_query(F.data.startswith("session_undo:"))
+async def cb_session_undo(call: CallbackQuery, user_id: str = "") -> None:
+    number = call.data.partition(":")[2]
+    outcome, removed = "not_found", []
+    if number.isdigit():
+        outcome, removed = await sessions_gate.undo_save(user_id, int(number))
+    for page_id in removed:
+        entry = await _repo.find_by_short_id(page_id, user_id)     # archived rows are still readable by id
+        if entry:
+            await _after_removal(entry, user_id)
+    words = practice_undo.WORDS.get(outcome, "Вернула не всё: что с тех пор меняли, оставила")
+    await call.answer(words, show_alert=outcome != "undone")
+    if outcome in ("undone", "already_undone"):
+        try:
+            await call.message.edit_reply_markup(reply_markup=None)
+            await call.message.answer(practice_undo.WORDS["undone"])
+        except Exception:
+            pass
+
+
+@router.callback_query(F.data.startswith("triplet_remove_yes:"))
+async def cb_triplet_remove_yes(call: CallbackQuery) -> None:
+    """[✅ Да, удалить] — архивируем страницу в Notion."""
+    await call.answer()
+    short_id = call.data.split(":", 1)[1]
+    from core.user_manager import get_user_id
+    user_id = (await get_user_id(call.from_user.id)) or ""
+    entry = await _resolve_triplet_page(short_id, user_id)
+    if not entry:
+        await call.message.edit_text("⚠️ Триплет не найден.")
+        return
+    ok = await _repo.archive(entry.id, user_id)
+    if not ok:
+        await call.message.edit_text("⚠️ Не удалось удалить триплет.")
+        return
+    await _after_removal(entry, user_id)
     await call.message.edit_text("🗑 Триплет удалён.")
 
 

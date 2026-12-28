@@ -1,5 +1,6 @@
 // The quick-add form dispatcher (both bots).
 import { useRef, useState } from "react";
+import { useOnce } from "../once.js";
 import { fs } from "../theme.js";
 import { SubmitBtn } from "../ui/forms.jsx";
 import { ExpenseForm, ListAddForm, NoteForm, TaskForm } from "../nexus/forms.jsx";
@@ -29,7 +30,8 @@ export const FAB_TITLE = {
 export function QuickForm({ s, kind, onDone, botType = "nexus" }) {
   const [busy, setBusy] = useState(false);
   const idemKeyRef = useRef(crypto.randomUUID());
-  const wrap = (fn) => async () => {
+  const once = useOnce((run) => run());
+  const wrap = (fn) => () => once(async () => {
     setBusy(true);
     const idemKey = idemKeyRef.current;
     try {
@@ -49,7 +51,7 @@ export function QuickForm({ s, kind, onDone, botType = "nexus" }) {
     } finally {
       setBusy(false);
     }
-  };
+  });
 
   if (kind === "expense") return <ExpenseForm s={s} onSubmit={wrap} busy={busy} botType={botType} />;
   if (kind === "task") return <TaskForm s={s} onSubmit={wrap} busy={busy} />;

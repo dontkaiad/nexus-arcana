@@ -98,6 +98,20 @@ class ApiAtelier(AtelierGateway):
     def find_things(self, user_id: str) -> List[Dict[str, Any]]:
         return self._request("POST", "/things", json={})["items"] if self._mine(user_id) else []
 
+    def owned(self, user_id: str) -> Dict[str, Any]:
+        try:
+            items = [{k: i.get(k) for k in ("id", "name", "brand", "type", "availability")}
+                     for i in self.find_things(user_id) if i["state"] == "owned"]
+        except AtelierUnavailable:
+            last = self._stored("atelier_owned.json") or {}
+            same = last.get("user_id") == user_id
+            return {"available": False, "url": self.page, "items": last["items"] if same else [],
+                    "generated_at": last["generated_at"] if same else None}
+        kept = {"items": items, "generated_at": datetime.now(timezone.utc).isoformat()}
+        if self._mine(user_id):
+            self._store("atelier_owned.json", {"user_id": user_id, **kept})
+        return {"available": True, "url": self.page, **kept}
+
     def similar(self, user_id: str, item: Dict[str, Any]) -> List[Dict[str, Any]]:
         if not self._mine(user_id):
             return []

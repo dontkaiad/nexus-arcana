@@ -132,13 +132,13 @@ async def test_create_client_with_photo_in_one_message():
     with patch.object(cmod, "ask_claude",
                       AsyncMock(return_value='{"name":"Нюша","contact":"@m","request":"финансы"}')), \
          patch.object(cmod._repo, "find", AsyncMock(return_value=None)), \
-         patch.object(cmod._repo, "add", AsyncMock(return_value="42")), \
+         patch("arcana.deeds.clients._repo.record", AsyncMock(return_value=("42", 1))), \
          patch("arcana.handlers.client_photo.cloudinary_upload",
                AsyncMock(return_value="https://cdn/x.jpg")) as cu, \
          patch("arcana.repos.pg_clients_repo.PgClientsRepo.update_profile",
                AsyncMock(return_value=True)) as up, \
          patch("arcana.handlers.clients.save_pending_client", AsyncMock(return_value=None), create=True):
-        await cmod.handle_add_client(msg, "новый клиент Нюша, тема финансы")
+        await cmod.handle_add_client(msg, "новый клиент Нюша, тема финансы", user_id="u1")
 
     cu.assert_awaited_once()
     assert cu.await_args.kwargs["folder"] == "arcana-clients"
@@ -339,7 +339,7 @@ async def test_analyze_image_call_signature_correct():
         return '{"contacts":[],"name":"Нюша"}'
 
     with patch("arcana.handlers.clients.ask_claude_vision", AsyncMock(side_effect=fake_vision)), \
-         patch("arcana.handlers.clients._update_notion", AsyncMock(return_value=True)):
+         patch("arcana.handlers.clients._update_notion", AsyncMock(return_value=(True, 0))):
         await handle_client_photo_input(msg, "BASE64DATA",
                                          await get_pending_client(71))
     assert captured["image_b64"] == "BASE64DATA"
@@ -358,7 +358,7 @@ async def test_birthday_written_directly_when_absent():
                                     "name": "Уля", "contacts": [], "request": "", "notes": ""})
     with patch("arcana.handlers.clients.ask_claude_vision",
                AsyncMock(return_value='{"contacts":[],"birthday":"1990-05-01"}')), \
-         patch("arcana.handlers.clients._update_notion", AsyncMock(return_value=True)):
+         patch("arcana.handlers.clients._update_notion", AsyncMock(return_value=(True, 0))):
         await handle_client_photo_input(msg, "B64", await get_pending_client(72))
 
     assert (await get_pending_client(72))["birthday"] == "1990-05-01"
@@ -377,7 +377,7 @@ async def test_birthday_conflict_asks_before_overwrite():
                                     "contacts": [], "request": "", "notes": ""})
     with patch("arcana.handlers.clients.ask_claude_vision",
                AsyncMock(return_value='{"contacts":[],"birthday":"1991-06-02"}')), \
-         patch("arcana.handlers.clients._update_notion", AsyncMock(return_value=True)):
+         patch("arcana.handlers.clients._update_notion", AsyncMock(return_value=(True, 0))):
         await handle_client_photo_input(msg, "B64", await get_pending_client(73))
 
     state = await get_pending_client(73)
@@ -391,7 +391,7 @@ async def test_birthday_conflict_asks_before_overwrite():
     # ✅ Обновить
     cb = MagicMock(); cb.data = "client_bday_yes:73"; cb.from_user.id = 73
     cb.answer = AsyncMock(); cb.message.edit_text = AsyncMock()
-    with patch("arcana.handlers.clients._update_notion", AsyncMock(return_value=True)):
+    with patch("arcana.handlers.clients._update_notion", AsyncMock(return_value=(True, 0))):
         await cb_bday_yes(cb)
     upd = await get_pending_client(73)
     assert upd["birthday"] == "1991-06-02" and not upd.get("birthday_new")

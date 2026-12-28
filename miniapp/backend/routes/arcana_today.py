@@ -977,11 +977,13 @@ async def post_arcana_accuracy_verify(
     if body.type == "session":
         # PG-backed session verdict: map "yes"/"half"/"no" → outcome code
         _outcome_map = {"yes": "yes", "half": "partial", "no": "no"}
-        ok = await _pg_sessions_repo.set_outcome(body.id, _outcome_map[body.verdict], user_id)
+        from core.arcana_gate import sessions as sessions_gate
+        ok, _ = await sessions_gate.verdict(user_id, body.id, _outcome_map[body.verdict])
     else:
         # PG-backed ritual verdict: "yes"/"half"/"no" → outcome code
         _ritual_outcome_map = {"yes": "positive", "half": "partial", "no": "negative"}
-        ok = await _pg_rituals_repo.set_result(body.id, _ritual_outcome_map[body.verdict], user_id)
+        from core.arcana_gate import rituals as rituals_gate
+        ok, _ = await rituals_gate.verdict(user_id, body.id, _ritual_outcome_map[body.verdict])
     if not ok:
         raise HTTPException(status_code=500, detail="failed to update")
     _pg_sess = await _pg_sessions_repo.list_all(user_id=user_id)
