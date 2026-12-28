@@ -676,7 +676,7 @@ async def shell_atelier_things(tg_id: int = Depends(current_user_id)) -> Dict[st
 
 @router.get("/shell/atelier/to-buy")
 async def shell_atelier_to_buy(tg_id: int = Depends(current_user_id)) -> Dict[str, Any]:
-    """What the Atelier wants bought, shown among the purchases: what ran out and the urgent wishes. Not copied there."""
+    """What the Atelier wants bought, shown among the purchases: what ran out or runs out, the urgent wishes. Not copied there."""
     res = await asyncio.to_thread(atelier.gateway().to_buy, await _owner(tg_id))
     rows = [{**row, "wish": i["state"] == "wishlist", "about": " · ".join(filter(None, [
         row["about"], "срочно" if i["state"] == "wishlist" else ""]))} for row, i in zip(_owned_rows(res), res["items"])]

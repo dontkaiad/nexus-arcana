@@ -40,7 +40,7 @@ export const SECTIONS = {
         { name: 'Календарь на айфоне', render: () => <CalendarLink s={c.s} /> }]} /> },
     { key: 'cats', app: true, label: 'Коты', icon: 'cat', hint: counted('дело сегодня', 'дела сегодня', 'дел сегодня', 'уход и здоровье'),
       render: (c) => <CatsTab s={c.s} Sheet={Sheet} inline onClose={c.close} /> },
-    { key: 'at', app: true, label: 'Ателье', icon: 'hang', hint: text('что надеть и уход'), render: () => <Atelier /> },
+    { key: 'at', app: true, label: 'Ателье', icon: 'hang', hint: text('что надеть и уход'), render: (c) => <Atelier wide={c.wide} titleSlot={c.titleSlot} /> },
     { key: 'za', app: true, label: 'Заря', icon: 'star', hint: (n) => (n ? `${n} впереди` : 'встречи'),
       render: (c) => <Booking side="friends" openPractice={c.openPracticeKeys} /> },
   ],

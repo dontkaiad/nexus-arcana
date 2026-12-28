@@ -27,6 +27,7 @@ PREFIX = "/api/module/v1"
 READ_TIMEOUT, WRITE_TIMEOUT, FILE_TIMEOUT, EXPORT_TIMEOUT = 3.0, 8.0, 30.0, 60.0
 PHOTO_TIMEOUT = 120.0                  # it reads the file from the storage first, with retries
 BOARD_TIMEOUT = 8.0                    # it asks for the weather on the way
+_LOW = ("out", "running_low")          # time to buy again
 
 
 def _steps(steps: Any, name: str) -> List[Dict[str, Any]]:
@@ -102,8 +103,10 @@ class ApiAtelier(AtelierGateway):
         return self._shelf(user_id, "atelier_owned.json", lambda i: i["state"] == "owned")
 
     def to_buy(self, user_id: str) -> Dict[str, Any]:
-        return self._shelf(user_id, "atelier_to_buy.json", lambda i: (i["state"] == "owned" and i.get("availability") == "out")
-                           or (i["state"] == "wishlist" and i.get("priority") == 1))
+        shelf = self._shelf(user_id, "atelier_to_buy.json", lambda i: (i["state"] == "owned" and i.get("availability") in _LOW)
+                            or (i["state"] == "wishlist" and i.get("priority") == 1))
+        # the screen folds a long shelf: what is gone goes first, what only runs out goes last
+        return {**shelf, "items": sorted(shelf["items"], key=lambda i: (i["availability"] != "out", i["state"] == "owned"))}
 
     def _shelf(self, user_id: str, kept_in: str, wanted) -> Dict[str, Any]:
         """The things that `wanted` picks; from a silent Atelier the last ones, with `available: False`."""

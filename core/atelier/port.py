@@ -50,7 +50,7 @@ class AtelierGateway:
         raise NotImplementedError
 
     def to_buy(self, user_id: str) -> Dict[str, Any]:
-        """What is to be bought, for the purchases of Nexus: what ran out and the urgent wishes. The shape of `owned`."""
+        """What is to be bought, for the purchases of Nexus: what ran out or runs out and the urgent wishes. The shape of `owned`."""
         raise NotImplementedError
 
     def bought(self, user_id: str, item_id: int, *, wish: bool, today: date) -> int:
