@@ -71,3 +71,5 @@ After each stage the bot runs on the library. A stage is a plain revert if it mi
 
 The prompt, the map, the tools, the actions, the tables, the voice. Arcana writes its own set after stage 5 (the table of
 thoughts first): [ARCANA_AGENT.md](ARCANA_AGENT.md).
+
+What the old classifier still does and what would replace it: [CLASSIFIER_REMOVAL.md](CLASSIFIER_REMOVAL.md).
