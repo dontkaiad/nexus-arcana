@@ -97,10 +97,10 @@ async def test_notes_repo_archive_success():
 
     repo = NotesRepo()
     with patch.object(repo._pg, "archive", AsyncMock(return_value=True)) as m:
-        ok = await repo.archive("42")
+        ok = await repo.archive("42", "u-1")
 
     assert ok is True
-    m.assert_awaited_once_with("42")
+    m.assert_awaited_once_with("42", "u-1")
 
 
 @pytest.mark.asyncio
@@ -109,7 +109,7 @@ async def test_notes_repo_archive_failure_returns_false():
 
     repo = NotesRepo()
     with patch.object(repo._pg, "archive", AsyncMock(return_value=False)):
-        ok = await repo.archive("fail-id")
+        ok = await repo.archive("fail-id", "u-1")
 
     assert ok is False
 
@@ -193,6 +193,6 @@ async def test_handle_note_delete_archives_via_repo():
     with patch.object(nmod._repo, "archive", AsyncMock(return_value=True)) as arch:
         await nmod.handle_note_delete(msg, {"hint": "котов"}, "u")
 
-    arch.assert_awaited_once_with("p-a")
+    arch.assert_awaited_once_with("p-a", "u")
     reply = msg.answer.call_args.args[0]
     assert "1" in reply and "удалил" in reply.lower()

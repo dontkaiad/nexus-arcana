@@ -468,7 +468,7 @@ async def handle_last_task_clarify(
     # теряет дату задачи).
     page = None
     try:
-        page = await _repo.retrieve_page(page_id)
+        page = await _repo.retrieve_page(page_id, user_id)
     except Exception as e:
         logger.warning("handle_last_task_clarify: retrieve_page failed: %s", e)
     old_rem_wall = _to_local_wall(page.reminder, tz_offset) if page and page.reminder else ""

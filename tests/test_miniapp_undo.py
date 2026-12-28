@@ -82,7 +82,7 @@ async def _task(uid: str, deadline: str = "", reminder: str = "", repeat: str = 
 
 
 async def _state(task_id: str):
-    t = await PgTasksRepo().retrieve_page(task_id)
+    t = await PgTasksRepo().retrieve_for_job(task_id)
     return (t.status, t.deadline, t.deadline_all_day, t.reminder, t.completed_at)
 
 

@@ -303,7 +303,7 @@ async def handle_note_delete(message: Message, data: dict, user_id: str = "") ->
 
     deleted = 0
     for p in targets:
-        if await _repo.archive(p["page_id"]):
+        if await _repo.archive(p["page_id"], user_id):
             deleted += 1
         else:
             logger.error("handle_note_delete: archive failed page_id=%s", p["page_id"])

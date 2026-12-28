@@ -159,7 +159,7 @@ async def rearm_task(task_id: str, tg_id: int) -> None:
         from core.deeds import deadline_wall as _deadline_wall
         from nexus.handlers.tasks import _flow
 
-        task = await writes._tasks_pg_repo.retrieve_page(task_id)
+        task = await writes._tasks_pg_repo.retrieve_page(task_id, (await get_user_id(tg_id)) or "")
         if not task or task.status in ("Done", "Archived"):
             _flow.remove_jobs(task_id)
             return

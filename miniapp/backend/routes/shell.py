@@ -422,7 +422,7 @@ async def get_day_task(task_id: str, tg_id: int = Depends(current_user_id)) -> D
     """One thing as the plan gives it: a notification opens its card, and it may stand in no plan of today."""
     today, tz = await today_user_tz(tg_id)
     user_id = await _owner(tg_id)
-    task = await _tasks.retrieve_page(task_id) if user_id and task_id.isdigit() else None
+    task = await _tasks.retrieve_page(task_id, user_id) if user_id and task_id.isdigit() else None
     if task is None or task.user_id != user_id:
         raise HTTPException(status_code=404, detail="not found")
     checks = await _safe(_lists.get_summary_items(user_id, list_type="📋 Чеклист"), [])

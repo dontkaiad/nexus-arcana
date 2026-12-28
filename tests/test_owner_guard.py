@@ -108,6 +108,7 @@ KNOWN_UNSCOPED: set[str] = {
     "arcana/repos/pg_works_repo.py:_set_deadline_sync",
     "arcana/repos/pg_works_repo.py:_set_props_sync",
     "core/auth_grants.py:_display_name_sync",
+    "core/repos/pg_tasks_repo.py:_get_for_job_sync",     # reminder jobs hold only the task number
     "core/booking/repo.py:_get_for_job_sync",     # reminder jobs: armed over every owner's bookings
     "core/memory_search.py:_load",
     "core/repos/pg_identity_repo.py:_get_all_sync",
@@ -119,9 +120,7 @@ KNOWN_UNSCOPED: set[str] = {
     "core/repos/pg_people_repo.py:account_display_names",
     "core/repos/pg_people_repo.py:attach_accounts",
     "core/repos/pg_people_repo.py:refresh_related",
-    "nexus/repos/pg_inbox_repo.py:_refresh",
     "nexus/repos/pg_inbox_repo.py:_select",
-    "core/repos/pg_tasks_repo.py:_get_sync",
 }
 
 
@@ -174,9 +173,7 @@ KNOWN_UNSCOPED_WRITES: set[str] = {
     "core/repos/pg_people_repo.py:refresh_related",
     "core/repos/pg_people_repo.py:sync_norm",
     "nexus/repos/pg_agent_repo.py:forgotten",
-    "nexus/repos/pg_inbox_repo.py:_refresh",
     "nexus/repos/pg_inbox_repo.py:claim_for_plan",
-    "nexus/repos/pg_notes_repo.py:_archive_sync",
 }
 
 

@@ -303,13 +303,14 @@ def _update_tags_sync(note_id: str, tags: List[str], user_id: str) -> None:
             )
 
 
-def _archive_sync(note_id: str) -> bool:
+def _archive_sync(note_id: str, user_id: str) -> bool:
+    owner = require_owner(user_id)
     try:
         nid = int(note_id)
         with get_engine().begin() as conn:
             conn.execute(
                 notes.update()
-                .where(notes.c.id == nid)
+                .where(notes.c.id == nid, notes.c.user_id == owner)
                 .values(is_archived=True, updated_at=text("now()"))
             )
         return True
@@ -514,8 +515,8 @@ class PgNotesRepo:
     async def update_tags(self, note_id: str, tags: List[str], user_id: str) -> None:
         await asyncio.to_thread(_update_tags_sync, note_id, tags, user_id)
 
-    async def archive(self, note_id: str) -> bool:
-        return await asyncio.to_thread(_archive_sync, note_id)
+    async def archive(self, note_id: str, user_id: str) -> bool:
+        return await asyncio.to_thread(_archive_sync, note_id, user_id)
 
     async def get_own(self, note_id: str, user_id: str) -> Optional[Note]:
         return await asyncio.to_thread(_get_own_sync, note_id, user_id)

@@ -35,9 +35,9 @@ async def test_archive_records_notes_calls_archive():
     from core import deleter
     from nexus.repos.pg_notes_repo import PgNotesRepo
     with patch.object(PgNotesRepo, "archive", AsyncMock(return_value=True)) as m:
-        n = await deleter.archive_records("notes", ["7"])
+        n = await deleter.archive_records("notes", ["7"], "u-1")
     assert n == 1
-    m.assert_awaited_once_with("7")
+    m.assert_awaited_once_with("7", "u-1")
 
 
 @pytest.mark.asyncio

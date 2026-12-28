@@ -139,7 +139,7 @@ async def handle_reply_update(message: Message, user_id: str = "") -> bool:
         updates = {"note": links} if links else await parse_reply(page_type, reply_text, tz_offset=tz_offset)
         if page_type == "task" and not links:
             from core.reply_update import merge_task_when_updates
-            updates = await merge_task_when_updates(page_id, updates, reply_text, tz_offset)
+            updates = await merge_task_when_updates(page_id, updates, reply_text, tz_offset, user_id=user_id)
 
         # #188: «это в заметки» на плашку памяти — не field-апдейт, а перенос
         # в другой домен (архив факта + новая запись в 📝 Заметки). pop() ДО

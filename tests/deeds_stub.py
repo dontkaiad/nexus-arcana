@@ -6,6 +6,7 @@ import tempfile
 from contextlib import contextmanager
 from datetime import datetime
 from types import SimpleNamespace
+import inspect
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -26,7 +27,8 @@ def stubbed(*tasks, user: str = "u-stub"):
         daily=AsyncMock(return_value=None), clear=AsyncMock(return_value=False), spend=AsyncMock(return_value=None))
     ledger = os.path.join(tempfile.mkdtemp(), "expenses.db")
     patches = [
-        patch.object(deeds._repo, "retrieve_page", AsyncMock(side_effect=by_id.get)),
+        patch.object(deeds._repo, "retrieve_page", AsyncMock(side_effect=lambda i, *_: by_id.get(i))),
+        patch.object(deeds._repo, "retrieve_for_job", AsyncMock(side_effect=by_id.get)),
         patch.object(deeds._repo, "claim_done", stub.claim_done),
         patch.object(deeds._repo, "claim_cycle", stub.claim_cycle),
         patch.object(deeds._repo, "set_props", AsyncMock()),
@@ -59,8 +61,15 @@ class _BotsRepo:
         from nexus.handlers import tasks_edit
         return next((r for r in (tm._repo, tasks_edit._repo) if r is not self._real), self._real)
 
-    async def retrieve_page(self, task_id):
-        task = await self._now().retrieve_page(task_id)
+    async def retrieve_for_job(self, task_id):
+        return await self.retrieve_page(task_id)
+
+    async def retrieve_page(self, task_id, user_id=""):
+        repo = self._now()
+        read = repo.retrieve_page
+        if inspect.ismethod(read) and repo is self._real:       # not replaced by the test: the real one asks whose it is
+            read = repo.retrieve_for_job
+        task = await read(task_id)
         if task:
             task.user_id = self._user
         return task
@@ -94,12 +103,13 @@ async def reply_to_task(updates: dict, tz: int = 3, task=None):
                       AsyncMock(return_value={"page_id": task.id, "page_type": "task", "bot": "nexus"})), \
          patch.object(reply_update, "parse_reply", AsyncMock(return_value=dict(updates))), \
          patch.object(reply_update, "react", AsyncMock()), \
-         patch("core.reply_update.merge_task_when_updates", AsyncMock(side_effect=lambda _p, u, *_a: u)), \
+         patch("core.reply_update.merge_task_when_updates", AsyncMock(side_effect=lambda _p, u, *_a, **_k: u)), \
          patch.object(tm, "_get_user_tz", AsyncMock(return_value=tz)), \
          patch.object(tm, "_remove_task_jobs"), \
          patch.object(tm, "_schedule_reminder", jobs.reminder), \
          patch.object(tm, "_schedule_deadline_check", jobs.deadline), \
          patch.object(tm._repo, "retrieve_page", AsyncMock(return_value=task)), \
+         patch.object(tm._repo, "retrieve_for_job", AsyncMock(return_value=task)), \
          patch.object(tm._repo, "set_props", jobs.props):
         await reply_update.handle_reply_update(message, user_id="u-stub")
     written = {}

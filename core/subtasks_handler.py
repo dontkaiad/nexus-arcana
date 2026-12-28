@@ -37,7 +37,7 @@ async def _own_record(rel_type: str, record_id: str, user_id: str):
             record = await PgWorksRepo().find_by_id(record_id)
         else:
             from core.repos.pg_tasks_repo import PgTasksRepo
-            record = await PgTasksRepo().retrieve_page(record_id)
+            record = await PgTasksRepo().retrieve_page(record_id, user_id)
     except Exception as e:  # noqa: BLE001 — a press is never silent
         logger.error("task_subtask: read failed rel=%s (%s)", rel_type, type(e).__name__)
         return None

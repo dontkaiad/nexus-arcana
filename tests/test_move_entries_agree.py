@@ -39,7 +39,7 @@ def _dates(tid):
 
 
 async def _words(tid):
-    page = await tasks_edit._repo.retrieve_page(tid)
+    page = await tasks_edit._repo.retrieve_for_job(tid)
     with patch.object(tasks_edit, "_resolve_new_deadline", AsyncMock(return_value="2026-12-25T15:00")):
         await tasks_edit._edit_deadline(_msg(), page, tid, TITLE, "25 декабря", "")
 
@@ -50,7 +50,7 @@ async def _reply(tid):
     with patch.object(reply_update, "get_message_page",
                       AsyncMock(return_value={"page_id": tid, "page_type": "task", "bot": "nexus"})), \
          patch.object(reply_update, "parse_reply", AsyncMock(return_value={"deadline": "2026-12-25 15:00"})), \
-         patch("core.reply_update.merge_task_when_updates", AsyncMock(side_effect=lambda _p, u, *_a: u)):
+         patch("core.reply_update.merge_task_when_updates", AsyncMock(side_effect=lambda _p, u, *_a, **_k: u)):
         await reply_update.handle_reply_update(message, user_id=MARK)
 
 

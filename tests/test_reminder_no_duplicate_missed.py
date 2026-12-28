@@ -38,6 +38,7 @@ async def test_restore_pass2_oneoff_clears_reminder_after_send():
          patch.object(pgt.PgTasksRepo, "active_recurring_without_reminder", AsyncMock(return_value=[])), \
          patch.object(pgt.PgTasksRepo, "active_with_future_deadline_no_reminder", AsyncMock(return_value=[])), \
          patch.object(pgt.PgTasksRepo, "retrieve_page", AsyncMock(return_value=task)), \
+         patch.object(pgt.PgTasksRepo, "retrieve_for_job", AsyncMock(return_value=task)), \
          patch.object(pgt.PgTasksRepo, "clear_reminder", clear), \
          patch("core.repos.pg_tasks_repo.PgTasksRepo.set_in_progress", AsyncMock()):
         m_bot.send_message = AsyncMock(return_value=sent_msg)
@@ -65,6 +66,7 @@ async def test_live_reminder_fire_clears_oneoff_reminder():
     with patch.object(tasks, "_scheduler", MagicMock()), \
          patch.object(tasks, "_bot") as m_bot, \
          patch.object(pgt.PgTasksRepo, "retrieve_page", AsyncMock(return_value=cur)), \
+         patch.object(pgt.PgTasksRepo, "retrieve_for_job", AsyncMock(return_value=cur)), \
          patch.object(pgt.PgTasksRepo, "set_in_progress", AsyncMock()), \
          patch.object(pgt.PgTasksRepo, "clear_reminder", clear), \
          patch.object(tasks, "save_task_reminder", AsyncMock()):
@@ -158,6 +160,7 @@ async def test_restore_fans_out_to_all_tgids_of_one_user():
          patch.object(pgt.PgTasksRepo, "active_recurring_without_reminder", AsyncMock(return_value=[])), \
          patch.object(pgt.PgTasksRepo, "active_with_future_deadline_no_reminder", AsyncMock(return_value=[])), \
          patch.object(pgt.PgTasksRepo, "retrieve_page", AsyncMock(return_value=task)), \
+         patch.object(pgt.PgTasksRepo, "retrieve_for_job", AsyncMock(return_value=task)), \
          patch.object(pgt.PgTasksRepo, "set_in_progress", AsyncMock()), \
          patch.object(pgt.PgTasksRepo, "clear_reminder", AsyncMock()):
         m_bot.send_message = AsyncMock(return_value=MagicMock(chat=MagicMock(id=111), message_id=1))
@@ -254,6 +257,7 @@ async def test_live_reminder_fire_keeps_recurring_reminder():
     with patch.object(tasks, "_scheduler", MagicMock()), \
          patch.object(tasks, "_bot") as m_bot, \
          patch.object(pgt.PgTasksRepo, "retrieve_page", AsyncMock(return_value=cur)), \
+         patch.object(pgt.PgTasksRepo, "retrieve_for_job", AsyncMock(return_value=cur)), \
          patch.object(pgt.PgTasksRepo, "set_in_progress", AsyncMock()), \
          patch.object(pgt.PgTasksRepo, "clear_reminder", clear), \
          patch.object(tasks, "save_task_reminder", AsyncMock()):

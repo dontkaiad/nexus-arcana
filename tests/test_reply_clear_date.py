@@ -35,7 +35,7 @@ async def test_a_reply_clears_the_date_without_a_model():
          patch.object(reply_update, "parse_reply", AsyncMock()) as model:
         assert await reply_update.handle_reply_update(message, "u") is True
 
-    saved = await PgTasksRepo().retrieve_page(task)
+    saved = await PgTasksRepo().retrieve_for_job(task)
     assert (saved.deadline, saved.reminder) == ("", "")
     model.assert_not_called()
     assert "Убрал дату" in message.answer.await_args.args[0]

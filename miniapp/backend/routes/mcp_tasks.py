@@ -206,7 +206,7 @@ async def mcp_reschedule_task(
     user_id = await get_user_id(tg_id)
     if not user_id:
         raise HTTPException(status_code=409, detail={"code": "owner_unknown", "message": "the owner has no user id"})
-    task = await _repo.retrieve_page(task_id)
+    task = await _repo.retrieve_page(task_id, user_id)
     if task is None or task.user_id != user_id:                      # чужая и несуществующая выглядят одинаково
         raise HTTPException(status_code=404, detail={"code": "not_found", "message": "task not found"})
     if task.status in _CLOSED_STATUSES or getattr(task, "archived", False):

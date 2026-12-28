@@ -58,7 +58,7 @@ async def record(user_id: str, action: str, task_id: str, tz_offset: int, client
                  before: Optional[dict] = None) -> None:
     """After a write. A journal that cannot be written costs the undo, never the task."""
     try:
-        task = await deeds._repo.retrieve_page(task_id)
+        task = await deeds._repo.retrieve_page(task_id, user_id)
         after = {**values(task, tz_offset), "title": task.title, "stamp": stamp(task)}
         await asyncio.to_thread(repo.add, user_id, action, task_id, before, after, client)
     except Exception as e:  # noqa: BLE001 — the type only: an error may carry her texts
@@ -69,8 +69,7 @@ def read(user_id: str, before: Optional[int], limit: int):
     """The journal with each task as it is now (None: the task is gone or not hers). Blocking."""
     out = []
     for w in repo.journal(user_id, before, limit):
-        task = pg_tasks_repo._get_sync(str(w["task_id"]))
-        out.append((w, task if task is not None and task.user_id == user_id else None))
+        out.append((w, pg_tasks_repo._get_sync(str(w["task_id"]), user_id)))
     return out
 
 

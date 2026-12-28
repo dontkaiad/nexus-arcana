@@ -156,7 +156,7 @@ async def _archive_one(domain: str, rec_id: str, user_id: str = "", left: Option
         return res.ok or res.outcome == deeds.ALREADY
     if domain == "notes":
         from nexus.repos.pg_notes_repo import PgNotesRepo
-        return bool(await PgNotesRepo().archive(rec_id))
+        return bool(await PgNotesRepo().archive(rec_id, user_id))
     if domain == "sessions":
         from arcana.repos.pg_sessions_repo import PgSessionsRepo
         return bool(await PgSessionsRepo().archive(rec_id, user_id))

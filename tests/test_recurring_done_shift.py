@@ -31,7 +31,10 @@ class FakeRepo:
         self.journal: list = []
         self.statuses: list = []
 
-    async def retrieve_page(self, _id):
+    async def retrieve_for_job(self, _id):
+        return await self.retrieve_page(_id)
+
+    async def retrieve_page(self, _id, user_id=""):
         return self.task
 
     async def set_in_progress(self, _id):

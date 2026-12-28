@@ -222,9 +222,9 @@ async def test_a_reminder_goes_and_the_hour_stays(owner, client):
     task = await _task(owner, "Созвон", f"{_day(1)}T18:00:00+03:00")
     with patch.object(writes, "get_user_id", AsyncMock(return_value=owner)), patch.object(writes, "today_user_tz", shell.today_user_tz):
         assert client.post(f"/api/tasks/{task}/edit", json={"reminder_date": _day(1), "time": "17:00"}).status_code == 200
-        assert (await PgTasksRepo().retrieve_page(task)).reminder
+        assert (await PgTasksRepo().retrieve_for_job(task)).reminder
         assert client.post(f"/api/tasks/{task}/edit", json={"no_reminder": True}).status_code == 200
-    saved = await PgTasksRepo().retrieve_page(task)
+    saved = await PgTasksRepo().retrieve_for_job(task)
     assert not saved.reminder and saved.deadline
 
 
