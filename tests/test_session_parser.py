@@ -103,7 +103,7 @@ async def test_invalid_client_name_single_flow_message_text():
 
 @pytest.mark.asyncio
 async def test_valid_client_name_single_flow_no_clarification():
-    """Валидное имя (single flow) → переспрос не шлётся, resolve_or_create вызывается."""
+    """Валидное имя (single flow) → переспрос не шлётся, клиент ищется."""
     import arcana.handlers.sessions as sess
     import core.client_resolve as cr
 
@@ -114,7 +114,7 @@ async def test_valid_client_name_single_flow_no_clarification():
     with patch("arcana.handlers.sessions.ask_claude",
                AsyncMock(side_effect=[good_json, "<p>ok</p>"])), \
          patch("arcana.handlers.sessions.get_user_tz", AsyncMock(return_value=3)), \
-         patch.object(cr, "resolve_or_create", roc), \
+         patch("arcana.handlers.new_client.known_or_ask", roc), \
          patch("arcana.handlers.sessions._save_and_post_triplet", AsyncMock()):
         await sess.handle_add_session(msg, "уля расклад", user_id="u")
 

@@ -14,6 +14,7 @@ from core.reply_update import (
     asks_to_clear_date,
     clear_dates,
     apply_updates,
+    NEW_CLIENT,
     format_applied,
     reply_head,
     get_db_id_for_type,
@@ -112,6 +113,13 @@ async def handle_reply_update(message: Message, user_id: str = "") -> bool:
             page_id, page_type, db_id, updates,
             user_id=user_id, tz_offset=tz_offset,
         )
+        new_client = applied.pop(NEW_CLIENT, None)
+        if new_client:
+            from arcana.handlers.new_client import ask
+            await ask(message, new_client, user_id=user_id, kind="reply", payload={"page_id": page_id})
+            if not applied:
+                await react(message, "🤔")
+                return True
         summary = await format_applied(applied)
 
         if card is not None:

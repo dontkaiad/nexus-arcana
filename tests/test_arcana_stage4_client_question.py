@@ -125,7 +125,7 @@ async def test_ritual_forced_client_name_resolves_client():
     ask = AsyncMock()
     with _rit_patches(_RIT_JSON), \
          patch("arcana.handlers.intent_resolve.ask_ritual_self_or_client", ask), \
-         patch("core.client_resolve.resolve_or_create", AsyncMock(return_value="c-olia")), \
+         patch("arcana.handlers.new_client.known_or_ask", AsyncMock(return_value="c-olia")), \
          patch("core.client_resolve.is_valid_client_name", return_value=True), \
          patch("core.work_relation.link_practice_record", AsyncMock(return_value=("w1", True))), \
          patch("core.message_pages.save_message_page", AsyncMock()), \
@@ -152,18 +152,17 @@ async def test_multi_session_person_subject_shows_resolve_dialog():
     items = [{"question": "что чувствует Пётр", "cards": ["a", "b", "c"]},
              {"question": "что думает", "cards": ["d", "e", "f"]}]
     msg = _msg("что чувствует Пётр\nчто думает")
-    save_pending = AsyncMock()
+    ask = AsyncMock()
 
     with patch.object(sess._client_repo, "find", AsyncMock(return_value=None)), \
-         patch("arcana.pending_tarot.save_pending", save_pending), \
+         patch("arcana.handlers.new_client.ask", ask), \
          patch("core.client_resolve.is_valid_client_name", return_value=True):
-        await sess._handle_multi_session(
+        written = await sess._handle_multi_session(
             msg, data, items, timezone(timedelta(hours=3)), 3.0, "u",
         )
 
-    assert save_pending.await_args.args[1]["type"] == "client_resolve_pending"
-    txt = msg.answer.await_args.args[0]
-    assert "Пётр" in txt
+    assert written is False
+    assert ask.await_args.args[1] == "Пётр" and ask.await_args.kwargs["kind"] == "reading_multi"
 
 
 @pytest.mark.asyncio
@@ -177,10 +176,10 @@ async def test_multi_session_self_marker_no_dialog():
     items = [{"question": "что чувствует Пётр ко мне", "cards": ["a"]},
              {"question": "наши перспективы", "cards": ["b"]}]
     msg = _msg("что чувствует Пётр ко мне, наши перспективы — это мне расклад")
-    save_pending = AsyncMock()
+    ask = AsyncMock()
 
     with patch.object(sess._client_repo, "find", AsyncMock(return_value=None)), \
-         patch("arcana.pending_tarot.save_pending", save_pending), \
+         patch("arcana.handlers.new_client.ask", ask), \
          patch("core.client_resolve.resolve_self_client", AsyncMock(return_value="self-1")), \
          patch("core.client_resolve.is_valid_client_name", return_value=True), \
          patch.object(sess, "_resolve_category", AsyncMock(side_effect=RuntimeError("stop"))):
@@ -189,12 +188,7 @@ async def test_multi_session_self_marker_no_dialog():
                 msg, data, items, timezone(timedelta(hours=3)), 3.0, "u",
             )
 
-    # до диалога дело не дошло — client_resolve_pending не сохранён
-    assert not any(
-        c.args and isinstance(c.args[1], dict)
-        and c.args[1].get("type") == "client_resolve_pending"
-        for c in save_pending.await_args_list
-    )
+    ask.assert_not_awaited()      # до вопроса дело не дошло
 
 
 @pytest.mark.asyncio

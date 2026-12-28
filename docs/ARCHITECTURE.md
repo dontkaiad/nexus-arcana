@@ -385,10 +385,9 @@ one per-bot is treated as a bug.
 - **Preview-flow** (`arcana/handlers/work_preview.py`) — parse → show a preview with
   `[✅ Сохранить]` → only then write. Nexus tasks ask first only when something is missing;
   a task with a named date is saved at once and edited from its card.
-- **`resolve_or_create` / `resolve_self_client`** (`core/client_resolve.py`) — a client
-  name extracted from a session, ritual or work goes through one resolver that
-  finds-or-creates the row, announces «🆕 Создала клиента X», and wires a reply hook to
-  change the type.
+- **`known_or_ask` / `resolve_self_client`** (`arcana/handlers/new_client.py`, `core/client_resolve.py`) — a client
+  name extracted from a session, ritual or work is looked up; a name with no card is asked about with buttons and the
+  parsed record is held until the answer (ADR-0083). No card is created without a tap.
 - **`work_relation.link_practice_record`** (`core/work_relation.py`) — on a done
   session/ritual with a client, find the open Work of that category *or create one*,
   link the event's `work_id`, close the Work.

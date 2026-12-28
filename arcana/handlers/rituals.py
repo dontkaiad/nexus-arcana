@@ -71,51 +71,58 @@ async def handle_add_ritual(
     message: Message, text: str, user_id: str = "", *,
     forced_client_name: Optional[str] = None,
     forced_self: bool = False,
-) -> None:
+    parsed: Optional[dict] = None,
+    chosen: Optional[tuple] = None,
+) -> bool:
+    """True when the ritual is written. `parsed` and `chosen` (client id, name; name None: her own) come from the
+    record that waited for «Завести клиента?»: the message is not read a second time."""
     try:
         tg_id = message.from_user.id
         tz_offset = await get_user_tz(tg_id)
         tz = timezone(timedelta(hours=tz_offset))
 
-        # Если есть pending clarification — мерджим старый ввод с новым.
-        from arcana.pending_tarot import get_pending, save_pending, delete_pending
-        pending = await get_pending(tg_id)
-        accumulated_text = text
-        if pending and pending.get("type") == "awaiting_ritual_clarification":
-            accumulated_text = (pending.get("text") or "") + "\n" + text
+        if parsed is None:
+            # Если есть pending clarification — мерджим старый ввод с новым.
+            from arcana.pending_tarot import get_pending, save_pending, delete_pending
+            pending = await get_pending(tg_id)
+            accumulated_text = text
+            if pending and pending.get("type") == "awaiting_ritual_clarification":
+                accumulated_text = (pending.get("text") or "") + "\n" + text
 
-        raw = await ask_claude(
-            accumulated_text, system=PARSE_RITUAL_SYSTEM, max_tokens=600,
-            role="parse", temperature=0,
-        )
-        try:
-            raw = raw.strip().removeprefix("```json").removeprefix("```").removesuffix("```").strip()
-            data = json.loads(raw)
-        except Exception:
-            await log_error(text, "parse_error", bot_label="🌒 Arcana", error_code="–")
-            await message.answer("⚠️ Не смог разобрать ритуал. Опиши подробнее.")
-            return
+            raw = await ask_claude(
+                accumulated_text, system=PARSE_RITUAL_SYSTEM, max_tokens=600,
+                role="parse", temperature=0,
+            )
+            try:
+                raw = raw.strip().removeprefix("```json").removeprefix("```").removesuffix("```").strip()
+                data = json.loads(raw)
+            except Exception:
+                await log_error(text, "parse_error", bot_label="🌒 Arcana", error_code="–")
+                await message.answer("⚠️ Не смог разобрать ритуал. Опиши подробнее.")
+                return False
 
-        # Если Sonnet говорит «слишком короткий ввод» — спрашиваем уточнение
-        # и сохраняем накопленный текст в pending.
-        if data.get("needs_clarification") is True and not pending:
-            await save_pending(tg_id, {
-                "type": "awaiting_ritual_clarification",
-                "text": accumulated_text,
-            })
-            await message.answer(CLARIFICATION_TEXT)
-            return
-        # После уточнения чистим pending независимо от исхода.
-        if pending and pending.get("type") == "awaiting_ritual_clarification":
-            await delete_pending(tg_id)
+            # Если Sonnet говорит «слишком короткий ввод» — спрашиваем уточнение
+            # и сохраняем накопленный текст в pending.
+            if data.get("needs_clarification") is True and not pending:
+                await save_pending(tg_id, {
+                    "type": "awaiting_ritual_clarification",
+                    "text": accumulated_text,
+                })
+                await message.answer(CLARIFICATION_TEXT)
+                return False
+            # После уточнения чистим pending независимо от исхода.
+            if pending and pending.get("type") == "awaiting_ritual_clarification":
+                await delete_pending(tg_id)
+        else:
+            data, accumulated_text = parsed, text
 
-        client_name = forced_client_name or data.get("client_name")
+        client_name = chosen[1] if chosen else (forced_client_name or data.get("client_name"))
         subject_name = (data.get("subject_name") or "").strip() or None
         client_id = None
 
         # #154 стадия 4: полная неоднозначность — нет заказчика, есть человек-
         # цель ритуала, в тексте нет self-маркера → спросить [Себе]/[Клиент].
-        if not forced_self and not forced_client_name and not client_name and subject_name:
+        if not chosen and not forced_self and not forced_client_name and not client_name and subject_name:
             from arcana.handlers.intent_resolve import (
                 is_self_marked, ask_ritual_self_or_client,
             )
@@ -125,14 +132,20 @@ async def handle_add_ritual(
                 )
                 return
 
-        if client_name:
-            from core.client_resolve import resolve_or_create, is_valid_client_name
+        if chosen:
+            client_id = chosen[0]
+        elif client_name:
+            from core.client_resolve import is_valid_client_name
             if not is_valid_client_name(client_name):
                 await message.answer("🤔 Не разобрала имя клиента — напиши ещё раз?")
-                return
-            client_id = await resolve_or_create(
-                message, client_name, user_id=user_id,
+                return False
+            from arcana.handlers.new_client import known_or_ask
+            client_id = await known_or_ask(
+                message, client_name, user_id=user_id, kind="ritual",
+                payload={"data": data, "text": accumulated_text},
             )
+            if not client_id:
+                return False
         else:
             # Личный ритуал → на self-клиента «Кай» (группировка + Работа, #154).
             from core.client_resolve import resolve_self_client
@@ -175,11 +188,11 @@ async def handle_add_ritual(
         )
         if saved.outcome == rituals_gate.ALREADY:
             await message.answer("Такой ритуал сегодня уже записан, второй раз не пишу.")
-            return
+            return True
         result = saved.ritual
         if not result:
             await message.answer("⚠️ Ошибка записи в Notion.")
-            return
+            return False
 
         # Привязка к Работе (категория ✨ Ритуал): открытая → закрыть, нет →
         # завести задним числом и закрыть (#151 + #154 стадия 5).
@@ -278,6 +291,7 @@ async def handle_add_ritual(
                 )
             except Exception as e:
                 logger.warning("barter prompt failed: %s", e)
+        return True
 
     except Exception as e:
         trace = tb.format_exc()
@@ -299,3 +313,4 @@ async def handle_add_ritual(
         )
         notion_status = "залогировано"
         await message.answer(f"❌ {suffix} · {notion_status}")
+        return False

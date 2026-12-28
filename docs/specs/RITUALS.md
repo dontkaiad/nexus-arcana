@@ -84,8 +84,8 @@ non-exhaustive:
 `PgRitualsRepo` (`arcana/repos/pg_rituals_repo.py`):
 
 - **create** — inserts a ritual; the client is resolved beforehand via
-  `core/client_resolve.py` and passed as `client_id`. Since #154 a ritual
-  **always** has a `client_id`: a named заказчик → `resolve_or_create`; no
+  `arcana/handlers/new_client.py` and passed as `client_id`. Since #154 a ritual
+  **always** has a `client_id`: a named заказчик → `known_or_ask` (asked when there is no card); no
   name → the 🌟 Self client («Кай», auto-created by `resolve_self_client`).
   When the Haiku parse yields no `client_name` but a `subject_name` (the
   person the rite targets) and the text carries no self-marker

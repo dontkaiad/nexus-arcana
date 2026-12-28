@@ -75,6 +75,7 @@ PERSISTENT_DBS = {
     "pending_tasks.db": ("nexus.handlers.tasks", "_PENDING_DB", "nexus"),
     "pending_note_edit.db": ("nexus.pending_note_edit", "DB_PATH", "nexus"),
     "pending_clients.db": ("arcana.pending_clients", "DB_PATH", "arcana"),
+    "pending_new_client.db": ("arcana.pending_new_client", "DB_PATH", "arcana"),
     "pending_client_photo.db": ("arcana.pending_client_photo", "DB_PATH", "arcana"),
     "pending_tarot.db": ("arcana.pending_tarot", "DB_PATH", "arcana"),
     "pending_grimoire_search.db": ("arcana.pending_grimoire_search", "DB_PATH", "arcana"),
