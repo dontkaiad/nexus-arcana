@@ -887,6 +887,9 @@ async def process_text(msg: Message, text: str, user_id: str = "", *, agent: boo
         if lines:
             await _say_records(msg, lines, user_id)
 
+        if unknown_clarify_text and len(items) == 1 and await agent_live.instead_of_question(msg):
+            _pkv.delete(msg.from_user.id, _PK_UNKNOWN)
+            return
         # Show UI if unknown — offer action buttons
         if unknown_clarify_text:
             short = unknown_clarify_text[:60]
