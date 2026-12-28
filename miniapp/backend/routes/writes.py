@@ -1068,7 +1068,8 @@ async def session_verify(
         raise HTTPException(status_code=404, detail="session not found")
 
     outcome_code = _SESSION_STATUS_TO_OUTCOME.get(body.status, "unverified")
-    ok = await _sessions_pg_repo.set_outcome(session_id, outcome_code, user_id)
+    from core.arcana_gate import sessions as sessions_gate
+    ok, _ = await sessions_gate.verdict(user_id, session_id, outcome_code)
     if not ok:
         raise HTTPException(status_code=500, detail="failed to update Сбылось")
 
