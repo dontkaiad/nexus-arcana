@@ -57,3 +57,15 @@ async def test_two_limits_keep_their_names(world, monkeypatch):
     await world.say("лимит на кафе 5000 и на продукты 8000")
     await world.press(world.buttons()["продукты 8 000"])
     assert [(c, float(a)) for c, a in _sql(LINES, u=U)] == [("🍜 Продукты", 8000.0)]
+
+
+async def test_a_limit_line_beside_the_list_keeps_its_name(world, monkeypatch):
+    Model(monkeypatch, [use("plan", action="limit", name="импульсивные", category="💳 Прочее")])
+    await world.say("лимит на импульсивные 3000")
+    assert [c for c, _ in _sql(LINES, u=U)] == ["🎲 Импульсивные"]
+
+
+def test_the_name_of_a_spending_is_not_read_as_a_category():
+    ctx = type("Ctx", (), {"tz_offset": 3, "spoken_at": None})()
+    todo = plan._todo(ctx, {"action": "one_off", "name": "продление паспорта", "category": "💳 Прочее"})
+    assert todo["category"] == "💳 Прочее"

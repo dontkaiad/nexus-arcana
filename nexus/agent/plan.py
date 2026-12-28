@@ -5,7 +5,7 @@ from datetime import timedelta, timezone
 from typing import Any, Dict, List
 
 from core import budget_lines
-from core.budget import display_limit_name
+from core.budget import LIMIT_DISPLAY, display_limit_name
 from core.config import EXPENSE_CATEGORIES
 from core.repos import row_snapshot
 from nexus.agent import money
@@ -15,9 +15,10 @@ from nexus.handlers.finance import _cat_link
 
 
 def category_of(word: str) -> str:
-    """«кафе», «привычки» → the category of the closed list; '' when her word names none or more than one."""
+    """«кафе», «привычки» → the category of the closed list, «импульсивные» → her own limit line beside the list;
+    '' when her word names none or more than one. For a limit only: the name of a spending is free text."""
     known = display_limit_name(word.strip())
-    if known in EXPENSE_CATEGORIES:
+    if known in EXPENSE_CATEGORIES or known in LIMIT_DISPLAY.values():
         return known
     stem = word.strip().casefold()[:4]
     hits = [c for c in EXPENSE_CATEGORIES if len(stem) > 2 and stem in c.casefold()]
@@ -27,8 +28,9 @@ def category_of(word: str) -> str:
 def _todo(ctx, args: Dict[str, Any]) -> dict:
     name = " ".join(str(args.get("name") or "").split())[:100]
     zone = timezone(timedelta(hours=ctx.tz_offset))
+    own = category_of(name) if str(args.get("action")) == "limit" else ""
     return {"what": "plan", "op": str(args.get("action")), "name": name,
-            "category": category_of(name) or str(args.get("category") or ""),
+            "category": own or str(args.get("category") or ""),
             "date": ctx.spoken_at.astimezone(zone).date().isoformat() if ctx.spoken_at else None}
 
 
@@ -51,7 +53,7 @@ async def apply(ctx, msg, calls: List[Dict[str, Any]]) -> Outcome:
 
 async def run(ctx, msg, todo: Dict[str, Any]) -> Outcome:
     amount, category = float(todo["amount"]), todo["category"]
-    if category not in EXPENSE_CATEGORIES:
+    if category not in EXPENSE_CATEGORIES and not (todo["op"] == "limit" and category in LIMIT_DISPLAY.values()):
         return Outcome(question=f"Какая категория у «{todo['name']}»?",
                        choices={**{c: {**todo, "category": c} for c in money.ASKED["expense"][:3]}, NO: None})
     if todo["op"] == "one_off":                 # an ordinary expense with no remarks under it, as the old command
