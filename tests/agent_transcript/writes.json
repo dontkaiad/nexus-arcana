@@ -46,6 +46,18 @@
      "model": "claude-haiku-4-5-20251001",
      "system": "shared/system-c64470131e.json",
      "temperature": 0
+    },
+    {
+     "max_tokens": 100,
+     "messages": [
+      {
+       "role": "user",
+       "content": "Заметка: Окно у Тучки\nСуществующие теги: ['💡 Идея', '🧠 Мысль', 'аркана', 'ателье']"
+      }
+     ],
+     "model": "claude-haiku-4-5-20251001",
+     "system": "shared/system-fbb2501cdf.json",
+     "temperature": 0
     }
    ],
    "rows": [
@@ -230,6 +242,23 @@
      }
     },
     {
+     "table": "llm_call_log",
+     "added": {
+      "id": "<id>",
+      "ok": true,
+      "ts": "<database time>",
+      "label": "parse:nexus.note_tags.pick_tags",
+      "model": "claude-haiku-4-5-20251001",
+      "thinking": "off",
+      "cache_ttl": null,
+      "in_tokens": 1000,
+      "latency_ms": "<ms>",
+      "out_tokens": 50,
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0
+     }
+    },
+    {
      "table": "mcp_memory_writes",
      "added": {
       "id": 1491001,
@@ -390,6 +419,13 @@
      }
     },
     {
+     "table": "note_tag_map",
+     "added": {
+      "tag_id": 2,
+      "note_id": 1176001
+     }
+    },
+    {
      "table": "notes",
      "added": {
       "id": 1176001,
@@ -454,7 +490,7 @@
    "replies": [
     {
      "method": "SendMessage",
-     "text": "<b>Забрать посылку</b>\nзавтра в 14:00 · Прочее\n\n<b>свечи, спички</b>\nв покупки\n\n<b>Окно у Тучки</b>\nзаметка\n\n<b>Тучка не ест курицу</b>\nя",
+     "text": "<b>Забрать посылку</b>\nзавтра в 14:00 · Прочее\n\n<b>свечи, спички</b>\nв покупки\n\n<b>Окно у Тучки</b>\nзаметка: Мысль\n\n<b>Тучка не ест курицу</b>\nя",
      "parse_mode": "HTML",
      "buttons": [
       [
