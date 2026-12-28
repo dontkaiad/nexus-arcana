@@ -196,14 +196,14 @@ async def _apply_edit(
         if record_type == "finance":
             from core.repos.finance_repo import _repo as _fin_repo
             if field == "category":
-                ok = await _fin_repo.update_field(page_id, "category", new_value)
+                ok = await _fin_repo.update_field(page_id, "category", new_value, user_id)
                 label = title or "последняя запись"
                 if ok:
                     await message.answer(f"✏️ Категория{ctx_label}:\n🏷 → {new_value}")
                 else:
                     await message.answer("Не поменял категорию. Напиши ещё раз.")
             elif field == "source":
-                ok = await _fin_repo.update_field(page_id, "source", new_value)
+                ok = await _fin_repo.update_field(page_id, "source", new_value, user_id)
                 if ok:
                     await message.answer(f"✏️ Источник{ctx_label}:\n💳 → {new_value}")
                 else:

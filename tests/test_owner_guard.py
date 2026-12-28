@@ -113,7 +113,6 @@ KNOWN_UNSCOPED: set[str] = {
     "core/auth_grants.py:_display_name_sync",
     "core/booking/repo.py:_get_for_job_sync",     # reminder jobs: armed over every owner's bookings
     "core/memory_search.py:_load",
-    "core/repos/pg_cushion_repo.py:_increment_sync",
     "core/repos/pg_identity_repo.py:_get_all_sync",
     "core/repos/pg_identity_repo.py:_get_by_notion_id_sync",
     "core/repos/pg_identity_repo.py:_get_by_tg_id_sync",
@@ -194,9 +193,6 @@ KNOWN_UNSCOPED_WRITES: set[str] = {
     "core/memory_shelf.py:_subject_sql",
     "core/name_mentions.py:named",
     "core/repos/pg_cats_repo.py:sync_norm",
-    "core/repos/pg_cushion_repo.py:_increment_sync",
-    "core/repos/pg_finance_repo.py:_ap_update_sync",
-    "core/repos/pg_finance_repo.py:_nb_update_sync",
     "core/repos/pg_memory_consolidate_repo.py:_archive",
     "core/repos/pg_memory_proposals_repo.py:_restore",
     "core/repos/pg_memory_proposals_repo.py:index_rows",
