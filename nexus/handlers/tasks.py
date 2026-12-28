@@ -749,9 +749,9 @@ async def _owner_zone(tg_id: int) -> int:
     return await _get_user_tz(tg_id)
 
 
-async def _unspend_note(finance_id: str) -> None:
+async def _unspend_note(finance_id: str, user_id: str) -> None:
     from core.repos.finance_repo import FinanceRepo
-    await FinanceRepo().delete(finance_id, "☀️ Nexus")
+    await FinanceRepo().delete(finance_id, "☀️ Nexus", user_id=user_id)
 
 
 deed_ports.register(jobs_port=_Jobs(), spend_port=_spend_note, meeting_port=_meeting_moved, tz_port=_owner_zone,

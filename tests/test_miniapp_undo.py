@@ -154,14 +154,14 @@ async def test_a_repeating_thing_keeps_its_date(owner, jobs, client):
 async def test_undone_done_of_a_repeating_task_leaves_cycle_and_streaks_as_before(owner, jobs, client):
     task = await _task(owner, deadline=_day(), reminder=f"{_day()}T10:00:00+03:00", repeat="Ежедневно")
     before = await _state(task)
-    snapshot = await PgTasksRepo().snapshot(task)
+    snapshot = await PgTasksRepo().snapshot(task, owner)
 
     answer = client.post(f"/api/tasks/{task}/done", json={})
     assert answer.json()["outcome"] == "shifted" and streaks.get_streak(TG)["streak"] == 1
     assert _undo(client, answer).status_code == 200
 
     assert await _state(task) == before
-    assert await PgTasksRepo().snapshot(task) == snapshot           # the journal line is gone too
+    assert await PgTasksRepo().snapshot(task, owner) == snapshot           # the journal line is gone too
     assert streaks.snapshot_streak(TG) == {}
     from core.task_streaks import snapshot_task_streak
     assert snapshot_task_streak(TG, task) == {}
@@ -223,10 +223,10 @@ async def test_an_edit_of_a_thing_is_taken_back_with_its_date(owner, client):
     await repo.add_item(name="Корм", list_type="🛒 Покупки", user_id=owner)
     with get_engine().connect() as conn:
         item_id = str(conn.execute(text("SELECT id FROM nexus_lists WHERE user_id = :u"), {"u": owner}).scalar_one())
-    before = await repo.snapshot(item_id)
+    before = await repo.snapshot(item_id, owner)
 
     answer = client.patch(f"/api/lists/{item_id}", json={"name": "Корм котам", "expires": "2031-03-01", "price_plan": 7})
-    assert await repo.snapshot(item_id) != before
+    assert await repo.snapshot(item_id, owner) != before
     assert _undo(client, answer).status_code == 200
 
-    assert await repo.snapshot(item_id) == before
+    assert await repo.snapshot(item_id, owner) == before

@@ -53,10 +53,10 @@ async def cancel(task_id: str, *, user_id: str, tg_id: int = 0, source: str, mee
     if ahead and meeting == ASK:
         return Cancelled(ASK_MEETING, title=task.title)
 
-    before = await deeds._repo.snapshot(task.id)
+    before = await deeds._repo.snapshot(task.id, user_id)
     if not await deeds._repo.claim_cancel(task.id, user_id):    # the claim first: one press tells the friend
         return Cancelled(deeds.ALREADY, title=task.title)
-    after = await deeds._repo.snapshot(task.id)
+    after = await deeds._repo.snapshot(task.id, user_id)
     if before and after:
         result.undo = {"row": {k: v for k, v in before["row"].items() if after["row"].get(k) != v},
                        "journal": before["journal"]}
@@ -81,7 +81,7 @@ async def restore(task_id: str, *, user_id: str, undo: Optional[dict]) -> bool:
     """The row and its journal as they were before the cancel. The caller sets the jobs."""
     if not undo or not await deeds._owned(task_id, user_id):
         return False
-    await deeds._repo.restore(task_id, undo["row"], undo["journal"])
+    await deeds._repo.restore(task_id, undo["row"], undo["journal"], user_id)
     return True
 
 

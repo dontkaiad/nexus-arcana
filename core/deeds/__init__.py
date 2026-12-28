@@ -183,21 +183,21 @@ async def _spend(task, *, tg_id: int, cycle: str, made_on: str, write: bool) -> 
     return Expense(description, amount, str(finance_id))
 
 
-async def _delete_expense(finance_id: str) -> None:
+async def _delete_expense(finance_id: str, user_id: str) -> None:
     if not ports.unspend:
         raise RuntimeError("no way to remove the expense here")      # the claim stays, the expense is still there
-    await ports.unspend(finance_id)
+    await ports.unspend(finance_id, user_id)
 
 
-async def _take_back(task_id: str, cycle: str, finance_id: Optional[str]) -> None:
+async def _take_back(task_id: str, cycle: str, finance_id: Optional[str], user_id: str) -> None:
     if finance_id:
-        await _delete_expense(finance_id)
+        await _delete_expense(finance_id, user_id)
     expenses.release(task_id, cycle)
 
 
-async def forget_expense(task_id: str, finance_id: str) -> None:
+async def forget_expense(task_id: str, finance_id: str, user_id: str) -> None:
     """«Отменить» right after «done»: the expense it wrote goes, and the cycle may spend again."""
-    await _delete_expense(finance_id)
+    await _delete_expense(finance_id, user_id)
     expenses.release_finance(task_id, finance_id)
 
 
@@ -306,11 +306,11 @@ async def decline_expense(task_id: str, cycle: str, *, user_id: str) -> Done:
     return Done(DONE if expenses.take_offer(task.id, cycle) is not None else ALREADY, title=task.title)
 
 
-async def withdraw_expense(task_id: str, cycle: str) -> None:
+async def withdraw_expense(task_id: str, cycle: str, user_id: str) -> None:
     """The «done» that asked is taken back: the question goes, and the expense «Да» wrote goes with it."""
     expenses.take_offer(task_id, cycle)
     for made_cycle, finance_id in expenses.of_cycle(task_id, cycle):
-        await _take_back(task_id, made_cycle, finance_id)
+        await _take_back(task_id, made_cycle, finance_id, user_id)
 
 
 async def reopen(task_id: str, *, user_id: str, tg_id: int, chat_id: Optional[int] = None,
@@ -323,7 +323,7 @@ async def reopen(task_id: str, *, user_id: str, tg_id: int, chat_id: Optional[in
     now_local = datetime.now(_zone(tz))
     marked_on = (to_local_wall(task.completed_at, tz)[:10] if task.completed_at else now_local.strftime("%Y-%m-%d"))
     for cycle, finance_id in expenses.made_by(task.id, marked_on):
-        await _quietly("expense removal", lambda: _take_back(task.id, cycle, finance_id))
+        await _quietly("expense removal", lambda: _take_back(task.id, cycle, finance_id, user_id))
     expenses.drop_offers(task.id, marked_on)
     reminder = _reminder_wall(task, tz)
     if reminder < now_local.strftime("%Y-%m-%dT%H:%M"):
@@ -401,7 +401,7 @@ async def open_tasks(user_id: str) -> list:
 
 async def snapshot(task_id: str, *, user_id: str) -> Optional[dict]:
     """The row and its journal before an action, for «Вернуть»."""
-    return await _repo.snapshot(task_id) if await _owned(task_id, user_id) else None
+    return await _repo.snapshot(task_id, user_id) if await _owned(task_id, user_id) else None
 
 
 async def changed_since(task_id: str, before: Optional[dict], *, user_id: str) -> Optional[dict]:
@@ -416,7 +416,7 @@ async def put_back(task_id: str, *, user_id: str, tg_id: int, before: Optional[d
     """The row as it was, and its jobs armed by it."""
     if not before or not await _owned(task_id, user_id):
         return False
-    await _repo.restore(task_id, before["row"], before["journal"])
+    await _repo.restore(task_id, before["row"], before["journal"], user_id)
     task = await _owned(task_id, user_id)
     tz = await _tz(tg_id, None)
     now_local = datetime.now(_zone(tz))

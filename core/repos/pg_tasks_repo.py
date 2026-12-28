@@ -757,10 +757,10 @@ class PgTasksRepo:
     async def reopen(self, page_id: str, user_id: str) -> bool:
         return await asyncio.to_thread(_reopen_sync, page_id, user_id)
 
-    async def snapshot(self, page_id: str) -> Optional[dict]:
+    async def snapshot(self, page_id: str, user_id: str) -> Optional[dict]:
         """The row as it is and the newest line of its journal: what an undo goes back to."""
         def _take():
-            row = row_snapshot.take(get_engine(), tasks, page_id)
+            row = row_snapshot.take_owned(get_engine(), tasks, page_id, user_id)
             if row is None:
                 return None
             with get_engine().connect() as conn:
@@ -769,12 +769,13 @@ class PgTasksRepo:
             return {"row": row, "journal": last or 0}
         return await asyncio.to_thread(_take)
 
-    async def restore(self, page_id: str, values: dict, journal: int) -> None:
+    async def restore(self, page_id: str, values: dict, journal: int, user_id: str) -> None:
         def _put():
-            row_snapshot.put(get_engine(), tasks, page_id, values)
+            row_snapshot.put_owned(get_engine(), tasks, page_id, values, user_id)
+            mine = select(tasks.c.id).where(tasks.c.id == int(page_id), tasks.c.user_id == require_owner(user_id))
             with get_engine().begin() as conn:
                 conn.execute(task_completions.delete().where(
-                    task_completions.c.task_id == int(page_id), task_completions.c.id > journal))
+                    task_completions.c.task_id.in_(mine), task_completions.c.id > journal))
         await asyncio.to_thread(_put)
 
     async def record_completion(self, page_id: str, done_by: str = "", source: str = "app") -> bool:

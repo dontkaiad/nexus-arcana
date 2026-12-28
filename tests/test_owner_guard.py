@@ -65,6 +65,24 @@ def raw_sql(names: set):
     return re.compile(r"\b(?:FROM|JOIN|UPDATE|INTO)\s+(?:%s)\b" % "|".join(sorted(names)), re.I)
 
 
+def by_given_table(fn) -> bool:
+    """A helper that reads or changes a table it is handed (`table: Table`) and never says `user_id`: the table name is
+    at the caller, so the two rules above cannot see it (#367: «Вернуть» read and wrote a row by its number alone)."""
+    given = {a.arg for a in fn.args.args + fn.args.kwonlyargs if a.annotation and ast.unparse(a.annotation).endswith("Table")}
+    if not given or "user_id" in ast.unparse(fn):
+        return False
+    return any(isinstance(c, ast.Call) and getattr(c.func, "attr", getattr(c.func, "id", "")) in ("select", "update", "delete")
+               and any(isinstance(n, ast.Name) and n.id in given
+                       for a in list(c.args) + ([c.func.value] if isinstance(c.func, ast.Attribute) else [])
+                       for n in ast.walk(a))
+               for c in ast.walk(fn))
+
+
+def helpers_without_owner() -> list[str]:
+    return sorted(f"{name}:{fn.name}" for name, tree in sources() for fn in ast.walk(tree)
+                  if isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)) and by_given_table(fn))
+
+
 def unscoped_writes() -> set[str]:
     owned, raw = owned_tables(), raw_sql(owned_names())
     return {f"{name}:{fn.name}" for name, tree in sources() for fn in ast.walk(tree)
@@ -161,3 +179,15 @@ def test_no_new_change_of_an_owned_table_without_an_owner():
 
 def test_the_list_of_old_writes_only_shrinks():
     assert sorted(KNOWN_UNSCOPED_WRITES - unscoped_writes()) == [], "delete these from KNOWN_UNSCOPED_WRITES"
+
+
+def test_the_fourth_rule_sees_a_row_by_number_of_a_handed_table():
+    seen = lambda code: by_given_table(ast.parse(code).body[0])
+    assert seen("def take(engine, table: Table, i):\n    c.execute(select(table).where(table.c.id == i))")
+    assert seen("def put(engine, table: Table, i, v):\n    c.execute(update(table).where(table.c.id == i).values(**v))")
+    assert seen("def remove(engine, table: Table, i):\n    c.execute(table.delete().where(table.c.id == i))")
+    assert not seen("def take(engine, table: Table, i, user_id):\n    c.execute(select(table).where(table.c.user_id == user_id))")
+
+
+def test_no_helper_takes_a_table_and_a_row_without_an_owner():
+    assert helpers_without_owner() == []

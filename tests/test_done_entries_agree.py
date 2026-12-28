@@ -64,7 +64,7 @@ def world(request):
     w = World(getattr(request, "param", 3))
     ps = [
         patch.object(ports, "jobs", w.jobs), patch.object(ports, "spend", w.spend),
-        patch.object(deeds, "_delete_expense", AsyncMock(side_effect=lambda f: w.deleted.append(f))),
+        patch.object(deeds, "_delete_expense", AsyncMock(side_effect=lambda f, *_: w.deleted.append(f))),
         patch("core.day_streak.update_streak", w.daily),
         patch("core.task_streaks.update_task_streak", w.series),
         patch("core.bot_notify.clear_task_reminder", AsyncMock(return_value=False)),
