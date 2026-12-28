@@ -447,6 +447,8 @@ def _find_by_category_sync(
     )
     if confirmed_only:
         q = q.where(memories.c.review_status == "confirmed").where(_not_rejected_person()).where(_not_rejected_cat(user_id))
+    elif cats_gate.elsewhere(user_id):
+        q = q.where(_not_rejected_cat(user_id))
     if category:
         q = q.where(memories.c.category == category)
     if scope and scope != "global":

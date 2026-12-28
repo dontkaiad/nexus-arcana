@@ -24,6 +24,8 @@ from core.repos.memories_table import memories
 from core.repos.pg_memory_repo import PgMemoryRepo
 from tests.deeds_stub import jobs_into
 
+from core.repos.memory_repo import Memory
+
 MARK = "test-cats-backend"
 OWNER_TG = 700000124
 TODAY = datetime.now(timezone(timedelta(hours=3))).date()
@@ -296,3 +298,49 @@ def test_api_closes_the_reading_routes_but_the_list_with_the_care_lines(monkeypa
     for path in ("/api/cats/general", "/api/cats/3", "/api/cat-health/summary"):
         with pytest.raises(HTTPException):
             asyncio.run(cats_local_writes(get(path)))
+
+
+@pytest.mark.parametrize("said, cats_meant", [
+    ("что нельзя котам", True), ("что нельзя для кошек", True), ("как там котики", True), ("у меня аллергия на котов?", True),
+    ("в котором часу я пью таблетки", False), ("что купить для котлет", False), ("котировки", False), ("телефон Котовой", False),
+])
+def test_only_a_whole_word_about_cats_sends_a_question_to_the_app(said, cats_meant):
+    from core.cat_blocks import about_cats
+    assert about_cats(said) is cats_meant
+
+
+@pytest.mark.asyncio
+async def test_a_question_that_only_says_cats_searches_the_owners_facts_too(monkeypatch):
+    app = FakeCatApp()
+    app.facts.append({"id": 13, "cat_id": None, "text": "котам нельзя лук", "type": "important", "review_status": "confirmed"})
+    use(monkeypatch, "api", app)
+    mine = Memory(id="7", fact="аллергия на котов", category="🏥 Здоровье", user_id=MARK)
+    with patch("core.memory_search.hybrid_search", AsyncMock(return_value=[memory_search.Hit(memory_id=7, score=1.0, memory=mine)])):
+        res = await memory_search.answer("у меня аллергия на котов?", user_id=MARK)
+    said = [h.memory.fact for g in res.groups for h in g.hits]
+    assert "аллергия на котов" in said and "котам нельзя лук" in said
+
+
+@pytest.mark.asyncio
+async def test_all_facts_shows_again_what_the_app_holds(monkeypatch):
+    app = FakeCatApp()
+    app.facts.append({"id": 13, "cat_id": None, "text": "котам нельзя лук", "type": "important", "review_status": "confirmed"})
+    use(monkeypatch, "api", app)
+    assert (await memory_search.load_shown([-13]))[-13].fact == "котам нельзя лук"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("name", ["delete_memory", "deactivate_memory"])
+async def test_forgetting_the_cats_category_touches_no_row_left_here(monkeypatch, name):
+    from core import memory as core_memory
+    with get_engine().begin() as c:
+        c.execute(memories.insert().values(user_id=MARK, category="🐾 Коты", key_name="cats_old", fact_text="старая копия",
+                                           review_status="confirmed"))
+    use(monkeypatch, "api")
+    message = AsyncMock()
+    await getattr(core_memory, name)(message, "коты", user_id=MARK)
+    assert message.answer.await_args.args[0] == cats_gate.CatsMoved.say
+    with get_engine().connect() as c:
+        row = c.execute(memories.select().where(memories.c.user_id == MARK)).one()
+    assert row.is_current and not row.is_archived
+    assert await core_memory._find_pages_by_hint("коты", use_semantic=False, user_id=MARK, confirmed_only=False) == []

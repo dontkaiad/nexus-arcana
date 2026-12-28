@@ -202,6 +202,22 @@ def _load(ids: List[int]) -> Dict[int, Memory]:
     return {int(r.id): _row_to_memory(r) for r in rows}
 
 
+async def load_shown(ids: List[int]) -> Dict[int, Memory]:
+    """The facts of an answer by their ids, to show them again. A negative id is a fact of the cat app, asked there."""
+    found = await asyncio.to_thread(_load, [i for i in ids if i > 0])
+    away = {i for i in ids if i < 0}
+    if away:
+        from core import memory_domains
+        from core.config import config
+        owner = config.cats_api_owner_user_id            # only the owner is ever answered from the app
+        facts, _ = await memory_domains.cat_facts(owner, None)
+        for f in facts:
+            i = -int(f["id"])
+            if i in away:
+                found[i] = _app_memory(f, f.get("cat_id"), owner)
+    return found
+
+
 def rrf_fuse(fts_ids: Sequence[int], vec: Sequence[tuple], k: int = RRF_K) -> List[Hit]:
     """Reciprocal Rank Fusion. Возвращает Hit без Memory (грузится позже)."""
     by_id: Dict[int, Hit] = {}
@@ -544,6 +560,11 @@ def _all_cats(user_id: str) -> List[Dict]:
         return [{"id": 0, "name": "Коты"}]
 
 
+def _app_memory(f: Dict, cid: Optional[int], user_id: str) -> Memory:
+    """A fact of the cat app as a line of an answer. Its id is negative: no action of Memory can reach a row by it."""
+    return Memory(id=str(-int(f["id"])), fact=f["text"], category="🐾 Коты", cat_id=cid, user_id=user_id, date=f.get("date") or "")
+
+
 async def cat_group(user_id: str, scope, cat: Optional[Dict], types: Sequence[str] = ()) -> "Group":
     """The facts of one cat (None: about all cats) from the cat app, as a block of an answer."""
     from core import memory_domains
@@ -556,10 +577,7 @@ async def cat_group(user_id: str, scope, cat: Optional[Dict], types: Sequence[st
             found = [f for f in found if f.get("cat_id") is None]
         if types:
             found = [f for f in found if effective_type(f["text"], f.get("type") or "") in types]
-    hits = [Hit(memory_id=-int(f["id"]), score=0.0,
-                memory=Memory(id=str(-int(f["id"])), fact=f["text"], category="🐾 Коты", cat_id=cid, user_id=user_id,
-                              date=f.get("date") or ""))
-            for f in found[:DIRECT_LIMIT]]
+    hits = [Hit(memory_id=-int(f["id"]), score=0.0, memory=_app_memory(f, cid, user_id)) for f in found[:DIRECT_LIMIT]]
     return Group(label=cat["name"] if cat else "общее про котов", cat_id=cid, hits=hits)
 
 
@@ -575,10 +593,13 @@ async def _cats_elsewhere(plan, user_id: str, scope, topics, hint: str, hybrid) 
         for p in plan.people:
             hits = [h for g in found.groups for h in g.hits if h.memory.person_id == p["id"]]
             groups.append(Group(label=labels.get(p["id"], p["name"]), person_id=p["id"], hits=hits))
+    elif not plan.cats:                      # the word «cat» and no name: the owner's own facts may hold the answer too
+        found = await hybrid("hybrid", plan.subject, plan.types, hint=hint)
+        groups += [Group(label="в Памяти", hits=g.hits) for g in found.groups if g.hits]
     for c in plan.cats or await asyncio.to_thread(_all_cats, user_id):
         groups.append(await cat_group(user_id, topics or scope, c, plan.types))
     general = await cat_group(user_id, topics or scope, None, plan.types)
-    if general.hits and not (groups and general.hits[0].memory.id == "0"):   # a silent app is said once
+    if general.hits and not (general.hits[0].memory.id == "0" and any(g.cat_id for g in groups)):   # a silent app is said once
         groups.append(general)
     return Result(route="direct", kind="facts" if any(g.hits for g in groups) else "none", subject=plan.subject,
                   types=plan.types, groups=groups)

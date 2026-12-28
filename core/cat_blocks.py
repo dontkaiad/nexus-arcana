@@ -37,6 +37,11 @@ def sitter_sql(alias: str = "") -> str:
 _CAT_WORDS = re.compile(r"\bкот|кошк|котик|котят|котён|котен|питомец|питомц|\bкиса\b|\bкису\b|\bкисе\b", re.I)
 
 
+# whole words only: it decides where a question goes, and «который», «котлеты» or a surname must not count
+_CAT_ASKED = re.compile(r"\b(?:кот(?:а|у|ом|е|ы|ов|ам|ами|ах)?|котик(?:а|у|ом|и|ов|ам|ами|ах|е)?|котейк\w*|котят\w*|котён(?:ок|к\w+)|котен(?:ок|к\w+)"
+                        r"|кошк(?:а|и|у|е|ой|ам|ами|ах)|кошек|кошеч\w*|кис(?:а|у|е|ы)|питомец|питомц\w+)\b", re.I)
+
+
 def normalize(raw: object) -> str:
     """Ответ модели → блок. Всё, что не точное значение из BLOCKS (пусто, не строка, другой регистр с мусором, выдумка), — unsorted."""
     if isinstance(raw, str) and raw.strip().lower() in BLOCKS:
@@ -55,7 +60,7 @@ def audience(block: Optional[str], fact_type: Optional[str] = None) -> str:
 
 def about_cats(text: str) -> bool:
     """A question that says «cat» without naming one."""
-    return bool(_CAT_WORDS.search(text or ""))
+    return bool(_CAT_ASKED.search(text or ""))
 
 
 def wants_block(text: str, cat_names: Optional[Iterable[str]] = None) -> bool:

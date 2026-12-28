@@ -1393,12 +1393,22 @@ async def _search_memory(
     await message.answer(text, reply_markup=kb)
 
 
+def _cats_category_moved(hint: str, user_id: str) -> bool:
+    """«Forget коты» while the cats live in their app: the rows here are a stale copy, nothing is done to them."""
+    from core import cats_gate
+    return (hint or "").lower().strip() == "коты" and bool(cats_gate.moved_category(user_id))
+
+
 async def deactivate_memory(
     message: Message,
     hint: str,
     user_id: str,
 ) -> None:
     """Пометить запись памяти как неактуальную."""
+    if _cats_category_moved(hint, user_id):
+        from core.cats_gate import CatsMoved
+        await message.answer(CatsMoved.say)
+        return
     uid = message.from_user.id
     last = _last_memory_results.get(uid, [])
 
@@ -1508,6 +1518,10 @@ async def delete_memory(
     cancel_cb: str = "mem_cancel",
 ) -> None:
     """Удалить (архивировать) запись памяти."""
+    if _cats_category_moved(hint, user_id):
+        from core.cats_gate import CatsMoved
+        await message.answer(CatsMoved.say)
+        return
     uid = message.from_user.id
     last = _last_memory_results.get(uid, [])
 
@@ -1826,7 +1840,7 @@ async def expand_all_facts(call) -> None:
         await call.message.answer("⏱ Этот список уже устарел — спроси ещё раз.")
         return
     ids = [i for g in st.get("groups", []) for i in g.get("ids", [])]
-    loaded = await asyncio.to_thread(_memory_search._load, ids)
+    loaded = await _memory_search.load_shown(ids)
     mems = [loaded[i] for i in ids if i in loaded]
     if not mems:
         await call.message.answer("🧠 Этих записей уже нет.")
