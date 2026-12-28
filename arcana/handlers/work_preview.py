@@ -708,11 +708,8 @@ async def cb_work_save(call: CallbackQuery) -> None:
         reminder = _auto_reminder(data["deadline"], int(tz_offset))
     if reminder:
         try:
-            import asyncio as _asyncio
             from datetime import datetime as _dt
             from arcana.bot import arcana_reminder_flow
-            from arcana.repos.works_tables import works as t_works
-            from core.db import get_engine
             from core.user_manager import get_tg_ids_for_user
 
             # #306: рассылаем во ВСЕ чаты владельца (Кай делит один user_id
@@ -728,16 +725,8 @@ async def cb_work_save(call: CallbackQuery) -> None:
                 recipients=recipients or None,
             )
 
-            def _set_reminder():
-                from core.date_extract import wall_to_aware
-                rd = wall_to_aware(reminder[:16], int(tz_offset))
-                with get_engine().begin() as conn:
-                    conn.execute(
-                        t_works.update()
-                        .where(t_works.c.id == int(result))
-                        .values(reminder=rd)
-                    )
-            await _asyncio.to_thread(_set_reminder)
+            from core.date_extract import wall_to_aware
+            await works_gate.set_reminder(data.get("user_id") or "", result, wall_to_aware(reminder[:16], int(tz_offset)))
         except Exception as e:
             logger.warning("schedule reminder on save failed: %s", e)
     elif data.get("deadline"):

@@ -114,7 +114,7 @@ async def test_find_by_id_returns_work(engine):
     wid = _insert_work(engine, title="Найди меня")
     repo = PgWorksRepo()
     with patch("arcana.repos.pg_works_repo.get_engine", return_value=engine):
-        result = await repo.find_by_id(wid)
+        result = await repo.find_by_id(wid, "u1")
     assert result is not None
     assert result.title == "Найди меня"
     assert result.status == "open"
@@ -126,7 +126,7 @@ async def test_find_by_id_returns_none_for_missing(engine):
     from arcana.repos.pg_works_repo import PgWorksRepo
     repo = PgWorksRepo()
     with patch("arcana.repos.pg_works_repo.get_engine", return_value=engine):
-        result = await repo.find_by_id("99999")
+        result = await repo.find_by_id("99999", "u1")
     assert result is None
 
 
@@ -135,7 +135,7 @@ async def test_find_by_id_invalid_id_returns_none(engine):
     from arcana.repos.pg_works_repo import PgWorksRepo
     repo = PgWorksRepo()
     with patch("arcana.repos.pg_works_repo.get_engine", return_value=engine):
-        result = await repo.find_by_id("not-an-int")
+        result = await repo.find_by_id("not-an-int", "u1")
     assert result is None
 
 
@@ -259,8 +259,8 @@ async def test_set_status_done(engine):
     wid = _insert_work(engine, title="Сделать", status_code="open")
     repo = PgWorksRepo()
     with patch("arcana.repos.pg_works_repo.get_engine", return_value=engine):
-        ok = await repo.set_status(wid, "done")
-        w = await repo.find_by_id(wid)
+        ok = await repo.set_status(wid, "done", "u1")
+        w = await repo.find_by_id(wid, "u1")
     assert ok is True
     assert w is not None
     assert w.status == "done"
@@ -272,8 +272,8 @@ async def test_set_status_archived(engine):
     wid = _insert_work(engine, title="Отменить", status_code="open")
     repo = PgWorksRepo()
     with patch("arcana.repos.pg_works_repo.get_engine", return_value=engine):
-        ok = await repo.set_status(wid, "archived")
-        w = await repo.find_by_id(wid)
+        ok = await repo.set_status(wid, "archived", "u1")
+        w = await repo.find_by_id(wid, "u1")
     assert ok is True
     assert w.status == "archived"
 
@@ -283,7 +283,7 @@ async def test_set_status_returns_false_for_missing(engine):
     from arcana.repos.pg_works_repo import PgWorksRepo
     repo = PgWorksRepo()
     with patch("arcana.repos.pg_works_repo.get_engine", return_value=engine):
-        ok = await repo.set_status("99999", "done")
+        ok = await repo.set_status("99999", "done", "u1")
     assert ok is False
 
 
@@ -296,8 +296,8 @@ async def test_set_deadline_updates_field(engine):
     new_date = date(2026, 12, 31)
     repo = PgWorksRepo()
     with patch("arcana.repos.pg_works_repo.get_engine", return_value=engine):
-        ok = await repo.set_deadline(wid, new_date)
-        w = await repo.find_by_id(wid)
+        ok = await repo.set_deadline(wid, new_date, "u1")
+        w = await repo.find_by_id(wid, "u1")
     assert ok is True
     assert w is not None
     assert w.deadline_dt is not None
@@ -311,7 +311,7 @@ async def test_set_deadline_returns_false_for_missing(engine):
     from arcana.repos.pg_works_repo import PgWorksRepo
     repo = PgWorksRepo()
     with patch("arcana.repos.pg_works_repo.get_engine", return_value=engine):
-        ok = await repo.set_deadline("99999", date(2026, 1, 1))
+        ok = await repo.set_deadline("99999", date(2026, 1, 1), "u1")
     assert ok is False
 
 
@@ -324,7 +324,7 @@ async def test_find_by_id_populates_deadline_iso(engine):
     wid = _insert_work(engine, title="Deadline test", deadline=dl)
     repo = PgWorksRepo()
     with patch("arcana.repos.pg_works_repo.get_engine", return_value=engine):
-        w = await repo.find_by_id(wid)
+        w = await repo.find_by_id(wid, "u1")
     assert w is not None
     assert w.deadline_iso != ""
     assert "2026" in w.deadline_iso
@@ -383,11 +383,11 @@ async def test_clear_and_set_reminder(engine):
     wid = _insert_work(engine, reminder=_utc_now() + timedelta(hours=1))
     repo = PgWorksRepo()
     with patch("arcana.repos.pg_works_repo.get_engine", return_value=engine):
-        assert await repo.clear_reminder(wid) is True
-        assert (await repo.find_by_id(wid)).reminder_dt is None
-        assert await repo.set_reminder(wid, datetime(2026, 12, 1, 7, 0, tzinfo=timezone.utc)) is True
-        assert (await repo.find_by_id(wid)).reminder_dt.hour == 7
-        assert await repo.clear_reminder("99999") is False
+        assert await repo.clear_reminder(wid, "u1") is True
+        assert (await repo.find_by_id(wid, "u1")).reminder_dt is None
+        assert await repo.set_reminder(wid, datetime(2026, 12, 1, 7, 0, tzinfo=timezone.utc), "u1") is True
+        assert (await repo.find_by_id(wid, "u1")).reminder_dt.hour == 7
+        assert await repo.clear_reminder("99999", "u1") is False
 
 
 def _written_deadline(tz_offset):
@@ -400,7 +400,7 @@ def _written_deadline(tz_offset):
     eng = MagicMock()
     eng.begin.return_value.__enter__.return_value = conn
     with patch("arcana.repos.pg_works_repo.get_engine", return_value=eng):
-        PgWorksRepo()._set_deadline_sync("5", date(2026, 12, 31), tz_offset)
+        PgWorksRepo()._set_deadline_sync("5", date(2026, 12, 31), "u1", tz_offset)
     updates = [c.args[0] for c in conn.execute.call_args_list if hasattr(c.args[0], "compile")
                and "UPDATE" in str(c.args[0])]
     return updates[-1].compile().params["deadline"]
@@ -468,7 +468,7 @@ async def test_set_props_duration_marks_it_user(engine):
     from arcana.repos.pg_works_repo import PgWorksRepo
     wid = await _make(engine)                                   # auto 60
     with patch("arcana.repos.pg_works_repo.get_engine", return_value=engine):
-        assert await PgWorksRepo().set_props(wid, 3, duration_min=60) is True
+        assert await PgWorksRepo().set_props(wid, "u1", 3, duration_min=60) is True
     assert _dur_row(engine, wid)[:2] == (60, "user")            # те же 60, но теперь задано пользователем
 
 
@@ -478,8 +478,8 @@ async def test_editing_the_slot_never_overwrites_a_user_duration(engine):
     from arcana.repos.pg_works_repo import PgWorksRepo
     wid = await _make(engine, duration_min=90)
     with patch("arcana.repos.pg_works_repo.get_engine", return_value=engine):
-        await PgWorksRepo().set_props(wid, 3, deadline="2026-12-02T18:00")
-        await PgWorksRepo().set_props(wid, 3, category="🃏 Расклад", deadline="2026-12-03T10:00")
+        await PgWorksRepo().set_props(wid, "u1", 3, deadline="2026-12-02T18:00")
+        await PgWorksRepo().set_props(wid, "u1", 3, category="🃏 Расклад", deadline="2026-12-03T10:00")
     assert _dur_row(engine, wid) == (90, "user", True)
 
 
@@ -488,7 +488,7 @@ async def test_editing_the_slot_fills_an_empty_duration_as_auto(engine):
     from arcana.repos.pg_works_repo import PgWorksRepo
     wid = await _make(engine, category="📚 Прочее")
     with patch("arcana.repos.pg_works_repo.get_engine", return_value=engine):
-        await PgWorksRepo().set_props(wid, 3, category=_RITUAL, deadline="2026-12-02T18:00")
+        await PgWorksRepo().set_props(wid, "u1", 3, category=_RITUAL, deadline="2026-12-02T18:00")
     assert _dur_row(engine, wid) == (60, "auto", True)
 
 
@@ -497,7 +497,7 @@ async def test_clearing_a_user_duration_returns_to_the_auto_slot(engine):
     from arcana.repos.pg_works_repo import PgWorksRepo
     wid = await _make(engine, duration_min=90)
     with patch("arcana.repos.pg_works_repo.get_engine", return_value=engine):
-        await PgWorksRepo().set_props(wid, 3, duration_min=None, deadline="2026-12-01T15:00")
+        await PgWorksRepo().set_props(wid, "u1", 3, duration_min=None, deadline="2026-12-01T15:00")
     assert _dur_row(engine, wid) == (60, "auto", True)
 
 
@@ -506,8 +506,8 @@ async def test_clearing_a_user_duration_without_a_slot_leaves_nothing(engine):
     from arcana.repos.pg_works_repo import PgWorksRepo
     wid = await _make(engine, category="📚 Прочее", duration_min=45)
     with patch("arcana.repos.pg_works_repo.get_engine", return_value=engine):
-        await PgWorksRepo().set_props(wid, 3, duration_min=None)
-        w = await PgWorksRepo().find_by_id(wid)
+        await PgWorksRepo().set_props(wid, "u1", 3, duration_min=None)
+        w = await PgWorksRepo().find_by_id(wid, "u1")
     assert (w.duration_min, w.duration_source) == (None, "auto")
 
 
@@ -516,5 +516,26 @@ async def test_the_work_model_carries_the_source(engine):
     from arcana.repos.pg_works_repo import PgWorksRepo
     wid = await _make(engine, duration_min=90)
     with patch("arcana.repos.pg_works_repo.get_engine", return_value=engine):
-        w = await PgWorksRepo().find_by_id(wid)
+        w = await PgWorksRepo().find_by_id(wid, "u1")
     assert (w.duration_min, w.duration_source) == (90, "user")
+
+
+@pytest.mark.parametrize("asking", ["somebody-else", "u1"])
+@pytest.mark.asyncio
+async def test_a_work_of_another_owner_or_of_nobody_is_not_found(engine, asking):
+    """#367: every read and write by number asks for the owner; a work without one belongs to nobody."""
+    from arcana.repos.pg_works_repo import PgWorksRepo
+    wid = _insert_work(engine, user="" if asking == "u1" else "u1")
+    repo = PgWorksRepo()
+    with patch("arcana.repos.pg_works_repo.get_engine", return_value=engine):
+        assert await repo.find_by_id(wid, asking) is None
+        assert await repo.set_status(wid, "done", asking) is False
+        assert await repo.set_deadline(wid, date(2026, 1, 1), asking) is False
+        assert await repo.set_reminder(wid, datetime(2026, 12, 1, 7, 0, tzinfo=timezone.utc), asking) is False
+        assert await repo.clear_reminder(wid, asking) is False
+        assert await repo.set_props(wid, asking, 3, priority="urgent") is False
+        assert await repo.mark_done(wid, asking) is False
+        assert await repo.snapshot(wid, asking) is None
+    with engine.connect() as conn:
+        row = conn.execute(sa.select(works.c.deadline, works.c.reminder).where(works.c.id == int(wid))).one()
+    assert tuple(row) == (None, None)

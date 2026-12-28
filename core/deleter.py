@@ -165,7 +165,7 @@ async def _archive_one(domain: str, rec_id: str, user_id: str = "", left: Option
         return bool(await PgRitualsRepo().archive(rec_id, user_id))  # SOFT, not delete()
     if domain == "works":
         from arcana.repos.pg_works_repo import PgWorksRepo
-        return bool(await PgWorksRepo().set_status(rec_id, "archived"))
+        return bool(await PgWorksRepo().set_status(rec_id, "archived", user_id))
     return False
 
 

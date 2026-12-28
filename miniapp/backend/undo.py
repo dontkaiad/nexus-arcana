@@ -61,7 +61,8 @@ async def _take(kind: str, record_id: str, tg_id: int) -> Optional[dict]:
     from miniapp.backend.routes import writes
 
     if kind == "work":
-        row = await writes._works_pg_repo.snapshot(record_id)
+        owner = (await get_user_id(tg_id)) or ""
+        row = await writes._works_pg_repo.snapshot(record_id, owner) if owner else None
         before: dict = {"row": row}
     elif kind == "list":
         owner = (await get_user_id(tg_id)) or ""
@@ -137,7 +138,7 @@ async def undo(token: str, tg_id: int) -> None:
             restore_task_streak(tg_id, record_id, entry["task_streak"])
         await rearm_task(record_id, tg_id)
     elif kind == "work":
-        await writes._works_pg_repo.restore(record_id, entry["row"])
+        await writes._works_pg_repo.restore(record_id, entry["row"], (await get_user_id(tg_id)) or "")
     else:
         repo = writes._arcana_inv_repo if entry["arcana"] else writes._nexus_lists_repo
         await repo.restore(record_id, entry["row"])

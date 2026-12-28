@@ -188,6 +188,7 @@ async def test_work_reply_set_props_maps_category():
         applied = await ru.apply_updates(
             "8", "work", None,
             {"category": "ритуал", "priority": "важно", "deadline": "2026-07-02 10:00"},
+            user_id="u1",
         )
     kw = m.await_args.kwargs
     assert kw["category"] == "✨ Ритуал"            # замаппили

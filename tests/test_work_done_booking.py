@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient
 
 from arcana.repos.works_tables import work_status, works
 from arcana.work_cycle import finish_work
+from core.owner import NoOwner
 from core.booking.tables import booking
 from core.db import get_engine
 from miniapp.backend.app import app
@@ -149,10 +150,10 @@ async def test_a_recurring_work_that_moves_on_keeps_its_booking(client):
 async def test_a_second_press_changes_nothing(client):
     work_id = _work()
     bid = _booking(work_id)
-    assert await finish_work(work_id)
+    assert await finish_work(work_id, OWNER)
     with get_engine().begin() as c:                                  # as if the owner had reopened the booking
         c.execute(booking.update().where(booking.c.id == bid).values(status="confirmed"))
-    assert await finish_work(work_id)
+    assert await finish_work(work_id, OWNER)
     assert _state(work_id, bid) == ("done", "confirmed")
     assert client.post(f"/api/arcana/works/{work_id}/done").status_code == 200
 
@@ -160,22 +161,30 @@ async def test_a_second_press_changes_nothing(client):
 async def test_a_booking_of_another_owner_is_left_alone():
     work_id = _work()
     bid = _booking(work_id, owner=OTHER)
-    assert await finish_work(work_id)
+    assert await finish_work(work_id, OWNER)
     assert _state(work_id, bid) == ("done", "confirmed")
 
 
-async def test_a_work_without_an_owner_is_closed_and_no_booking_is_touched(caplog):
-    work_id = _work(owner="")
+@pytest.mark.parametrize("owner,asking", [("", OWNER), (OWNER, OTHER)])
+async def test_a_work_without_an_owner_or_of_another_owner_is_not_found(owner, asking):
+    """#367: a number is not enough; the work and its booking stay as they were."""
+    work_id = _work(owner=owner)
     bid = _booking(work_id)
-    assert await finish_work(work_id)
-    assert _state(work_id, bid) == ("done", "confirmed")
-    assert "without an owner" in caplog.text and "Рыжик" not in caplog.text
+    assert await finish_work(work_id, asking) is False
+    assert _state(work_id, bid) == ("open", "confirmed")
+
+
+async def test_done_without_an_asker_is_refused_outright():
+    work_id = _work(owner="")
+    with pytest.raises(NoOwner):
+        await finish_work(work_id, "")
+    assert _state(work_id, _booking(work_id))[0] == "open"
 
 
 async def test_a_work_without_a_booking_and_a_number_that_is_no_work():
     work_id = _work()
-    assert await finish_work(work_id)
-    assert await finish_work("999999999") is False
+    assert await finish_work(work_id, OWNER)
+    assert await finish_work("999999999", OWNER) is False
 
 
 @pytest.mark.parametrize("broken", ["core.booking.linkage.get_booking_by_link",
@@ -184,7 +193,7 @@ async def test_a_failed_booking_sync_does_not_break_done(broken):
     work_id = _work()
     bid = _booking(work_id)
     with patch(broken, AsyncMock(side_effect=RuntimeError("db is away"))):
-        assert await finish_work(work_id)
+        assert await finish_work(work_id, OWNER)
     assert _state(work_id, bid) == ("done", "confirmed")
 
 

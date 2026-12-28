@@ -361,12 +361,12 @@ async def clear_dates(page_type: str, page_id: str, *, user_id: str = "", tg_id:
         return "cleared" if res.ok else "missing"
     from arcana.repos.pg_works_repo import PgWorksRepo
     repo = PgWorksRepo()
-    item = await repo.find_by_id(page_id)
+    item = await repo.find_by_id(page_id, user_id) if user_id else None
     if not item:
         return "missing"
     if (item.repeat or "Нет") != "Нет":
         return "repeating"
-    return "cleared" if await repo.clear_dates(page_id) else "missing"
+    return "cleared" if await repo.clear_dates(page_id, user_id) else "missing"
 
 
 async def merge_task_when_updates(
@@ -453,7 +453,7 @@ async def apply_updates(
     if page_type == "ritual":
         return await _apply_ritual(page_id, updates, user_id)
     if page_type == "work":
-        return await _apply_work(page_id, updates, tz_offset)
+        return await _apply_work(page_id, updates, tz_offset, user_id)
     if page_type == "memory":
         return await _apply_memory(page_id, updates, user_id)
     if page_type == "list":
@@ -728,7 +728,8 @@ async def _apply_ritual(page_id: str, updates: Dict[str, Any], user_id: str) -> 
     return applied
 
 
-async def _apply_work(page_id: str, updates: Dict[str, Any], tz_offset: int = 3) -> Dict[str, Any]:
+async def _apply_work(page_id: str, updates: Dict[str, Any], tz_offset: int = 3,
+                      user_id: str = "") -> Dict[str, Any]:
     """🔮 Работы → PgWorksRepo.set_props."""
     from arcana.repos.pg_works_repo import PgWorksRepo
     fields: Dict[str, Any] = {}
@@ -747,8 +748,8 @@ async def _apply_work(page_id: str, updates: Dict[str, Any], tz_offset: int = 3)
     if updates.get("deadline"):
         fields["deadline"] = _coerce_date(str(updates["deadline"]))
         applied["Дедлайн"] = fields["deadline"]
-    if fields:
-        await PgWorksRepo().set_props(page_id, tz_offset=tz_offset, **fields)
+    if fields and not (user_id and await PgWorksRepo().set_props(page_id, user_id, tz_offset=tz_offset, **fields)):
+        return {}                                   # not the owner's work: nothing was changed
     return applied
 
 

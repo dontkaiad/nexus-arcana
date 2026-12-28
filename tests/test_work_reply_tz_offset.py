@@ -30,7 +30,7 @@ async def test_set_props_stamps_deadline_with_users_tz_offset():
     engine.begin.return_value = engine_cm
 
     with patch("arcana.repos.pg_works_repo.get_engine", return_value=engine):
-        ok = await PgWorksRepo().set_props("7", deadline="2026-08-19 11:00", tz_offset=5)
+        ok = await PgWorksRepo().set_props("7", "u1", deadline="2026-08-19 11:00", tz_offset=5)
 
     assert ok is True
     stmt = conn.execute.call_args.args[0]
@@ -51,7 +51,7 @@ async def test_set_props_default_tz_offset_is_moscow():
     engine.begin.return_value = engine_cm
 
     with patch("arcana.repos.pg_works_repo.get_engine", return_value=engine):
-        await PgWorksRepo().set_props("7", deadline="2026-08-19 11:00")
+        await PgWorksRepo().set_props("7", "u1", deadline="2026-08-19 11:00")
 
     stmt = conn.execute.call_args.args[0]
     deadline_val = stmt._values["deadline"].value

@@ -32,7 +32,7 @@ class Works(FakeWorks):
         self.fail_cycle, self.fail_find = fail_cycle, fail_find
         self.created: list = []
 
-    async def find_by_id(self, _id):
+    async def find_by_id(self, _id, user_id):
         if self.fail_find:
             raise RuntimeError("db down")
         return self.work
