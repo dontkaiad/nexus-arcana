@@ -726,6 +726,20 @@ async def _is_reply_to_task_card(msg: Message) -> bool:
         return False
 
 
+async def _say_records(msg: Message, lines: list, user_id: str) -> None:
+    """Одно сообщение о записанном, с «Вернуть в покупки», если трата что-то вычеркнула."""
+    crossed = [i for line in lines for i in getattr(line, "crossed", [])]
+    back = {}
+    if crossed:
+        from nexus.handlers.lists import restore_kb
+        back = {"reply_markup": restore_kb(msg.from_user.id, crossed, user_id)}
+    if len(lines) == 1:
+        await msg.answer(lines[0], **back)
+    else:
+        body = "\n".join(f"{i+1}. {l}" for i, l in enumerate(lines))
+        await msg.answer(f"Записано {len(lines)} операций:\n\n{body}", **back)
+
+
 async def process_text(msg: Message, text: str, user_id: str = "", *, agent: bool = True) -> None:
     """Ядро обработки текста: spell correction → classify → process_item → ответ.
 
@@ -869,6 +883,10 @@ async def process_text(msg: Message, text: str, user_id: str = "", *, agent: boo
                     import time as _time2
                     _last_finance_ts[msg.from_user.id] = _time2.time()
 
+        # Записанное говорится всегда: вопрос о другом пункте того же сообщения его не отменяет
+        if lines:
+            await _say_records(msg, lines, user_id)
+
         # Show UI if unknown — offer action buttons
         if unknown_clarify_text:
             short = unknown_clarify_text[:60]
@@ -918,17 +936,6 @@ async def process_text(msg: Message, text: str, user_id: str = "", *, agent: boo
             )
             await msg.answer(text_msg, reply_markup=kb)
             await react(msg, "🤔")
-        else:
-            crossed = [i for line in lines for i in getattr(line, "crossed", [])]
-            back = {}
-            if crossed:
-                from nexus.handlers.lists import restore_kb
-                back = {"reply_markup": restore_kb(msg.from_user.id, crossed, user_id)}
-            if len(lines) == 1:
-                await msg.answer(lines[0], **back)
-            elif len(lines) > 1:
-                body = "\n".join(f"{i+1}. {l}" for i, l in enumerate(lines))
-                await msg.answer(f"Записано {len(lines)} операций:\n\n{body}", **back)
 
         # Финальная реакция по типу из classify (не по результату process_item)
         item_type = items[0].get("type", "unknown") if items else "unknown"
@@ -1347,7 +1354,7 @@ async def on_receipt(query: CallbackQuery, user_id: str = "") -> None:
         sign = "+" if data["type"] == "income" else "−"
         names += data["names"]
         facts.append(f"{plain(data['cat'])} {sign}{int(data['total'])}₽")
-    card = record_card(", ".join(names), *facts, plain(source))
+    card = record_card(", ".join(names), *facts, plain(source), shown=1000)
 
     # Лимиты (только для расходов) — строками под той же карточкой
     aside = Aside(query.message)

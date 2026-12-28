@@ -374,7 +374,7 @@ async def test_handle_list_inv_add_single_is_one_message_without_a_question():
     msg.answer.assert_awaited_once()
     assert msg.answer.await_args.args[0] == "<b>парацетамол</b>\nв инвентарь · Здоровье"
     buttons = msg.answer.await_args.kwargs["reply_markup"].inline_keyboard
-    assert [b.callback_data for row in buttons for b in row] == ["lu:page-1", "le:page-1"]
+    assert [b.callback_data for row in buttons for b in row] == ["lu:page-1"]
 
 
 @pytest.mark.asyncio

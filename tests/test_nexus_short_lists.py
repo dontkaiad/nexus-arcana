@@ -47,7 +47,7 @@ def _buy_patches(items, created, existing=()):
             patch.object(lists, "react", AsyncMock()))
 
 
-async def test_a_purchase_is_one_card_with_undo_and_edit():
+async def test_a_purchase_is_one_card_with_undo():
     items = [{"name": "корм", "category": "🐾 Коты", "quantity": 2, "price_plan": 500}]
     a, b, c, d, e = _buy_patches(items, [{"id": "11", "name": "корм", "category": "🐾 Коты"}])
     msg = _msg("купить корм 2 за 500")
@@ -56,7 +56,7 @@ async def test_a_purchase_is_one_card_with_undo_and_edit():
     msg.answer.assert_awaited_once()
     assert msg.answer.await_args.args[0] == "<b>корм × 2</b>\nв покупки · Коты · план 500₽"
     kb = msg.answer.await_args.kwargs["reply_markup"].inline_keyboard
-    assert [b.callback_data for row in kb for b in row] == ["lu:11", "le:11"]
+    assert [b.callback_data for row in kb for b in row] == ["lu:11"]
 
 
 async def test_undo_takes_back_only_the_owners_record():
@@ -177,3 +177,56 @@ async def test_the_expiry_day_is_counted_in_the_owners_zone(tz, word):
              patch.object(lists, "get_user_tz", AsyncMock(return_value=tz)), patch.object(lists, "react", AsyncMock()):
             await lists.handle_list_inv_add(msg, {"text": msg.text}, user_id="u1")
     assert msg.answer.await_args.args[0].endswith(f"до {word}")
+
+
+async def _done(parsed, result):
+    msg = _msg("купила молоко")
+    with patch.object(lists, "_haiku_parse", AsyncMock(return_value=parsed)), \
+         patch.object(lists._repo, "check", AsyncMock(return_value=result)), \
+         patch.object(lists._repo, "check_bulk", AsyncMock(return_value=result)), \
+         patch.object(lists, "react", AsyncMock()):
+        await lists.handle_list_done(msg, {"text": msg.text}, user_id="u1")
+    msg.answer.assert_awaited_once()
+    return msg.answer.await_args.args[0]
+
+
+async def test_a_card_never_claims_what_was_not_written():
+    nothing = {"checked": [], "finance_results": []}
+    said = await _done({"type": "list_done_bulk", "total": 5000, "breakdown": []}, nothing)
+    assert said.startswith("Не записал чек") and "<b>" not in said
+    unlisted = {"checked": [{"id": None, "name": "молоко", "price": 0, "not_found": True}], "finance_results": []}
+    said = await _done({"type": "list_done", "items": [{"name": "молоко"}]}, unlisted)
+    assert said.startswith("Не записал: «молоко» нет в списке") and "<b>" not in said
+
+
+@pytest.mark.parametrize("qty,shown", [("2", "крем × 2"), ("1,5", "крем × 1.5"), ("пара", "крем"), (None, "крем")])
+def test_a_quantity_said_as_text_does_not_break_the_card(qty, shown):
+    assert lists._named("крем", qty) == shown
+
+
+async def test_the_checklist_confirmation_stays_over_the_expense():
+    msg = _msg("500 картой")
+    with patch.object(lists._repo, "record_purchase", AsyncMock(return_value=("9", "🐾 Коты"))), \
+         patch.object(lists._repo, "mark_done", AsyncMock()), \
+         patch("nexus.handlers.finance._check_budget_limit", AsyncMock()):
+        await lists._finalize_checkout(msg, {"🐾 Коты": 500}, "💳 Карта", {"1": {"name": "корм"}},
+                                       {"🐾 Коты": ["корм"]}, "u1", done="<b>паспорт</b>\nготово")
+    assert msg.answer.await_args.args[0].startswith("<b>паспорт</b>\nготово\n\n<b>корм</b>\n−500₽")
+
+
+async def test_a_record_is_told_when_the_next_item_needs_a_question():
+    """One message with an expense and something unclear: the expense card, its remarks and «put back» are not lost."""
+    from nexus import nexus_bot
+    card = classifier.Card("<b>корм</b>\n−500₽\nвычеркнул из покупок: корм")
+    card.crossed = ["1"]
+    msg = _msg("корм 500, абв")
+    msg.reply_to_message = None
+    items = [{"type": "expense"}, {"type": "unknown"}]
+    with patch.object(nexus_bot, "classify", AsyncMock(return_value=items)), \
+         patch.object(nexus_bot, "process_item", AsyncMock(side_effect=[card, "unknown_clarify:абв"])), \
+         patch("core.preprocess.normalize_text", AsyncMock(return_value=msg.text), create=True), \
+         patch("nexus.handlers.utils.react", AsyncMock()), patch.object(nexus_bot, "react", AsyncMock(), create=True):
+        await nexus_bot.process_text(msg, msg.text, user_id="u1", agent=False)
+    said = [c.args[0] for c in msg.answer.await_args_list]
+    assert said[0] == card and "Не понял" in said[1]
+    assert msg.answer.await_args_list[0].kwargs["reply_markup"].inline_keyboard[0][0].callback_data == "lr:1"

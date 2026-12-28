@@ -651,7 +651,7 @@ async def on_checkout(query: CallbackQuery, user_id: str = "") -> None:
         whole = [g for g in groups if not [i for i in all_items if i.get("type") == "📋 Чеклист" and i.get("group") == g
                                            and i.get("status") != "Done" and i["id"] not in check_ids]]
         done_card = record_card(", ".join(items_map[p]["name"] for p in check_ids), "готово",
-                                *[f"все пункты «{g}» готовы" for g in sorted(whole)])
+                                *[f"все пункты «{g}» готовы" for g in sorted(whole)], shown=_LIST_SHOWN)
 
     # Покупки — нужна цена: без неё трату не записать
     if buy_items:
@@ -677,6 +677,7 @@ async def on_checkout(query: CallbackQuery, user_id: str = "") -> None:
             "categories": categories,
             "user_id": p_user_id,
             "ask_id": query.message.message_id,
+            "done": done_card,
         })
         await query.message.edit_text("\n".join(lines), parse_mode="HTML")
     elif done_card:
@@ -693,10 +694,11 @@ _UNDO_TTL = 7 * 86400
 
 
 def _buttons(uid: int, ids: list, user_id: str) -> InlineKeyboardMarkup:
-    """«↩️ Вернуть» и «✏️ Изменить» под записью списков: что убирать, помнится по первому id."""
+    """«↩️ Вернуть» под записью списков: что убирать, помнится по первому id. «Изменить» нет: ответ на эту карточку
+    ничего бы не поправил."""
     key = str(ids[0])
     pending_kv.save(uid, f"list_added:{key}", {"ids": [str(i) for i in ids], "user_id": user_id}, ttl=_UNDO_TTL)
-    return record_kb(f"lu:{key}", f"le:{key}")
+    return record_kb(f"lu:{key}")
 
 
 #: список показывает, что записано, целиком: заметку можно подрезать, перечень покупок нельзя
@@ -708,7 +710,11 @@ def _checklist_card(group: str, kind: str, names: list) -> str:
 
 
 def _named(name: str, qty=0) -> str:
-    return f"{name} × {qty:g}" if qty and qty != 1 else name
+    try:
+        number = float(str(qty).replace(",", ".")) if qty else 0
+    except ValueError:
+        number = 0
+    return f"{name} × {number:g}" if number and number != 1 else name
 
 
 def _buy_card(items: list, group: str, *extra: str) -> str:
@@ -880,7 +886,10 @@ async def handle_list_done(msg: Message, data: dict, user_id: str = "") -> None:
     if done_type == "list_done_bulk":
         result = await _repo.check_bulk(parsed.get("total") or 0, parsed.get("breakdown", []), BOT_NAME, user_id)
         spent = result.get("finance_results", [])
-        card = record_card("Чек", f"−{format_rub(parsed.get('total') or 0)}₽",
+        if not spent:
+            await msg.answer("Не записал чек: не понял категории. Напиши: «чек 5000: продукты 3000, коты 2000».")
+            return
+        card = record_card("Чек", f"−{format_rub(sum(fr['amount'] for fr in spent))}₽",
                            *[f"{plain(fr['category'])} {format_rub(fr['amount'])}₽" for fr in spent])
     else:
         items_data = parsed.get("items", [])
@@ -895,9 +904,16 @@ async def handle_list_done(msg: Message, data: dict, user_id: str = "") -> None:
         if not checked:
             await msg.answer("Не разобрал чек. Напиши: «купила молоко 89р».")
             return
-        total = sum(ch.get("price") or 0 for ch in checked)
-        card = record_card(", ".join(ch["name"] for ch in checked), f"−{format_rub(total)}₽" if total else "куплено",
-                           *dict.fromkeys(plain(fr["category"]) for fr in spent))
+        # без суммы и не из списка — не записано ничего: так и сказать
+        missed = [ch["name"] for ch in checked if ch.get("not_found") and not ch.get("price")]
+        done = [ch for ch in checked if not (ch.get("not_found") and not ch.get("price"))]
+        if not done:
+            await msg.answer(f"Не записал: «{escape(', '.join(missed))}» нет в списке. Пришли с суммой: «купила молоко 89р».")
+            return
+        total = sum(ch.get("price") or 0 for ch in done)
+        card = record_card(", ".join(ch["name"] for ch in done), f"−{format_rub(total)}₽" if total else "куплено",
+                           *dict.fromkeys(plain(fr["category"]) for fr in spent),
+                           f"не записал, нет в списке: {', '.join(missed)}" if missed else "", shown=_LIST_SHOWN)
     await msg.answer(await _with_limits(card, msg, spent, user_id), parse_mode="HTML")
 
 
@@ -1389,6 +1405,7 @@ async def handle_list_pending(msg: Message, user_id: str = "") -> bool:
                 "user_id": p_user_id,
                 "asking_cat": first_cat,
                 "ask_id": pending.get("ask_id", 0),
+                "done": pending.get("done", ""),
             })
             await say_in_place(msg, f"Осталось {int(remainder)}₽ на {', '.join(remaining_cats)}.\nСколько на {first_cat}?",
                                in_place=pending.get("ask_id", 0))
@@ -1402,7 +1419,7 @@ async def handle_list_pending(msg: Message, user_id: str = "") -> bool:
         # Всё посчитано — записываем
         pending_del(uid)
         await _finalize_checkout(msg, named_cats, source, selected_data, categories, p_user_id,
-                                 ask_id=pending.get("ask_id", 0))
+                                 ask_id=pending.get("ask_id", 0), done=pending.get("done", ""))
         return True
 
     if action == "list_checkout_split":
@@ -1436,7 +1453,7 @@ async def handle_list_pending(msg: Message, user_id: str = "") -> bool:
                 pending.get("selected", {}),
                 pending.get("categories", {}),
                 pending.get("user_id", user_id),
-                ask_id=pending.get("ask_id", 0),
+                ask_id=pending.get("ask_id", 0), done=pending.get("done", ""),
             )
         elif remaining_cats:
             # Ещё остались — спрашиваем следующую
@@ -1456,7 +1473,7 @@ async def handle_list_pending(msg: Message, user_id: str = "") -> bool:
                 pending.get("selected", {}),
                 pending.get("categories", {}),
                 pending.get("user_id", user_id),
-                ask_id=pending.get("ask_id", 0),
+                ask_id=pending.get("ask_id", 0), done=pending.get("done", ""),
             )
         return True
 
@@ -1473,6 +1490,7 @@ async def _finalize_checkout(
     categories: dict[str, list[str]],
     user_page_id: str,
     ask_id: int = 0,
+    done: str = "",
 ) -> None:
     """Записать в Финансы, отметить Done; вопрос о сумме превращается в карточку траты."""
     # 1. Записать в финансы по каждой категории
@@ -1496,7 +1514,9 @@ async def _finalize_checkout(
 
     names = ", ".join(it["name"] for it in selected_data.values()) or "Чек"
     card = record_card(names, f"−{format_rub(sum(named_cats.values()))}₽", *(parts if len(parts) > 1 else
-                       [plain(c) for c in named_cats]), plain(source))
+                       [plain(c) for c in named_cats]), plain(source), shown=_LIST_SHOWN)
+    if done:
+        card = f"{done}\n\n{card}"
     await say_in_place(msg, await _with_limits(card, msg, finance_cats, user_page_id), in_place=ask_id)
 
 
@@ -1538,13 +1558,10 @@ async def on_gone_button(query: CallbackQuery) -> None:
         pass
 
 
-@router.callback_query(lambda c: c.data and c.data.startswith(("lu:", "le:")))
+@router.callback_query(lambda c: c.data and c.data.startswith("lu:"))
 async def on_record_button(query: CallbackQuery, user_id: str = "") -> None:
-    """«Вернуть» и «Изменить» под записью списков: только своя запись."""
-    verb, key = query.data.split(":", 1)
-    if verb == "le":
-        await query.answer("Ответь на это сообщение: что поменять.", show_alert=True)
-        return
+    """«Вернуть» под записью списков: только своя запись."""
+    key = query.data.split(":", 1)[1]
     saved = pending_kv.get(query.from_user.id, f"list_added:{key}", ttl=_UNDO_TTL)
     if not saved or not user_id or saved.get("user_id") != user_id:
         await query.answer("Не нашёл эту запись. Открой /list.", show_alert=True)
