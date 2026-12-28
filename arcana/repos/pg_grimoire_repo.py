@@ -146,6 +146,32 @@ class PgGrimoireRepo:
                      text: str = "", source: str = "") -> Optional[Tuple[str, int]]:
         return await asyncio.to_thread(self._record_sync, title, category, themes, text, source, user_id)
 
+    def _undo_sync(self, write_id: int, user_id: str, days: int) -> str:
+        owner = require_owner(user_id)
+        with get_engine().begin() as conn:
+            write = conn.execute(sql(
+                "SELECT row_id, undone_at IS NOT NULL AS undone, created_at < now() - make_interval(days => :d) AS old "
+                "FROM practice_writes WHERE id = :i AND user_id = :u AND kind = 'grimoire' FOR UPDATE"),
+                {"i": write_id, "u": owner, "d": days}).fetchone()
+            if write is None:
+                return "not_found"
+            if write.undone:
+                return "already_undone"
+            if write.old:
+                return "expired"
+            same = conn.execute(sql(
+                "SELECT to_jsonb(g) = w.after FROM grimoire_entries g, practice_writes w "
+                "WHERE w.id = :i AND g.id = w.row_id AND g.user_id = :u FOR UPDATE OF g"), {"i": write_id, "u": owner}).scalar()
+            if same is False:
+                return "changed"
+            if same:                                                        # None: the entry is gone already
+                conn.execute(grimoire_entries.delete().where(grimoire_entries.c.id == write.row_id))
+            conn.execute(sql("UPDATE practice_writes SET undone_at = now() WHERE id = :i"), {"i": write_id})
+        return "undone"
+
+    async def undo(self, write_id: int, user_id: str, days: int) -> str:
+        return await asyncio.to_thread(self._undo_sync, write_id, user_id, days)
+
     def _list_by_category_sync(
         self, category: str, user_id: str
     ) -> List[GrimoireEntry]:
