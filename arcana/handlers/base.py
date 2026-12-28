@@ -573,7 +573,7 @@ async def route_message(
             "client_info":  lambda: handle_client_info(message, text, user_id),
             "debt":         lambda: handle_debts(message, user_id),
             "tarot_interp": lambda: handle_tarot_interpret(message, text),
-            "delete":       lambda: handle_delete(message, text),
+            "delete":       lambda: handle_delete(message, text, user_id),
             "work_done":    lambda: handle_work_done(message, text, user_id),
             "work_list":    lambda: handle_works_list(message, user_id),
             "finance":         lambda: handle_arcana_finance(message, user_id, text),
