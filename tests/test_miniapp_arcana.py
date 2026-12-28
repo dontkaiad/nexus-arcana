@@ -1549,8 +1549,7 @@ def test_tarot_resolve_deck_id():
 # ── POST /api/arcana/works, /api/arcana/grimoire (#203) ──────────────────────
 
 def test_arcana_work_create_minimal(client):
-    with patch("miniapp.backend.routes.writes._works_pg_repo.create",
-               AsyncMock(return_value="w-77")) as m_create, \
+    with patch("arcana.deeds.works._repo.record", AsyncMock(return_value=("w-77", 1))) as m_create, \
          patch("miniapp.backend.routes.writes.today_user_tz",
                AsyncMock(return_value=(_today_date(3), 3))), \
          patch("miniapp.backend.routes.writes.get_user_id",
@@ -1567,8 +1566,7 @@ def test_arcana_work_create_minimal(client):
 
 
 def test_arcana_work_create_with_reminder(client):
-    with patch("miniapp.backend.routes.writes._works_pg_repo.create",
-               AsyncMock(return_value="w-9")), \
+    with patch("arcana.deeds.works._repo.record", AsyncMock(return_value=("w-9", 1))), \
          patch("miniapp.backend.routes.writes.today_user_tz",
                AsyncMock(return_value=(_today_date(3), 3))), \
          patch("miniapp.backend.routes.writes.get_user_id",
@@ -1621,8 +1619,7 @@ def test_categories_work_and_grimoire(client):
 def test_miniapp_create_writes_real_utc(client):
     from tests.test_works_time_convention import _FakeEngine, _utc
     eng = _FakeEngine()
-    with patch("miniapp.backend.routes.writes._works_pg_repo.create",
-               AsyncMock(return_value="9")) as create, \
+    with patch("arcana.deeds.works._repo.record", AsyncMock(return_value=("9", 1))) as create, \
          patch("miniapp.backend.routes.writes.today_user_tz",
                AsyncMock(return_value=(_today_date(3), 3))), \
          patch("miniapp.backend.routes.writes.get_user_id", AsyncMock(return_value=FAKE_USER_ID)), \
@@ -1654,8 +1651,7 @@ def test_work_deadline_label_is_local_not_utc():
 # ── длительность Работы из Mini App (ADR-0043 п. 8): пишет duration_source='user' ──
 
 def test_arcana_work_create_passes_the_duration_to_the_repo(client):
-    with patch("miniapp.backend.routes.writes._works_pg_repo.create",
-               AsyncMock(return_value="w-5")) as m_create, \
+    with patch("arcana.deeds.works._repo.record", AsyncMock(return_value=("w-5", 1))) as m_create, \
          patch("miniapp.backend.routes.writes.today_user_tz",
                AsyncMock(return_value=(_today_date(3), 3))), \
          patch("miniapp.backend.routes.writes.get_user_id",

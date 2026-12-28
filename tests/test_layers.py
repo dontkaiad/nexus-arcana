@@ -63,7 +63,6 @@ KNOWN: set[tuple[str, str]] = {
     ("arcana/handlers/stats.py", "arcana.repos.pg_clients_repo"),
     ("arcana/handlers/stats.py", "arcana.repos.pg_rituals_repo"),
     ("arcana/handlers/stats.py", "arcana.repos.pg_sessions_repo"),
-    ("arcana/handlers/work_preview.py", "arcana.repos.pg_works_repo"),
     ("arcana/handlers/work_preview.py", "arcana.repos.works_tables"),
     ("arcana/handlers/work_preview.py", "engine"),
     ("arcana/handlers/work_reminder_kb.py", "arcana.repos.works_tables"),

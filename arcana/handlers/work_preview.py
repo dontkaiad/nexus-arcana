@@ -30,6 +30,7 @@ from aiogram.types import (
     Message,
 )
 
+from core.arcana_gate import works as works_gate
 from core import llm_health
 from core.claude_client import LLMUnavailable, ask_claude
 from core.client_resolve import client_find  # noqa: F401  # client_find via mock.patch
@@ -39,7 +40,7 @@ from core.llm_json import parse_llm_json
 from core.shared_handlers import get_user_tz
 from core.location import resolve_offset as _resolve_offset
 from core.utils import cancel_button, react
-from arcana.repos.pg_works_repo import PgWorksRepo
+from arcana.handlers import practice_undo
 
 logger = logging.getLogger("arcana.work_preview")
 
@@ -55,7 +56,6 @@ async def get_effective_tz(uid: int, text: str) -> tuple:
     stored = await get_user_tz(uid)
     return stored, f"UTC{stored:+d}"
 
-_works_repo = PgWorksRepo()
 router = Router()
 
 _PRIORITY_EMOJI = {"Срочно": "🔴", "Важно": "🟡", "Можно потом": "⚪"}
@@ -667,7 +667,8 @@ async def cb_work_save(call: CallbackQuery) -> None:
         # в PG лежит настоящий UTC (раньше локальное клеилось как UTC).
         deadline_dt = wall_to_aware(deadline_str, int(tz_offset)) if deadline_str else None
         repeat = data.get("repeat") or "Нет"
-        result = await _works_repo.create(
+        added = await works_gate.add(
+            reminder=wall_to_aware(data["reminder"][:16], int(tz_offset)) if data.get("reminder") else None,
             title=data.get("title") or "Работа",
             priority=data.get("priority") or "Можно потом",
             deadline=deadline_dt,
@@ -681,15 +682,22 @@ async def cb_work_save(call: CallbackQuery) -> None:
             tz_offset=int(tz_offset),
             duration_min=data.get("duration_min"),
         )
+        result, write_id = (added.work_id if added.ok else None), added.write_id
     except Exception as e:
         logger.error("works_repo.create failed: %s", e)
-        result = None
+        result, write_id = None, 0
 
     if not result:
         await call.answer("⚠️ Ошибка сохранения работы", show_alert=True)
         return
 
     _pending_del(uid)
+
+    if not write_id:                                    # the same work is there: nothing of it is touched
+        await call.message.edit_text(f"ℹ️ <b>Такая работа уже есть</b>\n🔮 {data.get('title') or 'Работа'}",
+                                     parse_mode="HTML")
+        await call.answer("Уже есть")
+        return
 
     # Reminder: указанное юзером ИЛИ (одноразовая) deadline - 1 день ИЛИ
     # (повторяющаяся) первый future-run из repeat_time / дефолт 09:00.
@@ -797,6 +805,7 @@ async def cb_work_save(call: CallbackQuery) -> None:
         ),
         InlineKeyboardButton(text="👌 Ок", callback_data="work_ok"),
     ]])
+    save_kb.inline_keyboard.append([practice_undo.button("work_undo", write_id)])
 
     try:
         await call.message.edit_text(
@@ -819,6 +828,11 @@ async def cb_work_save(call: CallbackQuery) -> None:
         pass
 
     await call.answer("⚡ Работа создана")
+
+
+@router.callback_query(F.data.startswith("work_undo:"))
+async def cb_work_undo(query: CallbackQuery, user_id: str = "") -> None:
+    await practice_undo.press(query, user_id, works_gate.undo)
 
 
 @router.callback_query(F.data == "work_ok")
