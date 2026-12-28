@@ -50,3 +50,10 @@ def test_switched_off_the_plan_stays_with_the_old_way(monkeypatch):
     assert live.old_by_code("лимит на кафе 5000")
     monkeypatch.setenv("AGENT_KINDS", ",".join(live.KINDS))
     assert not live.old_by_code("лимит на кафе 5000")
+
+
+async def test_two_limits_keep_their_names(world, monkeypatch):
+    Model(monkeypatch, [use("plan", action="limit", name="кафе"), use("plan", "t2", action="limit", name="продукты")])
+    await world.say("лимит на кафе 5000 и на продукты 8000")
+    await world.press(world.buttons()["продукты 8 000"])
+    assert [(c, float(a)) for c, a in _sql(LINES, u=U)] == [("🍜 Продукты", 8000.0)]

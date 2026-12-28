@@ -7,8 +7,10 @@ import re
 from typing import Any, Dict, List
 
 from core import finance_ledger as books
+from core.repos import row_snapshot
+from nexus.agent.act import Stays
 from nexus.agent.changes import NO, YES, Outcome, _esc, _keep
-from nexus.agent.money import shown, sums
+from nexus.agent.money import _call_of, found, shown, sums
 
 # action → (table, kind of a debt, what it needs)
 ACTIONS = {
@@ -28,56 +30,71 @@ def _stem(name: str) -> str:
     return " ".join(re.sub(r"[аеиоуыэюяйь]+$", "", w) or w for w in words)
 
 
-def _same(said: str, name: str) -> bool:
-    a, b = _stem(said).split(), _stem(name).split()
-    return bool(a) and all(any(x == y for y in b) for x in a)
+def _key(name: str) -> str:
+    return " ".join(re.findall(r"[a-zа-я0-9]+", str(name).casefold().replace("ё", "е")))
 
 
-async def apply(ctx, msg, args: Dict[str, Any]) -> Outcome:
-    action = str(args.get("action"))
-    table, kind = ACTIONS[action]
-    name = " ".join(str(args.get("name") or "").split())[:100]
-    todo = {"what": "ledger", "op": action, "name": name, "deadline": str(args.get("deadline_words") or "")}
-    if action not in NO_SUM:
-        found = sums(ctx.heard) or sums(ctx.text)
-        if not found:
-            return Outcome(question="Какая сумма? Ответь числом.", choices={NO: None})
-        if len(found) > 1:
-            return Outcome(question="Тут не одна сумма. Какую записать?",
-                           choices={**{f"Только {shown(v)}": {**todo, "amount": v} for v in found[:3]}, NO: None})
-        todo["amount"] = found[0]
-    if table == "cushion":
-        return await run(ctx, msg, todo)
-    if not name:
-        return Outcome("Не понял, о ком или о чём это. Ничего не записал.", failed=True)
-    names = await books.names(ctx.user_id, table, kind)
-    hits = [n for n in names if _same(name, n)]
+def _matches(said: str, names: List[str], action: str) -> List[str]:
+    """The exact name first. A new debt or goal takes over a row only by the exact name; a payment also by its cases."""
+    exact = [n for n in names if _key(n) == _key(said)]
     if action in NEW:
-        hits = hits[:1] or [name]                       # the same name again is a correction of that row, as before
-    if not hits:
-        return Outcome(f"Не нашёл: {_esc(name)}. Ничего не записал.", failed=True)
-    if len(hits) > 1:
-        return Outcome(question="Что именно?", choices={**{h[:40]: {**todo, "name": h} for h in hits[:3]}, NO: None})
-    return await run(ctx, msg, {**todo, "name": hits[0]})
+        return exact[:1] or [said]
+    words = _stem(said).split()
+    return exact or [n for n in names if words and all(w in _stem(n).split() for w in words)]
+
+
+def _todo(ctx, args: Dict[str, Any]) -> dict:
+    return {"what": "ledger", "op": str(args.get("action")), "name": " ".join(str(args.get("name") or "").split())[:100],
+            "deadline": str(args.get("deadline_words") or "")}
+
+
+async def apply(ctx, msg, calls: List[Dict[str, Any]]) -> Outcome:
+    """One record per thought: with two sums each button keeps the name standing beside its sum."""
+    text = ctx.heard if sums(ctx.heard) else ctx.text
+    amounts = found(text)
+    named = [{**c, "what": c.get("name") or ""} for c in calls]
+    first = _call_of(named, text, amounts, 0) if amounts else calls[0]
+    todo = _todo(ctx, first)
+    if todo["op"] not in NO_SUM:
+        if not amounts:
+            return Outcome(question="Какая сумма? Ответь числом.", choices={NO: None})
+        if len(amounts) > 1:
+            choices = {}
+            for at, (value, _place) in enumerate(amounts[:3]):
+                one = _todo(ctx, _call_of(named, text, amounts, at))
+                choices[f"{one['name'][:20] or 'Подушка'} {shown(value)}"] = {**one, "amount": value}
+            return Outcome(question="Тут не одна сумма. Какую записать? Остальное пришли отдельно.",
+                           choices={**choices, NO: None})
+        todo["amount"] = amounts[0][0]
+    return await run(ctx, msg, todo)
 
 
 async def run(ctx, msg, todo: Dict[str, Any], *, sure: bool = False) -> Outcome:
-    action, name, amount = todo["op"], todo["name"], float(todo.get("amount") or 0)
+    action, amount = todo["op"], float(todo.get("amount") or 0)
     table, kind = ACTIONS[action]
     if table == "cushion":
         return await _cushion(ctx, action, amount)
+    if not todo["name"]:
+        return Outcome("Не понял, о ком или о чём это. Ничего не записал.", failed=True)
+    hits = _matches(todo["name"], await books.names(ctx.user_id, table, kind), action)
+    if not hits:
+        return Outcome(f"Не нашёл: {_esc(todo['name'])}. Ничего не записал.", failed=True)
+    if len(hits) > 1:
+        return Outcome(question="Что именно?", choices={**{h[:40]: {**todo, "name": h} for h in hits[:3]}, NO: None})
+    name = hits[0]
     left = await books.owed(ctx.user_id, kind, name) if action in ("debt_pay", "owed_return") else None
     closes = action in ASKED_FIRST or (left is not None and amount >= left)
     if closes and not sure:
         said = f"Убрать цель «{name}»?" if action == "goal_drop" else f"Закрыть долг «{name}»?"
-        return Outcome(question=said, choices={YES: {**todo, "sure": True}, NO: None})
+        return Outcome(question=said, choices={YES: {**todo, "name": name, "sure": True}, NO: None})
     before = await books.state(ctx.user_id, table)
     ok, line = await books.write(ctx.user_id, action, kind, name, amount, todo.get("deadline") or "")
     if not ok:
         return Outcome(f"Не нашёл: {_esc(name)}. Ничего не записал.", failed=True)
-    changed = await books.changed(ctx.user_id, table, before)
-    await _keep(ctx, {"what": "ledger", "op": action, "id": "", "table": table, "changed": changed},
-                f"«{name}» — {line}")
+    after = await books.state(ctx.user_id, table)
+    changed = row_snapshot.differs(before, after)
+    await _keep(ctx, {"what": "ledger", "op": action, "id": "", "table": table, "changed": changed,
+                      "now": {i: after[i] for i in changed}}, f"«{name}» — {line}")
     return Outcome(f"<b>{_esc(name)}</b>\n{_esc(line)}")
 
 
@@ -86,17 +103,24 @@ async def _cushion(ctx, action: str, amount: float) -> Outcome:
         balance = await books.cushion_add(ctx.user_id, amount)
         data, line = {"amount": amount}, f"+{shown(amount)}₽, теперь {shown(balance)}₽"
     else:
-        data = {"target": await books.cushion_target(ctx.user_id, amount)}
+        data = {"target": await books.cushion_target(ctx.user_id, amount), "now": amount}
         line = f"цель {shown(amount)}₽"
     await _keep(ctx, {"what": "ledger", "op": action, "id": "", **data}, f"подушка — {line}")
     return Outcome(f"<b>Подушка</b>\n{line}")
 
 
 async def take_back(user_id: str, data: dict) -> bool:
+    """A row changed after this record is left as it is: putting the old one back would erase the later change."""
     if data["op"] == "cushion_add":
         await books.cushion_add(user_id, -data["amount"], note="возврат")
-    elif data["op"] == "cushion_target":
+        return True
+    if data["op"] == "cushion_target":
+        if await books.cushion_goal(user_id) != data["now"]:
+            raise Stays("ты уже меняла сама")
         await books.cushion_target(user_id, data["target"])
-    else:
-        await books.put_back(user_id, data["table"], data["changed"])
+        return True
+    current = await books.state(user_id, data["table"])
+    if any(current.get(i) != row for i, row in data["now"].items()):
+        raise Stays("ты уже меняла сама")
+    await books.put_back(user_id, data["table"], data["changed"])
     return True

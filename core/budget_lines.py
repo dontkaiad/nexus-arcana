@@ -12,7 +12,7 @@ from typing import List, Optional
 from core.budget import (
     INCOME_RE, LIMIT_AMOUNT_RE, LIMIT_FACT_RE, ONE_TIME_FACT_RE, PERMANENT_RE, cat_link, parse_amount,
 )
-from core.repos import pg_budget_repo, row_snapshot
+from core.repos import pg_budget_repo
 from core.repos.pg_budget_repo import Line
 
 logger = logging.getLogger("core.budget_lines")
@@ -127,10 +127,6 @@ def parse_legacy(kind: str, key: str, fact: str, related_to: str = "") -> Option
 
 async def state(user_id: str) -> dict:
     return await pg_budget_repo.state(user_id)
-
-
-async def changed(user_id: str, before: dict) -> dict:
-    return row_snapshot.differs(before, await state(user_id))
 
 
 async def put_back(user_id: str, rows: dict) -> None:

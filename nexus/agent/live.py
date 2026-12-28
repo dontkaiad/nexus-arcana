@@ -358,14 +358,16 @@ async def _finish(msg, user_id: str, thought, ctx: act.Ctx, result: Dict[str, An
         elif a["tool"] in ("money", "ledger", "plan"):
             if paid:                      # one record of money per thought: two sums are asked about by the first
                 if a["tool"] != paid or paid != "money":
-                    lines.append(escape(f"Не записал, пришли отдельно: {args.get('name') or args.get('what') or ''}"))
+                    said = "Остальное из этого сообщения пришли отдельно."
+                    lines += [] if said in lines else [said]
                 continue
             paid = a["tool"]
             if a["tool"] == "money":
                 calls = [x.get("input") or {} for x in actions if x["tool"] == "money"]
                 got = await _changed(ctx, lines, money.apply(ctx, msg, calls))
             else:
-                got = await _changed(ctx, lines, (ledger if a["tool"] == "ledger" else plan).apply(ctx, msg, args))
+                calls = [x.get("input") or {} for x in actions if x["tool"] == a["tool"]]
+                got = await _changed(ctx, lines, (ledger if a["tool"] == "ledger" else plan).apply(ctx, msg, calls))
             if got.question and question:
                 lines.append(escape(f"Не записал, уточни отдельно: {got.question}"))
             elif got.question:

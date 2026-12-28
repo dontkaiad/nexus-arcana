@@ -2,12 +2,14 @@
 from __future__ import annotations
 
 from datetime import timedelta, timezone
-from typing import Any, Dict
+from typing import Any, Dict, List
 
 from core import budget_lines
 from core.budget import display_limit_name
 from core.config import EXPENSE_CATEGORIES
+from core.repos import row_snapshot
 from nexus.agent import money
+from nexus.agent.act import Stays
 from nexus.agent.changes import NO, Outcome, _esc, _keep
 from nexus.handlers.finance import _cat_link
 
@@ -22,19 +24,29 @@ def category_of(word: str) -> str:
     return hits[0] if len(hits) == 1 else ""
 
 
-async def apply(ctx, msg, args: Dict[str, Any]) -> Outcome:
-    action = str(args.get("action"))
+def _todo(ctx, args: Dict[str, Any]) -> dict:
     name = " ".join(str(args.get("name") or "").split())[:100]
-    found = money.sums(ctx.heard) or money.sums(ctx.text)
     zone = timezone(timedelta(hours=ctx.tz_offset))
-    todo = {"what": "plan", "op": action, "name": name, "category": category_of(name) or str(args.get("category") or ""),
+    return {"what": "plan", "op": str(args.get("action")), "name": name,
+            "category": category_of(name) or str(args.get("category") or ""),
             "date": ctx.spoken_at.astimezone(zone).date().isoformat() if ctx.spoken_at else None}
-    if not found:
+
+
+async def apply(ctx, msg, calls: List[Dict[str, Any]]) -> Outcome:
+    """One record per thought: with two sums each button keeps the name standing beside its sum."""
+    text = ctx.heard if money.sums(ctx.heard) else ctx.text
+    amounts = money.found(text)
+    if not amounts:
         return Outcome(question="Какая сумма? Ответь числом.", choices={NO: None})
-    if len(found) > 1:
-        return Outcome(question="Тут не одна сумма. Какую взять?",
-                       choices={**{f"Только {money.shown(v)}": {**todo, "amount": v} for v in found[:3]}, NO: None})
-    return await run(ctx, msg, {**todo, "amount": found[0]})
+    named = [{**c, "what": c.get("name") or ""} for c in calls]
+    if len(amounts) > 1:
+        choices = {}
+        for at, (value, _place) in enumerate(amounts[:3]):
+            one = _todo(ctx, money._call_of(named, text, amounts, at))
+            choices[f"{one['name'][:20]} {money.shown(value)}"] = {**one, "amount": value}
+        return Outcome(question="Тут не одна сумма. Какую взять? Остальное пришли отдельно.",
+                       choices={**choices, NO: None})
+    return await run(ctx, msg, {**_todo(ctx, money._call_of(named, text, amounts, 0)), "amount": amounts[0][0]})
 
 
 async def run(ctx, msg, todo: Dict[str, Any]) -> Outcome:
@@ -51,12 +63,17 @@ async def run(ctx, msg, todo: Dict[str, Any]) -> Outcome:
                                               f"лимит: {category} — {int(amount)}₽/мес [ручной]")
     if saved is None:
         return Outcome(f"Не записал лимит: {_esc(category)}.", failed=True)
-    await _keep(ctx, {"what": "plan", "op": "limit", "id": "",
-                      "changed": await budget_lines.changed(ctx.user_id, before)},
+    after = await budget_lines.state(ctx.user_id)
+    changed = row_snapshot.differs(before, after)
+    await _keep(ctx, {"what": "plan", "op": "limit", "id": "", "changed": changed,
+                      "now": {i: after[i] for i in changed}},
                 f"лимит {category} — {money.shown(amount)}₽")
     return Outcome(f"<b>{_esc(category)}</b>\nлимит {money.shown(amount)}₽ в месяц")
 
 
 async def take_back(user_id: str, data: dict) -> bool:
+    current = await budget_lines.state(user_id)
+    if any(current.get(i) != row for i, row in data["now"].items()):
+        raise Stays("ты уже меняла сама")
     await budget_lines.put_back(user_id, data["changed"])
     return True
