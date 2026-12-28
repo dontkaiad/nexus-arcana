@@ -13,7 +13,8 @@ The starting point of «one list engine». It describes the code as it is; the t
 
 | Piece | Note |
 |---|---|
-| `_build_list_text_and_buttons`, `_fetch_all_display_items` | line for line |
+| drawing the whole list | one function, `core/list_view.py` |
+| `_fetch_all_display_items` | line for line |
 | `/list`, navigation, the screens (overview, buy, check, inventory) | same functions in both files; compare before moving |
 | toggling an item | Arcana adds the «what is left» mode |
 | checkout: ticked checklist items are done at once, purchases wait for a sum | the answer differs, see below |

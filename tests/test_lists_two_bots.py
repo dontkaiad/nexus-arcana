@@ -18,12 +18,11 @@ ITEMS = [
 ]
 
 
-@pytest.mark.parametrize("selected", [set(), {"1", "2"}])
-def test_the_whole_list_is_drawn_the_same_by_both(selected):
-    ours = nexus._build_list_text_and_buttons(ITEMS, selected, "Список")
-    theirs = arcana._build_list_text_and_buttons(ITEMS, selected, "Список")
-    assert ours[0] == theirs[0]
-    assert [[b.callback_data for b in row] for row in ours[1]] == [[b.callback_data for b in row] for row in theirs[1]]
+def test_the_whole_list_is_drawn_by_one_function():
+    assert nexus._build_list_text_and_buttons is arcana._build_list_text_and_buttons
+    text, buttons = nexus._build_list_text_and_buttons(ITEMS, {"1"}, "Список")
+    assert "✅ Корм · 🐾" in text and "📋 Алтарь</b> (1/2)" in text and "Соль × 2 · до 2031-03-01 · 💳" in text
+    assert [row[0].callback_data for row in buttons] == ["lt_1", "lt_2", "lt_checkout"]
 
 
 def test_other_is_arcanas_own_category_only_in_arcana():
