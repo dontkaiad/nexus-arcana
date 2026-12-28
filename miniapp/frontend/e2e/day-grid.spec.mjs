@@ -161,3 +161,45 @@ test('in Arcana the night goes on past midnight, and a work is dropped there', a
   await page.keyboard.press('Enter')
   await expect.poll(() => works('/api/arcana/works')).toEqual([{ title: 'Заговорить воду', date: '2026-12-24', deadline_time: '01:00', duration_min: 60, reminder_date: '2026-12-24', reminder_time: '01:00' }])
 })
+
+test('in the evening a thing is written over midnight', async ({ page }) => {
+  test.skip(phone(), 'a mouse')
+  const api = await open(page)
+  await page.clock.setFixedTime(new Date('2026-12-23T22:30:00+03:00'))
+  await page.reload()
+  await expect(page.locator('.plan.byhour .hour').last()).toHaveText('2:00')
+  const h = await hour(page)
+  const [x, top] = [(await page.locator('.plan.byhour .grid').boundingBox()).x + 200, await yOf(page, 23) + h]
+  await drag(page, { x, y: top - h / 8 }, { x, y: top + h })
+  await page.getByRole('textbox', { name: 'Новое дело, 23:45' }).fill('Дописать письмо')
+  await page.keyboard.press('Enter')
+  await expect.poll(() => api.calls.find((c) => c.path === '/api/tasks')?.body).toMatchObject({ date: '2026-12-23T23:45:00', duration_min: 75 })
+})
+
+test('leafed to tomorrow and back: a thing is moved and written there', async ({ page }) => {
+  const api = await open(page, (d) => { d.streak.today = true })
+  api.data.leafed = { '2026-12-24': [{ ...api.data.nexus.plan[1], id: '71', title: 'Забрать ключи', time: '12:00', date: '2026-12-24', dur: 60, remind: false }],
+    '2026-12-22': [{ ...api.data.nexus.plan[1], id: '72', title: 'Вчерашнее', time: '12:00', date: '2026-12-22', done: true }] }
+  const head = page.locator('.plan.byhour h2')
+  await page.getByRole('button', { name: 'День вперёд' }).click()
+  await expect(head).toHaveText('Завтра')
+  await expect(block(page, 'Забрать ключи')).toBeVisible()
+  await expect(block(page, 'Собрать статью')).toHaveCount(0)
+  await expect(page.locator('.plan.byhour .now')).toHaveCount(0)
+  if (!phone()) {
+    const from = await middle(block(page, 'Забрать ключи')), h = await hour(page)
+    await drag(page, from, { x: from.x, y: from.y + h * 2 })
+    await expect.poll(() => edits(api, '71')).toEqual([{ date: '2026-12-24', deadline_time: '14:00' }])
+    await page.mouse.click(from.x, await yOf(page, 17) + 5)
+    await page.getByLabel('Новое дело, 17:00').fill('Полить фикус')
+    await page.keyboard.press('Enter')
+    await expect.poll(() => api.calls.find((c) => c.path === '/api/tasks')?.body).toEqual({ title: 'Полить фикус', date: '2026-12-24T17:00:00', duration_min: 60, reminder_min: 0 })
+  }
+  await page.getByRole('button', { name: 'Сегодня', exact: true }).click()
+  await expect(head).toHaveText('План')
+  await page.getByRole('button', { name: 'День назад' }).click()
+  await expect(head).toHaveText('Вчера')
+  await expect(block(page, 'Вчерашнее')).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  await page.screenshot({ path: `test-results/leaf-${test.info().project.name}.png` })
+})

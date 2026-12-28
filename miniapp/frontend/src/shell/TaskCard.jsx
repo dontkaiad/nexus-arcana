@@ -102,7 +102,7 @@ const earlier = (date, time, min) => {
   return [at.slice(0, 10), at.slice(11, 16)]
 }
 
-export function TaskCard({ type, payload, item, today, planTimes, dayPath, onClose }) {
+export function TaskCard({ type, payload, item, today, shownDay = today, planTimes, dayPath, onClose }) {
   const base = start(type, payload, item)
   const [changed, setChanged] = useState({})
   const [more, setMore] = useState(false)
@@ -159,7 +159,7 @@ export function TaskCard({ type, payload, item, today, planTimes, dayPath, onClo
     const saved = await act(`${root}/${task.id}/${isWork && 'dur' in fields ? 'duration' : 'edit'}`, body, [[dayPath, (d) => ({
       ...d,
       plan: d.plan.map((x) => (x.id === task.id ? { ...x, ...row, date: x.date } : x))
-        .filter((x) => x.id !== task.id || !('date' in fields) || fields.date === today)
+        .filter((x) => x.id !== task.id || !('date' in fields) || fields.date === shownDay)
         .sort((a, b) => (a.time || '99').localeCompare(b.time || '99')),
     })]])
     if (saved?.undo) steps.current[saved.undo] = { changed: was }

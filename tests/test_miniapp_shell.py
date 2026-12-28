@@ -273,3 +273,25 @@ async def test_the_week_of_arcana_holds_what_was_left_and_what_comes_later(owner
         week = client.get("/api/week?mode=arcana").json()
     assert [x["title"] for x in week["past"]] == ["Прошлая"] and [x["title"] for x in week["days"][2]["items"]] == ["Скоро"]
     assert [(x["title"], bool(x["stands"])) for x in week["later"]] == [("Через десять дней", True)]
+
+
+@pytest.mark.asyncio
+async def test_another_day_is_leafed_to(owner, client):
+    from sqlalchemy import text
+
+    from core.db import get_engine
+    await _task(owner, "Завтрашнее", f"{_day(1)}T12:00:00+03:00")
+    await _task(owner, "Вчерашнее", f"{_day(-1)}T12:00:00+03:00")
+    daily = await _task(owner, "Полить цветы", f"{_day()}T18:00:00+03:00")
+    with get_engine().begin() as c:
+        c.execute(text("UPDATE tasks SET repeat_time = '18:00', repeat_id = (SELECT id FROM task_repeat WHERE code = 'Ежедневно') WHERE id = :i"), {"i": int(daily)})
+
+    def titles(offset):
+        got = client.get(f"/api/day/plan?mode=nexus&day={_day(offset)}").json()
+        assert got["date"] == _day(offset)
+        return [p["title"] for p in got["plan"]]
+
+    assert titles(1) == ["Завтрашнее", "Полить цветы"]
+    assert titles(-1) == ["Вчерашнее"]          # what of a series was missed is not known
+    assert client.get("/api/day/plan?mode=arcana&day=" + _day(1)).json()["plan"] == []
+    assert client.get("/api/day/plan?mode=nexus&day=2050-01-01").status_code == 422

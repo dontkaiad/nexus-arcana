@@ -135,7 +135,9 @@ def _by_weight(items: List[dict]) -> List[dict]:
     return sorted(items, key=lambda x: (order.get(x["prio"], 2), x["title"]))
 
 
-async def _nexus_plan(user_id: str, today: date, tz: int) -> Dict[str, Any]:
+async def _nexus_plan(user_id: str, today: date, tz: int, real: Optional[date] = None) -> Dict[str, Any]:
+    """The plan of `today`. `real`: the day it is now, when `today` is another one, leafed to. What of a series was missed is not
+    known for a day gone, and it does not stand before its own day."""
     tasks, checks = await asyncio.gather(
         _safe(_tasks.list_all(user_id), []),
         _safe(_lists.get_summary_items(user_id, list_type="📋 Чеклист"), []),
@@ -166,8 +168,10 @@ async def _nexus_plan(user_id: str, today: date, tz: int) -> Dict[str, Any]:
         if repeating and done_today:
             plan.append(_task_item(t, today, tz, subtasks, True))
             continue
+        if repeating and real and (today < real or not _stands_on(t, today, tz)):
+            continue
         deadline = to_local_date(t.deadline, tz)
-        if deadline and deadline < today:
+        if deadline and deadline < today and not (repeating and real):
             overdue.append({"id": t.id, "title": t.title, "section": _task_section(t), "days": (today - deadline).days,
                             "item": _task_item(t, today, tz, subtasks, False)})
             continue
@@ -343,6 +347,19 @@ async def get_day(mode: str = Query("nexus", pattern="^(nexus|arcana)$"), tg_id:
         streak={"current": streak.get("streak", 0), "today": streak.get("last_activity_date") == today.isoformat()},
     )
     return out
+
+
+@router.get("/day/plan")
+async def get_day_plan(day: date = Query(...), mode: str = Query("nexus", pattern="^(nexus|arcana)$"),
+                       tg_id: int = Depends(current_user_id)) -> Dict[str, Any]:
+    """The plan alone of another day (or night), leafed to from the one on screen: what was closed on it and what stands on it."""
+    today, tz = await today_user_tz(tg_id)
+    here = _tonight(tz) if mode == "arcana" else today
+    if abs((day - here).days) > 365:
+        raise HTTPException(status_code=422, detail="too far")
+    user_id = await _owner(tg_id)
+    got = await (_arcana_plan(user_id, today if day == here else day, tz, day) if mode == "arcana" else _nexus_plan(user_id, day, tz, today if day != today else None))
+    return {"date": day.isoformat(), "label": f"{_SHORT[day.weekday()]}, {_day_month(day)}", "plan": got["plan"]}
 
 
 _WEEK = 7

@@ -8,7 +8,7 @@ test('the grid starts at the first thing or at now, and at nine for a night owl'
   assert.deepEqual(hours([at('16:00')], minutes('14:20')), [14, 24])
   assert.deepEqual(hours([at('11:00')], minutes('14:20')), [11, 24])
   assert.deepEqual(hours([at('16:00')], minutes('01:10')), [9, 24])
-  assert.deepEqual(hours([], minutes('23:40')), [20, 24])
+  assert.deepEqual(hours([], minutes('23:40')), [20, 26])                  // in the evening there is room after midnight
 })
 
 test('things at one time stand side by side, the next one takes the whole width again', () => {
@@ -25,7 +25,7 @@ test('a drag lands on a quarter of an hour inside the day', () => {
   assert.equal(clock(moveTo(minutes('16:07'), 30, 9)), '16:00')
   assert.equal(clock(moveTo(minutes('16:08'), 30, 9)), '16:15')
   assert.equal(clock(moveTo(minutes('07:00'), 30, 9)), '09:00')
-  assert.equal(clock(moveTo(24 * 60, 60, 9)), '23:00')
+  assert.equal(clock(moveTo(24 * 60, 60, 9)), '23:45')                       // it goes on after midnight
   assert.equal(lengthTo(minutes('16:00'), minutes('17:20')), 75)
   assert.equal(lengthTo(minutes('16:00'), minutes('15:00')), 15)
   assert.deepEqual([span(90), span(60), span(15)], ['1 ч 30 мин', '1 ч', '15 мин'])
@@ -71,10 +71,18 @@ test('a thing that only touches the drawn foot of a short one keeps its width an
   assert.deepEqual(lay([at('15:00', 90, 'a'), at('16:00', 30, 'b')], 30).map((x) => x.lanes), [2, 2])
 })
 
-test('a card of a module goes on past midnight, a task of the day does not', () => {
+test('a task of the day may go on after midnight, but begins before it', () => {
+  const late = at('23:45', 75)
+  assert.equal(lengthTo(minutes('23:45'), 25 * 60), 75)
+  assert.equal(lengthTo(minutes('23:45'), 40 * 60), 255)
+  assert.deepEqual(hours([late], minutes('14:20')), [14, 25])
+  assert.deepEqual(lay([late], 10).map((x) => [said(x.start), said(x.end)]), [['23:45', '01:00']])
+})
+
+test('a card of a module begins past midnight too', () => {
   const care = (time, dur, id = time) => ({ ...at(time, dur, id), source: 'module' })
   assert.deepEqual(hours([at('16:00'), care('00:00', 50)], minutes('14:20')), [14, 25])
-  assert.deepEqual(hours([care('11:00', 10), at('23:40', 60)], minutes('14:20')), [11, 24])
+  assert.deepEqual(hours([care('11:00', 10), at('23:40', 60)], minutes('14:20')), [11, 25])
   assert.deepEqual(lay([care('00:50', 10), at('23:00', 60), care('00:00', 50)], 10).map((x) => [x.start, x.end]), [[1380, 1440], [1440, 1490], [1490, 1500]])
   assert.deepEqual([care('00:00'), at(''), at('09:00'), care('23:40')].sort(byHour(false)).map((x) => x.time), ['09:00', '23:40', '00:00', ''])
   assert.equal(moveTo(25 * 60 + 10, 50, 14, 'late'), 25 * 60 + 15)

@@ -10,6 +10,10 @@ const DAWN = 6 * 60                       // the night of Arcana goes on till si
 export const LATE = 'late'
 const small = (night) => (night === LATE ? 4 * 60 : night ? DAWN : 0)       // the small hours that belong to the day before
 const end = (night) => DAY + small(night)
+// a thing of the day begins before midnight, but may go on after it
+const PAST = 4 * 60
+const over = (night) => (night ? end(night) : DAY + PAST)
+const EVENING = 20 * 60                   // from now on the first hours after midnight are drawn too: there is where to pull a thing
 export const nightOf = (x, night) => night || (x?.source === 'module' ? LATE : false)
 
 export const minutes = (time) => { const [h, m] = String(time || '').split(':').map(Number); return h * 60 + m }
@@ -30,16 +34,22 @@ export function hours(items, now, night) {
   const starts = items.map((x) => placeOf(x, night))
   const from = Math.min(...starts, night ? Math.max(12 * 60, now) : now < 5 * 60 ? 9 * 60 : now, 20 * 60)
   // the day ends at midnight, or after the last card that goes on past it
-  const last = night ? 0 : Math.max(0, ...items.map((x) => Math.min(end(nightOf(x, night)), placeOf(x, night) + (x.dur || USUAL))))
-  return [Math.max(0, Math.floor(from / 60)), Math.max(end(night) / 60, Math.ceil(last / 60))]
+  const last = night ? 0 : Math.max(0, ...items.map((x) => x.dur || nightOf(x, night) ? Math.min(over(nightOf(x, night)), placeOf(x, night) + (x.dur || USUAL)) : 0))
+  const room = !night && now >= EVENING ? DAY + 120 : 0
+  return [Math.max(0, Math.floor(from / 60)), Math.max(end(night) / 60, Math.ceil(last / 60), room / 60)]
 }
 
 // where a drop at `min` is written: the date and the time; `day` is the day or the night on screen
 export function dropAt(min, day) {
   if (min < DAY) return { date: day, time: clock(min) }
-  const next = new Date(`${day}T12:00:00Z`)
-  next.setUTCDate(next.getUTCDate() + 1)
-  return { date: next.toISOString().slice(0, 10), time: clock(min === DAY ? MIDNIGHT : min) }
+  return { date: daysOn(day, 1), time: clock(min === DAY ? MIDNIGHT : min) }
+}
+
+// `n` days on from a date
+export function daysOn(day, n) {
+  const d = new Date(`${day}T12:00:00Z`)
+  d.setUTCDate(d.getUTCDate() + n)
+  return d.toISOString().slice(0, 10)
 }
 
 // things at the same time stand side by side: `lane` of `lanes`. `least`: the shortest block that can be read, in minutes,
@@ -48,7 +58,7 @@ export function lay(items, least, night) {
   const low = typeof least === 'function' ? least : () => least
   const blocks = items.map((x) => {
     const start = x.at ?? placeOf(x, night)         // `at`: where a drag holds it
-    return { item: x, start, end: Math.min(end(nightOf(x, night)), start + (x.dur || USUAL)), seen: start + Math.max(x.dur || USUAL, low(x)) }
+    return { item: x, start, end: Math.min(x.dur ? over(nightOf(x, night)) : end(nightOf(x, night)), start + (x.dur || USUAL)), seen: start + Math.max(x.dur || USUAL, low(x)) }
   }).sort((a, b) => a.start - b.start || b.end - a.end)
   let group = [], till = -1
   const close = () => { const n = Math.max(0, ...group.map((b) => b.lane + 1)); group.forEach((b) => { b.lanes = n }); group = [] }
@@ -69,8 +79,8 @@ export function lay(items, least, night) {
 }
 
 const snap = (min) => Math.round(min / STEP) * STEP
-export const moveTo = (min, dur, first, night) => Math.min(end(night) - Math.max(STEP, dur), Math.max(first * 60, snap(min)))
-export const lengthTo = (start, min, night) => Math.min(end(night) - start, Math.max(STEP, snap(min - start)))
+export const moveTo = (min, dur, first, night) => Math.min(end(night) - (night ? Math.max(STEP, dur) : STEP), Math.max(first * 60, snap(min)))
+export const lengthTo = (start, min, night) => Math.min(over(night) - start, Math.max(STEP, snap(min - start)))
 
 // what the server is told: a thing of today moves its day; one that only rings today moves only the ring. A series moves this one time
 export function moveBody(item, { date, time }, today, isAhead) {

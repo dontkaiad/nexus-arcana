@@ -56,7 +56,7 @@ test('a block goes to another day and hour, becomes longer, and goes up to the d
   await expect.poll(() => edits(api)).toEqual([['/api/tasks/31/edit', { date: '2026-12-26', deadline_time: '15:00' }]])
   b = await item(page, 'Забрать посылку').boundingBox()
   const hour = await hourY(page, 16) - await hourY(page, 15)
-  await pull(b.x + 20, b.y + b.height - 3, b.x + 20, b.y + b.height - 3 + hour * 1.5)
+  await pull(b.x + 20, b.y + b.height - 3, b.x + 20, await hourY(page, 15) + hour * 2)
   await expect.poll(() => edits(api)[1]).toEqual(['/api/tasks/31/edit', { duration_min: 120, explicit_duration: true }])
   b = await item(page, 'Забрать посылку').boundingBox()
   expect(Math.abs(b.height - 2 * (await hourY(page, 16) - await hourY(page, 15)))).toBeLessThan(5)
@@ -171,4 +171,19 @@ test('the urgent is marked, «потом» is paler: the colour is the category'
   if (phone()) await page.locator('.app-nav').getByText('Мозг').click()
   await page.locator(phone() ? '.tile' : '.rail button', { hasText: 'Все дела' }).click()
   await seen(page.locator('[data-day="2026-12-23"] .wk-item, .wg-block'))
+})
+
+test('a pulled edge follows the hand, whether the thing had a length or not', async ({ page }) => {
+  test.skip(phone(), 'the grid is on the computer')
+  const api = await open(page)
+  const block = on(page, '2026-12-23', 'Созвон по проекту')
+  const was = await block.boundingBox()
+  const h = await hourY(page, 20) - await hourY(page, 19)
+  const [x, y] = [was.x + was.width / 2, was.y + was.height - 3]
+  await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.move(x, y + h, { steps: 8 })
+  const held = await block.boundingBox()
+  expect(Math.abs(held.height - was.height - h)).toBeLessThan(h / 4)
+  await page.mouse.up()
+  await expect.poll(() => edits(api).length).toBe(1)
+  expect(Math.abs((await block.boundingBox()).height - held.height)).toBeLessThan(2)
 })

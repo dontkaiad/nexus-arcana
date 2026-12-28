@@ -87,6 +87,7 @@ export async function mockApi(page, data = makeData(), rules = {}, { twins = fal
     const mode = url.searchParams.get('mode') || 'nexus'
     const json = (x) => route.fulfill({ json: x })
     if (path === '/api/day') return json(data[mode])
+    if (path === '/api/day/plan') return json({ date: url.searchParams.get('day'), label: 'пт, 25 дек', plan: data.leafed?.[url.searchParams.get('day')] || [] })
     if (path === '/api/week') {
       const start = url.searchParams.get('start') || data.nexus.date
       const shift = (n) => { const d = new Date(`${start}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10) }

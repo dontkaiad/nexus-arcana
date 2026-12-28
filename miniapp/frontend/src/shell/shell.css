@@ -107,10 +107,13 @@ html:has(.app-shell-root), html:has(.app-shell-root) body { overscroll-behavior-
 
 /* ── the week: on the phone a line for a day, on the computer a grid by the hour (below) ── */
 .wk-top { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 14px; min-height: 36px; padding-bottom: 6px; }
-.wk-top .leaf { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; margin-left: -8px; }
-.wk-top .leaf b { font: 600 16.5px/1.2 var(--f-body); color: var(--ink); }
-.app-shell .wk-top .leaf button { width: 34px; height: 34px; border-radius: 11px; text-align: center; font-size: 22px; line-height: 1; }
-.app-shell .wk-top .leaf button:disabled { opacity: .3; cursor: default; }
+.leaf { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; margin-left: -8px; }
+.leaf b { font: 600 16.5px/1.2 var(--f-body); color: var(--ink); }
+.app-shell .leaf button { width: 34px; height: 34px; border-radius: 11px; text-align: center; font-size: 22px; line-height: 1; }
+.plan.byhour .top { align-items: center; gap: 8px; }
+.plan.byhour .top .leaf { margin: -6px 0; }
+.plan.byhour .top small { margin-left: auto; white-space: nowrap; }
+.app-shell .leaf button:disabled { opacity: .3; cursor: default; }
 .wk-top small { min-width: 0; font-size: 14.5px; color: var(--soft); overflow-wrap: anywhere; }
 .wk-day { display: grid; grid-template-columns: 82px minmax(0, 1fr); gap: 8px; align-items: start; padding: 6px 8px; border-top: 1px solid var(--line); cursor: copy; transition: background .15s, box-shadow .15s; }
 .wk-day.today { border-top-color: transparent; border-radius: 16px; background: rgba(var(--g), .5); }
@@ -156,7 +159,7 @@ html:has(.app-shell-root), html:has(.app-shell-root) body { overscroll-behavior-
 .desk .wk-rest { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 9px; margin-top: 9px; }
 .desk .wk-aside { padding: 10px 0 0; border: 0; }
 @media (hover: none) {
-  .app-shell .wk-top .leaf button { width: 44px; height: 44px; }
+  .app-shell .leaf button { width: 44px; height: 44px; }
   .app-shell .wk-item, .app-shell .wk-add, .app-shell .wk-item .ck, .wk-day h3, .app-shell .week .chip { min-height: 44px; }
   .app-shell .wk-item .ck, .app-shell .wk-add { width: 44px; }
   /* beside a thing it would take a line of its own: there the empty place itself is pressed */
