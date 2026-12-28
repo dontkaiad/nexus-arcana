@@ -13,6 +13,7 @@ Active and done; repeating; care of cats (`cat_id`, `for_sitter`).
 
 - `tasks`: `title`, `status_id`, `priority_id`, `category_id`, `deadline`, `reminder`, `repeat_id`, `parent_task_id`, `user_id`
 - `task_completions`: `done_at`, `cycle_due`
+- `task_mcp_writes`: what an assistant created or moved (`before`, `after`, `client`), for a 7-day undo; written by `core/task_journal.py`
 - `task_status`, `task_priority`, `task_category`: `code`
 - Service: `nexus`. Reads: `core/repos/pg_tasks_repo.py`. Writes: `core/deeds/__init__.py` (done, reopen), `core/deeds/moving.py` (move), `core/deeds/cancelling.py` (cancel), `core/deeds/editing.py` (edit), `core/deeds/creating.py` (create), `miniapp/backend/routes/mcp_tasks.py`.
 - Hosts, server paths and how to log in are in the private file of the owner's machine, not here.

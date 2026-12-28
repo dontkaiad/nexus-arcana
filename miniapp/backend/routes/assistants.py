@@ -10,6 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from core import assistant_writes
 from core.user_manager import get_user_id
 from miniapp.backend.auth import current_user_id
+from miniapp.backend.routes.writes import _register_deed_ports
 
 router = APIRouter()
 
@@ -39,7 +40,8 @@ async def writes(cursor: Optional[str] = Query(None, max_length=200), tg_id: int
 @router.post("/assistants/undo")
 async def undo(body: UndoBody, tg_id: int = Depends(current_user_id)) -> Dict[str, Any]:
     user_id = await _owner(tg_id)
+    _register_deed_ports()                  # an undone task moves its reminders too
     try:
-        return {"results": await assistant_writes.undo(user_id, body.keys)}
+        return {"results": await assistant_writes.undo(user_id, body.keys, tg_id=tg_id)}
     except ValueError:
         raise HTTPException(status_code=422, detail="bad key")

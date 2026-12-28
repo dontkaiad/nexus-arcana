@@ -92,7 +92,7 @@ ENTITY_OF: Dict[str, str] = {
     "memory_statements": "memory", "memory_clusters": "memory", "memory_proposals": "memory", "fact_sources": "memory", "subjects": "memory",
     "people": "people", "person_accounts": "people", "people_alias_ok": "people",
     "cats": "cats", "cat_reminders": "cats", "cat_medications": "cats", "cat_vet_visits": "cats", "cat_weights": "cats",
-    "tasks": "tasks", "task_completions": "tasks", "task_overrides": "tasks", "care_alerts": "tasks", "task_category_merged_0539": "tasks", "care_periods": "tasks",
+    "tasks": "tasks", "task_completions": "tasks", "task_overrides": "tasks", "care_alerts": "tasks", "task_category_merged_0539": "tasks", "care_periods": "tasks", "task_mcp_writes": "tasks",
     "works": "works",
     "inbox_thoughts": "inbox", "inbox_thought_parts": "inbox", "agent_writes": "inbox", "agent_rules": "inbox",
     "notes": "notes", "note_tag_map": "notes", "note_tags": "notes", "mcp_note_writes": "notes",
