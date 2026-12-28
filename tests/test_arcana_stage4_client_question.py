@@ -2,10 +2,18 @@
 вопрос [🌟 Себе]/[👤 Для клиента] только при полной неоднозначности.
 """
 import json
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 
 import pytest
 from unittest.mock import AsyncMock, MagicMock, patch
+
+
+@contextmanager
+def _saving():
+    """A ritual is written through arcana.deeds.rituals; yields the write with its arguments."""
+    record = AsyncMock(return_value=(MagicMock(id="r1"), 1))
+    with patch("arcana.deeds.rituals._repo.record", record), patch("arcana.deeds.rituals._repo.note_work", AsyncMock()):
+        yield record
 
 
 # ── is_self_marked ───────────────────────────────────────────────────────────
@@ -69,7 +77,7 @@ async def test_ritual_ambiguous_asks_self_or_client():
     ask = AsyncMock()
     with _rit_patches(_RIT_JSON), \
          patch("arcana.handlers.intent_resolve.ask_ritual_self_or_client", ask), \
-         patch.object(rit._repo, "create", AsyncMock()) as m_create:
+         _saving() as m_create:
         await rit.handle_add_ritual(_msg("приворот на Нюшу"), "приворот на Нюшу", "u")
     ask.assert_awaited_once()
     assert ask.await_args.args[3] == "Нюша"
@@ -85,8 +93,7 @@ async def test_ritual_self_marker_skips_dialog_saves_personal():
          patch("core.client_resolve.resolve_self_client", AsyncMock(return_value="self-1")), \
          patch("core.work_relation.link_practice_record", AsyncMock(return_value=(None, False))), \
          patch("core.message_pages.save_message_page", AsyncMock()), \
-         patch.object(rit._repo, "create",
-                      AsyncMock(return_value=MagicMock(id="r1"))) as m_create:
+         _saving() as m_create:
         await rit.handle_add_ritual(
             _msg("приворот на Нюшу себе"), "приворот на Нюшу себе", "u",
         )
@@ -104,8 +111,7 @@ async def test_ritual_forced_self_skips_dialog():
          patch("core.client_resolve.resolve_self_client", AsyncMock(return_value="self-1")), \
          patch("core.work_relation.link_practice_record", AsyncMock(return_value=(None, False))), \
          patch("core.message_pages.save_message_page", AsyncMock()), \
-         patch.object(rit._repo, "create",
-                      AsyncMock(return_value=MagicMock(id="r1"))) as m_create:
+         _saving() as m_create:
         await rit.handle_add_ritual(
             _msg("приворот на Нюшу"), "приворот на Нюшу", "u", forced_self=True,
         )
@@ -125,8 +131,7 @@ async def test_ritual_forced_client_name_resolves_client():
          patch("core.message_pages.save_message_page", AsyncMock()), \
          patch("core.client_resolve.client_get_type", AsyncMock(return_value="🤝 Платный")), \
          patch("core.client_resolve.should_skip_payment", return_value=False), \
-         patch.object(rit._repo, "create",
-                      AsyncMock(return_value=MagicMock(id="r1"))) as m_create:
+         _saving() as m_create:
         await rit.handle_add_ritual(
             _msg("приворот на Нюшу"), "приворот на Нюшу", "u",
             forced_client_name="Уля",
@@ -203,8 +208,7 @@ async def test_ritual_no_subject_saves_personal_no_dialog():
          patch("core.client_resolve.resolve_self_client", AsyncMock(return_value="self-1")), \
          patch("core.work_relation.link_practice_record", AsyncMock(return_value=(None, False))), \
          patch("core.message_pages.save_message_page", AsyncMock()), \
-         patch.object(rit._repo, "create",
-                      AsyncMock(return_value=MagicMock(id="r1"))) as m_create:
+         _saving() as m_create:
         await rit.handle_add_ritual(_msg("почистила дом"), "почистила дом", "u")
     ask.assert_not_awaited()
     assert m_create.await_args.kwargs["client_id"] == "self-1"

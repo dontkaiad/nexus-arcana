@@ -1569,7 +1569,8 @@ async def ritual_result(
     ritual = await _rituals_pg_repo.find_by_id(ritual_id, user_id)
     if not ritual:
         raise HTTPException(status_code=404, detail="not found")
-    ok = await _rituals_pg_repo.set_result(ritual_id, body.status, user_id)
+    from core.arcana_gate import rituals as rituals_gate
+    ok, _ = await rituals_gate.verdict(user_id, ritual_id, body.status)
     if not ok:
         raise HTTPException(status_code=500, detail="failed to update Результат")
     return {"ok": True, "status": body.status}

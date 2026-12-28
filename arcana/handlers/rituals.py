@@ -7,13 +7,14 @@ import traceback as tb
 from datetime import datetime, timezone, timedelta
 from typing import Optional
 
-from aiogram.types import Message
+from aiogram.types import InlineKeyboardMarkup, Message
 from core.claude_client import ask_claude
 from core.error_log import log_error
 from core.repos.finance_repo import _repo as _finance_repo
 from core.shared_handlers import get_user_tz
 from arcana.repos.pg_rituals_repo import PgRitualsRepo as RitualsRepo
 from arcana.repos.rituals_repo import goal_label, place_label
+from core.arcana_gate import rituals as rituals_gate
 
 logger = logging.getLogger("arcana.rituals")
 _repo = RitualsRepo()
@@ -152,7 +153,7 @@ async def handle_add_ritual(
         # прокидкой в LLM-промпт, когда фича появится.
 
         today = datetime.now(tz).strftime("%Y-%m-%d")
-        result = await _repo.create(
+        saved = await rituals_gate.save(
             name=data.get("name", "Ритуал"),
             date=today,
             ritual_type="Личный" if not client_name else "Клиентский",
@@ -172,6 +173,10 @@ async def handle_add_ritual(
             payment_source=payment_source,
             offerings_cost=offerings_cost if offerings_cost > 0 else None,
         )
+        if saved.outcome == rituals_gate.ALREADY:
+            await message.answer("Такой ритуал сегодня уже записан, второй раз не пишу.")
+            return
+        result = saved.ritual
         if not result:
             await message.answer("⚠️ Ошибка записи в Notion.")
             return
@@ -181,11 +186,9 @@ async def handle_add_ritual(
         work_closed = False
         work_created = False
         try:
-            from core.work_relation import link_practice_record
             if client_id:
-                w_id, work_created = await link_practice_record(
-                    "ritual", result.id, client_id, "✨ Ритуал",
-                    data.get("name") or "Ритуал", user_id,
+                w_id, work_created = await rituals_gate.link_work(
+                    user_id, result.id, client_id, data.get("name") or "Ритуал",
                 )
                 work_closed = bool(w_id)
         except Exception as e:
@@ -238,6 +241,11 @@ async def handle_add_ritual(
                 lines.append(f"\n💰 Как оплатил(а) {client_name or 'клиент(а)'}?")
         except Exception:
             pay_kb = None
+        if saved.write_id:
+            from arcana.handlers import practice_undo
+            undo_row = [practice_undo.button("ritual_undo", saved.write_id)]
+            rows = list(pay_kb.inline_keyboard) if pay_kb else []
+            pay_kb = InlineKeyboardMarkup(inline_keyboard=rows + [undo_row])
         bot_msg = await message.answer(
             "\n".join(lines), parse_mode="HTML", reply_markup=pay_kb,
         )
