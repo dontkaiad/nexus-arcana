@@ -73,6 +73,7 @@ async def handle_add_ritual(
     forced_self: bool = False,
     parsed: Optional[dict] = None,
     chosen: Optional[tuple] = None,
+    at: Optional[datetime] = None,
 ) -> bool:
     """True when the ritual is written. `parsed` and `chosen` (client id, name; name None: her own) come from the
     record that waited for «Завести клиента?»: the message is not read a second time."""
@@ -165,7 +166,7 @@ async def handle_add_ritual(
         # 3 Voyage-запросов из общего 3 RPM бюджета. Вернуть вместе с реальной
         # прокидкой в LLM-промпт, когда фича появится.
 
-        today = datetime.now(tz).strftime("%Y-%m-%d")
+        today = (at.astimezone(tz) if at else datetime.now(tz)).strftime("%Y-%m-%d")
         saved = await rituals_gate.save(
             name=data.get("name", "Ритуал"),
             date=today,

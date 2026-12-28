@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import html
 import logging
-from datetime import timedelta, timezone
+from datetime import datetime, timezone
 from typing import Any, Dict, Optional
 
 from aiogram import F, Router
@@ -34,7 +34,10 @@ def _keyboard(slug: str, similar: list, kind: str) -> InlineKeyboardMarkup:
 
 async def ask(message: Message, name: str, *, user_id: str, kind: str, payload: Dict[str, Any]) -> None:
     similar = await clients_gate.similar(user_id, name)
-    slug = held_store.hold(message.from_user.id, {"kind": kind, "name": name, "user_id": user_id, "payload": payload})
+    slug = held_store.hold(message.from_user.id, {
+        "kind": kind, "name": name, "user_id": user_id, "payload": payload,
+        "at": datetime.now(timezone.utc).isoformat(),     # the record is of the day it was said, not of the answer
+    })
     lines = [f"Клиента «{html.escape(name)}» у меня нет. Завести клиента?"]
     if similar:
         lines.append("Есть похожее имя, оно первой кнопкой.")
@@ -77,21 +80,23 @@ async def _make(message: Message, user_id: str, name: str, type_key: str) -> Opt
 async def _write(message: Message, held: Dict[str, Any], client_id: str, client_name: Optional[str]) -> bool:
     """Write the held record; client_name None means her own. True when it is in."""
     kind, payload, user_id = held["kind"], held["payload"], held["user_id"]
+    at = datetime.fromisoformat(held["at"])
     if kind == "reading":
         from arcana.handlers.sessions import resume_reading
-        return await resume_reading(message, payload, user_id, client_id, client_name)
+        return await resume_reading(message, payload, user_id, client_id, client_name, at=at)
     if kind == "reading_multi":
         from arcana.handlers.sessions import resume_multi
-        return await resume_multi(message, payload, user_id, client_id, client_name)
+        return await resume_multi(message, payload, user_id, client_id, client_name, at=at)
     if kind == "ritual":
         from arcana.handlers.rituals import handle_add_ritual
         return await handle_add_ritual(message, payload["text"], user_id,
-                                       parsed=payload["data"], chosen=(client_id, client_name))
+                                       parsed=payload["data"], chosen=(client_id, client_name), at=at)
     if kind == "work":
         from arcana.handlers.work_preview import show_preview
         own = client_name is None
         await show_preview(message, {**payload["data"], "client_id": None if own else client_id,
-                                     "client_name": client_name, "user_id": user_id})
+                                     "client_name": client_name, "user_id": user_id,
+                                     **({"work_type": "🌟 Личная"} if own else {})})
         return True
     if kind == "reply":
         from arcana.repos.sessions_repo import SessionsRepo

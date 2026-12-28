@@ -90,8 +90,9 @@ def _normalize_area(text: str) -> str:
     return AREA_DEFAULT
 
 
-def _now_iso(tz: timezone) -> str:
-    return datetime.now(tz).isoformat()
+def _now_iso(tz: timezone, at: Optional[datetime] = None) -> str:
+    """Now, or `at`: the moment a record that waited for an answer was said."""
+    return (at.astimezone(tz) if at else datetime.now(tz)).isoformat()
 
 
 # ────────────────────────── Промпты ────────────────────────────────────────
@@ -919,6 +920,7 @@ async def _save_and_post_triplet(
     category_id: Optional[int] = None,
     category_label: str = "",
     link_ritual: bool = False,
+    at: Optional[datetime] = None,
 ) -> Optional[str]:
     """Унифицированный путь: канон → Sonnet-трактовка уже готова → Haiku-саммари
     → запись в Notion → пост в чат с кнопками [Поправить/Удалить] (+оплата
@@ -947,7 +949,7 @@ async def _save_and_post_triplet(
     is_personal = not client_name
 
     saved = await sessions_gate.save(
-        date=_now_iso(tz),
+        date=_now_iso(tz, at),
         title=question,
         question=question,
         cards=cards_en,
@@ -978,7 +980,7 @@ async def _save_and_post_triplet(
     if authored:
         await _rag_index_safe(
             page_id, cards=cards_text, question=question, interpretation=interpretation,
-            client_id=client_id, session_name=session_name, occurred_at=_now_iso(tz)[:10],
+            client_id=client_id, session_name=session_name, occurred_at=_now_iso(tz, at)[:10],
         )
 
     # Привязка к Работе (категория 🃏 Расклад): открытая → закрыть, нет →
@@ -1285,6 +1287,7 @@ async def _finish_reading(
     client_id: Optional[str], client_name: Optional[str], *,
     self_client_missing: bool = False, figurant_facts: Optional[List[str]] = None,
     photo_id: Optional[str] = None,
+    at: Optional[datetime] = None,
 ) -> bool:
     """A parsed single reading with its client known: interpretation, the write, the photo. True when it is written."""
     deck = _match_deck(data.get("deck") or "") or "Уэйт"
@@ -1421,6 +1424,7 @@ async def _finish_reading(
         category_id=category_id,
         category_label=category_label,
         link_ritual=bool(data.get("after_ritual")),
+        at=at,
     )
 
     # Фото расклада приложено к сообщению → в Cloudinary + на запись (#161).
@@ -1432,13 +1436,13 @@ async def _finish_reading(
 
 
 async def resume_reading(message: Message, held: dict, user_id: str,
-                         client_id: str, client_name: Optional[str]) -> bool:
+                         client_id: str, client_name: Optional[str], *, at: datetime) -> bool:
     """The reading that waited for «Завести клиента?»."""
     from core.memory import get_figurant_facts
     data = {**held["data"], "client_name": client_name}
     return await _finish_reading(
         message, data, timezone(timedelta(hours=float(held["tz_offset"]))), user_id, client_id, client_name,
-        figurant_facts=await get_figurant_facts(user_id), photo_id=held.get("photo"),
+        figurant_facts=await get_figurant_facts(user_id), photo_id=held.get("photo"), at=at,
     )
 
 
@@ -1456,6 +1460,7 @@ async def _handle_multi_session(
     forced_client_name: Optional[str] = None,
     forced_is_personal: bool = False,
     figurant_facts: Optional[List[str]] = None,
+    at: Optional[datetime] = None,
 ) -> bool:
     """Парсер увидел структуру «Тема: 1) … 2) …» — сохраняем N триплетов
     в одной сессии без preview-флоу: каждый получает свою трактовку и саммари.
@@ -1652,7 +1657,7 @@ async def _handle_multi_session(
             interpretation = sanitize_interpretation(interpretation)
 
             saved = await sessions_gate.save(
-                date=_now_iso(tz),
+                date=_now_iso(tz, at),
                 title=question,
                 question=question,
                 cards=cards_en or cards_text,
@@ -1694,7 +1699,7 @@ async def _handle_multi_session(
                         "interpretation": interpretation,
                         "client_id": client_id,
                         "session_name": session_name or None,
-                        "occurred_at": _now_iso(tz)[:10],
+                        "occurred_at": _now_iso(tz, at)[:10],
                     })
 
                 # Триплет в чат: вопрос + карты + дно + трактовка (telegram-safe).
@@ -1754,7 +1759,7 @@ async def _handle_multi_session(
             await _repo.set_photo_url(first_page_id, photo_url, user_id)
 
     # Финальный общий вывод: Sonnet → plain text, кеш в session_cache.
-    if already_n and not saved_n:
+    if not saved_n and already_n == len(items):
         await message.answer("Эти расклады сегодня уже записаны, второй раз не пишу.")
         return True
 
@@ -2109,7 +2114,7 @@ async def cb_triplet_remove(call: CallbackQuery) -> None:
 
 
 async def resume_multi(message: Message, held: dict, user_id: str,
-                       client_id: str, client_name: Optional[str]) -> bool:
+                       client_id: str, client_name: Optional[str], *, at: datetime) -> bool:
     """The session of several questions that waited for «Завести клиента?»."""
     from core.memory import get_figurant_facts
     data = held["data"]
@@ -2119,7 +2124,7 @@ async def resume_multi(message: Message, held: dict, user_id: str,
         timezone(timedelta(hours=tz_offset)), tz_offset, user_id,
         forced_client_id=client_id, forced_client_name=client_name,
         forced_is_personal=client_name is None,
-        figurant_facts=await get_figurant_facts(user_id),
+        figurant_facts=await get_figurant_facts(user_id), at=at,
     )
 
 

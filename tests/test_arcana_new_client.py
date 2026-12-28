@@ -91,7 +91,8 @@ async def test_answer_creates_the_card_and_writes_what_was_read():
         await new_client.cb_new_client(_press(f"ncl:paid:{slug}"))              # a second press does nothing
     create.assert_awaited_once()
     ritual.assert_awaited_once()
-    assert ritual.await_args.kwargs == {"parsed": {"name": "р"}, "chosen": ("9", "Тестана")}
+    kwargs = ritual.await_args.kwargs
+    assert (kwargs["parsed"], kwargs["chosen"]) == ({"name": "р"}, ("9", "Тестана"))
     assert held_store.claim(slug, 42) is None
 
 
@@ -136,3 +137,40 @@ async def test_reply_with_a_new_name_is_not_written_by_itself():
                                          updates={"client_name": "Тестана"}, user_id=OWNER)
     assert applied == {ru.NEW_CLIENT: "Тестана"}
     create.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_the_record_keeps_the_day_it_was_said():
+    from datetime import datetime, timezone
+    slug = await _hold()
+    ritual = AsyncMock(return_value=True)
+    with patch.object(new_client, "resolve_self_client", AsyncMock(return_value="s")), \
+         patch("arcana.handlers.rituals.handle_add_ritual", ritual):
+        held = held_store.claim(slug, 42)
+        held_store.release(slug)
+        await new_client.cb_new_client(_press(f"ncl:self:{slug}"))
+    assert ritual.await_args.kwargs["at"] == datetime.fromisoformat(held["at"])
+
+
+@pytest.mark.asyncio
+async def test_a_repeat_after_a_partial_failure_still_holds_the_rest():
+    from datetime import timedelta, timezone
+    from arcana.handlers import sessions as sess
+    items = [{"question": "раз", "cards": ["шут"]}, {"question": "два", "cards": ["маг"]}]
+    msg = _msg()
+    msg.text = "сессия"
+    save = AsyncMock(side_effect=[MagicMock(outcome=sess.sessions_gate.ALREADY), RuntimeError("down")])
+    with patch.object(sess.sessions_gate, "save", save), \
+         patch.object(sess, "ask_claude", AsyncMock(return_value="<p>т</p>")), \
+         patch.object(sess, "_make_triplet_summary", AsyncMock(return_value="")), \
+         patch.object(sess, "_rag_voice_block", AsyncMock(return_value="")), \
+         patch.object(sess, "_rag_index_batch_safe", AsyncMock()), \
+         patch.object(sess, "_resolve_category", AsyncMock(return_value=(None, ""))), \
+         patch.object(sess._repo, "prev_for_client", AsyncMock(return_value=[])), \
+         patch.object(sess._repo, "session_group_exists", AsyncMock(return_value=False)), \
+         patch.object(sess._repo, "group_subject_id", AsyncMock(return_value=None)):
+        written = await sess._handle_multi_session(
+            msg, {"session_name": "Тема"}, items, timezone(timedelta(hours=3)), 3.0, OWNER,
+            forced_client_id="7", forced_client_name="Тестана",
+        )
+    assert written is False
