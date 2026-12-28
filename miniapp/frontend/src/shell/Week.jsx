@@ -1,5 +1,5 @@
-// «Все дела»: every open thing by its day, a line for a day, so that the whole week is seen at once. Seven days from today, over them
-// what was left from before, under them what comes later and what has no day. A drag puts a thing on another day, its hour stays;
+// «Все дела»: every open thing by its day. Seven days from today, on the computer in two rows of cells that fit the window, today
+// twice as wide; on the phone a line for a day. Under them what was left from before, what comes later and what has no day. A drag puts a thing on another day, its hour stays;
 // a press on the empty place of a day writes a new one there.
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
@@ -12,7 +12,7 @@ import { load, useData } from '../data/store.js'
 import { moment } from '../twins/moments.js'
 
 const HOLD = 320, SLIP = 6
-const FEW = 8                                // of what stands on no day of the week, at first
+const FEW = 4, FEW_TODAY = 8                 // things of a cell at first: a long day does not push the week out of the window
 const dayAt = (x, y) => document.elementsFromPoint(x, y).map((n) => n.closest?.('[data-day]')).find(Boolean)?.dataset.day || null
 
 // { item, from, to, x, y } while a thing is in the hand
@@ -94,19 +94,22 @@ function NewLine({ day, onAdd, onClose }) {
 
 const byHour = (night) => (a, b) => (a.time ? place(a.time, night) : 1e4) - (b.time ? place(b.time, night) : 1e4)
 
-// a line of things that stand on no day of the seven
-function Rest({ name, items, line, few = FEW }) {
+// the things of a cell, the first ones and a way to the rest
+function Things({ items, few = FEW, line, children }) {
   const [all, setAll] = useState(false)
-  if (!items?.length) return null
   return (
-    <div className="wk-day none" role="group" aria-label={name}>
-      <h3>{name}<small>{items.length}</small></h3>
-      <div className="wk-things">
-        {items.slice(0, all ? undefined : few).map(line)}
-        {items.length > few && <button type="button" className="chip more" aria-expanded={all} onClick={() => setAll(!all)}>{all ? 'Свернуть' : `Ещё ${items.length - few}`}</button>}
-      </div>
+    <div className="wk-things">
+      {items.slice(0, all ? undefined : few).map(line)}
+      {items.length > few && <button type="button" className="chip more" aria-expanded={all} onClick={(e) => { e.stopPropagation(); setAll(!all) }}>{all ? 'Свернуть' : `Ещё ${items.length - few}`}</button>}
+      {children}
     </div>
   )
+}
+
+// what stands on no day of the seven
+function Rest({ name, items, line }) {
+  if (!items?.length) return null
+  return <div className="wk-day none" role="group" aria-label={name}><h3>{name}<small>{items.length}</small></h3><Things items={items} line={line} /></div>
 }
 
 // `titleSlot`: the place beside the title of the section, the dates stand there. `aside`: the other lists of the section, { name, render }; a press puts one in place of the week
@@ -171,33 +174,34 @@ export function Week({ night, titleSlot, onToggle, onOpen, aside = [] }) {
     const stays = x.done || !!x.repeat || !!x.fixed || (day && x.date && x.date !== day && !night)
     return (
       <div key={x.id} className={`wk-item${x.done ? ' done' : ''}${drag?.item.id === x.id && drag.from === day ? ' lifted' : ''}${stays ? ' stays' : ''}`}
-        style={{ '--cat': tone(x.section) }} title={plain(x.section)} onPointerDown={(e) => !stays && begin(e, x, day)}>
+        style={{ '--cat': tone(x.section) }} title={`${x.title}\n${plain(x.section)}`} onPointerDown={(e) => !stays && begin(e, x, day)}>
         {ticks && <Check done={x.done} disabled={x.done && !!x.repeat} label={x.title} onClick={() => !dragged() && tick(x)} />}
-        <button type="button" className="grow" onClick={() => !dragged() && onOpen(x)}>{(x.time || x.stands) && <time>{x.time || x.stands}</time>}<b>{x.title}</b></button>
+        <button type="button" className="grow" onClick={() => !dragged() && onOpen(x)}><span className="wk-text">{(x.time || x.stands) && <time>{x.time || x.stands}</time>}<b>{x.title}</b></span></button>
       </div>
     )
   }
   return (
     <div className={`week ${drag ? ' dragging' : ''}`} role="region" aria-label="Неделя">
       {titleSlot ? createPortal(dates, titleSlot) : dates}
-      <Rest name="Раньше" few={4} items={data.past} line={thing(null, true)} />
-      {data.days.map((d) => {
+      <div className="wk-days">{data.days.map((d) => {
         const today = d.date === data.today
         return (
           <div key={d.date} data-day={d.date} role="group" aria-label={`${d.name}, ${d.day}`}
             className={`wk-day${today ? ' today' : ''}${drag?.to === d.date && drag.from !== d.date ? ' aimed' : ''}`}
             onClick={(e) => { if (!dragged() && !e.target.closest('.wk-item')) setDraft(d.date) }}>
-            <h3>{today ? (night ? 'Эта ночь' : 'Сегодня') : d.name}{!today && <small>{d.day.split(' ')[0]}</small>}</h3>
-            <div className="wk-things">
-              {d.items.map(thing(d.date, today))}
+            <h3>{today ? (night ? 'Эта ночь' : 'Сегодня') : d.name}<small>{today ? d.name : d.day.split(' ')[0]}</small></h3>
+            <Things items={d.items} few={today ? FEW_TODAY : FEW} line={thing(d.date, today)}>
               {draft === d.date ? <NewLine day={d.date} onAdd={add} onClose={() => setDraft(null)} />
                 : <button type="button" className={`wk-add${d.items.length ? '' : ' alone'}`} aria-label={`Новое дело, ${d.day}`}>+</button>}
-            </div>
+            </Things>
           </div>
         )
-      })}
-      <Rest name="Позже" items={data.later} line={thing(null)} />
-      <Rest name="Без даты" items={data.loose} line={thing(null)} />
+      })}</div>
+      <div className="wk-rest">
+        <Rest name="Раньше" items={data.past} line={thing(null, true)} />
+        <Rest name="Позже" items={data.later} line={thing(null)} />
+        <Rest name="Без даты" items={data.loose} line={thing(null)} />
+      </div>
       {aside.length > 0 && <div className="wk-aside">{aside.map((x) => <button key={x.name} type="button" className="chip" onClick={() => setOther(x)}>{x.name}</button>)}</div>}
       {/* a pane of frosted glass would hold a fixed thing inside itself */}
       {drag && createPortal(<div className="carried" style={{ left: drag.x, top: drag.y }}>{drag.item.title}</div>, document.querySelector('.app-shell') || document.body)}

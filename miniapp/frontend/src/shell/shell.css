@@ -97,7 +97,7 @@ html:has(.app-shell-root), html:has(.app-shell-root) body { overscroll-behavior-
 .module-steps .subs .ck { order: 0; }
 .module-steps .subs .dr { min-height: 46px; }
 
-/* ── the week: a line for a day ── */
+/* ── the week: on the phone a line for a day, on the computer cells (below) ── */
 .wk-top { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 14px; min-height: 36px; padding-bottom: 6px; }
 .wk-top .leaf { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; margin-left: -8px; }
 .wk-top .leaf b { font: 600 16.5px/1.2 var(--f-body); color: var(--ink); }
@@ -121,7 +121,8 @@ html:has(.app-shell-root), html:has(.app-shell-root) body { overscroll-behavior-
 .app-shell .wk-item .ck i { width: 17px; height: 17px; border-radius: 6px; border-width: 1.7px; }
 .app-shell .wk-item .ck i::after { width: 8px; height: 4px; border-width: 0 0 2px 2px; }
 .wk-item time { margin-right: 6px; font: 600 13.5px/1.25 var(--f-body); color: var(--ink); opacity: .75; font-variant-numeric: tabular-nums; }
-.wk-item b { font: 600 15px/1.25 var(--f-body); color: var(--ink); overflow-wrap: anywhere; }
+.wk-item b { font: 600 15px/1.25 var(--f-body); color: var(--ink); overflow-wrap: break-word; hyphens: auto; }
+.wk-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .wk-item.done { opacity: .5; }
 .wk-item.done b { text-decoration: line-through; }
 .wk-item.lifted { opacity: .35; }
@@ -138,6 +139,22 @@ html:has(.app-shell-root), html:has(.app-shell-root) body { overscroll-behavior-
 .title-slot .wk-top .daily { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .app-content > .section-body > .week { padding: 10px 8px 14px; border-radius: 24px; background: rgba(var(--g), .62); box-shadow: inset 0 0 0 1px var(--line); }
 .wk-aside { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 8px 0; border-top: 1px solid var(--line); }
+/* two rows of cells in one window: today takes two places, so the seven days fill eight */
+.desk .wk-days { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-auto-rows: minmax(max(150px, calc((var(--shore, 640px) - 290px) / 2)), auto); gap: 9px; margin-top: 12px; }
+.desk .wk-day { display: flex; flex-direction: column; gap: 5px; padding: 7px 7px 8px; border: 0; border-radius: 16px; background: rgba(var(--g), .26); box-shadow: inset 0 0 0 1px var(--line); align-items: stretch; }
+.desk .wk-day.today { grid-column: span 2; background: rgba(var(--g), .5); }
+.desk .wk-day.aimed { background: color-mix(in srgb, var(--acc) 22%, rgba(var(--g), .5)); box-shadow: inset 0 0 0 2px var(--acc); }
+.desk .wk-day h3 { min-height: 24px; padding: 0 5px; justify-content: space-between; }
+.desk .wk-things { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; }
+.desk .wk-day.today .wk-things { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.desk .wk-day.today .wk-things > :not(.wk-item) { grid-column: 1 / -1; }
+.app-shell .desk .wk-item { display: flex; align-items: flex-start; }
+.app-shell .desk .wk-item.new { max-width: none; }
+.desk .wk-item b { font-size: 14.5px; }
+.app-shell .desk .week .chip.more { justify-self: start; }
+.app-shell .desk .wk-add { height: 26px; }
+.desk .wk-rest { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 9px; margin-top: 9px; }
+.desk .wk-aside { padding: 10px 0 0; border: 0; }
 @media (hover: none) {
   .app-shell .wk-top .leaf button { width: 44px; height: 44px; }
   .app-shell .wk-item, .app-shell .wk-add, .app-shell .wk-item .ck, .wk-day h3, .app-shell .week .chip { min-height: 44px; }
