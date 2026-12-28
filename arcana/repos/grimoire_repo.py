@@ -44,6 +44,12 @@ def _pg_rituals():
     return PgRitualsRepo()
 
 
+def category_labels() -> List[str]:
+    """Grimoire categories as they are shown."""
+    from arcana.repos.pg_grimoire_repo import _CODE_TO_DISPLAY
+    return list(_CODE_TO_DISPLAY.values())
+
+
 class GrimoireRepo:
     async def add(
         self,
