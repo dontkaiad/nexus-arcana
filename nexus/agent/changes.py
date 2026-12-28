@@ -297,5 +297,5 @@ async def take_back(user_id: str, ref: str, *, tg_id: int = 0) -> bool:
     if op == "done" and not data.get("series"):
         return (await deeds.reopen(rid, user_id=user_id, tg_id=tg_id)).ok
     if op == "done":
-        await deeds.withdraw_expense(rid, data.get("cycle") or "once")
+        await deeds.withdraw_expense(rid, data.get("cycle") or "once", ctx.user_id)
     return await deeds.put_back(rid, user_id=user_id, tg_id=tg_id, before=data.get("before"))

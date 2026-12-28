@@ -27,7 +27,7 @@ MeetingMoved = Callable[[Any, Any, Any], Awaitable[Optional[str]]]
 Zone = Callable[[int], Awaitable[int]]
 
 # finance_id → the expense of a taken back «done» is removed
-Unspend = Callable[[str], Awaitable[None]]
+Unspend = Callable[[str, str], Awaitable[None]]
 
 jobs: Optional[Jobs] = None
 unspend: Optional[Unspend] = None

@@ -139,12 +139,12 @@ class FinanceRepo:
             return await self.update_field(row_id, field, new_value, user_id, (_arcana_repo,))
         return False
 
-    async def delete(self, entry_id: str, bot_label: str = "☀️ Nexus") -> None:
+    async def delete(self, entry_id: str, bot_label: str = "☀️ Nexus", *, user_id: str) -> None:
         """Take one record back: the expense of a purchase that was undone."""
         from core.repos import pg_finance_repo, row_snapshot
         from core.repos.finance_table import arcana_pnl, nexus_budget
         table = arcana_pnl if _is_arcana(bot_label) else nexus_budget
-        await asyncio.to_thread(row_snapshot.remove, pg_finance_repo._get_engine(), table, entry_id)
+        await asyncio.to_thread(row_snapshot.remove_owned, pg_finance_repo._get_engine(), table, entry_id, user_id)
 
     # ── field updates ─────────────────────────────────────────────────────────
 

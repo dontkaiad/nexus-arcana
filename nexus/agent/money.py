@@ -197,7 +197,7 @@ async def run(ctx, msg, todo: Dict[str, Any]) -> Outcome:
 
 
 async def take_back(user_id: str, data: dict) -> bool:
-    await FinanceRepo().delete(data["id"])
+    await FinanceRepo().delete(data["id"], user_id=user_id)
     for item in data.get("crossed") or []:
         await ListsRepo().reopen_item(item, user_id)
     return True

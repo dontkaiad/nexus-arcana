@@ -68,12 +68,13 @@ async def _take(kind: str, record_id: str, tg_id: int) -> Optional[dict]:
         owner = (await get_user_id(tg_id)) or ""
         nexus = await writes._nexus_lists_repo.get_by_id(record_id, owner) if owner else None
         if nexus:
-            row = await writes._nexus_lists_repo.snapshot(record_id)
+            row = await writes._nexus_lists_repo.snapshot(record_id, owner)
         else:
             row = await writes._arcana_inv_repo.snapshot(record_id, owner) if owner else None
         before = {"row": row, "arcana": not nexus}
     else:
-        snap = await writes._tasks_pg_repo.snapshot(record_id)
+        owner = (await get_user_id(tg_id)) or ""
+        snap = await writes._tasks_pg_repo.snapshot(record_id, owner) if owner else None
         if not snap:
             return None
         row = snap["row"]
@@ -125,13 +126,13 @@ async def undo(token: str, tg_id: int) -> None:
     if not user_id:
         raise HTTPException(status_code=404, detail="not found")
     if kind == "task":
-        await writes._tasks_pg_repo.restore(record_id, entry["row"], entry["journal"])
+        await writes._tasks_pg_repo.restore(record_id, entry["row"], entry["journal"], user_id)
         if entry.get("finance_id"):
             from core.deeds import forget_expense
-            await forget_expense(record_id, entry["finance_id"])
+            await forget_expense(record_id, entry["finance_id"], user_id)
         if entry.get("expense_cycle"):              # the question of that «done», and what «Да» to it wrote
             from core.deeds import withdraw_expense
-            await withdraw_expense(record_id, entry["expense_cycle"])
+            await withdraw_expense(record_id, entry["expense_cycle"], user_id)
         if "streak" in entry:
             from core.day_streak import restore_streak
             restore_streak(tg_id, entry["streak"], record_id)
@@ -145,9 +146,10 @@ async def undo(token: str, tg_id: int) -> None:
         if entry["arcana"]:
             await writes._arcana_inv_repo.restore(record_id, entry["row"], user_id)
         else:
-            await writes._nexus_lists_repo.restore(record_id, entry["row"])
+            await writes._nexus_lists_repo.restore(record_id, entry["row"], user_id)
         if entry.get("finance_id"):
-            await writes._fin_repo.delete(entry["finance_id"], "🌒 Arcana" if entry["arcana"] else "☀️ Nexus")
+            await writes._fin_repo.delete(entry["finance_id"], "🌒 Arcana" if entry["arcana"] else "☀️ Nexus",
+                                         user_id=user_id)
     if entry.get("booking"):
         from core.booking.repo import set_booking_status
         await set_booking_status(*entry["booking"], user_id=user_id)
