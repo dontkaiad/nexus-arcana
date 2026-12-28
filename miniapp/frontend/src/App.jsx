@@ -204,8 +204,6 @@ function AppShell() {
     if (ok) moment("tick", { done, plan: plan.map((x) => (x.id === item.id ? { ...x, done } : x)) });
     if (ok && first) { await load(dayPath); setStreakOpen(true); }
   };
-  const take = async (item) => (await send(`${item.source === "work" ? "/api/arcana/works" : "/api/tasks"}/${item.id}/edit`,
-    (d) => ({ ...d, undated: d.undated.filter((x) => x.id !== item.id), loose: d.loose?.filter((x) => x.id !== item.id) }), { date: today })) && moment("taken");
   // the grid of the day: where a thing was dropped, how long it became, what was written on an empty place
   const [draft, setDraft] = useState(null);
   const minuteNow = () => { const n = ownerNow(ownerOffset()); return nowOn(n.hour, n.minute, isN); };
@@ -340,7 +338,7 @@ function AppShell() {
 
   // on the computer a thing of the day opens on the left, in place of «Ждёт тебя»; the plan does not move
   const inPanel = wide && !section && ["task", "work", "session"].includes(open?.type);
-  const loose = day ? <Loose items={day.loose || day.undated || []} dnd={dnd} onTake={take} onOpen={openPlanItem} /> : null;
+  const loose = day ? <Loose items={day.loose || day.undated || []} dnd={dnd} onOpen={openPlanItem} /> : null;
   const beside = inPanel || !day || (day?.loose || day?.undated || []).length > 0 || cards.length > 0;
   const detail = () => {
     const x = open?.payload;

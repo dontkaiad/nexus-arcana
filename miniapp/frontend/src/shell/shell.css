@@ -126,6 +126,11 @@
 .app-shell .plan.byhour .block.low .ck { height: 100%; min-height: 0; }
 .app-shell .plan.byhour .block.low .grow { padding: 0; display: flex; align-items: baseline; gap: 8px; }
 .app-shell .plan.byhour .block.low small { flex: none; margin-left: auto; }
+/* side by side there is no room for both: the hour is on the left anyway, the name is not */
+.app-shell .plan.byhour .block.narrow small { display: none; }
+.app-shell .plan.byhour .block.narrow { padding-right: 5px; }
+.app-shell .plan.byhour .block.narrow .ck { width: 27px; }
+.app-shell .plan.byhour .block.narrow b { font-size: 13px; }
 .app-shell .plan.byhour .block.done { opacity: .5; cursor: default; }
 .app-shell .plan.byhour .block.done b { opacity: 1; }
 .app-shell .plan.byhour .block.sel { box-shadow: inset 4px 0 0 var(--cat, var(--acc)), inset 0 0 0 2px var(--acc); }
@@ -145,12 +150,13 @@
   font-variant-numeric: tabular-nums; pointer-events: none; transform: translateY(calc(-100% - 8px)); box-shadow: 0 8px 20px -8px rgba(0,0,0,.5); }
 .plan.byhour .aim.under { transform: translateY(8px); }
 @media (hover: none) { .plan.byhour .aim { transform: translateY(calc(-100% - 22px)); font-size: 22px; } .plan.byhour .aim.under { transform: translateY(26px); } }
+.app-shell .loose .top { margin-bottom: 4px; }
 .app-shell .loose .take { cursor: grab; touch-action: pan-y; -webkit-touch-callout: none; }
-.app-shell .loose .take:first-of-type { border-top: 0; }
-.app-shell .loose .take b::before { content: ""; display: inline-block; width: 9px; height: 9px; margin-right: 8px; border-radius: 3px; background: var(--cat, var(--line)); }
-.app-shell .loose .take small { padding-left: 17px; }
-.app-shell .loose .take b { font-size: 16.5px; line-height: 1.2; }
-.app-shell .loose .chip { margin-top: 8px; }
+.app-shell .loose .take .grow { display: block; position: relative; width: 100%; min-height: 0; padding: 6px 0 6px 18px; text-align: left; font-size: 15px; line-height: 1.25; cursor: inherit; overflow-wrap: anywhere; }
+.app-shell .loose .take .grow::before { content: ""; position: absolute; left: 0; top: 11px; width: 9px; height: 9px; border-radius: 3px; background: var(--cat, var(--line)); }
+@media (hover: none) { .app-shell .loose .take .grow { min-height: 44px; padding: 12px 0 12px 18px; font-size: 16px; } .app-shell .loose .take .grow::before { top: 17px; } }
+.app-shell .loose .chip { margin-top: 6px; min-height: 32px; padding: 0 13px; font-size: 14px; }
+@media (hover: none) { .app-shell .loose .chip { min-height: 44px; } }
 .app-shell .lifted { opacity: .4; }
 .carried { position: fixed; z-index: 50; transform: translate(-30%, -120%); max-width: 260px; padding: 8px 13px; border-radius: 12px; background: var(--acc); color: var(--on); font-weight: 600; font-size: 15px;
   pointer-events: none; box-shadow: 0 14px 28px -10px rgba(0,0,0,.5); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -266,7 +272,7 @@
 .desk { display: grid; grid-template-columns: 232px minmax(0, 1fr); grid-template-rows: auto 1fr; gap: 16px; align-items: start; }
 .desk .topline { grid-column: 2; grid-row: 1; position: relative; z-index: 6; }
 .desk .mid { grid-column: 2; grid-row: 2; display: grid; gap: 16px; min-width: 0; align-content: start; }
-.desk .mid.two { grid-template-columns: minmax(0, 1.08fr) minmax(0, 1fr); align-items: start; }
+.desk .mid.two { grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr); align-items: start; }
 .desk .col { display: grid; gap: 16px; min-width: 0; }
 @media (min-width: 1100px) {
   .app-shell .app-header, .app-shell .app-content { max-width: 1428px; }
@@ -367,12 +373,8 @@
 
 /* ── the empty day ── */
 .app-shell .plan .empty { padding: 6px 0 10px; color: var(--soft); }
-.app-shell .take { display: flex; align-items: center; gap: 14px; border-top: 1px solid var(--line); }
-.app-shell .take .grow { flex: 1; min-width: 0; min-height: 52px; padding: 8px 0; display: flex; flex-direction: column; justify-content: center; text-align: left; }
-.take b { font-weight: 600; }
-.take small { font-size: 14px; color: var(--soft); }
-.app-shell .take .plus { width: 48px; height: 48px; flex: none; display: grid; place-items: center; }
-.take i { width: 30px; height: 30px; display: grid; place-items: center; border-radius: 15px; border: 2px solid var(--acc); color: var(--acc); font-style: normal; font-size: 19px; }
+.app-shell .take { border-top: 1px solid var(--line); }
+.app-shell .loose .take:first-of-type { border-top: 0; }
 
 /* a double press on a thing opens it and selects nothing */
 .plan .dr, .app-shell .take { -webkit-user-select: none; user-select: none; }
