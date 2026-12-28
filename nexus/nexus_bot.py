@@ -817,6 +817,7 @@ async def process_text(msg: Message, text: str, user_id: str = "", *, agent: boo
         _url_shortcut = True
         logger.info("handle_text: URL+note shortcut → title=%s url=%s", note_title[:50], url_str[:80])
 
+    items = None
     try:
         if _url_shortcut:
             items = _url_items
@@ -875,6 +876,11 @@ async def process_text(msg: Message, text: str, user_id: str = "", *, agent: boo
 
         if unknown_clarify_text and len(items) == 1 and await agent_live.instead_of_question(msg):
             _pkv.delete(msg.from_user.id, _PK_UNKNOWN)
+            return
+        if len(items) == 1 and (unknown_clarify_text or items[0].get("type") == "parse_error") and not lines \
+                and await agent_live.keep_words(msg, user_id, "🤔 Не понял, что сделать. Лежит в «Не разобрано»:"):
+            _pkv.delete(msg.from_user.id, _PK_UNKNOWN)
+            await react(msg, "🤔")
             return
         # Show UI if unknown — offer action buttons
         if unknown_clarify_text:
@@ -948,11 +954,14 @@ async def process_text(msg: Message, text: str, user_id: str = "", *, agent: boo
         logged = await log_error(text, "processing_error", "", trace, error_code=code)
         notion_status = "залогировано"
         short_err = err_str[:200] if err_str else "—"
-        await msg.answer(
-            f"❌ {suffix}\n"
-            f"<code>{short_err}</code>\n"
-            f"{notion_status}"
-        )
+        # nothing was written when the words were never read: they are kept and offered, not only an error
+        if items is not None or not await agent_live.keep_words(
+                msg, user_id, f"❌ {suffix}. Сохранил в «Не разобрано»:"):
+            await msg.answer(
+                f"❌ {suffix}\n"
+                f"<code>{short_err}</code>\n"
+                f"{notion_status}"
+            )
         await react(msg, "🤡")
         return
 
