@@ -2065,7 +2065,8 @@ async def cb_session_undo(call: CallbackQuery, user_id: str = "") -> None:
         entry = await _repo.find_by_short_id(page_id, user_id)     # archived rows are still readable by id
         if entry:
             await _after_removal(entry, user_id)
-    await call.answer(practice_undo.WORDS[outcome], show_alert=outcome != "undone")
+    words = practice_undo.WORDS.get(outcome, "Вернула не всё: что с тех пор меняли, оставила")
+    await call.answer(words, show_alert=outcome != "undone")
     if outcome in ("undone", "already_undone"):
         try:
             await call.message.edit_reply_markup(reply_markup=None)

@@ -352,6 +352,8 @@ class PgSessionsRepo:
             outcomes.append(outcome)
             if outcome == journal.UNDONE:
                 removed.append(str(row_id))
+        if journal.UNDONE in outcomes and journal.CHANGED in outcomes:
+            return "partial", removed
         for wanted in (journal.UNDONE, journal.CHANGED, journal.ALREADY_UNDONE, journal.EXPIRED):
             if wanted in outcomes:
                 return wanted, removed
