@@ -122,7 +122,7 @@ const topOf = (node) => { let y = 0; for (let n = node; n; n = n.offsetParent) y
 
 const about = (x) => [plain(x.section), x.subtasks?.length ? `${x.subtasks.filter((s) => s.done).length} из ${x.subtasks.length}` : ''].filter(Boolean).join(', ')
 
-export function DayGrid({ title, night, items, now, wide, selected, dnd, draft, onDraft, onAdd, onToggle, onOpen }) {
+export function DayGrid({ title, views, night, items, now, wide, selected, dnd, draft, onDraft, onAdd, onToggle, onOpen }) {
   const { grid, drag, begin, dragged } = dnd
   const timed = items.filter((x) => x.time)
   const free = items.filter((x) => !x.time)
@@ -162,7 +162,7 @@ export function DayGrid({ title, night, items, now, wide, selected, dnd, draft, 
 
   return (
     <section className={`glass card plan byhour${drag ? ' dragging' : ''}`} aria-label={title}>
-      <div className="top"><h2>{title}</h2>{items.length > 0 && <small>{done} из {items.length}</small>}</div>
+      <div className="top">{views || <h2>{title}</h2>}{items.length > 0 && <small>{done} из {items.length}</small>}</div>
       {!items.length && <p className="empty">На сегодня дел нет</p>}
       {free.length > 0 && (
         <div className="allday">

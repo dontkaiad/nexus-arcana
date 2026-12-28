@@ -220,9 +220,9 @@ def _night_of(moment: Optional[datetime], tz: int) -> Optional[date]:
     return local.date() if timeless else (local - timedelta(hours=_NIGHT_ENDS)).date()
 
 
-async def _arcana_plan(user_id: str, today: date, tz: int, night: Optional[date] = None) -> Dict[str, Any]:
+async def _arcana_plan(user_id: str, today: date, tz: int, night: Optional[date] = None, works: Optional[list] = None) -> Dict[str, Any]:
     night = night or today
-    works = await _safe(_works.list_all(user_id), [])
+    works = await _safe(_works.list_all(user_id), []) if works is None else works
     plan: List[dict] = []
     overdue: List[dict] = []
     undated: List[dict] = []
@@ -336,6 +336,61 @@ async def get_day(mode: str = Query("nexus", pattern="^(nexus|arcana)$"), tg_id:
         streak={"current": streak.get("streak", 0), "today": streak.get("last_activity_date") == today.isoformat()},
     )
     return out
+
+
+_WEEK = 7
+_SHORT = ["пн", "вт", "ср", "чт", "пт", "сб", "вс"]
+
+
+def _is_daily(task) -> bool:
+    """Rings every day: said once for the week instead of standing in each of its days."""
+    clock = (task.repeat_time or "").strip()
+    gap = re.search(r"every_(\d+)d", clock)
+    return bool(clock) and task.repeat not in ("Еженедельно", "Ежемесячно") and (not gap or gap.group(1) == "1")
+
+
+def _stands_on(task, day: date, tz: int) -> bool:
+    """The day of the week a thing stands on, once: its own day, else the day it rings. A series: each of its days ahead."""
+    own = to_local_date(task.deadline, tz) or to_local_date(task.reminder, tz)
+    if not (task.repeat_time or "").strip():
+        return own == day
+    return bool(own) and day >= own and occurs_on(task, day, tz)
+
+
+async def _nexus_week(user_id: str, today: date, tz: int, days: List[date]) -> Dict[str, Any]:
+    first, tasks = await asyncio.gather(_nexus_plan(user_id, today, tz), _safe(_tasks.list_all(user_id), []))
+    live = [t for t in tasks if not t.archived and t.status not in ("Archived", "Done", "Complete")]
+    out = {}
+    for d in days:
+        if d == today:
+            out[d] = [x for x in first["plan"] if not x["repeat"] or not any(_is_daily(t) for t in tasks if t.id == x["id"])]
+            continue
+        rows = [_task_item(t, d, tz, [], False) for t in live if not _is_daily(t) and _stands_on(t, d, tz)]
+        out[d] = sorted(rows, key=lambda x: (x["time"] or "99:99", x["title"]))
+    daily = sorted(t.title for t in live if _is_daily(t))
+    return {"plans": out, "loose": first["loose"], "daily": daily}
+
+
+async def _arcana_week(user_id: str, today: date, tz: int, days: List[date]) -> Dict[str, Any]:
+    works = await _safe(_works.list_all(user_id), [])
+    tonight = _tonight(tz)
+    got = await asyncio.gather(*(_arcana_plan(user_id, today if d == tonight else d, tz, d, works) for d in days))
+    return {"plans": {d: [x for x in g["plan"] if not x["fixed"]] for d, g in zip(days, got)}, "loose": got[0]["loose"], "daily": []}
+
+
+@router.get("/week")
+async def get_week(mode: str = Query("nexus", pattern="^(nexus|arcana)$"), start: Optional[date] = Query(None),
+                   tg_id: int = Depends(current_user_id)) -> Dict[str, Any]:
+    """Seven days from today (or from a later day): what stands on each. The past is not shown: what was not done waits on the day screen."""
+    today, tz = await today_user_tz(tg_id)
+    user_id = await _owner(tg_id)
+    here = _tonight(tz) if mode == "arcana" else today
+    first = max(here, min(start or here, here + timedelta(days=365)))
+    days = [first + timedelta(days=i) for i in range(_WEEK)]
+    week = await (_arcana_week if mode == "arcana" else _nexus_week)(user_id, today, tz, days)
+    return {"today": here.isoformat(), "start": first.isoformat(), "loose": week["loose"], "daily": week["daily"],
+            "days": [{"date": d.isoformat(), "name": _SHORT[d.weekday()], "day": f"{d.day} {_MONTHS[d.month - 1]}", "items": week["plans"][d]}
+                     for d in days]}
 
 
 @router.get("/day/task/{task_id}")
