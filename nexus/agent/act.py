@@ -10,7 +10,7 @@ from datetime import datetime, timedelta, timezone
 from html import escape
 from typing import Any, Dict, List, Optional, Tuple
 
-from core.record_card import record_card
+from core.record_card import plain, record_card
 from nexus.handlers.tasks import named_reminder, task_card
 from core import deeds, list_manager, llm_budget, llm_fallback, mcp_lists, mcp_memory, mcp_tasks, models
 from core.classifier import _haiku_task_category
@@ -21,6 +21,7 @@ from core.memory_map import scope
 from core.option_helper import strip_emoji
 from core.repos import pg_nexus_lists_mcp_repo as lists_repo
 from nexus.repos import agent_repo
+from nexus.note_tags import pick_tags
 from nexus.repos.pg_notes_repo import PgNotesRepo
 
 logger = logging.getLogger("nexus.agent")
@@ -81,13 +82,18 @@ async def add_note(ctx: Ctx, text: str, to: str = "notes", *, whole: bool = True
     tags = []
     if to in NOTE_TAGS:
         tags = [t for t in await repo.get_all_tags() if strip_emoji(t).strip().casefold() == NOTE_TAGS[to]][:1]
+    else:
+        about = " ".join([title, *(str(link.get("title") or "") for link in ctx.links)]).strip()
+        with _small_call(ctx):
+            tags = await pick_tags(about, await repo.get_all_tags())
     # her own words stay with the note, so a short title loses nothing
     body = ctx.text if whole and ctx.text.strip() != title else None
     url = next((link.get("url") for link in ctx.links if link.get("url")), None)
     today = datetime.now(timezone(timedelta(hours=ctx.tz_offset))).date().isoformat()
     note_id = await repo.add(title, tags, today, ctx.user_id, body=body, url=url)
     await _wrote(ctx, "note", note_id, title)
-    return record_card(title, NOTE_PLACES.get(to, NOTE_PLACES["notes"]))
+    where = NOTE_PLACES.get(to, NOTE_PLACES["notes"])
+    return record_card(title, where if to in NOTE_TAGS else f"{where}: {', '.join(plain(t) for t in tags)}")
 
 
 async def add_task(ctx: Ctx, args: Dict[str, Any]) -> str:

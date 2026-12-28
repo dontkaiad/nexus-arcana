@@ -102,6 +102,8 @@ def world(monkeypatch):
     monkeypatch.setattr(manner, "_records", {"nexus": 0, "arcana": 0})     # a remark under every third record: from zero in each test
     monkeypatch.setattr(llm_budget, "agent_may_run", lambda: True)
     monkeypatch.setattr(act, "_haiku_task_category", AsyncMock(return_value="💳 Прочее"))
+    w.tags = AsyncMock(return_value=["🧠 Мысль"])                   # the small call for the tags of a note
+    monkeypatch.setattr(act, "pick_tags", w.tags)
     monkeypatch.setattr(deeds.ports, "jobs", None)
     monkeypatch.setattr("core.list_manager.search_memory_categories", AsyncMock(return_value={}))
     w.categories = AsyncMock(return_value=[])                     # the small call for the category of new purchases
@@ -669,3 +671,25 @@ async def test_a_reminder_ahead_is_counted_from_the_term(world, monkeypatch):
     await world.say("завтра в 14 к врачу, напомни за час")
     deadline, reminder = _sql("SELECT deadline, reminder FROM tasks WHERE user_id = :u", u=U)[0]
     assert world.old == [] and deadline - reminder == timedelta(hours=1)
+
+
+async def test_a_note_gets_her_tags_and_the_reply_names_them(world, monkeypatch):
+    world.tags.return_value = ["💡 Идея", "Полки"]
+    Model(monkeypatch, [use("add_note", text="Идея: полка для коробок", to="notes")])
+    await world.say("идея: полка для коробок")
+    codes = _sql("SELECT t.code FROM notes n JOIN note_tag_map m ON m.note_id = n.id JOIN note_tags t ON t.id = m.tag_id WHERE n.user_id = :u", u=U)
+    assert {r.code for r in codes} == {"💡 Идея", "Полки"}
+    assert "заметка: Идея, Полки" in world.texts()[0]
+
+
+@pytest.mark.parametrize("words, answer, tags", [
+    ("идея: полка для коробок", '{"selected": ["Идея"], "new": ["Полки"]}', ["💡 Идея", "Полки"]),
+    ("Идея заменить лампу", RuntimeError("no model"), ["💡 Идея"]),
+    ("лампа в коридоре", "not json", ["🧠 Мысль"]),
+    ("идеальная лампа в коридор", '{"selected": [], "new": []}', ["🧠 Мысль"]),
+])
+async def test_a_note_is_never_left_without_a_tag(monkeypatch, words, answer, tags):
+    from nexus import note_tags
+    fake = AsyncMock(side_effect=answer) if isinstance(answer, Exception) else AsyncMock(return_value=answer)
+    monkeypatch.setattr(note_tags, "ask_claude", fake)
+    assert await note_tags.pick_tags(words, ["💡 Идея", "🧠 Мысль"]) == tags
