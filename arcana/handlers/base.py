@@ -401,7 +401,12 @@ async def route_message(
                 )).strip().lower()
             except LLMUnavailable:
                 # Сбой API ≠ «не поняла»: говорим как есть, меню «Не поняла» не показываем.
-                await message.answer(llm_health.UNAVAILABLE_REPLY)
+                from arcana.handlers.grimoire import said_to_grimoire, write_without_model
+                words = said_to_grimoire(_text or maybe_convert((message.text or message.caption or "").strip()))
+                if words:                                    # the place was named: written by code (ADR-0083)
+                    await write_without_model(message, words, user_id)
+                else:
+                    await message.answer(llm_health.UNAVAILABLE_REPLY)
                 llm_health.mark_notified()
                 return
 
