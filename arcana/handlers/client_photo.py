@@ -26,6 +26,7 @@ from arcana.pending_client_photo import (
 )
 
 from core.utils import message_as_actor
+from arcana.repos.clients_repo import NOT_SAVED
 logger = logging.getLogger("arcana.client_photo")
 
 router = Router()
@@ -112,10 +113,10 @@ async def handle_pending_photo(message: Message, user_id: str = "") -> bool:
             if page_type == "client":
                 cap = (message.caption or "").strip()
                 if cap:
-                    await attach_photo_to_client_objects(message, mp["page_id"], cap, silent=True)
+                    await attach_photo_to_client_objects(message, mp["page_id"], cap, user_id=user_id, silent=True)
                     return True
                 if age < 60:
-                    await attach_photo_to_client(message, mp["page_id"], silent=True)
+                    await attach_photo_to_client(message, mp["page_id"], user_id=user_id, silent=True)
                     return True
                 photo = message.photo[-1]
                 await save_pending(uid, {
@@ -161,12 +162,16 @@ async def _attach_photo(
             await drop_pending(uid)
             return
         # Write to PG
+        saved = False
         try:
             pg_id = int(client_id)
-            await (await _pg_clients()).update_profile(pg_id, photo_url=url)
+            saved = await (await _pg_clients()).update_profile(pg_id, user_id=user_id, photo_url=url)
         except Exception as e:
             logger.warning("client photo PG write failed: %s", e)
         await drop_pending(uid)
+        if not saved:
+            await message.answer(NOT_SAVED)
+            return
         await _react(message, REACTION_DONE)
         await message.answer(
             f"✨ Фото добавлено к <b>{pending.get('client_name') or 'клиенту'}</b>.",
@@ -183,6 +188,7 @@ async def attach_photo_to_client_objects(
     client_id: str,
     note: str = "",
     *,
+    user_id: str,
     silent: bool = False,
 ) -> bool:
     """Cloudinary upload + append `URL | note` в PG поле «object_photos»."""
@@ -206,9 +212,11 @@ async def attach_photo_to_client_objects(
 
         repo = await _pg_clients()
         pg_id = int(client_id)
-        existing = await repo.get_object_photos(pg_id)
+        existing = await repo.get_object_photos(pg_id, user_id=user_id)
         new_raw, _items = _append(existing, url, note)
-        await repo.update_profile(pg_id, object_photos=new_raw)
+        if not await repo.update_profile(pg_id, user_id=user_id, object_photos=new_raw):
+            await message.answer(NOT_SAVED)   # said even when silent: silence would read as done
+            return False
         await _react(message, REACTION_DONE)
         return True
     except Exception as e:
@@ -258,6 +266,7 @@ async def attach_photo_to_client(
     message: Message,
     client_id: str,
     *,
+    user_id: str,
     silent: bool = False,
 ) -> bool:
     """Прямая привязка: качаем фото из message.photo[-1], грузим в Cloudinary,
@@ -278,7 +287,9 @@ async def attach_photo_to_client(
                 await message.answer("Cloudinary не настроен — фото не прикреплено.")
             return False
         pg_id = int(client_id)
-        await (await _pg_clients()).update_profile(pg_id, photo_url=url)
+        if not await (await _pg_clients()).update_profile(pg_id, user_id=user_id, photo_url=url):
+            await message.answer(NOT_SAVED)
+            return False
         await _react(message, REACTION_DONE)
         return True
     except Exception as e:

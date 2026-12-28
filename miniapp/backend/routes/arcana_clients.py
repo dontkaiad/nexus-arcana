@@ -120,7 +120,7 @@ async def client_dossier(
     await require_own("client", client_id, user_id)
 
     await asyncio.to_thread(client_links.ensure_self_link, user_id)
-    c = await _clients_repo.find_by_id(client_id)
+    c = await _clients_repo.find_by_id(client_id, user_id=user_id)
     if not c:
         raise HTTPException(status_code=404, detail="client not found")
     person_link = await asyncio.to_thread(client_links.person_block, user_id, client_id)

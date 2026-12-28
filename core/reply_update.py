@@ -447,7 +447,7 @@ async def apply_updates(
     if page_type == "task":
         return await _apply_task(page_id, updates, user_id)
     if page_type == "client":
-        return await _apply_client(page_id, updates)
+        return await _apply_client(page_id, updates, user_id)
     if page_type == "session":
         return await _apply_session(page_id, updates, user_id)
     if page_type == "ritual":
@@ -513,7 +513,7 @@ async def _apply_task(page_id: str, updates: Dict[str, Any], user_id: str = "") 
     return applied
 
 
-async def _apply_client(page_id: str, updates: Dict[str, Any]) -> Dict[str, Any]:
+async def _apply_client(page_id: str, updates: Dict[str, Any], user_id: str) -> Dict[str, Any]:
     """👥 Клиенты → PgClientsRepo.update_profile. contact/request/notes —
     append (read-modify-write на PG-колонке)."""
     from arcana.repos.pg_clients_repo import PgClientsRepo
@@ -546,7 +546,7 @@ async def _apply_client(page_id: str, updates: Dict[str, Any]) -> Dict[str, Any]
     append_keys = [k for k in ("contact", "request", "notes") if updates.get(k)]
     if append_keys:
         try:
-            cur = await repo.find_by_id(int(page_id))
+            cur = await repo.find_by_id(int(page_id), user_id=user_id)
         except (ValueError, TypeError):
             cur = None
         for k in append_keys:
@@ -557,9 +557,12 @@ async def _apply_client(page_id: str, updates: Dict[str, Any]) -> Dict[str, Any]
 
     if kw:
         try:
-            await repo.update_profile(int(page_id), **kw)
+            saved = await repo.update_profile(int(page_id), user_id=user_id, **kw)
         except (ValueError, TypeError):
-            pass
+            saved = False
+        if not saved:
+            from arcana.repos.clients_repo import NOT_SAVED
+            return {_REJECTED: [NOT_SAVED]}
     return applied
 
 

@@ -204,9 +204,9 @@ def _mock_clients_repo(list_all_result=None, find_by_id_result=None,
     repo.list_all = AsyncMock(return_value=list_all_result or [])
     repo.find_by_id = AsyncMock(return_value=find_by_id_result)
     repo.add = AsyncMock(return_value=add_result)
-    repo.update_profile = AsyncMock(return_value=None)
-    repo.update_object_photos = AsyncMock(return_value=None)
-    repo.update_photo_url = AsyncMock(return_value=None)
+    repo.update_profile = AsyncMock(return_value=True)
+    repo.update_object_photos = AsyncMock(return_value=True)
+    repo.update_photo_url = AsyncMock(return_value=True)
     return repo
 
 

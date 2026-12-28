@@ -102,8 +102,6 @@ def unscoped() -> set[str]:
 
 
 KNOWN_UNSCOPED: set[str] = {
-    "arcana/repos/pg_clients_repo.py:_get_object_photos_sync",
-    "arcana/repos/pg_clients_repo.py:_select_clients_full",
     "arcana/repos/pg_grimoire_repo.py:_select_grimoire",
     "arcana/repos/pg_rituals_repo.py:_select_rituals",
     "arcana/repos/pg_works_repo.py:_release_auto_slot",
@@ -151,7 +149,6 @@ def test_the_list_of_old_places_only_shrinks():
 
 
 KNOWN_UNSCOPED_WRITES: set[str] = {
-    "arcana/repos/pg_clients_repo.py:_update_profile_sync",
     "arcana/repos/pg_works_repo.py:_clear",
     "arcana/repos/pg_works_repo.py:_mark_done_sync",
     "arcana/repos/pg_works_repo.py:_reschedule_cycle_sync",

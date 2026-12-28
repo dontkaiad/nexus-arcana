@@ -58,6 +58,10 @@ class DebtItem:
     debt: float
 
 
+# said instead of «готово» when a write found no card
+NOT_SAVED = "⚠️ Не записалось: карточка клиента не найдена."
+
+
 class ClientsRepo:
     async def find(
         self, name: str, user_id: str = ""
@@ -82,7 +86,7 @@ class ClientsRepo:
             "Бесплатный":    "free",
         }
         type_code = _type_map.get(client_type or "", "paid")
-        pg_id = await _pg_clients().create(name=name, type_code=type_code, contact=contact, request=request)
+        pg_id = await _pg_clients().create(name=name, type_code=type_code, contact=contact, request=request, user_id=user_id)
         return str(pg_id) if pg_id else None
 
     async def sessions_for(
@@ -117,18 +121,20 @@ class ClientsRepo:
         self,
         client_id: str,
         *,
+        user_id: str,
         contact: Optional[str] = None,
         request: Optional[str] = None,
         notes: Optional[str] = None,
         birthday: Optional[str] = None,
         type_code: Optional[str] = None,
-    ) -> None:
+    ) -> bool:
         try:
             pg_id = int(client_id)
         except (ValueError, TypeError):
-            return
-        await _pg_clients().update_profile(
+            return False
+        return await _pg_clients().update_profile(
             pg_id,
+            user_id=user_id,
             contact=contact,
             request=request,
             notes=notes,
@@ -139,33 +145,33 @@ class ClientsRepo:
     async def list_all(self, user_id: str = "") -> List[Client]:
         return await _pg_clients().list_all(user_id)
 
-    async def find_by_id(self, client_id: str) -> Optional[Client]:
+    async def find_by_id(self, client_id: str, *, user_id: str) -> Optional[Client]:
         try:
             pg_id = int(client_id)
         except (ValueError, TypeError):
             return None
-        return await _pg_clients().find_by_id(pg_id)
+        return await _pg_clients().find_by_id(pg_id, user_id=user_id)
 
-    async def get_object_photos(self, client_id: str) -> str:
+    async def get_object_photos(self, client_id: str, *, user_id: str) -> str:
         try:
             pg_id = int(client_id)
         except (ValueError, TypeError):
             return ""
-        return await _pg_clients().get_object_photos(pg_id)
+        return await _pg_clients().get_object_photos(pg_id, user_id=user_id)
 
-    async def update_object_photos(self, client_id: str, raw: str) -> None:
+    async def update_object_photos(self, client_id: str, raw: str, *, user_id: str) -> bool:
         try:
             pg_id = int(client_id)
         except (ValueError, TypeError):
-            return
-        await _pg_clients().update_profile(pg_id, object_photos=raw)
+            return False
+        return await _pg_clients().update_profile(pg_id, user_id=user_id, object_photos=raw)
 
-    async def update_photo_url(self, client_id: str, url: str) -> None:
+    async def update_photo_url(self, client_id: str, url: str, *, user_id: str) -> bool:
         try:
             pg_id = int(client_id)
         except (ValueError, TypeError):
-            return
-        await _pg_clients().update_profile(pg_id, photo_url=url)
+            return False
+        return await _pg_clients().update_profile(pg_id, user_id=user_id, photo_url=url)
 
     async def all_debts(
         self, user_id: str = ""
@@ -185,7 +191,7 @@ class ClientsRepo:
             if ritual.client_id:
                 cid_int = int(ritual.client_id)
                 if cid_int not in pg_client_cache:
-                    c = await _pg_clients().find_by_id(cid_int)
+                    c = await _pg_clients().find_by_id(cid_int, user_id=user_id)
                     pg_client_cache[cid_int] = c.name if c else f"#{cid_int}"
                 client_label = pg_client_cache[cid_int]
             result.append(DebtItem(
