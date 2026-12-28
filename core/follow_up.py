@@ -18,15 +18,18 @@ import time
 import uuid
 import weakref
 from datetime import datetime, timedelta, timezone
+from functools import partial
 from typing import Any, List, Optional
 
 from aiogram import F, Router
 from aiogram.exceptions import TelegramBadRequest
 from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup
 
-from core import follow_up_rules as rules
+from core import desk_push, follow_up_rules as rules
+from core.config import config
 from core.data_paths import data_db_path
 from core.owner_chat import owner_chats
+from core.user_manager import get_user_id
 
 logger = logging.getLogger("core.follow_up")
 
@@ -163,19 +166,139 @@ def render(card: dict) -> tuple:
 
 
 # ── отправка и правка ───────────────────────────────────────────────────────
-async def _send(flow, targets: list, card: dict) -> Any:
+async def _send(flow, targets: list, card: dict, silent: bool = False) -> Any:
     text, kb = render(card)
     card["chats"] = {}
     first = None
     for target in await owner_chats(targets):
         try:
-            msg = await flow.bot.send_message(target, text, parse_mode="HTML", reply_markup=kb)
+            msg = await flow.bot.send_message(target, text, parse_mode="HTML", reply_markup=kb,
+                                              **({"disable_notification": True} if silent else {}))
         except Exception as e:
             logger.warning("send to %s failed: %s", target, type(e).__name__)
             continue
         message_id = getattr(msg, "message_id", 0)
         card["chats"][str(target)] = message_id if isinstance(message_id, int) else 0
         first = first or msg
+    return first
+
+
+# ── сначала компьютер, потом Telegram (ADR-0082) ────────────────────────────
+#: `ring` answers this when the reminder rang on the computer and Telegram has nothing yet
+HELD: Any = object()
+_LIVE = ("open", "asked", "question", "menu", "confirm")
+
+
+def _desk_payload(card_id: str, entry: dict) -> dict:
+    asked = entry["state"] == "asked"
+    said = "Состоялось?" if asked else "Срок наступил" if "Дедлайн" in entry["head"] else "Напоминание"
+    lines = [x for x in (said, entry.get("line"), entry.get("note")) if x]
+    return {"card": card_id, "id": entry["id"], "title": entry["title"], "body": ". ".join(lines), "asked": asked}
+
+
+async def _owner_of(flow, targets: list) -> Optional[str]:
+    """The owner to ring on the computer, None when this bot or this recipient has no such channel."""
+    if not flow.adapter.on_desk:
+        return None
+    try:
+        for t in targets:
+            user_id = await get_user_id(t) if t in config.allowed_ids else None
+            if desk_push.is_on(user_id):
+                return user_id
+    except Exception as e:  # noqa: BLE001 — then Telegram
+        logger.warning("desk: owner not read (%s)", type(e).__name__)
+    return None
+
+
+async def _deliver(flow, targets: list, card: dict, at: datetime) -> Any:
+    """On the computer if the owner's browser takes it, else in Telegram. → the message, HELD or None."""
+    user_id = await _owner_of(flow, targets)
+    if not user_id:
+        return await _send(flow, targets, card)
+    name = flow.adapter.name
+    card.update(chats={}, desk={"at": at.timestamp(), "shown": False, "seen": False})
+    put_card(name, card)                                 # the browser may answer before we are back here
+    taken = [await desk_push.send(user_id, _desk_payload(card["card_id"], e)) for e in card["entries"]]
+    if not all(taken):
+        card.pop("desk")
+        put_card(name, card)
+        return await _send(flow, targets, card)
+    card.update(get_card(card["card_id"]) or {})
+    for wait in (rules.DESK_SHOWN_SEC, rules.DESK_ANSWER_SEC):
+        when = datetime.now(timezone.utc) + timedelta(seconds=wait + 1)
+        try:                                             # lost on a restart: the 90 s sweep does the same
+            flow.scheduler.add_job(partial(settle, flow), trigger="date", run_date=when,
+                                   id=f"desk_{card['card_id']}_{wait}", replace_existing=True)
+        except Exception as e:  # noqa: BLE001
+            logger.warning("desk: job not set (%s)", type(e).__name__)
+    return HELD
+
+
+def desk_mark(name: str, card_id: str, what: str) -> bool:
+    """The browser tells: `shown` (it is on the screen) or `seen` (opened or closed by her, so Telegram stays silent)."""
+    card = get_card(card_id)
+    if not card or not card.get("desk"):
+        return False
+    card["desk"][what] = True
+    put_card(name, card)
+    return True
+
+
+async def settle(flow, now: Optional[float] = None) -> None:
+    """What the computer did not show or she did not answer goes to Telegram, once."""
+    if not flow.ready:
+        return
+    name, now = flow.adapter.name, now or time.time()
+    for card_id in dict.fromkeys(t.get("card_id") for t in threads(name)):
+        card = get_card(card_id) if card_id else None
+        desk = (card or {}).get("desk")
+        if not desk or desk["seen"] or now - desk["at"] < (rules.DESK_ANSWER_SEC if desk["shown"] else rules.DESK_SHOWN_SEC):
+            continue
+        try:
+            await _to_chat(flow, card)
+        except Exception as e:  # noqa: BLE001 — the next sweep tries again
+            logger.error("desk: to chat: %s", type(e).__name__, exc_info=True)
+
+
+async def _to_chat(flow, card: dict, silent: bool = False) -> Any:
+    """A card that lives only on the computer gets its Telegram message."""
+    name, ad = flow.adapter.name, flow.adapter
+    live = []
+    for entry in card["entries"]:
+        thread = get_thread(name, entry["id"])
+        if not thread or thread.get("card_id") != card["card_id"]:
+            continue
+        raw = await ad.get(entry["id"])
+        if entry["state"] == "moved" or (entry["state"] in _LIVE and raw is not None
+                                         and ad.status_of(raw).strip().lower() not in CLOSED):
+            live.append((entry["id"], thread))
+    fresh = get_card(card["card_id"])                    # a press may have come while the records were read
+    if not fresh or not fresh.get("desk"):
+        return None
+    desk = fresh.pop("desk")
+    ids = {i for i, _ in live}
+    fresh["entries"] = [e for e in fresh["entries"] if e["id"] in ids and e["state"] in (*_LIVE, "moved")]
+    if not fresh["entries"]:
+        return None                                      # answered: nothing to say, the sweep closes the thread
+    put_card(name, fresh)                                # claimed: a second pass finds no `desk`
+    first = await _send(flow, live[0][1]["targets"], fresh, silent)
+    after = get_card(card["card_id"]) or fresh
+    if first is None:
+        after["desk"] = desk
+        put_card(name, after)
+        return None
+    changed = after["entries"] != fresh["entries"]
+    after["chats"] = fresh["chats"]
+    put_card(name, after)
+    if changed:
+        await _edit(flow, after)
+    for item_id in ids:
+        log(name, item_id, "to_chat")
+    if len(ids) == 1:
+        try:
+            await ad.after_sent(live[0][0], first, live[0][1]["title"])
+        except Exception as e:  # noqa: BLE001
+            logger.warning("after_sent failed: %s", type(e).__name__)
     return first
 
 
@@ -261,10 +384,12 @@ async def ring(flow, *, item_id: str, title: str, anchor: str, deadline: bool, t
              "ask": ad.ask_deadline if deadline else ad.ask_reminder, "recurring": recurring}
     await _retire(flow, name, {str(item_id)})
     card = {"card_id": uuid.uuid4().hex[:12], "entries": [entry]}
-    first = await _send(flow, targets, card)
+    first = await _deliver(flow, targets, card, at)
     if first is None:
         return None
     put_card(name, card)
+    if first is HELD and deadline:
+        await ad.forget_fired(str(item_id))
     put_thread(name, {
         "id": str(item_id), "title": title, "targets": list(targets), "tz": tz_offset, "card_id": card["card_id"],
         "anchor": anchor, "deadline": deadline, "recurring": recurring, "meeting": rules.is_meeting(title),
@@ -292,7 +417,7 @@ async def _again(flow, group: List[dict], at: datetime, asked: set) -> None:
         entries.append(entry)
     await _retire(flow, name, {t["id"] for t in group})
     card = {"card_id": uuid.uuid4().hex[:12], "entries": entries}
-    first = await _send(flow, group[0]["targets"], card)
+    first = await _deliver(flow, group[0]["targets"], card, at)
     if first is None:
         return
     put_card(name, card)
@@ -303,7 +428,7 @@ async def _again(flow, group: List[dict], at: datetime, asked: set) -> None:
                  phase="asked" if t["id"] in asked else "open")
         put_thread(name, t)
         log(name, t["id"], "repeated" if len(group) == 1 else "merged")
-    if len(group) == 1:
+    if len(group) == 1 and first is not HELD:
         try:
             await ad.after_sent(group[0]["id"], first, group[0]["title"])
         except Exception as e:
@@ -359,6 +484,9 @@ async def _end_day(flow, thread: dict, item, at: datetime) -> None:
     put_thread(name, thread)
     if thread["phase"] in ("asked", "question"):
         log(name, thread["id"], thread["phase"])
+    card = get_card(thread.get("card_id", ""))
+    if thread["phase"] != "rest" and card and card.get("desk"):      # she saw it only on the computer: the question of the
+        await _to_chat(flow, card, silent=True)                       # evening and «Вернуть» need a message to live in
 
 
 async def tick(flow, now: Optional[datetime] = None) -> None:
@@ -429,6 +557,7 @@ async def tick(flow, now: Optional[datetime] = None) -> None:
                 idle.setdefault(key, []).append(t)
         except Exception as e:
             logger.error("tick %s: %s", t.get("id"), type(e).__name__, exc_info=True)
+    await settle(flow, now.timestamp() if now else None)
     for key, pairs in due.items():
         group = [t for t, _ in pairs] + idle.get(key, [])
         asked = {t["id"] for t, action in pairs if action == "ask_happened"}

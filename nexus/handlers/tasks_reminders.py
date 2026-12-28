@@ -29,6 +29,7 @@ class _NexusReminderAdapter(tasks.ReminderAdapter):
     default_title = "Задача"
     ask_reminder = "Сделано?"
     ask_deadline = "Сделал?"
+    on_desk = True
 
     async def complete(self, task_id: str, title: str, *, tg_id: int, chat_id: int, tz_offset: int) -> str:
         import html
@@ -145,6 +146,9 @@ class _NexusReminderAdapter(tasks.ReminderAdapter):
         # нельзя брать за основу дельты (иначе дедлайн уедет на часы лишнего).
         if str(getattr(first_message, "text", "") or "").startswith("⏰ Дедлайн"):
             await tasks.delete_fired_reminder(task_id)
+
+    async def forget_fired(self, task_id: str) -> None:
+        await tasks.delete_fired_reminder(task_id)
 
     async def clear_reminder(self, task_id: str) -> None:
         await tasks._repo.clear_reminder(task_id)

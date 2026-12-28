@@ -2,9 +2,10 @@ import { useUndone } from "./data/undo.js";
 import './newdesign.css'
 import './shell/shell.css'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { apiPost } from "./api";
+import { apiGet, apiPost } from "./api";
 import { act } from "./data/act.js";
-import { forgetUnused, load, patch, useData, useKeptFresh } from "./data/store.js";
+import { notify } from "./data/notice.js";
+import { forgetUnused, load, patch, refreshShown, useData, useKeptFresh } from "./data/store.js";
 import ErrorBoundary from "./components/ErrorBoundary.jsx";
 import { B } from "./theme.js";
 import { Sky } from "./sky/Sky.jsx";
@@ -28,6 +29,8 @@ import { Header } from "./shell/Header.jsx";
 import { DayGrid, Loose, useDayDrag } from "./shell/DayGrid.jsx";
 import { stepsLeft, withPending } from "./shell/moduleSteps.js";
 import { outboxList } from "./outbox.js";
+import { useDesk } from "./shell/desk.js";
+import { typing } from "./shell/typing.js";
 import { createSwipe, scrollsSideways } from "./shell/sides.js";
 import { dropAt, moveBody, nowOn, place } from "./shell/dayGrid.js";
 import { MoonCard } from "./shell/MoonCard.jsx";
@@ -64,7 +67,7 @@ export default function AppGate() {
   useEffect(() => {
     if (hasInitData || alreadyTriedLogin || typeof window === "undefined") return;
     sessionStorage.setItem("hl_login_attempt", "1");
-    const next = encodeURIComponent(window.location.origin + window.location.pathname);
+    const next = encodeURIComponent(window.location.origin + window.location.pathname + window.location.search);
     window.location.replace("https://login.heylark.dev/?next=" + next);
   }, [hasInitData, alreadyTriedLogin]);
 
@@ -189,6 +192,7 @@ function AppShell() {
   const cards = (day?.waiting || []).filter((c) => !gone.includes(c.key) && !snoozed.includes(c.key));
 
   const answer = async (card, action) => {
+    if (action.run) { await action.run(); return; }
     if (!action.path) {
       const keys = [...snoozed, card.key];
       try { localStorage.setItem(SNOOZE, JSON.stringify({ day: today, keys })); } catch { /* приватный режим */ }
@@ -285,6 +289,17 @@ function AppShell() {
     else if (to.session) show("session", to.session);
     else if (to.section) openSection(to.section);
   };
+  // a press on a notification of the computer: the card of that thing, over whatever is on the screen
+  const openFromDesk = async (id) => {
+    let item = plan.find((x) => x.id === id && x.source === "task");
+    try { item ||= await apiGet(`/api/day/task/${id}`); } catch { notify("Дело не открылось: его уже нет или нет сети"); return; }
+    if (open?.payload?.id === id && open.type === "task") return;
+    // an unfinished text is not thrown away: the other card waits for a press
+    if (open && typing()) notify(`Напоминание: ${item.title}`, () => show("task", item), { label: "Открыть" });
+    else show("task", item);
+  };
+  const desk = useDesk({ wide, onOpen: openFromDesk, onChanged: refreshShown, day: isN ? null : day });
+  const allCards = desk.card ? [desk.card, ...cards] : cards;
   const [sessChangedSig, setSessChangedSig] = useState(0);
   const [taskClosedSig, setTaskClosedSig] = useState(null);
   const [personId, setPersonId] = useState(null);
@@ -347,7 +362,7 @@ function AppShell() {
     <DayGrid key={mode} title={dayCard} night={isN} items={plan} now={nowMin} wide={wide} selected={open?.payload?.id} dnd={dnd} draft={draft} onDraft={setDraft}
       onAdd={addAt} onToggle={toggle} onOpen={openPlanItem} />
   );
-  const waiting = <Waiting cards={cards} answered={gone.length + snoozed.length} onAnswer={answer} onOpen={openCard} />;
+  const waiting = <Waiting cards={allCards} answered={gone.length + snoozed.length} onAnswer={answer} onOpen={openCard} />;
   const skeleton = <section className="glass card skeleton" aria-busy="true"><i /><i /><i /></section>;
   const loadFailed = (
     <section className="glass card">
@@ -360,13 +375,13 @@ function AppShell() {
   // on the computer a thing of the day opens on the left, in place of «Ждёт тебя»; the plan does not move
   const inPanel = wide && !section && ["task", "work", "session"].includes(open?.type);
   const loose = day ? <Loose items={day.loose || day.undated || []} dnd={dnd} onOpen={openPlanItem} /> : null;
-  const beside = inPanel || !day || (day?.loose || day?.undated || []).length > 0 || cards.length > 0;
+  const beside = inPanel || !day || (day?.loose || day?.undated || []).length > 0 || allCards.length > 0;
   const detail = () => {
     const x = open?.payload;
     if (!x) return null;
     if (open.type === "task" || open.type === "work") {
       return (
-        <TaskCard key={x.id || x.payload?.id} type={open.type} payload={x} item={plan.find((p) => p.id === x.id)}
+        <TaskCard key={x.id || x.payload?.id} type={open.type} payload={x} item={plan.find((p) => p.id === x.id && (p.source === "work") === (open.type === "work"))}
           today={today} planTimes={plan.map((p) => p.time)} dayPath={dayPath} onClose={back}
           onClosed={(id) => setTaskClosedSig({ id, ts: Date.now() })} />
       );
@@ -396,7 +411,7 @@ function AppShell() {
   if (wide) {
     screen = (
       <div className="desk">
-        <Rail night={isN} sections={sections} counts={counts} notes={notes} current={section} onHome={home} onOpen={openSection} />
+        <Rail night={isN} sections={sections} counts={counts} notes={notes} current={section} onHome={home} onOpen={openSection} onDesk={desk.turnOn} />
         <div className="topline">
           <Line night={isN} items={index?.items} labels={LABELS} kinds={kinds} busy={writing} error={writeError}
             onFocus={() => { setWantIndex(true); moment("add"); }} onWrite={write}

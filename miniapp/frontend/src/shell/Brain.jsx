@@ -45,7 +45,7 @@ export function Brain({ failed, night, sections, counts, notes = {}, items, labe
   )
 }
 
-export function Rail({ night, sections, counts, notes = {}, current, onHome, onOpen }) {
+export function Rail({ night, sections, counts, notes = {}, current, onHome, onOpen, onDesk }) {
   const button = (x) => (
     <button key={x.key} type="button" aria-current={current === x.key} onClick={() => onOpen(x.key)}>
       <Icon name={x.icon} /><span>{x.label}{notes[x.key] && <em>{notes[x.key]}</em>}</span><small>{counts[x.key] || ''}</small>
@@ -62,6 +62,7 @@ export function Rail({ night, sections, counts, notes = {}, current, onHome, onO
       </button>
       {sections.filter((x) => !x.app).map(button)}
       {apps.length > 0 && <><p>Приложения</p>{apps.map(button)}</>}
+      {onDesk && <button type="button" className="on-desk" onClick={onDesk}><span>Включить уведомления</span></button>}
     </nav>
   )
 }
