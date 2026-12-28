@@ -160,3 +160,35 @@ def test_a_thing_drawn_on_the_day_keeps_its_length(owner, client):
     plan = client.get("/api/day?mode=nexus").json()["plan"]
 
     assert [(x["title"], x["time"], x["dur"]) for x in plan] == [("Полить фикус", "17:00", 90)]
+
+
+@pytest.mark.asyncio
+async def test_the_night_of_arcana_lasts_till_six(owner, client, monkeypatch):
+    from arcana.repos.pg_works_repo import PgWorksRepo
+    repo, msk = PgWorksRepo(), timezone(timedelta(hours=3))
+    today = datetime.fromisoformat(_day()).replace(tzinfo=msk)
+
+    async def work(title, moment, **kw):
+        return await repo.create(title=title, priority="Важно", deadline=moment, user_id=owner, tz_offset=3, **kw)
+
+    await work("За полночь", today + timedelta(days=1, hours=2), duration_min=90)
+    await work("Вечером", today + timedelta(hours=21))
+    await work("Прошлая ночь", today + timedelta(hours=3))
+    await work("Следующая ночь", today + timedelta(days=1, hours=21))
+    await work("Когда-нибудь", None)
+
+    monkeypatch.setattr(shell, "_tonight", lambda tz: today.date())
+    day = client.get("/api/day?mode=arcana").json()
+    assert day["night"] == _day()
+    assert [(x["title"], x["time"], x["dur"]) for x in day["plan"]] == [("Вечером", "21:00", 0), ("За полночь", "02:00", 90)]
+    assert [x["question"] for x in day["waiting"]] == ["Прошлая ночь"]
+    assert [x["title"] for x in day["loose"]] == ["Когда-нибудь"]
+
+    # at two in the morning the night of yesterday is still on
+    monkeypatch.setattr(shell, "_tonight", lambda tz: today.date() - timedelta(days=1))
+    assert [x["title"] for x in client.get("/api/day?mode=arcana").json()["plan"]] == ["Прошлая ночь"]
+
+
+def test_tonight_turns_at_six():
+    at = lambda hour: shell._tonight(3, datetime(2026, 12, 29, hour, 30, tzinfo=timezone(timedelta(hours=3)))).isoformat()
+    assert [at(2), at(6), at(23)] == ["2026-12-28", "2026-12-29", "2026-12-29"]

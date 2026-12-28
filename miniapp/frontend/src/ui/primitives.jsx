@@ -167,18 +167,20 @@ export const FAB = ({ s, onClick }) => (
 const useLatePress = (open) => {
   const opened = useRef(null);
   useEffect(() => { opened.current = open ? performance.now() : null; }, [open]);
-  return (e) => {
+  const down = (e) => { if (opened.current !== null && e.detail > 1) e.preventDefault(); };      // nor select a word
+  const click = (e) => {
     if (opened.current === null) return;
     const quick = e.nativeEvent.pointerType === "touch" && e.timeStamp - opened.current < 300;
     if (e.detail > 1 || quick) { e.stopPropagation(); e.preventDefault(); } else opened.current = null;
   };
+  return [click, down];
 };
 
 export const Sheet = ({ s, open, onClose, title, children, managed }) => {
   // «back» closes it; the shell's own sheet is closed by the shell's history
   useBackLayer(!!open && !managed, onClose);
   const swipe = useSwipeDown(onClose);
-  const late = useLatePress(!!open);
+  const [late, lateDown] = useLatePress(!!open);
   if (!open) return null;
   const isDayMode = s.text && parseInt(s.text.slice(1, 3), 16) < 0x80;
   const sheetShadow = isDayMode ? "0 -8px 48px rgba(60,80,70,0.15)" : "0 -8px 48px rgba(0,0,0,0.6)";
@@ -195,6 +197,7 @@ export const Sheet = ({ s, open, onClose, title, children, managed }) => {
           alignItems: "flex-end",
         }}
         onClickCapture={late}
+        onMouseDownCapture={lateDown}
         onClick={onClose}
       >
         <div className="glass sheet" {...swipe} onClick={(e) => e.stopPropagation()} style={{ boxShadow: sheetShadow }}>

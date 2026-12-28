@@ -1,4 +1,4 @@
-// The steps of a module under the tasks (ADR-0063): invented routines only.
+// The steps of a module in its section (ADR-0063): invented routines only.
 import { expect, test } from '@playwright/test'
 import { makeData, mockApi } from './mock.mjs'
 
@@ -12,16 +12,19 @@ const care = (extra = {}) => ({ day: '2026-12-23', part: 'evening', modules: [{
     item(3, 'Маска', 'any', [step('1', 'Маска для волос')]),
   ], ...extra }] })
 
-const open = async (page, extra, rules, waiting = false) => {
+const open = async (page, extra, rules) => {
   await page.clock.setFixedTime(new Date('2026-12-23T19:00:00+03:00'))
   const data = { ...makeData(), modules: care(extra) }
-  data.nexus.waiting = waiting ? data.nexus.waiting : []
   const api = await mockApi(page, data, rules)
   await page.goto('/nexus')
+  await expect(page.locator('.plan')).toBeVisible()
+  await expect(page.locator('.module-steps')).toHaveCount(0)       // the day itself is free of it
+  if (page.viewportSize().width >= 1100) await page.locator('.rail').getByRole('button', { name: 'Ателье' }).click()
+  else {
+    await page.locator('.app-nav button').nth(1).click()
+    await page.getByRole('button', { name: /Ателье/ }).click()
+  }
   await expect(page.locator('.module-steps')).toBeVisible()
-  // on the phone the card is folded, so that the plan is seen too
-  const now = card(page).getByRole('button', { name: /^Вечер/ })
-  if (!waiting && test.info().project.name === 'phone') await now.click()
   return api
 }
 const card = (page) => page.locator('.module-steps')
@@ -50,20 +53,4 @@ test('a silent module keeps the last steps and the tick waits', async ({ page })
   await card(page).getByRole('button', { name: 'Крем', exact: true }).first().click()
   await expect(card(page).getByRole('button', { name: 'Вечер · 2 из 3' })).toBeVisible()
   await expect(page.getByRole('button', { name: /Не отправлено|1/ }).first()).toBeVisible()
-  await expect(page.locator('.plan')).toBeVisible()
-})
-
-test('nothing to do today: no card', async ({ page }) => {
-  await page.clock.setFixedTime(new Date('2026-12-23T19:00:00+03:00'))
-  await mockApi(page)
-  await page.goto('/nexus')
-  await expect(page.locator('.plan')).toBeVisible()
-  await expect(page.locator('.module-steps')).toHaveCount(0)
-})
-
-test('the care is seen without scrolling beside what waits, folded', async ({ page }) => {
-  await open(page, {}, {}, true)
-  await expect(page.locator('.waiting')).toBeVisible()
-  await expect(card(page).getByRole('button', { name: 'Вечер · 1 из 3' })).toHaveAttribute('aria-expanded', 'false')
-  await expect(card(page)).toBeInViewport({ ratio: 1 })
 })

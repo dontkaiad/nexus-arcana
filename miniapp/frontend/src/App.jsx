@@ -16,7 +16,6 @@ import { applyTokens, palette, theme } from "./tokens.js";
 import { useOfflineQueue } from "./hooks/useOfflineQueue.js";
 import { Sheet } from "./ui/primitives.jsx";
 import { TaskCard } from "./shell/TaskCard.jsx";
-import ModuleSteps from "./shell/ModuleSteps.jsx";
 import { Toast } from "./shell/Toast.jsx";
 import { GrimoireDetail } from "./arcana/GrimoireDetail.jsx";
 import { SessionDetail } from "./arcana/SessionDetail.jsx";
@@ -27,10 +26,9 @@ import { AdhdSheet } from "./sheets/Profile.jsx";
 import { FAB_TITLE, QuickForm } from "./sheets/QuickForm.jsx";
 import { Header } from "./shell/Header.jsx";
 import { DayGrid, Loose, useDayDrag } from "./shell/DayGrid.jsx";
-import { clock, moveBody } from "./shell/dayGrid.js";
+import { dropAt, moveBody, nowOn, place } from "./shell/dayGrid.js";
 import { MoonCard } from "./shell/MoonCard.jsx";
 import { StreakCard } from "./shell/StreakCard.jsx";
-import { Plan, Undated } from "./shell/Plan.jsx";
 import { Strip, Waiting } from "./shell/Waiting.jsx";
 import { Line } from "./shell/Line.jsx";
 import { Brain, Rail } from "./shell/Brain.jsx";
@@ -136,7 +134,6 @@ function AppShell() {
   const { data: weather } = useData(WEATHER);
   useKeptFresh(WEATHER, 10 * 60 * 1000);
   const counts = { ...numbers?.counts, day: (day?.plan || []).filter((x) => !x.done).length };
-  const { data: modules } = useData(isN ? null : "/api/today/modules");
   const reload = useCallback(() => { load(dayPath); load(sectionsPath); }, [dayPath, sectionsPath]);
   // what was changed inside a section shows on return
   useEffect(() => { if (!section && !open) reload(); }, [section, open, reload]);
@@ -211,38 +208,44 @@ function AppShell() {
     (d) => ({ ...d, undated: d.undated.filter((x) => x.id !== item.id), loose: d.loose?.filter((x) => x.id !== item.id) }), { date: today })) && moment("taken");
   // the grid of the day: where a thing was dropped, how long it became, what was written on an empty place
   const [draft, setDraft] = useState(null);
-  const minuteNow = () => { const n = ownerNow(ownerOffset()); return n.hour * 60 + n.minute; };
+  const minuteNow = () => { const n = ownerNow(ownerOffset()); return nowOn(n.hour, n.minute, isN); };
   const [nowMin, setNowMin] = useState(minuteNow);
   useEffect(() => {
     const tick = () => setNowMin(minuteNow());
     tick();
     const timer = setInterval(tick, 30000);
     return () => clearInterval(timer);
-  }, [day]);
+  }, [day, isN]);
+  const gridDay = isN ? day?.night || today : today;     // her night of yesterday goes on after midnight
+  const works = "/api/arcana/works";
   const dnd = useDayDrag(async ({ kind, item, start, dur }) => {
     if (kind === "new") { setDraft({ start, dur }); return; }
-    const path = `/api/tasks/${item.id}/edit`;
+    const path = `${isN ? works : "/api/tasks"}/${item.id}/edit`;
     const inDay = (d, fields) => ({ ...d, loose: (d.loose || []).filter((x) => x.id !== item.id), undated: (d.undated || []).filter((x) => x.id !== item.id),
       plan: [...d.plan.filter((x) => x.id !== item.id), { ...item, ...(d.plan.find((x) => x.id === item.id) || {}), ...fields }]
-        .sort((a, b) => (a.time || "99").localeCompare(b.time || "99")) });
+        .sort((a, b) => (a.time ? place(a.time, isN) : 1e4) - (b.time ? place(b.time, isN) : 1e4)) });
     if (kind === "length") {
-      if (dur !== item.dur) await send(path, (d) => inDay(d, { dur }), { duration_min: dur, explicit_duration: true });
+      if (dur === item.dur) return;
+      if (isN) await send(`${works}/${item.id}/duration`, (d) => inDay(d, { dur }), { duration_min: dur });
+      else await send(path, (d) => inDay(d, { dur }), { duration_min: dur, explicit_duration: true });
       return;
     }
-    const time = clock(start);
-    if (time === item.time) return;
-    if (await send(path, (d) => inDay(d, { time, date: item.date || today }), moveBody(item, { date: today, time }, today, start > nowMin)) && !item.date) moment("taken");
-  });
+    const to = dropAt(start, gridDay);
+    if (to.time === item.time) return;
+    const body = isN ? { date: to.date, deadline_time: to.time } : moveBody(item, to, today, start > nowMin);
+    if (await send(path, (d) => inDay(d, { time: to.time, date: isN ? to.date : item.date || today }), body) && !item.date) moment("taken");
+  }, isN);
   const addAt = async (title, start, dur) => {
-    const time = clock(start);
-    const saved = await act("/api/tasks", { title, date: `${today}T${time}:00`, duration_min: dur, ...(start > nowMin + 1 ? { reminder_min: 0 } : {}) });
+    const { date, time } = dropAt(start, gridDay);
+    const ahead = start > nowMin + 1;
+    const saved = isN
+      ? await act(works, { title, date, deadline_time: time, duration_min: dur, ...(ahead ? { reminder_date: date, reminder_time: time } : {}) })
+      : await act("/api/tasks", { title, date: `${date}T${time}:00`, duration_min: dur, ...(ahead ? { reminder_min: 0 } : {}) });
     if (!saved) return false;
     moment("added");
     await load(dayPath);
     return true;
   };
-  const toggleSub = (sub) => send(`/api/lists/${sub.id}/done`,
-    (d) => ({ ...d, plan: d.plan.map((x) => ({ ...x, subtasks: x.subtasks.map((y) => (y.id === sub.id ? { ...y, done: true } : y)) })) }));
 
   // ── moving around ──────────────────────────────────────────────────────
   const show = (type, payload) => go({ tab, section, open: { type, payload } });
@@ -277,7 +280,9 @@ function AppShell() {
   const [writing, setWriting] = useState(false);
   const [writeError, setWriteError] = useState("");
   const write = async (line) => {
-    const { title, date, time } = parseLine(line, today || ownerNow(ownerOffset()).date);
+    const { title, date: written, time } = parseLine(line, today || ownerNow(ownerOffset()).date);
+    // «at two» written in the evening is this coming night, not the one that has passed
+    const date = isN && time && written === today && gridDay === today ? dropAt(place(time, true), today).date : written;
     setWriting(true);
     setWriteError("");
     let created = null;
@@ -319,11 +324,9 @@ function AppShell() {
   const emblem = wide || tab === "day";
 
   const dayCard = isN ? "Эта ночь" : "План";
-  const planBlock = !isN ? (
-    <DayGrid items={plan} now={nowMin} wide={wide} selected={open?.payload?.id} dnd={dnd} draft={draft} onDraft={setDraft} onAdd={addAt}
-      onToggle={toggle} onOpen={openPlanItem} />
-  ) : (
-    <Plan title={dayCard} items={plan} undated={undated} onTake={take} wide={wide} selected={open?.payload?.id} onToggle={toggle} onSubtask={toggleSub} onOpen={openPlanItem} />
+  const planBlock = (
+    <DayGrid key={mode} title={dayCard} night={isN} items={plan} now={nowMin} wide={wide} selected={open?.payload?.id} dnd={dnd} draft={draft} onDraft={setDraft}
+      onAdd={addAt} onToggle={toggle} onOpen={openPlanItem} />
   );
   const waiting = <Waiting cards={cards} answered={gone.length + snoozed.length} onAnswer={answer} onOpen={openCard} />;
   const skeleton = <section className="glass card skeleton" aria-busy="true"><i /><i /><i /></section>;
@@ -334,13 +337,11 @@ function AppShell() {
     </section>
   );
   const dayBody = day ? planBlock : dayError ? loadFailed : skeleton;
-  // the care is seen without scrolling: on the computer beside the plan, on the phone over it; folded when there is less room
-  const care = !isN && <ModuleSteps queued={offline.queued} folded={!wide || cards.length > 0} />;
 
   // on the computer a thing of the day opens on the left, in place of «Ждёт тебя»; the plan does not move
   const inPanel = wide && !section && ["task", "work", "session"].includes(open?.type);
-  const loose = !isN && day ? <Loose items={day.loose || day.undated || []} dnd={dnd} onTake={take} onOpen={openPlanItem} /> : null;
-  const beside = inPanel || !day || (!isN && (day?.loose || day?.undated || []).length > 0) || cards.length > 0 || (!isN && modules?.modules?.length > 0);
+  const loose = day ? <Loose items={day.loose || day.undated || []} dnd={dnd} onTake={take} onOpen={openPlanItem} /> : null;
+  const beside = inPanel || !day || (day?.loose || day?.undated || []).length > 0 || cards.length > 0;
   const detail = () => {
     const x = open?.payload;
     if (!x) return null;
@@ -405,7 +406,6 @@ function AppShell() {
                   <div className="panel-body">{detail()}</div>
                 </section>
               ) : waiting}
-              {day && care}
               {!inPanel && loose}
             </div>}
           </div>
@@ -427,7 +427,7 @@ function AppShell() {
     screen = <Add night={isN} kinds={kinds} busy={writing} error={writeError} onKind={(k) => show("form", k)}
       onWrite={async (line) => { const ok = await write(line); if (ok) go({}); return ok; }} />;
   } else {
-    screen = <>{waiting}{day && care}{dayBody}{loose}</>;
+    screen = <>{waiting}{dayBody}{loose}</>;
   }
 
   return (
