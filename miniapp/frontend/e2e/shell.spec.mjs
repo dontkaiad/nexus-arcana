@@ -343,7 +343,7 @@ const waitingRow = (page, title) => page.locator('.loose .take', { hasText: titl
 const put = async (page, title) => {
   await waitingRow(page, title).click()
   await card(page).getByRole('button', { name: 'Сегодня', exact: true }).click()
-  await page.getByRole('button', { name: 'Закрыть' }).last().click()
+  await page.locator('.panel, .glass.sheet').getByRole('button', { name: 'Закрыть' }).click()
   await expect(card(page)).toHaveCount(0)
 }
 const planRow = (page, title) => page.locator('.plan .dr', { hasText: title })
