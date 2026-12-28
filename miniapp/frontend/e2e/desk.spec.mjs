@@ -2,6 +2,8 @@
 import { expect, test } from '@playwright/test'
 import { makeData, mockApi } from './mock.mjs'
 
+// the headless shell of CI has no notifications: the whole Chromium has them
+if (process.env.CI) test.use({ channel: 'chromium' })
 test.beforeEach(() => test.skip(test.info().project.name === 'phone', 'the phone keeps Telegram'))
 
 // `page.route` does not see the worker's own requests: the context does

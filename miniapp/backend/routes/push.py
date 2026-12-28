@@ -33,12 +33,12 @@ class Address(BaseModel):
 
 
 class Mark(BaseModel):
-    id: str = Field(pattern=r"^\d{1,18}$")
+    id: int = Field(gt=0, lt=10**18)
     card: str = Field(pattern=r"^[0-9a-f]{12}$")
 
 
 class Press(BaseModel):
-    id: str = Field(pattern=r"^\d{1,18}$")
+    id: int = Field(gt=0, lt=10**18)
     act: Literal["done", "hour"]
 
 
@@ -55,8 +55,8 @@ async def _user(tg_id: int = Depends(current_user_id)) -> tuple:
     return tg_id, user_id
 
 
-async def _own(task_id: str, user_id: str) -> None:
-    task = await _flow().adapter.get(task_id)
+async def _own(task_id: int, user_id: str) -> None:
+    task = await _flow().adapter.get(str(task_id))
     if task is None or task.user_id != user_id:
         raise HTTPException(status_code=404, detail="not found")
 
@@ -83,7 +83,7 @@ async def unsubscribe(body: Address, who: tuple = Depends(_user)) -> Dict[str, A
 async def _mark(body: Mark, what: str, user_id: str) -> Dict[str, Any]:
     await _own(body.id, user_id)
     card = follow_up.get_card(body.card)
-    if not card or body.id not in {e["id"] for e in card["entries"]}:
+    if not card or str(body.id) not in {e["id"] for e in card["entries"]}:
         return {"ok": False}
     return {"ok": follow_up.desk_mark(_flow().adapter.name, body.card, what)}
 
@@ -109,10 +109,10 @@ async def act(body: Press, who: tuple = Depends(_user)) -> Dict[str, Any]:
     flow = _flow()
     if not flow.ready:
         raise HTTPException(status_code=503, detail="the bot is not running")
-    if body.act == "hour" and not follow_up.get_thread(flow.adapter.name, body.id):
+    if body.act == "hour" and not follow_up.get_thread(flow.adapter.name, str(body.id)):
         raise HTTPException(status_code=409, detail="already answered")
     try:
-        said = await follow_up.press(flow, act="done" if body.act == "done" else "at_hour", item_id=body.id, tg_id=tg_id,
+        said = await follow_up.press(flow, act="done" if body.act == "done" else "at_hour", item_id=str(body.id), tg_id=tg_id,
                                      chat_id=await owner_chat(tg_id), tz_offset=int(await get_user_tz(tg_id)))
     except Exception as e:
         logger.error("push act %s: %s", body.act, type(e).__name__, exc_info=True)

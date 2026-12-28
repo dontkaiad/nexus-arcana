@@ -151,6 +151,10 @@ BODIES = {
     ("POST", "/api/booking/availability"): {"weekday": 1, "start_time": "12:00", "end_time": "13:00"},
     ("POST", "/api/finance"): {"type": "expense", "amount": 1, "cat": "1", "desc": "1"},
     ("POST", "/api/memory/import/review"): {"person_id": "[masha]", "action": "approve"},
+    ("POST", "/api/push/act"): {"id": "[t1]", "act": "done"},
+    ("POST", "/api/push/seen"): {"id": "[t1]", "card": "0123456789ab"},
+    ("POST", "/api/push/shown"): {"id": "[t1]", "card": "0123456789ab"},
+    ("POST", "/api/push/subscribe"): {"endpoint": "https://fcm.googleapis.com/fcm/send/made-up", "keys": {"p256dh": "p" * 87, "auth": "a" * 22}},
     ("POST", "/api/people/{person_id}/accounts"): {"platform": "tg", "external_id": 1},
     ("POST", "/api/people/{person_id}/facts/{fact_id}/type"): {"type": FACT_TYPES[0]},
 }
