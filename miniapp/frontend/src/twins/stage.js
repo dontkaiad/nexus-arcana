@@ -116,7 +116,7 @@ export function createStage(canvases, { night, onReady, onLand, onLeave, onSleep
       const key = [t.name, t.at.x0, t.at.y0, t.at.unit].map((v) => (typeof v === 'number' ? v.toFixed(1) : v)).join() + (t.opacity > .5)
       if (key !== placed) { placed = key; onPlace?.(t.name, t.at, t.rig, t.opacity) }
     }
-    if (returning && (returning -= dt) <= 0) { returning = 0; if (!travelling) { t.body.setPose('base', .35) } }
+    if (returning && (returning -= dt) <= 0) { returning = 0; if (!travelling) { t.body.setPose('base', .16) } }
     frameId = requestAnimationFrame(frame)
   }
   const wake = () => { if (!frameId && !dead) { last = performance.now(); frameId = requestAnimationFrame(frame) } }
@@ -131,7 +131,7 @@ export function createStage(canvases, { night, onReady, onLand, onLeave, onSleep
     const s = t.body.state
     if (face && s.face !== face && s.nextFace !== face) t.body.setFace(face)
     if (pose && s.pose !== pose) {
-      t.body.setPose(pose)
+      t.body.setPose(pose, .08)          // a catch and a release are quick
       if (hold) t.body.snap()
     }
     if (hold && !s.hold) t.body.snap()
@@ -148,7 +148,7 @@ export function createStage(canvases, { night, onReady, onLand, onLeave, onSleep
     if (!t.ready) return
     t.grip = 1
     t.body.state.hold = true
-    if (caught) { t.body.setPose('hug'); t.body.snap(); returning = 1.9 } else t.body.setPose('base')
+    if (caught) { t.body.setPose('hug', .1); t.body.snap(); returning = .55 } else t.body.setPose('base')
     onLand(current, caught)
     caught = false
   }
@@ -159,7 +159,7 @@ export function createStage(canvases, { night, onReady, onLand, onLeave, onSleep
       const before = p
       p = progress
       const H = page.height || window.innerHeight
-      const t = twins[current]
+      let t = twins[current]
       const unit = ([x, y, r]) => [x / H, 1 - y / H, r / H]
       if (p > .001 && p < .999) {
         const both = twins.nexus?.ready && twins.arcana?.ready
@@ -184,7 +184,7 @@ export function createStage(canvases, { night, onReady, onLand, onLeave, onSleep
         } else twins.arcana.body.state.flying = null
         return { s: unit(way.sun), m: unit(way.moon), held: true }
       }
-      if (travelling) land()
+      if (travelling) { land(); t = twins[current] }       // whoever caught it holds it from this very frame
       if (!t?.ready || !t.at) return o
       const g = ease(t.grip)
       if (!g) return o

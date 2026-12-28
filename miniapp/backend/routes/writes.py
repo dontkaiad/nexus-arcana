@@ -341,6 +341,7 @@ class TaskCreateBody(BaseModel):
     # #373: «🔔 Напоминание» формы — за сколько минут до срока задачи (0 = в момент срока).
     # Нужны и дата, и время срока; иначе 400, а не тихая потеря.
     reminder_min: Optional[int] = Field(default=None, ge=0, le=60 * 24 * 14)
+    duration_min: Optional[int] = Field(default=None, ge=5, le=24 * 60)      # drawn on the grid of the day
 
 
 class TaskEditBody(BaseModel):
@@ -353,6 +354,7 @@ class TaskEditBody(BaseModel):
     deadline_time: Optional[str] = None  # HH:MM — время дедлайна (см. task_edit)
     time: Optional[str] = None           # HH:MM — время напоминания
     reminder_date: Optional[str] = None  # YYYY-MM-DD — дата напоминания (независимо от дедлайна)
+    no_reminder: bool = False            # the ring goes, the day and the time stay
     # #241/#249: длительность в минутах — busy-калькулятор букинга берёт её
     # вместо дефолтного 1ч (core/booking/busy.py). explicit_duration отличает
     # "поле не тронуто" (None) от "юзер стёр значение, вернуть дефолт" (0/null).
@@ -453,6 +455,11 @@ async def task_edit(
         except (ValueError, TypeError):
             raise HTTPException(status_code=400, detail="invalid reminder, expected date YYYY-MM-DD + time HH:MM")
 
+    if body.no_reminder:
+        if "reminder" in dates:
+            raise HTTPException(status_code=400, detail="no_reminder excludes a reminder")
+        dates["reminder"] = ""
+
     if body.explicit_duration:
         props["duration"] = body.duration_min if body.duration_min and body.duration_min > 0 else None
 
@@ -521,7 +528,7 @@ async def _task_create(body: "TaskCreateBody", tg_id: int) -> dict[str, Any]:
         _, tz_offset = await today_user_tz(tg_id)
     created = await deeds.create(user_id=user_id, title=body.title, priority=codes.get("priority", ""),
                                  category=codes.get("category", ""), deadline=body.date or "",
-                                 reminder=reminder_wall, tz_offset=tz_offset, tg_id=tg_id)
+                                 reminder=reminder_wall, tz_offset=tz_offset, tg_id=tg_id, duration=body.duration_min)
     if not created.ok:
         raise HTTPException(status_code=500, detail="failed to create task")
     pg_id = created.task_id
@@ -1349,6 +1356,44 @@ async def arcana_work_edit(
     if moment and w.reminder_dt and body.deadline_time:
         await _works_pg_repo.set_reminder(work_id, moment)
     return {"ok": True}
+
+
+class SubtaskBody(BaseModel):
+    title: str = Field(min_length=1, max_length=300)
+
+
+async def _add_subtask(title: str, parent: str, user_id: str, *, work_id: str = "", task_id: str = "") -> dict[str, Any]:
+    """A point of a task or of a work: the same checklist rows the bots write (core/list_manager.py)."""
+    if not title.strip():
+        raise HTTPException(status_code=400, detail="an empty subtask")
+    try:
+        if work_id:
+            item = await _arcana_inv_repo.add_item(name=title.strip(), list_type=_LIST_TYPES["check"], group_name=parent,
+                                                   works_id=work_id, user_id=user_id)
+        else:
+            item = await _nexus_lists_repo.add_item(name=title.strip(), list_type=_LIST_TYPES["check"], group_name=parent,
+                                                    task_id=task_id, user_id=user_id)
+    except Exception as e:  # noqa: BLE001
+        logger.error("subtask not added: %s", type(e).__name__)
+        raise HTTPException(status_code=500, detail="failed to add the subtask")
+    return {"ok": True, "id": item.id, "title": item.name}
+
+
+@router.post("/tasks/{task_id}/subtasks")
+async def task_subtask_add(task_id: str, body: SubtaskBody, tg_id: int = Depends(current_user_id)) -> dict[str, Any]:
+    user_id = (await get_user_id(tg_id)) or ""
+    task = await _load_owned_task(task_id, user_id)
+    return await _add_subtask(body.title, task.title, user_id, task_id=str(task.id))
+
+
+@router.post("/arcana/works/{work_id}/subtasks")
+async def work_subtask_add(work_id: str, body: SubtaskBody, tg_id: int = Depends(current_user_id)) -> dict[str, Any]:
+    user_id = (await get_user_id(tg_id)) or ""
+    owned = await _works_pg_repo.list_all(user_id) if user_id else []
+    work = next((x for x in owned if str(x.id) == str(work_id)), None)
+    if not work:
+        raise HTTPException(status_code=404, detail="work not found")
+    return await _add_subtask(body.title, work.title, user_id, work_id=str(work.id))
 
 
 class WorkDurationBody(BaseModel):

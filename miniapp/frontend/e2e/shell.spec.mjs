@@ -13,7 +13,7 @@ const open = async (page, rules, path = '/nexus') => {
 const posted = (api, path) => api.calls.filter((c) => c.path === path)
 const row = (page, title) => page.locator('.plan .dr', { hasText: title }).first()
 const phone = () => test.info().project.name === 'phone'
-const openTask = (page, title) => row(page, title).locator(phone() ? '.when' : '.grow').click()
+const openTask = (page, title) => row(page, title).locator('.grow').click()
 const card = (page) => page.locator('.task-card')
 
 test('a thing is ticked off and the plan counts it', async ({ page }) => {
@@ -338,26 +338,32 @@ const openEmpty = async (page, mode = 'nexus') => {
   await expect(page.locator('.plan').first()).toBeVisible()
   return api
 }
-const plus = (page, title) => page.getByRole('button', { name: `На сегодня: ${title}` })
+const waitingRow = (page, title) => page.locator('.loose .take', { hasText: title }).getByRole('button')
+// without an hour a thing goes on today from its card
+const put = async (page, title) => {
+  await waitingRow(page, title).click()
+  await card(page).getByRole('button', { name: 'Сегодня', exact: true }).click()
+  await page.locator('.panel, .glass.sheet').getByRole('button', { name: 'Закрыть' }).click()
+  await expect(card(page)).toHaveCount(0)
+}
 const planRow = (page, title) => page.locator('.plan .dr', { hasText: title })
 const undoButton = (page) => page.locator('.toast').getByRole('button', { name: 'Отменить' })
 
 test('put on today and take it back', async ({ page }) => {
   const api = await openEmpty(page)
-  await plus(page, 'Разобрать полку').click()
+  await put(page, 'Разобрать полку')
   await expect.poll(() => posted(api, '/api/tasks/41/edit').map((c) => c.body)).toEqual([{ date: '2026-12-23' }])
   await expect(planRow(page, 'Разобрать полку')).toBeVisible()
   await undoButton(page).click()
-  await expect(plus(page, 'Разобрать полку')).toBeVisible()
+  await expect(waitingRow(page, 'Разобрать полку')).toBeVisible()
   await expect(planRow(page, 'Разобрать полку')).toHaveCount(0)
   await expect(page.locator('.toast')).toHaveCount(0)
 })
 
 test('the name opens a thing and does not move it', async ({ page }) => {
   const api = await openEmpty(page)
-  const box = await plus(page, 'Подписать коробки').boundingBox()
-  expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44)
-  await page.getByRole('button', { name: /^Разобрать полку/ }).click()
+  if (phone()) expect((await waitingRow(page, 'Подписать коробки').boundingBox()).height).toBeGreaterThanOrEqual(44)
+  await waitingRow(page, 'Разобрать полку').click()
   await expect(card(page).getByRole('button', { name: 'Без даты' })).toHaveAttribute('aria-pressed', 'true')
   expect(posted(api, '/api/tasks/41/edit')).toHaveLength(0)
 })
@@ -373,30 +379,30 @@ test('an undo the server refused says so and can be tried again', async ({ page 
   const api = await openEmpty(page)
   let down = true
   await page.route(/\/api\/undo$/, (route) => (down ? route.fulfill({ status: 500, json: {} }) : route.fallback()))
-  await plus(page, 'Разобрать полку').click()
+  await put(page, 'Разобрать полку')
   await undoButton(page).click()
   await expect(page.locator('.toast')).toContainText('Не получилось отменить')
   down = false
   await page.locator('.toast').getByRole('button', { name: 'Повторить' }).click()
-  await expect(plus(page, 'Разобрать полку')).toBeVisible()
+  await expect(waitingRow(page, 'Разобрать полку')).toBeVisible()
   expect(posted(api, '/api/undo')).toHaveLength(1)
 })
 
 test('a second action replaces the plaque, the first one stays done', async ({ page }) => {
   await openEmpty(page)
-  await plus(page, 'Разобрать полку').click()
+  await put(page, 'Разобрать полку')
   await planRow(page, 'Разобрать полку').locator('.ck').click()
   await expect(planRow(page, 'Разобрать полку')).toHaveClass(/done/)
   await expect(page.locator('.toast')).toHaveCount(1)
   await undoButton(page).click()
   await expect(planRow(page, 'Разобрать полку')).not.toHaveClass(/done/)
-  await expect(plus(page, 'Разобрать полку')).toHaveCount(0)
+  await expect(waitingRow(page, 'Разобрать полку')).toHaveCount(0)
 })
 
 for (const mode of ['nexus', 'arcana']) {
   test(`the plaque leaves the menu and the line free (${mode})`, async ({ page }) => {
     await openEmpty(page, mode)
-    await plus(page, 'Разобрать полку').click()
+    await put(page, 'Разобрать полку')
     const toast = await page.locator('.toast').boundingBox()
     for (const part of await page.locator('.app-nav, .line').all()) {
       if (!await part.isVisible()) continue
@@ -407,12 +413,12 @@ for (const mode of ['nexus', 'arcana']) {
   })
 }
 
-test('a finger that scrolls from the plus takes nothing', async ({ browser }) => {
+test('a finger that scrolls from a thing without a date takes nothing', async ({ browser }) => {
   test.skip(!phone(), 'touch')
   const context = await browser.newContext({ baseURL: 'http://localhost:4798', viewport: { width: 360, height: 420 }, hasTouch: true, isMobile: true })
   const page = await context.newPage()
   const api = await openEmpty(page)
-  const box = await plus(page, 'Разобрать полку').boundingBox()
+  const box = await waitingRow(page, 'Разобрать полку').boundingBox()
   const touch = await context.newCDPSession(page)
   const at = (y) => [{ x: box.x + box.width / 2, y }]
   const start = box.y + box.height / 2
@@ -566,4 +572,38 @@ test('the moon of Arcana: a press shows how it looks and what comes next, Escape
   await expect(card).toHaveCount(0)
   await page.goto('/nexus')
   await expect(page.getByRole('button', { name: /^Луна:/ })).toHaveCount(0)
+})
+
+for (const mode of ['nexus', 'arcana']) {
+  test(`subtasks are written one after another and ticked off in the card (${mode})`, async ({ page }) => {
+    const api = await open(page, {}, `/${mode}`)
+    const [title, path] = mode === 'nexus' ? ['Созвон по проекту', '/api/tasks/3'] : ['Подготовить алтарь', '/api/arcana/works/13']
+    await openTask(page, title)
+    const field = card(page).getByRole('textbox', { name: 'Добавить подзадачу' })
+    for (const text of ['Открыть повестку', 'Записать итог']) { await field.fill(text); await field.press('Enter'); await expect(field).toHaveValue('') }
+    await expect.poll(() => posted(api, `${path}/subtasks`).map((c) => c.body.title)).toEqual(['Открыть повестку', 'Записать итог'])
+    await expect(card(page).locator('.points .dr')).toHaveCount(2)
+    await card(page).locator('.points').getByRole('button', { name: 'Открыть повестку' }).click()
+    await expect(card(page).locator('.points')).toContainText('1 из 2')
+    expect(api.errors).toEqual([])
+  })
+}
+
+test('«Ещё» has the rest and no second set of buttons: the name, the length, the reminder, deleting in two presses', async ({ page }) => {
+  const api = await open(page)
+  await openTask(page, 'Созвон по проекту')
+  const press = (name) => card(page).getByRole('button', { name, exact: true }).click()
+  const sent = () => posted(api, '/api/tasks/3/edit').map((c) => c.body)
+  await press('1,5 ч')
+  await press('Ещё')
+  await expect(card(page).getByText('Редактировать')).toHaveCount(0)
+  await press('За час')
+  await card(page).getByRole('textbox', { name: 'Название' }).fill('Созвон с командой')
+  await page.keyboard.press('Enter')
+  await expect.poll(sent).toEqual([{ duration_min: 90, explicit_duration: true }, { reminder_date: '2026-12-23', time: '18:00' }, { title: 'Созвон с командой' }])
+  await press('Удалить')
+  expect(posted(api, '/api/tasks/3/cancel')).toHaveLength(0)
+  await press('Точно удалить?')
+  await expect.poll(() => posted(api, '/api/tasks/3/cancel').length).toBe(1)
+  await expect(card(page)).toHaveCount(0)
 })

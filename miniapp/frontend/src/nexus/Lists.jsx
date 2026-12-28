@@ -465,31 +465,6 @@ export function DoneSection({ s, label, count, open, onToggle, children }) {
   );
 }
 
-// Строка чеклиста внутри TaskSheet (детали задачи) — тот же вид, что
-// ChecklistItemRow во вкладке Списки, но без цены/источника/заметки (тут не нужны).
-export function TaskChecklistRow({ s, item: it, onToggle }) {
-  return (
-    <Glass
-      s={s}
-      style={{
-        padding: "10px 14px",
-        display: "flex", alignItems: "center", gap: 10,
-        opacity: it.done ? 0.5 : 1, cursor: "pointer",
-      }}
-      onClick={() => onToggle(it)}
-    >
-      <Chk s={s} done={it.done} />
-      <span style={{
-        flex: 1, fontSize: fs(15), color: s.text,
-        textDecoration: it.done ? "line-through" : "none",
-        wordBreak: "break-word",
-      }}>
-        {it.name}
-      </span>
-    </Glass>
-  );
-}
-
 function ChecklistItemRow({ s, item, onToggle }) {
   // #47: показываем pricePlan / source / note для checklist/inventory items,
   // если они есть. Раньше эти поля рендерились только в Покупках.

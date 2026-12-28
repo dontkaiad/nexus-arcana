@@ -51,7 +51,6 @@
 .app-shell .top { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-bottom: 8px; }
 @media (min-width: 860px) and (max-width: 1099px) {
   .app-shell .app-content:has(> .waiting + .plan) { grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); align-items: start; }
-  .app-shell .app-content > .waiting + .plan ~ .module-steps { grid-column: 2; }
 }
 
 /* «Ждёт тебя» */
@@ -95,6 +94,72 @@
 .module-steps .subs { padding: 10px 0 0; }
 .module-steps .subs .ck { order: 0; }
 .module-steps .subs .dr { min-height: 46px; }
+
+/* ── the day by the hour ── */
+.plan.byhour { -webkit-user-select: none; user-select: none; }
+.plan.byhour.dragging, .plan.byhour.dragging * { cursor: grabbing !important; }
+.app-shell .allday { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 12px; }
+.app-shell .allday .dr { margin: 0; min-height: 34px; padding: 1px 12px 1px 2px; gap: 2px; border: 0; box-shadow: inset 4px 0 0 var(--cat, transparent), inset 0 0 0 1px var(--line); border-radius: 13px; background: rgba(var(--g), .42); max-width: 100%; }
+.app-shell .allday .dr small { display: none; }
+.app-shell .allday .dr b { font-size: 15.5px; }
+.app-shell .plan.byhour .allday .dr .ck, .app-shell .plan.byhour .block .ck { margin: 0; width: 36px; flex: none; height: 100%; min-height: 34px; }
+.app-shell .allday .ck i, .app-shell .block .ck i { width: 20px; height: 20px; border-radius: 7px; border-width: 1.8px; }
+.app-shell .block .ck i::after, .app-shell .allday .ck i::after { width: 9px; height: 5px; border-width: 0 0 2px 2px; }
+.plan.byhour .grid { position: relative; margin: 10px 0 4px; cursor: copy; touch-action: pan-y; }
+.plan.byhour .hour { position: absolute; left: 46px; right: 0; height: 0; border-top: 1px solid var(--line); pointer-events: none; font-style: normal; }
+.plan.byhour .hour span { position: absolute; left: -46px; top: -.75em; font-size: 13px; line-height: 1.5; color: var(--soft); font-variant-numeric: tabular-nums; }
+.app-shell .plan.byhour .block { position: absolute; left: 46px; right: 0; margin: 0; padding: 0 10px 0 0; gap: 0; box-sizing: border-box; min-height: 0; overflow: hidden; align-items: flex-start; cursor: grab; z-index: 1;
+  border: 0; border-radius: 11px; background: color-mix(in srgb, var(--cat, var(--acc)) 34%, rgb(var(--g))); box-shadow: inset 4px 0 0 var(--cat, var(--acc)); -webkit-touch-callout: none; }
+.app-shell .plan.byhour .block:hover { background: color-mix(in srgb, var(--cat, var(--acc)) 44%, rgb(var(--g))); }
+.app-shell .plan.byhour .block .ck { height: 34px; }
+.app-shell .plan.byhour .block .grow { padding: 6px 0; min-height: 0; cursor: inherit; }
+.app-shell .plan.byhour .block b { font-size: 15.5px; font-weight: 600; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.app-shell .plan.byhour .block small { font-size: 13px; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+.app-shell .plan.byhour .block.low { align-items: center; border-radius: 8px; }
+.app-shell .plan.byhour .block.low b { font-size: 14px; }
+.app-shell .plan.byhour .block.low .ck i { width: 15px; height: 15px; border-radius: 5px; border-width: 1.6px; }
+.app-shell .plan.byhour .block.low .ck i::after { width: 7px; height: 4px; }
+.plan.byhour .block.low .edge { height: 6px; }
+.plan.byhour .block.low .edge::after { bottom: 1px; }
+/* everything but the thing in the hand steps back */
+.app-shell .plan.byhour.dragging .block:not(.held):not(.ghost) { opacity: .45; }
+.app-shell .plan.byhour .block.low .ck { height: 100%; min-height: 0; }
+.app-shell .plan.byhour .block.low .grow { padding: 0; display: flex; align-items: baseline; gap: 8px; }
+.app-shell .plan.byhour .block.low small { flex: none; margin-left: auto; }
+/* side by side there is no room for both: the hour is on the left anyway, the name is not */
+.app-shell .plan.byhour .block.narrow small { display: none; }
+.app-shell .plan.byhour .block.narrow { padding-right: 5px; }
+.app-shell .plan.byhour .block.narrow .ck { width: 27px; }
+.app-shell .plan.byhour .block.narrow b { font-size: 13px; }
+.app-shell .plan.byhour .block.done { opacity: .5; cursor: default; }
+.app-shell .plan.byhour .block.done b { opacity: 1; }
+.app-shell .plan.byhour .block.sel { box-shadow: inset 4px 0 0 var(--cat, var(--acc)), inset 0 0 0 2px var(--acc); }
+.app-shell .plan.byhour .block.held { z-index: 4; box-shadow: inset 4px 0 0 var(--cat, var(--acc)), inset 0 0 0 2px var(--acc), 0 12px 26px -10px var(--sh); }
+.plan.byhour .block .edge { position: absolute; left: 0; right: 0; bottom: 0; height: 9px; cursor: ns-resize; touch-action: none; }
+.plan.byhour .block .edge::after { content: ""; position: absolute; left: 50%; bottom: 3px; width: 26px; height: 3px; margin-left: -13px; border-radius: 2px; background: var(--acc); opacity: 0; transition: opacity .15s; }
+.plan.byhour .block:hover .edge::after { opacity: .5; }
+@media (hover: none) { .plan.byhour .block:not(.low) .edge::after { opacity: .35; } .plan.byhour .block .edge { height: 14px; } .plan.byhour .block.low .edge { display: none; } }
+.app-shell .plan.byhour .ghost, .app-shell .plan.byhour .draft { z-index: 3; padding: 6px 12px; pointer-events: none; background: rgba(var(--g), .85); box-shadow: inset 0 0 0 2px var(--acc); }
+.app-shell .plan.byhour .ghost b, .app-shell .plan.byhour .ghost small { display: block; }
+.app-shell .plan.byhour .draft { pointer-events: auto; display: flex; align-items: center; z-index: 5; }
+.app-shell .plan.byhour .draft input { width: 100%; margin: 0; padding: 0; border: 0; outline: 0; background: none; box-shadow: none; font: 600 16px var(--f-body); color: var(--ink); }
+.plan.byhour .now { position: absolute; left: 40px; right: 0; height: 2px; margin-top: -1px; border-radius: 1px; background: #e0435c; pointer-events: none; z-index: 0; }
+.plan.byhour .now::before { content: ""; position: absolute; left: 0; top: -4px; width: 10px; height: 10px; border-radius: 5px; background: inherit; }
+.plan.byhour .aim-line { position: absolute; left: 0; right: 0; height: 0; border-top: 2px dashed var(--acc); pointer-events: none; z-index: 6; }
+.plan.byhour .aim { position: absolute; left: 46px; z-index: 7; padding: 5px 13px; border-radius: 12px; background: var(--acc); color: var(--on); font: 700 19px/1.2 var(--f-body); white-space: nowrap;
+  font-variant-numeric: tabular-nums; pointer-events: none; transform: translateY(calc(-100% - 8px)); box-shadow: 0 8px 20px -8px rgba(0,0,0,.5); }
+.plan.byhour .aim.under { transform: translateY(8px); }
+@media (hover: none) { .plan.byhour .aim { transform: translateY(calc(-100% - 22px)); font-size: 22px; } .plan.byhour .aim.under { transform: translateY(26px); } }
+.app-shell .loose .top { margin-bottom: 4px; }
+.app-shell .loose .take { cursor: grab; touch-action: pan-y; -webkit-touch-callout: none; }
+.app-shell .loose .take .grow { display: block; position: relative; width: 100%; min-height: 0; padding: 6px 0 6px 18px; text-align: left; font-size: 15px; line-height: 1.25; cursor: inherit; overflow-wrap: anywhere; }
+.app-shell .loose .take .grow::before { content: ""; position: absolute; left: 0; top: 11px; width: 9px; height: 9px; border-radius: 3px; background: var(--cat, var(--line)); }
+@media (hover: none) { .app-shell .loose .take .grow { min-height: 44px; padding: 12px 0 12px 18px; font-size: 16px; } .app-shell .loose .take .grow::before { top: 17px; } }
+.app-shell .loose .chip { margin-top: 6px; min-height: 32px; padding: 0 13px; font-size: 14px; }
+@media (hover: none) { .app-shell .loose .chip { min-height: 44px; } }
+.app-shell .lifted { opacity: .4; }
+.carried { position: fixed; z-index: 50; transform: translate(-30%, -120%); max-width: 260px; padding: 8px 13px; border-radius: 12px; background: var(--acc); color: var(--on); font-weight: 600; font-size: 15px;
+  pointer-events: none; box-shadow: 0 14px 28px -10px rgba(0,0,0,.5); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* ── search, tiles, the add screen ── */
 .app-shell .find, .app-shell .field { display: flex; align-items: center; gap: 10px; height: 58px; padding: 0 18px; border-radius: 22px; }
@@ -151,6 +216,14 @@
 .pick > div:not(.subs) { display: flex; flex-wrap: wrap; gap: 8px; }
 .pick .subs { padding-left: 0; }
 .pick .subs .ck { order: 0; }
+.pick form { display: block; }
+@media (hover: hover) { .task-card { gap: 11px; } .task-card .chip, .app-shell .task-card .chip { min-height: 33px; padding: 0 11px; font-size: 14px; } .task-card .pick > div:not(.subs) { gap: 6px; } .task-card .pick > small { margin-bottom: 4px; font-size: 14px; } .task-card .pick input, .app-shell .task-card .pick input { min-height: 36px; padding: 0 11px; font-size: 15px; } }
+.task-card .pick input, .app-shell .task-card .pick input { box-sizing: border-box; min-height: 44px; margin: 0; padding: 0 14px; border: 0; border-radius: 14px; outline: 0; background: rgba(var(--g), .5);
+  box-shadow: inset 0 0 0 1px var(--line); font: 500 16px var(--f-body); color: var(--ink); }
+.task-card .pick input:not([type=date]):not([type=time]) { width: 100%; }
+.task-card .pick input:focus { box-shadow: inset 0 0 0 2px var(--acc); }
+.task-card .pick input:disabled { opacity: .5; }
+.pick.points .subs { padding-bottom: 4px; }
 .task-card .chip[aria-pressed=true] { background: var(--acc); color: var(--on); box-shadow: none; }
 .task-card .chip.more { justify-self: start; }
 
@@ -186,8 +259,10 @@
 .app-shell .chip-streak.moon { margin-left: 0; }
 .streak-veil:has(.moon-card) { background: rgba(8,9,36,.8); }
 .moon-face { display: block; flex: none; border-radius: 50%; }
-.app-shell .chip-streak.moon .moon-face { filter: drop-shadow(0 0 9px rgba(170,190,255,.55)); transition: transform .3s; }
-.chip-streak.moon:hover .moon-face { transform: scale(1.06); }
+.chip-streak.moon svg { filter: drop-shadow(0 0 7px rgba(170,190,255,.5)); }
+.chip-streak.moon .rays { fill: none; stroke: #cfd8ff; stroke-width: 1.7; stroke-linecap: round; }
+.chip-streak.moon circle { fill: rgba(10,12,48,.72); stroke: #cfd8ff; stroke-width: 1.1; opacity: 1; }
+.chip-streak.moon .lit { fill: url(#moon-silver); stroke: none; }
 .streak-veil .moon-card { position: relative; display: flex; flex-direction: column; align-items: center; text-align: center; width: min(330px, 100%); padding: 30px 22px 22px; border-radius: 26px;
   color: #eef0ff; font-family: var(--f-body); box-shadow: 0 20px 50px -18px rgba(5,8,40,.8), inset 0 0 0 1px rgba(200,210,255,.22); animation: fly .8s cubic-bezier(.2,1.2,.3,1);
   background: radial-gradient(1.5px 1.5px at 14% 12%, #fff, transparent), radial-gradient(1px 1px at 84% 9%, #fff, transparent), radial-gradient(1.5px 1.5px at 91% 33%, #dfe4ff, transparent),
@@ -205,7 +280,7 @@
 .desk { display: grid; grid-template-columns: 232px minmax(0, 1fr); grid-template-rows: auto 1fr; gap: 16px; align-items: start; }
 .desk .topline { grid-column: 2; grid-row: 1; position: relative; z-index: 6; }
 .desk .mid { grid-column: 2; grid-row: 2; display: grid; gap: 16px; min-width: 0; align-content: start; }
-.desk .mid.two { grid-template-columns: minmax(0, 1.08fr) minmax(0, 1fr); align-items: start; }
+.desk .mid.two { grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr); align-items: start; }
 .desk .col { display: grid; gap: 16px; min-width: 0; }
 @media (min-width: 1100px) {
   .app-shell .app-header, .app-shell .app-content { max-width: 1428px; }
@@ -217,7 +292,11 @@
   @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
     .app-shell .rail.glass, .app-shell .topline .glass:not(.solid), .app-shell .desk .mid > .glass, .app-shell .desk .col > .glass, .app-shell .section-card {
       background: linear-gradient(160deg, rgba(var(--f), var(--fa)), rgba(var(--f), var(--fb)));
-      -webkit-backdrop-filter: blur(28px) saturate(1.4) var(--lift, brightness(1.12)); backdrop-filter: blur(28px) saturate(1.4) var(--lift, brightness(1.12)); }
+      -webkit-backdrop-filter: blur(18px) saturate(1.65) var(--lift, brightness(1.14)); backdrop-filter: blur(18px) saturate(1.65) var(--lift, brightness(1.14));
+      /* the edge of the pane catches the light: bright above and on the left, thin below */
+      border: 1px solid var(--rim, rgba(255,255,255,.5));
+      box-shadow: 0 20px 44px -22px var(--sh), inset 1.5px 1.5px 0 var(--rim-in, rgba(255,255,255,.62)), inset -1px -1px 0 var(--rim-out, rgba(255,255,255,.22)), inset 0 0 34px var(--rim-glow, rgba(255,255,255,.2)); }
+    .app-shell.night, .night .app-shell { --rim: rgba(255,226,214,.2); --rim-in: rgba(255,232,222,.3); --rim-out: rgba(255,232,222,.09); --rim-glow: rgba(255,214,200,.07); }
     .app-shell.night { --lift: brightness(1); }
     /* what lies inside a card is a light plate on it, not a second card */
     .app-shell .section-card .glass { background: rgba(var(--f), .36); border-color: transparent; box-shadow: inset 0 0 0 1px rgba(var(--f), .3); border-radius: 18px; }
@@ -306,12 +385,8 @@
 
 /* ── the empty day ── */
 .app-shell .plan .empty { padding: 6px 0 10px; color: var(--soft); }
-.app-shell .take { display: flex; align-items: center; gap: 14px; border-top: 1px solid var(--line); }
-.app-shell .take .grow { flex: 1; min-width: 0; min-height: 52px; padding: 8px 0; display: flex; flex-direction: column; justify-content: center; text-align: left; }
-.take b { font-weight: 600; }
-.take small { font-size: 14px; color: var(--soft); }
-.app-shell .take .plus { width: 48px; height: 48px; flex: none; display: grid; place-items: center; }
-.take i { width: 30px; height: 30px; display: grid; place-items: center; border-radius: 15px; border: 2px solid var(--acc); color: var(--acc); font-style: normal; font-size: 19px; }
+.app-shell .take { border-top: 1px solid var(--line); }
+.app-shell .loose .take:first-of-type { border-top: 0; }
 
 /* a double press on a thing opens it and selects nothing */
 .plan .dr, .app-shell .take { -webkit-user-select: none; user-select: none; }

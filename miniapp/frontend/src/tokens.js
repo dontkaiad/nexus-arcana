@@ -28,8 +28,8 @@ const ARCANA = [
 
 // Frosted glass (the computer, shell.css): the sky under it is already blurred and lifted, so the tint is thin and the
 // card has the colours of the sky, not one flat colour. [tint, upper left, lower right]
-const FROST = [[[244, 248, 250], .58, .52], [[226, 255, 246], .54, .48], [[255, 236, 228], .67, .61]]
-const FROST_NIGHT = [[[66, 23, 36], .62, .54], [[38, 38, 96], .6, .52]]
+const FROST = [[[246, 250, 252], .44, .3], [[232, 255, 249], .42, .28], [[255, 240, 236], .5, .34]]
+const FROST_NIGHT = [[[52, 16, 30], .46, .34], [[28, 30, 84], .44, .32]]
 
 // the middle of the sky, the solid ground of what floats over text (a sheet, the search drop)
 const under = (row) => [3, 4, 5].map((i) => Math.round(row[i] * 255)).join(',')

@@ -145,3 +145,83 @@ async def test_things_without_a_date_are_offered_up_to_three(owner, client):
 
     assert data["plan"] == []
     assert [x["title"] for x in data["undated"]] == ["А", "Б", "В"]
+    assert [x["title"] for x in data["loose"]] == ["А", "Б", "В", "Г"]
+
+
+def test_a_thing_drawn_on_the_day_keeps_its_length(owner, client):
+    """The grid of the day makes a thing with its hour and its length, and the day gives the length back."""
+    from miniapp.backend.routes import writes
+    with patch.object(writes, "get_user_id", AsyncMock(return_value=owner)), \
+         patch.object(writes, "today_user_tz", shell.today_user_tz):          # one zone for the write and the read
+        made = client.post("/api/tasks", json={"title": "Полить фикус", "date": f"{_day()}T17:00:00", "duration_min": 90})
+        assert made.status_code == 200, made.text
+        assert client.post("/api/tasks", json={"title": "Миг", "date": f"{_day()}T17:00:00", "duration_min": 1}).status_code == 422
+
+    plan = client.get("/api/day?mode=nexus").json()["plan"]
+
+    assert [(x["title"], x["time"], x["dur"]) for x in plan] == [("Полить фикус", "17:00", 90)]
+
+
+@pytest.mark.asyncio
+async def test_the_night_of_arcana_lasts_till_six(owner, client, monkeypatch):
+    from arcana.repos.pg_works_repo import PgWorksRepo
+    repo, msk = PgWorksRepo(), timezone(timedelta(hours=3))
+    today = datetime.fromisoformat(_day()).replace(tzinfo=msk)
+
+    async def work(title, moment, **kw):
+        return await repo.create(title=title, priority="Важно", deadline=moment, user_id=owner, tz_offset=3, **kw)
+
+    await work("За полночь", today + timedelta(days=1, hours=2), duration_min=90)
+    await work("Вечером", today + timedelta(hours=21))
+    await work("Прошлая ночь", today + timedelta(hours=3))
+    await work("Следующая ночь", today + timedelta(days=1, hours=21))
+    await work("Когда-нибудь", None)
+
+    monkeypatch.setattr(shell, "_tonight", lambda tz: today.date())
+    day = client.get("/api/day?mode=arcana").json()
+    assert day["night"] == _day()
+    assert [(x["title"], x["time"], x["dur"]) for x in day["plan"]] == [("Вечером", "21:00", 0), ("За полночь", "02:00", 90)]
+    assert [x["question"] for x in day["waiting"]] == ["Прошлая ночь"]
+    assert [x["title"] for x in day["loose"]] == ["Когда-нибудь"]
+
+    # at two in the morning the night of yesterday is still on
+    monkeypatch.setattr(shell, "_tonight", lambda tz: today.date() - timedelta(days=1))
+    assert [x["title"] for x in client.get("/api/day?mode=arcana").json()["plan"]] == ["Прошлая ночь"]
+
+
+def test_tonight_turns_at_six():
+    at = lambda hour: shell._tonight(3, datetime(2026, 12, 29, hour, 30, tzinfo=timezone(timedelta(hours=3)))).isoformat()
+    assert [at(2), at(6), at(23)] == ["2026-12-28", "2026-12-29", "2026-12-29"]
+
+
+@pytest.mark.asyncio
+async def test_a_subtask_is_added_from_the_card_by_the_owner_only(owner, client):
+    from arcana.repos.pg_works_repo import PgWorksRepo
+    from miniapp.backend.routes import writes
+    task = await _task(owner, "Собрать статью", f"{_day()}T18:00:00+03:00")
+    work = await PgWorksRepo().create(title="Подготовить алтарь", priority="Важно",
+                                      deadline=datetime.fromisoformat(f"{_day()}T21:00:00+03:00"), user_id=owner, tz_offset=3)
+    with patch.object(writes, "get_user_id", AsyncMock(return_value=owner)):
+        assert client.post(f"/api/tasks/{task}/subtasks", json={"title": " План "}).json()["title"] == "План"
+        assert client.post(f"/api/arcana/works/{work}/subtasks", json={"title": "Свечи"}).status_code == 200
+        assert client.post(f"/api/tasks/{task}/subtasks", json={"title": "  "}).status_code == 400
+    with patch.object(writes, "get_user_id", AsyncMock(return_value=f"other-{owner}")):
+        assert client.post(f"/api/tasks/{task}/subtasks", json={"title": "Чужое"}).status_code == 404
+        assert client.post(f"/api/arcana/works/{work}/subtasks", json={"title": "Чужое"}).status_code == 404
+
+    points = lambda mode: [s["title"] for x in client.get(f"/api/day?mode={mode}").json()["plan"] for s in x["subtasks"]]
+    assert points("nexus") == ["План"]
+    with patch.object(shell, "_tonight", lambda tz: datetime.fromisoformat(_day()).date()):
+        assert points("arcana") == ["Свечи"]
+
+
+@pytest.mark.asyncio
+async def test_a_reminder_goes_and_the_hour_stays(owner, client):
+    from miniapp.backend.routes import writes
+    task = await _task(owner, "Созвон", f"{_day(1)}T18:00:00+03:00")
+    with patch.object(writes, "get_user_id", AsyncMock(return_value=owner)), patch.object(writes, "today_user_tz", shell.today_user_tz):
+        assert client.post(f"/api/tasks/{task}/edit", json={"reminder_date": _day(1), "time": "17:00"}).status_code == 200
+        assert (await PgTasksRepo().retrieve_page(task)).reminder
+        assert client.post(f"/api/tasks/{task}/edit", json={"no_reminder": True}).status_code == 200
+    saved = await PgTasksRepo().retrieve_page(task)
+    assert not saved.reminder and saved.deadline

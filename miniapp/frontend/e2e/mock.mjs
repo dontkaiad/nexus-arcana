@@ -167,22 +167,47 @@ export async function mockApi(page, data = makeData(), rules = {}, { twins = fal
     }
     if (path === '/api/tasks' && method === 'POST') {
       const [date, time = ''] = String(body.date).split('T')
-      const task = { id: String(++id), source: 'task', time: time.slice(0, 5), title: body.title, section: 'Дела', done: false, subtasks: [], cat: '', prio: '🟡', date, repeat: '' }
+      const task = { id: String(++id), source: 'task', time: time.slice(0, 5), title: body.title, section: 'Дела', done: false, subtasks: [], cat: '', prio: '🟡', date, repeat: '', dur: body.duration_min || 0 }
       if (date === data.nexus.date) data.nexus.plan = [...data.nexus.plan, task].sort((a, b) => (a.time || '99').localeCompare(b.time || '99'))
       return json({ ok: true, id: task.id })
+    }
+    const point = path.match(/^\/api\/(tasks|arcana\/works)\/([^/]+)\/subtasks$/)
+    if (point) {
+      const row = { id: `p${++id}`, title: body.title, done: false }
+      for (const x of [...data.nexus.plan, ...data.arcana.plan]) if (x.id === point[2]) x.subtasks = [...(x.subtasks || []), row]
+      return json({ ok: true, ...row })
+    }
+    const gone = path.match(/^\/api\/(tasks|arcana\/works)\/([^/]+)\/cancel$/)
+    if (gone) {
+      const answer = keep({ ok: true })
+      for (const d of [data.nexus, data.arcana]) d.plan = d.plan.filter((x) => x.id !== gone[2])
+      return json(answer)
+    }
+    if (path === '/api/arcana/works' && method === 'POST') {
+      data.arcana.plan = [...data.arcana.plan, { id: String(++id), source: 'work', time: body.deadline_time || '', title: body.title, section: 'Работа', done: false, subtasks: [], cat: '', prio: '', date: body.date, repeat: '', dur: body.duration_min || 0 }]
+      return json({ ok: true, id: String(id) })
+    }
+    const long = path.match(/^\/api\/arcana\/works\/([^/]+)\/duration$/)
+    if (long) {
+      for (const x of data.arcana.plan) if (x.id === long[1]) x.dur = body.duration_min
+      return json({ ok: true })
     }
     if (path === '/api/arcana/sessions') return json({ sessions: [['Три карты на работу', 'Марина'], ['Расклад на месяц', 'Личный'], ['Да или нет', 'Олег']].map(([title, client], i) => ({ slug: `s${i}`, id: String(i), ru_title: title, client, first_date: '2026-12-21', status: 'wait' })) })
     m = path.match(/^\/api\/(tasks|arcana\/works)\/([^/]+)\/edit$/)
     if (m && method === 'POST') {
       const answer = keep({ ok: true })
-      const taken = body.date === data.nexus.date && (data.nexus.undated || []).find((x) => x.id === m[2])
+      const own = data[m[1] === 'tasks' ? 'nexus' : 'arcana']
+      const lists = [own.undated, own.loose].map((l) => l || [])
+      const taken = body.date && (own !== data.nexus || body.date === own.date) && lists.flat().find((x) => x.id === m[2])
       if (taken) {
-        data.nexus.undated = data.nexus.undated.filter((x) => x.id !== m[2])
-        data.nexus.plan = [...data.nexus.plan, { ...taken, date: body.date, time: '', done: false, subtasks: [] }]
+        for (const k of ['undated', 'loose']) if (own[k]) own[k] = own[k].filter((x) => x.id !== m[2])
+        own.plan = [...own.plan, { ...taken, date: body.date, time: '', done: false, subtasks: [] }]
       }
       for (const x of [...data.nexus.plan, ...data.arcana.plan]) {
         if (x.id !== m[2]) continue
         if (body.deadline_time) x.time = body.deadline_time
+        if (body.title) x.title = body.title
+        if (body.explicit_duration) x.dur = body.duration_min || 0
         if (body.prio) x.prio = body.prio
         if (body.cat) x.cat = body.cat
       }

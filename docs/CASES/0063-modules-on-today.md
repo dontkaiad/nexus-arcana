@@ -2,6 +2,8 @@
 
 - **Status:** Accepted; the contract is a draft until the first module (the Atelier) is connected
 - **Date:** 2026-12-22
+- **Changed 2026-12-28:** the care steps are drawn in the «Ателье» section only, not on the day (the owner: it draws the eye away
+  from the plan). The contract, the tick through Nexus and the queue stay as written
 - **Relates to:** ADR-0057 (clients leave the monorepo), ADR-0059 (one home per domain), ADR-0025 (offline write queue),
   ADR-0043 (reminder engine), epic #377 (harness), epic #415
 - **Code:** first module, the care steps: `miniapp/backend/routes/today_modules.py`, `miniapp/frontend/src/shell/ModuleSteps.jsx`, `core/atelier/care_day.py`; the offline queue holds a tick on 424

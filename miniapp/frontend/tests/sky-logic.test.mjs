@@ -19,13 +19,13 @@ test('time of day: deep night from 22:00 to 5:00', () => {
 
 test("time of day: the owner's zone, not the phone's, moves the hour and the date", () => {
   const now = new Date('2026-12-24T22:30:00Z')
-  assert.deepEqual(ownerNow(3, now), { hour: 1, date: '2026-12-25' })
-  assert.deepEqual(ownerNow(-5, now), { hour: 17, date: '2026-12-24' })
+  assert.deepEqual(ownerNow(3, now), { hour: 1, minute: 30, date: '2026-12-25' })
+  assert.deepEqual(ownerNow(-5, now), { hour: 17, minute: 30, date: '2026-12-24' })
 })
 
 test("time of day: without the offset the phone's clock is used", () => {
   const now = new Date(2026, 11, 24, 8, 15)
-  assert.deepEqual(ownerNow(null, now), { hour: 8, date: '2026-12-24' })
+  assert.deepEqual(ownerNow(null, now), { hour: 8, minute: 15, date: '2026-12-24' })
 })
 
 test('weather: every kind of /api/weather has its own sky', () => {

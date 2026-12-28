@@ -57,7 +57,7 @@ body:has(.sky-window) .twins { visibility: hidden; }
   .with-twins .day .desk { grid-template-columns: minmax(0, 1fr) 206px; }
   .with-twins .day .desk .topline, .with-twins .day .desk .mid { grid-column: 1; }
   .with-twins .day .app-shell .rail.glass { grid-column: 2; }
-  .with-twins .day .desk .mid.two { grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr); }
+  .with-twins .day .desk .mid.two { grid-template-columns: minmax(0, 1fr) minmax(0, 1.7fr); }
   .with-twins .day .desk .mid.two > .col:first-child { order: 2; }
 }
 @media (min-width: 1100px) and (max-width: 1239px) {

@@ -26,6 +26,7 @@ from core import cats_gate
 from core.repos import pg_people_repo
 from core.repos.pg_memory_repo import PgMemoryRepo
 from core.repos.pg_nexus_lists_repo import PgArcanaInventoryRepo, PgNexusListsRepo
+from core.date_extract import to_local_wall
 from core.user_manager import get_user_id
 from miniapp.backend._helpers import cat_from_notion, extract_time, prio_from_notion, select_of, title_plain, to_local_date, today_user_tz
 from miniapp.backend._moon import moon_phase, next_phases
@@ -116,13 +117,16 @@ def _task_item(task, today: date, tz: int, subtasks: List[dict], done: bool) -> 
         "cat": task.category or "", "prio": prio_from_notion(task.priority), "date": deadline.isoformat() if deadline else "",
         "repeat": task.repeat if task.repeat not in ("Нет", "", None) else "",
         "remind": bool(task.reminder),
+        "dur": task.duration_min or 0,       # minutes; 0: not said
+        "ring": to_local_wall(task.reminder, tz)[:16] if task.reminder else "",
+        "note": task.note or "", "sitter": bool(getattr(task, "for_sitter", False)),
     }
 
 
-def _to_take(items: List[dict]) -> List[dict]:
-    """Up to three things without a date, offered when the day is empty: the urgent first."""
-    order = {"urgent": 0, "important": 1}
-    return sorted(items, key=lambda x: (order.get(x["prio"], 2), x["title"]))[:3]
+def _by_weight(items: List[dict]) -> List[dict]:
+    """Things without a date: the urgent first."""
+    order = {"urgent": 0, "Срочно": 0, "important": 1, "Важно": 1}
+    return sorted(items, key=lambda x: (order.get(x["prio"], 2), x["title"]))
 
 
 async def _nexus_plan(user_id: str, today: date, tz: int) -> Dict[str, Any]:
@@ -167,7 +171,8 @@ async def _nexus_plan(user_id: str, today: date, tz: int) -> Dict[str, Any]:
             undated.append(_task_item(t, today, tz, subtasks, False))
     plan.sort(key=lambda x: (x["time"] or "99:99", x["title"]))
     overdue.sort(key=lambda x: -x["days"])
-    return {"plan": plan, "overdue": overdue, "undated": _to_take(undated) if user_id else []}
+    loose = _by_weight(undated) if user_id else []
+    return {"plan": plan, "overdue": overdue, "undated": loose[:3], "loose": loose}
 
 
 async def _guesses(user_id: str) -> List[dict]:
@@ -198,42 +203,73 @@ def _overdue_cards(overdue: List[dict], tomorrow: date) -> List[dict]:
 
 # ── Arcana ───────────────────────────────────────────────────────────────────
 
-async def _arcana_plan(user_id: str, today: date, tz: int) -> Dict[str, Any]:
+_NIGHT_ENDS = 6      # her day is a night: it runs past midnight, till six in the morning
+
+
+def _tonight(tz: int, now: Optional[datetime] = None) -> date:
+    """The night that is on (or is coming): at two in the morning it is still the one of yesterday."""
+    return ((now or datetime.now(timezone.utc)) + timedelta(hours=tz - _NIGHT_ENDS)).date()
+
+
+def _night_of(moment: Optional[datetime], tz: int) -> Optional[date]:
+    """The night a moment belongs to. Midnight sharp means «no time»: such a thing belongs to its calendar day."""
+    if not moment:
+        return None
+    local = moment.astimezone(timezone(timedelta(hours=tz)))
+    timeless = (local.hour, local.minute) == (0, 0)
+    return local.date() if timeless else (local - timedelta(hours=_NIGHT_ENDS)).date()
+
+
+async def _arcana_plan(user_id: str, today: date, tz: int, night: Optional[date] = None) -> Dict[str, Any]:
+    night = night or today
     works = await _safe(_works.list_all(user_id), [])
     plan: List[dict] = []
     overdue: List[dict] = []
     undated: List[dict] = []
-    for w in works:
+
+    def here(moment: Optional[datetime]) -> bool:
+        """Tonight; after midnight also what is written for the new date without an hour."""
+        if not moment:
+            return False
+        local = moment.astimezone(timezone(timedelta(hours=tz)))
+        return _night_of(moment, tz) == night or ((local.hour, local.minute) == (0, 0) and local.date() == today)
+
+    def item(w, time: str, closed: bool, fixed: bool) -> dict:
         deadline = to_local_date(w.deadline_dt.isoformat(), tz) if w.deadline_dt else None
-        reminder = to_local_date(w.reminder_dt.isoformat(), tz) if w.reminder_dt else None
+        return {"id": w.id, "source": "work", "title": w.title, "time": time, "section": w.category or "Работа",
+                "done": closed, "subtasks": [], "prio": w.priority, "cat": w.category or "", "date": deadline.isoformat() if deadline else "",
+                "repeat": w.repeat if w.repeat != "Нет" else "", "remind": bool(w.reminder_dt), "dur": w.duration_min or 0,
+                "fixed": fixed}      # it only rings tonight, its day is another one: a drag would move that day
+
+    for w in works:
+        due, rings = here(w.deadline_dt), here(w.reminder_dt)
         closed = w.status in _CLOSED_WORK
         if closed:
-            finished = to_local_date(w.updated_at.isoformat(), tz) if w.updated_at else None
-            if not (w.status == "done" and finished == today and today in (deadline, reminder)):
+            if not (w.status == "done" and _night_of(w.updated_at, tz) == night and (due or rings)):
                 continue
-        elif deadline and deadline < today:
+        elif w.deadline_dt and _night_of(w.deadline_dt, tz) < night:
             overdue.append(w)
             continue
-        elif today not in (deadline, reminder):
-            if not (deadline or reminder):
-                undated.append({"id": w.id, "source": "work", "title": w.title, "section": w.category or "Работа", "prio": w.priority})
+        elif not (due or rings):
+            if not (w.deadline_dt or w.reminder_dt):
+                undated.append(item(w, "", False, False))
             continue
-        time = extract_time(w.reminder_dt.isoformat(), tz) if reminder == today else None
-        if not time and deadline == today:
+        time = extract_time(w.reminder_dt.isoformat(), tz) if rings else None
+        if not time and due:
             time = extract_time(w.deadline_dt.isoformat(), tz)
             if time == "00:00":
                 time = ""
-        plan.append({"id": w.id, "source": "work", "title": w.title, "time": time or "", "section": w.category or "Работа",
-                     "done": closed, "subtasks": [], "prio": w.priority, "cat": w.category or "", "date": today.isoformat(),
-                     "repeat": w.repeat if w.repeat != "Нет" else ""})
+        plan.append(item(w, time or "", closed, bool(w.deadline_dt) and not due))
     if plan:
         items = await _safe(_inventory.get_items_for_works([p["id"] for p in plan], user_id), [])
         for it in items:
             for p in plan:
                 if p["id"] == it.works_id:
                     p["subtasks"].append({"id": it.id, "title": it.name, "done": it.status == "done"})
-    plan.sort(key=lambda x: (x["time"] or "99:99", x["title"]))
-    return {"plan": plan, "overdue": overdue, "undated": _to_take(undated) if user_id else []}
+    small_hours = f"{_NIGHT_ENDS:02d}:00"
+    plan.sort(key=lambda x: (not x["time"], bool(x["time"]) and x["time"] < small_hours, x["time"], x["title"]))
+    loose = _by_weight(undated) if user_id else []
+    return {"plan": plan, "overdue": overdue, "undated": loose[:3], "loose": loose}
 
 
 async def _unverified_spreads(user_id: str, today: date, tz: int) -> List[dict]:
@@ -267,7 +303,7 @@ async def _unverified_spreads(user_id: str, today: date, tz: int) -> List[dict]:
 def _work_cards(overdue: list, today: date, tz: int) -> List[dict]:
     out = []
     for w in sorted(overdue, key=lambda x: x.deadline_dt):
-        days = (today - to_local_date(w.deadline_dt.isoformat(), tz)).days
+        days = max(1, (today - _night_of(w.deadline_dt, tz)).days)
         out.append({
             "key": f"work:{w.id}", "question": w.title, "section": f"Работы, просрочено на {days} дн.", "open": {"section": "anote"},
             "yes": {"label": "Сделано", "path": f"/api/arcana/works/{w.id}/done", "body": {}},
@@ -285,8 +321,10 @@ async def get_day(mode: str = Query("nexus", pattern="^(nexus|arcana)$"), tg_id:
     user_id = await _owner(tg_id)
     out: Dict[str, Any] = {"date": today.isoformat(), "tz_offset": tz}
     if mode == "arcana":
-        day, spreads = await asyncio.gather(_arcana_plan(user_id, today, tz), _unverified_spreads(user_id, today, tz))
-        out.update(label=_moon_line(today, tz), plan=day["plan"], undated=day["undated"], waiting=_work_cards(day["overdue"], today, tz) + spreads,
+        night = _tonight(tz)
+        day, spreads = await asyncio.gather(_arcana_plan(user_id, today, tz, night), _unverified_spreads(user_id, today, tz))
+        out.update(label=_moon_line(today, tz), night=night.isoformat(), plan=day["plan"], undated=day["undated"], loose=day["loose"],
+                   waiting=_work_cards(day["overdue"], today, tz) + spreads,
                    moon={**moon_phase(tz=tz), "next": next_phases(tz=tz)})
         return out
     from core.day_streak import get_streak
@@ -294,7 +332,7 @@ async def get_day(mode: str = Query("nexus", pattern="^(nexus|arcana)$"), tg_id:
     day, guesses = await asyncio.gather(_nexus_plan(user_id, today, tz), _guesses(user_id))
     streak = get_streak(tg_id)
     out.update(
-        label=_day_label(today), plan=day["plan"], undated=day["undated"], waiting=_overdue_cards(day["overdue"], today + timedelta(days=1)) + guesses,
+        label=_day_label(today), plan=day["plan"], undated=day["undated"], loose=day["loose"], waiting=_overdue_cards(day["overdue"], today + timedelta(days=1)) + guesses,
         streak={"current": streak.get("streak", 0), "today": streak.get("last_activity_date") == today.isoformat()},
     )
     return out

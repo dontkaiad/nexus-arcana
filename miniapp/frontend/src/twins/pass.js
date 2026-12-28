@@ -10,20 +10,21 @@ export const THROWN = .1       // the sun leaves the palm
 export const SUNK = .27
 export const SLEEPY = .27       // whoever let go yawns: the other one's turn
 export const BYE = .5           // and waves goodbye
-export const GONE = .86         // and leaves
-export const RISEN = .54
-export const CAUGHT = .74       // the moon is in the hands
+export const GONE = .9          // and leaves
+export const RISEN = .66
+export const CAUGHT = .88       // the moon is in the hands; little is left after it, a catch is one quick move
+const TAKEN = 1 - CAUGHT       // the sun in his, on the way back
 
 // what each of them does at p; `toNight` is the way it goes
 export function poses(p, toNight) {
   if (toNight) {
     return {
       nexus: { pose: p < .012 ? null : p < .07 ? 'wind' : p < SLEEPY ? 'throw' : p < BYE ? 'yawn' : 'wave', face: p < BYE ? null : 'bliss', hold: p < DRAWN, here: p < GONE },
-      arcana: { pose: p < CAUGHT ? 'catch' : 'grab', hold: p >= CAUGHT, here: p > .32 },
+      arcana: { pose: p < CAUGHT ? 'catch' : 'grab', hold: p >= CAUGHT, here: p > .44 },
     }
   }
   return {
-    nexus: { pose: p > .26 ? 'catch' : p > .1 ? 'reach' : 'grab', hold: p <= .26, here: p < .68 },
+    nexus: { pose: p > TAKEN + .02 ? 'catch' : p > TAKEN - .03 ? 'reach' : 'grab', hold: p <= TAKEN, here: p < .56 },
     arcana: { pose: p > .985 ? null : p > .95 ? 'grab' : p > 1 - SLEEPY ? 'release' : p > 1 - BYE ? 'yawn' : 'wave', hold: p > .93, here: p > 1 - GONE },
   }
 }
@@ -34,7 +35,7 @@ export function flight(p, toNight, hands, sea) {
   const sunHand = hands.nexus
   const moonHand = hands.arcana
   const swing = toNight && hands.back && p < THROWN
-  const [a, b] = toNight ? [THROWN, SUNK] : [.26, .45]
+  const [a, b] = toNight ? [THROWN, SUNK] : [TAKEN, .34]
   const sun = swing ? (p <= DRAWN ? hands.back : arc(hands.back, sunHand, sea[3] * .8, part(p, DRAWN, THROWN)))
     : p <= a ? sunHand : p < b ? arc(sunHand, sea, sea[3], part(p, a, b) ** (toNight ? 1.15 : 1)) : under(sea)
   const [c, d] = toNight ? [RISEN, CAUGHT] : [.74, .93]

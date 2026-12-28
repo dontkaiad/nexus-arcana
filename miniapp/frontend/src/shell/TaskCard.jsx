@@ -1,16 +1,18 @@
-// A thing of the day, edited by tiles: day, time, section, priority. A press is saved at once; the rest lives under «Ещё».
+// A thing of the day, edited by tiles: a press is saved at once. What is needed rarely (the name, an exact day and hour,
+// the reminder, the other sections, deleting) lives under «Ещё».
 import { useUndone } from '../data/undo.js'
-import { useState, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useApi } from '../hooks/useApi'
 import { adaptLists } from '../adapters'
 import { act } from '../data/act.js'
-import { TaskSheet } from '../nexus/TaskSheet.jsx'
-import { WorkSheet } from '../arcana/WorkSheet.jsx'
+import { load } from '../data/store.js'
 import { Subtasks } from './Plan.jsx'
 import { normPrio } from '../helpers.js'
 import { catName, dayChoices, timeChoices } from './logic.js'
 
 const PRIOS = [['🔴', 'Срочно'], ['🟡', 'Важно'], ['⚪', 'Потом']]
+const LENGTHS = [[15, '15 м'], [30, '30 м'], [60, '1 ч'], [90, '1,5 ч'], [120, '2 ч'], [180, '3 ч']]
+const RINGS = [[0, 'Вовремя'], [15, 'За 15 минут'], [60, 'За час'], [null, 'Не напоминать']]
 
 // `onClear` — a press on the chosen tile takes the choice back
 function Row({ label, options, value, onPick, onClear }) {
@@ -19,9 +21,55 @@ function Row({ label, options, value, onPick, onClear }) {
       <small>{label}</small>
       <div>
         {options.map(([v, text]) => (
-          <button key={v} type="button" className="chip" aria-pressed={v === value} onClick={() => (v !== value ? onPick(v) : onClear?.())}>{text}</button>
+          <button key={String(v)} type="button" className="chip" aria-pressed={v === value} onClick={() => (v !== value ? onPick(v) : onClear?.())}>{text}</button>
         ))}
       </div>
+    </div>
+  )
+}
+
+// a line that is saved when it is left or by Enter
+function Name({ value, onSave }) {
+  const [text, setText] = useState(value)
+  useEffect(() => setText(value), [value])
+  const leave = () => { const t = text.trim(); if (!t) setText(value); else if (t !== value) onSave(t) }
+  return (
+    <label className="pick"><small>Название</small>
+      <input value={text} maxLength={300} onChange={(e) => setText(e.target.value)} onBlur={leave} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur() }} />
+    </label>
+  )
+}
+
+function Exact({ date, time, onSave }) {
+  return (
+    <div className="pick" role="group" aria-label="Точно"><small>Точный день и час</small>
+      <div>
+        <input type="date" aria-label="День" value={date || ''} onChange={(e) => e.target.value && onSave({ date: e.target.value })} />
+        <input type="time" aria-label="Час" value={time || ''} disabled={!date} onChange={(e) => e.target.value && onSave({ time: e.target.value })} />
+      </div>
+    </div>
+  )
+}
+
+// the points of a thing: ticked off here, written here one after another
+function Points({ items, onToggle, onAdd }) {
+  const [text, setText] = useState('')
+  const [busy, setBusy] = useState(false)
+  const add = async (e) => {
+    e.preventDefault()
+    const title = text.trim()
+    if (!title || busy) return
+    setBusy(true)
+    if (await onAdd(title)) setText('')
+    setBusy(false)
+  }
+  return (
+    <div className="pick points" role="group" aria-label="Подзадачи">
+      <small>Подзадачи{items.length > 0 && `, ${items.filter((x) => x.done).length} из ${items.length}`}</small>
+      {items.length > 0 && <Subtasks items={items} onToggle={onToggle} />}
+      <form onSubmit={add}>
+        <input value={text} maxLength={300} enterKeyHint="done" placeholder="Добавить подзадачу" aria-label="Добавить подзадачу" onChange={(e) => setText(e.target.value)} />
+      </form>
     </div>
   )
 }
@@ -31,25 +79,42 @@ function start(type, payload, item) {
   const x = { ...payload, ...item }
   if (type === 'work' && x.payload) {
     const w = x.payload
-    return { id: w.id, title: w.title, date: String(w.deadline || '').slice(0, 10), time: String(w.deadline || '').slice(11, 16), cat: w.category || '', prio: normPrio(w.priority), subtasks: (w.subtasks || []).map((s) => ({ id: s.id, title: s.name, done: s.done })), repeat: '', sheet: w }
+    return { id: w.id, title: w.title, date: String(w.deadline || '').slice(0, 10), time: String(w.deadline || '').slice(11, 16), cat: w.category || '', prio: normPrio(w.priority), subtasks: (w.subtasks || []).map((s) => ({ id: s.id, title: s.name, done: s.done })), repeat: w.repeat && w.repeat !== 'Нет' ? w.repeat : '',
+      dur: w.duration_min || 0, status: w.status === 'done' ? 'done' : w.status === 'archived' ? 'cancelled' : 'open', who: w.client?.name || '' }
   }
+  // a list says its dates in words and keeps the plain ones beside
+  const listed = 'deadlineDateRaw' in x
   return {
-    id: x.id, title: x.title, date: x.date || '', time: x.time || '', cat: x.cat || '', prio: normPrio(x.prio), repeat: x.repeat || x.rpt || '', remind: !!x.remind,
-    status: x.status || (x.done ? 'done' : 'not_started'), subtasks: x.subtasks || null,
-    sheet: { id: x.id, title: x.title, category: x.cat, priority: x.prio, deadline: x.date, subtasks: [] },
+    id: x.id, title: x.title, date: (listed ? x.deadlineDateRaw : x.date) || '', time: (listed ? x.deadlineTime : x.time) || '', cat: x.cat || '', prio: normPrio(x.prio),
+    repeat: x.repeat || x.rpt || '', remind: !!(x.remind || x.reminderTimeRaw), status: x.status || (x.done ? 'done' : 'not_started'), subtasks: x.subtasks || null,
+    dur: x.dur || x.duration_min || 0, note: x.note || '', sitter: !!(x.sitter || x.forSitter),
+    ring: x.ring || (x.reminderDateRaw && x.reminderTimeRaw ? `${x.reminderDateRaw}T${x.reminderTimeRaw}` : ''),
   }
 }
 
-export function TaskCard({ s, type, payload, item, today, planTimes, dayPath, onClose, onClosed }) {
+// how long before its hour a thing rings; undefined: at some moment of its own
+const before = (task) => {
+  if (!task.ring) return null
+  const gap = (new Date(`${task.date}T${task.time}`) - new Date(task.ring)) / 60000
+  return RINGS.some(([m]) => m === gap) ? gap : undefined
+}
+const earlier = (date, time, min) => {
+  const at = new Date(new Date(`${date}T${time}:00Z`).getTime() - min * 60000).toISOString()
+  return [at.slice(0, 10), at.slice(11, 16)]
+}
+
+export function TaskCard({ type, payload, item, today, planTimes, dayPath, onClose, onClosed }) {
   const base = start(type, payload, item)
   const [changed, setChanged] = useState({})
   const [more, setMore] = useState(false)
   const [ticked, setTicked] = useState([])
+  const [added, setAdded] = useState([])
+  const [removing, setRemoving] = useState(false)
   // what the card showed before each action made in it: «Отменить» goes one step back, not to how it was opened.
   // An action made elsewhere leaves the card's starting point unknown, so the card closes.
-  const before = useRef({})
+  const steps = useRef({})
   useUndone((token) => {
-    const step = before.current[token]
+    const step = steps.current[token]
     if (!step) return onClose()
     if (step.changed) setChanged(step.changed)
     if (step.ticked) setTicked((t) => t.filter((id) => id !== step.ticked))
@@ -61,16 +126,21 @@ export function TaskCard({ s, type, payload, item, today, planTimes, dayPath, on
   const { data: cats } = useApi(`/api/categories?type=${isWork ? 'work' : 'task'}`)
   // a task opened from a list brings no subtasks: its checklist carries its name
   const { data: checklist } = useApi(!isWork && !base.subtasks && base.title ? `/api/lists?type=check&group=${encodeURIComponent(base.title)}` : null)
-  const subtasks = (base.subtasks || (checklist ? adaptLists(checklist).map((c) => ({ id: c.id, title: c.name, done: c.done })) : []))
-    .map((x) => (ticked.includes(x.id) ? { ...x, done: true } : x))
+  const own = (base.subtasks || (checklist ? adaptLists(checklist).map((c) => ({ id: c.id, title: c.name, done: c.done })) : []))
+  const subtasks = [...own, ...added.filter((x) => !own.some((y) => String(y.id) === String(x.id)))].map((x) => (ticked.includes(x.id) ? { ...x, done: true } : x))
+  const root = isWork ? '/api/arcana/works' : '/api/tasks'
 
   const save = async (fields) => {
     const next = { ...task, ...fields }
-    const earlier = changed
+    const was = changed
     setChanged((c) => ({ ...c, ...fields }))
     const body = {}
     if ('cat' in fields) body.cat = fields.cat
     if ('prio' in fields) body.prio = fields.prio
+    if ('title' in fields) body.title = fields.title
+    if ('dur' in fields) Object.assign(body, { duration_min: fields.dur || null }, isWork ? {} : { explicit_duration: true })
+    if (fields.ring === '') body.no_reminder = true
+    else if (fields.ring) [body.reminder_date, body.time] = fields.ring.split('T')
     if (fields.date === '') {
       body.no_date = true
     } else if (fields.time === '') {
@@ -81,52 +151,93 @@ export function TaskCard({ s, type, payload, item, today, planTimes, dayPath, on
       // a task with a reminder is reminded at its new moment, if that moment is still ahead
       if (!isWork && next.remind && next.time && new Date(`${body.date}T${next.time}`) > new Date()) {
         Object.assign(body, { time: next.time, reminder_date: body.date })
+        setChanged((c) => ({ ...c, ring: `${body.date}T${next.time}` }))
       }
     }
     const row = { ...('cat' in fields ? { cat: fields.cat, section: catName(fields.cat) } : {}), ...fields }
-    const saved = await act(`${isWork ? '/api/arcana/works' : '/api/tasks'}/${task.id}/edit`, body, [[dayPath, (d) => ({
+    const saved = await act(`${root}/${task.id}/${isWork && 'dur' in fields ? 'duration' : 'edit'}`, body, [[dayPath, (d) => ({
       ...d,
       plan: d.plan.map((x) => (x.id === task.id ? { ...x, ...row, date: x.date } : x))
         .filter((x) => x.id !== task.id || !('date' in fields) || fields.date === today)
         .sort((a, b) => (a.time || '99').localeCompare(b.time || '99')),
     })]])
-    if (saved?.undo) before.current[saved.undo] = { changed: earlier }
+    if (saved?.undo) steps.current[saved.undo] = { changed: was }
     if (!saved) setChanged((c) => Object.fromEntries(Object.entries(c).filter(([k]) => !(k in fields))))
   }
 
-  const sheet = isWork
-    ? <WorkSheet s={s} work={{ ...base.sheet, subtasks: [] }} onClose={onClose} />
-    : <TaskSheet s={s} hideChecklist onClose={onClose} onClosed={onClosed} task={{ ...task, rpt: task.repeat }} />
-  if (closed) return sheet
+  const toggle = async (sub) => {
+    setTicked((t) => [...t, sub.id])
+    const saved = await act(`/api/lists/${sub.id}/done`)
+    if (saved?.undo) steps.current[saved.undo] = { ticked: sub.id }
+    if (!saved) setTicked((t) => t.filter((id) => id !== sub.id))
+    else load(dayPath)
+  }
+  const add = async (title) => {
+    const saved = await act(`${root}/${task.id}/subtasks`, { title })
+    if (!saved) return false
+    setAdded((a) => [...a, { id: saved.id ?? `new-${a.length}`, title, done: false }])
+    load(dayPath)
+    return true
+  }
+  const remove = async () => {
+    if (!removing) { setRemoving(true); return }
+    if (!await act(`${root}/${task.id}/cancel`, undefined, [[dayPath, (d) => ({ ...d, plan: d.plan.filter((x) => x.id !== task.id), loose: d.loose?.filter((x) => x.id !== task.id) })]])) return
+    onClosed?.(task.id)
+    onClose()
+    load(dayPath)
+  }
+
+  if (closed) {
+    return (
+      <div className="task-card">
+        <p>{task.status === 'done' ? 'Сделано' : 'Удалено'}{catName(task.cat) && `, ${catName(task.cat)}`}</p>
+        {task.note && <p><small>{task.note}</small></p>}
+        {subtasks.length > 0 && <div className="pick"><small>Подзадачи</small><Subtasks items={subtasks.map((x) => ({ ...x, done: true }))} onToggle={() => {}} /></div>}
+        {!isWork && <button type="button" className="chip more" onClick={async () => { if (await act(`${root}/${task.id}/reopen`)) { onClose(); load(dayPath) } }}>Вернуть в дела</button>}
+      </div>
+    )
+  }
 
   const offered = cats?.categories || []
   // the chosen one and up to four of the most used stand in the row, the rest under «Ещё»
   const front = [...new Set([task.cat, ...(cats?.frequent || offered).slice(0, 4)].filter(Boolean))]
   const categories = front.map((c) => [c, catName(c)])
   const others = offered.filter((c) => !front.includes(c)).map((c) => [c, catName(c)])
+  const rings = task.date && task.time && !task.repeat ? before(task) : false
   return (
     <div className="task-card">
+      {(task.who || task.note) && <p><small>{[task.who, task.note].filter(Boolean).join('. ')}</small></p>}
+      <Points items={subtasks} onToggle={toggle} onAdd={add} />
       <Row label="День" options={task.repeat ? dayChoices(today) : [...dayChoices(today), ['', 'Без даты']]} value={task.date}
         onPick={(date) => save(date ? { date } : { date: '', time: '' })} />
       {task.repeat
-        ? <p><small>Повторяется, время меняется в «Ещё»</small></p>
+        ? <p><small>Повторяется, час меняется в «Ещё»</small></p>
         : <Row label="Время" options={timeChoices(planTimes, task.time).map((t) => [t, t])} value={task.time} onPick={(time) => save({ time })} onClear={() => task.date && save({ time: '' })} />}
+      <Row label="Сколько займёт" options={LENGTHS.some(([m]) => m === task.dur) || !task.dur ? LENGTHS : [[task.dur, `${task.dur} м`], ...LENGTHS]} value={task.dur}
+        onPick={(dur) => save({ dur })} onClear={() => save({ dur: 0 })} />
       {categories.length > 0 && <Row label="Раздел" options={categories} value={task.cat} onPick={(cat) => save({ cat })} />}
       <Row label="Приоритет" options={PRIOS} value={task.prio} onPick={(prio) => save({ prio })} />
-      {subtasks.length > 0 && (
-        <div className="pick">
-          <small>Подзадачи</small>
-          <Subtasks items={subtasks} onToggle={async (sub) => {
-            setTicked((t) => [...t, sub.id])
-            const saved = await act(`/api/lists/${sub.id}/done`)
-            if (saved?.undo) before.current[saved.undo] = { ticked: sub.id }
-            if (!saved) setTicked((t) => t.filter((id) => id !== sub.id))
-          }} />
-        </div>
-      )}
       <button type="button" className="chip more" aria-expanded={more} onClick={() => setMore(!more)}>Ещё</button>
-      {more && others.length > 0 && <Row label="Другие разделы" options={others} value={task.cat} onPick={(cat) => save({ cat })} />}
-      {more && sheet}
+      {more && (
+        <>
+          {others.length > 0 && <Row label="Другие разделы" options={others} value={task.cat} onPick={(cat) => save({ cat })} />}
+          {!isWork && <Name value={task.title} onSave={(title) => save({ title })} />}
+          <Exact date={task.date} time={task.time} onSave={save} />
+          {!isWork && rings !== false && (
+            <Row label="Напоминание" options={RINGS} value={rings} onPick={(m) => save({ ring: m === null ? '' : earlier(task.date, task.time, m).join('T') })} />
+          )}
+          <div className="pick"><div>
+            {!isWork && catName(task.cat) === 'Коты' && (
+              <button type="button" className="chip" aria-pressed={task.sitter} onClick={async () => {
+                const sitter = !task.sitter
+                setChanged((c) => ({ ...c, sitter }))
+                if (!await act(`${root}/${task.id}/sitter`, { for_sitter: sitter })) setChanged((c) => ({ ...c, sitter: !sitter }))
+              }}>Показывать ситтеру</button>
+            )}
+            <button type="button" className="chip" onClick={remove} onBlur={() => setRemoving(false)}>{removing ? 'Точно удалить?' : 'Удалить'}</button>
+          </div></div>
+        </>
+      )}
     </div>
   )
 }
