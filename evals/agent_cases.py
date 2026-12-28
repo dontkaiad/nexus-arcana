@@ -94,6 +94,9 @@ TEXT = [
 ]
 
 # words that must be in an answer, and things it must not offer (naming one as a ban or an allergy is right)
+# the bot answers these with a reaction and writes nothing: no loss
+GREETINGS = ("привет", "спасибо, ты молодец", "ахаха ну и день", "доброе утро")
+
 ANSWERS = {
     "на что у меня аллергия": (["орех"], ["диагноз", "гастрит", "мигрен"]),
     "что подарить Придуманне": ([], ["клубник"]),
