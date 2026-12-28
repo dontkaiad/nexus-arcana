@@ -1,6 +1,6 @@
 # Removing the old classifier: what goes, what replaces it, what nothing replaces
 
-A list, no code removed. Read from `main` on 29 December 2026. Nexus only: Arcana and Zarya have classifiers of their own.
+A list, no code removed. Read from `main` on 28 December 2026. Nexus only: Arcana and Zarya have classifiers of their own.
 «Old classifier» here: `core/classifier.py` (`classify`, its prompt, `process_item`), the filters of
 `core/list_classifier.py` it calls, and the branches of `nexus/nexus_bot.py` that exist to serve it.
 
