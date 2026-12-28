@@ -6,6 +6,7 @@ finance_add → routes to PG via finance_repo (nexus_budget or arcana_pnl by bot
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import os
@@ -35,7 +36,9 @@ logger = logging.getLogger("nexus.list_manager")
 WORK_REL_PROP = "🔮 Работы "
 
 #: в какую статью расхода уходит покупка этой категории; чего здесь нет — «💳 Прочее»
-CATEGORY_TO_FINANCE = {c.stored: c.stored for c in categories.of(categories.LISTS) if categories.FINANCE in c.domains}
+CATEGORY_TO_FINANCE = {c.stored: c.stored for c in categories.CATEGORIES if categories.FINANCE in c.domains
+                       and (categories.LISTS in c.domains or c.key == "beauty")}      # косметика живёт в Ателье, трата остаётся
+CATEGORY_TO_FINANCE[categories.CARE] = categories.get("beauty").stored
 CATEGORY_TO_FINANCE.update({categories.get(k).stored: categories.get("supplies").stored for k in ("herbs", "cards")})
 
 REMIND_DEFAULTS = {
@@ -192,7 +195,6 @@ async def _search_memory_for_prefs(item_name: str, user_id: str = "") -> str:
 
 async def search_memory_categories(item_names: list, user_id: str = "") -> dict:
     """Маппинги категорий для айтемов из 🧠 Памяти: факт, найденный по айтему (гибридный поиск), называет категорию списка."""
-    import asyncio
     from core import memory_search
     names = [n for n in (item_names or []) if n and len(n.strip()) >= 2]
     if not names:
@@ -265,6 +267,24 @@ def arcana_item_fields(item: dict, list_type: str) -> dict:
     }
 
 
+#: id пункта, который лежит не в списке, а в Ателье: за ним номер отмены
+IN_ATELIER = "atelier-"
+
+
+async def _care_to_atelier(items: list, list_type: str, user_id: str) -> tuple:
+    """Косметика из покупок и инвентаря Nexus → в Ателье. → (записанное там, что пишем сюда)."""
+    care = [it for it in items if categories.is_care(it.get("category"))]
+    if not care:
+        return [], items
+    from core.atelier import care_list
+    placed, left = await asyncio.to_thread(care_list.place, user_id, care, have=list_type == "📦 Инвентарь")
+    there = [{"id": f"{IN_ATELIER}{p.undo_id}" if p.undo_id else "", "name": p.name, "type": list_type,
+              "category": categories.CARE, "atelier": "added" if p.undo_id else "there"} for p in placed]
+    # не взяло или молчит: вещь не теряется, остаётся здесь обычным пунктом
+    here = [it for it in items if not categories.is_care(it.get("category"))]
+    return there, here + [{**it, "category": categories.get("other").stored, "atelier": "silent"} for it in left]
+
+
 async def add_items(
     items: list,
     list_type: str,
@@ -277,6 +297,8 @@ async def add_items(
     """
     is_nexus = bot_name == "☀️ Nexus"
     created = []
+    if is_nexus and list_type in ("🛒 Покупки", "📦 Инвентарь"):
+        created, items = await _care_to_atelier(items, list_type, user_page_id)
 
     for item in items:
         name = item.get("name", "").strip()
@@ -334,6 +356,7 @@ async def add_items(
                     "name": name,
                     "type": list_type,
                     "category": category,
+                    **({"atelier": item["atelier"]} if item.get("atelier") else {}),
                 })
                 logger.info("add_items: created %s '%s' cat=%s", list_type, name, category)
         except Exception as e:
@@ -607,10 +630,22 @@ async def buy_mark_done_by_id(page_id: str, price: float, bot_name: str, user_pa
     return {"name": it.name, "category": it.category, "finance": finance_result}
 
 
+async def _undo_in_atelier(pid: str, user_id: str) -> bool:
+    from core import atelier
+    try:
+        res = await asyncio.to_thread(atelier.gateway().undo_write, user_id, int(pid.removeprefix(IN_ATELIER)))
+    except atelier.AtelierError:
+        return False
+    return res["outcome"] in ("undone", "already_undone", "gone")
+
+
 async def archive_items(page_ids: list, user_id: str) -> int:
     """Архивировать айтемы по списку id. Пробует nexus, потом arcana."""
     archived = 0
     for pid in page_ids:
+        if str(pid).startswith(IN_ATELIER):
+            archived += await _undo_in_atelier(pid, user_id)
+            continue
         ok = await _nexus_repo.update_status(pid, user_id, "Archived")
         if not ok:
             ok = await _arcana_repo.update_status(pid, user_id, "Archived")

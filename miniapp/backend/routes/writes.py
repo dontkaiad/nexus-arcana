@@ -19,7 +19,7 @@ from pydantic import BaseModel, Field
 from core.arcana_gate import works as works_gate
 from core import arcana_gate
 from core import memory_secrets
-from core.atelier import appearance
+from core.atelier import appearance, care_list
 from core import categories
 from core import deeds
 from core.date_extract import to_local_wall
@@ -1736,6 +1736,14 @@ def _refused():
     raise HTTPException(status_code=500, detail="failed to create list item")
 
 
+async def _care_create(body: "ListCreateBody", user_id: str) -> Optional[dict[str, Any]]:
+    """Cosmetics and hygiene go to the Atelier. None: it did not take the thing, and the list keeps it."""
+    placed, _left = await asyncio.to_thread(care_list.place, user_id, [body.model_dump()], have=body.type == "inv")
+    if not placed:
+        return None
+    return {"ok": True, "id": None, "kind": "atelier", "there": placed[0].undo_id is None, "undo_id": placed[0].undo_id}
+
+
 async def _list_create(body: "ListCreateBody", tg_id: int) -> dict[str, Any]:
     from core.arcana_gate import supplies as supplies_gate
     if body.type not in _LIST_TYPES:
@@ -1743,6 +1751,12 @@ async def _list_create(body: "ListCreateBody", tg_id: int) -> dict[str, Any]:
     user_id = (await get_user_id(tg_id)) or ""
     notion_type = _LIST_TYPES[body.type]
     is_arcana = (body.bot or "").lower() == "arcana"
+    care = not is_arcana and body.type != "check" and categories.is_care(body.cat)
+    if care:
+        done = await _care_create(body, user_id)
+        if done:
+            return done
+        body = body.model_copy(update={"cat": categories.get("other").stored})
     try:
         if is_arcana and notion_type in (supplies_gate.PURCHASES, supplies_gate.STOCK):
             added = await supplies_gate.add(user_id, notion_type, [{
@@ -1780,7 +1794,7 @@ async def _list_create(body: "ListCreateBody", tg_id: int) -> dict[str, Any]:
     except Exception as e:
         logger.error("list_create PG failed: %s", e)
         raise HTTPException(status_code=500, detail="failed to create list item")
-    return {"ok": True, "id": item.id}
+    return {"ok": True, "id": item.id, **({"kind": "kept"} if care else {})}
 
 
 @router.post("/lists/{item_id}/done")
